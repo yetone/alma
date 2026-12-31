@@ -367,10 +367,16 @@ func (s *Service) Debrief(ctx context.Context, b *jsonx.Object) (any, error) {
 	ctx = context.WithoutCancel(ctx)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	op, err := s.findOp(b.Val("op"), str(b.Val("lead")))
+	op, err := s.commandTarget(b)
 	if err != nil {
 		return nil, err
 	}
+	return s.debriefLocked(ctx, op, b, nil)
+}
+
+// A user's decision to end an over-budget graph is a real debrief. Commit
+// the answer, outcome and release of the workers as a single decision.
+func (s *Service) debriefLocked(ctx context.Context, op *Op, b *jsonx.Object, endAsk *Ask) (any, error) {
 	if op.State != "active" {
 		return nil, lerr(409, "operation "+op.ID+" has ended ("+op.State+")")
 	}
@@ -380,7 +386,7 @@ func (s *Service) Debrief(ctx context.Context, b *jsonx.Object) (any, error) {
 			return nil, lerr(409, "the objectives are already being checked")
 		}
 		if _, ended := b.Val("end").(string); !ended && b.Val("end") != true {
-			if op.Paused || !op.Graph.complete() {
+			if op.Paused || op.BudgetAsked || !op.Graph.complete() {
 				return nil, lerr(409, "resume the operation and approve every graph node before debriefing")
 			}
 		}
@@ -428,7 +434,7 @@ func (s *Service) Debrief(ctx context.Context, b *jsonx.Object) (any, error) {
 	var changes *Changes
 	var rollback func()
 	var stopRefs []string
-	if x != nil && (!ended || op.Graph != nil) {
+	if x != nil && (!ended || op.Graph != nil && endAsk == nil) {
 		objectives, cwd := slices.Clone(x.Objectives), x.Cwd
 		graph := op.Graph != nil
 		s.debriefing[op.ID] = true
@@ -444,12 +450,17 @@ func (s *Service) Debrief(ctx context.Context, b *jsonx.Object) (any, error) {
 			}
 		})
 		delete(s.debriefing, op.ID)
-		if graph && (!ended && op.Paused || op.State != "active" || !slices.Equal(x.Objectives, objectives)) {
+		if graph && (!ended && (op.Paused || op.BudgetAsked) || op.State != "active" || !slices.Equal(x.Objectives, objectives)) {
 			return nil, lerr(409, "operation or objectives changed during debrief")
 		}
 	}
 	if op.Graph != nil {
 		rollback = s.graphRollback(op)
+		if endAsk != nil {
+			s.closeAsk(endAsk, "end")
+			s.feed(op, "answer", endAsk.From, "end", nil, endAsk.ID)
+			op.BudgetAsked = false
+		}
 		if b.Val("signoff") == true {
 			op.SignedOff = true
 		}
@@ -499,9 +510,11 @@ func (s *Service) Debrief(ctx context.Context, b *jsonx.Object) (any, error) {
 		op.EndedAt = &now
 		if ended {
 			op.Summary = cut(endWhy, 2000)
-			if op.Graph != nil {
-				stopRefs = s.endGraph(op)
-			}
+		}
+		if op.Graph != nil {
+			// The commander may have submitted on behalf of a worker
+			// that is still editing when the operation wins.
+			stopRefs = s.endGraph(op)
 		}
 		for _, m := range op.Members {
 			if n := len(m.Segments); n > 0 && m.Segments[n-1].To == nil {
@@ -618,10 +631,7 @@ func (s *Service) Debrief(ctx context.Context, b *jsonx.Object) (any, error) {
 		return nil, err
 	}
 	if won || ended {
-		if len(stopRefs) > 0 && s.host.StopTurn != nil {
-			lead := op.Lead
-			s.goBg(func() { s.endTurns(context.Background(), s.activeGraphRefs(lead, stopRefs)) })
-		}
+		s.stopGraphTurns(op.Lead, stopRefs)
 		if s.host.Notify != nil {
 			title := "Legion"
 			if x != nil {
@@ -1062,7 +1072,18 @@ func (s *Service) addAsk(op *Op, a askIn) *Ask {
 	}
 	ask := &Ask{ID: newID("ask"), From: a.from, Text: cut(a.text, 2000), Options: opts, At: s.now(), Auto: a.auto, Kind: a.kind}
 	if len(op.Asks) > 49 {
-		op.Asks = slices.Clone(op.Asks[len(op.Asks)-49:])
+		first := len(op.Asks) - 49
+		var pending []*Ask
+		if op.Graph != nil {
+			// Pending permission is part of the scheduler's state. Losing
+			// it to history truncation must never authorize another run.
+			for _, old := range op.Asks[:first] {
+				if old.AnsweredAt == nil && (old.Kind == "budget" || old.Kind == "rework") {
+					pending = append(pending, old)
+				}
+			}
+		}
+		op.Asks = append(pending, op.Asks[first:]...)
 	}
 	op.Asks = append(op.Asks, ask)
 	var data *Obj
@@ -1270,7 +1291,10 @@ func (s *Service) pendingTells(lead string) []string {
 
 // commanding is the active operation a commander's command is for.
 func (s *Service) commanding(b *jsonx.Object) (*Op, error) {
-	op, err := s.findOp(b.Val("op"), str(b.Val("lead")))
+	return s.activeCommand(s.commandTarget(b))
+}
+
+func (s *Service) activeCommand(op *Op, err error) (*Op, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -1292,14 +1316,21 @@ func (s *Service) reporting(b *jsonx.Object) (*Op, *Member, error) {
 		caller = str(b.Val("lead"))
 	}
 	if str(b.Val("op")) != "" {
-		op, err := s.commanding(b)
+		// A member may report for its own running node, even with --op.
+		// An explicit operation must not rebind an old member by callsign.
+		op, err := s.activeCommand(s.findOp(b.Val("op"), ""))
 		if err != nil {
 			return nil, nil, err
 		}
-		if caller != "" && op.Lead != caller {
-			if op.Graph != nil && op.Graph.owns(caller) && op.Graph.running(caller) == nil {
-				return nil, nil, lerr(403, "this graph attempt is no longer running")
+		if op.Graph != nil {
+			for _, key := range []string{"ref", "lead", "self"} {
+				ref := str(b.Val(key))
+				if ref != op.Lead && s.graphMemberRef(ref) && (op.Graph.running(ref) == nil || ref != caller) {
+					return nil, nil, lerr(403, "this graph attempt is not running in this operation")
+				}
 			}
+		}
+		if caller != "" && op.Lead != caller {
 			for _, m := range op.Members {
 				if m.Ref == caller {
 					return op, m, nil
@@ -1920,7 +1951,11 @@ func (s *Service) Ask(b *jsonx.Object) (any, error) {
 func (s *Service) Lesson(b *jsonx.Object) (any, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	op, err := s.commanding(b)
+	op, err := s.commandTarget(b)
+	if err == nil && op.Graph != nil && op.State != "active" && str(b.Val("op")) != "" {
+		return s.graphLesson(op, b)
+	}
+	op, err = s.activeCommand(op, err)
 	if err != nil {
 		return nil, err
 	}
@@ -1940,16 +1975,20 @@ func (s *Service) Lesson(b *jsonx.Object) (any, error) {
 	return s.opView(op), nil
 }
 
+func (s *Service) recordLesson(op *Op, u *Unit, text string) {
+	u.Lessons = append(u.Lessons, Lesson{Text: cut(text, 300), At: s.now(), OpID: op.ID})
+	if len(u.Lessons) > 12 {
+		u.Lessons = slices.Clone(u.Lessons[len(u.Lessons)-12:])
+	}
+}
+
 func (s *Service) rework(op *Op, m *Member, why string) {
 	n := op.Reworks.num(m.Callsign) + 1
 	op.Reworks.set(m.Callsign, n)
 	m.Reworking = true
 	m.Reworked = true
 	if u := s.unit(m.UnitID); u != nil && why != "" {
-		u.Lessons = append(u.Lessons, Lesson{Text: cut(why, 300), At: s.now(), OpID: op.ID})
-		if len(u.Lessons) > 12 {
-			u.Lessons = slices.Clone(u.Lessons[len(u.Lessons)-12:])
-		}
+		s.recordLesson(op, u, why)
 	}
 	s.feed(op, "rework", m.Callsign, why, dataOf("times", n), "")
 	limit := defaultOrders.MaxRework
@@ -2031,7 +2070,7 @@ func (s *Service) Active() any {
 }
 
 func (s *Service) userOp(b *jsonx.Object) (*Op, error) {
-	op, err := s.findOp(b.Val("op"), str(b.Val("lead")))
+	op, err := s.commandTarget(b)
 	if err != nil {
 		return nil, err
 	}
@@ -2050,6 +2089,9 @@ func (s *Service) Confirm(b *jsonx.Object) (any, error) {
 	defer s.mu.Unlock()
 	op, err := s.userOp(b)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.refreshGraphBudget(op); err != nil {
 		return nil, err
 	}
 	choices, _ := jsonx.AsObject(b.Val("choices"))
@@ -2174,6 +2216,22 @@ func (s *Service) Answer(ctx context.Context, b *jsonx.Object) (any, error) {
 		(a.Kind == "budget" && answer != "raise" && answer != "end")) {
 		return nil, lerr(400, "choose one of the offered answers")
 	}
+	if op.Graph != nil && (a.Kind == "rework" && answer == "once_more" || a.Kind == "budget" && answer == "raise") {
+		if err := s.refreshGraphBudget(op); err != nil {
+			return nil, err
+		}
+		if a.AnsweredAt != nil {
+			return s.opView(op), nil
+		}
+	}
+	if op.Graph != nil && a.Kind == "budget" && answer == "end" {
+		end := jsonx.NewObject()
+		end.Set("end", "over budget")
+		if _, err := s.debriefLocked(ctx, op, end, a); err != nil {
+			return nil, err
+		}
+		return s.opView(op), nil
+	}
 	m := memberOf(op, a.From)
 	if a.Auto && a.Kind == "" && m != nil && m.Ref != "" && s.host.LeadSend != nil {
 		// To the member first: an answer it did not get is not given, and
@@ -2183,6 +2241,11 @@ func (s *Service) Answer(ctx context.Context, b *jsonx.Object) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+	}
+	var stopRefs []string
+	var rollback func()
+	if op.Graph != nil && (a.Kind == "rework" || a.Kind == "budget") {
+		rollback = s.graphAnswerRollback(op, a)
 	}
 	now := s.now()
 	a.Answer = &answer
@@ -2201,15 +2264,7 @@ func (s *Service) Answer(ctx context.Context, b *jsonx.Object) (any, error) {
 		}
 	case a.Kind == "rework" && op.Graph != nil:
 		if answer == "withdraw" {
-			if m != nil {
-				s.withdrawMember(op, m, false)
-			}
-			for i := range op.Graph.Nodes {
-				n := &op.Graph.Nodes[i]
-				if n.Callsign == a.From && (n.State == "ready" || n.State == "blocked") {
-					n.State, n.Why = "failed", "the user declined another attempt"
-				}
-			}
+			stopRefs = s.withdrawGraphMember(op, a.From, m)
 		}
 	case a.Kind == "rework" && m != nil:
 		if answer == "withdraw" {
@@ -2225,8 +2280,12 @@ func (s *Service) Answer(ctx context.Context, b *jsonx.Object) (any, error) {
 		s.tell(op, titleCase(a.From)+" asked: "+a.Text+"\nThe user's answer: "+answer)
 	}
 	if err := s.advanceGraph(op); op.Graph != nil && err != nil {
+		if rollback != nil {
+			rollback()
+		}
 		return nil, err
 	}
+	s.stopGraphTurns(op.Lead, stopRefs)
 	return s.opView(op), nil
 }
 
@@ -2516,6 +2575,11 @@ func (s *Service) Pause(b *jsonx.Object) (any, error) {
 		return nil, err
 	}
 	paused, say := b.Val("paused") != false, pausedByUser
+	if !paused {
+		if err := s.refreshGraphBudget(op); err != nil {
+			return nil, err
+		}
+	}
 	if !paused && op.Graph != nil && op.BudgetAsked {
 		if x := s.squadOf(op); x != nil && x.Orders.OverBudget != "continue" && op.Cost > x.Orders.Budget {
 			return nil, lerr(409, "raise the budget before resuming the operation")
@@ -2669,10 +2733,14 @@ func (s *Service) Retry(b *jsonx.Object) (any, error) {
 func (s *Service) Followup(b *jsonx.Object) (any, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	op, err := s.findOp(b.Val("op"), str(b.Val("lead")))
+	op, err := s.commandTarget(b)
 	if err != nil {
 		return nil, err
 	}
+	if op.Graph != nil && op.State == "active" {
+		return nil, lerr(409, "finish the graph operation first")
+	}
+	var msg string
 	switch b.Val("kind") {
 	case "merge":
 		var branches []string
@@ -2687,13 +2755,28 @@ func (s *Service) Followup(b *jsonx.Object) (any, error) {
 		if almaLed(op.Lead) {
 			who = "for the squad's work" + which + " to be landed. Have one member do it (`alma lead send <n>`): rebase"
 		}
-		s.tell(op, "The user asks "+who+" each onto main, run the objectives, merge, and remove the worktrees.")
+		msg = "The user asks " + who + " each onto main, run the objectives, merge, and remove the worktrees."
 	case "retro":
-		s.tell(op, "The user asks for a retrospective: in five lines or fewer, what went well, what was sent back and why, and what each member should do differently next time. Record each lesson with `alma legion lesson <callsign> \"<text>\" --op "+op.ID+"`.")
+		command := "alma legion lesson <callsign> \"<text>\" --op " + op.ID
+		if op.Graph != nil {
+			command += " --json"
+		}
+		msg = "The user asks for a retrospective: in five lines or fewer, what went well, what was sent back and why, and what each member should do differently next time. Record each lesson with `" + command + "`."
 	default:
 		return nil, lerr(400, "kind is merge or retro")
 	}
-	s.keepTells()
+	// These explicit panel actions survive the finished graph's stale
+	// report filter, including when the commander is busy at shutdown.
+	before, dirty := s.st.Tells, s.tellsDirty
+	s.tellAs(op, msg, op.Graph != nil)
+	if op.Graph != nil {
+		if err := s.save(); err != nil {
+			s.st.Tells, s.tellsDirty = before, dirty
+			return nil, err
+		}
+	} else {
+		s.keepTells()
+	}
 	return map[string]any{"ok": true}, nil
 }
 

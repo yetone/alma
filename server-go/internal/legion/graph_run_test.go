@@ -941,7 +941,9 @@ func TestGraphMissingChildOnlyOnSuccessfulSnapshot(t *testing.T) {
 	r.deploy()
 	r.node("a", "running")
 	r.mu.Lock()
-	r.children = nil
+	// No matching worker remains. Keep an unrelated slot so the fake
+	// host gives the replacement a fresh ref instead of reusing p1.
+	r.children = []*LeadChild{{Ref: "herdr:unrelated", N: 1}}
 	r.mu.Unlock()
 	r.tick()
 	r.node("a", "running")

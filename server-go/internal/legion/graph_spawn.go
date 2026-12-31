@@ -92,7 +92,7 @@ func (s *Service) launchGraphNode(op *Op, n *GraphStep) {
 	if op.State != "active" || n.State != "starting" {
 		return
 	}
-	if s.closed || op.Paused || op.Phase != "battle" {
+	if s.closed || op.Paused || op.BudgetAsked || op.Phase != "battle" {
 		n.State = "ready"
 		n.Attempt--
 		s.save()
@@ -118,9 +118,23 @@ func (s *Service) launchGraphNode(op *Op, n *GraphStep) {
 	defer cancel()
 	ctx = context.WithValue(ctx, graphStartKey{}, n)
 	child, err := s.spawnMember(ctx, op, m, n.Title, graphMemberBrief(op, n))
+	// A host fallback must not bind two parallel assignments to one
+	// conversation. Never interrupt a ref owned by the other assignment.
+	if child.Ref != "" && (child.Ref == op.Lead || op.Graph.owns(child.Ref)) {
+		child = Spawned{}
+		err = errors.New("Lead returned an existing graph conversation; check the member before retrying")
+	}
 	if op.State != "active" || n.State != "starting" {
-		if child.Ref != "" && s.host.StopTurn != nil {
-			s.goBg(func() { s.endTurns(context.Background(), []string{child.Ref}) })
+		if child.Ref != "" {
+			// The user ended the operation or withdrew the member while
+			// the host was starting it. Preserve the stale ref across
+			// restarts, then stop it even during service shutdown.
+			n.Previous = append(n.Previous, child.Ref)
+			n.UpdatedAt = s.now()
+			s.save()
+			if s.host.StopTurn != nil {
+				s.unlocked(func() { s.endTurns(context.Background(), []string{child.Ref}) })
+			}
 		}
 		return
 	}
@@ -254,13 +268,15 @@ func (s *Service) recoverGraphs() {
 				continue
 			}
 			m := memberOf(op, n.Callsign)
-			if ref != "" && m != nil {
+			if ref != "" && ref != op.Lead && !g.owns(ref) && m != nil {
 				s.graphStarted(op, n, m, Spawned{Ref: ref, N: number})
 			} else {
 				s.graphFailed(op, n, "the server restarted during launch and no matching child could be confirmed; check Lead before retrying")
 			}
 		}
-		s.advanceGraph(op)
+		if !s.closed && op.State == "active" && s.refreshGraphBudget(op) == nil {
+			s.advanceGraph(op)
+		}
 	}
 }
 
@@ -446,7 +462,7 @@ func (s *Service) AllowLeadSpawn(ctx context.Context, ref string) bool {
 			continue
 		}
 		n, _ := ctx.Value(graphStartKey{}).(*GraphStep)
-		return !op.Paused && op.Phase == "battle" && n != nil && op.Graph.node(n.ID) == n && n.State == "starting" && n.launching
+		return !op.Paused && !op.BudgetAsked && op.Phase == "battle" && n != nil && op.Graph.node(n.ID) == n && n.State == "starting" && n.launching
 	}
 	for _, x := range s.st.Squads {
 		if x.Formation == "graph" && s.deployingLead[x.ID] == ref && ref != "" {
@@ -498,7 +514,7 @@ func (s *Service) AllowLeadSend(lead, child string) bool {
 	defer s.mu.Unlock()
 	for _, op := range s.st.Ops {
 		if op.Graph != nil && op.State == "active" && op.Graph.owns(child) {
-			return op.Lead == lead && !op.Paused && op.Phase == "battle" && op.Graph.running(child) != nil
+			return op.Lead == lead && !op.Paused && !op.BudgetAsked && op.Phase == "battle" && op.Graph.running(child) != nil
 		}
 	}
 	return true
@@ -514,7 +530,9 @@ func (s *Service) AllowSwarm(ref string) bool {
 			continue
 		}
 		n := op.Graph.running(ref)
-		return !op.Paused && n != nil && n.Swarm
+		return !op.Paused && !op.BudgetAsked && n != nil && n.Swarm
 	}
-	return true
+	// Late coordinator sweeps must not start new workers on behalf of
+	// a member whose graph has already ended.
+	return !s.graphMemberRef(ref)
 }

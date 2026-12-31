@@ -577,12 +577,21 @@ func (s *Service) findSquad(v any, cwd string) (*Squad, error) {
 				return x, nil
 			}
 		}
+		// Different projects can use the same squad name. Neither a
+		// formation change nor a deployment should pick one by list order.
+		var match *Squad
 		for _, x := range all {
 			if strings.EqualFold(x.Name, k) {
-				return x, nil
+				if match != nil {
+					return nil, lerr(409, "several squads have this name, pass --squad with the squad ID")
+				}
+				match = x
 			}
 		}
-		return nil, lerr(404, "no squad "+k)
+		if match == nil {
+			return nil, lerr(404, "no squad "+k)
+		}
+		return match, nil
 	}
 	if cwd != "" {
 		if x := squadAt(all, cwd); x != nil {

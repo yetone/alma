@@ -1,12 +1,10 @@
 package legion
 
 import (
-	"context"
 	"encoding/json"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -302,12 +300,8 @@ func (s *Service) graphAction(b *jsonx.Object, action string) (any, error) {
 	if n == nil {
 		return nil, lerr(404, "no such graph node")
 	}
-	if caller != "" && caller != op.Lead && (action != "submit" || caller != n.Ref) {
-		for _, other := range s.st.Ops {
-			if other.Graph != nil && other.Graph.owns(caller) {
-				return nil, lerr(403, "members can only submit their own current piece")
-			}
-		}
+	if caller != op.Lead && (action != "submit" || caller != n.Ref) && s.graphMemberRef(caller) {
+		return nil, lerr(403, "members can only submit their own current piece")
 	}
 	if a, ok := b.Get("attempt"); ok && a != float64(n.Attempt) && a != n.Attempt {
 		return nil, lerr(409, "node "+n.ID+" changed, reload its current attempt")
@@ -317,13 +311,8 @@ func (s *Service) graphAction(b *jsonx.Object, action string) (any, error) {
 	// yields the lock, so revalidate the exact attempt afterwards.
 	if action != "submit" && s.host.CostOf != nil {
 		state, attempt := n.State, n.Attempt
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		changed := s.pollCost(ctx, op)
-		cancel()
-		if changed {
-			if err := s.save(); err != nil {
-				return nil, err
-			}
+		if err := s.refreshGraphBudget(op); err != nil {
+			return nil, err
 		}
 		if op.State != "active" || op.Paused || s.debriefing[op.ID] || n.State != state || n.Attempt != attempt {
 			return nil, lerr(409, "the graph changed or was paused, reload its status")
@@ -405,6 +394,12 @@ func (s *Service) reworkGraph(op *Op, root *GraphStep, why string) error {
 	if root.State != "approved" && root.State != "review" && root.State != "failed" && root.State != "running" {
 		return lerr(409, "node "+root.ID+" cannot be reworked in its current state")
 	}
+	if m := memberOf(op, root.Callsign); m != nil && m.State == "withdrawn" {
+		return lerr(409, "this member has been withdrawn")
+	}
+	if openAsk(op, func(a *Ask) bool { return a.Kind == "rework" && a.From == root.Callsign }) != nil {
+		return lerr(409, "wait for the user to decide about this member")
+	}
 	if len(g.Retiring) > 0 {
 		return lerr(409, "wait for the previous attempts to stop")
 	}
@@ -418,6 +413,15 @@ func (s *Service) reworkGraph(op *Op, root *GraphStep, why string) error {
 	for i := range g.Nodes {
 		n := &g.Nodes[i]
 		if !affected[n.ID] || n.State == "blocked" || n.State == "ready" {
+			continue
+		}
+		if n.Level > 0 && n.Level <= len(op.Rounds) {
+			op.Rounds[n.Level-1].EndedAt = nil
+		}
+		if m := memberOf(op, n.Callsign); m != nil && m.State == "withdrawn" {
+			// A changed input invalidates the output. It doesn't undo
+			// the user's decision to withdraw this downstream member.
+			n.decline(now)
 			continue
 		}
 		if n.Ref != "" && !n.Commander {
@@ -439,9 +443,6 @@ func (s *Service) reworkGraph(op *Op, root *GraphStep, why string) error {
 			n.LastResult = n.Result
 		}
 		n.Result, n.Why = nil, ""
-		if n.Level > 0 && n.Level <= len(op.Rounds) {
-			op.Rounds[n.Level-1].EndedAt = nil
-		}
 	}
 	op.SignedOff = false
 	root.Why = why

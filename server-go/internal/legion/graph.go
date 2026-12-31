@@ -241,11 +241,6 @@ func (s *Service) graphDefinition(b *jsonx.Object, action string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if name := str(b.Val("squad")); name != "" && name != x.ID && slices.ContainsFunc(s.st.Squads, func(other *Squad) bool {
-		return other != x && strings.EqualFold(other.Name, name)
-	}) {
-		return nil, lerr(409, "several squads have this name, pass --squad with the squad ID")
-	}
 	if action == "set" {
 		if s.deploying[x.ID] {
 			return nil, lerr(409, "this squad is deploying, try again in a moment")
