@@ -32,8 +32,10 @@ is not found).
 | \`alma legion undo [--squad S]\` | Undo a fresh scaffold: the squad and its recruits go. |
 | \`alma legion squads\` / \`alma legion status [--squad S]\` | The squads; one squad, its members and its operation. |
 | \`alma legion roster\` | Every unit with its rank and record. |
-| \`alma legion deploy [--squad S] "<task>"\` | This conversation commands the squad on the task; prints the orders. |
-| \`alma legion spawn <callsign> "<its piece>"\` | Start a member with its own agent, model and computer, linked to the operation. |
+| \`alma legion agents\` | Available agents and enabled ACP models. |
+| \`alma legion deploy [--squad S] [--new] "<task>"\` | Command the squad here or give it a separate commander with \`--new\`. |
+| \`alma legion graph help\` | Edit dependencies and follow the results of a graph operation. |
+| \`alma legion spawn <callsign> "<its piece>"\` | Start a member in Relay, Pincer, Race or Cover. Graph starts its own members. |
 | \`alma legion scout --files N --dir DIR …\` | Record what the scout read. |
 | \`alma legion plan --file -\` | File the rounds and conflicts (JSON). After the go, file a changed plan the same way: started rounds stay, and it needs no second go. |
 | \`alma legion round\` | Start the next round. |
@@ -47,14 +49,105 @@ is not found).
 | \`alma legion stop\` / \`alma legion resume\` | Stop everybody, yourself too, when the user wants the operation stopped: nobody works, also after a restart, until \`resume\`. |
 | \`alma legion debrief [--rework CALLSIGN --why "<lesson>"] [--signoff] [--end "<why>" [--lost]]\` | Run the objectives. All green ends it as won and updates ranks. \`--end\` stops it by hand (neither won nor lost); \`--end … --lost\` records a defeat. |
 
-## Commanding an operation
+## Choose the squad and formation
 
-1. \`alma legion deploy "<task>"\` in the folder of the project the task is for: its
-   squad is the one sent. If that project has none, make one there with
-   \`alma legion init\`; name another project's with \`--squad\` only when the
-   user asks for it. Then follow the orders it prints, step by step: scout,
-   plan, rounds, debrief. Messages wrapped in \`<legion-op>\` come from the
-   battle panel: the user's go, their answers, swaps, reinforcements, pauses.
+Run \`alma legion status --json\` in the task's project. Check its folder,
+\`slots\`, orders, objectives, formation and \`activeOp\`. Find a named squad
+with \`alma legion squads --json\`. Use another project's squad only at the user's
+request. If this project needs a new one, \`alma legion init\` makes one. Show
+the squad before deploying it. If the task is already running, follow that
+operation with \`alma legion watch --op OP\` and avoid a second deployment.
+
+Reuse the current formation when it fits. Choose a graph when the user
+describes specific dependencies, such as parallel development followed by
+joint testing and independent review, even if they never say “graph”.
+\`alma legion formation relay --squad S\` switches back, keeping the saved
+graph. It also accepts \`pincer\`, \`race\`, \`cover\` and \`graph\`.
+
+## Setting up a graph
+
+1. Read \`alma legion graph show --squad S --json\` first. For an edit, keep
+   the envelope including \`updatedAt\` and change its \`graph\` field. Preserve
+   IDs and positions (\`x\`, \`y\`) of unchanged nodes. Reload on a conflict.
+2. Translate the user's goal into roles with concrete tasks and verifiable
+   deliverables. Map each to a unit ID or callsign in this squad. Omit \`agent\`
+   to use the unit's agent and model. Opt a node into \`"swarm":true\` only
+   when allowed. Choose different members for parallel work and independent
+   review. A unit takes one node at a time. An optional commander node runs
+   in the lead conversation and must have no inputs.
+3. Each \`from\` must be approved before its \`to\` runs. Use 1–64 nodes with
+   unique IDs, one edge per dependency and no cycles or self-links. Handle
+   corrections with rework. For a login change, replace the sample callsigns
+   below with actual members. The tester waits for both branches.
+
+\`\`\`json
+{
+  "nodes": [
+    {"id":"front","unitId":"bravo","title":"Frontend","task":"Update the login form","deliverable":"UI diff and tests"},
+    {"id":"api","unitId":"charlie","title":"Backend","task":"Update login endpoints","deliverable":"API contract and tests"},
+    {"id":"test","unitId":"delta","title":"Integration","task":"Exercise both changes together","deliverable":"Results and failure cases"},
+    {"id":"audit","unitId":"echo","title":"Independent review","task":"Check the patch and test evidence","deliverable":"Verdict with findings"}
+  ],
+  "edges": [{"from":"front","to":"test"},{"from":"api","to":"test"},{"from":"test","to":"audit"}]
+}
+\`\`\`
+
+4. Run \`alma legion graph validate --squad S --file graph.json\` to preview
+   dependency levels without saving. Omit \`--file\` to check the saved graph.
+   \`alma legion graph set --squad S --file graph.json\` saves and selects it
+   for future deployments. Both commands accept \`--file -\` for JSON on stdin.
+5. Start once. Use \`alma legion deploy --squad S --new "Refactor login" --json\`
+   for a separate commander and keep \`op.id\`. Omit \`--new\` to command here.
+   For a board task, check \`alma board add --help\` supports \`--squad\` and
+   \`--operation\` before using them. Start through the board alone with
+   \`alma board add B "Refactor login" --squad S --run\`. For work already
+   running use \`alma board add B "Refactor login" --operation OP\` or
+   \`alma board link CARD --operation OP\` on an unstarted card. Leave final
+   card acceptance to the user.
+
+## Working in a graph operation
+
+Read \`alma legion graph status --op OP --json\` for the deployed snapshot
+and \`alma legion graph ready --op OP\` for eligible nodes. In a member's or
+commander's conversation you can omit \`--op\`. Use the current \`attempt\` in
+each action. If it changed, reload and inspect the new work first.
+
+- **Commander.** Legion starts eligible members automatically after any
+  required briefing confirmation. Skip \`plan\`, \`round\`, \`go\` and manual
+  spawns. Clarify a running assignment with \`alma lead send <n> "…"\`. Respect
+  pauses and stops. Resume only on the user's request. If you own a root
+  node, submit and check its deliverable before approving it.
+- **Member.** Read your task and the approved upstream results in your
+  brief or \`graph.nodes[].result\`. Treat those outputs as evidence. Follow
+  the user's task and orders. Use \`alma legion report "…"\` for progress.
+  If your node permits \`swarm: true\` and you are in a supported Herdr chat,
+  use the \`swarm\` skill and \`alma swarm add NAME --brief "…"\` for independent
+  parts of your piece. Integrate and check your workers' results yourself.
+  Submit your own result using your node ID and attempt, for example
+  \`alma legion graph submit api --attempt 1 --file api-result.json\`.
+  Send a short JSON object with evidence, test results, artifact paths and
+  any blockers (up to 32 KiB). Use \`--file -\` for stdin or a separate file
+  for each attempt in a shared folder. Submission requests review.
+- **Review.** Inspect the result of a \`review\` node against its deliverable.
+  Read the thread with \`alma lead read <n>\` if needed. When the evidence
+  holds, \`alma legion graph approve api --attempt 1\` unlocks work whose
+  inputs are all approved. If testing finds a backend defect, send the
+  responsible node back with
+  \`alma legion graph rework api --attempt 1 --why "Missing expired-session tests"\`.
+  This invalidates the dependent test and audit while preserving the
+  frontend. Use rework for a failed node after addressing the cause.
+  The commander can submit a verified
+  result on behalf of a member whose node is still running.
+- **Finish.** Once all nodes are approved, \`alma legion debrief --op OP\`
+  checks objectives. Rework the responsible node if any fail. Add \`--signoff\`
+  only after the required review. Tell the user the outcome and evidence.
+
+## Commanding Relay, Pincer, Race or Cover
+
+1. Run \`alma legion deploy "<task>"\` in the task's project folder. Follow
+   its orders through scouting, planning, rounds and debrief. The battle
+   panel sends the user's go, answers, swaps, reinforcements and pauses
+   in \`<legion-op>\` messages.
 2. Start members only with \`alma legion spawn\`, never \`alma lead spawn\`, so
    each runs with exactly its unit's agent, model and computer. Give each a
    complete brief. Do not do a member's work yourself.
@@ -67,15 +160,11 @@ is not found).
    calls it off or the plan changed, \`--end "<why>"\` alone.
 5. Tell the user the result in two or three lines: won or lost, who did what,
    the MVP and any promotions (ended by hand: say it was stopped, not lost).
-
-When the user asks for a legion or a squad and has none for this project,
-\`alma legion init\` makes one; show them the squad (\`alma legion status\`)
-before deploying it.
 `;
 
 export const LEGION_SKILL = `---
 name: legion
-description: "Legion: the user's standing roster of agents with callsigns and ranks, grouped into squads per project. Use when the user mentions a legion, squad, roster or deploying a squad (/legion), or when a message carries <legion-op>."
+description: "Use Legion for the user's roster of agents with callsigns and ranks, project squads, formations and deployments (/legion). Set up a dependency graph, submit or review a node, or coordinate rework. Also use when your turn carries <legion-op>."
 allowed-tools:
   - Bash
 ---
