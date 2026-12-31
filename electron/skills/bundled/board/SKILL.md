@@ -101,7 +101,9 @@ Read `card.execution.status`, `result` and `error` for bot, room and squad progr
 
 While a squad is working, leave coordination and targeted rework to its commander. In a graph the commander can return one node and keep independent approvals. A squad card in Review has already won. Sending it back with `board send`, or retrying a failed operation with `board run`, starts a new operation on the same card. Read `card.execution.operationId` again.
 
-`--project` (on `board new`, or `board set … --project on|off`) shares the board through the project's `.alma/boards.json`. Enable it only when the user asks. A shared To do card with `--hold` stays parked on each computer that pulls it. Release it only on the computer that should run it. If a shared card has an executor kind but no local id, choose the local target with `board edit` or link its existing execution before starting it.
+`--project` (on `board new`, or `board set … --project on|off`) shares the board through the project's `.alma/boards.json`. Enable it only when the user asks. Older installations ignore `hold` and `executor` in shared files and can auto-run these cards as coding tasks. Upgrade all computers sharing a project before using these fields there.
+
+A shared To do card with `--hold` stays parked on each updated computer that pulls it. Release it only on the computer that should run it. Use one auto-run computer per shared board because offline computers can start the same unheld task independently. If a shared card has an executor kind but no local id, choose the local target with `board edit` or link its existing execution before starting it.
 
 ## Scheduled board work
 

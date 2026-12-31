@@ -65,7 +65,7 @@ POST   /api/boards                      { name, workspace?, workspaceFolder?, cw
 GET    /api/boards/:boardId             → { board: Board, cards: Card[] }   (cards in column, then order; :boardId = id or name)
 GET    /api/boards/cards/:cardId        → { card, board }               (card with its history)
 GET    /api/boards/by-pane/:paneId      → { card, board }               (the card herdr pane :paneId works on; both null when none)
-GET    /api/boards/by-thread/:threadId  → { card, board }               (most recently started card for this thread, both null when none)
+GET    /api/boards/by-thread/:threadId  → { card, board }               (best match for this thread, both null when none)
 PATCH  /api/boards/:boardId             { name?, workspace?, workspaceFolder?, cwd?, agent?, squadId?, parallel?, follow?, project?, issues?, projectSync? } → { board }
 DELETE /api/boards/:boardId             → { ok: true }                 (its cards too; chats are left alone)
 
@@ -120,8 +120,8 @@ formation with a separate commander. The board-level `squadId` setting
 is independent of the card's executor.
 
 A squad card reaches Review when the operation is won. During an active
-operation, ask its commander for corrections. In a graph, the commander
-can send just the affected node back. Returning a Review card with
+operation, ask its commander for corrections. With the Graph extension,
+the commander can send just the affected node back. Returning a Review card with
 `alma board send` or retrying a failed operation with `alma board run`
 starts a new operation on the same card. Read `card.execution.operationId`
 again to follow it.
@@ -154,6 +154,10 @@ or `failed`), and `result` or `error` when available. After a restart Alma
 follows the saved reference. If it stopped mid-launch before recording
 the id, check the native service for an existing run and link it before
 considering a retry.
+
+When several cards match `by-thread`, cards in progress take priority.
+Among those of equal priority a worker's thread favors its task, while the
+room thread favors the goal. The most recent start time breaks ties.
 
 ### Board
 
@@ -269,8 +273,9 @@ A board can be kept in its project, to share it through git: `project: true`
   the request is a 400. A board with neither has no switch.
 - **The file holds what a team shares**: per board `id`, `name`, `agent`,
   `model`, `pause`, `archiveDone`, `createdAt`, `updatedAt` and `cards`; per
-  card `id`, `title`, `body`, `column`, `order`, optional `hold`, `agent`, `model`,
-  `createdAt`, `updatedAt`, `startedAt`, `finishedAt`. Keys are sorted,
+  card `id`, `title`, `body`, `column`, `order`, `agent`, `model`, `createdAt`,
+  `updatedAt`, `startedAt`, `finishedAt` and optional `hold` and `executor.kind`.
+  Keys are sorted,
   boards and cards are sorted by id (byte order), indents are two spaces and
   it ends in a newline, so the same board is the same bytes on every computer
   and a change is a small diff:
@@ -293,6 +298,9 @@ A board can be kept in its project, to share it through git: `project: true`
   ```
 
   (cards are written one key per line; shortened here.)
+- **Upgrade each computer that shares the project** before adding held
+  cards or assigning work to a bot, room or squad. Earlier versions ignore
+  `hold` and `executor` and can auto-run these cards as coding tasks.
 - **Hold a task for later** with `alma board add <board> "Task" --agent pi --hold`
   or `alma board edit <card> --hold on`. The project records `"hold": true`
   on that To do card. Pulling it keeps the task out of auto-run, even on
@@ -302,7 +310,9 @@ A board can be kept in its project, to share it through git: `project: true`
   `alma board edit <card> --hold off` to queue it or `alma board run <card>`
   to start now. Both remove the shared flag. A computer that already
   holds its own copy keeps it on hold until released there. New cards
-  without the flag follow that computer's usual auto-run setting.
+  without the flag follow that computer's usual auto-run setting. Git
+  sync cannot coordinate simultaneous launches on offline computers.
+  Enable auto-run on one computer per shared board.
 - For a bot, room or squad, the project records the executor's kind in
   `executor.kind`. Local target ids, names, execution details and results
   stay in Alma's own file. When the local target is missing or the shared
@@ -319,9 +329,11 @@ A board can be kept in its project, to share it through git: `project: true`
 - **Changes are picked up**: the file is read again when its modified time or
   size changes, at the next request and on the board's tick (a few seconds),
   so a `git pull`, a branch switch or a hand edit shows up. The file wins for
-  what it shares. A board or card that is no longer in it is hidden, not
-  deleted: its chat, history and files stay, and it is back when the file has
-  it again (switching back to the branch). A file that is not JSON (a merge
+  shared fields, subject to local holds and execution links. A stale To do
+  entry cannot queue a linked chat for another run. A board or card that
+  disappears from the file stays hidden with its chat, history and files
+  intact until it reappears (for example, on switching back to the branch).
+  A file that is not JSON (a merge
   conflict) is left alone, neither read nor written, until it is fixed. A
   project folder that is not there (a drive not mounted) leaves its boards as
   they were.
