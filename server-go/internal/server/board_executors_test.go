@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -228,6 +229,91 @@ func TestBoardBotDisabledBeforeStart(t *testing.T) {
 	}
 	if _, err := e.Resolve(ctx, target); err == nil {
 		t.Fatal("disabled bot was selectable")
+	}
+}
+
+func TestBoardBotRetryUndeliveredFeedback(t *testing.T) {
+	ctx := t.Context()
+	e, h, b := boardBots(t)
+	first, err := e.Start(ctx, board.ExecutionRequest{Target: board.Executor{Kind: "bot", ID: b.ID}, Task: "Review typography"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	boardFinish(e.s, h.next(t).thread, "first draft")
+	opts := board.Options{Executors: e, File: filepath.Join(t.TempDir(), "boards.json")}
+	svc := board.New(opts)
+	defer svc.Stop()
+	project, err := svc.CreateBoard(leadAskObj(t, `{"name":"Design"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := jsonx.NewObject()
+	link.Set("runId", first.RunID)
+	in := leadAskObj(t, `{"title":"Review typography"}`)
+	in.Set("link", link)
+	added, err := svc.AddCard(ctx, strField(project, "id"), in, board.From{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	card, _ := jsonx.AsObject(added.Val("card"))
+	id := strField(card, "id")
+	enable := func(on bool) {
+		t.Helper()
+		if _, err := e.s.Bots.Registry.UpdateBot(ctx, b.ID, bots.UpdateBotInput{Enabled: &on}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	enable(false)
+	res, err := svc.SendCard(id, leadAskObj(t, `{"text":"Check headers again"}`), board.From{})
+	if err != nil || !strings.Contains(strField(res, "error"), "disabled") || len(h.turns) != 0 {
+		t.Fatalf("feedback while disabled: %v %v", res, err)
+	}
+	// The pending feedback and the completed Ask survive a board restart.
+	enable(true)
+	reopened := board.New(opts)
+	defer reopened.Stop()
+	res, err = reopened.RunCard(id, jsonx.NewObject(), board.From{})
+	if err != nil || res.Has("error") {
+		t.Fatalf("retry: %v %v", res, err)
+	}
+	card, _ = jsonx.AsObject(res.Val("card"))
+	run, _ := jsonx.AsObject(card.Val("execution"))
+	turn := h.next(t)
+	if strField(run, "runId") != first.RunID || turn.thread != first.ThreadID || !strings.Contains(turn.text, "Check headers again") {
+		t.Fatalf("feedback left the original Ask: %+v %v", turn, run)
+	}
+	if runs := e.s.personalAgentNow().ListRuns(10, "dispatch"); len(runs) != 1 {
+		t.Fatalf("retry started another Ask: %d runs", len(runs))
+	}
+}
+
+func TestBoardBotRetryDeletedThread(t *testing.T) {
+	ctx := t.Context()
+	e, h, b := boardBots(t)
+	req := board.ExecutionRequest{Target: board.Executor{Kind: "bot", ID: b.ID}, Task: "Review typography"}
+	first, err := e.Start(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	boardFinish(e.s, h.next(t).thread, "draft")
+	review, err := e.Inspect(ctx, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.DB().ExecContext(ctx, "DELETE FROM chat_threads WHERE id = ?", first.ThreadID); err != nil {
+		t.Fatal(err)
+	}
+	req.Previous, req.Note = &review, "Check headers again"
+	if _, err := e.Start(ctx, req); err == nil || len(h.turns) != 0 {
+		t.Fatal("replaced a deleted thread before the user requested a retry")
+	}
+	review.Status, review.LaunchFailed = "failed", true
+	next, err := e.Start(ctx, req)
+	if err != nil || next.RunID == first.RunID || next.ThreadID == first.ThreadID {
+		t.Fatalf("retry after deletion: %+v %v", next, err)
+	}
+	if turn := h.next(t); turn.thread != next.ThreadID || !strings.Contains(turn.text, req.Note) {
+		t.Fatalf("missing feedback after deletion: %+v", turn)
 	}
 }
 

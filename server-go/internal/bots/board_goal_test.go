@@ -171,3 +171,79 @@ func TestBoardGoalConcurrentDispatch(t *testing.T) {
 		t.Fatalf("late dispatch reply overwrote completion %+v %v", got, err)
 	}
 }
+
+type boardRetryHost struct {
+	*fakeHost
+	orch  *Orchestrator
+	quick bool
+}
+
+func (h boardRetryHost) DispatchTask(ctx context.Context, in DispatchGoalTaskInput) (*DispatchedRunInfo, error) {
+	run, err := h.fakeHost.DispatchTask(ctx, in)
+	if h.quick {
+		h.orch.OnBackgroundRunFinished(ctx, in.RoomThreadID, in.GoalTaskID, run.ID, run.ThreadID, "done", "new result", "")
+	}
+	// The previous worker reports after the retry claimed this task but
+	// before the host returns the retry's run id.
+	h.orch.OnBackgroundRunFinished(ctx, in.RoomThreadID, in.GoalTaskID, "old", "old-thread", "done", "stale", "")
+	return run, err
+}
+
+func TestBoardGoalLateCompletionDuringRetry(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		quick bool
+	}{{"running", false}, {"already finished", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			o, h, room := boardRoomStore(t)
+			o.Attach(boardRetryHost{h, o, tc.quick})
+			id := room.ThreadID
+			g, err := o.Goals.UpsertGoal(ctx, id, UpsertGoalInput{Title: "Manual", Status: "executing"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			task, err := o.Goals.AddTask(ctx, id, AddGoalTaskInput{Title: "Draft", OwnerBotID: room.Members[0].BotID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// A stale completion must not unlock work that needs the new result.
+			if !tc.quick {
+				if _, err := o.Goals.AddTask(ctx, id, AddGoalTaskInput{Title: "Publish", DependsOn: []string{task.ID}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			failed, run, thread := "failed", "old", "old-thread"
+			old, err := o.Goals.UpdateTask(ctx, task.ID, UpdateGoalTaskInput{Status: &failed, RunID: &run, RunThreadID: &thread})
+			if err != nil {
+				t.Fatal(err)
+			}
+			room, err = o.GetRoom(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := o.StartBoardGoal(ctx, room, BoardGoal{GoalID: g.ID, TaskID: task.ID, Feedback: "Revise"}); err != nil {
+				t.Fatal(err)
+			}
+			// A callback that already read the old row must also lose the
+			// race to the new run at the point where it writes its result.
+			if o.Goals.finishTaskRun(ctx, old, run, thread, "done", "stale") {
+				t.Fatal("a delayed write overwrote the new attempt")
+			}
+			got, err := o.Goals.GetTaskByID(ctx, task.ID)
+			if err != nil || got == nil || got.RunID == nil || *got.RunID != "run_"+task.ID || got.RunThreadID == nil || *got.RunThreadID != "th_"+task.ID {
+				t.Fatalf("lost the retry's worker: %+v %v", got, err)
+			}
+			if len(h.dispatched) != 1 {
+				t.Fatalf("unexpected dispatches: %+v", h.dispatched)
+			}
+			if tc.quick {
+				if got.Status != "done" || got.ResultSummary == nil || *got.ResultSummary != "new result" {
+					t.Fatalf("lost the fast completion: %+v", got)
+				}
+			} else if got.Status != "running" || got.ResultSummary != nil {
+				t.Fatalf("old worker completed the retry: %+v", got)
+			}
+		})
+	}
+}

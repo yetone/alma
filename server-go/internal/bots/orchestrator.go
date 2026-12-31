@@ -194,9 +194,10 @@ type Orchestrator struct {
 	Goals    *GoalBoard
 	Tokens   *TurnTokenStore
 
-	mu     sync.Mutex
-	host   RoomHost
-	floors map[string]*floorState // Team channels
+	mu         sync.Mutex
+	host       RoomHost
+	floors     map[string]*floorState       // Team channels
+	goalStarts map[string]map[string]func() // task id → run id → completion during dispatch
 
 	// Concurrent rooms (room_lanes.go).
 	rooms      map[string]*roomLaneState
@@ -212,10 +213,11 @@ type Orchestrator struct {
 // NewOrchestrator constructs an Orchestrator with its own GoalBoard and TurnTokenStore.
 func NewOrchestrator(reg *Registry) *Orchestrator {
 	o := &Orchestrator{
-		Registry: reg,
-		Goals:    NewGoalBoard(reg),
-		Tokens:   NewTurnTokenStore(),
-		floors:   make(map[string]*floorState),
+		Registry:   reg,
+		Goals:      NewGoalBoard(reg),
+		Tokens:     NewTurnTokenStore(),
+		floors:     make(map[string]*floorState),
+		goalStarts: make(map[string]map[string]func()),
 	}
 	o.laneInitLocked()
 	o.Goals.SetOnChange(func(roomThreadID string) {
@@ -1457,7 +1459,7 @@ func (o *Orchestrator) dispatchReadyGoalTasks(ctx context.Context, roomThreadID,
 		if owner.Model != nil {
 			model = *owner.Model
 		}
-		info, err := host.DispatchTask(ctx, DispatchGoalTaskInput{
+		info, err := o.dispatchGoalTask(ctx, host, task, DispatchGoalTaskInput{
 			Title:          title,
 			Task:           prompt,
 			BotID:          owner.ID,
@@ -1473,21 +1475,55 @@ func (o *Orchestrator) dispatchReadyGoalTasks(ctx context.Context, roomThreadID,
 			continue
 		}
 		if info != nil {
-			o.Goals.recordTaskRun(ctx, task, info)
 			started = append(started, *info)
 		}
 	}
 	return started
 }
 
+// The host can finish a run before it returns its id. Hold those callbacks
+// until the id is durable, then deliver only the one for this attempt. A
+// previous worker may finish in the same interval during a retry.
+func (o *Orchestrator) dispatchGoalTask(ctx context.Context, host RoomHost, task BotGoalTask, in DispatchGoalTaskInput) (*DispatchedRunInfo, error) {
+	o.mu.Lock()
+	if _, started := o.goalStarts[task.ID]; started {
+		o.mu.Unlock()
+		return nil, nil
+	}
+	early := make(map[string]func())
+	o.goalStarts[task.ID] = early
+	o.mu.Unlock()
+	info, err := host.DispatchTask(ctx, in)
+	if err == nil && info != nil {
+		o.Goals.recordTaskRun(context.WithoutCancel(ctx), task, info)
+	}
+	o.mu.Lock()
+	delete(o.goalStarts, task.ID)
+	o.mu.Unlock()
+	if err == nil && info != nil {
+		if finish := early[info.ID]; finish != nil {
+			finish()
+		}
+	}
+	return info, err
+}
+
 // OnBackgroundRunFinished handles completion of a goal task's background run.
 func (o *Orchestrator) OnBackgroundRunFinished(ctx context.Context, roomThreadID, goalTaskID, runID, runThreadID, status, summary, errText string) {
-	if roomThreadID == "" || goalTaskID == "" {
+	if roomThreadID == "" || goalTaskID == "" || runID == "" {
 		return
 	}
+	o.mu.Lock()
+	if early, starting := o.goalStarts[goalTaskID]; starting {
+		early[runID] = func() {
+			o.OnBackgroundRunFinished(context.WithoutCancel(ctx), roomThreadID, goalTaskID, runID, runThreadID, status, summary, errText)
+		}
+		o.mu.Unlock()
+		return
+	}
+	o.mu.Unlock()
 	task, err := o.Goals.GetTaskByID(ctx, goalTaskID)
-	if err != nil || task == nil || task.RoomThreadID != roomThreadID ||
-		(task.RunID != nil && runID != "" && *task.RunID != runID) {
+	if err != nil || task == nil || task.RoomThreadID != roomThreadID || task.RunID == nil || *task.RunID != runID {
 		return
 	}
 	failed := status == "failed" || status == "skipped"
@@ -1504,16 +1540,9 @@ func (o *Orchestrator) OnBackgroundRunFinished(ctx context.Context, roomThreadID
 	} else if sum == "" {
 		sum = "Completed"
 	}
-	var ridPtr, rthPtr *string
-	if runID != "" {
-		ridPtr = &runID
+	if !o.Goals.finishTaskRun(ctx, task, runID, runThreadID, st, personal.Clip(sum, 2000)) {
+		return
 	}
-	if runThreadID != "" {
-		rthPtr = &runThreadID
-	}
-	_, _ = o.Goals.UpdateTask(ctx, task.ID, UpdateGoalTaskInput{
-		Status: &st, ResultSummary: &sum, RunID: ridPtr, RunThreadID: rthPtr,
-	})
 
 	owner, _ := o.Registry.GetBot(ctx, task.OwnerBotID)
 	prefix := fmt.Sprintf(`Finished "%s":`, task.Title)

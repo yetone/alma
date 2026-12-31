@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -35,11 +36,28 @@ func (e boardExecutors) startBot(ctx context.Context, req board.ExecutionRequest
 	if prev != nil && prev.ThreadID != "" {
 		source = prev.ThreadID
 	}
-	// A review sent back to a Bot Ask continues the conversation.
-	// A failed attempt or a direct chat instead supplies context
-	// to a new Ask without writing into the original DM.
+	// A rejected handoff (for example, a disabled Bot) leaves a completed
+	// Ask behind. Retry the feedback in that Ask. A failed run or a direct
+	// chat supplies context to a new Ask without writing into the old DM.
 	a := e.s.personalAgentNow()
-	if prev != nil && prev.Status == "review" && boardRun(a, prev.RunID) != nil {
+	var runStatus string
+	if prev != nil {
+		runStatus = strField(boardRun(a, prev.RunID), "status")
+	}
+	switch runStatus {
+	case "running", "waiting":
+		return board.Execution{}, boardConflict("The conversation has resumed or changed. Check its latest result")
+	case "done":
+		// A deleted work thread can never accept a follow-up. Only an
+		// explicit retry after a failed handoff may replace it. A read
+		// error is not evidence that the thread was deleted.
+		if db := e.s.DB(); prev.LaunchFailed && db != nil && prev.ThreadID != "" {
+			var one int
+			err := db.QueryRowContext(ctx, `SELECT 1 FROM chat_threads WHERE id = ?`, prev.ThreadID).Scan(&one)
+			if errors.Is(err, sql.ErrNoRows) {
+				break
+			}
+		}
 		input := personal.SendInput{RunID: prev.RunID, Text: boardTask(req), SourceThreadID: req.ThreadID}
 		if b.ReasoningEffort != nil {
 			input.ReasoningEffort = *b.ReasoningEffort

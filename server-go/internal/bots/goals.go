@@ -849,8 +849,7 @@ func (g *GoalBoard) reviewIfComplete(ctx context.Context, roomID, goalID string)
 	}
 }
 
-// A quick run can finish before DispatchTask returns. Only fill the link
-// columns, never write an older copy of the status over that result.
+// Only fill the link columns. Edits made during dispatch must survive.
 func (g *GoalBoard) recordTaskRun(ctx context.Context, task BotGoalTask, run *DispatchedRunInfo) {
 	db, err := g.registry.db(ctx)
 	if err != nil {
@@ -865,6 +864,32 @@ func (g *GoalBoard) recordTaskRun(ctx context.Context, task BotGoalTask, run *Di
 			g.emit(task.RoomThreadID)
 		}
 	}
+}
+
+// The task may have been retried since the callback first read it. Check
+// ownership in the same write as the result before notifying the room or
+// unlocking dependents. An unassigned run id never accepts a completion.
+func (g *GoalBoard) finishTaskRun(ctx context.Context, task *BotGoalTask, runID, threadID, status, summary string) bool {
+	db, err := g.registry.db(ctx)
+	if err != nil {
+		return false
+	}
+	now := nowISO()
+	r, err := db.ExecContext(ctx, `
+		UPDATE bot_goal_tasks SET status = ?, result_summary = ?, updated_at = ?,
+			run_thread_id = COALESCE(run_thread_id, NULLIF(?, ''))
+		WHERE id = ? AND goal_id = ? AND run_id = ?
+		  AND (run_thread_id IS NULL OR ? = '' OR run_thread_id = ?)`,
+		status, summary, now, threadID, task.ID, task.GoalID, runID, threadID, threadID)
+	if err != nil {
+		return false
+	}
+	if n, _ := r.RowsAffected(); n != 1 {
+		return false
+	}
+	_, _ = db.ExecContext(ctx, `UPDATE bot_goals SET updated_at = ? WHERE id = ?`, now, task.GoalID)
+	g.emit(task.RoomThreadID)
+	return true
 }
 
 // ReplaceHerdrPane updates any goal task bound to oldPane to point at newPane
