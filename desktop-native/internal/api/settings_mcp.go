@@ -9,8 +9,15 @@ import (
 
 // The MCP Servers settings endpoints (src/services/mcpApiClient.ts).
 
+// MCOAuthConfig holds static OAuth client credentials (oauth.clientId /
+// oauth.clientSecret) from a marketplace server template.
+type MCOAuthConfig struct {
+	ClientID     string `json:"clientId,omitempty"`
+	ClientSecret string `json:"clientSecret,omitempty"`
+}
+
 // MCConfig is MCPServerConfig: MCPStdioConfig (command, args, env) or
-// MCPRemoteConfig (url, headers, transport).
+// MCPRemoteConfig (url, headers, transport, oauth).
 type MCConfig struct {
 	Command   string            `json:"command,omitempty"`
 	Args      []string          `json:"args,omitempty"`
@@ -18,6 +25,7 @@ type MCConfig struct {
 	URL       string            `json:"url,omitempty"`
 	Headers   map[string]string `json:"headers,omitempty"`
 	Transport string            `json:"transport,omitempty"`
+	OAuth     *MCOAuthConfig    `json:"oauth,omitempty"`
 }
 
 // IsStdio is isStdioConfig.

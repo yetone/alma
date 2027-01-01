@@ -2429,7 +2429,7 @@ func New(cfg Config) *Server {
 			return providers.ChildNoProxy(ctx, s.DB)
 		}
 		mcpclient.Register(r, s.MCP)
-		mcpservers.Register(r, &mcpservers.Service{Manager: s.MCP, MigrateOAuth: oauthRows.migrateOAuth(s.Bridge.MCPMigrateOAuth)})
+		mcpservers.Register(r, &mcpservers.Service{Manager: s.MCP, MigrateOAuth: oauthRows.migrateOAuth(s.Bridge.MCPMigrateOAuth), SeedOAuthClient: oauthMgr.SeedClientCredentials})
 		// B74: the reconnect after sign-in needs Go to own the connections.
 		oauthMgr.Reconnect = s.MCP.Reconnect
 		mcpoauth.Register(r, oauthMgr)

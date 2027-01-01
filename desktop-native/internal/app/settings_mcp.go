@@ -347,7 +347,7 @@ func mcParamKey(p api.MCParam) string {
 }
 
 // mcInstall is handleInstall: ${KEY} substituted into the command, args
-// and env, or the url and headers.
+// and env, or the url, headers and oauth client credentials.
 func (a *App) mcInstall(st *mcState) {
 	m := st.mcMethod()
 	if m == nil || m.Config == nil || (!m.Config.IsStdio() && !m.Config.IsRemote()) {
@@ -377,6 +377,13 @@ func (a *App) mcInstall(st *mcState) {
 			cfg.Headers = map[string]string{}
 			for k, v := range m.Config.Headers {
 				cfg.Headers[k] = sub(v)
+			}
+		}
+		if m.Config.OAuth != nil {
+			cid := strings.TrimSpace(sub(m.Config.OAuth.ClientID))
+			csec := strings.TrimSpace(sub(m.Config.OAuth.ClientSecret))
+			if cid != "" {
+				cfg.OAuth = &api.MCOAuthConfig{ClientID: cid, ClientSecret: csec}
 			}
 		}
 	}

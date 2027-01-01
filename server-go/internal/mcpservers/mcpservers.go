@@ -10,6 +10,7 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
@@ -29,6 +30,9 @@ type Service struct {
 	Owned func() bool
 	// MigrateOAuth is databaseService.migrateMCPOAuthToken(from, to), in Node.
 	MigrateOAuth func(ctx context.Context, from, to string) error
+	// SeedOAuthClient persists static OAuth client credentials provided in a
+	// remote server's install config (config.oauth) into mcp_oauth_tokens.
+	SeedOAuthClient func(serverID, clientID, clientSecret string) error
 	// Now is the clock (tests).
 	Now func() time.Time
 }
@@ -241,6 +245,20 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 			if err := s.MigrateOAuth(r.Context(), "pending:"+url, name); err != nil {
 				httpx.Error(w, r, 500, "Failed to create MCP server: "+err.Error())
 				return nil
+			}
+		}
+		if s.SeedOAuthClient != nil {
+			if oa, ok := jsonx.AsObject(scObj.Val("oauth")); ok {
+				cid, _ := oa.Val("clientId").(string)
+				csec, _ := oa.Val("clientSecret").(string)
+				cid = strings.TrimSpace(cid)
+				csec = strings.TrimSpace(csec)
+				if cid != "" {
+					if err := s.SeedOAuthClient(name, cid, csec); err != nil {
+						httpx.Error(w, r, 500, "Failed to create MCP server: "+err.Error())
+						return nil
+					}
+				}
 			}
 		}
 	}

@@ -284,6 +284,37 @@ func (m *Manager) revoke(serverID string) error {
 	return m.store.remove(serverID)
 }
 
+// SeedClientCredentials persists static OAuth client credentials (e.g. from a
+// marketplace install template) for serverID so the OAuth flow uses them
+// instead of dynamic client registration.
+func (m *Manager) SeedClientCredentials(serverID, clientID, clientSecret string) error {
+	clientID = strings.TrimSpace(clientID)
+	clientSecret = strings.TrimSpace(clientSecret)
+	if serverID == "" || clientID == "" {
+		return nil
+	}
+	if m.DB == nil || m.DB() == nil {
+		return errorString("database not initialized")
+	}
+	m.init()
+	p := m.provider(serverID)
+	if r, err := m.store.get(serverID); err != nil {
+		return err
+	} else if r != nil && r.clientID != "" && r.clientID != clientID {
+		if err := p.invalidate("tokens"); err != nil {
+			return err
+		}
+	}
+	if err := p.saveClientInformation(&clientInfo{
+		id:        clientID,
+		secret:    clientSecret,
+		hasSecret: clientSecret != "",
+	}); err != nil {
+		return err
+	}
+	return m.clearError(serverID)
+}
+
 func (m *Manager) recordError(serverID, msg string) error {
 	return m.store.update(serverID, []col{{"last_error", msg}, {"last_error_at", dbrow.Now()}})
 }
