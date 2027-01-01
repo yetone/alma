@@ -230,6 +230,10 @@ var movedSearchCases = []searchCase{
 	{"switcher background", "ui", "settings-ui-switcher-track", ""},
 	{"agents in alma's sidebar", "ui", "settings-ui-merge-agents", ""},
 	{"fold a lead", "ui", "settings-ui-fold-lead", ""},
+	{"bot dms in the chat view", "ui", "settings-ui-bot-dm-view", ""},
+	{"show bot avatar", "ui", "settings-ui-bot-dm-avatars", ""},
+	{"show my avatar", "ui", "settings-ui-bot-dm-user-avatar", ""},
+	{"my avatar", "ui", "settings-ui-bot-user-avatar", ""},
 	{"recent chats per project", "ui", "settings-ui-project-recent", ""},
 	{"system caret", "ui", "settings-ui-system-caret", ""},
 	{"persist terminals", "ui", "settings-ui-persist-terminal", ""},
@@ -305,6 +309,7 @@ func TestSettingsMovedRowsSearchable(t *testing.T) {
 	s := &sh.a.sw
 	// The rows that show only while their switch is on.
 	s.set("whisper.enabled", true)
+	s.set(botDMUserAvatarPath, true)
 	chatSetIn(s, "chat.soundEffects", chatSoundFields, "enabled", true)
 	s.set("ui.haptics", map[string]any{"enabled": true, "style": "edc", "strength": "strong"})
 	sh.frames(20)

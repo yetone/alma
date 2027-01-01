@@ -286,6 +286,9 @@ var settingsExtra = []struct {
 	{"ui", "settings-ui-show-lead-unread", "settings.ui.showLeadChildrenInUnread", "Show lead child chats in Unread", "lead child sub chats sessions unread list badge notification 子会话 未读 清单 提醒 リード 子セッション 未読", ""},
 	{"ui", "settings-ui-fold-lead", "settings.ui.foldLeadThreads", "Fold child chats under their main chat", "lead sub chats threads children fold collapse nested sidebar default 子会话 收起 折叠 主会话 サブ 折りたたむ", ""},
 	{"ui", "settings-ui-bot-dm-view", "settings.ui.botDMChatView", "Bot DMs in the chat view", "bot dm direct message private chat view bubble bubbles classic normal font 机器人 私聊 私信 气泡 普通 聊天 视图 字体 排版 ボット 吹き出し 表示", ""},
+	{"ui", "settings-ui-bot-dm-avatars", "settings.ui.botDMAvatars", "Show bot avatar in DMs", "bot dm direct message private chat avatar face icon bubble 机器人 私聊 私信 头像 气泡 左侧 ボット アバター", ""},
+	{"ui", "settings-ui-bot-dm-user-avatar", "settings.ui.botDMUserAvatar", "Show my avatar in DMs", "user self my dm direct message private chat avatar face icon bubble 我的 自己 玩家 私聊 私信 头像 气泡 右侧 自分 アバター", ""},
+	{"ui", "settings-ui-bot-user-avatar", "settings.ui.botUserAvatar", "My avatar", "user self my avatar face geometric emoji picture photo image upload color picker customize 我的 自己 玩家 头像 表情 几何 图片 照片 上传 配色 アバター 画像 사진", ""},
 	{"ui", "settings-ui-merge-agents", "settings.ui.sidebarMergeAgents", "Herdr agents in Alma's sidebar", "herdr agents merge merged unified combine one sidebar list alma threads together 合并 侧边栏 统一 エージェント 統合 サイドバー", ""},
 	{"ui", "settings-ui-switcher-track", "settings.ui.sidebarSwitcherTrack", "Sidebar switcher background", "sidebar switcher toggle capsule pill background track alma herdr 胶囊 背景", ""},
 	{"ui", "settings-ui-reset-layout", "layout.reset", "Reset Layout", "layout reset width panel", ""},
@@ -385,7 +388,26 @@ func (a *App) settingsIndex() []settingsHit {
 			it.anchor == "settings-general-daemon" && !a.daemonRowShown() {
 			continue
 		}
-		add(settingsHit{id: "extra:" + it.key, title: i18n.T(it.key, it.fallback), tab: it.tab, anchor: it.anchor}, it.keywords, it.fallback)
+		anchor := it.anchor
+		switch anchor {
+		case "settings-ui-bot-dm-avatars", "settings-ui-bot-dm-user-avatar", "settings-ui-bot-user-avatar":
+			dmChatView := a.botDMChatView()
+			if a.sw.local != nil {
+				dmChatView = a.sw.on(botDMChatViewPath)
+			}
+			if dmChatView {
+				anchor = "settings-ui-bot-dm-view"
+			} else if anchor == "settings-ui-bot-user-avatar" {
+				userAvatarOn := a.botDMUserAvatar()
+				if a.sw.local != nil {
+					userAvatarOn = a.sw.on(botDMUserAvatarPath)
+				}
+				if !userAvatarOn {
+					anchor = "settings-ui-bot-dm-user-avatar"
+				}
+			}
+		}
+		add(settingsHit{id: "extra:" + it.key, title: i18n.T(it.key, it.fallback), tab: it.tab, anchor: anchor}, it.keywords, it.fallback)
 	}
 	for _, k := range kbSConfigs {
 		name, _ := k.name()

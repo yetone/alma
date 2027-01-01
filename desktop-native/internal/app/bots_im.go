@@ -28,8 +28,11 @@ import (
 const (
 	botIMBubbleR   = 14 // a bubble's corner
 	botIMTailR     = 4  // the corner that points at its sender
-	botIMAvatar    = 24 // a sender's round avatar
-	botIMAvatarGap = 8  // avatar to bubble
+	botIMAvatar          = 24  // a sender's round avatar
+	botIMAvatarGap       = 8   // avatar to bubble
+	botIMAvatarNarrow    = 20  // avatar diameter on narrow viewports
+	botIMAvatarGapNarrow = 6   // avatar-to-bubble gap on narrow viewports
+	botIMNarrowW         = 380 // list width below which avatar & gap compact
 	botIMGroupGap  = 16 // between two senders' groups
 	botIMInsideGap = 4  // between two bubbles of one group
 	botIMTextSize  = 14 // bubble text
@@ -42,6 +45,33 @@ const (
 
 // botIMMaxPct is a bubble's widest share of the list.
 const botIMMaxPct = 72
+
+// botIMShowBotAvatar reports whether a bot message row reserves the left
+// avatar column: rooms always do, and DMs do when ui.botDMAvatars is on.
+func (a *App) botIMShowBotAvatar(r *botIMRow) bool {
+	return !r.s.self && (!r.dm || a.botDMAvatars())
+}
+
+// botIMShowUserAvatar reports whether a user message row reserves the right
+// avatar column: DM rows do when ui.botDMUserAvatar is on.
+func (a *App) botIMShowUserAvatar(r *botIMRow) bool {
+	return r.s.self && r.dm && a.botDMUserAvatar()
+}
+
+// botIMShowAvatar reports whether a row shows an avatar column on either side.
+func (a *App) botIMShowAvatar(r *botIMRow) bool {
+	return a.botIMShowBotAvatar(r) || a.botIMShowUserAvatar(r)
+}
+
+// botIMAvatarMetrics picks avatar diameter and gap for the available width.
+// Compacting below botIMNarrowW applies only to DM rows with avatars enabled,
+// keeping Bot Rooms and legacy avatar-off DM layouts unchanged.
+func botIMAvatarMetrics(avail float32, compact bool) (size, gap float32) {
+	if compact && avail > 0 && avail < botIMNarrowW {
+		return botIMAvatarNarrow, botIMAvatarGapNarrow
+	}
+	return botIMAvatar, botIMAvatarGap
+}
 
 // botIMThread reports whether the thread reads as an IM chat: a bot room's
 // thread, or a bot's 1:1 DM unless DMs use the chat view (bots_dm_view.go).
@@ -112,7 +142,8 @@ type botIMSender struct {
 // thread belongs to.
 func (a *App) botIMSenderOf(ts *threadState, m *api.Message) botIMSender {
 	if m.Role() == "user" {
-		return botIMSender{key: "self", self: true}
+		av, col := a.botUserAvatar()
+		return botIMSender{key: "self", self: true, avatar: av, color: col}
 	}
 	if raw := m.Metadata.Extra["botAuthor"]; len(raw) > 0 {
 		if s := botIMSenderOfRaw(raw); s.key != "" {
@@ -234,13 +265,62 @@ func botIMHerdrChats(m *api.Message) []n3aHerdrChat {
 	return n3aMessageChats(m, n3aChatsOf(m))
 }
 
+// botIMActionsW estimates the fixed width of the outer action bar (and
+// version pager, when shown) beside a bubble so narrow layouts never push
+// rich content past the row's bounds.
+func (a *App) botIMActionsW(ts *threadState, r *botIMRow) float32 {
+	n := 3 // React, Reply, More
+	if n3aHasText(r.msg) {
+		n++ // Copy
+		if !r.s.self {
+			n++ // Read aloud
+		}
+	}
+	w := float32(n)*botIMActionBtn + float32(n-1)
+	if ts != nil && a.botIMRegenerates(ts.id, r.msg) {
+		if vc, vi := r.msg.Metadata.VersionCount, r.msg.Metadata.VersionIndex; vc != nil && *vc > 1 && vi != nil {
+			// Two 19.5px chevron buttons (39px) + label digits + small buffer + bar gap (3.25px).
+			lbl := strconv.Itoa(*vi+1) + "/" + strconv.Itoa(*vc)
+			w += 39 + float32(len(lbl))*8 + 4 + 3.25
+		}
+	}
+	return w
+}
+
+// botIMBodyBudget returns the widest im-body column that fits inside avail
+// alongside the avatar slot (when shown) and the outer action bar.
+func (a *App) botIMBodyBudget(ts *threadState, r *botIMRow, avail float32) float32 {
+	if avail <= 0 {
+		return 0
+	}
+	showAvatar := a.botIMShowAvatar(r)
+	avSize, rowGap := botIMAvatarMetrics(avail, r.dm && showAvatar)
+	pctW := avail * botIMBodyPct(r) / 100
+	if showAvatar {
+		pctW -= avSize + rowGap
+	}
+	fitW := avail - 2*botIMPadX - a.botIMActionsW(ts, r) - rowGap
+	if showAvatar {
+		fitW -= avSize + rowGap
+	}
+	budget := min(pctW, fitW)
+	if budget < 0 {
+		return 0
+	}
+	return budget
+}
+
 // botIMHerdrW is the herdr cards' narrowest: a card's own width under a
 // bubble as short as "ok", inside the body's share of the stream.
-func botIMHerdrW(r *botIMRow, avail float32) float32 {
+func (a *App) botIMHerdrW(ts *threadState, r *botIMRow, avail float32) float32 {
 	if avail <= 0 {
 		return botIMHerdrMinW
 	}
-	return min(botIMHerdrMinW, avail*botIMBodyPct(r)/100)
+	w := a.botIMBodyBudget(ts, r, avail)
+	if w <= 0 {
+		return 0
+	}
+	return min(botIMHerdrMinW, w)
 }
 
 // botIMCompletionText returns the user-facing result of an AttemptCompletion
@@ -496,7 +576,11 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 				ui.Text(c, r.sep).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Unselectable()
 			})
 		}
-		row := ui.Row(c.Key("im-line")).Margin(r.gap, 0, 0, 0).Gap(botIMAvatarGap).AlignItems(ui.Start)
+		showBotAvatar := a.botIMShowBotAvatar(r)
+		showUserAvatar := a.botIMShowUserAvatar(r)
+		showAvatar := showBotAvatar || showUserAvatar
+		avSize, rowGap := botIMAvatarMetrics(avail, r.dm && showAvatar)
+		row := ui.Row(c.Key("im-line")).Margin(r.gap, 0, 0, 0).Gap(rowGap).AlignItems(ui.Start)
 		if r.s.self {
 			row.Justify(ui.End)
 		}
@@ -505,14 +589,14 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 			if r.s.self {
 				a.botIMActions(c, p, ts, r, hovered) // bots_im_actions.go: on the bubble's outer side
 			}
-			if !r.s.self && !r.dm {
+			if showBotAvatar {
 				// A sender's bubbles share one left edge: the avatar stands in
 				// its column on the group's head only.
-				slot := ui.Box(c.Key("im-av")).Width(botIMAvatar).Shrink(0)
+				slot := ui.Box(c.Key("im-av")).Width(avSize).Shrink(0)
 				if r.head {
 					a.botPicNeed(r.s.avatar)
 					slot.Children(func() {
-						botAvatar(c.Key("av"), p, r.s.avatar, r.s.color, botIMSeed(r.s), botIMAvatar, false)
+						botAvatar(c.Key("av"), p, r.s.avatar, r.s.color, botIMSeed(r.s), avSize, false)
 					})
 				}
 			}
@@ -551,14 +635,8 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 				}()
 				if len(widgets) > 0 {
 					cardW := float32(600)
-					if avail > 0 {
-						w := avail * botIMBodyPct(r) / 100
-						if !r.dm {
-							w -= botIMAvatar + botIMAvatarGap
-						}
-						if w > 0 {
-							cardW = min(w, 680)
-						}
+					if w := a.botIMBodyBudget(ts, r, avail); w > 0 {
+						cardW = min(w, 680)
 					}
 					ui.Column(c.Key("im-widgets")).Width(cardW).MaxWidthPercent(100).Margin(under, 0, 0, 0).Gap(chatBlock).Children(func() {
 						for _, pt := range widgets {
@@ -573,7 +651,7 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 				// print them, so without this the main conversation (Alma's DM)
 				// named a chat no one could open (yetone, 12-22: hc:t1fx).
 				if herdrChats {
-					ui.Column(c.Key("im-herdr")).MinWidth(botIMHerdrW(r, avail)).Margin(under, 0, 0, 0).
+					ui.Column(c.Key("im-herdr")).MinWidth(a.botIMHerdrW(ts, r, avail)).MaxWidthPercent(100).Margin(under, 0, 0, 0).
 						Children(func() { a.n3aHerdrCards(c, p, r.msg) })
 				}
 				if !r.s.self {
@@ -581,6 +659,17 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 				}
 				a.n3aReactionChips(c, p, r.msg, r.s.self) // n3a_reactions.go
 			})
+			if showUserAvatar {
+				// The user's own bubbles share one right edge: their avatar stands
+				// in its column on the group's head only.
+				slot := ui.Box(c.Key("im-av-self")).Width(avSize).Shrink(0)
+				if r.head {
+					a.rcRoot().botPicNeed(r.s.avatar)
+					slot.Children(func() {
+						botAvatar(c.Key("av"), p, r.s.avatar, r.s.color, botUserAvatarSeed, avSize, false)
+					})
+				}
+			}
 			if !r.s.self {
 				a.botIMActions(c, p, ts, r, hovered)
 			}
@@ -610,9 +699,10 @@ func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *b
 		// 2026-12-22).
 		bg, fg = p.ChatUserBg, w3UserFg(p)
 	}
+	showBotAvatar := a.botIMShowBotAvatar(r)
 	rad := [4]float32{botIMBubbleR, botIMBubbleR, botIMBubbleR, botIMBubbleR}
 	if r.tail {
-		if r.s.self || r.dm {
+		if r.s.self || (r.dm && !showBotAvatar) {
 			rad[2] = botIMTailR // bottom right, toward its sender
 		} else {
 			rad[3] = botIMTailR // bottom left, toward the avatar
@@ -638,13 +728,9 @@ func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *b
 	// An image's widest, inside the bubble's padding and the avatar's column.
 	imgMaxW := float32(botIMImgMaxW)
 	if avail > 0 {
-		inner := avail*botIMBodyPct(r)/100 - 24 // the bubble's padding
-		if !r.s.self {
-			inner -= botIMAvatar + botIMAvatarGap
-		}
-		if inner > 0 {
-			imgMaxW = min(imgMaxW, inner)
-		}
+		w := a.botIMBodyBudget(ts, r, avail)
+		inner := max(float32(48), w-24) // bubble padding, bounded safely on ultra-narrow panes
+		imgMaxW = min(imgMaxW, inner)
 	}
 	bubble.Children(func() {
 		a.botIMQuote(c, p, ts, r) // bots_im_actions.go: what a reply answers

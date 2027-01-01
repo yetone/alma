@@ -3,6 +3,7 @@ package app
 import (
 	"runtime"
 	"strconv"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -54,6 +55,10 @@ func init() {
 	}
 	settingsDefaults["ui.sidebarSwitcherTrack"] = hdsTrackDefault
 	settingsDefaults[hdsMergePath] = hdsMergeDefault
+	settingsDefaults[botDMAvatarsPath] = false
+	settingsDefaults[botDMUserAvatarPath] = false
+	settingsDefaults[botUserAvatarPath] = ""
+	settingsDefaults[botUserAvatarColorPath] = ""
 }
 
 // uiSPage is the section's own state: the system font list, the two font
@@ -67,11 +72,24 @@ type uiSPage struct {
 	global, code, term uiSCombo
 	sidebarW           float64
 	strongPick         tcEditor // Bold Text Color's picker (msg_strong_color.go)
+	userAvatarOpen    bool
+	userAvatarPick    botAvatarPickerState
+	userAvatarLast    string
+	userAvatarPickGen uint64
 
 	labels uiSLabels
 }
 
 func uiSState(s *settingsWindow) *uiSPage { return pageState[uiSPage](s, "ui") }
+
+func (st *uiSPage) clearUserAvatarPicker() {
+	if st.userAvatarOpen || st.userAvatarPick.syncedFor != "" || st.userAvatarLast != "" {
+		st.userAvatarPickGen++
+		st.userAvatarOpen = false
+		st.userAvatarPick = botAvatarPickerState{}
+		st.userAvatarLast = ""
+	}
+}
 
 // loadFonts fetches the system font list once per window; the comboboxes
 // are disabled while it loads.
@@ -116,8 +134,12 @@ var uiAdvancedAnchors = map[string]bool{
 	"settings-ui-merge-agents":     true,
 	"settings-ui-fold-lead":        true,
 	"settings-ui-project-recent":   true,
-	"settings-ui-large-corners":    true,
-	"settings-ui-strong-color":     true,
+	"settings-ui-large-corners":      true,
+	"settings-ui-strong-color":       true,
+	"settings-ui-bot-dm-view":        true,
+	"settings-ui-bot-dm-avatars":     true,
+	"settings-ui-bot-dm-user-avatar": true,
+	"settings-ui-bot-user-avatar":    true,
 }
 
 func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
@@ -370,6 +392,21 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 			}
 			switchRow("settings-ui-fold-lead", leadFoldPath, T("settings.ui.foldLeadThreads", "Fold child chats under their main chat"), "")
 			switchRow("settings-ui-bot-dm-view", botDMChatViewPath, T("settings.ui.botDMChatView", "Bot DMs in the chat view"), "")
+			if !s.on(botDMChatViewPath) {
+				switchRow("settings-ui-bot-dm-avatars", botDMAvatarsPath,
+					T("settings.ui.botDMAvatars", "Show bot avatar in DMs"),
+					T("settings.ui.botDMAvatarsDesc", "Show the bot's avatar beside its replies in bubble view"))
+				switchRow("settings-ui-bot-dm-user-avatar", botDMUserAvatarPath,
+					T("settings.ui.botDMUserAvatar", "Show my avatar in DMs"),
+					T("settings.ui.botDMUserAvatarDesc", "Show your avatar beside your messages in bubble view"))
+				if s.on(botDMUserAvatarPath) {
+					a.uiSUserAvatarRow(c, p, st)
+				} else {
+					st.clearUserAvatarPicker()
+				}
+			} else {
+				st.clearUserAvatarPicker()
+			}
 			if n1LargeCornersOffered() { // n1_wincorners.go
 				switchRow("settings-ui-large-corners", "ui.largeWindowCorners", T("settings.ui.largeWindowCorners", "Large window corners (26px)"), "")
 			}
@@ -385,6 +422,93 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 	})
 	a.uiSLabelDialog(c, p, st)
 	a.uiSDeleteDialog(c, p, st)
+}
+
+// uiSUserAvatarRow lets the user pick a geometric face, emoji, or picture and
+// color for their own DM bubbles, reusing official botAvatarPicker and
+// /api/bots/pictures while storing the selection in ui.* preferences.
+func (a *App) uiSUserAvatarRow(c *ui.Context, p *theme.Palette, st *uiSPage) {
+	const userAvatarPickerKey = "ui-user-avatar-picker"
+	s := &a.sw
+	T := i18n.T
+	rawAv := s.str(botUserAvatarPath)
+	rawCol := s.str(botUserAvatarColorPath)
+	if rawAv != st.userAvatarLast {
+		st.userAvatarPickGen++
+		st.userAvatarPick = botAvatarPickerState{}
+		st.userAvatarLast = rawAv
+	}
+	av := rawAv
+	col := rawCol
+	if strings.TrimSpace(col) == "" {
+		col = botAvatarDefaultColor
+	}
+	if av != "" {
+		a.rcRoot().botPicNeed(&av)
+	}
+	prevAv, prevCol := av, col
+
+	var reset func()
+	if !s.atDefault(botUserAvatarPath) || !s.atDefault(botUserAvatarColorPath) {
+		reset = func() {
+			st.userAvatarPickGen++
+			s.resetPath(botUserAvatarPath)
+			s.resetPath(botUserAvatarColorPath)
+			st.userAvatarPick = botAvatarPickerState{}
+			st.userAvatarLast = ""
+		}
+	}
+	spec := sRowSpec{
+		title: T("settings.ui.botUserAvatar", "My avatar"),
+		desc:  T("settings.ui.botUserAvatarDesc", "Choose a geometric face, emoji, or picture for your DM bubbles"),
+		reset: reset,
+		control: func() {
+			if mgPick(c, p, "ui-user-face", pickOpt{
+				label: T("settings.bots.change", "Change"),
+				open:  st.userAvatarOpen,
+				lead: func(ui.Color) {
+					avPreview := av
+					botAvatar(c.Key("av"), p, &avPreview, col, botUserAvatarSeed, 18, false)
+				},
+			}).Clicked() {
+				st.userAvatarOpen = !st.userAvatarOpen
+				if !st.userAvatarOpen {
+					st.userAvatarPickGen++
+				}
+			}
+		},
+	}
+	if st.userAvatarOpen {
+		spec.below = func() {
+			prevEmoji := st.userAvatarPick.emojiMode
+			pick := func(got func(id string)) {
+				st.userAvatarPickGen++
+				gen := st.userAvatarPickGen
+				a.rcRoot().botPicPick(func(id string) {
+					if st.userAvatarPickGen != gen || st.userAvatarPick.syncedFor != userAvatarPickerKey {
+						return
+					}
+					got(id)
+					if av != s.str(botUserAvatarPath) {
+						s.set(botUserAvatarPath, av)
+						st.userAvatarLast = av
+					}
+				})
+			}
+			botAvatarPicker(c, p, userAvatarPickerKey, pick, &st.userAvatarPick, &av, &col, botUserAvatarSeed)
+			if av != prevAv || st.userAvatarPick.emojiMode != prevEmoji {
+				st.userAvatarPickGen++
+			}
+			if av != prevAv {
+				s.set(botUserAvatarPath, av)
+				st.userAvatarLast = av
+			}
+			if col != prevCol {
+				s.set(botUserAvatarColorPath, col)
+			}
+		}
+	}
+	a2Mark(c, p, "settings-ui-bot-user-avatar", sRowOf(c.Key("ui-user-avatar"), p, spec))
 }
 
 // uiSHaptics is the haptics group's rows: the switch and, while on, the
