@@ -553,7 +553,11 @@ func (m *ChatModel) DoStream(ctx context.Context, opts provider.CallOptions) (*p
 						}
 						emit(provider.StreamPart{Type: provider.StreamTextDelta, ID: "txt-0", Delta: *d.Content})
 					}
-					if d.ToolCalls != nil {
+					// len > 0, not != nil: a gateway that sends "tool_calls": [] on
+					// every delta decodes to a non-nil empty slice, and ending
+					// reasoning there split one thought into a part per token.
+					// (GitHub: #851)
+					if len(d.ToolCalls) > 0 {
 						if activeReasoning {
 							emit(provider.StreamPart{Type: provider.StreamReasoningEnd, ID: "reasoning-0"})
 							activeReasoning = false

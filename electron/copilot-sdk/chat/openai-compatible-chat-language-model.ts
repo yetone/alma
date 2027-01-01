@@ -509,7 +509,10 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV3 {
                             });
                         }
 
-                        if (delta.tool_calls != null) {
+                        // length > 0: a gateway that sends an empty "tool_calls": []
+                        // on every delta passes `!= null`, and ending reasoning there
+                        // split one thought into a part per token. (GitHub: #851)
+                        if (delta.tool_calls != null && delta.tool_calls.length > 0) {
                             // If reasoning was active and we're starting tool calls, end reasoning first
                             // This handles the case where reasoning goes directly to tool calls with no content
                             if (isActiveReasoning) {

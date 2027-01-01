@@ -409,7 +409,10 @@ func (m *ChatModel) DoStream(ctx context.Context, opts provider.CallOptions) (*p
 				}
 				emit(provider.StreamPart{Type: provider.StreamTextDelta, ID: "txt-0", Delta: *t})
 			}
-			if tcs := rget(delta, "tool_calls"); !rnull(tcs) {
+			// !rnull → len > 0: a delta that serializes an empty "tool_calls": []
+			// is not null, and ending reasoning there split one thought into a
+			// part per token. (GitHub: #851)
+			if tcs := rget(delta, "tool_calls"); !rnull(tcs) && len(rarr(tcs)) > 0 {
 				if activeReasoning {
 					emit(provider.StreamPart{Type: provider.StreamReasoningEnd, ID: "reasoning-0", ProviderMetadata: copilotPM(opaque)})
 					activeReasoning = false
