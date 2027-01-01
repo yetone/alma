@@ -174,12 +174,16 @@ export function registerPersonalRoutes(
             const b = req.body ?? {};
             // A run handed images it is never told about cannot use them.
             let task = typeof b.task === 'string' ? b.task : '';
+            const preserveTaskWhitespace = b.preserveTaskWhitespace === true;
             if (task.trim() && typeof b.sourceThreadId === 'string' && turnAttachments) {
                 try {
-                    task = appendAttachmentPaths(
+                    const withAttachments = appendAttachmentPaths(
                         task,
                         await turnAttachments(b.sourceThreadId, typeof b.sourceMessageId === 'string' ? b.sourceMessageId : undefined)
                     );
+                    task = preserveTaskWhitespace && withAttachments !== task
+                        ? task + withAttachments.slice(task.trimEnd().length)
+                        : withAttachments;
                 } catch (err) {
                     console.warn('[Personal] dispatch attachments:', err instanceof Error ? err.message : err);
                 }
@@ -188,6 +192,7 @@ export function registerPersonalRoutes(
             const run = await need().dispatch({
                 title: typeof b.title === 'string' ? b.title : undefined,
                 task,
+                preserveTaskWhitespace,
                 model: typeof b.model === 'string' ? b.model : undefined,
                 reasoningEffort,
                 sourceThreadId: typeof b.sourceThreadId === 'string' ? b.sourceThreadId : undefined,

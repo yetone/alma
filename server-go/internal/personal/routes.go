@@ -384,10 +384,15 @@ func (s *Service) dispatch(w http.ResponseWriter, r *http.Request, b []byte, ove
 		return err
 	}
 	task := strField(in, "task")
+	preserveTaskWhitespace := in.Val("preserveTaskWhitespace") == true
 	src, srcOK := in.Val("sourceThreadId").(string)
 	a := s.agent()
 	if jsonx.TrimJS(task) != "" && srcOK && a != nil && a.host != nil {
-		task = a.host.AttachTask(r.Context(), task, src, strField(in, "sourceMessageId"))
+		withAttachments := a.host.AttachTask(r.Context(), task, src, strField(in, "sourceMessageId"))
+		if suffix, ok := strings.CutPrefix(withAttachments, strings.TrimRightFunc(task, jsonx.IsJSSpace)); preserveTaskWhitespace && withAttachments != task && ok {
+			withAttachments = task + suffix
+		}
+		task = withAttachments
 	}
 	a, err = s.need()
 	if err != nil {
@@ -398,12 +403,13 @@ func (s *Service) dispatch(w http.ResponseWriter, r *http.Request, b []byte, ove
 		effort = strField(in, "effort")
 	}
 	run, err := a.Dispatch(r.Context(), DispatchInput{
-		Title:           strField(in, "title"),
-		Task:            task,
-		Model:           strField(in, "model"),
-		ReasoningEffort: effort,
-		SourceThreadID:  src,
-		SourceMessageID: strField(in, "sourceMessageId"),
+		Title:                  strField(in, "title"),
+		Task:                   task,
+		PreserveTaskWhitespace: preserveTaskWhitespace,
+		Model:                  strField(in, "model"),
+		ReasoningEffort:        effort,
+		SourceThreadID:         src,
+		SourceMessageID:        strField(in, "sourceMessageId"),
 	})
 	if err != nil {
 		return fail(w, r, err)

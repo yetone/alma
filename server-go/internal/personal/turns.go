@@ -894,6 +894,7 @@ func (a *Agent) tellMilestoneLocked(ctx context.Context, run *jsonx.Object, line
 
 // DispatchInput is dispatch()'s input. ReplyTo nil: worked out here.
 type DispatchInput struct {
+	PreserveTaskWhitespace                                               bool
 	Title, Task, Model, ReasoningEffort, SourceThreadID, SourceMessageID string
 	Busy, FollowUp                                                       bool
 	ReplyTo                                                              any
@@ -943,6 +944,9 @@ func (a *Agent) dispatchLocked(ctx context.Context, in DispatchInput) (*jsonx.Ob
 	task := jsonx.TrimJS(in.Task)
 	if task == "" {
 		return nil, perr(400, "task is required")
+	}
+	if in.PreserveTaskWhitespace {
+		task = in.Task
 	}
 	effort, err := parsePersonalEffort(in.ReasoningEffort)
 	if err != nil {

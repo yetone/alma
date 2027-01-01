@@ -1096,6 +1096,7 @@ export class PersonalAgent implements PersonalAgentApi {
     async dispatch(input: {
         title?: string;
         task: string;
+        preserveTaskWhitespace?: boolean;
         model?: string;
         reasoningEffort?: string;
         sourceThreadId?: string;
@@ -1112,8 +1113,9 @@ export class PersonalAgent implements PersonalAgentApi {
         projectId?: string;
     }): Promise<BackgroundRun> {
         const host = this.need();
-        const task = (input.task ?? '').trim();
-        if (!task) throw new PersonalError(400, 'task is required');
+        const rawTask = input.task ?? '';
+        const task = input.preserveTaskWhitespace ? rawTask : rawTask.trim();
+        if (!task.trim()) throw new PersonalError(400, 'task is required');
         const s = this.settings();
         if (overBudget(this.spentToday(), s.dailyBudgetUsd)) {
             throw new PersonalError(402, `Daily background budget ($${s.dailyBudgetUsd?.toFixed(2)}) reached; raise it or wait until tomorrow`);

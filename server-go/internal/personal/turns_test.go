@@ -1019,3 +1019,20 @@ func TestReportGoesToTheAskingThread(t *testing.T) {
 		t.Fatal(jsonx.MarshalString(got), h.notices)
 	}
 }
+
+func TestDispatchPreservesRawTaskWhitespace(t *testing.T) {
+	a, h, _ := newTurnAgent(t, `{"settings":{"threadId":"main"}}`)
+	s := &Service{Agent: a}
+	code, body := serve(t, s, "POST", "/api/personal/dispatch", `{"task":"   \n","preserveTaskWhitespace":true}`)
+	if code != 400 {
+		t.Fatalf("blank input: %d %s", code, body)
+	}
+	code, body = serve(t, s, "POST", "/api/personal/dispatch", `{"task":"  A\nB\\nC\n","preserveTaskWhitespace":true}`)
+	if code != 200 {
+		t.Fatalf("dispatch: %d %s", code, body)
+	}
+	waitFor(t, h, func() bool { return len(h.turns) == 1 })
+	if got := h.turns[0]; !strings.HasPrefix(got, "bg1|p:m|dispatch|  A\nB\\nC\n\n\n<system-reminder>") {
+		t.Fatalf("turn did not preserve raw task: %q", got)
+	}
+}
