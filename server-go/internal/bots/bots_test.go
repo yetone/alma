@@ -1124,3 +1124,74 @@ func TestPlainChatToolCallSpeaksAsAlma(t *testing.T) {
 		}
 	}
 }
+
+func TestMigrateLegacyRoomLoopCap(t *testing.T) {
+	ctx := context.Background()
+	db, _ := openTestDB(t)
+
+	// Simulate an existing pre-upgrade database with the legacy default of 8.
+	for _, q := range []string{
+		`CREATE TABLE bot_rooms (
+			thread_id TEXT PRIMARY KEY REFERENCES chat_threads(id) ON DELETE CASCADE,
+			title TEXT NOT NULL,
+			description TEXT NOT NULL DEFAULT '',
+			mode TEXT NOT NULL DEFAULT 'group',
+			lead_bot_id TEXT,
+			max_consecutive_turns INTEGER NOT NULL DEFAULT 8,
+			budget_usd REAL,
+			spent_usd REAL NOT NULL DEFAULT 0,
+			paused INTEGER NOT NULL DEFAULT 0,
+			pause_reason TEXT,
+			active_goal_id TEXT,
+			created_at TEXT NOT NULL,
+			updated_at TEXT NOT NULL
+		)`,
+		`INSERT INTO chat_threads (id, title, created_at, updated_at) VALUES
+			('room_legacy', 'Legacy', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
+			('room_custom_low', 'Low', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
+			('room_custom_high', 'High', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
+			('room_explicit_8', 'Explicit8', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+		`INSERT INTO bot_rooms (thread_id, title, mode, max_consecutive_turns, created_at, updated_at) VALUES
+			('room_legacy', 'Legacy', 'group', 8, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
+			('room_custom_low', 'Low', 'group', 5, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
+			('room_custom_high', 'High', 'group', 30, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("seed %s: %v", q, err)
+		}
+	}
+
+	if err := EnsureTables(ctx, db); err != nil {
+		t.Fatalf("EnsureTables first run: %v", err)
+	}
+
+	capOf := func(id string) int {
+		t.Helper()
+		var n int
+		if err := db.QueryRowContext(ctx, `SELECT max_consecutive_turns FROM bot_rooms WHERE thread_id = ?`, id).Scan(&n); err != nil {
+			t.Fatalf("query %s: %v", id, err)
+		}
+		return n
+	}
+	if got := capOf("room_legacy"); got != roomHardLoopCap {
+		t.Fatalf("room_legacy max_consecutive_turns = %d, want %d", got, roomHardLoopCap)
+	}
+	if got := capOf("room_custom_low"); got != 5 {
+		t.Fatalf("room_custom_low max_consecutive_turns = %d, want 5", got)
+	}
+	if got := capOf("room_custom_high"); got != 30 {
+		t.Fatalf("room_custom_high max_consecutive_turns = %d, want 30", got)
+	}
+
+	// A room explicitly set to 8 after the one-time migration must stay 8 on subsequent startups.
+	if _, err := db.ExecContext(ctx,
+		`INSERT INTO bot_rooms (thread_id, title, mode, max_consecutive_turns, created_at, updated_at) VALUES ('room_explicit_8', 'Explicit8', 'group', 8, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`); err != nil {
+		t.Fatalf("insert room_explicit_8: %v", err)
+	}
+	if err := EnsureTables(ctx, db); err != nil {
+		t.Fatalf("EnsureTables second run: %v", err)
+	}
+	if got := capOf("room_explicit_8"); got != 8 {
+		t.Fatalf("room_explicit_8 max_consecutive_turns = %d, want 8", got)
+	}
+}
