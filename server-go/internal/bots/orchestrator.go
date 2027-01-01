@@ -98,6 +98,7 @@ type UpdateRoomInput struct {
 type StartBotTurnOpts struct {
 	ThreadID         string
 	Model            string
+	ReasoningEffort  *string
 	BotID            string
 	RoomThreadID     string
 	Source           string // "bot-room" | "team-bot"
@@ -1327,6 +1328,7 @@ func (o *Orchestrator) pump(ctx context.Context, threadID string) {
 		if err := host.StartBotTurn(ctx, StartBotTurnOpts{
 			ThreadID:         threadID,
 			Model:            model,
+			ReasoningEffort:  bot.ReasoningEffort,
 			BotID:            bot.ID,
 			Source:           "team-bot",
 			EphemeralContext: eph,

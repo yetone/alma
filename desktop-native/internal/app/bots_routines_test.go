@@ -345,7 +345,9 @@ func TestBotsRoutinesAndMemory(t *testing.T) {
 	}
 
 	// New routine: Deliver to is the DM unless a channel is picked, and
-	// Model / effort fold under Advanced.
+	// Model / effort fold under Advanced. The profile behind the dialog
+	// can already show its own effort selector.
+	profileEfforts := len(sh.tt.FindAll("Reasoning effort"))
 	sh.click(t, "New routine")
 	sh.frames(30)
 	for _, s := range []string{"Deliver to", "1:1 DM with Mira", "Advanced"} {
@@ -353,8 +355,8 @@ func TestBotsRoutinesAndMemory(t *testing.T) {
 			t.Errorf("dialog: missing %q\ntexts: %q", s, sh.tt.Texts())
 		}
 	}
-	if sh.tt.HasText("Reasoning effort") {
-		t.Errorf("effort not folded: %q", sh.tt.Texts())
+	if len(sh.tt.FindAll("Reasoning effort")) != profileEfforts {
+		t.Errorf("routine effort not folded: %q", sh.tt.Texts())
 	}
 	rt := sh.a.sw.pages["bots"].(*botsSettingsState).rt
 	rt.form.prompt = "Post a summary of the day"

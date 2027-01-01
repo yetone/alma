@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -30,6 +31,7 @@ type botsSettingsState struct {
 	editColor      string
 	editDesc       string
 	editModel      string
+	editEffort     string
 	editBudget     string
 	editEnabled    bool
 	editProactive  bool
@@ -125,8 +127,8 @@ func (a *App) botsSettingsSyncSelected(st *botsSettingsState) {
 
 // botEdit is what the editor's fields hold, Save Profile's part of them.
 type botEdit struct {
-	name, avatar, color, desc, model, budget string
-	enabled, proactive                       bool
+	name, avatar, color, desc, model, effort, budget string
+	enabled, proactive                               bool
 }
 
 func botEditOf(b *api.BotProfile) botEdit {
@@ -137,6 +139,9 @@ func botEditOf(b *api.BotProfile) botEdit {
 	if b.Model != nil {
 		e.model = *b.Model
 	}
+	if b.ReasoningEffort != nil {
+		e.effort = *b.ReasoningEffort
+	}
 	if b.DailyBudgetUsd != nil {
 		e.budget = d6BudgetString(b.DailyBudgetUsd)
 	}
@@ -145,12 +150,12 @@ func botEditOf(b *api.BotProfile) botEdit {
 
 func (st *botsSettingsState) edit() botEdit {
 	return botEdit{name: st.editName, avatar: st.editAvatar, color: st.editColor, desc: st.editDesc,
-		model: st.editModel, budget: st.editBudget, enabled: st.editEnabled, proactive: st.editProactive}
+		model: st.editModel, effort: st.editEffort, budget: st.editBudget, enabled: st.editEnabled, proactive: st.editProactive}
 }
 
 func (st *botsSettingsState) fill(e botEdit) {
 	st.editName, st.editAvatar, st.editColor, st.editDesc = e.name, e.avatar, e.color, e.desc
-	st.editModel, st.editBudget = e.model, e.budget
+	st.editModel, st.editEffort, st.editBudget = e.model, e.effort, e.budget
 	st.editEnabled, st.editProactive = e.enabled, e.proactive
 	st.editPicker.syncedFor = ""
 }
@@ -560,6 +565,11 @@ func (a *App) botsSaveProfile(st *botsSettingsState, botID string) {
 		patch["model"] = nil
 	} else {
 		patch["model"] = strings.TrimSpace(st.editModel)
+	}
+	if st.editEffort == "" {
+		patch["reasoningEffort"] = nil
+	} else {
+		patch["reasoningEffort"] = st.editEffort
 	}
 	if strings.TrimSpace(st.editBudget) == "" {
 		patch["dailyBudgetUsd"] = nil
@@ -1084,10 +1094,33 @@ func botsFormFoot(c *ui.Context, p *theme.Palette, label string, busy, blank boo
 	})
 }
 
+// A bot on the default model can run on different models in different rooms.
+// For a known model offer the composer's levels, keeping a saved choice
+// visible so it can still be cleared if the provider's capabilities change.
+func (a *App) botEffortOpts(model, current string) []selOpt {
+	opts := cronEffortOpts(current)
+	m := a.cmpModel(model)
+	if m == nil {
+		return opts
+	}
+	supported := a.cmpSupportsReasoning(m)
+	if !supported && current == "" {
+		return nil
+	}
+	levels := cmpAllowedEfforts(m)
+	return slices.DeleteFunc(opts, func(o selOpt) bool {
+		if o.value == "" || o.value == current {
+			return false
+		}
+		return !supported || (o.value != "off" && !slices.Contains(levels, o.value))
+	})
+}
+
 // botsProfile is who the picked bot is. Nothing is saved while it is typed;
 // the button that saves it is there once something differs.
 func (a *App) botsProfile(c *ui.Context, p *theme.Palette, st *botsSettingsState, bot *api.BotProfile) {
 	T := i18n.T
+	a.cmpLoadModels()
 	modelOpts := []selOpt{{value: "", label: T("settings.bots.defaultModel", "Default model")}}
 	for i := range a.models {
 		m := &a.models[i]
@@ -1119,10 +1152,20 @@ func (a *App) botsProfile(c *ui.Context, p *theme.Palette, st *botsSettingsState
 			g3ShellInput(c.Key("ed-desc"), p, &st.editDesc, T("settings.bots.rolePlaceholder", "What it is good at")).Label(role).Width(sTextW)
 		})
 		sRow(c.Key("model"), p, T("settings.bots.model", "Model"), "", func() {
-			if v, ok := a.sw.rowSelect(c, p, "bot-model-"+bot.ID, st.editModel, modelOpts); ok {
+			if v, ok := a.sw.rowSelect(c, p, "bot-model-"+bot.ID, st.editModel, modelOpts); ok && v != st.editModel {
 				st.editModel = v
+				if !slices.ContainsFunc(a.botEffortOpts(v, ""), func(o selOpt) bool { return o.value == st.editEffort }) {
+					st.editEffort = ""
+				}
 			}
 		})
+		if opts := a.botEffortOpts(st.editModel, st.editEffort); len(opts) > 0 {
+			sRow(c.Key("effort"), p, T("settings.cron.reasoningEffort", "Reasoning effort"), T("settings.cron.reasoningEffortAuto", "Automatic uses the chat's thinking depth, else the default"), func() {
+				if v, ok := a.sw.rowSelect(c, p, "bot-effort-"+bot.ID, st.editEffort, opts); ok {
+					st.editEffort = v
+				}
+			})
+		}
 		budget := T("settings.bots.dailyBudget", "Daily budget")
 		sRow(c.Key("budget"), p, budget, "", func() {
 			sNumUnit(c, p, "USD", 1e8, func() ui.Element {

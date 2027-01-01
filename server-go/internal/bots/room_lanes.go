@@ -1138,10 +1138,12 @@ func (o *Orchestrator) runLane(ctx context.Context, r *roomRunner) {
 	eph := o.buildRoomPromptContext(ctx, room, bot, note, log)
 	defer o.setInCall(r, false)
 	o.setInCall(r, true)
-	out := o.laneTurn(ctx, host, StartBotTurnOpts{
+	turn := StartBotTurnOpts{
 		ThreadID: lane, Model: turnModel, BotID: bot.ID, RoomThreadID: r.room,
-		Source: "bot-room", EphemeralContext: eph, UserText: delta, FileParts: files,
-	})
+		ReasoningEffort: bot.ReasoningEffort,
+		Source:          "bot-room", EphemeralContext: eph, UserText: delta, FileParts: files,
+	}
+	out := o.laneTurn(ctx, host, turn)
 	o.setInCall(r, false)
 	// Every turn is paid for, posted or not (held, dropped, silent, failed),
 	// so the budget is checked whenever a lane finishes, not only after a post.
@@ -1199,12 +1201,9 @@ func (o *Orchestrator) runLane(ctx context.Context, r *roomRunner) {
 			return
 		}
 		log = host.RoomLog(ctx, r.room, roomLogWindow)
-		follow, files := o.roomHeldFollow(r, bot, hold, log)
-		eph = o.buildRoomPromptContext(ctx, room, bot, note, log)
-		out = o.laneTurn(ctx, host, StartBotTurnOpts{
-			ThreadID: lane, Model: turnModel, BotID: bot.ID, RoomThreadID: r.room,
-			Source: "bot-room", EphemeralContext: eph, UserText: follow, FileParts: files,
-		})
+		turn.UserText, turn.FileParts = o.roomHeldFollow(r, bot, hold, log)
+		turn.EphemeralContext = o.buildRoomPromptContext(ctx, room, bot, note, log)
+		out = o.laneTurn(ctx, host, turn)
 		o.setInCall(r, false)
 	}
 }
