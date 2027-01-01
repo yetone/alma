@@ -10,6 +10,7 @@ const hosts = vi.hoisted(
         signin: { id: 'signin', name: 'box', sshTarget: 'u@h-signin', port: null, identityFile: null },
         win: { id: 'win', name: 'pc', sshTarget: 'me@h-win', port: null, identityFile: null },
         ok: { id: 'ok', name: 'mac', sshTarget: 'me@h-ok', port: null, identityFile: null },
+        fish: { id: 'fish', name: 'mac', sshTarget: 'me@h-fish', port: null, identityFile: null },
     })
 );
 vi.mock('../database-sqlite', () => ({ databaseService: { getRemoteHostById: (id: string) => hosts[id] } }));
@@ -17,8 +18,8 @@ vi.mock('../database-sqlite', () => ({ databaseService: { getRemoteHostById: (id
 // A master is up while $FAKE_SSH_MASTER exists; *-slow never answers,
 // *-signin signs in after 0.5s and then never answers, *-win is a Windows
 // OpenSSH whose shell is cmd, *-ok runs the command here.
-const fakeSsh = `#!/bin/sh
-printf "%s\\n" "$*" >> "$FAKE_SSH_LOG"
+const fakeSsh = String.raw`#!/bin/sh
+printf "%s\n" "$*" >> "$FAKE_SSH_LOG"
 case " $* " in
 *" -O check "*) [ -f "$FAKE_SSH_MASTER" ] && exit 0; exit 255 ;;
 *" -O exit "*) rm -f "$FAKE_SSH_MASTER"; exit 0 ;;
@@ -27,6 +28,9 @@ tgt=; prev=
 for a; do tgt=$prev; prev=$a; done
 case "$tgt" in
 *-ok) exec /bin/sh -c "$prev" ;;
+*-fish)
+    # Fish reduces a pair of backslashes to one even inside single quotes.
+    exec /bin/sh -c "$(printf '%s' "$prev" | sed 's/\\\\/\\/g')" ;;
 *-slow) exec sleep 5 ;;
 *-signin) sleep 0.5; : > "$FAKE_SSH_MASTER"; exec sleep 5 ;;
 *-win)
@@ -72,6 +76,13 @@ describe.skipIf(process.platform === 'win32')('remote host ssh timeouts', () => 
         for (let i = 0; i < 100 && fs.existsSync(master); i++) await new Promise(r => setTimeout(r, 20));
         expect(fs.existsSync(master)).toBe(false);
     };
+
+    it('reads separate probe fields when fish is the login shell', async () => {
+        expect(await testConnection('fish')).toMatchObject({
+            ok: true,
+            info: { home: os.homedir(), platform: os.type(), hostname: os.hostname() },
+        });
+    });
 
     it('says sign-in did not finish when no connection came up', async () => {
         const { elapsed, message } = await timedOut('slow');

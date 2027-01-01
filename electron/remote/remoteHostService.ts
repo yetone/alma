@@ -300,14 +300,10 @@ export function sshTimeout(host: RemoteHost, secs: number, phase: 'sign-in' | 'c
 }
 
 /**
- * Run a POSIX shell script on the host and wait for it. The script is wrapped
- * in `sh -c '...'` so the user's login shell (fish, csh, …) never parses it.
+ * Run a POSIX shell script on the host and wait for it. The login shell
+ * parses the quoted argument before handing the script to `sh -c`.
  */
-export function execOnHost(
-    hostId: string,
-    script: string,
-    opts?: { stdin?: Buffer | string; timeoutMs?: number } & SshShare
-): Promise<HostExecResult> {
+export function execOnHost(hostId: string, script: string, opts?: { stdin?: Buffer | string; timeoutMs?: number } & SshShare): Promise<HostExecResult> {
     return runOnHost(hostId, `sh -c ${shq(script)}`, opts);
 }
 
@@ -478,7 +474,8 @@ export function getHostInfo(hostId: string): RemoteHostInfo | undefined {
 export async function testConnection(hostId: string): Promise<{ ok: boolean; latencyMs: number; info?: RemoteHostInfo; error?: string }> {
     const start = Date.now();
     try {
-        const result = await execOnHost(hostId, 'printf %s\\\\n "__alma_ok__" "$HOME" "$(uname -s 2>/dev/null)" "$(hostname 2>/dev/null)"', {
+        // Let printf interpret the newline. Fish collapses doubled backslashes before sh -c sees them.
+        const result = await execOnHost(hostId, 'printf "%s\\n" "__alma_ok__" "$HOME" "$(uname -s 2>/dev/null)" "$(hostname 2>/dev/null)"', {
             timeoutMs: 15_000,
         });
         const latencyMs = Date.now() - start;

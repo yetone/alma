@@ -340,7 +340,8 @@ func testConnection(h host, st *marks) (*jsonx.Object, *jsonx.Object) {
 		res.Set("error", msg)
 		return res, nil
 	}
-	r, err := execOnHost(h, `printf %s\\n "__alma_ok__" "$HOME" "$(uname -s 2>/dev/null)" "$(hostname 2>/dev/null)"`, 15*time.Second, st)
+	// Let printf interpret the newline. Fish collapses doubled backslashes before sh -c sees them.
+	r, err := execOnHost(h, `printf "%s\n" "__alma_ok__" "$HOME" "$(uname -s 2>/dev/null)" "$(hostname 2>/dev/null)"`, 15*time.Second, st)
 	if err != nil {
 		return failed(ms(), err.Error())
 	}

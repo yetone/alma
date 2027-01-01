@@ -23,6 +23,9 @@ tgt=; prev=
 for a; do tgt=$prev; prev=$a; done
 case "$tgt" in
 *-ok) exec /bin/sh -c "$prev" ;;
+*-fish)
+    # Fish reduces a pair of backslashes to one even inside single quotes.
+    exec /bin/sh -c "$(printf '%s' "$prev" | sed 's/\\\\/\\/g')" ;;
 *-down) echo "ssh: connect to host down port 22: Connection refused" >&2; exit 255 ;;
 *-deny) echo "u@deny: Permission denied (publickey)." >&2; exit 255 ;;
 *-bare255) exit 255 ;;
@@ -96,12 +99,20 @@ func TestB57SSH(t *testing.T) {
 	}
 	b = b[strings.IndexByte(string(b), '\n')+1:]
 	if want := "-o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ControlMaster=auto -o ControlPath=" +
-		filepath.Join(dir, "ud", "ssh-cm", "%C") + " -o ControlPersist=600 -p 2222 -i /k/id h-ok sh -c 'printf %s\\\\n "; !strings.HasPrefix(string(b), want) {
+		filepath.Join(dir, "ud", "ssh-cm", "%C") + ` -o ControlPersist=600 -p 2222 -i /k/id h-ok sh -c 'printf "%s\n" `; !strings.HasPrefix(string(b), want) {
 		t.Fatalf("argv %s", b)
 	}
 	if st, err := os.Stat(filepath.Join(dir, "ud", "ssh-cm")); err != nil || st.Mode().Perm() != 0o700 {
 		t.Fatalf("cm dir %v", err)
 	}
+
+	t.Run("fish login shell", func(t *testing.T) {
+		var st marks
+		res, info := testConnection(host{name: "fish", target: "h-fish"}, &st)
+		if info == nil || info.Val("home") != home || info.Val("platform") == "" || info.Val("hostname") == nil {
+			t.Fatalf("expected separate probe fields, got %s", jsonx.MarshalString(res))
+		}
+	})
 
 	for _, c := range []struct{ id, body, report string }{
 		{"down", `"error":"SSH connection to Ndown failed: ssh: connect to host down port 22: Connection refused — the host is unreachable (network down, VPN off, or sshd not running)."}`,
