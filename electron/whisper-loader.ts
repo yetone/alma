@@ -1,4 +1,5 @@
 import os from 'node:os';
+import fs from 'node:fs';
 import { createRequire } from 'node:module';
 
 export type WhisperVariant = 'default' | 'vulkan';
@@ -138,11 +139,7 @@ export function isCpuForced(env: NodeJS.ProcessEnv = process.env): boolean {
     return env.ALMA_WHISPER_CPU === '1' || env.ALMA_WHISPER_NO_GPU === '1';
 }
 
-export function getWhisperPlatformPackageName(
-    variant: WhisperVariant,
-    platform: NodeJS.Platform = process.platform,
-    arch: string = process.arch
-): string {
+export function getWhisperPlatformPackageName(variant: WhisperVariant, platform: NodeJS.Platform = process.platform, arch: string = process.arch): string {
     const suffix = variant !== 'default' ? `-${variant}` : '';
     return `@fugood/node-whisper-${platform}-${arch}${suffix}`;
 }
@@ -156,10 +153,7 @@ export function getWhisperPlatformPackageName(
  * - Linux: default package ships the multi-threaded AVX2 CPU build with
  *   `select.js` fallback to generic x86-64.
  */
-export function getWhisperVariants(
-    platform: NodeJS.Platform = process.platform,
-    env: NodeJS.ProcessEnv = process.env
-): WhisperVariant[] {
+export function getWhisperVariants(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): WhisperVariant[] {
     if (isCpuForced(env)) {
         return ['default'];
     }
@@ -192,7 +186,20 @@ function defaultLoadPlatformBinding(packageName: string): NativeWhisperBinding |
         return null;
     }
     const loaded = whisperReq(pkgPath) as NativeWhisperBinding & { default?: NativeWhisperBinding };
-    return loaded?.WhisperContext ? loaded : loaded?.default ?? null;
+    return loaded?.WhisperContext ? loaded : (loaded?.default ?? null);
+}
+
+/**
+ * Resolve a Whisper model's real path, expanding Windows junctions and
+ * symlinks so the native backends never see a non-ASCII or unresolved link
+ * path. A path that cannot be resolved is returned as given.
+ */
+export function resolveWhisperModelPath(filePath: string): string {
+    try {
+        return fs.realpathSync.native(filePath);
+    } catch {
+        return filePath;
+    }
 }
 
 async function defaultImportWhisperModule(): Promise<WhisperModuleExports> {
@@ -209,10 +216,12 @@ async function defaultImportWhisperModule(): Promise<WhisperModuleExports> {
  * (`@fugood/node-whisper-win32-<arch>`) with `useGpu: false` without getting
  * stuck on `@fugood/whisper.node`'s unkeyed `moduleCache`.
  */
-export async function initWhisperWithFallback(
-    options: WhisperInitOptions,
-    deps: WhisperLoaderDeps = {}
-): Promise<WhisperInitResult> {
+export async function initWhisperWithFallback(options: WhisperInitOptions, deps: WhisperLoaderDeps = {}): Promise<WhisperInitResult> {
+    // whisper.cpp's Windows Vulkan backend opens the model by its ANSI path
+    // and fails on a non-ASCII one, such as a Chinese user name, or an
+    // unresolved junction to an English folder (GitHub: 534376585-cong).
+    // Resolve the real path first so every backend opens the file it names.
+    options = { ...options, filePath: resolveWhisperModelPath(options.filePath) };
     const platform = deps.platform ?? process.platform;
     const arch = deps.arch ?? process.arch;
     const env = deps.env ?? process.env;
