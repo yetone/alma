@@ -84,8 +84,8 @@ func TestScreenServe(t *testing.T) {
 		}
 		return scrParse(fmt.Sprintf(`{"read":{"text":%q}}`, text)), nil
 	}
-	r.coreHold = func(terminal string, cols, rows int) ScreenHold {
-		h := &hpHold{}
+	r.coreHold = func(terminal string, cols, rows int, display terminalDisplay) ScreenHold {
+		h := &hpHold{display: display}
 		h.Resize(cols, rows)
 		made = append(made, h)
 		madeFor = append(madeFor, terminal)
@@ -108,8 +108,17 @@ func TestScreenServe(t *testing.T) {
 		t.Fatal("a screen socket is a viewer, not yet a terminal view")
 	}
 	// A desktop's terminal view sends its grid: the pane is held at it.
-	msgs <- `{"type":"size","cols":132,"rows":41}`
+	msgs <- `{"type":"size","cols":132,"rows":41,"display":{"fg":"#1c1c21","bg":"#ffffff"}}`
+	msgs <- `{"type":"display","display":{"fg":"bad","bg":"#888888"}}`
+	msgs <- `not json`
+	if len(made) != 1 || made[0].display.bg != "#ffffff" {
+		t.Fatal("initial display")
+	}
+	msgs <- `{"type":"display","display":{"fg":"#ededf1","bg":"#1a1a1e"}}`
 	msgs <- `{"type":"size","cols":140,"rows":41}`
+	if made[0].display.bg != "#1a1a1e" {
+		t.Fatal("updated display")
+	}
 	msgs <- `not json`
 	msgs <- `{"type":"size","cols":1,"rows":41}`
 	if len(made) != 1 || madeFor[0] != "t1" || fmt.Sprint(made[0].sizes) != "[[132 41] [140 41]]" {
@@ -171,7 +180,7 @@ func TestScreenServe(t *testing.T) {
 	}
 
 	// A pane of the old herdr is never held.
-	if r.HoldSize("w1:p1", 80, 24) != nil || (&Runtime{}).HoldSize(pane, 80, 24) != nil {
+	if r.HoldSize("w1:p1", 80, 24, terminalDisplay{}) != nil || (&Runtime{}).HoldSize(pane, 80, 24, terminalDisplay{}) != nil {
 		t.Fatal("held")
 	}
 	if ScreenInput("pane.read") || !ScreenInput("agent.send_keys") {

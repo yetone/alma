@@ -130,6 +130,7 @@ func (a *App) View(c *ui.Context) {
 	n4Ctx.main = true
 	defer func() { n4Ctx.main = false }()
 	p := a.palette(c)
+	a.hdsSyncDisplay(canvasPalette(p))
 	a.w8Tick(c, p)                   // w8_shell.go
 	a.w3Begin(p, a.win)              // w3_retro.go
 	vbMica = c.Vibrancy() && !w3On() // vb_window.go: Mica behind the sidebar on Windows 11

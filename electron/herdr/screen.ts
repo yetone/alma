@@ -3,6 +3,7 @@
 // socket a few times a second and sends only what is new.
 
 import type { HerdrClient } from './client';
+import { terminalDisplay, type TerminalDisplay } from './terminal-display';
 
 export const SCREEN_POLL_MS = 280;
 /** The pane's size changes rarely; it is read once every this many ticks. */
@@ -38,8 +39,8 @@ export const RESIZE_NUDGE_DELAYS_MS = [40, 150, 400];
  * (`{"type":"release"}`, or the socket closing). Orz_C on X: with the pane
  * at the Mac's height, the agent drew its model list under the keyboard.
  */
-export function screenSizeRequest(message: string): { cols: number; rows: number; typing?: boolean } | null {
-    let m: { type?: unknown; cols?: unknown; rows?: unknown; typing?: unknown };
+export function screenSizeRequest(message: string): { cols: number; rows: number; typing?: boolean; display?: TerminalDisplay } | null {
+    let m: { type?: unknown; cols?: unknown; rows?: unknown; typing?: unknown; display?: unknown };
     try {
         m = JSON.parse(message);
     } catch {
@@ -48,7 +49,18 @@ export function screenSizeRequest(message: string): { cols: number; rows: number
     if (!m || m.type !== 'size') return null;
     const ok = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 2 && n <= 1000;
     if (!ok(m.cols) || !ok(m.rows)) return null;
-    return m.typing === true ? { cols: m.cols, rows: m.rows, typing: true } : { cols: m.cols, rows: m.rows };
+    const display = terminalDisplay(m.display);
+    return { cols: m.cols, rows: m.rows, ...(m.typing === true ? { typing: true } : {}), ...(display ? { display } : {}) };
+}
+
+/** A theme change at the same size must not claim the grid. */
+export function screenDisplayRequest(message: string): TerminalDisplay | undefined {
+    try {
+        const m = JSON.parse(message);
+        if (m?.type === 'display') return terminalDisplay(m.display);
+    } catch {
+        return;
+    }
 }
 
 /** Whether a viewer let go of the size it asked for while typing. */

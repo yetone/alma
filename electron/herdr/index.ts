@@ -112,7 +112,7 @@ import { AgentExits, backgroundWork, claimSweep, followKeepsAwake, herdrSharedDi
 import { alertText, type AlertSnapshot } from './alert-text';
 import { askTitle, PaneTurnTitles, readLatestTurn, TurnTitles, type TurnSummarizer } from './turn-title';
 import { alertAsk, permissionPrompt } from './prompt';
-import { HerdrScreenStream, screenReleaseRequest, screenSizeRequest } from './screen';
+import { HerdrScreenStream, screenDisplayRequest, screenReleaseRequest, screenSizeRequest } from './screen';
 import { launchUrl, openableUrl, openUrlHere } from './open-url';
 import { forgetOpened, markOpened, pruneOpened, readOpened, SPAWNED_FILE, SPAWNED_MAX } from './opened';
 import { coreFirst, homeWorkspace, listWorkspaces, sendTask, taskLine, type TaskAgent, type TaskResult } from './task';
@@ -1719,6 +1719,7 @@ export class HerdrService {
             if (toCore) return this.core.call(method, p, timeoutMs);
         }
         delete p.parent_pane; // Herdr Core's alone
+        if (method === 'workspace.create' || method === 'tab.create') delete p.display;
         const ready = method === 'agent.prompt' ? this.closeGoalPrompt(p, timeoutMs) : null;
         const out = ready ? ready.then(() => this.client.call(method, p, timeoutMs)) : this.client.call(method, p, timeoutMs);
         return method === 'agent.prompt' ? out.then(r => this.promptWent(r, String(p.text ?? ''), timeoutMs)) : out;
@@ -7787,9 +7788,12 @@ function serveScreenStream(svc: HerdrService, ws: WebSocket, url: URL): void {
             return;
         }
         const size = screenSizeRequest(text);
-        if (!size) return;
-        terminal ??= svc.viewingTerminal(pane);
-        if (hold.ask(size.cols, size.rows, size.typing)) stream.resized();
+        if (size) {
+            terminal ??= svc.viewingTerminal(pane);
+            if (hold.ask(size.cols, size.rows, size.typing)) stream.resized();
+        }
+        const display = size ? size.display : screenDisplayRequest(text);
+        if (display) hold.setDisplay(display);
     });
     const streams = screenStreams.get(pane) ?? new Set<HerdrScreenStream>();
     streams.add(stream);

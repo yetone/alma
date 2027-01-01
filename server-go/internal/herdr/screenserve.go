@@ -31,7 +31,7 @@ func (r *Runtime) parked() *ParkedHolds {
 // HoldSize is holdSize: holds a herdr-core pane at the size of a view
 // showing it, a parked hold again if the pane had one; nil for a pane of
 // the old herdr, whose own window sizes its panes.
-func (r *Runtime) HoldSize(paneID string, cols, rows int) *TakenHold {
+func (r *Runtime) HoldSize(paneID string, cols, rows int, display terminalDisplay) *TakenHold {
 	if r.coreHold == nil || !isCoreID(paneID) {
 		return nil
 	}
@@ -49,7 +49,7 @@ func (r *Runtime) HoldSize(paneID string, cols, rows int) *TakenHold {
 		parked.Resize(cols, rows)
 		return &TakenHold{Hold: parked, HasBefore: true, BeforeCols: c, BeforeRows: rw}
 	}
-	return &TakenHold{Hold: r.coreHold(fromCoreID(paneID), cols, rows)}
+	return &TakenHold{Hold: r.coreHold(fromCoreID(paneID), cols, rows, display)}
 }
 
 // ParkHold is parkHold: a view's hold once the view closed; the pane
@@ -204,7 +204,7 @@ func (s *Service) OpenScreen(pane string, patches bool, conn ScreenConn) (*Scree
 	// herdr-core pane is held at that size while the view is open, and
 	// after it closes until another view takes it (hold-park.ts). The phone
 	// asks for the rows above its keyboard only while that is up.
-	v.hold = NewViewHold(func(cols, rows int) *TakenHold { return r.HoldSize(pane, cols, rows) }, func(h ScreenHold) { r.ParkHold(pane, h) })
+	v.hold = NewViewHold(func(cols, rows int, display terminalDisplay) *TakenHold { return r.HoldSize(pane, cols, rows, display) }, func(h ScreenHold) { r.ParkHold(pane, h) })
 	v.hold.linger = func(l *Lingering) { r.lingerHold(pane, l) }
 	r.addScreen(pane, v.stream)
 	return v, nil
@@ -212,19 +212,31 @@ func (s *Service) OpenScreen(pane string, patches bool, conn ScreenConn) (*Scree
 
 // Message is a text message the socket received.
 func (v *ScreenView) Message(text string) {
-	if ScreenReleaseRequest(text) {
+	raw, err := jsonx.Parse([]byte(text))
+	if err != nil {
+		return
+	}
+	m := objOf(raw)
+	if m == nil {
+		return
+	}
+	switch m.Val("type") {
+	case "display":
+		v.hold.setDisplay(parseDisplay(m.Val("display")))
+		return
+	case "release":
 		v.hold.Release()
 		v.stream.Resized()
 		return
 	}
-	cols, rows, typing, ok := ScreenSizeRequest(text)
+	cols, rows, typing, ok := screenSize(m)
 	if !ok {
 		return
 	}
 	if v.terminal == nil {
 		v.terminal = v.r.Use.ViewingTerminal(v.pane)
 	}
-	if v.hold.Ask(cols, rows, typing) {
+	if v.hold.Ask(cols, rows, typing, parseDisplay(m.Val("display"))) {
 		v.stream.Resized()
 	}
 }

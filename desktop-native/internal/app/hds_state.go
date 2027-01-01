@@ -12,6 +12,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 // hdsPrefs keeps the renderer's localStorage keys (alma.herdr.*) in the
@@ -134,11 +135,13 @@ type hdsState struct {
 	// Only a row whose end holds nothing else takes it: a mark before the
 	// column (a loop's next run, a draft's pencil) stood apart from a short
 	// time or a spinner by all the width left over.
-	accW     float32
-	reg      *herdr.Registry
-	notifier *herdr.Notifier
-	gate     herdr.AlertGate
-	watched  map[string]bool
+	accW           float32
+	reg            *herdr.Registry
+	displayReg     *herdr.Registry
+	displayPalette *theme.Palette
+	notifier       *herdr.Notifier
+	gate           herdr.AlertGate
+	watched        map[string]bool
 
 	// The Dock badge (hdsBadgeSync): herdr's count, and what it shows.
 	herdrBadge, shownBadge int
@@ -381,6 +384,19 @@ type hdsState struct {
 	// chat not opened since, and when it moved (hdsTrayPill).
 	trayDoneID   string
 	trayDoneTime int64
+}
+
+// Cache the hex strings across frames. The registry can arrive after the first draw.
+func (a *App) hdsSyncDisplay(p *theme.Palette) {
+	s := &a.rcRoot().hds
+	if s.reg != nil && (s.displayReg != s.reg || s.displayPalette != p) {
+		s.displayReg, s.displayPalette = s.reg, p
+		s.reg.SetTerminalDisplay(hdtDisplay(p))
+	}
+}
+
+func hdtDisplay(p *theme.Palette) herdr.TerminalDisplay {
+	return herdr.TerminalDisplay{FG: msgHex(p.Foreground), BG: msgHex(p.Background)}
 }
 
 // hdsConnect starts the herdr side for the local server at base: the

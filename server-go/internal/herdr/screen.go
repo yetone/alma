@@ -42,7 +42,10 @@ func ScreenSizeRequest(message string) (cols, rows int, typing, ok bool) {
 	if err != nil {
 		return 0, 0, false, false
 	}
-	m, _ := v.(*jsonx.Object)
+	return screenSize(objOf(v))
+}
+
+func screenSize(m *jsonx.Object) (cols, rows int, typing, ok bool) {
 	if m == nil || m.Val("type") != "size" {
 		return 0, 0, false, false
 	}

@@ -61,7 +61,7 @@ type CoreWatch struct {
 // Read) whenever the terminal put something out after the last draw, and
 // when the watch ended.
 func (c *CoreClient) Watch(terminal string, changed func()) *CoreWatch {
-	return &CoreWatch{c: c, attach: attachFrame(c, terminal, 80, 24, 0, true), changed: changed, answer: make(chan error, 1)}
+	return &CoreWatch{c: c, attach: attachFrame(c, terminal, 80, 24, 0, true, terminalDisplay{}), changed: changed, answer: make(chan error, 1)}
 }
 
 // Read draws the terminal's screen. After an error the watch is of no more

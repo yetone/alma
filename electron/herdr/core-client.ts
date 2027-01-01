@@ -2,6 +2,7 @@ import fs from 'fs';
 import net from 'net';
 import os from 'os';
 import path from 'path';
+import type { TerminalDisplay } from './terminal-display';
 import { HerdrRpcError, ipcPath, socketPresent } from './client';
 
 /**
@@ -142,6 +143,7 @@ const FRAME_DATA = 0;
 const FRAME_CREDIT = 1;
 const FRAME_CLOSE = 2;
 const FRAME_RESIZE = 3;
+const FRAME_FACTS = 5;
 const HEADER = 9;
 /** What herdr-core writes right after an attach's redraw (its win32-input-mode report, `h` or `l`). */
 const PAINT_END = Buffer.from('\x1b[?9001');
@@ -459,6 +461,14 @@ export class HerdrCoreClient {
         let channel = 0;
         let want = { cols: size.cols, rows: size.rows };
         let sent = { cols: 0, rows: 0 };
+        let display: TerminalDisplay | undefined;
+        let sentDisplay: TerminalDisplay | undefined;
+        // Unlike RESIZE, FACTS doesn't take the grid from another viewer.
+        const syncDisplay = () => {
+            if (stage !== 'held' || !display || (display.fg === sentDisplay?.fg && display.bg === sentDisplay?.bg)) return;
+            conn.write(encodeFrame(channel, FRAME_FACTS, Buffer.from(JSON.stringify(display))));
+            sentDisplay = display;
+        };
         const resizeFrame = () => {
             const b = Buffer.alloc(4);
             b.writeUInt16LE(want.cols, 0);
@@ -495,7 +505,9 @@ export class HerdrCoreClient {
                 frames = Buffer.from(lines.slice(nl + 1), 'latin1');
                 stage = 'attach';
                 sent = { ...want };
-                const attach = { jsonrpc: '2.0', id: 1, method: 'terminal.attach', params: { terminal, cols: want.cols, rows: want.rows, history: 0, observe: false } };
+                sentDisplay = display;
+                const params = { terminal, cols: want.cols, rows: want.rows, history: 0, observe: false, display };
+                const attach = { jsonrpc: '2.0', id: 1, method: 'terminal.attach', params };
                 conn.write(encodeFrame(0, FRAME_DATA, Buffer.from(JSON.stringify(attach))));
             } else {
                 frames = Buffer.concat([frames, chunk]);
@@ -515,6 +527,7 @@ export class HerdrCoreClient {
                     channel = Number(reply.result?.channel);
                     if (!channel) return end(new HerdrRpcError('error', 'herdr-core gave no channel'), true);
                     stage = 'held';
+                    syncDisplay(); // the palette may have changed during attach
                     // Resized while the attach was on its way.
                     if (want.cols !== sent.cols || want.rows !== sent.rows) conn.write(resizeFrame());
                 } else if (channel && f.channel === channel) {
@@ -530,6 +543,10 @@ export class HerdrCoreClient {
         conn.on('error', err => end(new HerdrRpcError('herdr_unavailable', err.message), true));
         conn.on('close', () => end(new HerdrRpcError('herdr_unavailable', 'herdr-core closed the connection'), true));
         return {
+            setDisplay(next: TerminalDisplay) {
+                display = next;
+                syncDisplay();
+            },
             resize(cols: number, rows: number) {
                 if (stage === 'over') return;
                 want = { cols, rows };
@@ -551,6 +568,7 @@ export class HerdrCoreClient {
 
 /** A terminal held at a viewer's size (HerdrCoreClient.hold). */
 export interface HerdrCoreHold {
+    setDisplay(display: TerminalDisplay): void;
     resize(cols: number, rows: number): void;
     close(): void;
     readonly ended: boolean;

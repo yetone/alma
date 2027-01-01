@@ -9,6 +9,7 @@ import { CodexSessionFinder, codexHomes, type CodexProcess, type CodexSessionMis
 import { RemoteMachine, machineOf, type MachineExec } from './core-machine';
 import { wslGuestFolder } from './files';
 import type { HerdrCoreClient } from './core-client';
+import { terminalDisplay, type TerminalDisplay } from './terminal-display';
 import { handoffShell } from './core-handoff';
 import {
     agentProgram,
@@ -2414,15 +2415,16 @@ export class HerdrCoreSource {
      * computer from another included. It outlives its parent and types no notes into it (a lead
      * follows its threads itself). A parent the core no longer knows opens it without one.
      */
-    private async openShellUnder(spaceId: string, cwd: string, parent: unknown): Promise<string> {
+    private async openShellUnder(spaceId: string, cwd: string, parent: unknown, display?: TerminalDisplay): Promise<string> {
+        const more = display ? { display } : {};
         if (isCoreId(parent)) {
             try {
-                return await this.openShell(spaceId, cwd, null, { parent: fromCoreId(parent), outlive_parent: true, no_notify: true });
+                return await this.openShell(spaceId, cwd, null, { ...more, parent: fromCoreId(parent), outlive_parent: true, no_notify: true });
             } catch (err) {
                 console.warn(`[herdr-core] open a shell under ${parent}: ${String(err)}; opening it without a parent`);
             }
         }
-        return this.openShell(spaceId, cwd);
+        return this.openShell(spaceId, cwd, null, more);
     }
 
     /** `~/app` on another machine as an absolute path there: Herdr Core starts a shell in the folder as it is given. */
@@ -2858,7 +2860,7 @@ export class HerdrCoreSource {
                 const spaceDir = typeof folder === 'string' && /^[/~]/.test(folder) ? folder : null;
                 const address = far
                     ? await this.openShell(space.id, (asked && /^[/~]/.test(asked) ? asked : spaceDir || far.cwd) || '~', far.name)
-                    : await this.openShellUnder(space.id, asked ?? (folder || this.home), params.parent_pane);
+                    : await this.openShellUnder(space.id, asked ?? (folder || this.home), params.parent_pane, terminalDisplay(params.display));
                 return { tab: { workspace_id: coreId(space.id) }, root_pane: { pane_id: coreId(address) } };
             }
 
@@ -2868,7 +2870,7 @@ export class HerdrCoreSource {
                 await this.editLayout(spaces => {
                     spaces.push({ id, folder: cwd, name: typeof params.label === 'string' ? params.label : '', tabs: [] });
                 });
-                const address = await this.openShellUnder(id, cwd, params.parent_pane);
+                const address = await this.openShellUnder(id, cwd, params.parent_pane, terminalDisplay(params.display));
                 return { workspace: { workspace_id: coreId(id) }, root_pane: { pane_id: coreId(address) } };
             }
 

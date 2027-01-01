@@ -476,6 +476,7 @@ class FakeCore {
     typed: string[] = [];
     /** RESIZE frames a viewer sent, CREDIT it gave back, and the channels it closed. */
     resizes: { cols: number; rows: number }[] = [];
+    facts: unknown[] = [];
     credits: number[] = [];
     closed: number[] = [];
     /** What a viewer that is not watch-only is sent first (its paint). */
@@ -564,6 +565,8 @@ class FakeCore {
                     this.onTyped?.(f.payload.toString());
                 } else if (f.type === 1) {
                     this.credits.push(f.payload.readUInt32LE(0));
+                } else if (f.type === 5 && f.channel === 7) {
+                    this.facts.push(JSON.parse(f.payload.toString()));
                 } else if (f.type === 3) {
                     this.resizes.push({ cols: f.payload.readUInt16LE(0), rows: f.payload.readUInt16LE(2) });
                 } else if (f.type === 2) {
@@ -2400,6 +2403,26 @@ describe('HerdrCoreSource', () => {
         expect(core.typed).toEqual([]);
     });
 
+    it('sends the palette on attach, then updates it without claiming the grid', async () => {
+        core.terminals.set('t1', term('t1'));
+        core.attachDelayMs = 150;
+        const light = { fg: '#1c1c21', bg: '#ffffff' };
+        const dark = { fg: '#ededf1', bg: '#1a1a1e' };
+        const hold = source.client.hold('t1', { cols: 90, rows: 33 });
+        try {
+            hold.setDisplay(light);
+            await vi.waitFor(() => expect(core.calls.find(c => c.method === 'terminal.attach')?.params).toMatchObject({ display: light, observe: false }));
+            hold.setDisplay(dark);
+            await vi.waitFor(() => expect(core.facts).toEqual([dark]));
+            hold.setDisplay({ ...dark });
+            hold.setDisplay(light);
+            await vi.waitFor(() => expect(core.facts).toEqual([dark, light]));
+            expect(core.resizes).toEqual([]);
+        } finally {
+            hold.close();
+        }
+    });
+
     it('attaches at the size asked for before the attach went, and sends one asked for while it was on its way', async () => {
         core.terminals.set('t1', term('t1'));
         core.attachDelayMs = 150;
@@ -2807,6 +2830,17 @@ describe('HerdrCoreSource', () => {
         await source.call('tab.close', { tab_id: 'hc:new-wsl-ubuntu/t9' }, 5_000);
         expect(core.calls.filter(c => c.method === 'terminal.kill').map(c => c.params.terminal)).toContain('wsl-ubuntu/t9');
         await expect(source.call('tab.close', { tab_id: 'hc:tbnope' }, 5_000)).rejects.toThrow(/no tab hc:tbnope/);
+    });
+
+    it('passes only valid default colors to a new local shell', async () => {
+        const display = { fg: '#1C1C21', bg: '#ffffff' };
+        const ws = (await source.call('workspace.create', { cwd: '/work', display: { ...display, other: true } }, 5_000)) as {
+            workspace: { workspace_id: string };
+        };
+        const params = { workspace_id: ws.workspace.workspace_id };
+        await source.call('tab.create', { ...params, display }, 5_000);
+        await source.call('tab.create', { ...params, display: { ...display, bg: 'bad' } }, 5_000);
+        expect(core.calls.filter(c => c.method === 'terminal.run').map(c => c.params.display)).toEqual([display, display, undefined]);
     });
 
     it('opens workspaces and tabs in the window doc, and edits it', async () => {

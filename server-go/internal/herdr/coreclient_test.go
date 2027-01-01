@@ -37,6 +37,7 @@ type fakeCore struct {
 	calls       []fcCall
 	typed       []string
 	resizes     [][2]int
+	facts       []string
 	credits     []int
 	closed      []int
 	paint       string
@@ -111,6 +112,8 @@ func (f *fakeCore) snap(field string) any {
 	switch field {
 	case "typed":
 		return append([]string(nil), f.typed...)
+	case "facts":
+		return append([]string(nil), f.facts...)
 	case "resizes":
 		return append([][2]int(nil), f.resizes...)
 	case "credits":
@@ -258,6 +261,10 @@ func (f *fakeCore) serve(conn net.Conn) {
 				f.mu.Unlock()
 				room += int(binary.LittleEndian.Uint32(fr.Payload))
 				send()
+			case fr.Type == FrameFacts && fr.Channel == 7:
+				f.mu.Lock()
+				f.facts = append(f.facts, string(fr.Payload))
+				f.mu.Unlock()
 			case fr.Type == FrameResize:
 				f.mu.Lock()
 				f.resizes = append(f.resizes, [2]int{int(binary.LittleEndian.Uint16(fr.Payload)), int(binary.LittleEndian.Uint16(fr.Payload[2:]))})
@@ -660,6 +667,32 @@ func TestCoreClientHold(t *testing.T) {
 	waitFor(t, "close", func() bool { return reflect.DeepEqual(f.snap("closed"), []int{7}) })
 	if !h.Ended() || len(f.snap("typed").([]string)) != 0 {
 		t.Fatalf("ended %v typed %v", h.Ended(), f.snap("typed"))
+	}
+}
+
+func TestCoreClientDisplay(t *testing.T) {
+	f := newFakeCore(t)
+	f.with(func() {
+		f.terminals["t1"] = `{"address":"t1"}`
+		f.attachDelay = 100 * time.Millisecond
+	})
+	light := terminalDisplay{"#1c1c21", "#ffffff"}
+	dark := terminalDisplay{"#ededf1", "#1a1a1e"}
+	h := f.client().hold("t1", 90, 33, light, nil)
+	defer h.Close()
+	waitFor(t, "attach", func() bool { return f.attach() != nil })
+	if d := parseDisplay(f.attach().Val("display")); d != light {
+		t.Fatalf("attach %+v", d)
+	}
+	h.setDisplay(dark)
+	waitFor(t, "update during attach", func() bool { return len(f.snap("facts").([]string)) > 0 })
+	h.setDisplay(dark)
+	h.setDisplay(light)
+	waitFor(t, "theme switch", func() bool {
+		return reflect.DeepEqual(f.snap("facts"), []string{jsonx.MarshalString(dark.object()), jsonx.MarshalString(light.object())})
+	})
+	if len(f.snap("resizes").([][2]int)) != 0 {
+		t.Fatal("palette reclaimed the grid")
 	}
 }
 

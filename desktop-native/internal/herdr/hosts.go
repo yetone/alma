@@ -93,9 +93,10 @@ type healEntry struct {
 // life of the window, started the first time something asks for it
 // (hosts.ts).
 type Registry struct {
-	base   string
-	remote Remote
-	prefs  Prefs
+	display TerminalDisplay
+	base    string
+	remote  Remote
+	prefs   Prefs
 
 	mu      sync.Mutex
 	st      HostsState
@@ -365,6 +366,20 @@ func (r *Registry) Select(id string) {
 	r.set(func(st *HostsState) { st.Selected = id })
 }
 
+// Each window supplies the palette for shells it creates, even before
+// a screen socket exists. RPCs may run off the UI thread.
+func (r *Registry) SetTerminalDisplay(d TerminalDisplay) {
+	r.mu.Lock()
+	r.display = d
+	r.mu.Unlock()
+}
+
+func (r *Registry) terminalDisplay() TerminalDisplay {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.display
+}
+
 // Store is the host's store, started.
 func (r *Registry) Store(id string) *Store {
 	r.mu.Lock()
@@ -379,6 +394,7 @@ func (r *Registry) Store(id string) *Store {
 		base = b.Base()
 	}
 	s = NewStore(BackendFor(id, base, r.token))
+	s.display = r.terminalDisplay
 	r.stores[id] = s
 	r.mu.Unlock()
 	if id != LocalHostID && r.remote != nil {

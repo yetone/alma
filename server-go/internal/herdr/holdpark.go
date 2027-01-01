@@ -12,6 +12,7 @@ import (
 // ScreenHold is HerdrCoreHold as a view uses it: *CoreHold is one.
 type ScreenHold interface {
 	Resize(cols, rows int)
+	setDisplay(terminalDisplay)
 	Close()
 	Ended() bool
 	Size() (cols, rows int)
@@ -114,7 +115,7 @@ type TakenHold struct {
 // the pane gets its size back: the parked hold it took over goes back to
 // its size and is parked again, and a hold of its own lets go.
 type ViewHold struct {
-	take func(cols, rows int) *TakenHold
+	take func(cols, rows int, display terminalDisplay) *TakenHold
 	park func(ScreenHold)
 
 	mu     sync.Mutex
@@ -142,28 +143,43 @@ type Lingering struct {
 }
 
 // NewViewHold is new ViewHold(take, park).
-func NewViewHold(take func(cols, rows int) *TakenHold, park func(ScreenHold)) *ViewHold {
+func NewViewHold(take func(cols, rows int, display terminalDisplay) *TakenHold, park func(ScreenHold)) *ViewHold {
 	return &ViewHold{take: take, park: park}
 }
 
 // Ask holds the pane at cols×rows; false when it can't be held (an old
 // herdr's pane).
-func (v *ViewHold) Ask(cols, rows int, typing bool) bool {
+func (v *ViewHold) Ask(cols, rows int, typing bool, display terminalDisplay) bool {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.hold != nil && !v.hold.Ended() {
 		v.hold.Resize(cols, rows)
 	} else {
 		v.hold, v.before = nil, nil
-		if taken := v.take(cols, rows); taken != nil {
+		if taken := v.take(cols, rows, display); taken != nil {
 			v.hold = taken.Hold
 			if taken.HasBefore {
 				v.before = taken
 			}
 		}
 	}
+	// A parked hold may still be using the previous viewer's theme.
+	if v.hold != nil && display.fg != "" {
+		v.hold.setDisplay(display)
+	}
 	v.typing = typing
 	return v.hold != nil
+}
+
+func (v *ViewHold) setDisplay(d terminalDisplay) {
+	if d.fg == "" {
+		return
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.hold != nil {
+		v.hold.setDisplay(d)
+	}
 }
 
 // Release: the view let go (the keyboard went away, or the socket closed).

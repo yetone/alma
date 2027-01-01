@@ -298,6 +298,9 @@ func (r *CallRouter) toBackend(method string, params any, timeout time.Duration)
 	}
 	p.Delete(CoreParentParam) // Herdr Core's alone
 	p.Delete(CoreLeadParam)
+	if method == "tab.create" || method == "workspace.create" {
+		p.Delete("display")
+	}
 	if method == "agent.prompt" {
 		if text, ok := p.Val("text").(string); ok {
 			p.Set("text", PlainPrompt(text))

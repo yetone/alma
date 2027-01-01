@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -326,7 +327,7 @@ type State struct {
 	// SmartCategories holds the host's AI-generated session classification state;
 	// nil when the host's Alma does not support smart categories yet.
 	SmartCategories *SmartCategoriesState
-	Restarts map[string]Restart
+	Restarts        map[string]Restart
 	// Archived is how many chats the host's Alma archived (archive.go);
 	// CanArchive is false against an older one, which can't.
 	Archived   int
@@ -369,6 +370,7 @@ var (
 // Store is the coding agents on one herdr host: state over /ws/herdr,
 // actions over /api/herdr/rpc (agentsStore.ts).
 type Store struct {
+	display func() TerminalDisplay
 	Backend *Backend
 
 	mu     sync.Mutex
@@ -717,6 +719,12 @@ func (s *Store) apply(j map[string]any) {
 func (s *Store) rpc(ctx context.Context, method string, params map[string]any) (any, string, error) {
 	if params == nil {
 		params = map[string]any{}
+	}
+	if (method == "tab.create" || method == "workspace.create") && s.display != nil {
+		if d := s.display(); d.FG != "" && d.BG != "" {
+			params = maps.Clone(params)
+			params["display"] = d
+		}
 	}
 	r, err := s.Backend.Post(ctx, "/api/herdr/rpc", map[string]any{"method": method, "params": params})
 	if err != nil {

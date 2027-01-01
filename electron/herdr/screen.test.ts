@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HerdrRpcError, type HerdrClient } from './client';
-import { HerdrScreenStream, screenReleaseRequest, screenSizeRequest, type HerdrScreenEnd, type HerdrScreenMessage } from './screen';
+import { HerdrScreenStream, screenDisplayRequest, screenReleaseRequest, screenSizeRequest, type HerdrScreenEnd, type HerdrScreenMessage } from './screen';
 
 /** A herdr that shows `screens` in turn (the last one repeats) in a 120×40 pane. */
 function fakeClient(screens: (string | Error)[], size = { width: 120, height: 40 }): Pick<HerdrClient, 'call'> & { calls: string[] } {
@@ -147,6 +147,17 @@ describe('HerdrScreenStream', () => {
 });
 
 describe('screen size requests', () => {
+    it('accepts a full palette with the grid or separately, without treating a theme change as a resize', () => {
+        const display = { fg: '#1c1c21', bg: '#FFFFFF' };
+        const size = JSON.stringify({ type: 'size', cols: 80, rows: 24, display });
+        const change = JSON.stringify({ type: 'display', display });
+        expect(screenSizeRequest(size)).toEqual({ cols: 80, rows: 24, display });
+        expect(screenSizeRequest(change)).toBeNull();
+        expect(screenDisplayRequest(change)).toEqual(display);
+        expect(screenDisplayRequest(JSON.stringify({ type: 'release', display }))).toBeUndefined();
+        expect(screenDisplayRequest(JSON.stringify({ type: 'display', display: { fg: '#1c1c21' } }))).toBeUndefined();
+    });
+
     it("reads a view's grid from its size message, and nothing else", () => {
         expect(screenSizeRequest('{"type":"size","cols":132,"rows":41}')).toEqual({ cols: 132, rows: 41 });
         for (const m of ['', 'size', '{"type":"size","cols":132}', '{"type":"size","cols":1.5,"rows":40}', '{"type":"size","cols":0,"rows":40}', '{"type":"size","cols":80,"rows":5000}', '{"type":"keys","cols":80,"rows":24}', 'null'])

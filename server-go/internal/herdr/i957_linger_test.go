@@ -20,7 +20,7 @@ func TestI957PhoneHoldOutlivesItsSocket(t *testing.T) {
 	r.screenCall = func(method string, params any, _ time.Duration) (any, error) {
 		return scrParse(`{"read":{"text":"$ "}}`), nil
 	}
-	r.coreHold = func(terminal string, cols, rows int) ScreenHold {
+	r.coreHold = func(terminal string, cols, rows int, display terminalDisplay) ScreenHold {
 		h := &hpHold{}
 		h.Resize(cols, rows)
 		made = append(made, h)

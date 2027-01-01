@@ -27,6 +27,7 @@ const (
 	FrameCredit = 1
 	FrameClose  = 2
 	FrameResize = 3
+	FrameFacts  = 5
 	frameHeader = 9
 	coreMaxLine = 64 * 1024 * 1024
 	// paintCap is how long a redraw without the end marker may run once it has started.
@@ -549,13 +550,16 @@ func (c *CoreClient) helloLine() []byte {
 	return append(c.request(float64(0), "hello", p), '\n')
 }
 
-func attachFrame(c *CoreClient, terminal string, cols, rows, history int, observe bool) []byte {
-	p := jsonx.NewRecord(5)
+func attachFrame(c *CoreClient, terminal string, cols, rows, history int, observe bool, display terminalDisplay) []byte {
+	p := jsonx.NewRecord(6)
 	p.Set("terminal", terminal)
 	p.Set("cols", float64(cols))
 	p.Set("rows", float64(rows))
 	p.Set("history", float64(history))
 	p.Set("observe", observe)
+	if !observe {
+		display.addTo(p)
+	}
 	return EncodeFrame(0, FrameData, c.request(float64(1), "terminal.attach", p))
 }
 
@@ -676,7 +680,7 @@ func (c *CoreClient) Observe(terminal string, history int, timeout time.Duration
 				}
 				stage = "attach"
 				// Watch only: never types or resizes, so the size asked for doesn't matter.
-				if _, err := conn.Write(attachFrame(c, terminal, 80, 24, history, true)); err != nil {
+				if _, err := conn.Write(attachFrame(c, terminal, 80, 24, history, true, terminalDisplay{})); err != nil {
 					return finish(unavailable(err.Error()))
 				}
 			}
@@ -790,7 +794,7 @@ func (c *CoreClient) Type(terminal, data string, cols, rows int, timeout time.Du
 					return err
 				}
 				stage = "attach"
-				if _, err := conn.Write(attachFrame(c, terminal, cols, rows, 0, false)); err != nil {
+				if _, err := conn.Write(attachFrame(c, terminal, cols, rows, 0, false, terminalDisplay{})); err != nil {
 					return unavailable(err.Error())
 				}
 			}
@@ -817,14 +821,15 @@ func (c *CoreClient) Type(terminal, data string, cols, rows int, timeout time.Du
 
 // CoreHold is HerdrCoreHold: a terminal held at a viewer's size.
 type CoreHold struct {
-	mu      sync.Mutex
-	stage   string
-	conn    io.ReadWriteCloser
-	channel float64
-	want    [2]int
-	sent    [2]int
-	stop    chan struct{}
-	onEnd   func(error)
+	mu                   sync.Mutex
+	stage                string
+	conn                 io.ReadWriteCloser
+	channel              float64
+	want                 [2]int
+	sent                 [2]int
+	display, sentDisplay terminalDisplay
+	stop                 chan struct{}
+	onEnd                func(error)
 }
 
 func (h *CoreHold) resizeFrame() []byte {
@@ -862,6 +867,22 @@ func (h *CoreHold) end(err error, tell bool) {
 		time.AfterFunc(time.Second, func() { conn.Close() })
 	}
 	h.mu.Unlock()
+}
+
+// Unlike RESIZE, FACTS updates this viewer without taking the terminal
+// away from a different active viewer. h.mu is held.
+func (h *CoreHold) syncDisplay() {
+	if h.stage == "held" && h.display != h.sentDisplay {
+		h.conn.Write(EncodeFrame(uint32(h.channel), FrameFacts, jsonx.Marshal(h.display.object())))
+		h.sentDisplay = h.display
+	}
+}
+
+func (h *CoreHold) setDisplay(d terminalDisplay) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.display = d
+	h.syncDisplay()
 }
 
 // Resize changes the size and claims it back from another viewer.
@@ -907,10 +928,15 @@ func (h *CoreHold) Size() (cols, rows int) {
 // credit so the core keeps sending. onEnd runs once when the hold ends
 // without Close: the terminal ended, or the core went.
 func (c *CoreClient) Hold(terminal string, cols, rows int, onEnd func(error)) *CoreHold {
+	return c.hold(terminal, cols, rows, terminalDisplay{}, onEnd)
+}
+
+// Record the initial display before the handshake goroutine starts.
+func (c *CoreClient) hold(terminal string, cols, rows int, display terminalDisplay, onEnd func(error)) *CoreHold {
 	if onEnd == nil {
 		onEnd = func(error) {}
 	}
-	h := &CoreHold{stage: "hello", want: [2]int{cols, rows}, stop: make(chan struct{}), onEnd: onEnd}
+	h := &CoreHold{stage: "hello", want: [2]int{cols, rows}, display: display, stop: make(chan struct{}), onEnd: onEnd}
 	go func() {
 		conn, ev, err := c.open(10*time.Second, h.stop)
 		h.mu.Lock()
@@ -959,7 +985,8 @@ func (c *CoreClient) Hold(terminal string, cols, rows int, onEnd func(error)) *C
 				}
 				h.stage = "attach"
 				h.sent = h.want
-				conn.Write(attachFrame(c, terminal, h.want[0], h.want[1], 0, false))
+				h.sentDisplay = h.display
+				conn.Write(attachFrame(c, terminal, h.want[0], h.want[1], 0, false, h.display))
 			}
 			for _, f := range frames {
 				if h.stage == "attach" && f.Channel == 0 && f.Type == FrameData {
@@ -973,6 +1000,7 @@ func (c *CoreClient) Hold(terminal string, cols, rows int, onEnd func(error)) *C
 					}
 					h.channel = ch
 					h.stage = "held"
+					h.syncDisplay() // the palette may have changed during attach
 					// Resized while the attach was on its way.
 					if h.want != h.sent {
 						conn.Write(h.resizeFrame())

@@ -485,6 +485,9 @@ func hdtPaintOn(pt *ui.Painter, p *theme.Palette, def ui.Color, rows []*hdtRow, 
 
 // hdtScreenState is one pane's screen while shown.
 type hdtScreenState struct {
+	displayFG, displayBG ui.Color
+	display              herdr.TerminalDisplay
+
 	feed    *herdr.ScreenFeed
 	backend *herdr.Backend
 	paneID  string
@@ -805,7 +808,15 @@ func (a *App) hdtScreenIn(c *ui.Context, p *theme.Palette, pane *hdtPane, inDock
 			c.Invalidate()
 		default:
 			if cols, rows := hdtGrid(viewport, b.H, fontSize, cell, c.DeviceScale(), s.mode == "fit"); cols > 0 && rows > 0 {
-				st.feed.SetSize(cols, rows)
+				bg := p.Background
+				if inDock {
+					bg = vbDockFill(p)
+				}
+				if st.displayFG != p.Foreground || st.displayBG != bg {
+					st.displayFG, st.displayBG = p.Foreground, bg
+					st.display = herdr.TerminalDisplay{FG: msgHex(p.Foreground), BG: msgHex(bg)}
+				}
+				st.feed.SetGrid(cols, rows, st.display)
 				if st.remounted {
 					st.remounted = false
 					st.feed.ClaimSize()

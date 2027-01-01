@@ -681,7 +681,7 @@ const CoreLeadParam = "lead_pane"
 // openShell is openShell: a shell in a new tab of a space, put in the
 // window the way Herdr.app would; on `machine` when given.
 func (s *CoreSource) openShell(spaceID, cwd, machine string) (string, error) {
-	return s.openShellFor(spaceID, cwd, machine, "")
+	return s.openShellFor(spaceID, cwd, machine, "", terminalDisplay{})
 }
 
 // openShellFor is openShell with parent (a Herdr Core pane on this machine,
@@ -692,9 +692,10 @@ func (s *CoreSource) openShell(spaceID, cwd, machine string) (string, error) {
 // (lead.Service), and stopping the lead's agent must not end its threads.
 // A parent Herdr Core does not know any more (it ended, a different core)
 // opens the shell without one.
-func (s *CoreSource) openShellFor(spaceID, cwd, machine, parent string) (string, error) {
+func (s *CoreSource) openShellFor(spaceID, cwd, machine, parent string, display terminalDisplay) (string, error) {
 	if parent != "" && machine == "" {
 		addr, err := s.openShellParams(spaceID, cwd, func(p *jsonx.Object) {
+			display.addTo(p)
 			p.Set("parent", fromCoreID(parent))
 			p.Set("outlive_parent", true)
 			p.Set("no_notify", true)
@@ -707,18 +708,20 @@ func (s *CoreSource) openShellFor(spaceID, cwd, machine, parent string) (string,
 	if machine != "" {
 		return s.openShellOn(spaceID, cwd, machine)
 	}
-	return s.openShellParams(spaceID, cwd, nil)
+	return s.openShellParams(spaceID, cwd, display.addTo)
 }
 
 // openShellCall is openShellFor for a tab.create or workspace.create on this
 // computer, by its CoreParentParam or CoreLeadParam. The label is there from
 // the terminal's first moment, so its row is never one of its own first.
 func (s *CoreSource) openShellCall(spaceID, cwd string, p *jsonx.Object) (string, error) {
+	display := parseDisplay(val(p, "display"))
 	lead := fromCoreID(paramStr(p, CoreLeadParam))
 	if lead == "" || strings.Contains(lead, "/") { // a label names a terminal beside it
-		return s.openShellFor(spaceID, cwd, "", paramStr(p, CoreParentParam))
+		return s.openShellFor(spaceID, cwd, "", paramStr(p, CoreParentParam), display)
 	}
 	return s.openShellParams(spaceID, cwd, func(run *jsonx.Object) {
+		display.addTo(run)
 		if labels := objOf(run.Val("labels")); labels != nil {
 			labels.Set(LeadLabel, lead)
 		}

@@ -359,11 +359,14 @@ func TestScreenStreamResized(t *testing.T) {
 
 // hpHold is a fake HerdrCoreHold.
 type hpHold struct {
-	mu     sync.Mutex
-	closed int
-	sizes  [][2]int
-	over   bool
+	display terminalDisplay
+	mu      sync.Mutex
+	closed  int
+	sizes   [][2]int
+	over    bool
 }
+
+func (h *hpHold) setDisplay(d terminalDisplay) { h.display = d }
 
 func (h *hpHold) Resize(cols, rows int) {
 	h.mu.Lock()
@@ -456,8 +459,8 @@ func TestViewHold(t *testing.T) {
 	// A desktop view's hold is parked when it closes.
 	h := &hpHold{}
 	var parked []ScreenHold
-	v := NewViewHold(func(int, int) *TakenHold { return &TakenHold{Hold: h} }, func(x ScreenHold) { parked = append(parked, x) })
-	if !v.Ask(120, 40, false) {
+	v := NewViewHold(func(int, int, terminalDisplay) *TakenHold { return &TakenHold{Hold: h} }, func(x ScreenHold) { parked = append(parked, x) })
+	if !v.Ask(120, 40, false, terminalDisplay{}) {
 		t.Fatal("not held")
 	}
 	v.Release()
@@ -466,9 +469,9 @@ func TestViewHold(t *testing.T) {
 	}
 	// A typing phone's own hold lets go, so the viewer before has the size again.
 	h, parked = &hpHold{}, nil
-	v = NewViewHold(func(int, int) *TakenHold { return &TakenHold{Hold: h} }, func(x ScreenHold) { parked = append(parked, x) })
-	v.Ask(120, 18, true)
-	v.Ask(120, 16, true)
+	v = NewViewHold(func(int, int, terminalDisplay) *TakenHold { return &TakenHold{Hold: h} }, func(x ScreenHold) { parked = append(parked, x) })
+	v.Ask(120, 18, true, terminalDisplay{})
+	v.Ask(120, 16, true, terminalDisplay{})
 	if fmt.Sprint(h.sizes) != "[[120 16]]" {
 		t.Fatal(h.sizes)
 	}
@@ -479,12 +482,12 @@ func TestViewHold(t *testing.T) {
 	// A parked hold a typing phone took goes back to its size and is parked again.
 	h, parked = &hpHold{}, nil
 	h.Resize(120, 40)
-	v = NewViewHold(func(int, int) *TakenHold {
+	v = NewViewHold(func(int, int, terminalDisplay) *TakenHold {
 		c, r := h.Size()
 		h.Resize(120, 18)
 		return &TakenHold{Hold: h, HasBefore: true, BeforeCols: c, BeforeRows: r}
 	}, func(x ScreenHold) { parked = append(parked, x) })
-	v.Ask(120, 18, true)
+	v.Ask(120, 18, true, terminalDisplay{})
 	v.Release()
 	if h.last() != "120x40" || len(parked) != 1 || h.closed != 0 {
 		t.Fatal(h.sizes, parked, h.closed)
@@ -495,8 +498,8 @@ func TestViewHold(t *testing.T) {
 		t.Fatal(parked)
 	}
 	// Nothing is held for a pane the old herdr sizes.
-	v = NewViewHold(func(int, int) *TakenHold { return nil }, func(ScreenHold) { t.Fatal("parked") })
-	if v.Ask(120, 18, true) {
+	v = NewViewHold(func(int, int, terminalDisplay) *TakenHold { return nil }, func(ScreenHold) { t.Fatal("parked") })
+	if v.Ask(120, 18, true, terminalDisplay{}) {
 		t.Fatal("held")
 	}
 	v.Release()

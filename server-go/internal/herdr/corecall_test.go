@@ -72,6 +72,7 @@ type ccallHC struct {
 	made       int
 	conflicts  int
 	calls      []any
+	runDisplay any
 	closed     []string
 }
 
@@ -150,6 +151,7 @@ func (h *ccallHC) Call(method string, params any, timeout time.Duration) (any, e
 		h.machines = append(asList(h.machines), obj("name", p["name"], "target", p["via"]))
 		return obj("name", p["name"]), nil
 	case "terminal.run":
+		h.runDisplay = p["display"]
 		log("run", ms, p["cwd"], p["on"], p["labels"], p["keep"], p["argv"])
 		on := "local"
 		if s, ok := p["on"].(string); ok {
@@ -320,6 +322,20 @@ func TestCoreCallMirrorsNode(t *testing.T) {
 	} {
 		if !strings.Contains(src, want) {
 			t.Errorf("core-source.ts changed: %q gone", want)
+		}
+	}
+}
+
+func TestLocalShellDisplay(t *testing.T) {
+	h := &ccallHC{doc: obj("value", obj("spaces", []any{}), "version", 1.0)}
+	src := NewCoreSource(h, CoreSourceOptions{Home: t.TempDir(), AppRunning: func() bool { return true }})
+	for _, tc := range []struct{ bg, want string }{{"#ffffff", `{"fg":"#1C1C21","bg":"#ffffff"}`}, {"#xxx", "null"}} {
+		_, err := src.Call("workspace.create", obj("cwd", "/tmp", "display", obj("fg", "#1C1C21", "bg", tc.bg, "other", true)), 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := jsonx.MarshalString(h.runDisplay); got != tc.want {
+			t.Fatalf("run display %s, want %s", got, tc.want)
 		}
 	}
 }

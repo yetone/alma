@@ -6,6 +6,7 @@ function fakeHold(): HerdrCoreHold & { closed: number; sizes: [number, number][]
     let over = false;
     const h = {
         closed: 0,
+        setDisplay() {},
         sizes: [] as [number, number][],
         resize(cols: number, rows: number) {
             h.sizes.push([cols, rows]);

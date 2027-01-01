@@ -1,4 +1,5 @@
 import type { HerdrCoreHold } from './core-client';
+import type { TerminalDisplay } from './terminal-display';
 
 /**
  * The holds of terminal views that closed, kept by pane. herdr-core sizes a
@@ -78,6 +79,10 @@ export class ViewHold {
         }
         this.typing = typing;
         return this.hold !== null;
+    }
+
+    setDisplay(display: TerminalDisplay): void {
+        this.hold?.setDisplay(display);
     }
 
     /** The view let go: the keyboard went away, or the socket closed. */
