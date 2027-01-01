@@ -958,6 +958,44 @@ func TestOnlyTheNoOutputSentinelSuppressesDelivery(t *testing.T) {
 	}
 }
 
+func TestIsolatedRunReportsFinalTextOnlyViaAgent(t *testing.T) {
+	const final = "One alert.\nSee the log."
+	const full = "Checking status.\nChecking logs.\n" + final
+	for _, tc := range []struct{ name, payload, finalText, want string }{
+		{"via agent", `{"viaAgent":true}`, final, final},
+		{"agent replaces external target", `{"viaAgent":true,"deliverTo":"123"}`, final, final},
+		{"no trailing text", `{"viaAgent":true}`, "", full},
+		{"ordinary history", `{}`, final, full},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			job := h.mustAdd(`{"name":"Check","scheduleType":"at","schedule":"2026-09-12T16:07:27Z","executionMode":"isolated","payload":` + tc.payload + `}`)
+			h.handle("response", func(b *jsonx.Object) (any, error) {
+				tid := strings.TrimPrefix(toStr(b.Val("messageId")), "reply:")
+				return mkObj("found", true, "threadId", tid, "role", "assistant",
+					"responseText", full, "finalText", tc.finalText, "partCount", 6.0), nil
+			})
+			h.due(job)
+			h.complete(job)
+			h.eventually("the receipt", func() bool { return h.runs(job)[0]["completedAt"] != nil })
+			run := h.runs(job)[0]
+			if run["result"] != tc.want || run["error"] != nil {
+				t.Errorf("run: %v", run)
+			}
+			hooks := h.opsOf("observe")
+			if len(hooks) != 3 { // before, start, end
+				t.Fatalf("unexpected run hooks: %v", hooks)
+			}
+			if end := hooks[len(hooks)-1]; end.Val("hook") != "end" || end.Val("runId") != run["id"] || end.Val("result") != tc.want {
+				t.Errorf("observer: %v", end)
+			}
+			if len(h.opsOf("deliver")) != 0 || len(h.opsOf("post")) != 0 {
+				t.Error("unexpected direct delivery")
+			}
+		})
+	}
+}
+
 func TestExternalDeliveryUsesFinalTextAndFallsBack(t *testing.T) {
 	t.Run("omits multi-step tool narration across external channels", func(t *testing.T) {
 		for _, platform := range []string{"discord", "telegram", "weixin", "feishu", "lark"} {

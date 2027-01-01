@@ -1321,7 +1321,7 @@ export class CronService {
             const deliver = this.deliveryFn(platform);
             const target = deliverTarget(job.payload);
             console.log(`[CronService] Delivery check: platform=${platform}, hasTarget=${!!target}, hasSendFn=${!!deliver}`);
-            if (target || active?.deliverThreadId) {
+            if (target || active?.deliverThreadId || job.payload?.viaAgent) {
                 // Deliver what the turn finally said after its last tool call,
                 // falling back to the full response when nothing follows it.
                 const deliveryText = getFinalResponseText(response.message) || responseText;
@@ -1360,6 +1360,9 @@ export class CronService {
                     // A message in the conversation is what she finally says, not
                     // her narration between tool calls.
                     await this.deliverToThread(job, active, deliveryText, stillCurrent, cards);
+                } else {
+                    // The personal agent reads the recorded result through onRunEnd.
+                    this.recordRun(jobId, deliveryText, null);
                 }
             } else {
                 this.recordRun(jobId, responseText || '(no output)', null);

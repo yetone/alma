@@ -452,6 +452,38 @@ describe('one-shot cron lifecycle', () => {
         expect(deliver).toHaveBeenCalledTimes(quiet ? 0 : 1);
         expect(service.getJobRuns(job.id)[0].error).toBe(quiet ? '[Delivery Skipped] Nothing to report' : '[Delivery Success]');
     });
+    it.each([{ viaAgent: true }, { viaAgent: true, deliverTo: '123' }, { viaAgent: false }])(
+        'records and reports only the final text for isolated runs via the agent: %j',
+        async payload => {
+            const onRunEnd = vi.fn();
+            service.setObserver({ beforeRun: () => null, onRunStart: vi.fn(), onRunEnd });
+            const deliver = vi.fn(async () => {});
+            service.setSendToTelegram(deliver);
+            const job = add('isolated');
+            service.updateJob(job.id, { payload });
+            await service.runJobNow(job.id);
+            const info = service['activeIsolatedGenerations'].get(job.id)!;
+            const progress = '查'.repeat(1600);
+            const parts = [
+                { type: 'text', text: progress },
+                { type: 'tool-Bash', state: 'output-available', input: {}, output: 'ok' },
+                { type: 'text', text: 'Checking logs.' },
+                { type: 'dynamic-tool', state: 'output-available', input: {}, output: 'ok' },
+                { type: 'text', text: '发现一条异常' },
+                { type: 'text', text: 'See the log.' },
+            ];
+            const original = structuredClone(parts);
+            mocks.getMessage.mockReturnValueOnce({ threadId: info.threadId, message: { role: 'assistant', parts: parts as never[] } });
+            complete(job.id);
+            await vi.advanceTimersByTimeAsync(0);
+            const final = '发现一条异常\nSee the log.';
+            const result = payload.viaAgent ? final : `${progress}\nChecking logs.\n${final}`;
+            expect(service.getJobRuns(job.id)[0]).toMatchObject({ result, error: null });
+            expect(onRunEnd).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: job.id }), info.runId, result, null, info.threadId);
+            expect(deliver).not.toHaveBeenCalled();
+            expect(parts).toEqual(original);
+        }
+    );
     it.each(['discord', 'telegram', 'weixin', 'feishu', 'lark'] as const)(
         'omits multi-step tool narration from external %s delivery',
         async deliveryPlatform => {

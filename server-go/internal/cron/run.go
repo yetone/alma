@@ -899,6 +899,10 @@ func (s *Service) handleIsolatedJobResponse(t *task, jobID any, threadID string,
 	case active.deliverThreadID != "":
 		text, quiet := finalDeliveryReply(resp, responseText)
 		s.deliverToThread(t, job, active, text, quiet, cards, stillCurrent)
+	case truthy(get(payload, "viaAgent")):
+		// The personal agent reads the recorded result through the end hook.
+		text, _ := finalDeliveryReply(resp, responseText)
+		s.recordRun(t, jobID, text, nil, "")
 	default:
 		s.recordRun(t, jobID, responseText, nil, "")
 	}
