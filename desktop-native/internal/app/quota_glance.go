@@ -344,11 +344,25 @@ func quotaChosen(list []*api.QuotaAccount, pins []string, wins map[string][]stri
 	return out
 }
 
+// The browser keeps the two selections together in localStorage. The
+// desktop keeps using its existing keys in the native store.
+type webQuotaChoices struct {
+	Pins    []string
+	Windows map[string][]string
+}
+
 func (g *quotaGlance) load() {
 	if g.read {
 		return
 	}
 	g.read = true
+	if raw, ok := webPrefRead("quota.json"); ok {
+		var c webQuotaChoices
+		if json.Unmarshal(raw, &c) == nil {
+			g.pins, g.wins = c.Pins, c.Windows
+		}
+		return
+	}
 	if raw, ok := cvLocalGet(quotaPinKey); ok {
 		_ = json.Unmarshal([]byte(raw), &g.pins)
 	}
@@ -369,17 +383,31 @@ func (g *quotaGlance) windows() map[string][]string {
 
 func (g *quotaGlance) keep(pins []string, wins map[string][]string) {
 	g.pins, g.wins = pins, wins
+	if webBuild {
+		raw, _ := json.Marshal(webQuotaChoices{pins, wins})
+		webPrefWrite("quota.json", raw)
+		return
+	}
 	raw, _ := json.Marshal(pins)
 	cvLocalSet(quotaPinKey, string(raw))
 	raw, _ = json.Marshal(wins)
 	cvLocalSet(quotaWinKey, string(raw))
 }
 
+// Another tab may have saved a choice since this view opened. Read at
+// edit time, keeping the in-memory choices when storage is unavailable.
+func (g *quotaGlance) editChoices() ([]string, map[string][]string) {
+	if webBuild {
+		g.read = false
+	}
+	return slices.Clone(g.pinned()), maps.Clone(g.windows())
+}
+
 // togglePin puts an account in the foot or takes it out, with the windows
 // chosen of it. The first one pinned keeps the accounts that already have a
 // window chosen: theirs were put there too.
 func (g *quotaGlance) togglePin(id string) {
-	pins, wins := slices.Clone(g.pinned()), maps.Clone(g.windows())
+	pins, wins := g.editChoices()
 	if i := slices.Index(pins, id); i >= 0 {
 		pins = slices.Delete(pins, i, i+1)
 		delete(wins, id)
@@ -397,7 +425,7 @@ func (g *quotaGlance) togglePin(id string) {
 // toggleWindow makes a window one of its account's figures in the foot, or
 // no longer one. With accounts pinned, the account is pinned with it.
 func (g *quotaGlance) toggleWindow(id, win string) {
-	pins, wins := slices.Clone(g.pinned()), maps.Clone(g.windows())
+	pins, wins := g.editChoices()
 	if wins == nil {
 		wins = map[string][]string{}
 	}
