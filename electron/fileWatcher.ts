@@ -7,6 +7,32 @@ import { EventEmitter } from 'node:events';
 import { resolveHostIdForPath } from './remote/remoteHostService';
 import { getRemoteDaemon } from './remote/daemonManager';
 
+export type WorkspaceTreeUnavailableReason = 'missing' | 'not-a-directory' | 'foreign-path';
+
+/** A workspace root that cannot exist on this OS (e.g. a Windows `C:\...` path synced to macOS). */
+export function isForeignWorkspacePath(p: string): boolean {
+    if (process.platform === 'win32') return false;
+    return /^[A-Za-z]:[\\/]/.test(p);
+}
+
+/** Why a workspace root cannot be listed on this host. */
+export function workspaceTreeUnavailableReason(p: string, err: unknown): WorkspaceTreeUnavailableReason | null {
+    if (isForeignWorkspacePath(p)) return 'foreign-path';
+    const code = (err as { code?: unknown } | null)?.code;
+    if (code === 'ENOENT') return 'missing';
+    if (code === 'ENOTDIR') return 'not-a-directory';
+    return null;
+}
+
+export class WorkspaceTreeUnavailableError extends Error {
+    readonly reason: WorkspaceTreeUnavailableReason;
+    constructor(reason: WorkspaceTreeUnavailableReason) {
+        super(`Workspace directory unavailable: ${reason}`);
+        this.name = 'WorkspaceTreeUnavailableError';
+        this.reason = reason;
+    }
+}
+
 export type FileChangeEventType = 'add' | 'change' | 'unlink' | 'addDir' | 'unlinkDir';
 
 export interface FileChangeEvent {
@@ -574,8 +600,14 @@ export async function buildFileTree(workspacePath: string, relativePath: string 
             try {
                 entries = await fs.readdir(fullPath, { withFileTypes: true });
             } catch (err) {
-                // The root must exist; a subfolder that vanished or is unreadable is shown empty.
-                if (dir.nodes === root) throw err;
+                // A synced workspace may point at another OS's path or a folder that was
+                // deleted/relinked. Report that as an unavailable root so the API can
+                // degrade gracefully instead of throwing a 500 error popup.
+                if (dir.nodes === root) {
+                    const reason = workspaceTreeUnavailableReason(workspacePath, err);
+                    if (reason) throw new WorkspaceTreeUnavailableError(reason);
+                    throw err;
+                }
                 continue;
             }
             for (const entry of entries) {

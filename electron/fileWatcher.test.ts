@@ -2,7 +2,16 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildFileTree, getFileContent, invalidateFileTreeCache, isUNCPath, shouldIgnore, workspaceFileWatcher } from './fileWatcher';
+import {
+    buildFileTree,
+    getFileContent,
+    invalidateFileTreeCache,
+    isUNCPath,
+    shouldIgnore,
+    workspaceFileWatcher,
+    WorkspaceTreeUnavailableError,
+    workspaceTreeUnavailableReason,
+} from './fileWatcher';
 
 describe('file watcher ignore rules', () => {
     it('ignores build and VCS directories by whole segment', () => {
@@ -99,6 +108,24 @@ describe('buildFileTree', () => {
             const partial = await buildFileTree(root, '', { skipFileStat: true, timeBudgetMs: 1 });
             expect(partial.map(n => n.name)).toEqual(['src', 'top.txt']);
             invalidateFileTreeCache(root);
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('turns a missing or foreign workspace root into a structured unavailable error', async () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'filetree-missing-'));
+        const missing = path.join(root, 'gone');
+        const notDir = path.join(root, 'file.txt');
+        fs.writeFileSync(notDir, 'hello');
+        try {
+            await expect(buildFileTree(missing)).rejects.toMatchObject({ name: 'WorkspaceTreeUnavailableError', reason: 'missing' });
+            await expect(buildFileTree(notDir)).rejects.toMatchObject({ name: 'WorkspaceTreeUnavailableError', reason: 'not-a-directory' });
+            expect(workspaceTreeUnavailableReason('C:\\Users\\alice\\Documents\\Alma\\project', Object.assign(new Error('ENOENT'), { code: 'ENOENT' }))).toBe(
+                process.platform === 'win32' ? 'missing' : 'foreign-path'
+            );
+            expect(workspaceTreeUnavailableReason('/tmp/gone', Object.assign(new Error('EACCES'), { code: 'EACCES' }))).toBeNull();
+            expect(new WorkspaceTreeUnavailableError('foreign-path')).toBeInstanceOf(Error);
         } finally {
             fs.rmSync(root, { recursive: true, force: true });
         }

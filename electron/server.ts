@@ -955,6 +955,7 @@ import {
     writeTextFile,
     isUNCPath,
     invalidateFileTreeCache,
+    WorkspaceTreeUnavailableError,
     type FileChangeEvent,
 } from './fileWatcher';
 import { relativeInsideWorkspace } from './workspaceShadow';
@@ -40194,6 +40195,10 @@ ${memoryList}`;
             console.log(`[getWorkspaceFiles] File tree built with ${fileTree.length} items`);
             res.json({ files: fileTree, workspacePath: workspace.path });
         } catch (error) {
+            if (error instanceof WorkspaceTreeUnavailableError) {
+                res.json({ files: [], workspacePath: workspace?.path ?? '', unavailable: true, reason: error.reason });
+                return;
+            }
             console.error('Error getting workspace files:', error);
             res.status(500).json({ error: `Failed to get workspace files: ${error instanceof Error ? error.message : String(error)}` });
         }
