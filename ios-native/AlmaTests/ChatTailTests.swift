@@ -22,6 +22,32 @@ final class ChatTailTests: XCTestCase {
         XCTAssertTrue(ChatView.holdsSentExchange(personal: false))
     }
 
+    func testSendPinsOnceAfterApplyingItsOwnRows() throws {
+        let chat = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Alma/Chat")
+        let view = try String(contentsOf: chat.appendingPathComponent("ChatView.swift"), encoding: .utf8)
+        let list = try String(contentsOf: chat.appendingPathComponent("ChatCollectionView.swift"), encoding: .utf8)
+        XCTAssertTrue(view.contains("sendTick: model.sendTick"))
+        XCTAssertFalse(view.contains("listController.onSend("))
+        XCTAssertFalse(list.contains("pendingHoldAfterSend"))
+        XCTAssertTrue(list.contains("guard !applyingSend else { return }"))
+        XCTAssertEqual(list.components(separatedBy: "handleSend(holdsExchange:").count - 1, 2) // declaration and one call
+
+        let start = try XCTUnwrap(list.range(of: "func apply(from view: ChatCollectionView)"))
+        let end = try XCTUnwrap(list[start.upperBound...].range(of: "private func syncTouchRipplesAttachment"))
+        var apply = list[start.upperBound..<end.lowerBound]
+        for step in ["if lastSendTick == nil || switchedThread", "lastSendTick = view.sendTick",
+                     "refreshDerivedMetadata(", "guard isViewLoaded",
+                     "applyingSend = !nextItems.isEmpty && lastSendTick != view.sendTick",
+                     "appliedItems = nextItems", "if applyingSend {", "lastSendTick = view.sendTick",
+                     "handleSend(holdsExchange: ChatView.holdsSentExchange(personal: view.env.personalChat))",
+                     "} else if !hasInitiallyPositioned", "followActiveTarget("] {
+            let match = try XCTUnwrap(apply.range(of: step), "Missing or out of order: \(step)")
+            apply = apply[match.upperBound...]
+        }
+    }
+
     /// ChatView must stay backed by the flat UICollectionView list and never
     /// regress to SwiftUI's LazyVStack + eager-tail split.
     func testChatViewUsesFlatCollectionView() throws {

@@ -261,10 +261,6 @@ final class ChatCollectionController {
         vc?.scrollToBottom(animated: animated, userInitiated: true)
     }
 
-    func onSend(holdsExchange: Bool) {
-        vc?.handleSend(holdsExchange: holdsExchange)
-    }
-
     func onTurnEnd() {
         vc?.handleTurnEnd()
     }
@@ -355,6 +351,7 @@ struct ChatCollectionView: UIViewControllerRepresentable {
     let controller: ChatCollectionController
     let env: ChatCellEnvironment
     let messages: [ChatMessage]
+    let sendTick: Int
     let isGenerating: Bool
     let streamTick: Int
     let earlierCount: Int
@@ -488,7 +485,8 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     private var pinToBubble = false
     private var holdExtraInset: CGFloat = 0
     private var heldUserSendKey: String?
-    private var pendingHoldAfterSend = false
+    private var lastSendTick: Int?
+    private var applyingSend = false
 
     // Follow glide: a reply growing under a page that follows it scrolls
     // up to its new end over a few frames instead of in one jump.
@@ -1025,6 +1023,10 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         if switchedThread {
             handleThreadSwitched()
         }
+        // Opening a thread establishes a baseline, even before the view loads.
+        if lastSendTick == nil || switchedThread {
+            lastSendTick = view.sendTick
+        }
 
         refreshDerivedMetadata(
             threadId: self.threadId,
@@ -1068,6 +1070,11 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             return
         }
 
+        // Snapshot and inset changes can synchronously trigger layout. Let
+        // the send own this pass once the new rows have index paths.
+        applyingSend = !nextItems.isEmpty && lastSendTick != view.sendTick
+        defer { applyingSend = false }
+
         // Attach external UIScrollView collaborators
         view.railGrip.attach(collectionView)
         syncTouchRipplesAttachment(stillWaterChanged: prevStillWater != view.stillWater)
@@ -1084,12 +1091,6 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         let prependAnchor = detectPrependAnchor(oldRows: prevRows, newRows: self.rows)
         let itemsChanged = appliedItems != nextItems
         self.items = nextItems
-
-        // If a send just triggered holdTail, bind it to the latest user message's sendKey
-        if pendingHoldAfterSend, let lastUser = self.rows.last(where: { $0.message.role == .user }) {
-            heldUserSendKey = lastUser.id
-            pendingHoldAfterSend = false
-        }
 
         if itemsChanged {
             let wasEmpty = appliedItems.isEmpty
@@ -1109,10 +1110,13 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             }
         }
 
-        // First non-empty load positions directly at the bottom BEFORE forcing
-        // layout at offset 0 (which would otherwise instantiate and parse
-        // Markdown for the oldest cells at the top of the window first).
-        if !hasInitiallyPositioned, !self.rows.isEmpty, collectionView.bounds.height > 0 {
+        if applyingSend {
+            lastSendTick = view.sendTick
+            if collectionView.bounds.height > 0 { hasInitiallyPositioned = true }
+            reconfigureChangedVisibleCells()
+            handleSend(holdsExchange: ChatView.holdsSentExchange(personal: view.env.personalChat))
+        } else if !hasInitiallyPositioned, !self.rows.isEmpty, collectionView.bounds.height > 0 {
+            // Start at the bottom before laying out the oldest Markdown cells.
             positionInitiallyAtBottom()
             reconfigureChangedVisibleCells()
         } else {
@@ -1563,6 +1567,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         }
 
         updateAnswerProbeScrollTop()
+        guard !applyingSend else { return }
 
         if !hasInitiallyPositioned, !rows.isEmpty, !items.isEmpty, boundsH > 0 {
             hasInitiallyPositioned = true
@@ -1874,11 +1879,10 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         }
     }
 
-    func handleSend(holdsExchange: Bool) {
+    private func handleSend(holdsExchange: Bool) {
         holdTail = holdsExchange
         holdSpent = false
         pinToBubble = holdsExchange
-        pendingHoldAfterSend = holdsExchange
         heldUserSendKey = rows.last(where: { $0.message.role == .user })?.id
         userInteracted = false
         setFollow(true)
@@ -1932,7 +1936,6 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         holdSpent = false
         pinToBubble = false
         heldUserSendKey = nil
-        pendingHoldAfterSend = false
         holdExtraInset = 0
         walkSignature = nil
         lastNonStreamingMutationTick = -1
