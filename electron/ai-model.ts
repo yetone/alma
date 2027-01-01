@@ -32,6 +32,7 @@ import { applyAuxReasoning, toolModelThinking } from './aux-reasoning';
 import { withThinkingDisabled } from './aux-thinking-off';
 import { providerForModel } from './provider-key-routes';
 import { withResponsesMessageType } from './responses-message-type';
+import { resolveCustomApiFormat } from './gateway-model-hints';
 import { withSessionHeaders } from './custom-session-headers';
 import { withModelExtraBody, withModelHeaders } from './model-overrides';
 
@@ -283,6 +284,14 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
             // merged into every JSON request body; the model-configured value wins.
             const baseFetch = withCustomUserAgent(customHeadersObj, openaiNetworkFetch);
             const sendFetch = withModelExtraBody(modelEntry?.extraBody, baseFetch);
+            if (resolveCustomApiFormat(provider, modelId) === 'openai-responses') {
+                return createOpenAI({
+                    apiKey: provider.apiKey,
+                    baseURL: provider.baseURL!,
+                    fetch: withResponsesMessageType(wrapFetchWithRefusedParams(modelId, sendFetch)),
+                    headers: customHeadersObj,
+                }).responses(modelId);
+            }
             // Custom fetch wrapper to convert max_tokens to max_completion_tokens if needed
             const customFetch: typeof fetch = provider.useMaxCompletionTokens
                 ? async (input, init) => {

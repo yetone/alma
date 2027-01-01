@@ -16,7 +16,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/routetest"
 )
 
-const schema = `CREATE TABLE providers (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, models TEXT NOT NULL DEFAULT '[]', available_models TEXT NOT NULL DEFAULT '[]', api_key TEXT NOT NULL, base_url TEXT, api_version TEXT, is_response_api INTEGER, use_max_completion_tokens INTEGER, custom_headers TEXT, enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+const schema = `CREATE TABLE providers (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, models TEXT NOT NULL DEFAULT '[]', available_models TEXT NOT NULL DEFAULT '[]', api_key TEXT NOT NULL, base_url TEXT, api_version TEXT, is_response_api INTEGER, api_format TEXT, use_max_completion_tokens INTEGER, custom_headers TEXT, enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE app_settings (id TEXT PRIMARY KEY, settings_data TEXT NOT NULL);
 CREATE TABLE aux_usage_records (id TEXT PRIMARY KEY, purpose TEXT NOT NULL, model TEXT, provider_id TEXT, thread_id TEXT, date TEXT NOT NULL, input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, cached_input_tokens INTEGER NOT NULL DEFAULT 0, cache_write_input_tokens INTEGER NOT NULL DEFAULT 0, reasoning_tokens INTEGER NOT NULL DEFAULT 0, total_tokens INTEGER NOT NULL DEFAULT 0, timestamp TEXT NOT NULL, created_at TEXT NOT NULL);`
 
@@ -301,5 +301,29 @@ func TestSessionHeaderWire(t *testing.T) {
 	}
 	if got := strings.Join(sid, ","); got != ",turn-1,th1,mine," {
 		t.Fatal(got)
+	}
+}
+
+func TestCustomResponses(t *testing.T) {
+	const id = "auto/deepseek-v4.1-flash"
+	for name, extra := range map[string]string{
+		"provider": "api_format='openai-responses'",
+		"legacy":   "is_response_api=1",
+		"model":    `api_format='openai-chat', available_models='[{"id":"auto/deepseek-v4.1-flash","apiFormat":"openai-responses"}]'`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, got := upstream(t, func(path, body string) (string, string, int) {
+				if path != "/v1/responses" {
+					return "application/json", chatOK, 200
+				}
+				return "application/json", `{"id":"r","created_at":1,"model":"m","output":[{"type":"message","id":"msg","role":"assistant","content":[{"type":"output_text","text":"oa","annotations":[]}]}],"usage":{"input_tokens":4,"output_tokens":1}}`, 200
+			})
+			s, db := newService(t)
+			add(t, db, "c", "custom", "fake", srv.URL+"/v1", `{"X-Custom":"yes"}`, extra)
+			text, ok, err := s.Text(context.Background(), "c", id, "system", "title", Usage{Purpose: "title"})
+			if err != nil || !ok || text != "oa" || got.path != "/v1/responses" || got.custom != "yes" || !strings.Contains(got.body, `"model":"`+id+`"`) || !strings.Contains(got.body, `"input":`) {
+				t.Fatalf("text=%q ok=%t err=%v request=%+v", text, ok, err, got)
+			}
+		})
 	}
 }

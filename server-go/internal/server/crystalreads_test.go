@@ -166,7 +166,7 @@ func TestCrystalSmallTextFallbacks(t *testing.T) {
 	db := routetest.DB(t, `
 CREATE TABLE app_settings (id TEXT PRIMARY KEY, settings_data TEXT NOT NULL, created_at TEXT, updated_at TEXT);
 CREATE TABLE providers (id TEXT PRIMARY KEY, name TEXT, type TEXT, api_key TEXT, base_url TEXT, custom_headers TEXT, models TEXT,
- available_models TEXT, use_max_completion_tokens INTEGER, enabled INTEGER, acp_args TEXT, acp_mcp_server_ids TEXT, acp_model_mapping TEXT, created_at TEXT);
+ available_models TEXT, is_response_api INTEGER, api_format TEXT, use_max_completion_tokens INTEGER, enabled INTEGER, acp_args TEXT, acp_mcp_server_ids TEXT, acp_model_mapping TEXT, created_at TEXT);
 `)
 	var asked int
 	node := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

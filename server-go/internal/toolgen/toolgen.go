@@ -4,7 +4,7 @@
 // withStreamingFallback and withUsageTracking wrappers, and generateText.
 //
 // Only the provider types whose construction this port reproduces are
-// served: openai, anthropic, custom (OpenAI-compatible chat), opencode-go,
+// served: openai, anthropic, custom (OpenAI-compatible chat or Responses), opencode-go,
 // openrouter, google, deepseek and the plain compatible ones (moonshot, zai-coding-plan,
 // kimi-coding-plan, ollama, volcengine). Anything else — a plugin provider, another type, custom
 // headers Go does not send the way undici does, a per-model header or body
@@ -82,11 +82,12 @@ func (e *errUnportedFetch) Error() string { return "toolgen: unported request: "
 func (e *errUnportedFetch) Unwrap() error { return ErrNode }
 
 type row struct {
-	name, typ, apiKey         string
-	baseURL, customHeaders    sql.NullString
-	availableModels           sql.NullString
-	useMaxCompletion, enabled sql.NullBool
-	aihubmixResponses         *bool // G370: nil, Node's
+	name, typ, apiKey          string
+	baseURL, customHeaders     sql.NullString
+	availableModels, apiFormat sql.NullString
+	isResponseAPI              sql.NullBool
+	useMaxCompletion, enabled  sql.NullBool
+	aihubmixResponses          *bool // G370: nil, Node's
 }
 
 // Model is getAIModelByProviderId(providerID, modelID, { usage }): nil, nil
@@ -100,8 +101,8 @@ func (s *Service) Model(ctx context.Context, providerID, modelID string, u Usage
 		return nil, nodeBecause("no DB")
 	}
 	var r row
-	err := db.QueryRowContext(ctx, `SELECT name, type, api_key, base_url, custom_headers, available_models, use_max_completion_tokens, enabled FROM providers WHERE id = ?`, providerID).
-		Scan(&r.name, &r.typ, &r.apiKey, &r.baseURL, &r.customHeaders, &r.availableModels, &r.useMaxCompletion, &r.enabled)
+	err := db.QueryRowContext(ctx, `SELECT name, type, api_key, base_url, custom_headers, available_models, use_max_completion_tokens, enabled, api_format, is_response_api FROM providers WHERE id = ?`, providerID).
+		Scan(&r.name, &r.typ, &r.apiKey, &r.baseURL, &r.customHeaders, &r.availableModels, &r.useMaxCompletion, &r.enabled, &r.apiFormat, &r.isResponseAPI)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -483,6 +484,9 @@ func (s *Service) custom(r row, modelID string, models []modelEntry) (provider.L
 		return nil, nodeBecause("custom headers")
 	}
 	f := turns.SSESanitizer(s.fetch(ua))
+	if providers.CustomAPIFormat(r.apiFormat.String, r.isResponseAPI.Bool, r.availableModels.String, modelID) == "openai-responses" {
+		return turns.ResponsesModel(openai.Settings{APIKey: &r.apiKey, BaseURL: r.baseURL.String, Fetch: f, Headers: headers}, modelID), nil
+	}
 	if r.useMaxCompletion.Valid && r.useMaxCompletion.Bool {
 		f = maxCompletionTokens(f)
 	}
