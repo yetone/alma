@@ -99,3 +99,71 @@ func TestDisabledReason(t *testing.T) {
 		t.Fatal("a read-only image asks for an administrator")
 	}
 }
+
+// Asking whether the app can update writes nothing next to it: it is asked
+// often, and a probe file each time floods /Applications with file events
+// (issue #1520).
+func TestDisabledReasonWritesNothing(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows asks by writing a probe")
+	}
+	t.Setenv("APPIMAGE", "")
+	old := time.Unix(1e9, 0)
+	check := func(t *testing.T, dir, target string) string {
+		t.Helper()
+		must(t, os.Chtimes(dir, old, old))
+		c := &Config{GOOS: runtime.GOOS, Target: target}
+		r := c.DisabledReason()
+		if c.Enabled() != (r == "") {
+			t.Fatalf("Enabled disagrees with DisabledReason %q", r)
+		}
+		st, err := os.Stat(dir)
+		must(t, err)
+		if !st.ModTime().Equal(old) {
+			t.Fatalf("the folder was modified at %v", st.ModTime())
+		}
+		return r
+	}
+
+	t.Run("writable", func(t *testing.T) {
+		dir := t.TempDir()
+		if r := check(t, dir, filepath.Join(dir, "Alma.app")); r != "" {
+			t.Fatalf("disabled: %s", r)
+		}
+	})
+	t.Run("unwritable", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root writes anywhere")
+		}
+		// No write permission, then write without search: neither can
+		// create an entry.
+		for _, mode := range []os.FileMode{0o555, 0o666} {
+			dir := t.TempDir()
+			must(t, os.Chmod(dir, mode))
+			t.Cleanup(func() { os.Chmod(dir, 0o755) })
+			r := check(t, dir, filepath.Join(dir, "Alma.app"))
+			if runtime.GOOS == "darwin" && r != "" {
+				t.Fatalf("mode %o: does not update as an administrator: %s", mode, r)
+			}
+			if runtime.GOOS != "darwin" && !strings.Contains(r, "permission denied") {
+				t.Fatalf("mode %o: %q", mode, r)
+			}
+		}
+	})
+	t.Run("missing", func(t *testing.T) {
+		dir := t.TempDir()
+		r := check(t, dir, filepath.Join(dir, "gone", "Alma.app"))
+		if !strings.Contains(r, "no such file") {
+			t.Fatalf("missing folder: %q", r)
+		}
+	})
+	t.Run("not a folder", func(t *testing.T) {
+		dir := t.TempDir()
+		file := filepath.Join(dir, "file")
+		must(t, os.WriteFile(file, nil, 0o755))
+		r := check(t, dir, filepath.Join(file, "Alma.app"))
+		if !strings.Contains(r, "not a directory") {
+			t.Fatalf("a file for a folder: %q", r)
+		}
+	})
+}

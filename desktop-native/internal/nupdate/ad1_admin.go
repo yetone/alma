@@ -55,7 +55,7 @@ func ad1Translocated(target string) bool {
 	return strings.Contains(target, "/AppTranslocation/")
 }
 
-// ad1CanElevate reports whether a Mac app the probe could not write next
+// ad1CanElevate reports whether a Mac app this user cannot write next
 // to (err) updates with an administrator's password instead.
 func (c *Config) ad1CanElevate(err error) bool {
 	if c.GOOS != "darwin" || ad1Translocated(c.Target) {

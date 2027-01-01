@@ -186,13 +186,11 @@ func (c *Config) DisabledReason() string {
 	if c.GOOS == "darwin" && ad1Translocated(c.Target) {
 		return "macOS runs Alma from a translocated copy; move Alma.app to Applications"
 	}
-	probe, err := os.MkdirTemp(filepath.Dir(c.Target), ".alma-update-probe-")
-	if err != nil {
+	if err := ad1CreateErr(filepath.Dir(c.Target)); err != nil {
 		if c.ad1CanElevate(err) {
 			return ""
 		}
 		return err.Error()
 	}
-	os.Remove(probe)
 	return ""
 }
