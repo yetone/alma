@@ -25,13 +25,18 @@ import (
 // the host said the agent takes, asked again every few minutes.
 type hdcPicker struct {
 	hdsPicker
-	opts              herdr.AgentLaunch
-	askFor            string
-	askAt             time.Time
-	continueAfterPick bool
-	pendingModel      string
-	pendingEffort     string
-	pendingAt         time.Time
+	opts                 herdr.AgentLaunch
+	askFor               string
+	askAt                time.Time
+	continueAfterPick    bool
+	pendingModel         string
+	pendingEffort        string
+	pendingAt            time.Time
+	confirmedModel       string
+	confirmedEffort      string
+	confirmedSession     string
+	confirmedTranscriptM string
+	confirmedTranscriptE string
 }
 
 // hdcSwitchContinueSettle is the brief pause between sending /model and
@@ -226,6 +231,20 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 	// was started with), else what the agent's config starts it on. Apply
 	// optimistic pendingModel/pendingEffort for up to 10s so the chips reflect
 	// a switch immediately before the next transcript poll.
+	if d.picker.confirmedModel != "" || d.picker.confirmedEffort != "" {
+		switch {
+		case agent != "codex",
+			d.picker.confirmedSession != "" && pane.SessionID != "" && d.picker.confirmedSession != pane.SessionID,
+			st.Model != d.picker.confirmedTranscriptM || st.Effort != d.picker.confirmedTranscriptE:
+			d.picker.confirmedModel = ""
+			d.picker.confirmedEffort = ""
+			d.picker.confirmedSession = ""
+			d.picker.confirmedTranscriptM = ""
+			d.picker.confirmedTranscriptE = ""
+		case d.picker.confirmedSession == "" && pane.SessionID != "":
+			d.picker.confirmedSession = pane.SessionID
+		}
+	}
 	cur := st.CurrentModel()
 	known := cur != ""
 	switch {
@@ -238,6 +257,13 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 	// OpenCode's and Dim's session says when it is on no level: its model's default.
 	if effort == "" && !(spec.HostSwitches && known) {
 		effort = opts.StartEffort(cur, "")
+	}
+	if d.picker.confirmedModel != "" {
+		cur = d.picker.confirmedModel
+		known = true
+	}
+	if d.picker.confirmedEffort != "" {
+		effort = d.picker.confirmedEffort
 	}
 	if !d.picker.pendingAt.IsZero() && time.Since(d.picker.pendingAt) < 10*time.Second {
 		// Built again when the choice expires unconfirmed, not on whatever
@@ -354,7 +380,7 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 		if v.checked != "" {
 			v.levels = opts.Levels(v.checked, spec.DefaultEfforts) // /model needs the model a level goes with
 		}
-		switchTo := a.hdcCodexSwitchOpt(ps, opts)
+		switchTo := a.hdcCodexSwitchOpt(ps, &d.picker, st, opts)
 		v.setModel = func(id string) {
 			hdsRememberRecent(v.agent, id)
 			shouldContinue := d.picker.continueAfterPick
@@ -447,11 +473,15 @@ func (a *App) hdcContinueAfterModelSwitch(ps *hdcPaneSt, agent, paneID string, b
 // codex takes without opening its picker; More in Codex… opens codex's own
 // picker without popping open the sidebar terminal.
 func (a *App) hdcCodexSwitch(ps *hdcPaneSt, opts herdr.AgentLaunch) func(model, effort string) {
-	sw := a.hdcCodexSwitchOpt(ps, opts)
+	sw := a.hdcCodexSwitchOpt(ps, nil, nil, opts)
 	return func(model, effort string) { sw(model, effort, false) }
 }
 
-func (a *App) hdcCodexSwitchOpt(ps *hdcPaneSt, opts herdr.AgentLaunch) func(model, effort string, shouldContinue bool) {
+func (a *App) hdcCodexSwitchOpt(ps *hdcPaneSt, picker *hdcPicker, st *herdr.AgentSettings, opts herdr.AgentLaunch) func(model, effort string, shouldContinue bool) {
+	var baseModel, baseEffort string
+	if st != nil {
+		baseModel, baseEffort = st.Model, st.Effort
+	}
 	return func(model, effort string, shouldContinue bool) {
 		b, paneID := ps.sel.Backend, ps.sel.Pane.ID
 		pane := ps.sel.Pane
@@ -495,6 +525,21 @@ func (a *App) hdcCodexSwitchOpt(ps *hdcPaneSt, opts herdr.AgentLaunch) func(mode
 						}
 						a.update(func() {
 							if ok {
+								if picker != nil {
+									nextEffort := effort
+									if nextEffort == "" {
+										if m := opts.Listed(model); m != nil && m.DefaultEffort != "" {
+											nextEffort = m.DefaultEffort
+										} else {
+											nextEffort = opts.StartEffort(model, "")
+										}
+									}
+									picker.confirmedModel = model
+									picker.confirmedEffort = nextEffort
+									picker.confirmedSession = pane.SessionID
+									picker.confirmedTranscriptM = baseModel
+									picker.confirmedTranscriptE = baseEffort
+								}
 								name := opts.ModelName(model)
 								if effort != "" {
 									name += " · " + hdsEffortName(effort)
