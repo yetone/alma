@@ -50,6 +50,37 @@ describe('turnToolKeys: tools loaded on earlier turns stay active (prompt cache)
         expect(turn2.effectiveToolKeys).toEqual(turn1.effectiveToolKeys);
     });
 
+    it('keeps MCP search hits callable without selecting their whole servers two turns later', () => {
+        const catalog = ['Read', 'ToolSearch', 'a__other', 'a__echo', 'b__get', 'b__other'];
+        const base = {
+            catalog,
+            enabledMCPServerIds: ['a', 'b'],
+            mcpToolsForAnalysis: catalog.slice(2).map(id => ({ id, serverName: id.split('__')[0] })),
+            analysisTools: ['Read'],
+        };
+        const hits = ['a__echo', 'a__echo', 'b__get'];
+        const parts = hits.map(id => ({ type: 'tool-ToolSearch', state: 'output-available', output: { tools: [{ id, type: 'mcp' }] } }));
+        const second = turnToolKeys(req({ ...base, messages: [{ parts }], metadata: [{ loadedTools: ['Read', 'ToolSearch', 'a__echo', 'b__get'] }] }));
+        const metadata = [{ autoSelectedTools: second.effectiveToolKeys, loadedTools: second.initialActiveTools }];
+        const third = turnToolKeys(req({ ...base, metadata }));
+        const offered = (active: string[]) => catalog.filter(name => active.includes(name));
+        expect(offered(second.initialActiveTools!)).toEqual(['Read', 'ToolSearch', 'a__echo', 'b__get']);
+        expect(offered(third.initialActiveTools!)).toEqual(offered(second.initialActiveTools!));
+        expect(second.effectiveToolKeys).toEqual(['Read']);
+
+        const removed = turnToolKeys(req({ ...base, metadata, messages: [{ parts }], catalog: ['Read', 'ToolSearch', 'a__other'] }));
+        expect(offered(removed.initialActiveTools!)).toEqual(['Read', 'ToolSearch']);
+        const picked = turnToolKeys(req({ ...base, metadata, messages: [{ parts }], analysisMcpTools: ['b__get'] }));
+        expect(offered(picked.initialActiveTools!)).toEqual(['Read', 'ToolSearch', 'a__echo', 'b__get', 'b__other']);
+    });
+
+    it('keeps MCP discovery in the effective keys for ACP, which has no activeTools filter', () => {
+        const parts = [{ type: 'tool-ToolSearch', state: 'output-available', output: { tools: [{ id: 'srv__echo' }] } }];
+        const result = turnToolKeys(req({ acp: true, catalog: null, messages: [{ parts }] }));
+        expect(result.effectiveToolKeys).toEqual(['srv__echo']);
+        expect(result.initialActiveTools).toBeUndefined();
+    });
+
     it('reads the rows, not turn.messages: a compacted history (no ToolSearch parts) keeps them', () => {
         const res = turnToolKeys(req({ messages: [{ parts: [{ type: 'text' }] }], metadata: [{ loadedTools: ['plugin_deploy', 'srv__echo', 'Bash'] }] }));
         expect(res.initialActiveTools).toEqual(expect.arrayContaining(['plugin_deploy', 'srv__echo', 'Bash', 'BashOutput', 'KillShell']));
@@ -119,6 +150,25 @@ describe('turnToolKeys: a long thread names new picks instead of loading them (G
         const quiet = turnToolKeys(req({ ...base, analysisTools: [], analysisMcpTools: [], metadata: [long, {}] }));
         expect([...res.initialActiveTools!].sort()).toEqual([...quiet.initialActiveTools!].sort());
         expect(quiet.laterTools).toBeUndefined();
+    });
+
+    it('restores a ToolSearch hit before filtering long-thread hints, leaving its sibling deferred', () => {
+        const parts = [{ type: 'tool-ToolSearch', state: 'output-available', output: { tools: [{ id: 'small__a' }] } }];
+        const res = turnToolKeys(
+            req({
+                ...base,
+                metadata: [{ ...long, usage: { inputTokens: 32_000 } }],
+                messages: [{ parts }],
+                analysisMcpTools: ['small__a', 'small__b'],
+                skillRequiredTools: ['small__a'],
+                skillAutoTools: ['small__a'],
+                skillPickedTools: ['small__a'],
+            })
+        );
+        expect(res.initialActiveTools).toContain('small__a');
+        expect(res.initialActiveTools).not.toContain('small__b');
+        expect(res.effectiveToolKeys).not.toContain('small__a');
+        expect(res.laterTools).toEqual(['BrowserOpen', 'small__b']);
     });
 
     it.each([

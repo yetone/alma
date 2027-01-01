@@ -365,12 +365,17 @@ export function turnToolKeys(req: TurnToolKeysRequest): TurnToolKeys {
 
     // Tools discovered via ToolSearch in earlier steps stay available in this turn.
     const discoveredToolIds = new Set<string>();
+    const discoveredMcpTools = new Set<string>();
     for (const msg of req.messages) {
         if (msg.parts) {
             for (const part of msg.parts as Array<{ type?: string; state?: string; output?: { tools?: Array<{ id: string }> } }>) {
                 if (part.type === 'tool-ToolSearch' && part.state === 'output-available' && part.output?.tools) {
                     for (const tool of part.output.tools) {
-                        discoveredToolIds.add(tool.id);
+                        // effectiveToolKeys is saved as autoSelectedTools. Replaying an MCP
+                        // hit there would select its entire small server on the following
+                        // turn. Keep it active by name instead, like metadata.loadedTools.
+                        if (req.auto && !req.acp && typeof tool.id === 'string' && tool.id.includes('__')) discoveredMcpTools.add(tool.id);
+                        else discoveredToolIds.add(tool.id);
                     }
                 }
             }
@@ -424,7 +429,8 @@ export function turnToolKeys(req: TurnToolKeysRequest): TurnToolKeys {
         const servers = mcpServers(req.mcpToolsForAnalysis, req.toDnsFormat);
         const loaded = earlierLoadedTools(earlierMetadata.map(m => withoutExpandedLoadedTools(m, servers)), catalog).filter(name => !effectiveToolKeys.includes(name));
         if (loaded.length > 0) console.log('[AutoToolSelection] Tools loaded on earlier turns kept active:', loaded);
-        initialActiveTools = buildInitialActiveTools([...effectiveToolKeys, ...loaded], catalog, req.ptc(), { headless: req.headless });
+        const discovered = [...discoveredMcpTools].filter(name => catalog.has(name));
+        initialActiveTools = buildInitialActiveTools([...effectiveToolKeys, ...loaded, ...discovered], catalog, req.ptc(), { headless: req.headless });
         const active = new Set(initialActiveTools);
         later = later.filter(name => catalog.has(name) && !active.has(name));
         if (later.length > 0) {

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -163,6 +164,46 @@ func TestKeysLoadedToolsStayActive(t *testing.T) {
 	}
 	if want := []string{"Read", "ToolSearch", "AskUserQuestion", "widgetReadme", "widgetRenderer", "pieChart", "barChart"}; !reflect.DeepEqual(res.InitialActiveTools, want) {
 		t.Fatalf("hand-picked active = %v\nwant %v", res.InitialActiveTools, want)
+	}
+}
+
+// A ToolSearch hit must not become an automatic pick of the whole MCP
+// server when the next reply's selections are read back one turn later.
+func TestToolSearchMCPAcrossTurns(t *testing.T) {
+	e := newTurnEnv(t)
+	e.exec(t, `INSERT INTO chat_threads VALUES ('t1', 0, '{"headless":true}')`)
+	e.snap = &mcpclient.Snapshot{Seq: 7, Servers: []mcpclient.ServerState{
+		{Name: "srv", Initialized: true, Tools: []*jsonx.Object{tool("other"), tool("echo")}},
+	}}
+	req := KeysRequest{
+		ThreadID: "t1", Auto: true, ToolKeys: anys("__auto__"),
+		EnabledMCPServerIDs: anys("srv"), MCPSeq: 7,
+		Catalog:         []string{"ToolSearch", "srv__other", "srv__echo"},
+		ToolSearchParts: parts(t, `[{"type":"tool-ToolSearch","state":"output-available","output":{"tools":[{"id":"srv__echo","type":"mcp"}]}}]`),
+	}
+	keys := func() *KeysResult {
+		t.Helper()
+		got, err := e.svc.Keys(context.Background(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	// Replay a search even when the original row predates loadedTools.
+	second := keys()
+	row, err := json.Marshal(map[string]any{"autoSelectedTools": second.EffectiveToolKeys, "loadedTools": second.InitialActiveTools})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.exec(t, `INSERT INTO chat_messages VALUES ('m2','t1',2,?)`, string(row))
+	req.ToolSearchParts = nil // compaction removed the search result
+	third := keys()
+	if !reflect.DeepEqual(second.InitialActiveTools, third.InitialActiveTools) || !reflect.DeepEqual(third.InitialActiveTools, []string{"srv__echo", "ToolSearch"}) {
+		t.Fatalf("active after search = %v, next turn = %v", second.InitialActiveTools, third.InitialActiveTools)
+	}
+	req.Catalog = []string{"ToolSearch", "srv__other"}
+	if got := keys().InitialActiveTools; !reflect.DeepEqual(got, []string{"ToolSearch"}) {
+		t.Fatalf("after removal: %v", got)
 	}
 }
 
@@ -426,6 +467,17 @@ func TestKeysLongThreadHoldsNewPicks(t *testing.T) {
 		} else if active := strings.Join(res.InitialActiveTools, " "); c.change == nil && !strings.Contains(active, "BrowserOpen") {
 			t.Errorf("%s: the pick isn't loaded: %s", name, active)
 		}
+	}
+	// A replayed search hit is active before hints are filtered. An automatic
+	// skill suggestion must not turn it into a pick of the whole server.
+	res = keys(func(r *KeysRequest) {
+		r.ToolSearchParts = parts(t, `[{"type":"tool-ToolSearch","state":"output-available","output":{"tools":[{"id":"small__a"}]}}]`)
+		r.AnalysisMcpTools = anys("small__a", "small__b")
+		r.SkillRequiredTools, r.SkillAutoTools, r.SkillPickedTools = anys("small__a"), anys("small__a"), anys("small__a")
+	}, `{`+strings.Replace(long, "40000", "32000", 1)+`}`)
+	if !slices.Contains(res.InitialActiveTools, "small__a") || slices.Contains(res.InitialActiveTools, "small__b") ||
+		slices.Contains(res.EffectiveToolKeys, "small__a") || !reflect.DeepEqual(res.LaterTools, []string{"BrowserOpen", "small__b"}) {
+		t.Fatalf("replayed MCP hit on a long thread: %+v", res)
 	}
 	// A row without usage (the user's own message) changes nothing.
 	if res := keys(nil, `{`+long+`}`, `{}`); len(res.LaterTools) != 3 {
