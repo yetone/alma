@@ -479,6 +479,24 @@ export class HerdrTranscript {
     }
 
     /**
+     * Records that agy's /rewind moved this conversation back to before `step`
+     * (including step 0, before the first message). agy does not truncate
+     * transcript.jsonl on /rewind, and rewinding to step 0 stops the
+     * conversation stream without lowering conversation_summaries.db's
+     * step_count (nor does `agyIndexed` accept count 0). Setting the ceiling
+     * immediately lets chat reads, streams, turns and rewind points drop the
+     * abandoned steps at once without waiting for agy's index.
+     */
+    agyRewoundTo(step: number): boolean {
+        if (this.format !== 'agy' || !Number.isFinite(step) || step < 0) return false;
+        const b = this.agyScan();
+        const now = agyCeilings.get(this.path);
+        if (now && now.size === b.size && now.step === step) return false;
+        agyCeilings.set(this.path, { size: b.size, step });
+        return true;
+    }
+
+    /**
      * Takes what agy's conversation index says about this conversation: its
      * step count, and when the row last changed. agy's /rewind writes only
      * the index; the transcript keeps the abandoned steps until the next one
@@ -504,7 +522,7 @@ export class HerdrTranscript {
         const fell = prev !== undefined && index.count < prev;
         if (!fell && !(index.at > mtime + 500)) return false;
         const now = agyCeilings.get(this.path);
-        if (now && now.step === index.count) return false;
+        if (now && now.step <= index.count) return false;
         agyCeilings.set(this.path, { size: b.size, step: index.count });
         return true;
     }
@@ -559,7 +577,14 @@ export class HerdrTranscript {
     private agyHead(): HerdrChatItem[] {
         const first = agyFirstStep(this.path);
         if (first === 0 || first === -2) return [];
-        const lines = agyHistoryLines(agyDbOf(this.path), first < 0 ? Infinity : first);
+        let before = first < 0 ? Infinity : first;
+        const b = this.agyScan();
+        const ceiling = agyCeilings.get(this.path);
+        if (ceiling && ceiling.size === b.size) {
+            if (ceiling.step <= 0) return [];
+            before = Math.min(before, ceiling.step);
+        }
+        const lines = agyHistoryLines(agyDbOf(this.path), before);
         return lines.length ? parseAgy(lines, null) : [];
     }
 
@@ -2791,6 +2816,14 @@ interface AgyBranches {
 const agyIndexes = new Map<string, AgyBranches>();
 /** Rewinds agy's index told of that the transcript doesn't show yet: steps from `step` on are gone, while the file is still `size` long. */
 const agyCeilings = new Map<string, { size: number; step: number }>();
+
+/** Parses the step_index from an agy message ID (`agy:<step>`). */
+export function agyPointStep(id: string): number | null {
+    const m = /^agy:(\d+)$/.exec(id);
+    if (!m) return null;
+    const n = Number(m[1]);
+    return Number.isSafeInteger(n) ? n : null;
+}
 
 const RE_AGY_TRUNC_MARKER = /<truncated \d+ bytes>/;
 

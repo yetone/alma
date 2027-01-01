@@ -148,6 +148,7 @@ import { PhoneAlertGate } from './phone-alert-gate';
 import {
     HerdrImageStore,
     HerdrTranscript,
+    agyPointStep,
     extractTodosFromItems,
     findClaudeSubagent,
     findPiSubagent,
@@ -4798,6 +4799,8 @@ export class HerdrService {
             const keep = mode === 'conversation' && cwd ? await this.checkpoints.snapshot(cwd) : null;
             if (mode === 'conversation' && !keep) throw new HerdrRpcError('unsupported', "agy can only rewind its conversation together with its files here");
             await this.agyRewind(paneId, found.points.length - found.index, point.text);
+            const step = agyPointStep(point.id);
+            if (step !== null) found.transcript.agyRewoundTo(step);
             if (keep) await this.checkpoints.restore(cwd!, keep.tree);
             else if (tree && cwd) await this.checkpoints.restore(cwd, tree);
             log(`agy rewound ${found.points.length - found.index} back (${mode})`);

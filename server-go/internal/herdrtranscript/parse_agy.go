@@ -1234,6 +1234,49 @@ func (t *Transcript) AgyRewindAfter(offset int64) (after bool, err error) {
 	return false, nil
 }
 
+// AgyPointStep parses the step_index from an agy message ID ("agy:<step>").
+func AgyPointStep(id string) (float64, bool) {
+	rest, ok := strings.CutPrefix(id, "agy:")
+	if !ok || rest == "" {
+		return 0, false
+	}
+	for i := 0; i < len(rest); i++ {
+		if rest[i] < '0' || rest[i] > '9' {
+			return 0, false
+		}
+	}
+	n, err := strconv.ParseFloat(rest, 64)
+	if err != nil || math.IsNaN(n) || math.IsInf(n, 0) || n < 0 {
+		return 0, false
+	}
+	return n, true
+}
+
+// AgyRewoundTo records that agy's /rewind moved this conversation back to
+// before step (including step 0, before the first message). agy does not
+// truncate transcript.jsonl on /rewind, and rewinding to step 0 stops the
+// conversation stream without lowering conversation_summaries.db's step_count
+// (nor does AgyIndexed accept count 0). Setting the ceiling immediately lets
+// chat reads, streams, turns and rewind points drop the abandoned steps at
+// once without waiting for agy's index.
+func (t *Transcript) AgyRewoundTo(step float64) (moved bool, err error) {
+	defer guard(&err)
+	if t.format() != Agy || step < 0 || math.IsNaN(step) || math.IsInf(step, 0) {
+		return false, nil
+	}
+	b, err := t.agyScan()
+	if err != nil {
+		return false, err
+	}
+	agyParseMu.Lock()
+	defer agyParseMu.Unlock()
+	if now, ok := agyCeilings[t.Path]; ok && now.size == b.size && now.step == step {
+		return false, nil
+	}
+	agyCapPut(agyCeilings, &agyCeilingOrder, t.Path, agyIndexStep{size: b.size, step: step}, maxAgyParseCache)
+	return true, nil
+}
+
 // AgyIndexed is agyIndexed: takes what agy's conversation index says about
 // this conversation. agy's /rewind writes only the index; the transcript
 // keeps the abandoned steps until the next one is appended. A count below
@@ -1268,7 +1311,10 @@ func (t *Transcript) AgyIndexed(index *AgyIndex, prev *float64) (moved bool, err
 	if !fell && !(index.At > mtime+500) {
 		return false, nil
 	}
-	if now, ok := agyCeilings[t.Path]; ok && now.step == index.Count {
+	// A stale index row must not raise a lower ceiling already recorded for the
+	// same file size (e.g. after rewinding to step 0 while the index keeps the
+	// prior step_count).
+	if now, ok := agyCeilings[t.Path]; ok && now.step <= index.Count {
 		return false, nil
 	}
 	agyCapPut(agyCeilings, &agyCeilingOrder, t.Path, agyIndexStep{size: b.size, step: index.Count}, maxAgyParseCache)
@@ -1387,6 +1433,17 @@ func (t *Transcript) agyHead() ([]*Item, error) {
 	before := first
 	if first < 0 {
 		before = math.Inf(1)
+	}
+	if b, err := t.agyScan(); err == nil {
+		agyParseMu.Lock()
+		ceiling, has := agyCeilings[t.Path]
+		agyParseMu.Unlock()
+		if has && ceiling.size == b.size {
+			if ceiling.step <= 0 {
+				return nil, nil
+			}
+			before = min(before, ceiling.step)
+		}
 	}
 	lines := AgyHistoryLines(AgyDbOf(t.Path), before)
 	if len(lines) == 0 {

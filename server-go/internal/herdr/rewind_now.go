@@ -144,6 +144,9 @@ func (r *Runtime) rewindNow(pane, message, mode string) (*jsonx.Object, error) {
 		if err := r.agyRewind(pane, back, point.Text); err != nil {
 			return nil, err
 		}
+		if step, ok := herdrtranscript.AgyPointStep(point.ID); ok {
+			_, _ = found.t.AgyRewoundTo(step)
+		}
 		if keep != nil {
 			if _, _, err := cps.Restore(ctx, cwd, keep.Tree); err != nil {
 				return nil, err

@@ -26,6 +26,7 @@ import {
     agyModelIdOf,
     agyModelOf,
     agyPermissionMode,
+    agyPointStep,
     agyTool,
     agyUserText,
     readAgySettings,
@@ -332,6 +333,35 @@ describe('agy transcripts', () => {
             // agy's index says it went back to step 4 before the file does.
             expect(t.agyIndexed({ count: 4, at: 0 }, 5)).toBe(true);
             expect(said()).toEqual(['one', 'two again']);
+        });
+
+        it('records an explicit rewind to step 0 and refuses to let a stale index raise the ceiling', () => {
+            expect(agyPointStep('agy:0')).toBe(0);
+            expect(agyPointStep('agy:12')).toBe(12);
+            expect(agyPointStep('agy:2:0')).toBeNull();
+            expect(agyPointStep('u1')).toBeNull();
+
+            const t = write(tmp(), ...first);
+            const mtime = fs.statSync(t.path).mtimeMs;
+            const end = fs.statSync(t.path).size;
+
+            expect(t.agyRewoundTo(0)).toBe(true);
+            expect(t.agyRewoundTo(0)).toBe(false);
+            expect(t.agyBranch()).toBe('c0');
+            expect(t.agyHasCeiling()).toBe(true);
+            expect(t.readBefore(-1, 100).items).toEqual([]);
+            expect(t.readSince(end, 2000)).toBeNull();
+            expect(chatTurns(t)).toEqual([]);
+
+            // A stale index row from before the rewind to step 0 must not raise the ceiling back up.
+            expect(t.agyIndexed({ count: 6, at: mtime + 5_000 })).toBe(false);
+            expect(t.agyBranch()).toBe('c0');
+            expect(t.readBefore(-1, 100).items).toEqual([]);
+
+            // Appending a new turn from step 0 clears the ceiling and starts the new branch.
+            fs.appendFileSync(t.path, `${user(0, 'fresh start')}\n`);
+            expect(texts(t.readBefore(-1, 100).items)).toEqual(['fresh start']);
+            expect(chatTurns(t).map(m => m.text)).toEqual(['fresh start']);
         });
     });
 
