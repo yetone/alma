@@ -39,6 +39,7 @@ var kbSConfigs = []kbSConfig{
 	{"toggleDockFill", "toggleDockFill", "Fill with workspace panel", "Let the workspace panel fill the window, or restore it to its width", "Cmd+Alt+F", "Ctrl+Alt+F"},
 	{"toggleTerminal", "toggleTerminal", "Toggle terminal", "Open the panel on Terminal, or close it", "Cmd+J", "Ctrl+J"},
 	{"toggleDiff", "toggleDiff", "Toggle Changes", "Open the panel on Changes, or close it", "Cmd+D", "Ctrl+D"},
+	{"toggleCommit", "toggleCommit", "Toggle Commit", "Open the panel on Commit, or close it", "Cmd+G", "Ctrl+G"},
 	{"togglePreview", "togglePreview", "Toggle Preview", "Open the panel on Preview, or close it", "Cmd+Shift+J", "Ctrl+Shift+J"},
 	{"filePicker", "filePicker", "Find file", "Open Files in the workspace panel with the filter focused; Enter opens the first match", "Cmd+P", "Ctrl+P"},
 	{"branchPicker", "branchPicker", "Switch branch", "Open the workspace's branch picker to find, switch or create a branch", "Cmd+Shift+G", "Ctrl+Shift+G"},

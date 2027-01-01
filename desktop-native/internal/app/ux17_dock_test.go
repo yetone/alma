@@ -147,3 +147,78 @@ func TestUx17BranchPicker(t *testing.T) {
 		t.Fatalf("⌘⇧G again: picker %v panel %v", s.gitp.branchOpen, s.open)
 	}
 }
+
+// ⌘G opens the workspace panel on the Commit tab, and pressing it again closes it.
+func TestUx17ToggleCommit(t *testing.T) {
+	a, _ := liveApp()
+	w := a.cmpWs()
+	w.list = []api.CmpWorkspace{{ID: "w1", Name: "proj", Path: t.TempDir()}}
+	w.at = time.Now()
+	wid := "w1"
+	for i := range a.threads {
+		if a.threads[i].ID == a.current {
+			a.threads[i].WorkspaceID = &wid
+		}
+	}
+	tt := ui.NewTester(a.View, 1300, 800)
+	for i := 0; i < 3; i++ {
+		tt.Advance(100 * time.Millisecond)
+		tt.Frame()
+	}
+	s := a.artS()
+	s.wsID, s.threadID = "w1", a.current
+	tt.Key(ui.Cmd, ui.KeyG)
+	for i := 0; i < 3; i++ {
+		tt.Advance(100 * time.Millisecond)
+		tt.Frame()
+	}
+	if !s.open || s.tab != artTabCommit {
+		t.Fatalf("⌘G open: open=%v tab=%q, want open=true tab=%q", s.open, s.tab, artTabCommit)
+	}
+	tt.Key(ui.Cmd, ui.KeyG)
+	tt.Frame()
+	if s.open {
+		t.Fatalf("⌘G close: open=%v, want false", s.open)
+	}
+	if artTabBinding[artTabCommit] != "toggleCommit" {
+		t.Fatalf("artTabBinding[artTabCommit] = %q, want toggleCommit", artTabBinding[artTabCommit])
+	}
+	if got := a.kbTipKeys("toggleCommit"); got == "" {
+		t.Fatalf("kbTipKeys(toggleCommit) is empty")
+	}
+}
+
+func TestUx17ToggleCommitRebindAndClear(t *testing.T) {
+	a, _ := liveApp()
+	custom := ui.Cmd | ui.Alt
+	binding := kbSFormat(custom, ui.KeyG)
+	kb := map[string]any{"toggleCommit": binding}
+	a.settingsTree = map[string]any{"keybindings": kb}
+	tt := ui.NewTester(a.View, 1300, 800)
+	tt.Frame()
+	tt.Frame()
+	s := a.artS()
+	press := func(mods ui.Modifiers, key ui.Key, want string) {
+		t.Helper()
+		tt.Key(mods, key)
+		tt.Frame()
+		if !s.open || s.tab != want {
+			t.Fatalf("%s: open=%v tab=%q, want open on %q", kbSFormat(mods, key), s.open, s.tab, want)
+		}
+	}
+
+	if got := a.kbTipKeys("toggleCommit"); got != kbLabel(binding) {
+		t.Fatalf("rebound Commit tip = %q, want %q", got, kbLabel(binding))
+	}
+	press(ui.Cmd, ui.KeyD, artTabDiff)
+	press(ui.Cmd, ui.KeyG, artTabDiff)
+	press(custom, ui.KeyG, artTabCommit)
+
+	kb["toggleCommit"] = ""
+	tt.Frame() // Refresh the window's shortcut registrations.
+	if got := a.kbTipKeys("toggleCommit"); got != "" {
+		t.Fatalf("cleared Commit tip still shows %q", got)
+	}
+	press(custom, ui.KeyG, artTabCommit)
+	press(ui.Cmd, ui.KeyG, artTabCommit)
+}

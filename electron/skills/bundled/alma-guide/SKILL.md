@@ -244,6 +244,7 @@ The search field at the top of Settings filters sections by name.
 | Fill with workspace panel | Cmd+Alt+F |
 | Toggle terminal | Cmd+J |
 | Toggle Changes | Cmd+D |
+| Toggle Commit | Cmd+G |
 | Toggle Preview | Cmd+Shift+J |
 | Find file | Cmd+P |
 | Switch branch | Cmd+Shift+G |

@@ -38,12 +38,21 @@ func TestTipsNameTheirKeys(t *testing.T) {
 			tt.Frame()
 		}
 	}
-	hover("Collapse Sidebar", kbLabel("Cmd+B"))
-	hover("Search", kbLabel("Cmd+K"))
+	primaryLabel := func(key ui.Key) string {
+		return kbLabel(kbSFormat(ui.Cmd, key))
+	}
+	hover("Collapse Sidebar", primaryLabel(ui.KeyB))
+	hover("Search", primaryLabel(ui.KeyK))
 
-	for id, want := range map[string]string{"goBack": "Cmd+[", "goForward": "Cmd+]", "toggleTerminal": "Cmd+J", "toggleDiff": "Cmd+D"} {
-		if got := a.kbTipKeys(id); got != kbLabel(want) {
-			t.Fatalf("%s's tip keys %q, want %q", id, got, kbLabel(want))
+	for id, key := range map[string]ui.Key{
+		"goBack":         ui.KeyBracketLeft,
+		"goForward":      ui.KeyBracketRight,
+		"toggleTerminal": ui.KeyJ,
+		"toggleDiff":     ui.KeyD,
+		"toggleCommit":   ui.KeyG,
+	} {
+		if got, want := a.kbTipKeys(id), primaryLabel(key); got != want {
+			t.Fatalf("%s's tip keys %q, want %q", id, got, want)
 		}
 	}
 	a.settingsTree = map[string]any{"keybindings": map[string]any{"toggleSidebar": ""}}

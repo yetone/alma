@@ -2510,6 +2510,10 @@
                 "label": "切換變更",
                 "description": "在變更頁開啟面板，或關閉它"
             },
+            "toggleCommit": {
+                "label": "切換提交",
+                "description": "在提交頁開啟面板，或關閉它"
+            },
             "togglePreview": {
                 "label": "切換預覽",
                 "description": "在預覽頁開啟面板，或關閉它"

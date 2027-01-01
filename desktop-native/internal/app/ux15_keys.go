@@ -23,11 +23,11 @@ import (
 //   - ⌘⌥⇧A steps the theme: Light, Dark, System (appearance.cycle), and
 //     ⌘⌥A lists the color themes to try on the window (theme.select);
 //   - ⌘⌥N opens a new chat with no project (chat.newWithoutProject);
-//   - ⌘J, ⌘D and ⌘⇧J open the dock on Terminal, Changes and Preview, or
-//     close it, and ⌘⌥B opens or closes it, and ⌘⌥F fills the window
-//     with it or restores it (terminal.toggle, diff.toggle,
-//     preview.toggle, rightPanel.toggle), and ⌘P finds a file there
-//     (filePicker.toggle), and ⌘⇧G opens its branch picker
+//   - ⌘J, ⌘D, ⌘G and ⌘⇧J open the dock on Terminal, Changes, Commit and
+//     Preview, or close it, and ⌘⌥B opens or closes it, and ⌘⌥F fills
+//     the window with it or restores it (terminal.toggle, diff.toggle,
+//     commit.toggle, preview.toggle, rightPanel.toggle), and ⌘P finds a
+//     file there (filePicker.toggle), and ⌘⇧G opens its branch picker
 //     (composer.branch);
 //   - ⌘⇧F searches the workspace's files (projectSearch.toggle);
 //   - ⌘U opens Settings at Usage (usage.open);
@@ -104,6 +104,9 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 	}
 	if !a.pal.open && a.palKey(c, "toggleDiff") {
 		a.ux17DockTab(artTabDiff)
+	}
+	if !a.pal.open && a.palKey(c, "toggleCommit") {
+		a.ux17DockTab(artTabCommit)
 	}
 	if !a.pal.open && a.palKey(c, "togglePreview") {
 		a.ux17DockTab(artTabPreview)
