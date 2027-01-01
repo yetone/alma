@@ -117,3 +117,60 @@ func TestBotChatTitledByFaceAndName(t *testing.T) {
 		}
 	}
 }
+
+// Renaming the default bot renames the title of its own chat while the
+// app is running, whether that chat is the personal main conversation or
+// a bot DM thread of its own (GitHub: #1103).
+func TestDefaultBotChatTitleFollowsRename(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+
+	for _, personal := range []bool{true, false} {
+		a, _ := liveApp()
+		a.client = api.NewClient(srv.URL)
+		id := a.threads[0].ID
+		a.threads[0].Title = "Alma"
+		a.bots.loaded = true
+		a.bots.bots = []api.BotProfile{{
+			ID: "alma", Slug: "alma", Name: "Alma", IsDefault: true, Enabled: true,
+			DmThreadID: &id, Color: "#d97757",
+		}}
+		if personal {
+			a.sb.pers = sbPersonal{id: id, asked: true}
+		}
+		a.sbTouch()
+		tt := ui.NewTester(a.View, 1100, 700)
+		settle := func() {
+			for i := 0; i < 8; i++ {
+				tt.Advance(300e6)
+				tt.Frame()
+			}
+		}
+		inBar := func(text string) bool {
+			for _, r := range tt.FindAll(text) {
+				if r.Y < 44 && r.W > 0 {
+					return true
+				}
+			}
+			return false
+		}
+		settle()
+		if !inBar("Alma") {
+			t.Fatalf("personal %v: the default bot's name is not the title", personal)
+		}
+
+		renamed := a.bots.bots[0]
+		renamed.Name = "Dream"
+		a.botPut(&renamed)
+		settle()
+		if !inBar("Dream") {
+			t.Fatalf("personal %v: the renamed default bot's name is not the title", personal)
+		}
+		if inBar("Alma") {
+			t.Fatalf("personal %v: the old default bot name is still the title", personal)
+		}
+	}
+}

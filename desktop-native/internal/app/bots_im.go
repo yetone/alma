@@ -76,13 +76,10 @@ func (a *App) botDMFor(threadID string) *api.BotProfile {
 }
 
 // botTitled is the bot whose own 1:1 chat this thread is: its title is the
-// bot's face and name. The default bot's chat is Alma's own conversation,
-// which goes by hers.
+// bot's face and name. The default bot's chat is the personal agent's
+// conversation, which goes by the default bot's name too.
 func (a *App) botTitled(threadID string) *api.BotProfile {
-	if b := a.botDMFor(threadID); b != nil && !b.IsDefault {
-		return b
-	}
-	return nil
+	return a.botDMFor(threadID)
 }
 
 // botTitleFace is a bot's face beside its name in a title. At rest whatever

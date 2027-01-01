@@ -15,7 +15,7 @@ func (a *App) ux22WindowTitle() string {
 	if a.current == "" || t == nil {
 		return "Alma"
 	}
-	title := a.threadName(t) // Alma's own conversation is just "Alma"
+	title := a.threadName(t) // the personal agent's own conversation is just her name
 	if !a.persThread(t.ID) {
 		title += " — Alma"
 	}

@@ -265,7 +265,7 @@ func (a *App) cvCrumb(c *ui.Context, p *theme.Palette, t *api.Thread, proj, sliv
 			ui.Text(c, "/").FontSize(cvCrumbFs).LineHeight(cvCrumbLH).TextColor(p.MutedForeground.Alpha(.5)).Shrink(0)
 		}
 		if pers {
-			ui.Text(c, persName()).FontSize(cvCrumbFs).LineHeight(cvCrumbLH).FontWeight(500).TextColor(p.Foreground).
+			ui.Text(c, a.persName()).FontSize(cvCrumbFs).LineHeight(cvCrumbLH).FontWeight(500).TextColor(p.Foreground).
 				MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
 			return
 		}

@@ -57,9 +57,9 @@ func TestSidebarBotsAndRoomsFoldApart(t *testing.T) {
 		for i := 0; i < 3; i++ {
 			tt.Frame()
 		}
-		card, ok := tt.Find("Alma")
+		card, ok := tt.Find("Main bot")
 		if !ok {
-			t.Fatalf("mode %q: no Alma card", mode)
+			t.Fatalf("mode %q: no personal card", mode)
 		}
 		bot, ok := tt.Find("Writer bot")
 		if !ok {
@@ -79,8 +79,8 @@ func TestSidebarBotsAndRoomsFoldApart(t *testing.T) {
 		if _, ok := tt.Find("Rooms"); !ok {
 			t.Fatalf("mode %q: no Rooms header", mode)
 		}
-		if tt.HasText("Main bot") {
-			t.Fatalf("mode %q: Alma is listed among the bots under her own card", mode)
+		if tt.HasText("main") {
+			t.Fatalf("mode %q: the default bot is listed among the bots under the personal card", mode)
 		}
 		tt.ClickAt(hdr.X+hdr.W/2, hdr.Y+hdr.H/2)
 		tt.Advance(time.Second) // the fold is over
@@ -161,8 +161,8 @@ func TestSidebarAlmaIsListedOnce(t *testing.T) {
 			if card && a.botDefault() == nil {
 				t.Fatalf("mode %q: Alma's bot is gone from the card's menu", mode)
 			}
-			if tt.HasText("Main bot") == card {
-				t.Fatalf("mode %q: Alma's row drawn = %v with her card %v", mode, !card, card)
+			if tt.HasText("main") == card {
+				t.Fatalf("mode %q: the default bot's row drawn = %v with the personal card %v", mode, !card, card)
 			}
 			if !card {
 				srv.Close()

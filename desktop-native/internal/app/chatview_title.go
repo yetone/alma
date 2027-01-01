@@ -190,7 +190,7 @@ func (a *App) cvTitleCenter(c *ui.Context, p *theme.Palette) {
 				if title == "New Chat" {
 					title = i18n.T("chat.newChat", "New Chat")
 				}
-				pers := a.persThread(t.ID) // Alma's own conversation goes by her name, as its card does
+				pers := a.persThread(t.ID) // the personal agent's own conversation goes by her name, as its card does
 				w := ui.Box(c.Key("cv-collapsed-title")).Width(cvTitleMaxW).Justify(ui.Center)
 				v := w.AnimateWith(cvTitleKey{}, boolf(collapsed), cvTitleDur, twEaseOut)
 				if !collapsed {
@@ -201,7 +201,7 @@ func (a *App) cvTitleCenter(c *ui.Context, p *theme.Palette) {
 					w.Opacity(v).Translate(0, cvTitleSlide*(1-v))
 					w.Children(func() {
 						if pers {
-							ui.Text(c, persName()).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).
+							ui.Text(c, a.persName()).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).
 								MaxLines(1).Ellipsis("…").TextAlign(ui.Center).Grow(1)
 							return
 						}

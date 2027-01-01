@@ -75,25 +75,32 @@ func sidebarAlmaCardOn(card, companion any) bool {
 	return companion != false
 }
 
-// persName is the personal agent's name: the card's, and the main
+// persName is the personal agent's name: the default bot's, and the main
 // conversation's wherever a chat is named (title bar, window title,
 // panes, the palette), whatever title its first turn was given.
-func persName() string { return i18n.T("personal.name", "Alma") }
+func (a *App) persName() string {
+	for i := range a.bots.bots {
+		if b := &a.bots.bots[i]; b.IsDefault && b.Name != "" {
+			return b.Name
+		}
+	}
+	return i18n.T("personal.name", "Alma")
+}
 
-// threadName is the name a thread goes by: Alma's for her main
-// conversation, else its title.
+// threadName is the name a thread goes by: the personal agent's for her
+// main conversation, else its title.
 func (a *App) threadName(t *api.Thread) string {
 	if a.persThread(t.ID) {
-		return persName()
+		return a.persName()
 	}
 	return sbTitle(t)
 }
 
-// persTitle is title for any thread but Alma's main conversation, which
-// goes by her name.
+// persTitle is title for any thread but the personal agent's main
+// conversation, which goes by her name.
 func (a *App) persTitle(id, title string) string {
 	if a.persThread(id) {
-		return persName()
+		return a.persName()
 	}
 	return title
 }
@@ -231,7 +238,7 @@ func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 	}
 	active := !empty && a.current == id
 	menuOpen := a.sb.menu != nil && a.sb.menu.threadID == id
-	name, tip := persName(), persName()
+	name, tip := a.persName(), a.persName()
 	if empty {
 		tip = i18n.T("settings.personal.newMain", "New chat")
 	}
