@@ -64,8 +64,8 @@ func quoted(list []string) string {
 	return strings.Join(q, ", ")
 }
 
-// threadWorkspaceID is getThreadById(threadId)?.workspaceId; "" when the
-// thread, its workspace id is absent, or the thread is in isolated blind-review mode.
+// threadWorkspaceID returns the thread's assigned workspace. Project policy
+// readers need this ID even when the thread is isolated for blind review.
 func threadWorkspaceID(ctx context.Context, db *sql.DB, threadID string) (string, error) {
 	var v any
 	err := db.QueryRowContext(ctx, `SELECT workspace_id FROM chat_threads WHERE id = ? LIMIT 1`, threadID).Scan(&v)
@@ -74,14 +74,6 @@ func threadWorkspaceID(ctx context.Context, db *sql.DB, threadID string) (string
 	}
 	if err != nil {
 		return "", errTurnProjectNode
-	}
-	var meta sql.NullString
-	if merr := db.QueryRowContext(ctx, `SELECT metadata FROM chat_threads WHERE id = ? LIMIT 1`, threadID).Scan(&meta); merr == nil && meta.Valid && meta.String != "" {
-		if parsed, perr := jsonx.Parse([]byte(meta.String)); perr == nil {
-			if o, ok := jsonx.AsObject(parsed); ok && o.Val("isolated") == true {
-				return "", nil
-			}
-		}
 	}
 	switch x := v.(type) {
 	case nil:
@@ -102,6 +94,15 @@ func RenderProjectContext(ctx context.Context, db *sql.DB, threadID string, acp 
 	wsID, err := threadWorkspaceID(ctx, db, threadID)
 	if err != nil || wsID == "" {
 		return "", err
+	}
+	// Keep project context out of isolated prompts, as in electron/projectCard.ts.
+	var meta sql.NullString
+	if merr := db.QueryRowContext(ctx, `SELECT metadata FROM chat_threads WHERE id = ? LIMIT 1`, threadID).Scan(&meta); merr == nil && meta.Valid && meta.String != "" {
+		if parsed, perr := jsonx.Parse([]byte(meta.String)); perr == nil {
+			if o, ok := jsonx.AsObject(parsed); ok && o.Val("isolated") == true {
+				return "", nil
+			}
+		}
 	}
 	ws, err := byID(ctx, db, wsID)
 	if err != nil {
