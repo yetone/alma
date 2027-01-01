@@ -46,10 +46,14 @@ func (r *Runtime) DeletePane(ctx context.Context, paneID string, sessionRecord b
 	err := func() error {
 		defer r.o.After(30_000, func() { r.Use.SetClosing(paneID, false) })
 		if others == 0 {
-			if err := r.keepWorkspace(jsonx.ToString(tabID), far); err != nil {
-				return err
+			// A sleeping agent looks like a shell but still has a session.
+			// Replacing a plain shell would make it reappear on every delete.
+			if jsonx.Truthy(agent) || jsonx.Truthy(session) {
+				if err := r.keepWorkspace(jsonx.ToString(tabID), far); err != nil {
+					return err
+				}
 			}
-			_, err := r.Calls.Call("tab.close", obj("tab_id", tabID), archiveCallTimeout)
+			_, err := r.Calls.Call("tab.close", obj("tab_id", tabID, KeepWorkspaceParam, true), archiveCallTimeout)
 			return err
 		}
 		_, err := r.Calls.Call("pane.close", obj("pane_id", paneID), archiveCallTimeout)

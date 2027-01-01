@@ -3994,8 +3994,8 @@ export class HerdrService {
         const others = (snap?.panes ?? []).filter(q => q.tab_id === p.tab_id && q.pane_id !== paneId);
         this.closing.add(paneId);
         try {
-            if (!others.length) await this.keepWorkspace(p.tab_id, far);
-            await this.call(others.length ? 'pane.close' : 'tab.close', others.length ? { pane_id: paneId } : { tab_id: p.tab_id });
+            if (!others.length && (agent || session)) await this.keepWorkspace(p.tab_id, far);
+            await this.call(others.length ? 'pane.close' : 'tab.close', others.length ? { pane_id: paneId } : { tab_id: p.tab_id, keep_workspace: true });
         } finally {
             setTimeout(() => this.closing.delete(paneId), 30_000).unref();
         }
