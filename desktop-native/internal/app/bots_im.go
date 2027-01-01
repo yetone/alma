@@ -32,7 +32,7 @@ const (
 	botIMAvatarGap = 8  // avatar to bubble
 	botIMGroupGap  = 16 // between two senders' groups
 	botIMInsideGap = 4  // between two bubbles of one group
-	botIMTextSize  = 14 // bubble text
+	botIMTextSize  = 14 // fallback bubble text
 	botIMTextLH    = 1.5
 	botIMImgMaxW   = 300 // an image's widest, before the bubble's 72%
 	botIMImgMaxH   = 280
@@ -786,10 +786,25 @@ type botIMMd struct {
 
 var botIMMds = map[*App]*botIMMd{}
 
-// botIMMarkdownText is a bot's Markdown text in its bubble: Alma's prose,
-// at the bubble's 14px and 1.5, tables scrolling inside the bubble. key is
-// its own within the bubble, as a reply can hold several texts; top is the
-// space it adds above itself.
+// botIMType is the bubble's type: the chat Reply Style's size and line
+// height, or 14px at 1.5 when the prose theme has none.
+func (a *App) botIMType(p *theme.Palette) (size, lh float32) {
+	size, lh = botIMTextSize, botIMTextLH
+	if th := a.msgMarkdown(p).prose.Theme; th != nil {
+		if th.FontSize > 0 {
+			size = th.FontSize
+		}
+		if th.LineHeight > 0 {
+			lh = th.LineHeight
+		}
+	}
+	return size, lh
+}
+
+// botIMMarkdownText is a bot's Markdown text in its bubble: Alma's prose
+// at the Reply Style's size and line height, tables scrolling inside the
+// bubble. key is its own within the bubble, as a reply can hold several
+// texts; top is the space it adds above itself.
 func (a *App) botIMMarkdownText(c *ui.Context, p *theme.Palette, key, text string, top float32) {
 	s := a.msgMarkdown(p)
 	m := botIMMds[a]
@@ -804,14 +819,7 @@ func (a *App) botIMMarkdownText(c *ui.Context, p *theme.Palette, key, text strin
 		m.o.LinkIcon, m.o.LinkLabel, m.o.InlineEmoji = s.prose.LinkIcon, s.prose.LinkLabel, msgInlineEmoji
 		m.o.Reveal = nil // a bubble lands whole
 		th := *s.prose.Theme
-		k := th.FontSize / botIMTextSize
-		th.BlockSpacing *= k
-		th.ListPadding *= k
-		th.ListItemPadding *= k
-		th.NestedListIndent *= k
-		th.NestedListSpacing *= k
-		th.FontSize, th.LineHeight = botIMTextSize, botIMTextLH
-		th.Text, th.Marker, th.QuoteText = p.Foreground, p.Foreground, p.Foreground
+		th.Text = p.Foreground
 		m.o.Theme = &th
 	}
 	ui.Column(c.Key(key)).Margin(top, 0, 0, 0).MinWidth(0).Shrink(1).Children(func() {
@@ -819,14 +827,16 @@ func (a *App) botIMMarkdownText(c *ui.Context, p *theme.Palette, key, text strin
 	})
 }
 
-// botIMText is a bubble's text, 14px at 1.5, with @mentions in the accent.
+// botIMText is a bubble's text at the Reply Style's size and line height,
+// with @mentions in the accent.
 func (a *App) botIMText(c *ui.Context, p *theme.Palette, text string, fg ui.Color, self bool) {
+	size, lh := a.botIMType(p)
 	spans := botIMSpans(text, p, self)
 	if len(spans) == 1 && spans[0].Color == (ui.Color{}) {
-		ui.Text(c, text).FontSize(botIMTextSize).LineHeight(botIMTextLH).TextColor(fg).Wrap()
+		ui.Text(c, text).FontSize(size).LineHeight(lh).TextColor(fg).Wrap()
 		return
 	}
-	ui.RichText(c, spans...).FontSize(botIMTextSize).LineHeight(botIMTextLH).TextColor(fg).Wrap()
+	ui.RichText(c, spans...).FontSize(size).LineHeight(lh).TextColor(fg).Wrap()
 }
 
 // botIMSpans splits text on @mentions: each one takes the accent color, a
