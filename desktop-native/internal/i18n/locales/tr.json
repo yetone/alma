@@ -3648,6 +3648,10 @@
       "poweredByAlmaDesc": "Alma'nın yazdığı PR açıklamaları, sorunlar ve belgeler sonuna küçük bir rozet eklenir",
       "leadFixCI": "Başarısız CI'yi konuya geri gönder",
       "leadFixCIDesc": "Lider modda, bir PR CI'den başarısız olursa konu kendini düzeltir ve üçüncü denemeden sonra sorulursunuz",
+      "cloneSingleBranch": "Yalnızca varsayılan dalı klonla",
+      "cloneDepth": "Klonlama derinliği",
+      "cloneDepthDesc": "Dal başına alınacak commit sayısı. Tüm geçmiş için 0 girin.",
+      "cloneRecurseSubmodules": "İç içe olanlar dahil tüm alt modülleri klonla",
       "snapshotIgnoreMode": "Anlık görüntüler nerede yoksayılsın",
       "snapshotIgnoreModeDesc": ".alma-snapshots commit'lerinize girmez",
       "snapshotIgnoreOff": "Hiçbir yerde"
@@ -4748,6 +4752,11 @@
   "workspace": {
     "title": "Projeler",
     "selectWorkspace": "Proje Seçin",
+    "selectGitHub": "GitHub deposu seç…",
+    "githubClone": "Klonla",
+    "githubLoadFailed": "Depolar yüklenemedi. Bağlantınızı kontrol edip gh auth status komutunu çalıştırın.",
+    "githubCloneFailed": "Klonlama başarısız. Git erişimini ve hedef klasörü kontrol edin.",
+    "githubIncomplete": "Klonlama tamamlanmadı. Dosyalarınız korundu. Yeniden denemek için klasörü taşıyın veya başka bir üst klasör seçin.",
     "selectDirectory": "Dizin Seçin…",
     "remote": {
       "selectRemoteFolder": "Uzak Klasör…",

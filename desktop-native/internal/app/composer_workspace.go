@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"path/filepath"
 	"strings"
@@ -41,7 +42,9 @@ type cmpWsState struct {
 	hostErr     map[string]string
 	refreshing  bool
 	reconnect   bool
-	picking     bool // Select Directory is open
+	picking     bool // A folder is being picked or registered
+	pickGen     uint64
+	clone       *githubPicker
 	q           string
 	p           cmpHover
 	in          bool
@@ -682,10 +685,13 @@ func (a *App) cmpWsBody(c *ui.Context, p *theme.Palette, key string, sel cmpWsSe
 		})
 	})
 
-	// footer: Select Directory..., Remote Folder...
-	ui.Column(c).Shrink(0).Gap(4.875).Padding(9.75).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
+	ui.Column(c).Shrink(0).Gap(3.25).Padding(4.875, 9.75).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
 		if cmpWsFooterButton(c.Key("ws-dir"), p, cmpPlus, i18n.T("workspace.selectDirectory", "Select directory…"), w.picking).Clicked() && !w.picking {
 			a.cmpWsPickDirectory(key)
+		}
+		if !webBuild && !a.rcRemote() && cmpWsFooterButton(c.Key("ws-github"), p, luGitBranch,
+			i18n.T("workspace.selectGitHub", "Select GitHub repository…"), w.picking).Clicked() && !w.picking {
+			a.openGitHubPicker(key)
 		}
 		if cmpWsFooterButton(c.Key("ws-remote"), p, cmpServer, i18n.T("workspace.remote.selectRemoteFolder", "Remote folder…"), w.picking).Clicked() && !w.picking {
 			// RemoteFolderPicker: the SSH host browser dialog (tk_remote.go).
@@ -754,11 +760,9 @@ func cmpWsFooterButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, label stri
 	return mgBtn(c, p, btnOpt{V: btnOutline, Sm: true, Icon: icon, Label: label, Disabled: disabled}).FillWidth().Justify(ui.Start)
 }
 
-// cmpWsToggleRow is the worktree / Artifacts row: border-t px-4 py-3, an
-// icon, a title and description, and the switch. It reports a toggle.
 func cmpWsToggleRow(c *ui.Context, p *theme.Palette, icon *ui.SVG, title, desc string, on, disabled bool) bool {
 	toggled := false
-	ui.Row(c).Shrink(0).Padding(9.75, 13).Justify(ui.SpaceBetween).AlignItems(ui.Center).
+	ui.Row(c).Shrink(0).Padding(4.875, 13).Justify(ui.SpaceBetween).AlignItems(ui.Center).
 		BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
 		ui.Row(c).Gap(6.5).AlignItems(ui.Center).Shrink(1).Children(func() {
 			ic, fg := p.MutedForeground, p.Foreground
@@ -786,31 +790,71 @@ func (a *App) cmpWsPickDirectory(key string) {
 	if a.client == nil {
 		return
 	}
+	a.rcPickDir(a.cmpWsRegister(a.ctx, key), func() { w.picking = false })
+}
+
+func (a *App) cmpWsBumpPick(changed bool) {
+	if w := a.cmp.ws; changed && w != nil && w.picking {
+		w.pickGen++
+	}
+}
+
+// Between frames current is the main chat, even for a picker opened in a pane.
+func (a *App) cmpWsTargetVisible(key string) bool {
+	if a.rcFront() != a {
+		return false
+	}
+	if a.cvRoute() == "/team" {
+		return key != "" && cvTeamStates[a] != nil && cvTeamStates[a].pane.thread == key
+	}
+	return a.cvRoute() == key || a.cvSplitShowsThread(key)
+}
+
+func (a *App) cmpWsRegister(ctx context.Context, key string) func(string) {
+	w, cl := a.cmpWs(), a.client
+	gen, project := w.pickGen, a.cmpWsSelection(key).id
+	// Reopening a pane raises its entry fence without navigating the main chat.
+	ts, entry := a.states[key], int64(0)
+	if ts != nil {
+		entry = ts.entryFence
+	}
 	w.picking = true
-	cl := a.client
-	a.rcPickDir(func(dir string) { // rc_browse.go: the chat's computer's folders
+	return func(dir string) {
 		name := rcBase(dir)
 		if name == "" || name == "." || name == string(filepath.Separator) {
 			name = dir
 		}
-		ws, err := cl.CmpCreateWorkspace(a.ctx, dir, name)
+		ws, err := cl.CmpCreateWorkspace(ctx, dir, name)
 		if err != nil && strings.Contains(err.Error(), "already exists") {
-			if list, err2 := cl.CmpWorkspaces(a.ctx); err2 == nil {
+			if list, err2 := cl.CmpWorkspaces(ctx); err2 == nil {
 				for i := range list {
-					if list[i].Path == dir {
+					if list[i].RemoteHostID == nil && list[i].Path == dir {
 						ws, err = &list[i], nil
 						break
 					}
 				}
+			} else {
+				err = err2
 			}
 		}
 		a.update(func() {
 			w.picking = false
+			if ctx.Err() != nil {
+				return
+			}
+			if b := w.clone; b != nil && b.busy {
+				w.closeGitHub()
+			}
+			if a.client != cl || a.cmp.ws != w || w.pickGen != gen || !a.cmpWsTargetVisible(key) ||
+				(ts != nil && (a.states[key] != ts || ts.entryFence != entry)) {
+				return
+			}
 			if err != nil {
 				a.showError(err.Error())
 				return
 			}
-			if ws == nil {
+			sel := a.cmpWsSelection(key)
+			if ws == nil || sel.id != project || (sel.locked && sel.id != "") {
 				return
 			}
 			id := ws.ID
@@ -820,7 +864,7 @@ func (a *App) cmpWsPickDirectory(key string) {
 			w.p.gen++
 			a.cmpWsLoad(true, nil)
 		})
-	}, func() { w.picking = false })
+	}
 }
 
 // cmpWsCreateFields is what Main.tsx's submit carries onto the new

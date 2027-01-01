@@ -3662,6 +3662,10 @@
             "poweredByAlmaDesc": "PR descriptions, issues and docs Alma writes end with a small badge",
             "leadFixCI": "Send failing CI back to the thread",
             "leadFixCIDesc": "In lead mode, a thread whose PR fails CI fixes it itself, and you are asked only after three tries",
+            "cloneSingleBranch": "Clone only the default branch",
+            "cloneDepth": "Clone depth",
+            "cloneDepthDesc": "Number of commits per branch. Use 0 for full history.",
+            "cloneRecurseSubmodules": "Clone all submodules, including nested ones",
             "snapshotIgnoreMode": "Ignore snapshots in",
             "snapshotIgnoreModeDesc": "Keeps .alma-snapshots out of your commits",
             "snapshotIgnoreOff": "Nowhere"
@@ -4782,6 +4786,11 @@
     "workspace": {
         "title": "Projects",
         "selectWorkspace": "Select project",
+        "selectGitHub": "Select GitHub repository…",
+        "githubClone": "Clone",
+        "githubLoadFailed": "Couldn’t load repositories. Check your connection and run gh auth status.",
+        "githubCloneFailed": "Clone failed. Check Git access and the destination folder.",
+        "githubIncomplete": "Incomplete clone. Your files are still there. Move the folder or choose another parent folder to retry.",
         "selectDirectory": "Select directory…",
         "remote": {
             "selectRemoteFolder": "Remote folder…",

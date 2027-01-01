@@ -269,6 +269,7 @@ func (a *App) rcPreload() {
 // rcCommit shows the computer id's chat ("" = this one's).
 func (a *App) rcCommit(id string) {
 	r := a.rcRoot()
+	r.cmpWsBumpPick(r.rc.sel != id)
 	r.rc.sel = id
 	if id == "" {
 		artPrefSet(rcSelectedKey, herdr.LocalHostID)
@@ -666,6 +667,7 @@ func (a *App) rcOverlays(c *ui.Context, p *theme.Palette) {
 		a.rcBrowseDialog(c, p) // rc_browse.go
 	}
 	r := a.rcRoot()
+	r.githubDialog(c, p) // Keep Cancel available when a split no longer fits.
 	if r.hds.reg != nil && !r.hdsSidebarOn() {
 		r.hdmDialogs(c, p, r.hdsSelected())
 	}
