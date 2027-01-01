@@ -24,6 +24,7 @@ import org.junit.Assert.assertTrue
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import java.io.File
 import java.util.Locale
 
 class LeadTest {
@@ -555,5 +556,18 @@ class LeadTest {
         assertEquals("done", after.children[0].state)
         assertEquals(l.children.size, after.children.size)
         assertEquals("a row not there adds none", l, l.with(row.copy(ref = "herdr:gone")))
+    }
+
+    /** The panel list has no NavBar to inset itself (#1489): on a tablet its
+     *  page sheet is a full-screen cover reaching the window's top, so the
+     *  list must take the still-unconsumed status bar inset. The modifier
+     *  (not a raw `asPaddingValues` read) is what keeps a phone's sheet —
+     *  already placed below the bar, inset consumed — from gaining it twice. */
+    @Test fun panelListRespectsTheStatusBarInset() {
+        val src = File("src/main/java/me/yetone/alma/lead/LeadViews.kt").readText()
+        val threads = src.substringAfter("private fun LeadThreads(")
+            .substringBefore("private fun LeadThreadsHeader")
+        assertTrue("the panel list keeps clear of the status bar", threads.contains("statusBarsPadding()"))
+        assertFalse("a raw inset read would double it on a phone sheet", threads.contains("asPaddingValues"))
     }
 }

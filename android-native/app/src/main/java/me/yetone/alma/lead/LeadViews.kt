@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -297,7 +298,11 @@ private fun LeadThreads(model: LeadLinksModel, api: LeadApi, modeSwitch: Boolean
             onDismiss = { deleting = null },
         )
     }
-    LazyColumn(Modifier.fillMaxSize().imePadding()) {
+    // The panel has no NavBar of its own. A phone's sheet already sits below
+    // the status bar (and consumed the inset), so this adds nothing there;
+    // a tablet's page sheet is a full-screen cover with the inset still
+    // unconsumed, where it keeps the title clear of the system bars (#1489).
+    LazyColumn(Modifier.fillMaxSize().imePadding().statusBarsPadding()) {
         item("head") { LeadPanelHead(model, l, api, modeSwitch) }
         if (l.children.isNotEmpty()) {
             item("threads-header") {
