@@ -52,6 +52,8 @@ type NodeHost struct {
 	// (ok); Node's herdr service does not run then, so it says no and none.
 	GoHerdrAvailable func(ctx context.Context) (available, ok bool)
 	GoHerdrChats     func(ctx context.Context) (chats []any, ok bool)
+	// CompanionOff reads chat.companionEnabled for each side reply.
+	CompanionOff func(ctx context.Context) bool
 	// AutoResumeOn reads Settings → General → "Resume after usage limits"
 	// (general.autoResumeUsageLimit, nil: on).
 	AutoResumeOn func(ctx context.Context) bool
@@ -120,6 +122,10 @@ type NodeHost struct {
 	GoStopGeneration func(threadID string) bool
 
 	last atomic.Pointer[jsonx.Object] // the latest snapshot StateChanged was given
+}
+
+func (h *NodeHost) CompanionPersonaOff(ctx context.Context) bool {
+	return h.CompanionOff != nil && h.CompanionOff(ctx)
 }
 
 // AutoResumeUsageLimit reports whether general.autoResumeUsageLimit is on.

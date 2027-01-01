@@ -13,6 +13,7 @@ import (
 // may be made with the agent's lock held. StartTurn, SmallText and Cron
 // never are.
 type Host interface {
+	CompanionPersonaOff(ctx context.Context) bool
 	ThreadExists(ctx context.Context, id string) bool
 	// ThreadMetadata is the thread's metadata with its title; nil when
 	// there is no such thread.
@@ -80,6 +81,7 @@ type Host interface {
 // nopHost answers every op as an empty server would; tests embed it.
 type nopHost struct{}
 
+func (nopHost) CompanionPersonaOff(context.Context) bool                 { return false }
 func (nopHost) ThreadExists(context.Context, string) bool                { return false }
 func (nopHost) ThreadMetadata(context.Context, string) *jsonx.Object     { return nil }
 func (nopHost) IsGenerating(context.Context, string) bool                { return false }

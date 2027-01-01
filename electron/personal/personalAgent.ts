@@ -64,6 +64,7 @@ import {
     parseSideReply,
     parseTriage,
     sideReplyPrompt,
+    withoutPersonalVoice,
     type SideReply,
     stringField,
     systemReminder,
@@ -242,6 +243,7 @@ export interface ThreadEventData {
 }
 
 export interface PersonalHost {
+    companionPersonaOff?(): boolean;
     threadExists(threadId: string): boolean;
     threadMetadata(threadId: string): ThreadMeta | null;
     threadModel(threadId: string): string | null;
@@ -1358,7 +1360,8 @@ export class PersonalAgent implements PersonalAgentApi {
     async sideReply(text: string, context: string): Promise<SideReply | null> {
         const host = this.host;
         if (!host) return null;
-        const { system, prompt } = sideReplyPrompt(text, context);
+        const { system: fullSystem, prompt } = sideReplyPrompt(text, context);
+        const system = host.companionPersonaOff?.() ? withoutPersonalVoice(fullSystem) : fullSystem;
         const main = this.mainThreadId();
         const mainModel = (main && host.threadModel(main)) || host.defaultModel();
         const ask = (model: string | undefined, ms: number): Promise<SideReply | null> => {

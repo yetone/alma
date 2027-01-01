@@ -28329,16 +28329,7 @@ ${memoryList}`;
             const isIsolatedThread =
                 (databaseService.getThreadById(threadId)?.metadata as Record<string, unknown> | null | undefined)?.isolated === true;
             let personalContext = isIsolatedThread ? null : this.personalAgent?.contextFor(threadId, opts?.source);
-            // Settings → Chat → Companion persona off (turn-prompt.ts companionOff).
-            const companionOff = () => {
-                try {
-                    const row = databaseService.getSettings();
-                    return row ? JSON.parse(row.settingsData)?.chat?.companionEnabled === false : false;
-                } catch {
-                    return false;
-                }
-            };
-            if (personalContext && companionOff()) personalContext = withoutPersonalVoice(personalContext);
+            if (personalContext && this.companionPersonaOff()) personalContext = withoutPersonalVoice(personalContext);
             if (personalContext)
                 opts = { ...opts, ephemeralContext: opts?.ephemeralContext ? `${personalContext}\n\n${opts.ephemeralContext}` : personalContext };
         } catch (err) {
@@ -44931,6 +44922,15 @@ ${result.logs}
         }
     }
 
+    // Main turns and side replies both follow Settings → Chat → Companion persona.
+    private companionPersonaOff(): boolean {
+        try {
+            return parseStoredSettings(databaseService.getSettings()).chat?.companionEnabled === false;
+        } catch {
+            return false;
+        }
+    }
+
     private initializePersonalAgent(): void {
         const dir = personalStateDir(!app.isPackaged ? process.env.ALMA_USER_DATA_DIR : null);
         const userTurn = (text: string) => ({ role: 'user' as const, parts: [{ type: 'text' as const, text }] });
@@ -44942,6 +44942,7 @@ ${result.logs}
             }
         };
         const host: PersonalHost = {
+            companionPersonaOff: () => this.companionPersonaOff(),
             // Coding goes to herdr only while it answers and its skill is on.
             herdrAvailable: () =>
                 codingGoesToHerdr(

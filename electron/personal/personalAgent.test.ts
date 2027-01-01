@@ -834,6 +834,30 @@ describe('PersonalAgent', () => {
         });
     });
 
+    it('honors the current companion setting for both side reply models without changing routing', async () => {
+        let off = false;
+        const systems: string[] = [];
+        const { agent } = setup({
+            companionPersonaOff: () => off,
+            threadModel: () => 'main:model',
+            smallText: async (system, _prompt, model) => {
+                systems.push(system);
+                return model ? 'SAME\n已暂停' : null;
+            },
+        });
+        for (const disabled of [false, true, false]) {
+            off = disabled;
+            systems.length = 0;
+            expect(await agent.sideReply('停一下', '')).toEqual({ reply: '已暂停', work: false, same: true });
+            expect(systems).toHaveLength(2);
+            for (const system of systems) {
+                expect(system.includes('[How to talk here]')).toBe(!disabled);
+                expect(system).not.toMatch(/on the user's phone|does not see your tool calls/);
+                expect(system).toContain('CHAT, WORK or SAME');
+            }
+        }
+    });
+
     it('answers a message sent while busy on the side, and says when it is work', async () => {
         let asked = { system: '', prompt: '' };
         const chat = setup({
