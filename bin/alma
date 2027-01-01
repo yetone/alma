@@ -1006,6 +1006,7 @@ async function threadBatch(op, ids) {
 // writes it (desktop-native ex_thread_export.go): "## You" / "## Assistant"
 // turns; full adds thinking (folded) and tool calls with input and output.
 function exportThreadMarkdown(thread, full) {
+    const toolOutputMax = 8000;
     const fence = (text, lang = '') => {
         const runs = text.match(/`+/g) || [];
         const n = Math.max(3, ...runs.map(r => r.length + 1));
@@ -1030,7 +1031,16 @@ function exportThreadMarkdown(thread, full) {
             if (input) s += `\n\n${fence(input, 'json')}`;
             let out = p.errorText || asText(p.output);
             if (out) {
-                if (out.length > 8000) out = `${out.slice(0, 8000)}\n… (${out.length - 8000} more characters)`;
+                if (out.length > toolOutputMax) {
+                    // Match the desktop's rune count and keep the cut between whole code points.
+                    let count = 0;
+                    let end = 0;
+                    for (const ch of out) {
+                        if (count < toolOutputMax) end += ch.length;
+                        count++;
+                    }
+                    if (count > toolOutputMax) out = `${out.slice(0, end)}\n… (${count - toolOutputMax} more characters)`;
+                }
                 s += `\n\n${p.errorText ? 'Error' : 'Output'}:\n\n${fence(out)}`;
             }
             return s;
