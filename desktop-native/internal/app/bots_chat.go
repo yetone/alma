@@ -73,6 +73,10 @@ func (a *App) botTypingBanner(c *ui.Context, p *theme.Palette, ts *threadState) 
 		}
 	} else if ba := a.bots.speaking[ts.id]; ba != nil && ba.Name != "" {
 		who = []api.BotAuthorMeta{*ba}
+	} else if dm := a.botDMFor(ts.id); dm != nil && dm.Name != "" {
+		// A generating_snapshot after reconnect carries thread IDs only.
+		// A DM still knows its speaker even without a live botAuthor event.
+		who = []api.BotAuthorMeta{botAuthorMetaOf(dm)}
 	}
 	if len(who) == 0 {
 		return
