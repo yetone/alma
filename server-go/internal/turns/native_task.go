@@ -241,6 +241,15 @@ func (t *turn) nativeTask(ctx context.Context, tb TaskBridge, m *tasks.Mirror, i
 		if st := resumed.GetString("status"); st == "running" || st == "resumed" || st == "created" {
 			return nil, fallbackBecause("resume of a running task")
 		}
+		// A run on a role's own model: Node checks the role again (roleModels.ts).
+		if resumed.GetString("agentRole") != "" {
+			return nil, fallbackBecause("resume of a role task")
+		}
+		// Without Go's own resolver nothing here can tell whether a role has
+		// taken the record's agent since; Node's checkRoleResume can.
+		if t.r.TaskResolve == nil && resumed.GetString("agentProfileId") != "" {
+			return nil, fallbackBecause("resume with no agent resolver")
+		}
 	}
 	runInBackground, hasBG := in.Get("run_in_background")
 	if !hasBG {
@@ -269,6 +278,15 @@ func (t *turn) nativeTask(ctx context.Context, tb TaskBridge, m *tasks.Mirror, i
 	}
 	if begin.Error != "" {
 		return nil, &nativeToolError{Msg: begin.Error}
+	}
+	// An earlier run of an agent whose role has its own model since: Node
+	// refuses it (checkRoleResume), where Go would go on with the old model.
+	if resumed != nil {
+		if id := resumed.GetString("agentProfileId"); id != "" {
+			if _, _, err := t.r.TaskResolve(ctx, TaskResolveInput{AgentID: id, ThreadID: begin.BoundaryThreadID}); err != nil {
+				return nil, fallbackBecause("resume under a role")
+			}
+		}
 	}
 	var res *TaskResolveResult
 	if goResolve {

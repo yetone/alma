@@ -33,6 +33,38 @@ export interface ManagedAgentProfile {
     fastMode?: Exclude<SubagentFastMode, 'inherit'>;
 }
 
+/**
+ * The five uses a person can give a model of its own (Settings → Agents →
+ * Role models). Four are existing managed agents; `advise` is an agent of its
+ * own that exists only while its role is on.
+ */
+export type ManagedAgentRole = 'advise' | 'research' | 'implement' | 'analyze' | 'review';
+
+export const INDEPENDENT_ADVISOR_AGENT_ID = 'independent-advisor';
+export const INDEPENDENT_ADVISOR_NAME = 'Independent Advisor';
+
+/** Each role's agent_id, in the order Settings lists them. */
+export const MANAGED_AGENT_ROLE_AGENTS: Readonly<Record<ManagedAgentRole, string>> = {
+    advise: INDEPENDENT_ADVISOR_AGENT_ID,
+    research: 'researcher',
+    implement: 'developer',
+    analyze: 'planner',
+    review: 'evaluator',
+};
+
+/**
+ * A role's model as the person confirmed it. While `enabled`, a Task to the
+ * role's agent runs on exactly this model or is refused: it never falls back
+ * (electron/tools/roleModels.ts).
+ */
+export interface ManagedAgentRoleModel {
+    /** "providerId:modelId" */
+    model: string;
+    enabled: boolean;
+    /** Digest of where the provider pointed when it was confirmed; '' = not confirmed. */
+    provider: string;
+}
+
 export interface AgentOrchestrationSettings {
     enabled: boolean;
     allowSubagentDelegation: boolean;
@@ -55,6 +87,8 @@ export interface AgentOrchestrationSettings {
      */
     subagents: boolean;
     profiles: ManagedAgentProfile[];
+    /** Only the roles that have a model; absent when none has. */
+    roleModels?: Partial<Record<ManagedAgentRole, ManagedAgentRoleModel>>;
 }
 
 export const MANAGED_AGENT_EXECUTION_MODE_META: Record<ManagedAgentExecutionMode, { label: string; description: string }> = {
@@ -372,6 +406,20 @@ export function createDefaultManagedAgentsSettings(): AgentOrchestrationSettings
     };
 }
 
+/** The stored role models, junk dropped; undefined when no role has one. */
+function normalizeRoleModels(input: unknown): AgentOrchestrationSettings['roleModels'] {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined;
+    const out: NonNullable<AgentOrchestrationSettings['roleModels']> = {};
+    for (const role of Object.keys(MANAGED_AGENT_ROLE_AGENTS) as ManagedAgentRole[]) {
+        const raw = (input as Record<string, unknown>)[role];
+        if (!raw || typeof raw !== 'object') continue;
+        const { model, enabled, provider } = raw as Record<string, unknown>;
+        if (typeof model !== 'string' || !model.trim()) continue;
+        out[role] = { model: model.trim(), enabled: enabled === true, provider: typeof provider === 'string' ? provider : '' };
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+}
+
 export function normalizeManagedAgentsSettings(
     input?: (Partial<Omit<AgentOrchestrationSettings, 'profiles'>> & { profiles?: Partial<ManagedAgentProfile>[] }) | null
 ): AgentOrchestrationSettings {
@@ -401,6 +449,8 @@ export function normalizeManagedAgentsSettings(
         }
     }
 
+    const roleModels = normalizeRoleModels(input?.roleModels);
+
     return {
         enabled: typeof input?.enabled === 'boolean' ? input.enabled : true,
         allowSubagentDelegation: typeof input?.allowSubagentDelegation === 'boolean' ? input.allowSubagentDelegation : true,
@@ -408,6 +458,7 @@ export function normalizeManagedAgentsSettings(
         subagentMaxSteps: normalizeSubagentMaxSteps(input?.subagentMaxSteps) ?? DEFAULT_SUBAGENT_MAX_STEPS,
         subagents: typeof input?.subagents === 'boolean' ? input.subagents : true,
         profiles: sortProfiles(normalizedProfiles),
+        ...(roleModels ? { roleModels } : {}),
     };
 }
 
@@ -483,9 +534,33 @@ export function formatAgentLines(values: string[]): string {
     return values.join('\n');
 }
 
+/** Mirrored by server-go/internal/settings/agentprompt.go. */
+const INDEPENDENT_ADVISOR_CATALOG_ENTRY = [
+    `- ${INDEPENDENT_ADVISOR_AGENT_ID}: ${INDEPENDENT_ADVISOR_NAME}`,
+    '  mode: advisor',
+    '  mission: Gives a second opinion from a separate model. It has no tools and sees only this prompt and handoff: include everything it needs.',
+    '  focus: independent judgement',
+    '  delegates to: none',
+].join('\n');
+
+/** The advisor is offered: its role is on and no agent of the person's own has its id. */
+function independentAdvisorOn(settings: AgentOrchestrationSettings): boolean {
+    return settings.roleModels?.advise?.enabled === true && !settings.profiles.some(profile => profile.id === INDEPENDENT_ADVISOR_AGENT_ID);
+}
+
+/** The role whose model a Task to `agentId` must run on; undefined when that role is off or has none. */
+export function activeRoleForAgent(settings: AgentOrchestrationSettings, agentId: string | undefined): ManagedAgentRole | undefined {
+    if (!agentId) return undefined;
+    const id = getManagedAgentById(settings, agentId)?.id ?? normalizeAgentId(agentId, '');
+    return (Object.keys(MANAGED_AGENT_ROLE_AGENTS) as ManagedAgentRole[]).find(
+        role => MANAGED_AGENT_ROLE_AGENTS[role] === id && settings.roleModels?.[role]?.enabled === true
+    );
+}
+
 export function buildManagedAgentCatalog(settings: AgentOrchestrationSettings, currentAgentId?: string): string {
     const activeProfiles = settings.profiles.filter(profile => profile.enabled);
-    if (!settings.enabled || activeProfiles.length === 0) {
+    const advisor = independentAdvisorOn(settings);
+    if (!settings.enabled || (activeProfiles.length === 0 && !advisor)) {
         return '';
     }
 
@@ -506,6 +581,7 @@ export function buildManagedAgentCatalog(settings: AgentOrchestrationSettings, c
             `  delegates to: ${delegationTargets}`,
         ].join('\n');
     });
+    if (advisor) lines.push(INDEPENDENT_ADVISOR_CATALOG_ENTRY);
 
     return [
         'Managed specialist agents available in Alma:',

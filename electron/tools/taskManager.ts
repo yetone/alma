@@ -5,8 +5,9 @@ import { homedir } from 'node:os';
 import { syncTaskResultToCrew, syncTaskStatusToCrew } from './agentCrewService';
 import { getWorkspaceRoot } from './utils';
 import type { ReasoningEffort } from '../database-schema';
+import type { ManagedAgentRole } from '../../shared/lib/managedAgents';
 
-export type SubagentType = 'general-purpose' | 'statusline-setup' | 'Explore' | 'Plan' | 'alma-guide' | 'alma-operator' | 'coder';
+export type SubagentType = 'general-purpose' | 'statusline-setup' | 'Explore' | 'Plan' | 'alma-guide' | 'alma-operator' | 'coder' | 'advisor';
 
 export type TaskStatus = 'created' | 'resumed' | 'running' | 'completed' | 'failed';
 
@@ -162,6 +163,8 @@ export type TaskRecord = {
     reasoningEffortFromCaller?: boolean;
     /** The Task call's max_steps; unset = Settings → Agents (resolveSubagentMaxSteps). */
     maxSteps?: number;
+    /** The role whose confirmed model this runs on (roleModels.ts); `model` is that model and nothing else may run it. */
+    agentRole?: ManagedAgentRole;
     resumeFrom?: string;
     runInBackground?: boolean;
     parentThreadId?: string;
@@ -313,6 +316,7 @@ export function createTask(
         reasoningEffort?: ReasoningEffort;
         reasoningEffortFromCaller?: boolean;
         maxSteps?: number;
+        agentRole?: ManagedAgentRole;
     }
 ): TaskRecord {
     const now = new Date().toISOString();
@@ -343,6 +347,7 @@ export function createTask(
         updatedAt: now,
         // Last and only when set, so a record without one reads as before (the Go mirror's key order).
         ...(metadata?.maxSteps !== undefined ? { maxSteps: metadata.maxSteps } : {}),
+        ...(metadata?.agentRole ? { agentRole: metadata.agentRole } : {}),
     };
     tasks.set(task.id, task);
     persistTasks();
@@ -394,7 +399,8 @@ export function resumedTaskPrompt(earlier: string | undefined, result: TaskResul
 export function resumeTask(taskId: string, prompt: string, runInBackground?: boolean): TaskRecord | undefined {
     const existing = tasks.get(taskId);
     if (!existing) return undefined;
-    existing.prompt = resumedTaskPrompt(existing.prompt, existing.result, prompt);
+    // The advisor is shown this question and its handoff only, never an earlier one.
+    existing.prompt = existing.subagentType === 'advisor' ? prompt : resumedTaskPrompt(existing.prompt, existing.result, prompt);
     existing.status = 'resumed';
     // The last run's result belongs to that run: kept, TaskOutput would
     // report the new run as running with the old run's error (Discord:

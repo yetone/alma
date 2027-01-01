@@ -6,14 +6,24 @@ import { getAIModelByProviderId } from '../ai-model';
 import { explicitACPModel } from './explicit-acp-model';
 import { resolveManagedAgentProfile, subagentsEnabled } from './managedAgents';
 import { findBuiltinSubagent, findFileSubagent } from './fileSubagents';
-import { resolveTaskModel, type ManagedAgentProfile } from '../../shared/lib/managedAgents';
+import { requireRoleModel, roleForAgent } from './roleModels';
+import {
+    INDEPENDENT_ADVISOR_AGENT_ID,
+    INDEPENDENT_ADVISOR_NAME,
+    resolveTaskModel,
+    type ManagedAgentExecutionMode,
+    type ManagedAgentProfile,
+    type ManagedAgentRole,
+} from '../../shared/lib/managedAgents';
 
 /** What a Task call goes on with once its inputs are resolved. */
 export interface ResolvedTaskInputs {
-    managedAgent: Pick<ManagedAgentProfile, 'id' | 'name' | 'executionMode' | 'reasoningEffort'> | null;
+    managedAgent: (Pick<ManagedAgentProfile, 'id' | 'name' | 'reasoningEffort'> & { executionMode: ManagedAgentExecutionMode | 'advisor' }) | null;
     subagentType: string | undefined;
     model: string | undefined;
     fromCaller: boolean;
+    /** Set when a role with its own model owns the agent: the task runs on `model` or not at all. */
+    role?: ManagedAgentRole;
 }
 
 export interface TaskResolveInput {
@@ -66,6 +76,8 @@ export function builtinTypeAsAgentId<T extends { agent_id?: string; subagent_typ
  */
 export async function resolveTaskInputs(input: TaskResolveInput): Promise<ResolvedTaskInputs> {
     input = builtinTypeAsAgentId(input);
+    const role = roleForAgent(input.agent_id);
+    if (role) return resolveRoleTask(role, input);
     const server = goTaskResolve;
     if (server) {
         let out: GoAnswer | null = null;
@@ -108,6 +120,37 @@ export async function resolveTaskInputs(input: TaskResolveInput): Promise<Resolv
         if (out) console.warn('[GoTaskResolve] fallback:', out.fallback);
     }
     return resolveTaskInputsLocally(input);
+}
+
+/** A Task to an agent whose role is on: the role's confirmed model, whatever `model` the call asks for. */
+async function resolveRoleTask(role: ManagedAgentRole, input: TaskResolveInput): Promise<ResolvedTaskInputs> {
+    if (!subagentsEnabled()) {
+        throw new Error('Sub-agents are turned off in Settings → Agents. Do the work directly in this conversation.');
+    }
+    if (role === 'advise' && findFileSubagent(INDEPENDENT_ADVISOR_AGENT_ID, { workspacePath: localWorkspacePathForThread(input.threadId) })) {
+        throw new Error(`A custom agent file already uses the id "${INDEPENDENT_ADVISOR_AGENT_ID}". Rename it, or switch the advisor role off.`);
+    }
+    const profile = role === 'advise' ? null : resolveManagedAgentProfile(input.agent_id);
+    const agentId = profile?.id ?? input.agent_id!;
+    if (role !== 'advise' && !profile) throw new Error(`Managed agent "${agentId}" is unavailable or disabled.`);
+    const model = await requireRoleModel(role, input.threadId);
+    const resolved: ResolvedTaskInputs = {
+        managedAgent: profile
+            ? {
+                  id: profile.id,
+                  name: profile.name,
+                  executionMode: profile.executionMode,
+                  // The profile's effort was picked for the profile's own model.
+                  reasoningEffort: profile.model === model ? profile.reasoningEffort : undefined,
+              }
+            : { id: INDEPENDENT_ADVISOR_AGENT_ID, name: INDEPENDENT_ADVISOR_NAME, executionMode: 'advisor' },
+        subagentType: profile ? profile.executionMode : 'advisor',
+        model,
+        fromCaller: false,
+        role,
+    };
+    logIgnoredModel(input, resolved);
+    return resolved;
 }
 
 function logIgnoredModel(input: TaskResolveInput, resolved: ResolvedTaskInputs): void {

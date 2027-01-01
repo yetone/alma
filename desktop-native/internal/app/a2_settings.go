@@ -263,7 +263,8 @@ func init() {
 	// Agents: the model list follows the providers.
 	a2Enter["agents"] = func(a *App) {
 		if a.a2Visited("agents") {
-			pageState[agState](&a.sw, "agents").modelsAsked = false
+			st := pageState[agState](&a.sw, "agents")
+			st.modelsAsked, st.roleList = false, nil
 		}
 	}
 	// About: showRestartDialog is component state, closed on a remount.

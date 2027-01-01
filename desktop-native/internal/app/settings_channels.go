@@ -498,6 +498,8 @@ type chModelOpt struct {
 	value, label, modelID, providerID, providerName string
 	reasoning                                       bool
 	levels                                          []string
+	acp                                             bool   // an ACP agent's model: it brings its own tools
+	digest                                          string // agProviderDigest of its provider
 }
 
 type chModelPick struct {
@@ -545,13 +547,14 @@ func (a *App) chFetchModelsFor(withACP bool, done func([]chModelOpt)) {
 			if err != nil {
 				models = pr.CHAvailableModels()
 			}
+			digest := agProviderDigest(pr)
 			for _, m := range models {
 				label := m.Name
 				if label == "" {
 					label = m.ID
 				}
 				opts = append(opts, chModelOpt{value: pr.ID + ":" + m.ID, label: label, modelID: m.ID, providerID: pr.ID, providerName: pr.Name,
-					reasoning: m.Capabilities.Reasoning, levels: m.Capabilities.ReasoningLevels})
+					reasoning: m.Capabilities.Reasoning, levels: m.Capabilities.ReasoningLevels, acp: pr.Type == "acp", digest: digest})
 			}
 		}
 		a.update(func() { done(opts) })
@@ -704,7 +707,8 @@ func (a *App) chModelPopover(c *ui.Context, p *theme.Palette, pk *chModelPick, t
 					}
 					switch k.Key {
 					case ui.KeyDown:
-						pk.hi = min(pk.hi+1, len(selectable)-1)
+						// Keep the index at zero when the search has no matches.
+						pk.hi = max(min(pk.hi+1, len(selectable)-1), 0)
 					case ui.KeyUp:
 						pk.hi = max(pk.hi-1, 0)
 					case ui.KeyEnter:

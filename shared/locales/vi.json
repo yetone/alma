@@ -1647,6 +1647,41 @@
             "noModels": "Không tìm thấy mô hình",
             "modelDefaultsGroup": "Mặc định",
             "unavailableModelGroup": "Không khả dụng",
+            "roles": {
+                "title": "Mô hình theo vai trò",
+                "desc": "Mỗi vai trò được bật chỉ dùng mô hình bạn chọn. Các lượt gọi có thể phát sinh phí. Không hỗ trợ tác nhân ACP.",
+                "loadFailed": "Không thể tải danh sách mô hình.",
+                "empty": "Không có mô hình khả dụng. Hãy bật một mô hình trong mục Nhà cung cấp.",
+                "choose": "Chọn mô hình",
+                "active": "Đang dùng",
+                "blocked": "Không khả dụng",
+                "confirm": "Xác nhận mô hình",
+                "agentsOff": "Trước tiên, hãy bật tác nhân được quản lý và tác nhân con.",
+                "idTaken": "Một tác nhân tùy chỉnh đã dùng ID independent-advisor.",
+                "agentPaused": "Trước tiên, hãy bật tác nhân này trong danh sách đội.",
+                "missing": "Mô hình này không khả dụng. Hãy chọn mô hình khác hoặc tắt vai trò này.",
+                "changed": "Cài đặt nhà cung cấp đã thay đổi. Hãy kiểm tra và xác nhận lại mô hình.",
+                "advise": {
+                    "title": "Cố vấn độc lập",
+                    "desc": "Đưa ra ý kiến thứ hai mà không dùng công cụ. Chỉ xem câu hỏi và ngữ cảnh gửi kèm."
+                },
+                "research": {
+                    "title": "Nghiên cứu",
+                    "desc": "Nghiên cứu viên tìm thông tin và so sánh các lựa chọn."
+                },
+                "implement": {
+                    "title": "Triển khai",
+                    "desc": "Lập trình viên viết và chỉnh sửa mã."
+                },
+                "analyze": {
+                    "title": "Phân tích",
+                    "desc": "Người lập kế hoạch chia nhỏ công việc và lập kế hoạch."
+                },
+                "review": {
+                    "title": "Đánh giá",
+                    "desc": "Người đánh giá kiểm tra công việc đã hoàn thành."
+                }
+            },
             "summary": "Phụ trách việc gì",
             "summaryDesc": "Một câu.",
             "focusAreas": "Giỏi về",

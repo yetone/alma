@@ -49,6 +49,23 @@ func TestLocalesInSync(t *testing.T) {
 	}
 }
 
+// Each desktop language has the role card, including the difference between
+// a provider request that failed and one that returned no eligible models.
+func TestAgentRoleModelTranslations(t *testing.T) {
+	for _, lang := range []string{"en", "ja", "zh", "zh-TW", "ru", "ko", "vi", "tr"} {
+		dict := load(lang)
+		for key := range load("en") {
+			if strings.HasPrefix(key, "settings.agents.roles.") && dict[key] == "" {
+				t.Errorf("%s: missing %s", lang, key)
+			}
+		}
+		if dict["settings.agents.roles.loadFailed"] == dict["settings.agents.roles.empty"] ||
+			dict["common.retry"] == "" || dict["common.loading"] == "" {
+			t.Errorf("%s: incomplete role model loading states", lang)
+		}
+	}
+}
+
 // A string without Korean falls back to English, as in every language; the
 // ones it has keep the placeholders.
 func TestKoreanFitsEnglish(t *testing.T) {

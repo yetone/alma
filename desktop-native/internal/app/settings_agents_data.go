@@ -33,6 +33,7 @@ type agSettings struct {
 	maxSteps                 int    // steps one sub-agent run may take (subagentMaxSteps)
 	subagents                bool   // false: no chat gets the Task tool
 	profiles                 []agProfile
+	roles                    map[string]agRoleModel // by agRole id
 }
 
 type agMeta struct{ label, desc string }
@@ -382,6 +383,7 @@ func agNormalize(v any) agSettings {
 		maxSteps:        agSteps(in["subagentMaxSteps"]),
 		subagents:       agBool(in["subagents"], true),
 		profiles:        agSort(ps),
+		roles:           agNormalizeRoles(in["roleModels"]),
 	}
 }
 
@@ -452,7 +454,8 @@ func agSort(ps []agProfile) []agProfile {
 	return out
 }
 
-// agToJSON is the settings.agents object onUpdate writes.
+// agToJSON is the settings.agents object onUpdate writes, without the role
+// models: each of those is written on its own (agSetRole).
 func agToJSON(s agSettings) map[string]any {
 	list := []any{}
 	for _, p := range s.profiles {

@@ -137,6 +137,9 @@ func (r *Resolver) Resolve(ctx context.Context, in Input) (res *Result, errText 
 	if !on {
 		return nil, msgSubagentsOff, nil
 	}
+	if settings.RoleOwnsAgent(n, in.AgentID) {
+		return nil, "", ErrNode // the role's model is checked and run by Node (roleModels.ts)
+	}
 
 	wsPath := r.localWorkspacePath(ctx, in.ThreadID)
 

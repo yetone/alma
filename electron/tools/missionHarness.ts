@@ -26,6 +26,7 @@ import {
 } from './harnessArtifacts';
 import type { SubagentStreamCallback } from './subagentStreaming';
 import { resolveManagedAgentProfile, getManagedAgentCatalogPrompt } from './managedAgents';
+import { requireRoleModel, roleForAgent } from './roleModels';
 import * as fs from 'fs';
 import { jsonrepair } from 'jsonrepair';
 
@@ -84,15 +85,20 @@ async function executeHarnessAgent(
     // Resolve managed agent profile if specified
     const managedAgent = params.agentProfileId ? resolveManagedAgentProfile(params.agentProfileId) : null;
     const effectiveSubagentType = (managedAgent?.executionMode || params.subagentType) as SubagentType;
+    // A role with its own model runs on it or not at all (roleModels.ts).
+    const role = roleForAgent(params.agentProfileId);
+    if (role === 'advise') throw new Error('The independent advisor has no tools, so it cannot take a sprint.');
+    const model = role ? await requireRoleModel(role, config.threadId) : managedAgent?.model;
 
-    const task = createTask(params.description, params.prompt, effectiveSubagentType, managedAgent?.model, undefined, false, {
+    const task = createTask(params.description, params.prompt, effectiveSubagentType, model, undefined, false, {
         agentProfileId: managedAgent?.id,
         agentProfileName: managedAgent?.name,
         agentExecutionMode: managedAgent?.executionMode as SubagentType | undefined,
         parentThreadId: config.threadId,
         parentMessageId: config.rootMessageId,
         missionId: config.missionId,
-        reasoningEffort: managedAgent?.reasoningEffort,
+        reasoningEffort: model === managedAgent?.model ? managedAgent?.reasoningEffort : undefined,
+        agentRole: role,
     });
 
     // Register the run with harness metadata
@@ -176,7 +182,7 @@ async function runPlanningPhase(
     emitProgress(config, 'planning', 'Running planner agent to produce product specification');
 
     const artifactDir = getMissionArtifactDir(config.missionId);
-    const agentCatalog = getManagedAgentCatalogPrompt(undefined, { requireDelegationEnabled: false });
+    const agentCatalog = getManagedAgentCatalogPrompt(undefined, { requireDelegationEnabled: false, withoutAdvisor: true });
     const plannerPrompt = buildPlannerPrompt(config.userBrief, artifactDir, agentCatalog);
 
     const { result } = await executeHarnessAgent(

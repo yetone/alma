@@ -26,6 +26,9 @@ const cases = [
 	{ name: 'disabled', agents: { enabled: false }, ids: ['', 'developer'] },
 	{ name: 'no delegation', agents: { allowSubagentDelegation: false }, ids: ['', 'developer'] },
 	{ name: 'custom', agents: custom, ids: ['', 'developer', 'ghost', 'solo', 'Solo', m.normalizeAgentId('中文名', '')] },
+	{ name: 'advise on', agents: { roleModels: { advise: { model: 'p:m', enabled: true, provider: 'd' } } }, ids: ['', 'independent-advisor'] },
+	{ name: 'advise off', agents: { roleModels: { advise: { model: 'p:m', enabled: false, provider: 'd' }, review: { model: 'p:m', enabled: true, provider: 'd' } } }, ids: [''] },
+	{ name: 'advise, id taken', agents: { profiles: [{ id: 'independent-advisor', name: 'Mine', enabled: false }], roleModels: { advise: { model: 'p:m', enabled: true, provider: 'd' } } }, ids: [''] },
 ];
 const results = [];
 for (const c of cases) {

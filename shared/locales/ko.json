@@ -1658,6 +1658,41 @@
             "noModels": "모델이 없어요",
             "modelDefaultsGroup": "기본값",
             "unavailableModelGroup": "사용할 수 없음",
+            "roles": {
+                "title": "역할별 모델",
+                "desc": "켠 역할은 선택한 모델만 사용해요. 호출 시 요금이 부과될 수 있어요. ACP 에이전트는 지원하지 않아요.",
+                "loadFailed": "모델 목록을 불러오지 못했어요.",
+                "empty": "사용할 수 있는 모델이 없어요. Provider 설정에서 모델을 켜 주세요.",
+                "choose": "모델 선택",
+                "active": "사용 중",
+                "blocked": "사용할 수 없음",
+                "confirm": "모델 확인",
+                "agentsOff": "먼저 관리형 에이전트와 subagent를 켜 주세요.",
+                "idTaken": "사용자 지정 에이전트가 이미 independent-advisor ID를 사용하고 있어요.",
+                "agentPaused": "먼저 Crew 명부에서 이 에이전트를 켜 주세요.",
+                "missing": "이 모델은 사용할 수 없어요. 다른 모델을 선택하거나 이 역할을 꺼 주세요.",
+                "changed": "provider 설정이 변경됐어요. 모델을 다시 확인해 주세요.",
+                "advise": {
+                    "title": "독립 자문",
+                    "desc": "툴 없이 다른 의견을 제시해요. 질문과 함께 보낸 맥락만 볼 수 있어요."
+                },
+                "research": {
+                    "title": "조사",
+                    "desc": "리서처가 사실을 확인하고 선택지를 비교해요."
+                },
+                "implement": {
+                    "title": "구현",
+                    "desc": "개발자가 코드를 작성하고 수정해요."
+                },
+                "analyze": {
+                    "title": "분석",
+                    "desc": "플래너가 작업을 나누고 계획을 세워요."
+                },
+                "review": {
+                    "title": "검토",
+                    "desc": "평가자가 완료된 작업을 확인해요."
+                }
+            },
             "summary": "하는 일",
             "summaryDesc": "한 문장으로 적으세요.",
             "focusAreas": "잘하는 일",

@@ -613,6 +613,7 @@ type sRowSpec struct {
 	alert             string
 	control, below    func()
 	badge, reset      func()
+	textW             float32 // when set, the control wraps below a text left with less than this
 	lead, mark        func()
 	acts              func(op float32)
 	// folds has below open and shut under the row, with open; else it is
@@ -644,8 +645,16 @@ func sRowOf(c *ui.Context, p *theme.Palette, spec sRowSpec) ui.Element {
 		op = fadeValue(row, sItemActKey{}, op, hoverDuration)
 	}
 	return row.Children(func() {
-		ui.Row(c).Gap(sgRowGapX).AlignItems(ui.Center).Justify(ui.SpaceBetween).MinHeight(swControlH).Children(func() {
-			text := sgMark(sgProbeRowText, ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(sgTextY)).Children(func() {
+		line := ui.Row(c).Gap(sgRowGapX).AlignItems(ui.Center).Justify(ui.SpaceBetween).MinHeight(swControlH)
+		if spec.textW > 0 {
+			line.Wrap().GapY(sgStackY)
+		}
+		line.Children(func() {
+			col := ui.Column(c)
+			if spec.textW > 0 {
+				col.Basis(spec.textW)
+			}
+			text := sgMark(sgProbeRowText, col.Grow(1).Shrink(1).MinWidth(0).Gap(sgTextY)).Children(func() {
 				if spec.badge != nil || spec.lead != nil {
 					ui.Row(c).Gap(sgBadgeX).AlignItems(ui.Center).Wrap().Children(func() {
 						if spec.lead != nil {

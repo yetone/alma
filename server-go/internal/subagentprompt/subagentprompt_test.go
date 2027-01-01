@@ -118,9 +118,11 @@ func TestPromptsMatchTS(t *testing.T) {
 		var key string
 		key, s = tsKey(t, s)
 		end := strings.Index(s, "]")
-		var list []string
+		list := []string{} // the advisor's is empty
 		for _, e := range strings.Split(strings.Trim(s[:end], "[ "), ",") {
-			list = append(list, strings.Trim(strings.TrimSpace(e), "'"))
+			if e = strings.Trim(strings.TrimSpace(e), "'"); e != "" {
+				list = append(list, e)
+			}
 		}
 		sets[key] = list
 		s = s[end+1:]
@@ -128,7 +130,7 @@ func TestPromptsMatchTS(t *testing.T) {
 	if !reflect.DeepEqual(sets, table.ToolSets) {
 		t.Fatalf("tool sets are stale:\n ts %v\ngot %v", sets, table.ToolSets)
 	}
-	if len(prompts) != 7 || len(sets) != 7 {
+	if len(prompts) != 8 || len(sets) != 8 {
 		t.Fatalf("%d prompts, %d tool sets", len(prompts), len(sets))
 	}
 }

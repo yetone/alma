@@ -70,6 +70,10 @@ type settingsWindow struct {
 	navReveal          bool
 	navFolding         bool // that fold is on its way: no row in it slides
 
+	// Under swNarrowW the window is one column: the open page, or the
+	// section list while navOpen.
+	narrow, navOpen bool
+
 	toolPick, visionPick modelPick
 	skillPick            modelPick // Chat → Tools: chat.skillModel
 	fallbackPick         modelPick // Chat → Advanced: chat.fallbackModels (settings_fallback.go)
@@ -310,6 +314,7 @@ func (a *App) showSettings(tab, anchor string) {
 	if tab != "" {
 		a.settingsTab = tab
 		a.sw.tab = tab
+		a.sw.navOpen = false // a narrow window shows the page asked for
 	}
 	a.settingsAnchor = anchor
 	a.settingsOpen = true
@@ -551,6 +556,9 @@ func (a *App) saveSettings() {
 	for k, v := range sent {
 		if !reflect.DeepEqual(v, s.saved[k]) {
 			patch[k] = deepCopy(v)
+			if k == "agents" {
+				patch[k] = agPatch(v, s.saved[k]) // settings_agents.go
+			}
 		}
 	}
 	s.saving = true
@@ -673,6 +681,8 @@ func (a *App) SettingsView(c *ui.Context) {
 	// too (Discord: sayagoodbyeplz).
 	a.uiSApply(c)
 	s := &a.sw
+	w, _ := c.Size()
+	s.narrow = w < swNarrowW
 	a.w3Begin(p, s.win) // w3_retro.go
 	s.begin(a.swTree())
 	if s.tab == "" {
@@ -685,7 +695,8 @@ func (a *App) SettingsView(c *ui.Context) {
 		s.tab = "general"
 	}
 	if c.Shortcut(0, ui.KeyEscape) && !s.anySelectOpen() && !a.w7PlSettingsModalOpen() {
-		if s.search != "" {
+		// Over a narrow window's page the search is out of sight: Esc closes.
+		if s.search != "" && (!s.narrow || s.navOpen) {
 			s.search = "" // Esc ends a search before it closes the window
 		} else {
 			a.closeSettings()
@@ -695,12 +706,19 @@ func (a *App) SettingsView(c *ui.Context) {
 		a.saveSettings() // edits save themselves; this only flushes a pending one
 	}
 	a.settingsSearchKeys(c) // settings_search.go: / and ⌘F
+	if !s.narrow {
+		s.navOpen = false // both columns show; narrowed again, the page does
+	}
 
 	mac := runtime.GOOS == "darwin"
 	cgKoreanRoot(ui.Box(c).Fill().Background(p.Background)).Children(func() {
 		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-			a.settingsSidebar(c, p, mac)
-			a.settingsMain(c, p)
+			side := a.settingsSidebar(c, p, mac)
+			page := a.settingsMain(c, p)
+			// Both are built, so the one out of sight keeps its scroll and
+			// state; asked last, after a click in either changed navOpen.
+			side.Hidden(s.narrow && !s.navOpen)
+			page.Hidden(s.narrow && s.navOpen)
 		})
 		a.w3SettingsChrome(c) // w3_settings.go: title band, controls, frame
 		if webBuild {
@@ -724,19 +742,62 @@ func (a *App) SettingsView(c *ui.Context) {
 	a.settingsAutosave(c)
 }
 
-func (a *App) settingsSidebar(c *ui.Context, p *theme.Palette, mac bool) {
+// swNarrowW: a Settings window narrower than this has no room for the
+// section list beside a page, and shows one of them at a time: the page,
+// with a button back to the list (settingsWindow.navOpen).
+const swNarrowW = 600
+
+// showNav brings a narrow window back to the section list, with the open
+// section in view; a wide one shows the list already.
+func (s *settingsWindow) showNav() {
+	if !s.narrow {
+		return
+	}
+	s.navOpen, s.navReveal = true, true
+	for _, st := range s.sel {
+		st.open = false // its page goes out of sight
+	}
+}
+
+// swTopEnd is the room a narrow window's one column keeps at its top
+// right, clear of the window's buttons.
+func (a *App) swTopEnd(c *ui.Context) float32 {
+	room := sgPagePadX + max(c.TitleBar().Right, a.swControlsRoom())
+	if webBuild {
+		room = max(room, sgStep12+28+sgStep8) // SettingsView's close button
+	}
+	return room
+}
+
+func (a *App) settingsSidebar(c *ui.Context, p *theme.Palette, mac bool) ui.Element {
 	s := &a.sw
 	// Magpie's side-nav: flat on the window's --bg, parted from the page by
 	// one hairline, the open section a white row (no floating card, no shadow).
-	card := ui.Column(c).Width(swSidebarW).Shrink(0).Background(p.Sidebar).BorderWidth(0, 0.5, 0, 0).BorderColor(p.Border)
-	card.Children(func() {
+	card := ui.Column(c).Background(p.Sidebar)
+	if s.narrow {
+		card.Grow(1).MinWidth(0)
+	} else {
+		card.Width(swSidebarW).Shrink(0).BorderWidth(0, 0.5, 0, 0).BorderColor(p.Border)
+	}
+	return card.Children(func() {
 		// The main window's title strip height: at 39 the search field sat
 		// 7pt under the traffic lights ("这个间距太小了").
 		// Under a retro theme the title band spans the window over it, so
 		// the column starts under the band (Discord: Alex).
 		drag := ui.Row(c).Height(w3Num(topBarH, w3SettingsBandH()+sgStep10)).Shrink(0).DragWindow().Justify(ui.End).AlignItems(ui.Center).Padding(0, sgStep12, 0, 0)
-		if a.swHostShown() { // whose settings these are, and a switch (rc_settings_pick.go)
-			drag.Children(func() { a.swHostPick(c, p) })
+		if s.narrow {
+			drag.Padding(0, a.swTopEnd(c), 0, max(sgStep20, c.TitleBar().Left))
+		}
+		host, title := a.swHostShown(), s.narrow && !w3On() // a retro band has the title
+		if host || title {
+			drag.Children(func() {
+				if title {
+					ui.Text(c, i18n.T("settings.title", "Settings")).Grow(1).TextAlign(ui.Start).FontSize(13.5).FontWeight(600).LineHeight(swTitleLH / 13.5).TextColor(p.Foreground).MaxLines(1)
+				}
+				if host { // whose settings these are, and a switch (rc_settings_pick.go)
+					a.swHostPick(c, p)
+				}
+			})
 		}
 		// Magpie's .sess-filter over the section list: a white field with a
 		// hairline edge, the accent edge and a soft ring while typing.
@@ -844,6 +905,7 @@ func (a *App) settingsNavRow(c *ui.Context, p *theme.Palette, t settingsTab) {
 			a.provSortAfresh(t.id) // settings_providers_models.go
 		}
 		s.tab = t.id
+		s.navOpen = false // a narrow window goes to the page
 		a.settingsTab = t.id
 		if a.swTree() == nil {
 			a.ensureSettingsLoaded(false)
@@ -851,7 +913,7 @@ func (a *App) settingsNavRow(c *ui.Context, p *theme.Palette, t settingsTab) {
 	}
 }
 
-func (a *App) settingsMain(c *ui.Context, p *theme.Palette) {
+func (a *App) settingsMain(c *ui.Context, p *theme.Palette) ui.Element {
 	s := &a.sw
 	var cur settingsTab
 	for _, t := range settingsTabs {
@@ -859,22 +921,42 @@ func (a *App) settingsMain(c *ui.Context, p *theme.Palette) {
 			cur = t
 		}
 	}
-	ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+	return ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+		a.w3SettingsStrip(c, p) // w3_settings.go
 		// Header: the section's icon and name. The window's buttons
 		// sit over its right end on Windows and Linux, so it keeps
 		// clear of them and holds nothing there: Restore defaults is the
 		// active nav row's ↺ (Discord: Malpl3naInk, Been).
-		ui.Row(c).Shrink(0).Padding(sgHeaderPadY, sgPagePadX+max(c.TitleBar().Right, a.swControlsRoom()), sgHeaderPadY, sgPagePadX).
-			AlignItems(ui.Center).Justify(ui.SpaceBetween).DragWindow().Hidden(w3On()).Children(func() {
+		padL, padR := float32(sgPagePadX), sgPagePadX+max(c.TitleBar().Right, a.swControlsRoom())
+		padY, crumbH := float32(sgHeaderPadY), float32(swTitleLH)
+		if s.narrow { // the same height in all, with room for the button
+			padL, padR = max(sgStep12, c.TitleBar().Left), a.swTopEnd(c)
+			padY, crumbH = sgHeaderPadY-(mgRowH-swTitleLH)/2, mgRowH
+		}
+		ui.Row(c).Shrink(0).Padding(padY, padR, padY, padL).
+			AlignItems(ui.Center).Justify(ui.SpaceBetween).DragWindow().Hidden(w3On() && !s.narrow).Children(func() {
 			// Magpie's .crumb: "Settings / General", the place in --muted,
 			// the slash --faint, the page at 600; no rule under it.
-			ui.Row(c).Gap(mgCrumbGap).AlignItems(ui.Center).Height(swTitleLH).Children(func() {
-				ui.Text(c, i18n.T("settings.title", "Settings")).FontSize(13.5).LineHeight(swTitleLH / 13.5).TextColor(p.MutedForeground).MaxLines(1)
-				ui.Text(c, "/").FontSize(13.5).LineHeight(swTitleLH / 13.5).TextColor(p.Scrollbar).MaxLines(1)
-				ui.Text(c, cur.name()).FontSize(13.5).FontWeight(600).LineHeight(swTitleLH / 13.5).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+			crumb := ui.Row(c).Gap(mgCrumbGap).AlignItems(ui.Center).Height(crumbH)
+			if s.narrow {
+				crumb.Grow(1).MinWidth(0)
+			}
+			crumb.Children(func() {
+				if s.narrow {
+					// "‹ Settings" goes back to the section list.
+					if mgBtn(c.Key("settings-back"), p, btnOpt{V: btnOutline, Icon: icChevL, Label: i18n.T("settings.title", "Settings")}).Shrink(0).Clicked() {
+						s.showNav()
+					}
+				} else {
+					ui.Text(c, i18n.T("settings.title", "Settings")).FontSize(13.5).LineHeight(swTitleLH / 13.5).TextColor(p.MutedForeground).MaxLines(1)
+					ui.Text(c, "/").FontSize(13.5).LineHeight(swTitleLH / 13.5).TextColor(p.Scrollbar).MaxLines(1)
+				}
+				name := ui.Text(c, cur.name()).FontSize(13.5).FontWeight(600).LineHeight(swTitleLH / 13.5).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+				if s.narrow {
+					name.MinWidth(0).Shrink(1)
+				}
 			})
 		})
-		a.w3SettingsStrip(c, p) // w3_settings.go
 		sc := ui.Scroll(c.Key("settings-content-" + s.tab)).Grow(1)
 		if b := sc.Bounds(); b.H > 0 {
 			s.pageTop = b.Y // a page that fills the window (Providers) stops at its bottom

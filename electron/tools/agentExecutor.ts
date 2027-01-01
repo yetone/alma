@@ -7,6 +7,7 @@ import {
     wrapLanguageModel,
     type LanguageModel,
     type LanguageModelMiddleware,
+    type LanguageModelUsage,
     type ModelMessage,
     type StepResult,
     type ToolSet,
@@ -42,6 +43,7 @@ import { cleanToolResult } from './toolResultCleaner';
 import { bashApprovalGate } from './bash';
 import { getBashStreamingInfo } from './bashStreamingContext';
 import { rearview } from '../rearview';
+import { redactSecrets } from './secretRedaction';
 import { repairToolCall } from './toolCallRepair';
 import { skillsManager } from '../skills/skillsManager';
 import { databaseService, type MCPServer, type Provider } from '../database-sqlite';
@@ -80,6 +82,7 @@ async function resolveLocalAgentCwd(workspacePath: string | undefined): Promise<
     return cwd;
 }
 import { getManagedAgentCatalogPrompt, getManagedAgentSystemPrompt, getManagedAgentsSettings, resolveSubagentMaxSteps } from './managedAgents';
+import { checkRoleTask } from './roleModels';
 import { buildFileSubagentSystemPrompt, findFileSubagent } from './fileSubagents';
 import { parseModelString } from '../model-utils';
 import { explicitACPModel } from './explicit-acp-model';
@@ -402,7 +405,8 @@ export function getConfiguredCodingAgentName(): string {
     return pickCoderStrategy(getConfiguredCoderAgentSelection(), coderStrategyEnv()).displayName;
 }
 
-// Tool sets for different subagent types
+// Tool sets for different subagent types. The advisor (the advise role, roleModels.ts)
+// has none, so it can neither read, run nor delegate.
 export const SUBAGENT_TOOL_SETS: Record<SubagentType, (keyof typeof builtInTools)[]> = {
     'general-purpose': ['Bash', 'Glob', 'Grep', 'Read', 'Edit', 'Write', 'Skill', 'WebSearch', 'WebFetch'],
     'statusline-setup': ['Read', 'Edit'],
@@ -411,6 +415,7 @@ export const SUBAGENT_TOOL_SETS: Record<SubagentType, (keyof typeof builtInTools
     'alma-guide': ['Glob', 'Grep', 'Read', 'Skill', 'WebSearch', 'WebFetch'],
     'alma-operator': ['Bash', 'Read'],
     coder: ['Bash', 'Glob', 'Grep', 'Read', 'Edit', 'Write', 'Skill', 'WebSearch', 'WebFetch'],
+    advisor: [],
 };
 
 // System prompts for different subagent types
@@ -562,6 +567,10 @@ The spec file contains:
 2. **Then:** Use curl commands via Bash to interact with the API
 3. **Always:** Use \`| jq\` to format JSON responses for readability
 4. **Important:** For settings updates, GET current settings first, modify, then PUT the complete object`,
+
+    advisor: `You are an independent advisor giving a second opinion.
+You have no tools and cannot look anything up. You see only the question and the context written into it, not the conversation it came from.
+Answer the question directly. Give your judgement, the reasons for it, the main risks, and how to check it. If something you need is missing, say what it is instead of guessing.`,
 };
 
 /**
@@ -1715,6 +1724,55 @@ export function fireSubagentDidCompleteHook(task: TaskRecord, threadId: string |
     }
 }
 
+const ADVISOR_MAX_OUTPUT_TOKENS = 1500;
+const ADVISOR_TIMEOUT_MS = 120_000;
+
+/**
+ * The advisor's one model call: the question and what was handed over, with
+ * known secrets masked. One step, no tools, no steers, no SDK retry, and only
+ * a plain text answer counts.
+ */
+async function askAdvisor(
+    task: TaskRecord,
+    call: Pick<Parameters<typeof streamText>[0], 'model' | 'providerOptions' | 'headers' | 'instructions' | 'onStepEnd'>,
+    parent: AbortSignal | undefined
+): Promise<{ text: string; steps: StepResult<ToolSet>[]; totalUsage: LanguageModelUsage }> {
+    const deadline = new AbortController();
+    const timer = setTimeout(() => deadline.abort(), ADVISOR_TIMEOUT_MS);
+    let failed: unknown;
+    try {
+        const result = streamText({
+            ...call,
+            messages: [{ role: 'user', content: redactSecrets(task.prompt) }],
+            maxOutputTokens: ADVISOR_MAX_OUTPUT_TOKENS,
+            maxRetries: 0,
+            stopWhen: stepCountIs(1),
+            abortSignal: parent ? AbortSignal.any([parent, deadline.signal]) : deadline.signal,
+            onError: ({ error }) => {
+                failed ??= error;
+            },
+        });
+        const [steps, totalUsage] = await Promise.all([result.steps, result.totalUsage]);
+        parent?.throwIfAborted();
+        if (deadline.signal.aborted || failed) throw failed;
+        const last = steps[steps.length - 1];
+        if (last.finishReason === 'tool-calls' || last.content.some(part => part.type.startsWith('tool-'))) {
+            throw new Error('The independent advisor asked for a tool. It has none, so its answer was discarded.');
+        }
+        if (last.finishReason === 'error') throw new Error('The independent advisor stopped with an error, so its answer was discarded.');
+        const text = last.text.trim();
+        if (!text) throw new Error(`The independent advisor gave no answer (finish reason: ${last.finishReason}).`);
+        const cut = last.finishReason === 'length' ? `\n\n[Cut at the advisor's limit of ${ADVISOR_MAX_OUTPUT_TOKENS} output tokens.]` : '';
+        return { text: text + cut, steps, totalUsage };
+    } catch (err) {
+        parent?.throwIfAborted();
+        if (deadline.signal.aborted) throw new Error(`The independent advisor did not answer within ${ADVISOR_TIMEOUT_MS / 1000} seconds.`);
+        throw failed ?? err;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 /**
  * Execute an agent task with streaming support
  */
@@ -1727,6 +1785,18 @@ export async function executeAgent(
     result: string;
     error?: string;
 }> {
+    // Every start comes through here (Task, background, harness, resume), so a
+    // role task is checked again right before its model is called.
+    if (task.agentRole || task.subagentType === 'advisor') {
+        try {
+            await checkRoleTask(task, options?.threadId);
+        } catch (err) {
+            const error = err instanceof Error ? err.message : String(err);
+            appendTaskMessage(task.id, 'system', `❌ ${error}`);
+            updateTaskResult(task.id, { success: false, result: '', error, completedAt: new Date().toISOString() });
+            return { success: false, result: '', error };
+        }
+    }
     // Held while it runs, so `alma subagent send/stop` reach it (subagentControl.ts).
     const live = beginSubagentRun(task.id, options?.abortSignal);
     try {
@@ -1863,16 +1933,18 @@ async function executeAgentRun(
 
         // Get tools and system prompt for this subagent type
         const tools = getToolsForSubagent(task.subagentType);
-        let systemPrompt = getSystemPromptForSubagent(task.subagentType) + buildSubagentEnvironmentNote(task);
+        // The advisor is told nothing about the workspace, the crew or skills.
+        const advisor = task.subagentType === 'advisor';
+        let systemPrompt = getSystemPromptForSubagent(task.subagentType) + (advisor ? '' : buildSubagentEnvironmentNote(task));
 
-        const managedAgentPrompt = resolveAgentProfileSystemPrompt(task.agentProfileId, task.workspacePath);
+        const managedAgentPrompt = advisor ? '' : resolveAgentProfileSystemPrompt(task.agentProfileId, task.workspacePath);
         if (managedAgentPrompt) {
             systemPrompt += `\n\n<managed_agent_profile>\n${managedAgentPrompt}\n</managed_agent_profile>`;
             systemPrompt +=
                 '\n\nWhen delegating to another managed specialist, call the Task tool with agent_id instead of only relying on a generic subagent_type.';
         }
 
-        const managedAgentCatalogPrompt = getManagedAgentCatalogPrompt(task.agentProfileId);
+        const managedAgentCatalogPrompt = advisor ? '' : getManagedAgentCatalogPrompt(task.agentProfileId);
         if (managedAgentCatalogPrompt) {
             systemPrompt += `\n\n<managed_agent_catalog>\n${managedAgentCatalogPrompt}\n</managed_agent_catalog>`;
         }
@@ -1895,6 +1967,9 @@ async function executeAgentRun(
         }
 
         const preferredModel = await resolvePreferredBuiltinModel(task);
+        if (task.agentRole && !preferredModel) {
+            throw new Error(`The "${task.agentRole}" role model "${task.model}" could not be started. It was not run on another model.`);
+        }
         const executionModel = preferredModel || model;
         // Identify the model as "providerId:modelId" so the Responses API
         // statefulness policy can be applied (see getStatelessResponsesProviderOptions).
@@ -1924,8 +1999,12 @@ async function executeAgentRun(
         // used to be dropped here entirely, so a subagent pinned to a reasoning
         // model always ran at the provider default.
         // A Task call's own reasoning_effort applies to the inherited model too.
+        // Not for the advisor: some providers add the thinking budget on top of
+        // the output limit, past its cap.
         const reasoningOptions =
-            preferredModel || task.reasoningEffortFromCaller ? await getReasoningProviderOptions(executionModelString, task.reasoningEffort) : undefined;
+            !advisor && (preferredModel || task.reasoningEffortFromCaller)
+                ? await getReasoningProviderOptions(executionModelString, task.reasoningEffort)
+                : undefined;
         if (reasoningOptions) {
             appendTaskMessage(task.id, 'system', `Reasoning effort: ${task.reasoningEffort}`);
         }
@@ -2005,6 +2084,7 @@ async function executeAgentRun(
         // arithmetic and compactor as the parent chat loop; the compacted
         // list stays live-only (the SDK carries it into the following steps).
         const compactionStep = await (async () => {
+            if (advisor) return null;
             try {
                 const settingsResult = databaseService.getSettings();
                 const autoCompactSettings = resolveAutoCompactSettings(settingsResult ? JSON.parse(settingsResult.settingsData) : null);
@@ -2014,7 +2094,8 @@ async function executeAgentRun(
                     contextLimitKey(executionModelString ? parseModelString(executionModelString)?.providerId : undefined, execModelId ?? ''),
                     capabilities.contextWindow
                 );
-                const summaryParsed = autoCompactSettings.summaryModel ? parseModelString(autoCompactSettings.summaryModel) : null;
+                // A role's work goes to its own model only, summaries included.
+                const summaryParsed = autoCompactSettings.summaryModel && !task.agentRole ? parseModelString(autoCompactSettings.summaryModel) : null;
                 const summaryModel = (summaryParsed && (await getAIModelByProviderId(summaryParsed.providerId, summaryParsed.modelId))) || executionModel;
                 return createSubagentCompactionStep({
                     label: task.id,
@@ -2036,7 +2117,8 @@ async function executeAgentRun(
         // model the same way (go-subagent-bridge.ts); the tools, compaction,
         // traces and progress events stay here.
         const goEnd = await (async (): Promise<GoSubagentEnd | null> => {
-            if (!goSubagentsEnabled() || !executionModelString) return null;
+            // Go builds the prompt and tool list of the lanes it knows; the advisor's stay exactly as made here.
+            if (!goSubagentsEnabled() || !executionModelString || advisor) return null;
             const parsedExec = parseModelString(executionModelString);
             if (!parsedExec) return null;
             const resolved = resolveGoSubagentProvider(parsedExec.providerId);
@@ -2157,6 +2239,25 @@ async function executeAgentRun(
         let finalResult: Pick<Awaited<ReturnType<typeof streamText>>, 'text' | 'steps' | 'totalUsage'>;
         if (goEnd) {
             finalResult = goSubagentFinalResult(goEnd) as unknown as typeof finalResult;
+        } else if (advisor) {
+            const answer = await askAdvisor(
+                task,
+                {
+                    model: executionModel,
+                    ...(subagentProviderOptions ? { providerOptions: subagentProviderOptions } : {}),
+                    headers: subagentHeaders,
+                    instructions: systemPrompt,
+                    onStepEnd: step => agentTracingService.recordStep(traceMsgId, step),
+                },
+                abortSignal
+            );
+            finalResult = answer as unknown as typeof finalResult;
+            // Shown only once it is known to count.
+            if (context && onStreamProgress) {
+                lastMessage = { id: context.subagentMessageId, role: 'assistant', parts: [{ type: 'text', text: answer.text, state: 'done' }] };
+                onStreamProgress('subagent_message_added', { context, message: lastMessage });
+                onStreamProgress('subagent_message_completed', { context, deltas: [], finalMessage: lastMessage });
+            }
         } else {
             // Execute the agent using streamText with reactive context-overflow recovery
             // (mirrors server-go runSubagent, Discord: SongRenShuo).

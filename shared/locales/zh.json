@@ -1660,6 +1660,41 @@
             "noModels": "未找到模型",
             "modelDefaultsGroup": "默认项",
             "unavailableModelGroup": "不可用",
+            "roles": {
+                "title": "角色模型",
+                "desc": "启用后只用所选模型，调用可能收费。暂不支持 ACP。",
+                "loadFailed": "模型列表加载失败。",
+                "empty": "暂无可用模型。请在“提供商”中启用模型。",
+                "choose": "选择模型",
+                "active": "使用中",
+                "blocked": "暂不可用",
+                "confirm": "确认模型",
+                "agentsOff": "请先启用团队协作和子任务。",
+                "idTaken": "自定义成员已占用 independent-advisor，顾问暂时无法启用。",
+                "agentPaused": "请先在成员列表中启用该成员。",
+                "missing": "所选模型不可用。请选择其他模型，或关闭此项。",
+                "changed": "提供商配置已更改。请核对后重新确认模型。",
+                "advise": {
+                    "title": "独立顾问",
+                    "desc": "只看本次问题和随附资料，不使用工具。"
+                },
+                "research": {
+                    "title": "检索",
+                    "desc": "查找事实、比较方案。由“研究员”执行。"
+                },
+                "implement": {
+                    "title": "实现",
+                    "desc": "编写和修改代码。由“开发工程师”执行。"
+                },
+                "analyze": {
+                    "title": "分析",
+                    "desc": "拆解工作并制定计划。由“规划师”执行。"
+                },
+                "review": {
+                    "title": "复核",
+                    "desc": "检查已完成的工作。由“评估员”执行。"
+                }
+            },
             "summary": "负责什么",
             "summaryDesc": "用一句话说明。",
             "focusAreas": "擅长",

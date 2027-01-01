@@ -141,7 +141,7 @@ func SubagentManagedPrompts(n *jsonx.Object, agentID string) (profilePrompt, cat
 		}
 	}
 	if enabled && delegation {
-		catalog, err = managedAgentCatalog(profiles, agentID)
+		catalog, err = managedAgentCatalog(profiles, agentID, roleOn(n, "advise"))
 		if err != nil {
 			return "", "", err
 		}
@@ -188,12 +188,23 @@ func managedAgentSystemPrompt(profiles []agentProfile, p *agentProfile) (string,
 	}, "\n"), nil
 }
 
+// advisorCatalogEntry is INDEPENDENT_ADVISOR_CATALOG_ENTRY.
+const advisorCatalogEntry = "- " + advisorAgentID + ": Independent Advisor\n" +
+	"  mode: advisor\n" +
+	"  mission: Gives a second opinion from a separate model. It has no tools and sees only this prompt and handoff: include everything it needs.\n" +
+	"  focus: independent judgement\n" +
+	"  delegates to: none"
+
 // managedAgentCatalog is buildManagedAgentCatalog (settings.enabled known
-// true).
-func managedAgentCatalog(profiles []agentProfile, current string) (string, error) {
+// true). advise is whether that role is on, which offers the independent
+// advisor unless one of the person's own agents has its id.
+func managedAgentCatalog(profiles []agentProfile, current string, advise bool) (string, error) {
 	var lines []string
 	for i := range profiles {
 		p := &profiles[i]
+		if p.id == advisorAgentID {
+			advise = false
+		}
 		if !p.enabled {
 			continue
 		}
@@ -224,6 +235,9 @@ func managedAgentCatalog(profiles []agentProfile, current string) (string, error
 			"  focus: " + focus,
 			"  delegates to: " + targets,
 		}, "\n"))
+	}
+	if advise {
+		lines = append(lines, advisorCatalogEntry)
 	}
 	if len(lines) == 0 {
 		return "", nil
@@ -257,5 +271,5 @@ func CrewCatalog(n *jsonx.Object) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return managedAgentCatalog(profiles, "")
+	return managedAgentCatalog(profiles, "", roleOn(n, "advise"))
 }

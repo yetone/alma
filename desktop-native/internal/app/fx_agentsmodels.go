@@ -7,7 +7,13 @@ package app
 // the new one arrives, as SWR does.
 func (a *App) fxAgentsModelsRefetch() {
 	st, _ := a.sw.pages["agents"].(*agState)
-	if st == nil || !st.modelsAsked || st.loading || a.client == nil {
+	if st == nil {
+		return
+	}
+	// A role needs a current provider digest before it can be confirmed.
+	// Invalidate at once and let the next frame make one request.
+	st.roleList = nil
+	if !st.modelsAsked || st.loading || a.client == nil {
 		return
 	}
 	a.chFetchAgentModels(func(opts []chModelOpt) { st.models = opts })

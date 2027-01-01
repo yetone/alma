@@ -59,6 +59,9 @@ func rig(t *testing.T, agents string) *Resolver {
 
 const customAgents = `{"profiles":[{"id":"developer","name":"Dev","model":"  oa:pinned  ","reasoningEffort":"high"},{"id":"ghost","name":"Ghost","enabled":false},{"id":"explorer","name":"Explorer","executionMode":"Explore"}]}`
 
+// research is on, implement is chosen but off.
+const roleAgents = `{"roleModels":{"research":{"model":"oa:m","enabled":true,"provider":"d"},"implement":{"model":"oa:m","enabled":false,"provider":"d"},"advise":{"model":"oa:m","enabled":true,"provider":"d"}}}`
+
 func TestResolve(t *testing.T) {
 	for _, tc := range []struct {
 		name, agents string
@@ -74,6 +77,12 @@ func TestResolve(t *testing.T) {
 		{name: "unknown agent", in: Input{AgentID: "nope"}, errText: `Managed agent "nope" is unavailable or disabled.`},
 		{name: "disabled profile", agents: customAgents, in: Input{AgentID: "ghost"}, errText: `Managed agent "ghost" is unavailable or disabled.`},
 		{name: "agents off", agents: `{"enabled":false}`, in: Input{AgentID: "developer"}, errText: `Managed agent "developer" is unavailable or disabled.`},
+		{name: "agent with a role on", agents: roleAgents, in: Input{AgentID: "Researcher"}, node: true},
+		{name: "advisor", agents: roleAgents, in: Input{AgentID: "independent-advisor"}, node: true},
+		{name: "advisor without its role", in: Input{AgentID: "independent-advisor"}, errText: `Managed agent "independent-advisor" is unavailable or disabled.`},
+		{name: "agent with its role off", agents: roleAgents, in: Input{AgentID: "developer"}, want: Result{SubagentType: "coder"},
+			agent: &Agent{ID: "developer", Name: "Developer", ExecutionMode: "coder"}},
+		{name: "type beside roles", agents: roleAgents, in: Input{SubagentType: "Explore"}, want: Result{SubagentType: "Explore"}},
 		{name: "non-ASCII id", in: Input{AgentID: "Désigner"}, node: true},
 		{name: "built-in type as agent_id", in: Input{AgentID: "alma-guide"}, want: Result{SubagentType: "alma-guide"}},
 		{name: "built-in type as agent_id keeps type", in: Input{AgentID: "Explore", SubagentType: "Plan"}, want: Result{SubagentType: "Plan"}},

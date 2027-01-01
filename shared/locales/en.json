@@ -1658,6 +1658,41 @@
             "noModels": "No models found",
             "modelDefaultsGroup": "Defaults",
             "unavailableModelGroup": "Unavailable",
+            "roles": {
+                "title": "Role models",
+                "desc": "Each enabled role uses only the model you choose. Calls may incur charges. ACP agents are not supported.",
+                "loadFailed": "Could not load the model list.",
+                "empty": "No models available. Enable a model in Providers.",
+                "choose": "Choose a model",
+                "active": "In use",
+                "blocked": "Unavailable",
+                "confirm": "Confirm model",
+                "agentsOff": "Enable managed agents and sub-agents first.",
+                "idTaken": "A custom agent already uses the id independent-advisor.",
+                "agentPaused": "Enable this agent in the crew roster first.",
+                "missing": "This model is unavailable. Choose another model or turn off this role.",
+                "changed": "Provider settings changed. Check and confirm the model again.",
+                "advise": {
+                    "title": "Independent advisor",
+                    "desc": "A second opinion with no tools. It sees only the question and the context sent with it."
+                },
+                "research": {
+                    "title": "Research",
+                    "desc": "Finding facts and comparing options. Used by Researcher."
+                },
+                "implement": {
+                    "title": "Implementation",
+                    "desc": "Writing and changing code. Used by Developer."
+                },
+                "analyze": {
+                    "title": "Analysis",
+                    "desc": "Breaking work down and planning it. Used by Planner."
+                },
+                "review": {
+                    "title": "Review",
+                    "desc": "Checking finished work. Used by Evaluator."
+                }
+            },
             "summary": "What it does",
             "summaryDesc": "One sentence.",
             "focusAreas": "Good at",

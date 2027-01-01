@@ -255,6 +255,7 @@ var settingsExtra = []struct {
 	{"general", "settings-general-plugin-badge", "settings.plugins.sidebarBadge", "Show plugin update badge in the sidebar", "plugin update badge sidebar 插件 更新 プラグイン", ""},
 	{"general", "settings-general-logs", "settings.general.openLogFolder", "Open log folder", "logs log folder debug crash 日志 ログ", ""},
 	{"general", "settings-general-editor", "settings.codingAgent.editor", "Open workspaces in", "editor ide workspace open", ""},
+	{"agents", "settings-agents-roles", "settings.agents.roles.title", "Role models", "role model advisor research implement analyze review bind pin 角色 模型 顾问 检索 实现 分析 复核 役割 モデル", ""},
 	{"agents", "settings-agents-subagents", "settings.agents.subagents", "Sub-agents", "subagent sub-agent task tool delegate 子代理 サブエージェント", ""},
 	{"about", "settings-about-update-schedule", "settings.about.schedule.title", "Check for updates", "update updates schedule daily time interval manual 更新 检查 每天 アップデート 毎日", ""},
 	{"about", "settings-about-auto-restart", "settings.about.autoRestart", "Restart automatically after updating", "update restart relaunch automatic 更新 重启 自动 再起動", ""},
@@ -475,6 +476,7 @@ type settingsSearchState struct {
 func (a *App) settingsSearchKeys(c *ui.Context) {
 	if c.Shortcut(ui.Cmd, ui.KeyF) || (!c.TextFocused() && c.Shortcut(0, ui.KeySlash)) {
 		a.sw.srch.focus = true
+		a.sw.showNav() // the box is over the section list
 	}
 }
 
@@ -489,6 +491,7 @@ func (a *App) settingsJump(h settingsHit) {
 		return
 	}
 	s.tab, a.settingsTab = h.tab, h.tab
+	s.navOpen = false // a narrow window goes to the page
 	a.settingsAnchor = h.anchor
 	if h.provider != "" {
 		st := pageState[provState](s, "providers")

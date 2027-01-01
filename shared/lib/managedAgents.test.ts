@@ -1,5 +1,15 @@
 import { describe, it, expect } from 'vitest';
-import { getManagedAgentById, normalizeAgentId, normalizeManagedAgentsSettings, normalizeSubagentMaxSteps, dropSubagentTools, resolveTaskModel } from './managedAgents';
+import {
+    activeRoleForAgent,
+    buildManagedAgentCatalog,
+    createDefaultManagedAgentsSettings,
+    getManagedAgentById,
+    normalizeAgentId,
+    normalizeManagedAgentsSettings,
+    normalizeSubagentMaxSteps,
+    dropSubagentTools,
+    resolveTaskModel,
+} from './managedAgents';
 
 describe('normalizeAgentId', () => {
     it('keeps the ASCII part of a mixed CJK/ASCII name (the 0.0.990 bug report shape)', () => {
@@ -127,5 +137,35 @@ describe('resolveTaskModel', () => {
         expect(resolveTaskModel('openai:gpt-5.1', '  ')).toEqual({ model: 'openai:gpt-5.1', fromCaller: true });
         expect(resolveTaskModel(undefined, undefined)).toEqual({ model: undefined, fromCaller: false });
         expect(resolveTaskModel('', '')).toEqual({ model: undefined, fromCaller: false });
+    });
+});
+
+describe('role models', () => {
+    const on = { model: ' p:m ', enabled: true, provider: 'd' };
+    // What a settings file may hold, whatever its shape.
+    const normalize = (roleModels: unknown) => normalizeManagedAgentsSettings({ roleModels } as Parameters<typeof normalizeManagedAgentsSettings>[0]);
+
+    it('leaves settings without a role as they were', () => {
+        for (const roleModels of [undefined, null, {}, [], { review: null, research: { enabled: true }, other: on }]) {
+            expect(normalize(roleModels)).toEqual(normalizeManagedAgentsSettings({}));
+        }
+        expect('roleModels' in createDefaultManagedAgentsSettings()).toBe(false);
+    });
+
+    it('is on only when switched on, for its own agent', () => {
+        const s = normalize({ review: on, implement: { model: 'p:m', enabled: 'yes' } });
+        expect(s.roleModels).toEqual({ implement: { model: 'p:m', enabled: false, provider: '' }, review: { model: 'p:m', enabled: true, provider: 'd' } });
+        expect(activeRoleForAgent(s, 'evaluator')).toBe('review');
+        expect(activeRoleForAgent(s, 'Evaluator')).toBe('review');
+        expect(activeRoleForAgent(s, 'developer')).toBeUndefined();
+        expect(activeRoleForAgent(s, 'designer')).toBeUndefined();
+        expect(normalizeManagedAgentsSettings(s)).toEqual(s);
+    });
+
+    it('lists the advisor only while its role is on', () => {
+        const plain = buildManagedAgentCatalog(normalizeManagedAgentsSettings({}));
+        expect(plain).not.toContain('independent-advisor');
+        const advised = buildManagedAgentCatalog(normalizeManagedAgentsSettings({ roleModels: { advise: on } }));
+        expect(advised).toContain('- independent-advisor: Independent Advisor');
     });
 });

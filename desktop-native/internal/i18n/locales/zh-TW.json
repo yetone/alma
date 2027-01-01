@@ -1650,6 +1650,41 @@
             "noModels": "未找到模型",
             "modelDefaultsGroup": "預設項",
             "unavailableModelGroup": "不可用",
+            "roles": {
+                "title": "角色模型",
+                "desc": "啟用後只使用所選模型，呼叫可能收費。暫不支援 ACP。",
+                "loadFailed": "無法載入模型清單。",
+                "empty": "目前沒有可用的模型。請在「供應商」中啟用模型。",
+                "choose": "選擇模型",
+                "active": "使用中",
+                "blocked": "暫時無法使用",
+                "confirm": "確認模型",
+                "agentsOff": "請先啟用團隊協作和子任務。",
+                "idTaken": "自訂成員已使用 independent-advisor，暫時無法啟用顧問。",
+                "agentPaused": "請先在成員清單中啟用該成員。",
+                "missing": "所選模型無法使用。請選擇其他模型，或關閉此項。",
+                "changed": "供應商設定已變更。請核對後重新確認模型。",
+                "advise": {
+                    "title": "獨立顧問",
+                    "desc": "只讀取本次問題和隨附資料，不使用工具。"
+                },
+                "research": {
+                    "title": "檢索",
+                    "desc": "查找事實、比較方案。由「研究員」執行。"
+                },
+                "implement": {
+                    "title": "實作",
+                    "desc": "編寫和修改程式碼。由「開發工程師」執行。"
+                },
+                "analyze": {
+                    "title": "分析",
+                    "desc": "拆解工作並制定計畫。由「規劃師」執行。"
+                },
+                "review": {
+                    "title": "複核",
+                    "desc": "檢查已完成的工作。由「評估員」執行。"
+                }
+            },
             "summary": "負責什麼",
             "summaryDesc": "用一句話說明。",
             "focusAreas": "擅長",

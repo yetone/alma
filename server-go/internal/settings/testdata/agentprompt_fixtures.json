@@ -327,5 +327,77 @@
   "agentId": "agent-3kmpja",
   "profile": "You are operating as Alma's managed specialist agent \"中文名\" (id: agent-3kmpja).\nStay accountable for this role's lane: trimmed summary\n\nPrimary focus areas:\n- a\n- b\n\nRole brief:\nBrief\nwith two lines\n\nSpecialist handoff targets:\n- No specialist handoff targets configured.\n\nIf the work crosses into another specialty, delegate deliberately instead of trying to do every discipline yourself.",
   "catalog": "Managed specialist agents available in Alma:\n- designer: Designer\n  mode: general-purpose\n  mission: Shapes flows, interaction details, and visual direction before code lands.\n  focus: user journeys, layout direction, microcopy, interaction critique\n  delegates to: Researcher, Dev Lead\n- product-manager: Product Manager\n  mode: Plan\n  mission: Breaks goals into requirements, rollout slices, and accountable handoffs.\n  focus: requirements framing, scope control, roadmapping, acceptance criteria\n  delegates to: Researcher, Designer, Dev Lead, Operator\n- developer: Dev Lead\n  mode: coder\n  mission: Implements changes, validates them, and keeps technical debt contained.\n  focus: feature delivery, bug fixing, refactoring, verification\n  delegates to: Ops Team Lead, Researcher, Planner\n- researcher: Researcher\n  mode: general-purpose\n  mission: Finds the facts, compares options, and hands back usable evidence.\n  focus: background research, competitive scans, codebase reconnaissance, decision support\n  delegates to: Product Manager, Designer, Dev Lead\n- operator: Operator\n  mode: alma-operator\n  mission: Owns runtime configuration, provider wiring, and operational follow-through.\n  focus: settings changes, provider setup, environment coordination, release hygiene\n  delegates to: Dev Lead, Product Manager\n- planner: Planner\n  mode: Plan\n  mission: Expands briefs into detailed product specs with sprint plans.\n  focus: product specification, sprint planning, acceptance criteria, technical design\n  delegates to: none\n- evaluator: Evaluator\n  mode: general-purpose\n  mission: Tests and grades sprint deliverables against acceptance contracts.\n  focus: acceptance testing, quality verification, structured grading, constructive feedback\n  delegates to: none\n- solo: Solo\n  mode: general-purpose\n  mission: Specialist agent managed by Alma.\n  focus: general problem solving\n  delegates to: none\n- agent-3kmpja: 中文名 (this is you)\n  mode: Explore\n  mission: trimmed summary\n  focus: a, b\n  delegates to: none\nWhen using the Task tool, prefer agent_id for these specialists instead of falling back to a generic subagent_type."
+ },
+ {
+  "case": "advise on",
+  "agents": {
+   "roleModels": {
+    "advise": {
+     "model": "p:m",
+     "enabled": true,
+     "provider": "d"
+    }
+   }
+  },
+  "agentId": "",
+  "profile": "",
+  "catalog": "Managed specialist agents available in Alma:\n- designer: Designer\n  mode: general-purpose\n  mission: Shapes flows, interaction details, and visual direction before code lands.\n  focus: user journeys, layout direction, microcopy, interaction critique\n  delegates to: Researcher, Developer\n- product-manager: Product Manager\n  mode: Plan\n  mission: Breaks goals into requirements, rollout slices, and accountable handoffs.\n  focus: requirements framing, scope control, roadmapping, acceptance criteria\n  delegates to: Researcher, Designer, Developer, Operator\n- developer: Developer\n  mode: coder\n  mission: Implements changes, validates them, and keeps technical debt contained.\n  focus: feature delivery, bug fixing, refactoring, verification\n  delegates to: Researcher, Operator\n- researcher: Researcher\n  mode: general-purpose\n  mission: Finds the facts, compares options, and hands back usable evidence.\n  focus: background research, competitive scans, codebase reconnaissance, decision support\n  delegates to: Product Manager, Designer, Developer\n- operator: Operator\n  mode: alma-operator\n  mission: Owns runtime configuration, provider wiring, and operational follow-through.\n  focus: settings changes, provider setup, environment coordination, release hygiene\n  delegates to: Developer, Product Manager\n- planner: Planner\n  mode: Plan\n  mission: Expands briefs into detailed product specs with sprint plans.\n  focus: product specification, sprint planning, acceptance criteria, technical design\n  delegates to: none\n- evaluator: Evaluator\n  mode: general-purpose\n  mission: Tests and grades sprint deliverables against acceptance contracts.\n  focus: acceptance testing, quality verification, structured grading, constructive feedback\n  delegates to: none\n- independent-advisor: Independent Advisor\n  mode: advisor\n  mission: Gives a second opinion from a separate model. It has no tools and sees only this prompt and handoff: include everything it needs.\n  focus: independent judgement\n  delegates to: none\nWhen using the Task tool, prefer agent_id for these specialists instead of falling back to a generic subagent_type."
+ },
+ {
+  "case": "advise on",
+  "agents": {
+   "roleModels": {
+    "advise": {
+     "model": "p:m",
+     "enabled": true,
+     "provider": "d"
+    }
+   }
+  },
+  "agentId": "independent-advisor",
+  "profile": "",
+  "catalog": "Managed specialist agents available in Alma:\n- designer: Designer\n  mode: general-purpose\n  mission: Shapes flows, interaction details, and visual direction before code lands.\n  focus: user journeys, layout direction, microcopy, interaction critique\n  delegates to: Researcher, Developer\n- product-manager: Product Manager\n  mode: Plan\n  mission: Breaks goals into requirements, rollout slices, and accountable handoffs.\n  focus: requirements framing, scope control, roadmapping, acceptance criteria\n  delegates to: Researcher, Designer, Developer, Operator\n- developer: Developer\n  mode: coder\n  mission: Implements changes, validates them, and keeps technical debt contained.\n  focus: feature delivery, bug fixing, refactoring, verification\n  delegates to: Researcher, Operator\n- researcher: Researcher\n  mode: general-purpose\n  mission: Finds the facts, compares options, and hands back usable evidence.\n  focus: background research, competitive scans, codebase reconnaissance, decision support\n  delegates to: Product Manager, Designer, Developer\n- operator: Operator\n  mode: alma-operator\n  mission: Owns runtime configuration, provider wiring, and operational follow-through.\n  focus: settings changes, provider setup, environment coordination, release hygiene\n  delegates to: Developer, Product Manager\n- planner: Planner\n  mode: Plan\n  mission: Expands briefs into detailed product specs with sprint plans.\n  focus: product specification, sprint planning, acceptance criteria, technical design\n  delegates to: none\n- evaluator: Evaluator\n  mode: general-purpose\n  mission: Tests and grades sprint deliverables against acceptance contracts.\n  focus: acceptance testing, quality verification, structured grading, constructive feedback\n  delegates to: none\n- independent-advisor: Independent Advisor\n  mode: advisor\n  mission: Gives a second opinion from a separate model. It has no tools and sees only this prompt and handoff: include everything it needs.\n  focus: independent judgement\n  delegates to: none\nWhen using the Task tool, prefer agent_id for these specialists instead of falling back to a generic subagent_type."
+ },
+ {
+  "case": "advise off",
+  "agents": {
+   "roleModels": {
+    "advise": {
+     "model": "p:m",
+     "enabled": false,
+     "provider": "d"
+    },
+    "review": {
+     "model": "p:m",
+     "enabled": true,
+     "provider": "d"
+    }
+   }
+  },
+  "agentId": "",
+  "profile": "",
+  "catalog": "Managed specialist agents available in Alma:\n- designer: Designer\n  mode: general-purpose\n  mission: Shapes flows, interaction details, and visual direction before code lands.\n  focus: user journeys, layout direction, microcopy, interaction critique\n  delegates to: Researcher, Developer\n- product-manager: Product Manager\n  mode: Plan\n  mission: Breaks goals into requirements, rollout slices, and accountable handoffs.\n  focus: requirements framing, scope control, roadmapping, acceptance criteria\n  delegates to: Researcher, Designer, Developer, Operator\n- developer: Developer\n  mode: coder\n  mission: Implements changes, validates them, and keeps technical debt contained.\n  focus: feature delivery, bug fixing, refactoring, verification\n  delegates to: Researcher, Operator\n- researcher: Researcher\n  mode: general-purpose\n  mission: Finds the facts, compares options, and hands back usable evidence.\n  focus: background research, competitive scans, codebase reconnaissance, decision support\n  delegates to: Product Manager, Designer, Developer\n- operator: Operator\n  mode: alma-operator\n  mission: Owns runtime configuration, provider wiring, and operational follow-through.\n  focus: settings changes, provider setup, environment coordination, release hygiene\n  delegates to: Developer, Product Manager\n- planner: Planner\n  mode: Plan\n  mission: Expands briefs into detailed product specs with sprint plans.\n  focus: product specification, sprint planning, acceptance criteria, technical design\n  delegates to: none\n- evaluator: Evaluator\n  mode: general-purpose\n  mission: Tests and grades sprint deliverables against acceptance contracts.\n  focus: acceptance testing, quality verification, structured grading, constructive feedback\n  delegates to: none\nWhen using the Task tool, prefer agent_id for these specialists instead of falling back to a generic subagent_type."
+ },
+ {
+  "case": "advise, id taken",
+  "agents": {
+   "profiles": [
+    {
+     "id": "independent-advisor",
+     "name": "Mine",
+     "enabled": false
+    }
+   ],
+   "roleModels": {
+    "advise": {
+     "model": "p:m",
+     "enabled": true,
+     "provider": "d"
+    }
+   }
+  },
+  "agentId": "",
+  "profile": "",
+  "catalog": "Managed specialist agents available in Alma:\n- designer: Designer\n  mode: general-purpose\n  mission: Shapes flows, interaction details, and visual direction before code lands.\n  focus: user journeys, layout direction, microcopy, interaction critique\n  delegates to: Researcher, Developer\n- product-manager: Product Manager\n  mode: Plan\n  mission: Breaks goals into requirements, rollout slices, and accountable handoffs.\n  focus: requirements framing, scope control, roadmapping, acceptance criteria\n  delegates to: Researcher, Designer, Developer, Operator\n- developer: Developer\n  mode: coder\n  mission: Implements changes, validates them, and keeps technical debt contained.\n  focus: feature delivery, bug fixing, refactoring, verification\n  delegates to: Researcher, Operator\n- researcher: Researcher\n  mode: general-purpose\n  mission: Finds the facts, compares options, and hands back usable evidence.\n  focus: background research, competitive scans, codebase reconnaissance, decision support\n  delegates to: Product Manager, Designer, Developer\n- operator: Operator\n  mode: alma-operator\n  mission: Owns runtime configuration, provider wiring, and operational follow-through.\n  focus: settings changes, provider setup, environment coordination, release hygiene\n  delegates to: Developer, Product Manager\n- planner: Planner\n  mode: Plan\n  mission: Expands briefs into detailed product specs with sprint plans.\n  focus: product specification, sprint planning, acceptance criteria, technical design\n  delegates to: none\n- evaluator: Evaluator\n  mode: general-purpose\n  mission: Tests and grades sprint deliverables against acceptance contracts.\n  focus: acceptance testing, quality verification, structured grading, constructive feedback\n  delegates to: none\nWhen using the Task tool, prefer agent_id for these specialists instead of falling back to a generic subagent_type."
  }
 ]

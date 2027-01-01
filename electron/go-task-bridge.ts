@@ -30,6 +30,7 @@ import { getWorkspaceRoot } from './tools/utils';
 import { goTaskRunSetup } from './go-task-run';
 import { runPromotable } from './tools/foregroundTaskPromotion';
 import { builtinTypeAsAgentId } from './tools/taskResolve';
+import { roleForAgent } from './tools/roleModels';
 
 type Body = Record<string, unknown>;
 
@@ -100,6 +101,8 @@ export async function goTaskOp(op: string, body: Body): Promise<Body> {
             const info = getSubagentExecutionInfo();
             const boundaryThreadId = toolHooksContext.getContext()?.threadId || info?.threadId;
             const input = (body.input && typeof body.input === 'object' ? body.input : {}) as Body;
+            // A role's own model: task.ts resolves and runs the whole call.
+            if (roleForAgent(str(input.agent_id))) return { fallback: true };
             const resolved = body.resolve === true ? await resolveInputs(input, boundaryThreadId) : undefined;
             return {
                 ...(info?.threadId !== undefined ? { threadId: info.threadId } : {}),

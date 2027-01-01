@@ -386,7 +386,65 @@ func normalizeManagedAgents(input any) (*jsonx.Object, error) {
 		list[i] = p
 	}
 	out.Set("profiles", list)
+	if rm := normalizeRoleModels(prop(input, "roleModels")); rm != nil {
+		out.Set("roleModels", rm)
+	}
 	return out, nil
+}
+
+// roleAgents is MANAGED_AGENT_ROLE_AGENTS, in its key order.
+var roleAgents = []struct{ role, agentID string }{
+	{"advise", advisorAgentID},
+	{"research", "researcher"},
+	{"implement", "developer"},
+	{"analyze", "planner"},
+	{"review", "evaluator"},
+}
+
+const advisorAgentID = "independent-advisor"
+
+// normalizeRoleModels is managedAgents.ts's: nil when no role has a model.
+func normalizeRoleModels(input any) *jsonx.Object {
+	out := jsonx.NewObject()
+	for _, r := range roleAgents {
+		raw := prop(input, r.role)
+		model, _ := prop(raw, "model").(string)
+		if model = jsonx.TrimJS(model); model == "" {
+			continue
+		}
+		on, _ := prop(raw, "enabled").(bool)
+		provider, _ := prop(raw, "provider").(string)
+		o := jsonx.NewObject()
+		o.Set("model", model)
+		o.Set("enabled", on)
+		o.Set("provider", provider)
+		out.Set(r.role, o)
+	}
+	if len(out.Keys()) == 0 {
+		return nil
+	}
+	return out
+}
+
+func roleOn(n *jsonx.Object, role string) bool {
+	on, _ := prop(prop(n.Val("roleModels"), role), "enabled").(bool)
+	return on
+}
+
+// RoleOwnsAgent is whether a role with its own model is on for agentID
+// (activeRoleForAgent): Node runs that Task, since only Node checks the
+// role's model (electron/tools/roleModels.ts).
+func RoleOwnsAgent(n *jsonx.Object, agentID string) bool {
+	if agentID == "" || n.Val("roleModels") == nil {
+		return false
+	}
+	id := normalizeAgentId(agentID, "")
+	for _, r := range roleAgents {
+		if (r.agentID == agentID || r.agentID == id) && roleOn(n, r.role) {
+			return true
+		}
+	}
+	return false
 }
 
 // The sub-agent step budget: managedAgents.ts's DEFAULT/MIN/MAX_SUBAGENT_MAX_STEPS.

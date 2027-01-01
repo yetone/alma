@@ -7,6 +7,7 @@ import { executeAgentWithCurrentModel, executeAgentInBackgroundWithCurrentModel,
 import { runPromotable, PROMOTED_TASK_MESSAGE, timeoutPromotedTaskMessage } from './foregroundTaskPromotion';
 import { getSubagentExecutionInfo } from './subagentContext';
 import { resolveTaskInputs } from './taskResolve';
+import { checkRoleResume } from './roleModels';
 import { DEFAULT_MANAGED_AGENT_PROFILES, normalizeSubagentMaxSteps } from '../../shared/lib/managedAgents';
 import { registerTaskCrewContext } from './agentCrewService';
 import { runMissionHarness, isHarnessRunning } from './missionHarness';
@@ -159,6 +160,7 @@ export const taskTool = tool({
             subagentType,
             model: effectiveModel,
             fromCaller,
+            role,
         } = await resolveTaskInputs({
             agent_id,
             subagent_type,
@@ -166,6 +168,9 @@ export const taskTool = tool({
             threadId: toolHooksContext.getContext()?.threadId || subagentInfo?.threadId,
         });
         const effectiveSubagentType = subagentType as SubagentType;
+        if (role === 'advise' && handoff?.harness?.enabled) {
+            throw new Error('The independent advisor has no tools, so it cannot run the sprint harness.');
+        }
         // The agent reads the handoff too, not only the crew timeline
         // (Discord: jujuxia, #786). A harness run plans from it itself.
         const runPrompt = handoff?.harness?.enabled ? prompt : taskPromptWithHandoff(prompt, handoff);
@@ -187,6 +192,17 @@ export const taskTool = tool({
                     updatedAt: running.updatedAt,
                     message: runningResumeMessage(running.id),
                 };
+            }
+            if (running) {
+                await checkRoleResume(running, {
+                    agentId: agent_id && managedAgent ? managedAgent.id : undefined,
+                    role,
+                    threadId: toolHooksContext.getContext()?.threadId || subagentInfo?.threadId,
+                });
+                // The harness hands the work to its own planner, builder and reviewer.
+                if (running.agentRole && handoff?.harness?.enabled) {
+                    throw new Error(`Task ${running.id} runs on the "${running.agentRole}" role model, so the sprint harness cannot take it over. Start a new task.`);
+                }
             }
             const resumed = resumeTask(resume, runPrompt, run_in_background);
             if (resumed) {
@@ -213,6 +229,7 @@ export const taskTool = tool({
                 reasoningEffort: reasoning_effort ?? (fromCaller ? undefined : managedAgent?.reasoningEffort),
                 reasoningEffortFromCaller: reasoning_effort !== undefined,
                 maxSteps: normalizeSubagentMaxSteps(max_steps),
+                agentRole: role,
             });
         }
 

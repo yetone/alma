@@ -81,12 +81,13 @@ export function getManagedAgentSystemPrompt(agentId?: string): string {
     return buildManagedAgentSystemPrompt(profile, settings);
 }
 
-export function getManagedAgentCatalogPrompt(currentAgentId?: string, options?: { requireDelegationEnabled?: boolean }): string {
+export function getManagedAgentCatalogPrompt(currentAgentId?: string, options?: { requireDelegationEnabled?: boolean; withoutAdvisor?: boolean }): string {
     const settings = getManagedAgentsSettings();
     const requireDelegationEnabled = options?.requireDelegationEnabled ?? true;
     if (!settings.enabled || (requireDelegationEnabled && !settings.allowSubagentDelegation)) {
         return '';
     }
 
-    return buildManagedAgentCatalog(settings, currentAgentId);
+    // The mission harness hands out work that needs tools, which the advisor has none of.
+    return buildManagedAgentCatalog(options?.withoutAdvisor ? { ...settings, roleModels: undefined } : settings, currentAgentId);
 }

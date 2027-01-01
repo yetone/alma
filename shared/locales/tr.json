@@ -1648,6 +1648,41 @@
       "noModels": "Model bulunamadı",
       "modelDefaultsGroup": "Varsayılanlar",
       "unavailableModelGroup": "Kullanılamıyor",
+      "roles": {
+        "title": "Rol modelleri",
+        "desc": "Etkin olan her rol yalnızca seçtiğiniz modeli kullanır. Çağrılar ücretli olabilir. ACP ajanları desteklenmez.",
+        "loadFailed": "Model listesi yüklenemedi.",
+        "empty": "Kullanılabilir model yok. Sağlayıcılar bölümünde bir modeli etkinleştirin.",
+        "choose": "Model seç",
+        "active": "Kullanımda",
+        "blocked": "Kullanılamıyor",
+        "confirm": "Modeli onayla",
+        "agentsOff": "Önce yönetilen ajanları ve alt ajanları etkinleştirin.",
+        "idTaken": "Özel bir ajan independent-advisor kimliğini zaten kullanıyor.",
+        "agentPaused": "Önce ekip kadrosunda bu ajanı etkinleştirin.",
+        "missing": "Bu model kullanılamıyor. Başka bir model seçin veya bu rolü kapatın.",
+        "changed": "Sağlayıcı ayarları değişti. Modeli kontrol edip yeniden onaylayın.",
+        "advise": {
+          "title": "Bağımsız danışman",
+          "desc": "Araç kullanmadan ikinci bir görüş sunar. Yalnızca soruyu ve beraberinde gönderilen bağlamı görür."
+        },
+        "research": {
+          "title": "Araştırma",
+          "desc": "Araştırmacı bilgileri toplar ve seçenekleri karşılaştırır."
+        },
+        "implement": {
+          "title": "Uygulama",
+          "desc": "Geliştirici kod yazar ve düzenler."
+        },
+        "analyze": {
+          "title": "Analiz",
+          "desc": "Planlayıcı işi parçalara ayırır ve planlar."
+        },
+        "review": {
+          "title": "İnceleme",
+          "desc": "Değerlendirici tamamlanan işi kontrol eder."
+        }
+      },
       "summary": "Ne yapar",
       "summaryDesc": "Tek cümleyle.",
       "focusAreas": "İyi olduğu işler",

@@ -324,8 +324,10 @@ type CHProvider struct {
 	Enabled         bool              `json:"enabled"`
 	APIKey          string            `json:"apiKey"`
 	BaseURL         string            `json:"baseURL"`
+	APIFormat       string            `json:"apiFormat"`
 	IsAuthenticated bool              `json:"isAuthenticated"`
 	AvailableModels []json.RawMessage `json:"availableModels"`
+	Models          []json.RawMessage `json:"models"` // the enabled ones
 }
 
 // Ready is isProviderReady (shared/lib/provider-constants.ts).
@@ -372,9 +374,27 @@ func (c *Client) CHProviderModels(ctx context.Context, id string) ([]CHModel, er
 
 // CHAvailableModels is a provider's stored availableModels, entries being
 // {id, name} objects or bare ids, as the pickers' fallback reads them.
-func (p CHProvider) CHAvailableModels() []CHModel {
+func (p CHProvider) CHAvailableModels() []CHModel { return chModelList(p.AvailableModels) }
+
+// CHEnabledModels is the models switched on for the provider, as its catalogue
+// describes them; one the catalogue lacks goes by its id.
+func (p CHProvider) CHEnabledModels() []CHModel {
+	known := map[string]CHModel{}
+	for _, m := range p.CHAvailableModels() {
+		known[m.ID] = m
+	}
+	out := chModelList(p.Models)
+	for i, m := range out {
+		if k, ok := known[m.ID]; ok {
+			out[i] = k
+		}
+	}
+	return out
+}
+
+func chModelList(list []json.RawMessage) []CHModel {
 	var out []CHModel
-	for _, raw := range p.AvailableModels {
+	for _, raw := range list {
 		var s string
 		if json.Unmarshal(raw, &s) == nil {
 			out = append(out, CHModel{ID: s, Name: s})
