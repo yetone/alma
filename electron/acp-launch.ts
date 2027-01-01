@@ -288,16 +288,19 @@ function isNativeExecutable(file: string): boolean {
 /**
  * The CLI a `#!` wrapper named agy hands off to, when it is one: Homebrew's
  * `antigravity-cli` cask installs /opt/homebrew/bin/agy as a bash script that
- * exports AGY_CLI_DISABLE_AUTO_UPDATE and `exec`s the native binary in the
- * Caskroom. The IDE's shim is a VS Code launcher (ELECTRON_RUN_AS_NODE, cli.js)
- * and never execs a native agy, so it yields null.
+ * sets AGY_CLI_DISABLE_AUTO_UPDATE and `exec`s the native binary in the
+ * Caskroom, either after an `export` or on the same line as `exec`. The IDE's
+ * shim is a VS Code launcher (ELECTRON_RUN_AS_NODE, cli.js) and never execs a
+ * native agy, so it yields null.
  */
 export function agyWrapperTarget(file: string): string | null {
     const head = readHead(file, 64 * 1024);
     if (!head || head.length < 2 || head.toString('latin1', 0, 2) !== '#!') return null;
     const text = head.toString('utf8');
     if (/ELECTRON_RUN_AS_NODE|\bcli\.js\b/.test(text)) return null;
-    for (const m of text.matchAll(/^\s*exec\s+(?:"([^"]+)"|'([^']+)'|([^\s"';&|]+))/gm)) {
+    for (const m of text.matchAll(
+        /^[ \t]*(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s"';&|]*)[ \t]+)*exec[ \t]+(?:"([^"]+)"|'([^']+)'|([^\s"';&|]+))/gm
+    )) {
         const target = m[1] ?? m[2] ?? m[3];
         if (target && path.isAbsolute(target) && isNativeExecutable(target)) return target;
     }

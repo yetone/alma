@@ -137,3 +137,66 @@ func TestG186AgyUsageRoute(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// Homebrew's antigravity-cli 1.6.4 wrapper assigns AGY_CLI_DISABLE_AUTO_UPDATE
+// and execs the Caskroom binary on the same line. Resolving it must yield the
+// wrapper, and GET /api/acp/agy-usage must return all four quota windows
+// instead of 500 {"error":"agy is not installed"}.
+func TestG186AgyUsageRouteResolvesHomebrewWrapper(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX wrapper script")
+	}
+	// ResolveAgyCliPath also scans the fixed extra PATH dirs; skip when a real
+	// agy lives there so our wrapper is what gets picked.
+	for _, d := range []string{"/usr/local/bin", "/opt/homebrew/bin", "/opt/homebrew/sbin"} {
+		if _, err := os.Stat(filepath.Join(d, "agy")); err == nil {
+			t.Skip("agy is installed on this machine")
+		}
+	}
+	dir := t.TempDir()
+	cask := filepath.Join(dir, "Caskroom", "antigravity-cli", "1.6.4")
+	brewBin := filepath.Join(dir, "homebrew", "bin")
+	if err := os.MkdirAll(cask, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(brewBin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	real := filepath.Join(cask, "antigravity")
+	if err := os.WriteFile(real, []byte{0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0}, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	wrapper := filepath.Join(brewBin, "agy")
+	script := "#!/bin/bash\nAGY_CLI_DISABLE_AUTO_UPDATE=\"true\" exec \"" + real + "\" \"$@\"\n"
+	if err := os.WriteFile(wrapper, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{"PATH": brewBin}
+	var gotBin string
+	s := &Service{
+		Host: acpsession.Host{
+			GOOS:   runtime.GOOS,
+			Home:   filepath.Join(dir, "home"),
+			Getenv: func(k string) string { return env[k] },
+			Environ: func() []string {
+				return []string{"PATH=" + brewBin}
+			},
+		},
+		Run: func(_ context.Context, bin string, args, _ []string) (string, string, error) {
+			gotBin = bin
+			if !reflect.DeepEqual(args, []string{"usage"}) {
+				t.Fatalf("args = %v", args)
+			}
+			return usageOut, "", nil
+		},
+	}
+	r := router.New("")
+	s.Register(r)
+	got := jsonx.MarshalString(routetest.Obj(t, r, http.MethodGet, "/api/acp/agy-usage", "", http.StatusOK))
+	if got != `{"windows":`+usageJSON+`}` {
+		t.Fatal(got)
+	}
+	if gotBin != wrapper {
+		t.Fatalf("ran %s, want the wrapper %s", gotBin, wrapper)
+	}
+}

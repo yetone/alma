@@ -82,6 +82,26 @@ describe('agy-acp launch env', () => {
         expect(agyLaunchOverrides([shimDir, brewBin, '/usr/bin'].join(path.delimiter), {})).toEqual({ AGY_BIN: path.join(brewBin, 'agy') });
     });
 
+    // Homebrew's antigravity-cli 1.6.4 puts the env assignment on the same line
+    // as `exec`: AGY_CLI_DISABLE_AUTO_UPDATE="true" exec "…" "$@".
+    it.skipIf(process.platform === 'win32')('recognises a cask wrapper with an inline env assignment', async () => {
+        const { agyLaunchOverrides, agyWrapperTarget, resolveAgyCliPath } = await import('./acp-launch');
+        const brewBin = path.join(tmp, 'homebrew', 'bin');
+        const cask = path.join(tmp, 'Caskroom', 'antigravity-cli', '1.6.4');
+        mkdirSync(brewBin, { recursive: true });
+        mkdirSync(cask, { recursive: true });
+        writeFileSync(path.join(cask, 'antigravity'), Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0x00]), { mode: 0o755 });
+        writeFileSync(path.join(brewBin, 'agy'), `#!/bin/bash\nAGY_CLI_DISABLE_AUTO_UPDATE="true" exec "${path.join(cask, 'antigravity')}" "$@"\n`, {
+            mode: 0o755,
+        });
+        writeFileSync(path.join(brewBin, 'npx'), '#!/usr/bin/env node\n', { mode: 0o755 });
+        writeFileSync(path.join(brewBin, 'node'), Buffer.from([0xcf, 0xfa, 0xed, 0xfe]), { mode: 0o755 });
+
+        expect(agyWrapperTarget(path.join(brewBin, 'agy'))).toBe(path.join(cask, 'antigravity'));
+        expect(resolveAgyCliPath([brewBin, '/usr/bin'].join(path.delimiter), {})).toBe(path.join(brewBin, 'agy'));
+        expect(agyLaunchOverrides([shimDir, brewBin, '/usr/bin'].join(path.delimiter), {})).toEqual({ AGY_BIN: path.join(brewBin, 'agy') });
+    });
+
     it.skipIf(process.platform === 'win32')('never drops a shim dir that holds other tools', async () => {
         const { agyLaunchOverrides } = await import('./acp-launch');
         writeFileSync(path.join(shimDir, 'npx'), '#!/usr/bin/env node\n', { mode: 0o755 });
@@ -98,6 +118,11 @@ describe('agy-acp launch env', () => {
             `#!/usr/bin/env bash\nELECTRON_RUN_AS_NODE=1 exec "${path.join(ide, 'Electron')}" "$CLI" "$@"\n`,
             { mode: 0o755 }
         );
+        expect(agyWrapperTarget(path.join(ide, 'agy'))).toBeNull();
+        // A VS Code launcher that execs Electron with cli.js, without the env marker.
+        writeFileSync(path.join(ide, 'agy'), `#!/usr/bin/env bash\nexec "${path.join(ide, 'Electron')}" "/opt/Antigravity/resources/app/out/cli.js" "$@"\n`, {
+            mode: 0o755,
+        });
         expect(agyWrapperTarget(path.join(ide, 'agy'))).toBeNull();
     });
 

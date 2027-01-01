@@ -297,7 +297,10 @@ func isNativeExecutable(file string) bool {
 
 var (
 	agyIDEMarkerRE = lazyre.New(`ELECTRON_RUN_AS_NODE|\bcli\.js\b`)
-	agyExecRE      = lazyre.New(`(?m)^\s*exec\s+(?:"([^"]+)"|'([^']+)'|([^\s"';&|]+))`)
+	// Homebrew's antigravity-cli 1.6.4 wrapper puts the env assignment on the
+	// same line as `exec`:
+	// AGY_CLI_DISABLE_AUTO_UPDATE="true" exec "/opt/…/antigravity" "$@".
+	agyExecRE = lazyre.New(`(?m)^[ \t]*(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s"';&|]*)[ \t]+)*exec[ \t]+(?:"([^"]+)"|'([^']+)'|([^\s"';&|]+))`)
 )
 
 // AgyWrapperTarget is agyWrapperTarget: the native CLI a `#!` script named

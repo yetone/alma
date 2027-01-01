@@ -78,24 +78,49 @@ func TestAgyLaunch(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		// Homebrew's antigravity-cli cask (Discord: SleepyJoe): a bash wrapper
 		// in /opt/homebrew/bin execs the Caskroom binary, next to node and npx.
-		brew, cask := filepath.Join(tmp, "homebrew", "bin"), filepath.Join(tmp, "Caskroom", "antigravity-cli", "1.5.14")
+		brew, cask := filepath.Join(tmp, "homebrew", "bin"), filepath.Join(tmp, "Caskroom", "antigravity-cli", "1.6.4")
 		writeExe(t, filepath.Join(cask, "antigravity"), []byte{0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0})
-		writeExe(t, filepath.Join(brew, "agy"), []byte("#!/bin/bash\nexport AGY_CLI_DISABLE_AUTO_UPDATE=\"true\"\nexec \""+filepath.Join(cask, "antigravity")+"\" \"$@\"\n"))
 		writeExe(t, filepath.Join(brew, "npx"), []byte("#!/usr/bin/env node\n"))
-		if AgyWrapperTarget(filepath.Join(brew, "agy")) != filepath.Join(cask, "antigravity") || AgyWrapperTarget(filepath.Join(shim, "agy")) != "" {
+		wrapper := filepath.Join(brew, "agy")
+		// Up to 1.5.14 the variable was exported on its own line.
+		writeExe(t, wrapper, []byte("#!/bin/bash\nexport AGY_CLI_DISABLE_AUTO_UPDATE=\"true\"\nexec \""+filepath.Join(cask, "antigravity")+"\" \"$@\"\n"))
+		if AgyWrapperTarget(wrapper) != filepath.Join(cask, "antigravity") || AgyWrapperTarget(filepath.Join(shim, "agy")) != "" {
 			t.Fatal("wrapper target")
 		}
-		if got := h.AgyLaunchOverrides(brew+d+"/usr/bin", map[string]string{}); !reflect.DeepEqual(got, map[string]string{"AGY_BIN": filepath.Join(brew, "agy")}) {
+		if got := h.ResolveAgyCliPath(brew, map[string]string{}); got != wrapper {
+			t.Fatal("cask wrapper resolved:", got)
+		}
+		if got := h.AgyLaunchOverrides(brew+d+"/usr/bin", map[string]string{}); !reflect.DeepEqual(got, map[string]string{"AGY_BIN": wrapper}) {
 			t.Fatal("cask wrapper alone: pinned, PATH untouched:", got)
 		}
-		if got := h.AgyLaunchOverrides(strings.Join([]string{shim, brew, "/usr/bin"}, d), map[string]string{}); !reflect.DeepEqual(got, map[string]string{"AGY_BIN": filepath.Join(brew, "agy")}) {
+		if got := h.AgyLaunchOverrides(strings.Join([]string{shim, brew, "/usr/bin"}, d), map[string]string{}); !reflect.DeepEqual(got, map[string]string{"AGY_BIN": wrapper}) {
 			t.Fatal("cask wrapper behind the shim is pinned:", got)
+		}
+		// 1.6.4 puts the env assignment on the same line as `exec`:
+		// AGY_CLI_DISABLE_AUTO_UPDATE="true" exec "/opt/…/antigravity" "$@".
+		writeExe(t, wrapper, []byte("#!/bin/bash\nAGY_CLI_DISABLE_AUTO_UPDATE=\"true\" exec \""+filepath.Join(cask, "antigravity")+"\" \"$@\"\n"))
+		if AgyWrapperTarget(wrapper) != filepath.Join(cask, "antigravity") {
+			t.Fatal("same-line wrapper target")
+		}
+		if got := h.ResolveAgyCliPath(brew, map[string]string{}); got != wrapper {
+			t.Fatal("same-line cask wrapper resolved:", got)
+		}
+		if got := h.AgyLaunchOverrides(strings.Join([]string{shim, brew, "/usr/bin"}, d), map[string]string{}); !reflect.DeepEqual(got, map[string]string{"AGY_BIN": wrapper}) {
+			t.Fatal("same-line cask wrapper behind the shim is pinned:", got)
 		}
 		ide := filepath.Join(tmp, "ide2")
 		writeExe(t, filepath.Join(ide, "Electron"), []byte{0xcf, 0xfa, 0xed, 0xfe})
 		writeExe(t, filepath.Join(ide, "agy"), []byte("#!/usr/bin/env bash\nELECTRON_RUN_AS_NODE=1 exec \""+filepath.Join(ide, "Electron")+"\" \"$CLI\"\n"))
 		if AgyWrapperTarget(filepath.Join(ide, "agy")) != "" {
 			t.Fatal("VS Code launcher taken for the CLI")
+		}
+		if got := h.ResolveAgyCliPath(ide, map[string]string{}); got != "" {
+			t.Fatal("VS Code launcher resolved as the CLI:", got)
+		}
+		// A VS Code launcher that execs Electron with cli.js, without the env marker.
+		writeExe(t, filepath.Join(ide, "agy"), []byte("#!/usr/bin/env bash\nexec \""+filepath.Join(ide, "Electron")+"\" \"/opt/Antigravity/resources/app/out/cli.js\" \"$@\"\n"))
+		if AgyWrapperTarget(filepath.Join(ide, "agy")) != "" {
+			t.Fatal("cli.js launcher taken for the CLI")
 		}
 		shared := filepath.Join(tmp, "shared")
 		writeExe(t, filepath.Join(shared, "agy"), []byte("#!/usr/bin/env bash\nexec open -a Antigravity\n"))
