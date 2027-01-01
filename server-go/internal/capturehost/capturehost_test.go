@@ -152,15 +152,37 @@ func TestNodeOwned(t *testing.T) {
 	if len(f.node) != 0 {
 		t.Fatal(f.node)
 	}
+}
 
-	// Node refusing the mirror leaves the group to Node too.
-	reg2, s2, _, srv2 := rig(t)
-	s2.Node = func(context.Context, string, string, string, map[string]string) error { return errors.New("down") }
-	if _, _, err := do(t, reg2, "/api/window-capture/native-host", `{"url":"`+srv2.URL+`","token":"`+tok+`"}`); !errors.Is(err, httpx.ErrDefer) {
-		t.Fatal(err)
+// A failed mirror (Node still starting, or a refusal) keeps the host in Go:
+// capture and the screen routes work, and the next registration mirrors it
+// again.
+func TestFailedMirrorKeepsHost(t *testing.T) {
+	reg, s, _, srv := rig(t)
+	mirrors := 0
+	s.Node = func(context.Context, string, string, string, map[string]string) error {
+		mirrors++
+		if mirrors == 1 {
+			return context.DeadlineExceeded
+		}
+		return nil
 	}
-	if _, _, err := do(t, reg2, "/api/window-capture", `{}`); !errors.Is(err, httpx.ErrDefer) {
-		t.Fatal(err)
+	// Node holds the next registration, but Go's screen routes still read
+	// Go's host: clearing it left screen-live saying "Open the Alma app on
+	// this computer" until the app restarted.
+	want(t, reg, "/api/window-capture/native-host", `{"url":"`+srv.URL+`","token":"`+tok+`"}`, 200, `{"success":true}`)
+	if s.NodeOwned() {
+		t.Fatal("failed mirror handed the group to Node")
+	}
+	if _, err := s.ScreenGrab(context.Background(), ScreenShotArgs{}); err != nil {
+		t.Fatal("screen after failed mirror:", err)
+	}
+	want(t, reg, "/api/window-capture", `{"output":"x.png"}`, 200,
+		`{"path":"`+esc(filepath.Join(s.TempDir(), "Alma 2026-03-04 at 05.06.07.png"))+`","bytes":7}`)
+	// The native app registers again 30 s later: the mirror is retried.
+	want(t, reg, "/api/window-capture/native-host", `{"url":"`+srv.URL+`","token":"`+tok+`"}`, 200, `{"success":true}`)
+	if mirrors != 2 {
+		t.Fatal("mirror not retried:", mirrors)
 	}
 }
 

@@ -67,8 +67,8 @@ type host struct{ url, token string }
 // Service holds the registration.
 type Service struct {
 	// Node mirrors a registration into Node's registry (op "set", with the
-	// app's graphical session) or drops it there ("drop"); an error leaves
-	// the group to Node.
+	// app's graphical session) or drops it there ("drop"); a failed mirror
+	// leaves the host in Go, and the next registration or Resync retries it.
 	Node func(ctx context.Context, op, url, token string, session map[string]string) error
 	// NodeUp reports a running Node child; nil means always up.
 	NodeUp func() bool
@@ -167,11 +167,13 @@ func (s *Service) register(w http.ResponseWriter, r *http.Request, body []byte, 
 		return nil
 	}
 	// Node keeps the raw url (its own replace(/\/+$/, '')), posts keep-awake
-	// on a change and lists capture sources from it.
+	// on a change and lists capture sources from it. A failed mirror (Node
+	// still starting, or refused it) keeps the host in Go: the screen routes
+	// read Go's host, so clearing it here left screen-live answering "Open
+	// the Alma app on this computer" until the app restarted. The native app
+	// registers again every 30 s and Resync retries once Node is ready.
 	if err := s.Node(r.Context(), "set", u, tok, session); err != nil {
-		s.nodeOwned = true
-		s.host, s.session = nil, nil
-		return httpx.ErrDefer
+		log.Printf("[capturehost] mirroring the host to Node: %v; keeping it in Go", err)
 	}
 	s.host, s.session = next, session
 	out := jsonx.NewObject()
