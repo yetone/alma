@@ -26,6 +26,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/msgtree"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/personal"
+	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/store"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 	"github.com/yetone/alma/server-go/internal/toolgen"
@@ -116,6 +117,15 @@ func (s *Server) initBots(ths *threadshttp.Service, gen *toolgen.Service) {
 		Orchestrator: orch,
 		EnsureDMThread: func(ctx context.Context, bot *bots.BotProfile) (string, error) {
 			return s.ensureBotDMThread(ctx, bot)
+		},
+		FetchURL: func(ctx context.Context, url string) (int, []byte, error) {
+			ctx, cancel := context.WithTimeout(ctx, 50*time.Second)
+			defer cancel()
+			res, err := providers.NetRequestAbortable(ctx, s.DB, s.systemProxy, "GET", url, nil, nil)
+			if err != nil {
+				return 0, nil, err
+			}
+			return res.Status, res.Body, nil
 		},
 		MainThreadID:  s.mainThreadForBots,
 		NewDMThread:   s.newBotChat,

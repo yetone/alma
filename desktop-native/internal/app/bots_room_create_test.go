@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -17,12 +18,13 @@ import (
 )
 
 type roomCreateRig struct {
-	a    *App
-	tt   *ui.Tester
-	ch   chan func()
-	mu   sync.Mutex
-	seen []string // "METHOD path body"
-	fail string   // this request is refused
+	a     *App
+	tt    *ui.Tester
+	ch    chan func()
+	mu    sync.Mutex
+	seen  []string // "METHOD path body"
+	fail  string   // this request is refused
+	roles string   // what a change to the role files answers: "<status> <body>"
 }
 
 func newRoomCreateRig(t *testing.T, dark bool) *roomCreateRig {
@@ -41,7 +43,7 @@ func newRoomCreateRig(t *testing.T, dark bool) *roomCreateRig {
 		if q.Method != http.MethodGet {
 			r.seen = append(r.seen, q.Method+" "+q.URL.Path+" "+string(body))
 		}
-		fail := r.fail
+		fail, roles := r.fail, r.roles
 		r.mu.Unlock()
 		if fail == q.Method+" "+q.URL.Path {
 			w.WriteHeader(500)
@@ -51,6 +53,11 @@ func newRoomCreateRig(t *testing.T, dark bool) *roomCreateRig {
 		switch q.Method + " " + q.URL.Path {
 		case "POST /api/bots", "POST /api/bots/from-template":
 			w.Write([]byte(`{"id":"b9","slug":"noa","name":"Noa","enabled":true}`))
+		case "POST /api/bots/roles/import", "POST /api/bots/roles/remove":
+			code, out, _ := strings.Cut(roles, " ")
+			n, _ := strconv.Atoi(code)
+			w.WriteHeader(n)
+			w.Write([]byte(out))
 		case "POST /api/rooms/rm1/members":
 			w.Write([]byte(room(`,{"botId":"b9","slug":"noa","name":"Noa","enabled":true}`)))
 		default:

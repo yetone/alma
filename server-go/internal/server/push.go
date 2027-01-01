@@ -449,7 +449,8 @@ func replyText(ctx context.Context, db *sql.DB, messageID string) (string, error
 	return replyFinalTextFromParts(parts), nil
 }
 
-// silentReply reports whether the stored reply is nooutput.IsSilentReply.
+// silentReply reports whether the stored reply is nooutput.IsSilentReply, or
+// no reply at all but a compaction's row.
 func silentReply(ctx context.Context, db *sql.DB, messageID string) (bool, error) {
 	var msg, meta sql.NullString
 	err := db.QueryRowContext(ctx, `SELECT message, metadata FROM chat_messages WHERE id = ?`, messageID).Scan(&msg, &meta)
@@ -469,7 +470,8 @@ func silentReply(ctx context.Context, db *sql.DB, messageID string) (bool, error
 			md = nil
 		}
 	}
-	return nooutput.IsSilentReply(m, md), nil
+	mo, _ := jsonx.AsObject(md)
+	return compactionRow(mo) || nooutput.IsSilentReply(m, md), nil
 }
 
 // isLeadChildThread reports whether threadID is a Lead child Alma session

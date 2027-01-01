@@ -584,7 +584,7 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 		case a.selectMode && len(a.sbSelectedIDs()) > 0:
 			a.sbGtdBatchBar(c, p)
 		case !a.selectMode:
-			a.sbFooterPad(c, p, ui.Color{}, 6.5, 6.5, 6.5, 6.5)
+			a.sbFooterPad(c, p, 6.5, 6.5, 6.5, 6.5)
 		}
 		a.sbResizeHandle(c, p)
 	})

@@ -146,6 +146,49 @@ struct BotRole: Identifiable, Equatable, Sendable {
             !$0.file.localizedCaseInsensitiveContains(q) && $0.summary.localizedCaseInsensitiveContains(q)
         }
     }
+
+    /// The repository ("owner/repo") a GitHub link in the search is for; nil
+    /// for any other text.
+    static func repository(in search: String) -> String? {
+        let s = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let u = URL(string: s.contains("://") ? s : "https://" + s),
+              ["github.com", "www.github.com", "raw.githubusercontent.com"].contains(u.host()?.lowercased() ?? "")
+        else { return nil }
+        let parts = u.path().split(separator: "/")
+        guard parts.count >= 2 else { return nil }
+        let repo = parts[1].hasSuffix(".git") ? parts[1].dropLast(4) : parts[1]
+        return repo.isEmpty ? nil : "\(parts[0])/\(repo)"
+    }
+}
+
+/// The role files a new bot can start from, and the GitHub repositories
+/// ("owner/repo") some came from.
+struct BotRoleFiles: Equatable, Sendable {
+    var roles: [BotRole] = []
+    /// Nil from a computer whose Alma can't bring role files in.
+    var repositories: [String]?
+
+    init() {}
+
+    init(_ j: JSONValue?) {
+        roles = (j?["roles"]?.array ?? []).compactMap(BotRole.init)
+        repositories = j?["collections"]?.array?.compactMap { $0["from"]?.string }
+    }
+
+    func has(_ repository: String) -> Bool {
+        repositories?.contains { $0.caseInsensitiveCompare(repository) == .orderedSame } ?? false
+    }
+
+    /// Why a link brought nothing in.
+    static func reason(_ error: any Error) -> String {
+        switch (error as? APIError)?.status {
+        case 404: String(localized: "GitHub has no public repository or branch at this link")
+        case 413: String(localized: "Too many role files at once. Link to one of the folders instead.")
+        case 422: String(localized: "No role files behind this link")
+        case 502: String(localized: "GitHub can’t be reached")
+        default: error.localizedDescription
+        }
+    }
 }
 
 struct BotProposal: Identifiable, Equatable, Sendable {
@@ -436,9 +479,19 @@ extension AlmaAPI {
     }
 
     /// The role files a new bot can start from; none from an older server.
-    func botRoles() async throws -> [BotRole] {
-        let j = try check(await backend.get("/api/bots/templates")).json
-        return (j?["roles"]?.array ?? []).compactMap(BotRole.init)
+    func botRoles() async throws -> BotRoleFiles {
+        BotRoleFiles(try check(await backend.get("/api/bots/templates")).json)
+    }
+
+    /// Brings the role files behind a GitHub link to the computer, or what
+    /// changed there since; answers with what there is then.
+    func importBotRoles(_ link: String) async throws -> BotRoleFiles {
+        BotRoleFiles(try check(await backend.post("/api/bots/roles/import", json: ["url": .string(link)])).json)
+    }
+
+    /// Takes a repository's role files off the computer again.
+    func removeBotRoles(_ repository: String) async throws -> BotRoleFiles {
+        BotRoleFiles(try check(await backend.post("/api/bots/roles/remove", json: ["from": .string(repository)])).json)
     }
 
     @discardableResult

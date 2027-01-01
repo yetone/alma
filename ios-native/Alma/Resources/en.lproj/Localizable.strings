@@ -155,5 +155,7 @@
 "Hide Keys and Trackpad" = "Hide Keys and Trackpad";
 "inbox.decide" = "Needs you";
 "inbox.review" = "To read";
+"inbox.read" = "Read";
+"inbox.putBack" = "Put Back in Inbox";
 "inbox.previous" = "Previous";
 "inbox.next" = "Next";

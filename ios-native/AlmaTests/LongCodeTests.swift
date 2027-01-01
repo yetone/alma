@@ -72,6 +72,32 @@ import XCTest
         }
     }
 
+    func testAChoiceStaysWithItsBlock() {
+        let start = "let first = load(\(UUID()), and: \"a line wider than the phone\")"
+        XCTAssertNil(LineWraps.chosen(start, language: "swift"))
+        LineWraps.choose(true, for: start, language: "swift")
+        XCTAssertEqual(LineWraps.chosen(start, language: "swift"), true)
+        // It goes on being written.
+        XCTAssertEqual(LineWraps.chosen(start + "\nlet second = 2", language: "swift"), true)
+        XCTAssertNil(LineWraps.chosen(start, language: "kotlin"))
+        XCTAssertNil(LineWraps.chosen("let other = 1", language: "swift"))
+        LineWraps.choose(false, for: start + "\nlet second = 2", language: "swift")
+        XCTAssertEqual(LineWraps.chosen(start + "\nlet second = 2\nlet third = 3", language: "swift"), false)
+    }
+
+    /// The button is there when a line runs off the box.
+    func testABlockIsAboutAsWideAsItsLongestLine() {
+        XCTAssertEqual(CodeBlockView.longestLine("").columns, 0)
+        XCTAssertEqual(CodeBlockView.longestLine("ab\nabcd\na").columns, 4)
+        XCTAssertEqual(CodeBlockView.longestLine("ab\n中文字").columns, 6)
+        XCTAssertTrue(CodeBlockView.wraps("a" + String(repeating: "字", count: 120), language: "swift"))
+        XCTAssertFalse(CodeBlockView.wraps(String(repeating: "字", count: 120), language: "swift"))
+        for text in ["let value = 1", "// 中文注释：把长文件画成一行一行", "let b = \"héllo wörld\" // 你好", String(repeating: "let value = 1;", count: 9)] {
+            let natural = CodePage(text, face: face(), wraps: false).natural
+            XCTAssertEqual(WideBound.block(CodeBlockView.longestLine(text).width, typeSize: .large), natural, accuracy: natural * 0.03, text)
+        }
+    }
+
     func testWrappedRowsFitAndLoseNothing() {
         let text = (0..<40).map { "\($0) " + String(repeating: ["word ", "中文长句子没有空格", "🎉", "a_very_long_name_without_spaces", "\t"][$0 % 5], count: 3 + $0) }.joined(separator: "\n")
         for width in [200, 354.5, 900] as [CGFloat] {

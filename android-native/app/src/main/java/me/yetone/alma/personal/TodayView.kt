@@ -400,7 +400,7 @@ private fun FileChip(f: TodayFile, modifier: Modifier) {
     ) {
         if (file.busy) Spinner(11.dp, Theme.Personal.muted) else Sym(FileKind.of(f.name, isDirectory = false).symbol, 11.dp, Theme.Personal.muted)
         // The end of a name goes, never its middle.
-        T(f.name, sysFont(12, FontWeight.Medium), Theme.Personal.ink, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        T(f.name, sysFont(12, FontWeight.Medium), Theme.Personal.ink, verbatim = true, modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

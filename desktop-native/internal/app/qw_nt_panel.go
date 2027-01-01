@@ -599,7 +599,9 @@ func (a *App) qwNtFrame(c *ui.Context, p *theme.Palette, it *qwNtItem, ww float3
 		frame.Jump(qwNtDragKey{}, 0)
 		frame.Jump(qwNtStackKey{}, qwNtStackOffset(it.index))
 		if a.d1NotificationSoundEnabled() { // d1_herdr_notify.go: Settings > General switch
-			time.AfterFunc(30*time.Millisecond, qwNtChime)
+			if !a.qq2006CardChime(it.n.Route) { // qq2006_events.go
+				time.AfterFunc(30*time.Millisecond, qwNtChime)
+			}
 		}
 		if truthy(a.settingAt("tts.readNotifications")) {
 			parts := []string{}

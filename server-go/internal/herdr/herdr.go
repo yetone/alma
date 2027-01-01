@@ -148,6 +148,7 @@ type Service struct {
 	chat   chatState
 	b88State
 	launches launchState     // POST /api/herdr/launch (launch.go)
+	farPRs   farPRs          // InboxPR on other computers (inboxprs.go)
 	prs      prCache         // GET /api/herdr/prs, POST /api/herdr/pr/merge (prs.go)
 	landed   landedCache     // GET /api/herdr/landed (landed.go)
 	pulls    pullCache       // one pull request by its address, for a lead (pull.go)

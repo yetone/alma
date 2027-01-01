@@ -4,6 +4,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 // 1:1 alignment constants and hooks (the cg pass).
@@ -78,6 +79,20 @@ func cgDocRootFont(e ui.Element, font string) ui.Element {
 		e.Lang(lang).Font(f)
 	}
 	return e
+}
+
+// cgRootFont is the font cgDocRootFont puts ahead of the CJK stack: the
+// user's own (setting is ui.fontFamily), else a theme's face that has the
+// CJK glyphs itself. QQ 2006's pixel font does; under a Chinese UI the stack
+// alone drew the whole window but its messages in the system face.
+func cgRootFont(c *ui.Context, setting string) string {
+	if f := uiSFontName(setting); f != "" {
+		return f
+	}
+	if c.Theme().Font == theme.FontPixel {
+		return theme.FontPixel
+	}
+	return ""
 }
 
 // Lines break between Korean words only in text marked Korean (mygo's keepHangulWords).

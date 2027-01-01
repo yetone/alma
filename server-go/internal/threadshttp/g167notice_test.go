@@ -144,3 +144,43 @@ func TestG167NoticeStamps(t *testing.T) {
 		t.Fatalf("gone: %v %q", err, log)
 	}
 }
+
+// What an ACP agent says between turns is a plain message of its own at the
+// end of the chat; a busy or missing chat takes nothing.
+func TestAgentPost(t *testing.T) {
+	db, _, svc := setupB26(t)
+	thread(t, db, "t", "T", `{"activePath":["a1"]}`)
+	message(t, db, "a1", "t", "", "2026-01-01T00:00:01.000Z", "2026-01-01T00:00:01.000Z")
+	busy := true
+	svc.Busy = func(string) bool { return busy }
+	svc.BeginWrite = func(string) (func(), bool) { return func() {}, true }
+	svc.Reindex = func(context.Context, *sql.DB, string) (bool, error) { return true, nil }
+	var sent []string
+	push := func(_ context.Context, typ string, data any) error { sent = append(sent, typ); return nil }
+	ctx := context.Background()
+	if id, err := svc.AgentPost(ctx, "t", "Done.", push); id != "" || err != nil {
+		t.Fatalf("busy: %q %v", id, err)
+	}
+	busy = false
+	if id, err := svc.AgentPost(ctx, "gone", "Done.", push); id != "" || err != nil {
+		t.Fatalf("gone: %q %v", id, err)
+	}
+	for range 2 { // the same words again are said again
+		id, err := svc.AgentPost(ctx, "t", "Done.", push)
+		if err != nil || id == "" {
+			t.Fatalf("post: %q %v", id, err)
+		}
+		var msg, md string
+		if err := db.QueryRow(`SELECT message, metadata FROM chat_messages WHERE id = ?`, id).Scan(&msg, &md); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(msg, `"role":"assistant","parts":[{"type":"text","text":"Done."}]`) || md != `{}` {
+			t.Fatalf("row %s %s", msg, md)
+		}
+	}
+	var n int
+	db.QueryRow(`SELECT count(*) FROM chat_messages WHERE thread_id = 't'`).Scan(&n)
+	if n != 3 || len(sent) != 2 || sent[0] != "message_added" {
+		t.Fatalf("rows %d, sent %v", n, sent)
+	}
+}

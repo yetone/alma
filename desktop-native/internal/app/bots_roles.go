@@ -1,7 +1,11 @@
 package app
 
 import (
+	"errors"
+	"net/url"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -20,6 +24,9 @@ type botRolePick struct {
 	rows []api.BotRole // what list shows, for its Key
 	role string        // the picked file's name, "" for none
 	seen int           // the highlighted row the list was last scrolled to
+	busy string        // what is under way for a GitHub link: "import", "remove"
+	err  string        // why it didn't work
+	of   string        // the search err is about
 }
 
 const botRoleRowH = 26
@@ -76,10 +83,90 @@ func botRoleRows(all []api.BotRole, search string) []api.BotRole {
 	return append(names, rest...)
 }
 
+// botRoleLink is the repository ("owner/repo") a GitHub link in the search
+// is for, "" for any other text.
+func botRoleLink(search string) string {
+	s := strings.TrimSpace(search)
+	if !strings.Contains(s, "://") {
+		s = "https://" + s
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return ""
+	}
+	switch strings.ToLower(u.Hostname()) {
+	case "github.com", "www.github.com", "raw.githubusercontent.com":
+	default:
+		return ""
+	}
+	owner, rest, _ := strings.Cut(strings.Trim(u.Path, "/"), "/")
+	repo, _, _ := strings.Cut(rest, "/")
+	repo = strings.TrimSuffix(repo, ".git")
+	if owner == "" || repo == "" {
+		return ""
+	}
+	return owner + "/" + repo
+}
+
+// botRoleImport brings in the role files behind the link in the search, or
+// takes from's off again; the list shows what there is then.
+func (a *App) botRoleImport(rp *botRolePick, what, from string) {
+	client := a.client
+	if client == nil || rp.busy != "" {
+		return
+	}
+	link := strings.TrimSpace(rp.pk.search)
+	rp.busy, rp.err = what, ""
+	go func() {
+		var got api.BotRoleFiles
+		var err error
+		if what == "remove" {
+			got, err = client.RemoveBotRoles(a.ctx, from)
+		} else {
+			got, err = client.ImportBotRoles(a.ctx, link)
+		}
+		a.update(func() {
+			rp.busy = ""
+			if err != nil {
+				rp.err, rp.of = botRoleImportErr(err), link
+				return
+			}
+			a.bots.roles = got
+			a.bots.changedAt = time.Now() // a list on its way is older
+			if strings.TrimSpace(rp.pk.search) == link {
+				rp.pk.search, rp.pk.hi = "", 0
+			}
+			if !slices.ContainsFunc(got.Roles, func(r api.BotRole) bool { return r.Name == rp.role }) {
+				rp.role = ""
+			}
+		})
+	}()
+}
+
+func botRoleImportErr(err error) string {
+	T := i18n.T
+	var ae *api.Error
+	if errors.As(err, &ae) {
+		switch ae.Status {
+		case 404:
+			return T("settings.bots.roleErrMissing", "GitHub has no public repository or branch at this link")
+		case 413:
+			return T("settings.bots.roleErrMany", "Too many role files at once. Link to one of the folders instead.")
+		case 422:
+			return T("settings.bots.roleErrEmpty", "No role files behind this link")
+		case 502:
+			return T("settings.bots.roleErrNet", "GitHub can’t be reached")
+		}
+	}
+	return d6ErrText(err)
+}
+
 // botRoleChip is the last of a form's templates: "Role file", which opens
-// the list of them. Nothing where the computer has none.
+// the list of them. Nothing where the computer has none and can't bring any
+// in.
 func (a *App) botRoleChip(c *ui.Context, p *theme.Palette, rp *botRolePick, name, desc *string, disabled bool) {
-	if len(a.bots.roles) == 0 {
+	canImport := a.bots.roles.Collections != nil
+	if len(a.bots.roles.Roles) == 0 && !canImport {
 		return
 	}
 	T := i18n.T
@@ -113,8 +200,22 @@ func (a *App) botRoleChip(c *ui.Context, p *theme.Palette, rp *botRolePick, name
 	if !shown {
 		return
 	}
-	rows := botRoleRows(a.bots.roles, rp.pk.search)
-	rp.pk.hi = max(min(rp.pk.hi, len(rows)-1), 0)
+	rows := botRoleRows(a.bots.roles.Roles, rp.pk.search)
+	n, hint := len(rows), T("projectCard.picker.search", "Search…")
+	var from string // the repository of a link in the search
+	have := false   // its role files are here
+	if canImport {
+		hint = T("settings.bots.roleSearch", "Search, or paste a GitHub link…")
+		if from = botRoleLink(rp.pk.search); from != "" {
+			rows, n = nil, 1
+			if have = slices.ContainsFunc(a.bots.roles.Collections, func(c api.BotRoleCollection) bool {
+				return strings.EqualFold(c.From, from)
+			}); have {
+				n = 2
+			}
+		}
+	}
+	rp.pk.hi = max(min(rp.pk.hi, n-1), 0)
 	rp.rows = rows
 	rp.list.Key = func(i int) any {
 		if i < len(rp.rows) {
@@ -129,13 +230,26 @@ func (a *App) botRoleChip(c *ui.Context, p *theme.Palette, rp *botRolePick, name
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
 		pjPopPanel(panel, p, &rp.pk.pres, open, 320)
 		panel.Children(func() {
-			pjSearchRow(c, p, &rp.pk, T("projectCard.picker.search", "Search…"), len(rows), func() {
-				if rp.pk.hi < len(rows) {
+			pjSearchRow(c, p, &rp.pk, hint, n, func() {
+				switch {
+				case from != "" && rp.pk.hi == 1:
+					a.botRoleImport(rp, "remove", from)
+				case from != "":
+					a.botRoleImport(rp, "import", from)
+				case rp.pk.hi < len(rows):
 					rp.pick(rows[rp.pk.hi], name, desc)
 				}
 			})
+			if from != "" {
+				a.botRoleLinkRows(c, p, rp, from, have)
+				return
+			}
 			if len(rows) == 0 {
-				ui.Text(c, T("projectCard.picker.empty", "No matches")).Padding(16.25, 0).TextAlign(ui.Center).
+				empty := T("projectCard.picker.empty", "No matches")
+				if len(a.bots.roles.Roles) == 0 {
+					empty = T("settings.bots.roleNone", "Paste a GitHub link to import role files")
+				}
+				ui.Text(c, empty).Padding(16.25, 0).TextAlign(ui.Center).
 					FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 				return
 			}
@@ -151,6 +265,45 @@ func (a *App) botRoleChip(c *ui.Context, p *theme.Palette, rp *botRolePick, name
 	if rp.pk.open && !shown {
 		rp.pk.open = false
 	}
+}
+
+// botRoleLinkRows is the list while the search is a GitHub link: bringing
+// its role files in, or, when they are here, what changed since and taking
+// them off again.
+func (a *App) botRoleLinkRows(c *ui.Context, p *theme.Palette, rp *botRolePick, from string, have bool) {
+	T := i18n.T
+	row := func(i int, what string, icon *ui.SVG, label string) {
+		b := ui.ButtonBase(c.Key(what)).Height(botRoleRowH).FillWidth().Padding(0, 6.5).Gap(6.5).Radius(radiusSm).
+			AlignItems(ui.Center).Label(label).Disabled(rp.busy != "")
+		if rp.busy == "" && (rp.pk.hi == i || b.Hovered()) {
+			b.Background(p.Muted)
+		}
+		b.Children(func() {
+			if rp.busy == what {
+				ic := ui.Icon(c.Key("ic"), siLoaderCircle).Size(11.375, 11.375).Shrink(0).TextColor(p.MutedForeground)
+				g4Spin(ic, ic)
+			} else {
+				ui.Icon(c.Key("ic"), icon).Size(11.375, 11.375).Shrink(0).TextColor(p.MutedForeground)
+			}
+			ui.Text(c.Key("n"), label).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).FontSize(textXs).LineHeight(lhXs).
+				TextColor(p.PopoverForeground).MaxLines(1).Ellipsis("…")
+		})
+		if b.Clicked() {
+			a.botRoleImport(rp, what, from)
+		}
+	}
+	ui.Column(c.Key("link")).Padding(3.25).Children(func() {
+		if have {
+			row(0, "import", siSKRefreshCw, T("settings.bots.roleUpdate", "Update {{from}}", "from", from))
+			row(1, "remove", pjiTrash2, T("settings.bots.roleRemove", "Remove {{from}}", "from", from))
+		} else {
+			row(0, "import", piDownload, T("settings.bots.roleImport", "Import {{from}}", "from", from))
+		}
+		if rp.err != "" && rp.of == strings.TrimSpace(rp.pk.search) {
+			ui.Text(c.Key("err"), rp.err).Padding(3.25, 6.5).TextAlign(ui.Start).FontSize(textXs).LineHeight(lhXs).
+				TextColor(p.Destructive)
+		}
+	})
 }
 
 // botRoleRow is a role file in the list: its name, then what it does.

@@ -597,6 +597,7 @@ struct SentFileCard: View {
                     }
             }
             .tint(Theme.accent)
+            .opensPictures()
             .presentationDragIndicator(.visible)
             .modifier(ZoomedSheet(id: look.isSheet ? route : nil, zoom: zoom))
         }

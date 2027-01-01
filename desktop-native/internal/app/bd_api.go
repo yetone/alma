@@ -426,6 +426,7 @@ type bdState struct {
 	avail           bool           // it answered with boards: the entry shows
 	boards          []bdBoard
 	boardID         string // the board shown
+	wantCard        string // the card to open once the board is here
 	prefRead        bool
 
 	cards    []bdCard
@@ -843,6 +844,11 @@ func (a *App) bdFetchBoardOf(st *bdState) {
 			}
 			if previous != nil {
 				st.refreshCardForm(previous, st.card(st.detail))
+			}
+			if want := st.wantCard; want != "" {
+				if st.wantCard = ""; a.bdSt() == st && a.cvRoute() == bdRoute {
+					a.bdOpenCard(want)
+				}
 			}
 		})
 	}()

@@ -852,7 +852,7 @@ class AgentUnifiedModels(
 
     companion object {
         val PI_EFFORTS = listOf("off", "minimal", "low", "medium", "high", "xhigh", "max")
-        val CODEX_EFFORTS = listOf("low", "medium", "high", "xhigh")
+        val CODEX_EFFORTS = listOf("low", "medium", "high", "xhigh", "max", "ultra", "persistent")
         val GROK_EFFORTS = listOf("low", "medium", "high", "xhigh")
 
         /** Matches a running model ID against [l]: exact match, else unique

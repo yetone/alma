@@ -18,4 +18,6 @@ var Paths = map[string]string{
 	"ioskeley-mono-bold.ttf":     "internal/theme/assets/IoskeleyMono-Bold.ttf",
 	"jetbrains-mono-regular.ttf": "internal/theme/assets/JetBrainsMonoNerdFontMono-Regular.ttf",
 	"jetbrains-mono-bold.ttf":    "internal/theme/assets/JetBrainsMonoNerdFontMono-Bold.ttf",
+	"fusion-pixel.ttf":           "internal/theme/assets/FusionPixel12-proportional.ttf.gz",
+	"fusion-pixel-mono.ttf":      "internal/theme/assets/FusionPixel12-terminal.ttf.gz",
 }

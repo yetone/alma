@@ -186,6 +186,7 @@ func (h *legionHost) startLead(ctx context.Context, ref, goal, title string, sel
 }
 
 func (h *legionHost) changed() {
+	h.s.inboxPoke()
 	if h.s.Threads == nil {
 		return
 	}

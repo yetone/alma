@@ -54,7 +54,7 @@ export const LEAD_EFFORTS: readonly string[] = ['off', 'low', 'medium', 'high', 
 /** Per-agent effort support and CLI launch flags for coding agents spawned via herdr (mirrors herdr/agent-models.ts LAUNCH). */
 const HERDR_AGENT_EFFORTS: Readonly<Record<string, { efforts: readonly string[]; args: (effort: string) => string[] }>> = {
     claude: { efforts: ['low', 'medium', 'high', 'xhigh', 'max'], args: e => ['--effort', e] },
-    codex: { efforts: ['low', 'medium', 'high', 'xhigh'], args: e => ['-c', `model_reasoning_effort=${e}`] },
+    codex: { efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'], args: e => ['-c', `model_reasoning_effort=${e}`] },
     pi: { efforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'], args: e => ['--thinking', e] },
     omp: { efforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'], args: e => ['--thinking', e] },
     agy: { efforts: ['low', 'medium', 'high', 'xhigh', 'max'], args: e => ['--effort', e] },

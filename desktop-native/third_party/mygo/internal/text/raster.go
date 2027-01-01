@@ -418,6 +418,9 @@ func (s *System) placement(f *Font, scale float32, subpixel bool) placement {
 	pl, ok := s.places[pk]
 	if !ok {
 		pl.n, pl.round = s.engine().positions(f, scale, subpixel)
+		if f.pixel {
+			pl.n, pl.round = 1, true
+		}
 		pl.n = max(pl.n, 1)
 		s.places[pk] = pl
 	}

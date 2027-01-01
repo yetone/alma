@@ -111,8 +111,10 @@ func addWebFiles(wt string, files map[string][]byte) (map[string]string, error) 
 		hashed := strings.TrimSuffix(name, ext) + "." + contentHash(b) + ext
 		names[name] = hashed
 		if ext == ".ttf" {
-			if b, err = gzipped(b); err != nil {
-				return nil, err
+			if !strings.HasSuffix(path, ".gz") { // the app may have it zipped
+				if b, err = gzipped(b); err != nil {
+					return nil, err
+				}
 			}
 			hashed += ".gz"
 		}

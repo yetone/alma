@@ -678,6 +678,17 @@ func lgTemplates() []selOpt {
 // (Discord: jym: the entry was gone there, then it opened this
 // computer's, empty). It says whether it is there.
 func (a *App) lgEntry(c *ui.Context, p *theme.Palette, sel hdsSel) bool {
+	if !a.lgEntryOn(sel) {
+		return false
+	}
+	if footIcon(c, p, "lg-entry", lgIFlag, i18n.T("legion.title", "Legion"), a.cvRoute() == lgRoute, nil).Clicked() {
+		a.lgOpen()
+	}
+	return true
+}
+
+// lgEntryOn is whether the selected computer has legions to open.
+func (a *App) lgEntryOn(sel hdsSel) bool {
 	if !a.featOn(featLegion) { // features_shown.go
 		return false
 	}
@@ -692,9 +703,6 @@ func (a *App) lgEntry(c *ui.Context, p *theme.Palette, sel hdsSel) bool {
 	}
 	if !st.fetched {
 		a.lgFetch()
-	}
-	if footIcon(c, p, "lg-entry", lgIFlag, i18n.T("legion.title", "Legion"), a.cvRoute() == lgRoute, nil).Clicked() {
-		a.lgOpen()
 	}
 	return true
 }

@@ -48,3 +48,19 @@ data class NoteOf(val ref: String, val mac: String?) {
         fun from(b: Bundle?): NoteOf? = b?.getString(REF)?.let { NoteOf(it, b.getString(MAC)) }
     }
 }
+
+/** The times of the daily reminder (Settings → Daily Inbox Reminder), "HH:MM"
+ *  by the computer's clock. */
+object InboxReminder {
+    /** The hours, and [at] if it is none of them. */
+    fun times(at: String): List<String> {
+        val hours = (0..23).map { "%02d:00".format(java.util.Locale.ROOT, it) }
+        return if (at.isEmpty() || at in hours) hours else (hours + at).sorted()
+    }
+
+    /** A date with that time, for the phone's own way to write it. */
+    fun at(t: String): java.util.Date? {
+        val (h, m) = t.split(':').mapNotNull { it.toIntOrNull() }.takeIf { it.size == 2 } ?: return null
+        return java.util.GregorianCalendar(2001, 0, 1, h, m).time
+    }
+}

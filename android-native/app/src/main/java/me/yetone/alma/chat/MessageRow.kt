@@ -995,7 +995,7 @@ internal fun FileChip(name: String, mediaType: String, modifier: Modifier = Modi
 internal fun FileWords(name: String, mediaType: String, modifier: Modifier, note: String?, busy: Boolean, ink: Color, muted: Color) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         FileMark(name, busy, muted)
-        val title = @Composable { m: Modifier -> T(name, IosFont.subheadline.medium, ink, m, maxLines = 1, overflow = TextOverflow.MiddleEllipsis) }
+        val title = @Composable { m: Modifier -> T(name, IosFont.subheadline.medium, ink, m, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, verbatim = true) }
         val more = @Composable { (note ?: fileKind(name, mediaType))?.let { T(it, IosFont.footnote.tabular, muted, maxLines = 1) } }
         // At the largest text sizes the note left no room for the name.
         if (LocalDensity.current.fontScale > 1.5f) {

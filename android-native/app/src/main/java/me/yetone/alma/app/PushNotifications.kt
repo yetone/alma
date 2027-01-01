@@ -116,6 +116,9 @@ object PushCenter {
     private const val QUIET_CHANNEL = "alma.replies.quiet"
     /** A computer's summary of what it held back (Settings → Frequency). */
     private const val DIGEST_TAG = "digest"
+    /** Once a day, what waits in the inbox (Settings → Daily Inbox Reminder):
+     *  of no chat, a tap opens the inbox. */
+    private const val REMINDER = "reminder"
     /** The system prompt has been shown at least once (Android can't say "not determined" itself). */
     private const val PROMPTED_KEY = "notifications.prompted"
     private const val TITLE_MAX = 80
@@ -269,6 +272,13 @@ object PushCenter {
             removeGone(InboxGone.parse(data["gone"]), data["mac"])
             return
         }
+        if (data["kind"] == REMINDER) {
+            // Asked for by its own setting, so "Only when needed" lets it by.
+            val ring = NotifyGate.shared.remote(NotifySettings.prefs, urgent = true, quiet = data["quiet"] == "1")
+            if (ring == Ring.None) return
+            show(PushInfo(REMINDER, REMINDER, data["mac"]), data["title"].orEmpty(), data["body"].orEmpty(), ring, tag = REMINDER)
+            return
+        }
         val threadId = data["threadId"]?.takeIf { it.isNotEmpty() } ?: return
         val kind = data["kind"] ?: "reply"
         val title = data["title"].orEmpty()
@@ -322,6 +332,11 @@ object PushCenter {
     fun removeReply(threadId: String) {
         val tag = "reply:$threadId"
         runCatching { NotificationManagerCompat.from(context).cancel(tag, tag.hashCode()) }
+    }
+
+    /** The inbox looked at: the daily reminder comes off. */
+    fun removeReminder() {
+        runCatching { NotificationManagerCompat.from(context).cancel(REMINDER, REMINDER.hashCode()) }
     }
 
     /** What was put up of chats that left the inbox, answered or read here or
@@ -393,6 +408,11 @@ object PushCenter {
     fun handleTap(app: AppModel, intent: Intent?): Boolean {
         val info = PushInfo.from(intent) ?: return false
         Log.app.info("notification tapped → thread ${info.threadId}")
+        if (info.kind == REMINDER) {
+            app.requestedInbox = AppModel.InboxRequest.List
+            intent?.removeExtra("alma.threadId")
+            return true
+        }
         val pane = info.threadId.removePrefix(me.yetone.alma.agents.AgentRoute.PANE_PREFIX).takeIf { info.kind == "agent" && it != info.threadId }
         val itsChat = {
             if (pane != null) app.openAgentAlert(pane, info.threadId, info.mac, info.at, info.mesh)

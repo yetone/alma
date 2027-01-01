@@ -48,7 +48,7 @@ import {
     ThreadFileDeliveryError,
 } from './threadFileDelivery';
 import { noticesForModel, parseThreadNotice, threadNoticeMessage, threadNoticeNoContext, ThreadNoticeError } from './threadNotice';
-import { lastReplyOnPath, parseThreadSend, stoppedReplyMetadata, threadRunStatus, threadSendContext, ThreadSendError, TurnOutcomeLog, type ThreadActivity, type ThreadSendEffort } from './threadFanout';
+import { lastReplyOnPath, lastSaidOnPath, parseThreadSend, stoppedReplyMetadata, threadRunStatus, threadSendContext, ThreadSendError, TurnOutcomeLog, type ThreadActivity, type ThreadSendEffort } from './threadFanout';
 import { isUserParticipation, messageOriginMetadata } from '../shared/lib/conversationTime';
 import { isRecoveryInjected } from '../shared/lib/recoveryMessage';
 import { isSilentReply, isWholeNoOutputSentinel } from '../shared/lib/noOutputReply';
@@ -9819,12 +9819,6 @@ Write it in the same language as the user's message (or the agent's reply if the
             swarms.start();
         }
         // Leads: a conversation directing threads in Alma and in herdr, here and on other computers (docs/lead.md).
-        const textOf = (parts: unknown): string =>
-            (Array.isArray(parts) ? parts : [])
-                .filter((p): p is { type: string; text: string } => !!p && (p as { type?: unknown }).type === 'text' && typeof (p as { text?: unknown }).text === 'string')
-                .map(p => p.text)
-                .join('\n')
-                .trim();
         const leadsFile = path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'leads', 'leads.json');
         // A lead's report turn; Go asks for it (/__alma_go/lead-host) when it cannot start one itself.
         const leadTurn = async (threadId: string, text: string): Promise<'started' | 'busy' | 'failed'> => {
@@ -9921,18 +9915,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     const t = databaseService.getThreadById(threadId);
                     if (!t) return null;
                     const activePath = Array.isArray(t.metadata?.activePath) ? (t.metadata.activePath as string[]) : [];
-                    const out: { role: string; text: string }[] = [];
-                    for (let i = activePath.length - 1; i >= 0 && out.length < limit; i--) {
-                        const row = databaseService.getMessageById(activePath[i]) as
-                            | { parentToolCallId?: string | null; message?: { role?: string; parts?: unknown } | null }
-                            | undefined;
-                        if (!row || row.parentToolCallId) continue;
-                        const role = row.message?.role;
-                        if (role !== 'user' && role !== 'assistant') continue;
-                        const text = textOf(row.message?.parts);
-                        if (text) out.push({ role, text });
-                    }
-                    return out.reverse();
+                    return lastSaidOnPath(activePath, id => databaseService.getMessageById(id) as any, limit);
                 },
                 leadTurn,
                 notice: (threadId, text) => {
@@ -19905,7 +19888,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             retry: this.goRetryHost(),
             beginStream: (turn, attempt, prepared, hooks) => {
                 // streamTurn's start (see there): the row id, in-flight registration, trace.
-                // go-bridge(turns) B6: and its PM-011 active-tools guard (before preparedForWire).
+                // go-bridge(turns) B6: and its PM-844 active-tools guard (before preparedForWire).
                 prepared.initialActiveTools = this.guardActiveToolsInvariant(prepared);
                 const { threadId } = turn;
                 // G7 step 4.2i: on the id Go minted in its turn_prompt answer (Go checks it at turn_run).
@@ -20375,7 +20358,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             // A partial initial set is fine: Go widens it like prepareStep does
             // (ToolSearch results, an overflow-archive pointer → Read).
             // B6: a catalog over 40 with no initial set gets streamTurn's
-            // PM-011 fallback set in beginStream (guardActiveToolsInvariant).
+            // PM-844 fallback set in beginStream (guardActiveToolsInvariant).
             const caps = await resolveModelCapabilities(prepared.providerId, prepared.modelId);
             if (caps.functionCalling !== true) {
                 // b3: getAIModel wraps this model in hermesToolMiddleware; Go
@@ -31080,7 +31063,7 @@ ${memoryList}`;
             GO_TURN_TOOL_CATALOG_IN_RUNNER &&
             !!selectedTools &&
             'AttemptCompletion' in selectedTools &&
-            // Unset active tools over a large catalog get the PM-011 guard's
+            // Unset active tools over a large catalog get the PM-844 guard's
             // minimal set at handoff, after this decision: stay here.
             (initialActiveTools !== undefined || Object.keys(selectedTools).length <= 40) &&
             turnAttemptCompletionWireExact(attemptCompletionRequest);
@@ -32329,7 +32312,7 @@ ${memoryList}`;
     }
 
     /**
-     * The PM-011 invariant guard streamTurn runs before each streamText call;
+     * The PM-844 invariant guard streamTurn runs before each streamText call;
      * returns the initial active tools to use. go-bridge(turns) B6: a Go turn
      * runs it once at handoff (beginStream), so a large catalog never reaches
      * the wire there either.
@@ -32341,7 +32324,7 @@ ${memoryList}`;
         const _catalogSize = selectedTools ? Object.keys(selectedTools).length : 0;
         if (!initialActiveTools && _catalogSize > 40 && !isAcpProvider) {
             captureWarning(
-                `[Tools] INVARIANT VIOLATION (PM-011): activeTools unset while catalog has ${_catalogSize} tools — the AI SDK would ship ALL of them on the wire. Falling back to a minimal active set.`,
+                `[Tools] INVARIANT VIOLATION (PM-844): activeTools unset while catalog has ${_catalogSize} tools — the AI SDK would ship ALL of them on the wire. Falling back to a minimal active set.`,
                 { provider: provider?.type, effectiveToolKeys: effectiveToolKeys.length, catalogSize: _catalogSize }
             );
             return buildInitialActiveTools([], new Set(Object.keys(selectedTools ?? {})), this.isPtcEnabled());
@@ -32991,7 +32974,7 @@ ${memoryList}`;
             // continue in a fresh assistant bubble.
             const stopOnPendingSteering = () => (this.pendingSteeringMessages.get(threadId)?.length ?? 0) > 0;
 
-            // === INVARIANT GUARD (postmortem PM-011) ===
+            // === INVARIANT GUARD (postmortem PM-844) ===
             // We hand streamText the FULL tool catalog as `tools` (so ToolSearch can
             // activate any tool mid-turn) and rely on `activeTools` to keep the WIRE
             // small. If any code path leaves `activeTools` unset while the catalog is

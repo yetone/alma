@@ -27,8 +27,8 @@
 |----|------|---------|---------|--------|
 | [PM-009](./009-infographic-rendering.md) | Infographic 渲染问题 | P2 中 | 12-31 ~ 01-01 | 25 |
 | [PM-010](./010-oauth-mcp-token-management.md) | OAuth/MCP Token 管理问题 | P1 高 | 12-26 ~ 12-27 | 12 |
-| [PM-011](./011-theme-system.md) | Theme 主题系统问题 | P2 中 | 12-25 ~ 12-29 | 18 |
-| [PM-012](./012-webfetch-websearch-antibot.md) | WebFetch/WebSearch 反爬虫检测 | P1 高 | 12-25 ~ 12-30 | 13 |
+| [PM-845](./845-theme-system.md) | Theme 主题系统问题 | P2 中 | 12-25 ~ 12-29 | 18 |
+| [PM-846](./846-webfetch-websearch-antibot.md) | WebFetch/WebSearch 反爬虫检测 | P1 高 | 12-25 ~ 12-30 | 13 |
 | [PM-013](./013-subagent-streaming-persistence.md) | Subagent 流式传输和持久化 | P1 高 | 01-04 | 9 |
 | [PM-014](./014-export-functionality.md) | 数据导出功能问题 | P1 高 | 01-03 | 6 |
 | [PM-015](./015-skills-auto-selection.md) | Skills 自动选择问题 | P1 高 | 12-31 ~ 01-03 | 7 |
@@ -69,8 +69,8 @@
 
 ```
 竞态条件/并发问题:     ████████████████████████ 11 (PM-003, PM-004, PM-006, PM-008, PM-010, PM-013, PM-019, PM-020, PM-021, PM-023, PM-025)
-UI/视觉渲染问题:       ████████████████████     10 (PM-009, PM-011, PM-014, PM-015, PM-016, PM-020, PM-021, PM-022, PM-023, PM-025)
-API/SDK 兼容性:        ██████████               5 (PM-002, PM-007, PM-012, PM-017, PM-018)
+UI/视觉渲染问题:       ████████████████████     10 (PM-009, PM-845, PM-014, PM-015, PM-016, PM-020, PM-021, PM-022, PM-023, PM-025)
+API/SDK 兼容性:        ██████████               5 (PM-002, PM-007, PM-846, PM-017, PM-018)
 原生模块/构建问题:     ████████                 4 (PM-002, PM-024, PM-026)
 架构理解错误:          ██████                   3 (PM-001, PM-008, PM-018)
 资源生命周期管理:      ████                     2 (PM-005, PM-016)
@@ -81,8 +81,8 @@ API/SDK 兼容性:        ██████████               5 (PM-002
 
 ```
 P0 严重:  █             1 (PM-003)
-P1 高:    ██████████████████████████████████████ 18 (PM-001, PM-002, PM-004, PM-006, PM-007, PM-008, PM-010, PM-012, PM-013, PM-014, PM-015, PM-017, PM-018, PM-019, PM-023, PM-024, PM-026)
-P2 中:    ██████████████ 7 (PM-005, PM-009, PM-011, PM-016, PM-020, PM-021, PM-022, PM-025)
+P1 高:    ██████████████████████████████████████ 18 (PM-001, PM-002, PM-004, PM-006, PM-007, PM-008, PM-010, PM-846, PM-013, PM-014, PM-015, PM-017, PM-018, PM-019, PM-023, PM-024, PM-026)
+P2 中:    ██████████████ 7 (PM-005, PM-009, PM-845, PM-016, PM-020, PM-021, PM-022, PM-025)
 ```
 
 ### 涉及的主要文件
@@ -93,10 +93,10 @@ P2 中:    ██████████████ 7 (PM-005, PM-009, PM-011,
 | `src/pages/Chat.tsx` | PM-003, PM-004, PM-019 |
 | `src/components/ChatLayout.tsx` | PM-003, PM-004, PM-013, PM-021 |
 | `electron/plugins/` | PM-002, PM-005, PM-006, PM-008, PM-010 |
-| `electron/tools/webSearch.ts` | PM-005, PM-012 |
-| `electron/tools/webFetch.ts` | PM-012 |
+| `electron/tools/webSearch.ts` | PM-005, PM-846 |
+| `electron/tools/webFetch.ts` | PM-846 |
 | `electron/mcp-client.ts` | PM-008, PM-010 |
-| `src/themes/` | PM-011 |
+| `src/themes/` | PM-845 |
 | `src/components/ai-elements/infographic-block.tsx` | PM-009 |
 | `electron/skills/skillsManager.ts` | PM-015 |
 | `electron/database-sqlite.ts` | PM-014, PM-015, PM-020 |
@@ -270,6 +270,6 @@ ANTHROPIC_API_KEY=xxx npx tsx scripts/postmortem-generate.ts v0.0.200 v0.0.205
 
 ---
 
-*最后更新: 2026-12-29*
-*报告总数: 363*
+*最后更新: 2026-12-31*
+*报告总数: 364*
 *覆盖 commits: ~400+*

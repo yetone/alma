@@ -19,7 +19,7 @@ type botsState struct {
 	bots             []api.BotProfile
 	proposals        []api.BotProposal
 	templates        []api.BotTemplate
-	roles            []api.BotRole // role files a new bot can start from
+	roles            api.BotRoleFiles // role files a new bot can start from
 	rooms            []api.BotRoom
 	groupTargets     []api.GroupTarget
 	groupMemberships []api.BotGroupMembership

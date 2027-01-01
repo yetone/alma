@@ -71,6 +71,23 @@ the last 600 posts, edges, channels, plan). Clients poll it every 2 s while
 the chat is open. The person acts with POST `/swarm/post {as:"you"}`,
 `/swarm/kill {as:"you"}`, `/swarm/end`.
 
+A swarm is kept by the Alma of the computer its chats run on. For a chat on
+another computer herdr is connected to (`hc:<machine>/t1`), these four routes
+ask that computer's Alma, through hc with curl on its own loopback
+(`server-go/internal/herdr/farswarm.go`). That Alma needs no update.
+
+- The answer comes back with the ids used here: panes and the swarm's own id
+  get `hc:<machine>/`, so a client sends them back as they are.
+- A computer that can't be asked is an error (502, 503), never
+  `{swarm:null}`: the client keeps what it shows. It is asked again after 5
+  seconds, then less often, up to 30.
+- "In no swarm" is good for 30 seconds, except in the 20 seconds after the
+  chat's relations to other chats changed.
+- No `swarm_changed` comes from there, so the desktop asks every 5 seconds
+  while there is none.
+- Not covered: a Windows computer (hc runs cmd there, not sh) and swarms left
+  to Node (`ALMA_NODE_SWARMS=1`).
+
 - **Strip** over the composer: a dot per member (working ones breathe), the
   title, who is at work, "Needs you", done/workers.
 - **Overview**: the goal, progress, counts, the plan's threads and tasks,

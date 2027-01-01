@@ -163,6 +163,11 @@ type AttemptRecord struct {
 	CostUSD      float64        `json:"costUsd,omitempty"`
 	StartedAt    string         `json:"startedAt"`
 	FinishedAt   string         `json:"finishedAt"`
+	// Proof says how the check did without the change, in pass/fail mode:
+	// "fails_without", "passes_without" or "unknown" (proof.go).
+	Proof string `json:"proof,omitempty"`
+	// hold is why a passing attempt can't end the run by itself.
+	hold string
 }
 
 // NextIdea is one queued hypothesis/follow-up waiting for the next available track.
@@ -208,6 +213,11 @@ type TrackState struct {
 	CostUSD     float64            `json:"costUsd,omitempty"`
 	Spend       map[string]float64 `json:"spend,omitempty"`
 	CostCounted float64            `json:"costCounted,omitempty"`
+	// StartCommit is what the track's branch began from. ProvingCommit is
+	// the attempt whose change Alma has taken away to run the check without
+	// it; "" but for that moment (proof.go).
+	StartCommit   string `json:"startCommit,omitempty"`
+	ProvingCommit string `json:"provingCommit,omitempty"`
 }
 
 // RunState is persisted to <filesDir>/<boardId>/runs/<cardId>/run.json.
@@ -216,6 +226,7 @@ type RunState struct {
 	BoardID        string     `json:"boardId"`
 	CardID         string     `json:"cardId"`
 	CardTitle      string     `json:"cardTitle"`
+	CardBody       string     `json:"cardBody,omitempty"` // for the reviewer
 	RepoRoot       string     `json:"repoRoot,omitempty"`
 	Status         string     `json:"status"` // "running"|"paused"|"needs_you"|"completed"|"stopped"
 	StatusReason   string     `json:"statusReason,omitempty"`

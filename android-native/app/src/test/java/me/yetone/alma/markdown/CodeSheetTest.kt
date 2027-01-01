@@ -47,6 +47,64 @@ class CodeSheetTest {
         }
     }
 
+    /** Every [n] letters, as a font that isn't the code's might. */
+    private val every = { n: Int -> { from: Int, to: Int -> generateSequence(minOf(from + n, to)) { if (it < to) minOf(it + n, to) else null }.toList().toIntArray() } }
+
+    private fun checkFold(fold: CodeFold, flat: CodePage, columns: Int) {
+        val page = fold.page
+        var line = 0
+        var at = 0
+        for (r in 0 until page.count) {
+            assertEquals(at, page.start(r))
+            val end = page.end(r)
+            val row = page.text.substring(at, end)
+            val plain = page.text.substring(flat.start(line), flat.end(line)).all { it.code < 0x300 }
+            if (plain) assertTrue(row, row.trimEnd().length <= columns)
+            assertEquals(r, page.row(at))
+            val last = end == flat.end(line)
+            assertEquals(last, page.breaks(r))
+            // A word is only cut if it has a row to itself.
+            if (!last && plain && !row.endsWith(" ")) assertEquals(row, -1, row.trimStart().indexOf(' '))
+            at = if (last) end + 1 else end
+            if (last) line++
+        }
+        assertEquals(flat.count, line)
+    }
+
+    @Test fun wrappedRowsFitAndLoseNothing() {
+        val r = Random(5)
+        repeat(300) {
+            val flat = CodePage.of(some(r, r.nextInt(60)))
+            val columns = 4 + r.nextInt(30)
+            checkFold(CodeFold.of(flat, 100, columns, null, every(5)), flat, columns)
+        }
+        val flat = CodePage.of("let name = value + other\n    return veryLongWordThatHasNoRoom\n\nend")
+        val page = CodeFold.of(flat, 100, 12, null, every(5)).page
+        assertEquals(
+            listOf("let name = ", "value + ", "other", "    return ", "veryLongWord", "ThatHasNoRoo", "m", "", "end").joinToString("|"),
+            (0 until page.count).joinToString("|") { page.text.substring(page.start(it), page.end(it)) },
+        )
+    }
+
+    @Test fun codeBeingWrittenIsWrappedAsTheWholeOfIt() {
+        val r = Random(6)
+        repeat(60) {
+            val pages = CodePages()
+            var code = ""
+            var fold: CodeFold? = null
+            repeat(40) {
+                code = if (r.nextInt(20) == 0) some(r, 5) else code + some(r, r.nextInt(5))
+                val flat = pages.of(code)
+                val before = fold
+                val next = CodeFold.of(flat, 100, 9, before, every(5))
+                val whole = CodeFold.of(flat, 100, 9, null, every(5)).page
+                assertEquals((0 until whole.count).map { whole.start(it) to whole.end(it) }, (0 until next.page.count).map { next.page.start(it) to next.page.end(it) })
+                for (i in 0 until next.same) assertEquals(before!!.page.start(i) to before.page.end(i), whole.start(i) to whole.end(i))
+                fold = next
+            }
+        }
+    }
+
     @Test fun aPieceHasTheColoursOfTheWhole() {
         val r = Random(3)
         for (language in listOf("swift", "json", "markdown", "diff", "xml", "bash", "")) repeat(6) {

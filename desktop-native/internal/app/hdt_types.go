@@ -240,6 +240,7 @@ func (a *App) hdtClose(gen uint64, hidden bool) bool {
 	}
 	for k, v := range s.remotes {
 		if v.seen < gen {
+			v.files.stop()
 			v.live.Close()
 			delete(s.remotes, k)
 			continue

@@ -194,7 +194,7 @@ private fun RowScope.AgentRow(snapshot: HerdrSnapshot, pane: HerdrPane, fleet: A
     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                T(snapshot.name(pane), IosFont.body, Theme.Text.primary, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                T(snapshot.name(pane), IosFont.body, Theme.Text.primary, maxLines = 1, modifier = Modifier.weight(1f, fill = false), verbatim = true)
                 if (pane.sleeping) SleepLeaf()
                 pane.effectivePermissionMode?.let { PermissionMark(it) }
             }

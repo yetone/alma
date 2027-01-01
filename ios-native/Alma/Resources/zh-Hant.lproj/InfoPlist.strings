@@ -1,0 +1,7 @@
+/* Why Alma asks for each permission; the English is in project.yml. */
+"NSCameraUsageDescription" = "Alma 使用相機掃描電腦上的配對碼，以及拍攝你加入訊息的照片。";
+"NSPhotoLibraryUsageDescription" = "Alma 會把你選取的照片和影片加入訊息。";
+"NSPhotoLibraryAddUsageDescription" = "Alma 會在你要求時把對話中的圖片存進相簿。";
+"NSMicrophoneUsageDescription" = "Alma 只在你聽寫文字或錄製語音訊息時使用麥克風。";
+"NSSpeechRecognitionUsageDescription" = "Alma 會把你聽寫的內容變成文字，用於訊息或你的電腦。";
+"NSLocalNetworkUsageDescription" = "Alma 透過區域網路直接連接你的電腦，顯示對話和 Agent，並即時接收回覆。";

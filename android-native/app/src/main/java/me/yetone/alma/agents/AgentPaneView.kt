@@ -4866,7 +4866,7 @@ internal fun AttachmentPreview(a: ComposerAttachment) {
             verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
         ) {
             Sym("doc", IosFont.title3, Theme.Text.secondary)
-            T(a.name ?: "File", IosFont.caption2, Theme.Text.primary, maxLines = 2, align = TextAlign.Center, overflow = TextOverflow.MiddleEllipsis)
+            T(a.name ?: L10n.tr("File"), IosFont.caption2, Theme.Text.primary, verbatim = true, maxLines = 2, align = TextAlign.Center, overflow = TextOverflow.MiddleEllipsis)
         }
     }
 }

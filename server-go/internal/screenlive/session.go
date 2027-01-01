@@ -19,14 +19,14 @@ import (
 
 // Session timings (screen-live.ts).
 const (
-	liveShotTimeout    = 10 * time.Second
-	jpegInterval       = 125 * time.Millisecond
-	yieldToAction      = 400 * time.Millisecond
-	windowThumbWidth   = 400
-	windowProbeWidth   = 32
-	errorThrottle      = 2 * time.Second
-	pulseEvery         = time.Second
-	PhoneSilent        = 20 * time.Second
+	liveShotTimeout  = 10 * time.Second
+	jpegInterval     = 125 * time.Millisecond
+	yieldToAction    = 400 * time.Millisecond
+	windowThumbWidth = 400
+	windowProbeWidth = 32
+	errorThrottle    = 2 * time.Second
+	pulseEvery       = time.Second
+	PhoneSilent      = 20 * time.Second
 	// BackgroundPark: a phone in the background this long (the app left
 	// open on the Screen page, then switched away or the screen locked)
 	// has the Mac's screen captured no more until it comes back. An
@@ -34,7 +34,7 @@ const (
 	// taking pictures nobody saw and macOS kept showing the screen as
 	// shared (Discord: JoeyBase). desktop-native's bridge parks its video
 	// capture after as long (slHiddenPark).
-	BackgroundPark = 30 * time.Second
+	BackgroundPark     = 30 * time.Second
 	rtcStatsStale      = 8 * time.Second
 	rtcDisconnectStale = 4 * time.Second
 	rtcConnectStale    = 12 * time.Second
@@ -113,6 +113,8 @@ type Options struct {
 	WindowID  *int64
 	Fit       *Size
 	Ack, Bin  bool
+	// Files: the viewer takes files copied here (clipfiles.go).
+	Files bool
 	// RelockWhenPhoneLeaves reads Settings → Remote Access; nil: locked again.
 	RelockWhenPhoneLeaves func() (bool, error)
 	// IceServers are the TURN servers for the video (nil or none: STUN only).
@@ -134,6 +136,10 @@ type Deps struct {
 	ReadClipboard          func(ctx context.Context) (string, bool)
 	WriteClipboard         func(ctx context.Context, text string) error
 	ClipboardTransient     func() bool
+	// LookClipboard is ReadClipboard with the files copied, and
+	// WriteClipboardFiles puts files there (nil: text only).
+	LookClipboard       func(ctx context.Context, last *string) (text string, files []string, looked, ok bool)
+	WriteClipboardFiles func(ctx context.Context, paths []string) error
 	// ScreenLockSetting is readScreenLockSetting ("off": the Mac never locks itself).
 	ScreenLockSetting func(ctx context.Context) string
 	ReadFile          func(path string) ([]byte, error)
@@ -254,7 +260,9 @@ type Hub struct {
 	macChromeRestore *timer
 	nextID           int
 	sessions         map[int]*Session
-	events           []diagEvent
+	// clipOffers are the files each socket was offered last, by id.
+	clipOffers map[int]map[string]string
+	events     []diagEvent
 	// The Mac's cursor shape, read for the sockets in mouse mode.
 	shapeWatchers map[int]func(*jsonx.Object)
 	shape         *jsonx.Object
@@ -504,6 +512,8 @@ type Session struct {
 	// The clipboard.
 	clipReading bool
 	lastClip    *string
+	// lastClipFiles: the files last seen on, or put on, the clipboard.
+	lastClipFiles string
 	// The keyboard focus.
 	focusChecking  bool
 	lastFocus      *focusState
@@ -795,6 +805,9 @@ func (s *Session) sendStatusLocked(extra func(o *jsonx.Object)) {
 	}
 	if s.displayModesAvailable() {
 		o.Set("displayModes", true)
+	}
+	if s.d.WriteClipboardFiles != nil {
+		o.Set("clipboardFiles", true)
 	}
 	if win != nil {
 		w := obj("id", *s.windowID, "app", win.App, "title", win.Title)

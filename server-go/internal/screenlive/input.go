@@ -546,6 +546,8 @@ func (s *Session) handleInputLocked(msg *jsonx.Object) {
 		s.closeWindowLocked(wid)
 	case "clipboard":
 		s.acceptClipboardLocked(msg)
+	case "clipboard_files":
+		s.acceptClipFilesLocked(msg)
 	case "unlock":
 		if p, ok := msg.Val("password").(string); ok && p != "" {
 			s.unlockLocked(p)

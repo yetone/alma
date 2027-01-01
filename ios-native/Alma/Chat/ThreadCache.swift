@@ -16,9 +16,9 @@ struct ThreadCache: Sendable {
     /// Conversations kept; the least recently written go first.
     static let threadLimit = 40
 
-    /// One folder per paired Mac.
+    /// One folder per paired Mac; the demo keeps nothing.
     init?(pairing: String?) {
-        guard let pairing, let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        guard let pairing, pairing != DemoMode.pairingId, let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
         dir = base.appendingPathComponent("threads", isDirectory: true).appendingPathComponent(Self.safe(pairing), isDirectory: true)
     }
 

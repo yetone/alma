@@ -9,8 +9,9 @@ import (
 )
 
 // X: Xezn_w — a gateway with no embedding model left memory silently off.
-// The server's reason now reaches the app: a toast that opens Settings →
-// Memory, once, and a panel there until a search runs again.
+// The server's reason reaches Settings → Memory, whose panel stays until a
+// search runs again. Nothing pops up for it: memory works by words then, and
+// a new user got an error card over their first chat (postmortem 865).
 func TestMemoryNoticeNoEmbeddingModel(t *testing.T) {
 	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
 	a := New()
@@ -24,30 +25,14 @@ func TestMemoryNoticeNoEmbeddingModel(t *testing.T) {
 	}
 
 	// Another thread's turn still counts: the setup is the app's.
-	progress("other", `{"stage":"ready","message":"No embedding model","retrievedMemories":[],"noEmbeddingModel":true}`)
-	if len(a.toasts) != 1 {
-		t.Fatalf("toasts %d, want 1", len(a.toasts))
-	}
-	it := a.toasts[0]
-	if it.kind != toastError || it.title != "Memory has no embedding model" || it.action == "" || it.onAction == nil {
-		t.Fatalf("toast %v %q %q %q", it.kind, it.title, it.desc, it.action)
-	}
-	if title, _ := a.memNoticeText(); title != "Memory has no embedding model" {
-		t.Fatalf("settings panel %q", title)
-	}
-	// Every later turn says the same; the hint is not repeated.
-	progress("t1", `{"stage":"ready","message":"No embedding model","retrievedMemories":[],"noEmbeddingModel":true}`)
-	if len(a.toasts) != 1 {
-		t.Fatalf("hint toasted again: %d", len(a.toasts))
-	}
-	// Nor in the next run of the app.
-	b := New()
-	b.memRetrievalNotice(json.RawMessage(`{"stage":"ready","noEmbeddingModel":true}`))
-	if len(b.toasts) != 0 {
-		t.Fatal("hint toasted again after a restart")
-	}
-	if title, _ := b.memNoticeText(); title == "" {
-		t.Fatal("settings panel missing after a restart")
+	for _, thread := range []string{"other", "t1"} {
+		progress(thread, `{"stage":"ready","message":"No embedding model","retrievedMemories":[],"noEmbeddingModel":true}`)
+		if len(a.toasts) != 0 {
+			t.Fatalf("toasted %q", a.toasts[0].title)
+		}
+		if title, detail := a.memNoticeText(); title != "Memory has no embedding model" || detail == "" {
+			t.Fatalf("settings panel %q %q", title, detail)
+		}
 	}
 
 	// Searching and the stages before ready leave it alone; a ready search clears it.

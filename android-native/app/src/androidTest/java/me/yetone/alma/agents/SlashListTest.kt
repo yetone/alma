@@ -87,7 +87,7 @@ class SlashListTest {
     @Test fun theChatsMenuToo() {
         val typed = mutableStateOf("")
         val skills = all.map { SkillInfo(it.name, it.name, it.description, true) }
-        rule.setContent { Box(Modifier.fillMaxSize()) { SlashMenu(typed.value, skills, emptyList(), emptyList(), emptySet(), true, false, {}, {}, {}, {}, {}) } }
+        rule.setContent { Box(Modifier.fillMaxSize()) { SlashMenu(typed.value, skills, emptyList(), emptyList(), emptySet(), true, false, onSkill = {}, onPrompt = {}, onPlugin = {}, onCompact = {}, onNew = {}) } }
         assertTrue("made ${rows()}", rows() in 5..14)
         rule.onNodeWithText("/compact", useUnmergedTree = true).assertIsDisplayed()
         typed.value = "ze"

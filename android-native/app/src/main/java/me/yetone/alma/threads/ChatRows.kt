@@ -126,7 +126,7 @@ private fun ChatLineText(line: ChatLine.Chat, waiting: ThreadWaitingKind?, clock
             if (pending == true || pending == null && t.isFavorited) {
                 Sym(if (pending == null) "star.fill" else "star", 10.5.dp, Theme.Text.tertiary, contentDescription = "Favorite")
             }
-            T(t.displayTitle, if (waiting != null || line.unread) rowTitle.semibold else rowTitle, Theme.Text.primary, maxLines = 1)
+            T(t.displayTitle, if (waiting != null || line.unread) rowTitle.semibold else rowTitle, Theme.Text.primary, maxLines = 1, verbatim = true)
         }
         fold()
         when {

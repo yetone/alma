@@ -20,7 +20,7 @@ import (
 // done dot) while it is hovered; a working or waiting row keeps its status,
 // as Alma's running thread keeps its spinner.
 func (a *App) hdsRowActsShown(sel hdsSel, cv herdr.Conversation, hov, inSplit bool, acc string) bool {
-	if !hov || inSplit || a.hds.drag != nil || sel.Host == nil || cv.Pane.ID == "" || a.hds.deleting[cv.Pane.ID] ||
+	if !hov || inSplit || a.hds.pick.on || a.hds.drag != nil || sel.Host == nil || cv.Pane.ID == "" || a.hds.deleting[cv.Pane.ID] ||
 		!sel.State.CanArchive && !hdsRowSettles(sel, cv) {
 		return false
 	}

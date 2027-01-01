@@ -48,14 +48,20 @@ func (a *App) ibxShortcuts(c *ui.Context) {
 	case once(ui.KeyE):
 		a.ibxDone()
 	case once(ui.KeyU):
-		a.ibxKeep(s.sel)
+		if s.cur.Group == ibxPast {
+			a.ibxPutBack(s.cur)
+		} else {
+			a.ibxKeep(s.sel)
+		}
 	case once(ui.KeyH):
-		if s.sel != "" && !s.elsewhere && s.cur.Later == 0 {
+		if s.sel != "" && !s.elsewhere && s.cur.Later == 0 && s.cur.Group != ibxPast && !a.ibxAway(s.cur.Host) {
 			s.later = true
 		}
 	case once(ui.KeyEnter):
 		if s.elsewhere {
 			a.ibxAdvance()
+		} else if pr := a.ibxPR(); pr != nil && a.ibxAsk() == nil {
+			openExternalWeb(pr.URL)
 		} else {
 			a.ibxSubmit()
 		}
@@ -86,7 +92,7 @@ func (a *App) ibxEscape() bool {
 func (a *App) ibxDigit(n int) {
 	s := &a.ibx
 	k := a.ibxAsk()
-	if k == nil || k.Ask == nil || k.ReadOnly || s.elsewhere || len(k.Ask.Questions) == 0 {
+	if k == nil || k.Ask == nil || k.ReadOnly || s.elsewhere || a.ibxAway(k.Host) || len(k.Ask.Questions) == 0 {
 		return
 	}
 	st := a.ibxDraft(k)

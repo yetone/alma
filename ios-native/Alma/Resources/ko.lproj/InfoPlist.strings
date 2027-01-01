@@ -1,0 +1,7 @@
+/* Why Alma asks for each permission; the English is in project.yml. */
+"NSCameraUsageDescription" = "Alma는 컴퓨터의 페어링 코드를 스캔하고 메시지에 넣을 사진을 찍을 때 카메라를 사용해요.";
+"NSPhotoLibraryUsageDescription" = "Alma는 선택한 사진과 동영상을 메시지에 추가해요.";
+"NSPhotoLibraryAddUsageDescription" = "Alma는 요청할 때 대화 속 이미지를 사진 앱에 저장해요.";
+"NSMicrophoneUsageDescription" = "Alma는 받아쓰기를 하거나 음성 메시지를 녹음하는 동안에만 마이크를 사용해요.";
+"NSSpeechRecognitionUsageDescription" = "Alma는 받아쓴 내용을 메시지나 컴퓨터에 넣을 텍스트로 바꿔요.";
+"NSLocalNetworkUsageDescription" = "Alma는 로컬 네트워크로 컴퓨터에 직접 연결해 대화와 에이전트를 보여 주고 답변을 실시간으로 받아요.";

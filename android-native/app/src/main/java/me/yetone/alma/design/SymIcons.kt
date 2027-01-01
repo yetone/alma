@@ -76,6 +76,8 @@ internal object SymIcons {
     /** SF `folder`: a tab, a body and the inner flap line (Lucide's has no flap); traced from iOS, 16×13pt at 15pt. */
     /** SF `tray`: an in-tray, sloped sides over a box, a notch in its lip. */
     val Tray: ImageVector by lazy { icon("tray") { s("M2.85 12L6.0 6.4Q6.5 5.45 7.6 5.45L16.4 5.45Q17.5 5.45 18.0 6.4L21.15 12L21.15 16.2A2.35 2.35 0 0 1 18.8 18.55L5.2 18.55A2.35 2.35 0 0 1 2.85 16.2ZM2.85 12L8.6 12Q9.2 12 9.4 12.6A2.7 2.7 0 0 0 14.6 12.6Q14.8 12 15.4 12L21.15 12") } }
+    /** SF `cup.and.saucer`: a round-bottomed cup, its ear, the saucer's line. */
+    val CupAndSaucer: ImageVector by lazy { icon("cup.and.saucer") { s("M4.5 5L16.5 5L16.5 11.5A5 5 0 0 1 11.5 16.5L9.5 16.5A5 5 0 0 1 4.5 11.5ZM16.5 7L18 7A2.5 2.5 0 0 1 18 12L16.5 12M3 20L18 20") } }
     val Folder: ImageVector by lazy { icon("folder") { s("M3.19 15.93L3.19 6.76A1.78 1.78 0 0 1 4.98 4.98L8.07 4.98Q8.79 4.98 9.26 5.57L10.1 6.47L18.66 6.47A2.14 2.14 0 0 1 20.81 8.61L20.81 15.93A2.86 2.86 0 0 1 17.95 18.78L6.05 18.78A2.86 2.86 0 0 1 3.19 15.93ZM5.46 9.14L18.66 9.14") } }
     val FolderFill: ImageVector by lazy { icon("FolderFill") { f("M20.03 20.774L20.464 20.735L21.034 20.575L21.476 20.35L21.825 20.09L22.129 19.779L22.458 19.287L22.629 18.886L22.745 18.404L22.775 18L22.768 7.813L22.691 7.323L22.486 6.768L22.262 6.394L21.94 6.017L21.606 5.738L21.09 5.448L20.677 5.309L20.248 5.237L12.111 5.225L11.722 5.171L11.464 5.058L11.173 4.822L10.142 3.326L9.706 2.869L9.363 2.624L9.126 2.496L8.733 2.344L8.321 2.253L7.93 2.225L4 2.225L3.596 2.255L3.172 2.352L2.768 2.514L2.394 2.738L2.017 3.06L1.738 3.394L1.448 3.91L1.309 4.323L1.232 4.813L1.225 18L1.295 18.618L1.448 19.09L1.738 19.606L2.06 19.983L2.524 20.35L2.91 20.552L3.382 20.705L3.813 20.768Z") } }
     /** SF `folder.badge.plus`: the folder, its top-right corner given to a
@@ -342,6 +344,7 @@ internal object SymIcons {
     val GitBranch: ImageVector by lazy { icon("git-branch") { s("M6 3v12M15 6a3 3 0 1 0 6 0a3 3 0 1 0-6 0M3 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0M18 9a9 9 0 0 1-9 9") } }
     val Pin: ImageVector by lazy { icon("pin") { s("M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z") } }
     val PinOff: ImageVector by lazy { icon("pin-off") { s("M12 17v5M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89M2 2l20 20M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11") } }
+    val RectangleSplit3: ImageVector by lazy { icon("rectangle-split-3") { s("M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM8.67 5v14M15.33 5v14") } }
     val GitPullRequest: ImageVector by lazy { icon("git-pull-request") { s("M15 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0M3 6a3 3 0 1 0 6 0a3 3 0 1 0-6 0M13 6h3a2 2 0 0 1 2 2v7M6 9v12") } }
     val GitMerge: ImageVector by lazy { icon("git-merge") { s("M15 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0M3 6a3 3 0 1 0 6 0a3 3 0 1 0-6 0M6 21V9a9 9 0 0 0 9 9") } }
     val Gauge: ImageVector by lazy { icon("gauge") { s("M12 14l4-4M3.34 19a10 10 0 1 1 17.32 0") } }

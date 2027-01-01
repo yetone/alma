@@ -71,6 +71,11 @@ extension AlmaAPI {
         let r = try check(await backend.put("/api/settings", json: .object(["general": .object(["unreadOpens": .string(inbox ? "inbox" : "chat")])])))
         return AppSettings(r.json)
     }
+
+    func setInboxReminder(_ at: String) async throws -> AppSettings {
+        let r = try check(await backend.put("/api/settings", json: .object(["general": .object(["inboxReminder": .string(at)])])))
+        return AppSettings(r.json)
+    }
 }
 
 struct FeaturesSettings: View {

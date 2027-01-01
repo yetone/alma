@@ -1,6 +1,6 @@
 // One file from the workspace. Text gets line numbers and highlighting,
 // Markdown renders like a message and HTML renders as a page (source one
-// tap away for both), images open into
+// tap away for both), images zoom where they are and open into
 // the same lightbox as chat images, documents render from their bytes (PDF
 // in place; Office and iWork in the app that opens them). Reloads itself
 // when the Mac reports the file changed.
@@ -43,7 +43,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -69,7 +68,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -110,7 +108,6 @@ import me.yetone.alma.design.Spinner
 import me.yetone.alma.design.Sys
 import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
-import me.yetone.alma.design.pressable
 import me.yetone.alma.markdown.Highlighter
 import me.yetone.alma.markdown.MarkdownDocument
 import me.yetone.alma.markdown.expandTabs
@@ -122,7 +119,6 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlinx.coroutines.flow.first
 import me.yetone.alma.support.ImageCache
-import me.yetone.alma.support.PlayingImage
 import me.yetone.alma.support.movingPicture
 
 @Composable
@@ -371,21 +367,6 @@ internal class PictureFile {
     suspend fun fill(file: File) {
         val box = room
         ImageCache.page("", null, box.width, box.height, have = shown, file = file)?.let { shown = it }
-    }
-}
-
-@Composable
-internal fun PicturePage(picture: PictureFile, img: Bitmap, name: String, file: File?, onOpen: () -> Unit) {
-    LaunchedEffect(picture.room, file) { if (file != null) picture.fill(file) }
-    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        PlayingImage(
-            img, picture.moving, name,
-            modifier = Modifier
-                .sizeIn(maxWidth = maxWidth - Theme.Spacing.gutter * 2, maxHeight = maxHeight - 32.dp)
-                .aspectRatio(img.width.toFloat() / max(1, img.height))
-                .clip(RoundedCornerShape(12.dp))
-                .pressable(onClick = onOpen),
-        )
     }
 }
 

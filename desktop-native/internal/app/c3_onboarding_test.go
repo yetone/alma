@@ -3,6 +3,7 @@ package app
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -58,8 +59,31 @@ func TestC3OnboardingEndsAtTheHome(t *testing.T) {
 	}
 }
 
+// The home a new user lands on is there within a second and a half, as on
+// any launch: its page and composer used to fade in last, up to 4.8s after
+// Start Now, over an empty right side (postmortem 865).
+func TestC3OnboardingHomeShowsSoon(t *testing.T) {
+	noPermRequest(t)
+	a := c3OnbSetup(t, map[string]any{})
+	a.cvShowOnboarding()
+	tt := ui.NewTester(func(c *ui.Context) {
+		a.cgRevealFade(c, ui.Box(c).Size(10, 10), cgRevContent)
+		a.cgRevealFade(c, ui.Box(c).Size(10, 10), cgRevInput)
+	}, 100, 100)
+	tt.Advance(time.Second)
+	if !a.cgReveal().hidden {
+		t.Fatal("the home shows under the intro")
+	}
+	a.cvOnbComplete()
+	tt.Frame()
+	tt.Advance(1500 * time.Millisecond)
+	if a.cgReveal().hidden {
+		t.Fatal("the home is still fading in 1.5s after Start Now")
+	}
+}
+
 // A returning user who never saw the old permissions page does not get
-// one now either: straight to the fast reveal.
+// one now either: straight to the reveal.
 func TestC3OnboardingReturningUser(t *testing.T) {
 	noPermRequest(t)
 	a := c3OnbSetup(t, map[string]any{"dismissed": true})
@@ -67,7 +91,7 @@ func TestC3OnboardingReturningUser(t *testing.T) {
 	if a.cvApp().onb.visible {
 		t.Fatal("cinematic replayed for a returning user")
 	}
-	if r := a.cgReveal(); !c3Launched() || !r.pending || !r.fast {
+	if r := a.cgReveal(); !c3Launched() || !r.pending {
 		t.Fatalf("launched %v, reveal %+v", c3Launched(), *r)
 	}
 }

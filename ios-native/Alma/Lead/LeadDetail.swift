@@ -141,6 +141,12 @@ extension LeadAsk.Option {
         case .allowOnce where label == "Allow": String(localized: "Allow")
         case .allowAlways: String(localized: "Allow in Chat")
         case .deny where label == "Deny": String(localized: "Deny")
+        case .raise: String(localized: "legion.option.raise", defaultValue: "Raise the budget")
+        case .end: String(localized: "legion.option.end", defaultValue: "End it")
+        case .onceMore: String(localized: "legion.option.onceMore", defaultValue: "Once more")
+        case .withdraw: String(localized: "legion.option.withdraw", defaultValue: "Withdraw")
+        case .resume: String(localized: "Resume")
+        case .stop: String(localized: "Stop")
         default: recommended ? String(label.dropLast(Self.mark.count)).trimmingCharacters(in: .whitespaces) : label
         }
     }
@@ -342,17 +348,20 @@ struct LeadAskCard: View {
     /// What the button that sends says, where a tap on an option only picks
     /// it (the inbox: the next card comes up as this one goes).
     let sendTitle: String?
+    /// The name of what asks, when it is on the page already.
+    let known: String
     /// Told of each change, to keep what was picked and written.
     let kept: ((LeadAskDraft) -> Void)?
     let send: ([LeadAskAnswer], Int) -> Void
     @State private var draft: LeadAskDraft
     @FocusState private var focused: Int?
 
-    init(ask: LeadAsk, sending: Int?, draft: LeadAskDraft? = nil, sendTitle: String? = nil,
+    init(ask: LeadAsk, sending: Int?, draft: LeadAskDraft? = nil, sendTitle: String? = nil, known: String = "",
          kept: ((LeadAskDraft) -> Void)? = nil, send: @escaping ([LeadAskAnswer], Int) -> Void) {
         self.ask = ask
         self.sending = sending
         self.sendTitle = sendTitle
+        self.known = known
         self.kept = kept
         self.send = send
         _draft = State(initialValue: draft ?? LeadAskDraft(ask))
@@ -366,12 +375,13 @@ struct LeadAskCard: View {
     private var plain: Bool { sendTitle != nil }
     private var row: RoundedRectangle { RoundedRectangle(cornerRadius: plain ? 12 : 14, style: .continuous) }
     private var card: RoundedRectangle { RoundedRectangle(cornerRadius: plain ? 24 : 16, style: .continuous) }
+    private var title: String { ask.title == known ? "" : ask.title }
     /// Words line up with the options' numbers.
     private var inset: CGFloat { plain ? 10 : 0 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if !ask.title.isEmpty {
+            if !title.isEmpty {
                 HStack(spacing: 6) {
                     if ask.source == .approval {
                         if !plain {
@@ -422,7 +432,7 @@ struct LeadAskCard: View {
         return VStack(alignment: .leading, spacing: plain ? 2 : 6) {
             if !q.text.isEmpty {
                 Text(q.text)
-                    .font(.subheadline.weight(plain && ask.title.isEmpty ? .semibold : .medium))
+                    .font(.subheadline.weight(plain && title.isEmpty ? .semibold : .medium))
                     .foregroundStyle(Theme.Text.primary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, inset)

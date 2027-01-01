@@ -69,6 +69,10 @@ type Deps struct {
 	// LiveTurn: a turn of this server is streaming the thread's reply, and
 	// saves that reply itself. nil: none ever is.
 	LiveTurn func(threadID string) bool
+	// Say adds a message of the agent's to the end of the thread, for what it
+	// says between turns; false when the thread can't take it now. nil: such
+	// words are dropped.
+	Say func(threadID, text string) bool
 }
 
 // Host is the server's ACP host; one per server.
@@ -381,6 +385,7 @@ func (h *Host) session(threadID, providerID string, c nodebridge.TurnACPConfig, 
 		OnCompaction:         h.onCompaction,
 		OnContextUsage:       h.onContextUsage,
 		OnToolResult:         h.onToolResult,
+		OnAside:              h.d.Say,
 		RequestApproval:      h.requestApproval,
 		RequestUserQuestion:  h.requestQuestion,
 		RecordReportedWindow: h.recordWindow,

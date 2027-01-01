@@ -1551,7 +1551,8 @@
             "autoResumeUsageLimit": "Resume after usage limits",
             "unreadOpens": "Clicking an unread message",
             "unreadOpensChat": "Opens the chat",
-            "unreadOpensInbox": "Shows it in the inbox"
+            "unreadOpensInbox": "Shows it in the inbox",
+            "inboxReminder": "Daily inbox reminder"
         },
         "toolModel": {
             "title": "Tool model",
@@ -3849,6 +3850,15 @@
             "newBot": "New bot",
             "fromTemplate": "From a template",
             "roleFile": "Role file",
+            "roleSearch": "Search, or paste a GitHub link…",
+            "roleImport": "Import {{from}}",
+            "roleUpdate": "Update {{from}}",
+            "roleRemove": "Remove {{from}}",
+            "roleNone": "Paste a GitHub link to import role files",
+            "roleErrMissing": "GitHub has no public repository or branch at this link",
+            "roleErrMany": "Too many role files at once. Link to one of the folders instead.",
+            "roleErrEmpty": "No role files behind this link",
+            "roleErrNet": "GitHub can’t be reached",
             "change": "Change",
             "personality": "Personality",
             "chooseAnother": "Choose another…",
@@ -6828,8 +6838,8 @@
         },
         "onboard": {
             "title": "Set up coding agents",
-            "idleDetail": "Alma installs Herdr Core and a coding agent for you. It takes a minute or two.",
-            "start": "Set up",
+            "idleDetail": "Agents run in Herdr Core, so they keep going when you close Alma.",
+            "start": "Install",
             "stoppedDetail": "Start it to see and run your coding agents here.",
             "working": "Setting things up…",
             "workingDetail": "This takes a minute or two. You can keep using Alma.",
@@ -7012,7 +7022,16 @@
             "disconnected": "Disconnected",
             "connect": "Connect",
             "fullScreen": "Full Screen",
-            "exitFullScreen": "Exit Full Screen"
+            "exitFullScreen": "Exit Full Screen",
+            "filesCount": "{{count}} files",
+            "filesUpdate": "Update Alma on that computer to copy files.",
+            "filesReady": "Ready to paste there: {{name}}",
+            "filesHere": "Ready to paste here: {{name}}",
+            "filesFolders": "Folders can't be copied between computers. Zip them first.",
+            "filesFailed": "The files couldn't be copied. Check the connection and try again.",
+            "filesSending": "Sending {{name}} · {{percent}}",
+            "filesGetting": "Getting {{name}} · {{percent}}",
+            "filesOffer": "Get {{name}} ({{size}})"
         },
         "simulator": {
             "title": "Simulator",
@@ -7173,11 +7192,14 @@
             "loadFailed": "Couldn't load the image."
         },
         "stop": {
-            "failed": "Couldn’t stop it: {{error}}"
+            "failed": "Couldn’t stop it: {{error}}",
+            "doneCount": "Stopped {{count}} agents"
         },
         "delete": {
             "title": "Delete {{name}}?",
             "description": "The agent quits and the chat leaves Alma, its archive and past sessions included.",
+            "titleMany": "Delete {{count}} chats?",
+            "descriptionMany": "The agents quit and the chats leave Alma, its archive and past sessions included.",
             "sessionRecord": "Also delete {{agent}}'s session",
             "action": "Delete",
             "failed": "Couldn't delete it: {{error}}"
@@ -8328,6 +8350,34 @@
         "openShareSettings": "Share settings"
     },
     "qq2006": {
+        "sfxCall": "Call",
+        "sfxGlobal": "Broadcast",
+        "sfxNudge": "Nudge",
+        "preset": "When agents finish",
+        "presetClassic": "Beep",
+        "presetKnock": "Knock",
+        "presetQuiet": "Silent",
+        "hornTip": "Go to the next friend waiting for you",
+        "newChat": "New chat",
+        "show": "QQ Show",
+        "showTip": "Another look for this friend",
+        "showNone": "Open a friend's chat first, then pick a look",
+        "tabClose": "Close tab",
+        "toolFiles": "Shared files",
+        "toolChanges": "Changes",
+        "toolSplitR": "Another chat beside this one",
+        "toolSplitD": "Another chat below this one",
+        "toolMore": "More tools",
+        "statusWaiting": "{{count}} waiting for your reply!",
+        "statusGroup": "Group: {{name}}",
+        "statusPlace": "Group: {{name}}  ·  Folder: {{path}}",
+        "groupWaiting": "Waiting for you",
+        "groupTyping": "Typing",
+        "groupFriends": "My friends (Agents)",
+        "newsCount": "[{{count}} new]",
+        "tagWaiting": "[Your turn!]",
+        "tagNew": "[New message!]",
+        "tagTyping": "[Typing…]",
         "tagline": "Ready to code today?",
         "groupPrefix": "Group: {{name}}",
         "online": "Online",
@@ -8371,7 +8421,7 @@
         "switchSkin": "Skin",
         "sfxMsg": "Beep",
         "sfxKnock": "Knock",
-        "sfxCough": "Alert"
+        "sfxCough": "Cough"
     },
     "lightbox": {
         "hintSingle": "Scroll to zoom · Esc to close",
@@ -8383,28 +8433,46 @@
         "review": "To read",
         "older": "Earlier",
         "later": "Later",
+        "read": "Read",
         "allRead": "Mark all read",
         "empty": "Nothing waits for you",
-        "none": "Inbox is empty",
+        "none": "Congrats, you're all done",
+        "tea": "Time for a cup of tea",
         "about": {
             "approval": "Asks for permission",
             "question": "Asks you something",
-            "failed": "Stopped with an error"
+            "failed": "Stopped with an error",
+            "card": "Waits for you to accept it"
         },
         "openChat": "Open chat",
         "done": "Done",
         "keepUnread": "Keep unread",
+        "putBack": "Put back in Inbox",
         "undo": {
             "read": "“{{title}}” read",
             "readCount_one": "{{count}} read",
-            "readCount_other": "{{count}} read"
+            "readCount_other": "{{count}} read",
+            "away": "“{{title}}” put away"
         },
         "silent": "It finished without saying anything.",
         "elsewhere": "No longer in the inbox",
+        "away": "{{name}} can't be reached. You can answer once it's back.",
         "blind": "This one can only be answered in its chat.",
         "tooLate": "That turn is over, so this can no longer be answered.",
         "expired": "That turn is over. Your answer goes out as a new message.",
         "noAnswer": "Don't answer",
-        "send": "Send"
+        "send": "Send",
+        "keepInReview": "Keep in review",
+        "sendBack": "Send back: what's still missing?",
+        "openCard": "Open card",
+        "pr": {
+            "fail": "Checks failed",
+            "conflict": "Has conflicts",
+            "changes": "Changes requested",
+            "review": "Waits for review",
+            "merge": "Ready to merge"
+        },
+        "waiting": "{{count}} waiting for you",
+        "toRead": "{{count}} to read"
     }
 }

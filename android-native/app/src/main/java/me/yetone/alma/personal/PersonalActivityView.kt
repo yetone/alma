@@ -210,7 +210,7 @@ fun PersonalActivitySection(app: AppModel, model: PersonalActivityModel) {
                             verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                T(run.title, sysFont(15, FontWeight.Medium), Theme.Personal.ink, Modifier.weight(1f), maxLines = 1)
+                                T(run.title, sysFont(15, FontWeight.Medium), Theme.Personal.ink, Modifier.weight(1f), maxLines = 1, verbatim = true)
                                 T(
                                     run.statusLabel, sysFont(13),
                                     when (run.status) {

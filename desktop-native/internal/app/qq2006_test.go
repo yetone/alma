@@ -13,6 +13,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 func TestQQ2006ThemeRegistrationAndPalette(t *testing.T) {
@@ -67,7 +68,7 @@ func TestQQ2006ThemeRegistrationAndPalette(t *testing.T) {
 	if pal.Primary != ui.Hex("#1560bd") || pal.ChatUserBg != ui.Hex("#e8f7e4") {
 		t.Fatalf("unexpected primary/chatUserBg: %v / %v", pal.Primary, pal.ChatUserBg)
 	}
-	if !th.SquareCorners || th.Radius != 0 || th.Font != gwmTahoma {
+	if !th.SquareCorners || th.Radius != 0 || th.Font != theme.FontPixel {
 		t.Fatalf("unexpected ui.Theme: SquareCorners=%v Radius=%v Font=%q", th.SquareCorners, th.Radius, th.Font)
 	}
 
@@ -86,9 +87,12 @@ func TestQQ2006ThemeRegistrationAndPalette(t *testing.T) {
 }
 
 func TestQQ2006SynthesizedSoundsAndMute(t *testing.T) {
-	for _, name := range []string{"msg", "cough", "knock", "folder", "nudge"} {
-		pcm := qq2006SynthesizePCM(name)
-		if len(pcm) < 200 {
+	if qq2006Synthesize("nudge") != nil {
+		t.Fatal("a name that is no sound made one")
+	}
+	for _, name := range qq2006SoundNames {
+		pcm := qq2006Synthesize(name)
+		if len(pcm) < qq2006SampleRate/5 {
 			t.Fatalf("sound %q too short: %d samples", name, len(pcm))
 		}
 		var peak float64

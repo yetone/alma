@@ -1793,6 +1793,8 @@ Usage:
   alma legion init|status|deploy|debrief   Legion: a standing roster of agents with ranks, squads per project; deploy one on a task. See: alma legion help
   alma swarm add <name> --brief B      Swarm (inside a herdr chat): add a worker agent in its own chat; the first add makes you the coordinator. See: alma swarm help
   alma swarm post|read|wait|status     Talk on the swarm's board (@name wakes a member), read it, wait for a post, list members
+  alma inbox [--json]                  Inbox: what waits for the user in every chat, to decide and to read (read-only)
+  alma inbox show <key> [--json]       One of them in full: the question with its choices, the reply
   alma board [--json]                  Boards: cards for coding agents, bots, rooms and Legion squads (counts per column)
   alma board new <name> [--workspace W|--cwd D] [--agent A] [--model M] [--squad ID] [--parallel N] [--follow] [--worktrees] [--project] [--issues] [--issue-label L] [--sync-project P] [--json]   A new board; it runs its To-do cards by itself, N at a time (default 5, 0 = only by hand); --model: the model its chats' agent starts on; --worktrees: each card in a git worktree and branch of its own; --project: kept in the project's .alma/boards.json too, to share through git; --issues: its folder's GitHub/Gitea issues (only those labelled L) come in as cards
   alma board show <board> [--json]     Its cards by column: To do, In progress, Review, Done (a card id: that card)
@@ -8816,6 +8818,103 @@ Without --squad: the squad of the project this folder is in.`;
         }
         console.error(usage);
         process.exit(1);
+    }
+
+    // What waits for the user, for an agent to read out. It only reads: what is
+    // asked there is the user's to answer, in Alma (docs/inbox.md).
+    if (cmd === 'inbox') {
+        const usage =
+            'Usage: alma inbox [--json]              What waits for the user, in every chat: what to decide, what to read\n' +
+            "       alma inbox show <key> [--json]   One of them in full: the question and its choices, the user's last words, the reply\n\n" +
+            'It only reads. The user answers in Alma: the Inbox tab, or the chat itself.';
+        const json = args.includes('--json');
+        const words = args.slice(1).filter(w => w !== '--json');
+        const sub = words.shift();
+        if (sub === 'help' || sub === '--help' || sub === '-h') return console.log(usage);
+        if ((sub && sub !== 'list' && sub !== 'show') || (sub === 'show' ? words.length !== 1 : words.length > 0)) {
+            console.error(usage);
+            process.exit(1);
+        }
+        const inbox = await api('GET', '/api/inbox', undefined, 'An older Alma has no inbox: update it.');
+        const items = Array.isArray(inbox?.items) ? inbox.items : null;
+        if (!items) {
+            console.error('Error: this Alma has no inbox yet: update it.');
+            process.exit(1);
+        }
+        const now = Date.now();
+        const ago = at => {
+            const m = Math.max(0, Math.round((now - at) / 60000));
+            return m < 60 ? `${m}m` : m < 48 * 60 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
+        };
+        const needs = { fail: 'its checks failed', conflict: 'it conflicts', changes: 'changes were asked for', review: 'it waits for a review', merge: 'it can be merged' };
+        const kinds = {
+            question: 'asks',
+            approval: 'wants permission',
+            screen: 'stopped at a choice',
+            expired: 'asked, and its turn is over',
+            legion: 'its operation asks',
+            run: "its card's run stopped",
+            reply: 'replied',
+            failed: 'failed',
+            card: 'a card to accept',
+            pr: 'a pull request',
+        };
+        const prLine = pr => `Pull request #${pr.number}: ${needs[pr.need] ?? 'open'}  ${pr.url}`;
+        const cardLine = c => `Card "${c.title}" on the board ${c.board}`;
+        const where = i => [i.project, i.agent].filter(Boolean).join(', ');
+        const head = i => `${i.title || i.key}${where(i) ? ` (${where(i)})` : ''}: ${kinds[i.kind] ?? (i.group === 'decide' ? 'asks' : 'to read')}, ${ago(i.at)}`;
+
+        if (sub === 'show') {
+            const item = items.find(i => i.key === words[0]) ?? items.find(i => i.key.slice(i.key.indexOf(':') + 1) === words[0]);
+            if (!item) {
+                console.error(`Error: nothing in the inbox is "${words[0]}". alma inbox lists what is, with its key.`);
+                process.exit(1);
+            }
+            const full = await api('GET', `/api/inbox/item?key=${encodeURIComponent(item.key)}`);
+            if (json) return console.log(JSON.stringify({ ...item, ...full }, null, 2));
+            console.log(`[${item.key}] ${head(item)}`);
+            for (const a of item.asks ?? []) {
+                console.log(`\n${a.from?.length ? `${a.from.join(' › ')} asks` : 'Asks'}, ${ago(a.at)}${a.expired ? ' (its turn is over; an answer starts a new one)' : ''}:`);
+                if (!a.ask) {
+                    console.log('  (its screen could not be read)');
+                    continue;
+                }
+                for (const t of [a.ask.title, a.ask.detail, a.ask.code]) if (t) console.log(`  ${t.replaceAll('\n', '\n  ')}`);
+                for (const q of a.ask.questions ?? []) {
+                    if (q.question && q.question !== a.ask.title) console.log(`  ${q.question}${q.multi ? ' (several may be chosen)' : ''}`);
+                    (q.options ?? []).forEach((o, n) => console.log(`    ${n + 1}. ${o.label}${o.description ? `: ${o.description}` : ''}`));
+                }
+            }
+            if (item.card) console.log(`\n${cardLine(item.card)}`);
+            const pr = full.pr ?? item.pr;
+            if (item.pr) console.log(`\n${prLine(item.pr)}`);
+            else if (pr?.url) console.log(`\nPull request #${pr.number}  ${pr.url}`);
+            if (full.you) console.log(`\nThe user said:\n  ${full.you.replaceAll('\n', '\n  ')}`);
+            if (full.says) console.log(`\n${item.key.startsWith('card:') ? 'The card says' : 'The reply'}:\n  ${full.says.replaceAll('\n', '\n  ')}`);
+            return;
+        }
+
+        if (json) return console.log(JSON.stringify(inbox, null, 2));
+        const off = items.filter(i => i.later > now);
+        const parts = [
+            ['To decide', items.filter(i => !(i.later > now) && i.group === 'decide')],
+            ['To read', items.filter(i => !(i.later > now) && i.group !== 'decide' && !i.seen)],
+            ['Read, still open', items.filter(i => !(i.later > now) && i.group !== 'decide' && i.seen)],
+            ['Put off', off],
+        ].filter(([, rows]) => rows.length);
+        if (!parts.length) return console.log('The inbox is empty: nothing waits for the user.');
+        for (const [n, [name, rows]] of parts.entries()) {
+            console.log(`${n ? '\n' : ''}${name} (${rows.length})`);
+            for (const i of rows) {
+                console.log(`- [${i.key}] ${head(i)}${i.later > now ? `, until ${new Date(i.later).toLocaleString('sv-SE').slice(0, 16)}` : ''}`);
+                const says = String(i.preview ?? '').replace(/\s+/g, ' ').trim();
+                if (says) console.log(`    ${says.length > 200 ? `${says.slice(0, 199)}…` : says}`);
+                if (i.card && !i.key.startsWith('card:')) console.log(`    ${cardLine(i.card)}`);
+                if (i.pr) console.log(`    ${prLine(i.pr)}`);
+            }
+        }
+        console.log('\nOne in full: alma inbox show <key>. Only the user answers, in Alma.');
+        return;
     }
 
     if (cmd === 'board' || cmd === 'boards') {

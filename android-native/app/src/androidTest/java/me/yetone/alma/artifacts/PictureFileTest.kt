@@ -2,16 +2,34 @@ package me.yetone.alma.artifacts
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.Paint
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.IntSize
 import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import me.yetone.alma.agents.AgentFilePreview
 import me.yetone.alma.agents.AgentFilesModel
@@ -19,6 +37,7 @@ import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.chat.Lightbox
 import me.yetone.alma.chat.LocalLightbox
+import me.yetone.alma.design.IosSheet
 import me.yetone.alma.design.ProvideGlass
 import me.yetone.alma.networking.Backend
 import me.yetone.alma.networking.BackendSocket
@@ -37,6 +56,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
+import java.io.File
 import java.util.zip.CRC32
 import java.util.zip.Deflater
 import java.util.zip.DeflaterOutputStream
@@ -176,5 +196,103 @@ class PictureFileTest {
         }
         shown("big.png")
         rule.waitForIdle()
+    }
+
+    /** A picture's page had no zoom at all (yetone, 2026-12-31). */
+    @Test fun aPictureZoomsOnItsPage() {
+        val model = AgentFilesModel("p1", Files(png(4032, 3024)))
+        val box = Lightbox()
+        rule.setContent {
+            ProvideGlass { CompositionLocalProvider(LocalLightbox provides box) { AgentFilePreview(model, "/w/wide.png") { _, _ -> } } }
+        }
+        shown("wide.png")
+        rule.waitForIdle()
+        val node = rule.onNodeWithContentDescription("wide.png")
+        fun bounds() = node.fetchSemanticsNode().layoutInfo.coordinates.let { it.findRootCoordinates().localBoundingBoxOf(it, clipBounds = false) }
+        val fitted = bounds()
+
+        rule.onRoot().performTouchInput {
+            val c = center
+            pinch(c - Offset(60f, 0f), c - Offset(260f, 0f), c + Offset(60f, 0f), c + Offset(260f, 0f), 300)
+        }
+        rule.waitForIdle()
+        val pinched = bounds()
+        assertTrue("two fingers don't zoom: $fitted, $pinched", pinched.width > fitted.width * 2)
+
+        // One finger moves it, as far as its edge.
+        rule.onRoot().performTouchInput { swipe(center, center + Offset(3000f, 0f), 300) }
+        rule.waitForIdle()
+        val moved = bounds()
+        assertTrue("one finger doesn't move it: $moved", moved.left > pinched.left + 100)
+        assertEquals("not past its edge", 0f, moved.left, 2f)
+
+        rule.onRoot().performTouchInput { doubleClick(center) }
+        rule.waitForIdle()
+        assertEquals("a double tap brings it back", fitted.width, bounds().width, 2f)
+        rule.onRoot().performTouchInput { doubleClick(center) }
+        rule.waitForIdle()
+        assertEquals("a double tap zooms", fitted.width * 2.5f, bounds().width, 4f)
+        assertNull("zoomed, a double tap is no tap", box.item)
+        rule.onRoot().performTouchInput { doubleClick(center) }
+        rule.waitForIdle()
+
+        rule.onRoot().performTouchInput { click(center) }
+        rule.waitUntil(5_000) { box.item != null }
+        assertEquals("/w/wide.png", box.item!!.url)
+    }
+
+    /** Numbered squares, so a shot shows what of it is on the page. */
+    private fun squares(): ByteArray {
+        val b = Bitmap.createBitmap(2000, 1250, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(b)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        for (y in 0 until 5) for (x in 0 until 8) {
+            paint.color = Color.HSVToColor(floatArrayOf((x + y) * 25f, 0.35f, 0.9f))
+            canvas.drawRect(x * 250f, y * 250f, x * 250f + 246, y * 250f + 246, paint)
+            paint.color = Color.DKGRAY
+            paint.textSize = 60f
+            canvas.drawText("${y * 8 + x + 1}", x * 250f + 80, y * 250f + 150, paint)
+        }
+        return ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    }
+
+    private fun shot(name: String) {
+        val to = InstrumentationRegistry.getArguments().getString("shots") ?: return
+        val picture = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        val dir = File(ApplicationProvider.getApplicationContext<Context>().getExternalFilesDir(null), to).apply { mkdirs() }
+        File(dir, "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** The sheet and a zoomed picture both take a drag down: it is the picture's until it is back at rest. */
+    @Test fun aZoomedPictureKeepsItsSheet() {
+        val model = AgentFilesModel("p1", Files(squares()))
+        val box = Lightbox()
+        var open by mutableStateOf(true)
+        rule.setContent {
+            ProvideGlass {
+                CompositionLocalProvider(LocalLightbox provides box) {
+                    if (open) IosSheet({ open = false }) { AgentFilePreview(model, "/w/wide.png") { _, _ -> } }
+                }
+            }
+        }
+        shown("wide.png")
+        rule.waitForIdle()
+        shot("1-fitted")
+        val sheet = rule.onNode(isRoot() and hasAnyDescendant(hasContentDescription("wide.png")))
+        sheet.performTouchInput {
+            val c = center
+            pinch(c - Offset(60f, 0f), c - Offset(260f, 0f), c + Offset(60f, 0f), c + Offset(260f, 0f), 300)
+        }
+        rule.waitForIdle()
+        shot("2-pinched")
+        sheet.performTouchInput { swipe(center, center + Offset(80f, 900f), 200) }
+        rule.waitForIdle()
+        shot("3-moved")
+        assertTrue("moving a zoomed picture closed its sheet", open)
+        sheet.performTouchInput { doubleClick(center) }
+        rule.waitForIdle()
+        shot("4-back")
+        sheet.performTouchInput { swipe(center, center + Offset(0f, 900f), 200) }
+        rule.waitUntil(5_000) { !open }
     }
 }

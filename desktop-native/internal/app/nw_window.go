@@ -226,7 +226,7 @@ func (a *App) nwOpenThread(id string) {
 	w := a.nwWindowFor(id)
 	open := func() {
 		w.menusShowWindow()
-		if w.ibxOpenUnread("alma:" + id) { // ibx_open.go: unread messages open in the inbox
+		if w.ibxOpenUnread(w.rcHostID(), "alma:"+id) { // ibx_open.go: unread messages open in the inbox
 			return
 		}
 		w.navigate(id)

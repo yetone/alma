@@ -96,7 +96,7 @@ type agentLaunchSpec struct {
 
 var agentLaunches = map[string]agentLaunchSpec{
 	"claude":    {[]string{"low", "medium", "high", "xhigh", "max"}, []string{"--model", "{model}"}, []string{"--effort", "{effort}"}},
-	"codex":     {[]string{"low", "medium", "high", "xhigh"}, []string{"-m", "{model}"}, []string{"-c", "model_reasoning_effort={effort}"}},
+	"codex":     {[]string{"low", "medium", "high", "xhigh", "max", "ultra", "persistent"}, []string{"-m", "{model}"}, []string{"-c", "model_reasoning_effort={effort}"}},
 	"pi":        {[]string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}, []string{"--model", "{model}"}, []string{"--thinking", "{effort}"}},
 	"omp":       {[]string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}, []string{"--model", "{model}"}, []string{"--thinking", "{effort}"}},
 	"agy":       {[]string{"low", "medium", "high", "xhigh", "max"}, []string{"--model", "{model}"}, []string{"--effort", "{effort}"}},
@@ -1187,6 +1187,20 @@ func hasEffortArg(args []string) bool {
 		}
 	}
 	return false
+}
+
+// ModelEfforts is the levels agent's catalog gives model, or the model agent
+// starts on in cwd when model is "": nil when the catalog doesn't say.
+func (s *Service) ModelEfforts(agent, cwd, model string) []string {
+	roots := s.modelRoots(cwd)
+	list := s.effortModels(agent, roots)
+	if model == "" {
+		model = AgentCurrentWithModels(agent, roots, list).Model
+	}
+	if m := findAgentModel(list, model); m != nil && m.HasEfforts {
+		return m.Efforts
+	}
+	return nil
 }
 
 // effortLaunchArgs resolves CLI flags for reasoningEffort on agent (with

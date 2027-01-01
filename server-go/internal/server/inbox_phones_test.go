@@ -28,11 +28,14 @@ type phonesRig struct {
 func newPhonesRig(t *testing.T) *phonesRig {
 	g := &phonesRig{t: t, open: true}
 	g.inboxPhones = &inboxPhones{said: -1, told: map[string]int64{}, atDesk: func() bool { return g.desk },
-		send: func(_ context.Context, count int, gone []mobilepush.Gone) bool {
+		send: func(_ context.Context, count int, far string, gone []mobilepush.Gone) bool {
 			if !g.open {
 				return false
 			}
 			var refs []string
+			if far != "" {
+				refs = append(refs, "far", far)
+			}
 			for _, x := range gone {
 				refs = append(refs, x.Ref)
 			}
@@ -49,7 +52,7 @@ func newPhonesRig(t *testing.T) *phonesRig {
 func (g *phonesRig) now(items ...inbox.Item) { g.see(false, items...) }
 
 func (g *phonesRig) see(blind bool, items ...inbox.Item) {
-	g.changed(g.list, items, blind)
+	g.changed(g.list, items, blind, "c1")
 	g.list = items
 }
 
@@ -123,6 +126,32 @@ func TestInboxPhones(t *testing.T) {
 	off.Later = at + 1e6
 	g.now(off)
 	g.says("0 alma:a herdr:w1:p1 alma:b herdr:w1:p2")
+}
+
+// Which of them live on another computer goes along: that one tells of them
+// too, and a phone paired with both has them once.
+func TestInboxPhonesFar(t *testing.T) {
+	g := newPhonesRig(t)
+	at := time.Now().UnixMilli()
+	on := func(ref, mesh string) inbox.Item {
+		it := asks(ref, "q1", at)
+		it.Mesh = mesh
+		return it
+	}
+	g.now()
+	g.says("0")
+	g.now(asks("alma:a", "q1", at), on("herdr:w1:p1", "c1|t1"), on("herdr:hc:x/t2", "c2|t2"), on("herdr:hc:x/t3", "c2|t3"))
+	g.says("4 far c2:2")
+
+	// As many as before, and one of them on another computer now.
+	g.now(asks("alma:a", "q1", at), on("herdr:w1:p1", "c1|t1"), on("herdr:hc:x/t2", "c2|t2"), on("herdr:hc:y/t3", "c3|t3"))
+	g.says("4 far c2:1 c3:1")
+
+	// One read, one put off: neither waits.
+	off, read := on("herdr:hc:x/t2", "c2|t2"), reads("herdr:hc:y/t3", at)
+	off.Later, read.Mesh = at+1e6, "c3|t3"
+	g.now(asks("alma:a", "q1", at), off, read)
+	g.says("1")
 }
 
 // A new ask in the same chat: what was said of the old one goes, what is said

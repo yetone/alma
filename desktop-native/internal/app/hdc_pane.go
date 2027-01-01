@@ -187,14 +187,20 @@ func (a *App) hdcPane(c *ui.Context, p *theme.Palette) {
 				st := s.store.State()
 				info, home = st.Settings, st.Home
 			}
-			a.hdcHeader(c, p, sel, ps, restart, chatCapable, current, info, home)
+			// Under QQ 2006 the header is in the chat's window, under "…"
+			// (qq2006_chrome.go), but for what it alone can say.
+			header := func() { a.hdcHeader(c, p, sel, ps, restart, chatCapable, current, info, home) }
+			if !qq2006On() {
+				header()
+			}
 			renderAgentBody := func() {
 				if qq2006On() {
-					lead := hdcSubtitle(pane)
-					if lead == "" {
-						lead = pane.ConversationTitle()
+					a.qq2006ChatBanner(c, p, a.qq2006PaneBand(c, p, sel, ps, chatCapable, current, info))
+					if a.qq2006St().toolbar || restart.Running() || pane.Disconnected != nil {
+						header()
+					} else {
+						a.hdcBoardEffect(ps) // which the header does itself
 					}
-					a.qq2006ChatBanner(c, p, pane.ID, lead, "", pane.AgentStatus == string(herdr.StatusBlocked))
 				}
 				// Other chats opened beside this one share the area under the
 				// header (hdc_split.go), as Alma's threads do.
@@ -231,7 +237,11 @@ func (a *App) hdcPane(c *ui.Context, p *theme.Palette) {
 				})
 			}
 			if qq2006On() {
-				badge := hdcSubtitle(pane)
+				badge := herdr.ChatShortCwd(pane.Cwd)
+				title := pane.ConversationTitle()
+				if pane.Agent != "" {
+					title += " (" + pane.Agent + ")"
+				}
 				alert := pane.AgentStatus == string(herdr.StatusBlocked)
 				if alert {
 					badge = i18n.T("qq2006.badgeWaiting", "Waiting for reply!")
@@ -241,7 +251,7 @@ func (a *App) hdcPane(c *ui.Context, p *theme.Palette) {
 				a.qq2006ChatWindow(c, p, qq2006WinOpts{
 					key:        "hd-" + pane.ID,
 					seed:       pane.ID,
-					title:      pane.ConversationTitle(),
+					title:      title,
 					badge:      badge,
 					badgeAlert: alert,
 					focused:    true,

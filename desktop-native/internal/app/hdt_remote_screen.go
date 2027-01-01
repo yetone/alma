@@ -55,6 +55,7 @@ type hdtRemoteState struct {
 	clip     string
 	clipNew  bool
 	pasteReq bool
+	files    *hdtFiles
 	focusReq bool
 	wasLive  bool
 	focused  bool
@@ -92,18 +93,29 @@ func (a *App) hdtRemoteFor(pane *hdtPane) *hdtRemoteState {
 	want, disp := s.remoteWin[pane.HostID], s.remoteDisplay[pane.HostID]
 	if st == nil || st.backend != pane.Backend || st.window != want || st.display != disp {
 		var stats bool
+		files := &hdtFiles{}
 		if st != nil {
 			stats = st.stats.on
+			if st.backend == pane.Backend {
+				files = st.files
+			} else {
+				st.files.stop()
+			}
 			st.live.Close()
 		} else {
 			stats = artPrefBool(hdtRemoteStatsPref, false)
 		}
 		q := hdtRemoteQualityID()
-		st = &hdtRemoteState{backend: pane.Backend, window: want, display: disp, quality: q, self: !pane.Remote}
+		st = &hdtRemoteState{backend: pane.Backend, window: want, display: disp, quality: q, self: !pane.Remote, files: files}
 		st.stats.on = stats
+		onFiles := func(o herdr.ClipOffer) { a.update(func() { a.hdtFilesOffered(st, o) }) }
+		if webBuild { // a browser's clipboard holds no files of ours
+			onFiles = nil
+		}
 		st.live = herdr.NewScreenLiveOn(pane.Backend, want, disp, hdtRemoteQuality(q), func() { a.hdtPictureCame(&st.pic, st.said) }, func(text string) {
 			a.update(func() { st.clip, st.clipNew = text, true })
-		})
+		}, onFiles)
+		files.live = st.live
 		if !st.self {
 			st.live.WantPrivacy(artPrefBool(hdtRemotePrivacyPref+pane.HostID, false))
 		}
@@ -171,6 +183,7 @@ func (a *App) hdtCloseRemote(hostID string) {
 		a.hdtSetFull(hostID, false) // the window comes back with it
 	}
 	if st := s.remotes[hostID]; st != nil {
+		st.files.stop()
 		st.live.Close()
 		delete(s.remotes, hostID)
 	}
@@ -511,12 +524,15 @@ func (a *App) hdtRemoteTick(c *ui.Context, pane *hdtPane) (*hdtRemoteState, herd
 	}
 	if st.pasteReq {
 		st.pasteReq = false
-		if t := c.ReadClipboard(); t != "" {
+		if a.hdtSendFiles(st, hdtClipPaths(c), true) {
+			// a copied file has its name as text too
+		} else if t := c.ReadClipboard(); t != "" {
 			st.live.Clipboard(t, true)
 		} else {
 			st.live.Key("cmd+v")
 		}
 	}
+	a.hdtFilesTick(c, st)
 	ready := ls.Phase == herdr.ScreenLivePhase
 	if ready && !st.wasLive {
 		st.focusReq = true // typing goes there as soon as it shows
@@ -604,6 +620,11 @@ func (a *App) hdtRemoteSurface(c *ui.Context, p *theme.Palette, st *hdtRemoteSta
 	if !st.self {
 		hdtClaimEscape(sf, st.composing, st.live.Key, "escape")
 		sf.HandleInput(hdtRemoteInput(st, st.live, fw, fh))
+		if paths := sf.DroppedFiles(); len(paths) > 0 && st.files != nil {
+			st.files.drop, st.focusReq = paths, true
+			c.Invalidate()
+		}
+		a.hdtFilesPill(c, p, st, x, y, fw)
 	}
 }
 

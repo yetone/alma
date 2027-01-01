@@ -80,7 +80,7 @@ func TestBotFromRoleFileInTheRoom(t *testing.T) {
 		if r.tt.HasText("Role file") {
 			t.Fatal("a role file button with no role files")
 		}
-		r.a.bots.roles = roleFixtures()
+		r.a.bots.roles.Roles = roleFixtures()
 		r.until(t, "the button", func() bool { return r.tt.HasText("Role file") })
 		r.tt.Click("Role file")
 		r.until(t, "the list", func() bool { return r.tt.HasText("Backend Architect") && r.tt.HasText("小红书运营") })
@@ -97,6 +97,83 @@ func TestBotFromRoleFileInTheRoom(t *testing.T) {
 		if got := r.sent("POST /api/bots ")[0]; !strings.Contains(got, `"role":"Frontend Developer"`) ||
 			!strings.Contains(got, `"name":"Frontend Developer"`) {
 			t.Error("sent", got)
+		}
+	}
+}
+
+// Which repository a pasted link is for, and what isn't a link at all.
+func TestBotRoleLink(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://github.com/me/team":                            "me/team",
+		"  github.com/me/team/tree/main/design ":                "me/team",
+		"https://www.github.com/me/team.git?tab=readme":         "me/team",
+		"https://raw.githubusercontent.com/me/team/main/a/b.md": "me/team",
+		"https://github.com/me":                                 "",
+		"https://gitlab.com/me/team":                            "",
+		"me/team":                                               "",
+		"github":                                                "",
+		"":                                                      "",
+	} {
+		if got := botRoleLink(in); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A GitHub link pasted into the search brings its role files in; the same
+// link again updates them or takes them off.
+func TestBotRoleImportFromALink(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		tail := "-light"
+		if dark {
+			tail = "-dark"
+		}
+		r := newRoomCreateRig(t, dark)
+		r.a.bots.roles.Collections = []api.BotRoleCollection{}
+		r.a.botRoomCreateOpen("rm1")
+		r.until(t, "the button with no role files yet", func() bool { return r.tt.HasText("Role file") })
+		r.tt.Click("Role file")
+		r.until(t, "the hint", func() bool { return r.tt.HasText("Paste a GitHub link to import role files") })
+		r.frames(10)
+		artThumbShot(t, r.tt, "role-import-empty"+tail)
+		r.tt.Type("https://github.com/me/none")
+		r.until(t, "the offer", func() bool { return r.tt.HasText("Import me/none") })
+		r.mu.Lock()
+		r.roles = `404 {"error":"no"}`
+		r.mu.Unlock()
+		r.tt.Click("Import me/none")
+		r.until(t, "the reason", func() bool { return r.tt.HasText("GitHub has no public repository or branch at this link") })
+		r.frames(10)
+		artThumbShot(t, r.tt, "role-import-failed"+tail)
+
+		p := &r.a.bots.roomCreate.role
+		p.pk.search = "https://github.com/me/team"
+		r.mu.Lock()
+		r.roles = `200 {"roles":[{"name":"Backend Architect","description":"Designs APIs"}],"collections":[{"from":"me/team","count":1}]}`
+		r.mu.Unlock()
+		r.until(t, "the other offer", func() bool {
+			return r.tt.HasText("Import me/team") && !r.tt.HasText("GitHub has no public repository or branch at this link")
+		})
+		r.tt.Click("Import me/team")
+		r.until(t, "the role", func() bool { return r.tt.HasText("Backend Architect") && p.pk.search == "" && p.busy == "" })
+		if s := r.sent("POST /api/bots/roles/import"); len(s) != 2 || !strings.Contains(s[1], `"url":"https://github.com/me/team"`) {
+			t.Error("sent", s)
+		}
+		p.role = "Backend Architect"
+		p.pk.search = "github.com/ME/team/"
+		r.until(t, "both rows", func() bool { return r.tt.HasText("Update ME/team") && r.tt.HasText("Remove ME/team") })
+		r.frames(10)
+		artThumbShot(t, r.tt, "role-import-again"+tail)
+		r.mu.Lock()
+		r.roles = `200 {"roles":[],"collections":[]}`
+		r.mu.Unlock()
+		r.tt.Click("Remove ME/team")
+		r.until(t, "none left", func() bool { return len(r.a.bots.roles.Roles) == 0 && p.busy == "" })
+		if s := r.sent("POST /api/bots/roles/remove"); len(s) != 1 || !strings.Contains(s[0], `"from":"ME/team"`) {
+			t.Error("sent", s)
+		}
+		if p.role != "" {
+			t.Error("a role that is gone is still picked:", p.role)
 		}
 	}
 }

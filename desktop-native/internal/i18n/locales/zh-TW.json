@@ -1543,7 +1543,8 @@
             "autoResumeUsageLimit": "觸發限流後自動延後並恢復",
             "unreadOpens": "點選未讀訊息時",
             "unreadOpensChat": "開啟對話",
-            "unreadOpensInbox": "在收件匣裡看"
+            "unreadOpensInbox": "在收件匣裡看",
+            "inboxReminder": "每日收件匣提醒"
         },
         "toolModel": {
             "title": "工具模型",
@@ -3841,6 +3842,15 @@
             "newBot": "新增機器人",
             "fromTemplate": "從範本建立",
             "roleFile": "角色檔案",
+            "roleSearch": "搜尋，或貼上 GitHub 連結…",
+            "roleImport": "匯入 {{from}}",
+            "roleUpdate": "更新 {{from}}",
+            "roleRemove": "移除 {{from}}",
+            "roleNone": "貼上 GitHub 連結，匯入角色檔案",
+            "roleErrMissing": "GitHub 上沒有這個公開儲存庫或分支",
+            "roleErrMany": "角色檔案太多，請改用其中一個資料夾的連結",
+            "roleErrEmpty": "這個連結裡沒有角色檔案",
+            "roleErrNet": "無法連線到 GitHub",
             "change": "更換",
             "personality": "性格",
             "chooseAnother": "換一張…",
@@ -6753,8 +6763,8 @@
         },
         "onboard": {
             "title": "設定程式設計助手",
-            "idleDetail": "Alma 會為你安裝 Herdr Core 和一個程式設計助手，大約需要一兩分鐘。",
-            "start": "開始設定",
+            "idleDetail": "它們在 Herdr Core 裡執行，關掉 Alma 也不會停。",
+            "start": "安裝",
             "stoppedDetail": "啟動後即可在這裡檢視和執行你的程式設計助手。",
             "working": "正在設定…",
             "workingDetail": "大約需要一兩分鐘，你可以繼續使用 Alma。",
@@ -6928,7 +6938,16 @@
             "disconnected": "已中斷連線",
             "connect": "連線",
             "fullScreen": "全螢幕",
-            "exitFullScreen": "退出全螢幕"
+            "exitFullScreen": "退出全螢幕",
+            "filesCount": "{{count}} 個檔案",
+            "filesUpdate": "請先更新那台電腦上的 Alma，再拷貝檔案。",
+            "filesReady": "{{name}} 已可在那台電腦上貼上。",
+            "filesHere": "{{name}} 已可在這台電腦上貼上。",
+            "filesFolders": "資料夾不能在電腦之間拷貝，請先壓縮。",
+            "filesFailed": "檔案沒有拷貝成功，請檢查連線後重試。",
+            "filesSending": "正在傳送 {{name}} · {{percent}}",
+            "filesGetting": "正在取回 {{name}} · {{percent}}",
+            "filesOffer": "取回 {{name}}（{{size}}）"
         },
         "simulator": {
             "title": "模擬器",
@@ -7087,11 +7106,14 @@
             "loadFailed": "圖片載入失敗。"
         },
         "stop": {
-            "failed": "無法停止：{{error}}"
+            "failed": "無法停止：{{error}}",
+            "doneCount": "已停止 {{count}} 個代理程式"
         },
         "delete": {
             "title": "刪除「{{name}}」？",
             "description": "代理程式會退出，這個對話會從 Alma 裡移除，封存和歷史工作階段裡也不再保留。",
+            "titleMany": "刪除 {{count}} 個對話？",
+            "descriptionMany": "這些代理程式會退出，對話會從 Alma 裡移除，封存和歷史工作階段裡也不再保留。",
             "sessionRecord": "同時刪除 {{agent}} 的工作階段記錄",
             "action": "刪除",
             "failed": "刪除失敗：{{error}}"
@@ -8220,6 +8242,34 @@
         "openShareSettings": "分享設定"
     },
     "qq2006": {
+        "sfxCall": "呼叫聲",
+        "sfxGlobal": "廣播",
+        "sfxNudge": "視窗抖動",
+        "preset": "Agent 完成時",
+        "presetClassic": "滴滴滴滴",
+        "presetKnock": "咚咚咚",
+        "presetQuiet": "不響",
+        "hornTip": "去找下一位等你回覆的好友",
+        "newChat": "新聊天",
+        "show": "QQ秀",
+        "showTip": "給這位好友換個形象",
+        "showNone": "先開啟一位好友的聊天，再換形象",
+        "tabClose": "關閉分頁",
+        "toolFiles": "共享檔案",
+        "toolChanges": "檔案變更",
+        "toolSplitR": "在旁邊再開一個聊天",
+        "toolSplitD": "在下方再開一個聊天",
+        "toolMore": "更多工具",
+        "statusWaiting": "{{count}} 位好友等你回覆！",
+        "statusGroup": "目前群組: {{name}}",
+        "statusPlace": "目前群組: {{name}}  ·  目錄: {{path}}",
+        "groupWaiting": "等待回覆",
+        "groupTyping": "正在輸入",
+        "groupFriends": "我的好友 (Agents)",
+        "newsCount": "[{{count}}則新訊息]",
+        "tagWaiting": "[等你回覆]",
+        "tagNew": "[新訊息!]",
+        "tagTyping": "[輸入中...]",
         "tagline": "今天你寫程式了嗎?",
         "groupPrefix": "群: {{name}}",
         "online": "線上",
@@ -8275,28 +8325,46 @@
         "review": "等你看",
         "older": "更早",
         "later": "稍後",
+        "read": "已讀",
         "allRead": "全部已讀",
         "empty": "沒有等你處理的事",
-        "none": "收件匣是空的",
+        "none": "恭喜，沒有待辦了",
+        "tea": "可以輕鬆地喝杯茶了",
         "about": {
             "approval": "請求你的許可",
             "question": "有問題要問你",
-            "failed": "出錯停下了"
+            "failed": "出錯停下了",
+            "card": "等你驗收"
         },
         "openChat": "開啟對話",
         "done": "完成",
         "keepUnread": "留作未讀",
+        "putBack": "放回收件匣",
         "undo": {
             "read": "「{{title}}」已讀",
             "readCount_one": "{{count}} 則已讀",
-            "readCount_other": "{{count}} 則已讀"
+            "readCount_other": "{{count}} 則已讀",
+            "away": "「{{title}}」已收起"
         },
         "silent": "這一輪沒有留下文字。",
         "elsewhere": "已經不在收件匣裡了",
+        "away": "連不上 {{name}}，等它恢復後再回答。",
         "blind": "這一則只能到原對話裡回答。",
         "tooLate": "那一輪已經結束，不能再回答了。",
         "expired": "那一輪已經結束，你的回答會作為新訊息送出。",
         "noAnswer": "不回答",
-        "send": "傳送"
+        "send": "傳送",
+        "keepInReview": "留在待驗收",
+        "sendBack": "退回：還缺什麼？",
+        "openCard": "開啟卡片",
+        "pr": {
+            "fail": "CI 未通過",
+            "conflict": "有衝突",
+            "changes": "要求修改",
+            "review": "等待審查",
+            "merge": "可以合併"
+        },
+        "waiting": "{{count}} 件等你決定",
+        "toRead": "{{count}} 件等你看"
     }
 }

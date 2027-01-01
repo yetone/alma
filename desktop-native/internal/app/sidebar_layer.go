@@ -55,11 +55,6 @@ type sbFrameVals struct {
 // right edge and two more past it (the user, after Amp).
 func (a *App) sbClusterRest(open bool) float32 {
 	if qq2006On() {
-		if open {
-			// Inside the independent left QQ 2006 window's glossy blue titlebar
-			// (which starts at x=4 with width a.sb.width).
-			return 4 + a.sb.width - 88
-		}
 		return 8
 	}
 	if open && w3On() {
@@ -158,6 +153,9 @@ func (a *App) sbAnimating() bool { return a.sb.fv.mainAnimating }
 // pane's edge than with the sidebar open on macOS (3), where a cluster
 // held at the left would put it under the sidebar.
 func (a *App) sbTopBarStart() float32 {
+	if qq2006On() { // past the toggle and search, there while the panel is closed
+		return max(8+2*(iconBtn+sbClusterGap)+2-a.sb.fv.mainLeft, 3)
+	}
 	if sbNavInCluster() {
 		return max(a.sb.fv.clusterX+sbClusterW+10-a.sb.fv.mainLeft, 12)
 	}
@@ -181,15 +179,18 @@ const (
 // sidebar closes, and carries a sky dot while chats are unread.
 func (a *App) sbChrome(c *ui.Context, p *theme.Palette) {
 	s := &a.sb
+	menuP := p // a menu opened from the band is drawn on its own paper, not on the band
 	top := w3Num(chromeTop, 3.625)
+	op := float32(1)
 	if qq2006On() {
-		if a.sidebarShown {
-			p = w3BandP(p) // white icons on the left QQ window's dark-blue glossy title bar
-			top = 5        // centered inside the 28px bar at y=4..32
-		} else {
-			p = qq2006LightBarP(p) // dark navy icons on the light sky-blue top tab strip
-			top = 2
+		// The open panel's title has its own controls (qq2006_panel.go);
+		// closed, the toggle and search stand before the chats' tabs.
+		op = min(max(1-s.fv.mainLeft/60, 0), 1)
+		if op == 0 {
+			return
 		}
+		p = qq2006LightBarP(p)
+		top = 4
 	} else {
 		p = w3BandP(p) // w3_retro.go: on the title band
 	}
@@ -204,6 +205,9 @@ func (a *App) sbChrome(c *ui.Context, p *theme.Palette) {
 	row := ui.Row(c).Absolute().Left(s.fv.clusterX).Top(top).Gap(sbClusterGap).AlignItems(ui.Center)
 	if split > 0 {
 		row.PassThrough() // the room between the halves is the window's, not the row's
+	}
+	if op < 1 {
+		row.Opacity(op)
 	}
 	a.cgRevealFade(c, row, cgRevButtons).Children(func() { // cg_reveal.go
 		tog := a.sbIconButton(c, p, luPanelLeftDashed, "Toggle sidebar", rot)
@@ -230,7 +234,9 @@ func (a *App) sbChrome(c *ui.Context, p *theme.Palette) {
 		if search.Clicked() {
 			a.openPalette() // both sides' chats, the settings and the actions
 		}
-		a.sbNewButton(c, p)
+		if !qq2006On() { // there it is in the tabs' row (qq2006_tabs.go)
+			a.sbNewButton(c, p, menuP)
+		}
 	})
 }
 
@@ -256,7 +262,7 @@ func (a *App) sbClusterSplit() float32 {
 // it starts a workspace there. Herdr's header had a pen of its own beside
 // this one, which made two "new" buttons a few pixels apart (Discord:
 // Alex).
-func (a *App) sbNewButton(c *ui.Context, p *theme.Palette) {
+func (a *App) sbNewButton(c *ui.Context, p, menuP *theme.Palette) {
 	r := a.rcRoot()
 	if r.hds.reg == nil || !r.hdsSidebarOn() {
 		pen := a.sbPenButton(c, p, "New Chat", false, true)
@@ -266,7 +272,7 @@ func (a *App) sbNewButton(c *ui.Context, p *theme.Palette) {
 		if pen.Clicked() {
 			a.newChat()
 		}
-		a.leadNewMenu(c, p, pen) // lead_ui.go: right click, New chat / New lead
+		a.leadNewMenu(c, menuP, pen) // lead_ui.go: right click, New chat / New lead
 		return
 	}
 	s := &r.hds
@@ -307,7 +313,7 @@ func (a *App) sbNewButton(c *ui.Context, p *theme.Palette) {
 		}
 	}
 	if !screen {
-		r.hdsNewTabMenu(c, p, b, sel, false)
+		r.hdsNewTabMenu(c, menuP, b, sel, false)
 	}
 }
 
@@ -317,6 +323,9 @@ func (a *App) sbNewButton(c *ui.Context, p *theme.Palette) {
 // filled disc here stood out as a misprint, not an accent (Discord:
 // WuSix).
 func (a *App) sbPenButton(c *ui.Context, p *theme.Palette, label string, open, enabled bool) ui.Element {
+	if qq2006On() {
+		return a.qq2006NewChatButton(c, label, open, enabled)
+	}
 	b := a.sbIconButton(c, p, luSquarePen, label, 0)
 	if !enabled {
 		b.Disabled(true).Opacity(.35)

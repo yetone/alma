@@ -413,7 +413,7 @@ export function turnToolKeys(req: TurnToolKeysRequest): TurnToolKeys {
     // tokens and trips Anthropic's "too many tools → third-party" billing check
     // on the claude-subscription provider. ToolSearch is always present so the
     // model can dynamically activate anything not in the initial set.
-    // Single source of truth (electron/tools/activeToolSet.ts) — see PM-011, PM-126.
+    // Single source of truth (electron/tools/activeToolSet.ts) — see PM-844, PM-126.
     // ...and every tool an earlier turn ended with active (metadata.loadedTools,
     // read off the rows: a compaction drops their ToolSearch parts from
     // turn.messages) still in the catalog: the wire's tool list only grows

@@ -25,8 +25,7 @@ import (
 
 const (
 	sbUncat        = "__uncategorized__"
-	sbRecentLimit  = 5 // PROJECT_RECENT_THREAD_LIMIT, ui.projectRecentLimit's default
-	sbProjStrip    = 29.75
+	sbRecentLimit  = 5               // PROJECT_RECENT_THREAD_LIMIT, ui.projectRecentLimit's default
 	sbProjCountW   = 2*sbHeadBtn + 2 // the trailing slot: the two hover buttons
 	sbProjBarRoom  = 8.125           // sbBarGutter: the list column's px, where the start bar runs
 	sbProjTitleFs  = 12.5            // Magpie's .nav-sub
@@ -1177,26 +1176,17 @@ func (a *App) sbAddProject() {
 	}, nil)
 }
 
-// sbProjectCard is the Project-mode card: the drag strip with its
-// divider, the pinned section, the Projects header, the grouped list and
-// the footer.
+// sbProjectCard is the Project-mode card: the drag strip, the pinned
+// section, the Projects header, the grouped list and the footer.
 func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 	s := &a.sb
 	collapsed := !a.sidebarShown
 	a.sbProjBuild()
-	divider := p.Border.Alpha(0.25)
-	foot := p.Border.Alpha(0.2)
-	if p.Dark {
-		divider, foot = ui.RGBA(255, 255, 255, 0.06), ui.RGBA(255, 255, 255, 0.06)
-	}
-	if !w3On() { // Magpie's side-nav: no rule under the toolbar, as Simple and GTD
-		divider = ui.Transparent
-	}
 	card := ui.Column(c.Key("sbCard")).Absolute().Left(sidebarMargin).Top(sidebarMargin).Bottom(sidebarMargin).Width(s.width).
 		Background(p.Card).Border(1, p.CardEdge).Radius(n1WindowCardRadius()).
 		Clip()
 	sbCardShadow(card, p)
-	w3ProjCard(card) // w3_retro.go: the flush Explorer pane
+	w3Card(card) // w3_retro.go: the flush Explorer pane
 	sbFlat(card, p, a.sb.width)
 	if op < 1 {
 		card.Opacity(op)
@@ -1204,11 +1194,11 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 	dropOver := !collapsed && a.w8ProjFolderDrop(card) // w8_dnd.go: folders dropped add projects
 	card.Children(func() {
 		if !a.qq2006SidebarTitleBar(c, p) {
-			ui.Box(c).Height(sbProjStrip).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(divider).DragWindow()
+			ui.Box(c).Height(39).Shrink(0).DragWindow()
 		}
 		a.qq2006ProfileCard(c, p)
 		if !collapsed {
-			a.hdsToggle(c, p, 9.25) // Alma/Herdr (hds_toggle.go); m3: pt-[calc(1.25rem-7px)]
+			a.hdsToggle(c, p, 0) // Alma/Herdr (hds_toggle.go)
 		}
 		if !collapsed {
 			// 3.25 on top: the first row sits as far under the tabs as
@@ -1216,9 +1206,10 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 			// 6.5 at the start, as GTD's list: its rows, and the folder and
 			// name in them, line up under the computer picker and the
 			// Alma/Herdr toggle as GTD's do (Discord: WuSix).
-			col := ui.Column(c).Grow(1).Padding(w3Num(3.25, 6.5), 8.125, 8.125, w3Num(6.5, 8.125))
+			col := ui.Column(c).Grow(1).Padding(3.25, 8.125, 8.125, 6.5)
 			if qq2006On() {
-				qq2006BevelWell(col.Margin(4, 4, 4, 4).Padding(4, 6, 4, 6), w3Re(qqC.listBg))
+				// 0.75 and the list's own 3.25: the 4 of Simple's well.
+				qq2006BevelWell(col.Margin(4, 4, 4, 4).Padding(0.75, 6, 4, 6), w3Re(qqC.listBg))
 			}
 			col.Children(func() {
 				lead := 0
@@ -1273,10 +1264,10 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 				a.sbFlushFreshGone(c)
 				a.w3TreeStatus(c, p) // w3_tree.go: the Explorer status bar
 			})
-			// px-2.5 py-2.5 border-t, with the 1.625 more at the top: the ···
+			// px-2.5 py-2.5, with the 1.625 more at the top: the ···
 			// button sits where Simple's and GTD's p-2 footers put it, so the
 			// open More menu stays still as its mode switch changes sidebars.
-			a.sbFooterPad(c, p, foot, 9.75, 8.125, 6.5, 6.5)
+			a.sbFooterPad(c, p, 9.75, 8.125, 6.5, 6.5)
 		} else {
 			ui.Box(c).Grow(1)
 		}
@@ -2139,6 +2130,9 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 		fg = p.Foreground
 	}
 	fg = w3SideRow(c, row, active, fg) // w3_retro.go
+	if active && w3On() {
+		p = w3SelPalette(p, fg)
+	}
 	fg = fadeColor(row, fgKey{}, fg, 200*time.Millisecond)
 	delClicked, starClicked, foldClicked := false, false, false
 	x := a.sbExtraOf(id)
@@ -2201,7 +2195,9 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 			})
 			if it.sub != "" && w3On() {
 				subFg := p.MutedForeground.Alpha(0.8)
-				if qq2006On() && (active || sideActive) {
+				if qq2006On() && !active && !sideActive {
+					subFg = w3Re(qqC.sub)
+				} else if qq2006On() {
 					subFg = ui.Hex("#dceeff")
 				}
 				ui.Text(c, it.sub).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").

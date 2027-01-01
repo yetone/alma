@@ -508,6 +508,7 @@ var settingsDefaults = map[string]any{
 
 	"general.herdrNewWorkspacesOnTui": false,   // send-skill.ts newWorkspacesOnTui: Herdr Core first
 	hiddenFeaturesPath:                []any{}, // features_shown.go: everything shows
+	ibxDailyPath:                      "",      // ibx_daily.go: no reminder
 
 	"general.chatNotifications":   true,   // d1_herdr_notify.go: default on (Discord: watsonldac)
 	"general.herdrNotifications":  true,   // d1_herdr_notify.go: default on

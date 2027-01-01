@@ -30,6 +30,7 @@ import (
 
 // qwNtOnEvent sees every /ws/threads frame. Runs on the UI thread.
 func (a *App) qwNtOnEvent(ev api.Event) {
+	a.qq2006OnThreadEvent(ev) // qq2006_events.go
 	switch ev.Type {
 	case "generation_completed":
 		var d struct {
@@ -119,6 +120,7 @@ func (a *App) qwNtHoldReply(threadID, messageID, overview string) {
 			if a.generating[threadID] {
 				return // running again: this run's end notifies
 			}
+			a.qq2006ChatChanged(threadID, qq2006Done) // qq2006_events.go
 			qwNtFireReply(a, threadID, messageID, overview)
 		})
 	})

@@ -117,7 +117,7 @@ struct RootView: View {
             Button("Keep Safe Mode", role: .cancel) {}
             Button("Open Normally") { LaunchGuard.shared.openNormally() }
         } message: {
-            Text("Alma didn't finish opening the last two times, so it opened on the chat list without restoring the last page. Updating Alma in TestFlight usually fixes this.")
+            Text("Alma didn't finish opening the last two times, so it opened on the chat list without restoring the last page. Updating Alma usually fixes this.")
         }
         // A shortcut with no Mac to talk to: say so rather than open on
         // the pairing page with nothing happening.

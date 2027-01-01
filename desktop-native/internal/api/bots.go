@@ -218,17 +218,46 @@ func (c *Client) ListBots(ctx context.Context, includeDisabled bool) (*BotsListR
 	return &out, nil
 }
 
-// ListBotTemplates is what a new bot can start from: the templates, and the
-// role files the computer has (none from an older server).
-func (c *Client) ListBotTemplates(ctx context.Context) ([]BotTemplate, []BotRole, error) {
+// BotRoleFiles is the role files a new bot can start from (none from an
+// older server).
+type BotRoleFiles struct {
+	Roles []BotRole `json:"roles"`
+	// Collections is the GitHub repositories some came from; nil from a
+	// server that can't bring role files in.
+	Collections []BotRoleCollection `json:"collections"`
+}
+
+// BotRoleCollection is a GitHub repository ("owner/repo") whose role files
+// the computer keeps.
+type BotRoleCollection struct {
+	From  string `json:"from"`
+	Count int    `json:"count"`
+}
+
+// ListBotTemplates is what a new bot can start from: the templates and the
+// role files.
+func (c *Client) ListBotTemplates(ctx context.Context) ([]BotTemplate, BotRoleFiles, error) {
 	var out struct {
 		Templates []BotTemplate `json:"templates"`
-		Roles     []BotRole     `json:"roles"`
+		BotRoleFiles
 	}
-	if err := c.do(ctx, "GET", "/api/bots/templates", nil, &out); err != nil {
-		return nil, nil, err
-	}
-	return out.Templates, out.Roles, nil
+	err := c.do(ctx, "GET", "/api/bots/templates", nil, &out)
+	return out.Templates, out.BotRoleFiles, err
+}
+
+// ImportBotRoles brings in the role files behind a GitHub link (or what
+// changed there since), and says what the lists are then.
+func (c *Client) ImportBotRoles(ctx context.Context, link string) (BotRoleFiles, error) {
+	var out BotRoleFiles
+	err := c.do(ctx, "POST", "/api/bots/roles/import", map[string]any{"url": link}, &out)
+	return out, err
+}
+
+// RemoveBotRoles takes a repository's role files off the computer again.
+func (c *Client) RemoveBotRoles(ctx context.Context, from string) (BotRoleFiles, error) {
+	var out BotRoleFiles
+	err := c.do(ctx, "POST", "/api/bots/roles/remove", map[string]any{"from": from}, &out)
+	return out, err
 }
 
 func (c *Client) CreateBot(ctx context.Context, body map[string]any) (*BotProfile, error) {

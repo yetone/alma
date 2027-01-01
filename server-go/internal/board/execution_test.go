@@ -173,6 +173,7 @@ func TestCardExecutors(t *testing.T) {
 				t.Fatal("waiting", string(jsonx.Marshal(c)))
 			}
 			eq(t, numOf(objField(t, r.svc.Overview(), "counts"), "needsYou"), 1)
+			eq(t, len(r.svc.Waiting()), 0)
 			e.Status, e.Result = "review", "Tests pass"
 			n.put(e)
 			r.svc.Sweep()
@@ -182,10 +183,16 @@ func TestCardExecutors(t *testing.T) {
 			if c.Val("needsYou") != false || !c.Has("finishedAt") {
 				t.Fatal("review", string(jsonx.Marshal(c)))
 			}
+			// A finished card needs its own Inbox row without a Herdr chat.
+			w := r.svc.Waiting()
+			if len(w) != 1 || w[0].ID != id || w[0].Review == 0 || w[0].Pane != "" || w[0].Agent != e.Name || w[0].Reply != e.Result {
+				t.Fatalf("waiting for review: %+v", w)
+			}
 			n.acceptErr = errors.New("approval denied")
 			_, err = r.svc.UpdateCard(id, in("column", "done"), From{})
 			wantErr(t, err, "approval denied")
 			eq(t, str(r.card(id), "column"), "review")
+			eq(t, len(r.svc.Waiting()), 1)
 			n.acceptErr = nil
 			res, err = r.svc.SendCard(id, in("text", "cover errors"), From{})
 			if err != nil {
@@ -194,6 +201,7 @@ func TestCardExecutors(t *testing.T) {
 			eq(t, str(objField(t, res, "card"), "column"), "doing")
 			eq(t, len(n.starts), 2)
 			eq(t, n.starts[1].Note, "cover errors")
+			eq(t, len(r.svc.Waiting()), 0)
 			eq(t, *n.starts[1].Previous, e)
 			e = n.records[map[string]string{"bot": "run-2", "room": "goal-2", "squad": "op-2"}[kind]]
 			e.Status, e.Result = "review", "All checks pass"
@@ -205,6 +213,7 @@ func TestCardExecutors(t *testing.T) {
 			eq(t, str(c, "column"), "done")
 			eq(t, len(n.accepted), 1)
 			eq(t, n.accepted[0], e)
+			eq(t, len(r.svc.Waiting()), 0)
 			eq(t, len(r.herdr.starts()), 0)
 		})
 	}

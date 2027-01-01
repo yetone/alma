@@ -103,7 +103,10 @@ import me.yetone.alma.support.sharedStateListOf
 
 // MARK: - Text helpers
 
-/** `Text` with an iOS text style and colour, in the UI language (`L10n`). */
+/** `Text` with an iOS text style and colour, in the UI language (`L10n`).
+ *  [verbatim]: somebody's own words (a chat's title, a bot's name, a file's),
+ *  drawn as they are. `L10n` also matches its "Remove %@" patterns, so a chat
+ *  called "Remove duplicates" was half translated (postmortem 841). */
 @Composable
 fun T(
     text: String,
@@ -113,6 +116,7 @@ fun T(
     maxLines: Int = Int.MAX_VALUE,
     align: TextAlign? = null,
     overflow: TextOverflow = TextOverflow.Ellipsis,
+    verbatim: Boolean = false,
 ) {
     // Android grows a line to fit a fallback font's extents (CJK runs come
     // out ~3.7dp taller than the fixed lineHeight); SwiftUI keeps SF's line
@@ -123,7 +127,7 @@ fun T(
         modifier.heightIn(max = dp).wrapContentHeight(Alignment.CenterVertically, unbounded = true)
     } else modifier
     Text(
-        me.yetone.alma.support.L10n.tr(text), m, color = if (color == Color.Unspecified) LocalContentColor.current else color,
+        if (verbatim) text else me.yetone.alma.support.L10n.tr(text), m, color = if (color == Color.Unspecified) LocalContentColor.current else color,
         style = style, maxLines = maxLines, overflow = overflow, textAlign = align,
     )
 }
@@ -641,7 +645,7 @@ private fun NavBarLayout(leading: @Composable () -> Unit, title: @Composable () 
 val LocalSheetToolbarInset = staticCompositionLocalOf { 0.dp }
 
 @Composable
-fun NavTitle(text: String) = T(text, IosFont.headline, Sys.label, maxLines = 1)
+fun NavTitle(text: String, verbatim: Boolean = false) = T(text, IosFont.headline, Sys.label, maxLines = 1, verbatim = verbatim)
 
 /** A toolbar button on iOS 26: a 44pt glass circle holding a 17pt symbol. */
 @Composable

@@ -288,6 +288,9 @@ func (a *App) hdsSnoozedRow(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUn
 	}
 	if w3On() {
 		fg = w3SideRow(c, b, active, fg)
+		if active {
+			p = w3SelPalette(p, fg)
+		}
 	} else if !active && hov && !a.sbLampOn(c) {
 		b.Background(sbHoverFill(p))
 	}
@@ -353,7 +356,7 @@ func (a *App) hdsSnoozedRow(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUn
 			})
 		}
 	})
-	if b.Clicked() && !actClicked && sel.Host != nil {
+	if b.Clicked() && !actClicked && sel.Host != nil && !a.hdsPickClick(b, hdsPickKey{sel.Host.ID, targetPane.ID}) {
 		a.hdsOpenPane(sel.Host.ID, targetPane.ID)
 	}
 	if b.RightClicked() {

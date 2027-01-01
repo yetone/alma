@@ -2035,11 +2035,105 @@ func TestSpawnCodingAgentEffortForwardingAndValidation(t *testing.T) {
 	badLevel := jsonx.NewObject()
 	badLevel.Set("lead", "alma:lead1")
 	badLevel.Set("agent", "codex")
-	badLevel.Set("effort", "max")
+	badLevel.Set("effort", "minimal")
 	badLevel.Set("title", "Bad2")
 	badLevel.Set("brief", "x")
 	if _, err := svc.Spawn(ctx, badLevel); err == nil || !strings.Contains(err.Error(), "effort for codex is") {
 		t.Fatalf("expected unsupported level error, got %v", err)
+	}
+}
+
+// catalogFake is a fake whose Codex catalog is known.
+type catalogFake struct {
+	*fake
+	asked []string
+}
+
+func (f *catalogFake) ModelEfforts(agent, cwd, model string) []string {
+	f.asked = append(f.asked, agent+"|"+model)
+	switch model {
+	case "gpt-6.3-astra", "":
+		return []string{"low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
+	case "gpt-6.2-astra":
+		return []string{"low", "medium", "high", "xhigh", "max", "ultra"}
+	}
+	return nil
+}
+
+// Codex's levels above xhigh start a child, and a model whose catalog entry
+// has no such level is named with the ones it has (X: @Gordo_Cheung).
+func TestLeadCodexTopEfforts(t *testing.T) {
+	f := &catalogFake{fake: newFake()}
+	f.threads["lead1"] = &fakeThread{title: "Lead"}
+	svc := New(Options{File: filepath.Join(t.TempDir(), "leads.json"), Host: f, NoHooks: true, Sleep: noSleep})
+	defer svc.Stop()
+	ctx := context.Background()
+	spawn := func(model, effort string) error {
+		b := jsonx.NewObject()
+		b.Set("lead", "alma:lead1")
+		b.Set("agent", "codex")
+		if model != "" {
+			b.Set("model", model)
+		}
+		b.Set("effort", effort)
+		b.Set("title", "T")
+		b.Set("brief", "do it")
+		_, err := svc.Spawn(ctx, b)
+		return err
+	}
+	for _, c := range [][2]string{
+		{"gpt-6.3-astra", "persistent"}, {"", "persistent"}, {"gpt-6.2-astra", "ultra"}, {"gpt-6.2-astra", "max"},
+		{"my-gateway-model", "persistent"},
+	} {
+		n := len(f.herdrStarts)
+		if err := spawn(c[0], c[1]); err != nil {
+			t.Fatalf("%s at %s: %v", c[0], c[1], err)
+		}
+		if len(f.herdrStarts) != n+1 {
+			t.Fatalf("%s at %s: no agent started", c[0], c[1])
+		}
+		if got := jsonx.MarshalString(f.herdrStarts[n].Val("args")); !strings.Contains(got, `"-c","model_reasoning_effort=`+c[1]+`"`) {
+			t.Fatalf("%s at %s: args %s", c[0], c[1], got)
+		}
+	}
+	n := len(f.herdrStarts)
+	err := spawn("gpt-6.2-astra", "persistent")
+	if err == nil || !strings.Contains(err.Error(), "effort for codex gpt-6.2-astra is low, medium, high, xhigh, max, ultra") {
+		t.Fatalf("a level the model hasn't got: %v", err)
+	}
+	if len(f.herdrStarts) != n {
+		t.Fatal("an agent started at a level its model hasn't got")
+	}
+
+	handoff := func(model string) error {
+		to := jsonx.NewObject()
+		to.Set("agent", "codex")
+		to.Set("model", model)
+		to.Set("effort", "persistent")
+		b := jsonx.NewObject()
+		b.Set("from", "alma:lead1")
+		b.Set("to", to)
+		b.Set("note", "go")
+		_, err := svc.Handoff(ctx, b)
+		return err
+	}
+	if err := handoff("gpt-6.3-astra"); err != nil {
+		t.Fatalf("handoff to Astra at Persistent: %v", err)
+	}
+	if err := handoff("gpt-6.2-astra"); err == nil || !strings.Contains(err.Error(), "effort for codex gpt-6.2-astra is") {
+		t.Fatalf("handoff at a level the model hasn't got: %v", err)
+	}
+
+	// Only Codex's are asked for.
+	asked := len(f.asked)
+	b := jsonx.NewObject()
+	b.Set("lead", "alma:lead1")
+	b.Set("agent", "claude")
+	b.Set("effort", "max")
+	b.Set("title", "C")
+	b.Set("brief", "do it")
+	if _, err := svc.Spawn(ctx, b); err != nil || len(f.asked) != asked {
+		t.Fatalf("claude: %v, asked %v", err, f.asked[asked:])
 	}
 }
 
@@ -2197,7 +2291,7 @@ func TestLeadSendAndHandoffEffort(t *testing.T) {
 	hoBad.Set("from", "alma:lead1")
 	toBad := jsonx.NewObject()
 	toBad.Set("agent", "codex")
-	toBad.Set("effort", "max")
+	toBad.Set("effort", "minimal")
 	hoBad.Set("to", toBad)
 	hoBad.Set("note", "go")
 	if _, err := svc.Handoff(ctx, hoBad); err == nil || !strings.Contains(err.Error(), "effort for codex is") {

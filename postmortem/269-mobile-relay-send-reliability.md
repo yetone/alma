@@ -370,7 +370,7 @@ var hasPendingWork: Bool { isGenerating || !unacked.isEmpty || pendingSend != ni
 - `electron/server.ts` - `POST /api/mobile-relay/reconnect` HTTP 接口
 - `electron/team/api.ts` - `TeamRelayStatus.state` 扩展 `replaced`
 - `electron/mobile-relay-client.test.ts` - 被顶替不重连、主动接管、普通掉线重连、停止状态单元测试
-- `postmortem/265-mobile-relay-pairing-takeover-war.md` - 前置事故 PM-265，配对抢占问题记录
+- `postmortem/266-mobile-relay-pairing-takeover-war.md` - 前置事故 PM-266，配对抢占问题记录
 - `src/components/settings/MobileRelaySettings.tsx` - 设置页 Taken over 状态与 Use this Mac 按钮
 - `src/locales/en.json`, `src/locales/ja.json`, `src/locales/zh.json` - 中继设置 UI 三语文案
 - `src/services/teamApiClient.ts` - 前端 Team Relay 状态类型

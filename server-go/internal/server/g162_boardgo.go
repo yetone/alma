@@ -74,6 +74,7 @@ func (s *Server) boardGoRegister(r *router.Registry) {
 			return jsonx.TrimJS(titlequotes.UnquoteTitle(text)), nil
 		},
 		Changed: func(id string) {
+			s.inboxPoke()
 			if s.Threads == nil {
 				return
 			}
@@ -86,6 +87,7 @@ func (s *Server) boardGoRegister(r *router.Registry) {
 			}
 		},
 		RunChanged: func(boardID, cardID, kind, etag string) {
+			s.inboxPoke()
 			if s.Threads == nil {
 				return
 			}

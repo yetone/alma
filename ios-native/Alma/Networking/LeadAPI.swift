@@ -158,11 +158,16 @@ struct LeadChild: Identifiable, Equatable, Sendable {
 /// on a coding agent's screen (docs/lead.md, The thread's ask). Answers name
 /// options by number, from 1.
 struct LeadAsk: Equatable, Sendable, Identifiable {
-    enum Source: String, Sendable { case question, approval, screen }
+    /// The last two only in the inbox: a Legion's commander, a board's run.
+    enum Source: String, Sendable { case question, approval, screen, legion, run }
 
     struct Option: Equatable, Sendable {
         /// What an option does, where Alma knows.
-        enum Kind: String, Sendable { case allowOnce = "allow_once", allowAlways = "allow_always", deny, text }
+        enum Kind: String, Sendable {
+            case allowOnce = "allow_once", allowAlways = "allow_always", deny, text
+            case raise, end, onceMore = "once_more", withdraw // a Legion's
+            case resume, stop // a run's
+        }
         let label: String
         let detail: String
         let kind: Kind?
@@ -214,7 +219,7 @@ struct LeadAsk: Equatable, Sendable, Identifiable {
     /// The ask in one line, for the thread's card.
     var line: String {
         func one(_ s: String) -> String { s.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
-        if source == .question, let q = questions.first(where: { !$0.text.isEmpty }) { return one(q.text) }
+        if source == .question || source == .legion || source == .run, let q = questions.first(where: { !$0.text.isEmpty }) { return one(q.text) }
         let parts = [title, code].map(one).filter { !$0.isEmpty }
         return parts.isEmpty ? one(questions[0].text) : parts.joined(separator: " · ")
     }

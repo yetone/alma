@@ -53,11 +53,22 @@ const (
 	hdsLinkGap  = 3         // the room left either side of a mark
 )
 
+// The same places in QQ 2006's list, whose rows are taller and start with a
+// face (qq2006_buddy.go).
+func hdsKidIn() float32    { return qq2006Num(hdsKidIndent, 22) }
+func hdsLinkAtX() float32  { return qq2006Num(hdsLinkX, 8+qq2006FaceSize/2) }
+func hdsMarkEnd() float32  { return qq2006Num(hdsLinkMark, qq2006RowPadY+qq2006FaceSize) }
+func hdsAgentMid() float32 { return qq2006Num(w3Num(mgRowH, 32)/2, qq2006RowPadY+qq2006FaceSize/2) }
+
+// hdsPlainMid is the middle of a row with no face in any theme: the finished
+// ones' fold, a Legion's member, an Alma chat.
+func hdsPlainMid() float32 { return w3Num(mgRowH, 32) / 2 }
+
 // hdsTreeLink draws one child's tree connector at linkX bending into a row
 // indented by indent (with 8px inner padding).
-func hdsTreeLink(c *ui.Context, p *theme.Palette, linkX, indent, above float32, last bool) {
+// mid is the middle of the child's mark, down from its top.
+func hdsTreeLink(c *ui.Context, p *theme.Palette, linkX, indent, above, mid float32, last bool) {
 	ink := p.Foreground.Alpha(0.16)
-	mid := w3Num(mgRowH, 32) / 2 // the child's mark/title middle
 	w := indent + 8 - linkX - hdsLinkGap
 	if last { // └: down from above and round into the row
 		ui.Box(c.Key("link")).Absolute().Left(linkX).Top(-above).Height(above+mid+.5).Width(w).
@@ -75,13 +86,17 @@ func hdsTreeLink(c *ui.Context, p *theme.Palette, linkX, indent, above float32, 
 // the first child, to just below the lead's mark; under the rest, none (the
 // one above carried it down).
 func hdsKidLink(c *ui.Context, p *theme.Palette, above float32, last bool) {
-	hdsTreeLink(c, p, hdsLinkX, hdsKidIndent, above, last)
+	hdsKidLinkAt(c, p, above, hdsAgentMid(), last)
+}
+
+func hdsKidLinkAt(c *ui.Context, p *theme.Palette, above, mid float32, last bool) {
+	hdsTreeLink(c, p, hdsLinkAtX(), hdsKidIn(), above, mid, last)
 }
 
 // hdsLegionLeafLink draws the Level-2 Legion sub-session connector dropping
 // straight from under Level-1's agent icon into the indented Level-2 text.
-func hdsLegionLeafLink(c *ui.Context, p *theme.Palette, above float32, last bool) {
-	hdsTreeLink(c, p, hdsLegionLeafLinkX, hdsLegionLeafIndent, above, last)
+func hdsLegionLeafLink(c *ui.Context, p *theme.Palette, above, mid float32, last bool) {
+	hdsTreeLink(c, p, hdsLegionLeafLinkX, hdsLegionLeafIndent, above, mid, last)
 }
 
 // hdsLinkAbove is how far the first child's line reaches up into its
@@ -94,7 +109,7 @@ func hdsLinkAbove(lead ui.Element) float32 {
 	if h <= 0 {
 		h = w3Num(mgRowH, 32)
 	}
-	return max(0, h-hdsLinkMark-hdsLinkGap)
+	return max(0, h-hdsMarkEnd()-hdsLinkGap)
 }
 
 // hdsUnit is a row of the list and the further agents nested under it.
@@ -565,7 +580,7 @@ func (a *App) hdsUnitRows(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUnit
 		a.hdsKidRows(c, hdsLinkAbove(lead), len(topKids), func(i int) string { return "kid:" + topKids[i].RowID() }, func(i int) bool { return top[topKids[i].RowID()] }, func(i int, above float32, last bool) {
 			k := topKids[i]
 			subs := subByParent[k.RowID()]
-			ui.Column(c.Key("in")).Shrink(0).Padding(0, 0, 0, hdsKidIndent).Children(func() {
+			ui.Column(c.Key("in")).Shrink(0).Padding(0, 0, 0, hdsKidIn()).Children(func() {
 				hdsKidLink(c, p, above, last)
 				if len(subs) == 0 {
 					one(k)
@@ -587,7 +602,7 @@ func (a *App) hdsUnitRows(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUnit
 				a.hdsKidRows(c, hdsLinkAbove(parentEl), len(subs), func(j int) string { return "sub:" + subs[j].RowID() }, func(j int) bool {
 					return open || hdsKidPinnedWhenParentFolded(subs[j], activeTab)
 				}, func(j int, above float32, last bool) {
-					ui.Column(c.Key("in")).Shrink(0).Padding(0, 0, 0, hdsKidIndent).Children(func() {
+					ui.Column(c.Key("in")).Shrink(0).Padding(0, 0, 0, hdsKidIn()).Children(func() {
 						hdsKidLink(c, p, above, last)
 						one(subs[j])
 					})
@@ -626,12 +641,13 @@ func (a *App) hdsUnitRows(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUnit
 		}
 		return on[u.Kids[i].RowID()]
 	}, func(i int, above float32, last bool) {
-		ui.Column(c.Key("in")).Shrink(0).Padding(0, 0, 0, hdsKidIndent).Children(func() {
-			hdsKidLink(c, p, above, last)
+		ui.Column(c.Key("in")).Shrink(0).Padding(0, 0, 0, hdsKidIn()).Children(func() {
 			if i < fold {
+				hdsKidLink(c, p, above, last)
 				one(u.Kids[i])
 				return
 			}
+			hdsKidLinkAt(c, p, above, hdsPlainMid(), last)
 			if a.hdsKidFold(c, p, done, open) {
 				if a.hds.kidsOpen == nil {
 					a.hds.kidsOpen = map[string]bool{}
@@ -671,8 +687,8 @@ func (a *App) hdsRenderLegionGroups(c *ui.Context, p *theme.Palette, leadEl ui.E
 	}
 	a.hdsKidRows(c, hdsLinkAbove(leadEl), len(groups), func(i int) string { return "lgag:" + groups[i].Agent.Key }, shown, func(i int, above float32, last bool) {
 		g := groups[i]
-		ui.Column(c.Key("in")).Shrink(0).Padding(0, 0, 0, hdsKidIndent).Children(func() {
-			hdsKidLink(c, p, above, last)
+		ui.Column(c.Key("in")).Shrink(0).Padding(0, 0, 0, hdsKidIn()).Children(func() {
+			hdsKidLinkAt(c, p, above, qq2006Num(hdsPlainMid(), 15), last)
 			agOpen := !a.lgFolded(g.Agent.Key, true)
 			if a.hdsLegionAgentRow(c, p, g.Agent, agOpen, len(g.Panes)+len(g.Almas), g.Status) {
 				a.lgToggleFold(g.Agent.Key, true)
@@ -695,7 +711,11 @@ func (a *App) hdsRenderLegionGroups(c *ui.Context, p *theme.Palette, leadEl ui.E
 				return a.current != "" && s.ThreadID == a.current || s.State == "needs_you"
 			}, func(j int, above float32, last bool) {
 				ui.Column(c.Key("in")).Shrink(0).Padding(0, 0, 0, hdsLegionLeafIndent).Children(func() {
-					hdsLegionLeafLink(c, p, above, last)
+					mid := hdsPlainMid()
+					if j < panes {
+						mid = hdsAgentMid()
+					}
+					hdsLegionLeafLink(c, p, above, mid, last)
 					if j < panes {
 						one(g.Panes[j])
 					} else {

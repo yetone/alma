@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { buildInitialActiveTools, ALWAYS_ACTIVE_TOOL_KEYS, earlierLoadedTools, expandActiveToolCompanions, mentionsOverflowArchive, turnLoadedTools, withoutLoadedToolErrors } from './activeToolSet';
 
 // Simulates a large catalog (resolveAllAvailableTools) — the thing that must NEVER
-// reach the wire wholesale (PM-011).
+// reach the wire wholesale (PM-844).
 const FULL_CATALOG = new Set<string>([
     'Bash',
     'BashOutput',
@@ -26,7 +26,7 @@ const FULL_CATALOG = new Set<string>([
     ...Array.from({ length: 130 }, (_, i) => `mcp__server__tool_${i}`), // ~130 MCP tools → 149 total
 ]);
 
-describe('buildInitialActiveTools (PM-011 regression)', () => {
+describe('buildInitialActiveTools (PM-844 regression)', () => {
     it('returns a SMALL set, never the full catalog, when selection is empty', () => {
         const active = buildInitialActiveTools([], FULL_CATALOG, true);
         // The core invariant: the wire stays single/low double digits, NOT ~149.

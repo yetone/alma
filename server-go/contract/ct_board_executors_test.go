@@ -95,6 +95,23 @@ func TestBoardNativeExecutions(t *testing.T) {
 		if runID == "" || dig(snap, "execution", "runId") != runID || dig(snap, "execution", "threadId") != dig(ask, "run", "threadId") || snap["chat"] != nil {
 			t.Fatalf("link changed origin: %v", snap)
 		}
+		// A linked result can be accepted in the Inbox without a Herdr pane.
+		id := str(snap["id"])
+		eventually(t, 10*time.Second, "linked card in the Inbox", func() bool {
+			items, _ := c.get("/api/inbox").Want(200).Obj()["items"].([]any)
+			for _, row := range items {
+				if dig(row, "key") == "card:"+id && dig(row, "card", "id") == id {
+					return true
+				}
+			}
+			return false
+		})
+		detail := c.get("/api/inbox/item?key=" + esc("card:"+id)).Want(200).Obj()
+		if !strings.Contains(str(detail["says"]), delivery) {
+			t.Fatalf("missing linked reply: %v", detail)
+		}
+		c.post("/api/inbox/card", map[string]any{"id": id, "do": "done"}).Want(200)
+		wait(t, p, "done")
 	})
 
 	t.Run("follow a room goal", func(t *testing.T) {

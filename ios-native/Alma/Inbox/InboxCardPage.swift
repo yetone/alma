@@ -52,7 +52,7 @@ struct InboxCardPage: View {
             }
         }
         .animation(Motion.enter, value: id)
-        .overlay(alignment: .bottom) { InboxToast().padding(.bottom, row?.item.group == .review ? 72 : 12) }
+        .overlay(alignment: .bottom) { InboxToast().padding(.bottom, toastFoot(row)) }
         .headerInPage(headerInPage) { header(row) }
         // Its name is in the page; the bar says how far along this is, and
         // the name once that is scrolled away.
@@ -93,7 +93,7 @@ struct InboxCardPage: View {
         }
     }
 
-    private func cardID(_ row: InboxRow) -> String { row.id + "|" + (inbox.ask?.id ?? "") }
+    private func cardID(_ row: InboxRow) -> String { row.place(inbox.ask) }
     private func barName(_ row: InboxRow) -> String? { unnamed == cardID(row) ? row.item.name : nil }
 
     private func place(_ name: String?) -> some View {
@@ -124,7 +124,7 @@ struct InboxCardPage: View {
         Button {
             Haptics.selection()
             app.openInboxChat(row, ask: inbox.ask)
-        } label: { Label("Open Chat", systemImage: "arrow.up.right") }
+        } label: { Label(row.item.openTitle, systemImage: "arrow.up.right") }
             .inboxGlyph(headerInPage)
             .accessibilityIdentifier("inboxOpenChat")
         Menu {
@@ -133,8 +133,14 @@ struct InboxCardPage: View {
             Button { move(1) } label: { Label(String(localized: "inbox.next", defaultValue: "Next"), systemImage: "chevron.right") }
                 .disabled(!inbox.canMove(1))
             if inbox.canAct(row), !inbox.elsewhere {
-                Divider()
-                if row.item.later > 0 {
+                if row.item.group != .past || row.item.back { Divider() }
+                if row.item.group == .past {
+                    if row.item.back {
+                        Button { inbox.putBack(row) } label: {
+                            Label(String(localized: "inbox.putBack", defaultValue: "Put Back in Inbox"), systemImage: "arrow.uturn.backward")
+                        }
+                    }
+                } else if row.item.later > 0 {
                     Button { withAnimation(Motion.snappy) { inbox.wake(row) } } label: { Label("Back to List", systemImage: "arrow.uturn.backward") }
                 } else {
                     InboxLaterMenu(row: row)
@@ -146,6 +152,13 @@ struct InboxCardPage: View {
         } label: { Label("More", systemImage: "ellipsis") }
             .inboxGlyph(headerInPage)
             .accessibilityIdentifier("inboxMore")
+    }
+
+    /// Over the page's own buttons.
+    private func toastFoot(_ row: InboxRow?) -> CGFloat {
+        guard let it = row?.item, it.group != .decide else { return 12 }
+        if it.group == .past { return it.back || inbox.elsewhere ? 72 : 12 }
+        return it.card == nil || inbox.elsewhere ? 72 : it.source == .board ? 124 : 152
     }
 
     private func move(_ n: Int) {
@@ -179,6 +192,8 @@ private struct InboxCard: View {
     private var inbox: InboxModel { app.inbox }
     private var detail: InboxModel.Detail? { inbox.details[InboxModel.detailID(row, ask)] }
     private var decides: Bool { row.item.group == .decide }
+    /// Read, or dealt with: there is only the way back.
+    private var past: Bool { row.item.group == .past }
     private var gone: Bool { inbox.elsewhere && inbox.current?.id == row.id }
     private var acts: Bool { inbox.canAct(row) }
 
@@ -213,7 +228,15 @@ private struct InboxCard: View {
                 }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { if !decides || gone { foot } }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if past, !gone {
+                if row.item.back { foot }
+            } else if gone || !decides && row.item.card == nil {
+                foot
+            } else if !decides, let card = row.item.card {
+                cardFoot(card)
+            }
+        }
         .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
             if HideKeyboardButton.shows {
                 HideKeyboardButton(identifier: "inboxHideKeyboard")
@@ -238,7 +261,7 @@ private struct InboxCard: View {
                     .accessibilityIdentifier("inboxTitle")
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .scrollView(axis: .vertical)).maxY } action: { titleFoot.moved(to: $0, nameLeft) }
                 TimelineView(.periodic(from: .now, by: 30)) { tl in
-                    Text(verbatim: from + " · " + Lead.ago(row.item.date, now: tl.date)).monospacedDigit()
+                    Text(verbatim: from + " · " + when(tl.date)).monospacedDigit()
                 }
                 .font(.footnote)
                 .foregroundStyle(Theme.Text.secondary)
@@ -253,18 +276,21 @@ private struct InboxCard: View {
                     .font(.footnote)
                     .foregroundStyle(Theme.Text.secondary)
             }
+            if let pr = row.item.pr {
+                InboxPRRow(pr: pr) { if let url = URL(string: pr.url) { openURL(url) } }
+            }
             if let d = detail?.value {
-                if !d.you.isEmpty { yours(d.you) }
+                if !d.you.isEmpty, d.you != row.item.name { yours(d.you) }
                 if !d.says.isEmpty {
                     if InboxChatRow.flat(d.says) != asked { MarkdownText(text: d.says) }
-                } else if !decides {
+                } else if row.item.kind == .reply || row.item.kind == .failed {
                     // A turn that ended without a word says so: a blank page
                     // looks like one that is still to come.
                     Text(row.item.kind == .failed ? "Stopped with an error" : "It finished without saying anything.")
                         .foregroundStyle(Theme.Text.secondary)
                         .accessibilityIdentifier("inboxSilent")
                 }
-                if let pr = d.pr, pr.number > 0 {
+                if row.item.pr == nil, let pr = d.pr, pr.number > 0 {
                     LeadPRRow(pr: pr, failed: false, hugs: true) { openURL(pr.url) }
                 }
             } else if let why = detail?.failed {
@@ -304,11 +330,17 @@ private struct InboxCard: View {
     /// The list's words, until the chat's come.
     @ViewBuilder
     private var early: some View {
-        if row.item.preview.isEmpty, row.item.group == .review {
+        if row.item.preview.isEmpty || row.item.kind == .pr, !decides {
             Spinner(size: .small).frame(maxWidth: .infinity).padding(.top, 48)
         } else if InboxChatRow.about(row, app) != asked {
             Text(InboxChatRow.about(row, app)).foregroundStyle(Theme.Text.secondary)
         }
+    }
+
+    /// Since when it waits, or when it was read.
+    private func when(_ now: Date) -> String {
+        guard past else { return Lead.ago(row.item.date, now: now) }
+        return String(localized: "inbox.read", defaultValue: "Read") + " " + Lead.ago(row.item.readDate, now: now)
     }
 
     private var from: String {
@@ -328,7 +360,7 @@ private struct InboxCard: View {
                     note("That turn is over. Your answer goes out as a new message.")
                 }
                 if let a = k.ask, !k.readOnly {
-                    LeadAskCard(ask: a, sending: sending(k), draft: inbox.draft(k, on: row), sendTitle: sendTitle,
+                    LeadAskCard(ask: a, sending: sending(k), draft: inbox.draft(k, on: row), sendTitle: sendTitle, known: row.item.name,
                                 kept: { inbox.keep($0, of: k, on: row) }) { answers, n in
                         send { await inbox.answer(k, answers, option: n) }
                     }
@@ -462,14 +494,39 @@ private struct InboxCard: View {
 
     // MARK: Its foot, where there is only something to read
 
+    private func cardFoot(_ card: InboxBoardCard) -> some View {
+        InboxCardFoot(card: card, name: name(of: card), next: inbox.hasMore, acts: acts,
+                      busy: inbox.sending?.ask == InboxModel.work(card), failure: inbox.failure,
+                      words: inbox.missing(on: row),
+                      typed: { inbox.keep(missing: $0, on: row) },
+                      keep: { Haptics.selection(); hideKeyboard(); inbox.done(row) },
+                      accept: { send { await inbox.accept(card) } },
+                      sendBack: { text in send { await inbox.sendBack(card, text) } })
+    }
+
+    /// Where the page is a chat's, the card is named: its board, and its
+    /// title where that isn't the chat's.
+    private func name(of card: InboxBoardCard) -> String {
+        guard row.item.source != .board else { return "" }
+        return [card.board, card.title == row.item.name ? "" : card.title].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
     private var foot: some View {
         HStack(spacing: 10) {
             if gone {
                 Button {
                     Haptics.selection()
                     inbox.skip()
-                } label: { InboxCapsule(title: Text(inbox.deck.isEmpty ? String(localized: "Back to List") : String(localized: "inbox.next", defaultValue: "Next"))) }
+                } label: { InboxCapsule(title: Text(inbox.waiting.isEmpty ? String(localized: "Back to List") : String(localized: "inbox.next", defaultValue: "Next"))) }
                     .accessibilityIdentifier("inboxNext")
+            } else if past {
+                Button {
+                    Haptics.selection()
+                    inbox.putBack(row)
+                } label: { InboxCapsule(title: Text(String(localized: "inbox.putBack", defaultValue: "Put Back in Inbox")), filled: false) }
+                    .disabled(!acts)
+                    .opacity(acts ? 1 : 0.4)
+                    .accessibilityIdentifier("inboxPutBack")
             } else {
                 Button {
                     Haptics.selection()
@@ -511,12 +568,139 @@ private final class TitleFoot {
     }
 }
 
+/// The pull request that waits, and what it waits for; a tap opens it.
+struct InboxPRRow: View {
+    let pr: InboxPR
+    let open: () -> Void
+
+    var body: some View {
+        Button {
+            Haptics.selection()
+            open()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.triangle.pull")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.Text.secondary)
+                    .accessibilityHidden(true)
+                if pr.number > 0 {
+                    Text(verbatim: "#\(pr.number)")
+                        .font(.subheadline)
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.Text.secondary)
+                        .fixedSize()
+                }
+                Text(pr.title)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.Text.primary)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Text(pr.need.title)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(pr.need.broken ? Theme.Text.destructive : Theme.Text.secondary)
+                    .fixedSize()
+                Image(systemName: "arrow.up.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Theme.Text.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .background(Theme.Text.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.pressable)
+        .accessibilityIdentifier("inboxPR")
+    }
+}
+
+/// A board card is accepted here, or goes back to its agent once what is
+/// still missing is written down.
+private struct InboxCardFoot: View {
+    let card: InboxBoardCard
+    let name: String
+    let next: Bool
+    let acts: Bool
+    let busy: Bool
+    let failure: String?
+    let typed: (String) -> Void
+    let keep: () -> Void
+    let accept: () -> Void
+    let sendBack: (String) -> Void
+    @State private var words: String
+
+    init(card: InboxBoardCard, name: String, next: Bool, acts: Bool, busy: Bool, failure: String?, words: String,
+         typed: @escaping (String) -> Void, keep: @escaping () -> Void, accept: @escaping () -> Void,
+         sendBack: @escaping (String) -> Void) {
+        self.card = card
+        self.name = name
+        self.next = next
+        self.acts = acts
+        self.busy = busy
+        self.failure = failure
+        self.typed = typed
+        self.keep = keep
+        self.accept = accept
+        self.sendBack = sendBack
+        _words = State(initialValue: words)
+    }
+
+    private var said: String { words.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let failure {
+                Label(failure, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(Theme.Text.destructive)
+                    .accessibilityIdentifier("inboxFailure")
+            }
+            if !name.isEmpty {
+                Label { Text(verbatim: name) } icon: { Image(systemName: "rectangle.split.3x1") }
+                    .font(.footnote)
+                    .foregroundStyle(Theme.Text.secondary)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("inboxCardName")
+            }
+            TextField("Send back: what’s still missing?", text: $words, axis: .vertical)
+                .lineLimit(1...5)
+                .font(.subheadline)
+                .foregroundStyle(Theme.Text.primary)
+                .answersOnReturn(secret: false) { if !said.isEmpty, acts, !busy { sendBack(said) } }
+                .accessibilityIdentifier("inboxSendBack")
+                .padding(.horizontal, 14)
+                .padding(.vertical, 11)
+                .background(Theme.Text.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .onChange(of: words) { _, now in typed(now) }
+            HStack(spacing: 10) {
+                Button(action: keep) { InboxCapsule(title: Text("Keep in Review"), filled: false) }
+                    .accessibilityIdentifier("inboxKeep")
+                Button { if said.isEmpty { accept() } else { sendBack(said) } } label: {
+                    InboxCapsule(title: Text(said.isEmpty ? "Accept" : "Send Back"), busy: busy)
+                }
+                .accessibilityIdentifier("inboxAccept")
+            }
+            .buttonStyle(.pressable)
+        }
+        .disabled(!acts || busy)
+        .opacity(acts ? 1 : 0.4)
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
+        .inboxColumn()
+        .background(Theme.Surface.background)
+    }
+}
+
 private struct InboxCapsule: View {
     let title: Text
     var filled = true
+    var busy = false
 
     var body: some View {
         title
+            .opacity(busy ? 0 : 1)
+            .overlay { if busy { Spinner(size: .small, tint: filled ? Theme.Surface.background : Theme.Text.primary) } }
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(filled ? Theme.Surface.background : Theme.Text.primary)
             .frame(maxWidth: .infinity)

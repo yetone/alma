@@ -121,7 +121,7 @@ func TestAgentModels(t *testing.T) {
 	}
 	for q, want := range map[string]string{
 		"":                `{"models":[{"id":"opus","label":"Opus"},{"id":"sonnet","label":"Sonnet"},{"id":"haiku","label":"Haiku"},{"id":"fable","label":"Fable"},{"id":"opusplan","label":"Opus Plan Mode"},{"id":"opus[1m]","label":"Opus (1M context)"},{"id":"sonnet[1m]","label":"Sonnet (1M context)"}],"efforts":["low","medium","high","xhigh","max"],"launch":{"model":["--model","{model}"],"effort":["--effort","{effort}"]}}`,
-		"?agent=codex":    `{"models":[{"id":"gpt-6.2-sol","label":"GPT-6.2-Sol","description":"Fast.","efforts":["low","high"],"defaultEffort":"low"},{"id":"gpt-6-luna"},{"id":"gpt-old"}],"efforts":["low","medium","high","xhigh"],"launch":{"model":["-m","{model}"],"effort":["-c","model_reasoning_effort={effort}"]}}`,
+		"?agent=codex":    `{"models":[{"id":"gpt-6.2-sol","label":"GPT-6.2-Sol","description":"Fast.","efforts":["low","high"],"defaultEffort":"low"},{"id":"gpt-6-luna"},{"id":"gpt-old"}],"efforts":["low","medium","high","xhigh","max","ultra","persistent"],"launch":{"model":["-m","{model}"],"effort":["-c","model_reasoning_effort={effort}"]}}`,
 		"?agent=grok":     `{"models":[],"efforts":["low","medium","high","xhigh"],"launch":{"model":["-m","{model}"],"effort":["--reasoning-effort","{effort}"]}}`,
 		"?agent=pi":       `{"models":[],"efforts":["off","minimal","low","medium","high","xhigh","max"],"launch":{"model":["--model","{model}"],"effort":["--thinking","{effort}"]},"problem":{"code":"failed","command":"pi --list-models","detail":"spawn pi ENOENT"}}`,
 		"?agent=agy":      `{"models":[{"id":"gemini-4-neon-high","label":"Gemini 4 Neon (High)"}],"efforts":["low","medium","high","xhigh","max"],"launch":{"model":["--model","{model}"],"effort":["--effort","{effort}"]}}`,
@@ -175,7 +175,7 @@ func TestAgentModels(t *testing.T) {
 		"execFile(bin, args, { timeout: 20_000, maxBuffer: 8 << 20, windowsHide: true, shell: process.platform === 'win32', env }, (err, stdout) =>",
 		"return listedModels('omp', ['models', '--json'], ompListedModels, listOpts);",
 		"return listedModels('agy', ['models'], agyListedModels, listOpts);",
-		"codex: { efforts: ['low', 'medium', 'high', 'xhigh'], model: ['-m', '{model}'], effort: ['-c', 'model_reasoning_effort={effort}'] },",
+		"codex: { efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'], model: ['-m', '{model}'], effort: ['-c', 'model_reasoning_effort={effort}'] },",
 		"grok: { efforts: ['low', 'medium', 'high', 'xhigh'], model: ['-m', '{model}'], effort: ['--reasoning-effort', '{effort}'] },",
 		"const EFFORT_ORDER = ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];",
 	} {
@@ -489,6 +489,61 @@ func TestEnrichPiModelEffortsFromModelsJSON(t *testing.T) {
 	}
 	if g4 := byID["openai/gpt-4.1"]; !g4.HasEfforts || len(g4.Efforts) != 0 {
 		t.Fatalf("openai/gpt-4.1 efforts = %v (has=%v), want empty", g4.Efforts, g4.HasEfforts)
+	}
+}
+
+// A model Codex's catalog lists takes the levels listed for it; one it
+// doesn't list takes every level Codex has (X: @Gordo_Cheung).
+func TestCodexTopEfforts(t *testing.T) {
+	dir := t.TempDir()
+	catalog := filepath.Join(dir, "models_cache.json")
+	level := func(names ...string) string {
+		var l []string
+		for _, n := range names {
+			l = append(l, `{"effort":"`+n+`"}`)
+		}
+		return strings.Join(l, ",")
+	}
+	os.WriteFile(catalog, []byte(`{"models":[
+		{"slug":"gpt-6.3-astra","visibility":"list","supported_reasoning_levels":[`+level("low", "max", "ultra", "persistent")+`]},
+		{"slug":"gpt-6.2-astra","visibility":"list","supported_reasoning_levels":[`+level("low", "max", "ultra")+`]}]}`), 0o644)
+	s := &Service{}
+	s.models.codexCatalog = func() string { return catalog }
+	home := filepath.Join(dir, "codex")
+	os.MkdirAll(home, 0o755)
+	os.WriteFile(filepath.Join(home, "config.toml"), []byte("model = \"gpt-6.2-astra\"\n"), 0o644)
+	s.models.roots = func(cwd string) AgentConfigRoots {
+		return AgentConfigRoots{Home: dir, Cwd: cwd, Env: map[string]string{"CODEX_HOME": home}}
+	}
+	for _, c := range []struct {
+		model, effort string
+		want          bool
+	}{
+		{"gpt-6.3-astra", "persistent", true},
+		{"gpt-6.2-astra", "ultra", true},
+		{"gpt-6.2-astra", "persistent", false},
+		{"", "persistent", false}, // starts on config.toml's gpt-6.2-astra
+		{"my-gateway-model", "persistent", true},
+		{"my-gateway-model", "minimal", false},
+	} {
+		var args []string
+		if c.model != "" {
+			args = []string{"-m", c.model}
+		}
+		var want []string
+		if c.want {
+			want = []string{"-c", "model_reasoning_effort=" + c.effort}
+		}
+		if got := s.effortLaunchArgs("codex", "", c.effort, args); !reflect.DeepEqual(got, want) {
+			t.Errorf("%q at %s: %q, want %q", c.model, c.effort, got, want)
+		}
+	}
+	for model, want := range map[string]string{
+		"gpt-6.3-astra": "low max ultra persistent", "gpt-6.2-astra": "low max ultra", "": "low max ultra", "my-gateway-model": "",
+	} {
+		if got := strings.Join(s.ModelEfforts("codex", "", model), " "); got != want {
+			t.Errorf("ModelEfforts(%q) = %q, want %q", model, got, want)
+		}
 	}
 }
 

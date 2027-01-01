@@ -42,6 +42,7 @@ func ParseQuery(q map[string][]string) Options {
 	o.Fit = ParseFitParam(first("fit"))
 	o.Ack = first("ack") == "1"
 	o.Bin = first("bin") == "1"
+	o.Files = first("files") == "1"
 	return o
 }
 

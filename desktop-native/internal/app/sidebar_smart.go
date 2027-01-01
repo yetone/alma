@@ -514,11 +514,6 @@ func (a *App) sbSmartCard(c *ui.Context, p *theme.Palette, op float32) {
 	}
 	a.sbSmartBuild()
 
-	foot := p.Border.Alpha(0.2)
-	if p.Dark {
-		foot = ui.RGBA(255, 255, 255, 0.06)
-	}
-
 	card := ui.Column(c.Key("sbCard")).Absolute().Left(sidebarMargin).Top(sidebarMargin).Bottom(sidebarMargin).Width(s.width).
 		Background(p.Card).Border(1, p.CardEdge).Radius(n1WindowCardRadius()).
 		Clip()
@@ -549,7 +544,7 @@ func (a *App) sbSmartCard(c *ui.Context, p *theme.Palette, op float32) {
 					ui.Spinner(c).FontSize(textSm).LineHeight(lhSm)
 				}
 			})
-			a.sbFooterPad(c, p, foot, 9.75, 8.125, 6.5, 6.5)
+			a.sbFooterPad(c, p, 9.75, 8.125, 6.5, 6.5)
 			a.sbResizeHandle(c, p)
 			return
 		}
@@ -616,7 +611,7 @@ func (a *App) sbSmartCard(c *ui.Context, p *theme.Palette, op float32) {
 			sbScrollFades(c, p, &s.mo.smartScroll, sbSimpleFadeH, 1, sbSimpleFadeDur)
 			a.sbFlushFreshGone(c)
 		})
-		a.sbFooterPad(c, p, foot, 9.75, 8.125, 6.5, 6.5)
+		a.sbFooterPad(c, p, 9.75, 8.125, 6.5, 6.5)
 		a.sbResizeHandle(c, p)
 	})
 }

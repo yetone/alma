@@ -7,9 +7,9 @@ import (
 	"unicode"
 )
 
-// CodexEfforts are the reasoning levels Codex's /model takes as
-// --reasoning=<level>, in its picker's order.
-var CodexEfforts = []string{"low", "medium", "high", "xhigh"}
+// CodexEfforts are the reasoning levels Codex takes, in its picker's order:
+// what a model its catalog doesn't list is offered. A listed one has its own.
+var CodexEfforts = []string{"low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
 
 // AgentModelOption is one model GET /api/herdr/models lists: its ID (what
 // /model and --model take), the name the agent shows for it, the group it is

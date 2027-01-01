@@ -79,7 +79,11 @@ struct AlmaApp: App {
                 }
                 .onChange(of: appearance) { _, raw in Appearance.apply(raw) }
                 .onOpenURL { url in
-                    if let link = PairingLink.parse(url.absoluteString) {
+                    if DemoMode.isLink(url.absoluteString) {
+                        // Only where no computer is: a link must not take
+                        // anyone away from theirs.
+                        if app.pairing == nil { app.startDemo() }
+                    } else if let link = PairingLink.parse(url.absoluteString) {
                         app.pendingPairingLink = link
                     } else if url.scheme == "alma", url.host == "share" {
                         app.takeShares()

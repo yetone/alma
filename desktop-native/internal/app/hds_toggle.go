@@ -114,8 +114,9 @@ func (a *App) hdsTrackOn() bool {
 	return hdsTrackDefault
 }
 
-// hdsToggle is the toggle under the drag strip; top is the extra top
-// padding (the project sidebar's shorter strip).
+// hdsToggle is the toggle under the drag strip; top is the room over it.
+// Every sidebar passes 0 under a 39pt strip, so the tabs stand still on a
+// switch (sb_tabs_line_test.go).
 func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 	r := a.rcRoot() // a remote chat's toggle is this computer's (rc_host.go)
 	if r.hds.reg == nil {
@@ -252,6 +253,9 @@ func (a *App) hdsTabs(c *ui.Context, p *theme.Palette, r *App, side, waiting, al
 		tx, tW := hdsThumbSpan(rects, n, thumbAt)
 		thumb := ui.Box(c.Key("thumb")).Absolute().Left(2).Top(2).Bottom(2).Width(tW).Radius(8)
 		switch {
+		case qq2006On(): // a raised page tab
+			thumb.ForceRadius(3).LinearGradient(ui.LinearGradient{Angle: 180, From: w3Re(qqC.white), To: w3Re(ui.Hex("#e8f3ff"))}).
+				BorderWidth(1, 1, 1, 1).BorderColor(w3Re(qqC.drawerBorder))
 		case !track: // a soft fill, flat
 			thumb.Background(hdsThumbFill(p))
 		case p.Dark:

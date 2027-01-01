@@ -80,10 +80,11 @@ final class InboxUITests: XCTestCase {
         XCTAssertTrue(e.waitForExistence(timeout: 12), "the card isn't \(place)", line: line)
     }
 
-    private func toTheInbox() {
+    private func toTheInbox(rows: Bool = true) {
         let home = app.buttons["Inbox"].firstMatch
         wait(home, "no way to the inbox")
         home.tap()
+        guard rows else { return }
         wait(row("alma:mig"), "the inbox's rows didn't come")
     }
 
@@ -204,6 +205,55 @@ final class InboxUITests: XCTestCase {
         XCTAssertTrue(keys().contains("herdr:w1:p3"), "Undo didn't bring it back")
     }
 
+    func testABoardCardIsDealtWithHere() throws {
+        fixture("work")
+        launch()
+        toTheInbox()
+        shot("inbox-20-work")
+        let r = row("herdr:w1:p9")
+        XCTAssertTrue(r.label.contains("The export is in"), r.label)
+        r.tap()
+        wait(any("inboxPR"), "its pull request isn't there")
+        let accept = app.buttons["inboxAccept"].firstMatch
+        wait(accept, "nothing to accept it with")
+        XCTAssertEqual(accept.label, "Accept")
+        sleep(1)
+        shot("inbox-21-card")
+        let field = any("inboxSendBack")
+        field.tap()
+        field.typeText("Dark mode")
+        XCTAssertEqual(accept.label, "Send Back")
+        sleep(1)
+        shot("inbox-22-back")
+        accept.tap()
+        // Its pull request is still to be seen to, and the next is on show.
+        wait(any("inboxCardName"), "the card is still on show", gone: true)
+        sleep(1)
+        shot("inbox-23-next")
+        XCTAssertTrue(keys().contains("herdr:w1:p9"))
+        app.buttons["Back"].firstMatch.tap()
+        wait(row("alma:mig"), "the list isn't back")
+        // Looked at, it is below the news.
+        app.swipeUp()
+        let left = row("herdr:w1:p9")
+        wait(left, "its row is gone")
+        XCTAssertTrue(left.label.contains("Waits for review · #209"), left.label)
+    }
+
+    func testACardWithNoChatOpensOnItsBoard() throws {
+        fixture("work")
+        launch()
+        toTheInbox()
+        row("card:c2").tap()
+        let open = app.buttons["inboxOpenChat"].firstMatch
+        wait(open, "no way to its board")
+        XCTAssertEqual(open.label, "Open Card")
+        open.tap()
+        wait(app.navigationBars["Review"].firstMatch, "the card didn't open")
+        sleep(1)
+        shot("inbox-24-board")
+    }
+
     func testSwipes() throws {
         launch()
         toTheInbox()
@@ -239,5 +289,98 @@ final class InboxUITests: XCTestCase {
         shot("inbox-13-elsewhere")
         app.buttons["inboxNext"].firstMatch.tap()
         at("1 / 4")
+    }
+
+    /// What was read is under the list, folded: it can be read again there,
+    /// and go back.
+    func testWhatWasReadCanBeReadAgain() throws {
+        fixture("past")
+        launch()
+        toTheInbox()
+        let head = app.buttons["inboxPart-past"].firstMatch
+        for _ in 0 ..< 4 where !(head.exists && head.isHittable) { app.swipeUp() }
+        wait(head, "nothing says where what was read is")
+        XCTAssertFalse(app.descendants(matching: .any)["inboxRow-alma:pa1"].exists, "it is folded")
+        shot("inbox-14-read-folded")
+        head.tap()
+        let one = row("alma:pa1")
+        for _ in 0 ..< 4 where !one.isHittable { app.swipeUp() }
+        sleep(1)
+        shot("inbox-15-read")
+        one.tap()
+        wait(app.buttons["inboxPutBack"].firstMatch, "no way back from the page")
+        XCTAssertFalse(app.buttons["inboxDone"].exists)
+        sleep(1)
+        shot("inbox-16-read-page")
+        app.buttons["inboxPutBack"].firstMatch.tap()
+        wait(app.buttons["inboxDone"].firstMatch, "it didn't become one that waits")
+        XCTAssertTrue(keys().contains("alma:pa1"))
+        sleep(1)
+        shot("inbox-17-put-back")
+        app.buttons["Back"].firstMatch.tap()
+        wait(row("alma:pa1"), "it isn't in the list")
+        sleep(1)
+        XCTAssertTrue(keys().contains("alma:pa1"), "leaving the page read it again")
+        let web = row("herdr:w9:p3")
+        for _ in 0 ..< 4 where !web.isHittable { app.swipeUp() }
+        web.swipeLeft()
+        let back = app.buttons["Put Back in Inbox"].firstMatch
+        if back.waitForExistence(timeout: 2), back.isHittable { shot("inbox-18-swipe"); back.tap() }
+        sleep(1)
+        XCTAssertTrue(keys().contains("herdr:w9:p3"))
+    }
+
+    /// The daily reminder is picked in Settings, for a computer that has one.
+    func testTheDailyReminderIsPicked() throws {
+        launch()
+        toTheInbox()
+        let gear = app.buttons["Settings"].firstMatch
+        wait(gear, "no way to the settings")
+        gear.tap()
+        let at = any("settings.inboxReminder")
+        for _ in 0 ..< 8 where !(at.exists && at.isHittable) { app.swipeUp(velocity: .slow) }
+        wait(at, "no reminder to set")
+        shot("reminder-off")
+        at.tap()
+        let nine = app.buttons.matching(NSPredicate(format: "label MATCHES %@", "9:00.AM")).firstMatch
+        wait(nine, "no times")
+        shot("reminder-times")
+        nine.tap()
+        wait(nine, "the times stayed", gone: true)
+        let saved = expectation(for: NSPredicate { [self] _, _ in
+            (fixture("api/settings")["general"] as? [String: Any])?["inboxReminder"] as? String == "09:00"
+        }, evaluatedWith: nil)
+        wait(for: [saved], timeout: 12)
+        shot("reminder-on")
+    }
+
+    /// The rows go under the title and the clock, and must not be read through
+    /// them.
+    func testRowsFadeUnderTheTop() throws {
+        fixture("past")
+        launch()
+        toTheInbox()
+        let head = app.buttons["inboxPart-past"].firstMatch
+        for _ in 0 ..< 4 where !(head.exists && head.isHittable) { app.swipeUp() }
+        wait(head, "nothing says where what was read is")
+        head.tap()
+        app.swipeUp()
+        sleep(1)
+        shot("inbox-30-scrolled")
+    }
+
+    func testAllDoneStillHasWhatWasRead() throws {
+        fixture("past")
+        fixture("clear")
+        launch()
+        toTheInbox(rows: false)
+        wait(app.descendants(matching: .any)["inboxEmpty"].firstMatch, "nothing says it is all done")
+        let head = app.buttons["inboxPart-past"].firstMatch
+        wait(head, "what was read is out of reach")
+        shot("inbox-19-all-done")
+        head.tap()
+        wait(row("alma:pa1"), "it doesn't open")
+        sleep(1)
+        shot("inbox-20-all-done-open")
     }
 }

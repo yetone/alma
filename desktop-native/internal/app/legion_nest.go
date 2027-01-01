@@ -1305,6 +1305,9 @@ func (a *App) hdsLegionAlmaRow(c *ui.Context, p *theme.Palette, s lgNestSession)
 		b.Background(p.Foreground.Alpha(.035))
 	}
 	fg = w3SideRow(c, b, active, fg)
+	if active && w3On() {
+		p = w3SelPalette(p, fg)
+	}
 	b.Transition(colorFade(150 * time.Millisecond))
 	fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)
 	b.Children(func() {
