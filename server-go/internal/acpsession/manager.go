@@ -119,8 +119,7 @@ type Session struct {
 	workedAt          time.Time     // last sign of work between prompts: a background process seen, or the agent speaking
 	baseline          *baselineRead // per-turn baseline for Stop
 	sessionBaseline   *baselineRead // initial session baseline preserved across turns for idle-reap bg check
-	turnThread        string        // the in-flight Alma turn's thread and message
-	turnMessage       string
+	turnState         TurnState     // the in-flight Alma turn, never the agent's launch env
 	// secretsStamp is which injected secrets the agent started with (G340).
 	secretsStamp string
 	// ctxUsed is the agent's last usage_update.used (g_compactguard.go).
@@ -185,6 +184,9 @@ type ManagerDeps struct {
 	OwnPid              int
 	// TurnContext is the in-flight Alma turn (toolHooksContext): thread and message id.
 	TurnContext func(ctx context.Context) (threadID, messageID string)
+	// BotTurnEnv issues bot authority for a matching prompt and returns its
+	// revoker. The file is cleared and the authority revoked when it settles.
+	BotTurnEnv  func(ctx context.Context, threadID string) (map[string]string, func())
 	CancelGrace time.Duration
 	// EndAtReply: the thread's turn is one nobody watches (a personal
 	// run), so it ends at the agent's reply (TurnHooks.EndAtReply).
@@ -459,8 +461,16 @@ func (m *Manager) Prompt(ctx context.Context, s *Session, sessionID string, prom
 	if m.d.TurnContext != nil {
 		tid, mid = m.d.TurnContext(ctx)
 	}
+	st := TurnStateFor(s.AlmaThreadID, tid, mid)
+	if st.MessageID != "" && tid == s.AlmaThreadID && m.d.BotTurnEnv != nil {
+		env, release := m.d.BotTurnEnv(ctx, tid)
+		if release != nil {
+			defer release()
+		}
+		st.BotID, st.RoomThreadID, st.TurnToken = env["ALMA_BOT_ID"], env["ALMA_ROOM_ID"], env["ALMA_TURN_TOKEN"]
+	}
 	s.mu.Lock()
-	s.turnThread, s.turnMessage = tid, mid
+	s.turnState = st
 	s.mu.Unlock()
 	return s.Guard.Prompt(ctx, sessionID, s.Agent.SessionCancel, prompt)
 }
@@ -476,7 +486,7 @@ func (m *Manager) hooks(s *Session) TurnHooks {
 			s.mu.Lock()
 			s.activePrompts++
 			s.lastActiveAt = m.d.Now()
-			tid, mid := s.turnThread, s.turnMessage
+			st := s.turnState
 			r := &baselineRead{done: make(chan struct{})}
 			s.baseline = r
 			if s.sessionBaseline == nil {
@@ -491,7 +501,7 @@ func (m *Manager) hooks(s *Session) TurnHooks {
 				}
 			}
 			s.mu.Unlock()
-			m.d.WriteTurnState(s.TurnFile, TurnStateFor(s.AlmaThreadID, tid, mid))
+			m.d.WriteTurnState(s.TurnFile, st)
 			m.mu.Unlock()
 			go func() {
 				r.tree = m.readAgentTree(s)
@@ -505,6 +515,7 @@ func (m *Manager) hooks(s *Session) TurnHooks {
 			done := s.activePrompts == 0
 			if done {
 				s.baseline = nil
+				s.turnState = TurnState{ThreadID: s.AlmaThreadID}
 			}
 			s.mu.Unlock()
 			if done {

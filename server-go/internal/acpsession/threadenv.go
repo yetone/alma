@@ -11,15 +11,18 @@ import (
 
 // acp-thread-env.ts: which conversation (and turn) a command run by an ACP
 // agent belongs to. The thread id goes into the spawn env; the in-flight
-// message id into a small file the manager rewrites at each prompt, named by
-// ALMA_TURN_FILE (bin/alma reads it into ALMA_MESSAGE_ID).
+// message id and bot authority into a small file the manager rewrites at each
+// prompt, named by ALMA_TURN_FILE. They cannot live in a reusable agent's env.
 
 const TurnFileEnv = "ALMA_TURN_FILE"
 
 // TurnState is AcpTurnState.
 type TurnState struct {
-	ThreadID  string `json:"threadId"`
-	MessageID string `json:"messageId,omitempty"`
+	ThreadID     string `json:"threadId"`
+	MessageID    string `json:"messageId,omitempty"`
+	BotID        string `json:"botId,omitempty"`
+	RoomThreadID string `json:"roomThreadId,omitempty"`
+	TurnToken    string `json:"turnToken,omitempty"`
 }
 
 // DefaultTurnDir is defaultAcpTurnDir.
