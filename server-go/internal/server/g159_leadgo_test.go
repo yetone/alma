@@ -79,6 +79,25 @@ func TestG159LeadGoRegister(t *testing.T) {
 	}
 }
 
+func TestG159LeadHostThreadModel(t *testing.T) {
+	s := newG159Server(t)
+	ctx := context.Background()
+	if _, err := s.DB().Exec(`INSERT INTO chat_threads (id, title, model, reasoning_effort, created_at, updated_at)
+		VALUES ('lead1', 'Lead', 'deepseek:deepseek-chat', 'high', 't', 't')`); err != nil {
+		t.Fatal(err)
+	}
+	th := (&leadHost{s: s}).Thread(ctx, "lead1")
+	if th == nil || th.Model != "deepseek:deepseek-chat" || th.Effort != "high" {
+		t.Fatalf("thread %+v", th)
+	}
+	if _, err := s.DB().Exec(`INSERT INTO chat_threads (id, title, created_at, updated_at) VALUES ('lead2', 'No model', 't', 't')`); err != nil {
+		t.Fatal(err)
+	}
+	if th := (&leadHost{s: s}).Thread(ctx, "lead2"); th == nil || th.Model != "" {
+		t.Fatalf("thread without model %+v", th)
+	}
+}
+
 func TestG159LeadNodeOps(t *testing.T) {
 	s := newG159Server(t)
 	ctx := context.Background()

@@ -51,6 +51,8 @@ func (e *RPCError) Error() string { return e.Message }
 // Thread is an Alma chat as a lead sees it; "" fields are null.
 type Thread struct {
 	ID, Title, ProjectID, Cwd string
+	// Model is the chat's own model ("" when unset).
+	Model string
 	// Effort is its reasoning effort ("" when unknown).
 	Effort string
 }
@@ -1812,12 +1814,19 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 		if projectID == "" && !isolated {
 			projectID = leadDesc.projectID
 		}
-		// The lead chat's reasoning effort, unless --effort says otherwise
-		// (children ran at the default medium under a high lead; Discord:
-		// theearlywinter).
-		if effort == "" && leadP.Kind == "alma" {
+		// The lead chat's own model and reasoning effort, unless --model or
+		// --effort says otherwise. An unset model fell through to the user's
+		// last-used model, so switching models in another chat changed what
+		// this lead spawned (#1672). Effort inherits since children ran at
+		// the default medium under a high lead (Discord: theearlywinter).
+		if leadP.Kind == "alma" && (model == "" || effort == "") {
 			if t := s.host().Thread(ctx, leadP.ThreadID); t != nil {
-				effort = t.Effort
+				if model == "" {
+					model = t.Model
+				}
+				if effort == "" {
+					effort = t.Effort
+				}
 			}
 		}
 		leadParentID := ""

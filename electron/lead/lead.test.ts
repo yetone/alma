@@ -124,11 +124,13 @@ function fakeHost() {
             state: string;
             reply: string | null;
             messages: { role: string; text: string }[];
+            model?: string;
             effort?: string;
         }
     >();
     const panes: Pane[] = [];
     const sent: { threadId: string; text: string; fromThreadId?: string }[] = [];
+    const sentModels: (string | undefined)[] = [];
     const sentEfforts: (string | undefined)[] = [];
     const leadTurns: { threadId: string; text: string }[] = [];
     const notices: { threadId: string; text: string }[] = [];
@@ -140,7 +142,7 @@ function fakeHost() {
     const host: LeadHost = {
         thread: id => {
             const t = threads.get(id);
-            return t ? { id, title: t.title, projectId: t.projectId, cwd: t.cwd, effort: t.effort ?? null } : null;
+            return t ? { id, title: t.title, projectId: t.projectId, cwd: t.cwd, model: t.model ?? null, effort: t.effort ?? null } : null;
         },
         createThread: (title, opts) => {
             const id = `t${++nextId}`;
@@ -151,11 +153,13 @@ function fakeHost() {
                 state: 'idle',
                 reply: null,
                 messages: [],
+                ...(opts.model ? { model: opts.model } : {}),
                 ...(opts.effort ? { effort: opts.effort } : {}),
             });
             return id;
         },
         sendAlma: async (threadId, text, opts) => {
+            sentModels.push(opts.model);
             sentEfforts.push(opts.reasoningEffort);
             sent.push({ threadId, text, ...(opts.fromThreadId ? { fromThreadId: opts.fromThreadId } : {}) });
             const t = threads.get(threadId)!;
@@ -237,6 +241,7 @@ function fakeHost() {
         threads,
         panes,
         sent,
+        sentModels,
         sentEfforts,
         leadTurns,
         notices,
@@ -382,6 +387,27 @@ describe('LeadService', () => {
         // A follow-up runs at the child's own effort.
         await svc.send({ lead: 'alma:lead1', child: '#2', text: 'more' });
         expect(f.sentEfforts.at(-1)).toBe('low');
+    });
+
+    it("gives an Alma child the lead chat's model, or --model's (#1672)", async () => {
+        const { f, svc } = make();
+        f.threads.get('lead1')!.model = 'deepseek:deepseek-chat';
+        svc.startLead({ ref: 'alma:lead1' });
+        const a = await svc.spawn({ lead: 'alma:lead1', title: 'A', brief: 'a' });
+        expect(f.threads.get(a.open.threadId!)!.model).toBe('deepseek:deepseek-chat');
+        expect(f.sentModels[0]).toBe('deepseek:deepseek-chat');
+        const b = await svc.spawn({ lead: 'alma:lead1', title: 'B', brief: 'b', model: 'gemini:gemini-4-carbon' });
+        expect(f.threads.get(b.open.threadId!)!.model).toBe('gemini:gemini-4-carbon');
+        expect(f.sentModels[1]).toBe('gemini:gemini-4-carbon');
+        // A lead thread with no model of its own leaves the model unset.
+        f.threads.get('lead1')!.model = undefined;
+        const c = await svc.spawn({ lead: 'alma:lead1', title: 'C', brief: 'c' });
+        expect(f.threads.get(c.open.threadId!)!.model).toBeUndefined();
+        expect(f.sentModels[2]).toBeUndefined();
+        // Coding agents are a separate world: no Alma model leaks into their flags.
+        f.threads.get('lead1')!.model = 'deepseek:deepseek-chat';
+        await svc.spawn({ lead: 'alma:lead1', agent: 'claude', title: 'D', brief: 'd' });
+        expect(f.herdrStarts.at(-1)?.args).toBeUndefined();
     });
 
     it('forwards --effort to coding agents via native flags and rejects unsupported agents or levels', async () => {

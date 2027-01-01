@@ -205,7 +205,7 @@ alma lead handoff [--to alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|g
 
 - Tools: `Bash` (only `alma …` and text filters: `head tail grep jq wc sort cat echo printf sed -n date sleep`; no redirection into files), `Skill`, `WebSearch`, `WebFetch`, `AskUserQuestion`. Everything else is off for the lead's turns.
 - The `lead` skill is always loaded; it tells the model to plan, delegate, follow up and report, never to do the work itself.
-- Its threads start in the lead's project (folder) unless told otherwise.
+- Its Alma threads start in the lead's project (folder) and on the lead chat's model and reasoning effort unless told otherwise (`--project`, `--model`, `--effort`).
 
 ## Lead mode (herdr chats)
 

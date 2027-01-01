@@ -202,7 +202,7 @@ func TestReportKeepsItsEnd(t *testing.T) {
 
 type fakeThread struct {
 	title, projectID, cwd, state string
-	effort                       string
+	model, effort                string
 	reply                        *string
 	messages                     []Message
 }
@@ -210,24 +210,25 @@ type fakeThread struct {
 type sentAlma struct{ threadID, text, from string }
 
 type fake struct {
-	mu           sync.Mutex
-	threads      map[string]*fakeThread
-	panes        []Pane
+	mu              sync.Mutex
+	threads         map[string]*fakeThread
+	panes           []Pane
 	sent            []sentAlma
 	sentEfforts     []string
+	sentModels      []string
 	nextSendSteered bool
 	leadTurns       []sentAlma
-	notices      []sentAlma
-	herdrStarts  []*jsonx.Object
-	sentRemote   []*jsonx.Object
-	remoteAgents map[string]string // computerID -> raw JSON response for GET agents
-	remoteGets   []string          // computerID + ":" + path
-	computersFn  func() []ComputerState
-	nextID       int
-	leadBusy     bool
-	leadErr      error
-	orders       string
-	summarizeFn  func(context.Context, string) (string, error)
+	notices         []sentAlma
+	herdrStarts     []*jsonx.Object
+	sentRemote      []*jsonx.Object
+	remoteAgents    map[string]string // computerID -> raw JSON response for GET agents
+	remoteGets      []string          // computerID + ":" + path
+	computersFn     func() []ComputerState
+	nextID          int
+	leadBusy        bool
+	leadErr         error
+	orders          string
+	summarizeFn     func(context.Context, string) (string, error)
 }
 
 func newFake() *fake { return &fake{threads: map[string]*fakeThread{}, nextID: 1} }
@@ -241,23 +242,24 @@ func (f *fake) Thread(_ context.Context, id string) *Thread {
 	if t == nil {
 		return nil
 	}
-	return &Thread{ID: id, Title: t.title, ProjectID: t.projectID, Cwd: t.cwd, Effort: t.effort}
+	return &Thread{ID: id, Title: t.title, ProjectID: t.projectID, Cwd: t.cwd, Model: t.model, Effort: t.effort}
 }
 
-func (f *fake) CreateThread(_ context.Context, title, projectID, _, effort string) (string, error) {
+func (f *fake) CreateThread(_ context.Context, title, projectID, model, effort string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.nextID++
 	id := "t" + strconv.Itoa(f.nextID)
-	f.threads[id] = &fakeThread{title: title, projectID: projectID, state: "idle", effort: effort}
+	f.threads[id] = &fakeThread{title: title, projectID: projectID, state: "idle", model: model, effort: effort}
 	return id, nil
 }
 
-func (f *fake) SendAlma(_ context.Context, id, text, from, _, effort string) (int, any) {
+func (f *fake) SendAlma(_ context.Context, id, text, from, model, effort string) (int, any) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.sent = append(f.sent, sentAlma{id, text, from})
 	f.sentEfforts = append(f.sentEfforts, effort)
+	f.sentModels = append(f.sentModels, model)
 	t := f.threads[id]
 	t.state = "running"
 	t.messages = append(t.messages, Message{Role: "user", Text: text})

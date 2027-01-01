@@ -84,8 +84,15 @@ export interface LeadMessage {
 }
 
 export interface LeadHost {
-    /** An Alma chat's title and project, or null when it is gone. */
-    thread(threadId: string): { id: string; title: string; projectId: string | null; cwd: string | null; effort?: string | null } | null;
+    /** An Alma chat's title, project, model and effort, or null when it is gone. */
+    thread(threadId: string): {
+        id: string;
+        title: string;
+        projectId: string | null;
+        cwd: string | null;
+        model?: string | null;
+        effort?: string | null;
+    } | null;
     createThread(
         title: string,
         opts: { projectId?: string | null; model?: string; effort?: string; leadParentId?: string; preserveNoProject?: boolean; isolated?: boolean }
@@ -859,13 +866,18 @@ export class LeadService {
         if (agent === 'alma') {
             const explicitProject = str(b.projectId);
             const projectId = isolated ? (explicitProject ?? null) : (explicitProject ?? leadDesc.projectId);
-            // The lead chat's reasoning effort, unless --effort says otherwise
-            // (children ran at the default medium under a high lead; Discord: theearlywinter).
-            const childEffort = effort ?? (leadP.kind === 'alma' ? (this.host.thread(leadP.threadId)?.effort ?? undefined) : undefined);
+            // The lead chat's own model and reasoning effort, unless --model or
+            // --effort says otherwise. An unset model fell through to the user's
+            // last-used model, so switching models in another chat changed what
+            // this lead spawned (#1672). Effort inherits since children ran at
+            // the default medium under a high lead (Discord: theearlywinter).
+            const leadThread = leadP.kind === 'alma' ? this.host.thread(leadP.threadId) : null;
+            const childModel = model ?? leadThread?.model ?? undefined;
+            const childEffort = effort ?? leadThread?.effort ?? undefined;
             const preserveNoProject = isolated ? !projectId : leadP.kind === 'alma' && !explicitProject && leadDesc.projectId === null;
             const threadId = this.host.createThread(title, {
                 projectId,
-                ...(model ? { model } : {}),
+                ...(childModel ? { model: childModel } : {}),
                 ...(childEffort ? { effort: childEffort } : {}),
                 ...(leadP.kind === 'alma' ? { leadParentId: leadP.threadId } : {}),
                 ...(preserveNoProject ? { preserveNoProject: true } : {}),
@@ -876,7 +888,7 @@ export class LeadService {
             this.save();
             const r = await this.host.sendAlma(threadId, text, {
                 ...(leadP.kind === 'alma' && !isolated ? { fromThreadId: leadP.threadId } : {}),
-                ...(model ? { model } : {}),
+                ...(childModel ? { model: childModel } : {}),
                 ...(childEffort ? { reasoningEffort: childEffort } : {}),
             });
             if (r.status >= 400) {

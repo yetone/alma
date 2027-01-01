@@ -265,15 +265,15 @@ func (h *leadHost) Thread(ctx context.Context, id string) *lead.Thread {
 	if db == nil {
 		return nil
 	}
-	var title, wsID, path, remote, effort sql.NullString
+	var title, wsID, path, remote, model, effort sql.NullString
 	var temp sql.NullInt64
-	err := db.QueryRowContext(ctx, `SELECT t."title", t."workspace_id", w."path", w."remote_host_id", w."is_temporary", t."reasoning_effort"
+	err := db.QueryRowContext(ctx, `SELECT t."title", t."workspace_id", w."path", w."remote_host_id", w."is_temporary", t."model", t."reasoning_effort"
 		FROM "chat_threads" t LEFT JOIN "workspaces" w ON w."id" = t."workspace_id" WHERE t."id" = ?`, id).
-		Scan(&title, &wsID, &path, &remote, &temp, &effort)
+		Scan(&title, &wsID, &path, &remote, &temp, &model, &effort)
 	if err != nil {
 		return nil
 	}
-	t := &lead.Thread{ID: id, Title: title.String, ProjectID: wsID.String, Effort: effort.String}
+	t := &lead.Thread{ID: id, Title: title.String, ProjectID: wsID.String, Model: model.String, Effort: effort.String}
 	if path.Valid && remote.String == "" && temp.Int64 == 0 {
 		t.Cwd = path.String
 	}
