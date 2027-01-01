@@ -452,7 +452,7 @@ func TestCodexPrewarmedSessionGetsPromptAndKeepsOptions(t *testing.T) {
 		}
 	}
 	started := ""
-	m.SetAfterStartSession(func(context.Context) { started = m.SessionID() })
+	m.SetAfterStartSession(func(context.Context) error { started = m.SessionID(); return nil })
 	system := strings.Repeat("Alma instruction. ", 700)
 	for _, question := range []string{"What is the user's real question?", "second", "third"} {
 		streamTurn(t, m, sysTurn(system, userMsg(question)))
@@ -500,6 +500,35 @@ func TestCodexPrewarmedReplacementFailureDoesNotSendInline(t *testing.T) {
 	_, err := m.DoStream(context.Background(), provider.CallOptions{Prompt: sysTurn("System instructions", userMsg("question"))})
 	if err == nil || countMethod(a, MethodSessionPrompt) != 0 || m.SessionID() != "warm" {
 		t.Fatalf("failed replacement sent a prompt or lost the session: err=%v methods=%v session=%s", err, a.methods(), m.SessionID())
+	}
+}
+
+func TestCodexWarmSessionHookFailure(t *testing.T) {
+	a := newFakeAgent()
+	a.initResult = agentInit("@agentclientprotocol/codex-acp", true)
+	a.newSession = func(*jsjson.Object) any {
+		return jsjson.Obj("sessionId", fmt.Sprintf("sess-%d", countMethod(a, MethodSessionNew)))
+	}
+	m := agyModel(t, a, Settings{SystemPromptAppend: true})
+	defer m.ForceCleanup()
+	if _, err := m.InitSession(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	failure := errors.New("restore failed")
+	m.SetAfterStartSession(func(context.Context) error {
+		if m.SessionID() == "sess-2" {
+			return failure
+		}
+		return nil
+	})
+	prompt := sysTurn("Alma", userMsg("question"))
+	_, err := m.DoStream(t.Context(), provider.CallOptions{Prompt: prompt})
+	if !errors.Is(err, failure) || m.SessionID() != "sess-1" || countMethod(a, MethodSessionPrompt) != 0 {
+		t.Fatalf("failed replacement: err=%v session=%s methods=%v", err, m.SessionID(), a.methods())
+	}
+	streamTurn(t, m, prompt)
+	if m.SessionID() != "sess-3" || countMethod(a, MethodSessionPrompt) != 1 {
+		t.Fatalf("retry: session=%s methods=%v", m.SessionID(), a.methods())
 	}
 }
 

@@ -158,7 +158,7 @@ func ProviderSettings(req SpawnRequest, o ModelSpawnOptions) acp.Settings {
 	if !ok {
 		modelConfig = os.Getenv("CLAUDE_MODEL_CONFIG")
 	}
-	if meta := ClaudeCodeSessionMeta(IsClaudeCodeAcp(req.Config.Command, req.Config.Args), window, modelConfig); meta != nil {
+	if meta := ClaudeCodeSessionMeta(IsClaudeCodeAcp(req.Config.Command, req.Config.Args), window, modelConfig, req.Config.Ultracode, req.Config.UltracodeEffort); meta != nil {
 		session.Set("_meta", meta)
 	}
 	return acp.Settings{

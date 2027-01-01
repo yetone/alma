@@ -179,6 +179,10 @@ export function withClaudeCodeCompactWindow<T extends Record<string, string | un
     return { ...(env ?? {}), CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(override) } as unknown as T;
 }
 
+export function supportsClaudeUltracode(command?: string | null, levels?: readonly string[]): boolean {
+    return (command === 'claude-code-acp' || command === 'acp-extension-claude' || command === 'claude-agent-acp') && !!levels?.includes('xhigh');
+}
+
 /**
  * The same window as session/new's `_meta.claudeCode.options.settings`, which
  * the adapter hands to Claude Code as `--settings`. The variable alone loses:
@@ -193,8 +197,8 @@ export function withClaudeCodeCompactWindow<T extends Record<string, string | un
  * `modelConfig` is CLAUDE_MODEL_CONFIG: the adapter reads it only when no
  * settings are given, so what it carries goes in with them.
  */
-export function claudeCodeSessionMeta(isClaudeCode: boolean, window: number | undefined, modelConfig?: string): Record<string, unknown> | undefined {
-    if (!isClaudeCode || window === undefined) return undefined;
+export function claudeCodeSessionMeta(isClaudeCode: boolean, window: number | undefined, modelConfig?: string, ultracode = false, effort?: string): Record<string, unknown> | undefined {
+    if (!isClaudeCode || (window === undefined && !ultracode)) return undefined;
     let model: Record<string, unknown> = {};
     try {
         const { modelOverrides, availableModels } = objectAt(JSON.parse(modelConfig || '{}'));
@@ -202,6 +206,12 @@ export function claudeCodeSessionMeta(isClaudeCode: boolean, window: number | un
     } catch {
         // Not JSON: the adapter would refuse it, and says so when no window is set.
     }
-    const settings = { ...model, autoCompactEnabled: true, env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(window) } };
-    return { claudeCode: { options: { settings } } };
+    const settings = {
+        ...model,
+        ...(ultracode ? { ultracode: true } : {}),
+        ...(window !== undefined ? { autoCompactEnabled: true, env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(window) } } : {}),
+    };
+    // SDK effort supports session-only Max, which settings.effortLevel drops.
+    const initial = ultracode && effort && ['low', 'medium', 'high', 'xhigh', 'max'].includes(effort);
+    return { claudeCode: { options: { settings, ...(initial ? { effort } : {}) } } };
 }

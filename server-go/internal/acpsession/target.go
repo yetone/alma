@@ -12,38 +12,37 @@ import (
 )
 
 // ModelTargetOf is the ModelTarget view of a live acp.Model (the
-// ACPLanguageModel fields syncAcpSessionModel reads and writes). Its
-// session response is decoded once per session and then updated in place,
-// as Node mutates the provider's sessionResponse.
+// ACPLanguageModel fields syncAcpSessionModel reads and writes). Decode
+// each new response once: a resume can replace the options without changing
+// the session ID. Subsequent writes update the decoded options in place.
 func ModelTargetOf(m *acp.Model) ModelTarget { return &modelTarget{m: m} }
 
 type modelTarget struct {
 	m *acp.Model
 
 	mu   sync.Mutex
-	sid  string
+	raw  *jsjson.Object
 	resp *SessionResponse
 }
 
 func (t *modelTarget) SessionID() string { return t.m.SessionID() }
 
 func (t *modelTarget) SessionResponse() *SessionResponse {
-	sid := t.m.SessionID()
+	o := t.m.SessionResponse()
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.resp != nil && t.sid == sid {
+	if t.raw == o {
 		return t.resp
 	}
-	o := t.m.SessionResponse()
 	if o == nil {
-		t.sid, t.resp = sid, nil
+		t.raw, t.resp = nil, nil
 		return nil
 	}
 	var r SessionResponse
 	if b, err := jsjson.Marshal(o); err == nil {
 		_ = json.Unmarshal(b, &r)
 	}
-	t.sid, t.resp = sid, &r
+	t.raw, t.resp = o, &r
 	return &r
 }
 
@@ -55,7 +54,11 @@ func (t *modelTarget) SetSessionConfigOption(ctx context.Context, sessionID, con
 	if conn == nil {
 		return nil, ErrNoConnection
 	}
-	resp, err := conn.SetSessionConfigOption(ctx, jsjson.Obj("sessionId", sessionID, "configId", configID, "value", value))
+	var wire any = value
+	if configID == "ultracode" && (value == "true" || value == "false") {
+		wire = value == "true"
+	}
+	resp, err := conn.SetSessionConfigOption(ctx, jsjson.Obj("sessionId", sessionID, "configId", configID, "value", wire))
 	if err != nil {
 		return nil, err
 	}

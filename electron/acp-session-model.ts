@@ -49,7 +49,7 @@ export interface AcpLanguageModelLike {
     sessionResponse?: AcpSessionResponseLike | null;
     currentModelId?: string | null;
     connection?: {
-        setSessionConfigOption?: (params: { sessionId: string; configId: string; value: string }) => Promise<unknown>;
+        setSessionConfigOption?(params: { sessionId: string; configId: string; value: string | boolean }): Promise<unknown>;
     } | null;
     setModel?: (modelId: string) => Promise<void>;
     startSession?: (...args: unknown[]) => Promise<void>;
@@ -290,6 +290,8 @@ interface PinState {
     effort?: string;
     fast?: boolean;
     ultra?: boolean;
+    workflow?: boolean;
+    nativeWorkflow?: boolean;
     appliedSessionId?: string | null;
 }
 
@@ -334,6 +336,7 @@ function pinFor(model: AcpLanguageModelLike): PinState {
                     console.warn(`[ACP] Could not re-apply Fast ${pin.fast} to new session ${model.sessionId}:`, error);
                 }
             }
+            await applyUltracode(model, !!pin.workflow, !!pin.nativeWorkflow);
             pin.appliedSessionId = model.sessionId;
         };
     }
@@ -501,4 +504,30 @@ export async function probeAcpModelCapabilities(
         }
     }
     return result;
+}
+
+/** Recheck the live option after model and effort updates, including reconnects. */
+async function applyUltracode(model: AcpLanguageModelLike, enabled: boolean, native: boolean): Promise<void> {
+    if ((!native && !enabled) || !model.sessionId) return;
+    const option = model.sessionResponse?.configOptions?.find(o => o.id === 'ultracode');
+    if (!option) {
+        if (native && enabled) throw new Error('Ultracode unavailable for this session');
+        return;
+    }
+    const value = option.type === 'boolean' ? enabled : enabled ? 'on' : 'off';
+    if (typeof value === 'string' && !optionValues(option).includes(value)) throw new Error('Unrecognized Ultracode option');
+    if (option.currentValue === value) return;
+    if (!model.connection?.setSessionConfigOption) throw new Error('No live ACP connection');
+    const result = await model.connection.setSessionConfigOption({
+        sessionId: model.sessionId, configId: 'ultracode', value,
+    }) as { configOptions?: AcpConfigOption[] } | undefined;
+    if (model.sessionResponse && Array.isArray(result?.configOptions)) model.sessionResponse.configOptions = result.configOptions;
+    else option.currentValue = value;
+}
+
+export async function syncAcpSessionUltracode(model: AcpLanguageModelLike, enabled: boolean, native: boolean): Promise<void> {
+    const state = pinFor(model);
+    state.workflow = enabled;
+    state.nativeWorkflow = native;
+    await applyUltracode(model, enabled, native);
 }

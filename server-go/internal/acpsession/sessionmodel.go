@@ -3,6 +3,7 @@ package acpsession
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"sync"
 )
@@ -417,12 +418,13 @@ func ApplySessionFast(ctx context.Context, m ModelTarget, fast, ultra bool) (Eff
 // ModelPin is syncAcpSessionModel's pin: the model (and thinking depth and
 // Fast) a language model keeps across the sessions its provider opens.
 type ModelPin struct {
-	mu        sync.Mutex
-	modelID   string
-	effort    string
-	fast      *bool
-	ultra     bool
-	appliedID string
+	mu                       sync.Mutex
+	modelID                  string
+	effort                   string
+	fast                     *bool
+	ultra                    bool
+	workflow, nativeWorkflow bool
+	appliedID                string
 }
 
 // Sync is syncAcpSessionModel: pin modelID and apply it now. The session is
@@ -467,19 +469,28 @@ func (p *ModelPin) SyncFast(ctx context.Context, m ModelTarget, fast *bool, ultr
 
 // AfterStartSession is the startSession hook: a session opened since the
 // last apply gets the pinned model, then the pinned effort and Fast, before
-// its first prompt.
-func (p *ModelPin) AfterStartSession(ctx context.Context, m ModelTarget) {
+// its first prompt. Only an explicitly enabled native workflow is required.
+func (p *ModelPin) AfterStartSession(ctx context.Context, m ModelTarget) error {
 	p.mu.Lock()
+	workflow, native := p.workflow, p.nativeWorkflow
 	pinned, effort, fast, ultra, applied := p.modelID, p.effort, p.fast, p.ultra, p.appliedID
 	p.mu.Unlock()
 	sid := m.SessionID()
-	if (pinned == "" && effort == "" && fast == nil) || sid == "" || sid == applied {
-		return
+	required := workflow && native
+	// A resume can replace the options without changing the session ID.
+	if !required && (sid == "" || sid == applied) {
+		return nil
+	}
+	if pinned == "" && effort == "" && fast == nil && !workflow && !native {
+		return nil
 	}
 	if pinned != "" && (UsesModelConfigOption(m) || m.CurrentModelID() != pinned) {
 		if _, err := ApplySessionModel(ctx, m, pinned); err != nil {
+			if required {
+				return fmt.Errorf("could not restore Claude Ultracode: setting model %q: %w", pinned, err)
+			}
 			log.Printf("[ACP] Could not re-apply model %q to new session %s: %v", pinned, sid, err)
-			return
+			return nil
 		}
 	}
 	if effort != "" {
@@ -492,7 +503,83 @@ func (p *ModelPin) AfterStartSession(ctx context.Context, m ModelTarget) {
 			log.Printf("[ACP] Could not re-apply Fast %v to new session %s: %v", *fast, sid, err)
 		}
 	}
+	if err := applyUltracode(ctx, m, workflow, native, required && sid == applied); err != nil {
+		if required {
+			return fmt.Errorf("could not restore Claude Ultracode: %w", err)
+		}
+		log.Printf("[ACP] Could not restore Ultracode: %v", err)
+		return nil
+	}
 	p.mu.Lock()
 	p.appliedID = sid
 	p.mu.Unlock()
+	return nil
+}
+
+// SyncUltracode runs after effort because the agent may rebuild its options.
+func (p *ModelPin) SyncUltracode(ctx context.Context, m ModelTarget, on, native bool) error {
+	p.mu.Lock()
+	p.workflow, p.nativeWorkflow = on, native
+	p.mu.Unlock()
+	return applyUltracode(ctx, m, on, native, false)
+}
+
+// On a same-ID resume the previous currentValue may be stale.
+func applyUltracode(ctx context.Context, m ModelTarget, on, native, force bool) error {
+	if !native && !on {
+		return nil
+	}
+	sid := m.SessionID()
+	if sid == "" {
+		if native && on {
+			return ErrNoConnection
+		}
+		return nil
+	}
+	if r := m.SessionResponse(); r != nil {
+		for _, o := range r.ConfigOptions {
+			if o.ID != "ultracode" {
+				continue
+			}
+			v := "off"
+			if on {
+				v = "on"
+			}
+			if o.Type == "boolean" {
+				if !force && o.CurrentValue == on {
+					return nil
+				}
+				if on {
+					v = "true"
+				} else {
+					v = "false"
+				}
+			} else if isSelect(&o) && contains(optionValues(&o), v) {
+				if !force && o.CurrentValue == v {
+					return nil
+				}
+			} else {
+				return errors.New("unrecognized Ultracode option")
+			}
+			opts, err := m.SetSessionConfigOption(ctx, sid, "ultracode", v)
+			if err != nil || opts == nil {
+				return err
+			}
+			r.ConfigOptions = opts
+			if !native || !on {
+				return nil
+			}
+			// A successful RPC can still report the option off or removed.
+			for _, updated := range opts {
+				if updated.ID == "ultracode" && (updated.CurrentValue == true || updated.CurrentValue == "on") {
+					return nil
+				}
+			}
+			return errors.New("agent did not enable Ultracode")
+		}
+	}
+	if native && on {
+		return errors.New("Ultracode unavailable for this session")
+	}
+	return nil
 }

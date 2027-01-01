@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -50,11 +51,12 @@ func (f *fakeHooks) ops() []hookCall {
 // fakeAgent is an in-process ACP agent; commands, when set, follow session/new
 // as an available_commands_update.
 type fakeAgent struct {
-	mu       sync.Mutex
-	spawns   int
-	news     int
-	commands []any
-	conn     *acp.Connection
+	mu            sync.Mutex
+	spawns        int
+	news          int
+	sessionParams []string
+	commands      []any
+	conn          *acp.Connection
 	// efforts, when set, makes session/new advertise Claude Code's model and
 	// "effort" config options; sets records session/set_config_option.
 	efforts []string
@@ -63,9 +65,14 @@ type fakeAgent struct {
 	sets    []string
 	// fastModel, when set, makes session/new advertise codex-acp's
 	// "fast-mode" option while that model is current.
-	fastModel string
-	fast      string
-	promptFn  func(context.Context, *acp.Connection) (any, error)
+	nativeWorkflow bool
+	workflow       bool
+	reject         string
+	ignoreWorkflow bool
+	systemResume   bool
+	fastModel      string
+	fast           string
+	promptFn       func(context.Context, *acp.Connection) (any, error)
 }
 
 // configOptions is the agent's configOptions (a.mu held).
@@ -78,6 +85,9 @@ func (a *fakeAgent) configOptions() []any {
 		jsjson.Obj("id", "model", "name", "Model", "category", "model", "type", "select", "currentValue", a.model,
 			"options", []any{jsjson.Obj("value", "default"), jsjson.Obj("value", "opus")}),
 		jsjson.Obj("id", "effort", "name", "Effort", "category", "thought_level", "type", "select", "currentValue", a.effort, "options", vals),
+	}
+	if a.nativeWorkflow {
+		opts = append(opts, jsjson.Obj("id", "ultracode", "type", "boolean", "currentValue", a.workflow))
 	}
 	if a.fastModel != "" && a.model == a.fastModel {
 		opts = append(opts, jsjson.Obj("id", "fast-mode", "name", "Fast mode", "category", "speed", "type", "select", "currentValue", a.fast,
@@ -98,10 +108,28 @@ func (a *fakeAgent) spawn(command string, args []string, cwd string, env []strin
 		<-ready
 		switch method {
 		case acp.MethodInitialize:
-			return jsjson.Obj("protocolVersion", 1, "agentCapabilities", jsjson.NewObject(), "authMethods", []any{}), nil
+			caps := jsjson.NewObject()
+			if a.systemResume {
+				caps.Set("sessionCapabilities", jsjson.Obj("systemPrompt", jsjson.NewObject(), "resume", jsjson.NewObject()))
+			}
+			return jsjson.Obj("protocolVersion", 1, "agentCapabilities", caps, "authMethods", []any{}), nil
+		case acp.MethodSessionResume:
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			a.workflow = false
+			if !a.nativeWorkflow {
+				return jsjson.NewObject(), nil
+			}
+			return jsjson.Obj("configOptions", a.configOptions()), nil
 		case acp.MethodSessionNew:
 			a.mu.Lock()
+			if a.reject == method {
+				a.mu.Unlock()
+				return nil, acp.InvalidParams(nil, "rejected "+method)
+			}
 			a.news++
+			sid := fmt.Sprintf("sess-%d", a.news)
+			a.sessionParams = append(a.sessionParams, jsjson.MarshalString(params))
 			cmds := a.commands
 			a.mu.Unlock()
 			if cmds != nil {
@@ -113,10 +141,10 @@ func (a *fakeAgent) spawn(command string, args []string, cwd string, env []strin
 			}
 			if a.efforts != nil {
 				a.mu.Lock()
-				a.model, a.effort, a.fast = "default", "default", "off"
+				a.model, a.effort, a.fast, a.workflow = "default", "default", "off", false
 				opts := a.configOptions()
 				a.mu.Unlock()
-				return jsjson.Obj("sessionId", "sess-1", "configOptions", opts), nil
+				return jsjson.Obj("sessionId", sid, "configOptions", opts), nil
 			}
 			return jsjson.Obj("sessionId", "sess-1"), nil
 		case acp.MethodSessionPrompt:
@@ -129,6 +157,17 @@ func (a *fakeAgent) spawn(command string, args []string, cwd string, env []strin
 			_ = json.Unmarshal(b, &req)
 			a.mu.Lock()
 			defer a.mu.Unlock()
+			if a.reject != "" && req.ConfigID == a.reject {
+				return nil, acp.InvalidParams(nil, "rejected "+req.ConfigID)
+			}
+			if req.ConfigID == "ultracode" {
+				var wire struct{ Value bool }
+				if err := json.Unmarshal(b, &wire); err != nil {
+					return nil, err
+				}
+				a.workflow = wire.Value && !a.ignoreWorkflow
+				return jsjson.Obj("configOptions", a.configOptions()), nil
+			}
 			a.sets = append(a.sets, req.ConfigID+"="+req.Value)
 			if req.ConfigID == "model" {
 				a.model = req.Value
@@ -136,6 +175,7 @@ func (a *fakeAgent) spawn(command string, args []string, cwd string, env []strin
 				a.fast = req.Value
 			} else {
 				a.effort = req.Value
+				a.workflow = false
 			}
 			return jsjson.Obj("configOptions", a.configOptions()), nil
 		}
@@ -332,6 +372,31 @@ func TestToolResultUpdatesTheStoredPart(t *testing.T) {
 	h.onToolResult(acpsession.ToolExecutionResult{ToolCallID: "c1", Status: "in_progress", ThreadID: "th"})
 	if n := len(hooks.ops()); n != 2 {
 		t.Fatalf("extra writes: %d", n)
+	}
+}
+
+func TestUltracodeSessionSwitch(t *testing.T) {
+	a := &fakeAgent{efforts: []string{"default", "medium", "high"}}
+	h, _ := newHost(t, a, nil)
+	for i, on := range []bool{false, true, true, false} {
+		c := cfg
+		c.Command, c.Ultracode = "acp-extension-claude", on
+		p := &nodebridge.TurnPrepareResponse{ThreadID: "th", ProviderID: "claude", ModelID: "opus",
+			ACP: &nodebridge.TurnACP{Config: c, AcpCommand: "claude-code-acp", ReasoningEffort: []string{"medium", "medium", "high", "high"}[i]}}
+		if _, err := h.Model(context.Background(), p, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.sessionParams) != 4 {
+		t.Fatalf("expected 4 sessions, got %d", len(a.sessionParams))
+	}
+	for i, params := range a.sessionParams {
+		effort := []string{"", "medium", "high", ""}[i]
+		if strings.Contains(params, `"ultracode":true`) != (effort != "") || (effort != "" && !strings.Contains(params, `"effort":"`+effort+`"`)) {
+			t.Fatalf("session %d: %s", i, params)
+		}
 	}
 }
 
@@ -788,5 +853,139 @@ func TestLiveContextUsageUpdatesAcrossCompactionOnlyForActiveSession(t *testing.
 	}
 	if got := hub2.got(); strings.Join(got, "\n") != strings.Join(want2, "\n") {
 		t.Fatalf("compact-window events:\ngot:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want2, "\n"))
+	}
+}
+
+func TestNativeUltracodeAfterEffort(t *testing.T) {
+	a := &fakeAgent{nativeWorkflow: true, efforts: []string{"default", "medium", "high", "xhigh"}}
+	h, _ := newHost(t, a, nil)
+	c := cfg
+	c.Command, c.Ultracode = "claude-agent-acp", true
+	for _, level := range []string{"medium", "high"} {
+		p := &nodebridge.TurnPrepareResponse{ThreadID: "th", ProviderID: "claude", ModelID: "opus",
+			ACP: &nodebridge.TurnACP{Config: c, AcpCommand: c.Command, ReasoningEffort: level}}
+		if _, err := h.Model(context.Background(), p, nil); err != nil {
+			t.Fatal(err)
+		}
+		a.mu.Lock()
+		ok := a.workflow && a.effort == level && a.news == 1
+		a.mu.Unlock()
+		if !ok {
+			t.Fatalf("workflows were not restored on the same session at %s", level)
+		}
+	}
+}
+
+func TestUltracodeReconnect(t *testing.T) {
+	const native = "claude-agent-acp"
+	for _, tc := range []struct {
+		name, command                string
+		on, missing, resume, ignored bool
+		reject, wantErr              string
+	}{
+		{name: "missing", command: native, on: true, missing: true, wantErr: "unavailable"},
+		{name: "rejected", command: native, on: true, reject: "ultracode", wantErr: "rejected ultracode"},
+		{name: "write ignored", command: native, on: true, ignored: true, wantErr: "did not enable"},
+		{name: "model rejected", command: native, on: true, reject: "model", wantErr: "rejected model"},
+		{name: "new session rejected", command: native, on: true, reject: acp.MethodSessionNew, wantErr: "rejected session/new"},
+		{name: "restored", command: native, on: true},
+		{name: "system resume missing", command: native, on: true, resume: true, missing: true, wantErr: "unavailable"},
+		{name: "system resume restored", command: native, on: true, resume: true},
+		{name: "disabled", command: native, missing: true},
+		{name: "legacy", command: "claude-code-acp", on: true},
+		{name: "other ACP", command: "codex-acp", reject: "model"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
+			defer cancel()
+			a := &fakeAgent{nativeWorkflow: tc.command == native, systemResume: tc.resume, efforts: []string{"default", "high"}}
+			var prompts []bool
+			a.promptFn = func(context.Context, *acp.Connection) (any, error) {
+				a.mu.Lock()
+				prompts = append(prompts, a.workflow)
+				a.mu.Unlock()
+				return jsjson.Obj("stopReason", "end_turn"), nil
+			}
+			h, _ := newHost(t, a, nil)
+			c := cfg
+			c.Command, c.Ultracode = tc.command, tc.on
+			p := &nodebridge.TurnPrepareResponse{ThreadID: "th", ProviderID: "test", ModelID: "opus",
+				ACP: &nodebridge.TurnACP{Config: c, AcpCommand: c.Command, ReasoningEffort: "high"}}
+			lm, err := h.Model(ctx, p, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m := lm.(*acp.Model)
+			wantOn := tc.on && tc.command == native
+			a.mu.Lock()
+			initial := a.workflow
+			a.nativeWorkflow, a.reject, a.ignoreWorkflow = a.nativeWorkflow && !tc.missing, tc.reject, tc.ignored
+			a.mu.Unlock()
+			if initial != wantOn {
+				t.Fatalf("initial workflow = %v, want %v", initial, wantOn)
+			}
+
+			check := func(err error, want string) {
+				t.Helper()
+				if want == "" {
+					if err != nil {
+						t.Fatal(err)
+					}
+					return
+				}
+				if err == nil || !strings.Contains(err.Error(), want) || (tc.reject != acp.MethodSessionNew && !strings.Contains(err.Error(), "Ultracode")) {
+					t.Errorf("want restore error containing %q, got %v", want, err)
+				}
+			}
+			opts := provider.CallOptions{Prompt: provider.Prompt{{Role: provider.RoleUser, Content: []provider.Part{{Type: provider.PartText, Text: "probe"}}}}}
+			if tc.resume {
+				opts.Prompt = append(provider.Prompt{{Role: provider.RoleSystem, System: "Instructions"}}, opts.Prompt...)
+			} else {
+				check(m.EnsureConnected(ctx, []acp.Tool{{Name: "Read"}}), tc.wantErr)
+			}
+			send := func(want string) {
+				t.Helper()
+				res, err := m.DoStream(ctx, opts)
+				if err == nil {
+					for part := range res.Stream {
+						if part.Type == provider.StreamError {
+							t.Fatalf("stream error: %v", part.Error)
+						}
+					}
+				}
+				check(err, want)
+				sid := "sess-2"
+				if tc.resume || (want != "" && tc.reject == acp.MethodSessionNew) {
+					sid = "sess-1"
+				}
+				if got := m.SessionID(); got != sid {
+					t.Fatalf("session = %s, want %s", got, sid)
+				}
+				a.mu.Lock()
+				defer a.mu.Unlock()
+				t.Logf("session=%s err=%v received prompts=%d workflows=%v", sid, err, len(prompts), prompts)
+				if want != "" && len(prompts) != 0 {
+					t.Errorf("sent a prompt despite failed restoration: %v", prompts)
+				}
+				if want == "" && (len(prompts) != 1 || prompts[0] != wantOn) {
+					t.Errorf("expected one prompt with workflow=%v, got %v", wantOn, prompts)
+				}
+			}
+			if tc.wantErr != "" {
+				send(tc.wantErr)
+				send(tc.wantErr)
+				_, err := m.DoGenerate(ctx, opts)
+				check(err, tc.wantErr)
+				_, err = h.Model(ctx, p, nil)
+				check(err, tc.wantErr)
+				a.mu.Lock()
+				if len(prompts) != 0 {
+					t.Errorf("received %d prompts before recovery", len(prompts))
+				}
+				a.nativeWorkflow, a.reject, a.ignoreWorkflow = true, "", false
+				a.mu.Unlock()
+			}
+			send("")
+		})
 	}
 }

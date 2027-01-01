@@ -15,6 +15,8 @@ import (
 
 // TurnACPConfig is ACPSessionConfig as buildAcpSessionConfig returns it.
 type TurnACPConfig struct {
+	UltracodeEffort     string             `json:"ultracodeEffort,omitempty"`
+	Ultracode           bool               `json:"ultracode,omitempty"`
 	Command             string             `json:"command"`
 	Args                []string           `json:"args,omitempty"`
 	Cwd                 string             `json:"cwd"`

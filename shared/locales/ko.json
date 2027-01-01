@@ -1011,6 +1011,7 @@
         "ultrafast": "Ultrafast",
         "ultrafastDesc": "가장 빠른 속도예요. 기다릴 수 없는 작업에 쓰세요.",
         "effortDesc": {
+            "ultracode": "Claude 워크플로를 실행합니다. 사용량이 늘 수 있습니다.",
             "off": "확장 thinking 비활성화",
             "low": "reasoning을 최소화한 빠른 답변",
             "medium": "속도와 reasoning 깊이의 균형",

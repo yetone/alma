@@ -997,6 +997,7 @@
     "fast": "Hızlı",
     "fastDesc": "Yaklaşık 1.5× daha hızlı, plan limitlerini daha hızlı uygular. Alt görevler bunu takip eder.",
     "effortDesc": {
+            "ultracode": "Claude iş akışlarını çalıştırır. Daha fazla token kullanabilir.",
       "off": "Uzatılmış düşünceyi devre dışı bırak",
       "low": "Azlama müzakere, minimum düşünce",
       "medium": "Dengeli hız ve düşünce derinliği",

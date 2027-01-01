@@ -16,6 +16,7 @@ import {
     sameAcpEffortLevels,
     syncAcpSessionEffort,
     syncAcpSessionFast,
+    syncAcpSessionUltracode,
     syncAcpSessionModel,
     syncAcpSubagentSession,
     type AcpConfigOption,
@@ -563,4 +564,18 @@ describe('acp-session-model', () => {
             expect(caps.has('b')).toBe(false);
         });
     });
+});
+
+it('restores native Ultracode after effort and handles boolean and select variants', async () => {
+    const setSessionConfigOption = vi.fn(async (_: unknown) => undefined);
+    const option: AcpConfigOption = { id: 'ultracode', type: 'boolean', currentValue: false };
+    const model = { sessionId: 'a', connection: { setSessionConfigOption }, sessionResponse: { configOptions: [option] },
+        async startSession() { this.sessionId = 'b'; } };
+    await syncAcpSessionUltracode(model, true, true);
+    expect(setSessionConfigOption).toHaveBeenCalledWith({ sessionId: 'a', configId: 'ultracode', value: true });
+    model.sessionResponse.configOptions = [{ id: 'ultracode', type: 'select', currentValue: 'off', options: [{value:'on'}, {value:'off'}] }];
+    await model.startSession();
+    expect(setSessionConfigOption).toHaveBeenLastCalledWith({ sessionId: 'b', configId: 'ultracode', value: 'on' });
+    model.sessionResponse.configOptions = [];
+    await expect(syncAcpSessionUltracode(model, true, true)).rejects.toThrow('unavailable');
 });

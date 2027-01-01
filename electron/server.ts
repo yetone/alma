@@ -380,6 +380,7 @@ import {
     syncAcpSessionModel,
     syncAcpSessionEffort,
     syncAcpSessionFast,
+    syncAcpSessionUltracode,
     usesModelConfigOption,
     acpSupportsFast,
     acpSupportsUltrafast,
@@ -506,7 +507,7 @@ import {
 import { fetchOpenRouterModelCatalog, getOpenRouterApiCapabilities, buildOpenRouterImageRequest, openRouterImageResponseToDataUrl } from './openrouter-images';
 import { isImageModelForPicker, pickAutoImageModel } from './image-model-selection';
 import { IMAGEN_MODEL_NAME_RE, isImageOnlyModelName } from './image-model-name';
-import { claudeCodeAutoCompactWindow, isClaudeCodeAcp, withClaudeCodeCompactWindow } from './acp-context-window';
+import { supportsClaudeUltracode, claudeCodeAutoCompactWindow, isClaudeCodeAcp, withClaudeCodeCompactWindow } from './acp-context-window';
 import {
     composePluginModelCapabilities,
     databaseProviderFor,
@@ -11755,6 +11756,8 @@ Write it in the same language as the user's message (or the agent's reply if the
                         ...(modelData?.description ? { description: modelData.description } : {}),
                         capabilities: {
                             ...mergedCapabilities,
+                            ...(provider.type === 'acp' && supportsClaudeUltracode(provider.acpCommand, storedCaps?.acpEffortLevels)
+                                ? { acpUltracode: true } : {}),
                             // DeepSeek folds the OpenAI-style scale down to three real
                             // levels; list those so the composer offers Max (and does not
                             // offer medium/xhigh, which DeepSeek treats as high).
@@ -14111,6 +14114,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             /** The chat's Fast choice for an agent that advertises a Fast switch (undefined: leave the agent's own). */
             fastMode?: boolean;
             ultrafast?: boolean;
+            ultracode?: boolean;
         }
     ): Promise<LanguageModel> {
         let model: any;
@@ -14519,6 +14523,10 @@ Write it in the same language as the user's message (or the agent's reply if the
                     throw new Error('Thread ID is required for ACP provider');
                 }
                 const acpConfig = await this.buildAcpSessionConfig(provider, modelId, options.workspacePath, options.requestThreadId || options.threadId);
+                if (options.ultracode) {
+                    acpConfig.ultracode = true;
+                    if (provider.acpCommand !== 'claude-agent-acp') acpConfig.ultracodeEffort = options.reasoningEffort;
+                }
                 if (options.requestThreadId) acpConfig.requestThreadId = options.requestThreadId;
 
                 const acpProvider = await acpSessionManager.getOrCreateSession(options.threadId, provider.id, acpConfig);
@@ -14621,6 +14629,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     } catch (fastError) {
                         console.warn(`[ACP] Could not set session Fast ${options?.fastMode}:`, fastError);
                     }
+                    await syncAcpSessionUltracode(rawModel, !!options.ultracode, provider.acpCommand === 'claude-agent-acp');
                     if (rawModel.sessionResponse) {
                         this.recordAcpEffortLevels(
                             provider.id,
@@ -31106,6 +31115,10 @@ ${memoryList}`;
             ((provider.availableModels || []) as StoredProviderModel[]).find(m => m?.id === modelId)?.capabilities?.acpEffortLevels?.length
                 ? effectiveReasoningEffort
                 : undefined;
+        const ultracode = provider?.type === 'acp' &&
+            supportsClaudeUltracode(provider.acpCommand,
+                ((provider.availableModels || []) as StoredProviderModel[]).find(m => m?.id === modelId)?.capabilities?.acpEffortLevels) &&
+            (databaseService.getThreadById(threadId)?.metadata as { claudeUltracodeModel?: unknown } | undefined)?.claudeUltracodeModel === provider.id + ':' + modelId;
         // ACP Fast: the chat's choice goes to an agent that has advertised a Fast switch for this
         // model (codex-acp "fast-mode", recorded by recordAcpEffortLevels); unset leaves the agent's own.
         let acpFastMode: boolean | undefined;
@@ -31119,6 +31132,10 @@ ${memoryList}`;
             (databaseService.getThreadById(threadId)?.metadata as { ultrafast?: unknown } | null | undefined)?.ultrafast === true;
         if (!isPluginProvider && provider?.type === 'acp' && GO_ACP_URL && attempt.goDriven) {
             const config = await this.buildAcpSessionConfig(provider, modelId, turn.workspacePath || undefined, threadId);
+            if (ultracode) {
+                config.ultracode = true;
+                if (provider.acpCommand !== 'claude-agent-acp') config.ultracodeEffort = acpReasoningEffort;
+            }
             acpSessionManager.recordLinkedProviderModels(config);
             // A session Node opened for the thread (one of its retries) gives way.
             await acpSessionManager.cleanupLocalSessions(threadId);
@@ -31173,6 +31190,7 @@ ${memoryList}`;
                     reasoningEffort: acpReasoningEffort,
                     fastMode: acpFastMode,
                     ultrafast: acpUltrafast,
+                    ultracode,
                 });
             // go-bridge(turnaimodel): a Go-driven attempt on a provider type Go
             // streams leaves the model to Go (the runner builds its own anyway).

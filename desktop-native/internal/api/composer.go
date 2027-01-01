@@ -33,6 +33,8 @@ type CmpCaps struct {
 	// AcpEffortLevels are an ACP agent's thinking-depth values, set once
 	// the agent advertised them for the model.
 	AcpEffortLevels []string `json:"acpEffortLevels,omitempty"`
+	// AcpUltracode: Claude Code can start a workflow session at xhigh.
+	AcpUltracode bool `json:"acpUltracode,omitempty"`
 	// AcpFastMode: the ACP agent offers a Fast switch for the model
 	// (codex-acp's "fast-mode"), stored once it advertised it.
 	AcpFastMode bool `json:"acpFastMode,omitempty"`

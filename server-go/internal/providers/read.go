@@ -10,6 +10,23 @@ import (
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
+// SupportsUltracode restricts the SDK setting to Alma's Claude Code adapter.
+// Other ACP agents can advertise xhigh without supporting Claude workflows.
+func SupportsUltracode(row, caps *jsonx.Object) bool {
+	cmd, _ := row.Val("acpCommand").(string)
+	if cmd != "claude-code-acp" && cmd != "acp-extension-claude" && cmd != "claude-agent-acp" {
+		return false
+	}
+	levels, _ := caps.Val("acpEffortLevels").([]any)
+	// Model eligibility is independent of the selected effort.
+	for _, v := range levels {
+		if v == "xhigh" {
+			return true
+		}
+	}
+	return false
+}
+
 // caps runs capability ops; every result must be an object.
 func (s *Service) caps(ctx context.Context, warm bool, ops []modelcaps.Op) ([]*jsonx.Object, error) {
 	if s.Caps == nil {
@@ -245,6 +262,9 @@ func (s *Service) Models(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 			o.Set("description", d)
 		}
 		c := merged.Clone()
+		if e.typ == "acp" && SupportsUltracode(e.row, c) {
+			c.Set("acpUltracode", true)
+		}
 		reasoning := jsonx.Truthy(merged.Val("reasoning"))
 		if e.typ == "deepseek" {
 			if reasoning && !jsonx.Truthy(propOf(propOf(e.data, "capabilityOverrides"), "reasoningLevels")) {

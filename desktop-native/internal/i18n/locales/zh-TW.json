@@ -1003,6 +1003,7 @@
         "fast": "Fast",
         "fastDesc": "約快 1.5 倍，額度消耗也更快。子 Agent 跟隨。",
         "effortDesc": {
+            "ultracode": "執行 Claude 工作流程，可能消耗更多額度。",
             "off": "停用延伸思考",
             "low": "快速回應，最少推理",
             "medium": "平衡速度與推理深度",

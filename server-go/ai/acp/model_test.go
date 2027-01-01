@@ -379,6 +379,30 @@ func TestSetModeAndModel(t *testing.T) {
 	}
 }
 
+func TestSessionSetupRetryAfterModelFailure(t *testing.T) {
+	a := newFakeAgent()
+	a.newSession = func(*jsjson.Object) any { return modesModels() }
+	m := NewModel("unavailable", "", Settings{Command: "fake", Spawn: a.spawn(t), PersistSession: true})
+	defer m.ForceCleanup()
+	opts := provider.CallOptions{Prompt: userPrompt("question")}
+	for range 2 {
+		if _, err := m.DoGenerate(t.Context(), opts); err == nil || countMethod(a, MethodSessionPrompt) != 0 {
+			t.Fatalf("failed model setup: err=%v methods=%v", err, a.methods())
+		}
+	}
+	// Adding tools replaces the session. It still needs the requested model.
+	if err := m.EnsureConnected(t.Context(), []Tool{{Name: "Read"}}); err == nil {
+		t.Error("tool session skipped failed model setup")
+	}
+	if _, err := m.DoGenerate(t.Context(), opts); err == nil || countMethod(a, MethodSessionPrompt) != 0 {
+		t.Fatalf("tool session: err=%v methods=%v", err, a.methods())
+	}
+	m.SetModelID("opus")
+	if _, err := m.DoGenerate(t.Context(), opts); err != nil || countMethod(a, MethodSessionNew) != 2 || countMethod(a, MethodSessionPrompt) != 1 {
+		t.Fatalf("retry: err=%v methods=%v", err, a.methods())
+	}
+}
+
 func TestLoadSessionAndAuth(t *testing.T) {
 	a := newFakeAgent()
 	a.initResult = jsjson.Obj("protocolVersion", 1, "authMethods", []any{jsjson.Obj("id", "login", "name", "Login")})

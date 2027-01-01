@@ -139,8 +139,8 @@ func cmpAction(c *ui.Context, p *theme.Palette, label string, disabled bool) ui.
 	return b
 }
 
-var cmpEffortLabel = map[string]string{"off": "Off", "low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra High", "max": "Max", "ultra": "Ultra", "persistent": "Persistent"}
-var cmpEffortShort = map[string]string{"off": "Off", "low": "Low", "medium": "Med", "high": "High", "xhigh": "XHigh", "max": "Max", "ultra": "Ultra", "persistent": "Persist"}
+var cmpEffortLabel = map[string]string{"ultracode": "Ultracode", "off": "Off", "low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra High", "max": "Max", "ultra": "Ultra", "persistent": "Persistent"}
+var cmpEffortShort = map[string]string{"ultracode": "Ultracode", "off": "Off", "low": "Low", "medium": "Med", "high": "High", "xhigh": "XHigh", "max": "Max", "ultra": "Ultra", "persistent": "Persist"}
 
 type cmpEffortFg struct{}
 
@@ -148,12 +148,13 @@ type cmpEffortFg struct{}
 // short label (and a filled zap when Fast is on), and its hover card.
 func (a *App) cmpReasoning(c *ui.Context, p *theme.Palette, key string, m *api.CmpModel, disabled bool) {
 	effort := a.cmpEffort(key, m)
+	workflow := a.cmpUltracode(key, m)
 	showFast := a.cmpSupportsFast(m)
 	fastOn := showFast && a.cmpFast(key, m)
 	ultraOn := fastOn && a.cmpUltra(key, m)
 	active := effort != "off"
 	fg := p.MutedForeground
-	if active || fastOn {
+	if active || workflow || fastOn {
 		fg = p.Foreground.Alpha(0.85)
 	}
 	label := i18n.T("reasoning.button", "Reasoning")
@@ -166,6 +167,9 @@ func (a *App) cmpReasoning(c *ui.Context, p *theme.Palette, key string, m *api.C
 		ui.Icon(c, cmpLightbulb).Size(13, 13).TextColor(fg)
 		if active {
 			ui.Text(c, cmpEffortShort[effort]).FontSize(11).FontWeight(500).LineHeight(1).TextColor(fg)
+		}
+		if workflow {
+			ui.Icon(c, luGitBranch).Size(12, 12).TextColor(fg).Label("Ultracode")
 		}
 		switch {
 		case ultraOn: // twice the mark of Fast
@@ -198,10 +202,15 @@ func (a *App) cmpReasoning(c *ui.Context, p *theme.Palette, key string, m *api.C
 			ui.Scroll(c).Grow(1).Shrink(1).Children(func() {
 				ui.Column(c).Padding(6.5, 13).Gap(6.5).Children(func() {
 					for _, o := range opts {
-						a.cmpEffortRow(c.Key("eff-"+o), p, key, o, o == effort, disabled)
+						a.cmpEffortRow(c.Key("eff-"+o), p, key, o, o == effort, disabled, m)
 					}
 				})
 			})
+			if cmpSupportsUltracode(m) {
+				ui.Column(c).Padding(6.5, 13).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
+					a.cmpEffortRow(c.Key("workflow"), p, key, "ultracode", workflow, disabled, m)
+				})
+			}
 			switch {
 			case showFast && cmpSupportsUltra(m):
 				a.cmpSpeedRow(c, p, key, m, disabled)
@@ -239,7 +248,7 @@ func (a *App) cmpReasoning(c *ui.Context, p *theme.Palette, key string, m *api.C
 	a.cmp.effortIn = panel.Hovered()
 }
 
-func (a *App) cmpEffortRow(c *ui.Context, p *theme.Palette, key, o string, sel, disabled bool) {
+func (a *App) cmpEffortRow(c *ui.Context, p *theme.Palette, key, o string, sel, disabled bool, m *api.CmpModel) {
 	row := ui.ButtonBase(c).Margin(0, -6.5).Padding(4.875, 6.5).Gap(9.75).Radius(radiusMd).AlignItems(ui.Start).
 		Label(cmpEffortLabel[o]).Disabled(disabled)
 	if row.Hovered() {
@@ -249,7 +258,9 @@ func (a *App) cmpEffortRow(c *ui.Context, p *theme.Palette, key, o string, sel, 
 		cmpCheckBox(c, p, sel)
 		ui.Column(c).Grow(1).Shrink(1).Children(func() {
 			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
-				if o == "off" {
+				if o == "ultracode" {
+					ui.Icon(c, luGitBranch).Size(13, 13).TextColor(p.Foreground).Shrink(0)
+				} else if o == "off" {
 					ui.Icon(c, cmpBan).Size(13, 13).TextColor(p.MutedForeground).Shrink(0)
 				} else {
 					op := float32(1)
@@ -266,8 +277,16 @@ func (a *App) cmpEffortRow(c *ui.Context, p *theme.Palette, key, o string, sel, 
 			ui.Text(c, i18n.T("reasoning.effortDesc."+o, "")).FontSize(textXs).LineHeight(1.375).TextColor(p.MutedForeground)
 		})
 	})
-	if row.Clicked() && !disabled && !sel {
-		a.cmpSetEffort(key, o)
+	if row.Clicked() && !disabled {
+		if o == "ultracode" {
+			model := m.Key()
+			if sel {
+				model = ""
+			}
+			a.cmpSetUltracode(key, model)
+		} else if !sel {
+			a.cmpSetEffort(key, o)
+		}
 	}
 }
 

@@ -1001,6 +1001,7 @@
         "ultrafast": "Ultrafast",
         "ultrafastDesc": "最速。急ぎの作業向けです。",
         "effortDesc": {
+            "ultracode": "Claude のワークフローを実行します。使用量が増える場合があります。",
             "off": "拡張思考を無効にする",
             "low": "最小限の推論で高速応答",
             "medium": "速度と推論深度のバランス",

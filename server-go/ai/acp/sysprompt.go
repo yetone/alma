@@ -330,7 +330,9 @@ func (m *Model) replaceUnpromptedCodexSession(ctx context.Context, conn *ClientS
 		}
 	}
 	m.applySessionDelay()
-	m.runAfterStartSession(ctx)
+	if err := m.runAfterStartSession(ctx); err != nil {
+		return true, err
+	}
 	committed = true
 	return true, nil
 }
@@ -362,9 +364,9 @@ func (m *Model) takeSystemPrompt(prompt provider.Prompt) (system string, rest pr
 // through session/resume when it holds another or none. False: the agent
 // takes none, or the session holds none and could not be given it — the
 // prompt then carries it inline.
-func (m *Model) applySystemPrompt(ctx context.Context, system string) bool {
+func (m *Model) applySystemPrompt(ctx context.Context, system string) (bool, error) {
 	if system == "" {
-		return false
+		return false, nil
 	}
 	m.setupMu.Lock()
 	defer m.setupMu.Unlock()
@@ -373,25 +375,25 @@ func (m *Model) applySystemPrompt(ctx context.Context, system string) bool {
 	applied, mcpServers, ephemeral := m.appliedSystem, m.sessionMCP, m.ephemeralLocked()
 	m.mu.Unlock()
 	if channel == "" || conn == nil || sessionID == "" {
-		return false
+		return false, nil
 	}
 	held := applied.session == sessionID
 	if held && sameText(applied.text, system) {
 		m.mu.Lock()
 		m.appliedSystem.reopened = false
 		m.mu.Unlock()
-		return true
+		return true, nil
 	}
 	// A change waits for the next opening (agy) or out the interval
 	// (SystemPromptResendInterval).
 	if held && !applied.reopened && (channel == SystemPromptAgy || sysNow().Sub(applied.at) < SystemPromptResendInterval) {
-		return true
+		return true, nil
 	}
 	// acp-extension-claude keeps a session it holds open as it is; Codex
 	// refuses a new system prompt for one it doesn't save, which gets the
 	// current one when it is next opened.
 	if !canResume || channel == SystemPromptClaude || ephemeral {
-		return held
+		return held, nil
 	}
 	if mcpServers == nil {
 		mcpServers = []any{}
@@ -403,13 +405,23 @@ func (m *Model) applySystemPrompt(ctx context.Context, system string) bool {
 		}
 	}
 	SetSystemPrompt(params, channel, system)
-	if _, err := conn.ResumeSession(ctx, params); err != nil {
+	resp, err := conn.ResumeSession(ctx, params)
+	if err != nil {
 		logf("[ACP] Could not hand the system prompt to the agent: %v", err)
-		return held
+		return held, nil
 	}
+	// A resume can reset pinned options even if it sends no new list.
 	m.mu.Lock()
 	m.appliedSystem = appliedSystem{session: sessionID, text: system, at: sysNow()}
+	m.readySession = nil
+	if options, ok := resp.Get("configOptions"); ok && m.sessionResponse != nil {
+		m.sessionResponse = m.sessionResponse.Clone()
+		m.sessionResponse.Set("configOptions", options)
+	}
 	m.mu.Unlock()
+	if err := m.runAfterStartSession(ctx); err != nil {
+		return false, err
+	}
 	logf("[ACP] Handed the system prompt to the agent (%s, %d chars, session %s)", channel, len(system), sessionID)
-	return true
+	return true, nil
 }

@@ -1000,6 +1000,7 @@
         "ultrafast": "Siêu nhanh",
         "ultrafastDesc": "Nhanh nhất có thể, cho công việc không thể chờ.",
         "effortDesc": {
+            "ultracode": "Chạy quy trình Claude. Có thể dùng nhiều token hơn.",
             "off": "Tắt suy nghĩ mở rộng",
             "low": "Phản hồi nhanh với ít suy luận",
             "medium": "Cân bằng giữa tốc độ và độ sâu suy luận",

@@ -80,7 +80,8 @@ type cmpState struct {
 
 	effort      map[string]string // explicit choices; "" key = home
 	fast        map[string]*bool
-	ultra       map[string]bool // Fast raised to Ultrafast; counts beside a choice in fast
+	ultracode   map[string]string // chat key to the opted-in provider:model, never a global default
+	ultra       map[string]bool   // Fast raised to Ultrafast; counts beside a choice in fast
 	tools       map[string]*cmpSel
 	skills      map[string]*cmpSel
 	mcp         map[string][]string
@@ -233,6 +234,7 @@ func (a *App) cmpInit() {
 	s.flushing = map[string]bool{}
 	s.atts = map[string][]*cmpAtt{}
 	s.effort = map[string]string{}
+	s.ultracode = map[string]string{}
 	s.fast = map[string]*bool{}
 	s.ultra = map[string]bool{}
 	s.tools = map[string]*cmpSel{}
@@ -846,6 +848,13 @@ func (a *App) cmpSetEffort(key, e string) {
 	a.cmpPatchThread(key, map[string]any{"reasoningEffort": e})
 }
 
+func (a *App) cmpSetUltracode(key, model string) {
+	a.cmp.ultracode[key] = model
+	patch := map[string]any{}
+	cmpUltracodePatch(patch, model)
+	a.cmpPatchThread(key, patch)
+}
+
 // cmpFastSet is fastMode: nil until chosen (the thread's own flag, or the
 // last choice on home).
 func (a *App) cmpFastSet(key string) *bool {
@@ -1343,6 +1352,10 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 		body["model"] = model
 	}
 	a.cmpWsCreateFields(body, patch)
+	uc := a.cmpUltracode("", m)
+	if uc {
+		cmpUltracodePatch(patch, model)
+	}
 	if ultra {
 		cmpUltraPatch(patch)
 	}
@@ -1423,6 +1436,13 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 			a.cmp.skills[t.ID] = &home.skills
 			if home.mcp != nil {
 				a.cmp.mcp[t.ID] = home.mcp
+			}
+			if uc {
+				a.cmp.ultracode[t.ID] = model
+			}
+			if a.cmp.ultracode[""] != "" {
+				delete(a.cmp.ultracode, "")
+				delete(a.cmp.effort, "")
 			}
 			if home.effort != "" {
 				a.cmp.effort[t.ID] = home.effort

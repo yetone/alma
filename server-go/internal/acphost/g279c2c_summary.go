@@ -41,6 +41,8 @@ var runSummaryStop = func(f func()) { go f() }
 func (h *Host) SummaryModel(threadID, providerID, modelID string, a *nodebridge.TurnACP) provider.LanguageModel {
 	c := *a
 	c.ReasoningEffort, c.FastMode = "", nil
+	c.Config.Ultracode = false
+	c.Config.UltracodeEffort = ""
 	return &summaryModel{h: h, threadID: threadID, providerID: providerID, modelID: modelID, turnACP: c}
 }
 

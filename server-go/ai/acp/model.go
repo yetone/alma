@@ -143,6 +143,7 @@ type Model struct {
 	client          *AISDKClient
 	sessionID       string
 	sessionResponse *jsjson.Object
+	readySession    *jsjson.Object // response whose model, mode and start hook succeeded
 	currentModelID  string
 	currentModeID   string
 	isFresh         bool
@@ -169,7 +170,7 @@ type Model struct {
 	extNotification   ExtNotificationHandler
 	promptHooks       PromptHooks
 	promptGuard       PromptGuard
-	afterStartSession func(context.Context)
+	afterStartSession func(context.Context) error
 	inflightSessionID string
 	inflightDone      chan struct{}
 	inflight          bool
@@ -215,20 +216,26 @@ func (m *Model) SetModelID(id string) { m.mu.Lock(); m.modelID = id; m.mu.Unlock
 func (m *Model) SetModeID(id string) { m.mu.Lock(); m.modeID = id; m.mu.Unlock() }
 
 // SetAfterStartSession installs a hook called whenever startSession opens
-// or replaces a session, before the first prompt on that session.
-func (m *Model) SetAfterStartSession(fn func(context.Context)) {
+// or replaces a session. A failed hook must succeed before any prompt.
+func (m *Model) SetAfterStartSession(fn func(context.Context) error) {
 	m.mu.Lock()
 	m.afterStartSession = fn
 	m.mu.Unlock()
 }
 
-func (m *Model) runAfterStartSession(ctx context.Context) {
+func (m *Model) runAfterStartSession(ctx context.Context) error {
 	m.mu.Lock()
-	fn := m.afterStartSession
+	fn, resp := m.afterStartSession, m.sessionResponse
 	m.mu.Unlock()
 	if fn != nil {
-		fn(ctx)
+		if err := fn(ctx); err != nil {
+			return err
+		}
 	}
+	m.mu.Lock()
+	m.readySession = resp
+	m.mu.Unlock()
+	return nil
 }
 
 // SupportedURLs implements provider.LanguageModel (none).
@@ -802,7 +809,6 @@ func (m *Model) startSession(ctx context.Context, tools []Tool) error {
 			mcpServers = append(mcpServers, arr...)
 		}
 	}
-	toolsAdded := false
 	m.mu.Lock()
 	proxy := m.toolProxy
 	if len(tools) > 0 && proxy == nil {
@@ -813,9 +819,11 @@ func (m *Model) startSession(ctx context.Context, tools []Tool) error {
 			proxy.RegisterTool(t)
 		}
 		m.toolProxy = proxy
-		toolsAdded = true
 	}
-	sessionID := m.sessionID
+	// Starting the proxy does not attach it. A failed session/new leaves
+	// the old session with just the configured servers, so retry the attach.
+	toolsAdded := proxy != nil && len(m.sessionMCP) == len(mcpServers)
+	sessionID, resumed, ready := m.sessionID, m.resumed, m.readySession == m.sessionResponse
 	m.mu.Unlock()
 	if proxy != nil {
 		cfg, err := proxy.Start()
@@ -827,35 +835,16 @@ func (m *Model) startSession(ctx context.Context, tools []Tool) error {
 	if replaced, err := m.replaceUnpromptedCodexSession(ctx, conn, mcpServers); replaced || err != nil {
 		return err
 	}
-	if sessionID != "" && toolsAdded {
-		// A resumed session (slash commands opened it without tools) is
-		// resumed again with the tool proxy, not replaced by a new one.
-		m.mu.Lock()
-		resumed := m.resumed
-		m.mu.Unlock()
-		if resumed && m.resumeSession(ctx, conn, sessionID, mcpServers) {
-			m.applySessionDelay()
-			m.runAfterStartSession(ctx)
+	switch {
+	case sessionID != "" && !toolsAdded:
+		if ready {
 			return nil
 		}
-		resp, err := m.newSession(ctx, conn, mcpServers)
-		if err != nil {
-			return err
-		}
-		m.mu.Lock()
-		m.sessionResponse = resp
-		m.sessionID = resp.GetString("sessionId")
-		m.isFresh = true
-		m.resumed = false
-		m.mu.Unlock()
-		m.applySessionDelay()
-		m.runAfterStartSession(ctx)
-		return nil
-	}
-	if sessionID != "" {
-		return nil
-	}
-	if id := m.settings.ExistingSessionID; id != "" {
+		// Retry setup on the live session before allowing a prompt.
+	case sessionID != "" && resumed && m.resumeSession(ctx, conn, sessionID, mcpServers):
+		// Slash commands opened it without tools. Resume it with the proxy.
+	case sessionID == "" && m.settings.ExistingSessionID != "":
+		id := m.settings.ExistingSessionID
 		if _, err := conn.LoadSession(ctx, m.withAdditionalDirectories(jsjson.Obj("sessionId", id, "cwd", m.sessionCwd(false), "mcpServers", mcpServers))); err != nil {
 			return err
 		}
@@ -865,9 +854,9 @@ func (m *Model) startSession(ctx context.Context, tools []Tool) error {
 		m.isFresh = false
 		m.mu.Unlock()
 		m.noteSessionOpened(id, mcpServers, "")
-	} else if id := m.settings.ResumeSessionID; id != "" && m.resumeSession(ctx, conn, id, mcpServers) {
-		// picked up where the reaped agent left off
-	} else {
+	case sessionID == "" && m.settings.ResumeSessionID != "" && m.resumeSession(ctx, conn, m.settings.ResumeSessionID, mcpServers):
+		// Picked up where the reaped agent left off.
+	default:
 		resp, err := m.newSession(ctx, conn, mcpServers)
 		if err != nil {
 			return err
@@ -876,6 +865,7 @@ func (m *Model) startSession(ctx context.Context, tools []Tool) error {
 		m.sessionResponse = resp
 		m.sessionID = resp.GetString("sessionId")
 		m.isFresh = true
+		m.resumed = false
 		m.mu.Unlock()
 	}
 	m.mu.Lock()
@@ -903,8 +893,7 @@ func (m *Model) startSession(ctx context.Context, tools []Tool) error {
 		}
 	}
 	m.applySessionDelay()
-	m.runAfterStartSession(ctx)
-	return nil
+	return m.runAfterStartSession(ctx)
 }
 
 // resumeSession tries ResumeSessionID: session/resume, else session/load
@@ -1093,7 +1082,7 @@ func (m *Model) ForceCleanup() {
 	proxy, proc := m.toolProxy, m.proc
 	m.toolProxy, m.proc = nil, nil
 	m.conn, m.client = nil, nil
-	m.sessionID, m.sessionResponse = "", nil
+	m.sessionID, m.sessionResponse, m.readySession = "", nil, nil
 	m.sysChannel, m.appliedSystem, m.sessionMCP = "", appliedSystem{}, nil
 	m.sessionConfig = nil
 	m.pendingNotices, m.deliveredNotices = nil, nil
@@ -1213,7 +1202,9 @@ func (m *Model) DoStream(ctx context.Context, opts provider.CallOptions) (*provi
 		return nil, err
 	}
 	prompt := opts.Prompt
-	if m.applySystemPrompt(ctx, system) {
+	if applied, err := m.applySystemPrompt(ctx, system); err != nil {
+		return nil, err
+	} else if applied {
 		prompt = rest
 	}
 	m.mu.Lock()

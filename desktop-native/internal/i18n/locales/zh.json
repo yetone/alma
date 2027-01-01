@@ -1009,6 +1009,7 @@
         "ultrafast": "Ultrafast",
         "ultrafastDesc": "最快的一档，适合等不得的活。",
         "effortDesc": {
+            "ultracode": "运行 Claude 工作流，可能消耗更多额度。",
             "off": "禁用扩展思考",
             "low": "快速响应，最少推理",
             "medium": "平衡速度与推理深度",

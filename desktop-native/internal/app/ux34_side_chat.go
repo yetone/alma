@@ -617,6 +617,7 @@ func (a *App) ux34SubmitBlank(parentID, draftKey, text string) bool {
 	}
 	var fastVal *bool
 	ultra := a.cmpUltra(draftKey, a.cmpModel(model))
+	uc := a.cmpUltracode(draftKey, a.cmpModel(model))
 	if f := a.cmp.fast[draftKey]; f != nil {
 		v := *f
 		fastVal = &v
@@ -708,6 +709,9 @@ func (a *App) ux34SubmitBlank(parentID, draftKey, text string) bool {
 			if model != "" && tw.Model != model {
 				patch["model"] = model
 				tw.Model = model
+			}
+			if uc {
+				cmpUltracodePatch(patch, model)
 			}
 			if hasEffort && effort != "" {
 				patch["reasoningEffort"] = effort
