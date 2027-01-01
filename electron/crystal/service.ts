@@ -227,9 +227,10 @@ export function recordTermOccurrences(terms: string[], occ: TermOccurrence, broa
 
         if (row.status === 'nucleus' && row.crystal_id) {
             // Mechanical accumulation onto the nucleus; a dormant one wakes on
-            // its own term reappearing (the user's wake rule).
+            // its own term reappearing (the user's wake rule). Dismissed
+            // candidates stay dismissed and never accumulate or wake.
             const crystal = databaseService.crystalGet(row.crystal_id);
-            if (crystal) {
+            if (crystal && crystal.stage !== 'dismissed') {
                 const added = databaseService.crystalAddMaterial({
                     crystalId: crystal.id,
                     kind: 'turn',
@@ -361,17 +362,21 @@ export function activeSeeds(): CrystalRow[] {
 }
 
 function attachSeedMaterial(seed: CrystalRow, occ: TermOccurrence, source: string, broadcast: Broadcast): boolean {
+    const fresh = databaseService.crystalGet(seed.id);
+    if (!fresh || fresh.stage !== 'candidate' || fresh.origin !== 'seed' || fresh.dormant || fresh.slot === null) {
+        return false;
+    }
     const added = databaseService.crystalAddMaterial({
-        crystalId: seed.id,
+        crystalId: fresh.id,
         kind: 'turn',
         ref: JSON.stringify({ threadId: occ.threadId, anchorId: occ.anchorId }),
         source,
     });
     if (added) {
-        seed.notified = 0; // 实质新增材料 → 允许再次提醒
-        seed.updated_at = now();
-        databaseService.crystalPut(seed);
-        broadcast('crystal_material_added', { id: seed.id, source });
+        fresh.notified = 0; // 实质新增材料 → 允许再次提醒
+        fresh.updated_at = now();
+        databaseService.crystalPut(fresh);
+        broadcast('crystal_material_added', { id: fresh.id, source });
     }
     return added;
 }
@@ -449,6 +454,7 @@ export async function scanSeedsSemantically(seeds: CrystalRow[], rawText: string
 export function setSlot(id: string, slot: number | null): CrystalRow {
     const crystal = databaseService.crystalGet(id);
     if (!crystal) throw new Error('crystal not found');
+    if (crystal.stage === 'dismissed') throw new Error('crystal is dismissed');
     if (crystal.origin !== 'seed' && slot !== null) throw new Error('only seeds occupy slots');
     if (slot !== null) {
         if (!Number.isInteger(slot) || slot < 1 || slot > THRESHOLDS.seedSlots) throw new Error('invalid slot');
@@ -466,10 +472,35 @@ export function setSlot(id: string, slot: number | null): CrystalRow {
 export function setDormant(id: string, dormant: boolean): CrystalRow {
     const crystal = databaseService.crystalGet(id);
     if (!crystal) throw new Error('crystal not found');
+    if (crystal.stage === 'dismissed') throw new Error('crystal is dismissed');
     crystal.dormant = dormant ? 1 : 0;
     if (dormant) crystal.slot = null;
     crystal.updated_at = now();
     databaseService.crystalPut(crystal);
+    return crystal;
+}
+
+/** Dismiss (ignore) or restore a candidate crystal; formal crystals cannot be dismissed. */
+export function setDismissed(id: string, dismissed: boolean): CrystalRow {
+    const crystal = databaseService.crystalGet(id);
+    if (!crystal) throw new Error('crystal not found');
+    if (crystal.stage === 'formal') throw new Error('cannot dismiss formal crystal');
+    if (dismissed) {
+        crystal.stage = 'dismissed';
+        crystal.dormant = 1;
+        crystal.slot = null;
+        crystal.notified = 1;
+        crystal.updated_at = now();
+        databaseService.crystalPut(crystal);
+        return crystal;
+    }
+    if (crystal.stage === 'dismissed') {
+        crystal.stage = 'candidate';
+        crystal.dormant = 1;
+        crystal.notified = 1;
+        crystal.updated_at = now();
+        databaseService.crystalPut(crystal);
+    }
     return crystal;
 }
 
@@ -510,7 +541,7 @@ export function relatedCrystals(id: string, limit = 8): CrystalRelation[] {
     if (!mine.size) return [];
     const out: CrystalRelation[] = [];
     for (const other of databaseService.crystalList()) {
-        if (other.id === id) continue;
+        if (other.id === id || other.stage === 'dismissed') continue;
         let shared = 0;
         for (const m of databaseService.crystalListMaterials(other.id)) {
             if (mine.has(`${m.kind}:${m.ref}`)) shared += 1;
@@ -528,6 +559,7 @@ export function setType(id: string, type: CrystalType): CrystalRow {
     if (!CHECKLIST_SPECS[type]) throw new Error('unknown crystal type');
     const crystal = databaseService.crystalGet(id);
     if (!crystal) throw new Error('crystal not found');
+    if (crystal.stage === 'dismissed') throw new Error('crystal is dismissed');
     crystal.type = type;
     // Re-typing keeps overlapping field values, drops the rest.
     const old: Checklist = JSON.parse(crystal.checklist || '{}');
@@ -545,6 +577,7 @@ export function setType(id: string, type: CrystalType): CrystalRow {
 export function editChecklistField(id: string, field: string, patch: { value?: string; sources?: string[]; conflict?: boolean }): CrystalRow {
     const crystal = databaseService.crystalGet(id);
     if (!crystal) throw new Error('crystal not found');
+    if (crystal.stage === 'dismissed') throw new Error('crystal is dismissed');
     const type = crystal.type as CrystalType | null;
     if (!type || !CHECKLIST_SPECS[type]?.includes(field)) throw new Error('field not in this type checklist');
     const checklist: Checklist = JSON.parse(crystal.checklist || '{}');
@@ -586,6 +619,7 @@ export function maybeNotifyReady(id: string, broadcast: Broadcast): void {
 export function confirmFormal(id: string, edits?: { name?: string; checklist?: Checklist }): CrystalRow {
     const crystal = databaseService.crystalGet(id);
     if (!crystal) throw new Error('crystal not found');
+    if (crystal.stage === 'dismissed') throw new Error('crystal is dismissed');
     if (crystal.stage === 'formal') return crystal;
     if (edits?.name?.trim()) crystal.name = edits.name.trim();
     if (edits?.checklist) crystal.checklist = JSON.stringify(edits.checklist);
@@ -607,6 +641,7 @@ export function confirmFormal(id: string, edits?: { name?: string; checklist?: C
 export function cancelCrystallization(id: string, keepObserving?: boolean): CrystalRow {
     const crystal = databaseService.crystalGet(id);
     if (!crystal) throw new Error('crystal not found');
+    if (crystal.stage === 'dismissed') throw new Error('crystal is dismissed');
     crystal.notified = 1; // no re-nagging until material actually grows
     if (crystal.origin === 'nucleus' || keepObserving === false) {
         crystal.dormant = 1;

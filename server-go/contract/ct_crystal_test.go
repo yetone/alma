@@ -53,7 +53,7 @@ func TestCtCrystalOverviewAndConfig(t *testing.T) {
 	ov := c.get("/api/crystal/overview").Want(200).Obj()
 	assertShape(t, "overview", ov, obj{
 		"contourCount": "number", "slots": arr{crystalRowShape}, "slotCapacity": 3.0,
-		"backpack": arr{crystalRowShape}, "formal": arr{crystalRowShape}, "types": arr{"string"},
+		"backpack": arr{crystalRowShape}, "formal": arr{crystalRowShape}, "dismissed": arr{crystalRowShape}, "types": arr{"string"},
 	})
 	types := ov["types"].([]any)
 	want := []string{"entity", "concept", "claim", "process", "rule", "project"}
@@ -421,7 +421,68 @@ func TestCtCrystalChecklistAndConfirm(t *testing.T) {
 	if again["name"] != newName || again["formal_at"] != formal["formal_at"] {
 		t.Fatalf("second confirm changed it: %v", again)
 	}
+	assertShape(t, "dismiss formal", c.post(base+"/dismiss", map[string]any{}).Want(400).Obj(), obj{"error": "cannot dismiss formal crystal"})
 	assertShape(t, "confirm unknown", c.post("/api/crystal/"+esc(uniq("cry"))+"/confirm", nil).Want(404).Obj(), obj{"error": "crystal not found"})
+}
+
+func TestCtCrystalDismiss(t *testing.T) {
+	c := newClient(t)
+	ws := wsDial(t, "/ws/threads")
+	for _, s := range ctCrystalActive(t, c) {
+		if len(ctCrystalActive(t, c)) < 3 {
+			break
+		}
+		c.post("/api/crystal/"+esc(str(dig(s, "id")))+"/slot", map[string]any{"slot": nil}).Want(200)
+	}
+
+	seed := ctCrystalSeed(t, c, nil)
+	id := str(seed["id"])
+	name := str(seed["name"])
+	base := "/api/crystal/" + esc(id)
+	inList := func(list any) bool {
+		for _, x := range list.([]any) {
+			if dig(x, "id") == id {
+				return true
+			}
+		}
+		return false
+	}
+
+	// route: POST /api/crystal/:id/dismiss
+	assertShape(t, "dismiss unknown", c.post("/api/crystal/"+esc(uniq("cry"))+"/dismiss", map[string]any{}).Want(404).Obj(), obj{"error": "crystal not found"})
+
+	mark := ws.mark()
+	dis := c.post(base+"/dismiss", map[string]any{}).Want(200).Obj()
+	assertShape(t, "dismiss", dis, crystalRowShape)
+	assertShape(t, "dismiss fields", dis, obj{"id": id, "stage": "dismissed", "dormant": 1.0, "slot": nil, "notified": 1.0})
+	ev := ws.waitFor(mark, 5*time.Second, "crystal_dismissed", func(m map[string]any) bool {
+		return m["type"] == "crystal_dismissed" && dig(m, "data", "id") == id
+	})
+	assertShape(t, "crystal_dismissed", ev["data"], obj{"id": id, "name": name})
+
+	ov := c.get("/api/crystal/overview").Want(200).Obj()
+	if inList(ov["slots"]) || inList(ov["backpack"]) || !inList(ov["dismissed"]) {
+		t.Fatalf("dismissed seed: in slots %v, backpack %v, dismissed %v", inList(ov["slots"]), inList(ov["backpack"]), inList(ov["dismissed"]))
+	}
+
+	// Dismissed crystals cannot occupy a slot or be confirmed.
+	assertShape(t, "slot dismissed", c.post(base+"/slot", map[string]any{"slot": 1}).Want(400).Obj(), obj{"error": "crystal is dismissed"})
+	assertShape(t, "confirm dismissed", c.post(base+"/confirm", map[string]any{}).Want(400).Obj(), obj{"error": "crystal is dismissed"})
+
+	// Restore returns it to the backpack as a dormant candidate.
+	mark = ws.mark()
+	res := c.post(base+"/dismiss", map[string]any{"dismissed": false}).Want(200).Obj()
+	assertShape(t, "restore", res, crystalRowShape)
+	assertShape(t, "restore fields", res, obj{"id": id, "stage": "candidate", "dormant": 1.0, "slot": nil, "notified": 1.0})
+	ev = ws.waitFor(mark, 5*time.Second, "crystal_restored", func(m map[string]any) bool {
+		return m["type"] == "crystal_restored" && dig(m, "data", "id") == id
+	})
+	assertShape(t, "crystal_restored", ev["data"], obj{"id": id, "name": name})
+
+	ov = c.get("/api/crystal/overview").Want(200).Obj()
+	if inList(ov["slots"]) || !inList(ov["backpack"]) || inList(ov["dismissed"]) {
+		t.Fatalf("restored seed: in slots %v, backpack %v, dismissed %v", inList(ov["slots"]), inList(ov["backpack"]), inList(ov["dismissed"]))
+	}
 }
 
 func TestCtCrystalMaterialAndPrefill(t *testing.T) {

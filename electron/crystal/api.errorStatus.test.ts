@@ -7,7 +7,14 @@ import { buildBareTagMap, crystalErrorStatus, lookupPrefillEntry, normalizePrefi
 describe('crystalErrorStatus', () => {
     it('maps client mistakes to 4xx', () => {
         expect(crystalErrorStatus(new Error('crystal not found'))).toBe(404);
-        for (const m of ['invalid slot', 'only seeds occupy slots', 'unknown crystal type', 'field not in this type checklist']) {
+        for (const m of [
+            'invalid slot',
+            'only seeds occupy slots',
+            'unknown crystal type',
+            'field not in this type checklist',
+            'cannot dismiss formal crystal',
+            'crystal is dismissed',
+        ]) {
             expect(crystalErrorStatus(new Error(m))).toBe(400);
         }
         expect(crystalErrorStatus(Object.assign(new Error('slots_full'), { code: 'slots_full' }))).toBe(409);

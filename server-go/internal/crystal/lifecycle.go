@@ -283,7 +283,7 @@ func recordTermOccurrences(ctx context.Context, q querier, terms []string, occ o
 			if err != nil && err != errOdd {
 				return err
 			}
-			if c != nil {
+			if c != nil && c.Stage != "dismissed" {
 				added, err := addMaterial(ctx, q, c.ID, "turn", occ.ref(), "auto")
 				if err != nil {
 					return err
@@ -376,18 +376,25 @@ func loadActiveSeeds(ctx context.Context, q querier) ([]*crystalRow, error) {
 }
 
 // attachSeedMaterial is attachSeedMaterial.
-func attachSeedMaterial(ctx context.Context, q querier, seed *crystalRow, occ occurrence, source string, broadcast broadcastFn) error {
-	added, err := addMaterial(ctx, q, seed.ID, "turn", occ.ref(), source)
+func attachSeedMaterial(ctx context.Context, q querier, seed *crystalRow, occ occurrence, source string, broadcast broadcastFn) (bool, error) {
+	fresh, err := getCrystal(ctx, q, seed.ID)
+	if err != nil {
+		return false, err
+	}
+	if fresh == nil || fresh.Stage != "candidate" || fresh.Origin != "seed" || fresh.Dormant != 0 || fresh.Slot == nil {
+		return false, nil
+	}
+	added, err := addMaterial(ctx, q, fresh.ID, "turn", occ.ref(), source)
 	if err != nil || !added {
-		return err
+		return false, err
 	}
-	seed.Notified = 0
-	seed.UpdatedAt = now()
-	if err := putCrystal(ctx, q, seed); err != nil {
-		return err
+	fresh.Notified = 0
+	fresh.UpdatedAt = now()
+	if err := putCrystal(ctx, q, fresh); err != nil {
+		return false, err
 	}
-	broadcast("crystal_material_added", event("id", seed.ID, "source", source))
-	return nil
+	broadcast("crystal_material_added", event("id", fresh.ID, "source", source))
+	return true, nil
 }
 
 // scanSeedsForTurn is scanSeedsForTurn; it returns the unmatched seeds.
@@ -401,7 +408,7 @@ func scanSeedsForTurn(ctx context.Context, q querier, rawText string, occ occurr
 	for _, seed := range seeds {
 		name := jsLower(seed.Name)
 		if name != "" && strings.Contains(lower, name) {
-			if err := attachSeedMaterial(ctx, q, seed, occ, "auto", broadcast); err != nil {
+			if _, err := attachSeedMaterial(ctx, q, seed, occ, "auto", broadcast); err != nil {
 				return nil, err
 			}
 			continue
@@ -637,7 +644,7 @@ func relatedCrystals(ctx context.Context, q querier, id string) ([]any, error) {
 	}
 	var rels []rel
 	for _, other := range all {
-		if other.ID == id {
+		if other.ID == id || other.Stage == "dismissed" {
 			continue
 		}
 		ms, err := listMaterials(ctx, q, other.ID)

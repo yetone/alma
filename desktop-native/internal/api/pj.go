@@ -505,6 +505,7 @@ type PjCrystalOverview struct {
 	SlotCapacity int         `json:"slotCapacity"`
 	Backpack     []PjCrystal `json:"backpack"`
 	Formal       []PjCrystal `json:"formal"`
+	Dismissed    []PjCrystal `json:"dismissed"`
 	Types        []string    `json:"types"`
 }
 
@@ -612,4 +613,8 @@ func (c *Client) PjConfirmCrystal(ctx context.Context, id, name string) error {
 
 func (c *Client) PjCancelCrystal(ctx context.Context, id string, keepObserving bool) error {
 	return c.do(ctx, http.MethodPost, pjCr(id)+"/cancel", map[string]any{"keepObserving": keepObserving}, nil)
+}
+
+func (c *Client) PjDismissCrystal(ctx context.Context, id string, dismissed bool) error {
+	return c.do(ctx, http.MethodPost, pjCr(id)+"/dismiss", map[string]any{"dismissed": dismissed}, nil)
 }

@@ -243,7 +243,7 @@ func (s *Service) scanSemantically(ctx context.Context, seeds []*crystalRow, raw
 		}
 		if cosine(cached.vec, turnVec) >= semanticThreshold {
 			s.mu.Lock()
-			err := attachSeedMaterial(ctx, db, seed, occ, "auto-semantic", broadcast)
+			_, err := attachSeedMaterial(ctx, db, seed, occ, "auto-semantic", broadcast)
 			s.mu.Unlock()
 			if err != nil {
 				continue

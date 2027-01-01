@@ -21,6 +21,7 @@ import {
     maybeNotifyReady,
     normalizeConfig,
     relatedCrystals,
+    setDismissed,
     setDormant,
     setSlot,
     setType,
@@ -38,6 +39,8 @@ const CLIENT_ERRORS: Record<string, number> = {
     'only seeds occupy slots': 400,
     'unknown crystal type': 400,
     'field not in this type checklist': 400,
+    'cannot dismiss formal crystal': 400,
+    'crystal is dismissed': 400,
 };
 
 export function crystalErrorStatus(err: unknown): number {
@@ -61,6 +64,7 @@ export function registerCrystalRoutes(app: Application, deps: { broadcast: Broad
             slotCapacity: THRESHOLDS.seedSlots,
             backpack: all.filter(c => c.stage === 'candidate' && (c.dormant || (c.origin === 'seed' && c.slot === null) || c.origin === 'nucleus')),
             formal: all.filter(c => c.stage === 'formal'),
+            dismissed: all.filter(c => c.stage === 'dismissed'),
             types: CRYSTAL_TYPES,
         });
     });
@@ -166,6 +170,17 @@ export function registerCrystalRoutes(app: Application, deps: { broadcast: Broad
         }
     });
 
+    app.post('/api/crystal/:id/dismiss', (req: Request, res: Response) => {
+        try {
+            const dismissed = req.body?.dismissed !== false;
+            const crystal = setDismissed(req.params.id, dismissed);
+            deps.broadcast(dismissed ? 'crystal_dismissed' : 'crystal_restored', { id: crystal.id, name: crystal.name });
+            res.json(crystal);
+        } catch (err) {
+            fail(res, err);
+        }
+    });
+
     app.post('/api/crystal/:id/type', (req: Request, res: Response) => {
         try {
             res.json(setType(req.params.id, req.body?.type as CrystalType));
@@ -198,6 +213,7 @@ export function registerCrystalRoutes(app: Application, deps: { broadcast: Broad
         }
         const crystal = databaseService.crystalGet(req.params.id);
         if (!crystal) return res.status(404).json({ error: 'not found' });
+        if (crystal.stage === 'dismissed') return fail(res, new Error('crystal is dismissed'));
         const added = databaseService.crystalAddMaterial({ crystalId: crystal.id, kind, ref: JSON.stringify(ref), source: 'user' });
         if (added) {
             crystal.notified = 0;
@@ -211,6 +227,7 @@ export function registerCrystalRoutes(app: Application, deps: { broadcast: Broad
     app.delete('/api/crystal/:id/material/:mid', (req: Request, res: Response) => {
         const crystal = databaseService.crystalGet(req.params.id);
         if (!crystal) return res.status(404).json({ error: 'not found' });
+        if (crystal.stage === 'dismissed') return fail(res, new Error('crystal is dismissed'));
         const mid = Number(req.params.mid);
         if (!Number.isInteger(mid)) return res.status(400).json({ error: 'bad material id' });
         const removed = databaseService.crystalRemoveMaterial(crystal.id, mid);
@@ -229,6 +246,7 @@ export function registerCrystalRoutes(app: Application, deps: { broadcast: Broad
     app.post('/api/crystal/:id/prefill', async (req: Request, res: Response) => {
         const crystal = databaseService.crystalGet(req.params.id);
         if (!crystal) return res.status(404).json({ error: 'not found' });
+        if (crystal.stage === 'dismissed') return fail(res, new Error('crystal is dismissed'));
         const type = crystal.type as CrystalType | null;
         if (!type) return res.status(409).json({ error: 'set a type first' });
         const materials = databaseService.crystalListMaterials(crystal.id);
@@ -284,14 +302,21 @@ export function registerCrystalRoutes(app: Application, deps: { broadcast: Broad
             if (!parsedRaw || typeof parsedRaw !== 'object' || Array.isArray(parsedRaw)) {
                 return res.status(502).json({ error: 'model gave no usable answer' });
             }
-            const parsed = unwrapPrefillObject(parsedRaw as Record<string, unknown>, emptyFields);
+            const latest = databaseService.crystalGet(crystal.id);
+            if (!latest) return res.status(404).json({ error: 'not found' });
+            if (latest.stage === 'dismissed') return fail(res, new Error('crystal is dismissed'));
+            if (latest.type !== type) return res.status(409).json({ error: 'crystal type changed' });
+            const latestChecklist: Checklist = JSON.parse(latest.checklist || '{}');
+            const latestEmptyFields = emptyFields.filter(f => !latestChecklist[f]?.value?.trim() && !latestChecklist[f]?.conflict);
+            if (!latestEmptyFields.length) return res.json({ checklist: latestChecklist, filled: [] });
+            const parsed = unwrapPrefillObject(parsedRaw as Record<string, unknown>, latestEmptyFields);
             const validTags = new Set(sources.map(s => s.tag));
             const bareTags = buildBareTagMap(sources.map(s => s.tag));
             const filled: string[] = [];
-            for (const field of emptyFields) {
+            for (const field of latestEmptyFields) {
                 const entry = lookupPrefillEntry(parsed, field);
                 if (!entry || typeof entry.value !== 'string' || !entry.value.trim()) continue;
-                const rawSrcs = typeof entry.sources === 'string' ? [entry.sources] : entry.sources ?? [];
+                const rawSrcs = typeof entry.sources === 'string' ? [entry.sources] : (entry.sources ?? []);
                 const seen = new Set<string>();
                 const srcs: string[] = [];
                 for (const s of rawSrcs) {
@@ -302,26 +327,26 @@ export function registerCrystalRoutes(app: Application, deps: { broadcast: Broad
                     }
                 }
                 if (!srcs.length) continue; // no provenance, no prefill
-                checklist[field] = { value: entry.value.trim(), sources: srcs };
+                latestChecklist[field] = { value: entry.value.trim(), sources: srcs };
                 filled.push(field);
             }
             // 来源 is where the materials came from: when the clerk leaves it
             // empty, the materials themselves are its value (Discord: tangcuyu).
-            if (emptyFields.includes('source') && !filled.includes('source')) {
-                checklist.source = { value: sourceSummary(sources), sources: sources.map(s => s.tag) };
+            if (latestEmptyFields.includes('source') && !filled.includes('source')) {
+                latestChecklist.source = { value: sourceSummary(sources), sources: sources.map(s => s.tag) };
                 filled.push('source');
             }
             // 时间 likewise: when the materials were said or written.
-            const span = emptyFields.includes('time') && !filled.includes('time') ? timeSpan(sources) : '';
+            const span = latestEmptyFields.includes('time') && !filled.includes('time') ? timeSpan(sources) : '';
             if (span) {
-                checklist.time = { value: span, sources: sources.map(s => s.tag) };
+                latestChecklist.time = { value: span, sources: sources.map(s => s.tag) };
                 filled.push('time');
             }
-            crystal.checklist = JSON.stringify(checklist);
-            crystal.updated_at = new Date().toISOString();
-            databaseService.crystalPut(crystal);
-            maybeNotifyReady(crystal.id, deps.broadcast);
-            res.json({ checklist, filled });
+            latest.checklist = JSON.stringify(latestChecklist);
+            latest.updated_at = new Date().toISOString();
+            databaseService.crystalPut(latest);
+            maybeNotifyReady(latest.id, deps.broadcast);
+            res.json({ checklist: latestChecklist, filled });
         } catch (err) {
             fail(res, err);
         }
@@ -362,9 +387,7 @@ export function registerCrystalRoutes(app: Application, deps: { broadcast: Broad
 function turnText(anchorId: string): string {
     const msg = databaseService.getMessageById(anchorId);
     return msg
-        ? (msg.message.parts ?? [])
-              .map(p => ((p as { type?: string; text?: string }).type === 'text' ? (p as { text?: string }).text : ''))
-              .join(' ')
+        ? (msg.message.parts ?? []).map(p => ((p as { type?: string; text?: string }).type === 'text' ? (p as { text?: string }).text : '')).join(' ')
         : '';
 }
 
@@ -384,7 +407,10 @@ export function recordedAt(iso: string): string {
 
 /** timeSpan is the 时间 field drawn from the materials: their day, or first to last day. */
 export function timeSpan(sources: Array<{ at: string }>): string {
-    const days = sources.map(s => localStamp(s.at).slice(0, 10)).filter(Boolean).sort();
+    const days = sources
+        .map(s => localStamp(s.at).slice(0, 10))
+        .filter(Boolean)
+        .sort();
     if (!days.length) return '';
     const first = days[0];
     const last = days[days.length - 1];
@@ -460,10 +486,7 @@ export function normalizePrefillTag(raw: string, validTags: ReadonlySet<string>,
     return bareTags.get(t) ?? '';
 }
 
-export function lookupPrefillEntry(
-    parsed: Record<string, unknown>,
-    field: string
-): { value?: unknown; sources?: string | unknown[] } | null {
+export function lookupPrefillEntry(parsed: Record<string, unknown>, field: string): { value?: unknown; sources?: string | unknown[] } | null {
     const direct = parsed[field];
     if (direct && typeof direct === 'object' && !Array.isArray(direct)) {
         return direct as { value?: unknown; sources?: string | unknown[] };

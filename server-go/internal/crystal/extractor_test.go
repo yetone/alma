@@ -349,3 +349,51 @@ func TestTermHelpers(t *testing.T) {
 		t.Errorf("cosine = %v", c)
 	}
 }
+
+func TestSemanticScanDoesNotResurrectDismissedSeed(t *testing.T) {
+	s, fb, db, reg := newExtractor(t, `{"passiveEnabled":false,"semanticScanEnabled":true}`)
+	ctx := context.Background()
+
+	seed := routetest.Obj(t, reg, "POST", "/api/crystal/seeds", `{"name":"小飞机"}`, 200)
+	id := seed.Val("id").(string)
+
+	dismissedOnce := false
+	fb.embed = func(texts []string) ([][]float64, bool, error) {
+		if !dismissedOnce {
+			dismissedOnce = true
+			// Simulate user dismissing the seed while semantic embedding is in flight.
+			routetest.Obj(t, reg, "POST", "/api/crystal/"+id+"/dismiss", `{}`, 200)
+		}
+		out := make([][]float64, len(texts))
+		for i := range texts {
+			out[i] = []float64{1, 0}
+		}
+		return out, true, nil
+	}
+	fb.turns["th-race"] = &nodebridge.CrystalTurns{
+		Found: true,
+		Rows:  []nodebridge.CrystalTurn{turn("a-race", "那个飞行器的最新进度如何", "2026-12-31")},
+	}
+
+	if err := s.extractForThread(ctx, "th-race"); err != nil {
+		t.Fatalf("extractForThread: %v", err)
+	}
+
+	c, err := getCrystal(ctx, db, id)
+	if err != nil || c == nil {
+		t.Fatalf("getCrystal(%s) = %v, %v", id, c, err)
+	}
+	if c.Stage != "dismissed" || c.Dormant != 1 || c.Slot != nil || c.Notified != 1 {
+		t.Fatalf("semantic scan resurrected dismissed seed: %+v", c)
+	}
+	mats, err := listMaterials(ctx, db, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mats) != 0 {
+		t.Fatalf("expected 0 materials on dismissed seed, got %d", len(mats))
+	}
+	if got := fb.seen("crystal_material_added "); len(got) != 0 {
+		t.Fatalf("expected no crystal_material_added broadcast, got %v", got)
+	}
+}

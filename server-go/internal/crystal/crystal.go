@@ -83,6 +83,7 @@ func (s *Service) Register(r *router.Registry) {
 	r.Handle(http.MethodGet, "/api/crystal/:id/validate", Group, false, s.validate)
 	r.Handle(http.MethodPost, "/api/crystal/:id/confirm", Group, true, s.confirm)
 	r.Handle(http.MethodPost, "/api/crystal/:id/cancel", Group, true, s.cancel)
+	r.Handle(http.MethodPost, "/api/crystal/:id/dismiss", Group, true, s.postDismiss)
 }
 
 func (s *Service) logf(format string, args ...any) {

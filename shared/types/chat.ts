@@ -167,6 +167,8 @@ export interface BroadcastMessage {
         | 'crystal_woken'
         | 'crystal_ready'
         | 'crystal_formalized'
+        | 'crystal_dismissed'
+        | 'crystal_restored'
         | 'thread_brief_updated'
         | 'thread_brief_config_changed'
         | 'project_suggestion'

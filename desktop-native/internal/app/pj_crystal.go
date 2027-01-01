@@ -15,29 +15,31 @@ import (
 
 // pjDockState is CrystalDock: the sidebar-footer Gem popover.
 type pjDockState struct {
-	open    bool
-	pres    presence
-	data    *api.PjCrystalOverview
-	hasNews bool
-	loading bool
-	stale   bool
-	seq     int
+	open          bool
+	showDismissed bool
+	pres          presence
+	data          *api.PjCrystalOverview
+	hasNews       bool
+	loading       bool
+	stale         bool
+	seq           int
 }
 
 // pjCrystalDlgState is CrystalDialog; id == "" is closed.
 type pjCrystalDlgState struct {
-	id         string
-	shownID    string // kept through the close animation
-	pres       presence
-	detail     *api.PjCrystalDetail
-	nameDraft  *string
-	drafts     map[string]string
+	id            string
+	shownID       string // kept through the close animation
+	pres          presence
+	detail        *api.PjCrystalDetail
+	nameDraft     *string
+	drafts        map[string]string
 	wasFocused    map[string]bool
 	prefilling    bool
 	prefillNotice string
 	prefillErr    bool
 	confirming    bool
 	seq           int
+	openSeq       int
 }
 
 var pjCrystalTypes = []string{"entity", "concept", "claim", "process", "rule", "project"}
@@ -73,7 +75,7 @@ func (a *App) pjCrystalOnEvent(ev api.Event) {
 	st := &a.pj().dock
 	if st.open {
 		a.pjDockLoad()
-	} else if ev.Type != "crystal_contour_changed" {
+	} else if ev.Type != "crystal_contour_changed" && ev.Type != "crystal_dismissed" && ev.Type != "crystal_restored" {
 		st.hasNews = true
 	}
 	if a.pj().crystal.id != "" {
@@ -127,13 +129,13 @@ func (a *App) pjDockBody(c *ui.Context, p *theme.Palette) {
 	d := st.data
 	pjSmall(c, T("crystal.dockTitle", "Crystallization"), p.MutedForeground).FontWeight(500).Padding(0, 4.875, 4.875, 4.875)
 	capacity := 3
-	var slots, backpack, formal []api.PjCrystal
+	var slots, backpack, formal, dismissed []api.PjCrystal
 	contour := 0
 	if d != nil {
 		if d.SlotCapacity > 0 {
 			capacity = d.SlotCapacity
 		}
-		slots, backpack, formal, contour = d.Slots, d.Backpack, d.Formal, d.ContourCount
+		slots, backpack, formal, dismissed, contour = d.Slots, d.Backpack, d.Formal, d.Dismissed, d.ContourCount
 	}
 	ui.Column(c.Key("slots")).Gap(1.625).Children(func() {
 		for i := 1; i <= capacity; i++ {
@@ -188,6 +190,22 @@ func (a *App) pjDockBody(c *ui.Context, p *theme.Palette) {
 									a.update(a.pjDockLoad)
 								}()
 							})
+						} else if wake && it.Origin == "nucleus" {
+							a.pjDockRow(c.Key(it.ID), p, it, pjiX, T("crystal.dismiss", "Dismiss"), func() {
+								cl := a.client
+								if cl == nil {
+									return
+								}
+								go func() {
+									err := cl.PjDismissCrystal(a.ctx, it.ID, true)
+									a.update(func() {
+										if err != nil {
+											a.showError(pjErr(err))
+										}
+										a.pjDockLoad()
+									})
+								}()
+							})
 						} else {
 							a.pjDockRow(c.Key(it.ID), p, it, nil, "", nil)
 						}
@@ -202,7 +220,51 @@ func (a *App) pjDockBody(c *ui.Context, p *theme.Palette) {
 	if len(formal) > 0 {
 		section("fm", T("crystal.formal", "Formal crystals"), 104, formal, false)
 	}
-	if d != nil && len(slots)+len(backpack)+len(formal)+contour == 0 {
+	if len(dismissed) > 0 {
+		ui.Column(c.Key("dm")).Margin(6.5, 0, 0, 0).Padding(4.875, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(0.6)).Children(func() {
+			chev := pjiChevronRight
+			if st.showDismissed {
+				chev = pjiChevronDown
+			}
+			lbl := T("crystal.dismissedSection", "Dismissed ({{count}})", "count", len(dismissed))
+			hb := ui.ButtonBase(c.Key("toggle")).FillWidth().AlignItems(ui.Center).Gap(3.25).Padding(1.625, 4.875).Radius(radiusSm).Label(lbl)
+			if hb.Hovered() {
+				hb.Background(p.Muted)
+			}
+			hb.Children(func() {
+				ui.Icon(c, chev).Size(11, 11).TextColor(p.MutedForeground).Shrink(0)
+				pjSmall(c, lbl, p.MutedForeground)
+			})
+			if hb.Clicked() {
+				st.showDismissed = !st.showDismissed
+			}
+			if st.showDismissed {
+				ui.Scroll(c.Key("l")).MaxHeight(96).FillWidth().Margin(3.25, 0, 0, 0).Children(func() {
+					ui.Column(c).Gap(1.625).Children(func() {
+						for _, it := range dismissed {
+							it := it
+							a.pjDockRow(c.Key(it.ID), p, it, pjiArrowUpFromDot, T("crystal.restore", "Restore to backpack"), func() {
+								cl := a.client
+								if cl == nil {
+									return
+								}
+								go func() {
+									err := cl.PjDismissCrystal(a.ctx, it.ID, false)
+									a.update(func() {
+										if err != nil {
+											a.showError(pjErr(err))
+										}
+										a.pjDockLoad()
+									})
+								}()
+							})
+						}
+					})
+				})
+			}
+		})
+	}
+	if d != nil && len(slots)+len(backpack)+len(formal)+len(dismissed)+contour == 0 {
 		pjSmall(c, T("crystal.empty", "No crystallization yet. Recurring appellations grow on their own; you can also multi-select Timeline cards to plant a seed."),
 			p.MutedForeground.Alpha(0.7)).Padding(6.5, 4.875).Wrap()
 	}
@@ -243,6 +305,7 @@ func (a *App) pjDockRow(c *ui.Context, p *theme.Palette, cr api.PjCrystal, icon 
 // pjOpenCrystal opens CrystalDialog on a crystal id.
 func (a *App) pjOpenCrystal(id string) {
 	st := &a.pj().crystal
+	st.openSeq++
 	st.id, st.shownID = id, id
 	st.detail, st.nameDraft = nil, nil
 	st.drafts, st.wasFocused = map[string]string{}, map[string]bool{}
@@ -290,6 +353,8 @@ func (a *App) pjCrystalDialog(c *ui.Context, p *theme.Palette) {
 	T := i18n.T
 	d := st.detail
 	formal := d != nil && d.Stage == "formal"
+	dismissed := d != nil && d.Stage == "dismissed"
+	readOnly := formal || dismissed
 	ready := d != nil && d.Validation != nil && d.Validation.Ready
 	run := func(fn func(cl *api.Client) error, after func()) {
 		cl := a.client
@@ -330,7 +395,11 @@ func (a *App) pjCrystalDialog(c *ui.Context, p *theme.Palette) {
 						if d.Origin == "seed" {
 							origin = T("crystal.originSeed", "Seed")
 						}
-						pill = origin + " · " + T("crystal.stageCandidate", "candidate")
+						if dismissed {
+							pill = origin + " · " + T("crystal.stageDismissed", "dismissed")
+						} else {
+							pill = origin + " · " + T("crystal.stageCandidate", "candidate")
+						}
 					}
 					ui.Text(c, pill).Padding(1.625, 6.5).Radius(999).Border(1, p.Border.Alpha(0.6)).FontSize(11).LineHeight(1.4).TextColor(p.MutedForeground).Shrink(0)
 				}
@@ -362,7 +431,7 @@ func (a *App) pjCrystalDialog(c *ui.Context, p *theme.Palette) {
 								pjSmall(c, T("crystal.noMaterials", "No materials yet."), p.MutedForeground.Alpha(0.7)).Padding(0, 3.25)
 							}
 							for _, m := range d.Materials {
-								a.pjMaterialRow(c.Key(fmt.Sprint("m", m.ID)), p, d.ID, m, !formal, run)
+								a.pjMaterialRow(c.Key(fmt.Sprint("m", m.ID)), p, d.ID, m, !readOnly, run)
 							}
 						})
 					})
@@ -395,7 +464,7 @@ func (a *App) pjCrystalDialog(c *ui.Context, p *theme.Palette) {
 						})
 					})
 				}
-				if !formal {
+				if !readOnly {
 					ui.Column(c.Key("type")).Children(func() {
 						head(T("crystal.type", "Object type"))
 						ui.Row(c).Wrap().Gap(3.25).Children(func() {
@@ -426,9 +495,9 @@ func (a *App) pjCrystalDialog(c *ui.Context, p *theme.Palette) {
 					})
 				}
 				if len(d.ChecklistSpec) > 0 {
-					a.pjCrystalChecklist(c.Key("cl"), p, d, formal, run)
+					a.pjCrystalChecklist(c.Key("cl"), p, d, readOnly, run)
 				}
-				if !formal && ready {
+				if !readOnly && ready {
 					ui.Column(c.Key("ready")).Padding(8.125).Radius(radiusMd).Border(1, p.Primary.Alpha(0.4)).Background(p.Primary.Alpha(0.05)).Children(func() {
 						ui.Row(c).AlignItems(ui.Center).Gap(3.25).Margin(0, 0, 4.875, 0).Children(func() {
 							ui.Icon(c, pjiCheck).Size(12, 12).TextColor(p.Primary)
@@ -453,6 +522,44 @@ func (a *App) pjCrystalDialog(c *ui.Context, p *theme.Palette) {
 					a.pjCrystalClose()
 				}
 				return
+			}
+			if dismissed {
+				if pjGhostBtn(c.Key("restore"), p, T("crystal.restore", "Restore to backpack"), false, true).Clicked() {
+					id := d.ID
+					run(func(cl *api.Client) error { return cl.PjDismissCrystal(a.ctx, id, false) }, func() {
+						a.pjDockLoad()
+					})
+				}
+				if pjGhostBtn(c.Key("close"), p, T("common.close", "Close"), false, true).Clicked() {
+					a.pjCrystalClose()
+				}
+				return
+			}
+			if pjGhostBtn(c.Key("dismiss"), p, T("crystal.dismiss", "Dismiss"), false, true).Clicked() {
+				id, openSeq := d.ID, st.openSeq
+				cl := a.client
+				if cl != nil {
+					go func() {
+						err := cl.PjDismissCrystal(a.ctx, id, true)
+						a.update(func() {
+							if err != nil {
+								a.showError(pjErr(err))
+								if st.id == id && st.openSeq == openSeq {
+									a.pjCrystalLoad()
+								}
+								if a.pj().dock.open {
+									a.pjDockLoad()
+								}
+								return
+							}
+							if st.id == id && st.openSeq == openSeq {
+								a.pjCrystalClose()
+							} else if a.pj().dock.open {
+								a.pjDockLoad()
+							}
+						})
+					}()
+				}
 			}
 			if pjGhostBtn(c.Key("cancel"), p, T("crystal.cancelToBackpack", "Cancel (to backpack)"), false, true).Clicked() {
 				id := d.ID

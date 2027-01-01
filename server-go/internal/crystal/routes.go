@@ -27,6 +27,8 @@ var clientErrors = map[string]int{
 	"only seeds occupy slots":          400,
 	"unknown crystal type":             400,
 	"field not in this type checklist": 400,
+	"cannot dismiss formal crystal":    400,
+	"crystal is dismissed":             400,
 }
 
 // svcErr is a service.ts throw that fail() answers.
@@ -136,13 +138,16 @@ func (s *Service) overview(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	if err != nil {
 		return err
 	}
-	var backpack, formal []*crystalRow
+	var backpack, formal, dismissed []*crystalRow
 	for _, c := range all {
 		if c.Stage == "candidate" && (c.Dormant != 0 || (c.Origin == "seed" && c.Slot == nil) || c.Origin == "nucleus") {
 			backpack = append(backpack, c)
 		}
 		if c.Stage == "formal" {
 			formal = append(formal, c)
+		}
+		if c.Stage == "dismissed" {
+			dismissed = append(dismissed, c)
 		}
 	}
 	o := jsonx.NewObject()
@@ -151,6 +156,7 @@ func (s *Service) overview(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	o.Set("slotCapacity", float64(seedSlots))
 	o.Set("backpack", rowList(backpack))
 	o.Set("formal", rowList(formal))
+	o.Set("dismissed", rowList(dismissed))
 	o.Set("types", strList(crystalTypes))
 	httpx.JSON(w, r, 200, o)
 	return nil
@@ -387,6 +393,9 @@ func (s *Service) postSlot(w http.ResponseWriter, r *http.Request, body []byte, 
 	if c == nil {
 		return fail(w, r, errNotFound())
 	}
+	if c.Stage == "dismissed" {
+		return fail(w, r, &svcErr{msg: "crystal is dismissed"})
+	}
 	if c.Origin != "seed" && slot != nil {
 		return fail(w, r, &svcErr{msg: "only seeds occupy slots"})
 	}
@@ -438,6 +447,9 @@ func (s *Service) postDormant(w http.ResponseWriter, r *http.Request, body []byt
 	if c == nil {
 		return fail(w, r, errNotFound())
 	}
+	if c.Stage == "dismissed" {
+		return fail(w, r, &svcErr{msg: "crystal is dismissed"})
+	}
 	c.Dormant = 0
 	if jsonx.Truthy(v) {
 		c.Dormant = 1
@@ -481,6 +493,9 @@ func (s *Service) postType(w http.ResponseWriter, r *http.Request, body []byte, 
 	}
 	if c == nil {
 		return fail(w, r, errNotFound())
+	}
+	if c.Stage == "dismissed" {
+		return fail(w, r, &svcErr{msg: "crystal is dismissed"})
 	}
 	old, ok := checklistOf(c)
 	if !ok || old == nil {
@@ -536,6 +551,9 @@ func (s *Service) putChecklist(w http.ResponseWriter, r *http.Request, body []by
 	}
 	if c == nil {
 		return fail(w, r, errNotFound())
+	}
+	if c.Stage == "dismissed" {
+		return fail(w, r, &svcErr{msg: "crystal is dismissed"})
 	}
 	spec, ok := typeSpec(c)
 	if !ok {
@@ -621,6 +639,9 @@ func (s *Service) postMaterial(w http.ResponseWriter, r *http.Request, body []by
 	if c == nil {
 		return plain(w, r, 404, "not found")
 	}
+	if c.Stage == "dismissed" {
+		return fail(w, r, &svcErr{msg: "crystal is dismissed"})
+	}
 	db, _ := s.db()
 	added, err := addMaterial(ctx, db, c.ID, kind, jsonx.MarshalString(ref), "user")
 	if err != nil {
@@ -673,6 +694,9 @@ func (s *Service) deleteMaterial(w http.ResponseWriter, r *http.Request, _ []byt
 	}
 	if c == nil {
 		return plain(w, r, 404, "not found")
+	}
+	if c.Stage == "dismissed" {
+		return fail(w, r, &svcErr{msg: "crystal is dismissed"})
 	}
 	mid, err := strconv.ParseInt(router.Param(r, "mid"), 10, 64)
 	if err != nil {
@@ -854,6 +878,9 @@ func (s *Service) prefill(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 	if c == nil {
 		return plain(w, r, 404, "not found")
 	}
+	if c.Stage == "dismissed" {
+		return fail(w, r, &svcErr{msg: "crystal is dismissed"})
+	}
 	if c.Type == nil || *c.Type == "" {
 		return plain(w, r, 409, "set a type first")
 	}
@@ -947,7 +974,7 @@ func (s *Service) prefill(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 		httpx.JSON(w, r, 200, out)
 		return nil
 	}
-	cl, isObj := jsonx.AsObject(clv)
+	_, isObj := jsonx.AsObject(clv)
 	if !isObj || s.Bridge == nil {
 		return httpx.ErrDefer
 	}
@@ -1030,44 +1057,106 @@ func (s *Service) prefill(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 		}
 		fills = append(fills, fill{f, jsonx.TrimJS(v), srcs})
 	}
-	filled := []any{}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	latest, err := getCrystal(ctx, db, c.ID)
+	if err != nil {
+		return dbErr(err)
+	}
+	if latest == nil {
+		return plain(w, r, 404, "not found")
+	}
+	if latest.Stage == "dismissed" {
+		return fail(w, r, &svcErr{msg: "crystal is dismissed"})
+	}
+	if latest.Type == nil || *latest.Type != *c.Type {
+		return plain(w, r, 409, "crystal type changed")
+	}
+	latestClv, ok := checklistOf(latest)
+	latestCl, isObj := jsonx.AsObject(latestClv)
+	if !ok || !isObj {
+		return httpx.ErrDefer
+	}
+	isStillEmpty := func(f string) (bool, bool) {
+		e, _ := entryOf(latestCl, f)
+		if e == nil {
+			return true, true
+		}
+		v, _, ok := entryValue(e)
+		if !ok {
+			return false, false
+		}
+		if eo, isObj := jsonx.AsObject(e); isObj && jsonx.Truthy(eo.Val("conflict")) {
+			return false, true
+		}
+		return jsonx.TrimJS(v) == "", true
+	}
+	var toApply []fill
 	for _, f := range fills {
-		cl.Set(f.field, event("value", f.value, "sources", f.srcs))
+		stillEmpty, ok := isStillEmpty(f.field)
+		if !ok {
+			return httpx.ErrDefer
+		}
+		if stillEmpty {
+			toApply = append(toApply, f)
+		}
+	}
+	addSource := false
+	if slices.Contains(empty, "source") && !slices.ContainsFunc(toApply, func(f fill) bool { return f.field == "source" }) {
+		stillEmpty, ok := isStillEmpty("source")
+		if !ok {
+			return httpx.ErrDefer
+		}
+		addSource = stillEmpty
+	}
+	addTime := false
+	var timeVal string
+	if slices.Contains(empty, "time") && !slices.ContainsFunc(toApply, func(f fill) bool { return f.field == "time" }) {
+		stillEmpty, ok := isStillEmpty("time")
+		if !ok {
+			return httpx.ErrDefer
+		}
+		if stillEmpty {
+			if span := timeSpan(sources); span != "" {
+				addTime = true
+				timeVal = span
+			}
+		}
+	}
+	filled := []any{}
+	for _, f := range toApply {
+		latestCl.Set(f.field, event("value", f.value, "sources", f.srcs))
 		filled = append(filled, f.field)
 	}
 	// 来源 is where the materials came from: when the clerk leaves it empty,
 	// the materials themselves are its value (Discord: tangcuyu).
-	if slices.Contains(empty, "source") && !slices.Contains(filled, any("source")) {
+	if addSource {
 		tags := make([]any, len(sources))
 		for i, src := range sources {
 			tags[i] = src.tag
 		}
-		cl.Set("source", event("value", sourceSummary(sources), "sources", tags))
+		latestCl.Set("source", event("value", sourceSummary(sources), "sources", tags))
 		filled = append(filled, "source")
 	}
 	// 时间 likewise: when the materials were said or written.
-	if slices.Contains(empty, "time") && !slices.Contains(filled, any("time")) {
-		if span := timeSpan(sources); span != "" {
-			tags := make([]any, len(sources))
-			for i, src := range sources {
-				tags[i] = src.tag
-			}
-			cl.Set("time", event("value", span, "sources", tags))
-			filled = append(filled, "time")
+	if addTime {
+		tags := make([]any, len(sources))
+		for i, src := range sources {
+			tags[i] = src.tag
 		}
+		latestCl.Set("time", event("value", timeVal, "sources", tags))
+		filled = append(filled, "time")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	c.Checklist = jsonx.MarshalString(cl)
-	c.UpdatedAt = now()
-	if err := putCrystal(ctx, db, c); err != nil {
+	latest.Checklist = jsonx.MarshalString(latestCl)
+	latest.UpdatedAt = now()
+	if err := putCrystal(ctx, db, latest); err != nil {
 		return err
 	}
-	if err := maybeNotifyReady(ctx, db, c.ID, s.broadcast(ctx)); err != nil {
+	if err := maybeNotifyReady(ctx, db, latest.ID, s.broadcast(ctx)); err != nil {
 		return err
 	}
 	out := jsonx.NewObject()
-	out.Set("checklist", cl)
+	out.Set("checklist", latestCl)
 	out.Set("filled", filled)
 	httpx.JSON(w, r, 200, out)
 	return nil
@@ -1113,6 +1202,9 @@ func (s *Service) confirm(w http.ResponseWriter, r *http.Request, body []byte, o
 	}
 	if c == nil {
 		return fail(w, r, errNotFound())
+	}
+	if c.Stage == "dismissed" {
+		return fail(w, r, &svcErr{msg: "crystal is dismissed"})
 	}
 	db, _ := s.db()
 	if c.Stage != "formal" {
@@ -1164,6 +1256,9 @@ func (s *Service) cancel(w http.ResponseWriter, r *http.Request, body []byte, ov
 	if c == nil {
 		return fail(w, r, errNotFound())
 	}
+	if c.Stage == "dismissed" {
+		return fail(w, r, &svcErr{msg: "crystal is dismissed"})
+	}
 	c.Notified = 1
 	if c.Origin == "nucleus" || !keep {
 		c.Dormant = 1
@@ -1173,6 +1268,55 @@ func (s *Service) cancel(w http.ResponseWriter, r *http.Request, body []byte, ov
 	db, _ := s.db()
 	if err := putCrystal(ctx, db, c); err != nil {
 		return err
+	}
+	httpx.JSON(w, r, 200, c.object())
+	return nil
+}
+
+func (s *Service) postDismiss(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
+	b, err := bodyOf(r, body, over)
+	if err != nil {
+		return err
+	}
+	dismissed := true
+	if v, ok := prop(b, "dismissed"); ok && v == false {
+		dismissed = false
+	}
+	ctx := r.Context()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, err := s.load(ctx, router.Param(r, "id"))
+	if err != nil {
+		return err
+	}
+	if c == nil {
+		return fail(w, r, errNotFound())
+	}
+	if c.Stage == "formal" {
+		return fail(w, r, &svcErr{msg: "cannot dismiss formal crystal"})
+	}
+	db, _ := s.db()
+	if dismissed {
+		c.Stage = "dismissed"
+		c.Dormant = 1
+		c.Slot = nil
+		c.Notified = 1
+		c.UpdatedAt = now()
+		if err := putCrystal(ctx, db, c); err != nil {
+			return err
+		}
+		s.broadcast(ctx)("crystal_dismissed", event("id", c.ID, "name", c.Name))
+	} else {
+		if c.Stage == "dismissed" {
+			c.Stage = "candidate"
+			c.Dormant = 1
+			c.Notified = 1
+			c.UpdatedAt = now()
+			if err := putCrystal(ctx, db, c); err != nil {
+				return err
+			}
+		}
+		s.broadcast(ctx)("crystal_restored", event("id", c.ID, "name", c.Name))
 	}
 	httpx.JSON(w, r, 200, c.object())
 	return nil

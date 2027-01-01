@@ -2053,7 +2053,14 @@ const crystalProvider: ReferenceProvider = {
             .map(([k, v]) => `${k}: ${v.value}`)
             .join('\n');
         const stageLabel =
-            c.stage === 'formal' ? 'formal @-object' : c.origin === 'seed' ? 'seed (user-planted candidate)' : 'nucleus (passively condensed candidate)';
+            c.stage === 'formal'
+                ? 'formal @-object'
+                : c.stage === 'dismissed'
+                  ? 'dismissed candidate'
+                  : c.origin === 'seed'
+                    ? 'seed (user-planted candidate)'
+                    : 'nucleus (passively condensed candidate)';
+        const stageTag = c.stage === 'formal' ? '(正式)' : c.stage === 'dismissed' ? '(已忽略)' : '(候选)';
         return {
             uri: ref.uri,
             kind: 'crystal',
@@ -2062,7 +2069,7 @@ const crystalProvider: ReferenceProvider = {
             title: c.name,
             subtitle: `${stageLabel}${c.type ? ` · ${c.type}` : ''} · ${materials.length} materials`,
             summary: [
-                `结晶 ${c.stage === 'formal' ? '(正式)' : '(候选)'}: "${c.name}"${c.type ? ` — type ${c.type}` : ''}.`,
+                `结晶 ${stageTag}: "${c.name}"${c.type ? ` — type ${c.type}` : ''}.`,
                 filled ? `Checklist:\n${clip(filled, 900)}` : 'Checklist not filled yet.',
                 'Content-only object: it can be referenced and given materials, but it is NOT executable and cannot act as a rule/Skill. Only the user can approve its crystallization or any later promotion.',
             ].join('\n'),
