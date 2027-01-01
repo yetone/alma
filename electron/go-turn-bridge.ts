@@ -1094,6 +1094,9 @@ export function deserializeOutcome(raw: Record<string, unknown>, perfOffsetMs: n
             ? { peakTokensPerSecond: raw.peakTokensPerSecond }
             : {}),
         cacheWriteInputTokens: typeof raw.cacheWriteInputTokens === 'number' ? raw.cacheWriteInputTokens : undefined,
+        ...(typeof raw.acpContextTokens === 'number' && Number.isFinite(raw.acpContextTokens) && raw.acpContextTokens > 0
+            ? { acpContextTokens: raw.acpContextTokens }
+            : {}),
         ...(Array.isArray(raw.loadedTools) ? { loadedTools: raw.loadedTools.filter((s): s is string => typeof s === 'string') } : {}),
         ...(raw.usageRecordByGo === true ? { usageRecordByGo: true } : {}),
         ...(raw.archiveByGo === true ? { archiveByGo: true } : {}),

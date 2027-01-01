@@ -273,4 +273,53 @@ describe('turn-compact-decide cross-model and anti-thrash', () => {
         });
         expect(withExclusions.shouldCompact).toBe(false);
     });
+
+    it('prefers finite positive usage.contextTokens over input + output before image deltas and anti-thrash', () => {
+        const decide = (contextTokens?: unknown, excludedImageTokenDelta = 0, appendText = 'hi') => {
+            const usage = { inputTokens: 60_000, cachedInputTokens: 55_000, outputTokens: 8_000, contextTokens };
+            return decideTurnStartCompactionInNode({
+                threadId: 'th-acp',
+                rows: [
+                    { id: 'th-acp--u1', uiId: 'u1', role: 'user', metadata: {} },
+                    { id: 'th-acp--a1', uiId: 'a1', role: 'assistant', metadata: { usage } },
+                    { id: 'th-acp--u2', uiId: 'u2', role: 'user', metadata: {} },
+                ],
+                messages: [
+                    { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'q' }] },
+                    { id: 'a1', role: 'assistant', parts: [{ type: 'text', text: 'a' }] },
+                    { id: 'u2', role: 'user', parts: [{ type: 'text', text: appendText }] },
+                ],
+                systemPrompt: 's',
+                toolDefinitionTokens: 0,
+                fixedOverheadTokens: 0,
+                contextWindow: 100_000,
+                threshold: 65,
+                configuredKeepRecentMessages: 1,
+                wireRatio: 1,
+                thrash: 'verify',
+                excludedImageTokenDelta,
+            });
+        };
+
+        const clear = decide(60_000);
+        expect(clear.shouldCompact).toBe(false);
+        expect(clear.thrash).toBe('delete');
+        expect(clear.logs.map(l => l.text).join('\n')).toContain('measured 60000 ');
+
+        const withDelta = decide(70_000, -7_000);
+        expect(withDelta.shouldCompact).toBe(false);
+        expect(withDelta.thrash).toBe('delete');
+        expect(withDelta.logs.map(l => l.text).join('\n')).toContain('measured 63000 ');
+
+        for (const bad of [undefined, 0, -1, Number.NaN, Number.POSITIVE_INFINITY, '60000']) {
+            const fallback = decide(bad);
+            expect(fallback.shouldCompact).toBe(false);
+            expect(fallback.thrash).toBe('suspended');
+            expect(fallback.thrashSuspendedAtTokens).toBe(68_000);
+        }
+
+        const largeAppend = decide(60_000, 0, 'x'.repeat(40_000));
+        expect(largeAppend.shouldCompact).toBe(true);
+        expect(largeAppend.thrash).toBe('delete');
+    });
 });

@@ -31587,9 +31587,11 @@ ${memoryList}`;
             typeof totalUsage?.inputTokenDetails.cacheReadTokens === 'number' ||
             typeof cacheWriteInputTokens === 'number';
 
-        const acpContextTokens = provider?.type === 'acp' ? acpSessionManager.getTurnContextUsed(threadId, providerId) : undefined;
+        const acpContextTokens =
+            provider?.type === 'acp' ? (outcome.acpContextTokens ?? acpSessionManager.getTurnContextUsed(threadId, providerId)) : undefined;
         if (
             hasUsageNumbers ||
+            acpContextTokens !== undefined ||
             typeof timeToFirstTokenMs === 'number' ||
             typeof streamingDurationMs === 'number' ||
             typeof tokensPerSecond === 'number' ||

@@ -106,3 +106,77 @@ func TestCompactDecideChildEnv(t *testing.T) {
 		t.Fatal("ALMA_NODE_COMPACT kept the url")
 	}
 }
+
+func TestCompactDecidePrefersContextTokens(t *testing.T) {
+	decide := func(usage, extra string, appendText string) *CompactDecision {
+		t.Helper()
+		body := `{"threadId":"t-acp","rows":[` +
+			`{"id":"t-acp--u1","uiId":"u1","role":"user","metadata":{}},` +
+			`{"id":"t-acp--a1","uiId":"a1","role":"assistant","metadata":{"usage":` + usage + `}},` +
+			`{"id":"t-acp--u2","uiId":"u2","role":"user","metadata":{}}` +
+			`],"messages":[` +
+			`{"id":"u1","role":"user","parts":[{"type":"text","text":"q"}]},` +
+			`{"id":"a1","role":"assistant","parts":[{"type":"text","text":"a"}]},` +
+			`{"id":"u2","role":"user","parts":[{"type":"text","text":"` + appendText + `"}]}` +
+			`],"systemPrompt":"s","toolDefinitionTokens":0,"fixedOverheadTokens":0,` +
+			`"contextWindow":100000,"threshold":65,"configuredKeepRecentMessages":1,` +
+			`"wireRatio":1,"thrash":"verify"` + extra + `}`
+		v, err := jsonx.Parse([]byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		in, _ := jsonx.AsObject(v)
+		d, err := DecideTurnStartCompaction(in)
+		if err != nil {
+			t.Fatalf("unexpected fallback: %v", err)
+		}
+		return d
+	}
+
+	// Measured contextTokens=60000 clears anti-thrash instead of adding outputTokens=8000 (68000 -> suspended).
+	clear := decide(`{"inputTokens":60000,"cachedInputTokens":55000,"outputTokens":8000,"contextTokens":60000}`, ``, `hi`)
+	if clear.ShouldCompact || clear.Thrash != "delete" {
+		t.Fatalf("contextTokens=60000: got shouldCompact=%v thrash=%q, want false/delete", clear.ShouldCompact, clear.Thrash)
+	}
+	if !strings.Contains(strings.Join(logTexts(clear.Logs), "\n"), "measured 60000 ") {
+		t.Fatalf("expected measured 60000 in logs: %+v", clear.Logs)
+	}
+
+	// Image delta is applied once on top of contextTokens (70000 - 7000 = 63000, not 68000 - 7000 = 61000).
+	withDelta := decide(`{"inputTokens":60000,"cachedInputTokens":55000,"outputTokens":8000,"contextTokens":70000}`, `,"excludedImageTokenDelta":-7000`, `hi`)
+	if withDelta.ShouldCompact || withDelta.Thrash != "delete" {
+		t.Fatalf("contextTokens=70000 delta=-7000: got shouldCompact=%v thrash=%q, want false/delete", withDelta.ShouldCompact, withDelta.Thrash)
+	}
+	if !strings.Contains(strings.Join(logTexts(withDelta.Logs), "\n"), "measured 63000 ") {
+		t.Fatalf("expected measured 63000 in logs: %+v", withDelta.Logs)
+	}
+
+	// Missing or invalid contextTokens falls back to input + output (68000 -> suspended).
+	for name, u := range map[string]string{
+		"missing":  `{"inputTokens":60000,"cachedInputTokens":55000,"outputTokens":8000}`,
+		"zero":     `{"inputTokens":60000,"cachedInputTokens":55000,"outputTokens":8000,"contextTokens":0}`,
+		"neg":      `{"inputTokens":60000,"cachedInputTokens":55000,"outputTokens":8000,"contextTokens":-1}`,
+		"string":   `{"inputTokens":60000,"cachedInputTokens":55000,"outputTokens":8000,"contextTokens":"60000"}`,
+		"overflow": `{"inputTokens":60000,"cachedInputTokens":55000,"outputTokens":8000,"contextTokens":1e999}`,
+	} {
+		fb := decide(u, ``, `hi`)
+		if fb.ShouldCompact || fb.Thrash != "suspended" || fb.ThrashSuspendedAtTokens != 68000 {
+			t.Fatalf("%s: got shouldCompact=%v thrash=%q suspendedAt=%v, want false/suspended/68000",
+				name, fb.ShouldCompact, fb.Thrash, fb.ThrashSuspendedAtTokens)
+		}
+	}
+
+	// Large append on top of measured contextTokens=60000 still triggers compaction.
+	large := decide(`{"inputTokens":60000,"cachedInputTokens":55000,"outputTokens":8000,"contextTokens":60000}`, ``, strings.Repeat("x", 40000))
+	if !large.ShouldCompact || large.Thrash != "delete" {
+		t.Fatalf("large append: got shouldCompact=%v thrash=%q, want true/delete", large.ShouldCompact, large.Thrash)
+	}
+}
+
+func logTexts(logs []decideLog) []string {
+	out := make([]string, len(logs))
+	for i, l := range logs {
+		out[i] = l.text
+	}
+	return out
+}

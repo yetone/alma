@@ -447,6 +447,8 @@ export interface StreamTurnOutcome {
     peakTokensPerSecond?: number;
     /** Anthropic cache-creation tokens from provider metadata. */
     cacheWriteInputTokens: number | undefined;
+    /** Latest matching ACP usage_update.used reported for this turn by Go. */
+    acpContextTokens?: number;
     /**
      * The tools the turn ended with active, for metadata.loadedTools (auto
      * tool selection only; activeToolSet.ts turnLoadedTools). A Go turn

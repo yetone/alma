@@ -177,8 +177,8 @@ export function decideTurnStartCompactionInNode(input: TurnCompactDecideInput): 
                 // An agent says how full its context is; its output count is
                 // the whole turn's and is not in it.
                 lastAssistantUsage =
-                    (usage.contextTokens ?? 0) > 0
-                        ? { inputTokens: usage.contextTokens!, outputTokens: 0, cacheReadTokens: 0 }
+                    typeof usage.contextTokens === 'number' && Number.isFinite(usage.contextTokens) && usage.contextTokens > 0
+                        ? { inputTokens: usage.contextTokens, outputTokens: 0, cacheReadTokens: 0 }
                         : {
                               inputTokens: usage.inputTokens,
                               outputTokens: usage.outputTokens ?? 0,

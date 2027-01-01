@@ -227,12 +227,14 @@ describe('GoTurnBridge', () => {
                 firstTokenAtMs: now - 100,
                 lastStreamAtMs: now,
                 totalUsage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+                acpContextTokens: 60_000,
                 allSteps: [],
             },
         });
         expect(fin).toEqual({ status: 200, body: { ok: true } });
         expect(h.calls.finalizeTurn).toHaveLength(1);
         const outcome = h.calls.finalizeTurn[0][3] as StreamTurnOutcome;
+        expect(outcome.acpContextTokens).toBe(60_000);
         expect(outcome.toolTimingTracker.durations.get('c1')).toBe(40);
         expect(outcome.toolTimingTracker.startTimestamps.get('c1')).toBe(now - 50);
         // Epoch -> performance.now() base: close to "now" on the performance clock.
@@ -2022,6 +2024,14 @@ describe('deserializeOutcome', () => {
         expect('turnEndReason' in none || 'turnEndReasonTraced' in none).toBe(false);
         const nodeMode = deserializeOutcome({ ...base, turnEndReason: 'stop', turnEndReasonTraced: true }, 0);
         expect('traceByGo' in nodeMode || 'turnEndReason' in nodeMode || 'turnEndReasonTraced' in nodeMode).toBe(false);
+    });
+    it('carries acpContextTokens only when it is a finite positive number', () => {
+        const base = { messageStorageId: 't1--a', uiMessageId: 'a' };
+        expect(deserializeOutcome({ ...base, acpContextTokens: 60_000 }, 0).acpContextTokens).toBe(60_000);
+        for (const bad of [undefined, 0, -1, Number.NaN, Number.POSITIVE_INFINITY, '60000']) {
+            const out = deserializeOutcome({ ...base, ...(bad !== undefined ? { acpContextTokens: bad } : {}) }, 0);
+            expect('acpContextTokens' in out).toBe(false);
+        }
     });
 });
 
