@@ -47,6 +47,8 @@ type plpState struct {
 	opened  string             // the panel the dock was opened for
 	closing string             // it closes with the dock, once that is out of sight
 	pal     theme.Palette      // the theme the pages have, and its CSS
+	square  bool               // whether the theme squares corners
+	radius  float32            // base corner radius from ui.Theme
 	css     string
 }
 
@@ -344,8 +346,14 @@ func (a *App) plpDockTab(c *ui.Context, p *theme.Palette, s *artState) {
 	if pn == nil {
 		return
 	}
-	if a.plp.css == "" || a.plp.pal != *p {
-		a.plp.pal, a.plp.css = *p, plpThemeCSS(p)
+	var square bool
+	var radius float32
+	if th := c.Theme(); th != nil {
+		square, radius = th.SquareCorners, th.Radius
+	}
+	if a.plp.css == "" || a.plp.pal != *p || a.plp.square != square || a.plp.radius != radius {
+		a.plp.pal, a.plp.square, a.plp.radius = *p, square, radius
+		a.plp.css = plpThemeCSS(p, square, radius)
 	}
 	pw := a.plpWebFor(pn)
 	if pw.w.failed {
@@ -585,12 +593,16 @@ const plpBridge = `(function () {
   ring();
 })();`
 
-// plpThemeCSS is the theme for a page: the colours as variables, and its
-// scheme (so light-dark() and the form controls follow).
-func plpThemeCSS(p *theme.Palette) string {
+// plpThemeCSS is the theme for a page: the colours and corner radius tokens
+// as variables, and its scheme (so light-dark() and the form controls follow).
+func plpThemeCSS(p *theme.Palette, square bool, radius float32) string {
 	scheme := "light"
 	if p.Dark {
 		scheme = "dark"
+	}
+	r := "0px"
+	if !square && radius > 0 {
+		r = fmt.Sprintf("%gpx", radius)
 	}
 	var b strings.Builder
 	b.WriteString(":root { color-scheme: " + scheme + ";")
@@ -605,7 +617,7 @@ func plpThemeCSS(p *theme.Palette) string {
 	} {
 		b.WriteString(" --alma-" + v.name + ": " + w1CSSColor(v.c) + ";")
 	}
-	b.WriteString(" }")
+	b.WriteString(" --alma-radius: " + r + "; --alma-radius-full: 9999px; }")
 	return b.String()
 }
 

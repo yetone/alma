@@ -39,6 +39,28 @@ interface PluginContext {
 | `storagePath` | `string` | Path for plugin-specific local storage |
 | `globalStoragePath` | `string` | Path for global plugin storage |
 
+### Bundling: use `context.extensionPath`, not `import.meta.url` {#bundling-extensionpath}
+
+Alma compiles a TypeScript plugin with `bun build --outfile <userData>/plugin-cache/<hash>.mjs` (`electron/plugins/pluginManager.ts`) and imports the bundle with a cache-busting query: `import(`${moduleUrl}?t=${Date.now()}`)`. The bundle is a single file written to `<userData>/plugin-cache/`, so inside a `.ts` plugin:
+
+- `import.meta.url` resolves to `file://<userData>/plugin-cache/<hash>.mjs`, **not** the plugin's own directory. `path.dirname(fileURLToPath(import.meta.url))` points at `<userData>/plugin-cache/`, where your assets are not.
+- The bundle is re-imported with a fresh `?t=<timestamp>` query on every hot reload; the file name is a hash of the entry path and the newest source mtime (see `compileTypeScript` in `electron/plugins/pluginManager.ts`; the bundle is imported at line 674). Neither tells you where the plugin's files are.
+- `__dirname` / `__filename` are shimmed by the compiler from `import.meta.url`, so they resolve into `plugin-cache/` as well and do not help either.
+
+Resolve plugin-owned resources (templates, images, locale files, data files, helper scripts) from `context.extensionPath`:
+
+```typescript
+import * as fs from 'fs';
+import * as path from 'path';
+
+export async function activate(context: PluginContext) {
+    const template = fs.readFileSync(path.join(context.extensionPath, 'assets', 'template.html'), 'utf8');
+    // ...
+}
+```
+
+This applies to `.js` plugins too: `import.meta.url` only tells you where the loaded module lives, not where the plugin directory is. `context.extensionPath` is always the plugin's own directory (`plugin.sourcePath` in `electron/plugins/context.ts`), whether the entry was bundled or loaded as-is.
+
 ---
 
 ## Logger API

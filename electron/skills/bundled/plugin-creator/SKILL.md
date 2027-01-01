@@ -47,6 +47,7 @@ Confirm a short 3–5 line design plan (plugin ID, files, permissions, how we wi
 - **Global plugins directory:** `~/.config/alma/plugins/<plugin-id>/` (overrideable via `ALMA_PLUGINS_DIR`; verify the live path with `curl -sS "http://127.0.0.1:${ALMA_PORT:-23001}/api/plugins-path"`).
 - **Workspace-local plugins directory:** `<workspace>/.alma/plugins/<plugin-id>/`.
 - **Automatic TypeScript compilation:** Alma compiles `.ts` entry points automatically using its bundled Bun runtime (`bun build --target node --format esm --external electron --external zod`). You do **not** need `tsc` or a build step for single- or multi-file TypeScript plugins. The build cache invalidates automatically when any `.ts`/`.tsx`/`.js`/`.mjs`/`.cjs`/`.json` file inside the plugin directory changes.
+- **Bundled module location (`import.meta.url`):** the Bun output is a single file in `<userData>/plugin-cache/<hash>.mjs`, imported with a `?t=<timestamp>` cache-buster on every reload — so inside a `.ts` plugin `import.meta.url` (and the `__dirname`/`__filename` shim) points at `plugin-cache/`, not the plugin directory. To read files that ship with the plugin (templates, images, locale or data files), always resolve them from `context.extensionPath`, e.g. `path.join(context.extensionPath, 'assets', 'template.html')`; never `path.join(path.dirname(fileURLToPath(import.meta.url)), ...)`.
 - **Zero-dependency tools:** `context.tools.register` accepts **plain JSON Schema** objects directly (as well as Zod schemas). Prefer plain JSON Schema so the plugin needs **zero `npm install`** and no `node_modules`.
 - **Entry point export:** Export `export async function activate(context)` (or `export default async function activate(context)`). Return `{ dispose() { ... } }` (sync or async; awaited up to 5 s on disable, reload, update, or uninstall) and dispose every registered tool, command, hook, status bar item, timer, and theme.
 
@@ -279,7 +280,7 @@ Rules for the page:
 - It asks the plugin for its state when it loads (`ready` above): it may load again, or be open in a second window.
 - It has no `localStorage`; the plugin keeps the state in `context.storage`.
 - Update it with `postMessage`. Setting `panel.html` loads the page again and loses what was typed. Keep the HTML small (Windows takes about 2 MB at most) and send large data as messages.
-- Use the theme's colours: `--alma-background`, `--alma-foreground`, `--alma-card`, `--alma-muted`, `--alma-muted-foreground`, `--alma-primary`, `--alma-primary-foreground`, `--alma-accent`, `--alma-border`, `--alma-destructive`.
+- Use the theme's colours and corner radii: `--alma-background`, `--alma-foreground`, `--alma-card`, `--alma-muted`, `--alma-muted-foreground`, `--alma-primary`, `--alma-primary-foreground`, `--alma-accent`, `--alma-border`, `--alma-destructive`, `--alma-radius` (`0px` for square-corner themes), and `--alma-radius-full` (`9999px` for circles/pills).
 - The button and the panel show in a conversation in Alma Desktop, not on the new-chat page or on phones.
 
 ### C. Lifecycle Hook Plugin

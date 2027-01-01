@@ -616,7 +616,7 @@ const button = ui.createToolbarButton({
 - **Keep state in the plugin.** The page has no `localStorage`; use `storage`.
 - **Update with messages.** Setting `html` loads the page again and loses what was typed in it. Keep the HTML small (on Windows a page can't be larger than about 2 MB) and send large data with `postMessage`.
 - **Messages are JSON.** Up to 1000 wait for a page that is still loading.
-- **Colours follow the theme** through CSS variables: `--alma-background`, `--alma-foreground`, `--alma-card`, `--alma-muted`, `--alma-muted-foreground`, `--alma-primary`, `--alma-primary-foreground`, `--alma-accent`, `--alma-border` and `--alma-destructive`. The page starts with Alma's background, text colour and font; your own styles win over them.
+- **Colours and corner radii follow the theme** through CSS variables: `--alma-background`, `--alma-foreground`, `--alma-card`, `--alma-muted`, `--alma-muted-foreground`, `--alma-primary`, `--alma-primary-foreground`, `--alma-accent`, `--alma-border`, `--alma-destructive`, `--alma-radius` (`0px` when the theme uses square corners) and `--alma-radius-full` (`9999px` for circles and pills). The page starts with Alma's background, text colour and font; your own styles win over them.
 - **Links open in the browser**, not in the panel.
 - **Fetch in the plugin, not in the page.** The page's origin is `null`, which most sites refuse.
 - A panel needs a conversation to sit beside. On the new-chat page, `show()` tells the user to open one first.
