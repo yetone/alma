@@ -463,6 +463,7 @@ interface AppSettings {
   terminal: {
     fontFamily: string;
     fontSize: number;  // 8-24
+    lineHeight?: number;  // 1-2 times font size, 0 or unset for automatic
   };
 
   themeConfig: {

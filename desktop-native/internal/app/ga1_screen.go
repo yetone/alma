@@ -18,21 +18,29 @@ import (
 	"time"
 )
 
-// ga1LineHeight is LINE_HEIGHT: a row's height per point of font size.
+// ga1LineHeight is Herdr's default row height per point of font size.
 const ga1LineHeight = 1.25
 
 // ga1FollowInput is FOLLOW_INPUT_MS: how long after a key press a redraw
 // counts as its answer.
 const ga1FollowInput = 1500 * time.Millisecond
 
-// ga1RowPitch is rowPitch: the row pitch in DIPs for a font size,
-// ga1LineHeight of it rounded to whole device pixels (never under one).
-func ga1RowPitch(size, dpr float32) float32 {
+// terminalLineHeight returns the user's multiple of the font size. Auto
+// keeps the workspace terminal's font metrics and Herdr's 1.25 spacing.
+func terminalLineHeight(value any, fallback float64) float64 {
+	if h, ok := settingsNum(value); ok && h >= 1 && h <= 2 {
+		return h
+	}
+	return fallback
+}
+
+// ga1RowPitch rounds the row pitch to whole device pixels (at least one).
+func ga1RowPitch(size, dpr float32, lineHeight float64) float32 {
 	scale := float64(dpr)
 	if math.IsNaN(scale) || math.IsInf(scale, 0) || scale <= 0 {
 		scale = 1
 	}
-	return float32(math.Max(1, math.Round(float64(size)*ga1LineHeight*scale)) / scale)
+	return float32(math.Max(1, math.Round(float64(size)*lineHeight*scale)) / scale)
 }
 
 // ga1ChangedRows is changedRows: the first and last rows that differ

@@ -14,7 +14,7 @@ func TestGa1RowPitchOnDevicePixels(t *testing.T) {
 	for _, dpr := range []float32{1, 1.25, 1.5, 1.75, 2} {
 		t.Run(fmt.Sprint(dpr), func(t *testing.T) {
 			for _, size := range sizes {
-				pitch := float64(ga1RowPitch(size, dpr))
+				pitch := float64(ga1RowPitch(size, dpr, ga1LineHeight))
 				// 200 rows down, still on a whole device pixel.
 				for _, row := range []float64{1, 2, 3, 7, 24, 200} {
 					edge := row * pitch * float64(dpr)
@@ -44,7 +44,7 @@ func TestGa1RowPitchRounds(t *testing.T) {
 		{13, float32(math.NaN()), 16},
 	}
 	for _, c := range cases {
-		if got := ga1RowPitch(c.size, c.dpr); !near(got, c.want) {
+		if got := ga1RowPitch(c.size, c.dpr, ga1LineHeight); !near(got, c.want) {
 			t.Errorf("rowPitch(%v, %v) = %v, want %v", c.size, c.dpr, got, c.want)
 		}
 	}

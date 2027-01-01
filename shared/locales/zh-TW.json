@@ -1962,6 +1962,8 @@
             "hapticStrength_strong": "重",
             "terminalFontFamily": "字型",
             "terminalFontSize": "字型大小",
+            "terminalLineHeight": "行高",
+            "terminalLineHeightAuto": "自動",
             "persistTerminals": "終端持久化",
             "persistTerminalsDesc": "切換聊天時保持終端工作階段不被關閉",
             "terminalCursorBlink": "游標閃爍",

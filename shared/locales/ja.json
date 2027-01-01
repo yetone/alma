@@ -1948,6 +1948,8 @@
             "hapticStrength_strong": "強",
             "terminalFontFamily": "フォント",
             "terminalFontSize": "フォントサイズ",
+            "terminalLineHeight": "行の高さ",
+            "terminalLineHeightAuto": "自動",
             "persistTerminals": "ターミナルの永続化",
             "persistTerminalsDesc": "チャット切り替え時にターミナルセッションを維持する",
             "terminalCursorBlink": "カーソル点滅",

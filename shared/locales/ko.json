@@ -1970,6 +1970,8 @@
             "hapticStrength_strong": "강하게",
             "terminalFontFamily": "글꼴",
             "terminalFontSize": "글꼴 크기",
+            "terminalLineHeight": "줄 높이",
+            "terminalLineHeightAuto": "자동",
             "persistTerminals": "터미널 유지",
             "persistTerminalsDesc": "채팅을 전환해도 터미널 세션을 유지해요",
             "terminalCursorBlink": "커서 깜박임",

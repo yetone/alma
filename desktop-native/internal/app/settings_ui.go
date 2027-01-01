@@ -45,6 +45,7 @@ func init() {
 		"ui.haptics.strength":       "strong",
 		"terminal.fontFamily":       uiSTermFontDefault,
 		"terminal.fontSize":         float64(13),
+		"terminal.lineHeight":       float64(0), // Auto
 		"terminal.persistTerminals": true,
 		"terminal.cursorBlink":      true,
 		"terminal.confirmClose":     true,
@@ -312,6 +313,19 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 			a2Mark(c, p, "settings-ui-terminal-font-size", sRowOf(c.Key("term-size"), p, sRowSpec{
 				title: T("settings.ui.terminalFontSize", "Font size"), reset: s.resetFor("terminal.fontSize"),
 				control: px("terminal.fontSize", T("settings.ui.terminalFontSize", "Font size"), 8, 24)}))
+			a2Mark(c, p, "settings-ui-terminal-line-height", sRowOf(c.Key("term-line-height"), p, sRowSpec{
+				title: T("settings.ui.terminalLineHeight", "Line height"), reset: s.resetFor("terminal.lineHeight"),
+				control: func() {
+					opts := []selOpt{{"0", T("settings.ui.terminalLineHeightAuto", "Auto")}}
+					for _, v := range []string{"1", "1.1", "1.2", "1.25", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "2"} {
+						opts = append(opts, selOpt{v, v + "×"})
+					}
+					cur := terminalLineHeight(s.get("terminal.lineHeight"), 0)
+					if v, ok := s.rowSelect(c, p, "term-line-height", g3FormatNum(cur), opts); ok {
+						h, _ := strconv.ParseFloat(v, 64)
+						s.set("terminal.lineHeight", h)
+					}
+				}}))
 		})
 
 		// Trackpad Haptics, macOS only.

@@ -1960,6 +1960,8 @@
       "hapticStrength_strong": "Güçlü",
       "terminalFontFamily": "Yazı Tipi Ailesi",
       "terminalFontSize": "Yazı Tipi Boyutu",
+      "terminalLineHeight": "Satır yüksekliği",
+      "terminalLineHeightAuto": "Otomatik",
       "persistTerminals": "Terminalleri Sakla",
       "persistTerminalsDesc": "Sohbetler arasında geçiş yaparken terminal oturumlarını açık tut",
       "terminalCursorBlink": "İmleci Yanıp Söndür",

@@ -221,6 +221,8 @@ var movedSearchCases = []searchCase{
 	{"diff preview", "ui", "settings-ui-diff-preview", ""},
 	{"terminal font", "ui", "settings-ui-terminal", ""},
 	{"terminal font size", "ui", "settings-ui-terminal-font-size", ""},
+	{"terminal line height", "ui", "settings-ui-terminal-line-height", ""},
+	{"终端行距", "ui", "settings-ui-terminal-line-height", ""},
 	{"haptics", "ui", "settings-ui-haptics", "darwin"},
 	{"ratchet", "ui", "settings-ui-haptics-style", "darwin"},
 	{"haptics strength", "ui", "settings-ui-haptics-strength", "darwin"},

@@ -1968,6 +1968,8 @@
             "hapticStrength_strong": "Сильная",
             "terminalFontFamily": "Шрифт",
             "terminalFontSize": "Размер шрифта",
+            "terminalLineHeight": "Высота строки",
+            "terminalLineHeightAuto": "Авто",
             "persistTerminals": "Сохранять терминалы",
             "persistTerminalsDesc": "Не закрывать сеансы терминала при переключении между чатами",
             "terminalCursorBlink": "Мигающий курсор",

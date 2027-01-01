@@ -476,6 +476,7 @@ export interface AppSettings {
     terminal: {
         fontFamily: string; // Font family for terminal (e.g., 'Menlo', 'Fira Code')
         fontSize: number; // Font size in pixels (8-24)
+        lineHeight?: number; // Multiple of font size (1-2). Missing or 0 keeps each terminal's default.
         persistTerminals: boolean; // Keep terminals alive across thread switches
         cursorBlink: boolean; // Whether the terminal cursor should blink
         shell?: string; // Program a new terminal tab runs; '' or missing for the default (shellDetector.getTerminalShell)

@@ -291,7 +291,7 @@ func hdtGridRunAt(t *testing.T, mode string, cols0, rows0 int, deafs ...bool) {
 		}
 		return
 	}
-	if want := fmt.Sprint(hdtGrid(viewport, st.viewH, st.metrics.size, 0.6, 2, mode == "fit")); fmt.Sprint(cols, rows) != want && mode == "fit" {
+	if want := fmt.Sprint(hdtGrid(viewport, st.viewH, st.metrics.size, 0.6, 2, ga1LineHeight, mode == "fit")); fmt.Sprint(cols, rows) != want && mode == "fit" {
 		t.Logf("grid %dx%d, hdtGrid now says %s", cols, rows, want)
 	}
 	if len(st.rows) != rows {

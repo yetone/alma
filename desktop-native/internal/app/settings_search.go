@@ -278,6 +278,7 @@ var settingsExtra = []struct {
 	{"ui", "settings-ui-diff-preview", "settings.ui.showEditDiffPreview", "Show edit diff preview", "diff edit preview", ""},
 	{"ui", "settings-ui-confirm-close", "settings.ui.terminalConfirmClose", "Ask before closing a running terminal", "terminal close confirm kill running process", ""},
 	{"ui", "settings-ui-terminal-font-size", "settings.ui.terminalFontSize", "Font size", "terminal font size", ""},
+	{"ui", "settings-ui-terminal-line-height", "settings.ui.terminalLineHeight", "Line height", "terminal line height line spacing 终端行高 终端行距 終端行高 終端行距 ターミナル 行間", ""},
 	{"ui", "settings-ui-terminal-shell", "settings.ui.terminalShell", "Shell", "terminal shell zsh bash fish powershell pwsh cmd git bash program", ""},
 	{"ui", "settings-ui-large-corners", "settings.ui.largeWindowCorners", "Large window corners (26px)", "window corners radius rounded large 26 窗口 圆角 大圆角", "darwin"},
 	{"ui", "settings-ui-translucent-glass", "settings.ui.translucentGlass", "Translucent glass", "glass vibrancy frosted translucent blur macos 玻璃 毛玻璃 透明 磨砂 半透明", "darwin"},

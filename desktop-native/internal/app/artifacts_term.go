@@ -262,7 +262,7 @@ func (st *artTermState) runSized() {
 // terminals still to be made.
 func (a *App) artTermArea(c *ui.Context, st *artTermState, b ui.Rect) {
 	if b.W > 2*artTermInset && b.H > 2*artTermInset {
-		st.areaCols, st.areaRows = artTermFit(b.W-2*artTermInset, b.H-2*artTermInset, a.artTermMetrics(st))
+		st.areaCols, st.areaRows = artTermFit(b.W-2*artTermInset, b.H-2*artTermInset, a.artTermMetrics(st, c.DeviceScale()))
 	} else if !st.areaAsked {
 		st.areaAsked = true
 		c.Invalidate()

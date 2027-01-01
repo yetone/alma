@@ -88,3 +88,9 @@ The font list shows all monospace fonts available on your system.
 Terminal font size (8-24px).
 
 Adjust for comfortable reading in the terminal view.
+
+### Terminal Line Height
+
+Choose **Auto** to keep the usual spacing in the workspace and Herdr terminals.
+Choose a multiplier from **1×** to **2×** to change the distance between rows
+while keeping the font size and number of columns the same.

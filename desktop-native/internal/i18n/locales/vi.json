@@ -1959,6 +1959,8 @@
             "hapticStrength_strong": "Mạnh",
             "terminalFontFamily": "Họ phông chữ",
             "terminalFontSize": "Cỡ chữ",
+            "terminalLineHeight": "Chiều cao dòng",
+            "terminalLineHeightAuto": "Tự động",
             "persistTerminals": "Giữ terminal sống",
             "persistTerminalsDesc": "Giữ phiên terminal hoạt động khi chuyển giữa các cuộc trò chuyện",
             "terminalCursorBlink": "Nhấp nháy con trỏ",

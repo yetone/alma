@@ -160,8 +160,8 @@ func (s artTermSel) ordered() (l0, c0, l1, c1 int) {
 
 func (s artTermSel) empty() bool { return !s.on || s.a == s.b }
 
-// metrics measures the font (settings.terminal.fontFamily / fontSize).
-func (a *App) artTermMetrics(st *artTermState) *artTermMetrics {
+// artTermMetrics measures the font and the row pitch at the display's scale.
+func (a *App) artTermMetrics(st *artTermState, dpr float32) *artTermMetrics {
 	fam, _ := a.artTermSetting("fontFamily").(string)
 	if strings.TrimSpace(fam) == "" {
 		fam = artTermFontDef
@@ -175,6 +175,11 @@ func (a *App) artTermMetrics(st *artTermState) *artTermMetrics {
 		size = float32(v)
 	}
 	key := fam + "|" + strconv.FormatFloat(float64(size), 'f', 2, 32) + "|" + hdtFontGen()
+	var ch float32
+	if h := terminalLineHeight(a.artTermSetting("lineHeight"), 0); h != 0 {
+		ch = ga1RowPitch(size, dpr, h)
+		key += "|" + strconv.FormatFloat(float64(ch), 'f', -1, 32)
+	}
 	m := &st.metrics
 	if m.key == key {
 		return m
@@ -188,9 +193,11 @@ func (a *App) artTermMetrics(st *artTermState) *artTermMetrics {
 		cw = size * 0.6
 	}
 	fm := f.Metrics()
-	ch := float32(math.Round(float64(fm.Ascent + fm.Descent + fm.LineGap)))
-	if ch <= 0 {
-		ch = float32(math.Ceil(float64(size * 1.2)))
+	if ch == 0 {
+		ch = float32(math.Round(float64(fm.Ascent + fm.Descent + fm.LineGap)))
+		if ch <= 0 {
+			ch = float32(math.Ceil(float64(size * 1.2)))
+		}
 	}
 	*m = artTermMetrics{key: key, font: f, cw: cw, ch: ch,
 		// Chromium sets text half a DIP lower than the centered metrics say
@@ -201,13 +208,15 @@ func (a *App) artTermMetrics(st *artTermState) *artTermMetrics {
 
 // artTermFit is the grid a w by h box holds (FitAddon).
 func artTermFit(w, h float32, m *artTermMetrics) (cols, rows int) {
-	return max(int((w-artTermScrollbarW)/m.cw), 2), max(int(h/m.ch), 1)
+	// As in hdtGrid, a fractional pitch can put an exact fit just below
+	// the next integer (480 / 19.2 at 125% would lose a row).
+	return max(int((w-artTermScrollbarW)/m.cw), 2), max(int(h/m.ch+hdtGridSlack), 1)
 }
 
 // artTermGrid builds the emulator's element.
 func (a *App) artTermGrid(c *ui.Context, p *theme.Palette, s *artState, ss *artTermSession) {
 	st := &s.term
-	m := a.artTermMetrics(st)
+	m := a.artTermMetrics(st, c.DeviceScale())
 	th := a.e1TermTheme(p)
 	if ss.vt != nil {
 		ss.vt.colorOf = th.colorOf

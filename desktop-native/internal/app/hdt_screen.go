@@ -28,7 +28,6 @@ const (
 	hdtPadX      = 13    // px-4
 	hdtPadTop    = 9.75  // pt-3
 	hdtPadBottom = 13    // pb-4
-	hdtLeading   = 1.25  // leading-[1.25]
 	hdtPinSlack  = 24    // pinned within 24px of the bottom
 	hdtCellProbe = 10    // the probe's "0000000000"
 	hdtViewInset = 32    // clientWidth − 32
@@ -61,9 +60,8 @@ type hdtMetrics struct {
 	size, lh, asc, desc, half float32
 }
 
-func hdtMetricsFor(family string, size, dpr float32) hdtMetrics {
+func hdtMetricsFor(family string, size, lh float32) hdtMetrics {
 	fm := ui.Font{Family: family, Size: size}.Metrics()
-	lh := ga1RowPitch(size, dpr) // ga1: whole device pixels a row
 	return hdtMetrics{size: size, lh: lh, asc: fm.Ascent, desc: fm.Descent, half: (lh - (fm.Ascent + fm.Descent)) / 2}
 }
 
@@ -187,16 +185,16 @@ type hdtLay struct {
 	mode                   string
 	columns, windowColumns int
 	family                 string
-	size, dpr              float32
+	size, pitch            float32
 }
 
 // lay lays the screen (or the history) shown out, unless it is already.
 func (st *hdtScreenState) lay(l hdtLay, shown string, fs herdr.ScreenState) {
-	key := itoa(int(l.dpr*1000)) + "|" + l.mode + "|" + itoa(l.columns) + "|" + itoa(l.windowColumns) + "|" + itoa(int(l.size*1000)) + "|" + itoa(int(fs.Version)) + "|" + l.family + "|" + hdtFontGen()
+	key := l.mode + "|" + itoa(l.columns) + "|" + itoa(l.windowColumns) + "|" + itoa(int(l.size*1000)) + "|" + itoa(int(fs.Version)) + "|" + l.family + "|" + hdtFontGen()
 	if st.history != nil {
 		key += "|h" + itoa(len(*st.history))
 	}
-	if key == st.layKey {
+	if key == st.layKey && st.metrics.lh == l.pitch {
 		return
 	}
 	st.layKey = key
@@ -205,7 +203,7 @@ func (st *hdtScreenState) lay(l hdtLay, shown string, fs herdr.ScreenState) {
 		st.rawLines = strings.Count(fs.Text, "\n") + 1
 	}
 	st.frame++
-	st.metrics = hdtMetricsFor(l.family, l.size, l.dpr)
+	st.metrics = hdtMetricsFor(l.family, l.size, l.pitch)
 	lines := st.layRows(shown, fs, l.mode, l.columns, l.windowColumns, l.family, l.size)
 	st.n3bCursorRow()
 	st.ga1Drawn(lines, st.metrics.lh) // ga1
@@ -804,7 +802,7 @@ func (a *App) hdtScreenIn(c *ui.Context, p *theme.Palette, pane *hdtPane, inDock
 			// frame to read the settled box and send a single clean resize.
 			c.Invalidate()
 		default:
-			if cols, rows := hdtGrid(viewport, b.H, fontSize, cell, c.DeviceScale(), s.mode == "fit"); cols > 0 && rows > 0 {
+			if cols, rows := hdtGrid(viewport, b.H, fontSize, cell, c.DeviceScale(), face.lineHeight, s.mode == "fit"); cols > 0 && rows > 0 {
 				st.feed.SetSize(cols, rows)
 				if st.remounted {
 					st.remounted = false
@@ -817,7 +815,8 @@ func (a *App) hdtScreenIn(c *ui.Context, p *theme.Palette, pane *hdtPane, inDock
 		if st.history != nil {
 			shown = *st.history
 		}
-		lay := hdtLay{mode: s.mode, columns: columns, windowColumns: windowColumns, family: face.family, size: shownSize, dpr: c.DeviceScale()} // ga1
+		lay := hdtLay{mode: s.mode, columns: columns, windowColumns: windowColumns, family: face.family, size: shownSize,
+			pitch: ga1RowPitch(shownSize, c.DeviceScale(), face.lineHeight)}
 		st.lay(lay, shown, fs)
 		m := st.metrics
 		st.contentH = hdtPadTop + float32(len(st.rows))*m.lh + hdtPadBottom
@@ -1425,9 +1424,9 @@ func (a *App) hdtMouseMove(st *hdtScreenState, ev ui.InputEvent) bool {
 
 // hdtTerminalTextIn is ANSI text in a face, one row per line
 // (origin TerminalText); n3b: in Settings → Terminal's face (n3bTerminalText).
-func hdtTerminalTextIn(c *ui.Context, p *theme.Palette, text, family string, size float32) {
-	t := hdtTexts.get(text, family, size)
-	m := hdtMetricsFor(family, size, c.DeviceScale()) // ga1
+func hdtTerminalTextIn(c *ui.Context, p *theme.Palette, text string, face n3bFaceT) {
+	t := hdtTexts.get(text, face.family, face.size)
+	m := hdtMetricsFor(face.family, face.size, ga1RowPitch(face.size, c.DeviceScale(), face.lineHeight))
 	rows := t.rows
 	ui.Box(c).Size(t.w, float32(len(rows))*m.lh).Shrink(0).Draw(func(pt *ui.Painter, r ui.Rect) {
 		hdtPaint(pt, p, rows, m, r.X, r.Y, pt.Visible(), hdtSel{}, n3bLook{})

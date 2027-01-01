@@ -31,7 +31,7 @@ func hdtGridCols(viewport, fontSize, cell float32) int {
 // pane is sized to it, so a full-screen program's last row (Claude Code's
 // input box and status line) is on screen with no scrolling. 0, 0 when
 // the box isn't laid out yet or has no room for a terminal.
-func hdtGrid(viewport, height, fontSize, cell, dpr float32, fit bool) (cols, rows int) {
+func hdtGrid(viewport, height, fontSize, cell, dpr float32, lineHeight float64, fit bool) (cols, rows int) {
 	if height <= 0 {
 		return 0, 0
 	}
@@ -43,7 +43,7 @@ func hdtGrid(viewport, height, fontSize, cell, dpr float32, fit bool) (cols, row
 	if fit {
 		size = hdtClamp(viewport/(float32(cols)*cell), hdtFitMin, hdtSizeMax)
 	}
-	rows = int(math.Floor(float64((height-hdtPadTop-hdtPadBottom)/ga1RowPitch(size, dpr)) + hdtGridSlack))
+	rows = int(math.Floor(float64((height-hdtPadTop-hdtPadBottom)/ga1RowPitch(size, dpr, lineHeight)) + hdtGridSlack))
 	if rows < 2 {
 		return 0, 0
 	}

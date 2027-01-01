@@ -162,7 +162,7 @@ func TestE2EGa1PaintedRows(t *testing.T) {
 		hdtSettle(p, tt, 300*time.Millisecond)
 		s := st()
 		m := s.metrics
-		if want := ga1RowPitch(m.size, scale); m.lh != want {
+		if want := ga1RowPitch(m.size, scale, ga1LineHeight); m.lh != want {
 			t.Fatalf("%vx: pitch %v, want %v", scale, m.lh, want)
 		}
 		img := tt.Image()

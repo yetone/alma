@@ -33,11 +33,12 @@ const n3bBlinkPeriod = 1060 * time.Millisecond
 
 // MARK: - The face
 
-// n3bFaceT is useTerminalFace: a family stack, a size, the blink.
+// n3bFaceT is the terminal's font, row spacing and cursor blink setting.
 type n3bFaceT struct {
-	family string
-	size   float32
-	blink  bool
+	family     string
+	size       float32
+	lineHeight float64
+	blink      bool
 }
 
 // n3bFonts is the system font list (GET /api/system/fonts), asked once,
@@ -80,7 +81,9 @@ func (a *App) n3bFace() n3bFaceT {
 	if v, ok := a.artTermSetting("fontSize").(float64); ok && v >= 8 && v <= 24 {
 		size = float32(v)
 	}
-	return n3bFaceT{family: family, size: size, blink: a.artTermSettingBool("cursorBlink", true)}
+	return n3bFaceT{family: family, size: size,
+		lineHeight: terminalLineHeight(a.artTermSetting("lineHeight"), ga1LineHeight),
+		blink:      a.artTermSettingBool("cursorBlink", true)}
 }
 
 // n3bSize is fontSize: the size picked on the screen, else the face's.
@@ -111,7 +114,7 @@ func n3bRowKeyPrefix(kb *strings.Builder, family string, size float32) {
 // Settings → Terminal's face.
 func (a *App) n3bTerminalText(c *ui.Context, p *theme.Palette, text string) {
 	face := a.n3bFace()
-	hdtTerminalTextIn(c, p, text, face.family, face.size)
+	hdtTerminalTextIn(c, p, text, face)
 }
 
 // MARK: - The cursor
@@ -307,7 +310,7 @@ func (a *App) n3bPageKey(st *hdtScreenState, pane *hdtPane, ev ui.InputEvent) bo
 func (st *hdtScreenState) n3bPageView(a *App, dir string) {
 	line := st.metrics.lh
 	if line <= 0 {
-		line = a.n3bSize(a.hdt()) * 1.25
+		line = a.n3bSize(a.hdt()) * float32(a.n3bFace().lineHeight)
 	}
 	step := max(line, st.viewH-2*line)
 	if dir == "up" {

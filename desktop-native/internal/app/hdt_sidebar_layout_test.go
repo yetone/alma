@@ -268,7 +268,7 @@ func (e *hdtLayoutHarness) expectedGrid(termW, termH float32) (int, int) {
 	fontSize := e.a.n3bSize(e.a.hdt())
 	cell := hdtCell(face.family)
 	viewport := termW - hdtViewInset - z6cbGutterW()
-	return hdtGrid(viewport, termH, fontSize, cell, 2, e.a.hdt().mode == "fit")
+	return hdtGrid(viewport, termH, fontSize, cell, 2, face.lineHeight, e.a.hdt().mode == "fit")
 }
 
 // TestHerdrTUISidebarOpenInitialAndToggle verifies that on initial mount with
@@ -572,7 +572,7 @@ func TestHdtGridColsMatchesHdtGrid(t *testing.T) {
 	)
 	// Just below 125 columns, inside hdtGridSlack (1e-3).
 	viewport := float32(125-0.0005) * fontSize * cell
-	cols, rows := hdtGrid(viewport, 700, fontSize, cell, 2, false)
+	cols, rows := hdtGrid(viewport, 700, fontSize, cell, 2, ga1LineHeight, false)
 	if cols != 125 || rows <= 0 {
 		t.Fatalf("hdtGrid = %dx%d, want 125x(>0)", cols, rows)
 	}
@@ -609,7 +609,7 @@ func TestArtTermGridResyncsOnResize(t *testing.T) {
 	if ss.fitCols >= wideCols {
 		t.Fatalf("after resize 900->500 artTermGrid fitCols = %d, still >= %d", ss.fitCols, wideCols)
 	}
-	m := a.artTermMetrics(&s.term)
+	m := &s.term.metrics
 	wantCols := max(int((500-artTermScrollbarW)/m.cw), 2)
 	if ss.fitCols != wantCols {
 		t.Fatalf("after resize 900->500 artTermGrid fitCols = %d, want %d", ss.fitCols, wantCols)
