@@ -1844,6 +1844,25 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				if safe := stripImagesForNonVisionModel(stepMessages, p.TurnVisionInput); len(safe) > 0 && &safe[0] != &stepMessages[0] {
 					setMessages(safe)
 				}
+				// Keep only the most recent tool results and tool-call inputs
+				// verbatim; older, large ones become a short placeholder so
+				// they are not re-sent on every step between two compactions.
+				// Starts once the prompt reaches half the auto-compact
+				// threshold (trigger), honours exclude_tools and clear_at_least.
+				prunePolicy := toolPrunePolicyFromSettings(p.AutoCompactSettings)
+				pruneWindow := 0.0
+				if p.ContextWindow != nil {
+					pruneWindow = *p.ContextWindow
+				}
+				pruneFixed := acpsession.EstimateTokens(p.SystemPrompt)
+				if defTokens, _ := turnprep.ToolDefinitionTokens(p.Tools, p.InitialActiveTools); defTokens > 0 {
+					pruneFixed += int(defTokens)
+				}
+				if prunePolicy.triggered(stepMessages, pruneWindow, pruneFixed) {
+					if pruned := pruneStaleToolContext(stepMessages, prunePolicy); len(pruned) > 0 && &pruned[0] != &stepMessages[0] {
+						setMessages(pruned)
+					}
+				}
 				t.mu.Lock()
 				if !t.sentImages {
 					t.sentImages = messagesContainImages(stepMessages)
