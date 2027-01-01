@@ -279,6 +279,22 @@ func fieldsCount(fields *ast.FieldList) int {
 	return n
 }
 func zero(fs *token.FileSet, e ast.Expr) string {
+	if ft, ok := e.(*ast.FuncType); ok {
+		var pt []string
+		if ft.Params != nil {
+			for _, f := range ft.Params.List {
+				ptStr := publicType(fs, f.Type, false)
+				for range max(len(f.Names), 1) {
+					pt = append(pt, ptStr)
+				}
+			}
+		}
+		body := ""
+		if ft.Results != nil && len(ft.Results.List) > 0 {
+			body = " " + zeroReturn(fs, ft.Results) + " "
+		}
+		return "func(" + strings.Join(pt, ", ") + ")" + results(fs, ft.Results, true) + " {" + body + "}"
+	}
 	t := publicType(fs, e, false)
 	if t == "Element" || publicPart(baseName(e)) != "" {
 		return t + "{}"
@@ -291,7 +307,7 @@ func zero(fs *token.FileSet, e ast.Expr) string {
 	case "int", "uint64", "uint32", "float32", "float64", "Modifiers", "time.Duration":
 		return "0"
 	}
-	if strings.HasPrefix(t, "*") || strings.HasPrefix(t, "[]") || strings.HasPrefix(t, "func(") {
+	if strings.HasPrefix(t, "*") || strings.HasPrefix(t, "[]") {
 		return "nil"
 	}
 	return "*new(" + t + ")"

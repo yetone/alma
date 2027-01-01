@@ -99,3 +99,23 @@ func TestPaintKeyframesPaintsAsBuilt(t *testing.T) {
 		}
 	}
 }
+
+func TestZeroElementPaintAnimFuncs(t *testing.T) {
+	var zero Element
+	cases := []struct {
+		name string
+		fn   func(*Painter) float32
+	}{
+		{"PaintKeyframes", zero.PaintKeyframes("k", nil)},
+		{"PaintLoop", zero.PaintLoop("k", time.Second, EaseInOut)},
+		{"PaintSpin", zero.PaintSpin("k", time.Second)},
+	}
+	for _, tc := range cases {
+		if tc.fn == nil {
+			t.Fatalf("%s on zero Element returned nil", tc.name)
+		}
+		if got := tc.fn(nil); got != 0 {
+			t.Fatalf("%s on zero Element returned %v, want 0", tc.name, got)
+		}
+	}
+}
