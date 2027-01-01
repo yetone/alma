@@ -61,6 +61,20 @@ func SystemReminder(lines ...string) string {
 	return "<system-reminder>\n" + body + "\n</system-reminder>"
 }
 
+// BusySteerAckReminder tells a folded main turn that the instant side reply
+// already acknowledged the user's steer, so the main model skips a second
+// acknowledgment before its first tool call.
+func BusySteerAckReminder(reply string) string {
+	trimmed := jsonx.TrimJS(reply)
+	if trimmed == "" {
+		return ""
+	}
+	return SystemReminder(
+		"You already acknowledged this message to the user with: "+jsonx.MarshalString(trimmed)+".",
+		"Do not send another acknowledgment before calling tools; proceed directly with the work and reply once you have results.",
+	)
+}
+
 // toFixed2 is Number.prototype.toFixed(2) for the budgets shown here.
 func toFixed2(f float64) string { return strconv.FormatFloat(f, 'f', 2, 64) }
 

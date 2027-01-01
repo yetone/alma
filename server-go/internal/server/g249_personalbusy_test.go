@@ -196,8 +196,8 @@ func TestG249PersonalBusyFork(t *testing.T) {
 	}
 	ids = lastRows(2)
 	userID, sayID = ids[0], ids[1]
-	if _, meta := row(userID); !strings.Contains(meta, `"personalBusy":false`) || strings.Contains(meta, "personalDispatch") {
-		t.Errorf("work user meta %s", meta)
+	if userMsg, meta := row(userID); strings.Contains(userMsg, "system-reminder") || !strings.Contains(meta, `"personalBusy":false`) || strings.Contains(meta, "personalDispatch") {
+		t.Errorf("work user row/meta %s %s", userMsg, meta)
 	}
 	if count() != before+2 || len(agent.dispatch) != 0 {
 		t.Errorf("work: rows %d dispatch %q", count()-before, agent.dispatch)
@@ -205,7 +205,7 @@ func TestG249PersonalBusyFork(t *testing.T) {
 	if msg, meta := row(sayID); !strings.Contains(msg, `"text":"我看下"`) || !strings.HasPrefix(meta, `{"personal":{"type":"message"},`) {
 		t.Errorf("work say %s %s", msg, meta)
 	}
-	if len(requeued) != 1 || requeued[0] != userID+` [{"type":"text","text":"查下天气"}]` {
+	if wantNote := personal.BusySteerAckReminder("我看下"); len(requeued) != 1 || requeued[0] != userID+` [{"type":"text","text":"查下天气"},{"type":"text","text":`+jsonx.MarshalString(wantNote)+`}]` {
 		t.Errorf("work requeued %q", requeued)
 	}
 
@@ -220,10 +220,10 @@ func TestG249PersonalBusyFork(t *testing.T) {
 		t.Errorf("same: rows %d dispatch %q", count()-before, agent.dispatch)
 	}
 	ids = lastRows(2)
-	if _, meta := row(ids[0]); !strings.Contains(meta, `"personalBusy":false`) {
-		t.Errorf("same user meta %s", meta)
+	if userMsg, meta := row(ids[0]); strings.Contains(userMsg, "system-reminder") || !strings.Contains(meta, `"personalBusy":false`) {
+		t.Errorf("same user row/meta %s %s", userMsg, meta)
 	}
-	if len(requeued) != 1 || requeued[0] != ids[0]+` [{"type":"text","text":"提个 issue。"}]` {
+	if wantNote := personal.BusySteerAckReminder("好的，这就提"); len(requeued) != 1 || requeued[0] != ids[0]+` [{"type":"text","text":"提个 issue。"},{"type":"text","text":`+jsonx.MarshalString(wantNote)+`}]` {
 		t.Errorf("requeued %q", requeued)
 	}
 
@@ -233,6 +233,9 @@ func TestG249PersonalBusyFork(t *testing.T) {
 	before = count()
 	if forked, _ := send(text("x"), ""); !forked || count() != before+1 || len(requeued) != 1 {
 		t.Errorf("no run: rows %d requeued %q", count()-before, requeued)
+	}
+	if ids = lastRows(1); requeued[0] != ids[0]+` [{"type":"text","text":"x"}]` {
+		t.Errorf("no side requeued %q", requeued)
 	}
 
 	// Not the fork's, or Node's: nothing written.
@@ -284,5 +287,18 @@ func TestG249PersonalBusyFork(t *testing.T) {
 	}
 	if count() != before+2 { // the live case's message and its answer
 		t.Errorf("declined sends wrote %d rows", count()-before)
+	}
+
+	// Work with an empty side reply: no reminder added.
+	noAgent = false
+	requeued = nil
+	agent.side, agent.sideOK = personal.SideReply{Reply: "", Work: true}, true
+	before = count()
+	if forked, _ := send(text("再看看"), ""); !forked || count() != before+1 {
+		t.Errorf("empty work reply: rows %d", count()-before)
+	}
+	ids = lastRows(1)
+	if len(requeued) != 1 || requeued[0] != ids[0]+` [{"type":"text","text":"再看看"}]` {
+		t.Errorf("empty work requeued %q", requeued)
 	}
 }

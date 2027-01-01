@@ -579,6 +579,20 @@ export function systemReminder(...lines: string[]): string {
     return body ? `<system-reminder>\n${body}\n</system-reminder>` : '';
 }
 
+/**
+ * Tells a folded main turn that the instant side reply already acknowledged
+ * the user's steer, so the main model skips a second acknowledgment before
+ * its first tool call.
+ */
+export function busySteerAckReminder(reply: string): string {
+    const trimmed = reply.trim();
+    if (!trimmed) return '';
+    return systemReminder(
+        `You already acknowledged this message to the user with: ${JSON.stringify(trimmed)}.`,
+        'Do not send another acknowledgment before calling tools; proceed directly with the work and reply once you have results.'
+    );
+}
+
 // ── Reports ─────────────────────────────────────────────────────────────
 
 /**

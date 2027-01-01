@@ -840,6 +840,7 @@ import { ackReactions } from '../shared/lib/messageReactions';
 import { registerPersonalRoutes } from './personal/routes';
 import { todayMessageOf } from './personal/today';
 import { answersOthers, OTHERS_HINT, othersMessageIds } from './personal/othersWords';
+import { busySteerAckReminder } from './personal/policy';
 import { latestUserText, pickReplyTarget, repeatedReply } from './personal/replyTarget';
 import { builtinCoderChosen, codingGoesToHerdr, endedOnCompletion, finalReplyText, withoutPersonalVoice } from './personal/policy';
 import { mobileRelayLogFile, relayLog, setMobileRelayLogDir } from './mobile-relay-log';
@@ -25253,6 +25254,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                 }
             );
         };
+        let acked = '';
         if (side?.same || side?.work) {
             // It asks for what the turn in progress is already doing ("可以",
             // then "提个 issue。"): a run of its own would do it a second time
@@ -25261,7 +25263,10 @@ Write it in the same language as the user's message (or the agent's reply if the
             // and the user had to go into it to find its answer and the
             // permissions it asked for (Discord: fan). That turn takes it
             // below, as a steer, and sees it next to what it has already done.
-            if (side.reply) await say(side.reply);
+            if (side.reply) {
+                await say(side.reply);
+                acked = side.reply;
+            }
             console.log(`[Personal] busy main conversation: folded into the turn in progress (work ${side.work})`);
         } else if (side) {
             await say(side.reply);
@@ -25273,8 +25278,10 @@ Write it in the same language as the user's message (or the agent's reply if the
         const back = databaseService.updateMessageMetadata(savedId, { personalBusy: false } as Record<string, unknown>);
         if (back) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(back));
         if (this.isGenerationActuallyLive(threadId)) {
+            const ackNote = busySteerAckReminder(acked);
+            const parts = ackNote ? [...userMessage.parts, { type: 'text' as const, text: ackNote }] : userMessage.parts;
             const queued = this.pendingSteeringMessages.get(threadId) ?? [];
-            queued.push({ id: savedId, role: userMessage.role, parts: userMessage.parts });
+            queued.push({ id: savedId, role: userMessage.role, parts });
             this.pendingSteeringMessages.set(threadId, queued);
             return;
         }

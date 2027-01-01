@@ -40,3 +40,20 @@ func TestSideReplyPromptKeepsRequestsOutOfChat(t *testing.T) {
 		}
 	}
 }
+
+func TestBusySteerAckReminder(t *testing.T) {
+	if got := BusySteerAckReminder("   "); got != "" {
+		t.Fatalf("empty reply produced %q", got)
+	}
+	got := BusySteerAckReminder("  我看下  ")
+	for _, want := range []string{
+		"<system-reminder>",
+		"</system-reminder>",
+		`"我看下"`,
+		"Do not send another acknowledgment before calling tools",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("reminder %q missing %q", got, want)
+		}
+	}
+}

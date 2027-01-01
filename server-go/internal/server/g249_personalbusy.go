@@ -99,7 +99,9 @@ func (s *Server) personalBusyFork(ths *threadshttp.Service, agentOf func() busyA
 		log.Printf("[Personal] thread %s: row %s appended to the main path by Go", threadID, savedID)
 		busyAnswerGo(func() {
 			bg := context.Background()
-			if err := s.answerBusyMain(bg, ths, agent, threadID, savedID, askText, context_, push, func() { requeue(savedID, msg) }); err != nil {
+			if err := s.answerBusyMain(bg, ths, agent, threadID, savedID, askText, context_, push, func(acked string) {
+				requeue(savedID, busySteerMessage(msg, acked))
+			}); err != nil {
 				log.Printf("[Personal] side reply failed: %v", err)
 				// Nothing took it: the main conversation's next turn answers it.
 				_, err := ths.UpdateMessageMetadataWith(bg, savedID, func(cur any) (*jsonx.Object, error) {
@@ -160,9 +162,30 @@ func busyForkText(userMessage json.RawMessage) (string, string) {
 	return jsonx.TrimJS(strings.Join(texts, "\n")), ""
 }
 
+// busySteerMessage returns a copy of msg carrying the side-reply ack reminder
+// when ackReply is non-empty, leaving msg and the stored user row untouched.
+func busySteerMessage(msg *jsonx.Object, ackReply string) *jsonx.Object {
+	note := personal.BusySteerAckReminder(ackReply)
+	if note == "" {
+		return msg
+	}
+	clone := jsonx.NewObject()
+	clone.Set("id", msg.Val("id"))
+	clone.Set("role", msg.Val("role"))
+	origParts, _ := msg.Val("parts").([]any)
+	parts := make([]any, len(origParts), len(origParts)+1)
+	copy(parts, origParts)
+	extra := jsonx.NewObject()
+	extra.Set("type", "text")
+	extra.Set("text", note)
+	parts = append(parts, extra)
+	clone.Set("parts", parts)
+	return clone
+}
+
 // answerBusyMainTurn: a side reply, else the turn in progress (requeue).
 func (s *Server) answerBusyMain(ctx context.Context, ths *threadshttp.Service, agent busyAgent, threadID, savedID, text, context_ string,
-	push func(ctx context.Context, typ string, data any) error, requeue func()) error {
+	push func(ctx context.Context, typ string, data any) error, requeue func(ackReply string)) error {
 	// Work gets the "on it" ack before the turn in progress takes it.
 	side, sideOK := agent.SideReplyFor(ctx, savedID, text, context_)
 	say := func(reply, runID string) error {
@@ -171,6 +194,7 @@ func (s *Server) answerBusyMain(ctx context.Context, ths *threadshttp.Service, a
 		_, err := ths.PersonalSay(ctx, threadID, reply, runID, replyTo, push)
 		return err
 	}
+	acked := ""
 	switch {
 	case sideOK && (side.Same || side.Work):
 		// Work goes to the turn in progress too, as a steer: it stays in
@@ -182,6 +206,7 @@ func (s *Server) answerBusyMain(ctx context.Context, ths *threadshttp.Service, a
 			if err := say(side.Reply, ""); err != nil {
 				return err
 			}
+			acked = side.Reply
 		}
 		log.Printf("[Personal] busy main conversation: folded into the turn in progress (work %v)", side.Work)
 	case sideOK:
@@ -195,6 +220,6 @@ func (s *Server) answerBusyMain(ctx context.Context, ths *threadshttp.Service, a
 	if _, err := ths.UpdateMessageMetadata(ctx, savedID, busyPatch("personalBusy", false)); err != nil {
 		return err
 	}
-	requeue()
+	requeue(acked)
 	return nil
 }
