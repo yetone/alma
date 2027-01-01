@@ -40,7 +40,7 @@ func hdsFoldersShot(t *testing.T, tt *ui.Tester, name string) {
 func TestHdsFoldersDialog(t *testing.T) {
 	a := &App{ctx: context.Background()}
 	sel := hdsSel{Store: &herdr.Store{}}
-	a.hdsOpenFolders(herdr.Workspace{ID: "w1", Label: "alma", ExtraDirs: []string{"/work/api"}})
+	a.hdsOpenFolders("", herdr.Workspace{ID: "w1", Label: "alma", ExtraDirs: []string{"/work/api"}})
 	p := theme.Light()
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Box(c).FillWidth().FillHeight().Background(p.Background)

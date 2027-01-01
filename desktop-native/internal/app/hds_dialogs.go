@@ -47,6 +47,10 @@ func (a *App) hdsOpenNewWorkspace(sel hdsSel) {
 		return
 	}
 	s.newWs, s.newWsStore = true, sel.Store
+	s.newWsHost = ""
+	if sel.Host != nil {
+		s.newWsHost = sel.Host.ID
+	}
 	s.newWsFolder, s.newWsName = "", ""
 	s.newWsAgent = a.hdsFallbackAgent(sel.State.Installed)
 	sel.Store.RefreshAgents()
@@ -482,6 +486,7 @@ func (a *App) hdsNewWorkspaceDialog(c *ui.Context, p *theme.Palette, sel hdsSel)
 			s.newWs = false
 		}
 	}
+	sel = a.hdsOnHost(sel, s.newWsHost)
 	host := ""
 	if sel.Host != nil {
 		host = sel.Host.ID

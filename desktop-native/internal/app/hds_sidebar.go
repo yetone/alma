@@ -157,7 +157,7 @@ func (a *App) hdsSidebar(c *ui.Context, p *theme.Palette, op float32) {
 	if sel.Reg != nil {
 		a.hdsPollPRs(sel)
 		a.hdsPollLanded(sel) // hds_landed.go
-		a.hdsPollWsIcons(sel)
+		a.hdsPollAllWsIcons(sel)
 		a.hdsPollOngoing(sel) // hd_ongoing.go
 		// The computers' dialog, from the foot's menu (sb_foot_computer.go).
 		a.hdmManage(c, p, "hds", sel.Hosts.Hosts, func(id string) {
@@ -240,7 +240,7 @@ func (a *App) hdsProjectOf(sel hdsSel) *herdr.Workspace {
 	if sel.Host == nil || sel.Store == nil || a.hdsTreeOn() {
 		return nil // folders show every workspace
 	}
-	id := a.hdsProject(sel.Host.ID)
+	id := a.hdsFilterID(sel)
 	if id == "" {
 		return nil
 	}
@@ -1380,8 +1380,14 @@ func (a *App) hdsSpaceRows(c *ui.Context, p *theme.Palette, sel hdsSel, ws herdr
 		byID[u.Lead.RowID()] = u
 	}
 	order := units
+	host := ""
+	if sel.Host != nil {
+		host = sel.Host.ID
+	}
+	// Two computers side by side can both have a "w1" and a "t1".
+	at := func(id string) string { return host + "\x00" + id }
 	d := s.drag
-	if d != nil && d.ws == ws.ID {
+	if d != nil && d.host == host && d.ws == ws.ID {
 		order = nil
 		seen := map[string]bool{}
 		for _, id := range d.order {
@@ -1406,7 +1412,7 @@ func (a *App) hdsSpaceRows(c *ui.Context, p *theme.Palette, sel hdsSel, ws herdr
 			dragging := d != nil && d.id == id && d.moved && !d.out
 			w := ui.Column(c.Key("row:" + id)).Shrink(0).Radius(7)
 			lb := w.LayoutBounds()
-			s.rowTop[id], s.rowH[id] = lb.Y, lb.H
+			s.rowTop[at(id)], s.rowH[at(id)] = lb.Y, lb.H
 			if dragging {
 				if p.Dark {
 					w.Background(p.Sidebar).Shadow(0, 6, 18, -4, ui.RGBA(0, 0, 0, 0.6)).Shadow(0, 0, 0, .5, ui.RGBA(255, 255, 255, 0.08))
@@ -1435,12 +1441,12 @@ func (a *App) hdsSpaceRows(c *ui.Context, p *theme.Palette, sel hdsSel, ws herdr
 					return
 				}
 				if _, dy, ok := row.Dragged(); ok {
-					if s.drag == nil || s.drag.id != id {
+					if s.drag == nil || s.drag.host != host || s.drag.id != id {
 						ids := make([]string, 0, len(order))
 						for _, o := range order {
 							ids = append(ids, o.Lead.RowID())
 						}
-						s.drag = &hdsDrag{ws: ws.ID, id: id, order: ids, order0: ids, originY: lb.Y}
+						s.drag = &hdsDrag{host: host, ws: ws.ID, id: id, order: ids, order0: ids, originY: lb.Y}
 					}
 					s.drag.dy += dy
 					if !s.drag.moved && (s.drag.dy > 3 || s.drag.dy < -3) {
@@ -1454,7 +1460,7 @@ func (a *App) hdsSpaceRows(c *ui.Context, p *theme.Palette, sel hdsSel, ws herdr
 					} else if s.drag.moved {
 						s.drag.order = a.hdsDragOrder(s.drag, order)
 					}
-				} else if s.drag != nil && s.drag.id == id && !row.Pressed() {
+				} else if s.drag != nil && s.drag.host == host && s.drag.id == id && !row.Pressed() {
 					a.hdsDrop(sel, cv.Tab, tabIDs)
 				}
 			})
@@ -1468,11 +1474,12 @@ func (a *App) hdsDragOrder(d *hdsDrag, rows []hdsUnit) []string {
 	if len(rows) == 0 {
 		return d.order
 	}
-	top := s.rowTop[rows[0].Lead.RowID()]
+	at := func(id string) string { return d.host + "\x00" + id }
+	top := s.rowTop[at(rows[0].Lead.RowID())]
 	for _, r := range rows {
-		top = min(top, s.rowTop[r.Lead.RowID()])
+		top = min(top, s.rowTop[at(r.Lead.RowID())])
 	}
-	mid := d.originY + d.dy + s.rowH[d.id]/2
+	mid := d.originY + d.dy + s.rowH[at(d.id)]/2
 	out := make([]string, 0, len(rows))
 	y := top
 	placed := false
@@ -1480,7 +1487,7 @@ func (a *App) hdsDragOrder(d *hdsDrag, rows []hdsUnit) []string {
 		if id == d.id {
 			continue
 		}
-		h := s.rowH[id]
+		h := s.rowH[at(id)]
 		if !placed && mid < y+h/2 {
 			out = append(out, d.id)
 			placed = true
@@ -1574,6 +1581,10 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 
 func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conversation, space string, showProject, active, muted bool, now int64, fold *hdsRowFold, dim bool) ui.Element {
 	s := &a.hds
+	hostID := herdr.LocalHostID
+	if sel.Host != nil && sel.Host.ID != "" {
+		hostID = sel.Host.ID
+	}
 	picking, pickKey := s.pick.on, hdsPickKey{} // hds_select.go
 	if sel.Host != nil {
 		pickKey = hdsPickKey{sel.Host.ID, cv.Pane.ID}
@@ -1686,7 +1697,7 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 	if sc = b.AnimateWith(hdsPressKey{}, sc, 150*time.Millisecond, twEaseOut); sc != 1 {
 		b.TransformOrigin(.5, .5).Scale(sc, sc)
 	}
-	if a.hds.deleting[cv.Pane.ID] {
+	if a.hds.deleting[hdsHostKey(hostID, cv.Pane.ID)] {
 		b.Opacity(.45).Disabled(true)
 	}
 	// Dimmed rows (Working section) fade each non-overlapping child instead of
@@ -1694,7 +1705,7 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 	// an offscreen groupLayer per row and takes hdsWorking out of repaintParts,
 	// forcing a full-window repaint + N offscreen Metal passes every frame.
 	dimOp := float32(1)
-	if dim && !qq2006On() && !a.hds.deleting[cv.Pane.ID] {
+	if dim && !qq2006On() && !a.hds.deleting[hdsHostKey(hostID, cv.Pane.ID)] {
 		target := float32(.55)
 		if active || b.Hovered() {
 			target = 1
@@ -1797,8 +1808,8 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 				if cv.Unread {
 					ink = p.Foreground
 				}
-				lit = a.sbLamp(c, p, b, t, "hds:"+cv.RowID(), ink, active || s.drag != nil || s.ctxMenu != nil) // sidebar_lamp.go: Magpie's nav lamp, as Alma's rows
-				lit.lightAll(sbInk{m, hdsAgentMarkInk(p)}, sbInk{bell, p.Foreground.Alpha(0.3)})                // a lit row's mark is the grey one (muted: !active)
+				lit = a.sbLamp(c, p, b, t, "hds:"+hdsHostKey(hostID, cv.RowID()), ink, active || s.drag != nil || s.ctxMenu != nil) // sidebar_lamp.go: Magpie's nav lamp, as Alma's rows
+				lit.lightAll(sbInk{m, hdsAgentMarkInk(p)}, sbInk{bell, p.Foreground.Alpha(0.3)})                                    // a lit row's mark is the grey one (muted: !active)
 			}
 			if task != "" {
 				dimEl(ui.Text(c, task).FontSize(11.5).LineHeight(15.0 / 11.5).TextColor(p.Foreground.Alpha(0.45)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…"))
@@ -2411,13 +2422,17 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 				a.hdsAsk(pend("rename"))
 			}
 			if m.ws != nil && sel.Store != nil {
+				wsHost := ""
+				if sel.Host != nil {
+					wsHost = sel.Host.ID
+				}
 				if sbMenuItem(c, p, "folders", cmpFolderOpen, p.Foreground, i18n.T("herdr.menu.folders", "Folders…"), p.Foreground, nil).Clicked() && open {
 					s.ctxMenu = nil
-					a.hdsOpenFolders(*m.ws)
+					a.hdsOpenFolders(wsHost, *m.ws)
 				}
 				if m.ws.GitRepo && sbMenuItem(c, p, "worktree", hdciGitBranch, p.Foreground, i18n.T("herdr.menu.worktree", "Worktree…"), p.Foreground, nil).Clicked() && open {
 					s.ctxMenu = nil
-					a.hdsOpenWorktree(*m.ws)
+					a.hdsOpenWorktree(wsHost, *m.ws)
 				}
 				if offer, custom := a.hdsWsIconMenu(sel, m.ws); offer { // hds_wsicons.go
 					if sbMenuItem(c, p, "ws-icon", luImage, p.Foreground, i18n.T("herdr.menu.changeIcon", "Change icon…"), p.Foreground, nil).Clicked() && open {

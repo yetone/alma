@@ -30,6 +30,7 @@ import (
 type hdsWorktreeDlg struct {
 	open bool
 	pres presence
+	host string
 	ws   herdr.Workspace
 	on   bool
 	base string
@@ -88,11 +89,11 @@ func (a *App) hdsWorktreeRow(c *ui.Context, p *theme.Palette, sel hdsSel, ws her
 	}
 }
 
-// hdsOpenWorktree opens ws's Worktree dialog.
-func (a *App) hdsOpenWorktree(ws herdr.Workspace) {
+// hdsOpenWorktree opens ws's Worktree dialog on host.
+func (a *App) hdsOpenWorktree(host string, ws herdr.Workspace) {
 	d := &a.hds.worktree
-	*d = hdsWorktreeDlg{open: true, pres: d.pres, ws: ws, on: ws.Worktree.On, base: ws.Worktree.Base, seq: d.seq + 1}
-	st, seq := a.hdsSelected().Store, d.seq
+	*d = hdsWorktreeDlg{open: true, pres: d.pres, host: host, ws: ws, on: ws.Worktree.On, base: ws.Worktree.Base, seq: d.seq + 1}
+	st, seq := a.hdsOnHost(a.hdsSelected(), host).Store, d.seq
 	if st == nil {
 		return
 	}
@@ -264,6 +265,7 @@ const hdsWtRowH = float32(28)
 
 func (a *App) hdsWorktreeDialog(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	d := &a.hds.worktree
+	sel = a.hdsOnHost(sel, d.host)
 	cancel := func() {
 		if !d.busy {
 			d.open = false

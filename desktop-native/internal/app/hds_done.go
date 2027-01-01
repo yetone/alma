@@ -281,7 +281,7 @@ func (a *App) hdsAllDone(c *ui.Context, p *theme.Palette, hss []hdsSel, rows []h
 					}
 					key := "dn:" + hss[i].Host.ID
 					ui.Column(c.Key(key)).Shrink(0).FillWidth().Children(func() {
-						a.hdsDoneRows(c, p, hss[i], key, hdsUnits(r.done), true, r.activeTab, now)
+						a.hdsDoneRows(c, p, hss[i], key, hdsUnits(r.done), a.hdsProjectOf(hss[i]) == nil, r.activeTab, now)
 					})
 				}
 			})

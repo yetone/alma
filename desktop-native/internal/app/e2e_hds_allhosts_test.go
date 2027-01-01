@@ -94,8 +94,17 @@ func TestE2EHdsAllHosts(t *testing.T) {
 	if !tt.HasText("All computers") || !tt.HasText(hdsHostName(nil)) || !tt.HasText("Studio") {
 		t.Fatalf("header or sections missing: %q", tt.Texts())
 	}
-	local, _ := tt.Find(hdsHostName(nil))
-	studio, _ := tt.Find("Studio")
+	// The workspace filter on top names the computers too: a section's name
+	// is the last.
+	section := func(name string) (r ui.Rect) {
+		for _, b := range tt.FindAll(name) {
+			if b.Y > r.Y {
+				r = b
+			}
+		}
+		return r
+	}
+	local, studio := section(hdsHostName(nil)), section("Studio")
 	all := tt.FindAll(row)
 	first, last := all[0], all[len(all)-1]
 	if !(local.Y < first.Y && first.Y < studio.Y && studio.Y < last.Y) {
@@ -109,7 +118,7 @@ func TestE2EHdsAllHosts(t *testing.T) {
 	for end := time.Now().Add(5 * time.Second); ; {
 		hdtSettle(p, tt, 200*time.Millisecond)
 		pn, ok := tt.Find("Pinned")
-		mac, _ := tt.Find(hdsHostName(nil))
+		mac := section(hdsHostName(nil))
 		ys := map[float32]bool{}
 		for _, r := range tt.FindAll(row) {
 			if ok && pn.Y < r.Y && r.Y < mac.Y {

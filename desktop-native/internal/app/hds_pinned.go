@@ -108,6 +108,9 @@ func (a *App) hdsPinnedWorkspaces(host string) []string {
 	if host == "" {
 		return nil
 	}
+	if host == hdsAllHostID {
+		return a.hdsAllPins() // hds_allspaces.go
+	}
 	st, pins := a.hdsWsPinStore(host)
 	if st == nil {
 		return a.hdsLocalWsPins(host)

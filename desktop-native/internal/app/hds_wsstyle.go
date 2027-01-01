@@ -414,6 +414,11 @@ func (a *App) hdsWsMenu(sel hdsSel, b ui.Element, ws *herdr.Workspace) {
 	if ws == nil || !b.RightClicked() {
 		return
 	}
+	if sel.Host != nil && sel.Host.ID == hdsAllHostID { // the menu is its own computer's
+		if sel, ws = a.hdsAllPart(ws.ID); ws == nil {
+			return
+		}
+	}
 	bb := b.Bounds()
 	x, y, _ := b.PointerPosition()
 	w := *ws

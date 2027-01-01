@@ -86,6 +86,17 @@ func hdsIconFolders(snap herdr.Snapshot) string {
 	return strings.Join(l, "\x00")
 }
 
+// hdsPollAllWsIcons is hdsPollWsIcons for every computer the cards are of.
+func (a *App) hdsPollAllWsIcons(sel hdsSel) {
+	if a.hds.wsStyle != hdsWsCards || !a.hdsAllHostsOn(sel) {
+		a.hdsPollWsIcons(sel)
+		return
+	}
+	for _, hs := range a.hdsAllParts(sel) {
+		a.hdsPollWsIcons(hs)
+	}
+}
+
 // hdsPollWsIcons asks the selected computer every few minutes, and at once
 // when a workspace or pane opens in a folder not asked about yet. Called each
 // frame, for each computer the list shows.
@@ -271,6 +282,13 @@ func (a *App) hdsWsIcon(sel hdsSel, id string) ui.ImageSource {
 func (a *App) hdsWsIconURL(sel hdsSel, id string) string {
 	if sel.Host == nil || id == "" {
 		return ""
+	}
+	if sel.Host.ID == hdsAllHostID { // hds_allspaces.go
+		hs, ws := a.hdsAllPart(id)
+		if ws == nil {
+			return ""
+		}
+		return a.hdsWsIconURL(hs, ws.ID)
 	}
 	h := a.hds.wsIcons[sel.Host.ID]
 	if h == nil || len(h.byWs) == 0 {

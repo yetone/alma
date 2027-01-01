@@ -63,7 +63,7 @@ func (a *App) hdsPage(c *ui.Context, p *theme.Palette) {
 	topPane := ""
 	if !screen && paneID == "" && archiveID == "" && !a.updRestorePendingHerdr() && sel.Host != nil && sel.Store != nil && sel.State.Live && sel.State.HerdrOnline {
 		act := sel.Activity.State()
-		pid := a.hdsProject(sel.Host.ID)
+		pid := a.hdsFilterID(sel)
 		list := a.hdsConversations(sel, &act, pid)
 		spaceID := pid
 		if sp := sel.State.Snapshot.SpaceOf(pid); sp != nil {

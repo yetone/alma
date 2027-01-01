@@ -84,18 +84,35 @@ func (a *App) hdsComputers(c *ui.Context, p *theme.Palette, sel hdsSel, list []h
 		host = sel.Host.ID
 	}
 	// A conversation opened from elsewhere is shown: its computer opens.
-	if now := host + "\x00" + activeTab; now != s.computerOf {
+	if was, ok := s.computerOf[host]; !ok || was != activeTab {
 		for _, m := range list {
-			if s.computerOf != "" && m.has(activeTab) {
+			if ok && m.has(activeTab) {
 				s.tree.set(host+"\x00computer:"+m.name, false)
 			}
 		}
-		s.computerOf = now
+		if s.computerOf == nil {
+			s.computerOf = map[string]string{}
+		}
+		s.computerOf[host] = activeTab
 	}
+	allHosts := a.hdsAllHostsOn(sel)
 	for i, m := range list {
 		key := host + "\x00computer:" + m.name
 		closed := s.tree.closed(key)
+		// All computers already names this computer over its section: don't
+		// repeat it over the computer's own spaces.
+		own := allHosts && m.name == ""
 		ui.Column(c.Key("computer:" + m.name)).Shrink(0).Transition(a.hdsGroupMotion()).Children(func() {
+			if own {
+				for j, pt := range m.parts {
+					top := float32(10)
+					if j == 0 {
+						top = 4
+					}
+					space(pt, top, pt.ws.Label)
+				}
+				return
+			}
 			if i > 0 {
 				ui.Box(c).Height(10).Shrink(0)
 			}

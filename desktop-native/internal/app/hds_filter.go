@@ -70,24 +70,41 @@ func (a *App) hdsFilterButton(c *ui.Context, p *theme.Palette, sel hdsSel) {
 // hdsFilterMenu is what the list can show, and what is done to all of it.
 func (a *App) hdsFilterMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, sel hdsSel) {
 	s := &a.hds
-	snap := sel.State.Snapshot
 	allHosts := a.hdsAllHostsOn(sel)
-	var project *herdr.Workspace
-	if !allHosts {
+	menuSel := sel
+	snap := sel.State.Snapshot
+	var project, barProject *herdr.Workspace
+	if allHosts {
+		menuSel = a.hdsAllSel(sel)
+		snap = menuSel.State.Snapshot
+		barProject = a.hdsAllProject(menuSel)
+	} else {
 		project = a.hdsProjectOf(sel)
+		barProject = project
 	}
 	one := a.hdsOneSpace(sel) // its own row manages it
 	a.hdsMenuWithSubs(c, p, "hds-filter-menu", anchor, &s.moreMenu, &s.morePres, true, func(sub hdsSubItem) {
-		if (a.hdsFilterOn() || s.barGone) && !allHosts && len(snap.Workspaces) > 1 {
-			a.hdsSpaceMenuBody(c, p, sel, hdsWsID(project), "hds-filter", &s.moreMenu, &s.spaceQ, &s.spaceHi, &s.spaceFocus, hdsSpaceMarks)
+		if (a.hdsFilterOn() || s.barGone) && len(snap.Workspaces) > 1 {
+			a.hdsSpaceMenuBody(c, p, menuSel, hdsWsID(barProject), "hds-filter", &s.moreMenu, &s.spaceQ, &s.spaceHi, &s.spaceFocus, hdsSpaceMarks)
 			hdsPopSep(c, p)
 		}
-		ids := hdsUnreadPanes(sel)
+		var ids []string
+		unread := 0
+		if allHosts {
+			for _, hs := range a.hdsAllParts(sel) {
+				if hdsAllReady(hs) {
+					unread += len(hdsUnreadPanes(hs))
+				}
+			}
+		} else {
+			ids = hdsUnreadPanes(sel)
+			unread = len(ids)
+		}
 		u := hdsPopItemWith(c, p, "unread", hdsIBell, i18n.T("herdr.sidebar.unreadOnly", "Unread only"), p.Foreground, false, func() {
 			if s.unreadOnly {
 				hdsPopCheck(c, p)
-			} else if len(ids) > 0 {
-				hdsPopCount(c, p, len(ids))
+			} else if unread > 0 {
+				hdsPopCount(c, p, unread)
 			}
 		})
 		if u.Role(ui.RoleMenuItemCheckBox).Checked(s.unreadOnly).Clicked() && s.moreMenu {
@@ -95,9 +112,20 @@ func (a *App) hdsFilterMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 			s.unreadOnly = !s.unreadOnly
 		}
 		// Every unread conversation read at once (Discord: Cerk).
-		if len(ids) > 0 && hdsPopItem(c, p, "allread", luCheckCheck, ux42MarkAllLabel(), p.Foreground, false).Clicked() && s.moreMenu {
+		if unread > 0 && hdsPopItem(c, p, "allread", luCheckCheck, ux42MarkAllLabel(), p.Foreground, false).Clicked() && s.moreMenu {
 			s.moreMenu = false
-			sel.Activity.MarkAllSeen(ids)
+			if allHosts {
+				for _, hs := range a.hdsAllParts(sel) {
+					if !hdsAllReady(hs) || hs.Activity == nil {
+						continue
+					}
+					if ids := hdsUnreadPanes(hs); len(ids) > 0 {
+						hs.Activity.MarkAllSeen(ids)
+					}
+				}
+			} else {
+				sel.Activity.MarkAllSeen(ids)
+			}
 		}
 		online := sel.Store != nil && sel.State.HerdrOnline
 		if hdsPopItem(c, p, "newws", hdsIPlus, i18n.T("herdr.newWorkspace.menu", "New workspace…"), p.Foreground, !online).Clicked() && s.moreMenu {
@@ -111,11 +139,36 @@ func (a *App) hdsFilterMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 			}
 		}
 		a.hdsMoveAllItems(c, p, sel)
-		if sel.Host != nil && sel.Store != nil && (!online || sel.Host.Remote) {
+		reconnect := sel.Host != nil && sel.Store != nil && (!online || sel.Host.Remote)
+		if allHosts {
+			reconnect = false
+			for _, hs := range a.hdsAllParts(sel) {
+				if hs.Host != nil && hs.Store != nil && (!hs.State.HerdrOnline || hs.Host.Remote) {
+					reconnect = true
+					break
+				}
+			}
+		}
+		if reconnect {
 			if hdsPopItem(c, p, "reconnect", hdsIRefreshCw, i18n.T("herdr.sidebar.reconnect", "Reconnect"), p.Foreground, false).Clicked() && s.moreMenu {
 				s.moreMenu = false
-				if sel.Host.Remote {
-					s.reg.Reconnect(sel.Host.ID)
+				if allHosts {
+					for _, hs := range a.hdsAllParts(sel) {
+						if hs.Host == nil || hs.Store == nil || (hs.State.HerdrOnline && !hs.Host.Remote) {
+							continue
+						}
+						if hs.Host.Remote {
+							if s.reg != nil {
+								s.reg.Reconnect(hs.Host.ID)
+							}
+						} else {
+							hs.Store.Kick()
+						}
+					}
+				} else if sel.Host.Remote {
+					if s.reg != nil {
+						s.reg.Reconnect(sel.Host.ID)
+					}
 				} else {
 					sel.Store.Kick()
 				}
@@ -199,6 +252,10 @@ func (a *App) hdsManageItems(c *ui.Context, p *theme.Palette, sel hdsSel, ws her
 			do()
 		}
 	}
+	host := ""
+	if sel.Host != nil {
+		host = sel.Host.ID
+	}
 	if sel.Host != nil {
 		pinned := a.hdsIsWorkspacePinned(sel.Host.ID, ws)
 		icon, label := sbIPin, i18n.T("herdr.menu.pin", "Pin")
@@ -210,9 +267,9 @@ func (a *App) hdsManageItems(c *ui.Context, p *theme.Palette, sel hdsSel, ws her
 	item("rename", hdsIPencil, i18n.T("herdr.menu.renameWorkspace", "Rename workspace…"), p.Foreground, func() {
 		a.hdsAsk(&hdsPending{kind: "renameWorkspace", ws: ws})
 	})
-	item("folders", cmpFolderOpen, i18n.T("herdr.menu.folders", "Folders…"), p.Foreground, func() { a.hdsOpenFolders(ws) })
+	item("folders", cmpFolderOpen, i18n.T("herdr.menu.folders", "Folders…"), p.Foreground, func() { a.hdsOpenFolders(host, ws) })
 	if ws.GitRepo {
-		item("worktree", hdciGitBranch, i18n.T("herdr.menu.worktree", "Worktree…"), p.Foreground, func() { a.hdsOpenWorktree(ws) })
+		item("worktree", hdciGitBranch, i18n.T("herdr.menu.worktree", "Worktree…"), p.Foreground, func() { a.hdsOpenWorktree(host, ws) })
 	}
 	if sel.State.Muted != nil {
 		muted := sel.State.Muted[ws.ID]
@@ -254,11 +311,12 @@ func (a *App) hdsGroupItems(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		if s.bySmart {
 			if hdsPopItem(c, p, "grp-reclassify", hdsIRefreshCw, i18n.T("sidebar.smart.reclassify", "Reclassify"), p.Foreground, false).Clicked() && s.moreMenu {
 				s.moreMenu = false
-				a.hdsSmartClassify(sel, "recluster")
+				a.hdsReclassifyVisible(sel)
 			}
 		}
 	}
-	if len(sel.State.Snapshot.Workspaces) > 1 || a.hdsTreeOn() {
+	if len(sel.State.Snapshot.Workspaces) > 1 || a.hdsTreeOn() ||
+		a.hdsAllHostsOn(sel) && len(a.hdsAllSel(sel).State.Snapshot.Workspaces) > 1 {
 		if !a.hdsTreeOn() {
 			hdsPopSep(c, p)
 		}

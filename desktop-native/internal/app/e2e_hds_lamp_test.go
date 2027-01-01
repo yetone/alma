@@ -44,7 +44,8 @@ func hdsLampE2E(t *testing.T, dark bool) {
 		defer sbLampsMu.Unlock()
 		return sbLamps[a][id]
 	}
-	const title, id = "Refactor the hosts list", "hds:t3"
+	const title = "Refactor the hosts list"
+	id := "hds:" + hdsHostKey(herdr.LocalHostID, "t3")
 	var r ui.Rect
 	for end := time.Now().Add(10 * time.Second); ; {
 		var ok bool

@@ -73,7 +73,7 @@ func TestE2EHdWorktrees(t *testing.T) {
 	// The dialog's list: one that's open goes to its workspace.
 	open := func(id string) {
 		t.Helper()
-		a.hdsOpenWorktree(space(id))
+		a.hdsOpenWorktree("", space(id))
 		e.wait(t, "the list", func() bool { return tt.HasText("hotfix/crash-on-start") && tt.HasText("New worktree") })
 		e.idle(400 * time.Millisecond)
 	}
@@ -130,7 +130,7 @@ func TestE2EHdWorktrees(t *testing.T) {
 	// A machine's workspace: the machine makes it, with an agent it has.
 	far := space("w1")
 	far.Machine = "box"
-	a.hdsOpenWorktree(far)
+	a.hdsOpenWorktree("", far)
 	e.wait(t, "the machine's list", func() bool { return len(a.hds.worktree.list) == 3 })
 	was = a.hds.creating
 	a.hdsGoWorktree(a.hdsSelected(), nil)

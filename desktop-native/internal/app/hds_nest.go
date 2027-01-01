@@ -521,7 +521,7 @@ func (a *App) hdsUnitShown(host string, u *hdsUnit, activeTab string) []herdr.Co
 		}
 		return out
 	}
-	shown, _, _ := hdsKidsShownWithParentFold(u.Kids, activeTab, a.hds.kidsOpen[lead], folded)
+	shown, _, _ := hdsKidsShownWithParentFold(u.Kids, activeTab, a.hds.kidsOpen[hdsHostKey(host, lead)], folded)
 	return append([]herdr.Conversation{u.Lead}, shown...)
 }
 
@@ -566,6 +566,7 @@ func (a *App) hdsUnitRows(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUnit
 	}
 
 	foldKey := u.Lead.RowID()
+	kidsKey := hdsHostKey(hostID, foldKey)
 	parentFolded := len(u.Kids) > 0 && a.hdsParentFolded(hostID, foldKey)
 
 	// Multi-level non-Legion Herdr tree (c → w → h): preserve depth 2 with fold on c and w.
@@ -615,7 +616,7 @@ func (a *App) hdsUnitRows(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUnit
 	if len(u.Kids) == 0 {
 		return one(u.Lead)
 	}
-	open := a.hds.kidsOpen[foldKey]
+	open := a.hds.kidsOpen[kidsKey]
 	kids, _, hidden := hdsKidsShownWithParentFold(u.Kids, activeTab, open, parentFolded)
 	lead := oneFold(u.Lead, a.hdsParentRowFold(hostID, foldKey, parentFolded, hidden))
 	on := make(map[string]bool, len(kids))
@@ -653,9 +654,9 @@ func (a *App) hdsUnitRows(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUnit
 					a.hds.kidsOpen = map[string]bool{}
 				}
 				if open {
-					delete(a.hds.kidsOpen, foldKey)
+					delete(a.hds.kidsOpen, kidsKey)
 				} else {
-					a.hds.kidsOpen[foldKey] = true
+					a.hds.kidsOpen[kidsKey] = true
 				}
 			}
 		})

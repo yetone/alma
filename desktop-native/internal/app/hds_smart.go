@@ -106,6 +106,33 @@ func (a *App) hdsSmartClassify(sel hdsSel, mode string) {
 	}()
 }
 
+// hdsReclassifyVisible runs Reclassify on sel; in All computers, on every
+// computer its list shows, skipping ones already classifying or without a
+// tool model.
+func (a *App) hdsReclassifyVisible(sel hdsSel) {
+	if !a.hdsAllHostsOn(sel) {
+		a.hdsSmartClassify(sel, "recluster")
+		return
+	}
+	all := a.hdsAllSel(sel)
+	hosts := a.hds.all.parts
+	if project := a.hdsAllProject(all); project != nil {
+		if hs, _ := a.hdsAllPart(project.ID); hs.Host != nil {
+			hosts = []hdsSel{hs}
+		}
+	}
+	for _, hs := range hosts {
+		if !hdsAllReady(hs) {
+			continue
+		}
+		sc := a.hdsSmartState(hs)
+		if sc == nil || sc.Running || sc.ErrorCode == "no_tool_model" {
+			continue
+		}
+		a.hdsSmartClassify(hs, "recluster")
+	}
+}
+
 func (a *App) hdsSmartAssign(sel hdsSel, tabID, catID string) {
 	st := sel.Store
 	if st == nil || tabID == "" {

@@ -189,7 +189,7 @@ func (a *App) hdsUnitShape(host, lead string, u *hdsUnit, activeTab string) uint
 		return h
 	}
 	flag(a.hdsParentFolded(host, lead))
-	flag(a.hds.kidsOpen[lead])
+	flag(a.hds.kidsOpen[hdsHostKey(host, lead)])
 	for i := range u.Kids {
 		k := &u.Kids[i]
 		id := k.RowID()

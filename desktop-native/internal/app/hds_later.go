@@ -82,6 +82,9 @@ func (a *App) hdsLaterTabs(host string) map[string]int64 {
 	if host == "" {
 		return nil
 	}
+	if host == hdsAllHostID {
+		return a.hdsAllLaterTabs() // hds_allspaces.go
+	}
 	st, later := a.hdsLaterStore(host)
 	if st == nil {
 		return a.hdsLocalLater(host)

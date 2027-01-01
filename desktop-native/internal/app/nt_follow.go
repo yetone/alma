@@ -46,6 +46,9 @@ func (a *App) hdsFollowPane(host, pane string) {
 	if a.hds.reg == nil || host == "" || pane == "" {
 		return
 	}
+	if a.hdsAllHostsOn(hdsSel{Hosts: a.hds.reg.State()}) {
+		a.hdsAllFollow(host, pane) // hds_allspaces.go
+	}
 	cur := a.hdsProject(host)
 	if cur == "" {
 		return

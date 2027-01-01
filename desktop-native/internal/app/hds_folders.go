@@ -25,6 +25,7 @@ import (
 type hdsFolders struct {
 	open bool
 	pres presence
+	host string
 	ws   herdr.Workspace
 	dirs []string
 	in   string
@@ -32,14 +33,15 @@ type hdsFolders struct {
 	err  string
 }
 
-// hdsOpenFolders opens the Folders dialog for ws.
-func (a *App) hdsOpenFolders(ws herdr.Workspace) {
+// hdsOpenFolders opens the Folders dialog for ws on host.
+func (a *App) hdsOpenFolders(host string, ws herdr.Workspace) {
 	f := &a.hds.folders
-	*f = hdsFolders{open: true, pres: f.pres, ws: ws, dirs: slices.Clone(ws.ExtraDirs)}
+	*f = hdsFolders{open: true, pres: f.pres, host: host, ws: ws, dirs: slices.Clone(ws.ExtraDirs)}
 }
 
 func (a *App) hdsFoldersDialog(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	f := &a.hds.folders
+	sel = a.hdsOnHost(sel, f.host)
 	cancel := func() {
 		if !f.busy {
 			f.open = false

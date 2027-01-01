@@ -59,13 +59,21 @@ func (a *App) hdsDeletePanes(ones []hdsPicked, record bool) {
 	if a.hds.deleting == nil {
 		a.hds.deleting = map[string]bool{}
 	}
+	delKey := func(sel hdsSel, paneID string) string {
+		host := ""
+		if sel.Host != nil {
+			host = sel.Host.ID
+		}
+		return hdsHostKey(host, paneID)
+	}
 	todo := make([]hdsPicked, 0, len(ones))
 	snaps := map[*herdr.Store]herdr.Snapshot{}
 	for _, k := range ones {
-		if k.sel.Store == nil || a.hds.deleting[k.pane.ID] {
+		key := delKey(k.sel, k.pane.ID)
+		if k.sel.Store == nil || a.hds.deleting[key] {
 			continue
 		}
-		a.hds.deleting[k.pane.ID] = true
+		a.hds.deleting[key] = true
 		if _, ok := snaps[k.sel.Store]; !ok {
 			snaps[k.sel.Store] = k.sel.Store.State().Snapshot
 		}
@@ -80,6 +88,7 @@ func (a *App) hdsDeletePanes(ones []hdsPicked, record bool) {
 		var first error
 		for _, k := range todo {
 			st, paneID := k.sel.Store, k.pane.ID
+			key := delKey(k.sel, paneID)
 			// Deleting a Lead's chat can close the agents under it: one that
 			// has left meanwhile needs no more.
 			gone := len(todo) > 1 && st.State().Live && st.State().Snapshot.FindPane(paneID) == nil
@@ -93,7 +102,7 @@ func (a *App) hdsDeletePanes(ones []hdsPicked, record bool) {
 				first = err
 			}
 			a.update(func() {
-				delete(a.hds.deleting, paneID)
+				delete(a.hds.deleting, key)
 				if err != nil {
 					return
 				}

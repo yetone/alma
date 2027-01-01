@@ -16,8 +16,27 @@ func (a *App) hdsPickProject(sel hdsSel, id string) {
 	if sel.Host == nil {
 		return
 	}
+	if sel.Host.ID == hdsAllHostID { // the filter of All computers (hds_allspaces.go)
+		if id == "" {
+			a.hdsSetProject(hdsAllHostID, "")
+			return
+		}
+		hs, ws := a.hdsAllPart(id)
+		if ws == nil {
+			return
+		}
+		sel, id = hs, ws.ID
+	}
 	host := sel.Host.ID
-	a.hdsSetProject(host, id)
+	if a.hdsAllHostsOn(sel) {
+		all := ""
+		if id != "" {
+			all = hdsAllID(host, id)
+		}
+		a.hdsSetProject(hdsAllHostID, all)
+	} else {
+		a.hdsSetProject(host, id)
+	}
 	route := a.cvRoute()
 	_, _, screen := hdsRouteOf(route)
 	if id == "" || sel.Store == nil || sel.Activity == nil || screen {
@@ -31,6 +50,10 @@ func (a *App) hdsPickProject(sel hdsSel, id string) {
 	act := sel.Activity.State()
 	list := a.hdsConversations(sel, &act, id)
 	shown := a.hds.shownPane
+	other := sel.Hosts.Selected != "" && sel.Hosts.Selected != host
+	if other {
+		shown = "" // the one shown is another computer's, whatever its id
+	}
 	if shown == "" && isPane && routeHost == host && routePane != "" && routePane != "screen" {
 		if p := sel.State.Snapshot.FindPane(routePane); p != nil {
 			shown = p.ID
@@ -45,8 +68,14 @@ func (a *App) hdsPickProject(sel hdsSel, id string) {
 	case keep:
 	case pane != "":
 		a.hdsOpenPane(host, pane)
-	case route != "/agents":
-		a.navigate("/agents")
+	default:
+		if other && a.hds.reg != nil {
+			a.hds.reg.Select(host)
+			a.rcFollow(host)
+		}
+		if route != "/agents" {
+			a.navigate("/agents")
+		}
 	}
 }
 

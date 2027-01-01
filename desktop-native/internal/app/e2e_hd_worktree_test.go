@@ -210,7 +210,7 @@ func TestE2EHdWorktree(t *testing.T) {
 		return st != nil && st.State().Snapshot.FindPane("p9") != nil
 	})
 	e.idle(400 * time.Millisecond)
-	a.hdsOpenWorktree(w1())
+	a.hdsOpenWorktree("", w1())
 	e.idle(400 * time.Millisecond)
 	if !tt.HasText("Base branch") {
 		t.Fatalf("no dialog; texts: %s", strings.Join(tt.Texts(), " | "))

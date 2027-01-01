@@ -153,16 +153,16 @@ func TestHdsTreeDark(t *testing.T) {
 // The tree is worked out once for the same list.
 func TestHdsTreeIsKept(t *testing.T) {
 	r := newHdsTreeRig(t, false)
-	was := r.a.hds.tree.top
+	was := r.a.hds.tree.kept[herdr.LocalHostID].top
 	r.tt.Invalidate()
 	r.settle()
-	if r.a.hds.tree.top != was {
+	if r.a.hds.tree.kept[herdr.LocalHostID].top != was {
 		t.Error("worked out again with nothing changed")
 	}
 	r.sel.State.Snapshot.Panes[0].Cwd = "/Users/me/code/site"
 	r.sel.State.Seq++
 	r.settle()
-	if r.a.hds.tree.top == was {
+	if r.a.hds.tree.kept[herdr.LocalHostID].top == was {
 		t.Error("a conversation moved and the tree didn't")
 	}
 }
