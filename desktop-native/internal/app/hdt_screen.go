@@ -40,10 +40,11 @@ const (
 
 // hdtRun is a stretch of a row in one style, shaped.
 type hdtRun struct {
-	glyphs []ui.Glyph
-	x, w   float32
-	style  herdr.AnsiStyle
-	rune0  int
+	glyphs  []ui.Glyph
+	x, w    float32
+	style   herdr.AnsiStyle
+	rune0   int
+	graphic bool
 }
 
 // hdtRow is one line of the screen, shaped at one size.
@@ -328,7 +329,15 @@ func hdtShapeRow(spans []herdr.AnsiSpan, family string, size float32) *hdtRow {
 		xs, w := hdtGridSpan(s.Text, g, x, cellW)
 		rw.xs = append(rw.xs, xs...)
 		rw.text = append(rw.text, rs...)
-		rw.runs = append(rw.runs, hdtRun{glyphs: g, x: x, w: w, style: s.Style, rune0: r0})
+		// Preserve intentional shading in TUI borders and block graphics.
+		graphic := true
+		for _, r := range rs {
+			if r != ' ' && (r < '─' || r > '▟') {
+				graphic = false
+				break
+			}
+		}
+		rw.runs = append(rw.runs, hdtRun{glyphs: g, x: x, w: w, style: s.Style, rune0: r0, graphic: graphic})
 		x += w
 	}
 	rw.w = x
@@ -390,6 +399,55 @@ func hdtLightPanel(p *theme.Palette, style herdr.AnsiStyle, bgc herdr.Color, bg 
 	return p.Background.Mix(p.Foreground, 0.06)
 }
 
+// Resolve the fill identically for painting and for contrast on the second pass.
+func hdtRunBackground(p *theme.Palette, def ui.Color, style herdr.AnsiStyle) ui.Color {
+	_, bgc, op := herdr.SpanColors(style)
+	bg, ok := hdtColorOf(p, bgc, ui.Transparent)
+	if !ok {
+		return ui.Transparent
+	}
+	if def == p.Foreground {
+		bg = hdtLightPanel(p, style, bgc, bg)
+	}
+	if op > 0 {
+		bg = bg.Alpha(op)
+	}
+	return bg
+}
+
+// Styles repeat across rows; the palette and canvas are fixed for one paint.
+type hdtInk map[herdr.AnsiStyle]ui.Color
+
+// A CLI may send its dark-theme colors even on a light canvas. Check the
+// visible color, not the raw RGB: dim runs can fade both the fill and ink.
+func (cache hdtInk) foreground(p *theme.Palette, def, canvas ui.Color, style herdr.AnsiStyle, graphic bool) ui.Color {
+	adjust := !p.Dark && !graphic
+	if adjust {
+		if fg, ok := cache[style]; ok {
+			return fg
+		}
+	}
+	fgc, _, op := herdr.SpanColors(style)
+	fg, _ := hdtColorOf(p, fgc, def)
+	if op > 0 {
+		fg = fg.Alpha(op)
+	}
+	if !adjust {
+		return fg
+	}
+	bg := hdtRunBackground(p, def, style).Over(canvas)
+	ink := fg.Over(bg)
+	ratio := 4.5
+	if style.Dim {
+		ratio = 3
+	}
+	if adjusted := termContrast(ink, bg, ratio); adjusted != ink {
+		fg = adjusted // already composited; don't dim it twice
+	}
+	cache[style] = fg
+	return fg
+}
+
 // hdtSel is a selection in rows and runes.
 type hdtSel struct {
 	on, dragging bool
@@ -408,12 +466,13 @@ func (s hdtSel) empty() bool { return !s.on || s.a == s.b }
 
 // hdtPaint draws rows from (x, y), the visible ones of clip.
 func hdtPaint(pt *ui.Painter, p *theme.Palette, rows []*hdtRow, m hdtMetrics, x, y float32, clip ui.Rect, sel hdtSel, look n3bLook) {
-	hdtPaintOn(pt, p, p.Foreground, rows, m, x, y, clip, sel, look)
+	hdtPaintOn(pt, p, p.Foreground, p.Background, rows, m, x, y, clip, sel, look)
 }
 
 // hdtPaintOn is hdtPaint with def the text color a run with none of its
 // own inherits (a painted screen's, herdr.ScreenBackground).
-func hdtPaintOn(pt *ui.Painter, p *theme.Palette, def ui.Color, rows []*hdtRow, m hdtMetrics, x, y float32, clip ui.Rect, sel hdtSel, look n3bLook) {
+func hdtPaintOn(pt *ui.Painter, p *theme.Palette, def, canvas ui.Color, rows []*hdtRow, m hdtMetrics, x, y float32, clip ui.Rect, sel hdtSel, look n3bLook) {
+	ink := make(hdtInk)
 	if sc := pt.Scale(); sc > 0 {
 		x = float32(math.Round(float64(x*sc))) / sc
 		y = float32(math.Round(float64(y*sc))) / sc
@@ -428,18 +487,11 @@ func hdtPaintOn(pt *ui.Painter, p *theme.Palette, def ui.Color, rows []*hdtRow, 
 		boxY, boxH := top, m.lh // ga1: a painted run is the full height of its row
 		for k := range rw.runs {
 			ru := &rw.runs[k]
-			_, bgc, op := herdr.SpanColors(ru.style)
 			if ru.style.Cursor && look.drawn() {
 				pt.Fill(ui.Rect{X: x + ru.x, Y: boxY, W: ru.w, H: boxH}, n3bCellFg(p, ru.style), 0) // n3b: the block
 				continue
 			}
-			if bg, ok := hdtColorOf(p, bgc, ui.Transparent); ok {
-				if def == p.Foreground {
-					bg = hdtLightPanel(p, ru.style, bgc, bg)
-				}
-				if op > 0 {
-					bg = bg.Alpha(op)
-				}
+			if bg := hdtRunBackground(p, def, ru.style); bg.A != 0 {
 				pt.Fill(ui.Rect{X: x + ru.x, Y: boxY, W: ru.w, H: boxH}, bg, 0)
 			}
 		}
@@ -462,13 +514,11 @@ func hdtPaintOn(pt *ui.Painter, p *theme.Palette, def ui.Color, rows []*hdtRow, 
 		base := top + m.half + m.asc
 		for k := range rw.runs {
 			ru := &rw.runs[k]
-			fgc, _, op := herdr.SpanColors(ru.style)
-			fg, _ := hdtColorOf(p, fgc, def)
-			if op > 0 {
-				fg = fg.Alpha(op)
-			}
+			var fg ui.Color
 			if ru.style.Cursor {
 				fg = look.cursorText(pt, p, ru.style, def, ui.Rect{X: x + ru.x, Y: boxY, W: ru.w, H: boxH}) // n3b
+			} else {
+				fg = ink.foreground(p, def, canvas, ru.style, ru.graphic)
 			}
 			if len(ru.glyphs) > 0 {
 				pt.Glyphs(ru.glyphs, x, base, fg)
@@ -959,9 +1009,11 @@ func (a *App) hdtScreenIn(c *ui.Context, p *theme.Palette, pane *hdtPane, inDock
 			paintBg, paintFg, painted := st.paintColors(p)
 			if painted {
 				pt.Fill(r, paintBg, 0) // the scroller's own background: under its padding and gutter too
+			} else {
+				paintBg = p.Background
 			}
 			pt.Clip(ui.Rect{X: r.X, Y: r.Y, W: r.W - z6cbGutterW(), H: r.H}, 0, func() { // z6: not under the gutter
-				hdtPaintOn(pt, p, paintFg, st.rows, st.metrics, r.X+hdtPadX-st.scrollX, r.Y+st.top-st.scrollY, r, st.sel, look.at(pt))
+				hdtPaintOn(pt, p, paintFg, paintBg, st.rows, st.metrics, r.X+hdtPadX-st.scrollX, r.Y+st.top-st.scrollY, r, st.sel, look.at(pt))
 			})
 			hdtPaintBar(pt, p, st, r)
 		})
