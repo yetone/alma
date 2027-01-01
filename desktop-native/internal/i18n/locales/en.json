@@ -2358,6 +2358,10 @@
                 "label": "New chat",
                 "description": "Create a new chat"
             },
+            "newWorktreeWorkspace": {
+                "label": "New worktree workspace",
+                "description": "Create a new Herdr workspace in a fresh Git worktree"
+            },
             "sendMessage": {
                 "label": "Send message",
                 "description": "Send the current message"
@@ -6758,6 +6762,7 @@
             "base": "Base branch",
             "basePlaceholder": "Automatic",
             "failed": "Couldn't change the worktree setting: {{error}}",
+            "needsGit": "Select a Git workspace to create a worktree.",
             "hint": "worktree",
             "creating": "Creating worktree…",
             "fromBase": "From {{base}}",

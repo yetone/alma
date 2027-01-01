@@ -2350,6 +2350,10 @@
                 "label": "新增聊天",
                 "description": "建立一個新的聊天工作階段"
             },
+            "newWorktreeWorkspace": {
+                "label": "新增 Worktree 工作區",
+                "description": "在新的 Git Worktree 中建立獨立的 Herdr 工作區"
+            },
             "sendMessage": {
                 "label": "傳送訊息",
                 "description": "傳送目前訊息"
@@ -6696,6 +6700,7 @@
             "base": "基準分支",
             "basePlaceholder": "自動",
             "failed": "無法修改 Worktree 設定：{{error}}",
+            "needsGit": "請選擇 Git 工作區來建立 Worktree。",
             "hint": "worktree",
             "creating": "正在建立 Worktree…",
             "fromBase": "基於 {{base}}",

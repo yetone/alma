@@ -49,6 +49,28 @@ const hdsWtNew = "+"
 // hdsWorktreeOn: new chats in ws open in a worktree.
 func hdsWorktreeOn(ws herdr.Workspace) bool { return ws.GitRepo && ws.Worktree.On }
 
+// hdsNewWorktreeWorkspaceKey creates a fresh worktree and opens it as its own
+// Herdr workspace. The regular New Chat Worktree switch uses tab.create and
+// keeps the current workspace group, while this shortcut follows the
+// Worktree… → New worktree action and uses workspace.create.
+func (a *App) hdsNewWorktreeWorkspaceKey() {
+	r := a.rcRoot()
+	if r.hds.reg == nil || !r.hdsOn() {
+		return
+	}
+	sel := r.hdsSelected()
+	if sel.Store == nil || sel.Host == nil || !sel.State.HerdrOnline {
+		return
+	}
+	ws := hdsNewTabWs(sel.State.Snapshot, r.hdsProjectOf(sel), hdsActivePane(sel, r.cvRoute()))
+	if ws == nil || !ws.GitRepo {
+		r.pushToast(toastError, i18n.T("herdr.worktree.needsGit", "Select a Git workspace to create a worktree."), "")
+		return
+	}
+	r.hdsOpenWorktree(*ws)
+	r.hdsGoWorktree(sel, nil)
+}
+
 // hdsSetWorktree turns ws's worktree on or off; the switch moves at once.
 func (a *App) hdsSetWorktree(st *herdr.Store, id string, on bool) {
 	if st == nil {

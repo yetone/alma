@@ -186,3 +186,61 @@ func TestE2EHdWorktrees(t *testing.T) {
 		return len(h.gone) == 1 && h.gone[0] == "w2"
 	})
 }
+
+func TestE2EHdNewWorktreeWorkspaceShortcut(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	h := &hdNewTabHost{delay: 100 * time.Millisecond, git: true, wts: []any{}}
+	fake := hdNewTabFake(t, h)
+	p := &pump{ch: make(chan func(), 4096)}
+	a := New()
+	a.post = p.post
+	view := func(c *ui.Context) {
+		pl := a.palette(c)
+		a.w3Begin(pl, nil)
+		cgDocRoot(ui.Box(c).Fill().Background(pl.Background)).Children(func() {
+			a.hdE2EPage(c, pl, "hdwts-shortcut")
+			a.hdsSidebar(c, pl, 1)
+			a.sbChrome(c, pl)
+		})
+		a.palShortcuts(c)
+		a.toaster(c, pl)
+	}
+	a.sbInit()
+	a.hdsConnect(fake)
+	tt := ui.NewTester(view, 1280, 820)
+	tt.SetScale(2)
+	t.Cleanup(a.Close)
+	e := &artE2E{a: a, tt: tt, p: p}
+	e.wait(t, "herdr live", func() bool {
+		sel := a.hdsSelected()
+		return sel.Store != nil && sel.State.Live && len(sel.State.Snapshot.Panes) == 5
+	})
+	a.hdsOpenPane(herdr.LocalHostID, "p3")
+	e.wait(t, "p3's chat", func() bool { return tt.HasText("Chat of p3.") })
+	e.idle(300 * time.Millisecond)
+
+	v, _ := a.palBinding("newWorktreeWorkspace")
+	mods, key, ok := kbSParse(v)
+	if !ok {
+		t.Fatalf("binding %q", v)
+	}
+	tt.Key(mods, key)
+	e.wait(t, "new worktree workspace", func() bool {
+		return !a.hds.worktree.open && a.hds.creating != nil && a.hds.creating.ws.ID == "w9"
+	})
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for i := len(h.method) - 1; i >= 0; i-- {
+		if h.method[i] != "workspace.create" {
+			continue
+		}
+		params := h.params[i]
+		wt, ok := params["worktree"].(map[string]any)
+		if params["cwd"] != "/Users/me/code/alma" || !ok || wt["name"] != "branch" {
+			t.Fatalf("workspace.create params %v", params)
+		}
+		return
+	}
+	t.Fatal("new worktree shortcut did not call workspace.create")
+}

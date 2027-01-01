@@ -232,6 +232,7 @@ The search field at the top of Settings filters sections by name.
 | New chat | Cmd+N |
 | New chat without project | Cmd+Alt+N |
 | New local chat (project's own checkout, not a worktree) | Cmd+Shift+N |
+| New worktree workspace | Cmd+Alt+Shift+W |
 | New window | Cmd+Alt+Shift+N |
 | Quick chat | Cmd+Shift+Space |
 | Open search | Cmd+F |
@@ -250,6 +251,7 @@ The search field at the top of Settings filters sections by name.
 | Search in project | Cmd+Shift+F |
 | Toggle voice input | Cmd+Shift+V |
 | Next thread / Previous thread | Ctrl+Tab / Ctrl+Shift+Tab |
+| Retry interrupted turn | F5 |
 | Back / Forward | Cmd+[ / Cmd+] |
 | Stash message | Cmd+S |
 | Command palette | Cmd+K |
