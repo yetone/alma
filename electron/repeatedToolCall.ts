@@ -5,6 +5,11 @@
 // with the same result has finished REPEATED_CALL_MAX times in a row.
 // Polling that sees its target change (a different output) is a new call, so
 // it is left alone. One guard spans the whole turn, auto-continue included.
+//
+// A call is "the same" by what it does, not by how it is labelled: a model
+// re-wording Bash's `description` between identical commands is still one
+// call (one grep ran 73 times in a turn, each with a fresh description, and
+// the run never got past 1). inputOf drops that field.
 // Mirrors server-go/internal/turns/repeatcall.go.
 
 export const REPEATED_CALL_MAX = 20;
@@ -30,6 +35,24 @@ function toolOf(p: PartLike): string {
     return (p.type ?? '').replace(/^tool-/, '');
 }
 
+/**
+ * The call's input without the fields that do not affect what it does: Bash's
+ * `description` only labels the call in the UI, so a model re-wording it between
+ * identical commands is still one call. Keys are sorted, so the same input
+ * written with its keys in another order is the same call too.
+ */
+function inputOf(p: PartLike): string {
+    const input = p.input;
+    if (input && typeof input === 'object' && !Array.isArray(input)) {
+        const kept: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
+            if (k !== 'description') kept[k] = v;
+        }
+        return JSON.stringify(kept, Object.keys(kept).sort());
+    }
+    return JSON.stringify(input ?? null);
+}
+
 /** The call's tool, input and result, without the result's timings (Bash's durationMs, a finishedAt). */
 function keyOf(p: PartLike): string {
     let out: string;
@@ -44,7 +67,7 @@ function keyOf(p: PartLike): string {
     } else {
         out = JSON.stringify(p.output ?? null);
     }
-    return `${toolOf(p)}\0${JSON.stringify(p.input ?? null)}\0${p.state}\0${out}`;
+    return `${toolOf(p)}\0${inputOf(p)}\0${p.state}\0${out}`;
 }
 
 /** One turn's guard: check(parts) returns the error once one call has repeated REPEATED_CALL_MAX times in a row. */

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
@@ -16,6 +17,11 @@ import (
 // row. Polling that sees its target change (a different output) is a new
 // call, so it is left alone. The count lives on the turn, so it carries
 // over auto-continue. Mirrored by electron/repeatedToolCall.ts.
+//
+// A call is "the same" by what it does, not by how it is labelled: a model
+// re-wording Bash's `description` between identical commands is still one
+// call (one grep ran 73 times in a turn, each with a fresh description,
+// and the run never got past 1). repeatCallInput drops that field.
 const repeatCallMax = 20
 
 // repeatCallError is the error the turn fails with: no digits or network
@@ -69,10 +75,39 @@ func repeatCallTool(p *ai.UIMessagePart) string {
 	return strings.TrimPrefix(p.Type, "tool-")
 }
 
+// repeatCallInput is the call's input without the fields that do not affect
+// what it does. Bash's `description` only labels the call in the UI, so a
+// model re-wording it between identical commands must not read as a new
+// call. The result is a plain map, so encoding sorts the keys: the same
+// input written with its keys in another order is the same call too.
+func repeatCallInput(input any) any {
+	switch in := input.(type) {
+	case *jsjson.Object:
+		if !in.Has("description") {
+			return in
+		}
+		c := in.Clone()
+		c.Delete("description")
+		return c.ToMap()
+	case map[string]any:
+		if _, has := in["description"]; !has {
+			return in
+		}
+		c := make(map[string]any, len(in))
+		for k, v := range in {
+			if k != "description" {
+				c[k] = v
+			}
+		}
+		return c
+	}
+	return input
+}
+
 // repeatCallKey is the call's tool, input and result, without the result's
 // timings (Bash's durationMs, a finishedAt), which differ on every run.
 func repeatCallKey(p *ai.UIMessagePart) string {
-	in, _ := json.Marshal(p.Input)
+	in, _ := json.Marshal(repeatCallInput(p.Input))
 	var out []byte
 	if p.State == ai.ToolStateOutputError {
 		if p.ErrorText != nil {

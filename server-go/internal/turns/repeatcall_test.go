@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/ai/jsjson"
 )
 
 func bashPart(id, cmd, stdout string, ms int) ai.UIMessagePart {
@@ -60,6 +61,66 @@ func TestRepeatGuardLeavesChangingResultsAlone(t *testing.T) {
 			cmd = "ls"
 		}
 		parts = append(parts, bashPart("r"+strconv.Itoa(i), cmd, "", 1))
+	}
+	if err := g.check(parts); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A model re-wording the description between identical commands is the same
+// call. Observed: one grep ran 73 times in a turn, each with a fresh
+// description, and the guard's run never got past 1.
+func TestRepeatGuardIgnoresDescription(t *testing.T) {
+	const cmd = "grep -n target notes.txt"
+	out := map[string]any{"stdout": "grep: notes.txt: No such file or directory", "exitCode": 0}
+	part := func(id, description string) ai.UIMessagePart {
+		return ai.UIMessagePart{
+			Type: "tool-Bash", ToolCallID: id, State: ai.ToolStateOutputAvailable,
+			Input:  map[string]any{"command": cmd, "description": description, "run_in_background": false},
+			Output: out,
+		}
+	}
+	var g repeatGuard
+	var parts []ai.UIMessagePart
+	for i := 0; i < repeatCallMax-1; i++ {
+		parts = append(parts, part("d"+strconv.Itoa(i), "look for target, attempt "+strconv.Itoa(i)))
+		if err := g.check(parts); err != nil {
+			t.Fatalf("stopped after %d", i+1)
+		}
+	}
+	err := g.check([]ai.UIMessagePart{part("d-last", "find the target again")})
+	if err == nil || err.Name != "RepeatedToolCallError" || !strings.Contains(err.Message, "same Bash call") {
+		t.Fatalf("re-worded descriptions escaped the guard: %+v", err)
+	}
+
+	// The same through the runtime shape: input decoded from JSON keeps its
+	// key order in a jsjson.Object, which must not make a difference either.
+	g = repeatGuard{}
+	parts = nil
+	for i := 0; i < repeatCallMax-1; i++ {
+		input, decErr := jsjson.DecodeString(`{"command":"grep -n target notes.txt","description":"try ` + strconv.Itoa(i) + `","run_in_background":false}`)
+		if decErr != nil {
+			t.Fatal(decErr)
+		}
+		parts = append(parts, ai.UIMessagePart{Type: "tool-Bash", ToolCallID: "j" + strconv.Itoa(i), State: ai.ToolStateOutputAvailable, Input: input, Output: out})
+		if err := g.check(parts); err != nil {
+			t.Fatalf("runtime shape stopped after %d: %+v", i+1, err)
+		}
+	}
+	input, _ := jsjson.DecodeString(`{"description":"once more","run_in_background":false,"command":"grep -n target notes.txt"}`)
+	err = g.check([]ai.UIMessagePart{ai.UIMessagePart{Type: "tool-Bash", ToolCallID: "j-last", State: ai.ToolStateOutputAvailable, Input: input, Output: out}})
+	if err == nil || err.Name != "RepeatedToolCallError" {
+		t.Fatalf("runtime shape with other key order escaped the guard: %+v", err)
+	}
+
+	// The description is the only thing ignored: a different command under
+	// one description is still a different call.
+	g = repeatGuard{}
+	parts = nil
+	for i := 0; i < repeatCallMax*2; i++ {
+		p := part("x"+strconv.Itoa(i), "read a note")
+		p.Input = map[string]any{"command": "cat note-" + strconv.Itoa(i) + ".txt", "description": "read a note"}
+		parts = append(parts, p)
 	}
 	if err := g.check(parts); err != nil {
 		t.Fatal(err)

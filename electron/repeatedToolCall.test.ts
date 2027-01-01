@@ -37,4 +37,44 @@ describe('createRepeatedToolCallGuard (Discord: Jerry)', () => {
         for (let i = 0; i < REPEATED_CALL_MAX * 2; i++) mixed.push(bash(`r${i}`, i % (REPEATED_CALL_MAX - 1) === 0 ? 'ls' : 'rm -f out.txt'));
         expect(h.check(mixed)).toBeNull();
     });
+
+    // A model re-wording the description between identical commands is the same
+    // call. Observed: one grep ran 73 times in a turn, each with a fresh
+    // description, and the run never got past 1.
+    it('counts a re-worded description as the same call', () => {
+        const g = createRepeatedToolCallGuard();
+        const stdout = 'grep: notes.txt: No such file or directory';
+        const part = (id: string, description: string) => ({
+            type: 'tool-Bash',
+            toolCallId: id,
+            state: 'output-available',
+            input: { command: 'grep -n target notes.txt', description, run_in_background: false },
+            output: { stdout, exitCode: 0, durationMs: 3 },
+        });
+        const parts: unknown[] = [];
+        for (let i = 0; i < REPEATED_CALL_MAX - 1; i++) {
+            parts.push(part(`d${i}`, `look for target, attempt ${i}`));
+            expect(g.check(parts)).toBeNull();
+        }
+        // The same input with its keys in another order is still the same call.
+        const reordered = {
+            type: 'tool-Bash',
+            toolCallId: 'd-last',
+            state: 'output-available',
+            input: { description: 'find the target again', run_in_background: false, command: 'grep -n target notes.txt' },
+            output: { stdout, exitCode: 0, durationMs: 9 },
+        };
+        const err = g.check([reordered]);
+        expect(err?.name).toBe('RepeatedToolCallError');
+        expect(err?.message).toContain('same Bash call');
+
+        // The description is the only thing ignored: a different command under
+        // one description is still a different call.
+        const h = createRepeatedToolCallGuard();
+        const varied: unknown[] = [];
+        for (let i = 0; i < REPEATED_CALL_MAX * 2; i++) {
+            varied.push({ ...part(`x${i}`, 'read a note'), input: { command: `cat note-${i}.txt`, description: 'read a note' } });
+        }
+        expect(h.check(varied)).toBeNull();
+    });
 });
