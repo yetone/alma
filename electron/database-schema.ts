@@ -1712,6 +1712,8 @@ export const botGoals = sqliteTable('bot_goals', {
     approvalId: text('approval_id'),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
+    /** External caller thread that initiated the goal (for terminal report-back); null for in-room goals. */
+    sourceThreadId: text('source_thread_id'),
 });
 
 export const botGoalTasks = sqliteTable('bot_goal_tasks', {

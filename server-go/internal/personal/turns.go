@@ -529,20 +529,108 @@ func (a *Agent) notifyToLocked(ctx context.Context, to, text string, meta, push 
 	}
 }
 
+// EnqueueNoticeInput queues a reliable assistant notice onto ThreadID
+// (or the main conversation when ThreadID is empty). When the target thread
+// is busy generating, the notice stays persisted in state.json and flushes
+// once the thread is idle without dropping on 409.
+type EnqueueNoticeInput struct {
+	ThreadID string
+	NoticeID string
+	Text     string
+	Meta     *jsonx.Object
+	Push     *jsonx.Object
+}
+
+// EnqueueNotice persists and flushes an assistant notice onto in.ThreadID
+// (or the main conversation when ThreadID is empty).
+func (a *Agent) EnqueueNotice(ctx context.Context, in EnqueueNoticeInput) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	host, err := a.need()
+	if err != nil {
+		return err
+	}
+	text := strings.TrimSpace(in.Text)
+	if text == "" {
+		return nil
+	}
+	to := strings.TrimSpace(in.ThreadID)
+	main := a.mainThreadIDLocked(ctx)
+	if to == "" && main == "" {
+		return perr(404, "No target thread available")
+	}
+	if to != "" && !host.ThreadExists(ctx, to) {
+		return perr(404, "Target thread not found")
+	}
+	if to != "" && to == main {
+		to = ""
+	}
+	key := strings.TrimSpace(in.NoticeID)
+	if key == "" {
+		key = noticeKey()
+	}
+	for _, existing := range a.st.queue {
+		if sv(existing, "noticeId") == key && sv(existing, "threadId") == to {
+			a.flushLocked(ctx)
+			return nil
+		}
+	}
+	meta := in.Meta
+	if meta == nil {
+		meta = jsonx.NewObject()
+	}
+	n := jsonx.NewObject()
+	n.Set("noticeId", key)
+	n.Set("text", text)
+	n.Set("meta", meta)
+	if to != "" {
+		n.Set("threadId", to)
+	}
+	if in.Push != nil {
+		n.Set("push", in.Push)
+	}
+	a.st.queue = append(a.st.queue, n)
+	a.save()
+	a.flushLocked(ctx)
+	if len(a.st.queue) > 0 {
+		target := to
+		if target == "" {
+			target = main
+		}
+		log.Printf("[Personal] notice for thread %s queued (%d pending); will retry", target, len(a.st.queue))
+	}
+	return nil
+}
+
+func (a *Agent) hasQueuedNoticeForLocked(threadID string) bool {
+	if threadID == "" {
+		return false
+	}
+	for _, n := range a.st.queue {
+		if sv(n, "threadId") == threadID {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *Agent) flushLocked(ctx context.Context) {
 	if a.host == nil {
 		return
 	}
 	main := a.mainThreadIDLocked(ctx)
 	failed := false
-	for len(a.st.queue) > 0 {
-		n := a.st.queue[0]
+	blocked := map[string]bool{}
+	kept := make([]*jsonx.Object, 0, len(a.st.queue))
+	for i := 0; i < len(a.st.queue); i++ {
+		n := a.st.queue[i]
 		to := sv(n, "threadId")
 		if to == "" {
 			to = main
 		}
-		if to == "" {
-			return
+		if to == "" || blocked[to] {
+			kept = append(kept, n)
+			continue
 		}
 		var replyTo any
 		if q, ok := jsonx.AsObject(n.Val("replyTo")); ok && q.Val("threadId") == to {
@@ -569,16 +657,28 @@ func (a *Agent) flushLocked(ctx context.Context) {
 			log.Printf("[Personal] notice for thread %s failed (%v); posting it to the main thread", to, err)
 			n.Delete("threadId")
 			a.save()
-			continue
+			to = main
+			if blocked[to] {
+				kept = append(kept, n)
+				continue
+			}
+			replyTo = nil
+			if q, ok := jsonx.AsObject(n.Val("replyTo")); ok && q.Val("threadId") == to {
+				replyTo = q
+			}
+			id, err = a.host.PostNotice(ctx, to, jsonx.ToString(n.Val("text")), key, meta, replyTo)
 		}
 		if id == "" {
 			if err != nil {
-				log.Printf("[Personal] flush notice to main thread %s failed (%d pending): %v", main, len(a.st.queue), err)
+				log.Printf("[Personal] flush notice to thread %s failed (%d pending): %v", to, len(a.st.queue)-i+len(kept), err)
+				failed = true
+				kept = append(kept, a.st.queue[i:]...)
+				break
 			}
-			failed = err != nil
-			break
+			blocked[to] = true
+			kept = append(kept, n)
+			continue
 		}
-		a.st.queue = a.st.queue[1:]
 		on := sv(n, "onPosted")
 		if strings.HasPrefix(on, "run:") {
 			if r := a.getRunLocked(on[4:]); r != nil {
@@ -599,6 +699,7 @@ func (a *Agent) flushLocked(ctx context.Context) {
 			a.host.PushPhone(ctx, to, sv(p, "title"), sv(p, "body"))
 		}
 	}
+	a.st.queue = kept
 	a.save()
 	if failed {
 		a.turns.flushFails++
@@ -1893,9 +1994,9 @@ func (a *Agent) ThreadEvent(ctx context.Context, typ string, data *jsonx.Object)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	defer func() {
-		// When the main conversation finishes a turn, flush any notices
-		// that waited while it was busy without waiting for the retry timer.
-		if len(a.st.queue) > 0 && threadID == a.mainThreadIDLocked(ctx) {
+		// When the main conversation or any thread with queued notices finishes
+		// a turn, flush those notices without waiting for the retry timer.
+		if len(a.st.queue) > 0 && (threadID == a.mainThreadIDLocked(ctx) || a.hasQueuedNoticeForLocked(threadID)) {
 			a.flushLocked(ctx)
 		}
 	}()

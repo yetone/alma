@@ -325,8 +325,10 @@ type fakeHost struct {
 	laneStops map[string]chan struct{}
 	laneTexts map[string][]string // every user message a lane was given
 	turnFn    func(opts StartBotTurnOpts, stop <-chan struct{}) (text, errText string)
-	laneStopN int
-	notified  []string
+	laneStopN       int
+	notified        []string
+	callerNotices   []GoalCallerNoticeInput
+	notifyCallerErr error
 	// stopFn, when set, decides whether a stop of a lane's turn is carried
 	// out (n: how many stops that lane has had, this one included).
 	stopFn   func(lane string, n int) bool
@@ -583,6 +585,16 @@ func (f *fakeHost) NotifyRoomReply(_ context.Context, _, messageID string) {
 	f.mu.Lock()
 	f.notified = append(f.notified, messageID)
 	f.mu.Unlock()
+}
+
+func (f *fakeHost) NotifyGoalCaller(_ context.Context, in GoalCallerNoticeInput) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.notifyCallerErr != nil {
+		return f.notifyCallerErr
+	}
+	f.callerNotices = append(f.callerNotices, in)
+	return nil
 }
 
 func (f *fakeHost) PostRoomMessage(_ context.Context, threadID, text string, author *BotAuthorMeta, _ map[string]any, source string) string {

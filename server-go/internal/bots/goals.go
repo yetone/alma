@@ -53,6 +53,7 @@ type BotGoal struct {
 	Status             string            `json:"status"` // planning | awaiting_plan_ok | executing | review | done | cancelled
 	LeadBotID          *string           `json:"leadBotId,omitempty"`
 	ApprovalID         *string           `json:"approvalId,omitempty"`
+	SourceThreadID     *string           `json:"sourceThreadId,omitempty"`
 	CreatedAt          string            `json:"createdAt"`
 	UpdatedAt          string            `json:"updatedAt"`
 	Tasks              []BotGoalTask     `json:"tasks"`
@@ -60,13 +61,23 @@ type BotGoal struct {
 
 // UpsertGoalInput creates or updates the active goal in a room.
 type UpsertGoalInput struct {
-	Title              string   `json:"title"`
-	Objective          string   `json:"objective"`
-	AcceptanceCriteria []string `json:"acceptanceCriteria,omitempty"`
-	HasCriteria        bool     `json:"-"`
-	Status             string   `json:"status,omitempty"`
-	LeadBotID          string   `json:"leadBotId,omitempty"`
-	RequireApproval    bool     `json:"requireApproval,omitempty"`
+	Title               string   `json:"title"`
+	Objective           string   `json:"objective"`
+	AcceptanceCriteria  []string `json:"acceptanceCriteria,omitempty"`
+	HasCriteria         bool     `json:"-"`
+	Status              string   `json:"status,omitempty"`
+	LeadBotID           string   `json:"leadBotId,omitempty"`
+	RequireApproval     bool     `json:"requireApproval,omitempty"`
+	SourceThreadID      string   `json:"sourceThreadId,omitempty"`
+	ClearSourceThreadID bool     `json:"-"`
+}
+
+func normalizeGoalSourceThreadID(roomThreadID, raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" || s == roomThreadID {
+		return ""
+	}
+	return s
 }
 
 // AddGoalTaskInput adds a DAG task node to a room's active goal.
@@ -149,8 +160,9 @@ func HasDependencyCycle(nodes []DepNode) bool {
 
 // GoalBoard manages shared room goals and task DAGs.
 type GoalBoard struct {
-	registry *Registry
-	onChange func(roomThreadID string)
+	registry       *Registry
+	onChange       func(roomThreadID string)
+	onStatusChange func(ctx context.Context, goal *BotGoal, prevStatus string)
 }
 
 // NewGoalBoard constructs a GoalBoard backed by registry.
@@ -161,6 +173,11 @@ func NewGoalBoard(reg *Registry) *GoalBoard {
 // SetOnChange sets the room-changed callback.
 func (g *GoalBoard) SetOnChange(fn func(roomThreadID string)) {
 	g.onChange = fn
+}
+
+// SetOnStatusChange sets the callback invoked after a goal's status is updated.
+func (g *GoalBoard) SetOnStatusChange(fn func(ctx context.Context, goal *BotGoal, prevStatus string)) {
+	g.onStatusChange = fn
 }
 
 func (g *GoalBoard) emit(roomThreadID string) {
@@ -202,13 +219,13 @@ func (g *GoalBoard) GetGoalByID(ctx context.Context, goalID string) (*BotGoal, e
 	}
 	var goal BotGoal
 	var critRaw, decRaw string
-	var leadID, appID sql.NullString
+	var leadID, appID, sourceThreadID sql.NullString
 	err = db.QueryRowContext(ctx, `
 		SELECT id, room_thread_id, title, objective, acceptance_criteria, decisions,
-		       status, lead_bot_id, approval_id, created_at, updated_at
+		       status, lead_bot_id, approval_id, source_thread_id, created_at, updated_at
 		FROM bot_goals WHERE id = ? LIMIT 1`, goalID).Scan(
 		&goal.ID, &goal.RoomThreadID, &goal.Title, &goal.Objective, &critRaw, &decRaw,
-		&goal.Status, &leadID, &appID, &goal.CreatedAt, &goal.UpdatedAt,
+		&goal.Status, &leadID, &appID, &sourceThreadID, &goal.CreatedAt, &goal.UpdatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -226,6 +243,11 @@ func (g *GoalBoard) GetGoalByID(ctx context.Context, goalID string) (*BotGoal, e
 	if appID.Valid && appID.String != "" {
 		v := appID.String
 		goal.ApprovalID = &v
+	}
+	if sourceThreadID.Valid {
+		if s := normalizeGoalSourceThreadID(goal.RoomThreadID, sourceThreadID.String); s != "" {
+			goal.SourceThreadID = &s
+		}
 	}
 	goal.AcceptanceCriteria = []string{}
 	_ = json.Unmarshal([]byte(critRaw), &goal.AcceptanceCriteria)
@@ -387,6 +409,11 @@ func (g *GoalBoard) UpsertGoal(ctx context.Context, roomThreadID string, in Upse
 		leadBotID = leadCol.String
 	}
 	now := nowISO()
+	src := normalizeGoalSourceThreadID(roomThreadID, in.SourceThreadID)
+	var srcPtr *string
+	if src != "" {
+		srcPtr = &src
+	}
 
 	existing, _ := g.GetActiveGoal(ctx, roomThreadID)
 	if existing != nil && existing.Status != "done" && existing.Status != "cancelled" {
@@ -398,15 +425,25 @@ func (g *GoalBoard) UpsertGoal(ctx context.Context, roomThreadID string, in Upse
 		if reqStatus != "" {
 			useStatus = reqStatus
 		}
+		useSource := existing.SourceThreadID
+		if in.ClearSourceThreadID {
+			useSource = nil
+		} else if srcPtr != nil {
+			useSource = srcPtr
+		}
 		critBytes, _ := json.Marshal(useCrit)
 		_, err = db.ExecContext(ctx, `
-			UPDATE bot_goals SET title = ?, objective = ?, acceptance_criteria = ?, status = ?, lead_bot_id = ?, updated_at = ?
-			WHERE id = ?`, title, objective, string(critBytes), useStatus, leadBotID, now, existing.ID)
+			UPDATE bot_goals SET title = ?, objective = ?, acceptance_criteria = ?, status = ?, lead_bot_id = ?, source_thread_id = ?, updated_at = ?
+			WHERE id = ?`, title, objective, string(critBytes), useStatus, leadBotID, nullStrPtr(useSource), now, existing.ID)
 		if err != nil {
 			return nil, err
 		}
 		g.emit(roomThreadID)
-		return g.GetGoalByID(ctx, existing.ID)
+		updated, err := g.GetGoalByID(ctx, existing.ID)
+		if err == nil && updated != nil && g.onStatusChange != nil && updated.Status != existing.Status {
+			g.onStatusChange(ctx, updated, existing.Status)
+		}
+		return updated, err
 	}
 
 	id := "goal_" + shortID()
@@ -414,9 +451,9 @@ func (g *GoalBoard) UpsertGoal(ctx context.Context, roomThreadID string, in Upse
 	_, err = db.ExecContext(ctx, `
 		INSERT INTO bot_goals (
 			id, room_thread_id, title, objective, acceptance_criteria, decisions,
-			status, lead_bot_id, approval_id, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, '[]', ?, ?, NULL, ?, ?)`,
-		id, roomThreadID, title, objective, string(critBytes), status, leadBotID, now, now,
+			status, lead_bot_id, approval_id, source_thread_id, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, '[]', ?, ?, NULL, ?, ?, ?)`,
+		id, roomThreadID, title, objective, string(critBytes), status, leadBotID, nullStrPtr(srcPtr), now, now,
 	)
 	if err != nil {
 		return nil, err
@@ -424,6 +461,29 @@ func (g *GoalBoard) UpsertGoal(ctx context.Context, roomThreadID string, in Upse
 	_, _ = db.ExecContext(ctx, `UPDATE bot_rooms SET active_goal_id = ?, updated_at = ? WHERE thread_id = ?`, id, now, roomThreadID)
 	g.emit(roomThreadID)
 	return g.GetGoalByID(ctx, id)
+}
+
+// SetGoalSourceThread backfills source_thread_id on the room's active goal when
+// it has not recorded an external caller thread yet.
+func (g *GoalBoard) SetGoalSourceThread(ctx context.Context, roomThreadID, sourceThreadID string) (*BotGoal, error) {
+	db, err := g.registry.db(ctx)
+	if err != nil {
+		return nil, err
+	}
+	goal, err := g.GetActiveGoal(ctx, roomThreadID)
+	if err != nil || goal == nil {
+		return goal, err
+	}
+	src := normalizeGoalSourceThreadID(roomThreadID, sourceThreadID)
+	if src == "" || (goal.SourceThreadID != nil && *goal.SourceThreadID != "") {
+		return goal, nil
+	}
+	now := nowISO()
+	if _, err := db.ExecContext(ctx, `UPDATE bot_goals SET source_thread_id = ?, updated_at = ? WHERE id = ?`, src, now, goal.ID); err != nil {
+		return nil, err
+	}
+	g.emit(roomThreadID)
+	return g.GetGoalByID(ctx, goal.ID)
 }
 
 // SetGoalStatus updates the room's active goal status.
@@ -442,13 +502,18 @@ func (g *GoalBoard) SetGoalStatus(ctx context.Context, roomThreadID, status stri
 	if goal == nil {
 		return nil, berr(404, "No active goal in this room")
 	}
+	prevStatus := goal.Status
 	now := nowISO()
 	_, err = db.ExecContext(ctx, `UPDATE bot_goals SET status = ?, updated_at = ? WHERE id = ?`, status, now, goal.ID)
 	if err != nil {
 		return nil, err
 	}
 	g.emit(roomThreadID)
-	return g.GetGoalByID(ctx, goal.ID)
+	updated, err := g.GetGoalByID(ctx, goal.ID)
+	if err == nil && updated != nil && g.onStatusChange != nil && (updated.Status == "done" || updated.Status != prevStatus) {
+		g.onStatusChange(ctx, updated, prevStatus)
+	}
+	return updated, err
 }
 
 // AddDecision appends a decision record to the active goal.

@@ -1751,4 +1751,9 @@ func (m *migrator) createTables() {
 		m.must(`ALTER TABLE bots ADD COLUMN sort_order INTEGER`)
 	})
 	// column already exists
+	// Migration: external caller thread that initiated a room goal (for terminal report-back)
+	m.try(func() {
+		m.must(`ALTER TABLE bot_goals ADD COLUMN source_thread_id TEXT`)
+	})
+	// column already exists
 }

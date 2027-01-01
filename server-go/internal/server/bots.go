@@ -1502,6 +1502,33 @@ func (h *serverBotHost) NotifyRoomReply(ctx context.Context, roomThreadID, messa
 	h.s.replyNotify(roomThreadID, messageID, "")
 }
 
+func (h *serverBotHost) NotifyGoalCaller(ctx context.Context, in bots.GoalCallerNoticeInput) error {
+	if strings.TrimSpace(in.ThreadID) == "" || strings.TrimSpace(in.Text) == "" {
+		return nil
+	}
+	a := h.s.ensurePersonalAgentForBots()
+	if a == nil {
+		return fmt.Errorf("personal agent unavailable")
+	}
+	meta := jsonx.NewObject()
+	meta.Set("type", "message")
+	meta.Set("kind", "room_goal")
+	meta.Set("status", in.Phase)
+	meta.Set("roomThreadId", in.RoomThreadID)
+	meta.Set("goalId", in.GoalID)
+	meta.Set("title", in.GoalTitle)
+	push := jsonx.NewObject()
+	push.Set("title", "Alma")
+	push.Set("body", personal.Clip(in.Text, 140))
+	return a.EnqueueNotice(ctx, personal.EnqueueNoticeInput{
+		ThreadID: in.ThreadID,
+		NoticeID: in.NoticeKey,
+		Text:     in.Text,
+		Meta:     meta,
+		Push:     push,
+	})
+}
+
 func (h *serverBotHost) RepeatOf(ctx context.Context, threadID, messageID string) string {
 	path, ok := h.s.personalActivePath(ctx, threadID)
 	if !ok {

@@ -170,6 +170,39 @@ func strSliceField(m map[string]any, key string) []string {
 	return out
 }
 
+func (d *RoutesDeps) resolveGoalSourceThreadID(r *http.Request, roomID string, body map[string]any) (src string, clear bool) {
+	isInRoom := func(th string) bool {
+		if th == "" || th == roomID {
+			return true
+		}
+		if d.Orchestrator != nil {
+			if _, laneRoom := d.Orchestrator.LaneOf(th); laneRoom == roomID {
+				return true
+			}
+		}
+		return false
+	}
+	if raw, exists := body["sourceThreadId"]; exists {
+		if raw == nil {
+			return "", true
+		}
+		s := strings.TrimSpace(strField(body, "sourceThreadId"))
+		if isInRoom(s) {
+			return "", false
+		}
+		return s, false
+	}
+	_, tokID := d.readTurnAuth(r, body)
+	if tokID != nil && tokID.RoomThreadID == roomID {
+		return "", false
+	}
+	hdr := strings.TrimSpace(r.Header.Get("X-Alma-Thread-Id"))
+	if isInRoom(hdr) {
+		return "", false
+	}
+	return hdr, false
+}
+
 // Register mounts every /api/bots*, /api/groups/{bots,targets}, and /api/rooms* route.
 func Register(reg *router.Registry, deps RoutesDeps) {
 	o := deps.Orchestrator
@@ -979,17 +1012,21 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 
 	reg.Handle("PUT", "/api/rooms/:threadId/goal", Group, true, func(w http.ResponseWriter, r *http.Request, body []byte, _ bool) error {
 		m := parseMap(body)
+		tid := router.Param(r, "threadId")
 		_, hasCrit := m["acceptanceCriteria"]
+		src, clearSrc := deps.resolveGoalSourceThreadID(r, tid, m)
 		in := UpsertGoalInput{
-			Title:              strField(m, "title"),
-			Objective:          strField(m, "objective"),
-			AcceptanceCriteria: strSliceField(m, "acceptanceCriteria"),
-			HasCriteria:        hasCrit,
-			Status:             strField(m, "status"),
-			LeadBotID:          strField(m, "leadBotId"),
-			RequireApproval:    m["requireApproval"] == true,
+			Title:               strField(m, "title"),
+			Objective:           strField(m, "objective"),
+			AcceptanceCriteria:  strSliceField(m, "acceptanceCriteria"),
+			HasCriteria:         hasCrit,
+			Status:              strField(m, "status"),
+			LeadBotID:           strField(m, "leadBotId"),
+			RequireApproval:     m["requireApproval"] == true,
+			SourceThreadID:      src,
+			ClearSourceThreadID: clearSrc,
 		}
-		goal, err := o.Goals.UpsertGoal(r.Context(), router.Param(r, "threadId"), in)
+		goal, err := o.Goals.UpsertGoal(r.Context(), tid, in)
 		if err != nil {
 			return writeErr(w, r, err)
 		}
@@ -997,8 +1034,11 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 		return nil
 	})
 
-	reg.Handle("POST", "/api/rooms/:threadId/goal/start", Group, true, func(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-		goal, dispatched, err := o.ApproveAndStartGoal(r.Context(), router.Param(r, "threadId"))
+	reg.Handle("POST", "/api/rooms/:threadId/goal/start", Group, true, func(w http.ResponseWriter, r *http.Request, body []byte, _ bool) error {
+		m := parseMap(body)
+		tid := router.Param(r, "threadId")
+		src, _ := deps.resolveGoalSourceThreadID(r, tid, m)
+		goal, dispatched, err := o.ApproveAndStartGoal(r.Context(), tid, src)
 		if err != nil {
 			return writeErr(w, r, err)
 		}
@@ -1065,8 +1105,12 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 		if err != nil {
 			return writeErr(w, r, err)
 		}
-		if strField(m, "status") == "done" {
-			o.DispatchReadyGoalTasks(r.Context(), tid)
+		st := strField(m, "status")
+		if st == "done" {
+			dispatched := o.DispatchReadyGoalTasks(r.Context(), tid)
+			o.evaluateGoalProgress(r.Context(), tid, dispatched)
+		} else if st == "failed" {
+			o.evaluateGoalProgress(r.Context(), tid, nil)
 		}
 		httpx.JSON(w, r, http.StatusOK, task)
 		return nil

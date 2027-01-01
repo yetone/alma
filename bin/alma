@@ -11242,6 +11242,15 @@ Without --squad: the squad of the project this folder is in.`;
                 console.error('Usage: alma room goal <set|start|review|done|cancel> [roomId] ...');
                 process.exit(1);
             }
+            const explicitSource = flag('--source-thread');
+            const callerThreadId =
+                explicitSource !== undefined
+                    ? explicitSource && explicitSource !== roomId
+                        ? explicitSource
+                        : undefined
+                    : process.env.ALMA_THREAD_ID && process.env.ALMA_THREAD_ID !== roomId && process.env.ALMA_ROOM_ID !== roomId
+                      ? process.env.ALMA_THREAD_ID
+                      : undefined;
             if (action === 'set') {
                 const title = flag('--title') || '';
                 const objective = flag('--objective') || rest.join(' ').trim();
@@ -11260,12 +11269,17 @@ Without --squad: the squad of the project this folder is in.`;
                     objective,
                     acceptanceCriteria,
                     requireApproval,
+                    ...(callerThreadId ? { sourceThreadId: callerThreadId } : {}),
                 });
                 console.log(`Goal "${g.title}" (${g.id}) set [${g.status}].`);
                 return;
             }
             if (action === 'start') {
-                const out = await api('POST', `/api/rooms/${encodeURIComponent(roomId)}/goal/start`, {});
+                const out = await api(
+                    'POST',
+                    `/api/rooms/${encodeURIComponent(roomId)}/goal/start`,
+                    callerThreadId ? { sourceThreadId: callerThreadId } : {}
+                );
                 console.log(`Goal "${out.goal.title}" is now executing.`);
                 return;
             }

@@ -124,6 +124,15 @@ func EnsureTables(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 	}
+	var hasGoalSrc int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('bot_goals') WHERE name = 'source_thread_id'`).Scan(&hasGoalSrc); err != nil {
+		return err
+	}
+	if hasGoalSrc == 0 {
+		if _, err := db.ExecContext(ctx, `ALTER TABLE bot_goals ADD COLUMN source_thread_id TEXT`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			return err
+		}
+	}
 	// A group chat has no lead. Group rooms made by 0.4.2855 got one anyway.
 	for _, q := range []string{
 		`UPDATE bot_room_members SET role = 'member' WHERE role = 'lead' AND room_thread_id IN (SELECT thread_id FROM bot_rooms WHERE mode = 'group')`,

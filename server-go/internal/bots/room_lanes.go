@@ -473,7 +473,6 @@ func (o *Orchestrator) syncRoomGenerating(roomID string) {
 		return
 	}
 	st.genMu.Lock()
-	defer st.genMu.Unlock()
 	o.mu.Lock()
 	active := st.activeLocked()
 	lead := ""
@@ -482,6 +481,7 @@ func (o *Orchestrator) syncRoomGenerating(roomID string) {
 	}
 	if active == st.generating && (!active || lead == "" || lead == st.genLead) {
 		o.mu.Unlock()
+		st.genMu.Unlock()
 		return
 	}
 	posted := st.genPosted
@@ -500,29 +500,32 @@ func (o *Orchestrator) syncRoomGenerating(roomID string) {
 	o.mu.Unlock()
 
 	host := o.getHost()
-	if host == nil {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	data := map[string]any{"id": roomID, "isGenerating": active}
-	switch {
-	case active && lead != "":
-		if b, _ := o.Registry.GetBot(ctx, lead); b != nil {
-			a := o.Registry.AuthorOf(b)
-			author := map[string]any{"botId": a.BotID, "slug": a.Slug, "name": a.Name}
-			if a.Avatar != nil {
-				author["avatar"] = *a.Avatar
+	if host != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		data := map[string]any{"id": roomID, "isGenerating": active}
+		switch {
+		case active && lead != "":
+			if b, _ := o.Registry.GetBot(ctx, lead); b != nil {
+				a := o.Registry.AuthorOf(b)
+				author := map[string]any{"botId": a.BotID, "slug": a.Slug, "name": a.Name}
+				if a.Avatar != nil {
+					author["avatar"] = *a.Avatar
+				}
+				if a.Color != "" {
+					author["color"] = a.Color
+				}
+				data["botAuthor"] = author
 			}
-			if a.Color != "" {
-				author["color"] = a.Color
-			}
-			data["botAuthor"] = author
+		case !active && !posted:
+			data["reason"] = "reset"
 		}
-	case !active && !posted:
-		data["reason"] = "reset"
+		host.Broadcast(ctx, "thread_generating", data)
+		cancel()
 	}
-	host.Broadcast(ctx, "thread_generating", data)
+	st.genMu.Unlock()
+	if !active {
+		o.onRoomIdleForGoal(roomID)
+	}
 }
 
 // GeneratingRooms is the rooms whose members are at work, as the clients
@@ -637,17 +640,20 @@ func (o *Orchestrator) roomRuntime(roomID string) BotRoomRuntime {
 // ── Wake ────────────────────────────────────────────────────────────────
 
 // wakeRoomBots wakes every enabled member but exceptBotID (only those in
-// only, when it is non-nil).
-func (o *Orchestrator) wakeRoomBots(ctx context.Context, room *BotRoomSummary, exceptBotID string, only []string) {
+// only, when it is non-nil) and returns how many members were woken.
+func (o *Orchestrator) wakeRoomBots(ctx context.Context, room *BotRoomSummary, exceptBotID string, only []string) int {
 	if room == nil || room.Paused {
-		return
+		return 0
 	}
+	woke := 0
 	for _, b := range o.memberProfiles(ctx, room) {
 		if b.ID == exceptBotID || (only != nil && !slices.Contains(only, b.ID)) {
 			continue
 		}
 		o.wakeRunner(room.ThreadID, b.ID)
+		woke++
 	}
+	return woke
 }
 
 // wakeRunner debounces a wake: the first one starts a short timer and the

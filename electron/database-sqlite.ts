@@ -2346,6 +2346,10 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE bots ADD COLUMN sort_order INTEGER');
         } catch {} // column already exists
+        // Migration: external caller thread that initiated a room goal (for terminal report-back)
+        try {
+            this.sqlite.exec('ALTER TABLE bot_goals ADD COLUMN source_thread_id TEXT');
+        } catch {} // column already exists
     }
 
     private migrateProvidersTableRemoveTypeConstraint(): void {

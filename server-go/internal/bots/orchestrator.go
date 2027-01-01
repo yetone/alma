@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"log"
 	"math"
 	"slices"
@@ -128,6 +129,18 @@ type DispatchedRunInfo struct {
 	Raw      any
 }
 
+// GoalCallerNoticeInput describes a terminal or stalled-goal notice delivered
+// back to the external thread that initiated a Bot Room Goal.
+type GoalCallerNoticeInput struct {
+	ThreadID     string
+	RoomThreadID string
+	GoalID       string
+	GoalTitle    string
+	Phase        string // "done" | "failed" | "review"
+	NoticeKey    string // deterministic [A-Za-z0-9_-]{8,64}
+	Text         string
+}
+
 // RoomHost decouples Orchestrator from server-go's concrete server/threads types.
 type RoomHost interface {
 	CreateRoomThread(ctx context.Context, title, model, workspaceID string) (string, error)
@@ -157,6 +170,9 @@ type RoomHost interface {
 	ThreadMessageCount(ctx context.Context, threadID string) int
 	// NotifyRoomReply tells the owner's devices a bot replied in a room.
 	NotifyRoomReply(ctx context.Context, roomThreadID, messageID string)
+	// NotifyGoalCaller reliably delivers a terminal/stalled room goal notice
+	// back to an external caller thread (queued when busy).
+	NotifyGoalCaller(ctx context.Context, in GoalCallerNoticeInput) error
 }
 
 type floorState struct {
@@ -207,19 +223,29 @@ type Orchestrator struct {
 	bigSem     roomSem
 	triageSem  roomSem
 	pacer      *adaptivePacer
+
+	goalNotified map[string]bool   // goalID:phase -> already sent to external caller
+	reviewWatch  map[string]string // roomThreadID -> goalID awaiting review wrap-up
 }
 
 // NewOrchestrator constructs an Orchestrator with its own GoalBoard and TurnTokenStore.
 func NewOrchestrator(reg *Registry) *Orchestrator {
 	o := &Orchestrator{
-		Registry: reg,
-		Goals:    NewGoalBoard(reg),
-		Tokens:   NewTurnTokenStore(),
-		floors:   make(map[string]*floorState),
+		Registry:     reg,
+		Goals:        NewGoalBoard(reg),
+		Tokens:       NewTurnTokenStore(),
+		floors:       make(map[string]*floorState),
+		goalNotified: make(map[string]bool),
+		reviewWatch:  make(map[string]string),
 	}
 	o.laneInitLocked()
 	o.Goals.SetOnChange(func(roomThreadID string) {
 		o.emitRoomChanged(context.Background(), roomThreadID)
+	})
+	o.Goals.SetOnStatusChange(func(ctx context.Context, goal *BotGoal, _ string) {
+		if goal != nil && goal.Status == "done" {
+			o.notifyGoalCaller(ctx, goal, "done")
+		}
 	})
 	if reg != nil {
 		reg.AddOnChange(func() {
@@ -1363,12 +1389,24 @@ func (o *Orchestrator) roomError(ctx context.Context, host RoomHost, threadID, e
 // ── Goal Execution Automation ───────────────────────────────────────────
 
 // ApproveAndStartGoal moves the active goal to executing and dispatches ready tasks.
-func (o *Orchestrator) ApproveAndStartGoal(ctx context.Context, roomThreadID string) (*BotGoal, []DispatchedRunInfo, error) {
+// An optional external sourceThreadID backfills the goal's caller thread if it was
+// not recorded when the goal was created.
+func (o *Orchestrator) ApproveAndStartGoal(ctx context.Context, roomThreadID string, sourceThreadID ...string) (*BotGoal, []DispatchedRunInfo, error) {
+	if len(sourceThreadID) > 0 {
+		if src := o.externalGoalCallerID(roomThreadID, sourceThreadID[0]); src != "" {
+			if _, err := o.Goals.SetGoalSourceThread(ctx, roomThreadID, src); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
 	goal, err := o.Goals.SetGoalStatus(ctx, roomThreadID, "executing")
 	if err != nil {
 		return nil, nil, err
 	}
 	dispatched := o.DispatchReadyGoalTasks(ctx, roomThreadID)
+	if len(dispatched) == 0 {
+		o.evaluateGoalProgress(ctx, roomThreadID, dispatched)
+	}
 	fresh, _ := o.Goals.GetGoalByID(ctx, goal.ID)
 	if fresh != nil {
 		goal = fresh
@@ -1519,31 +1557,277 @@ func (o *Orchestrator) OnBackgroundRunFinished(ctx context.Context, roomThreadID
 
 	// Cascade newly unblocked tasks.
 	dispatched := o.DispatchReadyGoalTasks(ctx, roomThreadID)
+	o.evaluateGoalProgress(ctx, roomThreadID, dispatched)
+}
 
-	// Check if all tasks finished → move goal to review & wake lead/reviewer,
-	// or wake room bots when remaining todo tasks are blocked on a failed dependency.
+func (o *Orchestrator) evaluateGoalProgress(ctx context.Context, roomThreadID string, dispatched []DispatchedRunInfo) {
 	goal, _ := o.Goals.GetActiveGoal(ctx, roomThreadID)
-	if goal != nil && goal.Status == "executing" && len(goal.Tasks) > 0 {
-		hasActive := false
-		hasTodo := false
-		for _, t := range goal.Tasks {
-			switch t.Status {
-			case "running", "waiting_approval":
-				hasActive = true
-			case "todo":
-				hasTodo = true
+	if goal == nil || goal.Status != "executing" || len(goal.Tasks) == 0 {
+		return
+	}
+	hasActive := false
+	hasTodo := false
+	hasFailed := false
+	for _, t := range goal.Tasks {
+		switch t.Status {
+		case "running", "waiting_approval":
+			hasActive = true
+		case "todo":
+			hasTodo = true
+		case "failed":
+			hasFailed = true
+		}
+	}
+	if hasActive || len(dispatched) > 0 {
+		return
+	}
+	if !hasTodo {
+		if updated, err := o.Goals.SetGoalStatus(ctx, roomThreadID, "review"); err == nil && updated != nil {
+			goal = updated
+		}
+	}
+	room, _ := o.GetRoom(ctx, roomThreadID)
+	if hasFailed {
+		o.notifyGoalCaller(ctx, goal, "failed")
+		if room != nil && !room.Paused {
+			o.wakeRoomBots(ctx, room, "", nil)
+		}
+		return
+	}
+	if goal.Status == "review" {
+		hasExt := goal.SourceThreadID != nil && o.externalGoalCallerID(roomThreadID, *goal.SourceThreadID) != ""
+		if hasExt {
+			o.mu.Lock()
+			if o.reviewWatch == nil {
+				o.reviewWatch = make(map[string]string)
+			}
+			o.reviewWatch[roomThreadID] = goal.ID
+			o.mu.Unlock()
+		}
+		woke := 0
+		if room != nil && !room.Paused {
+			woke = o.wakeRoomBots(ctx, room, "", nil)
+		}
+		if hasExt && woke == 0 {
+			o.mu.Lock()
+			st := o.rooms[roomThreadID]
+			idle := st == nil || !st.activeLocked()
+			if idle {
+				delete(o.reviewWatch, roomThreadID)
+			}
+			o.mu.Unlock()
+			if idle {
+				o.notifyGoalCaller(ctx, goal, "review")
 			}
 		}
-		if !hasActive && len(dispatched) == 0 {
-			if !hasTodo {
-				_, _ = o.Goals.SetGoalStatus(ctx, roomThreadID, "review")
-			}
-			room, _ := o.GetRoom(ctx, roomThreadID)
-			if room != nil && !room.Paused {
-				o.wakeRoomBots(ctx, room, "", nil)
+		return
+	}
+	if room != nil && !room.Paused {
+		o.wakeRoomBots(ctx, room, "", nil)
+	}
+}
+
+func (o *Orchestrator) onRoomIdleForGoal(roomID string) {
+	o.mu.Lock()
+	goalID := o.reviewWatch[roomID]
+	if goalID == "" {
+		o.mu.Unlock()
+		return
+	}
+	if st := o.rooms[roomID]; st != nil && st.activeLocked() {
+		o.mu.Unlock()
+		return
+	}
+	delete(o.reviewWatch, roomID)
+	o.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	goal, err := o.Goals.GetGoalByID(ctx, goalID)
+	if err != nil || goal == nil || goal.Status != "review" {
+		return
+	}
+	for _, t := range goal.Tasks {
+		switch t.Status {
+		case "running", "waiting_approval", "todo", "failed":
+			return
+		}
+	}
+	o.notifyGoalCaller(ctx, goal, "review")
+}
+
+func (o *Orchestrator) externalGoalCallerID(roomThreadID, raw string) string {
+	src := normalizeGoalSourceThreadID(roomThreadID, raw)
+	if src == "" {
+		return ""
+	}
+	if _, laneRoom := o.LaneOf(src); laneRoom == roomThreadID {
+		return ""
+	}
+	return src
+}
+
+func (o *Orchestrator) notifyGoalCaller(ctx context.Context, goal *BotGoal, phase string) {
+	if goal == nil || goal.SourceThreadID == nil {
+		return
+	}
+	src := o.externalGoalCallerID(goal.RoomThreadID, *goal.SourceThreadID)
+	if src == "" {
+		return
+	}
+	host := o.getHost()
+	if host == nil {
+		return
+	}
+	dedupKey := goal.ID + ":" + phase
+	o.mu.Lock()
+	if o.goalNotified == nil {
+		o.goalNotified = make(map[string]bool)
+	}
+	if o.goalNotified[dedupKey] {
+		o.mu.Unlock()
+		return
+	}
+	if phase == "review" && (o.goalNotified[goal.ID+":done"] || o.goalNotified[goal.ID+":failed"]) {
+		o.mu.Unlock()
+		return
+	}
+	if phase == "done" {
+		delete(o.reviewWatch, goal.RoomThreadID)
+	}
+	o.goalNotified[dedupKey] = true
+	o.mu.Unlock()
+
+	in := GoalCallerNoticeInput{
+		ThreadID:     src,
+		RoomThreadID: goal.RoomThreadID,
+		GoalID:       goal.ID,
+		GoalTitle:    goal.Title,
+		Phase:        phase,
+		NoticeKey:    goalCallerNoticeKey(goal.ID, phase),
+		Text:         o.formatGoalCallerNotice(ctx, goal, phase),
+	}
+	if err := host.NotifyGoalCaller(ctx, in); err != nil {
+		o.mu.Lock()
+		delete(o.goalNotified, dedupKey)
+		o.mu.Unlock()
+		log.Printf("[Room] failed to notify caller thread %s for goal %s (%s): %v", src, goal.ID, phase, err)
+	}
+}
+
+func sanitizeNoticeKeyPart(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' {
+			b.WriteByte(c)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	return b.String()
+}
+
+// goalCallerNoticeKey returns a deterministic [A-Za-z0-9_-]{8,64} idempotency key.
+func goalCallerNoticeKey(goalID, phase string) string {
+	cleanID := sanitizeNoticeKeyPart(goalID)
+	cleanPhase := sanitizeNoticeKeyPart(phase)
+	if cleanPhase == "" {
+		cleanPhase = "update"
+	}
+	key := "rgoal_" + cleanID + "_" + cleanPhase
+	if len(key) > 64 {
+		h := fnv.New32a()
+		_, _ = h.Write([]byte(goalID + ":" + phase))
+		suffix := fmt.Sprintf("_%08x_%s", h.Sum32(), cleanPhase)
+		maxID := 64 - len("rgoal_") - len(suffix)
+		if maxID < 0 {
+			maxID = 0
+		}
+		if len(cleanID) > maxID {
+			cleanID = cleanID[:maxID]
+		}
+		key = "rgoal_" + cleanID + suffix
+		if len(key) > 64 {
+			key = key[:64]
+		}
+	}
+	return key
+}
+
+func clipRunes(s string, max int) string {
+	r := []rune(strings.TrimSpace(s))
+	if len(r) <= max {
+		return string(r)
+	}
+	return string(r[:max]) + "…"
+}
+
+func (o *Orchestrator) formatGoalCallerNotice(ctx context.Context, goal *BotGoal, phase string) string {
+	roomLabel := goal.RoomThreadID
+	if room, err := o.GetRoom(ctx, goal.RoomThreadID); err == nil && room != nil && strings.TrimSpace(room.Title) != "" {
+		roomLabel = room.Title
+	}
+	botsByID := map[string]BotProfile{}
+	if o.Registry != nil {
+		if allBots, err := o.Registry.ListBots(ctx, true); err == nil {
+			for _, b := range allBots {
+				botsByID[b.ID] = b
 			}
 		}
 	}
+	var heading string
+	switch phase {
+	case "done":
+		heading = fmt.Sprintf("**Room Goal Completed:** %s (in %s)", goal.Title, roomLabel)
+	case "failed":
+		heading = fmt.Sprintf("**Room Goal Stalled (Failed):** %s (in %s)", goal.Title, roomLabel)
+	case "review":
+		heading = fmt.Sprintf("**Room Goal Ready for Review:** %s (in %s)", goal.Title, roomLabel)
+	default:
+		heading = fmt.Sprintf("**Room Goal Update (%s):** %s (in %s)", phase, goal.Title, roomLabel)
+	}
+
+	lines := []string{heading}
+	if len(goal.Tasks) > 0 {
+		counts := map[string]int{}
+		for _, t := range goal.Tasks {
+			counts[t.Status]++
+		}
+		if phase == "done" || phase == "review" {
+			lines = append(lines, fmt.Sprintf("Tasks: %d/%d done.", counts["done"], len(goal.Tasks)))
+		} else {
+			var parts []string
+			for _, st := range []string{"done", "failed", "blocked", "todo", "review", "running", "waiting_approval"} {
+				if c := counts[st]; c > 0 {
+					parts = append(parts, fmt.Sprintf("%d %s", c, st))
+				}
+			}
+			lines = append(lines, fmt.Sprintf("Tasks (%d total): %s.", len(goal.Tasks), strings.Join(parts, ", ")))
+		}
+		lines = append(lines, "")
+		for _, t := range goal.Tasks {
+			owner := t.OwnerBotID
+			if b, ok := botsByID[t.OwnerBotID]; ok && b.Slug != "" {
+				owner = b.Slug
+			}
+			line := fmt.Sprintf("- [%s] %s (@%s)", t.Status, t.Title, owner)
+			if t.ResultSummary != nil && strings.TrimSpace(*t.ResultSummary) != "" {
+				line += " — " + clipRunes(*t.ResultSummary, 400)
+			}
+			if len(t.Artifacts) > 0 {
+				artParts := make([]string, 0, len(t.Artifacts))
+				for _, a := range t.Artifacts {
+					artParts = append(artParts, a.Label+": "+a.URI)
+				}
+				line += " (artifacts: " + strings.Join(artParts, ", ") + ")"
+			}
+			lines = append(lines, line)
+		}
+	}
+	lines = append(lines, "", fmt.Sprintf("@[Open room](alma://thread/%s)", goal.RoomThreadID))
+	return strings.Join(lines, "\n")
 }
 
 // ── Internals ───────────────────────────────────────────────────────────
