@@ -434,7 +434,7 @@ type agyRewind struct {
 // read once and then as it grows.
 type agyFullIndex struct {
 	scanned int64
-	ino     uint64
+	info    os.FileInfo
 	lines   map[string][2]int64
 	byStep  map[string][2]int64
 }
@@ -496,12 +496,11 @@ func readFullIndex(file string, f *os.File) (*agyFullIndex, error) {
 		return nil, err
 	}
 	sz := st.Size()
-	ino := fileIno(st)
 	agyParseMu.Lock()
 	defer agyParseMu.Unlock()
 	x := agyFullIndexes[file]
-	if x == nil || sz < x.scanned || (x.ino > 0 && ino > 0 && x.ino != ino) {
-		x = &agyFullIndex{ino: ino, lines: map[string][2]int64{}, byStep: map[string][2]int64{}}
+	if x == nil || sz < x.scanned || !os.SameFile(x.info, st) {
+		x = &agyFullIndex{info: st, lines: map[string][2]int64{}, byStep: map[string][2]int64{}}
 	}
 	end, err := completeLinesEnd(f, sz)
 	if err != nil {

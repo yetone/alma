@@ -433,6 +433,34 @@ func TestChatStreamCodexLeftEmitsSessionChanged(t *testing.T) {
 	g.want(`{"type":"session_changed","session_id":null}`)
 }
 
+func TestChatStreamCodexSameSizeReplacement(t *testing.T) {
+	home := t.TempDir()
+	sid := "0199a000-0000-7000-8000-000000000098"
+	file := filepath.Join(home, ".codex", "sessions", "2026", "12", "16", "rollout-2026-12-16T00-00-00-"+sid+".jsonl")
+	meta := `{"type":"session_meta","payload":{"id":"` + sid + `","cwd":"/w","originator":"codex-tui"}}`
+	row := `{"type":"turn_context","payload":{"model":"a","effort":"high"}}`
+	writeRows(t, file, meta, row)
+	writeRows(t, file+".tmp", meta, strings.Replace(row, `"a"`, `"b"`, 1))
+	at := time.Unix(1_780_000_000, 0)
+	for _, name := range []string{file, file + ".tmp"} {
+		if err := os.Chtimes(name, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	snap := jobj(t, `{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"codex","cwd":"/w","agent_session":{"agent":"codex","kind":"id","value":"`+sid+`"}}]}`)
+	g := newChatRig(t, home, nil, snap)
+	g.r.codex = herdrtranscript.NewCodexSessionFinder(herdrtranscript.CodexSessionFinderDeps{Home: home})
+	end := sizeOf(t, file)
+	c := g.open("w1:p1", end)
+	g.want(`{"type":"tick","end":` + end + `}`)
+	if err := os.Rename(file+".tmp", file); err != nil {
+		t.Fatal(err)
+	}
+	wantClose(t, c.Tick(), 1000, "transcript replaced")
+	g.want(`{"type":"session_changed","session_id":"` + sid + `"}`)
+}
+
 func TestChatStreamNodeSource(t *testing.T) {
 	src := readNodeSource(t, "index.ts")
 	for _, line := range []string{
