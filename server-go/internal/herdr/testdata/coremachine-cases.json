@@ -2574,6 +2574,80 @@
      }
     }
    ]
+  },
+  {
+   "name": "a remote codex --cloud leaves the local rollout to the only regular pane (#313)",
+   "steps": [
+    {
+     "clock": 1800000000000
+    },
+    {
+     "files": {
+      "/home/u/.codex/sessions/2027/01/15/rollout-local.jsonl": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"local\",\"cwd\":\"/proj\",\"timestamp\":\"2027-01-15T07:59:40.232Z\",\"originator\":\"codex-tui\"}}\n"
+     }
+    },
+    {
+     "look": [
+      "now 1800000000",
+      "home /home/u",
+      "P 501 46:44 /usr/bin/codex --cloud --env prod HC_TERMINAL_ID=cloud",
+      "P 502 00:21 /usr/bin/codex HC_TERMINAL_ID=regular",
+      "P 503 46:40 /usr/bin/codex explain --cloud HC_TERMINAL_ID=other",
+      "P 504 46:43 /usr/bin/codex app-server --managed-daemon HC_TERMINAL_ID=cloud",
+      "L p504",
+      "L n/home/u/.codex/sessions/2027/01/15/rollout-local.jsonl",
+      "F 1800000000 127 /home/u/.codex/sessions/2027/01/15/rollout-local.jsonl"
+     ]
+    },
+    {
+     "machine": "box"
+    },
+    {
+     "refresh": {}
+    },
+    {
+     "codexFind": {
+      "panes": [
+       {
+        "pane_id": "box/cloud",
+        "cwd": "/proj",
+        "agent": "codex",
+        "agent_status": "working"
+       },
+       {
+        "pane_id": "box/regular",
+        "cwd": "/proj",
+        "agent": "codex",
+        "agent_status": "working"
+       },
+       {
+        "pane_id": "box/other",
+        "cwd": "/proj",
+        "agent": "codex",
+        "agent_status": "working"
+       }
+      ]
+     }
+    },
+    {
+     "codexFind": {
+      "panes": [
+       {
+        "pane_id": "box/cloud",
+        "cwd": "/proj",
+        "agent": "codex",
+        "agent_status": "working"
+       },
+       {
+        "pane_id": "box/regular",
+        "cwd": "/proj",
+        "agent": "codex",
+        "agent_status": "working"
+       }
+      ]
+     }
+    }
+   ]
   }
  ]
 }

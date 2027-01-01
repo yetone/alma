@@ -48,6 +48,8 @@ export interface CodexProcess {
     rollout?: string;
     /** Started as `codex resume` without an ID (the picker or `--last`): its thread began before it. */
     resumed?: boolean;
+    /** A codex --cloud TUI starts its thread on Codex Cloud. */
+    cloud?: boolean;
     /** The CODEX_HOME its environment points at, when it sets one. */
     home?: string;
     /**
@@ -326,8 +328,18 @@ export class CodexSessionFinder {
         const leftClaimed: string[] = [];
         for (const l of this.left.values()) if (l.sessionId) leftClaimed.push(l.sessionId);
         const switched = this.switched(panes, mayRename, t, held, leftClaimed);
-        const waiting = panes.filter(p => p.agent === 'codex' && !p.agent_session?.value && p.cwd);
-        const ids = new Set(waiting.map(p => p.pane_id));
+        const unnamed = panes.filter(p => p.agent === 'codex' && !p.agent_session?.value && p.cwd);
+        const ids = new Set(unnamed.map(p => p.pane_id));
+        // A Cloud TUI writes no local rollout. Dropping only its process
+        // would leave a rival in the timing fallback.
+        const own = this.processesOf(ids, t);
+        const waiting = unnamed.filter(p => {
+            const proc = own.get(p.pane_id);
+            if (!proc?.cloud || proc.rollout) return true;
+            ids.delete(p.pane_id);
+            own.delete(p.pane_id);
+            return false;
+        });
         for (const id of this.firstSeen.keys()) if (!ids.has(id)) this.firstSeen.delete(id);
         for (const id of this.why.keys()) if (!ids.has(id)) this.why.delete(id);
         if (waiting.length === 0) return switched;
@@ -342,7 +354,6 @@ export class CodexSessionFinder {
         const shown = new Set(panes.map(p => p.agent_session?.value).filter((v): v is string => !!v));
         const claimed = new Set([...shown, ...held]);
         for (const l of this.left.values()) if (l.sessionId) claimed.add(l.sessionId);
-        const own = this.processesOf(ids, t);
         // A Codex started on the very thread the pane was just said to have
         // left, the leaving noted within moments of its start: the banner a
         // resumed Codex draws before its turns come back, taken for /new. A
@@ -899,6 +910,7 @@ export class CodexSessionFinder {
     /** The Codex process of each of these panes, the newest when there are several. */
     private processesOf(ids: Set<string>, t: number): Map<string, CodexProcess> {
         const out = new Map<string, CodexProcess>();
+        if (ids.size === 0) return out;
         for (const p of this.processList(t)) {
             if (p.daemon || p.external || !ids.has(p.paneId)) continue;
             // npm's codex is a node wrapper around the binary: the one with the rollout open wins.
@@ -1488,6 +1500,27 @@ function isRollout(file: string): boolean {
     return /\/sessions\/.*\/rollout-[^/]*\.jsonl$/.test(file);
 }
 
+const codexValueOptions = new Set([
+    '-C', '--cd', '-m', '--model', '-c', '--config', '-p', '--profile', '--env',
+    '--enable', '--disable', '-s', '--sandbox', '-a', '--ask-for-approval', '--add-dir', '-i', '--image',
+]);
+
+/** ps appends the prompt and environment, which may themselves mention --cloud. */
+function codexCloud(command: string): boolean {
+    if (!command.includes('--cloud')) return false;
+    const args = command.trim().split(/\s+/);
+    if (path.posix.basename(args[0]) === 'node' && args.length > 1) args.shift(); // npm wrapper
+    const exe = path.posix.basename(args[0]);
+    if (exe !== 'codex' && exe !== 'codex.js') return false;
+    for (let i = 1; i < args.length; i++) {
+        const arg = args[i];
+        if (arg === '--cloud') return true;
+        if (arg === '--' || !arg.startsWith('-')) return false;
+        if (codexValueOptions.has(arg)) i++;
+    }
+    return false;
+}
+
 /** The pane and resumed thread in a Codex command line followed by its environment. */
 export function parseCodexCommand(command: string): Omit<CodexProcess, 'started'> | null {
     // Codex 0.165+ runs every TUI's threads in one app-server daemon, which
@@ -1505,6 +1538,7 @@ export function parseCodexCommand(command: string): Omit<CodexProcess, 'started'
     if (!pane) return null;
     const home = /(?:^|\s)CODEX_HOME=(\S+)/.exec(command)?.[1];
     const withHome = (p: Omit<CodexProcess, 'started'>) => (home ? { ...p, home } : p);
+    if (codexCloud(command)) return withHome({ paneId: pane, cloud: true });
     const resume = /(?:^|\s)resume\s+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\s|$)/i.exec(command)?.[1];
     if (resume) return withHome({ paneId: pane, resume });
     return withHome(/(?:^|\s)resume(?:\s|$)/.test(command) ? { paneId: pane, resumed: true } : { paneId: pane });

@@ -158,7 +158,12 @@ func cmErr(err error) *jsonx.Object {
 func cmCodexPanes(v any) []herdrtranscript.CodexPane {
 	var out []herdrtranscript.CodexPane
 	for _, p := range asList(v) {
-		cp := herdrtranscript.CodexPane{PaneID: ccStr(ccGet(p, "pane_id")), Cwd: ccStr(ccGet(p, "cwd")), Agent: ccStr(ccGet(p, "agent"))}
+		cp := herdrtranscript.CodexPane{
+			PaneID: ccStr(ccGet(p, "pane_id")),
+			Cwd:    ccStr(ccGet(p, "cwd")),
+			Agent:  ccStr(ccGet(p, "agent")),
+			Status: ccStr(ccGet(p, "agent_status")),
+		}
 		if s, _ := ccGet(p, "agent_session").(*jsonx.Object); s != nil {
 			cp.Session = &herdrtranscript.CodexPaneSession{Agent: ccStr(s.Val("agent")), Value: ccStr(s.Val("value"))}
 		}

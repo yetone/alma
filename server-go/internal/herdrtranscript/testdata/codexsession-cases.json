@@ -530,6 +530,18 @@
      }
     ]
    ]
+  },
+  {
+   "name": "cloud option before the prompt",
+   "kind": "command",
+   "texts": [
+    " /usr/bin/codex -C /proj --cloud --env prod HC_TERMINAL_ID=c1 CODEX_HOME=/custom",
+    "node /usr/local/bin/codex --cloud HERDR_PANE_ID=c2",
+    "codex -- --cloud HC_TERMINAL_ID=t1",
+    "codex explain --cloud HC_TERMINAL_ID=t2",
+    "codex HC_TERMINAL_ID=t3 NOTE=using --cloud",
+    "codex --cloudy HC_TERMINAL_ID=t4"
+   ]
   }
  ]
 }

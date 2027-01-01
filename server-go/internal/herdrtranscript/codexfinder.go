@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -599,6 +600,18 @@ func (f *CodexSessionFinder) match(panes []CodexPane, mayRename func(string) boo
 			ids[p.PaneID] = true
 		}
 	}
+	// A Cloud TUI writes no local rollout. Remove it from both lists:
+	// dropping only its process would leave a rival in the timing fallback.
+	own := f.processesOf(ids, t)
+	waiting = slices.DeleteFunc(waiting, func(p CodexPane) bool {
+		proc, ok := own.get(p.PaneID)
+		if !ok || !proc.Cloud || proc.Rollout != "" {
+			return false
+		}
+		delete(ids, p.PaneID)
+		own.del(p.PaneID)
+		return true
+	})
 	f.firstSeen.keep(ids)
 	f.why.keep(ids)
 	if len(waiting) == 0 {
@@ -631,7 +644,6 @@ func (f *CodexSessionFinder) match(panes []CodexPane, mayRename func(string) boo
 	for id := range held {
 		claimed[id] = true
 	}
-	own := f.processesOf(ids, t)
 	f.forgetResumeBanner(own, shown, held, claimed)
 	registry := f.threadsAt(t)
 	registered := registrySet(registry)
@@ -1493,6 +1505,9 @@ func (f *CodexSessionFinder) processList(t float64) []CodexProcess {
 
 func (f *CodexSessionFinder) processesOf(ids map[string]bool, t float64) *omap[CodexProcess] {
 	out := newOmap[CodexProcess]()
+	if len(ids) == 0 {
+		return out
+	}
 	for _, p := range f.processList(t) {
 		if p.Daemon || p.External || !ids[p.PaneID] {
 			continue

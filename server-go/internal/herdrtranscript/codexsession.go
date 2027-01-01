@@ -35,6 +35,7 @@ type CodexProcess struct {
 	Resume   string
 	Rollout  string
 	Resumed  bool
+	Cloud    bool
 	Home     string
 	Daemon   bool
 	External bool
@@ -51,6 +52,9 @@ func (p CodexProcess) json(started bool) *jsonx.Object {
 	}
 	if p.Resumed {
 		o.Set("resumed", true)
+	}
+	if p.Cloud {
+		o.Set("cloud", true)
 	}
 	if p.Home != "" {
 		o.Set("home", p.Home)
@@ -654,6 +658,35 @@ var (
 	reResume   = lazyre.New(`(?:^|` + jsS + `)resume(?:` + jsS + `|$)`)
 )
 
+// codexCloud reads only the CLI options. ps flattens the prompt and the
+// environment onto the same line, and either can mention --cloud.
+func codexCloud(command string) bool {
+	if !strings.Contains(command, "--cloud") {
+		return false
+	}
+	args := strings.Fields(command)
+	if path.Base(args[0]) == "node" && len(args) > 1 {
+		args = args[1:] // npm wrapper
+	}
+	if exe := path.Base(args[0]); exe != "codex" && exe != "codex.js" {
+		return false
+	}
+	for i := 1; i < len(args); i++ {
+		switch args[i] {
+		case "--cloud":
+			return true
+		case "-C", "--cd", "-m", "--model", "-c", "--config", "-p", "--profile", "--env",
+			"--enable", "--disable", "-s", "--sandbox", "-a", "--ask-for-approval", "--add-dir", "-i", "--image":
+			i++
+		default:
+			if args[i] == "--" || !strings.HasPrefix(args[i], "-") {
+				return false
+			}
+		}
+	}
+	return false
+}
+
 // ParseCodexCommand is parseCodexCommand: the pane and resumed thread in a
 // Codex command line followed by its environment. Codex 0.165+'s
 // app-server daemon is no pane's Codex (ParseCodexDaemon).
@@ -666,11 +699,11 @@ func ParseCodexCommand(command string) (CodexProcess, bool) {
 	if !ok {
 		return CodexProcess{}, false
 	}
-	p := CodexProcess{PaneID: pane}
+	p := CodexProcess{PaneID: pane, Cloud: codexCloud(command)}
 	if h, ok := envValue(command, "CODEX_HOME="); ok {
 		p.Home = h
 	}
-	if !hasFoldResume(command) {
+	if p.Cloud || !hasFoldResume(command) {
 		return p, true
 	}
 	if r := reResumeID.FindStringSubmatch(command); r != nil {
