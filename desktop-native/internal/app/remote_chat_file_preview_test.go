@@ -343,6 +343,9 @@ func TestRemoteAlmaChatOpenFileLinkPreviewsInSidebar(t *testing.T) {
 				return
 			}
 			http.NotFound(w, r)
+		case "/api/fs/browse":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"path":"/Users/me","parent":null,"home":"/Users/me","entries":[]}`))
 		default:
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{}`))
@@ -421,6 +424,21 @@ func TestRemoteAlmaChatOpenFileLinkPreviewsInSidebar(t *testing.T) {
 	}
 	if localHits.Load() != 0 {
 		t.Fatalf("local server hit %d times for remote Alma chat", localHits.Load())
+	}
+
+	// 3b. With no workspace, a ~/ link resolves against the remote computer's home.
+	s.files.view = artFileView{}
+	s.open = false
+	remoteAbsPath.Store("")
+	k.tsOpenFileRef("~/Library/Application Support/alma/herdr/uploads/20261228-102739-8b3a4215.png")
+	artConvWait(t, "remote Alma chat tilde preview without workspace", func() bool {
+		pump()
+		tt.Frame()
+		pump()
+		return s.files.view.path == remotePreviewTestUpload && !s.files.view.loading && s.files.view.img != nil
+	})
+	if got, _ := remoteAbsPath.Load().(string); got != remotePreviewTestUpload {
+		t.Fatalf("remote alma tilde /api/files-abs-binary path = %q, want %q", got, remotePreviewTestUpload)
 	}
 
 	// 4. Right-click link menu targets the active remote Alma chat (rcFront), not local root.

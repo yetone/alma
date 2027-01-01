@@ -261,6 +261,47 @@ func (a *App) tsOpenFileRef(raw string) {
 		mxOpenDirOrReveal(abs)
 		return
 	}
+	// In a remote chat with no bound workspace, ~ still means that
+	// computer's home folder: ask its server (GET /api/fs/browse).
+	if a.artSide(s).remote && fileLinkHomeRel(fileLinkClean(raw)) {
+		_, wsPath, _ := a.tsEffectiveWS(s, false)
+		if rcInferHome(wsPath) == "" {
+			if c := s.cl(a); c != nil {
+				go func() {
+					ctx, cancel := context.WithTimeout(artCtx(a), 10*time.Second)
+					defer cancel()
+					fl, err := c.FsBrowse(ctx, "")
+					if err != nil || fl.Home == "" {
+						a.update(func() { a.showError(a.tsFileRefNotFound(name, nil)) })
+						return
+					}
+					p := strings.TrimSpace(fileLinkClean(raw))
+					if m := tsLineSuffix.FindStringIndex(p); m != nil {
+						p = p[:m[0]]
+					}
+					abs := fl.Home
+					if rest := strings.TrimLeft(p[1:], `/\`); rest != "" {
+						abs = rcJoin(fl.Home, rest)
+					}
+					target := tsResolveFileRef(abs, nil, "")
+					a.update(func() {
+						if target == "" || !c1ArtIsAbs(target) {
+							a.showError(a.tsFileRefNotFound(name, nil))
+							return
+						}
+						s := a.artS()
+						a.artOpenChatFile(target)
+						a.artSetExplorerCollapsed(s, true)
+						a.w5().res.foldOnOpen = s.files.pending
+						if line > 0 {
+							s.files.gotoPath, s.files.gotoLine = s.files.pending, line
+						}
+					})
+				}()
+				return
+			}
+		}
+	}
 	raw = fileLinkClean(a.tsHomePath(s, raw)) // ~/… is the chat computer's home folder, wherever the workspace is
 	if p := strings.TrimSpace(raw); artIsHTML(p) && c1ArtIsAbs(p) && a.c1ArtFilePath(p) == p && a.artOpenAbsHTML(p) {
 		return // a page outside the workspace renders, as its file card does
