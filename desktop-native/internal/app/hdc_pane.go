@@ -624,7 +624,7 @@ func (a *App) hdcRestartMenu(c *ui.Context, p *theme.Palette, anchor ui.Element,
 	if !shown {
 		return
 	}
-	busy := restart.Running()
+	busy := restart.Running() || a.hdcSt().sending(ps.key)
 	name := sel.Pane.AgentName()
 	ui.PopoverBase(c, anchor, &shown, func(panel ui.Element) {
 		panel.AttachTo(anchor, ui.AnchorBottomStart, ui.AnchorTopStart).Margin(4, 0, 0, 0)
