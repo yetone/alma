@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
@@ -225,11 +226,20 @@ func (a *App) nwWindowFor(id string) *App {
 func (a *App) nwOpenThread(id string) {
 	w := a.nwWindowFor(id)
 	open := func() {
-		w.menusShowWindow()
+		root := w.rcRoot()
+		root.menusShowWindow()
 		if w.ibxOpenUnread(w.rcHostID(), "alma:"+id) { // ibx_open.go: unread messages open in the inbox
 			return
 		}
 		w.navigate(id)
+		wantHost := a.rcHostID()
+		wantSel := wantHost
+		if wantSel == herdr.LocalHostID {
+			wantSel = ""
+		}
+		if root.rc.sel != wantSel || root.rc.pending != "" || (a.rcRemote() && (root.hdsOn() || root.cvRoute() == ibxRoute)) {
+			root.rcSelect(wantHost)
+		}
 		w.ntFollowThread(id) // nt_follow.go
 	}
 	if w == a {
