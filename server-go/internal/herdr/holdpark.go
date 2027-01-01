@@ -117,10 +117,11 @@ type ViewHold struct {
 	take func(cols, rows int) *TakenHold
 	park func(ScreenHold)
 
-	mu     sync.Mutex
-	hold   ScreenHold
-	before *TakenHold // nil: none
-	typing bool
+	mu        sync.Mutex
+	hold      ScreenHold
+	clipboard func(string)
+	before    *TakenHold // nil: none
+	typing    bool
 	// linger keeps a phone's hold a moment after its socket closed
 	// (Leave); nil: it lets go at once.
 	linger func(*Lingering)
@@ -157,6 +158,7 @@ func (v *ViewHold) Ask(cols, rows int, typing bool) bool {
 		v.hold, v.before = nil, nil
 		if taken := v.take(cols, rows); taken != nil {
 			v.hold = taken.Hold
+			v.setClipboard(v.clipboard)
 			if taken.HasBefore {
 				v.before = taken
 			}
@@ -170,6 +172,7 @@ func (v *ViewHold) Ask(cols, rows int, typing bool) bool {
 func (v *ViewHold) Release() {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	v.setClipboard(nil)
 	hold := v.hold
 	v.hold = nil
 	if hold == nil {
@@ -189,6 +192,7 @@ func (v *ViewHold) Release() {
 func (v *ViewHold) Leave() {
 	v.mu.Lock()
 	if v.typing && v.linger != nil && v.hold != nil && !v.hold.Ended() {
+		v.setClipboard(nil)
 		l := &Lingering{Hold: v.hold, Before: v.before}
 		v.hold, v.before, v.typing = nil, nil, false
 		v.mu.Unlock()
@@ -208,4 +212,12 @@ func giveBack(hold ScreenHold, before *TakenHold, park func(ScreenHold)) {
 		return
 	}
 	hold.Close()
+}
+
+// setClipboard runs with v.mu held.
+func (v *ViewHold) setClipboard(write func(string)) {
+	v.clipboard = write
+	if h, ok := v.hold.(*CoreHold); ok {
+		h.setClipboard(write)
+	}
 }

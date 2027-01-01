@@ -2,7 +2,17 @@
 
 package app
 
-import "syscall/js"
+import (
+	"strings"
+	"syscall/js"
+)
+
+func init() {
+	// Match MyGo's browser backend (internal/web/web.go).
+	if nav := js.Global().Get("navigator"); nav.Truthy() {
+		hdtMacWeb = strings.HasPrefix(nav.Get("platform").String(), "Mac")
+	}
+}
 
 // webBuild: the app runs in a browser tab served by alma-server (main_js.go).
 const webBuild = true

@@ -468,6 +468,32 @@ func TestE2EHdtScreenClipboard(t *testing.T) {
 	tt.Key(ui.Super, ui.KeyV)
 	tt.Command("paste")
 	pastedText("Command+V")
+
+	// Mac browser keys arrive with MyGo's app-shortcut modifiers.
+	oldWeb := hdtMacWeb
+	t.Cleanup(func() { hdtMacWeb = oldWeb })
+	hdtMacWeb, hdtCtrlCopies = true, true
+	selectWord()
+	reset()
+	tt.SetClipboard("")
+	tt.Key(ui.Ctrl, ui.KeyC)
+	quiet("web Command+C")
+	if got := tt.Clipboard(); got != "README" {
+		t.Errorf("web Command+C copied %q", got)
+	}
+	tt.Key(ui.Super, ui.KeyC)
+	p.until(t, "web Control+C with a selection", 5*time.Second, tt, func() bool { k, _ := sent(); return slices.Contains(k, "ctrl+c") })
+	reset()
+	tt.Key(ui.Ctrl, ui.KeyC)
+	tt.Key(ui.Ctrl, ui.KeyD)
+	quiet("web Command+C without a selection and Command+D")
+	tt.Key(ui.Super, ui.KeyD)
+	tt.Key(ui.Super, ui.KeyL)
+	tt.Key(ui.Ctrl, ui.KeyLeft)
+	p.until(t, "web control keys and Command+Left", 5*time.Second, tt, func() bool {
+		k, _ := sent()
+		return slices.Equal(k, []string{"ctrl+d", "ctrl+l", "ctrl+a"})
+	})
 }
 
 func TestE2EHdtRemote(t *testing.T) {
@@ -528,5 +554,89 @@ func TestE2EHdtDock(t *testing.T) {
 		shot(t, tt, "hdt-hardware-"+scheme)
 		tt.Key(0, ui.KeyEscape)
 		hdtSettle(p, tt, 400*time.Millisecond)
+	}
+}
+
+func TestE2EHdtOSC52(t *testing.T) {
+	tokens := make(chan float64, 8)
+	writes := make(chan map[string]any, 8)
+	done := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/ws/herdr/screen" {
+			_, _ = w.Write([]byte(`{"result":{}}`))
+			return
+		}
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.CloseNow()
+		ctx := r.Context()
+		_ = c.Write(ctx, websocket.MessageText, []byte(`{"type":"screen","seq":1,"read":{"text":"$ "}}`))
+		go func() {
+			for {
+				_, b, err := c.Read(ctx)
+				if err != nil {
+					return
+				}
+				var m map[string]any
+				if json.Unmarshal(b, &m) == nil && m["type"] == "clipboard" {
+					tokens <- m["focus"].(float64)
+				}
+			}
+		}()
+		for {
+			select {
+			case <-done:
+				return
+			case m := <-writes:
+				b, _ := json.Marshal(m)
+				if c.Write(ctx, websocket.MessageText, b) != nil {
+					return
+				}
+			}
+		}
+	}))
+	defer srv.Close()
+	defer close(done)
+	pane := &hdtPane{HostID: herdr.LocalHostID, ID: "hc:t1", Backend: &herdr.Backend{Base: srv.URL}}
+	a, p, tt := hdtE2E(t, 1014, 742, func(a *App, c *ui.Context, pal *theme.Palette) {
+		ui.Column(c).Grow(1).FillHeight().Children(func() { a.hdtScreen(c, pal, pane) })
+	})
+	tt.SetFocused(true)
+	p.until(t, "screen", 5*time.Second, tt, func() bool {
+		st := a.hdt().screens[pane.HostID+"|"+pane.ID]
+		return st != nil && st.feed.State().Arrived
+	})
+	tt.SetClipboard("before")
+	tt.ClickAt(100, 652)
+	token := func() float64 {
+		t.Helper()
+		p.until(t, "focus update", 5*time.Second, tt, func() bool { return len(tokens) > 0 })
+		return <-tokens
+	}
+	send := func(focus float64, text string) {
+		writes <- map[string]any{"type": "clipboard", "focus": focus, "text": text}
+	}
+	first := token()
+	tt.Key(0, ui.KeyEnter)
+	send(first, "session-id")
+	p.until(t, "live write", 5*time.Second, tt, func() bool { return tt.Clipboard() == "session-id" })
+	send(first, "duplicate")
+	hdtSettle(p, tt, 200*time.Millisecond)
+	tt.SetFocused(false)
+	if token() != 0 {
+		t.Fatal("no blur")
+	}
+	send(first, "background")
+	tt.SetFocused(true)
+	if token() == first {
+		t.Fatal("reused focus")
+	}
+	tt.Key(0, ui.KeyEnter)
+	send(first, "stale")
+	hdtSettle(p, tt, 200*time.Millisecond)
+	if got := tt.Clipboard(); got != "session-id" {
+		t.Fatalf("unexpected write %q", got)
 	}
 }

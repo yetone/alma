@@ -238,7 +238,7 @@ func (a *App) hdtScreenCame(st *hdtScreenState) {
 		return
 	}
 	a.win.Post(func() {
-		if !st.paintNew() {
+		if st.feed.ClipboardPending() || !st.paintNew() {
 			a.win.Invalidate()
 		}
 	})
@@ -525,6 +525,8 @@ type hdtScreenState struct {
 	hovered         bool
 	viewW, viewH    float32
 	focused         bool
+	clipboardFrame  uint64
+	clipboardUntil  time.Time
 	wasAnimating    bool // enclosing chrome (sidebar/dock/lead) was sliding; settle once before SetSize
 	hadSize         bool // SetSize has been sent at least once for this feed
 	remounted       bool // element remounted after unmount; reclaim pane size once laid out
@@ -625,6 +627,8 @@ func (a *App) hdtScreenFor(pane *hdtPane) *hdtScreenState {
 // hdtSend queues input for the pane: like goes with like, one call after
 // another in the order pressed.
 func (a *App) hdtSend(st *hdtScreenState, next herdr.TerminalInput) {
+	// Only input sent to this terminal can authorize a live write.
+	st.clipboardUntil = time.Now().Add(5 * time.Second)
 	st.history = nil
 	st.pinned = true
 	st.ga1Input() // ga1
@@ -861,6 +865,7 @@ func (a *App) hdtScreenIn(c *ui.Context, p *theme.Palette, pane *hdtPane, inDock
 			g.Focus()
 		}
 		if st.copyReq {
+			st.clipboardUntil = time.Time{}
 			st.copyReq = false
 			if t := st.selText(); t != "" {
 				c.WriteClipboard(t)
@@ -881,6 +886,21 @@ func (a *App) hdtScreenIn(c *ui.Context, p *theme.Palette, pane *hdtPane, inDock
 			st.feed.ClaimSize() // the size is this view's again after another viewer's
 		}
 		st.focused = g.Focused()
+		// The feed can outlive its view. Invalidate a previous focus if this
+		// terminal was absent, even when it comes back already focused.
+		if c.Frame() > st.clipboardFrame+1 {
+			st.feed.TakeClipboard(false)
+			st.clipboardUntil = time.Time{}
+		}
+		st.clipboardFrame = c.Frame()
+		active := st.focused && b.W > 0 && b.H > 0 && c.WindowFocused() && !c.Services().Occluded()
+		if !active {
+			st.clipboardUntil = time.Time{}
+		}
+		if text := st.feed.TakeClipboard(active); text != "" && time.Now().Before(st.clipboardUntil) {
+			st.clipboardUntil = time.Time{}
+			c.WriteClipboard(text)
+		}
 		// The input method composes at the terminal's cursor, where the
 		// program puts what is typed: its candidate window and the
 		// composing text sat at the view's bottom left, or where it was
@@ -906,8 +926,8 @@ func (a *App) hdtScreenIn(c *ui.Context, p *theme.Palette, pane *hdtPane, inDock
 		}
 		// Ctrl+L, the shell's clear, likewise: the window's Focus Input
 		// takes it on Windows and Linux.
-		if g.Shortcut(ui.Ctrl, ui.KeyL) && st.composing == "" {
-			a.hdtScreenInput(st, pane, ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyL, Mods: ui.Ctrl, Time: c.Now()})
+		if ctrl := hdtTerminalMods(ui.Ctrl); g.Shortcut(ctrl, ui.KeyL) && st.composing == "" {
+			a.hdtScreenInput(st, pane, ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyL, Mods: ctrl, Time: c.Now()})
 		}
 		// F5 likewise, which runs a cut-off turn again (retry_key.go).
 		if k, ok := a.retryTurnFnKey(); ok && g.Shortcut(0, k) && st.composing == "" {
@@ -1086,16 +1106,39 @@ func (st *hdtScreenState) pos(x, y float32) [2]int {
 // Edit menu (InputCommand), and Ctrl+C is always ^C.
 var hdtCtrlCopies = runtime.GOOS != "darwin"
 
-// clipKey takes a clipboard key of hdtCtrlCopies.
-func (st *hdtScreenState) clipKey(ev ui.InputEvent) bool {
-	if !hdtCtrlCopies {
-		return false
+// MyGo maps Command to Ctrl and Control to Super for app shortcuts in
+// Mac browsers. A terminal needs the physical modifiers in both directions.
+var hdtMacWeb bool
+
+func hdtTerminalMods(mods ui.Modifiers) ui.Modifiers {
+	if hdtMacWeb {
+		switch mods & (ui.Ctrl | ui.Super) {
+		case ui.Ctrl, ui.Super:
+			return mods ^ (ui.Ctrl | ui.Super)
+		}
 	}
+	return mods
+}
+
+// clipKey takes a clipboard key of hdtCtrlCopies, or a browser copy.
+func (st *hdtScreenState) clipKey(ev ui.InputEvent) bool {
 	key := ev.Key
 	if key == ui.KeyUnknown {
 		key = ev.PhysicalKey // a non-Latin layout: the key where C and V are
 	}
-	switch mods := ev.Mods & (ui.Ctrl | ui.Shift | ui.Alt | ui.Super); {
+	mods := ev.Mods & (ui.Ctrl | ui.Shift | ui.Alt | ui.Super)
+	if hdtMacWeb {
+		// The browser sends the copy key directly and paste as a command.
+		if key == ui.KeyC && mods == ui.Super {
+			st.copyReq = !st.sel.empty()
+			return true
+		}
+		return false
+	}
+	if !hdtCtrlCopies {
+		return false
+	}
+	switch {
 	case key == ui.KeyC && (mods == ui.Ctrl && !st.sel.empty() || mods == ui.Ctrl|ui.Shift):
 		if !st.sel.empty() {
 			st.copyReq, st.copyClear = true, true
@@ -1116,6 +1159,7 @@ func (a *App) hdtScreenInput(st *hdtScreenState, pane *hdtPane, ev ui.InputEvent
 	}
 	switch ev.Kind {
 	case ui.InputKeyDown:
+		ev.Mods = hdtTerminalMods(ev.Mods)
 		mods := ev.Mods
 		if mods&ui.Super != 0 && mods&(ui.Ctrl|ui.Alt) == 0 && s.mode != "fit" {
 			switch ev.Key {

@@ -202,6 +202,11 @@ func (f *ScreenFeed) follow(ctx context.Context) followEnd {
 		return followUnsupported
 	}
 	defer ws.CloseNow()
+	defer func() {
+		f.size.mu.Lock()
+		f.size.clipboard.text = ""
+		f.size.mu.Unlock()
+	}()
 	sctx, stopSizes := context.WithCancel(ctx)
 	defer stopSizes()
 	go f.sendSizes(sctx, ws)
@@ -271,6 +276,8 @@ func (f *ScreenFeed) follow(ctx context.Context) followEnd {
 				rows = int(v)
 			}
 			f.apply(&text, cols, rows, n3bPushCursor(j), pushMouse(j), pushAlt(j))
+		case "clipboard":
+			f.receiveClipboard(j)
 		case "closed":
 			return followGone
 		}

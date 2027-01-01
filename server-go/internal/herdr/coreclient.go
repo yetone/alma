@@ -817,14 +817,15 @@ func (c *CoreClient) Type(terminal, data string, cols, rows int, timeout time.Du
 
 // CoreHold is HerdrCoreHold: a terminal held at a viewer's size.
 type CoreHold struct {
-	mu      sync.Mutex
-	stage   string
-	conn    io.ReadWriteCloser
-	channel float64
-	want    [2]int
-	sent    [2]int
-	stop    chan struct{}
-	onEnd   func(error)
+	clipboard osc52
+	mu        sync.Mutex
+	stage     string
+	conn      io.ReadWriteCloser
+	channel   float64
+	want      [2]int
+	sent      [2]int
+	stop      chan struct{}
+	onEnd     func(error)
 }
 
 func (h *CoreHold) resizeFrame() []byte {
@@ -903,7 +904,7 @@ func (h *CoreHold) Size() (cols, rows int) {
 // viewer sets it) and keeps it there while held. With no viewer at all a
 // terminal is 200×120, taller than any view, and a full-screen program
 // draws its bottom rows (Claude Code's input box) out of sight. The
-// stream's bytes are read and dropped (the screen is read elsewhere), with
+// stream's bytes are checked for OSC 52 (the screen is read elsewhere), with
 // credit so the core keeps sending. onEnd runs once when the hold ends
 // without Close: the terminal ended, or the core went.
 func (c *CoreClient) Hold(terminal string, cols, rows int, onEnd func(error)) *CoreHold {
@@ -984,6 +985,7 @@ func (c *CoreClient) Hold(terminal string, cols, rows int, onEnd func(error)) *C
 					}
 					if f.Type == FrameData && len(f.Payload) > 0 {
 						conn.Write(creditFrame(h.channel, len(f.Payload)))
+						h.clipboard.feed(f.Payload)
 					}
 				}
 			}

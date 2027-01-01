@@ -219,6 +219,25 @@ func (v *ScreenView) Message(text string) {
 	}
 	cols, rows, typing, ok := ScreenSizeRequest(text)
 	if !ok {
+		// The viewer opts in for one focus interval. Echo its token so a
+		// delayed write cannot reach a newly focused terminal.
+		msg, err := jsonx.Parse([]byte(text))
+		if err != nil || ccGet(msg, "type") != "clipboard" {
+			return
+		}
+		focus, ok := ccGet(msg, "focus").(float64)
+		if !ok || focus != float64(uint32(focus)) {
+			return
+		}
+		var write func(string)
+		if focus != 0 {
+			write = func(text string) {
+				v.stream.send(obj("type", "clipboard", "focus", focus, "text", text))
+			}
+		}
+		v.hold.mu.Lock()
+		v.hold.setClipboard(write)
+		v.hold.mu.Unlock()
 		return
 	}
 	if v.terminal == nil {

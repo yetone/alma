@@ -26,6 +26,7 @@ var ScreenSizeSettle = 60 * time.Millisecond
 type screenSize struct {
 	mu         sync.Mutex
 	cols, rows int
+	clipboard  screenClipboard
 	claim      bool // ClaimSize: send it again even unchanged
 	ch         chan struct{}
 }
@@ -73,9 +74,11 @@ func (f *ScreenFeed) ClaimSize() {
 func (f *ScreenFeed) sendSizes(ctx context.Context, ws *websocket.Conn) {
 	s := &f.size
 	var sent [2]int
+	var sentFocus uint32
 	for {
 		s.mu.Lock()
 		want, claim := [2]int{s.cols, s.rows}, s.claim
+		focus := s.clipboard.focus
 		s.claim = false
 		s.mu.Unlock()
 		if want[0] > 0 && (want != sent || claim) {
@@ -84,6 +87,13 @@ func (f *ScreenFeed) sendSizes(ctx context.Context, ws *websocket.Conn) {
 				return
 			}
 			sent = want
+		}
+		if sent[0] > 0 && focus != sentFocus {
+			b, _ := json.Marshal(map[string]any{"type": "clipboard", "focus": focus})
+			if ws.Write(ctx, websocket.MessageText, b) != nil {
+				return
+			}
+			sentFocus = focus
 		}
 		select {
 		case <-ctx.Done():
