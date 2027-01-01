@@ -147,8 +147,17 @@ interface ResponseFunctionToolCall {
     status?: 'in_progress' | 'completed' | 'incomplete';
 }
 
+interface ResponseCustomToolCall {
+    type: 'custom_tool_call';
+    id: string;
+    call_id: string;
+    name: string;
+    input: string;
+    status?: 'in_progress' | 'completed' | 'incomplete';
+}
+
 type ResponseContentPart = ResponseContentPartText | { type: 'refusal'; refusal: string };
-type ResponseOutputItem = ResponseOutputMessage | ResponseReasoningItem | ResponseFunctionToolCall;
+type ResponseOutputItem = ResponseOutputMessage | ResponseReasoningItem | ResponseFunctionToolCall | ResponseCustomToolCall;
 
 interface ResponseStreamEvent {
     type: string;
@@ -162,6 +171,7 @@ interface ResponseStreamEvent {
     delta?: string;
     text?: string;
     arguments?: string;
+    input?: string;
 }
 
 // ============================================================================
@@ -230,6 +240,21 @@ export const createResponseParamsSchema = z.object({
                     call_id: z.string(),
                     output: z.string(),
                     type: z.literal('function_call_output'),
+                    id: z.string().optional(),
+                    status: z.enum(['in_progress', 'completed', 'incomplete']).optional(),
+                }),
+                z.object({
+                    type: z.literal('custom_tool_call'),
+                    id: z.string().optional(),
+                    call_id: z.string(),
+                    name: z.string(),
+                    input: z.string(),
+                    status: z.enum(['in_progress', 'completed', 'incomplete']).optional(),
+                }),
+                z.object({
+                    call_id: z.string(),
+                    output: z.string(),
+                    type: z.literal('custom_tool_call_output'),
                     id: z.string().optional(),
                     status: z.enum(['in_progress', 'completed', 'incomplete']).optional(),
                 }),
@@ -623,9 +648,38 @@ async function* innerRunStream(body: CreateResponseParams, responseObject: Respo
     }
 }
 
+/** Tells the chat model how a freeform (custom) tool's raw input fits its single `input` string argument. */
+const CUSTOM_TOOL_NOTE = '\n\nCall this tool with its input as the single string in the `input` field.';
+
+/** The chat function schema a Responses `custom` (freeform) tool becomes: one string argument, `input`. */
+function customToolParameters(): FunctionParameters {
+    return {
+        type: 'object',
+        properties: { input: { type: 'string', description: 'The tool input, as one raw string.' } },
+        required: ['input'],
+    } as FunctionParameters;
+}
+
+/** A custom tool's chat arguments ({"input": "..."}) as the raw freeform input; anything else is used as-is. */
+function customToolInput(raw: string): string {
+    if (raw === '') return '';
+    try {
+        const parsed = JSON.parse(raw) as { input?: unknown };
+        if (parsed && typeof parsed === 'object' && typeof parsed.input === 'string') return parsed.input;
+    } catch {
+        // not JSON: the arguments are the input itself
+    }
+    return raw;
+}
+
+/** Whether the request declared a freeform ("custom") tool by this name. */
+function isCustomTool(responseObject: ResponseObject, name: string): boolean {
+    return Array.isArray(responseObject.tools) && responseObject.tools.some(t => t && t.type === 'custom' && t.name === name);
+}
+
 /** The Chat Completions request a Responses API request becomes. */
 export function buildChatCompletionPayload(body: CreateResponseParams): ChatCompletionCreateParamsStreaming {
-    // Prepare tools for the LLM (only function tools are supported)
+    // Prepare tools for the LLM (function tools, and freeform `custom` tools as one string argument)
     let tools: ChatCompletionTool[] | undefined = [];
     if (body.tools) {
         for (const tool of body.tools) {
@@ -646,8 +700,21 @@ export function buildChatCompletionPayload(body: CreateResponseParams): ChatComp
                         strict: funcTool.strict,
                     },
                 });
+            } else if (tool.type === 'custom' && typeof (tool as { name?: unknown }).name === 'string') {
+                // A freeform tool (Codex's code-mode `exec`, apply_patch) carries no
+                // JSON schema; a chat model can only take it as a function with one
+                // string argument (its call comes back as custom_tool_call).
+                const customTool = tool as { name: string; description?: string };
+                tools.push({
+                    type: 'function',
+                    function: {
+                        name: customTool.name,
+                        parameters: customToolParameters(),
+                        description: typeof customTool.description === 'string' ? customTool.description + CUSTOM_TOOL_NOTE : CUSTOM_TOOL_NOTE,
+                    },
+                });
             }
-            // Non-function tools (web_search, code_interpreter, etc.) are ignored
+            // Other non-function tools (web_search, namespace, ...) are ignored
             // as they are not supported by standard Chat Completions API
         }
     }
@@ -694,6 +761,38 @@ export function buildChatCompletionPayload(body: CreateResponseParams): ChatComp
                                 content: output,
                                 // Truncate to 64 chars (OpenAI API limit)
                                 tool_call_id: outputItem.call_id.slice(0, 64),
+                            };
+                        }
+                        case 'custom_tool_call': {
+                            // The freeform call in history: the chat model made it as a
+                            // function call with {"input": ...}, which is how it is replayed.
+                            const customItem = item as { call_id: string; name: string; input: string };
+                            return {
+                                role: 'assistant',
+                                content: null,
+                                tool_calls: [
+                                    {
+                                        id: customItem.call_id.slice(0, 64),
+                                        type: 'function',
+                                        function: {
+                                            name: customItem.name,
+                                            arguments: JSON.stringify({ input: customItem.input }),
+                                        },
+                                    },
+                                ],
+                            };
+                        }
+                        case 'custom_tool_call_output': {
+                            const customOutput = item as { call_id: string; output: string };
+                            const MAX_OUTPUT_SIZE = 10_000_000;
+                            let output = customOutput.output;
+                            if (typeof output === 'string' && output.length > MAX_OUTPUT_SIZE) {
+                                output = output.slice(0, MAX_OUTPUT_SIZE) + '\n\n... [output truncated due to size limit]';
+                            }
+                            return {
+                                role: 'tool',
+                                content: output,
+                                tool_call_id: customOutput.call_id.slice(0, 64),
                             };
                         }
                         case 'message':
@@ -827,6 +926,9 @@ async function* handleOneTurnStream(
     const previousTotalTokens = responseObject.usage?.total_tokens ?? 0;
     let currentTextMode: 'text' | 'reasoning' = 'text';
     let finished = false;
+    // A freeform ("custom") tool call's chat arguments, buffered by item id: they
+    // arrive as JSON {"input": "..."} while the client expects the raw string.
+    const customArgs = new Map<string, string>();
 
     for await (const chunk of withStreamChunkTimeout(stream, options.chunkTimeoutMs)) {
         if (chunk.choices?.[0]?.finish_reason) finished = true;
@@ -853,14 +955,14 @@ async function* handleOneTurnStream(
             // Handle mode switching between text and reasoning
             if (reasoningText) {
                 if (currentTextMode === 'text' && currentOutputItem) {
-                    for await (const event of closeLastOutputItem(responseObject)) {
+                    for await (const event of closeLastOutputItem(responseObject, customArgs)) {
                         yield event;
                     }
                 }
                 currentTextMode = 'reasoning';
             } else if (delta.content) {
                 if (currentTextMode === 'reasoning' && currentOutputItem) {
-                    for await (const event of closeLastOutputItem(responseObject)) {
+                    for await (const event of closeLastOutputItem(responseObject, customArgs)) {
                         yield event;
                     }
                 }
@@ -975,13 +1077,21 @@ async function* handleOneTurnStream(
                 // New tool call
                 // Truncate call_id to 64 chars (OpenAI Responses API limit)
                 const callId = toolCall.id ? toolCall.id.slice(0, 64) : generateUniqueId('call');
-                const newOutputObject: ResponseFunctionToolCall = {
-                    type: 'function_call',
-                    id: generateUniqueId('fc'),
-                    call_id: callId,
-                    name: toolCall.function.name,
-                    arguments: '',
-                };
+                const newOutputObject: ResponseFunctionToolCall | ResponseCustomToolCall = isCustomTool(responseObject, toolCall.function.name)
+                    ? {
+                          type: 'custom_tool_call',
+                          id: generateUniqueId('ctc'),
+                          call_id: callId,
+                          name: toolCall.function.name,
+                          input: '',
+                      }
+                    : {
+                          type: 'function_call',
+                          id: generateUniqueId('fc'),
+                          call_id: callId,
+                          name: toolCall.function.name,
+                          arguments: '',
+                      };
 
                 responseObject.output.push(newOutputObject);
                 yield {
@@ -993,15 +1103,21 @@ async function* handleOneTurnStream(
             }
 
             if (toolCall.function?.arguments) {
-                currentOutputItem = responseObject.output.at(-1) as ResponseFunctionToolCall;
-                currentOutputItem.arguments += toolCall.function.arguments;
-                yield {
-                    type: 'response.function_call_arguments.delta',
-                    item_id: currentOutputItem.id,
-                    output_index: responseObject.output.length - 1,
-                    delta: toolCall.function.arguments,
-                    sequence_number: SEQUENCE_NUMBER_PLACEHOLDER,
-                };
+                currentOutputItem = responseObject.output.at(-1) as ResponseFunctionToolCall | ResponseCustomToolCall;
+                if (currentOutputItem.type === 'custom_tool_call') {
+                    // A freeform call's JSON arguments are buffered; its raw input is
+                    // sent when the item closes.
+                    customArgs.set(currentOutputItem.id, (customArgs.get(currentOutputItem.id) ?? '') + toolCall.function.arguments);
+                } else {
+                    currentOutputItem.arguments += toolCall.function.arguments;
+                    yield {
+                        type: 'response.function_call_arguments.delta',
+                        item_id: currentOutputItem.id,
+                        output_index: responseObject.output.length - 1,
+                        delta: toolCall.function.arguments,
+                        sequence_number: SEQUENCE_NUMBER_PLACEHOLDER,
+                    };
+                }
             }
         }
     }
@@ -1011,12 +1127,12 @@ async function* handleOneTurnStream(
     if (!finished) throw new Error(PROXY_CHAT_TRUNCATED_MESSAGE);
 
     // Close the last output item
-    for await (const event of closeLastOutputItem(responseObject)) {
+    for await (const event of closeLastOutputItem(responseObject, customArgs)) {
         yield event;
     }
 }
 
-async function* closeLastOutputItem(responseObject: ResponseObject): AsyncGenerator<ResponseStreamEvent> {
+async function* closeLastOutputItem(responseObject: ResponseObject, customArgs?: Map<string, string>): AsyncGenerator<ResponseStreamEvent> {
     const lastOutputItem = responseObject.output.at(-1);
     if (!lastOutputItem) return;
 
@@ -1084,6 +1200,33 @@ async function* closeLastOutputItem(responseObject: ResponseObject): AsyncGenera
             item_id: lastOutputItem.id,
             output_index: responseObject.output.length - 1,
             arguments: lastOutputItem.arguments,
+            sequence_number: SEQUENCE_NUMBER_PLACEHOLDER,
+        };
+
+        lastOutputItem.status = 'completed';
+        yield {
+            type: 'response.output_item.done',
+            output_index: responseObject.output.length - 1,
+            item: lastOutputItem,
+            sequence_number: SEQUENCE_NUMBER_PLACEHOLDER,
+        };
+    } else if (lastOutputItem.type === 'custom_tool_call') {
+        const input = customToolInput(customArgs?.get(lastOutputItem.id) ?? '');
+        lastOutputItem.input = input;
+        if (input !== '') {
+            yield {
+                type: 'response.custom_tool_call_input.delta',
+                item_id: lastOutputItem.id,
+                output_index: responseObject.output.length - 1,
+                delta: input,
+                sequence_number: SEQUENCE_NUMBER_PLACEHOLDER,
+            };
+        }
+        yield {
+            type: 'response.custom_tool_call_input.done',
+            item_id: lastOutputItem.id,
+            output_index: responseObject.output.length - 1,
+            input,
             sequence_number: SEQUENCE_NUMBER_PLACEHOLDER,
         };
 

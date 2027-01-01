@@ -269,6 +269,43 @@ func TestResponsesStream(t *testing.T) {
 	}
 }
 
+// TestResponsesCustomToolStream: a chat function call to a freeform ("custom")
+// tool goes back to the client as a custom_tool_call whose input is the raw
+// string the model put in `input`, not the JSON wrapper.
+func TestResponsesCustomToolStream(t *testing.T) {
+	answer := `{"kind":"go","route":"responses","stream":true,` +
+		`"responseObject":{"id":"resp_1","object":"response","status":"in_progress","output":[],` +
+		`"tools":[{"type":"custom","name":"exec","description":"Run JS"},{"type":"function","name":"wait","description":"wait"}]},` +
+		`"chat":` + upChat + `}`
+	f := &fakeFetch{bare: []reply{sseReply(
+		`{"choices":[{"delta":{"tool_calls":[{"id":"call_9","function":{"name":"exec","arguments":"{\"input\":\"line1\\n"}}]}}]}`,
+		`{"choices":[{"delta":{"tool_calls":[{"function":{"arguments":"line2\"}"}}]}}]}`,
+		`{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`,
+	)}}
+	s, _ := newSvc(&fakeBridge{answer: answer}, f)
+	rec, err := serve(t, s, "/proxy/p/v1/responses", `{}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(eventTypes(t, rec.Body.String()), ",")
+	want := "response.created,response.in_progress," +
+		"response.output_item.added,response.custom_tool_call_input.delta," +
+		"response.custom_tool_call_input.done,response.output_item.done,response.completed"
+	if got != want {
+		t.Fatalf("events\n got %s\nwant %s", got, want)
+	}
+	events := dataLines(rec.Body.String())
+	// The item's input is the decoded string, newline included.
+	done := events[len(events)-2]
+	if !strings.Contains(done, `"type":"custom_tool_call"`) || !strings.Contains(done, `"input":"line1\nline2"`) || !strings.Contains(done, `"status":"completed"`) {
+		t.Fatalf("output_item.done: %s", done)
+	}
+	completed := events[len(events)-1]
+	if !strings.Contains(completed, `"type":"custom_tool_call"`) || !strings.Contains(completed, `"input":"line1\nline2"`) {
+		t.Fatalf("completed: %s", completed)
+	}
+}
+
 func itoa(i int) string { return string(jsonx.Marshal(float64(i))) }
 
 func TestResponsesNonStreamTruncated(t *testing.T) {

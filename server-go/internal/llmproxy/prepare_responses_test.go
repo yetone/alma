@@ -212,6 +212,69 @@ func TestG272BaseURLs(t *testing.T) {
 	}
 }
 
+// TestG272CustomTool: a freeform ("custom") tool — Codex's code-mode `exec` —
+// goes out as a chat function with one string argument; its calls and results
+// in history replay as function calls; other non-function tools (namespace,
+// web_search) stay dropped.
+func TestG272CustomTool(t *testing.T) {
+	body := g271Obj(t, `{
+		"model":"m","instructions":"sys",
+		"input":[
+			{"type":"message","role":"user","content":[{"type":"input_text","text":"run ls"}]},
+			{"type":"custom_tool_call","call_id":"call_1","name":"exec","input":"await tools.exec_command({cmd:\"ls\"})"},
+			{"type":"custom_tool_call_output","call_id":"call_1","output":"a.txt"}
+		],
+		"tools":[
+			{"type":"custom","name":"exec","description":"Run JS","format":{"type":"grammar","syntax":"lark","definition":"start: /.*/"}},
+			{"type":"function","name":"wait","description":"wait","parameters":{"type":"object","properties":{}}},
+			{"type":"namespace","name":"collaboration","tools":[{"type":"function","name":"spawn_agent"}]},
+			{"type":"web_search"}
+		],
+		"tool_choice":"auto"
+	}`)
+	r, ok := parseResponsesRequest(body)
+	if !ok {
+		t.Fatal("parseResponsesRequest rejected the body")
+	}
+	got, ok := respChatPayload(r)
+	if !ok {
+		t.Fatal("respChatPayload rejected the request")
+	}
+	tools, _ := got.Val("tools").([]any)
+	if len(tools) != 2 {
+		t.Fatalf("tools: %s", jsonx.MarshalString(got.Val("tools")))
+	}
+	exec, _ := jsonx.AsObject(tools[0])
+	fn, _ := jsonx.AsObject(exec.Val("function"))
+	if exec.Val("type") != "function" || fn.Val("name") != "exec" ||
+		toStr(fn.Val("description")) != "Run JS"+respCustomToolNote {
+		t.Fatalf("exec tool: %s", jsonx.MarshalString(exec))
+	}
+	wantParams := `{"type":"object","properties":{"input":{"type":"string","description":"The tool input, as one raw string."}},"required":["input"]}`
+	if jsonx.MarshalString(fn.Val("parameters")) != wantParams {
+		t.Fatalf("exec parameters: %s", jsonx.MarshalString(fn.Val("parameters")))
+	}
+	msgs, _ := got.Val("messages").([]any)
+	if len(msgs) != 4 {
+		t.Fatalf("messages: %d %s", len(msgs), jsonx.MarshalString(msgs))
+	}
+	asst, _ := msgs[2].(*jsonx.Object)
+	calls, _ := asst.Val("tool_calls").([]any)
+	call, _ := jsonx.AsObject(calls[0])
+	cfn, _ := jsonx.AsObject(call.Val("function"))
+	if call.Val("id") != "call_1" || cfn.Val("name") != "exec" ||
+		cfn.Val("arguments") != `{"input":"await tools.exec_command({cmd:\"ls\"})"}` {
+		t.Fatalf("custom call: %s", jsonx.MarshalString(asst))
+	}
+	toolMsg, _ := msgs[3].(*jsonx.Object)
+	if toolMsg.Val("role") != "tool" || toolMsg.Val("tool_call_id") != "call_1" || toolMsg.Val("content") != "a.txt" {
+		t.Fatalf("custom output: %s", jsonx.MarshalString(toolMsg))
+	}
+	if got.Val("tool_choice") != "auto" {
+		t.Fatalf("tool_choice: %s", jsonx.MarshalString(got.Val("tool_choice")))
+	}
+}
+
 // TestG272RouteServesWithoutNode: a Codex request is prepared, sent and
 // answered with Node never asked.
 func TestG272RouteServesWithoutNode(t *testing.T) {
