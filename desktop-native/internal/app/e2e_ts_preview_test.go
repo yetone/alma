@@ -46,7 +46,10 @@ func TestE2ETsPreviewError(t *testing.T) {
 			e.wait(t, "dock ready", a.artReady)
 			a.artSetTab(artTabPreview)
 			a.artSetOpen(true)
-			e.idle(1200 * time.Millisecond)
+			e.settle(t, "preview controls", func() bool {
+				tt.Advance(16 * time.Millisecond)
+				return tt.HasText("Run dev server")
+			})
 			tt.Move(640, 20)
 			shot(t, tt, name("idle"))
 
@@ -89,7 +92,10 @@ func TestE2ETsPreviewError(t *testing.T) {
 			e.idle(300 * time.Millisecond)
 			shot(t, tt, name("retry"))
 
-			// A preview chip: the dock opens on Preview and fails the same way.
+			// A preview chip with chat.openLinksInApp enabled: the dock opens on Preview and fails the same way.
+			prevTree := a.settingsTree
+			a.settingsTree = map[string]any{"chat": map[string]any{"openLinksInApp": true}}
+			t.Cleanup(func() { a.settingsTree = prevTree })
 			a.artSetOpen(false)
 			s.preview = nil
 			id := "ts-preview-chip-" + artScheme(dark)

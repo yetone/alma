@@ -19,6 +19,8 @@ import (
 
 // artBrowserState is the tab's own state.
 type artBrowserState struct {
+	externalLink string // preview chip waiting for the server to start
+
 	address   string   // the address bar's text
 	url       string   // the page the tab shows ("" = no page)
 	entry     string   // the HTML entry the server was started with
@@ -123,6 +125,7 @@ func (a *App) artBrowserStartWith(s *artState, entry string, static bool) {
 			st.requested = false
 			if err != nil {
 				s.preview = artPreviewErr(s, tsPreviewErrMsg(err))
+				a.tsPreviewFinishExternal(s)
 				return
 			}
 			s.preview = info
@@ -184,6 +187,7 @@ func (a *App) artBrowserPoll(s *artState) {
 
 // artBrowserFollow points the tab at the server once it runs.
 func (a *App) artBrowserFollow(s *artState) {
+	a.tsPreviewFinishExternal(s)
 	st := &s.brw
 	if s.preview != nil && s.preview.Status == "running" && s.preview.URL != "" && st.url == "" {
 		st.url = s.preview.URL
@@ -193,6 +197,7 @@ func (a *App) artBrowserFollow(s *artState) {
 
 // artBrowserStop is handleStop.
 func (a *App) artBrowserStop(s *artState) {
+	s.brw.externalLink = ""
 	st := &s.brw
 	c := s.cl(a)
 	if c == nil || s.wsID == "" {

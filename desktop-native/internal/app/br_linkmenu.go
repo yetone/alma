@@ -52,6 +52,9 @@ func brLinkMenu() {
 			if items, ok := a.hdcFileLinkMenu(url); ok { // hdc_linkmenu.go: a file an agent's chat names
 				return items
 			}
+			if items, ok := a.tsPreviewLinkMenu(url); ok { // ts_codelink.go: a local preview chip
+				return items
+			}
 			if dir := a.mxLocalDirLink(url); dir != "" { // mx_links.go: a folder on this computer
 				return mxDirLinkMenu(dir)
 			}
