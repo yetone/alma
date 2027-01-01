@@ -11,6 +11,7 @@ import {
     type InactivityTimerResetRef,
 } from './stream-inactivity';
 import { parseThreadWindow } from './threadWindow';
+import { absolutePreviewPath } from './absolutePreviewPath';
 import { parseWslList, ResolvePathError, resolveWorkspaceForPath, terminalCwdWithin, wslGitEnv, wslUncDirs } from './workspaceResolvePath';
 import { cronNextRunAt } from './services/cronNextRun';
 import { GENERATION_RETRY_MAX, GenerationRetryBudget } from './services/generationRetryBudget';
@@ -40518,15 +40519,15 @@ ${memoryList}`;
     /** Read an arbitrary absolute file's text content (for previewing agent outputs outside the workspace). */
     private async getAbsoluteFileContent(req: express.Request, res: express.Response) {
         try {
-            const filePath = typeof req.query.path === 'string' ? req.query.path : '';
-            if (!filePath || !path.isAbsolute(filePath)) {
+            const preview = absolutePreviewPath(req.query.path);
+            if (!preview) {
                 return res.status(400).json({ error: 'Absolute file path is required' });
             }
             const maxBytes = typeof req.query.maxBytes === 'string' ? parseInt(req.query.maxBytes, 10) : undefined;
-            const result = await getFileContent('', filePath, {
+            const result = await getFileContent('', preview.filePath, {
                 maxBytes: maxBytes !== undefined && Number.isFinite(maxBytes) ? maxBytes : undefined,
             });
-            res.json({ ...result, path: filePath });
+            res.json({ ...result, path: preview.requestedPath });
         } catch (error: any) {
             if (error.code === 'ENOENT') {
                 return res.status(404).json({ error: 'File not found' });
@@ -40542,14 +40543,14 @@ ${memoryList}`;
     /** Stream an arbitrary absolute file's bytes (binary preview of agent outputs outside the workspace). */
     private getAbsoluteFileBinary(req: express.Request, res: express.Response) {
         try {
-            const filePath = typeof req.query.path === 'string' ? req.query.path : '';
-            if (!filePath || !path.isAbsolute(filePath)) {
+            const preview = absolutePreviewPath(req.query.path);
+            if (!preview) {
                 return res.status(400).json({ error: 'Absolute file path is required' });
             }
-            if (!fs.existsSync(filePath)) {
+            if (!fs.existsSync(preview.filePath)) {
                 return res.status(404).json({ error: 'File not found' });
             }
-            this.serveFileBytes(req, res, filePath, filePath);
+            this.serveFileBytes(req, res, preview.filePath, preview.requestedPath);
         } catch (error: any) {
             console.error('Error getting absolute binary file content:', error);
             res.status(500).json({ error: `Failed to get file content: ${error instanceof Error ? error.message : String(error)}` });
