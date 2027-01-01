@@ -23,6 +23,8 @@ type Pane struct {
 	PaneID                string
 	WorkspaceID           string
 	Workspace             string // its workspace's label
+	TabID                 string
+	TabLabel              string // its tab's name, "" when it has none
 	Agent                 string // "" when no agent runs in it
 	AgentStatus           string
 	TurnTitle             string
@@ -59,6 +61,8 @@ type Host interface {
 	// MainThread is the personal agent's main conversation, or "".
 	MainThread() string
 	Archive(paneID string) error
+	// RenameTab names a chat's tab.
+	RenameTab(tabID, label string) error
 }
 
 // Options are BoardServiceOptions.
@@ -151,6 +155,10 @@ type Service struct {
 
 	ap            *autopilot.Manager
 	watchdogBusy  atomic.Bool
+	// naming is held while a chat gets its card's new title; renamed is
+	// each tab's name before the board last changed it.
+	naming  sync.Mutex
+	renamed map[string]string
 }
 
 // New loads the boards and drops stale uploads.
@@ -162,6 +170,7 @@ func New(o Options) *Service {
 		issueRuns: map[string]time.Time{}, issueBusy: map[string]chan struct{}{}, finishing: map[string]bool{},
 		viewed: map[string]int64{}, remotes: map[string]remoteHit{},
 		projectRuns: map[string]time.Time{}, projectBusy: map[string]chan struct{}{}, projectAgain: map[string]bool{},
+		renamed: map[string]string{},
 	}
 	run := o.RunCLI
 	if run == nil {
@@ -1051,7 +1060,9 @@ func (s *Service) UpdateCard(id string, in *jsonx.Object, from From) (*jsonx.Obj
 		return nil, err
 	}
 	if title != "" {
+		was := c.Title
 		c.Title = title
+		s.nameChat(c, was)
 	}
 	body, has, err := text(in, "body", 20_000)
 	if err != nil {
@@ -1091,6 +1102,42 @@ func (s *Service) UpdateCard(id string, in *jsonx.Object, from From) (*jsonx.Obj
 	}
 	s.autoRun(c.BoardID)
 	return s.result(c, errMsg)
+}
+
+// chatName is the name a card's chat gets: the card's title, cut short.
+func chatName(title string) string { return clip(title, 60) }
+
+// nameChat gives a card's chat the card's new title, in the background;
+// was is the title before. A chat the person named keeps its name. Called
+// with the lock held.
+func (s *Service) nameChat(c *Card, was string) {
+	h := s.host()
+	if h == nil || c.Chat == nil || chatName(was) == chatName(c.Title) {
+		return
+	}
+	s.goWork(func() {
+		// One at a time, each with the title as it is by then.
+		s.naming.Lock()
+		defer s.naming.Unlock()
+		s.lock()
+		name := chatName(c.Title)
+		var p *Pane
+		if c.Chat != nil {
+			p = s.panes()[c.Chat.PaneID]
+		}
+		s.unlock()
+		if p == nil || p.TabID == "" || p.TabLabel == "" {
+			return
+		}
+		// The panes may still show the name before the last change.
+		if old := s.renamed[p.TabID]; p.TabLabel != old && (p.TabLabel != chatName(was) || p.TabLabel == name) {
+			return
+		}
+		s.renamed[p.TabID] = p.TabLabel
+		if err := h.RenameTab(p.TabID, name); err != nil {
+			log.Printf("[board] naming a card's chat: %v", err)
+		}
+	})
 }
 
 // archiveChat: on a board that archives accepted cards' chats, archives
@@ -1406,7 +1453,7 @@ func (s *Service) runStart(c *Card, pane string, from From, h Host) (msg string)
 	if c.AccountID != "" {
 		body.Set("account", c.AccountID)
 	}
-	body.Set("title", clip(c.Title, 60))
+	body.Set("title", chatName(c.Title))
 	thread, needMain := s.followThread(c, from)
 	followTask := s.followTask(c, task)
 	s.unlock()

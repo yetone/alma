@@ -31,6 +31,8 @@ Rules the server applies (clients never do these themselves):
   one line of the same context under the marker. Clients show the text before
   the marker as the message and fold the rest away.
 - The card's chat starts working → the card moves to `doing` (from `review`).
+- A card given a new title names its chat (the tab) too, unless the person
+  gave the chat a name of its own.
 - The chat stops (a finished turn, held 4 s) → the card moves to `review`,
   with `lastReply` (the chat's final words, clipped).
 - The chat waits on a prompt (`blocked`) → stays in `doing`, `needsYou: true`.

@@ -35,6 +35,9 @@ type fakeHerdr struct {
 	fail      string
 	replies   map[string]string
 	archived  []string
+	renamed   []string // "tab label"
+	renameErr error
+	stale     bool // the panes don't show new names yet
 	offline   bool
 	spaces    []Workspace
 }
@@ -94,7 +97,8 @@ func (f *fakeHerdr) Start(body *jsonx.Object, followTask string) (Started, error
 	}
 	f.n++
 	id := "w1:p" + itoa(f.n)
-	f.panes = append(f.panes, &Pane{PaneID: id, Agent: "claude", AgentStatus: "working"})
+	title, _ := body.Val("title").(string)
+	f.panes = append(f.panes, &Pane{PaneID: id, TabID: "w1:t" + itoa(f.n), TabLabel: title, Agent: "claude", AgentStatus: "working"})
 	agent, _ := body.Val("agent").(string)
 	if agent == "" {
 		agent = "claude"
@@ -122,6 +126,27 @@ func (f *fakeHerdr) Archive(pane string) error {
 	f.archived = append(f.archived, pane)
 	f.drop(pane)
 	return nil
+}
+
+func (f *fakeHerdr) RenameTab(tab, label string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.renamed = append(f.renamed, tab+" "+label)
+	if f.renameErr != nil {
+		return f.renameErr
+	}
+	if !f.stale {
+		f.nameTab(tab, label)
+	}
+	return nil
+}
+
+func (f *fakeHerdr) nameTab(tab, label string) {
+	for _, p := range f.panes {
+		if p.TabID == tab {
+			p.TabLabel = label
+		}
+	}
 }
 
 func (f *fakeHerdr) drop(pane string) {
@@ -855,6 +880,56 @@ func TestBoardWorktrees(t *testing.T) {
 	if s = r.herdr.starts()[2]; s.Has("worktree") {
 		t.Fatal(string(jsonx.Marshal(s)))
 	}
+}
+
+// A card's new title is its chat's too, unless the person named the chat (#433).
+func TestCardRenameNamesItsChat(t *testing.T) {
+	r := newRig(t, Options{})
+	b := r.board()
+	card, _ := r.add(b, "title", "Fix login", "column", "doing")
+	id := str(card, "id")
+	r.update(id, "title", "Fix the login page")
+	eqList(t, r.herdr.renamed, "w1:t1 Fix the login page")
+	// Neither another edit nor the same title asks again.
+	r.update(id, "body", "b")
+	r.update(id, "title", "Fix the login page")
+	eq(t, len(r.herdr.renamed), 1)
+	// As long as the chat's first name may be.
+	long := strings.Repeat("x", 70)
+	r.update(id, "title", long)
+	eq(t, r.herdr.renamed[1], "w1:t1 "+strings.Repeat("x", 59)+"…")
+	r.update(id, "title", "Short")
+	eq(t, r.herdr.renamed[2], "w1:t1 Short")
+
+	// A second change before herdr shows the first.
+	r.herdr.stale = true
+	r.update(id, "title", "One")
+	r.update(id, "title", "Two")
+	r.update(id, "title", "Short")
+	eqList(t, r.herdr.renamed[3:], "w1:t1 One", "w1:t1 Two", "w1:t1 Short")
+	r.herdr.stale = false
+
+	// herdr says no: the card has its title all the same.
+	r.herdr.renameErr = errors.New("no such tab")
+	c, msg := r.update(id, "title", "Three")
+	eq(t, str(c, "title")+msg, "Three")
+	r.herdr.renameErr = nil
+	r.update(id, "title", "Four")
+	eq(t, r.herdr.renamed[len(r.herdr.renamed)-1], "w1:t1 Four")
+
+	// The person's own name stays.
+	n := len(r.herdr.renamed)
+	r.herdr.nameTab("w1:t1", "Mine")
+	r.update(id, "title", "Five")
+	eq(t, len(r.herdr.renamed), n)
+
+	// No chat, or one that is closed.
+	todo, _ := r.add(b, "title", "Later")
+	r.update(str(todo, "id"), "title", "Much later")
+	r.herdr.nameTab("w1:t1", "Five")
+	r.herdr.remove("w1:p1")
+	r.update(id, "title", "Six")
+	eq(t, len(r.herdr.renamed), n)
 }
 
 func TestG162Follow(t *testing.T) {

@@ -210,6 +210,7 @@ const NO_REMOTE = "this board's folder has no GitHub or Gitea remote (see `git r
 
 interface SnapPane {
     pane_id: string;
+    tab_id?: string;
     workspace_id?: string;
     agent?: string | null;
     agent_status?: string | null;
@@ -309,6 +310,8 @@ function idList(v: unknown, field: string): string[] {
 const newId = (prefix: string) => `${prefix}_${randomBytes(4).readUInt32BE(0).toString(36).padStart(6, '0').slice(-6)}`;
 const nowIso = () => new Date().toISOString();
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+/** The name a card's chat gets: the card's title, cut short. */
+const chatName = (title: string) => clip(title, 60);
 /** An item's title and body as its card has them. */
 const itemText = (i: RemoteItem) => ({ title: clip(i.title.trim(), TITLE_MAX) || (i.number ? `#${i.number}` : 'Untitled'), body: clip(i.body, BODY_MAX) });
 
@@ -575,6 +578,9 @@ export class BoardService {
     private readonly projectAgain = new Set<string>();
     /** A project sync is moving cards: those moves are the project's, not the person's. */
     private fromProject = false;
+    /** Chats getting their card's new title, one after another; and each tab's name before the board last changed it. */
+    private naming: Promise<void> = Promise.resolve();
+    private readonly renamed = new Map<string, string>();
     /** Each folder's repo, as last read (remoteOf). */
     private readonly remotes = new Map<string, { at: number; remote: IssueRemote | null }>();
 
@@ -1025,7 +1031,11 @@ export class BoardService {
         const staged = this.staged(card, idList(input.attach, 'attach'), card.attachments?.filter(a => detach.includes(a.id)).length);
         this.detach(card, detach);
         this.claim(card, staged);
-        if (title) card.title = title;
+        if (title) {
+            const was = card.title;
+            card.title = title;
+            this.nameChat(card, was);
+        }
         const body = text(input.body, 'body');
         if (body !== undefined) card.body = body;
         const placed = card.workspace;
@@ -1056,6 +1066,26 @@ export class BoardService {
         }
         void this.autoRun(card.boardId);
         return { card: this.card(card.id), ...(error ? { error } : {}) };
+    }
+
+    /** Gives a card's chat the card's new title; `was` is the title before. A chat the person named keeps its name. */
+    private nameChat(card: Card, was: string): void {
+        if (!card.chat || chatName(was) === chatName(card.title)) return;
+        // One at a time, each with the title as it is by then.
+        this.naming = this.naming
+            .then(async () => {
+                const host = this.options.herdr();
+                const tab = card.chat && this.panes()?.get(card.chat.paneId)?.tab_id;
+                if (!host || !tab) return;
+                const { tabs } = host.snapshot() as { tabs?: { tab_id: string; label?: string }[] };
+                const label = tabs?.find(t => t.tab_id === tab)?.label;
+                const name = chatName(card.title);
+                // The snapshot may still show the name before the last change.
+                if (!label || (label !== this.renamed.get(tab) && (label !== chatName(was) || label === name))) return;
+                this.renamed.set(tab, label);
+                await host.call('tab.rename', { tab_id: tab, label: name });
+            })
+            .catch(err => console.warn("[board] naming a card's chat:", err instanceof Error ? err.message : err));
     }
 
     /** On a board that archives accepted cards' chats: archives this card's chat, unless it is working on something else again (or the board never started it). */
@@ -1281,7 +1311,7 @@ export class BoardService {
                     agent,
                     ...(model ? { args: ['--model', model] } : {}),
                     ...(reasoningEffort ? { reasoningEffort } : {}),
-                    title: clip(card.title, 60),
+                    title: chatName(card.title),
                     thread_id: this.followThread(card, from),
                 },
                 this.followTask(card, task)

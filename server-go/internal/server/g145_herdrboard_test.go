@@ -40,7 +40,7 @@ func TestG145HerdrBoard(t *testing.T) {
 
 	home, data := t.TempDir(), t.TempDir()
 	os.MkdirAll(filepath.Join(data, "herdr"), 0o755)
-	snap, _ := jsonx.Parse([]byte(`{"workspaces":[{"workspace_id":"w1","label":"Alma"}],"panes":[
+	snap, _ := jsonx.Parse([]byte(`{"workspaces":[{"workspace_id":"w1","label":"Alma"}],"tabs":[{"tab_id":"w1:t1","label":""},{"tab_id":"w1:t2","label":"Fix login"}],"panes":[
 		{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":null,"cwd":"/w1"},
 		{"pane_id":"w1:p2","tab_id":"w1:t2","workspace_id":"w1","agent":"claude","agent_status":"working","cwd":"/w1"}]}`))
 	old := &g136Old{snap: snap.(*jsonx.Object)}
@@ -95,6 +95,15 @@ func TestG145HerdrBoard(t *testing.T) {
 		}
 	}
 	if got := old.calls(); strings.Contains(got, "send_text") || !strings.Contains(got, `pane.read {"pane_id":"w1:p1","source":"recent","lines":5}`) {
+		t.Fatal(got)
+	}
+	// Go's boards know a chat's tab and can name it.
+	h := boardHost{s, s.herdrRT, s.herdrSvc}
+	if p := h.Panes()["w1:p2"]; p == nil || p.TabID != "w1:t2" || p.TabLabel != "Fix login" {
+		t.Fatalf("%+v", p)
+	}
+	h.RenameTab("w1:t2", "Fix the login page")
+	if got := old.calls(); !strings.Contains(got, `tab.rename {"tab_id":"w1:t2","label":"Fix the login page"}`) {
 		t.Fatal(got)
 	}
 }

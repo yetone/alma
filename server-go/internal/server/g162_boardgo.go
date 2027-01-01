@@ -181,13 +181,24 @@ func (h boardHost) Panes() map[string]*board.Pane {
 	if src == nil {
 		return nil // no snapshot: unknown, as Node's panes() is null
 	}
+	snap := h.rt.Hub.CurrentSnapshot()
 	labels := map[string]string{}
-	for _, w := range herdr.WorkspaceFolders(h.rt.Hub.CurrentSnapshot()) {
+	for _, w := range herdr.WorkspaceFolders(snap) {
 		labels[w.ID] = w.Label
+	}
+	tabs := map[string]string{}
+	if snap != nil {
+		list, _ := snap.Val("tabs").([]any)
+		for _, v := range list {
+			if t, ok := jsonx.AsObject(v); ok {
+				id, _ := t.Val("tab_id").(string)
+				tabs[id], _ = t.Val("label").(string)
+			}
+		}
 	}
 	out := make(map[string]*board.Pane, len(src))
 	for id, p := range src {
-		bp := &board.Pane{PaneID: p.PaneID, WorkspaceID: p.WorkspaceID, Workspace: labels[p.WorkspaceID], AgentStatus: p.AgentStatus, TurnTitle: p.TurnTitle, TerminalTitleStripped: p.TerminalTitleStripped}
+		bp := &board.Pane{PaneID: p.PaneID, WorkspaceID: p.WorkspaceID, Workspace: labels[p.WorkspaceID], TabID: p.TabID, TabLabel: tabs[p.TabID], AgentStatus: p.AgentStatus, TurnTitle: p.TurnTitle, TerminalTitleStripped: p.TerminalTitleStripped}
 		if p.Agent != nil {
 			bp.Agent = *p.Agent
 		}
@@ -367,6 +378,13 @@ func (h boardHost) MainThread() string {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	return a.MainThreadID(ctx)
+}
+
+func (h boardHost) RenameTab(tab, label string) error {
+	p := jsonx.NewObject()
+	p.Set("tab_id", tab)
+	p.Set("label", label)
+	return (swarmHost{h.rt, h.svc}).Call("tab.rename", p)
 }
 
 func (h boardHost) Archive(pane string) error {

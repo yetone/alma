@@ -13,6 +13,7 @@ const userPart = (text: string) => text.split(BOARD_CONTEXT_MARKER)[0];
 
 interface Pane {
     pane_id: string;
+    tab_id?: string;
     agent: string | null;
     agent_status: string;
     turn_title?: string;
@@ -26,10 +27,14 @@ function fakeHerdr() {
     let fail: string | null = null;
     const replies = new Map<string, string>();
     const archived: string[] = [];
+    const tabs: { tab_id: string; label: string }[] = [];
+    const calls: { method: string; tab: string; label: string }[] = [];
+    /** Whether herdr takes a new name, and shows it at once. */
+    const naming = { fails: false, stale: false };
     const host: BoardHerdrHost = {
         online: () => true,
         ensureOnline: async () => true,
-        snapshot: () => ({ panes }),
+        snapshot: () => ({ panes, tabs }),
         join: l => {
             listeners.push(l);
             return () => listeners.splice(listeners.indexOf(l), 1);
@@ -43,11 +48,18 @@ function fakeHerdr() {
                 return { pane_id: p.pane_id, tab_id: 't', workspace_id: 'w1', workspace: 'alma', agent: 'claude', reused: true, cwd: null };
             }
             const id = `w1:p${++n}`;
-            panes.push({ pane_id: id, agent: 'claude', agent_status: 'working' });
+            panes.push({ pane_id: id, tab_id: `t${n}`, agent: 'claude', agent_status: 'working' });
+            tabs.push({ tab_id: `t${n}`, label: body.title ?? '' });
             return { pane_id: id, tab_id: `t${n}`, workspace_id: 'w1', workspace: 'alma', agent: (body.agent as string) ?? 'claude', reused: false, cwd: null };
         },
         lastReply: async pane => replies.get(pane) ?? null,
         mainThread: () => 'main-thread',
+        call: async (method, params) => {
+            const { tab_id, label } = params as { tab_id: string; label: string };
+            calls.push({ method, tab: tab_id, label });
+            if (naming.fails) throw new Error('no such tab');
+            if (!naming.stale) tabs.find(t => t.tab_id === tab_id)!.label = label;
+        },
         archive: async pane => {
             archived.push(pane);
             panes.splice(panes.findIndex(p => p.pane_id === pane), 1);
@@ -66,6 +78,9 @@ function fakeHerdr() {
         status,
         replies,
         archived,
+        tabs,
+        calls,
+        naming,
         failWith: (m: string | null) => (fail = m),
     };
 }
@@ -452,6 +467,54 @@ describe('BoardService', () => {
         const failing = new BoardService({ file: null, herdr: () => herdr.host, changed: () => {}, nameCard: async () => { throw new Error('no model'); } });
         const fb = failing.createBoard({ name: 'F', workspace: 'alma', parallel: 0 });
         expect((await failing.addCard(fb.id, { body: 'x'.repeat(100) })).card.title).toBe(`${'x'.repeat(59)}…`);
+    });
+
+    // A card's new title is its chat's too, unless the person named the chat (#433).
+    it("names a card's chat after the card when its title changes", async () => {
+        const b = board();
+        const { card } = await svc.addCard(b.id, { title: 'Fix login', column: 'doing' });
+        const label = () => herdr.tabs[0].label;
+        const title = async (t: string) => {
+            const res = await svc.updateCard(card.id, { title: t });
+            await vi.advanceTimersByTimeAsync(0);
+            return res;
+        };
+        await title('Fix the login page');
+        expect(herdr.calls).toEqual([{ method: 'tab.rename', tab: 't1', label: 'Fix the login page' }]);
+        // Neither another edit nor the same title asks again.
+        await svc.updateCard(card.id, { body: 'b' });
+        await title('Fix the login page');
+        expect(herdr.calls).toHaveLength(1);
+        // As long as the chat's first name may be.
+        await title('x'.repeat(70));
+        expect(label()).toBe(`${'x'.repeat(59)}…`);
+        await title('Short');
+        expect(label()).toBe('Short');
+        // A second change before herdr shows the first.
+        herdr.naming.stale = true;
+        await title('One');
+        await title('Two');
+        await title('Short');
+        expect(herdr.calls.slice(3).map(c => c.label)).toEqual(['One', 'Two', 'Short']);
+        herdr.naming.stale = false;
+        // herdr says no: the card has its title all the same.
+        herdr.naming.fails = true;
+        expect((await title('Three')).card.title).toBe('Three');
+        herdr.naming.fails = false;
+        await title('Four');
+        expect(label()).toBe('Four');
+        // The person's own name stays.
+        const n = herdr.calls.length;
+        herdr.tabs[0].label = 'Mine';
+        await title('Five');
+        expect(label()).toBe('Mine');
+        // No chat, or one that is closed.
+        const later = (await svc.addCard(b.id, { title: 'Later' })).card;
+        await svc.updateCard(later.id, { title: 'Much later' });
+        herdr.tabs[0].label = 'Five';
+        herdr.panes.splice(0);
+        await title('Six');
+        expect(herdr.calls).toHaveLength(n);
     });
 
     it('a board set to archive accepted chats archives a card’s chat when it reaches Done, once (Discord: edc)', async () => {
