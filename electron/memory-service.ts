@@ -113,6 +113,7 @@ export interface MemorySearchOptions {
     skipActivity?: boolean; // Leave out what the screen activity analyzer taught
     onlyActivity?: boolean; // Keep to it
     ownOnly?: boolean; // With userIds: leave out the memories of no user (the owner's) too
+    skipAccessUpdate?: boolean; // Checking candidates must not keep unused temporary memories alive.
 }
 
 /**
@@ -730,6 +731,7 @@ export class MemoryService {
             limit: options?.candidateLimit ?? 5,
             threshold: options?.candidateThreshold ?? 0.3,
             userIds: options?.userIds,
+            skipAccessUpdate: true,
         });
 
         if (candidates.length > 0) {
@@ -913,8 +915,8 @@ Prefer keeping the store clean: when the new memory adds no genuinely new inform
 
         // Update access metadata for retrieved memories in one transaction
         // (avoids N separate autocommit fsyncs on every memory recall).
-        const now = new Date().toISOString();
-        if (results.length > 0) {
+        if (results.length > 0 && !options?.skipAccessUpdate) {
+            const now = new Date().toISOString();
             const tx = this.sqlite.transaction(() => {
                 for (const memory of results) {
                     const currentMetadata = memory.metadata as MemoryMetadata;

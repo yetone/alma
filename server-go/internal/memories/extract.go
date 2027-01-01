@@ -565,6 +565,7 @@ func (r *memoryRun) deletable(ctx context.Context, text string, limit int64, thr
 }
 
 func (r *memoryRun) search(ctx context.Context, text string, opts searchOpts) (*nodebridge.MemoryEmbedding, []*sleepMemory, error) {
+	opts.skipAccessUpdate = true
 	if !r.byWords {
 		emb, vec, err := r.embedVec(ctx, text)
 		if err == nil {

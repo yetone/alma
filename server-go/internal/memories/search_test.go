@@ -90,6 +90,35 @@ func TestSearchInputs(t *testing.T) {
 	}
 }
 
+func TestCleanupDoesNotKeepTemporaryMemoryAlive(t *testing.T) {
+	e := ssetup(t)
+	id := e.add(t, `{"content":"Book the ferry","metadata":{"durability":"temporary"}}`)
+	if _, err := e.db.Exec(`UPDATE memories SET created_at = '2020-01-01T00:00:00.000Z' WHERE id = ?`, id); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	r := &memoryRun{s: wordsService(e.db, e.f), db: e.db}
+	for _, byWords := range []bool{false, true} {
+		r.byWords = byWords
+		_, candidates, err := r.find(ctx, "Book the ferry", 5, 0.3, false)
+		if err != nil || r.byWords != byWords || len(candidates) != 1 || candidates[0].id != id {
+			t.Fatalf("dedup byWords=%v: %v, %v", byWords, candidates, err)
+		}
+		found, err := r.deletable(ctx, "Book the ferry", 20, 0.3)
+		if err != nil || len(found) != 1 || found[0].id != id {
+			t.Fatalf("cleanup byWords=%v: %v, %v", byWords, found, err)
+		}
+	}
+	sleep := &Sleep{svc: r.s, dry: &dryReport{}}
+	if n, err := sleep.layer1Expired(ctx, "preview", 60); err != nil || n != 1 {
+		t.Fatalf("expired after cleanup: %v, %v", n, err)
+	}
+	e.search(t, `{"query":"Book the ferry","rewriteQuery":false}`)
+	if n, err := sleep.layer1Expired(ctx, "preview", 60); err != nil || n != 0 {
+		t.Fatalf("expired after recall: %v, %v", n, err)
+	}
+}
+
 func TestSearchResults(t *testing.T) {
 	e := ssetup(t)
 	if _, err := e.db.Exec(`INSERT INTO chat_threads (id) VALUES ('t2')`); err != nil {

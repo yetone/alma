@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { MockLanguageModelV3 } from 'ai/test';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -57,6 +58,32 @@ describe("whose memory it is (mirrors server-go's whose_memory_test.go)", () => 
         const found = async (o: object) => (await s.searchMemories(at(1), { threshold: 0, limit: 3, userIds: ['telegram:1'], ...o })).map(m => m.id);
         expect(await found({})).toEqual([mine.id, owner.id]);
         expect(await found({ ownOnly: true })).toEqual([mine.id]);
+    });
+
+    it('lets an unused temporary memory expire even if dedup found it', async () => {
+        const s = await open();
+        const old = '2020-01-01T00:00:00.000Z';
+        const memory = await s.addMemory('Book the ferry', at(1), {
+            metadata: { durability: 'temporary' },
+            was: { id: 'ferry', createdAt: old, updatedAt: old },
+        });
+        const model = new MockLanguageModelV3({
+            doGenerate: async () => ({
+                content: [{ type: 'text', text: '{"isDuplicate":true,"duplicateOf":1}' }],
+                finishReason: { unified: 'stop', raw: 'stop' },
+                usage: {
+                    inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+                    outputTokens: { total: 1, text: 1, reasoning: 0 },
+                },
+                warnings: [],
+            }),
+        });
+        expect((await s.addMemoryWithLLMDedup('Book the ferry', at(1), model)).skipped).toBe(true);
+        expect(s.findExpiredTemporary(60)).toEqual([memory]);
+
+        await s.searchMemories(at(1));
+        expect(s.getMemoryById(memory.id)?.metadata.accessCount).toBe(1);
+        expect(s.findExpiredTemporary(60)).toEqual([]);
     });
 
     it('brings an archived memory back as it was, for good', async () => {

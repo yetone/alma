@@ -149,6 +149,8 @@ type searchOpts struct {
 	// ownOnly leaves out the memories of no user too: with userIDs, those a
 	// channel user may change (extract.go's guest).
 	ownOnly bool
+	// Checking candidates must not keep unused temporary memories alive.
+	skipAccessUpdate bool
 }
 
 // hides is the SQL condition for the memories userIDs and ownOnly leave out,
@@ -383,7 +385,7 @@ func searchTx(db *sql.DB, tx *sql.Tx, vec []float32, o searchOpts) ([]any, error
 func (o searchOpts) byProject() bool { return o.project.id != "" || o.onlyProject != "" }
 
 // resultsTx is the memories behind hits: those o lets through, best first,
-// at most limit of them (0 = all), each counted as accessed.
+// at most limit of them (0 = all). Only recalls count as accesses.
 func resultsTx(tx *sql.Tx, hits []scored, o searchOpts, limit int64) ([]any, error) {
 	if len(hits) == 0 {
 		return []any{}, nil
@@ -479,7 +481,12 @@ func resultsTx(tx *sql.Tx, hits []scored, o searchOpts, limit int64) ([]any, err
 		results = results[:limit]
 	}
 	now := dbrow.Now()
-	for _, m := range results {
+	out := make([]any, len(results))
+	for i, m := range results {
+		out[i] = m
+		if o.skipAccessUpdate {
+			continue
+		}
 		meta, ok := jsonx.AsObject(m.Val("metadata"))
 		if !ok {
 			return nil, errDefer
@@ -499,10 +506,6 @@ func resultsTx(tx *sql.Tx, hits []scored, o searchOpts, limit int64) ([]any, err
 			string(jsonx.Marshal(next)), now, m.Val("id")); err != nil {
 			return nil, err
 		}
-	}
-	out := make([]any, len(results))
-	for i, m := range results {
-		out[i] = m
 	}
 	return out, nil
 }

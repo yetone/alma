@@ -266,7 +266,7 @@ func (p *activityPush) add(ctx context.Context, content string, emb *nodebridge.
 	var results []any
 	err = writeTx(ctx, p.db, func(tx *sql.Tx) error {
 		return store.WithScanCache(tx, func() (err error) {
-			results, err = searchTx(p.db, tx, vec, searchOpts{limit: 5, threshold: 0.3})
+			results, err = searchTx(p.db, tx, vec, searchOpts{limit: 5, threshold: 0.3, skipAccessUpdate: true})
 			return err
 		})
 	})
