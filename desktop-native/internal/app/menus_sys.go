@@ -23,6 +23,7 @@ import (
 type menusSys struct {
 	setUp        bool
 	tree         uintptr           // the settings tree last applied
+	settingsItem *mygo.MenuItem    // macOS Alma → Settings…
 	quick        string            // the registered Quick Chat accelerator
 	apps         map[string]string // prompt app id → its registered accelerator
 	tray         *mygo.Tray
@@ -136,6 +137,7 @@ func (a *App) menusSync() {
 	}
 	first := s.tree == 0
 	s.tree = ptr
+	a.menusSyncSettingsKey()
 	a.menusQuickChat()
 	a.menusTrayMenu() // a language switch rebuilds it in the new language
 	a.menusApplyTrayIcon(a.menusTrayStyle())

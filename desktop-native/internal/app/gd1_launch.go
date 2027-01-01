@@ -717,7 +717,7 @@ func (a *App) gd1ClientOnlyMenu() {
 	hosts := &mygo.MenuItem{Label: copy.hostsMenu, Submenu: items}
 	var top []*mygo.MenuItem
 	if runtime.GOOS == "darwin" {
-		top = []*mygo.MenuItem{{Role: mygo.RoleAppMenu}, {Role: mygo.RoleEditMenu}, {Role: mygo.RoleViewMenu}, hosts, {Role: mygo.RoleWindowMenu}}
+		top = []*mygo.MenuItem{a.menusAlmaMenu(), {Role: mygo.RoleEditMenu}, {Role: mygo.RoleViewMenu}, hosts, {Role: mygo.RoleWindowMenu}}
 	} else {
 		top = []*mygo.MenuItem{{Role: mygo.RoleFileMenu}, {Role: mygo.RoleEditMenu}, {Role: mygo.RoleViewMenu}, hosts}
 	}

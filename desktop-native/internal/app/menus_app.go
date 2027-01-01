@@ -3,13 +3,52 @@ package app
 import (
 	"math"
 	"runtime"
+	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
 
-// menusAppMenu is main.ts's application menu, set on macOS only: the
-// default App, File, Edit and View menus and a Window menu with
-// Rectangle-style tiling.
+// Keep the standard macOS application menu, adding Settings after About.
+func (a *App) menusAlmaMenu() *mygo.MenuItem {
+	settings := &mygo.MenuItem{Label: "Settings…", Click: func(_ *mygo.MenuItem, w *mygo.Window) {
+		target := a
+		for child := range a.nw.kids {
+			if w != nil && w == child.win {
+				target = child
+				break
+			}
+		}
+		target.update(func() { target.rcFront().settingsApp().showSettings("", "") })
+	}}
+	a.menus.sys.settingsItem = settings
+	a.menusSyncSettingsKey()
+	return &mygo.MenuItem{Role: mygo.RoleAppMenu, Submenu: []*mygo.MenuItem{
+		{Role: mygo.RoleAbout}, mygo.Separator(),
+		settings, mygo.Separator(),
+		{Role: mygo.RoleServices}, mygo.Separator(),
+		{Role: mygo.RoleHide}, {Role: mygo.RoleHideOthers}, {Role: mygo.RoleUnhide},
+		mygo.Separator(), {Role: mygo.RoleQuit},
+	}}
+}
+
+func (a *App) menusSyncSettingsKey() {
+	item := a.menus.sys.settingsItem
+	if item == nil {
+		return
+	}
+	acc, _ := a.palBinding("openSettings")
+	// Leave plain keys to palKey, which respects focused text fields.
+	if mods, _, ok := kbSParse(acc); !ok || mods&(ui.Super|ui.Ctrl|ui.Alt) == 0 {
+		acc = ""
+	}
+	acc = strings.Replace(acc, "+Arrow", "+", 1)
+	if item.Accelerator != acc {
+		item.SetAccelerator(acc)
+	}
+}
+
+// menusAppMenu installs the macOS menu bar.
 func (a *App) menusAppMenu() {
 	if runtime.GOOS != "darwin" {
 		return
@@ -25,7 +64,7 @@ func (a *App) menusAppMenu() {
 		}}
 	}
 	mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
-		{Role: mygo.RoleAppMenu},
+		a.menusAlmaMenu(),
 		{Label: "File", Submenu: []*mygo.MenuItem{
 			{Label: "Close Window", Accelerator: "CmdOrCtrl+W", Click: func(_ *mygo.MenuItem, w *mygo.Window) { a.menusCloseKey(w) }},
 		}},
