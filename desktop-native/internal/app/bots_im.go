@@ -195,12 +195,14 @@ type botIMRow struct {
 // and neither does what the chat list hides (msgRow): a system notice, a
 // compaction's summary or indicator, Alma's reminder to keep a promise
 // (personalNudge, whose "[System: Your last message told the user…" showed
-// as the user's bubble: Discord: junjie), startup recovery's envelope
-// (recoveryInjected, whose "[System: The app was restarted…" did the same:
-// yetone, 12-22), a silent reply, a repeated one.
+// as the user's bubble: Discord: junjie), a user message that is only a
+// system note (snNoteBodies, such as background-resume's
+// <system-reminder>), startup recovery's envelope (recoveryInjected, whose
+// "[System: The app was restarted…" did the same: yetone, 12-22), a silent
+// reply, a repeated one.
 func botIMVisible(m *api.Message) bool {
 	if m.Role() == "system" || msgMetaBool(m, "isCompactionSummary") || msgMetaBool(m, "isCompactionIndicator") ||
-		m.Role() == "user" && msgMetaBool(m, "personalNudge") || recoveryInjected(m) || n4IsSilentReply(m, false) || y1IsHiddenDuplicateReply(m) {
+		m.Role() == "user" && (msgMetaBool(m, "personalNudge") || len(snNoteBodies(m)) > 0) || recoveryInjected(m) || n4IsSilentReply(m, false) || y1IsHiddenDuplicateReply(m) {
 		return false
 	}
 	return botIMHasBubble(m) || len(botIMHerdrChats(m)) > 0 || len(botIMWidgets(m)) > 0

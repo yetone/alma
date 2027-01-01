@@ -773,7 +773,14 @@ func TestBotIMHidesMachineRows(t *testing.T) {
 	rec := botIMMsgAt(t, "r", "user", at, text(recoveryEnvelope))
 	rec.Metadata = api.Meta{Extra: map[string]json.RawMessage{"source": json.RawMessage(`"recovery"`), "isRecoveryInjected": json.RawMessage("true")}}
 	old := botIMMsgAt(t, "o", "user", at, text("[System: The app was restarted mid-task. 1 interrupted subagent(s) were resumed]"))
-	for _, m := range []api.Message{nudge, sum, ind, sys, rec, old} {
+	// A background task finishing while the conversation is idle writes a
+	// user message containing only a <system-reminder>. It must not become a
+	// user bubble; a real user message with the same reminder appended stays.
+	bg := botIMMsgAt(t, "bg", "user", at, text(snBgNote))
+	bg.Metadata = api.Meta{Extra: map[string]json.RawMessage{
+		"source": json.RawMessage(`"background-resume"`), "automated": json.RawMessage("true"),
+	}}
+	for _, m := range []api.Message{nudge, sum, ind, sys, rec, old, bg} {
 		if botIMVisible(&m) {
 			t.Errorf("%s (%s) draws a bubble", m.ID, m.Message.Parts[0].Text)
 		}
@@ -783,6 +790,42 @@ func TestBotIMHidesMachineRows(t *testing.T) {
 	}
 	if q := botIMMsgAt(t, "q", "user", at, text("why did I see [System: The app was restarted mid-task")); !botIMVisible(&q) {
 		t.Error("the user quoting the envelope draws no bubble")
+	}
+	if mixed := botIMMsgAt(t, "m", "user", at, text("run the tests\n"+snBgNote)); !botIMVisible(&mixed) {
+		t.Error("a user message with real text plus a system note draws no bubble")
+	}
+}
+
+// TestBotIMHidesBackgroundResumeReminder renders a background-resume
+// system-reminder beside real user text: the internal reminder is absent from
+// the stream, while the user's message still draws its bubble.
+func TestBotIMHidesBackgroundResumeReminder(t *testing.T) {
+	const thread = "th_bg_resume"
+	a := New()
+	t.Cleanup(a.Close)
+	a.botsEnsureMaps()
+	a.bots.bots = []api.BotProfile{{ID: "alma", Slug: "alma", Name: "Alma", Color: "#d97757", DmThreadID: ptr(thread)}}
+	base := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	real := botIMMsgAt(t, "u1", "user", base, map[string]any{"type": "text", "text": "check the build", "state": "done"})
+	reminder := botIMMsgAt(t, "bg", "user", base.Add(time.Second), map[string]any{"type": "text", "text": snBgNote, "state": "done"})
+	reminder.Metadata = api.Meta{Extra: map[string]json.RawMessage{
+		"source": json.RawMessage(`"background-resume"`), "automated": json.RawMessage("true"),
+	}}
+	reply := botIMMsgAt(t, "a1", "assistant", base.Add(2*time.Second), map[string]any{"type": "text", "text": "the build passed", "state": "done"})
+	ts := a.state(thread)
+	ts.data = &api.ThreadWithMessages{Thread: api.Thread{ID: thread, Title: "Alma"}, Messages: []api.Message{real, reminder, reply}}
+	tt := botIMTester(t, a, ts, false, false, 520)
+	botIMPump(tt)
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"check the build", "the build passed"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("real message %q missing from the stream: %q", want, tt.Texts())
+		}
+	}
+	for _, hidden := range []string{"<system-reminder>", "A background task you started has finished while you were idle:"} {
+		if strings.Contains(texts, hidden) {
+			t.Errorf("internal reminder leaked into the stream: %q", tt.Texts())
+		}
 	}
 }
 
