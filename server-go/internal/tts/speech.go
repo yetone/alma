@@ -123,6 +123,24 @@ func (s *Service) prewarm(w http.ResponseWriter, r *http.Request, raw []byte, ov
 	return nil
 }
 
+// POST /api/tts/speech/cancel-model: stop downloading a sherpa voice model.
+func (s *Service) cancelModel(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+	lang, ok := langOf(r, raw, over)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	args := jsonx.NewObject()
+	args.Set("lang", lang)
+	if _, err := s.Node(r.Context(), "cancel-model", args); err != nil {
+		if canceled(r) {
+			return nil
+		}
+		return httpx.ErrDefer
+	}
+	okJSON(w, r)
+	return nil
+}
+
 // POST /api/tts/speech/ensure-model: download and load a voice model.
 func (s *Service) ensureModel(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
 	lang, ok := langOf(r, raw, over)

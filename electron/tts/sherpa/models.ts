@@ -29,17 +29,17 @@ const MELO_DIR_NAME = 'vits-melo-tts-zh_en';
 const KOKORO_DIR_NAME = 'kokoro-en-v0_19';
 
 const MELO_MIRROR_URLS = [
+    'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-melo-tts-zh_en.tar.bz2',
     'https://release.yansu.app/sherpa/tts/vits-melo-tts-zh_en.tar.bz2',
     'https://model-assets.yansu.app/sherpa/tts/vits-melo-tts-zh_en.tar.bz2',
-    'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-melo-tts-zh_en.tar.bz2',
 ];
-const SHA256_MELO_ARCHIVE = 'e58351ed7149f290a54534538badd4077cdbe6fddc964b24d0bee870415d1514';
+const SHA256_MELO_ARCHIVE = '826530766943389dad1512371db97997f51676922039268178105d79b5db8217';
 const ENV_MELO_URL = 'ALMA_SHERPA_TTS_MELO_URL';
 
 const KOKORO_MIRROR_URLS = [
+    'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-en-v0_19.tar.bz2',
     'https://release.yansu.app/sherpa/tts/kokoro-en-v0_19.tar.bz2',
     'https://model-assets.yansu.app/sherpa/tts/kokoro-en-v0_19.tar.bz2',
-    'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-en-v0_19.tar.bz2',
 ];
 const SHA256_KOKORO_ARCHIVE = '912804855a04745fa77a30be545b3f9a5d15c4d66db00b88cbcd4921df605ac7';
 const ENV_KOKORO_URL = 'ALMA_SHERPA_TTS_KOKORO_URL';
@@ -246,6 +246,7 @@ async function ensureAssets(spec: AssetSpec, progress?: DownloadProgress, signal
             break;
         } catch (err) {
             lastErr = err;
+            if (signal?.aborted) throw err;
             console.warn(`[tts] download from ${url} failed:`, err instanceof Error ? err.message : err);
         }
     }

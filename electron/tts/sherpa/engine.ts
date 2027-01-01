@@ -97,6 +97,7 @@ ttsEvents.setMaxListeners(50);
 
 const ready = new Set<SpeechLang>();
 const loading = new Map<SpeechLang, Promise<void>>();
+const downloadAbort = new Map<SpeechLang, AbortController>();
 /**
  * A model download that failed isn't retried by Read Aloud itself for this
  * long: each try fetches 100+ MB again, and a mirror that 403s or a checksum
@@ -104,6 +105,8 @@ const loading = new Map<SpeechLang, Promise<void>>();
  * (`ensureModel`) or deleting it tries again at once.
  */
 const downloadFailures = new FailureCooldown<SpeechLang>(10 * 60_000);
+
+const isCancelled = (err: unknown): boolean => err instanceof Error && (err.name === 'AbortError' || err.message === 'aborted' || err.message === 'cancelled');
 
 function downloadProgress(lang: SpeechLang): DownloadProgress {
     return (fileName, downloaded, total, bytesPerSec) => {
@@ -131,15 +134,20 @@ async function ensureReadyForLang(lang: SpeechLang, signal?: AbortSignal, opts: 
     const cooling = downloadFailures.active(lang);
     if (cooling !== null) throw new Error(`${cooling} (not retrying the ${lang} voice model download for a few minutes)`);
 
+    const controller = new AbortController();
+    const abortFromCaller = () => controller.abort();
+    if (signal?.aborted) controller.abort();
+    else signal?.addEventListener('abort', abortFromCaller, { once: true });
+    downloadAbort.set(lang, controller);
     const task = (async () => {
         const progress = downloadProgress(lang);
         // The model is absent (checked above) — announce the download is starting
         // so the progress toast appears immediately, before the first byte.
         progress('', 0, 0, 0);
         if (lang === 'en') {
-            await ensureKokoroAssets(defaultKokoroPaths(), progress, signal);
+            await ensureKokoroAssets(defaultKokoroPaths(), progress, controller.signal);
         } else {
-            await ensureMeloAssets(defaultMeloPaths(), progress, signal);
+            await ensureMeloAssets(defaultMeloPaths(), progress, controller.signal);
         }
         ready.add(lang);
         console.log(`[tts] ${lang} model ready`);
@@ -153,11 +161,21 @@ async function ensureReadyForLang(lang: SpeechLang, signal?: AbortSignal, opts: 
     } catch (err) {
         // A connection that never opened cost nothing: the next try may go through.
         const offline = err instanceof Error && /: fetch failed$/.test(err.message);
-        if (!signal?.aborted && !offline) downloadFailures.fail(lang, err);
+        if (!controller.signal.aborted && !offline) downloadFailures.fail(lang, err);
         throw err;
     } finally {
         loading.delete(lang);
+        downloadAbort.delete(lang);
+        signal?.removeEventListener('abort', abortFromCaller);
     }
+}
+
+/** Cancel an in-flight sherpa voice-model download. */
+export function cancelModel(lang: SpeechLang): void {
+    const controller = downloadAbort.get(lang);
+    if (!controller || controller.signal.aborted) return;
+    controller.abort();
+    ttsEvents.emit('model-cancelled', { lang });
 }
 
 /** Sherpa (MeloTTS / Kokoro) on already-cleaned text: the always-available voice. */
@@ -166,7 +184,7 @@ async function sherpaSamples(clean: string): Promise<SynthResult> {
     try {
         await ensureReadyForLang(lang);
     } catch (err) {
-        ttsEvents.emit('model-error', { lang, message: err instanceof Error ? err.message : String(err) });
+        if (!isCancelled(err)) ttsEvents.emit('model-error', { lang, message: err instanceof Error ? err.message : String(err) });
         throw err;
     }
     const { sampleRate, samples } = await sherpaWorker.synth(lang, configForLang(lang), clean);
@@ -206,6 +224,7 @@ export async function synthesizeSpeechWav(text: string, context?: string, cloudF
     }
     const rt = speechRuntime();
     rt.autoInstall();
+    if (rt.installing() && !rt.activeEngine()) throw new Error('Read Aloud engine is installing; sherpa download was skipped to avoid downloading two models at once');
     const { sampleRate, samples } = rt.activeEngine() ? await rt.synthesize(clean) : await sherpaSamples(clean);
     if (!samples || samples.length === 0) {
         throw new Error('tts produced no audio');
@@ -261,9 +280,10 @@ export function prewarm(text: string): void {
  */
 export async function ensureModel(lang: SpeechLang): Promise<void> {
     try {
+        if (speechRuntime().installing() && !speechRuntime().activeEngine()) throw new Error('Read Aloud engine is installing; sherpa download was skipped to avoid downloading two models at once');
         await ensureReadyForLang(lang, undefined, { retryNow: true });
     } catch (err) {
-        ttsEvents.emit('model-error', { lang, message: err instanceof Error ? err.message : String(err) });
+        if (!isCancelled(err)) ttsEvents.emit('model-error', { lang, message: err instanceof Error ? err.message : String(err) });
         throw err;
     }
 }

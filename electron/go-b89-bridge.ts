@@ -13,6 +13,7 @@
 // on-device voice takes over, or the message is the answer.
 // 'prewarm'      {text}   → {ok}
 // 'ensure-model' {lang}   → {ok: true} | {error}
+// 'cancel-model' {lang}   → {ok: true} (aborts sherpa's in-flight voice download)
 // 'install'      {engine} → {ok: true}   (the install reports through ttsEvents)
 // 'cancel'       {engine} → {ok: true}
 // 'release'      {engine} → {installing}  (worker stopped, install cancelled; Go then deletes the files)
@@ -33,6 +34,7 @@ export interface B89Deps {
     textToSpeech: (text: string, cloudFailed?: string) => Promise<Buffer | null>;
     prewarm: (text: string) => void;
     ensureModel: (lang: 'zh' | 'en') => Promise<void>;
+    cancelModel: (lang: 'zh' | 'en') => void;
     install: (id: EngineId) => Promise<unknown>;
     cancelInstall: (id: EngineId) => void;
     stopEngine: (id: EngineId) => void;
@@ -88,6 +90,9 @@ export function registerB89GoBridge(app: express.Express, authorized: (req: expr
                 } catch (e) {
                     return res.json({ error: message(e) });
                 }
+            case 'cancel-model':
+                deps.cancelModel(lang === 'en' ? 'en' : 'zh');
+                return res.json({ ok: true });
             case 'install':
                 deps.install(engine as EngineId).catch(() => {
                     // reported through engine-error events

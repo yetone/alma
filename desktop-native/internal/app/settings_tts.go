@@ -162,6 +162,8 @@ func (a *App) ttsVoiceRow(c *ui.Context, p *theme.Palette, st *ttsState, v ttsVo
 	it := voiceItem{name: T(v.labelKey, v.label), installed: installed, off: !available,
 		loading: hasDL || st.requested[v.lang], figure: T("settings.readAloud.starting", "Starting…"),
 		download:    func() { a.ttsEnsure(st, v.lang, true) },
+		cancel:      func() { a.ttsCancelModel(st, v.lang) },
+		cancelLabel: T("common.cancel", "Cancel"),
 		tail:        func() { a.voiceTestButton(c.Key(v.lang), p, "tts-test-"+v.lang, v.sample, !available) },
 		remove:      func() { a.ttsRemove(st, v.lang) },
 		removing:    st.removing[v.lang],
@@ -208,6 +210,16 @@ func (a *App) ttsEnsure(st *ttsState, lang string, fromRow bool) {
 			if fromRow {
 				delete(st.requested, lang)
 			}
+			a.ttsRefresh(st)
+		})
+	}()
+}
+
+func (a *App) ttsCancelModel(st *ttsState, lang string) {
+	go func() {
+		_ = a.client.TTSCancelModel(a.ctx, lang)
+		a.update(func() {
+			delete(st.requested, lang)
 			a.ttsRefresh(st)
 		})
 	}()

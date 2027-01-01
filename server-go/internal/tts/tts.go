@@ -108,6 +108,7 @@ func (s *Service) Register(r *router.Registry) {
 	r.Handle(http.MethodPost, "/api/tts/speech/synthesize", Group, true, s.synthesize)
 	r.Handle(http.MethodPost, "/api/tts/speech/prewarm", Group, true, s.prewarm)
 	r.Handle(http.MethodPost, "/api/tts/speech/ensure-model", Group, true, s.ensureModel)
+	r.Handle(http.MethodPost, "/api/tts/speech/cancel-model", Group, true, s.cancelModel)
 	r.Handle(http.MethodPost, "/api/tts/speech/delete-model", Group, true, s.deleteModel)
 	r.Handle(http.MethodGet, "/api/tts/speech/engines", Group, false, s.engines)
 	r.Handle(http.MethodPost, "/api/tts/speech/reference-voice", Group, true, s.referenceVoice)

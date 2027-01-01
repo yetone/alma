@@ -46,6 +46,10 @@ func (c *Client) TTSEnsureModel(ctx context.Context, lang string) error {
 	return c.do(ctx, "POST", "/api/tts/speech/ensure-model", map[string]string{"lang": lang}, nil)
 }
 
+func (c *Client) TTSCancelModel(ctx context.Context, lang string) error {
+	return c.do(ctx, "POST", "/api/tts/speech/cancel-model", map[string]string{"lang": lang}, nil)
+}
+
 func (c *Client) TTSDeleteModel(ctx context.Context, lang string) error {
 	return c.do(ctx, "POST", "/api/tts/speech/delete-model", map[string]string{"lang": lang}, nil)
 }

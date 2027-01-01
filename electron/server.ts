@@ -8900,6 +8900,11 @@ export class APIServer {
             }
         });
 
+        this.app.post('/api/tts/speech/cancel-model', (req, res) => {
+            sherpaTts.cancelModel(req.body?.lang === 'en' ? 'en' : 'zh');
+            res.json({ ok: true });
+        });
+
         // Delete a voice model from disk (so it can be re-downloaded).
         this.app.post('/api/tts/speech/delete-model', (req, res) => {
             try {
@@ -20766,6 +20771,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             textToSpeech: (text, cloudFailed) => textToSpeech(text, { throwErrors: true, cloudFailed }),
             prewarm: text => sherpaTts.prewarm(text),
             ensureModel: lang => sherpaTts.ensureModel(lang),
+            cancelModel: lang => sherpaTts.cancelModel(lang),
             install: id => installEngine(id, installEnv(), sherpaTts.ttsEvents),
             cancelInstall: id => cancelInstall(id),
             stopEngine: id => sherpaTts.speechRuntime().stop(id),

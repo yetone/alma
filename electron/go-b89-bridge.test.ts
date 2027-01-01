@@ -35,6 +35,7 @@ describe('tts speech runtime ops in go mode (B89)', () => {
             calls.push(`ensure ${lang}`);
             if (lang === 'en') throw new Error('download failed');
         },
+        cancelModel: lang => calls.push(`cancel-model ${lang}`),
         install: async id => {
             calls.push(`install ${id}`);
             throw new Error('reported elsewhere');
@@ -109,6 +110,13 @@ describe('tts speech runtime ops in go mode (B89)', () => {
         expect(await json({ op: 'ensure-model', lang: 'fr' })).toEqual({ ok: true });
         expect(await json({ op: 'ensure-model', lang: 'en' })).toEqual({ error: 'download failed' });
         expect(calls).toEqual(['ensure zh', 'ensure en']);
+    });
+
+    it('cancels a sherpa model download by language', async () => {
+        calls.length = 0;
+        expect(await json({ op: 'cancel-model', lang: 'en' })).toEqual({ ok: true });
+        expect(await json({ op: 'cancel-model', lang: 'fr' })).toEqual({ ok: true });
+        expect(calls).toEqual(['cancel-model en', 'cancel-model zh']);
     });
 
     it('installs in the background, cancels, and releases an engine', async () => {

@@ -94,7 +94,8 @@ export interface SpeechRuntime {
      * The chosen engine isn't on disk yet: fetch it in the background (the
      * standard voice reads meanwhile). A failed attempt waits an hour.
      */
-    autoInstall(): void;
+    autoInstall(): boolean;
+    installing(): boolean;
     /** Stop a worker (after its engine is removed or reinstalled). */
     stop(id: MlxEngineId): void;
     running(id: MlxEngineId): boolean;
@@ -159,22 +160,29 @@ export function createSpeechRuntime(sherpa: (clean: string) => Promise<SynthResu
     });
 
     let autoFailedAt = 0;
+    const installing = () => {
+        const id = configuredEngine();
+        return id !== 'sherpa' && installState(id) !== null;
+    };
     const autoInstall = () => {
         const id = configuredEngine();
-        if (id === 'sherpa' || !MLX_ENGINES[id].installable) return;
-        if (engineInstalled(id) || installState(id)) return;
-        if (Date.now() - autoFailedAt < 60 * 60_000) return;
+        if (id === 'sherpa' || !MLX_ENGINES[id].installable) return false;
+        if (engineInstalled(id)) return false;
+        if (installState(id)) return true;
+        if (Date.now() - autoFailedAt < 60 * 60_000) return false;
         console.log(`[tts] installing ${id} for Read Aloud in the background`);
         installEngine(id, installEnv(), events).catch(err => {
             autoFailedAt = Date.now();
             console.warn(`[tts] ${id} install failed:`, err instanceof Error ? err.message : err);
         });
+        return true;
     };
     events.on('engine-ready', ({ engine }: { engine: MlxEngineId }) => router.reset(engine));
 
     return {
         router,
         autoInstall,
+        installing,
         activeEngine: () => router.activeMlxEngine(),
         prewarm: () => router.prewarm(),
         stop: id => {

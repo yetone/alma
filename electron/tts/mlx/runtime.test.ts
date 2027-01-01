@@ -4,7 +4,7 @@ import * as path from 'path';
 import { EventEmitter } from 'events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ settings: {} as Record<string, unknown>, workers: [] as unknown[] }));
+const state = vi.hoisted(() => ({ settings: {} as Record<string, unknown>, workers: [] as unknown[], installing: null as string | null, installed: true }));
 
 vi.mock('../../database-sqlite', () => ({ databaseService: { getSettings: () => state.settings } }));
 vi.mock('../../services/storedSettings', () => ({ parseStoredSettings: (s: unknown) => s }));
@@ -12,13 +12,17 @@ vi.mock('./resources', async () => {
     const p = await import('path');
     return { mlxResourceDir: () => p.join(__dirname) };
 });
-vi.mock('./install', () => ({ installEngine: vi.fn(async () => {}), installState: () => null, proxyEnvFromSettings: () => ({}) }));
+vi.mock('./install', () => ({
+    installEngine: vi.fn(async () => {}),
+    installState: (id: string) => (state.installing === id ? { phase: 'download', downloaded: 1, total: 2 } : null),
+    proxyEnvFromSettings: () => ({}),
+}));
 vi.mock('./engines', async importOriginal => {
     const actual = await importOriginal<typeof import('./engines')>();
     return {
         ...actual,
         preferredEngine: (s: unknown) => actual.preferredEngine(s, 'darwin', 'arm64'),
-        engineInstalled: () => true,
+        engineInstalled: () => state.installed,
         engineModelDir: (id: string) => `/models/${id}`,
         venvPython: () => '/venv/bin/python3',
     };
@@ -57,6 +61,8 @@ describe('speech runtime: reference voice and ALMA_TTS_ENGINE', () => {
         dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mlx-rt-'));
         state.settings = { tts: { engine: 'cosyvoice2' } };
         state.workers.length = 0;
+        state.installing = null;
+        state.installed = true;
         delete process.env.ALMA_TTS_ENGINE;
     });
     afterEach(() => {
@@ -100,6 +106,16 @@ describe('speech runtime: reference voice and ALMA_TTS_ENGINE', () => {
         state.settings = { tts: { engine: 'cosyvoice2' } };
         await rt.synthesize('第四句。');
         expect(argOf(w.launches[2].args, '--ref-audio')).toBe(path.join(__dirname, 'voices', 'zh-female.wav'));
+    });
+
+    it('reports a configured engine install in progress so callers can avoid a sherpa download', () => {
+        state.installed = false;
+        state.installing = 'cosyvoice2';
+        const rt = createSpeechRuntime(sherpa, new EventEmitter());
+        expect(rt.installing()).toBe(true);
+        expect(rt.autoInstall()).toBe(true);
+        state.installing = null;
+        expect(rt.installing()).toBe(false);
     });
 
     it('ALMA_TTS_ENGINE overrides the setting', async () => {

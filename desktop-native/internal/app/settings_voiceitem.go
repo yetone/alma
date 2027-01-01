@@ -27,6 +27,8 @@ type voiceItem struct {
 	remove         func()
 	removing       bool
 	removeLabel    string
+	cancel         func()
+	cancelLabel    string
 }
 
 func voiceItemRow(c *ui.Context, p *theme.Palette, key string, v voiceItem) {
@@ -34,7 +36,17 @@ func voiceItemRow(c *ui.Context, p *theme.Palette, key string, v voiceItem) {
 	switch {
 	case v.loading:
 		it.sub = v.detail
-		it.tail = func() { sValue(c, p, v.figure) }
+		it.tail = func() {
+			ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
+				if v.cancel != nil {
+					if sButton(c.Key("cancel-download"), p, btnOutlineSm, v.cancelLabel, false).Clicked() {
+						v.cancel()
+					}
+				} else {
+					sValue(c, p, v.figure)
+				}
+			})
+		}
 		it.below = func() { voiceProgress(c, p, v.pct, v.pulse) }
 	case v.installed:
 		it.tail = v.tail

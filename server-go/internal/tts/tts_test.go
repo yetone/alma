@@ -503,6 +503,9 @@ func TestSpeechOps(t *testing.T) {
 	eq(t, get(t, e, "POST", "/api/tts/speech/prewarm", `{"text":"你好"}`, 200), `{"ok":true}`)
 	eq(t, get(t, e, "POST", "/api/tts/speech/ensure-model", `{"lang":"en"}`, 500), `{"error":"download failed"}`)
 	eq(t, strings.Join(e.node.calls, "|"), `synthesize {"text":"hi"}|prewarm {"text":"你好"}|runtime|ensure-model {"lang":"en"}`)
+	e.node.calls = nil
+	eq(t, get(t, e, "POST", "/api/tts/speech/cancel-model", `{"lang":"en"}`, 200), `{"ok":true}`)
+	eq(t, strings.Join(e.node.calls, "|"), `cancel-model {"lang":"en"}`)
 	// The message a chunk is part of goes along (a cloud voice's derived style).
 	e.node.calls = nil
 	eq(t, get(t, e, "POST", "/api/tts/speech/synthesize", `{"text":"hi","context":"hi there"}`, 200), `{"audio":"UklGRg=="}`)
