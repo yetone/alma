@@ -186,6 +186,7 @@ type App struct {
 	sp spState        // speech input (speech.go)
 	po promptOptState // prompt optimization (prompt_optimize.go)
 
+	mps           mpsState // 模型方案: the sidebar footer's scheme chip (mps_sidebar.go)
 	models        []api.Model
 	modelsLoaded  bool // the model list has been fetched at least once
 	modelsGen     int  // bumped on every models load (cmpLoadModels refetches capabilities)
@@ -478,6 +479,9 @@ func (a *App) Connect(base string) {
 	a.cancelSettingsLoad()
 	a.update(func() {
 		a.client = client
+		// Load once per client. A reconnect after Node parks must not wake it again.
+		a.mps.loaded = false
+		go a.loadModelPresets(client)
 		a.socket = sock
 		a.backendErr = ""
 		a.settingsLoading = false

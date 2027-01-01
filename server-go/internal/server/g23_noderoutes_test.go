@@ -24,6 +24,8 @@ func TestG23NodeRoutesMatch(t *testing.T) {
 		"/api/gallery/cache/x/y.png",         // a mount
 		"/api/iab/anything/below",
 		"/api/settings",
+		"/api/model-presets",
+		"/api/model-presets/activate",
 	} {
 		if !matches(p) {
 			t.Errorf("%s: no Node route matched", p)

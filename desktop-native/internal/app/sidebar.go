@@ -112,6 +112,7 @@ func (a *App) sbFooterPad(c *ui.Context, p *theme.Palette, pad ...float32) {
 		a.palMoreMenu(c, p, more)
 		a.qq2006FooterExtras(c, p, over > qq2006SpeakerW)
 		a.sxSettingsChip(c, p)           // SettingsWindowChip ml-1 (sx_sidebar.go)
+		a.mpsChip(c, p)                  // 模型方案: the scheme chip (mps_sidebar.go)
 		a.ux28Pill(c, p)                 // ux28_snooze.go: Snoozed N
 		a.bgRunPill(c, p)                // ux_bg_runs.go: background sessions
 		a.ux38Pill(c, p)                 // ux38_archive.go: Archived N
