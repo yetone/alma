@@ -382,9 +382,19 @@ func (b *ChatBackend) Commands(ctx context.Context, paneID, agent string) []Slas
 // CommandsAt is Commands with an optional folder cwd for a lazy new chat
 // whose pane does not exist yet (Discord: humorce).
 func (b *ChatBackend) CommandsAt(ctx context.Context, paneID, cwd, agent string) []SlashCommand {
+	return b.CommandsOn(ctx, paneID, cwd, "", agent)
+}
+
+// CommandsOn is CommandsAt targeted at an hc machine when machine is non-empty,
+// so slash commands and skills for a remote pane or lazy remote tab are read on
+// that machine.
+func (b *ChatBackend) CommandsOn(ctx context.Context, paneID, cwd, machine, agent string) []SlashCommand {
 	q := "/api/herdr/commands?pane=" + chatEncodeURI(paneID) + "&agent=" + chatEncodeURI(agent)
 	if cwd != "" {
 		q += "&cwd=" + chatEncodeURI(cwd)
+	}
+	if machine != "" {
+		q += "&machine=" + chatEncodeURI(machine)
 	}
 	r, err := b.Get(ctx, q)
 	if err != nil || !r.OK {
@@ -404,9 +414,17 @@ func (b *ChatBackend) Mentions(ctx context.Context, paneID, agent string) []Slas
 // MentionsAt is Mentions with an optional folder cwd for a lazy new chat
 // whose pane does not exist yet.
 func (b *ChatBackend) MentionsAt(ctx context.Context, paneID, cwd, agent string) []SlashCommand {
+	return b.MentionsOn(ctx, paneID, cwd, "", agent)
+}
+
+// MentionsOn is MentionsAt targeted at an hc machine when machine is non-empty.
+func (b *ChatBackend) MentionsOn(ctx context.Context, paneID, cwd, machine, agent string) []SlashCommand {
 	q := "/api/herdr/commands?kind=mentions&pane=" + chatEncodeURI(paneID) + "&agent=" + chatEncodeURI(agent)
 	if cwd != "" {
 		q += "&cwd=" + chatEncodeURI(cwd)
+	}
+	if machine != "" {
+		q += "&machine=" + chatEncodeURI(machine)
 	}
 	r, err := b.Get(ctx, q)
 	if err != nil || !r.OK {

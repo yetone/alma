@@ -546,15 +546,19 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	if len(d.atts) == 0 {
 		query, asked = herdr.SlashQuery(d.text)
 	}
-	if asked && agent != "" && len(builtins) > 0 && (d.ownFor != agent || time.Since(d.ownAt) >= time.Minute) {
-		d.ownFor, d.ownAt = agent, time.Now()
-		b, paneID := sel.Backend, pane.ID
+	ownKey := agent
+	if sel.Machine != "" {
+		ownKey = agent + "\x00" + sel.Machine
+	}
+	if asked && agent != "" && len(builtins) > 0 && (d.ownFor != ownKey || time.Since(d.ownAt) >= time.Minute) {
+		d.ownFor, d.ownAt = ownKey, time.Now()
+		b, paneID, cwd, machine := sel.Backend, pane.ID, pane.Cwd, sel.Machine
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			own := b.Commands(ctx, paneID, agent)
+			own := b.CommandsOn(ctx, paneID, cwd, machine, agent)
 			cancel()
 			a.update(func() {
-				if d.ownFor == agent {
+				if d.ownFor == ownKey {
 					d.own = own
 				}
 			})
@@ -572,15 +576,15 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	if !asked && mSigil != "" {
 		mQuery, mAt, mAsked = herdr.MentionQueryOf(mSigil, d.text)
 	}
-	if mAsked && (d.mentionsFor != agent || time.Since(d.mentionsAt) >= time.Minute) {
-		d.mentionsFor, d.mentionsAt = agent, time.Now()
-		b, paneID := sel.Backend, pane.ID
+	if mAsked && (d.mentionsFor != ownKey || time.Since(d.mentionsAt) >= time.Minute) {
+		d.mentionsFor, d.mentionsAt = ownKey, time.Now()
+		b, paneID, cwd, machine := sel.Backend, pane.ID, pane.Cwd, sel.Machine
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			list := b.Mentions(ctx, paneID, agent)
+			list := b.MentionsOn(ctx, paneID, cwd, machine, agent)
 			cancel()
 			a.update(func() {
-				if d.mentionsFor == agent {
+				if d.mentionsFor == ownKey {
 					d.mentions = list
 				}
 			})

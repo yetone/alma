@@ -165,6 +165,8 @@ type Service struct {
 	icons    iconState       // GET /api/herdr/workspace-icons (workspace_icons.go)
 	custom   customIconState // PUT /api/herdr/workspace-icons (custom_icons.go)
 	models   modelsState     // GET /api/herdr/models (agent_models.go)
+	// remoteCommands caches /api/herdr/commands lookups on hc machines (commands_machine.go).
+	remoteCommands remoteCommandsCache
 	// uploadsPruned is when pruneUploads last ran (unix ms).
 	uploadsPruned atomic.Int64
 
