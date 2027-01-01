@@ -517,6 +517,8 @@ func (t *turn) localSuccess(ctx context.Context, o *nodebridge.TurnOutcome, capt
 		}
 		if src := t.localSource(); isAutomatedFailureNoticeSource(src) {
 			t.writeFailureNotice(ctx, failureNoticeText(src, text))
+		} else if t.isBotDMThread(ctx) {
+			t.writeFailureNotice(ctx, botDMFailureNoticeText(text))
 		}
 	}
 	if !t.localTakenOver() {

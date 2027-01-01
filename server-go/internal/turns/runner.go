@@ -1232,9 +1232,28 @@ func (t *turn) promoteForegroundTasks() {
 
 func (t *turn) abort() {
 	t.mu.Lock()
+	already := t.aborted
+	done := t.streamDone
 	t.aborted = true
 	t.mu.Unlock()
 	t.cancel()
+	if !already && !done {
+		t.resetACPSession()
+	}
+}
+
+func (t *turn) resetACPSession() {
+	if t == nil || t.p == nil || t.p.ACP == nil || t.r == nil || t.r.ACP == nil {
+		return
+	}
+	acpHost := t.r.ACP()
+	if acpHost == nil {
+		return
+	}
+	if r, ok := acpHost.(acpSessionResetter); ok {
+		log.Printf("[ACP] Resetting session after aborted turn for thread %s, provider %s", t.p.ThreadID, t.p.ProviderID)
+		r.ResetSession(t.p.ThreadID, t.p.ProviderID)
+	}
 }
 
 func (t *turn) isAborted() bool {
@@ -2140,7 +2159,10 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				firstEnded = firstEnded || ended
 				continue
 			}
-			if acpHost != nil && acpSteerCancelled.Load() && len(eff) == 0 {
+			// Defer inserting the initial ACP assistant row until actual
+			// content (text, reasoning, tool, or file) arrives so an
+			// immediate stream error does not leave an empty step-start row.
+			if acpHost != nil && isStepStartOnlyParts(eff) {
 				continue
 			}
 			ended = ended || firstEnded
@@ -2172,6 +2194,12 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		if fired, e := wd.result(); fired {
 			t.promoteForegroundTasks()
 			iterCancel()
+			if acpHost != nil {
+				if r, ok := acpHost.(acpSessionResetter); ok {
+					log.Printf("[ACP] Resetting session after stream inactivity timeout for thread %s, provider %s", p.ThreadID, p.ProviderID)
+					r.ResetSession(p.ThreadID, p.ProviderID)
+				}
+			}
 			return nil, e
 		}
 		if loopErr != nil && !t.isAborted() {
@@ -2201,7 +2229,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		} else {
 			t.waitStopGate()
 		}
-		if aborted && latest != nil && iterations > 0 {
+		if aborted && latest != nil && iterations > 0 && !(acpHost != nil && tr == nil && isStepStartOnlyParts(latest.Parts)) {
 			if body, err := json.Marshal(latest); err == nil {
 				t.r.fence()
 				if _, err := t.row(nodebridge.RowStopped, body, false); err != nil {

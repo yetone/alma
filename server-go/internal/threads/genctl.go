@@ -91,6 +91,11 @@ type Controls struct {
 	// makes way for a new turn (goesOn), nor of a scheduled task's. It must
 	// not block. nil = nobody listens.
 	UserStopped func(threadID string)
+	// OnResetStop runs when stop_generation takes the idle/reset path
+	// (broadcasting thread_generating {isGenerating: false, reason: "reset"})
+	// so thread-scoped runtime state such as a cancelling or wedged ACP
+	// session is disposed before the reset broadcast reaches clients.
+	OnResetStop func(threadID string)
 }
 
 const controlTimeout = 15 * time.Second

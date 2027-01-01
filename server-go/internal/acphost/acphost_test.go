@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -788,5 +789,50 @@ func TestLiveContextUsageUpdatesAcrossCompactionOnlyForActiveSession(t *testing.
 	}
 	if got := hub2.got(); strings.Join(got, "\n") != strings.Join(want2, "\n") {
 		t.Fatalf("compact-window events:\ngot:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want2, "\n"))
+	}
+}
+
+func TestHostResetThreadAndCancelledModelDoNotLeakSession(t *testing.T) {
+	a := &fakeAgent{}
+	h, _ := newHost(t, a, nil)
+	cfg := nodebridge.TurnACPConfig{Command: "fake-acp", Cwd: t.TempDir()}
+	prep := func(tid string) *nodebridge.TurnPrepareResponse {
+		return &nodebridge.TurnPrepareResponse{
+			ThreadID: tid, ProviderID: "acp-1", ModelID: "default",
+			ACP: &nodebridge.TurnACP{Config: cfg, Source: "app"},
+		}
+	}
+
+	// Pre-cancelled context must not spawn or retain a session.
+	cancelledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := h.Model(cancelledCtx, prep("aborted-th"), nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Model(cancelled) err = %v, want context.Canceled", err)
+	}
+	if h.Manager().Has("aborted-th", "acp-1") {
+		t.Fatal("pre-cancelled Model left a session registered")
+	}
+
+	// ResetThread disposes only the target thread's session and clears its denial.
+	if _, err := h.Model(context.Background(), prep("th-reset"), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Model(context.Background(), prep("th-keep"), nil); err != nil {
+		t.Fatal(err)
+	}
+	keepSess := h.Manager().Get("th-keep", "acp-1")
+	h.onToolResult(acpsession.ToolExecutionResult{ThreadID: "th-reset", ToolCallID: "c1", Status: "permission-denied"})
+
+	if n := h.ResetThread("th-reset"); n != 1 {
+		t.Fatalf("ResetThread(th-reset) = %d, want 1", n)
+	}
+	if h.Manager().Has("th-reset", "acp-1") {
+		t.Fatal("ResetThread left session registered")
+	}
+	if h.TakeDenial("th-reset") {
+		t.Fatal("ResetThread did not clear pending denial state")
+	}
+	if h.Manager().Get("th-keep", "acp-1") != keepSess {
+		t.Fatal("ResetThread disturbed another thread's healthy session")
 	}
 }

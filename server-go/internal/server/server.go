@@ -1021,6 +1021,11 @@ func New(cfg Config) *Server {
 				if s.legion != nil {
 					go s.legion.LeadStopped(lead.AlmaRef(tid))
 				}
+			},
+			OnResetStop: func(tid string) {
+				if s.ACP != nil {
+					s.ACP.ResetThread(tid)
+				}
 			}})
 	}
 	// B23: /api/chat/completions (text-only requests on custom / openai /

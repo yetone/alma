@@ -546,6 +546,19 @@ func firstRowWaits(parts []ai.UIMessagePart) bool {
 	return (last.Type == "text" || last.Type == "reasoning") && last.Text == "" && last.State == "streaming"
 }
 
+// isStepStartOnlyParts reports whether parts contain no actual content yet
+// (empty or only step-start markers). Writing an assistant row before any
+// text, reasoning, tool, or file arrives leaves orphaned empty step-start rows
+// in SQLite when an ACP prompt immediately fails.
+func isStepStartOnlyParts(parts []ai.UIMessagePart) bool {
+	for i := range parts {
+		if parts[i].Type != "step-start" {
+			return false
+		}
+	}
+	return true
+}
+
 // hasFinishedStep: parts hold a tool call that ran to its output (the
 // retry budget's proof that an attempt moved the task on).
 func hasFinishedStep(parts []ai.UIMessagePart) bool {

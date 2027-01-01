@@ -57,6 +57,13 @@ type acpContextUsedReader interface {
 	TurnContextUsed(threadID, providerID string) int
 }
 
+// acpSessionResetter is an optional capability on ACPHost (*acphost.Host) to
+// dispose a timed-out or stuck ACP session so the retry or next user turn
+// starts a fresh agent process.
+type acpSessionResetter interface {
+	ResetSession(threadID, providerID string)
+}
+
 // acpSteerPoll is how often an ACP turn polls for a queued steering message
 // while its prompt is in flight.
 var acpSteerPoll = 250 * time.Millisecond

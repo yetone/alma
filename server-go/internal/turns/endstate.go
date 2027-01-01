@@ -123,6 +123,11 @@ func (t *turn) writeEndState(resp *nodebridge.TurnFinishResponse) {
 		} else {
 			localGap(t, "the end state was not written: the automated turn's failure notice is not written")
 		}
+	} else if ok && len(resp.GenerationError) > 0 && t.localNotice == nil && t.isBotDMThread(ctx) {
+		// Bot DM threads render as IM bubble streams that hide tool-only and
+		// reasoning-only rows; persist a visible failure notice so terminal
+		// errors (timeouts, ACP failures) never look like silent drops.
+		t.writeFailureNotice(ctx, botDMFailureNoticeText(generationErrorText(resp.GenerationError)))
 	}
 	if cu := resp.ContextUsage; ok && cu != nil && len(cu.Update) > 0 {
 		if err := t.r.Threads.Broadcast(ctx, "context_usage_update", cu.Update, nil); err != nil {

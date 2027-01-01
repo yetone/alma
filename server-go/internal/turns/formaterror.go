@@ -18,11 +18,14 @@ package turns
 // alone.
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"os"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -338,4 +341,69 @@ func failureNoticeText(source string, errorText js16) js16 {
 		brief = u16("Generation failed")
 	}
 	return cat(u16("⚠️ Generation failed ("+source+"): "), brief.slice(500))
+}
+
+// botDMFailureNoticeText formats a visible, persisted failure notice for a
+// bot DM turn that terminated with an error (e.g. stream timeout or provider
+// failure). Bot DMs render as IM bubble streams that hide tool-only and
+// reasoning-only rows, so without a persisted text notice a failed turn looks
+// like permanent silence.
+func botDMFailureNoticeText(errorText js16) js16 {
+	brief := errorText.trim()
+	if len(brief) == 0 {
+		brief = u16("Generation failed")
+	}
+	return cat(u16("⚠️ Generation failed: "), brief.slice(500), u16(" — please retry."))
+}
+
+// generationErrorText extracts the human-readable error message from a
+// marshaled generation_error payload.
+func generationErrorText(raw json.RawMessage) js16 {
+	if len(raw) > 0 {
+		if v, err := jsonx.Parse(raw); err == nil {
+			if o, ok := jsonx.AsObject(v); ok && o != nil {
+				if msg := valueJS16(o.Val("error")); len(msg.trim()) > 0 {
+					return msg
+				}
+				if msg := valueJS16(o.Val("message")); len(msg.trim()) > 0 {
+					return msg
+				}
+			}
+		}
+	}
+	return u16("Generation failed")
+}
+
+// isBotDMThread reports whether the turn's thread is a 1:1 bot DM thread
+// (either via chat_threads.metadata.botDm or bots.dm_thread_id).
+func (t *turn) isBotDMThread(ctx context.Context) bool {
+	if t.r.DB == nil || t.p.ThreadID == "" {
+		return false
+	}
+	db := t.r.DB()
+	if db == nil {
+		return false
+	}
+	qctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	var rawMeta sql.NullString
+	if err := db.QueryRowContext(qctx, `SELECT metadata FROM chat_threads WHERE id = ?`, t.p.ThreadID).Scan(&rawMeta); err == nil && rawMeta.Valid && rawMeta.String != "" {
+		if v, err := jsonx.Parse([]byte(rawMeta.String)); err == nil {
+			if md, ok := jsonx.AsObject(v); ok && md != nil {
+				if dm, ok := jsonx.AsObject(md.Val("botDm")); ok && dm != nil {
+					if bid, _ := dm.Val("botId").(string); bid != "" {
+						return true
+					}
+					if slug, _ := dm.Val("slug").(string); slug != "" {
+						return true
+					}
+				}
+			}
+		}
+	}
+	var one int
+	if err := db.QueryRowContext(qctx, `SELECT 1 FROM bots WHERE dm_thread_id = ? LIMIT 1`, t.p.ThreadID).Scan(&one); err == nil {
+		return true
+	}
+	return false
 }

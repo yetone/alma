@@ -36,6 +36,15 @@ type fakeACP struct {
 	// with it as the real model does (an error part, no finish).
 	fail          error
 	failAfterText bool
+	// hangFirstTool simulates an ACP tool call that stops sending output until
+	// ctx is cancelled (triggering STREAM_INACTIVITY_TIMEOUT).
+	hangFirstTool bool
+	// hangFirstPrompt simulates an ACP prompt that emits only stream-start
+	// (step-start) and blocks until ctx is cancelled, signalling promptStarted.
+	hangFirstPrompt bool
+	promptStarted   chan struct{}
+	// resetSessions records calls to ResetSession(threadID, providerID).
+	resetSessions [][2]string
 	// compactionEnds counts the turns that asked to close the agent's
 	// own compaction.
 	compactionEnds int
@@ -62,7 +71,35 @@ func (m acpModel) DoStream(ctx context.Context, o provider.CallOptions) (*provid
 	h.turnCtx = [2]string{tid, mid}
 	h.mu.Unlock()
 	fail := h.fail
+	hangTool := h.hangFirstTool && n == 0
+	hangPrompt := h.hangFirstPrompt && n == 0
+	startedCh := h.promptStarted
 	seq := iter.Seq[provider.StreamPart](func(yield func(provider.StreamPart) bool) {
+		if hangPrompt {
+			if !yield(provider.StreamPart{Type: "stream-start"}) {
+				return
+			}
+			if startedCh != nil {
+				select {
+				case <-startedCh:
+				default:
+					close(startedCh)
+				}
+			}
+			<-ctx.Done()
+			return
+		}
+		if hangTool {
+			pe := true
+			if !yield(provider.StreamPart{Type: "stream-start"}) {
+				return
+			}
+			if !yield(provider.StreamPart{Type: "tool-call", ToolCallID: "call_hang_1", ToolName: "bash", Input: `{"command":"curl https://books.fo"}`, ProviderExecuted: &pe}) {
+				return
+			}
+			<-ctx.Done()
+			return
+		}
 		if fail != nil {
 			parts := []provider.StreamPart{{Type: "stream-start"}}
 			if h.failAfterText {
@@ -115,6 +152,11 @@ func (h *fakeACP) EndCompaction(string) {
 func (h *fakeACP) SetTimerReset(_ string, f func()) {
 	h.mu.Lock()
 	h.resetFn = f
+	h.mu.Unlock()
+}
+func (h *fakeACP) ResetSession(threadID, providerID string) {
+	h.mu.Lock()
+	h.resetSessions = append(h.resetSessions, [2]string{threadID, providerID})
 	h.mu.Unlock()
 }
 
@@ -299,5 +341,162 @@ func TestACPPartialReplyCarriesDisconnectToFinalizer(t *testing.T) {
 	}
 	if len(h.prompts) != 1 {
 		t.Fatal("disconnected ACP work was replayed")
+	}
+}
+
+func TestACPStreamErrorDoesNotWriteEmptyStepStartRow(t *testing.T) {
+	h := &fakeACP{
+		script: []string{""},
+		fail:   &acp.RequestError{Code: -32603, Message: "Failed to send user message: executor has not processed the previous input yet"},
+	}
+	b, fin := runACPTurn(t, h)
+	if fin.Error == nil || !strings.Contains(fin.Error.Message, "executor has not processed the previous input yet") {
+		t.Fatalf("unexpected finish: %+v", fin)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, row := range b.rows {
+		if row.Op == nodebridge.RowFirst {
+			t.Fatalf("immediate ACP stream error must not insert an empty step-start row: %s", string(row.Message))
+		}
+	}
+}
+
+func TestACPStreamTimeoutResetsSessionAndAllowsFollowUpTurn(t *testing.T) {
+	h := &fakeACP{
+		script:        []string{"unused", "recovered answer"},
+		hangFirstTool: true,
+	}
+	runWithTimeout := func(turnID, msgID, uiID string, timeoutMs int) nodebridge.TurnFinishRequest {
+		b := &acpFakeBridge{fakeBridge: newFakeBridge()}
+		r := &Runner{Bridge: b, Threads: &fakeThreads{}}
+		r.DB = func() *sqlDB { return nil }
+		r.Model = func(*nodebridge.TurnPrepareResponse, providerutils.FetchFunc) (provider.LanguageModel, error) {
+			t.Fatal("an ACP turn built a provider model")
+			return nil, nil
+		}
+		r.ACP = func() ACPHost { return h }
+		b.mu.Lock()
+		b.runner = r
+		b.mu.Unlock()
+		p := map[string]any{
+			"kind": "go", "turnId": turnID, "threadId": "t1", "messageStorageId": msgID, "uiMessageId": uiID,
+			"providerId": "acp-1", "modelId": "default", "systemPrompt": "sys",
+			"modelMessages":   []any{map[string]any{"role": "user", "content": "check books.fo"}},
+			"streamTimeoutMs": timeoutMs, "toolTimeoutMs": timeoutMs,
+			"acp": map[string]any{"config": map[string]any{"command": "agy", "cwd": "/w"}, "source": "app"},
+		}
+		raw, _ := json.Marshal(p)
+		r.Run(raw)
+		select {
+		case fin := <-b.finish:
+			return fin
+		case <-time.After(10 * time.Second):
+			t.Fatalf("turn %s did not finish", turnID)
+			return nodebridge.TurnFinishRequest{}
+		}
+	}
+
+	fin1 := runWithTimeout("turn-timeout", "t1--ui1", "ui1", 60)
+	if fin1.Error == nil || fin1.Error.Message != "STREAM_INACTIVITY_TIMEOUT" {
+		t.Fatalf("turn 1 finish = %+v, want STREAM_INACTIVITY_TIMEOUT", fin1)
+	}
+	h.mu.Lock()
+	resets := append([][2]string(nil), h.resetSessions...)
+	h.mu.Unlock()
+	if len(resets) != 1 || resets[0] != [2]string{"t1", "acp-1"} {
+		t.Fatalf("ACP session resets = %v, want [[t1 acp-1]]", resets)
+	}
+
+	// Subsequent user turn on the same thread starts cleanly and produces a reply.
+	fin2 := runWithTimeout("turn-followup", "t1--ui2", "ui2", 5000)
+	if fin2.Error != nil || fin2.Outcome == nil || fin2.Outcome.MessageStorageID != "t1--ui2" {
+		t.Fatalf("follow-up turn finish = %+v, want clean outcome", fin2)
+	}
+}
+
+// TestACPManualStopResetsSessionAndSkipsEmptyStepStartRow verifies that
+// aborting an in-flight ACP turn via Runner.Abort (the Go-served stop path)
+// resets the ACP session once, does not persist an empty step-start stopped
+// row, and leaves normal completed turns untouched.
+func TestACPManualStopResetsSessionAndSkipsEmptyStepStartRow(t *testing.T) {
+	started := make(chan struct{})
+	h := &fakeACP{
+		script:          []string{"unused", "recovered after stop", "normal reuse"},
+		hangFirstPrompt: true,
+		promptStarted:   started,
+	}
+	b := &acpFakeBridge{fakeBridge: newFakeBridge()}
+	r := &Runner{Bridge: b, Threads: &fakeThreads{}}
+	r.DB = func() *sqlDB { return nil }
+	r.Model = func(*nodebridge.TurnPrepareResponse, providerutils.FetchFunc) (provider.LanguageModel, error) {
+		t.Fatal("an ACP turn built a provider model")
+		return nil, nil
+	}
+	r.ACP = func() ACPHost { return h }
+	b.mu.Lock()
+	b.runner = r
+	b.mu.Unlock()
+
+	runTurn := func(turnID, msgID, uiID string) {
+		p := map[string]any{
+			"kind": "go", "turnId": turnID, "threadId": "botdm-stop", "messageStorageId": msgID, "uiMessageId": uiID,
+			"providerId": "acp-1", "modelId": "default", "systemPrompt": "sys",
+			"modelMessages":   []any{map[string]any{"role": "user", "content": "hello"}},
+			"streamTimeoutMs": 5000, "toolTimeoutMs": 5000,
+			"acp": map[string]any{"config": map[string]any{"command": "agy", "cwd": "/w"}, "source": "app"},
+		}
+		raw, _ := json.Marshal(p)
+		r.Run(raw)
+	}
+
+	runTurn("turn-stop-1", "botdm-stop--ui1", "ui1")
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first ACP prompt did not start")
+	}
+	r.Abort("turn-stop-1")
+	// A duplicate late Abort must be a no-op and not reset again.
+	r.Abort("turn-stop-1")
+
+	select {
+	case fin := <-b.finish:
+		if fin.Error == nil || fin.Error.Name != "AbortError" {
+			t.Fatalf("stopped turn finish = %+v, want AbortError", fin)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("stopped turn did not finish")
+	}
+
+	h.mu.Lock()
+	resets := append([][2]string(nil), h.resetSessions...)
+	h.mu.Unlock()
+	if len(resets) != 1 || resets[0] != [2]string{"botdm-stop", "acp-1"} {
+		t.Fatalf("ACP session resets after stop = %v, want [[botdm-stop acp-1]]", resets)
+	}
+	b.mu.Lock()
+	for _, row := range b.rows {
+		if row.Op == nodebridge.RowFirst || row.Op == nodebridge.RowStopped {
+			t.Fatalf("stopped step-start-only ACP turn wrote row op %q: %s", row.Op, string(row.Message))
+		}
+	}
+	b.mu.Unlock()
+
+	// Next turn succeeds and does not trigger another ResetSession.
+	runTurn("turn-stop-2", "botdm-stop--ui2", "ui2")
+	select {
+	case fin := <-b.finish:
+		if fin.Error != nil || fin.Outcome == nil || fin.Outcome.MessageStorageID != "botdm-stop--ui2" {
+			t.Fatalf("follow-up turn finish = %+v, want clean outcome", fin)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("follow-up turn did not finish")
+	}
+	h.mu.Lock()
+	resetsAfter := len(h.resetSessions)
+	h.mu.Unlock()
+	if resetsAfter != 1 {
+		t.Fatalf("healthy completed turn unexpectedly reset ACP session (total resets=%d)", resetsAfter)
 	}
 }

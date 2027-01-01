@@ -188,3 +188,41 @@ func TestG26RollbackFailedReplacement(t *testing.T) {
 		t.Fatal("a refused rollback deleted the row")
 	}
 }
+
+func TestFailureNoticeStampsBotAuthor(t *testing.T) {
+	db, _, svc := setupB26(t)
+	thread(t, db, "t-bot", "贴心小秘", `{"botDm":{"botId":"bot_xiaomi","slug":"xiaomi"},"activePath":["u1"]}`)
+	message(t, db, "u1", "t-bot", "", "2026-01-01T00:00:01.000Z", "2026-01-01T00:00:01.000Z")
+	svc.ThreadBotAuthor = func(_ context.Context, threadID string) *jsonx.Object {
+		if threadID != "t-bot" {
+			return nil
+		}
+		o := jsonx.NewObject()
+		o.Set("botId", "bot_xiaomi")
+		o.Set("slug", "xiaomi")
+		o.Set("name", "贴心小秘")
+		return o
+	}
+	svc.Reindex = func(_ context.Context, _ *sql.DB, _ string) (bool, error) { return true, nil }
+	var pushed []string
+	ok := svc.FailureNotice(context.Background(), "t-bot", "genfail-123", "⚠️ Generation failed: Stream timed out — please retry.", func(_ context.Context, typ string, _ any) error {
+		pushed = append(pushed, typ)
+		return nil
+	})
+	if !ok {
+		t.Fatal("FailureNotice returned false")
+	}
+	var rawMsg, rawMeta string
+	if err := db.QueryRow(`SELECT message, metadata FROM chat_messages WHERE id = 't-bot--genfail-123'`).Scan(&rawMsg, &rawMeta); err != nil {
+		t.Fatalf("query failure notice row: %v", err)
+	}
+	if !strings.Contains(rawMsg, "Stream timed out") {
+		t.Fatalf("message missing visible text: %s", rawMsg)
+	}
+	if !strings.Contains(rawMeta, `"turnEndReason":"error"`) || !strings.Contains(rawMeta, `"slug":"xiaomi"`) {
+		t.Fatalf("metadata missing turnEndReason or botAuthor: %s", rawMeta)
+	}
+	if len(pushed) != 1 || pushed[0] != "message_added" {
+		t.Fatalf("pushed = %v, want [message_added]", pushed)
+	}
+}

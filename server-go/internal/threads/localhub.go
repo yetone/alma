@@ -459,6 +459,9 @@ func (s *Service) resetStop(ctx context.Context, threadID string) bool {
 	if _, err := db.ExecContext(ctx, `UPDATE chat_threads SET is_generating = 0, updated_at = ? WHERE id = ? AND is_generating = 1`, now, threadID); err != nil {
 		log.Printf("[genctl] thread %s: idle stop is_generating: %v", threadID, err)
 	}
+	if s.ctl != nil && s.ctl.OnResetStop != nil {
+		s.ctl.OnResetStop(threadID)
+	}
 	// A map, not a *jsonx.Object: Broadcast's envelope is a struct, which
 	// jsonx hands to encoding/json, and that writes an Object as {}. The
 	// keys come out sorted: id, isGenerating, reason, Node's order.

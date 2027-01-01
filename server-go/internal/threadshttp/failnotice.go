@@ -33,6 +33,11 @@ func (s *Service) FailureNotice(ctx context.Context, threadID, uiID string, text
 	msg.Set("parts", []any{part})
 	meta := jsonx.NewObject()
 	meta.Set("turnEndReason", "error")
+	if s.ThreadBotAuthor != nil {
+		if ba := s.ThreadBotAuthor(ctx, threadID); ba != nil {
+			meta.Set("botAuthor", ba)
+		}
+	}
 	if err := msgtree.Insert(ctx, db, msgtree.Request{
 		ThreadID: threadID,
 		Row: msgtree.Row{

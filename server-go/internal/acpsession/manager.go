@@ -447,6 +447,19 @@ func (m *Manager) RecordLinkedProviderModels(linkedID, targetModelID string, pas
 	m.passthrough[linkedID] = append([]string{}, passthrough...)
 }
 
+// IsStuckSessionError reports whether an ACP prompt error indicates that the
+// agent's session/executor is stuck cancelling or blocked on a prior turn and
+// cannot accept further prompts until the agent process is recycled.
+func IsStuckSessionError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "running prompt is being cancelled") ||
+		strings.Contains(msg, "running prompt is being canceled") ||
+		strings.Contains(msg, "executor has not processed the previous input yet")
+}
+
 // Prompt runs one prompt turn under the Stop guard (guardAcpModel).
 func (m *Manager) Prompt(ctx context.Context, s *Session, sessionID string, prompt func() (any, error)) (any, error) {
 	m.mu.Lock()
@@ -462,7 +475,12 @@ func (m *Manager) Prompt(ctx context.Context, s *Session, sessionID string, prom
 	s.mu.Lock()
 	s.turnThread, s.turnMessage = tid, mid
 	s.mu.Unlock()
-	return s.Guard.Prompt(ctx, sessionID, s.Agent.SessionCancel, prompt)
+	res, err := s.Guard.Prompt(ctx, sessionID, s.Agent.SessionCancel, prompt)
+	if err != nil && IsStuckSessionError(err) {
+		m.d.Log("[ACP] Session executor stuck/cancelling (%v) — disposing session (%s)", err, s.Key)
+		m.dispose(s, false)
+	}
+	return res, err
 }
 
 func (m *Manager) hooks(s *Session) TurnHooks {
@@ -712,6 +730,15 @@ func (m *Manager) disposeSession(s *Session, immediate bool) {
 	}
 }
 
+// DisposeSession disposes s only if it is still the current live session for
+// its key, preventing a late cleanup from disturbing a replacement session.
+func (m *Manager) DisposeSession(s *Session) {
+	if s == nil {
+		return
+	}
+	m.dispose(s, false)
+}
+
 func (m *Manager) dispose(s *Session, immediate bool) {
 	m.mu.Lock()
 	if m.sessions[s.Key] != s {
@@ -926,6 +953,22 @@ func (m *Manager) CleanupForProvider(threadID, providerID string) {
 	key := SessionKey(threadID, providerID)
 	m.disposeAll(m.take(func(s *Session) bool { return s.Key == key }), false)
 	m.unpark(func(p parkedSession) bool { return p.threadID == threadID && p.providerID == providerID })
+}
+
+// ResetThread disposes all live ACP sessions and clears parked session IDs
+// associated with threadID (for example after an explicit user stop/reset) so
+// the next prompt starts a fresh agent process instead of reusing a cancelling
+// or wedged session.
+func (m *Manager) ResetThread(threadID string) int {
+	if threadID == "" {
+		return 0
+	}
+	ss := m.take(func(s *Session) bool {
+		return s.ThreadID == threadID || s.AlmaThreadID == threadID || s.Config.RequestThreadID == threadID
+	})
+	m.disposeAll(ss, false)
+	m.unpark(func(p parkedSession) bool { return p.threadID == threadID })
+	return len(ss)
 }
 
 // CleanupOtherProviders is cleanupOtherProvidersForThread.

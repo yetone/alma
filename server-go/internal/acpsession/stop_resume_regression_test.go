@@ -2,6 +2,7 @@ package acpsession
 
 import (
 	"context"
+	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -175,5 +176,96 @@ func TestStopResumeRetiredPromptDoesNotRun(t *testing.T) {
 	_, err := r.m.Prompt(context.Background(), old, "old", func() (any, error) { called = true; return nil, nil })
 	if called || err == nil {
 		t.Fatal("a retired session started another prompt")
+	}
+}
+
+func TestStuckSessionErrorDisposesAndRecoversOnNextTurn(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		errText     string
+		wantDispose bool
+	}{
+		{
+			name:        "cancelling prompt rejected",
+			errText:     "Can't add this prompt to session sess-1: the running prompt is being cancelled; wait for it to finish, then send this prompt again",
+			wantDispose: true,
+		},
+		{
+			name:        "canceling prompt rejected (US spelling)",
+			errText:     "Can't add this prompt to session sess-1: the running prompt is being canceled",
+			wantDispose: true,
+		},
+		{
+			name:        "stuck executor rejected",
+			errText:     "Failed to send user message: executor has not processed the previous input yet",
+			wantDispose: true,
+		},
+		{
+			name:        "ordinary error keeps session",
+			errText:     "rate limit exceeded",
+			wantDispose: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t)
+			old := r.session("chat")
+			_, err := r.m.Prompt(context.Background(), old, "sess-1", func() (any, error) {
+				return nil, errors.New(tc.errText)
+			})
+			if err == nil {
+				t.Fatal("expected prompt error")
+			}
+			next := r.session("chat")
+			if tc.wantDispose {
+				if next == old {
+					t.Fatalf("stuck ACP session was reused after %q", tc.errText)
+				}
+				if len(r.disposedKeys()) != 1 {
+					t.Fatalf("disposed = %v, want 1", r.disposedKeys())
+				}
+				// The fresh session accepts the follow-up user turn cleanly.
+				res, err := r.m.Prompt(context.Background(), next, "sess-2", func() (any, error) {
+					return "ok", nil
+				})
+				if err != nil || res != "ok" {
+					t.Fatalf("fresh session prompt failed: res=%v err=%v", res, err)
+				}
+			} else if next != old {
+				t.Fatalf("healthy session was unexpectedly replaced on %q", tc.errText)
+			}
+		})
+	}
+}
+
+func TestResetThreadDisposesCancelledSessionWithoutTouchingOtherThreads(t *testing.T) {
+	r := newRig(t)
+	r.m.d.CancelGrace = -1
+	botDM := r.session("botdm-1")
+	healthy := r.session("other-thread")
+
+	started, finish, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = r.m.Prompt(context.Background(), botDM, "sess-botdm", func() (any, error) {
+			close(started)
+			<-finish
+			return nil, nil
+		})
+	}()
+	<-started
+	defer func() { close(finish); <-done }()
+	botDM.Guard.Cancel()
+
+	if n := r.m.ResetThread("botdm-1"); n != 1 {
+		t.Fatalf("ResetThread(botdm-1) = %d, want 1", n)
+	}
+	if r.m.Has("botdm-1", "p") {
+		t.Fatal("cancelled session remained registered after ResetThread")
+	}
+	if next := r.session("botdm-1"); next == botDM {
+		t.Fatal("next turn reused the reset/cancelled session")
+	}
+	if after := r.session("other-thread"); after != healthy {
+		t.Fatal("ResetThread unexpectedly disposed a healthy session on another thread")
 	}
 }

@@ -145,3 +145,26 @@ func TestLocalStopNodeLessTurnNoPendingSteers(t *testing.T) {
 		t.Fatal("MarkSteeringState should not run when no steers were pending")
 	}
 }
+
+// TestResetStopCallsOnResetStopBeforeBroadcast verifies that an idle/reset
+// stop_generation (producing thread_generating {isGenerating:false, reason:"reset"})
+// invokes OnResetStop for that thread before broadcasting the reset frame.
+func TestResetStopCallsOnResetStopBeforeBroadcast(t *testing.T) {
+	r := newLocalHubRig(t)
+	var resetThreads []string
+	r.svc.ctl.OnResetStop = func(threadID string) {
+		resetThreads = append(resetThreads, threadID)
+	}
+
+	c := r.dial()
+	_ = read(t, c) // generating_snapshot
+	if err := c.Write(context.Background(), websocket.MessageText, []byte(`{"type":"stop_generation","data":{"threadId":"th1"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, c); !strings.HasPrefix(got, `{"type":"thread_generating","data":{"id":"th1","isGenerating":false,"reason":"reset"}`) {
+		t.Fatalf("got %s, want reset thread_generating", got)
+	}
+	if len(resetThreads) != 1 || resetThreads[0] != "th1" {
+		t.Fatalf("OnResetStop calls = %v, want [th1]", resetThreads)
+	}
+}
