@@ -2,6 +2,7 @@ package providers
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -88,6 +89,10 @@ func hasMagpieItem(items []any) bool {
 // on, like every model fetched. When Magpie does not say (an older one, or
 // it stopped answering), the ones known from before stay.
 func (s *Service) withEmbedders(ctx context.Context, row *jsonx.Object, list []fetched, chat []*jsonx.Object, listURL string, h []header, typ string, magpie bool) ([]fetched, error) {
+	// Neither cached nor newly listed embedders prove that the primary catalog loaded.
+	if len(list) == 0 {
+		return nil, nil
+	}
 	for _, m := range chat {
 		magpie = magpie || isMagpieItem(m)
 	}
@@ -96,18 +101,14 @@ func (s *Service) withEmbedders(ctx context.Context, row *jsonx.Object, list []f
 	}
 	var items []*jsonx.Object
 	if res, err := s.get(ctx, embeddingListURL(listURL), h); err == nil && res.ok() {
-		if data, ok := res.json(); ok {
-			if o, ok := jsonx.AsObject(data); ok {
-				all, _ := o.Val("data").([]any)
-				for _, it := range embeddingItems(all) {
-					m, _ := jsonx.AsObject(it)
-					items = append(items, m)
-				}
+		if data, ok := s.catalogJSON(res); ok {
+			if all, err := itemsWithID(data, true); err == nil {
+				items = slices.DeleteFunc(all, func(m *jsonx.Object) bool { return !embeds(m) })
 			}
 		}
 	}
 	if len(items) > 0 {
-		more, err := s.gatewayModels(ctx, items, typ, magpie)
+		more, err := s.gatewayModels(ctx, row, items, typ, magpie)
 		if err != nil {
 			return nil, err
 		}

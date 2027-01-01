@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"math"
 	"math/big"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -174,7 +175,7 @@ func takesImages(m *jsonx.Object) bool {
 // says tool_call: false or a known false stands with no claim from Magpie,
 // and sees images when its input modalities hold image (X: @iamforu_).
 func magpieToolAndVisionHints(base, m *jsonx.Object) *jsonx.Object {
-	if drawsImages(m) || embeds(m) || base.Val("imageOutput") == true {
+	if embeds(m) || base.Val("imageOutput") == true {
 		return base
 	}
 	out := base
@@ -193,14 +194,27 @@ func magpieToolAndVisionHints(base, m *jsonx.Object) *jsonx.Object {
 	return out
 }
 
+// Only an explicit empty list clears a stored list. Unknown entries do not.
+func setGatewayList(out *jsonx.Object, key string, raw any, parsed []any) {
+	if len(parsed) > 0 {
+		out.Set(key, parsed)
+	} else if list, ok := raw.([]any); ok && len(list) == 0 && out.Has(key) {
+		out.Set(key, []any{})
+	}
+}
+
 // applyGatewayModelHints is electron/gateway-model-hints.ts for an object
 // item; magpie is its opts.magpie (the provider is Magpie).
 func applyGatewayModelHints(base *jsonx.Object, item *jsonx.Object, magpie bool) *jsonx.Object {
 	if item == nil {
 		return base
 	}
+	out := base.Clone()
+	if image, declared := declaredImageOutput(item); declared && (image || base.Val("imageOutput") == true) {
+		out.Set("imageOutput", image)
+	}
 	if magpie || isMagpieItem(item) {
-		base = magpieToolAndVisionHints(base, item)
+		out = magpieToolAndVisionHints(out, item)
 	}
 	raw := nullish(item, "supported_reasoning_levels")
 	if raw == nil {
@@ -210,26 +224,17 @@ func applyGatewayModelHints(base *jsonx.Object, item *jsonx.Object, magpie bool)
 	reasoning := base.Val("reasoning") == true || item.Val("reasoning") == true || item.Val("supports_reasoning") == true || len(levels) > 0
 	cw, hasCW := positive(item.Val("context_window"), item.Val("context_length"), item.Val("max_input_tokens"), item.Val("max_context_length"))
 	mo, hasMO := positive(item.Val("max_output_tokens"), item.Val("max_completion_tokens"))
-	out := base.Clone()
 	if reasoning {
 		out.Set("reasoning", true)
 	}
-	if len(levels) > 0 {
-		out.Set("reasoningLevels", levels)
-	}
+	setGatewayList(out, "reasoningLevels", raw, levels)
 	if hasCW {
 		out.Set("contextWindow", cw)
 	}
 	if hasMO {
 		out.Set("maxOutputTokens", mo)
 	}
-	if tiers := tiersOf(item.Val("service_tiers")); len(tiers) > 0 {
-		out.Set("serviceTiers", tiers)
-	}
-	// An image model is sent to /images/generations, not chat.
-	if drawsImages(item) {
-		out.Set("imageOutput", true)
-	}
+	setGatewayList(out, "serviceTiers", item.Val("service_tiers"), tiersOf(item.Val("service_tiers")))
 	// One that embeds is sent to /embeddings: memory picks from these.
 	if embeds(item) {
 		out.Set("embedding", true)
@@ -252,26 +257,20 @@ func gatewayListHeaders(row *jsonx.Object, apiKey, baseURL string) []header {
 	return nil
 }
 
-// drawsImages is gateway-model-hints.ts drawsImages: Magpie's
-// "kind": "image", or output modalities holding image.
-func drawsImages(m *jsonx.Object) bool {
-	if m.Val("kind") == "image" {
-		return true
+// Input modalities alone say nothing about image output.
+func declaredImageOutput(m *jsonx.Object) (image, declared bool) {
+	kind, _ := m.Val("kind").(string)
+	if kind == "image" {
+		return true, true
 	}
-	var out any
-	if mod, ok := jsonx.AsObject(m.Val("modalities")); ok {
-		out = mod.Val("output")
-	}
+	out := propOf(m.Val("modalities"), "output")
 	if out == nil {
 		out = m.Val("output_modalities")
 	}
-	xs, _ := out.([]any)
-	for _, x := range xs {
-		if x == "image" {
-			return true
-		}
+	if xs, ok := out.([]any); ok {
+		return slices.Contains(xs, any("image")), true
 	}
-	return false
+	return false, jsonx.TrimJS(kind) != ""
 }
 
 // generateID is databaseService.generateId(): base-36 milliseconds plus

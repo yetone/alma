@@ -211,7 +211,7 @@ func TestFetchAuthHeadersPerType(t *testing.T) {
 	r.insert(t, map[string]any{"id": "cu", "type": "custom", "baseURL": r.url + "/gw/", "apiKey": "sk-cu", "apiFormat": "anthropic", "customHeaders": `{"X-Extra":"1","Content-Type":"text/x"}`})
 
 	code, o := r.fetchModels(t, "oa")
-	if code != 200 || jsonx.MarshalString(o) != `{"data":["m1"],"models":[{"id":"m1","name":"m1","capabilities":{"auto":"openai:m1","reasoning":true,"reasoningLevels":["low","high"],"contextWindow":1000,"merged":true},"autoDetectedCapabilities":{"auto":"openai:m1","reasoning":true,"reasoningLevels":["low","high"],"contextWindow":1000}}]}` {
+	if code != 200 || jsonx.MarshalString(o) != `{"preview":true,"data":["m1"],"models":[{"id":"m1","name":"m1","capabilities":{"auto":"openai:m1","reasoning":true,"reasoningLevels":["low","high"],"contextWindow":1000,"merged":true},"autoDetectedCapabilities":{"auto":"openai:m1","reasoning":true,"reasoningLevels":["low","high"],"contextWindow":1000}}]}` {
 		t.Fatalf("openai: %d %s", code, jsonx.MarshalString(o))
 	}
 	q := r.up.take()
@@ -261,7 +261,7 @@ func TestFetchCustomFallsBackWithWarning(t *testing.T) {
 	r.up.handle = func(w http.ResponseWriter, req *http.Request) { w.WriteHeader(404) }
 	r.insert(t, map[string]any{"id": "cu", "type": "custom", "baseURL": r.url + "/api", "availableModels": `[{"id":"man","name":"Manual","isManual":true,"capabilityOverrides":{"vision":true}},{"id":"old"},{"id":""}]`})
 	code, o := r.fetchModels(t, "cu")
-	want := `{"warning":"Could not list models from the provider (HTTP 404: Not Found). Showing previously stored models — add model names manually if the list is incomplete.","data":["man","old"],"models":[{"id":"man","name":"Manual","capabilities":{"auto":"custom:man","vision":true,"merged":true},"autoDetectedCapabilities":{"auto":"custom:man"}},{"id":"old","name":"old","capabilities":{"auto":"custom:old","merged":true},"autoDetectedCapabilities":{"auto":"custom:old"}}]}`
+	want := `{"preview":true,"warning":"Could not list models from the provider (HTTP 404: Not Found). Showing previously stored models — add model names manually if the list is incomplete.","data":["man","old"],"models":[{"id":"man","name":"Manual","capabilities":{"auto":"custom:man","vision":true,"merged":true},"autoDetectedCapabilities":{"auto":"custom:man"},"isManual":true},{"id":"old","name":"old","capabilities":{"auto":"custom:old","merged":true},"autoDetectedCapabilities":{"auto":"custom:old"}}]}`
 	if code != 200 || jsonx.MarshalString(o) != want {
 		t.Fatalf("got %d %s", code, jsonx.MarshalString(o))
 	}
@@ -269,8 +269,17 @@ func TestFetchCustomFallsBackWithWarning(t *testing.T) {
 	if len(q) != 2 || q[0].URL.Path != "/api/models" || q[1].URL.Path != "/api/v1/models" {
 		t.Fatalf("candidates: %d", len(q))
 	}
+	if got := r.stored(t, "cu"); got != `[{"id":"man","name":"Manual","isManual":true,"capabilityOverrides":{"vision":true}},{"id":"old"},{"id":""}]` {
+		t.Fatalf("a preview changed storage: %s", got)
+	}
 	// Re-fetched models keep the stored overrides.
-	if got := r.stored(t, "cu"); got != `[{"id":"man","name":"Manual","capabilities":{"auto":"custom:man"},"capabilityOverrides":{"vision":true}},{"id":"old","name":"old","capabilities":{"auto":"custom:old"}}]` {
+	r.up.handle = func(w http.ResponseWriter, req *http.Request) {
+		w.Write([]byte(`{"data":[{"id":"man"},{"id":"old"}]}`))
+	}
+	r.fetchModels(t, "cu")
+	r.up.take()
+	r.up.handle = func(w http.ResponseWriter, req *http.Request) { w.WriteHeader(404) }
+	if got := r.stored(t, "cu"); got != `[{"id":"man","name":"Manual","capabilities":{"auto":"custom:man"},"capabilityOverrides":{"vision":true},"isManual":true},{"id":"old","name":"old","capabilities":{"auto":"custom:old"}}]` {
 		t.Fatalf("stored: %s", got)
 	}
 

@@ -1,9 +1,11 @@
 package providers
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -108,10 +110,14 @@ func mergeOpenRouter(catalogs [][]any) ([]*orModel, error) {
 	return out, nil
 }
 
+func openRouterCatalogBase(baseURL string) string {
+	return strings.TrimRight(cmp.Or(baseURL, "https://openrouter.ai/api/v1"), "/")
+}
+
 // openRouterCatalog is fetchOpenRouterModelCatalog: ok=false when neither
 // catalog answered (Node throws, and the case falls back).
 func (s *Service) openRouterCatalog(ctx context.Context, baseURL string, h []header) ([]*orModel, bool, error) {
-	base := trailingSlashes.ReplaceAllString(baseURL, "")
+	base := openRouterCatalogBase(baseURL)
 	endpoints := []string{"/models", "/images/models"}
 	type got struct {
 		list []any
@@ -138,7 +144,7 @@ func (s *Service) openRouterCatalog(ctx context.Context, baseURL string, h []hea
 				res[i].warn = ep + " failed: " + strings.TrimSpace(ep+": HTTP "+strconv.Itoa(r.Status)+" "+r.StatusText)
 				return
 			}
-			body, ok := r.json()
+			body, ok := s.catalogJSON(r)
 			if !ok || body == nil {
 				res[i].warn = ep + " failed: response body"
 				return
@@ -155,6 +161,12 @@ func (s *Service) openRouterCatalog(ctx context.Context, baseURL string, h []hea
 	for _, g := range res {
 		if g.err != nil {
 			return nil, false, g.err
+		}
+		if !validRouterList(g.list) {
+			if s.catalogOnly {
+				return nil, false, errDefer
+			}
+			s.preview = true
 		}
 		if g.list != nil {
 			catalogs = append(catalogs, g.list)
@@ -174,34 +186,9 @@ func (s *Service) openRouterCatalog(ctx context.Context, baseURL string, h []hea
 
 // fetchOpenRouter is the 'openrouter' case.
 func (s *Service) fetchOpenRouter(ctx context.Context, row *jsonx.Object, apiKey, baseURL string) ([]fetched, error) {
-	if baseURL == "" {
-		baseURL = "https://openrouter.ai/api/v1"
-	}
-	hdr := jsonx.NewObject()
-	hdr.Set("Authorization", "Bearer "+apiKey)
-	hdr.Set("Content-Type", "application/json")
-	if raw, _ := row.Val("customHeaders").(string); raw != "" {
-		if v, err := jsonx.Parse([]byte(raw)); err == nil {
-			switch ch := v.(type) {
-			case nil, float64, bool:
-			case *jsonx.Object:
-				for _, k := range ch.Keys() {
-					v, ok := ch.Val(k).(string)
-					if !ok {
-						return nil, errDefer // undici's String() of the value
-					}
-					hdr.Set(k, v)
-				}
-			default:
-				return nil, errDefer // a string or an array spreads its indexes
-			}
-		} else {
-			log.Printf("[OpenRouter] Ignoring invalid custom headers")
-		}
-	}
-	h := make([]header, 0, hdr.Len())
-	for _, k := range hdr.Keys() {
-		h = append(h, header{k, hdr.Val(k).(string)})
+	_, h, err := gatewayCatalogRequest(row, apiKey, openRouterCatalogBase(baseURL))
+	if err != nil {
+		return nil, err
 	}
 
 	models, ok, err := s.openRouterCatalog(ctx, baseURL, h)
@@ -210,7 +197,8 @@ func (s *Service) fetchOpenRouter(ctx context.Context, row *jsonx.Object, apiKey
 	}
 	if !ok {
 		log.Printf("[OpenRouter] Error fetching OpenRouter models: no catalog answered")
-		return s.withCaps(ctx, openRouterFallback, nil, "openrouter")
+		// Only offer the fixed fallback if no key supplied a live catalog.
+		return nil, nil
 	}
 	ids := make([]string, len(models))
 	for i, m := range models {
@@ -239,4 +227,11 @@ func (s *Service) fetchOpenRouter(ctx context.Context, row *jsonx.Object, apiKey
 		out[i] = fetched{id: m.id, name: name, caps: c}
 	}
 	return out, nil
+}
+
+func validRouterList(list []any) bool {
+	return len(list) != 0 && !slices.ContainsFunc(list, func(item any) bool {
+		id, _ := propOf(item, "id").(string)
+		return strings.TrimSpace(id) == ""
+	})
 }

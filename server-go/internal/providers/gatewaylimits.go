@@ -1,19 +1,7 @@
 package providers
 
-// gatewaylimits is electron/gateway-limits-refresh.ts (Node 9bf95173f):
-// the context window and reply limit a gateway reports for its models are
-// re-read from its /models list at startup (after 20 s) and every three
-// hours, and written onto the models a provider already has. Only those
-// two numbers and the service tiers (Fast) change, and only when the gateway states them; the user's
-// overrides (capabilityOverrides) are never touched.
-//
-// The Go server runs it (Node is told with ALMA_GO_GATEWAY_LIMITS=1 and
-// skips its own); ALMA_NODE_GEN_GATEWAY_LIMITS=1 leaves it to Node.
-//
-// Known differences, on inputs no working gateway sends: a customHeaders
-// block that is not a JSON object is left out (Node spreads a string's or
-// an array's indexes), and a stored capabilities value that is not an
-// object leaves that model alone (Node spreads it).
+// The original gateway clock now reads complete provider catalogs. Keep its
+// ownership flag so a lazy Node child never starts a second clock.
 
 import (
 	"context"
@@ -33,10 +21,7 @@ func GatewayLimitsInGo() bool { return os.Getenv("ALMA_NODE_GEN_GATEWAY_LIMITS")
 
 const (
 	gatewayLimitsFirst = 20 * time.Second
-	gatewayLimitsEvery = 3 * time.Hour
-	// magpieModelsEvery: Magpie's list is read more often, so a provider
-	// changed in Magpie shows in Alma's model list soon after.
-	magpieModelsEvery = 10 * time.Minute
+	gatewayLimitsEvery = 10 * time.Minute
 	// magpieChangedWait: adding a provider writes it two or three times;
 	// its list is read once, after the last.
 	magpieChangedWait = time.Second
@@ -230,18 +215,15 @@ type GatewayLimits struct {
 	// ResolveSystemProxy answers network.proxy type "system"; nil skips a
 	// gateway behind it this round.
 	ResolveSystemProxy func(ctx context.Context, target string) (string, error)
-	// First, Every and MagpieEvery override the 20 s / 3 h / 10 min
+	// First and Every override the 20 s / 10 min
 	// schedule, ChangedWait the second after a written provider (tests).
-	First, Every, MagpieEvery, ChangedWait time.Duration
+	First, Every, ChangedWait time.Duration
 }
 
 // Run is startGatewayLimitsRefresh: once after First, then every Every,
 // until ctx ends. ready gates the first round (the database is open).
 func (g *GatewayLimits) Run(ctx context.Context, ready func(ctx context.Context) error) {
-	first, every, magpieEvery := g.First, g.Every, g.MagpieEvery
-	if magpieEvery == 0 {
-		magpieEvery = magpieModelsEvery
-	}
+	first, every := g.First, g.Every
 	if first == 0 {
 		first = gatewayLimitsFirst
 	}
@@ -255,8 +237,6 @@ func (g *GatewayLimits) Run(ctx context.Context, ready func(ctx context.Context)
 	defer timer.Stop()
 	tick := time.NewTicker(every)
 	defer tick.Stop()
-	magpie := time.NewTicker(magpieEvery)
-	defer magpie.Stop()
 	wait := g.ChangedWait
 	if wait == 0 {
 		wait = magpieChangedWait
@@ -269,15 +249,13 @@ func (g *GatewayLimits) Run(ctx context.Context, ready func(ctx context.Context)
 		case <-ctx.Done():
 			return
 		case <-timer.C:
-			g.Refresh(ctx)
+			g.syncCatalogs(ctx, false)
 		case <-tick.C:
-			g.Refresh(ctx)
-		case <-magpie.C:
-			g.refresh(ctx, true)
+			g.syncCatalogs(ctx, false)
 		case <-g.Service.magpieChanged():
 			changed.Reset(wait)
 		case <-changed.C:
-			g.refresh(ctx, true)
+			g.syncCatalogs(ctx, true)
 		}
 	}
 }
@@ -296,6 +274,26 @@ func (s *Service) magpieProviderChanged(row *jsonx.Object) {
 	if !IsMagpieProviderRow(row) {
 		return
 	}
+	s.NotifyMagpieChanged()
+}
+
+// ForwardMagpieChanges runs instead of the Go clock when Node owns refreshes.
+// Keep bridge I/O outside the writer's lock; Node alone owns the one-second delay.
+func (s *Service) ForwardMagpieChanges(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.magpieChanged():
+			if err := s.Bridge.MagpieChanged(ctx); err != nil && ctx.Err() == nil {
+				log.Print("[ProviderModels] Could not notify Node of a Magpie write")
+			}
+		}
+	}
+}
+
+// NotifyMagpieChanged coalesces configuration writes only, never catalog commits.
+func (s *Service) NotifyMagpieChanged() {
 	select {
 	case s.magpieChanged() <- struct{}{}:
 	default:
@@ -334,15 +332,10 @@ func (g *GatewayLimits) refresh(ctx context.Context, magpieOnly bool) {
 	}
 }
 
-func (g *GatewayLimits) refreshProvider(ctx context.Context, db *sql.DB, p *jsonx.Object, typ, base string) {
-	stored, _ := p.Val("availableModels").([]any)
-	if len(stored) == 0 {
-		return
-	}
+func gatewayRequestHeaders(p *jsonx.Object, key, base string) []header {
 	hdr := jsonx.NewObject()
-	key, _ := p.Val("apiKey").(string)
-	primaryKey := PrimaryAPIKey(key)
-	for _, g := range gatewayListHeaders(p, primaryKey, base) {
+	hdr.Set("Content-Type", "application/json")
+	for _, g := range gatewayListHeaders(p, key, base) {
 		hdr.Set(g.Name, g.Value)
 	}
 	if raw, _ := p.Val("customHeaders").(string); raw != "" {
@@ -355,14 +348,24 @@ func (g *GatewayLimits) refreshProvider(ctx context.Context, db *sql.DB, p *json
 		}
 	}
 	if key != "" {
-		hdr.Set("Authorization", "Bearer "+primaryKey)
+		hdr.Set("Authorization", "Bearer "+key)
 	}
 	h := make([]header, 0, hdr.Len())
 	for _, k := range hdr.Keys() {
 		h = append(h, header{k, hdr.Val(k).(string)})
 	}
+	return h
+}
+
+func (g *GatewayLimits) refreshProvider(ctx context.Context, db *sql.DB, p *jsonx.Object, typ, base string) {
+	stored, _ := p.Val("availableModels").([]any)
+	if len(stored) == 0 {
+		return
+	}
+	key, _ := p.Val("apiKey").(string)
+	h := gatewayRequestHeaders(p, PrimaryAPIKey(key), base)
 	id, _ := p.Val("id").(string)
-	f := &netFetcher{DB: g.Service.DB, Cancelable: true, ResolveSystemProxy: g.ResolveSystemProxy}
+	f := &netFetcher{Catalog: true, DB: g.Service.DB, Cancelable: true, ResolveSystemProxy: g.ResolveSystemProxy}
 	for _, u := range gatewayModelsURLs(typ, base) {
 		items, ok := g.fetchItems(ctx, f, u, h)
 		if !ok {

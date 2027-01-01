@@ -8,9 +8,9 @@
  * (X: @OoopsHh). server-go/internal/providers/embedders.go is the same.
  */
 import type { StoredProviderModel } from './database-schema';
-import { applyGatewayModelHints, embeds, gatewayModelName, isMagpieItem, isMagpieProvider } from './gateway-model-hints';
+import { applyGatewayModelHints, embeds, gatewayModelName, hasGatewayModelId, isMagpieItem, isMagpieProvider } from './gateway-model-hints';
 import type { ModelCapabilities } from './model-capabilities';
-import { networkFetch } from './network';
+import { createCatalogFetch, readCatalogItems } from './catalog-http';
 
 type GatewayProvider = { id?: string | null; baseURL?: string | null; apiKey?: string | null; availableModels?: unknown };
 type EmbeddingItem = { id: string; kind: 'embedding' } & Record<string, unknown>;
@@ -25,9 +25,7 @@ export function embeddingListUrl(listUrl: string): string {
  */
 export function embeddingItems(items: unknown): EmbeddingItem[] {
     if (!Array.isArray(items)) return [];
-    return items.filter(
-        (m): m is EmbeddingItem => !!m && typeof m === 'object' && embeds(m) && typeof m.id === 'string' && m.id.length > 0
-    );
+    return items.filter((m): m is EmbeddingItem => hasGatewayModelId(m) && embeds(m));
 }
 
 /** A stored model known to embed, by the gateway's word or the user's. */
@@ -51,13 +49,14 @@ export async function fetchMagpieEmbedders(
     chatItems: unknown[],
     listUrl: string,
     headers: Record<string, string>,
-    capabilitiesOf: (modelId: string) => Promise<ModelCapabilities>
+    capabilitiesOf: (modelId: string) => Promise<ModelCapabilities>,
+    catalogFetch = createCatalogFetch()
 ): Promise<Array<{ id: string; name: string; capabilities: ModelCapabilities }>> {
     if (!listedByMagpie(provider, chatItems)) return [];
     let items: EmbeddingItem[] = [];
     try {
-        const response = await networkFetch(embeddingListUrl(listUrl), { headers });
-        if (response.ok) items = embeddingItems(((await response.json()) as { data?: unknown } | null)?.data);
+        const response = await catalogFetch(embeddingListUrl(listUrl), { headers });
+        if (response.ok) items = embeddingItems(await readCatalogItems(response));
     } catch {
         // the chat models are here all the same
     }

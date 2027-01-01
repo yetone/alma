@@ -80,11 +80,17 @@ export function firstOfEachId<T extends { id: string }>(models: T[]): T[] {
     return models.filter(m => !seen.has(m.id) && !!seen.add(m.id));
 }
 
-/** A gateway item that draws: Magpie's `kind: "image"`, or output modalities holding image. */
-function drawsImages(m: Record<string, unknown>): boolean {
+export function hasGatewayModelId(item: unknown): item is { id: string } {
+    const id = (item as { id?: unknown } | null)?.id;
+    return typeof id === 'string' && id.trim().length > 0;
+}
+
+/** Input modalities alone say nothing about image output. */
+function declaredImageOutput(m: Record<string, unknown>): boolean | undefined {
     if (m.kind === 'image') return true;
     const out = (m.modalities as { output?: unknown } | undefined)?.output ?? m.output_modalities;
-    return Array.isArray(out) && out.includes('image');
+    if (Array.isArray(out)) return out.includes('image');
+    if (typeof m.kind === 'string' && m.kind.trim()) return false;
 }
 
 /** A gateway item that embeds, for /embeddings and not chat: Magpie's `kind: "embedding"`. */
@@ -135,7 +141,7 @@ export function tiersOf(raw: unknown): string[] {
  * the middleware. Vision follows the item's own input modalities.
  */
 function magpieToolAndVisionHints(base: ModelCapabilities, m: Record<string, unknown>): ModelCapabilities {
-    if (drawsImages(m) || embeds(m) || base.imageOutput === true) return base;
+    if (embeds(m) || base.imageOutput === true) return base;
     let next = base;
     const toolsSaid = saysTakesTools(m);
     if (toolsSaid || (m.tool_call !== false && base.functionCalling === undefined)) {
@@ -146,26 +152,31 @@ function magpieToolAndVisionHints(base: ModelCapabilities, m: Record<string, unk
     return next;
 }
 
+// Only an explicit empty list clears a stored list. Unknown entries do not.
+function replacesList(previous: string[] | undefined, raw: unknown, parsed: string[]): boolean {
+    return parsed.length > 0 || (!!previous && Array.isArray(raw) && raw.length === 0);
+}
+
 export function applyGatewayModelHints(base: ModelCapabilities, item: unknown, opts?: { magpie?: boolean }): ModelCapabilities {
     if (!item || typeof item !== 'object') return base;
     const m = item as Record<string, unknown>;
+    const imageOutput = declaredImageOutput(m);
+    if (imageOutput !== undefined && (imageOutput || base.imageOutput === true)) base = { ...base, imageOutput };
     if (opts?.magpie || isMagpieItem(m)) base = magpieToolAndVisionHints(base, m);
-    const levels = levelsOf(m.supported_reasoning_levels ?? m.reasoning_levels);
+    const rawLevels = m.supported_reasoning_levels ?? m.reasoning_levels;
+    const levels = levelsOf(rawLevels);
     const reasoning = base.reasoning === true || m.reasoning === true || m.supports_reasoning === true || levels.length > 0;
     const contextWindow = positive(m.context_window, m.context_length, m.max_input_tokens, m.max_context_length);
     const maxOutputTokens = positive(m.max_output_tokens, m.max_completion_tokens);
     // 'priority' puts Fast in the composer (Discord: Lifesign).
     const serviceTiers = tiersOf(m.service_tiers);
-    // An image model is sent to /images/generations, not chat.
-    const imageOutput = drawsImages(m);
     return {
         ...base,
         ...(reasoning ? { reasoning: true } : {}),
-        ...(levels.length > 0 ? { reasoningLevels: levels } : {}),
+        ...(replacesList(base.reasoningLevels, rawLevels, levels) ? { reasoningLevels: levels } : {}),
         ...(contextWindow ? { contextWindow } : {}),
         ...(maxOutputTokens ? { maxOutputTokens } : {}),
-        ...(serviceTiers.length > 0 ? { serviceTiers } : {}),
-        ...(imageOutput ? { imageOutput: true } : {}),
+        ...(replacesList(base.serviceTiers, m.service_tiers, serviceTiers) ? { serviceTiers } : {}),
         // One that embeds is sent to /embeddings: memory picks from these.
         ...(embeds(m) ? { embedding: true } : {}),
     };

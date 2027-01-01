@@ -82,6 +82,14 @@ type Service struct {
 	changedOnce sync.Once // changedCh: magpieChanged
 	changedCh   chan struct{}
 	fetch       *netFetcher
+
+	catalogBytes int // cumulative decoded pages on a private catalog reader
+
+	preview     bool                     // set only on a manual request's private reader
+	responses   *sync.Map                // shared by HTTP readers in one scheduled pass
+	catalogOnly bool                     // background HTTP reader: never substitute manual fallback lists
+	fetching    map[string]chan struct{} // guarded by mu
+	queued      map[string]*sync.Map     // provider to active pass's response cache, guarded by mu
 }
 
 var errDefer = httpx.ErrDefer
@@ -100,7 +108,7 @@ func (s *Service) Register(r *router.Registry) {
 		}
 	}
 	s.Channel.OnUpstreamReconnect = s.Resync
-	s.fetch = &netFetcher{DB: s.DB, ResolveSystemProxy: s.ResolveSystemProxy}
+	s.fetch = &netFetcher{Catalog: true, Cancelable: true, DB: s.DB, ResolveSystemProxy: s.ResolveSystemProxy}
 	s.enabled = r.Enabled(Group)
 
 	r.Handle(http.MethodGet, "/api/providers", Group, false, s.List)
@@ -583,6 +591,9 @@ func (s *Service) PutModels(w http.ResponseWriter, r *http.Request, body []byte,
 			} else {
 				copyIfPresent(o, ex, "apiFormat")
 			}
+			if format, ok := o.Val("apiFormat").(string); ok && ex != nil && ex.Val("apiFormatDetected") == true && format == ex.Val("apiFormat") {
+				o.Set("apiFormatDetected", true)
+			}
 			copyIfPresent(o, m, "providerOptions")
 			for _, k := range []string{"customHeaders", "extraBody", "imageGenerationMode"} {
 				if m.Has(k) {
@@ -600,6 +611,13 @@ func (s *Service) PutModels(w http.ResponseWriter, r *http.Request, body []byte,
 			}
 			copyIfPresent(o, ex, "capabilities")
 			converted = append(converted, o)
+		}
+		// The fallback belongs to the catalog head, not to the edited model ID.
+		stored, _ := row.Val("availableModels").([]any)
+		if row.Val("type") == "acp" && len(ids) == 0 && len(converted) > 0 && len(stored) > 0 {
+			if fallback, ok := propOf(stored[0], "acpFallbackModelId").(string); ok && fallback != "" {
+				converted[0].(*jsonx.Object).Set("acpFallbackModelId", fallback)
+			}
 		}
 	}
 
@@ -627,6 +645,10 @@ func (s *Service) PutModels(w http.ResponseWriter, r *http.Request, body []byte,
 // the string ids (the only ones a lookup can hit). errDefer when Node
 // would throw: a null entry, or a truthy list that is not an array.
 func existingModelMap(v any) (map[string]*jsonx.Object, error) {
+	return indexStoredModels(v, nil)
+}
+
+func indexStoredModels(v any, combine func(first, later *jsonx.Object) *jsonx.Object) (map[string]*jsonx.Object, error) {
 	out := map[string]*jsonx.Object{}
 	if !jsonx.Truthy(v) {
 		return out, nil
@@ -641,6 +663,9 @@ func existingModelMap(v any) (map[string]*jsonx.Object, error) {
 		}
 		if o, ok := jsonx.AsObject(e); ok {
 			if id, ok := o.Val("id").(string); ok {
+				if first := out[id]; first != nil && combine != nil {
+					o = combine(first, o)
+				}
 				out[id] = o
 			}
 		}

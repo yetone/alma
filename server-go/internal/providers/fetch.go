@@ -3,10 +3,14 @@ package providers
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -71,7 +75,18 @@ type fetched struct {
 // get is networkFetch: a *thrown for a rejection, errDefer for anything
 // this port does not reproduce.
 func (s *Service) get(ctx context.Context, url string, h []header) (*fetchResult, error) {
-	res, err := s.fetch.Fetch(ctx, url, h)
+	load := func() (*fetchResult, error) { return s.fetch.Fetch(ctx, url, h) }
+	if s.responses != nil {
+		// Share only immutable bytes for identical URLs and credentials in this pass.
+		// Each consumer decodes and commits independently. Never log the key.
+		key, _ := json.Marshal([]any{url, h})
+		cached, _ := s.responses.LoadOrStore(string(key), sync.OnceValues(load))
+		load = cached.(func() (*fetchResult, error))
+	}
+	res, err := load()
+	if err == nil && res.Status == http.StatusPartialContent {
+		return nil, errDefer
+	}
 	if err != nil {
 		var fe *fetchError
 		if errors.As(err, &fe) {
@@ -163,9 +178,8 @@ func googleIDs(data any) ([]string, []*jsonx.Object, error) {
 	return ids, objs, nil
 }
 
-// itemsWithID is `(Array.isArray(data.data) ? data.data : []).filter(item
-// => typeof item?.id === 'string' && item.id.length > 0)`.
-func itemsWithID(data any) ([]*jsonx.Object, error) {
+// A partial list can serve a preview but cannot replace a stored catalog.
+func itemsWithID(data any, requireComplete bool) ([]*jsonx.Object, error) {
 	if data == nil {
 		return nil, typeError()
 	}
@@ -173,15 +187,60 @@ func itemsWithID(data any) ([]*jsonx.Object, error) {
 	var out []*jsonx.Object
 	for _, e := range arr {
 		if m, ok := jsonx.AsObject(e); ok {
-			if id, _ := m.Val("id").(string); id != "" {
+			if id, _ := m.Val("id").(string); jsonx.TrimJS(id) != "" {
 				out = append(out, m)
 			}
 		}
 	}
+	if requireComplete && len(out) != len(arr) {
+		return nil, errDefer
+	}
 	return out, nil
 }
 
-func (s *Service) gatewayModels(ctx context.Context, items []*jsonx.Object, typ string, magpie bool) ([]fetched, error) {
+func (s *Service) readGatewayCatalog(ctx context.Context, row *jsonx.Object, data any, apiKey, baseURL, listURL string, h []header, typ string) ([]fetched, error) {
+	items, err := itemsWithID(data, s.catalogOnly)
+	if err != nil {
+		return nil, err
+	}
+	if raw, _ := propOf(data, "data").([]any); !s.catalogOnly && len(items) != len(raw) {
+		s.preview = true
+	}
+	magpie := IsMagpieProvider(row.Val("id"), apiKey, baseURL)
+	list, err := s.gatewayModels(ctx, row, items, typ, magpie)
+	if err != nil {
+		return nil, err
+	}
+	return s.withEmbedders(ctx, row, list, items, listURL, h, typ, magpie)
+}
+
+func (s *Service) catalogJSON(res *fetchResult) (any, bool) {
+	data, ok := res.json()
+	if jsonx.Truthy(propOf(data, "has_more")) || jsonx.Truthy(propOf(data, "nextPageToken")) {
+		return nil, false
+	}
+	return data, ok
+}
+
+// Gateway declarations outrank stored hints, which outrank local guesses.
+func gatewayCatalogBase(inferred, saved *jsonx.Object) *jsonx.Object {
+	old, ok := jsonx.AsObject(propOf(saved, "capabilities"))
+	if !ok {
+		return inferred
+	}
+	base := inferred.Clone()
+	if image, ok := old.Val("imageOutput").(bool); ok {
+		base.Set("imageOutput", image)
+	}
+	for _, key := range []string{"serviceTiers", "reasoningLevels", "reasoning", "contextWindow", "maxOutputTokens"} {
+		if v := old.Val(key); jsonx.Truthy(v) {
+			base.Set(key, v)
+		}
+	}
+	return base
+}
+
+func (s *Service) gatewayModels(ctx context.Context, row *jsonx.Object, items []*jsonx.Object, typ string, magpie bool) ([]fetched, error) {
 	ids := make([]string, len(items))
 	names := make([]any, len(items))
 	for i, m := range items {
@@ -192,8 +251,16 @@ func (s *Service) gatewayModels(ctx context.Context, items []*jsonx.Object, typ 
 	if err != nil {
 		return nil, err
 	}
+	var saved map[string]*jsonx.Object
+	if jsonx.Truthy(row.Val("baseURL")) {
+		saved, err = catalogModelMap(row)
+		if err != nil {
+			return nil, err
+		}
+	}
 	for i := range list {
-		list[i].caps = applyGatewayModelHints(list[i].caps, items[i], magpie)
+		base := gatewayCatalogBase(list[i].caps, saved[list[i].id])
+		list[i].caps = applyGatewayModelHints(base, items[i], magpie)
 		if typ == "custom" {
 			list[i].apiFormat = GatewayModelAPIFormat(items[i], magpie)
 		}
@@ -205,11 +272,11 @@ func (s *Service) gatewayModels(ctx context.Context, items []*jsonx.Object, typ 
 // a non-ok status answers it (custom base URL) or throws `HTTP <s>: <t>`;
 // the catch answers "Failed to connect to provider" (custom base URL) or
 // falls back.
-func (s *Service) standard(ctx context.Context, custom bool, url string, h []header, parse func(data any) ([]fetched, error), fallback func() ([]fetched, error)) ([]fetched, *early, error) {
+func (s *Service) standard(ctx context.Context, custom bool, protocol, url string, h []header, parse func(data any) ([]fetched, error), fallback func() ([]fetched, error)) ([]fetched, *early, error) {
 	res, err := s.get(ctx, url, h)
 	if err == nil {
 		if res.ok() {
-			data, ok := res.json()
+			data, ok := s.catalogPages(ctx, protocol, url, h, res)
 			if !ok {
 				err = typeError()
 			} else {
@@ -235,12 +302,15 @@ func (s *Service) standard(ctx context.Context, custom bool, url string, h []hea
 		}
 		return nil, &early{500, errorBody("Failed to connect to provider: " + t.msg)}, nil
 	}
-	if fallback == nil {
+	if s.catalogOnly || fallback == nil {
 		return nil, nil, nil
 	}
+	s.preview = true
 	list, err := fallback()
 	return list, nil, err
 }
+
+const zaiCodingBase = "https://api.z.ai/api/coding/paas/v4"
 
 func bearer(key string) []header {
 	return []header{{"Authorization", "Bearer " + key}, {"Content-Type", "application/json"}}
@@ -273,6 +343,11 @@ func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 		return httpx.DeferBecause("no bridge")
 	}
 	ctx := r.Context()
+	release := s.claimFetch(ctx, id, true, nil)
+	if release == nil {
+		return ctx.Err()
+	}
+	defer release()
 	row, err := providerByID(ctx, db, id)
 	if err != nil {
 		return httpx.DeferBecause("provider row")
@@ -288,21 +363,23 @@ func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 	// Inputs the merge after the switch throws on, and values the URL and
 	// headers are built from that this port only handles as strings: leave
 	// them to Node before calling the provider.
-	existing, err := existingModelMap(row.Val("availableModels"))
+	existing, err := catalogModelMap(row)
 	if err != nil {
 		return err
 	}
 	var list []fetched
 	var warning string
+	var linked *jsonx.Object
+	var er *early
+	reader := &Service{Caps: s.Caps, fetch: s.fetch}
 	if typ == "acp" {
-		var er *early
-		if list, er, err = s.fetchACP(ctx, db, row); err != nil {
-			return err
+		if link, _ := row.Val("acpApiProviderId").(string); link != "" {
+			if linked, err = providerByID(ctx, db, link); err != nil {
+				return httpx.DeferBecause("provider row")
+			}
 		}
-		if er != nil {
-			httpx.JSON(w, r, er.status, er.body)
-			return nil
-		}
+		reader.ACPDiscover, reader.CodexCatalogFile = s.ACPDiscover, s.CodexCatalogFile
+		list, er, err = reader.fetchACP(ctx, db, row, linked)
 	} else {
 		apiKey, ok := row.Val("apiKey").(string)
 		if !ok {
@@ -317,62 +394,35 @@ func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 				return httpx.DeferBecause("customHeaders not a string")
 			}
 		}
-		var er *early
-		list, warning, er, err = s.fetchEachKey(ctx, row, typ, apiKey, baseURL)
-		if err != nil {
-			return err
-		}
-		if er != nil {
-			httpx.JSON(w, r, er.status, er.body)
-			return nil
-		}
+		list, warning, er, err = reader.fetchEachKey(ctx, row, typ, apiKey, baseURL)
+	}
+	if err != nil {
+		return err
+	}
+	if er != nil {
+		httpx.JSON(w, r, er.status, er.body)
+		return nil
 	}
 
+	if (typ == "openrouter" || typ == "acp") && reader.preview && len(list) > 0 && warning == "" {
+		warning = "Partial model catalog"
+	}
+	if typ == "openrouter" && reader.preview && len(list) == 0 {
+		if list, err = reader.withCaps(ctx, openRouterFallback, nil, typ); err != nil {
+			return err
+		}
+	}
+	// A preview can still answer the caller, but cannot replace a complete list.
+	persist := !reader.preview && warning == "" && len(list) > 0 && !slices.ContainsFunc(list, func(f fetched) bool { return strings.TrimSpace(f.id) == "" })
 	// Merge with the stored list, keeping the user's per-model settings.
-	fetchedIDs := map[string]bool{}
 	autoByID := map[string]*jsonx.Object{}
 	for _, f := range list {
-		fetchedIDs[f.id] = true
 		autoByID[f.id] = f.caps
 	}
-	toStore := make([]*jsonx.Object, 0, len(list))
-	for _, f := range list {
-		ex := existing[f.id]
-		o := jsonx.NewObject()
-		o.Set("id", f.id)
-		o.Set("name", f.name)
-		if f.description != "" {
-			o.Set("description", f.description)
-		}
-		if typ == "acp" && !f.probedCaps {
-			o.Set("capabilities", keepACPCaps(f.caps, ex))
-		} else {
-			o.Set("capabilities", f.caps)
-		}
-		if f.apiFormat != "" {
-			o.Set("apiFormat", f.apiFormat)
-		}
-		for _, k := range []string{"capabilityOverrides", "providerOptions", "customHeaders", "extraBody", "imageGenerationMode"} {
-			copyIfPresent(o, ex, k)
-		}
-		toStore = append(toStore, o)
-	}
-	stored, _ := row.Val("availableModels").([]any)
-	for _, e := range stored {
-		m, ok := jsonx.AsObject(e)
-		if !ok || !jsonx.Truthy(m.Val("isManual")) {
-			continue
-		}
-		mid, _ := m.Val("id").(string)
-		if mid == "" || fetchedIDs[mid] {
-			continue
-		}
-		o := jsonx.NewObject()
-		o.Set("id", mid)
-		for _, k := range []string{"name", "isManual", "apiFormat", "capabilityOverrides", "providerOptions", "customHeaders", "extraBody", "imageGenerationMode"} {
-			copyIfPresent(o, m, k)
-		}
-		toStore = append(toStore, o)
+	all := mergeCatalog(row, existing, list)
+	toStore, err := asObjects(all)
+	if err != nil {
+		return err
 	}
 
 	// The answer's capabilities, computed before the write so a bridge
@@ -405,21 +455,23 @@ func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 		return err
 	}
 
-	all := make([]any, len(toStore))
-	for i, m := range toStore {
-		all[i] = m
+	if persist {
+		valid := validModels(all)
+		cur, err := s.storeAvailable(ctx, db, row, valid, linked)
+		if errors.Is(err, errCatalogChanged) {
+			httpx.Error(w, r, 409, "Provider changed during fetch. Fetch models again.")
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		s.mu.Lock()
+		delete(s.queued, id)
+		s.mu.Unlock()
+		if cur != nil {
+			s.broadcast("provider_updated", cur)
+		}
 	}
-	valid := validModels(all)
-
-	cur, err := s.storeAvailable(ctx, db, id, valid)
-	if err != nil {
-		return err
-	}
-	if cur == nil {
-		httpx.Error(w, r, 500, "Failed to update provider models")
-		return nil
-	}
-	s.broadcast("provider_updated", cur)
 
 	ids := make([]any, len(toStore))
 	models := make([]any, len(toStore))
@@ -436,6 +488,9 @@ func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 		models[i] = o
 	}
 	out := jsonx.NewObject()
+	if !persist {
+		out.Set("preview", true)
+	}
 	if warning != "" {
 		out.Set("warning", warning)
 	}
@@ -445,11 +500,114 @@ func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 	return nil
 }
 
-// fetchList is fetchProviderModels' switch.
+var modelSettingKeys = []string{"capabilityOverrides", "providerOptions", "customHeaders", "extraBody", "imageGenerationMode"}
+
+// First row wins on display while later duplicates contribute missing settings.
+func catalogModelMap(row *jsonx.Object) (map[string]*jsonx.Object, error) {
+	typ, _ := row.Val("type").(string)
+	return indexStoredModels(row.Val("availableModels"), func(first, later *jsonx.Object) *jsonx.Object {
+		merged := first.Clone()
+		for _, key := range []string{"capabilities", "capabilityOverrides", "providerOptions"} {
+			if extra, ok := jsonx.AsObject(later.Val(key)); ok {
+				prior, _ := jsonx.AsObject(first.Val(key))
+				settings := jsonx.Assign(extra, prior)
+				pp, ok1 := jsonx.AsObject(propOf(prior, "pricing"))
+				ep, ok2 := jsonx.AsObject(extra.Val("pricing"))
+				if key == "capabilityOverrides" && ok1 && ok2 {
+					settings.Set("pricing", jsonx.Assign(ep, pp))
+				}
+				merged.Set(key, settings)
+			}
+		}
+		for _, key := range modelSettingKeys[2:] {
+			if !first.Has(key) {
+				copyIfPresent(merged, later, key)
+			}
+		}
+		if !keepModelFormat(typ, first) && keepModelFormat(typ, later) {
+			copyIfPresent(merged, later, "apiFormat")
+			merged.Delete("apiFormatDetected")
+		}
+		if first.Val("isManual") != true && later.Val("isManual") == true {
+			merged.Set("isManual", true)
+			copyIfPresent(merged, later, "name")
+		}
+		return merged
+	})
+}
+
+func normalizeModel(typ string, f fetched, ex *jsonx.Object) *jsonx.Object {
+	o := jsonx.NewObject()
+	o.Set("id", f.id)
+	o.Set("name", f.name)
+	if f.description != "" {
+		o.Set("description", f.description)
+	}
+	caps := f.caps
+	if typ == "acp" && !f.probedCaps {
+		caps = keepACPCaps(caps, ex)
+	}
+	o.Set("capabilities", caps)
+	if f.apiFormat != "" {
+		o.Set("apiFormat", f.apiFormat)
+	}
+	for _, k := range modelSettingKeys {
+		copyIfPresent(o, ex, k)
+	}
+	return o
+}
+
+// A short list cannot erase a configured model, even on a manual refresh.
+func mergeCatalog(row *jsonx.Object, existing map[string]*jsonx.Object, list []fetched) []any {
+	typ, _ := row.Val("type").(string)
+	next := make([]any, 0, len(list))
+	for _, f := range list {
+		ex := existing[f.id]
+		o := normalizeModel(typ, f, ex)
+		if ex != nil && ex.Val("isManual") == true {
+			o.Set("isManual", true)
+			if name, _ := ex.Val("name").(string); strings.TrimSpace(name) != "" {
+				o.Set("name", name)
+			}
+		}
+		if keepModelFormat(typ, ex) {
+			copyIfPresent(o, ex, "apiFormat")
+		} else if f.apiFormat != "" && o.Val("isManual") == true {
+			o.Set("apiFormatDetected", true)
+		}
+		next = append(next, o)
+		delete(existing, f.id)
+	}
+	stored, _ := row.Val("availableModels").([]any)
+	for _, e := range stored {
+		id, _ := propOf(e, "id").(string)
+		saved := existing[id]
+		if id != "" && saved != nil && (saved.Val("isManual") == true || hasOwnSettings(saved) || keepModelFormat(typ, saved)) {
+			// A retained manual row need not remain the head of the ACP catalog.
+			if saved.Has("acpFallbackModelId") {
+				saved = saved.Clone()
+				saved.Delete("acpFallbackModelId")
+			}
+			next = append(next, saved)
+			delete(existing, id)
+		}
+	}
+	return next
+}
+
+// Responses on a custom gateway and OpenCode Go protocols are detected,
+// not overrides. A manually added model keeps its explicit protocol.
+func keepModelFormat(typ string, model *jsonx.Object) bool {
+	if model == nil || model.Val("apiFormatDetected") == true || !jsonx.Truthy(model.Val("apiFormat")) {
+		return false
+	}
+	return model.Val("isManual") == true || (typ != "opencode-go" && !(typ == "custom" && model.Val("apiFormat") == "openai-responses"))
+}
+
 // fetchEachKey is fetchList for a key field holding several keys
 // (multi-key-fetch.ts): each key lists the models it reaches, and the lists
-// are merged in key order. Keys that fail are skipped; when every one does,
-// the first key's answer stands.
+// are merged in key order. Paginated catalogs require every key. Other manual
+// lists may preview successful keys or report the first error if all failed.
 func (s *Service) fetchEachKey(ctx context.Context, row *jsonx.Object, typ, apiKey, baseURL string) ([]fetched, string, *early, error) {
 	keys := SplitAPIKeys(apiKey)
 	if len(keys) < 2 {
@@ -462,8 +620,20 @@ func (s *Service) fetchEachKey(ctx context.Context, row *jsonx.Object, typ, apiK
 	var firstEr *early
 	var firstErr error
 	ok := false
+	protocol := catalogProtocol(row)
 	for i, k := range keys {
 		list, warn, er, err := s.fetchList(ctx, row, typ, k, baseURL)
+		complete := completeList(list, warn, er, err)
+		if (protocol == "google" || protocol == "anthropic") && (s.preview || !complete) {
+			// A missing page from one key makes the entire union incomplete.
+			return nil, "", &early{502, errorBody("Incomplete model catalog")}, nil
+		}
+		if !complete {
+			if s.catalogOnly {
+				return nil, warn, er, err
+			}
+			s.preview = true
+		}
 		if err != nil || er != nil {
 			if i == 0 {
 				firstEr, firstErr = er, err
@@ -517,26 +687,19 @@ func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey,
 	}
 	switch typ {
 	case "openai":
-		u := or("https://api.openai.com/v1") + "/models"
-		h := append(bearer(apiKey), gatewayListHeaders(row, apiKey, baseURL)...)
-		list, er, err := s.standard(ctx, custom, u, h,
+		urls, h, err := gatewayCatalogRequest(row, apiKey, or("https://api.openai.com/v1"))
+		if err != nil {
+			return nil, "", nil, err
+		}
+		list, er, err := s.standard(ctx, custom, typ, urls[0], h,
 			func(data any) ([]fetched, error) {
-				items, err := itemsWithID(data)
-				if err != nil {
-					return nil, err
-				}
-				magpie := IsMagpieProvider(row.Val("id"), apiKey, baseURL)
-				list, err := s.gatewayModels(ctx, items, "openai", magpie)
-				if err != nil {
-					return nil, err
-				}
-				return s.withEmbedders(ctx, row, list, items, u, h, "openai", magpie)
+				return s.readGatewayCatalog(ctx, row, data, apiKey, baseURL, urls[0], h, "openai")
 			},
 			static([]string{"gpt-4o-mini", "gpt-4o", "gpt-4-turbo", "gpt-3.5-turbo"}, nil, "openai"))
 		return list, "", er, err
 
 	case "anthropic":
-		list, er, err := s.standard(ctx, custom, or("https://api.anthropic.com/v1")+"/models", anthropicHeaders(apiKey),
+		list, er, err := s.standard(ctx, custom, typ, or("https://api.anthropic.com/v1")+"/models", anthropicHeaders(apiKey),
 			func(data any) ([]fetched, error) {
 				ids, err := idsOfData(data, "data")
 				if err != nil {
@@ -553,7 +716,7 @@ func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey,
 
 	case "google":
 		base := trailingSlashes.ReplaceAllString(or("https://generativelanguage.googleapis.com/v1beta"), "")
-		list, er, err := s.standard(ctx, custom, base+"/models?key="+apiKey, []header{{"x-goog-api-key", apiKey}},
+		list, er, err := s.standard(ctx, custom, typ, base+"/models?key="+url.QueryEscape(apiKey), []header{{"x-goog-api-key", apiKey}},
 			func(data any) ([]fetched, error) {
 				ids, objs, err := googleIDs(data)
 				if err != nil {
@@ -614,10 +777,14 @@ func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey,
 		def, capType := "https://api.deepseek.com", "deepseek"
 		fb := static([]string{"deepseek-flash", "deepseek-v4-pro"}, nil, "deepseek")
 		if typ == "zai-coding-plan" {
-			def, capType = "https://api.z.ai/api/coding/paas/v4", "zhipuai"
+			def, capType = zaiCodingBase, "zhipuai"
+			baseURL = strings.TrimRight(strings.TrimSpace(or(def)), "/")
+			if baseURL == "" {
+				return nil, "", nil, errDefer
+			}
 			fb = static([]string{"glm-4.7", "glm-4.6", "glm-4.5"}, []any{"GLM 4.7", "GLM 4.6", "GLM 4.5"}, "zhipuai")
 		}
-		list, er, err := s.standard(ctx, false, or(def)+"/models", bearer(apiKey),
+		list, er, err := s.standard(ctx, false, typ, or(def)+"/models", bearer(apiKey),
 			func(data any) ([]fetched, error) {
 				ids, err := idsOfData(data, "data")
 				if err != nil {
@@ -644,7 +811,7 @@ func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey,
 		if !res.ok() {
 			return nil, "", failedFetch(res), nil
 		}
-		data, ok := res.json()
+		data, ok := s.catalogJSON(res)
 		if !ok {
 			return nil, "", nil, httpx.DeferBecause("response not JSON")
 		}
@@ -676,7 +843,7 @@ func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey,
 		fb := func() ([]fetched, error) {
 			return []fetched{{id: "kimi-for-coding", name: "kimi-for-coding", caps: kimiCaps(jsonx.NewObject())}}, nil
 		}
-		list, er, err := s.standard(ctx, false, or("https://api.kimi.com/coding/v1")+"/models", bearer(apiKey),
+		list, er, err := s.standard(ctx, false, typ, or("https://api.kimi.com/coding/v1")+"/models", bearer(apiKey),
 			func(data any) ([]fetched, error) {
 				if data == nil {
 					return nil, typeError()
@@ -724,7 +891,7 @@ func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey,
 			if !res.ok() {
 				return nil, "", failedFetch(res), nil
 			}
-			data, ok := res.json()
+			data, ok := s.catalogJSON(res)
 			if !ok {
 				return nil, "", nil, httpx.DeferBecause("response not JSON")
 			}
@@ -745,8 +912,7 @@ func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey,
 		if baseURL == "" {
 			return nil, "", &early{400, errorBody("Gateway URL is required (e.g., https://gateway.ai.cloudflare.com/v1/{account_id}/{gateway_id}/openai)")}, nil
 		}
-		cf := strings.ToLower(baseURL)
-		var url, capType string
+		var endpoint, capType string
 		var h []header
 		var fb func() ([]fetched, error)
 		parse := func(data any) ([]fetched, error) {
@@ -756,13 +922,13 @@ func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey,
 			}
 			return s.withCaps(ctx, ids, nil, capType)
 		}
-		switch {
-		case strings.Contains(cf, "/anthropic"):
-			url, capType = baseURL+"/models", "anthropic"
+		switch catalogProtocol(row) {
+		case "anthropic":
+			endpoint, capType = baseURL+"/models", "anthropic"
 			h = []header{{"x-api-key", apiKey}, {"anthropic-version", "2023-06-01"}}
 			fb = static([]string{"claude-sonnet-4-20250514", "claude-opus-4-20250918", "claude-3-5-haiku-20241022"}, nil, "anthropic")
-		case strings.Contains(cf, "/google"):
-			url, capType = baseURL+"/models?key="+apiKey, "google"
+		case "google":
+			endpoint, capType = baseURL+"/models?key="+url.QueryEscape(apiKey), "google"
 			fb = func() ([]fetched, error) { return nil, nil }
 			parse = func(data any) ([]fetched, error) {
 				ids, _, err := googleIDs(data)
@@ -772,18 +938,18 @@ func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey,
 				return s.withCaps(ctx, ids, nil, "google")
 			}
 		default:
-			url, capType = baseURL+"/models", "openai"
+			endpoint, capType = baseURL+"/models", "openai"
 			h = bearer(apiKey)
 			fb = static([]string{"gpt-4o", "gpt-4o-mini", "gpt-4-turbo"}, nil, "openai")
 		}
 		// A non-ok status leaves the list empty (no throw); every throw
 		// in the try falls back.
-		res, err := s.get(ctx, url, h)
+		res, err := s.get(ctx, endpoint, h)
 		if err == nil {
 			if !res.ok() {
 				return nil, "", nil, nil
 			}
-			data, ok := res.json()
+			data, ok := s.catalogPages(ctx, capType, endpoint, h, res)
 			if !ok {
 				err = typeError()
 			} else {
@@ -797,6 +963,10 @@ func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey,
 		if !errors.As(err, &t) {
 			return nil, "", nil, fetchDefer(err, "fetch rejected")
 		}
+		if s.catalogOnly {
+			return nil, "", nil, err
+		}
+		s.preview = true
 		list, err := fb()
 		return list, "", nil, err
 	}
@@ -826,20 +996,22 @@ func kimiCaps(m *jsonx.Object) *jsonx.Object {
 	return c
 }
 
-// fetchCustom is the 'custom' case: /models (and /v1/models) with the
-// provider's headers; any failure falls back to the stored list with a
-// warning.
-func (s *Service) fetchCustom(ctx context.Context, row *jsonx.Object, apiKey, baseURL string) ([]fetched, string, *early, error) {
+// Direct and linked catalogs must use the same tenant path and credential headers.
+func gatewayCatalogRequest(row *jsonx.Object, apiKey, baseURL string) ([]string, []header, error) {
+	if _, ok := parseFetchURL(jsonx.TrimJS(baseURL)); !ok {
+		return nil, nil, errDefer
+	}
 	var customHeaders any
 	if raw, _ := row.Val("customHeaders").(string); raw != "" {
-		if v, err := jsonx.Parse([]byte(raw)); err == nil {
-			customHeaders = v
+		v, err := jsonx.Parse([]byte(raw))
+		if err != nil {
+			return nil, nil, errDefer
 		}
+		customHeaders = v
 	}
-	if baseURL == "" {
-		return nil, "", &early{400, errorBody("Base URL is required for custom providers")}, nil
-	}
-	anthropic := row.Val("apiFormat") == "anthropic"
+
+	typ, _ := row.Val("type").(string)
+	anthropic := typ == "custom" && row.Val("apiFormat") == "anthropic"
 
 	// {...authHeaders, 'Content-Type': ..., ...customHeadersObj}
 	hdr := jsonx.NewObject()
@@ -859,30 +1031,39 @@ func (s *Service) fetchCustom(ctx context.Context, row *jsonx.Object, apiKey, ba
 		for _, k := range ch.Keys() {
 			v, ok := ch.Val(k).(string)
 			if !ok {
-				return nil, "", nil, httpx.DeferBecause("custom header value not a string") // undici's String() of the value
+				return nil, nil, httpx.DeferBecause("custom header value not a string") // undici's String() of the value
 			}
 			hdr.Set(k, v)
 		}
 	default:
-		return nil, "", nil, httpx.DeferBecause("custom headers not an object") // a string or an array spreads its indexes
+		return nil, nil, httpx.DeferBecause("custom headers not an object") // a string or an array spreads its indexes
 	}
 	h := make([]header, 0, hdr.Len())
 	for _, k := range hdr.Keys() {
 		h = append(h, header{k, hdr.Val(k).(string)})
 	}
 
-	base := trailingSlashes.ReplaceAllString(baseURL, "")
-	urls := []string{base + "/models"}
-	if !versionSuffix.MatchString(base) {
-		urls = append(urls, base+"/v1/models")
+	urls := gatewayModelsURLs(typ, baseURL)
+	if len(urls) == 0 {
+		return nil, nil, errDefer
 	}
-	capType := "custom"
-	if anthropic {
-		capType = "anthropic"
+	return urls, h, nil
+}
+
+// fetchCustom is the 'custom' case: /models (and /v1/models) with the
+// provider's headers; any failure falls back to the stored list with a
+// warning.
+func (s *Service) fetchCustom(ctx context.Context, row *jsonx.Object, apiKey, baseURL string) ([]fetched, string, *early, error) {
+	if baseURL == "" {
+		return nil, "", &early{400, errorBody("Base URL is required for custom providers")}, nil
 	}
+	urls, h, err := gatewayCatalogRequest(row, apiKey, baseURL)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	capType := catalogProtocol(row)
 
 	var res *fetchResult
-	var err error
 	var from string
 	for _, from = range urls {
 		if res, err = s.get(ctx, from, h); err != nil || res.ok() {
@@ -891,18 +1072,14 @@ func (s *Service) fetchCustom(ctx context.Context, row *jsonx.Object, apiKey, ba
 	}
 	if err == nil {
 		if res.ok() {
-			data, ok := res.json()
+			data, ok := s.catalogPages(ctx, capType, from, h, res)
 			if !ok {
 				return nil, "", nil, httpx.DeferBecause("response not JSON") // the SyntaxError's text is in the warning
 			}
-			items, err := itemsWithID(data)
-			if err != nil {
+			list, err := s.readGatewayCatalog(ctx, row, data, apiKey, baseURL, from, h, capType)
+			var t *thrown
+			if errors.As(err, &t) {
 				return nil, "", nil, fetchDefer(err, "model list shape")
-			}
-			magpie := IsMagpieProvider(row.Val("id"), apiKey, baseURL)
-			list, err := s.gatewayModels(ctx, items, capType, magpie)
-			if err == nil {
-				list, err = s.withEmbedders(ctx, row, list, items, from, h, capType, magpie)
 			}
 			return list, "", nil, err
 		}
@@ -916,18 +1093,17 @@ func (s *Service) fetchCustom(ctx context.Context, row *jsonx.Object, apiKey, ba
 	stored, _ := row.Val("availableModels").([]any)
 	var ids []string
 	var names []any
-	embedders := map[string]bool{}
+	saved, err := catalogModelMap(row)
+	if err != nil {
+		return nil, warning, nil, err
+	}
 	for _, e := range stored {
-		m, ok := jsonx.AsObject(e)
-		if !ok {
-			continue
-		}
-		mid, _ := m.Val("id").(string)
+		mid, _ := propOf(e, "id").(string)
 		if mid == "" {
 			continue
 		}
+		m := saved[mid]
 		ids = append(ids, mid)
-		embedders[mid] = storedEmbeds(m)
 		var name any = mid
 		if n := m.Val("name"); jsonx.Truthy(n) {
 			name = n
@@ -939,7 +1115,9 @@ func (s *Service) fetchCustom(ctx context.Context, row *jsonx.Object, apiKey, ba
 	}
 	list, err := s.withCaps(ctx, ids, names, "custom")
 	for i := range list {
-		if embedders[list[i].id] { // only the gateway could say so
+		model := saved[list[i].id]
+		list[i].caps = gatewayCatalogBase(list[i].caps, model)
+		if storedEmbeds(model) { // only the gateway could say so
 			list[i].caps = list[i].caps.Clone()
 			list[i].caps.Set("embedding", true)
 		}
@@ -947,8 +1125,28 @@ func (s *Service) fetchCustom(ctx context.Context, row *jsonx.Object, apiKey, ba
 	return list, warning, nil, err
 }
 
-// storeAvailable is updateProviderAvailableModels: nil when the row is gone.
-func (s *Service) storeAvailable(ctx context.Context, db *sql.DB, id string, valid []any) (*jsonx.Object, error) {
+// Verify target and linked snapshots before HTTP and again inside the write transaction.
+func checkCatalogSnapshot(ctx context.Context, q querier, expected, linked *jsonx.Object) (*jsonx.Object, error) {
+	id, _ := expected.Val("id").(string)
+	cur, err := providerByID(ctx, q, id)
+	if err != nil {
+		return nil, httpx.DeferBecause("store")
+	}
+	if cur == nil || jsonx.MarshalString(cur) != jsonx.MarshalString(expected) {
+		return nil, errCatalogChanged
+	}
+	if linked != nil {
+		linkedID, _ := linked.Val("id").(string)
+		if current, err := providerByID(ctx, q, linkedID); err != nil || current == nil || linkedRevision(current) != linkedRevision(linked) {
+			return nil, errCatalogChanged
+		}
+	}
+	return cur, nil
+}
+
+// storeAvailable returns a row only after commit. A replay is silent; deletion is a conflict.
+func (s *Service) storeAvailable(ctx context.Context, db *sql.DB, expected *jsonx.Object, valid []any, linked *jsonx.Object) (*jsonx.Object, error) {
+	id, _ := expected.Val("id").(string)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := db.BeginTx(ctx, nil)
@@ -956,11 +1154,12 @@ func (s *Service) storeAvailable(ctx context.Context, db *sql.DB, id string, val
 		return nil, httpx.DeferBecause("store")
 	}
 	defer tx.Rollback()
-	cur, err := providerByID(ctx, tx, id)
+	cur, err := checkCatalogSnapshot(ctx, tx, expected, linked)
 	if err != nil {
-		return nil, httpx.DeferBecause("store")
+		return nil, err
 	}
-	if cur == nil {
+	// Check after CAS: even a replay must report a conflicting edit, but needs no write or broadcast.
+	if jsonx.Equal(jsonx.Marshal(valid), jsonx.Marshal(cur.Val("availableModels"))) {
 		return nil, nil
 	}
 	if _, err := tx.ExecContext(ctx, `update "providers" set "available_models" = ? where "providers"."id" = ?`, jsonx.MarshalString(valid), id); err != nil {

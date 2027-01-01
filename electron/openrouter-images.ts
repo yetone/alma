@@ -20,6 +20,18 @@ export interface OpenRouterImageGenerationResponse {
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
+export function openRouterCatalogBase(baseURL?: string | null): string {
+    if (!baseURL) return 'https://openrouter.ai/api/v1';
+    const url = new URL(baseURL);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error('OpenRouter requires an HTTP or HTTPS base URL');
+    return baseURL.replace(/\/+$/, '');
+}
+
+export const linkedOpenRouterModelsRequest = (provider: { baseURL?: string | null; apiKey: string }) => ({
+    url: `${openRouterCatalogBase(provider.baseURL)}/models`,
+    headers: { Authorization: `Bearer ${provider.apiKey}` },
+});
+
 function unique(values: Array<string | undefined>): string[] | undefined {
     const merged = [...new Set(values.filter((value): value is string => Boolean(value)))];
     return merged.length > 0 ? merged : undefined;
@@ -72,10 +84,11 @@ export function getOpenRouterApiCapabilities(model: OpenRouterCatalogModel): Par
  */
 export async function fetchOpenRouterModelCatalog(
     fetcher: FetchLike,
-    baseURL: string,
-    headers: Record<string, string>
+    baseURL: string | null | undefined,
+    headers: Record<string, string>,
+    requireComplete = false
 ): Promise<{ models: OpenRouterCatalogModel[]; warnings: string[] }> {
-    const normalizedBaseURL = baseURL.replace(/\/+$/, '');
+    const normalizedBaseURL = openRouterCatalogBase(baseURL);
     const endpoints = ['/models', '/images/models'];
     const results = await Promise.allSettled(
         endpoints.map(async endpoint => {
@@ -83,8 +96,12 @@ export async function fetchOpenRouterModelCatalog(
             if (!response.ok) {
                 throw new Error(`${endpoint}: HTTP ${response.status} ${response.statusText}`.trim());
             }
-            const body = (await response.json()) as { data?: OpenRouterCatalogModel[] };
-            return Array.isArray(body.data) ? body.data : [];
+            const body = (await response.json()) as { data?: OpenRouterCatalogModel[]; has_more?: boolean; nextPageToken?: string };
+            const models = Array.isArray(body.data) ? body.data : [];
+            // Manual Fetch can preview a partial catalog, but its caller must know not to store it.
+            const incomplete =
+                response.status === 206 || body.has_more || body.nextPageToken || !models.length || models.some(m => typeof m?.id !== 'string' || !m.id.trim());
+            return { models, incomplete };
         })
     );
 
@@ -92,14 +109,15 @@ export async function fetchOpenRouterModelCatalog(
     const warnings: string[] = [];
     results.forEach((result, index) => {
         if (result.status === 'fulfilled') {
-            catalogs.push(result.value);
+            if (result.value.incomplete) warnings.push(`${endpoints[index]}: incomplete catalog`);
+            catalogs.push(result.value.models);
         } else {
             const reason = result.reason instanceof Error ? result.reason.message : String(result.reason);
             warnings.push(`${endpoints[index]} failed: ${reason}`);
         }
     });
 
-    if (catalogs.length === 0) {
+    if (catalogs.length === 0 || (requireComplete && warnings.length)) {
         throw new Error(warnings.join('; ') || 'OpenRouter model catalogs returned no response');
     }
 
