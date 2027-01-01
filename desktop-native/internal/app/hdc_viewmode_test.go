@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -140,6 +141,87 @@ func TestHdcViewModeHeaderToggleAndPersistence(t *testing.T) {
 	ps2 := a.hdcSt().panes["local:p2"]
 	if ps2 == nil || ps2.shown != "screen" {
 		t.Fatalf("pane p2 did not inherit persisted terminal preference (ps2=%+v)", ps2)
+	}
+}
+
+func TestHdcViewModeTerminalFocusOnSidebarReturn(t *testing.T) {
+	hdsNoOtherComputer(t)
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
+	hdcViewModeSet("terminal")
+	sent := make(chan string, 2)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Method string
+			Params struct{ Text string }
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if req.Method == "pane.send_text" {
+			sent <- req.Params.Text
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+
+	a := New()
+	defer a.Close()
+	a.hds.reg = herdr.NewRegistry(srv.URL, hdmRemote(), hdsPrefs{})
+	a.settingsTree = map[string]any{}
+	sel := &hdcSel{
+		HostID:  "local",
+		Backend: herdr.NewChatBackend("local", srv.URL),
+		Pane:    herdr.ChatPane{ID: "p1", Agent: "claude", SessionAgent: "claude", SessionKind: "id", SessionID: "s1", Cwd: "/tmp/proj"},
+	}
+	route := herdr.PaneRoute(sel.HostID, sel.Pane.ID)
+	a.navigate(route)
+	draft := ""
+	p := theme.Light()
+	tt := ui.NewTester(func(c *ui.Context) {
+		a.hdcLeaveAway()
+		a.hdsShortcuts(c)
+		ui.Column(c).Fill().Children(func() {
+			ui.TextArea(c.Key("draft"), &draft).Label("Message").Size(180, 40)
+			if a.cvRoute() == route {
+				a.hdg().over = sel
+				a.hdcPane(c, p)
+				a.hdg().over = nil
+			}
+		})
+	}, 960, 640)
+	tt.Frame()
+	tt.Frame()
+	if !tt.Focused("Terminal input") {
+		t.Fatal("terminal did not take focus on opening")
+	}
+	for _, text := range []string{"x", "y"} {
+		if err := tt.Click("Message"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !tt.Focused("Message") {
+			t.Fatal("terminal took focus back on redraw")
+		}
+		tt.Key(ui.Cmd|ui.Shift, ui.KeyA)
+		tt.Frame()
+		tt.Frame()
+		if a.cvRoute() != "" || a.hdcSt().store != nil || !tt.Focused("Message") {
+			t.Fatal("did not leave the pane for Alma's message field")
+		}
+		tt.Key(ui.Cmd|ui.Shift, ui.KeyA)
+		tt.Frame()
+		tt.Frame()
+		if !tt.Focused("Terminal input") {
+			t.Fatalf("terminal did not take focus on returning to %q", a.cvRoute())
+		}
+		tt.Type(text)
+		tt.Frame()
+		select {
+		case got := <-sent:
+			if got != text {
+				t.Fatalf("terminal received %q, want %q", got, text)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("terminal did not receive %q", text)
+		}
 	}
 }
 

@@ -239,7 +239,8 @@ func TestHdsSwitchKeysFromAField(t *testing.T) {
 	if r := a.cvRoute(); !herdr.IsAgentsPath(r) {
 		t.Fatalf("⌘⇧A in a field went to %q, not Herdr", r)
 	}
-	a.settingsTree = map[string]any{"keybindings": map[string]any{"switchSidebar": "Cmd+Shift+H"}}
+	binding := kbSFormat(ui.Cmd|ui.Shift, ui.KeyH)
+	a.settingsTree = map[string]any{"keybindings": map[string]any{"switchSidebar": binding}}
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyA)
 	tt.Frame()
 	if r := a.cvRoute(); !herdr.IsAgentsPath(r) {
@@ -250,7 +251,7 @@ func TestHdsSwitchKeysFromAField(t *testing.T) {
 	if r := a.cvRoute(); herdr.IsAgentsPath(r) {
 		t.Errorf("the new binding stayed on %q", r)
 	}
-	if tip, want := a.hdsToggleTip(), kbLabel("Cmd+Shift+H"); !strings.Contains(tip, want) {
+	if tip, want := a.hdsToggleTip(), kbLabel(binding); !strings.Contains(tip, want) {
 		t.Errorf("tooltip %q does not say %q", tip, want)
 	}
 	a.settingsTree = map[string]any{"keybindings": map[string]any{"switchSidebar": ""}}
