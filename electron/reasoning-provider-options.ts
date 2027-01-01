@@ -270,8 +270,10 @@ export type ReasoningProviderContext = {
 /**
  * Pure mapping: given the resolved provider context and an effort, return the
  * providerOptions fragment(s) that make the model think at that level, or
- * undefined when nothing needs to be sent (model has no reasoning, effort is
- * `off` on a model with no off switch of its own, unknown provider).
+ * undefined when nothing needs to be sent (model has no reasoning, unknown
+ * provider). `off` on an OpenAI-compatible chat endpoint always carries
+ * `reasoningEffort: 'off'` — alongside the family's own switch when there is
+ * one — so a backend that reads the standard field hears Off too.
  */
 export function buildReasoningProviderOptions(ctx: ReasoningProviderContext, effort: ReasoningEffort): Record<string, JSONObject> | undefined {
     if (!ctx.modelSupportsReasoning) return undefined;
@@ -340,8 +342,15 @@ export function buildReasoningProviderOptions(ctx: ReasoningProviderContext, eff
                 : isPlugin && ctx.pluginSdkType === 'openai-compatible'
                   ? `plugin-${ctx.providerId}`
                   : undefined;
-        const off = chatKey ? thinkingOffFields(ctx.modelId) : undefined;
-        if (chatKey && off) options[chatKey] = off;
+        if (chatKey) {
+            // OpenAI-compatible backends read the standard `reasoning_effort`,
+            // and "off" is its word for Off; a family's own switch (qwen's
+            // enable_thinking, deepseek's thinking) goes alongside when there
+            // is one, so both kinds of backend hear it. An endpoint that does
+            // not know the field drops it on retry (refusedParamsFallback).
+            const off = thinkingOffFields(ctx.modelId);
+            options[chatKey] = { ...(options[chatKey] || {}), ...(off ?? {}), reasoningEffort: 'off' };
+        }
     }
 
     if (ctx.providerType === 'opencode-go' && openaiEffort) {
@@ -352,7 +361,13 @@ export function buildReasoningProviderOptions(ctx: ReasoningProviderContext, eff
         }
     }
     // DeepSeek on OpenCode Go: `thinking` plus a low/high/max effort, so Off turns it off (Discord: Bmj0yp).
-    if (ctx.providerType === 'opencode-go' && ctx.openCodeGoFormat !== 'anthropic' && ctx.openCodeGoFormat !== 'google' && ctx.openCodeGoFormat !== 'openai-responses' && isOpenCodeGoDeepSeek(ctx.modelId)) {
+    if (
+        ctx.providerType === 'opencode-go' &&
+        ctx.openCodeGoFormat !== 'anthropic' &&
+        ctx.openCodeGoFormat !== 'google' &&
+        ctx.openCodeGoFormat !== 'openai-responses' &&
+        isOpenCodeGoDeepSeek(ctx.modelId)
+    ) {
         const deepseek = buildDeepSeekProviderOptions(effort);
         if (deepseek) options['opencode-go'] = deepseek as unknown as JSONObject;
     }
@@ -369,22 +384,29 @@ export async function resolveReasoningProviderContext(modelString: string | null
     if (!raw) return null;
     // Lazy: these pull in the database and Electron `app`; the pure mapping
     // above must stay importable from unit tests.
-    const [{ parseModelString }, { providerRegistry }, { resolveModelCapabilities }, { getUnifiedProvider }, { getOpenCodeGoModelApiFormat }, { resolveCustomApiFormat }] =
-        await Promise.all([
-            import('./model-utils'),
-            import('./plugins/providerRegistry'),
-            import('./resolve-model-capabilities'),
-            import('./ai-model'),
-            import('./opencode-go-provider'),
-            import('./gateway-model-hints'),
-        ]);
+    const [
+        { parseModelString },
+        { providerRegistry },
+        { resolveModelCapabilities },
+        { getUnifiedProvider },
+        { getOpenCodeGoModelApiFormat },
+        { resolveCustomApiFormat },
+    ] = await Promise.all([
+        import('./model-utils'),
+        import('./plugins/providerRegistry'),
+        import('./resolve-model-capabilities'),
+        import('./ai-model'),
+        import('./opencode-go-provider'),
+        import('./gateway-model-hints'),
+    ]);
     const parsed = parseModelString(raw);
     if (!parsed) return null;
     const { providerId, modelId } = parsed;
 
     const capabilities = await resolveModelCapabilities(providerId, modelId);
     const modelSupportsReasoning = capabilities.reasoning === true;
-    const reasoningLevels = Array.isArray(capabilities.reasoningLevels) && capabilities.reasoningLevels.length > 0 ? [...capabilities.reasoningLevels] : undefined;
+    const reasoningLevels =
+        Array.isArray(capabilities.reasoningLevels) && capabilities.reasoningLevels.length > 0 ? [...capabilities.reasoningLevels] : undefined;
 
     if (providerRegistry.isPluginProvider(providerId)) {
         return {

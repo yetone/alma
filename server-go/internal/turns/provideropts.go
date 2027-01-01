@@ -703,7 +703,19 @@ func ComputeProviderOptions(req *TurnProviderOptionsRequest) (*jsjson.Object, er
 			if err := poMerge(po, "plugin-"+req.ProviderID, jsjson.Obj("reasoningEffort", oe)); err != nil {
 				return nil, err
 			}
-		} else if o := thinkingOffFields(modelID); off && o != nil {
+		} else if off {
+			// Off has to be said: send the standard `reasoning_effort: "off"`
+			// plus the family's own switch when it has one (thinkingoff.go).
+			// The family fields go first so a later user-options merge that
+			// overrides one of them keeps its position, as on the TS side.
+			o := jsjson.Obj()
+			if f := thinkingOffFields(modelID); f != nil {
+				for _, k := range f.Keys() {
+					v, _ := f.Get(k)
+					o.Set(k, v)
+				}
+			}
+			o.Set("reasoningEffort", "off")
 			if err := poMerge(po, "plugin-"+req.ProviderID, o); err != nil {
 				return nil, err
 			}
@@ -720,8 +732,21 @@ func ComputeProviderOptions(req *TurnProviderOptionsRequest) (*jsjson.Object, er
 		if oe := openAIReasoningEffort(effort); oe != "" {
 			o = jsjson.Obj("reasoningEffort", oe)
 		} else if off && customFormat == "openai-chat" {
-			// Off has to be said: these models think unless told not to.
-			o = thinkingOffFields(modelID)
+			// Off has to be said: these models think unless told not to. Send the
+			// standard `reasoning_effort: "off"` — backends that read it turn
+			// thinking off there — plus the family's own switch when it has one
+			// (thinkingoff.go). An endpoint that does not know the field drops it
+			// on retry (refusedparams.go). The family fields go first so a later
+			// user-options merge that overrides one of them keeps its position,
+			// as on the TS side.
+			o = jsjson.Obj()
+			if f := thinkingOffFields(modelID); f != nil {
+				for _, k := range f.Keys() {
+					v, _ := f.Get(k)
+					o.Set(k, v)
+				}
+			}
+			o.Set("reasoningEffort", "off")
 		}
 		if key != "" && o != nil {
 			if key == "__proto__" {

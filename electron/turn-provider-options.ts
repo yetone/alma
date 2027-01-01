@@ -123,7 +123,10 @@ export function turnProviderOptionsGoExact(req: TurnProviderOptionsRequest): boo
         /^[\x00-\x7f]*$/.test(req.modelId) &&
         !/\\u[dD][89a-fA-F][0-9a-fA-F]{2}/.test(JSON.stringify(req)) &&
         (user === null || user === undefined || (typeof user === 'object' && !Array.isArray(user) && Object.keys(user).length === 0)) &&
-        (req.provider?.type !== 'opencode-go' || available === null || available === undefined || (Array.isArray(available) && available.every(m => m !== null))) &&
+        (req.provider?.type !== 'opencode-go' ||
+            available === null ||
+            available === undefined ||
+            (Array.isArray(available) && available.every(m => m !== null))) &&
         (req.provider?.name ?? '').split('.')[0].trim() !== '__proto__'
     );
 }
@@ -408,9 +411,11 @@ export function computeTurnProviderOptions(req: TurnProviderOptionsRequest): Tur
                 reasoningEffort: compatibleReasoningEffort,
             };
         } else if (thinkingOff) {
+            // Off has to be said: send the standard `reasoning_effort: "off"`
+            // plus the family's own switch when it has one (thinking-off.ts).
             const off = thinkingOffFields(modelId);
             const pluginOptionsKey = `plugin-${providerId}`;
-            if (off) providerOptions[pluginOptionsKey] = { ...(providerOptions[pluginOptionsKey] || {}), ...off };
+            providerOptions[pluginOptionsKey] = { ...(providerOptions[pluginOptionsKey] || {}), ...(off ?? {}), reasoningEffort: 'off' };
         }
     }
 
@@ -427,9 +432,13 @@ export function computeTurnProviderOptions(req: TurnProviderOptionsRequest): Tur
                 reasoningEffort: compatibleReasoningEffort,
             };
         } else if (customOptionsKey && thinkingOff && customProviderFormat === 'openai-chat') {
-            // Off has to be said: these models think unless told not to.
+            // Off has to be said: these models think unless told not to. Send the
+            // standard `reasoning_effort: "off"` — backends that read it turn
+            // thinking off there — plus the family's own switch when it has one
+            // (thinking-off.ts). An endpoint that does not know the field drops
+            // it on retry (refusedParamsFallback).
             const off = thinkingOffFields(modelId);
-            if (off) providerOptions[customOptionsKey] = { ...(providerOptions[customOptionsKey] || {}), ...off };
+            providerOptions[customOptionsKey] = { ...(providerOptions[customOptionsKey] || {}), ...(off ?? {}), reasoningEffort: 'off' };
         }
     }
 

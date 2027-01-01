@@ -63,12 +63,32 @@ describe('buildReasoningProviderOptions', () => {
         const none = { openai: { reasoningEffort: 'none', reasoningSummary: null, forceReasoning: true, systemMessageMode: 'system' } };
         const ds = { ...base, modelId: 'deepseek-v4.1-flash' };
         expect(buildReasoningProviderOptions({ ...ds, providerType: 'openai' }, 'off')).toEqual(none);
-        expect(buildReasoningProviderOptions({ ...ds, providerType: 'custom', customApiFormat: 'openai-responses', customOptionsKey: 'gw' }, 'off')).toEqual(none);
+        expect(buildReasoningProviderOptions({ ...ds, providerType: 'custom', customApiFormat: 'openai-responses', customOptionsKey: 'gw' }, 'off')).toEqual(
+            none
+        );
         const chat = { ...ds, providerType: 'custom', customApiFormat: 'openai-chat', customOptionsKey: 'gw' };
-        expect(buildReasoningProviderOptions(chat, 'off')).toEqual({ gw: { thinking: { type: 'disabled' } } });
-        expect(buildReasoningProviderOptions({ ...chat, modelId: 'gpt-5.2' }, 'off')).toBeUndefined();
+        expect(buildReasoningProviderOptions(chat, 'off')).toEqual({ gw: { thinking: { type: 'disabled' }, reasoningEffort: 'off' } });
+        expect(buildReasoningProviderOptions({ ...chat, modelId: 'gpt-5.2' }, 'off')).toEqual({ gw: { reasoningEffort: 'off' } });
         expect(buildReasoningProviderOptions({ ...ds, providerId: 'p', pluginSdkType: 'openai-compatible' }, 'off')).toEqual({
-            'plugin-p': { thinking: { type: 'disabled' } },
+            'plugin-p': { thinking: { type: 'disabled' }, reasoningEffort: 'off' },
+        });
+    });
+
+    it('sends the standard reasoningEffort off to OpenAI-compatible chat endpoints', () => {
+        // A qwen hybrid on a custom endpoint: the family switch and the standard
+        // field both go, so a backend that reads either hears Off.
+        const chat = { ...base, providerType: 'custom', customApiFormat: 'openai-chat', customOptionsKey: 'My', modelId: 'qwen4-35b-a3b' };
+        expect(buildReasoningProviderOptions(chat, 'off')).toEqual({ My: { enable_thinking: false, reasoningEffort: 'off' } });
+        // A model with no family switch of its own still gets the standard field.
+        expect(
+            buildReasoningProviderOptions(
+                { ...base, providerType: 'custom', customApiFormat: 'openai-chat', customOptionsKey: 'My', modelId: 'some-local-model' },
+                'off'
+            )
+        ).toEqual({ My: { reasoningEffort: 'off' } });
+        // Same for openai-compatible plugins.
+        expect(buildReasoningProviderOptions({ ...base, providerId: 'p', pluginSdkType: 'openai-compatible', modelId: 'some-local-model' }, 'off')).toEqual({
+            'plugin-p': { reasoningEffort: 'off' },
         });
     });
 
@@ -157,7 +177,9 @@ describe('buildReasoningProviderOptions', () => {
         expect(buildReasoningProviderOptions({ ...base, providerId: 'plugin:cursor-auth', pluginSdkType: 'openai-compatible' }, 'high')).toEqual({
             'plugin-plugin:cursor-auth': { reasoningEffort: 'high' },
         });
-        expect(buildReasoningProviderOptions({ ...base, providerId: 'plugin:cursor-auth', pluginSdkType: 'openai-compatible' }, 'off')).toBeUndefined();
+        expect(buildReasoningProviderOptions({ ...base, providerId: 'plugin:cursor-auth', pluginSdkType: 'openai-compatible' }, 'off')).toEqual({
+            'plugin-plugin:cursor-auth': { reasoningEffort: 'off' },
+        });
     });
 
     it('follows OpenCode Go per-model transport', () => {
@@ -189,7 +211,15 @@ describe('mergeProviderOptions', () => {
 
 describe('Gemini thinkingConfig', () => {
     it('uses thinkingLevel for Gemini 3+ and thinkingBudget for 2.x / unknown ids', () => {
-        for (const id of ['gemini-3-pro-preview', 'gemini-3-flash', 'gemini-3.1-pro-preview', 'gemini-4-argon', 'models/gemini-4-pro', 'google/gemini-3-flash', 'gemini-10-x']) {
+        for (const id of [
+            'gemini-3-pro-preview',
+            'gemini-3-flash',
+            'gemini-3.1-pro-preview',
+            'gemini-4-argon',
+            'models/gemini-4-pro',
+            'google/gemini-3-flash',
+            'gemini-10-x',
+        ]) {
             expect(geminiUsesThinkingLevel(id), id).toBe(true);
         }
         for (const id of ['gemini-2.5-pro', 'gemini-2.5-flash-lite', 'gemini-2.0-flash-thinking-exp', 'gemini-exp-1206', 'claude-sonnet-4-5-thinking', 'm1']) {
@@ -234,7 +264,9 @@ function okGeminiResponse(): Response {
 
 const budgetRejected = () =>
     new Response(
-        JSON.stringify({ error: { code: 400, message: 'Thinking budget is not supported for this model. Use thinking level instead.', status: 'INVALID_ARGUMENT' } }),
+        JSON.stringify({
+            error: { code: 400, message: 'Thinking budget is not supported for this model. Use thinking level instead.', status: 'INVALID_ARGUMENT' },
+        }),
         { status: 400, headers: { 'content-type': 'application/json' } }
     );
 
@@ -261,7 +293,11 @@ describe('wrapFetchWithGoogleThinkingLevelFallback', () => {
             bodies.push(body);
             return 'thinkingBudget' in (body.generationConfig?.thinkingConfig ?? {}) ? budgetRejected() : okGeminiResponse();
         }) as typeof globalThis.fetch;
-        const google = createGoogleGenerativeAI({ apiKey: 'k', baseURL: 'https://example.test/v1beta', fetch: wrapFetchWithGoogleThinkingLevelFallback(fetch) });
+        const google = createGoogleGenerativeAI({
+            apiKey: 'k',
+            baseURL: 'https://example.test/v1beta',
+            fetch: wrapFetchWithGoogleThinkingLevelFallback(fetch),
+        });
         const result = await generateText({
             model: google('some-renamed-gemini'),
             prompt: 'hi',
