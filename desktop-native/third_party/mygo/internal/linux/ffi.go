@@ -181,6 +181,8 @@ var (
 
 // GDK and GdkPixbuf.
 var (
+	gdkScreenGetDefault             func() ptr
+	gdkScreenGetResolution          func(screen ptr) float64
 	gdkScreenGetRGBAVisual          func(screen ptr) ptr
 	gdkDisplayGetDefault            func() ptr
 	gdkDisplayGetNMonitors          func(d ptr) int32
@@ -190,6 +192,7 @@ var (
 	gdkMonitorGetWorkarea           func(m ptr, r *gdkRectangle)
 	gdkMonitorGetScaleFactor        func(m ptr) int32
 	gdkMonitorGetRefreshRate        func(m ptr) int32
+	gdkDisplayGetMonitorAtPoint     func(d ptr, x, y int32) ptr
 	gdkDisplayGetMonitorAtWin       func(d, w ptr) ptr
 	gdkMonitorGetModel              func(m ptr) ptr
 	gdkDisplayGetDefaultSeat        func(d ptr) ptr
@@ -640,6 +643,8 @@ func load() error {
 	mustBind(i, &gNetworkMonitorGetNetworkMetered, "g_network_monitor_get_network_metered")
 
 	d := libGDK
+	bind(d, &gdkScreenGetDefault, "gdk_screen_get_default")
+	bind(d, &gdkScreenGetResolution, "gdk_screen_get_resolution")
 	mustBind(d, &gdkScreenGetRGBAVisual, "gdk_screen_get_rgba_visual")
 	mustBind(d, &gdkDisplayGetDefault, "gdk_display_get_default")
 	mustBind(d, &gdkDisplayGetNMonitors, "gdk_display_get_n_monitors")
@@ -649,6 +654,7 @@ func load() error {
 	mustBind(d, &gdkMonitorGetWorkarea, "gdk_monitor_get_workarea")
 	mustBind(d, &gdkMonitorGetScaleFactor, "gdk_monitor_get_scale_factor")
 	mustBind(d, &gdkMonitorGetRefreshRate, "gdk_monitor_get_refresh_rate")
+	bind(d, &gdkDisplayGetMonitorAtPoint, "gdk_display_get_monitor_at_point")
 	mustBind(d, &gdkDisplayGetMonitorAtWin, "gdk_display_get_monitor_at_window")
 	mustBind(d, &gdkMonitorGetModel, "gdk_monitor_get_model")
 	mustBind(d, &gdkDisplayGetDefaultSeat, "gdk_display_get_default_seat")

@@ -30,7 +30,6 @@ var (
 	gtkLayerSetMonitor               func(w ptr, monitor ptr)
 	gtkLayerSetKeyboardMode          func(w ptr, mode int32) // 0.6
 	gtkLayerSetKeyboardInteractivity func(w ptr, v bool)     // before 0.6
-	gdkDisplayGetMonitorAtPoint      func(d ptr, x, y int32) ptr
 )
 
 const (
@@ -58,7 +57,7 @@ func loadLayerShell() bool {
 			bind(lib, &gtkLayerSetAnchor, "gtk_layer_set_anchor") &&
 			bind(lib, &gtkLayerSetMargin, "gtk_layer_set_margin") &&
 			bind(lib, &gtkLayerSetMonitor, "gtk_layer_set_monitor") &&
-			bind(libGDK, &gdkDisplayGetMonitorAtPoint, "gdk_display_get_monitor_at_point")
+			gdkDisplayGetMonitorAtPoint != nil
 		if !bind(lib, &gtkLayerSetKeyboardMode, "gtk_layer_set_keyboard_mode") {
 			ok = ok && bind(lib, &gtkLayerSetKeyboardInteractivity, "gtk_layer_set_keyboard_interactivity")
 		}
@@ -85,7 +84,8 @@ func (w *window) initLayer() bool {
 	w.layer = true
 	w.layerKeyboard(true)
 	if !w.opts.Center {
-		w.placeLayer(w.opts.X, w.opts.Y)
+		extra := w.extraScale()
+		w.placeLayer(dipToGTK(w.opts.X, extra), dipToGTK(w.opts.Y, extra))
 	}
 	return true
 }
@@ -108,18 +108,18 @@ func (w *window) layerKeyboard(take bool) {
 	}
 }
 
-// placeLayer puts a layer surface's top-left corner at x, y, on the output
-// there, with margins from that output's top and left edges.
-func (w *window) placeLayer(x, y int) {
-	m := gdkDisplayGetMonitorAtPoint(gdkDisplayGetDefault(), int32(x), int32(y))
+// placeLayer puts a layer surface's top-left corner at x, y (GTK units),
+// on the output there, with margins from that output's top and left edges.
+func (w *window) placeLayer(x, y int32) {
+	m := gdkDisplayGetMonitorAtPoint(gdkDisplayGetDefault(), x, y)
 	var g gdkRectangle
 	gdkMonitorGetGeometry(m, &g)
 	gtkLayerSetMonitor(w.win, m)
 	gtkLayerSetAnchor(w.win, edgeTop, true)
 	gtkLayerSetAnchor(w.win, edgeLeft, true)
-	gtkLayerSetMargin(w.win, edgeTop, int32(y)-g.Y)
-	gtkLayerSetMargin(w.win, edgeLeft, int32(x)-g.X)
-	w.layerAt = &platform.Point{X: x, Y: y}
+	gtkLayerSetMargin(w.win, edgeTop, y-g.Y)
+	gtkLayerSetMargin(w.win, edgeLeft, x-g.X)
+	w.layerAt = &platform.Point{X: int(x), Y: int(y)}
 }
 
 // centerLayer lets the compositor center a layer surface on its output.
@@ -129,10 +129,10 @@ func (w *window) centerLayer() {
 	w.layerAt = nil
 }
 
-// setLayerBounds places and sizes a layer surface.
+// setLayerBounds places and sizes a layer surface (GTK units).
 func (w *window) setLayerBounds(r platform.Rect) {
 	width, height := w.constrain(int32(r.Width), int32(r.Height))
-	w.placeLayer(r.X, r.Y)
+	w.placeLayer(int32(r.X), int32(r.Y))
 	w.sizeLayer(width, height)
 }
 

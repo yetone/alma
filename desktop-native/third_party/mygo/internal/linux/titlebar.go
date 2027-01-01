@@ -101,7 +101,7 @@ func (w *window) newControlsBar(side int) ptr {
 	gtkStyleContextAddClass(style, cs("mygo-window-controls"))
 	if h := w.opts.TitleBarHeight; h > 0 {
 		gtkStyleContextAddClass(style, cs("mygo-sized"))
-		gtkWidgetSetSizeRequest(bar, -1, int32(h))
+		gtkWidgetSetSizeRequest(bar, -1, dipToGTK(h, w.extraScale()))
 	}
 	const alignStart, alignEnd = 1, 2
 	align := int32(alignEnd)
@@ -120,6 +120,7 @@ func (w *window) newControlsBar(side int) ptr {
 // and tells the core when it changed.
 func (w *window) measureControls() {
 	c := w.controls
+	extra := w.extraScale()
 	room := platform.TitleBar{Height: w.opts.TitleBarHeight}
 	for side, bar := range c.bars {
 		if bar == 0 {
@@ -134,12 +135,12 @@ func (w *window) measureControls() {
 			gtkWidgetGetPreferredHeight(bar, &minimum, &height)
 		}
 		if side == 0 {
-			room.Left = int(width)
+			room.Left = gtkToDIP(width, extra)
 		} else {
-			room.Right = int(width)
+			room.Right = gtkToDIP(width, extra)
 		}
 		if w.opts.TitleBarHeight == 0 {
-			room.Height = max(room.Height, int(height))
+			room.Height = max(room.Height, gtkToDIP(height, extra))
 		}
 	}
 	if room != c.room {
