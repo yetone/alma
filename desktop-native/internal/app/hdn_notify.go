@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"runtime"
 
@@ -15,8 +16,9 @@ import (
 // (freedesktop D-Bus: mako, swaync, dunst, GNOME Shell, KDE Plasma …),
 // which keeps the user's theme and do-not-disturb, instead of the floating
 // card; ALMA_NATIVE_NOTIFICATIONS=0 keeps the card, as origin's escape
-// hatch does. macOS and Windows show the card, as origin's
-// notifications-manager.ts does (its NSPanel / BrowserWindow card).
+// hatch does. macOS uses the card unless chosen in Settings. Windows
+// uses system balloons for ordinary notifications, keeping cards for
+// actions, sticky alerts and notifications kept on screen.
 //
 // What goes to the system keeps its buttons and its stack: the
 // notification's actions (and, where the click has no label of its own,
@@ -79,6 +81,10 @@ func hdnOptions(n qwNtNotification, spec hdnSpec, goos string) mygo.Notification
 	if n.Status != nil && n.Status.Label != "" && goos != "linux" {
 		opts.Body = n.Status.Label + " · " + opts.Body
 	}
+	// Windows balloons support the click alone, without action buttons.
+	if goos == "windows" {
+		return opts
+	}
 	// Linux's default action is labelled "Open" already: the click.
 	if n.CTA != "" && goos != "linux" {
 		opts.Actions = append(opts.Actions, mygo.NotificationAction{ID: hdnCTAAction, Title: n.CTA})
@@ -98,17 +104,23 @@ func (a *App) hdnSystem(n qwNtNotification, spec hdnSpec) bool {
 	if n.cardOnly {
 		return false
 	}
-	chosen := !hdnUseSystem() && a.hdnSystemChosen()
+	windows := hdnGOOS == "windows" && os.Getenv("ALMA_NATIVE_NOTIFICATIONS") != "0" && qwNtWindows(a) && len(n.Actions) == 0 && !n.Sticky && !a.d1NotificationsStay()
+	chosen := !hdnUseSystem() && (a.hdnSystemChosen() || windows)
 	if !hdnUseSystem() && !chosen {
 		return false
 	}
-	if spec.ID == "" && n.Route != "" {
+	if windows {
+		// Each balloon owns a tray icon. Reusing an ID lets an older
+		// balloon's timeout remove the newer one from the tray registry.
+		qwNt.seq++
+		spec.ID = fmt.Sprintf("windows:%d", qwNt.seq)
+	} else if spec.ID == "" && n.Route != "" {
 		spec.ID = "route:" + n.Route
 	}
 	if n.Route != "" {
 		hdnRouted[spec.ID] = n.Route // nt_route.go
 	}
-	opts := hdnOptions(n, spec, runtime.GOOS)
+	opts := hdnOptions(n, spec, hdnGOOS)
 	// The daemon's own sound is the desktop's default: the notification
 	// goes silent and Alma rings its chime (qw_nt_chime.go), as the card
 	// does, and only when Settings > General's switch is on.
@@ -146,11 +158,12 @@ func (a *App) hdnSystem(n qwNtNotification, spec hdnSpec) bool {
 			}
 		}
 		if err != nil && chosen {
-			// macOS said no (notifications not allowed for Alma in System
-			// Settings, or not running from the app bundle): the card
-			// shows it instead of it being lost.
+			// System delivery failed: show one card without retrying.
 			n.cardOnly = true
-			a.update(func() { a.qwNtNotify(n) })
+			a.update(func() {
+				delete(hdnRouted, spec.ID)
+				a.qwNtNotify(n)
+			})
 			return
 		}
 		if err != nil && n.OnDismiss != nil {

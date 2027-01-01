@@ -81,6 +81,7 @@ func TestQwNtReplyBodyFinalPhaseAndThinkTags(t *testing.T) {
 // qwNtNotify or hdnSystem: one whose text is the sentinel shows neither
 // the card nor the system's notification.
 func TestNtSaysNothingSwallowed(t *testing.T) {
+	hdnTestGOOS(t, "darwin") // exercise the card path independently of the host OS
 	use, show, chime, speak, newWin, wins := hdnUseSystem, hdnShow, qwNtChime, qwNtSpeak, qwNtNewWindow, qwNtWindows
 	t.Cleanup(func() {
 		hdnUseSystem, hdnShow, qwNtChime, qwNtSpeak, qwNtNewWindow, qwNtWindows = use, show, chime, speak, newWin, wins

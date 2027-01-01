@@ -90,6 +90,7 @@ func TestQwNtBottomCard(t *testing.T) {
 // Windows froze the app as a notification came in. Cards on screen
 // together (the macOS stack) still get a window each.
 func TestQwNtWindowReuse(t *testing.T) {
+	hdnTestGOOS(t, "darwin") // exercise the card path independently of the host OS
 	chime, speak, use, bottom, maxV := qwNtChime, qwNtSpeak, hdnUseSystem, qwNtAtBottom, qwNtMaxVisible
 	newWin, wins, onMain, area := qwNtNewWindow, qwNtWindows, qwNtOnMain, qwNtWorkArea
 	qwNtChime, qwNtSpeak = func() {}, func(*App, string) {}

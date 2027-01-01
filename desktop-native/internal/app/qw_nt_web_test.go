@@ -11,6 +11,7 @@ import (
 // never a card window, which there fills the page and takes every click
 // until it goes (Discord: Chicring). Its button runs the card's click.
 func TestQwNtWebToast(t *testing.T) {
+	hdnTestGOOS(t, "darwin") // exercise the card path independently of the host OS
 	chime, speak, use, inWin, newWin, wins := qwNtChime, qwNtSpeak, hdnUseSystem, qwNtInWindow, qwNtNewWindow, qwNtWindows
 	qwNtChime, qwNtSpeak = func() {}, func(*App, string) {}
 	hdnUseSystem = func() bool { return false }
