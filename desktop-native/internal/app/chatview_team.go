@@ -190,9 +190,10 @@ type cvTeamState struct {
 	sock   *api.Socket
 	cancel context.CancelFunc
 
-	pane cvTeamPane // chatview_team_pane.go
-	img  cvTeamImgs // chatview_team_images.go
-	sel  cvTeamSel  // chatview_team_links.go
+	pane cvTeamPane      // chatview_team_pane.go
+	ws   cvTeamWorkspace // chatview_team_workspace.go
+	img  cvTeamImgs      // chatview_team_images.go
+	sel  cvTeamSel       // chatview_team_links.go
 
 	md      markdown.Options
 	mdTheme markdown.Theme
@@ -863,15 +864,17 @@ func (a *App) cvTeamPage(c *ui.Context, p *theme.Palette) {
 		}
 		col.Children(func() {
 			a.cvTeamHeader(c, p, st)
-			if st.searchOn {
-				a.cvTeamResults(c, p, st)
-			} else {
-				a.cvTeamMessages(c, p, st)
-			}
-			if ch := st.channel(); ch != nil && ch.ArchivedAt != nil {
-				a.cvTeamArchivedNote(c, p, st)
-			} else {
-				a.cvTeamComposer(c, p, st)
+			if !a.cvTeamWorkspaceBody(c, p, st) {
+				if st.searchOn {
+					a.cvTeamResults(c, p, st)
+				} else {
+					a.cvTeamMessages(c, p, st)
+				}
+				if ch := st.channel(); ch != nil && ch.ArchivedAt != nil {
+					a.cvTeamArchivedNote(c, p, st)
+				} else {
+					a.cvTeamComposer(c, p, st)
+				}
 			}
 			a.cvTeamPaneDrop(c, p, st, col)
 		})
@@ -1328,6 +1331,7 @@ func (a *App) cvTeamHeader(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 			label = st.channelLabel()
 		}
 		ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1)
+		a.cvTeamWorkspaceTabs(c, p, st)
 		if ch != nil && ch.ArchivedAt != nil {
 			ui.Text(c, T("team.header.archived", "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(0)
 		}
