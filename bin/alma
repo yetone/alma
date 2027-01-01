@@ -9792,6 +9792,34 @@ Without --squad: the squad of the project this folder is in.`;
             rest.splice(i, 2);
             return v;
         };
+        if (sub === 'new' || sub === 'send') {
+            const isEffort = arg => arg === '--effort' || arg === '--reasoning-effort';
+            // --computer is resolved first. Never let an effort flag become the destination.
+            if (rest.some((arg, i) => arg === '--computer' && isEffort(rest[i + 1]))) {
+                console.error('Error: --computer needs a value');
+                process.exit(1);
+            }
+            // Each flag below takes its value once, with the long spelling preferred as in the request body.
+            // Skip that value without removing it: in `--title --model --effort high`, --model is the title.
+            const pending = new Set(['--computer', '--cwd', '--agent', '--title', '--model', '--group', '--group-id']);
+            pending.add(rest.includes('--workspace') ? '--workspace' : '-w');
+            pending.add(rest.includes('--pane') ? '--pane' : '-p');
+            let hasEffort = false;
+            for (let i = 0; i < rest.length; i++) {
+                const arg = rest[i];
+                if (pending.delete(arg)) {
+                    i++;
+                    continue;
+                }
+                if (!isEffort(arg)) continue;
+                const value = rest[++i]?.trim();
+                if (hasEffort || !value || value.startsWith('-')) {
+                    console.error(hasEffort ? 'Specify --effort or --reasoning-effort only once.' : `Error: ${arg} needs a value`);
+                    process.exit(1);
+                }
+                hasEffort = true;
+            }
+        }
         // Strip a leading "herdr:" ref prefix (as `alma legion status`/`spawn` print) so pane ids work directly (Discord: jym).
         const normPane = p => (typeof p === 'string' && p.startsWith('herdr:') ? p.slice(6) : p);
         const home = process.env.HOME || '';

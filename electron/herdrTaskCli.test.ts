@@ -100,7 +100,10 @@ describe('alma herdr card prints the card line of a busy chat', () => {
                 const pane = 'w2:p7J';
                 return res.end(
                     JSON.stringify({
-                        error: { code: 'busy', message: `${pane} is in the middle of a turn, so it can't take a task now. To only show the user where it is, run \`alma herdr card --pane ${pane}\` (its card, nothing sent); to hand work over, wait until it is free, pick a free chat or open a new one` },
+                        error: {
+                            code: 'busy',
+                            message: `${pane} is in the middle of a turn, so it can't take a task now. To only show the user where it is, run \`alma herdr card --pane ${pane}\` (its card, nothing sent); to hand work over, wait until it is free, pick a free chat or open a new one`,
+                        },
                     })
                 );
             }
@@ -112,7 +115,15 @@ describe('alma herdr card prints the card line of a busy chat', () => {
                             label: 'alma',
                             folder: '/tmp/alma',
                             chats: [
-                                { pane_id: 'w2:p7J', tab_id: 't7', tab: 'Fix login timeout', agent: 'claude', status: 'working', title: 'Editing auth.ts', cwd: '/tmp/alma' },
+                                {
+                                    pane_id: 'w2:p7J',
+                                    tab_id: 't7',
+                                    tab: 'Fix login timeout',
+                                    agent: 'claude',
+                                    status: 'working',
+                                    title: 'Editing auth.ts',
+                                    cwd: '/tmp/alma',
+                                },
                                 { pane_id: 'w2:p9', tab_id: 't9', tab: 'Tab 9', agent: null, status: 'unknown', title: '', cwd: '/tmp/alma' },
                             ],
                         },
@@ -144,7 +155,9 @@ describe('alma herdr card prints the card line of a busy chat', () => {
         const { stdout } = await run(process.execPath, [path.resolve('bin/alma'), 'herdr', 'card', 'w2:p7J'], { env: env() });
         expect(stdout.split('\n')[0]).toBe('✅ Herdr chat: w2:p7J [claude] in "alma" — Fix login timeout');
         await expect(run(process.execPath, [path.resolve('bin/alma'), 'herdr', 'card', '--pane', 'w5:p1'], { env: env() })).rejects.toMatchObject({
-            stderr: expect.stringMatching(/no herdr chat w5:p1 on this computer: it was closed.*Tell the user in words that this chat is closed.*\(not_found\)/),
+            stderr: expect.stringMatching(
+                /no herdr chat w5:p1 on this computer: it was closed.*Tell the user in words that this chat is closed.*\(not_found\)/
+            ),
         });
         await expect(run(process.execPath, [path.resolve('bin/alma'), 'herdr', 'card', '--pane', 'w2:p9'], { env: env() })).rejects.toMatchObject({
             stderr: expect.stringContaining('no_agent'),
@@ -171,6 +184,9 @@ describe('Plan B CLI flags (--new-workspace, --workspace, --no-group)', () => {
             const body = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
             seen.push({ method: req.method ?? '', url: req.url ?? '', body });
             res.writeHead(200, { 'Content-Type': 'application/json' });
+            if (req.url === '/api/herdr/computers') {
+                return res.end(JSON.stringify({ computers: [{ id: 'r1', label: 'Remote Desk' }] }));
+            }
             if (req.url === '/api/lead/spawn') {
                 return res.end(JSON.stringify({ n: 1, title: body.title, agent: body.agent ?? 'codex', ref: 'herdr:w2:p9' }));
             }
@@ -192,16 +208,21 @@ describe('Plan B CLI flags (--new-workspace, --workspace, --no-group)', () => {
         await new Promise<void>(resolve => server.close(() => resolve()));
     });
 
-    it('sends new_workspace:true and preserves caller_pane + no_group:true on alma herdr new', async () => {
+    const herdr = (...args: string[]) => {
         seen.length = 0;
-        await run(process.execPath, [path.resolve('bin/alma'), 'herdr', 'new', '--cwd', '/tmp/brand-new', '--new-workspace', 'start'], {
+        return run(process.execPath, [path.resolve('bin/alma'), 'herdr', ...args], {
             env: { ...process.env, ALMA_API_URL: base, ALMA_THREAD_ID: '', HERDR_PANE_ID: '' },
         });
+    };
+
+    it('sends new_workspace:true and preserves caller_pane + no_group:true on alma herdr new', async () => {
+        await herdr('new', '--cwd', '/tmp/brand-new', '--new-workspace', 'start');
         expect(seen[0]).toMatchObject({
             method: 'POST',
             url: '/api/herdr/task',
             body: { cwd: '/tmp/brand-new', new_workspace: true, text: 'start' },
         });
+        expect(seen[0].body).not.toHaveProperty('reasoningEffort');
 
         seen.length = 0;
         await run(process.execPath, [path.resolve('bin/alma'), 'herdr', 'new', '--cwd', '/tmp/wt', '--no-group', 'work'], {
@@ -215,11 +236,112 @@ describe('Plan B CLI flags (--new-workspace, --workspace, --no-group)', () => {
         expect(seen[0].body).not.toHaveProperty('new_workspace');
     });
 
+    it('sends reasoning effort separately from the task and model on herdr new', async () => {
+        await herdr('new', '--cwd', '/tmp/wt', '--agent', 'codex', '--effort', 'xhigh', 'review', 'the patch');
+        expect(seen[0].body).toMatchObject({ agent: 'codex', reasoningEffort: 'xhigh', text: 'review the patch' });
+        expect(seen[0].body).not.toHaveProperty('args');
+
+        await herdr('new', '--workspace', 'alma', '--reasoning-effort', 'high', '--model', 'opus', 'explain --effort');
+        expect(seen[0].body).toMatchObject({ reasoningEffort: 'high', args: ['--model', 'opus'], text: 'explain --effort' });
+    });
+
+    it.each(['--effort', '--reasoning-effort'])('keeps %s as the title when it follows --title', async flag => {
+        await herdr('new', '--workspace', 'team', '--title', flag, 'explain');
+        expect(seen[0].body).toMatchObject({ title: flag, text: 'explain' });
+        expect(seen[0].body).not.toHaveProperty('reasoningEffort');
+    });
+
+    it.each(['--effort', '--reasoning-effort'])('rejects --computer followed by %s before choosing a destination', async flag => {
+        for (const tail of [[], ['Desk']]) {
+            await expect(herdr('new', '--workspace', 'team', 'Fix', '--computer', flag, 'high', ...tail)).rejects.toMatchObject({
+                code: 1,
+                stderr: expect.stringContaining('--computer'),
+            });
+            expect(seen).toHaveLength(0);
+        }
+    });
+
+    it('keeps the selected remote computer and distinguishes the title from the effort option', async () => {
+        await herdr('new', '--workspace', 'team', '--computer', 'Desk', '--title', '--effort', '--reasoning-effort', 'high', 'Fix');
+        expect(seen).toMatchObject([
+            { method: 'GET', url: '/api/herdr/computers' },
+            { method: 'POST', url: '/api/herdr/computers/r1/task', body: { workspace: 'team', title: '--effort', reasoningEffort: 'high', text: 'Fix' } },
+        ]);
+    });
+
+    it.each([
+        { tail: [], error: 'needs a value' },
+        { tail: [' ', 'Fix'], error: 'needs a value' },
+        { tail: ['--no-group', 'Fix'], error: 'needs a value' },
+        { tail: ['high', '--effort', 'low', 'Fix'], error: 'only once' },
+    ])('validates effort before contacting a computer when --model is the title, followed by $tail', async ({ tail, error }) => {
+        for (const flag of ['--effort', '--reasoning-effort']) {
+            await expect(herdr('new', '--workspace', 'team', '--computer', 'Desk', '--title', '--model', flag, ...tail)).rejects.toMatchObject({
+                code: 1,
+                stderr: expect.stringContaining(error),
+            });
+            expect(seen).toHaveLength(0);
+        }
+    });
+
+    it('keeps a literal --model title and a valid effort separate from the task', async () => {
+        await herdr('new', '--workspace', 'team', '--title', '--model', '--effort', 'high', '--no-group', 'Fix');
+        expect(seen[0].body).toMatchObject({ title: '--model', reasoningEffort: 'high', no_group: true, text: 'Fix' });
+        expect(seen[0].body).not.toHaveProperty('args');
+    });
+
+    it('does not let a second --title hide a missing effort value', async () => {
+        await expect(herdr('new', '-w', 'team', '--title', 'Review', '--title', '--effort', '--no-group', 'Fix')).rejects.toMatchObject({
+            code: 1,
+            stderr: expect.stringContaining('--effort needs a value'),
+        });
+        expect(seen).toHaveLength(0);
+    });
+
+    it.each([
+        { args: ['--effort'], error: '--effort needs a value' },
+        { args: ['--reasoning-effort', ' ', 'task'], error: '--reasoning-effort needs a value' },
+        { args: ['--effort', '--model', 'opus', 'task'], error: '--effort needs a value' },
+        { args: ['--reasoning-effort', '--group', 'review', 'task'], error: '--reasoning-effort needs a value' },
+        { args: ['--effort', 'high', '--effort', 'low'], error: 'only once' },
+        { args: ['--effort', 'high', '--reasoning-effort', 'low'], error: 'only once' },
+        { args: ['--reasoning-effort', 'low', '--effort', 'high'], error: 'only once' },
+    ])('rejects missing or repeated effort before opening a chat $args', async ({ args, error }) => {
+        await expect(herdr('new', '--cwd', '/tmp/wt', ...args)).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining(error) });
+        expect(seen).toHaveLength(0);
+    });
+
+    it.each(['--effort', '--reasoning-effort'])('rejects %s on herdr send without sending the message', async flag => {
+        await expect(herdr('send', '--pane', 'w2:p1', 'explain', flag, 'xhigh')).rejects.toMatchObject({
+            code: 1,
+            stderr: expect.stringContaining('--effort is for alma herdr new'),
+        });
+        expect(seen).toHaveLength(0);
+    });
+
+    it('does not send the message if --effort is missing its value', async () => {
+        await expect(herdr('send', '--pane', 'w2:p1', 'explain', '--effort')).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining('--effort') });
+        expect(seen).toHaveLength(0);
+    });
+
     it('sends workspace and newWorkspace:true on alma lead spawn and alma lead handoff', async () => {
         seen.length = 0;
         await run(
             process.execPath,
-            [path.resolve('bin/alma'), 'lead', 'spawn', '--agent', 'codex', '--workspace', 'alma', '--cwd', '/tmp/wt', '--new-workspace', 'Fix bug', 'Do the fix'],
+            [
+                path.resolve('bin/alma'),
+                'lead',
+                'spawn',
+                '--agent',
+                'codex',
+                '--workspace',
+                'alma',
+                '--cwd',
+                '/tmp/wt',
+                '--new-workspace',
+                'Fix bug',
+                'Do the fix',
+            ],
             {
                 env: { ...process.env, ALMA_API_URL: base, ALMA_THREAD_ID: '', HERDR_PANE_ID: 'w2:p1' },
             }
