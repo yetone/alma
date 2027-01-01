@@ -502,9 +502,6 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 		}
 		hovered := row.Hovered()
 		row.Children(func() {
-			if r.s.self {
-				a.botIMActions(c, p, ts, r, hovered) // bots_im_actions.go: on the bubble's outer side
-			}
 			if !r.s.self && !r.dm {
 				// A sender's bubbles share one left edge: the avatar stands in
 				// its column on the group's head only.
@@ -580,6 +577,10 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 					a.d6RoutineChip(c, p, r.msg, r.live, chatTight)
 				}
 				a.n3aReactionChips(c, p, r.msg, r.s.self) // n3a_reactions.go
+				if r.s.self {
+					// Share the bubble's trailing edge even when the toolbar is wider.
+					a.botIMActions(c, p, ts, r, hovered)
+				}
 			})
 			if !r.s.self {
 				a.botIMActions(c, p, ts, r, hovered)

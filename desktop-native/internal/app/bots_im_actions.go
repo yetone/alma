@@ -22,9 +22,9 @@ import (
 // toolbar's but a size quieter beside a bubble.
 const botIMActionBtn = 26
 
-// botIMActions is the hover toolbar beside a bubble, bottom-aligned with it:
-// shown while the pointer is over the row, or while its emoji picker or its
-// More menu is open. It keeps its width while hidden, so the bubble never
+// botIMActions sits below a sent bubble and beside a received one:
+// Shown while the pointer is over the row, or while its emoji picker or its
+// More menu is open. It keeps its space while hidden, so the bubble never
 // moves. A reply with other versions has its pager there all the time.
 func (a *App) botIMActions(c *ui.Context, p *theme.Palette, ts *threadState, r *botIMRow, hovered bool) {
 	m := r.msg
