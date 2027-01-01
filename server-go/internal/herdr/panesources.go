@@ -46,6 +46,8 @@ type PaneSourcesOptions struct {
 	Lsof           func(args ...string) string
 	TranscriptPath func(paneID string) (string, bool)
 	LastUsed       func(paneID string) float64
+	// Said is LastActive.Said (nil: the session file's own time).
+	Said func(paneID string) (float64, bool)
 	// AgyLook and AgyRecent are AgySessions' look and agy's index (nil:
 	// the running processes, agy's own folders).
 	AgyLook   func() herdrtranscript.AgyLook
@@ -171,6 +173,7 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 		Session:        s.paneSessionValue,
 		TranscriptPath: o.TranscriptPath,
 		LastUsed:       o.LastUsed,
+		Said:           o.Said,
 		Now:            o.Now,
 	}
 	s.Agy = herdrtranscript.NewAgySessions(redecorate, herdrtranscript.AgySessionsOpts{

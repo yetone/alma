@@ -540,6 +540,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		Lsof:              r.o.Lsof,
 		TranscriptPath:    r.o.TranscriptPath,
 		LastUsed:          r.Use.LastUsed,
+		Said:              r.paneSaid,
 		AgyLook:           r.agyLook(),
 		Now:               r.o.Now,
 		After:             r.o.After,
@@ -1010,6 +1011,17 @@ func (r *Runtime) PaneSession(paneID string) *jsonx.Object {
 func (r *Runtime) transcriptPath(paneID string) (string, bool) {
 	t := r.Transcripts.For(paneID)
 	return t.Path, t.Code == ""
+}
+
+// paneSaid is when the last message of a Claude Code pane's session was
+// written; ok false for the other agents, whose files move only with the
+// chat.
+func (r *Runtime) paneSaid(paneID string) (float64, bool) {
+	t := r.Transcripts.For(paneID)
+	if t.Code != "" || t.Format != herdrtranscript.Claude {
+		return 0, false
+	}
+	return herdrtranscript.ClaudeLastSaid(t.Path)
 }
 
 // turnTranscript is prepareTranscript then transcriptFor, for the turn
