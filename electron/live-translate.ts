@@ -348,6 +348,7 @@ export function createLiveTranslator(deps: LiveTranslateDeps) {
         });
 
         const used = { model: null as string | null };
+        let translated = 0;
         if (ask.length) {
             const call = (async (): Promise<(string | null)[]> => {
                 try {
@@ -374,17 +375,22 @@ export function createLiveTranslator(deps: LiveTranslateDeps) {
             ask.forEach((a, n) => {
                 const t = got[n];
                 for (const i of a.at) out[i] = t;
-                if (t) rows.push({ key: a.key, target: targetCode, source: a.source, translation: t, model: used.model });
+                if (t) {
+                    translated += a.at.length;
+                    rows.push({ key: a.key, target: targetCode, source: a.source, translation: t, model: used.model });
+                }
             });
             store(rows);
         }
         await Promise.all(waits);
 
         const failed = out.filter((t, i) => t === null && !skipped[i]).length;
+        // A failed in-flight call already counts as failed for every waiting block.
+        const shared = segments.length - nSkipped - hits - translated - failed;
         log(
-            `[LiveTranslate] ${segments.length} block(s) ${sourceCode} → ${targetCode}: ${nSkipped} not to translate, ${hits} cache hit(s), ${ask.length} translated${
+            `[LiveTranslate] ${segments.length} block(s) ${sourceCode} → ${targetCode}: ${nSkipped} not to translate, ${hits} cache hit(s), ${translated} translated${
                 used.model ? ` by ${used.model}` : ''
-            }, ${waits.length} shared, ${failed} failed, ${Date.now() - started}ms`
+            }, ${shared} shared, ${failed} failed, ${Date.now() - started}ms`
         );
         return { translations: out, skipped, hits, model: used.model };
     }

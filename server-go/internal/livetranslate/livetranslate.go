@@ -416,6 +416,7 @@ func (t *Translator) Translate(ctx context.Context, segments []string, target, s
 	t.mu.Unlock()
 
 	var used *string
+	translated := 0
 	if len(asks) > 0 {
 		sources := make([]any, len(asks))
 		for n, a := range asks {
@@ -443,6 +444,7 @@ func (t *Translator) Translate(ctx context.Context, segments []string, target, s
 				out[i] = got[n]
 			}
 			if got[n] != nil {
+				translated += len(a.at)
 				rows = append(rows, cacheRow{key: a.key, target: targetCode, source: a.source, translation: *got[n], model: used})
 			}
 		}
@@ -471,12 +473,14 @@ func (t *Translator) Translate(ctx context.Context, segments []string, target, s
 			failed++
 		}
 	}
+	// A failed in-flight call already counts as failed for every waiting block.
+	shared := len(segments) - nSkipped - hits - translated - failed
 	by := ""
 	if used != nil && *used != "" {
 		by = " by " + *used
 	}
 	t.logf("[LiveTranslate] %d block(s) %s → %s: %d not to translate, %d cache hit(s), %d translated%s, %d shared, %d failed, %dms",
-		len(segments), sourceCode, targetCode, nSkipped, hits, len(asks), by, len(waits), failed, t.now().Sub(started).Milliseconds())
+		len(segments), sourceCode, targetCode, nSkipped, hits, translated, by, shared, failed, t.now().Sub(started).Milliseconds())
 	return &Result{Translations: out, Skipped: skipped, Hits: hits, Model: used}, nil
 }
 
