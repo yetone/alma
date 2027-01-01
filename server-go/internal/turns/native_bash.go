@@ -183,6 +183,7 @@ var bashDangerRes = jsRes(
 	`^sort\s+(.*\s)?(-[a-zA-Z]*o|--o)`,
 	`^npm\s+install(\s|$)`, `^npm\s+i(\s|$)`, `^pnpm\s+install(\s|$)`, `^pnpm\s+i(\s|$)`, `^pnpm\s+add\s`,
 	`^yarn\s+install(\s|$)`, `^yarn\s+add\s`, `^pip\s+install\s`, `^brew\s+install\s`, `^apt\s+install\s`, `^apt-get\s+install\s`,
+	`^(\S*\/)?alma\s+cron\s[\s\S]*--script`, // a command kept to run unattended
 )
 
 var (
@@ -586,6 +587,25 @@ func newBashSpawn(cfg *nodebridge.TurnNativeBash, root, command string, extra ma
 		sp.redact = func(text string) string { return redactStoredSecrets(vals, text) }
 	}
 	return sp
+}
+
+// ScriptSpawn is a command line as the Bash tool would start it, for a
+// scheduled task's script (internal/cron): the program, its arguments, its
+// environment and how its output is read (stored secrets masked). On
+// PowerShell the exit code of the last program is the script's, which
+// -Command alone turns into 1.
+func ScriptSpawn(cfg *nodebridge.TurnNativeBash, command string) (file string, args, env []string, text func([]byte) string) {
+	if cfg.ShellType == "powershell" {
+		command += "\nif (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }"
+	}
+	sp := newBashSpawn(cfg, cfg.ScratchDir, command, nil)
+	return sp.file, sp.args, sp.env, func(b []byte) string {
+		s := decodeBashOutput(b)
+		if sp.redact != nil {
+			s = sp.redact(s)
+		}
+		return s
+	}
 }
 
 // resolveBashCwd is resolveSpawnCwd.

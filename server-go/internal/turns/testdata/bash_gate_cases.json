@@ -135,5 +135,12 @@
   {"cmd": "echo \"rm -rf x\"", "want": "run"},
   {"cmd": "printf -v 'a[$(id)]' x", "want": "model"},
   {"cmd": "printf '%s\\n' '`a`'", "want": "run"},
-  {"cmd": "test -f a.txt", "want": "run"}
+  {"cmd": "test -f a.txt", "want": "run"},
+  {"cmd": "alma cron list --json", "want": "run"},
+  {"cmd": "alma cron add poll every 10m --prompt hi", "want": "model"},
+  {"cmd": "alma cron add poll every 10m --script ./check.sh --prompt hi", "want": "ask"},
+  {"cmd": "alma cron add poll every 10m --prompt 'a\nb' --script './check.sh; exit 2'", "want": "ask"},
+  {"cmd": "alma cron update 12ab '--script' ./check.sh", "want": "ask"},
+  {"cmd": "/usr/local/bin/alma cron update 12ab --script=./check.sh", "want": "ask"},
+  {"cmd": "ls && FOO=1 alma cron add poll every 10m --script x", "want": "ask"}
 ]

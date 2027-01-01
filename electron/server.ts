@@ -354,7 +354,7 @@ import {
     getBashStreamingInfo,
     type BashStreamingContext,
 } from './tools/bashStreamingContext';
-import { killAllForegroundProcesses, getEnhancedEnv, almaScratchDir, getRunningCliDirectory, countRunningBackgroundShells, trackGoBackgroundShell, useGoShells } from './tools/shellManager';
+import { killAllForegroundProcesses, scriptSpawn, getEnhancedEnv, almaScratchDir, getRunningCliDirectory, countRunningBackgroundShells, trackGoBackgroundShell, useGoShells } from './tools/shellManager';
 import { useGoSecretRefs } from './tools/secretRedaction';
 import { bashApprovalGate, detectAndPersistPRFromOutput } from './tools/bash'; // go-bridge(turns): native_bash.go
 import { rtkNativeConfig, setRtkEnabledCheck } from './tools/rtkBridge';
@@ -825,6 +825,7 @@ import {
     type CronRunObserver,
     type RoutineReplyMeta,
 } from './services/cronService';
+import { scriptOf } from './services/cronScript';
 import { forgetIntervalPhase, observeIntervalPhase, setIntervalPhaseSource } from './services/liveIntervalPhases';
 import { writeConversationFile } from './conversationFile';
 import { PersonalAgent, getPersonalAgent, personalStateDir, setPersonalAgent, type PersonalHost } from './personal/personalAgent';
@@ -10802,7 +10803,10 @@ Write it in the same language as the user's message (or the agent's reply if the
         this.app.post('/api/cron/jobs/:id/run', async (req, res) => {
             if (!this.cronService) return res.status(503).json({ error: 'Cron service not started' });
             try {
-                await this.cronService.runJobNow(req.params.id);
+                const run = this.cronService.runJobNow(req.params.id);
+                // A script may take minutes: the answer does not wait for it.
+                if (scriptOf(this.cronService.getJob(req.params.id)?.payload)) run.catch(err => console.error('[CronService] Run failed:', err));
+                else await run;
                 res.json({ ok: true });
             } catch (err: unknown) {
                 res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
@@ -45279,6 +45283,7 @@ ${result.logs}
             this.cronService.setSendToWeixin((userId, text) => this.cronSendToWeixin(userId, text));
             this.cronService.setSendToFeishu((chatId, text) => this.cronSendToFeishu('feishu', chatId, text));
             this.cronService.setSendToLark((chatId, text) => this.cronSendToFeishu('lark', chatId, text));
+            this.cronService.setScriptShell(scriptSpawn);
             this.cronService.setPostToThread((threadId, text, meta, replyTo, cards) => this.cronPostToThread(threadId, text, meta, replyTo, cards));
 
             this.cronService.start();

@@ -328,6 +328,25 @@ function buildShellSpawn(
 }
 
 /**
+ * A command as the Bash tool would start it, for a scheduled task's script
+ * (services/cronScript.ts); it starts in Alma's scratch folder unless the task
+ * names one. On PowerShell the exit code of the last program is the script's,
+ * which -Command alone turns into 1.
+ */
+export function scriptSpawn(command: string): { file: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv; redact: (text: string) => string } {
+    const shellInfo = getShellInfo();
+    const args = loginProfileHung ? shellInfo.args.filter(a => a !== '-l') : shellInfo.args;
+    const line = shellInfo.type === 'powershell' ? `${command}\nif (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }` : command;
+    return {
+        file: shellInfo.path,
+        args: [...args, bindRunningCli(line, getRunningCliDirectory(), shellInfo.type)],
+        cwd: almaScratchDir(),
+        env: { ...secretsService.getEnvSecrets(), ...getEnhancedEnv(), CI: '1', DEBIAN_FRONTEND: 'noninteractive' },
+        redact: redactChunk,
+    };
+}
+
+/**
  * Per-stream shell buffer. Deliberately much larger than what any single tool
  * result hands the model (see outputBudget.ts): BashOutput pages through this
  * buffer for a long-running job, so history is worth keeping even though the

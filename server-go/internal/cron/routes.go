@@ -273,6 +273,11 @@ func (s *Service) routeRun(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 			err = errors.New("Job " + id + " not found")
 			return
 		}
+		if _, ok := scriptOf(job); ok {
+			// The script may take minutes: the answer does not wait for it.
+			s.spawn(func(t *task) { s.executeJob(t, job) })
+			return
+		}
 		s.executeJob(t, job)
 	})
 	switch {

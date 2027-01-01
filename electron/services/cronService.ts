@@ -20,6 +20,21 @@ import { conversationFileNote, writeConversationFile } from '../conversationFile
 import { forgetIntervalPhase, observeIntervalPhase, validateNativeInterval } from './liveIntervalPhases';
 import { routineReplyTo } from '../personal/replyTarget';
 import { getProjectRunDefaults } from '../projectCard';
+import {
+    fewerScriptSkips,
+    normalizeScript,
+    patchesScript,
+    runScript,
+    scriptNote,
+    scriptOf,
+    validateScript,
+    SCRIPT_FAILED,
+    SCRIPT_SKIPPED,
+    type JobScript,
+    type ScriptFields,
+    type ScriptResult,
+    type ScriptShell,
+} from './cronScript';
 import type { ChatMessageReplyTo, ReasoningEffort } from '../database-schema';
 
 export type ScheduleType = 'at' | 'every' | 'cron';
@@ -30,7 +45,7 @@ type PluginChannel = `plugin:${string}`;
 
 const DELIVERY_CHANNEL: Record<DeliveryPlatform, string> = { telegram: 'Telegram', discord: 'Discord', weixin: 'WeChat', feishu: 'Feishu', lark: 'Lark' };
 
-export interface CronJobPayload {
+export interface CronJobPayload extends ScriptFields {
     /** System event text injected as user message */
     systemEvent?: string;
     /** Agent turn prompt (for isolated mode) */
@@ -78,6 +93,8 @@ export interface CronJobRecord {
     lastRunAt: string | null;
     lastRunResult: string | null;
     runCount: number;
+    /** Since when its script has been failing, and whether the user was told; gone once it works. */
+    scriptFailure?: { since: string; noticed?: boolean };
 }
 
 export interface CronJobRunRecord {
@@ -486,6 +503,10 @@ export class CronService {
     private consumedOneShots = new Set<string>();
     private retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
     private pendingMainDispatches = new Map<string, { threadId: string; runId: string; reserved: boolean }>();
+    /** A job's script: under way until done, then the output its run's prompt carries until the run closes. */
+    private scripts = new Map<string, { runId: string; abort: AbortController; done: boolean; output: string }>();
+    /** The shell a script runs in: the Bash tool's. */
+    private scriptShell: ((command: string) => ScriptShell) | null = null;
     private stopped = false;
     private stuckGenerationCleanupTimer?: ReturnType<typeof setInterval>;
 
@@ -667,7 +688,7 @@ export class CronService {
         for (const [, arr] of runsByJob) {
             // Sort newest first, keep 100
             arr.sort((a, b) => (b.startedAt > a.startedAt ? 1 : -1));
-            trimmed.push(...arr.slice(0, 100));
+            trimmed.push(...fewerScriptSkips(arr).slice(0, 100));
         }
         this.runs = trimmed;
         this.scheduleRunsWrite(JSON.stringify(this.runs, null, 2));
@@ -872,6 +893,10 @@ export class CronService {
         this.postToThread = fn;
     }
 
+    setScriptShell(fn: (command: string) => ScriptShell): void {
+        this.scriptShell = fn;
+    }
+
     /**
      * Start the cron service - load all enabled jobs and schedule them.
      */
@@ -894,6 +919,11 @@ export class CronService {
         this.stopped = true;
         for (const [jobId] of this.pendingMainDispatches) this.recordRun(jobId, null, 'Service stopped before dispatch');
         this.pendingMainDispatches.clear();
+        for (const [jobId, script] of [...this.scripts]) {
+            this.dropScript(jobId);
+            // A finished one's run is among the pending or active ones.
+            if (!script.done) this.recordRun(jobId, null, 'Service stopped while the script was running', script.runId, false);
+        }
         for (const [id, job] of this.activeJobs) {
             forgetIntervalPhase(this, id);
             if (job instanceof Cron) {
@@ -1015,12 +1045,10 @@ export class CronService {
         if (job && closedRunId) void this.deliverFailureNotice(job, closedRunId, notice ?? error);
     }
 
-    private async deliverFailureNotice(job: CronJobRecord, runId: string, reason: string): Promise<void> {
+    /** Whether the notice arrived. */
+    private async deliverFailureNotice(job: CronJobRecord, runId: string, reason: string): Promise<boolean> {
         const target = deliverTarget(job.payload);
-        if (!target) {
-            this.failureNoticeInThread(job, runId, reason);
-            return;
-        }
+        if (!target) return this.failureNoticeInThread(job, runId, reason);
         let outcome: string;
         try {
             const platform = getDeliveryPlatform(job.payload);
@@ -1035,6 +1063,7 @@ export class CronService {
             outcome = `[Failure Notice Failed] ${err instanceof Error ? err.message : String(err)}`;
         }
         this.annotateRun(job.id, runId, outcome);
+        return outcome === '[Failure Notice Sent]';
     }
 
     /**
@@ -1043,13 +1072,13 @@ export class CronService {
      * try; a busy or deleted conversation gets none). Without it a main
      * job's failure was silent outside Settings (yetone/alma-releases#789).
      */
-    private failureNoticeInThread(job: CronJobRecord, runId: string, reason: string): void {
+    private failureNoticeInThread(job: CronJobRecord, runId: string, reason: string): boolean {
         // Check in is an internal silent proactive routine: failures stay in
         // cron_runs rather than spamming error cards into Alma's personal chat.
-        if (job.payload?.personalCheckIn) return;
+        if (job.payload?.personalCheckIn) return false;
         const threadId = job.payload?.threadId;
         const post = this.postToThread;
-        if (job.executionMode !== 'main' || !threadId || !post || !databaseService.getThreadById(threadId)) return;
+        if (job.executionMode !== 'main' || !threadId || !post || !databaseService.getThreadById(threadId)) return false;
         const run = this.runs.find(r => r.id === runId);
         const meta: RoutineReplyMeta = { type: 'routine', jobId: job.id, runId, title: job.name, threadId: run?.threadId || threadId };
         let outcome: string;
@@ -1061,6 +1090,7 @@ export class CronService {
             outcome = `[Failure Notice Failed] ${err instanceof Error ? err.message : String(err)}`;
         }
         this.annotateRun(job.id, runId, outcome);
+        return outcome === '[Failure Notice Sent]';
     }
 
     /** Append an outcome to a closed run's error (e.g. whether its failure notice arrived). */
@@ -1611,6 +1641,11 @@ export class CronService {
      * Execute a job.
      */
     private async executeJob(job: CronJobRecord): Promise<void> {
+        const running = this.scripts.get(job.id);
+        if (running && !running.done) {
+            console.log(`[CronService] Job "${job.name}": its script is still running, skipping this tick`);
+            return;
+        }
         // Skip if this job already has an active generation in progress —
         // unless that run is over its time limit or lost its end event, which
         // the watchdog would end on its next pass anyway.
@@ -1632,6 +1667,10 @@ export class CronService {
             return;
         }
 
+        this.scripts.delete(job.id);
+        const script = scriptOf(job.payload);
+        if (script && !(await this.checkScript(job, script))) return;
+
         console.log(`[CronService] Executing job "${job.name}" (${job.executionMode})`);
 
         try {
@@ -1647,6 +1686,94 @@ export class CronService {
             this.failRun(job.id, errorMsg, active?.runId);
             if (active && !active.settling) this.activeIsolatedGenerations.delete(job.id);
         }
+    }
+
+    /** Runs the job's script. True: the run goes on, with its record open and the output kept for its prompt. */
+    private async checkScript(job: CronJobRecord, script: JobScript): Promise<boolean> {
+        const entry = { runId: this.startRun(job.id), abort: new AbortController(), done: false, output: '' };
+        this.scripts.set(job.id, entry);
+        console.log(`[CronService] Job "${job.name}": running its script`);
+        let result: ScriptResult;
+        try {
+            if (!this.scriptShell) throw new Error('no shell for it');
+            result = await runScript(this.scriptShell(script.command), script, entry.abort.signal);
+        } catch (err) {
+            result = { kind: 'failed', reason: `it could not start: ${err instanceof Error ? err.message : String(err)}` };
+        }
+        // Stopped, or the job was deleted: its record is closed.
+        if (this.scripts.get(job.id) !== entry) return false;
+        if (result.kind === 'run' && this.getJob(job.id)) {
+            entry.done = true;
+            entry.output = result.output;
+            this.scriptWorked(job.id);
+            return true;
+        }
+        this.scripts.delete(job.id);
+        if (result.kind === 'failed') {
+            console.warn(`[CronService] Job "${job.name}": script failed: ${result.reason}`);
+            this.failScript(job.id, entry.runId, result.reason);
+        } else if (result.kind === 'skip') {
+            this.scriptWorked(job.id);
+            // Some programs exit with 2 for an error of their own (python with
+            // no such file, grep): what it said stays readable.
+            this.recordRun(job.id, null, SCRIPT_SKIPPED + (result.stderr ? ` (it wrote: ${result.stderr})` : ''), entry.runId, false);
+        }
+        return false;
+    }
+
+    /**
+     * Closes a run whose script failed. job.scriptFailure lives from the first
+     * failure until the script works again (or is changed): the personal agent
+     * hears of the first failure only, and the job's notice is sent once (tried
+     * again while it could not be), so a broken script run every few minutes is
+     * one message and not one every few minutes.
+     */
+    private failScript(jobId: string, runId: string, reason: string): void {
+        const job = this.jobs.find(j => j.id === jobId);
+        if (!job) return;
+        const first = !job.scriptFailure;
+        job.scriptFailure ??= { since: new Date().toISOString() };
+        const error = SCRIPT_FAILED + reason;
+        const closed = this.recordRun(jobId, null, error, runId, first);
+        if (!closed || job.scriptFailure.noticed) return;
+        const notice = job.scheduleType === 'at' ? error : `${error}\nThe task keeps to its schedule; this is said once, until the script works again.`;
+        void this.deliverFailureNotice(job, closed, notice).then(sent => {
+            const failure = this.jobs.find(j => j.id === jobId)?.scriptFailure;
+            if (!sent || !failure) return;
+            failure.noticed = true;
+            this.saveJobsSync();
+        });
+    }
+
+    /** Ends a streak of failures. */
+    private scriptWorked(jobId: string): void {
+        const job = this.jobs.find(j => j.id === jobId);
+        if (!job?.scriptFailure) return;
+        delete job.scriptFailure;
+        this.saveJobsSync();
+    }
+
+    /** Ends a job's check, killing the script when it is under way. */
+    private dropScript(jobId: string): void {
+        const script = this.scripts.get(jobId);
+        this.scripts.delete(jobId);
+        if (script && !script.done) script.abort.abort();
+    }
+
+    /** The record a run goes in: the one its script opened, else a new one. */
+    private openRun(jobId: string): string {
+        const script = this.scripts.get(jobId);
+        return script?.done ? script.runId : this.startRun(jobId);
+    }
+
+    /** The job as its prompt is made from: after a script, the task with the script's output under it. */
+    private promptJob(job: CronJobRecord): CronJobRecord {
+        const script = this.scripts.get(job.id);
+        if (!script?.done) return job;
+        const { systemEvent, agentTurn } = job.payload;
+        const raw = (job.executionMode === 'main' ? systemEvent || agentTurn : agentTurn || systemEvent) || `[CronJob: ${job.name}]`;
+        const asked = `${raw}\n\n${scriptNote(script.output)}`;
+        return { ...job, payload: { ...job.payload, ...(job.executionMode === 'main' ? { systemEvent: asked } : { agentTurn: asked }) } };
     }
 
     /**
@@ -1676,7 +1803,7 @@ export class CronService {
             throw new Error('No threadId specified for main session execution and no heartbeat thread found');
         }
 
-        const prepared = prepareMainSession(job, threadId);
+        const prepared = prepareMainSession(this.promptJob(job), threadId);
         if (!prepared) {
             throw new Error(`Thread ${threadId} not found`);
         }
@@ -1744,7 +1871,7 @@ export class CronService {
     }
 
     private async waitForMainDispatch(jobId: string, threadId: string, retryCount: number): Promise<string | null> {
-        const runId = (retryCount > 0 ? this.activeIsolatedGenerations.get(jobId)?.runId : undefined) || this.startRun(jobId);
+        const runId = (retryCount > 0 ? this.activeIsolatedGenerations.get(jobId)?.runId : undefined) || this.openRun(jobId);
         const pending = { threadId, runId, reserved: false };
         this.pendingMainDispatches.set(jobId, pending);
         const deadline = Date.now() + 180_000;
@@ -1814,7 +1941,7 @@ export class CronService {
             startedAt,
             lastActivityAt: startedAt,
             retryCount,
-            runId: runId ?? this.startRun(job.id),
+            runId: runId ?? this.openRun(job.id),
             attemptId: randomUUID(),
         });
         const openRunId = this.activeIsolatedGenerations.get(job.id)!.runId!;
@@ -1822,7 +1949,8 @@ export class CronService {
         this.setRunThread(openRunId, threadId);
         this.observe(o => o.onRunStart(job, openRunId, threadId));
 
-        const rawMessage = job.payload.agentTurn || job.payload.systemEvent || `[CronJob: ${job.name}]`;
+        const asked = this.promptJob(job).payload;
+        const rawMessage = asked.agentTurn || asked.systemEvent || `[CronJob: ${job.name}]`;
         const messageText = job.payload.viaAgent
             ? `${rawMessage}\n\n${VIA_AGENT_NOTE}`
             : job.payload.deliverTo
@@ -1881,9 +2009,10 @@ export class CronService {
     }
 
     /**
-     * Record a job run.
+     * Record a job run. `tell` false leaves the personal agent, which keeps a
+     * list of the runs and reports them, out of it.
      */
-    private recordRun(jobId: string, result: string | null, error: string | null, runId?: string): string | null {
+    private recordRun(jobId: string, result: string | null, error: string | null, runId?: string, tell = true): string | null {
         const now = new Date().toISOString();
         let closedId: string | null = null;
 
@@ -1940,6 +2069,9 @@ export class CronService {
         if (closedId) {
             const runThread = this.runThreads.get(closedId);
             this.runThreads.delete(closedId);
+            const script = this.scripts.get(jobId);
+            if (script?.done && script.runId === closedId) this.scripts.delete(jobId);
+            if (!tell) return closedId;
             const job = this.jobs.find(j => j.id === jobId) ?? { id: jobId, name: 'Routine', payload: {} };
             this.observe(o => o.onRunEnd(job, closedId!, result, error, runThread));
         }
@@ -1976,6 +2108,7 @@ export class CronService {
     }): CronJobRecord {
         getDeliveryPlatform(opts.payload);
         validateTimeoutSeconds(opts.payload?.timeoutSeconds);
+        validateScript(opts.payload);
         const normalizedEffort = validateReasoningEffort(opts.payload?.reasoningEffort);
         validateCronTimezone(opts.payload?.timezone);
         if (opts.scheduleType === 'every') validateNativeInterval(parseInterval(opts.schedule));
@@ -1988,6 +2121,7 @@ export class CronService {
             if (normalizedEffort) nextPayload.reasoningEffort = normalizedEffort;
             else delete nextPayload.reasoningEffort;
         }
+        normalizeScript(nextPayload);
 
         const job: CronJobRecord = {
             id,
@@ -2029,6 +2163,7 @@ export class CronService {
         this.retryTimers.delete(id);
         this.consumedOneShots.delete(id);
         this.pendingMainDispatches.delete(id);
+        this.dropScript(id);
 
         // Cancel any in-progress isolated generation for this job
         const activeGen = this.activeIsolatedGenerations.get(id);
@@ -2070,6 +2205,7 @@ export class CronService {
         if (!job) return null;
         getDeliveryPlatform({ ...job.payload, ...patch.payload });
         if (patch.payload && 'timeoutSeconds' in patch.payload) validateTimeoutSeconds(patch.payload.timeoutSeconds);
+        validateScript(patch.payload);
         const hasEffortPatch = Boolean(patch.payload && 'reasoningEffort' in patch.payload);
         const normalizedEffort = hasEffortPatch ? validateReasoningEffort(patch.payload?.reasoningEffort) : undefined;
         if (patch.payload && 'timezone' in patch.payload) validateCronTimezone(patch.payload.timezone);
@@ -2091,6 +2227,10 @@ export class CronService {
             if (hasEffortPatch) {
                 if (normalizedEffort) job.payload.reasoningEffort = normalizedEffort;
                 else delete job.payload.reasoningEffort;
+            }
+            if (patchesScript(patch.payload)) {
+                normalizeScript(job.payload);
+                delete job.scriptFailure; // another script: its first failure is news again
             }
         }
         job.payload = applyDefaultCronTimezone(job.scheduleType, job.payload);

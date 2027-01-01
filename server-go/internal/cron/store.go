@@ -208,8 +208,8 @@ func binaryInsertionSort(a []any, low, start, high int, cmp func(x, y any) int) 
 	}
 }
 
-// saveRuns is saveRunsSync: 100 newest runs per job, grouped in first-seen
-// job order.
+// saveRuns is saveRunsSync: 100 newest runs per job (a script's skipped
+// checks fewer), grouped in first-seen job order.
 func (s *Service) saveRuns() error {
 	if err := s.ensureDir(); err != nil {
 		return err
@@ -227,6 +227,7 @@ func (s *Service) saveRuns() error {
 	for _, k := range order {
 		arr := groups[k]
 		v8Sort(arr, newestFirst)
+		arr = fewerScriptSkips(arr)
 		if len(arr) > 100 {
 			arr = arr[:100]
 		}

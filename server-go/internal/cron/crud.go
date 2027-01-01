@@ -28,6 +28,9 @@ func (s *Service) addJob(t *task, opts any) (*jsonx.Object, error) {
 	if err := validateTimeoutSeconds(get(payload, "timeoutSeconds"), "timeoutSeconds"); err != nil {
 		return nil, err
 	}
+	if err := validateScript(payload); err != nil {
+		return nil, err
+	}
 	effort, err := validateReasoningEffort(get(payload, "reasoningEffort"))
 	if err != nil {
 		return nil, err
@@ -78,6 +81,7 @@ func (s *Service) addJob(t *task, opts any) (*jsonx.Object, error) {
 			nextPayload.Set("reasoningEffort", effort)
 		}
 	}
+	normalizeScript(nextPayload)
 	if err := s.tagRoutineBot(nextPayload); err != nil {
 		return nil, err
 	}
@@ -108,6 +112,7 @@ func (s *Service) removeJob(t *task, id any) (bool, error) {
 	delete(s.retry, k)
 	delete(s.consumed, k)
 	delete(s.pending, k)
+	s.dropScript(k)
 	if gen := s.active[k]; gen != nil {
 		if !gen.settling && s.wsOpen() {
 			s.stopOwnedGeneration(gen)
@@ -167,6 +172,9 @@ func (s *Service) updateJob(t *task, id any, patch any) (*jsonx.Object, error) {
 		if err := validateTimeoutSeconds(get(pp, "timeoutSeconds"), "timeoutSeconds"); err != nil {
 			return nil, err
 		}
+	}
+	if err := validateScript(get(patch, "payload")); err != nil {
+		return nil, err
 	}
 	var (
 		hasEffortPatch bool
@@ -238,6 +246,10 @@ func (s *Service) updateJob(t *task, id any, patch any) (*jsonx.Object, error) {
 			} else {
 				p.Set("reasoningEffort", effortPatch)
 			}
+		}
+		if patchesScript(pp) {
+			normalizeScript(p)
+			job.Delete("scriptFailure") // another script: its first failure is news again
 		}
 		job.Set("payload", p)
 	}

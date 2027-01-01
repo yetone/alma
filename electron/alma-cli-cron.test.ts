@@ -119,3 +119,61 @@ describe('alma cron --reasoning-effort', () => {
         }
     });
 });
+
+describe('alma cron --script', () => {
+    const cli = async (url: string, ...args: string[]) => {
+        const env: NodeJS.ProcessEnv = { ...process.env, ALMA_API_URL: url };
+        delete env.ALMA_THREAD_ID;
+        return execFileAsync(process.execPath, [cliPath, 'cron', ...args], { env });
+    };
+    it('sets, shows and clears a script', async () => {
+        const srv = await mockCronServer();
+        try {
+            const added = await cli(
+                srv.url,
+                'add',
+                'poll',
+                'every',
+                '10m',
+                '--script',
+                './check.sh --quick',
+                '--script-timeout',
+                '2m',
+                '--script-cwd',
+                '~/work',
+                '--prompt',
+                'Tell me'
+            );
+            expect(added.stdout).toContain('script:./check.sh --quick');
+            expect(srv.calls[0].body).toMatchObject({
+                payload: { agentTurn: 'Tell me', script: './check.sh --quick', scriptTimeoutSeconds: 120, scriptCwd: '~/work' },
+            });
+            expect((await cli(srv.url, 'list')).stdout).toContain('script:./check.sh --quick');
+
+            const id = 'job-12345678';
+            const last = () => srv.calls.filter(c => c.method === 'PUT').at(-1)!.body;
+            await cli(srv.url, 'update', id, '--script-cwd', 'sub', '--script-timeout=default');
+            expect(last()).toEqual({ payload: { scriptCwd: path.resolve('sub'), scriptTimeoutSeconds: null } });
+            const cleared = await cli(srv.url, 'update', id, '--script', 'none');
+            expect(last()).toEqual({ payload: { script: null } });
+            expect(cleared.stdout).toContain('script:none');
+        } finally {
+            await srv.close();
+        }
+    });
+    it('refuses a bad time limit, a flag without a value and a folder without a script', async () => {
+        const srv = await mockCronServer();
+        try {
+            for (const flags of [
+                ['--script', 'x', '--script-timeout', '2h'],
+                ['--script', 'x', '--script-timeout', 'soon'],
+                ['--script'],
+                ['--script-cwd', '/tmp'],
+            ])
+                await expect(cli(srv.url, 'add', 'poll', 'every', '10m', ...flags)).rejects.toMatchObject({ stderr: expect.stringContaining('❌ --script') });
+            expect(srv.calls).toEqual([]);
+        } finally {
+            await srv.close();
+        }
+    });
+});

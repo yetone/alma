@@ -60,29 +60,38 @@ func (s *Server) goBashBlock(ctx context.Context, db *sql.DB, threadID string) (
 	if db == nil {
 		return nil, "no database"
 	}
-	list, err := secrets.List(db)
-	if err != nil {
-		return nil, "secrets: " + err.Error()
-	}
-	var vals []nodebridge.TurnSecret
-	if len(list) > 0 {
-		if !secrets.ValuesInGo() {
-			return nil, "secrets are set (Node's shellManager injects them)"
-		}
-		// G332: Go opens them, injects the env ones and masks the output.
-		got, why := secrets.Values(db, secrets.Key(getenv("ALMA_SAFE_STORAGE_KEY")))
-		if why != "" {
-			return nil, "secrets: " + why
-		}
-		for _, v := range got {
-			vals = append(vals, nodebridge.TurnSecret{Name: v.Name, Value: v.Value, Env: v.Env})
-		}
+	vals, why := bashSecrets(db, getenv)
+	if why != "" {
+		return nil, why
 	}
 	b, why := s.goBashBlockFor(ctx, db, threadID, win)
 	if b != nil {
 		b.Secrets = vals
 	}
 	return b, why
+}
+
+// bashSecrets are the stored secrets a shell gets in its environment and has
+// masked in its output (G332: Go opens them); why when only Node can.
+func bashSecrets(db *sql.DB, getenv func(string) string) (vals []nodebridge.TurnSecret, why string) {
+	list, err := secrets.List(db)
+	if err != nil {
+		return nil, "secrets: " + err.Error()
+	}
+	if len(list) == 0 {
+		return nil, ""
+	}
+	if !secrets.ValuesInGo() {
+		return nil, "secrets are set (Node's shellManager injects them)"
+	}
+	got, why := secrets.Values(db, secrets.Key(getenv("ALMA_SAFE_STORAGE_KEY")))
+	if why != "" {
+		return nil, "secrets: " + why
+	}
+	for _, v := range got {
+		vals = append(vals, nodebridge.TurnSecret{Name: v.Name, Value: v.Value, Env: v.Env})
+	}
+	return vals, ""
 }
 
 // goBashBlockFor is goBashBlock's block, without the stored secrets.

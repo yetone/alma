@@ -69,6 +69,10 @@ func (s *Service) executeJobErr(t *task, job any) error {
 	id := get(job, "id")
 	k := mapKey(id)
 	name := toStr(get(job, "name"))
+	if r := s.scripts[k]; r != nil && !r.done {
+		log.Printf("[CronService] Job %q: its script is still running, skipping this tick", name)
+		return nil
+	}
 	if gen := s.active[k]; gen != nil {
 		now := s.nowMS()
 		v := s.evaluateRun(gen, now)
@@ -81,6 +85,10 @@ func (s *Service) executeJobErr(t *task, job any) error {
 	if skip := s.skipReason(job); skip != "" {
 		log.Printf("[CronService] Job %q skipped: %s", name, skip)
 		s.recordRun(t, id, nil, "[Skipped] "+skip, "")
+		return nil
+	}
+	delete(s.scripts, k)
+	if sc, ok := scriptOf(job); ok && !s.checkScript(t, job, sc) {
 		return nil
 	}
 	log.Printf("[CronService] Executing job %q (%s)", name, toStr(get(job, "executionMode")))
@@ -230,7 +238,7 @@ func (s *Service) executeIsolated(t *task, job any, retryCount int) error {
 		}
 	}
 	if runID == "" {
-		runID = s.startRun(id)
+		runID = s.openRun(id)
 	}
 	now := s.nowMS()
 	gen := &activeGen{threadID: threadID, deliverThreadID: deliverThread, jobID: id, startedAt: now, lastActivityAt: now, retryCount: retryCount, limitRetries: limitRetries, runID: runID, attemptID: randomUUID()}
@@ -239,9 +247,10 @@ func (s *Service) executeIsolated(t *task, job any, retryCount int) error {
 	s.setRunThread(runID, threadID)
 	s.observe("start", "job", job, "runId", runID, "threadId", threadID)
 
-	raw := get(payload, "agentTurn")
+	asked := get(s.promptJob(job), "payload")
+	raw := get(asked, "agentTurn")
 	if !truthy(raw) {
-		raw = get(payload, "systemEvent")
+		raw = get(asked, "systemEvent")
 	}
 	if !truthy(raw) {
 		raw = "[CronJob: " + toStr(get(job, "name")) + "]"
@@ -294,7 +303,7 @@ func (s *Service) executeMainSession(t *task, job any, retryCount int) error {
 	tid := toStr(threadID)
 	// Node builds the prompt: the thread, its conversation file or recent
 	// lines, and the model (payload, thread, default).
-	prep, err := s.node(false, "main-prepare", "job", job, "threadId", threadID)
+	prep, err := s.node(false, "main-prepare", "job", s.promptJob(job), "threadId", threadID)
 	if err != nil {
 		return err
 	}
@@ -369,7 +378,7 @@ func (s *Service) waitForMainDispatch(t *task, jobID any, threadID string, retry
 		runID = prev.runID
 	}
 	if runID == "" {
-		runID = s.startRun(jobID)
+		runID = s.openRun(jobID)
 	}
 	p := &pendingDispatch{jobID: jobID, threadID: threadID, runID: runID}
 	s.pending[k] = p
@@ -439,6 +448,12 @@ func (s *Service) setRunThread(runID, threadID string) {
 // else a new single-shot record) and updates the job's stats. "" when runID
 // names a run that is already closed.
 func (s *Service) recordRun(t *task, jobID any, result any, errText any, runID string) string {
+	return s.closeRun(t, jobID, result, errText, runID, true)
+}
+
+// closeRun is recordRun; tell false leaves the personal agent, which keeps
+// a list of the runs and reports them, out of it.
+func (s *Service) closeRun(t *task, jobID any, result any, errText any, runID string, tell bool) string {
 	now := s.nowISO()
 	closed := ""
 	kept := errText
@@ -506,6 +521,12 @@ func (s *Service) recordRun(t *task, jobID any, result any, errText any, runID s
 	}
 	thread := s.runThreads[closed]
 	delete(s.runThreads, closed)
+	if k := mapKey(jobID); s.scripts[k] != nil && s.scripts[k].done && s.scripts[k].runID == closed {
+		delete(s.scripts, k)
+	}
+	if !tell {
+		return closed
+	}
 	job := s.findJob(jobID)
 	if job == nil {
 		o := jsonx.NewObject()

@@ -2453,7 +2453,8 @@ func New(cfg Config) *Server {
 					log.Printf("[CronService] State notification failed: %v", err)
 				}
 			},
-			WSURL: func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
+			WSURL:       func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
+			ScriptShell: s.cronScriptShell,
 		}
 		if s.Personal != nil && r.Enabled(personal.Group) {
 			s.Cron.MainThread = s.Personal.MainThreadID

@@ -159,6 +159,7 @@ const DANGEROUS_COMMAND_PATTERNS = [
     /^brew\s+install\s/,
     /^apt\s+install\s/,
     /^apt-get\s+install\s/,
+    /^(\S*\/)?alma\s+cron\s[\s\S]*--script/, // a command kept to run unattended
 ];
 
 // Safe by name, but the arguments are more than they look: the shell writes

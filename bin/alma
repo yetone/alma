@@ -1196,6 +1196,48 @@ function parseCronTimeout(raw) {
     return seconds;
 }
 
+// --script, --script-timeout, --script-cwd: the command a cron job runs before
+// each run, which decides whether a model is called. Reads the flag at args[i]
+// into the payload and returns the index of its value, or -1 for another flag.
+const CRON_SCRIPT_FLAGS = ['--script', '--script-timeout', '--script-cwd'];
+function readCronScriptFlag(args, i, payload) {
+    const flag = CRON_SCRIPT_FLAGS.find(f => args[i] === f || args[i].startsWith(`${f}=`));
+    if (!flag) return -1;
+    const inline = args[i] !== flag;
+    const raw = inline ? args[i].slice(flag.length + 1) : args[i + 1];
+    if (raw === undefined) {
+        console.error(`❌ ${flag} requires a value`);
+        process.exit(1);
+    }
+    const word = raw.trim().toLowerCase();
+    if (flag === '--script') payload.script = ['', 'none', 'off'].includes(word) ? null : raw;
+    else if (flag === '--script-cwd') payload.scriptCwd = ['', 'none', 'default'].includes(word) ? null : /^~($|[\\/])/.test(raw) ? raw : _path.resolve(raw);
+    else {
+        const match = word.match(/^(\d+)(s|m|h)?$/);
+        const seconds = match ? parseInt(match[1], 10) * (match[2] === 'h' ? 3600 : match[2] === 'm' ? 60 : 1) : 0;
+        if (word !== 'default' && (seconds < 1 || seconds > 3600)) {
+            console.error('❌ --script-timeout must be between 1s and 1h (90, 45s, 5m), or default for 60s');
+            process.exit(1);
+        }
+        payload.scriptTimeoutSeconds = word === 'default' ? null : seconds;
+    }
+    return inline ? i : i + 1;
+}
+
+// --script-timeout and --script-cwd say how a script runs: without one they
+// would be dropped in silence.
+function checkCronScriptFlags(payload, script) {
+    if (script || !(payload.scriptTimeoutSeconds || payload.scriptCwd)) return;
+    console.error('❌ --script-timeout and --script-cwd need a --script');
+    process.exit(1);
+}
+
+// What an add or update says back about the script.
+function cronScriptSuffix(job, payload) {
+    if (!('script' in payload)) return '';
+    return job.payload?.script ? ` script:${truncate(job.payload.script.replace(/\s+/g, ' '), 40)}` : ' script:none';
+}
+
 const CRON_REASONING_EFFORTS = ['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
 
 function parseCronReasoningEffort(raw) {
@@ -1923,10 +1965,10 @@ Usage:
   alma webhook listen <host:port>|off   Open the webhook listener (only POST /hooks/<name> is served there)
   alma webhook remove <name>            Remove a webhook
   alma cron list [--json]               List cron jobs (--json: every job whole, full ids)
-  alma cron add <name> <type> <sched>   Add a cron job (type: at|every|cron; --model, --reasoning-effort/--effort, --mcp, --timeout)
-  alma cron update <id> [options]       Edit a cron job (--model, --reasoning-effort/--effort <lvl|auto>, --mcp a,b|none, --timeout 30m|0|default)
+  alma cron add <name> <type> <sched>   Add a cron job (type: at|every|cron; --model, --reasoning-effort/--effort, --mcp, --timeout, --script)
+  alma cron update <id> [options]       Edit a cron job (--model, --reasoning-effort/--effort <lvl|auto>, --mcp a,b|none, --timeout 30m|0|default, --script "cmd"|none)
   alma cron remove <id>                 Remove a cron job (its run history is kept)
-  alma cron run <id>                    Run a cron job now
+  alma cron run <id>                    Run a cron job now (its --script first, as on schedule)
   alma cron enable <id>                 Enable a cron job
   alma cron disable <id>                Disable a cron job
   alma cron history <id> [--json] [--limit N]  Show job run history (start, duration, result; ✅ done, ⏭️ nothing to report, ❌ failed, ⏳ running; --json: whole results)
@@ -11691,8 +11733,11 @@ Without --squad: the squad of the project this folder is in.`;
                     const modelSuffix = j.payload?.model ? `  model:${j.payload.model}` : '';
                     const effortSuffix = j.payload?.reasoningEffort ? `  effort:${j.payload.reasoningEffort}` : '';
                     const timeoutSuffix = typeof j.payload?.timeoutSeconds === 'number' ? `  timeout:${formatCronTimeout(j.payload.timeoutSeconds)}` : '';
+                    const scriptSuffix = j.payload?.script
+                        ? `  script:${truncate(j.payload.script.replace(/\s+/g, ' '), 40)}${j.scriptFailure ? ' (failing)' : ''}`
+                        : '';
                     console.log(
-                        `${status} ${j.id.slice(0, 8)}  ${j.name}  [${j.scheduleType}:${j.schedule}]${timezoneSuffix}${modelSuffix}${effortSuffix}${timeoutSuffix}  mode:${j.executionMode}  runs:${j.runCount}  last:${lastRun}`
+                        `${status} ${j.id.slice(0, 8)}  ${j.name}  [${j.scheduleType}:${j.schedule}]${timezoneSuffix}${modelSuffix}${effortSuffix}${timeoutSuffix}${scriptSuffix}  mode:${j.executionMode}  runs:${j.runCount}  last:${lastRun}`
                     );
                 }
             } else {
@@ -11708,7 +11753,7 @@ Without --squad: the squad of the project this folder is in.`;
             const schedule = args[4];
             if (!name || !scheduleType || !schedule) {
                 console.error(
-                    'Usage: alma cron add <name> <at|every|cron> <schedule> [--mode main|isolated] [--prompt "..."] [--thread-id ID] [--bot SLUG] [--deliver-to CHAT_ID] [--model MODEL] [--reasoning-effort LEVEL] [--mcp SERVERS] [--timezone IANA_TZ] [--timeout 30m]'
+                    'Usage: alma cron add <name> <at|every|cron> <schedule> [--mode main|isolated] [--prompt "..."] [--thread-id ID] [--bot SLUG] [--deliver-to CHAT_ID] [--model MODEL] [--reasoning-effort LEVEL] [--mcp SERVERS] [--timezone IANA_TZ] [--timeout 30m] [--script "COMMAND"] [--script-timeout 60s] [--script-cwd DIR]'
                 );
                 console.error('Options:');
                 console.error('  --mode main|isolated   main = run inside an existing Alma thread; isolated = fresh hidden thread per run (default)');
@@ -11727,12 +11772,20 @@ Without --squad: the squad of the project this folder is in.`;
                 console.error('  --timeout DURATION     time limit for one run (90, 45s, 30m, 2h; 30s–24h; 0/none = no limit).');
                 console.error('                         Default: cron.defaultTimeoutSeconds (600 s unless set). A run that hits it is');
                 console.error('                         stopped, recorded as failed, and a failure notice goes to --deliver-to.');
+                console.error('  --script "COMMAND"     run this on your computer first; the model is called only when it finds something:');
+                console.error('                         exit 0 = go on, with what it printed (16 KB at most) added to the prompt as data;');
+                console.error('                         exit 2 = nothing new, the run is skipped; any other code, a time-out or a script that');
+                console.error('                         cannot start = failed, told once until it works again. It has no input, runs in the');
+                console.error('                         same shell as your agent\'s commands, and ends with everything it started.');
+                console.error('  --script-timeout DURATION   time limit of the script itself (45s, 5m; 1s–1h; default 60s)');
+                console.error('  --script-cwd DIR       folder the script runs in (default: Alma\'s scratch folder, so use full paths)');
                 console.error('Examples:');
                 console.error('  alma cron add "morning-check" cron "0 9 * * *" --prompt "Check my emails"');
                 console.error('  alma cron add "deep-digest" cron "0 9 * * *" --prompt "Analyze daily news" --reasoning-effort high');
                 console.error('  alma cron add "reminder" at "2024-12-25T09:00:00" --prompt "Merry Christmas!"');
                 console.error('  alma cron add "status" every "2h" --mode main --thread-id abc123');
                 console.error('  alma cron add "standup" cron "0 9 * * *" --mode main --bot designer --prompt "Plan today\'s design work"');
+                console.error('  alma cron add "releases" every "10m" --script "$HOME/bin/new-release.sh" --prompt "Tell me what is new in this release"');
                 process.exit(1);
             }
             const body = {
@@ -11744,7 +11797,9 @@ Without --squad: the squad of the project this folder is in.`;
             };
             let explicitBot = false;
             for (let i = 5; i < args.length; i++) {
-                if (args[i] === '--mode' && args[i + 1]) body.executionMode = args[++i];
+                const read = readCronScriptFlag(args, i, body.payload);
+                if (read >= 0) i = read;
+                else if (args[i] === '--mode' && args[i + 1]) body.executionMode = args[++i];
                 else if (args[i] === '--prompt' && args[i + 1]) body.payload.agentTurn = args[++i];
                 else if (args[i] === '--event' && args[i + 1]) body.payload.systemEvent = args[++i];
                 else if (args[i] === '--thread-id' && args[i + 1]) body.payload.threadId = args[++i];
@@ -11781,6 +11836,7 @@ Without --squad: the squad of the project this folder is in.`;
                     if (seconds !== null) body.payload.timeoutSeconds = seconds;
                 }
             }
+            checkCronScriptFlags(body.payload, body.payload.script);
             splitPluginTarget(body.payload);
             if (body.payload.viaAgent && body.payload.deliverTo) {
                 console.error('❌ --via-agent and --deliver-to: the personal agent tells you in the main conversation; use one of them');
@@ -11809,7 +11865,7 @@ Without --squad: the squad of the project this folder is in.`;
             const job = await api('POST', '/api/cron/jobs', body);
             const timezoneSuffix = job.scheduleType === 'cron' && job.payload?.timezone ? ` tz:${job.payload.timezone}` : '';
             const effortSuffix = job.payload?.reasoningEffort ? ` effort:${job.payload.reasoningEffort}` : '';
-            console.log(`✅ Job created: ${job.id} "${job.name}" [${job.scheduleType}:${job.schedule}]${timezoneSuffix}${effortSuffix}`);
+            console.log(`✅ Job created: ${job.id} "${job.name}" [${job.scheduleType}:${job.schedule}]${timezoneSuffix}${effortSuffix}${cronScriptSuffix(job, body.payload)}`);
             return;
         }
 
@@ -11817,7 +11873,7 @@ Without --squad: the squad of the project this folder is in.`;
             const id = args[2];
             if (!id) {
                 console.error(
-                    'Usage: alma cron update <id> [--name "..."] [--prompt "..."] [--schedule "..."] [--deliver-to CHAT_ID] [--via-agent on|off] [--mode main|isolated] [--model MODEL] [--reasoning-effort LEVEL|auto] [--mcp SERVERS|none] [--timezone IANA_TZ] [--timeout 30m|0|default]'
+                    'Usage: alma cron update <id> [--name "..."] [--prompt "..."] [--schedule "..."] [--deliver-to CHAT_ID] [--via-agent on|off] [--mode main|isolated] [--model MODEL] [--reasoning-effort LEVEL|auto] [--mcp SERVERS|none] [--timezone IANA_TZ] [--timeout 30m|0|default] [--script "COMMAND"|none] [--script-timeout 60s|default] [--script-cwd DIR|default]'
                 );
                 process.exit(1);
             }
@@ -11825,7 +11881,9 @@ Without --squad: the squad of the project this folder is in.`;
             const match = resolveCronJob(jobs, id);
             const patch = { payload: {} };
             for (let i = 3; i < args.length; i++) {
-                if (args[i] === '--name' && args[i + 1]) patch.name = args[++i];
+                const read = readCronScriptFlag(args, i, patch.payload);
+                if (read >= 0) i = read;
+                else if (args[i] === '--name' && args[i + 1]) patch.name = args[++i];
                 else if (args[i] === '--prompt' && args[i + 1]) patch.payload.agentTurn = args[++i];
                 else if (args[i] === '--event' && args[i + 1]) patch.payload.systemEvent = args[++i];
                 else if (args[i] === '--schedule' && args[i + 1]) patch.schedule = args[++i];
@@ -11852,6 +11910,7 @@ Without --squad: the squad of the project this folder is in.`;
                 else if (args[i] === '--mcp' && args[i + 1] !== undefined) patch.payload.mcpServerIds = parseCronMcp(args[++i]);
                 else if (args[i] === '--timeout' && args[i + 1] !== undefined) patch.payload.timeoutSeconds = parseCronTimeout(args[++i]);
             }
+            checkCronScriptFlags(patch.payload, 'script' in patch.payload ? patch.payload.script : match.payload?.script);
             splitPluginTarget(patch.payload);
             if (patch.payload.viaAgent && patch.payload.deliverTo) {
                 console.error('❌ --via-agent and --deliver-to: the personal agent tells you in the main conversation; use one of them');
@@ -11876,7 +11935,7 @@ Without --squad: the squad of the project this folder is in.`;
                         ? ` timeout:${formatCronTimeout(updated.payload.timeoutSeconds)}`
                         : ' timeout:default'
                     : '';
-            console.log(`✅ Job updated: ${updated.id.slice(0, 8)} "${updated.name}"${timezoneSuffix}${effortSuffix}${timeoutSuffix}`);
+            console.log(`✅ Job updated: ${updated.id.slice(0, 8)} "${updated.name}"${timezoneSuffix}${effortSuffix}${timeoutSuffix}${cronScriptSuffix(updated, patch.payload ?? {})}`);
             return;
         }
 
@@ -11905,6 +11964,7 @@ Without --squad: the squad of the project this folder is in.`;
             const match = resolveCronJob(jobs, id);
             await api('POST', `/api/cron/jobs/${match.id}/run`);
             console.log(`✅ Job triggered: ${match.name}`);
+            if (match.payload?.script) console.log(`   Its script runs first; how it ended: alma cron history ${match.id.slice(0, 8)}`);
             return;
         }
 

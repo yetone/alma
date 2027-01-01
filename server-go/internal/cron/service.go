@@ -62,6 +62,10 @@ type Service struct {
 	// ok false: no such bot (the run fails instead of speaking as Alma).
 	// nil: payload.botId is ignored.
 	Bot func(ctx context.Context, botID string) (RoutineBot, bool)
+	// ScriptShell is the shell a job's script (payload.script) runs in: the
+	// Bash tool's, so a script tried there runs the same here. nil: a plain
+	// one with the server's environment.
+	ScriptShell func(ctx context.Context, command string) (ScriptShell, error)
 	// ThreadBot is the bot a thread speaks for ("" = the default agent),
 	// so a routine asked for in a bot's chat is the bot's. nil: none.
 	ThreadBot func(ctx context.Context, threadID string) string
@@ -98,6 +102,7 @@ type Service struct {
 	consumed   map[string]bool
 	retry      map[string]*jsTimer
 	pending    map[string]*pendingDispatch
+	scripts    map[string]*scriptRun
 	runThreads map[string]string
 	watchdog   *jsTimer
 	ws         *wsClient
@@ -437,6 +442,7 @@ func (s *Service) start(dir, tz string) {
 		s.consumed = map[string]bool{}
 		s.retry = map[string]*jsTimer{}
 		s.pending = map[string]*pendingDispatch{}
+		s.scripts = map[string]*scriptRun{}
 		s.runThreads = map[string]string{}
 		if s.phases == nil {
 			s.phases = make(chan *jsonx.Object, 1024)
@@ -535,6 +541,9 @@ func (s *Service) reset() {
 	for _, tm := range s.retry {
 		tm.clear()
 	}
+	for k := range s.scripts {
+		s.dropScript(k)
+	}
 	s.watchdog.clear()
 	if s.ws != nil {
 		s.ws.close()
@@ -560,6 +569,12 @@ func (s *Service) Stop() {
 			s.recordRun(t, p.jobID, nil, "Service stopped before dispatch", "")
 		}
 		s.pending = map[string]*pendingDispatch{}
+		for k, r := range s.scripts {
+			s.dropScript(k)
+			if !r.done { // a finished one's run is among pending or active
+				s.closeRun(t, r.jobID, nil, "Service stopped while the script was running", r.runID, false)
+			}
+		}
 		for id, j := range s.activeJobs {
 			s.forgetPhase(id)
 			j.stop()
@@ -654,12 +669,16 @@ func (s *Service) failRun(t *task, jobID any, errText string, runID string, noti
 	}
 }
 
-func (s *Service) deliverFailureNotice(t *task, job any, runID, reason string) {
+// noticeSent is the outcome of a failure notice that arrived.
+const noticeSent = "[Failure Notice Sent]"
+
+// deliverFailureNotice returns the notice's outcome, "" when the job has
+// nowhere to send one.
+func (s *Service) deliverFailureNotice(t *task, job any, runID, reason string) string {
 	payload := get(job, "payload")
 	target := deliverTarget(payload)
 	if !truthy(target) {
-		s.failureNoticeInThread(t, job, runID, reason)
-		return
+		return s.failureNoticeInThread(t, job, runID, reason)
 	}
 	var outcome string
 	platform, err := getDeliveryPlatform(payload)
@@ -670,9 +689,10 @@ func (s *Service) deliverFailureNotice(t *task, job any, runID, reason string) {
 	if err != nil {
 		outcome = "[Failure Notice Failed] " + err.Error()
 	} else {
-		outcome = "[Failure Notice Sent]"
+		outcome = noticeSent
 	}
 	s.annotateRun(get(job, "id"), runID, outcome)
+	return outcome
 }
 
 // failureNoticeInThread is the failure notice of a main-session job with no
@@ -680,16 +700,16 @@ func (s *Service) deliverFailureNotice(t *task, job any, runID, reason string) {
 // its replies would have gone, as a routine card (one try; a conversation
 // that is busy or gone gets none). Without it a main job's failure was
 // silent outside Settings (yetone/alma-releases#789).
-func (s *Service) failureNoticeInThread(t *task, job any, runID, reason string) {
+func (s *Service) failureNoticeInThread(t *task, job any, runID, reason string) string {
 	payload := get(job, "payload")
 	// Check in is an internal silent proactive routine: failures stay in
 	// cron_runs rather than spamming error cards into Alma's personal chat.
 	if truthy(get(payload, "personalCheckIn")) {
-		return
+		return ""
 	}
 	tid := toStr(get(payload, "threadId"))
 	if get(job, "executionMode") != "main" || !truthy(get(payload, "threadId")) || !s.threadExists(tid) {
-		return
+		return ""
 	}
 	side := s.runThreads[runID]
 	if side == "" {
@@ -705,14 +725,15 @@ func (s *Service) failureNoticeInThread(t *task, job any, runID, reason string) 
 	var o *jsonx.Object
 	var err error
 	t.await(func() { o, err = s.node(false, "post", "threadId", tid, "text", text, "meta", meta, "replyTo", undefined) })
+	outcome := "[Failure Notice Not Sent] The conversation was busy"
 	switch {
 	case err != nil:
-		s.annotateRun(get(job, "id"), runID, "[Failure Notice Failed] "+err.Error())
+		outcome = "[Failure Notice Failed] " + err.Error()
 	case truthy(get(o, "id")):
-		s.annotateRun(get(job, "id"), runID, "[Failure Notice Sent]")
-	default:
-		s.annotateRun(get(job, "id"), runID, "[Failure Notice Not Sent] The conversation was busy")
+		outcome = noticeSent
 	}
+	s.annotateRun(get(job, "id"), runID, outcome)
+	return outcome
 }
 
 // deliver awaits Node's Telegram/Discord send.
