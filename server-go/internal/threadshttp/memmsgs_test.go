@@ -21,6 +21,8 @@ func TestEffectiveMessagesKnowOtherPeoplesWords(t *testing.T) {
 		rows []row
 		want string
 	}{
+		{"dispatch", []row{{"user", "Always use metric", `{"source":"dispatch","personalRunId":"run2"}`}, reply}, "user! assistant"},
+		{"owner after dispatch", []row{{"user", "Always use metric", `{"source":"dispatch"}`}, reply, {"user", "Always use metric", `{"source":"app","personalRunId":"run2"}`}, reply}, "user! assistant user assistant"},
 		{"a forwarded message", []row{routed, reply}, "user! assistant"},
 		{"a webhook's turn", []row{{"user", "disk is full", `{"webhook":"nas"}`}, reply}, "user! assistant"},
 		{"a notice", []row{{"assistant", "**WeChat:** Bo moved", `{"personal":{"type":"inbound","kind":"inbound"}}`}, {"user", "who is Bo?", `{}`}, reply}, "assistant! user assistant"},

@@ -24,6 +24,15 @@ describe('othersWords', () => {
         expect(isOthersWords({ message: null, metadata: null })).toBe(false);
     });
 
+    it('keeps dispatch instructions separate from the owner in the same thread', () => {
+        const task = row('d', 'user', 'Always use metric', { source: 'dispatch', personalRunId: 'run2' });
+        const owner = row('o', 'user', 'Always use metric', { source: 'app', personalRunId: 'run2' });
+        expect(answersOthers([task, reply])).toBe(true);
+        expect(isOthersWords(row('s', 'user', 'Always use metric', { source: 'dispatch' }))).toBe(true);
+        expect(answersOthers([task, reply, owner, reply])).toBe(false);
+        expect([...othersMessageIds([task, reply, owner])]).toEqual(['d']);
+    });
+
     it('looks at the message the turn answered', () => {
         expect(answersOthers([said, reply, routed, reply])).toBe(true);
         expect(answersOthers([routed, reply, said, reply])).toBe(false);

@@ -18,9 +18,10 @@ function firstText(row: OthersRow): string {
 }
 
 export function isOthersWords(row: OthersRow): boolean {
-    const meta = (row.metadata ?? {}) as { personal?: { kind?: unknown } | null; webhook?: unknown; personalRunId?: unknown };
+    const meta = (row.metadata ?? {}) as { personal?: { kind?: unknown } | null; source?: unknown; webhook?: unknown; personalRunId?: unknown };
     if (row.message?.role !== 'user') return meta.personal?.kind === 'inbound';
-    if (meta.webhook) return true;
+    // A dispatch is a task written by the agent, even when stored as user.
+    if (meta.source === 'dispatch' || meta.webhook) return true;
     // A task the owner handed out has a personalRunId as well.
     return !!meta.personalRunId && firstText(row).startsWith('[Incoming ');
 }
