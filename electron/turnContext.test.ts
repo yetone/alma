@@ -120,3 +120,24 @@ describe('placeTurnContexts', () => {
         });
     });
 });
+
+it('updates the active tasks only when the latest visible list changes', () => {
+    const saved = new Map<string, TurnContext>();
+    const a = '<active_tasks>\nACTIVE TASKS — A\n</active_tasks>';
+    const b = '<active_tasks>\nACTIVE TASKS — B\n</active_tasks>';
+    const empty = '<active_tasks>\nACTIVE TASKS — No ongoing tasks.\n</active_tasks>';
+    const place = (ids: string[], block: string) => {
+        const messages = ids.map(content => ({ role: 'user' as const, content }));
+        const { context } = placeTurnContexts(messages, ids, saved, { memory: '', dynamic: 'date', fileMemory: '', once: [block] })!;
+        saved.set(ids.at(-1)!, context);
+        return context.dynamic;
+    };
+    expect(place(['0'], empty)).toBe('date');
+    expect(place(['0', '1'], a)).toContain(a);
+    expect(place(['0', '1', '2'], a)).toBe('date');
+    expect(place(['1', '3'], b)).toContain(b);
+    expect(place(['1', '3', '4'], a)).toContain(a);
+    expect(place(['4', '5'], empty)).toContain(empty);
+    expect(place(['4', '5', '6'], empty)).toBe('date');
+    expect(place(['2', '7'], a)).toContain(a);
+});

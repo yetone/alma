@@ -227,3 +227,29 @@ func TestTurnContextsChildEnv(t *testing.T) {
 		t.Fatalf("no go turns: %v", env)
 	}
 }
+
+func TestActiveTasksUseLatestVisibleSnapshot(t *testing.T) {
+	const a = "<active_tasks>\nACTIVE TASKS — A\n</active_tasks>"
+	const b = "<active_tasks>\nACTIVE TASKS — B\n</active_tasks>"
+	const empty = "<active_tasks>\nACTIVE TASKS — No ongoing tasks.\n</active_tasks>"
+	for _, tc := range []struct {
+		name, block string
+		earlier     []turnContext
+		emit        bool
+	}{
+		{"first", a, nil, true},
+		{"unchanged", a, []turnContext{{dynamic: "date\n\n" + a}}, false},
+		{"restored", a, []turnContext{{dynamic: "date\n\n" + a}, {dynamic: "date\n\n" + b}}, true},
+		{"clear", empty, []turnContext{{dynamic: "date\n\n" + b}}, true},
+		{"legacy clear", empty, []turnContext{{dynamic: "date\n\nACTIVE TASKS — A"}}, true},
+		{"already empty", empty, []turnContext{{dynamic: "date\n\n" + b}, {dynamic: "date\n\n" + empty}}, false},
+		{"never had tasks", empty, nil, false},
+		{"compacted", a, []turnContext{{dynamic: "date"}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := newOnceBlocks([]string{tc.block}, tc.earlier); (len(got) != 0) != tc.emit {
+				t.Fatalf("unexpected task blocks: %q", got)
+			}
+		})
+	}
+}

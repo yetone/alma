@@ -102,7 +102,10 @@ describe('assembleBasePrompt golden', () => {
     it('drops the companion sections when Companion persona is off, keeping SOUL.md and the chat UI (Discord: flydreamu2)', () => {
         const cases = JSON.parse(fs.readFileSync(path.join(TESTDATA, 'cases.json'), 'utf8')) as Array<{ name: string; facts: BasePromptFacts }>;
         const plain = cases.find(c => c.name === 'darwin-plain')!.facts;
-        for (const facts of [...['darwin-soul-companion-off', 'win-pwsh7-companion-off'].map(n => cases.find(c => c.name === n)!.facts), { ...plain, companionOff: true }]) {
+        for (const facts of [
+            ...['darwin-soul-companion-off', 'win-pwsh7-companion-off'].map(n => cases.find(c => c.name === n)!.facts),
+            { ...plain, companionOff: true },
+        ]) {
             expect(facts.companionOff).toBe(true);
             const off = assembleBasePrompt(facts);
             const on = assembleBasePrompt({ ...facts, companionOff: false });
@@ -139,12 +142,14 @@ describe('assembleBasePrompt golden', () => {
         expect(assembleBasePrompt({ ...plain, channelBindingPrompt: '   ' }).systemPrompt).toBe(base);
         const withPrompt = assembleBasePrompt({ ...plain, channelBindingPrompt: '  Focus on backend Go code.  ' }).systemPrompt;
         expect(withPrompt).toBe(
-            base + '\n\nCHANNEL WORKSPACE PROMPT - Follow these additional instructions configured for this channel workspace binding:\nFocus on backend Go code.'
+            base +
+                '\n\nCHANNEL WORKSPACE PROMPT - Follow these additional instructions configured for this channel workspace binding:\nFocus on backend Go code.'
         );
         const acpBase = assembleBasePrompt({ ...plain, acp: true }).systemPrompt;
         const acpWithPrompt = assembleBasePrompt({ ...plain, acp: true, channelBindingPrompt: 'Focus on backend Go code.' }).systemPrompt;
         expect(acpWithPrompt).toBe(
-            acpBase + '\n\nCHANNEL WORKSPACE PROMPT - Follow these additional instructions configured for this channel workspace binding:\nFocus on backend Go code.'
+            acpBase +
+                '\n\nCHANNEL WORKSPACE PROMPT - Follow these additional instructions configured for this channel workspace binding:\nFocus on backend Go code.'
         );
     });
 

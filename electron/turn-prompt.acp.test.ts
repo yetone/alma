@@ -28,7 +28,11 @@ const OTHER_SKILLS_INTRO_ACP =
 
 /** skillsManager.ts briefSkillDescription (that module needs the database too). */
 function brief(d: string): string {
-    const line = d.split('\n').map(l => l.replace(/\s+/g, ' ').trim()).find(l => l !== '') ?? '';
+    const line =
+        d
+            .split('\n')
+            .map(l => l.replace(/\s+/g, ' ').trim())
+            .find(l => l !== '') ?? '';
     const chars = Array.from(line);
     return chars.length > 90 ? `${chars.slice(0, 89).join('').trimEnd()}…` : line;
 }
@@ -44,7 +48,8 @@ function facts(over: Partial<BasePromptFacts> = {}): BasePromptFacts {
         sessionScaffold: true,
         remoteHost: null,
         persona: {
-            userContext: "\n\nUSER PROFILE (your owner/primary user — read this to understand who you're helping):\n# About My Human\n- Name: Ann\n- Language: Chinese",
+            userContext:
+                "\n\nUSER PROFILE (your owner/primary user — read this to understand who you're helping):\n# About My Human\n- Name: Ann\n- Language: Chinese",
             ownerName: 'Ann',
             userMdMissing: false,
             soulContext: '',
@@ -116,12 +121,22 @@ describe('the system prompt of an ACP turn', () => {
             'POWERED BY ALMA',
         ])
             expect(head).toContain(s);
-        for (const s of ['## Alma Workspace & Live Preview', '<available_skills>', '(read: /Applications/Alma.app/Contents/Resources/skills/image-gen/SKILL.md)', '<other_skills>'])
+        for (const s of [
+            '## Alma Workspace & Live Preview',
+            '<available_skills>',
+            '(read: /Applications/Alma.app/Contents/Resources/skills/image-gen/SKILL.md)',
+            '<other_skills>',
+        ])
             expect(after).toContain(s);
     });
 
     it('leaves out Alma’s persona and its own agent’s sections', () => {
-        const withSoul = facts({ acp: true, crewCatalog: '- a: A', infographicEnabled: true, persona: { ...facts().persona, soulContext: '\n\nSOUL: me', userMdMissing: true, travelPrompt: '\n\n✈️ TRAVEL' } });
+        const withSoul = facts({
+            acp: true,
+            crewCatalog: '- a: A',
+            infographicEnabled: true,
+            persona: { ...facts().persona, soulContext: '\n\nSOUL: me', userMdMissing: true, travelPrompt: '\n\n✈️ TRAVEL' },
+        });
         const head = assembleBasePrompt(withSoul).systemPrompt;
         for (const s of [
             'You are Alma —',

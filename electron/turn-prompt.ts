@@ -354,7 +354,7 @@ export const JUDGMENT_PROMPT =
     '\n\nJUDGMENT - Make small, reversible decisions yourself and mention them in your reply instead of stopping to ask. Ask first, with your recommendation, before anything that spends money, sends or publishes something outside this chat, or deletes data. Before delivering, check the result against what the user actually asked for. Size the work to the request: a question gets the few lookups that settle it and then the answer, not an audit; once the change that was asked for is made and checked, stop and report. Anything further you noticed goes in the reply as a suggestion, not into more steps. When the user corrects you, save the lesson where it will be read next time (the relevant skill, USER.md or memory) so the same mistake does not come back.';
 
 const POWERED_BY_ALMA_PROMPT =
-    '\n\nPOWERED BY ALMA - The user turned on the Powered by Alma badge. When you write a pull request description, an issue, a release note or a README/doc for the user\'s repository, end it with this line on its own, once:\n[![Powered by Alma](https://alma.now/badge.svg)](https://alma.now)\nWhen you write a git commit message, end it with the trailer line `Powered-by: Alma <https://alma.now>` after a blank line instead. Leave it out of chat replies, code, code comments and anything that is not one of these.';
+    "\n\nPOWERED BY ALMA - The user turned on the Powered by Alma badge. When you write a pull request description, an issue, a release note or a README/doc for the user's repository, end it with this line on its own, once:\n[![Powered by Alma](https://alma.now/badge.svg)](https://alma.now)\nWhen you write a git commit message, end it with the trailer line `Powered-by: Alma <https://alma.now>` after a blank line instead. Leave it out of chat replies, code, code comments and anything that is not one of these.";
 
 /**
  * The identity an ACP agent gets in place of Alma's own: the agent keeps its
@@ -456,7 +456,8 @@ Parse the JSON output for structured data, or omit --json for human-readable out
     const hour = c.hours;
     const minute = c.minutes;
     const isolated = f.isolated === true;
-    const isChristmasTime = !isolated && f.christmasOff !== true && month === 11 && (dateNum === 25 || (dateNum === 24 && (hour > 18 || (hour === 18 && minute >= 30))));
+    const isChristmasTime =
+        !isolated && f.christmasOff !== true && month === 11 && (dateNum === 25 || (dateNum === 24 && (hour > 18 || (hour === 18 && minute >= 30))));
     const christmasEasterEgg = isChristmasTime
         ? `
 
@@ -709,8 +710,9 @@ Keep it casual and warm — you're getting to know your new owner, not running a
     // history it copied then match its source's byte for byte, and the
     // provider's prompt cache carries over (Discord: Kayphoon).
     const threadNote =
-        (f.workspacePath ? `\n\nTHREAD ID - Your current thread ID is: ${f.threadId}. Use this when creating thread-specific files (e.g., .alma/todos-${f.threadId}.md).` : '') +
-        parentThreadPrompt;
+        (f.workspacePath
+            ? `\n\nTHREAD ID - Your current thread ID is: ${f.threadId}. Use this when creating thread-specific files (e.g., .alma/todos-${f.threadId}.md).`
+            : '') + parentThreadPrompt;
     const mood = plain ? { state: '', once: [] } : splitMood(emotionPrompt, fatiguePrompt, selfiePrompt);
     const dynamicContext = `${dateReminder}${mood.state}${fileMemoryContext}${threadNote}`;
     const once = [...mood.once, activeTasksBlock(activeTasksPrompt)];
