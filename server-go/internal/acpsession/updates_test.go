@@ -69,6 +69,74 @@ func TestObserveCompaction(t *testing.T) {
 	}
 }
 
+func TestObserveTerminalOutput(t *testing.T) {
+	r := newUpdRig(t)
+	send := func(session, id, fields string) *jsjson.Object {
+		return r.m.observeUpdate(r.s, r.h, jobj(t, `{"sessionId":"`+session+`","update":{"sessionUpdate":"tool_call_update","toolCallId":"`+id+`",`+fields+`}}`))
+	}
+	r.m.d.Redact = func(s string) string { return strings.ReplaceAll(s, "private", "***") }
+	// No status or rawOutput. These otherwise look like progress ticks.
+	send("main", "a", `"_meta":{"terminal_output_delta":{"data":"out\npri"}}`)
+	send("main", "b", `"_meta":{"terminal_output_delta":{"data":"fail"}}`)
+	send("child", "a", `"_meta":{"terminal_output":{"data":"child"}}`)
+	send("main", "a", `"status":"in_progress","_meta":{"terminal_output_delta":{"data":"vate\n"}}`)
+	if len(r.results) != 0 {
+		t.Fatal("a delta published an unfinished result")
+	}
+	out := send("main", "b", `"status":"failed","_meta":{"terminal_output_delta":{"data":"ed\n"},"terminal_exit":{"exit_code":7}}`)
+	if got := blocksText(dig(toPlain(out), "update", "rawOutput")); got != "failed\n(exit code 7)" {
+		t.Fatalf("stream error %q", got)
+	}
+	send("child", "a", `"status":"completed"`)
+	out = send("main", "a", `"status":"completed","rawOutput":null,"_meta":{"terminal_exit":{"exit_code":0}}`)
+	if got := dig(toPlain(out), "update", "rawOutput"); got != "out\n***\n" {
+		t.Fatalf("stream result %q", got)
+	}
+	if len(r.results) != 3 || r.results[0].Output != "failed\n" || r.results[1].Output != "child" || r.results[2].Output != "out\n***\n" {
+		t.Fatalf("result callbacks %+v", r.results)
+	}
+	send("main", "a", `"status":"completed"`)
+	if r.results[3].Output != nil {
+		t.Fatal("output leaked into a reused id")
+	}
+}
+
+func TestObserveTerminalResultPrecedence(t *testing.T) {
+	r := newUpdRig(t)
+	for _, msg := range []string{
+		`{"sessionUpdate":"tool_call_update","toolCallId":"a","_meta":{"terminal_output_delta":{"data":"partial"}}}`,
+		`{"sessionUpdate":"tool_call_update","toolCallId":"a","status":"completed","rawOutput":{"stdout":"authoritative"}}`,
+		`{"sessionUpdate":"tool_call","toolCallId":"b","status":"completed","_meta":{"terminal_output_delta":{"data":"one shot"}}}`,
+		`{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed","rawOutput":{"exit_code":0},"_meta":{"terminal_output_delta":{"data":"listing"}}}`,
+	} {
+		r.m.observeUpdate(r.s, r.h, jobj(t, `{"update":`+msg+`}`))
+	}
+	if len(r.results) != 3 || jsjson.MarshalString(r.results[0].Output) != `{"stdout":"authoritative"}` ||
+		r.results[1].Output != "one shot" || dig(r.results[2].Output, "output") != "listing" || dig(r.results[2].Output, "exit_code") != 0.0 {
+		t.Fatalf("terminal results %+v", r.results)
+	}
+}
+
+func TestTerminalOutputBoundAndReset(t *testing.T) {
+	s := &Session{}
+	send := func(kind, data, status string) any {
+		u := map[string]any{"sessionUpdate": kind, "toolCallId": "c", "status": status,
+			"_meta": map[string]any{"terminal_output_delta": map[string]any{"data": data}}}
+		s.mergeTerminalOutput("s", u, nil)
+		return u["rawOutput"]
+	}
+	tail := strings.Repeat("x", terminalLimit-1)
+	send("tool_call_update", "📦"+tail, "")
+	if got := send("tool_call_update", "", "completed"); got != "…\n"+tail {
+		t.Fatal("missing tail or invalid UTF-8 at the cutoff")
+	}
+	send("tool_call_update", "stale", "")
+	send("tool_call", "", "in_progress")
+	if got := send("tool_call_update", "", "completed"); got != nil {
+		t.Fatal("a new call inherited stale output")
+	}
+}
+
 func TestObserveParentageAndResults(t *testing.T) {
 	r := newUpdRig(t)
 	r.m.observeUpdate(r.s, r.h, jobj(t, `{"sessionId":"sub-1","update":{"sessionUpdate":"tool_call","toolCallId":"child","_meta":{"claudeCode":{"parentToolUseId":"task-1"}}}}`))

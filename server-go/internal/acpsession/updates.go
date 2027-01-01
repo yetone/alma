@@ -296,6 +296,11 @@ func (m *Manager) observeUpdate(s *Session, h UpdateHooks, n *jsjson.Object) *js
 	if s.Guard != nil && IsReplyUsageUpdate(update) {
 		s.Guard.NoteReply(str(plain["sessionId"]))
 	}
+	// A delta with no status looks like a progress tick. Save its text before
+	// the filter, but publish it only once, with the finished tool result.
+	if s.mergeTerminalOutput(str(plain["sessionId"]), update, m.d.Redact) {
+		changed = true
+	}
 	// A bare elapsed-time tick would open a nameless tool row
 	// (progresstick.go); what it said about parentage is kept above.
 	if IsProgressTick(update) {

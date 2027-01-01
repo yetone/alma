@@ -50,7 +50,48 @@ function objectText(o: Rec): string {
     if (typeof err === 'string' && err.trim()) return err.trim();
     if (isRec(err) && typeof err.message === 'string' && err.message.trim()) return err.message.trim();
     if (typeof o.message === 'string' && o.message.trim()) return o.message.trim();
-    return '';
+    // codex-acp wraps the MCP result as {result, error}.
+    return isRec(o.result) ? blocksText(o.result.content) : '';
+}
+
+// Keep the tail, where a long command usually prints its error.
+const terminalLimit = 64 * 1024;
+
+function terminalData(meta: unknown): string {
+    if (!isRec(meta)) return '';
+    const delta = meta.terminal_output_delta;
+    const legacy = meta.terminal_output;
+    return (isRec(delta) && str(delta.data)) || (isRec(legacy) ? str(legacy.data) : '');
+}
+
+/** Collect codex-acp output before progress filtering. Only the final packet
+ * carries the joined text to the tool callback and the provider. */
+export function withTerminalOutput<T extends Rec>(pending: Map<string, string>, sessionId: string | undefined, update: T, redact: (text: string) => string): T {
+    const kind = update.sessionUpdate;
+    const id = str(update.toolCallId);
+    if ((kind !== 'tool_call' && kind !== 'tool_call_update') || !id) return update;
+    const key = JSON.stringify([sessionId, id]);
+    if (kind === 'tool_call') pending.delete(key);
+    const data = terminalData(update._meta);
+    let text = (pending.get(key) ?? '') + data;
+    if (data && text.length > terminalLimit) {
+        const start = text.length - terminalLimit;
+        const low = text.charCodeAt(start);
+        text = '…\n' + text.slice(low >= 0xdc00 && low <= 0xdfff ? start + 1 : start);
+    }
+    if (update.status !== 'completed' && update.status !== 'failed') {
+        if (data) pending.set(key, text);
+        return update;
+    }
+    pending.delete(key);
+    if (!text) return update;
+    // Prefer a complete result over the stream. Keep exit-only metadata.
+    const raw = update.rawOutput;
+    if (raw != null && raw !== '' && (!isRec(raw) || objectText(raw))) return update;
+    const content = blocksText(update.content);
+    if (content && raw == null) return update;
+    const output = redact(content || text);
+    return { ...update, rawOutput: isRec(raw) ? { ...raw, output } : output };
 }
 
 function exitCodeOf(o: unknown): number | null {
@@ -68,10 +109,7 @@ export function acpToolErrorText(update: unknown): string | null {
     else if (Array.isArray(raw)) text = blocksText(raw);
     else if (isRec(raw)) text = objectText(raw);
     if (!text) text = blocksText(update.content);
-    if (!text && isRec(update._meta)) {
-        const out = update._meta.terminal_output;
-        if (isRec(out)) text = str(out.data).trim();
-    }
+    if (!text) text = terminalData(update._meta).trim();
     const code = exitCodeOf(raw) ?? (isRec(update._meta) && isRec(update._meta.terminal_exit) ? exitCodeOf(update._meta.terminal_exit) : null);
     const exit = code !== null && code !== 0 ? `exit code ${code}` : '';
     if (!text) return exit ? `Command failed (${exit}) with no output` : 'Tool failed with no output';
@@ -83,9 +121,10 @@ export function acpToolErrorText(update: unknown): string | null {
  * rawOutput is the readable error as one text block. Anything else is
  * returned unchanged (the same object).
  */
-export function withReadableToolError<T extends { update?: unknown }>(notification: T): T {
-    const text = acpToolErrorText(notification?.update);
-    if (text === null) return notification;
+export function withReadableToolError<T extends { update?: unknown }>(notification: T, redact?: (text: string) => string): T {
+    const error = acpToolErrorText(notification?.update);
+    if (error === null) return notification;
+    const text = redact ? redact(error) : error;
     const update = notification.update as Rec;
     return { ...notification, update: { ...update, rawOutput: [{ type: 'content', content: { type: 'text', text } }] } };
 }

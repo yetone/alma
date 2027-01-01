@@ -126,6 +126,47 @@ afterEach(async () => {
     vi.useRealTimers();
 });
 
+it('collects codex terminal deltas before progress filtering and delivers them once to both consumers', async () => {
+    const provider = await acpSessionManager.getOrCreateSession('terminal', 'codex', config());
+    let receive: (n: unknown) => void;
+    const client = {
+        sessionUpdate: (n: unknown) => receive(n),
+        setSessionUpdateHandler: (fn: typeof receive) => {
+            receive = fn;
+        },
+    };
+    Object.assign(provider.languageModel(), { client });
+    const stream = vi.fn();
+    const result = vi.fn();
+    acpSessionManager.setToolExecutionResultCallback(result);
+    try {
+        expect(acpSessionManager.setupSessionUpdateHandler('terminal', 'codex')).toBe(true);
+        client.setSessionUpdateHandler(stream);
+        const send = (sessionId: string, toolCallId: string, patch: object) =>
+            client.sessionUpdate({ sessionId, update: { sessionUpdate: 'tool_call_update', toolCallId, ...patch } });
+        const delta = (data: string) => ({ _meta: { terminal_output_delta: { data } } });
+        send('main', 'a', delta('out\n'));
+        send('main', 'b', delta('fail'));
+        send('child', 'a', { _meta: { terminal_output: { data: 'child' } } });
+        send('main', 'a', { status: 'in_progress', ...delta('more\n') });
+        expect(result).not.toHaveBeenCalled();
+        expect(stream).not.toHaveBeenCalled();
+        send('main', 'b', { status: 'failed', _meta: { terminal_output_delta: { data: 'ed\n' }, terminal_exit: { exit_code: 7 } } });
+        send('child', 'a', { status: 'completed' });
+        send('main', 'a', { status: 'completed', rawOutput: null, _meta: { terminal_exit: { exit_code: 0 } } });
+        send('main', 'a', { status: 'completed' });
+        expect(result.mock.calls.map(([r]) => r.output)).toEqual(['failed\n', 'child', 'out\nmore\n', null]);
+        expect(stream.mock.calls.map(([n]) => n.update.rawOutput)).toEqual([
+            [{ type: 'content', content: { type: 'text', text: 'failed\n(exit code 7)' } }],
+            'child',
+            'out\nmore\n',
+            undefined,
+        ]);
+    } finally {
+        acpSessionManager.setToolExecutionResultCallback(null);
+    }
+});
+
 it('updates the live gauge across agent compaction only for the active session', async () => {
     const provider = await acpSessionManager.getOrCreateSession('live', 'codex', config());
     const client = { sessionUpdate: vi.fn(), setSessionUpdateHandler: vi.fn() };

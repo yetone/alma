@@ -18,7 +18,7 @@ import { acpContextWindowKey, claudeCodeSessionMeta, isClaudeCodeAcp, reportedWi
 import { recordReportedContextWindow } from './contextLimits';
 import { acpAgentPid, disposeAcpProvider } from './acp-dispose';
 import { acpThreadEnv, acpTurnFilePath, removeAcpTurnFile, turnStateFor, writeAcpTurnState } from './acp-thread-env';
-import { withReadableToolError } from './acp-tool-error';
+import { withReadableToolError, withTerminalOutput } from './acp-tool-error';
 import { agentTree, backgroundProcesses, formatBackgroundProcesses, killTurnCommands, listProcessesDetailed, turnCommands } from './acp-turn-processes';
 import { CODEX_EPHEMERAL_META, installAcpSystemPrompt } from './acp-system-prompt';
 import { acpCompactCommand, acpCompactDue, acpCompactWindowFor, acpCompactWindowOf, acpUsedOf } from './acp-compact-guard';
@@ -236,6 +236,7 @@ interface ACPSession {
     config: ACPSessionConfig;
     availableCommands: ACPAvailableCommand[];
     handlerSetUp: boolean;
+    terminalOutput: Map<string, string>;
     /** agy only: folds its subagents' calls under Tasks (acp-agy-subagents.ts). */
     agyFolder?: AgySubagentFolder;
     /** Alma's id of the model this session is running, for keying what the agent reports about it. */
@@ -588,6 +589,7 @@ class ACPSessionManager {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const internalModel = languageModel as any;
             const client = internalModel.client;
+            const redact = (text: string) => this.redactOutput(text) as string;
 
             // Robust capture point for subagent parentage: patch `client.sessionUpdate`
             // — the ACP SDK's ClientSideConnection invokes this method for EVERY
@@ -680,6 +682,11 @@ class ACPSessionManager {
                         }
                     } catch {
                         /* capture must never break the notification flow */
+                    }
+                    // A metadata-only terminal delta also looks like a bare progress tick.
+                    if (params?.update) {
+                        const update = withTerminalOutput(session.terminalOutput, params.sessionId, params.update, redact);
+                        if (update !== params.update) params = { ...params, update };
                     }
                     // A bare elapsed-time tick would open a nameless tool row (acp-progress-tick.ts);
                     // what it said about parentage is kept above.
@@ -850,13 +857,13 @@ class ACPSessionManager {
                                     const { rawOutput: _ro, content: _c, ...initUpdate } = rawUpdate;
                                     handler({ ...notification, update: { ...initUpdate, status: 'in_progress' } } as typeof notification);
                                     handler(
-                                        withReadableToolError({
-                                            ...notification,
-                                            update: { ...rawUpdate, sessionUpdate: 'tool_call_update' },
-                                        }) as typeof notification
+                                        withReadableToolError(
+                                            { ...notification, update: { ...rawUpdate, sessionUpdate: 'tool_call_update' } },
+                                            redact
+                                        ) as typeof notification
                                     );
                                 } else {
-                                    handler(withReadableToolError(notification));
+                                    handler(withReadableToolError(notification, redact));
                                 }
                             } catch (handlerError: unknown) {
                                 // Ignore "Controller is already closed" errors - these are expected
@@ -1318,6 +1325,7 @@ class ACPSessionManager {
             config,
             availableCommands: [],
             handlerSetUp: false,
+            terminalOutput: new Map(),
             activePrompts: 0,
             lastActiveAt: Date.now(),
             almaThreadId,
@@ -1381,6 +1389,7 @@ class ACPSessionManager {
                 if (session.activePrompts === 0) {
                     writeAcpTurnState(session.turnFile, { threadId: session.almaThreadId });
                     session.procBaseline = undefined;
+                    session.terminalOutput.clear();
                 }
                 // A run that just ended may push the idle count over the cap.
                 void this.reapIdleSessions();

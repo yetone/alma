@@ -3,7 +3,7 @@
  * (Discord: jplay0647, codex-acp).
  */
 import { describe, expect, it } from 'vitest';
-import { acpToolErrorText, withReadableToolError } from './acp-tool-error';
+import { acpToolErrorText, withReadableToolError, withTerminalOutput } from './acp-tool-error';
 
 const failed = (extra: Record<string, unknown>) => ({ sessionUpdate: 'tool_call_update', toolCallId: 'call_1', status: 'failed', ...extra });
 
@@ -35,6 +35,20 @@ describe('acpToolErrorText', () => {
         expect(acpToolErrorText(failed({ rawOutput: 'plain failure' }))).toBe('plain failure');
     });
 
+    it('reads text inside a failed codex-acp MCP result', () => {
+        const result = {
+            content: [
+                { type: 'text', text: 'pipe unavailable' },
+                { type: 'image', data: 'ignored' },
+            ],
+        };
+        const update = failed({ rawOutput: { result, error: null } });
+        expect(acpToolErrorText(update)).toBe('pipe unavailable');
+        expect(withReadableToolError({ update }, text => text.replace('pipe', '***')).update).toMatchObject({
+            rawOutput: [{ type: 'content', content: { type: 'text', text: '*** unavailable' } }],
+        });
+    });
+
     it('nothing at all is still not "Unknown tool error"', () => {
         expect(acpToolErrorText(failed({ rawOutput: { exit_code: 3 } }))).toBe('Command failed (exit code 3) with no output');
         expect(acpToolErrorText(failed({}))).toBe('Tool failed with no output');
@@ -50,6 +64,32 @@ describe('acpToolErrorText', () => {
         expect(acpToolErrorText({ sessionUpdate: 'tool_call_update', status: 'completed', rawOutput: {} })).toBeNull();
         expect(acpToolErrorText({ sessionUpdate: 'agent_message_chunk' })).toBeNull();
         expect(acpToolErrorText(undefined)).toBeNull();
+    });
+});
+
+describe('withTerminalOutput', () => {
+    const delta = (data: string) => ({ _meta: { terminal_output_delta: { data } } });
+    const call = { sessionUpdate: 'tool_call_update', toolCallId: 'c' };
+
+    it('prefers a complete result, preserves exit-only metadata and masks across chunks', () => {
+        const pending = new Map<string, string>();
+        const send = (patch: object) => withTerminalOutput(pending, 's', { ...call, ...patch }, text => text.replace('private', '***'));
+        send(delta('partial'));
+        expect(send({ status: 'completed', rawOutput: { stdout: 'full' } })).toMatchObject({ rawOutput: { stdout: 'full' } });
+        send(delta('pri'));
+        expect(send({ status: 'completed', rawOutput: { exit_code: 0 }, ...delta('vate') })).toMatchObject({ rawOutput: { exit_code: 0, output: '***' } });
+        expect(pending.size).toBe(0);
+    });
+
+    it('bounds a long stream without splitting a surrogate pair and resets on a new call', () => {
+        const pending = new Map<string, string>();
+        const send = (patch: object) => withTerminalOutput(pending, 's', { ...call, ...patch }, text => text);
+        const tail = 'x'.repeat(65535);
+        send(delta('📦' + tail));
+        expect(send({ status: 'completed' })).toMatchObject({ rawOutput: '…\n' + tail });
+        send(delta('stale'));
+        send({ sessionUpdate: 'tool_call' });
+        expect(send({ status: 'completed' })).not.toHaveProperty('rawOutput');
     });
 });
 

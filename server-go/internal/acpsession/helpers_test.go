@@ -66,6 +66,7 @@ func TestToolErrorText(t *testing.T) {
 		{`{"rawOutput":null,"_meta":{"terminal_output":{"data":"zsh: command not found: almaa\n"},"terminal_exit":{"exit_code":127}}}`, "zsh: command not found: almaa\n(exit code 127)"},
 		{`{"content":[{"type":"content","content":{"type":"text","text":"Permission denied"}}]}`, "Permission denied"},
 		{`{"rawOutput":{"error":{"message":"MCP server gone"}}}`, "MCP server gone"},
+		{`{"rawOutput":{"result":{"content":[{"type":"text","text":"pipe unavailable"},{"type":"image","data":"ignored"}]},"error":null}}`, "pipe unavailable"},
 		{`{"rawOutput":"plain failure"}`, "plain failure"},
 		{`{"rawOutput":{"exit_code":3}}`, "Command failed (exit code 3) with no output"},
 		{`{}`, "Tool failed with no output"},

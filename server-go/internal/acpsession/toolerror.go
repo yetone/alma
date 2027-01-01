@@ -94,7 +94,8 @@ func objectText(o map[string]any) string {
 	if m, ok := o["message"].(string); ok && jsTrim(m) != "" {
 		return jsTrim(m)
 	}
-	return ""
+	// codex-acp wraps the MCP result as {result, error}.
+	return blocksText(dig(o, "result", "content"))
 }
 
 func exitCodeOf(o any) (float64, bool) {
@@ -141,10 +142,8 @@ func ToolErrorText(update any) (string, bool) {
 		text = blocksText(u["content"])
 	}
 	meta, hasMeta := rec(u["_meta"])
-	if text == "" && hasMeta {
-		if out, ok := rec(meta["terminal_output"]); ok {
-			text = jsTrim(strOf(out["data"]))
-		}
+	if text == "" {
+		text = jsTrim(terminalData(u))
 	}
 	code, hasCode := exitCodeOf(raw)
 	if !hasCode && hasMeta {
