@@ -961,6 +961,25 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 		return nil
 	})
 
+	// Close the round: one bot reads what the members said since the human's
+	// last word and posts the conclusion. Synchronous — the route answers with
+	// the message id it just wrote, so a client can point at the summary
+	// without guessing from the timeline.
+	reg.Handle("POST", "/api/rooms/:threadId/summarize", Group, true, func(w http.ResponseWriter, r *http.Request, body []byte, _ bool) error {
+		m := parseMap(body)
+		res, err := o.SummarizeRoom(r.Context(), router.Param(r, "threadId"), strField(m, "botId"))
+		if err != nil {
+			var se *SummaryError
+			if errors.As(err, &se) {
+				httpx.JSON(w, r, http.StatusBadRequest, se)
+				return nil
+			}
+			return writeErr(w, r, err)
+		}
+		httpx.JSON(w, r, http.StatusOK, res)
+		return nil
+	})
+
 	reg.Handle("POST", "/api/rooms/:threadId/post", Group, true, func(w http.ResponseWriter, r *http.Request, body []byte, _ bool) error {
 		m := parseMap(body)
 		callerID, err := deps.resolveCallerBotID(r, m)

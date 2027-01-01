@@ -147,6 +147,12 @@ type RoomHost interface {
 	RepeatOf(ctx context.Context, threadID, messageID string) string
 	HideMessage(ctx context.Context, messageID, reason string)
 	SmallText(ctx context.Context, system, prompt, model string) string
+	// SummarizeText is a small-model call that also says why it produced
+	// nothing and what this round cost: so a caller (SummarizeRoom) can tell
+	// a timeout from a real failure, and bill the room the real token spend.
+	// costUsd is 0 when there is no usage or no model; "" with a nil error
+	// means the model had nothing to say.
+	SummarizeText(ctx context.Context, system, prompt, model string) (text string, costUsd float64, err error)
 	CostOf(ctx context.Context, model string, usage map[string]any) float64
 	Broadcast(ctx context.Context, typ string, data any)
 	DispatchTask(ctx context.Context, in DispatchGoalTaskInput) (*DispatchedRunInfo, error)

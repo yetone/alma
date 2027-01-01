@@ -311,6 +311,7 @@ type fakeHost struct {
 	smallByModel map[string]string                 // replies when SmallText names a model
 	smallModels  []string                          // the model each SmallText call named
 	smallFn      func(prompt, model string) string // overrides both when set
+	smallErr     error                             // what SummarizeText fails with
 	generating   bool
 	stops        int
 	hidden       map[string]string
@@ -394,6 +395,7 @@ type postedMsg struct {
 	text     string
 	botID    string
 	source   string
+	meta     map[string]any
 	model    string // what the author says it was written with
 }
 
@@ -585,7 +587,7 @@ func (f *fakeHost) NotifyRoomReply(_ context.Context, _, messageID string) {
 	f.mu.Unlock()
 }
 
-func (f *fakeHost) PostRoomMessage(_ context.Context, threadID, text string, author *BotAuthorMeta, _ map[string]any, source string) string {
+func (f *fakeHost) PostRoomMessage(_ context.Context, threadID, text string, author *BotAuthorMeta, meta map[string]any, source string) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.msgSeq++
@@ -594,7 +596,7 @@ func (f *fakeHost) PostRoomMessage(_ context.Context, threadID, text string, aut
 		bid, ran = author.BotID, author.Model
 	}
 	id := "msg_" + strconv.Itoa(f.msgSeq)
-	f.posted = append(f.posted, postedMsg{threadID: threadID, text: text, botID: bid, source: source, model: ran})
+	f.posted = append(f.posted, postedMsg{threadID: threadID, text: text, botID: bid, source: source, model: ran, meta: meta})
 	if f.msgTexts == nil {
 		f.msgTexts = map[string]string{}
 	}
@@ -657,6 +659,17 @@ func (f *fakeHost) SmallText(ctx context.Context, _, prompt, model string) strin
 	}
 	return f.smallReply
 }
+func (f *fakeHost) SummarizeText(ctx context.Context, system, prompt, model string) (string, float64, error) {
+	f.mu.Lock()
+	err := f.smallErr
+	cost := f.nextCost
+	f.mu.Unlock()
+	if err != nil {
+		return "", 0, err
+	}
+	return f.SmallText(ctx, system, prompt, model), cost, nil
+}
+
 func (f *fakeHost) CostOf(_ context.Context, _ string, _ map[string]any) float64 {
 	return f.nextCost
 }

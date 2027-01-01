@@ -1148,6 +1148,11 @@ func (h *serverBotHost) PostRoomMessage(ctx context.Context, threadID, text stri
 		stampBotRan(ctx, db, ba, botAuthor.Model)
 		md.Set("botAuthor", ba)
 	}
+	// A summary is marked at the top level as well, not only inside personal:
+	// the desktop decides "is this the close of this round" from metadata.kind.
+	if kind, ok := personalMeta["kind"].(string); ok && kind != "" {
+		md.Set("kind", kind)
+	}
 	if len(personalMeta) > 0 {
 		if raw, err := json.Marshal(personalMeta); err == nil {
 			if v, err := jsonx.Parse(raw); err == nil {
@@ -1523,6 +1528,31 @@ func (h *serverBotHost) SmallText(ctx context.Context, system, prompt, model str
 		return ""
 	}
 	return text
+}
+
+// SummarizeText is the closing call of a room turned into text plus what it
+// cost: genToolTextUsage reports the failure (so closing a room can answer
+// summary_timeout or summary_failed) and the token usage, which CostOf prices
+// on the model it actually ran on. A whole room's transcript is read in one
+// call, so the fallback is longer than the 30s a triage prompt gets; a
+// person's own tool-model limit still wins.
+func (h *serverBotHost) SummarizeText(ctx context.Context, system, prompt, model string) (string, float64, error) {
+	text, usedModel, in, out, _, err := genToolTextUsage(ctx, h.gen, h.s.DB, system, prompt, model, 90*time.Second)
+	if err != nil {
+		return "", 0, err
+	}
+	costUsd := 0.0
+	if usedModel != "" && (in != nil || out != nil) {
+		u := map[string]any{}
+		if in != nil {
+			u["inputTokens"] = float64(*in)
+		}
+		if out != nil {
+			u["outputTokens"] = float64(*out)
+		}
+		costUsd = h.CostOf(ctx, usedModel, u)
+	}
+	return strings.TrimSpace(text), costUsd, nil
 }
 
 func (h *serverBotHost) CostOf(ctx context.Context, model string, usage map[string]any) float64 {
