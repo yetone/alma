@@ -32,6 +32,26 @@ func g290Host(t *testing.T, s *Server) *jsonx.Object {
 	return host
 }
 
+// TestG290FreshSettingsDoesNotPanic verifies that the first team-host write
+// on an empty database initializes settings instead of panicking while cloning
+// the missing settings row.
+func TestG290FreshSettingsDoesNotPanic(t *testing.T) {
+	s, db, _, _ := g287Host(t)
+	s.TeamHost.Stop()
+	if _, err := db.Exec(`DELETE FROM app_settings WHERE id = 'default'`); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("fresh team-host write panicked: %v", r)
+		}
+	}()
+
+	if _, ok := s.teamOrgHost(context.Background(), g287Obj(t, `{"op":"enable","patch":{"enabled":true,"name":"Org"}}`)); !ok {
+		t.Fatal("fresh settings write was not handled by Go")
+	}
+}
+
 // TestG290OrgHostSettings: team-name, relay, disable and enable are
 // writeHostSettings and syncTeamHostFromSettings in Go, answered with
 // hostParts; stopping and starting the host send TeamCore's team_status.

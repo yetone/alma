@@ -71,6 +71,14 @@ func TestRoundTripKeepsNumbers(t *testing.T) {
 	}
 }
 
+func TestDeepClonePreservesTypedNilObject(t *testing.T) {
+	var input *Object
+	got, ok := DeepClone(any(input)).(*Object)
+	if !ok || got != nil {
+		t.Fatalf("DeepClone(typed nil) = %#v, %v, want typed nil", got, ok)
+	}
+}
+
 func TestDeepCloneIsDeep(t *testing.T) {
 	v, _ := Parse([]byte(`{"a":{"b":[1,{"c":2}]}}`))
 	c := DeepClone(v).(*Object)

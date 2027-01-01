@@ -301,6 +301,11 @@ func (o *Object) Clone() *Object {
 func DeepClone(v any) any {
 	switch x := v.(type) {
 	case *Object:
+		// A missing settings row may appear as a typed nil through an interface.
+		// Preserve it as nil instead of calling a method on the nil pointer.
+		if x == nil {
+			return x
+		}
 		c := x.Clone()
 		for i := range c.idx {
 			c.idx[i].v = DeepClone(c.idx[i].v)
