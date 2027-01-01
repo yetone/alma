@@ -865,8 +865,8 @@ func TestReadAndTargets(t *testing.T) {
 		t.Fatalf("text %q", rd.Val("text"))
 	}
 	tg := r.svc.Targets(r.ctx, obj(t, `{"ref":"alma:lead1"}`))
-	if got := len(at(tg, "agents").([]any)); got != 13 {
-		t.Fatalf("agents count = %d, want 13: %s", got, js(tg))
+	if got := len(at(tg, "agents").([]any)); got != 14 {
+		t.Fatalf("agents count = %d, want 14: %s", got, js(tg))
 	}
 	expectAt(t, tg, map[string]any{
 		"agents.0.id": "alma", "agents.1.id": "claude", "agents.2.id": "codex", "agents.2.installed": true,
@@ -879,6 +879,7 @@ func TestReadAndTargets(t *testing.T) {
 		"agents.10.id": "grok", "agents.10.label": "Grok Build",
 		"agents.11.id": "codebuddy", "agents.11.label": "CodeBuddy Code",
 		"agents.12.id": "dim", "agents.12.label": "Dim",
+		"agents.13.id": "zcode", "agents.13.label": "ZCode",
 		"computer": nil, "cwd": "/code/app", "projectId": "ws1", "defaultAgent": "claude",
 		"computers.0.label":       "mac1",
 		"computers.0.agents.0.id": "claude", "computers.0.agents.0.installed": true,

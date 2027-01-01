@@ -31,7 +31,7 @@ const (
 var coreAgents = map[string]bool{}
 
 func init() {
-	for _, a := range []string{"claude", "codex", "pi", "opencode", "gemini", "amp", "droid", "cursor", "copilot", "kiro", "agy", "qodercli", "qwen", "kimi", "grok", "hermes", "mastracode", "devin", "cline", "kilo", "omp", "letta", "goose", "crush", "codebuddy", "dim"} {
+	for _, a := range []string{"claude", "codex", "pi", "opencode", "gemini", "amp", "droid", "cursor", "copilot", "kiro", "agy", "qodercli", "qwen", "kimi", "grok", "hermes", "mastracode", "devin", "cline", "kilo", "omp", "letta", "goose", "crush", "codebuddy", "dim", "zcode"} {
 		coreAgents[a] = true
 	}
 }
@@ -58,6 +58,7 @@ var coreAliases = map[string]string{
 	"cbc":             "codebuddy",
 	"dima":            "dim",
 	"dimcode":         "dim",
+	"zcode-cli":       "zcode",
 }
 
 // agentPrograms are the commands that start the kinds whose command isn't
@@ -435,11 +436,11 @@ func terminalsIn(node any, out []string) []string {
 }
 
 var (
-	wslUncPrefixRe  = lazyre.New(`(?i)^([\\/]{2}(?:wsl\.localhost|wsl\$)[\\/][^\\/]+)([\\/].*)?$`)
-	winDriveRootRe  = lazyre.New(`^[A-Za-z]:/?$`)
-	winDrivePathRe  = lazyre.New(`^[A-Za-z]:/`)
-	unixHomeDirRe   = lazyre.New(`^/(?:Users|home)/[^/]+$`)
-	winHomeDirRe    = lazyre.New(`(?i)^[a-z]:/users/[^/]+$`)
+	wslUncPrefixRe = lazyre.New(`(?i)^([\\/]{2}(?:wsl\.localhost|wsl\$)[\\/][^\\/]+)([\\/].*)?$`)
+	winDriveRootRe = lazyre.New(`^[A-Za-z]:/?$`)
+	winDrivePathRe = lazyre.New(`^[A-Za-z]:/`)
+	unixHomeDirRe  = lazyre.New(`^/(?:Users|home)/[^/]+$`)
+	winHomeDirRe   = lazyre.New(`(?i)^[a-z]:/users/[^/]+$`)
 )
 
 func splitWslUnc(dir string) (prefix, posix string, ok bool) {

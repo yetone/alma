@@ -88,6 +88,7 @@ const AGENTS = new Set([
     'goose',
     'crush',
     'dim',
+    'zcode',
 ]);
 /**
  * Herdr.app's names for them (its status `app`) and their programs' names,
@@ -113,6 +114,7 @@ const ALIASES: Record<string, string> = {
     'grok-build': 'grok',
     dima: 'dim',
     dimcode: 'dim',
+    'zcode-cli': 'zcode',
 };
 /** The command that starts a kind, where it isn't the kind's own name: Dim Alpha is run as `dima`. */
 export const agentProgram = (kind: string): string => (kind === 'dim' ? 'dima' : kind);

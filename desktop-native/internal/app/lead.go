@@ -1180,6 +1180,8 @@ func leadAgentLabel(agent string) string {
 		return "CodeBuddy Code"
 	case "dim":
 		return "Dim"
+	case "zcode":
+		return "ZCode"
 	}
 	return agent
 }

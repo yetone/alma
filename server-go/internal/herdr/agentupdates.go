@@ -69,7 +69,7 @@ func agentUpdateOf(kind string) *agentUpdate {
 var agentNames = map[string]string{
 	"claude": "Claude Code", "codex": "Codex", "pi": "pi", "omp": "omp", "amp": "Amp",
 	"opencode": "OpenCode", "devin": "Devin", "hermes": "Hermes", "agy": "Antigravity", "grok": "Grok Build",
-	"codebuddy": "CodeBuddy Code", "dim": "Dim",
+	"codebuddy": "CodeBuddy Code", "dim": "Dim", "zcode": "ZCode",
 }
 
 var versionRe = lazyre.New(`\d+\.\d+(?:\.\d+)*(?:[-+][0-9A-Za-z.\-]+)?`)

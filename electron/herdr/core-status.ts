@@ -381,6 +381,30 @@ export function hermesScreen(screen: string): HermesState | null {
     return 'idle';
 }
 
+/** What ZCode CLI does, by its screen: blocked at an approval panel, ask at a question. */
+export type ZCodeState = 'working' | 'blocked' | 'ask' | 'idle';
+
+/**
+ * What ZCode CLI does, from its TUI: "esc to interrupt" while its composer
+ * shows the spinner, its approval and question panels while it waits on the
+ * person, its rounded prompt box when idle; null when none is seen. It reports
+ * no state to hc and keeps no transcript Alma reads yet.
+ */
+export function zcodeScreen(screen: string): ZCodeState | null {
+    if (screen.includes('Approval required:')) return 'blocked';
+    if (screen.includes('Review answers') || /Question \d+\/\d+:/.test(screen)) return 'ask';
+    if (screen.includes('esc to interrupt')) return 'working';
+    const rows = screen.split(/\r?\n/).map(l => l.trim()).filter(Boolean).slice(-24);
+    for (const r of rows) {
+        if (r.includes('Type a prompt') || r.includes('输入提示词') || r.includes('Type to queue input') || r.includes('输入内容会排队')) return 'idle';
+    }
+    for (let i = rows.length - 1; i >= 0; i--) {
+        const r = rows[i];
+        if (r.startsWith('╭─') && r.endsWith('╮') && [...r].length > 4) return 'idle';
+    }
+    return null;
+}
+
 function numberedApproval(screen: string): boolean {
     const rows = screen
         .split(/\r?\n/)

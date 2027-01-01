@@ -326,7 +326,7 @@ type State struct {
 	// SmartCategories holds the host's AI-generated session classification state;
 	// nil when the host's Alma does not support smart categories yet.
 	SmartCategories *SmartCategoriesState
-	Restarts map[string]Restart
+	Restarts        map[string]Restart
 	// Archived is how many chats the host's Alma archived (archive.go);
 	// CanArchive is false against an older one, which can't.
 	Archived   int
@@ -1488,6 +1488,8 @@ func StartArgs(kind AgentKind) []string {
 		return []string{"--dangerously-allow-all"}
 	case "gemini", "hermes":
 		return []string{"--yolo"}
+	case "zcode":
+		return []string{"--mode", "yolo"}
 	}
 	return nil
 }
@@ -1840,6 +1842,26 @@ func ApplyPermissionMode(agent string, flags []string, mode string) []string {
 		}
 		if mode == PermissionModeBypass {
 			out = append([]string{"--yolo"}, out...)
+		}
+		return out
+	case "zcode":
+		for i := 0; i < len(flags); i++ {
+			a := flags[i]
+			if a == "--" {
+				out = append(out, flags[i:]...)
+				break
+			}
+			if a == "--mode" && i+1 < len(flags) {
+				i++
+				continue
+			}
+			if strings.HasPrefix(a, "--mode=") {
+				continue
+			}
+			out = append(out, a)
+		}
+		if mode == PermissionModeBypass {
+			out = append([]string{"--mode", "yolo"}, out...)
 		}
 		return out
 	}

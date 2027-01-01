@@ -23,7 +23,7 @@ import { hasExplicitPermissionFlag } from './permission-mode';
 
 // Every kind a herdr tab can start (installed-agents.ts HERDR_AGENT_KINDS), so
 // `alma herdr new --agent omp` opens what the New Tab menu does (Discord: morosoph).
-export type TaskAgent = 'claude' | 'codex' | 'pi' | 'omp' | 'amp' | 'opencode' | 'devin' | 'hermes' | 'agy' | 'grok' | 'codebuddy' | 'dim';
+export type TaskAgent = 'claude' | 'codex' | 'pi' | 'omp' | 'amp' | 'opencode' | 'devin' | 'hermes' | 'agy' | 'grok' | 'codebuddy' | 'dim' | 'zcode';
 
 export interface TaskDeps {
     call(method: string, params: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
@@ -617,6 +617,9 @@ export function withSkipPermissions(agent: string, args: string[] | undefined): 
         case 'gemini':
         case 'hermes':
             flags = ['--yolo'];
+            break;
+        case 'zcode':
+            flags = ['--mode', 'yolo'];
             break;
     }
     if (!flags || hasExplicitPermissionFlag(agent, args)) return args;

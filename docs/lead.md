@@ -188,14 +188,14 @@ a question comes with what each answer leads to.
 
 ```
 alma lead start [--goal <text>]                 # this conversation leads (ALMA_THREAD_ID or HERDR_PANE_ID)
-alma lead spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy|dim] [--computer <name>] [--cwd <dir>|--workspace <ws>|--project <id>]
+alma lead spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy|dim|zcode] [--computer <name>] [--cwd <dir>|--workspace <ws>|--project <id>]
                 [--model <m>] [--effort <e>] [--isolated] <title> (<brief> | --file <path|->)  # prints the thread's ref
 alma lead send <thread> [--effort <e>] (<text> | --file <path|->)
 alma lead wait [<thread>...] [--any] [--timeout 30m]                  # all unfinished threads by default
 alma lead status [--json]
 alma lead read <thread> [--limit 20]
 alma lead attach <ref> | archive <thread>
-alma lead handoff [--to alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy|dim] [--computer <name>] [--cwd <dir>] [--model <m>] [--effort <e>] [<note>]   # hand this conversation off
+alma lead handoff [--to alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy|dim|zcode] [--computer <name>] [--cwd <dir>] [--model <m>] [--effort <e>] [<note>]   # hand this conversation off
 ```
 
 `<thread>` is a ref or `#n`. The lead is the calling conversation unless

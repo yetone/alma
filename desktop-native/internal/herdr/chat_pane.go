@@ -127,6 +127,8 @@ func (p ChatPane) AgentName() string {
 		return "Devin"
 	case "hermes":
 		return "Hermes"
+	case "zcode":
+		return "ZCode"
 	case "amp":
 		return "Amp"
 	case "gemini":

@@ -494,7 +494,7 @@ const (
 // SupportsPermissionMode reports whether agent has an ask/bypass permission tier.
 func SupportsPermissionMode(agent string) bool {
 	switch agent {
-	case "claude", "codex", "agy", "pi", "omp", "opencode", "gemini", "grok", "devin", "amp", "codebuddy", "dim":
+	case "claude", "codex", "agy", "pi", "omp", "opencode", "gemini", "grok", "devin", "amp", "codebuddy", "dim", "zcode":
 		return true
 	default:
 		return false
@@ -562,6 +562,8 @@ func PaneAgentName(p Pane) string {
 		return "CodeBuddy"
 	case "dim":
 		return "Dim"
+	case "zcode":
+		return "ZCode"
 	case "":
 		return "the agent"
 	}
@@ -811,7 +813,7 @@ var (
 	// A title that names only the agent, the shell or a path. On Windows a
 	// pi run from PowerShell leaves the shell's own title up: the path to
 	// powershell.exe, or a bare "powershell".
-	genericTitle = lazyre.New(`(?i)^(lead mode is (on|off) for this conversation.*|<?lead-report>.*|claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|hermes|codebuddy( code)?|dim|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\.*|.*\.exe( .*)?)$`)
+	genericTitle = lazyre.New(`(?i)^(lead mode is (on|off) for this conversation.*|<?lead-report>.*|claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|hermes|zcode|codebuddy( code)?|dim|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\.*|.*\.exe( .*)?)$`)
 )
 
 // ConversationTitle is the tab's name when someone gave it one, else the
@@ -1105,7 +1107,7 @@ type AgentKindInfo struct {
 
 // AgentKinds is the agents a new tab can start, in menu order. omp
 // (oh-my-pi) keeps pi's session files, so its chat is read as pi's.
-var AgentKinds = []AgentKindInfo{{"claude", "Claude Code"}, {"codex", "Codex"}, {"pi", "pi"}, {"omp", "omp"}, {"amp", "Amp"}, {"opencode", "OpenCode"}, {"devin", "Devin"}, {"hermes", "Hermes"}, {"agy", "Antigravity"}, {"grok", "Grok Build"}, {"codebuddy", "CodeBuddy Code"}, {"dim", "Dim"}}
+var AgentKinds = []AgentKindInfo{{"claude", "Claude Code"}, {"codex", "Codex"}, {"pi", "pi"}, {"omp", "omp"}, {"amp", "Amp"}, {"opencode", "OpenCode"}, {"devin", "Devin"}, {"hermes", "Hermes"}, {"agy", "Antigravity"}, {"grok", "Grok Build"}, {"codebuddy", "CodeBuddy Code"}, {"dim", "Dim"}, {"zcode", "ZCode"}}
 
 // InstalledKinds is AgentKinds narrowed to the ones installed (State.Installed);
 // every kind when installed is nil (unknown) or names none of them.

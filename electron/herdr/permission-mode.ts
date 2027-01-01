@@ -10,12 +10,12 @@ import { claudeSettingsLayers, managedSettingsPath } from './claude-models';
 export type HerdrPermissionMode = 'ask' | 'bypass';
 export type HerdrObservedPermissionMode = 'ask' | 'auto' | 'bypass';
 
-export type PermissionModeAgent = 'claude' | 'codex' | 'agy' | 'pi' | 'omp' | 'opencode' | 'gemini' | 'grok' | 'devin' | 'amp' | 'codebuddy' | 'dim';
+export type PermissionModeAgent = 'claude' | 'codex' | 'agy' | 'pi' | 'omp' | 'opencode' | 'gemini' | 'grok' | 'devin' | 'amp' | 'codebuddy' | 'dim' | 'zcode';
 
 /** herdr-core terminal label recording a pi pane's permission tier ("ask" | "bypass"). */
 export const PI_PERMISSION_LABEL = 'alma.permission_mode';
 
-const SUPPORTED_AGENTS = new Set<string>(['claude', 'codex', 'agy', 'pi', 'omp', 'opencode', 'gemini', 'grok', 'devin', 'amp', 'codebuddy', 'dim']);
+const SUPPORTED_AGENTS = new Set<string>(['claude', 'codex', 'agy', 'pi', 'omp', 'opencode', 'gemini', 'grok', 'devin', 'amp', 'codebuddy', 'dim', 'zcode']);
 
 /** Whether agent supports an interactive ask/bypass permission tier. */
 export function supportsPermissionMode(agent: string | null | undefined): agent is PermissionModeAgent {
@@ -172,6 +172,9 @@ export function hasExplicitPermissionFlag(agent: string, args: readonly string[]
             break;
         case 'hermes':
             flags = ['--yolo'];
+            break;
+        case 'zcode':
+            flags = ['--mode'];
             break;
         default:
             return false;
@@ -363,6 +366,19 @@ export function permissionModeFromArgs(agent: string | null | undefined, args: r
                     continue;
                 }
                 if (a.startsWith('--approval-mode=') && a.slice('--approval-mode='.length).toLowerCase() === 'yolo') return 'bypass';
+            }
+            return 'ask';
+        case 'zcode':
+            // ZCode CLI's --mode: yolo runs without asking; build/plan/guarded ask.
+            for (let i = 0; i < list.length; i++) {
+                const a = list[i];
+                if (a === '--') break;
+                if (a === '--mode' && i + 1 < list.length) {
+                    if (list[i + 1].toLowerCase() === 'yolo') return 'bypass';
+                    i++;
+                    continue;
+                }
+                if (a.startsWith('--mode=') && a.slice('--mode='.length).toLowerCase() === 'yolo') return 'bypass';
             }
             return 'ask';
     }
@@ -631,6 +647,22 @@ export function applyPermissionMode(agent: string, flags: readonly string[], mod
                 out.push(a);
             }
             if (mode === 'bypass') out.unshift('--yolo');
+            return out;
+        case 'zcode':
+            for (let i = 0; i < flags.length; i++) {
+                const a = flags[i];
+                if (a === '--') {
+                    out.push(...flags.slice(i));
+                    break;
+                }
+                if (a === '--mode' && i + 1 < flags.length) {
+                    i++;
+                    continue;
+                }
+                if (a.startsWith('--mode=')) continue;
+                out.push(a);
+            }
+            if (mode === 'bypass') out.unshift('--mode', 'yolo');
             return out;
     }
 }

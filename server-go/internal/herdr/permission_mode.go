@@ -28,7 +28,7 @@ const (
 // permission tier controllable per pane.
 func SupportsPermissionMode(agent string) bool {
 	switch agent {
-	case "claude", "codex", "agy", "pi", "omp", "opencode", "gemini", "grok", "devin", "amp", "codebuddy", "dim":
+	case "claude", "codex", "agy", "pi", "omp", "opencode", "gemini", "grok", "devin", "amp", "codebuddy", "dim", "zcode":
 		return true
 	default:
 		return false
@@ -186,6 +186,8 @@ func HasExplicitPermissionFlag(agent string, args []string) bool {
 		flags = []string{"-y", "--yolo", "--approval-mode"}
 	case "hermes":
 		flags = []string{"--yolo"}
+	case "zcode":
+		flags = []string{"--mode"}
 	case "dim":
 		flags = []string{"--permission"}
 	default:
@@ -389,6 +391,27 @@ func PermissionModeFromArgs(agent string, args []string) string {
 			}
 			if strings.HasPrefix(a, "--permission-mode=") {
 				if isGrokBypassMode(strings.TrimPrefix(a, "--permission-mode=")) {
+					return PermissionModeBypass
+				}
+			}
+		}
+		return PermissionModeAsk
+	case "zcode":
+		// ZCode CLI's --mode: yolo runs without asking; build/plan/guarded ask.
+		for i := 0; i < len(args); i++ {
+			a := args[i]
+			if a == "--" {
+				break
+			}
+			if a == "--mode" && i+1 < len(args) {
+				if strings.EqualFold(args[i+1], "yolo") {
+					return PermissionModeBypass
+				}
+				i++
+				continue
+			}
+			if strings.HasPrefix(a, "--mode=") {
+				if strings.EqualFold(strings.TrimPrefix(a, "--mode="), "yolo") {
 					return PermissionModeBypass
 				}
 			}
@@ -762,6 +785,26 @@ func ApplyPermissionMode(agent string, flags []string, mode string) []string {
 		}
 		if mode == PermissionModeBypass {
 			out = append([]string{"--dangerously-allow-all"}, out...)
+		}
+		return out
+	case "zcode":
+		for i := 0; i < len(flags); i++ {
+			a := flags[i]
+			if a == "--" {
+				out = append(out, flags[i:]...)
+				break
+			}
+			if a == "--mode" && i+1 < len(flags) {
+				i++
+				continue
+			}
+			if strings.HasPrefix(a, "--mode=") {
+				continue
+			}
+			out = append(out, a)
+		}
+		if mode == PermissionModeBypass {
+			out = append([]string{"--mode", "yolo"}, out...)
 		}
 		return out
 	case "gemini":

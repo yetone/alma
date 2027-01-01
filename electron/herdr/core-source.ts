@@ -47,7 +47,7 @@ import {
 } from './pi-session';
 import { codexGoalStatus } from './keep-going';
 import { piExtLabel, pruneDeadPiSessions, readPiPidSession, type PiPidSession } from './pi-live';
-import { TURN_READERS, agyDialogAsks, goalPromptOpen, hermesScreen, limitMenuOpen, pickerOpen, tailLines, waitsOnPerson, type HermesState, type Turn } from './core-status';
+import { TURN_READERS, agyDialogAsks, goalPromptOpen, hermesScreen, limitMenuOpen, pickerOpen, tailLines, waitsOnPerson, zcodeScreen, type HermesState, type Turn, type ZCodeState } from './core-status';
 import {
     SUBMIT_SETTLE_MS,
     TYPED_SLASH_GAP_MS,
@@ -525,6 +525,8 @@ export class HerdrCoreSource {
     private screenReadAt = new Map<string, number>();
     /** What each terminal's Hermes did when its screen last told (`hermesScreen`). */
     private hermes = new Map<string, HermesState>();
+    /** What each terminal's ZCode did when its screen last told (`zcodeScreen`). */
+    private zcode = new Map<string, ZCodeState>();
     /** A new shell's screen, and since when it has looked so, for `startAgent`. */
     private shellScreens = new Map<string, { text: string; since: number }>();
     /** Since when an agent with no transcript yet has shown a question (a trust screen). */
@@ -1995,6 +1997,29 @@ export class HerdrCoreSource {
                 t.status_ms = entry.since;
                 continue;
             }
+            if (agent === 'zcode') {
+                kept.add(t.address);
+                this.screenThen(t.address, text => {
+                    const seen = zcodeScreen(text);
+                    if (seen) this.zcode.set(t.address, seen);
+                });
+                const seen = this.zcode.get(t.address);
+                if (!seen) continue;
+                let entry = this.turns.get(t.address);
+                if (!entry || entry.file) {
+                    entry = { file: '', mtime: 0, size: 0, written: 0, turn: null, state: null, since: 0 };
+                    this.turns.set(t.address, entry);
+                }
+                const ran = !!entry.state && entry.state !== 'idle';
+                const state: string = seen === 'ask' ? 'blocked' : seen === 'idle' && ran ? 'done' : seen;
+                if (state !== entry.state) {
+                    entry.state = state;
+                    entry.since = now;
+                }
+                t.status = { ...t.status, app: agent, state, ...(seen === 'ask' ? { kind: 'ask' } : {}) };
+                t.status_ms = entry.since;
+                continue;
+            }
             const read = agent ? TURN_READERS[agent] : undefined;
             const session = agent && read ? this.sessionOf(t, agent) : null;
             const file = session && agent ? this.transcriptFile(agent, session, t.foreground?.cwd || t.cwd || undefined) : null;
@@ -2063,6 +2088,7 @@ export class HerdrCoreSource {
         for (const a of this.asking.keys()) if (!kept.has(a)) this.asking.delete(a);
         for (const a of this.screenReadAt.keys()) if (!kept.has(a)) this.screenReadAt.delete(a);
         for (const a of this.hermes.keys()) if (!kept.has(a)) this.hermes.delete(a);
+        for (const a of this.zcode.keys()) if (!kept.has(a)) this.zcode.delete(a);
         for (const a of this.screenAskedAt.keys()) if (!kept.has(a)) this.screenAskedAt.delete(a);
     }
 

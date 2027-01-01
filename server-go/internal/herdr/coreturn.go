@@ -563,13 +563,54 @@ func HermesScreen(screen string) string {
 		return "blocked"
 	case starts("🔐", "🔑", "⚙", "✎", "? ") || box == "?":
 		return "ask"
-	case starts("☤") || hermesSpinner.MatchString(box + " "):
+	case starts("☤") || hermesSpinner.MatchString(box+" "):
 		return "working"
 	case starts("●", "◉"):
 		// Listening to the person, over whatever it does.
 		return ""
 	}
 	return "idle"
+}
+
+var zcodeQuestion = lazyre.New(`Question \d+/\d+:`)
+
+// ZCodeScreen is what ZCode CLI does, from its TUI: "blocked" at its
+// "Approval required:" panel, "ask" at a question panel, "working" while its
+// composer shows the spinner's "esc to interrupt", "idle" at its rounded
+// prompt box, "" when none is seen. ZCode reports no state to hc and keeps
+// no transcript Alma reads yet, so the screen is the only source.
+func ZCodeScreen(screen string) string {
+	if strings.Contains(screen, "Approval required:") {
+		return "blocked"
+	}
+	if strings.Contains(screen, "Review answers") || zcodeQuestion.MatchString(screen) {
+		return "ask"
+	}
+	if strings.Contains(screen, "esc to interrupt") {
+		return "working"
+	}
+	var rows []string
+	for _, l := range crlf.Split(screen, -1) {
+		if t := jsonx.TrimJS(l); t != "" {
+			rows = append(rows, t)
+		}
+	}
+	if len(rows) > 24 {
+		rows = rows[len(rows)-24:]
+	}
+	for _, r := range rows {
+		if strings.Contains(r, "Type a prompt") || strings.Contains(r, "输入提示词") ||
+			strings.Contains(r, "Type to queue input") || strings.Contains(r, "输入内容会排队") {
+			return "idle"
+		}
+	}
+	for i := len(rows) - 1; i >= 0; i-- {
+		r := rows[i]
+		if strings.HasPrefix(r, "╭─") && strings.HasSuffix(r, "╮") && len([]rune(r)) > 4 {
+			return "idle"
+		}
+	}
+	return ""
 }
 
 func numberedApproval(screen string) bool {

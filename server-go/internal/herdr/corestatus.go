@@ -76,7 +76,9 @@ type CoreStatus struct {
 	// (HermesScreen), none for WaitsOnPerson.
 	screenOf map[string]string
 	// hermes: what a terminal's Hermes did when its screen last told.
-	hermes        map[string]string
+	hermes map[string]string
+	// zcode: what a terminal's ZCode did when its screen last told.
+	zcode         map[string]string
 	screenReadAt  map[string]float64
 	screenAskedAt map[string]float64
 	// titles: each terminal's title as last seen.
@@ -94,6 +96,7 @@ func NewCoreStatus(deps CoreStatusDeps) *CoreStatus {
 		asking:        map[string]bool{},
 		screenOf:      map[string]string{},
 		hermes:        map[string]string{},
+		zcode:         map[string]string{},
 		screenReadAt:  map[string]float64{},
 		screenAskedAt: map[string]float64{},
 		titles:        map[string]any{},
@@ -227,6 +230,10 @@ func (s *CoreStatus) ScreenRead(address, text string) {
 	case "hermes":
 		if state := HermesScreen(text); state != "" {
 			s.hermes[address] = state
+		}
+	case "zcode":
+		if state := ZCodeScreen(text); state != "" {
+			s.zcode[address] = state
 		}
 	default:
 		s.asking[address] = WaitsOnPerson(text)
@@ -396,12 +403,16 @@ func (s *CoreStatus) InferStatus(terminals []*jsonx.Object) {
 			continue
 		}
 		agent := c.AgentOf(t)
-		// Hermes reports nothing to hc and keeps no transcript Alma reads:
-		// its message box's mark says what it does.
-		if agent == "hermes" {
+		// Hermes and ZCode report nothing to hc and keep no transcript Alma
+		// reads yet: their screens say what they do.
+		if agent == "hermes" || agent == "zcode" {
 			kept[address] = true
-			s.readScreen(address, "hermes")
-			state, kindOut := s.hermes[address], ""
+			s.readScreen(address, agent)
+			state := s.hermes[address]
+			if agent == "zcode" {
+				state = s.zcode[address]
+			}
+			kindOut := ""
 			if state == "" {
 				continue
 			}
@@ -584,6 +595,11 @@ func (s *CoreStatus) InferStatus(terminals []*jsonx.Object) {
 	for a := range s.hermes {
 		if !kept[a] || s.screenOf[a] != "hermes" {
 			delete(s.hermes, a)
+		}
+	}
+	for a := range s.zcode {
+		if !kept[a] || s.screenOf[a] != "zcode" {
+			delete(s.zcode, a)
 		}
 	}
 	for a := range s.screenAskedAt {

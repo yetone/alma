@@ -659,7 +659,7 @@ describe('LeadService', () => {
             cwd: string;
             defaultAgent: string;
         };
-        expect(t.agents.map(a => a.id)).toEqual(['alma', 'claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'hermes', 'agy', 'grok', 'codebuddy', 'dim']);
+        expect(t.agents.map(a => a.id)).toEqual(['alma', 'claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'hermes', 'agy', 'grok', 'codebuddy', 'dim', 'zcode']);
         expect(t.agents.find(a => a.id === 'agy')!.label).toBe('Antigravity');
         expect(t.agents.find(a => a.id === 'opencode')!.label).toBe('OpenCode');
         expect(t.agents.find(a => a.id === 'grok')!.label).toBe('Grok Build');

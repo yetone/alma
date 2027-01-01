@@ -34,7 +34,7 @@ var Columns = []string{"todo", "doing", "review", "done"}
 
 var agents = []string{
 	"claude", "codex", "pi", "omp", "amp", "opencode",
-	"devin", "hermes", "agy", "grok", "codebuddy", "dim",
+	"devin", "hermes", "agy", "grok", "codebuddy", "dim", "zcode",
 }
 
 func isValidAgent(s string) bool { return contains(agents, s) }

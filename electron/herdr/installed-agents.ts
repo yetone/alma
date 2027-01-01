@@ -20,7 +20,7 @@ import { wslGuestFolder } from './files';
 import { listWorkspaces } from './task';
 
 /** Every kind a herdr tab can start, in menu order (desktop-native herdr.AgentKinds). */
-export const HERDR_AGENT_KINDS = ['claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'hermes', 'agy', 'grok', 'codebuddy', 'dim'] as const;
+export const HERDR_AGENT_KINDS = ['claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'hermes', 'agy', 'grok', 'codebuddy', 'dim', 'zcode'] as const;
 
 /** The command of each kind: herdr calls Dim Alpha "dim", and it is run as `dima`. */
 const PROGRAMS = HERDR_AGENT_KINDS.map(agentProgram);

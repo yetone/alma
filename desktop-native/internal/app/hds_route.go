@@ -159,11 +159,14 @@ func hdsPi(fills []string) *ui.SVG {
 	return svgLit(s + `</svg>`)
 }
 
+// ZCode's mark: a Z in a soft tile, one ink like the other single-colour marks.
+var hdsZCodeSVG = svgLit(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="5" fill="currentColor" opacity="0.18"/><path fill="currentColor" d="M7 6.5h10v2.6l-6.1 6H17v2.4H7v-2.6l6.1-6H7z"/></svg>`)
+
 // hdsHasAgentMark reports whether agent has a dedicated mark rendered by
 // hdsAgentMark / hdsAgentMarkSized.
 func hdsHasAgentMark(agent string) bool {
 	switch agent {
-	case "claude", "codex", "pi", "omp", "amp", "opencode", "grok", "hermes", "devin", "agy", "codebuddy", "dim":
+	case "claude", "codex", "pi", "omp", "amp", "opencode", "grok", "hermes", "zcode", "devin", "agy", "codebuddy", "dim":
 		return true
 	}
 	return false
@@ -257,6 +260,12 @@ func hdsAgentMarkSized(c *ui.Context, p *theme.Palette, agent string, box float3
 				ink = grey
 			}
 			ui.Icon(c, hdsHermesSVG).Size(box-unit, box-unit).TextColor(ink)
+		case "zcode":
+			ink := p.Foreground
+			if muted {
+				ink = grey
+			}
+			ui.Icon(c, hdsZCodeSVG).Size(box-unit, box-unit).TextColor(ink)
 		case "devin":
 			if muted {
 				ui.Icon(c, hdsDevinMutedSVG).Size(box-unit, box-unit).TextColor(grey)

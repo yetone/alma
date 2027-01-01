@@ -602,7 +602,7 @@ func followRefusal(thread, follower string) *jsonx.Object {
 // taskAgents are the kinds a herdr tab can start (electron/herdr/installed-agents.ts
 // HERDR_AGENT_KINDS), so `alma herdr new --agent omp` opens what the New Tab
 // menu does (Discord: morosoph).
-var taskAgents = []string{"claude", "codex", "pi", "omp", "amp", "opencode", "devin", "hermes", "agy", "grok", "codebuddy", "dim"}
+var taskAgents = []string{"claude", "codex", "pi", "omp", "amp", "opencode", "devin", "hermes", "agy", "grok", "codebuddy", "dim", "zcode"}
 
 // task is POST /api/herdr/task: a task for a herdr chat.
 func (s *Service) task(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
