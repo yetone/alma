@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -72,6 +74,11 @@ func runOutput(ctx context.Context, file string, args []string, env []string, no
 	defer cancel()
 	cmd := exec.CommandContext(ctx, file, args...)
 	cmd.Env = env
+	if runtime.GOOS == "windows" {
+		// Core and its consoles outlive Alma. Inheriting Scoop's current
+		// directory would keep Windows from unlinking it during an update.
+		cmd.Dir, _ = os.UserHomeDir()
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

@@ -28,7 +28,8 @@ func TestStartCoreMirrorsNode(t *testing.T) {
 		// repairLostSession's 'restart' is Node's alone (a woken Node
 		// without ALMA_HERDR_AUTOSTART=0 runs it); the boot start is 'start'.
 		"private async startWith(bin: string, verb: 'start' | 'restart' = 'start'): Promise<void> {",
-		"await this.run(bin, ['server', verb], { timeout: 30_000, env: this.env });",
+		"await this.run(bin, ['server', verb], { timeout: 30_000, env: this.env, cwd: this.home });",
+		"cwd: opts.cwd,",
 		"const shell = this.env.SHELL && path.isAbsolute(this.env.SHELL) ? this.env.SHELL : '/bin/zsh';",
 		"const quoted = `'${bin.replace(/'/g, `'\\\\''`)}'`;",
 		"await this.run(shell, ['-ilc', `exec ${quoted} server ${verb}`], { timeout: 30_000, env: this.env, noTerminal: true });",
@@ -75,8 +76,9 @@ func TestStartCore(t *testing.T) {
 		return startCall{sh, []string{"-ilc", `exec '/Users/o'\''neil/.local/bin/herdr-core' server start`}, true}
 	}
 
+	shell := filepath.Join(t.TempDir(), "bash") // absolute on Windows test hosts too
 	calls, run := record(nil)
-	if err := StartCore(ctx, bin, []string{"SHELL=/bin/bash"}, "darwin", run); err != nil || !reflect.DeepEqual(*calls, []startCall{viaShell("/bin/bash")}) {
+	if err := StartCore(ctx, bin, []string{"SHELL=" + shell}, "darwin", run); err != nil || !reflect.DeepEqual(*calls, []startCall{viaShell(shell)}) {
 		t.Fatalf("login shell: %v %+v", err, *calls)
 	}
 	calls, run = record(nil)
@@ -106,6 +108,22 @@ func TestStartCore(t *testing.T) {
 		if got := readableError(in); got != want {
 			t.Errorf("readableError(%q) = %q", in, got)
 		}
+	}
+}
+
+func TestWindowsCoreWorkingDirectory(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows only")
+	}
+	home := t.TempDir()
+	t.Setenv("USERPROFILE", home)
+	if err := os.Mkdir(filepath.Join(home, "home-marker"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	// A daemon inheriting Alma's working directory can lock Scoop's current link.
+	args := []string{"/d", "/c", "if", "not", "exist", "home-marker", "exit", "/b", "1"}
+	if err := runCommand(context.Background(), "cmd.exe", args, nil, false); err != nil {
+		t.Fatalf("expected core to start in the user profile: %v", err)
 	}
 }
 

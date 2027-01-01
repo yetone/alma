@@ -153,7 +153,7 @@ describe('Herdr Core setup', () => {
         const s = new HerdrCoreSetup({ platform: 'win32', arch: 'x64', home: 'C:\\Users\\u', env: { LOCALAPPDATA: local }, exists: f => files.has(f), run, installer });
         expect(await s.install()).toBe(true);
         expect(installer.mock.calls[0][0]).toMatchObject({ script: INSTALL_PS1, shell: 'ps1' });
-        expect(run.mock.calls[0]).toEqual([exe, ['server', 'start'], expect.anything()]);
+        expect(run.mock.calls[0]).toEqual([exe, ['server', 'start'], expect.objectContaining({ cwd: 'C:\\Users\\u' })]);
     });
 
     it('runs one install at a time', async () => {

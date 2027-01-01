@@ -58,7 +58,7 @@ const START_GRACE_MS = 15_000;
 export type Run = (
     file: string,
     args: string[],
-    opts: { timeout: number; env?: NodeJS.ProcessEnv; noTerminal?: boolean }
+    opts: { timeout: number; env?: NodeJS.ProcessEnv; cwd?: string; noTerminal?: boolean }
 ) => Promise<{ stdout: string; stderr: string }>;
 
 export interface CoreSetupOptions {
@@ -100,6 +100,7 @@ const defaultRun: Run = (file, args, opts) =>
             {
                 timeout: opts.timeout,
                 env: opts.env,
+                cwd: opts.cwd,
                 maxBuffer: 4 * 1024 * 1024,
                 windowsHide: true,
                 // A stopped process ignores SIGTERM until it is continued; SIGKILL ends it.
@@ -418,7 +419,8 @@ export class HerdrCoreSetup {
      */
     private async startWith(bin: string, verb: 'start' | 'restart' = 'start'): Promise<void> {
         if (this.platform === 'win32') {
-            await this.run(bin, ['server', verb], { timeout: 30_000, env: this.env });
+            // Core outlives Alma and would keep Scoop's install directory locked.
+            await this.run(bin, ['server', verb], { timeout: 30_000, env: this.env, cwd: this.home });
             return;
         }
         const shell = this.env.SHELL && path.isAbsolute(this.env.SHELL) ? this.env.SHELL : '/bin/zsh';
