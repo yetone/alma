@@ -15,6 +15,11 @@
 {"type":"system","subtype":"informational","uuid":"i3","level":"info","content":"Something routine","isMeta":false}
 {"type":"system","subtype":"informational","uuid":"i4","level":"error","content":"\u001b[31m  failed  \u001b[0m","isMeta":false,"timestamp":"2026-10-30T09:01:00.000Z"}
 {"type":"system","subtype":"informational","uuid":"i5","level":"error","content":"side","isMeta":false,"isSidechain":true}
+{"type":"system","subtype":"informational","uuid":"i6","level":"notice","content":"dividers: 12:34 · 12k tokens · cache 95% · 42 tok/s","isMeta":false,"timestamp":"2026-10-30T09:02:00.000Z"}
+{"type":"system","subtype":"informational","uuid":"i7","level":"notice","content":"\u001b[2m  dividers: ok  \u001b[0m","isMeta":false}
+{"type":"system","subtype":"informational","uuid":"i8","level":"notice","content":"  \u001b[0m  ","isMeta":false}
+{"type":"system","subtype":"informational","uuid":"i9","level":"notice","content":"meta notice","isMeta":true}
+{"type":"system","subtype":"informational","uuid":"i10","level":"notice","content":"side notice","isMeta":false,"isSidechain":true}
 {"type":"user","uuid":"u2","message":{"role":"user","content":"<command-name>/cost</command-name>\n<command-args></command-args>"}}
 {"type":"user","uuid":"u3","message":{"role":"user","content":"<local-command-stdout>Total cost: $0.12</local-command-stdout>"}}
 {"type":"system","subtype":"turn_duration","uuid":"d1","durationMs":1000}

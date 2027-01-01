@@ -781,10 +781,11 @@ export class HerdrTranscript {
             // What Claude Code says about the input itself, such as "Unknown
             // command: /chat-sse" for a message that starts with a slash. The
             // input is not recorded at all then; without this the message just
-            // vanished from the chat (Discord: oreoft).
+            // vanished from the chat (Discord: oreoft). Hooks and plugins (such
+            // as turn.complete dividers) emit the same subtype with level "notice".
             if (info && e?.type === 'system' && e.subtype === 'informational' && !e.isSidechain && !e.isMeta) {
                 const text = typeof e.content === 'string' ? e.content.replace(RE_ANSI, '').trim() : '';
-                if (text && (e.level === 'warning' || e.level === 'error')) {
+                if (text && (e.level === 'warning' || e.level === 'error' || e.level === 'notice')) {
                     out.push({ id: e.uuid ?? '', kind: 'notice', time: e.timestamp || undefined, text: truncate(text, 2000) });
                 }
                 continue;
