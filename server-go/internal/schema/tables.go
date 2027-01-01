@@ -1275,6 +1275,7 @@ func (m *migrator) createTables() {
                 description TEXT NOT NULL DEFAULT '',
                 mode TEXT NOT NULL DEFAULT 'lead',
                 lead_bot_id TEXT REFERENCES bots(id) ON DELETE SET NULL,
+                summarizer_bot_id TEXT REFERENCES bots(id) ON DELETE SET NULL,
                 max_consecutive_turns INTEGER NOT NULL DEFAULT 8,
                 budget_usd REAL,
                 spent_usd REAL NOT NULL DEFAULT 0,
@@ -1749,6 +1750,11 @@ func (m *migrator) createTables() {
 	// Migration: the order the user arranged the bots in (null = never arranged)
 	m.try(func() {
 		m.must(`ALTER TABLE bots ADD COLUMN sort_order INTEGER`)
+	})
+	// column already exists
+	// Migration: the member a room writes its closing summary through
+	m.try(func() {
+		m.must(`ALTER TABLE bot_rooms ADD COLUMN summarizer_bot_id TEXT REFERENCES bots(id) ON DELETE SET NULL`)
 	})
 	// column already exists
 }

@@ -838,13 +838,14 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 	reg.Handle("POST", "/api/rooms", Group, true, func(w http.ResponseWriter, r *http.Request, body []byte, _ bool) error {
 		m := parseMap(body)
 		in := CreateRoomInput{
-			Title:          strField(m, "title"),
-			Description:    strField(m, "description"),
-			Mode:           strField(m, "mode"),
-			MemberBotIDs:   strSliceField(m, "memberBotIds"),
-			LeadBotID:      strField(m, "leadBotId"),
-			ReviewerBotIDs: strSliceField(m, "reviewerBotIds"),
-			WorkspaceID:    strField(m, "workspaceId"),
+			Title:           strField(m, "title"),
+			Description:     strField(m, "description"),
+			Mode:            strField(m, "mode"),
+			MemberBotIDs:    strSliceField(m, "memberBotIds"),
+			LeadBotID:       strField(m, "leadBotId"),
+			SummarizerBotID: strField(m, "summarizerBotId"),
+			ReviewerBotIDs:  strSliceField(m, "reviewerBotIds"),
+			WorkspaceID:     strField(m, "workspaceId"),
 		}
 		if len(in.MemberBotIDs) == 0 {
 			in.MemberBotIDs = strSliceField(m, "memberIds")
@@ -1195,6 +1196,13 @@ func parseUpdateRoom(m map[string]any) UpdateRoomInput {
 			in.ClearLead = true
 		} else if s, ok := raw.(string); ok {
 			in.LeadBotID = &s
+		}
+	}
+	if raw, exists := m["summarizerBotId"]; exists {
+		if raw == nil {
+			in.ClearSummarizer = true
+		} else if s, ok := raw.(string); ok {
+			in.SummarizerBotID = &s
 		}
 	}
 	if v, ok := m["maxConsecutiveTurns"].(float64); ok {

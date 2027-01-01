@@ -217,7 +217,7 @@ table|bot_goal_tasks|bot_goal_tasks|CREATE TABLE bot_goal_tasks ( id TEXT PRIMAR
 table|bot_goals|bot_goals|CREATE TABLE bot_goals ( id TEXT PRIMARY KEY, room_thread_id TEXT NOT NULL REFERENCES bot_rooms(thread_id) ON DELETE CASCADE, title TEXT NOT NULL, objective TEXT NOT NULL, acceptance_criteria TEXT NOT NULL DEFAULT '[]', decisions TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'planning', lead_bot_id TEXT, approval_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
 table|bot_group_memberships|bot_group_memberships|CREATE TABLE bot_group_memberships ( id TEXT PRIMARY KEY, bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE, target_kind TEXT NOT NULL, platform TEXT NOT NULL, target_id TEXT NOT NULL, target_name TEXT, mode TEXT NOT NULL DEFAULT 'on_mention', enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (bot_id, target_kind, platform, target_id) )
 table|bot_room_members|bot_room_members|CREATE TABLE bot_room_members ( room_thread_id TEXT NOT NULL REFERENCES bot_rooms(thread_id) ON DELETE CASCADE, bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE, role TEXT NOT NULL DEFAULT 'member', joined_at TEXT NOT NULL, PRIMARY KEY (room_thread_id, bot_id) )
-table|bot_rooms|bot_rooms|CREATE TABLE bot_rooms ( thread_id TEXT PRIMARY KEY REFERENCES chat_threads(id) ON DELETE CASCADE, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', mode TEXT NOT NULL DEFAULT 'lead', lead_bot_id TEXT REFERENCES bots(id) ON DELETE SET NULL, max_consecutive_turns INTEGER NOT NULL DEFAULT 8, budget_usd REAL, spent_usd REAL NOT NULL DEFAULT 0, paused INTEGER NOT NULL DEFAULT 0, pause_reason TEXT, active_goal_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|bot_rooms|bot_rooms|CREATE TABLE bot_rooms ( thread_id TEXT PRIMARY KEY REFERENCES chat_threads(id) ON DELETE CASCADE, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', mode TEXT NOT NULL DEFAULT 'lead', lead_bot_id TEXT REFERENCES bots(id) ON DELETE SET NULL, summarizer_bot_id TEXT REFERENCES bots(id) ON DELETE SET NULL, max_consecutive_turns INTEGER NOT NULL DEFAULT 8, budget_usd REAL, spent_usd REAL NOT NULL DEFAULT 0, paused INTEGER NOT NULL DEFAULT 0, pause_reason TEXT, active_goal_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
 table|bots|bots|CREATE TABLE bots ( id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, avatar TEXT, color TEXT NOT NULL DEFAULT '#6366f1', description TEXT NOT NULL DEFAULT '', is_default INTEGER NOT NULL DEFAULT 0, soul_path TEXT NOT NULL, dm_thread_id TEXT, model TEXT, reasoning_effort TEXT, workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL, skill_ids TEXT, permissions TEXT, daily_budget_usd REAL, proactive INTEGER NOT NULL DEFAULT 0, routing TEXT, channel_config TEXT, enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL , sort_order INTEGER)
 table|channel_mappings|channel_mappings|CREATE TABLE channel_mappings ( id TEXT PRIMARY KEY, platform TEXT NOT NULL, external_chat_id TEXT NOT NULL, external_user_id TEXT NOT NULL, thread_id TEXT NOT NULL REFERENCES chat_threads(id) ON DELETE CASCADE, is_active INTEGER DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL , attached INTEGER NOT NULL DEFAULT 0)
 table|chat_messages|chat_messages|CREATE TABLE chat_messages ( id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, parent_id TEXT, slot_id TEXT, depth INTEGER NOT NULL DEFAULT 0, message TEXT NOT NULL, timestamp TEXT NOT NULL, metadata TEXT DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, parent_tool_call_id TEXT, FOREIGN KEY (thread_id) REFERENCES chat_threads(id) ON DELETE CASCADE )
@@ -541,14 +541,15 @@ table_info bot_rooms
   2 description TEXT notnull=1 dflt='' pk=0
   3 mode TEXT notnull=1 dflt='lead' pk=0
   4 lead_bot_id TEXT notnull=0 dflt=NULL pk=0
-  5 max_consecutive_turns INTEGER notnull=1 dflt=8 pk=0
-  6 budget_usd REAL notnull=0 dflt=NULL pk=0
-  7 spent_usd REAL notnull=1 dflt=0 pk=0
-  8 paused INTEGER notnull=1 dflt=0 pk=0
-  9 pause_reason TEXT notnull=0 dflt=NULL pk=0
-  10 active_goal_id TEXT notnull=0 dflt=NULL pk=0
-  11 created_at TEXT notnull=1 dflt=NULL pk=0
-  12 updated_at TEXT notnull=1 dflt=NULL pk=0
+  5 summarizer_bot_id TEXT notnull=0 dflt=NULL pk=0
+  6 max_consecutive_turns INTEGER notnull=1 dflt=8 pk=0
+  7 budget_usd REAL notnull=0 dflt=NULL pk=0
+  8 spent_usd REAL notnull=1 dflt=0 pk=0
+  9 paused INTEGER notnull=1 dflt=0 pk=0
+  10 pause_reason TEXT notnull=0 dflt=NULL pk=0
+  11 active_goal_id TEXT notnull=0 dflt=NULL pk=0
+  12 created_at TEXT notnull=1 dflt=NULL pk=0
+  13 updated_at TEXT notnull=1 dflt=NULL pk=0
 table_info bots
   0 id TEXT notnull=0 dflt=NULL pk=1
   1 slug TEXT notnull=1 dflt=NULL pk=0

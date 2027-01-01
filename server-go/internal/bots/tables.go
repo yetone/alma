@@ -42,6 +42,7 @@ func EnsureTables(ctx context.Context, db *sql.DB) error {
 			description TEXT NOT NULL DEFAULT '',
 			mode TEXT NOT NULL DEFAULT 'lead',
 			lead_bot_id TEXT REFERENCES bots(id) ON DELETE SET NULL,
+			summarizer_bot_id TEXT REFERENCES bots(id) ON DELETE SET NULL,
 			max_consecutive_turns INTEGER NOT NULL DEFAULT 8,
 			budget_usd REAL,
 			spent_usd REAL NOT NULL DEFAULT 0,
@@ -121,6 +122,16 @@ func EnsureTables(ctx context.Context, db *sql.DB) error {
 	}
 	if has == 0 {
 		if _, err := db.ExecContext(ctx, `ALTER TABLE bots ADD COLUMN sort_order INTEGER`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			return err
+		}
+	}
+	// The member a room writes its "收口本轮" closing summary through. Rooms
+	// made before this column existed read back with none.
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('bot_rooms') WHERE name = 'summarizer_bot_id'`).Scan(&has); err != nil {
+		return err
+	}
+	if has == 0 {
+		if _, err := db.ExecContext(ctx, `ALTER TABLE bot_rooms ADD COLUMN summarizer_bot_id TEXT REFERENCES bots(id) ON DELETE SET NULL`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			return err
 		}
 	}

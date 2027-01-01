@@ -49,6 +49,7 @@ type BotRoomSummary struct {
 	Description         string              `json:"description"`
 	Mode                string              `json:"mode"` // group (old rooms: manual | lead | roundtable)
 	LeadBotID           *string             `json:"leadBotId,omitempty"`
+	SummarizerBotID     *string             `json:"summarizerBotId,omitempty"`
 	MaxConsecutiveTurns int                 `json:"maxConsecutiveTurns"`
 	BudgetUsd           *float64            `json:"budgetUsd,omitempty"`
 	SpentUsd            float64             `json:"spentUsd"`
@@ -69,6 +70,7 @@ type CreateRoomInput struct {
 	Mode                string   `json:"mode,omitempty"`
 	MemberBotIDs        []string `json:"memberBotIds,omitempty"`
 	LeadBotID           string   `json:"leadBotId,omitempty"`
+	SummarizerBotID     string   `json:"summarizerBotId,omitempty"`
 	ReviewerBotIDs      []string `json:"reviewerBotIds,omitempty"`
 	MaxConsecutiveTurns int      `json:"maxConsecutiveTurns,omitempty"`
 	BudgetUsd           *float64 `json:"budgetUsd,omitempty"`
@@ -82,6 +84,8 @@ type UpdateRoomInput struct {
 	Mode                *string
 	LeadBotID           *string
 	ClearLead           bool
+	SummarizerBotID     *string
+	ClearSummarizer     bool
 	MaxConsecutiveTurns *int
 	BudgetUsd           *float64
 	ClearBudget         bool
@@ -328,14 +332,14 @@ func (o *Orchestrator) GetRoom(ctx context.Context, threadID string) (*BotRoomSu
 		return nil, err
 	}
 	var r BotRoomSummary
-	var leadID, pauseReason, activeGoal sql.NullString
+	var leadID, summarizerID, pauseReason, activeGoal sql.NullString
 	var budget sql.NullFloat64
 	var paused int
 	err = db.QueryRowContext(ctx, `
-		SELECT thread_id, title, description, mode, lead_bot_id, max_consecutive_turns,
+		SELECT thread_id, title, description, mode, lead_bot_id, summarizer_bot_id, max_consecutive_turns,
 		       budget_usd, spent_usd, paused, pause_reason, active_goal_id, created_at, updated_at
 		FROM bot_rooms WHERE thread_id = ? LIMIT 1`, threadID).Scan(
-		&r.ThreadID, &r.Title, &r.Description, &r.Mode, &leadID, &r.MaxConsecutiveTurns,
+		&r.ThreadID, &r.Title, &r.Description, &r.Mode, &leadID, &summarizerID, &r.MaxConsecutiveTurns,
 		&budget, &r.SpentUsd, &paused, &pauseReason, &activeGoal, &r.CreatedAt, &r.UpdatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -351,6 +355,10 @@ func (o *Orchestrator) GetRoom(ctx context.Context, threadID string) (*BotRoomSu
 	if leadID.Valid && leadID.String != "" {
 		v := leadID.String
 		r.LeadBotID = &v
+	}
+	if summarizerID.Valid && summarizerID.String != "" {
+		v := summarizerID.String
+		r.SummarizerBotID = &v
 	}
 	if budget.Valid && !math.IsNaN(budget.Float64) {
 		v := budget.Float64
@@ -510,7 +518,7 @@ func (o *Orchestrator) CreateRoom(ctx context.Context, in CreateRoomInput) (*Bot
 		return nil, err
 	}
 
-	if err := insertRoom(ctx, db, threadID, title, desc, mode, maxTurns, budgetVal, resolved, reviewers); err != nil {
+	if err := insertRoom(ctx, db, threadID, title, desc, mode, in.SummarizerBotID, maxTurns, budgetVal, resolved, reviewers); err != nil {
 		// Without its room the thread would stay in the list as an empty chat.
 		if derr := host.DeleteThread(context.WithoutCancel(ctx), threadID); derr != nil {
 			log.Printf("[Room] %s: thread of a room that was not created stays: %v", threadID, derr)
@@ -522,19 +530,23 @@ func (o *Orchestrator) CreateRoom(ctx context.Context, in CreateRoomInput) (*Bot
 }
 
 // insertRoom stores a room with all of its members, or nothing.
-func insertRoom(ctx context.Context, db *sql.DB, threadID, title, desc, mode string, maxTurns int, budget any, members []BotProfile, reviewers map[string]bool) error {
+func insertRoom(ctx context.Context, db *sql.DB, threadID, title, desc, mode, summarizerBotID string, maxTurns int, budget any, members []BotProfile, reviewers map[string]bool) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	now := nowISO()
+	var summarizer any
+	if s := strings.TrimSpace(summarizerBotID); s != "" {
+		summarizer = s
+	}
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO bot_rooms (
-			thread_id, title, description, mode, lead_bot_id, max_consecutive_turns,
+			thread_id, title, description, mode, lead_bot_id, summarizer_bot_id, max_consecutive_turns,
 			budget_usd, spent_usd, paused, pause_reason, active_goal_id, created_at, updated_at
-		) VALUES (?, ?, ?, ?, NULL, ?, ?, 0, 0, NULL, NULL, ?, ?)`,
-		threadID, title, desc, mode, maxTurns, budget, now, now,
+		) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, 0, 0, NULL, NULL, ?, ?)`,
+		threadID, title, desc, mode, summarizer, maxTurns, budget, now, now,
 	); err != nil {
 		return err
 	}
@@ -608,6 +620,26 @@ func (o *Orchestrator) UpdateRoom(ctx context.Context, threadID string, in Updat
 			}
 		}
 	}
+	// The 收口本轮 summarizer is separate from the lead: a group chat has no
+	// lead and must still be able to keep one.
+	summarizerID := existing.SummarizerBotID
+	if in.ClearSummarizer {
+		summarizerID = nil
+	} else if in.SummarizerBotID != nil {
+		if *in.SummarizerBotID == "" {
+			summarizerID = nil
+		} else {
+			sb, err := o.Registry.GetBot(ctx, *in.SummarizerBotID)
+			if err != nil {
+				return nil, err
+			}
+			if sb == nil {
+				return nil, berr(404, fmt.Sprintf("Unknown summarizer bot: %s", *in.SummarizerBotID))
+			}
+			v := sb.ID
+			summarizerID = &v
+		}
+	}
 	maxTurns := existing.MaxConsecutiveTurns
 	if in.MaxConsecutiveTurns != nil {
 		maxTurns = clampTurnCap(*in.MaxConsecutiveTurns, existing.MaxConsecutiveTurns)
@@ -644,10 +676,10 @@ func (o *Orchestrator) UpdateRoom(ctx context.Context, threadID string, in Updat
 	now := nowISO()
 	_, err = db.ExecContext(ctx, `
 		UPDATE bot_rooms SET
-			title = ?, description = ?, mode = ?, lead_bot_id = ?,
+			title = ?, description = ?, mode = ?, lead_bot_id = ?, summarizer_bot_id = ?,
 			max_consecutive_turns = ?, budget_usd = ?, paused = ?, pause_reason = ?, updated_at = ?
 		WHERE thread_id = ?`,
-		title, desc, mode, nullStrPtr(leadID), maxTurns, budgetVal, boolInt(paused), nullStrPtr(pauseReason), now, threadID,
+		title, desc, mode, nullStrPtr(leadID), nullStrPtr(summarizerID), maxTurns, budgetVal, boolInt(paused), nullStrPtr(pauseReason), now, threadID,
 	)
 	if err != nil {
 		return nil, err

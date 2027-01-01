@@ -1844,6 +1844,7 @@ export class DatabaseService {
                 description TEXT NOT NULL DEFAULT '',
                 mode TEXT NOT NULL DEFAULT 'lead',
                 lead_bot_id TEXT REFERENCES bots(id) ON DELETE SET NULL,
+                summarizer_bot_id TEXT REFERENCES bots(id) ON DELETE SET NULL,
                 max_consecutive_turns INTEGER NOT NULL DEFAULT 8,
                 budget_usd REAL,
                 spent_usd REAL NOT NULL DEFAULT 0,
@@ -2345,6 +2346,10 @@ export class DatabaseService {
         // Migration: the order the user arranged the bots in (null = never arranged)
         try {
             this.sqlite.exec('ALTER TABLE bots ADD COLUMN sort_order INTEGER');
+        } catch {} // column already exists
+        // Migration: the member a room writes its closing summary through (null = not set).
+        try {
+            this.sqlite.exec('ALTER TABLE bot_rooms ADD COLUMN summarizer_bot_id TEXT REFERENCES bots(id) ON DELETE SET NULL');
         } catch {} // column already exists
     }
 

@@ -1675,6 +1675,7 @@ export const botRooms = sqliteTable('bot_rooms', {
     description: text('description').notNull().default(''),
     mode: text('mode').$type<BotRoomMode>().notNull().default('lead'),
     leadBotId: text('lead_bot_id').references(() => bots.id, { onDelete: 'set null' }),
+    summarizerBotId: text('summarizer_bot_id').references(() => bots.id, { onDelete: 'set null' }),
     maxConsecutiveTurns: integer('max_consecutive_turns').notNull().default(8),
     budgetUsd: text('budget_usd'),
     spentUsd: text('spent_usd').notNull().default('0'),
