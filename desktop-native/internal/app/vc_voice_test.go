@@ -307,3 +307,31 @@ func TestVcOpenM4A(t *testing.T) {
 		t.Fatalf("duration %v, want about 1s", d)
 	}
 }
+
+func TestVcLoadErrors(t *testing.T) {
+	old := vcFetch
+	defer func() { vcFetch = old }()
+
+	fetchErr := os.ErrNotExist
+	vcFetch = func(*App, context.Context, api.Voice) (string, error) {
+		return "", fetchErr
+	}
+	if pl, decodeErr, err := vcLoad(nil, context.Background(), api.Voice{URL: "/api/gallery/cache/missing.wav"}); pl != nil || decodeErr || err != fetchErr {
+		t.Fatalf("fetch error: pl=%v decodeErr=%v err=%v, want nil/false/%v", pl, decodeErr, err, fetchErr)
+	}
+
+	bad := filepath.Join(t.TempDir(), "bad.wav")
+	if err := os.WriteFile(bad, []byte("not audio"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	vcFetch = func(*App, context.Context, api.Voice) (string, error) {
+		return bad, nil
+	}
+	if pl, decodeErr, err := vcLoad(nil, context.Background(), api.Voice{URL: "/api/gallery/cache/bad.wav"}); pl != nil || !decodeErr || err == nil {
+		t.Fatalf("decode error: pl=%v decodeErr=%v err=%v, want nil/true/non-nil", pl, decodeErr, err)
+	}
+	if _, err := os.Stat(bad); !os.IsNotExist(err) {
+		t.Fatalf("bad downloaded file was not removed: %v", err)
+	}
+}
+

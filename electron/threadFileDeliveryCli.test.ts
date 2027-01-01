@@ -107,8 +107,27 @@ describe('actual CLI GUI document delivery routing', () => {
             body: { filePath: filename, caption: 'test return', messageId: 'live', toolCallId: 'tool' },
         });
     });
-    it('still refuses audio player delivery in a GUI thread', async () => {
-        await expect(cli('audio')).rejects.toMatchObject({ code: 1 });
+    it.each(['audio', 'music'])('sends %s to a GUI thread as a voice capsule (GitHub: alma-releases#1116)', async type => {
+        const { stdout } = await cli(type);
+        expect(stdout).toContain(`Sent ${type} to thread gui-thread`);
+        expect(requests.at(-1)).toEqual({
+            url: '/api/threads/gui-thread/send-voice',
+            body: { filePath: filename, caption: 'test return', messageId: 'live', toolCallId: 'tool' },
+        });
+    });
+    it('routes explicit --thread audio without live turn ownership', async () => {
+        await cli('audio', ['--thread', 'other-gui'], { ALMA_CHAT_ID: 'external-chat' });
+        expect(requests.at(-1)).toEqual({
+            url: '/api/threads/other-gui/send-voice',
+            body: { filePath: filename, caption: 'test return' },
+        });
+    });
+    it('retains explicit channel routing for audio', async () => {
+        await cli('audio', ['--chat', 'external-chat']);
+        expect(requests.at(-1)).toEqual({
+            url: '/api/chat/external-chat/send-audio',
+            body: { filePath: filename, caption: 'test return' },
+        });
     });
     it('sends voice to a GUI thread as a voice capsule', async () => {
         const { stdout } = await cli('voice');

@@ -13818,9 +13818,12 @@ Without --squad: the squad of the project this folder is in.`;
             process.exit(1);
         }
         // In an Alma chat a video goes in as the photo route takes it: a
-        // player in the message (Discord: NIZIX).
+        // player in the message (Discord: NIZIX). Audio goes in as a voice
+        // capsule so it plays inline instead of refusing or dropping into an
+        // empty parts array (GitHub: alma-releases#1116).
         const threadVideo = targetMode === 'thread' && endpoint === 'send-video';
-        if (targetMode === 'thread' && !threadVideo && endpoint !== 'send-photo' && endpoint !== 'send-document' && endpoint !== 'send-voice') {
+        const threadAudio = targetMode === 'thread' && endpoint === 'send-audio';
+        if (targetMode === 'thread' && !threadVideo && !threadAudio && endpoint !== 'send-photo' && endpoint !== 'send-document' && endpoint !== 'send-voice') {
             console.error(
                 `❌ \`${subcmd}\` is not supported for GUI thread delivery yet. Use \`alma send file\` to deliver the original file, or target an external chat with --chat <chatId>.`
             );
@@ -13840,10 +13843,11 @@ Without --squad: the squad of the project this folder is in.`;
         };
         try {
             const targetId = targetMode === 'chat' ? chatId : threadId;
-            const targetEndpoint = targetMode === 'chat' ? `/api/chat/${encodeURIComponent(chatId)}/${endpoint}` : `/api/threads/${threadId}/${threadVideo ? 'send-photo' : endpoint}`;
+            const threadEndpoint = threadVideo ? 'send-photo' : threadAudio ? 'send-voice' : endpoint;
+            const targetEndpoint = targetMode === 'chat' ? `/api/chat/${encodeURIComponent(chatId)}/${endpoint}` : `/api/threads/${threadId}/${threadEndpoint}`;
             const body = voiceText
                 ? { text: voiceText }
-                : { filePath: ((endpoint === 'send-voice' || endpoint === 'send-document' || threadVideo) && targetMode === 'thread') || (targetMode === 'chat' && chatId.startsWith('plugin:')) ? _path.resolve(actualFilePath) : actualFilePath, caption: actualCaption };
+                : { filePath: ((endpoint === 'send-voice' || endpoint === 'send-document' || threadVideo || threadAudio) && targetMode === 'thread') || (targetMode === 'chat' && chatId.startsWith('plugin:')) ? _path.resolve(actualFilePath) : actualFilePath, caption: actualCaption };
             // For GUI threads: if this command runs inside a live assistant turn,
             // hand the server the in-flight message + tool call so the photo is
             // spliced inline into THAT message (right after this bash call) rather

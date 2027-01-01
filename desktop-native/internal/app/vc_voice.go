@@ -184,15 +184,7 @@ func (a *App) vcStart(id string, v api.Voice, at float64) {
 		ctx = context.Background()
 	}
 	go func() {
-		path, err := vcFetch(a, ctx, v)
-		var pl *audio.Player
-		decodeErr := false
-		if err == nil {
-			if pl, err = vcOpen(path); err != nil {
-				decodeErr = true
-				os.Remove(path) // a bad download is fetched again next time
-			}
-		}
+		pl, decodeErr, err := vcLoad(a, ctx, v)
 		s.mu.Lock()
 		if s.gen != gen {
 			s.mu.Unlock()
