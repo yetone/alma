@@ -2401,7 +2401,7 @@ func New(cfg Config) *Server {
 		oauthMgr := &mcpoauth.Manager{DB: s.DB, HTTP: providers.GlobalClient(s.DB), Port: cfg.PublicPort,
 			NodeIdle: func() bool { return s.idleFor("OAUTH_CALLBACK") }} // G463
 		oauthRows := mcpOAuthRows{node: nodebridge.MCPOAuth{C: s.Bridge}, db: s.DB, now: time.Now, mgr: oauthMgr} // G58, G163
-		s.MCP = &mcpclient.Manager{HTTP: providers.GlobalClient(s.DB), OAuth: oauthRows, Poppy: s.Poppy, Publish: s.Bridge.MCPState, Emit: s.mcpEvent, Plugins: func(servers *jsonx.Object) *jsonx.Object {
+		s.MCP = &mcpclient.Manager{HTTP: providers.GlobalClient(s.DB), OAuth: oauthRows, Poppy: s.Poppy, Publish: s.Bridge.MCPState, Emit: s.mcpEvent, Questions: s.Questions, Plugins: func(servers *jsonx.Object) *jsonx.Object {
 			home, _ := os.UserHomeDir()
 			return agentplugins.Merge(servers, home)
 		}}
