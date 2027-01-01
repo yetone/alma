@@ -43,6 +43,15 @@ func TestG46PluginsSocketIdle(t *testing.T) {
 	}
 	nodes("/ws/pluginsx")
 
+	tab, _, err := websocket.Dial(ctx, url+"/ws/plugins?statusBarOnly=1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.CloseNow()
+	if _, b, err := tab.Read(ctx); err != nil || string(b) != `{"type":"plugin_statusbar_update","data":{"items":[]}}` {
+		t.Fatalf("browser status bar %q %v", b, err)
+	}
+
 	c, _, err := websocket.Dial(ctx, url+"/ws/plugins?x=1", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -58,6 +67,9 @@ func TestG46PluginsSocketIdle(t *testing.T) {
 		t.Fatal(err)
 	}
 	close(ready)
+	if _, _, err := tab.Read(ctx); websocket.CloseStatus(err) != websocket.StatusServiceRestart {
+		t.Fatalf("browser got another frame before handover: %v", err)
+	}
 	if _, _, err := c.Read(ctx); websocket.CloseStatus(err) != websocket.StatusServiceRestart {
 		t.Fatalf("handover: %v", err)
 	}

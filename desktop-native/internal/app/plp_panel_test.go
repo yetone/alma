@@ -317,6 +317,75 @@ func TestPlpToolbarButton(t *testing.T) {
 	}
 }
 
+func TestPlpBrowserStatusBarSocket(t *testing.T) {
+	var host api.BrPlHost
+	if err := json.Unmarshal([]byte(`{"version":2,"socket":"/ws/plugins","statusBar":{"items":[]}}`), &host); err != nil {
+		t.Fatal(err)
+	}
+	if host.SocketPath(true) != "" || host.SocketPath(false) != "/ws/plugins" {
+		t.Fatal("a browser must not use the desktop socket on an older server")
+	}
+	if err := json.Unmarshal([]byte(`{"statusBar":{"socket":"/ws/plugins?statusBarOnly=1"}}`), &host); err != nil {
+		t.Fatal(err)
+	}
+	if host.SocketPath(true) != "/ws/plugins?statusBarOnly=1" || host.SocketPath(false) != "/ws/plugins" {
+		t.Fatal("expected separate browser and desktop sockets")
+	}
+}
+
+func TestPlpBrowserStatusBarReconnect(t *testing.T) {
+	a, _ := dockAnimApp(t)
+	ch := &brPlChannel{statusOnly: true}
+	st := a.w8()
+	st.actCur, st.actIDs = "t1", []string{"t1"}
+	a.brPlConnected(ch)
+	if st.actCur != "t1" {
+		t.Fatal("the initial connection triggered a second activation")
+	}
+	a.brPlConnected(ch)
+	if st.actCur != "" || len(st.actIDs) != 0 {
+		t.Fatal("a reconnect must reactivate the open threads")
+	}
+	t.Cleanup(func() { qwPlSetStatusBar(nil) })
+	a.brPlHandle(a.ctx, ch, plpEvent("plugin_statusbar_update", map[string]any{"items": []map[string]any{
+		{"id": "p:button", "kind": "button", "visible": true, "command": "p:open"},
+		{"id": "p:speed", "text": "161.7 tok/s", "visible": true, "command": "p:stats", "color": "#abc"},
+	}}))
+	if len(qwPlItems) != 1 || qwPlItems[0].Command != "" || qwPlItems[0].Color != ui.Hex("#abc") {
+		t.Fatalf("expected read-only status text: %+v", qwPlItems)
+	}
+}
+
+func TestPlpStatusBarTextColor(t *testing.T) {
+	a, tt := dockAnimApp(t)
+	t.Cleanup(func() { qwPlSetStatusBar(nil) })
+	ch := &brPlChannel{shown: map[string]bool{}}
+	item := map[string]any{"id": "p:speed", "pluginId": "p", "text": "161.7 tok/s", "visible": true, "icon": plpTestSVG}
+	show := func() *image.RGBA {
+		a.brPlHandle(a.ctx, ch, plpEvent("plugin_statusbar_update", map[string]any{"items": []any{item}}))
+		plpSettle(tt)
+		return tt.Image()
+	}
+	plain := show()
+	tx, ok := tt.Find("161.7 tok/s")
+	if !ok {
+		t.Fatal("missing status text")
+	}
+	item["color"] = "#00FF41"
+	colored := show()
+	if !rectPixelsDiffer(plain, colored, tx, 1) {
+		t.Fatal("setting the status text color did not change the text")
+	}
+	icon := ui.Rect{X: tx.X - 15, Y: tx.Y, W: 11, H: tx.H}
+	if rectPixelsDiffer(plain, colored, icon, 1) {
+		t.Fatal("the text color changed the icon")
+	}
+	item["color"] = "#zzzzzz"
+	if rectPixelsDiffer(plain, show(), tx, 1) {
+		t.Fatal("invalid color did not restore the theme")
+	}
+}
+
 func plpInk(img *image.RGBA, r ui.Rect) bool {
 	bg := img.RGBAAt(int(r.X)+1, int(r.Y)+1)
 	n := 0

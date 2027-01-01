@@ -103,6 +103,7 @@ Optional fields:
   - `await context.ui.showConfirmDialog(message, { title?, confirmLabel?, cancelLabel? })`
   - `await context.ui.withProgress({ title, cancellable? }, async (progress, token) => ...)`
   - `const item = context.ui.createStatusBarItem({ id, alignment: 'left' | 'right', priority? })` → set `item.text`, `item.tooltip`, `item.command = '<pluginId>.<cmdId>'`, call `item.show()`. The item is drawn **in the chat composer's tools row** (under the message box, beside the context gauge), and clicking it runs `item.command`. `item.icon` takes SVG markup, drawn before the text.
+    - Set `item.color` to `#RGB` or `#RRGGBB` to change the text color at runtime. Set it to `undefined` to restore the theme. The icon keeps its theme color.
   - `context.ui.createToolbarButton({ id, icon, tooltip, onClick?: ({ threadId }) => ..., command?, priority? })` → an icon button in the same row, shown at once in every conversation. `icon` is SVG markup (`currentColor` follows the theme; an emoji or a file path throws). Returns `{ icon, tooltip, show(), hide(), dispose() }`.
   - `context.ui.createPanel({ id, title, icon?, html? })` → the plugin's own page in a tab of the side dock: `{ title, icon, html, show(), hide(), toggle(), postMessage(msg), onMessage(handler), dispose() }`. In the page, `alma.postMessage(msg)` and `alma.onMessage(handler)` are the other end. See template B3.
   - `await context.ui.openExternal(url)`

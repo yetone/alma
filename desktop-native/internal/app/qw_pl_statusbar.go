@@ -22,6 +22,7 @@ type qwPlStatusItem struct {
 	ID        string
 	PluginID  string
 	Text      string
+	Color     ui.Color // text only; zero keeps the theme's normal and hover colors
 	Tooltip   string
 	Command   string
 	Alignment string // "left" | "right"
@@ -155,6 +156,9 @@ func (a *App) qwPlStatusItem(c *ui.Context, p *theme.Palette, it qwPlStatusItem)
 			if it.Text == "" {
 				return
 			}
+		}
+		if it.Color.A != 0 {
+			fg = it.Color
 		}
 		tx := ui.Text(c, it.Text).FontSize(11).LineHeight(1.5).NoWrap()
 		tx.TextColor(fadeColor(tx, "fg", fg, hoverDuration))

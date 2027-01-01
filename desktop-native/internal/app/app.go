@@ -491,6 +491,7 @@ func (a *App) Connect(base string) {
 	if a.nwExtra() {
 		return // nw_window.go: the hosts below are the first window's
 	}
+	a.brPlStart(client) // browser tabs subscribe to status text only
 	if webBuild {
 		// web_js.go: a browser tab hosts nothing for the server (no
 		// in-app browser, capture, updater or plugin windows of its own).
@@ -498,7 +499,6 @@ func (a *App) Connect(base string) {
 		a.w4TtsToastsStart(client)
 		return
 	}
-	a.brPlStart(client)  // /ws/plugins plugin UI host (br_pl_channel.go)
 	a.brIabStart(client) // /ws/iab-host in-app browser host (br_iab.go)
 	a.hdsConnect(base)   // herdr: computers, alerts, badge (hds_state.go)
 	a.k2UpdateHostStart(client)

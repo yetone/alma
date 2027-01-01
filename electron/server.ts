@@ -9333,7 +9333,11 @@ export class APIServer {
         // Plugin UI host channel (plugins/uiHost.ts): what a native client that
         // runs alma-server as its backend uses in place of the renderer's IPC.
         this.app.get('/api/plugins/ui-host', (_req, res) => {
-            res.json({ version: PLUGIN_UI_HOST_VERSION, socket: PLUGIN_UI_HOST_PATH, statusBar: { items: statusBarManager.getVisibleItems() } });
+            res.json({
+                version: PLUGIN_UI_HOST_VERSION,
+                socket: PLUGIN_UI_HOST_PATH,
+                statusBar: { items: statusBarManager.getVisibleItems(), socket: `${PLUGIN_UI_HOST_PATH}?statusBarOnly=1` },
+            });
         });
         this.app.post('/api/plugins/respond', (req, res) => {
             const { requestId, value } = req.body || {};
@@ -24892,7 +24896,8 @@ Write it in the same language as the user's message (or the agent's reply if the
                 attachIabLiveSocket(ws, decodeURIComponent(path.slice('/ws/iab/'.length)), { iceServers: () => this.fetchTurnIceServers() });
             } else if (path === PLUGIN_UI_HOST_PATH) {
                 // Plugin UI for a native client (input box, quick pick, confirm, status bar, notifications).
-                attachPluginUIHostSocket(ws);
+                if (url.searchParams.get('statusBarOnly') === '1') statusBarManager.attachViewer(ws);
+                else attachPluginUIHostSocket(ws);
             } else if (path === '/ws/screen') {
                 // Live view + remote control of the Mac's whole screen (the phone's Screen tab / PIP).
                 // Electron display ids; on Wayland they are small output numbers, 0 included.

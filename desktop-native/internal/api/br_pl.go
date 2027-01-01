@@ -13,8 +13,19 @@ import (
 
 // BrPlHost is GET /api/plugins/ui-host.
 type BrPlHost struct {
-	Version int    `json:"version"`
-	Socket  string `json:"socket"`
+	Version   int    `json:"version"`
+	Socket    string `json:"socket"`
+	StatusBar struct {
+		Socket string `json:"socket"`
+	} `json:"statusBar"`
+}
+
+// SocketPath leaves browser tabs disconnected on servers that only offer the desktop host.
+func (h *BrPlHost) SocketPath(statusBarOnly bool) string {
+	if statusBarOnly {
+		return h.StatusBar.Socket
+	}
+	return h.Socket
 }
 
 // BrPlStatusItem is StatusBarItemState.
@@ -22,6 +33,7 @@ type BrPlStatusItem struct {
 	ID        string `json:"id"`
 	PluginID  string `json:"pluginId"`
 	Text      string `json:"text"`
+	Color     string `json:"color,omitempty"`
 	Tooltip   string `json:"tooltip,omitempty"`
 	Command   string `json:"command,omitempty"`
 	Alignment string `json:"alignment"`

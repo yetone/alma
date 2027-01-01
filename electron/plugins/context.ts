@@ -615,6 +615,8 @@ export type ProgressTask<T> = (progress: { report: (value: ProgressReport) => vo
 
 export interface StatusBarItem extends Disposable {
     text: string;
+    /** Text only: #RGB or #RRGGBB. Set to undefined to follow the theme. */
+    color?: string;
     /** SVG markup drawn before the text; `currentColor` follows the theme. */
     icon?: string;
     tooltip?: string;

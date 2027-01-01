@@ -120,11 +120,12 @@ func (s *Server) registerPluginsIdle(r *router.Registry) {
 		return o
 	}))
 	r.Handle(http.MethodGet, "/api/plugins/ui-host", g22IdleGroup, false, s.pluginsIdleRead(func() any {
-		bar := jsonx.NewRecord(1)
+		bar := jsonx.NewRecord(2)
 		bar.Set("items", []any{})
+		bar.Set("socket", pluginsWSPath+"?statusBarOnly=1")
 		o := jsonx.NewRecord(3)
 		o.Set("version", 2.0) // PLUGIN_UI_HOST_VERSION
-		o.Set("socket", "/ws/plugins")
+		o.Set("socket", pluginsWSPath)
 		o.Set("statusBar", bar)
 		return o
 	}))

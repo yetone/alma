@@ -65,8 +65,10 @@ type brPlChannel struct {
 	cancel context.CancelFunc
 	client *api.Client
 	shown  map[string]bool // request ids this channel put on screen (UI thread)
-	hellos int             // plugin_ui_hello frames seen (UI thread)
+	hellos int             // host hellos or browser connections (UI thread)
 	sock   *api.Socket     // set once it runs (brPlMu)
+
+	statusOnly bool // a browser tab, never a plugin UI host
 }
 
 var (
@@ -80,7 +82,7 @@ func (a *App) brPlStart(client *api.Client) {
 		return
 	}
 	ctx, cancel := context.WithCancel(a.ctx)
-	ch := &brPlChannel{cancel: cancel, client: client, shown: map[string]bool{}}
+	ch := &brPlChannel{cancel: cancel, client: client, shown: map[string]bool{}, statusOnly: webBuild}
 	brPlMu.Lock()
 	if old := brPlChannels[a]; old != nil {
 		old.cancel()
@@ -108,17 +110,40 @@ func (a *App) brPlRun(ctx context.Context, ch *brPlChannel) {
 		host, err := ch.client.BrPlUIHost(pctx)
 		cancel()
 		if err == nil {
-			sock := &api.Socket{URL: ch.client.WSURL(host.Socket)}
+			path := host.SocketPath(ch.statusOnly)
+			if path == "" {
+				return
+			}
+			sock := &api.Socket{URL: ch.client.WSURL(path)}
 			sock.OnEvent = func(ev api.Event) { a.update(func() { a.brPlHandle(ctx, ch, ev) }) }
-			// The server re-sends what is still pending after hello; close
-			// what this side shows so a request that ended while the socket
-			// was down does not linger.
-			sock.OnClose = func(error) { a.update(func() { brPlDismissAll(ch); a.f2PlClosed(ch) }) }
 			brPlMu.Lock()
 			ch.sock = sock
 			brPlMu.Unlock()
-			sock.Run(ctx)
-			return
+			if !ch.statusOnly {
+				// The server re-sends what is still pending after hello; close
+				// what this side shows so a request that ended while the socket
+				// was down does not linger.
+				sock.OnClose = func(error) { a.update(func() { brPlDismissAll(ch); a.f2PlClosed(ch) }) }
+				sock.Run(ctx)
+				return
+			}
+			// Re-probe before reconnecting: an older server would treat
+			// a status-only subscription as a desktop host.
+			session, end := context.WithCancel(ctx)
+			sock.OnConnect = func() {
+				backoff = time.Second
+				a.update(func() {
+					if ctx.Err() == nil {
+						a.brPlConnected(ch)
+					}
+				})
+			}
+			sock.OnClose = func(error) {
+				end()
+				a.update(func() { a.f2PlClosed(ch) })
+			}
+			sock.Run(session)
+			end()
 		}
 		if errors.Is(err, api.ErrBrPlNoHost) {
 			backoff = time.Minute // unpatched server: stay off, look again rarely
@@ -151,23 +176,28 @@ func (a *App) brPlRespond(ctx context.Context, ch *brPlChannel, requestID string
 	}()
 }
 
+// After a server restart the plugins no longer know the open threads.
+// Reactivate them so e.g. the Token Counter leaves "Tokens: 0" (Discord: 菜汤Andy).
+func (a *App) brPlConnected(ch *brPlChannel) {
+	if ch.hellos++; ch.hellos > 1 {
+		st := a.w8()
+		st.actCur, st.actIDs = "", nil
+	}
+}
+
 // brPlHandle runs on the UI thread.
 func (a *App) brPlHandle(ctx context.Context, ch *brPlChannel, ev api.Event) {
 	if ctx.Err() != nil {
 		return // a replaced channel's late frame
 	}
+	if ch.statusOnly && ev.Type != "plugin_statusbar_update" {
+		return
+	}
 	a.w7PlRoute(ev) // w7_plugin_ui.go: the focused Settings window takes plugin UI
 	switch ev.Type {
 	case "plugin_ui_hello":
 		brPlDismissAll(ch)
-		// A hello after the first is a reconnect: the server restarted (an
-		// update), and its plugins no longer know which conversation is open,
-		// so the Token Counter's status bar sat at "Tokens: 0" (Discord: 菜汤Andy).
-		// Activate the open ones again.
-		if ch.hellos++; ch.hellos > 1 {
-			st := a.w8()
-			st.actCur, st.actIDs = "", nil
-		}
+		a.brPlConnected(ch)
 	case "plugin_statusbar_update":
 		var d struct {
 			Items []api.BrPlStatusItem `json:"items"`
@@ -177,8 +207,15 @@ func (a *App) brPlHandle(ctx context.Context, ch *brPlChannel, ev api.Event) {
 		}
 		items := make([]qwPlStatusItem, 0, len(d.Items))
 		for _, it := range d.Items {
+			if ch.statusOnly {
+				if it.Kind == "button" || it.Text == "" {
+					continue
+				}
+				it.Command = ""
+			}
+			color, _ := tcColor(it.Color)
 			items = append(items, qwPlStatusItem{
-				ID: it.ID, PluginID: it.PluginID, Text: it.Text, Tooltip: it.Tooltip,
+				ID: it.ID, PluginID: it.PluginID, Text: it.Text, Color: color, Tooltip: it.Tooltip,
 				Command: it.Command, Alignment: it.Alignment, Priority: it.Priority, Visible: it.Visible, ThreadID: it.ThreadID,
 				Icon: it.Icon, Button: it.Kind == "button",
 			})

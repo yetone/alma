@@ -4,7 +4,7 @@ import type { WebSocket } from 'ws';
 import { currentHookThread } from './hooks';
 import { pluginPanelManager } from './panelManager';
 import { executeStatusBarCommand, setStatusBarCommandExecutor, statusBarManager } from './statusBarManager';
-import { attachPluginUIHostSocket } from './uiHost';
+import { attachPluginUIHostSocket, hasPluginUIHost, sendToPluginUIHost } from './uiHost';
 
 // What a plugin puts on screen itself: a button in the composer's toolbar and
 // a page of its own in the side dock (Discord: fan).
@@ -16,14 +16,15 @@ type Frame = { type: string; data: any };
 const open: EventEmitter[] = [];
 
 /** A connected client: the frames it got, and a way to send one. */
-function client() {
+function client(statusBarOnly = false) {
     const frames: Frame[] = [];
     const ws = Object.assign(new EventEmitter(), {
         readyState: 1,
         OPEN: 1,
         send: (s: string) => void frames.push(JSON.parse(s)),
     });
-    attachPluginUIHostSocket(ws as unknown as WebSocket);
+    if (statusBarOnly) statusBarManager.attachViewer(ws as unknown as WebSocket);
+    else attachPluginUIHostSocket(ws as unknown as WebSocket);
     open.push(ws);
     return { frames, types: () => frames.map(f => f.type), send: (f: Frame) => ws.emit('message', Buffer.from(JSON.stringify(f))) };
 }
@@ -36,6 +37,55 @@ afterEach(() => {
 });
 
 const item = (id: string) => statusBarManager.getVisibleItems().find(i => i.id === id);
+
+describe('status bar text color', () => {
+    it('shows live status text in a browser without making it a desktop plugin host', () => {
+        const status = statusBarManager.createItem('p', { id: 'speed' });
+        status.text = '161.7 tok/s';
+        status.color = '#00FF41';
+        status.command = 'p.stats';
+        status.show();
+        statusBarManager.createButton('p', { id: 'open', icon: SVG, tooltip: 'Open' });
+        const tab = client(true);
+        expect(hasPluginUIHost()).toBe(false);
+        expect(sendToPluginUIHost('plugin_input_box_show', { requestId: 'r' })).toBe(false);
+        expect(tab.types()).toEqual(['plugin_statusbar_update']);
+        const items = tab.frames[0].data.items;
+        expect(items).toHaveLength(1);
+        expect(items[0]).toMatchObject({ text: '161.7 tok/s', color: '#00FF41' });
+        expect(items[0]).not.toHaveProperty('command');
+
+        const desktop = client();
+        status.color = '#abc';
+        expect(tab.frames.at(-1)!.data.items[0].color).toBe('#abc');
+        expect(desktop.frames.at(-1)!.data.items).toHaveLength(2);
+        expect(item('p:speed')?.command).toBe('p.stats');
+        status.hide();
+        expect(tab.frames.at(-1)!.data.items).toEqual([]);
+    });
+
+    it('sends live color changes and the current color on reconnect, then restores the theme', () => {
+        const c = client();
+        const status = statusBarManager.createItem('p', { id: 'speed' });
+        status.text = '161.7 tok/s';
+        status.show();
+        const latest = () => c.frames.at(-1)!.data.items[0];
+        expect(latest()).not.toHaveProperty('color');
+
+        status.color = '#00FF41';
+        expect(latest()).toMatchObject({ id: 'p:speed', text: '161.7 tok/s', color: '#00FF41' });
+        const hello = client().frames.find(f => f.type === 'plugin_statusbar_update');
+        expect(hello?.data.items[0].color).toBe('#00FF41');
+
+        status.color = '#abc';
+        expect(latest().color).toBe('#abc');
+        status.color = undefined;
+        expect(latest()).not.toHaveProperty('color');
+        status.color = '#00FF41';
+        status.color = '#zzzzzz';
+        expect(latest()).not.toHaveProperty('color');
+    });
+});
 
 describe('toolbar buttons', () => {
     it('shows at once, and a click reaches onClick with its conversation', async () => {

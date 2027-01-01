@@ -23,11 +23,12 @@ import (
 )
 
 const pluginsWSPath = "/ws/plugins"
+const pluginsIdleStatus = `{"type":"plugin_statusbar_update","data":{"items":[]}}`
 
 // pluginsIdleHello is what a fresh Node host sends a client on connect.
 var pluginsIdleHello = []string{
 	`{"type":"plugin_ui_hello","data":{"version":2}}`,
-	`{"type":"plugin_statusbar_update","data":{"items":[]}}`,
+	pluginsIdleStatus,
 	`{"type":"plugin_panels_update","data":{"panels":[]}}`,
 }
 
@@ -55,7 +56,11 @@ func (s *Server) pluginsSocketIdle(w http.ResponseWriter, r *http.Request) bool 
 	conn.SetReadLimit(100 << 20) // ws's default maxPayload
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	for _, f := range pluginsIdleHello {
+	frames := pluginsIdleHello
+	if r.URL.Query().Get("statusBarOnly") == "1" {
+		frames = []string{pluginsIdleStatus}
+	}
+	for _, f := range frames {
 		if conn.Write(ctx, websocket.MessageText, []byte(f)) != nil {
 			_ = conn.CloseNow()
 			return true
