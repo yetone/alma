@@ -1480,8 +1480,9 @@ export class CronService {
                         }
                     }
                     if (dueAt - Date.now() <= 0) {
-                        // If already ran before, skip — don't re-execute stale one-shots
-                        if (job.lastRunAt) {
+                        // A run before this due time belongs to an earlier schedule or a manual run.
+                        // Keep suppressing replays if the saved timestamp is unreadable.
+                        if (job.lastRunAt && !(Date.parse(job.lastRunAt) < dueAt)) {
                             console.log(`[CronService] One-shot job "${job.name}" already ran at ${job.lastRunAt}, auto-disabling`);
                             this.toggleJob(job.id, false);
                             return;

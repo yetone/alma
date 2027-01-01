@@ -151,7 +151,9 @@ func (s *Service) scheduleJob(t *task, job *jsonx.Object, starts map[string]floa
 		// NaN (a relative schedule with an unreadable createdAt) compares
 		// false, as in Node: it is armed and fires at once.
 		if dueAt-float64(s.nowMS()) <= 0 {
-			if truthy(job.Val("lastRunAt")) {
+			// An earlier schedule or manual run does not consume this due time.
+			// As in Node, an unreadable last run still suppresses replay.
+			if last := job.Val("lastRunAt"); truthy(last) && !(s.dateParse(last) < dueAt) {
 				log.Printf("[CronService] One-shot job %q already ran at %s, auto-disabling", name, toStr(job.Val("lastRunAt")))
 				s.toggleJob(t, id, false)
 				return

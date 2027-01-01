@@ -705,6 +705,29 @@ func TestPastDueOneShotIsConsumedAndNotRefired(t *testing.T) {
 	}
 }
 
+func TestRescheduledOneShotCatchesUpAfterRestart(t *testing.T) {
+	h := newHarness(t)
+	job := h.reminder("main", "2026-09-12T16:00:00Z")
+	h.eventually("first dispatch", func() bool { return len(h.sent()) == 1 })
+	h.complete(job)
+	h.eventually("completed run", func() bool { return truthy(h.job(job).Val("lastRunAt")) })
+	if _, err := h.update(job.Val("id"), `{"enabled":true}`); err != nil {
+		t.Fatal(err)
+	}
+	if h.job(job).Val("enabled") != false {
+		t.Fatal("replayed the original due time")
+	}
+	if _, err := h.update(job.Val("id"), `{"schedule":"5m","enabled":true}`); err != nil {
+		t.Fatal(err)
+	}
+	h.advance((6 * time.Minute).Milliseconds())
+	h.do(func(t *task) { h.s.loadAndScheduleAll(t) })
+	h.eventually("rescheduled dispatch", func() bool { return len(h.sent()) == 2 })
+	if h.job(job).Val("enabled") != false {
+		t.Fatal("rescheduled one-shot not consumed")
+	}
+}
+
 func TestPastDueWithoutTargetThreadKeepsFailedReceipt(t *testing.T) {
 	h := newHarness(t)
 	job := h.mustAdd(`{"name":"invalid target","scheduleType":"at","schedule":"2026-09-12T16:00:00Z","executionMode":"main","payload":{}}`)

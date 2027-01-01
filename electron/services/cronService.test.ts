@@ -248,6 +248,26 @@ describe('one-shot cron lifecycle', () => {
         service['loadAndScheduleAll']();
         expect(mocks.send).toHaveBeenCalledTimes(1);
     });
+    it('catches up a rescheduled one-shot once after restarting past its new due time', async () => {
+        const job = add();
+        await vi.advanceTimersByTimeAsync(180_000);
+        complete(job.id);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(service.getJob(job.id)?.lastRunAt).toBeTruthy();
+
+        // Re-enabling the original due time must not replay the completed run.
+        service.toggleJob(job.id, true);
+        expect(service.getJob(job.id)?.enabled).toBe(false);
+        service.updateJob(job.id, { schedule: '5m', enabled: true });
+        service.stop();
+        vi.setSystemTime(new Date('2026-09-12T16:13:27Z'));
+        const { restarted } = restart();
+        restarted['loadAndScheduleAll']();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(mocks.send).toHaveBeenCalledTimes(2);
+        expect(restarted.getJob(job.id)?.enabled).toBe(false);
+        restarted.stop();
+    });
     it('deleting during delivery does not add a spurious successful run', async () => {
         const job = add();
         service.updateJob(job.id, { payload: { ...job.payload, deliverTo: 'test-chat' } });
