@@ -12374,7 +12374,6 @@ Write it in the same language as the user's message (or the agent's reply if the
                 }
                 case 'google': {
                     const googleBaseURL = (provider.baseURL || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/+$/, '');
-                    const isCustomBaseURL = !!provider.baseURL;
                     try {
                         const response = await networkFetch(`${googleBaseURL}/models?key=${provider.apiKey}`, {
                             headers: {
@@ -12409,32 +12408,17 @@ Write it in the same language as the user's message (or the agent's reply if the
                             );
                         } else {
                             const errorText = await response.text().catch(() => response.statusText);
-                            // If using custom base URL, return error instead of fallback
-                            if (isCustomBaseURL) {
-                                return res.status(response.status).json({
-                                    error: `Failed to fetch models: ${response.status} ${response.statusText}`,
-                                    details: errorText,
-                                });
-                            }
-                            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                            return res.status(response.status).json({
+                                error: `Failed to fetch models: ${response.status} ${response.statusText}`,
+                                details: errorText,
+                            });
                         }
                     } catch (error) {
                         console.error('Error fetching Google models:', error);
-                        // If using custom base URL, return error instead of fallback
-                        if (isCustomBaseURL) {
-                            const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-                            return res.status(500).json({
-                                error: `Failed to connect to provider: ${errorMessage}`,
-                            });
-                        }
-                        const fallbackModels = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-pro', 'gemini-1.5-flash', 'gemini-1.0-pro'];
-                        modelsWithCapabilities = await Promise.all(
-                            fallbackModels.map(async id => ({
-                                id,
-                                name: id,
-                                capabilities: await getModelCapabilitiesForApi(id, 'google'),
-                            }))
-                        );
+                        const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+                        return res.status(500).json({
+                            error: `Failed to connect to provider: ${errorMessage}`,
+                        });
                     }
                     break;
                 }

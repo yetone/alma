@@ -553,7 +553,7 @@ func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey,
 
 	case "google":
 		base := trailingSlashes.ReplaceAllString(or("https://generativelanguage.googleapis.com/v1beta"), "")
-		list, er, err := s.standard(ctx, custom, base+"/models?key="+apiKey, []header{{"x-goog-api-key", apiKey}},
+		list, er, err := s.standard(ctx, true, base+"/models?key="+apiKey, []header{{"x-goog-api-key", apiKey}},
 			func(data any) ([]fetched, error) {
 				ids, objs, err := googleIDs(data)
 				if err != nil {
@@ -596,7 +596,7 @@ func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey,
 				}
 				return list, nil
 			},
-			static([]string{"gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-pro", "gemini-1.5-flash", "gemini-1.0-pro"}, nil, "google"))
+			nil)
 		return list, "", er, err
 
 	case "aihubmix": // G356

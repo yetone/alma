@@ -557,3 +557,46 @@ func TestModelsExcludesMagpieImageDrawer(t *testing.T) {
 		t.Fatalf("non-magpie image model should remain in /api/models: %s", body)
 	}
 }
+
+func TestFetchGoogleSurfacesErrors(t *testing.T) {
+	r := newRig(t)
+
+	// Non-2xx surfaces the real error instead of silently overwriting stored models.
+	r.up.handle = func(w http.ResponseWriter, req *http.Request) {
+		w.WriteHeader(400)
+		w.Write([]byte(`{"error":{"message":"API key not valid."}}`))
+	}
+	r.insert(t, map[string]any{
+		"id":              "go-err",
+		"type":            "google",
+		"baseURL":         r.url + "/v1beta",
+		"apiKey":          "bad-key",
+		"availableModels": `[{"id":"kept-model","name":"Kept Model"}]`,
+	})
+	code, o := r.fetchModels(t, "go-err")
+	if code != 400 || o.Val("error") != "Failed to fetch models: 400 Bad Request" || !strings.Contains(o.Val("details").(string), "API key not valid.") {
+		t.Fatalf("google HTTP error: %d %s", code, jsonx.MarshalString(o))
+	}
+	if got := r.stored(t, "go-err"); got != `[{"id":"kept-model","name":"Kept Model"}]` {
+		t.Fatalf("google HTTP error overwrote stored models: %s", got)
+	}
+
+	// Default (empty) baseURL also surfaces errors instead of silently falling back to outdated models.
+	r.insert(t, map[string]any{
+		"id":              "go-default-err",
+		"type":            "google",
+		"apiKey":          "bad-key",
+		"availableModels": `[{"id":"existing-model","name":"Existing Model"}]`,
+	})
+	if _, err := r.db.Exec(`INSERT OR REPLACE INTO app_settings (id, settings_data) VALUES ('default', ?)`,
+		`{"network":{"proxy":{"enabled":true,"type":"http","host":"127.0.0.1","port":1},"retryAttempts":0}}`); err != nil {
+		t.Fatal(err)
+	}
+	code, o = r.fetchModels(t, "go-default-err")
+	if code != 500 || !strings.HasPrefix(o.Val("error").(string), "Failed to connect to provider: ") {
+		t.Fatalf("google default baseURL connection error: %d %s", code, jsonx.MarshalString(o))
+	}
+	if got := r.stored(t, "go-default-err"); got != `[{"id":"existing-model","name":"Existing Model"}]` {
+		t.Fatalf("google default baseURL error overwrote stored models: %s", got)
+	}
+}
