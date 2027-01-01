@@ -130,7 +130,7 @@ func TestArchiveOldHost(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "Update Alma") {
 		t.Fatalf("err %v", err)
 	}
-	for _, a := range []AgentKind{"claude", "codex", "pi", "omp", "agy"} {
+	for _, a := range []AgentKind{"claude", "codex", "pi", "omp", "agy", "zcode"} {
 		if !Archivable(a) {
 			t.Errorf("%s not archivable", a)
 		}

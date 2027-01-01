@@ -253,3 +253,35 @@ func TestZCodeResumeAndRestartFlags(t *testing.T) {
 	// Ensure jsonx import stays used even if refactored later.
 	_ = jsonx.NewObject
 }
+
+func TestZCodeTitlesAndSessionFallback(t *testing.T) {
+	if !agentOnlyTitle.MatchString("zcode-cli") || !unnamedTitle.MatchString("zcode-cli") {
+		t.Fatal("zcode-cli must be treated as a generic agent title")
+	}
+	// When no turn_title exists yet, SessionTitle fills terminal_title_stripped.
+	var gotSessionForTitle any
+	x := &PaneExtras{
+		Asleep:       NewHerdrSleep(filepath.Join(t.TempDir(), "sleep.json"), nil),
+		ZCodeResolve: func(id string, agent any, cwd string) string { return "sess_abc" },
+		SessionTitle: func(id string, p *jsonx.Object, session any) string {
+			gotSessionForTitle = session
+			return "项目中 MQTT 的使用位置"
+		},
+		TurnTitle: func(id string, session any) string { return "" },
+	}
+	pane := obj("pane_id", "p1", "agent", "zcode", "cwd", `D:\proj`, "terminal_title_stripped", "zcode-cli")
+	out := x.Extras("p1", pane)
+	if gotSessionForTitle != "sess_abc" {
+		t.Fatalf("SessionTitle got session %v, want sess_abc", gotSessionForTitle)
+	}
+	if out.Val("terminal_title_stripped") != "项目中 MQTT 的使用位置" {
+		t.Fatalf("expected session title fallback, got %v", out.Val("terminal_title_stripped"))
+	}
+
+	// Once a turn_title exists, keep it preferred over session.title (matches pi).
+	x.TurnTitle = func(id string, session any) string { return "最新发送的指令" }
+	out2 := x.Extras("p1", pane)
+	if out2.Val("turn_title") != "最新发送的指令" || out2.Has("terminal_title_stripped") {
+		t.Fatalf("expected turn_title without session.title override, got %s", jsonx.MarshalString(out2))
+	}
+}

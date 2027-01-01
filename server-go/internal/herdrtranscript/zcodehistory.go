@@ -321,6 +321,20 @@ func ZCodeSessionsFor(cwd string, since float64, db string) []OpencodeSessionCan
 	return out
 }
 
+// ZCodeSessionTitle returns the title ZCode CLI stored for id in db, "" when
+// missing. Reuses ZCodeSessionsFor's stamp-validated cache.
+func ZCodeSessionTitle(id, db string) string {
+	if !reZCodeSession.MatchString(id) || db == "" {
+		return ""
+	}
+	for _, s := range ZCodeSessionsFor("", 0, db) {
+		if s.ID == id {
+			return s.Title
+		}
+	}
+	return ""
+}
+
 // zcodeSessions is every root, unarchived session ZCode CLI holds, newest
 // first.
 func zcodeSessions(db string) ([]OpencodeSessionCandidate, bool) {

@@ -842,7 +842,7 @@ func spreadOf(id string, within uint32) float64 {
 // another computer has its title there (RemoteTitle).
 func (r *PaneReaders) SessionTitle(id string, p *jsonx.Object, session any) string {
 	agent := agentOf(p)
-	if agent != "agy" && agent != "grok" && !herdrtranscript.IsPiAgent(agent) {
+	if agent != "agy" && agent != "grok" && agent != "zcode" && !herdrtranscript.IsPiAgent(agent) {
 		return ""
 	}
 	if r.remote(id) {
@@ -866,6 +866,17 @@ func (r *PaneReaders) SessionTitle(id string, p *jsonx.Object, session any) stri
 			return ""
 		}
 		return herdrtranscript.GrokSessionTitle(sess, herdrtranscript.GrokSessionsDir(herdrtranscript.GrokHome(r.getenv("GROK_HOME"), r.home())))
+	}
+	if agent == "zcode" {
+		sess, _ := session.(string)
+		if sess == "" {
+			return ""
+		}
+		env := r.getenv("ZCODE_SESSION_DB_PATH")
+		if env == "" {
+			env = r.getenv("ZCODE_SESSION_DB")
+		}
+		return herdrtranscript.ZCodeSessionTitle(sess, herdrtranscript.ZCodeDb(env, r.home()))
 	}
 	if !herdrtranscript.IsPiAgent(agent) {
 		return ""

@@ -160,7 +160,7 @@ func PastedText(text string) string {
 // that tracks no mouse drops the report, as omp's inline prompt does.
 func WheelGoesToApp(agent string, scrollback *int) bool {
 	switch agent {
-	case "claude", "pi", "omp":
+	case "claude", "pi", "omp", "zcode":
 		return scrollback != nil && *scrollback == 0
 	}
 	return false

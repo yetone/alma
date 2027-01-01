@@ -237,6 +237,8 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	session := value()
 	if agy != "" {
 		session = agy
+	} else if zcode != "" && !jsonx.Truthy(session) {
+		session = zcode
 	}
 	var agyNow AgyTurnState
 	if x.AgyTurnOf != nil {
@@ -267,10 +269,20 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 			omp.Set("agent", "pi")
 		}
 	}
-	// omp/pi/agy's own session title from disk, falling back to omp's
-	// terminal title as pi's, which the clients read (X: @Orz_C).
+	title := ""
+	if x.TurnTitle != nil {
+		title = x.TurnTitle(id, session)
+	}
+	// omp/pi/agy/grok/zcode's own session title from disk, falling back to
+	// omp's terminal title as pi's (X: @Orz_C). For ZCode, prefer the live
+	// latest-turn title when present (like pi); fall back to ZCode's stored
+	// session.title so the fixed "zcode-cli" terminal title never shows.
+	// omp/pi/agy/grok/zcode's own session title from disk, falling back to
+	// omp's terminal title as pi's (X: @Orz_C). For ZCode, prefer the live
+	// latest-turn title when present (like pi); fall back to ZCode's stored
+	// session.title so the fixed "zcode-cli" terminal title never shows.
 	titleOverride, hasTitleOverride := "", false
-	if x.SessionTitle != nil {
+	if x.SessionTitle != nil && !(agentStr == "zcode" && title != "") {
 		if sn := x.SessionTitle(id, p, session); sn != "" {
 			titleOverride, hasTitleOverride = sn, true
 		}
@@ -289,10 +301,6 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 		if up, _ := pane.Val("terminal_title_stripped").(string); shellPromptTitle.MatchString(up) {
 			hasTitleOverride = true
 		}
-	}
-	title := ""
-	if x.TurnTitle != nil {
-		title = x.TurnTitle(id, session)
 	}
 	active, hasActive := 0.0, false
 	if x.LastActive != nil {

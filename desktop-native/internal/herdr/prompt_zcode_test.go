@@ -55,4 +55,20 @@ func TestZCodePromptAndCapabilities(t *testing.T) {
 			t.Fatalf("zcode slash commands missing %q: %#v", want, cmds)
 		}
 	}
+
+	// Sidebar must skip ZCode's fixed "zcode-cli" terminal title and show TurnTitle.
+	snap := Snapshot{
+		Tabs:  []Tab{{ID: "t1", Number: 2}},
+		Panes: []Pane{{ID: "p1", TabID: "t1", Agent: "zcode", Title: "zcode-cli", TurnTitle: "项目中 MQTT 的使用位置"}},
+	}
+	if got := ConversationTitle(snap, snap.Panes[0]); got != "项目中 MQTT 的使用位置" {
+		t.Fatalf("ConversationTitle(zcode-cli) = %q, want latest turn title", got)
+	}
+	zero := 0
+	if !WheelGoesToApp("zcode", &zero) {
+		t.Fatal("WheelGoesToApp(zcode, 0) must be true")
+	}
+	if !Archivable("zcode") {
+		t.Fatal("Archivable(zcode) must be true")
+	}
 }

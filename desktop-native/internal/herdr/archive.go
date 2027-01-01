@@ -45,7 +45,7 @@ func (c ArchivedChat) Name() string {
 // be opened again later).
 func Archivable(agent AgentKind) bool {
 	switch agent {
-	case "claude", "codex", "pi", "omp", "agy":
+	case "claude", "codex", "pi", "omp", "agy", "zcode":
 		return true
 	}
 	return false

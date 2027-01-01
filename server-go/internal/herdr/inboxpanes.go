@@ -166,7 +166,7 @@ var (
 	unnamedTab = lazyre.New(`(?i)^(\d+|tab \d+)$`)
 	// unnamedTitle is a terminal title that names only the agent, the shell or
 	// a path (the desktop's genericTitle, internal/herdr/types.go).
-	unnamedTitle = lazyre.New(`(?i)^(lead mode is (on|off) for this conversation.*|<?lead-report>.*|claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|hermes|zcode|codebuddy( code)?|dim|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\.*|.*\.exe( .*)?)$`)
+	unnamedTitle = lazyre.New(`(?i)^(lead mode is (on|off) for this conversation.*|<?lead-report>.*|claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|hermes|zcode(?:-cli)?|codebuddy( code)?|dim|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\.*|.*\.exe( .*)?)$`)
 )
 
 // chatName is what the clients' lists call an agent's chat: the name someone
