@@ -14,9 +14,13 @@ vi.mock('./headless/electron-shim', () => ({
 import {
     activateModelPreset,
     apiModelPresets,
+    MODEL_PRESETS_AUTO_COMPACT,
+    MODEL_PRESETS_OPENCODE,
     MODEL_PRESETS_THREAD,
+    MODEL_PRESETS_TOOL_MODEL,
     modelPresetsPath,
     ModelPresetsError,
+    opencodeConfigPath,
     readModelPresets,
     saveModelPresets,
     validateModelPresets,
@@ -125,6 +129,13 @@ function fakeApi(over: Partial<ModelPresetsApi> = {}) {
         async putThreadModel(threadId, model) {
             calls.threads.push([threadId, model]);
         },
+        async getProviders() {
+            return [
+                { id: 'p', apiKey: 'sk-p' },
+                { id: 'deepseek', apiKey: 'sk-ds' },
+                { id: 'opencode-go', apiKey: 'sk-go' },
+            ];
+        },
         ...over,
     };
     return { api, calls };
@@ -216,6 +227,141 @@ describe('activateModelPreset', () => {
         expect(calls).toEqual({ settings: [], bots: [], threads: [] });
         expect(readModelPresets(file()).active).toBe('gpt');
     });
+
+    it('writes chat, compaction, tool model and opencode for a deepseek scheme', async () => {
+        saveModelPresets(
+            { active: null, presets: [{ id: 'ds', name: 'DeepSeek', models: { thread: 'deepseek:deepseek-flash' } }] },
+            file()
+        );
+        const cfgDir = path.join(dir, '.config', 'opencode');
+        fs.mkdirSync(cfgDir, { recursive: true });
+        const cfgFile = opencodeConfigPath();
+        const before = JSON.stringify(
+            {
+                $schema: 'https://opencode.ai/config.json',
+                model: 'old/model',
+                theme: 'keep-me',
+                provider: {
+                    anthropic: { options: { baseURL: 'https://api.anthropic.com/v1', apiKey: 'sk-anthropic' } },
+                },
+            },
+            null,
+            2
+        );
+        fs.writeFileSync(cfgFile, before, 'utf8');
+        const { api, calls } = fakeApi({
+            async getSettings() {
+                return {
+                    chat: { defaultModel: 'old:m', autoCompact: { enabled: true, threshold: 80, summaryModel: 'old:s' } },
+                    toolModel: { model: 'old:t', thinking: 'least' },
+                    agents: { profiles: [] },
+                };
+            },
+        });
+        const out = await activateModelPreset('ds', 'thread-1', api, file());
+        expect(out.applied.skipped).toEqual([]);
+        expect(calls.settings).toHaveLength(1);
+        expect(calls.settings[0].chat).toEqual({
+            defaultModel: 'deepseek:deepseek-flash',
+            autoCompact: { enabled: true, threshold: 80, summaryModel: 'deepseek:deepseek-flash' },
+        });
+        expect(calls.settings[0].toolModel).toEqual({ model: 'deepseek:deepseek-flash', thinking: 'least' });
+
+        const cfg = JSON.parse(fs.readFileSync(cfgFile, 'utf8'));
+        expect(cfg.model).toBe('deepseek/deepseek-flash');
+        expect(cfg.theme).toBe('keep-me');
+        expect(cfg.provider.anthropic.options.apiKey).toBe('sk-anthropic');
+        expect(cfg.provider.deepseek.options).toEqual({
+            baseURL: 'https://api.deepseek.com/v1',
+            apiKey: 'sk-ds',
+        });
+        const backups = fs.readdirSync(cfgDir).filter(f => f.startsWith('opencode.jsonc.bak-'));
+        expect(backups).toHaveLength(1);
+        expect(fs.readFileSync(path.join(cfgDir, backups[0]), 'utf8')).toBe(before);
+    });
+
+    it('writes chat, compaction, tool model and opencode for an opencode-go scheme', async () => {
+        saveModelPresets(
+            {
+                active: null,
+                presets: [{ id: 'go', name: 'Go', models: { thread: 'opencode-go:deepseek-v4.1-flash' } }],
+            },
+            file()
+        );
+        const { api, calls } = fakeApi({
+            async getSettings() {
+                return { chat: { autoCompact: { enabled: true } }, agents: { profiles: [] } };
+            },
+        });
+        const out = await activateModelPreset('go', '', api, file());
+        expect(out.applied.skipped).toEqual([]);
+        expect(calls.settings).toHaveLength(1);
+        expect(calls.settings[0].chat).toEqual({
+            defaultModel: 'opencode-go:deepseek-v4.1-flash',
+            autoCompact: { enabled: true, summaryModel: 'opencode-go:deepseek-v4.1-flash' },
+        });
+        expect(calls.settings[0].toolModel).toEqual({ model: 'opencode-go:deepseek-v4.1-flash' });
+        const cfg = JSON.parse(fs.readFileSync(opencodeConfigPath(), 'utf8'));
+        expect(cfg.model).toBe('opencode-go/deepseek-v4.1-flash');
+        expect(cfg.provider['opencode-go'].options).toEqual({
+            baseURL: 'https://opencode.ai/inference/go/openai/v1',
+            apiKey: 'sk-go',
+        });
+    });
+
+    it('lets explicit toolModel, autoCompact and opencode keys override the thread model', async () => {
+        saveModelPresets(
+            {
+                active: null,
+                presets: [
+                    {
+                        id: 'mix',
+                        name: 'Mix',
+                        models: {
+                            thread: 'deepseek:deepseek-flash',
+                            [MODEL_PRESETS_TOOL_MODEL]: 'opencode-go:deepseek-v4.1-flash',
+                            [MODEL_PRESETS_AUTO_COMPACT]: 'opencode-go:deepseek-v4.1-flash',
+                            [MODEL_PRESETS_OPENCODE]: 'opencode-go:deepseek-v4.1-flash',
+                        },
+                    },
+                ],
+            },
+            file()
+        );
+        const { api, calls } = fakeApi({
+            async getSettings() {
+                return { agents: { profiles: [] } };
+            },
+        });
+        const out = await activateModelPreset('mix', '', api, file());
+        expect(out.applied.skipped).toEqual([]);
+        expect(calls.settings[0].chat).toEqual({
+            defaultModel: 'deepseek:deepseek-flash',
+            autoCompact: { summaryModel: 'opencode-go:deepseek-v4.1-flash' },
+        });
+        expect(calls.settings[0].toolModel).toEqual({ model: 'opencode-go:deepseek-v4.1-flash' });
+        expect(JSON.parse(fs.readFileSync(opencodeConfigPath(), 'utf8')).model).toBe(
+            'opencode-go/deepseek-v4.1-flash'
+        );
+    });
+
+    it('still applies the scheme when opencode config cannot be written', async () => {
+        saveModelPresets(
+            { active: 'gpt', presets: [{ id: 'ds', name: 'DeepSeek', models: { thread: 'deepseek:deepseek-flash' } }] },
+            file()
+        );
+        // A directory in place of the config file makes writing it fail.
+        fs.mkdirSync(opencodeConfigPath(), { recursive: true });
+        const { api } = fakeApi({
+            async getSettings() {
+                return { agents: { profiles: [] } };
+            },
+        });
+        const out = await activateModelPreset('ds', '', api, file());
+        expect(out.active).toBe('ds');
+        expect(readModelPresets(file()).active).toBe('ds');
+        expect(out.applied.skipped.some(s => s.key === MODEL_PRESETS_OPENCODE)).toBe(true);
+    });
 });
 
 describe('apiModelPresets', () => {
@@ -229,6 +375,10 @@ describe('apiModelPresets', () => {
                 res.setHeader('Content-Type', 'application/json');
                 if (req.method === 'GET' && req.url === '/api/settings') {
                     res.end(JSON.stringify({ agents: { profiles: [{ id: 'designer' }] } }));
+                    return;
+                }
+                if (req.method === 'GET' && req.url === '/api/providers') {
+                    res.end(JSON.stringify([{ id: 'p', apiKey: 'sk-p' }]));
                     return;
                 }
                 if (req.url === '/api/bots/missing') {
@@ -248,9 +398,18 @@ describe('apiModelPresets', () => {
             expect(out.applied.skipped).toEqual([{ key: 'missing', reason: 'Bot not found' }]);
             expect(seen).toEqual([
                 { method: 'GET', url: '/api/settings', body: undefined },
-                { method: 'PUT', url: '/api/settings', body: { agents: { profiles: [{ id: 'designer', model: 'p:m' }] } } },
+                {
+                    method: 'PUT',
+                    url: '/api/settings',
+                    body: {
+                        agents: { profiles: [{ id: 'designer', model: 'p:m' }] },
+                        chat: { defaultModel: 'p:t', autoCompact: { summaryModel: 'p:t' } },
+                        toolModel: { model: 'p:t' },
+                    },
+                },
                 { method: 'PUT', url: '/api/bots/missing', body: { model: 'p:m' } },
                 { method: 'PUT', url: '/api/threads/chat%201', body: { model: 'p:t', skipUpdatedAt: true } },
+                { method: 'GET', url: '/api/providers', body: undefined },
             ]);
         } finally {
             await new Promise<void>(r => srv.close(() => r()));

@@ -27,11 +27,18 @@ type mpsState struct {
 // a managed-agent profile (settings.agents.profiles) or a bot.
 type mpsRoleOpt struct{ key, label string }
 
-// mpsRoster is the backend's list of roles: the chat and Alma, then the
-// managed-agent profiles, then the bots (their slugs are the preset keys).
+// mpsRoster is the backend's list of roles: the chat, the tool model, the
+// compaction summary and opencode/herdr, then Alma, the managed-agent
+// profiles, then the bots (their slugs are the preset keys).
 func (a *App) mpsRoster() []mpsRoleOpt {
-	out := []mpsRoleOpt{{"thread", mpsT("thread", "Chat")}, {"alma", "Alma"}}
-	seen := map[string]bool{"thread": true, "alma": true}
+	out := []mpsRoleOpt{
+		{"thread", mpsT("thread", "Chat")},
+		{"toolModel", mpsT("toolModel", "Tool model")},
+		{"autoCompact", mpsT("autoCompact", "Compaction summary")},
+		{"opencode", mpsT("opencode", "OpenCode / Herdr")},
+		{"alma", "Alma"},
+	}
+	seen := map[string]bool{"thread": true, "toolModel": true, "autoCompact": true, "opencode": true, "alma": true}
 	for _, pr := range agNormalize(a.settingsTree["agents"]).profiles {
 		if pr.id == "" || seen[pr.id] {
 			continue
@@ -525,6 +532,17 @@ func (a *App) mpsRow(c *ui.Context, p *theme.Palette, v api.ModelPreset, ps *mps
 	})
 }
 
+// mpsOpencodeModel is a scheme model in opencode's provider/model form.
+func mpsOpencodeModel(m string) string {
+	if m == "" {
+		return ""
+	}
+	if provider, model, ok := strings.Cut(m, ":"); ok && provider != "" && model != "" {
+		return provider + "/" + model
+	}
+	return m
+}
+
 func (a *App) mpsRole(c *ui.Context, p *theme.Palette, v *api.ModelPreset, k, label string) {
 	if label == "" {
 		label = k
@@ -532,8 +550,16 @@ func (a *App) mpsRole(c *ui.Context, p *theme.Palette, v *api.ModelPreset, k, la
 	cur := v.Models[k]
 	key := "\x00preset/" + v.ID + "/" + k
 	// A preset names a model for every role it has: there is no "leave
-	// unchanged" choice, an unset row asks for a model instead.
+	// unchanged" choice, an unset row asks for a model instead. opencode's
+	// row shows the derived provider/model, falling back to the chat's model.
 	name := a.mpsModelName(cur)
+	if k == "opencode" {
+		src := cur
+		if src == "" {
+			src = v.Models["thread"]
+		}
+		name = mpsOpencodeModel(src)
+	}
 	if name == "" {
 		name = mpsT("choose", "Choose a model")
 	}

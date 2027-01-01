@@ -8,11 +8,13 @@
  *
  *   { "active": "gpt", "presets": [{ "id": "gpt", "name": "GPT 主档", "models": { "designer": "p:m", "alma": "p:m", "thread": "p:m" } }] }
  *
- * A key of `models` is a sub-agent profile id, a bot slug, or `thread`.
- * Applying a preset writes through the same routes a hand edit does
- * (PUT /api/settings, PUT /api/bots/:id, PUT /api/threads/:id), so what Go
- * owns there stays in one place; anything missing is skipped and reported,
- * never failed as a whole.
+ * A key of `models` is a sub-agent profile id, a bot slug, `thread`, or one
+ * of the global model settings: `toolModel`, `autoCompact`, `opencode` (the
+ * last three fall back to `thread`). Applying a preset writes through the
+ * same routes a hand edit does (PUT /api/settings, PUT /api/bots/:id,
+ * PUT /api/threads/:id), and syncs ~/.config/opencode/opencode.jsonc for
+ * herdr's opencode sessions, so what Go owns there stays in one place;
+ * anything missing is skipped and reported, never failed as a whole.
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -32,6 +34,158 @@ export interface ModelPresetsFile {
 
 /** The key of `models` that means the chat's own model, not an agent's. */
 export const MODEL_PRESETS_THREAD = 'thread';
+/** settings.toolModel.model; falls back to thread when absent. */
+export const MODEL_PRESETS_TOOL_MODEL = 'toolModel';
+/** settings.chat.autoCompact.summaryModel; falls back to thread when absent. */
+export const MODEL_PRESETS_AUTO_COMPACT = 'autoCompact';
+/** ~/.config/opencode/opencode.jsonc's model; falls back to thread when absent. */
+export const MODEL_PRESETS_OPENCODE = 'opencode';
+
+const GLOBAL_MODEL_KEYS = new Set([
+    MODEL_PRESETS_THREAD,
+    MODEL_PRESETS_TOOL_MODEL,
+    MODEL_PRESETS_AUTO_COMPACT,
+    MODEL_PRESETS_OPENCODE,
+]);
+
+/** ~/.config/opencode/opencode.jsonc — what herdr's opencode sessions read. */
+export function opencodeConfigPath(): string {
+    return path.join(app.getPath('home'), '.config', 'opencode', 'opencode.jsonc');
+}
+
+const OPENCODE_BASE_URLS: Record<string, string> = {
+    deepseek: 'https://api.deepseek.com/v1',
+    'opencode-go': 'https://opencode.ai/inference/go/openai/v1',
+};
+
+const OPENCODE_PROVIDER_NAMES: Record<string, string> = {
+    deepseek: 'DeepSeek',
+    'opencode-go': 'OpenCode Go',
+};
+
+function objectAt(value: unknown): Record<string, unknown> {
+    return value && typeof value === 'object' && !Array.isArray(value)
+        ? { ...(value as Record<string, unknown>) }
+        : {};
+}
+
+/** JSONC (comments, trailing commas) to something JSON.parse accepts. */
+function stripJsonc(text: string): string {
+    let out = '';
+    let i = 0;
+    while (i < text.length) {
+        const ch = text[i];
+        const next = text[i + 1];
+        if (ch === '"' || ch === "'") {
+            const quote = ch;
+            out += ch;
+            i++;
+            while (i < text.length) {
+                const c = text[i];
+                out += c;
+                if (c === '\\' && i + 1 < text.length) {
+                    out += text[i + 1];
+                    i += 2;
+                    continue;
+                }
+                i++;
+                if (c === quote) break;
+            }
+            continue;
+        }
+        if (ch === '/' && next === '/') {
+            i += 2;
+            while (i < text.length && text[i] !== '\n' && text[i] !== '\r') i++;
+            continue;
+        }
+        if (ch === '/' && next === '*') {
+            i += 2;
+            while (i < text.length && !(text[i] === '*' && text[i + 1] === '/')) i++;
+            i += 2;
+            continue;
+        }
+        out += ch;
+        i++;
+    }
+    return out.replace(/,\s*([}\]])/g, '$1');
+}
+
+function dateStamp(d: Date): string {
+    const p = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}`;
+}
+
+function providerFromApi(list: unknown, id: string): Record<string, unknown> | undefined {
+    const items = Array.isArray(list)
+        ? list
+        : list && typeof list === 'object' && Array.isArray((list as Record<string, unknown>).providers)
+          ? ((list as Record<string, unknown>).providers as unknown[])
+          : [];
+    for (const item of items) {
+        if (item && typeof item === 'object' && !Array.isArray(item)) {
+            const p = item as Record<string, unknown>;
+            if (p.id === id) return p;
+        }
+    }
+    return undefined;
+}
+
+/**
+ * Writes `model` (providerId:modelId) into ~/.config/opencode/opencode.jsonc:
+ * top-level model as provider/model, and that provider's baseURL + apiKey
+ * (read from Alma's providers, never hard-coded). Other fields and providers
+ * are kept; the first edit of the day backs the file up beside it.
+ */
+async function syncOpencodeConfig(model: string, api: ModelPresetsApi, file: string): Promise<void> {
+    const colon = model.indexOf(':');
+    const provider = colon > 0 ? model.slice(0, colon) : '';
+    const modelId = colon > 0 ? model.slice(colon + 1) : '';
+    if (!provider || !modelId) throw new Error(`model "${model}" is not provider:model`);
+
+    const providers = await api.getProviders();
+    const almaProvider = providerFromApi(providers, provider);
+    if (!almaProvider) throw new Error(`provider ${provider} not found`);
+
+    let config: Record<string, unknown> = {};
+    const exists = fs.existsSync(file);
+    if (exists) {
+        const raw = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
+        if (raw.trim()) {
+            const parsed: unknown = JSON.parse(stripJsonc(raw));
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                throw new Error('opencode.jsonc is not a JSON object');
+            }
+            config = { ...(parsed as Record<string, unknown>) };
+        }
+    }
+
+    const providersConfig = objectAt(config.provider);
+    const entry = objectAt(providersConfig[provider]);
+    const options = objectAt(entry.options);
+    const baseURL =
+        OPENCODE_BASE_URLS[provider] ||
+        (typeof almaProvider.baseURL === 'string' && almaProvider.baseURL.trim()) ||
+        (typeof options.baseURL === 'string' && options.baseURL.trim()) ||
+        '';
+    if (baseURL) options.baseURL = baseURL;
+    const apiKey = typeof almaProvider.apiKey === 'string' ? almaProvider.apiKey.trim() : '';
+    if (apiKey) options.apiKey = apiKey;
+    entry.options = options;
+    if (typeof entry.npm !== 'string' || !entry.npm) entry.npm = '@ai-sdk/openai-compatible';
+    if (typeof entry.name !== 'string' || !entry.name) {
+        entry.name = OPENCODE_PROVIDER_NAMES[provider] || provider;
+    }
+    providersConfig[provider] = entry;
+    config.provider = providersConfig;
+    config.model = `${provider}/${modelId}`;
+
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    if (exists) {
+        const bak = `${file}.bak-${dateStamp(new Date())}`;
+        if (!fs.existsSync(bak)) fs.copyFileSync(file, bak);
+    }
+    fs.writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
+}
 
 /** A bad request (400) or an unknown preset (404). */
 export class ModelPresetsError extends Error {
@@ -140,6 +294,8 @@ export interface ModelPresetsApi {
     putBotModel(idOrSlug: string, model: string): Promise<void>;
     /** PUT /api/threads/:id { model } */
     putThreadModel(threadId: string, model: string): Promise<void>;
+    /** GET /api/providers — where opencode's provider apiKey comes from. */
+    getProviders(): Promise<unknown>;
 }
 
 async function errorText(response: Response): Promise<string> {
@@ -178,6 +334,9 @@ export function apiModelPresets(base: string): ModelPresetsApi {
         async putThreadModel(threadId, model) {
             await call('PUT', `/api/threads/${encodeURIComponent(threadId)}`, { model, skipUpdatedAt: true });
         },
+        async getProviders() {
+            return await call('GET', '/api/providers');
+        },
     };
 }
 
@@ -199,43 +358,77 @@ export async function activateModelPreset(
 
     const applied: ModelPresetApplied = { profiles: [], bots: [], thread: '', skipped: [] };
     const threadModel = preset.models[MODEL_PRESETS_THREAD] ?? '';
-    const others = Object.keys(preset.models).filter(k => k !== MODEL_PRESETS_THREAD);
+    const autoCompactModel = preset.models[MODEL_PRESETS_AUTO_COMPACT] || threadModel;
+    const toolModel = preset.models[MODEL_PRESETS_TOOL_MODEL] || threadModel;
+    const opencodeModel = preset.models[MODEL_PRESETS_OPENCODE] || threadModel;
+    const others = Object.keys(preset.models).filter(k => !GLOBAL_MODEL_KEYS.has(k));
+    const needsSettings = others.length > 0 || !!threadModel || !!autoCompactModel || !!toolModel;
 
-    // 1. The sub-agent profiles, in settings (the Settings window's own store).
-    if (others.length > 0) {
-        let agents: Record<string, unknown> = {};
-        let profiles: Record<string, unknown>[] = [];
+    // 1. Settings: the sub-agent profiles, the chat's default and compaction
+    //    summary models, and the tool model — all in the Settings store.
+    if (needsSettings) {
+        let settings: Record<string, unknown> | null = null;
         try {
-            const settings = await api.getSettings();
-            const rawAgents = settings.agents;
-            if (rawAgents && typeof rawAgents === 'object' && !Array.isArray(rawAgents)) {
-                agents = rawAgents as Record<string, unknown>;
-            }
+            settings = await api.getSettings();
+        } catch (err) {
+            // No profile list to match against: every key falls through to the
+            // bots below, and this says why nothing in settings was set.
+            applied.skipped.push({ key: 'settings', reason: err instanceof Error ? err.message : String(err) });
+        }
+        if (settings) {
+            const agents = objectAt(settings.agents);
+            let profiles: Record<string, unknown>[] = [];
             if (Array.isArray(agents.profiles)) {
                 profiles = (agents.profiles as unknown[]).map(p =>
                     p && typeof p === 'object' && !Array.isArray(p) ? { ...(p as Record<string, unknown>) } : {}
                 );
             }
-        } catch (err) {
-            // No profile list to match against: every key falls through to the
-            // bots below, and this says why no profile was set.
-            applied.skipped.push({ key: 'settings', reason: err instanceof Error ? err.message : String(err) });
-            profiles = [];
-        }
-        const next = profiles.slice();
-        for (const key of others) {
-            const at = next.findIndex(p => typeof p.id === 'string' && p.id === key);
-            if (at < 0) continue;
-            next[at] = { ...next[at], model: preset.models[key] };
-            applied.profiles.push(key);
-        }
-        if (applied.profiles.length > 0) {
-            try {
-                await api.putSettings({ agents: { ...agents, profiles: next } });
-            } catch (err) {
-                const reason = err instanceof Error ? err.message : String(err);
-                for (const key of applied.profiles) applied.skipped.push({ key, reason: `settings not saved: ${reason}` });
-                applied.profiles = [];
+            const next = profiles.slice();
+            const candidate: string[] = [];
+            for (const key of others) {
+                const at = next.findIndex(p => typeof p.id === 'string' && p.id === key);
+                if (at < 0) continue;
+                next[at] = { ...next[at], model: preset.models[key] };
+                candidate.push(key);
+            }
+            const patch: Record<string, unknown> = {};
+            if (candidate.length > 0) patch.agents = { ...agents, profiles: next };
+            let touchedAutoCompact = false;
+            let touchedToolModel = false;
+            let touchedChat = false;
+            const chat = objectAt(settings.chat);
+            if (threadModel) {
+                chat.defaultModel = threadModel;
+                touchedChat = true;
+            }
+            if (autoCompactModel) {
+                chat.autoCompact = { ...objectAt(chat.autoCompact), summaryModel: autoCompactModel };
+                touchedChat = true;
+                touchedAutoCompact = true;
+            }
+            if (touchedChat) patch.chat = chat;
+            if (toolModel) {
+                patch.toolModel = { ...objectAt(settings.toolModel), model: toolModel };
+                touchedToolModel = true;
+            }
+            if (Object.keys(patch).length > 0) {
+                try {
+                    await api.putSettings(patch);
+                    applied.profiles = candidate;
+                } catch (err) {
+                    const reason = err instanceof Error ? err.message : String(err);
+                    for (const key of candidate) {
+                        applied.skipped.push({ key, reason: `settings not saved: ${reason}` });
+                    }
+                    if (touchedAutoCompact) {
+                        applied.skipped.push({ key: MODEL_PRESETS_AUTO_COMPACT, reason: `settings not saved: ${reason}` });
+                    }
+                    if (touchedToolModel) {
+                        applied.skipped.push({ key: MODEL_PRESETS_TOOL_MODEL, reason: `settings not saved: ${reason}` });
+                    }
+                }
+            } else {
+                applied.profiles = candidate;
             }
         }
     }
@@ -264,7 +457,17 @@ export async function activateModelPreset(
         }
     }
 
-    // 4. Remember which scheme is on.
+    // 4. opencode (herdr's sessions read ~/.config/opencode/opencode.jsonc).
+    if (opencodeModel) {
+        try {
+            await syncOpencodeConfig(opencodeModel, api, opencodeConfigPath());
+        } catch (err) {
+            const reason = err instanceof Error ? err.message : String(err);
+            applied.skipped.push({ key: MODEL_PRESETS_OPENCODE, reason });
+        }
+    }
+
+    // 5. Remember which scheme is on.
     try {
         saveModelPresets({ active: preset.id, presets: data.presets }, file);
     } catch (err) {
