@@ -27,7 +27,33 @@ func accountJSON(x AgentAccount) *jsonx.Object {
 	if email != "" {
 		o.Set("email", email)
 	}
+	if envObj := accountEnvJSON(x.Env); envObj != nil {
+		o.Set("env", envObj)
+	}
 	return o
+}
+
+func parseBodyEnv(b *jsonx.Object) (map[string]string, bool, error) {
+	raw, has := b.Get("env")
+	if !has {
+		return nil, false, nil
+	}
+	if raw == nil {
+		return nil, true, nil
+	}
+	o := objOf(raw)
+	if o == nil {
+		return nil, true, badAccount{"bad_request", "env must be an object of strings"}
+	}
+	out := make(map[string]string, len(o.Keys()))
+	for _, k := range o.Keys() {
+		v, ok := o.Val(k).(string)
+		if !ok {
+			return nil, true, badAccount{"bad_request", "env values must be strings"}
+		}
+		out[k] = v
+	}
+	return out, true, nil
 }
 
 // accountsList is GET /api/herdr/accounts: {accounts, found, off?}. found is
@@ -51,25 +77,44 @@ func (s *Service) accountsList(w http.ResponseWriter, r *http.Request, _ []byte,
 	return nil
 }
 
-// accountAdd is POST /api/herdr/accounts {agent, name, dir?}.
+// accountAdd is POST /api/herdr/accounts {agent, name, dir?, env?}.
 func (s *Service) accountAdd(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	b, ok := b88Body(r, body, over)
 	if !ok {
 		rpcError(w, r, 400, "bad_request", "expected a JSON object")
 		return nil
 	}
-	x, err := s.Runtime.Accounts.Add(trimmedStr(b.Val("agent")), trimmedStr(b.Val("name")), trimmedStr(b.Val("dir")))
+	env, _, err := parseBodyEnv(b)
+	if err != nil {
+		return s.accountAnswer(w, r, AgentAccount{}, err)
+	}
+	x, err := s.Runtime.Accounts.AddWithEnv(trimmedStr(b.Val("agent")), trimmedStr(b.Val("name")), trimmedStr(b.Val("dir")), env)
 	return s.accountAnswer(w, r, x, err)
 }
 
-// accountRename is PUT /api/herdr/accounts/:id {name}.
+// accountRename is PUT /api/herdr/accounts/:id {name?, env?}.
 func (s *Service) accountRename(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	b, ok := b88Body(r, body, over)
 	if !ok {
 		rpcError(w, r, 400, "bad_request", "expected a JSON object")
 		return nil
 	}
-	x, err := s.Runtime.Accounts.Rename(router.Param(r, "id"), trimmedStr(b.Val("name")))
+	id := router.Param(r, "id")
+	env, hasEnv, err := parseBodyEnv(b)
+	if err != nil {
+		return s.accountAnswer(w, r, AgentAccount{}, err)
+	}
+	_, hasName := b.Get("name")
+	var x AgentAccount
+	if hasName || !hasEnv {
+		x, err = s.Runtime.Accounts.Rename(id, trimmedStr(b.Val("name")))
+		if err != nil {
+			return s.accountAnswer(w, r, x, err)
+		}
+	}
+	if hasEnv {
+		x, err = s.Runtime.Accounts.SetEnv(id, env)
+	}
 	return s.accountAnswer(w, r, x, err)
 }
 

@@ -2,6 +2,7 @@ package herdr
 
 import (
 	"encoding/base64"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -103,7 +104,7 @@ func TestAccountsStore(t *testing.T) {
 	// the first one makes.
 	now := 1000.0
 	b := NewAgentAccounts(filepath.Join(home, "accounts.json"), home, func() float64 { return now })
-	if got := b.List(); len(got) != 2 || got[0] != work || got[1].Name != "Private" {
+	if got := b.List(); len(got) != 2 || got[0].ID != work.ID || got[0].Name != work.Name || got[0].Agent != work.Agent || got[0].Dir != work.Dir || !maps.Equal(got[0].Env, work.Env) || got[1].Name != "Private" {
 		t.Fatalf("%+v", got)
 	}
 	time.Sleep(20 * time.Millisecond)
@@ -345,6 +346,76 @@ func TestAccountRoutes(t *testing.T) {
 	}
 	if _, err := os.Stat(workDir); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestAccountEnv(t *testing.T) {
+	home := t.TempDir()
+	a := accountsIn(t, home)
+	proxyEnv := map[string]string{
+		"HTTP_PROXY":  "http://127.0.0.1:17943",
+		"HTTPS_PROXY": "http://127.0.0.1:17943",
+		"NO_PROXY":    "localhost,127.0.0.1,::1",
+	}
+	acct, err := a.AddWithEnv("claude", "JP", "", proxyEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !maps.Equal(acct.Env, proxyEnv) {
+		t.Fatalf("AddWithEnv env = %+v, want %+v", acct.Env, proxyEnv)
+	}
+	// Reloading from disk preserves env.
+	reloaded := NewAgentAccounts(filepath.Join(home, "accounts.json"), home, nil)
+	got, ok := reloaded.Get(acct.ID)
+	if !ok || !maps.Equal(got.Env, proxyEnv) {
+		t.Fatalf("reloaded = %+v %v", got, ok)
+	}
+	// Validation rejects bad keys, managed folder var, and control/quote chars.
+	for _, bad := range []map[string]string{
+		{"1BAD": "x"},
+		{"CLAUDE_CONFIG_DIR": "/tmp/other"},
+		{"HTTP_PROXY": "http://127.0.0.1:17943\nrm -rf /"},
+		{"HTTP_PROXY": `http://127.0.0.1:17943"`},
+	} {
+		if _, err := a.SetEnv(acct.ID, bad); err == nil {
+			t.Errorf("SetEnv(%v) succeeded, want error", bad)
+		}
+	}
+	// onAccount passes env to the launched command and does not leak to the next.
+	wantTail := "CLAUDE_CONFIG_DIR=" + shellQuote(acct.Dir) +
+		" HTTPS_PROXY=" + shellQuote("http://127.0.0.1:17943") +
+		" HTTP_PROXY=" + shellQuote("http://127.0.0.1:17943") +
+		" NO_PROXY=" + shellQuote("localhost,127.0.0.1,::1") + " claude"
+	if gotLine := onAccount("zsh", "claude", acct); gotLine != wantTail {
+		t.Errorf("zsh line: %s", gotLine)
+	}
+	if gotLine := onAccount("csh", "claude", acct); gotLine != "env "+wantTail {
+		t.Errorf("csh line: %s", gotLine)
+	}
+	win := AgentAccount{Agent: "claude", Dir: `C:\Users\a\.claude-jp`, Env: map[string]string{"HTTPS_PROXY": "http://127.0.0.1:17943"}}
+	if gotLine := onAccount("pwsh", "claude", win); gotLine != `$almaWas0=$env:CLAUDE_CONFIG_DIR; $almaWas1=$env:HTTPS_PROXY; $env:CLAUDE_CONFIG_DIR='C:\Users\a\.claude-jp'; $env:HTTPS_PROXY='http://127.0.0.1:17943'; try { claude } finally { $env:CLAUDE_CONFIG_DIR=$almaWas0; $env:HTTPS_PROXY=$almaWas1 }` {
+		t.Errorf("pwsh line: %s", gotLine)
+	}
+	if gotLine := onAccount("cmd", "claude", win); gotLine != `set "CLAUDE_CONFIG_DIR=C:\Users\a\.claude-jp" && set "HTTPS_PROXY=http://127.0.0.1:17943" && claude & set "CLAUDE_CONFIG_DIR=" & set "HTTPS_PROXY="` {
+		t.Errorf("cmd line: %s", gotLine)
+	}
+	if runtime.GOOS != "windows" {
+		if exe, err := exec.LookPath("sh"); err == nil {
+			show := `sh -c 'printf "%s|%s|" "$CLAUDE_CONFIG_DIR" "$HTTPS_PROXY"'`
+			cmd := exec.Command(exe, "-c", onAccount("sh", show, acct)+"; "+show)
+			cmd.Env = append(slices.DeleteFunc(os.Environ(), func(e string) bool {
+				return strings.HasPrefix(e, "CLAUDE_CONFIG_DIR=") || strings.HasPrefix(e, "HTTPS_PROXY=")
+			}), "HOME="+t.TempDir())
+			out, err := cmd.CombinedOutput()
+			if err != nil || string(out) != acct.Dir+"|http://127.0.0.1:17943|||" {
+				t.Errorf("sh exec: %q %v", out, err)
+			}
+		}
+	}
+	// SetEnv(nil) clears env.
+	cleared, err := a.SetEnv(acct.ID, nil)
+	if err != nil || len(cleared.Env) != 0 {
+		t.Fatalf("clear env = %+v %v", cleared, err)
 	}
 }
 

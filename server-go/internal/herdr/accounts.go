@@ -45,6 +45,9 @@ type AgentAccount struct {
 	// Dir is the agent's folder, exactly as it is given to the agent:
 	// Claude Code names its keychain entry after this very text.
 	Dir string
+	// Env holds optional launch environment variables (for example
+	// HTTP_PROXY, HTTPS_PROXY, NO_PROXY, TZ) passed alongside Dir.
+	Env map[string]string
 }
 
 // accountVar is the variable that gives agent another folder, "" for an
@@ -159,6 +162,7 @@ func readAccounts(file string) []AgentAccount {
 		if c.ID == "" || c.Name == "" || accountVar(c.Agent) == "" || accountDirWhy(c.Dir) != "" {
 			continue
 		}
+		c.Env = readAccountEnv(c.Agent, x.Val("env"))
 		out = append(out, c)
 	}
 	return out
@@ -168,7 +172,11 @@ func (a *AgentAccounts) save(list []AgentAccount) error {
 	if a.file != "" {
 		items := make([]any, 0, len(list))
 		for _, x := range list {
-			items = append(items, obj("id", x.ID, "name", x.Name, "agent", x.Agent, "dir", x.Dir))
+			item := obj("id", x.ID, "name", x.Name, "agent", x.Agent, "dir", x.Dir)
+			if envObj := accountEnvJSON(x.Env); envObj != nil {
+				item.Set("env", envObj)
+			}
+			items = append(items, item)
 		}
 		if err := writeWhole(a.file, strconv.Itoa(os.Getpid()), jsonx.Marshal(obj("accounts", items))); err != nil {
 			return err
@@ -177,6 +185,70 @@ func (a *AgentAccounts) save(list []AgentAccount) error {
 	a.stamp, a.looked = fileStamp(a.file), a.now()
 	a.set(list)
 	return nil
+}
+
+var envKeyRe = lazyre.New(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+func accountEnvWhy(agent, key, val string) string {
+	if !envKeyRe.MatchString(key) {
+		return "invalid env variable name: " + key
+	}
+	if strings.EqualFold(key, accountVar(agent)) {
+		return key + " is managed by the account folder"
+	}
+	if strings.IndexFunc(val, unicode.IsControl) >= 0 || strings.Contains(val, `"`) || !utf8.ValidString(val) {
+		return "env value for " + key + " can't be used"
+	}
+	return ""
+}
+
+func validateAccountEnv(agent string, env map[string]string) (map[string]string, error) {
+	if len(env) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]string, len(env))
+	for k, v := range env {
+		if why := accountEnvWhy(agent, k, v); why != "" {
+			return nil, badAccount{"bad_request", why}
+		}
+		out[k] = v
+	}
+	return out, nil
+}
+
+func readAccountEnv(agent string, raw any) map[string]string {
+	o := objOf(raw)
+	if o == nil {
+		return nil
+	}
+	var out map[string]string
+	for _, k := range o.Keys() {
+		v, ok := o.Val(k).(string)
+		if !ok || accountEnvWhy(agent, k, v) != "" {
+			continue
+		}
+		if out == nil {
+			out = map[string]string{}
+		}
+		out[k] = v
+	}
+	return out
+}
+
+func accountEnvJSON(env map[string]string) *jsonx.Object {
+	if len(env) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(env))
+	for k := range env {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	o := jsonx.NewObject()
+	for _, k := range keys {
+		o.Set(k, env[k])
+	}
+	return o
 }
 
 // badAccount is a request the person can put right. Code tells a client that
@@ -216,10 +288,19 @@ var notSlug = lazyre.New(`[^a-z0-9]+`)
 // Add makes an account. dir "" is a new folder beside the default one,
 // named after the account.
 func (a *AgentAccounts) Add(agent, name, dir string) (AgentAccount, error) {
+	return a.AddWithEnv(agent, name, dir, nil)
+}
+
+// AddWithEnv makes an account with optional launch environment variables.
+func (a *AgentAccounts) AddWithEnv(agent, name, dir string, env map[string]string) (AgentAccount, error) {
 	if accountVar(agent) == "" {
 		return AgentAccount{}, badAccount{"bad_request", "accounts are for claude and codex"}
 	}
 	name, err := accountName(name)
+	if err != nil {
+		return AgentAccount{}, err
+	}
+	cleanEnv, err := validateAccountEnv(agent, env)
 	if err != nil {
 		return AgentAccount{}, err
 	}
@@ -267,7 +348,7 @@ func (a *AgentAccounts) Add(agent, name, dir string) (AgentAccount, error) {
 		}
 		shareAccountFiles(agent, base, dir)
 	}
-	x := AgentAccount{ID: a.freeID(), Name: name, Agent: agent, Dir: dir}
+	x := AgentAccount{ID: a.freeID(), Name: name, Agent: agent, Dir: dir, Env: cleanEnv}
 	return x, a.save(append(slices.Clone(a.list), x))
 }
 
@@ -314,6 +395,24 @@ func (a *AgentAccounts) Rename(id, name string) (AgentAccount, error) {
 	}
 	list := slices.Clone(a.list)
 	list[i].Name = name
+	return list[i], a.save(list)
+}
+
+// SetEnv replaces the account's launch environment variables (nil clears them).
+func (a *AgentAccounts) SetEnv(id string, env map[string]string) (AgentAccount, error) {
+	a.List()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	i := slices.IndexFunc(a.list, func(x AgentAccount) bool { return x.ID == id })
+	if i < 0 {
+		return AgentAccount{}, errNoAccount
+	}
+	cleanEnv, err := validateAccountEnv(a.list[i].Agent, env)
+	if err != nil {
+		return AgentAccount{}, err
+	}
+	list := slices.Clone(a.list)
+	list[i].Env = cleanEnv
 	return list[i], a.save(list)
 }
 
@@ -426,22 +525,63 @@ func openedSession(agent string, args []string) string {
 }
 
 // onAccount is line, an agent's command as it is typed at shell (the
-// program's name), with the account's folder given to that one command: what
-// is started at the same prompt later is on the default login again.
+// program's name), with the account's folder and optional launch env vars
+// given to that one command: what is started at the same prompt later is on
+// the default login again.
 func onAccount(shell, line string, x AgentAccount) string {
-	name := accountVar(x.Agent)
+	type envPair struct{ key, val string }
+	pairs := []envPair{{key: accountVar(x.Agent), val: x.Dir}}
+	if len(x.Env) > 0 {
+		keys := make([]string, 0, len(x.Env))
+		for k := range x.Env {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		for _, k := range keys {
+			if accountEnvWhy(x.Agent, k, x.Env[k]) == "" {
+				pairs = append(pairs, envPair{key: k, val: x.Env[k]})
+			}
+		}
+	}
 	switch shell {
 	case "pwsh", "powershell":
-		// finally: Ctrl+C ends the line early, and the variable must not
+		// finally: Ctrl+C ends the line early, and the variables must not
 		// stay behind.
-		return "$almaWas=$env:" + name + "; $env:" + name + "='" + strings.ReplaceAll(x.Dir, "'", "''") +
-			"'; try { " + line + " } finally { $env:" + name + "=$almaWas }"
+		if len(pairs) == 1 {
+			p := pairs[0]
+			return "$almaWas=$env:" + p.key + "; $env:" + p.key + "='" + strings.ReplaceAll(p.val, "'", "''") +
+				"'; try { " + line + " } finally { $env:" + p.key + "=$almaWas }"
+		}
+		var save, set, restore []string
+		for i, p := range pairs {
+			tmp := "$almaWas" + strconv.Itoa(i)
+			save = append(save, tmp+"=$env:"+p.key)
+			set = append(set, "$env:"+p.key+"='"+strings.ReplaceAll(p.val, "'", "''")+"'")
+			restore = append(restore, "$env:"+p.key+"="+tmp)
+		}
+		return strings.Join(save, "; ") + "; " + strings.Join(set, "; ") + "; try { " + line + " } finally { " + strings.Join(restore, "; ") + " }"
 	case "cmd":
-		return `set "` + name + "=" + x.Dir + `" && ` + line + ` & set "` + name + `="`
+		var set, unset []string
+		for _, p := range pairs {
+			set = append(set, `set "`+p.key+"="+p.val+`"`)
+			unset = append(unset, `set "`+p.key+`="`)
+		}
+		return strings.Join(set, " && ") + " && " + line + " & " + strings.Join(unset, " & ")
 	case "csh", "tcsh":
-		return "env " + name + "=" + shellQuote(x.Dir) + " " + line
+		parts := make([]string, 0, len(pairs)+2)
+		parts = append(parts, "env")
+		for _, p := range pairs {
+			parts = append(parts, p.key+"="+shellQuote(p.val))
+		}
+		parts = append(parts, line)
+		return strings.Join(parts, " ")
 	}
-	return name + "=" + shellQuote(x.Dir) + " " + line
+	parts := make([]string, 0, len(pairs)+1)
+	for _, p := range pairs {
+		parts = append(parts, p.key+"="+shellQuote(p.val))
+	}
+	parts = append(parts, line)
+	return strings.Join(parts, " ")
 }
 
 // shellNameOf is the shell in t's foreground, as shells names it.
