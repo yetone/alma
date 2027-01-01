@@ -985,6 +985,13 @@ func (a *Agent) dispatchLocked(ctx context.Context, in DispatchInput) (*jsonx.Ob
 	if in.Origin != "" {
 		source0 = in.Origin
 	}
+	reportThreadID := in.ReportThreadID
+	if reportThreadID == "" && in.Origin == "" {
+		reportThreadID = in.SourceThreadID
+		if reportThreadID == "" {
+			reportThreadID = main
+		}
+	}
 	fields := obj("kind", "dispatch", "title", title, "source", source0)
 	if replyTo != nil {
 		fields.Set("replyTo", replyTo)
@@ -1004,8 +1011,8 @@ func (a *Agent) dispatchLocked(ctx context.Context, in DispatchInput) (*jsonx.Ob
 	if in.GoalTaskID != "" {
 		fields.Set("goalTaskId", in.GoalTaskID)
 	}
-	if in.ReportThreadID != "" {
-		fields.Set("reportThreadId", in.ReportThreadID)
+	if reportThreadID != "" {
+		fields.Set("reportThreadId", reportThreadID)
 	}
 	run := a.newRunLocked(fields)
 	runID := sv(run, "id")

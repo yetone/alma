@@ -986,6 +986,34 @@ func TestHerdrFollowAlwaysReportsAndTracksDelivery(t *testing.T) {
 // into the main conversation; a report into a conversation that is gone
 // still reaches the main one (Discord: jujuxia — done / delivered, the
 // receipt in the main chat).
+// A dispatch report stays in the conversation that was main when the run
+// started, even if another conversation becomes main while delivery waits.
+func TestDispatchReportKeepsTheOriginalMainThread(t *testing.T) {
+	a, h, _ := newTurnAgent(t, `{"settings":{"threadId":"main","reportResults":true}}`)
+	ctx := context.Background()
+	h.mu.Lock()
+	h.busy = true
+	h.mu.Unlock()
+	run, err := a.Dispatch(ctx, DispatchInput{Title: "Original", Task: "Keep this report in A"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, h, func() bool { return len(h.turns) == 1 })
+	a.ThreadEvent(ctx, "generation_completed", obj("threadId", sv(run, "threadId"), "assistantMessageId", "m1"))
+	if err := a.SetMainThread(ctx, "other"); err != nil {
+		t.Fatal(err)
+	}
+	h.mu.Lock()
+	h.busy = false
+	h.mu.Unlock()
+	a.ThreadEvent(ctx, "generation_completed", obj("threadId", "other", "assistantMessageId", "m2"))
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.notices) != 1 || !strings.HasPrefix(h.notices[0], "main|") {
+		t.Fatalf("report moved to the new main thread: %v", h.notices)
+	}
+}
+
 func TestReportGoesToTheAskingThread(t *testing.T) {
 	a, h, _ := newTurnAgent(t, `{"settings":{"threadId":"main","reportResults":true},"runs":[]}`)
 	ctx := context.Background()
