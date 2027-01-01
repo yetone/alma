@@ -16931,6 +16931,120 @@ Options:
         let lastOutputWasText = false; // track if we need newline before tool indicator
         const toolNames = {}; // partIndex → tool name
         const toolInputs = {}; // partIndex → accumulated input
+        const isTextPart = t => t === 'text' || t === 'output_text';
+        const asId = v => (typeof v === 'string' ? v : '');
+        const countedText = new Map(); // messageId → assistant text already emitted
+        const countedReasoning = new Map(); // messageId → reasoning text already emitted
+        const announcedTools = new Set(); // tool key already printed in -v
+        const nestedParts = new Set(); // `${messageId}:${partIndex}` belonging to a subagent
+
+        const isNestedPart = (msgId, partIndex) => msgId && typeof partIndex !== 'undefined' && nestedParts.has(`${msgId}:${partIndex}`);
+
+        const toolKey = (msgId, part, partIndex) => {
+            if (!msgId) return '';
+            if (typeof part?.toolCallId === 'string' && part.toolCallId) return `${msgId}:tc:${part.toolCallId}`;
+            return typeof partIndex !== 'undefined' ? `${msgId}:${partIndex}` : '';
+        };
+
+        const writeNormal = chunk => {
+            if (!chunk) return true;
+            if (noStream) {
+                fullText += chunk;
+                lastOutputWasText = true;
+                return true;
+            }
+            try {
+                process.stdout.write(raw ? stripMarkdown(chunk) : chunk);
+                lastOutputWasText = true;
+                return true;
+            } catch (e) {
+                if (e.code === 'EPIPE') {
+                    ws.close();
+                    return false;
+                }
+                throw e;
+            }
+        };
+
+        const emitText = initial => {
+            if (!initial) return true;
+            if (inNativeReasoning && showVerbose) {
+                process.stderr.write(`${reset}\n`);
+                inNativeReasoning = false;
+            }
+            let text = initial;
+            // Parse <think>...</think> within text stream
+            while (text.length > 0) {
+                if (inThinking) {
+                    const endIdx = text.indexOf('</think>');
+                    if (endIdx >= 0) {
+                        const thinkPart = text.slice(0, endIdx);
+                        if (showVerbose) {
+                            if (thinkPart) process.stderr.write(`${dim}${thinkPart}${reset}`);
+                            process.stderr.write(`${reset}\n`);
+                        }
+                        inThinking = false;
+                        text = text.slice(endIdx + '</think>'.length).replace(/^\n+/, '');
+                    } else {
+                        if (showVerbose && text) process.stderr.write(`${dim}${text}${reset}`);
+                        text = '';
+                    }
+                } else {
+                    const startIdx = text.indexOf('<think>');
+                    if (startIdx >= 0) {
+                        if (!writeNormal(text.slice(0, startIdx))) return false;
+                        inThinking = true;
+                        if (showVerbose) process.stderr.write(`${dim}▸ `);
+                        text = text.slice(startIdx + '<think>'.length).replace(/^\n/, '');
+                    } else {
+                        if (!writeNormal(text)) return false;
+                        text = '';
+                    }
+                }
+            }
+            return true;
+        };
+
+        const emitReasoning = (text, state) => {
+            if (!showVerbose || !text) return;
+            if (!inNativeReasoning) {
+                process.stderr.write(`${dim}▸ `);
+                inNativeReasoning = true;
+            }
+            process.stderr.write(`${dim}${text}${reset}`);
+            if (state && state !== 'streaming') {
+                process.stderr.write(`${reset}\n`);
+                inNativeReasoning = false;
+            }
+        };
+
+        const emitToolStart = (part, partIndex, dedupeKey) => {
+            if (!showVerbose || !part || part.parentToolCallId) return;
+            let toolName;
+            if (part.type === 'tool-invocation') {
+                toolName = part.toolInvocation?.toolName || part.toolName || 'unknown';
+            } else if (part.type?.startsWith('tool-')) {
+                toolName = part.type.slice(5); // Remove "tool-" prefix
+            } else {
+                return;
+            }
+            if (dedupeKey) {
+                if (announcedTools.has(dedupeKey)) return;
+                announcedTools.add(dedupeKey);
+            }
+            if (typeof partIndex !== 'undefined') {
+                toolNames[partIndex] = toolName;
+            }
+            if (inNativeReasoning) {
+                process.stderr.write(`${reset}\n`);
+                inNativeReasoning = false;
+            }
+            if (lastOutputWasText) {
+                process.stderr.write(`\n`);
+                lastOutputWasText = false;
+            }
+            process.stderr.write(`${cyan}▸ ${toolName}${reset}\n`);
+        };
 
         const done = new Promise((resolve, reject) => {
             // INACTIVITY timeout, not wall-clock: long agentic runs (tool loops, sprint
@@ -16995,127 +17109,114 @@ Options:
                         armTimeout();
                     }
 
-                    if (type === 'message_delta' && payload?.threadId === threadId) {
+                    // The assistant's first row carries the opening chunk(s) that the server
+                    // snapshots before diffing subsequent message_delta frames.
+                    if (type === 'message_added' && payload?.threadId === threadId && !payload.parentToolCallId) {
+                        const added = payload.message;
+                        const meta = payload.metadata || added?.metadata;
+                        if (
+                            added?.role === 'assistant' &&
+                            Array.isArray(added.parts) &&
+                            !meta?.isCompactionIndicator &&
+                            !meta?.isCompactionSummary
+                        ) {
+                            const msgId = asId(payload.id) || asId(added.id);
+                            const ownParts = added.parts.filter(p => p && !p.parentToolCallId);
+                            const fullTextInRow = ownParts
+                                .filter(p => isTextPart(p.type) && typeof p.text === 'string')
+                                .map(p => p.text)
+                                .join('');
+                            const prevText = msgId ? countedText.get(msgId) || '' : '';
+                            const emitTextFrom =
+                                fullTextInRow.length > prevText.length && fullTextInRow.startsWith(prevText) ? prevText.length : Infinity;
+
+                            const fullReasoningInRow = ownParts
+                                .filter(p => p.type === 'reasoning' && typeof p.text === 'string')
+                                .map(p => p.text)
+                                .join('');
+                            const prevReasoning = msgId ? countedReasoning.get(msgId) || '' : '';
+                            const emitReasoningFrom =
+                                fullReasoningInRow.length > prevReasoning.length && fullReasoningInRow.startsWith(prevReasoning)
+                                    ? prevReasoning.length
+                                    : Infinity;
+
+                            if (msgId && emitTextFrom !== Infinity) countedText.set(msgId, fullTextInRow);
+                            if (msgId && emitReasoningFrom !== Infinity) countedReasoning.set(msgId, fullReasoningInRow);
+
+                            let seenText = 0;
+                            let seenReasoning = 0;
+                            for (let i = 0; i < added.parts.length; i++) {
+                                const part = added.parts[i];
+                                if (!part) continue;
+                                if (part.parentToolCallId) {
+                                    if (msgId) nestedParts.add(`${msgId}:${i}`);
+                                    continue;
+                                }
+                                if (part.type === 'reasoning' && typeof part.text === 'string') {
+                                    const end = seenReasoning + part.text.length;
+                                    if (end > emitReasoningFrom) {
+                                        emitReasoning(part.text.slice(Math.max(0, emitReasoningFrom - seenReasoning)), part.state);
+                                    }
+                                    seenReasoning = end;
+                                } else if (isTextPart(part.type) && typeof part.text === 'string') {
+                                    const end = seenText + part.text.length;
+                                    if (end > emitTextFrom) {
+                                        if (!emitText(part.text.slice(Math.max(0, emitTextFrom - seenText)))) return;
+                                    }
+                                    seenText = end;
+                                } else {
+                                    emitToolStart(part, i, toolKey(msgId, part, i));
+                                }
+                            }
+                        }
+                    }
+
+                    if (type === 'message_delta' && payload?.threadId === threadId && !payload.parentToolCallId) {
                         // Streaming text deltas
                         if (Array.isArray(payload.deltas)) {
                             for (const delta of payload.deltas) {
-                                // ── Regular text (may contain <think> tags) ──
-                                if (delta.type === 'text_append' && delta.partType === 'text') {
-                                    let text = delta.text;
+                                const msgId = asId(payload.messageId) || asId(delta.messageId);
+                                if (delta.type === 'part_update' && delta.updates?.parentToolCallId && msgId && typeof delta.partIndex !== 'undefined') {
+                                    nestedParts.add(`${msgId}:${delta.partIndex}`);
+                                    continue;
+                                }
+                                if (delta.parentToolCallId || isNestedPart(msgId, delta.partIndex)) {
+                                    continue;
+                                }
 
-                                    // Parse <think>...</think> within text stream
-                                    while (text.length > 0) {
-                                        if (inThinking) {
-                                            // Look for </think> end tag
-                                            const endIdx = text.indexOf('</think>');
-                                            if (endIdx >= 0) {
-                                                // Output thinking portion
-                                                const thinkPart = text.slice(0, endIdx);
-                                                if (showVerbose && thinkPart) {
-                                                    process.stderr.write(`${dim}${thinkPart}${reset}`);
-                                                }
-                                                process.stderr.write(`${reset}\n`);
-                                                inThinking = false;
-                                                text = text.slice(endIdx + '</think>'.length);
-                                                // Skip leading whitespace/newlines after </think>
-                                                text = text.replace(/^\n+/, '');
-                                            } else {
-                                                // Still inside thinking, output all remaining to stderr
-                                                if (showVerbose && text) {
-                                                    process.stderr.write(`${dim}${text}${reset}`);
-                                                }
-                                                text = '';
-                                            }
-                                        } else {
-                                            // Look for <think> start tag
-                                            const startIdx = text.indexOf('<think>');
-                                            if (startIdx >= 0) {
-                                                // Output normal text before <think>
-                                                const normalPart = text.slice(0, startIdx);
-                                                if (normalPart) {
-                                                    if (noStream) {
-                                                        fullText += normalPart;
-                                                        lastOutputWasText = true;
-                                                    } else {
-                                                        try {
-                                                            process.stdout.write(raw ? stripMarkdown(normalPart) : normalPart);
-                                                            lastOutputWasText = true;
-                                                        } catch (e) {
-                                                            if (e.code === 'EPIPE') {
-                                                                ws.close();
-                                                                return;
-                                                            }
-                                                            throw e;
-                                                        }
-                                                    }
-                                                }
-                                                // Enter thinking mode
-                                                inThinking = true;
-                                                if (showVerbose) {
-                                                    process.stderr.write(`${dim}▸ `);
-                                                }
-                                                text = text.slice(startIdx + '<think>'.length);
-                                                // Skip leading newline after <think>
-                                                text = text.replace(/^\n/, '');
-                                            } else {
-                                                // No <think> tag, output as normal text
-                                                if (noStream) {
-                                                    fullText += text;
-                                                    lastOutputWasText = true;
-                                                } else {
-                                                    try {
-                                                        process.stdout.write(raw ? stripMarkdown(text) : text);
-                                                        lastOutputWasText = true;
-                                                    } catch (e) {
-                                                        if (e.code === 'EPIPE') {
-                                                            ws.close();
-                                                            return;
-                                                        }
-                                                        throw e;
-                                                    }
-                                                }
-                                                text = '';
-                                            }
-                                        }
-                                    }
+                                // ── Regular text (may contain <think> tags) ──
+                                if (delta.type === 'text_append' && isTextPart(delta.partType) && typeof delta.text === 'string' && delta.text) {
+                                    if (msgId) countedText.set(msgId, (countedText.get(msgId) || '') + delta.text);
+                                    if (!emitText(delta.text)) return;
                                 }
 
                                 // ── Native reasoning (Claude, etc.) ──
-                                if (delta.type === 'text_append' && delta.partType === 'reasoning' && showVerbose) {
-                                    if (!inNativeReasoning) {
-                                        process.stderr.write(`${dim}▸ `);
-                                        inNativeReasoning = true;
-                                    }
-                                    process.stderr.write(`${dim}${delta.text}${reset}`);
+                                if (delta.type === 'text_append' && delta.partType === 'reasoning' && typeof delta.text === 'string' && delta.text) {
+                                    if (msgId) countedReasoning.set(msgId, (countedReasoning.get(msgId) || '') + delta.text);
+                                    emitReasoning(delta.text, 'streaming');
                                 }
                                 if (delta.type === 'text_done' && delta.partType === 'reasoning' && inNativeReasoning) {
                                     process.stderr.write(`${reset}\n`);
                                     inNativeReasoning = false;
                                 }
 
-                                // ── Tool invocation ──
-                                if (delta.type === 'part_add' && showVerbose) {
+                                // ── New part (post-reasoning / post-tool text, reasoning, or tool invocation) ──
+                                if (delta.type === 'part_add' && delta.part) {
                                     const part = delta.part;
-                                    if (part?.type?.startsWith('tool-')) {
-                                        const toolName = part.type.slice(5); // Remove "tool-" prefix
-                                        if (typeof delta.partIndex !== 'undefined') {
-                                            toolNames[delta.partIndex] = toolName;
+                                    if (part.parentToolCallId) {
+                                        if (msgId && typeof delta.partIndex !== 'undefined') {
+                                            nestedParts.add(`${msgId}:${delta.partIndex}`);
                                         }
-                                        if (lastOutputWasText) {
-                                            process.stderr.write(`\n`);
-                                            lastOutputWasText = false;
-                                        }
-                                        process.stderr.write(`${cyan}▸ ${toolName}${reset}\n`);
-                                    } else if (part?.type === 'tool-invocation') {
-                                        const toolName = part.toolName || 'unknown';
-                                        if (typeof delta.partIndex !== 'undefined') {
-                                            toolNames[delta.partIndex] = toolName;
-                                        }
-                                        if (lastOutputWasText) {
-                                            process.stderr.write(`\n`);
-                                            lastOutputWasText = false;
-                                        }
-                                        process.stderr.write(`${cyan}▸ ${toolName}${reset}\n`);
+                                        continue;
+                                    }
+                                    if (isTextPart(part.type) && typeof part.text === 'string' && part.text) {
+                                        if (msgId) countedText.set(msgId, (countedText.get(msgId) || '') + part.text);
+                                        if (!emitText(part.text)) return;
+                                    } else if (part.type === 'reasoning' && typeof part.text === 'string' && part.text) {
+                                        if (msgId) countedReasoning.set(msgId, (countedReasoning.get(msgId) || '') + part.text);
+                                        emitReasoning(part.text, part.state);
+                                    } else {
+                                        emitToolStart(part, delta.partIndex, toolKey(msgId, part, delta.partIndex));
                                     }
                                 }
 
