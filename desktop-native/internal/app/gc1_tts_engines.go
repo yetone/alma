@@ -328,15 +328,17 @@ func (a *App) gc1TtsEngineToast(ev api.TTSEvent) {
 		} else {
 			d.detail = w4Tf("ttsDownload.progress", "{{downloaded}} of {{total}}", "downloaded", w4TtsBytes(ev.Downloaded), "total", w4TtsBytes(ev.Total))
 		}
-		it := a.c2PushKeyedMainToast(key, toastPlain, "", "")
-		it.left, it.w4Body, it.z2W = w4TtsForever, d, z2TtsToastWidth
+		a.w4TtsProgress(key, d)
 	case "engine-ready":
+		delete(a.w4Downloads, key)
 		it := a.c2PushKeyedMainToast(key, toastSuccess, w4Tf("ttsDownload.ready", "{{label}} voice is ready", "label", label), "")
 		it.left, it.w4Body = 3000*time.Millisecond, nil
 	case "engine-error":
+		delete(a.w4Downloads, key)
 		it := a.c2PushKeyedMainToast(key, toastError, w4Tf("ttsDownload.failed", "{{label}} voice download failed", "label", label), ev.Message)
 		it.left, it.w4Body = 6000*time.Millisecond, nil
 	case "engine-cancelled":
+		delete(a.w4Downloads, key)
 		for _, it := range a.toasts {
 			if it.c2Key == key && it.removed.IsZero() {
 				it.removed = time.Now()

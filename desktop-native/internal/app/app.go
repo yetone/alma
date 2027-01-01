@@ -208,6 +208,7 @@ type App struct {
 	draft        map[string]string
 	md           markdown.Options
 	toasts       []*toastItem
+	w4Downloads  map[string]*toastItem // one progress toast per active voice download
 	toastSeq     int
 	n4Swapped    bool // n4_swtoast.go
 	toastTick    time.Time

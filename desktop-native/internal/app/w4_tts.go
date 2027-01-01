@@ -86,6 +86,24 @@ func w4TtsBytes(b float64) string {
 // w4TtsForever is sonner's duration: Infinity.
 const w4TtsForever = time.Duration(math.MaxInt64 / 2)
 
+// Keep the original toast until the download ends, even after a swipe
+// unmounts it. Looking it up in the live stack on every progress event
+// would create a new toast as soon as the user dismissed the first one.
+func (a *App) w4TtsProgress(key string, d *w4TtsDl) {
+	it := a.w4Downloads[key]
+	if it == nil {
+		if a.w4Downloads == nil {
+			a.w4Downloads = make(map[string]*toastItem)
+		}
+		it = a.c2PushKeyedMainToast(key, toastPlain, "", "")
+		it.left, it.z2W = w4TtsForever, z2TtsToastWidth
+		a.w4Downloads[key] = it
+	}
+	if it.removed.IsZero() {
+		it.w4Body = d
+	}
+}
+
 // w4TtsHandle is TtsDownloadNotifications' handle(event).
 func (a *App) w4TtsHandle(ev api.TTSEvent) {
 	if ev.Engine != "" { // gc1_tts_engines.go: handleEngine
@@ -112,15 +130,17 @@ func (a *App) w4TtsHandle(ev api.TTSEvent) {
 		default:
 			d.detail = i18n.T("ttsDownload.starting", "Starting…")
 		}
-		it := a.c2PushKeyedMainToast(key, toastPlain, "", "")
-		it.left, it.w4Body, it.z2W = w4TtsForever, d, z2TtsToastWidth
+		a.w4TtsProgress(key, d)
 	case "model-ready":
+		delete(a.w4Downloads, key)
 		it := a.c2PushKeyedMainToast(key, toastSuccess, w4Tf("ttsDownload.ready", "{{label}} voice is ready", "label", label), "")
 		it.left, it.w4Body = 3000*time.Millisecond, nil
 	case "model-error":
+		delete(a.w4Downloads, key)
 		it := a.c2PushKeyedMainToast(key, toastError, w4Tf("ttsDownload.failed", "{{label}} voice download failed", "label", label), ev.Message)
 		it.left, it.w4Body = 6000*time.Millisecond, nil
 	case "model-cancelled":
+		delete(a.w4Downloads, key)
 		for _, it := range a.toasts {
 			if it.c2Key == key && it.removed.IsZero() {
 				it.removed = time.Now()
