@@ -1391,7 +1391,8 @@ func (s *Service) deliverNotes(ctx context.Context) {
 	for _, ref := range keys {
 		s.lock()
 		text, ok := s.pendingNotes.get(ref)
-		if l := s.leads[ref]; ok && l == nil {
+		l := s.leads[ref]
+		if ok && l == nil {
 			s.pendingNotes.del(ref)
 			ok = false
 		} else if ok && l.Held {
@@ -1401,10 +1402,12 @@ func (s *Service) deliverNotes(ctx context.Context) {
 		if !ok {
 			continue
 		}
-		if s.tellLead(ctx, ref, text) {
+		if s.tellTrackedLead(ctx, l, ref, text) {
 			s.lock()
-			if cur, ok := s.pendingNotes.get(ref); ok && cur == text {
-				s.pendingNotes.del(ref)
+			if s.leads[ref] == l {
+				if cur, ok := s.pendingNotes.get(ref); ok && cur == text {
+					s.pendingNotes.del(ref)
+				}
 			}
 			s.mu.Unlock()
 		}

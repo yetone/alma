@@ -23,6 +23,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/cronops"
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lead"
 	"github.com/yetone/alma/server-go/internal/msgtree"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/personal"
@@ -82,6 +83,7 @@ func (s *Server) initBots(ths *threadshttp.Service, gen *toolgen.Service) {
 	orch := bots.NewOrchestrator(reg)
 	host := &serverBotHost{s: s, ths: ths, gen: gen}
 	orch.Attach(host)
+	orch.SetOnLaneRotated(s.onRoomLaneRotated)
 	s.Bots = orch
 
 	// Bots created from a template are instantiated in Settings → General →
@@ -162,6 +164,17 @@ func (s *Server) initBots(ths *threadshttp.Service, gen *toolgen.Service) {
 			}
 		},
 	})
+}
+
+// onRoomLaneRotated rebinds any lead attached to a rotated room lane thread
+// onto its replacement before the old lane thread is deleted.
+func (s *Server) onRoomLaneRotated(ctx context.Context, oldThreadID, newThreadID string) {
+	if s.leads == nil || oldThreadID == "" || newThreadID == "" || oldThreadID == newThreadID {
+		return
+	}
+	if s.leads.RebindLead(ctx, lead.AlmaRef(oldThreadID), lead.AlmaRef(newThreadID)) {
+		log.Printf("[Bots] rebound lead from rotated room lane %s to %s", oldThreadID, newThreadID)
+	}
 }
 
 // routineBot is cron.Service.Bot: the bot a routine's payload.botId names
