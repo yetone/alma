@@ -61,6 +61,8 @@ func failed(msg string) *jsonx.Object {
 func (s *Service) Rollback(snapshotID string) (*jsonx.Object, error) {
 	s.op.Lock()
 	defer s.op.Unlock()
+	s.disarmIdle()
+	defer s.armIdle()
 	if err := s.initialize(); err != nil {
 		return nil, ErrRollbackNode // Node's initialize throws past its catch
 	}
@@ -164,8 +166,9 @@ func (s *Service) apply(snapshotID string, target, now *jsonx.Object, toWrite, t
 		os.Remove(s.abs(k)) //nolint:errcheck // Node ignores deletion errors
 	}
 
-	s.current = target.Clone()
+	s.current = target
 	s.mtime = map[string]int64{}
+	_ = os.Remove(filepath.Join(s.dir, mtimesFile))
 	if err := s.saveIndex(); err != nil {
 		return nil, err
 	}

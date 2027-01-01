@@ -44,8 +44,9 @@ import (
 // Node's SnapshotService constants. MaxSnapshotFiles is a var as Node's
 // static is (tests lower it).
 const (
-	maxFileSize   = 10 * 1024 * 1024
-	tooLargeRetry = 10 * time.Minute
+	maxFileSize      = 10 * 1024 * 1024
+	tooLargeRetry    = 10 * time.Minute
+	defaultCacheIdle = 5 * time.Minute
 )
 
 var MaxSnapshotFiles = 100_000
@@ -83,17 +84,24 @@ type Snapshot struct {
 type Service struct {
 	root, dir, objects, snaps, config, indexPath, history string
 
-	mu          sync.Mutex
-	op          sync.Mutex // a create and a rollback, one at a time
-	initialized bool
-	current     *jsonx.Object // nil = Node's null currentIndex
-	mtime       map[string]int64
-	tooLargeAt  time.Time
-	inFlight    *call
-	starts      map[chan struct{}]bool // Start's runs, until their done returns
-	configGlobs []*regexp.Regexp
-	indexStamp  stamp // index.json as Go last read or wrote it
-	prune       pruneState
+	mu           sync.Mutex
+	op           sync.Mutex // a create and a rollback, one at a time
+	initialized  bool
+	cacheEvicted bool          // current/mtime/configGlobs dropped while idle (under op)
+	current      *jsonx.Object // nil = Node's null currentIndex
+	mtime        map[string]int64
+	tooLargeAt   time.Time
+	inFlight     *call
+	starts       map[chan struct{}]bool // Start's runs, until their done returns
+	configGlobs  []*regexp.Regexp
+	indexStamp   stamp // index.json as Go last read or wrote it
+	prune        pruneState
+
+	idleAfter time.Duration // 0: defaultCacheIdle; tests override per Service
+	onEvict   func()        // tests only: called after an idle eviction
+	idleMu    sync.Mutex
+	idleTimer *time.Timer
+	idleGen   uint64
 }
 
 // stamp is a file's modification time and size.
@@ -253,8 +261,10 @@ func (s *Service) initialize() error {
 			return nil
 		}
 		s.initialized = false
+		s.cacheEvicted = false
 		s.current = nil
 		s.mtime = map[string]int64{}
+		s.configGlobs = nil
 		s.indexStamp = stamp{}
 	}
 	if err := os.MkdirAll(s.objects, 0o755); err != nil {
@@ -293,6 +303,8 @@ func (s *Service) initialize() error {
 }
 
 func (s *Service) createOnce(message string) (*Snapshot, error) {
+	s.disarmIdle()
+	defer s.armIdle()
 	if !s.tooLargeAt.IsZero() && time.Since(s.tooLargeAt) < tooLargeRetry {
 		return nil, &TooLargeError{s.root}
 	}
@@ -335,7 +347,7 @@ func (s *Service) createOnce(message string) (*Snapshot, error) {
 	snap.Set("message", message)
 	snap.Set("parentId", parent)
 	snap.Set("stats", stats)
-	snap.Set("index", next.Clone())
+	snap.Set("index", next)
 	if err := os.WriteFile(filepath.Join(s.snaps, id+".json"), jsonx.Marshal(snap), 0o644); err != nil {
 		return nil, err
 	}
@@ -408,26 +420,110 @@ func (s *Service) saveMtimes() {
 }
 
 // reloadIndex reads index.json again when another process wrote it since
-// Go did: Node's rollbackToSnapshot (and the Electron IPC's snapshotFile)
-// still run on Node's own SnapshotService and write the index there, where
-// Node's next createSnapshot would diff against it. A rollback also clears
-// the mtime cache; so does the reload.
+// Go did (Node's rollbackToSnapshot and Electron IPC's snapshotFile still
+// write index.json directly), or when this Service dropped its in-memory
+// index and mtime cache while idle. External writes clear the mtime cache;
+// reloading after our own idle eviction restores scan-cache.json when
+// index.json is unchanged so files are not re-hashed.
 func (s *Service) reloadIndex() {
 	st := stampOf(s.indexPath)
-	if st == s.indexStamp {
+	if !s.cacheEvicted && st == s.indexStamp {
 		return
 	}
+	sameIndex := s.cacheEvicted && st == s.indexStamp
 	s.indexStamp = st
+	s.cacheEvicted = false
+	s.mtime = map[string]int64{}
 	b, err := os.ReadFile(s.indexPath)
 	if err != nil {
+		s.current = nil
 		return
 	}
 	v, err := jsonx.Parse(b)
 	if err != nil {
+		s.current = nil
 		return
 	}
 	s.current, _ = jsonx.AsObject(v)
-	s.mtime = map[string]int64{}
+	if sameIndex {
+		s.loadMtimes()
+	}
+}
+
+func (s *Service) idleDuration() time.Duration {
+	if s.idleAfter > 0 {
+		return s.idleAfter
+	}
+	return defaultCacheIdle
+}
+
+// disarmIdle cancels any pending idle eviction for this Service (caller holds s.op).
+func (s *Service) disarmIdle() {
+	s.idleMu.Lock()
+	s.idleGen++
+	if s.idleTimer != nil {
+		s.idleTimer.Stop()
+		s.idleTimer = nil
+	}
+	s.idleMu.Unlock()
+}
+
+// armIdle schedules dropping s.current, s.mtime, and s.configGlobs after
+// idleDuration without snapshots or rollbacks (caller holds s.op). The index
+// and mtime cache stay on disk in index.json and scan-cache.json.
+func (s *Service) armIdle() {
+	if s.current == nil && len(s.mtime) == 0 && len(s.configGlobs) == 0 {
+		return
+	}
+	d := s.idleDuration()
+	s.idleMu.Lock()
+	s.idleGen++
+	gen := s.idleGen
+	if s.idleTimer != nil {
+		s.idleTimer.Stop()
+	}
+	s.idleTimer = time.AfterFunc(d, func() { s.evictIfIdle(gen) })
+	s.idleMu.Unlock()
+}
+
+func (s *Service) evictIfIdle(gen uint64) {
+	s.idleMu.Lock()
+	if s.idleGen != gen {
+		s.idleMu.Unlock()
+		return
+	}
+	s.idleMu.Unlock()
+
+	if !s.op.TryLock() {
+		// Another op (e.g. background Prune) holds s.op; re-arm if still this gen.
+		s.idleMu.Lock()
+		if s.idleGen == gen {
+			d := s.idleDuration()
+			s.idleTimer = time.AfterFunc(d, func() { s.evictIfIdle(gen) })
+		}
+		s.idleMu.Unlock()
+		return
+	}
+	s.idleMu.Lock()
+	stale := s.idleGen != gen
+	if !stale {
+		s.idleTimer = nil
+	}
+	s.idleMu.Unlock()
+	if stale {
+		s.op.Unlock()
+		return
+	}
+
+	s.current = nil
+	s.mtime = nil
+	s.configGlobs = nil
+	s.cacheEvicted = true
+	cb := s.onEvict
+	s.op.Unlock()
+	if cb != nil {
+		cb()
+	}
 }
 
 // readHistory is listSnapshots: history.json parsed, nil when it is
