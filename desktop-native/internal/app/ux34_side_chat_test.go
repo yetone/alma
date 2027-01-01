@@ -420,6 +420,39 @@ func TestUx34OpenSideFromSidebarStaysInDockWithoutParentHistory(t *testing.T) {
 		t.Fatalf("side chat answer missing in dock: %q", tt.Texts())
 	}
 
+	pending := a.msgPending()
+	pending.questions = append(pending.questions,
+		api.QuestionRequest{RequestID: "q-main", ThreadID: "t1", Questions: []api.Question{
+			{Question: "Main thread question?"},
+		}},
+		api.QuestionRequest{RequestID: "q-side", ThreadID: "side", Questions: []api.Question{{
+			Question: "Which hooks should I install?",
+			Options:  []api.QuestionOption{{Label: "Safety hooks"}, {Label: "Codex probe only"}},
+		}}},
+	)
+	frames(3)
+	for _, text := range []string{"Main thread question?", "Which hooks should I install?"} {
+		if hits := tt.FindAll(text); len(hits) != 1 {
+			t.Fatalf("%q rendered %d times, want once", text, len(hits))
+		}
+	}
+	for _, text := range []string{"Safety hooks", "Codex probe only", "Later", "Submit"} {
+		if len(tt.FindAll(text)) < 2 {
+			t.Fatalf("missing side card control %q: %q", text, tt.Texts())
+		}
+	}
+	artThumbShot(t, tt, "ux34-side-chat-question-card")
+	if err := tt.Click("Safety hooks"); err != nil {
+		t.Fatal(err)
+	}
+	frames(3)
+	if d := pending.drafts["q-side"]; d == nil || len(d.sel) != 1 || len(d.sel[0]) != 1 || d.sel[0][0] != "Safety hooks" {
+		t.Fatalf("wrong side selection: %+v", d)
+	}
+	if d := pending.drafts["q-main"]; d == nil || len(d.sel) != 1 || len(d.sel[0]) != 0 {
+		t.Fatalf("side selection changed main draft: %+v", d)
+	}
+
 	// Windowed tail fetch: earlier > 0 adjusts skip count cleanly.
 	ts := a.state("side")
 	ts.lt.earlier = 1

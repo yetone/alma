@@ -1030,6 +1030,10 @@ func (a *App) ux34DockBody(c *ui.Context, cp *theme.Palette, s *artState, parent
 			if ts != nil {
 				a.a1GenErrorBanner(c, cp, ts)
 				a.cvIndAbove(c, cp, ts)
+				// Side chats need their own edit, suggestion, and question overlays.
+				a.msgEditBanner(c, cp, ts)
+				a.msgSuggestions(c, cp, ts)
+				a.msgQuestionCards(c, cp, ts)
 			}
 			a.ux34RunRow(c, cp, activeKey)
 			a.composer(c, cp, false)
