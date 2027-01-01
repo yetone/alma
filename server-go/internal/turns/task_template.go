@@ -13,6 +13,7 @@ package turns
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -21,6 +22,7 @@ import (
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/subagentprompt"
 	"github.com/yetone/alma/server-go/internal/turnprep"
 	"github.com/yetone/alma/server-go/internal/turntools"
@@ -70,13 +72,18 @@ func (t *turn) subagentTier(env *TaskTemplateEnv, profileID string) string {
 
 // statelessResponsesOptions is ai-model.ts getStatelessResponsesProviderOptions
 // for a database provider (a plugin's and opencode-go's are not built here).
-func statelessResponsesOptions(providerType, modelID string) map[string]any {
+func statelessResponsesOptions(p *nodebridge.TurnProvider, modelID, availableModels string) map[string]any {
+	if p == nil {
+		return nil
+	}
 	switch {
-	case providerType == "openai":
+	case p.Type == "openai":
 		return map[string]any{"openai": map[string]any{"store": false, "include": []any{"reasoning.encrypted_content"}, "reasoningSummary": "auto"}}
-	case providerType == "deepseek" && supportsDeepSeekResponsesAPI(modelID):
+	case p.Type == "custom" && providers.CustomAPIFormat(p.APIFormat, p.IsResponseAPI != nil && *p.IsResponseAPI, availableModels, modelID) == "openai-responses":
+		return map[string]any{"openai": map[string]any{"store": false, "include": []any{"reasoning.encrypted_content"}, "reasoningSummary": "auto"}}
+	case p.Type == "deepseek" && supportsDeepSeekResponsesAPI(modelID):
 		return map[string]any{"openai": map[string]any{"store": false}}
-	case providerType == "copilot":
+	case p.Type == "copilot":
 		c := map[string]any{"store": false}
 		if strings.HasPrefix(modelID, "gpt-5") {
 			c["include"] = []any{"reasoning.encrypted_content"}
@@ -244,7 +251,18 @@ func (t *turn) goTaskTemplate(ctx context.Context) (map[string]any, string) {
 	if p.OverflowDir != "" {
 		base["overflowDir"] = p.OverflowDir
 	}
-	if po := statelessResponsesOptions(p.Provider.Type, p.ModelID); po != nil {
+	var availableModels string
+	if p.Provider.Type == "custom" &&
+		(p.Provider.APIFormat == "" || p.Provider.APIFormat == "openai-chat") &&
+		(p.Provider.IsResponseAPI == nil || !*p.Provider.IsResponseAPI) &&
+		t.r != nil && t.r.DB != nil {
+		if db := t.r.DB(); db != nil {
+			var avail sql.NullString
+			_ = db.QueryRowContext(ctx, `select "available_models" from "providers" where "id"=?`, p.ProviderID).Scan(&avail)
+			availableModels = avail.String
+		}
+	}
+	if po := statelessResponsesOptions(p.Provider, p.ModelID, availableModels); po != nil {
 		base["providerOptions"] = po
 	}
 	if p.TurnVisionInput != nil {

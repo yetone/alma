@@ -18,6 +18,7 @@ import { copilotService, COPILOT_REQUEST_HEADERS, createCopilotFetch } from './c
 import { claudeSubscriptionService } from './claude-subscription-service';
 import { providerRegistry } from './plugins/providerRegistry';
 import { createOpenCodeGoLanguageModel, getOpenCodeGoModelApiFormat } from './opencode-go-provider';
+import { resolveCustomApiFormat } from './gateway-model-hints';
 import { createAihubmixChatLanguageModel, createAihubmixResponsesLanguageModel } from './aihubmix-language-model';
 import { getAihubmixModelMetadata } from './aihubmix-model-catalog';
 import { createDeepSeekLanguageModel, isOpenCodeGoDeepSeek, supportsDeepSeekResponsesApi } from './deepseek-language-model';
@@ -638,6 +639,20 @@ export async function getStatelessResponsesProviderOptions(modelString: string |
         // /responses; like opencode itself, run them stateless with encrypted
         // reasoning replayed locally.
         if (provider.type === 'opencode-go' && getOpenCodeGoModelApiFormat(modelId, provider.dbProvider?.availableModels) === 'openai-responses') {
+            return {
+                openai: {
+                    store: false,
+                    include: ['reasoning.encrypted_content'],
+                    reasoningSummary: 'auto',
+                },
+            };
+        }
+
+        // Custom providers talking to /responses (provider-level apiFormat /
+        // legacy isResponseAPI, or a gateway model raised to openai-responses
+        // such as Magpie) must also use stateless replay so subagent multi-tool
+        // loops resend encrypted reasoning instead of unpersisted item_reference IDs.
+        if (provider.type === 'custom' && resolveCustomApiFormat(provider.dbProvider ?? {}, modelId) === 'openai-responses') {
             return {
                 openai: {
                     store: false,

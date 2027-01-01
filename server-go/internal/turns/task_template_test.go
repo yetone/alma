@@ -3,31 +3,86 @@ package turns
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/store"
 	"github.com/yetone/alma/server-go/internal/subagentprompt"
 )
 
 func TestStatelessResponsesOptions(t *testing.T) {
+	yes := true
+	const openaiStateless = `{"openai":{"include":["reasoning.encrypted_content"],"reasoningSummary":"auto","store":false}}`
 	cases := []struct {
-		typ, model, want string
+		name  string
+		p     *nodebridge.TurnProvider
+		model string
+		avail string
+		want  string
 	}{
-		{"openai", "gpt-4o", `{"openai":{"include":["reasoning.encrypted_content"],"reasoningSummary":"auto","store":false}}`},
-		{"copilot", "claude-x", `{"copilot":{"store":false}}`},
-		{"copilot", "gpt-5", `{"copilot":{"include":["reasoning.encrypted_content"],"reasoningSummary":"auto","store":false}}`},
-		{"copilot", "gpt-5.1", `{"copilot":{"include":["reasoning.encrypted_content"],"reasoningSummary":"auto","store":false,"textVerbosity":"low"}}`},
-		{"copilot", "gpt-5-mini", `{"copilot":{"include":["reasoning.encrypted_content"],"reasoningSummary":"auto","store":false}}`},
-		{"custom", "gpt-5", `null`},
-		{"anthropic", "claude", `null`},
+		{"openai", &nodebridge.TurnProvider{Type: "openai"}, "gpt-4o", "", openaiStateless},
+		{"copilot non-gpt5", &nodebridge.TurnProvider{Type: "copilot"}, "claude-x", "", `{"copilot":{"store":false}}`},
+		{"copilot gpt5", &nodebridge.TurnProvider{Type: "copilot"}, "gpt-5", "", `{"copilot":{"include":["reasoning.encrypted_content"],"reasoningSummary":"auto","store":false}}`},
+		{"copilot gpt5.1", &nodebridge.TurnProvider{Type: "copilot"}, "gpt-5.1", "", `{"copilot":{"include":["reasoning.encrypted_content"],"reasoningSummary":"auto","store":false,"textVerbosity":"low"}}`},
+		{"copilot gpt5-mini", &nodebridge.TurnProvider{Type: "copilot"}, "gpt-5-mini", "", `{"copilot":{"include":["reasoning.encrypted_content"],"reasoningSummary":"auto","store":false}}`},
+		{"custom responses apiFormat", &nodebridge.TurnProvider{Type: "custom", APIFormat: "openai-responses"}, "gpt-5.4", "", openaiStateless},
+		{"custom legacy isResponseAPI", &nodebridge.TurnProvider{Type: "custom", IsResponseAPI: &yes}, "o3", "", openaiStateless},
+		{"custom gateway model raised to responses", &nodebridge.TurnProvider{Type: "custom", APIFormat: "openai-chat"}, "openai/gpt-5.4", `[{"id":"openai/gpt-5.4","apiFormat":"openai-responses"},{"id":"deepseek/v3","apiFormat":"openai-chat"}]`, openaiStateless},
+		{"custom gateway chat model", &nodebridge.TurnProvider{Type: "custom", APIFormat: "openai-chat"}, "deepseek/v3", `[{"id":"openai/gpt-5.4","apiFormat":"openai-responses"},{"id":"deepseek/v3","apiFormat":"openai-chat"}]`, `null`},
+		{"custom chat default", &nodebridge.TurnProvider{Type: "custom"}, "gpt-5", "", `null`},
+		{"custom anthropic", &nodebridge.TurnProvider{Type: "custom", APIFormat: "anthropic"}, "claude-sonnet-4-6", "", `null`},
+		{"anthropic", &nodebridge.TurnProvider{Type: "anthropic"}, "claude", "", `null`},
 	}
 	for _, c := range cases {
-		b, _ := json.Marshal(statelessResponsesOptions(c.typ, c.model))
+		b, _ := json.Marshal(statelessResponsesOptions(c.p, c.model, c.avail))
 		if string(b) != c.want {
-			t.Errorf("%s/%s: %s, want %s", c.typ, c.model, b, c.want)
+			t.Errorf("%s (%s): %s, want %s", c.name, c.model, b, c.want)
 		}
+	}
+}
+
+func TestGoTaskTemplateCustomResponsesProviderOptions(t *testing.T) {
+	env := &TaskTemplateEnv{MaxSteps: 10}
+	const want = `{"openai":{"include":["reasoning.encrypted_content"],"reasoningSummary":"auto","store":false}}`
+
+	// Direct custom openai-responses provider.
+	tr := templateTurn(env)
+	tr.p.Provider = &nodebridge.TurnProvider{ID: "p-custom", Name: "Custom", Type: "custom", APIFormat: "openai-responses"}
+	tpl, why := tr.goTaskTemplate(context.Background())
+	if why != "" {
+		t.Fatalf("custom openai-responses not built: %s", why)
+	}
+	got, _ := json.Marshal(tpl["base"].(map[string]any)["providerOptions"])
+	if string(got) != want {
+		t.Fatalf("custom openai-responses providerOptions = %s, want %s", got, want)
+	}
+
+	// Custom openai-chat gateway (Magpie) with per-model openai-responses in DB.
+	db, err := store.Open(filepath.Join(t.TempDir(), "a.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`create table "providers" ("id" text primary key, "available_models" text)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`insert into "providers" ("id","available_models") values (?,?)`, "p-gw", `[{"id":"m1","apiFormat":"openai-responses"}]`); err != nil {
+		t.Fatal(err)
+	}
+	trGW := templateTurn(env)
+	trGW.p.ProviderID = "p-gw"
+	trGW.p.Provider = &nodebridge.TurnProvider{ID: "p-gw", Name: "Magpie", Type: "custom", APIFormat: "openai-chat"}
+	trGW.r.DB = func() *sqlDB { return db }
+	tplGW, why := trGW.goTaskTemplate(context.Background())
+	if why != "" {
+		t.Fatalf("gateway model not built: %s", why)
+	}
+	gotGW, _ := json.Marshal(tplGW["base"].(map[string]any)["providerOptions"])
+	if string(gotGW) != want {
+		t.Fatalf("gateway model providerOptions = %s, want %s", gotGW, want)
 	}
 }
 
