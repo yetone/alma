@@ -662,6 +662,8 @@ struct MarkdownBlockRow: View, Equatable {
     /// Drawn by us while it is written (ProseFlow).
     var prose: ProseLive?
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.personalChat) private var personalChat
+    @Environment(\.personalReadingMode) private var personalReadingMode
 
     // A live block follows its own text (ProseLive.version).
     nonisolated static func == (a: Self, b: Self) -> Bool {
@@ -696,14 +698,16 @@ struct MarkdownBlockRow: View, Equatable {
                         if !live, tail == 0, let table = PlainTable.block(block.text, typeSize: typeSize) {
                             MarkdownTableBlockView(content: table.content, block: table, rows: block.rows).transition(.identity)
                         } else if !live, tail == 0, let prose = PlainProse.read(block.text, typeSize: typeSize) {
+                            let reading = personalChat && personalReadingMode
                             if linked {
-                                PlainProseView(prose: prose).transition(.identity)
+                                PlainProseView(prose: prose, readingMode: reading).transition(.identity)
                             } else {
-                                PlainProseView(prose: prose).modifier(SelectableOnceStill(waits: !prose.pages)).transition(.identity)
+                                PlainProseView(prose: prose, readingMode: reading).modifier(SelectableOnceStill(waits: !prose.pages)).transition(.identity)
                             }
                         } else {
+                            let reading = personalChat && personalReadingMode
                             Markdown(MarkdownCache.content(block.text, store: !live))
-                                .markdownTheme(.alma(typeSize))
+                                .markdownTheme(.alma(typeSize, readingMode: reading))
                                 .markdownImageProvider(AlmaImageProvider(fontSize: typeSize.markdownBody))
                                 .markdownInlineImageProvider(AlmaInlineImageProvider(fontSize: typeSize.markdownBody))
                                 .modifier(StreamTail(tail: tail))
@@ -723,6 +727,7 @@ struct MarkdownBlockRow: View, Equatable {
 
 extension MarkdownUI.Theme {
     @MainActor private static var almaSized: [DynamicTypeSize: MarkdownUI.Theme] = [:]
+    @MainActor private static var almaReadingSized: [DynamicTypeSize: MarkdownUI.Theme] = [:]
     @MainActor private static var almaFullscreenTableSized: [DynamicTypeSize: MarkdownUI.Theme] = [:]
     @MainActor private static var almaTableCellHeaderSized: [DynamicTypeSize: MarkdownUI.Theme] = [:]
     @MainActor private static var almaTableCellBodySized: [DynamicTypeSize: MarkdownUI.Theme] = [:]
@@ -732,17 +737,25 @@ extension MarkdownUI.Theme {
     /// up to 28 pt. The only way in, so every Markdown view takes its size
     /// from here; a theme given `markdownBody` as is was scaled again by
     /// MarkdownUI (DynamicTypeSize.markdownThemePoints).
-    @MainActor static func alma(_ typeSize: DynamicTypeSize) -> MarkdownUI.Theme {
+    @MainActor static func alma(_ typeSize: DynamicTypeSize, readingMode: Bool = false) -> MarkdownUI.Theme {
+        if readingMode {
+            if let theme = almaReadingSized[typeSize] { return theme }
+            let body = typeSize.markdownBody
+            let theme = almaTheme(typeSize.markdownThemePoints(body), bodySize: body, readingMode: true)
+            almaReadingSized[typeSize] = theme
+            return theme
+        }
         if let theme = almaSized[typeSize] { return theme }
         let body = typeSize.markdownBody
-        let theme = almaTheme(typeSize.markdownThemePoints(body), bodySize: body)
+        let theme = almaTheme(typeSize.markdownThemePoints(body), bodySize: body, readingMode: false)
         almaSized[typeSize] = theme
         return theme
     }
 
-    @MainActor private static func almaTheme(_ size: CGFloat, bodySize: CGFloat) -> MarkdownUI.Theme {
+    @MainActor private static func almaTheme(_ size: CGFloat, bodySize: CGFloat, readingMode: Bool = false) -> MarkdownUI.Theme {
         let cellMathSize = round(bodySize * 15.0 / 17.0)
-        return MarkdownUI.Theme()
+        let bodyLeading = ReadingTypography.lineSpacing(bodySize: bodySize, readingMode: readingMode, cjk: true)
+        var theme = MarkdownUI.Theme()
         .text { FontSize(size) }
         // In the theme: a `.markdownTextStyle(\.code)` outside
         // `.markdownTheme` is overwritten by the theme's own, so code spans
@@ -754,7 +767,7 @@ extension MarkdownUI.Theme {
             CodeLinkLook()
         }
         // A cite that jumped here marks its passage in the paragraph.
-        .paragraph { cfg in cfg.label.fixedSize(horizontal: false, vertical: true).lineSpacing(3).citeMarkable { cfg.content.renderPlainText() }.sendRippleLeaf() }
+        .paragraph { cfg in cfg.label.fixedSize(horizontal: false, vertical: true).lineSpacing(bodyLeading).citeMarkable { cfg.content.renderPlainText() }.sendRippleLeaf() }
         // Headings must also wrap vertically without truncating to a single
         // ellipsized line inside ScrollView/LazyVStack (Discord: watsonldac).
         .heading1 { cfg in cfg.label.fixedSize(horizontal: false, vertical: true).markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.35)) }.markdownInlineImageProvider(AlmaInlineImageProvider(fontSize: round(bodySize * 1.35))).padding(.top, 4).sendRippleLeaf() }
@@ -796,6 +809,21 @@ extension MarkdownUI.Theme {
             CodeBlockView(source: "```\(cfg.language ?? "")\n\(cfg.content.hasSuffix("\n") ? String(cfg.content.dropLast()) : cfg.content)\n```")
                 .markdownMargin(top: .em(0.4), bottom: .em(0.4))
         }
+        if readingMode {
+            theme = theme
+                .bulletedListMarker { cfg in
+                    let symbol = cfg.listLevel == 1 ? "circle.fill" : cfg.listLevel == 2 ? "circle" : "square.fill"
+                    Image(systemName: symbol)
+                        .font(.system(size: round(bodySize / 3)))
+                        .relativeFrame(minWidth: .em(0.7), alignment: .trailing)
+                }
+                .numberedListMarker { cfg in
+                    Text("\(cfg.itemNumber).")
+                        .monospacedDigit()
+                        .relativeFrame(minWidth: .em(0.95), alignment: .trailing)
+                }
+        }
+        return theme
     }
 
     @MainActor static func almaFootnotes(_ typeSize: DynamicTypeSize) -> MarkdownUI.Theme {

@@ -432,6 +432,8 @@ private struct UserRow: View {
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(ThreadModel.self) private var thread: ThreadModel?
     @Environment(\.personalChat) private var personal
+    @Environment(\.personalReadingMode) private var readingMode
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.sideChatDoor) private var sideChatDoor
     @State private var selecting = false
     @State private var deleting = false
@@ -507,6 +509,7 @@ private struct UserRow: View {
                         }
                     }
                         .font(.message)
+                        .lineSpacing(personal && readingMode ? ReadingTypography.lineSpacing(for: parsed.plain, bodySize: typeSize.markdownBody, readingMode: true) : 0)
                         .foregroundStyle(Theme.Personal.ink)
                         .citeInset(cite, hasText: !parsed.plain.isEmpty)
                         .padding(.horizontal, 15)
@@ -1120,6 +1123,7 @@ private struct AssistantRow: View {
     private var notice: PersonalNotice? { PersonalNotice(message.metadata.raw["personal"]) }
     private var botAuthor: BotAuthorMeta? { BotAuthorMeta(message.metadata.raw["botAuthor"]) }
     @Environment(\.personalChat) private var personal
+    @Environment(\.personalReadingMode) private var readingMode
     @Environment(\.sideChatDoor) private var sideChatDoor
     @Environment(\.longReplyRows) private var continued
     @Environment(AppModel.self) private var app: AppModel?
@@ -1286,8 +1290,11 @@ private struct AssistantRow: View {
         }
         // With several bubbles, each lifts on its own long press, with its
         // own words to copy or select.
-        let bubbles = shown.filter { switch $0 { case .text, .completion: return true; default: return false } }.count
-        SwiftUI.Group {
+        let reading = personal && readingMode
+        let textGroups = shown.filter { switch $0 { case .text, .completion: return true; default: return false } }
+        let bubbles = textGroups.count
+        let finalTextGroupId = textGroups.last?.id
+        VStack(alignment: .leading, spacing: reading ? ReadingTypography.stageSpacing : 10) {
             ForEach(shown, id: \.id) { g in
                 SwiftUI.Group {
                     switch g {
@@ -1301,18 +1308,30 @@ private struct AssistantRow: View {
                             role: message.role,
                             replyText: words
                         )
-                        let bubble = groupView(g, isLast: false).modifier(PersonalBubble(
-                            fill: g.id == lastText,
-                            accessory: g.id == speakerGroup ? AnyView(SpeakButton(id: message.id, text: message.plainText)) : nil))
+                        let speakerAccessory: AnyView? = g.id == speakerGroup ? AnyView(SpeakButton(id: message.id, text: message.plainText)) : nil
+                        let isProgressStage = workOnly || (finalTextGroupId != nil && g.id != finalTextGroupId)
+                        let rendered = SwiftUI.Group {
+                            if reading {
+                                groupView(g, isLast: false).modifier(PersonalReadingBlock(
+                                    isProgress: isProgressStage,
+                                    accessory: speakerAccessory
+                                ))
+                            } else {
+                                groupView(g, isLast: false).modifier(PersonalBubble(
+                                    fill: g.id == lastText,
+                                    accessory: speakerAccessory
+                                ))
+                            }
+                        }
                         if bubbles > 1, !workOnly, let words {
-                            bubble
+                            rendered
                                 .contextMenu { Deferred { menu(text: words) } } preview: { MessagePreview(text: words, user: false) }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .swipeToReply(enabled: canSwipeBubble) {
                                     thread?.beginReply(message, text: words)
                                 }
                         } else {
-                            bubble
+                            rendered
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .swipeToReply(enabled: canSwipeBubble) {
                                     if let words { thread?.beginReply(message, text: words) }

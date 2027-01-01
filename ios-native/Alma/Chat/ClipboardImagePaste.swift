@@ -255,7 +255,7 @@ struct ChatComposerField: UIViewRepresentable {
         let view = PastingTextView()
         view.delegate = context.coordinator
         view.backgroundColor = .clear
-        view.font = .preferredFont(forTextStyle: .body)
+        view.font = .almaBody
         view.adjustsFontForContentSizeCategory = true
         view.textColor = textColor
         view.textContainerInset = .zero
@@ -277,6 +277,10 @@ struct ChatComposerField: UIViewRepresentable {
 
     func updateUIView(_ view: PastingTextView, context: Context) {
         context.coordinator.parent = self
+        let targetFont = UIFont.almaBody
+        if view.font != targetFont {
+            view.font = targetFont
+        }
         view.textColor = textColor
         view.accessibilityIdentifier = accessibilityIdentifier
         view.accessibilityLabel = accessibilityLabel

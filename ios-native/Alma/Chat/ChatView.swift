@@ -120,6 +120,8 @@ struct ChatView: View {
     @StillWater private var stillWater
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.personalChat) private var personalChat
+    @Environment(\.personalReadingMode) private var personalReadingMode
+    private var readingMode: Bool { personalChat && personalReadingMode }
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.chatHeaderInPage) private var chatHeaderInPage
     @Environment(\.openOnComputer) private var openOnComputer
@@ -718,6 +720,7 @@ struct ChatView: View {
             model: model,
             lightbox: lightbox,
             personalChat: personalChat,
+            readingMode: readingMode,
             openOnComputer: openOnComputer,
             herdrComputer: herdrComputer,
             citeJumper: citeJumper,
@@ -752,7 +755,7 @@ struct ChatView: View {
                 stoppedSteerCount: model.stoppedUnprocessedSteerCount,
                 closedGuides: BrowserGuide.Closed.shared.ids,
                 highlights: highlights,
-                statusExtraBottomInset: model.isGenerating && !personalChat ? 44 : 0,
+                statusExtraBottomInset: readingMode ? ReadingTypography.bottomBreathingInset : (model.isGenerating && !personalChat ? 44 : 0),
                 railHeld: railHeld,
                 railGrip: railGrip,
                 touchRipples: touchRipples,
@@ -961,7 +964,7 @@ struct ChatView: View {
         .threadExport(export)
         .legion(legion, context: personalChat ? nil : LegionContext.alma(model.threadId), sheetShown: $legionShown)
         .cut()
-        .bottomBand(page: Theme.Personal.page) {
+        .bottomBand(page: Theme.Personal.page, solidFade: readingMode) {
             VStack(spacing: 8) {
                 // The squad this chat is in, over the composer; it says
                 // more than the threads it leads, so it stands for them.

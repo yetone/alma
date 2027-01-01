@@ -1492,6 +1492,7 @@
 
 /* Settings → Appearance → Text Size */
 "Text size" = "文字大小";
+"Reading mode" = "阅读模式";
 "Small" = "小";
 "Standard" = "标准";
 "Speed" = "速度";
