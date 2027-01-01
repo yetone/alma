@@ -273,7 +273,7 @@ func (a *App) toaster(c *ui.Context, p *theme.Palette) {
 						} else if it.kind == f2ToastLoading {
 							ui.Box(c).Shrink(0).Margin(0, 4, 0, -3).Children(func() { f2ToastLoader(c, p.Dark) }) // f2_pl.go
 						}
-						col := ui.Column(c).Grow(1).Shrink(1).Gap(2)
+						col := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2)
 						col.Children(func() {
 							ui.Text(c, it.title).FontSize(toastFontSize).LineHeight(toastTitleLH / toastFontSize).FontWeight(500).TextColor(fg)
 							if it.desc != "" {
