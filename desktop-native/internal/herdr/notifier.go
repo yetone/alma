@@ -238,7 +238,10 @@ func LastWords(items []WordsItem) string {
 // Alert is one desktop toast (HerdrDesktopAlert).
 type Alert struct {
 	// Key is one change of one pane.
-	Key      string
+	Key string
+	// MeshKey identifies a herdr-core terminal across machines in an hc
+	// mesh (`<machine_id>|<terminal>`), "" when unknown.
+	MeshKey  string
 	Title    string
 	Subtitle string
 	Body     string
@@ -256,8 +259,12 @@ type Alert struct {
 }
 
 // doneSettle is how long a pane must stay done before it is told as
-// finished; a variable so tests can shorten it.
-var doneSettle = 2500 * time.Millisecond
+// finished; lastWordsDelay is how long fetchLastWords waits for the
+// transcript to land. Variables so tests can shorten them.
+var (
+	doneSettle     = 2500 * time.Millisecond
+	lastWordsDelay = 700 * time.Millisecond
+)
 
 // stillStatus tells whether pane id in s is still status.
 func stillStatus(s Snapshot, id string, status AgentStatus) bool {
@@ -271,7 +278,7 @@ func stillStatus(s Snapshot, id string, status AgentStatus) bool {
 
 func fetchLastWords(b *Backend, paneID string) string {
 	// The transcript lands a moment after the status turns.
-	time.Sleep(700 * time.Millisecond)
+	time.Sleep(lastWordsDelay)
 	ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
 	defer cancel()
 	r, err := b.Get(ctx, "/api/herdr/chat?"+url.Values{"pane": {paneID}, "limit": {"12"}}.Encode())
@@ -374,17 +381,118 @@ func (n *Notifier) Stop() {
 	}
 }
 
-func (n *Notifier) countBadge() {
+// storeState pairs a host ID with a snapshot of its store's State.
+type storeState struct {
+	hostID string
+	state  State
+}
+
+// storeStates reads every watched store's State without holding n.mu across
+// store.State calls.
+func (n *Notifier) storeStates() []storeState {
 	n.mu.Lock()
-	stores := make(map[string]*Store, len(n.stores))
+	entries := make([]struct {
+		id    string
+		store *Store
+	}, 0, len(n.stores))
 	for k, v := range n.stores {
-		stores[k] = v
+		entries = append(entries, struct {
+			id    string
+			store *Store
+		}{id: k, store: v})
 	}
 	n.mu.Unlock()
+	out := make([]storeState, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, storeState{hostID: e.id, state: e.store.State()})
+	}
+	return out
+}
+
+// ownMeshHosts maps each live mesh terminal key (`<machine_id>|<terminal>`)
+// to a connected, live, online host that serves it directly (own=true).
+func ownMeshHosts(states []storeState) map[string]string {
+	var owners map[string]string
+	for _, ss := range states {
+		if !ss.state.Connected || !ss.state.Live || !ss.state.HerdrOnline {
+			continue
+		}
+		for _, q := range ss.state.Snapshot.Panes {
+			if qk, qOwn, qOK := q.MeshKey(); qOK && qOwn {
+				if owners == nil {
+					owners = map[string]string{}
+				}
+				owners[qk] = ss.hostID
+			}
+		}
+	}
+	return owners
+}
+
+func isMirroredPane(hostID string, p Pane, owners map[string]string) bool {
+	if len(owners) == 0 {
+		return false
+	}
+	key, own, ok := p.MeshKey()
+	if !ok || own {
+		return false
+	}
+	owner, exists := owners[key]
+	return exists && owner != hostID
+}
+
+// mirroredElsewhere reports whether p is a remote copy of a herdr-core
+// terminal that another connected, live, online host in n.stores serves
+// directly (matching AgentFleet.mirrored on iOS/Android).
+func (n *Notifier) mirroredElsewhere(hostID string, p Pane) bool {
+	_, own, ok := p.MeshKey()
+	if !ok || own {
+		return false
+	}
+	return isMirroredPane(hostID, p, ownMeshHosts(n.storeStates()))
+}
+
+func (n *Notifier) countBadge() {
+	states := n.storeStates()
+	owners := ownMeshHosts(states)
+	nowMs := time.Now().UnixMilli()
+	var seenMesh map[string]bool
 	total := 0
-	for id, s := range stores {
-		a := n.reg.Activity(id).State()
-		total += AttentionCount(s.State().Snapshot, &a)
+	for _, ss := range states {
+		snap := ss.state.Snapshot
+		if len(owners) > 0 {
+			var kept []Pane
+			for i, p := range snap.Panes {
+				if isMirroredPane(ss.hostID, p, owners) {
+					if kept == nil {
+						kept = make([]Pane, i, len(snap.Panes)-1)
+						copy(kept, snap.Panes[:i])
+					}
+					continue
+				}
+				if kept != nil {
+					kept = append(kept, p)
+				}
+			}
+			if kept != nil {
+				snap.Panes = kept
+			}
+		}
+		for _, p := range Leads(snap) {
+			if p == nil || p.Agent == "" || p.AgentStatus != StatusBlocked || p.IsSnoozed(nowMs) {
+				continue
+			}
+			if mk, _, ok := p.MeshKey(); ok {
+				if seenMesh == nil {
+					seenMesh = map[string]bool{}
+				}
+				if seenMesh[mk] {
+					continue
+				}
+				seenMesh[mk] = true
+			}
+			total++
+		}
 	}
 	n.mu.Lock()
 	changed := total != n.last
@@ -453,6 +561,9 @@ func (n *Notifier) watch(hostID string, store *Store) func() {
 			}()
 		}
 		for _, p := range fire {
+			if n.mirroredElsewhere(hostID, p) {
+				continue
+			}
 			label := ""
 			for _, h := range n.reg.State().Hosts {
 				if h.ID == hostID && h.Remote {
@@ -479,8 +590,10 @@ func (n *Notifier) watch(hostID string, store *Store) func() {
 				if !stillStatus(store.State().Snapshot, p.ID, p.AgentStatus) {
 					return
 				}
+				meshKey, _, _ := p.MeshKey()
 				a := Alert{
-					Key: hostID + ":" + p.ID + ":" + string(p.AgentStatus), Title: words.Title, Subtitle: words.Subtitle,
+					Key: hostID + ":" + p.ID + ":" + string(p.AgentStatus), MeshKey: meshKey,
+					Title: words.Title, Subtitle: words.Subtitle,
 					Body: words.Status, CTA: i18n.T("herdr.notify.open", "Open"), Path: PaneRoute(hostID, p.ID),
 					HostID: hostID, PaneID: p.ID, NeedsYou: p.AgentStatus != StatusDone,
 				}
@@ -545,9 +658,16 @@ func (n *Notifier) sync() {
 	n.countBadge()
 }
 
+const (
+	alertShownTTL     = 5 * time.Second
+	alertMeshShownTTL = 15 * time.Second
+	alertSaidTTL      = 2 * time.Minute
+)
+
 // AlertGate dedupes alerts the way desktop-alerts.ts does: one key once in
-// 5s, the same pane saying the same thing once in 2min, and none for the
-// agent the focused window already shows.
+// 5s (15s for cross-host mesh keys to cover SSH polling jitter), the same
+// pane saying the same thing once in 2min, and none for the agent the focused
+// window already shows.
 type AlertGate struct {
 	mu    sync.Mutex
 	shown map[string]time.Time
@@ -571,7 +691,11 @@ func (g *AlertGate) Allow(a Alert, focusedPath string) bool {
 		g.shown = map[string]time.Time{}
 	}
 	for k, at := range g.shown {
-		if now.Sub(at) > 5*time.Second {
+		ttl := alertShownTTL
+		if strings.HasPrefix(k, "\x00mesh:") {
+			ttl = alertMeshShownTTL
+		}
+		if now.Sub(at) > ttl {
 			delete(g.shown, k)
 		}
 	}
@@ -579,21 +703,33 @@ func (g *AlertGate) Allow(a Alert, focusedPath string) bool {
 		g.said = map[string]time.Time{}
 	}
 	for k, at := range g.said {
-		if now.Sub(at) > 2*time.Minute {
+		if now.Sub(at) > alertSaidTTL {
 			delete(g.said, k)
 		}
 	}
-	saidKey := a.Key + "\n" + a.StatusLabel + "\n" + a.Body
-	if _, ok := g.shown[a.Key]; ok {
+	dedupKey := a.Key
+	if a.MeshKey != "" {
+		status := "done"
+		if a.NeedsYou {
+			status = "blocked"
+		}
+		dedupKey = "\x00mesh:" + a.MeshKey + ":" + status
+	}
+	saidKey := dedupKey + "\n" + a.StatusLabel + "\n" + a.Body
+	if _, ok := g.shown[dedupKey]; ok {
 		return false
 	}
 	if _, ok := g.said[saidKey]; ok {
 		return false
 	}
 	if focusedPath != "" && focusedPath == a.Path {
+		if a.MeshKey != "" {
+			g.shown[dedupKey] = now
+			g.said[saidKey] = now
+		}
 		return false
 	}
-	g.shown[a.Key] = now
+	g.shown[dedupKey] = now
 	g.said[saidKey] = now
 	return true
 }

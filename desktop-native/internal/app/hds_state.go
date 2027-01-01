@@ -424,6 +424,30 @@ func (a *App) hdsConnectClientOnly() {
 	})
 }
 
+// hdsAlertFocused treats focused as al.Path when the focused route shows a
+// pane for the same herdr-core terminal (e.g. local SSH copy vs paired host).
+func (a *App) hdsAlertFocused(focused string, al herdr.Alert) string {
+	if focused == "" || al.MeshKey == "" || a.hds.reg == nil {
+		return focused
+	}
+	host, paneID, ok := herdr.AgentsRoute(focused)
+	if !ok {
+		return focused
+	}
+	st := a.hds.reg.Running(host)
+	if st == nil {
+		return focused
+	}
+	p := st.State().Snapshot.FindPane(paneID)
+	if p == nil {
+		return focused
+	}
+	if fk, _, fok := p.MeshKey(); fok && fk == al.MeshKey {
+		return al.Path
+	}
+	return focused
+}
+
 // hdsAlert shows a desktop alert: one key once in 5s, none for the agent
 // the focused window shows; a click focuses the window and opens it.
 func (a *App) hdsAlert(al herdr.Alert) {
@@ -437,6 +461,7 @@ func (a *App) hdsAlert(al herdr.Alert) {
 	if a.leadMutesHerdr(al.HostID, al.PaneID, al.NeedsYou) { // lead_mute.go: a Lead child's
 		return
 	}
+	focused = a.hdsAlertFocused(focused, al)
 	if !a.hds.gate.Allow(al, focused) {
 		return
 	}

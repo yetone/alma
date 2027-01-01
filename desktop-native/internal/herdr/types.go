@@ -119,11 +119,18 @@ type Tab struct {
 // Pane is a terminal of a tab and the agent in it. Empty strings stand for
 // the TS nulls.
 type Pane struct {
+	// ID, WorkspaceID and TabID identify the pane and where it sits.
 	ID          string
 	WorkspaceID string
 	TabID       string
-	Cwd         string
-	Agent       string
+	// TerminalID is terminal_id: the herdr-core terminal address ("t1" on the
+	// computer running it, "box/t1" on another computer reaching it over ssh).
+	TerminalID string
+	// MachineID is machine_id: the permanent id of the herdr-core instance the
+	// terminal lives on.
+	MachineID string
+	Cwd       string
+	Agent     string
 	// Title is terminal_title_stripped.
 	Title string
 	// TurnTitle is what the session's latest turn was about.
@@ -219,6 +226,23 @@ func ParseScheduledSend(v any) *PaneScheduledSend {
 // IsSnoozed reports whether p currently has an active future snooze / scheduled resume.
 func (p Pane) IsSnoozed(nowMs int64) bool {
 	return p.ScheduledResume != nil && p.ScheduledResume.SendAt > nowMs
+}
+
+// MeshKey identifies a herdr-core terminal across machines connected via
+// `hc machine add` (`<machine_id>|<terminal>`), matching core-ids.ts meshOf.
+// own is true when the terminal lives on the host whose snapshot listed p;
+// ok is false when machine_id or terminal_id is missing.
+func (p Pane) MeshKey() (key string, own bool, ok bool) {
+	if p.MachineID == "" || p.TerminalID == "" {
+		return "", false, false
+	}
+	if machine, term, hasSlash := strings.Cut(p.TerminalID, "/"); hasSlash {
+		if machine == "" || term == "" {
+			return "", false, false
+		}
+		return p.MachineID + "|" + term, false, true
+	}
+	return p.MachineID + "|" + p.TerminalID, true, true
 }
 
 // Snapshot is herdr's whole view of a computer. A Snapshot is never mutated
@@ -376,6 +400,7 @@ func ParseSnapshot(v any) Snapshot {
 		}
 		s.Panes = append(s.Panes, Pane{
 			ID: id, WorkspaceID: ws, TabID: tab,
+			TerminalID: jstr(p, "terminal_id"), MachineID: jstr(p, "machine_id"),
 			Cwd: jstr(p, "cwd"), Agent: jstr(p, "agent"), Title: notPastePlaceholder(jstr(p, "terminal_title_stripped")),
 			TurnTitle: notPastePlaceholder(jstr(p, "turn_title")), Label: strings.TrimSpace(jstr(p, "label")), AgentStatus: ParseStatus(p["agent_status"]),
 			SessionAgent: jstr(sess, "agent"), SessionKind: jstr(sess, "kind"), SessionID: jstr(sess, "value"),
