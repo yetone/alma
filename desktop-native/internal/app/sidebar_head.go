@@ -161,11 +161,11 @@ func sbHeadRule(c *ui.Context, p *theme.Palette, bottom float32) {
 // sbHeadKidIn and sbHeadKidLine stand the rows of a group with no icon of its
 // own (a chat group) under its header: on the same rule and inset, or on the
 // tree's branches in a retro theme.
-func sbHeadKidIn() float32 { return w3Num(sbNavSubInset, hdsKidIndent) }
+func sbHeadKidIn() float32 { return w3Num(sbNavSubInset, hdsKidIn()) }
 
 func sbHeadKidLine(c *ui.Context, p *theme.Palette, above float32, last bool) {
 	if w3On() {
-		hdsKidLink(c, p, above, last)
+		hdsKidLinkAt(c, p, above, hdsPlainMid(), last)
 		return
 	}
 	sbHeadRule(c, p, 0)

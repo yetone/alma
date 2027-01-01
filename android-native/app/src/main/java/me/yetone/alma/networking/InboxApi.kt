@@ -11,9 +11,19 @@ import me.yetone.alma.support.JsonValue
 
 /** GET /api/inbox, and what every write answers with. [json]: as it came,
  *  for the copy on disk (InboxFeed). */
-class InboxList private constructor(val rev: Double, val items: List<InboxItem>, val json: JsonValue) {
-    override fun equals(other: Any?) = other is InboxList && other.rev == rev && other.items == items
-    override fun hashCode() = 31 * rev.hashCode() + items.hashCode()
+class InboxList private constructor(
+    val rev: Double, val items: List<InboxItem>, val json: JsonValue,
+    /** What was read or dealt with, for looking at it again; not in [items]. */
+    val read: List<InboxItem>,
+    /** Which computer's agents these are: [InboxItem.Open.mesh] begins with
+     *  it. Empty from an Alma that doesn't say. */
+    val core: String,
+    /** This Alma can say once a day what waits ([AppSettings.inboxReminder]). */
+    val daily: Boolean,
+) {
+    override fun equals(other: Any?) =
+        other is InboxList && other.rev == rev && other.items == items && other.read == read && other.core == core && other.daily == daily
+    override fun hashCode() = 31 * (31 * rev.hashCode() + items.hashCode()) + read.hashCode()
 
     companion object {
         /** Null when it isn't an inbox: an older Alma answers a route it
@@ -21,7 +31,8 @@ class InboxList private constructor(val rev: Double, val items: List<InboxItem>,
         fun from(j: JsonValue?): InboxList? {
             val items = j?.get("items")?.array ?: return null
             val rev = j["rev"]?.double ?: return null
-            return InboxList(rev, items.mapNotNull { InboxItem.from(it) }, j)
+            return InboxList(rev, items.mapNotNull { InboxItem.from(it) }, j, j["read"]?.array.orEmpty().mapNotNull { InboxItem.from(it) },
+                j["core"]?.string ?: "", j["daily"]?.bool == true)
         }
     }
 }
@@ -46,17 +57,42 @@ data class InboxItem(
     val lead: Boolean = false,
     val asks: List<InboxAsk> = emptyList(),
     val open: Open = Open(),
+    /** The board card this chat finished, for the user to accept. */
+    val card: InboxBoardCard? = null,
+    /** Its pull request, waiting for the user. */
+    val pr: InboxPR? = null,
+    /** Looked at, and still waiting: quiet until something changes. */
+    val seen: Boolean = false,
+    /** When it was read or dealt with, Unix ms; 0 while it waits. */
+    val readAt: Long = 0,
+    /** Read, and can go back to the list. */
+    val back: Boolean = false,
 ) {
-    enum class Group { Decide, Review }
-    enum class Source { Alma, Bot, Herdr }
-    enum class Kind { Question, Approval, Screen, Expired, Reply, Failed }
+    /** [Read] is kept for looking at it again: none of it waits. */
+    enum class Group { Decide, Review, Read }
+    enum class Source { Alma, Bot, Herdr, Board }
+    enum class Kind { Question, Approval, Screen, Expired, Legion, Run, Reply, Failed, Card, Pr }
 
-    data class Open(val threadId: String = "", val pane: String = "", val tab: String = "", val workspace: String = "")
+    data class Open(
+        val threadId: String = "", val pane: String = "", val tab: String = "", val workspace: String = "",
+        /** A card with no chat of its own opens on its board. */
+        val boardId: String = "", val cardId: String = "",
+        /** An agent's chat, the same on every computer that shows it. */
+        val mesh: String = "",
+    )
 
     val scheduled: Boolean get() = title.startsWith(CRON) && title.length > CRON.length
 
     /** The title as it is shown. */
     val name: String get() = Lead.titleOf(if (scheduled) title.substring(CRON.length) else title)
+
+    /** Reading a reply is the end of it; a card or a pull request waits on,
+     *  so it is put away or dealt with. */
+    val stays: Boolean get() = card != null || pr != null
+    val doneTitle: String get() = if (card == null) "Done" else "Keep in Review"
+    val openTitle: String get() = if (open.cardId.isEmpty()) "Open Chat" else "Open Card"
+    /** What was looked at: the same one again is no news. */
+    val sign: String get() = "$kind@$at|${card?.id ?: ""}|${pr?.let { it.url + " " + it.need } ?: ""}"
 
     companion object {
         /** How the server names a scheduled task's own chat. The clock is
@@ -77,7 +113,39 @@ data class InboxItem(
                 words("title"), words("project"), words("agent"), words("preview"),
                 j["at"]?.double?.toLong() ?: 0, j["later"]?.double?.toLong() ?: 0, j["lead"]?.bool ?: false,
                 (j["asks"]?.array ?: emptyList()).mapNotNull { InboxAsk.from(it) },
-                Open(o?.get("threadId")?.string ?: "", o?.get("pane")?.string ?: "", o?.get("tab")?.string ?: "", o?.get("workspace")?.string ?: ""),
+                Open(o?.get("threadId")?.string ?: "", o?.get("pane")?.string ?: "", o?.get("tab")?.string ?: "", o?.get("workspace")?.string ?: "",
+                    o?.get("boardId")?.string ?: "", o?.get("cardId")?.string ?: "", o?.get("mesh")?.string ?: ""),
+                InboxBoardCard.from(j["card"]), InboxPR.from(j["pr"]), j["seen"]?.bool ?: false,
+                j["readAt"]?.double?.toLong() ?: 0, j["back"]?.bool ?: false,
+            )
+        }
+    }
+}
+
+/** A board card whose work waits for the user. */
+data class InboxBoardCard(val id: String, val boardId: String = "", val board: String = "", val title: String = "") {
+    companion object {
+        fun from(j: JsonValue?): InboxBoardCard? {
+            val id = j?.get("id")?.string?.takeIf { it.isNotEmpty() } ?: return null
+            return InboxBoardCard(id, j["boardId"]?.string ?: "", j["board"]?.string?.trim() ?: "", j["title"]?.string?.trim() ?: "")
+        }
+    }
+}
+
+/** A chat's pull request that waits for the user, and what for. */
+data class InboxPR(val number: Int, val url: String, val title: String = "", val need: Need = Need.Review) {
+    enum class Need { Fail, Conflict, Changes, Review, Merge }
+
+    val broken: Boolean get() = need == Need.Fail || need == Need.Conflict
+    val line: String get() = if (number > 0) "#$number $title".trim() else title
+
+    companion object {
+        fun from(j: JsonValue?): InboxPR? {
+            val url = j?.get("url")?.string?.takeIf { it.isNotEmpty() } ?: return null
+            val need = j["need"]?.string
+            return InboxPR(
+                j["number"]?.double?.toInt() ?: 0, url, j["title"]?.string?.trim() ?: "",
+                Need.entries.firstOrNull { it.name.equals(need, ignoreCase = true) } ?: Need.Review,
             )
         }
     }
@@ -157,15 +225,23 @@ class InboxApi(val backend: Backend) {
     /** Null brings them back. */
     suspend fun later(keys: List<String>, until: Long?): InboxList? = write("later", JsonValue.of("keys" to keys, "until" to until))
 
-    /** [at]: read up to then, Unix ms; what came after stays unread. */
-    suspend fun read(keys: List<String>, unread: Boolean = false, at: Long = 0): InboxList? {
+    /** [at]: read up to then, Unix ms; what came after stays unread.
+     *  [seen]: only looked at, so a card or a pull request stays, quiet. */
+    suspend fun read(keys: List<String>, unread: Boolean = false, seen: Boolean = false, at: Long = 0): InboxList? {
         val body = buildList<Pair<String, Any?>> {
             add("keys" to keys)
             if (unread) add("unread" to true)
+            if (seen) add("seen" to true)
             if (at > 0) add("at" to at)
         }
         return write("read", JsonValue.of(*body.toTypedArray()))
     }
+
+    /** The user takes a board card's work. */
+    suspend fun accept(card: String) = write("card", JsonValue.of("id" to card, "do" to "done"))
+
+    /** Back to its agent, with what is still missing. */
+    suspend fun sendBack(card: String, text: String) = write("card", JsonValue.of("id" to card, "do" to "send", "text" to text))
 
     private suspend fun write(what: String, body: JsonValue): InboxList? {
         val r = backend.post("/api/inbox/$what", body, Idempotency.newKey())

@@ -46,6 +46,10 @@ type RoutesDeps struct {
 	// OnBotDeleted runs after a bot is deleted (its routines go with it).
 	OnBotDeleted func(ctx context.Context, bot *BotProfile)
 
+	// FetchURL reads a URL with the person's network settings (proxy and
+	// all): role files from GitHub.
+	FetchURL func(ctx context.Context, url string) (status int, body []byte, err error)
+
 	// OnBotEdited runs after a person changed a bot's settings.
 	OnBotEdited func(ctx context.Context, before, after *BotProfile)
 }
@@ -211,7 +215,50 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 	})
 
 	reg.Handle("GET", "/api/bots/templates", Group, false, func(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-		httpx.JSON(w, r, http.StatusOK, map[string]any{"templates": bots.ListTemplates(), "roles": ListRoles()})
+		httpx.JSON(w, r, http.StatusOK, map[string]any{
+			"templates": bots.ListTemplates(),
+			"roles":     ListRoles(),
+			// The repositories role files were brought in from. A client
+			// that finds no such field talks to an Alma that can't.
+			"collections": ListRoleCollections(),
+		})
+		return nil
+	})
+
+	// Role files from GitHub: a link brings them in, "from" (owner/repo)
+	// takes them off again. Both answer with what the lists are now.
+	roleAnswer := func(w http.ResponseWriter, r *http.Request, res *RoleImport) {
+		httpx.JSON(w, r, http.StatusOK, map[string]any{
+			"result": res, "roles": ListRoles(), "collections": ListRoleCollections(),
+		})
+	}
+	reg.Handle("POST", "/api/bots/roles/import", Group, true, func(w http.ResponseWriter, r *http.Request, raw []byte, _ bool) error {
+		body := parseMap(raw)
+		if err := deps.requireUserAction(r, body); err != nil {
+			return writeErr(w, r, err)
+		}
+		link, _ := body["url"].(string)
+		if deps.FetchURL == nil {
+			return writeErr(w, r, berr(503, "This Alma can't read from GitHub."))
+		}
+		res, err := ImportRoles(r.Context(), link, deps.FetchURL)
+		if err != nil {
+			return writeErr(w, r, err)
+		}
+		roleAnswer(w, r, res)
+		return nil
+	})
+	reg.Handle("POST", "/api/bots/roles/remove", Group, true, func(w http.ResponseWriter, r *http.Request, raw []byte, _ bool) error {
+		body := parseMap(raw)
+		if err := deps.requireUserAction(r, body); err != nil {
+			return writeErr(w, r, err)
+		}
+		from, _ := body["from"].(string)
+		res, err := RemoveRoles(from)
+		if err != nil {
+			return writeErr(w, r, err)
+		}
+		roleAnswer(w, r, res)
 		return nil
 	})
 

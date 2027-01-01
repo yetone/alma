@@ -260,7 +260,9 @@ final class LiveTranslator {
     /// "source>target", for views to notice a change of languages.
     var languages: String { source + ">" + target }
     /// Translating at all: a mode on, and two different languages.
-    var active: Bool { mode != .original && !same }
+    var active: Bool { mode != .original && !same && offered }
+    /// Whether there is a computer to translate with: the demo has none.
+    private(set) var offered = true
 
     @ObservationIgnored private var backend: (any Backend)?
     /// Blocks the Mac says need no translating (already the target
@@ -302,6 +304,8 @@ final class LiveTranslator {
     func attach(_ backend: (any Backend)?) {
         dropAll()
         self.backend = backend
+        let offered = !(backend is DemoBackend)
+        if self.offered != offered { self.offered = offered }
         unsupported = false
         model = nil
         guard let backend else { return }
@@ -650,7 +654,7 @@ private struct LiveProseOnDemand<Original: View>: View {
         // Still being written: no button until it stands.
         let cut = live ? nil : LiveTranslator.shared.cut(text)
         // Most blocks read in the reader's own language: just themselves.
-        if !stacked.on, let cut, cut.foreign.isEmpty {
+        if !LiveTranslator.shared.offered || (!stacked.on && cut?.foreign.isEmpty == true) {
             original()
         } else {
             let _ = stacked.on = true

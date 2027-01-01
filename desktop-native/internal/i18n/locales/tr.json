@@ -1541,7 +1541,8 @@
       "renameAccount": "Hesabı yeniden adlandır",
       "unreadOpens": "Okunmamış bir mesaja tıklayınca",
       "unreadOpensChat": "Sohbeti açar",
-      "unreadOpensInbox": "Gelen kutusunda gösterir"
+      "unreadOpensInbox": "Gelen kutusunda gösterir",
+      "inboxReminder": "Günlük gelen kutusu hatırlatması"
     },
     "toolModel": {
       "title": "Araç Modeli",
@@ -3832,6 +3833,15 @@
       "newBot": "Yeni bot",
       "fromTemplate": "Şablondan",
       "roleFile": "Rol dosyası",
+      "roleSearch": "Ara veya GitHub bağlantısı yapıştır…",
+      "roleImport": "{{from}} içe aktar",
+      "roleUpdate": "{{from}} güncelle",
+      "roleRemove": "{{from}} kaldır",
+      "roleNone": "Rol dosyalarını içe aktarmak için bir GitHub bağlantısı yapıştırın",
+      "roleErrMissing": "Bu bağlantıda herkese açık bir GitHub deposu veya dalı yok",
+      "roleErrMany": "Çok fazla rol dosyası var. Klasörlerden birinin bağlantısını kullanın.",
+      "roleErrEmpty": "Bu bağlantıda rol dosyası yok",
+      "roleErrNet": "GitHub’a ulaşılamıyor",
       "change": "Değiştir",
       "personality": "Kişilik",
       "chooseAnother": "Başka seç…",
@@ -6779,8 +6789,8 @@
     },
     "onboard": {
       "title": "Kodlama ajanlarını ayarlayın",
-      "idleDetail": "Alma sizin için Herdr Core ve bir kodlama ajanı yükler. Bir veya iki dakika sürer.",
-      "start": "Ayarlamaya başla",
+      "idleDetail": "Ajanlar Herdr Core içinde çalışır; Alma'yı kapatsanız da durmaz.",
+      "start": "Yükle",
       "stoppedDetail": "Burada kodlama ajanlarınızı görmek ve çalıştırmak için başlatın.",
       "working": "Ayarlanıyor…",
       "workingDetail": "Bir veya iki dakika sürer. Alma'yı kullanmaya devam edebilirsiniz.",
@@ -8324,6 +8334,7 @@
     "review": "Okunacaklar",
     "older": "Daha eski",
     "later": "Sonra",
+    "read": "Okundu",
     "allRead": "Tümünü okundu yap",
     "empty": "Seni bekleyen bir şey yok",
     "none": "Tebrikler, hepsi tamam",
@@ -8331,22 +8342,38 @@
     "about": {
       "approval": "İzin istiyor",
       "question": "Sana bir şey soruyor",
-      "failed": "Hata vererek durdu"
+      "failed": "Hata vererek durdu",
+      "card": "Kabul etmeni bekliyor"
     },
     "openChat": "Sohbeti aç",
     "done": "Bitti",
     "keepUnread": "Okunmamış bırak",
+    "putBack": "Gelen kutusuna geri koy",
     "undo": {
       "read": "“{{title}}” okundu",
       "readCount_one": "{{count}} okundu",
-      "readCount_other": "{{count}} okundu"
+      "readCount_other": "{{count}} okundu",
+      "away": "“{{title}}” kaldırıldı"
     },
     "silent": "Hiçbir şey yazmadan bitirdi.",
     "elsewhere": "Artık gelen kutusunda değil",
+    "away": "{{name}} bilgisayarına ulaşılamıyor. Geri gelince yanıtlayabilirsiniz.",
     "blind": "Bu yalnızca kendi sohbetinde yanıtlanabilir.",
     "tooLate": "O tur bitti, artık yanıtlanamaz.",
     "expired": "O tur bitti. Yanıtın yeni bir mesaj olarak gider.",
     "noAnswer": "Yanıtlama",
-    "send": "Gönder"
+    "send": "Gönder",
+    "keepInReview": "İncelemede bırak",
+    "sendBack": "Geri gönder: hâlâ ne eksik?",
+    "openCard": "Kartı aç",
+    "pr": {
+      "fail": "Kontroller başarısız",
+      "conflict": "Çakışma var",
+      "changes": "Değişiklik istendi",
+      "review": "İnceleme bekliyor",
+      "merge": "Birleştirmeye hazır"
+    },
+    "waiting": "{{count}} öğe kararını bekliyor",
+    "toRead": "Okunacak {{count}} öğe"
   }
 }

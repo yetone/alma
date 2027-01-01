@@ -174,7 +174,7 @@ private fun PaletteRow(item: PaletteItem, selected: Boolean, project: (ChatThrea
                     Sym(if (t.isGenerating) "ellipsis.bubble" else "bubble.left", 15.dp, if (t.isGenerating) Theme.accent else Theme.Text.secondary)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    T(t.displayTitle, IosFont.body, Theme.Text.primary, maxLines = 1)
+                    T(t.displayTitle, IosFont.body, Theme.Text.primary, maxLines = 1, verbatim = true)
                     project(t)?.let { T(it, IosFont.footnote, Theme.Text.secondary, maxLines = 1) }
                 }
                 item.shortcut?.let { KeyHint("Ctrl+$it") }

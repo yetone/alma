@@ -63,7 +63,7 @@
 "Allow the camera in Settings, or paste the pairing link instead." = "请在设置中允许使用相机，或改为粘贴配对链接。";
 "Alma can't read %@'s chat on the computer it runs on. Use the screen view instead." = "Alma 无法在运行 %@ 的电脑上读取它的对话，请改用屏幕视图。";
 "Alma decides whether to tell you, and hands real work to a thread." = "Alma 会判断是否告诉你，并把真正要做的事交给一个对话。";
-"Alma didn't finish opening the last two times, so it opened on the chat list without restoring the last page. Updating Alma in TestFlight usually fixes this." = "Alma 最近两次都没能正常打开，所以这次直接打开对话列表，没有恢复上次的页面。在 TestFlight 中更新 Alma 通常可以解决。";
+"Alma didn't finish opening the last two times, so it opened on the chat list without restoring the last page. Updating Alma usually fixes this." = "Alma 最近两次都没能正常打开，所以这次直接打开对话列表，没有恢复上次的页面。更新 Alma 通常可以解决。";
 "Alma couldn’t connect to the desktop D-Bus session bus on your computer." = "Alma 无法连接到电脑上的桌面 D-Bus 会话总线。";
 "Alma on your Mac couldn’t read notifications. It will keep trying." = "Mac 上的 Alma 无法读取通知，会继续尝试。";
 "Alma on your Mac needs Full Disk Access to read notifications. Turn it on in System Settings → Privacy & Security → Full Disk Access." = "Mac 上的 Alma 需要“完全磁盘访问权限”才能读取通知。请在 系统设置 → 隐私与安全性 → 完全磁盘访问权限 中开启。";
@@ -2259,6 +2259,14 @@
 "Accent color (#hex)" = "主题色（#hex）";
 "Role / description" = "角色 / 描述";
 "Role file" = "角色文件";
+"Search, or paste a GitHub link…" = "搜索，或粘贴 GitHub 链接…";
+"Import %@" = "导入 %@";
+"Update %@" = "更新 %@";
+"Paste a GitHub link to import role files" = "粘贴 GitHub 链接，导入角色文件";
+"GitHub has no public repository or branch at this link" = "GitHub 上没有这个公开仓库或分支";
+"Too many role files at once. Link to one of the folders instead." = "角色文件太多，请改用其中一个文件夹的链接";
+"No role files behind this link" = "这个链接里没有角色文件";
+"GitHub can’t be reached" = "连不上 GitHub";
 "Model override (optional)" = "指定模型（可选）";
 "Daily budget USD (empty = inherit)" = "每日预算（美元，留空继承默认）";
 "Group Chat Memberships" = "群聊成员关系";
@@ -2665,6 +2673,8 @@
 "Another workspace needs you" = "其他工作区在等你";
 "inbox.decide" = "等你决定";
 "inbox.review" = "等你看";
+"inbox.read" = "已读";
+"inbox.putBack" = "放回收件箱";
 "inbox.previous" = "上一条";
 "inbox.next" = "下一条";
 "Congrats, you're all done" = "恭喜，没有待办了";
@@ -2691,3 +2701,21 @@
 "Tapping an Unread Message" = "点未读消息时";
 "Opens the Chat" = "打开对话";
 "Shows It in the Inbox" = "在收件箱里看";
+"Daily Inbox Reminder" = "每日收件箱提醒";
+"Keep in Review" = "留在待验收";
+"Open Card" = "打开卡片";
+"Open PR #%@" = "打开 PR #%@";
+"Waits for you to accept it" = "等你验收";
+"“%@” put away" = "「%@」已收起";
+"Send back: what’s still missing?" = "退回：还缺什么？";
+"Checks failed" = "CI 未通过";
+"Has conflicts" = "有冲突";
+"Changes requested" = "要求修改";
+"Waits for review" = "等待审查";
+"Ready to merge" = "可以合并";
+
+/* Demo */
+"Try the demo" = "试用演示";
+"Leave the demo" = "退出演示";
+"Demo" = "演示";
+"Not available in the demo." = "演示模式中不可用。";

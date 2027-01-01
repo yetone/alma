@@ -1171,8 +1171,8 @@ struct ThreadsView: View {
         // On a Duo the list can be off screen (an opened-out Duo held
         // upright hides it), and its own watch for these isn't running.
         .onChange(of: app.requestedThreadId) { _, _ in if (usesSplit && inSide) || Self.folds || sidebarLike { openRequestedThread() } }
-        // A tapped notification that opens in the inbox: its card.
-        .onChange(of: app.requestedInbox, initial: true) { _, now in if now { openRequestedInbox() } }
+        // A tapped notification that opens in the inbox: its card, or the list.
+        .onChange(of: app.requestedInbox, initial: true) { _, now in if let now { openRequestedInbox(now) } }
         .modifier(InboxCardFollows(path: $path, root: [InboxRoute.home]))
         // A shortcut's page; on a cold launch the intent ran before this.
         .task { openPendingIntent() }
@@ -1256,7 +1256,7 @@ struct ThreadsView: View {
             guard v == "card" else { return }
             while app.inbox.deck.isEmpty { try? await Task.sleep(for: .milliseconds(200)) }
             app.inbox.open(app.inbox.deck[0])
-            app.requestedInbox = true
+            app.requestedInbox = .card
         }
         // ALMA_DEV_AGENTS: start on the herdr list (screenshot runs), or on
         // a pane over it when set to its `herdr:<pane>` id.
@@ -1390,16 +1390,17 @@ struct ThreadsView: View {
         phoneSide = .inbox
     }
 
-    /// A tapped notification's card.
-    private func openRequestedInbox() {
-        app.requestedInbox = false
-        guard inboxShown, app.inbox.current != nil else { return }
+    /// A tapped notification's card, or the daily reminder's list.
+    private func openRequestedInbox(_ what: AppModel.InboxRequest) {
+        app.requestedInbox = nil
+        guard inboxShown, what == .list || app.inbox.current != nil else { return }
+        let card = what == .card ? [InboxRoute.card] : []
         showSettings = false
         if sidebarLike {
             showInboxTab()
-            if inboxPath != [InboxRoute.card] { inboxPath = [InboxRoute.card] }
-        } else if path != [InboxRoute.home, InboxRoute.card] {
-            path = [InboxRoute.home, InboxRoute.card]
+            if inboxPath != card { inboxPath = card }
+        } else if path != [InboxRoute.home] + card {
+            path = [InboxRoute.home] + card
             if Self.folds { DuoHomeController.current?.bringPage() }
         }
     }

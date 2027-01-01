@@ -130,7 +130,7 @@ private fun SkillCard(message: ChatMessage, skill: ExtractedSkill, modifier: Mod
             if (!skill.suggested) CloseButton(close)
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            T(skill.name, IosFont.subheadline.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+            T(skill.name, IosFont.subheadline.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, modifier = Modifier.weight(1f, fill = false), verbatim = true)
             if (skill.updated) {
                 T(
                     "Updated", IosFont.caption2.copy(fontWeight = FontWeight.Medium), Theme.Text.secondary,

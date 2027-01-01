@@ -70,7 +70,7 @@ type Roots struct {
 }
 
 const (
-	maxEntries   = 400
+	maxEntries   = 1000
 	maxNameRunes = 80
 	maxHead      = 8 * 1024
 )
@@ -444,6 +444,23 @@ func claudePlugins(config, project string) []pluginEntry {
 	return out
 }
 
+// Role is the name and the description a markdown file gives its role; ok is
+// false for one that isn't a role file.
+func Role(text string) (name, description string, ok bool) {
+	if len(text) > maxHead {
+		text = text[:maxHead]
+	}
+	if !frontmatterHas(text, "description") {
+		return "", "", false
+	}
+	name, desc := describe(text)
+	if name == "" || utf8.RuneCountInString(name) > maxNameRunes || !agentNameRe.MatchString(name) {
+		return "", "", false
+	}
+	desc, _, _ = strings.Cut(desc, `\n`)
+	return name, jsonx.TrimJS(desc), true
+}
+
 // Discover scans project, user, and Claude plugin directories for custom
 // subagent markdown definitions, mirroring discoverFileSubagents.
 func Discover(roots Roots) []Def {
@@ -479,12 +496,8 @@ func Discover(roots Roots) []Def {
 			if len(found) >= maxEntries {
 				return
 			}
-			text := readHead(file)
-			if !frontmatterHas(text, "description") {
-				continue
-			}
-			name, desc := describe(text)
-			if name == "" || utf8.RuneCountInString(name) > maxNameRunes || !agentNameRe.MatchString(name) {
+			name, desc, ok := Role(readHead(file))
+			if !ok {
 				continue
 			}
 			if under != nil {
@@ -495,10 +508,9 @@ func Discover(roots Roots) []Def {
 				continue
 			}
 			seen[key] = true
-			desc, _, _ = strings.Cut(desc, `\n`)
 			found = append(found, Def{
 				Name:        name,
-				Description: jsonx.TrimJS(desc),
+				Description: desc,
 				Source:      source,
 				FilePath:    file,
 			})

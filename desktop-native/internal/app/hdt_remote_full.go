@@ -199,7 +199,7 @@ func (a *App) hdtFullScreen(c *ui.Context, p *theme.Palette, pane *hdtPane) bool
 	hostID := pane.HostID
 	uiFont, _ := a.uiSSetting("fontFamily").(string)
 	root := ui.Box(c.Key("hdt-full")).Fill().Background(ui.RGB(0, 0, 0))
-	cgDocRootFont(root, uiSFontName(uiFont))
+	cgDocRootFont(root, cgRootFont(c, uiFont))
 	if !st.focused && runtime.GOOS != "darwin" && c.Shortcut(0, ui.KeyF11) {
 		// Only while the picture hasn't the keys (a click on the black
 		// around it): with them, F11 is the remote's (hdtRemoteScreen).

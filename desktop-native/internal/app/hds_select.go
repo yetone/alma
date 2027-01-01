@@ -262,7 +262,7 @@ func hdsPickTick(c *ui.Context, p *theme.Palette, on, twoLine bool) ui.Element {
 	}
 	m := mcIconSwap(c, "pick", ic, 14, fg, 0, 0, 0)
 	if twoLine {
-		m.Margin(4.5, 0, 0, 0)
+		m.Margin(qq2006Num(4.5, 8), 0, 0, 0)
 	}
 	return m
 }

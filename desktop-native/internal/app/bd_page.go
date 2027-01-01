@@ -103,18 +103,8 @@ func bdStatusMark(c *ui.Context, p *theme.Palette, status herdr.AgentStatus, id 
 // the computer the sidebar shows has answered with boards (a remembered
 // computer's own Alma, through the tunnel). It says whether it is there.
 func (a *App) bdEntry(c *ui.Context, p *theme.Palette, sel hdsSel) bool {
-	if !a.featOn(featBoards) { // features_shown.go
-		return false
-	}
-	host := herdr.LocalHostID
-	if sel.Host != nil {
-		host = sel.Host.ID
-	}
-	st := a.bdUse(host)
-	if !st.probed {
-		a.bdProbeOf(st)
-	}
-	if !st.avail {
+	st := a.bdEntryOf(sel)
+	if st == nil {
 		return false
 	}
 	needs := 0
@@ -127,12 +117,35 @@ func (a *App) bdEntry(c *ui.Context, p *theme.Palette, sel hdsSel) bool {
 		}
 	})
 	if b.Clicked() {
-		if id := bdBoardHere(st.boards, a.bdHere(st)); id != "" {
-			a.bdSelectOf(st, id)
-		}
-		a.navigate(bdRoute)
+		a.bdEntryOpen(st)
 	}
 	return true
+}
+
+// bdEntryOf is the selected computer's boards, nil when it has none to open.
+func (a *App) bdEntryOf(sel hdsSel) *bdState {
+	if !a.featOn(featBoards) { // features_shown.go
+		return nil
+	}
+	host := herdr.LocalHostID
+	if sel.Host != nil {
+		host = sel.Host.ID
+	}
+	st := a.bdUse(host)
+	if !st.probed {
+		a.bdProbeOf(st)
+	}
+	if !st.avail {
+		return nil
+	}
+	return st
+}
+
+func (a *App) bdEntryOpen(st *bdState) {
+	if id := bdBoardHere(st.boards, a.bdHere(st)); id != "" {
+		a.bdSelectOf(st, id)
+	}
+	a.navigate(bdRoute)
 }
 
 // bdNeedsCount is a small orange count of cards waiting on the person.

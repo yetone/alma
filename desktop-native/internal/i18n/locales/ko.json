@@ -1551,7 +1551,8 @@
             "autoResumeUsageLimit": "사용량 제한이 풀리면 재개",
             "unreadOpens": "읽지 않은 메시지를 클릭할 때",
             "unreadOpensChat": "채팅 열기",
-            "unreadOpensInbox": "Inbox에서 보기"
+            "unreadOpensInbox": "Inbox에서 보기",
+            "inboxReminder": "매일 Inbox 알림"
         },
         "toolModel": {
             "title": "툴 모델",
@@ -3844,6 +3845,15 @@
             "newBot": "새 봇",
             "fromTemplate": "템플릿으로",
             "roleFile": "역할 파일",
+            "roleSearch": "검색하거나 GitHub 링크 붙여넣기…",
+            "roleImport": "{{from}} 가져오기",
+            "roleUpdate": "{{from}} 업데이트",
+            "roleRemove": "{{from}} 제거",
+            "roleNone": "GitHub 링크를 붙여넣어 역할 파일을 가져오세요",
+            "roleErrMissing": "이 링크에 해당하는 공개 저장소나 브랜치가 GitHub에 없습니다",
+            "roleErrMany": "역할 파일이 너무 많습니다. 폴더 하나의 링크를 사용하세요.",
+            "roleErrEmpty": "이 링크에는 역할 파일이 없습니다",
+            "roleErrNet": "GitHub에 연결할 수 없습니다",
             "change": "변경",
             "personality": "성격",
             "chooseAnother": "다른 사진 선택…",
@@ -6823,8 +6833,8 @@
         },
         "onboard": {
             "title": "코딩 에이전트 설정",
-            "idleDetail": "Alma가 Herdr Core와 코딩 에이전트를 설치해 드려요. 1~2분 정도 걸려요.",
-            "start": "설정",
+            "idleDetail": "에이전트는 Herdr Core에서 실행되므로 Alma를 닫아도 멈추지 않아요.",
+            "start": "설치",
             "stoppedDetail": "시작하면 여기에서 코딩 에이전트를 보고 실행할 수 있어요.",
             "working": "설정하는 중…",
             "workingDetail": "1~2분 정도 걸려요. 그동안 Alma를 계속 쓸 수 있어요.",
@@ -8375,6 +8385,7 @@
         "review": "읽을 항목",
         "older": "이전",
         "later": "나중에",
+        "read": "읽음",
         "allRead": "모두 읽음으로 표시",
         "empty": "기다리는 항목이 없어요",
         "none": "축하해요, 할 일이 없어요",
@@ -8382,22 +8393,38 @@
         "about": {
             "approval": "권한을 요청했어요",
             "question": "질문이 있어요",
-            "failed": "오류로 멈췄어요"
+            "failed": "오류로 멈췄어요",
+            "card": "승인을 기다려요"
         },
         "openChat": "채팅 열기",
         "done": "완료",
         "keepUnread": "읽지 않음으로 유지",
+        "putBack": "Inbox로 되돌리기",
         "undo": {
             "read": "“{{title}}” 읽음",
             "readCount_one": "{{count}}개 읽음",
-            "readCount_other": "{{count}}개 읽음"
+            "readCount_other": "{{count}}개 읽음",
+            "away": "“{{title}}” 정리됨"
         },
         "silent": "아무 말 없이 끝났어요.",
         "elsewhere": "더 이상 Inbox에 없어요",
+        "away": "{{name}}에 연결할 수 없어요. 다시 연결되면 답할 수 있어요.",
         "blind": "이 항목은 원래 채팅에서만 답할 수 있어요.",
         "tooLate": "해당 턴이 끝나서 더 이상 답할 수 없어요.",
         "expired": "해당 턴이 끝났어요. 답변은 새 메시지로 전송돼요.",
         "noAnswer": "답하지 않기",
-        "send": "보내기"
+        "send": "보내기",
+        "keepInReview": "리뷰에 남겨 두기",
+        "sendBack": "반려: 아직 부족한 점은?",
+        "openCard": "카드 열기",
+        "pr": {
+            "fail": "검사 실패",
+            "conflict": "충돌 있음",
+            "changes": "변경 요청됨",
+            "review": "검토 대기",
+            "merge": "병합 가능"
+        },
+        "waiting": "결정 필요 {{count}}개",
+        "toRead": "읽을 항목 {{count}}개"
     }
 }

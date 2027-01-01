@@ -381,7 +381,7 @@ private fun SideChatPage(
     val sideChat = L10n.tr("Side Chat")
     Column(Modifier.fillMaxSize().background(Theme.Personal.page).testTag("sideChatPage")) {
         NavBar(
-            title = { NavTitle(if (model.isSideDraft || model.title.isEmpty()) sideChat else model.title) },
+            title = { NavTitle(if (model.isSideDraft || model.title.isEmpty()) sideChat else model.title, verbatim = true) },
             inSheet = true,
             leading = {
                 if (!model.isSideDraft || others.isNotEmpty()) Box(Modifier.testTag("sideChatMenu")) {

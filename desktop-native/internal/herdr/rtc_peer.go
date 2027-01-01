@@ -120,7 +120,7 @@ func rtcAnswer(offer string, iceServers []webrtc.ICEServer, frames *rtcFrames, s
 	if err := webrtc.RegisterDefaultInterceptors(me, ir); err != nil {
 		return nil, err
 	}
-	se := webrtc.SettingEngine{}
+	se := rtcSettings(false)
 	rn, cancelNet := newRTCCancelNet()
 	if rn != nil {
 		se.SetNet(rn)

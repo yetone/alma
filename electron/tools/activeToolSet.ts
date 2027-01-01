@@ -7,7 +7,7 @@
  * add tools to the catalog after streamText starts). `activeTools` is the filter that
  * keeps the wire small. Two hard invariants, both of which have been violated before:
  *
- *   - It must NEVER be the full catalog (PM-011: a missing filter shipped all ~145
+ *   - It must NEVER be the full catalog (PM-844: a missing filter shipped all ~145
  *     tools, wasting tokens on every provider and tripping Anthropic's tool-count
  *     check on claude-subscription).
  *   - The always-on tools must NEVER silently drop (PM-126: a second rebuild site

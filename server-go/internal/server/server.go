@@ -656,7 +656,10 @@ func New(cfg Config) *Server {
 	if !nodebridge.SyncHubsOwned() { // G8 kill switch: Node's frames come through the upstream
 		s.SettingsW.Upstream = func() string { return "ws://" + s.Child.Addr() + "/ws/settings" }
 	}
-	s.Settings = &settings.Service{DB: s.DB, Bridge: s.Bridge, Channel: s.SettingsW, OnWrite: s.Health.Invalidate}
+	s.Settings = &settings.Service{DB: s.DB, Bridge: s.Bridge, Channel: s.SettingsW, OnWrite: func() {
+		s.Health.Invalidate()
+		s.inboxSettingsWritten()
+	}}
 	s.SettingsW.OnClientMessage = s.Settings.OnClientMessage
 	s.SettingsW.OnUpstreamMessage = func(msg []byte) bool {
 		s.onNodeSettingsSync(msg)

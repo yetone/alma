@@ -6,6 +6,8 @@
 
 package me.yetone.alma.agents
 
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.drop
 import me.yetone.alma.design.lift
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -243,6 +245,15 @@ internal fun BoardScreen(
     val scope = rememberCoroutineScope()
     val nav = LocalNav.current
     val detail = store.details[boardId]
+    // The card asked for, once its board has it.
+    LaunchedEffect(store.wanted, detail) {
+        val w = store.wanted?.takeIf { it.board == boardId } ?: return@LaunchedEffect
+        val card = detail?.cards?.firstOrNull { it.id == w.card } ?: return@LaunchedEffect
+        store.wanted = null
+        ui.showRuns = false
+        ui.column = card.column
+        ui.open = card.id
+    }
     var loadError by remember(boardId) { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     LaunchedEffect(boardId, store.revision(boardId), api, reload) {
@@ -624,8 +635,11 @@ private fun PhoneBoard(
 ) {
     val scope = rememberCoroutineScope()
     val pager = rememberPagerState(initialPage = ui.column.ordinal) { BoardColumn.entries.size }
-    LaunchedEffect(pager.currentPage) { ui.column = BoardColumn.entries[pager.currentPage] }
-    LaunchedEffect(ui.column) { if (pager.currentPage != ui.column.ordinal && !pager.isScrollInProgress) pager.animateScrollToPage(ui.column.ordinal) }
+    // Only a page turned here names the column: the first one may already be
+    // another, asked for with a card, as the board opens. That one is gone to at
+    // once, since a page passed on the way would name itself.
+    LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.drop(1).collect { ui.column = BoardColumn.entries[it] } }
+    LaunchedEffect(ui.column) { if (pager.currentPage != ui.column.ordinal && !pager.isScrollInProgress) pager.scrollToPage(ui.column.ordinal) }
     DisposableEffect(Unit) { onDispose { drag.targets.clear(); drag.list = Rect.Zero } }
     Box(Modifier.fillMaxSize()) {
         HorizontalPager(

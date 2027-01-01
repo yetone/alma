@@ -39,9 +39,18 @@ Press **Autopilot** on a card and its agent works in rounds. After each round Al
 
 **What counts as passing**
 
-- With only a verification command: the run ends when the command passes (exit code 0). With several parallel branches, the first one to pass wins.
+- With only a verification command: the run ends when the command passes (exit code 0) and fails once the change is taken away. With several parallel branches, the first one to get there wins.
 - With a **target metric**: each round is compared with the best so far. A better one is kept, a worse one goes back to the last kept version, until the target is met or a limit is reached.
 - With **independent code review** on, another model has to approve the change too.
+
+#### When the check is too easy
+
+A command that passed before the change says nothing by passing after it. So when the command passes, Alma takes the change away, leaves only the tests and the check's own files, and runs it once more:
+
+- **It fails now**: the command does test this change, and the run ends.
+- **It still passes**: the check asks for nothing, for example because it runs old tests that were always green, or because a test or the check script was loosened. That is not a finish. Another model compares the change with the task, even when independent code review is off. If it says no, the agent goes on; if no model can answer, the run stops and waits for you.
+
+The agent knows this from the start, so it adds a test that fails without its change. The command runs one extra time, only in the round that passes. Cards with a target metric are not affected: they are compared with the result before the change anyway.
 
 A finished card stops in **Review**. You press merge or open a PR; Alma never merges by itself.
 

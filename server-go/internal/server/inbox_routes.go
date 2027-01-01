@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/board"
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/inbox"
@@ -88,6 +89,7 @@ func (b *inboxHub) register(r *router.Registry) {
 	h(http.MethodPost, "/api/inbox/dismiss", b.dismiss)
 	h(http.MethodPost, "/api/inbox/later", b.later)
 	h(http.MethodPost, "/api/inbox/read", b.read)
+	h(http.MethodPost, "/api/inbox/card", b.card)
 	h(http.MethodPost, "/api/inbox/adopt", b.adopt)
 }
 
@@ -99,9 +101,18 @@ func errorBody(msg string) *jsonx.Object {
 
 func inboxErr(status int, msg string) error { return &lead.Error{Status: status, Msg: msg} }
 
+// core is what this computer's terminals are known by on others; empty
+// without herdr.
+func (b *inboxHub) core() string {
+	if b.s.herdrSvc == nil {
+		return ""
+	}
+	return b.s.herdrSvc.CoreID()
+}
+
 // payload is GET /api/inbox.
 func (b *inboxHub) payload(ctx context.Context) *jsonx.Object {
-	fresh := b.store.Meta(ctx, inboxAdopted) == ""
+	fresh, core := b.store.Meta(ctx, inboxAdopted) == "", b.core()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	o := b.countsLocked()
@@ -110,6 +121,17 @@ func (b *inboxHub) payload(ctx context.Context) *jsonx.Object {
 		list[i] = b.items[i].JSON()
 	}
 	o.Set("items", list)
+	past := make([]any, len(b.past))
+	for i := range b.past {
+		past[i] = b.past[i].JSON()
+	}
+	o.Set("read", past)
+	if core != "" {
+		o.Set("core", core)
+	}
+	// It can say once a day what waits (inbox_daily.go): a phone that is
+	// newer than its computer has nothing to set there.
+	o.Set("daily", true)
 	if fresh {
 		// Asks one client that keeps its own list of unread chats for it.
 		o.Set("adopt", true)
@@ -119,7 +141,7 @@ func (b *inboxHub) payload(ctx context.Context) *jsonx.Object {
 
 func refOf(v any) (string, *lead.Ref, error) {
 	s, _ := v.(string)
-	p := lead.ParseRef(s)
+	p := inboxRef(s)
 	if p == nil || p.ComputerID != "" {
 		return "", nil, inboxErr(http.StatusBadRequest, "no such chat")
 	}
@@ -173,6 +195,12 @@ func (b *inboxHub) answer(ctx context.Context, o *jsonx.Object) error {
 		return err
 	}
 	id, _ := o.Val("ask").(string)
+	if mine, err := b.answerWork(ctx, id, o.Val("answers")); mine {
+		return err
+	}
+	if mine, err := b.answerProse(ctx, id, o.Val("answers")); mine {
+		return err
+	}
 	a, err := b.kept(ctx, id)
 	if err != nil {
 		return err
@@ -223,19 +251,27 @@ func (b *inboxHub) answerLate(ctx context.Context, a *inbox.Asked, ask *lead.Ask
 	if a.Kind != "question" || slices.ContainsFunc(ask.Questions, func(q lead.AskQuestion) bool { return q.Secret }) {
 		return inboxErr(http.StatusConflict, "it no longer waits for this answer")
 	}
-	text := lateAnswer(ask, answers)
-	if !b.sendToRoom(ctx, a.ThreadID, text) {
-		if status, out := b.h.SendAlma(ctx, a.ThreadID, text, "", "", ""); status/100 != 2 {
-			msg := "the message could not be sent"
-			if o, ok := jsonx.AsObject(out); ok {
-				if s, ok := o.Val("error").(string); ok && s != "" {
-					msg = s
-				}
-			}
-			return inboxErr(http.StatusBadGateway, msg)
-		}
+	if err := b.sayToAlma(ctx, a.ThreadID, lateAnswer(ask, answers)); err != nil {
+		return err
 	}
 	return b.store.DropAsked(ctx, a.ID)
+}
+
+// sayToAlma is a message of the user's in an Alma chat.
+func (b *inboxHub) sayToAlma(ctx context.Context, threadID, text string) error {
+	if b.sendToRoom(ctx, threadID, text) {
+		return nil
+	}
+	if status, out := b.h.SendAlma(ctx, threadID, text, "", "", ""); status/100 != 2 {
+		msg := "the message could not be sent"
+		if o, ok := jsonx.AsObject(out); ok {
+			if s, ok := o.Val("error").(string); ok && s != "" {
+				msg = s
+			}
+		}
+		return inboxErr(http.StatusBadGateway, msg)
+	}
+	return nil
 }
 
 // lateAnswer is each question with its answer under it.
@@ -281,6 +317,12 @@ func (b *inboxHub) dismiss(ctx context.Context, o *jsonx.Object) error {
 	if id == "" {
 		return inboxErr(http.StatusBadRequest, "ask is required")
 	}
+	if mine, err := b.dismissWork(ctx, id); mine {
+		return err
+	}
+	if mine, err := b.dismissProse(ctx, id); mine {
+		return err
+	}
 	a, err := b.kept(ctx, id)
 	if err != nil {
 		return err
@@ -315,7 +357,22 @@ func (b *inboxHub) later(ctx context.Context, o *jsonx.Object) error {
 	until := time.UnixMilli(int64(f))
 	back := f <= 0 || !until.After(now)
 	for _, k := range keys {
-		p := lead.ParseRef(k)
+		p := inboxRef(k)
+		err := b.store.SetMark(ctx, k, func(m *inbox.Mark) {
+			m.Put, m.Later = 0, 0
+			if !back {
+				m.Put = now.UnixMilli()
+				if p.Kind == "card" {
+					m.Later = until.UnixMilli()
+				}
+			}
+		})
+		if err != nil {
+			return err
+		}
+		if p.Kind == "card" {
+			continue
+		}
 		body := jsonx.NewObject()
 		var status int
 		if p.Kind == "alma" {
@@ -365,8 +422,9 @@ func (b *inboxHub) tabOf(pane string) string {
 	return ""
 }
 
-// read marks chats as read, or with unread as not: {keys, unread?, at?}. An
-// Alma chat's own readAt moves with it, so every list agrees.
+// read marks chats as read, or with unread as not: {keys, seen?, unread?, at?}.
+// An Alma chat's own readAt moves with it, so every list agrees. A card or a
+// pull request in the row is done with here too, unless it was only seen.
 func (b *inboxHub) read(ctx context.Context, o *jsonx.Object) error {
 	keys, err := inboxKeys(o)
 	if err != nil {
@@ -387,7 +445,16 @@ func (b *inboxHub) read(ctx context.Context, o *jsonx.Object) error {
 		}
 	}
 	for _, k := range keys {
+		back := unread && !b.has(k)
+		if back {
+			if err := b.again(ctx, k); err != nil {
+				return err
+			}
+		}
 		err := b.store.SetMark(ctx, k, func(m *inbox.Mark) {
+			if back {
+				m.Dismissed = ""
+			}
 			if unread {
 				m.Kept = now + 1
 			} else {
@@ -397,7 +464,10 @@ func (b *inboxHub) read(ctx context.Context, o *jsonx.Object) error {
 		if err != nil {
 			return err
 		}
-		if p := lead.ParseRef(k); p.Kind == "alma" && !unread {
+		if err := b.markWork(ctx, k, unread, o.Val("seen") == true); err != nil {
+			return err
+		}
+		if p := inboxRef(k); p.Kind == "alma" && !unread {
 			body := jsonx.NewObject()
 			body.Set("at", float64(at))
 			if status, _ := b.s.selfCall(ctx, http.MethodPost, threadPath(p.ThreadID, "/read"), body); status/100 != 2 && status != http.StatusNotFound {
@@ -448,7 +518,10 @@ func (b *inboxHub) adopt(ctx context.Context, o *jsonx.Object) error {
 		}
 		var id, ts string
 		err = db.QueryRowContext(ctx, `SELECT "id", "timestamp" FROM "chat_messages" WHERE "thread_id" = ? AND "parent_tool_call_id" IS NULL
-			AND json_valid("message") AND json_extract("message", '$.role') = 'assistant' ORDER BY "timestamp" DESC LIMIT 1`, p.ThreadID).Scan(&id, &ts)
+			AND json_valid("message") AND json_extract("message", '$.role') = 'assistant'
+			AND NOT COALESCE(json_extract(CASE WHEN json_valid("metadata") THEN "metadata" END, '$.isCompactionIndicator'), 0)
+			AND NOT COALESCE(json_extract(CASE WHEN json_valid("metadata") THEN "metadata" END, '$.isCompactionSummary'), 0)
+			ORDER BY "timestamp" DESC LIMIT 1`, p.ThreadID).Scan(&id, &ts)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -476,22 +549,34 @@ func (b *inboxHub) detail(ctx context.Context, key, ref string) (*jsonx.Object, 
 		return nil, err
 	}
 	var you, says string
-	if p.Kind == "alma" {
-		you, says = lastExchange(b.h.AlmaMessages(ctx, p.ThreadID, inboxDetailMessages))
+	if p.Kind == "card" {
+		cards := b.cards()
+		var w *board.Waiting
+		if i := slices.IndexFunc(cards, func(w board.Waiting) bool { return w.ID == p.ThreadID }); i >= 0 {
+			w = &cards[i]
+		} else if w = b.pastCard(p.ThreadID); w == nil {
+			return nil, inboxErr(http.StatusNotFound, "no such card")
+		}
+		you, says = w.Body, w.Reply
 	} else {
-		if you, says, err = b.h.herdrExchange(ctx, p.Pane); err != nil {
+		if you, says, err = b.exchange(ctx, p); err != nil {
 			return nil, inboxErr(http.StatusBadGateway, "could not read the chat: "+err.Error())
 		}
-		// Its screen may ask the next question by now, with nothing to tell so.
-		b.poke()
+		if p.Kind == "herdr" {
+			// Its screen may ask the next question by now, with nothing to tell so.
+			b.poke()
+		}
 	}
 	o := jsonx.NewObject()
 	o.Set("key", key)
 	o.Set("ref", ref)
 	o.Set("you", clipRunes(you, inboxYouMax))
 	o.Set("says", clipRunes(says, inboxSaysMax))
-	if pr := b.h.ChildPR(ctx, p); pr != nil {
-		o.Set("pr", pr)
+	if p.Kind != "card" {
+		if pr := b.h.ChildPR(ctx, p); pr != nil {
+			o.Set("pr", pr)
+		}
+		b.prAgain(key)
 	}
 	return o, nil
 }

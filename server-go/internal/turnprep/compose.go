@@ -290,11 +290,11 @@ func composeSelections(q *Request, c *Composed) {
 	case chosenWhy != "":
 		c.not(chosenWhy, "initialActiveTools")
 	case q.ACP != nil:
-		// turnToolKeys' ACP answer: no active set (the PM-011 guard skips ACP).
+		// turnToolKeys' ACP answer: no active set (the PM-844 guard skips ACP).
 		p.InitialActiveTools = nil
 		c.own("initialActiveTools")
 	case q.ActiveTools == nil:
-		c.not("the PM-011 guard is Node's", "initialActiveTools")
+		c.not("the PM-844 guard is Node's", "initialActiveTools")
 	case q.Attempt == nil:
 		c.not("no attempt section", "initialActiveTools")
 	case composeMayAddAttemptCompletion(q.Attempt) && !composeAttemptInRunner(q):

@@ -38,7 +38,11 @@ struct InboxListPage: View {
     /// A card was picked: its page comes up.
     let open: () -> Void
     @Environment(\.sidebarSettings) private var settings
+    @Environment(\.openURL) private var openURL
     @State private var putOff: InboxRow?
+    /// It is the page on the screen: the daily reminder has done its job, also
+    /// one that came while the app was away.
+    @State private var seen = false
 
     init(headerInPage: Bool, onBack: (() -> Void)?, beside: Bool = false, open: @escaping () -> Void) {
         self.headerInPage = headerInPage
@@ -61,7 +65,6 @@ struct InboxListPage: View {
         }
         .listStyle(.plain)
         .listSectionSpacing(0)
-        .noTopEdge()
         .environment(\.defaultMinListRowHeight, 0)
         .environment(\.defaultMinListHeaderHeight, 0)
         .scrollContentBackground(.hidden)
@@ -74,6 +77,11 @@ struct InboxListPage: View {
         .navigationBarBackButtonHidden(onBack != nil)
         .toolbar { if !headerInPage { bar } }
         .modifier(LaterDialog(row: $putOff))
+        .onAppear { seen = true; PushCenter.removeReminders() }
+        .onDisappear { seen = false }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            if seen { PushCenter.removeReminders() }
+        }
         .accessibilityIdentifier("inboxList")
     }
 
@@ -83,7 +91,7 @@ struct InboxListPage: View {
         return !beside ? Theme.Surface.background : OrientationLock.isDuo ? Theme.Surface.grouped : .clear
     }
 
-    /// `alone`: nothing under it, put off or older.
+    /// `alone`: nothing under it, put off, older or read.
     private func nothing(_ alone: Bool) -> some View {
         VStack(spacing: 12) {
             Image(systemName: "cup.and.saucer")
@@ -168,8 +176,8 @@ struct InboxListPage: View {
     enum Line: Equatable, Identifiable {
         case head(InboxPart, count: Int, open: Bool, first: Bool)
         case row(InboxRow, InboxPart)
-        /// Nothing waits and there is nothing new to read. What was put off
-        /// or is old goes under it.
+        /// Nothing waits and there is nothing new to read. What was put off,
+        /// is old or was read goes under it.
         case empty(alone: Bool)
         case skeleton(Int)
 
@@ -178,7 +186,7 @@ struct InboxListPage: View {
             case let .head(p, _, _, _): "#\(p)"
             // Not by its part: a chat answered and then with a reply to read
             // moves down, it doesn't leave and come back.
-            case let .row(r, _): r.id
+            case let .row(r, _): r.chat
             case .empty: "#empty"
             case let .skeleton(n): "#s\(n)"
             }
@@ -190,11 +198,13 @@ struct InboxListPage: View {
         guard inbox.loaded else { return (0 ..< 5).map(Line.skeleton) }
         var out: [Line] = []
         if inbox.parts[.decide].isEmpty, inbox.parts[.review].isEmpty {
-            out.append(.empty(alone: inbox.parts[.older].isEmpty && inbox.parts[.later].isEmpty))
+            out.append(.empty(alone: [.older, .later, .past].allSatisfy { inbox.parts[$0].isEmpty }))
         }
         for p in InboxPart.allCases where !inbox.parts[p].isEmpty {
             let open = inbox.isOpen(p)
-            out.append(.head(p, count: inbox.parts[p].count, open: open, first: out.isEmpty))
+            // How much was read is of no use to anyone.
+            let count = p == .review || p == .past ? inbox.news(p) : inbox.parts[p].count
+            out.append(.head(p, count: count, open: open, first: out.isEmpty))
             if open { out += inbox.parts[p].map { .row($0, p) } }
         }
         return out
@@ -212,7 +222,7 @@ struct InboxListPage: View {
 
     @ViewBuilder
     private func head(_ p: InboxPart, _ count: Int, _ open: Bool, _ first: Bool) -> some View {
-        let folds = p == .older || p == .later
+        let folds = p == .older || p == .later || p == .past
         let label = InboxHead(part: p, count: count, folded: !open, first: first) {
             if p == .review, count > 1 {
                 Button("Mark All Read") {
@@ -229,6 +239,7 @@ struct InboxListPage: View {
                 withAnimation(Motion.snappy) { inbox.fold(p) }
             } label: { label }
                 .buttonStyle(.pressableRow)
+                .accessibilityIdentifier("inboxPart-\(p)")
         } else {
             label
         }
@@ -246,7 +257,15 @@ struct InboxListPage: View {
         .buttonStyle(.pressableRow)
         .background { if beside { InboxPicked(id: r.id) } }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            if inbox.canAct(r) {
+            if p == .past {
+                if r.item.back, inbox.canAct(r) {
+                    Button {
+                        Haptics.selection()
+                        withAnimation(Motion.snappy) { inbox.putBack(r) }
+                    } label: { putBack }
+                        .tint(Theme.Swipe.neutral)
+                }
+            } else if inbox.canAct(r) {
                 Button {
                     Haptics.selection()
                     if p == .later { withAnimation(Motion.snappy) { inbox.wake(r) } } else { putOff = r }
@@ -265,18 +284,25 @@ struct InboxListPage: View {
                 Button {
                     Haptics.selection()
                     withAnimation(Motion.snappy) { inbox.done(r) }
-                } label: { Label("Done", systemImage: "checkmark") }
+                } label: { Label(r.item.doneTitle, systemImage: "checkmark") }
                     .tint(Theme.Swipe.neutral)
             }
         }
         .contextMenu {
-            Button { app.openInboxChat(r) } label: { Label("Open Chat", systemImage: "arrow.up.right") }
+            Button { app.openInboxChat(r) } label: { Label(r.item.openTitle, systemImage: "arrow.up.right") }
+            if let pr = r.item.pr, let url = URL(string: pr.url) {
+                Button { openURL(url) } label: { Label("Open PR #\(String(pr.number))", systemImage: "arrow.triangle.pull") }
+            }
             if inbox.canAct(r) {
                 if r.item.group == .review {
-                    Button { withAnimation(Motion.snappy) { inbox.done(r) } } label: { Label("Done", systemImage: "checkmark") }
+                    Button { withAnimation(Motion.snappy) { inbox.done(r) } } label: { Label(r.item.doneTitle, systemImage: "checkmark") }
                 }
                 if p == .later {
                     Button { withAnimation(Motion.snappy) { inbox.wake(r) } } label: { Label("Back to List", systemImage: "arrow.uturn.backward") }
+                } else if p == .past {
+                    if r.item.back {
+                        Button { withAnimation(Motion.snappy) { inbox.putBack(r) } } label: { putBack }
+                    }
                 } else {
                     InboxLaterMenu(row: r)
                 }
@@ -284,6 +310,11 @@ struct InboxListPage: View {
         }
         .accessibilityIdentifier("inboxRow-\(r.item.key)")
     }
+}
+
+@MainActor
+private var putBack: some View {
+    Label(String(localized: "inbox.putBack", defaultValue: "Put Back in Inbox"), systemImage: "arrow.uturn.backward")
 }
 
 /// "Later", and until when.
@@ -358,7 +389,7 @@ private struct InboxHead<End: View>: View {
     var body: some View {
         HStack(spacing: 6) {
             name
-            Text(count, format: .number).monospacedDigit().fontWeight(.regular)
+            if count > 0 { Text(count, format: .number).monospacedDigit().fontWeight(.regular) }
             if folded {
                 Image(systemName: "chevron.right").font(.system(size: size * 0.72, weight: .semibold))
                     .accessibilityHidden(true)
@@ -382,6 +413,7 @@ private struct InboxHead<End: View>: View {
         case .review: Text(String(localized: "inbox.review", defaultValue: "To read"))
         case .older: Text("Earlier")
         case .later: Text("Later")
+        case .past: Text(String(localized: "inbox.read", defaultValue: "Read"))
         }
     }
 }
@@ -397,12 +429,15 @@ struct InboxChatRow: View {
     @ScaledMetric(relativeTo: .footnote) private var timeSize: CGFloat = 12.5
     @ScaledMetric(relativeTo: .footnote) private var markSize: CGFloat = 16
 
+    /// Read: it is there to be found, and leaves the eye to what waits.
+    private var past: Bool { row.item.group == .past }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 11) {
                 Text(row.item.name)
-                    .font(.system(size: titleSize, weight: .medium))
-                    .foregroundStyle(Theme.Text.primary)
+                    .font(.system(size: titleSize, weight: row.item.seen || past ? .regular : .medium))
+                    .foregroundStyle(past ? Theme.Text.secondary : Theme.Text.primary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 end
                     .font(.system(size: timeSize))
@@ -412,14 +447,14 @@ struct InboxChatRow: View {
             HStack(spacing: 11) {
                 Text(line)
                     .font(.system(size: smallSize))
-                    .foregroundStyle(Theme.Text.secondary)
+                    .foregroundStyle(past ? Theme.Text.tertiary : Theme.Text.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                InboxMark(row: row, size: markSize)
+                InboxMark(row: row, size: markSize).opacity(past ? 0.6 : 1)
             }
         }
         .lineLimit(1)
         .padding(.vertical, 9)
-        .opacity(offline || row.item.later > 0 ? 0.6 : 1)
+        .opacity(offline || row.item.later > 0 || row.item.seen ? 0.6 : 1)
         .accessibilityElement(children: .combine)
     }
 
@@ -429,7 +464,7 @@ struct InboxChatRow: View {
             Text(LaterChoice.when(Date(timeIntervalSince1970: row.item.later / 1000)))
         } else {
             TimelineView(.periodic(from: .now, by: 30)) { tl in
-                Text(Lead.ago(row.item.date, now: tl.date)).monospacedDigit()
+                Text(Lead.ago(past ? row.item.readDate : row.item.date, now: tl.date)).monospacedDigit()
             }
         }
     }
@@ -438,7 +473,7 @@ struct InboxChatRow: View {
         var parts: [String] = []
         if app.inbox.feeds.count > 1 || offline {
             let name = app.inboxComputer(row.computer)
-            if offline { parts.append(name + " " + String(localized: "Offline")) } else if row.computer != app.pairing?.id { parts.append(name) }
+            if offline { parts.append((name + " " + String(localized: "Offline")).trimmingCharacters(in: .whitespaces)) } else if row.computer != app.pairing?.id { parts.append(name) }
         }
         parts.append(Self.about(row, app))
         return parts.joined(separator: " · ")
@@ -446,12 +481,14 @@ struct InboxChatRow: View {
 
     /// The words it has, or what it wants, or where it is from.
     static func about(_ row: InboxRow, _ app: AppModel) -> String {
+        if row.item.kind == .pr, let pr = row.item.pr { return pr.need.title + " · " + pr.line }
         if !row.item.preview.isEmpty { return flat(row.item.preview) }
         return switch row.item.kind {
         case .approval: String(localized: "Asks for permission")
-        case .question, .screen, .expired: String(localized: "Asks you something")
+        case .question, .screen, .expired, .legion, .run: String(localized: "Asks you something")
+        case .card: String(localized: "Waits for you to accept it")
         case .failed: String(localized: "Stopped with an error")
-        case .reply: from(row, app)
+        case .reply, .pr: from(row, app)
         }
     }
 
@@ -467,6 +504,7 @@ struct InboxChatRow: View {
         case .alma:
             parts = ["Alma"]
             if row.item.scheduled { parts.append(String(localized: "Routine")) }
+        case .board: parts = [String(localized: "Boards")]
         }
         if row.item.lead { parts.append("Lead") }
         if row.item.project != row.item.title { parts.append(row.item.project) }
@@ -492,6 +530,12 @@ struct InboxMark: View {
                 .foregroundStyle(Theme.Text.tertiary)
                 .frame(width: size, height: size)
                 .accessibilityLabel("Routine")
+        } else if row.item.source == .board {
+            Image(systemName: "rectangle.split.3x1")
+                .font(.system(size: size * 0.72, weight: .medium))
+                .foregroundStyle(Theme.Text.tertiary)
+                .frame(width: size, height: size)
+                .accessibilityLabel("Boards")
         } else {
             LeadAgentMark(agent: row.item.source == .herdr ? row.item.agent : "alma", size: size * 0.8)
                 .frame(width: size, height: size)

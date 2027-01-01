@@ -7,9 +7,9 @@ import UIKit
 struct AgentCache: Sendable {
     let dir: URL
 
-    /// One folder per paired Mac.
+    /// One folder per paired Mac; the demo keeps nothing.
     init?(pairing: String?) {
-        guard let pairing, let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        guard let pairing, pairing != DemoMode.pairingId, let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
         let safe = pairing.unicodeScalars.map { CharacterSet.alphanumerics.contains($0) ? String($0) : "_" }.joined()
         dir = base.appendingPathComponent("agents", isDirectory: true).appendingPathComponent(safe, isDirectory: true)
     }

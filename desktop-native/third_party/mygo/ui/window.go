@@ -39,6 +39,12 @@ func RegisterFont(data []byte, family string) error {
 	return text.Shared().RegisterFont(data, family)
 }
 
+// SetPixelFamilies names the registered families that are pixel fonts drawn
+// on a grid of 12 pixels an em: their text is drawn at the size nearest to
+// what it asks for that the grid falls on, 12, 18, 24 and so on, at one
+// weight, unsmoothed and on whole pixels (alma patch).
+func SetPixelFamilies(names ...string) { text.SetPixelFamilies(names...) }
+
 // A FontFamily is a font family text can use, as FontFamilies lists it.
 type FontFamily struct {
 	// Name is the family as Font and Theme take it.

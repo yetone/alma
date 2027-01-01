@@ -106,7 +106,7 @@ data class ChatThread(
 
         fun displayTitle(title: String): String {
             val t = title.trim()
-            return if (t.isEmpty() || t == UNTITLED) "New chat" else t
+            return if (t.isEmpty() || t == UNTITLED) me.yetone.alma.support.L10n.tr("New chat") else t
         }
 
         fun from(json: JsonValue?): ChatThread? {

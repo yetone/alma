@@ -60,6 +60,14 @@ final class BoardStore {
     @ObservationIgnored private var pairing: String?
     private let memory: UserDefaults?
 
+    struct Wanted: Equatable {
+        let board: String
+        let card: String
+    }
+
+    /// A card to open once its board is on show (from the inbox).
+    var wanted: Wanted?
+
     init(memory: UserDefaults? = .standard) {
         self.memory = memory
     }

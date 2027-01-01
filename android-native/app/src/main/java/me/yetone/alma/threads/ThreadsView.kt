@@ -387,13 +387,14 @@ fun ThreadsView(app: AppModel) {
         if (path.ids != target) path.set(target)
     }
     LaunchedEffect(app.requestedThreadId) { openRequestedThread() }
-    // A tapped notification, where unread messages open in the inbox.
+    // A tapped notification that opens in the inbox: its card, or the list.
     LaunchedEffect(app.requestedInbox) {
-        if (!app.requestedInbox) return@LaunchedEffect
-        app.requestedInbox = false
-        if (!inboxShown || app.inbox.current == null) return@LaunchedEffect
+        val what = app.requestedInbox ?: return@LaunchedEffect
+        app.requestedInbox = null
+        val card = what == AppModel.InboxRequest.Card
+        if (!inboxShown || card && app.inbox.current == null) return@LaunchedEffect
         app.settingsOpen = false
-        showInbox(listOf(InboxRoute.CARD))
+        showInbox(if (card) listOf(InboxRoute.CARD) else emptyList())
     }
     // A reply's compose link (support/ComposeLink.kt): its chat opens over
     // the page it was tapped on, so Back returns there, with the words in
@@ -465,7 +466,7 @@ fun ThreadsView(app: AppModel) {
         // herdr is no launch page while the phone uses Alma only.
         if (page == me.yetone.alma.settings.LaunchPage.HERDR && shown == use.ALMA) return@LaunchedEffect
         if (me.yetone.alma.support.LaunchGuard.safeMode) return@LaunchedEffect
-        if (app.requestedThreadId != null || app.requestedInbox || app.pendingIntent != null || app.composerIntent != null || !path.isEmpty) return@LaunchedEffect
+        if (app.requestedThreadId != null || app.requestedInbox != null || app.pendingIntent != null || app.composerIntent != null || !path.isEmpty) return@LaunchedEffect
         // Set to Chats: the chat list over Alma's conversation (Discord: flydreamu2).
         if (page == me.yetone.alma.settings.LaunchPage.CHATS) {
             if (personalHome) path.set(listOf(me.yetone.alma.personal.PersonalRoute.THREADS))
@@ -1707,7 +1708,7 @@ private fun ThreadRowText(
                 favoritePending == true -> Sym("star", IosFont.caption2, Theme.Status.star)
                 favoritePending == null && thread.isFavorited -> Sym("star.fill", IosFont.caption2, Theme.Status.star)
             }
-            T(thread.displayTitle, if (unread || waiting != null) RowTitleUnread else RowTitle, Theme.Text.primary, maxLines = 1)
+            T(thread.displayTitle, if (unread || waiting != null) RowTitleUnread else RowTitle, Theme.Text.primary, maxLines = 1, verbatim = true)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             val secondary = Sys.secondaryLabel

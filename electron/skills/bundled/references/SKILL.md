@@ -1,6 +1,6 @@
 ---
 name: references
-description: Understand and use Alma references (双链). Any object — a file, project, SSH host, agent, skill, prompt/rule, thread, message, snippet, mission, plan, MCP server, model, memory — has an alma:// URI and can be @-mentioned in a message as @[label](alma://kind/id). Use when a message contains such tokens, when you need to find or point at an Alma object, or when you want to see what mentions an object.
+description: Alma references (双链). Any object — a file, project, SSH host, agent, skill, prompt/rule, thread, message, snippet, mission, plan, MCP server, model, memory — has an alma:// URI and can be @-mentioned in a message as @[label](alma://kind/id). Use when a message contains such tokens, to find or point at an Alma object, or to see what mentions one.
 allowed-tools:
   - Bash
 always-inject: true

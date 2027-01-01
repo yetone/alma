@@ -140,6 +140,14 @@ extension PushCenter {
         remove({ info, at in gone.contains { at <= $0.at && $0.chat.isOf(info, mac: mac) } }, done: done)
     }
 
+    /// The daily reminders go once the inbox is looked at.
+    nonisolated static func removeReminders() {
+        UNUserNotificationCenter.current().getDeliveredNotifications { notes in
+            let ids = notes.filter { InboxReminder($0.request.content.userInfo) != nil }.map(\.request.identifier)
+            if !ids.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids) }
+        }
+    }
+
     /// The number on the app's icon: how many chats wait for a decision.
     nonisolated static func setBadge(_ n: Int) {
         UNUserNotificationCenter.current().setBadgeCount(n)
@@ -216,6 +224,9 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
             // Has nothing to show; the app open knows the number already.
             return DispatchQueue.main.async { completionHandler([]) }
         }
+        if let daily = InboxReminder(notification.request.content.userInfo) {
+            return DispatchQueue.main.async { completionHandler(NotifyPrefs.presentation(onScreen: false, quiet: daily.quiet)) }
+        }
         let info = PushInfo(notification.request.content.userInfo)
         let delivered = notification.date
         let finished = notification.request.content.categoryIdentifier == AgentNotificationAction.doneCategory
@@ -258,6 +269,12 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
         let tapped = response.actionIdentifier == UNNotificationDefaultActionIdentifier
         let action = AgentNotificationAction(rawValue: response.actionIdentifier)
         let text = (response as? UNTextInputNotificationResponse)?.userText
+        if tapped, InboxReminder(response.notification.request.content.userInfo) != nil {
+            return DispatchQueue.main.async {
+                MainActor.assumeIsolated { AppDelegate.app?.requestedInbox = .list }
+                completionHandler()
+            }
+        }
         let info = PushInfo(response.notification.request.content.userInfo)
         let delivered = response.notification.date
         DispatchQueue.main.async {

@@ -157,7 +157,8 @@ object L10n {
             val order = ArrayList<Int>()
             for (s in SPEC.findAll(k)) {
                 rx.append(Regex.escape(k.substring(last, s.range.first)))
-                rx.append("(.+?)")
+                // A number's slot takes a number ("3", "1,204", "9+"), not a sentence.
+                rx.append(if (s.value.last() in "@s") "(.+?)" else NUMBER)
                 slot++
                 order += s.groupValues[1].toIntOrNull() ?: slot
                 last = s.range.last + 1
@@ -188,6 +189,7 @@ object L10n {
         companion object {
             private val ENTRY = Regex("\"((?:[^\"\\\\]|\\\\.)*)\"\\s*=\\s*\"((?:[^\"\\\\]|\\\\.)*)\"\\s*;")
             private val SPEC = Regex("%(?:(\\d+)\\$)?(?:lld|ld|lu|d|@|s|\\.?\\d*f)")
+            private const val NUMBER = "(\\S{0,2}\\d\\S{0,15})"
             private val SLOT = Regex("\u0001(\\d+)\u0002")
 
             private fun unescape(s: String): String {

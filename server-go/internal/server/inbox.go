@@ -24,10 +24,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/board"
 	"github.com/yetone/alma/server-go/internal/herdr"
 	"github.com/yetone/alma/server-go/internal/inbox"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lead"
+	"github.com/yetone/alma/server-go/internal/legion"
 	"github.com/yetone/alma/server-go/internal/nooutput"
 	"github.com/yetone/alma/server-go/internal/recovery"
 	"github.com/yetone/alma/server-go/internal/smallws"
@@ -79,6 +81,7 @@ type inboxHub struct {
 	poke   func()
 	ws     *wshub.Channel // /ws/inbox
 	phones *inboxPhones
+	daily  *inboxDaily
 	blind  bool // under looking: the terminals could not be seen
 	// panes is each agent's pane as it last was, missed when one dropped out
 	// of the snapshot, was its status at the last look. All under looking.
@@ -100,6 +103,7 @@ type inboxHub struct {
 
 	mu      sync.Mutex
 	items   []inbox.Item
+	past    []inbox.Item // what the user was done with, the last first
 	looked  bool
 	last    string
 	rev     int64
@@ -107,23 +111,45 @@ type inboxHub struct {
 	ended   map[string]int64 // thread -> when its turn was told to the clients
 	// wordless is the rounds looked at again for their words (wordsWanted).
 	wordless map[string]int64
-	wake     *time.Timer
-	wakeAt   int64
+	prs      map[string]*inboxPR // by the chat's key
+	// What waits outside of the chats; other than in tests waitingCards,
+	// legionAsks and prOfFolder.
+	cards    func() []board.Waiting
+	pastCard func(id string) *board.Waiting // one that waits no more
+	squads   func() []legion.Waiting
+	folderPR func(ctx context.Context, pane, cwd string) (pr *inbox.PR, pending, ok bool)
+	carded   map[string]bool // the cards in the list as it last was
+	// prose is the replies being read for what they ask, or to be read again;
+	// answered the asks of those already answered here. writeProse is the tool
+	// model, proseOn whether it may read replies and said a terminal's last
+	// exchange; tests put others.
+	prose      map[string]*inboxProse // by the chat's key
+	proseSlots chan struct{}
+	answered   map[string]bool
+	writeProse func(ctx context.Context, prompt string) (text string, hasModel bool, err error)
+	proseOn    func() bool
+	said       func(ctx context.Context, pane string) (you, says string, err error)
+	wake       *time.Timer
+	wakeAt     int64
 
 	closing atomic.Bool
 }
 
 func (s *Server) newInbox() *inboxHub {
 	b := &inboxHub{s: s, h: &leadHost{s: s}, store: &inbox.Store{DB: s.DB}, screens: map[string]*inboxScreen{}, ended: map[string]int64{},
-		panes: map[string]*herdr.InboxPane{}, missed: map[string]int64{}, was: map[string]string{}}
+		panes: map[string]*herdr.InboxPane{}, missed: map[string]int64{}, was: map[string]string{}, prs: map[string]*inboxPR{},
+		prose: map[string]*inboxProse{}, proseSlots: make(chan struct{}, proseAtOnce), answered: map[string]bool{}}
 	b.computers = func() ([]herdr.Computer, bool) { return s.herdrSvc.Computers() }
 	b.lookedAt = func(pane string, at int64) bool { return s.herdrSvc.LookedAt(pane, at) }
+	b.cards, b.pastCard, b.squads, b.folderPR = b.waitingCards, b.anyCard, b.legionAsks, b.prOfFolder
+	b.writeProse, b.said = s.writeProse(), b.h.herdrExchange
+	b.proseOn = func() bool { return storedSettingOn(context.Background(), s.DB(), herdr.RepliesOn) }
 	b.poke = later(inboxLookWait, func() {
 		ctx, cancel := context.WithTimeout(context.Background(), inboxLookTime)
 		defer cancel()
 		b.look(ctx)
 	})
-	b.phones = newInboxPhones(s)
+	b.phones, b.daily = newInboxPhones(s), b.newDaily()
 	b.ws = &wshub.Channel{Name: "inbox", Admit: s.admitWS, OnClientOpen: b.greet}
 	var mark string
 	b.panesSeen = later(inboxLookWait, func() {
@@ -136,6 +162,13 @@ func (s *Server) newInbox() *inboxHub {
 		}
 	})
 	return b
+}
+
+// inboxPoke has the inbox look again: something it lists may have changed.
+func (s *Server) inboxPoke() {
+	if s.inbox != nil {
+		s.inbox.poke()
+	}
 }
 
 func (s *Server) inboxPanesSeen() {
@@ -597,7 +630,7 @@ func (b *inboxHub) pendingAsks() map[string]bool {
 func (b *inboxHub) look(ctx context.Context) {
 	b.looking.Lock()
 	defer b.looking.Unlock()
-	items, wake, err := b.collect(ctx)
+	items, past, wake, err := b.collect(ctx)
 	if err != nil {
 		if !errors.Is(err, inbox.ErrNoDB) && ctx.Err() == nil {
 			log.Printf("[Inbox] look: %v", err)
@@ -610,10 +643,13 @@ func (b *inboxHub) look(ctx context.Context) {
 		list[i] = items[i].JSON()
 	}
 	now := jsonx.MarshalString(list)
+	for i := range past { // not its title: a terminal's changes all the time
+		now += "\n" + past[i].Key + "@" + strconv.FormatInt(past[i].ReadAt, 10) + strconv.FormatBool(past[i].Back)
+	}
 	b.mu.Lock()
 	changed := !b.looked || now != b.last
 	first, before := !b.looked, b.items
-	b.items, b.last, b.looked = items, now, true
+	b.items, b.past, b.last, b.looked = items, past, now, true
 	if changed {
 		b.rev++
 	}
@@ -623,7 +659,7 @@ func (b *inboxHub) look(ctx context.Context) {
 	if !changed {
 		return
 	}
-	b.phones.changed(before, items, b.blind)
+	b.phones.changed(before, items, b.blind, b.core())
 	b.ws.Broadcast(smallws.Frame(inboxChanged, data, time.Now()), nil)
 	if !(first && len(items) == 0) && b.s.Threads != nil {
 		_ = b.s.Threads.Broadcast(ctx, inboxChanged, json.RawMessage(jsonx.Marshal(data)), nil)
@@ -667,22 +703,26 @@ func (b *inboxHub) countsLocked() *jsonx.Object {
 	return o
 }
 
-func (b *inboxHub) collect(ctx context.Context) (items []inbox.Item, wake int64, err error) {
+func (b *inboxHub) collect(ctx context.Context) (items, past []inbox.Item, wake int64, err error) {
 	db := b.s.DB()
 	if db == nil {
-		return nil, 0, inbox.ErrNoDB
+		return nil, nil, 0, inbox.ErrNoDB
 	}
 	events, err := b.store.Events(ctx)
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, 0, err
 	}
 	marks, err := b.store.Marks(ctx)
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, 0, err
 	}
 	kept, err := b.store.Asked(ctx)
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, 0, err
+	}
+	proses, err := b.store.Proses(ctx)
+	if err != nil {
+		return nil, nil, 0, err
 	}
 	now := time.Now().UnixMilli()
 	soon := func(at int64) {
@@ -699,12 +739,20 @@ func (b *inboxHub) collect(ctx context.Context) (items []inbox.Item, wake int64,
 		panes, until = b.hold(list, ok, now)
 		soon(until)
 		if ok {
-			if err := b.rounds(ctx, panes, events, now); err != nil {
-				return nil, 0, err
+			if err := b.rounds(ctx, marks, panes, events, now); err != nil {
+				return nil, nil, 0, err
 			}
 			again := b.lookAtScreens(panes, events, now)
 			soon(again)
 		}
+	}
+	if marks, err = b.store.Marks(ctx); err != nil { // rounds may have set some
+		return nil, nil, 0, err
+	}
+	cards, squads := b.cards(), b.squads()
+	if b.blind {
+		// Where a card's chat is can't be told yet.
+		cards = slices.DeleteFunc(cards, func(w board.Waiting) bool { return w.Pane != "" && panes[w.Pane] == nil })
 	}
 
 	leads := map[string]string{}
@@ -734,6 +782,10 @@ func (b *inboxHub) collect(ctx context.Context) (items []inbox.Item, wake int64,
 		}
 	}
 
+	pasts, err := b.store.Pasts(ctx)
+	if err != nil {
+		return nil, nil, 0, err
+	}
 	need := map[string]bool{}
 	want := func(ref string) {
 		if p := lead.ParseRef(ref); p != nil && p.Kind == "alma" {
@@ -749,29 +801,57 @@ func (b *inboxHub) collect(ctx context.Context) (items []inbox.Item, wake int64,
 	for k := range events {
 		want(k)
 	}
+	for i := range pasts {
+		want(pasts[i].Key)
+	}
+	for _, key := range b.listed() { // one that leaves now is kept (left)
+		want(key)
+	}
 	for id := range panes {
 		for _, ref := range chain(herdrKey(id)) {
 			want(ref)
 		}
 	}
+	for i := range squads {
+		for _, ref := range chain(squads[i].Lead) {
+			want(ref)
+		}
+	}
 	threads, err := b.threads(ctx, db, need)
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, 0, err
 	}
 	bots := b.bots(ctx, db)
+	folders, until := b.folders(events, marks, panes, threads, leads, now)
+	soon(until)
+	soon(b.lookAtPRs(folders, now))
+	cardOf := map[string]*board.Waiting{}
+	for i := range cards {
+		cardOf[cards[i].ID] = &cards[i]
+	}
 
 	byKey := map[string]*inbox.Item{}
 	var order []string
-	row := func(key string) *inbox.Item {
-		if it := byKey[key]; it != nil {
-			return it
-		}
-		p := lead.ParseRef(key)
+	made := func(key string, over bool) *inbox.Item {
+		p := inboxRef(key)
 		if p == nil || p.ComputerID != "" {
 			return nil
 		}
 		it := &inbox.Item{Key: key}
-		if p.Kind == "alma" {
+		if p.Kind == "card" {
+			w := cardOf[p.ThreadID]
+			if w == nil && over {
+				w = b.pastCard(p.ThreadID)
+			}
+			if w == nil {
+				return nil
+			}
+			it.Source, it.Title, it.Project, it.Agent = "board", w.Title, w.Board, w.Agent
+			it.BoardID, it.CardID = w.BoardID, w.ID
+			if at := marks[key].Later; at > now {
+				it.Later = at
+			}
+		} else if p.Kind == "alma" {
 			t := threads[p.ThreadID]
 			if t == nil {
 				return nil
@@ -791,7 +871,7 @@ func (b *inboxHub) collect(ctx context.Context) (items []inbox.Item, wake int64,
 			if x == nil {
 				return nil
 			}
-			it.Source, it.Pane, it.Tab, it.Workspace = "herdr", x.ID, x.Tab, x.Workspace
+			it.Source, it.Pane, it.Tab, it.Workspace, it.Mesh = "herdr", x.ID, x.Tab, x.Workspace, x.Mesh
 			it.Title, it.Project, it.Agent = x.Title, x.Project, x.Agent
 			if x.Later > now {
 				it.Later = x.Later
@@ -800,8 +880,16 @@ func (b *inboxHub) collect(ctx context.Context) (items []inbox.Item, wake int64,
 		for _, l := range leads {
 			it.Lead = it.Lead || l == key
 		}
-		byKey[key] = it
-		order = append(order, key)
+		return it
+	}
+	row := func(key string) *inbox.Item {
+		it := byKey[key]
+		if it == nil {
+			if it = made(key, false); it != nil {
+				byKey[key] = it
+				order = append(order, key)
+			}
+		}
 		return it
 	}
 	name := func(ref string) string {
@@ -841,16 +929,15 @@ func (b *inboxHub) collect(ctx context.Context) (items []inbox.Item, wake int64,
 		it.Group = inbox.Decide
 		it.Asks = append(it.Asks, a)
 		if it.Later > 0 {
-			put := false
+			put := a.At <= marks[it.Key].Put
 			if it.Source == "herdr" {
-				p := lead.ParseRef(ref)
-				if p.Kind == "herdr" {
+				if p := lead.ParseRef(ref); p.Kind == "herdr" {
 					for _, id := range panes[it.Pane].LaterAsked {
 						put = put || id == p.Pane
 					}
 				}
-			} else {
-				put = a.At <= threads[it.ThreadID].snoozedAt
+			} else if it.ThreadID != "" {
+				put = put || a.At <= threads[it.ThreadID].snoozedAt
 			}
 			if !put {
 				it.Later = 0
@@ -905,9 +992,55 @@ func (b *inboxHub) collect(ctx context.Context) (items []inbox.Item, wake int64,
 		}
 		add(ref, a, "screen", sc.text)
 	}
+	for i := range squads {
+		w := &squads[i]
+		id := legionAskID(w)
+		if marks[dismissKey(id)].Dismissed == id {
+			continue
+		}
+		ask := askOfLegion(w)
+		a := inbox.Ask{ID: id, Kind: "legion", At: w.Ask.At, View: ask.JSON()}
+		if w.From != "" {
+			a.From = []string{w.From}
+		}
+		add(w.Lead, a, "legion", askLine(ask))
+	}
+	// cardRow is the row a card is in: its chat's, while that is one the user
+	// has in a list.
+	carded := map[string]bool{}
+	busy := func(w *board.Waiting, id string) bool {
+		x := panes[id]
+		if x == nil {
+			return false
+		}
+		at, until := b.atWork(x, events[herdrKey(id)], b.carded[w.ID], now)
+		soon(until)
+		return at
+	}
+	cardRow := func(w *board.Waiting) string {
+		if x := panes[w.Pane]; x != nil && x.Up == "" && leads[herdrKey(w.Pane)] == "" {
+			return herdrKey(w.Pane)
+		}
+		return cardKeyPrefix + w.ID
+	}
+	for i := range cards {
+		w := &cards[i]
+		key := cardRow(w)
+		// One of its agents asks, or goes on: that comes first.
+		if id := runAskID(w); w.Run != "" && !slices.ContainsFunc(w.RunPanes, func(id string) bool { return busy(w, id) }) && marks[dismissKey(id)].Dismissed != id {
+			ask := askOfRun(w)
+			add(key, inbox.Ask{ID: id, Kind: "run", At: w.RunAt, View: ask.JSON()}, "run", askLine(ask))
+			carded[w.ID] = true
+		}
+	}
 
+	var replies []inboxReply // not read for a question yet
 	for key, e := range events {
+		m := marks[key]
 		at, preview := e.Unread()
+		if e.State == "read" && m.Kept != 0 {
+			at, preview = e.At, e.Preview
+		}
 		if at == 0 {
 			continue
 		}
@@ -915,7 +1048,6 @@ func (b *inboxHub) collect(ctx context.Context) (items []inbox.Item, wake int64,
 		if p == nil {
 			continue
 		}
-		m := marks[key]
 		seen := m.Read
 		if p.Kind == "alma" {
 			t := threads[p.ThreadID]
@@ -930,6 +1062,16 @@ func (b *inboxHub) collect(ctx context.Context) (items []inbox.Item, wake int64,
 			continue
 		}
 		if it := row(key); it != nil && it.Group == "" {
+			// It ends with a question, unless the agent went on since.
+			if at == e.At && e.State != "failed" {
+				r := inboxReply{key, at}
+				if x, read := proses[key]; !read || x.At != at {
+					replies = append(replies, r)
+				} else if ask := askOfProse(r, x.Questions); ask != nil {
+					add(key, inbox.Ask{ID: ask.ID, Kind: "question", At: at, View: ask.JSON()}, "question", askLine(ask))
+					continue
+				}
+			}
 			it.Group, it.Kind, it.At, it.Preview = inbox.Review, "reply", at, preview
 			if e.State == "failed" {
 				it.Kind = "failed"
@@ -940,11 +1082,90 @@ func (b *inboxHub) collect(ctx context.Context) (items []inbox.Item, wake int64,
 		}
 	}
 
+	// What is left when the reply was read. It is done with when it is
+	// accepted or merged, or when the user says so here.
+	seen := map[string]bool{}
+	slices.SortStableFunc(cards, func(x, y board.Waiting) int { return cmp.Compare(y.Review, x.Review) })
+	for i := range cards {
+		w := &cards[i]
+		key := cardRow(w)
+		c := &inbox.Card{ID: w.ID, BoardID: w.BoardID, Board: w.Board, Title: w.Title, At: w.Review}
+		m := marks[cardKeyPrefix+w.ID]
+		if w.Review == 0 || busy(w, w.Pane) || m.Done == c.Sign() {
+			continue
+		}
+		if it := byKey[key]; it != nil && it.Card != nil {
+			key = cardKeyPrefix + w.ID // its chat went on to another card
+		}
+		it := row(key)
+		if it == nil {
+			continue
+		}
+		it.Card = c
+		carded[w.ID] = true
+		if it.Group == "" {
+			it.Group, it.Kind, it.At, it.Preview = inbox.Review, "card", c.At, previewClamp(collapseJS(firstParagraph(w.Reply)))
+			// One that lies there for long is no news on the first look either.
+			seen[key] = m.Seen == c.Sign() || now-c.At > inboxGone.Milliseconds()
+			if it.Later > 0 && c.At > marks[key].Put && it.Source == "board" {
+				it.Later = 0
+			}
+		}
+	}
+	type opened struct {
+		key   string
+		at    int64
+		pr    *inbox.PR
+		since int64
+	}
+	var prs []opened
+	for key := range events {
+		if pr, at, since := b.prOf(key); pr != nil && marks[key].Done != pr.Sign() {
+			prs = append(prs, opened{key, at, pr, since})
+		}
+	}
+	// Several chats may stand on its branch: it is the last one's.
+	slices.SortFunc(prs, func(x, y opened) int {
+		return cmp.Or(cmp.Compare(y.at, x.at), cmp.Compare(x.key, y.key))
+	})
+	shown := map[string]bool{}
+	for _, o := range prs {
+		if shown[o.pr.URL] {
+			continue
+		}
+		it := row(o.key)
+		if it == nil {
+			continue
+		}
+		shown[o.pr.URL] = true
+		it.PR = o.pr
+		looked := marks[o.key].Seen == o.pr.Sign()
+		if t := threads[it.ThreadID]; !looked && t != nil && t.readAt > o.since {
+			// Read in the chat itself, where it shows too.
+			looked = true
+			if err := b.store.SetMark(ctx, o.key, func(m *inbox.Mark) { m.Seen = o.pr.Sign() }); err != nil {
+				return nil, nil, 0, err
+			}
+		}
+		switch {
+		case it.Group == "":
+			it.Group, it.Kind, it.At = inbox.Review, "pr", o.at
+			it.Preview = "#" + strconv.FormatFloat(o.pr.Number, 'f', -1, 64) + " " + o.pr.Title
+			seen[o.key] = looked
+		case it.Kind == "card":
+			seen[o.key] = seen[o.key] && looked
+		}
+	}
+
+	soon(b.readReplies(replies, now))
+
+	b.carded = carded
 	for _, k := range order {
 		it := byKey[k]
 		if it.Group == "" {
 			continue
 		}
+		it.Seen = seen[k]
 		slices.SortStableFunc(it.Asks, func(x, y inbox.Ask) int { return cmp.Compare(x.At, y.At) })
 		// An approval nobody waits for any more is only there to be seen.
 		only := len(it.Asks) > 0
@@ -957,7 +1178,13 @@ func (b *inboxHub) collect(ctx context.Context) (items []inbox.Item, wake int64,
 		soon(it.Later)
 		items = append(items, *it)
 	}
-	return items, wake, nil
+	if past, err = b.left(ctx, &inboxNow{
+		items: items, pasts: pasts, events: events, marks: marks, panes: panes, threads: threads, leads: leads, cards: cardOf,
+		made: func(key string) *inbox.Item { return made(key, true) }, at: now,
+	}); err != nil {
+		return nil, nil, 0, err
+	}
+	return items, past, wake, nil
 }
 
 // hold is the agents' panes with those that only dropped out of sight, as
@@ -1027,7 +1254,7 @@ func (b *inboxHub) hold(list []herdr.InboxPane, ok bool, now int64) (panes map[s
 
 // rounds follows the agents' rounds: one that goes from working to done has
 // something to read. One that turns idle is a terminal the user looked at.
-func (b *inboxHub) rounds(ctx context.Context, panes map[string]*herdr.InboxPane, events map[string]inbox.Event, now int64) error {
+func (b *inboxHub) rounds(ctx context.Context, marks map[string]inbox.Mark, panes map[string]*herdr.InboxPane, events map[string]inbox.Event, now int64) error {
 	b.mu.Lock()
 	watched := b.looked
 	b.mu.Unlock()
@@ -1042,6 +1269,9 @@ func (b *inboxHub) rounds(ctx context.Context, panes map[string]*herdr.InboxPane
 		b.was[id] = x.Status
 		key := herdrKey(id)
 		e, had := events[key]
+		if x.Status == "done" && e.State == "read" {
+			had = false
+		}
 		switch x.Status {
 		case "working", "blocked":
 			if e.State != x.Status {
@@ -1078,6 +1308,23 @@ func (b *inboxHub) rounds(ctx context.Context, panes map[string]*herdr.InboxPane
 			turned := x.Status == "idle" && !x.Asleep && slices.Contains([]string{"working", "blocked", "done"}, was[id])
 			if at, _ := e.Unread(); at > 0 && !turned && !b.lookedAt(id, at) {
 				continue
+			}
+			if x.Status == "idle" {
+				if e.State == "finished" {
+					e.State = "read"
+					set = append(set, e)
+					if err := b.prSeen(ctx, key); err != nil {
+						return err
+					}
+					continue
+				}
+				if e.State == "working" || e.State == "blocked" {
+					set = append(set, inbox.Event{Key: key, State: "read", At: now})
+					continue
+				}
+				if e.State == "read" && now-max(e.At, marks[key].Kept) <= inboxTakeOver.Milliseconds() {
+					continue
+				}
 			}
 			if had {
 				if err := b.store.DropEvent(ctx, key); err != nil {
@@ -1242,11 +1489,13 @@ func (b *inboxHub) start(ctx context.Context) {
 		log.Printf("[Inbox] open: %v", err)
 	}
 	b.poke()
+	b.daily.changed(inboxDailyStart)
 }
 
 func (b *inboxHub) stop() {
 	b.closing.Store(true)
 	b.phones.stop()
+	b.daily.stop()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.wake != nil {

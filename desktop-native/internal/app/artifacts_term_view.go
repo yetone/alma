@@ -165,6 +165,10 @@ func (a *App) artTermMetrics(st *artTermState) *artTermMetrics {
 	fam, _ := a.artTermSetting("fontFamily").(string)
 	if strings.TrimSpace(fam) == "" {
 		fam = artTermFontDef
+		if qq2006On() {
+			theme.RegisterPixelFonts()
+			fam = theme.FontPixelMono + ", " + artTermFontDef // the pixel face, unless the user chose another
+		}
 	}
 	size := float32(13)
 	if v, ok := a.artTermSetting("fontSize").(float64); ok && v > 0 {

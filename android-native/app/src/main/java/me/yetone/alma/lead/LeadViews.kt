@@ -160,7 +160,7 @@ private fun leadExit(): ExitTransition {
 /** The agent's mark: herdr's agents their own, Alma a speech bubble. */
 @Composable
 fun LeadAgentMark(agent: String, tint: Color, size: Dp = 14.dp) {
-    if (agent == "alma") Sym("bubble.left", size - 2.dp, tint)
+    if (agent == "alma") Sym("sparkle", size, tint)
     else AgentGlyph(agent, tint, size)
 }
 

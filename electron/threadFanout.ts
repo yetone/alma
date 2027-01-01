@@ -13,6 +13,11 @@
  * background shells / subagents, an active goal) plus one in-memory note of how
  * its last turn ended, taken from the same broadcasts every client reads.
  */
+import type { UIMessage } from 'ai';
+import { isHiddenDuplicateReply } from '../shared/lib/duplicateReply';
+import { isSilentReply, isWholeNoOutputSentinel } from '../shared/lib/noOutputReply';
+import { isRecoveryInjected } from '../shared/lib/recoveryMessage';
+import { getAssistantResponseText } from './assistantOutput';
 import { finalReplyText } from './personal/policy';
 
 /** How long `alma thread send`'s text may be (a sub-plan brief, not a file dump). */
@@ -161,6 +166,47 @@ function isOutsideNotice(row: ReplyRow): boolean {
     return own.threadNotice === true || meta.threadNotice === true || !!meta.personal;
 }
 
+/** A row a compaction wrote: the "Context Compacted" notice, or the summary the model reads. Nobody said it. */
+function isCompactionRow(row: ReplyRow): boolean {
+    return !!row.metadata?.isCompactionIndicator || !!row.metadata?.isCompactionSummary;
+}
+
+/**
+ * A row that is no part of the conversation, which every client draws as
+ * nothing or as a notice (Go: hiddenInChat): a compaction's, a reply that says
+ * only "(no output)", one marked as a repeat, and what Alma itself told the
+ * model in the user's name.
+ */
+function hiddenInChat(row: ReplyRow): boolean {
+    const { message, metadata } = row;
+    return (
+        isCompactionRow(row) ||
+        isSilentReply(message, metadata) ||
+        isHiddenDuplicateReply(message, metadata) ||
+        isRecoveryInjected(message, metadata) ||
+        (message?.role === 'user' && !!metadata?.personalNudge)
+    );
+}
+
+/**
+ * The last of what was said in a thread, oldest first, walking back from the
+ * end of its active path: what the chat shows, none of what it hides. A reply
+ * is its text and its AttemptCompletion result, where a Gemini-type model
+ * writes its answer.
+ */
+export function lastSaidOnPath(activePath: readonly string[], rowAt: (id: string) => ReplyRow | undefined, limit: number): { role: string; text: string }[] {
+    const out: { role: string; text: string }[] = [];
+    for (let i = activePath.length - 1; i >= 0 && out.length < limit; i--) {
+        const row = rowAt(activePath[i]);
+        const role = row?.message?.role;
+        if (!row || row.parentToolCallId || (role !== 'user' && role !== 'assistant') || hiddenInChat(row)) continue;
+        const parts = (Array.isArray(row.message?.parts) ? row.message!.parts! : []).filter(p => !!p && typeof p === 'object');
+        const text = getAssistantResponseText({ parts: parts as UIMessage['parts'] });
+        if (text && !(role === 'assistant' && isWholeNoOutputSentinel(text))) out.push({ role, text });
+    }
+    return out.reverse();
+}
+
 /**
  * The thread's last assistant reply on its active path, walking back from the
  * end (`rowAt(id)` reads one row, so a long thread is not loaded whole).
@@ -177,7 +223,7 @@ export function lastReplyOnPath(
         if (!row || row.parentToolCallId) continue;
         const role = row.message?.role;
         if (role === 'user') return { reply: null, unanswered: true };
-        if (role !== 'assistant' || isOutsideNotice(row)) continue;
+        if (role !== 'assistant' || isOutsideNotice(row) || isCompactionRow(row)) continue;
         const parts = Array.isArray(row.message?.parts) ? row.message!.parts! : [];
         const reason = typeof row.metadata?.turnEndReason === 'string' ? (row.metadata.turnEndReason as string) : undefined;
         return {

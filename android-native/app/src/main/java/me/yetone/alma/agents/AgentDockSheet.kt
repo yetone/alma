@@ -598,7 +598,7 @@ private fun GitRow(model: AgentDockModel, f: GitFile, onDiscard: (GitFile) -> Un
                 Box(Modifier.width(16.dp), contentAlignment = Alignment.Center) {
                     if (f.id in model.busy) Spinner(13.dp) else GitStatusLetter(f)
                 }
-                T(f.name, IosFont.subheadline, Sys.label, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                T(f.name, IosFont.subheadline, Sys.label, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, verbatim = true)
                 if (f.folder.isNotEmpty()) {
                     T(f.folder, IosFont.footnote, Sys.tertiaryLabel, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.StartEllipsis)
                 }

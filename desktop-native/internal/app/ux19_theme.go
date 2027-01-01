@@ -150,6 +150,7 @@ func (a *App) ux19Save(name string) {
 		v = name
 	}
 	cfg, _ := tree["themeConfig"].(map[string]any)
+	a.qq2006Picked(slot, cfg[slot], v) // qq2006_events.go
 	kv := a.tcPickKV(cfg, slot, v)
 	patch := map[string]any{}
 	for i := 0; i+1 < len(kv); i += 2 {

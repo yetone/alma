@@ -421,6 +421,7 @@ func (a *App) tcSet(kv ...any) {
 	}
 	for i := 0; i+1 < len(kv); i += 2 {
 		k := kv[i].(string)
+		a.qq2006Picked(k, a.sw.get("themeConfig."+k), kv[i+1]) // qq2006_events.go
 		a.sw.set("themeConfig."+k, kv[i+1])
 		// ThemeSettings: a pick for the current mode is previewed in the
 		// other clients too (settingsSyncClient.sendThemePreview).

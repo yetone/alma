@@ -242,7 +242,7 @@ fun AgentSwarmStrip(snap: SwarmSnap, onOpen: () -> Unit) {
         }
         // Title over its counts: a phone's strip has no room for both in a line.
         Column(Modifier.weight(1f)) {
-            T(snap.title, sysFont(13, FontWeight.SemiBold), fg, maxLines = 1)
+            T(snap.title, sysFont(13, FontWeight.SemiBold), fg, maxLines = 1, verbatim = true)
             val meta = if (done) SwarmL.done
             else SwarmL.working(s.count("working") + s.count("starting")) + " · " + SwarmL.waiting(s.count("waiting"))
             T(meta, sysFont(11), muted, maxLines = 1)
@@ -299,7 +299,7 @@ fun AgentSwarmPanel(model: AgentSwarmModel, actions: SwarmActions, modifier: Mod
 @Composable
 private fun SwarmHeader(model: AgentSwarmModel, snap: SwarmSnap) {
     Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 8.dp)) {
-        T(snap.title, IosFont.headline, Theme.Palette.foreground, maxLines = 1)
+        T(snap.title, IosFont.headline, Theme.Palette.foreground, maxLines = 1, verbatim = true)
         val meta = buildList {
             add(SwarmL.workers(snap.workers.size))
             add(SwarmL.posts(snap.total))
@@ -347,7 +347,7 @@ private fun SwarmOverview(model: AgentSwarmModel, snap: SwarmSnap, actions: Swar
                 SwarmTick(16.dp, Modifier.padding(top = 1.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     T(SwarmL.finished, IosFont.subheadline.semibold, fg)
-                    if (d.summary.isNotEmpty()) T(d.summary, IosFont.subheadline, muted)
+                    if (d.summary.isNotEmpty()) T(d.summary, IosFont.subheadline, muted, verbatim = true)
                 }
             }
         }
@@ -357,7 +357,7 @@ private fun SwarmOverview(model: AgentSwarmModel, snap: SwarmSnap, actions: Swar
                 if (i > 0) Box(Modifier.padding(top = 10.dp, bottom = 16.dp).fillMaxWidth().height(1.dp).background(swarmLine))
                 Row(Modifier.padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     T(sec.title, IosFont.footnote.medium, muted, maxLines = 1)
-                    if (sec.goal.isNotEmpty()) T(sec.goal, IosFont.footnote, Theme.Text.tertiary, maxLines = 1, modifier = Modifier.weight(1f))
+                    if (sec.goal.isNotEmpty()) T(sec.goal, IosFont.footnote, Theme.Text.tertiary, maxLines = 1, modifier = Modifier.weight(1f), verbatim = true)
                 }
                 sec.members.forEach { m -> SwarmTaskRow(snap, m, actions) }
             }
@@ -417,7 +417,7 @@ private fun SwarmTaskRow(snap: SwarmSnap, m: SwarmMember, actions: SwarmActions)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                T(m.name, IosFont.subheadline.semibold, Theme.Palette.foreground, maxLines = 1, modifier = Modifier.weight(1f))
+                T(m.name, IosFont.subheadline.semibold, Theme.Palette.foreground, maxLines = 1, modifier = Modifier.weight(1f), verbatim = true)
                 SwarmStateNote(m)
             }
             task?.let { T(it, IosFont.footnote, if (m.done) Theme.Text.tertiary else Theme.Palette.mutedForeground, maxLines = 2) }

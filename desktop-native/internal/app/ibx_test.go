@@ -31,10 +31,13 @@ type ibxRig struct {
 	mu     sync.Mutex
 	rev    float64
 	items  []api.InboxItem
+	all    []api.InboxItem // as they came, for an undo
+	past   []api.InboxItem // what was read
 	says   map[string]api.InboxDetail
 	calls  []string // "answer herdr:w1:p2 [{[2] }]"
 	refuse int      // the status the next write fails with
 	none   bool     // a server from before the inbox
+	core   string   // its herdr's name for the computer
 }
 
 func ibxAgo(d time.Duration) float64 { return float64(time.Now().Add(-d).UnixMilli()) }
@@ -112,11 +115,17 @@ func ibxPlain() ([]api.InboxItem, map[string]api.InboxDetail) {
 	}
 }
 
-func newIbxRig(t *testing.T) *ibxRig {
+func newIbxRig(t *testing.T) *ibxRig { return newIbxRigOf(t, nil) }
+
+func newIbxRigOf(t *testing.T, fix func() ([]api.InboxItem, map[string]api.InboxDetail)) *ibxRig {
 	t.Helper()
 	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
 	g := &ibxRig{t: t, post: make(chan func(), 1024), rev: 1}
 	g.items, g.says = ibxFixture()
+	if fix != nil {
+		g.items, g.says = fix()
+	}
+	g.all = g.items
 	srv := httptest.NewServer(http.HandlerFunc(g.serve))
 	t.Cleanup(srv.Close)
 	a, _ := liveApp()
@@ -167,6 +176,9 @@ func (g *ibxRig) serve(w http.ResponseWriter, r *http.Request) {
 			Keys     []string
 			Until    float64
 			Unread   bool
+			Seen     bool
+			ID, Do   string
+			Text     string
 		}
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		call := strings.TrimPrefix(what, "/") + " " + in.Ref + strings.Join(in.Keys, ",")
@@ -175,6 +187,12 @@ func (g *ibxRig) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		if in.Unread {
 			call += " unread"
+		}
+		if in.Seen {
+			call += " seen"
+		}
+		if what == "/card" {
+			call = strings.TrimSpace("card " + in.ID + " " + in.Do + " " + in.Text)
 		}
 		g.calls = append(g.calls, call)
 		if g.refuse != 0 {
@@ -199,15 +217,29 @@ func (g *ibxRig) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		case "/read":
 			if in.Unread {
-				all, _ := ibxFixture()
-				for _, it := range all {
+				g.past = slices.DeleteFunc(slices.Clone(g.past), func(it api.InboxItem) bool { return slices.Contains(in.Keys, it.Key) })
+				items = slices.DeleteFunc(items, func(it api.InboxItem) bool { return slices.Contains(in.Keys, it.Key) })
+				for _, it := range g.all {
 					if slices.Contains(in.Keys, it.Key) {
 						items = append(items, it)
 					}
 				}
+			} else if in.Seen {
+				for i := range items {
+					if slices.Contains(in.Keys, items[i].Key) {
+						items[i].Seen = true
+					}
+				}
 			} else {
+				for _, it := range items {
+					if slices.Contains(in.Keys, it.Key) {
+						g.past = append([]api.InboxItem{ibxWasRead(it, 0)}, g.past...)
+					}
+				}
 				items = slices.DeleteFunc(items, func(it api.InboxItem) bool { return slices.Contains(in.Keys, it.Key) })
 			}
+		case "/card":
+			items = slices.DeleteFunc(items, func(it api.InboxItem) bool { return it.Card != nil && it.Card.ID == in.ID })
 		}
 		g.items = items
 	}
@@ -215,13 +247,18 @@ func (g *ibxRig) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *ibxRig) write(w http.ResponseWriter, err string) {
-	_ = json.NewEncoder(w).Encode(api.Inbox{Rev: g.rev, Items: g.items, Error: err})
+	_ = json.NewEncoder(w).Encode(api.Inbox{Rev: g.rev, Items: g.items, Read: g.past, Core: g.core, Error: err})
 }
 
 // drop takes a row out as another device would.
 func (g *ibxRig) drop(key string) {
 	g.mu.Lock()
 	g.rev++
+	for _, it := range g.items {
+		if it.Key == key {
+			g.past = append([]api.InboxItem{ibxWasRead(it, 0)}, g.past...)
+		}
+	}
 	g.items = slices.DeleteFunc(slices.Clone(g.items), func(it api.InboxItem) bool { return it.Key == key })
 	rev := g.rev
 	g.mu.Unlock()
@@ -280,7 +317,7 @@ func (g *ibxRig) read() {
 	g.tt.Frame()
 	g.until("the open row's words", func() bool {
 		k, ref := g.a.ibxAsk(), ""
-		if k != nil && k.Ref != g.a.ibx.sel {
+		if it := g.a.ibxItem(g.a.ibx.sel); k != nil && it != nil && k.Ref != it.Raw() {
 			ref = k.Ref
 		}
 		d := g.a.ibx.det[ibxDetKey(g.a.ibx.sel, ref)]
@@ -588,14 +625,14 @@ func TestInboxReadAll(t *testing.T) {
 // the row, in whichever part it is. What is not in the inbox opens itself.
 func TestInboxOpensUnread(t *testing.T) {
 	g := newIbxRig(t)
-	if g.a.ibxOpenUnread("alma:ages") {
+	if g.a.ibxOpenUnread("", "alma:ages") {
 		t.Fatal("opens the inbox without being set to")
 	}
 	g.a.settingsTree = map[string]any{"general": map[string]any{"unreadOpens": "inbox"}}
-	if g.a.ibxOpenUnread("alma:nowhere") || g.a.cvRoute() == ibxRoute {
+	if g.a.ibxOpenUnread("", "alma:nowhere") || g.a.cvRoute() == ibxRoute {
 		t.Fatal("opens the inbox for a chat that is not in it")
 	}
-	if !g.a.ibxOpenUnread("alma:ages") {
+	if !g.a.ibxOpenUnread("", "alma:ages") {
 		t.Fatal("does not open the inbox")
 	}
 	g.settle()
@@ -603,7 +640,7 @@ func TestInboxOpensUnread(t *testing.T) {
 	if !g.tt.HasText("Compare the three hosts") {
 		t.Fatalf("the row is out of sight: %v", g.tt.Texts())
 	}
-	if !g.a.ibxOpenUnread("alma:kid") { // a thread of the lead's
+	if !g.a.ibxOpenUnread("", "alma:kid") { // a thread of the lead's
 		t.Fatal("does not find an ask of a lead's thread")
 	}
 	g.sel("alma:lead")

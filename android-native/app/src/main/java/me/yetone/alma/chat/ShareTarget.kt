@@ -104,19 +104,19 @@ fun ShareTargetSheet(app: AppModel, share: SharedText, onDismiss: () -> Unit, pi
                     T("No results", IosFont.subheadline, Theme.Text.secondary, Modifier.fillMaxWidth().padding(24.dp), align = TextAlign.Center)
                 }
             }
-            items(chats, key = { it.id }) { t -> ShareRow(t.displayTitle, "bubble.left") { pick(t.id) } }
+            items(chats, key = { it.id }) { t -> ShareRow(t.displayTitle, "bubble.left", verbatim = true) { pick(t.id) } }
         }
     }
 }
 
 @Composable
-private fun ShareRow(title: String, symbol: String, onClick: () -> Unit) {
+private fun ShareRow(title: String, symbol: String, verbatim: Boolean = false, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().pressableRow(onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 22.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Sym(symbol, IosFont.body, Theme.accent)
-        T(title, IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+        T(title, IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1, verbatim = verbatim)
     }
 }

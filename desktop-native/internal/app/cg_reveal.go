@@ -10,17 +10,17 @@ import (
 
 // The staged reveal after the onboarding cinematic (contexts/reveal/
 // RevealProvider.tsx). While the cinematic plays the main window's parts
-// sit at opacity 0 (hideAllImmediately); handleOnboardingComplete then
-// calls startReveal() with the slow timing, and each part fades in
-// (transition-opacity ease-out, fadeDuration) on its own timer: the
-// sidebar layer, then the chrome buttons, then the content (title strip,
-// page) and the thread's messages, then the thread composer.
+// sit at opacity 0 (hideAllImmediately); when it ends each part fades in
+// (transition-opacity ease-out) on its own timer: the sidebar layer, then
+// the chrome buttons, then the content (title strip, page) and the thread's
+// messages, then the thread composer.
 //
-// Every normal launch runs the fast variant, startReveal(true): App.tsx
-// mounts RevealProvider with initialRevealed={false}, so the window starts
-// with every part at 0 until loadOnboardingState decides; a returning user
-// then gets 50ms steps and 300ms fades (fr_reveal.go: frRevealBootCheck,
-// frRevealStartFast).
+// Every normal launch runs it too: App.tsx mounts RevealProvider with
+// initialRevealed={false}, so the window starts with every part at 0 until
+// loadOnboardingState decides (fr_reveal.go: frRevealBootCheck,
+// frRevealStartFast). Both use RevealProvider's FAST_* timing, 1.4s in all;
+// its SLOW_* one kept a new user in front of an empty page for 4s after
+// Start Now (postmortem 865).
 
 type cgRevealStage int
 
@@ -29,12 +29,6 @@ const (
 	cgRevButtons
 	cgRevContent
 	cgRevInput
-)
-
-// RevealProvider's SLOW_* timing: every delay 200ms, every fade 1000ms.
-const (
-	cgRevDelay = 200 * time.Millisecond
-	cgRevFade  = 1000 * time.Millisecond
 )
 
 // RevealProvider's FAST_* timing: every delay 50ms, every fade 300ms.
@@ -52,16 +46,7 @@ type cgRevealState struct {
 	hidden  bool      // hideAllImmediately: every stage at 0 until start
 	start   time.Time // startReveal; zero while hidden or done
 	pending bool      // start at the next frame (its time is c.Now())
-	fast    bool      // startReveal(true): FAST_* timing
 	boot    time.Time // waiting for the launch gate since (zero: not waiting)
-}
-
-// timing is the state's delay and fade.
-func (st *cgRevealState) timing() (delay, fade time.Duration) {
-	if st.fast {
-		return frRevDelayFast, frRevFadeFast
-	}
-	return cgRevDelay, cgRevFade
 }
 
 var (
@@ -90,15 +75,6 @@ func (a *App) cgReveal() *cgRevealState {
 // cgRevealHide is hideAllImmediately.
 func (a *App) cgRevealHide() {
 	*a.cgReveal() = cgRevealState{hidden: true}
-}
-
-// cgRevealStart is startReveal() (slow): it begins at the next frame.
-func (a *App) cgRevealStart() {
-	st := a.cgReveal()
-	st.hidden, st.pending, st.start, st.fast, st.boot = true, true, time.Time{}, false, time.Time{}
-	if a.win != nil {
-		a.win.Invalidate()
-	}
 }
 
 // cgRevealAt is when stage starts fading in, after startReveal, for the
@@ -130,7 +106,7 @@ func (a *App) cgRevealFade(c *ui.Context, e ui.Element, stage cgRevealStage) ui.
 	if st.start.IsZero() {
 		return e.Opacity(0)
 	}
-	delay, fade := st.timing()
+	const delay, fade = frRevDelayFast, frRevFadeFast
 	end := cgRevealAt(cgRevInput, delay, fade) + fade
 	el := now.Sub(st.start)
 	if el >= end {

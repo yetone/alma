@@ -81,7 +81,7 @@ fun TitleCapsule(
             val run = if (marquee && !LocalReduceMotion.current) {
                 Modifier.titleMarquee(title)
             } else Modifier
-            T(title, IosFont.subheadline.semibold, Theme.Text.primary, Modifier.weight(1f, fill = false).then(run), maxLines = 1)
+            T(title, IosFont.subheadline.semibold, Theme.Text.primary, Modifier.weight(1f, fill = false).then(run), maxLines = 1, verbatim = true)
             if (chevron) Sym("chevron.down", 8.dp, Theme.Text.secondary)
         }
         if (!marquee) CompositionLocalProvider(LocalContentColor provides metaInk, LocalTextStyle provides IosFont.caption2.medium) {

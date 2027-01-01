@@ -1540,7 +1540,8 @@
             "autoResumeUsageLimit": "Tự động tiếp tục sau khi hết giới hạn sử dụng",
             "unreadOpens": "Khi bấm vào tin nhắn chưa đọc",
             "unreadOpensChat": "Mở cuộc trò chuyện",
-            "unreadOpensInbox": "Hiện trong hộp thư đến"
+            "unreadOpensInbox": "Hiện trong hộp thư đến",
+            "inboxReminder": "Nhắc hộp thư đến hằng ngày"
         },
         "toolModel": {
             "title": "Mô hình công cụ",
@@ -3831,6 +3832,15 @@
             "newBot": "Bot mới",
             "fromTemplate": "Từ mẫu",
             "roleFile": "Tệp vai trò",
+            "roleSearch": "Tìm kiếm hoặc dán liên kết GitHub…",
+            "roleImport": "Nhập {{from}}",
+            "roleUpdate": "Cập nhật {{from}}",
+            "roleRemove": "Gỡ {{from}}",
+            "roleNone": "Dán liên kết GitHub để nhập tệp vai trò",
+            "roleErrMissing": "GitHub không có kho hoặc nhánh công khai nào ở liên kết này",
+            "roleErrMany": "Quá nhiều tệp vai trò. Hãy dùng liên kết tới một thư mục.",
+            "roleErrEmpty": "Liên kết này không có tệp vai trò nào",
+            "roleErrNet": "Không kết nối được với GitHub",
             "change": "Đổi",
             "personality": "Tính cách",
             "chooseAnother": "Chọn ảnh khác…",
@@ -6757,8 +6767,8 @@
         },
         "onboard": {
             "title": "Thiết lập agent lập trình",
-            "idleDetail": "Alma cài đặt Herdr Core và một agent lập trình cho bạn. Việc này mất một hai phút.",
-            "start": "Thiết lập",
+            "idleDetail": "Agent chạy trong Herdr Core nên vẫn tiếp tục khi bạn đóng Alma.",
+            "start": "Cài đặt",
             "stoppedDetail": "Khởi động để xem và chạy các agent lập trình tại đây.",
             "working": "Đang thiết lập…",
             "workingDetail": "Việc này mất một hai phút. Bạn vẫn có thể tiếp tục dùng Alma.",
@@ -8271,6 +8281,7 @@
         "review": "Cần đọc",
         "older": "Trước đó",
         "later": "Để sau",
+        "read": "Đã đọc",
         "allRead": "Đánh dấu đã đọc hết",
         "empty": "Không có gì đang chờ bạn",
         "none": "Chúc mừng, bạn đã xong hết",
@@ -8278,22 +8289,38 @@
         "about": {
             "approval": "Xin cấp quyền",
             "question": "Hỏi bạn",
-            "failed": "Đã dừng vì lỗi"
+            "failed": "Đã dừng vì lỗi",
+            "card": "Chờ bạn chấp nhận"
         },
         "openChat": "Mở cuộc trò chuyện",
         "done": "Xong",
         "keepUnread": "Giữ là chưa đọc",
+        "putBack": "Đưa lại vào hộp thư đến",
         "undo": {
             "read": "Đã đọc “{{title}}”",
             "readCount_one": "Đã đọc {{count}}",
-            "readCount_other": "Đã đọc {{count}}"
+            "readCount_other": "Đã đọc {{count}}",
+            "away": "Đã cất “{{title}}”"
         },
         "silent": "Đã xong mà không viết gì.",
         "elsewhere": "Không còn trong hộp thư đến",
+        "away": "Không kết nối được với {{name}}. Bạn có thể trả lời khi máy có lại kết nối.",
         "blind": "Mục này chỉ trả lời được trong cuộc trò chuyện của nó.",
         "tooLate": "Lượt đó đã kết thúc nên không thể trả lời nữa.",
         "expired": "Lượt đó đã kết thúc. Câu trả lời của bạn sẽ được gửi thành tin nhắn mới.",
         "noAnswer": "Không trả lời",
-        "send": "Gửi"
+        "send": "Gửi",
+        "keepInReview": "Giữ ở mục Duyệt",
+        "sendBack": "Gửi lại: còn thiếu gì?",
+        "openCard": "Mở thẻ",
+        "pr": {
+            "fail": "Kiểm tra thất bại",
+            "conflict": "Có xung đột",
+            "changes": "Yêu cầu chỉnh sửa",
+            "review": "Chờ xem xét",
+            "merge": "Sẵn sàng hợp nhất"
+        },
+        "waiting": "{{count}} mục cần bạn quyết định",
+        "toRead": "{{count}} mục cần đọc"
     }
 }

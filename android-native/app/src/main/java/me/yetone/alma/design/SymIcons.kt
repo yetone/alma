@@ -344,6 +344,7 @@ internal object SymIcons {
     val GitBranch: ImageVector by lazy { icon("git-branch") { s("M6 3v12M15 6a3 3 0 1 0 6 0a3 3 0 1 0-6 0M3 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0M18 9a9 9 0 0 1-9 9") } }
     val Pin: ImageVector by lazy { icon("pin") { s("M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z") } }
     val PinOff: ImageVector by lazy { icon("pin-off") { s("M12 17v5M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89M2 2l20 20M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11") } }
+    val RectangleSplit3: ImageVector by lazy { icon("rectangle-split-3") { s("M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM8.67 5v14M15.33 5v14") } }
     val GitPullRequest: ImageVector by lazy { icon("git-pull-request") { s("M15 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0M3 6a3 3 0 1 0 6 0a3 3 0 1 0-6 0M13 6h3a2 2 0 0 1 2 2v7M6 9v12") } }
     val GitMerge: ImageVector by lazy { icon("git-merge") { s("M15 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0M3 6a3 3 0 1 0 6 0a3 3 0 1 0-6 0M6 21V9a9 9 0 0 0 9 9") } }
     val Gauge: ImageVector by lazy { icon("gauge") { s("M12 14l4-4M3.34 19a10 10 0 1 1 17.32 0") } }

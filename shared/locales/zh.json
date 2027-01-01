@@ -1549,7 +1549,8 @@
             "autoResumeUsageLimit": "触发限流后自动延后并恢复",
             "unreadOpens": "点未读消息时",
             "unreadOpensChat": "打开对话",
-            "unreadOpensInbox": "在收件箱里看"
+            "unreadOpensInbox": "在收件箱里看",
+            "inboxReminder": "每日收件箱提醒"
         },
         "toolModel": {
             "title": "工具模型",
@@ -3844,6 +3845,15 @@
             "newBot": "新建机器人",
             "fromTemplate": "从模板创建",
             "roleFile": "角色文件",
+            "roleSearch": "搜索，或粘贴 GitHub 链接…",
+            "roleImport": "导入 {{from}}",
+            "roleUpdate": "更新 {{from}}",
+            "roleRemove": "移除 {{from}}",
+            "roleNone": "粘贴 GitHub 链接，导入角色文件",
+            "roleErrMissing": "GitHub 上没有这个公开仓库或分支",
+            "roleErrMany": "角色文件太多，请改用其中一个文件夹的链接",
+            "roleErrEmpty": "这个链接里没有角色文件",
+            "roleErrNet": "连不上 GitHub",
             "change": "更换",
             "personality": "性格",
             "chooseAnother": "换一张…",
@@ -6810,8 +6820,8 @@
         },
         "onboard": {
             "title": "设置编程助手",
-            "idleDetail": "Alma 会为你安装 Herdr Core 和一个编程助手，大约需要一两分钟。",
-            "start": "开始设置",
+            "idleDetail": "它们在 Herdr Core 里运行，关掉 Alma 也不会停。",
+            "start": "安装",
             "stoppedDetail": "启动后即可在这里查看和运行你的编程助手。",
             "working": "正在设置…",
             "workingDetail": "大约需要一两分钟，你可以继续使用 Alma。",
@@ -8344,6 +8354,34 @@
         "openShareSettings": "分享设置"
     },
     "qq2006": {
+        "sfxCall": "呼叫声",
+        "sfxGlobal": "广播",
+        "sfxNudge": "窗口抖动",
+        "preset": "Agent 完成时",
+        "presetClassic": "滴滴滴滴",
+        "presetKnock": "咚咚咚",
+        "presetQuiet": "不响",
+        "hornTip": "去找下一位等你回复的好友",
+        "newChat": "新聊天",
+        "show": "QQ秀",
+        "showTip": "给这位好友换个形象",
+        "showNone": "先打开一位好友的聊天，再换形象",
+        "tabClose": "关闭标签",
+        "toolFiles": "共享文件",
+        "toolChanges": "文件改动",
+        "toolSplitR": "在旁边再开一个聊天",
+        "toolSplitD": "在下面再开一个聊天",
+        "toolMore": "更多工具",
+        "statusWaiting": "{{count}} 位好友等你回复！",
+        "statusGroup": "当前群: {{name}}",
+        "statusPlace": "当前群: {{name}}  ·  目录: {{path}}",
+        "groupWaiting": "等待回复",
+        "groupTyping": "正在输入",
+        "groupFriends": "我的好友 (Agents)",
+        "newsCount": "[{{count}}条新消息]",
+        "tagWaiting": "[等你回复]",
+        "tagNew": "[新消息!]",
+        "tagTyping": "[输入中...]",
         "tagline": "今天你写代码了吗?",
         "groupPrefix": "群: {{name}}",
         "online": "在线",
@@ -8399,6 +8437,7 @@
         "review": "等你看",
         "older": "更早",
         "later": "稍后",
+        "read": "已读",
         "allRead": "全部已读",
         "empty": "没有等你处理的事",
         "none": "恭喜，没有待办了",
@@ -8406,22 +8445,38 @@
         "about": {
             "approval": "请求你的许可",
             "question": "有问题要问你",
-            "failed": "出错停下了"
+            "failed": "出错停下了",
+            "card": "等你验收"
         },
         "openChat": "打开对话",
         "done": "完成",
         "keepUnread": "留作未读",
+        "putBack": "放回收件箱",
         "undo": {
             "read": "「{{title}}」已读",
             "readCount_one": "{{count}} 条已读",
-            "readCount_other": "{{count}} 条已读"
+            "readCount_other": "{{count}} 条已读",
+            "away": "“{{title}}” 已收起"
         },
         "silent": "这一轮没有留下文字。",
         "elsewhere": "已经不在收件箱里了",
+        "away": "连不上 {{name}}，等它恢复后再回答。",
         "blind": "这一条只能到原对话里回答。",
         "tooLate": "那一轮已经结束，不能再回答了。",
         "expired": "那一轮已经结束，你的回答会作为新消息发过去。",
         "noAnswer": "不回答",
-        "send": "发送"
+        "send": "发送",
+        "keepInReview": "留在待验收",
+        "sendBack": "退回：还缺什么？",
+        "openCard": "打开卡片",
+        "pr": {
+            "fail": "CI 未通过",
+            "conflict": "有冲突",
+            "changes": "要求修改",
+            "review": "等待审查",
+            "merge": "可以合并"
+        },
+        "waiting": "{{count}} 件等你决定",
+        "toRead": "{{count}} 件等你看"
     }
 }

@@ -98,14 +98,19 @@ func (a *App) sbFooterPad(c *ui.Context, p *theme.Palette, pad ...float32) {
 	row := ui.Row(c.Key(sbFootKey{pad[0], pad[1]})).Shrink(0).Padding(pad...).AlignItems(ui.Center)
 	qq2006FooterSkin(row)
 	f := a.sbFootBegin(c, row, sbFootKey{pad[0], pad[1]})
+	var over float32 // how far the QQ foot runs past its end
 	if qq2006On() {
-		f.need += 90
-		f.icons += 90
+		if w := row.LayoutBounds().W; w > 0 && f.least > 0 {
+			over = f.least + qq2006FooterGaps - w
+		}
+		row.Height(35).Padding(0, 5).Gap(4)
+		f.need += 90 + qq2006FooterW
+		f.icons += 90 + qq2006FooterW
 	}
 	row.Children(func() {
 		more := a.palMoreButton(c, p) // menus_more.go
 		a.palMoreMenu(c, p, more)
-		a.qq2006FooterExtras(c, p)
+		a.qq2006FooterExtras(c, p, over > qq2006SpeakerW)
 		a.sxSettingsChip(c, p)           // SettingsWindowChip ml-1 (sx_sidebar.go)
 		a.ux28Pill(c, p)                 // ux28_snooze.go: Snoozed N
 		a.bgRunPill(c, p)                // ux_bg_runs.go: background sessions
@@ -142,6 +147,7 @@ func (a *App) sbFooterPad(c *ui.Context, p *theme.Palette, pad ...float32) {
 		if known {
 			a.rcFootComputer(c, p, host) // whose chat: this computer or another
 		}
+		a.qq2006FooterEnd(c, over <= 0) // qq2006_panel.go: the horn and the speaker
 	})
 	f.end(a, c)
 }
@@ -524,6 +530,11 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 		fg = p.SidebarAccFg
 	}
 	fg = w3SideRow(c, row, active, fg) // w3_retro.go
+	// pageP is for what opens beside the row, on its own paper.
+	pageP := p
+	if active && w3On() {
+		p = w3SelPalette(p, fg)
+	}
 	row.Transition(colorFade(rowDuration))
 	fg = fadeColor(row, fgKey{}, fg, rowDuration)
 	if collapsed {
@@ -592,7 +603,7 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 				lit.lightAll(marks...)
 				a.gwcRedact(tt, fg, gwcBar)
 				if !menuOpen && !(a.sb.sz.rowOpen && a.sb.sz.rowMenu == id) { // a menu over the row: no card beside it
-					a.ux29Card(c, p, row, t, title) // ux29_hovercard.go: T3Code's ThreadHoverCard
+					a.ux29Card(c, pageP, row, t, title) // ux29_hovercard.go: T3Code's ThreadHoverCard
 				}
 				a.sbProjectTag(c, p, t) // sidebar_projname.go
 			}
@@ -640,7 +651,7 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 			// narrowest sidebar, where the list cut it off.
 			armed := a.armedDelete == id && c.Now().Sub(a.armedAt) < 3*time.Second && a.sb.sz.rowMenu != id
 			if !armed {
-				a.ux28RowButton(c, p, t)                // ux28_snooze.go: the hover Snooze clock
+				a.ux28RowButton(c, p, pageP, t)         // ux28_snooze.go: the hover Snooze clock
 				delClicked = a.sbArchiveButton(c, p, t) // ux38_archive.go
 			}
 			delClicked = a.deleteButton(c, p, id) || delClicked

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -39,6 +40,7 @@ type inboxRig struct {
 
 	mu     sync.Mutex
 	screen string
+	down   string // why nothing can be sent
 	calls  []string
 }
 
@@ -100,6 +102,13 @@ func newInboxRig(t *testing.T) *inboxRig {
 	})
 	g.reg.Handle("POST", "/api/threads/:id/send", "", true, func(w http.ResponseWriter, r *http.Request, body []byte, _ bool) error {
 		call(r, body)
+		g.mu.Lock()
+		down := g.down
+		g.mu.Unlock()
+		if down != "" {
+			httpx.JSON(w, r, 500, leadAskObj(t, `{"error":"`+down+`"}`))
+			return nil
+		}
 		return ok(w, r, jsonx.NewObject())
 	})
 	g.reg.Handle("POST", "/api/herdr/rpc", "", true, func(w http.ResponseWriter, r *http.Request, body []byte, _ bool) error {
@@ -190,6 +199,15 @@ func (g *inboxRig) want(rows string) {
 		}
 	}
 	g.t.Fatalf("got\n%s\nwant\n%s", got, rows)
+}
+
+// later is after the moment a terminal that can't be seen keeps its rows.
+func (g *inboxRig) later() {
+	g.b.looking.Lock()
+	defer g.b.looking.Unlock()
+	for id := range g.b.missed {
+		g.b.missed[id] -= inboxMissing.Milliseconds()
+	}
 }
 
 func (g *inboxRig) first() *jsonx.Object {
@@ -535,6 +553,44 @@ func TestInboxHerdrRounds(t *testing.T) {
 	g.want("")
 }
 
+// A terminal two computers list has one name in the inbox of both.
+func TestInboxHerdrMesh(t *testing.T) {
+	g := newInboxRig(t)
+	on := func(id, core, status string) string {
+		return strings.Replace(inboxPane(id, status), `{`, `{"machine_id":"`+core+`",`, 1)
+	}
+	g.herdr(on("hc:t7", "c1", "working") + "," + on("hc:box/t9", "c2", "working") + "," + on("p1", "", "working"))
+	g.want("")
+	g.now(on("hc:t7", "", "done") + "," + on("hc:box/t9", "c2", "done") + "," + on("p1", "", "done"))
+	mesh := func() string {
+		g.b.look(context.Background())
+		var out []string
+		list, _ := routetest.Obj(t, g.reg, "GET", "/api/inbox", "", 200).Val("items").([]any)
+		for _, v := range list {
+			it := v.(*jsonx.Object)
+			m, _ := it.Val("open").(*jsonx.Object).Val("mesh").(string)
+			out = append(out, it.Val("key").(string)+"="+m)
+		}
+		slices.Sort(out)
+		return strings.Join(out, " ")
+	}
+	want := func(rows string) {
+		t.Helper()
+		got := ""
+		for end := time.Now().Add(8 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			if got = mesh(); got == rows {
+				return
+			}
+		}
+		t.Fatalf("got\n%s\nwant\n%s", got, rows)
+	}
+	// One is of a computer that isn't known yet.
+	want("herdr:hc:box/t9=c2|t9 herdr:hc:t7= herdr:p1=")
+	// Its computer is told: the clients hear of it.
+	g.now(on("hc:t7", "c1", "done") + "," + on("hc:box/t9", "c2", "done") + "," + on("p1", "", "done"))
+	want("herdr:hc:box/t9=c2|t9 herdr:hc:t7=c1|t7 herdr:p1=")
+}
+
 // Muting stops the notifications of a chat. What it finished and what it asks
 // are in the inbox like any other's.
 func TestInboxHerdrMuted(t *testing.T) {
@@ -600,13 +656,6 @@ func TestInboxHerdrAway(t *testing.T) {
 		return []herdr.Computer{{Name: "hq", Up: up}}, true
 	}
 	far, near := "hc:hq/t1", "p1"
-	later := func() { // the moment is over
-		g.b.looking.Lock()
-		defer g.b.looking.Unlock()
-		for id := range g.b.missed {
-			g.b.missed[id] -= inboxMissing.Milliseconds()
-		}
-	}
 	g.herdr(inboxPane(near, "working") + "," + inboxPane(far, "working"))
 	g.want("")
 	g.now(inboxPane(near, "done") + "," + inboxPane(far, "done"))
@@ -616,8 +665,8 @@ func TestInboxHerdrAway(t *testing.T) {
 		down()
 		g.now(inboxPane(near, "done"))
 		g.want(both)
-		later()
-		later()
+		g.later()
+		g.later()
 		g.want(both)
 		up, known = true, true
 		g.now(inboxPane(near, "done") + "," + inboxPane(far, "done"))
@@ -626,7 +675,7 @@ func TestInboxHerdrAway(t *testing.T) {
 	// Connected, with nothing of it listed: for a moment it may only be late.
 	g.now(inboxPane(near, "done"))
 	g.want(both)
-	later()
+	g.later()
 	g.want("review herdr:p1 reply")
 	// An agent that isn't recognised for a moment.
 	g.now(strings.Replace(inboxPane(near, "idle"), `"agent":"claude",`, "", 1) + "," + inboxPane("p2", "idle"))
@@ -729,6 +778,77 @@ func TestInboxDetail(t *testing.T) {
 	routetest.Want(t, g.reg, "GET", "/api/inbox/item?key=", "", 400)
 	if you, says := lastExchange([]lead.Message{{Role: "user", Text: "a"}, {Role: "assistant", Text: "b"}, {Role: "user", Text: "c"}}); you != "c" || says != "" {
 		t.Fatal(you, says)
+	}
+}
+
+// The rows a chat hides or draws as a notice are nobody's words (PM-842): a
+// compaction's stood in for the reply, which was only in AttemptCompletion.
+func TestInboxDetailHiddenRows(t *testing.T) {
+	const (
+		done    = `{"role":"assistant","parts":[{"type":"step-start"},{"type":"tool-Bash","state":"output-available"},{"type":"tool-AttemptCompletion","state":"output-available","input":{"result":"Draft"},"output":{"result":"Both are under way."}}]}`
+		compact = `{"role":"assistant","parts":[{"type":"text","text":"---\n\n🗜️ **Context Compacted**\n\n12 earlier messages were summarized"}]}`
+		summary = `{"role":"user","parts":[{"type":"text","text":"<context_summary>What was said</context_summary>"}]}`
+		silent  = `{"role":"assistant","parts":[{"type":"text","text":"(no output)"}]}`
+		again   = `{"role":"assistant","parts":[{"type":"text","text":"Both are under way, as I said."}]}`
+	)
+	row := func(message, meta string) [2]string { return [2]string{message, meta} }
+	ask, reply := row(user("Ship it"), `{}`), row(done, `{"isCompacted":true}`)
+	mark := row(compact, `{"isCompactionIndicator":true,"compactedMessageCount":12}`)
+	for name, rows := range map[string][][2]string{
+		"after the reply":  {ask, reply, mark},
+		"before the reply": {ask, mark, reply},
+		"a summary":        {ask, reply, row(summary, `{"isCompactionSummary":true}`), row(compact, `{"isCompactionSummary":true}`)},
+		"a silent reply":   {ask, reply, row(silent, `{}`)},
+		"a silent finish":  {ask, reply, row(strings.ReplaceAll(done, "Both are under way.", "(no output)"), `{}`)},
+		"a silent notice":  {ask, reply, row(silent, `{"personal":{"kind":"routine"}}`)},
+		"a marked repeat":  {ask, reply, row(again, `{"personalDuplicateOf":"t1-1"}`)},
+		"Alma's own words": {ask, reply, row(user("[System: Your last message promised more]"), `{"personalNudge":true}`), row(user("[System: The app was restarted mid-task]"), `{}`)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newInboxRig(t)
+			var msgs []string
+			for _, r := range rows {
+				msgs = append(msgs, r[0])
+			}
+			crThread(t, g.db, "t1", false, msgs...)
+			for i, r := range rows {
+				mustExec(t, g.db, `UPDATE chat_messages SET metadata = ? WHERE id = ?`, r[1], fmt.Sprint("t1-", i))
+			}
+			o := routetest.Obj(t, g.reg, "GET", "/api/inbox/item?key=alma:t1", "", 200)
+			if o.Val("you") != "Ship it" || o.Val("says") != "Both are under way." {
+				t.Fatal(jsonx.MarshalString(o))
+			}
+		})
+	}
+	// Nothing was said yet: no notice in its place.
+	g := newInboxRig(t)
+	crThread(t, g.db, "t1", false, user("Ship it"), compact)
+	mustExec(t, g.db, `UPDATE chat_messages SET metadata = '{"isCompactionIndicator":true}' WHERE id = 't1-1'`)
+	if o := routetest.Obj(t, g.reg, "GET", "/api/inbox/item?key=alma:t1", "", 200); o.Val("you") != "Ship it" || o.Val("says") != "" {
+		t.Fatal(jsonx.MarshalString(o))
+	}
+}
+
+// A compaction after the reply is not what a client's old list was unread for,
+// and never makes a row of its own.
+func TestInboxCompactionIsNoReply(t *testing.T) {
+	g := newInboxRig(t)
+	g.thread("t1", "t1", "")
+	g.says("t1", "a", "assistant", "All set.", time.Hour)
+	mustExec(t, g.db, `UPDATE chat_messages SET metadata = NULL WHERE id = 'a'`)
+	g.says("t1", "b", "assistant", "Context Compacted", time.Minute)
+	mustExec(t, g.db, `UPDATE chat_messages SET metadata = '{"isCompactionIndicator":true}' WHERE id = 'b'`)
+	if err := g.b.replied(context.Background(), g.db, "t1", "b", "", time.Now().UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	g.want("")
+	out := routetest.Obj(t, g.reg, "POST", "/api/inbox/adopt", `{"keys":["alma:t1"]}`, 200)
+	list, _ := out.Val("items").([]any)
+	if len(list) != 1 {
+		t.Fatal(jsonx.MarshalString(out))
+	}
+	if it, _ := jsonx.AsObject(list[0]); it.Val("preview") != "All set." {
+		t.Fatal(jsonx.MarshalString(out))
 	}
 }
 

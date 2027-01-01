@@ -789,8 +789,8 @@ struct AgentPickerState: Equatable {
     static let agyEfforts = ["low", "medium", "high", "xhigh", "max"]
     /// The levels pi's `/thinking` and omp's `/effort` take.
     static let piEfforts = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
-    /// The levels Codex's `/model --reasoning=` takes.
-    static let codexEfforts = ["low", "medium", "high", "xhigh"]
+    /// The levels Codex takes: what a model its catalog doesn't list is offered.
+    static let codexEfforts = ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
     /// The levels Grok Build's `/effort` takes.
     static let grokEfforts = ["low", "medium", "high", "xhigh"]
 

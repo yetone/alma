@@ -1,5 +1,8 @@
 package me.yetone.alma.inbox
 
+import me.yetone.alma.networking.AppSettings
+import me.yetone.alma.networking.InboxList
+import me.yetone.alma.support.JsonValue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -31,5 +34,19 @@ class InboxPushTest {
         assertEquals("alma:t1", NoteOf.ref("t1", null))
         assertEquals("alma:t1", NoteOf.ref("t1", ""))
         assertEquals("herdr:w1:p2", NoteOf.ref("", "w1:p2"))
+    }
+
+    @Test
+    fun theReminderTimes() {
+        assertEquals(24, InboxReminder.times("").size)
+        assertEquals(24, InboxReminder.times("09:00").size)
+        assertEquals("set on the computer", listOf("07:00", "08:00", "08:30", "09:00"), InboxReminder.times("08:30").subList(7, 11))
+        assertEquals(8, InboxReminder.at("08:30")?.hours)
+        assertEquals(30, InboxReminder.at("08:30")?.minutes)
+        assertEquals(null, InboxReminder.at("soon"))
+        assertEquals("08:30", AppSettings.from(JsonValue.parse("""{"general":{"inboxReminder":"08:30"}}""")).inboxReminder)
+        assertEquals("", AppSettings.from(JsonValue.parse("{}")).inboxReminder)
+        assertEquals("an Alma from before it", false, InboxList.from(JsonValue.parse("""{"rev":1,"items":[]}"""))?.daily)
+        assertEquals(true, InboxList.from(JsonValue.parse("""{"rev":1,"items":[],"daily":true}"""))?.daily)
     }
 }

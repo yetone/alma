@@ -16,7 +16,7 @@ import (
 // GET /api/herdr/models on this computer.
 
 // lgAlmaEfforts are the efforts an Alma unit's chat takes (alma lead spawn --effort).
-var lgAlmaEfforts = []string{"off", "low", "medium", "high", "xhigh", "max"}
+var lgAlmaEfforts = []string{"off", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
 
 // lgUnitCwd is the folder unit serves in: the open squad's when it is in it
 // or in none, else its first squad's. "" is a unit still to be recruited.

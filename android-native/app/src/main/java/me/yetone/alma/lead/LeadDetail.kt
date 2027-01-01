@@ -113,6 +113,7 @@ import me.yetone.alma.networking.LeadDetail
 import me.yetone.alma.networking.LeadOpen
 import me.yetone.alma.support.ErrorText
 import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.L10n
 import me.yetone.alma.support.PollBackoff
 
 /** The open thread ([ref]), read while its page is on screen, and the
@@ -243,6 +244,12 @@ val LeadAsk.Option.title: String
         kind == LeadAsk.Kind.AllowOnce && label == "Allow" -> LeadL.allow
         kind == LeadAsk.Kind.AllowAlways -> LeadL.allowInChat
         kind == LeadAsk.Kind.Deny && label == "Deny" -> LeadL.deny
+        kind == LeadAsk.Kind.Raise -> LeadL.raise
+        kind == LeadAsk.Kind.End -> LeadL.end
+        kind == LeadAsk.Kind.OnceMore -> LeadL.onceMore
+        kind == LeadAsk.Kind.Withdraw -> LeadL.withdraw
+        kind == LeadAsk.Kind.Resume -> L10n.tr("Resume")
+        kind == LeadAsk.Kind.Stop -> L10n.tr("Stop")
         recommended -> label.dropLast(RECOMMENDED.length).trim()
         else -> label
     }
@@ -386,7 +393,7 @@ private val plainRow = RoundedCornerShape(12.dp)
  *  [sendTitle]: what the button that sends says, where a tap on an option
  *  only picks it (the inbox: the next card comes up as this one goes).
  *  [kept] is told of each change, to keep what was picked and written; it
- *  comes back as [start]. */
+ *  comes back as [start]. [known]: the page's own title, not said again. */
 @Composable
 internal fun LeadAskCard(
     ask: LeadAsk,
@@ -395,8 +402,10 @@ internal fun LeadAskCard(
     sendTitle: String? = null,
     enabled: Boolean = true,
     kept: ((LeadAskDraft) -> Unit)? = null,
+    known: String = "",
     onSend: (List<LeadAskAnswer>, Int) -> Unit,
 ) {
+    val title = if (ask.title == known) "" else ask.title
     var draft by remember(ask.id) { mutableStateOf(start ?: LeadAskDraft.of(ask)) }
     fun change(d: LeadAskDraft) { draft = d; kept?.invoke(d) }
     // A tap on an option is the answer.
@@ -429,14 +438,14 @@ internal fun LeadAskCard(
             .padding(if (plain) 12.dp else 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (ask.title.isNotEmpty()) {
+        if (title.isNotEmpty()) {
             Row(inset.padding(top = if (plain) 4.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (approval) {
                     if (!plain) Sym("hand.raised.fill", IosFont.subheadline, if (ask.danger) Theme.Text.destructive else Theme.Status.waiting, Modifier.padding(top = 1.dp))
                     // The server words it in English; a known one reads in
                     // the app's language.
-                    T(ask.title, IosFont.subheadline.semibold, Theme.Text.primary)
-                } else Words(ask.title, IosFont.subheadline.semibold, Theme.Text.primary)
+                    T(title, IosFont.subheadline.semibold, Theme.Text.primary)
+                } else Words(title, IosFont.subheadline.semibold, Theme.Text.primary)
             }
         }
         if (ask.detail.isNotEmpty()) Words(ask.detail, IosFont.footnote, Theme.Text.secondary, inset)
@@ -448,7 +457,7 @@ internal fun LeadAskCard(
                 val own = q.options.indexOfFirst { it.kind == LeadAsk.Kind.Text }
                 Column(verticalArrangement = Arrangement.spacedBy(if (plain) 2.dp else 6.dp)) {
                     if (q.text.isNotEmpty()) Words(
-                        q.text, if (plain && ask.title.isEmpty()) IosFont.subheadline.semibold else IosFont.subheadline.medium, Theme.Text.primary,
+                        q.text, if (plain && title.isEmpty()) IosFont.subheadline.semibold else IosFont.subheadline.medium, Theme.Text.primary,
                         if (plain) inset.padding(top = 4.dp, bottom = 6.dp) else Modifier.padding(bottom = 2.dp),
                     )
                     q.options.forEachIndexed { j, o ->
@@ -567,12 +576,7 @@ private fun LeadOwnWords(
                 Modifier.fillMaxWidth().testTag("leadAskOwn").focusRequester(field)
                     // Return on a hardware keyboard answers; the on-screen
                     // keyboard's breaks the line, as in the composer.
-                    .onPreviewKeyEvent { e ->
-                        if (e.key != Key.Enter && e.key != Key.NumPadEnter) return@onPreviewKeyEvent false
-                        if (!e.isFromHardwareKeyboard || e.isCtrlPressed || e.isAltPressed || e.isMetaPressed || e.isShiftPressed) return@onPreviewKeyEvent false
-                        if (e.type == KeyEventType.KeyDown) onReturn()
-                        true
-                    },
+                    .onHardwareReturn(onReturn),
                 enabled = enabled,
                 textStyle = IosFont.subheadline.copy(color = Theme.Text.primary),
                 cursorBrush = SolidColor(Theme.accent),
@@ -585,6 +589,13 @@ private fun LeadOwnWords(
             )
         }
     }
+}
+
+internal fun Modifier.onHardwareReturn(go: () -> Unit) = onPreviewKeyEvent { e ->
+    if (e.key != Key.Enter && e.key != Key.NumPadEnter) return@onPreviewKeyEvent false
+    if (!e.isFromHardwareKeyboard || e.isCtrlPressed || e.isAltPressed || e.isMetaPressed || e.isShiftPressed) return@onPreviewKeyEvent false
+    if (e.type == KeyEventType.KeyDown) go()
+    true
 }
 
 /** Deny, the grant for the chat, Allow: as on the chat's own card. */

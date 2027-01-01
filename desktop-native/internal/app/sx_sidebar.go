@@ -170,6 +170,7 @@ type sbFootFit struct {
 	need    float32 // what the row needs with every label, as built so far this frame
 	last    float32 // last frame's whole need
 	icons   float32 // what it needs with the icons alone
+	least   float32 // last frame's whole icons
 	compact bool
 }
 
@@ -234,8 +235,8 @@ func (f *sbFootFit) taken() float32 {
 // decides by it.
 func (f *sbFootFit) end(a *App, c *ui.Context) {
 	a.sb.footIn = nil
-	if f.need != f.last {
-		f.last = f.need
+	if f.need != f.last || f.icons != f.least {
+		f.last, f.least = f.need, f.icons
 		c.AnimationFrame()
 	}
 }

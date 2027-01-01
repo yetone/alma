@@ -69,7 +69,7 @@ internal fun AgentFileQuotePage(path: String, text: String, onPick: (AgentFileQu
     }
     Column(Modifier.fillMaxSize().background(Theme.Surface.background)) {
         NavBar(
-            title = { NavTitle(path.substringAfterLast('/')) },
+            title = { NavTitle(path.substringAfterLast('/'), verbatim = true) },
             leading = { if (nav != null) NavCircleButton("chevron.left", "Back") { nav.pop() } },
         )
         FileSelectableText(text, Modifier.fillMaxWidth().weight(1f), onSelection = { a, b -> sel = a to b }, onPick = pick)

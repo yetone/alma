@@ -35,6 +35,30 @@ final class InboxPushTests: XCTestCase {
                        [.init(chat: .thread("t2"), at: Date(timeIntervalSince1970: 0.009))])
     }
 
+    /// Once a day, what waits: of no chat, so nothing that takes a chat's
+    /// notifications off, or opens one, sees it.
+    func testTheDailyReminder() {
+        let push: [AnyHashable: Any] = ["aps": ["alert": ["title": "Inbox", "body": "3 waiting for you"]], "alma": ["kind": "reminder", "mac": "m1"]]
+        XCTAssertEqual(InboxReminder(push)?.quiet, false)
+        XCTAssertEqual(InboxReminder(["alma": ["kind": "reminder", "quiet": "1"]])?.quiet, true)
+        XCTAssertNil(PushInfo(push))
+        XCTAssertNil(InboxPush(push))
+        XCTAssertNil(InboxReminder(["alma": ["kind": "reply", "threadId": "t1"]]))
+        XCTAssertNil(InboxReminder(["aps": ["badge": 1]]))
+    }
+
+    func testTheReminderTimes() {
+        XCTAssertEqual(InboxReminder.times(with: "").count, 24)
+        XCTAssertEqual(InboxReminder.times(with: "09:00").count, 24)
+        XCTAssertEqual(Array(InboxReminder.times(with: "08:30")[7...10]), ["07:00", "08:00", "08:30", "09:00"], "set on the computer")
+        XCTAssertTrue(InboxReminder.shown("08:30").contains("8:30"))
+        XCTAssertEqual(InboxReminder.shown("soon"), "soon")
+        XCTAssertEqual(AppSettings(JSONValue.parse(#"{"general":{"inboxReminder":"08:30"}}"#)).inboxReminder, "08:30")
+        XCTAssertEqual(AppSettings(JSONValue.parse("{}")).inboxReminder, "")
+        XCTAssertEqual(InboxList(["rev": 1, "items": .array([])])?.daily, false, "an Alma from before it")
+        XCTAssertEqual(InboxList(["rev": 1, "items": .array([]), "daily": true])?.daily, true)
+    }
+
     private func info(_ alma: [String: Any]) -> PushInfo { PushInfo(["alma": alma])! }
 
     func testWhoseNotificationsGo() {
@@ -74,5 +98,24 @@ final class InboxPushTests: XCTestCase {
         XCTAssertEqual(body(.count)["inbox"]?.string, "count")
         XCTAssertEqual(body(.wake)["inbox"]?.string, "wake")
         XCTAssertNil(body(nil)["inbox"])
+    }
+
+    /// A chat that two paired computers list is one on the icon too.
+    func testAChatOfTwoComputersCountsOnce() {
+        let d = defaults()
+        XCTAssertEqual(InboxPush(["alma": ["kind": "inbox", "count": "3", "far": "c2:2 c3:1 x :4 c4:0"]])?.far, ["c2": 2, "c3": 1])
+        XCTAssertEqual(InboxPush(["alma": ["kind": "inbox", "count": "3"]])?.far, [:])
+
+        InboxCounts.set(4, far: ["c2": 2, "c9": 1], for: "a", d)
+        InboxCounts.set(core: "c1", for: "a", d)
+        XCTAssertEqual(InboxCounts.badge(of: ["a", "b"], level: .all, d), 4, "the other hasn't said a thing")
+        InboxCounts.set(core: "c2", for: "b", d)
+        InboxCounts.set(3, far: ["c9": 1], for: "b", d)
+        XCTAssertEqual(InboxCounts.badge(of: ["a", "b"], level: .all, d), 1 + 2 + 1, "c9 isn't paired, and both list its chat")
+        InboxCounts.set(0, for: "b", d)
+        XCTAssertEqual(InboxCounts.badge(of: ["a", "b"], level: .all, d), 1 + 1, "answered there: its own word counts")
+        XCTAssertEqual(InboxCounts.badge(of: ["a"], level: .all, d), 4)
+        InboxCounts.set(nil, for: "b", d)
+        XCTAssertEqual(InboxCounts.badge(of: ["a", "b"], level: .all, d), 4, "forgotten")
     }
 }

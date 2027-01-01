@@ -140,6 +140,12 @@ struct DevThreadsSurface: View {
                 // on its way to look at.
                 try? FileManager.default.removeItem(at: SentStore.shared.root)
                 app.useBackendForTesting(FakeChatFilesBackend())
+                if let link = DevChatFilesFixture.link {
+                    Task {
+                        try? await Task.sleep(for: .seconds(2))
+                        FileLink.open(link, in: app)
+                    }
+                }
             }
             // ALMA_DEV_THREADS_BROWSER_GUIDE: the last turn needed the browser.
             if DevBrowserGuideFixture.enabled {

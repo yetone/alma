@@ -2,11 +2,12 @@
 
 package app
 
-// The herdr sidebar with Herdr Core not installed: opening it sets up
-// Herdr Core and Claude Code by itself, shows each step's progress, says
-// in plain words what went wrong with a way to try again, copy the details
-// and report it, and shows the agents once herdr answers, with the coding
-// agent still installing above them.
+// The herdr sidebar with Herdr Core not installed: opening it lists what it
+// takes, Herdr Core and Claude Code, and installs them once Install is
+// pressed; it shows each step's progress, says in plain words what went
+// wrong with a way to try again, copy the details and report it, and shows
+// the agents once herdr answers, with the coding agent still installing
+// above them.
 
 import (
 	"context"
@@ -172,8 +173,23 @@ func hdsSetupE2E(t *testing.T, dark bool) {
 			t.Fatalf("%s didn't ask the host to set up", what)
 		}
 	}
-	// Opening the agents is enough: nothing to click.
-	asked("opening the agents")
+	// Opening the agents installs nothing; Install does.
+	e.wait(t, "what gets installed", func() bool {
+		tt.Frame()
+		return tt.HasText("Herdr Core") && tt.HasText("Claude Code") && tt.HasText("Install")
+	})
+	away()
+	e.idle(800 * time.Millisecond)
+	shot(t, tt, scheme+"-setup-0-install")
+	select {
+	case <-f.onboard:
+		t.Fatal("opening the agents started the setup")
+	default:
+	}
+	if err := tt.Click("Install"); err != nil {
+		t.Fatal(err)
+	}
+	asked("Install")
 	claude := func(phase string, extra map[string]any) []any {
 		m := map[string]any{"kind": "claude", "name": "Claude Code", "phase": phase}
 		for k, v := range extra {

@@ -63,7 +63,7 @@
 "Allow the camera in Settings, or paste the pairing link instead." = "설정에서 카메라를 허용하거나, 페어링 링크를 붙여넣으세요.";
 "Alma can't read %@'s chat on the computer it runs on. Use the screen view instead." = "%@ 에이전트가 실행 중인 컴퓨터에서 Alma가 채팅을 읽을 수 없어요. 대신 화면 보기를 사용하세요.";
 "Alma decides whether to tell you, and hands real work to a thread." = "알릴지 말지는 Alma가 판단하고, 본격적인 작업은 별도 채팅에 넘겨요.";
-"Alma didn't finish opening the last two times, so it opened on the chat list without restoring the last page. Updating Alma in TestFlight usually fixes this." = "최근 두 번 Alma가 끝까지 열리지 않아서, 마지막 페이지를 복원하지 않고 채팅 목록을 열었어요. 보통 TestFlight에서 Alma를 업데이트하면 해결돼요.";
+"Alma didn't finish opening the last two times, so it opened on the chat list without restoring the last page. Updating Alma usually fixes this." = "최근 두 번 Alma가 끝까지 열리지 않아서, 마지막 페이지를 복원하지 않고 채팅 목록을 열었어요. 보통 Alma를 업데이트하면 해결돼요.";
 "Alma couldn’t connect to the desktop D-Bus session bus on your computer." = "Alma가 컴퓨터의 데스크톱 D-Bus 세션 버스에 연결하지 못했어요.";
 "Alma on your Mac couldn’t read notifications. It will keep trying." = "Mac의 Alma가 알림을 읽지 못했어요. 계속 다시 시도할게요.";
 "Alma on your Mac needs Full Disk Access to read notifications. Turn it on in System Settings → Privacy & Security → Full Disk Access." = "Mac의 Alma가 알림을 읽으려면 전체 디스크 접근 권한이 필요해요. 시스템 설정 → 개인정보 보호 및 보안 → 전체 디스크 접근 권한에서 켜세요.";
@@ -2259,6 +2259,14 @@
 "Accent color (#hex)" = "강조 색상 (#hex)";
 "Role / description" = "역할 / 설명";
 "Role file" = "역할 파일";
+"Search, or paste a GitHub link…" = "검색하거나 GitHub 링크 붙여넣기…";
+"Import %@" = "%@ 가져오기";
+"Update %@" = "%@ 업데이트";
+"Paste a GitHub link to import role files" = "GitHub 링크를 붙여넣어 역할 파일을 가져오세요";
+"GitHub has no public repository or branch at this link" = "이 링크에 해당하는 공개 저장소나 브랜치가 GitHub에 없습니다";
+"Too many role files at once. Link to one of the folders instead." = "역할 파일이 너무 많습니다. 폴더 하나의 링크를 사용하세요.";
+"No role files behind this link" = "이 링크에는 역할 파일이 없습니다";
+"GitHub can’t be reached" = "GitHub에 연결할 수 없습니다";
 "Model override (optional)" = "모델 직접 지정 (선택)";
 "Daily budget USD (empty = inherit)" = "일일 예산 USD (비워 두면 상속)";
 "Group Chat Memberships" = "참여 중인 그룹 채팅";
@@ -2665,6 +2673,8 @@
 "Another workspace needs you" = "다른 워크스페이스에서 확인이 필요합니다";
 "inbox.decide" = "결정 필요";
 "inbox.review" = "읽을 항목";
+"inbox.read" = "읽음";
+"inbox.putBack" = "Inbox로 되돌리기";
 "inbox.previous" = "이전 항목";
 "inbox.next" = "다음 항목";
 "Congrats, you're all done" = "축하해요, 할 일이 없어요";
@@ -2691,3 +2701,21 @@
 "Tapping an Unread Message" = "읽지 않은 메시지를 탭하면";
 "Opens the Chat" = "채팅 열기";
 "Shows It in the Inbox" = "Inbox에서 보기";
+"Daily Inbox Reminder" = "매일 Inbox 알림";
+"Keep in Review" = "리뷰에 남겨 두기";
+"Open Card" = "카드 열기";
+"Open PR #%@" = "PR #%@ 열기";
+"Waits for you to accept it" = "승인을 기다려요";
+"“%@” put away" = "“%@” 정리됨";
+"Send back: what’s still missing?" = "반려: 아직 부족한 점은?";
+"Checks failed" = "검사 실패";
+"Has conflicts" = "충돌 있음";
+"Changes requested" = "변경 요청됨";
+"Waits for review" = "검토 대기";
+"Ready to merge" = "병합 가능";
+
+/* Demo */
+"Try the demo" = "데모 체험하기";
+"Leave the demo" = "데모 종료";
+"Demo" = "데모";
+"Not available in the demo." = "데모에서는 사용할 수 없어요.";

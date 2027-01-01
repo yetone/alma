@@ -135,6 +135,7 @@ private struct FileLinkSheet: View {
             }
         }
         .tint(Theme.accent)
+        .opensPictures()
         .sheet(item: $shared) { ActivitySheet(urls: $0.urls) }
         .task { await load() }
     }

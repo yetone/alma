@@ -1731,6 +1731,14 @@
 "Accent color (#hex)" = "主题色（#hex）";
 "Role / description" = "角色 / 描述";
 "Role file" = "角色文件";
+"Search, or paste a GitHub link…" = "搜索，或粘贴 GitHub 链接…";
+"Import %@" = "导入 %@";
+"Update %@" = "更新 %@";
+"Paste a GitHub link to import role files" = "粘贴 GitHub 链接，导入角色文件";
+"GitHub has no public repository or branch at this link" = "GitHub 上没有这个公开仓库或分支";
+"Too many role files at once. Link to one of the folders instead." = "角色文件太多，请改用其中一个文件夹的链接";
+"No role files behind this link" = "这个链接里没有角色文件";
+"GitHub can’t be reached" = "连不上 GitHub";
 "Model override (optional)" = "指定模型（可选）";
 "Daily budget USD (empty = inherit)" = "每日预算（美元，留空继承默认）";
 "Group Chat Memberships" = "群聊成员关系";

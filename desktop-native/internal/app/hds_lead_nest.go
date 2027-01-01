@@ -146,7 +146,7 @@ func (a *App) hdsRenderAlmaLeadBlock(c *ui.Context, p *theme.Palette, sel hdsSel
 			if w := snap.FindWorkspace(u.Lead.Tab.WorkspaceID); w != nil {
 				space = w.Title()
 			}
-			el := ui.Column(c.Key("row:"+id)).Shrink(0).Padding(0, 0, 0, hdsKidIndent)
+			el := ui.Column(c.Key("row:"+id)).Shrink(0).Padding(0, 0, 0, hdsKidIn())
 			if trackRowAt {
 				if r := el.LayoutBounds(); r.H > 0 {
 					s.rowAt[id] = r.Y

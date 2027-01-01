@@ -20,6 +20,9 @@ type InboxPane struct {
 	Title, Project string
 	Cwd            string
 	Tab, Workspace string
+	// Mesh names its terminal the same on every computer whose hc lists it
+	// (MeshOf), "" while that isn't known.
+	Mesh string
 	// Quota is one that stopped for its limit: every client says so already.
 	Quota bool
 	// Later is when it comes back by itself, 0 for not put off; LaterAsked is
@@ -64,6 +67,9 @@ func (s *Service) InboxPanes() ([]InboxPane, bool) {
 		}
 		x := InboxPane{ID: jsonx.ToString(p.Val("pane_id")), Agent: strVal(p, "agent"), Status: strVal(p, "agent_status"),
 			Tab: strVal(p, "tab_id"), Workspace: strVal(p, "workspace_id"), Cwd: strVal(p, "cwd")}
+		if isCoreID(x.ID) {
+			x.Mesh, _, _ = MeshOf(fromCoreID(x.ID), strVal(p, "machine_id"))
+		}
 		x.Up = up[x.ID]
 		if x.Up == "" {
 			x.Up = strVal(p, "parent_pane_id")
@@ -106,7 +112,7 @@ func (s *Service) InboxMark() string {
 			continue
 		}
 		status, tab, ws := strVal(p, "agent_status"), strVal(p, "tab_id"), strVal(p, "workspace_id")
-		fmt.Fprintf(&b, "%s %s %s %s %s %t %d", jsonx.ToString(p.Val("pane_id")), status, tab, ws, strVal(p, "parent_pane_id"),
+		fmt.Fprintf(&b, "%s %s %s %s %s %s %t %d", jsonx.ToString(p.Val("pane_id")), strVal(p, "machine_id"), status, tab, ws, strVal(p, "parent_pane_id"),
 			p.Val("usage_limit") != nil, later[tab])
 		for _, name := range []string{tabs[tab], strVal(p, "label"), strVal(p, "turn_title")} {
 			fmt.Fprintf(&b, " %q", name)
@@ -117,6 +123,15 @@ func (s *Service) InboxMark() string {
 		b.WriteByte('\n')
 	}
 	return b.String()
+}
+
+// CoreID is the permanent id of this computer's own herdr-core: what the Mesh
+// of a terminal that lives here begins with. "" while unknown.
+func (s *Service) CoreID() string {
+	if s.Runtime == nil || s.Runtime.CoreIds == nil {
+		return ""
+	}
+	return s.Runtime.CoreIds.Of("self") // an address with no machine in it
 }
 
 // Listed is whether the snapshot has the pane, an agent in it or not.

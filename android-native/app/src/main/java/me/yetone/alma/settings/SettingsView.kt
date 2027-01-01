@@ -386,6 +386,7 @@ private fun SettingsRoot(
                         MenuItem(InboxL.opensChat, checked = !inInbox) { app.setUnreadOpens(inbox = false) },
                         MenuItem(InboxL.opensInbox, checked = inInbox) { app.setUnreadOpens(inbox = true) },
                     ))
+                    if (app.pairing?.id in app.inbox.daily) InboxReminderRow(app)
                 }
                 if (app.api != null) Labeled("Features to show", Feature.summary(app.settings.hiddenFeatures), disclosure = true) { push(SettingsPage.FEATURES) }
                 Labeled("Providers", "${app.models.size} models", separator = app.api != null || app.bots.supported, disclosure = true) { push(ProvidersStore.PAGE) }
@@ -818,6 +819,19 @@ internal fun MenuRow(title: String, value: String, items: List<MenuItem>, separa
             width = SettingsGrid.rowMenuW,
         )
     }
+}
+
+/** When the computer says once a day what waits in the inbox: the hours, and
+ *  what was picked on the computer if it is none of them. */
+@Composable
+private fun InboxReminderRow(app: AppModel) {
+    val at = app.settings.inboxReminder
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val clock = remember(context) { android.text.format.DateFormat.getTimeFormat(context) }
+    fun shown(t: String) = me.yetone.alma.inbox.InboxReminder.at(t)?.let(clock::format) ?: t
+    MenuRow(InboxL.daily, if (at.isEmpty()) "Off" else shown(at),
+        listOf(MenuItem("Off", checked = at.isEmpty()) { app.setInboxReminder("") }) +
+            me.yetone.alma.inbox.InboxReminder.times(at).map { t -> MenuItem(shown(t), checked = t == at) { app.setInboxReminder(t) } })
 }
 
 /** Put idle agents to sleep: the computer's setting, once it answered. */

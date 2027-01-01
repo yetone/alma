@@ -1113,6 +1113,10 @@ class BoardStore(private val scope: CoroutineScope, private val memory: KeyValue
     val runDetails = mutableStateMapOf<String, BoardRunDetail>()
     private var listJob: Job? = null
 
+    /** A card to open once its board is on show (from the inbox). */
+    data class Wanted(val board: String, val card: String)
+    var wanted by mutableStateOf<Wanted?>(null)
+
     fun revision(id: String): Int = revisions[id] ?: 0
 
     companion object {

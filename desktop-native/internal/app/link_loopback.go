@@ -16,6 +16,9 @@ import (
 // "" for this one. A pane on a further machine (`hc machine`) is neither's:
 // its localhost can't be reached this way.
 func (a *App) hdcLinkHost() string {
+	if a.ibxShown() { // the open row's words
+		return a.rcRoot().ibx.cur.Host
+	}
 	sel := a.hdcSelection()
 	if sel == nil || !sel.Remote || sel.Machine != "" {
 		return ""

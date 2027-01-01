@@ -46,6 +46,8 @@ don't go on to read Alma's own program files or change other settings.
     you only. The chat is read and answered on the right without leaving
     the inbox; **Open chat** goes to it. Keys: ↑ ↓ move, 1–9 pick an answer,
     Enter sends it, E done, H later, U keep unread, Cmd/Ctrl+Z undo.
+    What was read or answered in the last 7 days is at the end of the list,
+    folded under **Read**; **Put back in Inbox** (U) returns a reply to it.
   - Alma side: **Pinned** (up to three threads, pin one from its menu with
     "Pin to sidebar"), **Favorites**, then chats grouped by project. A
     project shows its recent chats; "Show all · N more" expands it.
@@ -131,6 +133,10 @@ one-shot in-thread subagents via `Task`):
   agent chats: multiple workers collaborate on a shared message board with
   channels, `@name` wake-ups, dynamic `add` / `kill` / `model` switching, and
   stall monitoring, watched live in Alma's Swarm panel.
+- **Inbox** (the sidebar's first tab; `alma inbox`, bundled `inbox` skill) — one
+  list of what waits for the user in every chat: questions and approvals to
+  decide, replies, pull requests and board cards to read. They answer there
+  without opening the chat; the command only reads.
 - **Boards** (`alma board`, bundled `board` skill) — a kanban board (`To do`,
   `In progress`, `Review`, `Done`) where each card runs in its own Herdr chat.
 
@@ -277,7 +283,8 @@ and agents all live on the computer.
   a time; with several paired, switch from the title of the chat list.
 - **Inbox** (the first tab): what waits for the user, from every paired
   computer. A row opens as a card: read it, answer it, and the next one comes
-  up. In the list, swipe left for Later, right for Done. The number on the
+  up. In the list, swipe left for Later, right for Done. **Read**, at the
+  end, has the last 7 days; swipe there to put one back. The number on the
   tab and on the app's icon counts Needs you only; a dot on the tab means
   there is only something to read.
 - **Chat list**: chats grouped by project, like the desktop sidebar. A

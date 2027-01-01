@@ -119,4 +119,50 @@ func TestSortAndCounts(t *testing.T) {
 	if d, r, l := Counts(items); d != 2 || r != 2 || l != 1 {
 		t.Fatal(d, r, l)
 	}
+	// One only looked at stays, below the news and in no number.
+	items = []Item{{Key: "old", Group: Review, At: 9, Seen: true}, {Key: "new", Group: Review, At: 1}}
+	Sort(items)
+	if d, r, l := Counts(items); items[0].Key != "new" || d != 0 || r != 1 || l != 0 {
+		t.Fatal(items[0].Key, d, r, l)
+	}
+}
+
+// What left is there the last first, once for each chat, until its time is up
+// or its chat is gone.
+func TestPasts(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.db")
+	s, db := openStore(t, path)
+	ctx := context.Background()
+	for _, p := range []Past{
+		{Key: "alma:1", Kind: "reply", Preview: "One", At: 10, Left: 100},
+		{Key: "alma:2", Kind: "question", Preview: "Two", At: 20, Left: 300},
+		{Key: "alma:3", Kind: "reply", Preview: "Three", At: 30, Left: 200},
+		{Key: "alma:1", Kind: "failed", Preview: "One again", At: 40, Left: 400},
+	} {
+		must(t, s.SetPast(ctx, p))
+	}
+	keys := func(s *Store) string {
+		t.Helper()
+		ps, err := s.Pasts(ctx)
+		must(t, err)
+		out := ""
+		for _, p := range ps {
+			out += p.Key + " " + p.Kind + " " + p.Preview + "\n"
+		}
+		return out
+	}
+	want := "alma:1 failed One again\nalma:2 question Two\nalma:3 reply Three\n"
+	if got := keys(s); got != want {
+		t.Fatalf("got\n%swant\n%s", got, want)
+	}
+	db.Close()
+	s, _ = openStore(t, path)
+	if got := keys(s); got != want {
+		t.Fatalf("after a restart: got\n%swant\n%s", got, want)
+	}
+	must(t, s.DropPasts(ctx, 300))
+	must(t, s.Forget(ctx, "alma:1", "1"))
+	if got := keys(s); got != "alma:2 question Two\n" {
+		t.Fatalf("got\n%s", got)
+	}
 }

@@ -157,7 +157,7 @@ func (a *App) View(c *ui.Context) {
 	a.bpS().shown = false // bp_view.go sets it while the browser shows
 
 	uiFont, _ := a.uiSSetting("fontFamily").(string)
-	cgDocRootFont(ui.Box(c).Fill().Background(vbMicaFill(p.Background, 0)), uiSFontName(uiFont)).Children(func() { // cg_align.go
+	cgDocRootFont(ui.Box(c).Fill().Background(vbMicaFill(p.Background, 0)), cgRootFont(c, uiFont)).Children(func() { // cg_align.go
 		a.w3Root(c, p) // w3_retro.go: retro sidebar pane + title band
 		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 			a.sbLayer(c, p)

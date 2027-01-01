@@ -253,6 +253,9 @@ func (s *Server) screenLiveSocket(w http.ResponseWriter, r *http.Request) bool {
 	opts.RelockWhenPhoneLeaves = s.relockWhenPhoneLeaves
 	iab := s.Iab
 	opts.IceServers = func(context.Context) ([]any, error) { return iab.IceServers(), nil }
+	if iab != nil {
+		go iab.IceServers() // there by the time the video is asked for
+	}
 	s.ScreenLive.ServeHTTP(w, r, opts, s.revoked(r.Context(), r.Header), phone)
 	return true
 }

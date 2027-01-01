@@ -199,6 +199,7 @@ fun symbol(name: String): ImageVector = when (name) {
     "pin.fill", "pin" -> SymIcons.Pin
     "pin.slash" -> SymIcons.PinOff
     "arrow.triangle.pull" -> SymIcons.GitPullRequest
+    "rectangle.split.3x1" -> SymIcons.RectangleSplit3
     "arrow.triangle.merge" -> SymIcons.GitMerge
     "gauge.with.dots.needle.33percent" -> SymIcons.Gauge
     "pause.fill" -> SymIcons.Pause

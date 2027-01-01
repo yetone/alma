@@ -18,9 +18,10 @@ import (
 // Event is a chat's last turn. State is "working" or "blocked" while a coding
 // agent is in one: kept, so a round that ends while Alma is not running is
 // still told, and a question keeps the time it was asked. "old" is a round that
-// had ended long before the inbox first heard of it.
+// had ended long before the inbox first heard of it, "read" one of an agent in
+// a terminal the user has looked at since: its pull request may still wait.
 type Event struct {
-	Key, State         string // working, blocked, finished, failed, old
+	Key, State         string // working, blocked, finished, failed, read, old
 	At                 int64  // Unix ms
 	MessageID, Preview string
 	// HeldAt and HeldPreview are the reply that was still unread as the next
@@ -47,6 +48,12 @@ func (e Event) Unread() (at int64, preview string) {
 type Mark struct {
 	Read, Kept int64
 	Dismissed  string
+	// Done and Seen are the Sign of the card or the pull request the user is
+	// done with here, or only looked at.
+	Done, Seen string
+	// Put is when the row was put off, Later until when: a chat's own list
+	// keeps the second for it, a card's row has only this.
+	Put, Later int64
 }
 
 // Asked is a question or an approval as it was asked. Expired is one that
@@ -57,7 +64,14 @@ type Asked struct {
 	Expired                     bool
 }
 
-// Store keeps the three.
+// Past is a row that left the inbox: what it was there for, and when the user
+// had read or answered it. Only the last of each chat is kept.
+type Past struct {
+	Key, Kind, Preview string
+	At, Left           int64
+}
+
+// Store keeps them.
 type Store struct {
 	DB func() *sql.DB
 
@@ -83,7 +97,11 @@ var tables = []string{
 		key TEXT PRIMARY KEY,
 		read_at INTEGER NOT NULL DEFAULT 0,
 		kept INTEGER NOT NULL DEFAULT 0,
-		dismissed TEXT NOT NULL DEFAULT ''
+		dismissed TEXT NOT NULL DEFAULT '',
+		done TEXT NOT NULL DEFAULT '',
+		seen TEXT NOT NULL DEFAULT '',
+		later INTEGER NOT NULL DEFAULT 0,
+		put INTEGER NOT NULL DEFAULT 0
 	)`,
 	`CREATE TABLE IF NOT EXISTS attention_asks (
 		request_id TEXT PRIMARY KEY,
@@ -92,6 +110,18 @@ var tables = []string{
 		request TEXT NOT NULL,
 		at INTEGER NOT NULL,
 		expired INTEGER NOT NULL DEFAULT 0
+	)`,
+	`CREATE TABLE IF NOT EXISTS attention_prose (
+		key TEXT PRIMARY KEY,
+		at INTEGER NOT NULL,
+		questions TEXT NOT NULL DEFAULT ''
+	)`,
+	`CREATE TABLE IF NOT EXISTS attention_past (
+		key TEXT PRIMARY KEY,
+		kind TEXT NOT NULL,
+		at INTEGER NOT NULL,
+		preview TEXT NOT NULL DEFAULT '',
+		left_at INTEGER NOT NULL
 	)`,
 	`CREATE TABLE IF NOT EXISTS attention_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
 }
@@ -115,6 +145,10 @@ func (s *Store) db(ctx context.Context) (*sql.DB, error) {
 	// that has them.
 	for _, c := range []string{`held_at INTEGER NOT NULL DEFAULT 0`, `held_preview TEXT NOT NULL DEFAULT ''`} {
 		_, _ = db.ExecContext(ctx, `ALTER TABLE attention_events ADD COLUMN `+c)
+	}
+	for _, c := range []string{`done TEXT NOT NULL DEFAULT ''`, `seen TEXT NOT NULL DEFAULT ''`,
+		`later INTEGER NOT NULL DEFAULT 0`, `put INTEGER NOT NULL DEFAULT 0`} {
+		_, _ = db.ExecContext(ctx, `ALTER TABLE attention_marks ADD COLUMN `+c)
 	}
 	// What was asked before this start waits for nobody. An approval's
 	// command is gone with its turn, so there is nothing left to allow.
@@ -215,7 +249,7 @@ func (s *Store) Marks(ctx context.Context) (map[string]Mark, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.QueryContext(ctx, `SELECT key, read_at, kept, dismissed FROM attention_marks`)
+	rows, err := db.QueryContext(ctx, `SELECT key, read_at, kept, dismissed, done, seen, later, put FROM attention_marks`)
 	if err != nil {
 		return nil, err
 	}
@@ -224,7 +258,7 @@ func (s *Store) Marks(ctx context.Context) (map[string]Mark, error) {
 	for rows.Next() {
 		var k string
 		var m Mark
-		if err := rows.Scan(&k, &m.Read, &m.Kept, &m.Dismissed); err != nil {
+		if err := rows.Scan(&k, &m.Read, &m.Kept, &m.Dismissed, &m.Done, &m.Seen, &m.Later, &m.Put); err != nil {
 			return nil, err
 		}
 		out[k] = m
@@ -241,8 +275,8 @@ func (s *Store) SetMark(ctx context.Context, key string, change func(*Mark)) err
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var m Mark
-	err = db.QueryRowContext(ctx, `SELECT read_at, kept, dismissed FROM attention_marks WHERE key = ?`, key).
-		Scan(&m.Read, &m.Kept, &m.Dismissed)
+	err = db.QueryRowContext(ctx, `SELECT read_at, kept, dismissed, done, seen, later, put FROM attention_marks WHERE key = ?`, key).
+		Scan(&m.Read, &m.Kept, &m.Dismissed, &m.Done, &m.Seen, &m.Later, &m.Put)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
@@ -251,9 +285,10 @@ func (s *Store) SetMark(ctx context.Context, key string, change func(*Mark)) err
 	if m == was {
 		return nil
 	}
-	_, err = db.ExecContext(ctx, `INSERT INTO attention_marks (key, read_at, kept, dismissed) VALUES (?, ?, ?, ?)
-		ON CONFLICT(key) DO UPDATE SET read_at = excluded.read_at, kept = excluded.kept, dismissed = excluded.dismissed`,
-		key, m.Read, m.Kept, m.Dismissed)
+	_, err = db.ExecContext(ctx, `INSERT INTO attention_marks (key, read_at, kept, dismissed, done, seen, later, put) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(key) DO UPDATE SET read_at = excluded.read_at, kept = excluded.kept, dismissed = excluded.dismissed,
+			done = excluded.done, seen = excluded.seen, later = excluded.later, put = excluded.put`,
+		key, m.Read, m.Kept, m.Dismissed, m.Done, m.Seen, m.Later, m.Put)
 	return err
 }
 
@@ -298,9 +333,78 @@ func (s *Store) DropExpired(ctx context.Context, threadID string) error {
 	return s.exec(ctx, `DELETE FROM attention_asks WHERE thread_id = ? AND expired = 1`, threadID)
 }
 
+// Prose is what the reply that came At asks in its own words, as the inbox
+// wrote it down; "" for one that was read and asks nothing.
+type Prose struct {
+	At        int64
+	Questions string
+}
+
+// Proses is each chat's last reply that was read for a question, by its key.
+func (s *Store) Proses(ctx context.Context) (map[string]Prose, error) {
+	db, err := s.db(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, `SELECT key, at, questions FROM attention_prose`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]Prose{}
+	for rows.Next() {
+		var k string
+		var p Prose
+		if err := rows.Scan(&k, &p.At, &p.Questions); err != nil {
+			return nil, err
+		}
+		out[k] = p
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) SetProse(ctx context.Context, key string, at int64, questions string) error {
+	return s.exec(ctx, `INSERT INTO attention_prose (key, at, questions) VALUES (?, ?, ?)
+		ON CONFLICT(key) DO UPDATE SET at = excluded.at, questions = excluded.questions`, key, at, questions)
+}
+
+// Pasts is the rows that left, the last first.
+func (s *Store) Pasts(ctx context.Context) ([]Past, error) {
+	db, err := s.db(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, `SELECT key, kind, at, preview, left_at FROM attention_past ORDER BY left_at DESC, key`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Past
+	for rows.Next() {
+		var p Past
+		if err := rows.Scan(&p.Key, &p.Kind, &p.At, &p.Preview, &p.Left); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) SetPast(ctx context.Context, p Past) error {
+	return s.exec(ctx, `INSERT INTO attention_past (key, kind, at, preview, left_at) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(key) DO UPDATE SET kind = excluded.kind, at = excluded.at, preview = excluded.preview, left_at = excluded.left_at`,
+		p.Key, p.Kind, p.At, p.Preview, p.Left)
+}
+
+// DropPasts forgets the rows that left before then.
+func (s *Store) DropPasts(ctx context.Context, before int64) error {
+	return s.exec(ctx, `DELETE FROM attention_past WHERE left_at < ?`, before)
+}
+
 // Forget drops all that is kept of a chat that is gone.
 func (s *Store) Forget(ctx context.Context, key, threadID string) error {
-	for _, q := range []string{`DELETE FROM attention_events WHERE key = ?`, `DELETE FROM attention_marks WHERE key = ?`} {
+	for _, q := range []string{`DELETE FROM attention_events WHERE key = ?`, `DELETE FROM attention_marks WHERE key = ?`,
+		`DELETE FROM attention_prose WHERE key = ?`, `DELETE FROM attention_past WHERE key = ?`} {
 		if err := s.exec(ctx, q, key); err != nil {
 			return err
 		}

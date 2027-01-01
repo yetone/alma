@@ -7,9 +7,11 @@ package app
 // sunken-well bottom status bar, and classic QQ system-message popups.
 
 import (
+	"cmp"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -124,34 +126,20 @@ func qq2006GlossyTitleBar(c *ui.Context, key string, height float32, title strin
 		bar.DragWindow()
 	}
 	bar.Children(func() {
-		ui.Image(c, qqSprites().buddy).Size(16, 16).Shrink(0)
+		qq2006Icon(c, "qq-penguin", 16)
 		ui.Box(c).Grow(1).MinWidth(0).Children(func() {
 			// Crisp 1px classic QQ title shadow beneath the white label.
 			ui.Box(c).Height(0).Children(func() {
-				ui.Text(c, title).Absolute().Left(1).Top(1).Font(gwmTahoma).FontSize(11.5).FontWeight(700).
+				ui.Text(c, title).Absolute().Left(1).Top(1).Font(theme.FontPixel).FontSize(12).
 					LineHeight(1.2).TextColor(ui.Hex("#0d356b")).SingleLine().Ellipsis("…")
 			})
-			ui.Text(c, title).Font(gwmTahoma).FontSize(11.5).FontWeight(700).LineHeight(1.2).
+			ui.Text(c, title).Font(theme.FontPixel).FontSize(12).LineHeight(1.2).
 				TextColor(colorWhite).SingleLine().Ellipsis("…").FillWidth()
 		})
 		if right != nil {
 			right()
 		}
 	})
-}
-
-// qq2006SidebarTitleBar renders the independent left QQ 2006 Main Buddy
-// Window's own glossy blue title bar (28px, spanning only the left window).
-// Returns true when drawn so callers skip the modern 39px empty drag strip.
-func (a *App) qq2006SidebarTitleBar(c *ui.Context, p *theme.Palette) bool {
-	if !qq2006On() {
-		return false
-	}
-	qq2006GlossyTitleBar(c, "qq2006-sb-title", 28, i18n.T("qq2006.windowTitle", "QQ 2006"), true, true, func() {
-		// Reserve room on the right end for sbChrome's Toggle / Search / New buttons.
-		ui.Box(c).Width(84).Shrink(0)
-	})
-	return true
 }
 
 // qq2006TopStripStyle skins the right-side 30px top metallic tab/utility strip.
@@ -161,8 +149,8 @@ func qq2006TopStripStyle(row ui.Element) {
 	}
 	row.LinearGradient(ui.LinearGradient{
 		Angle: 180,
-		From:  w3Re(ui.Hex("#c6e0fa")),
-		To:    w3Re(ui.Hex("#95bde8")),
+		From:  w3Re(ui.Hex("#b8d4f2")),
+		To:    w3Re(ui.Hex("#8bb6e6")),
 	}).BorderWidth(0, 0, 1, 0).BorderColor(w3Re(qqC.frameDark))
 }
 
@@ -186,42 +174,8 @@ func qq2006TabStyle(row ui.Element) {
 // window's min/max/close controls sit cleanly above the independent right QQ
 // 2006 window without ever overlapping its own glossy title bar.
 func qq2006RightTopFiller(c *ui.Context, key string) {
-	row := ui.Row(c.Key(key)).FillWidth().Height(30).Shrink(0).DragWindow()
+	row := ui.Row(c.Key(key)).FillWidth().Height(qq2006StripH).Shrink(0).DragWindow()
 	qq2006TopStripStyle(row)
-}
-
-// qq2006TopHomeBar renders a classic raised "Alma" tab and Skin quick button
-// in the top metallic strip while on the Home screen.
-func (a *App) qq2006TopHomeBar(c *ui.Context, p *theme.Palette) {
-	if !qq2006On() || a.current != "" || a.qwQuickChat() {
-		return
-	}
-	tab := ui.Row(c.Key("qq-home-tab")).Shrink(0).AlignItems(ui.Center).Gap(5).Margin(0, 0, 0, 6)
-	qq2006TabStyle(tab)
-	tab.Children(func() {
-		ui.Image(c, qqSprites().buddy).Size(14, 14).Shrink(0)
-		ui.Text(c, "Alma").FontSize(11.5).FontWeight(600).LineHeight(1.2).TextColor(w3Re(qqC.frameOuter)).NoWrap()
-	})
-	ui.Spacer(c)
-	// Compact "+ 新聊天" and "换肤" buttons like herdr-qq2006's tab bar.
-	padR := a.titleCornerRight(8)
-	if a.artS().open {
-		padR = 8
-	}
-	ui.Row(c).Shrink(0).Gap(4).Margin(0, padR, 0, 0).AlignItems(ui.Center).Children(func() {
-		skinLabel := i18n.T("qq2006.switchSkin", "Skin")
-		sb := ui.ButtonBase(c.Key("qq-top-skin")).Height(21).Padding(0, 7).Gap(3).
-			AlignItems(ui.Center).Justify(ui.Center).Label(skinLabel).Tooltip(i18n.T("qq2006.toolSkin", "Switch theme"))
-		ink := qq2006ButtonStyle(sb, sb.Hovered(), sb.Pressed())
-		sb.Children(func() {
-			ui.Image(c, qqSprites().skin).Size(12, 12).Shrink(0)
-			ui.Text(c, skinLabel).FontSize(11).LineHeight(1.2).TextColor(ink).NoWrap()
-		})
-		if sb.Clicked() {
-			a.qq2006Sfx("folder", false)
-			a.th.req = true
-		}
-	})
 }
 
 // qq2006WinOpts configures an independent QQ 2006 chat window frame.
@@ -265,11 +219,13 @@ func (a *App) qq2006ChatWindow(c *ui.Context, p *theme.Palette, o qq2006WinOpts,
 	slot := ui.Column(c.Key("qq-win-slot-"+o.key)).Grow(1).MinWidth(0).MinHeight(0).
 		Padding(padT, padR, padB, padL)
 	slot.Children(func() {
+		edge := ui.Hex("#1560bd")
+		if !o.focused {
+			edge = ui.Hex("#5b89bf")
+		}
 		win := ui.Column(c.Key("qq-win-"+o.key)).Grow(1).MinWidth(0).MinHeight(0).FillWidth().
-			Background(qqC.white).
-			Border(1, w3Re(qqC.frameOuter)).ForceRadius(3).Clip().
-			InsetShadow(1, 1, 0, 0, w3Re(qqC.frameHi)).
-			InsetShadow(-1, -1, 0, 0, w3Re(qqC.frameShadow)).
+			Background(w3Re(edge)).
+			Border(1, w3Re(qqC.frameOuter)).ForceRadius(4).Clip().
 			Shadow(1, 2, 5, 0, ui.RGBA(12, 36, 74, 0.26))
 		if shakeX != 0 || shakeY != 0 {
 			win.Translate(shakeX, shakeY)
@@ -284,12 +240,12 @@ func (a *App) qq2006ChatWindow(c *ui.Context, p *theme.Palette, o qq2006WinOpts,
 					}
 					ui.Row(c.Key("qq-win-badge-"+o.key)).Shrink(0).Height(17).Padding(0, 6).
 						AlignItems(ui.Center).ForceRadius(2).Background(bg).Margin(0, 4, 0, 0).Children(func() {
-						ui.Text(c, o.badge).FontSize(10.5).LineHeight(1.2).TextColor(fg).NoWrap().MaxWidth(170).Ellipsis("…")
+						ui.Text(c, o.badge).FontSize(12).LineHeight(1.2).TextColor(fg).NoWrap().MaxWidth(260).Ellipsis("…")
 					})
 				}
-				ui.Row(c.Key("qq-win-ctl-"+o.key)).Shrink(0).AlignItems(ui.Center).Children(func() {
+				ui.Row(c.Key("qq-win-ctl-" + o.key)).Shrink(0).AlignItems(ui.Center).Children(func() {
 					miniBtn := func(which, tip string, fn func()) {
-						b := ui.ButtonBase(c.Key("qq-wc-"+o.key+"-"+which)).Label(tip).Tooltip(tip)
+						b := ui.ButtonBase(c.Key("qq-wc-" + o.key + "-" + which)).Label(tip).Tooltip(tip)
 						qq2006WinButton(c, b, "qq2006", which, b.Hovered(), b.Pressed(), !o.focused || w3Cur.blurred)
 						if b.Clicked() && fn != nil {
 							a.qq2006Sfx("folder", false)
@@ -301,7 +257,8 @@ func (a *App) qq2006ChatWindow(c *ui.Context, p *theme.Palette, o qq2006WinOpts,
 					miniBtn("close", i18n.T("qq2006.winClose", "Close chat window"), o.onClose)
 				})
 			})
-			body()
+			ui.Column(c.Key("qq-win-in-"+o.key)).Grow(1).MinWidth(0).MinHeight(0).Margin(0, 2, 2, 2).
+				Background(qqC.white).Clip().Children(body)
 		})
 	})
 }
@@ -323,13 +280,13 @@ func (a *App) qq2006SideWindow(c *ui.Context, p *theme.Palette, key, title strin
 			Shadow(1, 2, 5, 0, ui.RGBA(12, 36, 74, 0.26))
 		win.Children(func() {
 			qq2006GlossyTitleBar(c, key+"-tb", 25, title, true, false, func() {
-				ui.Row(c.Key(key+"-ctl")).Shrink(0).AlignItems(ui.Center).Children(func() {
+				ui.Row(c.Key(key + "-ctl")).Shrink(0).AlignItems(ui.Center).Children(func() {
 					if onFill != nil {
 						which := "max"
 						if filled {
 							which = "restore"
 						}
-						b := ui.ButtonBase(c.Key(key+"-fill")).Label(a.artFillLabel(filled)).Tooltip(a.artFillLabel(filled))
+						b := ui.ButtonBase(c.Key(key + "-fill")).Label(a.artFillLabel(filled)).Tooltip(a.artFillLabel(filled))
 						qq2006WinButton(c, b, "qq2006", which, b.Hovered(), b.Pressed(), w3Cur.blurred)
 						if b.Clicked() {
 							a.qq2006Sfx("folder", false)
@@ -337,7 +294,7 @@ func (a *App) qq2006SideWindow(c *ui.Context, p *theme.Palette, key, title strin
 						}
 					}
 					if onClose != nil {
-						b := ui.ButtonBase(c.Key(key+"-close")).Label(i18n.T("common.close", "Close")).Tooltip(i18n.T("qq2006.dockMin", "Collapse panel"))
+						b := ui.ButtonBase(c.Key(key + "-close")).Label(i18n.T("common.close", "Close")).Tooltip(i18n.T("qq2006.dockMin", "Collapse panel"))
 						qq2006WinButton(c, b, "qq2006", "close", b.Hovered(), b.Pressed(), w3Cur.blurred)
 						if b.Clicked() {
 							a.qq2006Sfx("folder", false)
@@ -371,15 +328,27 @@ func (a *App) qq2006ThreadWinOpts(ts *threadState, split bool) qq2006WinOpts {
 			}
 		}
 	}
-	if a.generating[id] {
+	alert := false
+	if s := a.msgPend; s != nil {
+		for _, r := range s.approvals {
+			alert = alert || r.ThreadID == id
+		}
+		for _, q := range s.questions {
+			alert = alert || q.ThreadID == id
+		}
+	}
+	switch {
+	case alert:
+		badge = i18n.T("qq2006.badgeWaiting", "Waiting for reply!")
+	case a.generating[id]:
 		badge = i18n.T("qq2006.badgeTyping", "Typing…")
 	}
 	focused := id == a.current
 	return qq2006WinOpts{
-		key:     "t-" + id,
-		seed:    id,
-		title:   title,
-		badge:   badge,
+		key:   "t-" + id,
+		seed:  id,
+		title: title,
+		badge: badge, badgeAlert: alert,
 		focused: focused,
 		split:   split,
 		onMin: func() {
@@ -429,201 +398,6 @@ func (a *App) qq2006ActiveWorkspaceName() string {
 	return ""
 }
 
-// qq2006ProfileCard renders the classic QQ 2006 user profile banner at the top
-// of the sidebar: framed mascot avatar, username + Sun/Moon/Star level icons,
-// clickable Online/Busy presence toggle, active workspace subtitle, and the 5
-// nostalgic mini service buttons.
-func (a *App) qq2006ProfileCard(c *ui.Context, p *theme.Palette) {
-	if !qq2006On() || !a.sidebarShown {
-		return
-	}
-	st := a.qq2006St()
-	muted := a.qq2006SoundsMuted()
-	wsName := a.qq2006ActiveWorkspaceName()
-	sub := i18n.T("qq2006.tagline", "Ready to code today?")
-	if wsName != "" {
-		sub = i18n.T("qq2006.groupPrefix", "Group: {{name}}", "name", wsName)
-	}
-
-	card := ui.Row(c.Key("qq2006-profile")).Shrink(0).Padding(6, 7, 5, 7).Gap(7).AlignItems(ui.Center).
-		LinearGradient(ui.LinearGradient{Angle: 180, From: w3Re(ui.Hex("#eaf4ff")), To: w3Re(ui.Hex("#c4dcf5"))}).
-		BorderWidth(0, 0, 1, 0).BorderColor(w3Re(qqC.drawerBorder))
-	card.Children(func() {
-		// Framed 34×34 avatar.
-		ui.Box(c.Key("qq-av-frame")).Size(36, 36).Shrink(0).Padding(1).Background(qqC.white).
-			Border(1, w3Re(qqC.frameDark)).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-			ui.Image(c, theme.AlmaIcon()).Size(32, 32)
-		})
-
-		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			// Row 1: nickname + Sun/Moon/Star + clickable Online/Busy badge.
-			ui.Row(c).MinWidth(0).Gap(3).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, qq2006UserNick()).FontSize(11.5).FontWeight(700).LineHeight(1.25).
-					TextColor(w3Re(qqC.text)).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-				sp := qqSprites()
-				ui.Image(c, sp.sun).Size(11, 11).Shrink(0)
-				ui.Image(c, sp.moon).Size(11, 11).Shrink(0)
-				ui.Image(c, sp.star).Size(11, 11).Shrink(0)
-				ui.Spacer(c)
-
-				statusLabel := i18n.T("qq2006.online", "Online")
-				statusTip := i18n.T("qq2006.onlineTip", "Switch to Busy (mute QQ 2006 sounds)")
-				if st.busy {
-					statusLabel = i18n.T("qq2006.busy", "Busy")
-					statusTip = i18n.T("qq2006.busyTip", "Switch to Online (enable QQ 2006 sounds)")
-				}
-				pb := ui.ButtonBase(c.Key("qq-presence")).Height(16).Padding(0, 4).Gap(3).AlignItems(ui.Center).
-					ForceRadius(2).Label(statusLabel).Tooltip(statusTip)
-				if pb.Hovered() {
-					pb.Background(w3Re(ui.Hex("#b7d6f5")))
-				}
-				pb.Children(func() {
-					if muted {
-						ui.Image(c, sp.soundOff).Size(11, 11).Shrink(0)
-					} else {
-						ui.Box(c).Size(7, 7).ForceRadius(3.5).Background(ui.Hex("#38d463")).Border(1, qqC.white).Shrink(0)
-					}
-					ui.Text(c, statusLabel).FontSize(10).LineHeight(1.2).TextColor(w3Re(qqC.sub)).NoWrap()
-				})
-				if pb.Clicked() {
-					st.busy = !st.busy
-					if !st.busy {
-						a.qq2006Sfx("folder", false)
-					}
-				}
-			})
-
-			// Row 2: active workspace / nostalgic tagline.
-			ui.Text(c, sub).FontSize(10.5).LineHeight(1.25).TextColor(w3Re(qqC.sub)).
-				SingleLine().Ellipsis("…").FillWidth()
-
-			// Row 3: 5 nostalgic mini service buttons.
-			ui.Row(c).Gap(2).AlignItems(ui.Center).Children(func() {
-				sp := qqSprites()
-				svc := func(key string, bmp *ui.Bitmap, tip string, onClick func()) {
-					b := ui.ButtonBase(c.Key(key)).Size(19, 18).ForceRadius(2).
-						AlignItems(ui.Center).Justify(ui.Center).Label(tip).Tooltip(tip)
-					if b.Hovered() {
-						b.Background(w3Re(ui.Hex("#b7d6f5"))).Border(1, w3Re(qqC.drawerBorder))
-					}
-					b.Children(func() { ui.Image(c, bmp).Size(14, 14) })
-					if b.Clicked() {
-						onClick()
-					}
-				}
-				svc("qq-svc-zone", sp.svcZone, i18n.T("qq2006.svcZone", "Space"), func() {
-					a.qq2006Sfx("folder", false)
-					a.showSuccess(i18n.T("qq2006.svcZone", "Space"),
-						i18n.T("qq2006.svcZoneMsg", "Space popularity +1 today — welcome back to Alma!"))
-				})
-				svc("qq-svc-mail", sp.svcMail, i18n.T("qq2006.svcMail", "Inbox"), func() {
-					a.qq2006Sfx("msg", false)
-					if a.qq2006JumpUnread() {
-						return
-					}
-					a.showToast(i18n.T("qq2006.svcMailEmpty", "Inbox is clear — no unread threads waiting"))
-				})
-				svc("qq-svc-pet", sp.svcPet, i18n.T("qq2006.svcPet", "Pet"), func() {
-					a.qq2006Sfx("knock", true)
-					a.showSuccess(i18n.T("qq2006.svcPet", "Pet"),
-						i18n.T("qq2006.svcPetMsg", "All clear! Your pixel buddy is watching your agents."))
-				})
-				svc("qq-svc-music", sp.svcMusic, i18n.T("qq2006.svcMusic", "Audition classic chime"), func() {
-					a.qq2006Sfx("msg", true)
-				})
-				svc("qq-svc-game", sp.svcGame, i18n.T("qq2006.svcGame", "Minesweeper"), func() {
-					a.qq2006Sfx("folder", false)
-					a.palRun("open-minesweeper", i18n.T("minesweeper.title", "Minesweeper"))
-				})
-			})
-		})
-	})
-}
-
-// qq2006JumpUnread jumps to the first unread Alma thread if any.
-func (a *App) qq2006JumpUnread() bool {
-	for i := range a.threads {
-		id := a.threads[i].ID
-		if id != a.current && a.threadUnread(id) {
-			a.navigate(id)
-			return true
-		}
-	}
-	return false
-}
-
-// qq2006MoreButton renders the iconic green glossy "菜单" button in the sidebar
-// footer under QQ 2006. Returns (element, true) when rendered.
-func (a *App) qq2006MoreButton(c *ui.Context, p *theme.Palette) (ui.Element, bool) {
-	if !qq2006On() {
-		return ui.Element{}, false
-	}
-	m := &a.menus
-	label := i18n.T("qq2006.menu", "Menu")
-	b := ui.ButtonBase(c.Key("qq-menu-btn")).Height(23).Padding(0, 8, 0, 6).Gap(4).ForceRadius(3).
-		AlignItems(ui.Center).Justify(ui.Center).Label(label).Tooltip(label)
-	hovered := b.Hovered()
-	down := b.Pressed() || m.open
-	var top, mid, bot, border ui.Color
-	switch {
-	case down:
-		top, mid, bot, border = ui.Hex("#257314"), ui.Hex("#36941f"), ui.Hex("#5ec443"), ui.Hex("#184f0c")
-	case hovered:
-		top, mid, bot, border = ui.Hex("#a6f078"), ui.Hex("#4cc22f"), ui.Hex("#2c8a18"), ui.Hex("#1d5e0e")
-	default:
-		top, mid, bot, border = ui.Hex("#8de05a"), ui.Hex("#3ea324"), ui.Hex("#267814"), ui.Hex("#1d5e0e")
-	}
-	b.Border(1, border).LinearGradient(ui.LinearGradient{
-		Angle: 180,
-		Stops: []ui.GradientStop{
-			{Color: top, At: 0},
-			{Color: mid, At: 0.48},
-			{Color: bot, At: 1},
-		},
-	})
-	if down {
-		b.InsetShadow(1, 1, 0, 0, ui.RGBA(0, 0, 0, 0.25))
-	} else {
-		b.InsetShadow(0, 1, 0, 0, ui.RGBA(255, 255, 255, 0.55))
-	}
-	switch {
-	case hovered && !m.btnHover:
-		a.pmOpen()
-	case !hovered && m.btnHover:
-		a.pmScheduleClose(c)
-	}
-	m.btnHover = hovered
-	if b.Clicked() {
-		a.qq2006Sfx("folder", false)
-		a.pmOpen()
-	}
-	b.Children(func() {
-		ui.Image(c, qqSprites().menuOrb).Size(13, 13).Shrink(0)
-		ui.Text(c, label).FontSize(11.5).FontWeight(700).LineHeight(1.2).TextColor(colorWhite).NoWrap()
-	})
-	return b, true
-}
-
-// qq2006FooterExtras renders the classic "查找" button and sound-mute toggle
-// alongside the green Menu button in the sidebar footer.
-func (a *App) qq2006FooterExtras(c *ui.Context, p *theme.Palette) {
-	if !qq2006On() {
-		return
-	}
-	findLabel := i18n.T("qq2006.find", "Find")
-	fb := ui.ButtonBase(c.Key("qq-find-btn")).Height(23).Padding(0, 6).Gap(3).Margin(0, 0, 0, 4).
-		AlignItems(ui.Center).Justify(ui.Center).Label(findLabel).Tooltip(i18n.T("qq2006.findTip", "Find threads and commands"))
-	ink := qq2006ButtonStyle(fb, fb.Hovered(), fb.Pressed())
-	fb.Children(func() {
-		ui.Image(c, qqSprites().search).Size(13, 13).Shrink(0)
-		ui.Text(c, findLabel).FontSize(11).LineHeight(1.2).TextColor(ink).NoWrap()
-	})
-	if fb.Clicked() {
-		a.qq2006Sfx("folder", false)
-		a.openPalette()
-	}
-}
-
 // qq2006FooterSkin applies the QQ 2006 bottom control strip gradient and border.
 func qq2006FooterSkin(row ui.Element) {
 	if !qq2006On() {
@@ -648,112 +422,238 @@ func qq2006DrawerStyle(h ui.Element, alert bool) {
 		BorderWidth(1, 0, 1, 0).BorderColor(edge)
 }
 
-// qq2006ChatBanner renders the classic QQ 2006 cream-yellow security/status
-// strip right beneath the chat title bar, plus 3 compact mini-toolbar buttons
-// (classic chime, local window nudge shake, quick skin switcher).
-func (a *App) qq2006ChatBanner(c *ui.Context, p *theme.Palette, seed, lead, detail string, waiting bool) {
+// qq2006Band is what the band under a chat window's title shows.
+type qq2006Band struct {
+	seed       string
+	agent      string // "" for Alma's own chats: the penguin
+	dir, title string
+	dirKey     string // the folder in full, what the friend's job goes by
+	branch     string
+	lead       string // in the folder's place, with none
+	waiting    bool
+	modes      func()            // the Chat / Terminal switch
+	split      func(side string) // nil: no other chat to open beside this one
+	more       bool              // the modern header has something for "…"
+}
+
+// qq2006ChatBanner is the band under the chat window's title: the friend's
+// framed picture, the cream notice with the folder and a safety tip, and
+// the little toolbar.
+func (a *App) qq2006ChatBanner(c *ui.Context, p *theme.Palette, o qq2006Band) {
 	if !qq2006On() || a.qwQuickChat() {
 		return
 	}
 	st := a.qq2006St()
-	if detail == "" {
-		detail = i18n.T("qq2006.safetyPrefix", "QQ Safety Tip: {{tip}}", "tip", qq2006SafetyTip(seed))
+	detail := i18n.T("qq2006.safetyPrefix", "QQ Safety Tip: {{tip}}", "tip", qq2006SafetyTip(o.seed))
+	lead := o.lead
+	if o.dir != "" {
+		lead = i18n.T("qq2006.folderPrefix", "Folder: {{path}}", "path", o.dir)
+		if o.branch != "" {
+			lead += " [" + o.branch + "]"
+		}
 	}
 	if lead == "" {
 		lead = i18n.T("qq2006.chattingWith", "Chatting with Alma")
 	}
 
-	strip := ui.Row(c.Key("qq2006-chat-strip")).Height(40).Shrink(0).Padding(3, 8).Gap(6).AlignItems(ui.Center).
+	strip := ui.Row(c.Key("qq2006-chat-strip")).Height(43).Shrink(0).Padding(3, 6).Gap(6).AlignItems(ui.Center).
 		Background(w3Re(qqC.frameFace)).BorderWidth(0, 0, 1, 0).BorderColor(w3Re(qqC.frameShadow))
 	strip.Children(func() {
-		// Small framed avatar with status dot.
-		dotCol := qqC.online
-		if waiting {
-			dotCol = qqC.busy
+		if o.agent == "" {
+			ui.Box(c.Key("qq-ch-av")).Size(34, 34).Shrink(0).Background(qqC.white).
+				Border(1, w3Re(qqC.frameDark)).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				qq2006Pic(c, qq2006Art().penguin, 30)
+			})
+		} else {
+			qq2006Face(c, "qq-ch-av", a.qq2006BuddyOf(o.seed, o.dirKey, o.title), o.agent, 34, ui.Color{}, 1)
 		}
-		ui.Box(c.Key("qq-ch-av")).Size(30, 30).Shrink(0).Padding(1).Background(qqC.white).
-			Border(1, w3Re(qqC.frameMid)).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-			ui.Image(c, theme.AlmaIcon()).Size(26, 26)
-			ui.Box(c).Absolute().Right(-1).Bottom(-1).Size(7, 7).ForceRadius(3.5).
-				Background(dotCol).Border(1, qqC.white).PassThrough()
-		})
-
-		// Cream-yellow QQ notice card.
 		nbg, nedge, lfg := qqC.noticeBg, qqC.noticeBorder, w3Re(qqC.text)
-		if waiting {
+		if o.waiting {
 			nbg, nedge, lfg = ui.Hex("#fff3cc"), qqC.flashBorder, qqC.flashText
 		}
-		notice := ui.Column(c.Key("qq-ch-notice")).Grow(1).MinWidth(0).Height(32).Padding(2, 7).
+		notice := ui.Column(c.Key("qq-ch-notice")).Grow(1).MinWidth(0).Height(36).Padding(0, 7).
 			Justify(ui.Center).Background(nbg).Border(1, nedge).ForceRadius(2).Tooltip(lead + "\n" + detail)
 		notice.Children(func() {
 			ui.Row(c).MinWidth(0).Gap(4).AlignItems(ui.Center).Children(func() {
 				ui.Image(c, qqSprites().shield).Size(12, 12).Shrink(0)
-				ui.Text(c, lead).FontSize(11).FontWeight(600).LineHeight(1.2).TextColor(lfg).
+				ui.Text(c, lead).FontSize(12).LineHeight(1.3).TextColor(lfg).
 					SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 			})
-			ui.Text(c, detail).FontSize(10.5).LineHeight(1.2).TextColor(qqC.noticeText).
+			ui.Text(c, detail).FontSize(12).LineHeight(1.3).TextColor(qqC.noticeText).
 				SingleLine().Ellipsis("…").FillWidth()
 		})
-
-		// Mini-toolbar: sound preview, window nudge, quick theme picker.
-		sp := qqSprites()
-		tool := func(key string, bmp *ui.Bitmap, tip string, onClick func()) {
-			b := ui.ButtonBase(c.Key(key)).Size(22, 22).ForceRadius(2).
+		if o.modes != nil {
+			o.modes()
+		}
+		art := qq2006Art().tools
+		tool := func(key, pic, tip string) bool {
+			b := ui.ButtonBase(c.Key(key)).Size(22, 22).ForceRadius(2).Shrink(0).
 				AlignItems(ui.Center).Justify(ui.Center).Label(tip).Tooltip(tip)
 			if b.Hovered() {
 				b.Background(w3Re(ui.Hex("#e2f0ff"))).Border(1, w3Re(qqC.drawerBorder))
 			}
-			b.Children(func() { ui.Image(c, bmp).Size(14, 14) })
-			if b.Clicked() {
-				onClick()
-			}
+			b.Children(func() { qq2006Pic(c, art[pic], 16) })
+			return b.Clicked()
 		}
-		ui.Row(c).Shrink(0).Gap(2).AlignItems(ui.Center).Children(func() {
-			tool("qq-tb-face", sp.face, i18n.T("qq2006.toolSound", "Audition classic message chime"), func() {
+		ui.Row(c.Key("qq-tools")).Shrink(0).Gap(2).AlignItems(ui.Center).Children(func() {
+			if tool("qq-tb-face", "face", i18n.T("qq2006.toolSound", "Audition classic message chime")) {
 				a.qq2006Sfx("msg", true)
-			})
-			tool("qq-tb-nudge", sp.nudge, i18n.T("qq2006.toolNudge", "Nudge window"), func() {
-				st.nudgeSeed = seed
-				st.nudgeUntil = c.Now().Add(520 * time.Millisecond).UnixMilli()
-				a.qq2006Sfx("nudge", true)
-				c.AnimationFrame()
-			})
-			tool("qq-tb-skin", sp.skin, i18n.T("qq2006.toolSkin", "Switch theme"), func() {
+			}
+			if tool("qq-tb-nudge", "nudge", i18n.T("qq2006.toolNudge", "Nudge window")) {
+				a.qq2006Nudge(c, o.seed)
+			}
+			if tool("qq-tb-share", "share", i18n.T("qq2006.toolFiles", "Shared files")) {
 				a.qq2006Sfx("folder", false)
-				a.th.req = true
+				a.qq2006Dock(artTabFiles)
+			}
+			if tool("qq-tb-changes", "changes", i18n.T("qq2006.toolChanges", "Changes")) {
+				a.qq2006Sfx("folder", false)
+				a.qq2006Dock(artTabDiff)
+			}
+			if o.split != nil {
+				if tool("qq-tb-splitr", "splitr", i18n.T("qq2006.toolSplitR", "Another chat beside this one")) {
+					a.qq2006Sfx("folder", false)
+					o.split("right")
+				}
+				if tool("qq-tb-splitd", "splitd", i18n.T("qq2006.toolSplitD", "Another chat below this one")) {
+					a.qq2006Sfx("folder", false)
+					o.split("bottom")
+				}
+			}
+			if !o.more {
+				return
+			}
+			tip := i18n.T("qq2006.toolMore", "More tools")
+			b := ui.ButtonBase(c.Key("qq-tb-more")).Size(18, 22).ForceRadius(2).Shrink(0).
+				AlignItems(ui.Center).Justify(ui.Center).Label(tip).Tooltip(tip)
+			switch {
+			case st.toolbar:
+				b.Background(w3Re(qqC.white)).Border(1, w3Re(qqC.frameMid))
+			case b.Hovered():
+				b.Background(w3Re(ui.Hex("#e2f0ff"))).Border(1, w3Re(qqC.drawerBorder))
+			}
+			b.Children(func() {
+				ico := luChevronDown
+				if st.toolbar {
+					ico = luChevronUp
+				}
+				ui.Icon(c, ico).Size(12, 12).TextColor(w3Re(qqC.sub))
 			})
+			if b.Clicked() {
+				a.qq2006Sfx("folder", false)
+				st.toolbar = !st.toolbar
+			}
 		})
 	})
 }
 
-// qq2006ThreadBannerLead builds the lead/detail strings for an active Alma thread.
-func (a *App) qq2006ThreadBannerLead(ts *threadState) (lead, detail string, waiting bool) {
-	if ts == nil {
-		return "", "", false
+// qq2006Nudge shakes the chat's window, with its own sound, muted or not:
+// that is what a nudge is for.
+func (a *App) qq2006Nudge(c *ui.Context, seed string) {
+	st := a.qq2006St()
+	st.nudgeSeed = seed
+	st.nudgeUntil = c.Now().Add(720 * time.Millisecond).UnixMilli()
+	a.qq2006Sfx("security", true)
+	c.AnimationFrame()
+}
+
+// qq2006Dock opens the side panel on tab, or closes it when it shows it.
+func (a *App) qq2006Dock(tab string) {
+	s := a.artS()
+	if s.open && s.tab == tab {
+		a.artSetOpen(false)
+		return
 	}
-	t := a.threadByID(ts.id)
-	title := ""
-	wsPath := ""
-	if t != nil {
-		title = strings.TrimSpace(t.Title)
-		if ws := a.threadProjectWS(ts.id); ws != nil {
-			wsPath = ws.Name
-			if ws.Path != "" {
-				wsPath = qq2006ShortPath(ws.Path)
+	a.artUnfoldOnFiles(s, tab)
+	a.artSetTab(tab)
+	a.artSetOpen(true)
+}
+
+// qq2006SplitWith opens the next tab's chat beside or below the one in
+// front; nil when there is none that fits.
+func (a *App) qq2006SplitWith() func(side string) {
+	tabs := a.qq2006TabList()
+	i := slices.IndexFunc(tabs, func(t qq2006Tab) bool { return t.on })
+	if i < 0 || len(tabs) < 2 {
+		return nil
+	}
+	return func(side string) {
+		r := a.rcRoot()
+		for k := 1; k < len(tabs); k++ {
+			t := tabs[(i+k)%len(tabs)]
+			if rest, ok := strings.CutPrefix(t.key, "hd-"); ok {
+				host := strings.TrimSuffix(rest, ":"+t.seed)
+				if !r.hdcSplitShown(host, t.seed) && r.hdcSplitCanOpen(host, t.seed, side) {
+					r.hdcOpenSplit(host, t.seed, side)
+					return
+				}
+			} else if !t.home && a.cvSplitCanOpen(t.seed, side) {
+				a.cvOpenSplit(t.seed, side)
+				return
 			}
 		}
 	}
-	if a.generating[ts.id] {
-		lead = i18n.T("qq2006.typing", "Typing…")
-		if title != "" {
-			lead = title + " · " + lead
-		}
-	} else if wsPath != "" {
-		lead = i18n.T("qq2006.folderPrefix", "Folder: {{path}}", "path", wsPath)
-	} else if title != "" {
-		lead = title
+}
+
+// qq2006ThreadBand is an Alma chat's band.
+func (a *App) qq2006ThreadBand(c *ui.Context, p *theme.Palette, ts *threadState) qq2006Band {
+	o := qq2006Band{more: true}
+	if ts == nil {
+		return o
 	}
-	return lead, "", false
+	o.seed = ts.id
+	if t := a.threadByID(ts.id); t != nil {
+		o.title = strings.TrimSpace(t.Title)
+		o.lead = o.title
+	}
+	if ws := a.threadProjectWS(ts.id); ws != nil {
+		if o.dir = ws.Name; ws.Path != "" {
+			o.dir = qq2006ShortPath(ws.Path)
+		}
+	}
+	if s := a.msgPend; s != nil {
+		for _, r := range s.approvals {
+			o.waiting = o.waiting || r.ThreadID == ts.id
+		}
+		for _, q := range s.questions {
+			o.waiting = o.waiting || q.ThreadID == ts.id
+		}
+	}
+	if ts.id == a.current {
+		o.split = a.qq2006SplitWith()
+		if a.tdPersonal() {
+			o.modes = func() { a.tdSwitch(c, p) }
+		}
+	} else {
+		o.more = false
+	}
+	return o
+}
+
+// qq2006ThreadTools is the modern strip (meta and tools), under the band
+// while "…" is on.
+func (a *App) qq2006ThreadTools(c *ui.Context, p *theme.Palette, ts *threadState) {
+	if !qq2006On() || !a.qq2006St().toolbar || ts == nil || ts.id != a.current {
+		return
+	}
+	ui.Row(c.Key("qq-tools-row")).Height(30).Shrink(0).Padding(2, 6).AlignItems(ui.Center).
+		Background(w3Re(ui.Hex("#eaf4ff"))).BorderWidth(0, 0, 1, 0).BorderColor(w3Re(qqC.frameShadow)).Children(func() {
+		a.tbStrip(c, p, false)
+	})
+}
+
+// qq2006FarPath shortens another computer's folder: its home is not known
+// here, only what homes look like.
+func qq2006FarPath(p string) string {
+	for _, root := range []string{"/Users/", "/home/"} {
+		if rest, ok := strings.CutPrefix(p, root); ok {
+			if _, in, ok := strings.Cut(rest, "/"); ok {
+				return "~/" + in
+			}
+			return "~"
+		}
+	}
+	return p
 }
 
 func qq2006ShortPath(p string) string {
@@ -766,107 +666,73 @@ func qq2006ShortPath(p string) string {
 	return p
 }
 
-// qq2006StatusBar renders the classic QQ 2006 bottom status bar across the
-// main pane with 3 sunken bevel wells: status counter, active workspace, and
-// sound mute + HH:MM clock.
+// qq2006StatusBar is the window's foot: who waits or is typing, the group
+// and folder in front, and the speaker with the clock.
 func (a *App) qq2006StatusBar(c *ui.Context, p *theme.Palette) {
 	if !qq2006On() || a.qwQuickChat() {
 		return
 	}
 	now := c.Now()
-	// Refresh on the minute for the clock.
-	c.After(qq2006ClockDelay(now))
-
-	genCount := 0
-	for _, on := range a.generating {
-		if on {
-			genCount++
-		}
-	}
-	unreadCount := 0
-	for i := range a.threads {
-		if a.threadUnread(a.threads[i].ID) {
-			unreadCount++
-		}
-	}
-
-	st := a.qq2006St()
+	c.After(qq2006ClockDelay(now)) // on the minute, for the clock
+	t := a.qq2006Count()
 	muted := a.qq2006SoundsMuted()
-	wsName := a.qq2006ActiveWorkspaceName()
-	clockStr := now.Format("15:04")
+	group, dir := a.qq2006Place()
 
-	bar := ui.Row(c.Key("qq2006-statusbar")).Height(24).Shrink(0).Padding(2, 4).Gap(4).AlignItems(ui.Center).
+	bar := ui.Row(c.Key("qq2006-statusbar")).Height(26).Shrink(0).Padding(0, 4).Gap(4).AlignItems(ui.Center).
 		LinearGradient(ui.LinearGradient{Angle: 180, From: w3Re(ui.Hex("#dcebfa")), To: w3Re(ui.Hex("#bad4f0"))}).
 		BorderWidth(1, 0, 0, 0).BorderColor(w3Re(qqC.frameDark))
-
-	well := func(key string, grow bool, fn func()) {
-		w := qq2006BevelWell(ui.Row(c.Key(key)).Height(19).Padding(0, 6).Gap(4).AlignItems(ui.Center), w3Re(qqC.frameLight))
-		if grow {
-			w.Grow(1).MinWidth(0)
-		} else {
-			w.Shrink(0)
-		}
+	well := func(key string, fn func()) ui.Element {
+		w := qq2006BevelWell(ui.Row(c.Key(key)).Height(20).Padding(0, 6).Gap(4).AlignItems(ui.Center), w3Re(qqC.frameLight))
 		w.Children(fn)
+		return w
 	}
-
 	bar.Children(func() {
-		// Left well: unread/working counter.
-		sp := qqSprites()
-		well("qq-st-alert", false, func() {
-			bmp := sp.buddy
-			fg := w3Re(qqC.text)
+		well("qq-st-alert", func() {
+			fg := w3Re(qqC.sub)
 			txt := i18n.T("qq2006.statusOnline", "Online · All caught up")
 			switch {
-			case unreadCount > 0:
-				bmp = sp.horn
+			case t.waiting > 0:
 				fg = qqC.busy
-				txt = i18n.T("qq2006.statusUnread", "{{count}} unread", "count", strconv.Itoa(unreadCount))
-			case genCount > 0:
+				txt = i18n.T("qq2006.statusWaiting", "{{count}} waiting for your reply!", "count", strconv.Itoa(t.waiting))
+			case t.typing > 0:
 				fg = qqC.online
-				txt = i18n.T("qq2006.statusTyping", "{{count}} typing…", "count", strconv.Itoa(genCount))
+				txt = i18n.T("qq2006.statusTyping", "{{count}} typing…", "count", strconv.Itoa(t.typing))
+			case t.unread > 0:
+				fg = qqC.done
+				txt = i18n.T("qq2006.statusUnread", "{{count}} unread", "count", strconv.Itoa(t.unread))
 			}
 			b := ui.ButtonBase(c.Key("qq-st-alert-btn")).Gap(4).AlignItems(ui.Center).Label(txt)
 			b.Children(func() {
-				ui.Image(c, bmp).Size(14, 14).Shrink(0)
-				ui.Text(c, txt).FontSize(10.5).LineHeight(1.2).TextColor(fg).NoWrap()
+				qq2006Icon(c, "qq-penguin", 16)
+				ui.Text(c, txt).FontSize(12).LineHeight(1.2).TextColor(fg).NoWrap()
 			})
-			if b.Clicked() {
-				if !a.qq2006JumpUnread() {
-					a.qq2006Sfx("folder", false)
-				} else {
-					a.qq2006Sfx("msg", false)
-				}
+			if b.Clicked() && !a.qq2006Jump(t) {
+				a.qq2006Sfx("folder", false)
 			}
-		})
-
-		// Middle flex well: active workspace / branding.
-		well("qq-st-mid", true, func() {
+		}).Shrink(0)
+		well("qq-st-mid", func() {
 			mid := i18n.T("qq2006.statusWelcome", "QQ 2006 for Alma")
-			if wsName != "" {
-				mid = i18n.T("qq2006.groupPrefix", "Group: {{name}}", "name", wsName)
+			switch {
+			case group != "" && dir != "":
+				mid = i18n.T("qq2006.statusPlace", "Group: {{name}} · Folder: {{path}}", "name", group, "path", dir)
+			case group != "":
+				mid = i18n.T("qq2006.statusGroup", "Group: {{name}}", "name", group)
 			}
-			ui.Text(c, mid).FontSize(10.5).LineHeight(1.2).TextColor(w3Re(qqC.sub)).
+			ui.Text(c, mid).FontSize(12).LineHeight(1.2).TextColor(w3Re(qqC.sub)).
 				SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-		})
-
-		// Right well: sound mute button + clock.
-		well("qq-st-right", false, func() {
-			tip := i18n.T("qq2006.muteTip", "Mute QQ 2006 sounds")
-			sndBmp := sp.soundOn
+		}).Grow(1).MinWidth(0)
+		well("qq-st-right", func() {
+			icon, tip := "sound-on", i18n.T("qq2006.muteTip", "Mute QQ 2006 sounds")
 			if muted {
-				tip = i18n.T("qq2006.unmuteTip", "Unmute QQ 2006 sounds")
-				sndBmp = sp.soundOff
+				icon, tip = "sound-off", i18n.T("qq2006.unmuteTip", "Unmute QQ 2006 sounds")
 			}
-			sb := ui.ButtonBase(c.Key("qq-st-snd")).Size(15, 15).AlignItems(ui.Center).Justify(ui.Center).Label(tip).Tooltip(tip)
-			sb.Children(func() { ui.Image(c, sndBmp).Size(13, 13) })
+			sb := ui.ButtonBase(c.Key("qq-st-snd")).Size(16, 16).AlignItems(ui.Center).Justify(ui.Center).Label(tip).Tooltip(tip)
+			sb.Children(func() { qq2006Icon(c, icon, 14) })
 			if sb.Clicked() {
-				st.busy = !st.busy
-				if !st.busy {
-					a.qq2006Sfx("folder", false)
-				}
+				a.qq2006SetMuted(!muted, true)
 			}
-			ui.Text(c, clockStr).FontSize(10.5).LineHeight(1.2).FontFeatures("tnum").TextColor(w3Re(qqC.text)).NoWrap()
-		})
+			ui.Text(c, now.Format("15:04")).FontSize(12).LineHeight(1.2).TextColor(w3Re(qqC.text)).NoWrap()
+		}).Shrink(0)
 	})
 }
 
@@ -995,18 +861,45 @@ func (a *App) tcQQ2006Row(c *ui.Context, p *theme.Palette) {
 				a.qq2006Sfx("msg", true)
 			}
 		}
+		if !on {
+			return
+		}
 		sRow(c, p, T("settings.themeConfig.qq2006Audition", "Classic chime"), "", func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				if sButton(c.Key("qq-aud-msg"), p, btnOutline, T("qq2006.sfxMsg", "Beep"), false).Clicked() {
-					a.qq2006Sfx("msg", true)
-				}
-				if sButton(c.Key("qq-aud-knock"), p, btnOutline, T("qq2006.sfxKnock", "Knock"), false).Clicked() {
-					a.qq2006Sfx("knock", true)
-				}
-				if sButton(c.Key("qq-aud-cough"), p, btnOutline, T("qq2006.sfxCough", "Alert"), false).Clicked() {
-					a.qq2006Sfx("cough", true)
+			ui.Row(c).Gap(6).Wrap().Justify(ui.End).AlignItems(ui.Center).Children(func() {
+				for _, s := range qq2006Auditions() {
+					if sButton(c.Key("qq-aud-"+s.value), p, btnOutline, s.label, false).Clicked() {
+						a.qq2006Sfx(s.value, true)
+					}
 				}
 			})
 		})
 	})
+	if a.sw.get("themeConfig.qq2006Sounds") == false {
+		return
+	}
+	sAdvanced(c.Key("qq2006-adv"), p, "qq2006", nil, func() {
+		sRow(c, p, T("qq2006.preset", "When agents finish"), "", func() {
+			if v, ok := sSegmented(c, p, "qq2006-preset", a.qq2006Preset(), []selOpt{
+				{value: "classic", label: T("qq2006.presetClassic", "Beep")},
+				{value: "knock", label: T("qq2006.presetKnock", "Knock")},
+				{value: "quiet", label: T("qq2006.presetQuiet", "Silent")},
+			}); ok {
+				a.tcSet("qq2006Preset", v)
+				a.qq2006Sfx(cmp.Or(qq2006ChangeSound(v, qq2006Done), "cough"), true)
+			}
+		})
+	})
+}
+
+// qq2006Auditions are the sounds Settings lets the user hear.
+func qq2006Auditions() []selOpt {
+	T := i18n.T
+	return []selOpt{
+		{value: "msg", label: T("qq2006.sfxMsg", "Beep")},
+		{value: "cough", label: T("qq2006.sfxCough", "Cough")},
+		{value: "knock", label: T("qq2006.sfxKnock", "Knock")},
+		{value: "call", label: T("qq2006.sfxCall", "Call")},
+		{value: "global", label: T("qq2006.sfxGlobal", "Broadcast")},
+		{value: "security", label: T("qq2006.sfxNudge", "Nudge")},
+	}
 }

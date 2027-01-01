@@ -335,7 +335,7 @@ func (a *App) hdsPanePermMode(hostID string, pane herdr.Pane) string {
 // hdsPermRowMark draws the glanceable permission shield inside a sidebar row
 // for Claude Code and Codex panes, opening a quick 2-option popover on click.
 // Returns true if the badge was clicked (so the row itself doesn't navigate).
-func (a *App) hdsPermRowMark(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conversation, lit *sbLit) bool {
+func (a *App) hdsPermRowMark(c *ui.Context, p, menuP *theme.Palette, sel hdsSel, cv herdr.Conversation, lit *sbLit) bool {
 	if !a.hdsShowPermButton() {
 		if a != nil && a.hds.permPop.open {
 			a.hds.permPop.open = false
@@ -394,8 +394,8 @@ func (a *App) hdsPermRowMark(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 		s.permPop.beside = true
 		pane := cv.Pane
 		store := sel.Store
-		a.cmpCard(c, p, b, &s.permPop, 228, 6, func(_ ui.Element) {
-			hdsPermPopoverBody(c, p, mode, herdr.PaneAgentName(pane), pane.Sleeping, false, busy, func(next string) {
+		a.cmpCard(c, menuP, b, &s.permPop, 228, 6, func(_ ui.Element) {
+			hdsPermPopoverBody(c, menuP, mode, herdr.PaneAgentName(pane), pane.Sleeping, false, busy, func(next string) {
 				s.permPop.open = false
 				s.permPopID = ""
 				a.hdsRememberPerm(hdsPanePermAgent(pane), next)

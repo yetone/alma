@@ -400,4 +400,29 @@ final class BotsTests: XCTestCase {
         XCTAssertEqual(BotRole.matching("选题", in: roles), [roles[2]])
         XCTAssertEqual(BotRole.matching("", in: roles), roles)
     }
+
+    /// A GitHub link in the search is for a repository; an older computer
+    /// says nothing of the ones it has, and is offered no link.
+    func testRoleFilesFromAGitHubLink() {
+        for (text, want) in [
+            "https://github.com/me/team": "me/team",
+            " github.com/me/team/tree/main/design ": "me/team",
+            "https://www.github.com/me/team.git?tab=readme": "me/team",
+            "https://raw.githubusercontent.com/me/team/main/a/b.md": "me/team",
+            "https://github.com/me": nil,
+            "https://gitlab.com/me/team": nil,
+            "me/team": nil,
+            "前端 github": nil,
+            "": nil,
+        ] as [String: String?] {
+            XCTAssertEqual(BotRole.repository(in: text), want, text)
+        }
+        XCTAssertNil(BotRoleFiles(json(#"{"roles":[]}"#)).repositories)
+        let files = BotRoleFiles(json(#"{"roles":[{"name":"A"}],"collections":[{"from":"me/team","count":1}]}"#))
+        XCTAssertEqual(files.roles.map(\.name), ["A"])
+        XCTAssertTrue(files.has("Me/Team"))
+        XCTAssertFalse(files.has("me/other"))
+        XCTAssertEqual(BotRoleFiles.reason(APIError(status: 500, message: "why")), "why")
+        XCTAssertNotEqual(BotRoleFiles.reason(APIError(status: 404, message: "why")), "why")
+    }
 }

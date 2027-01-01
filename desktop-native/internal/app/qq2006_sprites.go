@@ -44,26 +44,24 @@ func qqPixelArt(rows []string, pal map[byte]color.NRGBA) *ui.Bitmap {
 }
 
 type qq2006SpriteSet struct {
-	buddy        *ui.Bitmap
-	sun          *ui.Bitmap
-	moon         *ui.Bitmap
-	star         *ui.Bitmap
-	drawerOpen   *ui.Bitmap
-	drawerClosed *ui.Bitmap
-	svcZone      *ui.Bitmap
-	svcMail      *ui.Bitmap
-	svcPet       *ui.Bitmap
-	svcMusic     *ui.Bitmap
-	svcGame      *ui.Bitmap
-	shield       *ui.Bitmap
-	face         *ui.Bitmap
-	nudge        *ui.Bitmap
-	skin         *ui.Bitmap
-	horn         *ui.Bitmap
-	soundOn      *ui.Bitmap
-	soundOff     *ui.Bitmap
-	search       *ui.Bitmap
-	menuOrb      *ui.Bitmap
+	buddy    *ui.Bitmap
+	sun      *ui.Bitmap
+	moon     *ui.Bitmap
+	star     *ui.Bitmap
+	svcZone  *ui.Bitmap
+	svcMail  *ui.Bitmap
+	svcPet   *ui.Bitmap
+	svcMusic *ui.Bitmap
+	svcGame  *ui.Bitmap
+	shield   *ui.Bitmap
+	face     *ui.Bitmap
+	nudge    *ui.Bitmap
+	skin     *ui.Bitmap
+	horn     *ui.Bitmap
+	soundOn  *ui.Bitmap
+	soundOff *ui.Bitmap
+	search   *ui.Bitmap
+	menuOrb  *ui.Bitmap
 }
 
 var qqSprites = sync.OnceValue(func() *qq2006SpriteSet {
@@ -153,52 +151,6 @@ var qqSprites = sync.OnceValue(func() *qq2006SpriteSet {
 			'a': qqRGBA(0xd97706),
 			'y': qqRGBA(0xfbbf24),
 			'Y': qqRGBA(0xfef08a),
-		}),
-
-		// 13×13 glossy green circular accordion drawer icon (open: down arrow).
-		drawerOpen: qqPixelArt([]string{
-			"....ddddd....",
-			"..ddLLLLLdd..",
-			".dLLgggggLLd.",
-			".dLgggggggLd.",
-			"dLgggggggggLd",
-			"dgwwwwwwwwwgd",
-			"dg.wwwwwww.gd",
-			"dg..wwwww..gd",
-			"dG...www...Gd",
-			".dG...w...Gd.",
-			".dGGgggggGGd.",
-			"..ddGGGGGdd..",
-			"....ddddd....",
-		}, map[byte]color.NRGBA{
-			'd': qqRGBA(0x1f6e1d),
-			'G': qqRGBA(0x2d8a2a),
-			'g': qqRGBA(0x46b843),
-			'L': qqRGBA(0x8be884),
-			'w': w,
-		}),
-
-		// 13×13 glossy green circular accordion drawer icon (closed: right arrow).
-		drawerClosed: qqPixelArt([]string{
-			"....ddddd....",
-			"..ddLLLLLdd..",
-			".dLLgggggLLd.",
-			".dLggwggggLd.",
-			"dLgggwwggggLd",
-			"dggggwwwggggd",
-			"dggggwwwwgggd",
-			"dggggwwwggggd",
-			"dGgggwwggggGd",
-			".dGggwggggGd.",
-			".dGGgggggGGd.",
-			"..ddGGGGGdd..",
-			"....ddddd....",
-		}, map[byte]color.NRGBA{
-			'd': qqRGBA(0x1f6e1d),
-			'G': qqRGBA(0x2d8a2a),
-			'g': qqRGBA(0x46b843),
-			'L': qqRGBA(0x8be884),
-			'w': w,
 		}),
 
 		// 14×14 golden QZone star.

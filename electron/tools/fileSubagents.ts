@@ -57,7 +57,7 @@ export interface FileSubagentRoots {
     claudeConfigDir?: string;
 }
 
-const MAX_ENTRIES = 400;
+const MAX_ENTRIES = 1000;
 const MAX_HEAD = 8 * 1024;
 /**
  * A role's name as people write it: "Frontend Developer", "LSP/Index

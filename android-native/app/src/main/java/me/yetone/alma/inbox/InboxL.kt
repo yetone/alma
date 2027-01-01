@@ -3,6 +3,7 @@
 
 package me.yetone.alma.inbox
 
+import me.yetone.alma.networking.InboxPR
 import java.util.Locale
 import me.yetone.alma.support.L10n
 
@@ -24,12 +25,16 @@ object InboxL {
     val later get() = p("Later", "稍后", "あとで", "나중에")
     val empty get() = p("Congrats, you're all done", "恭喜，没有待办了", "すべて片付きました", "축하해요, 할 일이 없어요")
     val tea get() = p("Time for a cup of tea", "可以轻松地喝杯茶了", "お茶でも飲んでひと息どうぞ", "느긋하게 차 한잔하세요")
+    val past get() = p("Read", "已读", "既読", "읽음")
+    val putBack get() = p("Put Back in Inbox", "放回收件箱", "受信箱に戻す", "Inbox로 되돌리기")
+    /** On a row pulled aside, where there is no room for more. */
+    val putBackShort get() = p("Put Back", "放回", "戻す", "되돌리기")
     val readAll get() = p("Mark All Read", "全部已读", "すべて既読にする", "모두 읽음으로 표시")
     val approval get() = p("Asks for permission", "请求你的许可", "許可を求めています", "권한을 요청했어요")
     val question get() = p("Asks you something", "有问题要问你", "質問があります", "질문이 있어요")
     val failed get() = p("Stopped with an error", "出错停下了", "エラーで停止しました", "오류로 멈췄어요")
     val bot get() = p("Personal bot", "个人机器人", "パーソナルボット", "개인 봇")
-    fun offline(computer: String) = p("$computer Offline", "$computer 离线", "$computer オフライン", "$computer 오프라인")
+    fun offline(computer: String) = p("$computer Offline", "$computer 离线", "$computer オフライン", "$computer 오프라인").trim()
 
     // ---- The card ----
     val previous get() = p("Previous", "上一条", "前へ", "이전 항목")
@@ -70,10 +75,24 @@ object InboxL {
     // ---- What was just done ----
     fun read(title: String) = p("“$title” read", "「$title」已读", "「$title」を既読にしました", "“$title” 읽음")
     fun read(n: Int) = p("$n read", "$n 条已读", "$n 件を既読にしました", "${n}개 읽음")
+    fun putAway(title: String) = p("“$title” put away", "「$title」已收起", "「$title」を片付けました", "“$title” 정리됨")
     fun movedToLater(at: String) = p("Moved to Later · $at", "已移到稍后 · $at", "「あとで」に移動 · $at", "나중으로 옮겼어요 · $at")
+
+    // ---- Board cards and pull requests ----
+    val waitsCard get() = p("Waits for you to accept it", "等你验收", "あなたの承認待ちです", "승인을 기다려요")
+    val sendBackHint get() = p("Send back: what’s still missing?", "退回：还缺什么？", "差し戻し：まだ足りない点は？", "반려: 아직 부족한 점은?")
+    fun openPR(n: Int) = p("Open PR #$n", "打开 PR #$n", "PR #$n を開く", "PR #$n 열기")
+    fun need(n: InboxPR.Need) = when (n) {
+        InboxPR.Need.Fail -> p("Checks failed", "CI 未通过", "チェック失敗", "검사 실패")
+        InboxPR.Need.Conflict -> p("Has conflicts", "有冲突", "競合あり", "충돌 있음")
+        InboxPR.Need.Changes -> p("Changes requested", "要求修改", "変更依頼あり", "변경 요청됨")
+        InboxPR.Need.Review -> p("Waits for review", "等待审查", "レビュー待ち", "검토 대기")
+        InboxPR.Need.Merge -> p("Ready to merge", "可以合并", "マージ可能", "병합 가능")
+    }
 
     // ---- Settings ----
     val unreadOpens get() = p("Tapping an Unread Message", "点未读消息时", "未読メッセージをタップ", "읽지 않은 메시지를 탭하면")
+    val daily get() = p("Daily Inbox Reminder", "每日收件箱提醒", "受信箱の毎日のリマインダー", "매일 Inbox 알림")
     val opensChat get() = p("Opens the Chat", "打开对话", "チャットを開く", "채팅 열기")
     val opensInbox get() = p("Shows It in the Inbox", "在收件箱里看", "受信箱で表示", "Inbox에서 보기")
 }

@@ -153,6 +153,43 @@ data class BotRole(
             val (named, rest) = roles.partition { it.file.contains(q, ignoreCase = true) }
             return named + rest.filter { it.summary.contains(q, ignoreCase = true) }
         }
+
+        /** The repository ("owner/repo") a GitHub link in the search is for;
+         *  null for any other text. */
+        fun repository(search: String): String? {
+            val s = search.trim()
+            val u = runCatching { java.net.URI(if ("://" in s) s else "https://$s") }.getOrNull() ?: return null
+            if (u.host?.lowercase() !in setOf("github.com", "www.github.com", "raw.githubusercontent.com")) return null
+            val parts = u.path.orEmpty().split('/').filter { it.isNotEmpty() }
+            val repo = parts.getOrNull(1)?.removeSuffix(".git")?.takeIf { it.isNotEmpty() } ?: return null
+            return "${parts[0]}/$repo"
+        }
+    }
+}
+
+/** The role files a new bot can start from, and the GitHub repositories
+ *  ("owner/repo") some came from. */
+data class BotRoleFiles(
+    val roles: List<BotRole> = emptyList(),
+    /** Null from a computer whose Alma can't bring role files in. */
+    val repositories: List<String>? = null,
+) {
+    fun has(repository: String): Boolean = repositories.orEmpty().any { it.equals(repository, ignoreCase = true) }
+
+    companion object {
+        fun from(j: JsonValue?): BotRoleFiles = BotRoleFiles(
+            j?.get("roles")?.array.orEmpty().mapNotNull { BotRole.from(it) },
+            j?.get("collections")?.array?.mapNotNull { it["from"]?.string },
+        )
+
+        /** Why a link brought nothing in. */
+        fun reason(e: Throwable): String = when ((e as? ApiError)?.status) {
+            404 -> "GitHub has no public repository or branch at this link"
+            413 -> "Too many role files at once. Link to one of the folders instead."
+            422 -> "No role files behind this link"
+            502 -> "GitHub can’t be reached"
+            else -> e.message.orEmpty()
+        }
     }
 }
 
@@ -410,7 +447,7 @@ data class BotRoom(
             val threadId = j["threadId"]?.string ?: return null
             return BotRoom(
                 threadId = threadId,
-                title = j["title"]?.string ?: "Bot Room",
+                title = j["title"]?.string ?: L10n.tr("Bot Room"),
                 description = j["description"]?.string ?: "",
                 mode = j["mode"]?.string ?: "lead",
                 maxConsecutiveTurns = j["maxConsecutiveTurns"]?.int ?: 8,
@@ -490,8 +527,16 @@ suspend fun AlmaApi.botDetail(id: String): BotDetailPayload {
 }
 
 /** The role files a new bot can start from; none from an older server. */
-suspend fun AlmaApi.botRoles(): List<BotRole> =
-    check(backend.get("/api/bots/templates")).json?.get("roles")?.array.orEmpty().mapNotNull { BotRole.from(it) }
+suspend fun AlmaApi.botRoles(): BotRoleFiles = BotRoleFiles.from(check(backend.get("/api/bots/templates")).json)
+
+/** Brings the role files behind a GitHub link to the computer, or what
+ *  changed there since; answers with what there is then. */
+suspend fun AlmaApi.importBotRoles(link: String): BotRoleFiles =
+    BotRoleFiles.from(check(backend.post("/api/bots/roles/import", JsonValue.of("url" to link))).json)
+
+/** Takes a repository's role files off the computer again. */
+suspend fun AlmaApi.removeBotRoles(repository: String): BotRoleFiles =
+    BotRoleFiles.from(check(backend.post("/api/bots/roles/remove", JsonValue.of("from" to repository))).json)
 
 suspend fun AlmaApi.createBot(body: JsonValue): BotProfile {
     val j = check(backend.post("/api/bots", body)).json

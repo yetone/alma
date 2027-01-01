@@ -72,10 +72,14 @@ data class LeadAsk(
     val questions: List<Question>,
 ) {
     /** AskUserQuestion, a tool's approval, or the choice on an agent's screen. */
-    enum class Source(val raw: String) { Question("question"), Approval("approval"), Screen("screen") }
+    enum class Source(val raw: String) { Question("question"), Approval("approval"), Screen("screen"), Legion("legion"), Run("run") }
 
     /** What an option does, where Alma knows. */
-    enum class Kind(val raw: String) { AllowOnce("allow_once"), AllowAlways("allow_always"), Deny("deny"), Text("text") }
+    enum class Kind(val raw: String) {
+        AllowOnce("allow_once"), AllowAlways("allow_always"), Deny("deny"), Text("text"),
+        // What a squad on hold waits for, and a board's stopped run.
+        Raise("raise"), End("end"), OnceMore("once_more"), Withdraw("withdraw"), Resume("resume"), Stop("stop"),
+    }
 
     data class Option(val label: String, val detail: String = "", val kind: Kind? = null, val checked: Boolean = false)
 
@@ -96,7 +100,7 @@ data class LeadAsk(
     val line: String
         get() {
             fun one(s: String) = s.split(spaces).filter { it.isNotEmpty() }.joinToString(" ")
-            if (source == Source.Question) questions.firstOrNull { it.text.isNotEmpty() }?.let { return one(it.text) }
+            if (source == Source.Question || source == Source.Legion || source == Source.Run) questions.firstOrNull { it.text.isNotEmpty() }?.let { return one(it.text) }
             val parts = listOf(title, code).map(::one).filter { it.isNotEmpty() }
             return if (parts.isEmpty()) one(questions[0].text) else parts.joinToString(" · ")
         }

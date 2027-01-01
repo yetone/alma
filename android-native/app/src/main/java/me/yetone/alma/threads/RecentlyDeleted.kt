@@ -248,7 +248,7 @@ private fun TrashedRow(
 @Composable
 private fun RowScope.TrashedLines(t: TrashedThread, busy: Boolean) {
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        T(t.displayTitle, IosFont.body, Theme.Text.primary, maxLines = 1)
+        T(t.displayTitle, IosFont.body, Theme.Text.primary, maxLines = 1, verbatim = true)
         T(TrashedThread.daysLeftLabel(t.daysLeft()), IosFont.footnote, Sys.secondaryLabel, maxLines = 1)
     }
     if (busy) {

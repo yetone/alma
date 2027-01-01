@@ -19,19 +19,27 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -41,9 +49,12 @@ import me.yetone.alma.lead.Lead
 import me.yetone.alma.lead.LeadAskCard
 import me.yetone.alma.lead.LeadPRRow
 import me.yetone.alma.lead.Words
+import me.yetone.alma.lead.onHardwareReturn
 import me.yetone.alma.markdown.MarkdownText
 import me.yetone.alma.networking.InboxAsk
+import me.yetone.alma.networking.InboxBoardCard
 import me.yetone.alma.networking.InboxItem
+import me.yetone.alma.networking.InboxPR
 import me.yetone.alma.support.Haptics
 
 /** Keeps a stack and the card in it together: the card's page gone, its chat
@@ -62,7 +73,7 @@ internal fun InboxCardFollows(app: AppModel, path: NavPath) {
 }
 
 private data class Shown(val row: InboxRow, val ask: InboxAsk?) {
-    val id get() = row.id + "|" + (ask?.id ?: "")
+    val id get() = row.place(ask)
 }
 
 @Composable
@@ -106,7 +117,7 @@ internal fun InboxCardPage(app: AppModel) {
             InboxToast(
                 app,
                 Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.ime.union(iosBottomInsets))
-                    .padding(bottom = if (shown?.row?.item?.group == InboxItem.Group.Review) 72.dp else 12.dp),
+                    .padding(bottom = toastFoot(inbox, shown?.row)),
             )
         }
     }
@@ -141,7 +152,7 @@ private fun CardButtons(app: AppModel, row: InboxRow, back: (Boolean) -> Unit) {
     }
     NavButtonGroup {
         Box(Modifier.testTag("inboxOpenChat")) {
-            NavGroupIcon("arrow.up.right", contentDescription = "Open Chat", width = 48.dp) {
+            NavGroupIcon("arrow.up.right", contentDescription = row.item.openTitle, width = 48.dp) {
                 Haptics.selection()
                 app.openInboxChat(row, inbox.ask)
             }
@@ -154,9 +165,10 @@ private fun CardButtons(app: AppModel, row: InboxRow, back: (Boolean) -> Unit) {
                     if (!menu) return@buildList
                     add(MenuItem(InboxL.previous, "chevron.left", enabled = inbox.canMove(-1)) { move(-1) })
                     add(MenuItem(InboxL.next, "chevron.right", enabled = inbox.canMove(1)) { move(1) })
-                    if (inbox.canAct(row) && !inbox.elsewhere) {
+                    val past = row.item.group == InboxItem.Group.Read
+                    if (inbox.canAct(row) && !inbox.elsewhere && (!past || row.item.back)) {
                         add(MenuItem.Divider)
-                        add(
+                        if (past) add(backMenu(inbox, row)) else add(
                             if (row.item.later > 0) MenuItem("Back to List", "arrow.uturn.backward") { inbox.wake(row) }
                             else laterMenu(inbox, row),
                         )
@@ -180,9 +192,14 @@ private fun InboxCard(app: AppModel, row: InboxRow, ask: InboxAsk?, nameLeft: (B
     val inbox = app.inbox
     val decides = row.item.group == InboxItem.Group.Decide
     val gone = inbox.elsewhere && inbox.current?.id == row.id
-    val foot = !decides || gone
+    // Of one that was read there is only the way back.
+    val past = row.item.group == InboxItem.Group.Read
+    val foot = gone || if (past) row.item.back else !decides
+    // A board's card is accepted here, or goes back with words.
+    val card = row.item.card?.takeIf { !decides && !gone && !past }
     Column(Modifier.fillMaxSize()) {
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().imePadding()) {
+        // Its foot stands on the keyboard itself.
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().then(if (card == null) Modifier.imePadding() else Modifier)) {
             val room = maxHeight
             val density = LocalDensity.current
             // Counted from the foot where it waits for an answer: that is
@@ -214,7 +231,7 @@ private fun InboxCard(app: AppModel, row: InboxRow, ask: InboxAsk?, nameLeft: (B
                 if (decides) Box(Modifier.padding(top = GAP).onSizeChanged { askHeight = it.height }) { Waits(app, row, ask, gone) }
             }
         }
-        if (foot) Foot(inbox, row, gone)
+        if (card != null) CardFoot(app, row, card) else if (foot) Foot(inbox, row, gone, past)
     }
 }
 
@@ -230,7 +247,11 @@ private fun CardWords(app: AppModel, row: InboxRow, ask: InboxAsk?, decides: Boo
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Words(row.item.name, IosFont.title3.copy(fontWeight = FontWeight.SemiBold), Theme.Text.primary, Modifier.testTag("inboxTitle").onSizeChanged { nameHeight(it.height) }, maxLines = 2)
             Words(
-                listOfNotNull(InboxText.from(app, row), other, Lead.ago(row.item.at, halfMinute())).joinToString(" · "),
+                listOfNotNull(
+                    InboxText.from(app, row), other,
+                    if (row.item.group == InboxItem.Group.Read) InboxL.past + " " + Lead.ago(row.item.readAt, halfMinute())
+                    else Lead.ago(row.item.at, halfMinute()),
+                ).joinToString(" · "),
                 IosFont.footnote.copy(fontFeatureSettings = "tnum"), quiet, maxLines = 1,
             )
         }
@@ -239,6 +260,7 @@ private fun CardWords(app: AppModel, row: InboxRow, ask: InboxAsk?, decides: Boo
             Sym("wifi.slash", IosFont.footnote, quiet, Modifier.padding(top = 1.dp))
             Words(InboxL.unreachable(app.inboxComputer(row.computer)), IosFont.footnote, quiet)
         }
+        row.item.pr?.let { pr -> InboxPRRow(pr) { runCatching { uri.openUri(pr.url) } } }
         // The question itself is on the card below: not twice.
         val asked = ask?.ask?.takeIf { decides }?.line.orEmpty()
         val detail = inbox.detail(row, ask)
@@ -246,15 +268,15 @@ private fun CardWords(app: AppModel, row: InboxRow, ask: InboxAsk?, decides: Boo
         val why = detail?.failed
         when {
             said != null -> {
-                if (said.you.isNotEmpty()) Yours(said.you)
+                if (said.you.isNotEmpty() && said.you != row.item.name) Yours(said.you)
                 if (said.says.isNotEmpty() && InboxText.flat(said.says) != asked) Box { MarkdownText(said.says) }
                 // A turn that ended without a word says so: a blank page
                 // looks like one that is still to come.
-                if (said.says.isEmpty() && !decides) T(
+                if (said.says.isEmpty() && (row.item.kind == InboxItem.Kind.Reply || row.item.kind == InboxItem.Kind.Failed)) T(
                     if (row.item.kind == InboxItem.Kind.Failed) InboxL.failed else InboxL.silent,
                     IosFont.body, quiet, Modifier.testTag("inboxSilent"),
                 )
-                said.pr?.takeIf { it.number > 0 }?.let { pr -> LeadPRRow(pr, false, Modifier.width(IntrinsicSize.Max)) { runCatching { uri.openUri(pr.url) } } }
+                said.pr?.takeIf { it.number > 0 && row.item.pr == null }?.let { pr -> LeadPRRow(pr, false, Modifier.width(IntrinsicSize.Max)) { runCatching { uri.openUri(pr.url) } } }
             }
             why != null -> {
                 if (row.item.preview.isNotEmpty()) Early(app, row, asked)
@@ -283,10 +305,31 @@ private fun Yours(text: String) {
     }
 }
 
+/** The pull request that waits, and what for. */
+@Composable
+private fun InboxPRRow(pr: InboxPR, open: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().testTag("inboxPR")
+            .pressable(scale = 0.98f) { Haptics.selection(); open() }
+            .clip(RoundedCornerShape(14.dp)).background(Theme.Text.primary.copy(alpha = 0.05f))
+            .heightIn(min = 44.dp).padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Sym("arrow.triangle.pull", IosFont.footnote, Theme.Text.secondary)
+        if (pr.number > 0) Words("#${pr.number}", IosFont.subheadline.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary, maxLines = 1)
+        Words(pr.title, IosFont.subheadline, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+        Words(
+            InboxL.need(pr.need), IosFont.footnote.copy(fontWeight = FontWeight.Medium),
+            if (pr.broken) Theme.Text.destructive else Theme.Text.secondary, maxLines = 1,
+        )
+        Sym("arrow.up.right", 11.dp, Theme.Text.tertiary)
+    }
+}
+
 /** The list's words, until the chat's come. */
 @Composable
 private fun Early(app: AppModel, row: InboxRow, asked: String) {
-    if (row.item.preview.isEmpty() && row.item.group == InboxItem.Group.Review) {
+    if ((row.item.preview.isEmpty() || row.item.kind == InboxItem.Kind.Pr) && row.item.group != InboxItem.Group.Decide) {
         Box(Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.Center) { Spinner(SpinnerSize.small) }
     } else InboxText.about(app, row).takeIf { it != asked }?.let { Words(it, IosFont.body, Theme.Text.secondary) }
 }
@@ -299,16 +342,6 @@ private fun Waits(app: AppModel, row: InboxRow, k: InboxAsk?, gone: Boolean) {
     val focus = LocalFocusManager.current
     val acts = inbox.canAct(row)
     val a = k?.ask
-
-    fun send(go: suspend () -> Boolean) {
-        // The second tap of a double tap isn't meant for the card that just
-        // came up.
-        if (!inbox.armed || inbox.sending != null) return
-        focus.clearFocus()
-        Haptics.impact(Haptics.Impact.Rigid)
-        // The page's scope: this card is gone once its answer is on its way.
-        app.scope.launch { Haptics.notify(if (go()) Haptics.Notify.Success else Haptics.Notify.Error) }
-    }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (k != null) Whose(inbox, row, k)
@@ -323,22 +356,37 @@ private fun Waits(app: AppModel, row: InboxRow, k: InboxAsk?, gone: Boolean) {
                     sendTitle = if (inbox.hasMore) InboxL.sendNext else InboxL.send,
                     enabled = acts && !gone,
                     kept = { inbox.keep(it, k, row) },
-                ) { answers, n -> send { inbox.answer(k, answers, n) } }
+                    known = row.item.name,
+                ) { answers, n -> send(app, focus) { inbox.answer(k, answers, n) } }
             }
         } else {
             Note(if (k?.readOnly == true) InboxL.readOnly else InboxL.chatOnly)
-            Capsule("Open Chat", filled = false) {
+            Capsule(row.item.openTitle, filled = false) {
                 Haptics.selection()
                 app.openInboxChat(row, k)
             }
         }
-        inbox.failure?.let { why ->
-            Row(Modifier.testTag("inboxFailure"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Sym("exclamationmark.triangle.fill", IosFont.caption, Theme.Text.destructive, Modifier.padding(top = 1.dp))
-                Words(why, IosFont.caption, Theme.Text.destructive)
-            }
-        }
-        if (!gone) Ways(inbox, k, acts) { ask -> send { inbox.dismiss(ask) } }
+        Failure(inbox)
+        if (!gone) Ways(inbox, k, acts) { ask -> send(app, focus) { inbox.dismiss(ask) } }
+    }
+}
+
+private fun send(app: AppModel, focus: FocusManager, go: suspend () -> Boolean) {
+    // The second tap of a double tap isn't meant for the card that just came
+    // up.
+    if (!app.inbox.armed || app.inbox.sending != null) return
+    focus.clearFocus()
+    Haptics.impact(Haptics.Impact.Rigid)
+    // The page's scope: this card is gone once its answer is on its way.
+    app.scope.launch { Haptics.notify(if (go()) Haptics.Notify.Success else Haptics.Notify.Error) }
+}
+
+@Composable
+private fun Failure(inbox: InboxModel) {
+    val why = inbox.failure ?: return
+    Row(Modifier.testTag("inboxFailure"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Sym("exclamationmark.triangle.fill", IosFont.caption, Theme.Text.destructive, Modifier.padding(top = 1.dp))
+        Words(why, IosFont.caption, Theme.Text.destructive)
     }
 }
 
@@ -401,15 +449,18 @@ private fun Ways(inbox: InboxModel, k: InboxAsk?, acts: Boolean, dismiss: (Inbox
 // ---- Its foot, where there is only something to read ----
 
 @Composable
-private fun Foot(inbox: InboxModel, row: InboxRow, gone: Boolean) {
+private fun Foot(inbox: InboxModel, row: InboxRow, gone: Boolean, past: Boolean) {
     Box(
         Modifier.fillMaxWidth().background(Theme.Surface.background).iosBottomSafeArea()
             .wrapContentWidth().widthIn(max = PAGE)
             .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp),
     ) {
-        if (gone) Capsule(if (inbox.deck.isEmpty()) "Back to List" else InboxL.next, Modifier.testTag("inboxNext")) {
+        if (gone) Capsule(if (inbox.waiting.isEmpty()) "Back to List" else InboxL.next, Modifier.testTag("inboxNext")) {
             Haptics.selection()
             inbox.skip()
+        } else if (past) Capsule(InboxL.putBack, Modifier.testTag("inboxPutBack"), filled = false, enabled = inbox.canAct(row)) {
+            Haptics.selection()
+            inbox.putBack(row)
         } else Capsule(if (inbox.hasMore) InboxL.doneNext else "Done", Modifier.testTag("inboxDone"), enabled = inbox.canAct(row)) {
             Haptics.selection()
             inbox.done(row)
@@ -417,12 +468,89 @@ private fun Foot(inbox: InboxModel, row: InboxRow, gone: Boolean) {
     }
 }
 
+/** How far up the note about what was put away stands: clear of the foot. */
+private fun toastFoot(inbox: InboxModel, row: InboxRow?): Dp {
+    val i = row?.item ?: return 12.dp
+    return when {
+        i.group == InboxItem.Group.Decide -> 12.dp
+        i.group == InboxItem.Group.Read -> if (i.back || inbox.elsewhere) 72.dp else 12.dp
+        i.card == null || inbox.elsewhere -> 72.dp
+        i.source == InboxItem.Source.Board -> 124.dp
+        else -> 152.dp
+    }
+}
+
+/** A board's card: accepted, or sent back with what is still missing. */
 @Composable
-private fun Capsule(title: String, modifier: Modifier = Modifier, filled: Boolean = true, enabled: Boolean = true, action: () -> Unit) {
+private fun CardFoot(app: AppModel, row: InboxRow, card: InboxBoardCard) {
+    val inbox = app.inbox
+    val focus = LocalFocusManager.current
+    var words by remember(row.id, card.id) { mutableStateOf(inbox.missing(row)) }
+    val back = words.isNotBlank()
+    val acts = inbox.canAct(row)
+    val still = acts && inbox.sending == null
+    fun decide() = send(app, focus) { if (back) inbox.sendBack(card, words.trim()) else inbox.accept(card) }
+    Column(
+        Modifier.fillMaxWidth().background(Theme.Surface.background)
+            .windowInsetsPadding(WindowInsets.ime.union(iosBottomInsets))
+            .wrapContentWidth().widthIn(max = PAGE)
+            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp)
+            .alpha(if (acts) 1f else 0.4f),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Failure(inbox)
+        // A chat's row says which card is meant; a card's own row is the card.
+        if (row.item.source != InboxItem.Source.Board) Row(
+            Modifier.testTag("inboxCardName"),
+            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Sym("rectangle.split.3x1", IosFont.footnote, Theme.Text.secondary)
+            Words(
+                listOf(card.board, card.title.takeIf { it != row.item.name }.orEmpty()).filter { it.isNotEmpty() }.joinToString(" · "),
+                IosFont.footnote, Theme.Text.secondary, maxLines = 1,
+            )
+        }
+        Box(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Theme.Text.primary.copy(alpha = 0.05f))
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+        ) {
+            if (words.isEmpty()) Words(InboxL.sendBackHint, IosFont.subheadline, Theme.Text.tertiary, maxLines = 1)
+            BasicTextField(
+                words, { words = it; inbox.keepMissing(it, row) },
+                Modifier.fillMaxWidth().testTag("inboxSendBack").semantics { contentDescription = InboxL.sendBackHint }.onHardwareReturn { if (back && still) decide() },
+                enabled = still,
+                textStyle = IosFont.subheadline.copy(color = Theme.Text.primary),
+                cursorBrush = SolidColor(Theme.accent),
+                maxLines = 5,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Capsule("Keep in Review", Modifier.weight(1f).testTag("inboxKeep"), filled = false, enabled = still) {
+                Haptics.selection()
+                inbox.done(row)
+            }
+            Capsule(
+                if (back) "Send Back" else "Accept", Modifier.weight(1f).testTag("inboxAccept"),
+                enabled = still, busy = inbox.sending?.ask == InboxModel.work(card),
+            ) { decide() }
+        }
+    }
+}
+
+@Composable
+private fun Capsule(
+    title: String, modifier: Modifier = Modifier, filled: Boolean = true, enabled: Boolean = true, busy: Boolean = false,
+    action: () -> Unit,
+) {
     val ink = Theme.Text.primary
     Box(
-        modifier.fillMaxWidth().height(44.dp).alpha(if (enabled) 1f else 0.4f).pressable(enabled, onClick = action)
+        modifier.fillMaxWidth().height(44.dp).alpha(if (enabled || busy) 1f else 0.4f).pressable(enabled, onClick = action)
             .clip(CircleShape).background(if (filled) ink else ink.copy(alpha = 0.08f)),
         contentAlignment = Alignment.Center,
-    ) { T(title, IosFont.subheadline.copy(fontWeight = FontWeight.SemiBold), if (filled) Theme.Surface.background else ink, maxLines = 1) }
+    ) {
+        val on = if (filled) Theme.Surface.background else ink
+        T(title, IosFont.subheadline.copy(fontWeight = FontWeight.SemiBold), on, Modifier.alpha(if (busy) 0f else 1f), maxLines = 1)
+        if (busy) Spinner(SpinnerSize.small, on)
+    }
 }

@@ -2276,7 +2276,7 @@ private fun AttachmentThumb(attachment: ComposerAttachment, lightbox: Lightbox?,
             ) {
                 Sym(FileKind.of(attachment.filename, false).symbol, IosFont.title3, Theme.accent)
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    T(attachment.filename, IosFont.caption.medium, Theme.Text.primary, maxLines = 1)
+                    T(attachment.filename, IosFont.caption.medium, Theme.Text.primary, maxLines = 1, verbatim = true)
                     T(me.yetone.alma.support.ByteCount.file(k.bytes.toLong()), IosFont.caption2, Sys.secondaryLabel)
                 }
             }

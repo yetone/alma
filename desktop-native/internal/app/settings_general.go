@@ -70,6 +70,7 @@ var generalAdvancedAnchors = map[string]bool{
 	"settings-general-translate-to":       true,
 	"settings-general-app-icon":           true,
 	ibxUnreadAnchor:                       true,
+	ibxDailyAnchor:                        true,
 	"settings-general-windows-shell":      true,
 	"settings-general-start-minimized":    true,
 	"settings-general-hide-dock-icon":     true,
@@ -182,6 +183,7 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 					}
 				}}))
 			a.ibxUnreadRow(c, p) // ibx_open.go (X: @Hikamous_desu)
+			a.ibxDailyRow(c, p)  // ibx_daily.go
 			a.generalAppIconRow(c, p)
 			if runtime.GOOS == "windows" { // the Bash tool's shell
 				shells := []selOpt{

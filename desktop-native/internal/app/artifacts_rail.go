@@ -38,6 +38,9 @@ func (a *App) artRail(c *ui.Context, p *theme.Palette) {
 	if !s.hd && a.tbStripOn() || s.hd && s.stripAt.Equal(c.Now()) {
 		return // a conversation's title strip, or a herdr chat's header, holds the tools (tb_strip.go)
 	}
+	if s.hd && qq2006On() {
+		return // the chat window's own tools, and "…" for the rest (qq2006ChatBanner)
+	}
 	artBadgeSeen(s)
 	now := c.Now()
 	winW, _ := c.Size()

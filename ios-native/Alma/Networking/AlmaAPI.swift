@@ -58,6 +58,9 @@ struct AppSettings: Sendable, Equatable {
     /// Where an unread message opens: its chat, or its card in the inbox
     /// (general.unreadOpens, "chat" | "inbox").
     var unreadOpensInbox: Bool
+    /// When the computer says once a day what waits in the inbox, "HH:MM" by
+    /// its clock; "" never (general.inboxReminder).
+    var inboxReminder: String
     /// The model for titles, memory and the other background tasks, and the
     /// one agents' replies are translated with, as "providerId:modelId"; nil:
     /// none set (Settings/BackgroundModel.swift).
@@ -90,6 +93,7 @@ struct AppSettings: Sendable, Equatable {
         almaEnabled = (json?["general"]?["almaEnabled"]?.bool ?? true) || !herdrEnabled
         hiddenFeatures = json?["general"]?["hiddenFeatures"]?.array?.compactMap(\.string) ?? []
         unreadOpensInbox = json?["general"]?["unreadOpens"]?.string == "inbox"
+        inboxReminder = json?["general"]?["inboxReminder"]?.string ?? ""
         toolModel = json?[BackgroundModel.tool.group]?["model"]?.string.flatMap { $0.isEmpty ? nil : $0 }
         translationModel = json?[BackgroundModel.translation.group]?["model"]?.string.flatMap { $0.isEmpty ? nil : $0 }
     }

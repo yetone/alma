@@ -19,6 +19,11 @@ import (
 // rtcBridgeWait: how long a phone's rtc_start waits for the bridge to come up.
 const rtcBridgeWait = 3 * time.Second
 
+// rtcIceWait is how long the video waits for the relay's TURN servers. Most
+// connections are direct and need none, and a relay that can't be reached
+// took 8 s to say so, each time.
+var rtcIceWait = 1500 * time.Millisecond
+
 // fallbackIceServers: STUN only, when no TURN servers came.
 func fallbackIceServers() []any {
 	return []any{obj("urls", "stun:stun.cloudflare.com:3478")}
@@ -168,6 +173,38 @@ func (s *Session) startRtcLocked(relayOnly, audio, hevc444 bool) {
 	go s.startRtc(gen, relayOnly, audio, hevc444)
 }
 
+// turnServers asks for the TURN servers, false when none came in time. The
+// request goes on by itself, so the next video has what it brings.
+func (s *Session) turnServers(relayOnly bool) ([]any, bool) {
+	type answer struct {
+		servers []any
+		err     error
+	}
+	ch := make(chan answer, 1)
+	go func() {
+		servers, err := s.opts.IceServers(s.ctx)
+		ch <- answer{servers, err}
+	}()
+	var late <-chan time.Time
+	if !relayOnly { // nothing to start without them
+		t := time.NewTimer(rtcIceWait)
+		defer t.Stop()
+		late = t.C
+	}
+	select {
+	case a := <-ch:
+		if a.err != nil {
+			s.d.Logf("[screen-live] ICE servers unavailable, STUN only: %s", errMessage(a.err))
+			return nil, false
+		}
+		return a.servers, true
+	case <-late:
+		s.d.Logf("[screen-live] no ICE servers after %dms, STUN only for this video", rtcIceWait.Milliseconds())
+	case <-s.ctx.Done():
+	}
+	return nil, false
+}
+
 func (s *Session) startRtc(gen int, relayOnly, audio, hevc444 bool) {
 	b := s.d.RTC
 	// stale: a newer attempt (or the phone's stop) took over. Under mu.
@@ -190,10 +227,7 @@ func (s *Session) startRtc(gen int, relayOnly, audio, hevc444 bool) {
 	}
 	ice := fallbackIceServers()
 	if s.opts.IceServers != nil {
-		fetched, err := s.opts.IceServers(s.ctx)
-		if err != nil {
-			s.d.Logf("[screen-live] ICE servers unavailable, STUN only: %s", errMessage(err))
-		} else if len(fetched) > 0 {
+		if fetched, ok := s.turnServers(relayOnly); ok && len(fetched) > 0 {
 			ice = fetched
 		}
 	}
