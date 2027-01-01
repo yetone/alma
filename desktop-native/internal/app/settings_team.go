@@ -27,11 +27,18 @@ func init() {
 }
 
 var (
-	teamInviteLinkRE = lazyre.New(`^https?://\S+#\S+$`)
-	teamGravatarRE   = lazyre.New(`^[a-f0-9]{64}$`)
-	teamTints        = []ui.Color{ui.Hex("#be9790"), ui.Hex("#b29f80"), ui.Hex("#92aa8d"), ui.Hex("#7eacae"), ui.Hex("#91a3c1"), ui.Hex("#b098b5")}
-	teamOnline       = ui.Hex("#87ad8e") // oklch(0.72 0.17 150)
+	teamGravatarRE = lazyre.New(`^[a-f0-9]{64}$`)
+	teamTints      = []ui.Color{ui.Hex("#be9790"), ui.Hex("#b29f80"), ui.Hex("#92aa8d"), ui.Hex("#7eacae"), ui.Hex("#91a3c1"), ui.Hex("#b098b5")}
+	teamOnline     = ui.Hex("#87ad8e") // oklch(0.72 0.17 150)
 )
+
+// teamInviteLinkOK is the Team page's Join check: the link alone, or pasted
+// in a chat message, with the full-width punctuation an IME leaves behind.
+// The host's /api/team/join parses the same forms, so Settings should not
+// refuse what the Team page accepts.
+func teamInviteLinkOK(link string) bool {
+	return cvTeamLinkRE.MatchString(cvTeamFullWide.Replace(link))
+}
 
 type teamState struct {
 	poll, membersPoll g5Poller
@@ -929,7 +936,7 @@ func (a *App) teamStart(c *ui.Context, p *theme.Palette, st *teamState, status *
 		})
 		sRow(c.Key("join"), p, T("team.settings.joinTeam", ""), T("team.settings.joinHint", ""), func() {
 			link := strings.TrimSpace(st.link)
-			off := st.busy || !teamInviteLinkRE.MatchString(link)
+			off := st.busy || !teamInviteLinkOK(link)
 			in := g3ShellInput(c.Key("tm-link"), p, &st.link, T("team.invite.link", "")).Label(T("team.invite.link", "")).Width(sTextW)
 			b := teamBusyButton(c.Key("tm-join"), p, st.busy, off, T("team.common.join", ""))
 			if (b.Clicked() || in.Submitted()) && !off {
