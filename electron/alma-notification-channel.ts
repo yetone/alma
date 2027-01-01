@@ -3,6 +3,7 @@
 // in the system prompt) to end every reply with a single
 // `<alma_notification>…</alma_notification>` block; we strip it from everything
 // the user sees / we persist and surface its content as the notification body.
+// Literal tags inside JSON strings are data, not the hidden channel.
 export const ALMA_NOTIFICATION_OPEN = '<alma_notification>';
 export const ALMA_NOTIFICATION_CLOSE = '</alma_notification>';
 
@@ -20,20 +21,67 @@ function isQuotedAlmaTag(text: string, openIdx: number): boolean {
     return openIdx > 0 && text[openIdx - 1] === '`';
 }
 
-/**
- * Drop the longest suffix of `s` that is a *proper prefix* of the opening tag,
- * so a partially-arrived "<alma_no" never flashes on screen during streaming.
- * A literal "<" that never grows into the tag is revealed on the next tick once
- * it diverges from the opening tag.
- */
-function withholdPartialAlmaTagSuffix(s: string): string {
-    const maxLen = Math.min(s.length, ALMA_NOTIFICATION_OPEN.length - 1);
-    for (let n = maxLen; n > 0; n--) {
-        if (ALMA_NOTIFICATION_OPEN.startsWith(s.slice(s.length - n))) {
-            return s.slice(0, s.length - n);
+// Track double-quoted JSON strings without needing the whole document to be
+// valid yet: streaming passes cumulative prefixes to this module. A quote
+// starts a JSON string only at a JSON string boundary (the start of the reply
+// or after `{`, `[`, `,`, `:`), so ordinary prose quotes such as `5"` cannot
+// swallow a real trailing notification.
+interface JsonStringState {
+    inString: boolean;
+    escaped: boolean;
+    prevNonWhitespace: string;
+}
+
+function isJsonStringStart(prevNonWhitespace: string): boolean {
+    return prevNonWhitespace === '' || prevNonWhitespace === '{' || prevNonWhitespace === '[' || prevNonWhitespace === ',' || prevNonWhitespace === ':';
+}
+
+function isJsonWhitespace(ch: string): boolean {
+    return ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r';
+}
+
+function advanceJsonStringState(state: JsonStringState, text: string, start: number, end: number): void {
+    for (let i = start; i < end; i++) {
+        const ch = text[i];
+        if (state.inString) {
+            if (state.escaped) {
+                state.escaped = false;
+            } else if (ch === '\\') {
+                state.escaped = true;
+            } else if (ch === '"') {
+                state.inString = false;
+                state.prevNonWhitespace = ch;
+            }
+            continue;
         }
+        if (ch === '"' && isJsonStringStart(state.prevNonWhitespace)) {
+            state.inString = true;
+            state.escaped = false;
+            continue;
+        }
+        if (!isJsonWhitespace(ch)) state.prevNonWhitespace = ch;
     }
-    return s;
+}
+
+/**
+ * Drop the longest suffix of `text[from:]` that is a *proper prefix* of the
+ * opening tag, so a partially-arrived "<alma_no" never flashes on screen during
+ * streaming. A literal "<" that never grows into the tag is revealed on the
+ * next tick once it diverges from the opening tag. Partial tags inside quoted /
+ * JSON string data stay as written.
+ */
+function withholdPartialAlmaTagSuffix(text: string, from: number, state: JsonStringState): string {
+    const maxLen = Math.min(text.length - from, ALMA_NOTIFICATION_OPEN.length - 1);
+    for (let n = maxLen; n > 0; n--) {
+        const suffixStart = text.length - n;
+        if (!ALMA_NOTIFICATION_OPEN.startsWith(text.slice(suffixStart))) continue;
+        advanceJsonStringState(state, text, from, suffixStart);
+        if (state.inString || isQuotedAlmaTag(text, suffixStart)) {
+            return text.slice(from);
+        }
+        return text.slice(from, suffixStart);
+    }
+    return text.slice(from);
 }
 
 /**
@@ -44,15 +92,17 @@ function withholdPartialAlmaTagSuffix(s: string): string {
  *    the length-diff delta tracker never sees a negative slice), and
  *  - partial-safe: a half-arrived opening tag is withheld until it either
  *    completes (then hidden) or diverges (then revealed); a half-arrived body /
- *    closing tag stays hidden because we hide everything past an unclosed open.
+ *    closing tag stays hidden because we hide everything past an unclosed open,
+ *    except inside JSON strings, where the tag is literal data.
  * Returns the cleaned text plus the last fully-closed notification body found.
  */
 export function stripAlmaNotification(text: string): { text: string; notification?: string } {
     const firstOpen = text.indexOf(ALMA_NOTIFICATION_OPEN);
+    const state: JsonStringState = { inString: false, escaped: false, prevNonWhitespace: '' };
     if (firstOpen === -1) {
         // No complete opening tag anywhere. Only cost is withholding a possible
         // partial tag forming at the very tail — cheap, touches the last chars.
-        const withheld = withholdPartialAlmaTagSuffix(text);
+        const withheld = withholdPartialAlmaTagSuffix(text, 0, state);
         return withheld === text ? { text } : { text: withheld };
     }
 
@@ -63,11 +113,13 @@ export function stripAlmaNotification(text: string): { text: string; notificatio
     for (;;) {
         const openIdx = text.indexOf(ALMA_NOTIFICATION_OPEN, from);
         if (openIdx === -1) {
-            out += withholdPartialAlmaTagSuffix(text.slice(i));
+            out += withholdPartialAlmaTagSuffix(text, i, state);
             break;
         }
+        advanceJsonStringState(state, text, from, openIdx);
         const contentStart = openIdx + ALMA_NOTIFICATION_OPEN.length;
-        if (isQuotedAlmaTag(text, openIdx)) {
+        if (state.inString || isQuotedAlmaTag(text, openIdx)) {
+            advanceJsonStringState(state, text, openIdx, contentStart);
             from = contentStart;
             continue;
         }
@@ -75,6 +127,7 @@ export function stripAlmaNotification(text: string): { text: string; notificatio
         if (closeIdx === -1 || closeIdx - contentStart > ALMA_NOTIFICATION_MAX_BODY) {
             if (text.length - contentStart > ALMA_NOTIFICATION_MAX_BODY) {
                 // No close nearby: the name written in the reply (Discord: Ian).
+                advanceJsonStringState(state, text, openIdx, contentStart);
                 from = contentStart;
                 continue;
             }
@@ -87,7 +140,7 @@ export function stripAlmaNotification(text: string): { text: string; notificatio
         if (body) notification = body;
         i = from = closeIdx + ALMA_NOTIFICATION_CLOSE.length;
     }
-    return { text: out, notification };
+    return notification ? { text: out, notification } : { text: out };
 }
 
 /**

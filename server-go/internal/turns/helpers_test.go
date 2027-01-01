@@ -29,6 +29,97 @@ func TestStripNotification(t *testing.T) {
 	}
 }
 
+func TestStripNotificationJSONStrings(t *testing.T) {
+	cases := []string{
+		`{"text":"<alma_notification>keep-me</alma_notification>","ok":true}`,
+		`{"text":"<alma_notification>","ok":true}`,
+		`{"text":"<alma_notification></alma_notification>","ok":true}`,
+		`{"text":"prefix <alma_notification>keep-me</alma_notification> suffix","ok":true}`,
+		`{"text":"escaped \"quote\" <alma_notification>keep-me</alma_notification>","ok":true}`,
+		`["<alma_notification>keep-me</alma_notification>"]`,
+		`"<alma_notification>keep-me</alma_notification>"`,
+		"{\n  \"text\" : \"<alma_notification>keep-me</alma_notification>\"\n}",
+	}
+	for _, text := range cases {
+		if !json.Valid([]byte(text)) {
+			t.Fatalf("invalid JSON fixture: %q", text)
+		}
+		if got, n := stripNotification(text); got != text || n != "" {
+			t.Fatalf("JSON string changed: %q -> %q %q", text, got, n)
+		}
+	}
+
+	jsonText := cases[0]
+	if got, n := stripNotification(jsonText + "\n<alma_notification>done</alma_notification>"); got != jsonText+"\n" || n != "done" {
+		t.Fatalf("real block after JSON: %q %q", got, n)
+	}
+	if got, n := stripNotification(`The board is 5". <alma_notification>done</alma_notification>`); got != `The board is 5". ` || n != "done" {
+		t.Fatalf("prose quote swallowed notification: %q %q", got, n)
+	}
+}
+
+func TestStripNotificationJSONStreaming(t *testing.T) {
+	for _, full := range []string{
+		`{"text":"<alma_notification>keep-me</alma_notification>","ok":true}`,
+		`{"text":"<alma_notification>","ok":true}`,
+		`{"text":"<alma_notification></alma_notification>","ok":true}`,
+		`{"text":"escaped \"quote\" <alma_notification>keep-me</alma_notification>","ok":true}`,
+	} {
+		prev := ""
+		runes := []rune(full)
+		for n := 1; n <= len(runes); n++ {
+			out, _ := stripNotification(string(runes[:n]))
+			if !strings.HasPrefix(out, prev) {
+				t.Fatalf("shrank at %d: %q after %q", n, out, prev)
+			}
+			prev = out
+		}
+		if prev != full {
+			t.Fatalf("streamed JSON changed: %q -> %q", full, prev)
+		}
+	}
+}
+
+func TestStripNotificationFromPartsJSON(t *testing.T) {
+	for _, result := range []string{
+		`{"text":"<alma_notification>keep-me</alma_notification>","ok":true}`,
+		`{"text":"<alma_notification>","ok":true}`,
+		`{"text":"<alma_notification></alma_notification>","ok":true}`,
+	} {
+		input := jsjson.Obj("result", result)
+		output := jsjson.Obj("result", result)
+		parts := []ai.UIMessagePart{
+			{Type: "text", Text: result},
+			{Type: "tool-AttemptCompletion", Input: input, Output: output},
+		}
+		if n := stripNotificationFromParts(parts); n != "" {
+			t.Fatalf("unexpected notification %q", n)
+		}
+		if parts[0].Text != result || input.GetString("result") != result || output.GetString("result") != result {
+			t.Fatalf("JSON part changed: %+v input=%q output=%q", parts[0], input.GetString("result"), output.GetString("result"))
+		}
+	}
+
+	jsonText := `{"text":"<alma_notification>keep-me</alma_notification>","ok":true}`
+	parts := []ai.UIMessagePart{{Type: "text", Text: jsonText + "\n<alma_notification>done</alma_notification>"}}
+	if n := stripNotificationFromParts(parts); n != "done" {
+		t.Fatalf("notification = %q", n)
+	}
+	if parts[0].Text != jsonText+"\n" {
+		t.Fatalf("text = %q", parts[0].Text)
+	}
+
+	input := jsjson.Obj("result", jsonText+"\n<alma_notification>done</alma_notification>")
+	output := jsjson.Obj("result", jsonText+"\n<alma_notification>done</alma_notification>")
+	parts = []ai.UIMessagePart{{Type: "tool-AttemptCompletion", Input: input, Output: output}}
+	if n := stripNotificationFromParts(parts); n != "done" {
+		t.Fatalf("AttemptCompletion notification = %q", n)
+	}
+	if input.GetString("result") != jsonText || output.GetString("result") != jsonText {
+		t.Fatalf("AttemptCompletion results changed: input=%q output=%q", input.GetString("result"), output.GetString("result"))
+	}
+}
+
 // A reply that names the tag keeps everything after the name (Discord: Ian),
 // and the visible text still never shrinks while it streams.
 func TestStripNotificationNamedTag(t *testing.T) {

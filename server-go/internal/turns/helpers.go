@@ -20,23 +20,76 @@ const (
 	notificationClose = "</alma_notification>"
 )
 
-// withholdPartialTagSuffix drops the longest suffix of s that is a proper
-// prefix of the opening tag (a half-arrived "<alma_no" never flashes).
-func withholdPartialTagSuffix(s string) string {
-	maxLen := min(len(s), len(notificationOpen)-1)
-	for n := maxLen; n > 0; n-- {
-		if strings.HasPrefix(notificationOpen, s[len(s)-n:]) {
-			return s[:len(s)-n]
+// jsonStringState tracks double-quoted JSON strings without requiring the
+// whole document to be valid yet: streaming passes cumulative prefixes here.
+// A quote starts a JSON string only at a JSON string boundary (the start of the
+// reply or after `{`, `[`, `,`, `:`), so prose quotes such as `5"` cannot
+// swallow a real trailing notification.
+type jsonStringState struct {
+	inString          bool
+	escaped           bool
+	prevNonWhitespace byte
+}
+
+func isJSONStringStart(prev byte) bool {
+	return prev == 0 || prev == '{' || prev == '[' || prev == ',' || prev == ':'
+}
+
+func isJSONWhitespace(ch byte) bool {
+	return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r'
+}
+
+func advanceJSONStringState(state *jsonStringState, text string, start, end int) {
+	for i := start; i < end; i++ {
+		ch := text[i]
+		if state.inString {
+			if state.escaped {
+				state.escaped = false
+			} else if ch == '\\' {
+				state.escaped = true
+			} else if ch == '"' {
+				state.inString = false
+				state.prevNonWhitespace = ch
+			}
+			continue
+		}
+		if ch == '"' && isJSONStringStart(state.prevNonWhitespace) {
+			state.inString = true
+			state.escaped = false
+			continue
+		}
+		if !isJSONWhitespace(ch) {
+			state.prevNonWhitespace = ch
 		}
 	}
-	return s
+}
+
+// withholdPartialTagSuffix drops the longest suffix of text[from:] that is a
+// proper prefix of the opening tag (a half-arrived "<alma_no" never flashes).
+// Partial tags inside quoted/JSON string data stay as written.
+func withholdPartialTagSuffix(text string, from int, state *jsonStringState) string {
+	maxLen := min(len(text)-from, len(notificationOpen)-1)
+	for n := maxLen; n > 0; n-- {
+		suffixStart := len(text) - n
+		if !strings.HasPrefix(notificationOpen, text[suffixStart:]) {
+			continue
+		}
+		advanceJSONStringState(state, text, from, suffixStart)
+		if state.inString || (suffixStart > 0 && text[suffixStart-1] == '`') {
+			return text[from:]
+		}
+		return text[from:suffixStart]
+	}
+	return text[from:]
 }
 
 // stripNotification is stripAlmaNotification: the text without the hidden
-// <alma_notification> channel, plus the last closed notification body.
+// <alma_notification> channel, plus the last closed notification body. Literal
+// tags inside JSON strings are data, not the hidden channel.
 func stripNotification(text string) (string, string) {
+	state := jsonStringState{}
 	if !strings.Contains(text, notificationOpen) {
-		return withholdPartialTagSuffix(text), ""
+		return withholdPartialTagSuffix(text, 0, &state), ""
 	}
 	var out strings.Builder
 	notification := ""
@@ -44,13 +97,16 @@ func stripNotification(text string) (string, string) {
 	for {
 		rel := strings.Index(text[from:], notificationOpen)
 		if rel < 0 {
-			out.WriteString(withholdPartialTagSuffix(text[i:]))
+			out.WriteString(withholdPartialTagSuffix(text, i, &state))
 			break
 		}
 		openIdx := from + rel
+		advanceJSONStringState(&state, text, from, openIdx)
 		contentStart := openIdx + len(notificationOpen)
-		if openIdx > 0 && text[openIdx-1] == '`' {
-			// "`<alma_notification>`": the tag's name quoted in the reply.
+		if state.inString || (openIdx > 0 && text[openIdx-1] == '`') {
+			// JSON string data or "`<alma_notification>`": the tag's name
+			// quoted in the reply, not the hidden channel.
+			advanceJSONStringState(&state, text, openIdx, contentStart)
 			from = contentStart
 			continue
 		}
@@ -58,6 +114,7 @@ func stripNotification(text string) (string, string) {
 		if crel < 0 || utf16Len(text[contentStart:contentStart+crel]) > notificationMaxBody {
 			if utf16Len(text[contentStart:]) > notificationMaxBody {
 				// No close nearby: the name written in the reply (Discord: Ian).
+				advanceJSONStringState(&state, text, openIdx, contentStart)
 				from = contentStart
 				continue
 			}
