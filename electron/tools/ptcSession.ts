@@ -12,6 +12,7 @@
  */
 
 import crypto from 'node:crypto';
+import type { ToolExecutionContext } from './toolHooks';
 
 export interface PtcToolCallRecord {
     name: string;
@@ -31,6 +32,51 @@ export interface PtcSessionContext {
     source?: string;
     /** toolCallId of the run_script tool part — lets live inner-call events attach to it. */
     parentToolCallId?: string;
+    /** Image-input capability of the active turn model (undefined = unknown). */
+    visionInput?: boolean;
+}
+
+/**
+ * Parse Go ptchost's `X-Alma-Go-Ptc` base64-encoded JSON header into a
+ * PtcSessionContext + turnId. Non-boolean `visionInput` is ignored so an
+ * omitted or malformed field stays `undefined` (fail-closed unknown).
+ */
+export function parseGoPtcContextHeader(raw: unknown): { context: PtcSessionContext; turnId: string } | null {
+    if (typeof raw !== 'string' || !raw) return null;
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(Buffer.from(raw, 'base64').toString('utf8'));
+    } catch {
+        return null;
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const p = parsed as Record<string, unknown>;
+    const str = (v: unknown) => (typeof v === 'string' ? v : '');
+    return {
+        turnId: str(p.turnId),
+        context: {
+            threadId: str(p.threadId),
+            messageId: str(p.messageId),
+            source: str(p.source) || undefined,
+            parentToolCallId: str(p.parentToolCallId) || undefined,
+            ...(typeof p.visionInput === 'boolean' ? { visionInput: p.visionInput } : {}),
+        },
+    };
+}
+
+/**
+ * Build the ToolExecutionContext for `POST /api/tools/invoke`. Keeps
+ * `rawToolResults: true` so sandbox results stay un-compacted while preserving
+ * the turn's tri-state `visionInput` (`true` | `false` | omitted).
+ */
+export function buildPtcInvokeToolContext(ctx: Pick<PtcSessionContext, 'threadId' | 'messageId' | 'source' | 'visionInput'>): ToolExecutionContext {
+    return {
+        threadId: ctx.threadId,
+        messageId: ctx.messageId,
+        source: ctx.source,
+        rawToolResults: true,
+        ...(typeof ctx.visionInput === 'boolean' ? { visionInput: ctx.visionInput } : {}),
+    };
 }
 
 export interface PtcSession {

@@ -259,7 +259,7 @@ import { repairToolCall, healToolInput, getToolInputJsonSchema } from './tools/t
 import { findCutOffToolCallId, findCutOffToolInput } from './cut-off-tool-input';
 import { runawayNudge, runawayStopMessage, takeRunawayToolInput } from './runaway-tool-input';
 import { createHostedProviderToolMiddleware, withHostedProviderTools } from './tools/hostedProviderTools';
-import { ptcSessionManager, type PtcSessionContext, type PtcToolCallRecord } from './tools/ptcSession';
+import { buildPtcInvokeToolContext, parseGoPtcContextHeader, ptcSessionManager, type PtcSessionContext, type PtcToolCallRecord } from './tools/ptcSession';
 import {
     injectPtcExecutor as injectPtcExecutorShared,
     isPtcDenylisted,
@@ -15289,30 +15289,17 @@ Write it in the same language as the user's message (or the agent's reply if the
      * G3c step 4: a call of a run_script session the Go server holds
      * (server-go/internal/ptchost). Go forwards the sandbox's request as it
      * came, with the bridge secret and the session's context in X-Alma-Go-Ptc
-     * (base64 JSON: threadId, messageId, source, parentToolCallId, turnId);
-     * the session's tools are that turn's (none when the turn is gone: the
-     * live registry answers). Null for any other request.
+     * (base64 JSON: threadId, messageId, source, parentToolCallId, turnId,
+     * optional visionInput); the session's tools are that turn's (none when
+     * the turn is gone: the live registry answers). Null for any other request.
      */
     private goPtcSession(req: express.Request): { context: PtcSessionContext; tools: Record<string, any> } | null {
-        const raw = req.headers['x-alma-go-ptc'];
-        if (typeof raw !== 'string' || !raw || !isGoBridgeRequest(req.headers)) return null;
-        let parsed: unknown;
-        try {
-            parsed = JSON.parse(Buffer.from(raw, 'base64').toString('utf8'));
-        } catch {
-            return null;
-        }
-        if (!parsed || typeof parsed !== 'object') return null;
-        const p = parsed as Record<string, unknown>;
-        const str = (v: unknown) => (typeof v === 'string' ? v : '');
-        const state = this.goTurnBridge?.ptcState(str(p.turnId));
+        if (!isGoBridgeRequest(req.headers)) return null;
+        const parsed = parseGoPtcContextHeader(req.headers['x-alma-go-ptc']);
+        if (!parsed) return null;
+        const state = this.goTurnBridge?.ptcState(parsed.turnId);
         return {
-            context: {
-                threadId: str(p.threadId),
-                messageId: str(p.messageId),
-                source: str(p.source) || undefined,
-                parentToolCallId: str(p.parentToolCallId) || undefined,
-            },
+            context: parsed.context,
             tools: state ? (ptcSessionTools(state as PtcExecutorState) as Record<string, any>) : {},
         };
     }
@@ -15330,7 +15317,11 @@ Write it in the same language as the user's message (or the agent's reply if the
             }
 
             let tools: Record<string, any>;
-            let ctx = { threadId: 'cli', messageId: 'cli', source: 'ptc-cli' as string | undefined };
+            let ctx: Pick<PtcSessionContext, 'threadId' | 'messageId' | 'source' | 'visionInput'> = {
+                threadId: 'cli',
+                messageId: 'cli',
+                source: 'ptc-cli',
+            };
             let parentToolCallId: string | undefined;
             const goPtc = this.goPtcSession(req);
             // A Go-held session's record goes back to Go with the answer.
@@ -15341,13 +15332,23 @@ Write it in the same language as the user's message (or the agent's reply if the
 
             if (goPtc) {
                 tools = goPtc.tools;
-                ctx = { threadId: goPtc.context.threadId, messageId: goPtc.context.messageId, source: goPtc.context.source };
+                ctx = {
+                    threadId: goPtc.context.threadId,
+                    messageId: goPtc.context.messageId,
+                    source: goPtc.context.source,
+                    visionInput: goPtc.context.visionInput,
+                };
                 parentToolCallId = goPtc.context.parentToolCallId;
             } else if (sessionId || token) {
                 const sess = ptcSessionManager.verify(sessionId, token);
                 if (!sess) return res.status(401).json({ error: 'Invalid PTC session or token' });
                 tools = sess.tools as Record<string, any>;
-                ctx = { threadId: sess.context.threadId, messageId: sess.context.messageId, source: sess.context.source };
+                ctx = {
+                    threadId: sess.context.threadId,
+                    messageId: sess.context.messageId,
+                    source: sess.context.source,
+                    visionInput: sess.context.visionInput,
+                };
                 parentToolCallId = sess.context.parentToolCallId;
             } else {
                 // Ad-hoc mode: an optional `context` (e.g. from the claude-subscription MCP
@@ -15470,7 +15471,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     // context — the tool-hooks wrapper must hand back the full result
                     // (secrets still redacted), never a '[alma compacted]' version
                     // that corrupts JSON the caller's code needs to parse.
-                    toolHooksContext.runWithContext({ threadId: ctx.threadId, messageId: ctx.messageId, source: ctx.source, rawToolResults: true }, () =>
+                    toolHooksContext.runWithContext(buildPtcInvokeToolContext(ctx), () =>
                         toolObj.execute(effectiveArgs, { toolCallId: innerCallId, abortSignal: innerAbort.signal })
                     );
                 result = invokeWorkspacePath ? await runWithWorkspaceAsync(invokeWorkspacePath, runTool) : await runTool();

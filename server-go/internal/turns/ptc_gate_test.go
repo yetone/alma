@@ -169,3 +169,39 @@ func TestPtcList(t *testing.T) {
 		t.Error("Node's list was answered in Go")
 	}
 }
+
+func TestPtcGateDefersVisionBlockedCallsToNode(t *testing.T) {
+	yes, no := true, false
+	cases := []struct {
+		name      string
+		vision    *bool
+		wantGated bool
+	}{
+		{name: "vision_false_defers", vision: &no, wantGated: false},
+		{name: "vision_nil_defers", vision: nil, wantGated: false},
+		{name: "vision_true_gates", vision: &yes, wantGated: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			g := &gateHook{block: "not allowed in the background"}
+			tr, _, _, invoke := ptcTurn(t, g, ptcTool("Read", "Read"), ptcTool("BrowserScreenshot", "BrowserScreenshot"))
+			tr.p.TurnVisionInput = tc.vision
+			for _, body := range []string{
+				`{"name":"BrowserScreenshot","args":{}}`,
+				`{"name":"Read","args":{"file_path":"shot.png"}}`,
+			} {
+				g.calls = nil
+				ans, _, ok := invoke(body)
+				if tc.wantGated {
+					if !ok || ans != `{"result":"not allowed in the background"}` || len(g.calls) != 1 {
+						t.Errorf("%s: ok=%v ans=%s calls=%d, want gated", body, ok, ans, len(g.calls))
+					}
+				} else {
+					if ok || len(g.calls) != 0 {
+						t.Errorf("%s: ok=%v ans=%s calls=%d, want deferred to Node vision gate", body, ok, ans, len(g.calls))
+					}
+				}
+			}
+		})
+	}
+}

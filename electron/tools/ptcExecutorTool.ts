@@ -283,6 +283,7 @@ export function ptcOpenSession(state: PtcExecutorState, toolCallId: string): { i
         messageId: ctx?.messageId || 'ptc',
         source: 'ptc-sandbox',
         parentToolCallId: toolCallId,
+        ...(typeof ctx?.visionInput === 'boolean' ? { visionInput: ctx.visionInput } : {}),
     });
     return { id: session.id, token: session.token };
 }

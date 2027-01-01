@@ -144,6 +144,9 @@ func (t *turn) ptcGate(ctx context.Context, call ptcCall) (block string) {
 	if ri, ok := nativeInputFor(call.name, args); ok { // the gate reads the input as the tool gets it
 		args = ri
 	}
+	if personalVisionBlocks(call.name, args, t.p.TurnVisionInput) {
+		return ""
+	}
 	raw, err := jsjson.Marshal(args)
 	if err != nil {
 		raw = []byte("{}")

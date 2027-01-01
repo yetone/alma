@@ -125,8 +125,12 @@ func (t *turn) ptcInvoke(ctx context.Context, call ptcCall) (ptcOutcome, bool) {
 	if web && (nt.Web == nil || t.webViaNode(nt.Web)) || !web && !filepath.IsAbs(nt.Root) {
 		return node, false
 	}
-	ri, ok := nativeInputFor(name, in)                                                                      // G257: Go's references restored; the preview keeps them
-	if !ok || kind == "Read" && (readNeedsNode(in) || imageFileRe.MatchString(in.GetString("file_path"))) { // an image: Node's (G414)
+	ri, ok := nativeInputFor(name, in) // G257: Go's references restored; the preview keeps them
+	readPath := in.GetString("file_path")
+	if readPath == "" {
+		readPath = in.GetString("path")
+	}
+	if !ok || kind == "Read" && (readNeedsNode(in) || imageFileRe.MatchString(readPath)) { // an image: Node's (G414)
 		return node, false
 	}
 	in = ri.(*jsjson.Object)
@@ -143,7 +147,8 @@ func (t *turn) ptcInvoke(ctx context.Context, call ptcCall) (ptcOutcome, bool) {
 	}
 	switch kind {
 	case "Read":
-		run = func(context.Context) (any, error) { return nw.read(in, nil) }
+		vision := t.p.TurnVisionInput
+		run = func(context.Context) (any, error) { return nw.read(in, vision) }
 	case "Glob":
 		run = func(c context.Context) (any, error) { return nw.glob(c, in) }
 	case "Grep":
