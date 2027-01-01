@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -38,6 +39,45 @@ type hdcPicker struct {
 // sending "Continue" when triggered from the usage-limit Switch model button.
 var hdcSwitchContinueSettle = 600 * time.Millisecond
 
+// hdcRemoteMachine returns the non-local machine name from the workspace
+// metadata or an hc:<machine>/<terminal> pane ID so remote panes never share
+// the local host's launch cache or model catalog.
+func hdcRemoteMachine(machine, paneID string) string {
+	if m := strings.TrimSpace(machine); m != "" {
+		if m == "local" {
+			return ""
+		}
+		return m
+	}
+	p := strings.TrimPrefix(strings.TrimSpace(paneID), "herdr:")
+	if rest, ok := strings.CutPrefix(p, "hc:"); ok {
+		if m, _, hasSlash := strings.Cut(rest, "/"); hasSlash && m != "" && m != "local" {
+			return m
+		}
+	}
+	return ""
+}
+
+func hdcLaunchQuery(agent, cwd, account, machine, paneID string, fast bool) string {
+	q := "/api/herdr/models?agent=" + url.QueryEscape(agent)
+	if cwd != "" {
+		q += "&cwd=" + url.QueryEscape(cwd)
+	}
+	if account != "" {
+		q += "&account=" + url.QueryEscape(account)
+	}
+	if machine != "" {
+		q += "&machine=" + url.QueryEscape(machine)
+	}
+	if paneID != "" {
+		q += "&pane=" + url.QueryEscape(paneID)
+	}
+	if fast {
+		q += "&fast=1"
+	}
+	return q
+}
+
 // hdcFetchModels asks the computer what the agent takes (GET
 // /api/herdr/models, its catalog and what its config starts it on).
 func (a *App) hdcFetchModels(ps *hdcPaneSt, d *hdcDraft, agent, cwd string) {
@@ -46,27 +86,38 @@ func (a *App) hdcFetchModels(ps *hdcPaneSt, d *hdcDraft, agent, cwd string) {
 	if agent == "codex" {
 		account = ps.sel.Raw.Account.ID
 	}
-	key := hdsLaunchCacheKey(b.HostID, agent, cwd, account)
+	paneID, machine := ps.sel.Pane.ID, ps.sel.Machine
+	cacheHost := b.HostID
+	if scope := hdcRemoteMachine(machine, paneID); scope != "" {
+		cacheHost += "\x00machine:" + scope
+	}
+	key := hdsLaunchCacheKey(cacheHost, agent, cwd, account)
 	k := &d.picker
 	if k.askFor == key && time.Since(k.askAt) < 5*time.Minute {
 		return
 	}
 	if k.askFor != key {
-		if cached, ok := a.hdsLaunchCached(b.HostID, agent, cwd, account); ok {
+		if cached, ok := a.hdsLaunchCached(cacheHost, agent, cwd, account); ok {
 			k.opts = cached
 		} else {
 			k.opts = herdr.AgentLaunch{} // another agent's list never shows for this one
 		}
 	}
 	k.askFor, k.askAt = key, time.Now()
-	hostID := b.HostID
+	fetch := func(ctx context.Context, fast bool) (herdr.AgentLaunch, bool) {
+		r, err := b.Get(ctx, hdcLaunchQuery(agent, cwd, account, machine, paneID, fast))
+		if err != nil || !r.OK {
+			return herdr.AgentLaunch{}, false
+		}
+		return herdr.ParseAgentLaunch(r.JSON), true
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		opts, ok := b.AgentLaunchOfFast(ctx, agent, cwd, account)
+		opts, ok := fetch(ctx, true)
 		cancel()
 		a.update(func() {
 			if ok {
-				a.hdsLaunchPut(hostID, agent, cwd, account, opts)
+				a.hdsLaunchPut(cacheHost, agent, cwd, account, opts)
 				if k.askFor == key && !(opts.Loading && len(k.opts.Models) > 0 && len(opts.Models) == 0) {
 					k.opts = opts
 				}
@@ -74,11 +125,11 @@ func (a *App) hdcFetchModels(ps *hdcPaneSt, d *hdcDraft, agent, cwd string) {
 		})
 		for n := 0; ok && opts.Loading && n < hdsLaunchAsks; n++ {
 			ctx2, cancel2 := context.WithTimeout(context.Background(), 30*time.Second)
-			full, ok2 := b.AgentLaunchOf(ctx2, agent, cwd, account)
+			full, ok2 := fetch(ctx2, false)
 			cancel2()
 			if ok2 {
 				a.update(func() {
-					a.hdsLaunchPut(hostID, agent, cwd, account, full)
+					a.hdsLaunchPut(cacheHost, agent, cwd, account, full)
 					if k.askFor == key {
 						k.opts = full
 					}

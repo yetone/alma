@@ -45,7 +45,7 @@ import { GitRepoCache, HerdrWorktreeSettings, makeWorktree, normalizeBase, Workt
 import { macDisplayName } from '../mobile-identity';
 import { sysInfo } from '../legion/sysinfo';
 import { listAgentCommands, listClaudeAgents, listCodexSkills, wslCommandRoots } from './commands';
-import { agentLaunch, effortLaunchArgs, warmAgentModels } from './agent-models';
+import { agentLaunch, effortLaunchArgs, resolveModelsRemoteMachine, warmAgentModels } from './agent-models';
 import { HERDR_AGENT_KINDS, forgetInstalledAgents, installedAgentKinds, installedAgentKindsInWsl, wslDistroOfWorkspace } from './installed-agents';
 import { HerdrHub, type HerdrHubMessage, type HerdrStatusChange } from './hub';
 import { HerdrLaunches, launchRequest } from './launch';
@@ -3594,6 +3594,17 @@ export class HerdrService {
         return this.remoteAddress(paneId) ? null : this.cwdOf(paneId);
     }
 
+    /** Remote SSH machine named by machine, pane, or workspace; null for this host or a WSL distro. */
+    remoteModelsMachine(machine: string, workspace: string, pane: string): string | null {
+        return resolveModelsRemoteMachine({
+            machine,
+            workspace,
+            pane,
+            snapshot: this.hub.currentSnapshot(),
+            isWslMachine: name => Boolean(this.core?.isWslMachine(name)),
+        });
+    }
+
     /** Someone used the chat in a pane: typed into it, answered it, opened it. */
     used(paneId: unknown): void {
         if (typeof paneId === 'string' && paneId) this.lastUsed.set(paneId, Date.now());
@@ -6829,7 +6840,8 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         const fast = req.query.fast === '1' || req.query.fast === 'true';
         const cacheFile = options.dataDir ? path.join(options.dataDir, 'agent-models-cache.json') : undefined;
         const agent = String(req.query.agent ?? '') || defaultAgentOf(options);
-        const result = await agentLaunch(agent, { cwd, fast, cacheFile });
+        const remote = svc.remoteModelsMachine(String(req.query.machine ?? ''), String(req.query.workspace ?? ''), String(req.query.pane ?? '')) ?? undefined;
+        const result = await agentLaunch(agent, { cwd, fast, cacheFile, ...(remote ? { remote } : {}) });
         if (options.skipPermissions && supportsPermissionMode(agent)) {
             res.json({ ...result, defaultPermissionMode: options.skipPermissions() ? 'bypass' : 'ask' });
             return;

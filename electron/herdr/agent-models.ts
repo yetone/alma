@@ -19,6 +19,8 @@ import path from 'path';
 import { augmentedAcpPath, resolveAgyCliPath } from '../acp-launch';
 import { codexCatalogCandidates } from '../codex-model-catalog';
 import { claudeModelConfig, claudeSettingsLayers } from './claude-models';
+import { machineOf } from './core-machine';
+import { fromCoreId, isCoreId } from './core-snapshot';
 
 export interface AgentModel {
     /** What `--model` takes. */
@@ -67,6 +69,49 @@ export interface AgentConfigRoots {
     fast?: boolean;
     /** Optional disk cache file path for CLI-listed model catalogs (shared with Go server). */
     cacheFile?: string;
+    /** Remote SSH machine name: never read this computer's configs, CLIs, or caches for it. */
+    remote?: string;
+}
+
+/**
+ * Resolves the non-local, non-WSL SSH machine name named by `machine`, `pane`,
+ * or `workspace`; null means this computer (or a local WSL distro).
+ */
+export function resolveModelsRemoteMachine(opts: {
+    machine?: string;
+    workspace?: string;
+    pane?: string;
+    snapshot?: unknown;
+    isWslMachine?: (name: string) => boolean;
+}): string | null {
+    const clean = (name: string | null | undefined): string | null => {
+        const m = (name ?? '').trim();
+        if (!m || m === 'local' || opts.isWslMachine?.(m)) return null;
+        return m;
+    };
+    const askedMachine = (opts.machine ?? '').trim();
+    if (askedMachine) return clean(askedMachine);
+    const snap = opts.snapshot as {
+        panes?: { pane_id?: unknown; workspace_id?: unknown }[];
+        workspaces?: { workspace_id?: unknown; machine?: unknown }[];
+    } | null;
+    const workspaceMachine = (wsId: string): string | null => {
+        const ws = Array.isArray(snap?.workspaces) ? snap.workspaces.find(w => w?.workspace_id === wsId) : undefined;
+        return typeof ws?.machine === 'string' ? clean(ws.machine) : null;
+    };
+    const rawPane = (opts.pane ?? '').trim().replace(/^herdr:/, '');
+    let ws = (opts.workspace ?? '').trim();
+    if (rawPane) {
+        if (isCoreId(rawPane)) {
+            const m = machineOf(fromCoreId(rawPane));
+            if (m) return clean(m);
+        }
+        if (!ws && Array.isArray(snap?.panes)) {
+            const hit = snap.panes.find(p => p?.pane_id === rawPane);
+            if (typeof hit?.workspace_id === 'string') ws = hit.workspace_id;
+        }
+    }
+    return ws ? workspaceMachine(ws) : null;
 }
 
 const LAUNCH: Record<string, { efforts: string[]; model?: string[]; effort?: string[] }> = {
@@ -98,6 +143,7 @@ const CLAUDE_MODELS: AgentModel[] = [
  * it replaces the built-in list, as in Claude Code's own /model (Discord: runtu).
  */
 export function claudeModels(roots: AgentConfigRoots = {}): AgentModel[] {
+    if (roots.remote) return CLAUDE_MODELS.map(m => ({ ...m }));
     const env = roots.env ?? process.env;
     const home = roots.home ?? os.homedir();
     const customDir = env.CLAUDE_CONFIG_DIR?.trim();
@@ -730,6 +776,9 @@ export function warmAgentModels(installed: readonly string[], cacheFile?: string
 }
 
 async function agentModelsWithLoading(agent: string, roots: AgentConfigRoots = {}): Promise<{ models: AgentModel[]; loading: boolean }> {
+    if (roots.remote) {
+        return { models: agent === 'claude' ? claudeModels(roots) : [], loading: false };
+    }
     const hasRoots = roots.env !== undefined || roots.home !== undefined;
     const env = roots.env ?? process.env;
     const home = roots.home ?? os.homedir();
@@ -1420,6 +1469,7 @@ export function opencodeCurrent(roots: AgentConfigRoots = {}): AgentCurrent {
 
 /** What agent starts on with no flags, where its config can be read. */
 export function agentCurrent(agent: string, roots: AgentConfigRoots = {}, models: AgentModel[] = []): AgentCurrent {
+    if (roots.remote) return {};
     if (agent === 'claude') return claudeCurrent(roots);
     if (agent === 'codex') return codexCurrent(roots);
     if (agent === 'pi') return piCurrent(roots);
@@ -1464,6 +1514,7 @@ function hasEffortArg(args?: readonly string[]): boolean {
 }
 
 function cachedModelsForEffort(agent: string, roots: AgentConfigRoots): AgentModel[] {
+    if (roots.remote) return agent === 'claude' ? claudeModels(roots) : [];
     const hasRoots = roots.env !== undefined || roots.home !== undefined;
     const env = roots.env ?? process.env;
     const home = roots.home ?? os.homedir();

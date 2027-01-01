@@ -1005,7 +1005,7 @@ func (s *Service) WarmAgentModels(installed []string) {
 	for _, agent := range installed {
 		switch agent {
 		case "claude":
-			_, _ = s.claudeListed("", true)
+			_, _ = s.claudeListed(s.modelRoots(""), true)
 		case "agy":
 			_, _ = s.listedModels("", AgyListedModels, true, "agy", "models")
 		case "omp":
@@ -1019,9 +1019,15 @@ func (s *Service) WarmAgentModels(installed []string) {
 // agentModels is AgentModels with optional non-blocking cold fast path and
 // config roots (so Codex honors project/user model_catalog_json).
 func (s *Service) agentModels(agent string, roots AgentConfigRoots, fast bool) ([]AgentModel, bool) {
+	if roots.Remote != "" {
+		if agent == "claude" {
+			return slices.Clone(claudeModels), false
+		}
+		return []AgentModel{}, false
+	}
 	switch agent {
 	case "claude":
-		listed, loading := s.claudeListed(roots.Wsl, fast)
+		listed, loading := s.claudeListed(roots, fast)
 		return ClaudeModels(roots, listed), loading
 	case "codex":
 		if s.models.codexCatalog != nil {
@@ -1100,6 +1106,12 @@ func (s *Service) cachedListedModels(wsl, name string, args ...string) []AgentMo
 }
 
 func (s *Service) effortModels(agent string, roots AgentConfigRoots) []AgentModel {
+	if roots.Remote != "" {
+		if agent == "claude" {
+			return slices.Clone(claudeModels)
+		}
+		return nil
+	}
 	switch agent {
 	case "claude":
 		return ClaudeModels(roots, nil)
@@ -1255,14 +1267,66 @@ func (s *Service) effortLaunchArgs(agent, cwd, effort string, args []string) []s
 	return out
 }
 
+func (s *Service) isWslMachine(name string) bool {
+	if s == nil || s.Runtime == nil || s.Runtime.Router == nil || name == "" {
+		return false
+	}
+	w, ok := s.Runtime.Router.Core.(interface{ IsWslMachine(string) bool })
+	return ok && w.IsWslMachine(name)
+}
+
+// remoteMachineOf returns the non-local, non-WSL SSH machine name named by
+// machine, pane, or workspace; "" means this computer (or a local WSL distro).
+func (s *Service) remoteMachineOf(machine, workspace, pane string) string {
+	clean := func(name string) string {
+		m := strings.TrimSpace(name)
+		if m == "" || m == "local" || s.isWslMachine(m) {
+			return ""
+		}
+		return m
+	}
+	if m := strings.TrimSpace(machine); m != "" {
+		return clean(m)
+	}
+	var snap any
+	if s != nil && s.Runtime != nil && s.Runtime.Hub != nil {
+		snap = s.Runtime.Hub.CurrentSnapshot()
+	}
+	if p := normalizePaneRef(strings.TrimSpace(pane)); p != "" {
+		if strings.HasPrefix(p, CorePrefix) {
+			if m := MachineOf(fromCoreID(p)); m != "" {
+				return clean(m)
+			}
+		}
+		if strings.TrimSpace(workspace) == "" && snap != nil {
+			for _, v := range asAnyList(ccGet(snap, "panes")) {
+				if po := objOf(v); po != nil && val(po, "pane_id") == p {
+					workspace, _ = strAt(po, "workspace_id")
+					break
+				}
+			}
+		}
+	}
+	if ws := strings.TrimSpace(workspace); ws != "" && snap != nil {
+		return clean(machineOfWorkspace(snap, ws))
+	}
+	return ""
+}
+
 // agentLaunchJS is agentLaunch(): the route's answer, the models with the
 // levels the agent takes and the arguments that start it on them; an agent
 // with no launch can't be started on a pick.
-func (s *Service) agentLaunchJS(agent, cwd, account string, fast bool) *jsonx.Object {
-	roots := s.modelRoots(cwd)
-	// Resolve only registered IDs on this host. A WSL workspace uses the
-	// distro's own configuration, never a host-side account directory.
-	if agent == "codex" && account != "" && roots.Wsl == "" && s.Runtime != nil {
+func (s *Service) agentLaunchJS(agent, cwd, account, remote string, fast bool) *jsonx.Object {
+	var roots AgentConfigRoots
+	if remote != "" {
+		// Bypass modelRoots(cwd) so a remote Linux path isn't misread as host WSL.
+		roots = AgentConfigRoots{Env: map[string]string{}, Remote: remote}
+	} else {
+		roots = s.modelRoots(cwd)
+	}
+	// Resolve only registered IDs on this host. A WSL workspace or remote SSH
+	// machine uses its own configuration, never a host-side account directory.
+	if agent == "codex" && account != "" && roots.Wsl == "" && roots.Remote == "" && s.Runtime != nil {
 		if x, ok := s.Runtime.Accounts.Get(account); ok && x.Agent == agent && x.Dir != "" {
 			env := map[string]string{}
 			maps.Copy(env, roots.Env)
@@ -1272,7 +1336,7 @@ func (s *Service) agentLaunchJS(agent, cwd, account string, fast bool) *jsonx.Ob
 	}
 	list, loading := s.agentModels(agent, roots, fast)
 	var problem *jsonx.Object
-	if len(list) == 0 && !loading {
+	if len(list) == 0 && !loading && roots.Remote == "" {
 		problem = s.listProblem(agent, roots).JS()
 	}
 	models := make([]any, 0, len(list))
@@ -1305,7 +1369,7 @@ func (s *Service) agentLaunchJS(agent, cwd, account string, fast bool) *jsonx.Ob
 		launch.Set("effort", anyStrings(l.effort))
 	}
 	out := obj("models", models, "efforts", anyStrings(l.efforts), "launch", launch)
-	if agent == "opencode" && roots.Wsl == "" && opencodeSwitches(list) {
+	if agent == "opencode" && roots.Wsl == "" && roots.Remote == "" && opencodeSwitches(list) {
 		out.Set("switch", true) // a running chat's can be changed too; older servers can't, nor can one inside WSL
 	}
 	if agent == "dim" && len(list) > 0 {
@@ -1335,9 +1399,11 @@ func (s *Service) agentModelsRoute(w http.ResponseWriter, r *http.Request, _ []b
 		agent = s.defaultAgent(r.Context())
 	}
 	// `current` reads the chat's folder (cwd=, absolute) for its project
-	// settings; one inside WSL has the distro's agent.
+	// settings; one inside WSL has the distro's agent, and one on a remote
+	// SSH machine never reads this host's configs, CLIs, or caches.
 	fast := q["fast"] == "1" || q["fast"] == "true"
-	out := s.agentLaunchJS(agent, q["cwd"], q["account"], fast)
+	remote := s.remoteMachineOf(q["machine"], q["workspace"], q["pane"])
+	out := s.agentLaunchJS(agent, q["cwd"], q["account"], remote, fast)
 	if s.DB != nil && SupportsPermissionMode(agent) {
 		if s.skipPermissions(r.Context()) {
 			out.Set("defaultPermissionMode", PermissionModeBypass)
