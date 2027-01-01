@@ -82,6 +82,142 @@ func str(o *jsonx.Object, k string) string {
 	return s
 }
 
+func runAt(r *jsonx.Object) string {
+	if at := str(r, "completedAt"); at != "" {
+		return at
+	}
+	return str(r, "startedAt")
+}
+
+// isStoppedRun reports whether a run ended because the user stopped it
+// (POST /api/personal/stop or a pre-fix generation_stopped event).
+func isStoppedRun(r *jsonx.Object) bool {
+	if r.Val("stopped") == true {
+		return true
+	}
+	return str(r, "status") == "failed" &&
+		str(r, "error") == "Stopped" &&
+		str(r, "reportStatus") == "skipped" &&
+		str(r, "reportSkipReason") == "suppressed"
+}
+
+// orphanAction decides what a deleted non-main thread means for a run:
+// "keep" when its thread is missing/main/present, "detach" for a finished
+// run whose report already landed in the main conversation, or "drop".
+func orphanAction(r *jsonx.Object, mainID string, exists func(string) bool) string {
+	if exists == nil {
+		return "keep"
+	}
+	tid := str(r, "threadId")
+	if tid == "" || tid == mainID || exists(tid) {
+		return "keep"
+	}
+	if str(r, "status") == "done" && str(r, "reportMessageId") != "" {
+		return "detach"
+	}
+	return "drop"
+}
+
+// filterPendingApprovals removes pending approvals whose non-main thread, or
+// whose referenced run's non-main thread (across all kinds), no longer exists.
+func filterPendingApprovals(allRuns, approvals []*jsonx.Object, mainID string, exists func(string) bool) []*jsonx.Object {
+	if len(approvals) == 0 || exists == nil {
+		return approvals
+	}
+	runIDs := map[string]bool{}
+	for _, ap := range approvals {
+		if rid := str(ap, "runId"); rid != "" {
+			runIDs[rid] = true
+		}
+	}
+	byID := map[string]*jsonx.Object{}
+	if len(runIDs) > 0 {
+		for _, r := range allRuns {
+			if id := str(r, "id"); runIDs[id] {
+				byID[id] = r
+			}
+		}
+	}
+	kept := make([]*jsonx.Object, 0, len(approvals))
+	for _, ap := range approvals {
+		if tid := str(ap, "threadId"); tid != "" && tid != mainID && !exists(tid) {
+			continue
+		}
+		if rid := str(ap, "runId"); rid != "" {
+			if r := byID[rid]; r != nil && orphanAction(r, mainID, exists) == "drop" {
+				continue
+			}
+		}
+		kept = append(kept, ap)
+	}
+	return kept
+}
+
+// selectLiveRuns walks allRuns newest-first, applies match before checking
+// thread existence, detaches threadId from completed reported runs whose work
+// thread was deleted, drops other orphaned runs, and stops once limit live
+// runs are collected (when limit > 0).
+func selectLiveRuns(allRuns []*jsonx.Object, mainID string, exists func(string) bool, limit int, match func(*jsonx.Object) bool) []*jsonx.Object {
+	capHint := len(allRuns)
+	if limit > 0 && limit < capHint {
+		capHint = limit
+	}
+	out := make([]*jsonx.Object, 0, capHint)
+	for i := len(allRuns) - 1; i >= 0; i-- {
+		if limit > 0 && len(out) >= limit {
+			break
+		}
+		r := allRuns[i]
+		if match != nil && !match(r) {
+			continue
+		}
+		if exists != nil {
+			switch orphanAction(r, mainID, exists) {
+			case "drop":
+				continue
+			case "detach":
+				cp := r.Clone()
+				cp.Delete("threadId")
+				out = append(out, cp)
+				continue
+			}
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// FilterOrphanedRuns removes runs and pending approvals whose linked non-main
+// thread no longer exists, and detaches threadId from completed runs that
+// already posted their report to the main conversation, preserving run order.
+func FilterOrphanedRuns(runs, approvals []*jsonx.Object, mainID string, exists func(string) bool) ([]*jsonx.Object, []*jsonx.Object) {
+	if exists == nil {
+		return runs, approvals
+	}
+	keptAps := filterPendingApprovals(runs, approvals, mainID, exists)
+	rev := selectLiveRuns(runs, mainID, exists, 0, nil)
+	keptRuns := make([]*jsonx.Object, len(rev))
+	for i, r := range rev {
+		keptRuns[len(rev)-1-i] = r
+	}
+	return keptRuns, keptAps
+}
+
+func memoThreadExists(ctx context.Context, host Host) func(string) bool {
+	if host == nil {
+		return nil
+	}
+	cache := map[string]bool{}
+	return func(id string) bool {
+		if ok, hit := cache[id]; hit {
+			return ok
+		}
+		ok := host.ThreadExists(ctx, id)
+		cache[id] = ok
+		return ok
+	}
+}
+
 // BuildToday sorts runs and approvals (state.json's) into the window's rows.
 func BuildToday(runs, approvals []*jsonx.Object, rg TodayRange) TodayResult {
 	var res TodayResult
@@ -157,6 +293,10 @@ func BuildToday(runs, approvals []*jsonx.Object, rg TodayRange) TodayResult {
 		summary, title := str(r, "summary"), str(r, "title")
 		inbound, _ := jsonx.AsObject(r.Val("inbound"))
 		switch {
+		case isStoppedRun(r):
+			o.Set("status", "stopped")
+			o.Set("summary", Gist(summary, title, 200))
+			res.Quiet = append(res.Quiet, o)
 		case status == "failed":
 			e := str(r, "error")
 			if e == "" {
@@ -181,7 +321,7 @@ func BuildToday(runs, approvals []*jsonx.Object, rg TodayRange) TodayResult {
 			}
 			o.Set("summary", Gist(s, title, 200))
 			res.Attention = append(res.Attention, o)
-		case status == "skipped", r.Val("stopped") == true, IsQuietRunReply(summary),
+		case status == "skipped", IsQuietRunReply(summary),
 			inbound != nil && str(inbound, "action") == "ignore":
 			o.Set("summary", Gist(summary, title, 200))
 			res.Quiet = append(res.Quiet, o)
@@ -356,18 +496,61 @@ func todayFiles(files []any) []any {
 
 // TodayRows is BuildToday over the agent's state.
 func (a *Agent) TodayRows(rg TodayRange) (TodayResult, string) {
+	return a.TodayRowsContext(context.Background(), rg)
+}
+
+// TodayRowsContext is BuildToday over the agent's state with runs and pending
+// approvals filtered when their non-main thread no longer exists.
+func (a *Agent) TodayRowsContext(ctx context.Context, rg TodayRange) (TodayResult, string) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	a.expireLocked()
-	runs := make([]*jsonx.Object, len(a.st.runs))
-	for i, r := range a.st.runs {
-		runs[i] = r.Clone()
+	live := rg.Live()
+	approvalRunIDs := map[string]bool{}
+	var aps []*jsonx.Object
+	if live {
+		for _, ap := range a.st.approvals {
+			if ap.Val("status") == "pending" {
+				cp := ap.Clone()
+				aps = append(aps, cp)
+				if rid := str(cp, "runId"); rid != "" {
+					approvalRunIDs[rid] = true
+				}
+			}
+		}
 	}
-	aps := make([]*jsonx.Object, len(a.st.approvals))
-	for i, ap := range a.st.approvals {
-		aps[i] = ap.Clone()
+	runs := make([]*jsonx.Object, 0, len(a.st.runs))
+	for _, r := range a.st.runs {
+		status := str(r, "status")
+		keep := status == "running" || status == "waiting" || approvalRunIDs[str(r, "id")]
+		if !keep {
+			if t, err := parseISO(runAt(r)); err == nil && !t.Before(rg.From) && t.Before(rg.To) {
+				keep = true
+			}
+		}
+		if keep {
+			runs = append(runs, r.Clone())
+		}
 	}
-	return BuildToday(runs, aps, rg), a.settingsLocked().ThreadID
+	mainID := a.settingsLocked().ThreadID
+	host := a.host
+	a.mu.Unlock()
+	exists := memoThreadExists(ctx, host)
+	apsOut := filterPendingApprovals(runs, aps, mainID, exists)
+	liveApRunIDs := map[string]bool{}
+	for _, ap := range apsOut {
+		if rid := str(ap, "runId"); rid != "" {
+			liveApRunIDs[rid] = true
+		}
+	}
+	runsOut := selectLiveRuns(runs, mainID, exists, 0, func(r *jsonx.Object) bool {
+		status := str(r, "status")
+		if status == "running" || status == "waiting" || liveApRunIDs[str(r, "id")] {
+			return true
+		}
+		t, err := parseISO(runAt(r))
+		return err == nil && !t.Before(rg.From) && t.Before(rg.To)
+	})
+	return BuildToday(runsOut, apsOut, rg), mainID
 }
 
 // setStr sets k unless v is empty (an undefined field JSON.stringify drops).

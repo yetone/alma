@@ -101,6 +101,7 @@ struct PersonalTodayRow: Identifiable, Equatable, Sendable {
     /// never the raw "[Failed after 3 retries] AI_APICallError…" — unless
     /// the run wrote its reason in a sentence of its own.
     var detail: String {
+        if status == "stopped" { return summary.isEmpty ? String(localized: "Stopped") : summary }
         guard status == "failed" else { return summary.isEmpty ? kindLabel : summary }
         switch failure {
         case "quota": return String(localized: "Out of quota")

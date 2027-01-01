@@ -200,7 +200,7 @@ func (s *Server) personalLocalEvent(frame []byte) {
 	o, _ := jsonx.AsObject(v)
 	typ, _ := o.Val("type").(string)
 	switch typ {
-	case "generation_completed", "generation_error", "generation_stopped":
+	case "generation_completed", "generation_error", "generation_stopped", "thread_deleted":
 	default:
 		return
 	}

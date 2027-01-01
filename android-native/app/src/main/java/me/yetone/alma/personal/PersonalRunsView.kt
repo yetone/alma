@@ -331,7 +331,7 @@ private fun Empty(symbol: String, title: String, text: String) {
 @Composable
 private fun RunRow(app: AppModel, run: BackgroundRun, dismiss: () -> Unit) {
     val id = run.threadId
-    TaskRow(run.status, run.statusLabel, run.title, detail(run), opens = id != null) {
+    TaskRow(run.status, run.statusLabel, run.title, detail(run), opens = id != null, stopped = run.stopped) {
         if (id == null) return@TaskRow
         dismiss()
         // Over the Alma page, so Back returns to it.
@@ -360,8 +360,9 @@ private fun ChatRow(app: AppModel, chat: FollowedHerdrChat, dismiss: () -> Unit)
 @Composable
 private fun TaskRow(
     status: BackgroundRun.Status, statusLabel: String, title: String, detail: String,
-    opens: Boolean, open: () -> Unit,
+    opens: Boolean, stopped: Boolean = false, open: () -> Unit,
 ) {
+    val color = if (stopped) Theme.Personal.muted else tint(status)
     Row(
         Modifier.fillMaxWidth()
             .pressableRow(enabled = opens) {
@@ -372,14 +373,14 @@ private fun TaskRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         BreathingDot(
-            tint(status), 8.dp,
-            breathing = status == BackgroundRun.Status.Running && !LocalReduceMotion.current,
+            color, 8.dp,
+            breathing = status == BackgroundRun.Status.Running && !stopped && !LocalReduceMotion.current,
             modifier = Modifier.padding(top = 6.dp),
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 T(title, sysFont(15, FontWeight.Medium), Theme.Personal.ink, Modifier.weight(1f), maxLines = 2)
-                T(statusLabel, sysFont(13, FontWeight.Medium), tint(status), maxLines = 1)
+                T(statusLabel, sysFont(13, FontWeight.Medium), color, maxLines = 1)
             }
             T(detail, sysFont(13), Theme.Personal.muted, Modifier.fillMaxWidth(), maxLines = 2)
         }
@@ -412,6 +413,7 @@ private fun detail(run: BackgroundRun): String {
     run.startedAt?.let { bits += whenText(it) }
     val head = bits.joinToString(" · ")
     val live = if (run.status == BackgroundRun.Status.Running || run.status == BackgroundRun.Status.Waiting) run.progress else null
-    val text = run.error ?: run.summary ?: live
+    val err = if (run.stopped && run.error == "Stopped") null else run.error
+    val text = err ?: run.summary ?: live
     return if (!text.isNullOrEmpty()) "$head — $text" else head
 }

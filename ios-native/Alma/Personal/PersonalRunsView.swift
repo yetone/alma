@@ -260,7 +260,7 @@ struct PersonalRunsSheet: View {
     }
 
     private func row(_ run: BackgroundRun) -> some View {
-        rowButton(status: run.status, statusLabel: run.statusLabel, title: run.title, detail: detail(run), opens: run.threadId != nil) {
+        rowButton(status: run.status, statusLabel: run.statusLabel, stopped: run.stopped, title: run.title, detail: detail(run), opens: run.threadId != nil) {
             guard let id = run.threadId else { return }
             // Over the Alma page, so Back returns to it.
             app.open(threadId: id, push: true)
@@ -283,7 +283,7 @@ struct PersonalRunsSheet: View {
         }
     }
 
-    private func rowButton(status: BackgroundRun.Status, statusLabel: String, title: String, detail: String,
+    private func rowButton(status: BackgroundRun.Status, statusLabel: String, stopped: Bool = false, title: String, detail: String,
                            opens: Bool, open: @escaping () -> Void) -> some View {
         Button {
             guard opens else { return }
@@ -293,7 +293,7 @@ struct PersonalRunsSheet: View {
         } label: {
             HStack(alignment: .top, spacing: 10) {
                 // Re-made on a change, so a chat that starts working again breathes.
-                StatusDot(status: status).id(status).padding(.top, 5)
+                StatusDot(status: status, stopped: stopped).id("\(status.rawValue)-\(stopped)").padding(.top, 5)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(title)
@@ -303,7 +303,7 @@ struct PersonalRunsSheet: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Text(statusLabel)
                             .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(StatusDot.tint(status))
+                            .foregroundStyle(StatusDot.tint(status, stopped: stopped))
                     }
                     Text(detail)
                         .font(.system(size: 13))
@@ -347,7 +347,8 @@ struct PersonalRunsSheet: View {
         if let d = run.startedAt { bits.append(when(d)) }
         let head = bits.joined(separator: " · ")
         let live = run.status == .running || run.status == .waiting ? run.progress : nil
-        if let text = run.error ?? run.summary ?? live, !text.isEmpty { return head + " — " + text }
+        let err = run.stopped && run.error == "Stopped" ? nil : run.error
+        if let text = err ?? run.summary ?? live, !text.isEmpty { return head + " — " + text }
         return head
     }
 }
@@ -355,9 +356,11 @@ struct PersonalRunsSheet: View {
 /// A run's state at a glance; a running one breathes.
 private struct StatusDot: View {
     let status: BackgroundRun.Status
+    var stopped = false
     @Environment(\.accessibilityReduceMotion) private var still
 
-    static func tint(_ s: BackgroundRun.Status) -> Color {
+    static func tint(_ s: BackgroundRun.Status, stopped: Bool = false) -> Color {
+        if stopped { return Theme.Personal.muted }
         switch s {
         case .running: Theme.Personal.teal
         case .waiting: Theme.Personal.amber
@@ -367,7 +370,7 @@ private struct StatusDot: View {
     }
 
     var body: some View {
-        BreathingDot(color: Self.tint(status), size: 8, breathing: status == .running && !still)
+        BreathingDot(color: Self.tint(status, stopped: stopped), size: 8, breathing: status == .running && !stopped && !still)
             .accessibilityHidden(true)
     }
 }

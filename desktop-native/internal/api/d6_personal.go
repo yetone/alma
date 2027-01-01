@@ -75,17 +75,25 @@ type D6Inbound struct {
 
 // D6BackgroundRun is BackgroundRun.
 type D6BackgroundRun struct {
-	ID          string     `json:"id"`
-	Kind        string     `json:"kind"`   // routine | dispatch | inbound
-	Title       string     `json:"title"`  //
-	Status      string     `json:"status"` // running | waiting | done | failed | skipped
-	ThreadID    string     `json:"threadId,omitempty"`
-	StartedAt   string     `json:"startedAt"`
-	CompletedAt string     `json:"completedAt,omitempty"`
-	Summary     string     `json:"summary,omitempty"`
-	Error       string     `json:"error,omitempty"`
-	CostUsd     float64    `json:"costUsd"`
-	Inbound     *D6Inbound `json:"inbound,omitempty"`
+	ID               string     `json:"id"`
+	Kind             string     `json:"kind"`   // routine | dispatch | inbound
+	Title            string     `json:"title"`  //
+	Status           string     `json:"status"` // running | waiting | done | failed | skipped
+	Stopped          bool       `json:"stopped,omitempty"`
+	ReportSkipReason string     `json:"reportSkipReason,omitempty"`
+	ThreadID         string     `json:"threadId,omitempty"`
+	StartedAt        string     `json:"startedAt"`
+	CompletedAt      string     `json:"completedAt,omitempty"`
+	Summary          string     `json:"summary,omitempty"`
+	Error            string     `json:"error,omitempty"`
+	CostUsd          float64    `json:"costUsd"`
+	Inbound          *D6Inbound `json:"inbound,omitempty"`
+}
+
+// IsStopped reports whether the run ended because the user stopped it
+// (including pre-fix generation_stopped records lacking stopped: true).
+func (r *D6BackgroundRun) IsStopped() bool {
+	return r.Stopped || (r.Status == "failed" && r.Error == "Stopped" && r.ReportSkipReason == "suppressed")
 }
 
 // D6Approval is PersonalApproval.

@@ -213,9 +213,10 @@ fun PersonalActivitySection(app: AppModel, model: PersonalActivityModel) {
                                 T(run.title, sysFont(15, FontWeight.Medium), Theme.Personal.ink, Modifier.weight(1f), maxLines = 1, verbatim = true)
                                 T(
                                     run.statusLabel, sysFont(13),
-                                    when (run.status) {
-                                        BackgroundRun.Status.Failed -> Theme.Text.destructive
-                                        BackgroundRun.Status.Waiting -> Theme.Status.waiting
+                                    when {
+                                        run.stopped -> Theme.Personal.muted
+                                        run.status == BackgroundRun.Status.Failed -> Theme.Text.destructive
+                                        run.status == BackgroundRun.Status.Waiting -> Theme.Status.waiting
                                         else -> Theme.Personal.muted
                                     },
                                 )
@@ -260,7 +261,8 @@ private fun detail(run: BackgroundRun): String {
     run.startedAt?.let { bits += me.yetone.alma.threads.relative(it.toEpochMilli()) }
     if (run.costUsd > 0) bits += PersonalMoney.format(run.costUsd)
     val head = bits.joinToString(" · ")
-    val text = run.error ?: run.summary
+    val err = if (run.stopped && run.error == "Stopped") null else run.error
+    val text = err ?: run.summary
     return if (!text.isNullOrEmpty()) "$head — $text" else head
 }
 

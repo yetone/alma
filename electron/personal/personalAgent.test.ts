@@ -656,9 +656,371 @@ describe('PersonalAgent', () => {
         const { agent, posted } = setup();
         const run = await agent.dispatch({ title: 'Draft', task: 'Write it' });
         agent.onThreadEvent('generation_stopped', { threadId: run.threadId! });
-        expect(agent.getRun(run.id)?.status).toBe('failed');
-        expect(agent.getRun(run.id)?.error).toBe('Stopped');
+        expect(agent.getRun(run.id)).toMatchObject({ status: 'failed', stopped: true, error: 'Stopped' });
         expect(posted).toHaveLength(0);
+    });
+
+    it('cleans up runs and pending approvals when a non-main thread is deleted', async () => {
+        fs.writeFileSync(
+            path.join(dir, 'state.json'),
+            JSON.stringify({
+                settings: { threadId: 'main' },
+                spend: { '2026-11-25': 1.25 },
+                runs: [
+                    {
+                        id: 'r-stop',
+                        kind: 'dispatch',
+                        title: 'Cancelled',
+                        status: 'failed',
+                        stopped: true,
+                        error: 'Stopped',
+                        reportStatus: 'skipped',
+                        reportSkipReason: 'suppressed',
+                        threadId: 't-del',
+                        source: 'dispatch',
+                        startedAt: '2026-11-25T10:00:00.000Z',
+                        completedAt: '2026-11-25T10:01:00.000Z',
+                        costUsd: 0.25,
+                    },
+                    {
+                        id: 'r-reported',
+                        kind: 'dispatch',
+                        title: 'Reported',
+                        status: 'done',
+                        threadId: 't-rep',
+                        reportMessageId: 'm1',
+                        summary: 'Done',
+                        source: 'dispatch',
+                        startedAt: '2026-11-25T10:02:00.000Z',
+                        completedAt: '2026-11-25T10:03:00.000Z',
+                        costUsd: 0,
+                    },
+                    {
+                        id: 'r-main',
+                        kind: 'routine',
+                        title: 'Main brief',
+                        status: 'failed',
+                        threadId: 'main',
+                        error: 'rate limit',
+                        source: 'cron',
+                        startedAt: '2026-11-25T10:04:00.000Z',
+                        costUsd: 0,
+                    },
+                    {
+                        id: 'r-other',
+                        kind: 'dispatch',
+                        title: 'Alive',
+                        status: 'failed',
+                        threadId: 't-alive',
+                        error: 'timeout',
+                        source: 'dispatch',
+                        startedAt: '2026-11-25T10:05:00.000Z',
+                        costUsd: 0,
+                    },
+                ],
+                approvals: [
+                    {
+                        id: 'ap-del',
+                        runId: 'r-stop',
+                        threadId: 't-del',
+                        category: 'spend',
+                        action: 'pay $5',
+                        status: 'pending',
+                        createdAt: new Date().toISOString(),
+                        messageId: 'n1',
+                    },
+                    {
+                        id: 'ap-alive',
+                        runId: 'r-other',
+                        threadId: 't-alive',
+                        category: 'spend',
+                        action: 'pay $9',
+                        status: 'pending',
+                        createdAt: new Date().toISOString(),
+                    },
+                ],
+                queue: [
+                    { text: 'working', meta: { type: 'message', status: 'progress', runId: 'r-stop' } },
+                    { text: 'keep', meta: { type: 'message', status: 'done', runId: 'r-other' } },
+                ],
+            })
+        );
+        const h = makeHost();
+        h.threads.set('t-alive', { title: 'Alive' });
+        h.posted.push({ id: 'n1', threadId: 'main', text: 'ask', meta: { type: 'approval', status: 'pending' } });
+        const agent = new PersonalAgent(dir);
+        agent.attach(h.host);
+
+        // Deleting a stopped/failed run thread removes the run, expires its approval, drops progress notice, and keeps spend.
+        agent.onThreadEvent('thread_deleted', { threadId: 't-del' });
+        expect(agent.getRun('r-stop')).toBeNull();
+        expect(agent.pendingApprovals().map(a => a.id)).toEqual(['ap-alive']);
+        expect(h.posted[0].meta).toMatchObject({ status: 'expired', title: 'Cancelled' });
+        const saved = JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8'));
+        expect(saved.spend['2026-11-25']).toBe(1.25);
+        expect(saved.queue).toHaveLength(1);
+
+        // Deleting a finished run's thread detaches threadId but keeps the delivered report row.
+        agent.onThreadEvent('thread_deleted', { threadId: 't-rep' });
+        expect(agent.getRun('r-reported')?.threadId).toBeUndefined();
+        expect(agent.getRun('r-reported')?.reportMessageId).toBe('m1');
+
+        // Deleting the main conversation itself must not wipe runs tied to main.
+        h.threads.delete('main');
+        agent.onThreadEvent('thread_deleted', { threadId: 'main' });
+        expect(agent.getRun('r-main')).not.toBeNull();
+        expect(agent.getRun('r-other')).not.toBeNull();
+    });
+
+    it('filters pre-existing orphaned runs on runsView and todayInputs without mutating state', async () => {
+        const now = new Date('2026-11-25T12:00:00.000Z');
+        fs.writeFileSync(
+            path.join(dir, 'state.json'),
+            JSON.stringify({
+                settings: { threadId: 'main' },
+                runs: [
+                    {
+                        id: 'orphan-fail',
+                        kind: 'dispatch',
+                        title: 'Gone fail',
+                        status: 'failed',
+                        threadId: 'gone1',
+                        error: 'boom',
+                        source: 'dispatch',
+                        startedAt: '2026-11-25T10:00:00.000Z',
+                        completedAt: '2026-11-25T10:01:00.000Z',
+                        costUsd: 0,
+                    },
+                    {
+                        id: 'orphan-old-wait',
+                        kind: 'dispatch',
+                        title: 'Gone wait',
+                        status: 'waiting',
+                        threadId: 'gone2',
+                        source: 'dispatch',
+                        startedAt: '2026-11-24T10:00:00.000Z',
+                        costUsd: 0,
+                    },
+                    {
+                        id: 'orphan-rep',
+                        kind: 'dispatch',
+                        title: 'Reported',
+                        status: 'done',
+                        threadId: 'gone3',
+                        reportMessageId: 'm1',
+                        summary: 'ok',
+                        source: 'dispatch',
+                        startedAt: '2026-11-25T10:02:00.000Z',
+                        completedAt: '2026-11-25T10:03:00.000Z',
+                        costUsd: 0,
+                    },
+                    {
+                        id: 'live',
+                        kind: 'dispatch',
+                        title: 'Live',
+                        status: 'failed',
+                        threadId: 'alive',
+                        error: 'timeout',
+                        source: 'dispatch',
+                        startedAt: '2026-11-25T10:04:00.000Z',
+                        completedAt: '2026-11-25T10:05:00.000Z',
+                        costUsd: 0,
+                    },
+                ],
+                approvals: [
+                    {
+                        id: 'ap-orphan',
+                        runId: 'orphan-old-wait',
+                        threadId: 'gone2',
+                        category: 'spend',
+                        action: 'pay',
+                        status: 'pending',
+                        createdAt: new Date().toISOString(),
+                    },
+                    {
+                        id: 'ap-live',
+                        runId: 'live',
+                        threadId: 'alive',
+                        category: 'spend',
+                        action: 'pay2',
+                        status: 'pending',
+                        createdAt: new Date().toISOString(),
+                    },
+                ],
+            })
+        );
+        const h = makeHost();
+        h.threads.set('alive', { title: 'Alive' });
+        const agent = new PersonalAgent(dir);
+        agent.attach(h.host);
+
+        const view = agent.runsView(2);
+        expect(view.runs.map(r => r.id)).toEqual(['live', 'orphan-rep']);
+        expect(view.runs[1].threadId).toBeUndefined();
+        expect(view.approvals.map(a => a.id)).toEqual(['ap-live']);
+
+        const rg = { from: new Date('2026-11-25T00:00:00.000Z'), to: new Date('2026-11-26T00:00:00.000Z'), now };
+        const ti = agent.todayInputs(rg);
+        expect(ti.runs.map(r => r.id)).toEqual(['live', 'orphan-rep']);
+        expect(ti.runs[1].threadId).toBeUndefined();
+        expect(ti.approvals.map(a => a.id)).toEqual(['ap-live']);
+        // State stays untouched on read.
+        expect(agent.getRun('orphan-fail')).not.toBeNull();
+        expect(agent.getRun('orphan-rep')?.threadId).toBe('gone3');
+    });
+
+    it('bounds threadExists calls in runsView and filters orphans in overview and approvals view', async () => {
+        const calls: string[] = [];
+        fs.writeFileSync(
+            path.join(dir, 'state.json'),
+            JSON.stringify({
+                settings: { threadId: 'main' },
+                runs: [
+                    {
+                        id: 'r1',
+                        kind: 'dispatch',
+                        title: 'One',
+                        status: 'done',
+                        threadId: 't1',
+                        source: 'dispatch',
+                        startedAt: '2026-11-25T10:00:00.000Z',
+                        completedAt: '2026-11-25T10:01:00.000Z',
+                        costUsd: 0,
+                    },
+                    {
+                        id: 'r2',
+                        kind: 'dispatch',
+                        title: 'Two',
+                        status: 'done',
+                        threadId: 't2',
+                        source: 'dispatch',
+                        startedAt: '2026-11-25T10:02:00.000Z',
+                        completedAt: '2026-11-25T10:03:00.000Z',
+                        costUsd: 0,
+                    },
+                    {
+                        id: 'r3',
+                        kind: 'dispatch',
+                        title: 'Three',
+                        status: 'done',
+                        threadId: 't3',
+                        source: 'dispatch',
+                        startedAt: '2026-11-25T10:04:00.000Z',
+                        completedAt: '2026-11-25T10:05:00.000Z',
+                        costUsd: 0,
+                    },
+                    {
+                        id: 'r4',
+                        kind: 'dispatch',
+                        title: 'Four',
+                        status: 'done',
+                        threadId: 't4',
+                        source: 'dispatch',
+                        startedAt: '2026-11-25T10:06:00.000Z',
+                        completedAt: '2026-11-25T10:07:00.000Z',
+                        costUsd: 0,
+                    },
+                    {
+                        id: 'r5',
+                        kind: 'dispatch',
+                        title: 'Five',
+                        status: 'done',
+                        threadId: 't5',
+                        source: 'dispatch',
+                        startedAt: '2026-11-25T10:08:00.000Z',
+                        completedAt: '2026-11-25T10:09:00.000Z',
+                        costUsd: 0,
+                    },
+                ],
+                approvals: [],
+            })
+        );
+        const h = makeHost({
+            threadExists: id => {
+                calls.push(id);
+                return id === 'main' || ['t1', 't2', 't3', 't4', 't5'].includes(id);
+            },
+        });
+        const agent = new PersonalAgent(dir);
+        agent.attach(h.host);
+
+        expect(agent.runsView(2).runs.map(r => r.id)).toEqual(['r5', 'r4']);
+        expect(calls).toEqual(['t5', 't4']);
+
+        calls.length = 0;
+        expect(agent.overview()).toMatchObject({ running: 0, pendingApprovals: 0 });
+        expect(calls).toEqual(['main']);
+
+        fs.writeFileSync(
+            path.join(dir, 'state.json'),
+            JSON.stringify({
+                settings: { threadId: 'main' },
+                runs: [
+                    {
+                        id: 'd-gone',
+                        kind: 'dispatch',
+                        title: 'Gone dispatch',
+                        status: 'running',
+                        threadId: 'deleted-d',
+                        source: 'dispatch',
+                        startedAt: '2026-11-25T10:00:00.000Z',
+                        costUsd: 0,
+                    },
+                    {
+                        id: 'd-live',
+                        kind: 'dispatch',
+                        title: 'Live dispatch',
+                        status: 'running',
+                        threadId: 'alive',
+                        source: 'dispatch',
+                        startedAt: '2026-11-25T10:01:00.000Z',
+                        costUsd: 0,
+                    },
+                    {
+                        id: 'rt-live',
+                        kind: 'routine',
+                        title: 'Live routine',
+                        status: 'done',
+                        threadId: 'alive',
+                        source: 'cron',
+                        startedAt: '2026-11-25T10:02:00.000Z',
+                        completedAt: '2026-11-25T10:03:00.000Z',
+                        costUsd: 0,
+                    },
+                ],
+                approvals: [
+                    {
+                        id: 'ap-gone-dispatch',
+                        runId: 'd-gone',
+                        threadId: 'main',
+                        category: 'spend',
+                        action: 'pay gone',
+                        status: 'pending',
+                        createdAt: new Date().toISOString(),
+                    },
+                    {
+                        id: 'ap-live-dispatch',
+                        runId: 'd-live',
+                        threadId: 'alive',
+                        category: 'spend',
+                        action: 'pay live',
+                        status: 'pending',
+                        createdAt: new Date().toISOString(),
+                    },
+                ],
+            })
+        );
+        const h2 = makeHost();
+        h2.threads.set('alive', { title: 'Alive' });
+        h2.setGenerating(['alive', 'deleted-d']);
+        const agent2 = new PersonalAgent(dir);
+        agent2.attach(h2.host);
+
+        const routineView = agent2.runsView(5, 'routine');
+        expect(routineView.runs.map(r => r.id)).toEqual(['rt-live']);
+        expect(routineView.approvals.map(a => a.id)).toEqual(['ap-live-dispatch']);
+        expect(agent2.overview()).toMatchObject({ running: 1, pendingApprovals: 1 });
+        expect(agent2.pendingApprovalsView().map(a => a.id)).toEqual(['ap-live-dispatch']);
     });
 
     it('sends to a running job as a steer, and a finished one picks the job up again on its thread', async () => {

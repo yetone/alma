@@ -650,7 +650,7 @@ func TestStopRunsWithoutReporting(t *testing.T) {
 	// The abort's own event and a late completion change nothing and post nothing.
 	a.ThreadEvent(ctx, "generation_stopped", obj("threadId", "bg1"))
 	a.ThreadEvent(ctx, "generation_completed", obj("threadId", "bg1", "assistantMessageId", "m1"))
-	if got := a.GetRun(id); got.Val("status") != "failed" || len(h.notices) != 0 {
+	if got := a.GetRun(id); got.Val("status") != "failed" || got.Val("stopped") != true || len(h.notices) != 0 {
 		t.Fatal(jsonx.MarshalString(got), h.notices)
 	}
 	if code, body := serve(t, s, "POST", "/api/personal/stop", `{"runId":"`+id+`"}`); code != 409 || body != `{"error":"Run `+id+` is not running (it is failed)"}` {
@@ -681,6 +681,65 @@ func TestStopRunsWithoutReporting(t *testing.T) {
 	}
 	if len(h.notices) != 0 {
 		t.Fatal(h.notices)
+	}
+}
+
+func TestThreadDeletedCleansUpRuns(t *testing.T) {
+	a, h, _ := newTurnAgent(t, `{"settings":{"threadId":"main"},"spend":{"2026-11-25":1.25},
+		"runs":[
+			{"id":"r-stop","kind":"dispatch","title":"Cancelled","status":"failed","stopped":true,"error":"Stopped","reportStatus":"skipped","reportSkipReason":"suppressed","threadId":"t-del","source":"dispatch","startedAt":"2026-11-25T10:00:00.000Z","completedAt":"2026-11-25T10:01:00.000Z"},
+			{"id":"r-wait","kind":"dispatch","title":"Waiting","status":"waiting","threadId":"t-del-id","source":"dispatch","startedAt":"2026-11-25T10:01:00.000Z"},
+			{"id":"r-rep","kind":"dispatch","title":"Reported","status":"done","threadId":"t-rep","reportMessageId":"m1","summary":"Done","source":"dispatch","startedAt":"2026-11-25T10:02:00.000Z","completedAt":"2026-11-25T10:03:00.000Z"},
+			{"id":"r-main","kind":"routine","title":"Main brief","status":"failed","threadId":"main","error":"rate limit","source":"cron","startedAt":"2026-11-25T10:04:00.000Z"},
+			{"id":"r-other","kind":"dispatch","title":"Alive","status":"failed","threadId":"t-alive","error":"timeout","source":"dispatch","startedAt":"2026-11-25T10:05:00.000Z"}
+		],
+		"approvals":[
+			{"id":"ap-del","runId":"r-stop","threadId":"t-del","status":"pending","category":"spend","action":"pay $5","messageId":"n1","createdAt":"2026-11-25T10:00:30.000Z"},
+			{"id":"ap-alive","runId":"r-other","threadId":"t-alive","status":"pending","category":"spend","action":"pay $9","createdAt":"2026-11-25T10:05:30.000Z"}
+		],
+		"queue":[
+			{"text":"working","meta":{"type":"message","status":"progress","runId":"r-stop"}},
+			{"text":"keep","meta":{"type":"message","status":"done","runId":"r-other"}}
+		]}`)
+	a.now = func() time.Time { return time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC) }
+	ctx := context.Background()
+
+	// Broadcast shape {"id": "..."} drops the stopped run, expires its approval, drops its progress notice, keeps spend.
+	a.ThreadEvent(ctx, "thread_deleted", obj("id", "t-del"))
+	if a.GetRun("r-stop") != nil {
+		t.Fatalf("stopped run survived thread_deleted: %s", a.GetRun("r-stop"))
+	}
+	if len(a.PendingApprovals()) != 1 || sv(a.PendingApprovals()[0].(*jsonx.Object), "id") != "ap-alive" {
+		t.Fatalf("approvals = %v", a.PendingApprovals())
+	}
+	if len(h.metas) != 1 || !strings.Contains(h.metas[0], `"status":"expired"`) || !strings.Contains(h.metas[0], `"title":"Cancelled"`) {
+		t.Fatalf("metas = %v", h.metas)
+	}
+	if len(a.st.queue) != 1 {
+		t.Fatalf("queue = %v", a.st.queue)
+	}
+	if nv(a.st.spend, "2026-11-25") != 1.25 {
+		t.Fatalf("spend changed: %s", a.st.spend)
+	}
+
+	// Normalized shape {"threadId": "..."} also drops waiting runs.
+	a.ThreadEvent(ctx, "thread_deleted", obj("threadId", "t-del-id"))
+	if a.GetRun("r-wait") != nil {
+		t.Fatalf("waiting run survived thread_deleted")
+	}
+
+	// A completed run with a delivered report stays, with threadId detached.
+	a.ThreadEvent(ctx, "thread_deleted", obj("id", "t-rep"))
+	rep := a.GetRun("r-rep")
+	if rep == nil || rep.Has("threadId") || sv(rep, "reportMessageId") != "m1" {
+		t.Fatalf("reported run = %s", rep)
+	}
+
+	// Deleting the main conversation itself must not wipe runs tied to main.
+	delete(h.threads, "main")
+	a.ThreadEvent(ctx, "thread_deleted", obj("id", "main"))
+	if a.GetRun("r-main") == nil || a.GetRun("r-other") == nil {
+		t.Fatalf("main or unrelated run dropped")
 	}
 }
 

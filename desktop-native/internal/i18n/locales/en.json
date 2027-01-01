@@ -35,6 +35,7 @@
             "waiting": "Waiting",
             "blocked": "Needs input",
             "failed": "Failed",
+            "stopped": "Stopped",
             "quiet": "{{count}} more with nothing to report",
             "emptyToday": "Nothing yet today",
             "emptyYesterday": "Nothing yesterday",
@@ -1037,7 +1038,8 @@
                 "waiting": "Waiting for you",
                 "done": "Done",
                 "failed": "Failed",
-                "skipped": "Skipped"
+                "skipped": "Skipped",
+                "stopped": "Stopped"
             },
             "mode": {
                 "allow": "Allow",

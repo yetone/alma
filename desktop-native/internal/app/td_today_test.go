@@ -197,6 +197,33 @@ func TestTodayEmpty(t *testing.T) {
 	}
 }
 
+func TestTodayStoppedQuietRow(t *testing.T) {
+	prev := i18n.Language()
+	defer i18n.SetLanguage(prev)
+	i18n.SetLanguage("en")
+	a, tt := tdApp("output", "light")
+	a.td.res[tdToday].Quiet = []api.TodayRow{
+		{ID: "st1", Kind: "dispatch", Title: "Stopped task", Status: "stopped", At: tdAt(10, 0)},
+	}
+	tdSettle(tt)
+	fold, ok := tt.Find("1 more with nothing to report")
+	if !ok {
+		t.Fatal("missing quiet fold")
+	}
+	tt.ClickAt(fold.X+fold.W/2, fold.Y+fold.H/2)
+	tdSettle(tt)
+	if !tt.HasText("Stopped") || tt.HasText("Failed") || tt.HasText("Didn't finish") {
+		t.Fatalf("stopped quiet row rendered wrong detail in en")
+	}
+	if got := tdDetail(api.TodayRow{Status: "stopped"}); got != "Stopped" {
+		t.Fatalf("tdDetail en = %q", got)
+	}
+	i18n.SetLanguage("zh")
+	if got := tdDetail(api.TodayRow{Status: "stopped"}); got != "已停止" {
+		t.Fatalf("tdDetail zh = %q", got)
+	}
+}
+
 // TestTodayShots writes Today's three states, light and dark, English
 // and Chinese, into $ALMA_TODAY_SHOTS (design review).
 func TestTodayShots(t *testing.T) {

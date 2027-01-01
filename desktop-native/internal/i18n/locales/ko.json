@@ -35,6 +35,7 @@
             "waiting": "대기 중",
             "blocked": "입력 필요",
             "failed": "실패",
+            "stopped": "중지됨",
             "quiet": "보고할 내용이 없는 항목 {{count}}개 더",
             "emptyToday": "오늘은 아직 아무것도 없어요",
             "emptyYesterday": "어제는 아무것도 없었어요",
@@ -1037,7 +1038,8 @@
                 "waiting": "승인 대기 중",
                 "done": "완료",
                 "failed": "실패",
-                "skipped": "건너뜀"
+                "skipped": "건너뜀",
+                "stopped": "중지됨"
             },
             "mode": {
                 "allow": "허용",

@@ -342,6 +342,12 @@ func tdStatusFg(p *theme.Palette, status string) ui.Color {
 // words, never the raw "[Failed after 3 retries] AI_APICallError…", unless
 // the run wrote its reason in a sentence of its own (CJK).
 func tdDetail(r api.TodayRow) string {
+	if r.Status == "stopped" {
+		if r.Summary != "" {
+			return r.Summary
+		}
+		return i18n.T("personal.today.stopped", "Stopped")
+	}
 	if r.Status != "failed" {
 		return r.Summary
 	}

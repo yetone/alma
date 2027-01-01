@@ -208,7 +208,7 @@ struct PersonalActivitySection: View {
                                 Spacer(minLength: 0)
                                 Text(run.statusLabel)
                                     .font(.system(size: 13))
-                                    .foregroundStyle(run.status == .failed ? Theme.Text.destructive : run.status == .waiting ? Theme.Personal.amber : Theme.Personal.muted)
+                                    .foregroundStyle(run.status == .failed && !run.stopped ? Theme.Text.destructive : run.status == .waiting ? Theme.Personal.amber : Theme.Personal.muted)
                             }
                             Text(detail(run))
                                 .font(.system(size: 13))
@@ -239,7 +239,8 @@ struct PersonalActivitySection: View {
         if let d = run.startedAt { bits.append(d.formatted(.relative(presentation: .named, unitsStyle: .abbreviated))) }
         if run.costUsd > 0 { bits.append(PersonalMoney.format(run.costUsd)) }
         let head = bits.joined(separator: " · ")
-        if let text = run.error ?? run.summary, !text.isEmpty { return head + " — " + text }
+        let err = run.stopped && run.error == "Stopped" ? nil : run.error
+        if let text = err ?? run.summary, !text.isEmpty { return head + " — " + text }
         return head
     }
 }

@@ -88,7 +88,7 @@ func d6FilterRuns(runs []api.D6BackgroundRun, quiet bool, q string) []api.D6Back
 			continue
 		}
 		if q != "" {
-			hay := strings.ToLower(r.Title + "\n" + r.Summary + "\n" + r.Error + "\n" + r.Kind + "\n" + d6KindLabel(r.Kind) + "\n" + d6StatusLabel(r.Status))
+			hay := strings.ToLower(r.Title + "\n" + r.Summary + "\n" + r.Error + "\n" + r.Kind + "\n" + d6KindLabel(r.Kind) + "\n" + d6StatusLabel(d6DisplayStatus(r)))
 			if !strings.Contains(hay, q) {
 				continue
 			}
@@ -267,6 +267,13 @@ func d6KindLabel(kind string) string {
 	return kind
 }
 
+func d6DisplayStatus(r *api.D6BackgroundRun) string {
+	if r.IsStopped() {
+		return "stopped"
+	}
+	return r.Status
+}
+
 func d6StatusLabel(status string) string {
 	switch status {
 	case "running":
@@ -277,6 +284,8 @@ func d6StatusLabel(status string) string {
 		return i18n.T("settings.personal.status.done", "Done")
 	case "failed":
 		return i18n.T("settings.personal.status.failed", "Failed")
+	case "stopped":
+		return i18n.T("settings.personal.status.stopped", "Stopped")
 	case "skipped":
 		return i18n.T("settings.personal.status.skipped", "Skipped")
 	}
@@ -378,19 +387,25 @@ func (a *App) d6CommitBudget(st *d6State, saved *float64) {
 	}
 }
 
-// d6RunRow is one background run: a button (disabled without a thread)
-// that opens the run's thread.
+func d6RunBadge(status string) mgB {
+	return mgB{label: d6StatusLabel(status), bad: status == "failed"}
+}
 
 // d6RunRow is one background run; a click opens the thread it ran in.
 func (a *App) d6RunRow(c *ui.Context, p *theme.Palette, r *api.D6BackgroundRun) {
-	detail := r.Error
+	st := d6DisplayStatus(r)
+	errText := r.Error
+	if r.IsStopped() && errText == "Stopped" {
+		errText = ""
+	}
+	detail := errText
 	if detail == "" {
 		detail = r.Summary
 	}
-	row := sItemRow(c, p, "d6-run-"+r.ID, sItem{name: r.Title, sub: detail, subLines: 2, alert: r.Error != "",
+	row := sItemRow(c, p, "d6-run-"+r.ID, sItem{name: r.Title, sub: detail, subLines: 2, alert: errText != "",
 		badges: func() {
-			if r.Status != "done" {
-				mgBadgeOf(c, p, mgB{label: d6StatusLabel(r.Status), bad: r.Status == "failed"})
+			if st != "done" {
+				mgBadgeOf(c, p, d6RunBadge(st))
 			}
 		},
 		tail: func() {

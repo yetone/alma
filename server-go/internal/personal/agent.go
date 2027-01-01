@@ -426,16 +426,44 @@ func (a *Agent) spentTodayLocked() float64 {
 // Overview is overview().
 func (a *Agent) Overview(ctx context.Context) *jsonx.Object {
 	a.mu.Lock()
-	defer a.mu.Unlock()
+	a.expireLocked()
 	s := a.settingsLocked()
+	rawMain := s.ThreadID
+	spent := a.spentTodayLocked()
+	notif := a.notificationInfo
+	host := a.host
+	approvalRunIDs := map[string]bool{}
+	var aps []*jsonx.Object
+	for _, ap := range a.st.approvals {
+		if ap.Val("status") == "pending" {
+			cp := ap.Clone()
+			aps = append(aps, cp)
+			if rid := str(cp, "runId"); rid != "" {
+				approvalRunIDs[rid] = true
+			}
+		}
+	}
+	var activeRuns []*jsonx.Object
+	for _, r := range a.st.runs {
+		if r.Val("status") == "running" || approvalRunIDs[str(r, "id")] {
+			activeRuns = append(activeRuns, r.Clone())
+		}
+	}
+	a.mu.Unlock()
+
+	exists := memoThreadExists(ctx, host)
+	apsOut := filterPendingApprovals(activeRuns, aps, rawMain, exists)
+	runningRuns := selectLiveRuns(activeRuns, rawMain, exists, 0, func(r *jsonx.Object) bool {
+		return str(r, "status") == "running"
+	})
+
 	o := jsonx.NewObject()
-	if id := a.mainThreadIDLocked(ctx); id != "" {
-		o.Set("threadId", id)
+	if rawMain != "" && exists != nil && exists(rawMain) {
+		o.Set("threadId", rawMain)
 	} else {
 		o.Set("threadId", nil)
 	}
 	o.Set("settings", s.JS())
-	spent := a.spentTodayLocked()
 	today := jsonx.NewObject()
 	today.Set("spentUsd", Round(spent))
 	if s.DailyBudgetUsd == nil {
@@ -445,15 +473,9 @@ func (a *Agent) Overview(ctx context.Context) *jsonx.Object {
 	}
 	today.Set("over", OverBudget(spent, s.DailyBudgetUsd))
 	o.Set("today", today)
-	running := 0
-	for _, r := range a.st.runs {
-		if r.Val("status") == "running" {
-			running++
-		}
-	}
-	o.Set("running", running)
-	o.Set("pendingApprovals", len(a.pendingLocked()))
-	o.Set("notifications", a.notificationInfo)
+	o.Set("running", len(runningRuns))
+	o.Set("pendingApprovals", len(apsOut))
+	o.Set("notifications", notif)
 	return o
 }
 
@@ -491,6 +513,51 @@ func (a *Agent) ListRuns(limit float64, kind string) []any {
 		out[len(rs)-1-i] = r.Clone()
 	}
 	return out
+}
+
+// RunsView returns the newest limit runs (of kind) and pending approvals for
+// HTTP reads, dropping entries whose non-main thread no longer exists without
+// mutating state.json. Pending approvals are resolved across all run kinds
+// before applying kind filtering, and scanning stops once limit live runs are
+// collected.
+func (a *Agent) RunsView(ctx context.Context, limit float64, kind string) ([]any, []any) {
+	a.mu.Lock()
+	a.expireLocked()
+	approvalRunIDs := map[string]bool{}
+	var aps []*jsonx.Object
+	for _, ap := range a.st.approvals {
+		if ap.Val("status") == "pending" {
+			cp := ap.Clone()
+			aps = append(aps, cp)
+			if rid := str(cp, "runId"); rid != "" {
+				approvalRunIDs[rid] = true
+			}
+		}
+	}
+	runs := make([]*jsonx.Object, 0, len(a.st.runs))
+	for _, r := range a.st.runs {
+		if kind == "" || str(r, "kind") == kind || approvalRunIDs[str(r, "id")] {
+			runs = append(runs, r.Clone())
+		}
+	}
+	mainID := a.settingsLocked().ThreadID
+	host := a.host
+	a.mu.Unlock()
+
+	n := limit
+	if n > maxRuns {
+		n = maxRuns
+	}
+	if n < 1 || n != n {
+		n = 1
+	}
+	k := int(n)
+	exists := memoThreadExists(ctx, host)
+	apsOut := filterPendingApprovals(runs, aps, mainID, exists)
+	runsOut := selectLiveRuns(runs, mainID, exists, k, func(r *jsonx.Object) bool {
+		return kind == "" || str(r, "kind") == kind
+	})
+	return rowsJSON(runsOut), rowsJSON(apsOut)
 }
 
 func (a *Agent) getRunLocked(id string) *jsonx.Object {
@@ -567,6 +634,36 @@ func (a *Agent) PendingApprovals() []any {
 		out[i] = p.Clone()
 	}
 	return out
+}
+
+// PendingApprovalsView returns pending approvals for HTTP reads, excluding
+// those tied to deleted non-main threads without mutating state.json.
+func (a *Agent) PendingApprovalsView(ctx context.Context) []any {
+	a.mu.Lock()
+	a.expireLocked()
+	approvalRunIDs := map[string]bool{}
+	var aps []*jsonx.Object
+	for _, ap := range a.st.approvals {
+		if ap.Val("status") == "pending" {
+			cp := ap.Clone()
+			aps = append(aps, cp)
+			if rid := str(cp, "runId"); rid != "" {
+				approvalRunIDs[rid] = true
+			}
+		}
+	}
+	var refRuns []*jsonx.Object
+	if len(approvalRunIDs) > 0 {
+		for _, r := range a.st.runs {
+			if approvalRunIDs[str(r, "id")] {
+				refRuns = append(refRuns, r.Clone())
+			}
+		}
+	}
+	mainID := a.settingsLocked().ThreadID
+	host := a.host
+	a.mu.Unlock()
+	return rowsJSON(filterPendingApprovals(refRuns, aps, mainID, memoThreadExists(ctx, host)))
 }
 
 func (a *Agent) runForThreadLocked(threadID string) *jsonx.Object {

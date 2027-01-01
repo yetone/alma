@@ -3,6 +3,7 @@ package personal
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"testing"
 
@@ -74,5 +75,45 @@ func TestNodeHostThreadReads(t *testing.T) {
 	h.ThreadMetadata(ctx, "obj")
 	if len(asked) != 2 {
 		t.Fatalf("kill switch: %v", asked)
+	}
+}
+
+func TestNodeHostThreadExistsFailOpen(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "a.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE chat_threads (id TEXT PRIMARY KEY, title TEXT, metadata TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	hNoCall := &NodeHost{DB: func() *sql.DB { return db }}
+	if hNoCall.ThreadExists(ctx, "missing") {
+		t.Fatal("sql.ErrNoRows must return false")
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !hNoCall.ThreadExists(ctx, "closed-db") {
+		t.Fatal("DB error without bridge must fail open (true)")
+	}
+
+	t.Setenv(ThreadReadsEnv, "1")
+	for _, tc := range []struct {
+		name string
+		ret  any
+		err  error
+		want bool
+	}{
+		{"bridge error", nil, errors.New("bridge down"), true},
+		{"explicit false", false, nil, false},
+		{"explicit true", true, nil, true},
+		{"non-bool payload", obj("node", true), nil, true},
+		{"nil payload", nil, nil, true},
+	} {
+		h := &NodeHost{Call: func(context.Context, any, bool) (any, error) { return tc.ret, tc.err }}
+		if got := h.ThreadExists(ctx, "t1"); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }

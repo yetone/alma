@@ -205,6 +205,97 @@ function inRange(iso: string | undefined, rg: TodayRange): boolean {
 
 const newest = (a: TodayRow, b: TodayRow) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0);
 
+/** Whether a run ended because the user stopped it (POST /api/personal/stop or a pre-fix generation_stopped event). */
+export function isStoppedRun(r: BackgroundRun): boolean {
+    if (r.stopped === true) return true;
+    return r.status === 'failed' && r.error === 'Stopped' && r.reportStatus === 'skipped' && r.reportSkipReason === 'suppressed';
+}
+
+/**
+ * What a deleted non-main thread means for a run: keep when its thread is
+ * absent/main/present, detach when a finished run already delivered its report
+ * to the main conversation, or drop.
+ */
+export function orphanAction(r: BackgroundRun, mainId: string, threadExists?: (id: string) => boolean): 'keep' | 'detach' | 'drop' {
+    if (!threadExists) return 'keep';
+    const tid = r.threadId;
+    if (!tid || tid === mainId || threadExists(tid)) return 'keep';
+    if (r.status === 'done' && r.reportMessageId) return 'detach';
+    return 'drop';
+}
+
+/**
+ * Removes pending approvals whose non-main thread, or whose referenced run's
+ * non-main thread (across all kinds), no longer exists.
+ */
+export function filterPendingApprovals(allRuns: BackgroundRun[], approvals: Approval[], mainId: string, threadExists?: (id: string) => boolean): Approval[] {
+    if (!approvals.length || !threadExists) return approvals;
+    const runIds = new Set<string>();
+    for (const a of approvals) if (a.runId) runIds.add(a.runId);
+    const byId = new Map<string, BackgroundRun>();
+    if (runIds.size > 0) {
+        for (const r of allRuns) if (runIds.has(r.id)) byId.set(r.id, r);
+    }
+    return approvals.filter(a => {
+        if (a.threadId && a.threadId !== mainId && !threadExists(a.threadId)) return false;
+        if (a.runId) {
+            const r = byId.get(a.runId);
+            if (r && orphanAction(r, mainId, threadExists) === 'drop') return false;
+        }
+        return true;
+    });
+}
+
+/**
+ * Walks allRuns newest-first, applies match before checking thread existence,
+ * detaches threadId from completed reported runs whose work thread was deleted,
+ * drops other orphaned runs, and stops once limit live runs are collected
+ * (when limit > 0).
+ */
+export function selectLiveRuns(
+    allRuns: BackgroundRun[],
+    mainId: string,
+    threadExists: ((id: string) => boolean) | undefined,
+    limit: number,
+    match?: (r: BackgroundRun) => boolean
+): BackgroundRun[] {
+    const out: BackgroundRun[] = [];
+    for (let i = allRuns.length - 1; i >= 0; i--) {
+        if (limit > 0 && out.length >= limit) break;
+        const r = allRuns[i];
+        if (match && !match(r)) continue;
+        if (threadExists) {
+            const action = orphanAction(r, mainId, threadExists);
+            if (action === 'drop') continue;
+            if (action === 'detach') {
+                const copy = { ...r };
+                delete copy.threadId;
+                out.push(copy);
+                continue;
+            }
+        }
+        out.push(r);
+    }
+    return out;
+}
+
+/**
+ * Removes runs and pending approvals whose linked non-main thread no longer
+ * exists, and detaches threadId from completed runs that already reported to
+ * the main conversation, preserving run order.
+ */
+export function filterOrphanedRuns(
+    runs: BackgroundRun[],
+    approvals: Approval[],
+    mainId: string,
+    threadExists?: (id: string) => boolean
+): { runs: BackgroundRun[]; approvals: Approval[] } {
+    if (!threadExists) return { runs, approvals };
+    const keptApprovals = filterPendingApprovals(runs, approvals, mainId, threadExists);
+    const keptRuns = selectLiveRuns(runs, mainId, threadExists, 0).reverse();
+    return { runs: keptRuns, approvals: keptApprovals };
+}
+
 /** Runs and approvals sorted into the window's rows. */
 export function buildToday(runs: BackgroundRun[], approvals: Approval[], rg: TodayRange): TodayResult {
     const res: TodayResult = { attention: [], items: [], quiet: [], running: 0 };
@@ -252,7 +343,11 @@ export function buildToday(runs: BackgroundRun[], approvals: Approval[], rg: Tod
             herdrPaneId: r.herdr?.paneId,
             herdrWorkspaceId: r.herdr?.workspaceId,
         });
-        if (r.status === 'failed') {
+        if (isStoppedRun(r)) {
+            row.status = 'stopped';
+            row.summary = gist(r.summary, r.title);
+            res.quiet.push(row);
+        } else if (r.status === 'failed') {
             // The error in the reader's words is the client's to say:
             // failure and retries say what it was, summary keeps its own.
             const f = readFailure(r.error || r.summary);
@@ -264,7 +359,7 @@ export function buildToday(runs: BackgroundRun[], approvals: Approval[], rg: Tod
             if (waitingOn.has(r.id)) continue; // its approval is the row
             row.summary = gist(r.milestone || r.lastStep, r.title);
             res.attention.push(row);
-        } else if (r.status === 'skipped' || r.stopped || isQuietRunReply(r.summary) || r.inbound?.action === 'ignore') {
+        } else if (r.status === 'skipped' || isQuietRunReply(r.summary) || r.inbound?.action === 'ignore') {
             row.summary = gist(r.summary, r.title);
             res.quiet.push(row);
         } else {

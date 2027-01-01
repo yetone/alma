@@ -216,6 +216,7 @@ data class BackgroundRun(
     val costUsd: Double,
     /** While it runs: the latest milestone it reported, else its latest step. */
     val progress: String? = null,
+    val stopped: Boolean = false,
 ) {
     enum class Status { Running, Waiting, Done, Failed, Skipped }
 
@@ -227,7 +228,7 @@ data class BackgroundRun(
         }
 
     val statusLabel: String
-        get() = when (status) {
+        get() = if (stopped) "Stopped" else when (status) {
             Status.Running -> "Running"
             Status.Waiting -> "Waiting for you"
             Status.Done -> "Done"
@@ -238,17 +239,21 @@ data class BackgroundRun(
     companion object {
         fun from(j: JsonValue): BackgroundRun? {
             val id = j["id"]?.string ?: return null
+            val status = Status.entries.firstOrNull { it.name.lowercase() == j["status"]?.string } ?: Status.Done
+            val error = j["error"]?.string
+            val stopped = j["stopped"]?.bool == true || (status == Status.Failed && error == "Stopped" && j["reportSkipReason"]?.string == "suppressed")
             return BackgroundRun(
                 id = id,
                 kind = j["kind"]?.string ?: "routine",
                 title = j["title"]?.string ?: "Background run",
-                status = Status.entries.firstOrNull { it.name.lowercase() == j["status"]?.string } ?: Status.Done,
+                status = status,
                 threadId = j["threadId"]?.string,
                 startedAt = Iso.parse(j["startedAt"]?.string),
                 summary = j["summary"]?.string,
-                error = j["error"]?.string,
+                error = error,
                 costUsd = j["costUsd"]?.double ?: 0.0,
                 progress = j["milestone"]?.string ?: j["lastStep"]?.string,
+                stopped = stopped,
             )
         }
     }
