@@ -20,6 +20,8 @@ type Host interface {
 	IsGenerating(ctx context.Context, id string) bool
 	ThreadModel(ctx context.Context, id string) string
 	DefaultModel(ctx context.Context) string
+	// CompanionOff is Settings → Chat → Companion persona off.
+	CompanionOff(ctx context.Context) bool
 	// StartTurn starts a turn (or steers the running one) and returns when
 	// it is over.
 	StartTurn(ctx context.Context, threadID, model, text, source string, meta *jsonx.Object, reasoningEffort string) error
@@ -85,6 +87,7 @@ func (nopHost) ThreadMetadata(context.Context, string) *jsonx.Object     { retur
 func (nopHost) IsGenerating(context.Context, string) bool                { return false }
 func (nopHost) ThreadModel(context.Context, string) string               { return "" }
 func (nopHost) DefaultModel(context.Context) string                      { return "" }
+func (nopHost) CompanionOff(context.Context) bool                        { return false }
 func (nopHost) UpdateNoticeMeta(context.Context, string, *jsonx.Object)  {}
 func (nopHost) MessageText(context.Context, string) string               { return "" }
 func (nopHost) PushPhone(context.Context, string, string, string)        {}

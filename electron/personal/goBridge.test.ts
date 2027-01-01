@@ -109,6 +109,9 @@ describe('personalHostOp', () => {
         expect(await personalHostOp(a, {}, { op: 'costOf', model: 'p:m', usage: { inputTokens: 500 } })).toBe(0.5);
         expect(await personalHostOp(a, {}, { op: 'smallText', system: 's', prompt: 'p' })).toBe('small');
         expect(await personalHostOp(a, {}, { op: 'herdrAvailable' })).toBe(true);
+        expect(await personalHostOp(a, {}, { op: 'companionOff' })).toBe(false);
+        const off = new GoPersonalAgent(go.post, host({ companionOff: () => true }), '/s');
+        expect(await personalHostOp(off, {}, { op: 'companionOff' })).toBe(true);
         expect(await personalHostOp(a, { herdrChats: () => [{ paneId: 'p', status: 'working' }] }, { op: 'herdrChats' })).toEqual([
             { paneId: 'p', status: 'working' },
         ]);

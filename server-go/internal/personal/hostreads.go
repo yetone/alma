@@ -77,6 +77,33 @@ func (h *NodeHost) defaultModelGo(ctx context.Context) (string, bool) {
 	return s, true
 }
 
+// CompanionPersonaOff is Settings → Chat → Companion persona off, as
+// turn-prompt reads it (chat.companionEnabled exactly false); a failed read
+// is on.
+func CompanionPersonaOff(ctx context.Context, db *sql.DB) bool {
+	if db == nil {
+		return false
+	}
+	var raw string
+	if db.QueryRowContext(ctx, `SELECT settings_data FROM app_settings WHERE id = 'default'`).Scan(&raw) != nil {
+		return false
+	}
+	v, err := jsonx.Parse([]byte(raw))
+	if err != nil {
+		return false
+	}
+	o, ok := jsonx.AsObject(v)
+	if !ok {
+		return false
+	}
+	chat, ok := jsonx.AsObject(o.Val("chat"))
+	if !ok {
+		return false
+	}
+	on, isBool := chat.Val("companionEnabled").(bool)
+	return isBool && !on
+}
+
 // messageTextGo is `finalReplyText(getMessageById(id)?.message?.parts)`,
 // null when parts is not an array; ok false asks Node (a read error, a
 // message column that is not JSON: drizzle throws there).

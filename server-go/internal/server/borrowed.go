@@ -76,7 +76,7 @@ func (s *Server) goEphemeral(ctx context.Context, db *sql.DB, threadID string, h
 	if !threadIsolated(ctx, db, threadID) && s.Personal != nil {
 		if a := s.Personal.Current(); a != nil {
 			if p, _ := a.ContextFor(ctx, threadID, source); p != "" {
-				if companionPersonaOff(ctx, db) {
+				if personal.CompanionPersonaOff(ctx, db) {
 					p = personal.WithoutPersonalVoice(p)
 				}
 				if e != "" {
@@ -99,33 +99,6 @@ func (s *Server) goEphemeral(ctx context.Context, db *sql.DB, threadID string, h
 		}
 	}
 	return e, ""
-}
-
-// companionPersonaOff is Settings → Chat → Companion persona off, as
-// turn-prompt reads it (chat.companionEnabled exactly false); a failed read
-// is on.
-func companionPersonaOff(ctx context.Context, db *sql.DB) bool {
-	if db == nil {
-		return false
-	}
-	var raw string
-	if db.QueryRowContext(ctx, `SELECT settings_data FROM app_settings WHERE id = 'default'`).Scan(&raw) != nil {
-		return false
-	}
-	v, err := jsonx.Parse([]byte(raw))
-	if err != nil {
-		return false
-	}
-	o, ok := jsonx.AsObject(v)
-	if !ok {
-		return false
-	}
-	chat, ok := jsonx.AsObject(o.Val("chat"))
-	if !ok {
-		return false
-	}
-	on, isBool := chat.Val("companionEnabled").(bool)
-	return isBool && !on
 }
 
 // harnessNotice is prepareTurn's resumable sprint-harness notice

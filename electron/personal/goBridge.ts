@@ -363,6 +363,8 @@ export async function personalHostOp(agent: GoPersonalAgent, extras: PersonalHos
             return h.threadModel(str(b.threadId));
         case 'defaultModel':
             return h.defaultModel();
+        case 'companionOff':
+            return h.companionOff?.() ?? false;
         case 'startTurn':
             await h.startTurn(
                 str(b.threadId),

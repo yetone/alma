@@ -876,6 +876,28 @@ describe('PersonalAgent', () => {
         expect(models).toEqual([undefined, 'main:model']);
     });
 
+    // The busy reply kept the texting voice with the setting off (#345).
+    it('answers on the side without the texting voice when the companion persona is off', async () => {
+        const systemWith = async (over: Partial<PersonalHost>) => {
+            let system = '';
+            const { agent } = setup({
+                smallText: async (s: string) => {
+                    system = s;
+                    return 'CHAT\nok';
+                },
+                ...over,
+            });
+            expect(await agent.sideReply('hi', '')).toEqual({ reply: 'ok', work: false });
+            expect(system).toContain('Reply in the language the user writes in.');
+            expect(system).toContain('[Right now]');
+            expect(system).toContain('CHAT, WORK or SAME');
+            return system;
+        };
+        expect(await systemWith({ companionOff: () => true })).not.toContain('[How to talk here]');
+        expect(await systemWith({ companionOff: () => false })).toContain('[How to talk here]');
+        expect(await systemWith({})).toContain('[How to talk here]');
+    });
+
     it('keeps its word: a reply that promises work gets a follow-up turn', async () => {
         const { agent, turns } = setup({ smallText: async () => 'YES', messageText: () => '好，我去查一下' });
         expect(await agent.maybeFollowUp({ threadId: 'main', assistantMessageId: 'a1' })).toBe(true);

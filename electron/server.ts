@@ -1437,6 +1437,16 @@ function firePhoneAgentNotification({ paneId, title, body, actions, screen, mesh
     if (frame) console.info('[AgentNotification] phone push queued', { paneId });
 }
 
+/** Settings → Chat → Companion persona off (turn-prompt.ts companionOff). */
+function companionPersonaOff(): boolean {
+    try {
+        const row = databaseService.getSettings();
+        return row ? JSON.parse(row.settingsData)?.chat?.companionEnabled === false : false;
+    } catch {
+        return false;
+    }
+}
+
 function isLeadChildThreadId(threadId: string, thread?: { metadata?: unknown } | null): boolean {
     if (!threadId) return false;
     const meta = thread?.metadata && typeof thread.metadata === 'object' ? (thread.metadata as Record<string, unknown>) : null;
@@ -28330,16 +28340,7 @@ ${memoryList}`;
             const isIsolatedThread =
                 (databaseService.getThreadById(threadId)?.metadata as Record<string, unknown> | null | undefined)?.isolated === true;
             let personalContext = isIsolatedThread ? null : this.personalAgent?.contextFor(threadId, opts?.source);
-            // Settings → Chat → Companion persona off (turn-prompt.ts companionOff).
-            const companionOff = () => {
-                try {
-                    const row = databaseService.getSettings();
-                    return row ? JSON.parse(row.settingsData)?.chat?.companionEnabled === false : false;
-                } catch {
-                    return false;
-                }
-            };
-            if (personalContext && companionOff()) personalContext = withoutPersonalVoice(personalContext);
+            if (personalContext && companionPersonaOff()) personalContext = withoutPersonalVoice(personalContext);
             if (personalContext)
                 opts = { ...opts, ephemeralContext: opts?.ephemeralContext ? `${personalContext}\n\n${opts.ephemeralContext}` : personalContext };
         } catch (err) {
@@ -45145,6 +45146,7 @@ ${result.logs}
             conversationFile: (threadId, name) =>
                 writeConversationFile(conversationSnapshotDir(), threadId, databaseService.getActivePathMessages(threadId), Date.now(), name),
             recentUserText: threadId => latestUserText(databaseService.getActivePathMessages(threadId)),
+            companionOff: companionPersonaOff,
             uiLanguage: () => {
                 try {
                     const raw = databaseService.getSettings()?.settingsData;

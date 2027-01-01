@@ -260,6 +260,13 @@ func (h *NodeHost) DefaultModel(ctx context.Context) string {
 	return h.str(ctx, "defaultModel")
 }
 
+func (h *NodeHost) CompanionOff(ctx context.Context) bool {
+	if db := h.readDB(); db != nil {
+		return CompanionPersonaOff(ctx, db)
+	}
+	return h.quick(ctx, "companionOff") == true
+}
+
 func (h *NodeHost) StartTurn(ctx context.Context, threadID, model, text, source string, meta *jsonx.Object, reasoningEffort string) error {
 	why := "Go start off"
 	if h.GoStartTurn != nil {

@@ -63,6 +63,7 @@ import {
     overBudget,
     parseSideReply,
     parseTriage,
+    SIDE_REPLY_PLAIN_VOICE,
     sideReplyPrompt,
     type SideReply,
     stringField,
@@ -71,6 +72,7 @@ import {
     triageMemoryQuery,
     routineDigestMemoryQuery,
     turnEndFailure,
+    withoutPersonalVoice,
 } from './policy';
 
 export type RunKind = 'routine' | 'dispatch' | 'inbound';
@@ -283,6 +285,8 @@ export interface PersonalHost {
     recentUserText?(threadId: string): string | null;
     /** Settings → General → Language (`zh`, `en`, `auto`…), null when unread. */
     uiLanguage?(): string | null;
+    /** Settings → Chat → Companion persona off. Unset = on. */
+    companionOff?(): boolean;
     /** The user message a message in `threadId` answers (replyTarget.ts), or null. */
     replyTarget?(threadId: string, opts: ReplyTargetOptions): ChatMessageReplyTo | null;
     /** Mark an existing message as a reply (metadata.replyTo). */
@@ -1358,7 +1362,8 @@ export class PersonalAgent implements PersonalAgentApi {
     async sideReply(text: string, context: string): Promise<SideReply | null> {
         const host = this.host;
         if (!host) return null;
-        const { system, prompt } = sideReplyPrompt(text, context);
+        const { system: voiced, prompt } = sideReplyPrompt(text, context);
+        const system = host.companionOff?.() ? `${SIDE_REPLY_PLAIN_VOICE}\n\n${withoutPersonalVoice(voiced)}` : voiced;
         const main = this.mainThreadId();
         const mainModel = (main && host.threadModel(main)) || host.defaultModel();
         const ask = (model: string | undefined, ms: number): Promise<SideReply | null> => {
