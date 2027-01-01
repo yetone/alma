@@ -5,12 +5,18 @@ import (
 	"net/http"
 )
 
+type PromptExcerpt struct {
+	Role string `json:"role"`
+	Text string `json:"text"`
+}
+
 // PromptOptimizeRequest is the JSON body of POST /api/prompt/optimize.
 type PromptOptimizeRequest struct {
-	Prompt   string `json:"prompt"`
-	Model    string `json:"model,omitempty"`
-	ThreadID string `json:"threadId,omitempty"`
-	Mode     string `json:"mode,omitempty"` // "chat" or "herdr"
+	Prompt   string          `json:"prompt"`
+	Model    string          `json:"model,omitempty"`
+	ThreadID string          `json:"threadId,omitempty"`
+	Mode     string          `json:"mode,omitempty"` // "chat" or "herdr"
+	Recent   []PromptExcerpt `json:"recent,omitempty"`
 }
 
 // PromptOptimizeResponse is the JSON response of POST /api/prompt/optimize.

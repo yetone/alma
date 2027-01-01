@@ -977,6 +977,7 @@
         "downloadFile": "파일 다운로드",
         "attachFiles": "파일 첨부",
         "optimizePrompt": "프롬프트 최적화",
+        "optimizePromptRecent": "최근 대화로 프롬프트 최적화",
         "optimizePromptCancel": "프롬프트 최적화 중… 클릭하면 취소해요",
         "undoOptimizePrompt": "최적화 되돌리기",
         "optimizePromptFailed": "프롬프트를 최적화하지 못했어요",

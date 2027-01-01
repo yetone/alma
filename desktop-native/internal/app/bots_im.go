@@ -199,11 +199,12 @@ type botIMRow struct {
 // (recoveryInjected, whose "[System: The app was restarted…" did the same:
 // yetone, 12-22), a silent reply, a repeated one.
 func botIMVisible(m *api.Message) bool {
-	if m.Role() == "system" || msgMetaBool(m, "isCompactionSummary") || msgMetaBool(m, "isCompactionIndicator") ||
-		m.Role() == "user" && msgMetaBool(m, "personalNudge") || recoveryInjected(m) || n4IsSilentReply(m, false) || y1IsHiddenDuplicateReply(m) {
-		return false
-	}
-	return botIMHasBubble(m) || len(botIMHerdrChats(m)) > 0 || len(botIMWidgets(m)) > 0
+	return !msgHiddenRow(m) && (botIMHasBubble(m) || len(botIMHerdrChats(m)) > 0 || len(botIMWidgets(m)) > 0)
+}
+
+func msgHiddenRow(m *api.Message) bool {
+	return m.Role() == "system" || msgMetaBool(m, "isCompactionSummary") || msgMetaBool(m, "isCompactionIndicator") ||
+		m.Role() == "user" && msgMetaBool(m, "personalNudge") || recoveryInjected(m) || n4IsSilentReply(m, false) || y1IsHiddenDuplicateReply(m)
 }
 
 // botIMWidgets returns the finished generative-UI widget parts carried by a

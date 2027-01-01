@@ -974,6 +974,7 @@
         "downloadFile": "Tải tệp xuống",
         "attachFiles": "Đính kèm tệp",
         "optimizePrompt": "Tối ưu lời nhắc",
+        "optimizePromptRecent": "Tối ưu với hội thoại gần đây",
         "optimizePromptCancel": "Đang tối ưu lời nhắc… Bấm để huỷ",
         "undoOptimizePrompt": "Hoàn tác tối ưu",
         "optimizePromptFailed": "Không thể tối ưu lời nhắc",

@@ -975,6 +975,7 @@
     "downloadFile": "Dosya indir",
     "attachFiles": "Dosyaları ekle",
     "optimizePrompt": "İstek optimize et",
+    "optimizePromptRecent": "Son sohbetle iyileştir",
     "optimizePromptCancel": "İstek optimize ediliyor... İptal etmek için tıkla",
     "undoOptimizePrompt": "Optimizelemeyi geri al",
     "optimizePromptFailed": "İstek optimize edilemedi",

@@ -981,6 +981,7 @@
         "downloadFile": "Скачать файл",
         "attachFiles": "Прикрепить файлы",
         "optimizePrompt": "Улучшить промпт",
+        "optimizePromptRecent": "Улучшить с учётом чата",
         "optimizePromptCancel": "Улучшение промпта… Нажмите для отмены",
         "undoOptimizePrompt": "Отменить улучшение",
         "optimizePromptFailed": "Не удалось улучшить промпт",

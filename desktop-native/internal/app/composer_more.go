@@ -1,6 +1,8 @@
 package app
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
@@ -24,6 +26,7 @@ type cmpMoreFor struct {
 	tools    bool // the model can use tools
 	noFiles  bool // nothing to attach to: no model, or a send under way
 	disabled bool
+	draft    string
 }
 
 // cmpMore is the trigger and its menu; it returns the trigger, which the
@@ -101,6 +104,14 @@ func (a *App) cmpMoreBody(c *ui.Context, p *theme.Palette, key string, f cmpMore
 		a.cmpMoreTo(&a.cmp.goalP, key)
 	}
 	if !home && key != "" {
+		if a.featOn(featOptimize) && a.poThread(key) != nil {
+			off := disabled || a.client == nil || strings.TrimSpace(f.draft) == "" || a.poEntry("chat:"+key).loading
+			label := i18n.T("chat.optimizePromptRecent", "Optimize with recent chat")
+			if cmpMoreItem(c, p, cmpSparkles, label, "", false, off).Clicked() && !off {
+				a.cmpMoreClose()
+				a.poStartChat(key, a.pickModel(), f.draft, true)
+			}
+		}
 		// ss_scheduled_send.go: "继续" at 15:00, when a usage limit resets
 		set := api.ThreadScheduledSend(a.threadByID(key)) != nil
 		if (set || a.featOn(featSchedule)) && cmpMoreItem(c, p, sbIClock, i18n.T("chat.scheduledSend.menu", "Schedule a send…"), "", set, false).Clicked() {

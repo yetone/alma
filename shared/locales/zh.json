@@ -975,6 +975,7 @@
         "downloadFile": "下载文件",
         "attachFiles": "添加文件",
         "optimizePrompt": "优化提示词",
+        "optimizePromptRecent": "结合近期对话优化提示词",
         "optimizePromptCancel": "正在优化提示词… 点击取消",
         "undoOptimizePrompt": "撤销优化",
         "optimizePromptFailed": "优化提示词失败",

@@ -967,6 +967,7 @@
         "downloadFile": "ファイルをダウンロード",
         "attachFiles": "ファイルを添付",
         "optimizePrompt": "プロンプトを最適化",
+        "optimizePromptRecent": "直近の会話を使って最適化",
         "optimizePromptCancel": "プロンプトを最適化中… クリックでキャンセル",
         "undoOptimizePrompt": "最適化を元に戻す",
         "optimizePromptFailed": "プロンプトの最適化に失敗しました",

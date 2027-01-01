@@ -977,6 +977,7 @@
         "downloadFile": "Download file",
         "attachFiles": "Attach files",
         "optimizePrompt": "Optimize prompt",
+        "optimizePromptRecent": "Optimize with recent chat",
         "optimizePromptCancel": "Optimizing prompt… Click to cancel",
         "undoOptimizePrompt": "Undo optimization",
         "optimizePromptFailed": "Failed to optimize prompt",
