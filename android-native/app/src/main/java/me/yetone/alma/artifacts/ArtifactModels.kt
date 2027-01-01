@@ -3,6 +3,7 @@
 
 package me.yetone.alma.artifacts
 
+import java.text.Collator
 import java.time.Instant
 import me.yetone.alma.chat.ChatThread
 import me.yetone.alma.support.Iso
@@ -58,9 +59,15 @@ data class FileNode(
     }
 }
 
+// Reuse one Collator per thread to avoid allocating one per character comparison.
+private val fileNameCollator = ThreadLocal.withInitial {
+    Collator.getInstance().apply { strength = Collator.SECONDARY }
+}
+
 /** Finder's order (`localizedStandardCompare`): case-insensitive, with runs
  *  of digits compared by value. */
 internal fun localizedStandardCompare(a: String, b: String): Int {
+    val collator = fileNameCollator.get()
     var i = 0
     var j = 0
     while (i < a.length && j < b.length) {
@@ -79,8 +86,7 @@ internal fun localizedStandardCompare(a: String, b: String): Int {
             i = ie
             j = je
         } else {
-            val c = java.text.Collator.getInstance().apply { strength = java.text.Collator.SECONDARY }
-                .compare(ca.toString(), cb.toString())
+            val c = collator.compare(ca.toString(), cb.toString())
             if (c != 0) return c
             i++
             j++

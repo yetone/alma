@@ -1,5 +1,8 @@
 package me.yetone.alma.artifacts
 
+import java.text.Collator
+import kotlin.math.sign
+import kotlin.random.Random
 import me.yetone.alma.support.JsonValue
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -25,5 +28,33 @@ class FileNodeTest {
             FileNode.find("docs/notes", files)?.children?.map { it.path },
         )
         assertEquals("todo.txt", FileNode.find("docs/notes/todo.txt", files)?.name)
+    }
+
+    private fun node(name: String, dir: Boolean = false) = FileNode(name, name, dir, null, null, emptyList())
+
+    // Finder order: folders first, then names case-insensitively, with digit
+    // runs compared by value.
+    @Test fun foldersFirstThenCaseInsensitiveNumericOrder() {
+        val nodes = listOf(
+            node("file10.txt"), node("File2.txt"), node("b.md"), node("A.md"), node("zeta"),
+            node("folder", dir = true), node("Alpha", dir = true),
+        )
+        assertEquals(
+            listOf("Alpha", "folder", "A.md", "b.md", "File2.txt", "file10.txt", "zeta"),
+            FileNode.sorted(nodes).map { it.name },
+        )
+    }
+
+    @Test fun punctuationAndDigitsFollowLocaleOrder() {
+        val collator = Collator.getInstance().apply { strength = Collator.SECONDARY }
+        val expected = collator.compare(".", "1").sign
+        assertEquals(expected, localizedStandardCompare(".env", "1.txt").sign)
+        assertEquals(expected, localizedStandardCompare("foo.txt", "foo1.txt").sign)
+    }
+
+    @Test(timeout = 10_000) fun largeDirectorySortsWithinBudget() {
+        val expected = (1..1500).map { "report-$it.txt" }
+        val nodes = expected.shuffled(Random(42)).map { node(it) }
+        assertEquals(expected, FileNode.sorted(nodes).map { it.name })
     }
 }
