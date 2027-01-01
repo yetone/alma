@@ -60,8 +60,8 @@ func qwPlSetStatusBar(items []qwPlStatusItem) {
 
 // qwPlExecuteCommand is window.pluginStatusBar.executeCommand.
 // POST /api/plugins/statusbar/execute (br_pl_channel.go).
-func (a *App) qwPlExecuteCommand(pluginID, command string) {
-	a.brPlExecute(pluginID, command, a.current) // a split pane builds with its own thread as current
+func (a *App) qwPlExecuteCommand(pluginID, command, threadID string) {
+	a.brPlExecute(pluginID, command, threadID)
 }
 
 // qwPlStatusBar is PluginStatusBarInline: flex items-center gap-1
@@ -91,19 +91,46 @@ func (a *App) qwPlStatusBar(c *ui.Context, p *theme.Palette) {
 			shown = append(shown, it)
 		}
 	}
+	a.qwPlStatusBarRender(c, p, shown, ghostIcon{w: 29.3, radius: radiusMd, icon: iconSize, fg: p.MutedForeground}, false, a.current)
+}
+
+// qwPlStatusBarHdc renders plugin toolbar buttons and status bar items in a
+// Herdr chat composer's tools row, matching Herdr's 22.75px icon geometry.
+// Toolbar buttons show in every pane; status bar text items show only in the
+// primary routed Herdr pane (a.hdg().over == nil) so they never duplicate in
+// secondary Herdr split panes.
+func (a *App) qwPlStatusBarHdc(c *ui.Context, p *theme.Palette) {
+	if len(qwPlItems) == 0 {
+		return
+	}
+	secondary := a.hdg().over != nil
+	var shown []qwPlStatusItem
+	for _, it := range qwPlItems {
+		if it.Button || !secondary {
+			shown = append(shown, it)
+		}
+	}
+	a.qwPlStatusBarRender(c, p, shown, ghostIcon{w: 22.75, radius: 11.375, icon: 13, fg: p.MutedForeground}, true, "")
+}
+
+func (a *App) qwPlStatusBarRender(c *ui.Context, p *theme.Palette, shown []qwPlStatusItem, btn ghostIcon, clip bool, threadID string) {
 	if len(shown) == 0 {
 		return
 	}
-	ui.Row(c.Key("qw-pl-status")).AlignItems(ui.Center).Gap(3.25).Children(func() {
+	row := ui.Row(c.Key("qw-pl-status")).AlignItems(ui.Center).Gap(3.25)
+	if clip {
+		row.MinWidth(0).Shrink(1).Clip().Padding(cmpRingRoom).Margin(-cmpRingRoom)
+	}
+	row.Children(func() {
 		for _, it := range shown {
 			if it.Button {
-				b := ghostIcon{w: 29.3, radius: radiusMd, icon: iconSize, fg: p.MutedForeground}.build(c.Key(it.ID), p, plpSVG(it.Icon), it.Tooltip)
+				b := btn.build(c.Key(it.ID), p, plpSVG(it.Icon), it.Tooltip).Shrink(0)
 				if b.Clicked() {
-					a.qwPlExecuteCommand(it.PluginID, it.Command)
+					a.qwPlExecuteCommand(it.PluginID, it.Command, threadID)
 				}
 				continue
 			}
-			a.qwPlStatusItem(c, p, it)
+			a.qwPlStatusItem(c, p, it, threadID)
 		}
 	})
 }
@@ -130,8 +157,8 @@ func qwPlItemHere(thread, current, routed string, panes []string) bool {
 // hover:text-muted-foreground transition-colors whitespace-nowrap
 // cursor-default (a pointer and a hover fill when it has a command), with a side="top" max-w-xs whitespace-pre-wrap text-xs
 // tooltip.
-func (a *App) qwPlStatusItem(c *ui.Context, p *theme.Palette, it qwPlStatusItem) {
-	span := ui.Row(c.Key(it.ID)).AlignItems(ui.Center).Gap(3.25).Padding(1.625, 4.875)
+func (a *App) qwPlStatusItem(c *ui.Context, p *theme.Palette, it qwPlStatusItem, threadID string) {
+	span := ui.Row(c.Key(it.ID)).AlignItems(ui.Center).Gap(3.25).Padding(1.625, 4.875).Shrink(0)
 	fg := p.MutedForeground.Alpha(0.6)
 	if span.Hovered() {
 		fg = p.MutedForeground
@@ -145,7 +172,7 @@ func (a *App) qwPlStatusItem(c *ui.Context, p *theme.Palette, it qwPlStatusItem)
 			span.Background(p.Muted)
 		}
 		if span.Clicked() {
-			a.qwPlExecuteCommand(it.PluginID, it.Command)
+			a.qwPlExecuteCommand(it.PluginID, it.Command, threadID)
 		}
 	}
 	span.Children(func() {
