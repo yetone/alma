@@ -2058,7 +2058,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				break
 			}
 			if loopErr = t.repeats.check(parts); loopErr != nil {
-				log.Printf("[turns] turn %s: the same tool call finished %d times in a row; stopping the stream", p.TurnID, repeatCallMax)
+				log.Printf("[turns] turn %s: repeated tool-call guard stopped the stream", p.TurnID)
 				iterCancel()
 				break
 			}

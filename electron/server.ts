@@ -33769,7 +33769,7 @@ ${memoryList}`;
                 }
                 const repeatedCall = repeatedToolCallGuard.check(uiMessage.parts as unknown[]);
                 if (repeatedCall) {
-                    console.warn(`[Stream] thread ${threadId}: the same tool call finished again and again with the same result; stopping the stream`);
+                    console.warn(`[Stream] thread ${threadId}: repeated tool-call guard stopped the stream`);
                     streamAbortReasonRef.current = 'repeated_tool_call';
                     turn.abortController.abort();
                     throw repeatedCall;
