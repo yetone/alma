@@ -313,10 +313,19 @@ func CodexModelNotices(screen string) int {
 	return strings.Count(PromptStripAnsi(screen), "Model changed to")
 }
 
-// CodexModelSwitched reports, from the screen before a /model line was sent
-// and after, whether codex took it: one more "Model changed to …" notice.
-// An older codex that takes no argument says "Unexpected argument" instead,
-// and so does anything else it refuses: false.
-func CodexModelSwitched(before, after string) bool {
-	return CodexModelNotices(after) > CodexModelNotices(before)
+// CodexModelSwitchResult reports whether Codex took /model and the level
+// it picked. A refused command can leave older notices on screen.
+func CodexModelSwitchResult(before, after string) (effort string, ok bool) {
+	if CodexModelNotices(after) <= CodexModelNotices(before) {
+		return "", false
+	}
+	const notice = "Model changed to "
+	text := PromptStripAnsi(after)
+	if i := strings.LastIndex(text, notice); i >= 0 {
+		fields := strings.Fields(text[i+len(notice):])
+		if len(fields) >= 3 && fields[2] == "for" {
+			return fields[1], true
+		}
+	}
+	return "", true
 }
