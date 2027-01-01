@@ -721,7 +721,7 @@ func (a *App) loadSettingsRun(c *api.Client, seq uint64, reqCtx context.Context,
 		if general.Theme != "" {
 			a.themeSetting = general.Theme
 		}
-		fxApplyLanguage(s["general"]) // fx_locale.go: "" keeps the detected language
+		a.bpApplyLanguage(func() { fxApplyLanguage(s["general"]) }) // fx_locale.go: "" keeps the detected language
 		// The tray, now: a window that starts minimized to it draws no
 		// frames, where menusSync runs otherwise.
 		a.menusSync()

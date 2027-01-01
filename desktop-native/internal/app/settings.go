@@ -636,7 +636,7 @@ func (a *App) applySettings(tree map[string]any) {
 			if g.Theme != "" {
 				a.themeSetting = g.Theme
 			}
-			fxApplyLanguage(b) // fx_locale.go: "" keeps the detected language
+			a.bpApplyLanguage(func() { fxApplyLanguage(b) }) // fx_locale.go: "" keeps the detected language
 		}
 	}
 	if a.win != nil {

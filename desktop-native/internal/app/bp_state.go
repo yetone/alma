@@ -39,6 +39,7 @@ type bpTab struct {
 	pinned  bool
 	envID   string
 
+	locale   *bpPageLocale
 	view     *mygo.WebView
 	viewEnv  string // the env the view's session belongs to
 	creating bool
@@ -666,6 +667,7 @@ func (a *App) bpEnsureView(w *bpWs, t *bpTab) {
 				return
 			}
 			t.view, t.viewEnv, t.painted, t.seenAt = v, env, false, time.Now()
+			t.locale = &bpPageLocale{}
 			x3ProxyAuth(v.Page()) // x3_webproxy.go: setupProxyAuth
 			a.bpWire(w, t)
 			// An address typed while the view was being made (the phone's
@@ -694,8 +696,9 @@ func (a *App) bpLoad(t *bpTab, u string) {
 	t.failErr, t.committed = nil, false
 	t.loadSeq++
 	seq := t.loadSeq
-	v := t.view
+	v, locale := t.view, t.locale
 	go func() {
+		locale.apply(v)
 		if err := v.Page().LoadURL(u); err != nil {
 			a.update(func() {
 				if t.view == v && t.loadSeq == seq {

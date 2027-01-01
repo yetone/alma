@@ -127,6 +127,7 @@ func (a *App) brIabScrape(body map[string]any) (int, any) {
 	} else {
 		x3ProxyAuth(pg) // x3_webproxy.go: setupProxyAuth
 	}
+	(&bpPageLocale{}).apply(v)
 	p := brIabView{v}
 	if runtime.GOOS == "darwin" {
 		if cur, _ := brScrapeEval(ctx, pg, "navigator.userAgent"); cur != nil {

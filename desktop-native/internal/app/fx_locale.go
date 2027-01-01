@@ -202,6 +202,14 @@ func fxSetLanguage(s string) {
 	i18n.SetLanguage(s)
 }
 
+func (a *App) bpApplyLanguage(apply func()) {
+	before := fxAppLocale()
+	apply()
+	if fxAppLocale() != before {
+		a.bpRefreshLocale()
+	}
+}
+
 // fxFollowSystemLanguage applies the system's preferred language and keeps
 // the cached first-frame language out of the way, so the next start
 // detects the system's language again.
@@ -237,7 +245,7 @@ func init() {
 // through a restart too (Discord: HuanCheng Bai).
 func (a *App) setUILanguage(v string) {
 	stored := uiLanguageStored(v)
-	fxSetLanguage(stored)
+	a.bpApplyLanguage(func() { fxSetLanguage(stored) })
 	if !a.rcRemote() {
 		a.sw.set("general.language", stored)
 		return
