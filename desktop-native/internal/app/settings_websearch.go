@@ -48,27 +48,48 @@ type webSearchState struct {
 	mcpLoaded  bool
 }
 
-// wsSearchToolRe and wsPlainSearchRe are mcpWeb.ts's pickSearchTool: a
-// server qualifies with web_search, or a plain search tool; a memory
-// search never does.
+// wsSearchToolRe, wsPlainSearchRe, wsNonWebSearchPrefRe, and wsMemoryRe mirror
+// mcpWeb.ts's pickSearchTool: a server qualifies with an explicit web search
+// tool, or a plain/provider-prefixed search tool; memory and non-web domain
+// searches never qualify.
 var (
-	wsSearchToolRe  = lazyre.New(`(?i)web[_-]?search`)
-	wsPlainSearchRe = lazyre.New(`(?i)^(search|google_search|bing_search|search_web)$`)
-	wsMemoryRe      = lazyre.New(`(?i)memor`)
+	wsMemoryRe           = lazyre.New(`memor`)
+	wsSearchToolRe       = lazyre.New(`web[_-]?search|(?:^|[_-])(?:search[_-]?web(?:pages?)?|(?:internet|online)[_-]?search|search[_-]?(?:internet|online))(?:$|[_-])`)
+	wsPlainSearchRe      = lazyre.New(`^(?:search|[a-z0-9][a-z0-9_-]*[_-]search)$`)
+	wsNonWebSearchPrefRe = lazyre.New(`(?:^|[_-])(?:file|files|code|repo|repos|repository|repositories|issue|issues|pr|prs|pull[_-]?request|symbol|symbols|text|grep|glob|path|dir|folder|doc|docs|document|documents|note|notes|vault|wiki|knowledge|local|vector|semantic|hybrid|fts|fulltext|sql|db|database|table|tables|record|records|log|logs|trace|traces|metric|metrics|mail|email|emails|message|messages|chat|chats|thread|threads|channel|channels|contact|contacts|user|users|people|calendar|event|events|task|tasks|ticket|tickets|project|projects|workspace|bookmark|bookmarks|history|session|sessions|image|images|photo|photos|video|videos|audio|music|track|tracks|map|maps|place|places|location|locations|product|products|snippet|snippets|prompt|prompts|skill|skills|tool|tools|agent|agents|github|gitlab|notion|obsidian|confluence|jira|linear|slack|discord|telegram)[_-]search$`)
 )
+
+func wsASCIILower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + 32
+		}
+	}
+	return string(b)
+}
+
+func wsIsSearchTool(name string) bool {
+	low := wsASCIILower(name)
+	if wsMemoryRe.MatchString(low) {
+		return false
+	}
+	if wsSearchToolRe.MatchString(low) {
+		return true
+	}
+	return wsPlainSearchRe.MatchString(low) && !wsNonWebSearchPrefRe.MatchString(low)
+}
 
 // wsSearchServers lists, by name, the servers whose tools include a search tool.
 func wsSearchServers(tools []api.CmpMCPTool) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, t := range tools {
-		if seen[t.ServerName] || wsMemoryRe.MatchString(t.Name) {
+		if seen[t.ServerName] || !wsIsSearchTool(t.Name) {
 			continue
 		}
-		if wsSearchToolRe.MatchString(t.Name) || wsPlainSearchRe.MatchString(t.Name) {
-			seen[t.ServerName] = true
-			out = append(out, t.ServerName)
-		}
+		seen[t.ServerName] = true
+		out = append(out, t.ServerName)
 	}
 	sort.Strings(out)
 	return out

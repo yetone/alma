@@ -41,6 +41,34 @@ describe('tool choice', () => {
         expect(pickFetchTool([{ name: 'fetch' }, { name: 'web_fetch' }])?.name).toBe('web_fetch');
         expect(pickFetchTool([{ name: 'read_file' }])).toBeUndefined();
     });
+
+    it('recognizes community web search MCP tools like Tavily and Keenable while ignoring non-web search tools', () => {
+        expect(pickSearchTool([{ name: 'tavily_extract' }, { name: 'tavily_research' }, { name: 'tavily_search' }])?.name).toBe('tavily_search');
+        expect(pickSearchTool([{ name: 'tavily-search' }, { name: 'tavily-research' }])?.name).toBe('tavily-search');
+        expect(pickSearchTool([{ name: 'fetch_page_content' }, { name: 'search_web_pages' }, { name: 'get_billing' }])?.name).toBe('search_web_pages');
+        expect(pickSearchTool([{ name: 'tavily_search' }, { name: 'search_web_pages' }])?.name).toBe('search_web_pages');
+        expect(pickSearchTool([{ name: 'firecrawl_search' }, { name: 'firecrawl_scrape' }])?.name).toBe('firecrawl_search');
+        expect(pickSearchTool([{ name: 'perplexity_search' }])?.name).toBe('perplexity_search');
+        expect(pickSearchTool([{ name: 'internet_search' }])?.name).toBe('internet_search');
+        expect(pickSearchTool([{ name: 'brave_local_search' }, { name: 'brave_web_search' }])?.name).toBe('brave_web_search');
+        expect(pickSearchTool([{ name: 'brave_local_search' }])).toBeUndefined();
+        expect(pickSearchTool([{ name: 'tavily_research' }, { name: 'research_web' }])).toBeUndefined();
+        expect(
+            pickSearchTool([
+                { name: 'search_files' },
+                { name: 'search_repositories' },
+                { name: 'search_issues' },
+                { name: 'file_search' },
+                { name: 'code_search' },
+                { name: 'vector_search' },
+                { name: 'notion_search' },
+                { name: 'search_webhook' },
+            ])
+        ).toBeUndefined();
+
+        expect(pickFetchTool([{ name: 'get_billing' }, { name: 'fetch_page_content' }])?.name).toBe('fetch_page_content');
+        expect(pickFetchTool([{ name: 'read_url_content' }])?.name).toBe('read_url_content');
+    });
 });
 
 describe('parseSearchResult', () => {

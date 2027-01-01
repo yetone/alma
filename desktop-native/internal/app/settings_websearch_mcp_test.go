@@ -1,24 +1,36 @@
 package app
 
 import (
-	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
-// The MCP server engine lists only servers with a web search tool, as
-// mcpWeb.ts's pickSearchTool chooses one (Discord: xinmm).
-func TestWsSearchServers(t *testing.T) {
+// Web Search → MCP server lists connected servers that expose a web search
+// tool (including Tavily, Keenable, Firecrawl, etc.) while excluding memory
+// and non-web domain search servers (#1227).
+func TestWSSearchServers(t *testing.T) {
 	got := wsSearchServers([]api.CmpMCPTool{
-		{ServerName: "magpie", Name: "memory_search"},
+		{ServerName: "Tavily", Name: "tavily_extract"},
+		{ServerName: "Tavily", Name: "tavily_research"},
+		{ServerName: "Tavily", Name: "tavily_search"},
+		{ServerName: "keenable", Name: "fetch_page_content"},
+		{ServerName: "keenable", Name: "search_web_pages"},
+		{ServerName: "keenable", Name: "get_billing"},
+		{ServerName: "firecrawl", Name: "firecrawl_search"},
 		{ServerName: "magpie", Name: "web_search"},
-		{ServerName: "magpie", Name: "web_fetch"},
-		{ServerName: "notes", Name: "search_memories"},
-		{ServerName: "brave", Name: "search"},
-		{ServerName: "fs", Name: "read_file"},
+		{ServerName: "memory", Name: "memory_search"},
+		{ServerName: "memory", Name: "search_memories"},
+		{ServerName: "github", Name: "search_repositories"},
+		{ServerName: "github", Name: "code_search"},
+		{ServerName: "local", Name: "brave_local_search"},
+		{ServerName: "research", Name: "tavily_research"},
+		{ServerName: "files", Name: "file_search"},
+		{ServerName: "notion", Name: "notion_search"},
+		{ServerName: "webhook", Name: "search_webhook"},
 	})
-	if want := []string{"brave", "magpie"}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("wsSearchServers = %v, want %v", got, want)
+	if want := []string{"Tavily", "firecrawl", "keenable", "magpie"}; !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
 	}
 }

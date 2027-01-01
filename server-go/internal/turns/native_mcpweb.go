@@ -87,11 +87,12 @@ func mcpWebTools(host MCPHost, server string) []mcpWebTool {
 }
 
 var (
-	mcpWebMemoryRe      = lazyre.New(`memor`)
-	mcpWebSearchRe      = lazyre.New(`web[_-]?search`)
-	mcpWebPlainSearchRe = lazyre.New(`^(search|google_search|bing_search|search_web)$`)
-	mcpWebFetchRe       = lazyre.New(`web[_-]?fetch`)
-	mcpWebPlainFetchRe  = lazyre.New(`^(fetch|fetch_url|read_url|url_fetch)$`)
+	mcpWebMemoryRe           = lazyre.New(`memor`)
+	mcpWebSearchRe           = lazyre.New(`web[_-]?search|(?:^|[_-])(?:search[_-]?web(?:pages?)?|(?:internet|online)[_-]?search|search[_-]?(?:internet|online))(?:$|[_-])`)
+	mcpWebPlainSearchRe      = lazyre.New(`^(?:search|[a-z0-9][a-z0-9_-]*[_-]search)$`)
+	mcpWebNonWebSearchPrefRe = lazyre.New(`(?:^|[_-])(?:file|files|code|repo|repos|repository|repositories|issue|issues|pr|prs|pull[_-]?request|symbol|symbols|text|grep|glob|path|dir|folder|doc|docs|document|documents|note|notes|vault|wiki|knowledge|local|vector|semantic|hybrid|fts|fulltext|sql|db|database|table|tables|record|records|log|logs|trace|traces|metric|metrics|mail|email|emails|message|messages|chat|chats|thread|threads|channel|channels|contact|contacts|user|users|people|calendar|event|events|task|tasks|ticket|tickets|project|projects|workspace|bookmark|bookmarks|history|session|sessions|image|images|photo|photos|video|videos|audio|music|track|tracks|map|maps|place|places|location|locations|product|products|snippet|snippets|prompt|prompts|skill|skills|tool|tools|agent|agents|github|gitlab|notion|obsidian|confluence|jira|linear|slack|discord|telegram)[_-]search$`)
+	mcpWebFetchRe            = lazyre.New(`web[_-]?fetch`)
+	mcpWebPlainFetchRe       = lazyre.New(`^(?:fetch|fetch_url|read_url|url_fetch)$|(?:^|[_-])(?:fetch|read)[_-](?:web[_-]?)?(?:url|page|webpage)(?:$|[_-])`)
 )
 
 func mcpWebFind(tools []mcpWebTool, re *lazyre.Regexp) *mcpWebTool {
@@ -103,8 +104,8 @@ func mcpWebFind(tools []mcpWebTool, re *lazyre.Regexp) *mcpWebTool {
 	return nil
 }
 
-// mcpWebPickSearch is pickSearchTool: web_search first, then a plain
-// search; never a memory search.
+// mcpWebPickSearch is pickSearchTool: explicit web search first, then plain or
+// provider-prefixed search; never memory or non-web search.
 func mcpWebPickSearch(tools []mcpWebTool) *mcpWebTool {
 	var ok []mcpWebTool
 	for _, t := range tools {
@@ -115,7 +116,13 @@ func mcpWebPickSearch(tools []mcpWebTool) *mcpWebTool {
 	if t := mcpWebFind(ok, mcpWebSearchRe); t != nil {
 		return t
 	}
-	return mcpWebFind(ok, mcpWebPlainSearchRe)
+	for i := range ok {
+		low := asciiLower(ok[i].name)
+		if mcpWebPlainSearchRe.MatchString(low) && !mcpWebNonWebSearchPrefRe.MatchString(low) {
+			return &ok[i]
+		}
+	}
+	return nil
 }
 
 // mcpWebPickFetch is pickFetchTool.

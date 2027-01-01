@@ -101,6 +101,13 @@ func TestG267PickTools(t *testing.T) {
 		{[]string{"google_search_x", "fetchit", "read_url"}, "-", "read_url"},
 		{[]string{"MEMORY_websearch"}, "-", "-"},
 		{[]string{"bing_search", "WEBFETCH"}, "bing_search", "WEBFETCH"},
+		{[]string{"tavily_extract", "tavily_research", "tavily_search"}, "tavily_search", "-"},
+		{[]string{"tavily-research", "tavily-search"}, "tavily-search", "-"},
+		{[]string{"get_billing", "fetch_page_content", "search_web_pages"}, "search_web_pages", "fetch_page_content"},
+		{[]string{"tavily_search", "search_web_pages"}, "search_web_pages", "-"},
+		{[]string{"firecrawl_scrape", "firecrawl_search"}, "firecrawl_search", "-"},
+		{[]string{"brave_local_search", "brave_web_search"}, "brave_web_search", "-"},
+		{[]string{"brave_local_search", "file_search", "code_search", "vector_search", "notion_search", "search_files", "search_repositories", "search_webhook", "tavily_research", "research_web"}, "-", "-"},
 		// JS /i without the u flag does not fold U+017F onto s.
 		{[]string{"web_" + string(rune(0x17F)) + "earch"}, "-", "-"},
 	} {

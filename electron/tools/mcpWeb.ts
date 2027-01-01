@@ -34,15 +34,23 @@ export function mcpWebServer(): string | null {
     return ws.engine === 'mcp' && name ? name : null;
 }
 
-/** The server's search tool: web_search first, then a plain search; never a memory search. */
+const MEMORY_TOOL_RE = /memor/i;
+const WEB_SEARCH_TOOL_RE = /web[_-]?search|(?:^|[_-])(?:search[_-]?web(?:pages?)?|(?:internet|online)[_-]?search|search[_-]?(?:internet|online))(?:$|[_-])/i;
+const PLAIN_SEARCH_TOOL_RE = /^(?:search|[a-z0-9][a-z0-9_-]*[_-]search)$/i;
+const NON_WEB_SEARCH_PREFIX_RE =
+    /(?:^|[_-])(?:file|files|code|repo|repos|repository|repositories|issue|issues|pr|prs|pull[_-]?request|symbol|symbols|text|grep|glob|path|dir|folder|doc|docs|document|documents|note|notes|vault|wiki|knowledge|local|vector|semantic|hybrid|fts|fulltext|sql|db|database|table|tables|record|records|log|logs|trace|traces|metric|metrics|mail|email|emails|message|messages|chat|chats|thread|threads|channel|channels|contact|contacts|user|users|people|calendar|event|events|task|tasks|ticket|tickets|project|projects|workspace|bookmark|bookmarks|history|session|sessions|image|images|photo|photos|video|videos|audio|music|track|tracks|map|maps|place|places|location|locations|product|products|snippet|snippets|prompt|prompts|skill|skills|tool|tools|agent|agents|github|gitlab|notion|obsidian|confluence|jira|linear|slack|discord|telegram)[_-]search$/i;
+const WEB_FETCH_TOOL_RE = /web[_-]?fetch/i;
+const PLAIN_FETCH_TOOL_RE = /^(?:fetch|fetch_url|read_url|url_fetch)$|(?:^|[_-])(?:fetch|read)[_-](?:web[_-]?)?(?:url|page|webpage)(?:$|[_-])/i;
+
+/** The server's search tool: explicit web search first, then plain or provider-prefixed search; never memory or non-web search. */
 export function pickSearchTool(tools: ToolLike[]): ToolLike | undefined {
-    const ok = tools.filter(t => !/memor/i.test(t.name));
-    return ok.find(t => /web[_-]?search/i.test(t.name)) ?? ok.find(t => /^(search|google_search|bing_search|search_web)$/i.test(t.name));
+    const ok = tools.filter(t => !MEMORY_TOOL_RE.test(t.name));
+    return ok.find(t => WEB_SEARCH_TOOL_RE.test(t.name)) ?? ok.find(t => PLAIN_SEARCH_TOOL_RE.test(t.name) && !NON_WEB_SEARCH_PREFIX_RE.test(t.name));
 }
 
-/** The server's fetch tool: web_fetch first, then fetch / fetch_url / read_url. */
+/** The server's fetch tool: web_fetch first, then fetch / fetch_url / read_url / page-content fetchers. */
 export function pickFetchTool(tools: ToolLike[]): ToolLike | undefined {
-    return tools.find(t => /web[_-]?fetch/i.test(t.name)) ?? tools.find(t => /^(fetch|fetch_url|read_url|url_fetch)$/i.test(t.name));
+    return tools.find(t => WEB_FETCH_TOOL_RE.test(t.name)) ?? tools.find(t => PLAIN_FETCH_TOOL_RE.test(t.name));
 }
 
 function argKey(tool: ToolLike, names: string[], fallback?: string): string | undefined {
