@@ -34,6 +34,10 @@ var reOmpTitle = lazyre.New(`^π(?::` + jsS + `+(` + jsDot + `+)|` + jsS + `+` +
 // OmpTitle is ompTitle: an omp pane's terminal title in pi's words; ok
 // false when the title is none of omp's.
 func OmpTitle(title, cwd string) (string, bool) {
+	return ompTitle(title, cwd, runtime.GOOS == "windows")
+}
+
+func ompTitle(title, cwd string, win bool) (string, bool) {
 	t := jsonx.TrimJS(title)
 	if t == "omp" {
 		return "π", true
@@ -52,7 +56,7 @@ func OmpTitle(title, cwd string) (string, bool) {
 	}
 	folder := ""
 	if cwd != "" {
-		folder = nodeBase(strings.TrimRight(cwd, `\/`), runtime.GOOS == "windows")
+		folder = nodeBase(strings.TrimRight(cwd, `\/`), win)
 	}
 	if label == folder {
 		return "π - " + label, true
@@ -769,9 +773,10 @@ func HeldPiSession(files []string, home string) (id, file string, ok bool) {
 		if !strings.HasSuffix(f, ".jsonl") {
 			continue
 		}
+		native := filepath.FromSlash(f)
 		root := ""
 		for _, r := range roots {
-			if strings.HasPrefix(f, r+sep) {
+			if strings.HasPrefix(native, r+sep) {
 				root = r
 				break
 			}
@@ -779,7 +784,7 @@ func HeldPiSession(files []string, home string) (id, file string, ok bool) {
 		if root == "" {
 			continue
 		}
-		rest := strings.Split(f[len(root)+1:], sep)
+		rest := strings.Split(native[len(root)+1:], sep)
 		if len(rest) != 2 {
 			continue
 		}

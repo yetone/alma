@@ -1149,7 +1149,7 @@ func agyRecentIn(file string) (out []AgyRecent, ok bool) {
 		if list, ok := parsed.([]any); ok {
 			for _, u := range list {
 				if s, ok := u.(string); ok && strings.HasPrefix(s, "file:") {
-					if p, ok := agyFileURLToPath(s, runtime.GOOS == "windows"); ok {
+					if p, ok := FileURLToPath(s, runtime.GOOS == "windows"); ok {
 						workspaces = append(workspaces, p)
 					}
 				}
@@ -1165,11 +1165,11 @@ func agyRecentIn(file string) (out []AgyRecent, ok bool) {
 	return out, rows.Err() == nil
 }
 
-// agyFileURLToPath is url.fileURLToPath of a "file:" string: (path, true),
+// FileURLToPath is url.fileURLToPath of a "file:" string: (path, true),
 // or false where Node throws. Hosts other than "", localhost (in any case,
 // percent-encoded or not) and, on Windows, plain ASCII names are taken as
 // throwing; Node's IDNA mapping of other hosts is not modelled.
-func agyFileURLToPath(u string, win bool) (string, bool) {
+func FileURLToPath(u string, win bool) (string, bool) {
 	// The URL parser drops trailing C0 controls and spaces, and every tab
 	// and newline.
 	u = strings.TrimRightFunc(u, func(r rune) bool { return r <= 0x20 })

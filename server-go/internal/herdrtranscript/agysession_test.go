@@ -282,7 +282,7 @@ func agsRun(t *testing.T, dir string, c any) []any {
 			win := cfBool(get(v, "win"))
 			list := []any{}
 			for _, x := range anyList(get(v, "list")) {
-				if p, ok := agyFileURLToPath(csStr(x), win); ok {
+				if p, ok := FileURLToPath(csStr(x), win); ok {
 					list = append(list, p)
 				} else {
 					list = append(list, "THROW")

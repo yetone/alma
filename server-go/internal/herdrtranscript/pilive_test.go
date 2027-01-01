@@ -47,7 +47,7 @@ func TestPiLiveGolden(t *testing.T) {
 		line := jsonx.NewObject()
 		line.Set("name", get(raw, "name"))
 		line.Set("out", plRun(t, dir, csFill(raw, dir, "@HOME@")))
-		got := strings.ReplaceAll(jsonx.MarshalString(line), esc(dir), "@DIR@")
+		got := strings.ReplaceAll(jsonx.MarshalString(line), esc(filepath.ToSlash(dir)), "@DIR@")
 		if got != golden[i] {
 			t.Errorf("case %d:\n go: %s\n ts: %s", i, got, golden[i])
 		}
@@ -95,6 +95,10 @@ func plList(dir string) []any {
 	return out
 }
 
+func plPath(s string, ok bool) any {
+	return plOpt(filepath.ToSlash(s), ok)
+}
+
 func plOpt(s string, ok bool) any {
 	if !ok {
 		return nil
@@ -140,7 +144,7 @@ func plRun(t *testing.T, dir string, c any) []any {
 			r.Set("ext", PiLiveExtension)
 			out = append(out, r)
 		case "dirs":
-			out = append(out, []any{PiLiveDir(csStr(v)), PiSessionsDir(csStr(v))})
+			out = append(out, []any{filepath.ToSlash(PiLiveDir(csStr(v))), filepath.ToSlash(PiSessionsDir(csStr(v)))})
 		case "label":
 			out = append(out, PiExtLabel(cfNum(v)))
 		case "pidOf":
@@ -166,9 +170,9 @@ func plRun(t *testing.T, dir string, c any) []any {
 			PruneDeadPiSessions(home, cfNum(get(v, "now")), func(pid float64) bool { return alive[pid] })
 			out = append(out, plList(PiSessionsDir(home)))
 		case "extDir":
-			out = append(out, plOpt(PiExtensionsDir(csStr(v))))
+			out = append(out, plPath(PiExtensionsDir(csStr(v))))
 		case "sync":
-			out = append(out, plOpt(SyncPiLiveExtension(cfBool(get(v, "on")), home)))
+			out = append(out, plPath(SyncPiLiveExtension(cfBool(get(v, "on")), home)))
 		case "cat":
 			b, err := os.ReadFile(filepath.Join(dir, csStr(v)))
 			switch {

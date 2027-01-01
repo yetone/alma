@@ -329,6 +329,13 @@
     {
      "title": {
       "title": "π > alma",
+      "cwd": "C:\\x\\alma",
+      "win": true
+     }
+    },
+    {
+     "title": {
+      "title": "π > alma",
       "cwd": "/"
      }
     },
@@ -1049,7 +1056,7 @@
     },
     {
      "write": {
-      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T03-00-02-000Z_abs.jsonl",
+      "path": "h/.omp/agent/sessions/@OMP_APP@/2026-11-01T03-00-02-000Z_abs.jsonl",
       "text": "{}\n",
       "mtime": 1793502002000
      }
@@ -1137,53 +1144,53 @@
     },
     {
      "write": {
-      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T01-00-00-000Z_conv-a.jsonl",
+      "path": "h/.omp/agent/sessions/@OMP_APP@/2026-11-01T01-00-00-000Z_conv-a.jsonl",
       "text": "{\"type\":\"session\",\"timestamp\":\"2026-11-01T01:00:00.000Z\"}\n{\"type\":\"custom\",\"customType\":\"session_activation\",\"timestamp\":\"2026-11-01T03:00:10.000Z\"}\n{\"type\":\"custom\",\"customType\":\"session_activation\",\"timestamp\":\"2026-11-01T03:00:05.000Z\"}\n{\"customType\":\"session_activation\", broken\n{\"customType\":\"session_activation\",\"timestamp\":null}\n\"\\\"customType\\\":\\\"session_activation\\\"\"\n[{\"customType\":\"session_activation\"}]\n{\"customType\":\"session_activation\",\"timestamp\":\"2026-11-01\"}\n{\"customType\":\"session_activation\",\"timestamp\":\"2026-11-01T03:00:20Z\",\"timestamp\":\"2026-11-01T03:00:11Z\"}\n{\"customType\":\"session_activation\",\"timestamp\":\"2026-02-30T00:00:00Z\"}\n{\"customType\":\"session_activation\",\"timest",
       "mtime": 1793502020000
      }
     },
     {
-     "activatedAt": "h/.omp/agent/sessions/--work-app--/2026-11-01T01-00-00-000Z_conv-a.jsonl"
+     "activatedAt": "h/.omp/agent/sessions/@OMP_APP@/2026-11-01T01-00-00-000Z_conv-a.jsonl"
     },
     {
      "append": {
-      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T01-00-00-000Z_conv-a.jsonl",
+      "path": "h/.omp/agent/sessions/@OMP_APP@/2026-11-01T01-00-00-000Z_conv-a.jsonl",
       "text": "amp\":\"x\"}\n{\"type\":\"custom\",\"customType\":\"session_activation\",\"timestamp\":\"2026-11-01T03:00:30.000Z\"}\n",
       "mtime": 1793502030000
      }
     },
     {
-     "activatedAt": "h/.omp/agent/sessions/--work-app--/2026-11-01T01-00-00-000Z_conv-a.jsonl"
+     "activatedAt": "h/.omp/agent/sessions/@OMP_APP@/2026-11-01T01-00-00-000Z_conv-a.jsonl"
     },
     {
      "touch": {
-      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T01-00-00-000Z_conv-a.jsonl",
+      "path": "h/.omp/agent/sessions/@OMP_APP@/2026-11-01T01-00-00-000Z_conv-a.jsonl",
       "mtime": 1793502031000
      }
     },
     {
-     "activatedAt": "h/.omp/agent/sessions/--work-app--/2026-11-01T01-00-00-000Z_conv-a.jsonl"
+     "activatedAt": "h/.omp/agent/sessions/@OMP_APP@/2026-11-01T01-00-00-000Z_conv-a.jsonl"
     },
     {
      "write": {
-      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T01-00-00-000Z_conv-a.jsonl",
+      "path": "h/.omp/agent/sessions/@OMP_APP@/2026-11-01T01-00-00-000Z_conv-a.jsonl",
       "text": "{\"type\":\"custom\",\"customType\":\"session_activation\",\"timestamp\":\"2026-11-01T03:00:01.000Z\"}\n",
       "mtime": 1793502032000
      }
     },
     {
-     "activatedAt": "h/.omp/agent/sessions/--work-app--/2026-11-01T01-00-00-000Z_conv-a.jsonl"
+     "activatedAt": "h/.omp/agent/sessions/@OMP_APP@/2026-11-01T01-00-00-000Z_conv-a.jsonl"
     },
     {
      "write": {
-      "path": "h/.omp/agent/sessions/--work-app--/big.jsonl",
+      "path": "h/.omp/agent/sessions/@OMP_APP@/big.jsonl",
       "text": "{\"type\":\"custom\",\"customType\":\"session_activation\",\"timestamp\":\"2026-11-01T03:01:30.000Z\"}\n",
       "mtime": 1793502000000
      }
     },
     {
      "append": {
-      "path": "h/.omp/agent/sessions/--work-app--/big.jsonl",
+      "path": "h/.omp/agent/sessions/@OMP_APP@/big.jsonl",
       "head": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n",
       "times": 1100,
       "text": "{\"type\":\"custom\",\"customType\":\"session_activation\",\"timestamp\":\"2026-11-01T03:00:40.000Z\"}\n",
@@ -1191,11 +1198,11 @@
      }
     },
     {
-     "activatedAt": "h/.omp/agent/sessions/--work-app--/big.jsonl"
+     "activatedAt": "h/.omp/agent/sessions/@OMP_APP@/big.jsonl"
     },
     {
      "append": {
-      "path": "h/.omp/agent/sessions/--work-app--/big.jsonl",
+      "path": "h/.omp/agent/sessions/@OMP_APP@/big.jsonl",
       "head": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n",
       "times": 4,
       "text": "{\"type\":\"custom\",\"customType\":\"session_activation\",\"timestamp\":\"2026-11-01T03:00:50.000Z\"}\n",
@@ -1203,23 +1210,23 @@
      }
     },
     {
-     "activatedAt": "h/.omp/agent/sessions/--work-app--/big.jsonl"
+     "activatedAt": "h/.omp/agent/sessions/@OMP_APP@/big.jsonl"
     },
     {
      "append": {
-      "path": "h/.omp/agent/sessions/--work-app--/big.jsonl",
+      "path": "h/.omp/agent/sessions/@OMP_APP@/big.jsonl",
       "text": "{\"type\":\"custom\",\"customType\":\"session_activation\",\"timestamp\":\"2026-11-01T03:00:45.000Z\"}\ntail",
       "mtime": 1793502051000
      }
     },
     {
-     "activatedAt": "h/.omp/agent/sessions/--work-app--/big.jsonl"
+     "activatedAt": "h/.omp/agent/sessions/@OMP_APP@/big.jsonl"
     },
     {
-     "rm": "h/.omp/agent/sessions/--work-app--/big.jsonl"
+     "rm": "h/.omp/agent/sessions/@OMP_APP@/big.jsonl"
     },
     {
-     "activatedAt": "h/.omp/agent/sessions/--work-app--/big.jsonl"
+     "activatedAt": "h/.omp/agent/sessions/@OMP_APP@/big.jsonl"
     }
    ]
   },
@@ -1238,35 +1245,35 @@
     },
     {
      "write": {
-      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T01-00-00-000Z_conv-a.jsonl",
+      "path": "h/.omp/agent/sessions/@OMP_APP@/2026-11-01T01-00-00-000Z_conv-a.jsonl",
       "text": "{}\n{\"type\":\"custom\",\"customType\":\"session_activation\",\"timestamp\":\"2026-11-01T03:01:30.000Z\"}\n",
       "mtime": 1793502100000
      }
     },
     {
      "write": {
-      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T02-00-00-000Z_conv-b.jsonl",
+      "path": "h/.omp/agent/sessions/@OMP_APP@/2026-11-01T02-00-00-000Z_conv-b.jsonl",
       "text": "{\"type\":\"custom\",\"customType\":\"session_activation\",\"timestamp\":\"2026-11-01T03:01:35.000Z\"}\n",
       "mtime": 1793502110000
      }
     },
     {
      "write": {
-      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T02-30-00-000Z_conv-c.jsonl",
+      "path": "h/.omp/agent/sessions/@OMP_APP@/2026-11-01T02-30-00-000Z_conv-c.jsonl",
       "text": "{\"type\":\"custom\",\"customType\":\"session_activation\",\"timestamp\":\"2026-11-01T03:01:39.000Z\"}\n",
       "mtime": 1793502050000
      }
     },
     {
      "write": {
-      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T02-45-00-000Z_conv-d.jsonl",
+      "path": "h/.omp/agent/sessions/@OMP_APP@/2026-11-01T02-45-00-000Z_conv-d.jsonl",
       "text": "{}\n",
       "mtime": 1793502120000
      }
     },
     {
      "write": {
-      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T02-50-00-000Z_conv-e.jsonl",
+      "path": "h/.omp/agent/sessions/@OMP_APP@/2026-11-01T02-50-00-000Z_conv-e.jsonl",
       "text": "{\"type\":\"custom\",\"customType\":\"session_activation\",\"timestamp\":\"2026-11-01T03:01:10.000Z\"}\n",
       "mtime": 1793502130000
      }
@@ -1462,7 +1469,7 @@
     },
     {
      "write": {
-      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T03-00-03-000Z_omp-one.jsonl",
+      "path": "h/.omp/agent/sessions/@OMP_APP@/2026-11-01T03-00-03-000Z_omp-one.jsonl",
       "text": "{}\n",
       "mtime": 1793502003000
      }
@@ -1684,7 +1691,7 @@
     },
     {
      "write": {
-      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T01-00-00-000Z_conv-a.jsonl",
+      "path": "h/.omp/agent/sessions/@OMP_APP@/2026-11-01T01-00-00-000Z_conv-a.jsonl",
       "text": "{}\n",
       "mtime": 1793502100000
      }
@@ -1708,7 +1715,7 @@
         "agent": "omp",
         "cwd": "/work/app",
         "agent_session": {
-         "value": "@DIR@/h/.omp/agent/sessions/--work-app--/2026-11-01T01-00-00-000Z_conv-a.jsonl"
+         "value": "@DIR@/h/.omp/agent/sessions/@OMP_APP@/2026-11-01T01-00-00-000Z_conv-a.jsonl"
         }
        },
        {
@@ -1733,7 +1740,7 @@
         "agent": "omp",
         "cwd": "/work/app",
         "agent_session": {
-         "value": "@DIR@/h/.omp/agent/sessions/--work-app--/2026-11-01T01-00-00-000Z_conv-a.jsonl"
+         "value": "@DIR@/h/.omp/agent/sessions/@OMP_APP@/2026-11-01T01-00-00-000Z_conv-a.jsonl"
         }
        },
        {
@@ -1778,7 +1785,7 @@
     },
     {
      "write": {
-      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T03-01-59-000Z_conv-c.jsonl",
+      "path": "h/.omp/agent/sessions/@OMP_APP@/2026-11-01T03-01-59-000Z_conv-c.jsonl",
       "text": "{}\n",
       "mtime": 1793502125000
      }
@@ -1975,7 +1982,7 @@
     },
     {
      "write": {
-      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T03-00-09-000Z_conv-a.jsonl",
+      "path": "h/.omp/agent/sessions/@OMP_APP@/2026-11-01T03-00-09-000Z_conv-a.jsonl",
       "text": "{}\n",
       "mtime": 1793502020000
      }
@@ -2013,7 +2020,7 @@
     },
     {
      "write": {
-      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T03-03-20-000Z_conv-b.jsonl",
+      "path": "h/.omp/agent/sessions/@OMP_APP@/2026-11-01T03-03-20-000Z_conv-b.jsonl",
       "text": "{}\n",
       "mtime": 1793502201000
      }
@@ -2039,7 +2046,7 @@
     },
     {
      "write": {
-      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T03-03-20-000Z_conv-b.jsonl",
+      "path": "h/.omp/agent/sessions/@OMP_APP@/2026-11-01T03-03-20-000Z_conv-b.jsonl",
       "text": "{}\n",
       "mtime": 1793502211000
      }

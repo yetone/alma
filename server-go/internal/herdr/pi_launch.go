@@ -2,7 +2,6 @@ package herdr
 
 import (
 	"encoding/json"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -291,11 +290,11 @@ func piPath(p, home, cwd string) string {
 		return ""
 	}
 	if strings.HasPrefix(p, "file://") {
-		u, err := url.Parse(p)
-		if err != nil {
+		dir, ok := herdrtranscript.FileURLToPath(p, os.PathSeparator == '\\')
+		if !ok {
 			return ""
 		}
-		p = filepath.FromSlash(u.Path)
+		p = dir
 	}
 	if p == "~" {
 		p = home

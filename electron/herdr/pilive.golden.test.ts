@@ -72,6 +72,9 @@ function list(dir: string): string[] {
     return out;
 }
 
+// Only the returned file paths use portable separators. Keep extension source and messages verbatim.
+const portable = (s: string | null) => s?.split(path.sep).join('/') ?? null;
+
 function run(c: Case, dir: string): unknown[] {
     let follow: PiLiveFollow | null = null;
     const out: unknown[] = [];
@@ -95,7 +98,7 @@ function run(c: Case, dir: string): unknown[] {
                 out.push({ name: PI_LIVE_EXTENSION_NAME, marker: PI_LIVE_MARKER, prefix: PI_EXT_LABEL_PREFIX, ext: PI_LIVE_EXTENSION });
                 break;
             case 'dirs':
-                out.push([piLiveDir(v), piSessionsDir(v)]);
+                out.push([portable(piLiveDir(v)), portable(piSessionsDir(v))]);
                 break;
             case 'label':
                 out.push(piExtLabel(v));
@@ -114,10 +117,10 @@ function run(c: Case, dir: string): unknown[] {
                 out.push(list(piSessionsDir(v.home)));
                 break;
             case 'extDir':
-                out.push(piExtensionsDir(v));
+                out.push(portable(piExtensionsDir(v)));
                 break;
             case 'sync':
-                out.push(syncPiLiveExtension(v.on, v.home));
+                out.push(portable(syncPiLiveExtension(v.on, v.home)));
                 break;
             case 'cat': {
                 const p = path.join(dir, v);
@@ -167,8 +170,8 @@ describe('pi-live golden', () => {
             const dir = path.join(root, 'c' + i);
             fs.mkdirSync(dir);
             const out = run(fill(c, dir), dir);
-            const esc = (s: string) => JSON.stringify(s).slice(1, -1);
-            lines[i] = JSON.stringify({ name: c.name, out }).split(esc(dir)).join('@DIR@');
+            const escapedDir = JSON.stringify(portable(dir)).slice(1, -1);
+            lines[i] = JSON.stringify({ name: c.name, out }).split(escapedDir).join('@DIR@');
         });
     });
     afterAll(() => {

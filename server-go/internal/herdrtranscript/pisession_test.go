@@ -1,6 +1,7 @@
 package herdrtranscript
 
 import (
+	"bytes"
 	"math"
 	"os"
 	"path/filepath"
@@ -22,6 +23,12 @@ func TestPiSessionGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// omp resolves /work/app before encoding it, including the drive on Windows.
+	app, err := filepath.Abs("/work/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw = bytes.ReplaceAll(raw, []byte("@OMP_APP@"), []byte(PiSessionDirName(app)))
 	doc, err := jsonx.Parse(raw)
 	if err != nil {
 		t.Fatal(err)
@@ -40,26 +47,21 @@ func TestPiSessionGolden(t *testing.T) {
 		t.Fatal(err)
 	}
 	home, _ := os.UserHomeDir()
-	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
-	tmpWas, tmpSet := os.LookupEnv("TMPDIR")
 	esc := func(s string) string { return strings.Trim(jsonx.MarshalString(s), `"`) }
 	for i, raw := range cases {
-		dir := filepath.Join(root, "c"+strconv.Itoa(i))
-		if err := os.Mkdir(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		line := jsonx.NewObject()
-		line.Set("name", get(raw, "name"))
-		line.Set("out", psRun(t, dir, csFill(raw, dir, "@HOME@")))
-		if tmpSet {
-			os.Setenv("TMPDIR", tmpWas)
-		} else {
-			os.Unsetenv("TMPDIR")
-		}
-		got := strings.ReplaceAll(strings.ReplaceAll(jsonx.MarshalString(line), esc(dir), "@DIR@"), esc(home), "@HOME@")
-		if got != golden[i] {
-			t.Errorf("case %d:\n go: %s\n ts: %s", i, got, golden[i])
-		}
+		t.Run(csStr(get(raw, "name")), func(t *testing.T) {
+			dir := filepath.Join(root, "c"+strconv.Itoa(i))
+			if err := os.Mkdir(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			line := jsonx.NewObject()
+			line.Set("name", get(raw, "name"))
+			line.Set("out", psRun(t, dir, csFill(raw, dir, "@HOME@")))
+			got := strings.ReplaceAll(strings.ReplaceAll(jsonx.MarshalString(line), esc(dir), "@DIR@"), esc(home), "@HOME@")
+			if got != golden[i] {
+				t.Errorf("case %d:\n go: %s\n ts: %s", i, got, golden[i])
+			}
+		})
 	}
 }
 
@@ -152,9 +154,13 @@ func psRun(t *testing.T, dir string, c any) any {
 		case "rm":
 			os.RemoveAll(filepath.Join(dir, csStr(v)))
 		case "tmpdir":
-			os.Setenv("TMPDIR", csStr(v))
+			if os.PathSeparator == '\\' {
+				t.Setenv("TEMP", csStr(v))
+			} else {
+				t.Setenv("TMPDIR", csStr(v))
+			}
 		case "title":
-			if s, ok := OmpTitle(csStr(get(v, "title")), csStr(get(v, "cwd"))); ok {
+			if s, ok := ompTitle(csStr(get(v, "title")), csStr(get(v, "cwd")), cfBool(get(v, "win"))); ok {
 				out = append(out, s)
 			} else {
 				out = append(out, nil)

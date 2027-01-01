@@ -37,11 +37,15 @@ import {
 const TESTDATA = path.join(__dirname, '..', '..', 'server-go', 'internal', 'herdrtranscript', 'testdata');
 const GOLDEN = path.join(TESTDATA, 'pisession-golden.jsonl');
 
+const tmpEnv = process.platform === 'win32' ? 'TEMP' : 'TMPDIR';
+// Unlike pi, omp resolves /work/app before encoding it, including the drive on Windows.
+const ompApp = piSessionDirName(path.resolve('/work/app'));
+
 type Case = { name: string; steps: Record<string, any>[] };
 
 /** Every "@DIR@" in a case's strings as the case's folder. */
 function fill(v: any, dir: string): any {
-    if (typeof v === 'string') return v.split('@DIR@').join(dir);
+    if (typeof v === 'string') return v.replaceAll('@OMP_APP@', ompApp).split('@DIR@').join(dir);
     if (Array.isArray(v)) return v.map(x => fill(x, dir));
     if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x, dir)]));
     return v;
@@ -74,10 +78,10 @@ function run(c: Case, dir: string): unknown[] {
                 fs.rmSync(path.join(dir, v), { recursive: true, force: true });
                 break;
             case 'tmpdir':
-                process.env.TMPDIR = v;
+                process.env[tmpEnv] = v;
                 break;
             case 'title':
-                out.push(ompTitle(v.title, v.cwd));
+                out.push(ompTitle(v.title, v.cwd, v.win ? path.win32 : path.posix));
                 break;
             case 'ompDir':
                 out.push(ompSessionDirName(v.cwd, v.home, v.tmp, v.win ? path.win32 : path.posix));
@@ -165,7 +169,7 @@ describe('pi-session golden', () => {
         it(c.name, () => {
             const dir = path.join(root, 'c' + i);
             fs.mkdirSync(dir);
-            const was = process.env.TMPDIR;
+            const was = process.env[tmpEnv];
             try {
                 const out = run(fill(c, dir), dir);
                 const esc = (s: string) => JSON.stringify(s).slice(1, -1);
@@ -175,8 +179,8 @@ describe('pi-session golden', () => {
                     .split(esc(os.homedir()))
                     .join('@HOME@');
             } finally {
-                if (was === undefined) delete process.env.TMPDIR;
-                else process.env.TMPDIR = was;
+                if (was === undefined) delete process.env[tmpEnv];
+                else process.env[tmpEnv] = was;
             }
         });
     });
