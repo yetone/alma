@@ -1438,8 +1438,8 @@ func (t *turn) bashGate(ctx context.Context, b BashBridge, command, root, toolCa
 			why += ": " + w
 		}
 	}
-	if t.nodeLess() {
-		return fallbackBecause(why) // G28a: Node's gate has no turn here; Node runs the call
+	if t.nodeLess() || (t.bashCtx != nil && t.bashCtx.Local) {
+		return fallbackBecause(why) // G28a/G32d: Node's gate has no turn here; Node runs the call on the tool shell
 	}
 	resp, err := b.TurnBash(ctx, nodebridge.TurnBashRequest{Op: "gate", TurnID: t.p.TurnID, ToolCallID: toolCallID, Command: command, Cwd: root})
 	if err != nil {

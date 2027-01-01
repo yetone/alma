@@ -3,6 +3,7 @@ package turns
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -298,3 +299,21 @@ func TestBashGateCases(t *testing.T) {
 		}
 	}
 }
+
+// Regression test for alma-releases#1108: inside a Node-less Task subagent
+// (bashCtx.Local == true), a Bash gate decision that Go defers to Node must
+// return errNativeFallback so nativeBash routes through execInNode/ToolShell
+// instead of calling TurnBash(Op: "gate") which fails on localTaskSide.
+func TestBashGateLocalSubagentFallsBackToNodeTool(t *testing.T) {
+	tr, b, _ := newGateTestTurn(t)
+	t.Setenv("ALMA_NODE_BASH_GATE", "1")
+	tr.bashCtx = &subagentBashCtx{ThreadID: tr.p.ThreadID, Local: true}
+	err := tr.bashGate(tr.ctx, b, "rm -rf build", t.TempDir(), "call1")
+	if !errors.Is(err, errNativeFallback) {
+		t.Fatalf("err = %v, want errNativeFallback", err)
+	}
+	if n := len(b.opsOf("gate")); n != 0 {
+		t.Fatalf("TurnBash gate called %d times, want 0", n)
+	}
+}
+

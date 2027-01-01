@@ -30,6 +30,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/store"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 	"github.com/yetone/alma/server-go/internal/toolgen"
+	"github.com/yetone/alma/server-go/internal/toolmodel"
 	"github.com/yetone/alma/server-go/internal/trash"
 	"github.com/yetone/alma/server-go/internal/turnprep"
 	"github.com/yetone/alma/server-go/internal/xmas"
@@ -408,6 +409,79 @@ func (s *Server) defaultModelForBots(ctx context.Context) string {
 	return ""
 }
 
+func (s *Server) botSmallTextNode(ctx context.Context, system, prompt, model string) string {
+	var call func(context.Context, any, bool) (any, error)
+	if s.Personal != nil && s.Personal.Node != nil && s.Personal.Node.Call != nil {
+		call = s.Personal.Node.Call
+	} else if s.Bridge != nil {
+		call = s.Bridge.Personal
+	}
+	if call == nil {
+		return ""
+	}
+	body := jsonx.NewObject()
+	body.Set("op", "smallText")
+	body.Set("system", system)
+	body.Set("prompt", prompt)
+	if model != "" {
+		body.Set("model", model)
+	}
+	v, err := call(ctx, body, true)
+	if err != nil {
+		return ""
+	}
+	out, _ := v.(string)
+	return strings.TrimSpace(out)
+}
+
+func (s *Server) botSmallTextOnce(ctx context.Context, gen *toolgen.Service, system, prompt, model, failLog string) string {
+	text, ok, inGo := genSmallText(ctx, gen, s.DB, system, prompt, model, failLog)
+	if ok && strings.TrimSpace(text) != "" {
+		return strings.TrimSpace(text)
+	}
+	if !inGo {
+		if out := s.botSmallTextNode(ctx, system, prompt, model); out != "" {
+			return out
+		}
+	}
+	return ""
+}
+
+func (s *Server) botSmallText(ctx context.Context, gen *toolgen.Service, system, prompt, model, failLog string) string {
+	s.openDB()
+	db := s.DB()
+	qualify := func(m string) string {
+		m = strings.TrimSpace(m)
+		if m != "" && db != nil {
+			return qualifyBotModel(ctx, db, m)
+		}
+		return m
+	}
+	if model = qualify(model); model != "" {
+		return s.botSmallTextOnce(ctx, gen, system, prompt, model, failLog)
+	}
+	toolModel := ""
+	if db != nil {
+		if res, err := toolmodel.Resolve(db, false); err == nil && res != nil {
+			if m, _ := res.Val("model").(string); strings.TrimSpace(m) != "" {
+				toolModel = qualify(m)
+			}
+		}
+	}
+	if toolModel != "" {
+		if out := s.botSmallTextOnce(ctx, gen, system, prompt, toolModel, failLog); out != "" {
+			return out
+		}
+	}
+	if def := qualify(s.defaultModelForBots(ctx)); def != "" && def != toolModel {
+		return s.botSmallTextOnce(ctx, gen, system, prompt, def, failLog)
+	}
+	if toolModel == "" {
+		return s.botSmallTextOnce(ctx, gen, system, prompt, "", failLog)
+	}
+	return ""
+}
+
 func (s *Server) consultBot(ctx context.Context, gen *toolgen.Service, target *bots.BotProfile, question, callerLabel string) (string, error) {
 	if target == nil {
 		return "", fmt.Errorf("bot not found")
@@ -423,16 +497,20 @@ func (s *Server) consultBot(ctx context.Context, gen *toolgen.Service, target *b
 		sysLines = append(sysLines, "\n--- SOUL.md ---\n"+soul)
 	}
 	sysLines = append(sysLines, "\nAnswer concisely, directly, and in character. Match the question's language.")
+	sysPrompt := strings.Join(sysLines, "\n")
 	model := ""
 	if target.Model != nil {
-		model = *target.Model
+		model = strings.TrimSpace(*target.Model)
 	}
 	prompt := fmt.Sprintf("Question from %s:\n%s", callerLabel, question)
-	text, ok, _ := genSmallText(ctx, gen, s.DB, strings.Join(sysLines, "\n"), prompt, model, "[Bots] consult model failed")
-	if !ok || strings.TrimSpace(text) == "" {
+	text := s.botSmallText(ctx, gen, sysPrompt, prompt, model, "[Bots] consult model failed")
+	if text == "" && model != "" {
+		text = s.botSmallText(ctx, gen, sysPrompt, prompt, "", "[Bots] consult fallback model failed")
+	}
+	if text == "" {
 		return "", fmt.Errorf("bot consultation failed (no configured model or empty response)")
 	}
-	return strings.TrimSpace(text), nil
+	return text, nil
 }
 
 func (s *Server) askBotDispatch(ctx context.Context, req bots.AskBotRequest) (*bots.DispatchedRunInfo, error) {
@@ -1059,6 +1137,29 @@ func botLaneUserMessage(opts bots.StartBotTurnOpts) *jsonx.Object {
 	return um
 }
 
+func (s *Server) botTurnTools(ctx context.Context, roomThreadID, threadID string) (tools, enabledMCP any) {
+	s.openDB()
+	db := s.DB()
+	refThreadID := roomThreadID
+	if refThreadID == "" {
+		refThreadID = threadID
+	}
+	if db != nil && refThreadID != "" {
+		if outTools, outMCP, _, why := s.idleToolSelection(ctx, db, refThreadID, []any{turnprep.AutoTools}, nil); why == "" {
+			return outTools, outMCP
+		}
+		var raw sql.NullString
+		if err := db.QueryRowContext(ctx, `SELECT "tools" FROM "chat_threads" WHERE "id" = ?`, refThreadID).Scan(&raw); err == nil && raw.Valid && raw.String != "" {
+			if v, err := jsonx.Parse([]byte(raw.String)); err == nil {
+				if list, ok := v.([]any); ok {
+					return list, nil
+				}
+			}
+		}
+	}
+	return []any{turnprep.AutoTools}, nil
+}
+
 func (h *serverBotHost) StartBotTurn(ctx context.Context, opts bots.StartBotTurnOpts) error {
 	if h.s.Threads == nil {
 		return fmt.Errorf("threads service unavailable")
@@ -1087,10 +1188,18 @@ func (h *serverBotHost) StartBotTurn(ctx context.Context, opts bots.StartBotTurn
 	// idleGenerating, InsertTurnAssistant, and Bash env all resolve it immediately.
 	h.s.turnBots.set(opts.ThreadID, opts.BotID, opts.RoomThreadID, model)
 
+	tools, enabledMCP := h.s.botTurnTools(ctx, opts.RoomThreadID, opts.ThreadID)
+
 	data := jsonx.NewObject()
 	data.Set("threadId", opts.ThreadID)
 	data.Set("model", model)
-	if opts.UserText != "" {
+	if tools != nil {
+		data.Set("tools", tools)
+	}
+	if enabledMCP != nil {
+		data.Set("enabledMCPServerIds", enabledMCP)
+	}
+	if opts.UserText != "" || len(opts.FileParts) > 0 {
 		data.Set("userMessage", botLaneUserMessage(opts))
 	} else {
 		data.Set("userMessage", nil)
@@ -1518,11 +1627,7 @@ func (h *serverBotHost) HideMessage(ctx context.Context, messageID, reason strin
 }
 
 func (h *serverBotHost) SmallText(ctx context.Context, system, prompt, model string) string {
-	text, ok, _ := genSmallText(ctx, h.gen, h.s.DB, system, prompt, model, "[Bots] router model failed")
-	if !ok {
-		return ""
-	}
-	return text
+	return h.s.botSmallText(ctx, h.gen, system, prompt, model, "[Bots] router model failed")
 }
 
 func (h *serverBotHost) CostOf(ctx context.Context, model string, usage map[string]any) float64 {

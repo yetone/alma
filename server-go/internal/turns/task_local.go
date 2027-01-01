@@ -30,8 +30,10 @@ package turns
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -41,6 +43,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/rearview"
+	"github.com/yetone/alma/server-go/internal/subagentprompt"
 )
 
 // localTaskSide answers a Node-less turn's Task runs' Node seams.
@@ -64,6 +67,7 @@ type localTaskRun struct {
 	goFinish      bool
 	streamErrored bool
 	stopAbort     func() bool
+	subShellID    string
 
 	// request is the setup's SubagentRequest (its compaction gate and model);
 	// lastCompactionStep the step compaction last rewrote (nil: none yet).
@@ -282,8 +286,18 @@ func (b localTaskSide) endRun(run *localTaskRun, taskID string, result *jsjson.O
 	r := b.t.r
 	if run != nil {
 		run.mu.Lock()
-		started, stop := run.started, run.stopAbort
+		started, stop, subShellID := run.started, run.stopAbort, run.subShellID
+		run.subShellID = ""
 		run.mu.Unlock()
+		if subShellID != "" {
+			if c, ok := r.Bridge.(interface {
+				TurnShellClose(ctx context.Context, turnID string, aborted bool) (bool, error)
+			}); ok {
+				ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
+				_, _ = c.TurnShellClose(ctx, subShellID, b.t.isAborted())
+				cancel()
+			}
+		}
 		if started && r.Rearview != nil {
 			mark := rearviewFail
 			if s, _ := result.Get("success"); jsTruthy(s) {
@@ -496,11 +510,11 @@ func (b localTaskSide) bashDelta(run *localTaskRun, typ, toolCallID, key string,
 	s.broadcast("subagent_message_delta", jsjson.Obj("context", s.ctx.js(), "deltas", []any{d}))
 }
 
-// call is answerGoSubagentCall for a Node-less run (G32d). validate and the
-// tool result's clean are the parent turn's (Go's first, Node's tool shell
-// for what Go leaves); the Bash gate is Go's (bashGateGo with a local
-// bashCtx), so a gate call here is one Go could not decide; a tool only
-// Node runs keeps the Task on G31's shell before the run.
+// call is answerGoSubagentCall for a Node-less run (G32d). validate, tool
+// fallbacks, and the tool result's clean use the parent turn's localBridge
+// (Go's first, waking Node's tool shell on demand when ToolShell is set); the
+// Bash gate is Go's (bashGateGo with a local bashCtx), so a gate call here is
+// one Go could not decide.
 func (b localTaskSide) call(ctx context.Context, taskID, op string, raw json.RawMessage) (json.RawMessage, error) {
 	t := b.t
 	switch op {
@@ -530,8 +544,23 @@ func (b localTaskSide) call(ctx context.Context, taskID, op string, raw json.Raw
 		return json.Marshal(resp)
 	case "tool":
 		var req nodebridge.TurnToolRequest
-		_ = json.Unmarshal(raw, &req)
-		return nil, fmt.Errorf("%w: a Task run's tool %s", ErrNodeLess, req.ToolName)
+		if err := json.Unmarshal(raw, &req); err != nil {
+			return nil, err
+		}
+		b.visit(taskID, req.Rearview)
+		req.Rearview = nil
+		req.TurnID = t.p.TurnID
+		if req.BashEnv == nil {
+			req.BashEnv = t.nodeBashEnv(req.ToolName)
+		}
+		resp, err := b.callTool(ctx, taskID, req)
+		if err != nil {
+			if errors.Is(err, ErrNodeLess) {
+				return nil, fmt.Errorf("%w: a Task run's tool %s", err, req.ToolName)
+			}
+			return nil, err
+		}
+		return json.Marshal(resp)
 	case "bash":
 		var req nodebridge.TurnBashRequest
 		if err := json.Unmarshal(raw, &req); err != nil {
@@ -555,6 +584,66 @@ func (b localTaskSide) call(ctx context.Context, taskID, op string, raw json.Raw
 		return b.compact(ctx, taskID, raw)
 	}
 	return json.RawMessage(`{}`), nil
+}
+
+// callTool delegates a subagent's Node tool fallback to the parent turn's
+// ToolShell when that shell includes req.ToolName; otherwise it builds a
+// subagent-scoped shell carrying the subagent's tool keys and closes it on
+// endRun.
+func (b localTaskSide) callTool(ctx context.Context, taskID string, req nodebridge.TurnToolRequest) (*nodebridge.TurnToolResponse, error) {
+	t := b.t
+	parent := t.p.ToolShell
+	if parent == nil || len(parent.Tools) == 0 || slices.Contains(parent.Tools, req.ToolName) {
+		return (localBridge{t}).TurnTool(ctx, req)
+	}
+	if t.r.Bridge == nil {
+		return nil, ErrNodeLess
+	}
+	if need := t.r.NeedNode; need != nil {
+		if err := need(ctx, "go turn subagent tool "+req.ToolName); err != nil {
+			return nil, err
+		}
+	}
+	extra := []string{req.ToolName}
+	if typ := b.recordString(taskID, "subagentType"); typ != "" {
+		if keys, ok := subagentprompt.ToolSet(typ); ok {
+			extra = append(extra, keys...)
+		}
+	}
+	shell := *parent
+	shell.EffectiveToolKeys = mergeUniqueStrings(parent.EffectiveToolKeys, extra)
+	if !slices.Contains(parent.ToolKeys, "__auto__") {
+		shell.ToolKeys = mergeUniqueStrings(parent.ToolKeys, extra)
+	}
+	shell.ActiveTools = nil
+	shell.Tools = nil
+	subTurnID := t.p.TurnID + ":sub:" + taskID
+	if run := b.run(taskID); run != nil {
+		run.mu.Lock()
+		run.subShellID = subTurnID
+		run.mu.Unlock()
+	}
+	req.TurnID = subTurnID
+	req.Shell = &shell
+	return t.r.Bridge.TurnTool(ctx, req)
+}
+
+func mergeUniqueStrings(base, extra []string) []string {
+	out := make([]string, 0, len(base)+len(extra))
+	seen := make(map[string]bool, len(base)+len(extra))
+	for _, s := range base {
+		if s != "" && !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	for _, s := range extra {
+		if s != "" && !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // visit is handlers.visitRearview: a tool's visits on the run's chain.

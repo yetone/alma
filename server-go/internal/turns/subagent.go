@@ -519,7 +519,7 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 		defs[i] = d
 	}
 	parent, _ := r.Bridge.(BashBridge)
-	sub := &Runner{Bridge: &subagentBridge{runID: in.RunID, run: run, parent: parent}, DB: r.DB, Fetch: subFetch, Approvals: r.Approvals}
+	sub := &Runner{Bridge: &subagentBridge{runID: in.RunID, run: run, parent: parent}, DB: r.DB, Fetch: subFetch, Approvals: r.Approvals, BotBashEnv: r.BotBashEnv}
 	if in.NativeTools != nil && in.NativeTools.RunScript != nil {
 		sub.Bun, sub.PTC = r.Bun, r.PTC // G33d: the run's run_script sandbox and session
 	}

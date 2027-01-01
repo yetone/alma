@@ -337,3 +337,127 @@ func TestLocalTaskRunWatchdogAndDuration(t *testing.T) {
 		t.Fatalf("completion missing expected fields: %s", got)
 	}
 }
+
+type taskToolReqBridge struct {
+	noNodeBridge
+	reqs   []nodebridge.TurnToolRequest
+	closed []string
+}
+
+func (b *taskToolReqBridge) TurnTool(_ context.Context, req nodebridge.TurnToolRequest) (*nodebridge.TurnToolResponse, error) {
+	b.reqs = append(b.reqs, req)
+	return &nodebridge.TurnToolResponse{Output: json.RawMessage(`"delegated"`)}, nil
+}
+
+func (b *taskToolReqBridge) TurnShellClose(_ context.Context, turnID string, _ bool) (bool, error) {
+	b.closed = append(b.closed, turnID)
+	return true, nil
+}
+
+// Regression test for alma-releases#1108: a Node-less turn's Task subagent
+// routes tool fallbacks (e.g. Read image/PDF, Bash on Windows, Skill) through
+// the parent turn's ToolShell instead of rejecting with ErrNodeLess.
+func TestLocalTaskRunToolFallbackUsesToolShell(t *testing.T) {
+	tr, _, rv, _, _ := localTaskTurn(t)
+	sb := &taskToolReqBridge{noNodeBridge: noNodeBridge{t}}
+	tr.r.Bridge = sb
+	var woke []string
+	tr.r.NeedNode = func(_ context.Context, why string) error {
+		woke = append(woke, why)
+		return nil
+	}
+	tr.r.BotBashEnv = func(_ string) map[string]string {
+		return map[string]string{"ALMA_BOT_ID": "bot1", "ALMA_ROOM_ID": "room1"}
+	}
+	shell := &nodebridge.TurnToolShell{ThreadID: "th", Model: "p:m", MessageStorageID: "th--p"}
+	tr.p.ToolShell = shell
+
+	b := localTaskSide{tr}
+	pushLocal(t, b, "t1", `{"type":"setup","toolCallId":"call1","subagentMessageId":"subagent-t1-5"}`)
+	recordOp(t, b, nodebridge.TurnTaskRunRequest{Start: true, Base: taskFields("id", "t1", "status", "running", "parentThreadId", "th", "messages", []any{})})
+
+	out, err := b.TurnTaskRun(context.Background(), nodebridge.TurnTaskRunRequest{
+		Op:     "call",
+		TaskID: "t1",
+		CallOp: "tool",
+		Req:    json.RawMessage(`{"toolCallId":"c1","toolName":"Bash","input":{"command":"echo hi"},"rearview":[{"tool":"Bash","mark":"✓"}]}`),
+	})
+	if err != nil {
+		t.Fatalf("tool fallback returned error: %v", err)
+	}
+	if !strings.Contains(string(out), `"output":"delegated"`) {
+		t.Fatalf("unexpected tool fallback response: %s", out)
+	}
+	if len(woke) != 1 || !strings.Contains(woke[0], "tool Bash") {
+		t.Fatalf("NeedNode calls = %v, want wake for tool Bash", woke)
+	}
+	if len(sb.reqs) != 1 {
+		t.Fatalf("TurnTool calls = %d, want 1", len(sb.reqs))
+	}
+	req := sb.reqs[0]
+	if req.TurnID != "turn1" || req.Shell != shell {
+		t.Fatalf("TurnTool req TurnID=%q Shell=%v, want turn1 + parent shell", req.TurnID, req.Shell)
+	}
+	if len(req.Rearview) != 0 {
+		t.Fatalf("subagent rearview should be consumed before Node call: %+v", req.Rearview)
+	}
+	if req.BashEnv["ALMA_BOT_ID"] != "bot1" || req.BashEnv["ALMA_ROOM_ID"] != "room1" {
+		t.Fatalf("BashEnv not propagated to fallback tool call: %+v", req.BashEnv)
+	}
+	if got := strings.Join(rv.calls, "|"); got != "begin agent:t1 agent th|visit agent:t1 bash ✓" {
+		t.Fatalf("rearview calls = %q", got)
+	}
+}
+
+func TestLocalTaskRunToolFallbackExpandsRestrictedParentShell(t *testing.T) {
+	tr, _, _, _, _ := localTaskTurn(t)
+	sb := &taskToolReqBridge{noNodeBridge: noNodeBridge{t}}
+	tr.r.Bridge = sb
+	tr.p.ToolShell = &nodebridge.TurnToolShell{
+		ThreadID:          "th",
+		Model:             "p:m",
+		MessageStorageID:  "th--p",
+		ToolKeys:          []string{"Read", "Task"},
+		EffectiveToolKeys: []string{"Read", "Task"},
+		Tools:             []string{"Read", "Task"},
+	}
+
+	b := localTaskSide{tr}
+	pushLocal(t, b, "t1", `{"type":"setup","toolCallId":"call2","subagentMessageId":"subagent-t1-5"}`)
+	recordOp(t, b, nodebridge.TurnTaskRunRequest{
+		Start: true,
+		Base:  taskFields("id", "t1", "subagentType", "Explore", "status", "running", "parentThreadId", "th", "messages", []any{}),
+	})
+
+	if _, err := b.TurnTaskRun(context.Background(), nodebridge.TurnTaskRunRequest{
+		Op:     "call",
+		TaskID: "t1",
+		CallOp: "tool",
+		Req:    json.RawMessage(`{"toolCallId":"c2","toolName":"Bash","input":{"command":"ls"}}`),
+	}); err != nil {
+		t.Fatalf("tool fallback returned error: %v", err)
+	}
+	if len(sb.reqs) != 1 {
+		t.Fatalf("TurnTool calls = %d, want 1", len(sb.reqs))
+	}
+	req := sb.reqs[0]
+	if req.TurnID != "turn1:sub:t1" {
+		t.Fatalf("TurnID = %q, want turn1:sub:t1", req.TurnID)
+	}
+	if req.Shell == nil || req.Shell == tr.p.ToolShell {
+		t.Fatalf("expected cloned subagent shell, got %v", req.Shell)
+	}
+	if req.Shell.Tools != nil {
+		t.Fatalf("cloned subagent shell Tools = %v, want nil", req.Shell.Tools)
+	}
+	if !strings.Contains(strings.Join(req.Shell.ToolKeys, ","), "Bash") || !strings.Contains(strings.Join(req.Shell.EffectiveToolKeys, ","), "Bash") {
+		t.Fatalf("cloned shell missing Bash: ToolKeys=%v EffectiveToolKeys=%v", req.Shell.ToolKeys, req.Shell.EffectiveToolKeys)
+	}
+
+	recordOp(t, b, nodebridge.TurnTaskRunRequest{
+		Result: json.RawMessage(`{"success":true,"result":"ok"}`),
+	})
+	if len(sb.closed) != 1 || sb.closed[0] != "turn1:sub:t1" {
+		t.Fatalf("closed shells = %v, want [turn1:sub:t1]", sb.closed)
+	}
+}
