@@ -142,7 +142,7 @@ func (t *streamableTransport) send(ctx context.Context, msg *jsonx.Object) error
 	if resp.StatusCode == 202 {
 		resp.Body.Close()
 		if msg.Val("method") == "notifications/initialized" && !msg.Has("id") {
-			go func() { _ = t.startOrAuthSSE("", 0) }()
+			go func() { _ = t.startOrAuthSSE("", 0, false) }()
 		}
 		return nil
 	}
@@ -191,7 +191,7 @@ func (t *streamableTransport) send(ctx context.Context, msg *jsonx.Object) error
 func (t *streamableTransport) headers0() *jsonx.Object { return t.remote.headers }
 
 // startOrAuthSSE opens the standalone GET stream (or resumes one).
-func (t *streamableTransport) startOrAuthSSE(lastEventID string, attempt int) error {
+func (t *streamableTransport) startOrAuthSSE(lastEventID string, attempt int, authed bool) error {
 	h, err := t.headers(t.ctx)
 	if err != nil {
 		return err
@@ -212,14 +212,21 @@ func (t *streamableTransport) startOrAuthSSE(lastEventID string, attempt int) er
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		resp.Body.Close()
 		if resp.StatusCode == 401 && t.oauth != nil {
-			result, err := t.oauth.Auth(t.ctx, t.name, t.url, t.remote.headers, "", "")
+			if authed {
+				return &streamableError{msg: "Server returned 401 after successful authentication"}
+			}
+			rmu, scope, _ := wwwAuthenticate(resp)
+			t.mu.Lock()
+			t.resourceMetadataURL, t.scope = rmu, scope
+			t.mu.Unlock()
+			result, err := t.oauth.Auth(t.ctx, t.name, t.url, t.remote.headers, rmu, scope)
 			if err != nil {
 				return err
 			}
 			if result != "AUTHORIZED" {
 				return errUnauthorized
 			}
-			return t.startOrAuthSSE(lastEventID, attempt)
+			return t.startOrAuthSSE(lastEventID, attempt, true)
 		}
 		if resp.StatusCode == 405 {
 			return nil
@@ -289,7 +296,7 @@ func (t *streamableTransport) scheduleReconnect(lastEventID string, attempt int)
 		return
 	case <-time.After(t.reconnectDelay(attempt)):
 	}
-	if err := t.startOrAuthSSE(lastEventID, attempt); err != nil && t.ctx.Err() == nil {
+	if err := t.startOrAuthSSE(lastEventID, attempt, false); err != nil && t.ctx.Err() == nil {
 		t.scheduleReconnect(lastEventID, attempt+1)
 	}
 }
