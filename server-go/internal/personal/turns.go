@@ -84,7 +84,8 @@ type turnState struct {
 	ackTried         fifoSet
 	ackDone          fifoSet
 	flushTimer       *time.Timer
-	flushFails       int // PostNotice calls in a row the host did not answer
+	flushFails       int             // PostNotice calls in a row the host did not answer
+	inFlight         map[string]bool // run IDs with a turn currently started/running
 	budgetDayNoticed string
 	sweeping         bool
 	attached         bool
@@ -94,7 +95,323 @@ type turnState struct {
 }
 
 func newTurnState() turnState {
-	return turnState{progressAt: map[string]time.Time{}, progressTimers: map[string]*time.Timer{}}
+	return turnState{
+		progressAt:     map[string]time.Time{},
+		progressTimers: map[string]*time.Timer{},
+		inFlight:       map[string]bool{},
+	}
+}
+
+func (a *Agent) markInFlightLocked(run *jsonx.Object) {
+	if run == nil {
+		return
+	}
+	id := sv(run, "id")
+	if id == "" {
+		return
+	}
+	if a.turns.inFlight == nil {
+		a.turns.inFlight = map[string]bool{}
+	}
+	a.turns.inFlight[id] = true
+}
+
+func (a *Agent) clearInFlightLocked(run *jsonx.Object) {
+	if run == nil {
+		return
+	}
+	id := sv(run, "id")
+	if id == "" {
+		return
+	}
+	delete(a.turns.inFlight, id)
+}
+
+func (a *Agent) isInFlightLocked(run *jsonx.Object) bool {
+	if run == nil {
+		return false
+	}
+	id := sv(run, "id")
+	return id != "" && a.turns.inFlight[id]
+}
+
+func isRoomGoalTaskRun(r *jsonx.Object) bool {
+	return r != nil && sv(r, "roomThreadId") != "" && sv(r, "goalTaskId") != ""
+}
+
+func (a *Agent) backgroundTasksLocked(threadID string) int {
+	if threadID == "" || a.host == nil {
+		return 0
+	}
+	if h, ok := a.host.(interface{ BackgroundTasks(threadID string) int }); ok {
+		return h.BackgroundTasks(threadID)
+	}
+	return 0
+}
+
+func (a *Agent) liveChildRunsLocked(parentThreadID string) int {
+	if parentThreadID == "" {
+		return 0
+	}
+	n := 0
+	for _, r := range a.st.runs {
+		if sv(r, "reportThreadId") != parentThreadID || sv(r, "threadId") == parentThreadID {
+			continue
+		}
+		if isRoomGoalTaskRun(r) {
+			continue
+		}
+		if liveRun(r) && !jsonx.Truthy(r.Val("stopped")) {
+			n++
+		}
+	}
+	return n
+}
+
+func (a *Agent) hasActiveChildRunLocked(ctx context.Context, parentThreadID string) bool {
+	if parentThreadID == "" || a.host == nil {
+		return false
+	}
+	for _, r := range a.st.runs {
+		if sv(r, "reportThreadId") != parentThreadID || sv(r, "threadId") == parentThreadID {
+			continue
+		}
+		if isRoomGoalTaskRun(r) || r.Val("status") != "running" || jsonx.Truthy(r.Val("stopped")) {
+			continue
+		}
+		if th := sv(r, "threadId"); th != "" && (a.host.IsGenerating(ctx, th) || a.isRecovering(ctx, th)) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *Agent) callerRunForReportLocked(ctx context.Context, child *jsonx.Object, reportTo string) *jsonx.Object {
+	if reportTo == "" {
+		return nil
+	}
+	if main := a.mainThreadIDLocked(ctx); main != "" && reportTo == main {
+		return nil
+	}
+	caller := a.runForThreadLocked(reportTo)
+	if caller == nil || caller == child || (sv(caller, "id") != "" && sv(caller, "id") == sv(child, "id")) {
+		return nil
+	}
+	// An old finished inbound run may have been routed into an existing human
+	// chat (no personalRun/isCron metadata); never auto-wake those threads.
+	if !liveRun(caller) && !a.isBackgroundThreadLocked(ctx, reportTo) {
+		return nil
+	}
+	return caller
+}
+
+func hasPendingBotReportsLocked(run *jsonx.Object) bool {
+	return run != nil && len(objects(run.Val("pendingBotReports"))) > 0
+}
+
+func (a *Agent) hasQueuedNoticeForLocked(threadID string) bool {
+	if threadID == "" {
+		return false
+	}
+	for _, n := range a.st.queue {
+		if sv(n, "threadId") == threadID {
+			return true
+		}
+	}
+	return false
+}
+
+func childReportText(status string, summary, errText *string, full string) string {
+	if status == "failed" {
+		e := "Task failed"
+		if errText != nil && strings.TrimSpace(*errText) != "" {
+			e = *errText
+		}
+		if summary != nil && strings.TrimSpace(*summary) != "" && !IsQuietRunReply(*summary) {
+			return Clip(e, 1000) + "\n\nPartial output:\n" + Clip(*summary, 4000)
+		}
+		return Clip(e, 2000)
+	}
+	txt := full
+	if txt == "" && summary != nil {
+		txt = *summary
+	}
+	if strings.TrimSpace(txt) == "" {
+		return "(no output)"
+	}
+	return Clip(txt, reportInChatMax)
+}
+
+func formatBotReportsWake(reports []*jsonx.Object) string {
+	lines := make([]string, 0, len(reports)*5+4)
+	if len(reports) == 1 {
+		lines = append(lines, "A delegated bot task you started has finished. Continue your original task using its result below and finish with your final conclusion.")
+	} else {
+		lines = append(lines, "The delegated bot tasks you started have all finished. Continue your original task using their results below and finish with your final conclusion.")
+	}
+	for i, rep := range reports {
+		label := sv(rep, "title")
+		if label == "" {
+			label = sv(rep, "botName")
+		}
+		if label == "" {
+			label = "Delegated task"
+		}
+		header := "[" + label + " — status: " + sv(rep, "status")
+		if th := sv(rep, "threadId"); th != "" {
+			header += ", thread: " + th
+		}
+		header += "]"
+		if len(reports) > 1 && i > 0 {
+			lines = append(lines, "")
+		}
+		lines = append(lines, "", header, sv(rep, "text"))
+	}
+	return SystemReminder(lines...)
+}
+
+func (a *Agent) deliverToCallerRunLocked(ctx context.Context, child *jsonx.Object, status string, summary, errText *string, full string, onlyLiveCaller bool) bool {
+	if isRoomGoalTaskRun(child) {
+		return false
+	}
+	reportTo := sv(child, "reportThreadId")
+	caller := a.callerRunForReportLocked(ctx, child, reportTo)
+	if caller == nil {
+		return false
+	}
+	if jsonx.Truthy(caller.Val("stopped")) {
+		child.Set("callerNotified", true)
+		child.Set("reportStatus", "skipped")
+		child.Set("reportSkipReason", "caller_stopped")
+		a.save()
+		return true
+	}
+	if onlyLiveCaller && !liveRun(caller) {
+		return false
+	}
+	if caller.Val("status") == "failed" {
+		child.Set("callerNotified", true)
+		child.Set("reportStatus", "skipped")
+		child.Set("reportSkipReason", "caller_failed")
+		a.save()
+		return true
+	}
+	if a.host == nil || !a.host.ThreadExists(ctx, reportTo) {
+		return false
+	}
+	if jsonx.Truthy(child.Val("callerNotified")) {
+		return true
+	}
+	child.Set("callerNotified", true)
+	childID := sv(child, "id")
+	items := objects(caller.Val("pendingBotReports"))
+	dup := false
+	for _, it := range items {
+		if sv(it, "runId") == childID && childID != "" {
+			dup = true
+			break
+		}
+	}
+	if !dup {
+		entry := obj(
+			"runId", childID,
+			"threadId?", sv(child, "threadId"),
+			"title?", sv(child, "title"),
+			"botId?", sv(child, "botId"),
+			"botName?", sv(child, "botName"),
+			"status", status,
+			"text", childReportText(status, summary, errText, full),
+		)
+		items = append(items, entry)
+		caller.Set("pendingBotReports", list(items))
+	}
+	child.Set("reportStatus", "queued")
+	child.Delete("reportSkipReason")
+	if live := a.liveChildRunsLocked(reportTo); live > 0 {
+		caller.Set("awaitingTasks", float64(live+a.backgroundTasksLocked(reportTo)))
+		a.save()
+		a.changedLocked()
+		return true
+	}
+	if a.hasPendingLocked(caller.Val("id")) {
+		a.save()
+		a.changedLocked()
+		return true
+	}
+	if a.isInFlightLocked(caller) || a.host.IsGenerating(ctx, reportTo) {
+		a.save()
+		a.changedLocked()
+		return true
+	}
+	if !a.wakeCallerRunLocked(ctx, caller) {
+		log.Printf("[Personal] caller run %s could not be woken for delegated bot result; keeping report queued", sv(caller, "id"))
+		a.save()
+		a.changedLocked()
+	}
+	return true
+}
+
+func (a *Agent) wakeCallerRunLocked(ctx context.Context, caller *jsonx.Object) bool {
+	if caller == nil || jsonx.Truthy(caller.Val("stopped")) || a.host == nil {
+		return false
+	}
+	reports := objects(caller.Val("pendingBotReports"))
+	if len(reports) == 0 {
+		return false
+	}
+	threadID := sv(caller, "threadId")
+	if threadID == "" || !a.host.ThreadExists(ctx, threadID) {
+		return false
+	}
+	model := a.host.ThreadModel(ctx, threadID)
+	if model == "" {
+		model = a.host.DefaultModel(ctx)
+	}
+	if model == "" {
+		log.Printf("[Personal] caller run %s has no model configured to wake", sv(caller, "id"))
+		return false
+	}
+	caller.Delete("pendingBotReports")
+	caller.Delete("awaitingTasks")
+	for _, rep := range reports {
+		if rid := sv(rep, "runId"); rid != "" {
+			if cr := a.getRunLocked(rid); cr != nil {
+				cr.Set("reportStatus", "delivered")
+				cr.Delete("reportSkipReason")
+			}
+		}
+	}
+	// Preserve original metadata (replyTo, reportThreadId, botId, botName,
+	// herdr, viaAgent, inbound, kind, source, roomThreadId, goalTaskId, costUsd, steps).
+	caller.Set("status", "running")
+	caller.Set("resumed", true)
+	caller.Set("startedAt", a.iso())
+	caller.Delete("completedAt")
+	caller.Delete("summary")
+	caller.Delete("error")
+	caller.Delete("reportMessageId")
+	caller.Delete("reportStatus")
+	caller.Delete("reportSkipReason")
+	a.save()
+	a.updateProgressLocked(caller, true)
+	source := sv(caller, "source")
+	if source == "" {
+		source = "dispatch"
+	}
+	turnMeta := obj("personalRunId", caller.Val("id"), "botAskWake", true)
+	if bid := sv(caller, "botId"); bid != "" {
+		turnMeta.Set("botId", bid)
+	}
+	if rid := sv(caller, "roomThreadId"); rid != "" {
+		turnMeta.Set("roomThreadId", rid)
+	}
+	loud := caller.Val("kind") != "inbound"
+	if in, ok := jsonx.AsObject(caller.Val("inbound")); ok && jsonx.Truthy(in.Val("interrupt")) {
+		loud = true
+	}
+	a.startTurnAsync(threadID, model, formatBotReportsWake(reports), source, turnMeta, caller, loud, "")
+	a.changedLocked()
+	return true
 }
 
 func shortID() string {
@@ -185,10 +502,12 @@ func (a *Agent) isRecovering(ctx context.Context, threadID string) bool {
 	return ok && rc.IsRecovering(ctx, threadID)
 }
 
-func (a *Agent) failSystemRunLocked(ctx context.Context, r *jsonx.Object, errText string) bool {
+func (a *Agent) failSystemRunLocked(ctx context.Context, r *jsonx.Object, errText string, notifyCaller bool) bool {
 	if r.Val("status") != "running" {
 		return false
 	}
+	a.clearInFlightLocked(r)
+	r.Delete("awaitingTasks")
 	r.Set("status", "failed")
 	r.Set("error", errText)
 	r.Set("completedAt", a.iso())
@@ -196,6 +515,9 @@ func (a *Agent) failSystemRunLocked(ctx context.Context, r *jsonx.Object, errTex
 	if cb := a.OnRunFinished; cb != nil {
 		snap := r.Clone()
 		go cb(context.WithoutCancel(ctx), snap)
+	}
+	if notifyCaller {
+		a.deliverToCallerRunLocked(ctx, r, "failed", nil, sp(errText), "", true)
 	}
 	return true
 }
@@ -215,7 +537,7 @@ func (a *Agent) FailUnrecoveredRun(ctx context.Context, threadID string) bool {
 		if sv(r, "threadId") != threadID {
 			continue
 		}
-		if a.failSystemRunLocked(ctx, r, "Interrupted (Alma quit while it ran)") {
+		if a.failSystemRunLocked(ctx, r, "Interrupted (Alma quit while it ran)", true) {
 			changed = true
 		}
 	}
@@ -243,10 +565,10 @@ func (a *Agent) Attach(ctx context.Context) {
 		if r.Val("status") != "running" {
 			continue
 		}
-		if th := sv(r, "threadId"); th != "" && (a.host.IsGenerating(ctx, th) || a.isRecovering(ctx, th)) {
+		if th := sv(r, "threadId"); th != "" && (a.host.IsGenerating(ctx, th) || a.isRecovering(ctx, th) || a.hasActiveChildRunLocked(ctx, th)) {
 			continue
 		}
-		if a.failSystemRunLocked(ctx, r, "Interrupted (Alma quit while it ran)") {
+		if a.failSystemRunLocked(ctx, r, "Interrupted (Alma quit while it ran)", false) {
 			changed = true
 		}
 	}
@@ -280,11 +602,11 @@ func (a *Agent) failStaleRuns(ctx context.Context) {
 		if r.Val("status") != "running" {
 			continue
 		}
-		if th := sv(r, "threadId"); th != "" && (a.host.IsGenerating(ctx, th) || a.isRecovering(ctx, th)) {
+		if th := sv(r, "threadId"); th != "" && (a.host.IsGenerating(ctx, th) || a.isRecovering(ctx, th) || a.hasActiveChildRunLocked(ctx, th)) {
 			continue
 		}
 		if a.staleLocked(r) {
-			if a.failSystemRunLocked(ctx, r, "Timed out") {
+			if a.failSystemRunLocked(ctx, r, "Timed out", true) {
 				changed = true
 			}
 		}
@@ -535,14 +857,17 @@ func (a *Agent) flushLocked(ctx context.Context) {
 	}
 	main := a.mainThreadIDLocked(ctx)
 	failed := false
-	for len(a.st.queue) > 0 {
-		n := a.st.queue[0]
+	blocked := map[string]bool{}
+	kept := make([]*jsonx.Object, 0, len(a.st.queue))
+	for i := 0; i < len(a.st.queue); i++ {
+		n := a.st.queue[i]
 		to := sv(n, "threadId")
 		if to == "" {
 			to = main
 		}
-		if to == "" {
-			return
+		if to == "" || blocked[to] {
+			kept = append(kept, n)
+			continue
 		}
 		var replyTo any
 		if q, ok := jsonx.AsObject(n.Val("replyTo")); ok && q.Val("threadId") == to {
@@ -569,16 +894,28 @@ func (a *Agent) flushLocked(ctx context.Context) {
 			log.Printf("[Personal] notice for thread %s failed (%v); posting it to the main thread", to, err)
 			n.Delete("threadId")
 			a.save()
-			continue
+			to = main
+			if blocked[to] {
+				kept = append(kept, n)
+				continue
+			}
+			replyTo = nil
+			if q, ok := jsonx.AsObject(n.Val("replyTo")); ok && q.Val("threadId") == to {
+				replyTo = q
+			}
+			id, err = a.host.PostNotice(ctx, to, jsonx.ToString(n.Val("text")), key, meta, replyTo)
 		}
 		if id == "" {
 			if err != nil {
-				log.Printf("[Personal] flush notice to main thread %s failed (%d pending): %v", main, len(a.st.queue), err)
+				log.Printf("[Personal] flush notice to thread %s failed (%d pending): %v", to, len(a.st.queue)-i+len(kept), err)
+				failed = true
+				kept = append(kept, a.st.queue[i:]...)
+				break
 			}
-			failed = err != nil
-			break
+			blocked[to] = true
+			kept = append(kept, n)
+			continue
 		}
-		a.st.queue = a.st.queue[1:]
 		on := sv(n, "onPosted")
 		if strings.HasPrefix(on, "run:") {
 			if r := a.getRunLocked(on[4:]); r != nil {
@@ -599,6 +936,7 @@ func (a *Agent) flushLocked(ctx context.Context) {
 			a.host.PushPhone(ctx, to, sv(p, "title"), sv(p, "body"))
 		}
 	}
+	a.st.queue = kept
 	a.save()
 	if failed {
 		a.turns.flushFails++
@@ -669,6 +1007,9 @@ func (a *Agent) scheduleFlushLocked() {
 // whole, so the client cuts a long one where it draws it and its Open full
 // text has the rest (Discord: Taichi94).
 func (a *Agent) finishRunLocked(ctx context.Context, run *jsonx.Object, status string, summary, errText *string, report bool, full ...string) {
+	a.clearInFlightLocked(run)
+	run.Delete("awaitingTasks")
+	run.Delete("pendingBotReports")
 	run.Set("status", status)
 	run.Set("completedAt", a.iso())
 	setOrDelete(run, "summary", summary)
@@ -709,8 +1050,18 @@ func (a *Agent) finishRunLocked(ctx context.Context, run *jsonx.Object, status s
 	}
 	// Goal task runs bound to a Bot Room post their attributed summary via
 	// bots.Orchestrator.OnBackgroundRunFinished instead of the main chat.
-	if sv(run, "roomThreadId") != "" && sv(run, "goalTaskId") != "" {
+	if isRoomGoalTaskRun(run) {
 		skipReport("room_goal_task", false)
+		return
+	}
+	// A bot ask dispatched by an unattended background run wakes that caller
+	// run with the result instead of posting a passive notice card, even when
+	// reportResults is off or the child ended quietly / failed.
+	fullText := ""
+	if len(full) > 0 {
+		fullText = full[0]
+	}
+	if a.deliverToCallerRunLocked(ctx, run, status, summary, errText, fullText, false) {
 		return
 	}
 	if !report {
@@ -1095,6 +1446,7 @@ func parsePersonalEffort(raw string) (string, error) {
 
 // startTurnAsync is `host.startTurn(...).catch(err => finishRun(run, 'failed', …))`.
 func (a *Agent) startTurnAsync(threadID, model, text, source string, meta, run *jsonx.Object, report bool, reasoningEffort string) {
+	a.markInFlightLocked(run)
 	go func() {
 		err := a.host.StartTurn(context.Background(), threadID, model, text, source, meta, reasoningEffort)
 		if err == nil {
@@ -1102,6 +1454,7 @@ func (a *Agent) startTurnAsync(threadID, model, text, source string, meta, run *
 		}
 		a.mu.Lock()
 		defer a.mu.Unlock()
+		a.clearInFlightLocked(run)
 		if jsonx.Truthy(run.Val("stopped")) {
 			return // stopped from the main conversation: its turn ending is no failure to report
 		}
@@ -1289,10 +1642,14 @@ func (a *Agent) Stop(ctx context.Context, runID string, all bool) ([]any, error)
 	}
 	out := make([]any, 0, len(runs))
 	var threads []string
+	// Mark every targeted run stopped first so stopping a child inside Stop --all
+	// cannot wake its parent run before the parent is stopped in the next loop.
+	for _, r := range runs {
+		r.Set("stopped", true)
+	}
 	for _, r := range runs {
 		// Ended first, so the generation_stopped that follows finds it over.
 		a.dropApprovalsLocked(ctx, r)
-		r.Set("stopped", true)
 		a.finishRunLocked(ctx, r, "failed", nil, sp("Stopped"), false)
 		out = append(out, r.Clone())
 		if th := sv(r, "threadId"); th != "" {
@@ -1893,9 +2250,9 @@ func (a *Agent) ThreadEvent(ctx context.Context, typ string, data *jsonx.Object)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	defer func() {
-		// When the main conversation finishes a turn, flush any notices
-		// that waited while it was busy without waiting for the retry timer.
-		if len(a.st.queue) > 0 && threadID == a.mainThreadIDLocked(ctx) {
+		// When the main conversation or any thread with queued notices finishes
+		// a turn, flush those notices without waiting for the retry timer.
+		if len(a.st.queue) > 0 && (threadID == a.mainThreadIDLocked(ctx) || a.hasQueuedNoticeForLocked(threadID)) {
 			a.flushLocked(ctx)
 		}
 	}()
@@ -1924,6 +2281,7 @@ func (a *Agent) ThreadEvent(ctx context.Context, typ string, data *jsonx.Object)
 		if run == nil || (run.Val("status") != "running" && run.Val("status") != "waiting") || (run.Val("kind") == "routine" && !jsonx.Truthy(run.Val("resumed"))) {
 			return
 		}
+		a.clearInFlightLocked(run)
 		a.finishRunLocked(ctx, run, "failed", nil, sp("Stopped"), false)
 	}
 }
@@ -1975,23 +2333,25 @@ func (a *Agent) onCompletedLocked(ctx context.Context, data *jsonx.Object) {
 	if run.Val("status") != "running" && run.Val("status") != "waiting" {
 		return
 	}
+	a.clearInFlightLocked(run)
 	if a.hasPendingLocked(run.Val("id")) {
 		run.Set("status", "waiting")
 		a.save()
 		a.changedLocked()
 		return
 	}
-	// A Task agent the turn left running in the background resumes the
-	// thread when it ends, and that turn's words are the run's answer: done
-	// now, the report would be a draft the correction never reaches
+	// A Task agent or delegated bot ask the turn left running in the background
+	// resumes the thread when it ends, and that turn's words are the run's
+	// answer: done now, the report would be a draft the correction never reaches
 	// (Discord: jujuxia).
-	if h, ok := a.host.(interface{ BackgroundTasks(threadID string) int }); ok {
-		if n := h.BackgroundTasks(threadID); n > 0 {
-			run.Set("awaitingTasks", float64(n))
-			a.save()
-			a.changedLocked()
-			return
-		}
+	if waiting := a.backgroundTasksLocked(threadID) + a.liveChildRunsLocked(threadID); waiting > 0 {
+		run.Set("awaitingTasks", float64(waiting))
+		a.save()
+		a.changedLocked()
+		return
+	}
+	if hasPendingBotReportsLocked(run) && a.wakeCallerRunLocked(ctx, run) {
+		return
 	}
 	run.Delete("awaitingTasks")
 	text := ""
@@ -2170,6 +2530,7 @@ func (a *Agent) onErrorLocked(ctx context.Context, data *jsonx.Object) {
 	if run == nil || (run.Val("status") != "running" && run.Val("status") != "waiting") || (run.Val("kind") == "routine" && !jsonx.Truthy(run.Val("resumed"))) {
 		return
 	}
+	a.clearInFlightLocked(run)
 	if recoverable, resetAt := personalLimitInfo(data); recoverable && a.autoResumeUsageLimitEnabled(ctx) {
 		retries := int(nv(run, "limitRetries"))
 		if retries < 4 {
@@ -2229,10 +2590,12 @@ func (a *Agent) OnRoutineStart(jobID, jobName, cronRunID, threadID string) {
 		if threadID != "" {
 			r.Set("threadId", threadID)
 		}
+		a.markInFlightLocked(r)
 		a.save()
 		return
 	}
-	a.newRunLocked(obj("kind", "routine", "title", jobName, "source", "cron", "jobId", jobID, "cronRunId", cronRunID, "threadId?", threadID))
+	r := a.newRunLocked(obj("kind", "routine", "title", jobName, "source", "cron", "jobId", jobID, "cronRunId", cronRunID, "threadId?", threadID))
+	a.markInFlightLocked(r)
 }
 
 // routineReplyTo is replyTarget.ts routineReplyTo.
@@ -2259,6 +2622,7 @@ func (a *Agent) OnRoutineEnd(ctx context.Context, job *jsonx.Object, cronRunID s
 	if run == nil {
 		run = a.newRunLocked(obj("kind", "routine", "title", job.Val("name"), "source", "cron", "jobId", job.Val("id"), "cronRunId", cronRunID, "threadId?", threadID))
 	}
+	a.clearInFlightLocked(run)
 	if threadID != "" {
 		run.Set("threadId", threadID)
 	}
@@ -2295,6 +2659,25 @@ func (a *Agent) OnRoutineEnd(ctx context.Context, job *jsonx.Object, cronRunID s
 		return
 	}
 	failed := e != "" && !deliveryRE.MatchString(e)
+	if !inMain && !failed {
+		if waiting := a.backgroundTasksLocked(sv(run, "threadId")) + a.liveChildRunsLocked(sv(run, "threadId")); waiting > 0 {
+			if payload != nil && jsonx.Truthy(payload.Val("viaAgent")) {
+				run.Set("viaAgent", true)
+			}
+			run.Set("awaitingTasks", float64(waiting))
+			a.save()
+			a.changedLocked()
+			return
+		}
+		if hasPendingBotReportsLocked(run) {
+			if payload != nil && jsonx.Truthy(payload.Val("viaAgent")) {
+				run.Set("viaAgent", true)
+			}
+			if a.wakeCallerRunLocked(ctx, run) {
+				return
+			}
+		}
+	}
 	switch {
 	case failed:
 		a.finishRunLocked(ctx, run, "failed", nil, sp(e), !inMain)

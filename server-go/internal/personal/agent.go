@@ -698,9 +698,19 @@ func (a *Agent) DecideApproval(ctx context.Context, id string, approve bool) (*j
 	if model != "" {
 		text := "[The user approved request " + apID + "] You may now " + labelOf(category) + ": " + action + "\nDo exactly that, then finish with your conclusion."
 		a.whenIdle(ctx, threadID, idleMax)
+		if run != nil {
+			a.mu.Lock()
+			a.markInFlightLocked(run)
+			a.mu.Unlock()
+		}
 		meta := jsonx.NewObject()
 		meta.Set("personalApprovalId", apID)
 		if err := host.StartTurn(ctx, threadID, model, text, source, meta, ""); err != nil {
+			if run != nil {
+				a.mu.Lock()
+				a.clearInFlightLocked(run)
+				a.mu.Unlock()
+			}
 			return nil, err
 		}
 	}
