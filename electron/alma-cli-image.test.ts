@@ -141,6 +141,177 @@ describe('alma image CLI', () => {
         }
     });
 
+    function customImageServer(availableModels: Array<{ id: string; extraBody?: string | null }>, record: { url?: string; body?: Record<string, unknown> }) {
+        const server = createServer(async (req, res) => {
+            const url = req.url || '';
+            if (url === '/api/settings') {
+                sendJson(res, { imageGen: { model: 'custom:MiniMax-H3-Image' } });
+                return;
+            }
+            if (url === '/api/providers') {
+                const address = server.address();
+                if (!address || typeof address === 'string') throw new Error('Test server did not bind to TCP');
+                sendJson(res, [
+                    {
+                        id: 'custom',
+                        name: 'Custom',
+                        type: 'custom',
+                        apiKey: 'test-key',
+                        baseURL: `http://127.0.0.1:${address.port}/v1`,
+                        enabled: true,
+                        availableModels,
+                    },
+                ]);
+                return;
+            }
+            record.url = url;
+            record.body = (await readJson(req)) as Record<string, unknown>;
+            sendJson(res, { data: [{ b64_json: Buffer.from('generated-image').toString('base64'), media_type: 'image/png' }] });
+        });
+        return server;
+    }
+
+    it("sends the selected model's Extra Body fields with the OpenAI-compatible image request", async () => {
+        const record: { url?: string; body?: Record<string, unknown> } = {};
+        const server = customImageServer([{ id: 'MiniMax-H3-Image', extraBody: JSON.stringify({ area: '2K', n: 1 }) }], record);
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+
+        try {
+            const address = server.address();
+            if (!address || typeof address === 'string') throw new Error('Test server did not bind to TCP');
+            const { stdout } = await execFileAsync(process.execPath, [cliPath, 'image', 'generate', 'A small dog in a rainy street'], {
+                env: { ...process.env, ALMA_API_URL: `http://127.0.0.1:${address.port}` },
+            });
+            generatedPaths.push(stdout.trim());
+
+            expect(record.url).toBe('/v1/images/generations');
+            expect(record.body).toEqual({
+                area: '2K',
+                n: 1,
+                model: 'MiniMax-H3-Image',
+                prompt: 'A small dog in a rainy street',
+            });
+        } finally {
+            await new Promise<void>((resolve, reject) => server.close(error => (error ? reject(error) : resolve())));
+        }
+    });
+
+    it('sends no Extra Body fields when the model has none configured', async () => {
+        const record: { url?: string; body?: Record<string, unknown> } = {};
+        const server = customImageServer([{ id: 'MiniMax-H3-Image' }], record);
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+
+        try {
+            const address = server.address();
+            if (!address || typeof address === 'string') throw new Error('Test server did not bind to TCP');
+            const { stdout } = await execFileAsync(process.execPath, [cliPath, 'image', 'generate', 'A small dog in a rainy street'], {
+                env: { ...process.env, ALMA_API_URL: `http://127.0.0.1:${address.port}` },
+            });
+            generatedPaths.push(stdout.trim());
+
+            expect(record.url).toBe('/v1/images/generations');
+            expect(record.body).toEqual({
+                model: 'MiniMax-H3-Image',
+                prompt: 'A small dog in a rainy street',
+            });
+        } finally {
+            await new Promise<void>((resolve, reject) => server.close(error => (error ? reject(error) : resolve())));
+        }
+    });
+
+    it('keeps the selected model, prompt and explicit CLI size over Extra Body fields', async () => {
+        const record: { url?: string; body?: Record<string, unknown> } = {};
+        const server = customImageServer(
+            [
+                {
+                    id: 'MiniMax-H3-Image',
+                    extraBody: JSON.stringify({
+                        area: '2K',
+                        n: 1,
+                        size: '2K',
+                        model: 'wrong-model',
+                        prompt: 'wrong prompt',
+                    }),
+                },
+            ],
+            record
+        );
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+
+        try {
+            const address = server.address();
+            if (!address || typeof address === 'string') throw new Error('Test server did not bind to TCP');
+            const { stdout } = await execFileAsync(process.execPath, [cliPath, 'image', 'generate', '--size', '16:9', 'A small dog in a rainy street'], {
+                env: { ...process.env, ALMA_API_URL: `http://127.0.0.1:${address.port}` },
+            });
+            generatedPaths.push(stdout.trim());
+
+            expect(record.body).toEqual({
+                area: '2K',
+                n: 1,
+                model: 'MiniMax-H3-Image',
+                prompt: 'A small dog in a rainy street',
+                size: '1536x1024',
+            });
+        } finally {
+            await new Promise<void>((resolve, reject) => server.close(error => (error ? reject(error) : resolve())));
+        }
+    });
+
+    it("merges the model's Extra Body into an OpenRouter /images request without clobbering aspect_ratio", async () => {
+        let receivedBody: Record<string, unknown> | undefined;
+        const server = createServer(async (req, res) => {
+            if (req.url === '/api/settings') {
+                sendJson(res, { imageGen: { aspectRatio: '16:9' } });
+                return;
+            }
+            if (req.url === '/api/providers') {
+                const address = server.address();
+                if (!address || typeof address === 'string') throw new Error('Test server did not bind to TCP');
+                sendJson(res, [
+                    {
+                        id: 'openrouter',
+                        name: 'OpenRouter',
+                        type: 'openrouter',
+                        apiKey: 'test-key',
+                        baseURL: `http://127.0.0.1:${address.port}/v1`,
+                        enabled: true,
+                        availableModels: [
+                            {
+                                id: 'microsoft/mai-image-2.6-flash',
+                                extraBody: JSON.stringify({ seed: 7, aspect_ratio: '1:1' }),
+                            },
+                        ],
+                    },
+                ]);
+                return;
+            }
+            receivedBody = (await readJson(req)) as Record<string, unknown>;
+            sendJson(res, { data: [{ b64_json: Buffer.from('generated-image').toString('base64'), media_type: 'image/webp' }] });
+        });
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+
+        try {
+            const address = server.address();
+            if (!address || typeof address === 'string') throw new Error('Test server did not bind to TCP');
+            const { stdout } = await execFileAsync(
+                process.execPath,
+                [cliPath, 'image', 'generate', '--model', 'openrouter:microsoft/mai-image-2.6-flash', 'a cat'],
+                { env: { ...process.env, ALMA_API_URL: `http://127.0.0.1:${address.port}` } }
+            );
+            generatedPaths.push(stdout.trim());
+
+            expect(receivedBody).toEqual({
+                seed: 7,
+                model: 'microsoft/mai-image-2.6-flash',
+                prompt: 'a cat',
+                aspect_ratio: '16:9',
+            });
+        } finally {
+            await new Promise<void>((resolve, reject) => server.close(error => (error ? reject(error) : resolve())));
+        }
+    });
+
     // alma-releases#65: a skill run is a Bash call, so the only evidence that the
     // user asked for a different model lives in the conversation. Telling the
     // agent "don't pass --model" is not enforcement; these two pin the actual

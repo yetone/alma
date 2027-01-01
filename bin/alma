@@ -1428,6 +1428,23 @@ function withThreadSession(headers) {
     return { ...headers, 'x-session-id': threadId };
 }
 
+// The selected model's saved Extra Body (JSON string) from /api/providers,
+// merged into JSON image request bodies. Malformed or non-object values are
+// ignored rather than breaking generation.
+function imageModelExtraBody(provider, modelId) {
+    const models = Array.isArray(provider && provider.availableModels) ? provider.availableModels : [];
+    const model = models.find(m => m && m.id === modelId);
+    const raw = model && model.extraBody;
+    if (!raw) return {};
+    try {
+        const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+        console.error('[Image] Ignoring invalid model extra body');
+        return {};
+    }
+}
+
 async function generateImageViaOpenAI(provider, modelId, { sub, prompt, editPath, referencePaths, size, aspect }) {
     const defaultBaseURL = provider.type === 'openrouter' ? 'https://openrouter.ai/api/v1' : 'https://api.openai.com/v1';
     const baseURL = (provider.baseURL || defaultBaseURL).replace(/\/+$/, '');
@@ -1443,6 +1460,7 @@ async function generateImageViaOpenAI(provider, modelId, { sub, prompt, editPath
         }
     }
     headers = withThreadSession(headers);
+    const extraBody = imageModelExtraBody(provider, modelId);
 
     console.error(`[Image] Using ${provider.name || provider.type} model: ${modelId} (OpenAI-compatible)`);
 
@@ -1461,6 +1479,7 @@ async function generateImageViaOpenAI(provider, modelId, { sub, prompt, editPath
                 method: 'POST',
                 headers: { ...headers, 'Content-Type': 'application/json' },
                 body: JSON.stringify({
+                    ...extraBody,
                     model: modelId,
                     prompt,
                     ...(inputReferences.length ? { input_references: inputReferences } : {}),
@@ -1489,7 +1508,12 @@ async function generateImageViaOpenAI(provider, modelId, { sub, prompt, editPath
             resp = await fetch(`${baseURL}/images/generations`, {
                 method: 'POST',
                 headers: { ...headers, 'Content-Type': 'application/json' },
-                body: JSON.stringify({ model: modelId, prompt, ...(size && size !== 'auto' ? { size } : {}) }),
+                body: JSON.stringify({
+                    ...extraBody,
+                    model: modelId,
+                    prompt,
+                    ...(size && size !== 'auto' ? { size } : {}),
+                }),
             });
         }
     } catch (err) {
