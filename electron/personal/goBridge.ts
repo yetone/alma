@@ -432,6 +432,9 @@ export async function personalHostOp(agent: GoPersonalAgent, extras: PersonalHos
             return null;
         case 'conversationFile':
             return h.conversationFile?.(str(b.threadId), str(b.name)) ?? null;
+        case 'retargetHerdr':
+            h.retargetHerdr?.(str(b.from), str(b.to));
+            return null;
         case 'herdrAvailable':
             return h.herdrAvailable ? h.herdrAvailable() : true;
         case 'ackMessage':

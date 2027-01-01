@@ -5270,6 +5270,10 @@ export function followOptions(
     return out;
 }
 
+export function retargetHerdrWatches(from: string, to: string): void {
+    service?.watches.retarget(from, to);
+}
+
 export function followedHerdrChats(): FollowedHerdrChat[] {
     try {
         return service?.followed() ?? [];

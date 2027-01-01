@@ -303,6 +303,7 @@ export interface PersonalHost {
      * it itself. Unset = available.
      */
     herdrAvailable?(): boolean;
+    retargetHerdr?(from: string, to: string): void;
     /**
      * Put `emoji` on a user message as Alma's "on it" ack, only when it has
      * no reaction yet (messageReactions.ts ackReactions), stored and synced
@@ -510,6 +511,7 @@ export class PersonalAgent implements PersonalAgentApi {
         }
         this.state.settings = { ...this.settings(), threadId };
         this.save();
+        if (prev && prev !== threadId) host.retargetHerdr?.(prev, threadId);
         this.syncCheckIn();
         this.changed();
     }
@@ -1023,7 +1025,12 @@ export class PersonalAgent implements PersonalAgentApi {
      */
     async herdrStopped(stop: HerdrTaskStop, contextFile?: string | null): Promise<BackgroundRun | null> {
         const main = this.mainThreadId();
-        if (!main || stop.watch.threadId !== main) return null;
+        const { threadId, paneId } = stop.watch;
+        if (!main || (threadId !== main && !this.state.pastMain?.some(p => p.threadId === threadId))) {
+            console.warn('[Personal] skipping herdr follow-up without a current or past main destination', { paneId, threadId, main });
+            return null;
+        }
+        if (threadId !== main || !contextFile) contextFile = this.need().conversationFile?.(main, '');
         // All of it is Alma's own brief: the thread shows it as a system note.
         const task = systemReminder(stopBrief(stop), ...(contextFile ? ['', conversationFileNote(contextFile, 'The main conversation so far')] : []));
         const herdr: HerdrChatRef = { paneId: stop.watch.paneId, ...(stop.watch.workspaceId ? { workspaceId: stop.watch.workspaceId } : {}) };

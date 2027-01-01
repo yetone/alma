@@ -1348,10 +1348,23 @@ func (a *Agent) HerdrStopped(ctx context.Context, brief string, w HerdrWatch, co
 			return nil
 		}
 		targetThread = w.ThreadID
-	} else {
-		if main == "" || w.ThreadID != main {
+	} else if main == "" || w.ThreadID != main {
+		// A stop can already be queued at rotation, or restored from an older watch file.
+		past := false
+		for _, p := range a.st.pastMain {
+			if sv(p, "threadId") == w.ThreadID {
+				past = true
+				break
+			}
+		}
+		if main == "" || !past {
+			log.Printf("[Personal] skipping herdr follow-up for pane %q: no route from thread %q to main %q (past main: %t)", w.PaneID, w.ThreadID, main, past)
 			return nil
 		}
+		contextFile = "" // A supplied snapshot belongs to the previous conversation.
+	}
+	if contextFile == "" {
+		contextFile = a.host.ConversationFile(ctx, targetThread, "")
 	}
 	lines := []string{brief}
 	if contextFile != "" {
@@ -1370,6 +1383,11 @@ func (a *Agent) HerdrStopped(ctx context.Context, brief string, w HerdrWatch, co
 	var err error
 	// Every stop of one follow is looked at in one thread (Discord: lioders).
 	if prev := a.followUpRunLocked(ctx, w, targetThread); prev != nil {
+		// A reused Bot follow-up still has its original DM as an explicit report target.
+		if isBotWatch && sv(prev, "reportThreadId") != targetThread {
+			prev.Set("reportThreadId", targetThread)
+			a.save()
+		}
 		run, err = a.followUpAgainLocked(ctx, prev, task)
 	} else {
 		reportTo := ""

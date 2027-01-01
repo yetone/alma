@@ -191,6 +191,17 @@ export class HerdrTaskWatches {
         this.save();
     }
 
+    retarget(from: string, to: string): void {
+        if (!from || !to || from === to) return;
+        let changed = false;
+        for (const w of this.watches.values()) {
+            if (w.threadId !== from) continue;
+            w.threadId = to;
+            changed = true;
+        }
+        if (changed) this.save();
+    }
+
     all(): HerdrTaskWatch[] {
         this.sweep();
         return [...this.watches.values()];

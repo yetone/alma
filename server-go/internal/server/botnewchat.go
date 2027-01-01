@@ -138,6 +138,14 @@ func (s *Server) newBotChatFrom(ctx context.Context, bot *bots.BotProfile, only,
 	if _, err := s.Bots.Registry.UpdateBot(ctx, bot.ID, bots.UpdateBotInput{DmThreadID: &tid}); err != nil {
 		return "", "", false, err
 	}
+	// SetMainThread moves Alma's follows. Other DMs rotate here only.
+	if !bot.IsDefault {
+		if s.herdrRT != nil {
+			s.herdrRT.Watches.Retarget(cur, tid)
+		} else if s.Personal != nil && s.Personal.Node != nil {
+			s.Personal.Node.RetargetHerdr(ctx, cur, tid)
+		}
+	}
 	if s.botThreads != nil {
 		if err := s.botThreads.Succeed(ctx, cur, tid, bare); err != nil {
 			// The new chat is in place; the old one only stays in the list.

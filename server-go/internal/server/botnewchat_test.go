@@ -9,10 +9,22 @@ import (
 	"testing"
 
 	"github.com/yetone/alma/server-go/internal/bots"
+	"github.com/yetone/alma/server-go/internal/herdr"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/personal"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 )
+
+func watchBotChat(s *Server, thread string) *herdr.TaskWatches {
+	ws := herdr.NewTaskWatches("", func() float64 { return 1000 }, nil)
+	s.herdrRT = &herdr.Runtime{Watches: ws}
+	w := jsonx.NewObject()
+	w.Set("paneId", "p")
+	w.Set("threadId", thread)
+	w.Set("task", "fix")
+	ws.Watch(w)
+	return ws
+}
 
 func botChatServer(t *testing.T) (*Server, *sql.DB, *[]string) {
 	t.Helper()
@@ -86,9 +98,13 @@ func TestBotNewChatTakesThePlaceOfTheOldOne(t *testing.T) {
 	sayInChat(t, db, first, "m2", "assistant", "Here it is", old)
 
 	*sent = nil
+	watches := watchBotChat(s, first)
 	second, prev, created, err := s.newBotChat(ctx, bot) // the profile from before: the current one is read again
 	if err != nil || second == "" || second == first || prev != first || !created {
 		t.Fatal(second, prev, created, err)
+	}
+	if got := watches.Get("p").Val("threadId"); got != second {
+		t.Fatal("follow stayed on", got)
 	}
 	if b := fresh(); b.DmThreadID == nil || *b.DmThreadID != second {
 		t.Fatal(b.DmThreadID)
@@ -207,6 +223,8 @@ func TestBotNewChatOfAlmaMovesHerMainOn(t *testing.T) {
 	h := &personal.NodeHost{DB: func() *sql.DB { return db }, Call: func(context.Context, any, bool) (any, error) { return nil, nil }}
 	s.Personal = &personal.Service{Node: h}
 	s.Personal.Agent = personal.New(dir, h)
+	ws := watchBotChat(s, "main")
+	h.GoRetargetHerdr = ws.Retarget
 	sayInChat(t, db, "main", "m1", "user", "plan the week", "2026-12-24T00:00:00.000Z")
 
 	bot, err := s.Bots.Registry.GetBot(ctx, bots.DefaultBotID)
@@ -219,6 +237,9 @@ func TestBotNewChatOfAlmaMovesHerMainOn(t *testing.T) {
 	tid, prev, created, err := s.newBotChat(ctx, bot)
 	if err != nil || prev != "main" || !created || tid == "" || tid == "main" {
 		t.Fatal(tid, prev, created, err)
+	}
+	if got := ws.Get("p").Val("threadId"); got != tid {
+		t.Fatal("follow stayed on", got)
 	}
 	if got := s.Personal.MainThreadID(ctx); got != tid {
 		t.Fatalf("her main conversation is %q, want %q", got, tid)
@@ -242,14 +263,15 @@ func TestBotNewChatOfAlmaMovesHerMainOn(t *testing.T) {
 func TestBotNewTopicTakesTheExchangeAlong(t *testing.T) {
 	ctx := context.Background()
 	s, db, _ := botChatServer(t)
-	if _, err := db.Exec(`INSERT INTO chat_threads (id, title, metadata, created_at, updated_at) VALUES ('main', 'Trip', '{}', 'x', 'x')`); err != nil {
+	if _, err := db.Exec(`INSERT INTO chat_threads (id, title, model, metadata, created_at, updated_at) VALUES ('main', 'Trip', 'p:m', '{}', 'x', 'x')`); err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "state.json"), []byte(`{"settings":{"threadId":"main"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	h := &personal.NodeHost{DB: func() *sql.DB { return db }, Call: func(context.Context, any, bool) (any, error) { return nil, nil }}
+	g := &g141Rig{s: s}
+	h := g.followHost()
 	s.Personal = &personal.Service{Node: h}
 	s.Personal.Agent = personal.New(dir, h)
 	prev := ""
@@ -285,6 +307,8 @@ func TestBotNewTopicTakesTheExchangeAlong(t *testing.T) {
 		return
 	}
 
+	ws := watchBotChat(s, "main")
+	h.GoRetargetHerdr = ws.Retarget
 	// Another message came in and is not answered yet: nothing changes.
 	sayInChat(t, db, "main", "m5", "user", "and the font", "2026-12-24T00:00:05.000Z")
 	if _, err := db.Exec(`UPDATE chat_messages SET slot_id = id, parent_id = 'm4', depth = 4, metadata = '{"personalBusy":true}' WHERE id = 'm5'`); err != nil {
@@ -318,6 +342,9 @@ func TestBotNewTopicTakesTheExchangeAlong(t *testing.T) {
 	if got := s.Personal.MainThreadID(ctx); got != id {
 		t.Fatalf("main is %q, want %q", got, id)
 	}
+	if got := ws.Get("p").Val("threadId"); got != id {
+		t.Fatal("follow stayed on", got)
+	}
 	if got := texts(id); got != "user:fix my css / assistant:done / user:and the font" {
 		t.Fatalf("the new one says %q", got)
 	}
@@ -336,4 +363,10 @@ func TestBotNewTopicTakesTheExchangeAlong(t *testing.T) {
 	if err := db.QueryRow(`SELECT metadata FROM chat_threads WHERE id = 'main'`).Scan(&meta); err != nil || !strings.Contains(meta, `"archived"`) {
 		t.Fatal(meta, err)
 	}
+
+	s.herdrTaskStopped(herdr.TaskStop{Watch: ws.Stopped("p"), Status: "done"})
+	if op := g.waitFor(t, `"op":"createThread"`); !strings.Contains(op, `"parentThreadId":"`+id+`"`) {
+		t.Fatal(op)
+	}
+	g.waitFor(t, `"op":"startTurn"`)
 }

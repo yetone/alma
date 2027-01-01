@@ -100,6 +100,14 @@ describe('GoPersonalAgent', () => {
 });
 
 describe('personalHostOp', () => {
+    it('moves Node-owned watches when Go rotates main', async () => {
+        const retargetHerdr = vi.fn();
+        const a = new GoPersonalAgent(fakeGo().post, host({ retargetHerdr }), '/s');
+        await a.idle();
+        await personalHostOp(a, {}, { op: 'retargetHerdr', from: 'main', to: 'next' });
+        expect(retargetHerdr).toHaveBeenCalledWith('main', 'next');
+    });
+
     it('maps each op to the host lambda', async () => {
         const broadcast = vi.fn();
         const go = fakeGo();
