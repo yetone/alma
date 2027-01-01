@@ -14,11 +14,16 @@ func init() {
 		if a.win == nil {
 			return false // headless: the in-window lightbox
 		}
-		if annotate {
-			a.gwOpenLightboxAnnotate(imgs, index)
-		} else {
-			a.gwOpenLightbox(imgs, index)
+		// The regular chat preview must stay in the main window. Opening a
+		// secondary native window is asynchronous, and a window that is being
+		// restored, closing, or unavailable can otherwise consume the click
+		// without showing anything. The in-window lightbox is immediate and
+		// still supports zoom, paging, copy, and save. Annotation keeps using
+		// the dedicated window because it needs the drawing editor.
+		if !annotate {
+			return false
 		}
+		a.gwOpenLightboxAnnotate(imgs, index)
 		return true
 	}
 	msgLiveCodingOpen = func(a *App, code string, play bool) {
