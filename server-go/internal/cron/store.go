@@ -303,7 +303,7 @@ func (s *Service) shortenErrors() bool {
 
 // loadFromFile reads both files, migrating from SQLite when a file is
 // missing, and closes runs a previous backend left open.
-func (s *Service) loadFromFile() {
+func (s *Service) loadFromFile(t *task) {
 	_ = s.ensureDir()
 	if exists(s.jobsFile()) {
 		a, _, err := readArray(s.jobsFile())
@@ -333,7 +333,7 @@ func (s *Service) loadFromFile() {
 			log.Printf("[CronService] save runs: %v", err)
 		}
 	}
-	if s.adoptRestartedRuns() || shortened {
+	if s.adoptRestartedRuns(t) || shortened {
 		if err := s.saveRuns(); err != nil {
 			log.Printf("[CronService] save runs: %v", err)
 		}
@@ -493,9 +493,10 @@ const restartedRunError = "Backend restarted before completion was verified"
 // turn's end closes the run with its result, delivered as usual. The
 // watchdog closes it as restarted when no turn resumes. A run that never
 // reached its thread is closed as restarted at once. It reports whether
-// runs changed.
-func (s *Service) adoptRestartedRuns() bool {
+// changes still need saving (failRun persists its own changes).
+func (s *Service) adoptRestartedRuns(t *task) bool {
 	changed := false
+	var queued []*jsonx.Object
 	now := s.nowMS()
 	// Newest first: a job has one run in flight, the rest are leftovers.
 	for i := len(s.runs) - 1; i >= 0; i-- {
@@ -504,16 +505,21 @@ func (s *Service) adoptRestartedRuns() bool {
 		if !ok || truthy(get(run, "completedAt")) {
 			continue
 		}
-		changed = true
 		jobID := get(run, "jobId")
 		threadID, _ := get(run, "threadId").(string)
 		runID, _ := get(run, "id").(string)
+		if truthy(get(run, "queuedAttemptId")) && runID != "" {
+			queued = append(queued, o)
+			continue
+		}
+		changed = true
 		exists, cronFor := false, ""
 		if threadID != "" {
 			exists, cronFor = s.threadCronFor(threadID)
 		}
 		k := mapKey(jobID)
 		if s.findJob(jobID) == nil || !exists || runID == "" || s.active[k] != nil {
+			o.Delete("queuedAttemptId")
 			o.Set("completedAt", s.nowISO())
 			o.Set("error", restartedRunError)
 			continue
@@ -522,6 +528,15 @@ func (s *Service) adoptRestartedRuns() bool {
 		s.active[k] = &activeGen{threadID: threadID, deliverThreadID: cronFor, jobID: jobID, startedAt: now, lastActivityAt: now, runID: runID, recovering: true}
 		s.runThreads[runID] = threadID
 		log.Printf("[CronService] Run %s of job %q was cut off by a restart; following its thread %s for the resumed turn", runID, toStr(get(s.findJob(jobID), "name")), threadID)
+	}
+	// failRun updates job stats, observes the run end and sends the
+	// failure notice. It also saves and reorders s.runs, so finish the
+	// scan before settling any dispatch known not to have been written.
+	for _, run := range queued {
+		runID := toStr(run.Val("id"))
+		threadID, _ := run.Val("threadId").(string)
+		s.runThreads[runID] = threadID
+		s.failRun(t, run.Val("jobId"), "Backend restarted before WebSocket dispatch", runID, "")
 	}
 	return changed
 }

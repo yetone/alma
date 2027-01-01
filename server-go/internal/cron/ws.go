@@ -2,6 +2,7 @@ package cron
 
 import (
 	"context"
+	"errors"
 	"log"
 	"sync"
 	"time"
@@ -22,7 +23,7 @@ type wsClient struct {
 	mu    sync.Mutex
 	conn  *websocket.Conn
 	open  bool
-	out   chan []byte
+	out   chan wsFrame
 	kick  chan struct{} // a run waits for the socket: redial now
 	retry time.Duration
 }
@@ -45,7 +46,7 @@ func (s *Service) connectWS() {
 	if retry <= 0 {
 		retry = wsRetryDelay
 	}
-	c := &wsClient{s: s, ctx: ctx, cancel: cancel, out: make(chan []byte, 256), kick: make(chan struct{}, 1), retry: retry}
+	c := &wsClient{s: s, ctx: ctx, cancel: cancel, out: make(chan wsFrame, 256), kick: make(chan struct{}, 1), retry: retry}
 	s.ws = c
 	go c.loop()
 }
@@ -106,26 +107,99 @@ func (s *Service) wsOpenNow() bool {
 	return s.ws.open
 }
 
-// wsSend is ws.send(JSON.stringify({type, data})) on an open socket.
-func (s *Service) wsSend(typ string, data any) {
+const disconnectedBeforeWrite = "WebSocket disconnected before write"
+
+// Each attempt has its own activeGen with immutable runID and attemptID.
+// Pointer identity also fences off a later retry of the same run.
+// Stop frames have no owner.
+type wsFrame struct {
+	body         []byte
+	gen          *activeGen
+	writeStarted bool
+}
+
+func (s *Service) wsSend(typ string, data any, gen *activeGen) error {
 	c := s.ws
 	if c == nil {
-		return
+		return errors.New("WebSocket not connected")
 	}
 	m := jsonx.NewObject()
 	m.Set("type", typ)
 	m.Set("data", data)
-	b := jsonx.Marshal(m)
+	f := wsFrame{body: jsonx.Marshal(m), gen: gen}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.open {
-		return
+		return errors.New("WebSocket not connected")
 	}
 	select {
-	case c.out <- b:
+	case c.out <- f:
+		return nil
 	default:
-		log.Printf("[CronService] WebSocket send queue full, dropping %s", typ)
+		return errors.New("WebSocket send queue full")
 	}
+}
+
+// The service loop owns attempts. Never hold the socket lock while
+// acquiring it: dispatch takes the locks in the opposite order.
+func (c *wsClient) prepareWrite(f *wsFrame) bool {
+	if f.writeStarted {
+		return false
+	}
+	s := c.s
+	s.run(func(t *task) {
+		if s.ws != c {
+			return
+		}
+		if g := f.gen; g != nil {
+			if s.active[mapKey(g.jobID)] != g || g.settling {
+				return
+			}
+			if !s.wsOpenNow() {
+				s.failUnwritten(t, *f, disconnectedBeforeWrite)
+				return
+			}
+			if err := s.setRunThread(g, false); err != nil {
+				s.failUnwritten(t, *f, err.Error())
+				return
+			}
+		}
+		// The reader may have closed the socket during persistence.
+		if !s.wsOpenNow() {
+			s.failUnwritten(t, *f, disconnectedBeforeWrite)
+			return
+		}
+		f.writeStarted = true
+	})
+	return f.writeStarted
+}
+
+func (s *Service) failUnwritten(t *task, f wsFrame, reason string) {
+	g := f.gen
+	if g == nil || f.writeStarted || g.settling {
+		return
+	}
+	k := mapKey(g.jobID)
+	if s.active[k] != g {
+		return
+	}
+	delete(s.active, k)
+	delete(s.consumed, k)
+	s.failRun(t, g.jobID, reason, g.runID, "")
+}
+
+// Called after the writer exits with admission closed. Settle now even
+// if redial never succeeds. A started write stays with the normal tagged
+// event handler and watchdog (which checks is_generating), never replay it.
+func (c *wsClient) drainUnwritten() {
+	c.s.run(func(t *task) {
+		if c.s.ws != c {
+			return
+		}
+		for len(c.out) > 0 {
+			c.s.failUnwritten(t, <-c.out, disconnectedBeforeWrite)
+		}
+	})
 }
 
 func (c *wsClient) close() {
@@ -180,11 +254,6 @@ func (c *wsClient) connectOnce() {
 	}
 	c.conn = conn
 	c.open = true
-	// Drop anything queued for an earlier socket: ws.send on a closed
-	// socket never reached the server either.
-	for len(c.out) > 0 {
-		<-c.out
-	}
 	c.mu.Unlock()
 	log.Printf("[CronService] WebSocket connected")
 
@@ -203,9 +272,12 @@ func (c *wsClient) connectOnce() {
 				return
 			case <-gone:
 				return
-			case b := <-c.out:
+			case f := <-c.out:
+				if !c.prepareWrite(&f) {
+					continue
+				}
 				wctx, cancel := context.WithTimeout(c.ctx, 30*time.Second)
-				err := conn.Write(wctx, websocket.MessageText, b)
+				err := conn.Write(wctx, websocket.MessageText, f.body)
 				cancel()
 				if err != nil {
 					conn.CloseNow()
@@ -240,6 +312,7 @@ func (c *wsClient) connectOnce() {
 	close(gone)
 	conn.CloseNow()
 	<-done
+	c.drainUnwritten()
 	if c.ctx.Err() == nil {
 		log.Printf("[CronService] WebSocket closed — reconnecting")
 	}
