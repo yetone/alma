@@ -30,13 +30,14 @@ var CategoryLabels = map[string]string{
 
 // Settings is PersonalSettings, normalized.
 type Settings struct {
-	ThreadID       string // "" = null
-	ReportResults  bool
-	Proactive      bool
-	Permissions    map[string]string
-	DailyBudgetUsd *float64
-	Routing        Routing
-	AckReaction    *string
+	ThreadID            string // "" = null
+	ReportResults       bool
+	Proactive           bool
+	FollowFromAnyThread bool
+	Permissions         map[string]string
+	DailyBudgetUsd      *float64
+	Routing             Routing
+	AckReaction         *string
 }
 
 type Routing struct {
@@ -60,7 +61,7 @@ func DefaultSettings() Settings {
 	b := 5.0
 	ack := "👀"
 	return Settings{
-		ReportResults: true, Proactive: true, Permissions: defaultPermissions(), DailyBudgetUsd: &b,
+		ReportResults: true, Proactive: true, FollowFromAnyThread: false, Permissions: defaultPermissions(), DailyBudgetUsd: &b,
 		Routing:     Routing{Email: true, Telegram: true, MutedApps: []string{}, IgnoreFrom: []string{}, OnlyFrom: []string{}, MutedChats: []string{}, AutoHandle: true},
 		AckReaction: &ack,
 	}
@@ -76,6 +77,7 @@ func (s Settings) JS() *jsonx.Object {
 	}
 	o.Set("reportResults", s.ReportResults)
 	o.Set("proactive", s.Proactive)
+	o.Set("followFromAnyThread", s.FollowFromAnyThread)
 	p := jsonx.NewObject()
 	for _, c := range ActionCategories {
 		p.Set(c, s.Permissions[c])
@@ -212,6 +214,7 @@ func NormalizeSettings(raw any) Settings {
 	}
 	out.ReportResults = boolField(raw, "reportResults", d.ReportResults)
 	out.Proactive = boolField(raw, "proactive", d.Proactive)
+	out.FollowFromAnyThread = boolField(raw, "followFromAnyThread", d.FollowFromAnyThread)
 	routing, _ := field(raw, "routing")
 	out.Routing = Routing{
 		Email:         boolField(routing, "email", d.Routing.Email),

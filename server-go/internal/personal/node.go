@@ -892,6 +892,9 @@ func (s *Service) nodeOp(ctx context.Context, in *jsonx.Object) (any, error) {
 		}
 	case "notifyChanged":
 		a.NotifyChanged()
+	case "notifyHerdrCascade":
+		// Node's threadDisposal ran the cascade; Go says it where the user reads.
+		a.NotifyHerdrCascade(ctx, sv(in, "threadId"), sv(in, "verb"), sv(in, "title"), int(nv(in, "count")), int(nv(in, "leftOpen")))
 	case "cronBefore":
 		return strOrNil(a.BeforeRoutine(ctx)), nil
 	case "cronStart":

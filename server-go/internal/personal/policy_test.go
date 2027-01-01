@@ -19,13 +19,16 @@ func parse(t *testing.T, s string) any {
 }
 
 func TestNormalizeSettings(t *testing.T) {
-	if got := jsonx.MarshalString(NormalizeSettings(nil).JS()); got != `{"threadId":null,"reportResults":true,"proactive":true,"permissions":{"web":"allow","browser":"allow","files":"allow","send":"ask","spend":"ask"},"dailyBudgetUsd":5,"routing":{"email":true,"telegram":true,"notifications":false,"mutedApps":[],"ignoreFrom":[],"onlyFrom":[],"mutedChats":[],"autoHandle":true},"ackReaction":"👀"}` {
+	if got := jsonx.MarshalString(NormalizeSettings(nil).JS()); got != `{"threadId":null,"reportResults":true,"proactive":true,"followFromAnyThread":false,"permissions":{"web":"allow","browser":"allow","files":"allow","send":"ask","spend":"ask"},"dailyBudgetUsd":5,"routing":{"email":true,"telegram":true,"notifications":false,"mutedApps":[],"ignoreFrom":[],"onlyFrom":[],"mutedChats":[],"autoHandle":true},"ackReaction":"👀"}` {
 		t.Fatalf("defaults: %s", got)
+	}
+	if got := jsonx.MarshalString(NormalizeSettings(parse(t, `{"followFromAnyThread":true}`)).JS().Val("followFromAnyThread")); got != "true" {
+		t.Fatalf("followFromAnyThread kept: %s", got)
 	}
 	s := NormalizeSettings(parse(t, `{"threadId":"t1","proactive":false,"permissions":{"send":"never","web":"bogus"},"dailyBudgetUsd":null,
 		"routing":{"mutedApps":[" a ","a","",3,"b"],"ignoreFrom":[" 群A ","群a","",7],"onlyFrom":"Bob","mutedChats":[" com.tencent.xinWeChat:闲聊群 ","com.tencent.xinwechat:闲聊群","nocolon",":x","a:",5],"email":"yes"},"ackReaction":"  "}`))
 	got := jsonx.MarshalString(s.JS())
-	want := `{"threadId":"t1","reportResults":true,"proactive":false,"permissions":{"web":"allow","browser":"allow","files":"allow","send":"never","spend":"ask"},"dailyBudgetUsd":null,"routing":{"email":true,"telegram":true,"notifications":false,"mutedApps":["a","b"],"ignoreFrom":["群A"],"onlyFrom":[],"mutedChats":["com.tencent.xinwechat:闲聊群"],"autoHandle":true},"ackReaction":null}`
+	want := `{"threadId":"t1","reportResults":true,"proactive":false,"followFromAnyThread":false,"permissions":{"web":"allow","browser":"allow","files":"allow","send":"never","spend":"ask"},"dailyBudgetUsd":null,"routing":{"email":true,"telegram":true,"notifications":false,"mutedApps":["a","b"],"ignoreFrom":["群A"],"onlyFrom":[],"mutedChats":["com.tencent.xinwechat:闲聊群"],"autoHandle":true},"ackReaction":null}`
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}

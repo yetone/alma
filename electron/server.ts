@@ -182,6 +182,7 @@ import {
     followedHerdrChats,
     handleHerdrSocket,
     herdrAvailable,
+    herdrB88ForGo,
     herdrWorkingAgents,
     registerHerdrRoutes,
     setGoHerdrBoard,
@@ -189,6 +190,8 @@ import {
     syncAgentSkills,
     type HerdrAgentAlert,
 } from './herdr';
+import { followerFor } from './herdr/follower';
+import { planHerdrDisposalCascade } from './threadDisposal';
 import { agentSkillsOff, agentSkillsOn, autoResumeUsageLimitOn, herdrEnabledOn, newWorkspacesOnTui as herdrNewWorkspacesOnTui, recapsOn as herdrRecapsOn } from './herdr/send-skill';
 import { skipPermissionsOn } from './herdr/task';
 import { RECAP_SYSTEM as HERDR_RECAP_SYSTEM } from './herdr/recap';
@@ -9690,15 +9693,14 @@ export class APIServer {
             // A task handed over from a conversation names the files the user sent with it.
             turnAttachments: (threadId, messageId) => this.recordTurnAttachments(threadId, messageId),
             // The personal agent's coding tasks are followed until they are over: a chat that stops may be asking.
-            // The main conversation follows its own herdr tasks and those of the work it dispatched.
-            followerOf: threadId => {
-                const main = this.personalAgent?.mainThreadId();
-                if (!main) return null;
-                if (threadId === main) return main;
-                const run = (databaseService.getThreadById(threadId)?.metadata as { personalRun?: { parentThreadId?: string | null } } | undefined)
-                    ?.personalRun;
-                return run && (run.parentThreadId ?? main) === main ? main : null;
-            },
+            // The main conversation follows its own herdr tasks and those of the work it dispatched; with
+            // followFromAnyThread on, every conversation follows the chats it handed out itself (follower.ts).
+            followerOf: threadId =>
+                followerFor(threadId, {
+                    followFromAnyThread: this.personalAgent?.settings().followFromAnyThread ?? false,
+                    mainThreadId: this.personalAgent?.mainThreadId() ?? null,
+                    getThread: id => databaseService.getThreadById(id),
+                }),
             // A board set to `follow` hands its chats to the main conversation.
             mainThread: () => this.personalAgent?.mainThreadId() ?? null,
             onTaskStopped: stop => {
@@ -16945,6 +16947,8 @@ Write it in the same language as the user's message (or the agent's reply if the
                 for (const childRow of applyLeadStatusCascade(id, prevStatus, newStatus, this.leadCascadeStore())) {
                     this.broadcastThreadSync('thread_updated', childRow);
                 }
+                // A conversation going to the Archived shelf takes its herdr handouts along (followFromAnyThread).
+                if (newStatus === 'archived') this.cascadeHandouts(id, 'archive')?.run();
             }
 
             res.json(thread);
@@ -16983,6 +16987,24 @@ Write it in the same language as the user's message (or the agent's reply if the
     // clean caches/sessions, broadcast. Used by the single DELETE route, batch delete,
     // and the Telegram inactive-session cleanup. The chat goes to Recently Deleted
     // (thread_trash) unless `permanent`; its folder then stays until the entry is purged.
+    /**
+     * A conversation being archived or deleted takes the herdr chats it
+     * handed out along (followFromAnyThread), through the shared disposal
+     * planner (threadDisposal.ts): the watches it owns and the chats its
+     * follow-up threads looked at, then the follow-up threads themselves.
+     * Returns the runner; the caller runs it only once its own operation
+     * succeeded. A chat that closed long ago, one the user opened by hand
+     * since, or one another conversation now follows, is skipped, not an
+     * error; the auto-archive sweep never touches an open chat.
+     */
+    private cascadeHandouts(id: string, mode: 'archive' | 'delete', opts?: { onlyClosed?: boolean }): { run(): Promise<void> } | null {
+        return planHerdrDisposalCascade(id, mode, {
+            ...opts,
+            broadcast: (type, data) => this.broadcastThreadSync(type, data),
+            disposeThread: t => this.deleteThreadCore(t),
+        });
+    }
+
     private deleteThreadCore(id: string, options?: { permanent?: boolean }): boolean {
         // Abort any in-flight generation for this thread BEFORE deleting the row.
         // Otherwise its deferred streaming DB writes (setTimeout-scheduled addMessage)
@@ -16998,11 +17020,16 @@ Write it in the same language as the user's message (or the agent's reply if the
         }
 
         const workspaceId = databaseService.getThreadById(id)?.workspaceId ?? null;
+        // Its herdr handouts go with it (followFromAnyThread) — captured while
+        // the row is here, run only once the deletion really happened: a
+        // failed deletion leaves the conversation and its chats alone.
+        const cascade = this.cascadeHandouts(id, 'delete');
         const success = databaseService.deleteThread(id, { permanent: options?.permanent });
         if (!success) return false;
 
         // Clean up diff stats cache from database
         databaseService.deleteThreadDiffStatsCache(id);
+        cascade?.run();
 
         this.deletedThreadEffects(id, databaseService.isThreadTrashed(id) ? null : workspaceId);
         return true;
@@ -21718,6 +21745,8 @@ Write it in the same language as the user's message (or the agent's reply if the
                         }
                         // A chat Go moved to Recently Deleted keeps its folder until it is purged.
                         const workspaceId = typeof b.workspaceId === 'string' && b.workspaceId && !databaseService.isThreadTrashed(threadId) ? b.workspaceId : null;
+                        // Its herdr handouts go with it (followFromAnyThread); the rows are already gone.
+                        this.cascadeHandouts(threadId, 'delete')?.run();
                         this.deletedThreadEffects(threadId, workspaceId);
                         console.log(`[GoDeleted] thread ${threadId}: Node's cleanup ran (workspace ${workspaceId ?? 'none'})`);
                         return res.json({ ok: true });
@@ -37305,6 +37334,11 @@ ${memoryList}`;
                                         patchMetadata: (id, patch) => databaseService.updateThread(id, { metadata: patch }, { skipUpdatedAt: true }),
                                         cascadeLeadArchive: (parentId, nowIso) =>
                                             applyLeadStatusCascade(parentId, 'inbox', 'archived', this.leadCascadeStore(), { autoArchivedAt: nowIso }),
+                                        cascadeHerdrArchive: parentId => {
+                                            // The sweep never closes a chat in use: open chats stay, whatever follows them.
+                                            this.cascadeHandouts(parentId, 'archive', { onlyClosed: true })?.run();
+                                            return 0; // the sweep only counts the rows it archived itself
+                                        },
                                     };
                                 },
                                 busy: id => this.activeGenerations.has(id),
@@ -42498,7 +42532,10 @@ ${result.logs}
                 if (action === 'archive') {
                     // Archive (delete) threads associated with this workspace
                     for (const thread of threads) {
-                        databaseService.deleteThread(thread.id);
+                        // Their herdr handouts go with them (followFromAnyThread).
+                        const cascade = this.cascadeHandouts(thread.id, 'delete');
+                        const deleted = databaseService.deleteThread(thread.id);
+                        if (deleted) cascade?.run();
 
                         // Clean up diff stats cache
                         databaseService.deleteThreadDiffStatsCache(thread.id);
@@ -45048,6 +45085,8 @@ ${result.logs}
             },
             stopGeneration: threadId => this.stopGeneration(threadId),
             pushPhone: (threadId, title, body) => firePhoneReplyNotification(threadId, title, body),
+            // A followed chat whose conversation was deleted another way stops being watched.
+            unwatchHerdrPane: pane => herdrB88ForGo()?.unwatch(pane),
             costOf: (model, usage) => {
                 if (!isCapabilitiesCacheReady()) {
                     initializeCapabilitiesCache().catch(() => {});

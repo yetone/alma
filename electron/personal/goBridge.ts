@@ -42,6 +42,8 @@ export interface PersonalAgentApi {
     dispatchWhileBusy(threadId: string, text: string, contextFile?: string | null, userMessageId?: string): Promise<BackgroundRun | null>;
     busyDispatchWords(userMessageId: string, text: string, side: { reply: string } | null): string | null | Promise<string | null>;
     herdrStopped(stop: HerdrTaskStop, contextFile?: string | null): Promise<BackgroundRun | null>;
+    /** Node-side cascade (followFromAnyThread): one line about the chats that went along. The TS agent says it itself; the Go agent asks Go to (notifyHerdrCascade op). */
+    notifyHerdrCascade?(threadId: string, verb: 'archived' | 'deleted', count: number, title?: string, leftOpen?: number): void;
     onThreadEvent(type: string, data: ThreadEventData | null | undefined): void;
     onRecoveryAborted?(threadId: string): void;
     onRecoverySettled?(threadId: string): void;
@@ -190,7 +192,10 @@ export class GoPersonalAgent implements PersonalAgentApi {
 
     ownsNotification(threadId: string): boolean {
         const s = this.settings();
-        return !!(s.threadId && s.reportResults && threadId !== s.threadId && this.isBackgroundThread(threadId) && this.mainThreadId());
+        if (!s.reportResults || threadId === s.threadId || !this.isBackgroundThread(threadId)) return false;
+        if (!s.followFromAnyThread) return !!(s.threadId && this.mainThreadId());
+        const parent = (this.host.threadMetadata(threadId)?.personalRun as { parentThreadId?: string | null } | undefined)?.parentThreadId;
+        return !!(parent && parent !== s.threadId && this.host.threadExists(parent)) || !!(s.threadId && this.mainThreadId());
     }
 
     repeatOf(threadId: string, messageId: string): string | null {
@@ -266,6 +271,11 @@ export class GoPersonalAgent implements PersonalAgentApi {
             },
             contextFile: contextFile ?? '',
         });
+    }
+
+    /** The cascade ran in Node (threadDisposal): Go says the one line, where the user reads. */
+    notifyHerdrCascade(threadId: string, verb: 'archived' | 'deleted', count: number, title?: string, leftOpen?: number): void {
+        this.send({ op: 'notifyHerdrCascade', threadId, verb, count, title: title ?? '', leftOpen: leftOpen ?? 0 });
     }
 
     onThreadEvent(type: string, data: ThreadEventData | null | undefined): void {

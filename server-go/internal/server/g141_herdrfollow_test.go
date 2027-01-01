@@ -44,6 +44,10 @@ func (g *g141Rig) waitFor(t *testing.T, want string) string {
 }
 
 func newG141Rig(t *testing.T, started bool) *g141Rig {
+	return newG141RigSettings(t, started, `{"settings":{"threadId":"main"}}`)
+}
+
+func newG141RigSettings(t *testing.T, started bool, settings string) *g141Rig {
 	t.Helper()
 	db := routetest.DB(t, crystalReadsSchema)
 	g := &g141Rig{s: &Server{db: db}, data: t.TempDir()}
@@ -77,7 +81,7 @@ func newG141Rig(t *testing.T, started bool) *g141Rig {
 	g.s.Personal = &personal.Service{Node: h}
 	if started {
 		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, "state.json"), []byte(`{"settings":{"threadId":"main"}}`), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "state.json"), []byte(settings), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		g.s.Personal.Agent = personal.New(dir, h)
@@ -187,6 +191,104 @@ func TestG141HerdrFollowNoAgent(t *testing.T) {
 	}
 }
 
+// followFromAnyThread on: an ordinary conversation follows its own handouts,
+// through the server layer (g141 herdrFollowerOf).
+func TestG141HerdrFollowAnyThread(t *testing.T) {
+	g := newG141RigSettings(t, true, `{"settings":{"threadId":"main","followFromAnyThread":true}}`)
+	var o herdr.RuntimeOptions
+	var hub herdr.RuntimeHubOptions
+	g.s.herdrFollow(&o, &hub)
+	for thread, want := range map[string]string{
+		"main": "main", "chat": "chat", "run-plain": "main", "run-null": "main",
+		"run-own": "main", "run-other": "main", // its parent chain is gone: reports fall back to main
+		"gone": "",
+	} {
+		got, ok := hub.FollowerOf(thread)
+		if got != want || ok != (want != "") {
+			t.Errorf("followerOf(%s) = %q %v, want %q", thread, got, ok, want)
+		}
+	}
+}
+
+// followFromAnyThread flips exactly the ordinary-conversation lane: a
+// dispatch parented by an ordinary thread follows there on, but off world
+// nobody follows it.
+func TestG141HerdrFollowAnyThreadParent(t *testing.T) {
+	mustExec := func(g *g141Rig, query string, args ...any) {
+		t.Helper()
+		if _, err := g.s.DB().Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g := newG141RigSettings(t, true, `{"settings":{"threadId":"main","followFromAnyThread":true}}`)
+	mustExec(g, `INSERT INTO chat_threads (id, title, metadata, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`, "parent-chat", "parent-chat", "{}", crTS, crTS)
+	mustExec(g, `INSERT INTO chat_threads (id, title, metadata, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`, "run-parent", "run-parent", `{"personalRun":{"parentThreadId":"parent-chat"}}`, crTS, crTS)
+	var o herdr.RuntimeOptions
+	var hub herdr.RuntimeHubOptions
+	g.s.herdrFollow(&o, &hub)
+	if f, ok := hub.FollowerOf("run-parent"); !ok || f != "parent-chat" {
+		t.Fatalf("setting on: %q %v", f, ok)
+	}
+
+	g = newG141RigSettings(t, true, `{"settings":{"threadId":"main"}}`)
+	mustExec(g, `INSERT INTO chat_threads (id, title, metadata, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`, "parent-chat", "parent-chat", "{}", crTS, crTS)
+	mustExec(g, `INSERT INTO chat_threads (id, title, metadata, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`, "run-parent", "run-parent", `{"personalRun":{"parentThreadId":"parent-chat"}}`, crTS, crTS)
+	var oOff herdr.RuntimeOptions
+	var hubOff herdr.RuntimeHubOptions
+	g.s.herdrFollow(&oOff, &hubOff)
+	if f, ok := hubOff.FollowerOf("run-parent"); ok || f != "" {
+		t.Fatalf("setting off: %q %v", f, ok)
+	}
+}
+
+// An orphaned follow — the conversation gone, the cascade having missed it —
+// is unwatched, and the main conversation is told; the stop is not handed to
+// the agent.
+func TestG141HerdrFollowOrphan(t *testing.T) {
+	g := newG141RigSettings(t, true, `{"settings":{"threadId":"main","followFromAnyThread":true}}`)
+	w := herdr.NewTaskWatches("", func() float64 { return 1 }, nil)
+	watched, err := jsonx.Parse([]byte(`{"paneId":"w1:p9","threadId":"t-gone","task":"Fix it","workspace":"proj-a","workspaceId":"w9","agent":"claude"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Watch(watched.(*jsonx.Object))
+	g.s.herdrRT = &herdr.Runtime{Watches: w}
+	var o herdr.RuntimeOptions
+	var hub herdr.RuntimeHubOptions
+	g.s.herdrFollow(&o, &hub)
+	if w.Get("w1:p9") == nil {
+		t.Fatal("watch not set up")
+	}
+	stop, _ := jsonx.Parse([]byte(`{"paneId":"w1:p9","threadId":"t-gone","task":"Fix it","workspace":"proj-a","workspaceId":"w9","agent":"claude"}`))
+	o.OnTaskStopped(herdr.TaskStop{Watch: stop.(*jsonx.Object), Status: "done"})
+	op := g.waitFor(t, `"op":"postNotice"`)
+	if !strings.Contains(op, "nobody is following it") || !strings.Contains(op, "proj-a") {
+		t.Fatalf("orphan notice: %s", op)
+	}
+	if w.Get("w1:p9") != nil {
+		t.Fatal("the orphaned watch is still there")
+	}
+	if strings.Contains(g.sent(), `"op":"createThread"`) {
+		t.Fatalf("created a follow-up for an orphan: %s", g.sent())
+	}
+}
+
+// The Node-nil boundary, off world: thread == main still follows (branch for
+// branch the base, which checked main before it needed Node).
+func TestG141HerdrFollowNodeNilMain(t *testing.T) {
+	g := newG141Rig(t, true)
+	g.s.Personal.Node = nil
+	var o herdr.RuntimeOptions
+	var hub herdr.RuntimeHubOptions
+	g.s.herdrFollow(&o, &hub)
+	if f, ok := hub.FollowerOf("main"); !ok || f != "main" {
+		t.Fatalf("main with Node == nil: %q %v", f, ok)
+	}
+	if f, ok := hub.FollowerOf("chat"); ok || f != "" {
+		t.Fatalf("ordinary with Node == nil: %q %v", f, ok)
+	}
+}
+
 // server.ts's hooks, as ported.
 func TestG141HerdrFollowNodeSource(t *testing.T) {
 	src, err := os.ReadFile(filepath.Join("..", "..", "..", "electron", "server.ts"))
@@ -194,7 +296,9 @@ func TestG141HerdrFollowNodeSource(t *testing.T) {
 		t.Skip(err)
 	}
 	for _, want := range []string{
-		"return run && (run.parentThreadId ?? main) === main ? main : null;",
+		"followerFor(threadId, {",
+		"followFromAnyThread: this.personalAgent?.settings().followFromAnyThread ?? false,",
+		"getThread: id => databaseService.getThreadById(id),",
 		"const contextFile = writeConversationFile(\n                    conversationSnapshotDir(),\n                    stop.watch.threadId,\n                    databaseService.getActivePathMessages(stop.watch.threadId)\n                );\n                void agent.herdrStopped(stop, contextFile);",
 		"onFollowedChange: () => this.personalAgent?.notifyChanged(),",
 	} {

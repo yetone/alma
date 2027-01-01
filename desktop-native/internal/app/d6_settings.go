@@ -449,6 +449,10 @@ func (a *App) d6MainGroup(c *ui.Context, p *theme.Palette, st *d6State, ov *api.
 		if sSwitchRow(c.Key("d6-report"), p, T("settings.personal.report", "Report results to the main chat"), "", on, false) {
 			a.d6Save(st, map[string]any{"reportResults": !on})
 		}
+		if sSwitchRow(c.Key("d6-follow"), p, T("settings.personal.followAnyThread", "Let any conversation follow its own herdr tasks"),
+			T("settings.personal.followAnyThreadHint", "When on, a herdr chat reports back to the conversation that handed it out, and archiving or deleting that conversation takes its chats along."), ov.Settings.FollowFromAnyThread, false) {
+			a.d6Save(st, map[string]any{"followFromAnyThread": !ov.Settings.FollowFromAnyThread})
+		}
 	})
 }
 

@@ -71,8 +71,9 @@ func (s *Server) personalAgentNow() *personal.Agent {
 	return s.Personal.Current()
 }
 
-// threadMetadataForFollow reads a thread's metadata object from Personal.Node
-// when available, else directly from SQLite.
+// threadMetadataForFollow reads a thread's metadata directly so follower
+// decisions do not depend on the retired Node op channel; an in-process Node
+// host is still preferred when it can answer faster.
 func (s *Server) threadMetadataForFollow(ctx context.Context, thread string) *jsonx.Object {
 	if s.Personal != nil && s.Personal.Node != nil {
 		if m := s.Personal.Node.ThreadMetadata(ctx, thread); m != nil {
@@ -83,20 +84,32 @@ func (s *Server) threadMetadataForFollow(ctx context.Context, thread string) *js
 	if db == nil {
 		return nil
 	}
-	var raw sql.NullString
-	if err := db.QueryRowContext(ctx, `SELECT "metadata" FROM "chat_threads" WHERE "id" = ?`, thread).Scan(&raw); err != nil || !raw.Valid || raw.String == "" {
+	var title, raw sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT "title", "metadata" FROM "chat_threads" WHERE "id" = ?`, thread).Scan(&title, &raw); err != nil {
 		return nil
 	}
-	v, err := jsonx.Parse([]byte(raw.String))
-	if err != nil {
-		return nil
+	out := jsonx.NewObject()
+	if raw.Valid && raw.String != "" {
+		v, err := jsonx.Parse([]byte(raw.String))
+		if err != nil {
+			return nil
+		}
+		o, _ := jsonx.AsObject(v)
+		if o == nil {
+			return nil
+		}
+		for _, key := range o.Keys() {
+			out.Set(key, o.Val(key))
+		}
 	}
-	o, _ := jsonx.AsObject(v)
-	return o
+	out.Set("title", title.String)
+	return out
 }
 
 // herdrFollowerOf is followerOf: the main conversation and non-default bots
-// (DMs, Bot Rooms, and dispatched runs) follow their herdr tasks.
+// (DMs, Bot Rooms, and dispatched runs) follow their herdr tasks; with
+// followFromAnyThread on, an ordinary conversation also follows the chats it
+// handed out itself.
 func (s *Server) herdrFollowerOf(thread string) (string, bool) {
 	f, _, _, ok := s.herdrFollowerMeta(thread)
 	return f, ok
@@ -112,9 +125,12 @@ func (s *Server) herdrFollowerMeta(thread string) (follower, botID, roomThreadID
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
+	followFromAnyThread := false
 	main := ""
-	if a := s.personalAgentNow(); a != nil {
+	var a *personal.Agent
+	if a = s.personalAgentNow(); a != nil {
 		main = a.MainThreadID(ctx)
+		followFromAnyThread = a.Settings().FollowFromAnyThread
 		if main != "" && thread == main {
 			return main, "", "", true
 		}
@@ -174,7 +190,8 @@ func (s *Server) herdrFollowerMeta(thread string) (follower, botID, roomThreadID
 				if parent == nil {
 					return main, "", "", true
 				}
-				if p, ok := parent.(string); ok && p == main {
+				p, pOK := parent.(string)
+				if pOK && p == main {
 					return main, "", "", true
 				}
 			}
@@ -204,11 +221,56 @@ func (s *Server) herdrFollowerMeta(thread string) (follower, botID, roomThreadID
 		}
 	}
 
+	// 6. Conversation lane: on world an ordinary conversation follows the
+	// chats it handed out itself, including through its dispatch chains.
+	if f, ok := s.herdrPersonalFollower(ctx, main, thread, followFromAnyThread); ok {
+		return f, "", "", true
+	}
+
 	return "", "", "", false
+}
+
+// herdrPersonalFollower applies the conversation-dimension follower rules.
+// It runs only after Bot ownership was ruled out, and only when the setting
+// is on, so off world remains the upstream branches exactly.
+func (s *Server) herdrPersonalFollower(ctx context.Context, main, thread string, followFromAnyThread bool) (string, bool) {
+	if !followFromAnyThread {
+		return "", false
+	}
+	return personal.FollowerFor(ctx, herdrFollowerHost{s: s}, main, thread, true)
+}
+
+// herdrFollowerHost answers follower checks from SQLite rather than from the
+// retired Node op channel.
+type herdrFollowerHost struct{ s *Server }
+
+func (h herdrFollowerHost) ThreadExists(ctx context.Context, id string) bool {
+	return h.s.threadExistsForFollow(ctx, id)
+}
+
+func (h herdrFollowerHost) ThreadMetadata(ctx context.Context, id string) *jsonx.Object {
+	return h.s.threadMetadataForFollow(ctx, id)
+}
+
+// threadExistsForFollow reads the one bit the follower needs directly, so the
+// check does not depend on the retired Node op channel.
+func (s *Server) threadExistsForFollow(ctx context.Context, thread string) bool {
+	db := s.DB()
+	if db == nil || thread == "" {
+		return false
+	}
+	var one int
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM "chat_threads" WHERE "id" = ?)`, thread).Scan(&one); err != nil {
+		return false
+	}
+	return one == 1
 }
 
 // herdrTaskStopped is onTaskStopped: the conversation is written for the
 // agent to read, and the stop is handed to the Personal Agent or owning Bot.
+// An orphan first — the conversation that handed the chat out is gone and
+// the cascade missed it (old data, deleted another way): stop watching, and
+// tell the main conversation; the agent cannot reach the watches.
 func (s *Server) herdrTaskStopped(stop herdr.TaskStop) {
 	if stop.Watch == nil {
 		return
@@ -230,6 +292,17 @@ func (s *Server) herdrTaskStopped(stop herdr.TaskStop) {
 	ctx, cancel := context.WithTimeout(context.Background(), herdrStopTimeout)
 	defer cancel()
 	thread := str("threadId")
+	main := a.MainThreadID(ctx)
+	if botID == "" && roomThreadID == "" && thread != main && a.Settings().FollowFromAnyThread &&
+		(thread == "" || !s.threadExistsForFollow(ctx, thread)) {
+		if rt := s.herdrRT; rt != nil && rt.Watches != nil {
+			rt.Watches.Unwatch(str("paneId"))
+		}
+		a.NotifyHerdrOrphan(ctx, personal.HerdrWatch{
+			ThreadID: thread, PaneID: str("paneId"), WorkspaceID: str("workspaceId"), Workspace: str("workspace"), Task: str("task"),
+		})
+		return
+	}
 	file := s.herdrContextFile(ctx, thread)
 	started, _ := w.Val("startedAt").(float64)
 

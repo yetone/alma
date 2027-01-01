@@ -1,8 +1,8 @@
 package personal
 
 import (
-	"errors"
 	"context"
+	"errors"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -19,33 +19,56 @@ import (
 
 type fakeHost struct {
 	nopHost
-	mu         sync.Mutex
-	threads    map[string]bool
-	generating int // polls left while "generating"
+	mu          sync.Mutex
+	threads     map[string]bool
+	generating  int // polls left while "generating"
 	turns       []string
 	turnEfforts []string
 	metas       []string
-	notices    []string
-	acks       []string
-	cron       []string
-	cronSteps  []*jsonx.Object
-	jobs       string // the answer to listJobs, when set
-	broadcasts int
-	synced     int
-	small      string
-	recent     []TriageCandidate
-	busy       bool
-	nextID     int
-	voices     []string
-	stopped    []string
-	created    []string
-	noticeKeys []string // every PostNotice call's noticeID, retries included
-	postErr    error    // PostNotice fails (no answer from the host)
-	refuse     string   // PostNotice into this thread fails (it is gone)
-	reportOf   string   // ReportRepeatOf's answer
-	reportAsks []string // every ReportRepeatOf call
-	hidden     []string // every HideRepeat call
-	pushes     []string // every PushPhone call
+	notices     []string
+	acks        []string
+	cron        []string
+	cronSteps   []*jsonx.Object
+	jobs        string // the answer to listJobs, when set
+	broadcasts  int
+	synced      int
+	small       string
+	recent      []TriageCandidate
+	busy        bool
+	nextID      int
+	voices      []string
+	stopped     []string
+	created     []string
+	noticeKeys  []string // every PostNotice call's noticeID, retries included
+	postErr     error    // PostNotice fails (no answer from the host)
+	refuse      string   // PostNotice into this thread fails (it is gone)
+	reportOf    string   // ReportRepeatOf's answer
+	reportAsks  []string // every ReportRepeatOf call
+	hidden      []string // every HideRepeat call
+	pushes      []string // every PushPhone call
+	quotes      []string // every ReplyTarget call's threadID
+	recentText  string   // RecentUserText's answer (what language the user speaks)
+	phones      []string // every PushPhone call: thread|title|body
+}
+
+func (h *fakeHost) ReplyTarget(_ context.Context, threadID string, _ *jsonx.Object) any {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.quotes = append(h.quotes, threadID)
+	return obj("threadId", threadID, "messageId", "u1")
+}
+
+func (h *fakeHost) RecentUserText(context.Context, string) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.recentText
+}
+
+func (h *fakeHost) PushPhone(_ context.Context, threadID, title, body string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.pushes = append(h.pushes, threadID)
+	h.phones = append(h.phones, threadID+"|"+title+"|"+body)
 }
 
 func (h *fakeHost) StopGeneration(_ context.Context, threadID string) {
@@ -415,10 +438,4 @@ func (h *fakeHost) HideRepeat(_ context.Context, messageID, ofID string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.hidden = append(h.hidden, messageID+"|"+ofID)
-}
-
-func (h *fakeHost) PushPhone(_ context.Context, threadID, _, _ string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.pushes = append(h.pushes, threadID)
 }

@@ -120,6 +120,8 @@ export interface AutoArchiveStore {
     patchMetadata(id: string, patch: Record<string, unknown>): unknown;
     /** Optional: cascade `archived` to non-generating Lead children after a parent is auto-archived. */
     cascadeLeadArchive?(parentId: string, nowIso: string): unknown[];
+    /** Optional: the conversation's herdr chats go with it when the sweep archives it (followFromAnyThread). */
+    cascadeHerdrArchive?(parentId: string): Promise<number> | number;
 }
 
 /** One pass: archives what has been idle `days` days; returns the archived rows. */
@@ -145,6 +147,7 @@ export function sweepInactiveThreads(
                 opts?.broadcast?.(childRow);
             }
         }
+        if (store.cascadeHerdrArchive) void Promise.resolve(store.cascadeHerdrArchive(row.id)).catch(() => {});
     }
     return done;
 }

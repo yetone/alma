@@ -1177,6 +1177,8 @@
             "overBudget": "明日までバックグラウンド実行を停止しています。",
             "noLimit": "上限なし",
             "report": "結果をメインのチャットに報告",
+            "followAnyThread": "どの会話でも自分が出した herdr タスクをフォロー",
+            "followAnyThreadHint": "オンにすると、結果は作業を渡した会話に返ります。その会話をアーカイブや削除すると、herdr チャットも一緒に処理されます。",
             "routeEmail": "新着メール",
             "autoHandle": "これらのメッセージで作業を始める",
             "autoHandleHint": "オフの場合は記録のみ",

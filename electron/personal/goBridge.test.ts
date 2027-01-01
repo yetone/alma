@@ -72,6 +72,23 @@ describe('GoPersonalAgent', () => {
         expect(a.repeatOf('bg', 'm2')).toBeNull();
     });
 
+    it('ownsNotification follows the run’s source when the setting says so', async () => {
+        // No main conversation at all; a run dispatched from 't-1' reports there.
+        const h = host({
+            threadExists: id => id === 'main' || id === 'bg' || id === 'bg2' || id === 't-1',
+            threadMetadata: id => (id === 'bg' ? { personalRun: { id: 'r1' } } : id === 'bg2' ? { personalRun: { parentThreadId: 't-1' } } : {}),
+        });
+        const go = fakeGo();
+        const a = new GoPersonalAgent(go.post, h, '/s');
+        await a.idle();
+        a.setSnapshot({ ...SNAP, seq: 5, settings: { threadId: null, reportResults: true, followFromAnyThread: true } });
+        expect(a.ownsNotification('bg2')).toBe(true);
+        expect(a.ownsNotification('bg')).toBe(false);
+        // The setting off: the main conversation's report owns the push (nothing here without a main).
+        a.setSnapshot({ ...SNAP, seq: 6, settings: { threadId: 'main', reportResults: true } });
+        expect(a.ownsNotification('bg2')).toBe(true);
+    });
+
     it('sends fire-and-forget ops in call order and throws Go errors with their status', async () => {
         const go = fakeGo({ inbound: { error: 'Too many inbound messages', status: 429 } });
         const a = new GoPersonalAgent(go.post, host(), '/s');

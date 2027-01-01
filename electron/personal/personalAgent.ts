@@ -110,6 +110,8 @@ export interface BackgroundRun {
     steps?: number;
     /** Dispatch only: the source conversation, exported for the run to read (`<snapshots>/<thread>-<run>.md`). */
     contextFile?: string;
+    /** Dispatch only: the conversation that handed the work out; its report goes there (followFromAnyThread). Absent on older runs. */
+    sourceThreadId?: string;
     /** The latest thing it did, and the latest milestone it reported (`alma personal progress`). */
     lastStep?: string;
     milestone?: string;
@@ -163,6 +165,8 @@ interface PendingNotice {
     onPosted?: string; // 'run:<id>' | 'approval:<id>'
     /** The user message this notice answers (results of work they asked for). */
     replyTo?: ChatMessageReplyTo;
+    /** Post into this conversation rather than the main one (a run's source; it must still exist when flushed). */
+    to?: string;
 }
 
 interface State {
@@ -272,6 +276,8 @@ export interface PersonalHost {
     /** Abort the thread's running turn, as the Stop button does. */
     stopGeneration?(threadId: string): void;
     pushPhone(threadId: string, title: string, body: string): void;
+    /** Stop following a herdr chat (the conversation that handed it out is gone; nobody would read what it says). */
+    unwatchHerdrPane?(paneId: string): void;
     costOf(model: string, usage: Record<string, number | undefined>): number;
     /** A quick completion from the tool model, or from `model` when given. */
     smallText(system: string, prompt: string, model?: string): Promise<string | null>;
@@ -610,11 +616,15 @@ export class PersonalAgent implements PersonalAgentApi {
 
     /**
      * Phone pushes for background threads are replaced by the report in the
-     * main conversation (one ping, in the place the user reads).
+     * conversation that reads it — the run's source under followFromAnyThread,
+     * else the main conversation (one ping, in the place the user reads).
      */
     ownsNotification(threadId: string): boolean {
         const s = this.settings();
-        return !!(s.threadId && s.reportResults && threadId !== s.threadId && this.isBackgroundThread(threadId) && this.mainThreadId());
+        if (!s.reportResults || threadId === s.threadId || !this.isBackgroundThread(threadId)) return false;
+        if (!s.followFromAnyThread) return !!(s.threadId && this.mainThreadId());
+        const parent = (this.host?.threadMetadata(threadId)?.personalRun as { parentThreadId?: string | null } | undefined)?.parentThreadId;
+        return !!(parent && parent !== s.threadId && this.host?.threadExists(parent)) || !!(s.threadId && this.mainThreadId());
     }
 
     // ── the gate every tool call passes ────────────────────────────────
@@ -977,6 +987,18 @@ export class PersonalAgent implements PersonalAgentApi {
         };
     }
 
+    /** A conversation's handouts went along with it (archived or deleted): one line, where the user reads. */
+    notifyHerdrCascade(threadId: string, verb: 'archived' | 'deleted', count: number, title?: string, leftOpen?: number): void {
+        if (count <= 0 && !(leftOpen && leftOpen > 0)) return;
+        const name = title?.trim() || this.host?.threadMetadata(threadId)?.title?.trim() || 'a conversation';
+        const zh = this.speaksCJK();
+        const openNote = (n: number) => (zh ? `，另有 ${n} 个仍打开的未动` : `; ${n} still open ${n === 1 ? 'was' : 'were'} left alone`);
+        const said = zh
+            ? `随「${name}」${verb === 'archived' ? '归档' : '删除'}了 ${count} 个 herdr 对话${leftOpen ? openNote(leftOpen) : ''}。`
+            : `${count} herdr chat${count === 1 ? '' : 's'} ${verb} along with “${name}”${leftOpen ? openNote(leftOpen) : ''}.`;
+        this.notifyPhone(said, { type: 'message', status: 'progress', title: 'herdr' }, { title: 'Alma', body: clip(said, 140) });
+    }
+
     // ── dispatch ───────────────────────────────────────────────────────
 
     /**
@@ -1023,18 +1045,37 @@ export class PersonalAgent implements PersonalAgentApi {
      */
     async herdrStopped(stop: HerdrTaskStop, contextFile?: string | null): Promise<BackgroundRun | null> {
         const main = this.mainThreadId();
-        if (!main || stop.watch.threadId !== main) return null;
-        // All of it is Alma's own brief: the thread shows it as a system note.
-        const task = systemReminder(stopBrief(stop), ...(contextFile ? ['', conversationFileNote(contextFile, 'The main conversation so far')] : []));
+        const source = stop.watch.threadId;
         const herdr: HerdrChatRef = { paneId: stop.watch.paneId, ...(stop.watch.workspaceId ? { workspaceId: stop.watch.workspaceId } : {}) };
+        if (source !== main) {
+            // Another conversation's chat is only followed when the setting lets conversations follow their own handouts.
+            if (!this.settings().followFromAnyThread) return null;
+            // The conversation that handed it out is gone (deleted another way, old data): nobody will
+            // read what it says — stop watching, and say so instead of dropping it silently.
+            if (!source || !this.need().threadExists(source)) {
+                this.need().unwatchHerdrPane?.(stop.watch.paneId);
+                const ws = stop.watch.workspace;
+                const said = this.speaksCJK(stop.watch.task)
+                    ? `「${ws}」里派出的 herdr 对话停下了，但它发起的会话已经不在了，没人跟进。`
+                    : `The herdr chat in “${ws}” stopped, but the conversation that handed it out is gone; nobody is following it.`;
+                this.notifyPhone(said, { type: 'message', status: 'progress', title: ws, ...herdrMeta(herdr) }, { title: 'Alma', body: clip(said, 140) });
+                return null;
+            }
+        }
+        if (!main) return null;
+        // All of it is Alma's own brief: the thread shows it as a system note.
+        const task = systemReminder(
+            stopBrief(stop),
+            ...(contextFile ? ['', conversationFileNote(contextFile, source === main ? 'The main conversation so far' : 'The conversation so far')] : [])
+        );
         try {
             // Every stop of one follow is looked at in one thread (Discord: lioders).
-            const prev = this.followUpRun(herdr, stop.watch.startedAt);
+            const prev = this.followUpRun(herdr, source, stop.watch.startedAt);
             if (prev) return this.followUpAgain(prev, task);
             return await this.dispatch({
                 title: clip(`herdr · ${stop.watch.workspace}`, 60),
                 task,
-                sourceThreadId: main,
+                sourceThreadId: source,
                 busy: true,
                 followUp: true,
                 herdr,
@@ -1047,22 +1088,31 @@ export class PersonalAgent implements PersonalAgentApi {
             const said = this.speaksCJK(stop.watch.task)
                 ? `「${ws}」里的 herdr 对话停下了，可能在等你回答，去看一眼？`
                 : `The herdr chat in “${ws}” stopped; it may be waiting on you.`;
-            this.notify(said, { type: 'message', status: 'progress', title: ws, ...herdrMeta(herdr) }, { title: 'Alma', body: clip(said, 140) });
+            this.notifyPhone(said, { type: 'message', status: 'progress', title: ws, ...herdrMeta(herdr) }, { title: 'Alma', body: clip(said, 140) }, source !== main ? source : undefined);
             return null;
         }
     }
 
     /** The run that looked at an earlier stop of this follow (since `since`), while its thread is still there. */
-    private followUpRun(herdr: HerdrChatRef, since: number): BackgroundRun | undefined {
+    private followUpRun(herdr: HerdrChatRef, source: string, since: number): BackgroundRun | undefined {
         const host = this.need();
         const main = this.mainThreadId();
         for (let i = this.state.runs.length - 1; i >= 0; i--) {
             const r = this.state.runs[i];
             if (r.herdr?.paneId !== herdr.paneId || (r.herdr.workspaceId ?? '') !== (herdr.workspaceId ?? '')) continue;
+            // One conversation's follow-up thread per chat: another conversation's follow of the same chat is not this one's.
+            if ((r.sourceThreadId ?? this.runSourceOf(r)) !== source) continue;
             if (!r.threadId || r.threadId === main || !host.threadExists(r.threadId)) return undefined;
             return Date.parse(r.startedAt) >= since ? r : undefined;
         }
         return undefined;
+    }
+
+    /** The conversation a run without a recorded source came from (thread metadata; main when nothing says otherwise). */
+    private runSourceOf(r: BackgroundRun): string | null {
+        if (!r.threadId) return null;
+        const parent = (this.host?.threadMetadata(r.threadId)?.personalRun as { parentThreadId?: string | null } | undefined)?.parentThreadId;
+        return parent ?? this.mainThreadId();
     }
 
     /** The next stop of a followed chat, looked at in the thread that looked at the last one. */
@@ -1126,15 +1176,18 @@ export class PersonalAgent implements PersonalAgentApi {
         // answers no message of theirs; a dispatch from another thread has
         // nothing in the main conversation to point at.
         const main = this.mainThreadId();
+        const fromMain = (input.sourceThreadId ?? main) === main;
         const replyTo =
             input.replyTo ??
-            (!input.followUp && main && (input.sourceThreadId ?? main) === main
-                ? this.replyTarget(main, { before: input.sourceMessageId, always: true })
+            (!input.followUp && main && (fromMain || (s.followFromAnyThread && input.sourceThreadId && host.threadExists(input.sourceThreadId)))
+                ? this.replyTarget(fromMain ? main : input.sourceThreadId!, { before: input.sourceMessageId, always: true })
                 : null);
+        const sourceThreadId = input.sourceThreadId ?? s.threadId;
         const run = this.newRun({
             kind: 'dispatch',
             title,
             source: 'dispatch',
+            ...(sourceThreadId ? { sourceThreadId } : {}),
             ...(replyTo ? { replyTo } : {}),
             ...(input.herdr ? { herdr: input.herdr } : {}),
         });
@@ -1147,6 +1200,7 @@ export class PersonalAgent implements PersonalAgentApi {
                 kind: 'dispatch',
                 parentThreadId: input.sourceThreadId ?? s.threadId ?? null,
                 ...(input.followUp && input.herdr ? { herdrFollowUp: true } : {}),
+                ...(input.herdr ? { herdrPaneId: input.herdr.paneId } : {}),
             },
             ...(input.projectId ? { projectId: input.projectId } : {}),
             ...(reasoningEffort ? { reasoningEffort } : {}),
@@ -1156,7 +1210,6 @@ export class PersonalAgent implements PersonalAgentApi {
         // from (other jobs, other topics) is a file the run greps when the
         // task refers back to something — not text poured into its prompt.
         // Busy and follow-up dispatches bring their own file in the task.
-        const sourceThreadId = input.sourceThreadId ?? s.threadId;
         if (!input.busy && !input.followUp && sourceThreadId && host.conversationFile) {
             try {
                 run.contextFile = host.conversationFile(sourceThreadId, `${sourceThreadId}-${run.id}`) ?? undefined;
@@ -1840,7 +1893,7 @@ export class PersonalAgent implements PersonalAgentApi {
             skipReport('report_results_off', true);
             return;
         }
-        if (!this.mainThreadId()) {
+        if (!this.reportTarget(run)) {
             skipReport('no_main_thread', true);
             return;
         }
@@ -1877,8 +1930,17 @@ export class PersonalAgent implements PersonalAgentApi {
             },
             { title: 'Alma', body: clip(said, 140) },
             `run:${run.id}`,
-            run.replyTo
+            run.replyTo,
+            this.reportTarget(run) !== this.mainThreadId() ? this.reportTarget(run)! : undefined
         );
+    }
+
+    /** Where a run's report goes: the conversation that handed the work out (followFromAnyThread), else the main one. */
+    private reportTarget(run: BackgroundRun): string | null {
+        const main = this.mainThreadId();
+        if (!this.settings().followFromAnyThread) return main;
+        const source = run.sourceThreadId ?? this.runSourceOf(run);
+        return source && source !== main && this.host?.threadExists(source) ? source : main;
     }
 
     /**
@@ -1919,13 +1981,14 @@ export class PersonalAgent implements PersonalAgentApi {
         this.notify(said, { type: 'report', status: 'skipped', title: 'Budget' }, { title: 'Alma', body: clip(said, 140) });
     }
 
-    /** Post into the main conversation now, or as soon as its current turn ends. */
-    private notify(text: string, meta: PersonalNoticeMeta, push?: { title: string; body: string }, onPosted?: string, replyTo?: ChatMessageReplyTo): void {
+    /** Post into the main conversation now, or as soon as its current turn ends (`to`: another conversation that should read it). */
+    private notify(text: string, meta: PersonalNoticeMeta, push?: { title: string; body: string }, onPosted?: string, replyTo?: ChatMessageReplyTo, to?: string): void {
         const main = this.mainThreadId();
-        if (!main) return;
+        const dest = to && to !== main && this.host?.threadExists(to) ? to : main;
+        if (!dest) return;
         // A quote of another conversation's message would point at nothing here.
-        const quote = replyTo && replyTo.threadId === main ? replyTo : undefined;
-        this.state.queue.push({ text, meta, push, onPosted, ...(quote ? { replyTo: quote } : {}) });
+        const quote = replyTo && replyTo.threadId === dest ? replyTo : undefined;
+        this.state.queue.push({ text, meta, push, onPosted, ...(quote ? { replyTo: quote } : {}), ...(dest !== main ? { to: dest } : {}) });
         this.save();
         this.flush();
         if (this.state.queue.length > 0) {
@@ -1933,13 +1996,30 @@ export class PersonalAgent implements PersonalAgentApi {
         }
     }
 
+    /**
+     * Say it where the conversation that should hear it reads (`to`, else the
+     * main conversation). When nowhere can post it — the source conversation
+     * was deleted and there is no main one — the phone still hears it.
+     */
+    private notifyPhone(text: string, meta: PersonalNoticeMeta, push: { title: string; body: string }, to?: string): void {
+        const main = this.mainThreadId();
+        const dest = to && to !== main && this.host?.threadExists(to) ? to : main;
+        if (!dest) {
+            this.host?.pushPhone(to ?? '', push.title, push.body);
+            return;
+        }
+        this.notify(text, meta, push, undefined, undefined, dest !== main ? dest : undefined);
+    }
+
     private flush(): void {
         const host = this.host;
-        const main = this.mainThreadId();
-        if (!host || !main) return;
+        if (!host) return;
         while (this.state.queue.length) {
             const n = this.state.queue[0];
-            const id = host.postNotice(main, n.text, n.meta, n.replyTo && n.replyTo.threadId === main ? n.replyTo : undefined);
+            const main = this.mainThreadId();
+            const dest = n.to && n.to !== main && host.threadExists(n.to) ? n.to : main;
+            if (!dest) return; // nowhere it can go yet: retry later
+            const id = host.postNotice(dest, n.text, n.meta, n.replyTo && n.replyTo.threadId === dest ? n.replyTo : undefined);
             if (!id) break;
             this.state.queue.shift();
             if (n.onPosted?.startsWith('run:')) {
@@ -1953,7 +2033,7 @@ export class PersonalAgent implements PersonalAgentApi {
                 const a = this.state.approvals.find(x => x.id === n.onPosted!.slice(9));
                 if (a) a.messageId = id;
             }
-            if (n.push) host.pushPhone(main, n.push.title, n.push.body);
+            if (n.push) host.pushPhone(dest, n.push.title, n.push.body);
         }
         this.save();
         if (this.state.queue.length) this.scheduleFlush();

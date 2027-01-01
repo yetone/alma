@@ -1078,6 +1078,8 @@
             "overBudget": "Background runs are paused until tomorrow.",
             "noLimit": "No limit",
             "report": "Report results to the main chat",
+            "followAnyThread": "Let any conversation follow its own herdr tasks",
+            "followAnyThreadHint": "When on, a herdr chat reports back to the conversation that handed it out, and archiving or deleting that conversation takes its chats along.",
             "routeEmail": "New email",
             "autoHandle": "Let these messages start work",
             "autoHandleHint": "When off, they are only noted",

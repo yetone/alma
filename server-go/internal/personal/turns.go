@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	"log"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -724,8 +725,30 @@ func (a *Agent) finishRunLocked(ctx context.Context, run *jsonx.Object, status s
 		skipReport("report_results_off", true)
 		return
 	}
+	// The conversation that handed the work out reads the report when the
+	// setting says so; reportThreadId runs (a bot ask) keep theirs. A run
+	// with a live source reports even with no main conversation.
 	reportTo := sv(run, "reportThreadId")
-	if reportTo == "" && a.mainThreadIDLocked(ctx) == "" {
+	if reportTo == "" && a.settingsLocked().FollowFromAnyThread {
+		src := sv(run, "sourceThreadId")
+		if src == "" && a.host != nil {
+			if tm := a.host.ThreadMetadata(ctx, sv(run, "threadId")); tm != nil {
+				if ro, _ := jsonx.AsObject(tm.Val("personalRun")); ro != nil {
+					if p, ok := ro.Val("parentThreadId").(string); ok {
+						src = p
+					}
+				}
+			}
+		}
+		main := a.mainThreadIDLocked(ctx)
+		if src != "" && src != main && a.host.ThreadExists(ctx, src) {
+			reportTo = src
+		}
+	}
+	if reportTo == "" {
+		reportTo = a.mainThreadIDLocked(ctx)
+	}
+	if reportTo == "" {
 		skipReport("no_main_thread", true)
 		return
 	}
@@ -764,7 +787,9 @@ func (a *Agent) finishRunLocked(ctx context.Context, run *jsonx.Object, status s
 		pushTitle = "Alma"
 	}
 	// A bot ask or bot herdr follow-up reports back to its own conversation
-	// (reportThreadId), not into the main conversation (Discord: jujuxia).
+	// (reportThreadId), not into the main conversation (Discord: jujuxia);
+	// dispatched work reports to the conversation that handed it out
+	// (followFromAnyThread), else the main conversation.
 	a.notifyToLocked(ctx, reportTo, said, meta, obj("title", pushTitle, "body", Clip(said, 140)), "run:"+jsonx.ToString(rid), run.Val("replyTo"))
 }
 
@@ -978,6 +1003,11 @@ func (a *Agent) dispatchLocked(ctx context.Context, in DispatchInput) (*jsonx.Ob
 		}
 		if src == main {
 			replyTo = a.replyTargetLocked(ctx, main, obj("before?", in.SourceMessageID, "always", true))
+		} else if s.FollowFromAnyThread && a.host != nil && a.host.ThreadExists(ctx, src) {
+			// An ordinary conversation's dispatch quotes that conversation
+			// when it may follow its own handouts (followFromAnyThread);
+			// its progress cards and report point back at what was asked.
+			replyTo = a.replyTargetLocked(ctx, src, obj("before?", in.SourceMessageID, "always", true))
 		}
 	}
 	source0 := "dispatch"
@@ -1018,6 +1048,12 @@ func (a *Agent) dispatchLocked(ctx context.Context, in DispatchInput) (*jsonx.Ob
 	pr.Set("runId", runID)
 	pr.Set("kind", "dispatch")
 	pr.Set("parentThreadId", parent)
+	if in.FollowUp && in.Herdr != nil {
+		pr.Set("herdrFollowUp", true)
+	}
+	if in.Herdr != nil {
+		pr.Set("herdrPaneId", sv(in.Herdr, "paneId"))
+	}
 	if in.BotID != "" {
 		pr.Set("botId", in.BotID)
 	}
@@ -1035,6 +1071,9 @@ func (a *Agent) dispatchLocked(ctx context.Context, in DispatchInput) (*jsonx.Ob
 	source := in.SourceThreadID
 	if source == "" {
 		source = s.ThreadID
+	}
+	if source != "" {
+		run.Set("sourceThreadId", source)
 	}
 	if !in.Busy && !in.FollowUp && source != "" {
 		if f := host.ConversationFile(ctx, source, source+"-"+runID); f != "" {
@@ -1348,7 +1387,16 @@ func (a *Agent) HerdrStopped(ctx context.Context, brief string, w HerdrWatch, co
 		}
 		targetThread = w.ThreadID
 	} else {
-		if main == "" || w.ThreadID != main {
+		source := w.ThreadID
+		if a.settingsLocked().FollowFromAnyThread && source != main {
+			// Another conversation's chat is only followed when the setting
+			// lets conversations follow their own handouts; the server (g141)
+			// unwatches and tells someone when the conversation is gone.
+			if source == "" || a.host == nil || !a.host.ThreadExists(ctx, source) {
+				return nil
+			}
+			targetThread = source
+		} else if main == "" || w.ThreadID != main {
 			return nil
 		}
 	}
@@ -1359,6 +1407,8 @@ func (a *Agent) HerdrStopped(ctx context.Context, brief string, w HerdrWatch, co
 			what = "The Bot Room conversation so far"
 		} else if w.BotID != "" {
 			what = "The conversation so far"
+		} else if targetThread != main {
+			what = "The conversation so far"
 		}
 		lines = append(lines, "", ConversationFileNote(contextFile, what))
 	}
@@ -1368,7 +1418,7 @@ func (a *Agent) HerdrStopped(ctx context.Context, brief string, w HerdrWatch, co
 	var run *jsonx.Object
 	var err error
 	// Every stop of one follow is looked at in one thread (Discord: lioders).
-	if prev := a.followUpRunLocked(ctx, w, targetThread); prev != nil {
+	if prev := a.followUpRunLocked(ctx, w, targetThread, main); prev != nil {
 		run, err = a.followUpAgainLocked(ctx, prev, task)
 	} else {
 		reportTo := ""
@@ -1410,9 +1460,78 @@ func (a *Agent) HerdrStopped(ctx context.Context, brief string, w HerdrWatch, co
 	return nil
 }
 
+// NotifyHerdrOrphan tells the main conversation a followed chat stopped whose
+// conversation is gone (deleted another way, old data): the server stops
+// watching it — the agent cannot reach the watches.
+func (a *Agent) NotifyHerdrOrphan(ctx context.Context, w HerdrWatch) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	said := "The herdr chat in “" + w.Workspace + "” stopped, but the conversation that handed it out is gone; nobody is following it."
+	if a.speaksCJKLocked(ctx, w.Task) {
+		said = "「" + w.Workspace + "」里派出的 herdr 对话停下了，但它发起的会话已经不在了，没人跟进。"
+	}
+	herdr := obj("paneId", w.PaneID, "workspaceId?", w.WorkspaceID)
+	a.notifyLocked(ctx, said, herdrMeta(obj("type", "message", "status", "progress", "title", w.Workspace), herdr), obj("title", "Alma", "body", Clip(said, 140)), "", nil)
+}
+
+// NotifyHerdrCascade is notifyHerdrCascade (Node's threadDisposal runs the
+// cascade; this only says it): a conversation's handouts went along with it
+// (archived or deleted), one line, where the user reads.
+func (a *Agent) NotifyHerdrCascade(ctx context.Context, threadID, verb, title string, count, leftOpen int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if count <= 0 && leftOpen <= 0 {
+		return
+	}
+	name := strings.TrimSpace(title)
+	if name == "" && a.host != nil {
+		if tm := a.host.ThreadMetadata(ctx, threadID); tm != nil {
+			name = strings.TrimSpace(sv(tm, "title"))
+		}
+	}
+	if name == "" {
+		name = "a conversation"
+	}
+	zh := a.speaksCJKLocked(ctx, "")
+	open := ""
+	if leftOpen > 0 {
+		if zh {
+			open = "，另有 " + strconv.Itoa(leftOpen) + " 个仍打开的未动"
+		} else if leftOpen == 1 {
+			open = "; 1 still open was left alone"
+		} else {
+			open = "; " + strconv.Itoa(leftOpen) + " still open were left alone"
+		}
+	}
+	var said string
+	if zh {
+		gone := "删除"
+		if verb == "archived" {
+			gone = "归档"
+		}
+		said = "随「" + name + "」" + gone + "了 " + strconv.Itoa(count) + " 个 herdr 对话" + open + "。"
+	} else {
+		chats := "chats"
+		if count == 1 {
+			chats = "chat"
+		}
+		said = strconv.Itoa(count) + " herdr " + chats + " " + verb + " along with “" + name + "”" + open + "."
+	}
+	// notifyPhone's no-destination branch: with no main conversation the
+	// notice has nowhere to land, so only the phone hears it — never drop
+	// it (the line still names the conversation and both counts).
+	if a.mainThreadIDLocked(ctx) == "" {
+		if a.host != nil {
+			a.host.PushPhone(ctx, "", "Alma", Clip(said, 140))
+		}
+		return
+	}
+	a.notifyLocked(ctx, said, obj("type", "message", "status", "progress", "title", "herdr"), obj("title", "Alma", "body", Clip(said, 140)), "", nil)
+}
+
 // followUpRunLocked is the run that looked at an earlier stop of this follow
 // (begun since it started), while its thread is still there.
-func (a *Agent) followUpRunLocked(ctx context.Context, w HerdrWatch, targetThread string) *jsonx.Object {
+func (a *Agent) followUpRunLocked(ctx context.Context, w HerdrWatch, targetThread, main string) *jsonx.Object {
 	if a.host == nil {
 		return nil
 	}
@@ -1426,6 +1545,24 @@ func (a *Agent) followUpRunLocked(ctx context.Context, w HerdrWatch, targetThrea
 			continue
 		}
 		thread := sv(r, "threadId")
+		// One conversation's follow-up thread per chat: another conversation's
+		// follow of the same chat is not this one's.
+		src := sv(r, "sourceThreadId")
+		if src == "" && thread != "" {
+			if tm := a.host.ThreadMetadata(ctx, thread); tm != nil {
+				if ro, _ := jsonx.AsObject(tm.Val("personalRun")); ro != nil {
+					if p, ok := ro.Val("parentThreadId").(string); ok {
+						src = p
+					}
+				}
+			}
+		}
+		if src == "" {
+			src = main
+		}
+		if src != targetThread {
+			continue
+		}
 		if thread == "" || thread == targetThread || !a.host.ThreadExists(ctx, thread) {
 			return nil
 		}

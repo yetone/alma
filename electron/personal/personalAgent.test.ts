@@ -294,6 +294,7 @@ function makeHost(over: Partial<PersonalHost> = {}) {
     const posted: Posted[] = [];
     const turns: { threadId: string; text: string; source: string; metadata?: Record<string, unknown> }[] = [];
     const pushes: string[] = [];
+    const unwatched: string[] = [];
     let generating = new Set<string>();
     let n = 0;
     const host: PersonalHost = {
@@ -322,6 +323,9 @@ function makeHost(over: Partial<PersonalHost> = {}) {
         },
         messageText: () => 'Booked nothing; found 3 options.\n\nDetails…',
         pushPhone: (_t, title) => pushes.push(title),
+        unwatchHerdrPane: pane => {
+            unwatched.push(pane);
+        },
         costOf: () => 0.5,
         smallText: async () => null,
         recentThreads: () => [],
@@ -334,6 +338,7 @@ function makeHost(over: Partial<PersonalHost> = {}) {
         posted,
         turns,
         pushes,
+        unwatched,
         setGenerating: (ids: string[]) => (generating = new Set(ids)),
     };
 }
@@ -561,6 +566,154 @@ describe('PersonalAgent', () => {
         expect(await agent.herdrStopped({ watch, status: 'done', lastReply: 'x', question: null, prompt: null })).toBeNull();
         expect(posted.at(-1)?.meta).toMatchObject({ type: 'message', herdrPaneId: 'w1:p2', herdrWorkspaceId: 'w1' });
         expect(posted.at(-1)?.meta.runId).toBeUndefined();
+    });
+
+    it('a conversation that handed a chat out follows it itself when the setting says so', async () => {
+        const { agent, threads, turns } = setup();
+        agent.updateSettings({ followFromAnyThread: true });
+        threads.set('t-1', { title: 'Project A' });
+        const watch = { paneId: 'w9:p1', threadId: 't-1', task: 'Fix the login timeout', workspace: 'proj-a', agent: 'claude', stops: 1, startedAt: 0 };
+        const run = await agent.herdrStopped({ watch, status: 'done', lastReply: 'Done.', question: null, prompt: null });
+        expect(run).not.toBeNull();
+        expect(run!.threadId).not.toBe('main');
+        // The run and its thread belong to the conversation that handed the chat out, not to main.
+        expect(agent.getRun(run!.id)?.sourceThreadId).toBe('t-1');
+        expect(threads.get(run!.threadId!)).toMatchObject({ personalRun: { kind: 'dispatch', parentThreadId: 't-1', herdrFollowUp: true, herdrPaneId: 'w9:p1' } });
+        expect(turns.at(-1)?.threadId).toBe(run!.threadId);
+    });
+
+    it('the setting off, chats handed out by another conversation are still not this agent’s to follow', async () => {
+        const { agent, threads, turns } = setup();
+        threads.set('t-1', { title: 'Project A' });
+        const watch = { paneId: 'w9:p1', threadId: 't-1', task: 'Fix it', workspace: 'proj-a', agent: 'claude', stops: 1, startedAt: 0 };
+        expect(await agent.herdrStopped({ watch, status: 'done', lastReply: 'x', question: null, prompt: null })).toBeNull();
+        expect(turns).toHaveLength(0);
+    });
+
+    it('looks at every stop of one follow-up in one thread, per conversation', async () => {
+        const { agent, threads } = setup({ messageText: () => '(no output)' });
+        agent.updateSettings({ followFromAnyThread: true });
+        threads.set('t-1', { title: 'Project A' });
+        const watch = { paneId: 'w9:p1', threadId: 't-1', task: 'Fix it', workspace: 'proj-a', workspaceId: 'w9', agent: 'claude', stops: 1, startedAt: Date.now() - 1_000 };
+        const stop = { watch, status: 'done', lastReply: 'Committed on a branch.', question: null, prompt: null };
+        const first = await agent.herdrStopped(stop);
+        const second = await agent.herdrStopped({ ...stop, watch: { ...watch, stops: 2 }, lastReply: 'Merged.' });
+        expect(second?.id).toBe(first!.id);
+        expect(second?.threadId).toBe(first!.threadId);
+        // The same chat handed out by the main conversation is a follow of its own.
+        const fromMain = await agent.herdrStopped({ ...stop, watch: { ...watch, threadId: 'main' } });
+        expect(fromMain).not.toBeNull();
+        expect(fromMain?.threadId).not.toBe(first!.threadId);
+    });
+
+    it('a chat whose conversation is gone stops being followed, and says so', async () => {
+        const { agent, posted, unwatched } = setup();
+        agent.updateSettings({ followFromAnyThread: true });
+        const watch = { paneId: 'w9:p9', threadId: 'gone', task: 'Fix it', workspace: 'proj-a', agent: 'claude', stops: 1, startedAt: 0 };
+        expect(await agent.herdrStopped({ watch, status: 'done', lastReply: 'Done.', question: null, prompt: null })).toBeNull();
+        expect(unwatched).toEqual(['w9:p9']);
+        // With a main conversation it is told there; with none, only the phone hears it.
+        expect(posted.at(-1)?.text).toContain('proj-a');
+        const h = makeHost();
+        h.threads.delete('main');
+        const lone = new PersonalAgent(dir);
+        lone.attach(h.host);
+        lone.updateSettings({ followFromAnyThread: true });
+        expect(await lone.herdrStopped({ watch, status: 'done', lastReply: 'Done.', question: null, prompt: null })).toBeNull();
+        expect(h.posted).toHaveLength(0);
+        expect(h.pushes).toHaveLength(1);
+    });
+
+    it('when a follow-up for another conversation cannot start, it says so there', async () => {
+        const { agent, threads, posted } = setup({
+            createThread: () => {
+                throw new Error('db gone');
+            },
+        });
+        agent.updateSettings({ followFromAnyThread: true });
+        threads.set('t-1', { title: 'Project A' });
+        const watch = { paneId: 'w9:p2', threadId: 't-1', task: 'Fix it', workspace: 'proj-a', agent: 'claude', stops: 1, startedAt: 0 };
+        expect(await agent.herdrStopped({ watch, status: 'done', lastReply: 'x', question: null, prompt: null })).toBeNull();
+        expect(posted.at(-1)?.threadId).toBe('t-1');
+        expect(posted.at(-1)?.text).toContain('proj-a');
+    });
+
+    it('a run dispatched from another conversation reports back there', async () => {
+        const { agent, threads, posted } = setup();
+        agent.updateSettings({ followFromAnyThread: true });
+        threads.set('t-1', { title: 'Project A' });
+        const run = await agent.dispatch({ title: 'Flights', task: 'Find flights', sourceThreadId: 't-1' });
+        agent.onThreadEvent('generation_completed', { threadId: run.threadId!, source: 'dispatch', assistantMessageId: 'a1' });
+        expect(agent.getRun(run.id)?.reportStatus).toBe('delivered');
+        expect(posted.at(-1)?.threadId).toBe('t-1');
+    });
+
+    it('the setting off, work dispatched from another conversation still reports to main', async () => {
+        const { agent, threads, posted } = setup();
+        threads.set('t-1', { title: 'Project A' });
+        const run = await agent.dispatch({ title: 'Flights', task: 'Find flights', sourceThreadId: 't-1' });
+        agent.onThreadEvent('generation_completed', { threadId: run.threadId!, source: 'dispatch', assistantMessageId: 'a1' });
+        expect(posted.at(-1)?.threadId).toBe('main');
+    });
+
+    it('no main conversation, but a source: the report still goes out', async () => {
+        const h = makeHost();
+        h.threads.delete('main');
+        h.threads.set('t-1', { title: 'Project A' });
+        const lone = new PersonalAgent(dir);
+        lone.attach(h.host);
+        lone.updateSettings({ followFromAnyThread: true });
+        const run = await lone.dispatch({ title: 'Flights', task: 'Find flights', sourceThreadId: 't-1' });
+        lone.onThreadEvent('generation_completed', { threadId: run.threadId!, source: 'dispatch', assistantMessageId: 'a1' });
+        expect(lone.getRun(run.id)?.reportStatus).toBe('delivered');
+        expect(h.posted.at(-1)?.threadId).toBe('t-1');
+    });
+
+    it('a dispatch from another conversation quotes it (the progress card), the setting on', async () => {
+        const replyTarget = (threadId: string) => ({ threadId, messageId: `u-${threadId}`, role: 'user' as const, excerpt: 'Do it' });
+        const { agent, threads } = setup({ replyTarget: (threadId: string) => replyTarget(threadId) });
+        agent.updateSettings({ followFromAnyThread: true });
+        threads.set('t-1', { title: 'Project A' });
+        const run = await agent.dispatch({ task: 'Do it', sourceThreadId: 't-1' });
+        expect(run.replyTo).toEqual({ threadId: 't-1', messageId: 'u-t-1', role: 'user', excerpt: 'Do it' });
+        // Off: there is nothing of this dispatch in another conversation to point at.
+        const { agent: off } = setup({ replyTarget: (threadId: string) => replyTarget(threadId) });
+        const plain = await off.dispatch({ task: 'Do it', sourceThreadId: 't-1' });
+        expect(plain.replyTo).toBeUndefined();
+    });
+
+    it('a background thread whose run reports to its source pushes nowhere twice', async () => {
+        const h = makeHost();
+        h.threads.delete('main');
+        h.threads.set('t-1', { title: 'Project A' });
+        const lone = new PersonalAgent(dir);
+        lone.attach(h.host);
+        lone.updateSettings({ followFromAnyThread: true });
+        const run = await lone.dispatch({ task: 'Do it', sourceThreadId: 't-1' });
+        expect(lone.ownsNotification(run.threadId!)).toBe(true);
+        // Nobody reports it any more (source gone, no main): the thread's own push may fire.
+        h.threads.delete('t-1');
+        expect(lone.ownsNotification(run.threadId!)).toBe(false);
+    });
+
+    it('says how many chats went along when a conversation is archived or deleted', async () => {
+        const { agent, posted, pushes } = setup();
+        agent.notifyHerdrCascade('main', 'archived', 2, 'Alma', 1);
+        expect(posted.at(-1)?.threadId).toBe('main');
+        expect(posted.at(-1)?.text).toContain('2');
+        expect(posted.at(-1)?.text).toMatch(/1\b.*open|仍打开|open.*1/);
+        agent.notifyHerdrCascade('main', 'deleted', 0, 'Alma');
+        expect(posted).toHaveLength(1); // nothing went along: nothing said
+        // With no main conversation, only the phone hears it.
+        const h = makeHost();
+        h.threads.delete('main');
+        const lone = new PersonalAgent(dir);
+        lone.attach(h.host);
+        lone.notifyHerdrCascade('t-9', 'deleted', 1, 'Project A');
+        expect(h.posted).toHaveLength(0);
+        expect(h.pushes).toHaveLength(1);
+        // The one that posted to main pinged the phone once, as its reports do.
+        expect(pushes).toHaveLength(1);
     });
 
     it('reports a dispatched job back to the main conversation', async () => {

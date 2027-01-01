@@ -5472,6 +5472,28 @@ export function herdrB88ForGo() {
 export type HerdrB88Ops = NonNullable<ReturnType<typeof herdrB88ForGo>>;
 
 /**
+ * The herdr state a conversation's archive or delete needs to take its
+ * handouts along (server.ts cascade): the watches, one chat's liveness, and
+ * the archive/delete a person's own menu uses (deletePane without the
+ * session record keeps the agent's own session, so the chat can be
+ * reopened). Null before the herdr routes are registered.
+ */
+export function herdrThreadOps() {
+    const svc = service;
+    if (!svc) return null;
+    return {
+        watches: () => svc.watches.all(),
+        unwatch: (pane: string) => svc.watches.unwatch(pane),
+        chatOpen: (pane: string) => {
+            const snap = svc.hub.currentSnapshot() as { panes?: { pane_id: string }[] } | null;
+            return !!(snap?.panes ?? []).some(p => p.pane_id === pane);
+        },
+        archiveChat: (pane: string) => svc.archivePane(pane),
+        deleteChat: (pane: string) => svc.deletePane(pane, false),
+    };
+}
+
+/**
  * Hands a task to a herdr chat (POST /api/herdr/task, and the boards'
  * cards): continues free chat `pane`, or opens a new one in `workspace` /
  * `cwd`. A task from a conversation the personal agent follows is followed

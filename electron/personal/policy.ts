@@ -40,6 +40,8 @@ export interface PersonalSettings {
     reportResults: boolean;
     /** Alma may text first a few times a day when something is worth saying. */
     proactive: boolean;
+    /** Any conversation follows the herdr chats it hands out itself, not just the main conversation's. */
+    followFromAnyThread: boolean;
     permissions: Record<ActionCategory, PermissionMode>;
     /** USD per local day for all background runs together; null = no cap. */
     dailyBudgetUsd: number | null;
@@ -73,6 +75,7 @@ export const DEFAULT_PERSONAL_SETTINGS: PersonalSettings = {
     threadId: null,
     reportResults: true,
     proactive: true,
+    followFromAnyThread: false,
     permissions: { web: 'allow', browser: 'allow', files: 'allow', send: 'ask', spend: 'ask' },
     dailyBudgetUsd: 5,
     routing: { email: true, telegram: true, notifications: false, mutedApps: [], ignoreFrom: [], onlyFrom: [], mutedChats: [], autoHandle: true },
@@ -89,6 +92,7 @@ export function normalizePersonalSettings(raw: unknown): PersonalSettings {
         threadId?: unknown;
         reportResults?: unknown;
         proactive?: unknown;
+        followFromAnyThread?: unknown;
         routing?: { email?: unknown; telegram?: unknown; notifications?: unknown; mutedApps?: unknown; ignoreFrom?: unknown; onlyFrom?: unknown; mutedChats?: unknown; autoHandle?: unknown };
         ackReaction?: unknown;
     };
@@ -105,6 +109,7 @@ export function normalizePersonalSettings(raw: unknown): PersonalSettings {
         threadId: typeof r.threadId === 'string' && r.threadId ? r.threadId : null,
         reportResults: typeof r.reportResults === 'boolean' ? r.reportResults : d.reportResults,
         proactive: typeof r.proactive === 'boolean' ? r.proactive : d.proactive,
+        followFromAnyThread: typeof r.followFromAnyThread === 'boolean' ? r.followFromAnyThread : d.followFromAnyThread,
         permissions,
         dailyBudgetUsd: budget,
         routing: {

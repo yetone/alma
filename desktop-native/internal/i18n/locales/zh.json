@@ -1076,6 +1076,8 @@
             "overBudget": "后台运行已暂停，明天恢复。",
             "noLimit": "不限",
             "report": "把结果汇报到主对话",
+            "followAnyThread": "允许任何会话跟进自己派出的 herdr 任务",
+            "followAnyThreadHint": "开启后，herdr 任务的结果回到派出它的会话；归档或删除该会话时，它的 herdr 对话一并级联处理。",
             "routeEmail": "新邮件",
             "autoHandle": "允许这些消息直接开工",
             "autoHandleHint": "关闭时只记录",

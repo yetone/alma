@@ -96,6 +96,15 @@ describe('alma herdr new says when it is not following', () => {
         const { stdout } = await run(process.execPath, [bin, 'herdr', 'new', '--cwd', '/tmp/alma', 'fix it'], { env: env({ ALMA_THREAD_ID: 'main' }) });
         expect(stdout).not.toContain('Not following');
     });
+
+    it('an ordinary conversation whose server follows it hears nothing about following', async () => {
+        // The gate itself (which threads follow under followFromAnyThread) is
+        // follower.test.ts's; here the CLI contract for a followed ordinary thread.
+        reply = taskReply({ followed: true });
+        const { stdout } = await run(process.execPath, [bin, 'herdr', 'new', '--cwd', '/tmp/alma', 'fix it'], { env: env({ ALMA_THREAD_ID: 't-project-7' }) });
+        expect(stdout).not.toContain('Not following');
+        expect(stdout).toContain('✅ Herdr chat started');
+    });
 });
 
 describe('commands that need a thread fail clearly without one', () => {

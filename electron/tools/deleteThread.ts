@@ -1,6 +1,7 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { databaseService } from '../database-sqlite';
+import { planHerdrDisposalCascade } from '../threadDisposal';
 import { coercedBoolean } from './utils';
 
 // Callback to broadcast thread sync events to frontend
@@ -32,7 +33,11 @@ export const deleteThreadTool = tool({
         }
 
         const title = thread.title || 'Untitled';
+        // The herdr chats it handed out go with it (followFromAnyThread) —
+        // captured before the delete, run once it really happened.
+        const cascade = planHerdrDisposalCascade(thread_id, 'delete');
         const deleted = databaseService.deleteThread(thread_id);
+        if (deleted) cascade?.run();
 
         // Notify frontend sidebar
         if (deleted && broadcastCallback) {

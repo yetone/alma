@@ -36,11 +36,15 @@ type D6Routing struct {
 
 // D6PersonalSettings is PersonalSettings.
 type D6PersonalSettings struct {
-	ThreadID       *string                     `json:"threadId"`
-	ReportResults  bool                        `json:"reportResults"`
-	Permissions    map[string]D6PermissionMode `json:"permissions"`
-	DailyBudgetUsd *float64                    `json:"dailyBudgetUsd"`
-	Routing        D6Routing                   `json:"routing"`
+	ThreadID      *string `json:"threadId"`
+	ReportResults bool    `json:"reportResults"`
+	// FollowFromAnyThread lets an ordinary conversation follow the herdr
+	// chats it handed out itself: results go back to it, and archiving or
+	// deleting it takes them along (threadDisposal).
+	FollowFromAnyThread bool                        `json:"followFromAnyThread"`
+	Permissions         map[string]D6PermissionMode `json:"permissions"`
+	DailyBudgetUsd      *float64                    `json:"dailyBudgetUsd"`
+	Routing             D6Routing                   `json:"routing"`
 }
 
 // D6Today is PersonalOverview.today.

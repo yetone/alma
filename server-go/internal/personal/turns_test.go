@@ -789,6 +789,60 @@ func TestHerdrStoppedForBotAndRoomReportsBackToBotThread(t *testing.T) {
 	}
 }
 
+// followFromAnyThread: a conversation that handed a chat out follows it
+// itself, and its report comes back to that conversation.
+func TestHerdrStoppedFollowsForItsOwnConversation(t *testing.T) {
+	a, h, _ := newTurnAgent(t, `{"settings":{"threadId":"main","followFromAnyThread":true}}`)
+	h.mu.Lock()
+	h.threads["t-1"] = true
+	h.mu.Unlock()
+	ctx := context.Background()
+	w := HerdrWatch{ThreadID: "t-1", PaneID: "w9:p1", WorkspaceID: "w9", Workspace: "proj-a", Task: "Fix it",
+		StartedAt: float64(fixedNow.Add(-time.Minute).UnixMilli())}
+	run := a.HerdrStopped(ctx, "stop one", w, "")
+	if run == nil || sv(run, "threadId") == "main" {
+		t.Fatalf("run: %v", jsonx.MarshalString(run))
+	}
+	if sv(run, "sourceThreadId") != "t-1" {
+		t.Fatalf("source: %q", sv(run, "sourceThreadId"))
+	}
+	waitFor(t, h, func() bool { return len(h.turns) == 1 })
+	if !strings.Contains(h.created[0], `"parentThreadId":"t-1"`) || !strings.Contains(h.created[0], `"herdrFollowUp":true`) {
+		t.Fatalf("created: %v", h.created)
+	}
+	// Every stop of this follow lands in the same thread.
+	second := a.HerdrStopped(ctx, "stop two", w, "")
+	if second == nil || sv(second, "id") != sv(run, "id") {
+		t.Fatalf("second: %v", jsonx.MarshalString(second))
+	}
+	waitFor(t, h, func() bool { return len(h.turns) == 2 })
+	// Its report goes back to the conversation that handed the chat out.
+	a.ThreadEvent(ctx, "generation_completed", obj("threadId", sv(run, "threadId"), "assistantMessageId", "m9"))
+	r := a.GetRun(sv(run, "id"))
+	if r.Val("reportStatus") != "delivered" {
+		t.Fatalf("report: %v", jsonx.MarshalString(r))
+	}
+	waitFor(t, h, func() bool { return len(h.notices) >= 1 })
+	if !strings.HasPrefix(h.notices[len(h.notices)-1], "t-1|") {
+		t.Fatalf("notice: %q", h.notices)
+	}
+}
+
+// The setting off: another conversation's chat is still nobody's to follow.
+func TestHerdrStoppedOffKeepsMainOnly(t *testing.T) {
+	a, h, _ := newTurnAgent(t, `{"settings":{"threadId":"main"}}`)
+	h.mu.Lock()
+	h.threads["t-1"] = true
+	h.mu.Unlock()
+	w := HerdrWatch{ThreadID: "t-1", PaneID: "w9:p1", Workspace: "proj-a", Task: "Fix it"}
+	if r := a.HerdrStopped(context.Background(), "stop", w, ""); r != nil {
+		t.Fatalf("setting off, another conversation's chat: %v", jsonx.MarshalString(r))
+	}
+	if len(h.turns) != 0 || len(h.created) != 0 {
+		t.Fatal("nothing dispatched")
+	}
+}
+
 // A message sent while the main conversation is busy runs as its own job;
 // only the user's words show as words in its thread (X: Xezn_w).
 func TestDispatchWhileBusyWrapsItsNote(t *testing.T) {
