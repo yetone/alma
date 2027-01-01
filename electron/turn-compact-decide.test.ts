@@ -273,4 +273,101 @@ describe('turn-compact-decide cross-model and anti-thrash', () => {
         });
         expect(withExclusions.shouldCompact).toBe(false);
     });
+
+    it('passes over outside notices without losing the last real usage anchor or anti-thrash state', () => {
+        const bigHistory = '日志记录检查上下文压缩'.repeat(170_000);
+        const messages = [
+            { id: 'u1', role: 'user' as const, parts: [{ type: 'text' as const, text: bigHistory }] },
+            { id: 'a1', role: 'assistant' as const, parts: [{ type: 'text' as const, text: 'ok' }] },
+            { id: 'pn-1', role: 'assistant' as const, parts: [{ type: 'text' as const, text: 'background notice' }] },
+            { id: 'u2', role: 'user' as const, parts: [{ type: 'text' as const, text: 'continue' }] },
+        ];
+
+        // Case 1: outside notice after a measured reply keeps the anchor and counts notice + user as appended.
+        const withNotice = decideTurnStartCompactionInNode({
+            threadId: 'th-outside-notice',
+            rows: [
+                { id: 'r-u1', uiId: 'u1', role: 'user', metadata: {} },
+                { id: 'r-a1', uiId: 'a1', role: 'assistant', metadata: { usage: { inputTokens: 110_000, outputTokens: 600 } } },
+                { id: 'r-pn1', uiId: 'pn-1', role: 'assistant', metadata: { isOutsideNotice: true } },
+                { id: 'r-u2', uiId: 'u2', role: 'user', metadata: {} },
+            ],
+            messages,
+            systemPrompt: 'You are helpful.',
+            toolDefinitionTokens: 5_000,
+            fixedOverheadTokens: 5_010,
+            contextWindow: 1_000_000,
+            threshold: 80,
+            configuredKeepRecentMessages: 2,
+            wireRatio: 1,
+            thrash: null,
+        });
+        expect(withNotice.shouldCompact).toBe(false);
+        expect(withNotice.logs.at(-1)?.text).toContain('measured 110600 from a1 + 2 appended message(s)');
+
+        // Case 2: outside notice after a compaction indicator still takes the post-summary skip path.
+        const afterSummary = decideTurnStartCompactionInNode({
+            threadId: 'th-outside-summary',
+            rows: [
+                { id: 'ind-1', uiId: 'ind-1', role: 'assistant', metadata: { isCompactionIndicator: true } },
+                { id: 'r-pn1', uiId: 'pn-1', role: 'assistant', metadata: { isOutsideNotice: true } },
+                { id: 'r-u2', uiId: 'u2', role: 'user', metadata: {} },
+            ],
+            messages: messages.slice(2),
+            systemPrompt: 'You are helpful.',
+            toolDefinitionTokens: 1_000,
+            fixedOverheadTokens: 1_010,
+            contextWindow: 100_000,
+            threshold: 80,
+            configuredKeepRecentMessages: 2,
+            wireRatio: 1,
+            thrash: null,
+        });
+        expect(afterSummary.shouldCompact).toBe(false);
+        expect(afterSummary.logs[0]?.text).toContain('last assistant message is already a compaction summary');
+
+        // Case 3: suspended anti-thrash stays suspended across a trailing outside notice.
+        const suspended = decideTurnStartCompactionInNode({
+            threadId: 'th-outside-thrash',
+            rows: [
+                { id: 'r-u1', uiId: 'u1', role: 'user', metadata: {} },
+                { id: 'r-a1', uiId: 'a1', role: 'assistant', metadata: { usage: { inputTokens: 180_000, outputTokens: 0 } } },
+                { id: 'r-pn1', uiId: 'pn-1', role: 'assistant', metadata: { isOutsideNotice: true } },
+                { id: 'r-u2', uiId: 'u2', role: 'user', metadata: {} },
+            ],
+            messages: [{ ...messages[0], parts: [{ type: 'text' as const, text: 'hello' }] }, ...messages.slice(1)],
+            systemPrompt: 'You are helpful.',
+            toolDefinitionTokens: 1_000,
+            fixedOverheadTokens: 1_010,
+            contextWindow: 200_000,
+            threshold: 80,
+            configuredKeepRecentMessages: 2,
+            wireRatio: 1,
+            thrash: 'suspended',
+            thrashSuspendedAtTokens: 180_000,
+        });
+        expect(suspended.shouldCompact).toBe(false);
+        expect(suspended.thrash).toBe('keep');
+
+        // Case 4: an ordinary unmeasured assistant row still terminates the scan (heuristic fallback).
+        const unmeasured = decideTurnStartCompactionInNode({
+            threadId: 'th-outside-ordinary',
+            rows: [
+                { id: 'r-u1', uiId: 'u1', role: 'user', metadata: {} },
+                { id: 'r-a1', uiId: 'a1', role: 'assistant', metadata: { usage: { inputTokens: 110_000, outputTokens: 600 } } },
+                { id: 'r-pn1', uiId: 'pn-1', role: 'assistant', metadata: {} },
+                { id: 'r-u2', uiId: 'u2', role: 'user', metadata: {} },
+            ],
+            messages,
+            systemPrompt: 'You are helpful.',
+            toolDefinitionTokens: 5_000,
+            fixedOverheadTokens: 5_010,
+            contextWindow: 1_000_000,
+            threshold: 80,
+            configuredKeepRecentMessages: 2,
+            wireRatio: 1,
+            thrash: null,
+        });
+        expect(unmeasured.shouldCompact).toBe(true);
+    });
 });

@@ -30140,17 +30140,26 @@ ${memoryList}`;
                     }
                     return {
                         threadId,
-                        rows: activeRows.map(row => ({
-                            id: row.id,
-                            uiId: row.message.id,
-                            role: row.message.role,
-                            metadata: {
-                                isCompacted: row.metadata?.isCompacted,
-                                isCompactionIndicator: row.metadata?.isCompactionIndicator,
-                                liveTurnMessageId: row.metadata?.liveTurnMessageId,
-                                usage: row.metadata?.usage,
-                            },
-                        })),
+                        rows: activeRows.map(row => {
+                            const ownMeta =
+                                row.message.metadata && typeof row.message.metadata === 'object'
+                                    ? (row.message.metadata as Record<string, unknown>)
+                                    : undefined;
+                            const outsideNotice =
+                                ownMeta?.threadNotice === true || row.metadata?.threadNotice === true || Boolean(row.metadata?.personal);
+                            return {
+                                id: row.id,
+                                uiId: row.message.id,
+                                role: row.message.role,
+                                metadata: {
+                                    isCompacted: row.metadata?.isCompacted,
+                                    isCompactionIndicator: row.metadata?.isCompactionIndicator,
+                                    liveTurnMessageId: row.metadata?.liveTurnMessageId,
+                                    usage: row.metadata?.usage,
+                                    ...(outsideNotice ? { isOutsideNotice: true } : {}),
+                                },
+                            };
+                        }),
                         systemPrompt: presendSystemPrompt,
                         toolDefinitionTokens,
                         fixedOverheadTokens,

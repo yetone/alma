@@ -106,3 +106,129 @@ func TestCompactDecideChildEnv(t *testing.T) {
 		t.Fatal("ALMA_NODE_COMPACT kept the url")
 	}
 }
+
+func TestCompactDecideSkipsOutsideNotices(t *testing.T) {
+	bigHistory := strings.Repeat("日志记录检查上下文压缩", 170_000)
+	parseObj := func(raw string) *jsonx.Object {
+		t.Helper()
+		v, err := jsonx.Parse([]byte(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.(*jsonx.Object)
+	}
+	makeInput := func(rowsJSON, extra string) *jsonx.Object {
+		return parseObj(`{
+			"threadId": "th-outside-notice",
+			"rows": ` + rowsJSON + `,
+			"messages": [
+				{"id": "u1", "role": "user", "parts": [{"type": "text", "text": "` + bigHistory + `"}]},
+				{"id": "a1", "role": "assistant", "parts": [{"type": "text", "text": "ok"}]},
+				{"id": "pn-1", "role": "assistant", "parts": [{"type": "text", "text": "background notice"}]},
+				{"id": "u2", "role": "user", "parts": [{"type": "text", "text": "continue"}]}
+			],
+			"systemPrompt": "You are helpful.",
+			"toolDefinitionTokens": 5000,
+			"fixedOverheadTokens": 5010,
+			"contextWindow": 1000000,
+			"threshold": 80,
+			"configuredKeepRecentMessages": 2,
+			"wireRatio": 1` + extra + `
+		}`)
+	}
+
+	// Case 1: outside notice after measured assistant reply keeps the real usage anchor
+	// and counts both the notice and new user message as appended.
+	d, err := DecideTurnStartCompaction(makeInput(`[
+		{"id":"r-u1","uiId":"u1","role":"user","metadata":{}},
+		{"id":"r-a1","uiId":"a1","role":"assistant","metadata":{"usage":{"inputTokens":110000,"outputTokens":600}}},
+		{"id":"r-pn1","uiId":"pn-1","role":"assistant","metadata":{"isOutsideNotice":true}},
+		{"id":"r-u2","uiId":"u2","role":"user","metadata":{}}
+	]`, `,"thrash":null`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.ShouldCompact {
+		t.Fatalf("case 1: expected ShouldCompact=false, logs=%+v", d.Logs)
+	}
+	if len(d.Logs) == 0 || !strings.Contains(d.Logs[len(d.Logs)-1].text, "measured 110600 from a1 + 2 appended message(s)") {
+		t.Fatalf("case 1: expected anchor on a1 with 2 appended messages, logs=%+v", d.Logs)
+	}
+
+	// Case 2: outside notice after a compaction indicator still skips as post-summary.
+	d, err = DecideTurnStartCompaction(parseObj(`{
+		"threadId": "th-outside-summary",
+		"rows": [
+			{"id":"ind-1","uiId":"ind-1","role":"assistant","metadata":{"isCompactionIndicator":true}},
+			{"id":"r-pn1","uiId":"pn-1","role":"assistant","metadata":{"isOutsideNotice":true}},
+			{"id":"r-u2","uiId":"u2","role":"user","metadata":{}}
+		],
+		"messages": [
+			{"id": "pn-1", "role": "assistant", "parts": [{"type": "text", "text": "background notice"}]},
+			{"id": "u2", "role": "user", "parts": [{"type": "text", "text": "continue"}]}
+		],
+		"systemPrompt": "You are helpful.",
+		"toolDefinitionTokens": 1000,
+		"fixedOverheadTokens": 1010,
+		"contextWindow": 100000,
+		"threshold": 80,
+		"configuredKeepRecentMessages": 2,
+		"wireRatio": 1,
+		"thrash": null
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.ShouldCompact {
+		t.Fatalf("case 2: expected ShouldCompact=false, logs=%+v", d.Logs)
+	}
+	if len(d.Logs) == 0 || !strings.Contains(d.Logs[0].text, "last assistant message is already a compaction summary") {
+		t.Fatalf("case 2: expected post-summary skip log, logs=%+v", d.Logs)
+	}
+
+	// Case 3: suspended anti-thrash state stays suspended across a trailing outside notice.
+	d, err = DecideTurnStartCompaction(parseObj(`{
+		"threadId": "th-outside-thrash",
+		"rows": [
+			{"id":"r-u1","uiId":"u1","role":"user","metadata":{}},
+			{"id":"r-a1","uiId":"a1","role":"assistant","metadata":{"usage":{"inputTokens":180000,"outputTokens":0}}},
+			{"id":"r-pn1","uiId":"pn-1","role":"assistant","metadata":{"isOutsideNotice":true}},
+			{"id":"r-u2","uiId":"u2","role":"user","metadata":{}}
+		],
+		"messages": [
+			{"id": "u1", "role": "user", "parts": [{"type": "text", "text": "hello"}]},
+			{"id": "a1", "role": "assistant", "parts": [{"type": "text", "text": "ok"}]},
+			{"id": "pn-1", "role": "assistant", "parts": [{"type": "text", "text": "background notice"}]},
+			{"id": "u2", "role": "user", "parts": [{"type": "text", "text": "continue"}]}
+		],
+		"systemPrompt": "You are helpful.",
+		"toolDefinitionTokens": 1000,
+		"fixedOverheadTokens": 1010,
+		"contextWindow": 200000,
+		"threshold": 80,
+		"configuredKeepRecentMessages": 2,
+		"wireRatio": 1,
+		"thrash": "suspended",
+		"thrashSuspendedAtTokens": 180000
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.ShouldCompact || d.Thrash != "keep" {
+		t.Fatalf("case 3: expected ShouldCompact=false Thrash=keep, got %v %q logs=%+v", d.ShouldCompact, d.Thrash, d.Logs)
+	}
+
+	// Case 4: an ordinary unmeasured assistant row still terminates the scan (heuristic fallback).
+	d, err = DecideTurnStartCompaction(makeInput(`[
+		{"id":"r-u1","uiId":"u1","role":"user","metadata":{}},
+		{"id":"r-a1","uiId":"a1","role":"assistant","metadata":{"usage":{"inputTokens":110000,"outputTokens":600}}},
+		{"id":"r-pn1","uiId":"pn-1","role":"assistant","metadata":{}},
+		{"id":"r-u2","uiId":"u2","role":"user","metadata":{}}
+	]`, `,"thrash":null`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !d.ShouldCompact {
+		t.Fatalf("case 4: expected ShouldCompact=true on unmeasured ordinary assistant, logs=%+v", d.Logs)
+	}
+}

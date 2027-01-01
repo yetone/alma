@@ -30,6 +30,7 @@ export interface TurnCompactDecideRow {
         isCompactionIndicator?: unknown;
         liveTurnMessageId?: unknown;
         usage?: unknown;
+        isOutsideNotice?: unknown;
     };
 }
 
@@ -159,6 +160,12 @@ export function decideTurnStartCompactionInNode(input: TurnCompactDecideInput): 
     for (let i = rows.length - 1; i >= 0; i--) {
         const msg = rows[i];
         if (msg.metadata?.isCompacted) continue;
+        // Notices posted into the thread from outside (personal agent notices /
+        // routines / busy-turn side-acks, `alma thread notify` thread notices) were
+        // not generated on this thread's context and carry no usage. Pass over them
+        // so the scan still anchors on the previous real reply (and counts the
+        // notice in `appendedSinceMeasured`) or a preceding compaction indicator.
+        if (msg.metadata?.isOutsideNotice) continue;
         if (msg.metadata?.isCompactionIndicator) {
             // A summary with nothing measured after it: the usage-based
             // check has no anchor unless the summary came from a live turn.

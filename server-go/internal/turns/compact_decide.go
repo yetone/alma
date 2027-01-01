@@ -231,7 +231,7 @@ func DecideTurnStartCompaction(in *jsonx.Object) (*CompactDecision, error) {
 	lastAssistantIsSummary := false
 	for i := len(rows) - 1; i >= 0; i-- {
 		msg := rows[i]
-		if jsonx.Truthy(msg.meta.Val("isCompacted")) {
+		if jsonx.Truthy(msg.meta.Val("isCompacted")) || jsonx.Truthy(msg.meta.Val("isOutsideNotice")) {
 			continue
 		}
 		if jsonx.Truthy(msg.meta.Val("isCompactionIndicator")) {
