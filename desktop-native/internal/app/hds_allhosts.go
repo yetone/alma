@@ -55,26 +55,271 @@ type hdsAllRows struct {
 	activeTab                 string
 }
 
-func (a *App) hdsAllList(c *ui.Context, p *theme.Palette, sel hdsSel) {
-	a.hdsPrefs()
-	now := c.Now().UnixMilli()
+func (a *App) hdsAllHostSels(sel hdsSel) []hdsSel {
+	if a.hds.reg == nil {
+		return nil
+	}
 	hosts := sel.Hosts.Hosts
 	hss := make([]hdsSel, len(hosts))
-	rows := make([]hdsAllRows, len(hosts))
 	for i := range hosts {
 		h := hosts[i]
 		st, act := a.hdsWatch(h.ID)
 		hss[i] = hdsSel{Reg: sel.Reg, Hosts: sel.Hosts, Host: &h, Store: st, Activity: act, State: st.State()}
-		rows[i] = a.hdsAllRowsOf(hss[i], now)
+	}
+	return hss
+}
+
+func hdsAllHostReady(hs hdsSel) bool {
+	st := hs.State
+	if hs.Store == nil || hs.Host == nil || st.Available != herdr.AvailYes || !st.HerdrOnline ||
+		(len(st.Snapshot.Workspaces) == 0 && !st.Live) {
+		return false
+	}
+	return true
+}
+
+func hdsAllHostLive(hs hdsSel) bool {
+	if !hdsAllHostReady(hs) {
+		return false
+	}
+	st := hs.State
+	if !st.Connected || !st.Live {
+		return false
+	}
+	if h := hs.Host; h.Status != nil && (h.Status.State == herdr.TunnelError || h.Status.State == herdr.TunnelClosed) {
+		return false
+	}
+	return true
+}
+
+type hdsAllMeshOwner struct {
+	hostID string
+	paneID string
+}
+
+// hdsAllMeshOwners maps each herdr-core terminal key (`<machine_id>|<terminal>`)
+// to the connected, live, online host and pane in hss that serves it directly
+// (own=true) and lists it as a conversation.
+func hdsAllMeshOwners(hss []hdsSel) map[string]hdsAllMeshOwner {
+	if len(hss) < 2 {
+		return nil
+	}
+	var owners map[string]hdsAllMeshOwner
+	for _, hs := range hss {
+		if !hdsAllHostLive(hs) {
+			continue
+		}
+		snap := hs.State.Snapshot
+		if len(snap.Tabs) == 0 || len(snap.Panes) == 0 {
+			continue
+		}
+		hasMesh := false
+		for i := range snap.Panes {
+			if snap.Panes[i].MachineID != "" && snap.Panes[i].TerminalID != "" {
+				hasMesh = true
+				break
+			}
+		}
+		if !hasMesh {
+			continue
+		}
+		leads := herdr.Leads(snap)
+		leadID := make(map[string]string, len(snap.Tabs))
+		for i, t := range snap.Tabs {
+			if leads[i] != nil {
+				leadID[t.ID] = leads[i].ID
+			}
+		}
+		for _, p := range snap.Panes {
+			key, own, ok := p.MeshKey()
+			if !ok || !own {
+				continue
+			}
+			lid, hasTab := leadID[p.TabID]
+			if !hasTab || (p.Agent == "" && lid != p.ID) {
+				continue
+			}
+			if owners == nil {
+				owners = map[string]hdsAllMeshOwner{}
+			}
+			if _, exists := owners[key]; !exists {
+				owners[key] = hdsAllMeshOwner{hostID: hs.Host.ID, paneID: p.ID}
+			}
+		}
+	}
+	return owners
+}
+
+func hdsAllIsMirrored(hostID string, p herdr.Pane, owners map[string]hdsAllMeshOwner) bool {
+	if len(owners) == 0 {
+		return false
+	}
+	key, own, ok := p.MeshKey()
+	if !ok || own {
+		return false
+	}
+	owner, exists := owners[key]
+	return exists && owner.hostID != hostID
+}
+
+// hdsAllDropMirrored drops SSH-mirrored conversations served directly by
+// another live host in All computers without mutating rows.
+func hdsAllDropMirrored(hostID string, rows []herdr.Conversation, owners map[string]hdsAllMeshOwner) []herdr.Conversation {
+	if len(owners) == 0 || len(rows) == 0 {
+		return rows
+	}
+	var out []herdr.Conversation
+	for i, cv := range rows {
+		if hdsAllIsMirrored(hostID, cv.Pane, owners) {
+			if out == nil {
+				out = make([]herdr.Conversation, i, len(rows)-1)
+				copy(out, rows[:i])
+			}
+			continue
+		}
+		if out != nil {
+			out = append(out, cv)
+		}
+	}
+	if out == nil {
+		return rows
+	}
+	return out
+}
+
+// hdsAllCanonicalPaneIn maps a suppressed SSH-mirrored (hostID, paneID) onto
+// its owning live host's canonical (hostID, paneID) in All computers.
+func hdsAllCanonicalPaneIn(hss []hdsSel, owners map[string]hdsAllMeshOwner, hostID, paneID string) (string, string) {
+	if len(owners) == 0 || hostID == "" || paneID == "" {
+		return hostID, paneID
+	}
+	for _, other := range hss {
+		if other.Host == nil || other.Host.ID != hostID {
+			continue
+		}
+		p := other.State.Snapshot.FindPane(paneID)
+		if p == nil {
+			return hostID, paneID
+		}
+		key, own, ok := p.MeshKey()
+		if !ok || own {
+			return hostID, paneID
+		}
+		if owner, exists := owners[key]; exists && owner.hostID != hostID {
+			return owner.hostID, owner.paneID
+		}
+		return hostID, paneID
+	}
+	return hostID, paneID
+}
+
+func (a *App) hdsAllCanonicalPane(hostID, paneID string) (string, string) {
+	sel := a.hdsSelected()
+	if !a.hdsAllHostsOn(sel) {
+		return hostID, paneID
+	}
+	hss := a.hdsAllHostSels(sel)
+	return hdsAllCanonicalPaneIn(hss, hdsAllMeshOwners(hss), hostID, paneID)
+}
+
+// hdsAllActiveTab resolves the active row ID for hs in All computers. When the
+// current route points at an SSH-mirrored pane on another host that was
+// suppressed in favor of hs's own pane, the matching row on hs stays active.
+func hdsAllActiveTab(hs hdsSel, hss []hdsSel, owners map[string]hdsAllMeshOwner, route string) string {
+	if hs.Host == nil {
+		return ""
+	}
+	routeHost, routePane, screen := hdsRouteOf(route)
+	if screen || routeHost == "" || routePane == "" {
+		return ""
+	}
+	canonHost, canonPane := hdsAllCanonicalPaneIn(hss, owners, routeHost, routePane)
+	if canonHost != hs.Host.ID {
+		return ""
+	}
+	snap := hs.State.Snapshot
+	if pane := snap.FindPane(canonPane); pane != nil {
+		return herdr.ConversationRowID(snap, pane.ID)
+	}
+	return ""
+}
+
+func (a *App) hdsAllVisibleConvs(hs hdsSel, owners map[string]hdsAllMeshOwner, now int64) []herdr.Conversation {
+	if !hdsAllHostReady(hs) {
+		return nil
+	}
+	var act herdr.ActivityState
+	if hs.Activity != nil {
+		act = hs.Activity.State()
+	}
+	list := a.hdsConversations(hs, &act, "")
+	list = hdsAllDropMirrored(hs.Host.ID, list, owners)
+	_, list = hdsSplitSnoozed(list, now)
+	return list
+}
+
+func (a *App) hdsAllCollectRows(hss []hdsSel, now int64) []hdsAllRows {
+	owners := hdsAllMeshOwners(hss)
+	rows := make([]hdsAllRows, len(hss))
+	for i := range hss {
+		rows[i] = a.hdsAllRowsOfIn(hss[i], hss, owners, now)
+	}
+	return rows
+}
+
+func (a *App) hdsAllUnreadIn(hss []hdsSel, owners map[string]hdsAllMeshOwner, now int64) int {
+	unread := 0
+	for _, hs := range hss {
+		if hs.Activity == nil {
+			continue
+		}
+		for _, cv := range a.hdsAllVisibleConvs(hs, owners, now) {
+			if cv.Unread {
+				unread++
+			}
+		}
+	}
+	return unread
+}
+
+func (a *App) hdsAllUnreadCount(sel hdsSel, now int64) int {
+	hss := a.hdsAllHostSels(sel)
+	return a.hdsAllUnreadIn(hss, hdsAllMeshOwners(hss), now)
+}
+
+func hdsAllMarkAllReadIn(hss []hdsSel) {
+	for _, hs := range hss {
+		if !hdsAllHostReady(hs) || hs.Activity == nil {
+			continue
+		}
+		if ids := hdsUnreadPanes(hs); len(ids) > 0 {
+			hs.Activity.MarkAllSeen(ids)
+		}
+	}
+}
+
+// hdsAllMarkAllRead marks every unread pane across ready hosts in All computers
+// as seen, including suppressed SSH mirrors so they do not resurface as unread
+// if their owning host later disconnects.
+func (a *App) hdsAllMarkAllRead(sel hdsSel) {
+	hdsAllMarkAllReadIn(a.hdsAllHostSels(sel))
+}
+
+func (a *App) hdsAllList(c *ui.Context, p *theme.Palette, sel hdsSel) {
+	a.hdsPrefs()
+	now := c.Now().UnixMilli()
+	hss := a.hdsAllHostSels(sel)
+	for i := range hss {
 		a.hdsPollWsIcons(hss[i])
 	}
+	rows := a.hdsAllCollectRows(hss, now)
 	// Every computer's pinned chats in one Pinned section on top, as the
 	// phone shows them (Discord: oreoft); each row still opens on its own
 	// computer.
 	a.hdsAllPinned(c, p, hss, rows, now)
-	for i := range hosts {
+	for i := range hss {
 		hs, r := hss[i], rows[i]
-		ui.Column(c.Key("all:"+hosts[i].ID)).Shrink(0).FillWidth().Padding(w3Num(10, 7), 0, 0, 0).Children(func() {
+		ui.Column(c.Key("all:"+hs.Host.ID)).Shrink(0).FillWidth().Padding(w3Num(10, 7), 0, 0, 0).Children(func() {
 			a.hdsAllHost(c, p, hs, r, now)
 		})
 	}
@@ -84,21 +329,18 @@ func (a *App) hdsAllList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 
 // hdsAllRowsOf is hs's chats, pinned ones apart (hds_pinned.go).
 func (a *App) hdsAllRowsOf(hs hdsSel, now int64) hdsAllRows {
-	st := hs.State
-	if hs.Store == nil || hs.Host == nil || st.Available != herdr.AvailYes || !st.HerdrOnline ||
-		(len(st.Snapshot.Workspaces) == 0 && !st.Live) {
+	return a.hdsAllRowsOfIn(hs, nil, nil, now)
+}
+
+func (a *App) hdsAllRowsOfIn(hs hdsSel, hss []hdsSel, owners map[string]hdsAllMeshOwner, now int64) hdsAllRows {
+	if !hdsAllHostReady(hs) {
 		return hdsAllRows{}
 	}
-	act := hs.Activity.State()
-	list := a.hdsConversations(hs, &act, "")
-	_, list = hdsSplitSnoozed(list, now)
+	list := a.hdsAllVisibleConvs(hs, owners, now)
 	laterMap := a.hdsLaterTabs(hs.Host.ID)
 	laterRows, list := hdsSplitLater(laterMap, list, now)
-	doneRows, list := hdsSplitDone(st.DoneTabs, list)
-	activeTab := ""
-	if pane := st.Snapshot.FindPane(hdsActivePane(hs, a.cvRoute())); pane != nil {
-		activeTab = herdr.ConversationRowID(st.Snapshot, pane.ID)
-	}
+	doneRows, list := hdsSplitDone(hs.State.DoneTabs, list)
+	activeTab := hdsAllActiveTab(hs, hss, owners, a.cvRoute())
 	if a.hds.unreadOnly {
 		laterRows = hdsUnreadOf(laterRows, activeTab)
 		doneRows = hdsUnreadOf(doneRows, activeTab)

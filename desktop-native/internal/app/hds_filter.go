@@ -82,12 +82,19 @@ func (a *App) hdsFilterMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 			a.hdsSpaceMenuBody(c, p, sel, hdsWsID(project), "hds-filter", &s.moreMenu, &s.spaceQ, &s.spaceHi, &s.spaceFocus, hdsSpaceMarks)
 			hdsPopSep(c, p)
 		}
-		ids := hdsUnreadPanes(sel)
+		var ids []string
+		unread := 0
+		if allHosts {
+			unread = a.hdsAllUnreadCount(sel, c.Now().UnixMilli())
+		} else {
+			ids = hdsUnreadPanes(sel)
+			unread = len(ids)
+		}
 		u := hdsPopItemWith(c, p, "unread", hdsIBell, i18n.T("herdr.sidebar.unreadOnly", "Unread only"), p.Foreground, false, func() {
 			if s.unreadOnly {
 				hdsPopCheck(c, p)
-			} else if len(ids) > 0 {
-				hdsPopCount(c, p, len(ids))
+			} else if unread > 0 {
+				hdsPopCount(c, p, unread)
 			}
 		})
 		if u.Role(ui.RoleMenuItemCheckBox).Checked(s.unreadOnly).Clicked() && s.moreMenu {
@@ -95,9 +102,13 @@ func (a *App) hdsFilterMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 			s.unreadOnly = !s.unreadOnly
 		}
 		// Every unread conversation read at once (Discord: Cerk).
-		if len(ids) > 0 && hdsPopItem(c, p, "allread", luCheckCheck, ux42MarkAllLabel(), p.Foreground, false).Clicked() && s.moreMenu {
+		if unread > 0 && hdsPopItem(c, p, "allread", luCheckCheck, ux42MarkAllLabel(), p.Foreground, false).Clicked() && s.moreMenu {
 			s.moreMenu = false
-			sel.Activity.MarkAllSeen(ids)
+			if allHosts {
+				a.hdsAllMarkAllRead(sel)
+			} else {
+				sel.Activity.MarkAllSeen(ids)
+			}
 		}
 		online := sel.Store != nil && sel.State.HerdrOnline
 		if hdsPopItem(c, p, "newws", hdsIPlus, i18n.T("herdr.newWorkspace.menu", "New workspace…"), p.Foreground, !online).Clicked() && s.moreMenu {
