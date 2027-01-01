@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -84,20 +85,53 @@ func sidebarAlmaCardOn(card, companion any) bool {
 // panes, the palette), whatever title its first turn was given.
 func persName() string { return i18n.T("personal.name", "Alma") }
 
-// threadName is the name a thread goes by: Alma's for her main
-// conversation, else its title.
+// persDisplayName is the personal agent's display name: the default bot's
+// configured name once loaded (so renaming it updates the title bar and
+// thread names), else persName().
+func (a *App) persDisplayName() string {
+	for i := range a.bots.bots {
+		if b := &a.bots.bots[i]; b.IsDefault {
+			if name := strings.TrimSpace(b.Name); name != "" {
+				return name
+			}
+			return persName()
+		}
+	}
+	return persName()
+}
+
+// persTitled reports whether id is the personal agent's main thread (or,
+// before /api/personal responds, the default bot's DM thread) and returns
+// the name to display for it.
+func (a *App) persTitled(id string) (string, bool) {
+	if id == "" {
+		return "", false
+	}
+	if a.persThread(id) {
+		return a.persDisplayName(), true
+	}
+	if a.sb.pers.id == "" && !a.sb.pers.none {
+		if b := a.botDMFor(id); b != nil && b.IsDefault {
+			return a.persDisplayName(), true
+		}
+	}
+	return "", false
+}
+
+// threadName is the name a thread goes by: the default bot's name for its
+// DM or Alma's main conversation, else its title.
 func (a *App) threadName(t *api.Thread) string {
-	if a.persThread(t.ID) {
-		return persName()
+	if name, ok := a.persTitled(t.ID); ok {
+		return name
 	}
 	return sbTitle(t)
 }
 
-// persTitle is title for any thread but Alma's main conversation, which
-// goes by her name.
+// persTitle is title for any thread but the default bot's DM or Alma's
+// main conversation, which goes by its name.
 func (a *App) persTitle(id, title string) string {
-	if a.persThread(id) {
-		return persName()
+	if name, ok := a.persTitled(id); ok {
+		return name
 	}
 	return title
 }
@@ -237,7 +271,7 @@ func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 	}
 	active := !empty && a.current == id
 	menuOpen := a.sb.menu != nil && a.sb.menu.threadID == id
-	name, tip := persName(), persName()
+	name, tip := persName(), a.persDisplayName()
 	if empty {
 		tip = i18n.T("settings.personal.newMain", "New chat")
 	}

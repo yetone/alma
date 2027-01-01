@@ -232,7 +232,7 @@ func (a *App) cvCrumb(c *ui.Context, p *theme.Palette, t *api.Thread, proj, sliv
 	if t == nil {
 		return
 	}
-	pers := a.persThread(t.ID)
+	persText, pers := a.persTitled(t.ID)
 	bot := a.botTitled(t.ID)          // its face and name alone, as a messenger's header
 	topicOf := a.botTopicFor(t.ID)    // the bot whose topic it is
 	room := a.botRoomFor(t.ID) != nil // so is a room: its project is where the bots work, not where it is
@@ -268,8 +268,11 @@ func (a *App) cvCrumb(c *ui.Context, p *theme.Palette, t *api.Thread, proj, sliv
 			ui.Text(c, "/").FontSize(cvCrumbFs).LineHeight(cvCrumbLH).TextColor(p.MutedForeground.Alpha(.5)).Shrink(0)
 		}
 		if pers {
-			ui.Text(c, persName()).FontSize(cvCrumbFs).LineHeight(cvCrumbLH).FontWeight(500).TextColor(p.Foreground).
+			el := ui.Text(c, persText).FontSize(cvCrumbFs).LineHeight(cvCrumbLH).FontWeight(500).TextColor(p.Foreground).
 				MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+			if persText != persName() {
+				a.gwcRedact(el, p.Foreground, gwcBar)
+			}
 			return
 		}
 		if bot != nil {

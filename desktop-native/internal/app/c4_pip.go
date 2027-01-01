@@ -135,8 +135,8 @@ func (a *App) c4PipThread(key string) string {
 // c4PipLabel is `thread?.title?.trim() || 'Browser'`.
 func (a *App) c4PipLabel(threadID string) string {
 	if t := a.threadByID(threadID); t != nil {
-		if a.persThread(threadID) {
-			return persName()
+		if name, ok := a.persTitled(threadID); ok {
+			return name
 		}
 		if s := strings.TrimSpace(t.Title); s != "" {
 			return s

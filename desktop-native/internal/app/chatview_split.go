@@ -114,6 +114,7 @@ type cvSplitBranchKey struct{ pane any }
 type cvSplitPartner struct {
 	ver    int
 	sig    int
+	sbVer  int
 	title  string
 	column bool
 	ok     bool
@@ -1151,8 +1152,10 @@ func (a *App) cvSplitLeaf(c *ui.Context, p *theme.Palette, id string, underRail,
 	title := ""
 	if t := a.threadByID(id); t != nil {
 		title = t.Title
-		if a.persThread(id) {
-			title = persName()
+		if name, ok := a.persTitled(id); ok {
+			title = name
+		} else if b := a.botTitled(id); b != nil && strings.TrimSpace(b.Name) != "" {
+			title = b.Name
 		}
 	}
 	// SecondaryPaneFrame.
@@ -1387,10 +1390,10 @@ func (a *App) cvSplitPartners(threadID string) (title string, column, ok bool) {
 		s.partners[threadID] = pc
 	}
 	sig := len(a.threads)
-	if pc.ver == s.ver && pc.sig == sig {
+	if pc.ver == s.ver && pc.sig == sig && pc.sbVer == a.sb.ver {
 		return pc.title, pc.column, pc.ok
 	}
-	pc.ver, pc.sig, pc.title, pc.column, pc.ok = s.ver, sig, "", false, false
+	pc.ver, pc.sig, pc.sbVer, pc.title, pc.column, pc.ok = s.ver, sig, a.sb.ver, "", false, false
 	tree := cvSplitTreeOf(s.trees, threadID)
 	if tree == nil {
 		return "", false, false
@@ -1402,8 +1405,10 @@ func (a *App) cvSplitPartners(threadID string) (title string, column, ok bool) {
 		}
 		if t := a.threadByID(id); t != nil {
 			name := t.Title
-			if a.persThread(id) {
-				name = persName()
+			if n, ok := a.persTitled(id); ok {
+				name = n
+			} else if b := a.botTitled(id); b != nil && strings.TrimSpace(b.Name) != "" {
+				name = b.Name
 			}
 			if name == api.NewThreadTitle {
 				name = i18n.T("chat.newChat", "New Chat")

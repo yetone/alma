@@ -238,10 +238,11 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 				a.ux43Find(t)
 				close()
 			}
-			// Alma's card shows Alma's name, not the chat's: nothing there to rename.
+			// Alma's card shows the default bot's name, not the chat's: nothing there to rename.
 			// A bot's own chat goes by the bot's (Edit Bot… changes it).
+			_, persNamed := a.persTitled(t.ID)
 			botNamed := a.botTitled(t.ID) != nil
-			if !a.persThread(t.ID) && !botNamed && item("rename", luPencil, p.Foreground, i18n.T("sidebar.contextMenu.rename", "Rename"), p.Foreground) {
+			if !persNamed && !botNamed && item("rename", luPencil, p.Foreground, i18n.T("sidebar.contextMenu.rename", "Rename"), p.Foreground) {
 				a.renaming, a.renameText = t.ID, sbTitle(t)
 				close()
 			}
@@ -978,7 +979,8 @@ func (a *App) sbShortcuts(c *ui.Context) {
 	if a.kbSShortcut(c, "previousThread", ui.Ctrl|ui.Shift, ui.KeyTab) {
 		a.sbNavigateRelative(-1)
 	}
-	if c.Shortcut(0, ui.KeyF2) && a.current != "" && a.renaming == "" && !a.persThread(a.current) {
+	_, persNamed := a.persTitled(a.current)
+	if c.Shortcut(0, ui.KeyF2) && a.current != "" && a.renaming == "" && !persNamed && a.botTitled(a.current) == nil {
 		if t := a.threadByID(a.current); t != nil {
 			a.renaming, a.renameText = t.ID, sbTitle(t)
 		}
