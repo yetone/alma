@@ -71,6 +71,7 @@ type bpgWidget struct {
 	debounce                             bool
 	loaded                               bool
 	height                               float32
+	zoom                                 float32
 	forceArmed                           bool
 	loadingSince                         time.Time
 	// theme is what the page was last given: its document's, then each
@@ -125,7 +126,7 @@ func (a *App) bpWidgetWithMeta(c *ui.Context, p *theme.Palette, key string, in *
 	w.built = time.Now()
 	w.thread, w.prompt = owner, prompt
 	w.html = a.bpgRewriteCardAssets(in.html, meta.cardID)
-	w.sync(p, streaming)
+	w.sync(p, streaming, c.Zoom())
 
 	ready := w.loaded && w.height > 0
 	a.azBpgShimmer(w, streaming, ready, p.Dark) // az_genui.go
@@ -192,9 +193,17 @@ func bpgLoadingBox(c *ui.Context, p *theme.Palette, since time.Time) {
 	})
 }
 
-// sync runs WidgetRenderer's effects for this frame's html and streaming.
-func (w *bpgWidget) sync(p *theme.Palette, streaming bool) {
+// sync runs WidgetRenderer's effects for this frame.
+func (w *bpgWidget) sync(p *theme.Palette, streaming bool, zoom float32) {
 	a, html := w.a, w.html
+	// MyGo scales the web view's frame by the content zoom. Match the page
+	// zoom so each CSS pixel reported by widget-resize maps to one layout DIP.
+	if w.zoom != zoom {
+		w.zoom = zoom
+		if w.view != nil {
+			w.view.Page().SetZoomFactor(float64(zoom))
+		}
+	}
 	t := a.bpgTheme(p)
 	if a.win != nil && w.view == nil && !w.creating && html != "" {
 		w.create()
@@ -345,6 +354,9 @@ func (w *bpgWidget) create() {
 				return
 			}
 			w.view = v
+			if w.zoom != 1 {
+				pg.SetZoomFactor(float64(w.zoom))
+			}
 			if w.pending != "" {
 				doc := w.pending
 				w.pending = ""
