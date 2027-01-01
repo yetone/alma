@@ -125,6 +125,10 @@ type Service struct {
 	// ShadowGet (contract runs only, ALMA_CT_SHADOW_READS=1) reads Node's
 	// answer to a route, to compare a while-generating read Go served.
 	ShadowGet func(ctx context.Context, path string) (int, []byte, error)
+	// MainThreadID is the personal agent's main conversation ("" when none):
+	// automatic title generation keeps a stable title ("Alma") instead of
+	// renaming it after the first message.
+	MainThreadID func(ctx context.Context) string
 	// NodeIdle (G19 lazy Node) reports a Node child not started yet: the
 	// shadow compare is skipped then, since asking would start Node for
 	// a check only (G7 part 5). nil = never idle.

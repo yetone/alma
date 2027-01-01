@@ -492,6 +492,40 @@ const (
 	titleFollowLatest = 6
 )
 
+const personalMainThreadTitle = "Alma"
+
+func (s *Service) isPersonalMainThread(ctx context.Context, threadID string) bool {
+	return threadID != "" && s.MainThreadID != nil && s.MainThreadID(ctx) == threadID
+}
+
+// ensurePersonalMainTitle sets personal.mainThreadId's title from "New Chat" to
+// "Alma" without writing autoTitle metadata (so it is never renamed by
+// follow-title or overwritten by first-message summaries). Any title the user
+// already chose is left untouched.
+func (s *Service) ensurePersonalMainTitle(ctx context.Context, db *sql.DB, threadID string) {
+	title := personalMainThreadTitle
+	wrote := false
+	if err := writeTx(ctx, db, func(tx *sql.Tx) error {
+		cur, err := threadsTable.One(tx, `WHERE "id" = ?`, threadID)
+		if err != nil || cur == nil || cur.Val("title") != "New Chat" {
+			return err
+		}
+		u := jsonx.NewObject()
+		u.Set("title", title)
+		if _, err := updateRow(tx, threadID, u, true); err != nil {
+			return err
+		}
+		wrote = true
+		return nil
+	}); err != nil {
+		log.Printf("[TitleGen] Setting personal main title failed for %s: %v", threadID, err)
+		return
+	}
+	if wrote {
+		s.broadcast(ctx, "title_generated", titleEvent(threadID, &title, false))
+	}
+}
+
 // FollowTitle is followThreadTitle (electron/server.ts) for a turn whose
 // finish Node never sees (a Node-less turn): with Settings → General →
 // Title follows the conversation on, every few user turns it asks the
@@ -502,6 +536,9 @@ const (
 func (s *Service) FollowTitle(ctx context.Context, threadID string) {
 	db, err := s.db()
 	if err != nil || s.Titles == nil || s.ThreadSync == nil || threadID == "" {
+		return
+	}
+	if s.isPersonalMainThread(ctx, threadID) {
 		return
 	}
 	if v, err := toolmodel.Setting(db, "chat", "titleFollowsConversation"); err != nil || v != true {
@@ -656,6 +693,10 @@ func (s *Service) scheduleTitle(ctx context.Context, threadID string, msgs []any
 	db, derr := s.db()
 	if s.Titles == nil || derr != nil || s.ThreadSync == nil || threadID == "" {
 		return "off"
+	}
+	if s.isPersonalMainThread(ctx, threadID) {
+		s.ensurePersonalMainTitle(ctx, db, threadID)
+		return ""
 	}
 	t := s.Titles
 	t.mu.Lock()

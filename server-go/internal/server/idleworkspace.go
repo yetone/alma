@@ -5,9 +5,12 @@ import (
 	"database/sql"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/chanops"
+	"github.com/yetone/alma/server-go/internal/fsanswer"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
@@ -66,15 +69,74 @@ func idleMessageText(frame []byte) string {
 	return strings.Join(texts, "\n")
 }
 
+// isPersonalMainThread reports whether threadID is the personal agent's
+// long-lived main conversation.
+func (s *Server) isPersonalMainThread(ctx context.Context, threadID string) bool {
+	if threadID == "" || s.Personal == nil {
+		return false
+	}
+	return s.Personal.MainThreadID(ctx) == threadID
+}
+
+// resolvePersonalMainWorkspace resolves a stable default workspace for
+// personal.mainThreadId so its first message does not permanently bind it to a
+// one-off per-chat session folder (Documents/Alma/<date>/<slug>). Priority:
+// configured general.defaultWorkspaceId (local and responsive), then the
+// built-in Default workspace (<userData>/workspaces/default).
+func (s *Server) resolvePersonalMainWorkspace(ctx context.Context, db *sql.DB) (ws *jsonx.Object, created bool, why string) {
+	var rawSettings sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT "settings_data" FROM "app_settings" WHERE "id" = 'default'`).Scan(&rawSettings); err == nil && rawSettings.Valid && rawSettings.String != "" {
+		if v, err := jsonx.Parse([]byte(rawSettings.String)); err == nil {
+			if st, ok := jsonx.AsObject(v); ok {
+				if g, ok := jsonx.AsObject(st.Val("general")); ok {
+					if defID, ok := g.Val("defaultWorkspaceId").(string); ok && defID != "" {
+						if row, err := workspaces.RowByID(ctx, db, defID); err == nil && row != nil {
+							p, _ := row.Val("path").(string)
+							host, _ := row.Val("remoteHostId").(string)
+							if p != "" && host == "" && fsanswer.Check(p, 5*time.Second) == nil {
+								return row, false, ""
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	if s.cfg.DataDir == "" {
+		return nil, false, "no workspace path, no userData for a default one"
+	}
+	defPath := filepath.Join(s.cfg.DataDir, "workspaces", "default")
+	var existingID string
+	err := db.QueryRowContext(ctx, `SELECT "id" FROM "workspaces" WHERE "path" = ? LIMIT 1`, defPath).Scan(&existingID)
+	existed := err == nil && existingID != ""
+	if !existed && err != nil && err != sql.ErrNoRows {
+		return nil, false, "no workspace path, default workspace lookup: " + err.Error()
+	}
+	if !existed && !chanops.DefaultWorkspaceInGo() {
+		return nil, false, "no workspace path, default workspace is Node's"
+	}
+	id, err := chanops.DefaultWorkspace(ctx, db, s.cfg.DataDir)
+	if err != nil {
+		return nil, false, "no workspace path, default workspace: " + err.Error()
+	}
+	row, err := workspaces.RowByID(ctx, db, id)
+	if err != nil || row == nil {
+		if err == nil {
+			err = sql.ErrNoRows
+		}
+		return nil, false, "no workspace path, default workspace row: " + err.Error()
+	}
+	return row, !existed, ""
+}
+
 // idleProvision is prepareTurn's last workspace step for a thread whose turn
-// has no workspace path: an incognito chat gets a temporary workspace,
-// any other a session workspace named by the tool model; the thread takes
-// it (updateThread) and thread_workspace_set and workspace_created go out.
+// has no workspace path: an incognito chat gets a temporary workspace, the
+// personal agent's main conversation binds to the stable default workspace,
+// and any other gets a session workspace named by the tool model; the thread
+// takes it (updateThread) and thread_workspace_set (plus workspace_created
+// when a new workspace row was inserted) goes out.
 // A why means nothing was written and Node prepares the turn.
 func (s *Server) idleProvision(ctx context.Context, db *sql.DB, threadID string, frame []byte) string {
-	if idleEscapedSurrogate.Match(frame) {
-		return "no workspace path, an escaped surrogate in the send"
-	}
 	var title sql.NullString
 	var incognito sql.NullInt64
 	if err := db.QueryRowContext(ctx, `SELECT "title", "is_incognito" FROM "chat_threads" WHERE "id" = ?`, threadID).Scan(&title, &incognito); err != nil {
@@ -82,12 +144,22 @@ func (s *Server) idleProvision(ctx context.Context, db *sql.DB, threadID string,
 	}
 	var ws *jsonx.Object
 	var err error
+	created := true
 	if incognito.Int64 != 0 {
 		if s.cfg.DataDir == "" {
 			return "no workspace path, no userData for a temporary one"
 		}
 		ws, err = workspaces.CreateTemporary(ctx, db, s.cfg.DataDir)
+	} else if s.isPersonalMainThread(ctx, threadID) {
+		var why string
+		ws, created, why = s.resolvePersonalMainWorkspace(ctx, db)
+		if why != "" {
+			return why
+		}
 	} else {
+		if idleEscapedSurrogate.Match(frame) {
+			return "no workspace path, an escaped surrogate in the send"
+		}
 		hint := ""
 		if title.Valid && title.String != "" && title.String != "New Chat" {
 			hint = title.String
@@ -125,7 +197,7 @@ func (s *Server) idleProvision(ctx context.Context, db *sql.DB, threadID string,
 	}
 	id, _ := ws.Val("id").(string)
 	path, _ := ws.Val("path").(string)
-	log.Printf("[Workspace] Provisioned session workspace: id=%s, path=%s (in Go)", id, path)
+	log.Printf("[Workspace] Provisioned workspace: id=%s, path=%s (in Go)", id, path)
 	if _, err := db.ExecContext(ctx, `UPDATE "chat_threads" SET "workspace_id" = ?, "updated_at" = ? WHERE "id" = ?`, id, time.Now().UTC().Format("2006-01-02T15:04:05.000Z"), threadID); err != nil {
 		// The folder and row stay, as Node's would after a failed update;
 		// Node provisions its own.
@@ -135,15 +207,22 @@ func (s *Server) idleProvision(ctx context.Context, db *sql.DB, threadID string,
 	set.Set("id", threadID)
 	set.Set("workspaceId", id)
 	set.Set("workspacePath", path)
-	for _, b := range []struct {
+	broadcasts := []struct {
 		typ  string
 		data any
-	}{{"thread_workspace_set", set}, {"workspace_created", ws}} {
+	}{{"thread_workspace_set", set}}
+	if created {
+		broadcasts = append(broadcasts, struct {
+			typ  string
+			data any
+		}{"workspace_created", ws})
+	}
+	for _, b := range broadcasts {
 		if err := s.Bridge.ThreadSync(ctx, b.typ, b.data); err != nil {
 			log.Printf("[Workspace] %s for thread %s: %v", b.typ, threadID, err)
 		}
 	}
-	log.Printf("[Workspace] Session workspace ready for thread %s: %s", threadID, path)
+	log.Printf("[Workspace] Workspace ready for thread %s: %s", threadID, path)
 	return ""
 }
 

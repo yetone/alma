@@ -235,6 +235,25 @@ func TestBotNewChatOfAlmaMovesHerMainOn(t *testing.T) {
 	if o, ok := jsonx.AsObject(past[0]); !ok || o.Val("threadId") != "main" {
 		t.Fatalf("past: %v", past[0])
 	}
+
+	// When Alma's active main chat kept the stable "Alma" title, archiving it
+	// via /new distinguishes the past chat by what was first said in it, while
+	// the fresh main chat starts as "New Chat".
+	if _, err := db.Exec(`UPDATE chat_threads SET title = 'Alma' WHERE id = ?`, tid); err != nil {
+		t.Fatal(err)
+	}
+	sayInChat(t, db, tid, "m2", "user", "Check local network status", "2026-12-27T00:00:00.000Z")
+	tid2, prev2, created2, err := s.newBotChat(ctx, b)
+	if err != nil || prev2 != tid || !created2 || tid2 == "" || tid2 == tid {
+		t.Fatal(tid2, prev2, created2, err)
+	}
+	var archivedTitle, freshTitle string
+	if err := db.QueryRow(`SELECT title FROM chat_threads WHERE id = ?`, tid).Scan(&archivedTitle); err != nil || archivedTitle != "Alma · Check local network status" {
+		t.Fatalf("archived Alma main title = %q (%v), want %q", archivedTitle, err, "Alma · Check local network status")
+	}
+	if err := db.QueryRow(`SELECT title FROM chat_threads WHERE id = ?`, tid2).Scan(&freshTitle); err != nil || freshTitle != "New Chat" {
+		t.Fatalf("fresh Alma main title = %q (%v), want New Chat", freshTitle, err)
+	}
 }
 
 // A new topic (personal newtopic.go): the fresh chat starts with the

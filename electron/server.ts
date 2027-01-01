@@ -837,6 +837,7 @@ import {
     resolvePersonalThreadReasoningEffort,
 } from './personal/reasoningEffort';
 import { ackReactions } from '../shared/lib/messageReactions';
+import { ensurePersonalMainThreadTitle, resolvePersonalMainWorkspace } from './personal-main-thread';
 import { registerPersonalRoutes } from './personal/routes';
 import { todayMessageOf } from './personal/today';
 import { answersOthers, OTHERS_HINT, othersMessageIds } from './personal/othersWords';
@@ -27085,6 +27086,24 @@ Do NOT include any explanation, just output the title directly.${
         }
     }
 
+    private isPersonalMainThread(threadId: string): boolean {
+        if (!threadId) return false;
+        const mainId = this.personalAgent?.mainThreadId() ?? getPersonalAgent()?.mainThreadId();
+        return mainId === threadId;
+    }
+
+    private ensurePersonalMainTitle(threadId: string): void {
+        ensurePersonalMainThreadTitle(threadId, {
+            getThreadTitle: id => databaseService.getThreadById(id)?.title,
+            updateTitle: (id, title) => {
+                databaseService.updateThread(id, { title }, { skipUpdatedAt: true });
+            },
+            broadcastTitle: (id, title) => {
+                this.broadcastThreadSync('title_generated', { id, title, isGeneratingTitle: false });
+            },
+        });
+    }
+
     /**
      * followThreadTitle (Settings → General → Title follows the conversation,
      * off by default): every few user turns, ask the tool model whether the
@@ -27093,6 +27112,7 @@ Do NOT include any explanation, just output the title directly.${
      * metadata.autoTitle) is never touched (Discord: 南京最清纯).
      */
     private followThreadTitle(threadId: string, messages: UIMessage[]): void {
+        if (this.isPersonalMainThread(threadId)) return;
         try {
             if (parseStoredSettings(databaseService.getSettings())?.chat?.titleFollowsConversation !== true) return;
         } catch {
@@ -27140,6 +27160,10 @@ Do NOT include any explanation, just output the title directly.${
     private scheduleThreadTitleGeneration(threadId: string, messages: UIMessage[], options?: { applyFallback?: boolean }): void {
         messages = messages.filter(m => !isRecoveryInjected(m));
         if (messages.length === 0) return;
+        if (this.isPersonalMainThread(threadId)) {
+            this.ensurePersonalMainTitle(threadId);
+            return;
+        }
         if (!goTitleOn() || this.threadTitleGenerationInFlight.has(threadId)) {
             this.scheduleThreadTitleGenerationInNode(threadId, messages, options);
             return;
@@ -27158,6 +27182,10 @@ Do NOT include any explanation, just output the title directly.${
     }
 
     private scheduleThreadTitleGenerationInNode(threadId: string, messages: UIMessage[], options?: { applyFallback?: boolean }): void {
+        if (this.isPersonalMainThread(threadId)) {
+            this.ensurePersonalMainTitle(threadId);
+            return;
+        }
         const thread = databaseService.getThreadById(threadId);
         if (!thread || thread.title !== 'New Chat') return;
         if (this.threadTitleGenerationInFlight.has(threadId)) {
@@ -28947,17 +28975,39 @@ ${memoryList}`;
             throw new Error(silentFolderText(workspacePath));
         }
 
-        // If the thread still has no workspace, assign a temporary one. This must
-        // happen regardless of message count: a tool-running turn without a real
+        // If the thread still has no workspace, assign one. This must happen
+        // regardless of message count: a tool-running turn without a real
         // workspace would otherwise fall back to the app's own directory (DEFAULT).
         if (!workspacePath) {
             try {
                 // Provision a Codex-style per-chat session workspace named after the first
                 // user message: <root>/<YYYY-MM-DD>/<slug>/{outputs,work,tmp}. Incognito
                 // threads stay in an ephemeral temp dir so they leave no browsable footprint.
+                // Personal Agent's long-lived main conversation binds to the stable default
+                // workspace instead of a disposable first-message date folder (#344).
                 let provisioned;
+                let createdWorkspace = true;
                 if (thread?.isIncognito) {
                     provisioned = databaseService.createTemporaryWorkspace();
+                } else if (this.isPersonalMainThread(threadId)) {
+                    const userDataPath = app?.getPath ? app.getPath('userData') : process.cwd();
+                    const defaultPath = path.join(userDataPath, 'workspaces', 'default');
+                    const resolved = await resolvePersonalMainWorkspace({
+                        configuredDefaultWorkspaceId: () => {
+                            try {
+                                const id = parseStoredSettings(databaseService.getSettings())?.general?.defaultWorkspaceId;
+                                return typeof id === 'string' && id ? id : undefined;
+                            } catch {
+                                return undefined;
+                            }
+                        },
+                        getWorkspaceById: id => databaseService.getWorkspaceById(id),
+                        getExistingDefaultWorkspace: () => databaseService.getWorkspaceByPath(defaultPath),
+                        getOrCreateDefaultWorkspace: () => databaseService.getOrCreateDefaultWorkspace(),
+                        folderAnswers,
+                    });
+                    provisioned = resolved.workspace;
+                    createdWorkspace = resolved.created;
                 } else {
                     let hint = thread?.title && thread.title !== 'New Chat' ? thread.title : '';
                     if (!hint && userMessage) {
@@ -28991,7 +29041,7 @@ ${memoryList}`;
                         databaseService.deleteWorkspace(silent.id);
                     }
                 }
-                console.log(`[Workspace] Provisioned session workspace: id=${provisioned.id}, path=${provisioned.path}`);
+                console.log(`[Workspace] Provisioned workspace: id=${provisioned.id}, path=${provisioned.path}`);
                 const updateResult = databaseService.updateThread(threadId, { workspaceId: provisioned.id });
                 console.log(`[Workspace] Thread update result: workspaceId=${updateResult?.workspaceId}`);
                 workspacePath = provisioned.path;
@@ -29002,8 +29052,10 @@ ${memoryList}`;
                     workspaceId: provisioned.id,
                     workspacePath: provisioned.path,
                 });
-                this.broadcastThreadSync('workspace_created', provisioned);
-                console.log(`[Workspace] Session workspace ready for thread ${threadId}: ${workspacePath}`);
+                if (createdWorkspace) {
+                    this.broadcastThreadSync('workspace_created', provisioned);
+                }
+                console.log(`[Workspace] Workspace ready for thread ${threadId}: ${workspacePath}`);
             } catch (error) {
                 // No folder could be made for the chat (Windows Defender's Controlled
                 // Folder Access refusing Documents, a full or read-only disk): end the

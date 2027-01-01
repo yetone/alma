@@ -113,8 +113,10 @@ func (s *Server) newBotChatFrom(ctx context.Context, bot *bots.BotProfile, only,
 	}
 	title, bare := bot.Name, bot.Name
 	if bot.IsDefault {
-		// Alma's own conversation is named by what is said in it.
-		title, bare = "New Chat", ""
+		// Alma's new conversation starts as "New Chat" while unused, then keeps
+		// her name ("Alma") while active; archiving it still distinguishes past
+		// chats by what was first said in them.
+		title = "New Chat"
 	}
 	tid, err = s.createThreadForBots(ctx, title, model.String, meta)
 	if err != nil {
