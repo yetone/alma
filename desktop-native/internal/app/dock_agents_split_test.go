@@ -494,7 +494,8 @@ func TestDockAgentsSplitHerdrPanes(t *testing.T) {
 	}, 360, 480)
 	tt.Frame()
 
-	// Left Herdr pane shown by default; click opens ps1's subagent dialog.
+	// Left Herdr pane shown by default; click opens g1 in the inline inspector,
+	// and Pop out opens ps1's modal subagent dialog.
 	if !tt.HasText("Trace API latency") || tt.HasText("Check dark contrast") {
 		t.Fatalf("initial herdr split tab wants Trace API latency; texts=%v", tt.Texts())
 	}
@@ -502,11 +503,19 @@ func TestDockAgentsSplitHerdrPanes(t *testing.T) {
 		t.Fatalf("click Left herdr subagent: %v", err)
 	}
 	tt.Frame()
+	if s.agents.insp == nil || s.agents.insp.active != "g1" {
+		t.Fatalf("inline inspector not opened on g1: %+v", s.agents.insp)
+	}
+	if err := tt.Click("Pop out"); err != nil {
+		t.Fatalf("click Pop out for Left herdr subagent: %v", err)
+	}
+	tt.Frame()
 	if !ps1.subDlg.open || ps1.subDlg.tool == nil || ps1.subDlg.tool.ID != "g1" {
 		t.Fatalf("ps1.subDlg not opened on g1: %+v", ps1.subDlg)
 	}
 
-	// Switch to Right Herdr pane pill and click its subagent: opens ps2's dialog and closes ps1's.
+	// Switch to Right Herdr pane pill and click its subagent: opens g2 inline,
+	// and Pop out opens ps2's dialog while closing ps1's.
 	if err := tt.Click("frontend-polish"); err != nil {
 		t.Fatalf("click frontend-polish pill: %v", err)
 	}
@@ -516,6 +525,13 @@ func TestDockAgentsSplitHerdrPanes(t *testing.T) {
 	}
 	if err := tt.Click("Check dark contrast"); err != nil {
 		t.Fatalf("click Right herdr subagent: %v", err)
+	}
+	tt.Frame()
+	if s.agents.insp == nil || s.agents.insp.active != "g2" {
+		t.Fatalf("inline inspector not opened on g2: %+v", s.agents.insp)
+	}
+	if err := tt.Click("Pop out"); err != nil {
+		t.Fatalf("click Pop out for Right herdr subagent: %v", err)
 	}
 	tt.Frame()
 	if !ps2.subDlg.open || ps2.subDlg.tool == nil || ps2.subDlg.tool.ID != "g2" {

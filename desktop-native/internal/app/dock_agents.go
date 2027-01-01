@@ -16,6 +16,7 @@ package app
 import (
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -38,14 +39,15 @@ type artAgentPane struct {
 	routed  bool
 }
 
-// artAgentsState keeps split-screen pane focus and scope selection for
-// the Subagents dock tab.
+// artAgentsState keeps split-screen pane focus, scope selection, and
+// inline tabbed inspector state for the Subagents dock tab.
 type artAgentsState struct {
 	focus           string // split pane last focused or clicked in the main area
 	lastFocusWithin string // pane holding FocusWithin() last frame (for edge detection)
 	picked          string // selected pane id, artAgentsAll ("*"), or "" (auto-follow)
 	manual          bool   // true after an explicit click in the dock's pane switcher
 	splitSig        string // active split pane ids joined, to clear stale state on split changes
+	insp            *artAgentInspector
 }
 
 func artAgentRunningCount(tasks []outTask) int {
@@ -255,9 +257,7 @@ func (a *App) artAgentsNoteFocus(s *artState, id string) {
 // displays, clearing stale selection when panes are added, switched or closed.
 func (a *App) artAgentsPick(s *artState, panes []artAgentPane) (pickedID string, showAll bool) {
 	if len(panes) <= 1 {
-		if s.agents != (artAgentsState{}) {
-			s.agents = artAgentsState{}
-		}
+		s.agents.focus, s.agents.lastFocusWithin, s.agents.picked, s.agents.manual, s.agents.splitSig = "", "", "", false, ""
 		if len(panes) == 1 {
 			return panes[0].id, false
 		}
@@ -453,6 +453,17 @@ func (a *App) artAgentsTab(c *ui.Context, p *theme.Palette, s *artState) {
 				a.artAgentsAllToggle(c, p, s, showAll, total)
 			}
 		})
+		if split {
+			a.artAgentsPaneBar(c, p, s, panes, pickedID, showAll)
+		}
+		if a.artAgentsInspectorView(c, p, s, panes) {
+			return
+		}
+		tabScope := ""
+		if split && !showAll {
+			tabScope = pickedID
+		}
+		a.artAgentsTabStrip(c, p, s, false, tabScope)
 		if !split {
 			var tasks []outTask
 			if len(panes) == 1 {
@@ -462,15 +473,19 @@ func (a *App) artAgentsTab(c *ui.Context, p *theme.Palette, s *artState) {
 				outEmpty(c, p, i18n.T("outputs.noSubtasks", "No subtasks yet"))
 				return
 			}
+			a.artAgentsFilterBar(c, p, s, tasks)
+			filter := ""
+			if s.agents.insp != nil {
+				filter = s.agents.insp.filter
+			}
+			shown := artAgentFilterTasks(tasks, filter)
 			ui.Scroll(c.Key("list")).Grow(1).FillWidth().MinHeight(0).Children(func() {
-				ui.Column(c).FillWidth().Gap(1.625).Padding(0, 0, 9.75, 0).Children(func() {
-					a.artAgentTaskRows(c, p, s, "", tasks)
+				ui.Column(c).FillWidth().Gap(3.25).Padding(0, 0, 9.75, 0).Children(func() {
+					a.artAgentTaskRows(c, p, s, "", shown)
 				})
 			})
 			return
 		}
-
-		a.artAgentsPaneBar(c, p, s, panes, pickedID, showAll)
 
 		if showAll {
 			if total == 0 {
@@ -548,6 +563,7 @@ func (a *App) artAgentsAllToggle(c *ui.Context, p *theme.Palette, s *artState, s
 		}
 	})
 	if b.Clicked() {
+		a.artAgentsBackToList(s)
 		if showAll {
 			if s.agents.focus != "" {
 				s.agents.picked = s.agents.focus
@@ -610,6 +626,7 @@ func (a *App) artAgentsPaneBar(c *ui.Context, p *theme.Palette, s *artState, pan
 				}
 			})
 			if b.Clicked() {
+				a.artAgentsBackToList(s)
 				s.agents.picked = pane.id
 				s.agents.manual = true
 			}
@@ -670,32 +687,59 @@ func (a *App) artAgentTaskRows(c *ui.Context, p *theme.Palette, s *artState, pan
 	}
 }
 
-// artAgentRow is one subagent: state, task, kind; Outputs on hover.
+// artAgentRow is one subagent card: state, task, kind, live step/prompt
+// preview, elapsed timer when running, and Outputs on hover. Clicking
+// opens it as a live tab inside the Subagents dock inspector.
 func (a *App) artAgentRow(c *ui.Context, p *theme.Palette, s *artState, paneID string, t *outTask) {
-	row := ui.Row(c).FillWidth().Height(32).AlignItems(ui.Center).Radius(radiusMd)
+	act := artAgentLiveActivity(t)
+	clock := t.running && !t.at.IsZero() && t.at.Before(time.Now().Add(time.Minute)) && time.Since(t.at) < 6*time.Hour
+	if clock {
+		hdcTick(c, t.at)
+	}
+	row := ui.Row(c).FillWidth().MinHeight(38).AlignItems(ui.Center).Radius(radiusMd).
+		Border(1, p.Border.Alpha(.35)).Background(p.Card.Alpha(.5))
 	hot := row.Hovered()
 	if hot {
-		row.Background(rowHover(p))
+		row.Background(rowHover(p)).Border(1, p.Border.Alpha(.75))
 	}
 	row.Transition(colorFade(hoverDuration))
 	row.Children(func() {
-		b := ui.ButtonBase(c.Key("open")).Grow(1).Shrink(1).MinWidth(0).FillHeight().Padding(0, 4.875, 0, 8.125).Gap(8.125).
+		b := ui.ButtonBase(c.Key("open")).Grow(1).Shrink(1).MinWidth(0).Padding(6.5, 4.875, 6.5, 8.125).Gap(8.125).
 			AlignItems(ui.Center).Label(t.title)
-		if b.Clicked() && t.open != nil {
-			t.open()
+		if b.Clicked() {
+			a.artAgentsInspect(s, paneID, t)
 		}
 		b.Children(func() {
 			outTaskState(c, p, t, 13)
 			fg := p.Foreground
 			if !t.running {
-				fg = p.Foreground.Alpha(.85)
+				fg = p.Foreground.Alpha(.88)
 			}
-			ui.Text(c, t.title).Grow(1).Shrink(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(fg).
-				SingleLine().Ellipsis("…").TextAlign(ui.Start)
-			if t.kind != "" {
-				ui.Text(c, t.kind).Shrink(0).MaxWidth(120).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
-					SingleLine().Ellipsis("…")
-			}
+			ui.Column(c.Key("txt")).Grow(1).Shrink(1).MinWidth(0).Gap(1.5).Children(func() {
+				ui.Row(c.Key("top")).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(6.5).Children(func() {
+					ui.Text(c, t.title).Grow(1).Shrink(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).FontWeight(500).
+						TextColor(fg).SingleLine().Ellipsis("…").TextAlign(ui.Start)
+					if clock {
+						ui.Text(c, hdcStopwatch(time.Since(t.at))).Shrink(0).FontSize(11).LineHeight(lhXs).
+							FontFeatures("tnum").TextColor(p.MutedForeground).SingleLine()
+					}
+				})
+				if t.kind != "" || act != "" {
+					ui.Row(c.Key("sub")).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(4.875).Children(func() {
+						if t.kind != "" {
+							ui.Text(c, t.kind).Shrink(0).MaxWidth(120).FontSize(textXs).LineHeight(lhXs).
+								TextColor(p.MutedForeground).SingleLine().Ellipsis("…")
+						}
+						if t.kind != "" && act != "" {
+							ui.Text(c, "·").Shrink(0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(.6)).SingleLine()
+						}
+						if act != "" {
+							ui.Text(c, act).Grow(1).Shrink(1).MinWidth(0).FontSize(textXs).LineHeight(lhXs).
+								TextColor(p.MutedForeground.Alpha(.85)).SingleLine().Ellipsis("…").TextAlign(ui.Start)
+						}
+					})
+				}
+			})
 		})
 		if t.output == nil {
 			ui.Box(c.Key("pad")).Width(4.875).Shrink(0)

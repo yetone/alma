@@ -54,6 +54,10 @@ type outTask struct {
 	running, failed bool
 	run             bool // a run the conversation dispatched (out_runs.go), not a subagent
 	at              time.Time
+	prompt          string
+	result          string
+	hdPane          *hdcPaneSt
+	hdTool          *herdr.ToolCall
 	open            func()
 	// output reads what it made, its transcript's files kept in m; nil
 	// when there is no way to.
@@ -972,9 +976,11 @@ func (a *App) hdcOutputs(ps *hdcPaneSt, items []herdr.ChatItem, shown bool) ([]o
 			title = i18n.T("herdr.subagent.title", "Subagent")
 		}
 		kind, _ := hdcStr(t.Input["subagent_type"])
+		prompt, _ := hdcStr(t.Input["prompt"])
 		running := hdcIsRunningSubagent(it)
 		tasks = append(tasks, outTask{id: it.ID, title: title, kind: kind, running: running, failed: t.IsError,
-			at: it.Time, open: func() { a.hdcOpenSubagent(ps, t) },
+			at: it.Time, prompt: prompt, result: hdcSubResult(t), hdPane: ps, hdTool: t,
+			open:   func() { a.hdcOpenSubagent(ps, t) },
 			output: func(m *outSubMemo) outTaskOut { return a.hdcSubOutputs(ps, t, running, cwd, local, m) }})
 	})
 	st.memo.sweep()
@@ -1304,10 +1310,12 @@ func (a *App) artOutputs(s *artState, threadID string, msgs []api.Message, shown
 			if kind == "" {
 				kind, _ = hdcStr(in["agent_id"])
 			}
+			prompt, _ := hdcStr(in["prompt"])
 			callID, output := pt.ToolCallID, pt.Output
 			ts := statuses[msgID+"\x00"+key]
 			tasks = append(tasks, outTask{id: key, title: title, kind: kind, running: ts.running,
-				failed: ts.failed, at: at, open: func() { a.artJumpToTask(threadID, msgID) },
+				failed: ts.failed, at: at, prompt: prompt, result: msgTaskResult(output).result,
+				open:   func() { a.artJumpToTask(threadID, msgID) },
 				output: func(m *outSubMemo) outTaskOut { return a.artSubOutputs(threadID, msgID, callID, output, wsPath, at, m) }})
 		})
 	}
