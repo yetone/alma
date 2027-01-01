@@ -201,6 +201,7 @@ func (s *Service) Models(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 		if !ok {
 			return errDefer
 		}
+		magpie := IsMagpieProviderRow(row)
 		for _, e := range enabled {
 			id, _ := e.(string)
 			if _, isStr := e.(string); !isStr {
@@ -210,6 +211,10 @@ func (s *Service) Models(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 				continue
 			}
 			md := dataMap[id]
+			// Magpie's refresh drops gone models from availableModels only.
+			if magpie && len(dataMap) > 0 && md == nil {
+				continue
+			}
 			stored := propOf(md, "capabilities")
 			ops = append(ops, modelcaps.Op{Fn: "withOverridesSync", ModelID: id, ProviderType: typ, Options: forProvider(overrideOptions(md, stored, hasStoredCaps(stored)), row)})
 			entries = append(entries, entry{row, typ, id, md})
