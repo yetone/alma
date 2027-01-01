@@ -3589,6 +3589,7 @@
             },
             "providerDescriptions": {
                 "magpie": "Every model in your Magpie, through its local gateway",
+                "atlascloud": "One API key for DeepSeek, Kimi, GLM, Qwen and more",
                 "openai": "GPT models from OpenAI",
                 "anthropic": "Claude models from Anthropic",
                 "gemini": "Gemini models from Google",

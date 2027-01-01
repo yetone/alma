@@ -162,8 +162,10 @@ func provPredefBody(d *provDef, apiKey string) map[string]any {
 		}
 	}
 	body := map[string]any{"id": d.id, "name": d.name, "type": d.typ, "apiKey": key, "models": []string{}, "enabled": true}
-	if d.id == "magpie" {
+	if d.typ == "custom" {
 		body["apiFormat"] = "openai-chat"
+	}
+	if d.id == "magpie" {
 		body["icon"] = provMagpieIconID
 	}
 	if d.baseURL != "" {

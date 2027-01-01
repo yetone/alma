@@ -3587,6 +3587,7 @@
             },
             "providerDescriptions": {
                 "magpie": "你在 Magpie 里的全部模型，走它的本地网关",
+                "atlascloud": "一个 API 密钥，使用 DeepSeek、Kimi、GLM、Qwen 等模型",
                 "openai": "OpenAI 的 GPT 模型",
                 "anthropic": "Anthropic 的 Claude 模型",
                 "gemini": "Google 的 Gemini 模型",
