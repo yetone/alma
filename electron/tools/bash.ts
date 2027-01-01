@@ -102,7 +102,12 @@ const bashInputSchema = z.preprocess(
             .max(600_000)
             .optional()
             .describe('Time limit in milliseconds, from 1000 (one second) to 600000 (ten minutes): two minutes is 120000.'),
-        run_in_background: coercedBoolean().optional().default(false),
+        run_in_background: coercedBoolean()
+            .describe(
+                'Set to true to run the command in the background and return a bash_id immediately; false (default) runs it in the foreground. Must be a boolean true/false, not a number (a millisecond value belongs in timeout_ms).'
+            )
+            .optional()
+            .default(false),
     })
 );
 

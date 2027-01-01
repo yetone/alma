@@ -314,6 +314,17 @@ func jsTypeof(v any) string {
 	return "object"
 }
 
+// clampToBounds clamps a number to the property's declared minimum / maximum.
+func clampToBounds(value float64, prop *jsjson.Object) (float64, bool) {
+	if hi, ok := mustGet(prop, "maximum").(float64); ok && value > hi {
+		return hi, true
+	}
+	if lo, ok := mustGet(prop, "minimum").(float64); ok && value < lo {
+		return lo, true
+	}
+	return value, false
+}
+
 // coerceValue moves a value toward one of the schema-declared types; the
 // bool reports a change (Node compares with !==).
 func coerceValue(value any, prop any) (any, bool) {
@@ -327,7 +338,13 @@ func coerceValue(value any, prop any) (any, bool) {
 	}
 	for t := range types {
 		if matchesType(value, t) {
-			return maybeFixEnumCase(value, po)
+			fixed, changed := maybeFixEnumCase(value, po)
+			if f, ok := fixed.(float64); ok && (types["number"] || types["integer"]) {
+				if clamped, did := clampToBounds(f, po); did {
+					return clamped, true
+				}
+			}
+			return fixed, changed
 		}
 	}
 	if s, ok := value.(string); ok {
@@ -335,7 +352,8 @@ func coerceValue(value any, prop any) (any, bool) {
 		if (types["number"] || types["integer"]) && numericRe.MatchString(trimmed) {
 			num, err := strconv.ParseFloat(trimmed, 64)
 			if err == nil && !math.IsInf(num, 0) && (!types["integer"] || types["number"] || num == math.Trunc(num)) {
-				return num, true
+				clamped, _ := clampToBounds(num, po)
+				return clamped, true
 			}
 		}
 		if types["boolean"] {
@@ -368,6 +386,13 @@ func coerceValue(value any, prop any) (any, bool) {
 			return jsjson.FormatNumber(x), true
 		case bool:
 			return strconv.FormatBool(x), true
+		}
+	}
+	// A number where a boolean is declared: models copy a millisecond value or a 0/1
+	// flag into run_in_background (0 = false, any other number = true).
+	if types["boolean"] {
+		if x, ok := value.(float64); ok {
+			return x != 0, true
 		}
 	}
 	return value, false

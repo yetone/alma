@@ -79,6 +79,66 @@ describe('healToolInput', () => {
         expect(input).toMatchObject({ flag: true, mode: 'content' });
     });
 
+    it('coerces a number into a declared boolean field (0 -> false, non-zero -> true)', () => {
+        // Models copy a millisecond value or a 0/1 flag into run_in_background.
+        const bashSchema = {
+            type: 'object',
+            properties: {
+                command: { type: 'string' },
+                description: { type: 'string' },
+                timeout_ms: { type: 'integer', minimum: 1000, maximum: 600000 },
+                run_in_background: { type: 'boolean' },
+            },
+            required: ['command', 'description'],
+        };
+        const zero = healToolInput(bashSchema, { command: 'ls', description: 'list', run_in_background: 0 }, 'Bash');
+        expect(zero.changed).toBe(true);
+        expect(zero.input.run_in_background).toBe(false);
+
+        const millis = healToolInput(
+            bashSchema,
+            { command: 'ls', description: 'list', timeout_ms: 60000, run_in_background: 80000 },
+            'Bash'
+        );
+        expect(millis.changed).toBe(true);
+        expect(millis.input.run_in_background).toBe(true);
+        expect(millis.input.timeout_ms).toBe(60000);
+
+        // A real boolean is left alone.
+        const alreadyBool = healToolInput(bashSchema, { command: 'ls', description: 'list', run_in_background: true }, 'Bash');
+        expect(alreadyBool.changed).toBe(false);
+        expect(alreadyBool.input.run_in_background).toBe(true);
+    });
+
+    it('clamps out-of-range numbers to the declared minimum / maximum', () => {
+        const bashSchema = {
+            type: 'object',
+            properties: {
+                command: { type: 'string' },
+                description: { type: 'string' },
+                timeout_ms: { type: 'integer', minimum: 1000, maximum: 600000 },
+            },
+            required: ['command', 'description'],
+        };
+        const over = healToolInput(bashSchema, { command: 'ls', description: 'list', timeout_ms: 900000 }, 'Bash');
+        expect(over.changed).toBe(true);
+        expect(over.input.timeout_ms).toBe(600000);
+
+        const under = healToolInput(bashSchema, { command: 'ls', description: 'list', timeout_ms: 50 }, 'Bash');
+        expect(under.changed).toBe(true);
+        expect(under.input.timeout_ms).toBe(1000);
+
+        // Clamping also applies after a string is parsed as a number.
+        const fromString = healToolInput(bashSchema, { command: 'ls', description: 'list', timeout_ms: '900000' }, 'Bash');
+        expect(fromString.changed).toBe(true);
+        expect(fromString.input.timeout_ms).toBe(600000);
+
+        // In range stays untouched.
+        const inRange = healToolInput(bashSchema, { command: 'ls', description: 'list', timeout_ms: 30000 }, 'Bash');
+        expect(inRange.changed).toBe(false);
+        expect(inRange.input.timeout_ms).toBe(30000);
+    });
+
     it('leaves non-numeric strings alone for numeric params', () => {
         const { input, changed } = healToolInput(schemaOf(grepTool), { pattern: 'foo', head_limit: 'lots' }, 'Grep');
         expect(changed).toBe(false);

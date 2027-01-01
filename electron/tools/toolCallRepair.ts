@@ -256,19 +256,34 @@ const matchesType = (value: unknown, type: string): boolean => {
 
 const NUMERIC_RE = /^[+-]?(\d+\.?\d*|\.\d+)$/;
 
+/** Clamp a number to the property's declared `minimum` / `maximum` bounds. */
+const clampToBounds = (value: number, prop: JsonSchemaLike): number => {
+    const hi = typeof prop.maximum === 'number' ? prop.maximum : undefined;
+    const lo = typeof prop.minimum === 'number' ? prop.minimum : undefined;
+    if (hi !== undefined && value > hi) return hi;
+    if (lo !== undefined && value < lo) return lo;
+    return value;
+};
+
 /** Coerce a value toward one of the schema-declared types. Returns the original value when no safe coercion applies. */
 const coerceValue = (value: unknown, prop: JsonSchemaLike | undefined): unknown => {
     if (!prop) return value;
     const types = collectCandidateTypes(prop);
     if (types.size === 0) return value;
-    for (const t of types) if (matchesType(value, t)) return maybeFixEnumCase(value, prop);
+    for (const t of types) {
+        if (matchesType(value, t)) {
+            const fixed = maybeFixEnumCase(value, prop);
+            // A number in range stays as it is; an out-of-range number is clamped to the declared bound.
+            return typeof fixed === 'number' && (types.has('number') || types.has('integer')) ? clampToBounds(fixed, prop) : fixed;
+        }
+    }
 
     if (typeof value === 'string') {
         const trimmed = value.trim();
         if ((types.has('number') || types.has('integer')) && NUMERIC_RE.test(trimmed)) {
             const num = Number(trimmed);
             if (Number.isFinite(num) && (!types.has('integer') || types.has('number') || Number.isInteger(num))) {
-                return num;
+                return clampToBounds(num, prop);
             }
         }
         if (types.has('boolean')) {
@@ -297,6 +312,12 @@ const coerceValue = (value: unknown, prop: JsonSchemaLike | undefined): unknown 
 
     if (types.has('string') && (typeof value === 'number' || typeof value === 'boolean')) {
         return String(value);
+    }
+
+    // A number where a boolean is declared: models copy a millisecond value or a 0/1
+    // flag into `run_in_background` (0 = false, any other number = true).
+    if (types.has('boolean') && typeof value === 'number') {
+        return value !== 0;
     }
 
     return value;

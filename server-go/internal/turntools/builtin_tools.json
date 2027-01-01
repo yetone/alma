@@ -23,6 +23,7 @@
             "maximum": 600000
           },
           "run_in_background": {
+            "description": "Set to true to run the command in the background and return a bash_id immediately; false (default) runs it in the foreground. Must be a boolean true/false, not a number (a millisecond value belongs in timeout_ms).",
             "type": "boolean"
           }
         },

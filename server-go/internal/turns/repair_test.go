@@ -49,6 +49,9 @@ func TestHealToolInput(t *testing.T) {
 		{"no overwrite", readSchema, "Read", `{"file_path":"/real.ts","path":"/wrong.ts"}`, `{"file_path":"/real.ts","path":"/wrong.ts"}`, false},
 		{"camelCase", readSchema, "Read", `{"filePath":"/tmp/a.ts"}`, `{"file_path":"/tmp/a.ts"}`, true},
 		{"bool and enum", flagSchema, "", `{"flag":"true","mode":"Content"}`, `{"flag":true,"mode":"content"}`, true},
+		{"number to bool false", flagSchema, "", `{"flag":0}`, `{"flag":false}`, true},
+		{"number to bool true", flagSchema, "", `{"flag":80000}`, `{"flag":true}`, true},
+		{"number to bool already bool", flagSchema, "", `{"flag":true}`, `{"flag":true}`, false},
 		{"non-numeric", grepSchema, "Grep", `{"pattern":"foo","head_limit":"lots"}`, `{"pattern":"foo","head_limit":"lots"}`, false},
 		{"empty", grepSchema, "Grep", ``, `{}`, true},
 		{"nothing to heal", readSchema, "Read", `{"file_path":"/tmp/a.ts","offset":1}`, `{"file_path":"/tmp/a.ts","offset":1}`, false},
@@ -64,6 +67,29 @@ func TestHealToolInput(t *testing.T) {
 	p, _ := in.(*jsjson.Object).Get("prompt")
 	if s, _ := p.(string); !changed || s == "" || !strings.Contains(strings.Join(notes, ";"), "prompt") {
 		t.Errorf("webfetch fallback: %s %v %v", got, changed, notes)
+	}
+}
+
+// A right-type-but-out-of-range number is clamped to the schema's bound
+// (BashOutput timeout > 60000, Bash timeout_ms > 600000), instead of failing
+// validation and burning another round-trip.
+func TestHealToolInputClampsOutOfRangeNumbers(t *testing.T) {
+	const boundedSchema = `{"type":"object","properties":{"timeout_ms":{"type":"integer","minimum":1000,"maximum":600000},"timeout":{"type":"number","minimum":0,"maximum":60000}},"required":[]}`
+	cases := []struct {
+		name, tool, raw, want string
+		changed               bool
+	}{
+		{"too big", "Bash", `{"timeout_ms":900000}`, `{"timeout_ms":600000}`, true},
+		{"too small", "Bash", `{"timeout_ms":50}`, `{"timeout_ms":1000}`, true},
+		{"string too big", "Bash", `{"timeout_ms":"900000"}`, `{"timeout_ms":600000}`, true},
+		{"in range", "Bash", `{"timeout_ms":30000}`, `{"timeout_ms":30000}`, false},
+		{"bash output too big", "BashOutput", `{"timeout":90000}`, `{"timeout":60000}`, true},
+	}
+	for _, c := range cases {
+		got, changed, _ := healed(t, boundedSchema, c.tool, c.raw)
+		if changed != c.changed || !sameObject(t, got, c.want) {
+			t.Errorf("%s: got %s changed=%v, want %s changed=%v", c.name, got, changed, c.want, c.changed)
+		}
 	}
 }
 
