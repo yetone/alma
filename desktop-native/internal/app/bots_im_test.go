@@ -773,7 +773,10 @@ func TestBotIMHidesMachineRows(t *testing.T) {
 	rec := botIMMsgAt(t, "r", "user", at, text(recoveryEnvelope))
 	rec.Metadata = api.Meta{Extra: map[string]json.RawMessage{"source": json.RawMessage(`"recovery"`), "isRecoveryInjected": json.RawMessage("true")}}
 	old := botIMMsgAt(t, "o", "user", at, text("[System: The app was restarted mid-task. 1 interrupted subagent(s) were resumed]"))
-	for _, m := range []api.Message{nudge, sum, ind, sys, rec, old} {
+	// A finished background task's note resumes the thread as a user message;
+	// its <system-reminder> showed whole in the user's bubble (#830).
+	bg := botIMMsgAt(t, "b", "user", at, text(snBgNote))
+	for _, m := range []api.Message{nudge, sum, ind, sys, rec, old, bg} {
 		if botIMVisible(&m) {
 			t.Errorf("%s (%s) draws a bubble", m.ID, m.Message.Parts[0].Text)
 		}
@@ -783,6 +786,12 @@ func TestBotIMHidesMachineRows(t *testing.T) {
 	}
 	if q := botIMMsgAt(t, "q", "user", at, text("why did I see [System: The app was restarted mid-task")); !botIMVisible(&q) {
 		t.Error("the user quoting the envelope draws no bubble")
+	}
+	if w := botIMMsgAt(t, "w", "user", at, text("run the tests\n"+snBgNote)); !botIMVisible(&w) {
+		t.Error("the user's words beside a note draw no bubble")
+	}
+	if f := botIMMsgAt(t, "f", "user", at, text(snBgNote), map[string]any{"type": "file", "mediaType": "image/png", "url": "/api/gallery/cache/a.png"}); !botIMVisible(&f) {
+		t.Error("the user's file beside a note draws no bubble")
 	}
 }
 
