@@ -88,6 +88,13 @@ func TestProvidersCreateValidation(t *testing.T) {
 	if p["type"] != "google" {
 		t.Fatalf("type gemini stored as %v, want google", p["type"])
 	}
+
+	// A second create with the same id is a 409 with a readable message, not
+	// the SQLite primary-key error.
+	dup := map[string]any{"id": id, "name": "CT alias", "type": "gemini", "apiKey": "k"}
+	if e := c.post("/api/providers", dup).Want(409).Obj(); e["error"] != "Provider already exists" {
+		t.Fatalf("duplicate create: %v", e)
+	}
 }
 
 func TestProviderModels(t *testing.T) {

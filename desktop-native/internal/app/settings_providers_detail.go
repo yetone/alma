@@ -48,9 +48,14 @@ func (a *App) provPredefCard(c *ui.Context, p *theme.Palette, st *provState, d *
 		h.link, h.linkText = magpieDownloadURL, provT("settings.providersUi.getMagpie")
 	}
 	if prov == nil {
-		h.acts = func() {
-			if sButton(c.Key("enable"), p, btnPrimary, provT("settings.providersUi.enableProvider"), false).Clicked() {
-				a.provCreatePredefined(st, d)
+		// Until the list has loaded, "no provider" is unknown: don't offer
+		// to create one that may already exist (GitHub #959).
+		if st.loaded {
+			busy := st.creating[d.id]
+			h.acts = func() {
+				if sButton(c.Key("enable"), p, btnPrimary, provT("settings.providersUi.enableProvider"), busy).Clicked() && !busy {
+					a.provCreatePredefined(st, d)
+				}
 			}
 		}
 		a.provFrame(c, p, st, h, nil)
@@ -126,16 +131,19 @@ func (a *App) provEnableSwitch(c *ui.Context, p *theme.Palette, st *provState, p
 	}
 }
 
-// provCreatePredefined is createPredefinedProvider.
+// provCreatePredefined is createPredefinedProvider. One request at a time
+// per provider: a second click while it is in flight is ignored (GitHub #959).
 func (a *App) provCreatePredefined(st *provState, d *provDef) {
-	if a.client == nil {
+	if a.client == nil || st.creating[d.id] {
 		return
 	}
+	st.creating[d.id] = true
 	body := provPredefBody(d, "")
 	client := a.client
 	go func() {
 		_, err := client.ProvCreate(a.ctx, body)
 		a.update(func() {
+			delete(st.creating, d.id)
 			if err != nil {
 				a.showError(d6ErrText(err))
 			}
