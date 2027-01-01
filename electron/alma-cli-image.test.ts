@@ -72,6 +72,58 @@ describe('alma image CLI', () => {
         }
     });
 
+    it.each([
+        { extraBody: '{"area":"2K","n":1}', args: [], expected: { area: '2K', n: 1 } },
+        { extraBody: '{"size":"512x512"}', args: [], expected: { size: '512x512' } },
+        {
+            extraBody: '{"model":"other","prompt":"other","size":"512x512","quality":"high"}',
+            args: ['--aspect', '16:9'],
+            expected: { size: '1536x1024', quality: 'high' },
+        },
+        { extraBody: undefined, args: [], expected: {} },
+        { extraBody: '{invalid', args: [], expected: {} },
+        { extraBody: '["wrong shape"]', args: [], expected: {} },
+    ])('uses Extra Body from the selected model as defaults for /images/generations ($extraBody)', async ({ extraBody, args, expected }) => {
+        let baseURL: string;
+        let receivedBody: unknown;
+        const server = createServer(async (req, res) => {
+            if (req.url === '/api/settings') {
+                return sendJson(res, { imageGen: { model: 'custom:picture', aspectRatio: 'auto' } });
+            }
+            if (req.url === '/api/providers') {
+                return sendJson(res, [
+                    {
+                        id: 'custom',
+                        type: 'custom',
+                        baseURL: `${baseURL}/v1`,
+                        availableModels: [
+                            { id: 'other', extraBody: '{"area":"4K"}' },
+                            { id: 'picture', extraBody },
+                        ],
+                    },
+                ]);
+            }
+            if (req.url === '/v1/images/generations') {
+                receivedBody = await readJson(req);
+                return sendJson(res, { data: [{ b64_json: Buffer.from('generated-image').toString('base64') }] });
+            }
+            res.writeHead(404).end();
+        });
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+        try {
+            const address = server.address();
+            if (!address || typeof address === 'string') throw new Error('Test server did not bind to TCP');
+            baseURL = `http://127.0.0.1:${address.port}`;
+            const { stdout } = await execFileAsync(process.execPath, [cliPath, 'image', 'generate', ...args, 'a cat'], {
+                env: { ...process.env, ALMA_API_URL: baseURL },
+            });
+            generatedPaths.push(stdout.trim());
+            expect(receivedBody).toEqual({ model: 'picture', prompt: 'a cat', ...expected });
+        } finally {
+            await new Promise<void>(resolve => server.close(() => resolve()));
+        }
+    });
+
     it('uses OpenRouter /images JSON input_references for a reference image', async () => {
         const tempDir = await mkdtemp(path.join(tmpdir(), 'alma-cli-image-'));
         const referencePath = path.join(tempDir, 'reference.jpg');
