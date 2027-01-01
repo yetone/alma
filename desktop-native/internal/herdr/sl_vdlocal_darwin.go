@@ -73,13 +73,13 @@ func SlVDReclaimFront(info SlVirtualDisplayInfo, before SlVDWindows) bool {
 	area := slCGRect{ax, ay, aw, ah}
 	// The window list runs front to back: the app's first is its front one.
 	var win slVDWindow
-	for _, w := range slVDWindows() {
-		if w.pid == pid && w.bounds.W >= 40 && w.bounds.H >= 40 {
+	for _, w := range slVDTargetWindows(pid, 0) {
+		if w.bounds.W >= 40 && w.bounds.H >= 40 {
 			win = w
 			break
 		}
 	}
-	if win.id == 0 || !slInside(win.bounds, area) {
+	if win.id == 0 || !slInside(win.bounds, area) || !SlVDOnline(info.ID) {
 		return false
 	}
 	return slVDReclaim(win, area, before)
@@ -88,7 +88,7 @@ func SlVDReclaimFront(info SlVirtualDisplayInfo, before SlVDWindows) bool {
 func slVDReclaim(win slVDWindow, area slCGRect, before SlVDWindows) bool {
 	to, ok := slCGRect{}, false
 	for _, w := range before {
-		if w.id == win.id && !slInside(w.bounds, area) {
+		if w.pid == win.pid && w.id == win.id && !slInside(w.bounds, area) {
 			to, ok = w.bounds, true
 			break
 		}

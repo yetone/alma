@@ -854,8 +854,9 @@ type slVDWindow struct {
 	bounds slCGRect
 }
 
-// slVDWindows is the normal (layer 0) windows on screen.
-func slVDWindows() []slVDWindow {
+// CoreGraphics 提供窗口顺序和屏幕上的外观。台前调度会把后台窗口画成
+// 侧边缩略图，不能用这里的矩形设置应用的真实窗口。
+func slVDListedWindows() []slVDWindow {
 	var out []slVDWindow
 	slPool(func() {
 		const onScreenOnly, excludeDesktop = 1 << 0, 1 << 4
@@ -896,9 +897,8 @@ func slInside(r, of slCGRect) bool {
 	return cx >= of.X && cx < of.X+of.W && cy >= of.Y && cy < of.Y+of.H
 }
 
-// slVDMoveWindows sets the frame of each listed window (by window id) of
-// pid through Accessibility; a window it has no frame for stays.
-func slVDMoveWindows(pid int32, frames map[uint32]slCGRect) {
+// 读写都按进程和窗口编号匹配同一个辅助功能对象。
+func slVDWithAXWindows(pid int32, visit func(wid uint32, el, aPos, aSize uintptr)) {
 	app := slVD.axApp(pid)
 	if app == 0 {
 		return
@@ -914,16 +914,22 @@ func slVDMoveWindows(pid int32, frames map[uint32]slCGRect) {
 		return
 	}
 	defer slVD.cfRelease(wins)
-	const kPoint, kSize = 1, 2
 	for i := 0; i < slVD.arrCount(wins); i++ {
 		el := slVD.arrAt(wins, i)
 		var wid uint32
-		if slVD.axWindowID(el, &wid) != 0 {
-			continue
+		if slVD.axWindowID(el, &wid) == 0 && wid != 0 {
+			visit(wid, el, aPos, aSize)
 		}
+	}
+}
+
+const slVDAXPoint, slVDAXSize = 1, 2
+
+func slVDMoveWindows(pid int32, frames map[uint32]slCGRect) {
+	slVDWithAXWindows(pid, func(wid uint32, el, aPos, aSize uintptr) {
 		f, ok := frames[wid]
 		if !ok {
-			continue
+			return
 		}
 		// Size, then place, then size again: a window too big for where it
 		// lands is shrunk by the first set or clamped by the second.
@@ -933,13 +939,13 @@ func slVDMoveWindows(pid int32, frames map[uint32]slCGRect) {
 			a    uintptr
 			kind uint32
 			p    unsafe.Pointer
-		}{{aSize, kSize, unsafe.Pointer(&sz)}, {aPos, kPoint, unsafe.Pointer(&pt)}, {aSize, kSize, unsafe.Pointer(&sz)}} {
+		}{{aSize, slVDAXSize, unsafe.Pointer(&sz)}, {aPos, slVDAXPoint, unsafe.Pointer(&pt)}, {aSize, slVDAXSize, unsafe.Pointer(&sz)}} {
 			if v := slVD.axValueNew(step.kind, step.p); v != 0 {
 				slVD.axSet(el, step.a, v)
 				slVD.cfRelease(v)
 			}
 		}
-	}
+	})
 }
 
 // slVDMainWait bounds the wait for the main thread: the main loop may be
@@ -1135,7 +1141,7 @@ func SlVDBringFront(d SlVirtualDisplayInfo, from uint32, keep func() bool) {
 				f()
 			}
 		},
-		windows: slVDWindows,
+		windows: slVDFrontWindows,
 		move:    slVDMoveWindowsOf,
 		sleep:   time.Sleep,
 		now:     time.Now,
@@ -1262,6 +1268,10 @@ func slVDBringFrontWith(d SlVirtualDisplayInfo, e slVDFrontEnv) {
 			}
 			return
 		}
+		// 等待应用返回真实窗口位置期间，手机可能已经断开或换了屏幕。
+		if !e.online(d.ID) || (e.keep != nil && !e.keep()) {
+			return
+		}
 		e.move(w.pid, map[uint32]slCGRect{w.id: slVDFill(to)})
 		e.logf("[screen-live] phone display %d at %v: window %d of pid %d (at %v) now fills it", d.ID, to, w.id, w.pid, w.bounds)
 	}
@@ -1321,8 +1331,11 @@ func SlVDMoveOnto(d SlVirtualDisplayInfo, wid uint32) bool {
 	if slLoadVD() != nil || !SlVDOnline(d.ID) || !slVD.axTrusted() {
 		return false
 	}
-	to := slVD.bounds(d.ID)
-	w, f, ok := slVDPlaceOnto(slVDWindows(), wid, to)
+	wins := slVDTargetWindows(0, wid)
+	if !SlVDOnline(d.ID) {
+		return false
+	}
+	w, f, ok := slVDPlaceOnto(wins, wid, slVD.bounds(d.ID))
 	if !ok {
 		return false
 	}
@@ -1363,7 +1376,7 @@ type SlVDWindows []slVDWindow
 // display comes: macOS may shuffle some as a display comes and goes, and
 // SlVDRestore puts them back once it has gone.
 func SlVDSnapshot() SlVDWindows {
-	if slLoadVD() != nil {
+	if slLoadVD() != nil || !slVD.axTrusted() {
 		return nil
 	}
 	return slVDWindows()
@@ -1372,34 +1385,31 @@ func SlVDSnapshot() SlVDWindows {
 // SlVDRestore puts every window of before that is still there, and was
 // moved, back where it was.
 func SlVDRestore(before SlVDWindows) {
-	if slLoadVD() != nil {
+	if len(before) == 0 || slLoadVD() != nil || !slVD.axTrusted() {
 		return
 	}
-	slVDRestore(before)
+	for pid, frames := range slVDRestoreFrames(before, slVDWindows()) {
+		slVDMoveWindowsOf(pid, frames)
+	}
 }
 
-func slVDRestore(before []slVDWindow) {
-	if !slVD.axTrusted() || len(before) == 0 {
-		return
-	}
-	was := map[uint32]slCGRect{}
+func slVDRestoreFrames(before, now []slVDWindow) map[int32]map[uint32]slCGRect {
+	was := map[uint32]slVDWindow{}
 	for _, w := range before {
-		was[w.id] = w.bounds
+		was[w.id] = w
 	}
 	byPid := map[int32]map[uint32]slCGRect{}
-	for _, w := range slVDWindows() {
-		f, ok := was[w.id]
-		if !ok || f == w.bounds {
+	for _, w := range now {
+		prev, ok := was[w.id]
+		if !ok || prev.pid != w.pid || prev.bounds == w.bounds {
 			continue
 		}
 		if byPid[w.pid] == nil {
 			byPid[w.pid] = map[uint32]slCGRect{}
 		}
-		byPid[w.pid][w.id] = f
+		byPid[w.pid][w.id] = prev.bounds
 	}
-	for pid, frames := range byPid {
-		slVDMoveWindowsOf(pid, frames)
-	}
+	return byPid
 }
 
 // ---- The helper process ----
