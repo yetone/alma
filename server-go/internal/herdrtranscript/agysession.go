@@ -714,7 +714,7 @@ func AgyConversations(s AgyScan, processes func() []AgyPaneProcs) AgyLook {
 		return out
 	}
 	list := strings.Join(pids, ",")
-	held := ParseLsofPresence(s.Run("lsof", "-a", "-p", list, "-d", "0-999", "-Fpn"), nil)
+	held := ParseLsofPresence(s.Run("lsof", "-nP", "-Fpn", "-p", list), nil)
 	bestPid := map[string]int{}
 	for _, p := range ParseAgyPs(s.Run("ps", "-ww", "-E", "-o", "pid=,command=", "-p", list)) {
 		out.addPane(p.Value)
@@ -743,7 +743,7 @@ func (s AgyScan) locksToAsk(locks, pids []string) []string {
 	}
 	known := map[string]bool{}
 	if len(pids) > 0 {
-		for _, line := range strings.Split(s.Run("lsof", "-a", "-p", strings.Join(pids, ","), "-d", "0-999", "-Fpn"), "\n") {
+		for _, line := range strings.Split(s.Run("lsof", "-nP", "-Fpn", "-p", strings.Join(pids, ",")), "\n") {
 			if m := agyPresenceRe.FindStringSubmatch(line); m != nil {
 				known[strings.ToLower(m[1])] = true
 			}

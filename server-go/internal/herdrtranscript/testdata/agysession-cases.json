@@ -849,7 +849,7 @@
         "p333\nn@DIR@/gem/x/presence/c0ffee00-3333-4444-8555-666677778888.lock\np111\nn@DIR@/gem/antigravity-cli/presence/0a1b2c3d-1111-4222-8333-444455556666.lock\n"
        ],
        [
-        "lsof -a -p 111,222,333 -d 0-999 -Fpn",
+        "lsof -nP -Fpn -p 111,222,333",
         "p111\nf3\nn@DIR@/gem/antigravity-cli/presence/0a1b2c3d-1111-4222-8333-444455556666.lock\nn@DIR@/gem/antigravity-cli/presence/BBBBBBBB-2222-4333-8444-555566667777.lock\np333\nn@DIR@/gem/x/presence/c0ffee00-3333-4444-8555-666677778888.lock\np222\nn/dev/null\nn@DIR@/elsewhere/presence/0a1b2c3d-1111-4222-8333-444455556666.lock\n"
        ],
        [
@@ -876,7 +876,7 @@
         "p333\nn@DIR@/gem/x/presence/c0ffee00-3333-4444-8555-666677778888.lock\np111\nn@DIR@/gem/antigravity-cli/presence/0a1b2c3d-1111-4222-8333-444455556666.lock\n"
        ],
        [
-        "lsof -a -p 111,222,333 -d 0-999 -Fpn",
+        "lsof -nP -Fpn -p 111,222,333",
         "p111\nf3\nn@DIR@/gem/antigravity-cli/presence/0a1b2c3d-1111-4222-8333-444455556666.lock\nn@DIR@/gem/antigravity-cli/presence/BBBBBBBB-2222-4333-8444-555566667777.lock\np333\nn@DIR@/gem/x/presence/c0ffee00-3333-4444-8555-666677778888.lock\np222\nn/dev/null\nn@DIR@/elsewhere/presence/0a1b2c3d-1111-4222-8333-444455556666.lock\n"
        ],
        [
@@ -903,7 +903,7 @@
         "p333\nn@DIR@/gem/x/presence/c0ffee00-3333-4444-8555-666677778888.lock\np111\nn@DIR@/gem/antigravity-cli/presence/0a1b2c3d-1111-4222-8333-444455556666.lock\n"
        ],
        [
-        "lsof -a -p 111,222,333 -d 0-999 -Fpn",
+        "lsof -nP -Fpn -p 111,222,333",
         "p111\nf3\nn@DIR@/gem/antigravity-cli/presence/0a1b2c3d-1111-4222-8333-444455556666.lock\nn@DIR@/gem/antigravity-cli/presence/BBBBBBBB-2222-4333-8444-555566667777.lock\np333\nn@DIR@/gem/x/presence/c0ffee00-3333-4444-8555-666677778888.lock\np222\nn/dev/null\nn@DIR@/elsewhere/presence/0a1b2c3d-1111-4222-8333-444455556666.lock\n"
        ],
        [
@@ -999,7 +999,7 @@
         "p5\nn@DIR@/home/.gemini/antigravity-cli/presence/d0d0d0d0-4444-4555-8666-777788889999.lock\n"
        ],
        [
-        "lsof -a -p 5 -d 0-999 -Fpn",
+        "lsof -nP -Fpn -p 5",
         "p5\nn@DIR@/home/.gemini/antigravity-cli/presence/d0d0d0d0-4444-4555-8666-777788889999.lock\n"
        ],
        [

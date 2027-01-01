@@ -14,8 +14,8 @@ import (
 	"github.com/ebitengine/purego"
 )
 
-// LsofOpenFiles stands in for `lsof -a -p a,b,c -d 0-999 -Fpn` (the agy
-// and Codex scans) and `lsof -nP -Fpn -p a,b,c` (the held Pi session's)
+// LsofOpenFiles stands in for `lsof -a -p a,b,c -d 0-999 -Fpn` (the Codex
+// scan) and `lsof -nP -Fpn -p a,b,c` (the agy and held Pi session scans)
 // on macOS: each process's numbered descriptors that are files, as lsof
 // prints them (p<pid>, then f<fd> and n<path> for each), read from libproc
 // as lsof itself reads them. Sockets, pipes and the like are left out:

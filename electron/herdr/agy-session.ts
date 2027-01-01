@@ -411,7 +411,7 @@ export async function agyConversations(processes?: () => Map<string, AgyProcess[
     }
     for (const pid of lockScan.pids) pids.add(pid);
     if (pids.size === 0) return out;
-    const held = parseLsofPresence(await stdout('lsof', ['-a', '-p', [...pids].join(','), '-d', '0-999', '-Fpn']));
+    const held = parseLsofPresence(await stdout('lsof', ['-nP', '-Fpn', '-p', [...pids].join(',')]));
     const panes = parseAgyPs(await stdout('ps', ['-ww', '-E', '-o', 'pid=,command=', '-p', [...pids].join(',')]));
     const bestPid = new Map<string, number>();
     for (const [pid, pane] of panes) {

@@ -46,6 +46,9 @@ func TestAgyLocksToAsk(t *testing.T) {
 		if len(ran) != min(len(x.pids), 1) {
 			t.Errorf("%s: ran %v", x.name, ran)
 		}
+		if len(ran) == 1 && !strings.HasPrefix(ran[0], "lsof -nP -Fpn -p ") {
+			t.Errorf("%s: expected uncapped lsof form, got %q", x.name, ran[0])
+		}
 	}
 	// A scan with no way to ask (the other platforms, a fake Run) asks lsof
 	// about all of them, as before.

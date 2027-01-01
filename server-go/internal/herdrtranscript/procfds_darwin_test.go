@@ -181,6 +181,78 @@ func TestLsofOpenFilesLikeLsof(t *testing.T) {
 	}
 }
 
+// TestLsofOpenFilesHighFdPresenceLock verifies that the agy scan form
+// (`lsof -nP -Fpn -p <pids>`) discovers presence lock files opened at FD >= 1000
+// (e.g. when agy watches thousands of plugin files before starting a new
+// conversation), whereas the legacy `-d 0-999` form misses them.
+func TestLsofOpenFilesHighFdPresenceLock(t *testing.T) {
+	const convID = "4a5b6c7d-1111-4222-8333-444455556666"
+	var rl syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_NOFILE, &rl); err == nil && rl.Cur <= 1050 {
+		if rl.Max <= 1050 {
+			t.Skipf("RLIMIT_NOFILE hard limit %d too low for high-fd test", rl.Max)
+		}
+		rl.Cur = min(rl.Max, 2048)
+		if err := syscall.Setrlimit(syscall.RLIMIT_NOFILE, &rl); err != nil {
+			t.Skipf("cannot raise RLIMIT_NOFILE: %v", err)
+		}
+	}
+
+	root := t.TempDir()
+	lockPath := filepath.Join(root, ".gemini", "antigravity-cli", "presence", convID+".lock")
+	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lockPath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(lockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r1, _, errno := syscall.Syscall(syscall.SYS_FCNTL, f.Fd(), syscall.F_DUPFD, 1024)
+	_ = f.Close()
+	if errno != 0 {
+		t.Fatalf("F_DUPFD >= 1024 failed: %v", errno)
+	}
+	highFd := int(r1)
+	syscall.CloseOnExec(highFd)
+	t.Cleanup(func() { _ = syscall.Close(highFd) })
+	if highFd < 1000 {
+		t.Fatalf("expected duplicated fd >= 1000, got %d", highFd)
+	}
+
+	pid := strconv.Itoa(os.Getpid())
+	at := func(string) float64 { return 0 }
+
+	// The agy scan form must find the lock even at FD >= 1000.
+	ours, ok := LsofOpenFiles([]string{"-nP", "-Fpn", "-p", pid})
+	if !ok {
+		t.Fatal("libproc read failed")
+	}
+	got := ParseLsofPresence(ours, at)
+	if id, found := agyPairGet(got, pid); !found || id != convID {
+		t.Fatalf("high-fd presence lock (fd %d) not found by -nP -Fpn -p: got %v, want %s", highFd, got, convID)
+	}
+
+	// Confirm the legacy 0-999 form indeed misses this lock (proving the lock only lives at FD >= 1000).
+	capped, ok := LsofOpenFiles([]string{"-a", "-p", pid, "-d", "0-999", "-Fpn"})
+	if !ok {
+		t.Fatal("libproc capped read failed")
+	}
+	if id, found := agyPairGet(ParseLsofPresence(capped, at), pid); found && id == convID {
+		t.Fatalf("expected 0-999 form to miss lock at fd %d, but it found %s", highFd, id)
+	}
+
+	// Parity with real lsof when installed.
+	if _, err := exec.LookPath("lsof"); err == nil {
+		plain, _ := exec.Command("lsof", "-nP", "-Fpn", "-p", pid).Output()
+		if want := ParseLsofPresence(string(plain), at); !reflect.DeepEqual(got, want) {
+			t.Fatalf("libproc presence %v vs lsof %v", got, want)
+		}
+	}
+}
+
 // BenchmarkAgyLsof is the agy scan's look at a dozen agy processes' files
 // (HQ: 13 processes, 1,519 descriptors): lsof run, against libproc. cpu-ms
 // is the CPU it costs, lsof's own included.
@@ -197,7 +269,7 @@ func BenchmarkAgyLsof(b *testing.B) {
 		files = append(files, p)
 	}
 	list := strings.Join(holders(b, 13, files), ",")
-	args := []string{"-a", "-p", list, "-d", "0-999", "-Fpn"}
+	args := []string{"-nP", "-Fpn", "-p", list}
 	cpu := func() time.Duration {
 		var self, kids syscall.Rusage
 		syscall.Getrusage(syscall.RUSAGE_SELF, &self)
