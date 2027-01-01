@@ -186,6 +186,30 @@ func TestGitWorkflowBranchPrefix(t *testing.T) {
 	if got := GeneratedBranch(t.Context(), db, repo, "swarm/task"); got != "swarm/task" {
 		t.Fatalf("branch under an existing ref: %s", got)
 	}
+
+	t.Setenv("GIT_EDITOR", "")
+	os.Unsetenv("GIT_EDITOR") // Even an empty GIT_EDITOR overrides core.editor.
+	gitAt(t, wt.Path, "config", "core.editor", "false")
+	for _, c := range []struct{ dir, text string }{{repo, "mine"}, {wt.Path, "one"}, {wt.Path, "two"}} {
+		mpWrite(t, c.dir, "a.txt", c.text+"\n")
+		gitAt(t, c.dir, "add", "a.txt")
+		gitAt(t, c.dir, "commit", "-m", c.text)
+	}
+	want := func(method, op, body, answer string) {
+		t.Helper()
+		if got := jsonx.MarshalString(routetest.Obj(t, r, method, "/api/workspaces/"+wt.ID+"/git/"+op, body, 200)); got != answer {
+			t.Fatalf("%s %s = %s, want %s", method, op, got, answer)
+		}
+	}
+	const idle = `{"inProgress":false,"progress":null}`
+	want("GET", "rebase/status", "", idle)
+	want("POST", "rebase", `{"onto":"mine"}`, `{"success":false,"hasConflicts":true}`)
+	for _, s := range [][2]string{{"1", `{"success":false,"hasMoreConflicts":true}`}, {"2", `{"success":true,"hasMoreConflicts":false}`}} {
+		want("GET", "rebase/status", "", `{"inProgress":true,"progress":{"current":`+s[0]+`,"total":2}}`)
+		want("POST", "conflicts/resolve", `{"filePath":"a.txt","content":"mine `+s[0]+`\n"}`, `{"success":true}`)
+		want("POST", "rebase/continue", "", s[1])
+	}
+	want("GET", "rebase/status", "", idle)
 }
 
 func workflowCommit(t *testing.T, repo string, r *router.Registry) *jsonx.Object {

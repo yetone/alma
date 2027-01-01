@@ -872,10 +872,6 @@ func exists(p string) bool {
 	return err == nil
 }
 
-func (g *git) rebaseInProgress() bool {
-	return g.exists(g.join(".git", "rebase-merge")) || g.exists(g.join(".git", "rebase-apply"))
-}
-
 func (g *git) readIntFile(p string) any {
 	b, err := g.readFile(p)
 	if err != nil {
@@ -888,23 +884,28 @@ func (g *git) readIntFile(p string) any {
 	return f
 }
 
-func (g *git) rebaseProgress() any {
-	base := g.join(".git", "rebase-merge")
+func (g *git) rebaseStatus() (bool, any) {
+	dir, err := g.run("rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return false, nil
+	}
+	dir = strings.TrimSuffix(dir, "\n")
+	base := g.pathJoin(dir, "rebase-merge")
 	if !g.exists(base) {
-		base = g.join(".git", "rebase-apply")
+		base = g.pathJoin(dir, "rebase-apply")
 		if !g.exists(base) {
-			return nil
+			return false, nil
 		}
 	}
 	msgnum, end := g.pathJoin(base, "msgnum"), g.pathJoin(base, "end")
 	if !g.exists(msgnum) || !g.exists(end) {
-		return nil
+		return true, nil
 	}
 	cur, total := g.readIntFile(msgnum), g.readIntFile(end)
 	if cur == errParse || total == errParse {
-		return nil
+		return true, nil
 	}
-	return obj("current", cur, "total", total)
+	return true, obj("current", cur, "total", total)
 }
 
 func (g *git) conflicts() ([]any, error) {

@@ -5,6 +5,7 @@ package app
 // Merge), PostMergeDialog and ConflictResolutionPanel.
 
 import (
+	"cmp"
 	"strings"
 	"time"
 
@@ -405,7 +406,6 @@ func (a *App) artGPRActions(c *ui.Context, p *theme.Palette, s *artState, pr *ap
 							a.artGLoadPR(s)
 						}
 						a.artGChanged(s)
-						st.rebase = nil
 						a.artGRebaseStatus(s)
 					}
 				})
@@ -439,6 +439,7 @@ func (a *App) artGRebaseStatus(s *artState) {
 	if st.rebaseBusy {
 		return
 	}
+	st.rebase, st.round = nil, nil
 	st.rebaseBusy = true
 	a.artGGo(s, func(cl *api.Client, ws string) func() {
 		rb, err := cl.ArtGitRebaseStatus(a.ctx, ws)
@@ -446,7 +447,6 @@ func (a *App) artGRebaseStatus(s *artState) {
 			st.rebaseBusy = false
 			if err == nil {
 				st.rebase = rb
-				st.conflictsDone = false
 			}
 		}
 	})
@@ -563,17 +563,25 @@ func (a *App) artGPostMergeDialog(c *ui.Context, p *theme.Palette, s *artState) 
 
 // ---- ConflictResolutionPanel ----
 
+// Each stopped commit owns its callbacks, even after switching away and back.
+type artConflictRound struct {
+	conflicts                                         []api.ArtConflictedFile
+	resolutions                                       map[string]*api.ArtConflictResolution
+	resolving, conflictOpen                           map[string]bool
+	conflictErr                                       string
+	conflictsDone, resolvingAll, continuing, aborting bool
+}
+
 func (a *App) artGConflicts(c *ui.Context, p *theme.Palette, s *artState) {
-	st := &s.gitp
-	if st.resolutions == nil {
+	st := s.gitp.round
+	if st == nil {
+		st = &artConflictRound{conflictsDone: s.cl(a) == nil}
+		s.gitp.round = st
 		st.resolutions, st.resolving, st.conflictOpen = map[string]*api.ArtConflictResolution{}, map[string]bool{}, map[string]bool{}
-	}
-	if !st.conflictsDone && !st.conflictsBusy {
-		st.conflictsBusy = true
 		a.artGGo(s, func(cl *api.Client, ws string) func() {
 			files, err := cl.ArtGitConflicts(a.ctx, ws)
 			return func() {
-				st.conflictsBusy, st.conflictsDone = false, true
+				st.conflictsDone = true
 				if err == nil {
 					st.conflicts = files
 				}
@@ -581,14 +589,23 @@ func (a *App) artGConflicts(c *ui.Context, p *theme.Palette, s *artState) {
 		})
 	}
 	done := func() {
-		st.rebase = nil
-		st.conflicts, st.conflictsDone = nil, false
-		st.resolutions = map[string]*api.ArtConflictResolution{}
+		if s.gitp.round != st {
+			return
+		}
 		a.artGRebaseStatus(s)
 		a.artGChanged(s)
 	}
 	if !st.conflictsDone {
 		artGFill(c, i18n.T("artifactsUi.loadingConflicts", "Loading conflicts..."), p)
+		return
+	}
+	if st.conflicts == nil {
+		artDiffCentered(c, p, artGICircleAlert, p.Destructive, i18n.T("artifactsUi.conflicts", "Conflicts"), true,
+			i18n.T("artifactsUi.failedFileChanges", "Failed to load file changes"), func() {
+				if artGBtn(c.Key("retry"), p, artGOutline, 26, 8.45, false, artGIRefreshCw, false, i18n.T("artifactsUi.retry", "Retry"), false).Clicked() {
+					s.gitp.round = nil
+				}
+			})
 		return
 	}
 	if len(st.conflicts) == 0 {
@@ -695,13 +712,14 @@ func (a *App) artGConflicts(c *ui.Context, p *theme.Palette, s *artState) {
 				res, err := cl.ArtGitRebaseContinue(a.ctx, ws)
 				return func() {
 					st.continuing = false
-					if err != nil {
-						st.conflictErr = errText(err, "Failed to continue rebase")
+					if err != nil || !res.Success && !res.HasMoreConflicts {
+						st.conflictErr = errText(err, cmp.Or(res.Error, "Failed to continue rebase"))
 						return
 					}
-					if res != nil && res.HasConflicts {
-						st.conflictsDone = false
-						st.resolutions = map[string]*api.ArtConflictResolution{}
+					if res.HasMoreConflicts {
+						if s.gitp.round == st {
+							s.gitp.round, s.gitp.rebase = nil, &api.ArtRebaseStatus{InProgress: true}
+						}
 						return
 					}
 					done()
@@ -714,7 +732,7 @@ func (a *App) artGConflicts(c *ui.Context, p *theme.Palette, s *artState) {
 // artGConflictItem is ConflictFileItem: a collapsible row with its AI
 // wand, then the resolution's confidence and explanation.
 func (a *App) artGConflictItem(c *ui.Context, p *theme.Palette, s *artState, f api.ArtConflictedFile) {
-	st := &s.gitp
+	st := s.gitp.round
 	res := st.resolutions[f.Path]
 	open := st.conflictOpen[f.Path]
 	box := ui.Column(c).FillWidth().Radius(radiusMd).Clip()

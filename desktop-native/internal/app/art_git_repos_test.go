@@ -4,12 +4,12 @@ import (
 	"encoding/json"
 	"image/png"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -39,7 +39,7 @@ func gitOf(repo string, changed int) api.ArtGitStatus {
 func newArtGReposRig(t *testing.T, repos ...api.ArtGitRepo) *artGReposRig {
 	t.Helper()
 	r := &artGReposRig{artGMany: newArtGMany(t, api.ArtGitStatus{}), repos: repos}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+	r.mux.HandleFunc("/api/workspaces/w1/git/", func(w http.ResponseWriter, q *http.Request) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
@@ -69,10 +69,8 @@ func newArtGReposRig(t *testing.T, repos ...api.ArtGitRepo) *artGReposRig {
 		default:
 			json.NewEncoder(w).Encode(map[string]any{"success": true})
 		}
-	}))
-	t.Cleanup(srv.Close)
+	})
 	artPrefSet(artGReposKey, map[string]string{}) // another test's pick
-	r.a.client = api.NewClient(srv.URL)
 	r.s.wsPath = "/work/shop"
 	return r
 }
@@ -113,6 +111,69 @@ func (r *artGReposRig) shot(t *testing.T, name string) {
 	}
 	defer f.Close()
 	png.Encode(f, r.tt.Image())
+}
+
+func TestArtGitListsConflicts(t *testing.T) {
+	fxWithLang(t, "en")
+	r := newArtGReposRig(t, api.ArtGitRepo{})
+	reply := func(method, path string, bodies ...string) *atomic.Int32 {
+		var calls atomic.Int32
+		r.mux.HandleFunc(method+" /api/workspaces/w1"+path, func(w http.ResponseWriter, _ *http.Request) {
+			if body := bodies[min(int(calls.Add(1))-1, len(bodies)-1)]; body == "" {
+				http.Error(w, "could not read the index", 500)
+			} else {
+				w.Write([]byte(body))
+			}
+		})
+		return &calls
+	}
+	reply("GET", "", `{"id":"w1","isWorktree":true,"worktreeBranch":"topic"}`)
+	reply("GET", "/git/rebase/status", `{"inProgress":true,"progress":{"current":1,"total":2}}`)
+	reply("POST", "/git/conflicts/resolve-all-ai",
+		`{"results":[{"filePath":"notes.txt","explanation":"Kept both.","confidence":"high"},{"filePath":"draft.txt","confidence":"high"}]}`)
+	continued := reply("POST", "/git/rebase/continue",
+		`{"success":false,"hasMoreConflicts":false,"error":"the commit hook said no"}`, `{"success":false,"hasMoreConflicts":true}`)
+	lists := reply("GET", "/git/conflicts", "", `{"conflicts":[{"path":"notes.txt"}]}`, "", `{"conflicts":[{"path":"draft.txt"}]}`, `{"conflicts":[]}`)
+	r.a.artSetOpen(true)
+	has := r.tt.HasText
+	const none, failure = "No conflicts to resolve", "Failed to load file changes"
+	check := func(ok bool) {
+		t.Helper()
+		if !ok {
+			t.Fatalf("after %d lists and %d continues: %q", lists.Load(), continued.Load(), r.tt.Texts())
+		}
+	}
+	step := func(btn, want string) {
+		t.Helper()
+		if btn != "" {
+			c3Must(t, r.tt.Click(btn))
+		}
+		r.until(t, want, func() bool {
+			check(want == none || !has(none))
+			check(continued.Load() < 2 || !has("notes.txt") || has("high"))
+			return has(want)
+		})
+	}
+	stale := func() bool {
+		return has("notes.txt") || has("high") || has("Kept both.") || has("the commit hook said no")
+	}
+	loadAfterRetry := func(btn string, n int32, file string) {
+		step(btn, "Retry")
+		r.frames(8)
+		check(lists.Load() == n && has("Conflicts") && has(failure) && !has(none) && !has("Continue") && !has("1 conflict(s)") && !stale())
+		step("Retry", file)
+		check(has("1 conflict(s)") && !has("Retry"))
+	}
+	loadAfterRetry("", 1, "notes.txt")
+	step("Resolve All with AI", "high")
+	step("notes.txt", "Kept both.")
+	step("Continue Rebase", "the commit hook said no")
+	check(has("notes.txt") && has("high") && has("Kept both."))
+	loadAfterRetry("Continue Rebase", 3, "draft.txt")
+	check(continued.Load() == 2 && !stale())
+	step("Resolve All with AI", "high")
+	step("Continue Rebase", none)
+	check(has("Continue") && !has("Retry") && !has(failure))
 }
 
 // A folder that isn't a repository but holds some opens on the one with

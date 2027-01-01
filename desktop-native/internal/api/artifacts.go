@@ -181,6 +181,9 @@ type ArtRebaseStatus struct {
 type ArtRebaseResult struct {
 	Success      bool `json:"success"`
 	HasConflicts bool `json:"hasConflicts"`
+
+	HasMoreConflicts bool   `json:"hasMoreConflicts,omitempty"`
+	Error            string `json:"error,omitempty"`
 }
 
 // ArtTerminalSession is one /api/terminal/sessions row.
@@ -728,7 +731,7 @@ func (c *Client) ArtGitGenerateCommitMessage(ctx context.Context, id string) (st
 // ArtGitRebaseStatus reports an in-progress rebase.
 func (c *Client) ArtGitRebaseStatus(ctx context.Context, id string) (*ArtRebaseStatus, error) {
 	var out ArtRebaseStatus
-	return &out, c.do(ctx, http.MethodGet, artWS(id)+"/git/rebase", nil, &out)
+	return &out, c.do(ctx, http.MethodGet, artWS(id)+"/git/rebase/status", nil, &out)
 }
 
 // ArtGitRebase starts a rebase onto a branch ("" = upstream).
@@ -755,7 +758,7 @@ func (c *Client) ArtGitRebaseAbort(ctx context.Context, id string) error {
 // ArtGitConflicts lists conflicted files.
 func (c *Client) ArtGitConflicts(ctx context.Context, id string) ([]ArtConflictedFile, error) {
 	var out struct {
-		Files []ArtConflictedFile `json:"files"`
+		Files []ArtConflictedFile `json:"conflicts"`
 	}
 	return out.Files, c.do(ctx, http.MethodGet, artWS(id)+"/git/conflicts", nil, &out)
 }

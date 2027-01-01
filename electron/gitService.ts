@@ -1458,14 +1458,7 @@ export async function rebase(workspacePath: string, onto: string): Promise<{ suc
 
 // Check if a rebase is in progress
 export async function isRebaseInProgress(workspacePath: string): Promise<boolean> {
-    try {
-        // Check for rebase directory
-        const rebaseMergeExists = fs.existsSync(path.join(workspacePath, '.git', 'rebase-merge'));
-        const rebaseApplyExists = fs.existsSync(path.join(workspacePath, '.git', 'rebase-apply'));
-        return rebaseMergeExists || rebaseApplyExists;
-    } catch {
-        return false;
-    }
+    return (await getRebaseStatus(workspacePath)).inProgress;
 }
 
 // Get list of conflicted files
@@ -1550,7 +1543,8 @@ export async function resolveConflict(workspacePath: string, filePath: string, r
 // Continue the rebase after resolving conflicts
 export async function continueRebase(workspacePath: string): Promise<{ success: boolean; hasMoreConflicts: boolean; error?: string }> {
     try {
-        await runGit(workspacePath, ['rebase', '--continue']);
+        // Continuing commits, and git would open an editor for the message.
+        await runGit(workspacePath, ['-c', 'core.editor=:', 'rebase', '--continue']);
         return { success: true, hasMoreConflicts: false };
     } catch (error) {
         const errorMsg = error instanceof Error ? error.message : '';
@@ -1571,21 +1565,18 @@ export async function skipRebaseCommit(workspacePath: string): Promise<void> {
     await runGit(workspacePath, ['rebase', '--skip']);
 }
 
-// Get the current rebase progress
+export async function getRebaseStatus(workspacePath: string) {
+    const gitDir = (await runGit(workspacePath, ['rev-parse', '--absolute-git-dir']).catch(() => '')).replace(/\n$/, '');
+    const dir = gitDir && ['rebase-merge', 'rebase-apply'].map(name => path.join(gitDir, name)).find(fs.existsSync);
+    return { inProgress: !!dir, progress: dir ? readRebaseProgress(dir) : null };
+}
+
 export async function getRebaseProgress(workspacePath: string): Promise<{ current: number; total: number } | null> {
+    return (await getRebaseStatus(workspacePath)).progress;
+}
+
+function readRebaseProgress(basePath: string) {
     try {
-        const rebaseMergePath = path.join(workspacePath, '.git', 'rebase-merge');
-        const rebaseApplyPath = path.join(workspacePath, '.git', 'rebase-apply');
-
-        let basePath = '';
-        if (fs.existsSync(rebaseMergePath)) {
-            basePath = rebaseMergePath;
-        } else if (fs.existsSync(rebaseApplyPath)) {
-            basePath = rebaseApplyPath;
-        } else {
-            return null;
-        }
-
         const msgNumPath = path.join(basePath, 'msgnum');
         const endPath = path.join(basePath, 'end');
 
