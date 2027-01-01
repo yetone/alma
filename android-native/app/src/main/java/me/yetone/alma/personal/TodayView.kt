@@ -166,6 +166,7 @@ internal data class TodayLine(
     val last: Boolean = false,
 ) {
     sealed interface Kind {
+        data class Running(val count: Int) : Kind
         data class NeedsYou(val count: Int) : Kind
         data class Day(val day: LocalDate?) : Kind
         data class Part(val part: PartOfDay) : Kind
@@ -177,7 +178,7 @@ internal data class TodayLine(
     companion object {
         /** [quietFrom]: the quiet rows from there on are lines too; before it they belong to the fold. */
         fun lines(page: TodayPage, span: TodaySpan, quietFrom: Int?, zone: ZoneId = ZoneId.systemDefault()): List<TodayLine> {
-            val out = ArrayList<TodayLine>(page.attention.size + page.items.size + (if (quietFrom != null) page.quiet.size else 0) + 10)
+            val out = ArrayList<TodayLine>(page.active.size + page.attention.size + page.items.size + (if (quietFrom != null) page.quiet.size else 0) + 10)
             // The place is in the key too: a run that waits on the user may
             // be among the day's as well. A list takes a key only once.
             val seen = HashSet<String>()
@@ -188,6 +189,10 @@ internal data class TodayLine(
                     while (!seen.add(key)) key = "$place${r.id}#${n++}"
                     out += TodayLine(key, Kind.Row(r, dim), first = i == 0 && !under, last = i == rows.size - 1)
                 }
+            }
+            if (page.active.isNotEmpty()) {
+                out += TodayLine("active", Kind.Running(page.active.size))
+                rows(page.active, "active/")
             }
             if (page.attention.isNotEmpty()) {
                 out += TodayLine("needs", Kind.NeedsYou(page.attention.size))
@@ -219,6 +224,7 @@ internal data class TodayLine(
 @Composable
 private fun Line(line: TodayLine, page: TodayPage, span: TodaySpan, fold: Int, quietOpen: Boolean, toggle: () -> Unit, paint: CardPaint, open: (TodayRow) -> Unit) {
     when (val k = line.kind) {
+        is TodayLine.Kind.Running -> SectionTitle("Running now", k.count)
         is TodayLine.Kind.NeedsYou -> SectionTitle(if (L10n.chinese) L10n.tr("Needs you (Today)") else "Needs you", k.count)
         is TodayLine.Kind.Day -> SectionTitle(dayTitle(k.day))
         is TodayLine.Kind.Part -> SectionTitle(k.part.title)
@@ -303,7 +309,7 @@ private fun symbol(r: TodayRow): String = when (r.kind) {
 @Composable
 private fun tint(r: TodayRow): Color = when (r.status) {
     "failed" -> Theme.Personal.rust
-    "pending", "blocked", "waiting" -> Theme.Personal.ochre
+    "pending", "blocked", "waiting", "running" -> Theme.Personal.ochre
     else -> Theme.Personal.muted
 }
 

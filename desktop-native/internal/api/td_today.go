@@ -21,7 +21,7 @@ type TodayRow struct {
 	ID               string      `json:"id"`
 	Kind             string      `json:"kind"`   // routine | dispatch | inbound | approval | herdr
 	Title            string      `json:"title"`  // the source
-	Status           string      `json:"status"` // done | failed | waiting | pending | skipped | blocked
+	Status           string      `json:"status"` // done | failed | waiting | pending | skipped | blocked | running
 	Summary          string      `json:"summary"`
 	Failure          string      `json:"failure,omitempty"` // a failed run: quota | rateLimit | auth | network | overloaded
 	Retries          int         `json:"retries,omitempty"`
@@ -41,12 +41,14 @@ type TodayRow struct {
 // PersonalTodayResult is the answer: what needs the user, what came of
 // the runs, and the quiet ones.
 type PersonalTodayResult struct {
-	Date      string     `json:"date"`
-	Days      int        `json:"days"`
-	From      string     `json:"from"`
-	To        string     `json:"to"`
-	ThreadID  string     `json:"threadId,omitempty"`
-	Running   int        `json:"running"`
+	Date     string `json:"date"`
+	Days     int    `json:"days"`
+	From     string `json:"from"`
+	To       string `json:"to"`
+	ThreadID string `json:"threadId,omitempty"`
+	Running  int    `json:"running"`
+	// Active are the runs still going: one row each (status "running").
+	Active    []TodayRow `json:"active"`
 	Attention []TodayRow `json:"attention"`
 	Items     []TodayRow `json:"items"`
 	Quiet     []TodayRow `json:"quiet"`

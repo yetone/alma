@@ -35,6 +35,8 @@
             "waiting": "待機中",
             "blocked": "入力待ち",
             "failed": "失敗",
+            "running": "実行中",
+            "inProgress": "進行中",
             "quiet": "ほか {{count}} 件は報告なし",
             "emptyToday": "今日はまだ何もありません",
             "emptyYesterday": "昨日は何もありませんでした",

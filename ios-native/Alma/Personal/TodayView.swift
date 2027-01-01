@@ -75,6 +75,7 @@ struct PersonalTodayRow: Identifiable, Equatable, Sendable {
         case "pending": String(localized: "Needs your OK")
         case "blocked": String(localized: "Needs input")
         case "waiting": String(localized: "Waiting for you")
+        case "running": String(localized: "In progress")
         default: nil
         }
     }
@@ -92,7 +93,7 @@ struct PersonalTodayRow: Identifiable, Equatable, Sendable {
     var tint: Color {
         switch status {
         case "failed": Theme.Personal.rust
-        case "pending", "blocked", "waiting": Theme.Personal.ochre
+        case "pending", "blocked", "waiting", "running": Theme.Personal.ochre
         default: Theme.Personal.muted
         }
     }
@@ -120,6 +121,8 @@ struct PersonalTodayRow: Identifiable, Equatable, Sendable {
 
 struct PersonalToday: Equatable, Sendable {
     var running = 0
+    /// Runs still going when the answer was built (status "running").
+    var active: [PersonalTodayRow] = []
     var attention: [PersonalTodayRow] = []
     var items: [PersonalTodayRow] = []
     var quiet: [PersonalTodayRow] = []
@@ -128,12 +131,13 @@ struct PersonalToday: Equatable, Sendable {
 
     init(_ j: JSONValue?) {
         running = j?["running"]?.int ?? 0
+        active = (j?["active"]?.array ?? []).compactMap(PersonalTodayRow.init)
         attention = (j?["attention"]?.array ?? []).compactMap(PersonalTodayRow.init)
         items = (j?["items"]?.array ?? []).compactMap(PersonalTodayRow.init)
         quiet = (j?["quiet"]?.array ?? []).compactMap(PersonalTodayRow.init)
     }
 
-    var isEmpty: Bool { attention.isEmpty && items.isEmpty }
+    var isEmpty: Bool { active.isEmpty && attention.isEmpty && items.isEmpty }
 }
 
 extension AlmaAPI {
@@ -308,7 +312,7 @@ struct TodayView: View {
 /// and its last, each drawing its own strip of it (CardSlice).
 struct TodayLine: Identifiable, Equatable {
     enum Title: Hashable {
-        case needsYou, day(Date), part(PartOfDay)
+        case active, needsYou, day(Date), part(PartOfDay)
     }
 
     enum Kind: Equatable {
@@ -327,7 +331,7 @@ struct TodayLine: Identifiable, Equatable {
 
     static func lines(_ page: PersonalToday, span: TodaySpan, quietOpen: Bool) -> [TodayLine] {
         var out: [TodayLine] = []
-        out.reserveCapacity(page.attention.count + page.items.count + (quietOpen ? page.quiet.count : 0) + 10)
+        out.reserveCapacity(page.active.count + page.attention.count + page.items.count + (quietOpen ? page.quiet.count : 0) + 10)
 
         // The place in the id too: a run that waits on the user may be
         // among the day's as well.
@@ -342,6 +346,7 @@ struct TodayLine: Identifiable, Equatable {
             rows(list, in: place, gap: TodayMetrics.headerGap)
         }
 
+        if !page.active.isEmpty { section(.active, page.active, count: page.active.count, in: "active/") }
         if !page.attention.isEmpty { section(.needsYou, page.attention, count: page.attention.count, in: "needs/") }
         if page.isEmpty {
             out.append(TodayLine(id: "empty", kind: .empty(span), gap: TodayMetrics.sectionGap))
@@ -407,6 +412,7 @@ private struct TodayLineView: View {
 
     private static func text(_ title: TodayLine.Title) -> Text {
         switch title {
+        case .active: Text("Running now")
         case .needsYou: Text("Needs you")
         case let .day(d): Text(d.formatted(.dateTime.month().day().weekday()))
         case let .part(p): Text(p.title)

@@ -25,6 +25,14 @@ func tdFixture(state string) *api.PersonalTodayResult {
 	if state == "empty" {
 		return res
 	}
+	if state == "running" {
+		res.Active = []api.TodayRow{
+			{ID: "live", Kind: "dispatch", Title: "Read the six sites", Status: "running", At: tdAt(11, 50),
+				StartedAt: tdAt(11, 50), Summary: "five of six sites read", RunThreadID: "t-live"},
+		}
+		res.Running = 1
+		return res
+	}
 	res.Items = []api.TodayRow{
 		{ID: "clips", Kind: "dispatch", Title: "herdr · hunch", Status: "done", At: tdAt(11, 30), MessageID: "m2", ThreadID: "main",
 			Summary:     "Re-recorded the four demo clips at 60 fps and pushed them to the launch folder",
@@ -46,6 +54,11 @@ func tdFixture(state string) *api.PersonalTodayResult {
 		{ID: "hb1", Kind: "routine", Title: "Heartbeat", Status: "done", At: tdAt(9, 0), Summary: "HEARTBEAT_OK"},
 	}
 	if state == "attention" {
+		res.Active = []api.TodayRow{
+			{ID: "live", Kind: "routine", Title: "Evening sweep", Status: "running", At: tdAt(11, 55),
+				StartedAt: tdAt(11, 55), Summary: "Three sites checked, two to go"},
+		}
+		res.Running = 1
 		res.Attention = []api.TodayRow{
 			{ID: "approval:a1", Kind: "approval", Title: "Pay invoice", Status: "pending", At: tdAt(11, 42), ApprovalID: "a1",
 				MessageID: "m9", Summary: "Pay $40.00 to Acme Hosting for the October bill"},
@@ -197,6 +210,46 @@ func TestTodayEmpty(t *testing.T) {
 	}
 }
 
+// A run that is still going shows up while it runs: its own section on top,
+// its title and where it is now — not just "nothing yet today".
+func TestTodayRunning(t *testing.T) {
+	prev := i18n.Language()
+	i18n.SetLanguage("en")
+	defer i18n.SetLanguage(prev)
+	a, tt := tdApp("running", "light")
+	tdSettle(tt)
+	if tt.HasText("Nothing yet today") {
+		t.Fatal("a run in progress must not read as an empty day")
+	}
+	for _, want := range []string{"Running now", "Read the six sites", "five of six sites read", "In progress"} {
+		if !tt.HasText(want) {
+			t.Errorf("Today lacks %q", want)
+		}
+	}
+	// The running row opens the run's own conversation.
+	row, ok := tt.Find("Read the six sites")
+	if !ok {
+		t.Fatal("no running row")
+	}
+	tt.ClickAt(row.X+row.W/2, row.Y+row.H/2)
+	tdSettle(tt)
+	if a.current != "t-live" || a.tdShowing("t-live") {
+		t.Fatalf("clicking a running row opened current=%q showing=%v, want t-live", a.current, a.tdShowing("t-live"))
+	}
+
+	// On a day with waiting runs too, the running ones come first.
+	_, tt2 := tdApp("attention", "light")
+	tdSettle(tt2)
+	if !tt2.HasText("Running now") {
+		t.Fatal("no Running now section beside Needs you")
+	}
+	need, _ := tt2.Find("Needs you")
+	run, _ := tt2.Find("Running now")
+	if run.Y >= need.Y {
+		t.Errorf("Running now (y=%v) should sit above Needs you (y=%v)", run.Y, need.Y)
+	}
+}
+
 // TestTodayShots writes Today's three states, light and dark, English
 // and Chinese, into $ALMA_TODAY_SHOTS (design review).
 func TestTodayShots(t *testing.T) {
@@ -209,7 +262,7 @@ func TestTodayShots(t *testing.T) {
 	for _, lang := range []string{"en", "zh"} {
 		i18n.SetLanguage(lang)
 		for _, theme := range []string{"light", "dark"} {
-			for _, state := range []string{"output", "empty", "attention"} {
+			for _, state := range []string{"output", "empty", "attention", "running"} {
 				_, tt := tdApp(state, theme)
 				tt.SetScale(2)
 				tdSettle(tt)

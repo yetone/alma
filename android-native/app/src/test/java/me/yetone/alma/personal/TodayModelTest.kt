@@ -52,6 +52,27 @@ class TodayModelTest {
         assertEquals("routine", page.quiet.single().kind)
     }
 
+    @Test fun readsActiveRunsAndKeepsTheLegacyCount() {
+        val page = TodayPage.from(JsonValue.parse(
+            """{"running":1,
+               "active":[{"id":"live","kind":"routine","title":"Evening sweep","status":"running","summary":"Three sites checked, two to go","at":"2026-11-25T11:55:00.000Z","startedAt":"2026-11-25T11:55:00.000Z","runThreadId":"t-live"}],
+               "attention":[],"items":[],"quiet":[]}""",
+        ))
+        assertFalse(page.isEmpty)
+        assertEquals(1, page.running)
+        val live = page.active.single()
+        assertEquals("live", live.id)
+        assertEquals("running", live.status)
+        assertEquals("In progress", live.statusLabel)
+        assertEquals("Three sites checked, two to go", live.detail)
+        assertEquals("t-live", live.runThreadId)
+        // A computer on the old contract still has its running count and no rows.
+        val old = TodayPage.from(JsonValue.parse("""{"running":2,"attention":[],"items":[],"quiet":[]}"""))
+        assertEquals(2, old.running)
+        assertTrue(old.active.isEmpty())
+        assertTrue(old.isEmpty)
+    }
+
     @Test fun windows() {
         val d = LocalDate.of(2026, 11, 25)
         assertEquals(d to 1, TodaySpan.Today.window(d))

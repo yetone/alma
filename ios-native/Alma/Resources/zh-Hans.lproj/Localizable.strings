@@ -1472,6 +1472,7 @@
 /* Personal page: the Today tab (TodayView.swift). The tab is 今日; its first segment, the day, is "Today" = 今天. */
 "Today (tab)" = "今日";
 "Yesterday" = "昨天";
+"Running now" = "正在运行";
 "Needs you" = "需要你处理";
 "Nothing yet today" = "今天还没有产出";
 "Nothing yesterday" = "昨天没有产出";

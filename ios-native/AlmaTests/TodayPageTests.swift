@@ -52,6 +52,61 @@ final class TodayPageTests: XCTestCase {
         XCTAssertEqual(TodayLine.lines(PersonalToday(), span: .today, quietOpen: false).map(\.kind), [.empty(.today)])
     }
 
+    /// A run that is still going is its own section above "Needs you": its
+    /// row carries the progress, and the day does not read as empty.
+    func testRunningRunsComeFirstAndAreNotLost() {
+        var p = page(waiting: 1, items: 1, quiet: 0)
+        p.active = [
+            PersonalTodayRow(.object([
+                "id": .string("live"), "kind": .string("routine"), "title": .string("Evening sweep"),
+                "status": .string("running"), "summary": .string("Three sites checked, two to go"),
+                "at": .string(Date(timeIntervalSince1970: 1_800_000_100).ISO8601Format()),
+            ]))!,
+        ]
+        p.running = 1
+        XCTAssertFalse(p.isEmpty)
+        let lines = TodayLine.lines(p, span: .today, quietOpen: false)
+        XCTAssertEqual(lines.first?.kind, .header(.active, count: 1))
+        guard case let .row(row, _)? = lines.dropFirst().first?.kind else {
+            return XCTFail("no running row")
+        }
+        XCTAssertEqual(row.id, "live")
+        XCTAssertEqual(row.statusLabel, String(localized: "In progress"))
+        XCTAssertEqual(row.detail, "Three sites checked, two to go")
+        XCTAssertTrue(lines.contains(where: { if case .header(.needsYou, _) = $0.kind { true } else { false } }))
+        // Only a running run and nothing else: the page is not "empty".
+        var only = PersonalToday()
+        only.active = p.active
+        XCTAssertFalse(only.isEmpty)
+        let single = TodayLine.lines(only, span: .today, quietOpen: false)
+        XCTAssertFalse(single.contains(where: { if case .empty = $0.kind { true } else { false } }))
+        XCTAssertEqual(single.filter { if case .row = $0.kind { true } else { false } }.count, 1)
+    }
+
+    /// The new answer carries rows; the old one still carries the count.
+    func testReadsActiveRunsAndKeepsTheLegacyCount() {
+        let page = PersonalToday(.object([
+            "running": .number(1),
+            "active": .array([.object([
+                "id": .string("live"), "kind": .string("routine"), "title": .string("Evening sweep"),
+                "status": .string("running"), "summary": .string("Three sites checked, two to go"),
+                "at": .string("2026-11-25T11:55:00.000Z"), "startedAt": .string("2026-11-25T11:55:00.000Z"),
+                "runThreadId": .string("t-live"),
+            ])]),
+            "attention": [], "items": [], "quiet": [],
+        ]))
+        XCTAssertFalse(page.isEmpty)
+        XCTAssertEqual(page.running, 1)
+        XCTAssertEqual(page.active.first?.id, "live")
+        XCTAssertEqual(page.active.first?.statusLabel, String(localized: "In progress"))
+        XCTAssertEqual(page.active.first?.detail, "Three sites checked, two to go")
+        XCTAssertEqual(page.active.first?.runThreadId, "t-live")
+        let old = PersonalToday(.object(["running": .number(2), "attention": [], "items": [], "quiet": []]))
+        XCTAssertEqual(old.running, 2)
+        XCTAssertTrue(old.active.isEmpty)
+        XCTAssertTrue(old.isEmpty)
+    }
+
     func testAWeekOfRunsMakesOnlyTheRowsNearTheScreen() throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let app = AppModel(), model = PersonalTodayModel()

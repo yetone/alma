@@ -34,6 +34,29 @@ class TodayLinesTest {
         assertFalse("the last card is closed", open)
     }
 
+    @Test fun aRunningRunIsItsOwnSectionBeforeNeedsYou() {
+        val live = TodayRow("live", "routine", "Evening sweep", "running", "Three sites checked", noon)
+        val page = TodayPage(
+            attention = rows(1, "a"),
+            items = rows(1, "i"),
+            quiet = emptyList(),
+            active = listOf(live),
+            running = 1,
+        )
+        assertFalse(page.isEmpty)
+        val out = lines(page, TodaySpan.Today)
+        assertEquals(TodayLine.Kind.Running(1), out.first().kind)
+        assertEquals("active/live", out[1].key)
+        assertEquals(TodayLine.Kind.Row(live, false), out[1].kind)
+        assertEquals(TodayRow("x", "routine", "", "running", "", noon).statusLabel, "In progress")
+        assertCardsClosed(out)
+
+        // Only a run in progress, nothing else: the page is not empty.
+        val only = TodayPage(emptyList(), emptyList(), emptyList(), active = listOf(live), running = 1)
+        assertFalse(only.isEmpty)
+        assertTrue(lines(only, TodaySpan.Today).none { it.kind == TodayLine.Kind.Empty })
+    }
+
     @Test fun everyRunIsALineAndEveryCardIsClosed() {
         val page = TodayPage(rows(5, "a"), rows(74, "i", step = 2), rows(204, "q"), running = 0)
         val shut = lines(page, TodaySpan.Earlier)

@@ -35,6 +35,8 @@
             "waiting": "Waiting",
             "blocked": "Needs input",
             "failed": "Failed",
+            "running": "Running now",
+            "inProgress": "In progress",
             "quiet": "{{count}} more with nothing to report",
             "emptyToday": "Nothing yet today",
             "emptyYesterday": "Nothing yesterday",

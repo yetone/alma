@@ -72,6 +72,7 @@ data class TodayRow(
             "pending" -> "Needs your OK"
             "blocked" -> "Needs input"
             "waiting" -> "Waiting for you"
+            "running" -> "In progress"
             else -> null
         }
 
@@ -131,16 +132,19 @@ data class TodayPage(
     val attention: List<TodayRow>,
     val items: List<TodayRow>,
     val quiet: List<TodayRow>,
-    /** Runs still going (today only): they show up here once they end. */
+    /** Runs still going (today only): one row each, newest first. */
+    val active: List<TodayRow> = emptyList(),
+    /** How many of [active] there are: kept for computers that predate [active]. */
     val running: Int,
 ) {
-    val isEmpty: Boolean get() = attention.isEmpty() && items.isEmpty()
+    val isEmpty: Boolean get() = active.isEmpty() && attention.isEmpty() && items.isEmpty()
 
     companion object {
         fun from(j: JsonValue?) = TodayPage(
             attention = j?.get("attention")?.array.orEmpty().mapNotNull { TodayRow.from(it) },
             items = j?.get("items")?.array.orEmpty().mapNotNull { TodayRow.from(it) },
             quiet = j?.get("quiet")?.array.orEmpty().mapNotNull { TodayRow.from(it) },
+            active = j?.get("active")?.array.orEmpty().mapNotNull { TodayRow.from(it) },
             running = j?.get("running")?.int ?: 0,
         )
     }

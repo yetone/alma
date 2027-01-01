@@ -141,6 +141,7 @@ export function registerPersonalRoutes(
                 to: rg.to.toISOString(),
                 ...(main ? { threadId: main } : {}),
                 running: result.running,
+                active: result.active,
                 attention: result.attention,
                 items: result.items,
                 quiet: result.quiet,

@@ -35,6 +35,8 @@
             "waiting": "Đang chờ",
             "blocked": "Cần nhập",
             "failed": "Thất bại",
+            "running": "Đang chạy",
+            "inProgress": "Đang thực hiện",
             "quiet": "{{count}} mục khác không có gì để báo",
             "emptyToday": "Hôm nay chưa có gì",
             "emptyYesterday": "Hôm qua không có gì",

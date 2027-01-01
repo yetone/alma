@@ -344,6 +344,7 @@
 "Your computer uses a self-hosted relay without push keys, so it can't notify this phone. Notifications reach the Alma app only through the Alma relay." = "컴퓨터가 푸시 키 없이 직접 호스팅한 relay를 사용하고 있어서 이 휴대폰에 알림을 보낼 수 없어요. Alma 앱은 Alma relay를 거쳐야만 알림을 받을 수 있어요.";
 "Needs You" = "입력 필요";
 "Needs input" = "입력 필요";
+"Running now" = "실행 중";
 "Needs your OK" = "승인 필요";
 "Never" = "안 함";
 "New" = "새로 만들기";

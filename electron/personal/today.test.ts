@@ -76,7 +76,8 @@ describe('personal today', () => {
                 error: 'wrangler: 401\nstack',
             }),
             run({ id: 'wait', kind: 'dispatch', title: 'Pay invoice', status: 'waiting', startedAt: '2026-11-25T10:30:00.000Z' }),
-            run({ id: 'live', status: 'running', startedAt: '2026-11-25T11:50:00.000Z' }),
+            run({ id: 'live', status: 'running', title: 'Still going', startedAt: '2026-11-25T11:50:00.000Z', lastStep: 'read the morning report' }),
+            run({ id: 'live2', kind: 'routine', status: 'running', title: 'Morning brief', startedAt: '2026-11-25T11:55:00.000Z', milestone: 'Three sites checked, two to go' }),
         ];
         const aps = [
             {
@@ -99,9 +100,74 @@ describe('personal today', () => {
         // its heading only repeats the title ('brief'): the line after it is the summary
         expect(res.items.map(r => [r.id, r.summary])).toEqual([['brief', 'Three PRs']]);
         expect(res.quiet.map(r => r.id)).toEqual(['hb']);
-        expect(res.running).toBe(1);
+        expect(res.running).toBe(2);
+        // A run still going is a row too: newest first, with where it is now.
+        expect(res.active.map(r => r.id)).toEqual(['live2', 'live']);
+        expect(res.active[0]).toMatchObject({
+            id: 'live2',
+            kind: 'routine',
+            title: 'Morning brief',
+            status: 'running',
+            summary: 'Three sites checked, two to go',
+            at: '2026-11-25T11:55:00.000Z',
+            startedAt: '2026-11-25T11:55:00.000Z',
+        });
+        expect(res.active[1]).toMatchObject({
+            id: 'live',
+            title: 'Still going',
+            status: 'running',
+            summary: 'read the morning report',
+            startedAt: '2026-11-25T11:50:00.000Z',
+        });
+        // The running runs are not repeated among the finished output.
+        expect([...res.items, ...res.quiet, ...res.attention].map(r => r.id)).not.toContain('live');
         const y = buildToday(runs, aps, parseTodayRange('2026-11-24', 1, 0, now)!);
-        expect([y.attention.length, y.items.map(r => r.id), y.running]).toEqual([0, ['old'], 0]);
+        expect([y.attention.length, y.items.map(r => r.id), y.running, y.active.length]).toEqual([0, ['old'], 0, 0]);
+    });
+
+    it('keeps a running routine in the main conversation from borrowing an earlier report', () => {
+        const m = (id: string, role: string, text: string, at: string) =>
+            todayMessageOf({
+                id,
+                createdAt: at,
+                message: JSON.stringify({ role, parts: text ? [{ type: 'text', text }] : [] }),
+                metadata: {},
+            });
+        const res = buildToday(
+            [
+                {
+                    id: 'live',
+                    kind: 'routine',
+                    title: 'Evening sweep',
+                    status: 'running',
+                    threadId: 'main',
+                    source: 'cron',
+                    costUsd: 0,
+                    startedAt: '2026-11-25T11:55:00.000Z',
+                    milestone: 'Three sites checked, two to go',
+                },
+            ],
+            [],
+            parseTodayRange(undefined, 1, 0, now)!
+        );
+        enrichToday(
+            [
+                m('old', 'assistant', 'An earlier report', '2026-11-25T11:55:05.000Z'),
+                m('later', 'assistant', 'A later report', '2026-11-25T11:55:30.000Z'),
+            ],
+            'main',
+            res
+        );
+        expect(res.active[0]).toMatchObject({
+            id: 'live',
+            status: 'running',
+            summary: 'Three sites checked, two to go',
+            startedAt: '2026-11-25T11:55:00.000Z',
+            runThreadId: 'main',
+        });
+        expect(res.active[0].messageId).toBeUndefined();
+        expect(res.active[0].threadId).toBeUndefined();
+        expect(res.active[0].files).toBeUndefined();
     });
 
     it('points rows at the main conversation and its files', () => {

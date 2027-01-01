@@ -313,6 +313,7 @@ func (s *Service) today(w http.ResponseWriter, r *http.Request, _ []byte, _ bool
 		o.Set("threadId", mainID)
 	}
 	o.Set("running", float64(res.Running))
+	o.Set("active", rowsJSON(res.Active))
 	o.Set("attention", rowsJSON(res.Attention))
 	o.Set("items", rowsJSON(res.Items))
 	o.Set("quiet", rowsJSON(res.Quiet))

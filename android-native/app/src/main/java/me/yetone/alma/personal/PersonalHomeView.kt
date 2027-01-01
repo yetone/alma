@@ -316,7 +316,11 @@ fun PersonalHomeView(
                 scope.launch { revealMessage(app.threadModel(thread), msg) }
             }
             r.herdrPaneId != null -> app.open(me.yetone.alma.agents.AgentRoute.pane(r.herdrPaneId), push = true)
-            r.runThreadId != null -> app.open(r.runThreadId, push = true)
+            r.runThreadId != null -> if (r.runThreadId == home || r.runThreadId == threadId) {
+                setTab(PersonalTab.Chat)
+            } else {
+                app.open(r.runThreadId, push = true)
+            }
         }
     }
     val slot: @Composable () -> Unit = { Spacer(Modifier.fillMaxWidth().height(headerHeight)) }

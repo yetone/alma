@@ -71,7 +71,9 @@ func isoOf(t time.Time) string { return t.UTC().Format(todayISO) }
 // TodayResult is the route's answer before the message reads.
 type TodayResult struct {
 	Attention, Items, Quiet []*jsonx.Object
-	Running                 int
+	// Active holds the runs still going: one row each (status "running").
+	Active  []*jsonx.Object
+	Running int
 }
 
 func str(o *jsonx.Object, k string) string {
@@ -128,9 +130,31 @@ func BuildToday(runs, approvals []*jsonx.Object, rg TodayRange) TodayResult {
 	for _, r := range runs {
 		status := str(r, "status")
 		if status == "running" {
-			if rg.Live() {
-				res.Running++
+			if !rg.Live() {
+				continue
 			}
+			// A run that is still going is visible while it runs: its row
+			// says where it is, not only that something is running.
+			res.Running++
+			s := str(r, "milestone")
+			if s == "" {
+				s = str(r, "lastStep")
+			}
+			o := jsonx.NewObject()
+			o.Set("id", str(r, "id"))
+			o.Set("kind", str(r, "kind"))
+			o.Set("title", str(r, "title"))
+			o.Set("status", "running")
+			o.Set("summary", Gist(s, str(r, "title"), 200))
+			o.Set("at", str(r, "startedAt"))
+			setStr(o, "startedAt", str(r, "startedAt"))
+			setStr(o, "runThreadId", str(r, "threadId"))
+			setStr(o, "jobId", str(r, "jobId"))
+			if h, _ := jsonx.AsObject(r.Val("herdr")); h != nil {
+				setStr(o, "herdrPaneId", str(h, "paneId"))
+				setStr(o, "herdrWorkspaceId", str(h, "workspaceId"))
+			}
+			res.Active = append(res.Active, o)
 			continue
 		}
 		at := str(r, "completedAt")
@@ -190,7 +214,7 @@ func BuildToday(runs, approvals []*jsonx.Object, rg TodayRange) TodayResult {
 			res.Items = append(res.Items, o)
 		}
 	}
-	for _, l := range [][]*jsonx.Object{res.Attention, res.Items, res.Quiet} {
+	for _, l := range [][]*jsonx.Object{res.Attention, res.Items, res.Quiet, res.Active} {
 		sortNewest(l)
 	}
 	return res

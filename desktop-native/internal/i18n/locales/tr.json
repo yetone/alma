@@ -35,6 +35,8 @@
       "waiting": "Bekliyor",
       "blocked": "Giriş gerekli",
       "failed": "Başarısız",
+      "running": "Şimdi çalışıyor",
+      "inProgress": "Sürüyor",
       "quiet": "{{count}} daha fazla, rapor yok",
       "emptyToday": "Bugün henüz yok",
       "emptyYesterday": "Dün yok",

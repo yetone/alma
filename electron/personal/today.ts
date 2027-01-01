@@ -56,6 +56,9 @@ export interface TodayResult {
     attention: TodayRow[];
     items: TodayRow[];
     quiet: TodayRow[];
+    /** Runs still going when the answer was built: one row each, newest first. */
+    active: TodayRow[];
+    /** How many of `active` there are: kept for clients that predate `active`. */
     running: number;
 }
 
@@ -207,7 +210,7 @@ const newest = (a: TodayRow, b: TodayRow) => (Date.parse(b.at) || 0) - (Date.par
 
 /** Runs and approvals sorted into the window's rows. */
 export function buildToday(runs: BackgroundRun[], approvals: Approval[], rg: TodayRange): TodayResult {
-    const res: TodayResult = { attention: [], items: [], quiet: [], running: 0 };
+    const res: TodayResult = { attention: [], items: [], quiet: [], active: [], running: 0 };
     const live = isLive(rg);
     const titles = new Map(runs.map(r => [r.id, r.title]));
     const waitingOn = new Set<string>();
@@ -233,7 +236,25 @@ export function buildToday(runs: BackgroundRun[], approvals: Approval[], rg: Tod
     }
     for (const r of runs) {
         if (r.status === 'running') {
-            if (live) res.running++;
+            if (!live) continue;
+            // A run that is still going is visible while it runs: its row
+            // says where it is, not only that something is running.
+            res.running++;
+            res.active.push(
+                strip({
+                    id: r.id,
+                    kind: r.kind,
+                    title: r.title,
+                    status: 'running',
+                    summary: gist(r.milestone || r.lastStep, r.title),
+                    at: r.startedAt,
+                    startedAt: r.startedAt,
+                    runThreadId: r.threadId,
+                    jobId: r.jobId,
+                    herdrPaneId: r.herdr?.paneId,
+                    herdrWorkspaceId: r.herdr?.workspaceId,
+                })
+            );
             continue;
         }
         const at = r.completedAt || r.startedAt;
@@ -275,6 +296,7 @@ export function buildToday(runs: BackgroundRun[], approvals: Approval[], rg: Tod
     res.attention.sort(newest);
     res.items.sort(newest);
     res.quiet.sort(newest);
+    res.active.sort(newest);
     return res;
 }
 
@@ -306,9 +328,9 @@ export function blockedHerdrRows(chats: { paneId: string; status: string; [k: st
 export function enrichToday(msgs: TodayMessage[], mainId: string, res: TodayResult): void {
     if (!mainId || !msgs.length) return;
     const index = new Map(msgs.map((m, i) => [m.id, i]));
-    for (const row of [...res.attention, ...res.items, ...res.quiet]) {
+    for (const row of [...res.attention, ...res.items, ...res.quiet, ...res.active]) {
         let id = row.messageId;
-        if (!id && row.runThreadId === mainId && row.kind === 'routine') {
+        if (!id && row.status !== 'running' && row.runThreadId === mainId && row.kind === 'routine') {
             id = spokeIn(msgs, row.startedAt, row.at);
             if (id) row.messageId = id;
         }

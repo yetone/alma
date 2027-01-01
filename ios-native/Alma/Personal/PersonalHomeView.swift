@@ -462,8 +462,12 @@ struct PersonalHomeView: View {
     private func openElsewhere(_ row: PersonalTodayRow) {
         if let pane = row.herdrPaneId {
             app.open(threadId: AgentRoute.pane(pane), push: true)
-        } else if let id = row.runThreadId, id != threadId {
-            app.open(threadId: id, push: true)
+        } else if let id = row.runThreadId {
+            if id == threadId || id == liveId {
+                withAnimation(Motion.snappy) { tab = .chat }
+            } else {
+                app.open(threadId: id, push: true)
+            }
         } else {
             Haptics.notify(.warning)
         }

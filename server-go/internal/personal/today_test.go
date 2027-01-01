@@ -79,7 +79,8 @@ func TestBuildToday(t *testing.T) {
 		{"id":"wait","kind":"dispatch","title":"Pay invoice","status":"waiting","startedAt":"2026-11-25T10:30:00.000Z"},
 		{"id":"ign","kind":"inbound","title":"Mail: promo","status":"done","startedAt":"2026-11-25T10:40:00.000Z","completedAt":"2026-11-25T10:40:01.000Z","summary":"ignored","inbound":{"source":"email","action":"ignore","interrupt":false,"reason":"promo"}},
 		{"id":"herdr","kind":"dispatch","title":"herdr · hunch","status":"done","startedAt":"2026-11-25T11:00:00.000Z","completedAt":"2026-11-25T11:30:00.000Z","summary":"Clips re-recorded","herdr":{"paneId":"p1","workspaceId":"w1"}},
-		{"id":"live","kind":"dispatch","title":"Still going","status":"running","startedAt":"2026-11-25T11:50:00.000Z"}
+		{"id":"live","kind":"dispatch","title":"Still going","status":"running","startedAt":"2026-11-25T11:50:00.000Z","lastStep":"read the morning report","threadId":"t-live"},
+		{"id":"live2","kind":"routine","title":"Morning brief","status":"running","startedAt":"2026-11-25T11:55:00.000Z","milestone":"Three sites checked, two to go"}
 	]`)
 	aps := objs(t, `[
 		{"id":"a1","runId":"wait","threadId":"t9","category":"spend","action":"pay $40","summary":"Pay $40 to Acme","status":"pending","createdAt":"2026-11-25T10:31:00.000Z","messageId":"m9"},
@@ -95,8 +96,20 @@ func TestBuildToday(t *testing.T) {
 	if got := ids(res.Quiet); len(got) != 4 {
 		t.Fatalf("quiet %v", got)
 	}
-	if res.Running != 1 {
+	if res.Running != 2 {
 		t.Fatalf("running %d", res.Running)
+	}
+	// The runs still going are rows: newest first, each with where it is.
+	if got := ids(res.Active); len(got) != 2 || got[0] != "live2" || got[1] != "live" {
+		t.Fatalf("active %v", got)
+	}
+	if str(res.Active[0], "status") != "running" || str(res.Active[0], "title") != "Morning brief" ||
+		str(res.Active[0], "summary") != "Three sites checked, two to go" || str(res.Active[0], "at") != "2026-11-25T11:55:00.000Z" {
+		t.Fatalf("active row %s", res.Active[0])
+	}
+	if str(res.Active[1], "summary") != "read the morning report" || str(res.Active[1], "runThreadId") != "t-live" ||
+		str(res.Active[1], "startedAt") != "2026-11-25T11:50:00.000Z" {
+		t.Fatalf("active row %s", res.Active[1])
 	}
 	ap := res.Attention[0]
 	if str(ap, "title") != "Pay invoice" || str(ap, "summary") != "Pay $40 to Acme" || str(ap, "messageId") != "m9" {
@@ -114,8 +127,36 @@ func TestBuildToday(t *testing.T) {
 	// Yesterday: no live approvals, only its own run.
 	y, _ := ParseTodayRange("2026-11-24", 1, &tz, now)
 	res = BuildToday(runs, aps, y)
-	if len(res.Attention) != 0 || len(res.Items) != 1 || res.Running != 0 {
+	if len(res.Attention) != 0 || len(res.Items) != 1 || res.Running != 0 || len(res.Active) != 0 {
 		t.Fatalf("yesterday %v %v %d", ids(res.Attention), ids(res.Items), res.Running)
+	}
+}
+
+func TestEnrichTodayKeepsRunningRowWithoutReport(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "a.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if _, err := db.Exec(`CREATE TABLE chat_messages (id TEXT PRIMARY KEY, thread_id TEXT, message TEXT, metadata TEXT, created_at TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO chat_messages VALUES (?, ?, ?, ?, ?)`, "old", "main",
+		`{"role":"assistant","parts":[{"type":"text","text":"An earlier report"}]}`, `{}`, "2026-11-25T11:55:05.000Z"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
+	tz := 0
+	rg, _ := ParseTodayRange("", 1, &tz, now)
+	runs := objs(t, `[{"id":"live","kind":"routine","title":"Evening sweep","status":"running","threadId":"main","startedAt":"2026-11-25T11:55:00.000Z","milestone":"Three sites checked, two to go"}]`)
+	res := BuildToday(runs, nil, rg)
+	EnrichToday(context.Background(), db, "main", rg, res)
+	if len(res.Active) != 1 {
+		t.Fatalf("active %v", ids(res.Active))
+	}
+	o := res.Active[0]
+	if o.Has("messageId") || o.Has("threadId") || o.Has("files") || str(o, "runThreadId") != "main" || str(o, "summary") != "Three sites checked, two to go" {
+		t.Fatalf("running row %s", o)
 	}
 }
 

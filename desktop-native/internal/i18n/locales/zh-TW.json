@@ -35,6 +35,8 @@
             "waiting": "等待中",
             "blocked": "等你回覆",
             "failed": "失敗",
+            "running": "正在執行",
+            "inProgress": "進行中",
             "quiet": "還有 {{count}} 條沒有新內容",
             "emptyToday": "今天還沒有產出",
             "emptyYesterday": "昨天沒有產出",

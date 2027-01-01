@@ -222,7 +222,7 @@ func (a *App) tdPage(c *ui.Context, p *theme.Palette) {
 // tdBody is the rows of one answer.
 func (a *App) tdBody(c *ui.Context, p *theme.Palette, seg int, res *api.PersonalTodayResult) {
 	s := &a.td
-	if len(res.Attention)+len(res.Items)+len(res.Quiet) == 0 {
+	if len(res.Active)+len(res.Attention)+len(res.Items)+len(res.Quiet) == 0 {
 		ui.Column(c.Key("td-empty")).Grow(1).AlignItems(ui.Center).Justify(ui.Center).Padding(0, 0, 47, 0).Children(func() {
 			tdEmptyText(c, p, seg)
 		})
@@ -231,6 +231,15 @@ func (a *App) tdBody(c *ui.Context, p *theme.Palette, seg int, res *api.Personal
 	ui.Scroll(c.Key("td-scroll-" + strconv.Itoa(seg))).Grow(1).FillWidth().MinHeight(0).TrackScroll(&s.scroll[seg]).Children(func() {
 		ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(0, 19.5, 39, 19.5).Children(func() {
 			ui.Column(c.Key("td-col")).WidthPercent(100).MaxWidth(tdColW).MinWidth(0).Gap(1.625).Children(func() {
+				if len(res.Active) > 0 {
+					tdSection(c, p, i18n.T("personal.today.running", "Running now"), len(res.Active), false)
+					for _, r := range res.Active {
+						a.tdRow(c, p, r, seg, false, false)
+					}
+					if len(res.Attention) > 0 || len(res.Items) > 0 {
+						ui.Box(c).Height(13)
+					}
+				}
 				if len(res.Attention) > 0 {
 					tdSection(c, p, i18n.T("personal.today.needsYou", "Needs you"), len(res.Attention), false)
 					for _, r := range res.Attention {
@@ -240,7 +249,7 @@ func (a *App) tdBody(c *ui.Context, p *theme.Palette, seg int, res *api.Personal
 						ui.Box(c).Height(13)
 					}
 				}
-				if len(res.Attention)+len(res.Items) == 0 {
+				if len(res.Active)+len(res.Attention)+len(res.Items) == 0 {
 					ui.Column(c.Key("td-empty")).FillWidth().AlignItems(ui.Center).Padding(65, 0, 26, 0).Children(func() {
 						tdEmptyText(c, p, seg)
 					})
@@ -368,6 +377,8 @@ func tdStatusText(status string) string {
 		return i18n.T("personal.today.waiting", "Waiting")
 	case "blocked":
 		return i18n.T("personal.today.blocked", "Needs input")
+	case "running":
+		return i18n.T("personal.today.inProgress", "In progress")
 	}
 	return i18n.T("personal.today.pending", "Needs your OK")
 }
@@ -449,7 +460,7 @@ func (a *App) tdRow(c *ui.Context, p *theme.Palette, r api.TodayRow, seg int, at
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6.5).MinHeight(16.25).Children(func() {
 				ui.Text(c, r.Title).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
 					FontSize(12.35).FontWeight(600).LineHeight(1.3).TextColor(p.Foreground)
-				if attention {
+				if attention || r.Status == "running" {
 					ui.Text(c, tdStatusText(r.Status)).Shrink(0).FontSize(10.5).FontWeight(600).LineHeight(1.3).TextColor(tone).NoWrap()
 				}
 				ui.Text(c, tdWhen(r.At, seg)).Shrink(0).FontSize(10.5).LineHeight(1.3).FontFeatures("tnum").
