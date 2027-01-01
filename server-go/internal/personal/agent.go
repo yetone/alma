@@ -355,6 +355,30 @@ func (a *Agent) SetMainThread(ctx context.Context, threadID string) error {
 	return nil
 }
 
+// PastMainThreadIDs returns the thread IDs that were previously the main
+// conversation, newest first (excluding the current main thread), without
+// touching the host so it also works for the idle reader.
+func (a *Agent) PastMainThreadIDs() []string {
+	a.mu.Lock()
+	main := a.settingsLocked().ThreadID
+	past := append([]*jsonx.Object(nil), a.st.pastMain...)
+	a.mu.Unlock()
+	if len(past) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(past))
+	seen := map[string]bool{main: true}
+	for i := len(past) - 1; i >= 0; i-- {
+		id := sv(past[i], "threadId")
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	return out
+}
+
 // PastMainThreads is pastMainThreads(): the conversations that were the
 // main one before, newest first, each {threadId, until, title}; deleted
 // ones are left out.

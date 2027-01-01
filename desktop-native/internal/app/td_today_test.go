@@ -197,6 +197,69 @@ func TestTodayEmpty(t *testing.T) {
 	}
 }
 
+// After starting a new main conversation, clicking a Today row whose report
+// lives in the previous main conversation navigates to that old thread and
+// flashes the report message; if a report message is missing, it falls back
+// to the run's own thread instead of silently stopping (GitHub: #1245).
+func TestTodayOpensPastMainAndFallsBackToRunThread(t *testing.T) {
+	prev := i18n.Language()
+	i18n.SetLanguage("en")
+	defer i18n.SetLanguage(prev)
+	a, tt := tdApp("output", "light")
+	now := time.Now().UTC().Format(time.RFC3339)
+	a.threads = append(a.threads,
+		api.Thread{ID: "old-main", Title: "Previous Alma", UpdatedAt: now},
+		api.Thread{ID: "run-worker", Title: "Worker run", UpdatedAt: now},
+	)
+	oldTS := a.state("old-main")
+	oldTS.data = &api.ThreadWithMessages{
+		Thread:   api.Thread{ID: "old-main", Title: "Previous Alma", UpdatedAt: now},
+		Messages: []api.Message{mustMsg("m-old", "assistant", "Old report", 0)},
+	}
+	runTS := a.state("run-worker")
+	runTS.data = &api.ThreadWithMessages{
+		Thread:   api.Thread{ID: "run-worker", Title: "Worker run", UpdatedAt: now},
+		Messages: []api.Message{mustMsg("m-work", "assistant", "Worker output", 0)},
+	}
+	a.td.res[tdToday] = &api.PersonalTodayResult{
+		ThreadID: "main",
+		Items: []api.TodayRow{
+			{ID: "past", Kind: "dispatch", Title: "Old main dispatch", Status: "done", At: tdAt(9, 0),
+				MessageID: "m-old", ThreadID: "old-main", RunThreadID: "run-worker", Summary: "Old report"},
+			{ID: "deleted", Kind: "dispatch", Title: "Deleted report dispatch", Status: "done", At: tdAt(8, 30),
+				MessageID: "m-gone", RunThreadID: "run-worker", Summary: "Report message gone"},
+		},
+	}
+	tdSettle(tt)
+
+	pastRow, ok := tt.Find("Old main dispatch")
+	if !ok {
+		t.Fatal("missing old main dispatch row")
+	}
+	tt.ClickAt(pastRow.X+pastRow.W/2, pastRow.Y+pastRow.H/2)
+	tdSettle(tt)
+	if a.current != "old-main" {
+		t.Fatalf("current thread = %q, want old-main", a.current)
+	}
+	if f := a.n3aS().flash; f == nil || f.id != "m-old" {
+		t.Fatalf("expected flash on m-old in old-main, got %+v", f)
+	}
+
+	// Return to main's Today view and click a row whose report message was deleted.
+	a.navigate("main")
+	a.td.on = true
+	tdSettle(tt)
+	delRow, ok := tt.Find("Deleted report dispatch")
+	if !ok {
+		t.Fatal("missing deleted report dispatch row")
+	}
+	tt.ClickAt(delRow.X+delRow.W/2, delRow.Y+delRow.H/2)
+	tdSettle(tt)
+	if a.current != "run-worker" {
+		t.Fatalf("fallback current thread = %q, want run-worker", a.current)
+	}
+}
+
 // TestTodayShots writes Today's three states, light and dark, English
 // and Chinese, into $ALMA_TODAY_SHOTS (design review).
 func TestTodayShots(t *testing.T) {

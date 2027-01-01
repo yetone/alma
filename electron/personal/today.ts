@@ -298,23 +298,28 @@ export function blockedHerdrRows(chats: { paneId: string; status: string; [k: st
 }
 
 /**
- * Point the rows at the main conversation: a routine that spoke there itself
- * gets the message it said, and every row gets the files that came with its
- * message (its endResources and those of the file-only assistant messages
- * right after it).
+ * Point the rows at the conversation their report or routine message lives in:
+ * a routine that spoke in a main conversation gets the message it said, and
+ * every matched row gets its threadId and the files that came with its message
+ * (its endResources and those of the file-only assistant messages right after
+ * it). Rows that already matched an earlier thread are left untouched so
+ * callers can enrich across the current main chat, past main chats, and
+ * project reportThreadIds (GitHub: #1245).
  */
-export function enrichToday(msgs: TodayMessage[], mainId: string, res: TodayResult): void {
-    if (!mainId || !msgs.length) return;
+export function enrichToday(msgs: TodayMessage[], threadId: string, res: TodayResult, opts?: { allowSpokeIn?: boolean }): void {
+    if (!threadId || !msgs.length) return;
+    const allowSpokeIn = opts?.allowSpokeIn !== false;
     const index = new Map(msgs.map((m, i) => [m.id, i]));
     for (const row of [...res.attention, ...res.items, ...res.quiet]) {
+        if (row.threadId) continue;
         let id = row.messageId;
-        if (!id && row.runThreadId === mainId && row.kind === 'routine') {
+        if (!id && allowSpokeIn && row.runThreadId === threadId && row.kind === 'routine') {
             id = spokeIn(msgs, row.startedAt, row.at);
             if (id) row.messageId = id;
         }
         const i = id ? index.get(id) : undefined;
         if (i === undefined) continue;
-        row.threadId = mainId;
+        row.threadId = threadId;
         const files: unknown[] = [...msgs[i].files];
         for (let j = i + 1; j < msgs.length && msgs[j].role === 'assistant' && !msgs[j].text && msgs[j].files.length; j++) files.push(...msgs[j].files);
         const out = todayFiles(files);

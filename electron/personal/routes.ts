@@ -23,7 +23,9 @@ export function registerPersonalRoutes(
     /** The files the user sent in the dispatching turn, saved on this Mac; their paths go into the task. */
     turnAttachments?: (threadId: string, messageId?: string) => Promise<SavedAttachment[]>,
     /** The main conversation's messages created in [from, to) (ISO), for /api/personal/today. */
-    todayMessages?: (threadId: string, from: string, to: string) => TodayMessage[]
+    todayMessages?: (threadId: string, from: string, to: string) => TodayMessage[],
+    /** Resolve message IDs to their owning threadId across all threads, for /api/personal/today. */
+    messageThreads?: (messageIds: string[]) => Map<string, string>
 ): void {
     const fail = (res: Response, err: unknown) => {
         if (err instanceof PersonalError) return res.status(err.status).json({ error: err.message });
@@ -125,10 +127,39 @@ export function registerPersonalRoutes(
                 }
             }
             const main = a.settings().threadId || '';
-            if (main && todayMessages) {
+            if (todayMessages) {
                 const hour = 3600_000;
-                const msgs = todayMessages(main, new Date(rg.from.getTime() - hour).toISOString(), new Date(rg.to.getTime() + hour).toISOString());
-                enrichToday(msgs, main, result);
+                const fromISO = new Date(rg.from.getTime() - hour).toISOString();
+                const toISO = new Date(rg.to.getTime() + hour).toISOString();
+                const loaded = new Set<string>();
+                if (main) {
+                    loaded.add(main);
+                    enrichToday(todayMessages(main, fromISO, toISO), main, result);
+                }
+                const allRows = [...result.attention, ...result.items, ...result.quiet];
+                const unresolvedIds = [...new Set(allRows.filter(r => !r.threadId && r.messageId).map(r => r.messageId!))];
+                if (unresolvedIds.length > 0 && messageThreads) {
+                    const resolved = messageThreads(unresolvedIds);
+                    for (const tid of new Set(resolved.values())) {
+                        if (!tid || loaded.has(tid)) continue;
+                        loaded.add(tid);
+                        enrichToday(todayMessages(tid, fromISO, toISO), tid, result, { allowSpokeIn: false });
+                    }
+                    for (const row of allRows) {
+                        if (!row.threadId && row.messageId) {
+                            const tid = resolved.get(row.messageId);
+                            if (tid) row.threadId = tid;
+                        }
+                    }
+                }
+                const stillUnresolved = allRows.some(r => !r.threadId && (r.messageId || (r.kind === 'routine' && r.runThreadId)));
+                if (stillUnresolved) {
+                    for (const p of a.pastMainThreads()) {
+                        if (!p.threadId || loaded.has(p.threadId)) continue;
+                        loaded.add(p.threadId);
+                        enrichToday(todayMessages(p.threadId, fromISO, toISO), p.threadId, result);
+                    }
+                }
             }
             const days = Math.min(31, Math.max(1, Math.floor(Number(req.query.days) || 1)));
             const last = new Date(rg.to.getTime() - 1);

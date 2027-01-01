@@ -22,6 +22,7 @@ import (
 	"context"
 	"database/sql"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -233,7 +234,29 @@ type todayMsg struct {
 	files        []any
 }
 
-// readTodayMessages is the main conversation's messages in [from, to).
+func parseTodayMsg(id, at string, msg, meta sql.NullString) todayMsg {
+	m := todayMsg{id: id, at: at}
+	if v, err := jsonx.Parse([]byte(msg.String)); err == nil {
+		if o, _ := jsonx.AsObject(v); o != nil {
+			m.role = str(o, "role")
+			parts, _ := o.Val("parts").([]any)
+			for _, p := range parts {
+				po, _ := jsonx.AsObject(p)
+				if str(po, "type") == "text" && jsonx.TrimJS(str(po, "text")) != "" {
+					m.text = true
+				}
+			}
+		}
+	}
+	if v, err := jsonx.Parse([]byte(meta.String)); err == nil {
+		if o, _ := jsonx.AsObject(v); o != nil {
+			m.files, _ = o.Val("endResources").([]any)
+		}
+	}
+	return m
+}
+
+// readTodayMessages is one conversation's messages in [from, to).
 func readTodayMessages(ctx context.Context, db *sql.DB, threadID string, from, to time.Time) ([]todayMsg, error) {
 	rows, err := db.QueryContext(ctx, `SELECT id, message, metadata, created_at FROM chat_messages
 		WHERE thread_id = ? AND created_at >= ? AND created_at < ? ORDER BY created_at LIMIT 5000`,
@@ -249,50 +272,109 @@ func readTodayMessages(ctx context.Context, db *sql.DB, threadID string, from, t
 		if err := rows.Scan(&id, &msg, &meta, &at); err != nil {
 			return nil, err
 		}
-		m := todayMsg{id: id, at: at}
-		if v, err := jsonx.Parse([]byte(msg.String)); err == nil {
-			if o, _ := jsonx.AsObject(v); o != nil {
-				m.role = str(o, "role")
-				parts, _ := o.Val("parts").([]any)
-				for _, p := range parts {
-					po, _ := jsonx.AsObject(p)
-					if str(po, "type") == "text" && jsonx.TrimJS(str(po, "text")) != "" {
-						m.text = true
-					}
-				}
-			}
-		}
-		if v, err := jsonx.Parse([]byte(meta.String)); err == nil {
-			if o, _ := jsonx.AsObject(v); o != nil {
-				m.files, _ = o.Val("endResources").([]any)
-			}
-		}
-		out = append(out, m)
+		out = append(out, parseTodayMsg(id, at, msg, meta))
 	}
 	return out, rows.Err()
 }
 
-// EnrichToday points the rows at the main conversation: a routine that
-// spoke there itself gets the message it said, and every row gets the files
-// that came with its message (its endResources and those of the file-only
-// assistant messages right after it).
-func EnrichToday(ctx context.Context, db *sql.DB, mainID string, rg TodayRange, res TodayResult) {
-	if db == nil || mainID == "" {
+type locatedTodayMsg struct {
+	threadID string
+	msg      todayMsg
+}
+
+// locateTodayMessages looks up report/approval messages by primary key across
+// all threads, so runs reported in a previous main conversation (after the
+// user started a new main chat) or in a project reportThreadId still resolve
+// their threadId and attachments (GitHub: #1245).
+func locateTodayMessages(ctx context.Context, db *sql.DB, ids []string) (map[string]locatedTodayMsg, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]locatedTodayMsg, len(ids))
+	const chunk = 400
+	for start := 0; start < len(ids); start += chunk {
+		end := start + chunk
+		if end > len(ids) {
+			end = len(ids)
+		}
+		part := ids[start:end]
+		args := make([]any, len(part))
+		for i, id := range part {
+			args[i] = id
+		}
+		q := `SELECT id, thread_id, message, metadata, created_at FROM chat_messages WHERE id IN (?` + strings.Repeat(",?", len(part)-1) + `)`
+		rows, err := db.QueryContext(ctx, q, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id, tid, at string
+			var msg, meta sql.NullString
+			if err := rows.Scan(&id, &tid, &msg, &meta, &at); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if tid != "" {
+				out[id] = locatedTodayMsg{threadID: tid, msg: parseTodayMsg(id, at, msg, meta)}
+			}
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		rows.Close()
+	}
+	return out, nil
+}
+
+// EnrichToday points the rows at the conversation each report or routine
+// message actually lives in (the current main conversation, any past main
+// conversation after switching main chat, or a run's reportThreadId), and
+// attaches the files that came with it (its endResources and those of the
+// file-only assistant messages right after it).
+func EnrichToday(ctx context.Context, db *sql.DB, mainID string, rg TodayRange, res TodayResult, pastMainIDs ...string) {
+	if db == nil {
 		return
 	}
 	// A run's message lands a little after its window ends at midnight.
-	msgs, err := readTodayMessages(ctx, db, mainID, rg.From.Add(-time.Hour), rg.To.Add(time.Hour))
-	if err != nil || len(msgs) == 0 {
+	from, to := rg.From.Add(-time.Hour), rg.To.Add(time.Hour)
+	allRows := make([]*jsonx.Object, 0, len(res.Attention)+len(res.Items)+len(res.Quiet))
+	allRows = append(allRows, res.Attention...)
+	allRows = append(allRows, res.Items...)
+	allRows = append(allRows, res.Quiet...)
+	if len(allRows) == 0 {
 		return
 	}
-	index := map[string]int{}
-	for i, m := range msgs {
-		index[m.id] = i
+
+	loaded := map[string][]todayMsg{}
+	loadThread := func(tid string) []todayMsg {
+		if tid == "" {
+			return nil
+		}
+		if msgs, ok := loaded[tid]; ok {
+			return msgs
+		}
+		msgs, err := readTodayMessages(ctx, db, tid, from, to)
+		if err != nil {
+			msgs = nil
+		}
+		loaded[tid] = msgs
+		return msgs
 	}
-	for _, l := range [][]*jsonx.Object{res.Attention, res.Items, res.Quiet} {
-		for _, o := range l {
+	applyThread := func(tid string, msgs []todayMsg, allowSpokeIn bool) {
+		if tid == "" || len(msgs) == 0 {
+			return
+		}
+		index := make(map[string]int, len(msgs))
+		for i, m := range msgs {
+			index[m.id] = i
+		}
+		for _, o := range allRows {
+			if str(o, "threadId") != "" {
+				continue
+			}
 			id := str(o, "messageId")
-			if id == "" && str(o, "runThreadId") == mainID && o.Val("kind") == "routine" {
+			if id == "" && allowSpokeIn && str(o, "runThreadId") == tid && o.Val("kind") == "routine" {
 				id = spokeIn(msgs, str(o, "startedAt"), str(o, "at"))
 				setStr(o, "messageId", id)
 			}
@@ -300,7 +382,7 @@ func EnrichToday(ctx context.Context, db *sql.DB, mainID string, rg TodayRange, 
 			if !ok {
 				continue
 			}
-			o.Set("threadId", mainID)
+			o.Set("threadId", tid)
 			var files []any
 			files = append(files, msgs[i].files...)
 			for j := i + 1; j < len(msgs) && msgs[j].role == "assistant" && !msgs[j].text && len(msgs[j].files) > 0; j++ {
@@ -309,6 +391,77 @@ func EnrichToday(ctx context.Context, db *sql.DB, mainID string, rg TodayRange, 
 			if len(files) > 0 {
 				o.Set("files", todayFiles(files))
 			}
+		}
+	}
+
+	// Pass 1: current main conversation (common fast path).
+	if mainID != "" {
+		applyThread(mainID, loadThread(mainID), true)
+	}
+
+	// Pass 2: resolve any remaining messageIds across all threads (previous
+	// main conversations, project reportThreadIds, or messages created outside
+	// the ±1h window).
+	var missingIDs []string
+	seenID := map[string]bool{}
+	for _, o := range allRows {
+		if str(o, "threadId") != "" {
+			continue
+		}
+		if id := str(o, "messageId"); id != "" && !seenID[id] {
+			seenID[id] = true
+			missingIDs = append(missingIDs, id)
+		}
+	}
+	if len(missingIDs) > 0 {
+		located, err := locateTodayMessages(ctx, db, missingIDs)
+		if err == nil && len(located) > 0 {
+			extraThreads := map[string]bool{}
+			for _, loc := range located {
+				if loc.threadID != mainID {
+					extraThreads[loc.threadID] = true
+				}
+			}
+			for tid := range extraThreads {
+				applyThread(tid, loadThread(tid), false)
+			}
+			// Fallback when a located message was created outside [from, to).
+			for _, o := range allRows {
+				if str(o, "threadId") != "" {
+					continue
+				}
+				loc, ok := located[str(o, "messageId")]
+				if !ok {
+					continue
+				}
+				o.Set("threadId", loc.threadID)
+				if len(loc.msg.files) > 0 {
+					o.Set("files", todayFiles(loc.msg.files))
+				}
+			}
+		}
+	}
+
+	// Pass 3: routines that spoke directly in a past main conversation
+	// (no reportMessageId; runThreadId points at that old main thread).
+	if len(pastMainIDs) > 0 {
+		pastSet := make(map[string]bool, len(pastMainIDs))
+		for _, id := range pastMainIDs {
+			if id != "" && id != mainID {
+				pastSet[id] = true
+			}
+		}
+		pastRoutines := map[string]bool{}
+		for _, o := range allRows {
+			if str(o, "threadId") != "" || str(o, "messageId") != "" || o.Val("kind") != "routine" {
+				continue
+			}
+			if tid := str(o, "runThreadId"); pastSet[tid] {
+				pastRoutines[tid] = true
+			}
+		}
+		for tid := range pastRoutines {
+			applyThread(tid, loadThread(tid), true)
 		}
 	}
 }

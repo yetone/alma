@@ -40,8 +40,10 @@ type tdState struct {
 
 // tdJump is a row's message being brought into the list to be scrolled to.
 type tdJump struct {
-	thread, msg string
-	deadline    time.Time
+	thread, msg       string
+	fallbackPane      string
+	fallbackRunThread string
+	deadline          time.Time
 }
 
 const (
@@ -413,13 +415,19 @@ func tdWhen(iso string, seg int) string {
 	return t.Format("15:04")
 }
 
+// tdOpens reports whether clicking r has a destination to navigate to.
+func tdOpens(r api.TodayRow) bool {
+	return r.MessageID != "" || r.HerdrPaneID != "" || r.RunThreadID != ""
+}
+
 // tdRow is one run: what it is, when, the first line of what it said and
 // the files it made. dim is a quiet run's.
 func (a *App) tdRow(c *ui.Context, p *theme.Palette, r api.TodayRow, seg int, attention, dim bool) {
 	b := ui.ButtonBase(c.Key("td-row-"+r.ID)).FillWidth().Radius(radiusXl-2).Padding(8.125, 9.75).Gap(9.75).
 		AlignItems(ui.Start).Label(r.Title)
 	tone := tdStatusFg(p, r.Status)
-	hov := b.Hovered()
+	opens := tdOpens(r)
+	hov := opens && b.Hovered()
 	switch {
 	case attention && hov:
 		b.Background(tone.Alpha(.12))
@@ -475,7 +483,7 @@ func (a *App) tdRow(c *ui.Context, p *theme.Palette, r api.TodayRow, seg int, at
 			}
 		})
 	})
-	if b.Clicked() && !fileHit {
+	if opens && b.Clicked() && !fileHit {
 		a.tdOpen(r)
 	}
 }
@@ -518,7 +526,13 @@ func (a *App) tdOpen(r api.TodayRow) {
 	}
 	switch {
 	case r.MessageID != "" && thread != "":
-		a.td.jump = &tdJump{thread: thread, msg: r.MessageID, deadline: time.Now().Add(20 * time.Second)}
+		a.td.jump = &tdJump{
+			thread:            thread,
+			msg:               r.MessageID,
+			fallbackPane:      r.HerdrPaneID,
+			fallbackRunThread: r.RunThreadID,
+			deadline:          time.Now().Add(20 * time.Second),
+		}
 		if thread == a.current {
 			a.td.on = false
 		} else {
@@ -534,6 +548,22 @@ func (a *App) tdOpen(r api.TodayRow) {
 	}
 }
 
+// tdJumpFallback opens a row's secondary target when its report message is
+// no longer present in the target conversation (e.g. deleted or branched off).
+func (a *App) tdJumpFallback(j *tdJump) {
+	if j == nil {
+		return
+	}
+	if j.fallbackPane != "" {
+		host, _ := a.n3aCardHost(n3aHerdrChat{paneID: j.fallbackPane})
+		a.hdsOpenPane(host, j.fallbackPane)
+		return
+	}
+	if j.fallbackRunThread != "" && j.fallbackRunThread != j.thread {
+		a.navigate(j.fallbackRunThread)
+	}
+}
+
 // tdJumpTick brings a row's message into ts's list, a page of earlier
 // history at a time, and scrolls to it with the reply jump's flash.
 func (a *App) tdJumpTick(c *ui.Context, ts *threadState) {
@@ -543,6 +573,7 @@ func (a *App) tdJumpTick(c *ui.Context, ts *threadState) {
 	}
 	if time.Now().After(j.deadline) {
 		a.td.jump = nil
+		a.tdJumpFallback(j)
 		return
 	}
 	if ts.data == nil {
@@ -565,6 +596,7 @@ func (a *App) tdJumpTick(c *ui.Context, ts *threadState) {
 		a.ltFetchEarlier(ts, ts.data.Messages[0].ID) // lt_window.go
 	default:
 		a.td.jump = nil // not on the conversation's path
+		a.tdJumpFallback(j)
 		return
 	}
 	c.After(50 * time.Millisecond)

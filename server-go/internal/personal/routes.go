@@ -302,7 +302,7 @@ func (s *Service) today(w http.ResponseWriter, r *http.Request, _ []byte, _ bool
 		}
 	}
 	if s.Node != nil && s.Node.DB != nil {
-		EnrichToday(r.Context(), s.Node.DB(), mainID, rg, res)
+		EnrichToday(r.Context(), s.Node.DB(), mainID, rg, res, a.PastMainThreadIDs()...)
 	}
 	o := jsonx.NewObject()
 	o.Set("date", rg.To.AddDate(0, 0, -1).Format("2006-01-02"))

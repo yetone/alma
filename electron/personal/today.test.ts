@@ -154,4 +154,72 @@ describe('personal today', () => {
         expect(res.items[1]).toMatchObject({ id: 'brief', messageId: 'r1', threadId: 'main' });
         expect(res.items[1].files).toBeUndefined();
     });
+
+    it('resolves rows from a previous main conversation without overwriting matched rows (GitHub: #1245)', () => {
+        const m = (id: string, role: string, text: string, files: unknown[], at: string) =>
+            todayMessageOf({
+                id,
+                createdAt: at,
+                message: JSON.stringify({ role, parts: text ? [{ type: 'text', text }] : [] }),
+                metadata: { endResources: files },
+            });
+        const rg = parseTodayRange(undefined, 1, 0, now)!;
+        const res = buildToday(
+            [
+                {
+                    id: 'old-brief',
+                    kind: 'routine',
+                    title: 'Brief',
+                    status: 'done',
+                    threadId: 'old-main',
+                    source: 'cron',
+                    costUsd: 0,
+                    startedAt: '2026-11-25T08:00:00.000Z',
+                    completedAt: '2026-11-25T08:01:20.000Z',
+                    summary: 'Old brief',
+                },
+                {
+                    id: 'old-dispatch',
+                    kind: 'dispatch',
+                    title: 'Old task',
+                    status: 'done',
+                    threadId: 'w-old',
+                    source: 'x',
+                    costUsd: 0,
+                    startedAt: '2026-11-25T09:00:00.000Z',
+                    completedAt: '2026-11-25T09:05:00.000Z',
+                    summary: 'Old done',
+                    reportMessageId: 'm-old',
+                },
+                {
+                    id: 'new-dispatch',
+                    kind: 'dispatch',
+                    title: 'New task',
+                    status: 'done',
+                    threadId: 'w-new',
+                    source: 'x',
+                    costUsd: 0,
+                    startedAt: '2026-11-25T11:00:00.000Z',
+                    completedAt: '2026-11-25T11:05:00.000Z',
+                    summary: 'New done',
+                    reportMessageId: 'm-new',
+                },
+            ],
+            [],
+            rg
+        );
+        enrichToday([m('m-new', 'assistant', 'New done', [], '2026-11-25T11:05:01.000Z')], 'new-main', res);
+        enrichToday(
+            [
+                m('r-old', 'assistant', 'Old brief', [], '2026-11-25T08:01:30.000Z'),
+                m('m-old', 'assistant', 'Old done', [{ path: '/x/old.pdf', title: 'old.pdf' }], '2026-11-25T09:05:01.000Z'),
+            ],
+            'old-main',
+            res
+        );
+        const byId = Object.fromEntries(res.items.map(r => [r.id, r]));
+        expect(byId['new-dispatch']).toMatchObject({ threadId: 'new-main' });
+        expect(byId['old-dispatch']).toMatchObject({ threadId: 'old-main', files: [{ path: '/x/old.pdf', title: 'old.pdf' }] });
+        expect(byId['old-brief']).toMatchObject({ threadId: 'old-main', messageId: 'r-old' });
+    });
 });

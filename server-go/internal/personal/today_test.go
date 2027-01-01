@@ -162,6 +162,79 @@ func TestEnrichToday(t *testing.T) {
 	}
 }
 
+func TestEnrichTodayAfterSwitchingMainThread(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "a.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if _, err := db.Exec(`CREATE TABLE chat_messages (id TEXT PRIMARY KEY, thread_id TEXT, message TEXT, metadata TEXT, created_at TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	text := func(role, s string) string {
+		return `{"role":"` + role + `","parts":[{"type":"text","text":"` + s + `"}]}`
+	}
+	for _, r := range [][5]string{
+		// Old main conversation holds a dispatch report + follow-up file, a routine that spoke there, and an approval notice.
+		{"m-old", "old-main", text("assistant", "Old dispatch done"), `{}`, "2026-11-25T09:00:01.000Z"},
+		{"f-old", "old-main", `{"role":"assistant","parts":[]}`, `{"endResources":[{"type":"file","path":"/x/old.pdf","title":"old.pdf"}]}`, "2026-11-25T09:00:02.000Z"},
+		{"r-old", "old-main", text("assistant", "Old morning brief"), `{}`, "2026-11-25T08:01:30.000Z"},
+		{"a-old", "old-main", text("assistant", "Approve payment"), `{}`, "2026-11-25T09:15:00.000Z"},
+		// Project thread holds a report posted outside main.
+		{"m-proj", "proj-1", text("assistant", "Project report"), `{"endResources":[{"type":"file","path":"/x/proj.md"}]}`, "2026-11-25T09:30:01.000Z"},
+		// Report posted more than 1 hour after the window ends (outside ±1h readTodayMessages).
+		{"m-late", "old-main", text("assistant", "Late report"), `{"endResources":[{"type":"file","path":"/x/late.txt"}]}`, "2026-11-26T04:00:00.000Z"},
+		// New main conversation only has the new run.
+		{"m-new", "new-main", text("assistant", "New dispatch done"), `{}`, "2026-11-25T11:00:01.000Z"},
+	} {
+		if _, err := db.Exec(`INSERT INTO chat_messages VALUES (?, ?, ?, ?, ?)`, r[0], r[1], r[2], r[3], r[4]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
+	tz := 0
+	rg, _ := ParseTodayRange("", 1, &tz, now)
+	runs := objs(t, `[
+		{"id":"new-run","kind":"dispatch","title":"New task","status":"done","threadId":"w-new","startedAt":"2026-11-25T10:55:00.000Z","completedAt":"2026-11-25T11:00:00.000Z","summary":"New dispatch done","reportMessageId":"m-new"},
+		{"id":"proj-run","kind":"dispatch","title":"Proj task","status":"done","threadId":"w-proj","startedAt":"2026-11-25T09:25:00.000Z","completedAt":"2026-11-25T09:30:00.000Z","summary":"Project report","reportMessageId":"m-proj"},
+		{"id":"old-run","kind":"dispatch","title":"Old task","status":"done","threadId":"w-old","startedAt":"2026-11-25T08:55:00.000Z","completedAt":"2026-11-25T09:00:00.000Z","summary":"Old dispatch done","reportMessageId":"m-old"},
+		{"id":"late-run","kind":"dispatch","title":"Late task","status":"done","threadId":"w-late","startedAt":"2026-11-25T08:30:00.000Z","completedAt":"2026-11-25T08:35:00.000Z","summary":"Late report","reportMessageId":"m-late"},
+		{"id":"old-brief","kind":"routine","title":"Brief","status":"done","threadId":"old-main","startedAt":"2026-11-25T08:00:00.000Z","completedAt":"2026-11-25T08:01:20.000Z","summary":"Old morning brief"},
+		{"id":"gone-run","kind":"dispatch","title":"Deleted","status":"done","threadId":"w-gone","startedAt":"2026-11-25T07:00:00.000Z","completedAt":"2026-11-25T07:05:00.000Z","summary":"Deleted","reportMessageId":"m-deleted"}
+	]`)
+	aps := objs(t, `[
+		{"id":"a1","runId":"old-run","threadId":"w-old","category":"spend","action":"pay","summary":"Approve payment","status":"pending","createdAt":"2026-11-25T09:15:00.000Z","messageId":"a-old"}
+	]`)
+	res := BuildToday(runs, aps, rg)
+	EnrichToday(context.Background(), db, "new-main", rg, res, "old-main")
+
+	byID := map[string]*jsonx.Object{}
+	for _, o := range append(append([]*jsonx.Object{}, res.Attention...), res.Items...) {
+		byID[str(o, "id")] = o
+	}
+	if str(byID["new-run"], "threadId") != "new-main" {
+		t.Fatalf("new-run: %s", byID["new-run"])
+	}
+	if str(byID["old-run"], "threadId") != "old-main" || jsonx.MarshalString(byID["old-run"].Val("files")) != `[{"path":"/x/old.pdf","title":"old.pdf"}]` {
+		t.Fatalf("old-run: %s", byID["old-run"])
+	}
+	if str(byID["proj-run"], "threadId") != "proj-1" || jsonx.MarshalString(byID["proj-run"].Val("files")) != `[{"path":"/x/proj.md"}]` {
+		t.Fatalf("proj-run: %s", byID["proj-run"])
+	}
+	if str(byID["late-run"], "threadId") != "old-main" || jsonx.MarshalString(byID["late-run"].Val("files")) != `[{"path":"/x/late.txt"}]` {
+		t.Fatalf("late-run: %s", byID["late-run"])
+	}
+	if str(byID["old-brief"], "threadId") != "old-main" || str(byID["old-brief"], "messageId") != "r-old" {
+		t.Fatalf("old-brief: %s", byID["old-brief"])
+	}
+	if str(byID["approval:a1"], "threadId") != "old-main" {
+		t.Fatalf("approval:a1: %s", byID["approval:a1"])
+	}
+	if str(byID["gone-run"], "threadId") != "" {
+		t.Fatalf("deleted message should leave threadId empty: %s", byID["gone-run"])
+	}
+}
+
 func TestGist(t *testing.T) {
 	for _, c := range [][2]string{
 		// A spoken opener goes; a correction keeps only what it corrected to.
