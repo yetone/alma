@@ -418,3 +418,34 @@ func TestSpGuardedCloseStopsWatch(t *testing.T) {
 	src.Close()
 	o.none(t)
 }
+
+// #932: when a voice-processed input opens without delivering a single frame
+// (for example Voice Capture DSP on an idle Bluetooth A2DP sink), spGuarded
+// falls back after spFirstFrameAfter rather than waiting the full 1.5 s
+// mid-stream spStallAfter.
+func TestSpGuardedInitialStarvationUsesFastTimeout(t *testing.T) {
+	oldStall, oldFirst := spStallAfter, spFirstFrameAfter
+	spStallAfter = 2 * time.Second
+	spFirstFrameAfter = 40 * time.Millisecond
+	t.Cleanup(func() {
+		spStallAfter = oldStall
+		spFirstFrameAfter = oldFirst
+	})
+	o := newSpFakeOpener()
+	rec := &spRecorder{}
+	start := time.Now()
+	src, err := spOpenGuarded(o.open, rec.onFrames)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer src.Close()
+	voice := o.next(t)
+	plain := o.next(t)
+	if elapsed := time.Since(start); elapsed >= time.Second {
+		t.Fatalf("initial fallback took %v, want well under spStallAfter (%v)", elapsed, spStallAfter)
+	}
+	if plain.voice {
+		t.Fatal("fallback input is voice-processed")
+	}
+	spWaitFor(t, "voice input closed", voice.isClosed)
+}

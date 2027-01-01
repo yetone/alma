@@ -13,6 +13,118 @@ import (
 	"unsafe"
 )
 
+func TestPackAECDeviceIndexes(t *testing.T) {
+	// MFPKEY_WMAAECMA_DEVICE_INDEXES packs the render (speaker) index in the
+	// high 16 bits and the capture (microphone) index in the low 16 bits (#932).
+	cases := []struct {
+		mic, spk int
+		want     uint32
+	}{
+		{0, 0, 0x00000000},
+		{0, 1, 0x00010000},
+		{1, 0, 0x00000001},
+		{2, 5, 0x00050002},
+		{-1, -1, 0xffffffff},
+	}
+	for _, tc := range cases {
+		got := uint32(int32(packAECDeviceIndexes(tc.mic, tc.spk)))
+		if got != tc.want {
+			t.Fatalf("packAECDeviceIndexes(mic=%d, spk=%d) = %#08x, want %#08x", tc.mic, tc.spk, got, tc.want)
+		}
+	}
+
+	// Verify CLSID_CWMAudioAEC's IPropertyStore accepts and preserves the packed VT_I4 value.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if failed(firstHR(procCoInitializeEx.Call(0, coinitMultithreaded))) {
+		return
+	}
+	var dmo uintptr
+	if hr, _, _ := procCoCreateInstance.Call(uintptr(unsafe.Pointer(&clsidCWMAudioAEC)), 0, clsctxInprocServer,
+		uintptr(unsafe.Pointer(&iidIMediaObject)), uintptr(unsafe.Pointer(&dmo))); failed(hr) {
+		return
+	}
+	defer release(dmo)
+	var props uintptr
+	if failed(comCall(dmo, 0, uintptr(unsafe.Pointer(&iidIPropertyStore)), uintptr(unsafe.Pointer(&props)))) {
+		return
+	}
+	defer release(props)
+	key := propertyKey{fmtid: mfpkeyWMAAECMA, pid: aecDeviceIndexesKey}
+	setVal := propVariant{vt: vtI4, val: packAECDeviceIndexes(0, 1)}
+	if hr := comCall(props, 6, uintptr(unsafe.Pointer(&key)), uintptr(unsafe.Pointer(&setVal))); failed(hr) {
+		t.Fatalf("IPropertyStore.SetValue(MFPKEY_WMAAECMA_DEVICE_INDEXES): %v", hresult("SetValue", hr))
+	}
+	var gotVal propVariant
+	if hr := comCall(props, 5, uintptr(unsafe.Pointer(&key)), uintptr(unsafe.Pointer(&gotVal))); failed(hr) {
+		t.Fatalf("IPropertyStore.GetValue(MFPKEY_WMAAECMA_DEVICE_INDEXES): %v", hresult("GetValue", hr))
+	}
+	if gotVal.vt != vtI4 || uint32(int32(gotVal.val)) != 0x00010000 {
+		t.Fatalf("GetValue = {vt:%d val:%#08x}, want {vt:%d val:0x00010000}", gotVal.vt, uint32(int32(gotVal.val)), vtI4)
+	}
+}
+
+func firstHR(hr, _ uintptr, _ error) uintptr { return hr }
+
+func TestEndpointHasActiveSession(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if hr, _, _ := procCoInitializeEx.Call(0, coinitMultithreaded); failed(hr) {
+		t.Fatal(hresult("CoInitializeEx", hr))
+	}
+	var en, dev uintptr
+	if hr, _, _ := procCoCreateInstance.Call(uintptr(unsafe.Pointer(&clsidMMDeviceEnumerator)), 0, clsctxAll,
+		uintptr(unsafe.Pointer(&iidIMMDeviceEnumerator)), uintptr(unsafe.Pointer(&en))); failed(hr) {
+		t.Fatal(hresult("MMDeviceEnumerator", hr))
+	}
+	defer release(en)
+	if hr := comCall(en, 4, eRender, eConsole, uintptr(unsafe.Pointer(&dev))); failed(hr) || dev == 0 {
+		t.Skip("no default audio output endpoint on this machine")
+	}
+	defer release(dev)
+
+	if _, ok := endpointHasActiveSession(dev); !ok {
+		t.Fatal("endpointHasActiveSession failed to enumerate sessions")
+	}
+
+	// Start a silent shared-mode render stream and confirm the endpoint reports active.
+	var c uintptr
+	if hr := comCall(dev, 3, uintptr(unsafe.Pointer(&iidIAudioClient)), clsctxAll, 0, uintptr(unsafe.Pointer(&c))); failed(hr) {
+		t.Skipf("Activate(IAudioClient): %v", hresult("Activate", hr))
+	}
+	defer release(c)
+	var mix *waveFormatExtensible
+	if hr := comCall(c, 8, uintptr(unsafe.Pointer(&mix))); failed(hr) || mix == nil {
+		t.Fatal(hresult("GetMixFormat", hr))
+	}
+	defer procCoTaskMemFree.Call(uintptr(unsafe.Pointer(mix)))
+	if hr := comCall(c, 3, audclntShareModeShared, 0, 200*10000, 0, uintptr(unsafe.Pointer(mix)), 0); failed(hr) {
+		t.Skipf("IAudioClient.Initialize: %v", hresult("Initialize", hr))
+	}
+	var rc uintptr
+	if hr := comCall(c, 14, uintptr(unsafe.Pointer(&iidIAudioRenderClient)), uintptr(unsafe.Pointer(&rc))); failed(hr) {
+		t.Fatal(hresult("GetService(render)", hr))
+	}
+	defer release(rc)
+	var size uint32
+	comCall(c, 4, uintptr(unsafe.Pointer(&size)))
+	if size > 0 {
+		var p uintptr
+		if !failed(comCall(rc, 3, uintptr(size), uintptr(unsafe.Pointer(&p)))) {
+			comCall(rc, 4, uintptr(size), audclntBufferFlagSilent)
+		}
+	}
+	if hr := comCall(c, 10); failed(hr) {
+		t.Fatal(hresult("IAudioClient.Start", hr))
+	}
+	defer comCall(c, 11)
+
+	active, ok := endpointHasActiveSession(dev)
+	if !ok || !active {
+		t.Fatalf("endpointHasActiveSession while stream started = (%v, %v), want (true, true)", active, ok)
+	}
+}
+
 func TestLinResampler(t *testing.T) {
 	// 16 kHz in 160-sample chunks to 48 kHz: three times the samples, and
 	// a sine stays a sine across the chunks.
