@@ -67,6 +67,10 @@ const sessionTTL = 10 * time.Minute
 // Context is PtcSessionContext plus the Go turn the session belongs to.
 type Context struct {
 	ThreadID, MessageID, Source, ParentToolCallID, TurnID string
+	// VisionInput is the turn model's image-input capability (nil: unknown),
+	// forwarded in X-Alma-Go-Ptc so vision-gated tools running through
+	// /api/tools/invoke see the same capability as direct tool calls.
+	VisionInput *bool
 	// Native (G3c step 4b), set by the turn, answers an invoke whose tool
 	// the turn runs natively: the response body and the call's record (the
 	// toolCalls element). ok false forwards the call to Node.
@@ -349,6 +353,9 @@ func (h *Host) rewrite(pr *httputil.ProxyRequest) {
 		c.Set("source", f.ctx.Source)
 		c.Set("parentToolCallId", f.ctx.ParentToolCallID)
 		c.Set("turnId", f.ctx.TurnID)
+		if f.ctx.VisionInput != nil {
+			c.Set("visionInput", *f.ctx.VisionInput)
+		}
 		pr.Out.Header.Set(ContextHeader, base64.StdEncoding.EncodeToString(jsonx.Marshal(c)))
 	}
 }

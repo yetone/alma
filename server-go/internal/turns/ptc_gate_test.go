@@ -169,3 +169,29 @@ func TestPtcList(t *testing.T) {
 		t.Error("Node's list was answered in Go")
 	}
 }
+
+func TestPtcGateSkipsPersonalGateWhenVisionBlocks(t *testing.T) {
+	g := &gateHook{block: "personal gate blocked"}
+	tr, _, _, invoke := ptcTurn(t, g, ptcTool("BrowserScreenshot", "BrowserScreenshot"), ptcTool("Read", "Read"))
+
+	// Unknown vision (nil) and explicit false: let vision gate in Node block before personal gate runs.
+	no := false
+	for _, v := range []*bool{nil, &no} {
+		tr.p.TurnVisionInput = v
+		g.calls = nil
+		if _, _, ok := invoke(`{"name":"BrowserScreenshot","args":{}}`); ok || len(g.calls) != 0 {
+			t.Fatalf("vision=%v BrowserScreenshot: ok=%v calls=%+v, want forwarded without personal gate", v, ok, g.calls)
+		}
+		if _, _, ok := invoke(`{"name":"Read","args":{"file_path":"shot.png"}}`); ok || len(g.calls) != 0 {
+			t.Fatalf("vision=%v Read(image): ok=%v calls=%+v, want forwarded without personal gate", v, ok, g.calls)
+		}
+	}
+
+	// Confirmed vision (true): personal gate still runs for BrowserScreenshot and image Read.
+	yes := true
+	tr.p.TurnVisionInput = &yes
+	g.calls = nil
+	if ans, _, ok := invoke(`{"name":"BrowserScreenshot","args":{}}`); !ok || ans != `{"result":"personal gate blocked"}` || len(g.calls) != 1 {
+		t.Fatalf("vision=true BrowserScreenshot: ok=%v ans=%s calls=%+v", ok, ans, g.calls)
+	}
+}

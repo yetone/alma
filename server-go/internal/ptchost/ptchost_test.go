@@ -182,3 +182,41 @@ func TestNativeInvokeErrorStatus(t *testing.T) {
 		t.Fatalf("body = %s", w.Body.String())
 	}
 }
+
+func TestSessionForwardsVisionInput(t *testing.T) {
+	setHome(t)
+	node := newFakeNode(t)
+	addr := strings.TrimPrefix(node.srv.URL, "http://")
+	h := New(func() string { return addr }, "s3cret", http.DefaultTransport)
+	reg := router.New("")
+	h.Register(reg)
+
+	yes, no := true, false
+	cases := []struct {
+		name   string
+		vision *bool
+		want   string
+	}{
+		{"true", &yes, `{"threadId":"th","messageId":"m","source":"ptc-sandbox","parentToolCallId":"tc","turnId":"tu","visionInput":true}`},
+		{"false", &no, `{"threadId":"th","messageId":"m","source":"ptc-sandbox","parentToolCallId":"tc","turnId":"tu","visionInput":false}`},
+		{"nil", nil, `{"threadId":"th","messageId":"m","source":"ptc-sandbox","parentToolCallId":"tc","turnId":"tu"}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			id, token := h.Open(Context{ThreadID: "th", MessageID: "m", Source: "ptc-sandbox", ParentToolCallID: "tc", TurnID: "tu", VisionInput: tc.vision})
+			defer h.Discard(id)
+			body := `{"name":"BrowserScreenshot","args":{},"session":"` + id + `","token":"` + token + `"}`
+			w, err := routetest.Do(t, reg, "POST", "/api/tools/invoke", body)
+			if err != nil || w.Code != http.StatusOK {
+				t.Fatalf("invoke: err=%v code=%d body=%s", err, w.Code, w.Body.String())
+			}
+			raw, err := base64.StdEncoding.DecodeString(node.ctx)
+			if err != nil {
+				t.Fatalf("decode context header: %v", err)
+			}
+			if string(raw) != tc.want {
+				t.Fatalf("context = %s, want %s", raw, tc.want)
+			}
+		})
+	}
+}

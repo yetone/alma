@@ -31,6 +31,55 @@ export interface PtcSessionContext {
     source?: string;
     /** toolCallId of the run_script tool part — lets live inner-call events attach to it. */
     parentToolCallId?: string;
+    /** Turn model's image-input capability, forwarded into /api/tools/invoke tool hooks. */
+    visionInput?: boolean;
+}
+
+/**
+ * Decode Go's `X-Alma-Go-Ptc` bridge header (base64 JSON) into a PTC session
+ * context and turn id. Returns null on malformed payloads.
+ */
+export function parseGoPtcContextHeader(raw: string): (PtcSessionContext & { turnId: string }) | null {
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(Buffer.from(raw, 'base64').toString('utf8'));
+    } catch {
+        return null;
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const p = parsed as Record<string, unknown>;
+    const str = (v: unknown) => (typeof v === 'string' ? v : '');
+    return {
+        threadId: str(p.threadId),
+        messageId: str(p.messageId),
+        source: str(p.source) || undefined,
+        parentToolCallId: str(p.parentToolCallId) || undefined,
+        ...(typeof p.visionInput === 'boolean' ? { visionInput: p.visionInput } : {}),
+        turnId: str(p.turnId),
+    };
+}
+
+/**
+ * Resolve the image-input capability for an ad-hoc `/api/tools/invoke` call
+ * scoped to a thread (e.g. the claude-subscription MCP bridge or CLI). Fails
+ * closed (`undefined`) when the thread has no model or capability lookup fails.
+ */
+export async function resolveAdHocPtcVisionInput(
+    threadModel: string | null | undefined,
+    threadId: string,
+    opts: {
+        isImageRejected: (model: string) => boolean;
+        resolveCapabilities: (model: string, options?: { threadId?: string }) => Promise<{ vision?: boolean }>;
+    }
+): Promise<boolean | undefined> {
+    if (!threadModel) return undefined;
+    if (opts.isImageRejected(threadModel)) return false;
+    try {
+        const caps = await opts.resolveCapabilities(threadModel, { threadId });
+        return typeof caps?.vision === 'boolean' ? caps.vision : undefined;
+    } catch {
+        return undefined;
+    }
 }
 
 export interface PtcSession {

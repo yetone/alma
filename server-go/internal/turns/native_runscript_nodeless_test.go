@@ -197,3 +197,50 @@ func TestHeldRunScriptStaysInGo(t *testing.T) {
 		t.Fatalf("inner call: %v %s %+v", ok, ans, g.calls)
 	}
 }
+
+type capturePTCHost struct {
+	opened []ptchost.Context
+}
+
+func (h *capturePTCHost) Open(c ptchost.Context) (string, string) {
+	h.opened = append(h.opened, c)
+	return "ptc-1", "tok-1"
+}
+func (h *capturePTCHost) Close(string, int) ptchost.Closed { return ptchost.Closed{} }
+func (h *capturePTCHost) Discard(string)                   {}
+
+func TestRunScriptOpenCarriesTurnVisionInput(t *testing.T) {
+	yes, no := true, false
+	for _, tc := range []struct {
+		name   string
+		vision *bool
+	}{
+		{"true", &yes},
+		{"false", &no},
+		{"nil", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tr, _, _ := nodeLessRunScriptTurn(t)
+			capHost := &capturePTCHost{}
+			tr.r.PTC = capHost
+			tr.p.TurnVisionInput = tc.vision
+
+			if _, host, err := tr.runScriptOpen(tr.ctx, nil, "call-v"); err != nil || host != capHost {
+				t.Fatalf("runScriptOpen: err=%v host=%v", err, host)
+			}
+			if len(capHost.opened) != 1 {
+				t.Fatalf("opened %d sessions, want 1", len(capHost.opened))
+			}
+			got := capHost.opened[0].VisionInput
+			if tc.vision == nil {
+				if got != nil {
+					t.Fatalf("VisionInput = %v, want nil", *got)
+				}
+				return
+			}
+			if got == nil || *got != *tc.vision {
+				t.Fatalf("VisionInput = %v, want %v", got, *tc.vision)
+			}
+		})
+	}
+}

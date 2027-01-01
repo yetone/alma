@@ -259,7 +259,7 @@ import { repairToolCall, healToolInput, getToolInputJsonSchema } from './tools/t
 import { findCutOffToolCallId, findCutOffToolInput } from './cut-off-tool-input';
 import { runawayNudge, runawayStopMessage, takeRunawayToolInput } from './runaway-tool-input';
 import { createHostedProviderToolMiddleware, withHostedProviderTools } from './tools/hostedProviderTools';
-import { ptcSessionManager, type PtcSessionContext, type PtcToolCallRecord } from './tools/ptcSession';
+import { parseGoPtcContextHeader, ptcSessionManager, resolveAdHocPtcVisionInput, type PtcSessionContext, type PtcToolCallRecord } from './tools/ptcSession';
 import {
     injectPtcExecutor as injectPtcExecutorShared,
     isPtcDenylisted,
@@ -15296,22 +15296,16 @@ Write it in the same language as the user's message (or the agent's reply if the
     private goPtcSession(req: express.Request): { context: PtcSessionContext; tools: Record<string, any> } | null {
         const raw = req.headers['x-alma-go-ptc'];
         if (typeof raw !== 'string' || !raw || !isGoBridgeRequest(req.headers)) return null;
-        let parsed: unknown;
-        try {
-            parsed = JSON.parse(Buffer.from(raw, 'base64').toString('utf8'));
-        } catch {
-            return null;
-        }
-        if (!parsed || typeof parsed !== 'object') return null;
-        const p = parsed as Record<string, unknown>;
-        const str = (v: unknown) => (typeof v === 'string' ? v : '');
-        const state = this.goTurnBridge?.ptcState(str(p.turnId));
+        const parsed = parseGoPtcContextHeader(raw);
+        if (!parsed) return null;
+        const state = this.goTurnBridge?.ptcState(parsed.turnId);
         return {
             context: {
-                threadId: str(p.threadId),
-                messageId: str(p.messageId),
-                source: str(p.source) || undefined,
-                parentToolCallId: str(p.parentToolCallId) || undefined,
+                threadId: parsed.threadId,
+                messageId: parsed.messageId,
+                source: parsed.source,
+                parentToolCallId: parsed.parentToolCallId,
+                ...(typeof parsed.visionInput === 'boolean' ? { visionInput: parsed.visionInput } : {}),
             },
             tools: state ? (ptcSessionTools(state as PtcExecutorState) as Record<string, any>) : {},
         };
@@ -15330,9 +15324,14 @@ Write it in the same language as the user's message (or the agent's reply if the
             }
 
             let tools: Record<string, any>;
-            let ctx = { threadId: 'cli', messageId: 'cli', source: 'ptc-cli' as string | undefined };
+            let ctx: { threadId: string; messageId: string; source: string | undefined; visionInput?: boolean } = {
+                threadId: 'cli',
+                messageId: 'cli',
+                source: 'ptc-cli',
+            };
             let parentToolCallId: string | undefined;
             const goPtc = this.goPtcSession(req);
+            const isSessionMode = Boolean(goPtc || sessionId || token);
             // A Go-held session's record goes back to Go with the answer.
             const recordCall = (record: PtcToolCallRecord) => {
                 if (goPtc) res.setHeader('X-Alma-Go-Ptc-Call', Buffer.from(JSON.stringify(ptcCallDetail(record))).toString('base64'));
@@ -15341,13 +15340,23 @@ Write it in the same language as the user's message (or the agent's reply if the
 
             if (goPtc) {
                 tools = goPtc.tools;
-                ctx = { threadId: goPtc.context.threadId, messageId: goPtc.context.messageId, source: goPtc.context.source };
+                ctx = {
+                    threadId: goPtc.context.threadId,
+                    messageId: goPtc.context.messageId,
+                    source: goPtc.context.source,
+                    ...(typeof goPtc.context.visionInput === 'boolean' ? { visionInput: goPtc.context.visionInput } : {}),
+                };
                 parentToolCallId = goPtc.context.parentToolCallId;
             } else if (sessionId || token) {
                 const sess = ptcSessionManager.verify(sessionId, token);
                 if (!sess) return res.status(401).json({ error: 'Invalid PTC session or token' });
                 tools = sess.tools as Record<string, any>;
-                ctx = { threadId: sess.context.threadId, messageId: sess.context.messageId, source: sess.context.source };
+                ctx = {
+                    threadId: sess.context.threadId,
+                    messageId: sess.context.messageId,
+                    source: sess.context.source,
+                    ...(typeof sess.context.visionInput === 'boolean' ? { visionInput: sess.context.visionInput } : {}),
+                };
                 parentToolCallId = sess.context.parentToolCallId;
             } else {
                 // Ad-hoc mode: an optional `context` (e.g. from the claude-subscription MCP
@@ -15373,6 +15382,17 @@ Write it in the same language as the user's message (or the agent's reply if the
                     const thread = databaseService.getThreadById(ctx.threadId);
                     const wsId = thread?.artifactWorkspaceId || thread?.workspaceId;
                     if (wsId) invokeWorkspacePath = databaseService.getWorkspaceById(wsId)?.path || undefined;
+                    // Ad-hoc thread-scoped invocations (e.g. claude-subscription MCP bridge)
+                    // have no PTC session carrying the turn's visionInput; resolve it from
+                    // the thread's model so vision-gated tools (BrowserScreenshot, Read image)
+                    // behave consistently with direct tool calls. Session mode keeps its own
+                    // captured capability (a subagent may run a different model than the thread).
+                    if (!isSessionMode && thread?.model) {
+                        ctx.visionInput = await resolveAdHocPtcVisionInput(thread.model, ctx.threadId, {
+                            isImageRejected: m => imageRejectingModels.has(m),
+                            resolveCapabilities: (m, options) => resolveModelCapabilitiesFromString(m, options),
+                        });
+                    }
                 } catch {
                     // best effort — fall back to ambient/default workspace
                 }
@@ -15470,8 +15490,15 @@ Write it in the same language as the user's message (or the agent's reply if the
                     // context — the tool-hooks wrapper must hand back the full result
                     // (secrets still redacted), never a '[alma compacted]' version
                     // that corrupts JSON the caller's code needs to parse.
-                    toolHooksContext.runWithContext({ threadId: ctx.threadId, messageId: ctx.messageId, source: ctx.source, rawToolResults: true }, () =>
-                        toolObj.execute(effectiveArgs, { toolCallId: innerCallId, abortSignal: innerAbort.signal })
+                    toolHooksContext.runWithContext(
+                        {
+                            threadId: ctx.threadId,
+                            messageId: ctx.messageId,
+                            source: ctx.source,
+                            rawToolResults: true,
+                            ...(typeof ctx.visionInput === 'boolean' ? { visionInput: ctx.visionInput } : {}),
+                        },
+                        () => toolObj.execute(effectiveArgs, { toolCallId: innerCallId, abortSignal: innerAbort.signal })
                     );
                 result = invokeWorkspacePath ? await runWithWorkspaceAsync(invokeWorkspacePath, runTool) : await runTool();
             } catch (execErr) {

@@ -54,4 +54,20 @@ describe('run_script for Go turns', () => {
             note: 'Only stdout is shown to you; 0 tool result(s) (~0 tokens) stayed in the sandbox, saving ~0 context tokens.',
         });
     });
+
+    it('propagates visionInput from toolHooksContext onto the opened PTC session', () => {
+        const state = { siblingTools: siblings, apiBaseUrl: 'http://x', almaBin: '/a' };
+
+        const sTrue = toolHooksContext.runWithContext({ threadId: 'th', messageId: 'ms', visionInput: true }, () => ptcOpenSession(state, 'call-v1'));
+        expect(ptcSessionManager.verify(sTrue.id, sTrue.token)?.context.visionInput).toBe(true);
+        ptcDiscardSession(sTrue.id);
+
+        const sFalse = toolHooksContext.runWithContext({ threadId: 'th', messageId: 'ms', visionInput: false }, () => ptcOpenSession(state, 'call-v2'));
+        expect(ptcSessionManager.verify(sFalse.id, sFalse.token)?.context.visionInput).toBe(false);
+        ptcDiscardSession(sFalse.id);
+
+        const sUndef = toolHooksContext.runWithContext({ threadId: 'th', messageId: 'ms' }, () => ptcOpenSession(state, 'call-v3'));
+        expect(ptcSessionManager.verify(sUndef.id, sUndef.token)?.context).not.toHaveProperty('visionInput');
+        ptcDiscardSession(sUndef.id);
+    });
 });
