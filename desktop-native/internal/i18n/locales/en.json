@@ -5692,6 +5692,7 @@
         "exitFocusMode": "Exit focus mode (Esc)",
         "edit": "Edit",
         "editFile": "Edit this file (Cmd/Ctrl+S to save)",
+        "fileChanged": "File changed on disk. Copy your edits before canceling to reload.",
         "save": "Save",
         "editNotSupportedHere": "This file lives outside the workspace and can't be saved here",
         "externalFile": "External",

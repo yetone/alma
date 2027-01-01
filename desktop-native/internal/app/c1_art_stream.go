@@ -424,9 +424,20 @@ func (a *App) c1ArtStreamView(s *artState) {
 	st := &a.c1Art().stream
 	v := &s.files.view
 	f := a.c1ArtStreamFileAt(v.path)
+	if e := s.files.edit; e != nil {
+		if f == nil {
+			return
+		}
+		if e.active() {
+			e.changedOnDisk()
+			return // keep the user's draft visible while the agent writes
+		}
+		s.files.edit = nil
+	}
 	if f == nil {
 		if st.viewPath != "" {
 			if st.viewPath == v.path {
+				v.content = nil // do not start an editor on an unconfirmed stream snapshot
 				a.artLoadFile(s, v.path, false)
 			}
 			st.viewPath, st.viewVer = "", 0
@@ -438,7 +449,6 @@ func (a *App) c1ArtStreamView(s *artState) {
 	}
 	v.kind = artKindText
 	v.missing, v.loading, v.err = false, false, ""
-	s.files.editing = false
 	if st.viewPath != v.path || st.viewVer != f.ver || v.content == nil {
 		v.content = &api.ArtFileContent{Content: f.content, Path: v.path}
 		st.viewPath, st.viewVer = v.path, f.ver

@@ -240,7 +240,7 @@ func (a *App) artTree(c *ui.Context, p *theme.Palette, s *artState) {
 			a.artAskNew(s, "", false)
 		}
 		if st.clip.path != "" {
-			if m.Item(i18n.T("fileExplorer.contextMenu.paste", "Paste")).Chosen() {
+			if m.Item(i18n.T("fileExplorer.contextMenu.paste", "Paste")).Disabled(st.clip.cut && s.artHasDraft(a, st.clip.path)).Chosen() {
 				a.artPaste(s, "")
 			}
 		}
@@ -377,6 +377,23 @@ func (a *App) artTreeRowIn(c *ui.Context, p *theme.Palette, s *artState, r artTr
 	})
 }
 
+// Moving or deleting a draft's path would leave it unreachable in the tree.
+func (s *artState) artHasDraft(a *App, path string) bool {
+	root := s.editTarget(a, path)
+	under := func(t artEditTarget) bool {
+		return t.client == root.client && t.ws == root.ws && (t.path == path || strings.HasPrefix(t.path, path+"/"))
+	}
+	if e := s.files.edit; e != nil && under(e.target) && e.active() {
+		return true
+	}
+	for t := range s.files.drafts {
+		if under(t) {
+			return true
+		}
+	}
+	return false
+}
+
 // artRowMenu is a row's context menu.
 func (a *App) artRowMenu(c *ui.Context, m *ui.Menu, s *artState, n *api.ArtFileNode) {
 	st := &s.files
@@ -391,11 +408,12 @@ func (a *App) artRowMenu(c *ui.Context, m *ui.Menu, s *artState, n *api.ArtFileN
 	if m.Item(i18n.T("fileExplorer.contextMenu.copy", "Copy")).Chosen() {
 		st.clip.path, st.clip.cut = n.Path, false
 	}
-	if m.Item(i18n.T("fileExplorer.contextMenu.cut", "Cut")).Chosen() {
+	hasDraft := s.artHasDraft(a, n.Path)
+	if m.Item(i18n.T("fileExplorer.contextMenu.cut", "Cut")).Disabled(hasDraft).Chosen() {
 		st.clip.path, st.clip.cut = n.Path, true
 	}
 	if dir && st.clip.path != "" {
-		if m.Item(i18n.T("fileExplorer.contextMenu.paste", "Paste")).Chosen() {
+		if m.Item(i18n.T("fileExplorer.contextMenu.paste", "Paste")).Disabled(st.clip.cut && s.artHasDraft(a, st.clip.path)).Chosen() {
 			a.artPaste(s, n.Path)
 		}
 	}
@@ -408,7 +426,7 @@ func (a *App) artRowMenu(c *ui.Context, m *ui.Menu, s *artState, n *api.ArtFileN
 		}
 	}
 	m.Separator()
-	if m.Item(i18n.T("fileExplorer.contextMenu.rename", "Rename")).Chosen() {
+	if m.Item(i18n.T("fileExplorer.contextMenu.rename", "Rename")).Disabled(hasDraft).Chosen() {
 		st.renameOpen, st.renamePath, st.renameVal = true, n.Path, n.Name
 	}
 	if webFileUI && !dir && m.Item(webDownloadLabel()).Chosen() {
@@ -425,7 +443,7 @@ func (a *App) artRowMenu(c *ui.Context, m *ui.Menu, s *artState, n *api.ArtFileN
 		c.WriteClipboard(artAbsPath(s.wsPath, n.Path))
 	}
 	m.Separator()
-	if m.Item(i18n.T("fileExplorer.contextMenu.delete", "Delete")).Chosen() {
+	if m.Item(i18n.T("fileExplorer.contextMenu.delete", "Delete")).Disabled(hasDraft).Chosen() {
 		st.delOpen, st.delPath = true, n.Path
 	}
 }

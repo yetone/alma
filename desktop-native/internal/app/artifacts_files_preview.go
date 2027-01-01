@@ -1,22 +1,26 @@
 package app
 
 // FilePreview.tsx: the header (path and actions) over the open file — the
-// code view, markdown (preview, source, edit), images (zoom, rotate, pan)
+// source view and editor, Markdown and table previews, images (zoom, pan)
 // and the placeholder states.
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
 
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -42,7 +46,15 @@ func (a *App) artPreview(c *ui.Context, p *theme.Palette, s *artState) {
 		return
 	}
 	a.c1ArtStreamView(s) // c1_art_stream.go: the text being written
+	// An ordinary source file is already an editor. Do not steal focus
+	// from chat just because the file finished loading.
+	if st.edit == nil && !artIsMarkdown(v.path) && !artIsDelimited(v.path) && a.artCanEdit(s) {
+		a.artBeginEdit(s)
+	}
 	a.artPreviewHeader(c, p, s)
+	if e := st.edit; e != nil && e.err != "" {
+		ui.Text(c, e.err).FontSize(11).TextColor(p.Destructive).Padding(4, 9.75).FillWidth().Shrink(0)
+	}
 	switch {
 	case v.missing:
 		a.artMissing(c, p, s)
@@ -78,7 +90,7 @@ func (a *App) artPreview(c *ui.Context, p *theme.Palette, s *artState) {
 		}
 		modeKey := "code"
 		switch {
-		case st.editing:
+		case st.edit != nil:
 			modeKey = "edit"
 		case v.content.Content == "":
 			modeKey = "empty"
@@ -92,7 +104,7 @@ func (a *App) artPreview(c *ui.Context, p *theme.Palette, s *artState) {
 		pane.Children(func() {
 			switch modeKey {
 			case "edit":
-				a.artEditor(c, p, s)
+				a.artEditor(c, p, s, st.edit)
 			case "empty":
 				artCentered(c.Key("art-pv-none"), func() {
 					ui.Icon(c, artFIFileCode).Size(39, 39).TextColor(p.MutedForeground.Alpha(0.5)).Margin(0, 0, 6.5, 0)
@@ -103,7 +115,11 @@ func (a *App) artPreview(c *ui.Context, p *theme.Palette, s *artState) {
 			case "csv":
 				a.ux23CsvView(c, p, s) // ux23_csv.go
 			default:
-				a.artCodeView(c, p, s)
+				// Read-only sources use exactly the same view but never enter the draft map.
+				if v.readSource == nil || v.readSource.source != v.content {
+					v.readSource = newArtSource(v, st.codeScroll.Y)
+				}
+				a.artEditor(c, p, s, v.readSource)
 			}
 		})
 	case a.apHasPreview(v.kind):
@@ -181,18 +197,22 @@ func (a *App) artPreviewHeader(c *ui.Context, p *theme.Palette, s *artState) {
 			SingleLine().Grow(1).Shrink(1).MinWidth(0).Ellipsis("…").Tooltip(v.path)
 		a.c1ArtHeadBadges(c, p, v) // c1_art_view.go: Writing, External
 		ready := v.content != nil && !v.missing && !v.loading
-		if md && ready && !st.editing {
+		if md && ready && st.edit == nil {
 			a.artMdSegment(c, p, s)
 			if artIsMarkdown(v.path) && !st.mdCode {
 				a.mdoButton(c, p, st, btn) // i955_outline.go
 			}
 		}
-		if md && ready && s.wsID != "" && a.c1ArtEditable(v) {
-			if st.editing {
-				if st.saveErr != "" {
-					ui.Text(c, st.saveErr).FontSize(11).TextColor(p.Destructive).MaxWidth(220).NoWrap().Ellipsis("…").Shrink(0)
-				}
-				cb := ui.ButtonBase(c.Key("pv-cancel")).Radius(radiusMd).Padding(1.625, 6.5).Shrink(0)
+		canEdit := a.artCanEdit(s)
+		editing := st.edit.active() && !v.preview
+		if e := st.edit; e != nil && e.code != nil && editing && canEdit {
+			if btn.build(c.Key("pv-preview"), p, artFIEye, i18n.T("artifactsUi.preview", "Preview")).Clicked() {
+				v.preview = true
+			}
+		}
+		if editing || canEdit || v.preview && st.edit != nil {
+			if e := st.edit; editing {
+				cb := ui.ButtonBase(c.Key("pv-cancel")).Disabled(e.saving).Radius(radiusMd).Padding(1.625, 6.5).Shrink(0)
 				cfg := p.MutedForeground
 				if cb.Hovered() {
 					cb.Background(rowHover(p))
@@ -202,23 +222,27 @@ func (a *App) artPreviewHeader(c *ui.Context, p *theme.Palette, s *artState) {
 					ui.Text(c, i18n.T("common.cancel", "Cancel")).FontSize(textXs).LineHeight(lhXs).TextColor(cfg)
 				})
 				if cb.Clicked() {
-					st.editing, st.saveErr = false, ""
+					a.artCancelEdit(s)
 				}
 				sb := ui.ButtonBase(c.Key("pv-save")).Radius(radiusMd).Padding(1.625, 6.5).Gap(3.25).AlignItems(ui.Center).
-					Shrink(0).Background(p.Primary.Alpha(0.15)).Disabled(st.saving)
+					Shrink(0).Background(p.Primary.Alpha(0.15)).Disabled(e.saving || e.conflict || !canEdit)
 				sb.Children(func() {
 					icon := artFISave
-					if st.saving {
+					if e.saving {
 						icon = artFILoader2
 					}
 					ic := ui.Icon(c, icon).Size(9.75, 9.75).TextColor(p.Primary)
-					if st.saving {
+					if e.saving {
 						ic.TransformOrigin(0.5, 0.5).Spinning("spin", time.Second)
 					}
 					ui.Text(c, i18n.T("artifactsUi.save", "Save")).FontSize(textXs).LineHeight(lhXs).TextColor(p.Primary)
 				})
 				if sb.Clicked() {
 					a.artSaveDraft(s)
+				}
+			} else if e != nil && !v.preview {
+				if btn.build(c.Key("pv-preview"), p, artFIEye, i18n.T("artifactsUi.preview", "Preview")).Clicked() {
+					v.preview = true
 				}
 			} else {
 				eb := ui.ButtonBase(c.Key("pv-edit")).Height(18.25).Radius(radiusMd).Border(1, p.Border).Padding(0, 6.5).
@@ -234,16 +258,20 @@ func (a *App) artPreviewHeader(c *ui.Context, p *theme.Palette, s *artState) {
 					ui.Text(c, i18n.T("artifactsUi.edit", "Edit")).FontSize(textXs).LineHeight(lhXs).TextColor(efg).NoWrap()
 				})
 				if eb.Clicked() {
-					st.editing, st.draft, st.saveErr = true, v.content.Content, ""
+					v.preview = false
+					if st.edit == nil {
+						a.artBeginEdit(s)
+					}
+					st.edit.focus = true
 				}
 			}
 		}
-		if !st.editing && !v.missing && a.c1ArtInWorkspace(v) {
+		if !editing && !v.missing && a.c1ArtInWorkspace(v) {
 			if btn.build(c.Key("pv-locate"), p, artFILocateFixed, i18n.T("artifactsUi.locateInExplorer", "Locate in file tree")).Clicked() {
 				a.artRevealPath(s, v.path)
 			}
 		}
-		showsSource := v.kind == artKindText && (!md || st.mdCode) && !st.editing
+		showsSource := v.kind == artKindText && (!md || st.mdCode) && (st.edit == nil || st.edit.code != nil)
 		if showsSource {
 			w := btn
 			w.active = st.wrap
@@ -253,7 +281,7 @@ func (a *App) artPreviewHeader(c *ui.Context, p *theme.Palette, s *artState) {
 				artPrefSet("alma.filePreview.wordWrap", st.wrap)
 			}
 		}
-		if artIsHTML(v.path) && !st.editing && !v.missing && !a.c1ArtViewStreaming(v) && (!a.c1ArtInWorkspace(v) || s.wsID != "") {
+		if artIsHTML(v.path) && !editing && !v.missing && !a.c1ArtViewStreaming(v) && (!a.c1ArtInWorkspace(v) || s.wsID != "") {
 			if btn.build(c.Key("pv-globe"), p, artFIGlobe, i18n.T("artifactsUi.openInBuiltInBrowser", "Open in built-in browser")).Clicked() {
 				if !a.c1ArtInWorkspace(v) { // a page outside the workspace: its own folder served (Discord, Lifesign)
 					a.artOpenAbsHTML(v.path)
@@ -263,16 +291,16 @@ func (a *App) artPreviewHeader(c *ui.Context, p *theme.Palette, s *artState) {
 				}
 			}
 		}
-		if webFileUI && !st.editing && !v.missing && v.path != "" && v.kind != artKindDir {
+		if webFileUI && !editing && !v.missing && v.path != "" && v.kind != artKindDir {
 			if btn.build(c.Key("pv-download"), p, apIDownload, webDownloadLabel()).Clicked() {
 				a.webDownloadArtFile(s, v.path)
 			}
-		} else if a.artCanReveal(s) && w1ShowReveal(s, v, st.editing) && (!a.artWorkspaceIsRemote(s) || (v.kind != artKindDir && !artIsBundleExt(v.path))) { // FilePreview: revealTarget && !isEditing && !missing
+		} else if a.artCanReveal(s) && w1ShowReveal(s, v, editing) && (!a.artWorkspaceIsRemote(s) || (v.kind != artKindDir && !artIsBundleExt(v.path))) { // FilePreview: revealTarget && !isEditing && !missing
 			if btn.build(c.Key("pv-reveal"), p, artFIFolderOpen, artRevealLabel()).Clicked() {
 				a.c1ArtReveal(s, v.path)
 			}
 		}
-		if !st.editing {
+		if !editing {
 			if btn.build(c.Key("pv-close"), p, artFIX, i18n.T("artifactsUi.closeFile", "Close file")).Clicked() {
 				a.artUserCloseFile(s)
 			}
@@ -317,50 +345,233 @@ func (a *App) artMdSegment(c *ui.Context, p *theme.Palette, s *artState) {
 	pill.end(c, row)
 }
 
-// artSaveDraft writes the draft back.
-func (a *App) artSaveDraft(s *artState) {
+// Drafts live only in the dock and belong to the exact workspace on its
+// own server. The pointer also gives each editor its own undo history.
+type artEditTarget struct {
+	client   *api.Client
+	ws, path string
+}
+
+func (s *artState) editTarget(a *App, path string) artEditTarget {
+	return artEditTarget{s.cl(a), s.wsID, path}
+}
+
+type artFileEdit struct {
+	target        artEditTarget
+	source        *api.ArtFileContent
+	initial, text string
+	code          *editor.State
+	saved         uint64
+	focus, saving bool
+	recheck       bool
+	conflict      bool
+	err           string
+}
+
+// Unknown extensions are previewed as text too. A lossy UTF-8 decode,
+// binary control characters or a partial preview cannot round-trip. Mixed
+// line endings stay read-only because the text area inserts LF.
+func artEditableText(f *api.ArtFileContent) bool {
+	if f == nil || f.TooLarge || f.Truncated || f.Size != int64(len(f.Content)) {
+		return false
+	}
+	for _, r := range f.Content {
+		if (r == utf8.RuneError && !f.ValidUTF8) || r == 127 || (r < 32 && r != '\t' && r != '\r' && r != '\n') {
+			return false
+		}
+	}
+	if strings.Contains(f.Content, "\r") {
+		paired := strings.Count(f.Content, "\r\n")
+		return paired == strings.Count(f.Content, "\r") && paired == strings.Count(f.Content, "\n")
+	}
+	return true
+}
+
+func (a *App) artCanEdit(s *artState) bool {
+	v := &s.files.view
+	// Older servers URL-decode a PUT path twice and a GET only once.
+	if s.wsID == "" || s.cl(a) == nil || v.kind != artKindText || v.loading || v.missing || v.err != "" ||
+		v.content == nil || a.artWorkspaceIsRemote(s) || !a.c1ArtEditable(v) || !filepath.IsLocal(v.path) || strings.Contains(v.path, "%") {
+		return false
+	}
+	if v.editOf != v.content {
+		v.editOf, v.editable = v.content, artEditableText(v.content)
+	}
+	return v.editable
+}
+
+func (a *App) artBeginEdit(s *artState) {
 	st := &s.files
-	if st.saving || s.cl(a) == nil {
+	v := &st.view
+	v.seq++ // a pending reload or unlink check cannot replace this source
+	e := newArtSource(v, st.codeScroll.Y)
+	e.target = s.editTarget(a, v.path)
+	if artIsMarkdown(v.path) || artIsDelimited(v.path) {
+		e.code = nil
+	}
+	st.edit = e
+}
+func newArtSource(v *artFileView, y float32) *artFileEdit {
+	text := strings.ReplaceAll(strings.TrimPrefix(v.content.Content, "\ufeff"), "\r\n", "\n")
+	e := &artFileEdit{source: v.content, text: text, initial: text}
+	b := editor.NewBuffer(text)
+	b.SetLanguage(editor.LanguageFor(v.path))
+	e.code = &editor.State{Buffer: b, Label: v.path, Font: ui.Font{Family: theme.FontMono, Size: artCodeSize}}
+	e.code.LineHeight = artCodeRow / artCodeSize
+	e.code.SetScrollY(float64(y))
+	return e
+}
+
+// An untouched code view still offers the preview's navigation controls.
+// Checking the version avoids flattening the rope on every frame.
+func (e *artFileEdit) active() bool {
+	return e != nil && (e.code == nil || e.code.Buffer.Version() != e.saved || e.saving || e.err != "")
+}
+
+func (e *artFileEdit) value() string {
+	if e.code != nil {
+		return e.code.Buffer.String()
+	}
+	return e.text
+}
+
+func (e *artFileEdit) changedOnDisk() {
+	e.conflict = true
+	e.err = i18n.T("artifactsUi.fileChanged", "File changed on disk. Copy your edits before canceling to reload.")
+}
+
+func (st *artFilesState) parkEdit() {
+	if e := st.edit; e != nil && (e.saving || e.active() && e.value() != e.initial) {
+		if st.drafts == nil {
+			st.drafts = make(map[artEditTarget]*artFileEdit)
+		}
+		st.drafts[e.target] = e
+	}
+	st.edit = nil
+}
+
+func (a *App) artCancelEdit(s *artState) {
+	st := &s.files
+	if e := st.edit; e != nil && !e.saving {
+		delete(st.drafts, e.target)
+		st.edit = nil
+		st.view.content = nil // wait for the latest disk copy before reopening
+		a.artLoadFile(s, st.view.path, false)
+	}
+}
+
+func (e *artFileEdit) forDisk(text string) string {
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	if strings.Contains(e.source.Content, "\r\n") {
+		text = strings.ReplaceAll(text, "\n", "\r\n")
+	}
+	if strings.HasPrefix(e.source.Content, "\ufeff") {
+		text = "\ufeff" + text
+	}
+	return text
+}
+
+// artSaveDraft keeps the editor open on failure. A late reply belongs
+// only to the edit that made the request, even after a workspace switch.
+func (a *App) artSaveDraft(s *artState) {
+	if s.files.view.preview {
 		return
 	}
-	st.saving, st.saveErr = true, ""
-	c, id, pth, draft := s.cl(a), s.wsID, st.view.path, st.draft
+	st := &s.files
+	e := st.edit
+	if !e.active() || e.saving || e.conflict || !a.artCanEdit(s) || e.target != s.editTarget(a, st.view.path) {
+		return
+	}
+	st.view.seq++ // a read begun before this save can no longer prove a conflict
+	e.saving, e.err = true, ""
+	text := e.value()
+	target, draft, original := e.target, e.forDisk(text), e.source.Content
+	var version uint64
+	if e.code != nil {
+		version = e.code.Buffer.Version()
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(artCtx(a), 30*time.Second)
 		defer cancel()
-		err := c.ArtSaveFile(ctx, id, pth, draft)
+		err := target.client.ArtSaveFile(ctx, target.ws, target.path, original, draft)
 		a.update(func() {
-			st.saving = false
+			e.saving = false
+			if e.recheck && st.edit == e {
+				e.recheck = false
+				defer a.artRecheckFile(s, target.path, 0)
+			}
 			if err != nil {
-				st.saveErr = err.Error()
+				e.err = err.Error()
+				var ae *api.Error
+				if errors.As(err, &ae) && ae.Status == http.StatusConflict {
+					e.changedOnDisk()
+				}
 				return
 			}
-			st.editing = false
-			if st.view.path == pth && st.view.content != nil {
-				cp := *st.view.content
-				cp.Content = draft
+			cp := *e.source
+			cp.Content, cp.Size, cp.ValidUTF8 = draft, int64(len(draft)), true
+			e.source, e.initial, e.saved = &cp, text, version
+			if st.edit == e {
 				st.view.content = &cp
+			}
+			if e.code != nil && e.code.Buffer.Version() != version || e.code == nil && e.text != text {
+				return // more input in the frame that started the save
+			}
+			if st.drafts[target] == e {
+				delete(st.drafts, target)
+			}
+			if e.code != nil {
+				e.code.Buffer.MarkSaved()
+			} else if st.edit == e {
+				st.edit = nil
 			}
 		})
 	}()
 }
 
-// artEditor is the markdown source editor: Cmd+S saves, Escape cancels.
-func (a *App) artEditor(c *ui.Context, p *theme.Palette, s *artState) {
+// artEditor is the source editor: Cmd/Ctrl+S saves, only the Cancel button discards a draft.
+func (a *App) artEditor(c *ui.Context, p *theme.Palette, s *artState, e *artFileEdit) {
 	st := &s.files
-	ta := ui.TextAreaBase(c.Key("art-pv-editor"), &st.draft).Grow(1).FillWidth().MinHeight(0).Padding(13).
-		Font(theme.FontMono).FontSize(textBody).LineHeight(1.5).TextColor(p.Foreground).Background(p.Background)
-	ta.OnTextKey(func(k ui.TextKey) bool {
-		switch {
-		case k.Key == ui.KeyS && (k.Mods == ui.Super || k.Mods == ui.Ctrl):
-			a.artSaveDraft(s)
-			return true
-		case k.Key == ui.KeyEscape && k.Mods == 0:
-			st.editing, st.saveErr = false, ""
-			return true
+	var ta ui.Element
+	if code := e.code; code != nil {
+		code.SoftWrap, code.ReadOnly = st.wrap, e.saving || st.view.preview || st.edit != e || !a.artCanEdit(s)
+		th := editor.DefaultTheme(c.Theme())
+		pal := x2CodePal(p.Dark)
+		th.Background, th.Text, th.LineNumber = fa3CodeBg(p), pal[artRText], p.MutedForeground.Alpha(.55)
+		for k := range th.Tokens {
+			kind := editor.TokenKind(k)
+			if kind != editor.TokenInvalid {
+				th.Tokens[k] = editor.TokenStyle{Color: pal[artKindRole(kind)], Italic: kind == editor.TokenComment}
+			}
 		}
-		return false
-	})
+		code.Theme = th
+		if st.gotoLine > 0 && st.gotoPath == st.view.path {
+			code.GoTo(editor.Pos{Line: min(st.gotoLine, code.Buffer.LineCount()) - 1})
+			st.gotoPath, st.gotoLine = "", 0
+		}
+		// TextFocused uses TextCaret to keep global paste/undo out of chat.
+		// The editor's text input client supplies the actual IME bounds.
+		ta = editor.View(c.Key(e), code).TextCaret(ui.Rect{}).Grow(1).FillWidth().MinHeight(0)
+		st.codeScroll.Y = float32(code.ScrollY())
+		if e.focus {
+			ta.Focus()
+			e.focus = false
+		}
+	} else {
+		ta = ui.TextAreaBase(c.Key(e), &e.text).Grow(1).FillWidth().MinHeight(0).Padding(13).
+			Font(theme.FontMono).FontSize(textBody).LineHeight(1.5).TextColor(p.Foreground).Background(p.Background).
+			ReadOnly(e.saving).AutoFocus()
+	}
+	// The focused element's shortcuts precede window shortcuts. OnTextKey
+	// alone never sees Ctrl+S when the composer registers Stash Message.
+	// Consume Save in read-only views too, so it cannot stash the chat draft.
+	save := ta.Shortcut(ui.Ctrl, ui.KeyS) || ta.Shortcut(ui.Super, ui.KeyS)
+	if save && st.edit == e && !st.view.preview && (e.code == nil || !e.code.ReadOnly) {
+		a.artSaveDraft(s)
+	}
+	if ta.Shortcut(0, ui.KeyEscape) && e.code != nil {
+		e.code.Run(editor.Cancel)
+	}
 }
 
 // artMissing is the deleted-file state.

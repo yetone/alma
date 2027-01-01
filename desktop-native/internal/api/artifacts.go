@@ -6,7 +6,9 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -39,6 +41,7 @@ type ArtFileNode struct {
 
 // ArtFileContent is FileContentResponse.
 type ArtFileContent struct {
+	ValidUTF8 bool   `json:"validUTF8,omitempty"`
 	Content   string `json:"content"`
 	Language  string `json:"language"`
 	Path      string `json:"path"`
@@ -278,9 +281,18 @@ func (c *Client) ArtExternalFileContent(ctx context.Context, abs string) (*ArtFi
 	return &out, c.do(ctx, http.MethodGet, "/api/files-abs?path="+url.QueryEscape(abs), nil, &out)
 }
 
-// ArtSaveFile overwrites a workspace text file.
-func (c *Client) ArtSaveFile(ctx context.Context, id, path, content string) error {
-	return c.do(ctx, http.MethodPut, artWS(id)+"/files/"+ArtEncodePath(path), map[string]any{"content": content}, nil)
+// ArtSaveFile checks the original and requires a conditional write on the server.
+func (c *Client) ArtSaveFile(ctx context.Context, id, path, original, content string) error {
+	current, err := c.ArtFileContent(ctx, id, path, int64(len(original))+1)
+	if err != nil {
+		return err
+	}
+	if current.Truncated || current.TooLarge || current.Size != int64(len(original)) || current.Content != original {
+		return &Error{Status: http.StatusConflict, Message: "File changed on disk"}
+	}
+	return c.do(ctx, http.MethodPut, artWS(id)+"/files/"+ArtEncodePath(path), map[string]any{
+		"editedContent": content, "expectedSha256": fmt.Sprintf("%x", sha256.Sum256([]byte(original))),
+	}, nil)
 }
 
 // ArtDeleteFile deletes a workspace file or directory.

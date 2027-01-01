@@ -142,7 +142,7 @@ func (a *App) c1ArtHeadBadges(c *ui.Context, p *theme.Palette, v *artFileView) {
 // c1ArtEditable is whether the header offers Edit: a workspace file not
 // being written.
 func (a *App) c1ArtEditable(v *artFileView) bool {
-	return !c1ArtIsAbs(v.path) && !a.c1ArtViewStreaming(v)
+	return !c1ArtIsAbs(v.path) && a.c1ArtStreamFileAt(v.path) == nil
 }
 
 // c1ArtInWorkspace is whether locate and Open in Browser apply.

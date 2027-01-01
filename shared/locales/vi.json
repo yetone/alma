@@ -5648,6 +5648,7 @@
         "exitFocusMode": "Thoát chế độ tập trung (Esc)",
         "edit": "Sửa",
         "editFile": "Sửa tệp này (Cmd/Ctrl+S để lưu)",
+        "fileChanged": "Tệp đã thay đổi trên đĩa. Hãy sao chép nội dung chỉnh sửa rồi nhấn Hủy để tải lại tệp.",
         "save": "Lưu",
         "editNotSupportedHere": "Tệp này nằm ngoài không gian làm việc và không thể lưu tại đây",
         "externalFile": "Bên ngoài",

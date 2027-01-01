@@ -76,10 +76,8 @@ type artFilesState struct {
 	csv        *ux23Csv // the CSV's table, parsed (ux23_csv.go)
 	fmSrc      string   // the content mdSource last converted, and
 	fmOut      string   // what it became (md_frontmatter.go)
-	editing    bool
-	draft      string
-	saving     bool
-	saveErr    string
+	edit       *artFileEdit
+	drafts     map[artEditTarget]*artFileEdit
 
 	codeScroll ui.ScrollState
 	wrapList   ui.ListState
@@ -115,14 +113,12 @@ type artFileView struct {
 	missing   bool
 	err       string
 	content   *api.ArtFileContent
-	unlimited bool // previewing a large file anyway
+	unlimited bool                // previewing a large file anyway
+	preview   bool                // explicitly viewing the read-only source
+	editOf    *api.ArtFileContent // content checked for safe editing
+	editable  bool
 
-	// the code view's highlighted lines, for content of this dark scheme
-	lines     [][]ui.Span
-	linesDark bool
-	linesGen  int // x2_codetheme.go
-	linesOf   *api.ArtFileContent
-	codeW     float32 // the widest line, in DIPs
+	readSource *artFileEdit
 
 	img        ui.ImageSource
 	imgPlay    *ui.VideoPlayer // img playing, for a GIF that moves
@@ -137,13 +133,15 @@ func (v *artFileView) tooLarge() bool { return v.content != nil && v.content.Too
 
 func (st *artFilesState) bind(a *App, s *artState) {
 	st.remember(s)
+	st.parkEdit()
 	var extCl *api.Client
 	var gotoPath string
 	var gotoLine int
 	if st.pending != "" {
 		extCl, gotoPath, gotoLine = st.extClient, st.gotoPath, st.gotoLine
 	}
-	*st = artFilesState{pending: st.pending, extClient: extCl, gotoPath: gotoPath, gotoLine: gotoLine, wrap: st.wrap, wrapLoaded: st.wrapLoaded}
+	*st = artFilesState{pending: st.pending, extClient: extCl, gotoPath: gotoPath, gotoLine: gotoLine, wrap: st.wrap, wrapLoaded: st.wrapLoaded,
+		drafts: st.drafts, treeSeq: st.treeSeq, view: artFileView{seq: st.view.seq}}
 	st.expanded = map[string]bool{}
 	// The folders left open in this workspace open again (T3Code #35067).
 	for k, v := range s.filesMem[s.wsPath] {
@@ -167,6 +165,7 @@ func (st *artFilesState) remember(s *artState) {
 
 func (st *artFilesState) leave(a *App, s *artState) {
 	st.remember(s)
+	st.parkEdit()
 	st.treeSeq++
 	st.view.seq++
 	st.tree, st.loaded, st.loading, st.loadErr = nil, false, false, ""
@@ -175,7 +174,6 @@ func (st *artFilesState) leave(a *App, s *artState) {
 	if st.pending == "" {
 		st.extClient = nil
 	}
-	st.editing, st.saving, st.saveErr = false, false, ""
 }
 
 // fileChanged follows the workspace watcher: the open file reloads when it
@@ -198,7 +196,7 @@ func (st *artFilesState) fileChanged(a *App, s *artState, path, event string) {
 			a.artRecheckFile(s, open, artRecheckDelay)
 		}
 	case "change", "add":
-		if path == open && !st.editing {
+		if path == open {
 			a.artLoadFile(s, open, false)
 		}
 	}
@@ -288,6 +286,18 @@ func (a *App) artRecheckFile(s *artState, path string, delay time.Duration) {
 	if s.cl(a) == nil || s.wsID == "" {
 		return
 	}
+	e := st.edit
+	limit := int64(1)
+	if e != nil {
+		if e.saving {
+			e.recheck = true
+			return // compare against the acknowledged version, not the old one
+		}
+		// A watcher event can also be our own save or an atomic rename.
+		// Compare bytes, and never replace text typed while the GET ran.
+		v.seq++
+		limit = int64(len(e.source.Content)) + 1
+	}
 	seq, c, id := v.seq, s.cl(a), s.wsID
 	go func() {
 		if delay > 0 {
@@ -301,10 +311,27 @@ func (a *App) artRecheckFile(s *artState, path string, delay time.Duration) {
 		}
 		ctx, cancel := context.WithTimeout(artCtx(a), 15*time.Second)
 		defer cancel()
-		_, err := c.ArtFileContent(ctx, id, path, 1)
+		fc, err := c.ArtFileContent(ctx, id, path, limit)
 		a.update(func() {
 			if v.seq != seq || v.path != path || s.wsID != id {
 				return // another load since: it has the answer
+			}
+			if e != nil {
+				if st.edit != e || e.saving {
+					return
+				}
+				if err == nil && !fc.Truncated && !fc.TooLarge && fc.Size == e.source.Size && fc.Content == e.source.Content {
+					return
+				}
+				if err != nil && !artNotFound(err) && !artIsDirErr(err) {
+					return // a transient read failure proves no change
+				}
+				if e.active() {
+					e.changedOnDisk()
+					return
+				}
+				st.edit = nil
+				v.content = nil
 			}
 			switch {
 			case err != nil && artNotFound(err):
@@ -318,10 +345,8 @@ func (a *App) artRecheckFile(s *artState, path string, delay time.Duration) {
 				v.err = ""
 			case err != nil:
 				// The server could not say: leave the view as it is.
-			case !st.editing:
-				a.artLoadFile(s, path, false)
 			default:
-				v.missing = false
+				a.artLoadFile(s, path, false)
 			}
 		})
 	}()
@@ -346,9 +371,6 @@ func (s *artState) extCl(a *App) *api.Client {
 // artSelectFile opens path in the preview.
 func (a *App) artSelectFile(s *artState, path string) {
 	st := &s.files
-	if st.editing && st.view.path != path {
-		st.editing, st.saveErr = false, ""
-	}
 	if !c1ArtIsAbs(path) {
 		st.extClient = nil
 	}
@@ -367,10 +389,21 @@ func (a *App) artLoadFile(s *artState, path string, unlimited bool) {
 	v.seq++
 	seq := v.seq
 	if v.path != path {
+		st.parkEdit()
 		artSwapPlace(st, v.path, path)
 		*v = artFileView{seq: seq}
+		st.edit = st.drafts[s.editTarget(a, path)]
+		if st.edit != nil {
+			delete(st.drafts, st.edit.target)
+			st.edit.focus = true
+		}
 	}
 	v.path = path
+	if st.edit != nil {
+		v.kind, v.content = artKindText, st.edit.source
+		a.artRecheckFile(s, path, 0)
+		return
+	}
 	v.kind = artPreviewKind(path)
 	v.loading = v.content == nil && v.img == nil
 	v.missing = false
@@ -556,11 +589,11 @@ func artNotFound(err error) bool {
 // artCloseFile is the preview's X.
 func (a *App) artCloseFile(s *artState) {
 	st := &s.files
+	st.parkEdit()
 	st.view.seq++
 	st.view = artFileView{seq: st.view.seq}
 	st.selected = ""
 	st.extClient = nil
-	st.editing, st.saveErr = false, ""
 }
 
 // artRevealPath expands path's parents and selects it in the tree.
@@ -606,7 +639,7 @@ func (a *App) artOpenPending(s *artState) {
 	if extNoWS {
 		a.artSetExplorerCollapsed(s, true)
 	}
-	if st.view.path == p && !st.view.missing && !st.editing {
+	if st.view.path == p && !st.view.missing && !st.edit.active() {
 		// A link opens what the file holds now. The open one was kept: a
 		// file outside the workspace (~/.config/alma/MEMORY.md) has no
 		// watcher, and after the AI changed it and took the change back

@@ -5690,6 +5690,7 @@
         "exitFocusMode": "집중 모드 종료 (Esc)",
         "edit": "편집",
         "editFile": "이 파일 편집 (Cmd/Ctrl+S로 저장)",
+        "fileChanged": "다른 곳에서 파일이 변경됐어요. 편집한 내용을 복사한 뒤 취소를 눌러 다시 불러오세요.",
         "save": "저장",
         "editNotSupportedHere": "이 파일은 워크스페이스 밖에 있어서 여기에서 저장할 수 없어요",
         "externalFile": "외부",

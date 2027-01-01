@@ -2,8 +2,10 @@ package workspaces
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -611,6 +613,10 @@ func readPreview(full, langPath string, maxBytes int) (res *jsonx.Object, missin
 	if err != nil {
 		return nil, false, err
 	}
+	// A literal replacement character is safe only if it came from valid bytes.
+	if bytes.Contains(data, []byte("\ufffd")) && utf8.Valid(data) {
+		res.Set("validUTF8", true)
+	}
 	res.Set("content", decodeUTF8(data))
 	return res, false, nil
 }
@@ -1052,6 +1058,52 @@ func strField(b *jsonx.Object, k string) (s string, truthy bool, ok bool) {
 	return str, true, true
 }
 
+// Two editors may have read the same revision. Serialize conditional saves
+// and check the bytes on the very handle we write, without O_CREATE or
+// O_TRUNC: a removed or replaced file must not be silently recreated.
+var editSaveMu sync.Mutex
+
+var errEditConflict = errors.New("File changed on disk")
+
+func saveEditedFile(root, name, content, expected string) error {
+	editSaveMu.Lock()
+	defer editSaveMu.Unlock()
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	f, err := dir.OpenFile(name, os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Size() > textPreviewCap {
+		return errEditConflict
+	}
+	h := sha256.New()
+	n, err := io.Copy(h, io.LimitReader(f, textPreviewCap+1))
+	if err != nil {
+		return err
+	}
+	if n != info.Size() || hex.EncodeToString(h.Sum(nil)) != expected {
+		return errEditConflict
+	}
+	if _, err := f.WriteAt([]byte(content), 0); err != nil {
+		return err
+	}
+	if int64(len(content)) < n {
+		if err := f.Truncate(int64(len(content))); err != nil {
+			return err
+		}
+	}
+	return f.Close()
+}
+
 func (s *Service) saveFile(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
 	db := s.db()
 	if db == nil {
@@ -1066,7 +1118,12 @@ func (s *Service) saveFile(w http.ResponseWriter, r *http.Request, raw []byte, o
 		httpx.Error(w, r, 400, "File path is required")
 		return nil
 	}
+	guarded := b.Has("expectedSha256")
 	content, isStr := b.Val("content").(string)
+	if guarded {
+		// A legacy handler must never interpret a conditional edit as a blind write.
+		content, isStr = b.Val("editedContent").(string)
+	}
 	if !isStr {
 		httpx.Error(w, r, 400, "content must be a string")
 		return nil
@@ -1075,7 +1132,11 @@ func (s *Service) saveFile(w http.ResponseWriter, r *http.Request, raw []byte, o
 	if err != nil || ws == nil {
 		return err
 	}
-	if strings.Contains(filePath, "%") {
+	if guarded && ws.RemoteHostID() != "" {
+		httpx.Error(w, r, 409, errEditConflict.Error())
+		return nil
+	}
+	if !guarded && strings.Contains(filePath, "%") {
 		// decodeURIComponent of the already-decoded path: left to Node.
 		return errDefer
 	}
@@ -1083,18 +1144,31 @@ func (s *Service) saveFile(w http.ResponseWriter, r *http.Request, raw []byte, o
 		return s.remoteSaveFile(w, r, ws, host, filePath, content)
 	}
 	full, inside, unsure := containedPath(ws.Path(), filePath, true, followAll)
-	if unsure {
+	if unsure && !guarded {
 		return errDefer
 	}
 	if !inside {
 		httpx.Error(w, r, 403, "Access denied")
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(full), 0o777); err != nil {
+	if guarded {
+		expected, ok := b.Val("expectedSha256").(string)
+		if !ok || len(expected) != 2*sha256.Size || !filepath.IsLocal(filePath) {
+			httpx.Error(w, r, 400, "Invalid file edit")
+			return nil
+		}
+		err = saveEditedFile(ws.Path(), filePath, content, expected)
+		if errors.Is(err, errEditConflict) || isNotExist(err) {
+			httpx.Error(w, r, 409, errEditConflict.Error())
+			return nil
+		}
+	} else if err = os.MkdirAll(filepath.Dir(full), 0o777); err != nil {
 		httpx.Error(w, r, 500, "Failed to save file: "+nodeErr(err, "mkdir", filepath.Dir(full)))
 		return nil
+	} else {
+		err = os.WriteFile(full, []byte(content), 0o666)
 	}
-	if err := os.WriteFile(full, []byte(content), 0o666); err != nil {
+	if err != nil {
 		httpx.Error(w, r, 500, "Failed to save file: "+nodeErr(err, "open", full))
 		return nil
 	}

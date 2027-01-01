@@ -5669,6 +5669,7 @@
         "exitFocusMode": "退出專注模式（Esc）",
         "edit": "編輯",
         "editFile": "編輯此檔案（Cmd/Ctrl+S 儲存）",
+        "fileChanged": "檔案已在其他地方變更。請先複製草稿，再按「取消」重新載入。",
         "save": "儲存",
         "editNotSupportedHere": "該檔案不在工作區內，無法在此儲存",
         "externalFile": "外部檔案",

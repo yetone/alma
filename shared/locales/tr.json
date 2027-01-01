@@ -5649,6 +5649,7 @@
     "exitFocusMode": "Odak modundan çık (Esc)",
     "edit": "Düzenle",
     "editFile": "Bu dosyayı düzenle (kaydetmek için Cmd/Ctrl+S)",
+    "fileChanged": "Dosya diskte değişti. Düzenlemelerinizi kopyalayın ve dosyayı yeniden yüklemek için İptal’e basın.",
     "save": "Kaydet",
     "editNotSupportedHere": "Bu dosya çalışma alanının dışında ve burada kaydedilemez",
     "externalFile": "Harici",
