@@ -350,6 +350,9 @@ func (s *Service) serveSupersede(st *clientState, id string, q queued, threadID,
 	if !ok {
 		return false // the runner returned: Node's prepareTurn supersedes as before
 	}
+	if s.nodeLessTurn(turnID) {
+		return s.serveSupersedeLocal(st, id, q, threadID, turnID, release) // localstop.go
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), controlTimeout)
 	defer cancel()
 	res, err := s.closeTurn(ctx, threadID, nodebridge.TurnToolContextCloseRequest{TurnID: turnID, Reason: "supersede"})

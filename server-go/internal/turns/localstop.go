@@ -49,6 +49,31 @@ func (r *Runner) StopLocal(turnID string) bool {
 	return true
 }
 
+// InflightStorageID returns the current assistant row storage ID of a running
+// Node-less turn (following any local retry chain), or nil when no live
+// Node-less turn holds turnID. Used when a supersede replaces the turn so
+// Node's regenerateRetryTarget receives the superseded turn's in-flight row.
+func (r *Runner) InflightStorageID(turnID string) *string {
+	r.mu.Lock()
+	t := r.turns[turnID]
+	r.mu.Unlock()
+	if t == nil || !t.nodeLess() {
+		return nil
+	}
+	t.mu.Lock()
+	if next := t.retakenBy; next != "" {
+		t.mu.Unlock()
+		return r.InflightStorageID(next)
+	}
+	if t.aborted || t.storageID == "" {
+		t.mu.Unlock()
+		return nil
+	}
+	id := t.storageID
+	t.mu.Unlock()
+	return &id
+}
+
 // stoppedLocally: a user stop aborted this Node-less turn (StopLocal).
 func (t *turn) stoppedLocally() bool {
 	t.mu.Lock()

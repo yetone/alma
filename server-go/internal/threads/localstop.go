@@ -13,11 +13,12 @@ import (
 	"time"
 )
 
-// nodeLessRunner is the part of the turn runner a Node-less turn's stop
-// and end need (*turns.Runner).
+// nodeLessRunner is the part of the turn runner a Node-less turn's stop,
+// supersede, and end need (*turns.Runner).
 type nodeLessRunner interface {
 	NodeLess(turnID string) bool
 	StopLocal(turnID string) bool
+	InflightStorageID(turnID string) *string
 }
 
 // goTurnOf is the thread's Go turn ("" for none).
@@ -93,6 +94,47 @@ func (s *Service) serveStopLocal(st *clientState, threadID, turnID string, relea
 		release()
 	}
 	log.Printf("[genctl] thread %s: stop of Node-less turn %s served in Go", threadID, turnID)
+	return true
+}
+
+// serveSupersedeLocal is serveSupersede for a Node-less turn; release opens
+// the turn's stop gate once the forwarded supersede frame has been fenced
+// with Node. Node holds nothing of a Node-less turn, so closeTurn(supersede)
+// returns stopped=false and would leave the old turn running alongside the
+// new one. Go aborts the turn locally, drops its steering queue and registry
+// entry (publishing the updated mirror to Node before forwarding), and
+// forwards the send with Superseded (carrying the turn's in-flight assistant
+// row ID for regenerateRetryTarget). No is_generating=0 write and no
+// thread_generating/generation_stopped broadcast go out: the new turn takes
+// over immediately.
+func (s *Service) serveSupersedeLocal(st *clientState, id string, q queued, threadID, turnID string, release func()) bool {
+	nl, ok := s.ctl.Runner.(nodeLessRunner)
+	if !ok {
+		release()
+		return false
+	}
+	inflight := nl.InflightStorageID(turnID)
+	if !nl.StopLocal(turnID) {
+		release()
+		return false
+	}
+	s.ctl.Gen.SteerDelete(threadID)
+	if _, ok := s.ctl.Gen.EndGoTurn(threadID, turnID); !ok {
+		log.Printf("[genctl] thread %s: registry no longer names Node-less turn %s at its supersede", threadID, turnID)
+	}
+	st.qmu.Lock()
+	st.holds = append(st.holds, release)
+	st.qmu.Unlock()
+	log.Printf("[genctl] thread %s: supersede of Node-less turn %s executed by Go (claim %s)", threadID, turnID, q.claim.ID)
+	env := envelope{
+		Op: "message", ClientID: id, Payload: string(q.msg),
+		ClaimID: q.claim.ID, Decision: q.claim.Decision,
+		Superseded: &supersededRef{TurnID: turnID, Inflight: inflight},
+	}
+	if err := s.toNode(st.c, env); err != nil && q.claim.ID != "" {
+		s.sends.claimEnded(q.claim.ID, "not sent")
+		s.ctl.Gen.Release(q.claim.ID, "not sent")
+	}
 	return true
 }
 

@@ -56,3 +56,36 @@ func TestStopLocal(t *testing.T) {
 		t.Fatal("Node's turn: its stop asks Node")
 	}
 }
+
+func TestInflightStorageID(t *testing.T) {
+	tr := nodeLessTurn(t, nil, t.TempDir())
+	tr.r.turns = map[string]*turn{"tu": tr}
+	got := tr.r.InflightStorageID("tu")
+	if got == nil || *got != "th--a" {
+		t.Fatalf("InflightStorageID(tu) = %v, want th--a", got)
+	}
+	if tr.r.InflightStorageID("missing") != nil {
+		t.Fatal("unknown turn should return nil")
+	}
+
+	// Follows a local retry chain to the live attempt's storage ID.
+	retried := nodeLessTurn(t, nil, t.TempDir())
+	retried.storageID = "th--a2"
+	tr.retakenBy = "tu2"
+	tr.r.turns["tu2"] = retried
+	if got := tr.r.InflightStorageID("tu"); got == nil || *got != "th--a2" {
+		t.Fatalf("InflightStorageID through retakenBy = %v, want th--a2", got)
+	}
+
+	// Aborted turns and Node-held turns return nil.
+	retried.abort()
+	if tr.r.InflightStorageID("tu") != nil {
+		t.Fatal("aborted turn should return nil")
+	}
+	node := nodeLessTurn(t, nil, t.TempDir())
+	node.p.NodeLess = false
+	node.r.turns = map[string]*turn{"tu": node}
+	if node.r.InflightStorageID("tu") != nil {
+		t.Fatal("Node-held turn should return nil")
+	}
+}

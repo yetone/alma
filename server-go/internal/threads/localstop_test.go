@@ -4,17 +4,31 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/yetone/alma/server-go/internal/genreg"
 )
 
 // nodeLessCtlRunner is ctlRunner whose turns are Node-less.
 type nodeLessCtlRunner struct {
 	ctlRunner
-	stopped map[string]bool
+	stopped  map[string]bool
+	inflight map[string]string
 }
 
 func (r *nodeLessCtlRunner) NodeLess(turnID string) bool { return r.live[turnID] }
+
+func (r *nodeLessCtlRunner) InflightStorageID(turnID string) *string {
+	if !r.live[turnID] || r.stopped[turnID] {
+		return nil
+	}
+	if id, ok := r.inflight[turnID]; ok && id != "" {
+		return &id
+	}
+	return nil
+}
 
 func (r *nodeLessCtlRunner) StopLocal(turnID string) bool {
 	if !r.live[turnID] || r.stopped[turnID] {
@@ -143,5 +157,107 @@ func TestLocalStopNodeLessTurnNoPendingSteers(t *testing.T) {
 	}
 	if called {
 		t.Fatal("MarkSteeringState should not run when no steers were pending")
+	}
+}
+
+// TestSupersedeNodeLessTurn: an edit, retry, or regenerate arriving while a
+// Node-less Go turn runs stops the old turn locally in Go (never calling
+// Node's closeTurn, which doesn't own it), clears its steering queue and
+// registry entry (synchronously publishing the updated mirror to Node), emits
+// no thread_generating/generation_stopped broadcast, forwards the frame with
+// Superseded (including the in-flight assistant row ID for regenerate), and
+// opens the stop gate after Node's fence.
+func TestSupersedeNodeLessTurn(t *testing.T) {
+	h := newCtlHarness(t)
+	// Node's bridge holds nothing of a Node-less turn, so closeTurn would
+	// answer stopped=false if mistakenly called.
+	h.bridge.stopped = false
+	runner := &nodeLessCtlRunner{
+		ctlRunner: ctlRunner{log: h.log, live: map[string]bool{"u1": true}},
+		stopped:   map[string]bool{},
+		inflight:  map[string]string{"u1": "th1--a1"},
+	}
+	h.svc.ctl.Runner = runner
+	h.gen.NodeSet("th1")
+	if !h.gen.GoOwn("th1", "u1") {
+		t.Fatal("GoOwn")
+	}
+	h.gen.MarkLocal("th1", "u1")
+	h.gen.SteerSet("th1", []string{"s1"})
+
+	h.write(t, `{"type":"generate_response","data":{"threadId":"th1","regenerate":true}}`)
+	env := h.nextMessage(t)
+	if env.Superseded == nil || env.Superseded.TurnID != "u1" || env.Superseded.Inflight == nil || *env.Superseded.Inflight != "th1--a1" {
+		t.Fatalf("superseded = %+v, want turnId=u1 inflight=th1--a1", env.Superseded)
+	}
+	if env.ClaimID == "" || env.Decision != genreg.DecisionSupersede {
+		t.Fatalf("claim = (%q, %q), want supersede", env.ClaimID, env.Decision)
+	}
+	h.log.waitFor(t, "release u1")
+	evs := h.log.snapshot()
+	want := []string{"hold u1", "stop-local u1", "node:message generate_response", "node:fence", "release u1"}
+	last := -1
+	for _, w := range want {
+		i := indexOf(evs, w)
+		if i < 0 || i < last {
+			t.Fatalf("order %v, want %v in order", evs, want)
+		}
+		last = i
+	}
+	for _, bad := range []string{"close-supersede u1", "close u1", "node:broadcast thread_generating", "node:broadcast generation_stopped", "settle u1"} {
+		if indexOf(evs, bad) >= 0 {
+			t.Fatalf("unexpected event %q in %v", bad, evs)
+		}
+	}
+	if h.gen.GoOwned("th1") || len(h.gen.Steers("th1")) != 0 {
+		t.Fatal("old Node-less turn's registry entry and steering queue must be cleared")
+	}
+	if !h.gen.Claimed("th1") {
+		t.Fatal("forwarded supersede claim must remain until Node's claim_end")
+	}
+	st, n := h.node.lastState()
+	if n == 0 {
+		t.Fatal("expected genreg mirror update to reach Node")
+	}
+	if ts, ok := st.Threads["th1"]; ok && ts.Running {
+		t.Fatalf("Node's genreg mirror still shows th1 running: %+v", ts)
+	}
+	send(t, h.up, envelope{Type: "__alma_go", Op: "claim_end", ClaimID: env.ClaimID, Outcome: "supersede"})
+	deadline := time.Now().Add(5 * time.Second)
+	for h.gen.Claimed("th1") {
+		if time.Now().After(deadline) {
+			t.Fatal("claim_end did not release the claim")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// TestSupersedeNodeLessTurnAlreadyAborted: if the Node-less turn was already
+// aborted before supersede ran, serveSupersedeLocal releases the stop gate
+// and falls through to forwarding without Superseded.
+func TestSupersedeNodeLessTurnAlreadyAborted(t *testing.T) {
+	h := newCtlHarness(t)
+	h.bridge.stopped = false
+	runner := &nodeLessCtlRunner{
+		ctlRunner: ctlRunner{log: h.log, live: map[string]bool{"u1": true}},
+		stopped:   map[string]bool{"u1": true},
+		inflight:  map[string]string{"u1": "th1--a1"},
+	}
+	h.svc.ctl.Runner = runner
+	h.gen.NodeSet("th1")
+	if !h.gen.GoOwn("th1", "u1") {
+		t.Fatal("GoOwn")
+	}
+	h.gen.MarkLocal("th1", "u1")
+
+	h.write(t, `{"type":"generate_response","data":{"threadId":"th1","retryOfMessageId":"th1--a1"}}`)
+	env := h.nextMessage(t)
+	if env.Superseded != nil {
+		t.Fatalf("already-aborted turn should not attach Superseded: %+v", env.Superseded)
+	}
+	h.log.waitFor(t, "release u1")
+	evs := h.log.snapshot()
+	if indexOf(evs, "close-supersede u1") >= 0 {
+		t.Fatalf("should not call Node's closeTurn for a Node-less turn: %v", evs)
 	}
 }
