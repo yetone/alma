@@ -3279,6 +3279,7 @@ var internalPrefix = lazyre.New(`(?i)^/+__alma_go(/|$)`)
 // ServeHTTP routes one request. A keyed one (a phone's send, retried
 // after its tunnel dropped) runs once; its retries get the same answer.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w = httpx.WithoutSendFile(w)
 	if originguard.Refuse(w, r) {
 		return // a web page, not a program of this computer
 	}
