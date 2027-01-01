@@ -585,7 +585,7 @@ func (m *ChatModel) DoStream(ctx context.Context, opts provider.CallOptions) (*p
 						}
 						emit(provider.StreamPart{Type: provider.StreamTextDelta, ID: "txt-0", Delta: *d.Content})
 					}
-					if d.ToolCalls != nil {
+					if len(d.ToolCalls) > 0 {
 						if activeReasoning {
 							emit(provider.StreamPart{Type: provider.StreamReasoningEnd, ID: "reasoning-0"})
 							activeReasoning = false

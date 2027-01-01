@@ -509,7 +509,7 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV3 {
                             });
                         }
 
-                        if (delta.tool_calls != null) {
+                        if (delta.tool_calls != null && delta.tool_calls.length > 0) {
                             // If reasoning was active and we're starting tool calls, end reasoning first
                             // This handles the case where reasoning goes directly to tool calls with no content
                             if (isActiveReasoning) {
