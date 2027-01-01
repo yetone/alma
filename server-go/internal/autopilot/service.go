@@ -872,7 +872,12 @@ func (m *Manager) runVerifyCycle(ctx context.Context, cardID, trackID string) *A
 	if runDir != "" {
 		logPath = filepath.Join(runDir, "logs", attID+".log")
 	}
-	vout, verr := RunVerify(ctx, wtDir, verify, envCopy, logPath)
+	// Only the command runs in the project. Git still operates on the whole track.
+	var vout VerifyOutput
+	verifyDir, verr := resolveTrackVerifyDir(ctx, repoRoot, wtDir, verify)
+	if verr == nil {
+		vout, verr = runVerifyCommand(ctx, verifyDir, verify, envCopy, logPath)
+	}
 	if verr != nil {
 		att := AttemptRecord{
 			ID:           attID,
@@ -1025,6 +1030,82 @@ func (m *Manager) runVerifyCycle(ctx context.Context, cardID, trackID string) *A
 	shouldReset := status != "kept" && (policy.ShouldKeepOrRevert(verify) || status == "undone")
 	m.finishAttempt(ctx, cardID, trackID, att, wtDir, repoRoot, shouldReset, &oid)
 	return &att
+}
+
+func resolveTrackVerifyDir(ctx context.Context, projectDir, trackDir string, spec VerifySpec) (string, error) {
+	project, err := resolveTrackProjectDir(ctx, projectDir, trackDir)
+	if err != nil {
+		return "", err
+	}
+	// Apply verify.cwd once, relative to the same project as detection and baseline.
+	dir, err := spec.commandDir(project)
+	if err != nil || projectDir == trackDir || dir == project {
+		return dir, err
+	}
+
+	// A link in verify.cwd may point back to the original checkout. Allow links
+	// within the track's project and launch in the directory we actually checked.
+	root, err := filepath.EvalSymlinks(project)
+	if err != nil {
+		return "", err
+	}
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(root, resolved)
+	if err != nil || !filepath.IsLocal(rel) {
+		return "", fmt.Errorf("verify cwd %q is outside the worktree project", spec.Cwd)
+	}
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("verify cwd %q is not a directory", spec.Cwd)
+	}
+	return resolved, nil
+}
+
+// RunState.RepoRoot is the selected board or card folder, which can be below
+// the Git root. A local track starts at the worktree root, but Herdr can
+// already have selected the corresponding project folder in its worktree.
+func resolveTrackProjectDir(ctx context.Context, projectDir, trackDir string) (string, error) {
+	if projectDir == trackDir {
+		return trackDir, nil
+	}
+	prefix, err := gitRun(ctx, projectDir, "rev-parse", "--show-prefix")
+	if err != nil {
+		return "", err
+	}
+	prefix = strings.TrimRight(prefix, "\r\n")
+	if prefix == "" {
+		return trackDir, nil
+	}
+	current, err := gitRun(ctx, trackDir, "rev-parse", "--show-prefix")
+	if err != nil {
+		return "", err
+	}
+	current = strings.TrimRight(current, "\r\n")
+	if current == "" {
+		trackDir = filepath.Join(trackDir, prefix)
+	} else if current != prefix {
+		return "", fmt.Errorf("expected worktree project %q, found %q", prefix, current)
+	}
+	// Git's prefix ends in a slash. Check each project component, even
+	// when Herdr supplied the whole path, for links to another checkout.
+	dir := trackDir
+	for range strings.Count(prefix, "/") {
+		info, err := os.Lstat(dir)
+		if err != nil {
+			return "", err
+		}
+		if !info.IsDir() {
+			return "", fmt.Errorf("worktree project path %q is not a directory", dir)
+		}
+		dir = filepath.Dir(dir)
+	}
+	return trackDir, nil
 }
 
 func (m *Manager) finishAttempt(

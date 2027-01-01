@@ -25,18 +25,28 @@ type VerifyOutput struct {
 // RunVerify runs spec.Command inside worktreeDir (or its safe relative spec.Cwd),
 // writes capped output to logPath, and hard-kills the process group on timeout.
 func RunVerify(ctx context.Context, worktreeDir string, spec VerifySpec, extraEnv map[string]string, logPath string) (VerifyOutput, error) {
-	if strings.TrimSpace(spec.Command) == "" {
-		return VerifyOutput{}, errors.New("verify command is empty")
+	runDir, err := spec.commandDir(worktreeDir)
+	if err != nil {
+		return VerifyOutput{}, err
 	}
-	runDir := worktreeDir
+	return runVerifyCommand(ctx, runDir, spec, extraEnv, logPath)
+}
+
+func (spec VerifySpec) commandDir(projectDir string) (string, error) {
+	if strings.TrimSpace(spec.Command) == "" {
+		return "", errors.New("verify command is empty")
+	}
 	if rel := strings.TrimSpace(spec.Cwd); rel != "" {
 		clean := filepath.Clean(rel)
 		if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-			return VerifyOutput{}, errors.New("verify cwd must stay inside the repository")
+			return "", errors.New("verify cwd must stay inside the repository")
 		}
-		runDir = filepath.Join(worktreeDir, clean)
+		return filepath.Join(projectDir, clean), nil
 	}
+	return projectDir, nil
+}
 
+func runVerifyCommand(ctx context.Context, runDir string, spec VerifySpec, extraEnv map[string]string, logPath string) (VerifyOutput, error) {
 	var cmd *exec.Cmd
 	if runtime.GOOS == "windows" {
 		cmd = exec.Command("cmd", "/C", spec.Command)
