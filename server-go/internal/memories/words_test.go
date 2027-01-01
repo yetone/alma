@@ -225,6 +225,7 @@ func TestAfterTurnWithoutAModel(t *testing.T) {
 ALTER TABLE chat_threads ADD COLUMN is_incognito INTEGER;
 ALTER TABLE chat_threads ADD COLUMN model TEXT;
 ALTER TABLE chat_threads ADD COLUMN updated_at TEXT;
+ALTER TABLE chat_threads ADD COLUMN metadata TEXT;
 CREATE TABLE chat_messages (id TEXT PRIMARY KEY, thread_id TEXT, metadata TEXT);`)
 	llm := mockllm.New()
 	t.Cleanup(llm.Close)
@@ -251,5 +252,32 @@ CREATE TABLE chat_messages (id TEXT PRIMARY KEY, thread_id TEXT, metadata TEXT);
 	}
 	if _, err = s.AfterTurn(context.Background(), in); !asked {
 		t.Fatalf("the chat's model was not used: %v", err)
+	}
+}
+
+func TestAfterTurnSkipsHiddenBotRoomLane(t *testing.T) {
+	t.Setenv("ALMA_USER_DATA_DIR", t.TempDir())
+	t.Setenv("ALMA_PLUGINS_DIR", t.TempDir())
+	db := routetest.DB(t, g322Schema+`
+ALTER TABLE chat_threads ADD COLUMN model TEXT;
+ALTER TABLE chat_threads ADD COLUMN updated_at TEXT;
+ALTER TABLE chat_threads ADD COLUMN metadata TEXT;
+CREATE TABLE chat_messages (id TEXT PRIMARY KEY, thread_id TEXT, metadata TEXT);`)
+	dbFunc := func() *sql.DB { return db }
+	s := wordsService(db, &fakeEmbed{noProvider: true})
+	s.Gen = &toolgen.Service{DB: dbFunc, Net: &providers.Streamer{DB: dbFunc}}
+	if _, err := db.Exec(`INSERT INTO chat_threads (id, metadata) VALUES ('lane', '{"botLane":{"botId":"bot-1","roomThreadId":"room"}}')`); err != nil {
+		t.Fatal(err)
+	}
+	asked := false
+	patch, err := s.AfterTurn(context.Background(), TurnMemory{
+		ThreadID: "lane", MessageID: "message", HostZone: "UTC", TimeSamples: []string{"4:05:06 AM", "3:04:05 PM"},
+		Messages: func(context.Context, string) ([]TurnMessage, error) {
+			asked = true
+			return []TurnMessage{{Role: "user"}}, nil
+		},
+	})
+	if err != nil || patch == nil || patch.Val("memoryExtracted") != true || asked {
+		t.Fatalf("patch %v, err %v, asked %v", patch, err, asked)
 	}
 }

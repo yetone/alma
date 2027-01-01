@@ -163,6 +163,27 @@ var hostZoneName = lazyre.New(`^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}$`
 
 var idMarker = lazyre.New(`\[id:(\d+)\]`)
 
+func isBotLaneThread(ctx context.Context, db *sql.DB, threadID string) (bool, error) {
+	var raw sql.NullString
+	err := db.QueryRowContext(ctx, `SELECT "metadata" FROM "chat_threads" WHERE "id" = ? LIMIT 1`, threadID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) || (err != nil && strings.Contains(err.Error(), "no such column")) {
+		return false, nil
+	}
+	if err != nil || !raw.Valid || strings.TrimSpace(raw.String) == "" {
+		return false, err
+	}
+	v, err := jsonx.Parse([]byte(raw.String))
+	if err != nil {
+		return false, nil
+	}
+	meta, ok := jsonx.AsObject(v)
+	if !ok || meta == nil {
+		return false, nil
+	}
+	_, ok = jsonx.AsObject(meta.Val("botLane"))
+	return ok, nil
+}
+
 func (s *Service) summarizeAndStore(ctx context.Context, in TurnMemory) (created, deleted []extracted, err error) {
 	if s.Gen == nil || in.Messages == nil {
 		return nil, nil, toNode("no generator")
@@ -170,6 +191,14 @@ func (s *Service) summarizeAndStore(ctx context.Context, in TurnMemory) (created
 	db, err := s.writeDB(ctx)
 	if err != nil {
 		return nil, nil, toNode("db") // MemoryService not initialized: Node's
+	}
+	roomLane, err := isBotLaneThread(ctx, db, in.ThreadID)
+	if err != nil {
+		return nil, nil, toNode("thread metadata")
+	}
+	if roomLane {
+		log.Printf("[Memory] Skipping memory extraction - thread %s is a hidden bot room lane", in.ThreadID)
+		return nil, nil, nil
 	}
 	var incognito sql.NullInt64
 	switch err := db.QueryRowContext(ctx, `SELECT "is_incognito" FROM "chat_threads" WHERE "id" = ? LIMIT 1`, in.ThreadID).Scan(&incognito); {
