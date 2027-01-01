@@ -131,3 +131,59 @@ describe.each(['darwin', 'linux'] as const)('a Codex pane beside an external Cod
         expect(got).toEqual(moved);
     });
 });
+
+describe.each(['darwin', 'linux'] as const)('an empty Codex tab beside an external Codex in its folder, on %s (issue #373)', platform => {
+    const TUI_PLAIN = '/opt/homebrew/bin/codex';
+    const TUI_NO_DAEMON = '/opt/homebrew/bin/codex --no-daemon';
+    const TUI_RESUME_OTHER = `/opt/homebrew/bin/codex resume ${OTHER}`;
+
+    async function lookUnbound(otherBegan: number, withRegistry: boolean, procs: (other: string) => OpenCodex[]) {
+        const dir = tmp();
+        const other = rollout(dir, OTHER, '/w', otherBegan, NOW - 1_000);
+        const list = await scan(platform, procs(other));
+        const finder = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => list,
+            () => (withRegistry ? [{ id: OTHER, cwd: '/w', created: otherBegan, updated: NOW - 1_000, archived: false }] : null)
+        );
+        return finder.find([{ pane_id: 'w1:a', cwd: '/w', agent: 'codex', agent_session: null }]);
+    }
+
+    it('keeps an empty --no-daemon tab unbound while an external app-server writes an older session', async () => {
+        const got = await lookUnbound(NOW - 11 * 60 * MIN, false, other => [
+            { argv: TUI_NO_DAEMON, env: PANE, open: [] },
+            { argv: DESKTOP, env: 'HOME=/u', open: [other] },
+        ]);
+        expect(got).toEqual([]);
+    });
+
+    it.each([
+        ['older thread from rollout files', NOW - 11 * 60 * MIN, false],
+        ['older thread from registry', NOW - 11 * 60 * MIN, true],
+        ['thread begun after the tab started', NOW - 5 * MIN, false],
+    ])('keeps an empty shared-daemon tab unbound while an external app-server holds %s', async (_name, began, withRegistry) => {
+        const got = await lookUnbound(began, withRegistry, other => [
+            { argv: TUI_PLAIN, env: PANE, open: [] },
+            { argv: DAEMON, env: PANE, open: [] },
+            { argv: DESKTOP, env: 'HOME=/u', open: [other] },
+        ]);
+        expect(got).toEqual([]);
+    });
+
+    it('still binds when the tab explicitly resumed the thread', async () => {
+        const got = await lookUnbound(NOW - 11 * 60 * MIN, false, other => [
+            { argv: TUI_RESUME_OTHER, env: PANE, open: [] },
+            { argv: DESKTOP, env: 'HOME=/u', open: [other] },
+        ]);
+        expect(got).toEqual([{ paneId: 'w1:a', sessionId: OTHER }]);
+    });
+
+    it('still binds the rollout its own process has open, whoever else has it', async () => {
+        const got = await lookUnbound(NOW - 11 * 60 * MIN, false, other => [
+            { argv: TUI_NO_DAEMON, env: PANE, open: [other] },
+            { argv: DESKTOP, env: 'HOME=/u', open: [other] },
+        ]);
+        expect(got).toEqual([{ paneId: 'w1:a', sessionId: OTHER }]);
+    });
+});
