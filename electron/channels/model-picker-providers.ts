@@ -37,20 +37,27 @@ function parseDbProviderModels(provider: {
         return [];
     }
     if (!isMagpieProvider(provider)) return ids;
-    const imgIds = new Set<string>();
+    const byId = new Map<
+        string,
+        {
+            capabilities?: { imageOutput?: boolean };
+            capabilityOverrides?: { imageOutput?: boolean };
+        }
+    >();
     if (Array.isArray(provider.availableModels)) {
         for (const item of provider.availableModels as Array<{
             id?: string;
             capabilities?: { imageOutput?: boolean };
             capabilityOverrides?: { imageOutput?: boolean };
         }>) {
-            if (!item?.id) continue;
-            if (item.capabilityOverrides?.imageOutput === true || item.capabilities?.imageOutput === true) {
-                imgIds.add(item.id);
-            }
+            if (item?.id) byId.set(item.id, item);
         }
     }
-    return ids.filter(id => !imgIds.has(id) && !isImageModelForPicker(id));
+    return ids.filter(id => {
+        const item = byId.get(id);
+        if (item?.capabilityOverrides?.imageOutput === false) return true;
+        return item?.capabilities?.imageOutput !== true && !isImageModelForPicker(id);
+    });
 }
 
 /**

@@ -557,3 +557,125 @@ func TestModelsExcludesMagpieImageDrawer(t *testing.T) {
 		t.Fatalf("non-magpie image model should remain in /api/models: %s", body)
 	}
 }
+
+func TestModelsKeepsMagpieChatModelWithImageOutputOverride(t *testing.T) {
+	r := newRig(t)
+	r.insert(t, map[string]any{
+		"id":   "magpie",
+		"name": "magpie",
+		"type": "custom",
+		"models": `[` +
+			`"codex/gpt-6.3-astra",` +
+			`"custom/qwen4-max",` +
+			`"siliconflow/Qwen/Qwen-Image",` +
+			`"siliconflow/Qwen/Qwen-Image-Edit",` +
+			`"custom/doubao-seedream-5.5",` +
+			`"custom/doubao-seedream-4"` +
+			`]`,
+		"availableModels": `[` +
+			`{"id":"codex/gpt-6.3-astra","name":"GPT-6.3 Astra","capabilities":{"vision":true,"imageOutput":false,"functionCalling":true},"capabilityOverrides":{"imageOutput":true}},` +
+			`{"id":"custom/qwen4-max","name":"Qwen4 Max","capabilityOverrides":{"imageOutput":true}},` +
+			`{"id":"siliconflow/Qwen/Qwen-Image","name":"Qwen Image","capabilities":{"imageOutput":true}},` +
+			`{"id":"siliconflow/Qwen/Qwen-Image-Edit","name":"Qwen Image Edit","capabilities":{"imageOutput":true},"capabilityOverrides":{"imageOutput":true}},` +
+			`{"id":"custom/doubao-seedream-5.5","name":"doubao-seedream-5.5 · 电信","capabilityOverrides":{"imageOutput":true}},` +
+			`{"id":"custom/doubao-seedream-4","name":"doubao-seedream-4","capabilities":{"imageOutput":true},"capabilityOverrides":{"imageOutput":false}}` +
+			`]`,
+	})
+
+	rec, err := r.do(t, http.MethodGet, "/api/models", "")
+	if err != nil {
+		t.Fatalf("/api/models err=%v", err)
+	}
+	if rec.Code != 200 {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	v, err := jsonx.Parse(rec.Body.Bytes())
+	if err != nil {
+		t.Fatalf("parse body: %v", err)
+	}
+	root, _ := jsonx.AsObject(v)
+	items, _ := root.Val("data").([]any)
+	byID := map[string]*jsonx.Object{}
+	for _, it := range items {
+		o, _ := jsonx.AsObject(it)
+		if id, ok := o.Val("id").(string); ok {
+			byID[id] = o
+		}
+	}
+
+	astra := byID["codex/gpt-6.3-astra"]
+	if astra == nil {
+		t.Fatalf("expected chat model with imageOutput override in /api/models: %s", rec.Body.String())
+	}
+	if caps, _ := jsonx.AsObject(astra.Val("capabilities")); caps == nil || caps.Val("imageOutput") != true || caps.Val("vision") != true || caps.Val("functionCalling") != true {
+		t.Fatalf("unexpected codex/gpt-6.3-astra capabilities: %s", jsonx.MarshalString(astra))
+	}
+
+	qwen := byID["custom/qwen4-max"]
+	if qwen == nil {
+		t.Fatalf("expected unstored chat model with imageOutput override in /api/models: %s", rec.Body.String())
+	}
+	if caps, _ := jsonx.AsObject(qwen.Val("capabilities")); caps == nil || caps.Val("imageOutput") != true {
+		t.Fatalf("unexpected custom/qwen4-max capabilities: %s", jsonx.MarshalString(qwen))
+	}
+
+	if byID["siliconflow/Qwen/Qwen-Image"] != nil {
+		t.Fatalf("auto-detected magpie image drawer should stay hidden: %s", rec.Body.String())
+	}
+	if byID["siliconflow/Qwen/Qwen-Image-Edit"] != nil {
+		t.Fatalf("auto-detected magpie image drawer with redundant override should stay hidden: %s", rec.Body.String())
+	}
+	if byID["custom/doubao-seedream-5.5"] != nil {
+		t.Fatalf("named magpie image drawer should stay hidden: %s", rec.Body.String())
+	}
+
+	seedreamOff := byID["custom/doubao-seedream-4"]
+	if seedreamOff == nil {
+		t.Fatalf("magpie model with explicit imageOutput:false override should remain visible: %s", rec.Body.String())
+	}
+	if caps, _ := jsonx.AsObject(seedreamOff.Val("capabilities")); caps == nil || caps.Val("imageOutput") != false {
+		t.Fatalf("unexpected custom/doubao-seedream-4 capabilities: %s", jsonx.MarshalString(seedreamOff))
+	}
+}
+
+func TestModelsMagpieImageFilterWithRealModelCaps(t *testing.T) {
+	r := newRig(t)
+	cat := &modelcaps.Catalog{Fetch: func(context.Context, string, [][2]string) (any, error) { return nil, errors.New("offline") }}
+	cat.Ensure(context.Background())
+	r.svc.Caps = cat
+
+	r.insert(t, map[string]any{
+		"id":   "magpie",
+		"name": "magpie",
+		"type": "custom",
+		"models": `[` +
+			`"codex/gpt-6.3-astra",` +
+			`"ai-studio/gemini-3.1-flash-image",` +
+			`"ai-studio/gemini-2.5-flash-image",` +
+			`"custom/doubao-seedream-5.5"` +
+			`]`,
+		"availableModels": `[` +
+			`{"id":"codex/gpt-6.3-astra","name":"GPT-6.3 Astra","capabilities":{"vision":true,"imageOutput":false,"functionCalling":true},"capabilityOverrides":{"imageOutput":true}},` +
+			`{"id":"ai-studio/gemini-3.1-flash-image","name":"Nano Banana 2","capabilityOverrides":{"imageOutput":true}},` +
+			`{"id":"ai-studio/gemini-2.5-flash-image","name":"Gemini 2.5 Flash Image"},` +
+			`{"id":"custom/doubao-seedream-5.5","name":"Seedream 5.5","capabilityOverrides":{"imageOutput":true}}` +
+			`]`,
+	})
+
+	rec, err := r.do(t, http.MethodGet, "/api/models", "")
+	if err != nil {
+		t.Fatalf("/api/models err=%v", err)
+	}
+	if rec.Code != 200 {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `"codex/gpt-6.3-astra"`) {
+		t.Fatalf("expected codex/gpt-6.3-astra in /api/models: %s", body)
+	}
+	for _, hidden := range []string{`"ai-studio/gemini-3.1-flash-image"`, `"ai-studio/gemini-2.5-flash-image"`, `"custom/doubao-seedream-5.5"`} {
+		if strings.Contains(body, hidden) {
+			t.Fatalf("expected %s to stay hidden in /api/models: %s", hidden, body)
+		}
+	}
+}
