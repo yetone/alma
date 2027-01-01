@@ -37,13 +37,16 @@ type i960Ding struct {
 	t   *testing.T
 	srv *httptest.Server
 
-	mu      sync.Mutex
-	conn    *websocket.Conn
-	acks    []ack
-	hooks   []*jsonx.Object
-	robot   []*jsonx.Object // robot sends: path + body
-	uploads []string
-	opens   int
+	mu       sync.Mutex
+	conn     *websocket.Conn
+	acks     []ack
+	hooks    []*jsonx.Object
+	robot    []*jsonx.Object // robot sends: path + body
+	uploads  []string
+	opens    int
+	emotions []*jsonx.Object // emotion reactions: path + body
+
+	failEmotions bool // emotion replies answer 500
 }
 
 func i960Parse(t *testing.T, raw []byte) *jsonx.Object {
@@ -113,6 +116,19 @@ func newI960Ding(t *testing.T) *i960Ding {
 			f.hooks = append(f.hooks, i960Parse(t, raw))
 			f.mu.Unlock()
 			io.WriteString(w, `{"errcode":0,"errmsg":"ok"}`)
+		case "/v1.0/robot/emotion/reply", "/v1.0/robot/emotion/recall":
+			raw, _ := io.ReadAll(r.Body)
+			o := i960Parse(t, raw)
+			o.Set("path", r.URL.Path)
+			f.mu.Lock()
+			f.emotions = append(f.emotions, o)
+			f.mu.Unlock()
+			if f.failEmotions {
+				w.WriteHeader(500)
+				io.WriteString(w, `{"code":"EmotionFailed","message":"no"}`)
+				return
+			}
+			io.WriteString(w, `{"result":true}`)
 		case "/v1.0/robot/oToMessages/batchSend", "/v1.0/robot/groupMessages/send":
 			if r.Header.Get("x-acs-dingtalk-access-token") != "at-1" {
 				w.WriteHeader(401)
@@ -192,6 +208,12 @@ func (f *i960Ding) robotSends() []*jsonx.Object {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]*jsonx.Object(nil), f.robot...)
+}
+
+func (f *i960Ding) allEmotions() []*jsonx.Object {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]*jsonx.Object(nil), f.emotions...)
 }
 
 // i960WS is /ws/threads.

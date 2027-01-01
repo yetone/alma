@@ -376,6 +376,40 @@ func (a *API) Download(ctx context.Context, code, dir, name string) (string, err
 	return p, nil
 }
 
+// Emotion constants for the robot emotion API: emotionType 2 is a text
+// emoji, and the client renders it from textEmotion, which names the same
+// emoji again with these ids.
+const (
+	emotionType = 2
+	emotionID   = "2659900"
+	emotionBG   = "im_bg_1"
+)
+
+// AddEmotion puts an emoji reaction (its text, e.g. "🤔Thinking") on a
+// user's message: /v1.0/robot/emotion/reply, with the message's and the
+// chat's open ids from the message's callback.
+func (a *API) AddEmotion(ctx context.Context, msgID, conversationID, name string) error {
+	return a.emotion(ctx, "reply", msgID, conversationID, name)
+}
+
+// RecallEmotion takes an emoji reaction off a message again
+// (/v1.0/robot/emotion/recall).
+func (a *API) RecallEmotion(ctx context.Context, msgID, conversationID, name string) error {
+	return a.emotion(ctx, "recall", msgID, conversationID, name)
+}
+
+func (a *API) emotion(ctx context.Context, action, msgID, conversationID, name string) error {
+	tok, err := a.Token(ctx)
+	if err != nil {
+		return err
+	}
+	return a.call(ctx, "POST", base(a.APIBase, DefaultAPIBase)+"/v1.0/robot/emotion/"+action, tok, map[string]any{
+		"robotCode": a.robot(), "openMsgId": msgID, "openConversationId": conversationID,
+		"emotionType": emotionType, "emotionName": name,
+		"textEmotion": map[string]string{"emotionId": emotionID, "emotionName": name, "text": name, "backgroundId": emotionBG},
+	}, nil)
+}
+
 // mdTitle is a markdown message's title: the notification's text. The
 // chunk's first line, unless title is given.
 func mdTitle(title, text string) string {

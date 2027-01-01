@@ -347,6 +347,7 @@ type bridge struct {
 	pending   map[string]*turn
 	delivered map[string]string
 	targets   map[string]Target // by chat id
+	emotes    map[string]*emote // by chat id (the emoji reactions)
 	seen      map[string]bool   // message ids (the gateway may send one again)
 	seenOrder []string
 
@@ -361,7 +362,7 @@ func newBridge(s *Service, set Settings) *bridge {
 		s: s, set: set, api: s.api(set.ClientID, set.ClientSecret),
 		ctx: ctx, cancel: cancel, inbox: make(chan *Message, 64),
 		pending: map[string]*turn{}, delivered: map[string]string{},
-		targets: map[string]Target{}, seen: map[string]bool{},
+		targets: map[string]Target{}, emotes: map[string]*emote{}, seen: map[string]bool{},
 		wsOut: make(chan []byte, 64),
 	}
 }
@@ -443,6 +444,7 @@ func (b *bridge) inboxLoop() {
 			if err := b.handle(m); err != nil && b.ctx.Err() == nil {
 				b.logf("message failed: %v", err)
 				b.reply(m.Target(), "⚠️ "+err.Error())
+				b.fireDone(m.ChatID())
 			}
 		}
 	}
@@ -545,6 +547,9 @@ func (b *bridge) handle(m *Message) error {
 		b.reply(target, helpText)
 		return nil
 	}
+	// The turn is starting: 🤔Thinking goes on the user's message, and
+	// 🥳Done replaces it when the answer is out.
+	b.think(chatID, m)
 	var images []string
 	var notes []string
 	for i, a := range atts {
@@ -732,6 +737,7 @@ func (b *bridge) dispatch(m *Message, chatID, text string, images []string) erro
 	model := or(own, b.threadModel(threadID), defaultModel)
 	if !jsonx.Truthy(model) {
 		b.reply(m.Target(), "⚠️ No model configured. Please set a default model in Alma settings.")
+		b.fireDone(chatID)
 		return nil
 	}
 	if !b.wsIsOpen() {
@@ -921,21 +927,26 @@ func (b *bridge) handleWS(m *jsonx.Object) {
 		}
 		go b.fail(threadID, msg)
 	case "generation_stopped":
-		b.mu.Lock()
-		delete(b.pending, threadID)
-		b.mu.Unlock()
+		if t := b.take(threadID); t != nil {
+			b.clearThinking(t.chatID)
+		}
 	}
 	b.expireStale()
 }
 
 func (b *bridge) expireStale() {
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	var stale []*turn
 	now := b.s.cfg.Now()
 	for id, t := range b.pending {
 		if now.Sub(t.startedAt) > turnMax {
 			delete(b.pending, id)
+			stale = append(stale, t)
 		}
+	}
+	b.mu.Unlock()
+	for _, t := range stale {
+		b.clearThinking(t.chatID)
 	}
 }
 
@@ -1019,6 +1030,8 @@ func (b *bridge) complete(threadID, assistantMessageID string) {
 	if text != "" {
 		b.reply(target, text)
 	}
+	// The answer is out: 🤔Thinking comes off, 🥳Done goes on.
+	b.fireDone(t.chatID)
 	for _, f := range files {
 		ctx, cancel := context.WithTimeout(b.ctx, 2*time.Minute)
 		var err error
@@ -1041,6 +1054,7 @@ func (b *bridge) fail(threadID, msg string) {
 		return
 	}
 	b.reply(b.targetOf(t.chatID), "⚠️ "+msg)
+	b.fireDone(t.chatID)
 }
 
 func (b *bridge) reply(t Target, text string) {
