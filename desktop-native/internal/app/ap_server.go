@@ -154,8 +154,14 @@ func (s *apServer) fileURL(u string) string { return s.base + "/f?u=" + url.Quer
 
 func (s *apServer) asset(w http.ResponseWriter, r *http.Request) {
 	name := r.URL.Path[strings.LastIndex(r.URL.Path, "/a/")+3:]
+	// PDF.js asks for predefined CMaps by name. Only allow this one
+	// subdirectory and its packed maps, not arbitrary nested assets.
+	if cmap, _ := path.Match("cmaps/*.bcmap", name); !cmap && strings.Contains(name, "/") {
+		http.NotFound(w, r)
+		return
+	}
 	b, err := apAssets.ReadFile("ap_assets/" + name)
-	if err != nil || strings.Contains(name, "/") {
+	if err != nil {
 		http.NotFound(w, r)
 		return
 	}

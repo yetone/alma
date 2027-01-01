@@ -33,9 +33,19 @@ func apTallPDF(n int) []byte {
 	obj("<< /Type /Catalog /Pages 2 0 R >>")
 	obj("<< /Type /Pages /Kids [" + strings.Join(kids, " ") + "] /Count " + strconv.Itoa(n) + " >>")
 	obj("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+	// A non-embedded Chinese font, as in invoices that lost their text
+	// without PDF.js's predefined CMaps (GitHub #511).
+	const song = `<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /UniGB-UCS2-H
+		/DescendantFonts [<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light
+		/CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 0 >>
+		/FontDescriptor << /Type /FontDescriptor /FontName /STSong-Light /Flags 6
+		/FontBBox [-25 -254 1000 880] /Ascent 752 /Descent -271 /CapHeight 737 /ItalicAngle 0 /StemV 58 >> >>] >>`
 	for i := range n {
-		obj("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 1200] /Resources << /Font << /F1 3 0 R >> >> /Contents " + strconv.Itoa(5+2*i) + " 0 R >>")
+		obj("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 1200] /Resources << /Font << /F1 3 0 R /F2 " + song + " >> >> /Contents " + strconv.Itoa(5+2*i) + " 0 R >>")
 		s := "BT /F1 24 Tf 20 1150 Td (Page " + strconv.Itoa(i+1) + ") Tj ET"
+		if i == 0 {
+			s += "\nBT /F2 22 Tf 20 1090 Td <4E2D658751855BB9> Tj ET" // 中文内容
+		}
 		obj("<< /Length " + strconv.Itoa(len(s)) + " >>\nstream\n" + s + "\nendstream")
 	}
 	x := b.Len()
@@ -106,11 +116,18 @@ func TestZ3RealPdfWheel(t *testing.T) {
 
 	wait("three pages", `document.querySelectorAll('.pg').length===3&&document.title==='`+title(1)+`'`)
 	wait("page 1's text", `document.querySelectorAll('.pg')[0].textContent.includes('Page 1')`)
+	wait("Chinese text", `document.querySelectorAll('.pg')[0].textContent.includes('中文内容')`)
 	// pdf.js draws on animation frames, which a page not on screen (a
 	// locked Mac) never gets: its pixels are checked only when it shows.
 	shown := js(`document.visibilityState`) == "visible"
 	if shown {
 		wait("page 1 drawn", `!!document.querySelectorAll('.pg')[0].querySelector('canvas')`)
+		// Only the Chinese line occupies y=80..120 from the top.
+		wait("Chinese glyphs drawn", `(() => {
+			const cv = document.querySelector('.pg canvas'), scale = cv.height / 1200;
+			const pixels = cv.getContext('2d').getImageData(0, 80 * scale, cv.width, 40 * scale).data;
+			return pixels.some((v, i) => i % 4 === 0 && v < 128 && pixels[i+3] > 0);
+		})()`)
 	} else {
 		t.Log("the page is hidden: not checking the canvases")
 	}

@@ -509,7 +509,11 @@ window.apGo = (p, s) => {
   if (i >= 0) sent.splice(0, i + 1);
   else if (p !== page) goPage(p);
 };
-pdfjs.getDocument({ url: ` + apJSString(file) + ` }).promise.then(async d => {
+pdfjs.getDocument({
+  url: ` + apJSString(file) + `,
+  cMapUrl: '` + base + `/a/cmaps/',
+  cMapPacked: true,
+}).promise.then(async d => {
   doc = d; page = Math.min(Math.max(1, page), d.numPages);
   const v = (await d.getPage(1)).getViewport({ scale: 1 });
   for (let i = 0; i < d.numPages; i++) {

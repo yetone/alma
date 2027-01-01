@@ -19,6 +19,10 @@ https://github.com/twitter/twemoji), Copyright (c) 2022–present Jason Sofonia
 mammoth.js (BSD-2-Clause, Michael Williamson) and Mermaid (MIT, Knut Sveidqvist
 and contributors), the same builds the Electron app ships.
 
+The packed CMaps in `internal/app/ap_assets/cmaps/` come from
+`pdfjs-dist` 5.4.296, Copyright 1990–2009 Adobe Systems Incorporated.
+See [the CMap license](internal/app/ap_assets/cmaps/LICENSE).
+
 ## Strudel
 
 `internal/app/gwlive_strudel/` bundles the browser build of Strudel
