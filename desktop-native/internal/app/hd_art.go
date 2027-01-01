@@ -218,6 +218,12 @@ func (a *App) artHdBind(owner string) {
 	s.bindSeq++
 	seq := s.bindSeq
 	s.binding, s.bindTried = true, time.Now()
+	if s.threadID != owner {
+		s.hdTrees, s.hdTreesWS = nil, "" // the chat before's project's
+	}
+	if hs := a.hdcSt(); hs.store != nil && hs.key == sel.HostID+":"+sel.Pane.ID {
+		a.artHdWork(s, sel, hs.store.State())
+	}
 	cwd := a.artHdDir(s, sel) // hd_workdir.go: the worktree the agent went on in
 	host := sel.computer()    // a remote pane: its browser tabs go through it
 	go func() {
@@ -256,6 +262,7 @@ func (a *App) artHdBind(owner string) {
 					s.hdMach = nil
 					s.threadID, s.client, s.hdSide = owner, cl, a.hdcSideOf(s, sel, cl)
 					s.wsID, s.wsPath, s.wsRemoteHostID = "", "", ""
+					a.bpSetHost(owner, host) // its own browser strip's (stripID)
 					s.hdErr = i18n.T("artifactsUi.hdUnavailable", "This chat's folder can't be opened from here.")
 					return
 				}
@@ -282,6 +289,9 @@ func (a *App) artHdBind(owner string) {
 				// Another chat in the same folder: the files are the same,
 				// the terminals are this chat's own.
 				s.term.bind(a, s)
+				if s.hdTreesWS != ws.ID {
+					a.artHdLoadTrees(s, ws.ID)
+				}
 				return
 			}
 			a.artWorkspaceLeft()
@@ -295,7 +305,7 @@ func (a *App) artHdBind(owner string) {
 			s.wsArtifacts, s.wsHidden = false, false
 			s.git, s.fileWrites, s.preview = nil, nil, nil
 			s.hdWritesSig = 0
-			s.hdTrees = nil
+			s.hdTrees, s.hdTreesWS = nil, ""
 			a.artHdLoadTrees(s, ws.ID) // hd_workdir.go
 			s.pollAt = time.Time{}
 			a.artWatch(ws.ID)

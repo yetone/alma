@@ -210,7 +210,7 @@ func (a *App) bzSelPoll() {
 		z.polling, z.sel = false, nil
 		return
 	}
-	t := a.bpWorkspace(s.wsID).activeTab()
+	t := a.bpWorkspace(s.stripID()).activeTab()
 	if t == nil || t.view == nil || t.view.IsDestroyed() {
 		z.polling = false
 		return

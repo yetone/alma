@@ -72,7 +72,7 @@ func (a *App) bzHighlight(owner uint64, key, sel string, r *bzPickRect) {
 	if !s.open || s.tab != artTabPreview {
 		return
 	}
-	t := a.bpWorkspace(s.wsID).activeTab()
+	t := a.bpWorkspace(s.stripID()).activeTab()
 	if t == nil || t.view == nil || t.view.IsDestroyed() {
 		return
 	}

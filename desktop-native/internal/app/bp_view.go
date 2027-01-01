@@ -20,7 +20,7 @@ import (
 
 // bpBrowserTab draws the Browser tab; true when it did.
 func (a *App) bpBrowserTab(c *ui.Context, p *theme.Palette, s *artState) bool {
-	w := a.bpWorkspace(s.wsID)
+	w := a.bpWorkspace(s.stripID())
 	a.bpFollow(s, w)
 	t := w.activeTab()
 	if t.url != "" {
@@ -71,11 +71,17 @@ func (a *App) bpBrowserTab(c *ui.Context, p *theme.Palette, s *artState) bool {
 }
 
 // bpFollow is the dev-server effect: once the server runs, its URL goes
-// to the tab that has it, else the active blank tab, else a new tab.
+// to the tab that has it, else the active blank tab, else a new tab. A
+// server that was running before the dock knew stays behind a link just
+// opened (brOpenInDock).
 func (a *App) bpFollow(s *artState, w *bpWs) {
 	u := ""
 	if s.preview != nil && s.preview.Status == "running" {
 		u = s.preview.URL
+	}
+	linked, front := w.linked, w.active
+	if s.preview != nil {
+		w.linked = false // known: a server started from here on comes in front
 	}
 	if u == w.followed {
 		return
@@ -86,11 +92,16 @@ func (a *App) bpFollow(s *artState, w *bpWs) {
 	}
 	for _, t := range w.tabs {
 		if t.url == u {
-			w.active = t.id
+			if !linked {
+				w.active = t.id
+			}
 			return
 		}
 	}
 	a.bpOpenURL(w, u, "user")
+	if linked {
+		w.active = front
+	}
 	s.brw.url = u
 }
 
@@ -132,10 +143,10 @@ func (a *App) bpReloadShown() bool {
 		return false
 	}
 	s := a.artS()
-	if !s.open || s.tab != artTabPreview || s.wsID == "" {
+	if !s.open || s.tab != artTabPreview || s.stripID() == "" {
 		return false
 	}
-	w := a.bpWorkspace(s.wsID)
+	w := a.bpWorkspace(s.stripID())
 	t := w.activeTab()
 	if t == nil || t.url == "" {
 		return false
@@ -245,7 +256,7 @@ func (a *App) bpTabChip(c *ui.Context, p *theme.Palette, s *artState, w *bpWs, t
 		bpTabIcon(c, p, chip, w, t, icon, ifg) // bp_sleep.go: the leaf while asleep
 		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(fg).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 		if t.pinned {
-			a.bzUnpinBtn(c, p, s.wsID, w, t) // bz_tabs.go
+			a.bzUnpinBtn(c, p, s.stripID(), w, t) // bz_tabs.go
 		} else if showX {
 			x := ui.ButtonBase(c.Key("x")).Size(13, 13).Shrink(0).Radius(999).Justify(ui.Center).AlignItems(ui.Center).
 				Label(i18n.T("artifactsUi.closeTab", "Close tab"))
@@ -356,7 +367,7 @@ func (a *App) bpTabMenu(c *ui.Context, p *theme.Palette, s *artState, w *bpWs) {
 			}
 			pin := sbMenuItem(c, p, "pin", pinIcon, p.Foreground, pinLabel, p.Foreground, nil).Margin(0).Disabled(t.url == "")
 			if pin.Clicked() && open && t.url != "" {
-				a.bpSetPinned(w, s.wsID, t, !t.pinned)
+				a.bpSetPinned(w, s.stripID(), t, !t.pinned)
 				b.menu = nil
 			}
 			subLabel := i18n.T("artifactsUi.envOpenIn", "Open in environment")

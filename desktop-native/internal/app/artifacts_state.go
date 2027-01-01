@@ -193,6 +193,7 @@ type artState struct {
 	hdWantSig   uint64
 	hdBad       map[string]bool
 	hdTrees     []string
+	hdTreesWS   string               // the workspace hdTrees was asked for, once answered
 	hdTerms     map[string]artHdTerm // chats with terminals, by owner (artHdReap)
 	hdReapAt    time.Time
 
@@ -200,6 +201,8 @@ type artState struct {
 	// project's last when the dock opened. hdPick: picked before the project
 	// was known. hdSnap: the dock is another chat's now, and does not slide.
 	hdTab, hdPick, hdSnap bool
+
+	links brLinkQueue // links to open once the dock is bound (br_open_dock.go)
 }
 
 var (

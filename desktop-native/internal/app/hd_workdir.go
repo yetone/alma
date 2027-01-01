@@ -266,6 +266,17 @@ func (a *App) artHdDir(s *artState, sel *hdcSel) string {
 // session's folder or the project's worktrees change, and moves the dock
 // there.
 func (a *App) artHdFollow(s *artState, sel *hdcSel, st herdr.ChatState) {
+	a.artHdWork(s, sel, st)
+	want := a.artHdDir(s, sel)
+	if s.binding || s.hdCwd == "" || want == s.hdCwd || time.Since(s.bindTried) < artHealEvery {
+		return
+	}
+	a.artHdBind(artHdOwnerOf(sel))
+}
+
+// artHdWork works out the chat's folder (s.hdWant) when something it goes
+// by has changed.
+func (a *App) artHdWork(s *artState, sel *hdcSel, st herdr.ChatState) {
 	owner := artHdOwnerOf(sel)
 	sessionCwd := ""
 	if st.Settings != nil {
@@ -288,11 +299,6 @@ func (a *App) artHdFollow(s *artState, sel *hdcSel, st herdr.ChatState) {
 		s.hdWantSig = sig
 		s.hdWant = artHdWorkDir(st.Items, sel.Pane.Cwd, sessionCwd, sel.home(), s.hdTrees)
 	}
-	want := a.artHdDir(s, sel)
-	if s.binding || s.hdCwd == "" || want == s.hdCwd || time.Since(s.bindTried) < artHealEvery {
-		return
-	}
-	a.artHdBind(owner)
 }
 
 // artHdLoadTrees fetches the project's worktrees for the workspace just
@@ -305,17 +311,16 @@ func (a *App) artHdLoadTrees(s *artState, wsID string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
 		defer cancel()
-		list, err := c.CmpGitWorktrees(ctx, wsID)
-		if err != nil {
-			return // not a repository, or an Alma without the route
-		}
+		// An error is no worktrees: not a repository, or an Alma without
+		// the route.
+		list, _ := c.CmpGitWorktrees(ctx, wsID)
 		var trees []string
 		for _, t := range list {
 			trees = append(trees, t.Path)
 		}
 		a.update(func() {
 			if s.wsID == wsID {
-				s.hdTrees = trees
+				s.hdTrees, s.hdTreesWS = trees, wsID
 			}
 		})
 	}()

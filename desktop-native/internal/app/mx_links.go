@@ -29,15 +29,6 @@ func (a *App) mxOpenHTTP(u string, mods ui.Modifiers) {
 	a.brOpenInDock(u)
 }
 
-// brOpenInDock opens u in the dock's browser, a tab of the workspace's
-// strip, the dock on its Browser tab.
-func (a *App) brOpenInDock(u string) {
-	w := a.bpWorkspace(a.artS().wsID)
-	t := a.bpOpenURL(w, u, "user")
-	a.artOpen(artTabPreview)
-	a.bpEnsureView(w, t)
-}
-
 // mxMdOptions routes the reply's and its thinking's Markdown links as
 // response.tsx's link renderer does: http(s) through mxOpenHTTP, with
 // Cmd/Ctrl-click forcing the system browser, mailto to the system; a

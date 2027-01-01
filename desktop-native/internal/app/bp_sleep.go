@@ -69,7 +69,7 @@ func (a *App) bpAwake() map[*bpTab]bool {
 	s := a.bpS()
 	keep := map[*bpTab]bool{}
 	if a.artOwner() != "" { // the thread on screen (or herdr chat): its dock's tab
-		if w := s.ws[bpWsKey(a.artS().wsID)]; w != nil {
+		if w := s.ws[bpWsKey(a.artS().stripID())]; w != nil {
 			if t := w.activeTab(); t != nil {
 				keep[t] = true
 			}

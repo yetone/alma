@@ -203,6 +203,7 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 	a.artHealBinding()
 	a.artPoll()
 	a.artHdFrame()     // hd_art.go
+	a.brLinksFrame()   // br_open_dock.go
 	wasAgents := s.agentsVisible
 	a.artAgentsFrame() // dock_agents.go
 	if s.agentsVisible != wasAgents {
@@ -350,6 +351,10 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 								a.artContent(c, p, s)
 								return
 							}
+							if s.hd && s.tab == artTabPreview && s.stripID() == a.artOwner() && a.bpS().ws[a.artOwner()] != nil {
+								a.artContent(c, p, s) // a page opened from a chat whose folder is gone (br_open_dock.go)
+								return
+							}
 							if a.artHdUnbound(c, p, s) { // hd_term.go
 								return
 							}
@@ -365,6 +370,10 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 								a.artNoWorkspaceView(c, p)
 								return
 							}
+							a.artPreparing(c, p)
+							return
+						}
+						if s.tab == artTabPreview && a.brLinksWaiting(s) { // br_open_dock.go
 							a.artPreparing(c, p)
 							return
 						}

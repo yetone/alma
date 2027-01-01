@@ -37,7 +37,7 @@ func brIabPipTakeQuiet() bool { return brIabPipQuiet.Swap(false) }
 // workspace (the renderer's iab:browser-visible).
 func (a *App) brIabPanelVisible(key string) bool {
 	s := a.artS()
-	return a.artOwner() != "" && s.open && s.tab == artTabPreview && bpWsKey(s.wsID) == key
+	return a.artOwner() != "" && s.open && s.tab == artTabPreview && bpWsKey(s.stripID()) == key
 }
 
 // brIabMaybeAutoPip runs on the UI thread after the agent opened a fresh tab
@@ -107,7 +107,7 @@ func brIabPipManual(t *bpTab) {
 func (a *App) brIabPipFrame() {
 	key := ""
 	if s := a.artS(); a.artOwner() != "" && s.open && s.tab == artTabPreview {
-		key = bpWsKey(s.wsID)
+		key = bpWsKey(s.stripID())
 	}
 	brIabPipMu.Lock()
 	was := brIabPanelWas[a]

@@ -168,6 +168,22 @@ func (r *c4RestoreState) cancel() {
 	}
 }
 
+// c4RestoreFirst puts the tabs remembered for own back in the workspace the
+// dock is bound to, on the first visit since launch: takeForResume.
+func (a *App) c4RestoreFirst(s *artState, own string) {
+	r := &a.c4S().restore
+	if s.wsID == "" || r.touched[own] {
+		return
+	}
+	if r.touched == nil {
+		r.touched = map[string]bool{}
+	}
+	r.touched[own] = true
+	if rec, ok := c4ReadSessions()[own]; ok && rec.WorkspaceID == s.wsID {
+		a.c4RestoreTabs(a.bpWorkspace(s.wsID), rec)
+	}
+}
+
 // c4RestoreFrame runs once per main-window frame (c4Frame).
 func (a *App) c4RestoreFrame(c *ui.Context) {
 	r := &a.c4S().restore
@@ -194,13 +210,7 @@ func (a *App) c4RestoreFrame(c *ui.Context) {
 		r.cancel()
 		return
 	}
-	// First visit since launch: takeForResume.
-	if !r.touched[own] {
-		r.touched[own] = true
-		if rec, ok := c4ReadSessions()[own]; ok && rec.WorkspaceID == s.wsID {
-			a.c4RestoreTabs(a.bpWorkspace(s.wsID), rec)
-		}
-	}
+	a.c4RestoreFirst(s, own)
 	if !s.open {
 		r.cancel()
 		return

@@ -68,6 +68,7 @@ type bpWs struct {
 	agent    string
 	seeded   bool       // pins merged in
 	followed string     // the dev-server URL last followed
+	linked   bool       // a link was opened before the dev server's state was known (bpFollow)
 	closed   []bpClosed // ⌘⇧T reopens the newest (ux16_reopen.go)
 	// host is the computer of a remote herdr pane's workspace: its pages,
 	// localhost included, load through that computer (rc_net.go).
