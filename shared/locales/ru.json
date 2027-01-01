@@ -7157,6 +7157,7 @@
             "customModel": "Своя модель…",
             "moreModels": "Больше в Codex…",
             "moreModelsAgent": "Больше в {{name}}…",
+            "piScopedModel": "Pi не нашёл подходящую модель. Нажмите Esc, чтобы закрыть окно выбора, и проверьте /scoped-models в этом сеансе.",
             "effortSwitched": "Уровень размышления: {{level}}"
         },
         "todo": {

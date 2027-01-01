@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -29,13 +30,14 @@ type hdcPicker struct {
 	askFor            string
 	askAt             time.Time
 	continueAfterPick bool
+	piPick            uint64
 	pendingModel      string
 	pendingEffort     string
 	pendingAt         time.Time
 }
 
-// hdcSwitchContinueSettle is the brief pause between sending /model and
-// sending "Continue" when triggered from the usage-limit Switch model button.
+// hdcSwitchContinueSettle gives the agent time to apply /model before
+// checking Pi's selector or sending a usage-limit continuation.
 var hdcSwitchContinueSettle = 600 * time.Millisecond
 
 // hdcFetchModels asks the computer what the agent takes (GET
@@ -291,7 +293,9 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 		})
 	}
 	pickModel := func(id string) {
-		hdsRememberRecent(v.agent, id)
+		if agent != "pi" {
+			hdsRememberRecent(v.agent, id)
+		}
 		shouldContinue := d.picker.continueAfterPick
 		d.picker.continueAfterPick = false
 		hadLimit := pane.UsageLimit != nil
@@ -300,10 +304,30 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 		b, paneID := ps.sel.Backend, pane.ID
 		modelLabel := opts.ModelName(id)
 		cmd := spec.ModelCommand(id)
-		a.hdcPrompt(ps, cmd, false, func(err error) {
+		prompt := (*herdr.ChatBackend).Prompt
+		var pick uint64
+		if agent == "pi" {
+			d.picker.piPick++
+			pick = d.picker.piPick
+			prompt = hdcPiModelPrompt
+		}
+		a.hdcPromptBy(ps, cmd, false, prompt, func(err error) {
+			if agent == "pi" {
+				if pick != d.picker.piPick {
+					return // a later pick owns the chip and any continuation
+				}
+				if err == errPiScopedModel {
+					d.picker.pendingModel = ""
+					a.showError(i18n.T("herdr.info.piScopedModel", "Pi found no matching model. Close the selector with Esc and check /scoped-models in this session."))
+					return
+				}
+			}
 			if err != nil {
 				a.showError(err.Error())
 				return
+			}
+			if agent == "pi" {
+				hdsRememberRecent(v.agent, id)
 			}
 			d.picker.pendingModel = id
 			d.picker.pendingEffort = ""
@@ -394,29 +418,73 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 	return true
 }
 
+var errPiScopedModel = errors.New("no matching model in Pi's scoped selector")
+
+// Prompt acknowledges delivery, not selection. Only the running Pi knows its
+// scope; the host's --list-models catalog can include models outside it.
+func hdcPiModelPrompt(b *herdr.ChatBackend, ctx context.Context, paneID, cmd string) error {
+	if err := b.Prompt(ctx, paneID, cmd); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	if !hdcSleep(ctx, hdcSwitchContinueSettle) {
+		return ctx.Err()
+	}
+	id := strings.TrimPrefix(cmd, "/model ")
+	for i := 0; i < 10; i++ {
+		scr, err := b.Screen(ctx, paneID, false)
+		if err != nil {
+			break // older hosts may not expose the screen
+		}
+		if hdcPiScopedMiss(scr, id) {
+			return errPiScopedModel
+		}
+		// Allow a second frame if the first read beat the selector repaint.
+		if i > 0 && !strings.Contains(scr, "Refreshing model catalogs") {
+			break
+		}
+		if !hdcSleep(ctx, 400*time.Millisecond) {
+			break
+		}
+	}
+	return nil
+}
+
+func hdcPiScopedMiss(screen, id string) bool {
+	// Match the selector's own search field, not a message in scrollback or
+	// a previous search for a different provider with the same model ID.
+	lines := strings.Split(screen, "\n")
+	for i, line := range lines {
+		if strings.TrimSpace(line) != "Scope: all | scoped" {
+			continue
+		}
+		found := false
+		for _, row := range lines[i+1 : min(i+8, len(lines))] {
+			row = strings.TrimSpace(row)
+			if found && row != "" {
+				return row == "No matching models"
+			}
+			found = found || row == "> "+id
+		}
+	}
+	return false
+}
+
 // hdcContinueAfterModelSwitch waits briefly for an agent to apply its /model
 // command and then calls ResumeNow (cancelling auto-snooze, clearing cached
 // health, and sending "Continue") to resume the interrupted task (Discord: Taichi94).
 func (a *App) hdcContinueAfterModelSwitch(ps *hdcPaneSt, agent, paneID string, b *herdr.ChatBackend) {
 	continueText := hdcContinuePrompt()
 	settle := hdcSwitchContinueSettle
+	if agent == "pi" {
+		settle = 0 // already waited for the selector in hdcPiModelPrompt
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 15*time.Second)
 		defer cancel()
 		if settle > 0 && !hdcSleep(ctx, settle) {
 			return
-		}
-		// pi may refresh model catalogs asynchronously when resolving an uncached model.
-		if agent == "pi" && b != nil {
-			for i := 0; i < 10; i++ {
-				scr, err := b.Screen(ctx, paneID, false)
-				if err != nil || !strings.Contains(scr, "Refreshing model catalogs") {
-					break
-				}
-				if !hdcSleep(ctx, 400*time.Millisecond) {
-					return
-				}
-			}
 		}
 		if b != nil {
 			err := b.ResumeNow(ctx, paneID, continueText, true)

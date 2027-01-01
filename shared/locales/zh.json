@@ -7111,6 +7111,7 @@
             "customModel": "自定义模型…",
             "moreModels": "在 Codex 里选更多…",
             "moreModelsAgent": "在 {{name}} 里选更多…",
+            "piScopedModel": "Pi 未找到匹配的模型。按 Esc 关闭选择器，然后在当前会话中用 /scoped-models 检查模型范围。",
             "effortSwitched": "思考强度已切换为 {{level}}"
         },
         "todo": {

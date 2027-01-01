@@ -7088,6 +7088,7 @@
             "customModel": "カスタムモデル…",
             "moreModels": "Codex でさらに選ぶ…",
             "moreModelsAgent": "{{name}} でさらに選ぶ…",
+            "piScopedModel": "Pi で一致するモデルが見つかりません。Esc で選択画面を閉じ、このセッションで /scoped-models を確認してください。",
             "effortSwitched": "思考レベルを {{level}} に設定しました"
         },
         "todo": {

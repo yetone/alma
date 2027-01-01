@@ -7042,6 +7042,7 @@
             "customModel": "自訂模型…",
             "moreModels": "在 Codex 裡選更多…",
             "moreModelsAgent": "在 {{name}} 裡選更多…",
+            "piScopedModel": "Pi 找不到符合的模型。按 Esc 關閉選擇器，然後在目前的工作階段中用 /scoped-models 檢查模型範圍。",
             "effortSwitched": "思考強度已切換為 {{level}}"
         },
         "todo": {

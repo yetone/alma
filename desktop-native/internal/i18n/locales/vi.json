@@ -7049,6 +7049,7 @@
             "customModel": "Mô hình tuỳ chỉnh…",
             "moreModels": "Thêm trong Codex…",
             "moreModelsAgent": "Thêm trong {{name}}…",
+            "piScopedModel": "Pi không tìm thấy mô hình phù hợp. Nhấn Esc để đóng bộ chọn và kiểm tra /scoped-models trong phiên này.",
             "effortSwitched": "Đã đặt mức suy nghĩ thành {{level}}"
         },
         "todo": {

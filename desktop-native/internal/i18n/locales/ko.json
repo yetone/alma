@@ -7124,6 +7124,7 @@
             "customModel": "사용자 지정 모델…",
             "moreModels": "Codex에서 더 보기…",
             "moreModelsAgent": "{{name}}에서 더 보기…",
+            "piScopedModel": "Pi에서 일치하는 모델을 찾지 못했어요. Esc로 선택 창을 닫고 이 세션에서 /scoped-models를 확인해 주세요.",
             "effortSwitched": "thinking effort를 {{level}} 단계로 설정했어요"
         },
         "todo": {

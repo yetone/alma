@@ -7080,6 +7080,7 @@
       "customModel": "Özel model…",
       "moreModels": "Codex'te daha fazla…",
       "moreModelsAgent": "{{name}} içinde daha fazla…",
+      "piScopedModel": "Pi eşleşen bir model bulamadı. Esc ile seçim ekranını kapatın ve bu oturumda /scoped-models komutuyla model kapsamını kontrol edin.",
       "effortSwitched": "Düşünme çabası {{level}} olarak ayarlandı"
     },
     "todo": {
