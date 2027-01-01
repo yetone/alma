@@ -37075,6 +37075,7 @@ ${memoryList}`;
                     icon: r.icon ?? undefined,
                     source: r.source as 'local' | 'global' | 'npm' | 'url' | 'marketplace',
                     sourcePath: r.sourcePath,
+                    installUrl: r.installUrl ?? undefined,
                     manifest: r.manifest,
                     enabled: r.enabled,
                     settings: r.settings,

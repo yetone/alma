@@ -76,8 +76,8 @@ func IdleBoot(ctx context.Context, db *sql.DB, dir string) Snapshot {
 // IdleEntries is the host's plugins list (go-b94-bridge pluginEntry of each
 // PluginInfo loadPlugins built) for the plugins of snap, when the disk is
 // still what it was and every plugin there is disabled (status
-// "disabled") or dormant (G46: "enabled", as activated): no error, no
-// installUrl (getPluginStates leaves it out), the database's permission
+// "disabled") or dormant (G46: "enabled", as activated). Each plugin has
+// no error and uses the database's installUrl when present, permission
 // records, updatedAt and settings. ok=false otherwise.
 func IdleEntries(ctx context.Context, db *sql.DB, dir string, snap Snapshot) ([]any, bool) {
 	list, why := IdleEntriesWhy(ctx, db, dir, snap)
@@ -124,10 +124,14 @@ func IdleEntriesWhy(ctx context.Context, db *sql.DB, dir string, snap Snapshot) 
 			return nil, "plugin permissions unread"
 		}
 		rt := &runtime{ID: d.id(), Status: status, UpdatedAt: r.UpdatedAt, Permissions: perms}
-		p, _ := render(rt, d, r)
-		e := jsonx.NewRecord(5)
+		e := jsonx.NewRecord(6)
 		e.Set("id", rt.ID)
 		e.Set("status", rt.Status)
+		if r.InstallURL != nil {
+			rt.InstallURL = *r.InstallURL
+			e.Set("installUrl", rt.InstallURL)
+		}
+		p, _ := render(rt, d, r)
 		e.Set("updatedAt", rt.UpdatedAt)
 		e.Set("permissions", perms)
 		e.Set("digest", digest(p))
