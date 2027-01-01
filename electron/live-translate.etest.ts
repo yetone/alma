@@ -167,4 +167,40 @@ describe('live translation language detection', () => {
         // source = target: nothing
         expect([en, zh].map(b => shouldTranslate(b, 'en', 'en'))).toEqual([false, false]);
     });
+
+    it('supports explicit per-request model override, fresh cache bypass, and force mode', async () => {
+        const sqlite = new Database(':memory:');
+        const usedModels: (string | null)[] = [];
+        const t = createLiveTranslator({
+            sqlite: () => sqlite,
+            settings: () => ({ mode: 'bilingual', target: 'zh-Hans', model: 'p:default' }),
+            generate: async (model, _system, prompt) => {
+                usedModels.push(model);
+                const blocks = JSON.parse(prompt) as string[];
+                return { text: JSON.stringify(blocks.map(b => `[${model}] ${b}`)), model };
+            },
+            log: () => {},
+        });
+
+        const first = await t.translate(['Hello world.']);
+        expect(first.translations).toEqual(['[p:default] Hello world.']);
+        expect(first.hits).toBe(0);
+
+        // Explicit model override bypasses default cache and translates with the requested model.
+        const second = await t.translate(['Hello world.'], { model: 'p:fast', fresh: true });
+        expect(second.translations).toEqual(['[p:fast] Hello world.']);
+        expect(second.hits).toBe(0);
+        expect(second.model).toBe('p:fast');
+
+        // force: true translates code/identifier snippets instead of skipping them.
+        const forced = await t.translate(['needs_extension_load: false'], { model: 'p:fast', fresh: true, force: true });
+        expect(forced.skipped).toEqual([false]);
+        expect(forced.translations).toEqual(['[p:fast] needs_extension_load: false']);
+
+        // Default cache was not polluted by the explicit model override.
+        const cachedDefault = await t.translate(['Hello world.']);
+        expect(cachedDefault.hits).toBe(1);
+        expect(cachedDefault.translations).toEqual(['[p:default] Hello world.']);
+        expect(usedModels).toEqual(['p:default', 'p:fast', 'p:fast']);
+    });
 });

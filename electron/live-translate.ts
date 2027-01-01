@@ -312,19 +312,23 @@ export function createLiveTranslator(deps: LiveTranslateDeps) {
      */
     async function translate(
         segments: string[],
-        opts: { target?: string; source?: string } = {}
+        opts: { target?: string; source?: string; model?: string; fresh?: boolean; force?: boolean } = {}
     ): Promise<{ translations: (string | null)[]; skipped: boolean[]; hits: number; model: string | null }> {
         const settings = deps.settings();
         const targetCode = opts.target || settings.target || 'zh-Hans';
         const sourceCode = opts.source || settings.source || 'auto';
+        const explicitModel = typeof opts.model === 'string' && opts.model.trim() ? opts.model.trim() : null;
+        const configuredModel = settings.model || null;
+        const effectiveModel = explicitModel ?? configuredModel;
+        const bypassCache = Boolean(opts.fresh || (explicitModel && explicitModel !== configuredModel));
         const target = liveTargetName(targetCode);
         const started = Date.now();
         // Blocks not to translate (already in the target, not in the source,
         // or nothing but code) are answered here: no cache, no model.
-        const skipped = segments.map(s => !shouldTranslate(s, sourceCode, targetCode));
+        const skipped = opts.force ? segments.map(() => false) : segments.map(s => !shouldTranslate(s, sourceCode, targetCode));
         const nSkipped = skipped.filter(Boolean).length;
         const keys = segments.map(s => cacheKey(targetCode, s));
-        const cached = lookup([...new Set(keys.filter((_, i) => !skipped[i]))]);
+        const cached = bypassCache ? new Map<string, string>() : lookup([...new Set(keys.filter((_, i) => !skipped[i]))]);
         const out: (string | null)[] = keys.map((k, i) => (skipped[i] ? null : (cached.get(k) ?? null)));
         const hits = out.filter(t => t !== null).length;
 
@@ -334,7 +338,7 @@ export function createLiveTranslator(deps: LiveTranslateDeps) {
         const askIdx = new Map<string, number>();
         keys.forEach((k, i) => {
             if (out[i] !== null || skipped[i]) return;
-            const running = inflight.get(k);
+            const running = bypassCache ? undefined : inflight.get(k);
             if (running) {
                 waits.push(running.then(t => void (out[i] = t)));
                 return;
@@ -352,7 +356,7 @@ export function createLiveTranslator(deps: LiveTranslateDeps) {
             const call = (async (): Promise<(string | null)[]> => {
                 try {
                     const res = await deps.generate(
-                        settings.model || null,
+                        effectiveModel,
                         liveTranslateSystem(target),
                         JSON.stringify(ask.map(a => a.source)),
                         AbortSignal.timeout(TIMEOUT_MS)
@@ -364,17 +368,21 @@ export function createLiveTranslator(deps: LiveTranslateDeps) {
                     return ask.map(() => null);
                 }
             })();
-            ask.forEach((a, n) => {
-                const p = call.then(r => r[n]);
-                inflight.set(a.key, p);
-                void p.finally(() => inflight.delete(a.key));
-            });
+            if (!bypassCache) {
+                ask.forEach((a, n) => {
+                    const p = call.then(r => r[n]);
+                    inflight.set(a.key, p);
+                    void p.finally(() => inflight.delete(a.key));
+                });
+            }
             const got = await call;
             const rows: Parameters<typeof store>[0] = [];
             ask.forEach((a, n) => {
                 const t = got[n];
                 for (const i of a.at) out[i] = t;
-                if (t) rows.push({ key: a.key, target: targetCode, source: a.source, translation: t, model: used.model });
+                if (t && (!explicitModel || explicitModel === configuredModel)) {
+                    rows.push({ key: a.key, target: targetCode, source: a.source, translation: t, model: used.model });
+                }
             });
             store(rows);
         }
@@ -406,7 +414,7 @@ export function registerLiveTranslateRoutes(
         }
     });
     app.post('/api/translate/live', async (req: Request, res: Response) => {
-        const body = (req.body ?? {}) as { segments?: unknown; target?: unknown; source?: unknown };
+        const body = (req.body ?? {}) as { segments?: unknown; target?: unknown; source?: unknown; model?: unknown; fresh?: unknown; force?: unknown };
         // Answers line up with the segments by index, so none may be dropped.
         const segments = Array.isArray(body.segments) ? body.segments : [];
         if (!segments.length || !segments.every((s): s is string => typeof s === 'string' && s.trim() !== '')) {
@@ -417,8 +425,11 @@ export function registerLiveTranslateRoutes(
         }
         const target = typeof body.target === 'string' && body.target.trim() ? body.target.trim().slice(0, 16) : undefined;
         const source = typeof body.source === 'string' && body.source.trim() ? body.source.trim().slice(0, 16) : undefined;
+        const model = typeof body.model === 'string' && body.model.trim() ? body.model.trim().slice(0, 200) : undefined;
+        const fresh = body.fresh === true;
+        const force = body.force === true;
         try {
-            const result = await translator.translate(segments, { target, source });
+            const result = await translator.translate(segments, { target, source, model, fresh, force });
             return res.json(result);
         } catch (err) {
             return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });

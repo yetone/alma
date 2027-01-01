@@ -29,6 +29,7 @@ var kbSConfigs = []kbSConfig{
 	{"newLocalChat", "newLocalChat", "New local chat", "Start a new chat in the open chat's project, on its own checkout rather than a worktree", "Cmd+Shift+N", "Ctrl+Shift+N"},
 	{"newWindow", "newWindow", "New window", "Open another Alma window, on a new chat", "Cmd+Alt+Shift+N", "Ctrl+Alt+Shift+N"},
 	{"quickChat", "quickChat", "Quick chat", "Open quick chat overlay window", "Cmd+Shift+Space", "Ctrl+Shift+Space"},
+	{"clipboardTranslate", "clipboardTranslate", "Translate Clipboard", "Open a compact floating popup to translate clipboard text", "Ctrl+F11", "Ctrl+F11"},
 	{"searchThreads", "searchThreads", "Open search", "Open thread search modal", "Cmd+F", "Ctrl+F"},
 	{"sendMessage", "sendMessage", "Send message", "Send the current message", "Enter", "Enter"},
 	{"openSettings", "openSettings", "Open Settings", "Open the settings window", "Cmd+,", "Ctrl+,"},
@@ -95,7 +96,7 @@ var kbSGroups = []struct {
 	key, title string
 	ids        []string
 }{
-	{"chats", "Chats", []string{"newChatThread", "newChatWithoutProject", "newLocalChat", "quickChat", "sideChat", "searchThreads",
+	{"chats", "Chats", []string{"newChatThread", "newChatWithoutProject", "newLocalChat", "quickChat", "clipboardTranslate", "sideChat", "searchThreads",
 		"nextThread", "previousThread", "favoriteThread", "settleThread", "archiveConversation", "deleteConversation",
 		"regenerateTitle", "copyThreadReference"}},
 	{"writing", "Writing", []string{"sendMessage", "focusInput", "stashPrompt", "modelPicker", "reasoningEffort", "workspacePicker",
@@ -111,7 +112,7 @@ var kbSGroups = []struct {
 // kbSExplain is the shortcuts whose name doesn't say all they do: their
 // rows keep the description, the others are the name alone.
 var kbSExplain = map[string]bool{
-	"newLocalChat": true, "sideChat": true, "settleThread": true, "archiveConversation": true, "copyThreadReference": true,
+	"newLocalChat": true, "clipboardTranslate": true, "sideChat": true, "settleThread": true, "archiveConversation": true, "copyThreadReference": true,
 	"stashPrompt": true, "reasoningEffort": true, "previousTurn": true, "nextTurn": true, "retryTurn": true, "previousWorktree": true,
 	"runAction": true, "switchSidebar": true, "openInbox": true, "toggleArtifacts": true, "toggleDockFill": true, "cycleTheme": true,
 }
@@ -202,11 +203,16 @@ func kbSConflicts(s *settingsWindow) map[string]string {
 }
 
 // kbSResetAll puts every binding back to its default (handleResetAll);
-// quick chat's global shortcut follows at once.
+// global shortcuts follow at once.
 func (a *App) kbSResetAll() {
 	for _, k := range kbSConfigs {
-		if _, custom := kbSValue(&a.sw, k); custom && k.id == "quickChat" {
-			a.a2QuickChatLive(k.def()) // a2_shortcuts.go
+		if _, custom := kbSValue(&a.sw, k); custom {
+			switch k.id {
+			case "quickChat":
+				a.a2QuickChatLive(k.def()) // a2_shortcuts.go
+			case "clipboardTranslate":
+				a.a2ClipboardTranslateLive(k.def()) // a2_shortcuts.go
+			}
 		}
 	}
 	kb := map[string]any{}
@@ -356,10 +362,13 @@ func (a *App) kbSRow(c *ui.Context, p *theme.Palette, st *kbSState, k kbSConfig,
 }
 
 // kbSSet is handleKeybindingUpdate: settings.keybindings[id] = v in the
-// window's copy; quick chat's global shortcut is re-registered at once.
+// window's copy; global shortcuts are re-registered at once.
 func (a *App) kbSSet(id, v string) {
-	if id == "quickChat" {
+	switch id {
+	case "quickChat":
 		a.a2QuickChatLive(v) // a2_shortcuts.go
+	case "clipboardTranslate":
+		a.a2ClipboardTranslateLive(v) // a2_shortcuts.go
 	}
 	kb := map[string]any{}
 	if cur, ok := a.sw.get("keybindings").(map[string]any); ok {

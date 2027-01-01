@@ -54,17 +54,41 @@ type LiveTranslation struct {
 	Model        string    `json:"model"`
 }
 
+// LiveTranslateOpts controls an optional per-call translation request.
+type LiveTranslateOpts struct {
+	Source string
+	Target string
+	Model  string
+	Fresh  bool
+	Force  bool
+}
+
 // LiveTranslate translates finished blocks of an agent's reply from source
 // ("auto" or a language code) into target, from the server's cache when it
 // has them. Empty source or target is the server's setting.
 func (c *Client) LiveTranslate(ctx context.Context, segments []string, source, target string) (LiveTranslation, error) {
+	return c.LiveTranslateWithOpts(ctx, segments, LiveTranslateOpts{Source: source, Target: target})
+}
+
+// LiveTranslateWithOpts translates segments via POST /api/translate/live with
+// optional per-request model override, cache bypass (fresh), and skip override (force).
+func (c *Client) LiveTranslateWithOpts(ctx context.Context, segments []string, opts LiveTranslateOpts) (LiveTranslation, error) {
 	var out LiveTranslation
 	body := map[string]any{"segments": segments}
-	if source != "" {
-		body["source"] = source
+	if opts.Source != "" {
+		body["source"] = opts.Source
 	}
-	if target != "" {
-		body["target"] = target
+	if opts.Target != "" {
+		body["target"] = opts.Target
+	}
+	if opts.Model != "" {
+		body["model"] = opts.Model
+	}
+	if opts.Fresh {
+		body["fresh"] = true
+	}
+	if opts.Force {
+		body["force"] = true
 	}
 	err := c.do(ctx, "POST", "/api/translate/live", body, &out)
 	return out, err

@@ -2526,6 +2526,10 @@
         "label": "Hızlı Sohbet",
         "description": "Hızlı sohbet penceresini aç"
       },
+      "clipboardTranslate": {
+        "label": "Panoyu Çevir",
+        "description": "Pano metnini anında çevirmek için kompakt yüzen pencere aç"
+      },
       "searchThreads": {
         "label": "Aramayı Aç",
         "description": "Sohbet aramasını aç"
@@ -5667,6 +5671,23 @@
     "expandToMain": "Ana pencereye genişlet",
     "newChat": "Yeni sohbet",
     "scrollToBottom": "Aşağıya kaydır"
+  },
+  "clipboardTranslate": {
+    "title": "Çeviri",
+    "tabTranslate": "Çevir",
+    "tabAsk": "Sor",
+    "translating": "Çevriliyor...",
+    "empty": "Önce metni kopyalayın veya OCR ile tanıyın, ardından Ctrl+F11 tuşuna basın",
+    "copy": "Kopyala",
+    "copied": "Kopyalandı",
+    "retry": "Tekrar dene",
+    "expand": "Alma'da aç",
+    "askPlaceholder": "Bunun hakkında Alma'ya sor...",
+    "sendAsk": "Alma'da sor",
+    "failed": "Çevrilemedi — tekrar deneyin.",
+    "chooseModel": "Model seç",
+    "defaultModel": "Varsayılan",
+    "searchModels": "Model ara..."
   },
   "references": {
     "kinds": {

@@ -2530,6 +2530,10 @@
                 "label": "快速對話",
                 "description": "開啟快速對話懸浮窗"
             },
+            "clipboardTranslate": {
+                "label": "剪貼簿翻譯",
+                "description": "開啟迷你懸浮視窗即時翻譯剪貼簿文字"
+            },
             "searchThreads": {
                 "label": "開啟搜尋",
                 "description": "開啟工作階段搜尋"
@@ -5687,6 +5691,23 @@
         "expandToMain": "展開到主視窗",
         "newChat": "新對話",
         "scrollToBottom": "捲動到底部"
+    },
+    "clipboardTranslate": {
+        "title": "翻譯",
+        "tabTranslate": "翻譯",
+        "tabAsk": "追問",
+        "translating": "正在翻譯...",
+        "empty": "先複製或 OCR 辨識文字，再按 Ctrl+F11",
+        "copy": "複製",
+        "copied": "已複製",
+        "retry": "重試",
+        "expand": "轉入主視窗對話",
+        "askPlaceholder": "針對這段內容繼續問 Alma...",
+        "sendAsk": "傳送追問",
+        "failed": "翻譯失敗，請重試。",
+        "chooseModel": "切換模型",
+        "defaultModel": "預設",
+        "searchModels": "搜尋模型..."
     },
     "references": {
         "kinds": {

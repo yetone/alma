@@ -34,6 +34,30 @@ func a2QuickChatAcc(acc string) string {
 	return acc
 }
 
+// a2ClipboardTranslateLiveAcc is the accelerator KeybindingSettings handed to
+// clipboardTranslate while the binding is edited, before Save:
+// menusClipboardTranslate registers it once instead of the saved one.
+var a2ClipboardTranslateLiveAcc *string
+
+// a2ClipboardTranslateLive re-registers the clipboard translate global
+// shortcut immediately when edited or reset in Settings.
+func (a *App) a2ClipboardTranslateLive(v string) {
+	a2ClipboardTranslateLiveAcc = &v
+	if a.menus.sys.setUp {
+		a.menusClipboardTranslate()
+	}
+}
+
+// a2ClipboardTranslateAcc is what menusClipboardTranslate registers: a live
+// edit wins once. Ctrl+ is intentionally kept verbatim on macOS because
+// Ctrl+F11 is the cross-platform default.
+func a2ClipboardTranslateAcc(acc string) string {
+	if a2ClipboardTranslateLiveAcc != nil {
+		acc, a2ClipboardTranslateLiveAcc = *a2ClipboardTranslateLiveAcc, nil
+	}
+	return acc
+}
+
 // a2DockHidden is app.dock.isVisible() negated: mygo has no getter, so
 // every Dock change records it.
 var a2DockHidden bool

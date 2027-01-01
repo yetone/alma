@@ -2525,6 +2525,10 @@
                 "label": "Trò chuyện nhanh",
                 "description": "Mở cửa sổ nổi trò chuyện nhanh"
             },
+            "clipboardTranslate": {
+                "label": "Dịch bảng nhớ tạm",
+                "description": "Mở cửa sổ nổi gọn nhẹ để dịch nhanh văn bản trong bảng nhớ tạm"
+            },
             "searchThreads": {
                 "label": "Mở tìm kiếm",
                 "description": "Mở hộp thoại tìm kiếm cuộc trò chuyện"
@@ -5666,6 +5670,23 @@
         "expandToMain": "Mở rộng ra cửa sổ chính",
         "newChat": "Cuộc trò chuyện mới",
         "scrollToBottom": "Cuộn xuống cuối"
+    },
+    "clipboardTranslate": {
+        "title": "Dịch",
+        "tabTranslate": "Dịch",
+        "tabAsk": "Hỏi tiếp",
+        "translating": "Đang dịch...",
+        "empty": "Hãy sao chép hoặc nhận dạng OCR văn bản trước, rồi nhấn Ctrl+F11",
+        "copy": "Sao chép",
+        "copied": "Đã sao chép",
+        "retry": "Thử lại",
+        "expand": "Mở trong Alma",
+        "askPlaceholder": "Hỏi Alma về nội dung này...",
+        "sendAsk": "Gửi câu hỏi tới Alma",
+        "failed": "Không thể dịch — hãy thử lại.",
+        "chooseModel": "Chọn mô hình",
+        "defaultModel": "Mặc định",
+        "searchModels": "Tìm mô hình..."
     },
     "references": {
         "kinds": {

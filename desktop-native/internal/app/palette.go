@@ -902,6 +902,8 @@ func (a *App) paletteAction(it *paletteActionItem) {
 		a.palRun("open-minesweeper", it.tr)
 	case "action:quick-chat":
 		a.palRun("toggle-quick-chat", it.tr)
+	case "action:clipboard-translate":
+		a.palRun("clipboard-translate", it.tr)
 	case "action:gallery":
 		a.palRun("open-gallery", it.tr)
 	case "action:live-coding":
@@ -933,6 +935,8 @@ func init() {
 			keywords: []string{"theme", "color", "scheme", "appearance"}, icon: piPalette},
 		paletteActionItem{id: "action:legion", labelKey: "legion.title", label: "Legion",
 			keywords: []string{"legion", "squad", "team", "agents", "deploy", "orchestrate", "军团", "部队"}, icon: lgIFlag},
+		paletteActionItem{id: "action:clipboard-translate", labelKey: "settings.keybindings.clipboardTranslate.label", label: "Translate Clipboard",
+			keywords: []string{"translate", "clipboard", "popup", "floating", "ocr", "翻译", "剪贴板"}, icon: bpILanguages},
 	)
 }
 

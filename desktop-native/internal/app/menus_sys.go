@@ -24,6 +24,7 @@ type menusSys struct {
 	setUp        bool
 	tree         uintptr           // the settings tree last applied
 	quick        string            // the registered Quick Chat accelerator
+	tr           string            // the registered Clipboard Translate accelerator
 	apps         map[string]string // prompt app id → its registered accelerator
 	tray         *mygo.Tray
 	icons        iconWish  // what the settings ask of the two icons (dock_follow.go)
@@ -137,6 +138,7 @@ func (a *App) menusSync() {
 	first := s.tree == 0
 	s.tree = ptr
 	a.menusQuickChat()
+	a.menusClipboardTranslate()
 	a.menusTrayMenu() // a language switch rebuilds it in the new language
 	a.menusApplyTrayIcon(a.menusTrayStyle())
 	if first {

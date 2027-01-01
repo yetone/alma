@@ -363,6 +363,7 @@ func (a *App) Close() {
 		a.rc.docks[id].Close()
 	}
 	a.nwCloseKids() // nw_window.go
+	a.qwTrShutdown()
 	if a.rc.parent != nil || a.nwExtra() {
 		if a.socket != nil {
 			a.socket.Close()

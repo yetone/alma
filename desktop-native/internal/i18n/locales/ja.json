@@ -2528,6 +2528,10 @@
                 "label": "クイックチャット",
                 "description": "クイックチャットのウィンドウを開く"
             },
+            "clipboardTranslate": {
+                "label": "クリップボード翻訳",
+                "description": "クリップボードのテキストを即座に翻訳するコンパクトなフローティングウィンドウを開く"
+            },
             "searchThreads": {
                 "label": "検索を開く",
                 "description": "チャットの検索を開く"
@@ -5650,6 +5654,23 @@
         "expandToMain": "メインウィンドウで開く",
         "newChat": "新しいチャット",
         "scrollToBottom": "最下部へスクロール"
+    },
+    "clipboardTranslate": {
+        "title": "翻訳",
+        "tabTranslate": "翻訳",
+        "tabAsk": "質問",
+        "translating": "翻訳中...",
+        "empty": "テキストをコピーまたは OCR 認識してから Ctrl+F11 を押してください",
+        "copy": "コピー",
+        "copied": "コピーしました",
+        "retry": "再試行",
+        "expand": "Alma で開く",
+        "askPlaceholder": "この内容について Alma に質問...",
+        "sendAsk": "Alma に質問する",
+        "failed": "翻訳できませんでした。もう一度お試しください。",
+        "chooseModel": "モデルを選択",
+        "defaultModel": "デフォルト",
+        "searchModels": "モデルを検索..."
     },
     "references": {
         "kinds": {

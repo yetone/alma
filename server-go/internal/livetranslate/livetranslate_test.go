@@ -388,3 +388,39 @@ func TestG192Defers(t *testing.T) {
 		t.Errorf("non-string target: %v", err)
 	}
 }
+
+func TestG192ModelOverrideFreshForce(t *testing.T) {
+	f := setup(t, `{"toolModel":{"model":"p1:default"}}`)
+	f.llm.SetDefault(mockllm.Reply{Text: `["默认译文"]`})
+	first := routetest.Obj(t, f.reg, "POST", live, `{"segments":["Hello world."]}`, 200)
+	if s := jsonx.MarshalString(first); s != `{"translations":["默认译文"],"skipped":[false],"hits":0,"model":"p1:default"}` {
+		t.Fatalf("first: %s", s)
+	}
+
+	// Explicit model + fresh bypasses default cache and calls the requested model.
+	f.llm.SetDefault(mockllm.Reply{Text: `["快速模型译文"]`})
+	second := routetest.Obj(t, f.reg, "POST", live, `{"segments":["Hello world."],"model":"p1:fast","fresh":true}`, 200)
+	if s := jsonx.MarshalString(second); s != `{"translations":["快速模型译文"],"skipped":[false],"hits":0,"model":"p1:fast"}` {
+		t.Fatalf("override: %s", s)
+	}
+
+	// force: true translates code/identifier blocks instead of skipping them.
+	f.llm.SetDefault(mockllm.Reply{Text: `["强制译文"]`})
+	forced := routetest.Obj(t, f.reg, "POST", live, `{"segments":["needs_extension_load: false"],"model":"p1:fast","fresh":true,"force":true}`, 200)
+	if s := jsonx.MarshalString(forced); s != `{"translations":["强制译文"],"skipped":[false],"hits":0,"model":"p1:fast"}` {
+		t.Fatalf("forced: %s", s)
+	}
+
+	// Default cache was not overwritten by explicit model override.
+	cached := routetest.Obj(t, f.reg, "POST", live, `{"segments":["Hello world."]}`, 200)
+	if s := jsonx.MarshalString(cached); s != `{"translations":["默认译文"],"skipped":[false],"hits":1,"model":null}` {
+		t.Fatalf("cached default: %s", s)
+	}
+	reqs := f.llm.RequestsOf(mockllm.KindChat)
+	if len(reqs) != 3 {
+		t.Fatalf("want 3 LLM requests, got %d", len(reqs))
+	}
+	if !strings.Contains(string(reqs[0].Body), `"model":"default"`) || !strings.Contains(string(reqs[1].Body), `"model":"fast"`) || !strings.Contains(string(reqs[2].Body), `"model":"fast"`) {
+		t.Fatalf("unexpected model bodies: [0]=%s [1]=%s [2]=%s", reqs[0].Body, reqs[1].Body, reqs[2].Body)
+	}
+}

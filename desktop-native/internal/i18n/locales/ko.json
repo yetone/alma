@@ -2538,6 +2538,10 @@
                 "label": "퀵챗",
                 "description": "퀵챗 오버레이 창을 열어요"
             },
+            "clipboardTranslate": {
+                "label": "클립보드 번역",
+                "description": "클립보드 텍스트를 즉시 번역하는 작은 플로팅 창을 열어요"
+            },
             "searchThreads": {
                 "label": "검색 열기",
                 "description": "채팅 검색 창을 열어요"
@@ -5708,6 +5712,23 @@
         "expandToMain": "메인 창으로 확장",
         "newChat": "새 채팅",
         "scrollToBottom": "맨 아래로 스크롤"
+    },
+    "clipboardTranslate": {
+        "title": "번역",
+        "tabTranslate": "번역",
+        "tabAsk": "질문",
+        "translating": "번역 중...",
+        "empty": "먼저 텍스트를 복사하거나 OCR로 인식한 뒤 Ctrl+F11을 누르세요",
+        "copy": "복사",
+        "copied": "복사했어요",
+        "retry": "다시 시도",
+        "expand": "Alma에서 열기",
+        "askPlaceholder": "이 내용에 대해 Alma에게 질문해 보세요...",
+        "sendAsk": "Alma에게 질문",
+        "failed": "번역하지 못했어요. 다시 시도해 주세요.",
+        "chooseModel": "모델 선택",
+        "defaultModel": "기본값",
+        "searchModels": "모델 검색..."
     },
     "references": {
         "kinds": {

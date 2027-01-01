@@ -49,6 +49,36 @@ func (a *App) menusQuickChat() {
 	s.quick = acc
 }
 
+// menusClipboardTranslate registers settings.keybindings.clipboardTranslate:
+// missing uses the default ("Ctrl+F11"), "" unregisters.
+func (a *App) menusClipboardTranslate() {
+	s := &a.menus.sys
+	acc := "Ctrl+F11"
+	if kb, ok := a.settingAt("keybindings").(map[string]any); ok {
+		if v, ok := kb["clipboardTranslate"].(string); ok {
+			acc = v
+		}
+	}
+	acc = a2ClipboardTranslateAcc(acc) // a2_shortcuts.go: live edit, keeps Ctrl+F11 verbatim
+	if acc == s.tr {
+		return
+	}
+	if s.tr != "" {
+		mygo.GlobalShortcut.Unregister(s.tr)
+		s.tr = ""
+	}
+	if acc == "" {
+		return
+	}
+	if err := mygo.GlobalShortcut.Register(acc, func() {
+		a.update(func() { a.palRun("clipboard-translate", i18n.T("settings.keybindings.clipboardTranslate.label", "Translate Clipboard")) })
+	}); err != nil {
+		log.Printf("Failed to register shortcut: %s: %v", acc, err)
+		return
+	}
+	s.tr = acc
+}
+
 // menusAppsChanged is registerPromptAppShortcut for every enabled prompt
 // app with a shortcut, and unregisterPromptAppShortcut for the rest, each
 // time the list loads.

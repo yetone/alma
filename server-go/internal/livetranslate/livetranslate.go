@@ -329,18 +329,35 @@ func or(vals ...string) string {
 	return ""
 }
 
+// TranslateOpts controls optional per-call translation behavior.
+type TranslateOpts struct {
+	Target string
+	Source string
+	Model  string
+	Fresh  bool
+	Force  bool
+}
+
 // Translate is translate(segments, { target, source }): one entry per
 // segment, the translation or nil.
 func (t *Translator) Translate(ctx context.Context, segments []string, target, source string) (*Result, error) {
+	return t.TranslateWithOpts(ctx, segments, TranslateOpts{Target: target, Source: source})
+}
+
+// TranslateWithOpts is translate(segments, { target, source, model, fresh, force }).
+func (t *Translator) TranslateWithOpts(ctx context.Context, segments []string, opts TranslateOpts) (*Result, error) {
 	st, err := t.Settings()
 	if err != nil {
 		return nil, err
 	}
-	targetCode := or(target, st.Target, "zh-Hans")
+	targetCode := or(opts.Target, st.Target, "zh-Hans")
 	if protoKeys[targetCode] {
 		return nil, httpx.ErrDefer // TARGETS[code] is an Object.prototype member
 	}
-	sourceCode := or(source, st.Source, "auto")
+	sourceCode := or(opts.Source, st.Source, "auto")
+	explicitModel := jsonx.TrimJS(opts.Model)
+	effectiveModel := or(explicitModel, st.Model)
+	bypassCache := opts.Fresh || (explicitModel != "" && explicitModel != st.Model)
 	name := TargetName(targetCode)
 	started := t.now()
 	// Blocks not to translate are answered here: no cache, no model.
@@ -350,16 +367,21 @@ func (t *Translator) Translate(ctx context.Context, segments []string, target, s
 	var want []string
 	seen := map[string]bool{}
 	for i, s := range segments {
-		skipped[i] = !ShouldTranslate(s, sourceCode, targetCode)
+		if !opts.Force {
+			skipped[i] = !ShouldTranslate(s, sourceCode, targetCode)
+		}
 		keys[i] = CacheKey(targetCode, s)
 		if skipped[i] {
 			nSkipped++
-		} else if !seen[keys[i]] {
+		} else if !bypassCache && !seen[keys[i]] {
 			seen[keys[i]] = true
 			want = append(want, keys[i])
 		}
 	}
-	cached := t.lookup(want)
+	var cached map[string]string
+	if !bypassCache {
+		cached = t.lookup(want)
+	}
 	out := make([]*string, len(segments))
 	hits := 0
 	for i, k := range keys {
@@ -390,9 +412,11 @@ func (t *Translator) Translate(ctx context.Context, segments []string, target, s
 		if out[i] != nil || skipped[i] {
 			continue
 		}
-		if f := t.inflight[k]; f != nil {
-			waits = append(waits, wait{i, f})
-			continue
+		if !bypassCache {
+			if f := t.inflight[k]; f != nil {
+				waits = append(waits, wait{i, f})
+				continue
+			}
 		}
 		if j, ok := askIdx[k]; ok {
 			asks[j].at = append(asks[j].at, i)
@@ -404,13 +428,15 @@ func (t *Translator) Translate(ctx context.Context, segments []string, target, s
 	var call Call
 	flights := make([]*flight, len(asks))
 	if len(asks) > 0 {
-		if call, err = t.Prepare(ctx, st.Model); err != nil {
+		if call, err = t.Prepare(ctx, effectiveModel); err != nil {
 			t.mu.Unlock()
 			return nil, err
 		}
-		for n, a := range asks {
-			flights[n] = &flight{done: make(chan struct{})}
-			t.inflight[a.key] = flights[n]
+		if !bypassCache {
+			for n, a := range asks {
+				flights[n] = &flight{done: make(chan struct{})}
+				t.inflight[a.key] = flights[n]
+			}
 		}
 	}
 	t.mu.Unlock()
@@ -442,20 +468,22 @@ func (t *Translator) Translate(ctx context.Context, segments []string, target, s
 			for _, i := range a.at {
 				out[i] = got[n]
 			}
-			if got[n] != nil {
+			if got[n] != nil && (explicitModel == "" || explicitModel == st.Model) {
 				rows = append(rows, cacheRow{key: a.key, target: targetCode, source: a.source, translation: *got[n], model: used})
 			}
 		}
 		t.store(rows)
-		t.mu.Lock()
-		for n, a := range asks {
-			flights[n].val = got[n]
-			if t.inflight[a.key] == flights[n] {
-				delete(t.inflight, a.key)
+		if !bypassCache {
+			t.mu.Lock()
+			for n, a := range asks {
+				flights[n].val = got[n]
+				if t.inflight[a.key] == flights[n] {
+					delete(t.inflight, a.key)
+				}
+				close(flights[n].done)
 			}
-			close(flights[n].done)
+			t.mu.Unlock()
 		}
-		t.mu.Unlock()
 		if deferred {
 			return nil, httpx.ErrDefer
 		}
@@ -646,23 +674,26 @@ var loneSurrogate = lazyre.New(`\\u[dD][89a-fA-F]`)
 
 func utf16Len(s string) int { return len(utf16.Encode([]rune(s))) }
 
-// option is a body field as the route reads it: trimmed, at most 16 UTF-16
-// units, "" when absent; ok is false for a cut that splits a pair.
-func option(v any) (string, bool) {
+// optionMax is option with a custom max UTF-16 unit length.
+func optionMax(v any, maxLen int) (string, bool) {
 	s, isStr := v.(string)
 	if !isStr {
 		return "", true
 	}
 	s = jsonx.TrimJS(s)
 	u := utf16.Encode([]rune(s))
-	if len(u) <= 16 {
+	if len(u) <= maxLen {
 		return s, true
 	}
-	if c := u[15]; c >= 0xD800 && c < 0xDC00 {
+	if c := u[maxLen-1]; c >= 0xD800 && c < 0xDC00 {
 		return "", false
 	}
-	return string(utf16.Decode(u[:16])), true
+	return string(utf16.Decode(u[:maxLen])), true
 }
+
+// option is a body field as the route reads it: trimmed, at most 16 UTF-16
+// units, "" when absent; ok is false for a cut that splits a pair.
+func option(v any) (string, bool) { return optionMax(v, 16) }
 
 func (s *Service) translate(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
 	var body *jsonx.Object
@@ -698,16 +729,26 @@ func (s *Service) translate(w http.ResponseWriter, r *http.Request, raw []byte, 
 		httpx.Error(w, r, http.StatusRequestEntityTooLarge, "too much text in one request")
 		return nil
 	}
-	var target, source string
+	var target, source, modelOpt string
+	var fresh, force bool
 	if body != nil {
-		var ok1, ok2 bool
+		var ok1, ok2, ok3 bool
 		target, ok1 = option(body.Val("target"))
 		source, ok2 = option(body.Val("source"))
-		if !ok1 || !ok2 {
+		modelOpt, ok3 = optionMax(body.Val("model"), 200)
+		if !ok1 || !ok2 || !ok3 {
 			return httpx.ErrDefer
 		}
+		fresh, _ = body.Val("fresh").(bool)
+		force, _ = body.Val("force").(bool)
 	}
-	res, err := s.translator().Translate(r.Context(), segments, target, source)
+	res, err := s.translator().TranslateWithOpts(r.Context(), segments, TranslateOpts{
+		Target: target,
+		Source: source,
+		Model:  modelOpt,
+		Fresh:  fresh,
+		Force:  force,
+	})
 	if err != nil {
 		return httpx.ErrDefer
 	}

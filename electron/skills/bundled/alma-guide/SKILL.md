@@ -107,6 +107,7 @@ don't go on to read Alma's own program files or change other settings.
   can be changed right there: a switch, a list of options, a model, a theme;
   Cmd/Ctrl+Enter opens its page instead.
 - **Quick Chat**: Cmd/Ctrl+Shift+Space from anywhere, a small floating chat.
+- **Translate Clipboard**: Ctrl+F11 from anywhere, a compact floating popup to translate clipboard text.
 - **Search threads**: Cmd/Ctrl+F.
 
 ### Multi-session orchestration and session-to-session communication
@@ -234,6 +235,7 @@ The search field at the top of Settings filters sections by name.
 | New local chat (project's own checkout, not a worktree) | Cmd+Shift+N |
 | New window | Cmd+Alt+Shift+N |
 | Quick chat | Cmd+Shift+Space |
+| Translate Clipboard | Ctrl+F11 |
 | Open search | Cmd+F |
 | Send message | Enter |
 | Open Settings | Cmd+, |

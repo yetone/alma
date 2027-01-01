@@ -2538,6 +2538,10 @@
                 "label": "Quick chat",
                 "description": "Open quick chat overlay window"
             },
+            "clipboardTranslate": {
+                "label": "Translate Clipboard",
+                "description": "Open a compact floating popup to translate clipboard text"
+            },
             "searchThreads": {
                 "label": "Open search",
                 "description": "Open thread search modal"
@@ -5710,6 +5714,23 @@
         "expandToMain": "Expand to main window",
         "newChat": "New chat",
         "scrollToBottom": "Scroll to bottom"
+    },
+    "clipboardTranslate": {
+        "title": "Translate",
+        "tabTranslate": "Translate",
+        "tabAsk": "Ask",
+        "translating": "Translating...",
+        "empty": "Copy or OCR some text first, then press Ctrl+F11",
+        "copy": "Copy",
+        "copied": "Copied",
+        "retry": "Retry",
+        "expand": "Open in Alma",
+        "askPlaceholder": "Ask Alma about this...",
+        "sendAsk": "Ask in Alma",
+        "failed": "Could not translate — try again.",
+        "chooseModel": "Choose model",
+        "defaultModel": "Default",
+        "searchModels": "Search models..."
     },
     "references": {
         "kinds": {

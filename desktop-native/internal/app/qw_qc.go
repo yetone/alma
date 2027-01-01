@@ -29,6 +29,7 @@ type qwState struct {
 	quick  bool // this App draws the Quick Chat window
 	parent *App // the main App, on the Quick Chat App
 	qc     *qwQc
+	tr     *qwTr    // qw_tr.go: clipboard instant translate floating popup
 	share  *qwShare // qw_share.go
 	focus  bool     // focus + select the composer on the next frame (qw_a3.go)
 }

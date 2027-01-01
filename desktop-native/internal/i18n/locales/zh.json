@@ -2536,6 +2536,10 @@
                 "label": "快速对话",
                 "description": "打开快速对话悬浮窗"
             },
+            "clipboardTranslate": {
+                "label": "剪贴板翻译",
+                "description": "呼出微缩悬浮窗即时翻译剪贴板文本"
+            },
             "searchThreads": {
                 "label": "打开搜索",
                 "description": "打开会话搜索"
@@ -5701,6 +5705,23 @@
         "expandToMain": "展开到主窗口",
         "newChat": "新对话",
         "scrollToBottom": "滚动到底部"
+    },
+    "clipboardTranslate": {
+        "title": "翻译",
+        "tabTranslate": "翻译",
+        "tabAsk": "追问",
+        "translating": "正在翻译...",
+        "empty": "先复制或 OCR 识别文字，再按 Ctrl+F11",
+        "copy": "复制",
+        "copied": "已复制",
+        "retry": "重试",
+        "expand": "转入主窗口对话",
+        "askPlaceholder": "针对这段内容继续问 Alma...",
+        "sendAsk": "发送追问",
+        "failed": "翻译失败，请重试。",
+        "chooseModel": "切换模型",
+        "defaultModel": "默认",
+        "searchModels": "搜索模型..."
     },
     "references": {
         "kinds": {
