@@ -16,15 +16,21 @@ type livePhase struct {
 }
 
 // scheduleString is cronNextRun.ts scheduleString.
-func scheduleString(job *jsonx.Object) string {
-	sch := job.Val("schedule")
+func scheduleString(scheduleType, sch any) string {
 	if v, ok := sch.(string); ok {
 		return v
 	}
-	var v any
-	for _, k := range []string{toStr(job.Val("scheduleType")), "every", "cron", "at"} {
-		if v = get(sch, k); !nullish(v) {
-			break
+	kind := toStr(scheduleType)
+	// Older jobs could store a single cron pattern in an array.
+	if a, ok := sch.([]any); ok && kind == "cron" && len(a) == 1 {
+		pattern, _ := a[0].(string)
+		return pattern
+	}
+	v := get(sch, kind)
+	if kind == "at" && nullish(v) {
+		v = get(sch, "every")
+		if nullish(v) {
+			v = get(sch, "cron")
 		}
 	}
 	str, _ := v.(string)
@@ -38,7 +44,7 @@ func (s *Service) nextRunAt(job *jsonx.Object, now float64) any {
 	if !truthy(job.Val("enabled")) {
 		return nil
 	}
-	schedule := scheduleString(job)
+	schedule := scheduleString(job.Val("scheduleType"), job.Val("schedule"))
 	at := func(ms float64) any {
 		if v, err := isoString(ms); err == nil {
 			return v

@@ -34,17 +34,11 @@ func (s *Service) addJob(t *task, opts any) (*jsonx.Object, error) {
 	}
 	scheduleType := get(opts, "scheduleType")
 	schedule := get(opts, "schedule")
-	if scheduleType == "every" {
-		ms, err := parseInterval(schedule)
-		if err != nil {
-			return nil, err
-		}
-		if err := validateNativeInterval(ms); err != nil {
-			return nil, err
-		}
-	}
 	if isUndef(opts) || opts == nil {
 		return nil, errors.New("Cannot read properties of " + jsNullish(opts) + " (reading 'payload')")
+	}
+	if err := s.validateSchedule(scheduleType, schedule, payload); err != nil {
+		return nil, err
 	}
 	s.reloadJobs()
 	now := s.nowISO()
@@ -151,9 +145,9 @@ func (s *Service) updateJob(t *task, id any, patch any) (*jsonx.Object, error) {
 	if nullish(patch) {
 		return nil, errors.New("Cannot read properties of " + jsNullish(patch) + " (reading 'payload')")
 	}
-	merged := spread(job.Val("payload"))
-	assign(merged, get(patch, "payload"))
-	if _, err := getDeliveryPlatform(merged); err != nil {
+	p := spread(job.Val("payload"))
+	assign(p, get(patch, "payload"))
+	if _, err := getDeliveryPlatform(p); err != nil {
 		return nil, err
 	}
 	if pp := get(patch, "payload"); truthy(pp) {
@@ -181,19 +175,16 @@ func (s *Service) updateJob(t *task, id any, patch any) (*jsonx.Object, error) {
 		hasEffortPatch = true
 	}
 	st := get(patch, "scheduleType")
-	if nullish(st) {
+	if isUndef(st) {
 		st = job.Val("scheduleType")
 	}
-	if st == "every" {
+	// A broken old schedule must not prevent renaming or disabling the job.
+	if hasIn(patch, "schedule") || hasIn(patch, "scheduleType") || hasIn(get(patch, "payload"), "timezone") || truthy(get(patch, "enabled")) {
 		sch := get(patch, "schedule")
-		if nullish(sch) {
-			sch = get(job, "schedule")
+		if isUndef(sch) {
+			sch = scheduleString(st, job.Val("schedule"))
 		}
-		ms, err := parseInterval(sch)
-		if err != nil {
-			return nil, err
-		}
-		if err := validateNativeInterval(ms); err != nil {
+		if err := s.validateSchedule(st, sch, p); err != nil {
 			return nil, err
 		}
 	}
@@ -223,9 +214,7 @@ func (s *Service) updateJob(t *task, id any, patch any) (*jsonx.Object, error) {
 	if v := get(patch, "enabled"); !isUndef(v) {
 		job.Set("enabled", v)
 	}
-	if pp := get(patch, "payload"); !isUndef(pp) {
-		p := spread(job.Val("payload"))
-		assign(p, pp)
+	if !isUndef(get(patch, "payload")) {
 		if v, ok := p.Get("timeoutSeconds"); ok && v == nil {
 			p.Delete("timeoutSeconds")
 		}
@@ -239,9 +228,8 @@ func (s *Service) updateJob(t *task, id any, patch any) (*jsonx.Object, error) {
 				p.Set("reasoningEffort", effortPatch)
 			}
 		}
-		job.Set("payload", p)
 	}
-	job.Set("payload", s.applyDefaultTimezone(job.Val("scheduleType"), job.Val("payload")))
+	job.Set("payload", s.applyDefaultTimezone(st, p))
 	job.Set("updatedAt", s.nowISO())
 	if err := s.saveJobs(); err != nil {
 		return nil, err
@@ -261,11 +249,17 @@ func hasIn(v any, k string) bool {
 	return false
 }
 
-func (s *Service) toggleJob(t *task, id any, enabled bool) *jsonx.Object {
+func (s *Service) toggleJob(t *task, id any, enabled bool) (*jsonx.Object, error) {
 	s.reloadJobs()
 	job, _ := jsonx.AsObject(s.findJob(id))
 	if job == nil {
-		return nil
+		return nil, nil
+	}
+	if enabled {
+		st := job.Val("scheduleType")
+		if err := s.validateSchedule(st, scheduleString(st, job.Val("schedule")), job.Val("payload")); err != nil {
+			return nil, err
+		}
 	}
 	job.Set("enabled", enabled)
 	job.Set("updatedAt", s.nowISO())
@@ -277,7 +271,7 @@ func (s *Service) toggleJob(t *task, id any, enabled bool) *jsonx.Object {
 	} else {
 		s.unscheduleJob(id)
 	}
-	return job
+	return job, nil
 }
 
 func (s *Service) getJobRuns(jobID string, limit float64) []any {

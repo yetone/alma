@@ -1,3 +1,4 @@
+import { join } from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -53,6 +54,7 @@ vi.mock('../database-sqlite', () => ({
     },
 }));
 import {
+    CRON_DIR,
     CronService,
     DEFAULT_CRON_TIMEOUT_SECONDS,
     evaluateActiveGeneration,
@@ -64,6 +66,7 @@ import {
     validateTimeoutSeconds,
     type CronJobPayload,
 } from './cronService';
+import { cronNextRunAt } from './cronNextRun';
 import { readLiveIntervalPhase } from './liveIntervalPhases';
 
 describe('one-shot cron lifecycle', () => {
@@ -163,9 +166,75 @@ describe('one-shot cron lifecycle', () => {
         const job = service.addJob({ name: 'valid', scheduleType: 'every', schedule: '5m' });
         const before = readLiveIntervalPhase(job.id);
         expect(() => service.updateJob(job.id, { schedule: '0s', name: 'must not overwrite' })).toThrow();
+        expect(() => service.updateJob(job.id, JSON.parse('{"schedule":null}'))).toThrow();
         expect(service.getJob(job.id)?.name).toBe('valid');
         expect(service.getJob(job.id)?.schedule).toBe('5m');
         expect(readLiveIntervalPhase(job.id)).toEqual(before);
+    });
+    it('re-enables an interval stored in the old object format', () => {
+        const job = service.addJob({ name: 'poll', scheduleType: 'every', schedule: '5m', enabled: false });
+        mocks.files.set(join(CRON_DIR, 'jobs.json'), JSON.stringify([{ ...job, schedule: { every: '5m' } }]));
+        service.toggleJob(job.id, true);
+        expect(readLiveIntervalPhase(job.id)?.intervalMs).toBe(300_000);
+    });
+    it('checks a stored rule against the requested schedule type before enabling it', () => {
+        const job = service.addJob({ name: 'once', scheduleType: 'at', schedule: '2030-03-01T00:00:00Z', enabled: false });
+        const stored = { ...job, schedule: { at: job.schedule } };
+        mocks.files.set(join(CRON_DIR, 'jobs.json'), JSON.stringify([stored]));
+        expect(() => service.updateJob(job.id, { scheduleType: 'cron', enabled: true })).toThrow();
+        expect(service.listJobs()).toEqual([stored]);
+    });
+    it('rejects a malformed stored timezone on enable', () => {
+        const job = service.addJob({ name: 'old', scheduleType: 'cron', schedule: '@daily', enabled: false });
+        mocks.files.set(join(CRON_DIR, 'jobs.json'), JSON.stringify([{ ...job, payload: { timezone: ['UTC'] } }]));
+        expect(() => service.toggleJob(job.id, true)).toThrow(/Invalid timezone/);
+        expect(service.getJob(job.id)?.enabled).toBe(false);
+    });
+    it.each([
+        ['61 9 * * *', /minute/],
+        ['0 9 31 2 *', /no future run/],
+    ] as const)('rejects %s before saving and keeps the original timer running', async (schedule, error) => {
+        expect(() => service.addJob({ name: 'invalid', scheduleType: 'cron', schedule, enabled: false })).toThrow(error);
+        expect(service.listJobs()).toHaveLength(0);
+        const job = service.addJob({ name: 'daily', scheduleType: 'cron', schedule: '5 16 * * *', payload: { timezone: 'UTC' } });
+        expect(() => service.updateJob(job.id, { schedule, name: 'must not persist' })).toThrow(error);
+        expect(service.listJobs()).toEqual([job]);
+        await vi.advanceTimersByTimeAsync(33_000);
+        expect(service.getJobRuns(job.id)).toHaveLength(1);
+    });
+    it('keeps a valid leap day when a partial edit supplies an invalid type, rule or zone', () => {
+        const job = service.addJob({ name: 'leap', scheduleType: 'cron', schedule: '0 9 29 2 *', payload: { timezone: 'UTC' } });
+        for (const raw of [
+            '{"scheduleType":null}',
+            '{"schedule":null}',
+            '{"schedule":["@daily"]}',
+            '{"payload":{"timezone":"Mars/Olympus_Mons"}}',
+            '{"payload":{"timezone":["UTC"]}}',
+            '{"payload":{"timezone":0}}',
+        ]) {
+            expect(() => service.updateJob(job.id, JSON.parse(raw)), raw).toThrow();
+        }
+        expect(service.listJobs()).toEqual([job]);
+        expect(cronNextRunAt(job)).toBe('2028-02-29T09:00:00.000Z');
+    });
+    it('allows edits to a disabled legacy job but requires a working schedule to enable it', () => {
+        const job = service.addJob({ name: 'old', scheduleType: 'cron', schedule: '@daily', enabled: false });
+        mocks.files.set(join(CRON_DIR, 'jobs.json'), JSON.stringify([{ ...job, schedule: '61 9 * * *' }]));
+        service.updateJob(job.id, { name: 'renamed', payload: { deliverTo: '' } });
+        expect(() => service.updateJob(job.id, { enabled: true })).toThrow();
+        expect(() => service.toggleJob(job.id, true)).toThrow();
+        expect(service.listJobs()[0]).toMatchObject({ name: 'renamed', enabled: false, payload: { deliverTo: '' } });
+        expect(service.updateJob(job.id, { schedule: '@daily', enabled: true })?.enabled).toBe(true);
+    });
+    it('restores a single-pattern array and keeps it running after a rename', async () => {
+        const job = service.addJob({ name: 'daily', scheduleType: 'cron', schedule: '5 16 * * *', enabled: false, payload: { timezone: 'UTC' } });
+        mocks.files.set(join(CRON_DIR, 'jobs.json'), JSON.stringify([{ ...job, schedule: [job.schedule], enabled: true }]));
+        service['loadAndScheduleAll']();
+        expect(service['activeJobs'].has(job.id)).toBe(true);
+        const renamed = service.updateJob(job.id, { name: 'renamed' })!;
+        expect(cronNextRunAt(renamed)).toBe('2026-09-12T16:05:00.000Z');
+        await vi.advanceTimersByTimeAsync(33_000);
+        expect(service.getJobRuns(job.id)).toHaveLength(1);
     });
     it.each(['main', 'isolated'] as const)('does not abort %s generation on dispatch; retains its receipt', async mode => {
         const job = add(mode);

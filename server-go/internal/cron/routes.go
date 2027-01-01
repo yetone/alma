@@ -244,7 +244,7 @@ func (s *Service) routeToggle(w http.ResponseWriter, r *http.Request, body []byt
 		}
 		enabled, ok := get(b, "enabled").(bool)
 		if valid = ok; ok {
-			job = s.toggleJob(t, id, enabled)
+			job, err = s.toggleJob(t, id, enabled)
 		}
 	})
 	switch {
@@ -252,6 +252,8 @@ func (s *Service) routeToggle(w http.ResponseWriter, r *http.Request, body []byt
 		notStarted(w, r)
 	case !valid:
 		httpx.Error(w, r, http.StatusBadRequest, "enabled (boolean) is required")
+	case err != nil:
+		httpx.Error(w, r, http.StatusBadRequest, err.Error())
 	case job == nil:
 		httpx.Error(w, r, http.StatusNotFound, "Job not found")
 	default:

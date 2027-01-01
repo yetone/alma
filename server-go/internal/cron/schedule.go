@@ -1,6 +1,7 @@
 package cron
 
 import (
+	"errors"
 	"log"
 	"math"
 	"time"
@@ -113,6 +114,49 @@ func untilFirstTick(job *jsonx.Object, starts map[string]float64, now, ms float6
 	return math.Max(0, math.Min(ms, last+ms-now))
 }
 
+// Validate before saving the job or replacing its live timer.
+func (s *Service) validateSchedule(kind, schedule, payload any) error {
+	switch kind {
+	case "at":
+		return nil
+	case "every":
+		if _, ok := schedule.(string); !ok {
+			return errors.New("Expected an interval such as 5m")
+		}
+		ms, err := parseInterval(schedule)
+		if err != nil {
+			return err
+		}
+		return validateNativeInterval(ms)
+	case "cron":
+		pattern, ok := schedule.(string)
+		if !ok {
+			pattern, ok = get(schedule, "cron").(string)
+		}
+		if !ok {
+			return errors.New("Expected a cron expression")
+		}
+		zone := get(payload, "timezone")
+		tz, ok := zone.(string)
+		if !ok && !nullish(zone) {
+			return errors.New("Expected a time zone name such as Asia/Shanghai")
+		}
+		if tz == "" {
+			tz = s.tz
+		}
+		c, err := croner.Parse(pattern, tz)
+		if err != nil {
+			return err
+		}
+		if _, ok := c.Next(s.now()); !ok {
+			return errors.New("Cron expression has no future run")
+		}
+		return nil
+	default:
+		return errors.New("scheduleType must be at, every or cron")
+	}
+}
+
 // scheduleJob is CronService.scheduleJob. The callbacks keep the job object
 // they were scheduled with, as Node's closures do. A non-nil starts map is
 // supplied when restoring jobs; a normal add, edit or toggle starts afresh.
@@ -167,11 +211,8 @@ func (s *Service) scheduleJob(t *task, job *jsonx.Object, starts map[string]floa
 		s.activeJobs[k] = s.setLongTimeout(due, func(t *task) { s.executeOneShot(t, job) })
 		log.Printf("[CronService] Scheduled one-shot %q at %s", name, toStr(schedule))
 	case "every":
-		everyStr, ok := schedule.(string)
-		if !ok {
-			everyStr, ok = get(schedule, "every").(string)
-		}
-		if !ok || everyStr == "" {
+		everyStr := scheduleString("every", schedule)
+		if everyStr == "" {
 			log.Printf("[CronService] Invalid schedule for every job %q: %s", name, jsonx.MarshalString(schedule))
 			return
 		}
@@ -204,13 +245,6 @@ func (s *Service) scheduleJob(t *task, job *jsonx.Object, starts map[string]floa
 		})}
 		log.Printf("[CronService] Scheduled interval %q every %s", name, toStr(schedule))
 	case "cron":
-		cronVal := schedule
-		if _, ok := schedule.(string); !ok {
-			cronVal = get(schedule, "cron")
-			if !truthy(cronVal) {
-				cronVal = toStr(schedule)
-			}
-		}
 		payload := job.Val("payload")
 		if nullish(payload) {
 			log.Printf("[CronService] Failed to schedule job %q: TypeError: Cannot read properties of %s (reading 'timezone')", name, jsNullish(payload))
@@ -220,11 +254,7 @@ func (s *Service) scheduleJob(t *task, job *jsonx.Object, starts map[string]floa
 		if z := get(payload, "timezone"); truthy(z) {
 			tz = toStr(z)
 		}
-		pattern, ok := cronVal.(string)
-		if !ok {
-			log.Printf("[CronService] Failed to schedule job %q: TypeError: Invalid pattern", name)
-			return
-		}
+		pattern := scheduleString("cron", schedule)
 		c, err := croner.Parse(pattern, tz)
 		if err != nil {
 			log.Printf("[CronService] Failed to schedule job %q: %v", name, err)

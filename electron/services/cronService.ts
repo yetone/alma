@@ -16,6 +16,7 @@ import { getAssistantResponseText, getFinalResponseText, getRoutineCardParts } f
 import { WebSocket } from 'ws';
 import { randomUUID } from 'crypto';
 import { isQuietRunReply } from './heartbeatReply';
+import { scheduleString } from './cronNextRun';
 import { conversationFileNote, writeConversationFile } from '../conversationFile';
 import { forgetIntervalPhase, observeIntervalPhase, validateNativeInterval } from './liveIntervalPhases';
 import { routineReplyTo } from '../personal/replyTarget';
@@ -192,6 +193,29 @@ export function validateCronTimezone(timezone: unknown): void {
     if (timezone === undefined || timezone === null || timezone === '') return;
     if (typeof timezone !== 'string' || (timezone !== getLocalTimezone() && !zoneAccepted(timezone.trim()))) {
         throw new Error(`Invalid timezone "${String(timezone)}": use an IANA name such as Asia/Shanghai or America/New_York`);
+    }
+}
+
+function validateSchedule(type: ScheduleType, schedule: unknown, timezone?: string): void {
+    validateCronTimezone(timezone);
+    if (type === 'at') return;
+    if (type === 'every') {
+        if (typeof schedule !== 'string') throw new Error('Expected an interval such as 5m');
+        return validateNativeInterval(parseInterval(schedule));
+    }
+    if (type !== 'cron') throw new Error('scheduleType must be at, every or cron');
+
+    // Check the first run without arming a timer. The machine's own zone can always run in local time.
+    const pattern = typeof schedule === 'string' ? schedule : (schedule as { cron?: unknown })?.cron;
+    if (typeof pattern !== 'string') throw new Error('Expected a cron expression');
+    const cron = new Cron(pattern, {
+        paused: true,
+        timezone: timezone && timezone !== getLocalTimezone() ? timezone : undefined,
+    });
+    try {
+        if (!cron.nextRun()) throw new Error('Cron expression has no future run');
+    } finally {
+        cron.stop();
     }
 }
 
@@ -1504,9 +1528,8 @@ export class CronService {
                     break;
                 }
                 case 'every': {
-                    // Normalize: schedule can be string "5m" or object { every: "5m" }
-                    const everyStr = typeof job.schedule === 'string' ? job.schedule : ((job.schedule as Record<string, unknown>)?.every as string);
-                    if (!everyStr || typeof everyStr !== 'string') {
+                    const everyStr = scheduleString('every', job.schedule);
+                    if (!everyStr) {
                         console.error(`[CronService] Invalid schedule for every job "${job.name}":`, job.schedule);
                         return;
                     }
@@ -1534,9 +1557,7 @@ export class CronService {
                     break;
                 }
                 case 'cron': {
-                    // Normalize: schedule can be string or object { cron: "..." }
-                    const cronStr =
-                        typeof job.schedule === 'string' ? job.schedule : ((job.schedule as Record<string, unknown>)?.cron as string) || String(job.schedule);
+                    const cronStr = scheduleString('cron', job.schedule);
 
                     const options: Record<string, unknown> = { protect: true };
                     if (job.payload.timezone) {
@@ -1977,8 +1998,7 @@ export class CronService {
         getDeliveryPlatform(opts.payload);
         validateTimeoutSeconds(opts.payload?.timeoutSeconds);
         const normalizedEffort = validateReasoningEffort(opts.payload?.reasoningEffort);
-        validateCronTimezone(opts.payload?.timezone);
-        if (opts.scheduleType === 'every') validateNativeInterval(parseInterval(opts.schedule));
+        validateSchedule(opts.scheduleType, opts.schedule, opts.payload?.timezone);
         this.reloadJobsFromFile();
         const id = randomUUID();
         const now = new Date().toISOString();
@@ -2068,14 +2088,17 @@ export class CronService {
         this.reloadJobsFromFile();
         const job = this.jobs.find(j => j.id === id);
         if (!job) return null;
-        getDeliveryPlatform({ ...job.payload, ...patch.payload });
+        const payload = { ...job.payload, ...patch.payload };
+        getDeliveryPlatform(payload);
         if (patch.payload && 'timeoutSeconds' in patch.payload) validateTimeoutSeconds(patch.payload.timeoutSeconds);
         const hasEffortPatch = Boolean(patch.payload && 'reasoningEffort' in patch.payload);
         const normalizedEffort = hasEffortPatch ? validateReasoningEffort(patch.payload?.reasoningEffort) : undefined;
-        if (patch.payload && 'timezone' in patch.payload) validateCronTimezone(patch.payload.timezone);
 
-        // Update allowed fields
-        if ((patch.scheduleType ?? job.scheduleType) === 'every') validateNativeInterval(parseInterval(patch.schedule ?? job.schedule));
+        // A broken old schedule must not prevent renaming or disabling the job.
+        if (patch.schedule !== undefined || patch.scheduleType !== undefined || patch.payload?.timezone !== undefined || patch.enabled) {
+            const { scheduleType = job.scheduleType, schedule = scheduleString(scheduleType, job.schedule) } = patch;
+            validateSchedule(scheduleType, schedule, scheduleType === 'cron' ? payload.timezone : patch.payload?.timezone);
+        }
         if (patch.name !== undefined) job.name = patch.name;
         if (patch.schedule !== undefined) job.schedule = patch.schedule;
         if (patch.scheduleType !== undefined) job.scheduleType = patch.scheduleType;
@@ -2086,7 +2109,7 @@ export class CronService {
         if (patch.enabled !== undefined) job.enabled = patch.enabled;
         if (patch.payload !== undefined) {
             // Deep merge payload; timeoutSeconds: null and reasoningEffort: null/"" clear back to automatic.
-            job.payload = { ...job.payload, ...patch.payload };
+            job.payload = payload;
             if (job.payload.timeoutSeconds === null) delete job.payload.timeoutSeconds;
             if (hasEffortPatch) {
                 if (normalizedEffort) job.payload.reasoningEffort = normalizedEffort;
@@ -2111,6 +2134,10 @@ export class CronService {
         const job = this.jobs.find(j => j.id === id);
         if (!job) return null;
 
+        if (enabled) {
+            const { scheduleType, schedule, payload } = job;
+            validateSchedule(scheduleType, scheduleString(scheduleType, schedule), scheduleType === 'cron' ? payload?.timezone : undefined);
+        }
         job.enabled = enabled;
         job.updatedAt = new Date().toISOString();
         this.saveJobsSync();

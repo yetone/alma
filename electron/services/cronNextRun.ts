@@ -9,10 +9,14 @@ interface NextRunJob {
     payload?: { timezone?: unknown };
 }
 
-function scheduleString(job: NextRunJob): string {
-    if (typeof job.schedule === 'string') return job.schedule;
-    const s = job.schedule as Record<string, unknown> | null;
-    const v = s?.[job.scheduleType] ?? s?.every ?? s?.cron ?? s?.at;
+export function scheduleString(type: string, schedule: unknown): string {
+    if (typeof schedule === 'string') return schedule;
+    // Older jobs could store a single cron pattern in an array.
+    if (type === 'cron' && Array.isArray(schedule)) {
+        return schedule.length === 1 && typeof schedule[0] === 'string' ? schedule[0] : '';
+    }
+    const s = schedule as Record<string, unknown> | null;
+    const v = type === 'at' ? (s?.at ?? s?.every ?? s?.cron) : s?.[type];
     return typeof v === 'string' ? v : '';
 }
 
@@ -27,7 +31,7 @@ export function cronNextRunAt(
     readPhase: (id: string) => LiveIntervalPhase | null = readLiveIntervalPhase
 ): string | null {
     if (!job.enabled) return null;
-    const schedule = scheduleString(job);
+    const schedule = scheduleString(job.scheduleType, job.schedule);
     try {
         switch (job.scheduleType) {
             case 'at': {

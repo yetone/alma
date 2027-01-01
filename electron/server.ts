@@ -10795,9 +10795,13 @@ Write it in the same language as the user's message (or the agent's reply if the
             if (!this.cronService) return res.status(503).json({ error: 'Cron service not started' });
             const enabled = req.body?.enabled;
             if (typeof enabled !== 'boolean') return res.status(400).json({ error: 'enabled (boolean) is required' });
-            const job = this.cronService.toggleJob(req.params.id, enabled);
-            if (!job) return res.status(404).json({ error: 'Job not found' });
-            res.json(job);
+            try {
+                const job = this.cronService.toggleJob(req.params.id, enabled);
+                if (!job) return res.status(404).json({ error: 'Job not found' });
+                res.json(job);
+            } catch (err: unknown) {
+                res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+            }
         });
         this.app.post('/api/cron/jobs/:id/run', async (req, res) => {
             if (!this.cronService) return res.status(503).json({ error: 'Cron service not started' });

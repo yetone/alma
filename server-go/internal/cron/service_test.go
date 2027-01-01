@@ -573,6 +573,7 @@ func TestRejectsInvalidChangesBeforePersisting(t *testing.T) {
 	id := job.Val("id")
 	for _, patch := range []string{
 		`{"schedule":"0s","name":"must not overwrite"}`,
+		`{"schedule":null}`,
 		`{"name":"must not persist","payload":{"deliveryPlatform":"unknown-channel"}}`,
 		`{"name":"nope","payload":{"timeoutSeconds":100000}}`,
 	} {
@@ -589,6 +590,114 @@ func TestRejectsInvalidChangesBeforePersisting(t *testing.T) {
 	if !timer {
 		t.Errorf("working timer destroyed")
 	}
+}
+
+func TestRejectsInvalidCronBeforePersisting(t *testing.T) {
+	h := newHarness(t)
+	for _, pattern := range []string{"61 9 * * *", "0 9 31 2 *"} {
+		if _, err := h.add(`{"name":"invalid","scheduleType":"cron","enabled":false,"schedule":"` + pattern + `"}`); err == nil {
+			t.Errorf("invalid cron pattern %q accepted", pattern)
+		}
+	}
+	job := h.mustAdd(`{"name":"daily","scheduleType":"cron","schedule":{"cron":"0 9 * * *"},"payload":{"timezone":"UTC"}}`)
+	id := job.Val("id")
+	var timer stopper
+	h.do(func(*task) { timer = h.s.activeJobs[mapKey(id)] })
+	for _, patch := range []string{
+		`{"schedule":"61 9 * * *","name":"must not persist"}`,
+		`{"schedule":"0 9 31 2 *"}`,
+		`{"schedule":["@daily"]}`,
+		`{"schedule":null}`,
+		`{"scheduleType":null}`,
+		`{"payload":{"timezone":"Mars/Olympus_Mons"}}`,
+		`{"payload":{"timezone":["UTC"]}}`,
+		`{"payload":{"timezone":0}}`,
+	} {
+		if _, err := h.update(id, patch); err == nil {
+			t.Errorf("update %s accepted", patch)
+		}
+	}
+	h.do(func(*task) {
+		if jobs := h.s.listJobs(); len(jobs) != 1 || jsonx.MarshalString(jobs[0]) != jsonx.MarshalString(job) {
+			t.Errorf("saved jobs changed: %s", jsonx.MarshalString(jobs))
+		}
+		if timer == nil || h.s.activeJobs[mapKey(id)] != timer {
+			t.Error("working timer lost")
+		}
+	})
+}
+
+func TestDisabledCronCanBeEditedButMustBeRepairedBeforeEnabling(t *testing.T) {
+	dir := t.TempDir()
+	jobs := `[{"id":"old","enabled":false,"scheduleType":"cron","schedule":"61 9 * * *","payload":{"timezone":"UTC"}}]`
+	if err := os.WriteFile(filepath.Join(dir, "jobs.json"), []byte(jobs), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarnessIn(t, dir)
+	if _, err := h.update("old", `{"name":"renamed","payload":{"deliverTo":""}}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.update("old", `{"enabled":true}`); err == nil {
+		t.Error("enabled a broken schedule")
+	}
+	h.do(func(task *task) {
+		if _, err := h.s.toggleJob(task, "old", true); err == nil {
+			t.Error("toggle enabled a broken schedule")
+		}
+		job := h.s.listJobs()[0]
+		if get(job, "enabled") != false || get(job, "name") != "renamed" || get(get(job, "payload"), "deliverTo") != "" {
+			t.Errorf("unexpected saved job: %s", jsonx.MarshalString(job))
+		}
+	})
+	job, err := h.update("old", `{"schedule":"0 9 29 2 *","enabled":true}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.do(func(*task) {
+		if next := h.s.nextRunAt(job, float64(t0)); next != "2028-02-29T09:00:00.000Z" {
+			t.Errorf("next leap day = %v", next)
+		}
+	})
+}
+
+func TestRestoresLegacySchedules(t *testing.T) {
+	dir := t.TempDir()
+	jobs := `[
+		{"id":"old","enabled":true,"scheduleType":"cron","schedule":["5 16 * * *"],"payload":{"timezone":"UTC"}},
+		{"id":"once","enabled":false,"scheduleType":"at","schedule":{"at":"2030-03-01T00:00:00Z"},"payload":{}},
+		{"id":"badzone","enabled":true,"scheduleType":"cron","schedule":"@daily","payload":{"timezone":42}},
+		{"id":"poll","enabled":false,"scheduleType":"every","schedule":{"every":"5m"},"payload":{}}
+	]`
+	if err := os.WriteFile(filepath.Join(dir, "jobs.json"), []byte(jobs), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarnessIn(t, dir)
+	if _, err := h.update("once", `{"scheduleType":"cron","enabled":true}`); err == nil {
+		t.Error("accepted a one-shot object as a cron pattern")
+	}
+	h.do(func(task *task) {
+		if h.s.activeJobs[mapKey("badzone")] != nil {
+			t.Error("started a job with an invalid time zone in local time")
+		}
+		if _, err := h.s.toggleJob(task, "badzone", true); err == nil {
+			t.Error("enabled a job with an invalid time zone")
+		}
+		if _, err := h.s.toggleJob(task, "poll", true); err != nil {
+			t.Errorf("legacy interval could not be enabled: %v", err)
+		}
+		if h.s.activeJobs[mapKey("old")] == nil {
+			t.Error("legacy timer not restored")
+		}
+	})
+	job, err := h.update("old", `{"name":"renamed"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.do(func(*task) {
+		if next := h.s.nextRunAt(job, float64(t0)); next != "2026-09-12T16:05:00.000Z" || h.s.activeJobs[mapKey("old")] == nil {
+			t.Errorf("timer after rename = %v", next)
+		}
+	})
 }
 
 // ── one-shots ──
