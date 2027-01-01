@@ -3,12 +3,12 @@ package app
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/egoist/mygo/ui"
 	"math"
 	"sort"
 	"sync"
 	"time"
 	"unsafe"
-	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
@@ -93,23 +93,23 @@ type sbState struct {
 	proj         sbProjState
 
 	// GTD mode.
-	gtdOpen     map[string]bool // gtdSidebarSections: true = open
-	gtdMore     map[string]bool
-	gtdKey      sbProjKey
-	gtdItems    []sbGtdItem
-	gtdLead     int     // leading scrollable top-section rows before gtdItems
-	gtdLeadH    float32 // measured height of the leading top-section row
-	gtdList     ui.ListState
-	gtdRev      int
-	gtdDragAll       bool                 // a conversation drags: every status shows, empty ones too, to drop it on
-	gtdLinger        int                  // frames the empty statuses stay past a drag
-	gtdInProgressLive bool                // in_progress has live running/active-lead threads (auto-opens unless explicitly closed)
-	gtdLabels        []api.UISThreadLabel // the labels the items were built from
-	gtdFlat     []int                // the shown rows' threads, for Shift ranges
-	gtdMenu     *sbGtdMenuState
-	gtdMenuLast sbGtdMenuState
-	gtdMenuPres presence
-	settingsVer int
+	gtdOpen           map[string]bool // gtdSidebarSections: true = open
+	gtdMore           map[string]bool
+	gtdKey            sbProjKey
+	gtdItems          []sbGtdItem
+	gtdLead           int     // leading scrollable top-section rows before gtdItems
+	gtdLeadH          float32 // measured height of the leading top-section row
+	gtdList           ui.ListState
+	gtdRev            int
+	gtdDragAll        bool                 // a conversation drags: every status shows, empty ones too, to drop it on
+	gtdLinger         int                  // frames the empty statuses stay past a drag
+	gtdInProgressLive bool                 // in_progress has live running/active-lead threads (auto-opens unless explicitly closed)
+	gtdLabels         []api.UISThreadLabel // the labels the items were built from
+	gtdFlat           []int                // the shown rows' threads, for Shift ranges
+	gtdMenu           *sbGtdMenuState
+	gtdMenuLast       sbGtdMenuState
+	gtdMenuPres       presence
+	settingsVer       int
 
 	// Smart classification mode (sidebar_smart.go).
 	smart sbSmartState
@@ -146,14 +146,14 @@ type sbState struct {
 	simpleLead      int // leading scrollable top-section rows before simpleItems/rows
 	// The arrays threadListView builds its rows in, kept from frame to
 	// frame (sidebar.go): written over in place by the next build.
-	flatBuf  []lgFlatRow
-	itemsBuf []sbSimpleItem
-	groupMenu       *sbGroupMenuState
-	groupMenuShown  sbGroupMenuState
-	groupMenuPres   presence
-	groupDlg        *sbGroupDialogState
-	groupDlgShown   sbGroupDialogState
-	groupDlgPres    presence
+	flatBuf        []lgFlatRow
+	itemsBuf       []sbSimpleItem
+	groupMenu      *sbGroupMenuState
+	groupMenuShown sbGroupMenuState
+	groupMenuPres  presence
+	groupDlg       *sbGroupDialogState
+	groupDlgShown  sbGroupDialogState
+	groupDlgPres   presence
 
 	fv          sbFrameVals
 	teamHosting bool // GET /api/team/status: mode host and running
@@ -179,6 +179,7 @@ type sbVisKey struct {
 	ptr      unsafe.Pointer
 	n        int
 	ver      int
+	ws       int    // the workspaces loaded: sbPersCardRows reads them
 	g        int    // the ghosts' version
 	arc      bool   // ux38: archived threads left out
 	sc       string // ux39: the projects the list keeps to
@@ -289,6 +290,7 @@ func (a *App) sbTouch() { a.sb.ver++ }
 func (a *App) sbVisKeyNow() sbVisKey {
 	k := sbVisKey{
 		n: len(a.threads), ver: a.sb.ver, g: a.sb.mo.gver,
+		ws:  len(a.sb.workspaces),
 		arc: a.ux38Hides(), sc: a.ux39ScopeKey(), po: a.persCardOff(),
 		botsN: len(a.bots.bots), roomsN: len(a.bots.rooms),
 	}
@@ -337,8 +339,17 @@ func (a *App) sbVisible() []int {
 			continue
 		}
 		if t.ID == a.sb.pers.id && t.ID != "" && !k.po {
-			a.sb.pers.ti = i // the card on top shows it (sidebar_personal.go)
-			continue
+			// Her card shows this chat in every layout, so ti is set
+			// wherever the chat sits. Only while the card can stand in
+			// for the row — the chat in the default workspace, with no
+			// project of its own — does the row go; filed under a real
+			// project, its worktree included, the chat is a row like any
+			// other, or the project's group reads empty while its only
+			// chat hides behind the card.
+			a.sb.pers.ti = i // the card shows it (sidebar_personal.go)
+			if a.sbPersCardRows(t) {
+				continue
+			}
 		}
 		if a.sbBotCardThread(t.ID) {
 			continue // listed under Bots / Rooms above the chat list
@@ -354,6 +365,21 @@ func (a *App) sbVisible() []int {
 		a.sb.visKey.g = a.sb.mo.gver
 	}
 	return out
+}
+
+// sbPersCardRows reports whether the sidebar card may stand in for t: only
+// a chat with no project, or the default workspace's. A chat under a real
+// project (a worktree's root included) stays a row: the project's group
+// must not read empty while its only chat hides behind the card.
+func (a *App) sbPersCardRows(t *api.Thread) bool {
+	if t.WorkspaceID == nil || *t.WorkspaceID == "" {
+		return true
+	}
+	ws := a.sbWorkspace(a.ux39Root(*t.WorkspaceID))
+	if ws == nil {
+		return true
+	}
+	return ws.IsDefault
 }
 
 // sbFrame runs once a frame before the sidebar builds: the settings it
@@ -553,7 +579,7 @@ func (a *App) sbFetchThreads() {
 			a.ux34Adopt(live, asked)
 			a.threads = live
 			a.threadsReady = true
-			a.ux25SettleLoaded() // ux25_autosettle.go
+			a.ux25SettleLoaded()  // ux25_autosettle.go
 			a.rsApplyReadAt(live) // rs_readsync.go
 		})
 	}()
