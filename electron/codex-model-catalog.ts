@@ -11,10 +11,69 @@ import { acpAlmaEffortLevels, acpEffortCapabilities, sameAcpEffortLevels } from 
  * model, so a model the user has not run yet had no recorded Fast and /fast
  * refused it (Discord: Sloan). The catalog lists every model's speed tiers up front.
  */
+const WSL_UNC_RE = /^([\\/]{2}(?:wsl\.localhost|wsl\$)[\\/][^\\/]+)(?:[\\/](.*))?$/i;
+
+function stripWinLongUnc(p: string): string {
+    return /^\\\\\?\\unc\\/i.test(p) ? `\\\\${p.slice(8)}` : p;
+}
+
+function splitWslUnc(p: string): { share: string; posix: string } | null {
+    const m = WSL_UNC_RE.exec(stripWinLongUnc(p));
+    if (!m) return null;
+    const parts = (m[2] ?? '').split(/[\\/]+/).filter(Boolean);
+    return { share: m[1], posix: `/${parts.join('/')}` };
+}
+
+function joinWslPosix(share: string, posixPath: string): string {
+    const normalized = path.posix.normalize(posixPath);
+    const trimmed = normalized.length > 1 ? normalized.replace(/\/+$/, '') : normalized;
+    const abs = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+    return share.includes('\\') ? `${share}${abs.replace(/\//g, '\\')}` : `${share}${abs}`;
+}
+
+function isLinuxAbs(p: string): boolean {
+    return p.startsWith('/') && !p.startsWith('//') && !p.startsWith('/\\');
+}
+
+function isWindowsOrUncAbs(p: string): boolean {
+    return /^(?:[\\/]{2}|[A-Za-z]:[\\/])/.test(p);
+}
+
+function joinCodexPath(base: string, ...elems: string[]): string {
+    const wsl = splitWslUnc(base);
+    if (wsl) {
+        const joined = path.posix.join(wsl.posix, ...elems.map(e => e.replace(/\\/g, '/')));
+        return joinWslPosix(wsl.share, joined);
+    }
+    return path.join(base, ...elems);
+}
+
+function dirCodexPath(filePath: string): string {
+    const wsl = splitWslUnc(filePath);
+    if (wsl) return joinWslPosix(wsl.share, path.posix.dirname(wsl.posix));
+    return path.dirname(filePath);
+}
+
 function expandCodexHome(raw: string, home: string): string {
     if (raw === '~') return home;
-    if (raw.startsWith('~/') || raw.startsWith('~\\')) return path.join(home, raw.slice(2));
+    if (raw.startsWith('~/') || raw.startsWith('~\\')) return joinCodexPath(home, raw.slice(2));
     return raw;
+}
+
+function resolveCodexCatalogPath(raw: string, baseDir: string, codexHome: string, home: string): string {
+    const trimmed = raw.trim();
+    if (!trimmed) return '';
+    if (isWindowsOrUncAbs(trimmed)) return trimmed;
+    const wsl = splitWslUnc(baseDir) ?? splitWslUnc(codexHome) ?? splitWslUnc(home);
+    if (wsl) {
+        if (isLinuxAbs(trimmed)) return joinWslPosix(wsl.share, trimmed);
+        if (trimmed === '~' || trimmed.startsWith('~/') || trimmed.startsWith('~\\')) {
+            return expandCodexHome(trimmed, home);
+        }
+        return joinCodexPath(baseDir || codexHome, trimmed);
+    }
+    const expanded = expandCodexHome(trimmed, home);
+    return path.isAbsolute(expanded) ? expanded : path.resolve(baseDir, expanded);
 }
 
 function parseTomlKeyStrings(text: string): Map<string, Map<string, string>> {
@@ -51,7 +110,11 @@ function parseTomlKeyStrings(text: string): Map<string, Map<string, string>> {
 
 function codexHomeDir(env: NodeJS.ProcessEnv | { CODEX_HOME?: string }, home: string): string {
     const raw = env.CODEX_HOME?.trim();
-    return raw ? expandCodexHome(raw, home) : path.join(home, '.codex');
+    if (!raw) return joinCodexPath(home, '.codex');
+    const expanded = expandCodexHome(raw, home);
+    const wsl = splitWslUnc(home);
+    if (wsl && isLinuxAbs(expanded)) return joinWslPosix(wsl.share, expanded);
+    return expanded;
 }
 
 /**
@@ -65,9 +128,9 @@ export function codexCatalogCandidates(
     cwd?: string | null
 ): string[] {
     const cHome = codexHomeDir(env, home);
-    const fallback = path.join(cHome, 'models_cache.json');
-    const files = [path.join(cHome, 'config.toml')];
-    if (cwd) files.push(path.join(cwd, '.codex', 'config.toml'));
+    const fallback = joinCodexPath(cHome, 'models_cache.json');
+    const files = [joinCodexPath(cHome, 'config.toml')];
+    if (cwd) files.push(joinCodexPath(cwd, '.codex', 'config.toml'));
     const merged = new Map<string, Map<string, { value: string; baseDir: string }>>();
     for (const f of files) {
         let text: string;
@@ -76,7 +139,7 @@ export function codexCatalogCandidates(
         } catch {
             continue;
         }
-        const baseDir = path.dirname(f);
+        const baseDir = dirCodexPath(f);
         for (const [table, kv] of parseTomlKeyStrings(text)) {
             const into = merged.get(table) ?? new Map<string, { value: string; baseDir: string }>();
             for (const [k, v] of kv) into.set(k, { value: v, baseDir });
@@ -89,9 +152,8 @@ export function codexCatalogCandidates(
     const entry = prof?.get('model_catalog_json') ?? top?.get('model_catalog_json');
     const raw = entry?.value.trim();
     if (raw) {
-        const expanded = expandCodexHome(raw, home);
-        const custom = path.isAbsolute(expanded) ? expanded : path.resolve(entry!.baseDir, expanded);
-        if (custom !== fallback) return [custom, fallback];
+        const custom = resolveCodexCatalogPath(raw, entry!.baseDir, cHome, home);
+        if (custom && custom !== fallback) return [custom, fallback];
     }
     return [fallback];
 }

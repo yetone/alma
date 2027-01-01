@@ -1,8 +1,16 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { codexCatalogPath, codexFastModelIds, isCodexAcpCommand, readCodexCatalog, withCodexCatalog, withCodexCatalogFast } from './codex-model-catalog';
+import { describe, expect, it, vi } from 'vitest';
+import {
+    codexCatalogCandidates,
+    codexCatalogPath,
+    codexFastModelIds,
+    isCodexAcpCommand,
+    readCodexCatalog,
+    withCodexCatalog,
+    withCodexCatalogFast,
+} from './codex-model-catalog';
 
 function catalog(models: unknown): string {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-cat-'));
@@ -56,6 +64,62 @@ describe('codex model catalog', () => {
         fs.writeFileSync(cacheFile, JSON.stringify({ models: [{ slug: 'fallback-model' }] }));
         fs.writeFileSync(path.join(codexDir, 'config.toml'), `model_catalog_json = "/no/such/catalog.json"\n`);
         expect(codexCatalogPath({}, fakeHome)).toBe(cacheFile);
+    });
+
+    it('resolves WSL POSIX, relative, tilde, and UNC model_catalog_json paths against the WSL share', () => {
+        const cases: Array<{
+            home: string;
+            toml: string;
+            want: string[];
+        }> = [
+            {
+                home: '\\\\wsl.localhost\\Ubuntu\\home\\user',
+                toml: 'model_provider = "magpie"\nmodel_catalog_json = "/home/user/.codex/magpie-models.json"\n',
+                want: ['\\\\wsl.localhost\\Ubuntu\\home\\user\\.codex\\magpie-models.json', '\\\\wsl.localhost\\Ubuntu\\home\\user\\.codex\\models_cache.json'],
+            },
+            {
+                home: '\\\\wsl$\\Ubuntu\\home\\user',
+                toml: 'model_catalog_json = "/home/user/.codex/magpie-models.json"\n',
+                want: ['\\\\wsl$\\Ubuntu\\home\\user\\.codex\\magpie-models.json', '\\\\wsl$\\Ubuntu\\home\\user\\.codex\\models_cache.json'],
+            },
+            {
+                home: '//wsl.localhost/Ubuntu/home/user',
+                toml: 'model_catalog_json = "/opt/magpie/models.json"\n',
+                want: ['//wsl.localhost/Ubuntu/opt/magpie/models.json', '//wsl.localhost/Ubuntu/home/user/.codex/models_cache.json'],
+            },
+            {
+                home: '\\\\wsl.localhost\\Ubuntu\\home\\user',
+                toml: 'model_catalog_json = "magpie-models.json"\n',
+                want: ['\\\\wsl.localhost\\Ubuntu\\home\\user\\.codex\\magpie-models.json', '\\\\wsl.localhost\\Ubuntu\\home\\user\\.codex\\models_cache.json'],
+            },
+            {
+                home: '\\\\wsl.localhost\\Ubuntu\\home\\user',
+                toml: 'model_catalog_json = "~/.codex/magpie-models.json"\n',
+                want: ['\\\\wsl.localhost\\Ubuntu\\home\\user\\.codex\\magpie-models.json', '\\\\wsl.localhost\\Ubuntu\\home\\user\\.codex\\models_cache.json'],
+            },
+            {
+                home: '\\\\wsl.localhost\\Ubuntu\\home\\user',
+                toml: "model_catalog_json = '\\\\wsl.localhost\\Ubuntu\\opt\\models.json'\n",
+                want: ['\\\\wsl.localhost\\Ubuntu\\opt\\models.json', '\\\\wsl.localhost\\Ubuntu\\home\\user\\.codex\\models_cache.json'],
+            },
+            {
+                home: '\\\\wsl.localhost\\Ubuntu\\home\\user',
+                toml: "model_catalog_json = 'C:\\Users\\me\\models.json'\n",
+                want: ['C:\\Users\\me\\models.json', '\\\\wsl.localhost\\Ubuntu\\home\\user\\.codex\\models_cache.json'],
+            },
+        ];
+
+        for (const tc of cases) {
+            const spy = vi.spyOn(fs, 'readFileSync').mockImplementation((p: fs.PathOrFileDescriptor) => {
+                if (String(p).endsWith('config.toml')) return tc.toml;
+                throw new Error('ENOENT');
+            });
+            try {
+                expect(codexCatalogCandidates({}, tc.home)).toEqual(tc.want);
+            } finally {
+                spy.mockRestore();
+            }
+        }
     });
 
     it('knows a Codex adapter', () => {
