@@ -3591,6 +3591,7 @@
                 "kimiCodingPlan": "Các mô hình Kimi trong gói lập trình của bạn",
                 "opencodeGo": "Các mô hình trong gói OpenCode Go của bạn",
                 "openrouter": "Hàng trăm mô hình với một khóa API",
+                "trustedrouter": "Hàng trăm mô hình với một khóa API",
                 "azure": "Các mô hình OpenAI trên Microsoft Azure",
                 "copilot": "Các mô hình trong gói GitHub Copilot của bạn",
                 "claudeSubscription": "Các mô hình Claude trong gói Pro hoặc Max của bạn",

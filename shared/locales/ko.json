@@ -3604,6 +3604,7 @@
                 "kimiCodingPlan": "Kimi 코딩 플랜의 모델",
                 "opencodeGo": "OpenCode Go 구독의 모델",
                 "openrouter": "API 키 하나로 수백 개의 모델",
+                "trustedrouter": "API 키 하나로 수백 개의 모델",
                 "azure": "Microsoft Azure의 OpenAI 모델",
                 "copilot": "GitHub Copilot 구독의 모델",
                 "claudeSubscription": "Claude Pro / Max 구독의 모델",

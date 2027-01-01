@@ -12,6 +12,7 @@ Alma 支持多种 AI 服务商，让你可以灵活选择模型和管理成本�
 | [DeepSeek](/zh/providers/deepseek) | DeepSeek Chat, DeepSeek Coder | ✅ | ✅ | ❌ |
 | [Azure OpenAI](/zh/providers/azure) | 所有 Azure 托管模型 | ✅ | ✅ | ✅ |
 | [OpenRouter](/zh/providers/openrouter) | 100+ 模型 | ✅ | ✅ | 视模型而定 |
+| [TrustedRouter](/zh/providers/trustedrouter) | 700+ 模型 | ✅ | ✅ | 视模型而定 |
 | [自定义](/zh/providers/custom) | 任何 OpenAI 兼容 API | ✅ | 视情况而定 | 视情况而定 |
 
 ## 添加服务商

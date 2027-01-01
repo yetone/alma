@@ -40,6 +40,15 @@ final class ProvidersSettingsTests: XCTestCase {
         XCTAssertEqual(m["apiFormat"]?.string, "openai-chat")
         XCTAssertEqual(m["enabled"]?.bool, true)
 
+        let router = try XCTUnwrap(ProviderKind.predefined.first { $0.id == "trustedrouter" })
+        let r = router.createBody(name: router.name, apiKey: "sk-tr-v1-x", baseURL: router.baseURL, apiFormat: "")
+        XCTAssertEqual(r["id"]?.string, "trustedrouter")
+        XCTAssertEqual(r["type"]?.string, "custom")
+        XCTAssertEqual(r["baseURL"]?.string, "https://api.trustedrouter.com/v1")
+        XCTAssertEqual(r["apiFormat"]?.string, "openai-chat")
+        XCTAssertEqual(r["customHeaders"]?.string, #"{"X-Title":"Alma"}"#)
+        XCTAssertNil(m["customHeaders"])
+
         let anthropic = try XCTUnwrap(ProviderKind.predefined.first { $0.id == "anthropic" })
         let a = anthropic.createBody(name: "Anthropic", apiKey: " sk-ant \n", baseURL: "", apiFormat: "")
         XCTAssertEqual(a["apiKey"]?.string, "sk-ant")

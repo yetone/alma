@@ -13,6 +13,8 @@ func TestProvMagpieIcon(t *testing.T) {
 	for _, c := range []struct{ id, icon, base, want string }{
 		{"magpie", "", "", "magpie"},
 		{"magpie", "OpenAI", "", "OpenAI"},
+		{"trustedrouter", "", "", "trustedrouter"},
+		{"trustedrouter", "OpenAI", "", "OpenAI"},
 		{"cust-1", "", "", ""},
 		// An "openai" provider added by hand for Magpie drew OpenAI's knot.
 		{"muq", "", "http://127.0.0.1:3425/v1", "magpie"},

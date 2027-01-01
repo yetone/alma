@@ -12,6 +12,7 @@ Alma supports multiple AI providers, giving you flexibility in choosing models a
 | [DeepSeek](/providers/deepseek) | DeepSeek Chat, DeepSeek Coder | ✅ | ✅ | ❌ |
 | [Azure OpenAI](/providers/azure) | All Azure-hosted models | ✅ | ✅ | ✅ |
 | [OpenRouter](/providers/openrouter) | 100+ models | ✅ | ✅ | Varies |
+| [TrustedRouter](/providers/trustedrouter) | 700+ models | ✅ | ✅ | Varies |
 | [Custom](/providers/custom) | Any OpenAI-compatible API | ✅ | Varies | Varies |
 
 ## Adding a Provider

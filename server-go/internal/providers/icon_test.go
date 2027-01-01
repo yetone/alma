@@ -22,6 +22,8 @@ func TestIconOf(t *testing.T) {
 		{row("id", "magpie", "icon", nil), "magpie"},
 		{row("id", "muq", "type", "openai", "icon", nil, "baseURL", "http://127.0.0.1:3425/v1"), "magpie"},
 		{row("id", "muq", "baseURL", "http://localhost:3425"), "magpie"},
+		{row("id", "trustedrouter", "type", "custom", "icon", nil, "baseURL", "https://api.trustedrouter.com/v1"), "trustedrouter"},
+		{row("id", "trustedrouter", "icon", "deepseek"), "deepseek"},
 		{row("id", "o", "baseURL", "https://api.openai.com/v1"), nil},
 		{row("id", "o", "baseURL", "http://127.0.0.1:34250/v1"), nil},
 		{row("id", "o", "baseURL", "http://10.0.0.2:3425/v1"), nil},

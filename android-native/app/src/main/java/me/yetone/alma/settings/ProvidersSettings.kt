@@ -127,6 +127,7 @@ internal data class ProviderKind(
         val url = baseURL.trim()
         if (url.isNotEmpty()) body["baseURL"] = url
         if (type == "custom") body["apiFormat"] = apiFormat.ifEmpty { "openai-chat" }
+        if (id == "trustedrouter") body["customHeaders"] = """{"X-Title":"Alma"}"""
         return JsonValue.wrap(body)
     }
 
@@ -140,6 +141,7 @@ internal data class ProviderKind(
             ProviderKind("gemini", "Google Gemini", "google", ""),
             ProviderKind("deepseek", "DeepSeek", "deepseek", "https://api.deepseek.com"),
             ProviderKind("openrouter", "OpenRouter", "openrouter", "https://openrouter.ai/api/v1"),
+            ProviderKind("trustedrouter", "TrustedRouter", "custom", "https://api.trustedrouter.com/v1"),
             ProviderKind("moonshot", "Moonshot", "moonshot", "https://api.moonshot.cn/v1"),
             ProviderKind("aihubmix", "AiHubMix", "aihubmix", "https://api.inferera.com/v1"),
             ProviderKind("zai-coding-plan", "Z.AI Coding Plan", "zai-coding-plan", "https://api.z.ai/api/coding/paas/v4"),
@@ -160,7 +162,7 @@ internal data class ProviderKind(
         /** Whether the Add page has all it needs for `kind`. */
         fun canAdd(kind: ProviderKind, name: String, key: String, baseURL: String): Boolean {
             val n = (if (kind.isCustomKind) name else kind.name).trim()
-            val needsKey = !kind.noKey && kind.type != "custom"
+            val needsKey = !kind.noKey && !kind.isCustomKind
             return n.isNotEmpty() && (!kind.needsBaseURL || baseURL.isNotBlank()) && (!needsKey || key.isNotBlank())
         }
     }

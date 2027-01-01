@@ -3604,6 +3604,7 @@
                 "kimiCodingPlan": "Kimi 编程套餐里的模型",
                 "opencodeGo": "OpenCode Go 订阅里的模型",
                 "openrouter": "一个 API Key 用几百个模型",
+                "trustedrouter": "一个 API Key 用几百个模型",
                 "azure": "Microsoft Azure 上的 OpenAI 模型",
                 "copilot": "GitHub Copilot 订阅里的模型",
                 "claudeSubscription": "Claude Pro / Max 订阅里的模型",

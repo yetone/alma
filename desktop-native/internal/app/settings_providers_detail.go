@@ -234,6 +234,13 @@ func provPredefBody(d *provDef, apiKey string) map[string]any {
 		body["apiFormat"] = "openai-chat"
 		body["icon"] = provMagpieIconID
 	}
+	if d.id == "trustedrouter" {
+		body["apiFormat"] = "openai-chat"
+		body["icon"] = provTrustedRouterIconID
+	}
+	if d.headers != "" {
+		body["customHeaders"] = d.headers
+	}
 	if d.baseURL != "" {
 		body["baseURL"] = d.baseURL
 	}

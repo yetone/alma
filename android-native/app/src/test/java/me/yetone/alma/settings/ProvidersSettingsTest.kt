@@ -73,6 +73,15 @@ class ProvidersSettingsTest {
         assertNull(custom["id"])
         assertEquals("Mine", custom["name"]?.string)
         assertEquals("openai-chat", custom["apiFormat"]?.string)
+        assertNull(custom["customHeaders"])
+
+        val router = ProviderKind.predefined.first { it.id == "trustedrouter" }
+        val r = router.createBody(router.name, "sk-tr-v1-x", router.baseURL, "")
+        assertEquals("trustedrouter", r["id"]?.string)
+        assertEquals("custom", r["type"]?.string)
+        assertEquals("https://api.trustedrouter.com/v1", r["baseURL"]?.string)
+        assertEquals("openai-chat", r["apiFormat"]?.string)
+        assertEquals("""{"X-Title":"Alma"}""", r["customHeaders"]?.string)
 
         assertEquals("magpie-alma", ProviderKind.predefined.first { it.id == "magpie" }.createBody("Magpie", "", "", "")["apiKey"]?.string)
         assertEquals("ollama", ProviderKind.predefined.first { it.id == "ollama" }.createBody("Ollama", "", "", "")["apiKey"]?.string)
@@ -85,6 +94,9 @@ class ProvidersSettingsTest {
         val azure = ProviderKind.predefined.first { it.id == "azure" }
         assertFalse(ProviderKind.canAdd(azure, "", "k", " "))
         assertTrue(ProviderKind.canAdd(azure, "", "k", "https://x"))
+        val router = ProviderKind.predefined.first { it.id == "trustedrouter" }
+        assertFalse(ProviderKind.canAdd(router, "", "", router.baseURL))
+        assertTrue(ProviderKind.canAdd(router, "", "k", router.baseURL))
         val ollama = ProviderKind.predefined.first { it.id == "ollama" }
         assertTrue(ProviderKind.canAdd(ollama, "", "", ollama.baseURL))
         assertFalse(ProviderKind.canAdd(ProviderKind.custom, " ", "", "http://h"))

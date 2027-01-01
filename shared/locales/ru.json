@@ -3600,6 +3600,7 @@
                 "kimiCodingPlan": "Модели Kimi из вашего тарифа для кода",
                 "opencodeGo": "Модели из вашей подписки OpenCode Go",
                 "openrouter": "Сотни моделей с одним ключом API",
+                "trustedrouter": "Сотни моделей с одним ключом API",
                 "azure": "Модели OpenAI в Microsoft Azure",
                 "copilot": "Модели из вашей подписки GitHub Copilot",
                 "claudeSubscription": "Модели Claude из вашей подписки Pro или Max",

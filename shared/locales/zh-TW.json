@@ -3598,6 +3598,7 @@
                 "kimiCodingPlan": "Kimi 程式設計方案裡的模型",
                 "opencodeGo": "OpenCode Go 訂閱裡的模型",
                 "openrouter": "一把 API Key 用數百個模型",
+                "trustedrouter": "一把 API Key 用數百個模型",
                 "azure": "Microsoft Azure 上的 OpenAI 模型",
                 "copilot": "GitHub Copilot 訂閱裡的模型",
                 "claudeSubscription": "Claude Pro / Max 訂閱裡的模型",

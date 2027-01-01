@@ -211,6 +211,7 @@ export default defineConfig({
                 { text: 'DeepSeek', link: '/providers/deepseek' },
                 { text: 'Azure OpenAI', link: '/providers/azure' },
                 { text: 'OpenRouter', link: '/providers/openrouter' },
+                { text: 'TrustedRouter', link: '/providers/trustedrouter' },
                 { text: 'Custom Providers', link: '/providers/custom' },
               ]
             }
@@ -351,6 +352,7 @@ export default defineConfig({
                 { text: 'DeepSeek', link: '/zh/providers/deepseek' },
                 { text: 'Azure OpenAI', link: '/zh/providers/azure' },
                 { text: 'OpenRouter', link: '/zh/providers/openrouter' },
+                { text: 'TrustedRouter', link: '/zh/providers/trustedrouter' },
                 { text: '自定义服务商', link: '/zh/providers/custom' },
               ]
             }

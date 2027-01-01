@@ -694,9 +694,9 @@ const cmpToolbarLabelMin = 36 * 13
 
 // cmpChipLogoColor is a model chip's provider logo colour: a custom
 // provider's (its brand's icon, or blocks, with the "*") dimmed as
-// ProviderLogo's fallback is, Magpie's and the built-in ones' full.
+// ProviderLogo's fallback is, a preset's and the built-in ones' full.
 func cmpChipLogoColor(p *theme.Palette, ptype, picon string) ui.Color {
-	if ptype == "custom" && picon != provMagpieIconID {
+	if ptype == "custom" && provPresetIcons[picon] == nil {
 		return p.Foreground.Alpha(0.4)
 	}
 	return p.Foreground

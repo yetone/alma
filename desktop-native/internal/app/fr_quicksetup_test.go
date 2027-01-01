@@ -9,6 +9,7 @@ func TestFrQsGuess(t *testing.T) {
 	for key, want := range map[string]string{
 		"sk-ant-api03-abc":                       "anthropic",
 		"sk-or-v1-abc":                           "openrouter",
+		"sk-tr-v1-abc":                           "trustedrouter",
 		"AIzaSyA-abc":                            "gemini",
 		"sk-proj-Abc":                            "openai",
 		"sk-0123456789abcdef0123456789abcdef":    "deepseek",

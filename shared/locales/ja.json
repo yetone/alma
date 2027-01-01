@@ -3584,6 +3584,7 @@
                 "kimiCodingPlan": "Kimi コーディングプランのモデル",
                 "opencodeGo": "OpenCode Go サブスクリプションのモデル",
                 "openrouter": "1 つの API キーで数百のモデル",
+                "trustedrouter": "1 つの API キーで数百のモデル",
                 "azure": "Microsoft Azure 上の OpenAI モデル",
                 "copilot": "GitHub Copilot サブスクリプションのモデル",
                 "claudeSubscription": "Claude Pro / Max サブスクリプションのモデル",

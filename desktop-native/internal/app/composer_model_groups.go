@@ -58,6 +58,8 @@ var cmpVendors = map[string]cmpVendorMeta{
 	"liquid":     {"Liquid", "Liquid"},
 	"ibm":        {"IBM", "IBM"},
 	"openrouter": {"OpenRouter", "OpenRouter"},
+
+	"trustedrouter": {"TrustedRouter", ""},
 }
 
 var cmpVendorAlias = map[string]string{
