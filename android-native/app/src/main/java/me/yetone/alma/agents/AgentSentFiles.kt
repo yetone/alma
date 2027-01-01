@@ -97,7 +97,7 @@ object HerdrSent {
     /** What the lines `alma send` prints in a herdr pane (bin/alma) say was
      *  sent, in order. An older CLI's bare file name says too little. */
     internal fun said(output: String): List<Sent> {
-        if (!output.contains("their Alma chat")) return emptyList()
+        if (!output.contains("their Alma chat") && !output.contains(VALIDATION)) return emptyList()
         val out = ArrayList<Sent>()
         // The line before was a send's: this one may say what it is.
         var after = false
@@ -108,11 +108,17 @@ object HerdrSent {
                 out[out.size - 1] = out[out.size - 1].copy(caption = line.substring(CAPTION.length).trim())
                 continue
             }
-            if (!line.startsWith(SENT)) continue
-            val l = line.trimEnd()
-            val widget = l.endsWith(AS_WIDGET)
-            if (!widget && !l.endsWith(AS_FILE)) continue
-            val path = l.substring(SENT.length, l.length - (if (widget) AS_WIDGET else AS_FILE).length)
+            val (path, widget) = when {
+                line.startsWith("File$VALIDATION") -> line.removePrefix("File$VALIDATION") to false
+                line.startsWith("Widget$VALIDATION") -> line.removePrefix("Widget$VALIDATION") to true
+                line.startsWith(SENT) -> {
+                    val l = line.trimEnd()
+                    val live = l.endsWith(AS_WIDGET)
+                    if (!live && !l.endsWith(AS_FILE)) continue
+                    l.substring(SENT.length, l.length - (if (live) AS_WIDGET else AS_FILE).length) to live
+                }
+                else -> continue
+            }
             if (path.startsWith("/")) out.add(Sent(clean(path), widget))
             else if (windowsPath.containsMatchIn(path)) out.add(Sent(path, widget))
             else continue
@@ -121,6 +127,7 @@ object HerdrSent {
         return out
     }
 
+    private const val VALIDATION = " validated locally. Chat display unconfirmed — "
     private const val SENT = "✅ Sent "
     private const val CAPTION = "Caption: "
     private const val AS_FILE = " to the user: it shows in their Alma chat as a file they can open."

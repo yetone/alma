@@ -92,8 +92,8 @@ func truncate(s string, n int) string {
 }
 
 // truncateResult is the TS truncateResult: truncate for what a call
-// answered, keeping the lines `alma send` printed past the cut (bin/alma's
-// "✅ Sent <path> to the user: …" and the caption's under it). The chats show
+// answered, keeping the lines `alma send` printed past the cut (the path
+// and the caption under it). The chats show
 // a sent file from its line, and one sent at the end of a long build log was
 // never shown.
 func truncateResult(s string, n int) string {
@@ -101,11 +101,16 @@ func truncateResult(s string, n int) string {
 	if out == s {
 		return s
 	}
-	from := len(out) - len("\n…")
+	cut := len(out) - len("\n…")
+	from := cut
 	if s[from] == '\n' {
 		from++
 	} else { // half a line says nothing: from its start
 		from = strings.LastIndexByte(s[:from], '\n') + 1
+		// A validation line ends with the path. A cut in it would name a second, shorter path.
+		if validatedPath(s[from:cut]) != "" {
+			out = strings.TrimSuffix(s[:from], "\n") + "\n…"
+		}
 	}
 	// A caption cut away from the line of its file: both again, past the cut.
 	if from > 0 && CaptionLine(s[from:]) != "" {
@@ -116,7 +121,7 @@ func truncateResult(s string, n int) string {
 		}
 	}
 	rest := s[from:]
-	if !strings.Contains(rest, sentMark) {
+	if !strings.Contains(rest, sentMark) && !strings.Contains(rest, validation) {
 		return out
 	}
 	lines := strings.Split(rest, "\n")
@@ -133,6 +138,7 @@ func truncateResult(s string, n int) string {
 }
 
 const (
+	validation = " validated locally. Chat display unconfirmed — "
 	sentMark   = "✅ Sent "
 	sentFile   = " to the user: it shows in their Alma chat as a file they can open."
 	sentWidget = " to the user: their Alma chat draws it as a live widget."
@@ -152,10 +158,23 @@ func CaptionLine(s string) string {
 	return strings.Trim(c, " \t\r")
 }
 
-// SentLine is the path in a line `alma send file|photo|widget …` prints in a
-// herdr pane once the file is sent, "" for any other line.
+func validatedPath(line string) string {
+	if p, ok := strings.CutPrefix(line, "File"+validation); ok {
+		return p
+	}
+	if p, ok := strings.CutPrefix(line, "Widget"+validation); ok {
+		return p
+	}
+	return ""
+}
+
+// SentLine reads both current and legacy `alma send` output in a Herdr pane.
 func SentLine(line string) string {
-	p, ok := strings.CutPrefix(strings.TrimRight(line, " \t\r"), sentMark)
+	line = strings.TrimRight(line, " \t\r")
+	if path := validatedPath(line); path != "" {
+		return path
+	}
+	p, ok := strings.CutPrefix(line, sentMark)
 	if !ok {
 		return ""
 	}

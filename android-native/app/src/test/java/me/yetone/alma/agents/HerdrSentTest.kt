@@ -86,6 +86,14 @@ class HerdrSentTest {
         val pdf = "/Users/me/out/赞助方案（12 月版）.pdf"
         val sent = listOf(HerdrSent.Sent(pdf))
         val none = emptyList<HerdrSent.Sent>()
+        val validated = "File validated locally. Chat display unconfirmed — $pdf"
+        val validatedWidget = "Widget validated locally. Chat display unconfirmed — /tmp/w.html"
+        assertEquals(sent + HerdrSent.Sent("/tmp/old.pdf"), ran("bash deliver.sh", "$validated\r\n✅ Sent /tmp/old.pdf$file"))
+        assertEquals(none, ran("bash deliver.sh", "File validated locally. Chat display unconfirmed — relative.pdf"))
+        assertEquals(listOf(HerdrSent.Sent("/tmp/w.html", true)), ran("alma send widget \"\$W\"", validatedWidget))
+        assertEquals(listOf(HerdrSent.Sent("/tmp/w.html", true, "Q3 sales")), ran("alma send widget \"\$W\"", "$validatedWidget\r\nCaption: Q3 sales\r\n"))
+        assertEquals(sent, ran("bash deliver.sh", "$validated\n\nCaption: unrelated"))
+        assertEquals(listOf(HerdrSent.Sent("/tmp/w.html")), ran("cat notes.txt", validatedWidget))
         assertEquals(sent, ran("A=\$(command -v alma || echo ~/.local/bin/alma); \"\$A\" send file \"$pdf\" \"方案\"; echo \"exit \$?\"", "✅ Sent $pdf$file\nexit 0"))
         assertEquals(sent, ran("bash deliver.sh", "made it\r\n✅ Sent $pdf$file\r\n"))
         assertEquals(sent, ran("bash deliver.sh", "✅ Sent $pdf$file", name = "exec"))

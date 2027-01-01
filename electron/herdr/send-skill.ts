@@ -36,8 +36,8 @@ alma send file "/absolute/path/to/report.pdf" "Q3 sales by region, with the two 
 - Say what the file is in the caption: one short sentence in the user's
   language, such as what is in it or what changed since the last one. It
   shows with the file in the chat, so don't write only the file's name.
-- Send each file with its own command. Afterwards, tell the user in a line
-  what you sent; there is no need to repeat the path.
+- Send each file with its own command. The CLI checks the file locally.
+  Only claim the user saw the card if they confirm it. No need to repeat the path.
 - If \`alma\` is not found, run \`~/.local/bin/alma\` instead.
 - Do not mail the file, upload it to a file host, or open it in Finder to
   deliver it: \`alma send file\` is how the user receives files here.

@@ -81,6 +81,15 @@ final class HerdrSentTests: XCTestCase {
         let widget = " to the user: their Alma chat draws it as a live widget."
         let pdf = "/Users/me/out/赞助方案（12 月版）.pdf"
         let sent = [HerdrSent.Sent(path: pdf)]
+        let validated = "File validated locally. Chat display unconfirmed — \(pdf)"
+        let validatedWidget = "Widget validated locally. Chat display unconfirmed — /tmp/w.html"
+        XCTAssertEqual(ran("bash deliver.sh", "\(validated)\r\n✅ Sent /tmp/old.pdf\(file)"), sent + [HerdrSent.Sent(path: "/tmp/old.pdf")])
+        XCTAssertEqual(ran("bash deliver.sh", "File validated locally. Chat display unconfirmed — relative.pdf"), [])
+        XCTAssertEqual(ran("alma send widget \"$W\"", validatedWidget), [HerdrSent.Sent(path: "/tmp/w.html", widget: true)])
+        XCTAssertEqual(ran("alma send widget \"$W\"", "\(validatedWidget)\r\nCaption: Q3 sales\r\n"),
+                       [HerdrSent.Sent(path: "/tmp/w.html", widget: true, caption: "Q3 sales")])
+        XCTAssertEqual(ran("bash deliver.sh", "\(validated)\n\nCaption: unrelated"), sent)
+        XCTAssertEqual(ran("cat notes.txt", validatedWidget), [HerdrSent.Sent(path: "/tmp/w.html")])
         XCTAssertEqual(ran("A=$(command -v alma || echo ~/.local/bin/alma); \"$A\" send file \"\(pdf)\" \"方案\"; echo \"exit $?\"",
                            "✅ Sent \(pdf)\(file)\nexit 0"), sent)
         XCTAssertEqual(ran("bash deliver.sh", "made it\r\n✅ Sent \(pdf)\(file)\r\n"), sent)

@@ -13643,12 +13643,11 @@ Without --squad: the squad of the project this folder is in.`;
                 console.error(`❌ Use the file's absolute path: alma send ${subcmd} "${abs}"`);
                 process.exit(1);
             }
-            // What the file is, or a widget's title, on the line right after the
-            // one that names the file, where the herdr chat reads it. The first
-            // line stays word for word: Almas from before captions look for it.
+            // Herdr reads the absolute path and the optional caption from consecutive lines.
             const caption = Array.from((actualCaption || '').replace(/\s+/g, ' ').trim()).slice(0, 2000).join('').trim();
             const captionLine = caption ? `\nCaption: ${caption}` : '';
-            if (subcmd.toLowerCase() === 'widget') {
+            const isWidget = subcmd.toLowerCase() === 'widget';
+            if (isWidget) {
                 // The herdr chat reads the file and draws it inline, as widgetRenderer.
                 if (!/\.html?$/i.test(abs)) {
                     console.error('❌ A widget is an .html file: write the page into one, then send that.');
@@ -13658,13 +13657,9 @@ Without --squad: the squad of the project this folder is in.`;
                     console.error('❌ The widget is over 2 MB. Load libraries from a CDN or reference local images instead of base64-inlining them.');
                     process.exit(1);
                 }
-                // The whole path, on a line of its own: the herdr chat reads what was
-                // sent from it (hdc_filecards.go hdcSentOutput), which holds even when
-                // the command names the file through "$F", $(…) or a heredoc.
-                console.log(`✅ Sent ${abs} to the user: their Alma chat draws it as a live widget.${captionLine}`);
-                return;
             }
-            console.log(`✅ Sent ${abs} to the user: it shows in their Alma chat as a file they can open.${captionLine}`);
+            // Exit 0 confirms local validation only. There is no display receipt.
+            console.log(`${isWidget ? 'Widget' : 'File'} validated locally. Chat display unconfirmed — ${abs}${captionLine}`);
             return;
         }
         if ((subcmd || '').toLowerCase() === 'widget') {

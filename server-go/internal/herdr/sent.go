@@ -253,7 +253,7 @@ func (s *Service) sentIn(t *herdrtranscript.Transcript) (map[string]bool, error)
 // when it runs "$A" send file …, names the file by "$F" or $(pwd), or calls a
 // script, and a later step that failed takes no send back.
 func (sc *sentScan) output(out string) {
-	if !strings.Contains(out, sentWord) {
+	if !strings.Contains(out, sentWord) && !strings.Contains(out, validatedWord) {
 		return
 	}
 	for _, line := range strings.Split(out, "\n") {
@@ -311,14 +311,16 @@ func (sc *sentScan) claudeOutput(line []byte) {
 	}
 }
 
-// sentWord is in every line `alma send` prints for a file it sent.
+// Cheap filters for legacy and current CLI output, also in JSON-escaped lines.
 const sentWord = "their Alma chat"
+const validatedWord = " validated locally. Chat display unconfirmed"
 
 var (
-	sentWordB   = []byte(sentWord)
-	sendWord    = []byte("send")
-	toolUseWord = []byte(`"tool_use"`)
-	resultWord  = []byte(`"tool_result"`)
+	sentWordB      = []byte(sentWord)
+	validatedWordB = []byte(validatedWord)
+	sendWord       = []byte("send")
+	toolUseWord    = []byte(`"tool_use"`)
+	resultWord     = []byte(`"tool_result"`)
 )
 
 // readClaude reads what was added to a Claude Code session, parsing only
@@ -339,7 +341,7 @@ func (sc *sentScan) readClaude(t *herdrtranscript.Transcript, add func(*herdrtra
 		if failed != nil {
 			return
 		}
-		if bytes.Contains(line, sentWordB) && bytes.Contains(line, resultWord) {
+		if bytes.Contains(line, resultWord) && (bytes.Contains(line, sentWordB) || bytes.Contains(line, validatedWordB)) {
 			sc.claudeOutput(line)
 		}
 		if !tells(line) {

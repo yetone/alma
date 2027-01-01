@@ -70,7 +70,8 @@ enum HerdrSent {
     /// What the lines `alma send` prints in a herdr pane (bin/alma) say was
     /// sent, in order. An older CLI's bare file name says too little.
     static func sends(output: String) -> [Sent] {
-        guard holds(output, "their Alma chat") else { return [] }
+        guard holds(output, "their Alma chat") || holds(output, " validated locally.") else { return [] }
+        let validation = " validated locally. Chat display unconfirmed — "
         let kinds = [(" to the user: it shows in their Alma chat as a file they can open.", false),
                      (" to the user: their Alma chat draws it as a live widget.", true)]
         var out: [Sent] = []
@@ -82,6 +83,15 @@ enum HerdrSent {
             after = false
             if captioned, line.hasPrefix("Caption: ") {
                 out[out.count - 1].caption = line.dropFirst("Caption: ".count).trimmingCharacters(in: .whitespaces)
+                continue
+            }
+            if line.hasPrefix("File" + validation) || line.hasPrefix("Widget" + validation) {
+                let widget = line.hasPrefix("Widget")
+                let path = String(line.dropFirst((widget ? "Widget" : "File").count + validation.count))
+                if isAbsolute(path) {
+                    out.append(Sent(path: path, widget: widget))
+                    after = true
+                }
                 continue
             }
             guard line.hasPrefix("✅ Sent ") else { continue }

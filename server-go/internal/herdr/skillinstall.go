@@ -466,8 +466,8 @@ const SendSkill = "---\n" +
 	"- Say what the file is in the caption: one short sentence in the user's\n" +
 	"  language, such as what is in it or what changed since the last one. It\n" +
 	"  shows with the file in the chat, so don't write only the file's name.\n" +
-	"- Send each file with its own command. Afterwards, tell the user in a line\n" +
-	"  what you sent; there is no need to repeat the path.\n" +
+	"- Send each file with its own command. The CLI checks the file locally.\n" +
+	"  Only claim the user saw the card if they confirm it. No need to repeat the path.\n" +
 	"- If `alma` is not found, run `~/.local/bin/alma` instead.\n" +
 	"- Do not mail the file, upload it to a file host, or open it in Finder to\n" +
 	"  deliver it: `alma send file` is how the user receives files here.\n" +

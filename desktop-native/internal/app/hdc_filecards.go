@@ -378,7 +378,7 @@ func hdcResolveSentPath(raw string) string {
 // hdcSentCalls is what a finished shell call sent, in order: the lines
 // `alma send` printed when it has them, the command line otherwise.
 //
-// The CLI's own "✅ Sent <path> to the user: …" lines come first: a
+// The CLI's validation lines (formerly "✅ Sent …") come first: a
 // command naming the file through "$F", $(pwd)/…, cd and a relative path,
 // or after a heredoc whose page has an apostrophe in it, hid the file from
 // the command line, and every widget an agent sent after its first few
@@ -415,24 +415,45 @@ func hdcSentCalls(t *herdr.ToolCall) []hdcSent {
 	return fromCmd
 }
 
-// hdcSentLine is the line `alma send` prints in a herdr pane (bin/alma), with
-// the caption line right after it.
-var hdcSentLine = lazyre.New(`(?m)^✅ Sent (.+) to the user: (their Alma chat draws it as a live widget|it shows in their Alma chat as a file they can open)\.[ \t\r]*$(?:\nCaption: (.*)$)?`)
+// Both formats can appear in one transcript, including after a CLI upgrade.
+const hdcValidation = " validated locally. Chat display unconfirmed — "
 
-// hdcSentOutput is what a call's output says `alma send` sent.
+var hdcLegacySentLine = lazyre.New(`^✅ Sent (.+) to the user: (their Alma chat draws it as a live widget|it shows in their Alma chat as a file they can open)\.[ \t\r]*$`)
+
+// A caption belongs only to the file named on the immediately preceding line.
 func hdcSentOutput(out string) []hdcSent {
-	if !strings.Contains(out, "to the user: ") {
+	if !strings.Contains(out, hdcValidation) && !strings.Contains(out, "✅ Sent ") {
 		return nil
 	}
 	var sent []hdcSent
-	for _, m := range hdcSentLine.FindAllStringSubmatch(out, -1) {
+	afterFile := false
+	for line := range strings.SplitSeq(out, "\n") {
+		if afterFile {
+			afterFile = false
+			if caption, ok := strings.CutPrefix(line, "Caption: "); ok {
+				sent[len(sent)-1].caption = strings.TrimSpace(caption)
+				continue
+			}
+		}
+		var path string
+		var widget bool
+		if p, ok := strings.CutPrefix(line, "File"+hdcValidation); ok {
+			path = p
+		} else if p, ok := strings.CutPrefix(line, "Widget"+hdcValidation); ok {
+			path, widget = p, true
+		} else if m := hdcLegacySentLine.FindStringSubmatch(line); m != nil {
+			path, widget = m[1], strings.HasSuffix(m[2], "live widget")
+		} else {
+			continue
+		}
 		// No cwd or home: accept absolute paths only, including a remote
 		// pane's POSIX or Windows paths across platforms.
-		p := hdcResolveSentPath(m[1])
+		p := hdcResolveSentPath(path)
 		if p == "" { // an older CLI's bare file name
 			continue
 		}
-		sent = append(sent, hdcSent{path: p, widget: strings.HasSuffix(m[2], "live widget"), caption: strings.TrimSpace(m[3])})
+		sent = append(sent, hdcSent{path: p, widget: widget})
+		afterFile = true
 	}
 	return sent
 }
