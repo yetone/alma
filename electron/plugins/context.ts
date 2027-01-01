@@ -936,7 +936,7 @@ export interface ProviderSDKConfig {
     baseURL: string;
     /** Custom fetch function for request interception */
     fetch?: typeof globalThis.fetch;
-    /** Additional headers to include in requests */
+    /** Header values can use {{threadId}} or {{sessionId}} for the chat id. Outside a chat, both get the same fresh id per config. */
     headers?: Record<string, string>;
     /**
      * Whether to use OpenAI's Responses API instead of Chat Completions API.

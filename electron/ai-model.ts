@@ -359,9 +359,9 @@ function applyUsageTracking<T>(model: T, providerId: string, modelId: string, us
  * For OpenAI SDK type, uses either Chat Completions API or Responses API
  * based on the sdkConfig.useResponsesAPI flag.
  */
-async function getAIModelForPluginProvider(providerId: string, modelId: string) {
+async function getAIModelForPluginProvider(providerId: string, modelId: string, sessionId?: string) {
     // Get SDK config and type from plugin provider
-    const sdkConfig = await providerRegistry.getSDKConfig(providerId);
+    const sdkConfig = await providerRegistry.getSDKConfig(providerId, sessionId);
     const sdkType = providerRegistry.getSDKType(providerId);
 
     console.log(
@@ -489,7 +489,7 @@ async function getAIModelByProviderIdRaw(providerId: string, modelId: string, op
         if (!isAuth) {
             return null;
         }
-        const model = await getAIModelForPluginProvider(providerId, modelId);
+        const model = await getAIModelForPluginProvider(providerId, modelId, options?.sessionId);
         return applyUsageTracking(withLlmSession(withStreamingFallback(withUniversalMultimodalInput(model))), providerId, modelId, options?.usage);
     } else {
         // Database provider

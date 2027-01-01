@@ -9,6 +9,7 @@
 import type { ProviderDefinition, ProviderModelInfo, ProviderSDKConfig, RegisteredProvider, ProviderInitContext, ProviderAccountInfo } from './context';
 import type { Disposable } from './types';
 import { runSignIn } from './remoteSignIn';
+import { withSessionHeaders } from '../custom-session-headers';
 
 // ============================================================================
 // Provider Registry
@@ -257,7 +258,7 @@ class ProviderRegistry {
      * Get SDK configuration from a plugin provider.
      * This returns { apiKey, baseURL, fetch } that can be passed to createOpenAI() etc.
      */
-    async getSDKConfig(providerId: string): Promise<ProviderSDKConfig> {
+    async getSDKConfig(providerId: string, sessionId?: string): Promise<ProviderSDKConfig> {
         const registered = this.providers.get(providerId);
         if (!registered) {
             throw new Error(`Provider '${providerId}' not found`);
@@ -269,7 +270,10 @@ class ProviderRegistry {
             throw new Error(`Provider '${providerId}' is not authenticated. Please authenticate first.`);
         }
 
-        return registered.definition.getSDKConfig();
+        const config = await registered.definition.getSDKConfig();
+        // Only expand headers the plugin supplies. URL-based defaults belong to custom providers.
+        const headers = withSessionHeaders(config.headers, undefined, sessionId);
+        return headers === config.headers ? config : { ...config, headers };
     }
 
     /**

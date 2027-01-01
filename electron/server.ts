@@ -31143,7 +31143,7 @@ ${memoryList}`;
             aiModel = undefined as unknown as LanguageModel;
         } else if (isPluginProvider) {
             // usage:false — this is a main-chat turn, accounted per message.
-            const pluginModel = await getAIModelByProviderId(providerId, modelId, { usage: false });
+            const pluginModel = await getAIModelByProviderId(providerId, modelId, { usage: false, sessionId: threadId });
             if (!pluginModel) {
                 throw new Error('Plugin provider not found or not authenticated');
             }
@@ -31151,7 +31151,7 @@ ${memoryList}`;
             // go-bridge(turns) B103: Go builds the same model from the SDK
             // config; the plugin's fetch stays here (/__alma_go/plugin-fetch).
             if (attempt.goDriven) {
-                const sdkConfig = await providerRegistry.getSDKConfig(providerId);
+                const sdkConfig = await providerRegistry.getSDKConfig(providerId, threadId);
                 setGoPluginFetch(threadId, sdkConfig.fetch ? wrapFetchWithProxy(sdkConfig.fetch) : undefined);
                 plugin = {
                     sdkType: providerRegistry.getSDKType(providerId),
