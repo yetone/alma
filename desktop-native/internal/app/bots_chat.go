@@ -306,8 +306,10 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 					if m.Item(T("bots.sidebar.newRoomWith", "New room with @{{slug}}", "slug", bot.Slug)).Chosen() {
 						a.botsNewRoomOpen("bots", bot.ID)
 					}
-					if view, _ := a.botDMViewLabel(); m.Item(view).Chosen() { // bots_dm_view.go
-						a.botDMSetChatView(!a.botDMChatView())
+					if !bot.IsDefault { // bots_dm_view.go; the default bot's DM (the main conversation) has no other view (issue #321)
+						if view, _ := a.botDMViewLabel(); m.Item(view).Chosen() {
+							a.botDMSetChatView(!a.botDMChatView())
+						}
 					}
 					a.botsOrderMenu(m)
 					if !bot.IsDefault {
