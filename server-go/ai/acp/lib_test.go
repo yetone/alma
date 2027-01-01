@@ -41,12 +41,14 @@ func TestConvertMessagesToACP(t *testing.T) {
 	}
 	got := jsjson.MarshalString(ConvertMessagesToACP(prompt, true))
 	want := `[{"type":"text","text":"System: Be brief "},` +
-		`{"type":"text","text":"look"},` +
+		`{"type":"text","text":"Earlier user: look"},` +
+		`{"type":"text","text":"[Earlier user image]"},` +
 		`{"type":"image","mimeType":"image/png","data":"QUJD"},` +
 		`{"type":"audio","mimeType":"audio/wav","data":"UklG"},` +
 		`{"type":"text","text":"Assistant: [Tool Call: read({\"path\":\"a\"})]"},` +
 		`{"type":"text","text":"done"},` +
 		`{"type":"text","text":"Result: {\"type\":\"text\",\"value\":\"abc\"}"},` +
+		`{"type":"text","text":"[Current user turn]"},` +
 		`{"type":"text","text":"again"}]`
 	if got != want {
 		t.Fatalf("fresh:\n got %s\nwant %s", got, want)
