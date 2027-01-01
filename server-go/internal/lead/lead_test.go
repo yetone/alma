@@ -144,6 +144,33 @@ func TestBashRefusal(t *testing.T) {
 			t.Errorf("BashRefusal(%q) allowed, want refused", c)
 		}
 	}
+	// Read-only lookups a lead needs (issue #1607).
+	for _, c := range []string{"ls -la","pwd","cd /tmp","which node","where git","find . -name *.mjs -mtime 1","file a.txt","stat a.txt","diff a b","du -sh .","df -h","env","env FOO=bar BAR=baz","printenv HOME","whoami","uname -a","basename a/b.txt","dirname a/b.txt","realpath .","md5sum a.txt","git status","git log --oneline -5","git diff HEAD","git show HEAD~1","git blame f.ts","git rev-parse HEAD","git describe --tags","git shortlog -sn","git tag -l","ls | wc -l","echo $(git status)"} {
+		if why := BashRefusal(c); why != "" {
+			t.Errorf("BashRefusal(%q) = %q, want allowed", c, why)
+		}
+	}
+	// And the guards the allowlist needs.
+	for _, c := range []string{"find . -exec rm {} \\;","find . -delete","find . -fprint f","git push","git commit -m x","git reset --hard","git tag -d v1","env rm x","env -u X rm x","alma hook add x","alma plugin install x","alma config set a b","alma secrets list","alma mcp add x"} {
+		if BashRefusal(c) == "" {
+			t.Errorf("BashRefusal(%q) allowed, want refused", c)
+		}
+	}
+	// The refusal and the prompt name the allowed commands and the rules, from the gates.
+	list := AllowedList()
+	for _, w := range []string{"grep", "ls", "git", "find", "get-content"} {
+		if !strings.Contains(list, w) {
+			t.Errorf("AllowedList lacks %q: %s", w, list)
+		}
+	}
+	d := BashDenial("why")
+	if !strings.Contains(d, "Allowed shell commands: "+list) || !strings.Contains(d, "no > redirection") || !strings.Contains(d, "sed -n") {
+		t.Errorf("BashDenial lacks the list or the rules: %s", d)
+	}
+	c := leadContext("alma:l", "Ship it", "", nil)
+	if !strings.Contains(c, "full list: "+list) || !strings.Contains(c, "start a thread") {
+		t.Errorf("leadContext lacks the list or the rules: %s", c)
+	}
 }
 
 func TestReportAndContext(t *testing.T) {

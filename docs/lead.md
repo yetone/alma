@@ -203,7 +203,7 @@ alma lead handoff [--to alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|g
 
 ## Lead mode (Alma chats)
 
-- Tools: `Bash` (only `alma …` and text filters: `head tail grep jq wc sort cat echo printf sed -n date sleep`; no redirection into files), `Skill`, `WebSearch`, `WebFetch`, `AskUserQuestion`. Everything else is off for the lead's turns.
+- Tools: `Bash` (only the read-only commands the gate allows: `alma` and the list in `electron/lead/core.ts` / `server-go/internal/lead/core.go` — text filters (`head tail grep jq wc sort cat echo printf sed -n …`) plus read-only lookups (`ls pwd cd which where find file stat diff comm paste du df env printenv whoami uname basename dirname realpath md5sum sha1sum sha256sum`), `git` read-only subcommands only (`log status diff show blame rev-parse describe shortlog tag -l`), `find` without `-exec/-execdir/-ok/-okdir/-delete/-fprint*`, and `env` with flags and VAR=value only; no redirection into files), `Skill`, `WebSearch`, `WebFetch`, `AskUserQuestion`. Everything else is off for the lead's turns. The refusal message names the full allowed list and the rules, generated from the gates themselves.
 - The `lead` skill is always loaded; it tells the model to plan, delegate, follow up and report, never to do the work itself.
 - Its threads start in the lead's project (folder) unless told otherwise.
 
@@ -228,8 +228,8 @@ a note plus a gate (`electron/lead/hook.ts`):
   URL) and exits 0 at once when there is none. Otherwise it asks
   `/api/lead/gate`; on `deny` it prints the reason and exits 2, which
   refuses the call. Alma unreachable → allowed (a chat is never stuck).
-- **Allowed** in lead mode: the shell, for `alma …` and text filters (as
-  for an Alma lead), reading (`Read`, `Grep`, `Glob`, `LS`: the shell's
+- **Allowed** in lead mode: the shell, for the read-only commands above (as
+  for an Alma lead; the refusal names the full list), reading (`Read`, `Grep`, `Glob`, `LS`: the shell's
   `cat` could anyway, and the lead reads its skill), `Skill`, `WebSearch`,
   `WebFetch`, `AskUserQuestion`, `TodoWrite`, `Task*`, `ToolSearch`, plan
   mode; Codex's `shell` / `exec_command` (checked the same way),

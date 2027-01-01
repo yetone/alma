@@ -114,7 +114,7 @@ export const isStopped = (s: ChildState) => s !== 'working' && s !== 'starting';
 
 // ── The lead's Bash gate ─────────────────────────────────────────────
 
-/** Programs a lead runs: Alma's CLI and filters that read and print. */
+/** Programs a lead runs: Alma's CLI, filters that read and print, and read-only lookups. */
 const LEAD_PROGRAMS = new Set([
     'alma',
     'head',
@@ -137,6 +137,30 @@ const LEAD_PROGRAMS = new Set([
     'column',
     'nl',
     'fold',
+    'ls',
+    'pwd',
+    'cd',
+    'which',
+    'where',
+    'find',
+    'file',
+    'stat',
+    'diff',
+    'comm',
+    'paste',
+    'du',
+    'df',
+    'env',
+    'printenv',
+    'whoami',
+    'uname',
+    'basename',
+    'dirname',
+    'realpath',
+    'md5sum',
+    'sha1sum',
+    'sha256sum',
+    'git',
 ]);
 
 /**
@@ -344,7 +368,14 @@ export function leadBashRefusal(command: string, depth = 0, ps = false): string 
         }
         if (!LEAD_PROGRAMS.has(prog)) return `\`${prog}\` is not available to a lead`;
         if (prog === 'sed' && (/(^|\s)-[a-zA-Z]*i/.test(seg) || !/(^|\s)-[a-zA-Z]*n/.test(seg))) return 'a lead runs sed only as `sed -n` (no -i)';
-        if (prog === 'alma' && /^(run|exec|shell|computer|browser (click|type|eval))\b/.test(args))
+        if (prog === 'find' && /(^|\s)-(exec|execdir|ok|okdir|delete|fprint)/.test(seg)) return 'a lead runs find without -exec/-execdir/-ok/-okdir/-delete/-fprint*';
+        if (prog === 'git' && !/^(log|status|diff|show|blame|rev-parse|describe|shortlog)\b/.test(args) && !/^tag(\s+-l\b.*|\s*)$/.test(args))
+            return 'a lead runs git read-only subcommands only (log/status/diff/show/blame/rev-parse/describe/shortlog/tag -l)';
+        if (prog === 'env' && args) {
+            const rest = args.replace(/(^|\s)-(0|i|u\s+\S+|u=\S+)/g, ' ').replace(/(^|\s)[A-Za-z_][A-Za-z0-9_]*=\S*/g, ' ').trim();
+            if (rest) return 'a lead runs env only with flags and VAR=value assignments (no command)';
+        }
+        if (prog === 'alma' && /^(run|exec|shell|computer|browser (click|type|eval)|hook|plugin|config set|config edit|secrets?|mcp)\b/.test(args))
             return 'a lead does not run that alma command; hand the work to a thread';
     }
     for (const sub of s.substitutions) {
@@ -354,9 +385,20 @@ export function leadBashRefusal(command: string, depth = 0, ps = false): string 
     return null;
 }
 
+/** The shell commands a lead may run, from the gates themselves, so the texts cannot drift from them. */
+export function leadAllowedList(): string {
+    return [...LEAD_PROGRAMS, ...LEAD_PS_PROGRAMS].sort().join(', ');
+}
+
+/** The rules a lead's shell runs under, as the refusal and the prompt state them. */
+export const LEAD_SHELL_RULES =
+    'no writing files (no > redirection; 2>&1, >/dev/null and 2>/dev/null are allowed), no backticks (use $( … ) instead), ' +
+    'no shell blocks (if/for/while/case/(/{), sed only as `sed -n`, and no python/awk/curl — code that runs code or the network goes to a thread';
+
 export function leadBashDenial(why: string): string {
     return (
-        `Refused: ${why}. This conversation is a lead: it plans, starts threads and follows them, and does not do the work itself. ` +
+        `Refused: ${why}.\nAllowed shell commands: ${leadAllowedList()}.\nRules: ${LEAD_SHELL_RULES}.\n` +
+        'This conversation is a lead: it plans, starts threads and follows them, and does not do the work itself. ' +
         'Start a thread for it: `alma lead spawn [--agent claude|codex|alma] [--workspace WS] [--cwd DIR] "<title>" "<everything it needs>"`, ' +
         'or read a thread with `alma lead read <n>`.'
     );
@@ -525,7 +567,7 @@ export function leadContext(input: {
               .join('\n')
         : '  (none yet)';
     return `<lead-mode>
-You are the lead of this conversation (${input.ref}). You direct the work; threads do it. You plan, split the goal into pieces that can run on their own, start a thread for each, follow them, check their results, and keep the user informed. You never edit files, run builds or tests, or browse yourself — your Bash runs only \`alma …\` and read-only text filters.
+You are the lead of this conversation (${input.ref}). You direct the work; threads do it. You plan, split the goal into pieces that can run on their own, start a thread for each, follow them, check their results, and keep the user informed. You never edit files, run builds or tests, or browse yourself — your Bash runs only the read-only commands listed when something is refused (full list: ${leadAllowedList()}). Rules: ${LEAD_SHELL_RULES}. For anything else, start a thread.
 ${input.goal.trim() ? `\nGoal: ${input.goal.trim()}\n` : ''}
 Threads:
 ${roster}

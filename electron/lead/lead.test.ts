@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { almaState, childBrief, clipEnds, herdrState, leadBashRefusal, leadContext, parseRef, remoteCwd, reportText } from './core';
+import { almaState, childBrief, clipEnds, herdrState, leadAllowedList, leadBashDenial, leadBashRefusal, leadContext, parseRef, remoteCwd, reportText } from './core';
 import { LeadError, LeadService, type LeadHost } from './lead';
 import { isLeadThread, leadBashGate, leadToolGate, setLeadThreadCheck } from './gate';
 import { LEAD_SKILL_BODY } from './skill';
@@ -61,6 +61,71 @@ describe('lead core', () => {
         expect(leadBashRefusal('echo $(touch x)')).not.toBeNull();
         expect(leadBashRefusal('sed -i s/a/b/ f')).not.toBeNull();
         expect(leadBashRefusal('alma run "make it"')).not.toBeNull();
+    });
+
+    it('lets a lead read: ls, pwd, git log, find without -exec, env as assignments (issue #1607)', () => {
+        for (const c of [
+            'ls -la',
+            'pwd',
+            'cd /tmp',
+            'which node',
+            'where git',
+            'find . -name *.mjs -mtime 1',
+            'file a.txt',
+            'stat a.txt',
+            'diff a b',
+            'du -sh .',
+            'df -h',
+            'env',
+            'env FOO=bar BAR=baz',
+            'printenv HOME',
+            'whoami',
+            'uname -a',
+            'basename a/b.txt',
+            'dirname a/b.txt',
+            'realpath .',
+            'md5sum a.txt',
+            'git status',
+            'git log --oneline -5',
+            'git diff HEAD',
+            'git show HEAD~1',
+            'git blame f.ts',
+            'git rev-parse HEAD',
+            'git describe --tags',
+            'git shortlog -sn',
+            'git tag -l',
+            'ls | wc -l',
+            'echo $(git status)',
+        ]) expect(leadBashRefusal(c)).toBeNull();
+        // the guards the allowlist needs
+        for (const c of [
+            'find . -exec rm {} \;',
+            'find . -delete',
+            'find . -fprint f',
+            'git push',
+            'git commit -m x',
+            'git reset --hard',
+            'git tag -d v1',
+            'env rm x',
+            'env -u X rm x',
+            'alma hook add x',
+            'alma plugin install x',
+            'alma config set a b',
+            'alma secrets list',
+            'alma mcp add x',
+        ]) expect(leadBashRefusal(c)).not.toBeNull();
+    });
+
+    it('names the allowed commands and the rules in the refusal and the prompt, from the gates', () => {
+        const list = leadAllowedList();
+        for (const w of ['grep', 'ls', 'git', 'find', 'get-content']) expect(list).toContain(w);
+        const d = leadBashDenial('why');
+        expect(d).toContain('Allowed shell commands: ' + list);
+        expect(d).toContain('no > redirection');
+        expect(d).toContain('sed -n');
+        const c = leadContext({ ref: 'alma:l', title: 'L', goal: '', children: [] });
+        expect(c).toContain('full list: ' + list);
+        expect(c).toContain('start a thread');
     });
 
     // A shell script reads an unquoted `#2` as a comment, so the command

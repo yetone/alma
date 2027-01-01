@@ -6,6 +6,7 @@
 package lead
 
 import (
+	"sort"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -207,7 +208,8 @@ func isStopped(s string) bool { return s != "working" && s != "starting" }
 var leadPrograms = map[string]bool{}
 
 func init() {
-	for _, p := range strings.Fields("alma head tail grep egrep jq wc sort uniq cut tr cat echo printf sed date sleep true column nl fold") {
+	for _, p := range strings.Fields(`alma head tail grep egrep jq wc sort uniq cut tr cat echo printf sed date sleep true column nl fold
+		ls pwd cd which where find file stat diff comm paste du df env printenv whoami uname basename dirname realpath md5sum sha1sum sha256sum git`) {
 		leadPrograms[p] = true
 	}
 	for _, p := range strings.Fields(`get-content gc select-string sls select-object select measure-object measure
@@ -229,7 +231,11 @@ var (
 	shellBlock       = lazyre.New(`^(\(|\{|if |for |while |until |case |function )`)
 	sedInPlace       = lazyre.New(`(^|[` + jsWS + `])-[a-zA-Z]*i`)
 	sedQuiet         = lazyre.New(`(^|[` + jsWS + `])-[a-zA-Z]*n`)
-	almaRefused      = lazyre.New(`^(run|exec|shell|computer|browser (click|type|eval))\b`)
+	almaRefused      = lazyre.New(`^(run|exec|shell|computer|browser (click|type|eval)|hook|plugin|config set|config edit|secrets?|mcp)\b`)
+	findExec         = lazyre.New(`(^|[\s])-(exec|execdir|ok|okdir|delete|fprint)`)
+	gitReadOnly      = lazyre.New(`^(log|status|diff|show|blame|rev-parse|describe|shortlog)\b|^tag(\s+-l\b.*|\s*)$`)
+	envFlag          = lazyre.New(`(^|\s)-(0|i|u\s+\S+|u=\S+)`)
+	envArg           = lazyre.New(`(^|\s)[A-Za-z_][A-Za-z0-9_]*=\S*`)
 	winLauncher      = lazyre.New(`(?i)\.(exe|cmd)$`)
 	assignWord       = lazyre.New(`^[A-Za-z_][A-Za-z0-9_]*=`)
 )
@@ -500,6 +506,18 @@ func bashRefusal(command string, depth int, ps bool) string {
 		if prog == "sed" && (sedInPlace.MatchString(seg) || !sedQuiet.MatchString(seg)) {
 			return "a lead runs sed only as `sed -n` (no -i)"
 		}
+		if prog == "find" && findExec.MatchString(seg) {
+			return "a lead runs find without -exec/-execdir/-ok/-okdir/-delete/-fprint*"
+		}
+		if prog == "git" && !gitReadOnly.MatchString(args) {
+			return "a lead runs git read-only subcommands only (log/status/diff/show/blame/rev-parse/describe/shortlog/tag -l)"
+		}
+		if prog == "env" && args != "" {
+			rest := envArg.ReplaceAllString(envFlag.ReplaceAllString(args, " "), " ")
+			if strings.TrimSpace(rest) != "" {
+				return "a lead runs env only with flags and VAR=value assignments (no command)"
+			}
+		}
 		if prog == "alma" && almaRefused.MatchString(args) {
 			return "a lead does not run that alma command; hand the work to a thread"
 		}
@@ -534,9 +552,28 @@ func stripUTF8Encoding(command string) string {
 	}
 }
 
+// AllowedList is leadAllowedList: the shell commands a lead may run,
+// from the gates themselves, so the texts cannot drift from them.
+func AllowedList() string {
+	names := make([]string, 0, len(leadPrograms)+len(leadPSPrograms))
+	for p := range leadPrograms {
+		names = append(names, p)
+	}
+	for p := range leadPSPrograms {
+		names = append(names, p)
+	}
+	sort.Strings(names)
+	return strings.Join(names, ", ")
+}
+
+// ShellRules is LEAD_SHELL_RULES: the rules a lead's shell runs under,
+// as the refusal and the prompt state them.
+const ShellRules = "no writing files (no > redirection; 2>&1, >/dev/null and 2>/dev/null are allowed), no backticks (use $( … ) instead), no shell blocks (if/for/while/case/(/{), sed only as `sed -n`, and no python/awk/curl — code that runs code or the network goes to a thread"
+
 // BashDenial is leadBashDenial.
 func BashDenial(why string) string {
-	return "Refused: " + why + ". This conversation is a lead: it plans, starts threads and follows them, and does not do the work itself. " +
+	return "Refused: " + why + ".\nAllowed shell commands: " + AllowedList() + ".\nRules: " + ShellRules + ".\n" +
+		"This conversation is a lead: it plans, starts threads and follows them, and does not do the work itself. " +
 		"Start a thread for it: `alma lead spawn [--agent claude|codex|alma] [--workspace WS] [--cwd DIR] \"<title>\" \"<everything it needs>\"`, " +
 		"or read a thread with `alma lead read <n>`."
 }
@@ -826,7 +863,7 @@ func leadContext(ref, goal, more string, children []contextChild) string {
 		g = "\nGoal: " + t + "\n"
 	}
 	return "<lead-mode>\n" +
-		"You are the lead of this conversation (" + ref + "). You direct the work; threads do it. You plan, split the goal into pieces that can run on their own, start a thread for each, follow them, check their results, and keep the user informed. You never edit files, run builds or tests, or browse yourself — your Bash runs only `alma …` and read-only text filters.\n" +
+		"You are the lead of this conversation (" + ref + "). You direct the work; threads do it. You plan, split the goal into pieces that can run on their own, start a thread for each, follow them, check their results, and keep the user informed. You never edit files, run builds or tests, or browse yourself — your Bash runs only the read-only commands listed when something is refused (full list: " + AllowedList() + "). Rules: " + ShellRules + ". For anything else, start a thread.\n" +
 		g + "\n" +
 		"Threads:\n" +
 		list + "\n" +
