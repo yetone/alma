@@ -204,27 +204,14 @@ func leadHandoffTo(agent, computer, cwd string) api.LeadTo {
 // leadRefComputer is the paired computer id of a herdr ref
 // (herdr:<computerId>/<pane>), or "" for a conversation on this computer.
 func leadRefComputer(ref string) string {
-	rest, ok := strings.CutPrefix(strings.TrimSpace(ref), "herdr:")
-	if !ok {
-		return ""
-	}
-	host, pane, ok := strings.Cut(rest, "/")
-	if !ok || host == "" || pane == "" || host == herdr.LocalHostID {
-		return ""
-	}
+	host, _ := leadSplitHerdrRef(ref)
 	return host
 }
 
 // leadRefPane is the pane id of a herdr ref (local or remote), or "".
 func leadRefPane(ref string) string {
-	rest, ok := strings.CutPrefix(strings.TrimSpace(ref), "herdr:")
-	if !ok || rest == "" {
-		return ""
-	}
-	if _, pane, ok := strings.Cut(rest, "/"); ok {
-		return pane
-	}
-	return rest
+	_, pane := leadSplitHerdrRef(ref)
+	return pane
 }
 
 func leadHasComputer(pcs []api.LeadTargetComputer, id string) bool {

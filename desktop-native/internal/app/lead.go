@@ -237,20 +237,16 @@ func (a *App) hdsActiveHerdrLeads(hostID string) map[string]bool {
 	if h == nil {
 		return nil
 	}
-	remote := hostID != "" && hostID != herdr.LocalHostID
+	wantHost := ""
+	if hostID != "" && hostID != herdr.LocalHostID {
+		wantHost = hostID
+	}
 	matchPane := func(ref string) (string, bool) {
-		rest, ok := strings.CutPrefix(ref, "herdr:")
-		if !ok || rest == "" {
+		host, pane := leadSplitHerdrRef(ref)
+		if pane == "" || host != wantHost {
 			return "", false
 		}
-		if remote {
-			pane, ok := strings.CutPrefix(rest, hostID+"/")
-			return pane, ok && pane != ""
-		}
-		if strings.Contains(rest, "/") {
-			return "", false
-		}
-		return rest, true
+		return pane, true
 	}
 	out := map[string]bool{}
 	checked := map[string]bool{}
@@ -298,14 +294,38 @@ func leadHerdrRef(hostID string, remote bool, pane string) string {
 	return "herdr:" + pane
 }
 
+// leadSplitHerdrRef splits a herdr ref into its paired computer id ("" for
+// this computer) and pane id. Local SSH panes use ids of the form
+// hc:<machine>/<terminal>, so a leading "hc:" belongs to the pane rather than
+// a paired computer id.
+func leadSplitHerdrRef(ref string) (computer, pane string) {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(ref), "herdr:")
+	if !ok || rest == "" {
+		return "", ""
+	}
+	if strings.HasPrefix(rest, "hc:") {
+		return "", rest
+	}
+	if host, p, ok := strings.Cut(rest, "/"); ok {
+		if host == "" || p == "" {
+			return "", ""
+		}
+		if host == herdr.LocalHostID {
+			return "", p
+		}
+		return host, p
+	}
+	return "", rest
+}
+
 // leadModeRef reports whether ref can have lead mode: an Alma chat, or a
 // herdr chat on this computer (one on another is switched by that one's Alma).
 func leadModeRef(ref string) bool {
 	if strings.HasPrefix(ref, "alma:") {
 		return true
 	}
-	rest, ok := strings.CutPrefix(ref, "herdr:")
-	return ok && rest != "" && !strings.Contains(rest, "/")
+	host, pane := leadSplitHerdrRef(ref)
+	return pane != "" && host == ""
 }
 
 // leadSelRef is the herdr chat view's ref.

@@ -234,16 +234,14 @@ func hdsLegionTeams(ops map[string]api.LegionOp, hostID string) []hdsSwarmTeam {
 // hdsLeadPane is a herdr ref's computer and pane: herdr:<pane> is this
 // computer's, herdr:<computerId>/<pane> another's. An Alma ref has none.
 func hdsLeadPane(ref string) (host, pane string) {
-	rest, ok := strings.CutPrefix(ref, "herdr:")
-	if !ok || rest == "" {
+	host, pane = leadSplitHerdrRef(ref)
+	if pane == "" {
 		return "", ""
 	}
-	// hc:<machine>/t5 is a pane of this computer's list too: one on a
-	// computer it reaches through hc.
-	if h, p, ok := strings.Cut(rest, "/"); ok && !strings.HasPrefix(rest, "hc:") {
-		return h, p
+	if host == "" {
+		host = herdr.LocalHostID
 	}
-	return herdr.LocalHostID, rest
+	return host, pane
 }
 
 // hdsParentUnder maps each tab whose primary pane was started by a pane in
