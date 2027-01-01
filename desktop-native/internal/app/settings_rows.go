@@ -190,6 +190,7 @@ type sItem struct {
 	lead     func() // drawn instead of icon
 	name     string
 	nameMono bool
+	nameSel  bool
 	badges   func() // after the name
 	sub      string // one quiet line under the name, or subLines of them
 	subMono  bool
@@ -288,6 +289,9 @@ func sItemName(c *ui.Context, p *theme.Palette, it sItem) {
 		TextAlign(ui.Start).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
 	if it.nameMono {
 		t.Font(theme.FontMono)
+	}
+	if it.nameSel {
+		t.Selectable()
 	}
 }
 
