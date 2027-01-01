@@ -96,6 +96,26 @@ Try these steps:
 2. Reinstall from a fresh download
 3. Check Console.app for crash logs
 
+### Linux: Alma starts but no window appears
+
+Quit Alma completely, including the tray app. To check whether GPU rendering is involved, run the desktop executable with software rendering. For example, from the directory containing your AppImage, substitute its actual filename below.
+
+```bash
+MYGO_GPU=0 ./Alma.AppImage
+```
+
+Use the desktop executable or AppImage for this test. The `alma` command on your PATH may be the CLI.
+
+If this works, you can use software rendering for launches from the app menu. Copy Alma's `.desktop` file to your applications directory (usually `~/.local/share/applications/`) under the same name, or edit your existing user copy.
+
+In the main `[Desktop Entry]` section, put `/usr/bin/env MYGO_GPU=0` and a space immediately after `Exec=`. Keep the original executable, quotes and arguments. For example, an entry that runs `/opt/alma/alma %U` becomes
+
+```ini
+Exec=/usr/bin/env MYGO_GPU=0 /opt/alma/alma %U
+```
+
+This leaves the installed files untouched. To try the default renderer again, remove the prefix and fully restart Alma.
+
 ### Need Help?
 
 Join our [Discord community](https://discord.gg/h5brCvjVDM) for support.
