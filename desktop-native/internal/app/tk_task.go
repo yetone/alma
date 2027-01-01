@@ -469,6 +469,13 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 						norm := strings.TrimSpace(displayResult)
 						for ri := range runs {
 							r := &runs[ri]
+							runID := r.msg.Message.ID
+							if runID == "" {
+								runID = r.msg.ID
+							}
+							if runID != "" && !a.msgClaimSubRun(c, key, runID) {
+								continue
+							}
 							lastRun := ri == len(runs)-1
 							body := func() { a.msgSubTranscript(c, p, &r.msg, r.streaming, lastRun, norm, md) }
 							if len(runs) == 1 {

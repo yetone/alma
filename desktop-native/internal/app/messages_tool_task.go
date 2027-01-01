@@ -452,6 +452,19 @@ func (a *App) msgTaskRuns(toolCallID, taskID string) []*msgSubRun {
 	return nil
 }
 
+func (a *App) msgClaimSubRun(c *ui.Context, card, run string) bool {
+	s := a.msgTools()
+	if fr := c.Frame(); s.runClaimFrame != fr {
+		s.runClaimFrame = fr
+		s.runClaim = map[string]string{}
+	}
+	if prev, ok := s.runClaim[run]; ok && prev != card {
+		return false
+	}
+	s.runClaim[run] = card
+	return true
+}
+
 var msgAcpNames = map[string]string{"Terminal": "Bash", "Read File": "Read", "Write File": "Write", "Edit File": "Edit"}
 
 // msgSubParts normalises a subagent transcript's tool parts: ACP names

@@ -29,8 +29,10 @@ type msgToolStore struct {
 
 	skill map[string]*msgSkillProgress // by message id
 
-	open    map[string]bool // generic disclosure state (reminders, PTC rows, artifacts)
-	taskSet map[string]bool // a Task card the user toggled: its open state
+	open          map[string]bool // generic disclosure state (reminders, PTC rows, artifacts)
+	taskSet       map[string]bool // a Task card the user toggled: its open state
+	runClaimFrame uint64
+	runClaim      map[string]string
 	// tkfold.go: Task cards as drawn last frame, and the messages whose
 	// turn was folded with Collapse all (cards that arrive later stay folded)
 	taskShown map[string]bool
