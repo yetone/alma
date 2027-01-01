@@ -380,6 +380,7 @@ func (a *App) hdcSync(sel *hdcSel) (*hdcState, *hdcPaneSt) {
 		s.store.Start()
 		ps := s.pane(sel)
 		ps.mode, ps.shown, ps.menuOpen = "", "", false
+		ps.screenFocused = ""
 		if s.restoreModeKey == key && (s.restoreMode == "chat" || s.restoreMode == "screen") {
 			if s.restoreMode != "screen" || hdcPaneHasLiveTerminal(sel, ps) {
 				ps.mode, ps.shown = s.restoreMode, s.restoreMode
