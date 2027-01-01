@@ -643,8 +643,12 @@ func (a *App) cleanupAppCaches() {
 	gapResyncMu.Unlock()
 
 	gwlMu.Lock()
+	gwl := gwlStates[a]
 	delete(gwlStates, a)
 	gwlMu.Unlock()
+	if gwl != nil {
+		fa3LiveIdles.Delete(gwl)
+	}
 
 	hdGlueMu.Lock()
 	delete(hdGlues, a)
@@ -770,10 +774,17 @@ func (a *App) cleanupAppCaches() {
 	daemonAppStates.Delete(a)
 	fa6CapHosts.Delete(a)
 	k2UpdHosts.Delete(a)
+	if s := a.qw.share; s != nil {
+		fa3Flings.Delete(s)
+		s.bmp, s.img, s.msgs = nil, nil, nil
+	}
 
 	// UI-thread-only registries.
 	delete(a1States, a)
+	delete(botIMMds, a)
 	delete(c1ArtTestWins, a)
+	delete(cardShareStates, a)
+	delete(ctNoteFocus, a)
 	delete(cvIndStates, a)
 	delete(e1Annos, a)
 	delete(e1MentionStores, a)

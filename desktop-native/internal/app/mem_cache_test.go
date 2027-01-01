@@ -5,13 +5,20 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"image"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
+	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -427,6 +434,17 @@ func TestCleanupAppCaches(t *testing.T) {
 	k2UpdHosts.Store(a, "z")
 	bpgStates[a] = &bpgState{inputs: map[string]*bpgInput{}, widgets: map[string]*bpgWidget{}, heights: map[string]float32{}}
 	x1ArtCaches[a] = map[x1ArtKey]*x1ArtCache{{"m1", false}: {}}
+	botIMMds[a] = &botIMMd{}
+	cardShareStates[a] = &cardShareState{}
+	ctNoteFocus[a] = map[string]int{"c1": 1}
+	gwl := &gwlState{}
+	gwlMu.Lock()
+	gwlStates[a] = gwl
+	gwlMu.Unlock()
+	fa3LiveIdles.Store(gwl, &fa3LiveIdle{shown: true})
+	share := &qwShare{img: image.NewRGBA(image.Rect(0, 0, 2, 2)), msgs: []api.Message{{ID: "m1"}}}
+	a.qw.share = share
+	fa3Flings.Store(share, &fa3Fling{on: true})
 
 	a.cleanupAppCaches()
 
@@ -440,6 +458,8 @@ func TestCleanupAppCaches(t *testing.T) {
 		"daemonAppStates": {func() bool { _, ok := daemonAppStates.Load(a); return ok }()},
 		"fa6CapHosts":     {func() bool { _, ok := fa6CapHosts.Load(a); return ok }()},
 		"k2UpdHosts":      {func() bool { _, ok := k2UpdHosts.Load(a); return ok }()},
+		"fa3LiveIdles":    {func() bool { _, ok := fa3LiveIdles.Load(gwl); return ok }()},
+		"fa3Flings":       {func() bool { _, ok := fa3Flings.Load(share); return ok }()},
 	} {
 		if m.loaded {
 			t.Errorf("%s entry leaked after cleanupAppCaches", name)
@@ -450,6 +470,112 @@ func TestCleanupAppCaches(t *testing.T) {
 	}
 	if _, ok := x1ArtCaches[a]; ok {
 		t.Error("x1ArtCaches entry leaked")
+	}
+	if _, ok := botIMMds[a]; ok {
+		t.Error("botIMMds entry leaked")
+	}
+	if _, ok := cardShareStates[a]; ok {
+		t.Error("cardShareStates entry leaked")
+	}
+	if _, ok := ctNoteFocus[a]; ok {
+		t.Error("ctNoteFocus entry leaked")
+	}
+	if share.img != nil || share.bmp != nil || share.msgs != nil {
+		t.Error("qwShare rendered image/messages retained after cleanupAppCaches")
+	}
+}
+
+// TestCleanupAppCachesCoversAllAppMaps parses every non-test Go file in this
+// package and verifies that every package-level map[*App]... registry is
+// deleted in (*App).cleanupAppCaches, preventing closed secondary/remote
+// windows from leaking forever when new per-App maps are added.
+func TestCleanupAppCachesCoversAllAppMaps(t *testing.T) {
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	appMaps := map[string]string{}
+	deleted := map[string]bool{}
+
+	isAppMapType := func(expr ast.Expr) bool {
+		mt, ok := expr.(*ast.MapType)
+		if !ok {
+			return false
+		}
+		star, ok := mt.Key.(*ast.StarExpr)
+		if !ok {
+			return false
+		}
+		id, ok := star.X.(*ast.Ident)
+		return ok && id.Name == "App"
+	}
+
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, filepath.Join(".", name), nil, 0)
+		if err != nil {
+			t.Fatalf("parse %s: %v", name, err)
+		}
+		for _, decl := range f.Decls {
+			if gd, ok := decl.(*ast.GenDecl); ok && gd.Tok == token.VAR {
+				for _, spec := range gd.Specs {
+					vs, ok := spec.(*ast.ValueSpec)
+					if !ok {
+						continue
+					}
+					for i, ident := range vs.Names {
+						if isAppMapType(vs.Type) {
+							appMaps[ident.Name] = name
+							continue
+						}
+						if i < len(vs.Values) {
+							switch v := vs.Values[i].(type) {
+							case *ast.CompositeLit:
+								if isAppMapType(v.Type) {
+									appMaps[ident.Name] = name
+								}
+							case *ast.CallExpr:
+								if fn, ok := v.Fun.(*ast.Ident); ok && fn.Name == "make" && len(v.Args) > 0 && isAppMapType(v.Args[0]) {
+									appMaps[ident.Name] = name
+								}
+							}
+						}
+					}
+				}
+			}
+			if fd, ok := decl.(*ast.FuncDecl); ok && fd.Name.Name == "cleanupAppCaches" && fd.Body != nil {
+				ast.Inspect(fd.Body, func(n ast.Node) bool {
+					call, ok := n.(*ast.CallExpr)
+					if !ok {
+						return true
+					}
+					if fn, ok := call.Fun.(*ast.Ident); ok && fn.Name == "delete" && len(call.Args) == 2 {
+						if m, ok := call.Args[0].(*ast.Ident); ok {
+							deleted[m.Name] = true
+						}
+					}
+					return true
+				})
+			}
+		}
+	}
+
+	if len(appMaps) == 0 {
+		t.Fatal("failed to discover any package-level map[*App] registries")
+	}
+	var missing []string
+	for m, file := range appMaps {
+		if !deleted[m] {
+			missing = append(missing, fmt.Sprintf("%s (%s)", m, file))
+		}
+	}
+	sort.Strings(missing)
+	if len(missing) > 0 {
+		t.Fatalf("package-level map[*App] registries missing from cleanupAppCaches():\n  %s", strings.Join(missing, "\n  "))
 	}
 }
 
