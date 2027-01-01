@@ -1,5 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'fs';
-import { get } from 'http';
+import { createServer, get } from 'http';
+import type { AddressInfo } from 'net';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -83,5 +84,20 @@ describe('the built-in preview server', () => {
     ])('%s from %s: %d', async (host, origin, code, cors) => {
         const res = await ask('', '/a.js', origin ? { host, origin } : { host });
         expect([res.code, res.cors]).toEqual([code, cors]);
+    });
+});
+
+describe('PreviewServerManager.findAvailablePort', () => {
+    it('skips a port occupied by a dual-stack wildcard listener (#1122)', async () => {
+        const manager = new PreviewServerManager();
+        const gateway = createServer((_req, res) => res.end('gateway'));
+        await new Promise<void>(resolve => gateway.listen(0, () => resolve()));
+        try {
+            const busy = (gateway.address() as AddressInfo).port;
+            const free = await manager.findAvailablePort(busy);
+            expect(free).toBeGreaterThan(busy);
+        } finally {
+            await new Promise<void>(resolve => gateway.close(() => resolve()));
+        }
     });
 });

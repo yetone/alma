@@ -151,6 +151,23 @@ export class PreviewServerManager {
     }
 
     async findAvailablePort(startPort: number): Promise<number> {
+        // Check if a listener is already accepting loopback connections: on Windows
+        // a dual-stack wildcard listener lets 127.0.0.1, ::1 and 0.0.0.0 bind again
+        // without EADDRINUSE and hijack loopback traffic (#1122).
+        const isPortListening = (port: number, host: string): Promise<boolean> => {
+            return new Promise(resolve => {
+                const socket = net.createConnection({ port, host });
+                const done = (listening: boolean) => {
+                    socket.destroy();
+                    resolve(listening);
+                };
+                socket.setTimeout(150);
+                socket.once('connect', () => done(true));
+                socket.once('timeout', () => done(false));
+                socket.once('error', () => done(false));
+            });
+        };
+
         // Check if port is available on a specific host
         const isPortAvailableOnHost = (port: number, host: string): Promise<boolean> => {
             return new Promise(resolve => {
@@ -181,6 +198,9 @@ export class PreviewServerManager {
             // Also check 0.0.0.0 (all IPv4 interfaces) to catch processes binding to all interfaces
             const allInterfacesAvailable = await isPortAvailableOnHost(port, '0.0.0.0');
             if (!allInterfacesAvailable) return false;
+
+            if (await isPortListening(port, '127.0.0.1')) return false;
+            if (await isPortListening(port, '::1')) return false;
 
             return true;
         };
