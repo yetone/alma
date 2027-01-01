@@ -79,3 +79,22 @@ func TestG465ConfigAsNode(t *testing.T) {
 		t.Fatal(jsonx.MarshalString(o))
 	}
 }
+
+func TestCreateRemotePreservesTransport(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mcp.json")
+	reg := router.New("")
+	Register(reg, &Service{Manager: &mcpclient.Manager{ConfigPath: path}})
+
+	routetest.Obj(t, reg, "POST", "/api/mcp-servers",
+		`{"name":"sse-srv","config":{"url":"https://example.invalid/sse","headers":{"X-A":"1"},"transport":"sse"}}`, 201)
+
+	cfg, err := mcpclient.ReadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	servers, _ := jsonx.AsObject(cfg.Val("mcpServers"))
+	entry, _ := jsonx.AsObject(servers.Val("sse-srv"))
+	if entry == nil || entry.Val("transport") != "sse" || entry.Val("url") != "https://example.invalid/sse" {
+		t.Fatalf("saved entry = %s", jsonx.MarshalString(entry))
+	}
+}

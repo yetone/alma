@@ -88,7 +88,8 @@ func TestModelSpawnWiredSession(t *testing.T) {
 		MCPServers: ConvertMCPServers([]MCPServer{
 			{Name: "fs", Enabled: true, Config: map[string]any{"command": "mcp-fs", "args": []any{"-v"}}},
 			{Name: "off", Enabled: false, Config: map[string]any{"command": "x"}},
-			{Name: "web", Enabled: true, Config: map[string]any{"url": "http://127.0.0.1:1/sse"}},
+			{Name: "hub", Enabled: true, Config: map[string]any{"url": "http://127.0.0.1:3425/mcp/hub", "headers": map[string]any{"Authorization": "Bearer tok"}}},
+			{Name: "web", Enabled: true, Config: map[string]any{"url": "http://127.0.0.1:1/sse", "transport": "sse"}},
 		})}
 	s, err := rig.m.GetOrCreate("th", "prov", cfg)
 	if err != nil {
@@ -111,7 +112,12 @@ func TestModelSpawnWiredSession(t *testing.T) {
 		t.Fatalf("initialize %s", got)
 	}
 	got := jsjson.MarshalString(a.got(acp.MethodSessionNew))
-	for _, want := range []string{`"cwd":"/work"`, `{"name":"fs","command":"mcp-fs","args":["-v"],"env":[]}`, `{"type":"sse","name":"web","url":"http://127.0.0.1:1/sse","headers":[]}`} {
+	for _, want := range []string{
+		`"cwd":"/work"`,
+		`{"name":"fs","command":"mcp-fs","args":["-v"],"env":[]}`,
+		`{"type":"http","name":"hub","url":"http://127.0.0.1:3425/mcp/hub","headers":[{"name":"Authorization","value":"Bearer tok"}]}`,
+		`{"type":"sse","name":"web","url":"http://127.0.0.1:1/sse","headers":[]}`,
+	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("session/new %s lacks %s", got, want)
 		}
@@ -167,6 +173,40 @@ func TestConvertMCPServersEnvList(t *testing.T) {
 	want := `[{"name":"fs","command":"/bin/mcp","args":[],"env":[{"name":"A","value":"1"},{"name":"B","value":"2"}]}]`
 	if got != want {
 		t.Fatalf("got %s\nwant %s", got, want)
+	}
+}
+
+// GitHub #1711: URL servers default to Streamable HTTP (`type: "http"`), honor
+// explicit `transport`/`type` ("sse" vs "streamable-http"/"http"), forward
+// headers as `{name, value}` pairs, and drop disabled or malformed entries.
+func TestConvertMCPServersRemoteTransportsAndHeaders(t *testing.T) {
+	got := jsjson.MarshalString(ConvertMCPServers([]MCPServer{
+		{Name: "default-http", Enabled: true, Config: map[string]any{
+			"url":     "http://127.0.0.1:3425/mcp/magpie/hub/alma",
+			"headers": map[string]any{"X-B": "2", "Authorization": "Bearer tok"},
+		}},
+		{Name: "explicit-http", Enabled: true, Config: map[string]any{
+			"url":       "https://mcp.example.com/mcp",
+			"transport": "streamable-http",
+		}},
+		{Name: "explicit-sse", Enabled: true, Config: map[string]any{
+			"url":       "https://sse.example.com/sse",
+			"transport": "sse",
+			"headers":   map[string]any{"X-Key": "k"},
+		}},
+		{Name: "type-sse", Enabled: true, Config: map[string]any{
+			"url":  "https://legacy.example.com/events",
+			"type": "sse",
+		}},
+		{Name: "disabled", Enabled: false, Config: map[string]any{"url": "https://off.example.com/mcp"}},
+		{Name: "malformed", Enabled: true, Config: map[string]any{}},
+	}))
+	want := `[{"type":"http","name":"default-http","url":"http://127.0.0.1:3425/mcp/magpie/hub/alma","headers":[{"name":"Authorization","value":"Bearer tok"},{"name":"X-B","value":"2"}]},` +
+		`{"type":"http","name":"explicit-http","url":"https://mcp.example.com/mcp","headers":[]},` +
+		`{"type":"sse","name":"explicit-sse","url":"https://sse.example.com/sse","headers":[{"name":"X-Key","value":"k"}]},` +
+		`{"type":"sse","name":"type-sse","url":"https://legacy.example.com/events","headers":[]}]`
+	if got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
 	}
 }
 

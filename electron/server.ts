@@ -981,7 +981,15 @@ import * as worktrunkService from './worktrunkService';
 import * as githubService from './githubService';
 import * as conflictResolver from './conflictResolver';
 import { AGY_SUBAGENT_TASK_PREFIX } from './acp-agy-subagents';
-import { AcpAgentStartError, acpSessionManager, agentLaunch, convertMcpServersToACPFormat, type ACPSessionConfig, type ACPToolExecutionResult } from './acp-session-manager';
+import {
+    AcpAgentStartError,
+    acpSessionManager,
+    agentLaunch,
+    convertMcpServersToACPFormat,
+    resolveAcpMcpServers,
+    type ACPSessionConfig,
+    type ACPToolExecutionResult,
+} from './acp-session-manager';
 import { SubagentTranscriptReader, readSubagentRun } from './acp-subagent-transcript';
 import { bunSandbox, type BunExecutionConfig } from './bunSandbox';
 import {
@@ -12022,9 +12030,10 @@ Write it in the same language as the user's message (or the agent's reply if the
                 }
 
                 // Get MCP servers for this ACP provider
-                const mcpServers = provider.acpMcpServerIds?.length
-                    ? provider.acpMcpServerIds.map(id => databaseService.getMCPServerById(id)).filter((s): s is NonNullable<typeof s> => s != null)
-                    : [];
+                const mcpServers = resolveAcpMcpServers(provider.acpMcpServerIds, {
+                    configServers: mcpClientManager.getRuntimeServers(),
+                    getLegacyServer: id => databaseService.getMCPServerById(id),
+                });
 
                 // Claude Code ACP handles auth externally via `claude /login`; Antigravity signs in
                 // once in a terminal (`agy`, or `agy acp --login`) - don't pass authMethodId
@@ -13797,9 +13806,10 @@ Write it in the same language as the user's message (or the agent's reply if the
         }
 
         // Get MCP servers for this ACP provider
-        const mcpServers = provider.acpMcpServerIds?.length
-            ? provider.acpMcpServerIds.map(id => databaseService.getMCPServerById(id)).filter((s): s is NonNullable<typeof s> => s != null)
-            : [];
+        const mcpServers = resolveAcpMcpServers(provider.acpMcpServerIds, {
+            configServers: mcpClientManager.getRuntimeServers(),
+            getLegacyServer: id => databaseService.getMCPServerById(id),
+        });
 
         // Build apiProviderEnv if an external API provider is configured
         let apiProviderEnv: ACPSessionConfig['apiProviderEnv'] | undefined;
@@ -39557,6 +39567,7 @@ ${memoryList}`;
                 newConfig = {
                     url: serverConfig.url,
                     headers: serverConfig.headers,
+                    ...(serverConfig.transport !== undefined ? { transport: serverConfig.transport } : {}),
                 };
 
                 // Migrate OAuth tokens from pending:URL to server name
