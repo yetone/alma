@@ -386,16 +386,29 @@ func (s *streamState) endReasoning(e emitter) {
 	}
 }
 
+// titleOf is the update's title. acp-extension-claude titles AskUserQuestion
+// with its question ("Asking for your input" for several); the clients know the
+// question card by the tool's name, which comes along in _meta.
+func titleOf(update *jsjson.Object) string {
+	meta, _ := mustGet(update, "_meta").(*jsjson.Object)
+	claude, _ := mustGet(meta, "claudeCode").(*jsjson.Object)
+	if name, _ := mustGet(claude, "toolName").(string); name == "AskUserQuestion" {
+		return name
+	}
+	t, _ := mustGet(update, "title").(string)
+	return t
+}
+
 // title || toolCallId.
 func toolNameOf(update *jsjson.Object, toolCallID string) string {
-	if t, _ := mustGet(update, "title").(string); t != "" {
+	if t := titleOf(update); t != "" {
 		return t
 	}
 	return toolCallID
 }
 
 func (s *streamState) rename(info *toolCallInfo, update *jsjson.Object, toolCallID string) {
-	if t, _ := mustGet(update, "title").(string); t != "" && info.name != t && t != toolCallID {
+	if t := titleOf(update); t != "" && info.name != t && t != toolCallID {
 		info.name = t
 	}
 }
