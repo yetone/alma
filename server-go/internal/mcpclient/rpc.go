@@ -68,6 +68,9 @@ type rpc struct {
 	// onNotification runs for every server notification, on its own
 	// goroutine (a handler may itself send requests).
 	onNotification func(method string, params *jsonx.Object)
+
+	rootURI        string // fixed before transport start; MCP roots/list is connection-scoped
+	advertiseRoots bool
 }
 
 type rpcResult struct {
@@ -77,6 +80,18 @@ type rpcResult struct {
 
 func newRPC() *rpc {
 	return &rpc{pending: map[int64]chan rpcResult{}, done: make(chan struct{})}
+}
+
+func (r *rpc) rootsResult() *jsonx.Object {
+	var roots []any
+	if r.rootURI != "" {
+		o := jsonx.NewObject()
+		o.Set("uri", r.rootURI)
+		roots = []any{o}
+	}
+	res := jsonx.NewObject()
+	res.Set("roots", roots)
+	return res
 }
 
 func (r *rpc) setNotificationHandler(h func(method string, params *jsonx.Object)) {
@@ -118,14 +133,16 @@ func (r *rpc) handle(msg *jsonx.Object) {
 	idv, hasID := msg.Get("id")
 	switch {
 	case isReq && hasID && idv != nil:
-		// A request from the server: the SDK answers ping; with no client
-		// capabilities everything else is "Method not found".
+		// A request from the server: answer ping and connection-scoped roots/list.
 		resp := jsonx.NewObject()
 		resp.Set("jsonrpc", "2.0")
 		resp.Set("id", idv)
-		if method == "ping" {
+		switch method {
+		case "ping":
 			resp.Set("result", jsonx.NewObject())
-		} else {
+		case "roots/list":
+			resp.Set("result", r.rootsResult())
+		default:
 			e := jsonx.NewObject()
 			e.Set("code", -32601)
 			e.Set("message", "Method not found")
@@ -277,7 +294,7 @@ func (r *rpc) initialize(ctx context.Context, timeout time.Duration) (*jsonx.Obj
 	tried := map[string]bool{}
 	for {
 		tried[ask] = true
-		v, err := r.request(ctx, "initialize", initializeParams(ask), timeout)
+		v, err := r.request(ctx, "initialize", initializeParams(ask, r.advertiseRoots), timeout)
 		if err != nil {
 			next := nextProtocolVersion(err, tried)
 			if next == "" {
@@ -307,13 +324,19 @@ func (r *rpc) initialize(ctx context.Context, timeout time.Duration) (*jsonx.Obj
 	}
 }
 
-func initializeParams(version string) *jsonx.Object {
+func initializeParams(version string, advertiseRoots bool) *jsonx.Object {
 	info := jsonx.NewObject()
 	info.Set("name", "alma")
 	info.Set("version", "1.0.0")
+	caps := jsonx.NewObject()
+	if advertiseRoots {
+		roots := jsonx.NewObject()
+		roots.Set("listChanged", true)
+		caps.Set("roots", roots)
+	}
 	p := jsonx.NewObject()
 	p.Set("protocolVersion", version)
-	p.Set("capabilities", jsonx.NewObject())
+	p.Set("capabilities", caps)
 	p.Set("clientInfo", info)
 	return p
 }

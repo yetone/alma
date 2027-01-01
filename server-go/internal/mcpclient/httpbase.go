@@ -291,14 +291,25 @@ func rpcErrorIn(body string) *McpError {
 }
 
 type sessionKey struct{}
+type workspaceKey struct{}
+
+// WorkspaceContext binds an MCP call to a turn's session and candidate root; non-empty HostID marks a remote workspace.
+type WorkspaceContext struct{ SessionID, Path, HostID string }
 
 // WithSession is ctx with session as the chat the MCP calls made under it
 // are for: their requests name it (commonHeaders).
 func WithSession(ctx context.Context, session string) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if session == "" {
 		return ctx
 	}
 	return context.WithValue(ctx, sessionKey{}, session)
+}
+
+func WithWorkspace(ctx context.Context, session, path, hostID string) context.Context {
+	return context.WithValue(WithSession(ctx, session), workspaceKey{}, WorkspaceContext{SessionID: session, Path: path, HostID: hostID})
 }
 
 func sessionOf(ctx context.Context) string {
@@ -307,4 +318,15 @@ func sessionOf(ctx context.Context) string {
 	}
 	s, _ := ctx.Value(sessionKey{}).(string)
 	return s
+}
+
+func WorkspaceFromContext(ctx context.Context) (WorkspaceContext, bool) {
+	if ctx == nil {
+		return WorkspaceContext{}, false
+	}
+	w, ok := ctx.Value(workspaceKey{}).(WorkspaceContext)
+	if w.SessionID == "" {
+		w.SessionID = sessionOf(ctx)
+	}
+	return w, ok
 }

@@ -25,6 +25,8 @@ type fakeMCP struct {
 	mu    sync.Mutex
 	calls []string // tool + " " + JSON args
 	reads []string
+
+	workspaces []mcpclient.WorkspaceContext
 	// result answers CallTool (a JSON text); err fails it; block waits for ctx.
 	result string
 	err    error
@@ -35,6 +37,9 @@ type fakeMCP struct {
 func (f *fakeMCP) CallTool(ctx context.Context, server, tool string, args any, hasArgs bool) (any, error) {
 	f.mu.Lock()
 	f.calls = append(f.calls, server+"/"+tool+" "+jsonx.MarshalString(args))
+	if workspace, ok := mcpclient.WorkspaceFromContext(ctx); ok {
+		f.workspaces = append(f.workspaces, workspace)
+	}
 	res, err, block := f.result, f.err, f.block
 	f.mu.Unlock()
 	if block {
@@ -94,7 +99,7 @@ func mcpView(t *testing.T) *mcpclient.Snapshot {
 }
 
 // mcpTurn runs a turn whose model calls toolName with args, then says done.
-func mcpTurn(t *testing.T, b *fakeBridge, direct map[string]any, toolName, meta, args string) (*llm, nodebridge.TurnFinishRequest) {
+func mcpTurn(t *testing.T, b *fakeBridge, direct map[string]any, toolName, meta, args string, extra ...func(map[string]any)) (*llm, nodebridge.TurnFinishRequest) {
 	t.Helper()
 	argsJSON, _ := json.Marshal(args)
 	l := &llm{script: []func(http.ResponseWriter, http.Flusher){
@@ -109,6 +114,9 @@ func mcpTurn(t *testing.T, b *fakeBridge, direct map[string]any, toolName, meta,
 			"type": "object", "properties": map[string]any{"count": map[string]any{}, "text": map[string]any{"type": "string"}, "server_name": map[string]any{"type": "string"}, "uri": map[string]any{"type": "string"}}}}}
 		if direct != nil {
 			p["mcpDirect"] = direct
+		}
+		for _, fn := range extra {
+			fn(p)
 		}
 	})
 	if fin.Outcome == nil {
@@ -136,6 +144,17 @@ func TestMCPDirectCall(t *testing.T) {
 	}
 	if len(fin.Rearview) != 1 || fin.Rearview[0] != (nodebridge.RearviewVisit{Tool: "srv__echo", Mark: "\u2713"}) {
 		t.Fatalf("rearview = %+v", fin.Rearview)
+	}
+}
+
+func TestMCPDirectCallCarriesWorkspaceToHost(t *testing.T) {
+	b := newFakeBridge()
+	h := &fakeMCP{result: `{"content":[]}`, view: mcpView(t)}
+	b.mcp = h
+	root := t.TempDir()
+	mcpTurn(t, b, defaultDirect, "srv__echo", `{"server":"srv","tool":"echo"}`, `{}`, func(p map[string]any) { p["workspacePath"] = root })
+	if len(h.workspaces) != 1 || h.workspaces[0] != (mcpclient.WorkspaceContext{SessionID: "t1", Path: root}) {
+		t.Fatalf("workspace context = %+v", h.workspaces)
 	}
 }
 
