@@ -138,7 +138,21 @@ func (b *Browser) do(ctx context.Context, op string, s spec, in *jsonx.Object) (
 	// Twice: the browser may have gone away between two requests, and the
 	// first word about it is a dead page.
 	for try := 0; ; try++ {
-		p, fresh, err := b.pageOf(ctx, t)
+		var initPage func(*page) error
+		if op == "navigate" {
+			initPage = func(p *page) error { return c.navigateTo(ctx, p, addr) }
+		} else {
+			initPage = func(p *page) error {
+				b.mu.Lock()
+				back := t.url
+				b.mu.Unlock()
+				if back == "" {
+					return errNoPage
+				}
+				return b.navigate(ctx, p, back)
+			}
+		}
+		p, fresh, err := b.pageOf(ctx, t, op == "navigate", initPage)
 		if err != nil {
 			if try == 0 && errors.Is(err, errGone) {
 				continue
@@ -146,17 +160,13 @@ func (b *Browser) do(ctx context.Context, op string, s spec, in *jsonx.Object) (
 			return nil, err
 		}
 		c.p = p
-		if fresh && op != "navigate" {
-			b.mu.Lock()
-			back := t.url
-			b.mu.Unlock()
-			if err := b.navigate(ctx, p, back); err != nil {
-				return nil, err
-			}
-		}
 		var out *jsonx.Object
 		if op == "navigate" {
-			out, err = c.open(ctx, addr)
+			if fresh {
+				out = c.finishOpen(ctx, addr)
+			} else {
+				out, err = c.open(ctx, addr)
+			}
 		} else {
 			out, err = s.run(c, ctx)
 		}
@@ -235,20 +245,39 @@ func waitLimit(in *jsonx.Object) time.Duration {
 
 func (c *call) navigate(context.Context) (*jsonx.Object, error) { return nil, errNoPage } // open does it
 
-func (c *call) open(ctx context.Context, addr string) (*jsonx.Object, error) {
-	c.closeDialog(ctx)
-	err := c.b.navigate(ctx, c.p, addr)
+func (c *call) navigateTo(ctx context.Context, p *page, addr string) error {
+	err := c.b.navigate(ctx, p, addr)
 	// "nas.local:5000" was typed without a scheme: what doesn't speak
 	// https may speak http.
 	if rest, guessed := strings.CutPrefix(addr, "https://"); err != nil && guessed && !strings.Contains(text(c.in.Val("url")), "://") {
 		s := err.Error()
 		if strings.Contains(s, "ERR_SSL_PROTOCOL_ERROR") || strings.Contains(s, "ERR_CONNECTION_REFUSED") || strings.Contains(s, "ERR_CONNECTION_CLOSED") || strings.Contains(s, "ERR_CONNECTION_RESET") {
-			if c.b.navigate(ctx, c.p, "http://"+rest) == nil {
-				err = nil
+			if c.b.navigate(ctx, p, "http://"+rest) == nil {
+				return nil
 			}
 		}
 	}
-	if err != nil {
+	return err
+}
+
+func (c *call) finishOpen(ctx context.Context, addr string) *jsonx.Object {
+	u, title := c.where(ctx)
+	if u == "" {
+		u = addr
+	}
+	c.b.mu.Lock()
+	c.p.url, c.p.title = u, title
+	c.t.look(u, title)
+	if c.t.url == "" {
+		c.t.url = u // about:blank by name
+	}
+	c.b.mu.Unlock()
+	return obj("url", u, "title", title)
+}
+
+func (c *call) open(ctx context.Context, addr string) (*jsonx.Object, error) {
+	c.closeDialog(ctx)
+	if err := c.navigateTo(ctx, c.p, addr); err != nil {
 		c.b.mu.Lock()
 		blank := c.t.url == "" && c.t.shown() == c.p
 		if blank {
@@ -260,17 +289,7 @@ func (c *call) open(ctx context.Context, addr string) (*jsonx.Object, error) {
 		}
 		return nil, err
 	}
-	u, title := c.where(ctx)
-	if u == "" {
-		u = addr
-	}
-	c.b.mu.Lock()
-	c.t.look(u, title)
-	if c.t.url == "" {
-		c.t.url = u // about:blank by name
-	}
-	c.b.mu.Unlock()
-	return obj("url", u, "title", title), nil
+	return c.finishOpen(ctx, addr), nil
 }
 
 // where is the page's address and title.

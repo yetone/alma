@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -496,5 +497,136 @@ func TestRealIdleAndParking(t *testing.T) {
 	}
 	if got := (asker{t, b, "w3"}).title(); got != "Found 3" {
 		t.Errorf("after the rest: %q", got)
+	}
+}
+
+func TestRealRestoreFailureDoesNotStrandTab(t *testing.T) {
+	t.Parallel()
+	var fail atomic.Bool
+	mux := http.NewServeMux()
+	mux.HandleFunc("/home", func(w http.ResponseWriter, r *http.Request) {
+		if fail.Load() {
+			if hj, ok := w.(http.Hijacker); ok {
+				if conn, _, err := hj.Hijack(); err == nil {
+					_ = conn.Close()
+					return
+				}
+			}
+			http.Error(w, "down", http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprint(w, "<!doctype html><title>Home</title><body>ok</body>")
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(func() { srv.CloseClientConnections(); srv.Close() })
+
+	b := realBrowser(t, t.TempDir(), nil)
+	a := asker{t, b, "w0"}
+	a.ok("navigate", "url", srv.URL+"/home")
+
+	// Park w0 by opening more than maxPages other workspaces.
+	for i := 1; i <= maxPages+1; i++ {
+		asker{t, b, fmt.Sprintf("w%d", i)}.ok("navigate", "url", srv.URL+"/home")
+	}
+
+	// Simulate a transient failure while restoring parked w0.
+	fail.Store(true)
+	if st, o := a.ask("info"); st != 500 {
+		t.Fatalf("expected failed restore to return 500, got %d %s", st, short(o))
+	}
+
+	// Once the site is back, the next request must restore /home rather than
+	// returning chrome-error:// or about:blank.
+	fail.Store(false)
+	o := a.ok("info")
+	if text(o.Val("url")) != srv.URL+"/home" || text(o.Val("title")) != "Home" {
+		t.Fatalf("tab stranded after failed restore: %s", short(o))
+	}
+}
+
+func TestRealConcurrentRestore(t *testing.T) {
+	t.Parallel()
+	var hold atomic.Bool
+	entered := make(chan struct{}, 4)
+	release := make(chan struct{})
+	mux := http.NewServeMux()
+	mux.HandleFunc("/delayed", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if hold.Load() {
+			fmt.Fprint(w, `<!doctype html><script src="/hold.js"></script><title>Delayed</title><body>ready</body>`)
+			return
+		}
+		fmt.Fprint(w, "<!doctype html><title>Delayed</title><body>ready</body>")
+	})
+	mux.HandleFunc("/hold.js", func(w http.ResponseWriter, r *http.Request) {
+		entered <- struct{}{}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+			return
+		}
+		w.Header().Set("Content-Type", "application/javascript")
+		fmt.Fprint(w, "window.__ready = true;")
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(func() { srv.CloseClientConnections(); srv.Close() })
+
+	b := realBrowser(t, t.TempDir(), nil)
+	a := asker{t, b, "w0"}
+	a.ok("navigate", "url", srv.URL+"/delayed")
+
+	// Park w0.
+	for i := 1; i <= maxPages+1; i++ {
+		asker{t, b, fmt.Sprintf("w%d", i)}.ok("navigate", "url", srv.URL+"/delayed")
+	}
+
+	hold.Store(true)
+	type result struct {
+		op     string
+		status int
+		out    *jsonx.Object
+	}
+	r1Ch := make(chan result, 1)
+	go func() {
+		st, out := b.Request(context.Background(), "read", obj("workspace", "w0"))
+		o, _ := jsonx.AsObject(out)
+		r1Ch <- result{"read", st, o}
+	}()
+
+	select {
+	case <-entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("restore request never reached server")
+	}
+
+	// Launch a second request while the first restore is mid-navigation.
+	r2Ch := make(chan result, 1)
+	go func() {
+		st, out := b.Request(context.Background(), "info", obj("workspace", "w0"))
+		o, _ := jsonx.AsObject(out)
+		r2Ch <- result{"info", st, o}
+	}()
+
+	// The second request must wait for restore to finish instead of answering
+	// against about:blank.
+	select {
+	case got := <-r2Ch:
+		close(release)
+		t.Fatalf("concurrent info answered before restore finished: %d %s", got.status, short(got.out))
+	case <-time.After(250 * time.Millisecond):
+	}
+
+	close(release)
+	r1 := <-r1Ch
+	r2 := <-r2Ch
+	if r1.status != 200 || r1.out.Val("success") == false {
+		t.Fatalf("r1 failed: %d %s", r1.status, short(r1.out))
+	}
+	if val, _ := jsonx.AsObject(r1.out.Val("value")); val == nil || text(val.Val("url")) != srv.URL+"/delayed" || !strings.Contains(text(val.Val("text")), "ready") {
+		t.Fatalf("r1 saw wrong page: %s", short(r1.out))
+	}
+	if r2.status != 200 || text(r2.out.Val("url")) != srv.URL+"/delayed" || text(r2.out.Val("title")) != "Delayed" {
+		t.Fatalf("r2 saw wrong page: %d %s", r2.status, short(r2.out))
 	}
 }

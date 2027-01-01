@@ -76,11 +76,11 @@ type live struct {
 // tab is what one workspace (else one thread) looks at.
 type tab struct {
 	key string
-	mu  sync.Mutex // one opening at a time
 
 	// Under Browser.mu:
-	pages      []*page // the last is shown; those before it opened it
-	joining    int     // pop-ups on their way into pages
+	pages      []*page       // the last is shown; those before it opened it
+	opening    chan struct{} // closed when an opening or restore finishes
+	joining    int           // pop-ups on their way into pages
 	joined     chan struct{}
 	url, title string // of the last look, to open it again
 	used       time.Time
@@ -100,12 +100,13 @@ type page struct {
 	session string
 
 	// Under Browser.mu:
-	changed chan struct{} // closed at each change below
-	loaders map[string]bool
-	dom     bool
-	loaded  bool
-	gone    bool
-	dlg     *jsonx.Object // a dialog that waits for the caller
+	url, title string        // last seen by Target.targetInfoChanged
+	changed    chan struct{} // closed at each change below
+	loaders    map[string]bool
+	dom        bool
+	loaded     bool
+	gone       bool
+	dlg        *jsonx.Object // a dialog that waits for the caller
 }
 
 func New(cfg Config) *Browser {

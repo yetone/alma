@@ -53,8 +53,11 @@ func (b *Browser) on(l *live, e event) {
 		}
 		b.mu.Lock()
 		defer b.mu.Unlock()
-		if p := l.byTarget[v.TargetInfo.TargetID]; p != nil && p.t.shown() == p {
-			p.t.look(v.TargetInfo.URL, v.TargetInfo.Title)
+		if p := l.byTarget[v.TargetInfo.TargetID]; p != nil {
+			p.url, p.title = v.TargetInfo.URL, v.TargetInfo.Title
+			if p.t.shown() == p {
+				p.t.look(p.url, p.title)
+			}
 		}
 	case "Target.targetDestroyed", "Target.targetCrashed":
 		var v struct{ TargetID string }
@@ -157,7 +160,7 @@ func (t *tab) shown() *page {
 
 // look remembers where the tab is.
 func (t *tab) look(url, title string) {
-	if url == "" || url == "about:blank" {
+	if url == "" || url == "about:blank" || strings.HasPrefix(url, "chrome-error://") {
 		return
 	}
 	t.url, t.title = url, title
@@ -171,16 +174,45 @@ func (b *Browser) removeLocked(p *page) {
 	for i, q := range p.t.pages {
 		if q == p {
 			p.t.pages = append(p.t.pages[:i:i], p.t.pages[i+1:]...)
+			if top := p.t.shown(); top != nil {
+				p.t.look(top.url, top.title)
+			}
 			break
 		}
 	}
+}
+
+// discard forgets an unpublished or failed page and closes its target.
+func (b *Browser) discard(p *page) {
+	b.mu.Lock()
+	b.removeLocked(p)
+	b.mu.Unlock()
+	p.l.c.start("", "Target.closeTarget", map[string]any{"targetId": p.target})
+}
+
+func (b *Browser) publish(l *live, t *tab, p *page) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if p.gone || b.live != l {
+		b.removeLocked(p)
+		if !l.c.alive() {
+			return errGone
+		}
+		return errPageGone
+	}
+	// Keep any pop-up that joined during navigation on top.
+	t.pages = append([]*page{p}, t.pages...)
+	if t.shown() == p {
+		t.look(p.url, p.title)
+	}
+	return nil
 }
 
 // join makes a pop-up the tab's page.
 func (b *Browser) join(l *live, t *tab, target string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_, err := b.attach(ctx, l, t, target)
+	_, err := b.attach(ctx, l, t, target, true)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if t.joining--; t.joining == 0 {
@@ -191,7 +223,7 @@ func (b *Browser) join(l *live, t *tab, target string) {
 	}
 }
 
-func (b *Browser) attach(ctx context.Context, l *live, t *tab, target string) (*page, error) {
+func (b *Browser) attach(ctx context.Context, l *live, t *tab, target string, publish bool) (*page, error) {
 	raw, err := l.c.call(ctx, "", "Target.attachToTarget", map[string]any{"targetId": target, "flatten": true})
 	if err != nil {
 		return nil, err
@@ -217,13 +249,19 @@ func (b *Browser) attach(ctx context.Context, l *live, t *tab, target string) (*
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if err == nil && (p.gone || b.live != l) {
-		err = errPageGone
+		if !l.c.alive() {
+			err = errGone
+		} else {
+			err = errPageGone
+		}
 	}
 	if err != nil {
 		b.removeLocked(p)
 		return nil, err
 	}
-	t.pages = append(t.pages, p)
+	if publish {
+		t.pages = append(t.pages, p)
+	}
 	return p, nil
 }
 
@@ -256,49 +294,84 @@ func (b *Browser) applyView(ctx context.Context, p *page) error {
 	return nil
 }
 
-// pageOf is the page the tab shows, opened when it has none. fresh: it was
-// opened now and is blank.
-func (b *Browser) pageOf(ctx context.Context, t *tab) (p *page, fresh bool, err error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	b.mu.Lock()
-	joined := t.joined
-	if t.joining == 0 {
-		joined = nil
-	}
-	b.mu.Unlock()
-	if joined != nil {
-		select {
-		case <-joined:
-		case <-time.After(5 * time.Second):
-		case <-ctx.Done():
-			return nil, false, ctx.Err()
+// pageOf is the page the tab shows, opened when it has none. When a new
+// target is opened, init runs on it before it is published to other callers,
+// and a failed opening discards the target without altering t.url.
+func (b *Browser) pageOf(ctx context.Context, t *tab, open bool, init func(*page) error) (p *page, fresh bool, err error) {
+	waitedJoin := false
+	for {
+		b.mu.Lock()
+		if !waitedJoin && t.joining > 0 {
+			joined := t.joined
+			b.mu.Unlock()
+			waitedJoin = true
+			select {
+			case <-joined:
+			case <-time.After(5 * time.Second):
+			case <-ctx.Done():
+				return nil, false, ctx.Err()
+			}
+			continue
 		}
+		if t.opening != nil {
+			opening := t.opening
+			b.mu.Unlock()
+			select {
+			case <-opening:
+				continue
+			case <-ctx.Done():
+				return nil, false, ctx.Err()
+			}
+		}
+		p = t.shown()
+		if p != nil && p.l.c.alive() {
+			b.mu.Unlock()
+			return p, false, nil
+		}
+		if !open && t.url == "" {
+			b.mu.Unlock()
+			return nil, false, errNoPage
+		}
+		done := make(chan struct{})
+		t.opening = done
+		b.mu.Unlock()
+
+		defer func() {
+			b.mu.Lock()
+			t.opening = nil
+			close(done)
+			b.mu.Unlock()
+		}()
+		l, err := b.running(ctx)
+		if err != nil {
+			return nil, false, err
+		}
+		b.parkOthers(l, t)
+		raw, err := l.c.call(ctx, "", "Target.createTarget", map[string]any{"url": "about:blank"})
+		if err != nil {
+			return nil, false, err
+		}
+		var v struct{ TargetID string }
+		if err := json.Unmarshal(raw, &v); err != nil {
+			return nil, false, err
+		}
+		p, err = b.attach(ctx, l, t, v.TargetID, false)
+		if err != nil {
+			l.c.start("", "Target.closeTarget", map[string]any{"targetId": v.TargetID})
+			return nil, false, err
+		}
+		if init != nil {
+			if err := init(p); err != nil {
+				b.discard(p)
+				return nil, false, err
+			}
+		}
+		if err := b.publish(l, t, p); err != nil {
+			b.discard(p)
+			return nil, false, err
+		}
+		return p, true, nil
 	}
-	b.mu.Lock()
-	p = t.shown()
-	b.mu.Unlock()
-	if p != nil && p.l.c.alive() {
-		return p, false, nil
-	}
-	l, err := b.running(ctx)
-	if err != nil {
-		return nil, false, err
-	}
-	b.parkOthers(l, t)
-	raw, err := l.c.call(ctx, "", "Target.createTarget", map[string]any{"url": "about:blank"})
-	if err != nil {
-		return nil, false, err
-	}
-	var v struct{ TargetID string }
-	if err := json.Unmarshal(raw, &v); err != nil {
-		return nil, false, err
-	}
-	p, err = b.attach(ctx, l, t, v.TargetID)
-	if err != nil {
-		l.c.start("", "Target.closeTarget", map[string]any{"targetId": v.TargetID})
-	}
-	return p, true, err
 }
 
 // parkOthers closes the pages nobody looked at for the longest time, when
@@ -362,6 +435,9 @@ func (b *Browser) waitLoad(ctx context.Context, p *page, begun func() bool) erro
 		held, gone, changed := p.dlg != nil, p.gone, p.changed
 		b.mu.Unlock()
 		if gone {
+			if !p.l.c.alive() {
+				return errGone
+			}
 			return errPageGone
 		}
 		if done || held {
@@ -380,6 +456,9 @@ func (b *Browser) waitLoad(ctx context.Context, p *page, begun func() bool) erro
 		case <-ctx.Done():
 			if dom {
 				return nil
+			}
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return ctx.Err()
 			}
 			return errf("In-app browser navigation timed out after 20000ms")
 		}
@@ -427,6 +506,9 @@ func (b *Browser) await(ctx context.Context, p *page, method string, params any)
 			}
 			p.l.c.forget(id)
 			if gone {
+				if !p.l.c.alive() {
+					return nil, errGone
+				}
 				return nil, errPageGone
 			}
 			return nil, &dialogError{dlg, true}
