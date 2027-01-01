@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/acpsession"
+	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/modelcaps"
 	"github.com/yetone/alma/server-go/internal/providers"
@@ -44,6 +45,12 @@ func (s *Server) turnCompactInputs(ctx context.Context, db *sql.DB, threadID, pr
 		}
 	}
 	c.Settings = turnprep.AutoCompact(settings)
+	sm, _ := c.Settings.Val("summaryModel").(string)
+	if pid, _, ok := embeddings.ParseModelString(sm); ok && !strings.HasPrefix(pid, "plugin:") {
+		if err := db.QueryRowContext(ctx, `SELECT 1 FROM providers WHERE id = ?`, pid).Scan(new(int)); errors.Is(err, sql.ErrNoRows) {
+			c.Settings.Set("summaryModel", nil)
+		}
+	}
 	if c.Settings.Val("enabled") != true {
 		return c // no window
 	}

@@ -92,4 +92,29 @@ func TestG454CompactChecks(t *testing.T) {
 	if _, _, why := s.compactManualGo(ctx, "none", ""); why != "compact: Node up" {
 		t.Errorf("Node up: %q", why)
 	}
+
+	provider("chat", "openai", 1)
+	exec(`UPDATE app_settings SET settings_data = '{"chat":{"autoCompact":{"summaryModel":"off:group/fast:v2"}}}' WHERE id = 'default'`)
+	checkAuto := func(pid, mid string, available bool) {
+		t.Helper()
+		compact := s.turnCompactInputs(ctx, db, "none", "chat", "main")
+		has, isTurn, why := turnSummaryInputs(ctx, db, "chat:main", "chat", "main", compact, "")
+		summary, pwhy := presendSummaryInputs(ctx, db, "chat:main", compact, nil)
+		if has != available || isTurn != (pid == "chat") || why != "" || pwhy != "" || summary.Val("providerId") != pid || summary.Val("modelId") != mid {
+			t.Errorf("auto %s:%s: has=%t isTurn=%t %q / %v %q", pid, mid, has, isTurn, why, summary, pwhy)
+		}
+	}
+	checkAuto("off", "group/fast:v2", false)
+	exec(`DELETE FROM providers WHERE id = 'off'`)
+	checkAuto("chat", "main", true)
+	provider("off", "openai", 1)
+	checkAuto("off", "group/fast:v2", true)
+	exec(`UPDATE app_settings SET settings_data = '{"chat":{"autoCompact":{"enabled":false,"summaryModel":"missing:fast"}}}' WHERE id = 'default'`)
+	if _, status, _, why := s.planCompactManual(ctx, "plug", "off:other"); status != 0 || why != "compact: plugin summary provider" {
+		t.Errorf("missing: %d %q", status, why)
+	}
+	exec(`ALTER TABLE providers RENAME TO unavailable`)
+	if _, status, _, why := s.planCompactManual(ctx, "plug", ""); status != 0 || why != "compact: summary provider unread" {
+		t.Errorf("unreadable: %d %q", status, why)
+	}
 }
