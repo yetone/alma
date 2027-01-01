@@ -48,14 +48,11 @@ func TestG389FakeSSH(t *testing.T) {
 	os.Exit(0)
 }
 
-// G389: a remote workspace's AI conflict resolution in Go: the conflicts
-// are read and the resolution written through the host daemon, and git add
-// runs over ssh.
-func TestG389RemoteResolveAI(t *testing.T) {
+func resolveAIService(t *testing.T) (*Service, *mockllm.Server) {
+	t.Helper()
 	t.Setenv("ALMA_USER_DATA_DIR", t.TempDir())
 	t.Setenv("ALMA_PLUGINS_DIR", t.TempDir())
 	t.Setenv("ALMA_NODE_REMOTE_GIT", "")
-	logPath := filepath.Join(t.TempDir(), "ssh.log")
 	llm := mockllm.New()
 	t.Cleanup(llm.Close)
 	db := prCheckoutDB(t)
@@ -84,6 +81,12 @@ func TestG389RemoteResolveAI(t *testing.T) {
 	dbf := func() *sql.DB { return db }
 	s := &Service{DB: dbf, Gen: &toolgen.Service{DB: dbf, Net: &providers.Streamer{DB: dbf},
 		Internal: ai.Internal{RetrySleep: func(context.Context, time.Duration) error { return nil }}}}
+	return s, llm
+}
+
+func TestG389RemoteResolveAI(t *testing.T) {
+	s, llm := resolveAIService(t)
+	logPath := filepath.Join(t.TempDir(), "ssh.log")
 	s.RemoteGit = func(hostID, cwd string) (func([]string) (string, []string), error) {
 		return func(args []string) (string, []string) {
 			script := "cd " + cwd + " && git " + strings.Join(args, " ")
@@ -125,5 +128,43 @@ func TestG389RemoteResolveAI(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(logPath); strings.Count(string(b), "cd /srv/proj && git add -- a.txt\n") != 2 {
 		t.Errorf("ssh log %q", b)
+	}
+}
+
+func TestNestedRepoResolvesItsOwnConflictsWithAI(t *testing.T) {
+	outer := prCheckoutRepo(t)
+	mpWrite(t, outer, "a.txt", "outer\n")
+	sub := filepath.Join(outer, "sub")
+	gitAt(t, outer, "init", "-b", "main", sub)
+	commit := func(text string) {
+		mpWrite(t, sub, "a.txt", text+"\n")
+		gitAt(t, sub, "add", "a.txt")
+		gitAt(t, sub, "commit", "-m", text)
+	}
+	commit("base")
+	gitAt(t, sub, "switch", "-c", "theirs")
+	commit("theirs")
+	gitAt(t, sub, "switch", "main")
+	commit("ours")
+	s, llm := resolveAIService(t)
+	addWS(t, s.DB(), "w", "p", outer, 0, nil, nil)
+	r := router.New("")
+	s.Register(r)
+	for _, c := range []struct{ route, body string }{
+		{"resolve-ai", `{"filePath":"a.txt"}`},
+		{"resolve-all-ai", `{}`},
+	} {
+		gitAt(t, sub, "reset", "--hard", "main")
+		if _, err := (&git{cwd: sub}).runAllowed([]int{1}, 0, "merge", "theirs"); err != nil {
+			t.Fatalf("%s: expected a merge conflict: %v", c.route, err)
+		}
+		llm.Enqueue(mockllm.Reply{Text: "merged\n"})
+		routetest.Obj(t, r, "POST", workflowGit+"conflicts/"+c.route+"?repo=sub", c.body, 200)
+		if got := mpRead(t, outer, "a.txt"); got != "outer\n" {
+			t.Errorf("%s: workspace a.txt = %q", c.route, got)
+		}
+		if wt, st := mpRead(t, sub, "a.txt"), gitAt(t, sub, "show", ":a.txt"); wt != "merged" || st != "merged" {
+			t.Errorf("%s: nested a.txt: worktree %q, staged %q", c.route, wt, st)
+		}
 	}
 }
