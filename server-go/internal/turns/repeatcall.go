@@ -49,7 +49,11 @@ func (g *repeatGuard) check(parts []ai.UIMessagePart) *nodebridge.TurnError {
 			continue
 		}
 		g.seen[p.ToolCallID] = true
-		key := repeatCallKey(p)
+		key, ok := repeatCallKey(p)
+		if !ok {
+			g.last, g.run = "", 0
+			continue
+		}
 		if key == g.last {
 			g.run++
 		} else {
@@ -71,7 +75,11 @@ func repeatCallTool(p *ai.UIMessagePart) string {
 
 // repeatCallKey is the call's tool, input and result, without the result's
 // timings (Bash's durationMs, a finishedAt), which differ on every run.
-func repeatCallKey(p *ai.UIMessagePart) string {
+// Returns ok=false when a succeeded call has neither input arguments nor a
+// recorded output (e.g. an ACP adapter such as pi-acp omitting rawInput and
+// rawOutput), so consecutive distinct calls are not collapsed into one key
+// (GitHub: #1244).
+func repeatCallKey(p *ai.UIMessagePart) (string, bool) {
 	in, _ := json.Marshal(p.Input)
 	var out []byte
 	if p.State == ai.ToolStateOutputError {
@@ -80,6 +88,9 @@ func repeatCallKey(p *ai.UIMessagePart) string {
 		}
 	} else {
 		out, _ = json.Marshal(p.Output)
+		if (string(in) == "null" || string(in) == "{}") && (string(out) == "null" || string(out) == `""`) {
+			return "", false
+		}
 		var obj map[string]any
 		if json.Unmarshal(out, &obj) == nil && obj != nil {
 			for k := range obj {
@@ -90,5 +101,5 @@ func repeatCallKey(p *ai.UIMessagePart) string {
 			out, _ = json.Marshal(obj)
 		}
 	}
-	return repeatCallTool(p) + "\x00" + string(in) + "\x00" + p.State + "\x00" + string(out)
+	return repeatCallTool(p) + "\x00" + string(in) + "\x00" + p.State + "\x00" + string(out), true
 }

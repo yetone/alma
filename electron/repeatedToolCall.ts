@@ -47,6 +47,20 @@ function keyOf(p: PartLike): string {
     return `${toolOf(p)}\0${JSON.stringify(p.input ?? null)}\0${p.state}\0${out}`;
 }
 
+/**
+ * A completed call with empty input ({} / null / undefined) and missing output
+ * (null / undefined / '') gives the guard no evidence that consecutive calls
+ * ran the same command with the same result — e.g. an ACP adapter such as
+ * pi-acp omitting rawInput and rawOutput on bash calls (GitHub: #1244).
+ */
+function hasInsufficientEvidence(p: PartLike): boolean {
+    if (p.state !== 'output-available') return false;
+    const emptyInput =
+        p.input == null || (typeof p.input === 'object' && !Array.isArray(p.input) && Object.keys(p.input as Record<string, unknown>).length === 0);
+    if (!emptyInput) return false;
+    return p.output == null || p.output === '';
+}
+
 /** One turn's guard: check(parts) returns the error once one call has repeated REPEATED_CALL_MAX times in a row. */
 export function createRepeatedToolCallGuard(): { check(parts: readonly unknown[] | undefined): RepeatedToolCallError | null } {
     const seen = new Set<string>();
@@ -60,6 +74,11 @@ export function createRepeatedToolCallGuard(): { check(parts: readonly unknown[]
                 if (!isToolType(p?.type) || !p.toolCallId || (p.state !== 'output-available' && p.state !== 'output-error')) continue;
                 if (seen.has(p.toolCallId)) continue;
                 seen.add(p.toolCallId);
+                if (hasInsufficientEvidence(p)) {
+                    last = '';
+                    run = 0;
+                    continue;
+                }
                 const key = keyOf(p);
                 if (key === last) run++;
                 else {

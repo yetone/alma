@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/ai/jsjson"
 )
 
 func bashPart(id, cmd, stdout string, ms int) ai.UIMessagePart {
@@ -78,5 +79,87 @@ func TestHasFinishedStep(t *testing.T) {
 	failed := ai.UIMessagePart{Type: "tool-Write", ToolCallID: "w", State: ai.ToolStateOutputError}
 	if !hasFinishedStep([]ai.UIMessagePart{failed}) {
 		t.Fatal("a failed call is a step too")
+	}
+}
+
+func TestRepeatGuardIgnoresEmptyInputAndMissingOutput(t *testing.T) {
+	cases := []struct {
+		name string
+		part ai.UIMessagePart
+	}{
+		{"lowercase bash empty obj + JSNull", ai.UIMessagePart{Type: "tool-bash", State: ai.ToolStateOutputAvailable, Input: jsjson.NewObject(), Output: ai.JSNull}},
+		{"capitalized Bash empty map + nil", ai.UIMessagePart{Type: "tool-Bash", State: ai.ToolStateOutputAvailable, Input: map[string]any{}, Output: nil}},
+		{"empty obj + empty string", ai.UIMessagePart{Type: "tool-bash", State: ai.ToolStateOutputAvailable, Input: map[string]any{}, Output: ""}},
+		{"nil input + nil output", ai.UIMessagePart{Type: "tool-bash", State: ai.ToolStateOutputAvailable, Input: nil, Output: nil}},
+		{"dynamic-tool bash", ai.UIMessagePart{Type: "dynamic-tool", ToolName: "bash", State: ai.ToolStateOutputAvailable, Input: jsjson.NewObject(), Output: ai.JSNull}},
+		{"dynamic-tool Bash", ai.UIMessagePart{Type: "dynamic-tool", ToolName: "Bash", State: ai.ToolStateOutputAvailable, Input: map[string]any{}, Output: nil}},
+	}
+	for _, c := range cases {
+		var g repeatGuard
+		parts := make([]ai.UIMessagePart, repeatCallMax+10)
+		for i := range parts {
+			p := c.part
+			p.ToolCallID = "e" + strconv.Itoa(i)
+			parts[i] = p
+		}
+		if err := g.check(parts); err != nil {
+			t.Errorf("%s: tripped on unobservable calls: %+v", c.name, err)
+		}
+	}
+}
+
+func TestRepeatGuardEmptyCallBreaksStreakButKeepsRealLoops(t *testing.T) {
+	// An unobservable call between two streaks of 19 real calls breaks the streak.
+	var g repeatGuard
+	var parts []ai.UIMessagePart
+	for i := 0; i < repeatCallMax-1; i++ {
+		parts = append(parts, bashPart("a"+strconv.Itoa(i), "rm -f out.txt", "", 1))
+	}
+	parts = append(parts, ai.UIMessagePart{Type: "tool-bash", ToolCallID: "empty", State: ai.ToolStateOutputAvailable, Input: jsjson.NewObject(), Output: ai.JSNull})
+	for i := 0; i < repeatCallMax-1; i++ {
+		parts = append(parts, bashPart("b"+strconv.Itoa(i), "rm -f out.txt", "", 1))
+	}
+	if err := g.check(parts); err != nil {
+		t.Fatalf("empty call did not break streak: %+v", err)
+	}
+
+	// Explicit input with missing output still trips at repeatCallMax.
+	g = repeatGuard{}
+	var withInput []ai.UIMessagePart
+	for i := 0; i < repeatCallMax; i++ {
+		withInput = append(withInput, ai.UIMessagePart{
+			Type: "tool-bash", ToolCallID: "i" + strconv.Itoa(i), State: ai.ToolStateOutputAvailable,
+			Input: map[string]any{"command": "printf same"}, Output: ai.JSNull,
+		})
+	}
+	if err := g.check(withInput); err == nil || err.Name != "RepeatedToolCallError" {
+		t.Fatalf("expected trip with explicit input, got %+v", err)
+	}
+
+	// Empty input with repeated non-empty output still trips at repeatCallMax.
+	g = repeatGuard{}
+	var withOutput []ai.UIMessagePart
+	for i := 0; i < repeatCallMax; i++ {
+		withOutput = append(withOutput, ai.UIMessagePart{
+			Type: "tool-status", ToolCallID: "o" + strconv.Itoa(i), State: ai.ToolStateOutputAvailable,
+			Input: map[string]any{}, Output: map[string]any{"ok": true},
+		})
+	}
+	if err := g.check(withOutput); err == nil || err.Name != "RepeatedToolCallError" {
+		t.Fatalf("expected trip with non-empty output, got %+v", err)
+	}
+
+	// Repeated errors with empty input still trip at repeatCallMax.
+	g = repeatGuard{}
+	errMsg := "command failed"
+	var errParts []ai.UIMessagePart
+	for i := 0; i < repeatCallMax; i++ {
+		errParts = append(errParts, ai.UIMessagePart{
+			Type: "tool-bash", ToolCallID: "err" + strconv.Itoa(i), State: ai.ToolStateOutputError,
+			Input: map[string]any{}, ErrorText: &errMsg,
+		})
+	}
+	if err := g.check(errParts); err == nil || err.Name != "RepeatedToolCallError" {
+		t.Fatalf("expected trip on repeated errors, got %+v", err)
 	}
 }
