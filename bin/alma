@@ -1938,8 +1938,8 @@ Usage:
 
   alma usage [--since 7d|DATE] [--until DATE] [--by day|model|provider] [--json]
                                        Usage statistics
-  alma export                          Export all data to file
-  alma import <file>                   Import data from file
+  alma export                          Export a ZIP backup (restore in Settings > Data)
+  alma import <file>                   Import a legacy JSON backup
 
   alma workspace list                  List workspaces
   alma workspace set <id> <path>       Update workspace path
@@ -5774,11 +5774,20 @@ Environment:
 
     // ── Export / Import ─────────────────────────────────────
     if (cmd === 'export') {
-        const fs = await import('fs');
+        const fs = _fs.promises;
         const resp = await apiRaw('GET', '/api/data/export');
-        const data = await resp.text();
-        const filename = `alma-export-${new Date().toISOString().slice(0, 10)}.json`;
-        fs.writeFileSync(filename, data);
+        const type = resp.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+        const ext = type === 'application/zip' ? 'zip' : 'json';
+        const filename = `alma-export-${new Date().toISOString().slice(0, 10)}.${ext}`;
+        // Stream the raw bytes. A failed download must not replace an earlier backup.
+        const dir = await fs.mkdtemp('.alma-export-');
+        const staged = _path.join(dir, filename);
+        try {
+            await fs.writeFile(staged, resp.body, { mode: 0o600 });
+            await fs.rename(staged, filename);
+        } finally {
+            await fs.rm(dir, { recursive: true, force: true });
+        }
         console.log(`✅ Data exported to: ${filename}`);
         return;
     }
