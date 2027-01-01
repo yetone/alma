@@ -82,9 +82,14 @@ func (a *App) w1ReferenceInChat(s *artState, n *api.ArtFileNode) {
 	if key == "" {
 		key = a.current
 	}
+	ref := w1FileReference(s, n)
+	a.cmpRefInsertExternal(key, ref.Label, ref.URI, true) // composer_refs.go
+}
+
+func w1FileReference(s *artState, n *api.ArtFileNode) cvSplitDrag {
 	label := n.Name
 	if n.Type == "directory" {
 		label += "/"
 	}
-	a.cmpRefInsertExternal(key, label, apFileURI(s.wsID, n.Path), true) // composer_refs.go
+	return cvSplitDrag{Kind: "file", Label: label, URI: apFileURI(s.wsID, n.Path)}
 }

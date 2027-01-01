@@ -335,6 +335,11 @@ func (a *App) artTreeRowIn(c *ui.Context, p *theme.Palette, s *artState, r artTr
 		}
 	}
 	row.ContextMenu(func(m *ui.Menu) { a.artRowMenu(c, m, s, n) })
+	if !s.hd && s.wsID != "" {
+		// w8ComposerDrop takes the same reference as "Mention in chat".
+		// The row is keyed by path. Encode its URI once per workspace.
+		row.Drag(*ui.Local(row, s.wsID, func() cvSplitDrag { return w1FileReference(s, n) }))
+	}
 	into := n.Path // where files dropped on the row go: the folder, or the file's
 	if !dir {
 		if into = path.Dir(n.Path); into == "." {
