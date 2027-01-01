@@ -400,7 +400,9 @@ type bdForm struct {
 	tab                      string // Board settings tab: ""|"general", "adv", "autopilot"
 	busy                     bool
 	err                      string
-	placeSel                 selectState // the place Select (bd_page.go)
+	placeSel                 selectState  // the place Select (bd_page.go)
+	browseStore              *herdr.Store // the server this form is browsing
+	browsePres               presence
 	agentSel                 selectState // the agent Select (bd_page.go)
 	proj                     string      // the project picked (bdProjectKey); "" = none
 	projects                 []bdProject // the projects it can sync with
@@ -1008,11 +1010,11 @@ func (a *App) bdMove(id, col string, index int) {
 // bdPlace reads the place field: a folder, or a workspace's name with the
 // folder it has (bdSpacePlace), since two workspaces can share a name.
 func bdPlace(s string) (workspace, folder, cwd string) {
-	s = strings.TrimSpace(s)
 	if name, dir, ok := strings.Cut(s, "\n"); ok {
-		return name, dir, ""
+		return strings.TrimSpace(name), strings.TrimSpace(dir), ""
 	}
-	if strings.HasPrefix(s, "/") || strings.HasPrefix(s, "~") || strings.HasPrefix(s, ".") ||
+	s = strings.TrimSpace(s)
+	if strings.HasPrefix(s, "/") || strings.HasPrefix(s, `\\`) || strings.HasPrefix(s, "~") || strings.HasPrefix(s, ".") ||
 		(len(s) > 2 && s[1] == ':' && (s[2] == '\\' || s[2] == '/')) {
 		return "", "", s
 	}
@@ -1021,7 +1023,9 @@ func bdPlace(s string) (workspace, folder, cwd string) {
 
 // bdSpacePlace is a workspace as the place field's value.
 func bdSpacePlace(name, folder string) string {
-	if folder == "" {
+	// Keep an explicitly named workspace distinct from a UNC folder, even
+	// on older boards that saved the share as a name without its folder.
+	if folder == "" && !strings.HasPrefix(name, `\\`) && !strings.HasPrefix(name, "//") {
 		return name
 	}
 	return name + "\n" + folder

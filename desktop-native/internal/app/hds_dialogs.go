@@ -474,7 +474,7 @@ func (a *App) hdsNewWorkspaceDialog(c *ui.Context, p *theme.Palette, sel hdsSel)
 	}
 	cancel := func() {
 		switch {
-		case s.browse.naming:
+		case s.browse.open && s.browse.naming:
 			s.browse.naming = false // Escape drops the new folder's name first
 		case s.browse.open:
 			s.browse.open = false // then leaves the browser, not the dialog
@@ -530,21 +530,7 @@ func (a *App) hdsNewWorkspaceDialog(c *ui.Context, p *theme.Palette, sel hdsSel)
 					s.newWsFolder, s.browse.open = s.browse.chosen(), false
 				}
 			}
-			g4DlgHeader(c, p, i18n.T("herdr.newWorkspace.chooseTitle", "Choose a folder"), "")
-			a.hdsBrowseBody(c, p, st, choose)
-			g4DlgFooter(c, func() {
-				if g4Btn(c, p, g4B{v: g4Ghost, icon: artFIFolderPlus, iconSize: 13, label: i18n.T("herdr.newWorkspace.newFolder", "New Folder"),
-					disabled: s.browse.path == "" || s.browse.naming}).Clicked() {
-					a.hdsStartNewFolder()
-				}
-				ui.Box(c).Grow(1)
-				if g4Btn(c, p, g4B{v: g4Outline, label: i18n.T("common.back", "Back")}).Clicked() {
-					s.browse.open = false
-				}
-				if g4Btn(c, p, g4B{v: g4Primary, label: i18n.T("herdr.newWorkspace.choose", "Choose"), disabled: s.browse.path == ""}).Clicked() {
-					choose()
-				}
-			})
+			a.hdsBrowsePanel(c, p, st, choose, func() { s.browse.open = false })
 			return
 		}
 		g4DlgHeader(c, p, i18n.T("herdr.newWorkspace.title", "New workspace"), "")

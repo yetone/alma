@@ -126,6 +126,11 @@ func TestBdPlaceSent(t *testing.T) {
 		{"app\n/u/me/app", map[string]any{"workspace": "app", "workspaceFolder": "/u/me/app"}},
 		{"/u/me/app", map[string]any{"cwd": "/u/me/app"}},
 		{`C:\code\app`, map[string]any{"cwd": `C:\code\app`}},
+		{`\\nas\share\app`, map[string]any{"cwd": `\\nas\share\app`}},
+		{`\\wsl.localhost\Ubuntu\home\me\app`, map[string]any{"cwd": `\\wsl.localhost\Ubuntu\home\me\app`}},
+		{`\\wsl$\Debian\home\me\app`, map[string]any{"cwd": `\\wsl$\Debian\home\me\app`}},
+		{"//wsl.localhost/Ubuntu/home/me/app", map[string]any{"cwd": "//wsl.localhost/Ubuntu/home/me/app"}},
+		{"app\n" + `\\nas\share\app`, map[string]any{"workspace": "app", "workspaceFolder": `\\nas\share\app`}},
 	} {
 		got := map[string]any{}
 		bdPutPlace(got, c.place)
@@ -136,6 +141,26 @@ func TestBdPlaceSent(t *testing.T) {
 		if back := bdPlaceOf(ws, folder, cwd); back != c.place {
 			t.Errorf("%q reads back as %q", c.place, back)
 		}
+	}
+}
+
+// Saving unrelated settings leaves a name from an older board alone.
+// Picking a folder replaces the whole place. Clearing a card restores
+// inheritance from the board.
+func TestBdReselectFolder(t *testing.T) {
+	share := `\\wsl$\Ubuntu\home\me\app`
+	f := bdForm{place: bdPlaceOf(share, "", "")}
+	if body := bdBoardBody(&f, "renamed", false, false); body["workspace"] != share || body["cwd"] != "" {
+		t.Fatalf("renaming the board changed its place: %v", body)
+	}
+	f.place = share
+	if body := bdBoardBody(&f, "renamed", false, false); body["workspace"] != "" || body["cwd"] != share {
+		t.Fatalf("reselecting the share did not replace the workspace: %v", body)
+	}
+	st := bdState{}
+	cd := bdCard{Cwd: share}
+	if body := st.cardEdits(&cd); body["workspace"] != "" || body["cwd"] != "" {
+		t.Fatalf("clearing the card did not restore the board's place: %v", body)
 	}
 }
 

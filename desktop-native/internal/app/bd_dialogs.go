@@ -32,6 +32,75 @@ func bdPickDir(win *mygo.Window) string {
 	return paths[0]
 }
 
+// A board can save a folder as soon as the server lists it. Keep that
+// response pending until the picker has handled this frame's input.
+type bdFolderRequest struct {
+	filter  string
+	opening string // the row a double-click is opening
+	exact   bool   // a child of the listed directory, not a typed path
+	choose  bool
+	apply   func()
+}
+
+func (b *hdsBrowse) cancelPlaceRequest() {
+	b.seq++
+	b.pending = nil
+	b.loading, b.newBusy, b.naming = false, false, false
+}
+
+func (a *App) bdFolderDialog(c *ui.Context, p *theme.Palette, store *herdr.Store, f *bdForm) {
+	b := &a.hds.browse
+	// The form can survive a trip to another page. New workspace and
+	// handoff may have opened this browser on another computer meanwhile.
+	if b.forPlace != &f.place || store == nil || (f.browseStore != nil && f.browseStore != store) {
+		f.browseStore, f.browsePres = nil, presence{}
+		return
+	}
+	back := func() {
+		f.browseStore = nil
+		b.cancelPlaceRequest()
+	}
+	cancel := func() {
+		if b.naming {
+			b.cancelPlaceRequest()
+			return
+		}
+		back()
+	}
+	msgDialog(c, p, "bd-folder", &f.browsePres, f.browseStore != nil, cancel, 480, func() {
+		// Enter is read before the rows and footer. Resolve it only after
+		// the selection and any cancellation from this frame are known.
+		confirm := false
+		a.hdsBrowsePanel(c, p, store, func() { confirm = true }, back)
+		if f.browseStore == nil {
+			return
+		}
+		if r := b.pending; r != nil && r.apply != nil {
+			b.pending = nil
+			r.apply()
+			confirm = r.choose && b.err == ""
+			c.Invalidate()
+		}
+		if !confirm || !b.canChoose() {
+			return
+		}
+		if typed := hdsTypedPath(b.filter); typed != "" {
+			// As with Enter, open it on the server before confirming.
+			a.hdsBrowseTo(store, typed, "")
+			return
+		}
+		if b.sel != "" {
+			// A subfolder can be visible but inaccessible. Commit only the
+			// path the server lists, while this form still owns the picker.
+			a.hdsOpenDir(store, b.sel)
+			b.pending.choose = true
+			return
+		}
+		f.place = b.path
+		back()
+	})
+}
+
 // bdDialog is a centred dialog at width w: the app's frosted backdrop and
 // panel, coming in on a strong ease-out from 96% and going a little faster.
 func bdDialog(c *ui.Context, p *theme.Palette, key string, pres *presence, open bool, onClose func(), w float32, fn func()) {

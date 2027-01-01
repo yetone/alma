@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -773,10 +775,12 @@ func bdFieldLabel(c *ui.Context, p *theme.Palette, s string) {
 func (a *App) bdPlaceControl(c *ui.Context, p *theme.Palette, key string, f *bdForm, card bool, width float32) {
 	const pick = "\x01pick"
 	st := a.bdSt()
+	var store *herdr.Store
 	var snap herdr.Snapshot
 	if a.hds.reg != nil {
-		if s := a.hds.reg.Store(st.host); s != nil {
-			snap = s.State().Snapshot
+		store = a.hds.reg.Store(st.host)
+		if store != nil {
+			snap = store.State().Snapshot
 		}
 	}
 	var projects []string
@@ -789,15 +793,34 @@ func (a *App) bdPlaceControl(c *ui.Context, p *theme.Palette, key string, f *bdF
 	}
 	ph := i18n.T("board.placePh", "Choose a workspace")
 	v, ok := tcSelect(c.Key(key), p, &f.placeSel, bdPlaceNow(snap, f.place), ph, width, items)
-	if !ok {
-		return
+	if ok {
+		f.placeSel.open = false
+		switch {
+		case v != pick:
+			f.place = v
+		case runtime.GOOS != "windows" || a.bdOwnsServer(store):
+			a.bdPickFolder(&f.place)
+		case store != nil:
+			f.browseStore = store
+			a.hds.browse = hdsBrowse{seq: a.hds.browse.seq, forPlace: &f.place}
+			a.hdsBrowseTo(store, "", "")
+		}
 	}
-	f.placeSel.open = false
-	if v == pick {
-		a.bdPickFolder(&f.place)
-		return
+	if f.browseStore != nil || f.browsePres.was || f.browsePres.leaving {
+		a.bdFolderDialog(c.Key(key), p, store, f)
 	}
-	f.place = v
+}
+
+// Even the server on localhost can be in WSL. Only the Windows server
+// started by this app is known to see the system picker's paths. A custom
+// command can launch a different distro, so browse through that server too.
+func (a *App) bdOwnsServer(store *herdr.Store) bool {
+	holder := a.daemonState().snapshot().sidecar
+	if holder == nil || store == nil || os.Getenv("ALMA_SERVER_CMD") != "" {
+		return false
+	}
+	s := holder.Load()
+	return s != nil && s.Owned && s.BaseURL == store.Backend.Base
 }
 
 func (a *App) bdPlaceField(c *ui.Context, p *theme.Palette, key string, f *bdForm, card bool) {
@@ -865,7 +888,7 @@ func bdPlaceItems(snap herdr.Snapshot, cur string, card bool, projects []string)
 			dirs = append(dirs, tcSelItem{value: d, label: herdr.ShortCwd(d)})
 		}
 	}
-	if cur = bdPlaceNow(snap, strings.TrimSpace(cur)); cur != "" && !seen[cur] {
+	if cur = bdPlaceNow(snap, cur); cur != "" && !seen[cur] {
 		if w, _, d := bdPlace(cur); w != "" {
 			ws = append([]tcSelItem{{value: cur, label: w}}, ws...)
 		} else {

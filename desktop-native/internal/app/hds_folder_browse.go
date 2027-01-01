@@ -8,6 +8,7 @@ package app
 import (
 	"context"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,11 +31,14 @@ type hdsBrowse struct {
 	err     string
 	filter  string
 	sel     string // the selected subfolder, "" for none
-	seq     int    // the listing asked for last; older answers are dropped
+	seq     int    // the latest listing or creation request; older answers are dropped
 	// A Windows computer's drives (`C:\`), and whether they are what is
 	// listed: the step above the top of a disk.
 	drives   []string
 	atDrives bool
+
+	forPlace *string // the board or card field that opened this picker, if any
+	pending  *bdFolderRequest
 
 	// New Folder: the name being typed in the list's first row.
 	naming     bool
@@ -137,10 +141,24 @@ func (a *App) hdsBrowseTo(st *herdr.Store, dir, sel string) {
 	a.hdsBrowseLoad(st, dir, sel, false)
 }
 
+// A board picker applies replies after processing the current frame.
+// Other browsers can update immediately when the request is still current.
+func (b *hdsBrowse) finishRequest(seq int, apply func()) {
+	if b.seq != seq {
+		return
+	}
+	if b.pending != nil {
+		b.pending.apply = apply
+	} else {
+		apply()
+	}
+}
+
 // hdsBrowseLoad is hdsBrowseTo; orHome lists home instead when dir is not
 // on that computer (a folder carried over from this one).
 func (a *App) hdsBrowseLoad(st *herdr.Store, dir, sel string, orHome bool) {
 	b := &a.hds.browse
+	b.pending, b.newBusy = nil, false
 	b.seq++
 	seq := b.seq
 	if dir == hdsDrivesPath {
@@ -150,7 +168,10 @@ func (a *App) hdsBrowseLoad(st *herdr.Store, dir, sel string, orHome bool) {
 		return
 	}
 	b.loading, b.err = true, ""
-	machine := b.machine
+	if b.forPlace != nil {
+		b.pending = &bdFolderRequest{filter: b.filter}
+	}
+	machine, request := b.machine, b.pending
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
 		defer cancel()
@@ -158,21 +179,36 @@ func (a *App) hdsBrowseLoad(st *herdr.Store, dir, sel string, orHome bool) {
 		if err != nil && orHome && dir != "" {
 			l, err = hdsListFolders(ctx, st, machine, "")
 		}
-		a.update(func() {
-			if b.seq != seq {
-				return
-			}
+		apply := func() {
 			b.loading = false
+			if request != nil && err == nil {
+				// A child picked by name must resolve to that very child.
+				// Also check that the board field can send its path intact.
+				_, _, cwd := bdPlace(l.Path)
+				// Unlike TrimSpace, the server also strips U+FEFF before
+				// resolving the input and again when saving the result.
+				trimmed := strings.HasSuffix(dir, "\ufeff") || strings.HasSuffix(l.Path, "\ufeff")
+				if trimmed || cwd == "" || cwd != l.Path || request.exact && l.Path != dir {
+					err = &herdr.AgentError{Message: i18n.T("herdr.newWorkspace.browseFailed", "Couldn't open that folder.")}
+				}
+			}
 			if err != nil {
 				b.err = err.Error()
+				if b.forPlace != nil {
+					b.sel = "" // the previous selection wasn't confirmed
+				}
 				return
 			}
 			b.path, b.parent, b.home, b.dirs = l.Path, l.Parent, l.Home, l.Dirs
-			b.filter, b.sel, b.naming, b.atDrives = "", sel, false, false
+			if request == nil || b.filter == request.filter {
+				b.filter = ""
+			}
+			b.sel, b.naming, b.atDrives = sel, false, false
 			if len(l.Drives) > 0 {
 				b.drives = l.Drives
 			}
-		})
+		}
+		a.update(func() { b.finishRequest(seq, apply) })
 	}()
 }
 
@@ -204,6 +240,9 @@ func (a *App) hdsOpenDir(st *herdr.Store, name string) {
 		return
 	}
 	a.hdsBrowseTo(st, hdsJoin(b.path, name), "")
+	if b.pending != nil {
+		b.pending.exact = true
+	}
 }
 
 // hdsDriveName is a Windows drive's name as the list shows it: `C:\` is C:.
@@ -258,6 +297,21 @@ func (b *hdsBrowse) chosen() string {
 	return b.path
 }
 
+func (b *hdsBrowse) canChoose() bool {
+	if b.forPlace == nil {
+		return b.path != ""
+	}
+	if b.loading || b.naming || b.newBusy {
+		return false
+	}
+	if hdsTypedPath(b.filter) != "" {
+		return true // open the typed path, even after a failed navigation
+	}
+	// A failed navigation or a search that hid the selection must not
+	// silently choose the parent. The user can still pick another row.
+	return b.path != "" && (b.sel != "" || b.err == "" && strings.TrimSpace(b.filter) == "")
+}
+
 // hdsStartNewFolder puts a name row at the top of the list.
 func (a *App) hdsStartNewFolder() {
 	b := &a.hds.browse
@@ -279,7 +333,7 @@ func (a *App) hdsStartNewFolder() {
 func (a *App) hdsFinishNewFolder(st *herdr.Store) {
 	b := &a.hds.browse
 	name := strings.TrimSpace(b.newName)
-	if b.newBusy {
+	if b.newBusy || b.loading {
 		return
 	}
 	if name == "" {
@@ -287,22 +341,31 @@ func (a *App) hdsFinishNewFolder(st *herdr.Store) {
 		return
 	}
 	b.newBusy, b.newErr = true, ""
+	b.seq++
+	if b.forPlace != nil {
+		b.pending = &bdFolderRequest{filter: b.filter}
+	}
 	dir, seq, machine := b.path, b.seq, b.machine
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
 		defer cancel()
 		err := hdsMakeFolder(ctx, st, machine, dir, name)
-		a.update(func() {
+		apply := func() {
 			b.newBusy = false
-			if b.seq != seq || b.path != dir {
-				return
-			}
 			if err != nil {
 				b.newErr = err.Error()
 				return
 			}
+			if b.forPlace != nil {
+				// Open the new folder itself: the parent's listing can
+				// omit it (e.g. a dot directory).
+				b.naming = false
+				a.hdsOpenDir(st, name)
+				return
+			}
 			a.hdsBrowseTo(st, dir, name)
-		})
+		}
+		a.update(func() { b.finishRequest(seq, apply) })
 	}()
 }
 
@@ -404,29 +467,55 @@ func hdsFilterDirs(dirs []string, f string) []string {
 	return out
 }
 
+// hdsBrowsePanel is the server folder picker shared by New workspace and boards.
+func (a *App) hdsBrowsePanel(c *ui.Context, p *theme.Palette, st *herdr.Store, choose, back func()) {
+	b := &a.hds.browse
+	g4DlgHeader(c, p, i18n.T("herdr.newWorkspace.chooseTitle", "Choose a folder"), "")
+	a.hdsBrowseBody(c, p, st, choose)
+	g4DlgFooter(c, func() {
+		if g4Btn(c, p, g4B{v: g4Ghost, icon: artFIFolderPlus, iconSize: 13, label: i18n.T("herdr.newWorkspace.newFolder", "New Folder"),
+			disabled: b.path == "" || b.naming}).Clicked() {
+			a.hdsStartNewFolder()
+		}
+		ui.Box(c).Grow(1)
+		if g4Btn(c, p, g4B{v: g4Outline, label: i18n.T("common.back", "Back")}).Clicked() {
+			back()
+		}
+		if g4Btn(c, p, g4B{v: g4Primary, label: i18n.T("herdr.newWorkspace.choose", "Choose"), disabled: !b.canChoose()}).Clicked() {
+			choose()
+		}
+	})
+}
+
+func (b *hdsBrowse) visibleDirs(filter string) []string {
+	if hdsTypedPath(filter) != "" {
+		return b.dirs
+	}
+	return hdsFilterDirs(b.dirs, filter)
+}
+
 // hdsBrowseBody is the dialog's body while browsing: the path bar, a search
 // field and the subfolders. ↑↓ select, → or ⌘↓ opens, ← or ⌘↑ goes up
 // (Backspace too, in an empty search), Enter chooses.
 func (a *App) hdsBrowseBody(c *ui.Context, p *theme.Palette, st *herdr.Store, choose func()) {
 	b := &a.hds.browse
-	typed := hdsTypedPath(b.filter)
-	shown := b.dirs
-	if typed == "" {
-		shown = hdsFilterDirs(b.dirs, b.filter)
-	}
-	hot := -1
-	for i, d := range shown {
-		if d == b.sel {
-			hot = i
+	selectDir := func(name string) {
+		if b.forPlace != nil {
+			if b.pending != nil {
+				b.cancelPlaceRequest()
+			}
+			if hdsTypedPath(b.filter) != "" {
+				b.filter = "" // an explicit row selection supersedes a typed path
+			}
 		}
+		b.sel = name
 	}
-	if hot < 0 {
-		b.sel = ""
-	}
-	move := func(d int) {
+	move := func(k ui.TextKey, d int) {
+		shown := b.visibleDirs(k.Text())
 		if len(shown) == 0 {
 			return
 		}
+		hot := slices.Index(shown, b.sel)
 		i := hot + d
 		if hot < 0 {
 			i = 0
@@ -435,7 +524,10 @@ func (a *App) hdsBrowseBody(c *ui.Context, p *theme.Palette, st *herdr.Store, ch
 			}
 		}
 		if i >= 0 && i < len(shown) {
-			b.sel = shown[i]
+			selectDir(shown[i])
+			if b.forPlace != nil && hdsTypedPath(k.Text()) != "" {
+				k.SetText("")
+			}
 		}
 	}
 	open := func(name string) { a.hdsOpenDir(st, name) }
@@ -462,22 +554,33 @@ func (a *App) hdsBrowseBody(c *ui.Context, p *theme.Palette, st *herdr.Store, ch
 				a.hdsBrowseUp(st)
 				return true
 			case k.Key == ui.KeyDown && !cmd:
-				move(1)
+				move(k, 1)
 				return true
 			case k.Key == ui.KeyUp && !cmd:
-				move(-1)
+				move(k, -1)
 				return true
 			}
 			return false
 		})
-		switch {
-		case !in.Submitted():
-		case typed != "":
-			a.hdsBrowseTo(st, typed, "") // a path typed there opens it
-		case b.atDrives && b.sel != "":
-			open(b.sel)
-		case b.path != "":
-			choose()
+		// Submitted applies edits queued with Enter. Use the resulting
+		// value, including any text typed since the request was sent.
+		submitted := in.Submitted()
+		shown := b.visibleDirs(b.filter)
+		if b.sel != "" && !slices.Contains(shown, b.sel) {
+			b.sel = ""
+		}
+		if r := b.pending; r != nil && b.path != "" && b.filter != r.filter {
+			b.cancelPlaceRequest()
+		}
+		if submitted {
+			switch path := hdsTypedPath(b.filter); {
+			case path != "":
+				a.hdsBrowseTo(st, path, "")
+			case b.atDrives && b.sel != "":
+				open(b.sel)
+			case b.path != "":
+				choose()
+			}
 		}
 		ui.Scroll(c.Key("hds-browse-list:" + b.path)).Height(234).Children(func() {
 			if b.naming {
@@ -517,8 +620,16 @@ func (a *App) hdsBrowseBody(c *ui.Context, p *theme.Palette, st *herdr.Store, ch
 				})
 				if row.DoubleClicked() {
 					open(name)
+					if b.pending != nil && row.Pressed() {
+						b.pending.opening = name
+					}
 				} else if row.Clicked() {
-					b.sel = name
+					// DoubleClicked fires on press, Clicked on release.
+					if r := b.pending; r != nil && r.opening == name {
+						r.opening = ""
+					} else {
+						selectDir(name)
+					}
 				}
 			}
 		})
