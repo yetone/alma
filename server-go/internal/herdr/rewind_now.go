@@ -172,7 +172,7 @@ func (r *Runtime) rewindNow(pane, message, mode string) (*jsonx.Object, error) {
 		return nil, err
 	}
 	logf("%s forked %s → %s", found.agent, filepath.Base(file), filepath.Base(fork.File))
-	d := AgentDeps{Call: r.Calls.Call, Pause: r.Calls.pause, Kill: r.Calls.Kill, SessionOf: r.Calls.SessionOf}
+	d := AgentDeps{Call: r.Calls.Call, Pause: r.Calls.pause, Kill: r.Calls.Kill, SessionOf: r.Calls.SessionOf, PaneAccount: r.Calls.PaneAccount}
 	r.setRestarting(pane, true)
 	launch, err := SleepAgent(d, pane, nil)
 	if err != nil {

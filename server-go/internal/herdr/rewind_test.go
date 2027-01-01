@@ -692,3 +692,67 @@ func TestRewindPost(t *testing.T) {
 		}
 	}
 }
+
+func TestRewindPreservesPaneAccount(t *testing.T) {
+	dir, home := t.TempDir(), t.TempDir()
+	conf := filepath.Join(home, ".claude-work")
+	projects := filepath.Join(conf, "projects", "-x")
+	writeRows(t, filepath.Join(projects, rtSession+".jsonl"), rewindClaudeRows...)
+
+	now := isoMs(t, "2026-11-30T10:30:00.000Z")
+	session := `"agent_session":{"agent":"claude","kind":"id","value":"` + rtSession + `"}`
+	snap := jobj(t, `{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"claude","agent_status":"idle","cwd":"/work",`+session+`}]}`)
+	clock := newFakeClock()
+	timers := &runtimeTimers{}
+	b := &archiveBackend{fakeBackend: snapsClient(snap), answer: func(m string) (any, error) {
+		switch m {
+		case "pane.get":
+			return jobj(t, `{"pane":{"pane_id":"w1:p1","agent":"claude","foreground_cwd":"/work",`+session+`}}`), nil
+		case "pane.process_info":
+			return jobj(t, `{"process_info":{"shell_pid":10,"foreground_process_group_id":10,"foreground_processes":[{"pid":10,"argv":["zsh"],"cwd":"/work"}]}}`), nil
+		}
+		return obj(), nil
+	}}
+	r := NewRuntime(RuntimeOptions{
+		DataDir:         dir,
+		Old:             b,
+		NoCore:          true,
+		Hub:             HerdrHubOptions{Present: func(s string) bool { return s == hereSock }, Home: home, Clock: clock},
+		Now:             func() float64 { return now },
+		After:           timers.after,
+		Every:           timers.everyMs,
+		Getenv:          func(string) string { return "" },
+		Home:            home,
+		Lsof:            noLsof,
+		ClaudeProcesses: noClaudes,
+		ClaudeDirs:      func() []string { return []string{conf} },
+		CodexHomes:      func() []string { return nil },
+		Finders:         func(o SessionNamersOptions) SessionNamersOptions { return o },
+	})
+	r.Calls.Pause = func(int) {}
+	r.Calls.Ps = func() string { return "" }
+	r.Calls.Kill = func(float64, string) {}
+	r.Calls.RandHex = func() string { return "1a2b3c4d" }
+	r.Calls.PaneAccount = func(paneID string) AgentAccount {
+		if paneID == "w1:p1" {
+			return AgentAccount{ID: "acct-a", Agent: "claude", Dir: conf}
+		}
+		return AgentAccount{}
+	}
+	r.Start()
+	t.Cleanup(r.Stop)
+	clock.Advance(2e9)
+	r.Listener.Wait()
+
+	reg := router.New("")
+	(&Service{DataDir: dir, Hub: newHub().hub, Runtime: r}).Register(reg)
+	got := routetest.Obj(t, reg, "POST", "/api/herdr/rewind", `{"pane_id":"w1:p1","message_id":"u2","mode":"conversation"}`, 200)
+	sid, _ := got.Val("session_id").(string)
+	if sid == "" {
+		t.Fatalf("missing session_id in %s", js(got))
+	}
+	calls := b.calls()
+	if !strings.Contains(calls, `"account":"acct-a"`) {
+		t.Errorf("agent.start missing account acct-a in\n%s", calls)
+	}
+}
