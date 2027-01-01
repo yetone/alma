@@ -729,7 +729,8 @@ func (a *App) gwControls(c *ui.Context, p *theme.Palette, w *mygo.Window, dark b
 	}
 	if dark {
 		q := *p
-		q.MutedForeground = ui.RGB(255, 255, 255).Alpha(0.7)
+		// The colours gwmWindowControls draws with: its glyphs and their hover.
+		q.Foreground = ui.RGB(255, 255, 255).Alpha(0.7)
 		q.Muted = ui.RGB(255, 255, 255).Alpha(0.1)
 		p = &q
 	}
