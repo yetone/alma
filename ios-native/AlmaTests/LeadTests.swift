@@ -536,6 +536,39 @@ final class LeadTests: XCTestCase {
         XCTAssertEqual(LeadThreadSort.oldest.title, w("Oldest First", "最早创建"))
         XCTAssertEqual(LeadThreadSort.recent.title, w("Recently Active", "最近活跃"))
     }
+
+    /// A card names its thread by the number the lead gave it (`#60`, as in
+    /// `alma lead status` and its notices), whatever the list's order or the
+    /// gaps between numbers; an Alma that sends no number shows none.
+    func testCardNumberIsTheLeadsOwn() throws {
+        let json = """
+        {"etag":"1","ref":"alma:l1",
+         "lead":{"ref":"alma:l1","title":"Bot DM","goal":"","active":true,"createdAt":0,"open":{"threadId":"l1"}},
+         "children":[
+          {"ref":"herdr:w1:p9","n":60,"agent":"claude","kind":"herdr","computer":null,
+           "title":"A very long title that goes on well past the width of any phone screen","origin":"spawn",
+           "state":"needs_you","lastReply":null,"updatedAt":2,"archived":false,"open":{"pane":"w1:p9"}},
+          {"ref":"alma:t7","n":7,"agent":"alma","kind":"alma","computer":null,"title":"Notes","origin":"spawn",
+           "state":"working","lastReply":null,"updatedAt":1,"archived":false,"open":{"threadId":"t7"}},
+          {"ref":"herdr:p2","agent":"codex","kind":"herdr","computer":null,"title":"Old server","origin":"spawn",
+           "state":"done","lastReply":null,"updatedAt":3,"archived":false,"open":{"pane":"p2"}}
+         ],
+         "ledBy":null,"handoffFrom":null,"handoffTo":[]}
+        """
+        let l = try XCTUnwrap(LeadLinks(try XCTUnwrap(JSONValue.parse(Data(json.utf8)))))
+        for sort in LeadThreadSort.allCases {
+            let byRef = Dictionary(uniqueKeysWithValues: l.shown(sortedBy: sort).map { ($0.ref, Lead.number($0.n)) })
+            XCTAssertEqual(byRef["herdr:w1:p9"], "#60", "\(sort)")
+            XCTAssertEqual(byRef["alma:t7"], "#7", "\(sort)")
+            XCTAssertEqual(byRef["herdr:p2"], .some(nil), "\(sort)")
+        }
+        let sixty = try XCTUnwrap(l.children.first { $0.n == 60 })
+        XCTAssertEqual(sixty.open.pane, "w1:p9", "the #60 row opens #60's pane")
+        XCTAssertTrue(Lead.numbered(sixty).hasPrefix("#60 A very long title"))
+        XCTAssertEqual(Lead.numbered(try XCTUnwrap(l.children.first { $0.ref == "herdr:p2" })), "Old server")
+        XCTAssertNil(Lead.number(0))
+        XCTAssertNil(Lead.number(-1))
+    }
 }
 
 private final class StubLeadBackend: Backend, @unchecked Sendable {

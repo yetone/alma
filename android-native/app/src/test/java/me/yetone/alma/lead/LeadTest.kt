@@ -556,4 +556,38 @@ class LeadTest {
         assertEquals(l.children.size, after.children.size)
         assertEquals("a row not there adds none", l, l.with(row.copy(ref = "herdr:gone")))
     }
+
+    /** A card names its thread by the number the lead gave it (`#60`, as in
+     *  `alma lead status` and its notices), whatever the list's order or the
+     *  gaps between numbers; an Alma that sends no number shows none. */
+    @Test fun cardNumberIsTheLeadsOwn() {
+        val l = links(
+            """
+            {"etag":"1","ref":"alma:l1",
+             "lead":{"ref":"alma:l1","title":"Bot DM","goal":"","active":true,"createdAt":0,"open":{"threadId":"l1"}},
+             "children":[
+              {"ref":"herdr:w1:p9","n":60,"agent":"claude","kind":"herdr","computer":null,
+               "title":"A very long title that goes on well past the width of any phone screen","origin":"spawn",
+               "state":"needs_you","lastReply":null,"updatedAt":2,"archived":false,"open":{"pane":"w1:p9"}},
+              {"ref":"alma:t7","n":7,"agent":"alma","kind":"alma","computer":null,"title":"Notes","origin":"spawn",
+               "state":"working","lastReply":null,"updatedAt":1,"archived":false,"open":{"threadId":"t7"}},
+              {"ref":"herdr:p2","agent":"codex","kind":"herdr","computer":null,"title":"Old server","origin":"spawn",
+               "state":"done","lastReply":null,"updatedAt":3,"archived":false,"open":{"pane":"p2"}}
+             ],
+             "ledBy":null,"handoffFrom":null,"handoffTo":[]}
+            """,
+        )
+        for (sort in LeadThreadSort.entries) {
+            val byRef = sort.sort(l.shown).associate { it.ref to Lead.number(it.n) }
+            assertEquals(sort.raw, "#60", byRef["herdr:w1:p9"])
+            assertEquals(sort.raw, "#7", byRef["alma:t7"])
+            assertTrue(sort.raw, byRef.containsKey("herdr:p2") && byRef["herdr:p2"] == null)
+        }
+        val sixty = l.children.first { it.n == 60 }
+        assertEquals("the #60 row opens #60's pane", "w1:p9", sixty.open.pane)
+        assertTrue(Lead.numbered(sixty).startsWith("#60 A very long title"))
+        assertEquals("Old server", Lead.numbered(l.children.first { it.ref == "herdr:p2" }))
+        assertNull(Lead.number(0))
+        assertNull(Lead.number(-1))
+    }
 }

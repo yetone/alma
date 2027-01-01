@@ -300,7 +300,7 @@ internal fun LeadDetailPage(model: LeadLinksModel, api: LeadApi, ref: String, on
 
     Column(Modifier.fillMaxSize().background(Theme.Surface.background)) {
         NavBar(
-            title = { NavTitle(Lead.titleOf(child?.title ?: "")) },
+            title = { NavTitle(child?.let(Lead::numbered) ?: Lead.titleOf("")) },
             leading = { NavCircleButton("chevron.left", LeadL.back) { nav?.pop() } },
             trailing = {
                 if (child != null) NavTextButton(LeadL.open) {

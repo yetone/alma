@@ -473,6 +473,9 @@ fun LeadCard(c: LeadChild, ask: LeadAsk?, onPick: () -> Unit, onOpen: () -> Unit
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LeadAgentMark(c.agent, fg)
+                // The lead's own number, as its notices name the thread; a
+                // long title gives way to it.
+                Lead.number(c.n)?.let { T(it, sysFont(15, FontWeight.SemiBold).copy(fontFeatureSettings = "tnum"), muted, maxLines = 1) }
                 T(Lead.titleOf(c.title), sysFont(15, FontWeight.SemiBold), fg, maxLines = 1, modifier = Modifier.weight(1f))
                 LeadDot(c.stands)
             }

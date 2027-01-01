@@ -234,7 +234,7 @@ struct LeadDetailPage: View {
             }
         }
         .animation(Motion.snappy, value: HideKeyboardButton.shows)
-        .navigationTitle(Lead.untitled(child?.title ?? ""))
+        .navigationTitle(child.map(Lead.numbered) ?? Lead.untitled(""))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let child {

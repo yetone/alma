@@ -94,9 +94,15 @@ func TestLeadPanelIconsAndDotsStableAcrossRefreshes(t *testing.T) {
 				textBox = m
 			}
 		}
+		// The lead's number (#2) sits between the icon and the title; the
+		// icon is left of whichever comes first.
+		first := textBox
+		if nb, ok := tt.Find(leadNumber(k.N)); ok && nb.X < first.X {
+			first = nb
+		}
 		probes = append(probes, probe{
 			title: k.Title,
-			icon:  image.Rect(int((textBox.X-21)*2), int((textBox.Y-1)*2), int((textBox.X-4)*2), int((textBox.Y+textBox.H+1)*2)),
+			icon:  image.Rect(int((first.X-21)*2), int((textBox.Y-1)*2), int((first.X-4)*2), int((textBox.Y+textBox.H+1)*2)),
 			dot:   image.Rect(int((cardBox.X+cardBox.W-26)*2), int((textBox.Y-2)*2), int((cardBox.X+cardBox.W-6)*2), int((textBox.Y+textBox.H+2)*2)),
 		})
 	}

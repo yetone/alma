@@ -201,6 +201,13 @@ object Lead {
 
     fun titleOf(t: String) = t.trim().ifEmpty { LeadL.untitled }
 
+    /** `#60`: the number the lead gave the thread, the one `alma lead
+     *  status` and its reports use. Null from an Alma that sends none. */
+    fun number(n: Int): String? = if (n > 0) "#$n" else null
+
+    /** A thread's page title: `#60 Port tests`. */
+    fun numbered(c: LeadChild): String = listOfNotNull(number(c.n), titleOf(c.title)).joinToString(" ")
+
     /** Where [open] goes from a chat served by the computer [served] (its
      *  pushKey; null when that pairing has none): `open.computer` is a
      *  computer as the server knows it, and null is the server itself.

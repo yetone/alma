@@ -1229,6 +1229,23 @@ func leadTitle(s string) string {
 	return i18n.T("lead.untitled", "Untitled")
 }
 
+// leadNumber is the number the lead gave a thread (#61), as `alma lead
+// status` and its reports name it; "" from a server that sends none.
+func leadNumber(n int) string {
+	if n > 0 {
+		return "#" + strconv.Itoa(n)
+	}
+	return ""
+}
+
+// leadNumbered is a thread's title after its number: "#61 Fix the login".
+func leadNumbered(ch api.LeadChild) string {
+	if n := leadNumber(ch.N); n != "" {
+		return n + " " + leadTitle(ch.Title)
+	}
+	return leadTitle(ch.Title)
+}
+
 // leadBanner is one line at the top of a conversation.
 type leadBanner struct {
 	key  string

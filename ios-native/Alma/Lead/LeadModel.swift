@@ -319,6 +319,15 @@ enum Lead {
         return t.isEmpty ? String(localized: "lead.untitled", defaultValue: "Untitled") : t
     }
 
+    /// `#60`: the number the lead gave the thread, the one `alma lead
+    /// status` and its reports use. Nil from an Alma that sends none.
+    static func number(_ n: Int) -> String? { n > 0 ? "#\(n)" : nil }
+
+    /// A thread's page title: `#60 Port tests`.
+    static func numbered(_ c: LeadChild) -> String {
+        [number(c.n), untitled(c.title)].compactMap { $0 }.joined(separator: " ")
+    }
+
     /// `3 threads`, the strip's count.
     static func threads(_ n: Int) -> String {
         n == 1 ? String(localized: "lead.thread.one", defaultValue: "1 thread")

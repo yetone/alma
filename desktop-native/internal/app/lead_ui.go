@@ -631,7 +631,7 @@ func leadMetaRow(c *ui.Context, p *theme.Palette, ch api.LeadChild, now time.Tim
 	})
 }
 
-// leadCard is one thread: agent mark and title; agent · computer · state
+// leadCard is one thread: agent mark, its number and title; agent · computer · state
 // #12 · 3m; what it asks, else its last reply, in two lines. A click opens it
 // in the panel; ⋯ or a right click, its menu.
 func (a *App) leadCard(c *ui.Context, p *theme.Palette, r *leadRef, ch api.LeadChild, now time.Time, phase float64, dim bool) {
@@ -658,6 +658,11 @@ func (a *App) leadCard(c *ui.Context, p *theme.Palette, r *leadRef, ch api.LeadC
 		b.Children(func() {
 			ui.Row(c.Key("t")).FillWidth().AlignItems(ui.Center).Gap(6.5).Children(func() {
 				leadAgentMark(c, p, ch.Agent, 14)
+				// The number the lead gave it, so "#61 needs you" finds its card.
+				if n := leadNumber(ch.N); n != "" {
+					ui.Text(c.Key("n"), n).FontSize(mgText).FontWeight(titleWeight).LineHeight(lhSm).FontFeatures("tnum").
+						TextColor(p.MutedForeground).NoWrap().Shrink(0)
+				}
 				ui.Text(c, leadTitle(ch.Title)).FontSize(mgText).FontWeight(titleWeight).LineHeight(lhSm).TextColor(titleCol).
 					SingleLine().Ellipsis("…").MinWidth(0).Grow(1).TextAlign(ui.Start)
 				if hover {

@@ -449,6 +449,16 @@ struct LeadCard: View {
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    // The lead's own number, as its notices name the thread;
+                    // a long title gives way to it.
+                    if let number = Lead.number(child.n) {
+                        Text(number)
+                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(Theme.Text.secondary)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .accessibilityIdentifier("leadCardNumber")
+                    }
                     Text(Lead.untitled(child.title))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.Text.primary)

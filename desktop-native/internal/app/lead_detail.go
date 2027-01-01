@@ -322,7 +322,7 @@ func (a *App) leadDetailHead(c *ui.Context, p *theme.Palette, r *leadRef, ch *ap
 		r.detailClose()
 		return
 	}
-	title := leadTitle(ch.Title)
+	title := leadNumbered(*ch)
 	ui.Text(c.Key("title"), title).FontSize(mgText).FontWeight(600).LineHeight(lhSm).TextColor(p.Foreground).
 		Grow(1).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TextAlign(ui.Start).Tooltip(title)
 	open := g3GhostIcon(c.Key("open"), p, leadIcOpen, 13, i18n.T("lead.openThread", "Open"), p.MutedForeground, p.Foreground, p.Muted.Alpha(.6))
