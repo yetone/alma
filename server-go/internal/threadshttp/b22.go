@@ -799,7 +799,6 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 		httpx.Error(w, r, 404, "Thread not found")
 		return nil
 	}
-	body := jsonx.Marshal(t)
 	if live && win == nil && jsonx.Truthy(t.Val("isGenerating")) {
 		log.Printf("[threads-http] thread %s: GET while generating served in Go", id)
 		if s.ShadowGet != nil && s.NodeIdle != nil && s.NodeIdle() {
@@ -810,6 +809,7 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 			// are simply not compared).
 			select {
 			case shadowSlots <- struct{}{}:
+				body := s.rendererThreadBody(t)
 				go func() {
 					defer func() { <-shadowSlots }()
 					s.shadowGetThread(id, db, body)
@@ -818,11 +818,33 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 			}
 		}
 	}
-	if s.OverlayLive != nil && s.OverlayLive(id, t) {
-		body = jsonx.Marshal(t)
+	if s.OverlayLive != nil {
+		s.OverlayLive(id, t)
 	}
-	httpx.Send(w, r, 200, "application/json; charset=utf-8", body)
+	httpx.Send(w, r, 200, "application/json; charset=utf-8", s.rendererThreadBody(t))
 	return nil
+}
+
+func (s *Service) rendererThreadBody(thread *jsonx.Object) []byte {
+	rows, _ := thread.Val("messages").([]any)
+	var slimRows []any
+	for i, v := range rows {
+		row, ok := jsonx.AsObject(v)
+		if !ok {
+			continue
+		}
+		if slim := s.slimNestedImages(row); slim != row {
+			if slimRows == nil {
+				slimRows = append([]any(nil), rows...)
+			}
+			slimRows[i] = slim
+		}
+	}
+	if slimRows != nil {
+		thread = thread.Clone()
+		thread.Set("messages", slimRows)
+	}
+	return jsonx.Marshal(thread)
 }
 
 var shadowSlots = make(chan struct{}, 4)
@@ -898,7 +920,7 @@ func (s *Service) shadowGetThread(id string, db *sql.DB, goBody []byte) {
 		}); err != nil || t == nil {
 			return nil
 		}
-		return jsonx.Marshal(t)
+		return s.rendererThreadBody(t)
 	}
 	why := ""
 	for attempt := 1; attempt <= 3; attempt++ {

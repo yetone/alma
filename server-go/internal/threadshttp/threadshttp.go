@@ -341,6 +341,11 @@ func (s *Service) writeDB() (*sql.DB, error) {
 // broadcast is broadcastThreadSync(type, data); a failure is logged (the
 // row is committed, as in Node when a socket send fails).
 func (s *Service) broadcast(ctx context.Context, typ string, data any) {
+	if typ == "message_added" || typ == "message_updated" {
+		if row, ok := jsonx.AsObject(data); ok {
+			data = s.slimNestedImages(row)
+		}
+	}
 	if err := s.ThreadSync(ctx, typ, data); err != nil {
 		log.Printf("[threads-http] broadcast %s: %v", typ, err)
 	}

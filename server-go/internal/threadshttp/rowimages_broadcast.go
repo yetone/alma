@@ -2,9 +2,11 @@ package threadshttp
 
 import (
 	"database/sql"
+	"encoding/base64"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -182,6 +184,102 @@ func (s *Service) imageRowPass(tx dbtx, row *jsonx.Object, fix func(id string, m
 		po.Set("output", slim)
 	}
 	return ""
+}
+
+// slimNestedImages runs on the renderer row after any storage repairs and
+// flat image processing. MCP content blocks have no gallery index or schema
+// dependency. Copy only changed paths, as parts can come from a live turn.
+func (s *Service) slimNestedImages(row *jsonx.Object) *jsonx.Object {
+	if row == nil || s.DataDir == "" || s.PublicPort <= 0 || s.PublicPort > 65535 {
+		return row
+	}
+	msg, ok := jsonx.AsObject(row.Val("message"))
+	if !ok {
+		return row
+	}
+	parts, _ := msg.Val("parts").([]any)
+	var slimParts []any
+	for i, p := range parts {
+		part, ok := jsonx.AsObject(p)
+		if !ok {
+			continue
+		}
+		typ, _ := part.Val("type").(string)
+		if !strings.HasPrefix(typ, "tool-") && typ != "dynamic-tool" {
+			continue
+		}
+		if state, set := part.Get("state"); set && state != "output-available" {
+			continue
+		}
+		out, ok := jsonx.AsObject(part.Val("output"))
+		if !ok {
+			continue
+		}
+		content, _ := out.Val("content").([]any)
+		var slimContent []any
+		for j, v := range content {
+			block, ok := jsonx.AsObject(v)
+			if !ok || block.Val("type") != "image" {
+				continue
+			}
+			url := s.cacheNestedImage(block)
+			if url == "" {
+				continue
+			}
+			if slimContent == nil {
+				slimContent = slices.Clone(content)
+			}
+			image := block.Clone()
+			image.Delete("data")
+			image.Set("image_url", url)
+			slimContent[j] = image
+		}
+		if slimContent != nil {
+			if slimParts == nil {
+				slimParts = slices.Clone(parts)
+			}
+			output := out.Clone()
+			output.Set("content", slimContent)
+			tool := part.Clone()
+			tool.Set("output", output)
+			slimParts[i] = tool
+		}
+	}
+	if slimParts != nil {
+		msg = msg.Clone()
+		msg.Set("parts", slimParts)
+		row = row.Clone()
+		row.Set("message", msg)
+	}
+	return row
+}
+
+func (s *Service) cacheNestedImage(block *jsonx.Object) string {
+	mime, _ := block.Val("mimeType").(string)
+	switch mime {
+	case "image/png", "image/jpeg", "image/webp", "image/gif":
+	default:
+		return ""
+	}
+	data, _ := block.Val("data").(string)
+	// Strict still ignores CR and LF.
+	if data == "" || strings.ContainsAny(data, "\r\n") {
+		return ""
+	}
+	buf, err := base64.StdEncoding.Strict().DecodeString(data)
+	if err != nil || len(buf) == 0 {
+		return ""
+	}
+	url, err := s.persistBufferToCache(buf, mime)
+	if err != nil {
+		return ""
+	}
+	// The cache writer also accepts an existing path, possibly a partial write.
+	info, err := os.Stat(filepath.Join(s.DataDir, "gallery_cache", filepath.Base(url)))
+	if err != nil || !info.Mode().IsRegular() || info.Size() != int64(len(buf)) {
+		return ""
+	}
+	return url
 }
 
 // inlineStays reports whether extractAndPersistImages leaves a non-image

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"regexp"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -318,6 +319,9 @@ func msgToolImages(out json.RawMessage) *msgToolImagePayload {
 	return ltDecodeOnce(out, "images", func() *msgToolImagePayload { return msgToolImagesOf(out) })
 }
 
+// A tool can supply arbitrary fields. Only follow gallery references made by the server.
+var mcpGalleryImage = regexp.MustCompile(`^http://localhost:[0-9]+/api/gallery/cache/inline-[0-9a-f]{16}\.(png|jpg|webp|gif)$`)
+
 func msgToolImagesOf(out json.RawMessage) *msgToolImagePayload {
 	var o map[string]any
 	if json.Unmarshal(out, &o) != nil {
@@ -335,29 +339,30 @@ func msgToolImagesOf(out json.RawMessage) *msgToolImagePayload {
 	if mime == "" {
 		mime = "image/jpeg"
 	}
-	caption, _ := o["content"].(string)
+	var r msgToolImagePayload
+	r.caption, _ = o["content"].(string)
 	if b64 := str("image_base64", "thumbBase64"); len(b64) >= 16 {
-		return &msgToolImagePayload{images: []msgToolImage{{url: "data:" + mime + ";base64," + b64, mime: mime}}, caption: caption}
-	}
-	if u := str("image_url", "imageUrl"); u != "" {
-		if caption == "" {
-			caption, _ = o["revised_prompt"].(string)
+		r.images = append(r.images, msgToolImage{url: "data:" + mime + ";base64," + b64, mime: mime})
+	} else if u := str("image_url", "imageUrl"); u != "" {
+		if r.caption == "" {
+			r.caption, _ = o["revised_prompt"].(string)
 		}
-		return &msgToolImagePayload{images: []msgToolImage{{url: u, mime: mime}}, caption: caption}
+		r.images = append(r.images, msgToolImage{url: u, mime: mime})
 	}
 	arr, _ := o["content"].([]any)
-	var r msgToolImagePayload
 	var texts []string
 	for _, it := range arr {
 		m, _ := it.(map[string]any)
 		switch m["type"] {
 		case "image":
+			mt, _ := m["mimeType"].(string)
+			if mt == "" {
+				mt = "image/jpeg"
+			}
 			if d, _ := m["data"].(string); len(d) >= 16 {
-				mt, _ := m["mimeType"].(string)
-				if mt == "" {
-					mt = "image/jpeg"
-				}
 				r.images = append(r.images, msgToolImage{url: "data:" + mt + ";base64," + d, mime: mt})
+			} else if u, _ := m["image_url"].(string); mcpGalleryImage.MatchString(u) {
+				r.images = append(r.images, msgToolImage{url: u, mime: mt})
 			}
 		case "text":
 			if t, _ := m["text"].(string); t != "" {
@@ -368,7 +373,9 @@ func msgToolImagesOf(out json.RawMessage) *msgToolImagePayload {
 	if len(r.images) == 0 {
 		return nil
 	}
-	r.caption = strings.Join(texts, "\n\n")
+	if len(texts) > 0 {
+		r.caption = strings.Join(texts, "\n\n")
+	}
 	return &r
 }
 

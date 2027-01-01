@@ -229,7 +229,7 @@ func (s *Service) turnRowForBroadcast(ctx context.Context, db *sql.DB, id string
 	if err != nil {
 		return nil
 	}
-	return out
+	return s.slimNestedImages(out)
 }
 
 // TurnAssistantForBroadcast (G7 (d) step 4) is finalizeTurn's

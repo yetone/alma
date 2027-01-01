@@ -5401,7 +5401,7 @@ export class APIServer {
                 // Broadcast the message update
                 const updatedMessage = databaseService.getMessageById(dbMessage.id);
                 if (updatedMessage) {
-                    this.broadcastThreadSync('message_updated', updatedMessage);
+                    this.broadcastThreadSync('message_updated', this.slimMessageForRenderer(updatedMessage, false));
                 }
 
                 // Resume inactivity timer after permission denial so the stream
@@ -5488,15 +5488,20 @@ export class APIServer {
 
     /**
      * Keep the durable/model-facing row lossless, but do not clone its image
-     * base64 into renderer HTTP/WS payloads. gallery_images already persists a
-     * file for completed tool screenshots as part of message indexing.
+     * base64 into renderer HTTP/WS payloads. Flat tool images have gallery
+     * indices. Nested MCP images are cached by content on the way out.
      */
-    private slimMessageForRenderer(message: import('./database-sqlite').ChatMessage): import('./database-sqlite').ChatMessage {
-        return slimMessageImagesForRenderer(message, imageIndex => {
-            const cached = databaseService.getGalleryImageByIdCached(`${message.id}-${imageIndex}`);
-            if (!cached?.filePath || !fs.existsSync(cached.filePath)) return undefined;
-            return `http://localhost:${this.port}/api/gallery/cache/${path.basename(cached.filePath)}`;
-        });
+    private slimMessageForRenderer(message: import('./database-sqlite').ChatMessage, indexed = true): import('./database-sqlite').ChatMessage {
+        return slimMessageImagesForRenderer(
+            message,
+            imageIndex => {
+                if (!indexed || !message.id) return undefined;
+                const cached = databaseService.getGalleryImageByIdCached(`${message.id}-${imageIndex}`);
+                if (!cached?.filePath || !fs.existsSync(cached.filePath)) return undefined;
+                return `http://localhost:${this.port}/api/gallery/cache/${path.basename(cached.filePath)}`;
+            },
+            (bytes, mimeType) => this.persistInlineBufferToCache(bytes, mimeType)
+        );
     }
 
     /**
@@ -5832,6 +5837,15 @@ export class APIServer {
         } catch {
             return undefined;
         }
+        const cacheUrl = this.persistInlineBufferToCache(buffer, mediaType);
+        if (!cacheUrl) return undefined;
+        if (this.dataUrlToCacheUrlMemo.size > 256) this.dataUrlToCacheUrlMemo.clear();
+        this.dataUrlToCacheUrlMemo.set(memoKey, cacheUrl);
+        return cacheUrl;
+    }
+
+    // Renderer images must hash all bytes and recheck the file even on repeated history reads.
+    private persistInlineBufferToCache(buffer: Buffer, mediaType: string): string | undefined {
         const ext =
             AttachmentImageExtensions[mediaType.toLowerCase()] ||
             mediaType
@@ -5843,18 +5857,19 @@ export class APIServer {
         const filename = `inline-${hash}.${ext}`;
         const filePath = path.join(this.galleryCacheDir, filename);
         try {
-            if (!fs.existsSync(filePath)) {
+            const cached = fs.statSync(filePath, { throwIfNoEntry: false });
+            if (cached) {
+                // A failed write can leave a partial file at the expected path.
+                if (!cached.isFile() || cached.size !== buffer.length) return undefined;
+            } else {
                 fs.mkdirSync(this.galleryCacheDir, { recursive: true });
                 fs.writeFileSync(filePath, buffer);
             }
         } catch (err) {
-            console.error('[persistInlineDataUrlToCache] failed to persist inline file:', err);
+            console.error('[persistInlineBufferToCache] failed to persist inline file:', err);
             return undefined;
         }
-        const cacheUrl = `http://localhost:${this.port}/api/gallery/cache/${filename}`;
-        if (this.dataUrlToCacheUrlMemo.size > 256) this.dataUrlToCacheUrlMemo.clear();
-        this.dataUrlToCacheUrlMemo.set(memoKey, cacheUrl);
-        return cacheUrl;
+        return `http://localhost:${this.port}/api/gallery/cache/${filename}`;
     }
 
     /**
@@ -19699,7 +19714,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                 if (typeof b.messageId !== 'string' || !b.message || typeof b.message !== 'object') throw new Error('messageId and message are required');
                 databaseService.updateMessageContent(b.messageId, b.message as UIMessage);
                 const updated = databaseService.getMessageById(b.messageId);
-                if (updated) this.broadcastThreadSync('message_updated', updated);
+                if (updated) this.broadcastThreadSync('message_updated', this.slimMessageForRenderer(updated, false));
                 return true;
             }
             case 'reported-window':

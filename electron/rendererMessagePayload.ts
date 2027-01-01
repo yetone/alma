@@ -12,13 +12,18 @@ const isImageFilePart = (part: unknown): boolean => {
     return candidate.type === 'file' && typeof candidate.mediaType === 'string' && candidate.mediaType.startsWith('image/');
 };
 
-const getFlatToolImageOutput = (part: unknown): ToolImageOutput | null => {
+const getToolOutput = (part: unknown): ToolImageOutput | null => {
     if (!part || typeof part !== 'object') return null;
     const candidate = part as { type?: unknown; state?: unknown; output?: unknown };
     if (typeof candidate.type !== 'string' || !(candidate.type.startsWith('tool-') || candidate.type === 'dynamic-tool')) return null;
     if (typeof candidate.state === 'string' && candidate.state !== 'output-available') return null;
     if (!candidate.output || typeof candidate.output !== 'object') return null;
-    const output = candidate.output as ToolImageOutput;
+    return candidate.output as ToolImageOutput;
+};
+
+const getFlatToolImageOutput = (part: unknown): ToolImageOutput | null => {
+    const output = getToolOutput(part);
+    if (!output) return null;
     const hasBase64 = typeof output.image_base64 === 'string' && output.image_base64.length >= 16;
     const hasCacheFile = typeof output.image_cache_file === 'string' && output.image_cache_file.length > 0;
     return hasBase64 || hasCacheFile ? output : null;
@@ -99,13 +104,34 @@ export async function rehydrateCachedToolImages(
     return result;
 }
 
-/**
- * Replace tool-result base64 with an already-persisted image URL for renderer
- * transports. The durable/model-facing message remains untouched: models still
- * receive the original image bytes, while HTTP/WS and React avoid cloning and
- * retaining the same multi-megabyte strings.
- */
-export function slimMessageImagesForRenderer<T extends { message?: UIMessage }>(row: T, resolveImageUrl: (imageIndex: number) => string | undefined): T {
+type PersistImage = (bytes: Buffer, mimeType: string) => string | undefined;
+const nestedImageTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+
+function slimContentImage(block: unknown, persist: PersistImage): unknown {
+    if (!block || typeof block !== 'object') return block;
+    const image = block as Record<string, unknown>;
+    const { data, mimeType } = image;
+    if (image.type !== 'image' || typeof mimeType !== 'string' || !nestedImageTypes.has(mimeType)) return block;
+    if (typeof data !== 'string' || !data.length || data.length % 4 !== 0) return block;
+    try {
+        // Node also accepts whitespace, URL-safe characters and malformed padding.
+        const bytes = Buffer.from(data, 'base64');
+        if (bytes.toString('base64') !== data) return block;
+        const imageUrl = persist(bytes, mimeType);
+        if (!imageUrl) return block;
+        const { data: _discardedData, ...rest } = image;
+        return { ...rest, image_url: imageUrl };
+    } catch {
+        return block;
+    }
+}
+
+/** Replace image bytes only on HTTP/WS copies, leaving durable and model messages intact. */
+export function slimMessageImagesForRenderer<T extends { message?: UIMessage }>(
+    row: T,
+    resolveImageUrl: (imageIndex: number) => string | undefined,
+    persistImage?: PersistImage
+): T {
     const parts = row.message?.parts;
     if (!Array.isArray(parts)) return row;
 
@@ -117,22 +143,31 @@ export function slimMessageImagesForRenderer<T extends { message?: UIMessage }>(
             return part;
         }
 
-        const output = getFlatToolImageOutput(part);
+        const output = getToolOutput(part);
         if (!output) return part;
 
-        const currentIndex = imageIndex++;
-        const imageUrl = resolveImageUrl(currentIndex);
-        if (!imageUrl) return part;
-
-        const { image_base64: _discardedBase64, image_cache_file: _privateCacheFile, ...restOutput } = output;
+        let nextOutput = output;
+        // Only file parts and flat tool images have gallery indices. A tool can carry both shapes.
+        if (getFlatToolImageOutput(part)) {
+            const imageUrl = resolveImageUrl(imageIndex++);
+            if (imageUrl) {
+                const { image_base64: _discardedBase64, image_cache_file: _privateCacheFile, ...rest } = output;
+                nextOutput = { ...rest, image_url: imageUrl };
+            }
+        }
+        const state = (part as { state?: unknown }).state;
+        if (persistImage && (state === undefined || state === 'output-available') && Array.isArray(output.content)) {
+            let replaced = false;
+            const content = output.content.map(block => {
+                const next = slimContentImage(block, persistImage);
+                if (next !== block) replaced = true;
+                return next;
+            });
+            if (replaced) nextOutput = { ...nextOutput, content };
+        }
+        if (nextOutput === output) return part;
         changed = true;
-        return {
-            ...(part as object),
-            output: {
-                ...restOutput,
-                image_url: imageUrl,
-            },
-        } as (typeof parts)[number];
+        return { ...(part as object), output: nextOutput } as (typeof parts)[number];
     });
 
     if (!changed) return row;
