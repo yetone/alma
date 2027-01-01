@@ -167,6 +167,9 @@ func (s *Server) threadSendIdle(w http.ResponseWriter, r *http.Request, b []byte
 		return httpx.ErrDefer
 	}
 	threadID := router.Param(r, "threadId")
+	if s.Bots != nil && s.Bots.IsRoom(r.Context(), threadID) {
+		return s.threadSendBotRoom(w, r, b, over, threadID)
+	}
 	steerOnly := !s.idleFor("THREADSEND")
 	if steerOnly && !s.Threads.HasNodeLessTurn(threadID) {
 		return httpx.ErrDefer

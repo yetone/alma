@@ -1351,3 +1351,145 @@ func TestRoomRoundRunsOnOneConnection(t *testing.T) {
 		t.Fatal("the round never finished on one connection")
 	}
 }
+
+func TestRoomActiveTracksRetryAndBeginUserMessage(t *testing.T) {
+	g := newGroupFixture(t)
+	rid := g.room.ThreadID
+	if g.orch.IsRoomActive(rid) {
+		t.Fatal("idle room reported active")
+	}
+
+	was1, _, finish1 := g.orch.BeginUserMessage(rid)
+	if was1 {
+		t.Fatal("first BeginUserMessage reported already active")
+	}
+	if !g.orch.IsRoomActive(rid) {
+		t.Fatal("room not active while BeginUserMessage routing is in flight")
+	}
+	was2, _, finish2 := g.orch.BeginUserMessage(rid)
+	if !was2 {
+		t.Fatal("second concurrent BeginUserMessage did not observe active room")
+	}
+	// Repeated finish1 calls must be idempotent and leave routing=1 from finish2.
+	finish1()
+	finish1()
+	if !g.orch.IsRoomActive(rid) {
+		t.Fatal("room went idle after duplicate finish1 while finish2 was still pending")
+	}
+	finish2()
+	if g.orch.IsRoomActive(rid) {
+		t.Fatal("room stayed active after all routing finishes")
+	}
+
+	// StopRoom before dispatch runs must prevent waking bots.
+	_, dispatch3, release3 := g.orch.BeginUserMessage(rid)
+	g.orch.StopRoom(rid)
+	if err := dispatch3(g.ctx, "", "ignored after stop"); err != nil {
+		t.Fatalf("dispatch3 after StopRoom: %v", err)
+	}
+	release3()
+	if g.orch.IsRoomActive(rid) {
+		t.Fatal("room became active after dispatch following StopRoom")
+	}
+
+	// BeginUserMessage dispatch carries messageID so reply quotes resolve the exact
+	// saved message even when a newer message shares the same text without quotes.
+	g.host.smallFn = gateFn(`{"responseMode":"me"}`, `{"actionable":false}`)
+	g.host.mu.Lock()
+	g.host.turnFn = func(StartBotTurnOpts, <-chan struct{}) (string, string) {
+		return "(no output)", ""
+	}
+	g.host.mu.Unlock()
+	quotedID := g.host.human("same text")
+	g.host.mu.Lock()
+	g.host.log[len(g.host.log)-1].Quotes = []RoomQuote{quoteOfBot(g.des, "earlier design note")}
+	g.host.mu.Unlock()
+	_ = g.host.human("same text")
+	_, dispatch4, release4 := g.orch.BeginUserMessage(rid)
+	if err := dispatch4(g.ctx, quotedID, "same text"); err != nil {
+		t.Fatalf("dispatch4 with messageID: %v", err)
+	}
+	release4()
+	g.waitTurns(t, 1)
+	if !roomsIdle(g.orch, 5*time.Second) {
+		t.Fatal("room did not settle after quoted reply")
+	}
+	if turns := g.turns(); len(turns) != 1 || turns[0].BotID != g.des.ID {
+		t.Fatalf("quoted reply woke %+v, want only Designer", turns)
+	}
+
+	// Pending non-operator retry timer keeps IsRoomActive true without marking activeLocked.
+	g.orch.mu.Lock()
+	st := g.orch.roomStateLocked(rid)
+	r := &roomRunner{botID: g.dev.ID, retry: time.AfterFunc(time.Hour, func() {})}
+	st.runners[g.dev.ID] = r
+	activeLocked := st.activeLocked()
+	g.orch.mu.Unlock()
+	t.Cleanup(func() {
+		g.orch.mu.Lock()
+		if r.retry != nil {
+			r.retry.Stop()
+			r.retry = nil
+		}
+		g.orch.mu.Unlock()
+	})
+	if activeLocked {
+		t.Fatal("pending retry timer must not mark roomLaneState.activeLocked true")
+	}
+	if !g.orch.IsRoomActive(rid) {
+		t.Fatal("room with pending non-operator retry timer reported idle")
+	}
+}
+
+func TestRoomOperatorCooldownNotActive(t *testing.T) {
+	g := newGroupFixture(t)
+	rid := g.room.ThreadID
+	// Keep only one member so the operator-cooldown retry is the room's sole pending work.
+	for _, id := range []string{DefaultBotID, g.des.ID} {
+		if _, err := g.orch.RemoveMember(g.ctx, rid, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { g.orch.StopRoom(rid) })
+
+	g.host.mu.Lock()
+	g.host.turnFn = func(StartBotTurnOpts, <-chan struct{}) (string, string) {
+		return "", "invalid api key"
+	}
+	g.host.mu.Unlock()
+
+	g.owner(t, "hello")
+	g.waitTurns(t, 1)
+	if !roomsIdle(g.orch, 5*time.Second) {
+		t.Fatal("room did not settle after operator-fix failure")
+	}
+
+	// A second message while Dev is in its 15-minute operator cooldown arms r.retry.
+	g.owner(t, "still there?")
+	if !roomsIdle(g.orch, 5*time.Second) {
+		t.Fatal("room stayed active while waiting out operator cooldown")
+	}
+
+	g.orch.mu.Lock()
+	st := g.orch.rooms[rid]
+	r := st.runners[g.dev.ID]
+	hasRetry := r != nil && r.retry != nil
+	opCool := r != nil && r.operatorCooldown
+	activeLocked := st != nil && st.activeLocked()
+	generating := st != nil && st.generating
+	g.orch.mu.Unlock()
+	if !hasRetry || !opCool {
+		t.Fatalf("expected armed operator-cooldown retry timer, got hasRetry=%v operatorCooldown=%v", hasRetry, opCool)
+	}
+	if activeLocked || generating {
+		t.Fatalf("operator cooldown must not report activeLocked/generating (activeLocked=%v generating=%v)", activeLocked, generating)
+	}
+	if g.orch.IsRoomActive(rid) {
+		t.Fatal("IsRoomActive returned true when only pending work is an operator cooldown")
+	}
+	wasActive, _, release := g.orch.BeginUserMessage(rid)
+	release()
+	if wasActive {
+		t.Fatal("BeginUserMessage reported wasActive=true when only pending work is an operator cooldown")
+	}
+}

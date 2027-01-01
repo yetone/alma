@@ -32,18 +32,19 @@ import (
 // runStatusIdle is the route while Node is idle.
 func (s *Server) runStatusIdle(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	db := s.DB()
-	if !s.idleFor("RUNSTATUS") {
+	threadID := router.Param(r, "threadId")
+	isRoom := db != nil && s.Bots != nil && s.Bots.IsRoom(r.Context(), threadID)
+	if !isRoom && !s.idleFor("RUNSTATUS") {
 		return httpx.ErrDefer
 	}
 	if db == nil || s.Threads == nil || s.Threads.Gen() == nil {
 		return httpx.DeferBecause("no turn registry")
 	}
-	threadID := router.Param(r, "threadId")
 	toNode := func(why string) error {
 		log.Printf("[run-status] thread %s: answered by Node (%s)", threadID, why)
 		return httpx.DeferBecause(why) // G373: the wake says why
 	}
-	if turns.BashNotifyPending() {
+	if !isRoom && turns.BashNotifyPending() {
 		return toNode("bash notify pending")
 	}
 	flag := func(k string) bool { v := r.URL.Query().Get(k); return v == "1" || v == "true" }
@@ -60,25 +61,27 @@ func (s *Server) runStatusIdle(w http.ResponseWriter, r *http.Request, _ []byte,
 		return nil
 	}
 	tasks, why := s.runStatusTasksWhy(threadID)
-	if why != "" {
+	if why != "" && !isRoom {
 		return toNode("tasks: " + why) // G431
 	}
 	gen := s.Threads.Gen()
 	act := runActivity{
-		generating:       gen.Busy(threadID),
+		generating:       gen.Busy(threadID) || (isRoom && s.Bots.IsRoomActive(threadID)),
 		sending:          s.threadSends.get(threadID),
 		queuedSteers:     len(gen.Steers(threadID)),
 		pendingResumes:   s.bgResume.pendingResumes(threadID),
 		backgroundShells: turns.RunningBackgroundShells(threadID),
 		backgroundTasks:  tasks,
-		goalRunning:      thread.goalRunning,
+		goalRunning:      thread.goalRunning || (isRoom && s.roomGoalRunning(r.Context(), threadID)),
 	}
 	var outcome *threads.TurnOutcome
 	if o, ok := s.Threads.TurnOutcome(threadID); ok {
-		if o.Unsure {
+		if o.Unsure && !isRoom {
 			return toNode("outcome unsure")
 		}
-		outcome = &o
+		if !o.Unsure {
+			outcome = &o
+		}
 	}
 	includeReply := flag("reply")
 	busy := act.generating || act.sending > 0 || act.queuedSteers > 0 || act.pendingResumes > 0 ||
