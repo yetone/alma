@@ -4038,7 +4038,12 @@
             "restore": "復元",
             "deleteNow": "今すぐ削除",
             "deleteNowTitle": "今すぐ削除",
-            "deleteNowDesc": "「{{title}}」は完全に削除されます。この操作は元に戻せません。"
+            "deleteNowDesc": "「{{title}}」は完全に削除されます。この操作は元に戻せません。",
+            "emptyAll": "すべて空にする",
+            "emptyAllTitle": "最近削除した項目を空にする",
+            "emptyAllDesc_one": "{{count}} 件のチャットが完全に削除されます。この操作は元に戻せません。",
+            "emptyAllDesc_other": "{{count}} 件のチャットが完全に削除されます。この操作は元に戻せません。",
+            "emptyAllConfirm": "すべて削除"
         },
         "working": "作業中",
         "card": {

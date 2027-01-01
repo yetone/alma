@@ -4056,7 +4056,12 @@
             "restore": "Restore",
             "deleteNow": "Delete Now",
             "deleteNowTitle": "Delete Now",
-            "deleteNowDesc": "“{{title}}” will be deleted for good. This can't be undone."
+            "deleteNowDesc": "“{{title}}” will be deleted for good. This can't be undone.",
+            "emptyAll": "Empty Recently Deleted",
+            "emptyAllTitle": "Empty Recently Deleted",
+            "emptyAllDesc_one": "{{count}} chat will be deleted for good. This can't be undone.",
+            "emptyAllDesc_other": "{{count}} chats will be deleted for good. This can't be undone.",
+            "emptyAllConfirm": "Delete All"
         },
         "working": "Working",
         "card": {

@@ -4054,7 +4054,12 @@
             "restore": "복원",
             "deleteNow": "지금 삭제",
             "deleteNowTitle": "지금 삭제",
-            "deleteNowDesc": "\"{{title}}\" 채팅을 완전히 삭제해요. 되돌릴 수 없어요."
+            "deleteNowDesc": "\"{{title}}\" 채팅을 완전히 삭제해요. 되돌릴 수 없어요.",
+            "emptyAll": "모두 비우기",
+            "emptyAllTitle": "최근 삭제된 항목 비우기",
+            "emptyAllDesc_one": "채팅 {{count}}개를 완전히 삭제해요. 되돌릴 수 없어요.",
+            "emptyAllDesc_other": "채팅 {{count}}개를 완전히 삭제해요. 되돌릴 수 없어요.",
+            "emptyAllConfirm": "모두 삭제"
         },
         "working": "작업 중",
         "card": {

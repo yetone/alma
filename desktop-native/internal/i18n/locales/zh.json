@@ -4054,7 +4054,12 @@
             "restore": "恢复",
             "deleteNow": "立即删除",
             "deleteNowTitle": "立即删除",
-            "deleteNowDesc": "“{{title}}”将被永久删除，此操作无法撤销。"
+            "deleteNowDesc": "“{{title}}”将被永久删除，此操作无法撤销。",
+            "emptyAll": "清空全部",
+            "emptyAllTitle": "清空最近删除",
+            "emptyAllDesc_one": "将永久删除 {{count}} 个对话，此操作无法撤销。",
+            "emptyAllDesc_other": "将永久删除 {{count}} 个对话，此操作无法撤销。",
+            "emptyAllConfirm": "全部删除"
         },
         "working": "进行中",
         "card": {
