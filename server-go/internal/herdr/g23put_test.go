@@ -86,6 +86,8 @@ func TestPutRuntimeLocalAndMultipart(t *testing.T) {
 	s.Register(reg)
 
 	// Single-shot put into pane cwd, plus dedup on collision.
+	wrong := routetest.Obj(t, reg, "POST", "/api/herdr/put", `{"pane":"w1:p1","machine":"ubuntu","name":"note.txt","data":"aGVsbG8="}`, 409)
+	wantJSON(t, wrong, `{"error":{"code":"wrong_machine","message":"pane is not on the requested machine"}}`)
 	o1 := routetest.Obj(t, reg, "POST", "/api/herdr/put", `{"pane":"w1:p1","name":"note.txt","data":"aGVsbG8="}`, 200)
 	want1 := filepath.Join(paneDir, "note.txt")
 	if o1.Val("path") != want1 || o1.Val("bytes") != float64(5) {

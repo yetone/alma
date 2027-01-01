@@ -78,6 +78,17 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request, body []byte, over 
 		return nil
 	}
 
+	machine := ""
+	if s.Runtime.Sources != nil {
+		if addr := s.Runtime.Sources.RemoteAddress(pane); addr != "" {
+			machine = MachineOf(addr)
+		}
+	}
+	if expected, _ := b.Val("machine").(string); expected != "" && expected != machine {
+		rpcError(w, r, http.StatusConflict, "wrong_machine", "pane is not on the requested machine")
+		return nil
+	}
+
 	rawBytes, err := decodePutBase64(dataB64)
 	if err != nil {
 		rpcError(w, r, http.StatusBadRequest, "bad_request", "invalid base64 data")
@@ -120,12 +131,6 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request, body []byte, over 
 	}
 
 	cwd, _ := ps.Val("cwd").(string)
-	machine := ""
-	if s.Runtime.Sources != nil {
-		if addr := s.Runtime.Sources.RemoteAddress(pane); addr != "" {
-			machine = MachineOf(addr)
-		}
-	}
 	to, _ := b.Val("to").(string)
 	home := s.Runtime.o.Home
 	if home == "" {

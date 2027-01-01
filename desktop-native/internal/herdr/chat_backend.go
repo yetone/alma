@@ -9,10 +9,12 @@ package herdr
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"strconv"
 	"strings"
@@ -260,6 +262,45 @@ func (b *ChatBackend) UploadTo(ctx context.Context, data []byte, mimeType, name,
 		return "", &ChatAgentError{Msg: s}
 	}
 	return "", &ChatAgentError{Msg: fmt.Sprintf("Upload failed (HTTP %d).", r.Status)}
+}
+
+// UploadToPane puts a chat attachment on a Herdr Core peer. The response
+// must identify that peer before its path can be included in a prompt.
+func (b *ChatBackend) UploadToPane(ctx context.Context, pane, machine string, data []byte, mimeType, name string) (string, error) {
+	if name == "" {
+		name = "image"
+		if exts, _ := mime.ExtensionsByType(mimeType); len(exts) > 0 {
+			name += exts[0]
+		}
+	}
+	upload := "chat-" + rand.Text()
+	const chunkSize = 512 << 10
+	for offset := 0; offset < len(data); offset += chunkSize {
+		end := min(offset+chunkSize, len(data))
+		done := end == len(data)
+		r, err := b.Request(ctx, "POST", "/api/herdr/put", map[string]any{
+			"pane": pane, "machine": machine, "name": name, "data": data[offset:end],
+			"upload": upload, "offset": offset, "done": done,
+			"to": "~/.alma/herdr/uploads",
+		}, "")
+		if err != nil {
+			return "", err
+		}
+		payload := chatJmap(r.JSON)
+		if !r.OK {
+			if msg, ok := chatJmap(payload["error"])["message"].(string); ok {
+				return "", &ChatAgentError{Msg: msg}
+			}
+			return "", &ChatAgentError{Msg: fmt.Sprintf("Upload failed (HTTP %d).", r.Status)}
+		}
+		if done {
+			if path, ok := payload["path"].(string); ok && path != "" && payload["machine"] == machine {
+				return path, nil
+			}
+			return "", &ChatAgentError{Msg: "Upload did not reach the pane's machine."}
+		}
+	}
+	return "", &ChatAgentError{Msg: "Empty upload."}
 }
 
 // File is the bytes of a file on the agent's computer that its chat may show

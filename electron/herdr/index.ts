@@ -7227,6 +7227,10 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         const name = uploadName(b.name);
         if (!pane || !name || typeof b.data !== 'string') return fail(400, 'bad_request', 'expected {pane, name, data: base64}');
         if (!svc.hasPane(pane)) return fail(404, 'pane_not_found', `pane ${pane} is not open`);
+        const machine = svc.paneMachine(pane);
+        if (typeof b.machine === 'string' && b.machine && b.machine !== machine) {
+            return fail(409, 'wrong_machine', 'pane is not on the requested machine');
+        }
         const single = b.upload === undefined;
         const part = appendUploadPart(
             options.dataDir,
@@ -7243,7 +7247,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             pane,
             to: typeof b.to === 'string' ? b.to : '',
             cwd: svc.cwdOf(pane),
-            machine: svc.paneMachine(pane),
+            machine,
             coreCall: (method, params, timeoutMs) => svc.coreCall(method, params, timeoutMs),
         });
         if ('error' in r) return fail(r.status, r.error, r.message);
