@@ -120,6 +120,11 @@ func SleepAgent(d AgentDeps, paneID string, before func(launch PaneLaunch, sessi
 	if err != nil {
 		return PaneLaunch{}, err
 	}
+	// Quitting the terminal's own program ends the pane, so there is nowhere
+	// to wake its session. Check before recording sleep or sending any keys.
+	if val(proc, "terminal_has_shell") == false {
+		return PaneLaunch{}, &RPCError{Code: "busy", Message: "the terminal has no shell to return to"}
+	}
 	group, leader := leaderOf(proc)
 	launch := PaneLaunch{Agent: agent, Session: sessionID, Flags: keptFlags(agent, stringsIn(routeField(leader, "argv")))}
 	if c := routeField(leader, "cwd"); jsonx.Truthy(c) {

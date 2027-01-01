@@ -16,6 +16,14 @@ import (
 	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
+// Only known interactive and login flags guarantee no command or script was passed.
+func interactiveShellFlag(flag string) bool {
+	if flag == "--interactive" || flag == "--login" {
+		return true
+	}
+	return len(flag) > 1 && flag[0] == '-' && strings.Trim(flag[1:], "il") == ""
+}
+
 // typedRecentlyMS is TYPED_RECENTLY_MS: keys sent this soon after typing
 // go as the bytes they are, on the attach the typing used (hc's
 // terminal.keys would take its time to start one again).
@@ -31,9 +39,9 @@ type CoreTerminalIO interface {
 // coreTyping is CoreSource's own typing state: when each terminal was last
 // typed into, the agents agent.start named, the new shells' screens.
 type coreTyping struct {
-	mu           sync.Mutex
-	typedAt      map[string]float64
-	started      map[string]string
+	mu      sync.Mutex
+	typedAt map[string]float64
+	started map[string]string
 	// startedAt is when agent.start last brought an agent up in a pane.
 	startedAt map[string]float64
 	// piKeepers: the pi (its pid) in each terminal that keeps a message it
@@ -512,11 +520,22 @@ func (s *CoreSource) paneProcessInfo(pane string) (any, error) {
 		}
 	}
 	info := jsonx.NewObject()
+	// A terminal started with a program has no guaranteed shell to return to.
+	// An empty argv is hc's default shell; a non-empty shell argv is explicit.
 	argv, _ := val(t, "argv").([]any)
 	first := ""
 	if len(argv) > 0 {
 		first, _ = argv[0].(string)
 	}
+	hasShell := len(argv) == 0 || shells[programName(first)]
+	for i := 1; i < len(argv); i++ {
+		arg := argv[i]
+		flag, ok := arg.(string)
+		if !ok || !interactiveShellFlag(flag) {
+			hasShell = false
+		}
+	}
+	info.Set("terminal_has_shell", hasShell)
 	// The shell the terminal was started with, when it was.
 	if len(argv) == 0 || shells[programName(first)] {
 		if v := val(t, "pid"); v != nil {

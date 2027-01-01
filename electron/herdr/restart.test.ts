@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { HerdrRpcError } from './client';
+import { HerdrCoreSource } from './core-source';
 import { keptFlags, restartAgent, resumeArgs, sleepAgent, startSession, type RestartDeps } from './restart';
 
 describe('keptFlags', () => {
@@ -187,6 +188,58 @@ describe('sleepAgent / startSession', () => {
         expect(calls.some(c => c.method === 'agent.start')).toBe(false);
         const { name } = await startSession(deps, 'p1', launch);
         expect(calls.find(c => c.method === 'agent.start')?.params).toMatchObject({ name, kind: 'claude', pane_id: 'p1', args: ['--model', 'opus', '--resume', 's1'] });
+    });
+
+    it('leaves a terminal without an enclosing shell running', async () => {
+        const { deps, calls } = fakePane();
+        const call = deps.call;
+        deps.call = async (method, params, timeout) => {
+            const result = await call(method, params, timeout);
+            if (method === 'pane.process_info') return { process_info: { ...(result as { process_info: object }).process_info, terminal_has_shell: false } };
+            return result;
+        };
+        const before = vi.fn();
+        await expect(sleepAgent(deps, 'hc:t1', before)).rejects.toMatchObject({ code: 'busy' });
+        expect(before).not.toHaveBeenCalled();
+        expect(calls.some(c => c.method === 'pane.send_keys')).toBe(false);
+    });
+
+    it('refuses sleep from hc shell command input before saving or sending keys', async () => {
+        const terminal = { address: 't1', pid: 10, argv: ['/bin/bash', '-lc', 'claude'], foreground: { name: 'claude', pid: 20, argv: ['claude'] } };
+        const hcCall = vi.fn(async (method: string) => {
+            if (method === 'terminal.get') return terminal;
+            throw new Error(`unexpected hc call ${method}`);
+        });
+        const src = new HerdrCoreSource({ call: hcCall } as never, { home: '/nonexistent', claudeConfigDirs: () => [] });
+        const { deps, calls } = fakePane();
+        const call = deps.call;
+        deps.call = (method, params, timeout) => method === 'pane.process_info'
+            ? src.call(method, params as never, timeout)
+            : call(method, params, timeout);
+        const before = vi.fn();
+        await expect(sleepAgent(deps, 'hc:t1', before)).rejects.toMatchObject({ code: 'busy' });
+        expect(hcCall).toHaveBeenCalledWith('terminal.get', expect.anything(), expect.any(Number));
+        expect(before).not.toHaveBeenCalled();
+        expect(calls.some(c => c.method === 'pane.send_keys')).toBe(false);
+    });
+
+    it('allows sleep for an interactive login shell reported by hc', async () => {
+        const terminal = { address: 't1', pid: 10, argv: ['/bin/bash', '-il'], foreground: { name: 'claude', pid: 20, argv: ['claude'] } };
+        const src = new HerdrCoreSource({ call: async () => terminal } as never, { home: '/nonexistent', claudeConfigDirs: () => [] });
+        const { deps, calls } = fakePane();
+        const call = deps.call;
+        let first = true;
+        deps.call = (method, params, timeout) => {
+            if (method === 'pane.process_info' && first) {
+                first = false;
+                return src.call(method, params as never, timeout);
+            }
+            return call(method, params, timeout);
+        };
+        const before = vi.fn();
+        await expect(sleepAgent(deps, 'hc:t1', before)).resolves.toMatchObject({ agent: 'claude', session: 's1' });
+        expect(before).toHaveBeenCalledOnce();
+        expect(calls.some(c => c.method === 'pane.send_keys')).toBe(true);
     });
 
     it('refuses a pane without a session', async () => {

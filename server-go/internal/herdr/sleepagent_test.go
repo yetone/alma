@@ -13,6 +13,50 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
+func TestSleepAgentKeepsTerminalProgram(t *testing.T) {
+	calls := []string{}
+	before := false
+	d := AgentDeps{
+		Call: func(method string, params any, timeout time.Duration) (any, error) {
+			calls = append(calls, method)
+			switch method {
+			case "pane.get":
+				return obj("pane", obj("pane_id", "hc:t1", "agent", "claude", "agent_session", obj("agent", "claude", "value", "s1"))), nil
+			case "pane.process_info":
+				return obj("process_info", obj("terminal_has_shell", false, "foreground_process_group_id", 42.0)), nil
+			}
+			t.Fatalf("unexpected call %s", method)
+			return nil, nil
+		},
+	}
+	_, err := SleepAgent(d, "hc:t1", func(PaneLaunch, *jsonx.Object) { before = true })
+	if e, ok := err.(*RPCError); !ok || e.Code != "busy" || before || len(calls) != 2 {
+		t.Fatalf("error=%v before=%v calls=%v", err, before, calls)
+	}
+}
+
+func TestSleepAgentRejectsHCShellCommand(t *testing.T) {
+	hc := &ccall2HC{
+		terminals: []any{obj("address", "t1", "pid", 10.0, "argv", []any{"/bin/bash", "-lc", "claude"}, "foreground", obj("name", "claude", "pid", 20.0, "argv", []any{"claude"}))},
+		gets:      map[string]int{},
+	}
+	src := NewCoreSource(hc, CoreSourceOptions{Home: t.TempDir()})
+	before := false
+	d := AgentDeps{Call: func(method string, params any, timeout time.Duration) (any, error) {
+		if method == "pane.get" {
+			return obj("pane", obj("pane_id", "hc:t1", "agent", "claude", "agent_session", obj("agent", "claude", "value", "s1"))), nil
+		}
+		return src.Call(method, objOf(params), timeout)
+	}}
+	_, err := SleepAgent(d, "hc:t1", func(PaneLaunch, *jsonx.Object) { before = true })
+	if e, ok := err.(*RPCError); !ok || e.Code != "busy" || before {
+		t.Fatalf("error=%v before=%v", err, before)
+	}
+	if len(hc.calls) != 1 || asList(hc.calls[0])[0] != "get" {
+		t.Fatalf("expected only terminal.get, got %v", hc.calls)
+	}
+}
+
 // TestSleepPaneGolden: putting a chat to sleep (index.ts sleepPane,
 // backgroundOf; restart.ts sleepAgent, launchOf, quit) and its Go port make
 // the same calls, waits, kills and kicks, and keep the same sleeping chats,

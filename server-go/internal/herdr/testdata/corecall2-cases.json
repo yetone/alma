@@ -1,6 +1,25 @@
 {
  "cases": [
   {
+   "name": "shell command and interactive invocations",
+   "terminals": [
+    {"address":"c1","pid":10,"argv":["/bin/bash","-c","claude"],"foreground":{"name":"claude","pid":20,"argv":["claude"]}},
+    {"address":"c2","pid":11,"argv":["zsh","-lc","claude"],"foreground":{"name":"claude","pid":21,"argv":["claude"]}},
+    {"address":"c3","pid":12,"argv":["fish","--command","claude"],"foreground":{"name":"claude","pid":22,"argv":["claude"]}},
+    {"address":"c4","pid":13,"argv":["sh","script.sh"],"foreground":{"name":"claude","pid":23,"argv":["claude"]}},
+    {"address":"i1","pid":14,"argv":["-bash","-il"],"foreground":{"name":"claude","pid":24,"argv":["claude"]}},
+    {"address":"i2","pid":15,"argv":["zsh","--login","--interactive"],"foreground":{"name":"claude","pid":25,"argv":["claude"]}}
+   ],
+   "steps": [
+    {"call":["pane.process_info",{"pane_id":"hc:c1"}]},
+    {"call":["pane.process_info",{"pane_id":"hc:c2"}]},
+    {"call":["pane.process_info",{"pane_id":"hc:c3"}]},
+    {"call":["pane.process_info",{"pane_id":"hc:c4"}]},
+    {"call":["pane.process_info",{"pane_id":"hc:i1"}]},
+    {"call":["pane.process_info",{"pane_id":"hc:i2"}]}
+   ]
+  },
+  {
    "name": "pane.read plain, lines, ansi, observe",
    "terminals": [
     {
