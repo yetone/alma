@@ -614,6 +614,8 @@ func lgAgent(ag string) string {
 		return "agy"
 	case "opencode":
 		return "OpenCode"
+	case "zcode":
+		return "ZCode"
 	}
 	return ag
 }

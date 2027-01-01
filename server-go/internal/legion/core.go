@@ -21,13 +21,13 @@ import (
 
 var (
 	roles        = []string{"cmd", "eng", "rev", "sco"}
-	agents       = []string{"alma", "claude", "codex", "pi", "omp", "agy", "opencode"}
-	codingAgents = []string{"claude", "codex", "pi", "omp", "agy", "opencode"}
+	agents       = []string{"alma", "claude", "codex", "pi", "omp", "agy", "opencode", "zcode"}
+	codingAgents = []string{"claude", "codex", "pi", "omp", "agy", "opencode", "zcode"}
 	formations   = []string{"relay", "pincer", "race", "cover"}
 	templates    = []string{"standard", "light", "assault"}
 )
 
-var agentLabels = map[string]string{"alma": "Alma", "claude": "Claude Code", "codex": "Codex", "pi": "pi", "omp": "omp", "agy": "agy", "opencode": "OpenCode"}
+var agentLabels = map[string]string{"alma": "Alma", "claude": "Claude Code", "codex": "Codex", "pi": "pi", "omp": "omp", "agy": "agy", "opencode": "OpenCode", "zcode": "ZCode"}
 
 func isLocalBase(s string) bool {
 	t := jsonx.TrimJS(s)

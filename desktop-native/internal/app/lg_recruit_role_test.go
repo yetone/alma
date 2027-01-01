@@ -34,4 +34,10 @@ func TestLgAgentIncludesOpenCode(t *testing.T) {
 	if !slices.Contains(lgAgentOpts(), selOpt{"opencode", "OpenCode"}) {
 		t.Fatalf("lgAgentOpts() missing OpenCode: %v", lgAgentOpts())
 	}
+	if got := lgAgent("zcode"); got != "ZCode" {
+		t.Fatalf("lgAgent(zcode) = %q, want ZCode", got)
+	}
+	if !slices.Contains(lgAgentOpts(), selOpt{"zcode", "ZCode"}) {
+		t.Fatalf("lgAgentOpts() missing ZCode: %v", lgAgentOpts())
+	}
 }

@@ -82,9 +82,10 @@ var herdrAgentEfforts = map[string]herdrEffortSpec{
 	"agy":       {[]string{"low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--effort", e} }},
 	"grok":      {[]string{"low", "medium", "high", "xhigh"}, func(e string) []string { return []string{"--reasoning-effort", e} }},
 	"codebuddy": {[]string{"minimal", "low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--effort", e} }},
+	"zcode":     {[]string{"disabled", "off", "minimal", "low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--effort", e} }},
 }
 
-const herdrEffortSupportedList = "alma, claude, codex, pi, omp, agy, grok, codebuddy"
+const herdrEffortSupportedList = "alma, claude, codex, pi, omp, agy, grok, codebuddy, zcode"
 
 func resolveLeadEffort(agent, effort string) ([]string, error) {
 	if effort == "" {

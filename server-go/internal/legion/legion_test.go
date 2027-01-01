@@ -1643,6 +1643,13 @@ func TestOpencodeAgentInRecruitUpdateScaffoldAndSpawn(t *testing.T) {
 	if at(u, "agent") != "opencode" || at(u, "model") != "anthropic/claude-sonnet-5-5" {
 		t.Fatalf("recruited unit = %v", u)
 	}
+	zv, err := s2.Recruit(obj("role", "eng", "agent", "zcode", "callsign", "zeta", "model", "magpie/auto/deepseek-v4.1-flash-1214", "effort", "high"))
+	if err != nil {
+		t.Fatalf("recruit zcode: %v", err)
+	}
+	if zu := js(t, zv); at(zu, "agent") != "zcode" || at(zu, "model") != "magpie/auto/deepseek-v4.1-flash-1214" || at(zu, "effort") != "high" {
+		t.Fatalf("recruited zcode unit = %v", zu)
+	}
 
 	if _, err := s2.UpdateUnit(obj("unit", "omega", "agent", "claude", "effort", "high")); err != nil {
 		t.Fatalf("switch omega to claude: %v", err)
