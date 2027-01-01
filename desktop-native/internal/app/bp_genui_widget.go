@@ -5,9 +5,10 @@ package app
 // document while the call streams, morphed with set-content updates, or
 // the full document once it is complete. The page cannot call Go, so a
 // preload script catches what the document posts to its parent
-// (widget-resize, send-prompt, open-link) into an outbox and bumps
-// document.title; the title change, or a poll while the widget measures
-// itself, drains the outbox with Eval.
+// (widget-resize, send-prompt, open-link, save-secret) into an outbox and
+// bumps document.title; the title change, or a poll while the widget measures
+// itself, drains the outbox with Eval. save-secret ends at the local secret
+// store, not in the chat (bp_genui_secret.go).
 
 import (
 	"encoding/json"
@@ -31,12 +32,13 @@ const (
 )
 
 // bpgPrelude replaces window.postMessage (parent === window in a top-level
-// page) for the bridge's three messages.
+// page) for the bridge's messages: the three it shows, and save-secret, which
+// carries a secret card's value to this host and nowhere else.
 const bpgPrelude = `(function(){
 var q = [], seq = 0, post = window.postMessage.bind(window);
 window._almaDrain = function() { var r = q; q = []; return JSON.stringify(r); };
 window.postMessage = function(d, o) {
-  if (d && typeof d === 'object' && (d.type === 'widget-resize' || d.type === 'send-prompt' || d.type === 'open-link')) {
+  if (d && typeof d === 'object' && (d.type === 'widget-resize' || d.type === 'send-prompt' || d.type === 'open-link' || d.type === 'save-secret')) {
     if (d.type === 'widget-resize') q = q.filter(function(x) { return x.type !== 'widget-resize'; });
     q.push(d);
     try { document.title = 'bpg:' + (++seq); } catch (e) {}
@@ -304,7 +306,7 @@ func (w *bpgWidget) create() {
 	a, win, q, stop := w.a, w.a.win, w.q, w.stop
 	go func() {
 		v, err := win.NewWebView(mygo.WebViewOptions{
-			Page:        mygo.PageOptions{Untrusted: true, PreloadScript: bpgPrelude},
+			Page:        mygo.PageOptions{Untrusted: true, PreloadScript: bpgPrelude + "\n" + bpgSecretTextJS()},
 			Transparent: true,
 			// The widget is as tall as its document (widget-resize), so
 			// its page never scrolls: the wheel over it scrolls the
@@ -413,6 +415,10 @@ type bpgMsg struct {
 	URL    string   `json:"url"`
 
 	ElementCount *int `json:"elementCount"` // az_genui.go
+
+	// save-secret (bp_genui_secret.go): the card's id, and what to save.
+	ID      string          `json:"id"`
+	Secrets []bpgSecretItem `json:"secrets"`
 }
 
 // drain takes the page's outbox and applies it as handleMessage does.
@@ -451,6 +457,10 @@ func (w *bpgWidget) drain(v *mygo.WebView) {
 						w.a.send(t)
 					}
 				}
+			case "save-secret":
+				// The value goes to the local secret store, never to the
+				// chat: no send, no transcript (bp_genui_secret.go).
+				w.a.bpgSaveSecret(w, m)
 			}
 		}
 	})
@@ -697,7 +707,7 @@ func bpgShellDoc(t bpgThemeSnap) string {
 }
 
 // bpgFullScript is assembleDocument's script.
-const bpgFullScript = `
+var bpgFullScript = `
 function reportSize() {
   var c = document.getElementById('content');
   var h = c ? c.offsetHeight : document.documentElement.scrollHeight;
@@ -709,37 +719,7 @@ ro.observe(document.getElementById('content') || document.body);
 window.addEventListener('load', reportSize);
 var _ri = setInterval(reportSize, 300);
 setTimeout(function() { clearInterval(_ri); }, 15000);
-// What is typed in a password field stays on the page: a sent prompt is a chat
-// message, kept in its history and read by the model (Discord: fan).
-var _pw = [];
-document.addEventListener('input', function(e) {
-  var f = e.target;
-  if (!f || (f.type !== 'password' && _pw.indexOf(f) < 0)) return;
-  if (_pw.indexOf(f) < 0) _pw.push(f);
-  f._typed = f.value;
-}, true);
-function _noSecrets(text) {
-  if (typeof text !== 'string') return text;
-  var dots = Array(7).join(String.fromCharCode(8226));
-  _pw.concat([].slice.call(document.querySelectorAll('input[type=password]'))).forEach(function(f) {
-    [f.value, f._typed].forEach(function(v) { if (v) text = text.split(v).join(dots); });
-  });
-  return text;
-}
-window.sendPrompt = function(text) {
-  window.parent.postMessage({ type: 'send-prompt', text: _noSecrets(text) }, '*');
-};
-window.openLink = function(url) {
-  window.parent.postMessage({ type: 'open-link', url: url }, '*');
-};
-document.addEventListener('click', function(e) {
-  var a = e.target.closest && e.target.closest('a[href]');
-  if (a && a.href && a.href.startsWith('http')) {
-    e.preventDefault();
-    window.parent.postMessage({ type: 'open-link', url: a.href }, '*');
-  }
-});
-`
+` + bpgSecretBridgeJS
 
 // bpgFullDoc is assembleDocument.
 func bpgFullDoc(html string, t bpgThemeSnap) string {

@@ -164,7 +164,26 @@ All auto-adapt to light/dark mode. For custom colors in HTML, use CSS variables.
 ### sendPrompt(text)
 A global function that sends a message to chat as if the user typed it. Use it when the user's next step benefits from the AI thinking. Handle filtering, sorting, toggling, and calculations in JS instead.
 
-**Never build a sign-in form.** A widget cannot sign the user in anywhere, and whatever it sends becomes a chat message in plain text (values from password fields are blanked out). Don't ask for passwords, verification codes, API keys or card numbers in a widget or in the chat. When a site needs the user's account, open its sign-in page in Alma's browser (\`alma iab goto <url>\`, see the browser skill): the user sees it over the chat, on the phone too, types there themselves, and tells you when it is done.
+**A secret goes in a secret card, not in the chat.** When the agent needs a key, a token or a password the user has (a GitHub token, an API key), build a small card around a marked password field. Alma saves what the user types into its own secret store on their machine, and the value never becomes a chat message: you get back one line, \`[saved: GH_TOKEN]\`.
+
+\`\`\`html
+<div data-secret-card>
+  <label for="gh">GitHub token</label>
+  <input id="gh" type="password" data-alma-secret="GH_TOKEN" placeholder="ghp_…">
+  <div style="display: flex; gap: 8px; margin-top: 8px;">
+    <button class="primary" data-secret-save onclick="almaSaveSecret(this)">Save</button>
+    <button onclick="almaCancelSecret(this)">Cancel</button>
+  </div>
+  <div data-secret-status style="margin-top: 8px; color: var(--muted-foreground);"></div>
+</div>
+\`\`\`
+
+- \`data-alma-secret="NAME"\` names the secret: env-var style, upper case, digits and \`_\`, starting with a letter (\`GH_TOKEN\`). An existing name is overwritten, as in Settings. Say in prose that the value is saved on this computer as \`$NAME\`.
+- \`almaSaveSecret(this)\` saves every marked field in the card; \`almaCancelSecret(this)\` clears them. The card reports into \`[data-secret-status]\` by itself; never echo the value into the page, the status element, a \`sendPrompt\`, or the prose.
+- Saving turns on environment injection for that name, so the agent's commands find \`$NAME\`. To use it, tell the user to ask you again, or end with a \`sendPrompt\` that says what to do next (\`sendPrompt("Use the GitHub token I just saved")\`).
+- Where the host cannot save a secret (the phone apps), the card says so and offers Settings → Secrets. That is the whole fallback: never send a value typed in a password field to the chat instead.
+
+**Never build a sign-in form.** A widget cannot sign the user in anywhere, and whatever it sends becomes a chat message in plain text (values from password fields are blanked out). Don't ask for passwords, verification codes or card numbers in a widget or in the chat. When a site needs the user's account, open its sign-in page in Alma's browser (\`alma iab goto <url>\`, see the browser skill): the user sees it over the chat, on the phone too, types there themselves, and tells you when it is done.
 
 ### openLink(url)
 A global function that opens a URL in the user's default browser. Use it for external links that should leave the app.

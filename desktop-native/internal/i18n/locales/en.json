@@ -7774,6 +7774,18 @@
         "copyTable": "Copy table",
         "downloadTable": "Download table"
     },
+    "genui": {
+        "secret": {
+            "saving": "Saving…",
+            "saved": "Saved as {{names}}",
+            "empty": "Type the value first.",
+            "badName": "A secret name is env-var style: A-Z, digits and _, starting with a letter (e.g. GH_TOKEN). Not saved:",
+            "failed": "Could not save the secret. Nothing was sent to the chat.",
+            "hostFailed": "Could not save the secret: {{error}}",
+            "cancelled": "Cancelled. Nothing was saved.",
+            "unsupported": "This view cannot save a secret. Add it in Settings, then Secrets, in Alma on your computer; nothing was sent to the chat."
+        }
+    },
     "lead": {
         "note": {
             "threads_one": "{{count}} thread reported",

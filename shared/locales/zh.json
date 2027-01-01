@@ -7750,6 +7750,18 @@
         "copyTable": "复制表格",
         "downloadTable": "下载表格"
     },
+    "genui": {
+        "secret": {
+            "saving": "正在保存…",
+            "saved": "已保存为 {{names}}",
+            "empty": "请先填写值。",
+            "badName": "密钥名必须是环境变量风格：A-Z、数字和下划线，以字母开头（例如 GH_TOKEN）。未保存：",
+            "failed": "密钥没有保存。聊天里没有收到任何值。",
+            "hostFailed": "密钥没有保存：{{error}}",
+            "cancelled": "已取消，没有保存任何内容。",
+            "unsupported": "这个界面无法保存密钥。请在电脑上的 Alma 里打开设置、密钥添加；聊天里没有收到任何值。"
+        }
+    },
     "lead": {
         "note": {
             "threads_one": "{{count}} 个线程有了结果",

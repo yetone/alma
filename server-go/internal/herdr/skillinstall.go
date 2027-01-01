@@ -499,6 +499,8 @@ const SendSkill = "---\n" +
 	"  unpkg.com or esm.sh. Keep everything else in the file.\n" +
 	"- A button can ask you for more: `sendPrompt(\"…\")` sends the text to you\n" +
 	"  as the user's next message.\n" +
+	"- A key the user types goes in a secret card, not the chat: mark the field\n" +
+	"  `data-alma-secret=\"GH_TOKEN\"` and save it with `almaSaveSecret(this)`.\n" +
 	"- Give each widget a new file name; the chat shows what the file holds now.\n"
 
 // SwarmSkill is electron/swarm/skill.ts SWARM_SKILL.

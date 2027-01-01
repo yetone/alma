@@ -72,6 +72,25 @@ When the AI creates artifacts (HTML, React, SVG):
 
 See [Artifacts](/features/artifacts) for details.
 
+## Secret Cards
+
+A widget in the chat can ask you for a key — an API token, for example — in a
+secret card: a password field with a Save button, drawn by the AI.
+
+- What you type goes into Settings → Secrets, with environment injection on, so
+  the agent's commands read it as `$NAME`. It never appears in the chat, in the
+  thread's history or in what the model reads.
+- The chat then shows one line, `[saved: NAME]`: the model is told a secret by
+  that name exists, and never its value.
+- The name is the environment variable's name (letters, digits and `_`, starting
+  with a letter, as in `GH_TOKEN`). Saving a name that already exists replaces
+  that secret.
+- If a card cannot save — on the phone apps, which have no such bridge — it says
+  so and keeps the value off the chat. Add the secret in Settings → Secrets on
+  your computer instead.
+
+See [Settings](/settings) for Secrets.
+
 ## Streaming
 
 Responses stream in real-time by default. You can disable streaming in [Chat Settings](/settings/chat) to show complete responses.

@@ -69,6 +69,8 @@ alma send widget "/absolute/path/to/widget.html" "Title"
   unpkg.com or esm.sh. Keep everything else in the file.
 - A button can ask you for more: \`sendPrompt("…")\` sends the text to you
   as the user's next message.
+- A key the user types goes in a secret card, not the chat: mark the field
+  \`data-alma-secret="GH_TOKEN"\` and save it with \`almaSaveSecret(this)\`.
 - Give each widget a new file name; the chat shows what the file holds now.
 `;
 

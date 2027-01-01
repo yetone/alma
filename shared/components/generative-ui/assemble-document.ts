@@ -521,6 +521,160 @@ ${SVG_PREBUILT_CSS}
 `;
 
 // ─── Bridge JS ────────────────────────────────────────────────────────
+// The part both documents share: what a widget may send to its host, and the
+// secret card (save-secret) that saves a value without ever sending it to the
+// chat. Kept apart so the shell and the full document cannot drift, and so the
+// Go twin (desktop-native/internal/app/bp_genui_doc_gen.go) has one block to
+// mirror instead of two.
+const SECRET_BRIDGE_JS = `
+// Bridge: sendPrompt — sends a message to chat as if the user typed it
+// What is typed in a password field stays on the page: a sent prompt is a chat
+// message, kept in its history and read by the model (Discord: fan).
+var _pw = [];
+document.addEventListener('input', function(e) {
+  var f = e.target;
+  if (!f || (f.type !== 'password' && _pw.indexOf(f) < 0)) return;
+  if (_pw.indexOf(f) < 0) _pw.push(f);
+  f._typed = f.value;
+}, true);
+function _noSecrets(text) {
+  if (typeof text !== 'string') return text;
+  var dots = Array(7).join(String.fromCharCode(8226));
+  _pw.concat([].slice.call(document.querySelectorAll('input[type=password]'))).forEach(function(f) {
+    [f.value, f._typed].forEach(function(v) { if (v) text = text.split(v).join(dots); });
+  });
+  return text;
+}
+window.sendPrompt = function(text) {
+  window.parent.postMessage({ type: 'send-prompt', text: _noSecrets(text) }, '*');
+};
+// Bridge: save-secret — a secret card writes its value into Alma's secret store
+// through the host, and never through the chat: the value reaches no message,
+// no history and no model (GitHub: alma-releases#637). A field belongs to a
+// card when its input is <input type="password" data-alma-secret="GH_TOKEN">
+// inside an element marked data-secret-card; the card saves with
+// almaSaveSecret(button) and drops it with almaCancelSecret(button), and shows
+// what happened in its [data-secret-status] element. The host answers with
+// _almaSecretResult({id, ok, error}); a host that cannot save (the phone apps)
+// never answers, and the card says where to save instead — it never falls back
+// to sending the value as text. After a save the chat gets one message,
+// "[saved: GH_TOKEN]", the placeholder the model reads.
+var SECRET_NAME_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
+var SECRET_ACK_MS = 6000;
+var _secJobs = {};
+var _secSeq = 0;
+function _secText(key, fallback) {
+  var t = window._almaSecretText;
+  return t && typeof t[key] === 'string' && t[key] ? t[key] : fallback;
+}
+function _secCard(node) {
+  var card = node && node.closest ? node.closest('[data-secret-card]') : null;
+  return card || document.getElementById('content') || document.body;
+}
+function _secStatus(card) {
+  var el = card.querySelector('[data-secret-status]');
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'alma-secret-status';
+    el.setAttribute('data-secret-status', '');
+    el.setAttribute('role', 'status');
+    card.appendChild(el);
+  }
+  return el;
+}
+function _secSay(card, text, bad) {
+  var el = _secStatus(card);
+  el.textContent = text;
+  el.setAttribute('data-state', bad ? 'error' : 'ok');
+  el.style.cssText = 'margin-top:8px;font-size:12px;line-height:1.4;' +
+    (bad ? 'color:var(--destructive,#b91c1c);' : 'color:var(--muted-foreground,#6b7280);');
+}
+function _secBusy(card, busy) {
+  [].slice.call(card.querySelectorAll('input[data-alma-secret], [data-secret-save], [data-secret-cancel]'))
+    .forEach(function(el) { el.disabled = busy; });
+}
+function _secClear(fields) {
+  fields.forEach(function(f) { f.value = ''; f._typed = ''; });
+}
+window.almaSaveSecret = function(button) {
+  var card = _secCard(button);
+  var fields = [].slice.call(card.querySelectorAll('input[type=password][data-alma-secret]'))
+    .filter(function(f) { return f.value !== ''; });
+  if (!fields.length) {
+    _secSay(card, _secText('empty', 'Type the value first.'), true);
+    return false;
+  }
+  var secrets = [];
+  for (var i = 0; i < fields.length; i++) {
+    var name = String(fields[i].getAttribute('data-alma-secret') || '').trim();
+    if (!SECRET_NAME_RE.test(name)) {
+      _secSay(card, _secText('badName',
+        'A secret name is env-var style: A-Z, digits and _, starting with a letter (e.g. GH_TOKEN). Not saved:')
+        + ' ' + (name || '(empty)'), true);
+      return false;
+    }
+    secrets.push({ name: name, value: fields[i].value });
+  }
+  var id = 's' + (++_secSeq);
+  var names = secrets.map(function(s) { return s.name; });
+  var job = { id: id, card: card, fields: fields, names: names, timer: null };
+  _secJobs[id] = job;
+  _secBusy(card, true);
+  _secSay(card, _secText('saving', 'Saving…'), false);
+  // No host answered: this view cannot save (the phone apps have no such
+  // bridge). Say so, and keep the value off the chat.
+  job.timer = setTimeout(function() {
+    if (!_secJobs[id]) return;
+    delete _secJobs[id];
+    _secClear(fields);
+    _secBusy(card, false);
+    _secSay(card, _secText('unsupported',
+      'This view cannot save a secret. Add it in Settings, then Secrets, in Alma on your computer; nothing was sent to the chat.'),
+      true);
+  }, SECRET_ACK_MS);
+  window.parent.postMessage({ type: 'save-secret', id: id, secrets: secrets }, '*');
+  return true;
+};
+window.almaCancelSecret = function(button) {
+  var card = _secCard(button);
+  _secClear([].slice.call(card.querySelectorAll('input[type=password][data-alma-secret]')));
+  _secBusy(card, false);
+  _secSay(card, _secText('cancelled', 'Cancelled. Nothing was saved.'), false);
+  return false;
+};
+window._almaSecretResult = function(res) {
+  if (!res || typeof res !== 'object') return;
+  var job = _secJobs[res.id];
+  if (!job) return;
+  delete _secJobs[res.id];
+  if (job.timer) clearTimeout(job.timer);
+  _secClear(job.fields);
+  _secBusy(job.card, false);
+  if (res.ok) {
+    var list = job.names.map(function(n) { return '$' + n; }).join(', ');
+    _secSay(job.card, _secText('saved', 'Saved as {{names}}').split('{{names}}').join(list), false);
+    window.parent.postMessage({
+      type: 'send-prompt',
+      text: job.names.map(function(n) { return '[saved: ' + n + ']'; }).join(' ')
+    }, '*');
+    return;
+  }
+  _secSay(job.card, String(res.error || _secText('failed',
+    'Could not save the secret. Nothing was sent to the chat.')), true);
+};
+// Bridge: openLink — opens a URL in the default browser
+window.openLink = function(url) {
+  window.parent.postMessage({ type: 'open-link', url: url }, '*');
+};
+document.addEventListener('click', function(e) {
+  var a = e.target.closest && e.target.closest('a[href]');
+  if (a && a.href && a.href.startsWith('http')) {
+    e.preventDefault();
+    window.parent.postMessage({ type: 'open-link', url: a.href }, '*');
+  }
+});
+`;
+
 const BRIDGE_JS = `
 window._morphReady = false;
 window._pending = null;
@@ -560,31 +714,7 @@ function reportSize() {
   window.parent.postMessage({ type: 'widget-resize', height: h, elementCount: n }, '*');
 }
 var _ro = new ResizeObserver(reportSize);
-// Bridge: sendPrompt — sends a message to chat as if the user typed it
-// What is typed in a password field stays on the page: a sent prompt is a chat
-// message, kept in its history and read by the model (Discord: fan).
-var _pw = [];
-document.addEventListener('input', function(e) {
-  var f = e.target;
-  if (!f || (f.type !== 'password' && _pw.indexOf(f) < 0)) return;
-  if (_pw.indexOf(f) < 0) _pw.push(f);
-  f._typed = f.value;
-}, true);
-function _noSecrets(text) {
-  if (typeof text !== 'string') return text;
-  var dots = Array(7).join(String.fromCharCode(8226));
-  _pw.concat([].slice.call(document.querySelectorAll('input[type=password]'))).forEach(function(f) {
-    [f.value, f._typed].forEach(function(v) { if (v) text = text.split(v).join(dots); });
-  });
-  return text;
-}
-window.sendPrompt = function(text) {
-  window.parent.postMessage({ type: 'send-prompt', text: _noSecrets(text) }, '*');
-};
-// Bridge: openLink — opens a URL in the default browser
-window.openLink = function(url) {
-  window.parent.postMessage({ type: 'open-link', url: url }, '*');
-};
+${SECRET_BRIDGE_JS}
 window.addEventListener('message', function(e) {
   var d = e.data;
   if (!d || typeof d !== 'object') return;
@@ -592,13 +722,6 @@ window.addEventListener('message', function(e) {
     window._setContent(d.html);
   } else if (d.type === 'run-scripts') {
     window._runScripts();
-  }
-});
-document.addEventListener('click', function(e) {
-  var a = e.target.closest && e.target.closest('a[href]');
-  if (a && a.href && a.href.startsWith('http')) {
-    e.preventDefault();
-    window.parent.postMessage({ type: 'open-link', url: a.href }, '*');
   }
 });
 var _ri = setInterval(reportSize, 300);
@@ -652,36 +775,7 @@ ro.observe(document.getElementById('content') || document.body);
 window.addEventListener('load', reportSize);
 var _ri = setInterval(reportSize, 300);
 setTimeout(function() { clearInterval(_ri); }, 15000);
-// What is typed in a password field stays on the page: a sent prompt is a chat
-// message, kept in its history and read by the model (Discord: fan).
-var _pw = [];
-document.addEventListener('input', function(e) {
-  var f = e.target;
-  if (!f || (f.type !== 'password' && _pw.indexOf(f) < 0)) return;
-  if (_pw.indexOf(f) < 0) _pw.push(f);
-  f._typed = f.value;
-}, true);
-function _noSecrets(text) {
-  if (typeof text !== 'string') return text;
-  var dots = Array(7).join(String.fromCharCode(8226));
-  _pw.concat([].slice.call(document.querySelectorAll('input[type=password]'))).forEach(function(f) {
-    [f.value, f._typed].forEach(function(v) { if (v) text = text.split(v).join(dots); });
-  });
-  return text;
-}
-window.sendPrompt = function(text) {
-  window.parent.postMessage({ type: 'send-prompt', text: _noSecrets(text) }, '*');
-};
-window.openLink = function(url) {
-  window.parent.postMessage({ type: 'open-link', url: url }, '*');
-};
-document.addEventListener('click', function(e) {
-  var a = e.target.closest && e.target.closest('a[href]');
-  if (a && a.href && a.href.startsWith('http')) {
-    e.preventDefault();
-    window.parent.postMessage({ type: 'open-link', url: a.href }, '*');
-  }
-});
+${SECRET_BRIDGE_JS}
 </script>
 </body>
 </html>`;
