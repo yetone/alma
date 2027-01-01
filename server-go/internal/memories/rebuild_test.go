@@ -93,12 +93,16 @@ func TestB70Rebuild(t *testing.T) {
 		exec(t, db, `INSERT INTO memories (id, content, metadata, created_at, updated_at) VALUES (?, ?, '{}', 'c', 'u')`, id, content)
 	}
 	fk.provider.Model = ""
-	if g := post(t, reg, "/api/memories/rebuild", 200); g != `{"success":true,"message":"Embedding rebuild completed"}` {
+	if g := post(t, reg, "/api/memories/rebuild", 500); g != `{"success":false,"error":"Embedding rebuild incomplete: 1 of 23 memories failed"}` {
 		t.Fatal(g)
 	}
-	// rebuilding 0, then 1..23, then completed.
-	if len(fk.pushes) != 25 || fk.pushes[0] != `{"status":"rebuilding","total":23,"current":0}` || fk.pushes[24] != `{"status":"completed","total":23,"current":23}` {
+	// Every row was processed, but one embedding is missing.
+	want := `{"status":"error","total":23,"current":23,"error":"Embedding rebuild incomplete: 1 of 23 memories failed"}`
+	if len(fk.pushes) != 25 || fk.pushes[0] != `{"status":"rebuilding","total":23,"current":0}` || fk.pushes[24] != want {
 		t.Fatal(fk.pushes)
+	}
+	if g := get(t, reg, "/api/memories/rebuild-progress"); g != want {
+		t.Fatal(g)
 	}
 	if n := count(t, db, `SELECT count(*) FROM memory_embeddings`); n != 22 {
 		t.Fatal(n)
@@ -111,6 +115,14 @@ func TestB70Rebuild(t *testing.T) {
 	}
 	if count(t, db, `SELECT count(*) FROM memory_metadata WHERE value='text-embedding-3-small'`) != 1 {
 		t.Fatal("model")
+	}
+	// A later successful run replaces the error and fills the missing vector.
+	exec(t, db, `UPDATE memories SET content='ok' WHERE content='boom'`)
+	if g := post(t, reg, "/api/memories/rebuild", 200); g != `{"success":true,"message":"Embedding rebuild completed"}` {
+		t.Fatal(g)
+	}
+	if n := count(t, db, `SELECT count(*) FROM memory_embeddings`); n != 23 {
+		t.Fatal(n)
 	}
 	if g := get(t, reg, "/api/memories/rebuild-progress"); g != `{"status":"completed","total":23,"current":23}` {
 		t.Fatal(g)

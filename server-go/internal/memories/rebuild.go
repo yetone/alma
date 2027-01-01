@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"strconv"
@@ -328,6 +329,7 @@ func (rb *Rebuild) run(ctx context.Context, db *sql.DB, p *embeddings.Provider, 
 	}
 	rb.step(ctx, 1)
 	done := 1
+	failed := 0
 	rest := rows[1:]
 	for i := 0; i < len(rest); i += rebuildConcurrency {
 		if rb.aborted() {
@@ -363,6 +365,8 @@ func (rb *Rebuild) run(ctx context.Context, db *sql.DB, p *embeddings.Provider, 
 				if err := insert(batch[j].id, e.JSON); err != nil {
 					return err.Error(), false
 				}
+			} else {
+				failed++
 			}
 			done++
 			rb.step(ctx, done)
@@ -370,6 +374,9 @@ func (rb *Rebuild) run(ctx context.Context, db *sql.DB, p *embeddings.Provider, 
 	}
 	if err := setStoredModel(db, model); err != nil {
 		return err.Error(), false
+	}
+	if failed > 0 {
+		return fmt.Sprintf("Embedding rebuild incomplete: %d of %d memories failed", failed, len(rows)), false
 	}
 	return "", true
 }

@@ -471,6 +471,7 @@ export class MemoryService {
 
             // Process in parallel with concurrency limit
             let completedCount = 1; // First one already done
+            let failedCount = 0;
 
             // Helper to process a single memory
             const processMemory = async (memory: (typeof allMemories)[0]): Promise<{ id: string; embedding: number[] } | null> => {
@@ -495,6 +496,7 @@ export class MemoryService {
                 // Insert results into database (sequentially to avoid SQLite conflicts)
                 for (const result of results) {
                     if (result) insertEmbedding.run(result.id, JSON.stringify(result.embedding));
+                    else failedCount++;
                     completedCount++;
                     this.rebuildProgress.current = completedCount;
                     onProgress?.(this.rebuildProgress);
@@ -512,8 +514,11 @@ export class MemoryService {
                 await processBatch(batch);
             }
 
-            // Update stored embedding model
+            // The new table belongs to this model even if some vectors are missing.
             this.setStoredEmbeddingModel(provider.model || 'text-embedding-3-small');
+            if (failedCount > 0) {
+                throw new Error(`Embedding rebuild incomplete: ${failedCount} of ${allMemories.length} memories failed`);
+            }
 
             this.rebuildProgress.status = 'completed';
             onProgress?.(this.rebuildProgress);
