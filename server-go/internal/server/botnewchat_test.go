@@ -7,9 +7,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/bots"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lead"
 	"github.com/yetone/alma/server-go/internal/personal"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 )
@@ -233,5 +235,88 @@ func TestBotNewChatOfAlmaMovesHerMainOn(t *testing.T) {
 	}
 	if o, ok := jsonx.AsObject(past[0]); !ok || o.Val("threadId") != "main" {
 		t.Fatalf("past: %v", past[0])
+	}
+}
+
+// Legacy non-default bot DMs missing metadata.botDm or carrying a legacy
+// archive mark are healed on open without writing gtdStatus "inbox", and /new
+// stops lead mode on the archived DM so children no longer wake or revive it.
+func TestBotNewChatHealsLegacyDMAndStopsLeadOnArchivedDM(t *testing.T) {
+	ctx := context.Background()
+	s, db, _ := botChatServer(t)
+	s.leads = lead.New(lead.Options{
+		File:    filepath.Join(t.TempDir(), "leads.json"),
+		Host:    &leadHost{s: s},
+		Tick:    time.Hour,
+		NoHooks: true,
+	})
+	t.Cleanup(s.leads.Stop)
+
+	bot, err := s.Bots.Registry.CreateBot(ctx, bots.CreateBotInput{Name: "Quant Architect", Slug: "quant-architect"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const oldID = "qa-legacy-dm"
+	if _, err := db.Exec(`INSERT INTO chat_threads (id, title, metadata, created_at, updated_at) VALUES (?, 'Quant Architect', '{"gtdStatus":"archived","archivedFrom":"inbox"}', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`, oldID); err != nil {
+		t.Fatal(err)
+	}
+	dm := oldID
+	if _, err := s.Bots.Registry.UpdateBot(ctx, bot.ID, bots.UpdateBotInput{DmThreadID: &dm}); err != nil {
+		t.Fatal(err)
+	}
+	bot, _ = s.Bots.Registry.GetBot(ctx, bot.ID)
+
+	// Opening the active legacy DM backfills botDm and clears "archived" without setting "inbox".
+	if got, err := s.ensureBotDMThread(ctx, bot); err != nil || got != oldID {
+		t.Fatalf("ensureBotDMThread = %q, %v", got, err)
+	}
+	var md string
+	if err := db.QueryRow(`SELECT metadata FROM chat_threads WHERE id = ?`, oldID).Scan(&md); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := jsonx.Parse([]byte(md)); err != nil {
+		t.Fatal(err)
+	} else if o, _ := jsonx.AsObject(v); o.Val("gtdStatus") != nil || o.Val("botDm") == nil {
+		t.Fatalf("healed legacy DM metadata = %s, want botDm present and nil gtdStatus", md)
+	}
+
+	// Put the active DM into lead mode, add a message, then rotate with /new.
+	sayInChat(t, db, oldID, "m1", "user", "backtest factor A", "2026-12-02T00:00:00.000Z")
+	startBody := jsonx.NewObject()
+	startBody.Set("ref", lead.AlmaRef(oldID))
+	if _, err := s.leads.StartLead(ctx, startBody); err != nil {
+		t.Fatal(err)
+	}
+	if !s.leads.IsLeadThread(oldID) {
+		t.Fatal("expected old DM to be an active lead before /new")
+	}
+
+	newID, prev, created, err := s.newBotChat(ctx, bot)
+	if err != nil || !created || prev != oldID || newID == "" || newID == oldID {
+		t.Fatalf("newBotChat = %q, %q, %v, %v", newID, prev, created, err)
+	}
+	if s.leads.IsLeadThread(oldID) {
+		t.Fatal("archived old DM is still an active lead after /new")
+	}
+	// Old DM stays archived under Past chats, still resolves to Quant Architect,
+	// and sending in it never revives gtdStatus back to "inbox".
+	if !s.botThreads.ReviveOnSend(ctx, oldID, true) {
+		t.Fatal("ReviveOnSend on past DM failed")
+	}
+	if err := db.QueryRow(`SELECT metadata FROM chat_threads WHERE id = ?`, oldID).Scan(&md); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := jsonx.Parse([]byte(md)); err != nil {
+		t.Fatal(err)
+	} else if o, _ := jsonx.AsObject(v); o.Val("gtdStatus") != "archived" {
+		t.Fatalf("past DM gtdStatus = %v after send, want archived (meta=%s)", o.Val("gtdStatus"), md)
+	}
+	if resolved, _ := s.resolveTurnBot(ctx, oldID, "", ""); resolved == nil || resolved.ID != bot.ID {
+		t.Fatalf("past DM resolved bot = %+v, want %s", resolved, bot.ID)
+	}
+	fresh, _ := s.Bots.Registry.GetBot(ctx, bot.ID)
+	past, err := s.pastBotChats(ctx, fresh)
+	if err != nil || len(past) != 1 {
+		t.Fatalf("pastBotChats = %+v, %v", past, err)
 	}
 }

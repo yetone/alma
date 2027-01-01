@@ -582,6 +582,43 @@ export class LeadService {
         if (p.kind === 'herdr' && p.computerId) throw new LeadError(400, "a chat on another computer is put in lead mode by that computer's Alma");
         const l = this.ensureLead(ref, p, typeof b.title === 'string' ? b.title.trim() : undefined);
         const was = l.active;
+        if (!was) {
+            // Any stops that happened while the lead was inactive are not news on
+            // reactivation: settle already-stopped children so startLead never
+            // replays a stale burst of <lead-report> messages, while arming any
+            // child that is actively running right now.
+            this.pendingReports.delete(ref);
+            let panes: ReturnType<LeadService['snapPanes']> | undefined;
+            for (const c of l.children) {
+                if (c.archived) continue;
+                const cp = parseRef(c.ref);
+                let st: ChildState | '' = '';
+                if (cp?.kind === 'alma') {
+                    const as = this.host.almaStatusOpt ? this.host.almaStatusOpt(cp.threadId, false) : this.host.almaStatus(cp.threadId);
+                    if (!as) st = 'missing';
+                    else st = almaState(as.state, { waitsOnUser: false, answered: as.answered });
+                } else if (cp?.kind === 'herdr' && !cp.computerId) {
+                    if (panes === undefined) panes = this.snapPanes();
+                    if (panes) {
+                        const pane = panes.get(cp.pane);
+                        st = herdrState(pane ? { agent: pane.agent, status: pane.agent_status } : null, { online: true, fresh: false });
+                    }
+                }
+                if (st) {
+                    c.lastState = st;
+                    c.reportedState = isStopped(st) ? st : '';
+                    const lv = this.live.get(c.ref);
+                    if (lv && lv.state !== st) lv.state = st;
+                } else if (!c.reportedState) {
+                    const ks = this.knownState(c);
+                    if (ks && isStopped(ks)) {
+                        c.reportedState = ks;
+                        const lv = this.live.get(c.ref);
+                        if (lv && lv.state !== ks) lv.state = ks;
+                    }
+                }
+            }
+        }
         l.active = true;
         if (typeof b.goal === 'string' && b.goal.trim()) l.goal = b.goal.trim().slice(0, 4000);
         l.updatedAt = this.now();
@@ -591,13 +628,14 @@ export class LeadService {
         return this.info(l);
     }
 
-    /** Lead mode off: the chat has all its tools again; its threads stay listed and keep reporting. */
+    /** Lead mode off: the chat has all its tools again; its threads stay listed and no further reports are delivered while inactive. */
     stopLead(b: Record<string, unknown>): LeadInfo {
         const { ref, p } = this.ref(b.ref);
         const l = this.leadOf(ref);
         if (!l) throw new LeadError(404, 'not a lead');
         const was = l.active;
         l.active = false;
+        this.pendingReports.delete(ref);
         l.updatedAt = this.now();
         this.save();
         if (p.kind === 'herdr' && was) this.herdrLeadModeChanged(ref, false, b.self === true);
@@ -1365,6 +1403,7 @@ export class LeadService {
         // between, nothing happened the lead must hear of.
         if (c.reportedState && (state === 'idle' || state === 'stopped' || state === 'missing')) return;
         c.reportedState = state;
+        if (!l.active) return;
         const pend = this.pendingReports.get(l.ref) ?? { refs: new Set<string>(), since: this.now() };
         pend.refs.add(c.ref);
         this.pendingReports.set(l.ref, pend);
@@ -1374,7 +1413,7 @@ export class LeadService {
         let dirty = false;
         for (const [leadRef, pend] of this.pendingReports) {
             const l = this.leadOf(leadRef);
-            if (!l) {
+            if (!l || !l.active) {
                 this.pendingReports.delete(leadRef);
                 continue;
             }

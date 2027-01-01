@@ -106,10 +106,11 @@ func followUpPatch(metadata any, revive *jsonx.Object) *jsonx.Object {
 }
 
 // revivePatch is thread-auto-archive.ts revivePatch: nil when the thread
-// is neither archived nor done.
+// is neither archived nor done, or when it is a bot's 1:1 DM (which is not
+// a regular Session GTD thread; past bot DMs stay archived under Past chats).
 func revivePatch(metadata any) *jsonx.Object {
 	meta, ok := jsonx.AsObject(metadata)
-	if !ok {
+	if !ok || jsonx.Truthy(meta.Val("botDm")) {
 		return nil
 	}
 	p := jsonx.NewObject()
@@ -128,6 +129,76 @@ func revivePatch(metadata any) *jsonx.Object {
 	p.Set("gtdStatus", from)
 	p.Set("archivedFrom", nil)
 	return p
+}
+
+// UnarchiveBotDM clears a legacy archive mark from a bot's active 1:1 DM
+// without stamping regular Session GTD inbox state onto it.
+func (s *Service) UnarchiveBotDM(ctx context.Context, threadID string) bool {
+	db, err := s.db()
+	if err != nil || threadID == "" {
+		return false
+	}
+	changed, err := patchMetadata(ctx, db, threadID, func(meta any) *jsonx.Object {
+		o, ok := jsonx.AsObject(meta)
+		if !ok {
+			return nil
+		}
+		if st, _ := o.Val("gtdStatus").(string); st != "archived" {
+			return nil
+		}
+		p := jsonx.NewObject()
+		p.Set("gtdStatus", nil)
+		p.Set("archivedFrom", nil)
+		return p
+	})
+	if err != nil {
+		log.Printf("[threads-http] thread %s: unarchive bot DM: %v", threadID, err)
+		return false
+	}
+	if !changed {
+		return true
+	}
+	row, err := threadsTable.One(db, `WHERE "id" = ?`, threadID)
+	if err != nil || row == nil {
+		return false
+	}
+	s.broadcast(ctx, "thread_updated", row)
+	return true
+}
+
+// EnsureBotDMMeta stamps metadata.botDm on a legacy bot DM thread that
+// predates the marker, keeping updated_at unchanged.
+func (s *Service) EnsureBotDMMeta(ctx context.Context, threadID, botID, slug string) bool {
+	db, err := s.db()
+	if err != nil || threadID == "" || botID == "" {
+		return false
+	}
+	changed, err := patchMetadata(ctx, db, threadID, func(meta any) *jsonx.Object {
+		if o, ok := jsonx.AsObject(meta); ok && jsonx.Truthy(o.Val("botDm")) {
+			return nil
+		}
+		dm := jsonx.NewObject()
+		dm.Set("botId", botID)
+		if slug != "" {
+			dm.Set("slug", slug)
+		}
+		p := jsonx.NewObject()
+		p.Set("botDm", dm)
+		return p
+	})
+	if err != nil {
+		log.Printf("[threads-http] thread %s: ensure botDm metadata: %v", threadID, err)
+		return false
+	}
+	if !changed {
+		return true
+	}
+	row, err := threadsTable.One(db, `WHERE "id" = ?`, threadID)
+	if err != nil || row == nil {
+		return false
+	}
+	s.broadcast(ctx, "thread_updated", row)
+	return true
 }
 
 // PresendPersisted is presendPersistCall's op persisted for a Node-less

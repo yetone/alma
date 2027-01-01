@@ -1119,7 +1119,7 @@ func (a *App) sbSetStatus(ids []string, status string) {
 	}
 	for _, id := range ordered {
 		t := a.threadByID(id)
-		if t == nil {
+		if t == nil || a.ux38IsBotDM(t) {
 			continue
 		}
 		prev := sbThreadMeta(t).GtdStatus

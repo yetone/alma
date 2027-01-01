@@ -673,7 +673,7 @@ func parseStore(b []byte, s *Service) bool {
 				continue
 			}
 			reported := str(co.Val("reportedState"))
-			if co.Val("owed") == true {
+			if co.Val("owed") == true && l.Active {
 				reported = "" // not told before the restart: told now
 			}
 			l.Children = append(l.Children, &childRec{Ref: str(co.Val("ref")), Agent: str(co.Val("agent")), Computer: computerFrom(co.Val("computer")),
@@ -1245,6 +1245,23 @@ func (s *Service) StartLead(ctx context.Context, b *jsonx.Object) (*jsonx.Object
 		return nil, errf(400, "a chat on another computer is put in lead mode by that computer's Alma")
 	}
 	s.lock()
+	probeStart := s.now()
+	var probeRefs []string
+	if l := s.leads[ref]; l != nil && !l.Active {
+		for _, c := range l.Children {
+			if !c.Archived {
+				probeRefs = append(probeRefs, c.Ref)
+			}
+		}
+	}
+	s.mu.Unlock()
+	probed := make(map[string]string, len(probeRefs))
+	for _, cr := range probeRefs {
+		if st, ok := s.StateOf(ctx, cr); ok && st != "" {
+			probed[cr] = st
+		}
+	}
+	s.lock()
 	defer s.mu.Unlock()
 	title := ""
 	if t, ok := b.Val("title").(string); ok {
@@ -1252,6 +1269,46 @@ func (s *Service) StartLead(ctx context.Context, b *jsonx.Object) (*jsonx.Object
 	}
 	l := s.ensureLead(ctx, ref, p, title)
 	was := l.Active
+	if !was {
+		// Any stops that happened while the lead was inactive are not news on
+		// reactivation: settle already-stopped children so StartLead never
+		// replays a stale burst of <lead-report> messages, while arming any
+		// child that is actively running right now.
+		s.dropPending(ref)
+		delete(s.failed, ref)
+		for _, c := range l.Children {
+			c.Owed = false
+			for _, r := range c.Pulls {
+				if r.GaveUp && !r.Told {
+					r.Told = true
+				}
+			}
+			if c.Archived {
+				continue
+			}
+			if s.freshAt[c.Ref] >= probeStart || s.woken[c.Ref] {
+				continue
+			}
+			if st, ok := probed[c.Ref]; ok {
+				c.LastState = st
+				if isStopped(st) {
+					c.ReportedState = st
+				} else {
+					c.ReportedState = ""
+				}
+				if lv := s.live[c.Ref]; lv != nil && lv.State != st {
+					lv.State = st
+				}
+			} else if c.ReportedState == "" {
+				if ks := s.knownState(c); ks != "" && isStopped(ks) {
+					c.ReportedState = ks
+					if lv := s.live[c.Ref]; lv != nil && lv.State != ks {
+						lv.State = ks
+					}
+				}
+			}
+		}
+	}
 	l.Active = true
 	if g, ok := b.Val("goal").(string); ok && jsonx.TrimJS(g) != "" {
 		l.Goal = slice16(jsonx.TrimJS(g), 4000)
@@ -1265,8 +1322,9 @@ func (s *Service) StartLead(ctx context.Context, b *jsonx.Object) (*jsonx.Object
 	return s.info(ctx, l), nil
 }
 
-// StopLead is lead mode off: the chat has all its tools again; its threads
-// stay listed and keep reporting.
+// StopLead turns lead mode off: the chat has all its tools again; its threads
+// stay listed, and no further <lead-report> messages are delivered while it is
+// inactive.
 func (s *Service) StopLead(ctx context.Context, b *jsonx.Object) (*jsonx.Object, error) {
 	ref, p, err := s.ref(b.Val("ref"), "ref")
 	if err != nil {
@@ -1280,6 +1338,16 @@ func (s *Service) StopLead(ctx context.Context, b *jsonx.Object) (*jsonx.Object,
 	}
 	was := l.Active
 	l.Active = false
+	s.dropPending(ref)
+	for _, c := range l.Children {
+		c.Owed = false
+		for _, r := range c.Pulls {
+			if r.GaveUp && !r.Told {
+				r.Told = true
+			}
+		}
+	}
+	delete(s.failed, ref)
 	l.Updated = s.now()
 	s.save()
 	if p.Kind == "herdr" && was {

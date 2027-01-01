@@ -418,3 +418,53 @@ func TestUx38BatchSelectTopRowsUnreadAndLeadTree(t *testing.T) {
 	a.ux38Unarchive("l")
 	ok(sbThreadMeta(a.threadByID("l")).GtdStatus == "inbox" && sbThreadMeta(a.threadByID("k")).GtdStatus == "inbox" && sbThreadMeta(a.threadByID("g")).GtdStatus == "todo", "lead undo")
 }
+
+func TestUx38IgnoresBotDMs(t *testing.T) {
+	a := &App{unread: map[string]bool{}, states: map[string]*threadState{}, generating: map[string]bool{}}
+	dmID := "qa-active"
+	offID := "off-active"
+	almaID := "alma-active"
+	a.bots.loaded = true
+	a.bots.bots = []api.BotProfile{
+		{ID: "alma", Slug: "alma", Name: "Alma", IsDefault: true, Enabled: true, DmThreadID: &almaID},
+		{ID: "qa", Slug: "quant-architect", Name: "Quant Architect", Enabled: true, DmThreadID: &dmID},
+		{ID: "off", Slug: "old-bot", Name: "Old Bot", Enabled: false, DmThreadID: &offID},
+	}
+	a.threads = []api.Thread{
+		{ID: "alma-active", Title: "Alma", Metadata: json.RawMessage(`{"botDm":{"botId":"alma"}}`)},
+		{ID: "qa-active", Title: "Quant Architect", Metadata: json.RawMessage(`{"botDm":{"botId":"qa"}}`)},
+		{ID: "qa-past", Title: "Quant Architect · factor study", Metadata: json.RawMessage(`{"gtdStatus":"archived","archivedFrom":"inbox","botDm":{"botId":"qa"}}`)},
+		{ID: "off-active", Title: "Old Bot", Metadata: json.RawMessage(`{"gtdStatus":"inbox","botDm":{"botId":"off"}}`)},
+		{ID: "deleted-bot-dm", Title: "Deleted Bot", Metadata: json.RawMessage(`{"gtdStatus":"inbox","botDm":{"botId":"gone"}}`)},
+	}
+	a.ux38Archive("qa-active")
+	if ux38Archived(a.threadByID("qa-active")) {
+		t.Fatal("active bot DM was archived by ux38Archive")
+	}
+	if a.ux38CanArchive(a.threadByID("qa-active")) || a.ux38CanArchive(a.threadByID("alma-active")) {
+		t.Fatal("enabled bot DM reported as archivable")
+	}
+	a.ux38Revive("qa-past")
+	a.ux38Unarchive("qa-past")
+	a.sbSetStatus([]string{"qa-past", "qa-active"}, "done")
+	a.current = "qa-active"
+	a.ux17Settle()
+	if got := sbThreadMeta(a.threadByID("qa-past")).GtdStatus; got != "archived" {
+		t.Fatalf("past bot DM gtdStatus = %q, want archived", got)
+	}
+	if got := sbThreadMeta(a.threadByID("qa-active")).GtdStatus; got != "inbox" {
+		t.Fatalf("active bot DM gtdStatus = %q, want default inbox (unmutated)", got)
+	}
+	// Disabled or deleted bots' DMs stay in regular Sessions and remain archivable.
+	if !a.ux38CanArchive(a.threadByID("off-active")) {
+		t.Fatal("disabled bot DM should remain archivable in regular Sessions")
+	}
+	if !a.ux38CanArchive(a.threadByID("deleted-bot-dm")) {
+		t.Fatal("deleted bot DM should remain archivable once bots have loaded")
+	}
+	// Before bots finish loading, botDm threads stay protected fail-closed.
+	a.bots.loaded = false
+	if a.ux38CanArchive(a.threadByID("deleted-bot-dm")) {
+		t.Fatal("unknown botDm thread should stay protected before bots finish loading")
+	}
+}

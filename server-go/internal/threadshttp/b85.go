@@ -46,6 +46,9 @@ func (s *Service) TagTodo(ctx context.Context, id string, record *jsonx.Object) 
 		if st := meta.Val("gtdStatus"); st != nil && st != "inbox" {
 			return nil // the user moved it: automation is done here
 		}
+		if jsonx.Truthy(meta.Val("botDm")) || meta.Val("botLane") != nil || jsonx.Truthy(meta.Val("teamChannel")) {
+			return nil // bot DMs, room lanes, and team channels are not GTD tasks
+		}
 		if jsonx.Truthy(meta.Val("autoTodo")) {
 			return nil // tagged once already
 		}

@@ -208,7 +208,7 @@ func (a *App) cvTitleCenter(c *ui.Context, p *theme.Palette) {
 						if bot := a.botTitled(t.ID); bot != nil {
 							ui.Row(c.Key("cv-collapsed-bot")).Grow(1).MinWidth(0).Justify(ui.Center).AlignItems(ui.Center).Gap(6).Children(func() {
 								botTitleFace(c, p, bot, 18, "collapsed")
-								a.gwcRedact(ui.Text(c, bot.Name).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).
+								a.gwcRedact(ui.Text(c, botTitleText(bot, t)).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).
 									MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0), p.Foreground, gwcCenter)
 							})
 							return

@@ -555,6 +555,13 @@ func (s *Service) judge(l *leadRec, c *childRec, state string) {
 		return
 	}
 	c.ReportedState = state
+	if !l.Active {
+		// Lead mode is off: settle the stopped state without queueing an owed
+		// <lead-report>, so inactive leads are not woken and later reactivation
+		// does not replay a stale burst.
+		c.Owed = false
+		return
+	}
 	c.Owed = true
 	pend := s.pending[l.Ref]
 	if pend == nil {
@@ -612,8 +619,11 @@ func (s *Service) deliverReports(ctx context.Context) {
 			continue
 		}
 		l := s.leads[leadRef]
-		if l == nil {
+		if l == nil || !l.Active {
 			s.dropPending(leadRef)
+			if l != nil {
+				dirty = true
+			}
 			s.mu.Unlock()
 			continue
 		}

@@ -271,6 +271,9 @@ func (s *Server) ensureBotDMThread(ctx context.Context, bot *bots.BotProfile) (s
 	if bot.DmThreadID != nil && *bot.DmThreadID != "" {
 		var one int
 		if err := db.QueryRowContext(ctx, `SELECT 1 FROM "chat_threads" WHERE "id" = ?`, *bot.DmThreadID).Scan(&one); err == nil {
+			if !bot.IsDefault {
+				s.ensureBotDMMeta(ctx, bot, *bot.DmThreadID)
+			}
 			s.reviveBotDM(ctx, *bot.DmThreadID)
 			return *bot.DmThreadID, nil
 		}
@@ -303,9 +306,25 @@ func (s *Server) ensureBotDMThread(ctx context.Context, bot *bots.BotProfile) (s
 	return tid, nil
 }
 
-// reviveBotDM brings a bot's own chat back from Archived when it is
-// opened: the sweep once archived these, and the sidebar's Bots group
-// then opened an archived chat (Discord: cheng).
+// ensureBotDMMeta backfills metadata.botDm on a legacy non-default bot DM
+// thread that predates the marker, so replies and /new keep it bound to the
+// bot instead of leaking into regular session state.
+func (s *Server) ensureBotDMMeta(ctx context.Context, bot *bots.BotProfile, id string) {
+	db := s.DB()
+	if s.botThreads == nil || db == nil || bot == nil || bot.ID == "" {
+		return
+	}
+	var bid sql.NullString
+	if db.QueryRowContext(ctx, `SELECT json_extract("metadata", '$.botDm.botId') FROM "chat_threads" WHERE "id" = ? AND json_valid("metadata")`, id).Scan(&bid) == nil && bid.String != "" {
+		return
+	}
+	s.botThreads.EnsureBotDMMeta(ctx, id, bot.ID, bot.Slug)
+}
+
+// reviveBotDM clears a legacy archive mark from a bot's active DM when it is
+// opened: the sweep once archived these, and the sidebar's Bots group then
+// opened an archived chat (Discord: cheng). It clears the archive mark without
+// stamping regular Session GTD inbox state onto the bot DM.
 func (s *Server) reviveBotDM(ctx context.Context, id string) {
 	db := s.DB()
 	if s.botThreads == nil || db == nil {
@@ -313,7 +332,7 @@ func (s *Server) reviveBotDM(ctx context.Context, id string) {
 	}
 	var st sql.NullString
 	if db.QueryRowContext(ctx, `SELECT json_extract("metadata", '$.gtdStatus') FROM "chat_threads" WHERE "id" = ? AND json_valid("metadata")`, id).Scan(&st) == nil && st.String == "archived" {
-		s.botThreads.ReviveOnSend(ctx, id, false)
+		s.botThreads.UnarchiveBotDM(ctx, id)
 	}
 }
 

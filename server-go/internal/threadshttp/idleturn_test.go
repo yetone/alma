@@ -92,6 +92,9 @@ func TestRevivePatch(t *testing.T) {
 		{obj(`{"gtdStatus":"archived","archivedFrom":7}`), `{"gtdStatus":"inbox","archivedFrom":null}`},
 		{obj(`{"gtdStatus":"archived","archivedFrom":"done"}`), `{"gtdStatus":"inbox","archivedFrom":null}`},
 		{obj(`{"gtdStatus":"done","labelIds":["x"]}`), `{"gtdStatus":"inbox"}`},
+		// Bot 1:1 DMs (active or archived past chats) are never mutated into regular Session GTD inbox state.
+		{obj(`{"gtdStatus":"archived","archivedFrom":"inbox","botDm":{"botId":"b1"}}`), ""},
+		{obj(`{"gtdStatus":"done","botDm":{"botId":"b1"}}`), ""},
 	} {
 		p := revivePatch(c.meta)
 		got := ""
@@ -101,5 +104,81 @@ func TestRevivePatch(t *testing.T) {
 		if got != c.want {
 			t.Errorf("%v: %s, want %s", c.meta, got, c.want)
 		}
+	}
+}
+
+func TestBotDMIsolatedFromGTDReviveAndTagTodo(t *testing.T) {
+	db, _, _ := setup(t)
+	ctx := context.Background()
+	var broadcasts []string
+	s := &Service{
+		DB: func() *sql.DB { return db },
+		ThreadSync: func(_ context.Context, typ string, data any) error {
+			if o, ok := jsonx.AsObject(data); ok {
+				id, _ := o.Val("id").(string)
+				broadcasts = append(broadcasts, typ+" "+id)
+			}
+			return nil
+		},
+	}
+
+	// Past bot DM stays archived on ReviveOnSend (manual or automated).
+	thread(t, db, "past-dm", "Quant Architect · alpha", `{"gtdStatus":"archived","archivedFrom":"inbox","botDm":{"botId":"qa","slug":"quant-architect"}}`)
+	if !s.ReviveOnSend(ctx, "past-dm", true) {
+		t.Fatal("ReviveOnSend returned false")
+	}
+	if !s.ReviveOnSend(ctx, "past-dm", false) {
+		t.Fatal("ReviveOnSend automated returned false")
+	}
+	var md string
+	if err := db.QueryRow(`SELECT metadata FROM chat_threads WHERE id = 'past-dm'`).Scan(&md); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := jsonx.Parse([]byte(md)); err != nil {
+		t.Fatal(err)
+	} else if o, _ := jsonx.AsObject(v); o.Val("gtdStatus") != "archived" {
+		t.Fatalf("past bot DM gtdStatus mutated to %v (meta=%s)", o.Val("gtdStatus"), md)
+	}
+
+	// UnarchiveBotDM clears legacy archive mark on active bot DM without writing "inbox".
+	thread(t, db, "active-dm", "Quant Architect", `{"gtdStatus":"archived","archivedFrom":"inbox","botDm":{"botId":"qa","slug":"quant-architect"}}`)
+	if !s.UnarchiveBotDM(ctx, "active-dm") {
+		t.Fatal("UnarchiveBotDM returned false")
+	}
+	if err := db.QueryRow(`SELECT metadata FROM chat_threads WHERE id = 'active-dm'`).Scan(&md); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := jsonx.Parse([]byte(md)); err != nil {
+		t.Fatal(err)
+	} else if o, _ := jsonx.AsObject(v); o.Val("gtdStatus") != nil || o.Val("archivedFrom") != nil {
+		t.Fatalf("active bot DM expected nil gtdStatus/archivedFrom, got %s", md)
+	}
+
+	// EnsureBotDMMeta backfills missing botDm on a legacy DM without overwriting existing metadata.
+	thread(t, db, "legacy-dm", "Quant Architect", `{"custom":true}`)
+	if !s.EnsureBotDMMeta(ctx, "legacy-dm", "qa", "quant-architect") {
+		t.Fatal("EnsureBotDMMeta returned false")
+	}
+	if err := db.QueryRow(`SELECT metadata FROM chat_threads WHERE id = 'legacy-dm'`).Scan(&md); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := jsonx.Parse([]byte(md)); err != nil {
+		t.Fatal(err)
+	} else if o, _ := jsonx.AsObject(v); o.Val("custom") != true || o.Val("botDm") == nil {
+		t.Fatalf("legacy bot DM missing backfilled botDm: %s", md)
+	}
+
+	// TagTodo skips bot DMs, room lanes, and team channels while still tagging regular chats.
+	thread(t, db, "regular", "Regular chat", `{}`)
+	thread(t, db, "room-lane", "Room lane", `{"botLane":{"botId":"qa","roomThreadId":"r1"}}`)
+	rec := jsonx.NewObject()
+	rec.Set("what", "follow up")
+	for _, id := range []string{"active-dm", "legacy-dm", "room-lane"} {
+		if row, err := s.TagTodo(ctx, id, rec); err != nil || row != nil {
+			t.Fatalf("TagTodo on %s: row=%v err=%v, want nil", id, row, err)
+		}
+	}
+	if row, err := s.TagTodo(ctx, "regular", rec); err != nil || row == nil {
+		t.Fatalf("TagTodo on regular chat: row=%v err=%v, want non-nil", row, err)
 	}
 }

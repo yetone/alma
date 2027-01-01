@@ -55,7 +55,7 @@ func (a *App) cronPostBackTarget(ts *threadState) string {
 func (a *App) cronPostBackLabel(which, target string) string {
 	name := ""
 	if b := a.botTitled(target); b != nil {
-		name = b.Name
+		name = botTitleText(b, a.threadByID(target))
 	} else if t := a.threadByID(target); t != nil {
 		name = sbTitle(t)
 	}

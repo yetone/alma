@@ -225,8 +225,9 @@ func (a *App) botRoomFor(threadID string) *api.BotRoom {
 
 // sbBotCardThread reports whether threadID is already represented in the
 // sidebar's Bots or Rooms groups (every room's thread and each enabled
-// non-default bot's 1:1 DM), so the chat list below doesn't list it twice
-// (aligned with iOS BotsSidebar.cardThreadIds). Search still finds them.
+// non-default bot's 1:1 DM, active or past), so the chat list below doesn't
+// list it twice (aligned with iOS BotsSidebar.cardThreadIds). Search and the
+// bot's Past chats menu still find them.
 func (a *App) sbBotCardThread(threadID string) bool {
 	if threadID == "" {
 		return false
@@ -240,6 +241,13 @@ func (a *App) sbBotCardThread(threadID string) bool {
 		b := &a.bots.bots[i]
 		if b.Enabled && !b.IsDefault && b.DmThreadID != nil && *b.DmThreadID == threadID {
 			return true
+		}
+	}
+	if t := a.threadByID(threadID); t != nil {
+		if bid := sbThreadMeta(t).BotDm; bid != "" {
+			if b := a.botByID(bid); b != nil && b.Enabled && !b.IsDefault {
+				return true
+			}
 		}
 	}
 	return false

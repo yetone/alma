@@ -62,7 +62,7 @@ func (a *App) chatOrBotIM(c *ui.Context, p *theme.Palette, ts *threadState) {
 	a.chat(c, p, ts)
 }
 
-// botDMFor is the bot whose DM thread this is, if any.
+// botDMFor is the bot whose DM thread this is (active or past), if any.
 func (a *App) botDMFor(threadID string) *api.BotProfile {
 	if threadID == "" {
 		return nil
@@ -72,17 +72,40 @@ func (a *App) botDMFor(threadID string) *api.BotProfile {
 			return &a.bots.bots[i]
 		}
 	}
+	if t := a.threadByID(threadID); t != nil {
+		if bid := sbThreadMeta(t).BotDm; bid != "" {
+			return a.botByID(bid)
+		}
+	}
+	if ts := a.states[threadID]; ts != nil && ts.data != nil {
+		if bid := sbThreadMeta(&ts.data.Thread).BotDm; bid != "" {
+			return a.botByID(bid)
+		}
+	}
 	return nil
 }
 
 // botTitled is the bot whose own 1:1 chat this thread is: its title is the
-// bot's face and name. The default bot's chat is Alma's own conversation,
-// which goes by hers.
+// bot's face and name (or its archived topic for a past chat). The default
+// bot's chat is Alma's own conversation, which goes by hers.
 func (a *App) botTitled(threadID string) *api.BotProfile {
 	if b := a.botDMFor(threadID); b != nil && !b.IsDefault {
 		return b
 	}
 	return nil
+}
+
+// botTitleText is the title beside a bot's face in the header: the bot's
+// name for its active 1:1 DM, and the thread's own title when viewing one of
+// its past chats.
+func botTitleText(bot *api.BotProfile, t *api.Thread) string {
+	if bot == nil {
+		return ""
+	}
+	if t == nil || (bot.DmThreadID != nil && *bot.DmThreadID == t.ID) || t.Title == "" || t.Title == api.NewThreadTitle {
+		return bot.Name
+	}
+	return t.Title
 }
 
 // botTitleFace is a bot's face beside its name in a title. At rest whatever
@@ -178,15 +201,16 @@ func botAuthorMetaOf(b *api.BotProfile) api.BotAuthorMeta {
 // it (the tightened corner), the centered time separator above it, and the
 // air above it.
 type botIMRow struct {
-	msg  *api.Message
-	s    botIMSender
-	t    time.Time
-	dm   bool // a bot DM: no avatar, no name
-	live bool // the reply still streaming
-	head bool
-	tail bool
-	sep  string
-	gap  float32
+	msg   *api.Message
+	s     botIMSender
+	relay *relayNote // a <lead-report> or <legion-op> pill (relay_note.go), not a user bubble
+	t     time.Time
+	dm    bool // a bot DM: no avatar, no name
+	live  bool // the reply still streaming
+	head  bool
+	tail  bool
+	sep   string
+	gap   float32
 }
 
 // botIMVisible reports whether a message has anything the stream shows: text
@@ -286,6 +310,64 @@ func botIMMsgTime(m *api.Message) time.Time {
 	return t.Local()
 }
 
+// botIMIsSilentAssistant reports whether a finished assistant reply is hidden
+// in Bot IM as a silent reply: either n4IsSilentReply itself, or an
+// otherwise-invisible Bot IM reply (for example a tool call or
+// AttemptCompletion carrying only a no-output sentinel).
+func botIMIsSilentAssistant(m *api.Message) bool {
+	if m == nil || m.Role() != "assistant" {
+		return false
+	}
+	if n4IsSilentReply(m, false) {
+		return true
+	}
+	if botIMVisible(m) {
+		return false
+	}
+	for i := range m.Message.Parts {
+		pt := &m.Message.Parts[i]
+		switch {
+		case pt.Type == "text" && n4IsWholeNoOutputSentinel(pt.Text):
+			return true
+		case n4IsWholeNoOutputSentinel(botIMCompletionText(pt)):
+			return true
+		}
+	}
+	return false
+}
+
+// botIMSilentLeadReport reports whether a <lead-report> user message at idx is
+// answered exclusively by finished hidden silent replies (n4IsSilentReply or a
+// hidden Bot IM no-output sentinel), so the stream hides the report together
+// with its silent reply instead of leaving an orphan pill behind. While a
+// reply is still generating, when the report is unanswered, or when any
+// assistant reply in the turn is visible or non-silent, it returns false so
+// the relay pill stays visible.
+func botIMSilentLeadReport(msgs []api.Message, idx int, generating bool, tail int) bool {
+	hasSilent := false
+	for j := idx + 1; j < len(msgs); j++ {
+		next := &msgs[j]
+		if next.Role() == "system" || msgMetaBool(next, "isCompactionSummary") || msgMetaBool(next, "isCompactionIndicator") || y1IsHiddenDuplicateReply(next) {
+			continue
+		}
+		if next.Role() == "user" {
+			break
+		}
+		if next.Role() != "assistant" {
+			continue
+		}
+		if generating && j == tail {
+			return false
+		}
+		if botIMIsSilentAssistant(next) {
+			hasSilent = true
+			continue
+		}
+		return false
+	}
+	return hasSilent
+}
+
 // botIMRows turns the thread's messages into the stream's rows: messages with
 // nothing to show dropped, consecutive messages of one sender within 2
 // minutes grouped, and a time separator after a pause of more than 5 minutes
@@ -304,9 +386,21 @@ func (a *App) botIMRows(ts *threadState, msgs []api.Message) []botIMRow {
 		if !botIMVisible(m) {
 			continue
 		}
+		if m.Role() == "user" {
+			if relay := relayUserNote(m); relay != nil {
+				if !relay.op && botIMSilentLeadReport(msgs, i, generating, tail) {
+					continue
+				}
+				rows = append(rows, botIMRow{msg: m, s: botIMSender{key: "relay"}, relay: relay, t: botIMMsgTime(m), dm: dm})
+				continue
+			}
+		}
 		rows = append(rows, botIMRow{msg: m, s: a.botIMSenderOf(ts, m), t: botIMMsgTime(m), dm: dm, live: generating && i == tail})
 	}
 	sameGroup := func(a, b *botIMRow) bool {
+		if a.relay != nil || b.relay != nil {
+			return false
+		}
 		// A bot moved to another model says its name again. In its own chat
 		// neither is drawn.
 		if a.s.key != b.s.key || !dm && a.s.ran != b.s.ran {
@@ -494,6 +588,12 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 			ui.Row(c.Key("im-sep")).Padding(6.5, 0, 6.5, 0).Justify(ui.Center).Children(func() {
 				ui.Text(c, r.sep).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Unselectable()
 			})
+		}
+		if r.relay != nil {
+			ui.Column(c.Key("im-relay")).Margin(r.gap, 0, 0, 0).FillWidth().Children(func() {
+				a.relayNoteRow(c, p, r.msg.ID, r.relay)
+			})
+			return
 		}
 		row := ui.Row(c.Key("im-line")).Margin(r.gap, 0, 0, 0).Gap(botIMAvatarGap).AlignItems(ui.Start)
 		if r.s.self {

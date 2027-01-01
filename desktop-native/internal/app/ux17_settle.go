@@ -15,7 +15,7 @@ import (
 func (a *App) ux17Settle() {
 	id := a.current
 	t := a.threadByID(id)
-	if t == nil {
+	if t == nil || a.ux38IsBotDM(t) {
 		return
 	}
 	from := sbThreadMeta(t).GtdStatus

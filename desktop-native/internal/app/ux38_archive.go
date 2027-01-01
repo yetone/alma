@@ -128,8 +128,28 @@ func (a *App) ux38Hides() bool { return a.sidebarMode != "gtd" }
 
 func (a *App) ux38CanArchive(t *api.Thread) bool { return a.ux38CanArchiveBut(t, a.ux38Held()) }
 
+// ux38IsBotDM reports whether t is an enabled bot's 1:1 DM (active or past),
+// which does not participate in regular Session GTD archive/unarchive/revive
+// state. Disabled or deleted bots' DMs stay visible in the regular Sessions
+// list and keep normal archive/unarchive behavior.
+func (a *App) ux38IsBotDM(t *api.Thread) bool {
+	if t == nil {
+		return false
+	}
+	if bid := sbThreadMeta(t).BotDm; bid != "" {
+		if b := a.botByID(bid); b != nil {
+			return b.Enabled
+		}
+		return !a.bots.loaded
+	}
+	if b := a.botDMFor(t.ID); b != nil {
+		return b.Enabled
+	}
+	return false
+}
+
 func (a *App) ux38CanArchiveBut(t *api.Thread, held map[string]bool) bool {
-	return t != nil && !sbIsCron(t) && !ux38Archived(t) && !a.sbBusy(t.ID) && !held[t.ID]
+	return t != nil && !sbIsCron(t) && !ux38Archived(t) && !a.ux38IsBotDM(t) && !a.sbBusy(t.ID) && !held[t.ID]
 }
 
 // ux38CanArchiveAny reports whether Archive would do something for ids.
@@ -172,7 +192,7 @@ func (a *App) ux38Held() map[string]bool {
 // ux38Archive archives id.
 func (a *App) ux38Archive(id string) {
 	t := a.threadByID(id)
-	if t == nil || ux38Archived(t) || a.sbBusy(id) || a.ux38Held()[id] {
+	if t == nil || ux38Archived(t) || a.ux38IsBotDM(t) || a.sbBusy(id) || a.ux38Held()[id] {
 		return
 	}
 	prev := sbThreadMeta(t).GtdStatus
@@ -273,7 +293,7 @@ func (a *App) ux38ProjectThreads(wsID string) []string {
 // ux38Unarchive puts id back under the status it had.
 func (a *App) ux38Unarchive(id string) {
 	t := a.threadByID(id)
-	if t == nil || !ux38Archived(t) {
+	if t == nil || !ux38Archived(t) || a.ux38IsBotDM(t) {
 		return
 	}
 	to := "inbox"
@@ -290,8 +310,10 @@ func (a *App) ux38Unarchive(id string) {
 }
 
 // ux38Revive is a message sent in an archived thread: it comes back.
+// A bot's past DM stays archived under the bot's Past chats instead of
+// mutating into regular Session GTD inbox state.
 func (a *App) ux38Revive(id string) {
-	if t := a.threadByID(id); t != nil && ux38Archived(t) {
+	if t := a.threadByID(id); t != nil && ux38Archived(t) && !a.ux38IsBotDM(t) {
 		a.ux38Unarchive(id)
 	}
 }
@@ -320,7 +342,7 @@ func (a *App) ux38List() []*api.Thread {
 // ux38Banner is the open archived thread's banner.
 func (a *App) ux38Banner(c *ui.Context, p *theme.Palette, id string) {
 	t := a.threadByID(id)
-	if t == nil || !ux38Archived(t) {
+	if t == nil || !ux38Archived(t) || a.ux38IsBotDM(t) {
 		return
 	}
 	cvBanner(c, p, "cvb-archived", sbIArchive, func() {
@@ -440,16 +462,18 @@ func (a *App) ux38Row(c *ui.Context, p *theme.Palette, t *api.Thread, grouped bo
 		if pj := a.threadProject(id); pj != "" && !grouped {
 			ui.Text(c, pj).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0).MaxWidth(120)
 		}
-		lbl := i18n.T("sidebar.archive.unarchive", "Unarchive")
-		w := ui.ButtonBase(c.Key("unarchive")).Shrink(0).Padding(1.625, 6.5).Radius(999).Label(lbl)
-		if w.Hovered() {
-			w.Background(p.Foreground.Alpha(0.08))
+		if !a.ux38IsBotDM(t) {
+			lbl := i18n.T("sidebar.archive.unarchive", "Unarchive")
+			w := ui.ButtonBase(c.Key("unarchive")).Shrink(0).Padding(1.625, 6.5).Radius(999).Label(lbl)
+			if w.Hovered() {
+				w.Background(p.Foreground.Alpha(0.08))
+			}
+			w.Opacity(boolf(hov || w.FocusVisible()))
+			w.Children(func() {
+				ui.Text(c, lbl).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
+			})
+			back = w.Clicked()
 		}
-		w.Opacity(boolf(hov || w.FocusVisible()))
-		w.Children(func() {
-			ui.Text(c, lbl).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
-		})
-		back = w.Clicked()
 		// ux56: Delete beside Unarchive, as T3Code's archive deletes its
 		// threads: the sidebar's two-click delete, with Undo.
 		if hov || a.armedDelete == id {

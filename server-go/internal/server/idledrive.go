@@ -313,6 +313,11 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 	// A retry or a regenerate saved no user row: neither (Node's
 	// savedUserMessageId gate).
 	if in.RowID != "" {
+		if s.Bots != nil {
+			if bot, _ := s.Bots.Registry.GetBotByDMThread(ctx, in.ThreadID); bot != nil && !bot.IsDefault {
+				s.ensureBotDMMeta(ctx, bot, in.ThreadID)
+			}
+		}
 		var msg any
 		var raw sql.NullString
 		if err := db.QueryRowContext(ctx, `SELECT "message" FROM "chat_messages" WHERE "id" = ?`, in.RowID).Scan(&raw); err == nil && raw.Valid {

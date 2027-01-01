@@ -1011,3 +1011,119 @@ func TestBotIMAttemptCompletion(t *testing.T) {
 		t.Errorf("silent sentinel leaked into Bot IM stream: %q", texts)
 	}
 }
+
+// TestBotIMRelayNotesAndSilentReportSuppression verifies that <lead-report>
+// and <legion-op> messages render as centered muted relay pills (never
+// right-aligned user bubbles) in Bot IM view, expand on click, suppress
+// <lead-report> rows answered solely by hidden silent replies, and preserve
+// relay pills when answered substantively, still generating, or unanswered.
+func TestBotIMRelayNotesAndSilentReportSuppression(t *testing.T) {
+	a, _ := liveApp()
+	const thread = "t-qa-dm"
+	dmID := thread
+	a.bots.bots = []api.BotProfile{
+		{ID: "qa", Slug: "quant-architect", Name: "Quant Architect", Enabled: true, DmThreadID: &dmID},
+	}
+	a.bots.loaded = true
+	base := time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC)
+
+	reportVisible := "<lead-report> A thread of yours stopped.\n\n#1 \"Factor Backtest\" (Alma) finished.\nIts last reply:\nSharpe improved to 2.1.\n\nNo other thread is working.\nDecide what comes next. </lead-report>"
+	reportSilentText := "<lead-report> A thread of yours stopped.\n\n#2 \"Silent Check\" (Alma) finished.\nIts last reply:\nNothing changed.\n\nNo other thread is working.\nDecide what comes next. </lead-report>"
+	reportSilentAC := "<lead-report> A thread of yours stopped.\n\n#3 \"Silent Completion\" (Alma) finished.\nIts last reply:\nRoutine heartbeat.\n\nNo other thread is working.\nDecide what comes next. </lead-report>"
+	reportSilentTool := "<lead-report> A thread of yours stopped.\n\n#4 \"Tool Check Silent\" (Alma) finished.\nIts last reply:\nAlready synced.\n\nNo other thread is working.\nDecide what comes next. </lead-report>"
+	reportUnanswered := "<lead-report> A thread of yours stopped.\n\n#5 \"Pending Review\" (Alma) finished.\nIts last reply:\nWaiting on lead.\n\nNo other thread is working.\nDecide what comes next. </lead-report>"
+	legionNote := "<legion-op id=\"op_1\">\nOperation checkpoint reached.\n</legion-op>"
+
+	ts := a.state(thread)
+	ts.data = &api.ThreadWithMessages{Thread: api.Thread{ID: thread, Title: "Quant Architect"}}
+	ts.data.Messages = []api.Message{
+		botIMMsgAt(t, "u1", "user", base, map[string]any{"type": "text", "text": "Start the backtest."}),
+		botIMMsgAt(t, "a1", "assistant", base.Add(10*time.Second), map[string]any{"type": "text", "text": "Dispatched."}),
+		botIMMsgAt(t, "r-vis", "user", base.Add(20*time.Second), map[string]any{"type": "text", "text": reportVisible}),
+		botIMMsgAt(t, "a-vis", "assistant", base.Add(25*time.Second), map[string]any{"type": "text", "text": "Factor backtest looks solid."}),
+		botIMMsgAt(t, "r-silent-txt", "user", base.Add(30*time.Second), map[string]any{"type": "text", "text": reportSilentText}),
+		botIMMsgAt(t, "a-silent-txt", "assistant", base.Add(32*time.Second), map[string]any{"type": "text", "text": "(no output)"}),
+		botIMMsgAt(t, "r-silent-ac", "user", base.Add(40*time.Second), map[string]any{"type": "text", "text": reportSilentAC}),
+		botIMMsgAt(t, "a-silent-ac", "assistant", base.Add(42*time.Second),
+			map[string]any{"type": "tool-AttemptCompletion", "toolCallId": "tc1", "state": "output-available",
+				"input": map[string]any{"result": "(no output)"}}),
+		botIMMsgAt(t, "r-silent-tool", "user", base.Add(50*time.Second), map[string]any{"type": "text", "text": reportSilentTool}),
+		botIMMsgAt(t, "a-silent-tool", "assistant", base.Add(52*time.Second),
+			map[string]any{"type": "tool-Read", "toolCallId": "tc2", "state": "output-available", "input": map[string]any{"path": "x"}},
+			map[string]any{"type": "text", "text": "（无输出）"}),
+		botIMMsgAt(t, "op1", "user", base.Add(60*time.Second), map[string]any{"type": "text", "text": legionNote}),
+		botIMMsgAt(t, "a-op1", "assistant", base.Add(62*time.Second), map[string]any{"type": "text", "text": "（无输出）"}),
+		botIMMsgAt(t, "r-unans", "user", base.Add(70*time.Second), map[string]any{"type": "text", "text": reportUnanswered}),
+	}
+
+	rows := a.botIMRows(ts, ts.data.Messages)
+	gotIDs := make([]string, 0, len(rows))
+	relayByID := map[string]*relayNote{}
+	for _, r := range rows {
+		gotIDs = append(gotIDs, r.msg.ID)
+		if r.relay != nil {
+			relayByID[r.msg.ID] = r.relay
+		}
+	}
+	wantIDs := []string{"u1", "a1", "r-vis", "a-vis", "op1", "r-unans"}
+	if strings.Join(gotIDs, ",") != strings.Join(wantIDs, ",") {
+		t.Fatalf("botIMRows IDs = %v, want %v", gotIDs, wantIDs)
+	}
+	for _, rid := range []string{"r-vis", "op1", "r-unans"} {
+		if relayByID[rid] == nil {
+			t.Fatalf("row %s should carry relayNote, got nil", rid)
+		}
+	}
+
+	// While generating, a trailing silent-looking partial reply must NOT hide the lead report.
+	streamingMsgs := []api.Message{
+		botIMMsgAt(t, "r-live", "user", base, map[string]any{"type": "text", "text": reportSilentText}),
+		botIMMsgAt(t, "a-live", "assistant", base.Add(time.Second), map[string]any{"type": "text", "text": "(no output)"}),
+	}
+	a.generating[thread] = true
+	liveRows := a.botIMRows(ts, streamingMsgs)
+	a.generating[thread] = false
+	if len(liveRows) != 1 || liveRows[0].msg.ID != "r-live" || liveRows[0].relay == nil {
+		t.Fatalf("streaming lead report should stay visible until reply finishes, got %d rows", len(liveRows))
+	}
+
+	// Render the full Bot IM stream and verify:
+	// - visible relay pills appear centered (NOT right-aligned like the user bubble)
+	// - raw <lead-report> / <legion-op> XML and suppressed reports never appear
+	// - clicking the pill expands its report body.
+	tt := botIMTester(t, a, ts, false, false, 760)
+	botIMPump(tt)
+	texts := tt.Texts()
+	joined := strings.Join(texts, "\n")
+	for _, bad := range []string{"<lead-report>", "</lead-report>", "<legion-op", "Silent Check", "Silent Completion", "Tool Check Silent", "(no output)", "（无输出）"} {
+		if strings.Contains(joined, bad) {
+			t.Errorf("unexpected %q in Bot IM stream: %q", bad, texts)
+		}
+	}
+	pill, ok := tt.Find("Factor Backtest · Done")
+	if !ok {
+		t.Fatalf("expected relay pill 'Factor Backtest · Done', got texts: %q", texts)
+	}
+	if !tt.HasText("Operation update") || !tt.HasText("Pending Review · Done") {
+		t.Fatalf("expected legion-op and unanswered relay pills, got texts: %q", texts)
+	}
+	userBub, ok := tt.Find("Start the backtest.")
+	if !ok {
+		t.Fatalf("expected user bubble, got texts: %q", texts)
+	}
+	pillMid := pill.X + pill.W/2
+	if pillMid < 260 || pillMid > 500 {
+		t.Errorf("relay pill center x=%.1f is not centered in 760px pane (rect=%+v)", pillMid, pill)
+	}
+	if userBub.X+userBub.W/2 <= pillMid {
+		t.Errorf("expected user bubble (rect=%+v) to sit right of centered relay pill (rect=%+v)", userBub, pill)
+	}
+	if tt.HasText("Sharpe improved to 2.1.") {
+		t.Errorf("relay body should start collapsed before click")
+	}
+	tt.ClickAt(pill.X+pill.W/2, pill.Y+pill.H/2)
+	botIMPump(tt)
+	if !tt.HasText("Sharpe improved to 2.1.") {
+		t.Errorf("clicking relay pill did not expand body; texts: %q", tt.Texts())
+	}
+}

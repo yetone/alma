@@ -942,7 +942,7 @@ func TestTargetsPerComputerProbeAndAllCodingAgents(t *testing.T) {
 	}
 }
 
-func TestSpawnWithoutLeadModeStillReports(t *testing.T) {
+func TestSpawnWithoutLeadModeDoesNotReport(t *testing.T) {
 	r := newRig(t)
 	child := must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","title":"Research","brief":"Find the docs"}`)))
 	if r.svc.IsLeadThread("lead1") {
@@ -951,8 +951,83 @@ func TestSpawnWithoutLeadModeStillReports(t *testing.T) {
 	r.f.setThread(str(at(child, "open.threadId")), "done", nil)
 	r.svc.Sweep(r.ctx)
 	r.svc.Sweep(r.ctx)
-	if n := len(r.f.turns()); n != 1 {
-		t.Fatalf("turns %d", n)
+	if n := len(r.f.turns()); n != 0 {
+		t.Fatalf("inactive lead got %d report turns, want 0", n)
+	}
+}
+
+func TestStoppedLeadDoesNotReportAndReactivatesCleanly(t *testing.T) {
+	r := newRig(t)
+	must(r.svc.StartLead(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
+	c1 := must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","title":"One","brief":"first"}`)))
+	c2 := must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","title":"Two","brief":"second"}`)))
+	c3 := must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","title":"Three","brief":"third"}`)))
+	id1 := str(at(c1, "open.threadId"))
+	id2 := str(at(c2, "open.threadId"))
+	id3 := str(at(c3, "open.threadId"))
+	r.svc.Sweep(r.ctx)
+
+	// Queue an owed report for c1 while lead1 is busy, then stop lead mode:
+	// StopLead drops pending/owed reports so nothing fires when lead1 becomes idle.
+	r.f.setLead(true, nil)
+	r.f.setThread(id1, "done", strp("done while busy"))
+	r.svc.Sweep(r.ctx)
+	if n := len(r.f.turns()); n != 0 {
+		t.Fatalf("told a busy lead: %d", n)
+	}
+	must(r.svc.StopLead(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
+	r.f.setLead(false, nil)
+	r.svc.Sweep(r.ctx)
+	if n := len(r.f.turns()); n != 0 {
+		t.Fatalf("stopped lead received queued report: %+v", r.f.turns())
+	}
+
+	// c2 finishes while lead1 is stopped and a sweep runs: settled, no report.
+	r.f.setThread(id2, "done", strp("finished while stopped"))
+	r.svc.Sweep(r.ctx)
+	if n := len(r.f.turns()); n != 0 {
+		t.Fatalf("stopped lead received report for c2: %+v", r.f.turns())
+	}
+
+	// Restart while stopped: still no report.
+	r.svc.Stop()
+	again := r.open(Options{})
+	t.Cleanup(again.Stop)
+	again.Sweep(r.ctx)
+	if n := len(r.f.turns()); n != 0 {
+		t.Fatalf("stopped lead reported after restart: %+v", r.f.turns())
+	}
+
+	// c3 finishes while lead1 is still stopped, WITHOUT an intervening sweep
+	// before StartLead, AND c1 (previously settled as "done") transitions to
+	// "error" while stopped: reactivation must not burst-deliver any of them.
+	// Meanwhile, c4 is still actively running at reactivation time and MUST
+	// report once it finishes afterwards.
+	c4 := must(again.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","title":"Four","brief":"fourth"}`)))
+	id4 := str(at(c4, "open.threadId"))
+	r.f.setThread(id4, "running", strp("mid-turn"))
+	r.f.setThread(id3, "done", strp("finished right before restart"))
+	r.f.setThread(id1, "error", strp("errored while stopped"))
+	must(again.StartLead(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
+	again.Sweep(r.ctx)
+	again.Sweep(r.ctx)
+	if n := len(r.f.turns()); n != 0 {
+		t.Fatalf("reactivating lead replayed stale stops: %+v", r.f.turns())
+	}
+
+	// c4 finishing after reactivation reports cleanly.
+	r.f.setThread(id4, "done", strp("finished after reactivation"))
+	again.Sweep(r.ctx)
+	if ts := r.f.turns(); len(ts) != 1 || !strings.Contains(ts[0].text, "finished after reactivation") {
+		t.Fatalf("expected 1 report for child finishing after reactivation, got %+v", ts)
+	}
+
+	// Fresh work started after reactivation DOES report normally.
+	must(again.Send(r.ctx, obj(t, `{"lead":"alma:lead1","child":"#3","text":"one more check"}`)))
+	r.f.setThread(id3, "done", strp("fresh post-reactivation answer"))
+	again.Sweep(r.ctx)
+	if ts := r.f.turns(); len(ts) != 2 || !strings.Contains(ts[1].text, "fresh post-reactivation answer") {
+		t.Fatalf("expected 2nd fresh report after reactivation, got %+v", ts)
 	}
 }
 
@@ -1820,7 +1895,8 @@ func TestSweepSkipsSettledHistoricalChildrenAndWakesOnActivity(t *testing.T) {
 	if len(calls) != 1 || calls[0].id != "i1" || calls[0].includeReply {
 		t.Fatalf("expected lightweight poll while working, got %+v", calls)
 	}
-	// Transition to done -> fetches reply=1 and reports to leadInactive.
+	// Transition to done -> fetches reply=1 to update state, but does NOT report
+	// to leadInactive because lead mode is off.
 	cf.setThread("i1", "done", strp("fresh answer"))
 	now.Add(5_000)
 	svc.Sweep(ctx)
@@ -1828,14 +1904,27 @@ func TestSweepSkipsSettledHistoricalChildrenAndWakesOnActivity(t *testing.T) {
 	if len(calls) != 2 || calls[0] != (statusCall{id: "i1", includeReply: false}) || calls[1] != (statusCall{id: "i1", includeReply: true}) {
 		t.Fatalf("expected status probe then reply fetch on stop transition, got %+v", calls)
 	}
-	if ts := cf.turns(); len(ts) != 1 || ts[0].threadID != "leadInactive" || !strings.Contains(ts[0].text, "fresh answer") {
-		t.Fatalf("unexpected lead report after wake: %+v", ts)
+	if ts := cf.turns(); len(ts) != 0 {
+		t.Fatalf("inactive lead unexpectedly received report after wake: %+v", ts)
 	}
 	// Settled again -> next fast ticks do 0 polls.
 	now.Add(5_000)
 	svc.Sweep(ctx)
 	if calls := cf.takeCalls(); len(calls) != 0 {
 		t.Fatalf("re-settled child i1 still polled: %+v", calls)
+	}
+
+	// Waking a settled child on an active lead DOES report completion.
+	cf.setThread("a1", "running", strp("working on a1..."))
+	svc.ObserveThreadEvent([]byte(`{"type":"thread_generating","data":{"id":"a1","isGenerating":true}}`))
+	now.Add(5_000)
+	svc.Sweep(ctx)
+	_ = cf.takeCalls()
+	cf.setThread("a1", "done", strp("active lead answer"))
+	now.Add(5_000)
+	svc.Sweep(ctx)
+	if ts := cf.turns(); len(ts) != 1 || ts[0].threadID != "leadActive" || !strings.Contains(ts[0].text, "active lead answer") {
+		t.Fatalf("expected active lead report after wake, got %+v", ts)
 	}
 }
 

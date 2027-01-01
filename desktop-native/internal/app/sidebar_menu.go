@@ -319,7 +319,9 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 			}
 			if gtd {
 				menuSeparator(c, p)
-				sub("status", sbIListTodo, i18n.T("sidebar.gtd.setStatus", "Set Status"))
+				if !a.ux38IsBotDM(t) {
+					sub("status", sbIListTodo, i18n.T("sidebar.gtd.setStatus", "Set Status"))
+				}
 				if len(a.sb.lp.labels.list) > 0 {
 					sub("labels", sbITag, i18n.T("sidebar.gtd.setLabels", "Set Labels"))
 				}

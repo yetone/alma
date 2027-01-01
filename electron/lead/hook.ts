@@ -600,5 +600,5 @@ export function leadModeNote(on: boolean): string {
               '`alma lead send`, `alma lead wait` and `alma lead read`, and report to me. Do not edit files or run programs ' +
               'yourself: your shell runs `alma` and text filters only, and other tools that do the work are refused. ' +
               'The alma-lead skill has the details. Reply in one line that you are ready.'
-        : 'Lead mode is off for this conversation: you can do the work yourself again. Threads you started keep reporting here. Reply in one line.';
+        : 'Lead mode is off for this conversation: you can do the work yourself again. Threads you started no longer report here while lead mode is off. Reply in one line.';
 }

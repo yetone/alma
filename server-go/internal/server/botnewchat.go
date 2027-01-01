@@ -9,6 +9,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/bots"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lead"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 )
 
@@ -93,6 +94,13 @@ func (s *Server) newBotChat(ctx context.Context, bot *bots.BotProfile) (tid, pre
 		if err := s.botThreads.Succeed(ctx, cur, tid, bare); err != nil {
 			// The new chat is in place; the old one only stays in the list.
 			log.Printf("[Bots] %s: archiving its chat %s: %v", bot.Slug, cur, err)
+		}
+	}
+	if s.leads != nil && s.leads.IsLeadThread(cur) {
+		b := jsonx.NewObject()
+		b.Set("ref", lead.AlmaRef(cur))
+		if _, err := s.leads.StopLead(ctx, b); err != nil {
+			log.Printf("[Bots] %s: stopping lead on archived chat %s: %v", bot.Slug, cur, err)
 		}
 	}
 	return tid, cur, true, nil

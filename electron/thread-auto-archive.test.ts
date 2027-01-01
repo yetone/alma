@@ -153,6 +153,8 @@ describe('revivePatch', () => {
         expect(revivePatch({ gtdStatus: 'inbox' })).toBeNull();
         expect(revivePatch({ gtdStatus: 'todo' })).toBeNull();
         expect(revivePatch(null)).toBeNull();
+        expect(revivePatch({ gtdStatus: 'archived', archivedFrom: 'inbox', botDm: { botId: 'qa' } })).toBeNull();
+        expect(revivePatch({ gtdStatus: 'done', botDm: { botId: 'qa' } })).toBeNull();
     });
 
     it('an auto-archived, revived chat is archived again only after its new message goes stale', () => {

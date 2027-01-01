@@ -270,13 +270,14 @@ func (a *App) cvCrumb(c *ui.Context, p *theme.Palette, t *api.Thread, proj, sliv
 			return
 		}
 		if bot != nil {
+			bt := botTitleText(bot, t)
 			least := float32(0)
 			if !sliver {
-				natural, _ := c.MeasureText(0, ui.Span{Text: bot.Name, Size: cvCrumbFs, Weight: 500})
+				natural, _ := c.MeasureText(0, ui.Span{Text: bt, Size: cvCrumbFs, Weight: 500})
 				least = min(cvCrumbTitle, natural)
 			}
 			botTitleFace(c, p, bot, 18, "crumb")
-			a.gwcRedact(ui.Text(c.Key("cv-crumb-title"), bot.Name).FontSize(cvCrumbFs).LineHeight(cvCrumbLH).FontWeight(500).
+			a.gwcRedact(ui.Text(c.Key("cv-crumb-title"), bt).FontSize(cvCrumbFs).LineHeight(cvCrumbLH).FontWeight(500).
 				TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1000).MinWidth(least), p.Foreground, gwcBar)
 			return
 		}

@@ -697,14 +697,70 @@ describe('LeadService', () => {
         expect(f.herdrStarts.at(-1)!.cwd).toBeUndefined();
     });
 
-    it('starts threads from a chat without putting it in lead mode, and still reports to it', async () => {
+    it('starts threads from a chat without putting it in lead mode, and does not deliver lead reports while inactive', async () => {
         const { f, svc } = make();
         const child = await svc.spawn({ lead: 'alma:lead1', title: 'Research', brief: 'Find the docs' });
         expect(svc.isLeadThread('lead1')).toBe(false);
         f.threads.get(child.open.threadId!)!.state = 'done';
         await svc.sweep();
         await svc.sweep();
+        expect(f.leadTurns).toHaveLength(0);
+    });
+
+    it('stops delivering reports when lead mode is turned off and reactivates without a stale burst', async () => {
+        const { f, svc } = make();
+        svc.startLead({ ref: 'alma:lead1' });
+        const c1 = await svc.spawn({ lead: 'alma:lead1', title: 'One', brief: 'first' });
+        const c2 = await svc.spawn({ lead: 'alma:lead1', title: 'Two', brief: 'second' });
+        const c3 = await svc.spawn({ lead: 'alma:lead1', title: 'Three', brief: 'third' });
+        await svc.sweep();
+
+        // Queued report dropped when lead stops.
+        f.setLeadBusy(true);
+        f.threads.get(c1.open.threadId!)!.state = 'done';
+        f.threads.get(c1.open.threadId!)!.reply = 'done while busy';
+        await svc.sweep();
+        expect(f.leadTurns).toHaveLength(0);
+        svc.stopLead({ ref: 'alma:lead1' });
+        f.setLeadBusy(false);
+        await svc.sweep();
+        expect(f.leadTurns).toHaveLength(0);
+
+        // Child finishing while inactive does not report.
+        f.threads.get(c2.open.threadId!)!.state = 'done';
+        f.threads.get(c2.open.threadId!)!.reply = 'finished while stopped';
+        await svc.sweep();
+        expect(f.leadTurns).toHaveLength(0);
+
+        // Child finishing without an intervening sweep before reactivation,
+        // and an already-settled child transitioning to error while stopped,
+        // must not burst on reactivation; a running child stays armed.
+        const c4 = await svc.spawn({ lead: 'alma:lead1', title: 'Four', brief: 'fourth' });
+        f.threads.get(c4.open.threadId!)!.state = 'running';
+        f.threads.get(c4.open.threadId!)!.reply = 'mid-turn';
+        f.threads.get(c3.open.threadId!)!.state = 'done';
+        f.threads.get(c3.open.threadId!)!.reply = 'finished before restart';
+        f.threads.get(c1.open.threadId!)!.state = 'error';
+        f.threads.get(c1.open.threadId!)!.reply = 'errored while stopped';
+        svc.startLead({ ref: 'alma:lead1' });
+        await svc.sweep();
+        await svc.sweep();
+        expect(f.leadTurns).toHaveLength(0);
+
+        // The running child finishing after reactivation reports cleanly.
+        f.threads.get(c4.open.threadId!)!.state = 'done';
+        f.threads.get(c4.open.threadId!)!.reply = 'finished after reactivation';
+        await svc.sweep();
         expect(f.leadTurns).toHaveLength(1);
+        expect(f.leadTurns[0].text).toContain('finished after reactivation');
+
+        // New work after reactivation reports cleanly.
+        await svc.send({ lead: 'alma:lead1', child: '#3', text: 'one more check' });
+        f.threads.get(c3.open.threadId!)!.state = 'done';
+        f.threads.get(c3.open.threadId!)!.reply = 'fresh post-reactivation answer';
+        await svc.sweep();
+        expect(f.leadTurns).toHaveLength(2);
+        expect(f.leadTurns[1].text).toContain('fresh post-reactivation answer');
     });
 
     it('puts a herdr chat in lead mode: marker, hooks in Claude Code and Codex, a note, and the gate', async () => {
@@ -1454,7 +1510,7 @@ describe('lead mode hook', () => {
             expect(calls).toEqual([{ id: 'i1', includeReply: false }]);
             calls.length = 0;
 
-            // Transition to done -> status probe then reply fetch, then reports to leadInactive.
+            // Transition to done -> status probe then reply fetch, but no report to inactive lead.
             f.threads.get('i1')!.state = 'done';
             f.threads.get('i1')!.reply = 'fresh answer';
             now += 5_000;
@@ -1463,15 +1519,28 @@ describe('lead mode hook', () => {
                 { id: 'i1', includeReply: false },
                 { id: 'i1', includeReply: true },
             ]);
-            expect(f.leadTurns).toHaveLength(1);
-            expect(f.leadTurns[0].threadId).toBe('leadInactive');
-            expect(f.leadTurns[0].text).toContain('fresh answer');
+            expect(f.leadTurns).toHaveLength(0);
             calls.length = 0;
 
             // Re-settled -> 0 polls on subsequent fast ticks.
             now += 5_000;
             await svc.sweep();
             expect(calls).toEqual([]);
+
+            // Waking a settled child on an active lead DOES report completion.
+            f.threads.get('a1')!.state = 'running';
+            f.threads.get('a1')!.reply = 'working on a1...';
+            svc.observeThreadEvent('thread_generating', { id: 'a1', isGenerating: true });
+            now += 5_000;
+            await svc.sweep();
+            calls.length = 0;
+            f.threads.get('a1')!.state = 'done';
+            f.threads.get('a1')!.reply = 'active lead answer';
+            now += 5_000;
+            await svc.sweep();
+            expect(f.leadTurns).toHaveLength(1);
+            expect(f.leadTurns[0].threadId).toBe('leadActive');
+            expect(f.leadTurns[0].text).toContain('active lead answer');
         } finally {
             fs.rmSync(dir, { recursive: true, force: true });
         }

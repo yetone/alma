@@ -56,7 +56,9 @@ func TestSidebarDeduplicatesRoomsAndBotDMs(t *testing.T) {
 			{ID: "t-room-1", Title: "Alma、Designer 和 Product Manager", WorkspaceID: strPtr("ws-default"), UpdatedAt: at(2 * time.Minute)},
 			{ID: "t-room-2", Title: "all", WorkspaceID: strPtr("ws-default"), UpdatedAt: at(3 * time.Minute)},
 			{ID: "t-dm-pm", Title: "Product Manager", WorkspaceID: strPtr("ws-default"), UpdatedAt: at(4 * time.Minute)},
-			{ID: "t-dm-off", Title: "Archived Bot DM", WorkspaceID: strPtr("ws-default"), UpdatedAt: at(5 * time.Minute)},
+			{ID: "t-dm-pm-past-arch", Title: "Product Manager · old spec", WorkspaceID: strPtr("ws-default"), UpdatedAt: at(4*time.Minute + 20*time.Second), Metadata: []byte(`{"gtdStatus":"archived","botDm":{"botId":"b-pm","slug":"pm"}}`)},
+			{ID: "t-dm-pm-past-inbox", Title: "Product Manager · stale inbox", WorkspaceID: strPtr("ws-default"), UpdatedAt: at(4*time.Minute + 40*time.Second), Metadata: []byte(`{"gtdStatus":"inbox","botDm":{"botId":"b-pm","slug":"pm"}}`)},
+			{ID: "t-dm-off", Title: "Archived Bot DM", WorkspaceID: strPtr("ws-default"), UpdatedAt: at(5 * time.Minute), Metadata: []byte(`{"botDm":{"botId":"b-off","slug":"off"}}`)},
 			{ID: "t-tg", Title: "Telegram: yetone", WorkspaceID: strPtr("ws-default"), UpdatedAt: at(6 * time.Minute)},
 		}
 		a.bots.loaded = true
@@ -77,7 +79,7 @@ func TestSidebarDeduplicatesRoomsAndBotDMs(t *testing.T) {
 		for _, ti := range vis {
 			got[a.threads[ti].ID] = true
 		}
-		for _, hidden := range []string{"t-alma", "t-room-1", "t-room-2", "t-dm-pm"} {
+		for _, hidden := range []string{"t-alma", "t-room-1", "t-room-2", "t-dm-pm", "t-dm-pm-past-arch", "t-dm-pm-past-inbox"} {
 			if got[hidden] {
 				t.Fatalf("mode %q: %s should be hidden from sbVisible(), got %v", mode, hidden, got)
 			}

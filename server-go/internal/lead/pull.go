@@ -777,7 +777,7 @@ func (s *Service) fixPulls(ctx context.Context) {
 			s.mu.Unlock()
 		}
 		s.lock()
-		tell := j.r.GaveUp && !j.r.Told
+		tell := j.l.Active && j.r.GaveUp && !j.r.Told
 		title := s.followTitle(ctx, j.c.Ref, j.c.Title)
 		leadRef, n, tries := j.l.Ref, j.c.N, j.r.Tries
 		s.mu.Unlock()

@@ -157,8 +157,9 @@ export function sweepInactiveThreads(
  */
 export function revivePatch(metadata: unknown): Record<string, unknown> | null {
     const meta = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? (metadata as Record<string, unknown>) : null;
-    if (meta?.gtdStatus === 'done') return { gtdStatus: 'inbox' };
-    if (!meta || meta.gtdStatus !== 'archived') return null;
+    if (!meta || truthy(meta.botDm)) return null;
+    if (meta.gtdStatus === 'done') return { gtdStatus: 'inbox' };
+    if (meta.gtdStatus !== 'archived') return null;
     const from =
         typeof meta.archivedFrom === 'string' && !['', 'archived', 'done'].includes(meta.archivedFrom) ? meta.archivedFrom : 'inbox';
     return { gtdStatus: from, archivedFrom: null };

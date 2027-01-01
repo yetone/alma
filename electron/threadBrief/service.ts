@@ -228,6 +228,8 @@ export function applyFollowUp(threadId: string, brief: ThreadBrief, config: Thre
     const status = (metadata.gtdStatus as string | undefined) ?? 'inbox';
     // The user has moved this thread themselves — automation is done here.
     if (status !== 'inbox') return false;
+    // Bot DMs, room lanes, and team channels are not regular GTD tasks.
+    if (metadata.botDm || metadata.botLane != null || metadata.teamChannel) return false;
     // Already tagged once and the user put it back; do not nag.
     if (metadata.autoTodo) return false;
 

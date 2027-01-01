@@ -137,4 +137,28 @@ func TestBotStartsOver(t *testing.T) {
 	if len(asked) != 1 {
 		t.Fatalf("%d more asked, want 1", len(asked))
 	}
+
+	// Past bot DMs keep Bot IM identity, bot title, and never revive into
+	// regular Session GTD inbox when a user submits in them.
+	a.bots.bots[0].DmThreadID = ptr("dm2")
+	if b := a.botDMFor("old1"); b == nil || b.ID != "b1" {
+		t.Fatalf("past bot DM lost botDMFor identity: %+v", b)
+	}
+	if !a.botIMThread("old1") {
+		t.Fatal("past bot DM lost Bot IM view")
+	}
+	if b := a.botTitled("old1"); b == nil || b.ID != "b1" {
+		t.Fatalf("past bot DM lost botTitled identity: %+v", b)
+	}
+	if got := botTitleText(&a.bots.bots[0], a.threadByID("old1")); got != "Writer bot · the spring essay" {
+		t.Fatalf("past bot DM title = %q", got)
+	}
+	if got := botTitleText(&a.bots.bots[0], &api.Thread{ID: "dm2", Title: "Something else"}); got != "Writer bot" {
+		t.Fatalf("active bot DM title = %q", got)
+	}
+	a.ux38Revive("old1")
+	a.ux38Unarchive("old1")
+	if got := sbThreadMeta(a.threadByID("old1")).GtdStatus; got != "archived" {
+		t.Fatalf("past bot DM gtdStatus mutated to %q, want archived", got)
+	}
 }
