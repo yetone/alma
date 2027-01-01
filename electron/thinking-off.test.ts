@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { thinkingOffFields } from './thinking-off';
+import { gatewayThinkingOffFields, thinkingOffFields } from './thinking-off';
 
 const DISABLED = { thinking: { type: 'disabled' } };
 const QWEN = { enable_thinking: false };
@@ -40,5 +40,22 @@ describe('thinkingOffFields (X: @wonderfulvvorld)', () => {
         ['', undefined],
     ])('%s', (model, want) => {
         expect(thinkingOffFields(model)).toEqual(want);
+    });
+});
+
+// #1497: a custom openai-chat gateway takes OpenAI's reasoning_effort "none"
+// for every model with an off switch; a model with none gets nothing.
+describe('gatewayThinkingOffFields', () => {
+    it.each([
+        ['deepseek-v4.1-flash', { reasoningEffort: 'none' }],
+        ['auto/deepseek-v4.1-flash', { reasoningEffort: 'none' }],
+        ['qwen3.8-plus', { reasoningEffort: 'none' }],
+        ['glm-5.2', { reasoningEffort: 'none' }],
+        ['deepseek-reasoner', undefined],
+        ['kimi-k3', undefined],
+        ['gpt-5.2', undefined],
+        ['', undefined],
+    ])('%s', (model, want) => {
+        expect(gatewayThinkingOffFields(model)).toEqual(want);
     });
 });

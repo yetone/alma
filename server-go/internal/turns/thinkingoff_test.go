@@ -53,6 +53,31 @@ func TestThinkingOffFields(t *testing.T) {
 	}
 }
 
+// #1497: a custom openai-chat gateway takes OpenAI's reasoning_effort "none"
+// for every model with an off switch; a model with none gets nothing.
+func TestGatewayThinkingOffFields(t *testing.T) {
+	const none = `{"reasoningEffort":"none"}`
+	for _, c := range []struct{ model, want string }{
+		{"deepseek-v4.1-flash", none},
+		{"auto/deepseek-v4.1-flash", none},
+		{"qwen3.8-plus", none},
+		{"glm-5.2", none},
+		{"deepseek-reasoner", ""},
+		{"kimi-k3", ""},
+		{"gpt-5.2", ""},
+		{"", ""},
+	} {
+		got := ""
+		if o := gatewayThinkingOffFields(c.model); o != nil {
+			b, _ := o.MarshalJSON()
+			got = string(b)
+		}
+		if got != c.want {
+			t.Errorf("%s: %s, want %s", c.model, got, c.want)
+		}
+	}
+}
+
 // A model that cannot stop thinking: the off switch goes, and only that.
 func TestRefusedOffSwitch(t *testing.T) {
 	t.Cleanup(resetRefusedParams)
@@ -61,6 +86,7 @@ func TestRefusedOffSwitch(t *testing.T) {
 		{`"thinking":{"type":"disabled"}`, `"reasoning_effort":"high"`, `This model only supports thinking mode.`},
 		{`"enable_thinking":false`, `"enable_thinking":true`, `parameter.enable_thinking must be set to true`},
 		{`"reasoning":{"effort":"none"}`, `"reasoning":{"effort":"high"}`, `Unsupported value: 'none' is not supported`},
+		{`"reasoning_effort":"none"`, `"reasoning_effort":"high"`, `This model only supports thinking mode.`},
 	} {
 		resetRefusedParams()
 		up := &ccUpstream{refuse: func(b string) (int, string) {

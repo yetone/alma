@@ -14,7 +14,7 @@
 import type { JSONObject } from '@ai-sdk/provider';
 import { buildDeepSeekProviderOptions, isOpenCodeGoDeepSeek } from './deepseek-language-model';
 import type { ReasoningEffort } from './database-schema';
-import { thinkingOffFields } from './thinking-off';
+import { gatewayThinkingOffFields, thinkingOffFields } from './thinking-off';
 
 export const REASONING_EFFORT_VALUES: readonly ReasoningEffort[] = ['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
 
@@ -334,14 +334,15 @@ export function buildReasoningProviderOptions(ctx: ReasoningProviderContext, eff
             const off = thinkingOffResponses(ctx.modelId);
             if (off) options.openai = off;
         }
-        const chatKey =
-            isCustomOpenAI && ctx.customApiFormat === 'openai-chat'
-                ? ctx.customOptionsKey
-                : isPlugin && ctx.pluginSdkType === 'openai-compatible'
-                  ? `plugin-${ctx.providerId}`
-                  : undefined;
-        const off = chatKey ? thinkingOffFields(ctx.modelId) : undefined;
-        if (chatKey && off) options[chatKey] = off;
+        if (isCustomOpenAI && ctx.customApiFormat === 'openai-chat' && ctx.customOptionsKey) {
+            // A custom openai-chat gateway takes OpenAI's effort "none", not
+            // a vendor's thinking switch (#1497).
+            const off = gatewayThinkingOffFields(ctx.modelId);
+            if (off) options[ctx.customOptionsKey] = off;
+        } else if (isPlugin && ctx.pluginSdkType === 'openai-compatible') {
+            const off = thinkingOffFields(ctx.modelId);
+            if (off) options[`plugin-${ctx.providerId}`] = off;
+        }
     }
 
     if (ctx.providerType === 'opencode-go' && openaiEffort) {

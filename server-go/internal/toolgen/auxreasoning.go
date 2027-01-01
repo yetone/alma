@@ -133,7 +133,8 @@ func auxReasoningOptions(typ, providerName, modelID string, entry *modelEntry, t
 		po := provider.ProviderOptions{"openai": jsjson.Obj("reasoningEffort", effort, "reasoningSummary", nil)}
 		own := jsjson.Obj("reasoningEffort", effort)
 		if off := turns.ThinkingOffFields(modelID); least && stored && off != nil {
-			po["openai"], own = turns.ThinkingOffResponses(modelID), off
+			// A custom openai-chat gateway takes Off as reasoning_effort "none" (#1497).
+			po["openai"], own = turns.ThinkingOffResponses(modelID), turns.GatewayThinkingOffFields(modelID)
 		}
 		if key := strings.TrimSpace(strings.Split(providerName, ".")[0]); key != "" {
 			po[key] = own

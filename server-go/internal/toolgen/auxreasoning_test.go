@@ -48,7 +48,7 @@ func TestAuxReasoningOptions(t *testing.T) {
 		{"openai", "OpenAI", "gpt-5.5", nil, `{"openai":{"reasoningEffort":"low","reasoningSummary":null}}`},
 		{"openai", "OpenAI", "gpt-5.1-codex-mini", &modelEntry{reasoning: true, levels: []string{"medium", "high"}}, `{"openai":{"reasoningEffort":"medium","reasoningSummary":null}}`},
 		{"openai", "OpenAI", "gpt-4o-mini", nil, `null`},
-		{"custom", "relay.example", "qwen3-max", &modelEntry{reasoning: true}, `{"openai":{"reasoningEffort":"none","reasoningSummary":null,"forceReasoning":true,"systemMessageMode":"system"},"relay":{"enable_thinking":false}}`},
+		{"custom", "relay.example", "qwen3-max", &modelEntry{reasoning: true}, `{"openai":{"reasoningEffort":"none","reasoningSummary":null,"forceReasoning":true,"systemMessageMode":"system"},"relay":{"reasoningEffort":"none"}}`},
 		{"custom", "relay", "kimi-k3", &modelEntry{reasoning: true}, `{"openai":{"reasoningEffort":"low","reasoningSummary":null},"relay":{"reasoningEffort":"low"}}`},
 		{"openai", "OpenAI", "deepseek-v4.1-flash", &modelEntry{reasoning: true}, `{"openai":{"reasoningEffort":"none","reasoningSummary":null,"forceReasoning":true,"systemMessageMode":"system"}}`},
 		{"custom", "relay", "qwen3-max", nil, `null`},

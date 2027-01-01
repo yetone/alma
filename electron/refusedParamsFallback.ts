@@ -46,7 +46,7 @@ const DROPPABLE = new Set([
  * that speaks of thinking is enough: it thinks, as it did when Off sent
  * nothing, and the message gets through.
  */
-const THINKING_OFF_PARAMS = ['thinking', 'enable_thinking', 'reasoning.effort=none'];
+const THINKING_OFF_PARAMS = ['thinking', 'enable_thinking', 'reasoning.effort=none', 'reasoning_effort=none'];
 const REFUSED_OFF_RE = /think|reasoning|effort|\bnone\b/i;
 
 /** LiteLLM: does not support parameters: ['a', 'b'] (a dict in old versions). */

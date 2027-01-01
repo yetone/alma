@@ -25,7 +25,7 @@ import {
     shouldSendOpenAIPromptCacheKey,
     thinkingOffResponses,
 } from './reasoning-provider-options';
-import { thinkingOffFields } from './thinking-off';
+import { gatewayThinkingOffFields, thinkingOffFields } from './thinking-off';
 
 export interface TurnProviderOptionsRequest {
     threadId: string;
@@ -427,8 +427,11 @@ export function computeTurnProviderOptions(req: TurnProviderOptionsRequest): Tur
                 reasoningEffort: compatibleReasoningEffort,
             };
         } else if (customOptionsKey && thinkingOff && customProviderFormat === 'openai-chat') {
-            // Off has to be said: these models think unless told not to.
-            const off = thinkingOffFields(modelId);
+            // Off has to be said: these models think unless told not to. A
+            // custom openai-chat provider is a gateway, which takes OpenAI's
+            // reasoning_effort "none" (not every gateway reads a vendor's
+            // thinking switch, #1497).
+            const off = gatewayThinkingOffFields(modelId);
             if (off) providerOptions[customOptionsKey] = { ...(providerOptions[customOptionsKey] || {}), ...off };
         }
     }

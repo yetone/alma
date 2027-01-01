@@ -64,8 +64,9 @@ describe('buildReasoningProviderOptions', () => {
         const ds = { ...base, modelId: 'deepseek-v4.1-flash' };
         expect(buildReasoningProviderOptions({ ...ds, providerType: 'openai' }, 'off')).toEqual(none);
         expect(buildReasoningProviderOptions({ ...ds, providerType: 'custom', customApiFormat: 'openai-responses', customOptionsKey: 'gw' }, 'off')).toEqual(none);
+        // A custom openai-chat gateway takes Off as reasoning_effort "none" (#1497).
         const chat = { ...ds, providerType: 'custom', customApiFormat: 'openai-chat', customOptionsKey: 'gw' };
-        expect(buildReasoningProviderOptions(chat, 'off')).toEqual({ gw: { thinking: { type: 'disabled' } } });
+        expect(buildReasoningProviderOptions(chat, 'off')).toEqual({ gw: { reasoningEffort: 'none' } });
         expect(buildReasoningProviderOptions({ ...chat, modelId: 'gpt-5.2' }, 'off')).toBeUndefined();
         expect(buildReasoningProviderOptions({ ...ds, providerId: 'p', pluginSdkType: 'openai-compatible' }, 'off')).toEqual({
             'plugin-p': { thinking: { type: 'disabled' } },

@@ -72,8 +72,25 @@ func thinkingOffResponses(modelID string) *jsjson.Object {
 	return o
 }
 
+// gatewayThinkingOffFields is the Chat Completions fields that turn thinking
+// off for a model behind a custom openai-chat gateway: the gateway takes
+// OpenAI's reasoning_effort "none", not the vendor's own switch for its official
+// API (DeepSeek's thinking:{type:"disabled"} etc., #1497). Nil when the model
+// has no off switch to send.
+func gatewayThinkingOffFields(modelID string) *jsjson.Object {
+	if thinkingOffFields(modelID) == nil {
+		return nil
+	}
+	return jsjson.Obj("reasoningEffort", "none")
+}
+
 // ThinkingOffFields is thinkingOffFields for the tool-model calls.
 func ThinkingOffFields(modelID string) *jsjson.Object { return thinkingOffFields(modelID) }
+
+// GatewayThinkingOffFields is gatewayThinkingOffFields for the tool-model calls.
+func GatewayThinkingOffFields(modelID string) *jsjson.Object {
+	return gatewayThinkingOffFields(modelID)
+}
 
 // ThinkingOffResponses is thinkingOffResponses for the tool-model calls.
 func ThinkingOffResponses(modelID string) *jsjson.Object { return thinkingOffResponses(modelID) }

@@ -31,3 +31,14 @@ export function thinkingOffFields(modelId: string): JSONObject | undefined {
     }
     return undefined;
 }
+
+/**
+ * The Chat Completions fields that turn thinking off for a model behind a
+ * custom `openai-chat` gateway: the gateway takes OpenAI's
+ * `reasoning_effort: "none"`, not the vendor's own switch for its official
+ * API (DeepSeek's `thinking: {type: "disabled"}`, Qwen's `enable_thinking: false`).
+ * Undefined when the model has no off switch to send (thinkingOffFields is too).
+ */
+export function gatewayThinkingOffFields(modelId: string): JSONObject | undefined {
+    return thinkingOffFields(modelId) ? { reasoningEffort: 'none' } : undefined;
+}

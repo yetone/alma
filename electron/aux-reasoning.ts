@@ -17,7 +17,7 @@ import { wrapLanguageModel } from 'ai';
 import { snapReasoningLevel } from '../shared/lib/reasoningLevelSnap';
 import { buildDeepSeekProviderOptions, isOpenCodeGoDeepSeek } from './deepseek-language-model';
 import { getForcedResponsesReasoningOptions, parseGeminiVersion, thinkingOffResponses, type ReasoningProviderContext } from './reasoning-provider-options';
-import { thinkingOffFields } from './thinking-off';
+import { gatewayThinkingOffFields, thinkingOffFields } from './thinking-off';
 import { inferReasoningLevels } from './reasoning-levels';
 
 /** o1/o3/o4-mini/gpt-5* (not gpt-5-chat), and gpt-5.6+/gpt-6+ whatever the catalog says. */
@@ -106,7 +106,11 @@ export function buildAuxReasoningProviderOptions(ctx: ReasoningProviderContext, 
         options.openai = auxOpenAIOptions(ctx.modelId, effort, responses);
         if (ctx.providerType === 'copilot') options.copilot = { reasoningEffort: effort };
         if (off && (ctx.providerType === 'openai' || isCustomOpenAI)) options.openai = thinkingOffResponses(ctx.modelId) ?? options.openai;
-        if (isCustomOpenAI && ctx.customOptionsKey) options[ctx.customOptionsKey] = off ?? { reasoningEffort: effort };
+        if (isCustomOpenAI && ctx.customOptionsKey) {
+            // A custom openai-chat gateway takes Off as reasoning_effort "none" (#1497).
+            const customOff = off && ctx.customApiFormat === 'openai-chat' ? gatewayThinkingOffFields(ctx.modelId) : off;
+            options[ctx.customOptionsKey] = customOff ?? { reasoningEffort: effort };
+        }
     }
 
     if (isPlugin && ctx.pluginSdkType === 'openai-compatible') {

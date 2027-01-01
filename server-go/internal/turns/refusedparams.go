@@ -83,7 +83,7 @@ var droppableParams = map[string]bool{
 // cannot stop thinking refuses the switch in words of its own ("only supports
 // thinking mode"), so an error that speaks of thinking is enough: it thinks,
 // as it did when Off sent nothing, and the message gets through.
-var thinkingOffParams = []string{"thinking", "enable_thinking", "reasoning.effort=none"}
+var thinkingOffParams = []string{"thinking", "enable_thinking", "reasoning.effort=none", "reasoning_effort=none"}
 
 var refusedOffRe = lazyre.New(`(?i)think|reasoning|effort|\bnone\b`)
 

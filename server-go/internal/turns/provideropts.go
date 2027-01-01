@@ -720,8 +720,11 @@ func ComputeProviderOptions(req *TurnProviderOptionsRequest) (*jsjson.Object, er
 		if oe := openAIReasoningEffort(effort); oe != "" {
 			o = jsjson.Obj("reasoningEffort", oe)
 		} else if off && customFormat == "openai-chat" {
-			// Off has to be said: these models think unless told not to.
-			o = thinkingOffFields(modelID)
+			// Off has to be said: these models think unless told not to. A
+			// custom openai-chat provider is a gateway, which takes OpenAI's
+			// reasoning_effort "none" (not every gateway reads a vendor's
+			// thinking switch, #1497).
+			o = gatewayThinkingOffFields(modelID)
 		}
 		if key != "" && o != nil {
 			if key == "__proto__" {

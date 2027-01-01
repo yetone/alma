@@ -13,6 +13,44 @@ import (
 	"github.com/yetone/alma/server-go/ai/jsjson"
 )
 
+// #1497: Off on a custom openai-chat gateway (Magpie's auto routing group)
+// sends OpenAI's reasoning_effort "none", not a vendor thinking switch; the
+// direct DeepSeek provider keeps thinking:{type:"disabled"}.
+func TestProviderOptionsCustomChatOff(t *testing.T) {
+	var req TurnProviderOptionsRequest
+	if err := json.Unmarshal([]byte(`{
+		"threadId":"thread-1","providerId":"p-custom","modelId":"auto/deepseek-v4.1-flash",
+		"provider":{"type":"custom","apiFormat":"openai-chat","name":"Magpie"},
+		"modelSupportsReasoning":true,"reasoning":{"requested":"off"}
+	}`), &req); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ComputeProviderOptions(&req)
+	if err != nil {
+		t.Fatalf("ComputeProviderOptions: %v", err)
+	}
+	po, _ := got.Get("providerOptions")
+	if s := string(jsjson.MustMarshal(po)); !strings.Contains(s, `"Magpie":{"reasoningEffort":"none"}`) || strings.Contains(s, `"thinking"`) {
+		t.Fatalf("custom openai-chat Off: %s", s)
+	}
+
+	var ds TurnProviderOptionsRequest
+	if err := json.Unmarshal([]byte(`{
+		"threadId":"thread-1","providerId":"p-deepseek","modelId":"deepseek-v4.1-flash",
+		"provider":{"type":"deepseek"},"modelSupportsReasoning":true,"reasoning":{"requested":"off"}
+	}`), &ds); err != nil {
+		t.Fatal(err)
+	}
+	got, err = ComputeProviderOptions(&ds)
+	if err != nil {
+		t.Fatalf("ComputeProviderOptions deepseek: %v", err)
+	}
+	po, _ = got.Get("providerOptions")
+	if s := string(jsjson.MustMarshal(po)); !strings.Contains(s, `"deepseek":{"thinking":{"type":"disabled"}}`) {
+		t.Fatalf("direct DeepSeek Off: %s", s)
+	}
+}
+
 // TestProviderOptionsGolden replays electron/turn-provider-options.golden.test.ts:
 // every request Node answered must get Node's answer byte for byte, and the
 // cases marked fallback must go back to Node.
