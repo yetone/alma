@@ -25,8 +25,11 @@ export const ALWAYS_ACTIVE_TOOL_KEYS = ['ToolSearch', 'AskUserQuestion', 'widget
  * answer a question, so only ToolSearch is always on there. */
 export const HEADLESS_ALWAYS_ACTIVE_TOOL_KEYS = ['ToolSearch'] as const;
 
-/** PTC orchestration + direct delegation tools, added only when present in the catalog. */
-export const PTC_ACTIVE_TOOL_KEYS = ['run_script', 'Task', 'TaskOutput'] as const;
+/** PTC orchestration tools, added only when present in the catalog.
+ * Task/TaskOutput are intentionally NOT here: they cost ~14k characters of
+ * schema and most threads never delegate. They stay in the catalog and load
+ * on demand (auto-selection, ToolSearch, or a direct call). */
+export const PTC_ACTIVE_TOOL_KEYS = ['run_script'] as const;
 
 /** A parent tool must never be exposed without the tools needed to finish or
  * cancel the work it starts. This applies to initial selection and tools
@@ -54,7 +57,7 @@ export function expandActiveToolCompanions(activeToolKeys: Iterable<string>, ava
  * @param effectiveToolKeys tools selected for this turn (may be empty — that's fine)
  * @param availableToolKeys keys present in the full catalog (`selectedTools`); used to
  *   avoid activating tools that don't exist
- * @param ptcEnabled whether programmatic tool calling is on (gates run_script + delegation)
+ * @param ptcEnabled whether programmatic tool calling is on (gates run_script)
  */
 export function buildInitialActiveTools(
     effectiveToolKeys: readonly string[],
@@ -64,8 +67,8 @@ export function buildInitialActiveTools(
 ): string[] {
     const set = new Set<string>(effectiveToolKeys);
     for (const t of opts?.headless ? HEADLESS_ALWAYS_ACTIVE_TOOL_KEYS : ALWAYS_ACTIVE_TOOL_KEYS) set.add(t);
-    // PTC: keep run_script directly callable, plus delegation (Task/TaskOutput) — run_script
-    // intentionally rejects Task, so the model must be able to call it directly.
+    // PTC: keep run_script directly callable. Task/TaskOutput are NOT seeded here — they
+    // load on demand when auto-selection picks them (a direct call also activates them).
     if (ptcEnabled && availableToolKeys.has('run_script')) {
         for (const t of PTC_ACTIVE_TOOL_KEYS) {
             if (availableToolKeys.has(t)) set.add(t);

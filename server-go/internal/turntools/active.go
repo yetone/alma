@@ -12,7 +12,10 @@ package turntools
 var (
 	AlwaysActive         = []string{"ToolSearch", "AskUserQuestion", "widgetReadme", "widgetRenderer", "pieChart", "barChart"}
 	HeadlessAlwaysActive = []string{"ToolSearch"}
-	PTCActive            = []string{"run_script", "Task", "TaskOutput"}
+	// Task/TaskOutput are no longer always-on: they are ~14k chars of schema
+	// and most threads never delegate. They stay in the catalog and load on
+	// demand (auto-select, ToolSearch, or the model calling them).
+	PTCActive = []string{"run_script"}
 	// Companions is TOOL_COMPANIONS, in its order.
 	Companions = []struct {
 		Parent string

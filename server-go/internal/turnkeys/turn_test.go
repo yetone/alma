@@ -112,7 +112,10 @@ func TestKeysAutoHistoryMCPArtifactsSearchSkills(t *testing.T) {
 	if !reflect.DeepEqual(res.EffectiveToolKeys, wantEff) {
 		t.Fatalf("eff = %v\nwant %v", res.EffectiveToolKeys, wantEff)
 	}
-	wantActive := append(append([]string{}, wantEff...), "ToolSearch", "AskUserQuestion", "widgetReadme", "widgetRenderer", "pieChart", "barChart", "run_script", "TaskOutput", "BashOutput", "KillShell")
+	// Task only reaches active here through auto-selection (skill requirement),
+	// so its companion TaskOutput now comes after Bash's companions instead of
+	// being seeded up-front by PTC.
+	wantActive := append(append([]string{}, wantEff...), "ToolSearch", "AskUserQuestion", "widgetReadme", "widgetRenderer", "pieChart", "barChart", "run_script", "BashOutput", "KillShell", "TaskOutput")
 	if !reflect.DeepEqual(res.InitialActiveTools, wantActive) {
 		t.Fatalf("active = %v\nwant %v", res.InitialActiveTools, wantActive)
 	}

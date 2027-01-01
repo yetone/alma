@@ -74,11 +74,18 @@ describe('buildInitialActiveTools (PM-844 regression)', () => {
         expect(expandActiveToolCompanions(['Bash'], new Set(['Bash']))).toEqual(['Bash']);
     });
 
-    it('adds run_script + delegation only when PTC is on and they exist in the catalog', () => {
+    it('adds run_script when PTC is on, but never seeds Task/TaskOutput on its own', () => {
         const withPtc = new Set(buildInitialActiveTools([], FULL_CATALOG, true));
         expect(withPtc.has('run_script')).toBe(true);
-        expect(withPtc.has('Task')).toBe(true);
-        expect(withPtc.has('TaskOutput')).toBe(true);
+        // Task is ~14k chars of schema and most threads never delegate: it must be
+        // selected (auto-selection / ToolSearch / direct call) before it goes live.
+        expect(withPtc.has('Task')).toBe(false);
+        expect(withPtc.has('TaskOutput')).toBe(false);
+
+        // ...but once Task is selected, its companion still follows it.
+        const picked = new Set(buildInitialActiveTools(['Task'], FULL_CATALOG, true));
+        expect(picked.has('Task')).toBe(true);
+        expect(picked.has('TaskOutput')).toBe(true);
 
         const withoutPtc = new Set(buildInitialActiveTools([], FULL_CATALOG, false));
         expect(withoutPtc.has('run_script')).toBe(false);

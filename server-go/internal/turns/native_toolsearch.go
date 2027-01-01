@@ -42,6 +42,7 @@ var toolSearchBuiltinDescriptions = map[string]string{
 	"Glob":         "Find files matching glob patterns - useful when user mentions file patterns or asks to find files",
 	"Grep":         "Search file contents with ripgrep - useful when user asks to search for text in files",
 	"Task":         "Launch sub-agents for complex multi-step tasks - useful for complex operations requiring multiple steps",
+	"TaskOutput":   "Get the output of a running or finished sub-agent task - pairs with Task",
 	"Skill":        "Invoke skills for extended capabilities (web search, memory, voice, todos, notebooks, etc.)",
 	"SlashCommand": "Execute custom slash commands - useful when user types slash commands",
 	"ToolSearch":   "Search and discover available tools by name or description",
