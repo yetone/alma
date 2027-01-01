@@ -17,9 +17,11 @@ const maxPastBotChats = 50
 
 // newBotChat gives the bot a fresh chat in place of its current one, which
 // goes to Archived and stays listed under the bot (Discord: stir98). Who
-// the bot is, its model, workspace and memory carry over; what was said
-// does not, so the next message starts from an empty context (and, for an
-// agent run by its own CLI, a session of its own). The bot's channels
+// the bot is, its model and memory carry over; the project follows the
+// normal new-chat default (the bot's own workspace, else the default
+// project from settings, else none), never the previous chat's; what was
+// said does not, so the next message starts from an empty context (and, for
+// an agent run by its own CLI, a session of its own). The bot's channels
 // follow by themselves: they ask for its chat on each message. created is
 // false when the current chat has nothing in it yet: it is the new one.
 func (s *Server) newBotChat(ctx context.Context, bot *bots.BotProfile) (tid, prev string, created bool, err error) {
@@ -54,8 +56,8 @@ func (s *Server) newBotChat(ctx context.Context, bot *bots.BotProfile) (tid, pre
 		return cur, "", false, nil
 	}
 
-	var model, ws sql.NullString
-	if err := db.QueryRowContext(ctx, `SELECT "model", "workspace_id" FROM "chat_threads" WHERE "id" = ?`, cur).Scan(&model, &ws); err != nil {
+	var model sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT "model" FROM "chat_threads" WHERE "id" = ?`, cur).Scan(&model); err != nil {
 		return "", "", false, err
 	}
 	if model.String == "" {
@@ -67,15 +69,21 @@ func (s *Server) newBotChat(ctx context.Context, bot *bots.BotProfile) (tid, pre
 	}
 	meta := jsonx.NewObject()
 	meta.Set("botDm", map[string]any{"botId": bot.ID, "slug": bot.Slug})
-	if ws.String != "" {
-		meta.Set("projectId", ws.String)
+	project := ""
+	if bot.WorkspaceID != nil && *bot.WorkspaceID != "" {
+		project = *bot.WorkspaceID
+	} else {
+		project, _ = threadshttp.DefaultWorkspaceID(db)
+	}
+	if project != "" {
+		meta.Set("projectId", project)
 	}
 	title, bare := bot.Name, bot.Name
 	if bot.IsDefault {
 		// Alma's own conversation is named by what is said in it.
 		title, bare = "New Chat", ""
 	}
-	tid, err = s.createThreadForBots(ctx, title, model.String, meta)
+	tid, err = s.createThreadForBots(ctx, title, model.String, meta, project == "")
 	if err != nil {
 		return "", "", false, err
 	}

@@ -44,9 +44,9 @@ func sayInChat(t *testing.T, db *sql.DB, thread, id, role, text, at string) {
 }
 
 // A bot's /new (Discord: stir98): a fresh chat takes the place of the
-// current one with its model, workspace and settings; the old one goes to
-// Archived, whole, under a name that tells it apart, and is listed under
-// the bot. A chat with nothing in it is already the new one.
+// current one with its model and settings, but not its project; the old one
+// goes to Archived, whole, under a name that tells it apart, and is listed
+// under the bot. A chat with nothing in it is already the new one.
 func TestBotNewChatTakesThePlaceOfTheOldOne(t *testing.T) {
 	ctx := context.Background()
 	s, db, sent := botChatServer(t)
@@ -96,7 +96,7 @@ func TestBotNewChatTakesThePlaceOfTheOldOne(t *testing.T) {
 	if got, err := s.ensureBotDMThread(ctx, fresh()); err != nil || got != second {
 		t.Fatal(got, err)
 	}
-	row := func(id string) (title, model, ws, effort, updated string, fast bool, md string) {
+	row := func(id string) (title, model string, ws sql.NullString, effort, updated string, fast bool, md string) {
 		t.Helper()
 		if err := db.QueryRow(`SELECT title, model, workspace_id, reasoning_effort, updated_at, COALESCE(fast_mode, 0), metadata FROM chat_threads WHERE id = ?`, id).
 			Scan(&title, &model, &ws, &effort, &updated, &fast, &md); err != nil {
@@ -105,7 +105,7 @@ func TestBotNewChatTakesThePlaceOfTheOldOne(t *testing.T) {
 		return
 	}
 	title, m, ws, effort, _, fast, md := row(second)
-	if title != "Designer" || m != "anthropic:opus" || ws != "wsP" || effort != "high" || !fast || !strings.Contains(md, `"botId":"`+bot.ID+`"`) || strings.Contains(md, "archived") {
+	if title != "Designer" || m != "anthropic:opus" || ws.Valid || effort != "high" || !fast || !strings.Contains(md, `"botId":"`+bot.ID+`"`) || strings.Contains(md, "archived") {
 		t.Fatal(title, m, ws, effort, fast, md)
 	}
 	title, _, _, _, updated, _, md := row(first)
@@ -233,5 +233,68 @@ func TestBotNewChatOfAlmaMovesHerMainOn(t *testing.T) {
 	}
 	if o, ok := jsonx.AsObject(past[0]); !ok || o.Val("threadId") != "main" {
 		t.Fatalf("past: %v", past[0])
+	}
+}
+
+// /new follows the normal new-chat default: the default project from
+// settings when set, otherwise no project; a bot's own workspace wins, and
+// the previous chat's project is never carried over.
+func TestBotNewChatUsesDefaultProjectNotPrevious(t *testing.T) {
+	ctx := context.Background()
+	s, db, _ := botChatServer(t)
+	for _, id := range []string{"wsP", "wsD"} {
+		if _, err := db.Exec(`INSERT INTO workspaces (id, path, name, created_at, updated_at) VALUES (?, ?, ?, 'x', 'x')`, id, "/w/"+id, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bot, err := s.Bots.Registry.CreateBot(ctx, bots.CreateBotInput{Name: "Designer", Slug: "designer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const at = "2026-12-01T00:00:00.000Z"
+	wsOf := func(id string) sql.NullString {
+		t.Helper()
+		var ws sql.NullString
+		if err := db.QueryRow(`SELECT workspace_id FROM chat_threads WHERE id = ?`, id).Scan(&ws); err != nil {
+			t.Fatal(id, err)
+		}
+		return ws
+	}
+
+	first, _, _, err := s.newBotChat(ctx, bot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE chat_threads SET workspace_id = 'wsP' WHERE id = ?`, first); err != nil {
+		t.Fatal(err)
+	}
+	sayInChat(t, db, first, "m1", "user", "Draw it", at)
+
+	// No default project: no project, even though the old chat had wsP.
+	second, _, _, err := s.newBotChat(ctx, bot)
+	if err != nil || wsOf(second).Valid {
+		t.Fatal(second, wsOf(second), err)
+	}
+	sayInChat(t, db, second, "m2", "user", "Again", at)
+
+	// A default project in settings is used, not the previous chat's.
+	if _, err := db.Exec(`INSERT INTO app_settings (id, settings_data, created_at, updated_at) VALUES ('default', '{"general":{"defaultWorkspaceId":"wsD"}}', 'x', 'x')`); err != nil {
+		t.Fatal(err)
+	}
+	third, _, _, err := s.newBotChat(ctx, bot)
+	if err != nil || wsOf(third).String != "wsD" {
+		t.Fatal(third, wsOf(third), err)
+	}
+	sayInChat(t, db, third, "m3", "user", "Once more", at)
+
+	// A bot's own workspace stays its own, whatever the default project is.
+	mine := "wsP"
+	other, err := s.Bots.Registry.CreateBot(ctx, bots.CreateBotInput{Name: "Writer", Slug: "writer", WorkspaceID: &mine})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fourth, _, _, err := s.newBotChat(ctx, other)
+	if err != nil || wsOf(fourth).String != "wsP" {
+		t.Fatal(fourth, wsOf(fourth), err)
 	}
 }

@@ -295,7 +295,7 @@ func (s *Server) ensureBotDMThread(ctx context.Context, bot *bots.BotProfile) (s
 	if bot.WorkspaceID != nil && *bot.WorkspaceID != "" {
 		meta.Set("projectId", *bot.WorkspaceID)
 	}
-	tid, err := s.createThreadForBots(ctx, bot.Name, model, meta)
+	tid, err := s.createThreadForBots(ctx, bot.Name, model, meta, false)
 	if err != nil {
 		return "", err
 	}
@@ -317,9 +317,13 @@ func (s *Server) reviveBotDM(ctx context.Context, id string) {
 	}
 }
 
-func (s *Server) createThreadForBots(ctx context.Context, title, model string, meta *jsonx.Object) (string, error) {
-	if id, ok, err := s.createThreadGo(ctx, title, model, meta); err == nil && ok && id != "" {
-		return id, nil
+// noProject leaves the new chat without a project instead of falling back to
+// the built-in default workspace.
+func (s *Server) createThreadForBots(ctx context.Context, title, model string, meta *jsonx.Object, noProject bool) (string, error) {
+	if !noProject {
+		if id, ok, err := s.createThreadGo(ctx, title, model, meta); err == nil && ok && id != "" {
+			return id, nil
+		}
 	}
 	s.openDB()
 	db := s.DB()
@@ -339,7 +343,7 @@ func (s *Server) createThreadForBots(ctx context.Context, title, model string, m
 			}
 		}
 	}
-	if ws == "" {
+	if ws == "" && !noProject {
 		ws, _ = chanops.DefaultWorkspace(ctx, db, dir)
 	}
 	var m any
@@ -984,7 +988,7 @@ func (h *serverBotHost) CreateRoomThread(ctx context.Context, title, model, work
 	if workspaceID != "" {
 		meta.Set("projectId", workspaceID)
 	}
-	return h.s.createThreadForBots(ctx, title, model, meta)
+	return h.s.createThreadForBots(ctx, title, model, meta, false)
 }
 
 func (h *serverBotHost) RenameThread(ctx context.Context, threadID, title string) error {
@@ -1481,7 +1485,7 @@ func (h *serverBotHost) CreateRoomLane(ctx context.Context, roomThreadID, botID,
 			meta.Set("projectId", ws.String)
 		}
 	}
-	return h.s.createThreadForBots(ctx, title, model, meta)
+	return h.s.createThreadForBots(ctx, title, model, meta, false)
 }
 
 func (h *serverBotHost) ThreadMessageCount(ctx context.Context, threadID string) int {

@@ -1217,6 +1217,12 @@ func cleanText(v any, max int) (string, error) {
 	return s, nil
 }
 
+// DefaultWorkspaceID is settings.general.defaultWorkspaceId when it names an
+// existing workspace, for callers outside a transaction.
+func DefaultWorkspaceID(db *sql.DB) (string, error) {
+	return defaultWorkspace(db)
+}
+
 // defaultWorkspace is settings.general.defaultWorkspaceId when it names an
 // existing workspace.
 func defaultWorkspace(tx dbtx) (string, error) {
