@@ -379,9 +379,10 @@ func (a *App) cvMeta(c *ui.Context, p *theme.Palette, incognito bool, ts *thread
 				title = i18n.T("workspace.worktree.badge", "Worktree") + " · " + ws.Path
 			}
 			if remote {
-				// Remote SSH workspaces live on another host: hide the local
-				// "Open folder" icon button so clicking it never opens the local
-				// Finder / Windows user folder.
+				// Remote workspaces live on another computer (an SSH host, or
+				// this remote chat's host): hide the local "Open folder" icon
+				// button so clicking it never opens the local Finder / Windows
+				// user folder or downloads a folder as a file.
 				if !crumbed {
 					dot()
 					ui.Row(c).Gap(3.25).AlignItems(ui.Center).Tooltip(title).Shrink(1).Children(func() {
@@ -415,6 +416,8 @@ func (a *App) cvMeta(c *ui.Context, p *theme.Palette, incognito bool, ts *thread
 				a.ux35Crumb(c, p, ws.Path)       // ux35_actions.go
 			}
 		}
+		// A remote workspace's Outputs folder is on its own computer: never
+		// open a local file:// path that exists only there.
 		if !remote && ws.IsSession && ws.Path != "" {
 			dot()
 			b := ui.ButtonBase(c).Gap(3.25).AlignItems(ui.Center).Label(i18n.T("workspace.outputs.label", "Outputs")).Shrink(0)
@@ -434,11 +437,15 @@ func (a *App) cvMeta(c *ui.Context, p *theme.Palette, incognito bool, ts *thread
 	})
 }
 
-// cvWorkspaceIsRemote reports whether ws lives on a remote SSH host where
-// opening ws.Path in the local Finder / File Explorer is impossible.
+// cvWorkspaceIsRemote reports whether ws lives on another computer (an SSH
+// host, or the computer of a remote chat) where opening ws.Path in the local
+// Finder / File Explorer is impossible.
 func (a *App) cvWorkspaceIsRemote(ws *api.CVWorkspace) bool {
 	if ws == nil {
 		return false
+	}
+	if a.rcRemote() {
+		return true
 	}
 	if ws.RemoteHostID != nil && *ws.RemoteHostID != "" {
 		return true

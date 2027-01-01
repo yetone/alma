@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -197,5 +198,142 @@ func TestArtLoadTreeFailureDoesNotSpinLoopOrBlock(t *testing.T) {
 	}
 	if strings.Contains(s.files.loadErr, "timeout") {
 		t.Fatalf("loadErr should clear on recovery")
+	}
+}
+
+// A remote chat's workspace lives on that computer, even when its path looks
+// like a local one: the header must not offer the local open-folder button
+// or a local file:// Outputs folder.
+func TestCVWorkspaceRemoteChatHidesOpenFolderAndOutputs(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	i18n.SetLanguage("en")
+	t.Cleanup(func() { i18n.SetLanguage("en") })
+
+	a := New()
+	a.rc.parent = New()
+	a.rc.host = "host-b"
+	wsPath := "/Users/remote-user/Alma/chats/chat-1234abcd"
+	ws := &api.CVWorkspace{ID: "ws-chat", Name: "chat-1234abcd", Path: wsPath, IsSession: true}
+
+	if !a.cvWorkspaceIsRemote(ws) || a.cvShowWorkspaceFolderButton(ws) {
+		t.Fatalf("a remote chat's workspace must be treated as remote and hide the open-folder button")
+	}
+
+	wsID := "ws-chat"
+	a.current = "t1"
+	a.threads = []api.Thread{{ID: "t1", Title: "Remote chat", WorkspaceID: &wsID}}
+	a.cv.ws = map[string]*cvWorkspace{"ws-chat": {loaded: true, w: ws}}
+
+	tt := ui.NewTester(func(c *ui.Context) {
+		p := a.palette(c)
+		ui.Row(c).Fill().Children(func() { a.cvMeta(c, p, false, nil) })
+	}, 600, 60)
+	tt.Frame()
+	if _, ok := tt.Find(wsPath); ok {
+		t.Fatalf("remote chat workspace must not render a clickable Open folder button")
+	}
+	if _, ok := tt.Find("Outputs"); ok {
+		t.Fatalf("remote chat session must not render the local Outputs button")
+	}
+	if !tt.HasText("chat-1234abcd") {
+		t.Fatalf("remote chat workspace name should still show; texts: %v", tt.Texts())
+	}
+	if err := tt.Click("chat-1234abcd"); err != nil {
+		t.Fatalf("click workspace name: %v", err)
+	}
+	tt.Frame()
+	if len(a.toasts) != 0 {
+		t.Fatalf("clicking the workspace name in a remote chat raised a toast: %v", a.toasts[0].title)
+	}
+
+	// This computer's chat still renders both buttons.
+	local := New()
+	localPath := t.TempDir()
+	localWs := &api.CVWorkspace{ID: "ws-local", Name: "chat-local", Path: localPath, IsSession: true}
+	localID := "ws-local"
+	local.current = "t1"
+	local.threads = []api.Thread{{ID: "t1", Title: "Local chat", WorkspaceID: &localID}}
+	local.cv.ws = map[string]*cvWorkspace{"ws-local": {loaded: true, w: localWs}}
+	lt := ui.NewTester(func(c *ui.Context) {
+		p := local.palette(c)
+		ui.Row(c).Fill().Children(func() { local.cvMeta(c, p, false, nil) })
+	}, 600, 60)
+	lt.Frame()
+	if _, ok := lt.Find(localPath); !ok {
+		t.Fatalf("local workspace should render the Open folder button with label %q", localPath)
+	}
+	if _, ok := lt.Find("Outputs"); !ok {
+		t.Fatalf("local session should render the Outputs button")
+	}
+}
+
+// A folder on a remote computer has no local file copy to open or reveal:
+// the side helpers must say so instead of showing the raw API 400.
+func TestRemoteSideDirectoryShowsFriendlyToast(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	i18n.SetLanguage("en")
+	t.Cleanup(func() { i18n.SetLanguage("en") })
+
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/files-abs-binary" {
+			http.NotFound(w, r)
+			return
+		}
+		calls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"Path is a directory"}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	a := New()
+	a.ctx = context.Background()
+	a.rc.parent = New()
+	a.rc.host = "host-b"
+	a.client = api.NewClient(srv.URL)
+	a.client.Remote = true
+	updates := make(chan func(), 8)
+	a.post = func(fn func()) { updates <- fn }
+	wait := func() {
+		t.Helper()
+		select {
+		case fn := <-updates:
+			fn()
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for the side helper update")
+		}
+	}
+
+	if _, err := a.rcLocalCopy("/remote/chat-1234"); !errors.Is(err, errSideDir) {
+		t.Fatalf("rcLocalCopy on a remote folder = %v, want errSideDir", err)
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("rcLocalCopy binary requests = %d, want 1", got)
+	}
+
+	for _, act := range []struct {
+		name string
+		run  func()
+	}{
+		{"rcReveal", func() { a.rcReveal("/remote/chat-1234") }},
+		{"rcOpenPath", func() { _ = a.rcOpenPath("/remote/chat-1234") }},
+	} {
+		a.toasts = nil
+		act.run()
+		wait()
+		if len(a.toasts) != 1 || a.toasts[0].kind != toastError {
+			t.Fatalf("%s on a remote folder: toasts = %+v, want one error toast", act.name, a.toasts)
+		}
+		title := a.toasts[0].title
+		if !strings.Contains(title, "is a folder") || strings.Contains(title, "alma api") || strings.Contains(title, "Path is a directory") {
+			t.Fatalf("%s toast = %q, want a friendly folder message", act.name, title)
+		}
+	}
+
+	// A local folder is also refused as a copy target without reading it as a file.
+	local := New()
+	if _, err := local.rcLocalCopy(t.TempDir()); !errors.Is(err, errSideDir) {
+		t.Fatalf("rcLocalCopy on a local folder = %v, want errSideDir", err)
 	}
 }

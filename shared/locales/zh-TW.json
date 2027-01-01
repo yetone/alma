@@ -6308,6 +6308,7 @@
     },
     "remoteChat": {
         "fileFailed": "無法從 %[2]s 取得 %[1]q：%[3]v",
+        "folderCannotOpen": "%[1]q 是 %[2]s 上的資料夾，無法從這裡開啟。",
         "browse": {
             "title": "選擇資料夾",
             "up": "上一級",

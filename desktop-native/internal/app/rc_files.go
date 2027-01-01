@@ -105,6 +105,10 @@ func rcBase(p string) string {
 	return p
 }
 
+// errSideDir is a directory on a chat's computer where a file was expected:
+// a directory has no local copy to open or reveal in Finder / Explorer.
+var errSideDir = errors.New("path is a directory")
+
 // rcLocalCopy downloads the remote file p into this computer's cache,
 // where the system can open or show it; the same file goes to the same
 // place, so opening it twice does not pile up copies.
@@ -122,6 +126,13 @@ func (a *App) sideLocalCopy(sd rcSide, p string) (string, error) {
 	}
 	out := filepath.Join(dir, name)
 	if !sd.remote {
+		fi, err := os.Stat(p)
+		if err != nil {
+			return "", err
+		}
+		if fi.IsDir() {
+			return "", errSideDir
+		}
 		b, err := os.ReadFile(p)
 		if err != nil {
 			return "", err
@@ -131,7 +142,11 @@ func (a *App) sideLocalCopy(sd rcSide, p string) (string, error) {
 	if sd.cl == nil {
 		return "", os.ErrNotExist
 	}
-	return out, sd.cl.DownloadFile(a.ctx, rcAbsURL(sd.cl, p), out)
+	err := sd.cl.DownloadFile(a.ctx, rcAbsURL(sd.cl, p), out)
+	if artIsDirErr(err) {
+		return "", errSideDir
+	}
+	return out, err
 }
 
 // rcOpenPath opens the file p in the system's app for it: a remote chat's
@@ -186,6 +201,10 @@ func (a *App) sideFileError(sd rcSide, p string, err error) {
 	name := sd.name
 	if !sd.remote {
 		name = a.rcHostName()
+	}
+	if errors.Is(err, errSideDir) || artIsDirErr(err) {
+		a.showError(fmt.Sprintf(i18n.T("remoteChat.folderCannotOpen", "%[1]q is a folder on %[2]s, and folders can't be opened from here."), rcBase(p), name))
+		return
 	}
 	a.showError(fmt.Sprintf(i18n.T("remoteChat.fileFailed", "Couldn't get %[1]q from %[2]s: %[3]v"), rcBase(p), name, err))
 }

@@ -6331,6 +6331,7 @@
     },
     "remoteChat": {
         "fileFailed": "Couldn't get %[1]q from %[2]s: %[3]v",
+        "folderCannotOpen": "%[1]q is a folder on %[2]s, and folders can't be opened from here.",
         "browse": {
             "title": "Choose a folder",
             "up": "Up",

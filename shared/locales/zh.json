@@ -6317,6 +6317,7 @@
     },
     "remoteChat": {
         "fileFailed": "无法从 %[2]s 获取 %[1]q：%[3]v",
+        "folderCannotOpen": "%[1]q 是 %[2]s 上的文件夹，无法从这里打开。",
         "browse": {
             "title": "选择文件夹",
             "up": "上一级",
