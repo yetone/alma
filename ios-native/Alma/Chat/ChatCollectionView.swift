@@ -117,6 +117,7 @@ private struct SendRippleBoxModifier: ViewModifier {
 private struct ChatMessageCellHost: View {
     let box: CellPayloadBox
     let rippleBox: SendRippleBox
+    let rowFolds: RowFolds
 
     var body: some View {
         let payload = box.payload
@@ -160,6 +161,7 @@ private struct ChatMessageCellHost: View {
         .environment(\.sideChatDoor, env.sideChatDoor)
         .environment(\.holdSettledActivity, env.holdSettledActivity)
         .environment(\.longReplyRows, payload.longTail)
+        .environment(\.rowFolds, rowFolds)
         .environment(\.rowSlices, box.slices)
         .environment(env.app)
         .environment(env.model)
@@ -509,6 +511,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     // without recreating UIHostingConfiguration on every delta.
     let cellBoxes = NSMapTable<UICollectionViewCell, CellPayloadBox>.weakToStrongObjects()
     private let sendRippleBox = SendRippleBox()
+    private let rowFolds = RowFolds()
     private struct ChromeCacheKey: Equatable {
         let item: ChatListItem
         let footer: ChatFooterPayload
@@ -1261,8 +1264,9 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
 
     private func content(of box: CellPayloadBox) -> some UIContentConfiguration {
         let rippleBox = self.sendRippleBox
+        let rowFolds = self.rowFolds
         return UIHostingConfiguration {
-            ChatMessageCellHost(box: box, rippleBox: rippleBox)
+            ChatMessageCellHost(box: box, rippleBox: rippleBox, rowFolds: rowFolds)
                 .environment(\.pageRest, ahead.rest.row(ChatListItem.message(box.payload.sendKey)))
         }
         .margins(.all, 0)
@@ -1938,6 +1942,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         lastNonStreamingMutationTick = -1
         lastReportedUserPositions.removeAll()
         cellFooterPayloads.removeAll()
+        rowFolds.open = [:]
         setFollow(true)
         setAtBottom(true)
         statusRoom = statusExtraBottomInset

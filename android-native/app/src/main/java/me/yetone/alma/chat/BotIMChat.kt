@@ -96,6 +96,9 @@ data class BotIMRow(
     val gap: Int,
     /** "15:49" over the row where the conversation paused, else null. */
     val stamp: String?,
+    /** A lead's report or an operation's words (`<lead-report>`, `<legion-op>`):
+     *  Alma's, not a bubble of the user's (RelayNote.kt). */
+    val relayNote: RelayNote? = null,
 )
 
 object BotIMChat {
@@ -157,6 +160,11 @@ object BotIMChat {
         var prev: ChatMessage? = null
         var prevKey = ""
         for (m in messages) {
+            if (m.role == MessageRole.System || hidden(m)) {
+                out.add(null)
+                continue
+            }
+            val relayNote = RelayNote.of(m)
             val text = visibleText(m)
             val files = files(m)
             val chats = if (m.role == MessageRole.Assistant) HerdrChatMade.find(m.parts) else emptyList()
@@ -164,12 +172,13 @@ object BotIMChat {
             val stocking = Christmas.marked(m)
             // A voice note, or a reply read aloud, is a bubble even with no
             // words (Discord: October); a reply that only ran `alma herdr`
-            // or sent a widget card draws as its cards.
-            if (m.role == MessageRole.System || hidden(m) || (text.isEmpty() && files.isEmpty() && m.metadata.voice == null && chats.isEmpty() && widgets.isEmpty() && !stocking)) {
+            // or sent a widget card draws as its cards; a lead's report or an
+            // operation's words draws as a centered chip (RelayNote.kt).
+            if (relayNote == null && text.isEmpty() && files.isEmpty() && m.metadata.voice == null && chats.isEmpty() && widgets.isEmpty() && !stocking) {
                 out.add(null)
                 continue
             }
-            val key = senderKey(m, room)
+            val key = if (relayNote != null) "relay:${m.id}" else senderKey(m, room)
             val before = prev
             val gapSeconds = if (before == null) Long.MAX_VALUE else Duration.between(before.createdAt, m.createdAt).seconds
             val stamp = if (before == null || gapSeconds > STAMP_GAP_SECONDS || dayChanged(before.createdAt, m.createdAt, zone)) {
@@ -177,7 +186,7 @@ object BotIMChat {
             } else {
                 null
             }
-            val same = before != null && stamp == null && key == prevKey && gapSeconds <= RUN_GAP_SECONDS
+            val same = relayNote == null && before != null && stamp == null && key == prevKey && gapSeconds <= RUN_GAP_SECONDS
             out.add(
                 BotIMRow(
                     message = m,
@@ -192,6 +201,7 @@ object BotIMChat {
                     tail = true,
                     gap = if (same) GAP_IN_RUN else GAP_BETWEEN,
                     stamp = stamp,
+                    relayNote = relayNote,
                 )
             )
             prev = m
@@ -239,8 +249,10 @@ object BotIMChat {
 
     /** Who wrote it, for the grouping rules: the two sides of the room, and
      *  one key per bot. In a [room] it is also what the reply was written
-     *  with, as the run's head names both. */
+     *  with, as the run's head names both. A relay note gets a unique key so
+     *  it never groups with user/bot bubbles or another relay note. */
     fun senderKey(m: ChatMessage, room: Boolean = false): String {
+        if (RelayNote.of(m) != null) return "relay:${m.id}"
         if (m.role == MessageRole.User) return "self"
         if (m.role == MessageRole.System) return "system"
         val author = BotAuthorMeta.from(m.metadata.raw["botAuthor"])
@@ -261,6 +273,23 @@ object BotIMChat {
  *  [live]: the bot is still writing it. */
 @Composable
 fun BotIMRowView(row: BotIMRow, group: Boolean, live: Boolean = false) {
+    val relayNote = row.relayNote
+    if (relayNote != null) {
+        // A lead's report or an operation's words: Alma's, not a bubble of the
+        // user's (RelayNote.kt). Skips swipe-to-reply, IMBubble, context menu,
+        // and text selection.
+        Column(Modifier.fillMaxWidth().padding(top = row.gap.dp)) {
+            row.stamp?.let { stamp ->
+                Box(Modifier.fillMaxWidth().padding(bottom = 12.dp), contentAlignment = Alignment.Center) {
+                    T(stamp, IosFont.caption2, Theme.Text.tertiary, maxLines = 1)
+                }
+            }
+            Box(Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter)) {
+                RelayNoteRow(relayNote)
+            }
+        }
+        return
+    }
     val thread = LocalThread.current
     val message = row.message
     // A bubble that can be answered: in a thread, and already on the Mac.

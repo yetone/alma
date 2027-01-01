@@ -577,4 +577,149 @@ final class BotIMStreamTests: XCTestCase {
             window.isHidden = true
         }
     }
+
+    /// `<lead-report>` and `<legion-op>` messages in bot DMs and bot rooms
+    /// populate `relayNote`, never group with adjacent user/bot bubbles or
+    /// other relay notes, keep the preceding bubble's `groupTail`, and start
+    /// a fresh group afterward.
+    func testRelayNotesBreakRunsAndKeepPrecedingTail() {
+        let msgs = [
+            message("u1", 0, role: "user", text: "first"),
+            message("u2", 20, role: "user", text: "second"),
+            message("r1", 40, role: "user", text: RelayNoteTests.one),
+            message("r2", 55, role: "user", text: RelayNoteTests.brief),
+            message("u3", 70, role: "user", text: "after"),
+            message("b1", 80, botId: "dev", botName: "Developer", text: "on it"),
+            message("r3", 90, role: "user", text: RelayNoteTests.tell),
+            message("b2", 100, botId: "dev", botName: "Developer", text: "done"),
+        ]
+        XCTAssertTrue(BotIMLayout.draws(msgs[2]))
+        XCTAssertTrue(BotIMLayout.draws(msgs[3]))
+        XCTAssertTrue(BotIMLayout.draws(msgs[6]))
+
+        for kind in [BotIMKind.dm, .room] {
+            let rows = BotIMLayout.rows(for: msgs, kind: kind)
+            XCTAssertEqual(rows.map(\.messageId), ["u1", "u2", "r1", "r2", "u3", "b1", "r3", "b2"])
+
+            // Preceding user run groups normally and keeps its tail corner intact.
+            XCTAssertNil(rows[0].relayNote)
+            XCTAssertTrue(rows[0].groupHead)
+            XCTAssertFalse(rows[0].groupTail)
+            XCTAssertNil(rows[1].relayNote)
+            XCTAssertFalse(rows[1].groupHead)
+            XCTAssertTrue(rows[1].groupTail)
+            XCTAssertEqual(rows[1].gap, BotIMLayout.inGroupGap)
+
+            // <lead-report> populates relayNote and breaks out of the user run.
+            XCTAssertEqual(rows[2].relayNote, RelayNote.of(RelayNoteTests.one))
+            XCTAssertEqual(rows[2].relayNote?.fromOperation, false)
+            XCTAssertEqual(rows[2].relayNote?.threads.map(\.title), ["小明：接口核对"])
+            XCTAssertNil(rows[2].author)
+            XCTAssertTrue(rows[2].groupHead)
+            XCTAssertTrue(rows[2].groupTail)
+            XCTAssertEqual(rows[2].gap, BotIMLayout.betweenGroupsGap)
+            XCTAssertNil(rows[2].stamp)
+
+            // Consecutive <legion-op> brief does not group with the previous relay note.
+            XCTAssertEqual(rows[3].relayNote, RelayNote.of(RelayNoteTests.brief))
+            XCTAssertEqual(rows[3].relayNote?.fromOperation, true)
+            XCTAssertEqual(rows[3].relayNote?.isBrief, true)
+            XCTAssertNil(rows[3].author)
+            XCTAssertTrue(rows[3].groupHead)
+            XCTAssertTrue(rows[3].groupTail)
+            XCTAssertEqual(rows[3].gap, BotIMLayout.betweenGroupsGap)
+
+            // A user message after a relay note starts a new group.
+            XCTAssertNil(rows[4].relayNote)
+            XCTAssertEqual(rows[4].side, .mine)
+            XCTAssertTrue(rows[4].groupHead)
+            XCTAssertTrue(rows[4].groupTail)
+            XCTAssertEqual(rows[4].gap, BotIMLayout.betweenGroupsGap)
+
+            // A relay note between two messages from the same bot breaks the bot's run.
+            XCTAssertNil(rows[5].relayNote)
+            XCTAssertTrue(rows[5].groupHead)
+            XCTAssertTrue(rows[5].groupTail)
+
+            XCTAssertEqual(rows[6].relayNote, RelayNote.of(RelayNoteTests.tell))
+            XCTAssertEqual(rows[6].relayNote?.fromOperation, true)
+            XCTAssertEqual(rows[6].relayNote?.isBrief, false)
+            XCTAssertTrue(rows[6].groupHead)
+            XCTAssertTrue(rows[6].groupTail)
+            XCTAssertEqual(rows[6].gap, BotIMLayout.betweenGroupsGap)
+
+            XCTAssertNil(rows[7].relayNote)
+            XCTAssertEqual(rows[7].side, .theirs)
+            XCTAssertTrue(rows[7].groupHead)
+            XCTAssertTrue(rows[7].groupTail)
+            XCTAssertEqual(rows[7].gap, BotIMLayout.betweenGroupsGap)
+        }
+    }
+
+    /// Relay notes still receive time stamps when first in a transcript,
+    /// after a five-minute pause, or across a day boundary.
+    func testRelayNotePreservesTimeStamps() {
+        for kind in [BotIMKind.dm, .room] {
+            let leading = BotIMLayout.rows(for: [
+                message("r1", 0, role: "user", text: RelayNoteTests.one),
+                message("b1", 20, botId: "dev", text: "ack"),
+            ], kind: kind)
+            XCTAssertNotNil(leading[0].stamp)
+            XCTAssertNotNil(leading[0].relayNote)
+            XCTAssertNil(leading[1].stamp)
+
+            let paused = BotIMLayout.rows(for: [
+                message("u1", 0, role: "user", text: "status?"),
+                message("r1", 5 * 60 + 1, role: "user", text: RelayNoteTests.one),
+            ], kind: kind)
+            XCTAssertNotNil(paused[0].stamp)
+            XCTAssertTrue(paused[0].groupTail)
+            XCTAssertNotNil(paused[1].stamp)
+            XCTAssertNotNil(paused[1].relayNote)
+            XCTAssertEqual(paused[1].gap, BotIMLayout.betweenGroupsGap)
+
+            let acrossMidnight = BotIMLayout.rows(for: [
+                message("r1", 3570, role: "user", text: RelayNoteTests.brief, day: 21, hour: 23),
+                message("r2", 30, role: "user", text: RelayNoteTests.one, day: 22, hour: 0),
+            ], kind: kind)
+            XCTAssertNotNil(acrossMidnight[0].stamp)
+            XCTAssertNotNil(acrossMidnight[1].stamp)
+            XCTAssertTrue(acrossMidnight[1].groupHead)
+            XCTAssertEqual(acrossMidnight[1].gap, BotIMLayout.betweenGroupsGap)
+        }
+    }
+
+    /// User messages with extra text, file attachments, or voice metadata —
+    /// and assistant messages containing relay tags — stay ordinary bubbles.
+    func testUserMessagesWithRelayTagsAndExtraContentStayBubbles() {
+        let voice: JSONValue = ["url": "/api/gallery/cache/v1.m4a", "mediaType": "audio/mp4", "durationMs": 2000]
+        let msgs = [
+            message("u1", 0, role: "user", text: "look at this"),
+            message("u2", 20, role: "user", text: RelayNoteTests.one + "\nwhat is this"),
+            message("u3", 40, role: "user", parts: [
+                .object(text(RelayNoteTests.one)),
+                ["type": "file", "mediaType": "image/png", "url": "data:image/png;base64,AAAA"],
+            ]),
+            message("u4", 50, role: "user", text: RelayNoteTests.tell, extra: ["voice": voice]),
+            message("b1", 60, role: "assistant", botId: "dev", text: RelayNoteTests.one),
+        ]
+        for kind in [BotIMKind.dm, .room] {
+            let rows = BotIMLayout.rows(for: msgs, kind: kind)
+            XCTAssertEqual(rows.map(\.messageId), ["u1", "u2", "u3", "u4", "b1"])
+            for row in rows {
+                XCTAssertNil(row.relayNote, row.messageId)
+            }
+            // All four user messages stay .mine and group as one user run.
+            XCTAssertEqual(rows.prefix(4).map(\.side), [.mine, .mine, .mine, .mine])
+            XCTAssertEqual(rows.prefix(4).map(\.groupHead), [true, false, false, false])
+            XCTAssertEqual(rows.prefix(4).map(\.groupTail), [false, false, false, true])
+            XCTAssertEqual(rows[1].gap, BotIMLayout.inGroupGap)
+            XCTAssertEqual(rows[2].gap, BotIMLayout.inGroupGap)
+            XCTAssertEqual(rows[3].gap, BotIMLayout.inGroupGap)
+            // Assistant message stays .theirs.
+            XCTAssertEqual(rows[4].side, .theirs)
+            XCTAssertTrue(rows[4].groupHead)
+            XCTAssertTrue(rows[4].groupTail)
+        }
+    }
 }

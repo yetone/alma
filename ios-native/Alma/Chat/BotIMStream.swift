@@ -40,6 +40,9 @@ enum BotIMLayout {
         var gap: CGFloat
         /// "15:49" when the talk picks up after a pause or on a new day.
         var stamp: String?
+        /// A lead's report or an operation's words (`<lead-report>`,
+        /// `<legion-op>`): Alma's, not a bubble of the user's (RelayNote.swift).
+        var relayNote: RelayNote? = nil
     }
 
     /// Bubbles of one group sit closer than bubbles of different groups.
@@ -57,13 +60,18 @@ enum BotIMLayout {
         var out: [Row] = []
         var prev: (message: ChatMessage, sender: String)?
         for m in messages where draws(m) {
+            let relayNote = RelayNote.of(m)
             let side: Side = m.role == .user ? .mine : .theirs
-            let author: BotAuthorMeta? = side == .mine ? nil : BotAuthorMeta(m.metadata.raw["botAuthor"])
+            let author: BotAuthorMeta? = (side == .mine || relayNote != nil) ? nil : BotAuthorMeta(m.metadata.raw["botAuthor"])
             // Who is talking: you, or the bot that wrote this turn. Two bots
             // in a room are two senders, so their bubbles never group; nor do
-            // one bot's from two models, as the group's head names one.
+            // one bot's from two models, as the group's head names one. A relay
+            // note is Alma's own chip, never grouped with your bubbles, a bot's,
+            // or another relay note.
             let sender: String
-            if side == .mine {
+            if relayNote != nil {
+                sender = "relay:\(m.id)"
+            } else if side == .mine {
                 sender = "you"
             } else if let author {
                 sender = "bot:" + (author.botId.isEmpty ? author.name : author.botId)
@@ -78,7 +86,7 @@ enum BotIMLayout {
                 let broke = delta > stampGap || !Calendar.current.isDate(prev.message.createdAt, inSameDayAs: m.createdAt)
                 if broke {
                     stamp = label(m.createdAt)
-                } else if abs(delta) <= groupWindow, prev.sender == sender {
+                } else if relayNote == nil, abs(delta) <= groupWindow, prev.sender == sender {
                     gap = inGroupGap
                 }
             } else {
@@ -91,7 +99,8 @@ enum BotIMLayout {
                 out[out.count - 1] = last
             }
             out.append(Row(messageId: m.id, kind: kind, side: side, author: author,
-                           groupHead: gap != inGroupGap, groupTail: true, gap: gap, stamp: stamp))
+                           groupHead: gap != inGroupGap, groupTail: true, gap: gap, stamp: stamp,
+                           relayNote: relayNote))
             prev = (m, sender)
         }
         return out
@@ -110,6 +119,9 @@ enum BotIMLayout {
         // not something the user said: the "[System: The app was restarted…"
         // text drew as the user's own bubble in a bot DM (yetone, 12-22).
         if m.isRecoveryInjected { return false }
+        // A lead's report or an operation's words (RelayNote.swift): drawn as
+        // a centered chip, never a user bubble.
+        if RelayNote.of(m) != nil { return true }
         // A reply that only ran `alma herdr new|send|card` or emitted a
         // widget card still draws (yetone, 12-22).
         return m.imHasContent || !m.imHerdrChats.isEmpty || !m.imWidgets.isEmpty
@@ -308,48 +320,67 @@ struct BotIMRow: View {
     private var ink: Color { info.side == .mine ? Theme.Bubble.userText : Theme.Text.primary }
     private var fill: Color { info.side == .mine ? Theme.Bubble.user : Theme.Surface.card }
 
+    @ViewBuilder
+    private var stampHeader: some View {
+        if let stamp = info.stamp {
+            Text(stamp)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Theme.Text.tertiary)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 16)
+                .padding(.bottom, 8)
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let stamp = info.stamp {
-                Text(stamp)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Theme.Text.tertiary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 16)
-                    .padding(.bottom, 8)
-                    .accessibilityAddTraits(.isHeader)
+        if let note = info.relayNote {
+            // A lead's report or an operation's words: Alma's, not a bubble
+            // of the user's (RelayNote.swift). Skips bubble chrome, swipe to
+            // reply, context menu, SendFlight, and text selection.
+            VStack(alignment: .leading, spacing: 0) {
+                stampHeader
+                RelayNoteRow(note: note)
+                    .environment(\.rowFoldKey, message.id)
+                    .padding(.top, info.stamp == nil ? info.gap : 0)
             }
-            HStack(alignment: .top, spacing: 0) {
-                if info.side == .theirs {
-                    avatarColumn
-                    bubbleColumn
-                    Spacer(minLength: 0)
-                } else {
-                    Spacer(minLength: 0)
-                    bubbleColumn
+            .padding(.horizontal, Theme.Spacing.gutter)
+            .frame(maxWidth: .infinity)
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                stampHeader
+                HStack(alignment: .top, spacing: 0) {
+                    if info.side == .theirs {
+                        avatarColumn
+                        bubbleColumn
+                        Spacer(minLength: 0)
+                    } else {
+                        Spacer(minLength: 0)
+                        bubbleColumn
+                    }
+                }
+                .padding(.top, info.stamp == nil ? info.gap : 0)
+            }
+            // A swipe to the left replies to the bubble, as in the chat.
+            .swipeToReply(enabled: actionable && thread?.editing == nil) {
+                thread?.beginReply(message, text: message.imText)
+            }
+            .padding(.horizontal, Theme.Spacing.gutter)
+            .frame(maxWidth: .infinity)
+            .background {
+                GeometryReader { proxy in
+                    let width = proxy.size.width
+                    Color.clear
+                        .onAppear { measured(width) }
+                        .onChange(of: width) { _, w in measured(w) }
                 }
             }
-            .padding(.top, info.stamp == nil ? info.gap : 0)
-        }
-        // A swipe to the left replies to the bubble, as in the chat.
-        .swipeToReply(enabled: actionable && thread?.editing == nil) {
-            thread?.beginReply(message, text: message.imText)
-        }
-        .padding(.horizontal, Theme.Spacing.gutter)
-        .frame(maxWidth: .infinity)
-        .background {
-            GeometryReader { proxy in
-                let width = proxy.size.width
-                Color.clear
-                    .onAppear { measured(width) }
-                    .onChange(of: width) { _, w in measured(w) }
+            .sheet(isPresented: $selecting) {
+                let text = message.imText
+                SelectTextSheet(text: text, onQuote: actionable ? { (s: QuotedSelection) -> Void in
+                    thread?.beginQuote(message, text: s.text, shown: SelectableText.styled(text).string, at: s.range)
+                } : nil)
             }
-        }
-        .sheet(isPresented: $selecting) {
-            let text = message.imText
-            SelectTextSheet(text: text, onQuote: actionable ? { (s: QuotedSelection) -> Void in
-                thread?.beginQuote(message, text: s.text, shown: SelectableText.styled(text).string, at: s.range)
-            } : nil)
         }
     }
 

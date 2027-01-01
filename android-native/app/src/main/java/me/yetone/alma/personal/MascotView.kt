@@ -61,7 +61,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.yetone.alma.chat.MessageRole
 import me.yetone.alma.chat.PartKind
+import me.yetone.alma.chat.RelayNote
 import me.yetone.alma.chat.ThreadModel
+import me.yetone.alma.chat.isRecoveryInjected
 import me.yetone.alma.design.Theme
 
 enum class MascotMood(val raw: String) {
@@ -522,7 +524,7 @@ fun MascotBadge(
         linger = null
         val m = model ?: return@LaunchedEffect
         if (m.sendTick <= 0) return@LaunchedEffect
-        val text = m.messages.lastOrNull { it.role == MessageRole.User }?.plainText ?: return@LaunchedEffect
+        val text = m.messages.lastOrNull { it.role == MessageRole.User && !it.isRecoveryInjected && RelayNote.of(it) == null }?.plainText ?: return@LaunchedEffect
         val f = MascotCue.feeling(text) ?: return@LaunchedEffect
         show(if (f == MascotMood.Happy) MascotMood.Shy else f, 2.6)
     }

@@ -379,4 +379,168 @@ class BotIMChatTest {
         val row = BotIMChat.rows(listOf(m), zone).single()
         assertEquals("Hey! It's past 1am — can't sleep? 😪", row!!.text)
     }
+
+    private val leadReport = "<lead-report> A thread of yours stopped.\n\n#1 \"小明：接口核对\" (Claude Code) finished.\nIts last reply:\n两个接口都对上了，**12 个用例全部通过**。\n\nNo other thread is working.\nDecide what comes next. </lead-report>"
+    private val legionBrief = "<legion-op id=\"op_1\">\nYou command the squad \"First Squad\" (formation: line) in /Users/me/app.\n\nTask: tidy the API\n</legion-op>"
+    private val legionUpdate = "<legion-op id=\"op_1\">\nBolt failed. Standing orders say halt: tell no member anything new.\n</legion-op>"
+
+    /** `<lead-report>` and `<legion-op>` messages in bot DMs and rooms
+     *  populate `relayNote`, never group with adjacent user/bot bubbles or
+     *  other relay notes, keep the preceding bubble's `tail`, and start a
+     *  fresh run afterward. */
+    @Test fun relayNotesBreakRunsAndKeepPrecedingTail() {
+        val dev = bot("dev", "Developer")
+        val msgs = listOf(
+            message("u1", MessageRole.User, listOf(text(0, "first")), at(7, 0, 0)),
+            message("u2", MessageRole.User, listOf(text(0, "second")), at(7, 0, 20)),
+            message("r1", MessageRole.User, listOf(text(0, leadReport)), at(7, 0, 40)),
+            message("r2", MessageRole.User, listOf(text(0, legionBrief)), at(7, 0, 55)),
+            message("u3", MessageRole.User, listOf(text(0, "after")), at(7, 1, 10)),
+            message("b1", MessageRole.Assistant, listOf(text(0, "on it")), at(7, 1, 20), dev),
+            message("r3", MessageRole.User, listOf(text(0, legionUpdate)), at(7, 1, 30)),
+            message("b2", MessageRole.Assistant, listOf(text(0, "done")), at(7, 1, 40), dev),
+        )
+        assertEquals("relay:r1", BotIMChat.senderKey(msgs[2]))
+        assertEquals("relay:r2", BotIMChat.senderKey(msgs[3], room = true))
+
+        for (room in listOf(false, true)) {
+            val rows = BotIMChat.rows(msgs, zone, room = room).filterNotNull()
+            assertEquals(listOf("u1", "u2", "r1", "r2", "u3", "b1", "r3", "b2"), rows.map { it.message.id })
+
+            // Preceding user run groups normally and keeps its tail corner intact.
+            assertNull(rows[0].relayNote)
+            assertTrue(rows[0].head)
+            assertFalse(rows[0].tail)
+            assertNull(rows[1].relayNote)
+            assertFalse(rows[1].head)
+            assertTrue(rows[1].tail)
+            assertEquals(BotIMChat.GAP_IN_RUN, rows[1].gap)
+
+            // <lead-report> populates relayNote and breaks out of the user run.
+            assertEquals(RelayNote.of(leadReport), rows[2].relayNote)
+            assertEquals(false, rows[2].relayNote?.fromOperation)
+            assertEquals(listOf("小明：接口核对"), rows[2].relayNote?.threads?.map { it.title })
+            assertNull(rows[2].author)
+            assertTrue(rows[2].head)
+            assertTrue(rows[2].tail)
+            assertEquals(BotIMChat.GAP_BETWEEN, rows[2].gap)
+            assertNull(rows[2].stamp)
+
+            // Consecutive <legion-op> brief does not group with the previous relay note.
+            assertEquals(RelayNote.of(legionBrief), rows[3].relayNote)
+            assertEquals(true, rows[3].relayNote?.fromOperation)
+            assertEquals(true, rows[3].relayNote?.isBrief)
+            assertNull(rows[3].author)
+            assertTrue(rows[3].head)
+            assertTrue(rows[3].tail)
+            assertEquals(BotIMChat.GAP_BETWEEN, rows[3].gap)
+
+            // A user message after a relay note starts a new run.
+            assertNull(rows[4].relayNote)
+            assertTrue(rows[4].self)
+            assertTrue(rows[4].head)
+            assertTrue(rows[4].tail)
+            assertEquals(BotIMChat.GAP_BETWEEN, rows[4].gap)
+
+            // A relay note between two messages from the same bot breaks the bot's run.
+            assertNull(rows[5].relayNote)
+            assertTrue(rows[5].head)
+            assertTrue(rows[5].tail)
+
+            assertEquals(RelayNote.of(legionUpdate), rows[6].relayNote)
+            assertEquals(true, rows[6].relayNote?.fromOperation)
+            assertEquals(false, rows[6].relayNote?.isBrief)
+            assertTrue(rows[6].head)
+            assertTrue(rows[6].tail)
+            assertEquals(BotIMChat.GAP_BETWEEN, rows[6].gap)
+
+            assertNull(rows[7].relayNote)
+            assertFalse(rows[7].self)
+            assertTrue(rows[7].head)
+            assertTrue(rows[7].tail)
+            assertEquals(BotIMChat.GAP_BETWEEN, rows[7].gap)
+        }
+    }
+
+    /** Relay notes still receive time stamps when first in a transcript,
+     *  after a five-minute pause, or across a day boundary. */
+    @Test fun relayNotePreservesTimeStamps() {
+        val dev = bot("dev", "Developer")
+        for (room in listOf(false, true)) {
+            val leading = BotIMChat.rows(
+                listOf(
+                    message("r1", MessageRole.User, listOf(text(0, leadReport)), at(7, 0)),
+                    message("b1", MessageRole.Assistant, listOf(text(0, "ack")), at(7, 0, 20), dev),
+                ),
+                zone,
+                room = room,
+            ).filterNotNull()
+            assertEquals("15:00", leading[0].stamp)
+            assertNotNull(leading[0].relayNote)
+            assertNull(leading[1].stamp)
+
+            val paused = BotIMChat.rows(
+                listOf(
+                    message("u1", MessageRole.User, listOf(text(0, "status?")), at(7, 0)),
+                    message("r1", MessageRole.User, listOf(text(0, leadReport)), at(7, 5, 1)),
+                ),
+                zone,
+                room = room,
+            ).filterNotNull()
+            assertEquals("15:00", paused[0].stamp)
+            assertTrue(paused[0].tail)
+            assertEquals("15:05", paused[1].stamp)
+            assertNotNull(paused[1].relayNote)
+            assertEquals(BotIMChat.GAP_BETWEEN, paused[1].gap)
+
+            val acrossMidnight = BotIMChat.rows(
+                listOf(
+                    message("r1", MessageRole.User, listOf(text(0, legionBrief)), at(15, 59, day = 20)),
+                    message("r2", MessageRole.User, listOf(text(0, leadReport)), at(16, 0, 30, day = 20)),
+                ),
+                zone,
+                room = room,
+            ).filterNotNull()
+            assertEquals("23:59", acrossMidnight[0].stamp)
+            assertEquals("00:00", acrossMidnight[1].stamp)
+            assertTrue(acrossMidnight[1].head)
+            assertEquals(BotIMChat.GAP_BETWEEN, acrossMidnight[1].gap)
+        }
+    }
+
+    /** User messages with extra text, file attachments, or voice metadata —
+     *  and assistant messages containing relay tags — stay ordinary bubbles. */
+    @Test fun userMessagesWithRelayTagsAndExtraContentStayBubbles() {
+        val voice = JsonValue.of("url" to "/api/gallery/cache/v1.m4a", "mediaType" to "audio/mp4", "durationMs" to 2000)
+        val dev = bot("dev", "Developer")
+        val msgs = listOf(
+            message("u1", MessageRole.User, listOf(text(0, "look at this")), at(7, 0, 0)),
+            message("u2", MessageRole.User, listOf(text(0, "$leadReport\nwhat is this")), at(7, 0, 20)),
+            message("u3", MessageRole.User, listOf(text(0, leadReport), image(1)), at(7, 0, 40)),
+            ChatMessage("u4", "t1", MessageRole.User, listOf(text(0, legionUpdate)), MessageMetadata(JsonValue.of("voice" to voice)), at(7, 0, 50)),
+            message("b1", MessageRole.Assistant, listOf(text(0, leadReport)), at(7, 1, 0), dev),
+        )
+        assertEquals("self", BotIMChat.senderKey(msgs[1]))
+        assertEquals("self", BotIMChat.senderKey(msgs[2]))
+        assertEquals("self", BotIMChat.senderKey(msgs[3]))
+
+        for (room in listOf(false, true)) {
+            val rows = BotIMChat.rows(msgs, zone, room = room).filterNotNull()
+            assertEquals(listOf("u1", "u2", "u3", "u4", "b1"), rows.map { it.message.id })
+            for (row in rows) {
+                assertNull(row.message.id, row.relayNote)
+            }
+            // All four user messages stay self and group as one user run.
+            assertEquals(listOf(true, true, true, true), rows.take(4).map { it.self })
+            assertEquals(listOf(true, false, false, false), rows.take(4).map { it.head })
+            assertEquals(listOf(false, false, false, true), rows.take(4).map { it.tail })
+            assertEquals(BotIMChat.GAP_IN_RUN, rows[1].gap)
+            assertEquals(BotIMChat.GAP_IN_RUN, rows[2].gap)
+            assertEquals(BotIMChat.GAP_IN_RUN, rows[3].gap)
+            // Assistant message stays non-self.
+            assertFalse(rows[4].self)
+            assertTrue(rows[4].head)
+            assertTrue(rows[4].tail)
+        }
+    }
 }
