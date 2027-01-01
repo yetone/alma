@@ -155,7 +155,11 @@ func (a *App) c1ArtInWorkspace(v *artFileView) bool {
 func (a *App) c1ArtReveal(s *artState, path string) {
 	if c1ArtIsAbs(path) {
 		if mygo.App.IsReady() {
-			a.sideReveal(a.artSide(s), path)
+			sd := a.artSide(s)
+			if cl := s.files.extClient; cl != nil && cl != s.cl(a) {
+				sd = rcSide{remote: cl.Remote, cl: cl, host: cl.Base}
+			}
+			a.sideReveal(sd, path)
 		}
 		return
 	}

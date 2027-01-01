@@ -130,10 +130,21 @@ func w1MdDir(s *artState) string {
 	return filepath.Join(s.wsPath, filepath.FromSlash(path.Dir(pth)))
 }
 
+// w1MdKey is the key artMdOptions' cached options are stored under: the
+// open file's image directory and the client those images load from (an
+// external file previewed from another host has its own client).
+func w1MdKey(a *App, s *artState) string {
+	k := w1MdDir(s)
+	if cl := s.extCl(a); cl != nil {
+		k += "\x00" + cl.Base
+	}
+	return k
+}
+
 // w1MdFresh reports whether artMdOptions' cached options still serve the
-// open file (their image cache is per directory).
+// open file (their image cache is per directory and client).
 func (a *App) w1MdFresh(s *artState) bool {
-	return a.w1().mdDir[s] == w1MdDir(s)
+	return a.w1().mdDir[s] == w1MdKey(a, s)
 }
 
 // w1ArtMdExtras completes the preview's options as Streamdown with
@@ -142,7 +153,7 @@ func (a *App) w1MdFresh(s *artState) bool {
 // the document) and ```mermaid blocks draw.
 func (a *App) w1ArtMdExtras(p *theme.Palette, s *artState, o *markdown.Options) {
 	dir := w1MdDir(s)
-	a.w1().mdDir[s] = dir
+	a.w1().mdDir[s] = w1MdKey(a, s)
 	o.Extensions = parser.Default | parser.ExtDollarMath // remarkMath singleDollarTextMath
 	o.OnLink = func(u string) {
 		if strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://") {
@@ -151,7 +162,7 @@ func (a *App) w1ArtMdExtras(p *theme.Palette, s *artState, o *markdown.Options) 
 		}
 		a.almaLinkOpen(u)
 	}
-	client, ctx := s.cl(a), a.ctx // a remote herdr pane's images are on its computer
+	client, ctx := s.extCl(a), a.ctx // a remote herdr pane's or an external file's images are on its computer
 	o.LoadImage = func(u string) (ui.ImageSource, error) {
 		b, err := msgFetchImage(ctx, client, u, dir)
 		if err != nil {
