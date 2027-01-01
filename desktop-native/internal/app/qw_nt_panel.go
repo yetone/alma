@@ -143,19 +143,101 @@ type qwNtCard struct {
 	it  *qwNtItem // the card it draws; nil while hidden in the pool
 }
 
+type qwNtTaskbar struct {
+	edge uint32
+	rect mygo.Rectangle
+}
+
+const (
+	qwNtEdgeLeft uint32 = iota
+	qwNtEdgeTop
+	qwNtEdgeRight
+	qwNtEdgeBottom
+)
+
 // qwNtNewWindow makes a card window; tests count the calls.
 var qwNtNewWindow = mygo.NewWindow
+
+// qwNtReuseWindow repositions a pooled card window and re-asserts its
+// always-on-top status: SetBounds uses SWP_NOZORDER on Windows, so a
+// reused window otherwise stays behind Shell_TrayWnd once the taskbar
+// has been interacted with or unhidden.
+var qwNtReuseWindow = func(w *mygo.Window, bounds mygo.Rectangle) {
+	if w == nil {
+		return
+	}
+	w.SetBounds(bounds)
+	w.SetAlwaysOnTop(true)
+}
 
 // qwNtWindows reports whether card windows open (the main window exists;
 // headless, tests drive qwNtPanelView themselves), and qwNtOnMain runs fn
 // on the UI thread outside the current frame. Tests swap both.
 var (
+	qwNtDisplay = func() mygo.Display {
+		return mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint())
+	}
+	qwNtTaskbarPos = func(mygo.Display) (qwNtTaskbar, bool) {
+		return qwNtTaskbar{}, false
+	}
 	qwNtWorkArea = func() mygo.Rectangle {
-		return mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint()).WorkArea
+		d := qwNtDisplay()
+		tb, ok := qwNtTaskbarPos(d)
+		if !ok {
+			return d.WorkArea
+		}
+		return qwNtTrimTaskbar(d.Bounds, d.WorkArea, tb)
 	}
 	qwNtWindows = func(a *App) bool { return a.win != nil }
 	qwNtOnMain  = func(a *App, fn func()) { go a.win.Update(fn) }
 )
+
+// qwNtTrimTaskbar subtracts an auto-hidden Windows taskbar from wa when
+// GetMonitorInfoW's WorkArea covers the full monitor, so bottom-right
+// notifications stay clear of custom-height taskbars (e.g. 96px).
+func qwNtTrimTaskbar(bounds, wa mygo.Rectangle, tb qwNtTaskbar) mygo.Rectangle {
+	if wa.Width <= 0 || wa.Height <= 0 || tb.rect.Width <= 0 || tb.rect.Height <= 0 {
+		return wa
+	}
+	hasBounds := bounds.Width > 0 && bounds.Height > 0
+	switch tb.edge {
+	case qwNtEdgeBottom:
+		top := tb.rect.Y
+		if hasBounds && tb.rect.Y+tb.rect.Height > bounds.Y+bounds.Height {
+			top = bounds.Y + bounds.Height - tb.rect.Height
+		}
+		if top > wa.Y && top < wa.Y+wa.Height && top-wa.Y >= wa.Height/2 {
+			wa.Height = top - wa.Y
+		}
+	case qwNtEdgeTop:
+		bottom := tb.rect.Y + tb.rect.Height
+		if hasBounds && tb.rect.Y < bounds.Y {
+			bottom = bounds.Y + tb.rect.Height
+		}
+		if bottom > wa.Y && bottom < wa.Y+wa.Height && wa.Y+wa.Height-bottom >= wa.Height/2 {
+			wa.Height -= bottom - wa.Y
+			wa.Y = bottom
+		}
+	case qwNtEdgeRight:
+		left := tb.rect.X
+		if hasBounds && tb.rect.X+tb.rect.Width > bounds.X+bounds.Width {
+			left = bounds.X + bounds.Width - tb.rect.Width
+		}
+		if left > wa.X && left < wa.X+wa.Width && left-wa.X >= wa.Width/2 {
+			wa.Width = left - wa.X
+		}
+	case qwNtEdgeLeft:
+		right := tb.rect.X + tb.rect.Width
+		if hasBounds && tb.rect.X < bounds.X {
+			right = bounds.X + tb.rect.Width
+		}
+		if right > wa.X && right < wa.X+wa.Width && wa.X+wa.Width-right >= wa.Width/2 {
+			wa.Width -= right - wa.X
+			wa.X = right
+		}
+	}
+	return wa
+}
 
 var qwNt qwNtManager
 
@@ -428,9 +510,7 @@ func (a *App) qwNtTakeCard(x, y, pw, ph int) *qwNtCard {
 		cw := m.idle[len(m.idle)-1]
 		m.idle = m.idle[:len(m.idle)-1]
 		if cw.win == nil || !cw.win.IsDestroyed() {
-			if cw.win != nil {
-				cw.win.SetBounds(mygo.Rectangle{X: x, Y: y, Width: pw, Height: ph})
-			}
+			qwNtReuseWindow(cw.win, mygo.Rectangle{X: x, Y: y, Width: pw, Height: ph})
 			return cw
 		}
 	}

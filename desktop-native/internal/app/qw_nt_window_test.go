@@ -91,19 +91,21 @@ func TestQwNtBottomCard(t *testing.T) {
 // together (the macOS stack) still get a window each.
 func TestQwNtWindowReuse(t *testing.T) {
 	chime, speak, use, bottom, maxV := qwNtChime, qwNtSpeak, hdnUseSystem, qwNtAtBottom, qwNtMaxVisible
-	newWin, wins, onMain, area := qwNtNewWindow, qwNtWindows, qwNtOnMain, qwNtWorkArea
+	newWin, reuseWin, wins, onMain, area := qwNtNewWindow, qwNtReuseWindow, qwNtWindows, qwNtOnMain, qwNtWorkArea
 	qwNtChime, qwNtSpeak = func() {}, func(*App, string) {}
 	hdnUseSystem = func() bool { return false }
 	qwNtAtBottom, qwNtMaxVisible = false, 5
-	made := 0
+	made, reused := 0, 0
+	var lastReuseBounds mygo.Rectangle
 	qwNtNewWindow = func(mygo.WindowOptions) *mygo.Window { made++; return nil }
+	qwNtReuseWindow = func(_ *mygo.Window, b mygo.Rectangle) { reused++; lastReuseBounds = b }
 	qwNtWindows = func(*App) bool { return true }
 	qwNtOnMain = func(_ *App, fn func()) { fn() }
 	qwNtWorkArea = func() mygo.Rectangle { return mygo.Rectangle{Width: 1920, Height: 1040} }
 	qwNt = qwNtManager{}
 	t.Cleanup(func() {
 		qwNtChime, qwNtSpeak, hdnUseSystem, qwNtAtBottom, qwNtMaxVisible = chime, speak, use, bottom, maxV
-		qwNtNewWindow, qwNtWindows, qwNtOnMain, qwNtWorkArea = newWin, wins, onMain, area
+		qwNtNewWindow, qwNtReuseWindow, qwNtWindows, qwNtOnMain, qwNtWorkArea = newWin, reuseWin, wins, onMain, area
 		qwNt = qwNtManager{}
 	})
 	a := New()
@@ -119,8 +121,8 @@ func TestQwNtWindowReuse(t *testing.T) {
 	a.qwNtNotify(qwNtNotification{Title: "First", Message: "one"})
 	first := qwNtTop()
 	cw := first.card
-	if made != 1 || cw == nil || cw.it != first {
-		t.Fatalf("first card: %d windows made, card %+v", made, cw)
+	if made != 1 || reused != 0 || cw == nil || cw.it != first {
+		t.Fatalf("first card: made=%d reused=%d card=%+v", made, reused, cw)
 	}
 	pw, ph := qwNtWindowSize(qwNtWorkArea())
 	tt := ui.NewTester(func(c *ui.Context) { a.qwNtCardView(c, cw) }, pw, ph)
@@ -140,8 +142,11 @@ func TestQwNtWindowReuse(t *testing.T) {
 
 	a.qwNtNotify(qwNtNotification{Title: "Second", Message: "two"})
 	second := qwNtTop()
-	if made != 1 {
-		t.Fatalf("second card made a window of its own: %d made", made)
+	if made != 1 || reused != 1 {
+		t.Fatalf("second card: made=%d reused=%d, want 1/1", made, reused)
+	}
+	if lastReuseBounds.Width != pw || lastReuseBounds.Height != ph {
+		t.Fatalf("reused bounds %+v, want %dx%d", lastReuseBounds, pw, ph)
 	}
 	if second.card != cw || cw.it != second || len(qwNt.idle) != 0 {
 		t.Fatal("second card is not in the first card's window")
@@ -154,8 +159,8 @@ func TestQwNtWindowReuse(t *testing.T) {
 
 	// Two on screen at once need two windows; both are kept after.
 	a.qwNtNotify(qwNtNotification{Title: "Third", Message: "three"})
-	if made != 2 {
-		t.Fatalf("a second card on screen: %d windows made, want 2", made)
+	if made != 2 || reused != 1 {
+		t.Fatalf("a second card on screen: made=%d reused=%d, want 2/1", made, reused)
 	}
 	third := qwNt.visible[1]
 	leave(second)
@@ -165,8 +170,155 @@ func TestQwNtWindowReuse(t *testing.T) {
 	}
 	a.qwNtNotify(qwNtNotification{Title: "Fourth", Message: "four"})
 	a.qwNtNotify(qwNtNotification{Title: "Fifth", Message: "five"})
-	if made != 2 {
-		t.Fatalf("cards after a pause made %d windows, want 2 reused", made)
+	if made != 2 || reused != 3 {
+		t.Fatalf("cards after a pause: made=%d reused=%d, want 2/3", made, reused)
+	}
+}
+
+func TestQwNtWorkAreaTrimsAutoHideTaskbar(t *testing.T) {
+	disp, tbPos := qwNtDisplay, qwNtTaskbarPos
+	t.Cleanup(func() {
+		qwNtDisplay, qwNtTaskbarPos = disp, tbPos
+	})
+
+	cases := []struct {
+		name string
+		d    mygo.Display
+		tb   qwNtTaskbar
+		ok   bool
+		want mygo.Rectangle
+	}{
+		{
+			name: "auto-hide bottom 96px taskbar",
+			d: mygo.Display{
+				Bounds:   mygo.Rectangle{Width: 1920, Height: 1080},
+				WorkArea: mygo.Rectangle{Width: 1920, Height: 1080},
+			},
+			tb:   qwNtTaskbar{edge: qwNtEdgeBottom, rect: mygo.Rectangle{Y: 984, Width: 1920, Height: 96}},
+			ok:   true,
+			want: mygo.Rectangle{Width: 1920, Height: 984},
+		},
+		{
+			name: "auto-hide bottom taskbar slid past bottom edge",
+			d: mygo.Display{
+				Bounds:   mygo.Rectangle{Width: 1920, Height: 1080},
+				WorkArea: mygo.Rectangle{Width: 1920, Height: 1080},
+			},
+			tb:   qwNtTaskbar{edge: qwNtEdgeBottom, rect: mygo.Rectangle{Y: 1078, Width: 1920, Height: 96}},
+			ok:   true,
+			want: mygo.Rectangle{Width: 1920, Height: 984},
+		},
+		{
+			name: "non-autohide work area already excludes taskbar",
+			d: mygo.Display{
+				Bounds:   mygo.Rectangle{Width: 1920, Height: 1080},
+				WorkArea: mygo.Rectangle{Width: 1920, Height: 984},
+			},
+			tb:   qwNtTaskbar{edge: qwNtEdgeBottom, rect: mygo.Rectangle{Y: 984, Width: 1920, Height: 96}},
+			ok:   true,
+			want: mygo.Rectangle{Width: 1920, Height: 984},
+		},
+		{
+			name: "auto-hide top taskbar",
+			d: mygo.Display{
+				Bounds:   mygo.Rectangle{Width: 1920, Height: 1080},
+				WorkArea: mygo.Rectangle{Width: 1920, Height: 1080},
+			},
+			tb:   qwNtTaskbar{edge: qwNtEdgeTop, rect: mygo.Rectangle{Width: 1920, Height: 72}},
+			ok:   true,
+			want: mygo.Rectangle{Y: 72, Width: 1920, Height: 1008},
+		},
+		{
+			name: "auto-hide right taskbar",
+			d: mygo.Display{
+				Bounds:   mygo.Rectangle{Width: 1920, Height: 1080},
+				WorkArea: mygo.Rectangle{Width: 1920, Height: 1080},
+			},
+			tb:   qwNtTaskbar{edge: qwNtEdgeRight, rect: mygo.Rectangle{X: 1840, Width: 80, Height: 1080}},
+			ok:   true,
+			want: mygo.Rectangle{Width: 1840, Height: 1080},
+		},
+		{
+			name: "auto-hide left taskbar",
+			d: mygo.Display{
+				Bounds:   mygo.Rectangle{Width: 1920, Height: 1080},
+				WorkArea: mygo.Rectangle{Width: 1920, Height: 1080},
+			},
+			tb:   qwNtTaskbar{edge: qwNtEdgeLeft, rect: mygo.Rectangle{Width: 80, Height: 1080}},
+			ok:   true,
+			want: mygo.Rectangle{X: 80, Width: 1840, Height: 1080},
+		},
+		{
+			name: "secondary display without primary taskbar",
+			d: mygo.Display{
+				Bounds:   mygo.Rectangle{X: 1920, Width: 1920, Height: 1080},
+				WorkArea: mygo.Rectangle{X: 1920, Width: 1920, Height: 1080},
+			},
+			ok:   false,
+			want: mygo.Rectangle{X: 1920, Width: 1920, Height: 1080},
+		},
+		{
+			name: "malformed oversized taskbar rect is ignored",
+			d: mygo.Display{
+				Bounds:   mygo.Rectangle{Width: 1920, Height: 1080},
+				WorkArea: mygo.Rectangle{Width: 1920, Height: 1080},
+			},
+			tb:   qwNtTaskbar{edge: qwNtEdgeBottom, rect: mygo.Rectangle{Y: 200, Width: 1920, Height: 880}},
+			ok:   true,
+			want: mygo.Rectangle{Width: 1920, Height: 1080},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			qwNtDisplay = func() mygo.Display { return tc.d }
+			qwNtTaskbarPos = func(mygo.Display) (qwNtTaskbar, bool) { return tc.tb, tc.ok }
+			if got := qwNtWorkArea(); got != tc.want {
+				t.Fatalf("qwNtWorkArea() = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestQwNtBottomWindowPlacementAvoidsAutoHideTaskbar(t *testing.T) {
+	chime, speak, use, bottom := qwNtChime, qwNtSpeak, hdnUseSystem, qwNtAtBottom
+	newWin, wins, onMain, disp, tbPos := qwNtNewWindow, qwNtWindows, qwNtOnMain, qwNtDisplay, qwNtTaskbarPos
+	qwNtChime, qwNtSpeak = func() {}, func(*App, string) {}
+	hdnUseSystem = func() bool { return false }
+	qwNtAtBottom = true
+	var gotOpts mygo.WindowOptions
+	qwNtNewWindow = func(opts mygo.WindowOptions) *mygo.Window {
+		gotOpts = opts
+		return nil
+	}
+	qwNtWindows = func(*App) bool { return true }
+	qwNtOnMain = func(_ *App, fn func()) { fn() }
+	qwNtDisplay = func() mygo.Display {
+		return mygo.Display{
+			Bounds:   mygo.Rectangle{Width: 1920, Height: 1080},
+			WorkArea: mygo.Rectangle{Width: 1920, Height: 1080},
+		}
+	}
+	qwNtTaskbarPos = func(mygo.Display) (qwNtTaskbar, bool) {
+		return qwNtTaskbar{edge: qwNtEdgeBottom, rect: mygo.Rectangle{Y: 984, Width: 1920, Height: 96}}, true
+	}
+	qwNt = qwNtManager{}
+	t.Cleanup(func() {
+		qwNtChime, qwNtSpeak, hdnUseSystem, qwNtAtBottom = chime, speak, use, bottom
+		qwNtNewWindow, qwNtWindows, qwNtOnMain, qwNtDisplay, qwNtTaskbarPos = newWin, wins, onMain, disp, tbPos
+		qwNt = qwNtManager{}
+	})
+
+	a := New()
+	a.qwNtNotify(qwNtNotification{Title: "Done", Message: "Task completed"})
+	if !gotOpts.AlwaysOnTop || !gotOpts.Panel {
+		t.Fatalf("expected AlwaysOnTop & Panel, got %+v", gotOpts)
+	}
+	if bottomY := gotOpts.Y + gotOpts.Height; bottomY > 984-12 {
+		t.Fatalf("notification bottom %d overlaps 96px taskbar at y=984 (opts=%+v)", bottomY, gotOpts)
+	}
+	if gotOpts.Y != 984-gotOpts.Height-12 {
+		t.Fatalf("y = %d, want %d", gotOpts.Y, 984-gotOpts.Height-12)
 	}
 }
 
