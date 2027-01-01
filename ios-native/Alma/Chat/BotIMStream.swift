@@ -439,7 +439,7 @@ struct BotIMRow: View {
                     .padding(.top, 3)
             }
             // Interactive artifact cards (widgetRenderer / `alma send widget`).
-            ForEach(Array(message.imWidgets.enumerated()), id: \.offset) { _, part in
+            ForEach(message.imWidgets) { part in
                 if let html = part.widgetHTML {
                     WidgetView(part: part, html: html)
                         .frame(width: maxBubble.map { $0 + 36 })

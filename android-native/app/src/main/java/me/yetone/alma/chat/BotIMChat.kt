@@ -328,7 +328,9 @@ fun BotIMRowView(row: BotIMRow, group: Boolean, live: Boolean = false) {
                     if (row.chats.isNotEmpty()) HerdrChatRows(row.chats, Modifier.padding(top = 6.dp).widthIn(max = bubbleMax))
                     row.widgets.forEach { part ->
                         part.widgetHTML?.let { html ->
-                            Box(Modifier.fillMaxWidth().padding(top = 6.dp)) { WidgetView(part, html) }
+                            androidx.compose.runtime.key(part.id) {
+                                Box(Modifier.fillMaxWidth().padding(top = 6.dp)) { WidgetView(part, html) }
+                            }
                         }
                     }
                     // The emoji put on it, under the bubble; a tap takes one off.

@@ -90,6 +90,30 @@ class BotIMChatTest {
         assertEquals("", rows[3]!!.text)
     }
 
+    @Test fun widgetCardsInBotDMsAndRooms() {
+        fun widget(i: Int, html: String, state: String = "output-available") = Part(
+            index = i, kind = PartKind.Tool, toolName = "widgetRenderer", toolCallId = "c$i", state = state,
+            input = JsonValue.of("html" to html), output = JsonValue.of("rendered" to true),
+        )
+        val first = widget(0, "<div>first</div>")
+        val second = widget(2, "<div>second</div>")
+        val rows = BotIMChat.rows(
+            listOf(
+                message("only", MessageRole.Assistant, listOf(first), at(7, 0)),
+                message("mixed", MessageRole.Assistant, listOf(first, text(1, "ready"), second), at(7, 1), bot("dev", "Dev")),
+                message("pending", MessageRole.Assistant, listOf(widget(0, "<div>", "input-streaming")), at(7, 2)),
+                message("empty", MessageRole.Assistant, listOf(widget(0, "")), at(7, 3)),
+                message("user", MessageRole.User, listOf(first), at(7, 4)),
+            ),
+            zone,
+        )
+        assertEquals(listOf("only", "mixed", null, null, null), rows.map { it?.message?.id })
+        assertEquals("", rows[0]!!.text)
+        assertEquals(listOf("<div>first</div>"), rows[0]!!.widgets.map { it.widgetHTML })
+        assertEquals("ready", rows[1]!!.text)
+        assertEquals(listOf("c0", "c2"), rows[1]!!.widgets.map { it.id })
+    }
+
     @Test fun reasonsAndToolsNeverReachTheBubble() {
         val m = message(
             "a", MessageRole.Assistant,

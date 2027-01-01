@@ -87,6 +87,29 @@ final class BotIMStreamTests: XCTestCase {
         XCTAssertFalse(toolOnly.imHasContent, "the card-only reply draws no empty bubble")
     }
 
+    func testWidgetCardsInBotDMsAndRooms() {
+        func widget(_ id: String, _ html: String, state: String = "output-available") -> JSONValue {
+            ["type": "tool-widgetRenderer", "toolCallId": .string(id), "state": .string(state),
+             "input": ["html": .string(html)], "output": ["rendered": true]]
+        }
+        let first = widget("a", "<div>first</div>")
+        let second = widget("b", "<div>second</div>")
+        let only = message("only", 0, botId: "dev", parts: [first])
+        let mixed = message("mixed", 10, botId: "dev", parts: [first, .object(text("ready")), second])
+        let pending = message("pending", 20, parts: [widget("c", "<div>", state: "input-streaming")])
+        let empty = message("empty", 30, parts: [widget("d", "")])
+        let user = message("user", 40, role: "user", parts: [first])
+
+        for kind in [BotIMKind.dm, .room] {
+            let rows = BotIMLayout.rows(for: [only, mixed, pending, empty, user], kind: kind)
+            XCTAssertEqual(rows.map(\.messageId), ["only", "mixed"])
+        }
+        XCTAssertFalse(only.imHasContent, "a card alone needs no empty text bubble")
+        XCTAssertEqual(only.imWidgets.compactMap(\.widgetHTML), ["<div>first</div>"])
+        XCTAssertEqual(mixed.imText, "ready")
+        XCTAssertEqual(mixed.imWidgets.map(\.id), ["a", "b"])
+    }
+
     /// Two bots in a room, one after the other, then you: three groups.
     func testGroupsBySenderAndNeverSplitsBetweenBots() {
         let rows = BotIMLayout.rows(for: [
