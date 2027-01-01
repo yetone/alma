@@ -121,7 +121,7 @@ func TestFetchKeepsEmbeddersMagpieDoesNotName(t *testing.T) {
 	for name, embed := range map[string]func(w http.ResponseWriter){
 		"an error":       func(w http.ResponseWriter) { w.WriteHeader(502) },
 		"not JSON":       func(w http.ResponseWriter) { w.Write([]byte("<html>")) },
-		"none":           func(w http.ResponseWriter) { w.Write([]byte(`{"data":[]}`)) },
+		"no list":        func(w http.ResponseWriter) { w.Write([]byte(`{"error":"starting"}`)) },
 		"an older one's": func(w http.ResponseWriter) { w.Write([]byte(`{"data":[{"id":"codex/gpt-6.2-sol"}]}`)) },
 	} {
 		r := newRig(t)
@@ -186,7 +186,8 @@ func TestRefreshAddsMagpieEmbedders(t *testing.T) {
 		if caps := capsOf(t, got, "openai/text-embedding-3-small"); caps.Val("embedding") != true || caps.Val("contextWindow") != 8191.0 {
 			t.Errorf("%s: %s", id, got)
 		}
-		if !strings.HasPrefix(got, `[`+chat) || modelOf(t, got, "openai/gpt-image-3") != nil {
+		// Its GPT model moves to Responses by the same list (gatewaylimits.go).
+		if !strings.HasPrefix(got, `[`+strings.TrimSuffix(chat, "}")+`,"apiFormat":"openai-responses"}`) || modelOf(t, got, "openai/gpt-image-3") != nil {
 			t.Errorf("%s: the other models changed: %s", id, got)
 		}
 	}
@@ -236,5 +237,30 @@ func TestEmbedderOf(t *testing.T) {
 	}
 	if got := EmbedderOf(nil, "m"); got != "m" {
 		t.Errorf("no list: %q", got)
+	}
+}
+
+// A Magpie that answers and names none has none: the ones it served before
+// came back with every fetch and could not be got rid of (GitHub: alma#1735).
+func TestFetchDropsEmbeddersMagpieNoLongerHas(t *testing.T) {
+	known := `[{"id":"openai/text-embedding-3-small","name":"Small","capabilities":{"embedding":true}},` +
+		`{"id":"mine","name":"Mine","isManual":true,"capabilities":{"embedding":true}}]`
+	for name, answer := range map[string]string{
+		"an empty list":      `{"data":[]}`,
+		"only what it draws": `{"data":[{"id":"openai/gpt-image-3","kind":"image"}]}`,
+	} {
+		r := newRig(t)
+		r.up.handle = magpieGateway(func(w http.ResponseWriter) { w.Write([]byte(answer)) })
+		r.insert(t, map[string]any{"id": "magpie", "type": "custom", "baseURL": r.url + "/v1", "availableModels": known})
+		if code, o := r.fetchModels(t, "magpie"); code != 200 {
+			t.Fatalf("%s: %d %s", name, code, jsonx.MarshalString(o))
+		}
+		got := r.stored(t, "magpie")
+		if modelOf(t, got, "openai/text-embedding-3-small") != nil {
+			t.Errorf("%s: the gone model is back: %s", name, got)
+		}
+		if modelOf(t, got, "mine") == nil || modelOf(t, got, "codex/gpt-6.2-sol") == nil {
+			t.Errorf("%s: a model that stays is gone: %s", name, got)
+		}
 	}
 }

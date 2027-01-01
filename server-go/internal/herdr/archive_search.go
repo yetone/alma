@@ -83,13 +83,27 @@ loop:
 // searchArchived reads one chat from its end to the first message found. A
 // chat whose session is gone or can't be read is one without a hit.
 func (r *Runtime) searchArchived(ctx context.Context, chat *jsonx.Object, find *messageFinder) (snippet string, ok, cut bool) {
-	session, _ := chat.Val("session").(string)
-	where, _ := firstTruthy(chat.Val("cwd"), chat.Val("folder"), "").(string)
-	file := r.Transcripts.ForSession(jsonx.ToString(chat.Val("agent")), session, where)
+	var file PaneTranscript
+	if jsonx.Truthy(chat.Val("machine")) {
+		// Its copy is brought up to date first, which may take longer than
+		// a search does.
+		got := make(chan PaneTranscript, 1)
+		go func() {
+			f, _ := r.archivedTranscript(chat)
+			got <- f
+		}()
+		select {
+		case file = <-got:
+		case <-ctx.Done():
+			return "", false, true
+		}
+	} else {
+		file, _ = r.archivedTranscript(chat)
+	}
 	if file.Code != "" || !chatFormat(file.Format) {
 		return "", false, false
 	}
-	t := &herdrtranscript.Transcript{Path: file.Path, Format: file.Format}
+	t := (&herdrtranscript.Transcript{Path: file.Path, Format: file.Format}).Words()
 	if t.Format == herdrtranscript.Agy {
 		// What a line of agy's shows depends on the lines around it.
 		if _, err := t.AgyIndexed(herdrtranscript.AgyIndexEntry(t.Path), nil); err != nil {
@@ -237,7 +251,8 @@ func (s *Service) archiveSearch(w http.ResponseWriter, r *http.Request, body []b
 	}
 	rt := s.Runtime
 	chats := append(append([]*jsonx.Object{}, rt.Archive.List()...), rt.PastChats()...)
-	if ids, given := b.Val("ids").([]any); given {
+	ids, given := b.Val("ids").([]any)
+	if given {
 		want := make(map[any]bool, len(ids))
 		for _, id := range ids {
 			if id, ok := id.(string); ok {
@@ -254,11 +269,19 @@ func (s *Service) archiveSearch(w http.ResponseWriter, r *http.Request, body []b
 	}
 	ctx, done := context.WithTimeout(r.Context(), archiveSearchTime)
 	defer done()
+	var farHits []any
+	var farCut bool
+	var far sync.WaitGroup
+	if r.Header.Get(farAsker) == "" {
+		far.Go(func() { farHits, farCut = rt.farArchiveSearch(r.Context(), query, ids, given) })
+	}
 	hits, cut := rt.SearchArchive(ctx, chats, query)
-	out := make([]any, 0, len(hits))
+	far.Wait()
+	out := make([]any, 0, len(hits)+len(farHits))
 	for _, h := range hits {
 		out = append(out, obj("id", h.ID, "snippet", h.Snippet))
 	}
+	out, cut = append(out, farHits...), cut || farCut
 	httpx.JSON(w, r, http.StatusOK, obj("hits", out, "cut", cut))
 	return nil
 }

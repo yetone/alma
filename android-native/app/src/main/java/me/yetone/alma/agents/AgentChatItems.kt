@@ -15,7 +15,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -37,20 +36,36 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.text.style.TextAlign
 import me.yetone.alma.design.*
 import me.yetone.alma.app.LocalApp
+import me.yetone.alma.chat.LiveThinking
+import me.yetone.alma.chat.LocalSideChatDoor
 import me.yetone.alma.chat.MacVoice
 import me.yetone.alma.chat.MessageContextMenu
 import me.yetone.alma.chat.MessageMenu
 import me.yetone.alma.chat.MessagePreview
+import me.yetone.alma.chat.MessageRole
+import me.yetone.alma.chat.ReplyAside
+import me.yetone.alma.chat.ReplyEnd
+import me.yetone.alma.chat.ReplyFile
+import me.yetone.alma.chat.ReplyFiles
+import me.yetone.alma.chat.ReplyFold
+import me.yetone.alma.chat.ReplyPaths
+import me.yetone.alma.chat.ReplyRow
+import me.yetone.alma.chat.ReplyRowLabel
+import me.yetone.alma.chat.ReplySymbol
+import me.yetone.alma.chat.ReplyWord
 import me.yetone.alma.chat.SelectTextSheet
 import me.yetone.alma.chat.SpeechText
 import kotlinx.coroutines.launch
@@ -61,8 +76,10 @@ import me.yetone.alma.markdown.CodeBlockView
 import me.yetone.alma.markdown.LinkedText
 import me.yetone.alma.markdown.LocalMarkdownSelectable
 import me.yetone.alma.markdown.MarkdownText
+import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.L10n
 import me.yetone.alma.support.RemoteImage
 
 @Composable
@@ -223,7 +240,7 @@ fun AgentChatGroupView(group: AgentChatGroup, held: Boolean = false, liveThought
         return
     }
     // What its calls sent with `alma send` shows under the group, folded or not.
-    val sent = remember(group.items) { group.items.flatMap { HerdrSent.sends(it.tool) }.distinctBy { it.path } }
+    val sent = remember(group.items) { HerdrSent.once(group.items.flatMap { HerdrSent.sends(it.tool) }) }
     if (sent.isEmpty()) {
         AgentStepsGroup(group.items, group.prevTime, group.span, held, liveThought)
         return
@@ -318,6 +335,7 @@ private fun AgentStepsGroup(
                             InlineStepThinkingView(
                                 text = it.text ?: "",
                                 label = StepsSummary.thoughtLabel(it, itemPrevTime, isLiveThought),
+                                live = isLiveThought,
                                 open = thinkOpen,
                                 onToggle = { thoughts = thoughts + (it.id to !thinkOpen) },
                             )
@@ -346,6 +364,7 @@ private fun AgentStepsGroup(
                             InlineStepThinkingView(
                                 text = it.text ?: "",
                                 label = StepsSummary.thoughtLabel(it, itemPrevTime, true),
+                                live = true,
                                 open = thinkOpen,
                                 onToggle = { thoughts = thoughts + (it.id to !thinkOpen) },
                             )
@@ -358,7 +377,7 @@ private fun AgentStepsGroup(
         }
         if (shown == StepsShown.Line && !live && images.isNotEmpty()) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                images.forEach { key(it.url) { RemoteImage(HerdrMedia.url(it.url), 200.dp) } }
+                images.forEach { key(it.url) { HerdrPicture(it.url, 200.dp) } }
             }
         }
     }
@@ -368,6 +387,7 @@ private fun AgentStepsGroup(
 private fun InlineStepThinkingView(
     text: String,
     label: String,
+    live: Boolean,
     open: Boolean,
     onToggle: () -> Unit,
 ) {
@@ -387,7 +407,7 @@ private fun InlineStepThinkingView(
             }
             AnimatedVisibility(open, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
                 SelectionContainer {
-                    T(trimmed, IosFont.footnote.italic, Theme.Text.secondary)
+                    LiveThinking(trimmed, live, IosFont.footnote.italic, Theme.Text.secondary)
                 }
             }
         }
@@ -513,18 +533,31 @@ val HerdrChatItem.isStep: Boolean
 val HerdrChatItem.isStepOrThinking: Boolean
     get() = isStep || kind == HerdrChatItem.Kind.Thinking
 
-/** The row's images in the order it shows them, for paging in the lightbox. */
-val HerdrChatItem.imageURLs: List<String>
-    get() {
-        val paths: List<String> = when (kind) {
-            HerdrChatItem.Kind.User -> images.map { it.url } + HerdrMedia.imagePaths(text ?: "")
-            HerdrChatItem.Kind.Assistant -> HerdrMedia.imagePaths(text ?: "")
-            HerdrChatItem.Kind.Tool, HerdrChatItem.Kind.Notice -> tool?.resultImages?.map { it.url } ?: emptyList()
-            HerdrChatItem.Kind.Thinking,
-            HerdrChatItem.Kind.Recap, HerdrChatItem.Kind.Teammate -> emptyList()
-        }
-        return paths.map { HerdrMedia.url(it) }
+/** The row's images in the order it shows them, for paging in the lightbox;
+ *  [machine] as the rows have it ([LocalHerdrMachine]). */
+fun HerdrChatItem.imageURLs(machine: String?): List<String> {
+    val paths: List<String> = when (kind) {
+        HerdrChatItem.Kind.User -> images.map { it.url } + HerdrMedia.imagePaths(text ?: "")
+        HerdrChatItem.Kind.Assistant -> namedPictures(text ?: "")
+        HerdrChatItem.Kind.Tool, HerdrChatItem.Kind.Notice -> tool?.resultImages?.map { it.url } ?: emptyList()
+        HerdrChatItem.Kind.Thinking,
+        HerdrChatItem.Kind.Recap, HerdrChatItem.Kind.Teammate -> emptyList()
     }
+    return paths.map { HerdrMedia.url(it, machine) }
+}
+
+/** The pictures a reply's words name, in the order they stand under them. */
+private fun namedPictures(text: String, read: ReplyPaths = ReplyPaths.read(text, null)): List<String> {
+    val plain = HerdrMedia.imagePaths(text)
+    return plain + read.pictures.filter { it !in plain }
+}
+
+/** A picture an agent chat names, read from the computer the chat runs on. */
+@Composable
+private fun HerdrPicture(ref: String, maxHeight: Dp = 260.dp) {
+    val machine = LocalHerdrMachine.current
+    RemoteImage(HerdrMedia.url(ref, machine), maxHeight, HerdrMedia.fallback(ref, machine))
+}
 
 /** [id]: the chat item it shows; none (a subagent's report) has nothing to quote. */
 @Composable
@@ -544,10 +577,29 @@ private fun AssistantText(text: String, id: String = "") {
     // Branch, Copy, Select Text, Share), so the markdown hosts no selection
     // of its own; Select Text picks any part.
     // chat/LiveTranslate.kt: an agent's reply may show its translation.
-    CompositionLocalProvider(LocalMarkdownSelectable provides false, me.yetone.alma.chat.LocalLiveTranslatable provides true) {
-        Column(Modifier.fillMaxWidth().contextMenuAnchor(anchor).longPressMenu { menu = true }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            MarkdownText(text)
-            HerdrMedia.imagePaths(text).forEach { key(it) { RemoteImage(HerdrMedia.url(it)) } }
+    // The words say a file's name, not its path (chat/ReplyPaths.kt); what is
+    // copied, quoted and read aloud is what the agent wrote.
+    val folder = LocalHerdrFolder.current
+    val read = remember(text, folder) { ReplyPaths.read(text, folder) }
+    val pictures = remember(text, read) { namedPictures(text, read) }
+    // The files the words name and nothing gave yet. On a machine the
+    // computer only reaches, a file is fetched when it is opened.
+    val sentPaths = LocalHerdrSentPaths.current
+    val here = LocalHerdrMachine.current == null
+    val files = remember(read, sentPaths, here) {
+        if (!here) emptyList()
+        else read.files.filter { it !in sentPaths }.map { ReplyFile(HerdrSent.name(it), AlmaApi.fileRoute(it), it, guessed = true) }
+    }
+    CompositionLocalProvider(
+        LocalMarkdownSelectable provides false, me.yetone.alma.chat.LocalLiveTranslatable provides true,
+        me.yetone.alma.markdown.LocalLongTextSource provides text.takeIf { read.text != text },
+    ) {
+        Column(Modifier.fillMaxWidth().contextMenuAnchor(anchor).longPressMenu { menu = true }) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MarkdownText(read.text)
+                pictures.forEach { key(it) { HerdrPicture(it) } }
+            }
+            if (files.isNotEmpty()) ReplyFiles(files, above = 8.dp)
         }
     }
     if (anchor.nearing || menu) {
@@ -613,6 +665,7 @@ private fun AssistantText(text: String, id: String = "") {
                 }
             }
         },
+        onAskSide = if (id.isEmpty()) null else LocalSideChatDoor.current?.asks(id, paneID ?: "", MessageRole.Assistant),
     ) { selecting = false }
 }
 
@@ -624,8 +677,8 @@ private fun UserBubble(item: HerdrChatItem) {
         Spacer(Modifier.width(48.dp))
         Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val unwrapped = remember(item.text) { AgentQueued.display(item.text ?: "") }
-            item.images.forEach { key(it.url) { RemoteImage(HerdrMedia.url(it.url), 220.dp) } }
-            HerdrMedia.imagePaths(unwrapped).forEach { key(it) { RemoteImage(HerdrMedia.url(it), 220.dp) } }
+            item.images.forEach { key(it.url) { HerdrPicture(it.url, 220.dp) } }
+            HerdrMedia.imagePaths(unwrapped).forEach { key(it) { HerdrPicture(it, 220.dp) } }
             // What Alma added under a card's task folds under the bubble.
             val (text, boardContext) = remember(unwrapped) { BoardContext.split(unwrapped) }
             if (text.isNotEmpty()) {
@@ -725,6 +778,7 @@ private fun UserBubble(item: HerdrChatItem) {
                             }
                         }
                     },
+                    onAskSide = if (item.id.startsWith("sending-")) null else LocalSideChatDoor.current?.asks(item.id, paneID ?: "", MessageRole.User),
                 ) { selecting = false }
             }
             if (boardContext != null) BoardContextFold(boardContext)
@@ -817,14 +871,11 @@ private fun ThinkingView(text: String) {
         if (open) {
             val bar = Theme.Surface.separator
             SelectionContainer {
-                T(
-                    text,
-                    IosFont.footnote.italic,
-                    Theme.Text.secondary,
+                Box(
                     Modifier.drawBehind { drawRect(bar, Offset.Zero, androidx.compose.ui.geometry.Size(2.dp.toPx(), size.height)) }
                         .padding(start = 10.dp)
                         .onShortTap { open = false },
-                )
+                ) { LiveThinking(text, live = false, IosFont.footnote.italic, Theme.Text.secondary) }
             }
         }
     }
@@ -851,22 +902,33 @@ private fun Modifier.onShortTap(action: () -> Unit): Modifier = pointerInput(Uni
 @Composable
 private fun NoticeView(item: HerdrChatItem, run: Int) {
     val text = (item.text ?: "").trim()
+    // Codex wrote pages for itself when it compacted the context
+    // (X: elespitter): shown when asked for, as in Alma's own chats.
+    item.summary?.trim()?.takeIf { it.isNotEmpty() }?.let { me.yetone.alma.chat.CompactionMark(it); return }
     val command = SlashCommand.parse(text)
     if (command != null) {
         if (run > 1) CommandRerunLine(command, run, item.time) else CommandCard(command, item.time)
         return
     }
     BackgroundEvent.parse(text)?.let { BackgroundEventCard(it, item.time, item.tool); return }
-    // A capsule only suits one line: a wrapped notice in one turns into a
-    // lozenge with a huge radius.
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    NoticeText(text)
+}
+
+/** A notice in its own words: a line in the middle of the chat, or, when it
+ *  is longer, an aside. */
+@Composable
+private fun NoticeText(text: String) {
+    if (text.length <= 60 && '\n' !in text) {
+        T(text, IosFont.caption, Theme.Text.secondary, Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), align = TextAlign.Center)
+        return
+    }
+    var open by rememberSaveable { mutableStateOf(false) }
+    val long = text.length > 240 || text.count { it == '\n' } >= 4
+    ReplyAside {
         T(
-            text,
-            IosFont.caption,
-            Theme.Text.secondary,
-            Modifier.background(Theme.Surface.code, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
-            maxLines = 4,
-            overflow = TextOverflow.Ellipsis,
+            text, IosFont.footnote, Theme.Text.secondary,
+            Modifier.fillMaxWidth().animateContentSize(Motion.settleSize).clickable(remember { MutableInteractionSource() }, null, long) { open = !open },
+            maxLines = if (open) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -874,7 +936,6 @@ private fun NoticeView(item: HerdrChatItem, run: Int) {
 /** A slash command the user ran: `/loop every 10m check Slack`. */
 class SlashCommand private constructor(val text: String, val name: String, val args: String) {
     val symbol: String get() = if (name == "/loop") "infinity" else "command"
-    val kind: String? get() = if (name == "/loop") "Recurring" else null
 
     /** What a loop does each time, to run once now: its prompt without the
      *  interval (`/loop 5m /babysit` → `/babysit`). Never `/loop …` again,
@@ -919,75 +980,53 @@ private val shortTime = java.time.format.DateTimeFormatter.ofLocalizedTime(java.
 
 private fun java.time.Instant.shortTime(): String = shortTime.format(atZone(java.time.ZoneId.systemDefault()))
 
-/** The first run of a command: its name and time over the first two lines
- *  of what it asked; tap for the rest. */
+/** The first run of a command: its name, what it asked and when; tap for
+ *  all of it. */
 @Composable
-private fun CommandCard(command: SlashCommand, time: java.time.Instant?, initiallyOpen: Boolean = false) {
+internal fun CommandCard(command: SlashCommand, time: java.time.Instant?, initiallyOpen: Boolean = false) {
     var open by remember { mutableStateOf(initiallyOpen) }
     var menu by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
-    val shape = RoundedCornerShape(16.dp)
-    val hasArgs = command.args.isNotEmpty()
+    val folds = command.args.isNotEmpty()
     val sendPrompt = LocalHerdrSendPrompt.current
     var sent by remember { mutableStateOf(false) }
-    val angle by animateFloatAsState(if (open) 180f else 0f, Motion.snappy(), label = "command-chevron")
     val card: @Composable (Modifier) -> Unit = { m ->
-        Column(
-            m.fillMaxWidth()
-                // Light: no shadow, the --line hairline (Magpie).
-                .softShadow(shape, if (me.yetone.alma.design.LocalDark.current) 0.18f else 0f, 8.dp, 4.dp)
-                .background(Theme.Surface.card, shape)
-                .border(0.5.dp, if (me.yetone.alma.design.LocalDark.current) Color.White.copy(alpha = 0.07f) else Theme.Palette.border, shape)
-                .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 13.dp)
-                .animateContentSize(Motion.settleSize),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // A bare glyph in the card's own grey: a coloured tile here
-                // read as a badge that belonged to something else.
-                Sym(command.symbol, sysFont(13, androidx.compose.ui.text.font.FontWeight.Medium), Theme.Text.secondary)
-                T(command.name, IosFont.subheadline.monospaced.semibold, Theme.Text.primary, maxLines = 1)
-                command.kind?.let { T(it, IosFont.caption, Theme.Text.secondary, maxLines = 1) }
-                Spacer(Modifier.weight(1f).widthIn(min = 4.dp))
-                time?.let { T(it.shortTime(), IosFont.caption, Theme.Text.secondary, maxLines = 1) }
-                if (hasArgs) Sym("chevron.down", IosFont.caption2.semibold, Theme.Text.secondary, Modifier.rotate(angle))
-            }
-            if (hasArgs) {
-                T(
-                    command.args,
-                    IosFont.subheadline,
-                    Theme.Text.secondary,
-                    Modifier.fillMaxWidth(),
-                    maxLines = if (open) Int.MAX_VALUE else 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            // An open /loop card runs the loop's task once, now.
-            val task = command.runNow
-            if (open && task != null && sendPrompt != null) {
-                Row(
-                    Modifier.padding(top = 2.dp).clip(CircleShape).background(Theme.Text.primary.copy(alpha = 0.08f))
-                        .pressable(!sent) { sendPrompt(task); sent = true }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    val fg = if (sent) Theme.Text.secondary else Theme.Text.primary
-                    Sym(if (sent) "checkmark" else "play.fill", IosFont.caption2.semibold, fg)
-                    T(if (sent) "Sent" else "Run now", IosFont.footnote.semibold, fg, maxLines = 1)
+        ReplyFold(open && folds, if (folds) ({ open = !open }) else null, m, label = {
+            ReplyRowLabel(
+                command.name, Modifier.semantics(mergeDescendants = true) {},
+                place = if (open) "" else command.args,
+                end = if (folds) ReplyEnd.Fold(open) else ReplyEnd.None,
+                code = true,
+                quiet = true,
+                standing = time?.let { { ReplyWord(it.shortTime()) } },
+            ) { ReplySymbol(command.symbol) }
+        }) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                T(command.args, IosFont.subheadline, Theme.Text.secondary, Modifier.fillMaxWidth())
+                // The loop's task, to run once now.
+                val task = command.runNow
+                if (task != null && sendPrompt != null) {
+                    Row(
+                        Modifier.clip(CircleShape).background(Theme.Text.primary.copy(alpha = 0.08f))
+                            .pressable(!sent) { sendPrompt(task); sent = true }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        val fg = if (sent) Theme.Text.secondary else Theme.Text.primary
+                        Sym(if (sent) "checkmark" else "play.fill", IosFont.caption2.semibold, fg)
+                        T(if (sent) "Sent" else "Run now", IosFont.footnote.semibold, fg, maxLines = 1)
+                    }
                 }
             }
         }
     }
     val anchor = rememberContextMenuAnchor()
-    card(
-        Modifier.contextMenuAnchor(anchor).longPressMenu { menu = true }
-            .clickable(remember { MutableInteractionSource() }, null, enabled = hasArgs) { open = !open },
-    )
+    card(Modifier.contextMenuAnchor(anchor).longPressMenu { menu = true })
     IosContextMenu(
         menu, { menu = false },
         listOf(MenuItem("Copy", "doc.on.doc") { copyToClipboard(context, command.text) }),
-        anchor, previewBackground = Color.Transparent, previewShape = shape,
+        anchor, previewBackground = Color.Transparent, previewShape = ReplyRow.shape,
     ) { card(Modifier.fillMaxSize()) }
 }
 
@@ -1022,6 +1061,25 @@ internal class BackgroundEvent(
     /** The job is still going and the agent is waiting on it:
      *  `Agent "x" is waiting on its own background work`. */
     val waiting: Boolean get() = outcome == Outcome.Ended && detail != null && waitingWord.containsMatchIn(detail)
+
+    /** How it went, in words: read out, and written where the icon alone
+     *  doesn't say it. */
+    val said: String get() = when (outcome) {
+        Outcome.Done -> L10n.tr("Completed")
+        Outcome.Failed -> L10n.tr(exitCode?.let { "Failed · exit $it" } ?: "Failed")
+        Outcome.Stopped -> L10n.tr("Stopped")
+        Outcome.Ended -> detail ?: L10n.tr("Ended")
+    }
+
+    /** The word the icon can't say, and which agent [job] was on which model. */
+    fun place(job: HerdrToolCall?): String = listOfNotNull(
+        said.takeIf { outcome == Outcome.Stopped || outcome == Outcome.Ended },
+        job?.string("agent")?.trim(),
+        job?.string("model")?.trim()?.substringAfterLast('/'),
+    ).filter { it.isNotEmpty() }.joinToString(" · ")
+
+    /** One line may cut the name short (a Chinese character is two letters wide). */
+    val longTitle: Boolean get() = '\n' in title || title.length + title.count { it.code > 0x2E7F } > 24
 
     companion object {
         private val waitingWord = Regex("\\bwaiting\\b", RegexOption.IGNORE_CASE)
@@ -1080,30 +1138,31 @@ internal class BackgroundEvent(
     }
 }
 
-/** A background job's end, as a card of its own: what it was, and how it
- *  went in a word and a colour, rather than the harness's sentence. */
+/** A background job's end, as a row of its own: what it was, whether it went
+ *  well and how long it took, rather than the harness's sentence. */
 @Composable
-private fun BackgroundEventCard(event: BackgroundEvent, time: java.time.Instant?, job: HerdrToolCall?) {
+internal fun BackgroundEventCard(event: BackgroundEvent, time: java.time.Instant?, job: HerdrToolCall?) {
     var open by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
-    val shape = RoundedCornerShape(16.dp)
     val isAgentDetail = job != null && job.string("command") == null && (job.string("prompt") != null || event.source == BackgroundEvent.Source.Agent)
     val hasDetail = job != null && if (isAgentDetail) {
         !job.string("prompt").isNullOrBlank() || !job.result.isNullOrBlank() || job.resultImages.isNotEmpty()
     } else {
         job.string("command") != null || !job.result.isNullOrBlank() || job.resultImages.isNotEmpty()
     }
-    // Something to open to: the job's command and output, or a name two
-    // lines may cut short.
-    val long = hasDetail || event.title.length > 70 || '\n' in event.title
-    val (label, statusSymbol, tint) = when (event.outcome) {
-        BackgroundEvent.Outcome.Done -> Triple("Completed", "checkmark.circle.fill", Theme.Status.done)
-        BackgroundEvent.Outcome.Failed -> Triple(event.exitCode?.let { "Failed · exit $it" } ?: "Failed", "xmark.circle.fill", Theme.Text.destructive)
-        BackgroundEvent.Outcome.Stopped -> Triple("Stopped", "stop.circle.fill", Theme.Text.secondary)
-        BackgroundEvent.Outcome.Ended -> Triple(event.detail ?: "Ended", "checkmark.circle", Theme.Text.secondary)
+    // Something to open to: the job's command and output, or a name one
+    // line may cut short.
+    val long = hasDetail || event.longTitle
+    val said = event.said
+    val (sign, tint) = when (event.outcome) {
+        BackgroundEvent.Outcome.Done -> "checkmark" to Theme.Status.done
+        BackgroundEvent.Outcome.Failed -> "xmark" to Theme.Status.failed
+        BackgroundEvent.Outcome.Stopped -> "stop.circle" to Theme.Text.secondary
+        BackgroundEvent.Outcome.Ended -> (if (event.waiting) "hourglass" else "circle.dotted") to Theme.Text.secondary
     }
-    // From the call that started the job to its notice: "4m 32s".
+    // How long it took, from the call that started the job to its notice
+    // ("4m 32s"), else when it ended.
     val ran = job?.startedAt?.let { start ->
         if (time == null || !time.isAfter(start)) null else {
             // Two units at most, the last one rounded, as Duration's
@@ -1117,81 +1176,33 @@ private fun BackgroundEventCard(event: BackgroundEvent, time: java.time.Instant?
             }
         }
     }
-    val angle by animateFloatAsState(if (open) 180f else 0f, Motion.snappy(), label = "event-chevron")
+    val whenSaid = ran ?: time?.shortTime()
     val card: @Composable (Modifier) -> Unit = { m ->
-        Column(
-            m.fillMaxWidth()
-                // Light: no shadow, the --line hairline (Magpie).
-                .softShadow(shape, if (me.yetone.alma.design.LocalDark.current) 0.14f else 0f, 6.dp, 3.dp)
-                .background(Theme.Surface.card, shape)
-                .border(0.5.dp, if (me.yetone.alma.design.LocalDark.current) Color.White.copy(alpha = 0.07f) else Theme.Palette.border, shape)
-                .padding(start = 12.dp, end = 14.dp, top = 11.dp, bottom = 11.dp)
-                .animateContentSize(Motion.settleSize),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, null, enabled = long) { open = !open },
-                verticalAlignment = if (open) Alignment.Top else Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                // The job's kind in a quiet tile; how it went rides on its
-                // corner, as a badge does on an app icon.
-                Box(Modifier.size(34.dp)) {
-                    Box(
-                        Modifier.fillMaxSize().background(Theme.Palette.background.copy(alpha = 0.55f), RoundedCornerShape(10.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) { Sym(event.symbol, sysFont(14, androidx.compose.ui.text.font.FontWeight.Medium), Theme.Text.secondary) }
-                    Box(
-                        Modifier.align(Alignment.BottomEnd).offset(6.dp, 6.dp)
-                            .background(Theme.Surface.card, CircleShape).padding(2.dp),
+        ReplyFold(open && hasDetail, if (long) ({ open = !open }) else null, m, label = {
+            ReplyRowLabel(
+                event.title,
+                Modifier.clearAndSetSemantics {
+                    contentDescription = event.title
+                    stateDescription = listOfNotNull(said, L10n.tr(event.sourceName), whenSaid).joinToString(", ")
+                },
+                place = event.place(if (isAgentDetail) job else null),
+                fault = if (event.outcome == BackgroundEvent.Outcome.Failed) said else "",
+                end = if (long) ReplyEnd.Fold(open) else ReplyEnd.None,
+                quiet = true,
+                standing = {
+                    Sym(sign, IosFont.caption2.bold, tint)
+                    whenSaid?.let { ReplyWord(it) }
+                },
+            ) { ReplySymbol(event.symbol) }
+        }) {
+            if (job != null) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (isAgentDetail) AgentJobDetail(job) else ToolDetail(job)
+                if (job.resultImages.isNotEmpty()) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        // SF's palette rendering: the mark white on the tinted disc.
-                        Box(Modifier.size(15.dp), contentAlignment = Alignment.Center) {
-                            if (statusSymbol.endsWith(".fill")) Box(Modifier.size(9.dp).background(Color.White, CircleShape))
-                            Sym(statusSymbol, 13.dp, tint)
-                        }
-                    }
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    T(
-                        event.title, IosFont.subheadline.medium, Theme.Text.primary, Modifier.fillMaxWidth(),
-                        maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis, align = TextAlign.Start,
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        T(label, IosFont.caption, if (event.outcome == BackgroundEvent.Outcome.Failed) tint else Theme.Text.secondary, maxLines = 1)
-                        T("·", IosFont.caption, Theme.Text.secondary, maxLines = 1)
-                        T(event.sourceName, IosFont.caption, Theme.Text.secondary, maxLines = 1)
-                        // An icon says which a bare "4:32" is: how long the
-                        // job ran (timer) or when it ended (clock).
-                        val meta = ran?.let { "timer" to it } ?: time?.let { "clock" to it.shortTime() }
-                        meta?.let { (icon, text) ->
-                            T("·", IosFont.caption, Theme.Text.secondary, maxLines = 1)
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Sym(icon, IosFont.caption2, Theme.Text.secondary)
-                                T(text, IosFont.caption, Theme.Text.secondary, maxLines = 1)
-                            }
-                        }
-                    }
-                }
-                if (long) Sym(
-                    "chevron.down", IosFont.caption2.semibold, Theme.Text.secondary,
-                    Modifier.padding(top = if (open) 4.dp else 0.dp).rotate(angle),
-                )
-            }
-            if (open && job != null && hasDetail) {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (isAgentDetail) {
-                        AgentJobDetail(job)
-                    } else {
-                        ToolDetail(job)
-                    }
-                    if (job.resultImages.isNotEmpty()) {
-                        Row(
-                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            job.resultImages.forEach { key(it.url) { RemoteImage(HerdrMedia.url(it.url), 200.dp) } }
-                        }
+                        job.resultImages.forEach { key(it.url) { HerdrPicture(it.url, 200.dp) } }
                     }
                 }
             }
@@ -1206,24 +1217,15 @@ private fun BackgroundEventCard(event: BackgroundEvent, time: java.time.Instant?
             job?.string("command")?.let { c -> MenuItem("Copy Command", "terminal") { copyToClipboard(context, c) } },
             job?.result?.takeIf { it.isNotEmpty() }?.let { r -> MenuItem("Copy Output", "text.alignleft") { copyToClipboard(context, r) } },
         ),
-        anchor, previewBackground = Color.Transparent, previewShape = shape,
+        anchor, previewBackground = Color.Transparent, previewShape = ReplyRow.shape,
     ) { card(Modifier.fillMaxSize()) }
 }
 
-/** A subagent's card, opened: what it was asked, then its report as the
+/** A subagent's row, opened: what it was asked, then its report as the
  *  message it is — rendered Markdown, not JSON and a monospaced dump. */
 @Composable
 private fun AgentJobDetail(job: HerdrToolCall) {
-    val metaLine = remember(job.input) {
-        buildList {
-            job.string("agent")?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
-            job.string("model")?.trim()?.takeIf { it.isNotEmpty() }?.let { m -> add(m.substringAfterLast('/')) }
-        }.joinToString(" · ").takeIf { it.isNotEmpty() }
-    }
-    Column(Modifier.fillMaxWidth().padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        metaLine?.let { meta ->
-            T(meta, IosFont.caption.monospaced, Theme.Text.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         job.string("prompt")?.takeIf { it.isNotEmpty() }?.let { prompt ->
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 T("Task", IosFont.caption.semibold, Theme.Text.secondary)
@@ -1283,18 +1285,11 @@ private fun CommandRerunLine(command: SlashCommand, run: Int, time: java.time.In
  *  someone back after days may not remember), where things stand and what's next. */
 @Composable
 private fun RecapView(text: String, ask: String?) {
-    Column(
-        Modifier.fillMaxWidth()
-            .background(Theme.Surface.code, RoundedCornerShape(14.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Sym("clock.arrow.circlepath", IosFont.caption.medium, Theme.Text.secondary)
-            T("Recap", IosFont.caption.medium, Theme.Text.secondary)
+    ReplyAside(L10n.tr("Recap"), "clock.arrow.circlepath") {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (ask != null) T("Original request: $ask", IosFont.subheadline, Theme.Text.secondary)
+            MarkdownText(text.trim())
         }
-        if (ask != null) T("Original request: $ask", IosFont.subheadline, Theme.Text.secondary, Modifier.padding(bottom = 2.dp))
-        MarkdownText(text.trim())
     }
 }
 
@@ -1305,25 +1300,12 @@ private fun TeammateView(item: HerdrChatItem) {
     var open by remember { mutableStateOf(false) }
     val text = (item.text ?: "").trim()
     val preview = item.summary?.trim()?.takeIf { it.isNotEmpty() } ?: text.lineSequence().firstOrNull().orEmpty()
-    Column(
-        Modifier.fillMaxWidth().background(Theme.Surface.code, RoundedCornerShape(12.dp)).animateContentSize(Motion.settleSize),
-    ) {
-        Row(
-            Modifier.fillMaxWidth()
-                .clickable(remember { MutableInteractionSource() }, null) { open = !open }
-                .padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Sym("bubble.left", IosFont.caption, Theme.Text.secondary)
-            T("Message from @${item.from ?: "?"}", IosFont.footnote.semibold, Theme.Text.primary, maxLines = 1)
-            T(if (open) "" else preview, IosFont.footnote, Theme.Text.secondary, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Chevron(open, Theme.Text.secondary)
-        }
-        if (open) {
-            Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) { MarkdownText(text) }
-        }
-    }
+    ReplyFold(open, { open = !open }, label = {
+        ReplyRowLabel(
+            L10n.tr("Message from @${item.from ?: "?"}"), Modifier.semantics(mergeDescendants = true) {},
+            place = if (open) "" else preview, end = ReplyEnd.Fold(open), quiet = true,
+        ) { ReplySymbol("bubble.left") }
+    }) { MarkdownText(text) }
 }
 
 /** A tool call and its result, folded to one line until tapped. */
@@ -1373,7 +1355,7 @@ fun AgentToolCard(tool: HerdrToolCall) {
                 Modifier.padding(start = indent, top = 4.dp, bottom = 4.dp).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                tool.resultImages.forEach { key(it.url) { RemoteImage(HerdrMedia.url(it.url), 200.dp) } }
+                tool.resultImages.forEach { key(it.url) { HerdrPicture(it.url, 200.dp) } }
             }
         }
     }

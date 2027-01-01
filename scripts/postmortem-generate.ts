@@ -104,18 +104,33 @@ function getFixCommitsBetween(baseRef: string, headRef: string): CommitInfo[] {
     }
 }
 
+/**
+ * The reports on origin/main as it is now, not as it was at checkout. Writing
+ * one takes minutes, and people push theirs meanwhile, so a number that was
+ * free in the checkout may be gone by the end (postmortem/863).
+ */
+function postmortemsOnMain(): string[] {
+    try {
+        execSync('git fetch --quiet origin main', { stdio: 'pipe' });
+        return execSync('git ls-tree --name-only origin/main:postmortem', { encoding: 'utf-8' }).split('\n');
+    } catch (error) {
+        console.warn('⚠️ Could not read the numbers on origin/main:', error instanceof Error ? error.message : error);
+        return [];
+    }
+}
+
 function getNextPostmortemId(): number {
     if (!fs.existsSync(POSTMORTEM_DIR)) {
         fs.mkdirSync(POSTMORTEM_DIR, { recursive: true });
         return 1;
     }
 
-    const files = fs.readdirSync(POSTMORTEM_DIR).filter(f => f.match(/^\d{3}-.*\.md$/));
+    const files = [...fs.readdirSync(POSTMORTEM_DIR), ...postmortemsOnMain()].filter(f => f.match(/^\d{3,}-.*\.md$/));
     if (files.length === 0) return 1;
 
     const maxId = Math.max(
         ...files.map(f => {
-            const match = f.match(/^(\d{3})/);
+            const match = f.match(/^(\d{3,})-/);
             return match ? parseInt(match[1], 10) : 0;
         })
     );
@@ -474,8 +489,16 @@ async function main() {
 
         console.log(`\n📝 Generating postmortem for: ${category.title}`);
 
-        const postmortem = await generatePostmortem(category, nextId, samplePostmortem);
+        let postmortem = await generatePostmortem(category, nextId, samplePostmortem);
         if (!postmortem) continue;
+
+        // The number may have gone to someone else's report while this one was written.
+        const freeId = Math.max(nextId, getNextPostmortemId());
+        if (freeId !== nextId) {
+            const pad = (id: number) => String(id).padStart(3, '0');
+            postmortem = postmortem.replaceAll(`PM-${pad(nextId)}`, `PM-${pad(freeId)}`);
+            nextId = freeId;
+        }
 
         // Generate filename using English slug
         const slug = category.titleEnglish

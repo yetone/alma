@@ -21,7 +21,8 @@ func (a *App) hdsDeleteDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hd
 	s := &a.hds
 	name := herdr.TabDisplayName(pd.tab)
 	desc := i18n.T("herdr.delete.description", "The agent quits and the chat leaves Alma, its archive and past sessions included.")
-	record := herdr.HasSessionRecord(pd.pane)
+	// On another computer its record is deleted by the Alma there.
+	record := herdr.HasSessionRecord(pd.pane) && !a.hdsNoAlma(sel, pd.pane)
 	cancel := func() { s.pending = nil }
 	g3AlertDialog(c, p, "hds-delete", &s.deletePres, open, cancel, i18n.T("herdr.delete.title", "Delete {{name}}?", "name", name), desc, func() {
 		if record {
@@ -44,37 +45,71 @@ func (a *App) hdsDeleteDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hd
 
 // hdsDeletePane deletes the chat; deleting the one on screen goes back to /agents.
 func (a *App) hdsDeletePane(sel hdsSel, paneID string, record bool) {
-	st := sel.Store
-	if st == nil || paneID == "" {
+	if sel.Store == nil || paneID == "" {
 		return
 	}
+	one := hdsPicked{sel: sel}
+	one.pane.ID = paneID
+	a.hdsDeletePanes([]hdsPicked{one}, record)
+}
+
+// hdsDeletePanes deletes ones, one after another. Each is dimmed at once and
+// goes as its own answer comes; what couldn't be deleted is told once.
+func (a *App) hdsDeletePanes(ones []hdsPicked, record bool) {
 	if a.hds.deleting == nil {
 		a.hds.deleting = map[string]bool{}
 	}
-	if a.hds.deleting[paneID] {
+	todo := make([]hdsPicked, 0, len(ones))
+	snaps := map[*herdr.Store]herdr.Snapshot{}
+	for _, k := range ones {
+		if k.sel.Store == nil || a.hds.deleting[k.pane.ID] {
+			continue
+		}
+		a.hds.deleting[k.pane.ID] = true
+		if _, ok := snaps[k.sel.Store]; !ok {
+			snaps[k.sel.Store] = k.sel.Store.State().Snapshot
+		}
+		todo = append(todo, k)
+	}
+	if len(todo) == 0 {
 		return
 	}
-	a.hds.deleting[paneID] = true
 	a.uxCommitHaptic()
 	shown := a.hds.shownPane
-	snap := st.State().Snapshot
 	go func() {
-		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 20*time.Second)
-		defer cancel()
-		err := st.DeletePane(ctx, paneID, record)
-		a.update(func() {
-			delete(a.hds.deleting, paneID)
-			if err != nil {
-				headline, _ := uxSplitError(err.Error())
+		var first error
+		for _, k := range todo {
+			st, paneID := k.sel.Store, k.pane.ID
+			// Deleting a Lead's chat can close the agents under it: one that
+			// has left meanwhile needs no more.
+			gone := len(todo) > 1 && st.State().Live && st.State().Snapshot.FindPane(paneID) == nil
+			var err error
+			if !gone {
+				ctx, cancel := context.WithTimeout(a.ctxOrBg(), 20*time.Second)
+				err = st.DeletePane(ctx, paneID, record)
+				cancel()
+			}
+			if err != nil && first == nil {
+				first = err
+			}
+			a.update(func() {
+				delete(a.hds.deleting, paneID)
+				if err != nil {
+					return
+				}
+				if k.sel.Host != nil {
+					a.hdsUnpinArchived(k.sel.Host.ID, snaps[st], paneID)
+				}
+				if shown == paneID && a.hds.shownPane == paneID {
+					a.navigate("/agents")
+				}
+			})
+		}
+		if first != nil {
+			a.update(func() {
+				headline, _ := uxSplitError(first.Error())
 				a.showToast(i18n.T("herdr.delete.failed", "Couldn't delete it: {{error}}", "error", headline))
-				return
-			}
-			if sel.Host != nil {
-				a.hdsUnpinArchived(sel.Host.ID, snap, paneID)
-			}
-			if shown == paneID && a.hds.shownPane == paneID {
-				a.navigate("/agents")
-			}
-		})
+			})
+		}
 	}()
 }

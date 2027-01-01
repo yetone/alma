@@ -48,10 +48,20 @@ export function stepsTo(p: PendingPrompt, row: number): number | null {
     return p.cursor === null ? null : row - p.cursor;
 }
 
-/** Whether the option takes the user's own words: Claude Code's "Type something" row. */
+/** What agy's write-in field says while it is empty: the row is "Write-in..." until Enter, or its number, opens the field. */
+export const WRITE_IN_OPEN = 'Write-in reply';
+
+/**
+ * agy's own row for the user's words. Claude Code's "Type something" takes
+ * them as soon as the cursor is on it; here Enter opens a field first, and
+ * until then letters are dropped and a digit picks a row.
+ */
+export const isWriteIn = (label: string): boolean => label === 'Write-in...' || label === 'Write-in…' || label.startsWith(WRITE_IN_OPEN);
+
+/** Whether the option takes the user's own words: Claude Code's "Type something" row, agy's "Write-in...". */
 export function isFreeText(p: PendingPrompt, i: number): boolean {
     const option = p.options[i];
-    if (option.label.startsWith('Type something')) return true;
+    if (option.label.startsWith('Type something') || isWriteIn(option.label)) return true;
     if (!p.submit || option.checked === null) return false;
     let last = -1;
     p.options.forEach((o, k) => o.checked !== null && (last = k));
@@ -182,7 +192,7 @@ export function parsePrompt(screen: string): PendingPrompt | null {
     });
     const found = best as { start: number; end: number; options: PromptOption[]; submit: Submit | null } | null;
     const above = found ? lines.slice(0, found.start) : [];
-    const question = [...above].reverse().find(l => l !== '' && ![...l].every(c => '─━═╭╮╰╯'.includes(c))) ?? null;
+    const question = [...above].reverse().find(l => l !== '' && ![...l].every(c => '─━═╭╮╰╯▔▁'.includes(c))) ?? null;
     if (!found || !isMenu(raw, lines, found, question)) return trustChoice(lines);
     const prompt: PendingPrompt = { question, options: found.options, context: null, submit: null, cursor: null };
     const q = question === null ? -1 : above.lastIndexOf(question);
@@ -241,8 +251,8 @@ export function inputBoxBelow(lines: string[], end: number): boolean {
     return false;
 }
 
-/** A row of agy's background tasks: "● [22:47:17] sleep 40 running". */
-const AGY_TASK = /^[●○◉◌•]\s*\[\d{1,2}:\d{2}(:\d{2})?\]\s/;
+/** A row of agy's panel under its input box: background tasks, subagents, swarm status, or overflow ("↓ 1 more"). */
+const AGY_TASK = /^(?:[●○◉◌•](?:\s|\[\d{1,2}:\d{2}(:\d{2})?\]\s)|[↑↓]\s+\d+\s+more\b)/;
 
 /**
  * Whether the hint row h is the footer of the agent's input box: a prompt (> or ❯) between two rules right
@@ -266,11 +276,12 @@ export function underInputBox(lines: string[], h: number): boolean {
             }
         }
     }
-    // agy draws its background tasks in a panel of their own between the input box and the footer
-    // ("● [22:47:17] sleep 40 running"): the box is the next one up (X: @Orz_C, two cron tasks running).
+    // agy draws its background tasks, subagents, and swarm status in a panel of their own between the
+    // input box and the footer ("● [22:47:17] sleep 40 running", "● Agent(...)", "● Swarm(...)", "↓ 1 more"):
+    // the box is the next one up.
     for (let panels = 0; bottom >= 0 && panels < 3; panels++) {
         let top = -1;
-        for (let i = bottom - 1; i >= 0 && bottom - i <= 10; i--) {
+        for (let i = bottom - 1; i >= 0 && bottom - i <= 16; i--) {
             if (isRule(trim(lines[i]))) {
                 top = i;
                 break;
@@ -627,7 +638,7 @@ function trustChoice(lines: string[]): PendingPrompt | null {
  */
 function promptWraps(raw: string, line: string): boolean {
     if (!line || !raw || /^[\s│┃║]/.test(raw) || /[│┃║]\s*$/.test(raw)) return false;
-    if (OPTION.test(line) || CLOSING.test(line) || allIn(line, '─━═╭╮╰╯')) return false;
+    if (OPTION.test(line) || CLOSING.test(line) || allIn(line, '─━═╭╮╰╯▔▁')) return false;
     return !HINT.test(line.replace(/\([^()]*\)/g, ''));
 }
 
@@ -695,7 +706,7 @@ function screenText(rows: string[]): string {
 
 /**
  * What the question at row q is about, from the rows above it, by their shape rather than their count: up to the
- * rule that opens the panel (─ or ╭), or to the top of the screen when the panel is taller than it (clipped). In it,
+ * rule that opens the panel (─, ▔ or ╭), or to the top of the screen when the panel is taller than it (clipped). In it,
  * blocks part at blank and dashed (╌) rows, and a block's rows are quoted (│) or not: the title and detail, then the
  * command (the first quoted block), then notes. An older panel boxes it (╭) with the command indented. When none of
  * this fits, `raw` keeps the rows as the screen shows them. A port of desktop-native's promptContext.
@@ -704,7 +715,7 @@ function promptContext(raw: string[], q: number): PromptContext | null {
     let i = q - 1;
     while (i >= 0) {
         const t = raw[i].trim();
-        if (t && allIn(t, '─━═╭╮')) break;
+        if (t && allIn(t, '─━═╭╮▔▁')) break;
         i--;
     }
     const clipped = i < 0;
@@ -719,7 +730,7 @@ function promptContext(raw: string[], q: number): PromptContext | null {
     let width = 0;
     for (const l of raw.slice(Math.max(i, 0), q)) {
         const t = l.trim();
-        if (t && allIn(t, '─━═╭╮╌┄┈╍')) width = Math.max(width, textWidth(l.replace(/ +$/, '')));
+        if (t && allIn(t, '─━═╭╮╌┄┈╍▔▁')) width = Math.max(width, textWidth(l.replace(/ +$/, '')));
     }
     if (width === 0) for (const l of raw) width = Math.max(width, textWidth(l.replace(/ +$/, '')));
     width--;

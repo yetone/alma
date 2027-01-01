@@ -80,15 +80,12 @@ func TestObserveParentageAndResults(t *testing.T) {
 		t.Fatal("async launches not tracked")
 	}
 	r.m.observeUpdate(r.s, r.h, jobj(t, `{"sessionId":"sub-1","update":{"sessionUpdate":"tool_call_update","toolCallId":"child","title":"Read","status":"failed","rawOutput":{"error":"nope"}}}`))
-	if len(r.results) != 2 {
+	// Only a finished call is a result: task-2's update, with no status, is an
+	// in_progress one (Discord: tangcuyu), and the turn's stream carries it.
+	if len(r.results) != 1 {
 		t.Fatalf("results %+v", r.results)
 	}
-	// ACP tool_call_update without status is an incremental in_progress update,
-	// never a premature completion (Discord: tangcuyu).
-	if x := r.results[0]; x.ToolName != "task-2" || x.Status != "in_progress" || x.IsError || x.Output != nil || !x.AsyncAgentLaunched {
-		t.Fatalf("defaulted result %+v", x)
-	}
-	x := r.results[1]
+	x := r.results[0]
 	if x.ToolName != "Read" || !x.IsError || x.ParentToolCallID != "task-1" || x.ThreadID != "req-th" || x.ProviderID != "prov" || x.AsyncAgentLaunched {
 		t.Fatalf("result %+v", x)
 	}
@@ -101,7 +98,7 @@ func TestObserveParentageAndResults(t *testing.T) {
 	if !r.m.IsAsyncLaunch("task-3") {
 		t.Fatal("status=async_launched not tracked")
 	}
-	if got := r.results[2]; got.Status != "completed" || !got.AsyncAgentLaunched {
+	if got := r.results[1]; got.Status != "completed" || !got.AsyncAgentLaunched {
 		t.Fatalf("async_launched result %+v", got)
 	}
 }

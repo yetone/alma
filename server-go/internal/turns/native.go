@@ -17,6 +17,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -26,7 +27,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/ai"
@@ -326,7 +326,7 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		if kind == "ChromeRelayScreenshot" {
 			if reason := visionBlockReason(name, t.p.TurnVisionInput); reason != "" {
 				t.visit(name, rearviewFail)
-				t.setModelOutput(opts.ToolCallID, chromeRelayScreenshotModelOutput(reason))
+				t.setModelOutput(opts.ToolCallID, chromeRelayScreenshotModelOutput(reason, t.p.TurnVisionInput))
 				return reason, true, nil
 			}
 		}
@@ -368,12 +368,13 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		release func() // set with errNativeFallback: the path lock, held until Node is done
 	}
 	done := make(chan outcome, 1)
+	full := fullOutputs{}
 	go func() {
 		var unlock func()
 		if lockPath != "" {
 			unlock = nativeFileLocks.lock(lockPath)
 		}
-		v, err := run(callCtx)
+		v, err := run(withFullOutputs(callCtx, full))
 		if errors.Is(err, errNativeFallback) && unlock != nil {
 			// Node's run of this call must not interleave with a later Go
 			// edit of the same file: keep the lock until it is done.
@@ -441,18 +442,18 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		}
 	}
 	if raw, ok := o.v.(runScriptRaw); ok {
-		return t.cleanJSONInNode(ctx, name, input, json.RawMessage(raw), opts.ToolCallID)
+		return t.cleanJSONInNode(ctx, name, input, json.RawMessage(raw), opts.ToolCallID, nil)
 	}
-	c := &resultCleaner{tool: name, dir: t.p.OverflowDir, spill: md.Overflow}
+	c := &resultCleaner{tool: name, dir: t.p.OverflowDir, spill: md.Overflow, full: full}
 	cleaned := c.clean(o.v, mode)
 	if c.fallback {
-		return t.cleanInNode(ctx, name, input, o.v, opts.ToolCallID)
+		return t.cleanInNode(ctx, name, input, o.v, opts.ToolCallID, full)
 	}
 	if kind == "BrowserScreenshot" {
 		t.setModelOutput(opts.ToolCallID, browserScreenshotModelOutput(cleaned, t.p.TurnVisionInput))
 	}
 	if kind == "ChromeRelayScreenshot" {
-		t.setModelOutput(opts.ToolCallID, chromeRelayScreenshotModelOutput(cleaned))
+		t.setModelOutput(opts.ToolCallID, chromeRelayScreenshotModelOutput(cleaned, t.p.TurnVisionInput))
 	}
 	if kind == "Read" {
 		// read.ts toModelOutput: text, or an image's text and file parts.
@@ -601,21 +602,23 @@ func (w *nativeWorkspace) read(in *jsjson.Object, vision *bool) (any, error) {
 	if !w.isRegularFile(resolved) {
 		return nil, fallbackBecause("read not a regular file")
 	}
-	data, err := w.readAll(resolved)
+	src, err := w.openRead(resolved)
 	if err != nil {
 		return nil, fallbackBecause("read failed")
 	}
-	// buffer.toString('utf8'): WHATWG's decoding, a U+FFFD for each ill-formed
-	// part (G466: a GBK or binary file went to Node).
-	text := jsonx.DecodeUTF8(data)
+	defer src.Close()
+	var format func(string, int) (string, bool)
 	if w.hashline {
-		content, ok := readTextPageFmt(text, offset, limit, hashLineTag)
-		if !ok {
-			return nil, fallbackBecause("read hashline code point")
-		}
-		return jsjson.Obj("content", content), nil
+		format = hashLineTag
 	}
-	return jsjson.Obj("content", readTextPage(text, offset, limit)), nil
+	content, ok, err := readTextPageFrom(src, offset, limit, format)
+	if err != nil {
+		return nil, fallbackBecause("read failed")
+	}
+	if !ok {
+		return nil, fallbackBecause("read hashline code point")
+	}
+	return jsjson.Obj("content", content), nil
 }
 
 // nodeExtname is path.extname: a leading dot of the base name starts no extension.
@@ -628,54 +631,125 @@ func nodeExtname(p string) string {
 	return base[i:]
 }
 
-// readTextPage is readTextPage.ts without formatLine.
-func readTextPage(text string, offset, limit int) string {
-	s, _ := readTextPageFmt(text, offset, limit, nil)
-	return s
-}
+// readPageBufs are the buffers a file is read through for Read.
+var readPageBufs = sync.Pool{New: func() any { return new([128 << 10]byte) }}
 
-// readTextPageFmt is readTextPage.ts; format is formatLine (ok=false: Node
-// formats it).
-func readTextPageFmt(text string, offset, limit int, format func(line string, n int) (string, bool)) (string, bool) {
-	lines := strings.Split(text, "\n")
-	for i := 0; i < len(lines)-1; i++ {
-		lines[i] = strings.TrimSuffix(lines[i], "\r")
-	}
-	start := max(0, min(offset-1, len(lines)))
-	end := min(len(lines), start+min(limit, maxTextReadLines))
-	var out []string
-	n := 0
-	for i := start; i < end; i++ {
-		line := lines[i]
+// readTextPageFrom is readTextPage.ts over a file it never holds whole: the
+// page's own lines are kept, the rest are only counted, so a page of a log
+// costs the same however long the log is (postmortem 750). format is
+// formatLine (ok=false: Node formats it). Bytes that aren't UTF-8 come out as
+// buffer.toString('utf8') has them, a U+FFFD for each ill-formed part (G466: a
+// GBK or binary file went to Node): a newline is never part of one, so a
+// line decoded on its own reads as it does in the whole.
+func readTextPageFrom(src io.Reader, offset, limit int, format func(line string, n int) (string, bool)) (content string, ok bool, err error) {
+	buf := readPageBufs.Get().(*[128 << 10]byte)
+	defer readPageBufs.Put(buf)
+	start := max(0, offset-1)
+	end := start + min(limit, maxTextReadLines)
+	line := 0 // the one being read, from 0
+	shown := 0
+	full := false // the page's bytes are used up
+	var page strings.Builder
+	var cur []byte // the start of a page line that goes on in the next chunk
+	const (
+		took = iota
+		tooLong
+		notOurs
+	)
+	take := func(raw []byte, newline bool) int {
+		if newline {
+			raw = bytes.TrimSuffix(raw, []byte{'\r'})
+		}
+		text := jsonx.DecodeUTF8(raw)
 		if format != nil {
-			var ok bool
-			if line, ok = format(line, i+1); !ok {
-				return "", false
+			if text, ok = format(text, line+1); !ok {
+				return notOurs
 			}
 		}
-		next := n + len(line)
-		if len(out) > 0 {
+		next := page.Len() + len(text)
+		if shown > 0 {
 			next++
 		}
 		if next > maxTextReadBytes {
-			if len(out) == 0 {
-				return "[Line " + strconv.Itoa(i+1) + " exceeds " + strconv.Itoa(maxTextReadBytes/1024) + "KB. No source content returned: line-based Read cannot paginate inside this line. Use bounded byte-range or structured extraction via Bash; this is NOT end of file.]", true
+			if shown == 0 {
+				return tooLong
 			}
-			break
+			full = true
+			return took
 		}
-		out = append(out, line)
-		n = next
+		if shown > 0 {
+			page.WriteByte('\n')
+		}
+		page.WriteString(text)
+		shown++
+		return took
 	}
-	shownEnd := start + len(out)
-	content := strings.Join(out, "\n")
-	if shownEnd < len(lines) {
+	lineTooLong := func() string {
+		return "[Line " + strconv.Itoa(line+1) + " exceeds " + strconv.Itoa(maxTextReadBytes/1024) + "KB. No source content returned: line-based Read cannot paginate inside this line. Use bounded byte-range or structured extraction via Bash; this is NOT end of file.]"
+	}
+	for more := true; more; {
+		n, err := src.Read(buf[:])
+		if err == io.EOF {
+			more = false
+		} else if err != nil {
+			return "", false, err
+		}
+		for b := buf[:n]; len(b) > 0; {
+			if line < start || line >= end || full {
+				if k := bytes.Count(b, []byte{'\n'}); line >= start || line+k < start {
+					line += k
+					break
+				}
+				b = b[bytes.IndexByte(b, '\n')+1:]
+				line++
+				continue
+			}
+			i := bytes.IndexByte(b, '\n')
+			if i < 0 {
+				cur = append(cur, b...)
+				if len(cur) > maxTextReadBytes+1 { // its \r aside; decoding never makes it shorter
+					if shown == 0 {
+						return lineTooLong(), true, nil
+					}
+					full = true
+				}
+				break
+			}
+			raw := b[:i]
+			if len(cur) > 0 {
+				cur = append(cur, raw...)
+				raw = cur
+			}
+			switch take(raw, true) {
+			case tooLong:
+				return lineTooLong(), true, nil
+			case notOurs:
+				return "", false, nil
+			}
+			cur = cur[:0]
+			line++
+			b = b[i+1:]
+		}
+	}
+	if line >= start && line < end && !full { // the last line has no newline
+		switch take(cur, false) {
+		case tooLong:
+			return lineTooLong(), true, nil
+		case notOurs:
+			return "", false, nil
+		}
+	}
+	total := line + 1
+	start = min(start, total)
+	shownEnd := start + shown
+	if shownEnd < total {
 		stopped := ""
-		if shownEnd < end {
+		if shownEnd < min(total, end) {
 			stopped = " (stopped before byte limit; no partial line returned)"
 		}
-		content += "\n\n[Showing lines " + strconv.Itoa(start+1) + "-" + strconv.Itoa(shownEnd) + " of " + strconv.Itoa(len(lines)) + "." + stopped + " Use offset=" + strconv.Itoa(shownEnd+1) + " to continue.]"
+		page.WriteString("\n\n[Showing lines " + strconv.Itoa(start+1) + "-" + strconv.Itoa(shownEnd) + " of " + strconv.Itoa(total) + "." + stopped + " Use offset=" + strconv.Itoa(shownEnd+1) + " to continue.]")
 	}
-	return content, true
+	return page.String(), true, nil
 }
 
 // ---- Write (write.ts) ----
@@ -723,28 +797,36 @@ func (w *nativeWorkspace) edit(in *jsjson.Object, resolved string) (any, error) 
 	if err != nil || !utf8.Valid(data) {
 		return nil, errNativeFallback
 	}
-	r, err := strReplace(string(data), oldStr, newStr, replaceAll)
-	if err != nil {
-		return nil, err
-	}
-	if r.write {
-		if err := w.writeAll(resolved, []byte(r.updated), false); err != nil {
+	original := string(data)
+	r, matched := strReplace(original, oldStr, newStr, replaceAll)
+	if !matched {
+		// An error, not a result: a "success" with 0 replacements is read as
+		// an edit that was made (#1629).
+		msg, ok := editNoMatchMessage(w.rel(resolved), normalizeLineEndings(original), normalizeLineEndings(oldStr))
+		if !ok {
 			return nil, errNativeFallback
 		}
+		return nil, &nativeToolError{Msg: msg}
 	}
-	out := jsjson.Obj("file_path", w.rel(resolved), "replacements", float64(r.replacements), "changed", r.write, "preview", r.preview)
-	if r.startLine > 0 {
-		out.Set("start_line", float64(r.startLine))
+	if r.updated == original {
+		return nil, &nativeToolError{Msg: "The edit leaves " + w.rel(resolved) + " exactly as it was, so nothing was changed: new_string gives the text that is already there."}
 	}
+	diff, _ := editDiff(normalizeLineEndings(original), normalizeLineEndings(r.updated), nil)
+	if err := w.writeAll(resolved, []byte(r.updated), false); err != nil {
+		return nil, errNativeFallback
+	}
+	out := jsjson.Obj("file_path", w.rel(resolved), "replacements", float64(r.replacements), "changed", true)
+	if diff != "" {
+		out.Set("diff", diff)
+	}
+	out.Set("start_line", float64(r.startLine))
 	return out, nil
 }
 
 type strReplaceResult struct {
 	updated      string
-	write        bool
 	replacements int
-	preview      string
-	startLine    int // 0: none
+	startLine    int
 }
 
 func normalizeLineEndings(s string) string {
@@ -759,9 +841,9 @@ func convertLineEndings(s, le string) string {
 	return n
 }
 
-// strReplace is strReplaceTool's execute after the file is read; offsets
-// are UTF-16, as in JS.
-func strReplace(original, oldStr, newStr string, replaceAll bool) (strReplaceResult, error) {
+// strReplace is strReplaceTool's execute after the file is read; false:
+// oldStr is not in it.
+func strReplace(original, oldStr, newStr string, replaceAll bool) (strReplaceResult, bool) {
 	occurrences := strings.Count(original, oldStr)
 	normalizedOld := oldStr
 	useNormalized := false
@@ -780,7 +862,7 @@ func strReplace(original, oldStr, newStr string, replaceAll bool) (strReplaceRes
 		targetLines := strings.Split(normalizeLineEndings(oldStr), "\n")
 		startLine, endLine, ok := fuzzyMatch(originalLines, targetLines)
 		if !ok {
-			return strReplaceResult{preview: u16Slice(utf16.Encode([]rune(original)), 0, 400)}, nil
+			return strReplaceResult{}, false
 		}
 		newLines := strings.Split(normalizeLineEndings(newStr), "\n")
 		for i, l := range newLines {
@@ -794,17 +876,7 @@ func strReplace(original, oldStr, newStr string, replaceAll bool) (strReplaceRes
 		if le == "\r\n" {
 			updated = strings.ReplaceAll(updated, "\n", "\r\n")
 		}
-		changeIndex := utf16Len(strings.Join(before, "\n"))
-		if len(before) > 0 {
-			changeIndex++
-		}
-		anchor := changeIndex
-		if newStr != "" {
-			if i := strings.Index(updated, newLines[0]); i >= 0 {
-				anchor = utf16Len(updated[:i])
-			}
-		}
-		return strReplaceResult{updated: updated, write: true, replacements: 1, preview: previewAround(updated, anchor), startLine: startLine + 1}, nil
+		return strReplaceResult{updated: updated, replacements: 1, startLine: startLine + 1}, true
 	}
 
 	search := oldStr
@@ -816,43 +888,19 @@ func strReplace(original, oldStr, newStr string, replaceAll bool) (strReplaceRes
 		repl = normalizeLineEndings(newStr)
 	}
 	ci := strings.Index(working, search)
-	changeIndex := utf16Len(working[:ci])
 	startLine := strings.Count(working[:ci], "\n") + 1
 	var updated string
 	replacements := 1
 	if replaceAll {
 		updated = strings.ReplaceAll(working, search, repl)
 		replacements = occurrences
-		if repl != "" {
-			changeIndex = utf16Len(updated[:strings.Index(updated, repl)])
-		}
 	} else {
 		updated = working[:ci] + repl + working[ci+len(search):]
 	}
 	if useNormalized && le == "\r\n" {
 		updated = strings.ReplaceAll(updated, "\n", "\r\n")
 	}
-	anchor := changeIndex
-	if final := convertLineEndings(newStr, le); final != "" {
-		if i := strings.Index(updated, final); i >= 0 {
-			anchor = utf16Len(updated[:i])
-		}
-	}
-	return strReplaceResult{updated: updated, write: true, replacements: replacements, preview: previewAround(updated, anchor), startLine: startLine}, nil
-}
-
-// previewAround is updated.slice(max(0, anchor-200), +400).
-func previewAround(s string, anchor int) string {
-	start := max(0, anchor-200)
-	return u16Slice(utf16.Encode([]rune(s)), start, start+400)
-}
-
-// u16Slice is String.prototype.slice in UTF-16 units; a cut surrogate pair
-// half becomes U+FFFD (JS would keep the lone surrogate).
-func u16Slice(u []uint16, a, b int) string {
-	a = min(max(a, 0), len(u))
-	b = min(max(b, a), len(u))
-	return string(utf16.Decode(u[a:b]))
+	return strReplaceResult{updated: updated, replacements: replacements, startLine: startLine}, true
 }
 
 func fuzzyMatch(orig, target []string) (int, int, bool) {

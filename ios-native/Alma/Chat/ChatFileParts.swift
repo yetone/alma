@@ -12,16 +12,27 @@ import SwiftUI
 
 struct ChatFilePart: View {
     let part: Part
+    var look = SentFileCard.Look.reply
 
     var body: some View {
         let name = Self.name(part)
         if (part.url ?? "").isEmpty {
-            FileChip(name: name, mediaType: part.mediaType ?? "")
+            if case .bubble(let ink) = look {
+                FileWords(name: name, mediaType: part.mediaType ?? "", ink: ink, muted: ink.opacity(0.6)).frame(minHeight: 28)
+            } else {
+                FileChip(name: name, mediaType: part.mediaType ?? "")
+            }
         } else if Self.isVideo(part) {
-            ChatVideoCard(url: part.url ?? "", name: name)
+            ChatVideoCard(url: part.url ?? "", name: name, place: AlmaAPI.macFilePath(of: part.url ?? ""))
         } else {
-            SentFileCard(name: name, route: part.url ?? "")
-                .accessibilityIdentifier("chat.file")
+            Group {
+                if look.isRow {
+                    ReplyFiles(files: [ReplyFile(name: name, route: part.url ?? "", path: AlmaAPI.macFilePath(of: part.url ?? ""))])
+                } else {
+                    SentFileCard(name: name, route: part.url ?? "", look: look)
+                }
+            }
+            .accessibilityIdentifier("chat.file")
         }
     }
 
@@ -72,30 +83,48 @@ struct ChatFilePart: View {
     }
 }
 
-/// A video in the chat: a quiet card with a play button; a tap brings the
+/// A video in the chat: its first frame with a play button; a tap brings the
 /// clip over and plays it on a page of its own, full screen, with the
 /// system's controls (FullScreenVideo). It played inside the bubble, where
 /// SwiftUI's player has no full-screen button (Discord: TheSiren).
 struct ChatVideoCard: View {
     let url: String
     let name: String
+    /// Where it is on the paired computer, which draws its first frame.
+    var place: String? = nil
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.herdrComputer) private var computer
-    @State private var aspect: CGFloat = 16 / 9
-    @State private var loading = false
+    /// Bringing over what isn't a file of the computer's (a data: URL).
+    @State private var reading = false
     @State private var failure: String?
+    @State private var onScreen = false
+    /// Its shape, once it has been played.
+    @State private var aspect: CGFloat?
 
-    /// Clips already brought over this session, by url: scrolled back to,
-    /// one plays again without fetching.
+    /// Clips written out this session, by url: scrolled back to, one plays
+    /// again at once. A computer's are SentDownloads' to keep.
     @MainActor private static var copies: [String: URL] = [:]
 
     private let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
 
+    private var path: String? { AlmaAPI.backendImagePath(for: url) }
+
     var body: some View {
+        let api = app?.api(on: computer)
+        let scope = FileFaces.scope(app, on: computer)
+        let face = place.map { FileFaces.shared.face($0, scope: scope) }
+        let item = path.flatMap { SentDownloads.shared[SentDownloads.key(computer, $0, in: app)] }
+        let loading = reading || item?.phase == .running
+        // One that goes on by itself after a failure has moved past it.
+        let failure = loading ? nil : failure
+        let note = failure ?? item?.note
         ZStack {
             Button(action: play) {
                 ZStack {
                     Theme.Surface.code
+                    if let image = face?.image {
+                        Image(uiImage: image).resizable().scaledToFill().transition(.opacity)
+                    }
                     Circle()
                         .fill(.regularMaterial)
                         .frame(width: 52, height: 52)
@@ -106,44 +135,61 @@ struct ChatVideoCard: View {
                                 Image(systemName: failure == nil ? "play.fill" : "arrow.clockwise")
                                     .font(.system(size: 20, weight: .semibold))
                                     .foregroundStyle(Theme.Text.primary)
-                                    .offset(x: failure == nil ? 2 : 0)
+                                    .offset(x: failure == nil ? 0.5 : 0)
                             }
                         }
                 }
                 .overlay(alignment: .bottomLeading) {
-                    Text(failure ?? name)
-                        .font(.caption2)
-                        .foregroundStyle(Theme.Text.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .padding(.horizontal, 10)
-                        .padding(.bottom, 8)
+                    // Its frame says what it is; words over it only when
+                    // there is something to say.
+                    if note != nil || face?.image == nil {
+                        Text(note ?? name)
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(face?.image == nil ? Theme.Text.secondary : Theme.Text.primary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .padding(.horizontal, face?.image == nil ? 0 : 7)
+                            .padding(.vertical, face?.image == nil ? 0 : 3)
+                            .background {
+                                if face?.image != nil { Capsule().fill(.regularMaterial) }
+                            }
+                            .padding(.horizontal, face?.image == nil ? 10 : 8)
+                            .padding(.bottom, 8)
+                    }
                 }
+                .animation(Motion.enter, value: face?.image == nil)
                 .contentShape(shape)
             }
             .buttonStyle(.pressable)
-            .disabled(loading)
+            .disabled(reading)
             // On the button itself (not a wrapper around it), so it reads
             // and is found as one button.
             .accessibilityLabel(Text(name))
-            .accessibilityValue(Text(failure ?? (loading ? String(localized: "Loading…") : "")))
+            .accessibilityValue(Text(note ?? (loading ? String(localized: "Loading…") : "")))
             .accessibilityHint(Text("Plays the video"))
             .accessibilityIdentifier("chat.video")
         }
-        .aspectRatio(aspect, contentMode: .fit)
+        .aspectRatio(min(max(aspect ?? face?.ratio ?? 16 / 9, 0.4), 2.6), contentMode: .fit)
         .frame(maxWidth: 300, maxHeight: 380)
         .clipShape(shape)
+        .task(id: "\(place ?? "")\n\(scope ?? "")\n\(app?.connectionGeneration ?? 0)") {
+            guard let api, let place else { return }
+            await FileFaces.shared.load(place, kind: (name as NSString).pathExtension.lowercased(), scope: scope, api: api)
+        }
+        .onAppear { onScreen = true }
+        .onDisappear { onScreen = false }
     }
 
     private func play() {
-        guard !loading else { return }
+        guard !reading else { return }
+        if let path, let app { return play(path, of: app) }
         Haptics.selection()
         if let copy = Self.copies[url], FileManager.default.fileExists(atPath: copy.path) {
             start(copy)
             return
         }
         // A video on the open web streams; one on the Mac comes over the link.
-        if AlmaAPI.backendImagePath(for: url) == nil, !url.hasPrefix("data:"), let remote = URL(string: url), remote.scheme?.hasPrefix("http") == true {
+        if path == nil, !url.hasPrefix("data:"), let remote = URL(string: url), remote.scheme?.hasPrefix("http") == true {
             start(remote)
             return
         }
@@ -151,20 +197,43 @@ struct ChatVideoCard: View {
             failure = String(localized: "Not connected to your computer.")
             return
         }
-        loading = true
+        reading = true
         failure = nil
         Task {
-            defer { loading = false }
+            defer { reading = false }
             do {
                 let data = try await api.imageData(url: url)
                 let copy = try Self.write(data, name: name)
                 Self.copies[url] = copy
                 start(copy)
             } catch is CancellationError {
-            } catch let e as APIError where e.status == 404 {
-                failure = String(localized: "This file is no longer on your computer.")
             } catch {
                 failure = error.localizedDescription
+            }
+        }
+    }
+
+    /// The computer's clip: a tap while it comes holds it, the next goes on.
+    private func play(_ path: String, of app: AppModel) {
+        let downloads = SentDownloads.shared
+        if let item = downloads[SentDownloads.key(computer, path, in: app)], item.phase == .running {
+            // Not the second tap of a double one.
+            guard item.startedAt < .now - 0.6 else { return }
+            Haptics.selection()
+            downloads.pause(item)
+            return
+        }
+        Haptics.selection()
+        failure = nil
+        let item = downloads.start(name: name, route: path, on: computer, in: app)
+        let run = item.run
+        Task {
+            if let file = await run?.value {
+                // Left meanwhile: it is here, for the next tap.
+                if onScreen, UIApplication.shared.applicationState == .active { start(file) }
+            } else if item.phase == .failed {
+                Haptics.notify(.error)
+                failure = item.error
             }
         }
     }

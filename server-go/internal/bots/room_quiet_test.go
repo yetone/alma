@@ -120,7 +120,7 @@ func TestRoomDroppedDraftKeepsItsUnread(t *testing.T) {
 	r.seen = 1
 	r.held = roomHeldCeiling
 	g.orch.mu.Unlock()
-	if hold := g.orch.commitLane(g.ctx, g.host, r, g.room, alma, "1"); hold != nil {
+	if hold := g.orch.commitLane(g.ctx, g.host, r, g.room, alma, "1", "p:m"); hold != nil {
 		t.Fatalf("past the ceiling it should drop, got a hold %+v", hold)
 	}
 	g.orch.mu.Lock()
@@ -137,7 +137,7 @@ func TestRoomDroppedDraftKeepsItsUnread(t *testing.T) {
 	g.orch.mu.Lock()
 	r.held = 0
 	g.orch.mu.Unlock()
-	if hold := g.orch.commitLane(g.ctx, g.host, r, g.room, alma, "1"); hold == nil || len(hold.newer) != 1 {
+	if hold := g.orch.commitLane(g.ctx, g.host, r, g.room, alma, "1", "p:m"); hold == nil || len(hold.newer) != 1 {
 		t.Fatalf("want a fresh hold for Designer's 1, got %+v", hold)
 	}
 	g.orch.mu.Lock()
@@ -763,7 +763,17 @@ func TestRoomEightMemberCountToTen(t *testing.T) {
 // Three members, eight characters: they lap, and finish.
 func TestRoomSmallRoomLapsToTheEnd(t *testing.T) {
 	var runs []roomRun
-	for seed := uint64(21); seed <= 23; seed++ {
+	sameOrder := func() bool {
+		for _, r := range runs {
+			if !slices.Equal(r.posters, runs[0].posters) {
+				return false
+			}
+		}
+		return true
+	}
+	// Three members can fall into one order by chance in a few runs, so
+	// more seeds are tried before it is called a fixed rotation.
+	for seed := uint64(21); seed <= 23 || seed <= 28 && sameOrder(); seed++ {
 		runs = append(runs, runItemTask(t, 3, 0, seed, "挨个说出：别逗你爻光姐笑了 这句话的每一个字", relayItems, false))
 	}
 	checkRuns(t, runs, len(relayItems), 3, 3)
@@ -776,4 +786,28 @@ func TestRoomAbsentMembersStillFinishTheRelay(t *testing.T) {
 		runs = append(runs, runItemTask(t, 8, 3, seed, "挨个说出：别逗你爻光姐笑了 这句话的每一个字", relayItems, seed == 32))
 	}
 	checkRuns(t, runs, len(relayItems), 5, 5)
+}
+
+// A room post names the model the turn ended on, which a backup model may
+// have changed, and the one it was asked with when the end does not say.
+func TestRoomPostNamesItsModel(t *testing.T) {
+	g := newGroupFixture(t)
+	g.host.turnFn = func(opts StartBotTurnOpts, _ <-chan struct{}) (string, string) {
+		if opts.BotID == g.des.ID {
+			return "here", ""
+		}
+		return "", ""
+	}
+	g.owner(t, "@designer are you there?")
+	if !roomsIdle(g.orch, 5*time.Second) {
+		t.Fatal("the room never settled")
+	}
+	g.host.mu.Lock()
+	defer g.host.mu.Unlock()
+	if len(g.host.posted) != 1 || g.host.posted[0].model != "p:m" {
+		t.Fatalf("posted %+v", g.host.posted)
+	}
+	if got := (laneOutcome{}).model("a:asked"); got != "a:asked" {
+		t.Fatalf("an end that says nothing: %q", got)
+	}
 }

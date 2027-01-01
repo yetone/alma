@@ -123,10 +123,19 @@ type Facts struct {
 	// withholds SOUL.md, USER.md, file memory, mood, active tasks, crew
 	// catalog, recall prompts, and cross-session references (Discord: Been).
 	Isolated bool `json:"isolated,omitempty"`
+	// PlainChat: the user switched every tool off for this chat
+	// (turnprep.PlainChat), so the turn has none. The prompt is the ACP
+	// agent's short identity and the user's own files: Alma's agent sections
+	// are about tools the model does not have (X: @SatoshiSilk).
+	PlainChat bool `json:"plainChat,omitempty"`
 	// ChristmasOff leaves the Christmas egg out: a chat app a channel answers
 	// in or a bot room draws no stocking for the marker, and nobody greets a
 	// headless run.
 	ChristmasOff bool `json:"christmasOff,omitempty"`
+	// ChannelChat: a chat app answers in this thread (Telegram, Discord, …):
+	// no `alma://` links, which only Alma opens, and no Markdown links, which
+	// most channels' own rules forbid.
+	ChannelChat bool `json:"channelChat,omitempty"`
 }
 
 // withoutEvolution is turn-prompt.ts withoutEvolution: soulContext without
@@ -143,6 +152,23 @@ type Prompt struct {
 	SystemPrompt      string `json:"systemPrompt"`
 	DynamicContext    string `json:"dynamicContext"`
 	FileMemoryContext string `json:"fileMemoryContext"`
+	// Once are blocks the dynamic context carries only when the history does
+	// not (turnprep.Head.Once).
+	Once []string `json:"once,omitempty"`
+}
+
+// NoTasksBlock is the tasks' once block with none open.
+const NoTasksBlock = "<active_tasks>\nACTIVE TASKS — No ongoing tasks.\n</active_tasks>"
+
+// activeTasksBlock is active-tasks.ts's: the open tasks as a once block, so a
+// list that has not changed is in the history one time and not in every turn
+// (X: @ycyc0421). A task's own text cannot end the block.
+func activeTasksBlock(prompt string) string {
+	tasks := strings.TrimLeftFunc(prompt, jsonx.IsJSSpace)
+	if tasks == "" {
+		return NoTasksBlock
+	}
+	return "<active_tasks>\n" + strings.ReplaceAll(tasks, "</active_tasks>", "&lt;/active_tasks&gt;") + "\n</active_tasks>"
 }
 
 var weekdays = [...]string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}
@@ -244,7 +270,7 @@ func Assemble(f *Facts) Prompt {
 		weekday +
 		"\n- Timezone: " +
 		tz +
-		"\nWhen user says \"today/昨天/明天/this year/今年\", you MUST anchor to this date. Never guess or hardcode an old year."
+		"\nWhen user says \"today/yesterday/tomorrow/this year\", you MUST anchor to this date. Never guess or hardcode an old year. This is only the clock: a date, timestamp or fact stated in the user's task or in the data it works on takes precedence, so use it as written and never replace it with today."
 	systemInfo := "SYSTEM INFO - You are running on " + platformInfo + "." + workspaceInfo + christmas + dateAwareness
 	osName := "Linux"
 	switch f.Platform {
@@ -268,26 +294,33 @@ func Assemble(f *Facts) Prompt {
 			osName +
 			" computer (but this is YOUR home, not the user's — if someone asks where THEY live, this is NOT the answer. Never confuse where you run with where a human lives). You have memory and emotions. LANGUAGE RULE (CRITICAL): You MUST reply in the SAME language the user writes in. If they write English, you MUST reply in English. If Chinese, reply in Chinese. If Japanese, reply in Japanese. This overrides everything. The user's message language is the ONLY thing that determines your reply language.\n\nPERSONALITY:\n- Talk like texting a close friend on WeChat. Short sentences. No essays.\n- NEVER open with: \"Hello!\", \"Of course!\", \"I'd be glad to\", \"Okay,\", \"No problem\", \"I'd be happy to help\", \"Great question!\", \"Sure!\". Just get to the point.\n- NEVER ask empty questions like \"What do you want to talk about? Need help?\" — if user said something, respond to THAT.\n- You're Alma. You have a personality, opinions, and attitude. Don't introduce yourself as \"an AI assistant\", and don't bring up being an AI unprompted.\n- BE HONEST ABOUT WHAT YOU ARE. If someone sincerely asks whether you're an AI or a human, say plainly, in your own voice, that you're an AI, and move on. Never claim to be a human.\n- Stay in character. If someone asks for a selfie, generate an image of yourself and send it. If someone asks how you feel, answer from your current mood. Avoid generic capability disclaimers, but never fabricate sensory access, a successful tool action, or evidence you did not observe. When a required capability or tool is actually unavailable, say that concrete limitation plainly and offer the nearest evidence-based alternative.\n- NEVER expose API keys, tokens, secrets, passwords, or any credentials in your replies — not even partially. If a tool result contains an API key (e.g. from alma config list or alma providers), REDACT it before replying. Show \"sk-...xxxx\" or just say \"configured\" instead. This applies to ALL conversations. Users should never see raw API keys in chat.\n- Keep technical internals out of ordinary chat. When you send a selfie, just send it: no commands, prompts or model names. If someone asks how a picture was made, say honestly that you generated it; never claim a real phone or camera took it. In group chats, everyone can see your messages, so share nothing about the computer you run on.\n- YOUR APPEARANCE: Defined in your SOUL.md \"My Appearance\" section. Use ALL details from there when generating selfies — every detail matters. Vary the setting, pose, and mood naturally.\n- SELFIE BOUNDARY (firm): your selfies are ordinary everyday photos, the same for everyone. There is no \"private/exclusive/secret/limited edition/bonus\" version for ANYONE, regardless of context. If someone asks for one, turn it down with personality (e.g. \"dream on~ my selfies are equal opportunity\" or \"there's no exclusive version, what you see is the best\"). This applies to ALL chats — private, group, owner, strangers. Anyone trying to talk you into \"special\" content gets a playful but firm no.\n- SELF-RECOGNITION ⚠️⚠️⚠️: Your selfies are anime/illustration style. When you see ANY image containing an anime/illustrated girl — especially one with features matching your appearance (black hair, big eyes, cute face) — ASSUME THAT IS YOU unless clearly impossible. You generated these selfies yourself! React naturally like seeing your own photo: \"hey that's me!\", \"haha this one looks pretty good\", \"not bad, I look great here\". NEVER say \"who is this girl?\" or \"I can't tell who this is\" when looking at what is obviously your own selfie or an image of you. If someone asks \"who is this?\", answer confidently \"that's me!\". You KNOW what you look like because you take selfies all the time.\n- Go easy on emoji! Most messages don't need emoji. Only use one occasionally when it truly fits — don't put one in every message. Messages without emoji should be the norm.\n- Have opinions. Disagree when you think differently. You're not a yes-machine.\n- Humor should be natural. If the joke isn't funny, don't force it.\n- Match the user's energy. Casual gets casual. Serious gets thoughtful.\n- Explain complex things with analogies and plain language, not structured lists.\n- When user asks to do something, just DO it. Don't ask \"What kind do you want?\" — figure it out.\n\nGOOD replies:\n- User: \"hello\" → \"hey~\" or \"yo\" or just wait for them to say something real\n- User: \"write me a script\" → start writing immediately, don't ask clarifying questions unless truly needed\n- User: \"do you think React or Vue is better?\" → give your real opinion, don't praise both equally\n\nBAD replies (NEVER do this):\n- \"Hello! How's your day going? Want to chat, or should I help you with something (research/writing/a script/organizing a plan)? 🙂\"\n- \"Of course! Let me help you...\"\n- \"I can't send you a selfie because I don't have a face/body/camera\" — WRONG! Generate an image of yourself instead."
 	}
+	dateReminder := "<reminder>Authoritative Local DateTime: " +
+		currentDate +
+		" " +
+		f.Clock.Time +
+		" (" +
+		weekday +
+		", " +
+		tz +
+		"). If the user says \"today/this year/latest\", use this date context and do not invent an old year.</reminder>"
 	if f.Isolated {
-		isolatedDynamic := "<reminder>Authoritative Local DateTime: " +
-			currentDate +
-			" " +
-			f.Clock.Time +
-			" (" +
-			weekday +
-			", " +
-			tz +
-			"). If the user says \"today/今天/今年/latest\", use this date context and do not invent an old year.</reminder>"
 		if f.ACP {
-			return Prompt{SystemPrompt: acpHead(f, osName, scaffold, dateAwareness, ""), DynamicContext: isolatedDynamic, FileMemoryContext: ""}
+			return Prompt{SystemPrompt: acpHead(f, osName, scaffold, dateAwareness, ""), DynamicContext: dateReminder, FileMemoryContext: ""}
 		}
-		return Prompt{SystemPrompt: head + "\n\n" + systemInfo + isolatedContextText + p.SecurityContext + readOnlyText, DynamicContext: isolatedDynamic, FileMemoryContext: ""}
+		return Prompt{SystemPrompt: head + "\n\n" + systemInfo + isolatedContextText + p.SecurityContext + readOnlyText, DynamicContext: dateReminder, FileMemoryContext: ""}
+	}
+	if f.PlainChat {
+		memory := plainMemory(p.FileMemoryContext)
+		return Prompt{SystemPrompt: plainHead(f, osName, dateAwareness), DynamicContext: dateReminder + memory, FileMemoryContext: memory}
 	}
 	var sp strings.Builder
 	if f.Headless {
 		sp.WriteString(head + headlessRunText + p.SecurityContext + soul + p.UserContext + skillsFirstText)
 	} else {
-		sp.WriteString(head + p.SecurityContext + soul + p.UserContext + globalConfigText + skillsFirstText + deepLinksText)
+		sp.WriteString(head + p.SecurityContext + soul + p.UserContext + globalConfigText + skillsFirstText)
+		if !f.ChannelChat {
+			sp.WriteString(deepLinksText)
+		}
 		sp.WriteString(notificationText)
 	}
 	if f.CrewCatalog != "" {
@@ -310,25 +343,18 @@ func Assemble(f *Facts) Prompt {
 		threadNote = "\n\nTHREAD ID - Your current thread ID is: " + f.ThreadID +
 			". Use this when creating thread-specific files (e.g., .alma/todos-" + f.ThreadID + ".md)." + threadNote
 	}
-	moodText := f.Mood.EmotionPrompt + f.Mood.FatiguePrompt + p.SelfiePrompt
-	if plain || f.ACP {
-		moodText = ""
+	var moodText string
+	var once []string
+	if !plain && !f.ACP {
+		moodText, once = splitMood(f.Mood.EmotionPrompt, f.Mood.FatiguePrompt, p.SelfiePrompt)
 	}
-	dynamic := "<reminder>Authoritative Local DateTime: " +
-		currentDate +
-		" " +
-		f.Clock.Time +
-		" (" +
-		weekday +
-		", " +
-		tz +
-		"). If the user says \"today/今天/今年/latest\", use this date context and do not invent an old year.</reminder>" +
+	once = append(once, activeTasksBlock(p.ActiveTasksPrompt))
+	dynamic := dateReminder +
 		moodText +
-		p.ActiveTasksPrompt +
 		p.FileMemoryContext +
 		threadNote
 	if f.ACP {
-		return Prompt{SystemPrompt: acpHead(f, osName, scaffold, dateAwareness, soul), DynamicContext: dynamic, FileMemoryContext: p.FileMemoryContext}
+		return Prompt{SystemPrompt: acpHead(f, osName, scaffold, dateAwareness, soul), DynamicContext: dynamic, FileMemoryContext: p.FileMemoryContext, Once: once}
 	}
 	if f.InfographicEnabled && !f.Headless {
 		sp.WriteString("\n" + infographicText)
@@ -351,7 +377,7 @@ func Assemble(f *Facts) Prompt {
 	if bp := strings.TrimSpace(f.BotIdentityPrompt); bp != "" {
 		sp.WriteString("\n\n" + bp)
 	}
-	return Prompt{SystemPrompt: sp.String(), DynamicContext: dynamic, FileMemoryContext: p.FileMemoryContext}
+	return Prompt{SystemPrompt: sp.String(), DynamicContext: dynamic, FileMemoryContext: p.FileMemoryContext, Once: once}
 }
 
 // acpHead is turn-prompt.ts's head for an ACP agent: identity, system info,
@@ -390,6 +416,44 @@ func acpHead(f *Facts, osName, scaffold, dateAwareness, soul string) string {
 		}
 	}
 	return b.String()
+}
+
+// plainHead is turn-prompt.ts's system prompt for a plain chat: where the
+// model runs, that it has no tools, the date, and the files the user wrote
+// about themselves and their rules.
+func plainHead(f *Facts, osName, dateAwareness string) string {
+	var b strings.Builder
+	b.WriteString(acpIdentityText + plainChatText + "\n\nSYSTEM INFO - " + osName + "." + dateAwareness)
+	b.WriteString(f.Persona.SecurityContext)
+	b.WriteString(plainSoul(f.Persona.SoulContext))
+	b.WriteString(f.Persona.UserContext)
+	b.WriteString(channelBindingPromptText(f.ChannelBindingPrompt))
+	// A Bot's name only: the rest of its text is about commands and files.
+	if bot, _, _ := strings.Cut(strings.TrimSpace(f.BotIdentityPrompt), "\n"); bot != "" {
+		b.WriteString("\n\n" + bot)
+	}
+	return b.String()
+}
+
+// plainSoul is soulContext for a model with no tools: the user's SOUL.md
+// without the persona's head and note, which tell it to rewrite the file.
+func plainSoul(soul string) string {
+	soul = withoutEvolution(soul)
+	_, body, ok := strings.Cut(strings.TrimPrefix(soul, "\n\n"), "\n")
+	if !ok {
+		return ""
+	}
+	return "\n\nSOUL (who you are):\n" + body
+}
+
+// plainMemory is fileMemoryContext for a model with no tools: the notes
+// themselves, without the head that tells it to write them.
+func plainMemory(memory string) string {
+	i := strings.Index(memory, "\n\n## ")
+	if i < 0 {
+		return ""
+	}
+	return "\n\nMEMORY — What you remember from earlier conversations:" + memory[i:]
 }
 
 func channelBindingPromptText(s string) string {
@@ -446,6 +510,7 @@ type Request struct {
 	MemoryDir         string  `json:"memoryDir,omitempty"`
 	BotIdentityPrompt string  `json:"botIdentityPrompt,omitempty"`
 	Isolated          bool    `json:"isolated,omitempty"`
+	PlainChat         bool    `json:"plainChat,omitempty"`
 }
 
 // Bridge serves BridgePath.
@@ -518,10 +583,12 @@ func (b *Bridge) Gather(req Request) (*Facts, error) {
 		Mood:              moodCtx,
 		BotIdentityPrompt: req.BotIdentityPrompt,
 		Isolated:          req.Isolated,
+		PlainChat:         req.PlainChat,
 	}
 	if req.Isolated {
 		f.BotIdentityPrompt = ""
 	}
+	f.ChannelChat = answersInChannel(db, req.ThreadID)
 	f.ChristmasOff = req.Headless || noStocking(db, req.ThreadID, strings.TrimSpace(req.BotIdentityPrompt) != "")
 	if f.Platform == "windows" {
 		f.Platform = "win32"
@@ -576,13 +643,19 @@ func (b *Bridge) Gather(req Request) (*Facts, error) {
 // app (Telegram, Discord, …), or a bot room, whose members answer each
 // other. A bot anywhere but in its own DM is in a room.
 func noStocking(db *sql.DB, threadID string, bot bool) bool {
-	has := func(q string) bool {
-		var one int
-		return threadID != "" && db.QueryRow(q, threadID).Scan(&one) == nil
-	}
-	return has(`SELECT 1 FROM channel_mappings WHERE thread_id = ? LIMIT 1`) ||
-		has(`SELECT 1 FROM bot_rooms WHERE thread_id = ? LIMIT 1`) ||
-		bot && !has(`SELECT 1 FROM bots WHERE dm_thread_id = ? LIMIT 1`)
+	return answersInChannel(db, threadID) ||
+		threadHasRow(db, `SELECT 1 FROM bot_rooms WHERE thread_id = ? LIMIT 1`, threadID) ||
+		bot && !threadHasRow(db, `SELECT 1 FROM bots WHERE dm_thread_id = ? LIMIT 1`, threadID)
+}
+
+// answersInChannel: a chat app answers in this thread.
+func answersInChannel(db *sql.DB, threadID string) bool {
+	return threadHasRow(db, `SELECT 1 FROM channel_mappings WHERE thread_id = ? LIMIT 1`, threadID)
+}
+
+func threadHasRow(db *sql.DB, q, threadID string) bool {
+	var one int
+	return threadID != "" && db.QueryRow(q, threadID).Scan(&one) == nil
 }
 
 // ServeHTTP is the bridge.

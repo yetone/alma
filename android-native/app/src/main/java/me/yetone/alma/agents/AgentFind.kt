@@ -39,6 +39,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import me.yetone.alma.support.Haptics
+import me.yetone.alma.chat.ReplyPaths
 import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.LocalDark
 import me.yetone.alma.design.Spinner
@@ -154,7 +155,7 @@ object AgentFind {
 
     /** The text of an item the bar searches: what its bubble or reply
      *  shows, a paragraph a line; nothing for steps, notices and the like. */
-    fun shown(item: HerdrChatItem, cites: Map<String, List<Cite>>): String? {
+    fun shown(item: HerdrChatItem, cites: Map<String, List<Cite>>, folder: String? = null): String? {
         val text = item.text?.takeIf { it.isNotEmpty() } ?: return null
         return when (item.kind) {
             // A quote on top shows as its card; the bubble is the rest.
@@ -163,19 +164,19 @@ object AgentFind {
             HerdrChatItem.Kind.User -> BoardContext.split(AgentQueued.display(text)).first.let { said ->
                 me.yetone.alma.chat.RelayNote.of(said)?.title ?: if (cites[item.id] == null) said else HerdrQuote.splitAll(said)?.second ?: said
             }
-            HerdrChatItem.Kind.Assistant -> HerdrQuote.shown(text)
+            HerdrChatItem.Kind.Assistant -> HerdrQuote.shown(ReplyPaths.read(text, folder).text)
             else -> null
         }
     }
 
     /** Every match in the items, oldest first. [cache] keeps each item's
      *  text as shown. */
-    fun hits(query: String, items: Iterable<HerdrChatItem>, cites: Map<String, List<Cite>>, cache: ShownCache): List<AgentFindHit> {
+    fun hits(query: String, items: Iterable<HerdrChatItem>, cites: Map<String, List<Cite>>, cache: ShownCache, folder: String? = null): List<AgentFindHit> {
         val q = query.trim()
         if (q.isEmpty()) return emptyList()
         val out = ArrayList<AgentFindHit>()
         for (item in items) {
-            val shown = cache.shown(item, cites) ?: continue
+            val shown = cache.shown(item, cites, folder) ?: continue
             val total = maxOf(1, shown.length).toDouble()
             var at = 0
             for (line in shown.split("\n")) {
@@ -194,11 +195,11 @@ object AgentFind {
         private class Entry(val text: String, val cited: Boolean, val shown: String?)
         private val map = HashMap<String, Entry>()
 
-        fun shown(item: HerdrChatItem, cites: Map<String, List<Cite>>): String? {
+        fun shown(item: HerdrChatItem, cites: Map<String, List<Cite>>, folder: String? = null): String? {
             val text = item.text ?: ""
             val cited = cites[item.id] != null
             map[item.id]?.let { if (it.text == text && it.cited == cited) return it.shown }
-            val s = AgentFind.shown(item, cites)
+            val s = AgentFind.shown(item, cites, folder)
             map[item.id] = Entry(text, cited, s)
             return s
         }

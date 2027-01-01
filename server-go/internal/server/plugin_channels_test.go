@@ -43,7 +43,7 @@ func pluginTurn(c pluginchannels.Chat) pluginchannels.Turn {
 
 func pluginFrame(t *testing.T, s *Server, model string, b *bots.BotProfile, turn pluginchannels.Turn) *jsonx.Object {
 	t.Helper()
-	frame, err := s.pluginChatFrame("th1", model, b, turn)
+	frame, err := s.pluginChatFrame("th1", model, false, b, turn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,16 +153,16 @@ func TestPluginChatWithoutToolsNeverRunsOnAnAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m, err := s.pluginChatModel(ctx, db, id, bot, true); err != nil || m != "agent:m" {
+	if m, _, err := s.pluginChatModel(ctx, db, id, bot, true); err != nil || m != "agent:m" {
 		t.Fatalf("with tools: %q %v", m, err)
 	}
-	if m, err := s.pluginChatModel(ctx, db, id, bot, false); err == nil {
+	if m, _, err := s.pluginChatModel(ctx, db, id, bot, false); err == nil {
 		t.Fatalf("without tools it runs on %q", m)
 	} else if !strings.Contains(err.Error(), "agent:m") {
 		t.Fatalf("the reason names no model: %v", err)
 	}
 	mustExec(t, db, `INSERT OR REPLACE INTO app_settings (id, settings_data, created_at, updated_at) VALUES ('default', '{"chat":{"defaultModel":"llm:m"}}', 'x', 'x')`)
-	if m, err := s.pluginChatModel(ctx, db, id, bot, false); err != nil || m != "llm:m" {
+	if m, _, err := s.pluginChatModel(ctx, db, id, bot, false); err != nil || m != "llm:m" {
 		t.Fatalf("with a plain default model: %q %v", m, err)
 	}
 }

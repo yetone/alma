@@ -10,7 +10,7 @@ Just opened Alma and not sure where to begin? Pick one of these and follow along
 
 You need a project folder, and Claude Code, Codex or another coding agent installed and signed in. If you have none, Alma can install one for you.
 
-1. Switch the sidebar to agents with the button at its top (⌘⇧A on a Mac). If it says **Set up coding agents**, click **Set up**: Alma installs Herdr Core and a coding agent. Agents run inside Herdr Core, so they keep going when you close Alma.
+1. Switch the sidebar to agents with the button at its top (⌘⇧A on a Mac). If it says **Set up coding agents**, click **Install**: Alma installs what the card lists, Herdr Core and, if this computer has no coding agent yet, Claude Code. Agents run inside Herdr Core, so they keep going when you close Alma.
 2. Open **New workspace…**, choose the project folder, pick an agent under **Start**, and click **Create**.
 3. Let it get to know the project first:
 

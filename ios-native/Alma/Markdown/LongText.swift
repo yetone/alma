@@ -161,6 +161,7 @@ struct LongTextNote: View {
     let full: String
     let shown: String
     @State private var open = false
+    @Environment(\.longTextSource) private var source
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -172,19 +173,20 @@ struct LongTextNote: View {
                 .foregroundStyle(Theme.accent)
                 .buttonStyle(.plain)
         }
-        .sheet(isPresented: $open) { LongTextSheet(text: full) }
+        .sheet(isPresented: $open) { LongTextSheet(text: full, source: source) }
     }
 }
 
 /// All of a long message, laid out a piece at a time as it scrolls in.
 struct LongTextSheet: View {
-    let text: String
+    /// What a copy gives.
+    let source: String
     private let pieces: [String]
     @Environment(\.dismiss) private var dismiss
     @State private var copied = false
 
-    init(text: String) {
-        self.text = text
+    init(text: String, source: String? = nil) {
+        self.source = source ?? text
         pieces = LongText.pieces(text)
     }
 
@@ -207,7 +209,7 @@ struct LongTextSheet: View {
                 }
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
-                        UIPasteboard.general.string = text
+                        UIPasteboard.general.string = source
                         copied = true
                     } label: {
                         if copied {
@@ -226,6 +228,9 @@ extension EnvironmentValues {
     /// The words of the reply whose rest the chat list shows in rows after
     /// it (LongText.rows): its MarkdownText shows only the first row.
     @Entry var longReplyRows: String? = nil
+    /// The words as they were written, when what is shown says a file's name
+    /// for its path (ReplyPaths.swift).
+    @Entry var longTextSource: String? = nil
 }
 
 /// One row of a long reply after the reply's own (LongText.rows); the last
@@ -235,6 +240,7 @@ struct LongReplyRow: View, Equatable {
     let message: ChatMessage
     let last: Bool
     let personal: Bool
+    @Environment(\.sideChatDoor) private var sideChatDoor
     @State private var selecting = false
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
@@ -264,7 +270,7 @@ struct LongReplyRow: View, Equatable {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.Spacing.gutter)
-        .sheet(isPresented: $selecting) { SelectTextSheet(text: text, onQuote: nil) }
+        .sheet(isPresented: $selecting) { SelectTextSheet(text: text, onQuote: nil, onAskSide: message.isOptimistic ? nil : sideChatDoor?.asks(about: message, shown: text)) }
     }
 }
 

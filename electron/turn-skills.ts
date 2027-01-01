@@ -35,6 +35,8 @@ export interface TurnSkillsRequest {
     acp: boolean;
     /** The auto-selection candidates: enabled, offered, inside the allow list. */
     enabledSkills: Skill[];
+    /** The skills the user's message names with "/": this turn has them whatever the chat's selection is (X: @zyh6036). */
+    namedSkillIds?: readonly string[];
 }
 
 export interface TurnSkills {
@@ -44,13 +46,18 @@ export interface TurnSkills {
     /**
      * Auto mode: the picks' <available_skills>, for the turn's context
      * (turnContext.ts). A thread's picks grow, and in the system prompt each
-     * new one had the whole history billed again (Discord: xinmm). '' for none,
-     * and for an ACP agent, whose prompt lists them.
+     * new one had the whole history billed again (Discord: xinmm). An
+     * ACP agent's come here too, each with its path (postmortem 727). '' for
+     * none.
      */
     picked: string;
     names: string[];
     alwaysInject: string[];
     requiredTools: string[];
+    /** Tools in requiredTools introduced solely by auto-selected skills (not always-inject, group-chat, presentation, or explicit selection). */
+    autoRequiredTools?: string[];
+    /** Subset of autoRequiredTools required by this turn's newly auto-selected skills (analysisSkillIds). */
+    pickedRequiredTools?: string[];
 }
 
 let goServer: { base: string; secret: string } | null = null;
@@ -78,6 +85,7 @@ export function turnSkillsGoBody(req: TurnSkillsRequest): Record<string, unknown
         acp: req.acp,
         enabledIds: split.enabled,
         unofferedIds: split.unoffered,
+        ...(req.namedSkillIds?.length ? { namedSkillIds: [...req.namedSkillIds] } : {}),
     };
 }
 
@@ -144,7 +152,7 @@ const ACP_SKILLS_TEXT = `\n\nThere is no Skill tool here. To use a skill from <a
 export const OTHER_SKILLS_INTRO =
     'Also installed and enabled: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), load it with the Skill tool by name.';
 export const OTHER_SKILLS_INTRO_ACP =
-    'Also installed and enabled, not picked for this message: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), read the SKILL.md at the path listed for it.';
+    'Also installed and enabled: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), read the SKILL.md at the path listed for it.';
 
 function otherSkillsText(req: TurnSkillsRequest, ids: readonly string[]): string {
     if (!req.auto || req.forceNoTools || req.hideOtherSkills) return '';
@@ -155,10 +163,25 @@ function otherSkillsText(req: TurnSkillsRequest, ids: readonly string[]): string
     return text ? `\n\n<other_skills>\n${req.acp ? OTHER_SKILLS_INTRO_ACP : OTHER_SKILLS_INTRO}\n${text}\n</other_skills>` : '';
 }
 
+/**
+ * Tells the model which skills the user's message names with "/", so that it
+ * loads them instead of weighing whether they fit. Go's twin:
+ * skills/turn.go namedSkillsText.
+ */
+function namedSkillsText(ids: readonly string[], acp?: boolean): string {
+    const names = ids.map(id => `"${skillsManager.getSkillById(id)?.name ?? ''}"`).join(', ');
+    const how = acp
+        ? "Read each one's SKILL.md at the path listed for it before anything else and follow it."
+        : 'Load each with the Skill tool before anything else and follow it.';
+    return `The user named with / in this message: ${names}. ${how}`;
+}
+
 /** This process's own reading (the fallback). */
 export function turnSkills(req: TurnSkillsRequest): TurnSkills {
     const { enabledSkills } = req;
     let ids: string[] = [];
+    const eagerIds = new Set<string>();
+    const currentAnalysisIds = new Set<string>();
     if (req.auto) {
         // Merge with previously accumulated skills from this thread's messages.
         // Earlier picks keep their place: this order is the order of
@@ -173,6 +196,7 @@ export function turnSkills(req: TurnSkillsRequest): TurnSkills {
                 }
             }
         }
+        for (const id of req.analysisSkillIds ?? []) currentAnalysisIds.add(id);
         ids = mergeAutoSelection(earlierSkillIds, req.analysisSkillIds);
 
         // Group chats always get the Telegram API, send-file and friends.
@@ -180,14 +204,20 @@ export function turnSkills(req: TurnSkillsRequest): TurnSkills {
         if (mapping?.chatId?.startsWith('-')) {
             for (const skillName of GROUP_CHAT_SKILLS) {
                 const skill = enabledSkills.find(s => s.name === skillName);
-                if (skill && !ids.includes(skill.id)) ids.push(skill.id);
+                if (skill) {
+                    eagerIds.add(skill.id);
+                    if (!ids.includes(skill.id)) ids.push(skill.id);
+                }
             }
         }
 
         // Presentation requests never depend on the tool model's choice alone.
         if (req.presentation) {
             const presentationSkill = enabledSkills.find(skill => skill.name.toLowerCase() === 'presentations');
-            if (presentationSkill && !ids.includes(presentationSkill.id)) ids.push(presentationSkill.id);
+            if (presentationSkill) {
+                eagerIds.add(presentationSkill.id);
+                if (!ids.includes(presentationSkill.id)) ids.push(presentationSkill.id);
+            }
         }
     } else if (Array.isArray(req.threadSkillIds) && req.threadSkillIds.length > 0) {
         ids = [...(req.threadSkillIds as string[])];
@@ -209,30 +239,80 @@ export function turnSkills(req: TurnSkillsRequest): TurnSkills {
     const off = !req.auto && skillsChosenOff(req.threadSkillIds, req.defaultSkillSelection);
     const alwaysInjectSkills = off ? [] : skillsManager.getAlwaysInjectSkills();
     for (const skill of alwaysInjectSkills) {
+        eagerIds.add(skill.id);
         if (!ids.includes(skill.id)) ids.push(skill.id);
     }
-    if (req.forceNoTools) ids = [];
+    // The ones the message names come last, for this turn only. own is what
+    // the chat has without them: the system prompt lists no more than that, so
+    // naming a skill does not have the history billed again.
+    let own = [...ids];
+    let named: string[] = [];
+    for (const id of new Set(req.namedSkillIds ?? [])) {
+        const skill = enabledSkills.find(s => s.id === id);
+        if (!skill || (allow && !allow.has(skill.name.toLowerCase()))) continue;
+        eagerIds.add(id);
+        named.push(id);
+        if (!ids.includes(id)) ids.push(id);
+    }
+    if (req.forceNoTools) {
+        ids = [];
+        own = [];
+        named = [];
+    }
 
     const out: TurnSkills = { skillIds: ids, prompt: '', picked: '', names: [], alwaysInject: alwaysInjectSkills.map(s => s.name), requiredTools: [] };
-    if (ids.length === 0) return out;
+    if (ids.length === 0) {
+        // Auto mode with no always-inject skills enabled and no picks yet:
+        // still emit <other_skills> and the baseline Bash/Skill tools on turn 1
+        // so the first auto-picked skill on a later turn does not mutate the
+        // system prompt or tool list and drop the prompt cache.
+        if (req.auto && !req.forceNoTools && enabledSkills.length > 0) {
+            const other = otherSkillsText(req, []);
+            if (other || req.acp) out.prompt = `${other}${req.acp ? ACP_SKILLS_TEXT : ''}`;
+            out.requiredTools = ['Bash', 'Skill'];
+        }
+        return out;
+    }
 
     const listed = (l: string[]): string => {
         const text = l.length > 0 ? skillsManager.buildSkillsContext(l, { withPaths: req.acp }) : '';
         return text ? `<available_skills>\n${text}\n</available_skills>` : '';
     };
     const always = new Set(alwaysInjectSkills.map(s => s.id));
-    const inPrompt = req.auto && !req.acp ? [...always] : ids;
-    if (inPrompt !== ids) out.picked = listed(ids.filter(id => !always.has(id)));
+    const inPrompt = req.auto ? [...always] : own;
+    out.picked = listed(ids.filter(id => !inPrompt.includes(id)));
+    if (named.length > 0) out.picked += `${out.picked && '\n\n'}${namedSkillsText(named, req.acp)}`;
     const head = listed(inPrompt);
-    if (head || out.picked) {
-        out.prompt = `${head && `\n\n${head}`}${otherSkillsText(req, inPrompt)}${req.acp ? ACP_SKILLS_TEXT : ''}`;
-        out.names = skillsManager.getSkillsForThread(ids).map(s => s.name);
+    const other = otherSkillsText(req, inPrompt);
+    if (head || other || (req.auto && out.picked)) {
+        out.prompt = `${head && `\n\n${head}`}${other}${req.acp ? ACP_SKILLS_TEXT : ''}`;
+    } else if (req.auto && !req.forceNoTools && req.acp && enabledSkills.length > 0) {
+        out.prompt = ACP_SKILLS_TEXT;
     }
+    if (head || out.picked) out.names = skillsManager.getSkillsForThread(ids).map(s => s.name);
     const required = new Set(['Bash', 'Skill']);
+    const eagerTools = new Set(['Bash', 'Skill']);
+    const currentAllowed = new Set<string>();
     for (const skillId of ids) {
         const skill = skillsManager.getSkillById(skillId);
-        if (skill?.allowedTools) for (const tool of skill.allowedTools) required.add(tool);
+        if (skill?.allowedTools) {
+            const isEager = !req.auto || eagerIds.has(skillId);
+            const isCurrent = req.auto && currentAnalysisIds.has(skillId);
+            for (const tool of skill.allowedTools) {
+                required.add(tool);
+                if (isEager) eagerTools.add(tool);
+                if (isCurrent) currentAllowed.add(tool);
+            }
+        }
     }
     out.requiredTools = [...required];
+    if (req.auto) {
+        const autoOnly = out.requiredTools.filter(t => !eagerTools.has(t));
+        if (autoOnly.length > 0) {
+            out.autoRequiredTools = autoOnly;
+            const pickedOnly = autoOnly.filter(t => currentAllowed.has(t));
+            if (pickedOnly.length > 0) out.pickedRequiredTools = pickedOnly;
+        }
+    }
     return out;
 }

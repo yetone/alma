@@ -697,7 +697,7 @@
         "new_string": "BETA\nGAMMA"
       },
       "native": true,
-      "output": "{\"file_path\":\"crlf.txt\",\"replacements\":1,\"changed\":true,\"preview\":\"alpha\\r\\nBETA\\r\\nGAMMA hello\\r\\n\",\"start_line\":2}",
+      "output": "{\"file_path\":\"crlf.txt\",\"replacements\":1,\"changed\":true,\"diff\":\" 1:alpha\\n-2:beta\\n-3:gamma hello\\n+2:BETA\\n+3:GAMMA hello\",\"start_line\":2}",
       "after": {
         "Zeta.txt": "z\n",
         "_under.txt": "u\n",
@@ -726,7 +726,7 @@
         "new_string": "B"
       },
       "native": true,
-      "output": "{\"file_path\":\"mixed.txt\",\"replacements\":1,\"changed\":true,\"preview\":\"a\\r\\nB\\nc\\rd hello\\n\",\"start_line\":2}",
+      "output": "{\"file_path\":\"mixed.txt\",\"replacements\":1,\"changed\":true,\"diff\":\" 1:a\\n-2:b\\n+2:B\\n 3:c\\n 4:d hello\",\"start_line\":2}",
       "after": {
         "Zeta.txt": "z\n",
         "_under.txt": "u\n",
@@ -756,7 +756,7 @@
         "replace_all": true
       },
       "native": true,
-      "output": "{\"file_path\":\"lf.txt\",\"replacements\":4,\"changed\":true,\"preview\":\"0ne\\ntw0\\nthree\\nhell0 w0rld\\n\",\"start_line\":1}",
+      "output": "{\"file_path\":\"lf.txt\",\"replacements\":4,\"changed\":true,\"diff\":\"-1:one\\n-2:two\\n+1:0ne\\n+2:tw0\\n 3:three\\n-4:hello world\\n+4:hell0 w0rld\",\"start_line\":1}",
       "after": {
         "Zeta.txt": "z\n",
         "_under.txt": "u\n",
@@ -785,7 +785,7 @@
         "new_string": "edited"
       },
       "native": true,
-      "output": "{\"file_path\":\"SUB\\\\b.txt\",\"replacements\":1,\"changed\":true,\"preview\":\"edited hello\\n\",\"start_line\":1}",
+      "output": "{\"file_path\":\"SUB\\\\b.txt\",\"replacements\":1,\"changed\":true,\"diff\":\"-1:rewritten hello\\n+1:edited hello\",\"start_line\":1}",
       "after": {
         "Zeta.txt": "z\n",
         "_under.txt": "u\n",
@@ -813,7 +813,7 @@
         "old_string": "not there",
         "new_string": "x"
       },
-      "output": "{\"file_path\":\"lf.txt\",\"replacements\":0,\"changed\":false,\"preview\":\"0ne\\ntw0\\nthree\\nhell0 w0rld\\n\"}",
+      "error": "\"old_string was not found in lf.txt, so nothing was changed. Nothing close to it is there either: Read the file again, its text may have changed or be in another file.\"",
       "after": {
         "Zeta.txt": "z\n",
         "_under.txt": "u\n",

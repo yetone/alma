@@ -28,15 +28,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -149,6 +153,38 @@ object LiveChunks {
     fun isLetter(c: Int): Boolean =
         c in 65..90 || c in 97..122 || (c in 0xc0..0x24f && c != 0xd7 && c != 0xf7) ||
             c in 0x3040..0x30ff || c in 0x3400..0x9fff || c in 0xac00..0xd7af || c in 0xf900..0xfaff
+
+    /**
+     * A text cut at its blank lines, code fences kept whole: the thinking is
+     * drawn a paragraph at a time while it is translated ([LiveThinking]).
+     */
+    fun paragraphs(source: String): List<String> {
+        val out = ArrayList<String>()
+        val cur = ArrayList<String>()
+        var fenceCh = ' '
+        var fenceLen = 0
+        fun close() {
+            if (cur.isNotEmpty()) out += cur.joinToString("\n")
+            cur.clear()
+        }
+        for (line in source.split("\n")) {
+            val bare = line.trim()
+            val ch = bare.firstOrNull() ?: ' '
+            val run = if (ch == '`' || ch == '~') bare.takeWhile { it == ch }.length else 0
+            if (fenceLen > 0) {
+                if (ch == fenceCh && run >= fenceLen && run == bare.length) fenceLen = 0
+            } else if (run >= 3) {
+                fenceCh = ch
+                fenceLen = run
+            } else if (bare.isEmpty()) {
+                close()
+                continue
+            }
+            cur += line
+        }
+        close()
+        return out
+    }
 
     fun blocks(source: String, streaming: Boolean): List<LiveBlock> {
         val lines = source.split("\n")
@@ -522,6 +558,51 @@ object LiveTranslator {
 
 /** Set by the chat views whose assistant text may be translated. */
 val LocalLiveTranslatable = compositionLocalOf { false }
+
+/**
+ * The model's thinking, where it is open: plain quiet words. With live
+ * translation on, each paragraph has its translation under it (or in its
+ * place), as on desktop (Discord: jujuxia). No translate button with it off:
+ * thinking is read in passing, and one under every thought would be clutter.
+ * [live]: still being written, where the caller knows it; an agent's chat only
+ * sees its text grow, which is told from the text itself.
+ */
+@Composable
+internal fun LiveThinking(text: String, live: Boolean, style: TextStyle, color: Color) {
+    if (!LiveTranslator.active) { ThinkingWords(text, style, color); return }
+    // The text as it last stood still; null until first seen.
+    var settled by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(if (live) null else text) {
+        if (live) return@LaunchedEffect
+        if (settled != null) delay(LiveCompose.SETTLE_MS)
+        settled = text
+    }
+    val writing = live || (settled != null && settled != text)
+    val parts = remember(text) { LiveChunks.paragraphs(text) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        parts.forEachIndexed { i, part ->
+            key(i) { ThinkingParagraph(part, writing && i == parts.lastIndex, style, color) }
+        }
+    }
+}
+
+/** One paragraph of it: skipped while its own words stand, whatever comes below. */
+@Composable
+private fun ThinkingParagraph(text: String, live: Boolean, style: TextStyle, color: Color) {
+    CompositionLocalProvider(LocalLiveTranslatable provides true) {
+        LiveProse(text, live, render = { words, _ -> ThinkingWords(words, style, color) }) { ThinkingWords(text, style, color) }
+    }
+}
+
+/**
+ * Not through `T`: that looks the string up in the UI-language table and
+ * caches it, so in Chinese every streamed token parsed and kept one more copy
+ * of the whole growing text.
+ */
+@Composable
+private fun ThinkingWords(text: String, style: TextStyle, color: Color) {
+    androidx.compose.material3.Text(text, color = color, style = style)
+}
 
 /**
  * A prose block of an assistant reply ([text]), with its translation under it

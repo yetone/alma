@@ -41,6 +41,8 @@ type D6PersonalSettings struct {
 	Permissions    map[string]D6PermissionMode `json:"permissions"`
 	DailyBudgetUsd *float64                    `json:"dailyBudgetUsd"`
 	Routing        D6Routing                   `json:"routing"`
+	// NewTopics: she starts a new main conversation when the topic changed.
+	NewTopics bool `json:"newTopics"`
 }
 
 // D6Today is PersonalOverview.today.

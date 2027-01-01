@@ -5,6 +5,7 @@ package turnprep
 // turnSkillsRequest), built from Go's state.
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -72,6 +73,30 @@ type SkillsBodyInputs struct {
 	// Enabled are the cache's enabled skills (getAllSkills order) with
 	// Offered whether an offer gate lets each through.
 	Enabled []OfferedSkill
+	// NamedSkillIDs are the skills the user's message names with "/"
+	// (NamedSkillIDs of its row's metadata).
+	NamedSkillIDs []string
+}
+
+// NamedSkillIDs are the ids of the skills a message's metadata names
+// (slashSelectedSkills [{id, name}], what the composer's "/" sends), in
+// order, each once. electron/skills/manualSkills.ts slashSkillIds.
+func NamedSkillIDs(meta *jsonx.Object) []string {
+	if meta == nil {
+		return nil
+	}
+	l, _ := meta.Val("slashSelectedSkills").([]any)
+	var out []string
+	for _, v := range l {
+		o, ok := jsonx.AsObject(v)
+		if !ok || o == nil {
+			continue
+		}
+		if id, _ := o.Val("id").(string); id != "" && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // OfferedSkill is one enabled skill of the cache.
@@ -164,6 +189,13 @@ func SkillsBody(in SkillsBodyInputs) Body {
 	b.Set("acp", in.ACP)
 	b.Set("enabledIds", enabled)
 	b.Set("unofferedIds", unoffered)
+	if len(in.NamedSkillIDs) > 0 {
+		l := make([]any, len(in.NamedSkillIDs))
+		for i, id := range in.NamedSkillIDs {
+			l[i] = id
+		}
+		b.Set("namedSkillIds", l)
+	}
 	return Body{Value: b}
 }
 

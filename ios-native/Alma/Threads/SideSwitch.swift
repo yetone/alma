@@ -7,7 +7,7 @@
 import SwiftUI
 
 enum SidebarSide: Hashable {
-    case alma, herdr, screen
+    case inbox, alma, herdr, screen
 }
 
 extension EnvironmentValues {
@@ -243,6 +243,7 @@ struct SideSwitch: View {
 
     private func title(_ s: SidebarSide) -> String {
         switch s {
+        case .inbox: String(localized: "Inbox")
         case .alma: "Alma"
         case .herdr: "herdr"
         case .screen: String(localized: "Remote Desktop")
@@ -272,6 +273,10 @@ struct SideSwitch: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: 15, height: 15)
+        case .inbox:
+            Image(systemName: "tray")
+                .font(.system(size: 12, weight: .semibold))
+                .frame(width: 16, height: 16)
         case .screen:
             Image(systemName: "display")
                 .font(.system(size: 12, weight: .semibold))
@@ -286,6 +291,7 @@ extension ThreadsLayout {
         case .recents: "clock"
         case .projects: "folder"
         case .gtd: "checklist"
+        case .smart: "sparkles"
         }
     }
 }

@@ -24,6 +24,7 @@ import {
     loadActiveWorkState,
     persistedActiveWorkPrompt,
     resumeHint,
+    userWords,
     writeActiveWorkFile,
     type ActiveWorkTodo,
 } from './active-work';
@@ -190,16 +191,18 @@ function extractTextFromModelContent(content: ModelMessage['content']): string {
     return parts.join('\n').trim();
 }
 
-function extractLatestUserObjective(messages: ModelMessage[]): string | null {
+export function extractLatestUserObjective(messages: ModelMessage[]): string | null {
     for (let i = messages.length - 1; i >= 0; i--) {
         const msg = messages[i];
         if (!msg || msg.role !== 'user') continue;
         const text = extractTextFromModelContent(msg.content);
         if (!text) continue;
-        if (text.length > MAX_CONTINUATION_OBJECTIVE_LENGTH) {
-            return `${text.slice(0, MAX_CONTINUATION_OBJECTIVE_LENGTH)}...`;
+        const words = userWords(text);
+        if (words.length > MAX_CONTINUATION_OBJECTIVE_LENGTH) {
+            return `${words.slice(0, MAX_CONTINUATION_OBJECTIVE_LENGTH)}...`;
         }
-        return text;
+        // A message of pictures alone has no words, and an older one is not the task.
+        return words || null;
     }
     return null;
 }

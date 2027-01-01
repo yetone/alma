@@ -162,20 +162,19 @@ func (s *Server) turnPromptHead(threadID string, in, out *jsonx.Object) {
 		cancel()
 	}
 	s.prepReqs.Update(id, func(q *turnprep.Request) {
-		q.SkillIDs, q.SkillsWhy, q.SkillName = ids, skillsWhy, name   // G7 step 4.2c
-		q.SkillsRequired = turnprep.SkillsRequired(out.Val("skills")) // group 3
+		q.SkillIDs, q.SkillsWhy, q.SkillName = ids, skillsWhy, name                        // G7 step 4.2c
+		q.SkillsRequired = turnprep.SkillsRequired(out.Val("skills"))                      // group 3
+		q.SkillsAutoTools, q.SkillsPickedTools = turnprep.SkillsAutoTools(out.Val("skills"))
 		if q.Native != nil {
 			q.Native.Skills, q.Native.SkillsWhy = natSkills, natSkillsWhy // G7 part 4
 		}
 	})
-	sk, _ := jsonx.AsObject(in.Val("skills"))
-	acp := sk != nil && sk.Val("acp") == true
 	if !in.Has("guide") {
-		s.prepHeads.Put(id, out.Clone(), acp)
+		s.prepHeads.Put(id, out.Clone())
 		return
 	}
 	g, _ := jsonx.AsObject(out.Val("guide"))
-	h, why := turnprep.ComposeHead(out, g, acp)
+	h, why := turnprep.ComposeHead(out, g)
 	out.Set("head", h.Answer(why))
 	logHead(threadID, h, why)
 	s.keepHead(id, out, h, why)
@@ -190,14 +189,14 @@ func (s *Server) turnToolsHead(in, out *jsonx.Object) {
 	}
 	threadID, _ := in.Val("threadId").(string)
 	s.turnToolsRequest(id, in, out) // G7c
-	prompt, acp := s.prepHeads.Take(id)
+	prompt := s.prepHeads.Take(id)
 	if prompt == nil {
 		out.Set("head", (*turnprep.Head)(nil).Answer("no turn_prompt"))
 		logHead(threadID, nil, "no turn_prompt")
 		return
 	}
 	g, _ := jsonx.AsObject(out.Val("guide"))
-	h, why := turnprep.ComposeHead(prompt, g, acp)
+	h, why := turnprep.ComposeHead(prompt, g)
 	out.Set("head", h.Answer(why))
 	logHead(threadID, h, why)
 	s.keepHead(id, prompt, h, why)
@@ -478,7 +477,7 @@ func (s *Server) turnStreamInputs(ctx context.Context, db *sql.DB, providerID, m
 	if err != nil {
 		return nil, "thread title"
 	}
-	in := turnprep.StreamInputs{ModelID: modelID, Cron: cron, ACP: jsonx.ToString(row.Val("type")) == "acp", OverflowDir: turnprep.OverflowDir()}
+	in := turnprep.StreamInputs{ModelID: modelID, Cron: cron, OverflowDir: turnprep.OverflowDir()}
 	var raw string
 	switch err := db.QueryRowContext(ctx, `SELECT settings_data FROM app_settings WHERE id = 'default'`).Scan(&raw); {
 	case errors.Is(err, sql.ErrNoRows):
@@ -890,6 +889,9 @@ func (s *Server) turnToolsRequest(id string, in, out *jsonx.Object) {
 		// G7 (d) step 1: a hand-picked list goes through gateChosenTools
 		// after the keys (turn-tool-set.ts); Compose runs it.
 		q.ActiveTools, q.ActiveToolsWhy, q.Chosen = turnprep.ActiveToolsAnswer(out.Val("keys")), "", nil
+		if q.LaterTools = turnprep.LaterToolsAnswer(out.Val("keys")); lead || isChosen {
+			q.LaterTools = nil // the gate decides these turns' tools
+		}
 		if isChosen && res != nil {
 			q.Chosen, q.ActiveToolsWhy = chosenGateInputs(in, res, chosen)
 			if q.ActiveToolsWhy != "" {

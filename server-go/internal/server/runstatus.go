@@ -284,7 +284,7 @@ func lastReplyOnPath(ctx context.Context, db *sql.DB, path []string) (reply *jso
 		if role == "user" {
 			return nil, true, true
 		}
-		if role != "assistant" || outsideNotice(m, md) {
+		if role != "assistant" || outsideNotice(m, md) || compactionRow(md) {
 			continue
 		}
 		parts, _ := m.Val("parts").([]any)

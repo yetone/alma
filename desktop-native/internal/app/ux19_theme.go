@@ -88,7 +88,7 @@ func (a *App) ux19ThemeItems(q string) []thItem {
 	}
 	q = strings.ToLower(strings.TrimSpace(q))
 	var out []thItem
-	def := i18n.T("settings.themeConfig.default", "Default (Built-in)")
+	def := i18n.T("settings.themeConfig.default", "Default")
 	if q == "" || strings.Contains(strings.ToLower(def), q) {
 		out = append(out, thItem{label: def})
 	}
@@ -150,6 +150,7 @@ func (a *App) ux19Save(name string) {
 		v = name
 	}
 	cfg, _ := tree["themeConfig"].(map[string]any)
+	a.qq2006Picked(slot, cfg[slot], v) // qq2006_events.go
 	kv := a.tcPickKV(cfg, slot, v)
 	patch := map[string]any{}
 	for i := 0; i+1 < len(kv); i += 2 {
@@ -291,7 +292,7 @@ func (a *App) thList(c *ui.Context, p *theme.Palette, items []thItem) {
 	s := &a.th
 	if len(items) == 0 {
 		ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-			ui.Text(c, i18n.T("settings.themeConfig.noThemesFound", "No themes found matching your search.")).
+			ui.Text(c, i18n.T("settings.themeConfig.noThemesFound", "No themes match your search.")).
 				FontSize(textSm).TextColor(p.MutedForeground)
 		})
 		return

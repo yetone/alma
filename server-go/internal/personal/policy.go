@@ -37,6 +37,9 @@ type Settings struct {
 	DailyBudgetUsd *float64
 	Routing        Routing
 	AckReaction    *string
+	// NewTopics lets the main conversation start over by itself when the
+	// topic clearly changes (newtopic.go). Off unless the person turns it on.
+	NewTopics bool
 }
 
 type Routing struct {
@@ -104,6 +107,9 @@ func (s Settings) JS() *jsonx.Object {
 		o.Set("ackReaction", nil)
 	} else {
 		o.Set("ackReaction", *s.AckReaction)
+	}
+	if s.NewTopics {
+		o.Set("newTopics", true)
 	}
 	return o
 }
@@ -212,6 +218,7 @@ func NormalizeSettings(raw any) Settings {
 	}
 	out.ReportResults = boolField(raw, "reportResults", d.ReportResults)
 	out.Proactive = boolField(raw, "proactive", d.Proactive)
+	out.NewTopics = boolField(raw, "newTopics", d.NewTopics)
 	routing, _ := field(raw, "routing")
 	out.Routing = Routing{
 		Email:         boolField(routing, "email", d.Routing.Email),
@@ -945,6 +952,7 @@ var (
 	// model let slip inside it ("(no output京)"): still silence. Only the
 	// whole reply, so "… (no output from the linter)" is never taken for one.
 	noOutputBracketStray = lazyre.New("(?i)^[\\s\"'`*_“”「」『』]*[(（]\\s*" + noOutputWords + "[^()（）\\n]{0,16}[)）][\\s\"'`*_“”「」『』。.]*$")
+	noOutputHead         = lazyre.New("(?i)^[\\s\"'`*_“”「」『』]*[(（]\\s*" + noOutputWords + "\\s*[)）]")
 	hbHead               = lazyre.New(`(?i)^HEARTBEAT_OK`)
 	hbTail               = lazyre.New(`(?i)HEARTBEAT_OK\s*$`)
 )
@@ -957,6 +965,13 @@ func IsQuietRunReply(text string) bool {
 	}
 	h := jsonx.TrimJS(collapseJSSpace(t))
 	return hbHead.MatchString(h) || hbTail.MatchString(h)
+}
+
+// OpensQuiet is IsQuietRunReply for a room, where a bot that stays quiet
+// sometimes goes on to say why ("(no output)\nThis one is for @dev."): the
+// sentinel it opens with is its answer, the rest is not for the room.
+func OpensQuiet(text string) bool {
+	return IsQuietRunReply(text) || noOutputHead.MatchString(text)
 }
 
 // ── helpers ─────────────────────────────────────────────────────────────

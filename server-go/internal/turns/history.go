@@ -453,7 +453,7 @@ func readToolModelOutput(vision *bool) func(ai.ToModelOutputOptions) (provider.T
 					}
 					return provider.ToolResultOutput{Type: "content", Content: []provider.ToolResultContent{
 						{Type: "text", Text: content},
-						{Type: "file", Data: provider.FileData{Type: "data", Data: b64}, MediaType: mt},
+						{Type: "file", Data: provider.FileData{Type: "data", Data: b64}, MediaType: mt, Filename: readImagePath(content)},
 					}}, nil
 				}
 			}
@@ -461,6 +461,17 @@ func readToolModelOutput(vision *bool) func(ai.ToModelOutputOptions) (provider.T
 		}
 		return provider.ToolResultOutput{}, errHistoryFallback("Read output of an odd type")
 	}
+}
+
+var readImageLine = lazyre.New(`^Image ([^\n]+): \d+×\d+, image/`)
+
+// readImagePath is read.ts readImagePath: the path a Read image came from, out
+// of the line written about it.
+func readImagePath(content string) string {
+	if m := readImageLine.FindStringSubmatch(content); m != nil {
+		return m[1]
+	}
+	return ""
 }
 
 func isNullishJS(v any) bool { return v == nil || jsjson.IsUndefined(v) }
@@ -486,6 +497,10 @@ const attachmentUnavailable = "[attachment unavailable: the stored payload is no
 
 // sanitizeModelMessages is modelMessageSanitizer.ts's.
 func sanitizeModelMessages(msgs []ai.ModelMessage) []ai.ModelMessage {
+	if cleaned, n := stripEmptyToolResultTexts(msgs); n > 0 {
+		log.Printf("[modelMessageSanitizer] dropped %d empty text block(s) from tool result(s)", n)
+		msgs = cleaned
+	}
 	filled := 0
 	for mi := range msgs {
 		m := &msgs[mi]

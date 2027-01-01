@@ -38,6 +38,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/sidechat"
 )
 
 // GroupB22 is the B22 routes' kill-switch name.
@@ -1227,6 +1228,7 @@ func (s *Service) branch(w http.ResponseWriter, r *http.Request, body []byte, ov
 		}
 	}
 	srcID := router.Param(r, "id")
+	sideRun, isSide := sidechat.Asked(in.Val(sidechat.RecordKey))
 
 	status := 0
 	var branch *jsonx.Object
@@ -1361,6 +1363,9 @@ func (s *Service) branch(w http.ResponseWriter, r *http.Request, body []byte, ov
 		}
 		meta := jsonx.NewObject()
 		meta.Set("branchOf", srcID)
+		if isSide {
+			meta.Set(sidechat.RecordKey, sidechat.Record(srcID, len(copies), sideRun))
+		}
 		if srcMeta, ok := jsonx.AsObject(src.Val("metadata")); ok {
 			if tg, ok := jsonx.AsObject(srcMeta.Val("threadGroup")); ok {
 				if id, ok1 := tg.Val("id").(string); ok1 && strings.TrimSpace(id) != "" {

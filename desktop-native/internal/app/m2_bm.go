@@ -7,7 +7,8 @@ package app
 // normalizeSubgraphIds, BEAUTIFUL_OPTIONS, renderStreamingMermaid), bundled
 // by bun as one IIFE that defines m2BmRender(code, streaming) → SVG. It
 // runs in goja, in a goroutine of its own: one layout takes ~100ms warm,
-// the engine ~300ms to load. m2_svg.go paints the SVG. While a layout
+// the engine ~300ms to load; on the web in a thread of the browser's own
+// engine, as goja there held the page up. m2_svg.go paints the SVG. While a layout
 // runs, the block shows the native layout (merParse) and swaps when the
 // SVG comes; a closed block waits for it briefly first, so that most
 // diagrams never show the native one.
@@ -18,20 +19,17 @@ package app
 //	  --banner="var __require=null;" --outfile=bm2.js && gzip -9 bm2.js
 
 import (
-	"bytes"
-	"compress/gzip"
-	"encoding/base64"
-	"io"
+	"strings"
 	"sync"
 	"time"
-
-	"github.com/dop251/goja"
 )
 
 // m2BmEntry is the render of one source.
 type m2BmEntry struct {
 	code      string
 	streaming bool
+	started   bool // the worker has it
+	overtaken bool // dropped from the queue: the same block, further on, came after it
 	done      chan struct{}
 	doc       *m2SvgDoc // nil when beautiful-mermaid could not render it
 	ds        map[merColors]*merDiagram
@@ -90,23 +88,10 @@ func m2BmRequest(code string, streaming bool, wake func()) *m2BmEntry {
 	if wake != nil {
 		e.wakes = append(e.wakes, wake)
 	}
+	m2BmOvertake(e)
 	m2Bm.cache[k] = e
 	m2Bm.order = append(m2Bm.order, k)
-	for len(m2Bm.order) > m2BmCacheMax {
-		old := m2Bm.order[0]
-		m2Bm.order = m2Bm.order[1:]
-		if o := m2Bm.cache[old]; o != nil {
-			select {
-			case <-o.done:
-				delete(m2Bm.cache, old)
-			default:
-				m2Bm.order = append(m2Bm.order, old) // still running: keep it
-			}
-		}
-		if len(m2Bm.order) > 4*m2BmCacheMax {
-			break
-		}
-	}
+	m2BmTrim()
 	m2Bm.pending++
 	select {
 	case m2Bm.jobs <- e:
@@ -118,61 +103,105 @@ func m2BmRequest(code string, streaming bool, wake func()) *m2BmEntry {
 	return e
 }
 
-// m2BmWorker renders the queued sources in one goja runtime. A stream's
-// superseded renders are skipped.
-func m2BmWorker(jobs chan *m2BmEntry) {
-	var fn goja.Callable
-	var vm *goja.Runtime
-	load := func() {
-		zr, err := gzip.NewReader(bytes.NewReader(m2BmBundle()))
-		if err != nil {
-			return
-		}
-		src, err := io.ReadAll(zr)
-		if err != nil {
-			return
-		}
-		vm = goja.New()
-		_, _ = vm.RunString("var console={log(){},warn(){},error(){},info(){},debug(){}};var global=globalThis;")
-		_ = vm.Set("setTimeout", func(f goja.Callable, _ ...goja.Value) int { _, _ = f(nil); return 0 })
-		_ = vm.Set("clearTimeout", func(goja.Value) {})
-		_ = vm.Set("atob", func(s string) string { // entities' decode tables
-			b, _ := base64.StdEncoding.DecodeString(s)
-			r := make([]rune, len(b))
-			for i, c := range b {
-				r[i] = rune(c)
-			}
-			return string(r)
-		})
-		if _, err := vm.RunString(string(src)); err != nil {
-			m2BmErr = err
-			vm = nil
-			return
-		}
-		fn, _ = goja.AssertFunction(vm.Get("m2BmRender"))
+// finished reports that e's render has ended, or never will come.
+func (e *m2BmEntry) finished() bool {
+	select {
+	case <-e.done:
+		return true
+	default:
+		return false
 	}
-	for e := range jobs {
-		svg := ""
-		if fn == nil && vm == nil {
-			load()
+}
+
+// m2BmOvertake takes out of the queue the renders that e has overtaken: those
+// of the same block, shorter, still being written, whose turn has not come. A
+// block is asked for every 260ms while it is written, and a large diagram
+// takes longer than that to lay out: without this they pile up, and the last
+// one, the only one anybody will look at, waits behind all of them. Under the
+// lock.
+func m2BmOvertake(e *m2BmEntry) {
+	kept := m2Bm.order[:0]
+	for _, k := range m2Bm.order {
+		o := m2Bm.cache[k]
+		was := ""
+		if o != nil {
+			was = strings.TrimRight(o.code, " \t\r\n")
 		}
-		if fn != nil {
-			func() {
-				defer func() {
-					if recover() != nil {
-						vm, fn = nil, nil // reload the runtime next time
-					}
-				}()
-				t := time.AfterFunc(5*time.Second, func() { vm.Interrupt("m2: mermaid layout timed out") })
-				v, err := fn(nil, vm.ToValue(e.code), vm.ToValue(e.streaming))
-				t.Stop()
-				vm.ClearInterrupt()
-				if err == nil {
-					svg = v.String()
-				} else {
-					m2BmErr = err
-				}
-			}()
+		if was == "" || !o.streaming || o.started || o.finished() || !strings.HasPrefix(e.code, was) {
+			kept = append(kept, k)
+			continue
+		}
+		o.overtaken = true
+		for _, w := range o.wakes {
+			if len(e.wakes) < 4 {
+				e.wakes = append(e.wakes, w)
+			}
+		}
+		o.wakes = nil
+		delete(m2Bm.cache, k)
+		m2Bm.pending--
+		close(o.done)
+	}
+	clear(m2Bm.order[len(kept):])
+	m2Bm.order = kept
+}
+
+// m2BmTrim forgets the oldest renders beyond m2BmCacheMax. One that is still
+// to come is kept, and the cache is larger for it meanwhile: this goes over
+// the list once and never waits for a render, which needs the lock held here
+// to end. Under the lock.
+func m2BmTrim() {
+	over := len(m2Bm.order) - m2BmCacheMax
+	if over <= 0 {
+		return
+	}
+	kept := m2Bm.order[:0]
+	for _, k := range m2Bm.order {
+		if o := m2Bm.cache[k]; over > 0 && (o == nil || o.finished()) {
+			delete(m2Bm.cache, k)
+			over--
+			continue
+		}
+		kept = append(kept, k)
+	}
+	clear(m2Bm.order[len(kept):])
+	m2Bm.order = kept
+}
+
+// m2BmEngine runs the renderer: in goja (m2_bm_vm.go), in a page in a
+// thread of the browser's (m2_bm_js.go).
+type m2BmEngine interface {
+	// render returns the SVG of code. A broken engine is not used again.
+	render(code string, streaming bool) (svg string, err error, broken bool)
+}
+
+// m2BmWorker renders the queued sources in one engine.
+func m2BmWorker(jobs chan *m2BmEntry) {
+	var eng m2BmEngine
+	for e := range jobs {
+		m2Bm.mu.Lock()
+		e.started = !e.overtaken
+		m2Bm.mu.Unlock()
+		if !e.started {
+			continue
+		}
+		svg := ""
+		if eng == nil {
+			var err error
+			if eng, err = m2BmLoad(); err != nil {
+				m2BmErr = err
+				eng = nil
+			}
+		}
+		if eng != nil {
+			s, err, broken := eng.render(m2BmLinks(e.code), e.streaming)
+			if err != nil {
+				m2BmErr = err
+			}
+			if broken {
+				eng = nil // another next time
+			}
+			svg = s
 		}
 		var doc *m2SvgDoc
 		if svg != "" {
@@ -222,11 +251,11 @@ func (a *App) m2MerParse(code string, col merColors, open bool) (*merDiagram, bo
 	case <-e.done:
 		ready = true
 	default:
-		if !open {
+		if !open && m2BmPatience > 0 {
 			select {
 			case <-e.done:
 				ready = true
-			case <-time.After(150 * time.Millisecond):
+			case <-time.After(m2BmPatience):
 			}
 		}
 	}

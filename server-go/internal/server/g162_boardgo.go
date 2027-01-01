@@ -14,12 +14,16 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 	"unicode/utf16"
 
+	"github.com/yetone/alma/server-go/internal/autopilot"
 	"github.com/yetone/alma/server-go/internal/board"
 	"github.com/yetone/alma/server-go/internal/herdr"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/legion"
+	"github.com/yetone/alma/server-go/internal/mobilepush"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/store"
@@ -56,7 +60,8 @@ func (s *Server) boardGoRegister(r *router.Registry) {
 	if s.Bridge != nil {
 		st.ResolveSystemProxy = s.systemProxy
 	}
-	ask := s.herdrAsk(&toolgen.Service{DB: s.DB, Net: st}, boardNameSystem, boardNameTimeout)
+	gen := &toolgen.Service{DB: s.DB, Net: st}
+	ask := s.herdrAsk(gen, boardNameSystem, boardNameTimeout)
 	s.boards = board.New(board.Options{
 		File: filepath.Join(dir, "boards.json"),
 		Host: func() board.Host { return boardHost{s, s.herdrRT, s.herdrSvc} },
@@ -68,6 +73,7 @@ func (s *Server) boardGoRegister(r *router.Registry) {
 			return jsonx.TrimJS(titlequotes.UnquoteTitle(text)), nil
 		},
 		Changed: func(id string) {
+			s.inboxPoke()
 			if s.Threads == nil {
 				return
 			}
@@ -77,6 +83,51 @@ func (s *Server) boardGoRegister(r *router.Registry) {
 			}
 			if err := s.Threads.Broadcast(context.Background(), "board_changed", data, nil); err != nil {
 				log.Printf("[board] broadcast %v", err)
+			}
+		},
+		RunChanged: func(boardID, cardID, kind, etag string) {
+			s.inboxPoke()
+			if s.Threads == nil {
+				return
+			}
+			data := jsonx.NewObject()
+			data.Set("boardId", boardID)
+			data.Set("cardId", cardID)
+			data.Set("kind", kind)
+			data.Set("etag", etag)
+			if err := s.Threads.Broadcast(context.Background(), "board_run_changed", data, nil); err != nil {
+				log.Printf("[board] run broadcast %v", err)
+			}
+		},
+		Review: func(ctx context.Context, systemPrompt, userPrompt, _ string) (string, error) {
+			return s.herdrAskCtx(ctx, gen, systemPrompt, 90*time.Second, userPrompt)
+		},
+		Notify: func(ctx context.Context, boardID, cardID, title, body string, urgent bool) {
+			if s.Push == nil {
+				return
+			}
+			db := s.DB()
+			if db == nil {
+				return
+			}
+			if has, err := mobilepush.HasDevices(ctx, db); err != nil || !has {
+				return
+			}
+			if !urgent && s.atDesk() {
+				return
+			}
+			kind := "reply"
+			if urgent {
+				kind = "question"
+			}
+			_, err := s.Push.Notify(ctx, mobilepush.Content{
+				Title: title,
+				Body:  body,
+				Kind:  kind,
+				Data:  [][2]string{{"boardId", boardID}, {"cardId", cardID}},
+			})
+			if err != nil {
+				log.Printf("[board] autopilot notify: %v", err)
 			}
 		},
 	})
@@ -187,8 +238,113 @@ func (h boardHost) Start(body *jsonx.Object, followTask string) (board.Started, 
 		out.WorkspaceID, _ = v.Val("workspace_id").(string)
 		out.Workspace, _ = v.Val("workspace").(string)
 		out.Agent, _ = v.Val("agent").(string)
+		out.Branch, _ = v.Val("branch").(string)
+		out.Cwd, _ = v.Val("cwd").(string)
 	}
 	return out, nil
+}
+
+func (h boardHost) Interrupt(pane string) error {
+	op := jsonx.NewObject()
+	op.Set("op", "interrupt")
+	op.Set("pane", pane)
+	return boardRPC(h.svc.BoardOp(context.Background(), op))
+}
+
+// PaneCost reads what a card's agent has spent from its own session file.
+// An agent on another computer keeps that file there, so it isn't known here.
+func (h boardHost) PaneCost(ctx context.Context, pane, computer string, since time.Time) (float64, string, bool) {
+	if computer != "" || pane == "" {
+		return 0, "", false
+	}
+	v, err := leadBoardOp(ctx, h.svc, "op", "sessionFile", "pane", pane)
+	file, _ := v.(string)
+	if err != nil || file == "" {
+		return 0, "", false
+	}
+	usd, ok := h.s.paneMeters.read(pane, file, since.UnixMilli(), h.s.agentPricing(ctx))
+	return usd, file, ok
+}
+
+// paneMeters keeps the meter of each pane's session, so that what was read
+// once is not read again.
+type paneMeters struct {
+	mu sync.Mutex
+	m  map[string]*paneMeter
+}
+
+type paneMeter struct {
+	mu    sync.Mutex
+	since int64
+	meter *legion.SessionMeter
+	used  time.Time
+}
+
+func (p *paneMeters) read(pane, file string, since int64, price func(model string) *legion.Pricing) (float64, bool) {
+	now := time.Now()
+	p.mu.Lock()
+	if p.m == nil {
+		p.m = map[string]*paneMeter{}
+	}
+	for k, v := range p.m {
+		if now.Sub(v.used) > time.Hour {
+			delete(p.m, k)
+		}
+	}
+	e := p.m[pane]
+	if e == nil || e.since != since || e.meter.File() != file {
+		e = &paneMeter{since: since, meter: legion.NewSessionMeter(file, since)}
+		p.m[pane] = e
+	}
+	e.used = now
+	p.mu.Unlock()
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.meter.Read(price)
+}
+
+func (h boardHost) PaneProgress(pane string) *autopilot.ToolProgress {
+	op := jsonx.NewObject()
+	op.Set("op", "progress")
+	op.Set("pane", pane)
+	res := h.svc.BoardOp(context.Background(), op)
+	v, ok := jsonx.AsObject(res.Val("value"))
+	if !ok || v == nil {
+		return nil
+	}
+	tool, _ := v.Val("tool").(string)
+	if tool == "" {
+		return nil
+	}
+	target, _ := v.Val("target").(string)
+	step, _ := v.Val("step").(float64)
+	return &autopilot.ToolProgress{Tool: tool, Target: target, Step: int(step)}
+}
+
+func (h boardHost) Accounts(agent string) []board.AccountInfo {
+	op := jsonx.NewObject()
+	op.Set("op", "accounts")
+	if agent != "" {
+		op.Set("agent", agent)
+	}
+	res := h.svc.BoardOp(context.Background(), op)
+	list, _ := res.Val("value").([]any)
+	out := make([]board.AccountInfo, 0, len(list))
+	for _, x := range list {
+		o, ok := jsonx.AsObject(x)
+		if !ok {
+			continue
+		}
+		id, _ := o.Val("id").(string)
+		name, _ := o.Val("name").(string)
+		ag, _ := o.Val("agent").(string)
+		dir, _ := o.Val("dir").(string)
+		if id != "" {
+			out = append(out, board.AccountInfo{ID: id, Name: name, Agent: ag, Dir: dir})
+		}
+	}
+	return out
 }
 
 func (h boardHost) LastReply(pane string) (string, error) {

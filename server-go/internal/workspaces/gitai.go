@@ -26,6 +26,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/toolgen"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
 )
@@ -235,9 +236,10 @@ func (s *Service) generateCommitMessage(w http.ResponseWriter, r *http.Request, 
 	}
 	// A remote workspace's staged diff is read on its host over ssh, as
 	// Node's runWithWorkspaceHost scope does (G387).
-	ws, err := s.lookup(w, r, db)
-	if err != nil || ws == nil {
-		return err
+	if _, _, far := machineFolder(router.Param(r, "id")); !far {
+		if ws, err := s.lookup(w, r, db); err != nil || ws == nil {
+			return err
+		}
 	}
 	providerID, modelID, err := s.toolModel()
 	var tme *toolModelError

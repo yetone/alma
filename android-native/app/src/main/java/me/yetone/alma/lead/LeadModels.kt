@@ -176,9 +176,9 @@ object Lead {
         val s = ((now - at) / 1000).coerceAtLeast(0)
         return when {
             s < 60 -> LeadL.now
-            s < 3600 -> "${s / 60}m"
-            s < 86_400 -> "${s / 3600}h"
-            else -> "${s / 86_400}d"
+            s < 3600 -> LeadL.minutes(s / 60)
+            s < 86_400 -> LeadL.hours(s / 3600)
+            else -> LeadL.days(s / 86_400)
         }
     }
 
@@ -216,7 +216,7 @@ object Lead {
     }
 
     /** Agents a conversation can be handed to, in the contract's order. */
-    val agents = listOf("alma", "claude", "codex", "pi", "omp", "amp", "opencode", "devin", "hermes", "agy", "grok")
+    val agents = listOf("alma", "claude", "codex", "pi", "omp", "amp", "opencode", "devin", "hermes", "agy", "grok", "codebuddy", "dim")
 
     /** Coding agents take a folder; Alma takes the source's project. */
     fun takesFolder(agent: String) = agent != "alma"
@@ -331,9 +331,18 @@ object LeadL {
 
     val lead get() = p("Lead", "Lead", "リード", "Lead")
     val untitled get() = p("Untitled", "未命名", "無題", "제목 없음")
+    // A Legion's own ways out of a question.
+    val raise get() = p("Raise the budget", "提高预算", "予算を追加", "예산 늘리기")
+    val end get() = p("End it", "到此为止", "ここまで", "종료")
+    val onceMore get() = p("Once more", "再来一次", "もう一度", "한 번 더")
+    val withdraw get() = p("Withdraw", "撤下", "撤収", "철수")
     val open get() = p("Open", "打开", "開く", "열기")
     val openLead get() = p("Open the lead", "打开 Lead", "リードを開く", "Lead 열기")
     val archive get() = p("Archive", "归档", "アーカイブ", "아카이브")
+    val delete get() = p("Delete…", "删除…", "削除…", "삭제…")
+    fun deleteTitle(title: String) = p("Delete $title?", "删除「$title」？", "「$title」を削除しますか？", "$title 항목을 삭제할까요?")
+    val deleteAlma get() = p("It moves to Recently Deleted, where you can restore it within 30 days.", "此对话将移到“最近删除”，30 天内可以恢复。", "この会話は「最近削除した項目」に移動し、30 日以内なら復元できます。", "이 채팅을 최근 삭제된 항목으로 옮겨요. 30일 안에 복원할 수 있어요.")
+    val deleteAgent get() = p("The agent quits and the chat leaves Alma, its archive and past sessions included.", "智能体会退出，这个对话会从 Alma 里移除，归档和历史会话里也不再保留。", "エージェントが終了し、このチャットはアーカイブや過去のセッションを含めて Alma から消えます。", "에이전트가 종료되고, 아카이브와 지난 세션을 포함해 Alma에서 이 채팅이 사라져요.")
     val unarchive get() = p("Unarchive", "取消归档", "アーカイブ解除", "아카이브 해제")
     fun archived(n: Int) = p("Archived ($n)", "已归档（$n）", "アーカイブ済み（$n）", "아카이브됨 ($n)")
     val goal get() = p("Goal", "目标", "ゴール", "Goal")
@@ -372,6 +381,9 @@ object LeadL {
         "goal을 설명하세요 — lead가 여러 스레드로 나눠요",
     )
     val now get() = p("now", "刚刚", "今", "방금")
+    fun minutes(n: Long) = p("${n}m", "$n 分钟", "${n}分", "${n}분 전")
+    fun hours(n: Long) = p("${n}h", "$n 小时", "${n}時間", "${n}시간 전")
+    fun days(n: Long) = p("${n}d", "$n 天", "${n}日", "${n}일 전")
     val back get() = p("Back", "返回", "戻る", "뒤로")
     val allow get() = p("Allow", "允许", "許可", "허용")
     val allowInChat get() = p("Allow in Chat", "本对话允许", "このチャットで許可", "이 채팅에서 허용")
@@ -405,6 +417,8 @@ object LeadL {
         "hermes" -> "Hermes"
         "agy" -> "Antigravity"
         "grok" -> "Grok Build"
+        "codebuddy" -> "CodeBuddy Code"
+        "dim" -> "Dim"
         else -> id
     }
 

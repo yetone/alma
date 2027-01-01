@@ -109,7 +109,7 @@ func grokHotkeyPrompt(whole []string) *PendingPrompt {
 			}
 			continue
 		}
-		if isRule(t) || allIn(t, "─━═╭╮╰╯") {
+		if isRule(t) || allIn(t, "─━═╭╮╰╯▔▁") {
 			if len(above) > 0 {
 				break
 			}

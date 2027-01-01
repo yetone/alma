@@ -106,6 +106,9 @@ type Runner struct {
 	// IAB is the Go server's in-app browser host (nil, or a nil result:
 	// none, and the Browser* tools go through Node).
 	IAB func() IABHost
+	// Browser is where the Browser* tools go when that is not IAB: a server
+	// without the desktop app has a browser of its own (nil: IAB).
+	Browser func() IABHost
 	// ChromeRelay is the Go server's Chrome extension hub (nil, or a nil
 	// result: Node runs the ChromeRelay* tools).
 	ChromeRelay func() ChromeRelayHost
@@ -375,6 +378,8 @@ var maxGenerationTime = 4 * time.Hour
 const (
 	maxSteps            = 100
 	rowWriteInterval    = time.Second
+	rowWriteIntervalMax = 5 * time.Second
+	rowBytesPerSecond   = 512 << 10
 	activePathRefresh   = 2 * time.Second
 	stepsTimeout        = 5 * time.Second
 	fenceTimeout        = 5 * time.Second
@@ -487,7 +492,7 @@ func (r *Runner) dbModelWith(p *nodebridge.TurnPrepareResponse, fetch providerut
 		entry, _ := rawModelEntry(p.ModelID, availableModels.String)
 		headers := withSessionHeaders(modelHeaders(entry, parseCustomHeaders(customHeaders.String)), base, p.ThreadID)
 		sdkH, hErr := sdkHeaders(headers)
-		fetch := withModelExtraBody(entry, fetch)
+		fetch := withModelExtraBody(entry, withCustomUserAgent(headers, fetch))
 		if hErr != nil {
 			// #7: the SDK's getHeaders throws Headers' TypeError inside
 			// doStream, before any fetch (ALMA_NODE_CUSTOM_HEADERS=1 keeps
@@ -865,7 +870,7 @@ func (r *Runner) SteerTurn(turnID string) (live, bgResume bool) {
 	if t == nil {
 		return false, false
 	}
-	return !t.isAborted(), t.p.BgResume
+	return !t.isAborted() && !t.settling.Load(), t.p.BgResume
 }
 
 // stopGateTimeout bounds how long a stopped turn waits for the Go-served
@@ -1012,6 +1017,13 @@ type turn struct {
 	// tool part past input-streaming (started executing, reached approval, or
 	// finished). Reset when setBubbleID opens a new bubble.
 	rowHasTool atomic.Bool
+	// rowKeepsTools: the reply has a row, so keepLoadedTools has a place to
+	// write to.
+	rowKeepsTools atomic.Bool
+	// settling: set before settle() snapshots the steer queue so SteerTurn
+	// never claims a steer that arrived after settle() already read an empty
+	// queue (preventing orphaned 'queued' steers during post-turn hooks).
+	settling atomic.Bool
 	// retryShown: true while an active `generation_retry` notice has been
 	// broadcast for this turn and not yet cleared by streaming output.
 	retryShown atomic.Bool
@@ -1075,6 +1087,9 @@ type turn struct {
 	// activated: tools ToolSearch (or an overflow-archive pointer) turned on,
 	// in order; kept across auto-continue iterations like streamTurn's set.
 	activated []string
+	// toolsKept: what keepLoadedTools wrote last, the row's id and how many
+	// tools were turned on by then.
+	toolsKept string
 	// rearview: direct MCP calls' rearview visits not yet sent to Node (B7).
 	rearview []nodebridge.RearviewVisit
 	// bashCtx: a subagent run's tool context for native Bash (nil on a main
@@ -1103,6 +1118,7 @@ type turn struct {
 	// throttled row writes
 	rowMu               sync.Mutex
 	lastWrite           time.Time
+	lastRowBytes        int           // the last saved row's size (rowInterval)
 	pending             *ai.UIMessage // serialized only when written
 	pendingTimer        *time.Timer
 	latestSnap          *ai.UIMessage // newest snapshot handed to writeStream for latestSnapStorageID
@@ -1585,6 +1601,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		notification  string
 		autoContinues int
 		maxAutoCont   = maxAutoContinue()
+		brokenOff     = 0 // replies asked for again because they broke off
 		announced     int
 		brokenLeaks   int
 		cutStreak     int
@@ -1748,6 +1765,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 					res.Messages = sanitized
 				}
 				at, loaded := t.widenActiveTools(o)
+				t.keepLoadedTools()
 				if len(loaded) > 0 {
 					base := o.Messages
 					if res != nil && res.Messages != nil {
@@ -1819,6 +1837,9 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 						}
 						setMessages(compacted)
 					}
+				}
+				if cleaned, n := stripEmptyToolResultTexts(stepMessages); n > 0 {
+					setMessages(cleaned)
 				}
 				if safe := stripImagesForNonVisionModel(stepMessages, p.TurnVisionInput); len(safe) > 0 && &safe[0] != &stepMessages[0] {
 					setMessages(safe)
@@ -2004,6 +2025,8 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				t.abort()
 				return true, nil
 			}
+			t.rowKeepsTools.Store(true)
+			t.keepLoadedTools()
 			var stored []ai.UIMessagePart
 			if len(resp.Parts) > 0 {
 				if err := json.Unmarshal(resp.Parts, &stored); err != nil {
@@ -2254,7 +2277,11 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				}
 				t.setBubbleID(f.storageID, f.uiMessageID)
 				t.setInsertOptions(f.insert)
+				if tr != nil && trStorageID != "" {
+					t.r.clearLiveMsg(trStorageID, tr.epoch)
+				}
 				tr, seed, latest = nil, nil, nil
+				trStorageID = ""
 				prevReasoning = false
 				t.mu.Lock()
 				t.injected = nil
@@ -2301,7 +2328,11 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 					t.setBubbleID(sr.MessageStorageID, sr.UIMessageID)
 					t.setInsertOptions(nil) // Node's take placed the bubble
 				}
+				if tr != nil && trStorageID != "" {
+					t.r.clearLiveMsg(trStorageID, tr.epoch)
+				}
 				tr, seed, latest = nil, nil, nil
+				trStorageID = ""
 				prevReasoning = false
 				t.mu.Lock()
 				t.injected = nil
@@ -2348,12 +2379,16 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				default:
 					t.setBubbleID(cr.MessageStorageID, cr.UIMessageID)
 					t.setInsertOptions(ins) // nil: Node's continuation placed the bubble
+					if tr != nil && trStorageID != "" {
+						t.r.clearLiveMsg(trStorageID, tr.epoch)
+					}
+					current = acpAfterDenial(current, latest)
 					tr, seed, latest = nil, nil, nil
+					trStorageID = ""
 					prevReasoning = false
 					t.mu.Lock()
 					t.injected = nil
 					t.mu.Unlock()
-					current = append(append([]ai.ModelMessage{}, current...), ai.ModelMessage{Role: "user", Parts: []ai.ModelPart{{Type: "text", Text: "continue"}}})
 					t.setCaptured(nil, false)
 					iterCancel()
 					continue
@@ -2420,7 +2455,15 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		}
 		announces := tools != nil && len(tools.Tools) > 0 && announced < maxAnnouncedContinues && announcedNextStep(last)
 		rewrite := brokenLeak.Load() && brokenLeaks < maxBrokenLeakContinues
-		if acpHost == nil && !geminiCompletion && last != nil && autoContinues < maxAutoCont && !steerSwitch && (shouldAutoContinue(last, cut) || announces || rewrite) {
+		// Tools ran, and then the reply stopped in the middle of its thinking:
+		// the turn looked finished and nothing said it wasn't. (With nothing
+		// done yet the turn is retried whole, as LLM_EMPTY_STREAM below.)
+		brokeOff := last != nil && brokenOff < maxBrokenOffReasks && stepBrokeOff(steps, last.Text()) &&
+			latest != nil && hasExecutedToolWork(latest.Parts)
+		if brokeOff {
+			brokenOff++
+		}
+		if acpHost == nil && !geminiCompletion && last != nil && autoContinues < maxAutoCont && !steerSwitch && (shouldAutoContinue(last, cut) || announces || rewrite || brokeOff) {
 			autoContinues++
 			nudge := "Your turn ended before the task was finished. Continue working from where you left off until it is fully complete."
 			switch {
@@ -2863,13 +2906,22 @@ func (t *turn) dirtySnapshotFor(storageID string) *ai.UIMessage {
 	return t.latestSnap
 }
 
+// rowInterval is how long a streaming reply waits before it is saved again. A
+// save writes the whole reply, so a long one is saved less often: about 512 KB
+// a second at most, up to five seconds apart. Until then it is read from the
+// turn itself (OverlayLiveMessages), and a stop or the turn's end saves it at
+// once.
+func rowInterval(lastBytes int) time.Duration {
+	return min(max(rowWriteInterval, time.Duration(lastBytes)*time.Second/rowBytesPerSecond), rowWriteIntervalMax)
+}
+
 func (t *turn) writeStream(msg *ai.UIMessage, ended bool) {
 	t.rowMu.Lock()
 	defer t.rowMu.Unlock()
 	t.latestSnap = msg
 	t.latestSnapStorageID = t.p.ThreadID + "--" + msg.ID
 	t.rowDirty = true
-	if ended || time.Since(t.lastWrite) >= rowWriteInterval {
+	if ended || time.Since(t.lastWrite) >= rowInterval(t.lastRowBytes) {
 		if t.pendingTimer != nil {
 			t.pendingTimer.Stop()
 			t.pendingTimer = nil
@@ -2880,7 +2932,7 @@ func (t *turn) writeStream(msg *ai.UIMessage, ended bool) {
 	}
 	t.pending = msg
 	if t.pendingTimer == nil {
-		remaining := rowWriteInterval - time.Since(t.lastWrite)
+		remaining := rowInterval(t.lastRowBytes) - time.Since(t.lastWrite)
 		t.pendingTimer = time.AfterFunc(remaining, func() {
 			t.rowMu.Lock()
 			defer t.rowMu.Unlock()
@@ -2915,7 +2967,7 @@ func (t *turn) writeLocked(msg *ai.UIMessage, ended bool) bool {
 			wrote = true
 		}
 	}
-	t.lastWrite = time.Now()
+	t.lastWrite, t.lastRowBytes = time.Now(), len(body)
 	if wrote && t.latestSnap == msg {
 		t.rowDirty = false
 	}
@@ -3566,6 +3618,43 @@ func turnLoadedTools(initial, activated []string, tools []nodebridge.TurnTool) [
 		}
 	}
 	return out
+}
+
+// keepLoadedTools writes the tools the turn has active on its row: when the
+// row is new, and again once a ToolSearch loaded more. finalizeTurn writes
+// the same list, but a turn that is stopped, fails or dies with the app never
+// gets there, and the next turn, starting without those tools, would send a
+// shorter tool list: the provider reads the whole conversation again (GitHub
+// #670, postmortem 719).
+func (t *turn) keepLoadedTools() {
+	if !t.p.StickyTools || t.p.InitialActiveTools == nil || !t.rowKeepsTools.Load() {
+		return
+	}
+	rows := t.localRows()
+	if rows == nil {
+		return
+	}
+	t.mu.Lock()
+	activated := append([]string{}, t.activated...)
+	key := t.storageID + " " + strconv.Itoa(len(activated))
+	kept := t.toolsKept == key
+	t.toolsKept = key
+	t.mu.Unlock()
+	if kept {
+		return
+	}
+	tools := turnLoadedTools(*t.p.InitialActiveTools, activated, t.p.Tools)
+	if len(tools) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
+	defer cancel()
+	if !rows.MarkLoadedTools(ctx, t.storageID, tools) {
+		// The next step tries again.
+		t.mu.Lock()
+		t.toolsKept = ""
+		t.mu.Unlock()
+	}
 }
 
 // widenActiveTools is the activeTools half of streamTurn's prepareStep: an

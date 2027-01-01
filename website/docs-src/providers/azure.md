@@ -7,10 +7,9 @@ Azure OpenAI provides enterprise-grade access to OpenAI models through Microsoft
 1. Set up Azure OpenAI in your [Azure Portal](https://portal.azure.com)
 2. Deploy a model in Azure OpenAI Studio
 3. Get your endpoint and API key
-4. In Alma, go to **Settings** → **Providers** → **Add Provider**
-5. Select **Azure** as the provider type
-6. Configure your settings (see below)
-7. Click **Save**
+4. In Alma, go to **Settings** → **Providers** and choose **Azure OpenAI**
+5. Fill in your settings (see below): they are saved by themselves, and the provider is switched on
+6. Add your deployments under **Deployments**
 
 ## Configuration
 
@@ -18,9 +17,9 @@ Azure OpenAI provides enterprise-grade access to OpenAI models through Microsoft
 
 | Setting | Description | Example |
 |---------|-------------|---------|
-| Base URL | Your Azure endpoint | `https://your-resource.openai.azure.com` |
-| API Key | Azure OpenAI key | `abc123...` |
-| API Version | Azure API version | `2024-08-01-preview` |
+| API host | Your Azure endpoint | `https://your-resource.openai.azure.com` |
+| API key | Azure OpenAI key | `abc123...` |
+| API version | Azure API version | `2024-08-01-preview` |
 
 ### API Version
 Use a recent API version for best compatibility. Common versions:

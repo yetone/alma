@@ -306,12 +306,13 @@ fun PersonalTypingBubble(modifier: Modifier = Modifier) {
     val reduceMotion = LocalReduceMotion.current
     var t by remember { mutableFloatStateOf(0f) }
     if (!reduceMotion) {
+        val shown = me.yetone.alma.design.rememberOnScreen()
         LaunchedEffect(Unit) {
             // 60 fps is plenty for three dots; `t` is read only in the
             // draw, so a frame is a redraw, never a recomposition.
             // On one clock for all of them, so the bubble that takes over
             // goes on with the same wave ([typingDotsLeave]).
-            ambientFrames(Ambient.Move) { n -> t = TypingDots.beat(n) }
+            ambientFrames(shown, Ambient.Move) { n -> t = TypingDots.beat(n) }
         }
     }
     val ink = Theme.Personal.ink

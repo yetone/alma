@@ -9,10 +9,15 @@ import me.yetone.alma.personal.BotMood
 import me.yetone.alma.personal.BotNewChat
 import me.yetone.alma.personal.BotProfile
 import me.yetone.alma.personal.BotRoom
+import me.yetone.alma.personal.BotTopics
 import me.yetone.alma.personal.MascotBadge
 import me.yetone.alma.personal.PersonalRoute
 import me.yetone.alma.personal.botMood
+import me.yetone.alma.personal.hasTopics
 import me.yetone.alma.personal.personalPast
+import me.yetone.alma.personal.topicBot
+import me.yetone.alma.personal.topicIds
+import me.yetone.alma.personal.topics
 import java.time.Instant
 
 /**
@@ -29,11 +34,15 @@ object BotsSidebar {
     }
 
     /** Chats the chat list leaves to the rows above it, so none is there
-     *  twice: every room's, and each listed bot's 1:1 chat (Alma's is her
-     *  conversation, which has a place of its own). A search finds them all. */
-    fun cardThreadIds(bots: List<BotProfile>, rooms: List<BotRoom>): Set<String> =
+     *  twice: every room's, and each listed bot's 1:1 chat and topics
+     *  (Alma's is her conversation, which has a place of its own). A search
+     *  finds them all. [chatBot]: the bot of each open chat with one. */
+    fun cardThreadIds(bots: List<BotProfile>, rooms: List<BotRoom>, chatBot: Map<String, String> = emptyMap()): Set<String> =
         rooms.mapTo(HashSet()) { it.threadId }.apply {
-            shownBots(bots).filter { !it.isDefault }.mapNotNullTo(this) { it.dmThreadId }
+            val own = bots.filter { it.hasTopics }
+            own.mapNotNullTo(this) { it.dmThreadId }
+            val ids = own.mapTo(HashSet()) { it.id }
+            for ((id, bot) in chatBot) if (bot in ids) add(id)
         }
 
     /** The groups show once the computer answers for bots and has one on. */
@@ -62,9 +71,17 @@ object BotsSidebar {
      * the bots stand as they were put, whoever speaks, with the rooms after
      * them.
      */
-    internal fun faces(bots: List<BotProfile>, rooms: List<BotRoom>, spoke: Map<String, Instant>, arranged: Boolean = false): List<Face> {
+    internal fun faces(bots: List<BotProfile>, rooms: List<BotRoom>, spoke: Map<String, Instant>, arranged: Boolean = false, chatBot: Map<String, String> = emptyMap()): List<Face> {
         val (first, others) = bots.partition { it.isDefault }
-        fun lastSpoke(list: List<Face>) = list.sortedByDescending { f -> f.threadId?.let { spoke[it] } ?: Instant.MIN }
+        // A bot spoke last where any of its chats did.
+        val topics = HashMap<String, Instant>()
+        for ((id, bot) in chatBot) spoke[id]?.let { at -> if (topics[bot]?.isAfter(at) != true) topics[bot] = at }
+        fun last(f: Face): Instant {
+            val own = f.threadId?.let { spoke[it] } ?: Instant.MIN
+            val topic = (f as? Face.Bot)?.bot?.takeIf { it.hasTopics }?.let { topics[it.id] } ?: return own
+            return maxOf(own, topic)
+        }
+        fun lastSpoke(list: List<Face>) = list.sortedByDescending(::last)
         val own = others.map { Face.Bot(it) }
         val shared = rooms.map { Face.Room(it) }
         return first.map { Face.Bot(it) } + if (arranged) own + lastSpoke(shared) else lastSpoke(own + shared)
@@ -87,6 +104,7 @@ internal class BotsHubActions(
     val openBot: (BotProfile) -> Unit,
     val openThread: (String) -> Unit,
     val newChat: (BotProfile) -> Unit,
+    val newTopic: (BotProfile) -> Unit,
     val newBot: () -> Unit,
     /** New Room, with the bot already in it when one is given. */
     val newRoom: (BotProfile?) -> Unit,
@@ -135,6 +153,13 @@ private fun AppModel.faceMark(id: String?, room: Boolean = false): FaceMark? = w
     else -> null
 }
 
+/** A bot's: its main chat's mark, else what one of its topics has. */
+private fun AppModel.faceMark(bot: BotProfile): FaceMark? {
+    val topics = bots.topicIds(bot).mapNotNull { faceMark(it) }
+    val own = faceMark(bot.dmThreadId)
+    return if (own == FaceMark.Waiting || FaceMark.Waiting in topics) FaceMark.Waiting else own ?: topics.firstOrNull()
+}
+
 @Composable
 private fun AlmaFaceButton(app: AppModel, alma: AlmaFace) {
     KeepInStrip()
@@ -148,10 +173,10 @@ private fun AlmaFaceButton(app: AppModel, alma: AlmaFace) {
 
 @Composable
 private fun BotFaceButton(app: AppModel, bot: BotProfile, a: BotsHubActions) {
-    val dm = bot.dmThreadId
+    val dm = BotTopics.behindFace(app, bot)
     val selected = LocalSidebarSelection.current
     FaceButton(
-        bot.name, app.faceMark(dm), picked = dm != null && selected == dm, onClick = { a.openBot(bot) },
+        bot.name, app.faceMark(bot), picked = selected != null && (selected == dm || app.bots.topicBot(selected)?.id == bot.id), onClick = { a.openBot(bot) },
         ready = { if (dm != null) app.ready(dm) },
         menu = { open, dismiss -> BotFaceMenu(app, bot, open, dismiss, a) },
     ) {
@@ -175,7 +200,11 @@ private fun BotFaceMenu(app: AppModel, bot: BotProfile, open: Boolean, dismiss: 
         }
     }
     val online = app.status.isOnline
-    IosMenu(open, dismiss, listOfNotNull(
+    val topics = if (open) app.bots.topics(bot, app.threads) else emptyList()
+    IosMenu(open, dismiss, topics.map { t ->
+        MenuItem(t.displayTitle, BotTopics.symbol(app, t.id)) { a.openThread(t.id) }
+    } + listOfNotNull(
+        if (online && bot.hasTopics) MenuItem("New Topic", "plus.bubble") { a.newTopic(bot) } else null,
         if (online) MenuItem("New Chat", "square.and.pencil") { a.newChat(bot) } else null,
         if (past.isNotEmpty()) MenuItem("Past Chats", "clock.arrow.circlepath", children = past.map { (id, title) ->
             MenuItem(title, "bubble.left") { a.openThread(id) }

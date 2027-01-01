@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -22,11 +23,12 @@ import (
 )
 
 type golden struct {
-	Name               string `json:"name"`
-	SystemPromptLength int    `json:"systemPromptLength"`
-	SystemPromptSha256 string `json:"systemPromptSha256"`
-	DynamicContext     string `json:"dynamicContext"`
-	FileMemoryContext  string `json:"fileMemoryContext"`
+	Name               string   `json:"name"`
+	SystemPromptLength int      `json:"systemPromptLength"`
+	SystemPromptSha256 string   `json:"systemPromptSha256"`
+	DynamicContext     string   `json:"dynamicContext"`
+	FileMemoryContext  string   `json:"fileMemoryContext"`
+	Once               []string `json:"once"`
 }
 
 // TestGolden: electron/turn-prompt.golden.test.ts writes golden.jsonl from
@@ -61,8 +63,8 @@ func TestGolden(t *testing.T) {
 		}
 		p := Assemble(&cases[i].Facts)
 		sum := sha256.Sum256([]byte(p.SystemPrompt))
-		got := golden{g.Name, len(utf16.Encode([]rune(p.SystemPrompt))), hex.EncodeToString(sum[:]), p.DynamicContext, p.FileMemoryContext}
-		if got != g {
+		got := golden{g.Name, len(utf16.Encode([]rune(p.SystemPrompt))), hex.EncodeToString(sum[:]), p.DynamicContext, p.FileMemoryContext, append([]string{}, p.Once...)}
+		if !reflect.DeepEqual(got, g) {
 			t.Errorf("%s:\n got %+v\nwant %+v", g.Name, got, g)
 		}
 		i++
@@ -424,6 +426,35 @@ func TestChristmasOnlyWhereAStockingIsDrawn(t *testing.T) {
 	}
 }
 
+// `alma://` links open in Alma only, and the rules of most channels forbid
+// Markdown links: a chat a channel answers in is not told to write either.
+func TestNoDeepLinksInAChannelsChat(t *testing.T) {
+	db := routetest.DB(t, schema)
+	for _, q := range []string{
+		`CREATE TABLE IF NOT EXISTS channel_mappings (thread_id TEXT)`,
+		`INSERT INTO channel_mappings (thread_id) VALUES ('tg')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b := &Bridge{DB: func() *sql.DB { return db }, Home: func() string { return t.TempDir() },
+		Persona: func(persona.Request) (*persona.Context, error) { return &persona.Context{OwnerName: "Ann"}, nil }}
+	for thread, want := range map[string]bool{"plain": true, "tg": false} {
+		f, err := b.Gather(Request{ThreadID: thread})
+		if err != nil {
+			t.Fatal(thread, err)
+		}
+		sp := Assemble(f).SystemPrompt
+		if got := strings.Contains(sp, "alma://thread/") || strings.Contains(sp, "WEB LINKS"); got != want {
+			t.Errorf("%s: links %v, want %v", thread, got, want)
+		}
+		if !strings.Contains(sp, "SKILLS FIRST") || !strings.Contains(sp, "<notification_protocol>") {
+			t.Errorf("%s: lost its neighbours", thread)
+		}
+	}
+}
+
 // A bot's DM whose send stayed in Node (a plugin with hooks is on) asked for
 // the prompt with no bot in it and answered as Alma, with Alma's SOUL.md and
 // memory. The bridge now finds the thread's bot itself (Discord: 命定之诗).
@@ -462,5 +493,25 @@ func TestBridgeFindsTheThreadsBot(t *testing.T) {
 	serve(`{"threadId":"dm","nowMs":1,"soulPath":"/x/SOUL.md","botIdentityPrompt":"You are X."}`)
 	if asked != "" || got.SoulPath != "/x/SOUL.md" {
 		t.Fatalf("named bot asked again: %q %+v", asked, got)
+	}
+}
+
+// A Bot in a plain chat hears its name and soul, not the commands and files
+// of its own memory: it has no tools (X: @SatoshiSilk).
+func TestPlainChatBot(t *testing.T) {
+	f := &Facts{ThreadID: "t", WorkspacePath: "/w", Platform: "darwin", PlainChat: true,
+		Clock:             Clock{Year: 2026, Month: 11, Date: 17, Day: 4, Hours: 10, Time: "10:00:00", TimezoneOffset: -480},
+		BotIdentityPrompt: "ACTIVE BOT IDENTITY — You are Nova (@nova, botId=b1).\n- YOUR OWN MEMORY lives in /b/1/"}
+	f.Persona.SoulContext = "\n\nSOUL (update this file at /b/1/SOUL.md):\nCalm and short.\n\nPERSONALITY EVOLUTION — You are a living being"
+	got := Assemble(f).SystemPrompt
+	for _, want := range []string{"You are Nova (@nova", "Calm and short.", "TOOLS OFF"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the prompt misses %q", want)
+		}
+	}
+	for _, no := range []string{"YOUR OWN MEMORY", "SOUL.md", "PERSONALITY EVOLUTION"} {
+		if strings.Contains(got, no) {
+			t.Errorf("the prompt has %q", no)
+		}
 	}
 }

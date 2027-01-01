@@ -39,6 +39,30 @@ function splitV4ToolResultImages(output: LanguageModelV4ToolResultOutput): {
     };
 }
 
+/** An image taken out of a tool's result, and the tool it came from. */
+type ToolImage<P> = { toolName: string; image: P };
+
+/** Longest file name an image's label gives; an MCP resource's can be a whole data: URI. */
+const MAX_IMAGE_SOURCE = 512;
+
+/**
+ * The user message images from tool results go to the model in. Each one is
+ * named: here nothing else says which call it came from, and a model that read
+ * three pictures at once could not tell them apart (#1629).
+ * go-bridge(turns): multimodal.go imagesUserMessage writes the same text.
+ */
+function toolImagesMessage<P extends { filename?: string }>(images: ToolImage<P>[]) {
+    const content: ({ type: 'text'; text: string } | P)[] = [{ type: 'text', text: 'Images returned by the preceding tool call:' }];
+    images.forEach(({ toolName, image }, index) => {
+        // Control characters only: a macOS screenshot's name has a U+202F in it.
+        // eslint-disable-next-line no-control-regex
+        const source = (image.filename ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ');
+        const named = source && source.length <= MAX_IMAGE_SOURCE ? ` (${source})` : '';
+        content.push({ type: 'text', text: `Image ${index + 1} of ${images.length}, from ${toolName}${named}:` }, image);
+    });
+    return { role: 'user' as const, content };
+}
+
 /**
  * Tool outputs have no portable multimodal representation: OpenAI-compatible
  * chat APIs stringify them, while Anthropic and Google use different native
@@ -47,10 +71,10 @@ function splitV4ToolResultImages(output: LanguageModelV4ToolResultOutput): {
  */
 export function promoteToolResultImagesV4(prompt: LanguageModelV4Prompt): LanguageModelV4Prompt {
     const promoted: LanguageModelV4Prompt = [];
-    let pending: LanguageModelV4FilePart[] = [];
+    let pending: ToolImage<LanguageModelV4FilePart>[] = [];
     const flush = () => {
         if (pending.length === 0) return;
-        promoted.push({ role: 'user', content: [{ type: 'text', text: 'Images returned by the preceding tool call:' }, ...pending] });
+        promoted.push(toolImagesMessage(pending));
         pending = [];
     };
 
@@ -60,17 +84,17 @@ export function promoteToolResultImagesV4(prompt: LanguageModelV4Prompt): Langua
             promoted.push(message);
             continue;
         }
-        const images: LanguageModelV4FilePart[] = [];
+        const images: ToolImage<LanguageModelV4FilePart>[] = [];
         const content = message.content.map(part => {
             if (part.type !== 'tool-result') return part;
             const split = splitV4ToolResultImages(part.output);
-            images.push(...split.images);
+            images.push(...split.images.map(image => ({ toolName: part.toolName, image })));
             return split.images.length > 0 ? { ...part, output: split.output } : part;
         });
         promoted.push({ ...message, content } as typeof message);
         if (images.length > 0) {
             if (message.role === 'tool') pending.push(...images);
-            else promoted.push({ role: 'user', content: [{ type: 'text', text: 'Images returned by the preceding tool call:' }, ...images] });
+            else promoted.push(toolImagesMessage(images));
         }
     }
     flush();
@@ -123,10 +147,10 @@ function splitV3ToolResultImages(output: LanguageModelV3ToolResultOutput): {
 
 export function promoteToolResultImagesV3(prompt: LanguageModelV3Prompt): LanguageModelV3Prompt {
     const promoted: LanguageModelV3Prompt = [];
-    let pending: LanguageModelV3FilePart[] = [];
+    let pending: ToolImage<LanguageModelV3FilePart>[] = [];
     const flush = () => {
         if (pending.length === 0) return;
-        promoted.push({ role: 'user', content: [{ type: 'text', text: 'Images returned by the preceding tool call:' }, ...pending] });
+        promoted.push(toolImagesMessage(pending));
         pending = [];
     };
 
@@ -136,17 +160,17 @@ export function promoteToolResultImagesV3(prompt: LanguageModelV3Prompt): Langua
             promoted.push(message);
             continue;
         }
-        const images: LanguageModelV3FilePart[] = [];
+        const images: ToolImage<LanguageModelV3FilePart>[] = [];
         const content = message.content.map(part => {
             if (part.type !== 'tool-result') return part;
             const split = splitV3ToolResultImages(part.output);
-            images.push(...split.images);
+            images.push(...split.images.map(image => ({ toolName: part.toolName, image })));
             return split.images.length > 0 ? { ...part, output: split.output } : part;
         });
         promoted.push({ ...message, content } as typeof message);
         if (images.length > 0) {
             if (message.role === 'tool') pending.push(...images);
-            else promoted.push({ role: 'user', content: [{ type: 'text', text: 'Images returned by the preceding tool call:' }, ...images] });
+            else promoted.push(toolImagesMessage(images));
         }
     }
     flush();

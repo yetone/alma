@@ -54,6 +54,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import me.yetone.alma.personal.openBotDM
 import me.yetone.alma.personal.personalOverview
@@ -77,6 +79,15 @@ import me.yetone.alma.chat.ChatThread
 import me.yetone.alma.chat.ChatView
 import me.yetone.alma.chat.ComposerReferences
 import me.yetone.alma.design.*
+import me.yetone.alma.inbox.InboxBadge
+import me.yetone.alma.inbox.InboxCardFollows
+import me.yetone.alma.inbox.InboxCardPage
+import me.yetone.alma.inbox.InboxGlyph
+import me.yetone.alma.inbox.InboxL
+import me.yetone.alma.inbox.InboxList
+import me.yetone.alma.inbox.InboxListPage
+import me.yetone.alma.inbox.InboxRoute
+import me.yetone.alma.inbox.InboxTabMark
 import me.yetone.alma.settings.Feature
 import me.yetone.alma.settings.shows
 import me.yetone.alma.support.Defaults
@@ -84,7 +95,7 @@ import me.yetone.alma.support.Haptics
 
 /** `key` is what Defaults keeps ("threads.layout"), the same words as iOS. */
 enum class ThreadsLayout(val label: String, val key: String) {
-    Recents("Recents", "recents"), Projects("Projects", "projects"), Gtd("GTD", "gtd");
+    Recents("Recents", "recents"), Projects("Projects", "projects"), Gtd("GTD", "gtd"), Smart("Smart", "smart");
     companion object { fun of(key: String?) = entries.firstOrNull { it.key == key } ?: Recents }
 }
 
@@ -177,20 +188,24 @@ fun ThreadsView(app: AppModel) {
     var foldersOf by remember { mutableStateOf<String?>(null) }
     // The computer's screen, in a sheet (3777afab: Control Computer beside Settings).
     var desktop by remember { mutableStateOf<ScreenLiveModel?>(null) }
-    // Kept-alive phone dual-pane host (Alma chats | herdr agents): switching
+    // Kept-alive phone panes (inbox | Alma chats | herdr agents): switching
     // slides smoothly in graphicsLayer without pushing/popping or tearing down
     // either list.
     var phoneSide by rememberSaveable(
         stateSaver = Saver(
             save = { it.name },
             restore = { name ->
-                if (!safeMode && name == SidebarSide.Herdr.name) SidebarSide.Herdr else SidebarSide.Alma
+                SidebarSide.entries.firstOrNull { !safeMode && it.name == name && it != SidebarSide.Screen } ?: SidebarSide.Alma
             },
         ),
     ) { mutableStateOf(if (safeMode) SidebarSide.Alma else (fallback?.side ?: if (herdrOnly) SidebarSide.Herdr else SidebarSide.Alma)) }
     var herdrWarmed by remember { mutableStateOf(phoneSide == SidebarSide.Herdr) }
     var draggingSide by remember { mutableStateOf(false) }
-    val sideSlide = remember { Animatable(if (phoneSide == SidebarSide.Herdr) 1f else 0f) }
+    val inboxShown = app.inboxShown
+    var inboxWarmed by remember { mutableStateOf(phoneSide == SidebarSide.Inbox) }
+    /** The tabs over the phone's lists; the lists stand in their order. */
+    val sidesNow = switchSides(phoneSide, herdr = herdrShown, alma = !herdrOnly, desktop = app.hasScreen(), inbox = inboxShown)
+    val sideSlide = remember { Animatable(paneSlot(sidesNow, phoneSide) ?: 0f) }
     LaunchedEffect(pairingId, path.ids, phoneSide) {
         if (DevFlags.isDevLaunch) return@LaunchedEffect
         val ids = NavRestore.persistableIds(path.ids) { id -> app.openThreadModel(id)?.threadId }
@@ -228,16 +243,40 @@ fun ThreadsView(app: AppModel) {
         }
         // ALMA_DEV_AGENTS: start on the herdr list (iOS's name for it).
         if (path.isEmpty && DevFlags.env("ALMA_DEV_AGENTS") != null) path.push(AgentRoute.HOME)
+        // ALMA_DEV_INBOX: start on the inbox; "card" on its first card.
+        DevFlags.env("ALMA_DEV_INBOX")?.takeIf { it.isNotEmpty() }?.let { v ->
+            snapshotFlow { app.inboxShown }.first { it }
+            if (wide) path.set(listOf(InboxRoute.HOME))
+            else {
+                if (personalHome) path.set(listOf(me.yetone.alma.personal.PersonalRoute.THREADS))
+                inboxWarmed = true
+                phoneSide = SidebarSide.Inbox
+            }
+            if (v == "card") {
+                val first = snapshotFlow { app.inbox.deck.firstOrNull() }.filterNotNull().first()
+                app.inbox.open(first)
+                path.push(InboxRoute.CARD)
+            }
+        }
         DevFlags.env("ALMA_DEV_PANE")?.takeIf { it.isNotEmpty() }?.let { path.push(AgentRoute.HOME); path.push(AgentRoute.pane(it)) }
         // `direct` / `relay` pin the road glyph (RouteTitle.kt), not a page.
         DevFlags.env("ALMA_DEV_ROUTE")?.takeIf { it.isNotEmpty() && it != "direct" && it != "relay" }?.let { path.push(AgentRoute.HOME); path.push(it) }
     }
     var rename by remember { mutableStateOf(RenameDraft()) }
+    var renamingSmartCat by remember { mutableStateOf<SmartCategory?>(null) }
+    var smartCatName by remember { mutableStateOf("") }
     var picking by remember { mutableStateOf<Set<String>?>(null) }
     var layout by remember {
-        // Dev: ALMA_DEV_LAYOUT=projects|recents|gtd opens on that tab without touching the saved choice.
+        // Dev: ALMA_DEV_LAYOUT=projects|recents|gtd|smart opens on that tab without touching the saved choice.
         val dev = DevFlags.env("ALMA_DEV_LAYOUT")
         mutableStateOf(ThreadsLayout.of(dev ?: Defaults.string("threads.layout")))
+    }
+    LaunchedEffect(layout, pairingId, app.status.isOnline) {
+        if (layout == ThreadsLayout.Smart) {
+            if (app.status.isOnline) app.loadSmartCategories(autoClassify = true)
+        } else {
+            app.resetSmartAutoTrigger()
+        }
     }
     var collapsed by remember { mutableStateOf(Defaults.stringList("threads.collapsedProjects")?.toSet() ?: emptySet()) }
     // Each project's chat filters (ProjectChatFilter), kept per phone.
@@ -277,12 +316,31 @@ fun ThreadsView(app: AppModel) {
         return if (personalHome && path.ids.firstOrNull() == list) listOf(list, id) else listOf(id)
     }
 
+    /** The inbox's list with these pages over it: on a phone its side of
+     *  the switch, beside a list its own column. */
+    fun showInbox(over: List<String>) {
+        val target = if (wide) listOf(InboxRoute.HOME) + over
+        else {
+            inboxWarmed = true
+            phoneSide = SidebarSide.Inbox
+            (if (personalHome) listOf(me.yetone.alma.personal.PersonalRoute.THREADS) else emptyList()) + over
+        }
+        if (path.ids != target) path.set(target)
+    }
+
     fun openRequestedThread() {
         val id = app.requestedThreadId ?: return
         app.requestedThreadId = null
         val push = app.requestedPush
         app.requestedPush = false
+        val overInbox = app.requestedOverInbox
+        app.requestedOverInbox = false
         app.settingsOpen = false
+        // From the inbox: over its card, so Back returns there.
+        if (overInbox && inboxShown && id != personalId) {
+            showInbox(listOfNotNull(InboxRoute.CARD.takeIf { app.inbox.current != null }, id))
+            return
+        }
         // Already open (the reply's notification, tapped after waiting on
         // the chat with the phone locked): stay where it is, the way back
         // with it. Made the one page over home, Back skipped the list.
@@ -329,6 +387,15 @@ fun ThreadsView(app: AppModel) {
         if (path.ids != target) path.set(target)
     }
     LaunchedEffect(app.requestedThreadId) { openRequestedThread() }
+    // A tapped notification that opens in the inbox: its card, or the list.
+    LaunchedEffect(app.requestedInbox) {
+        val what = app.requestedInbox ?: return@LaunchedEffect
+        app.requestedInbox = null
+        val card = what == AppModel.InboxRequest.Card
+        if (!inboxShown || card && app.inbox.current == null) return@LaunchedEffect
+        app.settingsOpen = false
+        showInbox(if (card) listOf(InboxRoute.CARD) else emptyList())
+    }
     // A reply's compose link (support/ComposeLink.kt): its chat opens over
     // the page it was tapped on, so Back returns there, with the words in
     // its composer after any draft of its own, to read and send. As iOS.
@@ -399,7 +466,7 @@ fun ThreadsView(app: AppModel) {
         // herdr is no launch page while the phone uses Alma only.
         if (page == me.yetone.alma.settings.LaunchPage.HERDR && shown == use.ALMA) return@LaunchedEffect
         if (me.yetone.alma.support.LaunchGuard.safeMode) return@LaunchedEffect
-        if (app.requestedThreadId != null || app.pendingIntent != null || app.composerIntent != null || !path.isEmpty) return@LaunchedEffect
+        if (app.requestedThreadId != null || app.requestedInbox != null || app.pendingIntent != null || app.composerIntent != null || !path.isEmpty) return@LaunchedEffect
         // Set to Chats: the chat list over Alma's conversation (Discord: flydreamu2).
         if (page == me.yetone.alma.settings.LaunchPage.CHATS) {
             if (personalHome) path.set(listOf(me.yetone.alma.personal.PersonalRoute.THREADS))
@@ -409,7 +476,7 @@ fun ThreadsView(app: AppModel) {
         if (!wide) {
             herdrWarmed = true
             phoneSide = SidebarSide.Herdr
-            sideSlide.snapTo(1f)
+            sideSlide.snapTo(paneSlot(sidesNow, SidebarSide.Herdr) ?: 0f)
             val base = if (personalHome) listOf(me.yetone.alma.personal.PersonalRoute.THREADS) else emptyList()
             path.set(base + (if (last.isEmpty()) emptyList() else listOf(last)))
         } else {
@@ -426,11 +493,11 @@ fun ThreadsView(app: AppModel) {
         }
         Defaults.set(me.yetone.alma.settings.LaunchPage.LAST_AGENT_KEY, last)
     }
-    // Animate the kept-alive Alma <-> herdr dual-pane slide smoothly on tap or
-    // drag release (runs strictly in graphicsLayer with zero recompositions).
-    LaunchedEffect(phoneSide, draggingSide) {
+    // Animate the kept-alive panes' slide smoothly on tap or drag release
+    // (runs strictly in graphicsLayer with zero recompositions).
+    LaunchedEffect(phoneSide, draggingSide, sidesNow) {
         if (draggingSide) return@LaunchedEffect
-        val target = if (phoneSide == SidebarSide.Herdr) 1f else 0f
+        val target = paneSlot(sidesNow, phoneSide) ?: 0f
         if (kotlin.math.abs(sideSlide.value - target) > 0.001f) {
             sideSlide.animateTo(target, iosSpring(0.32, 1.0))
         }
@@ -442,6 +509,17 @@ fun ThreadsView(app: AppModel) {
         delay(350)
         herdrWarmed = true
     }
+    LaunchedEffect(wide, inboxShown) {
+        if (wide || !inboxShown || inboxWarmed) return@LaunchedEffect
+        delay(600) // after herdr's list, not in the same frame
+        inboxWarmed = true
+    }
+    // The inbox put away (Features to show), or a computer without one.
+    LaunchedEffect(inboxShown) {
+        if (inboxShown) return@LaunchedEffect
+        if (phoneSide == SidebarSide.Inbox) phoneSide = if (herdrOnly) SidebarSide.Herdr else SidebarSide.Alma
+        if (path.ids.any(InboxRoute::isInbox)) path.set(path.ids.filterNot(InboxRoute::isInbox))
+    }
     // Use herdr only, set on the computer (or once its settings arrive):
     // herdr's list is home; Alma's conversation and list are not shown.
     // Alma only: back to her side.
@@ -450,7 +528,7 @@ fun ThreadsView(app: AppModel) {
         if (!herdrOnly) return@LaunchedEffect
         if (!wide) {
             herdrWarmed = true
-            phoneSide = SidebarSide.Herdr
+            if (phoneSide != SidebarSide.Inbox) phoneSide = SidebarSide.Herdr
             if (path.ids.firstOrNull() == me.yetone.alma.personal.PersonalRoute.THREADS) path.cut { set(ids.drop(1)) }
         } else if (path.isEmpty) {
             path.set(listOf(AgentRoute.HOME))
@@ -486,7 +564,7 @@ fun ThreadsView(app: AppModel) {
     val hubIds by remember(app) {
         derivedStateOf {
             val b = app.bots
-            if (BotsSidebar.shows(b.supported, b.loaded, b.bots)) BotsSidebar.cardThreadIds(b.bots, b.rooms) else null
+            if (BotsSidebar.shows(b.supported, b.loaded, b.bots)) BotsSidebar.cardThreadIds(b.bots, b.rooms, b.chatBot) else null
         }
     }
     val botsListed = !searching && hubIds != null
@@ -507,7 +585,7 @@ fun ThreadsView(app: AppModel) {
     val turn = remember { ListTurn() }
     val view = androidx.compose.ui.platform.LocalView.current
     turn.Steps()
-    SideEffect { pace.cover(listCovered || (!wide && phoneSide == SidebarSide.Herdr && !draggingSide)) }
+    SideEffect { pace.cover(listCovered || (!wide && phoneSide != SidebarSide.Alma && !draggingSide)) }
     val shape = rememberListShape(
         app,
         ListShape.Pick(
@@ -548,7 +626,7 @@ fun ThreadsView(app: AppModel) {
     val clock = rememberListClock()
     val online = app.status.isOnline
     val lines = remember(shape, collapsed, revealed, projectFilters, leadFold.flips, app.foldLeadThreads, openIdNow, online, clock.today, clock.zone) {
-        ChatLines.of(shape, ChatLines.Look(collapsed, revealed, projectFilters, openIdNow, online, clock.today, clock.zone), leadFold::folded)
+        ChatLines.of(shape, ChatLines.Look(collapsed, revealed, projectFilters, openIdNow, online, clock.today, clock.zone)) { leadFold.folded(it.thread.id) }
     }
 
     fun setProjectFilter(id: String, f: Int) {
@@ -597,13 +675,17 @@ fun ThreadsView(app: AppModel) {
     var searchShown by remember { mutableStateOf(false) }
 
     /** Goes to a side of the switch over a phone's list (SideSwitch.kt):
-     *  on a phone, smoothly slides between the kept-alive Alma and herdr lists
+     *  on a phone, smoothly slides between the kept-alive lists
      *  without pushing/popping or tearing down either list; on standalone
      *  herdr routes, updates [path] as before. */
     fun pickSide(side: SidebarSide) {
         val list = me.yetone.alma.personal.PersonalRoute.THREADS
         when (side) {
             SidebarSide.Screen -> if (app.status.isOnline && app.hasScreen()) desktop = ScreenLiveModel(app)
+            SidebarSide.Inbox -> {
+                // From herdr's list as a page of its own: back under it.
+                if (path.ids.lastOrNull() == AgentRoute.HOME) path.cut { showInbox(emptyList()) } else showInbox(emptyList())
+            }
             SidebarSide.Herdr -> {
                 if (!wide && path.ids.lastOrNull() != AgentRoute.HOME) {
                     herdrWarmed = true
@@ -658,8 +740,9 @@ fun ThreadsView(app: AppModel) {
     // Kept across recompositions: a new RowActions each time the list
     // recomposed (every thread event) recomposed every visible row with it.
     val gtdLayout = layout == ThreadsLayout.Gtd
+    val smartLayout = layout == ThreadsLayout.Smart
     val pickActions = remember(app) { PickActions(app) { picking = null } }
-    val actions = remember(app, wide, gtdLayout, picking) {
+    val actions = remember(app, wide, gtdLayout, smartLayout, picking) {
         RowActions(
             app = app,
             // Beside the list a pick opens that page alone, like iOS's sidebar selection.
@@ -667,6 +750,7 @@ fun ThreadsView(app: AppModel) {
             rename = { rename = RenameDraft.begin(it.id, it.title) },
             copyReference = ::copyReference,
             gtdLayout = gtdLayout,
+            smartLayout = smartLayout,
             picking = picking,
             picked = pickActions,
             leadFold = leadFold,
@@ -693,7 +777,7 @@ fun ThreadsView(app: AppModel) {
         BotsHubActions(
             openBot = { bot ->
                 Haptics.selection()
-                val dm = bot.dmThreadId
+                val dm = me.yetone.alma.personal.BotTopics.behindFace(app, bot)
                 // Alma's is her own conversation, wherever it stands here.
                 val alma = if (bot.isDefault) personalId ?: dm else null
                 when {
@@ -705,6 +789,7 @@ fun ThreadsView(app: AppModel) {
             },
             openThread = { id -> Haptics.selection(); open(id) },
             newChat = { bot -> attempt { me.yetone.alma.personal.BotNewChat.start(app, bot) } },
+            newTopic = { bot -> attempt { me.yetone.alma.personal.BotTopics.start(app, bot) } },
             newBot = { botsSheet = BotsSheet(newBot = true) },
             newRoom = { bot -> botsSheet = BotsSheet(newRoom = true, withBot = bot?.id) },
             manage = { botsSheet = BotsSheet() },
@@ -715,9 +800,10 @@ fun ThreadsView(app: AppModel) {
     // Over her conversation the list isn't on screen: a back there flipped
     // the hidden list to Alma's side, so the next look at it lost herdr's
     // (Discord: 许浩然).
-    val backToAlmaSide = !wide && path.isEmpty && phoneSide == SidebarSide.Herdr && !herdrOnly && !personalHome
+    val backToAlmaSide = !wide && path.isEmpty && !personalHome &&
+        phoneSide != if (herdrOnly) SidebarSide.Herdr else SidebarSide.Alma
     androidx.activity.compose.BackHandler(enabled = backToAlmaSide) {
-        phoneSide = SidebarSide.Alma
+        phoneSide = if (herdrOnly) SidebarSide.Herdr else SidebarSide.Alma
     }
     // At the phone's root a back leaves the app only when pressed again soon
     // after: an edge swipe meant for a row's actions closed it (Discord: 许浩然).
@@ -787,6 +873,27 @@ fun ThreadsView(app: AppModel) {
             add(MenuItem("Sort Chats", "arrow.up.arrow.down", children = sorts()))
             return@buildList
         }
+        if (layout == ThreadsLayout.Smart) {
+            add(MenuItem(if (g.allFolded) "Expand All" else "Collapse All", expand) { setAllCollapsed(ids, !g.allFolded) })
+            val cid = g.smartCategoryId
+            val cat = cid?.let { id -> app.smartCategories.categories.firstOrNull { it.id == id } }
+            if (cat != null && online) {
+                add(MenuItem("Rename Category…", "pencil") { smartCatName = cat.name; renamingSmartCat = cat })
+            }
+            if (online) {
+                add(MenuItem("Reclassify", "arrow.clockwise", enabled = !app.smartCategories.running) {
+                    Haptics.selection()
+                    scope.launch { app.classifySmartCategories("recluster") }
+                })
+            }
+            if (cat != null && online) {
+                add(MenuItem("Delete Category", "trash", destructive = true) {
+                    Haptics.impact(Haptics.Impact.Medium)
+                    scope.launch { app.removeSmartCategory(cat.id) }
+                })
+            }
+            return@buildList
+        }
         if (online) add(MenuItem("New Chat", "square.and.pencil") { if (g.project) newChat(g.id) else newChat(null, noProject = true) })
         // A tap folds one already; the menu folds them all, as the desktop's (Discord: Been).
         add(MenuItem(if (g.allFolded) "Expand All Projects" else "Collapse All Projects", expand) { setAllCollapsed(ids, !g.allFolded) })
@@ -826,6 +933,8 @@ fun ThreadsView(app: AppModel) {
                     else -> path.push(route)
                 }
             },
+            openSettings = { app.settingsOpen = true },
+            retrySmart = { scope.launch { app.classifySmartCategories("incremental") } },
         )
     }
 
@@ -838,8 +947,9 @@ fun ThreadsView(app: AppModel) {
         val bots = app.bots.bots
         val rooms = app.bots.rooms
         val arranged = app.bots.arranged == true
-        val faces = remember(botsShown, bots, rooms, shape.spoke, personalEntryShown, arranged) {
-            if (botsShown) BotsSidebar.faces(BotsSidebar.shownBots(bots, hidingAlma = personalEntryShown), rooms, shape.spoke, arranged) else emptyList()
+        val chatBot = app.bots.chatBot
+        val faces = remember(botsShown, bots, rooms, shape.spoke, personalEntryShown, arranged, chatBot) {
+            if (botsShown) BotsSidebar.faces(BotsSidebar.shownBots(bots, hidingAlma = personalEntryShown), rooms, shape.spoke, arranged, chatBot) else emptyList()
         }
         BotFaces(app, alma, faces, bots = botsShown, hubActions)
     }
@@ -857,7 +967,22 @@ fun ThreadsView(app: AppModel) {
                     Defaults.set("threads.layout", new.key)
                 }
             }, { next -> scope.launch(Dispatchers.Default) { ListShapes.of(app).ready(next) } }, Modifier.padding(horizontal = ChatHome.margin, vertical = 4.dp)) {
-                if (layout != ThreadsLayout.Recents && shape.hasChats) ArrangeMenu()
+                if (layout == ThreadsLayout.Smart && shape.hasChats) {
+                    val running = app.smartCategories.running
+                    val enabled = online && !running
+                    Box(
+                        Modifier.size(44.dp, 32.dp)
+                            .pressable(enabled) {
+                                Haptics.selection()
+                                scope.launch { app.classifySmartCategories("recluster") }
+                            }
+                            .semantics { contentDescription = me.yetone.alma.support.L10n.tr("Reclassify") },
+                        contentAlignment = Alignment.CenterEnd,
+                    ) {
+                        if (running) Spinner(SpinnerSize.small, Theme.Text.secondary)
+                        else Sym("arrow.clockwise", size = 16.dp, tint = if (enabled) Theme.Text.secondary else Sys.tertiaryLabel)
+                    }
+                } else if (layout != ThreadsLayout.Recents && shape.hasChats) ArrangeMenu()
             }
             if (layout == ThreadsLayout.Projects && spacesNow.isNotEmpty() && !searching && shape.hasChats) {
                 SpaceStrip(spacesNow, currentSpace?.id ?: "", ChatHome.margin, pickSpace)
@@ -875,6 +1000,7 @@ fun ThreadsView(app: AppModel) {
             // In a sidebar the panel behind is the background (iOS's sidebar glass).
             val sidebar = LocalInSidebar.current
             val onHerdrSide = !sidebar && phoneSide == SidebarSide.Herdr
+        val onInboxSide = !sidebar && phoneSide == SidebarSide.Inbox
             val look = when {
                 sidebar -> ChatHome.Look(Theme.Surface.grouped, Theme.Personal.sidebarDisc, Theme.Personal.sidebarRing)
                 else -> ChatHome.Look(Theme.Surface.background, Theme.Personal.mascotDisc, Theme.Personal.hairline)
@@ -901,9 +1027,12 @@ fun ThreadsView(app: AppModel) {
                                 herdr = herdrShown,
                                 alma = !herdrOnly,
                                 desktop = app.hasScreen(),
+                                inbox = inboxShown,
+                                inboxMark = { InboxTabMark(app) },
                                 onDragProgress = { p ->
                                     if (p != null) {
-                                        if (!herdrWarmed) herdrWarmed = true
+                                        if (!herdrWarmed && herdrShown) herdrWarmed = true
+                                        if (!inboxWarmed && inboxShown) inboxWarmed = true
                                         draggingSide = true
                                         scope.launch(start = CoroutineStart.UNDISPATCHED) { sideSlide.snapTo(p) }
                                     } else {
@@ -954,6 +1083,9 @@ fun ThreadsView(app: AppModel) {
                         }
                     }
                     Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+                    // The half not picked stays built beside this one: its marks rest.
+                    val chatsShown = sidebar || phoneSide == SidebarSide.Alma || draggingSide
+                    androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.design.LocalHalfShown provides chatsShown) {
                     PullToRefreshBox(
                         isRefreshing = false,
                         onRefresh = {
@@ -977,9 +1109,7 @@ fun ThreadsView(app: AppModel) {
                         indicator = {},
                         modifier = Modifier.fillMaxSize().then(
                             if (!sidebar) Modifier.graphicsLayer {
-                                val p = sideSlide.value
-                                translationX = -p * size.width
-                                alpha = 1f - p * 0.12f
+                                slidePane(paneSlot(sidesNow, SidebarSide.Alma), sideSlide.value)
                             } else Modifier
                         ),
                     ) {
@@ -1038,19 +1168,27 @@ fun ThreadsView(app: AppModel) {
                             }
                         }
                     }
+                    }
+                    val inboxActive = !sidebar && inboxShown && (phoneSide == SidebarSide.Inbox || draggingSide)
+                    if (!sidebar && inboxShown && (inboxWarmed || inboxActive)) {
+                        Box(Modifier.fillMaxSize().graphicsLayer { slidePane(paneSlot(sidesNow, SidebarSide.Inbox), sideSlide.value) }) {
+                            androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.design.LocalHalfShown provides inboxActive) {
+                                InboxList(app, beside = false) { path.push(InboxRoute.CARD) }
+                            }
+                        }
+                    }
                     val herdrActive = !sidebar && (phoneSide == SidebarSide.Herdr || draggingSide)
                     if (!sidebar && (herdrWarmed || herdrActive)) {
                         Box(
                             Modifier.fillMaxSize().graphicsLayer {
-                                val p = sideSlide.value
-                                translationX = (1f - p) * size.width
-                                alpha = if (p <= 0.001f) 0f else 0.88f + 0.12f * p
+                                slidePane(paneSlot(sidesNow, SidebarSide.Herdr), sideSlide.value)
                             },
                         ) {
                             androidx.compose.runtime.CompositionLocalProvider(
                                 me.yetone.alma.app.LocalApp provides app,
                                 me.yetone.alma.agents.LocalHerdrComputer provides null,
                                 LocalSidePick provides { s -> pickSide(s) },
+                                me.yetone.alma.design.LocalHalfShown provides herdrActive,
                             ) {
                                 me.yetone.alma.agents.AgentsHomeView(
                                     embeddedInPhoneHost = true,
@@ -1079,7 +1217,7 @@ fun ThreadsView(app: AppModel) {
                 // new-chat circle beside it, as Mail does (iOS bottomBar), so
                 // the bar up top keeps one circle a side of the title.
                 // The computer has an Alma update: a dot on Settings, where it is.
-                val updateDot = if (app.desktopUpdate?.needsAttention == true && app.desktopRestarting == null) Theme.accent else null
+                val updateDot = if (app.settingsNeedsAttention) Theme.accent else null
                 val picked = picking
                 if (picked != null) {
                     val ts = app.threads.filter { it.id in picked }
@@ -1094,7 +1232,7 @@ fun ThreadsView(app: AppModel) {
                 } else if (sidebar) {
                     ListSearchBar(query, { query = it }, path.ids.lastOrNull(), { searchFocused = it }, Modifier.align(Alignment.BottomCenter),
                         focusPending = searchFocusPending, onFocusTaken = { searchFocusPending = false })
-                } else if (phoneSide == SidebarSide.Alma) {
+                } else if (phoneSide != SidebarSide.Herdr) {
                     // The rows go out under the buttons, rather than run on
                     // behind them down to the edge of the phone.
                     val page = Theme.Surface.background
@@ -1112,7 +1250,8 @@ fun ThreadsView(app: AppModel) {
                         androidx.compose.runtime.CompositionLocalProvider(LocalToolbarGlass provides true) {
                             SidebarFootTools(updateDot) { app.settingsOpen = true }
                             Spacer(Modifier.weight(1f))
-                            Box {
+                            // Nothing is started from the inbox.
+                            if (phoneSide == SidebarSide.Alma) Box {
                                 NavCircleButton("square.and.pencil", "New Chat", enabled = app.status.isOnline,
                                     onLongClick = { Haptics.impact(Haptics.Impact.Medium); newMenu = true }) { newChat(null) }
                                 newChatMenu(true)
@@ -1133,7 +1272,7 @@ fun ThreadsView(app: AppModel) {
                 NavBar(
                     // A sidebar's bar has no room for the title beside its buttons.
                     // A phone names the computer whose chats these are (Discord: Alex).
-                    title = if (sidebar) null else ({ ComputerTitle(app, if (onHerdrSide) "herdr" else if (personalHome) "Chats" else "Alma", device = true, agents = onHerdrSide, quiet = true) }),
+                    title = if (sidebar) null else ({ ComputerTitle(app, if (onHerdrSide) "herdr" else if (onInboxSide) InboxL.title else if (personalHome) "Chats" else "Alma", device = true, agents = onHerdrSide, quiet = true) }),
                     titleLeads = true,
                     // Clear: nothing scrolls under it (search is pinned below), and a
                     // page fill cut the search field's shadow off in a hard line.
@@ -1177,6 +1316,9 @@ fun ThreadsView(app: AppModel) {
                         if (sidebar) {
                             // iOS: 104pt with both buttons, glyphs 56pt apart (equal-size shots).
                             NavButtonGroup(spacing = if (tight) 0.dp else 8.dp) {
+                                if (inboxShown) {
+                                    ToolbarButton(width = if (tight) 40.dp else 48.dp, contentDescription = InboxL.title, onClick = { showInbox(emptyList()) }) { tint -> InboxGlyph(app, tint) }
+                                }
                                 if (herdrShown) {
                                     ToolbarButton(width = if (tight) 40.dp else 48.dp, contentDescription = "Agents", onClick = openAgents) { tint -> agentsMark(tint) }
                                 }
@@ -1205,6 +1347,8 @@ fun ThreadsView(app: AppModel) {
                 columnButton = true)
         }
         else if (id == me.yetone.alma.personal.PersonalRoute.MEMORY) androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.app.LocalApp provides app) { me.yetone.alma.personal.MemoryView() }
+        else if (id == InboxRoute.HOME) InboxListPage(app) { path.push(InboxRoute.CARD) }
+        else if (id == InboxRoute.CARD) InboxCardPage(app)
         else if (id == BackgroundSessions.ROUTE) BackgroundSessionsView(app, actions)
         else if (id == RecentlyDeleted.ROUTE) RecentlyDeletedView(app)
         else if (id == ArchivedThreads.ROUTE) ArchivedThreadsView(app, actions)
@@ -1217,6 +1361,7 @@ fun ThreadsView(app: AppModel) {
         else ChatView(app, app.threadModel(id))
     }
 
+    InboxCardFollows(app, path)
     if (wide) SplitHome(app, path, listColumn, page, putAway = listPutAway, onPutAway = ::putAwayList) else NavStack(path, root = if (personalHome) ({
         // Leaving her chat lets go of its keyboard: left up, it covered the
         // list's foot, Settings with it (Discord: ian).
@@ -1231,7 +1376,16 @@ fun ThreadsView(app: AppModel) {
         // button does (Discord: 许浩然); the left edge stays the system's back.
         Box(Modifier.fillMaxSize().swipeRightOpens { leaveHome(me.yetone.alma.personal.PersonalRoute.THREADS) }) {
             me.yetone.alma.personal.PersonalHomeView(app,
-                onSearch = { leaveHome(me.yetone.alma.personal.PersonalRoute.THREADS) },
+                onSearch = {
+                    // The list of chats, not the inbox it was left on.
+                    if (phoneSide == SidebarSide.Inbox) phoneSide = if (herdrOnly) SidebarSide.Herdr else SidebarSide.Alma
+                    leaveHome(me.yetone.alma.personal.PersonalRoute.THREADS)
+                },
+                onInbox = if (inboxShown) ({
+                    inboxWarmed = true
+                    phoneSide = SidebarSide.Inbox
+                    leaveHome(me.yetone.alma.personal.PersonalRoute.THREADS)
+                }) else null,
                 onMemory = { leaveHome(me.yetone.alma.personal.PersonalRoute.MEMORY) })
         }
     }) else listColumn,
@@ -1272,6 +1426,9 @@ fun ThreadsView(app: AppModel) {
         }
     }
     RenameThreadSheet(app, rename) { rename = it }
+    RenameSmartCategorySheet(renamingSmartCat, smartCatName, { smartCatName = it }, { renamingSmartCat = null }) { cat, name ->
+        scope.launch { app.renameSmartCategory(cat.id, name) }
+    }
     PaletteLayer(app, palette, { palette = false }) { palette = false; newChat(null) }
 }
 
@@ -1327,6 +1484,8 @@ internal class RowActions(
     val copyReference: (ChatThread) -> Unit,
     /** Whether the list is in GTD layout (shows Set Status submenu). */
     val gtdLayout: Boolean = false,
+    /** Whether the list is in Smart Classification layout (shows Smart Category submenu). */
+    val smartLayout: Boolean = false,
     /** Select mode: the chats picked, null when it is off (ThreadPickBar). */
     val picking: Set<String>? = null,
     val picked: PickActions? = null,
@@ -1363,8 +1522,8 @@ internal class PickActions(private val app: AppModel, private val leave: () -> U
     }
 }
 
-/** A Lead's chats folded under it in the list: the computer's
- *  ui.foldLeadThreads by default, a tap on a Lead's chevron flips that
+/** A chat's child chats (a Lead's, its forks) folded under it: the computer's
+ *  ui.foldLeadThreads by default, a tap on its chevron flips that
  *  one until the app quits (the desktop's lead_nest.go). */
 @Stable
 internal class LeadFold(private val app: AppModel) {
@@ -1551,7 +1710,7 @@ private fun ThreadRowText(
                 favoritePending == true -> Sym("star", IosFont.caption2, Theme.Status.star)
                 favoritePending == null && thread.isFavorited -> Sym("star.fill", IosFont.caption2, Theme.Status.star)
             }
-            T(thread.displayTitle, if (unread || waiting != null) RowTitleUnread else RowTitle, Theme.Text.primary, maxLines = 1)
+            T(thread.displayTitle, if (unread || waiting != null) RowTitleUnread else RowTitle, Theme.Text.primary, maxLines = 1, verbatim = true)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             val secondary = Sys.secondaryLabel
@@ -1694,9 +1853,10 @@ private fun SplitHome(
     onPutAway: (Boolean) -> Unit,
 ) {
     val inAgents = path.ids.firstOrNull() == AgentRoute.HOME
-    val keep = if (inAgents) 2 else 1
+    val inInbox = path.ids.firstOrNull() == InboxRoute.HOME
+    val keep = if (inAgents || inInbox) 2 else 1
     val open = path.ids.getOrNull(keep - 1)
-    androidx.activity.compose.BackHandler(enabled = inAgents && path.ids.size == 1) { path.set(emptyList()) }
+    androidx.activity.compose.BackHandler(enabled = (inAgents || inInbox) && path.ids.size == 1) { path.set(emptyList()) }
     // A foldable open like a book: the list fills the left panel and the
     // page the right, the crease between them rather than across a chat.
     val fold = me.yetone.alma.support.LocalFold.current?.takeIf { it.book }
@@ -1747,6 +1907,8 @@ private fun SplitHome(
                     }
                 } else if (inAgents) {
                     NothingOpen("No agent open", null, "Pick a chat on the left.")
+                } else if (inInbox) {
+                    if (app.inbox.badge != InboxBadge()) NothingOpen(InboxL.nothingOpen, "tray", "")
                 } else {
                     NothingOpen("No chat open", "bubble.left.and.text.bubble.right", "Pick a chat, or start a new one.")
                 }
@@ -1785,6 +1947,12 @@ private fun Panel(
                 // As the chats' list: with a page beside it, its bar puts it away.
                 LocalSplitSidebar provides if (open != null) SplitSidebar(false, list = true) { onPutAway(true) } else null,
             ) { AgentRoute.Page(app, AgentRoute.HOME) }
+        } else if (path.ids.firstOrNull() == InboxRoute.HOME) {
+            val sidebar = remember(path) { SidebarPath(path, listOf(InboxRoute.HOME)) { path.set(emptyList()) } }
+            CompositionLocalProvider(
+                LocalNav provides sidebar, LocalInSidebar provides true,
+                LocalSplitSidebar provides if (open != null) SplitSidebar(false, list = true) { onPutAway(true) } else null,
+            ) { InboxListPage(app, beside = true) { sidebar.push(InboxRoute.CARD) } }
         } else {
             val sidebar = remember(path) { SidebarPath(path, emptyList()) {} }
             CompositionLocalProvider(
@@ -1863,6 +2031,15 @@ private fun ListSearchBar(
             androidx.compose.runtime.CompositionLocalProvider(LocalToolbarGlass provides true) { trailing() }
         }
     }
+}
+
+/** A phone's list standing at [slot] while the row of lists has slid to [at]:
+ *  dimmed a little on its way out, not drawn a page away. */
+private fun androidx.compose.ui.graphics.GraphicsLayerScope.slidePane(slot: Float?, at: Float) {
+    val off = (slot ?: 1f) - at
+    translationX = off * size.width
+    val away = kotlin.math.abs(off)
+    alpha = if (slot == null || away >= 0.999f) 0f else 1f - 0.12f * away
 }
 
 /** The stack the herdr button opens. On a phone whose home is Alma's

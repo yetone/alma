@@ -41,7 +41,11 @@ Importing a backup keeps the computer's own pairing: a computer restored from an
 
 ## What the phone can do
 
+- Inbox, the first tab: everything that waits for you, from every paired computer, one card at a time. Answer one and the next comes up. In the list, swipe left for later, right for done. The number on the tab and on the app's icon counts what needs an answer; if there is only something to read, the tab shows a dot
 - Read and continue every chat, with the same models and tools as the desktop
 - See every herdr agent, which ones need you, and answer them
 - Notifications when a reply finishes or an agent is waiting
-- Remote Screen: see and control the computer's screen, on macOS, Windows or Linux
+- Quota Left: what remains of each subscription signed in on the computer, and when it resets (Settings, or More in the agents list)
+- Voice input: understood on the phone itself, or by the speech service set up in Alma on your computer, when you choose Your computer in its settings
+- Usage: the tokens and estimated cost of your Alma chats, by provider and by model; coding agents' own sessions are not counted
+- Remote Screen: see and control the computer's screen, on macOS, Windows or Linux, and keep it in Picture in Picture while you use other apps

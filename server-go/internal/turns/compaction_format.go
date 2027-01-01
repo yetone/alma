@@ -245,14 +245,16 @@ func latestUserObjective(msgs []any) (string, error) {
 		if text == "" {
 			continue
 		}
-		if jsLength(text) > maxContinuationObjectiveLength {
-			p, ok := jsPrefix(text, maxContinuationObjectiveLength)
+		// Empty for a message of pictures alone: an older one is not the task.
+		words := compaction.UserWords(text)
+		if jsLength(words) > maxContinuationObjectiveLength {
+			p, ok := jsPrefix(words, maxContinuationObjectiveLength)
 			if !ok {
 				return "", errEstimate{}
 			}
 			return p + "...", nil
 		}
-		return text, nil
+		return words, nil
 	}
 	return "", nil
 }

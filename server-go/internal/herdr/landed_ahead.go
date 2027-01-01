@@ -283,7 +283,7 @@ func landedAhead(ctx context.Context, run gitRun, cwd, base, head string, was *l
 		k.Big = shortstatLines(stat) > landedContentMax
 	}
 	if !k.Big {
-		if landsByContent(ctx, run, cwd, base, head, k.From) {
+		if landsByContent(ctx, landedGitLines, cwd, base, head, k.From) {
 			return 0, &landedKept{}
 		}
 		if len(k.Conflicts) > 0 && len(ours) <= landedPathsMax {

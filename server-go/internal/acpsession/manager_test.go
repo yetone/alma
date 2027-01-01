@@ -404,12 +404,67 @@ func TestManagerReapDefersWhileBackgroundProcessesAlive(t *testing.T) {
 		t.Fatalf("reaped session across turns while turn-1 bg job still alive: %v", got)
 	}
 
-	// Once the background job exits, the next reap reclaims the idle agent.
+	// The background job exits: now the agent hears of it and reports, so its
+	// idle time starts here and not at the last prompt (postmortem 811).
 	r.mu.Lock()
 	r.table = before
 	r.mu.Unlock()
+	r.advance(5 * time.Second)
+	if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 || !r.m.Has("t1", "p") {
+		t.Fatalf("reaped right after the bg job exited: %v", got)
+	}
+	r.advance(AcpIdleTTL)
 	if got := r.m.ReapIdle(r.m.d.Now()); !reflect.DeepEqual(got, []string{"t1:p"}) || r.m.Has("t1", "p") {
-		t.Fatalf("did not reap after bg job exited: %v", got)
+		t.Fatalf("did not reap once idle after the bg job: %v", got)
+	}
+}
+
+// A job that ends while its agent has been idle for less than the limit was
+// never seen at the limit itself; it still counts from when it was seen.
+func TestManagerReapCountsFromAJobSeenBeforeTheLimit(t *testing.T) {
+	r := newRig(t)
+	r.table = before
+	s := r.session("t1")
+	r.m.Prompt(context.Background(), s, "sid", func() (any, error) {
+		time.Sleep(15 * time.Millisecond) // let sessionBaseline settle
+		r.mu.Lock()
+		r.table = during
+		r.mu.Unlock()
+		return nil, nil
+	})
+	r.advance(AcpIdleTTL - time.Minute)
+	r.m.ReapIdle(r.m.d.Now())
+	r.mu.Lock()
+	r.table = before
+	r.mu.Unlock()
+	r.advance(2 * time.Minute)
+	if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 {
+		t.Fatalf("reaped two minutes after the job was seen: %v", got)
+	}
+}
+
+// An agent that speaks between prompts is reporting, not idle; news about its
+// commands or usage is no sign of work.
+func TestManagerReapSparesAnAgentThatSpeaksByItself(t *testing.T) {
+	r := newRig(t)
+	s := r.session("t1")
+	r.m.Prompt(context.Background(), s, "sid", func() (any, error) { return nil, nil })
+	say := func(kind string) {
+		r.m.observeUpdate(s, UpdateHooks{HookContext: func() (string, bool) { return "", false }}, fromPlain(map[string]any{
+			"sessionId": "sid", "update": map[string]any{"sessionUpdate": kind, "content": map[string]any{"type": "text", "text": "done"}},
+		}))
+	}
+	r.advance(AcpIdleTTL - time.Second)
+	say("agent_message_chunk")
+	r.advance(time.Minute)
+	if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 {
+		t.Fatalf("reaped an agent that had just spoken: %v", got)
+	}
+	r.advance(AcpIdleTTL - 2*time.Minute)
+	say("usage_update")
+	r.advance(2 * time.Minute)
+	if got := r.m.ReapIdle(r.m.d.Now()); !reflect.DeepEqual(got, []string{"t1:p"}) {
+		t.Fatalf("a usage update kept an idle agent: %v", got)
 	}
 }
 
@@ -519,10 +574,11 @@ func TestManagerReapWindowsDefersAndFormatsLogs(t *testing.T) {
 	if killed := r.m.killTurnCommands(s); killed != 0 {
 		t.Fatalf("windows killTurnCommands expected 0, got %d", killed)
 	}
-	// Once only conhost.exe remains, session is reaped.
+	// Only conhost.exe remains: no work, so the idle time runs from here.
 	r.mu.Lock()
 	r.table = append(slices.Clone(winBase), ProcessInfo{Pid: 210, Ppid: 201, Comm: "conhost.exe"})
 	r.mu.Unlock()
+	r.advance(AcpIdleTTL)
 	if got := r.m.ReapIdle(r.m.d.Now()); !reflect.DeepEqual(got, []string{"win-bg:p"}) || r.m.Has("win-bg", "p") {
 		t.Fatalf("did not reap once only conhost remained: %v", got)
 	}

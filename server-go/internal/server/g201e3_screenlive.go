@@ -24,6 +24,11 @@ func (s *Server) screenLiveMore(d *screenlive.Deps) {
 	clip := &sysclip.Clipboard{}
 	d.ReadClipboard = clip.Read
 	d.WriteClipboard = clip.Write
+	d.LookClipboard = func(ctx context.Context, last *string) (string, []string, bool, bool) {
+		l, ok := clip.Look(ctx, last)
+		return l.Text, l.Files, l.Checked, ok
+	}
+	d.WriteClipboardFiles = clip.WriteFiles
 	// Headless: the transient paste can't be told (clipboardIsTransient).
 	d.ClipboardTransient = func() bool { return false }
 	d.ScreenLockSetting = func(ctx context.Context) string { return screenlive.ReadScreenLockSetting(ctx, "", nil) }

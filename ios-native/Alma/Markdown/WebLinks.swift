@@ -105,7 +105,13 @@ enum WebLinks {
         options: [.caseInsensitive]
     )
 
-    static func mark(_ host: String) -> String { "![](favicon://\(host))" }
+    static func mark(_ host: String) -> String { "![](favicon://\(host))\(joiner)" }
+
+    /// Keeps an icon on the line its link starts on: text may break after a
+    /// picture, and a long name went to the next line without its icon. It
+    /// has no width, and is no letter of what was said: whoever looks for
+    /// words in the text skips it.
+    static let joiner: Character = "\u{2060}"
 
     /// A block still being written, without the link it ends in the middle
     /// of: shown as it comes, `[Alma](https://alm` would be all there and
@@ -212,8 +218,23 @@ final class Favicons: Sendable {
     private let state = OSAllocatedUnfairLock<[String: UIImage]>(initialState: [:])
     private let inflight = OSAllocatedUnfairLock<[String: Task<UIImage, Never>]>(initialState: [:])
 
-    /// The glyph, if it has been fetched already.
-    func cached(_ host: String) -> UIImage? { state.withLock { $0[host] } }
+    /// The glyph, if it has been fetched already. A file's icon
+    /// (ReplyPaths.swift) is drawn right here, and never asked of the web.
+    func cached(_ host: String) -> UIImage? {
+        if let done = state.withLock({ $0[host] }) { return done }
+        guard let symbol = ReplyPaths.symbol(host: host) else { return nil }
+        let glyph = Self.draw(symbol: symbol)
+        state.withLock { $0[host] = glyph }
+        return glyph
+    }
+
+    /// The icon alone, for a line of its own: without the air a glyph has
+    /// before the word it stands at.
+    func mark(for host: String) -> UIImage? {
+        guard let glyph = cached(host), let whole = glyph.cgImage,
+              let icon = whole.cropping(to: CGRect(x: 0, y: 0, width: Self.side * glyph.scale, height: Self.side * glyph.scale)) else { return nil }
+        return UIImage(cgImage: icon, scale: glyph.scale, orientation: .up)
+    }
 
     func glyph(for host: String) async -> UIImage {
         if let done = cached(host) { return done }
@@ -277,12 +298,22 @@ final class Favicons: Sendable {
             if let mark {
                 UIBezierPath(roundedRect: plate, cornerRadius: 3).addClip()
                 mark.draw(in: plate)
-            } else if let globe = UIImage(systemName: "globe")?.withTintColor(.systemGray, renderingMode: .alwaysOriginal) {
-                let scale = side / max(globe.size.width, globe.size.height)
-                let size = globe.size.applying(.init(scaleX: scale, y: scale))
-                globe.draw(in: CGRect(x: (side - size.width) / 2, y: (side - size.height) / 2, width: size.width, height: size.height))
+            } else {
+                stand("globe")
             }
         }
+    }
+
+    private static func draw(symbol: String) -> UIImage {
+        UIGraphicsImageRenderer(size: size).image { _ in stand(symbol) }
+    }
+
+    /// A symbol as large as the plate, in its middle.
+    private static func stand(_ symbol: String) {
+        guard let mark = UIImage(systemName: symbol)?.withTintColor(.systemGray, renderingMode: .alwaysOriginal) else { return }
+        let scale = side / max(mark.size.width, mark.size.height)
+        let size = mark.size.applying(.init(scaleX: scale, y: scale))
+        mark.draw(in: CGRect(x: (side - size.width) / 2, y: (side - size.height) / 2, width: size.width, height: size.height))
     }
 
     /// A colourless, dark mark with see-through ground: the kind that needs
@@ -382,7 +413,7 @@ struct LinkedText: View {
                 if glyphed < maxGlyphs, let g = glyph(host) {
                     glyphed += 1
                     line = Text("\(line)\(Text(run))\(Image(uiImage: g))")
-                    run = label
+                    run = AttributedString(String(WebLinks.joiner)) + label
                 } else {
                     run += label
                 }

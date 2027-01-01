@@ -12,6 +12,7 @@ import path from 'node:path';
 import type { createACPProvider } from '@mcpc-tech/acp-ai-provider';
 import { loadAcpSdk } from './acp-sdk';
 import { type AcpCompactionStatus, acpCompactionStatus, isAcpCompactionStatusOnly } from './acp-compaction-status';
+import { acpPermissionToolName } from './acp-permission-tool-name';
 import { isAcpProgressTick } from './acp-progress-tick';
 import { acpContextWindowKey, claudeCodeSessionMeta, isClaudeCodeAcp, reportedWindowFromSessionUpdate } from './acp-context-window';
 import { recordReportedContextWindow } from './contextLimits';
@@ -19,7 +20,7 @@ import { acpAgentPid, disposeAcpProvider } from './acp-dispose';
 import { acpThreadEnv, acpTurnFilePath, removeAcpTurnFile, turnStateFor, writeAcpTurnState } from './acp-thread-env';
 import { withReadableToolError } from './acp-tool-error';
 import { agentTree, backgroundProcesses, formatBackgroundProcesses, killTurnCommands, listProcessesDetailed, turnCommands } from './acp-turn-processes';
-import { installAcpSystemPrompt } from './acp-system-prompt';
+import { CODEX_EPHEMERAL_META, installAcpSystemPrompt } from './acp-system-prompt';
 import { acpCompactCommand, acpCompactDue, acpCompactWindowFor, acpCompactWindowOf, acpUsedOf } from './acp-compact-guard';
 import { guardAcpModel, noteAcpSessionUpdate, getAcpTurnContextUsed, softCancelAcpPrompt } from './acp-turn-guard';
 import {
@@ -30,8 +31,8 @@ import {
     type AskUserQuestionParsed,
 } from './acp-ask-user-question';
 import { AgySubagentFolder } from './acp-agy-subagents';
-import { buildAcpEnv, codexAcpAuthMethodId, isAgyCommand } from './acp-launch';
-import { pinAgentSpawnCwd, remoteAcpAgentScript, remoteAcpExitHint, remoteAcpSshCommand } from './acp-remote-launch';
+import { buildAcpEnv, codexKeyLaunch, isAgyCommand } from './acp-launch';
+import { pinAgentSpawnCwd, remoteAcpAgentScript, remoteAcpEnvLine, remoteAcpExitHint, remoteAcpSshCommand } from './acp-remote-launch';
 import { AcpAgentExitedError, AcpAgentSpawnError, acpStartupFailureText, watchAcpAgentExit } from './acp-startup-error';
 import { buildSshArgs, getRemoteHost, resolveHostIdForPath, sshBin } from './remote/remoteHostService';
 import { claudeCodeExecutableOverrides } from './acp-claude-executable';
@@ -217,6 +218,10 @@ export interface ACPSessionConfig {
     passthroughModelIds?: string[];
     /** The project's additional folders (projectFolders.ts), ACP's session additionalDirectories. */
     additionalDirectories?: string[];
+    /** Codex keeps the session in memory only, without a record in
+     * ~/.codex/sessions (codex-ephemeral.ts). Part of the agent's
+     * identity: switched, the next turn opens a new session with the history. */
+    ephemeral?: boolean;
     /** The Context Window set on the model, for any agent: past it Alma compacts
      * the agent's session (acp-compact-guard.ts). Not part of the agent's
      * identity: changing it never restarts the agent by itself. */
@@ -239,6 +244,8 @@ interface ACPSession {
     activePrompts: number;
     /** Last time a prompt started or ended (or the session was created) — the idle clock. */
     lastActiveAt: number;
+    /** Last time a background process was seen under the idle agent (reapIdleSessions). */
+    workedAt?: number;
     /** The conversation the agent's commands belong to (ALMA_THREAD_ID; acp-thread-env.ts). */
     almaThreadId: string;
     /** Where the in-flight turn's message id is kept for the agent's commands (ALMA_TURN_FILE). */
@@ -268,6 +275,14 @@ interface ACPSession {
 export interface AcpSecretsSource {
     env(): Record<string, string>;
     redact(text: string): string;
+}
+
+/** Which variables differ, for the log. Names only: the values hold the provider's key. */
+export function changedEnvNames(before: object | undefined, after: object | undefined): string {
+    const a = new Map(Object.entries(before ?? {}));
+    const b = new Map(Object.entries(after ?? {}));
+    const names = [...new Set([...a.keys(), ...b.keys()])].filter(k => a.get(k) !== b.get(k));
+    return names.join(', ') || 'order';
 }
 
 export function acpSecretsStamp(env: Record<string, string>): string {
@@ -415,6 +430,8 @@ export interface AgentLaunch {
     args: string[];
     /** Where the process starts, when that is not the session's cwd. */
     spawnCwd?: string;
+    /** What the process reads before the protocol: an SSH project's agent's environment. */
+    stdinFirst?: string;
     /** The agent and host, when it runs on an SSH project's host. */
     remote?: { command: string; target: string };
 }
@@ -440,6 +457,7 @@ export function agentLaunch(config: ACPSessionConfig): AgentLaunch {
         command: sshBin(),
         args: [...buildSshArgs(host), '-T', host.sshTarget, remoteAcpSshCommand(script)],
         spawnCwd: os.homedir(),
+        stdinFirst: remoteAcpEnvLine(config.apiProviderEnv) || undefined,
         remote: { command: agent.command, target: host.name },
     };
 }
@@ -872,7 +890,7 @@ class ACPSessionManager {
                 // Set up permission request handler for ACP tool calls
                 if (typeof client.setPermissionRequestHandler === 'function') {
                     client.setPermissionRequestHandler(async (params: ACPRequestPermissionRequest): Promise<ACPRequestPermissionResponse> => {
-                        const toolName = params.toolCall.title || params.toolCall.kind || 'Unknown Tool';
+                        const toolName = acpPermissionToolName(params.toolCall);
                         const rawInputText = formatRawInputForDisplay(params.toolCall.rawInput);
                         const hooksContext = toolHooksContext.getContext();
                         const isSubagentExecution = hooksContext?.sessionId?.startsWith('subagent:') === true;
@@ -1134,10 +1152,13 @@ class ACPSessionManager {
 
     /**
      * Get an existing session or create a new one for a thread
-     * If the cwd or apiProviderEnv has changed, recreate the session
+     * If the cwd, apiProviderEnv or ephemeral has changed, recreate the session
      */
-    async getOrCreateSession(threadId: string, providerId: string, config: ACPSessionConfig): Promise<ACPProviderInstance> {
+    async getOrCreateSession(threadId: string, providerId: string, wanted: ACPSessionConfig): Promise<ACPProviderInstance> {
         const sessionKey = this.getSessionKey(threadId, providerId);
+        // Codex on a key: with the launch, never over the user's own Codex login.
+        const keyed = codexKeyLaunch(!!wanted.linkedProviderId, wanted.authMethodId, wanted.command, wanted.args, wanted.apiProviderEnv);
+        const config: ACPSessionConfig = { ...wanted, authMethodId: keyed.authMethodId, args: keyed.args, apiProviderEnv: keyed.env };
         // Probe the user's `claude` CLI (async `--version`) only when this call may spawn
         // an agent. It is the only await here: everything after it runs synchronously, so
         // a concurrent call that created the session meanwhile is found and reused below.
@@ -1147,6 +1168,7 @@ class ACPSessionManager {
         const mayCreate =
             !preexisting ||
             preexisting.config.cwd !== config.cwd ||
+            !!preexisting.config.ephemeral !== !!config.ephemeral ||
             sameDirs(preexisting.config.additionalDirectories, config.additionalDirectories) === false ||
             (preexisting.secretsStamp ?? '') !== secretsStamp ||
             JSON.stringify(preexisting.config.apiProviderEnv || {}) !== JSON.stringify(config.apiProviderEnv || {});
@@ -1163,6 +1185,7 @@ class ACPSessionManager {
             const newEnv = config.apiProviderEnv;
             const envChanged = JSON.stringify(oldEnv || {}) !== JSON.stringify(newEnv || {});
             const secretsChanged = (existingSession.secretsStamp ?? '') !== secretsStamp;
+            const ephemeralChanged = !!existingSession.config.ephemeral !== !!config.ephemeral;
 
             // Past the window set on the model, an agent with no compact command
             // of its own starts afresh: the new session's first prompt replays
@@ -1172,7 +1195,10 @@ class ACPSessionManager {
                 acpCompactDue(existingSession.contextUsed, acpCompactWindowFor(config));
             // Alma compacted the thread since the agent started.
             const compacted = (existingSession.compactionMark ?? '') !== (compactionMark ?? '');
-            if (cwdChanged || envChanged || secretsChanged || overWindow || compacted) {
+            if (cwdChanged || envChanged || secretsChanged || ephemeralChanged || overWindow || compacted) {
+                if (ephemeralChanged) {
+                    console.log(`[ACP] Codex temporary mode turned ${config.ephemeral ? 'on' : 'off'}, recreating session`);
+                }
                 if (compacted) {
                     console.log(`[ACP] Alma compacted the thread; starting a fresh session with the compacted history`);
                 }
@@ -1188,9 +1214,7 @@ class ACPSessionManager {
                     console.log(`[ACP] CWD changed from ${existingSession.config.cwd} to ${config.cwd}, recreating session`);
                 }
                 if (envChanged) {
-                    console.log(`[ACP] API provider env changed, recreating session`);
-                    console.log(`[ACP] Old env: ${JSON.stringify(oldEnv || {})}`);
-                    console.log(`[ACP] New env: ${JSON.stringify(newEnv || {})}`);
+                    console.log(`[ACP] API provider env changed (${changedEnvNames(oldEnv, newEnv)}), recreating session`);
                 }
                 // Clean up existing session (the whole agent tree, see acp-dispose.ts —
                 // provider.cleanup() only SIGTERMs the npx wrapper)
@@ -1217,11 +1241,14 @@ class ACPSessionManager {
         const mcpServersConfig = convertMcpServersToACPFormat(config.mcpServers, { local: !launch.remote });
 
         // The window set on the model, over what the user's Claude Code settings say.
-        const sessionMeta = claudeCodeSessionMeta(
-            isClaudeCodeAcp(config.agent?.command ?? config.command, config.agent?.args ?? config.args),
-            acpCompactWindowOf(config.apiProviderEnv),
-            config.apiProviderEnv?.CLAUDE_MODEL_CONFIG ?? process.env.CLAUDE_MODEL_CONFIG
-        );
+        // A Codex session kept in memory only; an adapter before 2.17 saves it as before.
+        const sessionMeta = config.ephemeral
+            ? CODEX_EPHEMERAL_META
+            : claudeCodeSessionMeta(
+                  isClaudeCodeAcp(config.agent?.command ?? config.command, config.agent?.args ?? config.args),
+                  acpCompactWindowOf(config.apiProviderEnv),
+                  config.apiProviderEnv?.CLAUDE_MODEL_CONFIG ?? process.env.CLAUDE_MODEL_CONFIG
+              );
 
         const providerOptions: Parameters<typeof createACPProvider>[0] = {
             command: launch.command,
@@ -1239,23 +1266,23 @@ class ACPSessionManager {
             // enables the AskUserQuestion tool and surfaces its questions to us as an
             // `elicitation/create` request (handled via `client.extMethod` below).
             // Without this capability the agent hard-disables AskUserQuestion.
+            // `form` is an object, as ACP has it: agy-acp takes anything else for "no
+            // forms" and asks with a permission request instead (X: @Karmiator).
             // `elicitation` is newer than Alma's bundled SDK types, hence the cast; the
             // client-side `initialize` forwards clientCapabilities verbatim (no strip).
             initialize: {
                 clientCapabilities: {
                     fs: { readTextFile: false, writeTextFile: false },
                     terminal: false,
-                    elicitation: { form: true },
+                    elicitation: { form: {} },
                 },
             } as unknown as Parameters<typeof createACPProvider>[0]['initialize'],
             persistSession: true,
         };
 
         // Add authMethodId if provided
-        // Zed's codex-acp auth ids → the adapter's own (@agentclientprotocol/codex-acp).
-        const authMethodId = codexAcpAuthMethodId(config.authMethodId, config.command, config.args);
-        if (authMethodId) {
-            (providerOptions as unknown as Record<string, unknown>).authMethodId = authMethodId;
+        if (config.authMethodId) {
+            (providerOptions as unknown as Record<string, unknown>).authMethodId = config.authMethodId;
         }
 
         // Build the launch environment (Lody-style, centralised in acp-launch):
@@ -1281,7 +1308,7 @@ class ACPSessionManager {
         console.log(`[ACP] Launch env overrides: ${Object.keys(env).join(', ')}`);
 
         const provider = (await loadAcpSdk()).createACPProvider(providerOptions);
-        if (launch.spawnCwd) pinAgentSpawnCwd(provider, launch.spawnCwd);
+        if (launch.spawnCwd) pinAgentSpawnCwd(provider, launch.spawnCwd, launch.stdinFirst);
 
         const session: ACPSession = {
             provider,
@@ -1427,21 +1454,23 @@ class ACPSessionManager {
     /**
      * Kill agents that are idle past {@link ACP_IDLE_TTL_MS}, and the oldest idle
      * ones beyond {@link ACP_MAX_IDLE_SESSIONS}. Never one with a prompt in flight
-     * or with active turn-spawned background processes still alive under its tree.
+     * or with active turn-spawned background processes still alive under its tree;
+     * the idle time starts again once such a process has ended (postmortem 811).
      * Returns the keys it reaped.
      */
     async reapIdleSessions(now: number = Date.now()): Promise<string[]> {
         const { ttlMs, maxIdle } = this.idleLimits();
         const idle = [...this.sessions.entries()]
             .filter(([, s]) => s.activePrompts === 0)
-            .map(([key, session]) => ({ key, session, lastActiveAt: session.lastActiveAt }))
+            .map(([key, session]) => ({ key, session, lastActiveAt: session.lastActiveAt, rested: Math.max(session.lastActiveAt, session.workedAt ?? 0) }))
             .sort((a, b) => a.lastActiveAt - b.lastActiveAt || a.session.createdAt.getTime() - b.session.createdAt.getTime() || a.key.localeCompare(b.key));
         if (idle.length === 0) return [];
 
         const anyEligible = idle.some((e, index) => {
             const idleFor = now - e.lastActiveAt;
             const overCap = idle.length - index > maxIdle && idleFor >= ACP_MIN_IDLE_FOR_CAP_MS;
-            return overCap || idleFor >= ttlMs;
+            // From half the time on: a process that ends just before the time is up has been seen.
+            return overCap || idleFor >= ttlMs / 2;
         });
         if (!anyEligible) return [];
 
@@ -1459,6 +1488,7 @@ class ACPSessionManager {
                         if (baseline) {
                             const bg = backgroundProcesses(pid, baseline, table);
                             if (bg.length > 0) {
+                                entry.session.workedAt = now;
                                 const idleFor = now - entry.lastActiveAt;
                                 if (idleFor >= ttlMs || (idle.length - index > maxIdle && idleFor >= ACP_MIN_IDLE_FOR_CAP_MS)) {
                                     console.log(
@@ -1475,8 +1505,9 @@ class ACPSessionManager {
         }
 
         const reaped: string[] = [];
-        trulyIdle.forEach(({ key, session, lastActiveAt }, index) => {
-            const idleFor = now - lastActiveAt;
+        trulyIdle = [...trulyIdle].sort((a, b) => a.rested - b.rested);
+        trulyIdle.forEach(({ key, session, lastActiveAt, rested }, index) => {
+            const idleFor = now - rested;
             const overCap = trulyIdle.length - index > maxIdle && idleFor >= ACP_MIN_IDLE_FOR_CAP_MS;
             if (!overCap && idleFor < ttlMs) return;
             // Re-verify after any async process-table read: a prompt may have started
@@ -1729,6 +1760,7 @@ class ACPSessionManager {
                           args: launch.args,
                           env: buildAcpEnv(config.command, config.apiProviderEnv, config.args),
                           cwd: launch.spawnCwd ?? config.cwd,
+                          stdinFirst: launch.stdinFirst,
                       })
                     : undefined);
             throw new AcpAgentStartError(said ? `"${name}" failed to start: ${said}` : error.message);

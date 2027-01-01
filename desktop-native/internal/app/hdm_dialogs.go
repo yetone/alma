@@ -32,6 +32,14 @@ type hdmState struct {
 	addHosts   []string
 	addInstall string
 	addUpdate  bool
+	// addSign is the ssh computer that lets this one in only after more is
+	// said: its password (addAsk), and that addKey, its key, is the right
+	// one, when it is new here.
+	addSign           string
+	addAsk            bool
+	addPass           string
+	addKey, addKeyFor string
+	addFocus          bool // the password field takes the focus
 
 	managing   bool
 	managePres presence
@@ -55,7 +63,13 @@ func (a *App) hdmOpenAdd() {
 	m.adding = true
 	m.addLink, m.addName, m.addErr, m.addBusy = "", "", "", false
 	m.addNote, m.addInstall = "", ""
+	m.dropSign()
 	a.hdmLoadHosts()
+}
+
+// dropSign forgets what the ssh computer typed before asked for.
+func (m *hdmState) dropSign() {
+	m.addSign, m.addAsk, m.addPass, m.addKey, m.addKeyFor = "", false, "", "", ""
 }
 
 func (a *App) hdmDialogs(c *ui.Context, p *theme.Palette, sel hdsSel) {
@@ -68,14 +82,18 @@ func (a *App) hdmAddDialog(c *ui.Context, p *theme.Palette) {
 	m := &a.hds.hdm
 	cancel := func() {
 		if !m.addBusy {
-			m.adding = false
+			m.adding, m.addPass = false, ""
 		}
 	}
-	add := func() {
+	ready := func() bool {
 		link := strings.TrimSpace(m.addLink)
-		if link == "" || m.addBusy {
+		return link != "" && !m.addBusy && !(m.addAsk && m.addSign == link && m.addPass == "")
+	}
+	add := func() {
+		if !ready() {
 			return
 		}
+		link := strings.TrimSpace(m.addLink)
 		name := strings.TrimSpace(m.addName)
 		reg := a.hds.reg
 		if !hdmIsLink(link) {
@@ -118,8 +136,8 @@ func (a *App) hdmAddDialog(c *ui.Context, p *theme.Palette) {
 	}
 	msgDialog(c, p, "hdm-add", &m.addPres, m.adding, cancel, 460, func() {
 		g4DlgHeader(c, p, i18n.T("herdr.add.title", "Add a computer"),
-			i18n.T("herdr.add.description", "Paste the pairing link from Settings › Remote Access › Advanced in Alma there, or type a computer you can SSH to."))
-		ui.Column(c).Gap(11.375).Padding(6.5, 19.5).Children(func() {
+			i18n.T("herdr.add.description", "Paste the pairing link from Settings › Remote access › Advanced in Alma there, or type a computer you can SSH to."))
+		ui.Column(c).Gap(11.375).Padding(sgStep6, sgStep16).Children(func() {
 			ui.Column(c).Gap(4.875).Children(func() {
 				label(i18n.T("herdr.add.link", "Pairing link or SSH host"))
 				in := g3Input(c.Key("link"), p, &m.addLink, i18n.T("herdr.add.linkPlaceholder", "alma://connect?… or user@host"))
@@ -132,8 +150,9 @@ func (a *App) hdmAddDialog(c *ui.Context, p *theme.Palette) {
 				}
 				if in.Changed() { // about the one typed before
 					m.addErr = ""
-					if m.addInstall != "" {
+					if m.addInstall != "" || m.addSign != "" {
 						m.addInstall, m.addNote = "", ""
+						m.dropSign()
 					}
 				}
 				if hosts := a.hdmOffered(); len(hosts) > 0 && strings.TrimSpace(m.addLink) == "" {
@@ -146,6 +165,30 @@ func (a *App) hdmAddDialog(c *ui.Context, p *theme.Palette) {
 					})
 				}
 			})
+			if m.addAsk {
+				ui.Column(c).Gap(4.875).Children(func() {
+					label(i18n.T("herdr.add.password", "Password"))
+					in := g3Input(c.Key("password"), p, &m.addPass, "").Password()
+					in.Label(i18n.T("herdr.add.password", "Password"))
+					if m.addFocus {
+						in.Focus()
+						m.addFocus = false
+					}
+					if in.Submitted() {
+						add()
+					}
+					if in.Changed() {
+						m.addErr = ""
+					}
+					g4Xs(c, i18n.T("herdr.add.passwordOnce", "Used once, to put this computer's SSH key on {{name}}. Alma doesn't keep it.", "name", m.addSign), p.MutedForeground).TextAlign(ui.Start)
+				})
+			}
+			if m.addKey != "" {
+				ui.Column(c).Gap(3.25).Children(func() {
+					g4Xs(c, i18n.T("herdr.add.newKey", "First connection to {{name}}. Its key:", "name", m.addKeyFor), p.MutedForeground).TextAlign(ui.Start)
+					g4Xs(c, m.addKey, p.Foreground).Font(theme.FontMono).TextAlign(ui.Start)
+				})
+			}
 			ui.Column(c).Gap(4.875).Children(func() {
 				ui.Row(c).Gap(3.25).Children(func() {
 					label(i18n.T("herdr.add.name", "Name"))
@@ -179,8 +222,12 @@ func (a *App) hdmAddDialog(c *ui.Context, p *theme.Palette) {
 				if m.addUpdate {
 					do = i18n.T("herdr.add.updateAdd", "Update and add")
 				}
+			} else if m.addAsk {
+				do = i18n.T("herdr.add.signInAdd", "Sign in and add")
+			} else if m.addKey != "" {
+				do = i18n.T("herdr.add.trustAdd", "Trust and add")
 			}
-			if g4Btn(c, p, g4B{v: g4Primary, label: do, disabled: m.addBusy || strings.TrimSpace(m.addLink) == ""}).Clicked() {
+			if g4Btn(c, p, g4B{v: g4Primary, label: do, disabled: !ready()}).Clicked() {
 				add()
 			}
 		})

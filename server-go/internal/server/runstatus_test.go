@@ -56,6 +56,7 @@ func TestRunStatusIdle(t *testing.T) {
 	msg("n1", `{"role":"assistant","parts":[{"type":"text","text":"notice"}],"metadata":{"threadNotice":true}}`, "", "", "2026-11-23T00:00:02Z")
 	msg("p1", `{"role":"assistant","parts":[{"type":"text","text":"personal"}]}`, `{"personal":{"x":1}}`, "", "2026-11-23T00:00:03Z")
 	msg("u2", `{"role":"user","parts":[{"type":"text","text":"next"}]}`, "", "", "2026-11-23T00:00:04Z")
+	msg("c1", `{"role":"assistant","parts":[{"type":"text","text":"Context Compacted"}]}`, `{"isCompactionIndicator":true}`, "", "2026-11-23T00:00:04Z")
 	msg("bad", `{`, "", "", "2026-11-23T00:00:05Z")
 
 	reply := func(path ...string) string {
@@ -74,6 +75,7 @@ func TestRunStatusIdle(t *testing.T) {
 		want string
 	}{
 		{[]string{"u1", "a1", "sub", "n1", "p1", "gone"}, `{"messageId":"a1","text":"Done: 3 files changed.","createdAt":"2026-11-23T00:00:00Z","turnEndReason":"stop"} false`},
+		{[]string{"u1", "a1", "c1"}, `{"messageId":"a1","text":"Done: 3 files changed.","createdAt":"2026-11-23T00:00:00Z","turnEndReason":"stop"} false`},
 		{[]string{"u1", "a1", "u2"}, `null true`},
 		{nil, `null false`},
 		{[]string{"a1", "bad"}, `defer`},

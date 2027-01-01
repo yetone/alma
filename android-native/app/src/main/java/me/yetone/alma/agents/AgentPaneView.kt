@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import me.yetone.alma.design.Ambient
 import me.yetone.alma.design.ambientLoop
 import me.yetone.alma.design.impactFrame
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clipToBounds
@@ -115,6 +116,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -128,6 +130,7 @@ import me.yetone.alma.artifacts.DictateButton
 import me.yetone.alma.artifacts.ScreenLiveModel
 import me.yetone.alma.artifacts.rememberDictationStarter
 import me.yetone.alma.artifacts.ScreenLiveView
+import me.yetone.alma.chat.FileViewer
 import me.yetone.alma.chat.ImageLightboxView
 import me.yetone.alma.chat.Lightbox
 import me.yetone.alma.chat.shimmer
@@ -152,7 +155,17 @@ import me.yetone.alma.chat.PickerSectionHeader
 import me.yetone.alma.chat.PromptInfo
 import me.yetone.alma.chat.aboveTools
 import me.yetone.alma.chat.historySwipe
+import me.yetone.alma.chat.LocalSideChatDoor
 import me.yetone.alma.chat.ReplyStrip
+import me.yetone.alma.chat.ReplyTo
+import me.yetone.alma.chat.SideAgent
+import me.yetone.alma.chat.sideAsk
+import me.yetone.alma.chat.SideChat
+import me.yetone.alma.chat.SideChatDoor
+import me.yetone.alma.chat.SideChatSheet
+import me.yetone.alma.chat.of
+import me.yetone.alma.chat.rememberSideChatDoor
+import me.yetone.alma.chat.takesSideChat
 import me.yetone.alma.markdown.LinkedText
 import me.yetone.alma.markdown.LocalTextMarker
 import me.yetone.alma.markdown.TextMarker
@@ -162,8 +175,26 @@ import java.nio.ByteBuffer
 import java.util.UUID
 import kotlin.math.abs
 
+/** The pane's workspace as the title shows it: its name after its mark
+ *  (iOS: `AgentPaneView.Space`). */
+internal data class PaneSpace(
+    val title: String,
+    /** The project's own logo, as this computer's Alma found it. */
+    val icon: androidx.compose.ui.graphics.ImageBitmap?,
+    val letter: String,
+) {
+    companion object {
+        fun of(ws: HerdrWorkspace, icons: Map<String, androidx.compose.ui.graphics.ImageBitmap>) =
+            PaneSpace(ws.title, ws.ids.firstNotNullOfOrNull { icons[it] }, spaceLetter(ws.label))
+    }
+}
+
 /** A pane's part of herdr's state that its page shows. */
-private data class PaneHere(val pane: HerdrPane, val name: String, val workspace: String?)
+private data class PaneHere(
+    val pane: HerdrPane, val name: String, val workspace: PaneSpace?,
+    /** The other computer the pane runs on (HerdrWorkspace.machine): its files go there and its pictures are read there (postmortem/798). */
+    val machine: String?,
+)
 
 @Composable
 fun AgentPaneView(paneID: String) {
@@ -205,6 +236,8 @@ fun AgentPaneView(paneID: String) {
     var dockTab by remember { mutableStateOf(AgentDockTab.Files) }
     /** A passage picked in Files, on its way to the chat's composer. */
     var fileQuote by remember { mutableStateOf<AgentFileQuote?>(null) }
+    /** What a side chat about this session brought back, on its way there too. */
+    var sideBack by remember { mutableStateOf<AgentQuote?>(null) }
     var titleMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
     // The screen's text to select from (Discord: tangcuyu): with the keyboard
@@ -262,7 +295,9 @@ fun AgentPaneView(paneID: String) {
     // the page hears only of changes to its own part.
     val here by remember(agents, paneID) {
         derivedStateOf {
-            agents?.snapshot?.let { s -> s.pane(paneID)?.let { PaneHere(it, s.name(it), s.workspace(it.workspaceID)?.title) } }
+            // The logos of the pane's own computer: two computers'
+            // workspaces can have the same id.
+            agents?.snapshot?.let { s -> s.pane(paneID)?.let { s.workspace(it.workspaceID).let { ws -> PaneHere(it, s.name(it), ws?.let { w -> PaneSpace.of(w, agents.workspaceIcons) }, ws?.machine) } } }
         }
     }
     val live = here?.pane
@@ -278,13 +313,27 @@ fun AgentPaneView(paneID: String) {
     fun held(agents: AgentsModel): HerdrPane? = if (agents.connected && agents.live && agents.herdrOnline) null else lastPane
 
     val pane = if (agents != null) live ?: held(agents) else null
+    // A quick question beside this session (SideChatPage.kt); what it brings
+    // back is quoted in the chat's composer, as a passage of a file is.
+    val offersSide = pane?.takesSideChat == true && app.settings.shows(Feature.SideChat)
+    val sideDoor = rememberSideChatDoor { quote, question ->
+        val p = pane ?: return@rememberSideChatDoor null
+        app.sideAsk(p, computer, shown(p)?.name ?: p.displayName, quote, question) { text, lastId ->
+            mode = AgentPaneMode.Chat
+            sideBack = AgentQuote(Cite(lastId ?: "", SideAgent.PREFIX + p.id, Cite.kept(text), "", ""), text)
+        }
+    }
+    // Asked ahead, so the side chat opens at once.
+    if (computer != null) LaunchedEffect(computer, agents?.connected, offersSide) {
+        if (agents?.connected == true && offersSide) app.askRunsSideChats(computer)
+    }
     // The dock on a tab, for a headless run: ALMA_DEV_DOCK=git.
     LaunchedEffect(pane != null) {
         val tab = AgentDockTab.of(me.yetone.alma.support.DevFlags.env("ALMA_DEV_DOCK")) ?: return@LaunchedEffect
         if (pane == null || dock != null || agents == null) return@LaunchedEffect
         app.backend(computer)?.let {
             dockTab = tab
-            dock = AgentDockModel(paneID, pane.cwd, it, agents.chatModel(paneID))
+            dock = AgentDockModel(paneID, pane.cwd, it, agents.chatModel(paneID), shown(pane)?.machine)
         }
     }
     val back: @Composable RowScope.() -> Unit = {
@@ -313,7 +362,7 @@ fun AgentPaneView(paneID: String) {
 
     Box(Modifier.fillMaxSize().background(ground)) {
         if (agents != null && pane != null) {
-            CompositionLocalProvider(LocalLightbox provides lightbox) {
+            CompositionLocalProvider(LocalLightbox provides lightbox, LocalHerdrMachine provides shown(pane)?.machine) {
                 // `.transition(.blurReplace)`
                 AnimatedContent(
                     current,
@@ -356,18 +405,30 @@ fun AgentPaneView(paneID: String) {
                                 // the phone: a tap opens it on the computer.
                                 // A computer without a desktop has no browser to open it in.
                                 val screen = app.hasScreen(computer)
-                                val uris = remember(system, onComputer, screen) {
+                                val here = androidx.compose.ui.platform.LocalContext.current
+                                val machine = LocalHerdrMachine.current
+                                val uris = remember(system, onComputer, screen, computer, machine) {
                                     object : androidx.compose.ui.platform.UriHandler {
-                                        override fun openUri(uri: String) =
-                                            if (screen && me.yetone.alma.markdown.CodeUrl.isLoopback(uri)) onComputer(uri) else system.openUri(uri)
+                                        override fun openUri(uri: String) {
+                                            // A file is on the computer the agent runs on, not on
+                                            // the one the app is on.
+                                            val file = if (computer != null || machine != null) FileViewer.linkPath(uri) else null
+                                            when {
+                                                file != null -> FileViewer.openLink(here, app, file, computer, machine)
+                                                screen && me.yetone.alma.markdown.CodeUrl.isLoopback(uri) -> onComputer(uri)
+                                                else -> system.openUri(uri)
+                                            }
+                                        }
                                     }
                                 }
                                 androidx.compose.runtime.CompositionLocalProvider(
                                     me.yetone.alma.markdown.LocalOpenOnComputer provides onComputer.takeIf { screen },
                                     androidx.compose.ui.platform.LocalUriHandler provides uris,
+                                    LocalSideChatDoor provides sideDoor.takeIf { offersSide },
                                 ) {
                                     AgentChatView(
                                         app, agents, pane, lead, lightbox, findRequest, fileQuote, onFileQuote = { fileQuote = it },
+                                        sideBack = sideBack, onSideBack = { sideBack = it },
                                         subagentsShown = subagentsShown,
                                         onSubagentsShown = { subagentsShown = it },
                                         openSubagentId = openSubagentId,
@@ -430,7 +491,7 @@ fun AgentPaneView(paneID: String) {
                                 TitleToken("Reconnecting…") { Spinner(SpinnerSize.mini, Sys.secondaryLabel) }
                             } else {
                                 if (pane.agent != null) TitleToken(pane.agentStatus.label, firm = true) { AgentStatusDot(pane.agentStatus) }
-                                shown(pane)?.workspace?.let { TitleToken(it, "folder.fill") }
+                                shown(pane)?.workspace?.let { ws -> TitleToken(ws.title) { WorkspaceMark(ws.icon, ws.letter) } }
                                 AgentGlyph(pane.agent, size = 10.dp)
                                 pane.effectivePermissionMode?.let { PermissionMark(it) }
                             }
@@ -451,9 +512,10 @@ fun AgentPaneView(paneID: String) {
                     val appsItems = buildList {
                         add(MenuItem.Header(app.pairings.firstOrNull { it.id == (computer ?: app.pairing?.id) }?.title ?: L10n.tr("Computer")))
                         val cwd = pane.cwd
+                        val machine = shown(pane)?.machine
                         fun dockTo(tab: AgentDockTab) {
                             Haptics.selection()
-                            if (cwd != null) app.backend(computer)?.let { dock = AgentDockModel(paneID, cwd, it, agents.chatModel(paneID)) }
+                            if (cwd != null) app.backend(computer)?.let { dock = AgentDockModel(paneID, cwd, it, agents.chatModel(paneID), machine) }
                             dockTab = tab
                         }
                         if (cwd != null) {
@@ -462,7 +524,7 @@ fun AgentPaneView(paneID: String) {
                                 add(MenuItem("Changes", "plus.forwardslash.minus") { dockTo(AgentDockTab.Changes) })
                                 add(MenuItem("Git", "arrow.triangle.branch") { dockTo(AgentDockTab.Git) })
                             }
-                            if (app.settings.shows(Feature.Terminal)) add(MenuItem("Terminal", "terminal") { dockTo(AgentDockTab.Terminal) })
+                            if (machine == null && app.settings.shows(Feature.Terminal)) add(MenuItem("Terminal", "terminal") { dockTo(AgentDockTab.Terminal) })
                         }
                         if (app.hasScreen(computer)) add(MenuItem("Desktop", "display.menu") {
                             Haptics.selection()
@@ -553,6 +615,10 @@ fun AgentPaneView(paneID: String) {
                                         add(MenuItem.Divider)
                                         addAll(prMenuItems(PRTarget(pr, pane), agents, prScope, uri) { merging = it })
                                     }
+                                    if (offersSide) {
+                                        add(MenuItem.Divider)
+                                        add(MenuItem("Side Chat", "plus.bubble", enabled = agents.connected) { sideDoor.open() })
+                                    }
                                     // To another agent or computer, with what was said so far.
                                     if (pane.opensInChat) {
                                         add(MenuItem.Divider)
@@ -622,6 +688,7 @@ fun AgentPaneView(paneID: String) {
             SimulatorLauncher(simulators)
             PRMergeDialog(agents, merging) { merging = it }
             screenText?.let { me.yetone.alma.chat.SelectTextSheet(it) { screenText = null } }
+            sideDoor.ask?.let { SideChatSheet(it) { sideDoor.ask = null } }
             if (handOff) {
                 me.yetone.alma.lead.HandOffSheet(agents.backend, "herdr:" + pane.id, onDismiss = { handOff = false }) { target ->
                     handOff = false
@@ -749,6 +816,9 @@ private fun AgentChatView(
      *  over the composer, a reference beside its files. */
     fileQuote: AgentFileQuote? = null,
     onFileQuote: (AgentFileQuote?) -> Unit = {},
+    /** What a side chat brought back (SideChatPage.kt), for the composer to quote. */
+    sideBack: AgentQuote? = null,
+    onSideBack: (AgentQuote?) -> Unit = {},
     subagentsShown: Boolean = false,
     onSubagentsShown: (Boolean) -> Unit = {},
     openSubagentId: String? = null,
@@ -882,6 +952,11 @@ private fun AgentChatView(
         val p = latestPane
         if (!HerdrResend.begin(p.id)) return false
         val stop = p.agentStatus == AgentStatus.Working || p.agentStatus == AgentStatus.Blocked
+        // As the composer sends: shown at once, the old turn gone. It is
+        // back when the conversation didn't go (AgentRedo.kt).
+        val shown = model.redo(messageID, edited ?: AgentQueued.display(original))
+        sentCount += 1
+        ripple.fire()
         sendScope.launch {
             try {
                 val done = try {
@@ -889,6 +964,7 @@ private fun AgentChatView(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
+                    model.unsend(shown)
                     if (edited != null && HerdrResend.gone(e)) {
                         // Nothing left to put it in place of: the words go
                         // back to the field, to send as a new message.
@@ -902,13 +978,11 @@ private fun AgentChatView(
                     restoredPrompt = RestoredPrompt("", error = HerdrResend.errorText(e))
                     return@launch
                 }
+                val message = edited ?: AgentQueued.display(done.text.ifEmpty { original })
+                model.wentBack(shown, message, sendScope)
                 // The agent goes on in a session cut before the message:
                 // the chat is read again from it.
                 model.startOver()
-                val message = edited ?: AgentQueued.display(done.text.ifEmpty { original })
-                val shown = model.send(message)
-                sentCount += 1
-                ripple.fire()
                 val outcome = try {
                     HerdrSendOutcome.of(agents.promptWhenReady(p.id, message))
                 } catch (e: CancellationException) {
@@ -931,6 +1005,40 @@ private fun AgentChatView(
             }
         }
         return true
+    }
+    /** Edit on the queue: what waits comes back out of the agent and into the
+     *  field, ahead of what is there, its quotes and files with it. On the
+     *  app's scope: the words are out of the agent, whoever is looking. */
+    suspend fun editQueued() {
+        val p = latestPane
+        val chat = model
+        sendScope.launch {
+            // One just sent is still on its way there, and comes back as well.
+            var waited = 0
+            while (chat.asChip.isNotEmpty() && waited < 30) { delay(100); waited++ }
+            chat.takeBack()
+            try {
+                val back = agents.backend.takeQueue(p.id)
+                val text = AgentQueued.display(back.text)
+                val split = HerdrQuote.splitAll(text)
+                Haptics.impact(Haptics.Impact.Light)
+                chat.tookBack(true)
+                AgentUnsent.giveBack(agents.pairingId, p.id, AgentUnsent.Message(
+                    split?.second ?: text,
+                    back.files.map(ComposerAttachment::sent),
+                    split?.let { HerdrQuote.agentQuotes(it.first, chat.items, p.id) }.orEmpty(),
+                    focuses = true,
+                ))
+            } catch (e: CancellationException) {
+                chat.tookBack(false)
+                throw e
+            } catch (e: Throwable) {
+                chat.tookBack(false)
+                val said = HerdrResend.errorText(e)
+                if (e is HerdrQueue.Taken) Haptics.notify(Haptics.Notify.Warning)
+                restoredPrompt = if (e is HerdrQueue.Taken) RestoredPrompt("", notice = said) else RestoredPrompt("", error = said)
+            }
+        }.join()
     }
     val resendActions = remember(pane.id, canRewind) {
         if (!canRewind) null else HerdrResendActions(
@@ -964,6 +1072,12 @@ private fun AgentChatView(
         quotes = HerdrQuote.add(q.agentQuote(pane.id), quotes)
         composerFocus += 1
         onFileQuote(null)
+    }
+    LaunchedEffect(sideBack) {
+        val q = sideBack ?: return@LaunchedEffect
+        quotes = HerdrQuote.add(q, quotes)
+        composerFocus += 1
+        onSideBack(null)
     }
     /** The global todo list's fold and dismiss state. Open for a headless run:
      *  ALMA_DEV_PLAN_OPEN=1. */
@@ -1202,8 +1316,9 @@ private fun AgentChatView(
     LaunchedEffect(restart?.started) {
         if (restart != null) agents.anchorRestart(pane.id, model.items.lastOrNull()?.id)
     }
-    DisposableEffect(model) {
-        lightbox.gallery = { model.items.flatMap { it.imageURLs } }
+    val machine = LocalHerdrMachine.current
+    DisposableEffect(model, machine) {
+        lightbox.gallery = { model.items.flatMap { it.imageURLs(machine) } }
         onDispose { }
     }
 
@@ -1380,7 +1495,7 @@ private fun AgentChatView(
                 }
             else -> CompositionLocalProvider(LocalSendFlight provides model.flight, LocalBubbleHandover provides model.handover, LocalHerdrSendPrompt provides sendPrompt, LocalOpenHerdrSubagent provides openSubagentById, LocalHerdrRewind provides if (canRewind) ({ id: String -> openRewind(id) }) else null, LocalHerdrResend provides resendActions, LocalHerdrBranch provides branchActions) {
                 AgentTranscript(
-                    app, model, restart, sentCount, ripple, top, insetDp, working = showsWorking || pane.agentStatus == AgentStatus.Blocked,
+                    app, model, pane.cwd, restart, sentCount, ripple, top, insetDp, working = showsWorking || pane.agentStatus == AgentStatus.Blocked,
                     onQuote = { q ->
                         quotes = HerdrQuote.add(q, quotes)
                         composerFocus += 1
@@ -1421,7 +1536,7 @@ private fun AgentChatView(
             Column(Modifier.foldedAway(find.open, folded)) {
             val chips = model.chips
             val waits = remember(model) { LastChips() }
-            if (chips.isNotEmpty()) waits.keep(chips, AgentQueued.sendNowKeys(pane.agent, model.queued))
+            if (chips.isNotEmpty()) waits.keep(chips, AgentQueued.sendNowKeys(pane.agent, model.queued), HerdrQueue.canEdit(model.queued))
             // One in the queue again can go out of it again.
             SideEffect { chips.forEach { model.handover.forget(it.key) } }
             CompositionLocalProvider(LocalSendFlight provides model.flight, LocalBubbleHandover provides model.handover) {
@@ -1440,9 +1555,15 @@ private fun AgentChatView(
                     enter = if (LocalReduceMotion.current) EnterTransition.None else if (chips.any { model.flight.hides(it.key) || model.handover.hides(BubbleHandover.Spot(BubbleHandover.Place.Queue, it.key)) }) fadeIn(Motion.snappy()) else floatUpEnter(),
                     exit = if (LocalReduceMotion.current) ExitTransition.None else floatUpExit(),
                 ) {
-                    Box(Modifier.padding(bottom = 8.dp)) { AgentQueuedStack(waits.chips, waits.sendNow?.let { keys -> {
-                        runCatching { agents.sendKeys(pane, keys) }.onFailure { Haptics.notify(Haptics.Notify.Error) }
-                    } }) }
+                    Box(Modifier.padding(bottom = 8.dp)) {
+                        AgentQueuedStack(
+                            waits.chips,
+                            waits.sendNow?.let { keys -> {
+                                runCatching { agents.sendKeys(pane, keys) }.onFailure { Haptics.notify(Haptics.Notify.Error) }
+                            } },
+                            if (waits.edits && editing == null) { -> editQueued() } else null,
+                        )
+                    }
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1659,7 +1780,7 @@ private fun AgentChatView(
 
 @Composable
 private fun AgentTranscript(
-    app: AppModel, model: AgentChatModel, restart: AgentRestart?, sentCount: Int, ripple: SendRipple, top: androidx.compose.ui.unit.Dp, inset: () -> androidx.compose.ui.unit.Dp, working: Boolean,
+    app: AppModel, model: AgentChatModel, folder: String?, restart: AgentRestart?, sentCount: Int, ripple: SendRipple, top: androidx.compose.ui.unit.Dp, inset: () -> androidx.compose.ui.unit.Dp, working: Boolean,
     /** Quote a passage of an agent message (from Select Text). */
     onQuote: (AgentQuote) -> Unit = {},
     find: AgentFindState = remember { AgentFindState() },
@@ -1733,7 +1854,8 @@ private fun AgentTranscript(
     val sendingIDs = sending.map { it.id }.toSet()
     LaunchedEffect(sendingIDs) {
         val fresh = sendingIDs - sendingSeen
-        turnOpeners = turnOpeners.intersect(sendingIDs) + (if (latestWorking) emptySet() else fresh)
+        // One sent again opens a turn too: the one at work is gone.
+        turnOpeners = turnOpeners.intersect(sendingIDs) + (if (latestWorking) fresh.intersect(setOfNotNull(model.redoing)) else fresh)
         sendingSeen = sendingIDs
     }
     val turn = remember(model.items, sending, turnOpeners) { AgentChatGroup.turn(model.items, sending, turnOpeners) }
@@ -1742,6 +1864,14 @@ private fun AgentTranscript(
     val held = remember(turn, working) { AgentChatGroup.held(turn, working) }
     val liveThoughtID = remember(turn, working) { if (working && turn.lastOrNull()?.kind == HerdrChatItem.Kind.Thinking) turn.lastOrNull()?.id else null }
     val lastIndex = maxOf(0, rows.size - 1 + (if (model.hasOlder) 1 else 0))
+    val listedRows by rememberUpdatedState(rows)
+    // Jumps under way (the rail, a cite, Find), each to a row by its number:
+    // no page of its own accord comes in above them.
+    var jumps by remember { mutableIntStateOf(0) }
+    suspend fun jumping(go: suspend () -> Unit) {
+        jumps += 1
+        try { go() } finally { jumps -= 1 }
+    }
 
     /** Pins the end, then again without animation while rows that just
      *  appeared measured taller than first laid out. */
@@ -1867,11 +1997,13 @@ private fun AgentTranscript(
         markOn = false
         flashedRow = null
         val index = rowOf(id) ?: return@LaunchedEffect
-        reveal(index, 0.5f)
-        // Rows the lazy list only estimated are measured on the way: once
-        // more, where they really are.
-        delay(350)
-        rowOf(id)?.let { reveal(it, 0.5f) }
+        jumping {
+            reveal(index, 0.5f)
+            // Rows the lazy list only estimated are measured on the way: once
+            // more, where they really are.
+            delay(350)
+            rowOf(id)?.let { reveal(it, 0.5f) }
+        }
         if (jump.cite.isMarkable(HerdrQuote.shown(model.items.firstOrNull { it.id == id }?.text ?: ""))) {
             // On a frame later (so it fades in), held to be read, faded out, gone.
             markedRow = id
@@ -1904,7 +2036,7 @@ private fun AgentTranscript(
         if (!find.open) return
         val prev = find.current
         val findCites = if (model.sending.isEmpty()) cites else HerdrQuote.cites(model.items, model.paneID)
-        val hits = AgentFind.hits(find.query, model.items, findCites, find.cache)
+        val hits = AgentFind.hits(find.query, model.items, findCites, find.cache, folder)
         find.hits = hits
         if (!queryChanged && prev != null) {
             val i = hits.indexOfFirst { it.item == prev.item && it.line == prev.line && it.occ == prev.occ }.takeIf { it >= 0 }
@@ -1943,16 +2075,43 @@ private fun AgentTranscript(
         refind(changed)
     }
     /** Loads the page before the first row, the row being read staying
-     *  where it is. False: no link to load it over. */
+     *  where it is, wherever a finger took it while the page was on its way.
+     *  False when the page didn't come. */
     suspend fun loadOlderHolding(): Boolean {
         val backend = app.backend(computer) ?: return false
-        val anchor = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key != "older" }
-        val anchorItem = rows.firstOrNull { it.key == anchor?.key }?.group?.id
-        model.loadOlder(backend)
-        if (anchor == null || anchorItem == null) return true
-        val i = AgentChatGroup.grouping(model.items).indexOfFirst { g -> g.items.any { it.id == anchorItem } }
+        if (!model.loadOlder(backend)) return false
+        // Following, the end is what stays (PinEndOnChange).
+        if (following) return true
+        // The list as last laid out, the page not in it yet.
+        val laid = list.layoutInfo.visibleItemsInfo
+        val anchor = laid.firstOrNull { it.key != "older" } ?: return true
+        val now = AgentRow.rows(AgentChatGroup.grouping(model.items), model.chatSending, model.sentAs)
+        // The list holds its first row by its key, a fling going on. Not when
+        // that is the row over the messages, which goes up with the page, nor
+        // when the page's last steps and the first ones here are one row now.
+        val held = laid.firstOrNull { it.index == list.firstVisibleItemIndex }?.key
+        if (held != "older" && now.any { it.key == held }) return true
+        val item = listedRows.firstOrNull { it.key == anchor.key }?.group?.id ?: return true
+        val i = now.indexOfFirst { r -> r.group.items.any { it.id == item } }
+        // Before the next layout, so no frame shows the rows pushed down.
         if (i >= 0) list.requestScrollToItem(i + (if (model.hasOlder) 1 else 0), -anchor.offset)
         return true
+    }
+    // Earlier messages come as the top draws near, with nothing to tap: a
+    // screen or so ahead, again while a page folded to a row or two, and
+    // after a while when one didn't come. A page asked for is not given up
+    // because the reader scrolled on.
+    LaunchedEffect(list, model, computer) {
+        while (true) {
+            snapshotFlow {
+                val laid = list.layoutInfo.visibleItemsInfo
+                model.hasOlder && !model.loadingOlder && !find.loading && jumps == 0 && arrival.begun &&
+                    laid.isNotEmpty() && listedRows.isNotEmpty() &&
+                    (!following || !list.canScrollBackward) &&
+                    list.firstVisibleItemIndex <= maxOf(4, laid.size)
+            }.first { it }
+            delay(if (loadOlderHolding()) 100 else 3000)
+        }
     }
     /** Up past the first match: earlier messages, a page at a time, until
      *  one holds a match. */
@@ -1964,8 +2123,10 @@ private fun AgentTranscript(
             try {
                 repeat(20) {
                     val before = model.items.size
+                    // Or the one the list asked for, if it is on its way already.
+                    if (model.loadingOlder) while (model.loadingOlder) delay(50) else loadOlderHolding()
                     // Gone from the page, or the page didn't come.
-                    if (!loadOlderHolding() || !find.open || model.items.size == before) return@launch
+                    if (!find.open || model.items.size == before) return@launch
                     refind(queryChanged = false)
                     // The matches above the one that was first, if the page had any.
                     val above = first?.let { f -> find.hits.indexOfFirst { it.item == f.item && it.line == f.line && it.occ == f.occ } }
@@ -2014,12 +2175,14 @@ private fun AgentTranscript(
         val hit = find.current ?: return@LaunchedEffect
         following = false
         val y = hit.depth.toFloat().coerceIn(0.2f, 0.8f)
-        reveal(rowOf(hit.item) ?: return@LaunchedEffect, y)
-        // Rows the lazy list only estimated are measured on the way: once
-        // more, where they really are.
-        delay(350)
-        if (find.current != hit) return@LaunchedEffect
-        rowOf(hit.item)?.let { reveal(it, y) }
+        val row = rowOf(hit.item) ?: return@LaunchedEffect
+        jumping {
+            reveal(row, y)
+            // Rows the lazy list only estimated are measured on the way: once
+            // more, where they really are.
+            delay(350)
+            if (find.current == hit) rowOf(hit.item)?.let { reveal(it, y) }
+        }
     }
     val dark = LocalDark.current
     // A sent widget is a WebView, and the blur source is drawn again into
@@ -2029,16 +2192,28 @@ private fun AgentTranscript(
     // ChatView, a chat holding one keeps its bars unblurred.
     val transcript = model.items
     val holdsWidget = remember(transcript) { transcript.any { item -> HerdrSent.sends(item.tool).any { it.widget } } }
+    // The same set while nothing more was sent: the rows read it.
+    val sentPaths by remember(model) { derivedStateOf(structuralEqualityPolicy()) { model.items.flatMapTo(HashSet()) { HerdrSent.files(it.tool) } as Set<String> } }
 
     CompositionLocalProvider(
         LocalHerdrPaneID provides model.paneID,
         LocalHerdrCites provides cites,
+        LocalHerdrFolder provides folder,
+        LocalHerdrSentPaths provides sentPaths,
         LocalHerdrTurnUsers provides turnUsers,
         LocalHerdrQuote provides onQuote,
         LocalCiteJumper provides jumper,
         // The same lambda each time: a new one, through a static local,
         // composed every row again whenever the transcript did.
         me.yetone.alma.chat.LocalListScrolling provides remember(list) { { list.isScrollInProgress } },
+        // A picture that takes its real size holds the end in that frame,
+        // not a frame later (postmortem/742).
+        me.yetone.alma.support.LocalKeepsEnd provides remember(list, glide) {
+            {
+                val n = list.layoutInfo.totalItemsCount
+                if (n > 0 && following && !glide.on && !list.isScrollInProgress) list.requestScrollToItem(n - 1, Int.MAX_VALUE / 2)
+            }
+        },
     ) {
         LazyColumn(
             state = list,
@@ -2074,24 +2249,20 @@ private fun AgentTranscript(
                 item("older", contentType = "older") {
                     Box(
                         Modifier.fillMaxWidth().padding(vertical = 6.dp).pressable {
-                            val backend = app.backend(computer) ?: return@pressable
-                            // The row being read stays where it is: the
-                            // earlier rows land above it, out of view. Rows
-                            // streaming in at the end don't pull it away.
+                            // It loads by itself; a tap is for a page that
+                            // didn't come. The row being read stays where it
+                            // is, and rows streaming in at the end don't pull
+                            // it away.
                             following = false
-                            val anchor = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key != "older" }
-                            val anchorItem = rows.firstOrNull { it.key == anchor?.key }?.group?.items?.firstOrNull()?.id
-                            scope.launch {
-                                model.loadOlder(backend)
-                                if (anchor == null || anchorItem == null) return@launch
-                                val i = AgentChatGroup.grouping(model.items).indexOfFirst { g -> g.items.any { it.id == anchorItem } }
-                                // Before the next layout, so no frame shows the rows pushed down.
-                                if (i >= 0) list.requestScrollToItem(i + (if (model.hasOlder) 1 else 0), -anchor.offset)
-                            }
+                            scope.launch { loadOlderHolding() }
                         },
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (model.loadingOlder) Spinner() else T("Load earlier messages", IosFont.footnote, Theme.accent)
+                        // As tall with either: it changes by itself, and
+                        // what is being read under it mustn't move.
+                        val loading = model.loadingOlder
+                        T("Load earlier messages", IosFont.footnote, Theme.accent, Modifier.heightIn(min = 20.dp).alpha(if (loading) 0f else 1f))
+                        if (loading) Spinner()
                     }
                 }
             }
@@ -2168,25 +2339,26 @@ private fun AgentTranscript(
     ) { id ->
         railJumpJob?.cancel()
         following = false
-        railJumpJob = scope.launch {
+        railJumpJob = scope.launch { jumping {
             var row = railRow(id)
             var loaded = false
             if (row == null && model.hasOlder) {
-                val backend = app.backend(computer) ?: return@launch
-                if (!model.loadUntil(id, backend)) return@launch
+                val backend = app.backend(computer) ?: return@jumping
+                if (!model.loadUntil(id, backend)) return@jumping
                 loaded = true
                 row = railRow(id)
             }
-            row ?: return@launch
+            row ?: return@jumping
             // The rows just loaded are in the list from the next frame.
             if (loaded) withFrameNanos { }
             if (reduceMotion || loaded || model.items.size > 200) list.scrollToItem(row) else list.animateScrollToItem(row)
             // Again, where it really is once the rows on the way measured.
+            // A page asked for before may have come in above meanwhile.
             delay(350)
-            if (!list.isScrollInProgress) list.scrollToItem(row)
+            if (!list.isScrollInProgress) list.scrollToItem(railRow(id) ?: row)
             flashedRow = id
             impactToken += 1
-        }
+        } }
     }
 
     // Only the arrow animates. It sits on the reply chips' line when they
@@ -2445,7 +2617,7 @@ private fun AgentSnoozeRecoveryBar(pane: HerdrPane, agents: AgentsModel, chat: A
     val sr = pane.scheduledResume?.takeIf { it.sendAt.isAfter(now) }
     val ul = pane.usageLimit
     val isManual = sr?.isManualWakeOnly == true
-    val switchKind = AgentSessionPick.kindFor(pane.agent)?.takeIf { it != AgentKind.OpenCode }
+    val switchKind = AgentSessionPick.kindFor(pane.agent)?.takeIf { !AgentSessionPick.hostSwitches(it.raw) }
     val switchPick = if (ul != null && switchKind != null && chat != null) {
         val agentName = pane.agent ?: switchKind.raw
         remember(pane.id, chat, agentName) {
@@ -2906,18 +3078,27 @@ internal fun AgentPromptBanner(
         parsed = next
     }
 
+    suspend fun send(keys: List<List<String>>) = keys.forEachIndexed { i, group ->
+        if (i > 0) delay(700)
+        agents.sendKeys(pane, group)
+    }
+
+    /** The user's words in the field the option opens (Dim's "Type your own
+     *  answer"), in place of what it holds, and sent. */
+    suspend fun fill(field: PendingPrompt.Write, option: PendingPrompt.Option, words: String) {
+        option.keys?.let { send(it); delay(300) }
+        if (field.erase > 0) agents.sendKeys(pane, List(field.erase) { "backspace" })
+        agents.sendText(pane, words)
+        delay(300)
+        send(field.done)
+    }
+
     /** Enter on `row`, or the option's number when the cursor can't be seen;
      *  the option's own keys when it has them (agy's approval panel), a
      *  pause between their groups. */
     suspend fun press(number: String, row: Int, p: PendingPrompt) {
         val keys = p.keys(number)
-        if (!keys.isNullOrEmpty()) {
-            keys.forEachIndexed { i, group ->
-                if (i > 0) delay(700)
-                agents.sendKeys(pane, group)
-            }
-            return
-        }
+        if (!keys.isNullOrEmpty()) return send(keys)
         val steps = p.steps(row)
         if (steps != null) agents.sendKeys(pane, move(steps) + "enter") else agents.sendText(pane, number)
     }
@@ -2974,7 +3155,7 @@ internal fun AgentPromptBanner(
     fun choose(index: Int, seen: PendingPrompt) {
         val option = seen.options[index]
         if (seen.isFreeText(index)) {
-            if (draftFor != option.number) draft = if (option.label.startsWith("Type something")) "" else option.label
+            if (draftFor != option.number) draft = if (option.hasNoWordsYet) "" else option.label
             draftFor = option.number
             editing = option.number
             scope.launch {
@@ -3099,8 +3280,22 @@ internal fun AgentPromptBanner(
         }
     }
 
+    /** Opens agy's write-in field and waits for it: words typed at the
+     *  closed row are dropped, and a digit in them picks another row. */
+    suspend fun openWriteIn(i: Int, now: PendingPrompt): Boolean {
+        val option = now.options[i]
+        if (option.writeInIsOpen) return true
+        if (runCatching { press(option.number, now.row(i), now) }.isFailure) return false
+        repeat(12) {
+            delay(150)
+            if (read().getOrNull()?.let { ANSIText.strip(it).contains(PendingPrompt.WRITE_IN_OPEN) } == true) return true
+        }
+        return false
+    }
+
     /** The user's own words on the "Type something" row: Claude Code ticks
-     *  the row as text lands on it, and a single choice goes with Enter. */
+     *  the row as text lands on it, and a single choice goes with Enter.
+     *  agy's row opens a field first, and Enter sends it in every question. */
     fun type(text: String, index: Int, seen: PendingPrompt) {
         val words = text.trim()
         editing = null
@@ -3109,10 +3304,41 @@ internal fun AgentPromptBanner(
         scope.launch {
             val now = confirm(seen) ?: return@launch
             val i = seen.indexIn(now, index)
+            val option = now.options[i]
+            if (option.write != null) {
+                chosen = option.number
+                runCatching { fill(option.write, option, words) }.onFailure {
+                    chosen = null
+                    failure = it.message
+                    // Another tap on the row brings the words back.
+                    draft = words
+                    draftFor = seen.options[index].number
+                    Haptics.notify(Haptics.Notify.Error)
+                }
+                delay(300)
+                reread()
+                return@launch
+            }
+            if (option.isWriteIn) {
+                if (!openWriteIn(i, now)) {
+                    failure = "The write-in field didn't open"
+                    // Another tap on the row brings the words back.
+                    draft = words
+                    draftFor = seen.options[index].number
+                    Haptics.notify(Haptics.Notify.Error)
+                    reread()
+                    return@launch
+                }
+                runCatching { agents.sendText(pane, words) }
+                chosen = option.number
+                runCatching { agents.sendKeys(pane, listOf("enter")) }
+                delay(300)
+                reread()
+                return@launch
+            }
             val steps = now.steps(now.row(i))
             if (steps != null) {
-                val old = now.options[i].label
-                val erase = if (old.startsWith("Type something")) 0 else graphemes(old).size
+                val erase = if (option.hasNoWordsYet) 0 else graphemes(option.label).size
                 runCatching { agents.sendKeys(pane, move(steps) + List(erase) { "backspace" }) }
             } else if (now.fromCall) {
                 // No cursor seen: the row's number takes the cursor to it.
@@ -3331,7 +3557,7 @@ internal fun AgentPromptBanner(
                                             Box {
                                                 if (draft.isEmpty()) {
                                                     T(
-                                                        if (option.label.startsWith("Type something")) "Type something" else option.label,
+                                                        if (option.hasNoWordsYet) "Type something" else option.label,
                                                         IosFont.subheadline, Sys.tertiaryLabel, maxLines = 1,
                                                     )
                                                 }
@@ -3367,7 +3593,7 @@ internal fun AgentPromptBanner(
                     }
                 }
             }
-            val submitLabel = p.submit?.takeIf { p.cursor != null }?.first ?: if (p.submitsByEnter) L10n.tr("Submit") else null
+            val submitLabel = p.submitLabel ?: if (p.submitsByEnter) L10n.tr("Submit") else null
             if (submitLabel != null && editing == null) {
                 val ready = p.options.any { o ->
                     val sc = o.checked ?: return@any false
@@ -3383,9 +3609,10 @@ internal fun AgentPromptBanner(
                             scope.launch {
                                 val now = confirm(p)
                                 // agy's: Enter answers from any row; else Enter on the Submit row.
-                                val keys = if (now?.submitsByEnter == true) listOf("enter") else now?.submit?.let { now.steps(it.second) }?.let { move(it) + "enter" }
+                                val keys = now?.submitKeys
+                                    ?: if (now?.submitsByEnter == true) listOf(listOf("enter")) else now?.submit?.let { now.steps(it.second) }?.let { listOf(move(it) + "enter") }
                                 if (keys != null) {
-                                    runCatching { agents.sendKeys(pane, keys) }
+                                    runCatching { send(keys) }
                                     delay(400)
                                     reread()
                                 }
@@ -3475,6 +3702,8 @@ private fun AgentComposer(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    /** The other computer the pane runs on, where what is attached goes. */
+    val machine by rememberUpdatedState(LocalHerdrMachine.current)
     var text by remember { mutableStateOf("") }
     val attachments = remember { mutableStateListOf<ComposerAttachment>() }
     var sending by remember { mutableStateOf(false) }
@@ -3685,7 +3914,7 @@ private fun AgentComposer(
         attachments.add(attachment)
         Haptics.selection()
         try {
-            attachment.path = agents.upload(body, mime, name)
+            attachment.path = agents.upload(body, mime, name, machine)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -3708,7 +3937,7 @@ private fun AgentComposer(
             if (attachments.none { it.id == attachment.id }) return
             attachment.thumbnail = v.thumbnail?.let { thumbnail(it) }
             attachment.name = v.name
-            attachment.path = agents.upload(v.file, "video/mp4", v.name)
+            attachment.path = agents.upload(v.file, "video/mp4", v.name, machine)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -3922,12 +4151,32 @@ private fun AgentComposer(
     } else null
     LaunchedEffect(sessionPick) { sessionPick?.load(this) }
 
+    val sideChatDoor = LocalSideChatDoor.current
+    /** "/side": what follows is asked beside the session, with the passages
+     *  quoted here. The agent hears nothing of it. Only this name: Claude
+     *  Code and omp have a /btw of their own. */
+    fun startSideChat(question: String, door: SideChatDoor) {
+        val quoted = quotes
+        ComposerHistory.agents.add("${agents.pairingId.orEmpty()}/${pane.id}", text)
+        error = null
+        notice = null
+        onQuotes(emptyList())
+        text = ""
+        AgentComposerDrafts.save(agents.pairingId, pane.id, "", emptyList())
+        if (quoted.size > 1 && question.isNotEmpty()) door.open(question = HerdrQuote.compose(quoted.map { it.text }, question))
+        else door.open(ReplyTo.of(quoted, pane.id), question)
+    }
+
     fun submit() {
         promptOptimizer.cancel(clearUndo = true)
         // Alma's own /rewind opens its sheet; it never reaches the agent.
         if (onRewind != null && attachments.isEmpty() && HerdrRewind.isCommand(text)) {
             text = ""
             onRewind()
+            return
+        }
+        if (sideChatDoor != null && attachments.isEmpty() && editing == null) SideChat.command(text, listOf("/side"))?.let { question ->
+            startSideChat(question, sideChatDoor)
             return
         }
         // Alma's own list, not the picker on the agent's terminal.
@@ -4049,7 +4298,9 @@ private fun AgentComposer(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 last.forEach { q ->
                     key(q.id) {
-                        ReplyStrip("Replying to ${pane.agent?.let { capitalized(it) } ?: L10n.tr("the agent")}", cancel = {
+                        val from = if (q.cite.threadId.startsWith(SideAgent.PREFIX)) "Side Chat"
+                        else "Replying to ${pane.agent?.let { capitalized(it) } ?: L10n.tr("the agent")}"
+                        ReplyStrip(from, cancel = {
                             Haptics.selection()
                             onQuotes(latestQuotes.filter { it.id != q.id })
                         }) { CiteText(q.cite) }
@@ -4100,7 +4351,7 @@ private fun AgentComposer(
             }
             val all = commands ?: AgentCommand.builtIn(pane.agent)
             SlashCommandList(
-                AgentCommand.matching(last, if (onRewind != null) HerdrRewind.withCommand(all) else all),
+                AgentCommand.matching(last, HerdrRewind.withSide(if (onRewind != null) HerdrRewind.withCommand(all) else all, sideChatDoor != null)),
                 prompts = PromptInfo.matching(last, prompts.orEmpty()),
                 // It fills the field, its first {{blank}} selected; Send sends it.
                 pickPrompt = { prompt ->
@@ -4174,7 +4425,7 @@ private fun AgentComposer(
             }
         }
         val quick = AgentCommand.builtIn(pane.agent).map { it.name }
-        val compact: (() -> Unit)? = if ((sessionPick != null && switchKind != AgentKind.OpenCode) || "compact" in quick) ({ pick("/compact") }) else null
+        val compact: (() -> Unit)? = if ((sessionPick != null && !AgentSessionPick.hostSwitches(switchKind?.raw)) || "compact" in quick) ({ pick("/compact") }) else null
         AgentComposerCard(onTap = { if (dictationIdle) draftFocus += 1 }, greeted = greeted) {
             // The field, or what is being said, across the card's top.
             if (!dictationIdle) {
@@ -4317,6 +4568,7 @@ private fun AgentComposer(
                             scheduleWords = text.trim()
                             scheduleShown = true
                         })
+                        if (sideChatDoor != null) add(MenuItem("Side Chat", "plus.bubble", enabled = !offline) { sideChatDoor.open() })
                         compact?.let { add(MenuItem("Compact context", "rectangle.compress.vertical") { it() }) }
                         if (pane.canSetPermission) {
                             add(MenuItem.Divider)
@@ -4617,8 +4869,19 @@ internal fun AttachmentPreview(a: ComposerAttachment) {
                 ) { Sym("play.fill", 11.dp, Color.White) }
             }
         }
-    } else if (a.isVideo) {
+    } else if (a.isVideo || a.fetches) {
         Box(Modifier.size(64.dp).background(Theme.Text.primary.copy(alpha = 0.06f), RoundedCornerShape(12.dp)))
+        val path = a.path
+        if (a.fetches && path != null) {
+            val api = LocalApp.current?.api(LocalHerdrComputer.current)
+            val machine = LocalHerdrMachine.current
+            // Without the picture the tile has the file's name.
+            LaunchedEffect(a, api) {
+                a.thumbnail = (listOf(HerdrMedia.url(path, machine)) + HerdrMedia.fallback(path, machine))
+                    .firstNotNullOfOrNull { me.yetone.alma.support.ImageCache.image(it, api) }?.asImageBitmap()
+                a.fetches = false
+            }
+        }
     } else {
         Column(
             Modifier.size(width = 88.dp, height = 64.dp)
@@ -4628,7 +4891,7 @@ internal fun AttachmentPreview(a: ComposerAttachment) {
             verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
         ) {
             Sym("doc", IosFont.title3, Theme.Text.secondary)
-            T(a.name ?: "File", IosFont.caption2, Theme.Text.primary, maxLines = 2, align = TextAlign.Center, overflow = TextOverflow.MiddleEllipsis)
+            T(a.name ?: L10n.tr("File"), IosFont.caption2, Theme.Text.primary, verbatim = true, maxLines = 2, align = TextAlign.Center, overflow = TextOverflow.MiddleEllipsis)
         }
     }
 }
@@ -4776,8 +5039,10 @@ internal fun Modifier.pinsEndOnInset(
 private class LastChips {
     var chips: List<QueuedChip> = emptyList(); private set
     var sendNow: List<String>? = null; private set
-    fun keep(chips: List<QueuedChip>, sendNow: List<String>?) {
+    var edits = false; private set
+    fun keep(chips: List<QueuedChip>, sendNow: List<String>?, edits: Boolean) {
         this.chips = chips
         this.sendNow = sendNow
+        this.edits = edits
     }
 }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -211,6 +212,11 @@ object LongText {
  *  as items of their own ([LongText.rows]); its own row shows the first. */
 val LocalLongReplyRows = androidx.compose.runtime.staticCompositionLocalOf<String?> { null }
 
+/** What a long message says as it was written, when the chat draws it in
+ *  other words (an agent's reply with its files' names, ReplyPaths.kt): what
+ *  the whole text's Copy gives. */
+val LocalLongTextSource = compositionLocalOf<String?> { null }
+
 /** The line under a message cut to its head. */
 @Composable
 fun LongTextNote(full: String, shown: String) {
@@ -233,12 +239,13 @@ fun LongTextNote(full: String, shown: String) {
 @Composable
 fun LongTextSheet(text: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val source = LocalLongTextSource.current ?: text
     IosSheet(onDismiss, background = Theme.Surface.background, page = true) {
         NavBar(
             title = { NavTitle("Full text") },
             leading = {
                 NavTextButton("Copy") {
-                    copyToClipboard(context, text)
+                    copyToClipboard(context, source)
                     Haptics.impact(Haptics.Impact.Light)
                 }
             },

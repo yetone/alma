@@ -5,10 +5,9 @@ Google's Gemini models offer strong multimodal capabilities and competitive pric
 ## Setup
 
 1. Get an API key from [aistudio.google.com/apikey](https://aistudio.google.com/apikey)
-2. In Alma, go to **Settings** → **Providers** → **Add Provider**
-3. Select **Google** as the provider type
-4. Enter your API key
-5. Click **Save**
+2. In Alma, go to **Settings** → **Providers** and choose **Google Gemini**
+3. Paste your API key: it is saved by itself, and the provider is switched on
+4. Click **Fetch** beside **Models** and switch on the ones you want
 
 ## Available Models
 

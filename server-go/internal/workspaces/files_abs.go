@@ -3,10 +3,12 @@ package workspaces
 import (
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 
+	"github.com/yetone/alma/server-go/internal/chatpic"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/router"
 )
@@ -17,11 +19,13 @@ const (
 	AbsBinaryGroup = "files-abs-binary"
 )
 
-// RegisterAbs adds GET /api/files-abs and /api/files-abs-binary. They need
-// no database: Node reads the path as given, with no workspace behind it.
+// RegisterAbs adds GET /api/files-abs, /api/files-abs-binary and
+// /api/files-abs-face (files_face.go). They need no database: Node reads the
+// path as given, with no workspace behind it.
 func RegisterAbs(r *router.Registry) {
 	r.Handle(http.MethodGet, "/api/files-abs", AbsGroup, false, absContent)
 	r.Handle(http.MethodGet, "/api/files-abs-binary", AbsBinaryGroup, false, absBinary)
+	r.Handle(http.MethodGet, "/api/files-abs-face", AbsFaceGroup, false, absFace)
 }
 
 // absPath is Node's `typeof req.query.path === 'string' ? … : ”` plus its
@@ -41,10 +45,26 @@ func absPath(q url.Values) (p string, abs, ok bool) {
 	if filepath.IsAbs(p) {
 		return p, true, true
 	}
+	if full, ok := underHome(p); ok {
+		return full, true, true
+	}
 	if runtime.GOOS == "windows" {
 		return "", false, false
 	}
 	return p, false, true
+}
+
+// underHome is "~/x" as the file it names. An agent writes paths that way,
+// and only this computer knows where its home is: a phone can't fill it in.
+func underHome(p string) (string, bool) {
+	if !strings.HasPrefix(p, "~/") && !(runtime.GOOS == "windows" && strings.HasPrefix(p, `~\`)) {
+		return "", false
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return "", false
+	}
+	return filepath.Join(home, p[2:]), true
 }
 
 func absContent(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
@@ -68,7 +88,7 @@ func absContent(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error 
 }
 
 func absBinary(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	if r.Method != http.MethodGet {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return errDefer
 	}
 	q, ok := query(r)
@@ -81,6 +101,9 @@ func absBinary(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	}
 	if !abs {
 		httpx.Error(w, r, 400, "Absolute file path is required")
+		return nil
+	}
+	if dl := q.Get("download"); (dl == "" || dl == "0") && chatpic.Serve(w, r, p, "") {
 		return nil
 	}
 	return serveBytes(w, r, p, p)

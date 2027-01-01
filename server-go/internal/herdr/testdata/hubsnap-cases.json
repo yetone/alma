@@ -54,6 +54,28 @@
   }
  },
  {
+  "name": "agentOf bun omp cli.js",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "argv": [
+    "bun",
+    "/Users/u/.bun/install/global/node_modules/@oh-my-pi/pi-coding-agent/dist/cli.js"
+   ]
+  }
+ },
+ {
+  "name": "agentOf bunx omp pkg",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "argv": [
+    "bunx",
+    "@oh-my-pi/pi-coding-agent"
+   ]
+  }
+ },
+ {
   "name": "agentOf npx claude@ver",
   "op": "coreAgentOf",
   "terminal": {
@@ -2603,6 +2625,58 @@
   },
   "sessions": {},
   "home": "/Users/me",
+  "seen": []
+ },
+ {
+  "name": "coreSnapshot another computer's Windows folders",
+  "op": "coreSnapshot",
+  "terminals": [
+   {
+    "address": "pc/t1",
+    "state": "live",
+    "cwd": "C:\\Users\\me\\web",
+    "labels": {
+     "herdr.space": "sp1"
+    }
+   },
+   {
+    "address": "pc/t2",
+    "state": "live",
+    "cwd": "D:/work/app/",
+    "labels": {
+     "herdr.space": "sp2"
+    }
+   },
+   {
+    "address": "pc/t3",
+    "state": "live",
+    "cwd": "C:\\",
+    "labels": {
+     "herdr.space": "sp3"
+    }
+   },
+   {
+    "address": "pc/t4",
+    "state": "live",
+    "cwd": "\\\\nas\\share\\docs\\",
+    "labels": {
+     "herdr.space": "sp4"
+    }
+   },
+   {
+    "address": "mac2/t5",
+    "state": "live",
+    "cwd": "/home/me/a\\b",
+    "labels": {
+     "herdr.space": "sp5"
+    }
+   }
+  ],
+  "layout": {
+   "spaces": []
+  },
+  "sessions": {},
+  "home": "/home/me",
   "seen": []
  }
 ]

@@ -70,11 +70,14 @@ func TestPresendGeneratingOnABackupKeepsTheThreadsModel(t *testing.T) {
 	th := &generatingThreads{fakeThreads: &fakeThreads{}}
 	r := &Runner{DB: func() *sql.DB { return db }, Threads: th}
 	for _, c := range []struct{ backup, model, want, ev string }{
+		{"stand-in", "p:other", "p:chosen", `{"id":"th1","isGenerating":true,"model":"p:other","ephemeralModel":true}`},
 		{"p:backup", "p:backup", "p:chosen", `{"id":"th1","isGenerating":true,"model":"p:backup","ephemeralModel":true}`},
 		{"", "p:next", "p:next", `{"id":"th1","isGenerating":true,"model":"p:next"}`},
 	} {
 		tn := &turn{r: r, p: &nodebridge.TurnPrepareResponse{TurnID: "t", ThreadID: "th1"}, cancel: func() {}}
-		if c.backup != "" {
+		if c.backup == "stand-in" { // Go picked it because the chat's own cannot answer
+			tn.p.GoEntered = &nodebridge.TurnEnteredFacts{Model: c.model, StandIn: true}
+		} else if c.backup != "" {
 			tn.p.Retry = &nodebridge.TurnRetryState{Model: c.backup}
 		}
 		if err := tn.presendGenerating(context.Background(), c.model); err != nil {

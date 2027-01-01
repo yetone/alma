@@ -89,6 +89,32 @@ describe('fileSubagents', () => {
         }
     });
 
+    it('takes names as people write them', () => {
+        const home = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-role-names-'));
+        try {
+            const names = [
+                'Frontend Developer',
+                'macOS Spatial/Metal Engineer',
+                'Agentic Identity & Trust Architect',
+                '小红书运营',
+                'two  spaces',
+                'quoted "name"',
+                'tick `rm`',
+                'a [link](x)',
+                `${'long '.repeat(17)}name`,
+            ];
+            const dir = path.join(home, '.claude', 'agents', 'team');
+            fs.mkdirSync(dir, { recursive: true });
+            names.forEach((name, i) =>
+                fs.writeFileSync(path.join(dir, `${i}.md`), `---\nname: ${name}\ndescription: Does it.\n---\nYou are ${name}.\n`)
+            );
+            const found = discoverFileSubagents({ home, claudeConfigDir: '' }).map(f => f.name);
+            expect(found.sort()).toEqual(names.slice(0, 4).sort());
+        } finally {
+            fs.rmSync(home, { recursive: true, force: true });
+        }
+    });
+
     it('strips @agent- mention prefix and matches explicit subagent aliases without false positives', () => {
         expect(stripAgentMentionPrefix('agent-Explore')).toEqual({ query: 'Explore', hadPrefix: true });
         expect(stripAgentMentionPrefix('AGENT-')).toEqual({ query: '', hadPrefix: true });

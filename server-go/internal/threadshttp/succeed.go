@@ -25,6 +25,46 @@ func ThreadUnused(ctx context.Context, db *sql.DB, threadID string) (bool, error
 	return false, err
 }
 
+// TakeSettings gives newID the settings the person chose in oldID's
+// composer; oldID stays as it is.
+func (s *Service) TakeSettings(ctx context.Context, oldID, newID string) error {
+	db, err := s.db()
+	if err != nil {
+		return err
+	}
+	var row *jsonx.Object
+	err = writeTx(ctx, db, func(tx *sql.Tx) error {
+		old, err := threadsTable.One(tx, `WHERE "id" = ?`, oldID)
+		if err != nil || old == nil {
+			return err
+		}
+		if set := settingsOf(old); len(set.Keys()) > 0 {
+			row, err = updateRow(tx, newID, set, true)
+		}
+		return err
+	})
+	if err == nil && row != nil && s.ThreadSync != nil {
+		s.broadcast(ctx, "thread_updated", row)
+	}
+	return err
+}
+
+// settingsOf is the settings of a chat another one starts with.
+func settingsOf(old *jsonx.Object) *jsonx.Object {
+	set := jsonx.NewObject()
+	for _, k := range succeedKeys {
+		if v := old.Val(k); v != nil {
+			set.Set(k, v)
+		}
+	}
+	if ultrafastOf(old.Val("metadata")) {
+		m := jsonx.NewObject()
+		m.Set(UltrafastKey, true)
+		set.Set("metadata", m)
+	}
+	return set
+}
+
 // Succeed puts newID in oldID's place: the new chat takes the settings of
 // the old one, and the old one goes to Archived with everything in it, its
 // updated_at kept. A chat still called bareTitle (a bot's name, the same
@@ -44,18 +84,7 @@ func (s *Service) Succeed(ctx context.Context, oldID, newID, bareTitle string) e
 		if err != nil || old == nil {
 			return err
 		}
-		set := jsonx.NewObject()
-		for _, k := range succeedKeys {
-			if v := old.Val(k); v != nil {
-				set.Set(k, v)
-			}
-		}
-		if ultrafastOf(old.Val("metadata")) {
-			m := jsonx.NewObject()
-			m.Set(UltrafastKey, true)
-			set.Set("metadata", m)
-		}
-		if len(set.Keys()) > 0 {
+		if set := settingsOf(old); len(set.Keys()) > 0 {
 			if newRow, err = updateRow(tx, newID, set, true); err != nil {
 				return err
 			}
@@ -151,12 +180,34 @@ func firstSaid(ctx context.Context, db *sql.DB, threadID string) string {
 	return ""
 }
 
-// PastBotChats is the bot's own chats before the current one, newest
+// botChatRows selects a bot's own chats but for its main one, newest first.
+const botChatRows = `SELECT "id", "title", "updated_at" FROM "chat_threads"
+	WHERE "id" != ? AND CASE WHEN json_valid("metadata") THEN json_extract("metadata", '$.botDm.botId') END = ?
+	AND COALESCE(CASE WHEN json_valid("metadata") THEN json_extract("metadata", '$.gtdStatus') END, '') `
+
+// OpenBotChats is the ids of the chats open beside the bot's main one,
+// newest first.
+func OpenBotChats(ctx context.Context, db *sql.DB, botID, mainID string) ([]string, error) {
+	rows, err := db.QueryContext(ctx, botChatRows+`!= 'archived' ORDER BY "updated_at" DESC`, mainID, botID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id, title, at string
+		if err := rows.Scan(&id, &title, &at); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// PastBotChats is the bot's own chats that are over (archived), newest
 // first, each {threadId, until, title}.
 func PastBotChats(ctx context.Context, db *sql.DB, botID, currentID string, limit int) ([]any, error) {
-	rows, err := db.QueryContext(ctx, `SELECT "id", "title", "updated_at" FROM "chat_threads"
-		WHERE "id" != ? AND CASE WHEN json_valid("metadata") THEN json_extract("metadata", '$.botDm.botId') END = ?
-		ORDER BY "updated_at" DESC LIMIT ?`, currentID, botID, limit)
+	rows, err := db.QueryContext(ctx, botChatRows+`= 'archived' ORDER BY "updated_at" DESC LIMIT ?`, currentID, botID, limit)
 	if err != nil {
 		return nil, err
 	}

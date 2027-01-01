@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unsafe"
@@ -42,7 +43,7 @@ type Style struct {
 }
 
 func (s Style) weight() int {
-	if s.Weight <= 0 {
+	if s.Weight <= 0 || s.pixel() {
 		return 400
 	}
 	return min(s.Weight, 999)
@@ -51,9 +52,68 @@ func (s Style) weight() int {
 // FontSize returns the size in DIPs.
 func (s Style) FontSize() float32 {
 	if s.Size <= 0 {
-		return 14
+		s.Size = 14
+	}
+	if s.pixel() {
+		return pixelSize(s.Size)
 	}
 	return s.Size
+}
+
+// pixelFamilies are the families of SetPixelFamilies.
+var pixelFamilies atomic.Pointer[[]string]
+
+// SetPixelFamilies names the families whose glyphs are drawn on a grid of
+// 12 pixels an em, as Fusion Pixel's: text that names one first is drawn at
+// the nearest size its grid falls on, at the font's one weight, unsmoothed
+// and on whole pixels, whatever size and weight it asks for. A pixel font
+// at any other size is a blur (alma patch).
+func SetPixelFamilies(names ...string) { pixelFamilies.Store(&names) }
+
+// pixel is whether the first of the style's families is a pixel font.
+func (s Style) pixel() bool {
+	names := pixelFamilies.Load()
+	if names == nil || s.Family == "" {
+		return false
+	}
+	for _, name := range *names {
+		if rest, ok := strings.CutPrefix(s.Family, name); ok && (rest == "" || rest[0] == ',') {
+			return true
+		}
+	}
+	return false
+}
+
+// pixelSize is the size a pixel font is drawn at for text of size: its em
+// of 12, one and a half of it, which displays of two pixels a DIP draw
+// whole, or a multiple.
+func pixelSize(size float32) float32 {
+	switch {
+	case size < 15.5:
+		return 12
+	case size < 21:
+		return 18
+	}
+	return 12 * float32(math.Round(float64(size/12)))
+}
+
+// pixelSpans has the spans of a text of style base follow the grid of the
+// pixel fonts they are drawn in.
+func pixelSpans(spans []Span, base Style) {
+	if pixelFamilies.Load() == nil {
+		return
+	}
+	for i := range spans {
+		if st := spans[i].style(base); st.pixel() {
+			spans[i].Weight, spans[i].LetterSpacing = 0, 0
+			if spans[i].Size > 0 || spans[i].Family != "" {
+				spans[i].Size = st.FontSize()
+			}
+		} else if spans[i].Family != "" && base.pixel() && spans[i].Size <= 0 {
+			// A span of another font keeps the size the text asks for.
+			spans[i].Size = max(base.Size, 0)
+		}
+	}
 }
 
 // Align is the horizontal alignment of the lines of a layout.
@@ -141,6 +201,10 @@ type Span struct {
 	// rich text's line (Glyph.Object). ObjectDescent extends the box that
 	// far below the baseline, as math's subscripts and fractions go.
 	ObjectWidth, ObjectHeight, ObjectDescent float32
+	// ObjectKeep keeps the span's objects on the line of the rune after
+	// them, as an icon stays with the name it stands before: no line
+	// breaks between the two where the rest of the word fits one.
+	ObjectKeep bool
 	// BaselineShift raises the span's glyphs and objects that many DIPs
 	// above the baseline, or lowers them when negative, as superscripts
 	// and subscripts are; the line makes room for them.
@@ -187,14 +251,17 @@ func EncodeSpans(spans []Span) string {
 		str(sp.Family)
 		b = binary.LittleEndian.AppendUint32(b, math.Float32bits(sp.Size))
 		b = binary.AppendUvarint(b, uint64(max(sp.Weight, 0)))
-		// Italics, and whether a baseline shift follows: other spans'
-		// keys stay short.
+		// Italics, whether a baseline shift follows, and objects that
+		// stay with what follows them: other spans' keys stay short.
 		var flags byte
 		if sp.Italic {
 			flags |= 1
 		}
 		if sp.BaselineShift != 0 {
 			flags |= 2
+		}
+		if sp.ObjectKeep {
+			flags |= 4
 		}
 		b = append(b, flags)
 		if sp.BaselineShift != 0 {
@@ -257,6 +324,7 @@ func DecodeSpans(s string) []Span {
 			b = b[1:]
 		}
 		sp.Italic = flags&1 != 0
+		sp.ObjectKeep = flags&4 != 0
 		if flags&2 != 0 {
 			sp.BaselineShift = f32()
 		}
@@ -969,6 +1037,10 @@ func (s *System) font(style Style) *Font {
 		return f
 	}
 	f := s.engine().font(key)
+	if f != nil && key.pixel() {
+		// Smoothing would spread its pixels over their neighbours.
+		f.pixel, f.shaded, f.thickens = true, false, false
+	}
 	if len(s.fonts) >= 1024 {
 		clear(s.fonts)
 	}
@@ -1018,9 +1090,13 @@ func metricsOf(f *Font, style Style) lineMetrics {
 func (s *System) layout(p Params) *cached {
 	s.made++
 	s.engine().resetScratch()
+	if p.Style.pixel() {
+		p.Style.LetterSpacing = 0
+	}
 	m := metricsOf(s.font(p.Style), p.Style)
 	runes := []rune(p.Text)
 	spans := DecodeSpans(p.Spans)
+	pixelSpans(spans, p.Style)
 	c := &cached{layout: Layout{Params: p, Runes: runes}}
 	l := &c.layout
 	// The layout keeps its parameters as they came; the engine shapes in

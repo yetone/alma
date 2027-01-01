@@ -352,6 +352,19 @@ func (_handle *Context) Instant() bool {
 	return _ctx.Instant()
 }
 
+// KeyHeld reports whether the last key that came for Shortcut was one held
+// down, coming again by itself: a key that acts on the next item in turn,
+// as one that files a message away, leaves those out.
+//
+// alma patch.
+func (_handle *Context) KeyHeld() bool {
+	_ctx := _handle.build()
+	if _ctx == nil {
+		return false
+	}
+	return _ctx.KeyHeld()
+}
+
 // Locale returns the language the app shows (mygo.App.Locale), a BCP 47
 // tag such as "en" or "zh-Hans", for what the view says in it. Text is in
 // it unless an element says otherwise (Element.Lang). A frame follows its
@@ -4303,6 +4316,21 @@ func (_handle Element) FontSize(v float32) Element {
 	_ctx := _node.c
 	_ = _ctx
 	return wrapElement(_node.FontSize(v))
+}
+
+// FontSmoothing(false) draws the element's text, and that of the elements
+// inside it, without macOS's font smoothing, which thickens glyphs: as
+// text styled -webkit-font-smoothing: antialiased. It is only paint: the
+// text lays out the same. Systems that do not smooth fonts draw the text
+// as they do. (alma patch)
+func (_handle Element) FontSmoothing(on bool) Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return wrapElement(_node.FontSmoothing(on))
 }
 
 // FontWeight sets the weight of text from 100 (thin) to 900 (black).

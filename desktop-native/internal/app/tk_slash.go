@@ -19,10 +19,13 @@ import (
 // tkSlashLoad starts the lazy loads the picker needs for composer key
 // when its text matches the slash-command trigger: the ACP list for an ACP
 // thread's provider and the plugin commands (again after f2PlCommandsTTL).
-// Checking cmpSlashTrigger instead of strings.Contains avoids eagerly
+// Checking cmpSlashFind instead of strings.Contains avoids eagerly
 // spawning an ACP agent when the user pastes a URL or file path (Discord: xiaoyumuxi).
 func (a *App) tkSlashLoad(key, text string) {
-	if a.client == nil || !cmpSlashTrigger.MatchString(cmpSlashTail(text)) {
+	if a.client == nil {
+		return
+	}
+	if _, _, _, ok := cmpSlashFind(text); !ok {
 		return
 	}
 	a.tkPluginsLoad()
@@ -115,23 +118,17 @@ func (a *App) tkSlashItems(items []cmpSlashItem, key, search, lower string) []cm
 
 // tkSlashPick is handleSlashSelect for an ACP or a plugin command. ok is
 // false for the other kinds.
-func (a *App) tkSlashPick(it cmpSlashItem, base string, submit func(string) bool) (string, bool) {
+func (a *App) tkSlashPick(it cmpSlashItem, base string) (string, bool) {
 	switch it.kind {
 	case cmpSlashACP:
-		if it.hint != "" {
-			if base == "" {
-				return "/" + it.name + " ", true
-			}
-			return base + " /" + it.name + " ", true
+		// An agent's command fills the composer, with or without a hint, as
+		// in the Herdr composer: codex lists its skills here ("/$name"), and
+		// a skill wants the task after it (X: @JcPu121734). Enter again
+		// sends it.
+		if base == "" {
+			return "/" + it.name + " ", true
 		}
-		t := "/" + it.name
-		if base != "" {
-			t = base + " " + t
-		}
-		if submit(t) {
-			return "", true
-		}
-		return t, true
+		return base + " /" + it.name + " ", true
 	case cmpSlashPlugin:
 		a.tkRunPluginCommand(it)
 		return base, true

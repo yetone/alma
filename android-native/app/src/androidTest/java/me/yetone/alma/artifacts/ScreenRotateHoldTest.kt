@@ -73,6 +73,8 @@ class ScreenRotateHoldTest {
                 InstrumentationRegistry.getInstrumentation().runOnMainSync {
                     live.debugReceive(JsonValue.of("type" to "status", "bound" to true, "width" to 1512, "height" to 982))
                     live.debugReceive(frameJson())
+                    // The button is on the bar, which waits behind its handle.
+                    live.fullBarShown = true
                 }
                 rule.waitUntil(5_000) { rule.onAllNodes(hasContentDescription("Turn sideways")).fetchSemanticsNodes().isNotEmpty() }
                 rule.onNodeWithContentDescription("Turn sideways").performClick()

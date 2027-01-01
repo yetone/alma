@@ -17,9 +17,11 @@ import (
 var bgdClipboard = func(s string) error { return mygo.Clipboard.Write(transfer.TextData(s)) }
 
 // bgdPhone answers {action, browser?}: "look" with the browsers here (and
-// the page's address where it has to be pasted), "extensions" by opening
-// the page with the folder over it, "browser" by starting it, "close" by
-// putting the folder away. It runs off the UI thread.
+// the page's address where it has to be pasted), "store" by opening the
+// extension's page in the store, "extensions" by opening the browser's own
+// with the folder over it, "browser" by starting it, "close" by putting the
+// panel away. It runs off the UI thread. look's store says that this
+// computer can open it: one from before only has the steps by hand.
 func (a *App) bgdPhone(body map[string]any) (int, any) {
 	fail := func(code, msg string) (int, any) {
 		return 200, map[string]any{"success": false, "code": code, "error": msg}
@@ -49,7 +51,7 @@ func (a *App) bgdPhone(body map[string]any) (int, any) {
 			}
 			list = append(list, e)
 		}
-		return 200, map[string]any{"success": true, "browsers": list}
+		return 200, map[string]any{"success": true, "browsers": list, "store": true}
 	}
 	pick, id := 0, brIabStr(body, "browser")
 	for i, b := range found {
@@ -61,12 +63,13 @@ func (a *App) bgdPhone(body map[string]any) (int, any) {
 	switch action {
 	case "browser":
 		go bgdStart(b)
-	case "extensions":
+	case "store", "extensions":
+		byHand := action == "extensions"
 		st, err := client.ChromeRelayStatus(a.ctx)
 		if err != nil {
 			return brIabFail(err)
 		}
-		if !bgdOpensPages() {
+		if byHand && !bgdOpensPages() {
 			if err := bgdClipboard(b.Page); err != nil {
 				return brIabFail(err)
 			}
@@ -75,11 +78,19 @@ func (a *App) bgdPhone(body map[string]any) (int, any) {
 		a.brIabUI(func() {
 			s := &a.bgd
 			s.browsers, s.looked, s.pick, s.opened, s.status = found, true, pick, true, st
-			if st.ExtensionPath != "" && !st.Outdated {
+			if st.Outdated {
+				return
+			}
+			s.byHand = byHand
+			if !byHand || st.ExtensionPath != "" {
 				a.bgdPanelOpen()
 			}
 		})
-		go bgdOpenPage(b)
+		if byHand {
+			go bgdOpenPage(b)
+		} else {
+			go bgdOpenStore(b)
+		}
 	default:
 		return brIabFail(errors.New("unknown action"))
 	}

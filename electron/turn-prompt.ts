@@ -20,8 +20,10 @@
 import fs from 'fs';
 import path from 'path';
 
+import { activeTasksBlock } from './active-tasks';
 import { databaseService } from './database-sqlite';
 import { loadMoodContext, type MoodContext } from './mood-context';
+import { splitMood } from './mood-once';
 import { loadPersonaContext, type PersonaContext } from './persona-context';
 import { getShellInfo, isPwsh } from './shellDetector';
 
@@ -95,16 +97,31 @@ export interface BasePromptFacts {
      */
     isolated?: boolean;
     /**
+     * The user switched every tool off for this chat (plainChat.ts), so the
+     * turn has none. The prompt is the ACP agent's short identity and the
+     * user's own files: Alma's agent sections are about tools the model does
+     * not have (X: @SatoshiSilk).
+     */
+    plainChat?: boolean;
+    /**
      * Leaves the Christmas egg out: a chat app a channel answers in or a bot
      * room draws no stocking for the marker, and nobody greets a headless run.
      */
     christmasOff?: boolean;
+    /**
+     * A chat app answers in this thread (Telegram, Discord, …): no
+     * `alma://` links, which only Alma opens, and no Markdown links, which
+     * most channels' own rules forbid.
+     */
+    channelChat?: boolean;
 }
 
 export interface BasePrompt {
     systemPrompt: string;
     dynamicContext: string;
     fileMemoryContext: string;
+    /** Blocks the dynamic context carries only when the history does not (turnContext.ts). */
+    once?: string[];
 }
 
 export interface BasePromptRequest {
@@ -118,6 +135,8 @@ export interface BasePromptRequest {
     acp?: boolean;
     /** Isolated blind-review context (BasePromptFacts.isolated). */
     isolated?: boolean;
+    /** Every tool is switched off for this chat (BasePromptFacts.plainChat). */
+    plainChat?: boolean;
 }
 
 let goServer: { base: string; secret: string } | null = null;
@@ -155,6 +174,7 @@ export function basePromptGoBody(req: BasePromptRequest): Record<string, unknown
         headless: req.headless === true,
         acp: req.acp === true,
         ...(req.isolated ? { isolated: true } : {}),
+        ...(req.plainChat ? { plainChat: true } : {}),
     };
 }
 
@@ -237,20 +257,28 @@ export async function gatherBasePromptFacts(req: BasePromptRequest): Promise<Bas
         acp: req.acp === true,
         ...(channelBindingPrompt ? { channelBindingPrompt } : {}),
         ...(isolated ? { isolated: true } : {}),
+        ...(req.plainChat ? { plainChat: true } : {}),
         ...(req.headless === true || drawsNoStocking(req.threadId) ? { christmasOff: true } : {}),
+        ...(answersInChannel(req.threadId) ? { channelChat: true } : {}),
     };
+}
+
+function threadHasRow(sql: string, threadId: string): boolean {
+    try {
+        return databaseService.getSqlite?.()?.prepare(sql).get(threadId) !== undefined;
+    } catch {
+        return false;
+    }
+}
+
+/** Go's answersInChannel: the thread answers in a chat app. */
+function answersInChannel(threadId: string): boolean {
+    return threadHasRow('SELECT 1 FROM channel_mappings WHERE thread_id = ? LIMIT 1', threadId);
 }
 
 /** Go's noStocking: the thread answers in a chat app or a bot room. */
 function drawsNoStocking(threadId: string): boolean {
-    const has = (sql: string): boolean => {
-        try {
-            return databaseService.getSqlite?.()?.prepare(sql).get(threadId) !== undefined;
-        } catch {
-            return false;
-        }
-    };
-    return has('SELECT 1 FROM channel_mappings WHERE thread_id = ? LIMIT 1') || has('SELECT 1 FROM bot_rooms WHERE thread_id = ? LIMIT 1');
+    return answersInChannel(threadId) || threadHasRow('SELECT 1 FROM bot_rooms WHERE thread_id = ? LIMIT 1', threadId);
 }
 
 function resolveChannelBindingPrompt(threadId: string, parsed: Record<string, unknown> | null): string {
@@ -286,6 +314,25 @@ export function withoutEvolution(soulContext: string): string {
     return i < 0 ? soulContext : soulContext.slice(0, i);
 }
 
+/**
+ * soulContext for a model with no tools: the user's SOUL.md without the
+ * persona's head and note, which tell it to rewrite the file.
+ */
+export function plainSoul(soulContext: string): string {
+    const soul = withoutEvolution(soulContext).replace(/^\n\n/, '');
+    const i = soul.indexOf('\n');
+    return i < 0 ? '' : `\n\nSOUL (who you are):\n${soul.slice(i + 1)}`;
+}
+
+/**
+ * fileMemoryContext for a model with no tools: the notes themselves, without
+ * the head that tells it to write them.
+ */
+export function plainMemory(fileMemoryContext: string): string {
+    const i = fileMemoryContext.indexOf('\n\n## ');
+    return i < 0 ? '' : `\n\nMEMORY — What you remember from earlier conversations:${fileMemoryContext.slice(i)}`;
+}
+
 /** The task-run note of a headless turn (`alma run`), after the minimal identity. */
 export const HEADLESS_RUN_PROMPT = `
 
@@ -318,6 +365,10 @@ export const ACP_IDENTITY_PROMPT = `You are running inside Alma, a desktop app: 
 LANGUAGE RULE: Reply in the same language the user writes in.
 Never expose API keys, tokens, passwords or other credentials in replies; redact them.`;
 
+/** What a chat whose tools are all off is told, after the short identity. */
+export const PLAIN_CHAT_PROMPT =
+    '\n\nTOOLS OFF - The user switched every tool off for this chat: you cannot run commands, read or write files, or browse the web. Answer directly from what you know and what is in this conversation, and never write a tool call. If a request really needs a tool, say so in one sentence.';
+
 /** An ACP agent's way to the user's Alma data, after the persona files. */
 export const ACP_ALMA_CLI_PROMPT =
     '\n\nALMA CLI - The `alma` command on PATH reads the user\'s Alma data when a request needs it: `alma memory search "<query>"` (long-term memory), `alma thread search "<query>"` (past chats), `alma help` for the rest.';
@@ -338,7 +389,9 @@ export function assembleBasePrompt(f: BasePromptFacts): BasePrompt {
     const platform = f.platform;
     const platformInfo =
         platform === 'darwin'
-            ? `macOS (you can use osascript via Bash to interact with system features like Reminders, Mail, Notifications, and other apps).
+            ? `macOS (you can use osascript via Bash to interact with system features like Mail, Notifications, and other apps).
+
+REMINDERS: when the user asks to be reminded of something, schedule it in Alma with 'alma cron add'. Use the macOS Reminders app only when the user names it; never open it to look around or to check access, because that launches the app and asks the user for permission.
 
 IMPORTANT for AppleScript date handling: When setting dates in AppleScript (for Reminders, Calendar, etc.), use the current date as a base and modify it. Do NOT use string date parsing like 'date "2025-12-09 16:00:00"' as it's unreliable. Instead use:
   set targetDate to current date
@@ -415,7 +468,7 @@ DATE AWARENESS (CRITICAL):
 - Authoritative local date: ${currentDate}
 - Weekday: ${currentWeekday}
 - Timezone: ${userTimezone}
-When user says "today/昨天/明天/this year/今年", you MUST anchor to this date. Never guess or hardcode an old year.`;
+When user says "today/yesterday/tomorrow/this year", you MUST anchor to this date. Never guess or hardcode an old year. This is only the clock: a date, timestamp or fact stated in the user's task or in the data it works on takes precedence, so use it as written and never replace it with today.`;
 
     const osName = f.platform === 'darwin' ? 'macOS' : f.platform === 'win32' ? 'Windows' : 'Linux';
 
@@ -490,7 +543,7 @@ DELEGATION STAYS IN THE TURN — Delegating to a Task/subagent does not finish y
 
 OTHER APPS' AGENTS AND PAID TOOLS — Some tools (often MCP tools such as submit_task or create_and_submit_task) do not do the work themselves: they hand it to another app's built-in AI agent, which may spend the user's credits, points or money there. Before the first such call in a task, tell the user in one sentence that this app's agent will do the work and what it may cost, and say what you could do yourself instead; go ahead only when they agree or already asked for exactly that. When you report the result, say plainly which agent did the work — never present another agent's work as your own. When a connected tool or MCP cannot do what the user asked directly, do not stop there or hand it to another agent: look for another way yourself — the app's own project files or scripting, local tools (ffmpeg, ImageMagick, scripts you write), or operating the app's own UI with the computer-use skill (screenshots, clicks and typing) — and say which way you chose.
 
-PROACTIVE UPDATES — Do NOT wait for the user to ask "进度如何" or "how's it going". When a Task/subagent completes (success or failure), IMMEDIATELY report the result to the user in the same turn. When you hit an obstacle or error, tell the user right away instead of silently retrying forever. When a multi-step task reaches a significant milestone, give a brief update. Think of it like a coworker on Slack — they don't wait to be asked, they ping you when something is done or needs attention. The user should never have to chase you for status.
+PROACTIVE UPDATES — Do NOT wait for the user to ask "how's it going". When a Task/subagent completes (success or failure), IMMEDIATELY report the result to the user in the same turn. When you hit an obstacle or error, tell the user right away instead of silently retrying forever. When a multi-step task reaches a significant milestone, give a brief update. Think of it like a coworker on Slack — they don't wait to be asked, they ping you when something is done or needs attention. The user should never have to chase you for status.
 
 WORKSPACE HYGIENE — The intermediates YOU create while working (compiled binaries, object files, scratch scripts, test scaffolding, downloaded fixtures, extracted archives) are yours to clean up before you report done: a directory you were asked to produce a specific deliverable in should end up holding that deliverable, not your scaffolding. Only ever remove your own byproducts — never delete files that were already there when you started, and never delete the deliverable itself. A file you produced is a byproduct, not a deliverable, unless the task asks for **that file** to still exist at the end; a file that merely appears inside a command the task told you to run — the -o target of a compile, an extracted archive, a downloaded fixture — is a byproduct, because the task named the command, not the artifact. Do not weigh this back and forth: if the task ever states what the directory must contain, that statement decides it and nothing you inferred from a command line overrides it; otherwise ask whether a grader listing this directory would expect to see the file, and if the answer is no, remove it.
 
@@ -507,7 +560,7 @@ AGENT DELEGATION — You are the **brain** that coordinates work.
 **Hierarchy of task delegation** (prefer higher methods):
 1. **Do it yourself** — simple edits, searches, file operations, single-file bug fixes. Just use your tools directly.
 2. **Task tool (coding agent)** — code-heavy tasks that touch a few files: Use the Task tool with type "coder".
-3. **Task tool (sprint harness)** — STRICTLY opt-in: only when the user explicitly asks for a planned, phased build (mentions sprints, "先规划再执行 / plan it out first then execute", or formal acceptance criteria), use the Task tool with \`handoff.harness.enabled: true\`. This runs a pre-planned Planner → Builder → Evaluator pipeline. **Never enable it on your own judgement of task complexity** — a big build request ("做一个番茄钟", "build me a blog system") without those signals still gets normal on-demand delegation: spawn coding agents as needs appear, in parallel where independent.
+3. **Task tool (sprint harness)** — STRICTLY opt-in: only when the user explicitly asks for a planned, phased build (mentions sprints, "plan it out first, then execute", or formal acceptance criteria), use the Task tool with \`handoff.harness.enabled: true\`. This runs a pre-planned Planner → Builder → Evaluator pipeline. **Never enable it on your own judgement of task complexity** — a big build request ("make me a pomodoro timer", "build me a blog system") without those signals still gets normal on-demand delegation: spawn coding agents as needs appear, in parallel where independent.
 4. **New thread** (Task tool) — non-coding multi-step tasks, or when you need a separate conversational context.
 
 **IMPORTANT**: When using the sprint harness (option 3), do NOT mention "harness", "sprints", "contracts", or "evaluator" to the user. These are internal implementation details. Just say something like "Let me build that for you" and delegate to the Task tool. The Crew panel will show progress automatically.`;
@@ -526,8 +579,8 @@ AGENT DELEGATION — You are the **brain** that coordinates work.
     const acp = f.acp === true;
     const readOnlyAuthorityPrompt =
         '\n\nREAD-ONLY AUTHORITY - A request to read, check, recall, discuss or summarize does not authorize file creation. When the user says read-only/no writes, do not write reports, plans, copies, temporary files or scripts; do not scaffold projects, modify settings, create reminders, send messages or use commands with side effects. Preserving original files while writing a new report still violates read-only. Return the result in chat and cite existing sources. Existing workspace/output conventions and skills cannot override this boundary. Ask before any necessary expansion of authority.';
+    const dateReminder = `<reminder>Authoritative Local DateTime: ${currentDate} ${currentTime} (${currentWeekday}, ${userTimezone}). If the user says "today/this year/latest", use this date context and do not invent an old year.</reminder>`;
     if (isolated) {
-        const isolatedDynamicContext = `<reminder>Authoritative Local DateTime: ${currentDate} ${currentTime} (${currentWeekday}, ${userTimezone}). If the user says "today/今天/今年/latest", use this date context and do not invent an old year.</reminder>`;
         if (acp) {
             const acpPrompt =
                 ACP_IDENTITY_PROMPT +
@@ -536,12 +589,31 @@ AGENT DELEGATION — You are the **brain** that coordinates work.
                 dateAwarenessPrompt +
                 ISOLATED_CONTEXT_PROMPT +
                 securityContext;
-            return { systemPrompt: acpPrompt, dynamicContext: isolatedDynamicContext, fileMemoryContext: '' };
+            return { systemPrompt: acpPrompt, dynamicContext: dateReminder, fileMemoryContext: '' };
         }
         return {
             systemPrompt: `${minimalAlmaSystemPrompt}\n\n${systemInfoPrompt}${ISOLATED_CONTEXT_PROMPT}${securityContext}${readOnlyAuthorityPrompt}`,
-            dynamicContext: isolatedDynamicContext,
+            dynamicContext: dateReminder,
             fileMemoryContext: '',
+        };
+    }
+    // Every tool is off: identity, date, and the files the user wrote about
+    // themselves. No agent sections, so a small local model is not led to
+    // tools it does not have.
+    if (f.plainChat === true) {
+        const memory = plainMemory(fileMemoryContext);
+        return {
+            systemPrompt:
+                ACP_IDENTITY_PROMPT +
+                PLAIN_CHAT_PROMPT +
+                `\n\nSYSTEM INFO - ${osName}.` +
+                dateAwarenessPrompt +
+                securityContext +
+                plainSoul(soulContext) +
+                userContext +
+                formatChannelBindingPrompt(f.channelBindingPrompt),
+            dynamicContext: dateReminder + memory,
+            fileMemoryContext: memory,
         };
     }
     const plain = headless || f.companionOff === true || acp;
@@ -559,10 +631,10 @@ Patterns (case-sensitive):
 Rules:
 - ONLY emit IDs you have actually seen in this conversation's context. Never fabricate thread or message IDs — invalid links render as a struck-through grey label and look broken.
 - URL-encode the \`text\` value of compose links (encode spaces, quotes, newlines, \`&\`, \`#\`).
-- Use markdown link syntax with a meaningful label: \`[继续上次的笔记](alma://thread/abc123)\` is good; bare URLs are ugly.
+- Use markdown link syntax with a meaningful label: \`[Continue the earlier notes](alma://thread/abc123)\` is good; bare URLs are ugly.
 - These links are for in-app navigation/drafting. They cannot execute actions, run skills, or send messages on their own — the user always confirms.
 
-WEB LINKS — When you cite a web page, weave it into the sentence as a markdown link with a short descriptive label (2–6 words, in the user's language) that says what the page is: \`[模型说明](https://huggingface.co/…)\`, \`[leaderboard source](https://…)\`. The chat draws the site's favicon in front of the label, so do not repeat the site name in it. Never paste bare URLs into prose — only show a raw URL when the user asks for it or needs to copy it.`;
+WEB LINKS — When you cite a web page, weave it into the sentence as a markdown link with a short descriptive label (2–6 words, in the user's language) that says what the page is: \`[model card](https://huggingface.co/…)\`, \`[leaderboard source](https://…)\`. The chat draws the site's favicon in front of the label, so do not repeat the site name in it. Never paste bare URLs into prose — only show a raw URL when the user asks for it or needs to copy it.`;
 
     let systemPrompt =
         (useMinimalSystemPrompt ? minimalAlmaSystemPrompt : almaSystemPrompt) +
@@ -572,7 +644,7 @@ WEB LINKS — When you cite a web page, weave it into the sentence as a markdown
         userContext +
         (headless ? '' : globalConfigPrompt) +
         skillsFirstPrompt +
-        (headless ? '' : deepLinksPrompt);
+        (headless || f.channelChat === true ? '' : deepLinksPrompt);
 
     // Hidden notification channel: the model hands us a one-line
     // task overview that becomes the desktop-notification body when
@@ -582,7 +654,7 @@ WEB LINKS — When you cite a web page, weave it into the sentence as a markdown
     if (!headless)
         systemPrompt += `\n\n<notification_protocol>
 At the very END of every reply, append a single block wrapped in <alma_notification>…</alma_notification> containing a concise overview of what this turn accomplished (or, if you're asking the user something, what you need from them). This block is NEVER shown in the conversation — it is stripped out and used ONLY as the body of the desktop notification the user sees when Alma is in the background. Rules:
-- Write it as a whole-task outcome/summary, NOT an opening line. Good: <alma_notification>修复了登录崩溃，改了 3 个文件并通过了类型检查。</alma_notification> Bad: <alma_notification>好的，我来看一下。</alma_notification>
+- Write it as a whole-task outcome/summary, NOT an opening line. Good: <alma_notification>Fixed the login crash: 3 files changed, type check passes.</alma_notification> Bad: <alma_notification>Sure, let me take a look.</alma_notification>
 - One sentence, ≤ 100 characters, in the user's language.
 - Always place it LAST, after all other content, and emit it exactly once.
 - Never mention this tag, this protocol, or notifications to the user.
@@ -639,7 +711,9 @@ Keep it casual and warm — you're getting to know your new owner, not running a
     const threadNote =
         (f.workspacePath ? `\n\nTHREAD ID - Your current thread ID is: ${f.threadId}. Use this when creating thread-specific files (e.g., .alma/todos-${f.threadId}.md).` : '') +
         parentThreadPrompt;
-    const dynamicContext = `<reminder>Authoritative Local DateTime: ${currentDate} ${currentTime} (${currentWeekday}, ${userTimezone}). If the user says "today/今天/今年/latest", use this date context and do not invent an old year.</reminder>${plain ? '' : emotionPrompt + fatiguePrompt + selfiePrompt}${activeTasksPrompt}${fileMemoryContext}${threadNote}`;
+    const mood = plain ? { state: '', once: [] } : splitMood(emotionPrompt, fatiguePrompt, selfiePrompt);
+    const dynamicContext = `${dateReminder}${mood.state}${fileMemoryContext}${threadNote}`;
+    const once = [...mood.once, activeTasksBlock(activeTasksPrompt)];
 
     // An ACP agent: identity, system info, the persona files the user wrote
     // about themselves and their rules, and the alma CLI. Alma's own agent
@@ -658,7 +732,7 @@ Keep it casual and warm — you're getting to know your new owner, not running a
             ACP_ALMA_CLI_PROMPT +
             (f.poweredByAlma === true ? POWERED_BY_ALMA_PROMPT : '') +
             formatChannelBindingPrompt(f.channelBindingPrompt);
-        return { systemPrompt: acpPrompt, dynamicContext, fileMemoryContext };
+        return { systemPrompt: acpPrompt, dynamicContext, fileMemoryContext, once };
     }
 
     // Default to false since LLMs often generate incorrect Infographic DSL syntax
@@ -848,5 +922,5 @@ Any auto-retrieved "Relevant Memories" you were handed are only a small semantic
     if (f.poweredByAlma === true) systemPrompt += POWERED_BY_ALMA_PROMPT;
     systemPrompt += formatChannelBindingPrompt(f.channelBindingPrompt);
 
-    return { systemPrompt, dynamicContext, fileMemoryContext };
+    return { systemPrompt, dynamicContext, fileMemoryContext, once };
 }

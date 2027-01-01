@@ -54,6 +54,25 @@ final class WebLinksTests: XCTestCase {
         XCTAssertEqual(WebLinks.decorate("看https://github.com/x。"), "看\(mark)<https://github.com/x>。")
     }
 
+    /// Text may break after a picture: a long name went to the next line and
+    /// left its icon alone at the end of the one before.
+    @MainActor
+    func testAnIconStaysOnItsLinksLine() throws {
+        let metrics = ProseMetrics.of(17, .large)
+        for (said, name) in [("文件放在这里了：", "2026年度合作方案【修订版】-20261230.pdf"), ("The file is here: ", "partnership-overview-2026-final.pdf")] {
+            for link in ["\(ReplyPaths.icon("/a/x.pdf"))[\(name)](<file:///a/x.pdf>)", "**\(ReplyPaths.icon("/a/x.pdf"))[\(name)](<file:///a/x.pdf>)**",
+                         WebLinks.decorate("[\(name)](https://alma.now/x)")] {
+                let doc = try XCTUnwrap(ProseDoc.make(MarkdownCache.content(said + link, store: false).renderMarkdown(), size: 17, metrics: metrics))
+                XCTAssertEqual(doc.sites.count, 1, link)
+                for width in stride(from: 120, through: 400, by: 3) {
+                    let lines = ProseLayout(doc, width: CGFloat(width), metrics: metrics, scale: 3).lines.map(\.text.string)
+                    XCTAssertTrue(lines.joined().contains(name), "all of it is there")
+                    for line in lines { XCTAssertFalse(line.hasSuffix("\u{FFFC}") || line.hasSuffix("\u{FFFC}\u{2060}"), "\(width): \(lines)") }
+                }
+            }
+        }
+    }
+
     func testLeavesCodeImagesAndDestinationsAlone() {
         XCTAssertEqual(WebLinks.decorate("run `curl https://github.com/x`"), "run `curl https://github.com/x`")
         XCTAssertEqual(WebLinks.decorate("![shot](https://github.com/x.png)"), "![shot](https://github.com/x.png)")

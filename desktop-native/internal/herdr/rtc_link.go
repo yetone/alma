@@ -59,6 +59,8 @@ type rtcLink struct {
 	// hevc asks a host for HEVC 4:4:4 where this Mac plays it (a remote
 	// screen; a simulator's host has no such encoder).
 	hevc bool
+	// sound plays what that computer plays (nil: it isn't asked for).
+	sound *liveSound
 	// retrying: a retry timer is armed.
 	retrying bool
 	// why is the reason the last attempt gave no video (RTCWhy*), "" while
@@ -111,6 +113,9 @@ func (k *rtcLink) startMsg() map[string]any {
 	}
 	if k.hevc && rtcHEVC444Supported() {
 		m["codecs"] = []string{"hevc444"}
+	}
+	if k.sound != nil {
+		m["audio"] = true
 	}
 	return m
 }
@@ -262,7 +267,7 @@ func (k *rtcLink) answer(sdp string, servers any, motion bool) {
 			k.frame()
 		}
 	}
-	p, err := rtcAnswer(sdp, rtcIceServers(servers), frames, k.sock.send, first, lost, shown, k.hevc && rtcHEVC444Supported(), motion)
+	p, err := rtcAnswer(sdp, rtcIceServers(servers), frames, k.sock.send, first, lost, shown, k.hevc && rtcHEVC444Supported(), motion, k.sound)
 	k.mu.Lock()
 	if err != nil {
 		close(ready)

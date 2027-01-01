@@ -69,7 +69,9 @@ func TestG136HerdrGo(t *testing.T) {
 	os.WriteFile(filepath.Join(data, "herdr", "thread-groups.json"), []byte(`{"w1:t1":{"id":"grp_alpha","name":"Alpha"}}`), 0o644)
 	laterUntil := time.Now().Add(2 * time.Hour).UnixMilli()
 	os.WriteFile(filepath.Join(data, "herdr", "later-tabs.json"), []byte(`{"w1:t1":`+jsonx.MarshalString(float64(laterUntil))+`}`), 0o644)
-	snap, _ := jsonx.Parse([]byte(`{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":null,"cwd":"/w1"}]}`))
+	doneAt := jsonx.MarshalString(float64(time.Now().Add(-time.Hour).UnixMilli()))
+	os.WriteFile(filepath.Join(data, "herdr", "done-tabs.json"), []byte(`{"w1:t1":`+doneAt+`,"w1:t2":`+doneAt+`}`), 0o644)
+	snap, _ := jsonx.Parse([]byte(`{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":null,"cwd":"/w1"},{"pane_id":"w1:p2","tab_id":"w1:t2","workspace_id":"w1","agent":"claude","agent_status":"idle","cwd":"/w1"}]}`))
 	old := &g136Old{snap: snap.(*jsonx.Object)}
 	opts := herdr.RuntimeOptions{
 		DataDir:         filepath.Join(data, "herdr"),
@@ -176,6 +178,12 @@ func TestG136HerdrGo(t *testing.T) {
 		if m.Val("type") == "later" && m.String() != `{"type":"later","tabs":{"w1:t1":`+jsonx.MarshalString(float64(laterUntil))+`}}` {
 			t.Fatal(m)
 		}
+		if m.Val("type") == "done" && m.String() != `{"type":"done","tabs":{"w1:t1":`+doneAt+`,"w1:t2":`+doneAt+`}}` {
+			t.Fatal(m)
+		}
+	}
+	if !strings.Contains(strings.Join(types, " "), "done") {
+		t.Fatal(types)
 	}
 	if !strings.Contains(strings.Join(types, " "), "pins") || !strings.Contains(strings.Join(types, " "), "groups") || !strings.Contains(strings.Join(types, " "), "later") {
 		t.Fatal(types)
@@ -215,6 +223,17 @@ func TestG136HerdrGo(t *testing.T) {
 		m := read(ev)
 		if m.Val("type") == "later" {
 			if m.String() != `{"type":"later","tabs":{"w2:t1":`+jsonx.MarshalString(float64(laterNext))+`}}` {
+				t.Fatal(m)
+			}
+			break
+		}
+	}
+	// A message sent to a chat marked Done brings it back, and only it.
+	rt.Calls.Prompted("w1:p2", "one more thing")
+	for {
+		m := read(ev)
+		if m.Val("type") == "done" {
+			if m.String() != `{"type":"done","tabs":{"w1:t1":`+doneAt+`}}` {
 				t.Fatal(m)
 			}
 			break

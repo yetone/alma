@@ -11,13 +11,15 @@ final class PhoneTabSwitchTests: XCTestCase {
     private func settle(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
 
     /// A phone on both sides, 100 chats and 120 herdr tabs.
-    private func withPhone(personal: Bool = false, _ body: @MainActor (PhoneTabsNav, AgentsModel, UIWindow) throws -> Void) throws {
+    private func withPhone(personal: Bool = false, inbox: Bool = false, _ body: @MainActor (PhoneTabsNav, AgentsModel, UIWindow) throws -> Void) throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
-        let keys = ["home.personal", "threads.layout", PhoneUse.key, "agents.sortChats", "agents.groupByWorkspace"]
+        let keys = ["home.personal", "threads.layout", PhoneUse.key, "agents.sortChats", "agents.groupByWorkspace", "inbox.available"]
         let saved = keys.map { UserDefaults.standard.object(forKey: $0) }
         defer { for (k, v) in zip(keys, saved) { UserDefaults.standard.set(v, forKey: k) } }
         UserDefaults.standard.set(personal, forKey: "home.personal")
         UserDefaults.standard.set("recents", forKey: "threads.layout")
+        // A paired computer keeps an inbox: its tab comes first.
+        UserDefaults.standard.set(inbox, forKey: "inbox.available")
         UserDefaults.standard.set(PhoneUse.both.rawValue, forKey: PhoneUse.key)
         let app = AppModel()
         app.devSeedThreads((0..<100).map { i in
@@ -112,18 +114,23 @@ final class PhoneTabSwitchTests: XCTestCase {
 
     /// PM-473: herdr's page is laid out before its tab is first opened: the
     /// first switch finds the list and its rows, and builds neither.
-    func testHerdrsPageIsReadyForItsFirstVisit() throws {
-        try withPhone { tabs, agents, window in
+    func testHerdrsPageIsReadyForItsFirstVisit() throws { try firstVisit(inbox: false) }
+
+    /// With the inbox's tab before Alma's, herdr's is the third.
+    func testHerdrsPageIsReadyBesideTheInbox() throws { try firstVisit(inbox: true) }
+
+    private func firstVisit(inbox: Bool) throws {
+        try withPhone(inbox: inbox) { tabs, agents, window in
         let bar = try XCTUnwrap(HerdrAhead.tabBar(under: window.rootViewController))
         guard #available(iOS 18.0, *) else { throw XCTSkip("the tabs' own pages are asked for since iOS 18") }
-        let page = try XCTUnwrap(bar.tabs[1].viewController)
+        let page = try XCTUnwrap(bar.tabs[inbox ? 2 : 1].viewController)
         let rows = { @MainActor in Self.all(UICollectionView.self, in: page.view).map(\.visibleCells.count).max() ?? 0 }
         let before = BodyStats.agentsListLive + BodyStats.agentsListIdle
         let foot = bar.tabBar.frame, hidden = bar.tabBar.isHidden, over = bar.view.subviews
         // The page may have come to it by itself meanwhile.
-        if !page.isViewLoaded { XCTAssertTrue(HerdrAhead.make(in: bar)) }
+        if !page.isViewLoaded { XCTAssertTrue(HerdrAhead.make(in: bar, after: inbox)) }
         settle(0.5)
-        XCTAssertFalse(HerdrAhead.make(in: bar), "made twice")
+        XCTAssertFalse(HerdrAhead.make(in: bar, after: inbox), "made twice")
         XCTAssertGreaterThan(rows(), 3, "laid out with no rows")
         XCTAssertEqual(tabs.side, .alma)
         XCTAssertNil(page.view.window, "left in the window")

@@ -62,7 +62,7 @@ Run configuration (applies to every thread in this project):
 - preferredAgents ("residents") — managed agent profiles the main agent should prefer delegating to. A preference, not a restriction.
 - preferredSkills — skills to favour in this project. A preference, not a restriction.
 - defaultModel — provider:model applied when a thread is opened in this project (the person can still switch per thread).
-- defaultReasoningEffort — one of: off, low, medium, high, xhigh, max. Empty means the model's own default.
+- defaultReasoningEffort — one of: off, low, medium, high, xhigh, max, ultra, persistent. Empty means the model's own default.
 - restricted.tools / restricted.mcpServers / restricted.models / restricted.agents / restricted.skills — ALLOW-LISTS: when a list is non-empty, only the listed items may be used in this project; an empty list means unrestricted. Tools that accompany an allowed tool are allowed with it (Bash → BashOutput/KillShell, Task → TaskOutput). This is a capability boundary, NOT a filesystem sandbox — a shell can still leave the folder.
 - completionTemplates — named {name, condition} pairs: what "done" means for recurring kinds of work in this project (e.g. name "PR ready", condition "tests pass and CHANGELOG has an entry").`
 
@@ -569,7 +569,7 @@ func (in *consultPrompt) system() (string, error) {
 		}
 		lines = append(lines, "  "+l)
 	}
-	lines = append(lines, "  reasoning effort: off, low, medium, high, xhigh, max")
+	lines = append(lines, "  reasoning effort: off, low, medium, high, xhigh, max, ultra, persistent")
 	if in.referenced != "" {
 		lines = append(lines, "", in.referenced)
 	}

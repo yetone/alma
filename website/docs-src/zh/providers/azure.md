@@ -7,10 +7,9 @@ Azure OpenAI 通过 Microsoft Azure 提供企业级的 OpenAI 模型访问。
 1. 在 [Azure 门户](https://portal.azure.com) 中设置 Azure OpenAI
 2. 在 Azure OpenAI Studio 中部署模型
 3. 获取你的端点和 API 密钥
-4. 在 Alma 中，前往 **设置** → **服务商** → **添加服务商**
-5. 选择 **Azure** 作为服务商类型
-6. 配置你的设置（见下文）
-7. 点击 **保存**
+4. 在 Alma 中，前往 **设置** → **提供商**，选择 **Azure OpenAI**
+5. 填写设置（见下文），会自动保存并启用
+6. 在 **部署** 中添加你的部署
 
 ## 配置
 
@@ -18,9 +17,9 @@ Azure OpenAI 通过 Microsoft Azure 提供企业级的 OpenAI 模型访问。
 
 | 设置 | 描述 | 示例 |
 |------|------|------|
-| Base URL | 你的 Azure 端点 | `https://your-resource.openai.azure.com` |
+| API Host | 你的 Azure 端点 | `https://your-resource.openai.azure.com` |
 | API Key | Azure OpenAI 密钥 | `abc123...` |
-| API Version | Azure API 版本 | `2024-08-01-preview` |
+| API 版本 | Azure API 版本 | `2024-08-01-preview` |
 
 ### API 版本
 使用较新的 API 版本以获得最佳兼容性。常用版本：

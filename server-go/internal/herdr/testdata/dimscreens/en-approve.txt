@@ -1,0 +1,26 @@
+ │ ██████╗ ██╗███╗   ███╗                                                                                                                                                                            │
+ │ ██╔══██╗██║████╗ ████║  Welcome to DIM 0.1.0-alpha.46!                                                                                                                                            │
+ │ ██║  ██║██║██╔████╔██║  Type / for commands · Ctrl+P for the palette                                                                                                                              │
+ │ ██████╔╝██║██║╚██╔╝██║                                                                                                                                                                            │
+ │ ╚═════╝ ╚═╝╚═╝ ╚═╝ ╚═╝                                                                                                                                                                            │
+ │                                                                                                                                                                                                   │
+ │ Workspace   /Users/me/dev/work                                                                                                                                                      │
+ │ Git branch  Not available                                                                                                                                                                         │
+ ╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ ┃ please approve it
+
+ I need to write outside.
+
+ · Write outside the folder · echo
+
+ ╭─ Permission required [local] ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │                                                                                                                                                                                                   │
+ │ # Write outside the folder                                                                                                                                                                        │
+ │ # Tool `exec` requires approval for starting processes under the workspace-write preset                                                                                                           │
+ │ $ echo out > /Users/me/dev/outside.txt && curl -sS -m 3 http://127.0.0.1:18123/v1/models                                                                                            │
+ │                                                                                                                                                                                                   │
+ │ › Allow once     Reject     Permissions                                                                                                                                                           │
+ │                                                                                                                                                                                                   │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── y allow · n reject · ←→/Tab move · Enter confirm ─╯
+ ⏵⏵ Workspace write

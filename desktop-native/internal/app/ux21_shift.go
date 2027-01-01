@@ -51,7 +51,9 @@ func (a *App) ux21Shifted(c *ui.Context, row ui.Element, ls *ui.ListState, id st
 		s.rows = map[string]ux21RowAt{}
 	}
 	off := float32(0)
-	if ls != nil {
+	if all := &a.rcRoot().rc.all; all.side != nil {
+		off = all.scroll.Y // rc_allhosts.go
+	} else if ls != nil {
 		off = float32(ls.Offset())
 	}
 	now := c.Now()

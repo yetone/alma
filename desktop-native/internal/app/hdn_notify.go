@@ -113,7 +113,7 @@ func (a *App) hdnSystem(n qwNtNotification, spec hdnSpec) bool {
 	// goes silent and Alma rings its chime (qw_nt_chime.go), as the card
 	// does, and only when Settings > General's switch is on.
 	opts.Silent = true
-	chime := a.d1NotificationSoundEnabled()
+	chime, route, qq := a.d1NotificationSoundEnabled(), n.Route, a.qq2006ThemeActive(gwmDark)
 	onClick := func() {
 		a.update(func() {
 			if n.OnClick != nil {
@@ -139,7 +139,11 @@ func (a *App) hdnSystem(n qwNtNotification, spec hdnSpec) bool {
 	go func() {
 		err := hdnShow(opts, onClick, onAction)
 		if err == nil && chime {
-			qwNtChime()
+			if qq {
+				a.onUI(func() { a.qq2006CardChime(route) }) // qq2006_events.go
+			} else {
+				qwNtChime()
+			}
 		}
 		if err != nil && chosen {
 			// macOS said no (notifications not allowed for Alma in System

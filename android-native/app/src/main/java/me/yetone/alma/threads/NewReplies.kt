@@ -24,6 +24,8 @@ class NewReplies(
     private val onEndedInView: (String) -> Unit = {},
     /** Whether a chat's completed reply should be suppressed from Unread (e.g. Lead children). */
     private val shouldSuppress: (String) -> Boolean = { false },
+    /** Keeps nothing: the app of another computer's side chats. */
+    private val off: Boolean = false,
 ) {
     /** Chat id → when its reply ended. */
     var unseen by mutableStateOf<Map<String, Instant>>(emptyMap()); private set
@@ -35,6 +37,7 @@ class NewReplies(
     private val key get() = PairingScoped.key(KEY, pairingId())
 
     fun load() {
+        if (off) return
         val ids = known()
         val stored = decode(PairingScoped.store.get(key) ?: "")
         unseen = stored.filterKeys { (ids.isEmpty() || it in ids) && !shouldSuppress(it) }
@@ -45,6 +48,7 @@ class NewReplies(
 
     /** A reply ended; unless its chat is on screen, it waits under New Replies. */
     fun noteEnded(id: String, visibleId: String?) {
+        if (off) return
         if (visibleId == id) return onEndedInView(id)
         if (shouldSuppress(id)) return
         if (unseen.isEmpty()) load()
@@ -75,6 +79,7 @@ class NewReplies(
     }
 
     fun markSeen(id: String) {
+        if (off) return
         onRead(id)
         if (id !in unseen) return
         unseen = unseen - id

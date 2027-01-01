@@ -67,6 +67,9 @@ func (st *pjCardState) picker(k string) *pjPicker {
 // pjOpenProjectCard opens the card for a workspace (sidebar IdCard).
 func (a *App) pjOpenProjectCard(ws string) {
 	st := &a.pj().card
+	if st.ident.side != "" { // the sidebar's popover isn't the card's
+		st.ident.pres = presence{}
+	}
 	*st = pjCardState{open: true, pres: st.pres, ws: ws, consult: pjConsultState{pres: st.consult.pres}, ident: pjIdentState{pres: st.ident.pres}}
 	a.pjCardLoad(true)
 }
@@ -826,7 +829,7 @@ func (a *App) pjConfigEditor(c *ui.Context, p *theme.Palette) {
 			ui.Column(c.Key("effort")).Grow(1).Basis(0).MinWidth(0).Children(func() {
 				pjFieldLabel(c, p, T("projectCard.defaultEffort", "Default reasoning effort"))
 				eff := []pjListOpt{{value: "", label: T("projectCard.noDefault", "(none)")}}
-				for _, e := range []string{"off", "low", "medium", "high", "xhigh", "max"} {
+				for _, e := range []string{"off", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"} {
 					eff = append(eff, pjListOpt{value: e})
 				}
 				a.pjSelect(c, p, st.picker("effort"), st.cfgEffort, eff, func(v string) { st.cfgEffort = v })

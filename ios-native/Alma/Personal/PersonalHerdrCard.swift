@@ -1,5 +1,5 @@
 // When Alma hands coding work to a herdr chat, the reply ends with it: a
-// card with the chat, its workspace and how it is doing, live. Tapped, the
+// row with the chat, its workspace and how it is doing, live. Tapped, the
 // chat opens. Found in the turn's own tool output (`alma herdr new|send`
 // prints `Herdr chat <started|continued>: <pane> [<agent>] in "<workspace>"`;
 // `alma herdr card` the same with no verb, for a chat it only shows, busy or not).
@@ -75,6 +75,18 @@ struct HerdrChatMade: Equatable, Identifiable {
     }
 }
 
+/// The herdr chats a reply handed work to, on one surface; nothing when none.
+struct HerdrChatRows: View {
+    let chats: [HerdrChatMade]
+
+    var body: some View {
+        if !chats.isEmpty {
+            ReplyRows(chats) { PersonalHerdrCard(made: $0) }
+        }
+    }
+}
+
+/// One chat's row, with no surface of its own (HerdrChatRows).
 struct PersonalHerdrCard: View {
     @AppEnvironment private var app
     let made: HerdrChatMade
@@ -92,7 +104,7 @@ struct PersonalHerdrCard: View {
     }
 }
 
-/// The card itself, from what herdr says of the chat.
+/// The row itself, from what herdr says of the chat.
 struct HerdrCardFace: View {
     let made: HerdrChatMade
     let pane: HerdrPane?
@@ -103,63 +115,54 @@ struct HerdrCardFace: View {
     var open: () -> Void = {}
 
     var body: some View {
-        let kind = AgentKind(rawValue: pane?.agent ?? made.agent)
-        let status = pane?.agentStatus ?? .unknown
         Button {
             guard !gone else { return }
             open()
         } label: {
-            // The title and one line under it, as on the Mac: a turn that
-            // opened several chats lists them, where a tile each for the
-            // workspace and the status took half a screen a card (Discord: ɴᴇᴋᴏ).
-            HStack(spacing: 10) {
-                SwiftUI.Group {
-                    if let kind {
-                        Image(kind.image).renderingMode(.template).resizable().scaledToFit().frame(width: 15, height: 15)
-                    } else {
-                        Image(systemName: "terminal").font(.system(size: 12, weight: .bold))
-                    }
+            ReplyRowLabel(title: headline, place: place, end: gone ? .none : .go, voice: true, closed: gone) {
+                if let kind = AgentKind(rawValue: pane?.agent ?? made.agent) {
+                    Image(kind.image).renderingMode(.template).resizable().scaledToFit()
+                        .foregroundStyle(Theme.Text.primary)
+                } else {
+                    ReplySymbol("terminal")
                 }
-                // The ink disc flips to near-white in dark mode, so the mark
-                // takes the paired on-primary ink, not a fixed white.
-                .foregroundStyle(Theme.Personal.onPrimary)
-                .frame(width: 28, height: 28)
-                .background(Theme.Personal.primary, in: Circle())
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(headline)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Theme.Personal.ink)
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 5) {
-                        if !gone, status != .idle, status != .unknown {
-                            Circle().fill(status.color).frame(width: 6, height: 6)
-                        }
-                        Text(verbatim: detail(status))
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(Theme.Personal.muted)
-                            .lineLimit(1)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if !gone {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.Personal.muted)
-                }
+            } standing: {
+                standing
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .personalGlass(RoundedRectangle(cornerRadius: 16, style: .continuous), .regular, shadow: false)
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .opacity(gone ? 0.6 : 1)
         }
-        .buttonStyle(.pressable)
+        .buttonStyle(ReplyRowStyle(still: gone))
         .disabled(gone)
-        .padding(.trailing, 40)
         .accessibilityElement(children: .combine)
         .accessibilityHint(gone ? "" : "Opens the chat in herdr")
+    }
+
+    /// How the chat stands: what its agent is doing, or when a quiet one
+    /// last did something. Nothing when herdr doesn't say.
+    @ViewBuilder
+    private var standing: some View {
+        let status = pane?.agentStatus ?? .unknown
+        if gone {
+            ReplyWord(String(localized: "Closed"))
+        } else {
+            switch status {
+            case .working:
+                AgentWorkingIndicator(size: 12).accessibilityHidden(true)
+                ReplyWord(status.label)
+            case .blocked:
+                AgentStatusDot(status: status)
+                ReplyWord(status.label)
+            case .done:
+                Image(systemName: "checkmark").font(.caption2.weight(.bold)).foregroundStyle(status.color)
+                    .accessibilityHidden(true)
+                ReplyWord(status.label)
+            case .idle:
+                if let at = pane?.lastActive {
+                    ReplyWord(AgentTimeSection.rowTime(at))
+                }
+            case .unknown:
+                EmptyView()
+            }
+        }
     }
 
     /// What the chat is on: the name its tab was given (`alma herdr new
@@ -176,11 +179,10 @@ struct HerdrCardFace: View {
         return pane == nil && !gone || pane?.agentStatus == .working ? String(localized: "\(who) is on it") : who
     }
 
-    /// "Working · alma · alma-wt-chip": how the chat is doing, its
-    /// workspace, and the folder when the workspace's name doesn't say it.
-    private func detail(_ status: AgentStatus) -> String {
-        let state = gone ? String(localized: "Closed") : status == .unknown ? "Herdr" : String(localized: String.LocalizationValue(status.label))
-        return ([state, made.workspace] + [HerdrChatMade.folder(cwd: pane?.cwd, workspace: made.workspace)].compactMap { $0 })
+    /// "alma · alma-wt-chip": its workspace, and the folder when the
+    /// workspace's name doesn't say it.
+    private var place: String {
+        [made.workspace, HerdrChatMade.folder(cwd: pane?.cwd, workspace: made.workspace) ?? ""]
             .filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }

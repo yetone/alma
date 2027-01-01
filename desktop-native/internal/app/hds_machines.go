@@ -102,6 +102,9 @@ func (a *App) hdsPickMachine(st *herdr.Store, name string) {
 	a.hdsFitNewWsAgent(st)
 }
 
+// hdsMachineAgentsWait is how long a computer has to say which agents it has.
+var hdsMachineAgentsWait = 30 * time.Second
+
 // hdsAskMachineAgents asks which agents are on the ssh computer name.
 func (a *App) hdsAskMachineAgents(st *herdr.Store, name string) {
 	m, key := &a.hds.ssh, hdsMachineKey(st, name)
@@ -112,8 +115,9 @@ func (a *App) hdsAskMachineAgents(st *herdr.Store, name string) {
 		m.asked, m.kinds = map[string]bool{}, map[string][]herdr.AgentKind{}
 	}
 	m.asked[key] = true
+	wait := hdsMachineAgentsWait
 	go func() {
-		ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
+		ctx, cancel := context.WithTimeout(a.ctx, wait)
 		defer cancel()
 		kinds := st.MachineAgents(ctx, name)
 		a.update(func() {
@@ -244,13 +248,17 @@ func (a *App) hdmAddMachine(target, name string) {
 		return
 	}
 	install := m.addInstall == target
+	req := herdr.MachineAdd{Target: target, Name: name, Install: install}
+	if m.addSign == target {
+		req.Password, req.HostKey = m.addPass, m.addKey
+	}
 	m.addBusy, m.addErr, m.addInstall = true, "", ""
 	m.addNote = i18n.T("herdr.add.connecting", "Connecting to {{name}}…", "name", target)
 	if install {
 		m.addNote = i18n.T("herdr.add.installing", "Installing Herdr Core on {{name}}…", "name", target)
 	}
 	go func() {
-		added, err := st.AddMachine(a.ctx, target, name, install)
+		added, err := st.AddMachine(a.ctx, req)
 		a.update(func() {
 			m.addBusy, m.addNote = false, ""
 			if err != nil {
@@ -258,6 +266,7 @@ func (a *App) hdmAddMachine(target, name string) {
 				return
 			}
 			m.adding = false
+			m.dropSign()
 			a.rc.forChat = false
 			a.hdsLoadMachines(st)
 			a.hdsNewWorkspaceOn(added.Name)
@@ -266,11 +275,25 @@ func (a *App) hdmAddMachine(target, name string) {
 }
 
 // hdmAddFailed says why target wasn't added; without a (fitting) Herdr Core
-// there, the dialog offers to put it there.
+// there, the dialog offers to put it there, and it asks for the password of
+// one that wants it.
 func (a *App) hdmAddFailed(target string, err error) {
 	m := &a.hds.hdm
 	var e *herdr.MachineError
-	if errors.As(err, &e) && e.Code == "hc_missing" {
+	errors.As(err, &e)
+	if e != nil && e.Code == "wrong_password" {
+		m.addPass, m.addFocus = "", true
+		m.addErr = hdsMachineErrText(target, err)
+		return
+	}
+	m.dropSign()
+	if e != nil && (e.Code == "needs_login" || e.Code == "host_unknown") {
+		m.addSign, m.addKey, m.addKeyFor = target, e.Fingerprint, e.Host
+		m.addAsk = e.Code == "needs_login"
+		m.addFocus = m.addAsk
+		return
+	}
+	if e != nil && e.Code == "hc_missing" {
 		m.addInstall, m.addUpdate = target, false
 		m.addNote = i18n.T("herdr.add.needsCore", "Herdr Core isn't on {{name}} yet. Alma can install it there.", "name", target)
 		return
@@ -295,7 +318,7 @@ func hdsMachineErrText(name string, err error) string {
 		if _, rest, ok := strings.Cut(why, ": "); ok && strings.HasPrefix(why, "cannot reach ") {
 			why = rest
 		}
-		return i18n.T("herdr.add.unreachable", "Can't reach {{name}}: {{error}}. Check that “ssh {{name}}” logs in without asking for a password.",
+		return i18n.T("herdr.add.unreachable", "Can't reach {{name}}: {{error}}. Check that “ssh {{name}}” works in a terminal.",
 			"name", name, "error", strings.TrimRight(strings.TrimSpace(why), "."))
 	case "already_added":
 		return i18n.T("herdr.add.alreadyAdded", "That computer is already added.")
@@ -305,6 +328,20 @@ func hdsMachineErrText(name string, err error) string {
 		return i18n.T("herdr.add.badName", "Use letters a–z, digits, - _ and . in the name.")
 	case "install_failed":
 		return i18n.T("herdr.add.installFailed", "Couldn't install Herdr Core on {{name}}: {{error}}", "name", name, "error", e.Message)
+	case "wrong_password":
+		return i18n.T("herdr.add.wrongPassword", "{{name}} didn't take that password.", "name", name)
+	case "password_off":
+		return i18n.T("herdr.add.keysOnly", "{{name}} takes SSH keys only. Put this computer's SSH key there, then add it again.", "name", name)
+	case "needs_code":
+		return i18n.T("herdr.add.needsCode", "{{name}} asks for more than a password. Put this computer's SSH key there, then add it again.", "name", name)
+	case "host_changed":
+		return i18n.T("herdr.add.keyChanged", "The key of {{name}} isn't the one this computer knows. If it was set up anew, remove the old key from ~/.ssh/known_hosts, then add it again.", "name", name)
+	case "key_locked":
+		return i18n.T("herdr.add.keyLocked", "This computer's SSH key has a passphrase. Add it to ssh-agent, then try again.")
+	case "key_failed":
+		return i18n.T("herdr.add.keyFailed", "Couldn't put this computer's SSH key on {{name}}: {{error}}", "name", name, "error", e.Message)
+	case "key_refused":
+		return i18n.T("herdr.add.keyRefused", "This computer's SSH key is on {{name}} now, but it still isn't let in. Check the SSH settings there.", "name", name)
 	case "", "herdr_unavailable":
 		return i18n.T("herdr.add.noCore", "SSH needs Herdr Core running on this computer.")
 	}

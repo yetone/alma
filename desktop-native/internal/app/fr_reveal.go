@@ -9,10 +9,9 @@ import (
 // The launch-time reveal, startReveal(true) (contexts/reveal/
 // RevealProvider.tsx FAST_* timing): the main window opens with every part
 // hidden (RevealProvider initialRevealed={false}); loadOnboardingState
-// then either plays the cinematic (hideAllImmediately), shows the
-// Permissions step (hideAllImmediately, slow reveal after) or, for a
-// returning user, runs this fast reveal. Its catch path reveals fast too,
-// so a settings load that fails never leaves the window blank.
+// then either plays the cinematic (hideAllImmediately) or, for a returning
+// user, runs this fast reveal. Its catch path reveals fast too, so a
+// settings load that fails never leaves the window blank.
 
 // frRevealBootGrace is how long the window may wait for the launch gate
 // before it reveals anyway (settings never arriving, a gate that never
@@ -23,7 +22,7 @@ const frRevealBootGrace = 4 * time.Second
 // 50ms/300ms staged fade from the next frame.
 func (a *App) frRevealStartFast() {
 	st := a.cgReveal()
-	*st = cgRevealState{hidden: true, pending: true, fast: true}
+	*st = cgRevealState{hidden: true, pending: true}
 	if a.win != nil {
 		a.win.Invalidate()
 	}
@@ -47,14 +46,5 @@ func (a *App) frRevealBootCheck(c *ui.Context, st *cgRevealState, now time.Time)
 		c.After(left)
 		return
 	}
-	*st = cgRevealState{hidden: true, pending: true, fast: true}
-}
-
-// frRevealAfterPermissions is handlePermissionsComplete's startReveal()
-// (slow), when the Permissions gate hid the window; the step reopened
-// from Settings leaves an already shown window alone.
-func (a *App) frRevealAfterPermissions() {
-	if st := a.cgReveal(); st.hidden && st.start.IsZero() && !st.pending {
-		a.cgRevealStart()
-	}
+	*st = cgRevealState{hidden: true, pending: true}
 }

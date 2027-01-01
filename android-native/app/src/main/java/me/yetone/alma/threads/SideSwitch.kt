@@ -2,7 +2,7 @@ package me.yetone.alma.threads
 
 // A phone's chat list and herdr's list are laid out as the desktop's
 // sidebar (Discord: Alex): the computer's name on top, then one switch for
-// Alma, herdr and the computer's screen (the desktop's SidebarSideToggle),
+// the inbox, Alma, herdr and the computer's screen (the desktop's SidebarSideToggle),
 // the list, and along the foot Settings on the left, a new chat on the
 // right. Port of iOS SideSwitch.swift.
 
@@ -46,24 +46,46 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import me.yetone.alma.design.*
+import me.yetone.alma.inbox.InboxL
+import me.yetone.alma.lead.Words
 import me.yetone.alma.support.Haptics
 import kotlin.math.abs
 
-enum class SidebarSide { Alma, Herdr, Screen }
+enum class SidebarSide { Inbox, Alma, Herdr, Screen }
 
 /** Set over herdr's list on a phone: picks the other side of the switch. */
 val LocalSidePick = compositionLocalOf<((SidebarSide) -> Unit)?> { null }
 
 /** The tabs there are; the side shown always has its own. */
-internal fun switchSides(side: SidebarSide, herdr: Boolean, alma: Boolean, desktop: Boolean): List<SidebarSide> = listOfNotNull(
+internal fun switchSides(side: SidebarSide, herdr: Boolean, alma: Boolean, desktop: Boolean, inbox: Boolean = false): List<SidebarSide> = listOfNotNull(
+    SidebarSide.Inbox.takeIf { inbox || side == SidebarSide.Inbox },
     SidebarSide.Alma.takeIf { alma || side == SidebarSide.Alma },
     SidebarSide.Herdr.takeIf { herdr || side == SidebarSide.Herdr },
     SidebarSide.Screen.takeIf { desktop },
 )
 
-/** Alma | herdr | Remote Desktop. The side shown stays picked. Supports both
- *  tap and 1:1 finger-tracking horizontal drag across segments, with an
- *  optional live Alma↔herdr progress callback (0f = Alma, 1f = herdr). */
+/** Where [side]'s list stands in the row of lists that slide beside each
+ *  other: 0 is the first one after the inbox (Alma's, or herdr's when the
+ *  computer is set to Use herdr only), the inbox is a page to its left.
+ *  Null: it has no list here. */
+internal fun paneSlot(sides: List<SidebarSide>, side: SidebarSide): Float? {
+    val panes = sides.filter { it != SidebarSide.Screen }
+    val at = panes.indexOf(side)
+    if (at < 0) return null
+    return (at - if (panes.first() == SidebarSide.Inbox && panes.size > 1) 1 else 0).toFloat()
+}
+
+/** The place in that row a finger [at] tabs along the switch asks for. */
+internal fun dragSlot(sides: List<SidebarSide>, at: Float): Float? {
+    val panes = sides.filter { it != SidebarSide.Screen }
+    if (panes.size < 2) return null
+    return paneSlot(sides, panes.first())!! + at.coerceIn(0f, panes.lastIndex.toFloat())
+}
+
+/** Inbox | Alma | herdr | Remote Desktop. The side shown stays picked.
+ *  Supports both tap and 1:1 finger-tracking horizontal drag across
+ *  segments; [onDragProgress] hears the place asked for ([dragSlot]) while
+ *  the finger is down, null when it is up. */
 @Composable
 fun SideSwitch(
     side: SidebarSide,
@@ -73,10 +95,13 @@ fun SideSwitch(
     alma: Boolean = true,
     /** The computer has a screen to show (AppModel.hasScreen). */
     desktop: Boolean = true,
+    inbox: Boolean = false,
+    /** What waits there, after the inbox's word. */
+    inboxMark: @Composable () -> Unit = {},
     onDragProgress: ((Float?) -> Unit)? = null,
     pick: (SidebarSide) -> Unit,
 ) {
-    val sides = remember(side, herdr, alma, desktop) { switchSides(side, herdr, alma, desktop) }
+    val sides = remember(side, herdr, alma, desktop, inbox) { switchSides(side, herdr, alma, desktop, inbox) }
     if (sides.size < 2) return // a server with no herdr: nothing to switch to
     val index = sides.indexOf(side).coerceAtLeast(0)
     val density = LocalDensity.current
@@ -104,6 +129,7 @@ fun SideSwitch(
     }
 
     val highlighted = hoveredIndex ?: index
+    val tight = sides.size > 3 // four words on a phone: less air round each
     Box(
         modifier.fillMaxWidth().height(31.dp).clip(CircleShape).background(Theme.Palette.secondary)
             .onSizeChanged {
@@ -148,9 +174,7 @@ fun SideSwitch(
                             hoveredIndex = idx
                             Haptics.selection()
                         }
-                        if (list.firstOrNull() == SidebarSide.Alma && SidebarSide.Herdr in list && seg > 0f) {
-                            currentOnDrag?.invoke((x / seg).coerceIn(0f, 1f))
-                        }
+                        dragSlot(list, x / seg)?.let { currentOnDrag?.invoke(it) }
                     }
                     if (!isDragging) return@awaitEachGesture
                     val list = currentSides
@@ -198,6 +222,7 @@ fun SideSwitch(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         when (s) {
+                            SidebarSide.Inbox -> Sym("tray", 14.dp, Sys.label)
                             SidebarSide.Alma -> androidx.compose.foundation.Image(
                                 me.yetone.alma.app.appIconPainter(me.yetone.alma.app.AppIconManager.displayDrawableRes(dark), 16.dp),
                                 null, Modifier.size(16.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(3.6.dp)),
@@ -207,14 +232,19 @@ fun SideSwitch(
                             )
                             SidebarSide.Screen -> Sym("display", 13.dp, Sys.label)
                         }
-                        Spacer(Modifier.width(5.dp))
-                        T(
-                            when (s) { SidebarSide.Alma -> "Alma"; SidebarSide.Herdr -> "herdr"; SidebarSide.Screen -> "Desktop" },
-                            IosFont.footnote.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium),
-                            if (on) Sys.label else Sys.secondaryLabel,
-                            Modifier.padding(horizontal = 3.dp),
-                            maxLines = 1,
-                        )
+                        Spacer(Modifier.width(if (tight) 4.dp else 5.dp))
+                        val font = IosFont.footnote.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium)
+                        val color = if (on) Sys.label else Sys.secondaryLabel
+                        val air = Modifier.padding(horizontal = if (tight) 1.dp else 3.dp)
+                        when (s) {
+                            SidebarSide.Inbox -> {
+                                Words(InboxL.title, font, color, air.weight(1f, fill = false), maxLines = 1)
+                                inboxMark()
+                            }
+                            SidebarSide.Alma -> T("Alma", font, color, air, maxLines = 1)
+                            SidebarSide.Herdr -> T("herdr", font, color, air, maxLines = 1)
+                            SidebarSide.Screen -> T("Desktop", font, color, air, maxLines = 1)
+                        }
                     }
                 }
             }

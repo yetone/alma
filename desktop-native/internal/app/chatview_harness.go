@@ -2,7 +2,6 @@ package app
 
 import (
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -17,14 +16,10 @@ import (
 // contract criteria and evaluation attempts.
 
 const (
-	cvHarnessText10  = 10
-	cvHarnessLh10    = 1.4
-	cvHarnessExpand  = 300 * time.Millisecond
-	cvHarnessRotate  = 200 * time.Millisecond
-	cvHarnessBarDur  = 1000 * time.Millisecond
-	cvHarnessAttDur  = 700 * time.Millisecond
-	cvHarnessSpacing = 0.5 // tracking-wider at 10px
-	cvHarnessWidest  = 1.0 // tracking-widest at 10px
+	cvHarnessText10 = 10
+	cvHarnessLh10   = 1.4
+	cvHarnessBarDur = 1000 * time.Millisecond
+	cvHarnessAttDur = 700 * time.Millisecond
 )
 
 type cvHarnessMV struct {
@@ -84,7 +79,7 @@ func cvHarnessNum(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64)
 
 func cvHarnessPrepare(m *api.CVCrewMission) cvHarnessMV {
 	label := cvHarnessPhase(m.CurrentPhase)
-	h := cvHarnessMV{title: m.Title, phase: strings.ToUpper(label), phaseRaw: m.CurrentPhase}
+	h := cvHarnessMV{title: m.Title, phase: label, phaseRaw: m.CurrentPhase}
 	passed := 0
 	latest := map[string]*api.CVCrewRun{}
 	for i := range m.Runs {
@@ -104,7 +99,7 @@ func cvHarnessPrepare(m *api.CVCrewMission) cvHarnessMV {
 		if s.Status == "active" && h.active == "" {
 			h.active = label + ": S" + strconv.Itoa(s.SprintNumber)
 		}
-		sv := cvHarnessSprintMV{s: s, num: "S" + strconv.Itoa(s.SprintNumber), badge: strings.ToUpper(s.Status), run: latest[s.ID], expandK: "s" + s.ID}
+		sv := cvHarnessSprintMV{s: s, num: "S" + strconv.Itoa(s.SprintNumber), badge: cvCrewMode(s.Status), run: latest[s.ID], expandK: "s" + s.ID}
 		for j := range m.Contracts {
 			ct := &m.Contracts[j]
 			if ct.SprintID != s.ID {
@@ -172,8 +167,8 @@ func (a *App) cvHarnessView(c *ui.Context, p *theme.Palette, mv *cvCrewMV) {
 		if h.phaseRaw == "failed" {
 			tone = cvCrewRed(p)
 		}
-		ui.Row(c).Shrink(0).Padding(3.25, 8.125).Radius(11.25).Border(1, p.Border.Alpha(0.6)).Children(func() {
-			ui.Text(c, h.phase).FontSize(cvHarnessText10).LineHeight(cvHarnessLh10).FontWeight(600).LetterSpacing(cvHarnessSpacing).TextColor(tone)
+		ui.Row(c).Shrink(0).Padding(1.625, 6.5).Radius(mgBadgeRadius).Border(1, p.Border.Alpha(0.6)).Children(func() {
+			ui.Text(c, h.phase).FontSize(cvCrewText11).LineHeight(cvCrewLh11).FontWeight(500).TextColor(tone)
 		})
 	})
 	if len(h.sprints) > 0 {
@@ -248,29 +243,9 @@ func (a *App) cvHarnessAttempt(sv *cvHarnessSprintMV) int {
 	return v
 }
 
-// cvHarnessCollapse is the grid-rows 0fr <-> 1fr transition: the content's
-// height animates over 300ms ease-out; at rest open it takes its own.
-func (a *App) cvHarnessCollapse(c *ui.Context, key string, open bool, fn func()) {
-	s := &a.crew
-	if s.expandH == nil {
-		s.expandH = map[string]float32{}
-	}
-	outer := ui.Column(c.Key(key)).Clip()
-	v := outer.AnimateWith(cvCrewOpenKey{}, boolf(open), cvHarnessExpand, twEaseOut)
-	if !open && v <= 0 {
-		outer.Height(0)
-		return
-	}
-	if !(open && v >= 1) {
-		outer.Height(v * s.expandH[key])
-	}
-	outer.Children(func() {
-		inner := ui.Column(c).Shrink(0)
-		if hh := inner.Bounds().H; hh > 0 {
-			s.expandH[key] = hh
-		}
-		inner.Children(fn)
-	})
+// cvHarnessCollapse is a sprint's or a step's details (fold.go).
+func cvHarnessCollapse(c *ui.Context, key string, open bool, fn func()) {
+	foldBody(c, key, open, foldOpts{}, func(in ui.Element, _ bool) { in.Children(fn) })
 }
 
 func cvHarnessStatus(p *theme.Palette, status string) (*ui.SVG, ui.Color) {
@@ -334,8 +309,8 @@ func (a *App) cvHarnessSprint(c *ui.Context, p *theme.Palette, mv *cvCrewMV, sv 
 			hb.Children(func() {
 				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 					ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, sv.num).FontSize(cvHarnessText10).LineHeight(cvHarnessLh10).FontWeight(700).LetterSpacing(cvHarnessWidest).
-							TextColor(p.MutedForeground.Alpha(0.5)).Shrink(0)
+						ui.Text(c, sv.num).FontSize(cvHarnessText10).LineHeight(cvHarnessLh10).FontWeight(500).FontFeatures("tnum").
+							TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0)
 						ui.Text(c, sv.s.Title).FontSize(textSm).LineHeight(lhSm).FontWeight(600).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
 						if sv.s.AgentID != "" {
 							ui.Row(c).Shrink(0).Padding(1.625, 4.875).Radius(radiusXs).Background(p.Muted.Alpha(0.5)).Children(func() {
@@ -358,12 +333,12 @@ func (a *App) cvHarnessSprint(c *ui.Context, p *theme.Palette, mv *cvCrewMV, sv 
 				jump.Children(func() {
 					ui.Icon(c, cvciArrowUpRight).Size(11.375, 11.375).TextColor(fg)
 				})
-				ui.Row(c).Shrink(0).Padding(1.625, 6.5).Radius(9.625).Border(1, p.Border.Alpha(0.5)).Children(func() {
-					ui.Text(c, sv.badge).FontSize(cvHarnessText10).LineHeight(cvHarnessLh10).FontWeight(600).LetterSpacing(cvHarnessSpacing).
+				ui.Row(c).Shrink(0).Padding(1.625, 6.5).Radius(mgBadgeRadius).Border(1, p.Border.Alpha(0.5)).Children(func() {
+					ui.Text(c, sv.badge).FontSize(cvCrewText11).LineHeight(cvCrewLh11).FontWeight(500).
 						TextColor(cvHarnessBadge(p, sv.s.Status))
 				})
 				ch := ui.Icon(c, cvciChevronDown).Size(11.375, 11.375).TextColor(p.MutedForeground.Alpha(0.5))
-				ch.Rotate(ch.AnimateWith(cvCrewRotKey{}, -90*(1-boolf(expanded)), cvHarnessRotate, twDefault))
+				foldTurn(c, ch, expanded, -90, 0)
 			})
 			switch {
 			case jump.Valid() && jump.Clicked():
@@ -371,7 +346,7 @@ func (a *App) cvHarnessSprint(c *ui.Context, p *theme.Palette, mv *cvCrewMV, sv 
 			case hb.Clicked():
 				a.crew.sprintOpen[sv.s.ID] = !expanded
 			}
-			a.cvHarnessCollapse(c, sv.expandK, expanded, func() {
+			cvHarnessCollapse(c, sv.expandK, expanded, func() {
 				ui.Column(c).Margin(3.25, 0, 0, 0).Padding(6.5, 6.5, 0, 6.5).Gap(9.75).Children(func() {
 					if len(sv.crit) > 0 {
 						ui.Column(c).Children(func() {
@@ -421,10 +396,9 @@ func (a *App) cvHarnessSprint(c *ui.Context, p *theme.Palette, mv *cvCrewMV, sv 
 }
 
 func cvHarnessSection(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string) {
-	col := p.MutedForeground.Alpha(0.5)
 	ui.Row(c).Gap(4.875).AlignItems(ui.Center).Margin(0, 0, 4.875, 0).Children(func() {
-		ui.Icon(c, icon).Size(9.75, 9.75).TextColor(col)
-		ui.Text(c, strings.ToUpper(label)).FontSize(cvHarnessText10).LineHeight(cvHarnessLh10).FontWeight(700).LetterSpacing(cvHarnessWidest).TextColor(col)
+		ui.Icon(c, icon).Size(11, 11).TextColor(p.MutedForeground)
+		mgLabelText(c, p, label)
 	})
 }
 
@@ -438,7 +412,7 @@ func (a *App) cvHarnessAttemptCard(c *ui.Context, p *theme.Palette, sv *cvHarnes
 		b.Transition(colorFade(hoverDuration))
 		b.Children(func() {
 			ch := ui.Icon(c, cvciChevronRight).Size(9.75, 9.75).TextColor(p.MutedForeground).Shrink(0)
-			ch.Rotate(ch.AnimateWith(cvCrewRotKey{}, 90*boolf(expanded), cvHarnessRotate, twDefault))
+			foldTurn(c, ch, expanded, 0, 90)
 			ui.Text(c, ev.label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Foreground)
 			bar := ui.Box(c).Grow(1).Height(4.875).Margin(0, 3.25).Radius(2.4375).Background(p.Muted.Alpha(0.5)).Clip()
 			bar.Children(func() {
@@ -468,7 +442,7 @@ func (a *App) cvHarnessAttemptCard(c *ui.Context, p *theme.Palette, sv *cvHarnes
 				a.crew.attemptOpen[sv.s.ID] = ev.e.AttemptNumber
 			}
 		}
-		a.cvHarnessCollapse(c, ev.key, expanded, func() {
+		cvHarnessCollapse(c, ev.key, expanded, func() {
 			ui.Column(c).Padding(3.25, 0, 3.25, 22).Gap(1.625).Children(func() {
 				for k := range ev.grades {
 					g := &ev.grades[k]

@@ -109,7 +109,9 @@ func (t *artTermTheme) cellColors(cl *vtCell) (fg, bg ui.Color, hasBg bool) {
 	if cl.At&vtInverse != 0 {
 		fg, bg, hasBg = bg, fg, true
 	}
-	fg = t.readable(fg, bg)
+	if !artTermIsShape(cl.R) { // artifacts_term_shapes.go
+		fg = t.readable(fg, bg)
+	}
 	if cl.At&vtDim != 0 {
 		fg = fg.Alpha(0.5)
 	}
@@ -131,6 +133,7 @@ type artTermRow struct {
 	seen uint32
 	runs []artTermRun
 	imgs []artTermImgRun
+	seps []artTermSep // artifacts_term_shapes.go
 }
 
 // artTermImgRun is cells of a row showing one image's parts side by
@@ -162,12 +165,16 @@ func (a *App) artTermMetrics(st *artTermState) *artTermMetrics {
 	fam, _ := a.artTermSetting("fontFamily").(string)
 	if strings.TrimSpace(fam) == "" {
 		fam = artTermFontDef
+		if qq2006On() {
+			theme.RegisterPixelFonts()
+			fam = theme.FontPixelMono + ", " + artTermFontDef // the pixel face, unless the user chose another
+		}
 	}
 	size := float32(13)
 	if v, ok := a.artTermSetting("fontSize").(float64); ok && v > 0 {
 		size = float32(v)
 	}
-	key := fam + "|" + strconv.FormatFloat(float64(size), 'f', 2, 32)
+	key := fam + "|" + strconv.FormatFloat(float64(size), 'f', 2, 32) + "|" + hdtFontGen()
 	m := &st.metrics
 	if m.key == key {
 		return m
@@ -245,6 +252,7 @@ func (a *App) artTermGrid(c *ui.Context, p *theme.Palette, s *artState, ss *artT
 		a.artTermPaste(ss, c.ReadClipboard())
 	}
 	focused := g.Focused()
+	st.gridFocused = focused // menusCloseInWindow's
 	vt := ss.vt
 	if seq := ss.focusReport(focused); seq != "" {
 		a.artTermSendRaw(ss, seq)
@@ -260,6 +268,11 @@ func (a *App) artTermGrid(c *ui.Context, p *theme.Palette, s *artState, ss *artT
 	if g.Shortcut(ui.Ctrl, ui.KeyL) {
 		a.artTermInput(st, ss, m, ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyL, Mods: ui.Ctrl, Time: c.Now()})
 	}
+	// F5 likewise, which runs a cut-off turn again (retry_key.go).
+	if k, ok := a.retryTurnFnKey(); ok && g.Shortcut(0, k) {
+		a.artTermInput(st, ss, m, ui.InputEvent{Kind: ui.InputKeyDown, Key: k, Time: c.Now()})
+	}
+	a.artTermTabKeys(g, s) // artifacts_term_keys.go
 	g.ContextMenu(func(m *ui.Menu) {
 		if m.Item(i18n.T("herdr.screen.copy", "Copy")).Disabled(ss.sel.empty()).Chosen() {
 			if txt := ss.selText(); txt != "" {
@@ -370,6 +383,11 @@ func (ss *artTermSession) draw(p *ui.Painter, r ui.Rect, m *artTermMetrics, th *
 				if ru.over {
 					p.Fill(ui.Rect{X: x0, Y: top, W: w, H: 1}, ru.fg, 0)
 				}
+			}
+		}
+		for y, rw := range cache {
+			for _, sp := range rw.seps {
+				sp.draw(p, ui.Rect{X: r.X + float32(sp.col)*cw, Y: r.Y + float32(y)*ch, W: cw, H: ch})
 			}
 		}
 		w1TermDrawLink(p, r, m, th, ss) // w1_term_links.go
@@ -542,6 +560,7 @@ func (ss *artTermSession) row(l *vtLine, m *artTermMetrics, th *artTermTheme) *a
 	rw.ver, rw.seen = l.Ver, ss.frame
 	rw.runs = rw.runs[:0]
 	rw.imgs = rw.imgs[:0]
+	rw.seps = rw.seps[:0]
 	var place vtPlace
 	var before *vtPlace
 	for x := range l.Cells {
@@ -616,6 +635,12 @@ func (ss *artTermSession) row(l *vtLine, m *artTermMetrics, th *artTermTheme) *a
 		cur.n++
 		r := cl.R
 		if r == 0 || r == vtPlaceholder {
+			r = ' '
+		}
+		if artTermDrawsSep(r) {
+			if !inv {
+				rw.seps = append(rw.seps, artTermSep{col: x, r: r, fg: fg})
+			}
 			r = ' '
 		}
 		text = append(text, r)
@@ -837,6 +862,7 @@ func (a *App) artTermPointer(st *artTermState, ss *artTermSession, m *artTermMet
 		switch {
 		case ev.Clicks >= 3:
 			ss.sel = artTermSel{on: true, a: [2]int{ln, 0}, b: [2]int{ln, vt.cols}}
+			st.copyReq = a.copiesOnSelect()
 		case ev.Clicks == 2:
 			l := vt.AbsLine(ln)
 			if l == nil {
@@ -844,6 +870,7 @@ func (a *App) artTermPointer(st *artTermState, ss *artTermSession, m *artTermMet
 			}
 			c0, c1 := artTermWord(l, cellX)
 			ss.sel = artTermSel{on: true, a: [2]int{ln, c0}, b: [2]int{ln, c1}}
+			st.copyReq = a.copiesOnSelect()
 		default:
 			ss.sel = artTermSel{on: true, dragging: true, a: [2]int{ln, col}, b: [2]int{ln, col}}
 		}
@@ -865,6 +892,8 @@ func (a *App) artTermPointer(st *artTermState, ss *artTermSession, m *artTermMet
 			if ss.sel.a == ss.sel.b {
 				ss.sel = artTermSel{}
 				a.artA3TermLinkClick(vt, vt.ViewTop()+cellY, cellX) // artifacts_a3.go: WebLinksAddon
+			} else if a.copiesOnSelect() {
+				st.copyReq = true
 			}
 			return true
 		}

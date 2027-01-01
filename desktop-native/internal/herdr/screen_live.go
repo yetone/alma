@@ -285,6 +285,8 @@ type ScreenLiveState struct {
 	// whole screen shows again.
 	Window       *ScreenWindow
 	WindowClosed bool
+	// ClipFiles: that computer takes files on its clipboard.
+	ClipFiles bool
 	// LocalPointer: the picture leaves that computer's cursor out, so this
 	// computer's own pointer over it is the one. Until it says (an older
 	// one, or a capture that can't leave it out) its cursor in the picture
@@ -304,6 +306,12 @@ type ScreenLiveState struct {
 	// are of.
 	Modes        []ScreenMode
 	ModesDisplay int
+	// Privacy is that computer's privacy screen, its own monitors black
+	// while this one looks: off, on, dismissed (lifted there by holding
+	// Esc) or unsupported. "" where it doesn't know of one.
+	Privacy string
+	// Sound: that computer sends what it plays; Muted: it isn't played here.
+	Sound, Muted bool
 }
 
 // ScreenMode is one resolution a display can take: its size in points
@@ -406,12 +414,18 @@ type ScreenLive struct {
 	onChange func()
 	// OnClipboard is told what was copied there, so it can be pasted here.
 	onClipboard func(string)
+	onFiles     func(ClipOffer)
 	sock        *liveSocket
 	rtc         *rtcLink
 	// moused: this connection was told the pointer is drawn here.
 	moused bool
 	// modesKey: the display and size the resolutions were last asked for.
 	modesKey string
+	// wantPrivacy is the choice kept here; privacyTold: this connection was
+	// told it. Told once a connection and when it flips, never on every
+	// status: that would put the curtain straight back up after someone at
+	// that computer lifted it.
+	wantPrivacy, privacyTold bool
 	// pingSeq/pingAt: the input_ping waiting for its input_ack; rttMs the
 	// socket's last round trip (0: not measured yet).
 	pingSeq uint64
@@ -432,14 +446,18 @@ func NewScreenLive(b *Backend, onChange func(), onClipboard func(string)) *Scree
 // the whole screen). A computer that can't show one window alone shows the
 // screen.
 func NewScreenLiveWindow(b *Backend, window int, onChange func(), onClipboard func(string)) *ScreenLive {
-	return NewScreenLiveOn(b, window, 0, nil, onChange, onClipboard)
+	return NewScreenLiveOn(b, window, 0, nil, onChange, onClipboard, nil)
 }
 
 // NewScreenLiveOn shows one window (0: the whole screen) of display (0:
 // the main one), its video held to quality (nil: the host's default).
-func NewScreenLiveOn(b *Backend, window, display int, quality *ScreenQuality, onChange func(), onClipboard func(string)) *ScreenLive {
-	l := &ScreenLive{st: ScreenLiveState{Phase: ScreenConnecting}, onChange: onChange, onClipboard: onClipboard}
+// onFiles hears the files copied there (nil: their names come as text).
+func NewScreenLiveOn(b *Backend, window, display int, quality *ScreenQuality, onChange func(), onClipboard func(string), onFiles func(ClipOffer)) *ScreenLive {
+	l := &ScreenLive{st: ScreenLiveState{Phase: ScreenConnecting}, onChange: onChange, onClipboard: onClipboard, onFiles: onFiles}
 	q := []string{"ack=1", "bin=1"}
+	if onFiles != nil {
+		q = append(q, "files=1")
+	}
 	if window > 0 {
 		q = append(q, "window="+strconv.Itoa(window))
 	}
@@ -451,6 +469,11 @@ func NewScreenLiveOn(b *Backend, window, display int, quality *ScreenQuality, on
 	l.sock.receiveBi = l.receiveBinary
 	l.rtc = newRTCLink(l.sock, false, func() bool { return l.State().Phase == ScreenLivePhase }, l.videoChanged, l.frameShown)
 	l.rtc.hevc = true
+	// Not of this computer: what is played here is recorded there again, an
+	// echo of itself.
+	if b.HostID != LocalHostID {
+		l.rtc.sound = newLiveSound(func() { l.set(func(st *ScreenLiveState) { st.Sound = true }) })
+	}
 	if quality != nil {
 		l.rtc.quality = quality.msg()
 	}
@@ -464,6 +487,16 @@ func (l *ScreenLive) SetQuality(q ScreenQuality) { l.rtc.setQuality(q.msg()) }
 // SetBackground tells the host nobody looks at the screen (true) or
 // someone does again: unseen, the video drops to a few frames a second.
 func (l *ScreenLive) SetBackground(b bool) { l.rtc.setBackground(b) }
+
+// SetMuted stops playing that computer's sound here (it still plays
+// there), or plays it again.
+func (l *ScreenLive) SetMuted(muted bool) {
+	if l.rtc.sound == nil {
+		return
+	}
+	l.rtc.sound.setMuted(muted)
+	l.set(func(st *ScreenLiveState) { st.Muted = muted })
+}
 
 func parseDisplays(v any) []ScreenDisplay {
 	arr, _ := v.([]any)
@@ -501,6 +534,7 @@ func (l *ScreenLive) dropped() bool {
 	l.mu.Lock()
 	l.moused = false
 	l.modesKey = ""
+	l.privacyTold = false
 	l.pingSeq = 0
 	l.lastHostFrames = 0
 	l.videoStallSince = time.Time{}
@@ -551,11 +585,14 @@ func (l *ScreenLive) receive(msg map[string]any) {
 			if id := num(msg["displayId"]); id != 0 {
 				st.DisplayID = int(id)
 			}
+			st.ClipFiles = msg["clipboardFiles"] == true
 			if msg["displayModes"] != true {
 				st.Modes, st.ModesDisplay = nil, 0
 			}
+			st.Privacy, _ = msg["privacyScreen"].(string)
 		})
 		l.askModes(msg)
+		l.askPrivacy()
 		if bound {
 			// The mouse here is the pointer (the phone's mouse mode): that
 			// computer leaves its own cursor out of the picture where it
@@ -607,6 +644,10 @@ func (l *ScreenLive) receive(msg map[string]any) {
 	case "clipboard":
 		if s, ok := msg["text"].(string); ok && l.onClipboard != nil {
 			l.onClipboard(s)
+		}
+	case "clipboard_files":
+		if l.onFiles != nil {
+			l.onFiles(clipOfferOf(msg))
 		}
 	default:
 		l.rtc.receive(msg)
@@ -674,6 +715,43 @@ func (l *ScreenLive) askModes(status map[string]any) {
 func (l *ScreenLive) SetDisplayMode(m ScreenMode) {
 	if l.sock != nil {
 		l.sock.send(map[string]any{"type": "display_mode", "width": m.Width, "height": m.Height, "hidpi": m.HiDPI})
+	}
+}
+
+// WantPrivacy is the choice to start with, asked for on each connection's
+// first status.
+func (l *ScreenLive) WantPrivacy(on bool) {
+	l.mu.Lock()
+	l.wantPrivacy = on
+	l.mu.Unlock()
+	l.askPrivacy()
+}
+
+func (l *ScreenLive) askPrivacy() {
+	l.mu.Lock()
+	ask := l.wantPrivacy && !l.privacyTold && (l.st.Privacy == "off" || l.st.Privacy == "on")
+	if l.wantPrivacy && l.st.Privacy != "" {
+		l.privacyTold = true
+	}
+	l.mu.Unlock()
+	if ask && l.sock != nil {
+		l.sock.send(map[string]any{"type": "privacy_screen", "on": true})
+	}
+}
+
+// SetPrivacy blacks out that computer's own monitors, or brings them back.
+// On while it was lifted there puts it back up.
+func (l *ScreenLive) SetPrivacy(on bool) {
+	l.mu.Lock()
+	l.wantPrivacy, l.privacyTold = on, true
+	l.mu.Unlock()
+	l.set(func(st *ScreenLiveState) {
+		if st.Privacy != "" {
+			st.Privacy = map[bool]string{true: "on", false: "off"}[on]
+		}
+	})
+	if l.sock != nil {
+		l.sock.send(map[string]any{"type": "privacy_screen", "on": on})
 	}
 }
 

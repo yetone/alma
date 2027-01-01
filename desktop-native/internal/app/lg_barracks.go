@@ -400,71 +400,68 @@ func (a *App) lgOrdersEdit(c *ui.Context, p *theme.Palette, s *api.LegionSquad) 
 			sw(i18n.T("legion.order.worktrees", "A worktree each"), o.Worktrees, "worktrees")
 			sw(i18n.T("legion.order.noPushMain", "Never pushes main"), o.NoPushMain, "noPushMain")
 			lgAdvancedRow(c, p, &x.advanced)
-			if !x.advanced {
-				return
-			}
-			sRow(c, p, i18n.T("legion.order.base", "Base"), "", func() {
-				opts := []selOpt{{"auto", i18n.T("legion.order.baseAuto", "By load, automatically")}}
-				if b := a.lgBasesWant(); b != nil {
-					for _, x := range b.Bases {
-						id := x.ID
-						if x.Local || id == "" {
-							// This computer: its own value, apart from auto (yetone/alma-releases#951).
-							id = "here"
+			sFoldBody(c, "lg-adv-body", x.advanced, foldOpts{}, func() {
+				sRow(c, p, i18n.T("legion.order.base", "Base"), "", func() {
+					opts := []selOpt{{"auto", i18n.T("legion.order.baseAuto", "By load, automatically")}}
+					if b := a.lgBasesWant(); b != nil {
+						for _, x := range b.Bases {
+							id := x.ID
+							if x.Local || id == "" {
+								// This computer: its own value, apart from auto (yetone/alma-releases#951).
+								id = "here"
+							}
+							opts = append(opts, selOpt{id, x.Label})
 						}
-						opts = append(opts, selOpt{id, x.Label})
 					}
-				}
-				cur := o.Base
-				if cur == "" {
-					cur = "auto"
-				}
-				if v, ok := netSNativeSelect(c, p, "a-base-sel", cur, opts); ok && !locked {
-					set("base", v)
-				}
+					cur := o.Base
+					if cur == "" {
+						cur = "auto"
+					}
+					if v, ok := netSNativeSelect(c, p, "a-base-sel", cur, opts); ok && !locked {
+						set("base", v)
+					}
+				})
+				sRow(c, p, i18n.T("legion.order.maxRework", "Reviewer sends back at most"), "", func() {
+					opts := []selOpt{}
+					for _, n := range []int{0, 1, 2, 3, 5, 9} {
+						opts = append(opts, selOpt{strconv.Itoa(n), i18n.T("legion.order.times", "{{n}}×", "n", strconv.Itoa(n))})
+					}
+					if v, ok := netSNativeSelect(c, p, "a-rework-sel", strconv.Itoa(o.MaxRework), opts); ok && !locked {
+						n, _ := strconv.Atoi(v)
+						set("maxRework", n)
+					}
+				})
+				sRow(c, p, i18n.T("legion.order.overBudget", "Over budget"), "", func() {
+					if v, ok := netSNativeSelect(c, p, "a-over-sel", lgOr(o.OverBudget, "pause"), []selOpt{
+						{"pause", i18n.T("legion.order.over.pause", "Pause the squad and ask")},
+						{"ask", i18n.T("legion.order.over.ask", "Ask, keep going")},
+						{"continue", i18n.T("legion.order.over.continue", "Keep going")},
+					}); ok && !locked {
+						set("overBudget", v)
+					}
+				})
+				sRow(c, p, i18n.T("legion.order.reportsLabel", "Reports"), "", func() {
+					if v, ok := netSNativeSelect(c, p, "a-rep-sel", lgOr(o.Reports, "rounds"), []selOpt{
+						{"rounds", i18n.T("legion.order.reports.rounds", "Rounds and questions only")},
+						{"all", i18n.T("legion.order.reports.all", "Everything")},
+					}); ok && !locked {
+						set("reports", v)
+					}
+				})
+				sRow(c, p, i18n.T("legion.order.onFailLabel", "When one line fails"), "", func() {
+					if v, ok := netSNativeSelect(c, p, "a-fail-sel", lgOr(o.OnFail, "continue"), []selOpt{
+						{"continue", i18n.T("legion.order.onFail.continue", "The rest go on; decide at debrief")},
+						{"halt", i18n.T("legion.order.onFail.halt", "Halt the squad")},
+					}); ok && !locked {
+						set("onFail", v)
+					}
+				})
+				brief := o.ConfirmBrief == nil || *o.ConfirmBrief
+				sw(i18n.T("legion.order.confirmBrief", "Confirm the briefing first"), brief, "confirmBrief")
 			})
-			sRow(c, p, i18n.T("legion.order.maxRework", "Reviewer sends back at most"), "", func() {
-				opts := []selOpt{}
-				for _, n := range []int{0, 1, 2, 3, 5, 9} {
-					opts = append(opts, selOpt{strconv.Itoa(n), i18n.T("legion.order.times", "{{n}}×", "n", strconv.Itoa(n))})
-				}
-				if v, ok := netSNativeSelect(c, p, "a-rework-sel", strconv.Itoa(o.MaxRework), opts); ok && !locked {
-					n, _ := strconv.Atoi(v)
-					set("maxRework", n)
-				}
-			})
-			sRow(c, p, i18n.T("legion.order.overBudget", "Over budget"), "", func() {
-				if v, ok := netSNativeSelect(c, p, "a-over-sel", lgOr(o.OverBudget, "pause"), []selOpt{
-					{"pause", i18n.T("legion.order.over.pause", "Pause the squad and ask")},
-					{"ask", i18n.T("legion.order.over.ask", "Ask, keep going")},
-					{"continue", i18n.T("legion.order.over.continue", "Keep going")},
-				}); ok && !locked {
-					set("overBudget", v)
-				}
-			})
-			sRow(c, p, i18n.T("legion.order.reportsLabel", "Reports"), "", func() {
-				if v, ok := netSNativeSelect(c, p, "a-rep-sel", lgOr(o.Reports, "rounds"), []selOpt{
-					{"rounds", i18n.T("legion.order.reports.rounds", "Rounds and questions only")},
-					{"all", i18n.T("legion.order.reports.all", "Everything")},
-				}); ok && !locked {
-					set("reports", v)
-				}
-			})
-			sRow(c, p, i18n.T("legion.order.onFailLabel", "When one line fails"), "", func() {
-				if v, ok := netSNativeSelect(c, p, "a-fail-sel", lgOr(o.OnFail, "continue"), []selOpt{
-					{"continue", i18n.T("legion.order.onFail.continue", "The rest go on; decide at debrief")},
-					{"halt", i18n.T("legion.order.onFail.halt", "Halt the squad")},
-				}); ok && !locked {
-					set("onFail", v)
-				}
-			})
-			brief := o.ConfirmBrief == nil || *o.ConfirmBrief
-			sw(i18n.T("legion.order.confirmBrief", "Confirm the briefing first"), brief, "confirmBrief")
 		})
 	})
 }
-
-type lgAdvChevKey struct{}
 
 // lgAdvancedRow is Advanced as a row of the card being drawn: muted, its
 // chevron turning down as it opens; the rows after it show once open.
@@ -477,14 +474,9 @@ func lgAdvancedRow(c *ui.Context, p *theme.Palette, open *bool) {
 		fg = p.Foreground
 	}
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
-	rot := float32(-90)
-	if *open {
-		rot = 0
-	}
 	b.Children(func() {
 		ui.Text(c, label).Grow(1).FontSize(textSm).LineHeight(lhSm).TextColor(fg)
-		ic := ui.Icon(c, bdIChevron).Size(12, 12).Shrink(0).TextColor(fg)
-		ic.Rotate(ic.AnimateWith(lgAdvChevKey{}, rot, 150*time.Millisecond, bdEaseOut))
+		foldTurn(c, ui.Icon(c, bdIChevron).Size(12, 12).Shrink(0).TextColor(fg), *open, -90, 0)
 	})
 	if b.Clicked() {
 		*open = !*open
@@ -507,9 +499,9 @@ func lgBlurred(key string, focused bool) bool {
 
 var lgFocusWas = map[string]bool{}
 
-// lgObjectivesEdit is what wins an operation: commands run for real at
-// debrief, a row each, a field to add one, and the reviewer's sign-off,
-// all one card. With none, you sign it off yourself.
+// lgObjectivesEdit is what wins an operation: natural-language acceptance
+// goals (automatically verified by AI) or legacy commands, a row each, a
+// field to add one, and the reviewer's sign-off, all one card.
 func (a *App) lgObjectivesEdit(c *ui.Context, p *theme.Palette, s *api.LegionSquad) {
 	st := a.lg()
 	x := a.lgx()
@@ -517,7 +509,17 @@ func (a *App) lgObjectivesEdit(c *ui.Context, p *theme.Palette, s *api.LegionSqu
 	objs := func(list []api.LegionObjective) []map[string]any {
 		out := make([]map[string]any, len(list))
 		for i, o := range list {
-			out[i] = map[string]any{"cmd": o.Cmd, "dir": o.Dir}
+			m := map[string]any{}
+			if o.Goal != "" {
+				m["goal"] = o.Goal
+			}
+			if o.Cmd != "" {
+				m["cmd"] = o.Cmd
+			}
+			if o.Dir != "" {
+				m["dir"] = o.Dir
+			}
+			out[i] = m
 		}
 		return out
 	}
@@ -527,9 +529,16 @@ func (a *App) lgObjectivesEdit(c *ui.Context, p *theme.Palette, s *api.LegionSqu
 				sgRowRule(c, p)
 				ui.Row(c.Key("obj-"+strconv.Itoa(i))).FillWidth().MinHeight(40).Padding(6, sgCardPadX).Gap(10).AlignItems(ui.Center).Children(func() {
 					ui.Icon(c, lgITarget).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
-					ui.Text(c, o.Cmd).Font(theme.FontMono).FontSize(12.5).LineHeight(1.5).TextColor(p.Foreground).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+					if o.Goal != "" {
+						ui.Text(c, o.Goal).FontSize(13).LineHeight(1.45).TextColor(p.Foreground).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+						if o.Cmd != "" {
+							ui.Text(c, o.Cmd).Font(theme.FontMono).FontSize(11).LineHeight(1.4).TextColor(p.MutedForeground).Shrink(1).SingleLine().Ellipsis("…").MaxWidth(180)
+						}
+					} else {
+						ui.Text(c, o.Cmd).Font(theme.FontMono).FontSize(12.5).LineHeight(1.5).TextColor(p.Foreground).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+					}
 					if o.Dir != "" {
-						ui.Text(c, o.Dir+"/").Font(theme.FontMono).FontSize(12.5).LineHeight(1.5).TextColor(p.MutedForeground).Shrink(0)
+						ui.Text(c, o.Dir+"/").Font(theme.FontMono).FontSize(12).LineHeight(1.5).TextColor(p.MutedForeground).Shrink(0)
 					}
 					ui.Spacer(c).Grow(1)
 					if !locked {
@@ -545,14 +554,10 @@ func (a *App) lgObjectivesEdit(c *ui.Context, p *theme.Palette, s *api.LegionSqu
 				sgRowRule(c, p)
 				ui.Row(c.Key("obj-add")).FillWidth().Padding(10, sgCardPadX).Gap(10).AlignItems(ui.Center).Children(func() {
 					ui.Icon(c, bdIPlus).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
-					in := g3Input(c.Key("obj-in"), p, &x.objNew, i18n.T("legion.obj.add", "Add a command, e.g. go test ./...")).Grow(1).MinWidth(0)
+					in := g3Input(c.Key("obj-in"), p, &x.objNew, i18n.T("legion.obj.add", "Describe what counts as done, e.g. all unit tests pass and build succeeds")).Grow(1).MinWidth(0)
 					if in.Submitted() && strings.TrimSpace(x.objNew) != "" && st.busy == "" {
-						cmd, dir := strings.TrimSpace(x.objNew), ""
-						// "dir: cmd" runs cmd in dir.
-						if i := strings.Index(cmd, ": "); i > 0 && !strings.Contains(cmd[:i], " ") {
-							dir, cmd = cmd[:i], strings.TrimSpace(cmd[i+2:])
-						}
-						list := append(slices.Clone(s.Objectives), api.LegionObjective{Cmd: cmd, Dir: dir})
+						text := strings.TrimSpace(x.objNew)
+						list := append(slices.Clone(s.Objectives), api.LegionObjective{Goal: text})
 						x.objNew = ""
 						a.lgSquadSet(s, "objectives", map[string]any{"objectives": objs(list)})
 					}
@@ -680,7 +685,7 @@ func (a *App) lgUnitDialog(c *ui.Context, p *theme.Palette) {
 	bdDialog(c, p, "lg-unit-dlg", &x.unitPres, u != nil, close, 540, func() {
 		g4DlgHeader(c, p, title, desc)
 		ui.Scroll(c.Key("lg-unit-scroll")).MaxHeight(560).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Gap(16).Padding(6.5, 19.5, 4, 19.5).Children(func() {
+			ui.Column(c).FillWidth().Gap(16).Padding(sgStep6, sgStep16, 4, sgStep16).Children(func() {
 				if u == nil {
 					return
 				}
@@ -725,7 +730,7 @@ func (a *App) lgUnitDialog(c *ui.Context, p *theme.Palette) {
 					lgSection(c, p, "abil", i18n.T("legion.abilities", "Abilities"), func() {
 						for i, ab := range u.Abilities {
 							ui.Row(c.Key("ab-" + strconv.Itoa(i))).FillWidth().Gap(10).AlignItems(ui.Start).Children(func() {
-								ui.Text(c, ab.Text).Grow(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(3)
+								ui.Text(c, lgPerkText(ab.ID, ab.Text)).Grow(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(3)
 								ui.Text(c, lgRank(ab.Rank, "")).Shrink(0).FontSize(textXs).LineHeight(lhSm).TextColor(p.MutedForeground)
 							})
 						}
@@ -1078,7 +1083,7 @@ func (a *App) lgRecruitDialog(c *ui.Context, p *theme.Palette) {
 	close := func() { f.open = false }
 	bdDialog(c, p, "lg-recruit-dlg", &f.pres, f.open, close, 460, func() {
 		g4DlgHeader(c, p, i18n.T("legion.recruit", "Recruit"), "")
-		ui.Column(c).Gap(12).Padding(6.5, 19.5).Children(func() {
+		ui.Column(c).Gap(12).Padding(sgStep6, sgStep16).Children(func() {
 			if v, ok := sSegmented(c, p, "rc-role", f.role, []selOpt{{"eng", lgRole("eng")}, {"rev", lgRole("rev")}, {"sco", lgRole("sco")}, {"cmd", lgRole("cmd")}}); ok {
 				f.role = v
 			}

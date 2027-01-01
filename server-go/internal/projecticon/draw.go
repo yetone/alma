@@ -8,6 +8,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/srwiley/oksvg"
@@ -153,7 +154,7 @@ type drawn struct {
 
 // draw is draw: a candidate decoded and drawn into a square, its score
 // moved by what it looks like.
-func draw(files Files, root string, c Candidate) (*drawn, bool) {
+func draw(files Files, root, project string, c Candidate) (*drawn, bool) {
 	b := files.Read(root, c.Rel)
 	if b == nil {
 		return nil, false
@@ -211,6 +212,11 @@ func draw(files Files, root string, c Candidate) (*drawn, bool) {
 	if float64(opaque) < IconPx*IconPx/50.0 {
 		return nil, false
 	}
+	// A photo that happens to be called what the folder is: longer one way,
+	// and nothing of its frame left clear.
+	if !isSvg && aspect > 1.2 && float64(opaque) > dw*dh*0.97 && slices.Contains(nameForms(project), stem(c.Rel[strings.LastIndexByte(c.Rel, '/')+1:])) {
+		return nil, false
+	}
 	// A black (or white) mark on nothing disappears on a card of the same
 	// shade in one of the themes; a full app icon reads on both.
 	if coverage := float64(opaque) / (IconPx * IconPx); coverage < 0.55 {
@@ -265,7 +271,7 @@ func Find(root string, files Files) *Icon {
 		if best != nil && c.Score+2 < best.score {
 			break
 		}
-		if d, ok := draw(files, root, c); ok && (best == nil || d.score > best.score) {
+		if d, ok := draw(files, root, base, c); ok && (best == nil || d.score > best.score) {
 			best, bestRel = d, c.Rel
 		}
 	}

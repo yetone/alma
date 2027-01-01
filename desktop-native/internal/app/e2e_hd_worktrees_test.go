@@ -123,6 +123,21 @@ func TestE2EHdWorktrees(t *testing.T) {
 	if ask, _ := got["worktree"].(map[string]any); got["cwd"] != "/Users/me/code/alma" || ask["name"] != "branch" || ask["base"] != "develop" {
 		t.Fatalf("created %v", got)
 	}
+	if got["machine"] != nil {
+		t.Fatalf("this computer's worktree asked of %v", got["machine"])
+	}
+
+	// A machine's workspace: the machine makes it, with an agent it has.
+	far := space("w1")
+	far.Machine = "box"
+	a.hdsOpenWorktree(far)
+	e.wait(t, "the machine's list", func() bool { return len(a.hds.worktree.list) == 3 })
+	was = a.hds.creating
+	a.hdsGoWorktree(a.hdsSelected(), nil)
+	e.wait(t, "the machine's worktree", func() bool { return !a.hds.worktree.open && a.hds.creating != was })
+	if got := created(); got["machine"] != "box" || got["worktree"] == nil {
+		t.Fatalf("created %v", got)
+	}
 
 	// Remove worktree… is only in a worktree's own menu.
 	e.idle(400 * time.Millisecond)

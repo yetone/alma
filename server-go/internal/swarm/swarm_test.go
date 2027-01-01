@@ -307,6 +307,25 @@ func TestMemberArgs(t *testing.T) {
 	}
 }
 
+// CodeBuddy Code is a member like the others, and the helper it adds is one
+// too, on its model (X: @0xKafki).
+func TestAddCodeBuddyMember(t *testing.T) {
+	r := newRig(t)
+	r.add("pane", "w1:p1", "name", "seed", "brief", "b")
+	last := func(title string) {
+		t.Helper()
+		all := r.herdr.startsCopy()
+		s := all[len(all)-1]
+		if s.Val("agent") != "codebuddy" || s.Val("title") != title || !reflect.DeepEqual(s.Val("args"), []any{"--model", "tencent:hy-1"}) {
+			t.Fatal(jsonx.MarshalString(s))
+		}
+	}
+	res := r.add("pane", "w1:p1", "name", "scout", "brief", "Look around.", "agent", "codebuddy", "model", "tencent:hy-1")
+	last("scout")
+	r.add("pane", res.Added[0].Pane, "name", "helper", "brief", "Help scout.")
+	last("helper")
+}
+
 func TestAddCoordinatorAndBrief(t *testing.T) {
 	r := newRig(t)
 	res := r.add("pane", "w1:p1", "name", "parser", "brief", "You own src/parser.rs.", "title", "Parser rewrite")
@@ -315,6 +334,10 @@ func TestAddCoordinatorAndBrief(t *testing.T) {
 	}
 	s0 := r.herdr.startsCopy()[0]
 	if s0.Val("workspace") != "w1" || s0.Val("agent") != "claude" || s0.Val("title") != "parser" || !strings.Contains(str(s0.Val("text")), "You own src/parser.rs.") {
+		t.Fatal(jsonx.MarshalString(s0))
+	}
+	// Its chat is opened under the coordinator's, and is no child of it.
+	if s0.Val("lead_pane") != "w1:p1" || s0.Has("parent_pane") {
 		t.Fatal(jsonx.MarshalString(s0))
 	}
 	snap := r.snap("pane", "w1:p1")
@@ -494,6 +517,28 @@ func TestKillSharedTabClosesPane(t *testing.T) {
 	}
 }
 
+// Workers names each worker's pane with its coordinator's, until it is killed.
+func TestWorkers(t *testing.T) {
+	r := newRig(t)
+	r.add("pane", "w1:p1", "name", "parser", "brief", "b")
+	r.herdr.mu.Lock()
+	worker := r.herdr.panes[1].id
+	r.herdr.mu.Unlock()
+	got := map[string]string{}
+	r.svc.Workers(got)
+	if want := map[string]string{worker: "w1:p1"}; !reflect.DeepEqual(got, want) {
+		t.Fatal(got)
+	}
+	if _, err := r.svc.Kill(obj("pane", "w1:p1", "name", "parser")); err != nil {
+		t.Fatal(err)
+	}
+	got = map[string]string{}
+	r.svc.Workers(got)
+	if len(got) != 0 {
+		t.Fatal(got)
+	}
+}
+
 func TestArchivedChannelDropped(t *testing.T) {
 	r := newRig(t)
 	r.add("pane", "w1:p1", "name", "seed", "brief", "b")
@@ -664,7 +709,7 @@ func TestRevivesStoppedWorker(t *testing.T) {
 	r.svc.Sweep()
 	flush()
 	st := r.herdr.startsCopy()
-	if len(st) != 1 || st[0].Has("pane") || !strings.Contains(str(st[0].Val("text")), "one more case") {
+	if len(st) != 1 || st[0].Has("pane") || st[0].Val("lead_pane") != "w1:p1" || !strings.Contains(str(st[0].Val("text")), "one more case") {
 		t.Fatal(jsonx.MarshalString(st))
 	}
 	if p := member(r.snap("pane", "w1:p1"), "parser")["pane"]; p != "w1:p3" {
@@ -760,5 +805,109 @@ func TestRoutes(t *testing.T) {
 	reg2.Lookup(req).Handler(w, req, []byte(`{}`), false)
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatal(w.Code, w.Body.String())
+	}
+}
+
+// A first `add` that is refused leaves no board behind; the corrected one
+// works (X: @ycyc0421).
+func TestARefusedFirstAddLeavesNoBoard(t *testing.T) {
+	for name, tc := range map[string]struct {
+		code string
+		kv   []any
+	}{
+		"agent":     {"bad_agent", []any{"agent", "nobody"}},
+		"workspace": {"bad_workspace", []any{"workspace", "elsewhere"}},
+		"channel":   {"no_channel", []any{"channels", []any{"ui"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			base := []any{"pane", "w1:p1", "name", "parser", "brief", "Read the code."}
+			_, err := r.svc.Add(obj(append(append([]any{}, base...), tc.kv...)...))
+			var se *Error
+			if !errors.As(err, &se) || se.Code != tc.code {
+				t.Fatalf("want %s, got %v", tc.code, err)
+			}
+			if got := r.snap("pane", "w1:p1")["swarm"]; got != nil {
+				t.Fatalf("a refused add made a board: %v", got)
+			}
+			if dirs, _ := os.ReadDir(r.dir); len(dirs) != 0 {
+				t.Fatalf("a refused add wrote %v", dirs)
+			}
+			r.add(base...)
+			if member(r.snap("pane", "w1:p1"), "parser") == nil {
+				t.Fatal("the corrected add has no parser")
+			}
+		})
+	}
+}
+
+// The error of a chat stopped at its trust screen names the pane inside a
+// `command`; the backtick after it isn't part of the id.
+func TestAMemberAtItsTrustScreenKeepsItsPane(t *testing.T) {
+	r := newRig(t)
+	r.herdr.fail = "not_started: the agent did not take the message. Look at that chat (`alma herdr read --pane hc:t42`): it may wait at a question."
+	r.svc.Add(obj("pane", "w1:p1", "name", "parser", "brief", "Read the code."))
+	m := member(r.snap("pane", "w1:p1"), "parser")
+	if m == nil || m["pane"] != "hc:t42" {
+		t.Fatalf("parser = %v", m)
+	}
+}
+
+// The panel's routes about a swarm on another computer are Far's to answer,
+// with its status; those of a swarm kept here, and `alma swarm`'s own, are
+// never asked of it.
+func TestFarRoutes(t *testing.T) {
+	r := newRig(t)
+	var asked []string
+	far := true
+	r.svc.o.Far = func(method, path string, args *jsonx.Object) (int, *jsonx.Object, bool) {
+		asked = append(asked, method+" "+path+" "+jsonx.MarshalString(args))
+		return 502, obj("error", obj("code", "no_alma", "message", "Alma isn't running on box")), far
+	}
+	reg := router.New("")
+	r.svc.Register(reg, "g")
+	ask := func(method, target, body string) (int, string) {
+		t.Helper()
+		req := httptest.NewRequest(method, target, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rt := reg.Lookup(req)
+		if rt == nil {
+			t.Fatal("no route", method, target)
+		}
+		w := httptest.NewRecorder()
+		if err := rt.Handler(w, req, []byte(body), false); err != nil {
+			t.Fatal(err)
+		}
+		return w.Code, w.Body.String()
+	}
+	for _, c := range [][3]string{
+		{"GET", "/api/herdr/swarm?pane=hc%3Abox%2Ft1&etag=e", `{"pane":"hc:box/t1","etag":"e"}`},
+		{"POST", "/api/herdr/swarm/post", `{"id":"hc:box/sw_1","as":"you","text":"hi"}`},
+		{"POST", "/api/herdr/swarm/kill", `{"id":"hc:box/sw_1","as":"you","name":"api"}`},
+		{"POST", "/api/herdr/swarm/end", `{"id":"hc:box/sw_1","as":"you"}`},
+	} {
+		asked = nil
+		path, _, _ := strings.Cut(c[1], "?")
+		code, body := ask(c[0], c[1], c[2])
+		if code != 502 || !strings.Contains(body, "Alma isn't running on box") {
+			t.Error(c[1], code, body)
+		}
+		if len(asked) != 1 || asked[0] != c[0]+" "+path+" "+c[2] {
+			t.Error(c[1], asked)
+		}
+	}
+	asked = nil
+	if code, _ := ask("GET", "/api/herdr/swarms", ""); code != 200 || asked != nil {
+		t.Error("the list was asked of it", code, asked)
+	}
+	id := r.add("pane", "w1:p1", "name", "api", "brief", "Do it.").Swarm
+	asked = nil
+	if code, body := ask("GET", "/api/herdr/swarm?pane=w1:p1", ""); code != 200 || !strings.Contains(body, id) || asked != nil {
+		t.Error("a swarm kept here was asked of it", code, asked)
+	}
+	// Not another computer's after all: the service answers.
+	far = false
+	if code, body := ask("GET", "/api/herdr/swarm?pane=p9", ""); code != 200 || body != `{"swarm":null}` || len(asked) != 1 {
+		t.Error(code, body, asked)
 	}
 }

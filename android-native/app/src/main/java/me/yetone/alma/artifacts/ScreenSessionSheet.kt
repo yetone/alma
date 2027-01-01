@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -42,6 +43,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.IosSheet
@@ -72,7 +75,11 @@ private val SecondaryInk: Color @Composable get() = Theme.P.fg2.value
 private val TertiaryInk: Color @Composable get() = Theme.Text.secondary
 
 @Composable
-fun ScreenSessionSheet(live: ScreenLiveModel, onDismiss: () -> Unit, onControl: () -> Unit, onDisconnect: () -> Unit) {
+fun ScreenSessionSheet(
+    live: ScreenLiveModel, onDismiss: () -> Unit, onControl: () -> Unit, onDisconnect: () -> Unit,
+    /** Out of its page (ScreenOut); null where there is no such thing. */
+    onPip: (() -> Unit)? = null, onWindow: (() -> Unit)? = null,
+) {
     val startDictation = rememberDictationStarter(live.dictation)
     var settings by remember { mutableStateOf(false) }
     IosSheet(onDismiss) {
@@ -92,6 +99,14 @@ fun ScreenSessionSheet(live: ScreenLiveModel, onDismiss: () -> Unit, onControl: 
                     startDictation()
                 }
                 Round("gearshape", "Settings", tag = "screen.session.settings", on = settings) { settings = !settings }
+                if (onPip != null) Round("pip.enter", "Picture in Picture", enabled = live.hasPicture, tag = "screen.session.pip") {
+                    onDismiss()
+                    onPip()
+                }
+                if (onWindow != null) Round("macwindow", "New Window", tag = "screen.session.window", spoken = "Open in New Window") {
+                    onDismiss()
+                    onWindow()
+                }
                 Round("xmark", "Disconnect", tint = true, tag = "screen.session.disconnect") {
                     onDismiss()
                     onDisconnect()
@@ -233,11 +248,13 @@ private fun Computer(live: ScreenLiveModel, onControl: () -> Unit) {
 
 @Composable
 private fun androidx.compose.foundation.layout.RowScope.Round(
-    symbol: String, title: String, enabled: Boolean = true, tint: Boolean = false, on: Boolean = false, tag: String, onClick: () -> Unit,
+    symbol: String, title: String, enabled: Boolean = true, tint: Boolean = false, on: Boolean = false, tag: String,
+    spoken: String? = null, onClick: () -> Unit,
 ) {
     Column(
         Modifier.weight(1f).alpha(if (enabled) 1f else 0.4f)
             .clickable(remember { MutableInteractionSource() }, null, enabled) { Haptics.selection(); onClick() }
+            .then(if (spoken != null) Modifier.semanticsLabel(spoken) else Modifier)
             .testTag(tag),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -247,7 +264,14 @@ private fun androidx.compose.foundation.layout.RowScope.Round(
                 .background(if (tint) Sys.red.copy(alpha = 0.88f) else Color.White.copy(alpha = if (on) 0.24f else 0.15f)),
             contentAlignment = Alignment.Center,
         ) { Sym(symbol, IosFont.body.semibold, if (tint) Color.White else Theme.Text.primary) }
-        T(title, IosFont.caption, SecondaryInk)
+        // Five in a row on a phone: two lines if it has to, smaller before it
+        // breaks inside a word.
+        BoxWithConstraints(contentAlignment = Alignment.TopCenter) {
+            val measurer = rememberTextMeasurer()
+            val word = measurer.measure(L10n.tr(title), IosFont.caption).multiParagraph.minIntrinsicWidth
+            val k = (constraints.maxWidth / word.coerceAtLeast(1f)).coerceIn(0.7f, 1f)
+            T(title, if (k < 1f) IosFont.caption.copy(fontSize = IosFont.caption.fontSize * (k * 0.98f)) else IosFont.caption, SecondaryInk, maxLines = 2, align = TextAlign.Center)
+        }
     }
 }
 

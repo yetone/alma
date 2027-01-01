@@ -185,6 +185,24 @@ func (s *Service) MarkReasoningDuration(ctx context.Context, rowID string, secon
 	return err == nil && !missing
 }
 
+// MarkLoadedTools writes the tools a reply still being written has active:
+// updateMessageMetadata(rowID, {loadedTools: tools}), not broadcast. false:
+// nothing written.
+func (s *Service) MarkLoadedTools(ctx context.Context, rowID string, tools []string) bool {
+	db, err := s.db()
+	if err != nil {
+		return false
+	}
+	list := make([]any, len(tools))
+	for i, n := range tools {
+		list[i] = n
+	}
+	patch := jsonx.NewObject()
+	patch.Set("loadedTools", list)
+	_, _, missing, err := writeMessageMetadata(ctx, db, rowID, func(any) (*jsonx.Object, error) { return patch, nil }, false)
+	return err == nil && !missing
+}
+
 // turnRowForBroadcast is enrichMessageForBroadcast(extractAndPersistImages(
 // getMessageById(id))): an image-less row, or one with images
 // extractAndPersistImages leaves as it is (imageRowForBroadcast); nil for

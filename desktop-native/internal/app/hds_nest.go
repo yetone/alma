@@ -53,11 +53,22 @@ const (
 	hdsLinkGap  = 3         // the room left either side of a mark
 )
 
+// The same places in QQ 2006's list, whose rows are taller and start with a
+// face (qq2006_buddy.go).
+func hdsKidIn() float32    { return qq2006Num(hdsKidIndent, 22) }
+func hdsLinkAtX() float32  { return qq2006Num(hdsLinkX, 8+qq2006FaceSize/2) }
+func hdsMarkEnd() float32  { return qq2006Num(hdsLinkMark, qq2006RowPadY+qq2006FaceSize) }
+func hdsAgentMid() float32 { return qq2006Num(w3Num(mgRowH, 32)/2, qq2006RowPadY+qq2006FaceSize/2) }
+
+// hdsPlainMid is the middle of a row with no face in any theme: the finished
+// ones' fold, a Legion's member, an Alma chat.
+func hdsPlainMid() float32 { return w3Num(mgRowH, 32) / 2 }
+
 // hdsTreeLink draws one child's tree connector at linkX bending into a row
 // indented by indent (with 8px inner padding).
-func hdsTreeLink(c *ui.Context, p *theme.Palette, linkX, indent, above float32, last bool) {
+// mid is the middle of the child's mark, down from its top.
+func hdsTreeLink(c *ui.Context, p *theme.Palette, linkX, indent, above, mid float32, last bool) {
 	ink := p.Foreground.Alpha(0.16)
-	mid := w3Num(mgRowH, 32) / 2 // the child's mark/title middle
 	w := indent + 8 - linkX - hdsLinkGap
 	if last { // └: down from above and round into the row
 		ui.Box(c.Key("link")).Absolute().Left(linkX).Top(-above).Height(above+mid+.5).Width(w).
@@ -75,13 +86,17 @@ func hdsTreeLink(c *ui.Context, p *theme.Palette, linkX, indent, above float32, 
 // the first child, to just below the lead's mark; under the rest, none (the
 // one above carried it down).
 func hdsKidLink(c *ui.Context, p *theme.Palette, above float32, last bool) {
-	hdsTreeLink(c, p, hdsLinkX, hdsKidIndent, above, last)
+	hdsKidLinkAt(c, p, above, hdsAgentMid(), last)
+}
+
+func hdsKidLinkAt(c *ui.Context, p *theme.Palette, above, mid float32, last bool) {
+	hdsTreeLink(c, p, hdsLinkAtX(), hdsKidIn(), above, mid, last)
 }
 
 // hdsLegionLeafLink draws the Level-2 Legion sub-session connector dropping
 // straight from under Level-1's agent icon into the indented Level-2 text.
-func hdsLegionLeafLink(c *ui.Context, p *theme.Palette, above float32, last bool) {
-	hdsTreeLink(c, p, hdsLegionLeafLinkX, hdsLegionLeafIndent, above, last)
+func hdsLegionLeafLink(c *ui.Context, p *theme.Palette, above, mid float32, last bool) {
+	hdsTreeLink(c, p, hdsLegionLeafLinkX, hdsLegionLeafIndent, above, mid, last)
 }
 
 // hdsLinkAbove is how far the first child's line reaches up into its
@@ -94,7 +109,7 @@ func hdsLinkAbove(lead ui.Element) float32 {
 	if h <= 0 {
 		h = w3Num(mgRowH, 32)
 	}
-	return max(0, h-hdsLinkMark-hdsLinkGap)
+	return max(0, h-hdsMarkEnd()-hdsLinkGap)
 }
 
 // hdsUnit is a row of the list and the further agents nested under it.
@@ -467,6 +482,49 @@ func (a *App) hdsParentRowFold(host, parentID string, folded bool, hidden int) *
 	}
 }
 
+// hdsUnitTreeShown is what a unit of two levels shows under its lead: the
+// children, those under each, and how many rows that makes.
+func (a *App) hdsUnitTreeShown(topKids []herdr.Conversation, subByParent map[string][]herdr.Conversation, parentFolded bool, activeTab string) (top []herdr.Conversation, subs map[string][]herdr.Conversation, rows int) {
+	subs = map[string][]herdr.Conversation{}
+	for _, k := range topKids {
+		var shown []herdr.Conversation
+		if under := subByParent[k.RowID()]; len(under) > 0 {
+			open := !parentFolded && !a.lgFolded("hdsub:"+k.RowID(), false)
+			for _, sub := range under {
+				if open || hdsKidPinnedWhenParentFolded(sub, activeTab) {
+					shown = append(shown, sub)
+				}
+			}
+		}
+		if !parentFolded || hdsKidPinnedWhenParentFolded(k, activeTab) || len(shown) > 0 {
+			top = append(top, k)
+			subs[k.RowID()] = shown
+			rows += 1 + len(shown)
+		}
+	}
+	return top, subs, rows
+}
+
+// hdsUnitShown is the rows hdsUnitRows draws for u, top to bottom, but for
+// a Legion's commander.
+func (a *App) hdsUnitShown(host string, u *hdsUnit, activeTab string) []herdr.Conversation {
+	if len(u.Kids) == 0 {
+		return []herdr.Conversation{u.Lead}
+	}
+	lead := u.Lead.RowID()
+	folded := a.hdsParentFolded(host, lead)
+	if topKids, subByParent := hdsUnitDirectTree(*u); len(subByParent) > 0 {
+		out := []herdr.Conversation{u.Lead}
+		top, subs, _ := a.hdsUnitTreeShown(topKids, subByParent, folded, activeTab)
+		for _, k := range top {
+			out = append(append(out, k), subs[k.RowID()]...)
+		}
+		return out
+	}
+	shown, _, _ := hdsKidsShownWithParentFold(u.Kids, activeTab, a.hds.kidsOpen[lead], folded)
+	return append([]herdr.Conversation{u.Lead}, shown...)
+}
+
 // hdsUnitRows draws a unit: its lead's row, then each child's, indented,
 // and the finished children folded into one row under them.
 // dim fades the rows neither open nor hovered (Working). It gives the
@@ -512,39 +570,17 @@ func (a *App) hdsUnitRows(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUnit
 
 	// Multi-level non-Legion Herdr tree (c → w → h): preserve depth 2 with fold on c and w.
 	if topKids, subByParent := hdsUnitDirectTree(u); len(subByParent) > 0 {
-		var visTop []herdr.Conversation
-		visSubByParent := map[string][]herdr.Conversation{}
-		visCount := 0
-		for _, k := range topKids {
-			subs := subByParent[k.RowID()]
-			var visSubs []herdr.Conversation
-			if len(subs) > 0 {
-				subKey := "hdsub:" + k.RowID()
-				subOpen := !a.lgFolded(subKey, false)
-				for _, sub := range subs {
-					if (!parentFolded && subOpen) || hdsKidPinnedWhenParentFolded(sub, activeTab) {
-						visSubs = append(visSubs, sub)
-					}
-				}
-			}
-			if !parentFolded || hdsKidPinnedWhenParentFolded(k, activeTab) || len(visSubs) > 0 {
-				visTop = append(visTop, k)
-				visSubByParent[k.RowID()] = visSubs
-				visCount += 1 + len(visSubs)
-			}
-		}
+		visTop, _, visCount := a.hdsUnitTreeShown(topKids, subByParent, parentFolded, activeTab)
 		hidden := max(0, len(u.Kids)-visCount)
 		lead := oneFold(u.Lead, a.hdsParentRowFold(hostID, foldKey, parentFolded, hidden))
-		for i, k := range visTop {
-			k := k
-			above := float32(0)
-			if i == 0 {
-				above = hdsLinkAbove(lead)
-			}
-			last := i == len(visTop)-1
+		top := make(map[string]bool, len(visTop))
+		for _, k := range visTop {
+			top[k.RowID()] = true
+		}
+		a.hdsKidRows(c, hdsLinkAbove(lead), len(topKids), func(i int) string { return "kid:" + topKids[i].RowID() }, func(i int) bool { return top[topKids[i].RowID()] }, func(i int, above float32, last bool) {
+			k := topKids[i]
 			subs := subByParent[k.RowID()]
-			visSubs := visSubByParent[k.RowID()]
-			ui.Column(c.Key("kid:"+k.RowID())).Shrink(0).Padding(0, 0, 0, hdsKidIndent).Transition(hdsItem()).Children(func() {
+			ui.Column(c.Key("in")).Shrink(0).Padding(0, 0, 0, hdsKidIn()).Children(func() {
 				hdsKidLink(c, p, above, last)
 				if len(subs) == 0 {
 					one(k)
@@ -561,19 +597,18 @@ func (a *App) hdsUnitRows(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUnit
 					tip:     tip,
 					onClick: func() { a.lgToggleFold(subKey, false) },
 				})
-				for j, sub := range visSubs {
-					sub := sub
-					subAbove := float32(0)
-					if j == 0 {
-						subAbove = hdsLinkAbove(parentEl)
-					}
-					ui.Column(c.Key("sub:"+sub.RowID())).Shrink(0).Padding(0, 0, 0, hdsKidIndent).Transition(hdsItem()).Children(func() {
-						hdsKidLink(c, p, subAbove, j == len(visSubs)-1)
-						one(sub)
+				// Going with its lead, it keeps its own as they are.
+				open := subOpen && (!parentFolded || !top[k.RowID()])
+				a.hdsKidRows(c, hdsLinkAbove(parentEl), len(subs), func(j int) string { return "sub:" + subs[j].RowID() }, func(j int) bool {
+					return open || hdsKidPinnedWhenParentFolded(subs[j], activeTab)
+				}, func(j int, above float32, last bool) {
+					ui.Column(c.Key("in")).Shrink(0).Padding(0, 0, 0, hdsKidIn()).Children(func() {
+						hdsKidLink(c, p, above, last)
+						one(subs[j])
 					})
-				}
+				})
 			})
-		}
+		})
 		return lead
 	}
 
@@ -581,32 +616,39 @@ func (a *App) hdsUnitRows(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUnit
 		return one(u.Lead)
 	}
 	open := a.hds.kidsOpen[foldKey]
-	kids, folded, hidden := hdsKidsShownWithParentFold(u.Kids, activeTab, open, parentFolded)
+	kids, _, hidden := hdsKidsShownWithParentFold(u.Kids, activeTab, open, parentFolded)
 	lead := oneFold(u.Lead, a.hdsParentRowFold(hostID, foldKey, parentFolded, hidden))
-	n := len(kids)
-	if folded > 0 {
-		n++ // the fold row is the last
+	on := make(map[string]bool, len(kids))
+	for _, k := range kids {
+		on[k.RowID()] = true
 	}
-	for i, k := range kids {
-		k := k
-		above := float32(0)
-		if i == 0 {
-			above = hdsLinkAbove(lead)
+	done := 0
+	for _, k := range u.Kids {
+		if hdsKidDone(k, activeTab) {
+			done++
 		}
-		last := i == n-1
-		ui.Column(c.Key("kid:"+k.RowID())).Shrink(0).Padding(0, 0, 0, hdsKidIndent).Transition(hdsItem()).Children(func() {
-			hdsKidLink(c, p, above, last)
-			one(k)
-		})
 	}
-	if folded > 0 {
-		above := float32(0)
-		if len(kids) == 0 {
-			above = hdsLinkAbove(lead)
+	// The row the finished ones fold into is the last.
+	fold := len(u.Kids)
+	a.hdsKidRows(c, hdsLinkAbove(lead), fold+1, func(i int) string {
+		if i == fold {
+			return "kid-fold:" + foldKey
 		}
-		ui.Column(c.Key("kid-fold:"+foldKey)).Shrink(0).Padding(0, 0, 0, hdsKidIndent).Transition(hdsItem()).Children(func() {
-			hdsKidLink(c, p, above, true)
-			if a.hdsKidFold(c, p, folded, open) {
+		return "kid:" + u.Kids[i].RowID()
+	}, func(i int) bool {
+		if i == fold {
+			return !parentFolded && done >= hdsKidFoldMin
+		}
+		return on[u.Kids[i].RowID()]
+	}, func(i int, above float32, last bool) {
+		ui.Column(c.Key("in")).Shrink(0).Padding(0, 0, 0, hdsKidIn()).Children(func() {
+			if i < fold {
+				hdsKidLink(c, p, above, last)
+				one(u.Kids[i])
+				return
+			}
+			hdsKidLinkAt(c, p, above, hdsPlainMid(), last)
+			if a.hdsKidFold(c, p, done, open) {
 				if a.hds.kidsOpen == nil {
 					a.hds.kidsOpen = map[string]bool{}
 				}
@@ -617,74 +659,72 @@ func (a *App) hdsUnitRows(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUnit
 				}
 			}
 		})
-	}
+	})
 	return lead
+}
+
+// hdsKidRows is the rows under a lead's, n of them, of which shown tells
+// those in sight: they fold as every group does (sbFoldEach). row builds
+// one; above is how far its line reaches into the lead's row.
+func (a *App) hdsKidRows(c *ui.Context, reach float32, n int, id func(int) string, shown func(int) bool, row func(i int, above float32, last bool)) {
+	if sbFoldEach(c, reach, a.hdsGroupMotion, n, id, shown, func(i int, first, last bool) {
+		above := float32(0)
+		if first {
+			above = reach
+		}
+		row(i, above, last)
+	}) {
+		a.hds.folding = true
+	}
 }
 
 // hdsRenderLegionGroups renders Level-1 Legion member agents and their Level-2
 // sub-sessions (both Herdr panes and Alma threads) under leadEl.
 func (a *App) hdsRenderLegionGroups(c *ui.Context, p *theme.Palette, leadEl ui.Element, groups []hdsLegionGroup, cmdOpen bool, activeTab string, one func(herdr.Conversation) ui.Element) {
-	var vis []hdsLegionGroup
-	for _, g := range groups {
-		if cmdOpen || g.Active || g.Status == herdr.StatusBlocked {
-			vis = append(vis, g)
-		}
+	shown := func(i int) bool {
+		g := groups[i]
+		return cmdOpen || g.Active || g.Status == herdr.StatusBlocked
 	}
-	for i, g := range vis {
-		g := g
-		above := float32(0)
-		if i == 0 {
-			above = hdsLinkAbove(leadEl)
-		}
-		last := i == len(vis)-1
-		ui.Column(c.Key("lgag:"+g.Agent.Key)).Shrink(0).Padding(0, 0, 0, hdsKidIndent).Transition(hdsItem()).Children(func() {
-			hdsKidLink(c, p, above, last)
+	a.hdsKidRows(c, hdsLinkAbove(leadEl), len(groups), func(i int) string { return "lgag:" + groups[i].Agent.Key }, shown, func(i int, above float32, last bool) {
+		g := groups[i]
+		ui.Column(c.Key("in")).Shrink(0).Padding(0, 0, 0, hdsKidIn()).Children(func() {
+			hdsKidLinkAt(c, p, above, qq2006Num(hdsPlainMid(), 15), last)
 			agOpen := !a.lgFolded(g.Agent.Key, true)
 			if a.hdsLegionAgentRow(c, p, g.Agent, agOpen, len(g.Panes)+len(g.Almas), g.Status) {
 				a.lgToggleFold(g.Agent.Key, true)
 			}
-			var visPanes []herdr.Conversation
-			for _, cv := range g.Panes {
-				if agOpen || (activeTab != "" && cv.RowID() == activeTab) || hdsRowStatus(cv) == herdr.StatusBlocked {
-					visPanes = append(visPanes, cv)
+			panes := len(g.Panes)
+			a.hdsKidRows(c, 5.5, panes+len(g.Almas), func(j int) string {
+				if j < panes {
+					return "lgsess:" + g.Panes[j].RowID()
 				}
-			}
-			var visAlmas []lgNestSession
-			for _, s := range g.Almas {
-				if agOpen || (a.current != "" && s.ThreadID == a.current) || s.State == "needs_you" {
-					visAlmas = append(visAlmas, s)
+				return "lgsess:" + g.Almas[j-panes].Ref
+			}, func(j int) bool {
+				if agOpen {
+					return true
 				}
-			}
-			total := len(visPanes) + len(visAlmas)
-			idx := 0
-			for _, cv := range visPanes {
-				cv := cv
-				subAbove := float32(0)
-				if idx == 0 {
-					subAbove = 5.5
+				if j < panes {
+					cv := g.Panes[j]
+					return activeTab != "" && cv.RowID() == activeTab || hdsRowStatus(cv) == herdr.StatusBlocked
 				}
-				isLast := idx == total-1
-				idx++
-				ui.Column(c.Key("lgsess:"+cv.RowID())).Shrink(0).Padding(0, 0, 0, hdsLegionLeafIndent).Transition(hdsItem()).Children(func() {
-					hdsLegionLeafLink(c, p, subAbove, isLast)
-					one(cv)
+				s := g.Almas[j-panes]
+				return a.current != "" && s.ThreadID == a.current || s.State == "needs_you"
+			}, func(j int, above float32, last bool) {
+				ui.Column(c.Key("in")).Shrink(0).Padding(0, 0, 0, hdsLegionLeafIndent).Children(func() {
+					mid := hdsPlainMid()
+					if j < panes {
+						mid = hdsAgentMid()
+					}
+					hdsLegionLeafLink(c, p, above, mid, last)
+					if j < panes {
+						one(g.Panes[j])
+					} else {
+						a.hdsLegionAlmaRow(c, p, g.Almas[j-panes])
+					}
 				})
-			}
-			for _, s := range visAlmas {
-				s := s
-				subAbove := float32(0)
-				if idx == 0 {
-					subAbove = 5.5
-				}
-				isLast := idx == total-1
-				idx++
-				ui.Column(c.Key("lgsess:"+s.Ref)).Shrink(0).Padding(0, 0, 0, hdsLegionLeafIndent).Transition(hdsItem()).Children(func() {
-					hdsLegionLeafLink(c, p, subAbove, isLast)
-					a.hdsLegionAlmaRow(c, p, s)
-				})
-			}
+			})
 		})
-	}
+	})
 }
 
 // hdsKidFold is the row the finished children fold into: "N finished",
@@ -700,15 +740,9 @@ func (a *App) hdsKidFold(c *ui.Context, p *theme.Palette, n int, open bool) bool
 	}
 	fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)
 	b.Children(func() {
-		rot := float32(-90)
-		if open {
-			rot = 0
-		}
 		sz := w3Num(11, 12)
 		ic := ui.Icon(c.Key("chev"), hdsIChevronDown).Size(sz, sz).Shrink(0).TextColor(fg)
-		if rot = ic.AnimateWith(hdsChevronKey{}, rot, 200*time.Millisecond, twEaseOut); rot != 0 {
-			ic.Rotate(rot)
-		}
+		foldTurn(c, ic, open, -90, 0)
 		ui.Text(c, label).FontSize(hdsSubFs()).LineHeight(17.0 / 11.5).FontFeatures("tnum").TextColor(fg).Grow(1).MaxLines(1)
 	})
 	return b.Clicked()

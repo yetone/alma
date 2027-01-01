@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
     busyReasons,
     lastReplyOnPath,
+    lastSaidOnPath,
     parseThreadSend,
     stoppedReplyMetadata,
     threadRunStatus,
@@ -105,6 +106,64 @@ describe('lastReplyOnPath', () => {
     it('flags a path that ends in an unanswered user message', () => {
         expect(lastReplyOnPath(['u1', 'a1', 'u2'], at)).toEqual({ reply: null, unanswered: true });
         expect(lastReplyOnPath([], at)).toEqual({ reply: null, unanswered: false });
+    });
+});
+
+// Same cases as server-go's TestInboxDetailHiddenRows and TestG159LeadHostReads (PM-842).
+describe('rows that nobody said', () => {
+    const text = (id: string, role: string, t: string, metadata?: Record<string, unknown>): ReplyRow => ({
+        id,
+        metadata,
+        message: { role, parts: [{ type: 'text', text: t }] },
+    });
+    const rows: Record<string, ReplyRow> = {
+        u: text('u', 'user', 'Ship it'),
+        a: {
+            id: 'a',
+            metadata: { turnEndReason: 'tool-calls', isCompacted: true },
+            message: {
+                role: 'assistant',
+                parts: [{ type: 'tool-Bash' }, { type: 'tool-AttemptCompletion', input: { result: 'Draft' }, output: { result: 'Both are under way.' } }],
+            },
+        },
+        compacted: text('compacted', 'assistant', 'Context Compacted', { isCompactionIndicator: true }),
+        summary: text('summary', 'user', '<context_summary>…</context_summary>', { isCompactionSummary: true }),
+        silent: text('silent', 'assistant', '(no output)'),
+        silentFinish: { id: 'silentFinish', message: { role: 'assistant', parts: [{ type: 'tool-AttemptCompletion', input: { result: '(no output)' } }] } },
+        repeat: text('repeat', 'assistant', 'Both are under way, as I said.', { personalDuplicateOf: 'a' }),
+        nudge: text('nudge', 'user', '[System: Your last message promised more]', { personalNudge: true }),
+        restart: text('restart', 'user', '[System: The app was restarted mid-task]'),
+        sub: { ...text('sub', 'assistant', 'subagent'), parentToolCallId: 'x' },
+    };
+    const at = (id: string) => rows[id];
+    const said = [
+        { role: 'user', text: 'Ship it' },
+        { role: 'assistant', text: 'Both are under way.' },
+    ];
+    it.each(['compacted', 'summary', 'silent', 'silentFinish', 'repeat', 'nudge', 'restart', 'sub', 'gone'])('%s is left out', id => {
+        expect(lastSaidOnPath(['u', 'a', id], at, 12)).toEqual(said);
+        expect(lastSaidOnPath(['u', id, 'a'], at, 12)).toEqual(said);
+        expect(lastSaidOnPath(['u', 'a', id], at, 1)).toEqual(said.slice(1));
+    });
+    it('keeps all text parts, then the AttemptCompletion result', () => {
+        const row: ReplyRow = {
+            id: 'x',
+            message: {
+                role: 'assistant',
+                parts: [
+                    { type: 'text', text: '  Looking.  ' },
+                    null,
+                    { type: 'tool-bash' },
+                    { type: 'text', text: 'Done ' },
+                    { type: 'tool-AttemptCompletion', input: { result: ' All green. ' } },
+                ],
+            },
+        };
+        expect(lastSaidOnPath(['x'], () => row, 5)).toEqual([{ role: 'assistant', text: 'Looking.  \nDone\n\nAll green.' }]);
+    });
+    it('a compaction is no last reply', () => {
+        expect(lastReplyOnPath(['u', 'a', 'compacted'], at).reply).toMatchObject({ messageId: 'a', text: 'Both are under way.' });
+        expect(lastReplyOnPath(['u', 'compacted'], at)).toEqual({ reply: null, unanswered: true });
     });
 });
 

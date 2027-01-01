@@ -317,14 +317,32 @@ var k2Signer = func(path string) (string, bool) {
 // running from its folder to exit, run the installer silently into the
 // app's folder (/D= must come last and unquoted), relaunch the app when
 // asked to, and leave "failed" with the exit code or start error otherwise.
+// "installing" is there meanwhile, for an Alma opened too early
+// (in1_installing.go).
 const k2NSISHelper = `param([int]$procId, [string]$target, [string]$installer, [string]$work, [string]$exe)
 try { Wait-Process -Id $procId -ErrorAction SilentlyContinue } catch {}
 if ((Test-Path (Join-Path $work 'on-quit-only')) -and -not (Test-Path (Join-Path $work 'quit')) -and -not (Test-Path (Join-Path $work 'relaunch'))) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue; exit 0 }
+$mark = Join-Path $work 'installing'
+try { [IO.File]::WriteAllText($mark, "$PID|$target") } catch {}
 function Remove-Retry($dir) {
   for ($i = 0; $i -lt 60 -and (Test-Path -LiteralPath $dir); $i++) {
     Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
     if (Test-Path -LiteralPath $dir) { Start-Sleep -Milliseconds 500 }
   }
+}
+function Wait-Free([string]$file) {
+  for ($i = 0; $i -lt 60 -and (Test-Path -LiteralPath $file); $i++) {
+    try { [IO.File]::Open($file, 'Open', 'Read', 'Read').Close(); return } catch { Start-Sleep -Milliseconds 250 }
+  }
+}
+function Open-Again {
+  try { [IO.File]::Delete($mark) } catch {}
+  if (-not (Test-Path (Join-Path $work 'relaunch'))) { return }
+  Wait-Free $exe
+  Wait-Free (Join-Path $target 'alma-server\go\alma-server.exe')
+  Wait-Free (Join-Path $target 'alma-server\runtime\alma-server.exe')
+  $env:ALMA_AFTER_UPDATE = '1'
+  Start-Process -FilePath $exe
 }
 $targetDirs = New-Object System.Collections.Generic.List[string]
 function Add-TargetDir([string]$p) {
@@ -402,11 +420,11 @@ try {
 if ($code -ne 0) {
   $msg = if ($startErr) { $startErr } else { "installer exit code " + $code }
   Set-Content (Join-Path $work 'failed') $msg
-  if (Test-Path (Join-Path $work 'relaunch')) { Start-Process -FilePath $exe }
+  Open-Again
   Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue
   exit 1
 }
-if (Test-Path (Join-Path $work 'relaunch')) { Start-Process -FilePath $exe }
+Open-Again
 Remove-Retry $work
 `
 

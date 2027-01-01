@@ -174,6 +174,12 @@ func z4TestBWE(t *testing.T, start, minRate, maxRate int) (*z4BWE, *time.Time, *
 	congested := false
 	b.now = func() time.Time { return now }
 	b.congested = func() bool { return congested }
+	b.linkRate = func() int {
+		if !congested {
+			return 0
+		}
+		return minRate
+	}
 	return b, &now, &congested
 }
 
@@ -190,10 +196,9 @@ func z4Armed(b *z4BWE) int {
 	return r
 }
 
-// A long link's jitter makes GCC back off once: it drops to 0.85x what it
-// last saw arrive, which for a screen that holds still is next to nothing,
-// so its floor (the viewer's minimum), and it grows no further than 1.5x
-// what then arrives. Probes ended at the first congestion, so the video
+// A link that fills up once brings the estimate down, and GCC grows no
+// further than 1.5x what then arrives, which for a screen that holds still
+// is next to nothing. Probes ended at the first congestion, so the video
 // stayed at its minimum whatever the preset (X: @rubbzha). Once the link
 // is clean and under-used, a probe goes back to 0.85x where it was.
 func TestZ4BWEProbesAgainAfterDrop(t *testing.T) {

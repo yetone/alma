@@ -99,6 +99,9 @@ type Goals struct {
 	// thread is idle (threads.Service.StartTurn); nil = Node's goal-continue
 	// op starts the continuation.
 	StartTurn func(threadID string, frame []byte) (claimID string, sent, busy bool)
+	// TurnModel is the model a turn that goes on with the chat runs on, and
+	// whether it stands in for the chat's own ("" = no answer).
+	TurnModel func(ctx context.Context, threadID string) (model string, standIn bool)
 	// Now is Date.now() (default time.Now).
 	Now func() time.Time
 
@@ -680,7 +683,7 @@ func (s *Service) evaluateGoal(ctx context.Context, db *sql.DB, threadID string)
 	if d.action != "continue" {
 		return
 	}
-	if s.goalContinueInGo(threadID, thread.Val("model"), d.guidance, condition) {
+	if s.goalContinueInGo(ctx, threadID, thread.Val("model"), d.guidance, condition) {
 		return
 	}
 	out, err := s.threadsRT(ctx, "goal-continue", "threadId", threadID, "model", thread.Val("model"),
@@ -703,7 +706,7 @@ func (s *Service) evaluateGoal(ctx context.Context, db *sql.DB, threadID string)
 // busy); false = Node's goal-continue op starts it: the kill switch
 // (ALMA_NODE_GOAL_CONTINUE=1), Go turns off (no registry), no model or one
 // the WebSocket path would resolve (no ':'), or a send Node never got.
-func (s *Service) goalContinueInGo(threadID string, model any, guidance, condition string) bool {
+func (s *Service) goalContinueInGo(ctx context.Context, threadID string, model any, guidance, condition string) bool {
 	g := s.Goals
 	if g.StartTurn == nil || !GoalContinueEnabled() {
 		return false
@@ -712,10 +715,16 @@ func (s *Service) goalContinueInGo(threadID string, model any, guidance, conditi
 	if !isStr || !strings.Contains(m, ":") {
 		return false
 	}
+	standIn := false
+	if g.TurnModel != nil {
+		if now, in := g.TurnModel(ctx, threadID); now != "" {
+			m, standIn = now, in
+		}
+	}
 	meta := jsonx.NewObject()
 	meta.Set("almaGoalTurn", true)
 	meta.Set("goalCondition", condition)
-	claim, sent, busy := g.StartTurn(threadID, goalTurnFrame(threadID, m, guidance, meta, "goalContinue"))
+	claim, sent, busy := g.StartTurn(threadID, goalTurnFrame(threadID, m, standIn, guidance, meta, "goalContinue"))
 	switch {
 	case busy:
 		return true
@@ -731,7 +740,7 @@ func (s *Service) goalContinueInGo(threadID string, model any, guidance, conditi
 // user message metadata when there is one, and flag (goalContinue or
 // goalStart) set, which Node's handler reads to drop the turn when a
 // generation it registered before Go saw it holds the thread.
-func goalTurnFrame(threadID, model, text string, meta *jsonx.Object, flag string) []byte {
+func goalTurnFrame(threadID, model string, standIn bool, text string, meta *jsonx.Object, flag string) []byte {
 	part := jsonx.NewObject()
 	part.Set("type", "text")
 	part.Set("text", text)
@@ -741,6 +750,9 @@ func goalTurnFrame(threadID, model, text string, meta *jsonx.Object, flag string
 	data := jsonx.NewObject()
 	data.Set("threadId", threadID)
 	data.Set("model", model)
+	if standIn {
+		data.Set("standInModel", true)
+	}
 	data.Set("userMessage", um)
 	data.Set("source", "goal")
 	if meta != nil {
@@ -787,7 +799,7 @@ func (s *Service) goalOpeningModel(ctx context.Context, db *sql.DB, threadID str
 // never reached Node, and Node's startGoalTurn must decide (threads-rt
 // goal-start).
 func (s *Service) goalStartInGo(threadID, model, condition string) (started, ok bool) {
-	claim, sent, busy := s.Goals.StartTurn(threadID, goalTurnFrame(threadID, model, "Work toward this goal until it holds:\n\n"+condition, nil, "goalStart"))
+	claim, sent, busy := s.Goals.StartTurn(threadID, goalTurnFrame(threadID, model, false, "Work toward this goal until it holds:\n\n"+condition, nil, "goalStart"))
 	switch {
 	case busy:
 		log.Printf("[Goal] thread %s: opening turn not started, busy in Go", threadID)

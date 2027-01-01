@@ -228,6 +228,7 @@ func (s *Session) endLocked(gone bool) {
 	h := s.hub
 	h.mu.Lock()
 	delete(h.sessions, s.id)
+	delete(h.clipOffers, s.id)
 	h.liveSockets = int(math.Max(0, float64(h.liveSockets-1)))
 	lastSocket := h.liveSockets == 0
 	// A phone that unlocked the Mac and left while another socket was

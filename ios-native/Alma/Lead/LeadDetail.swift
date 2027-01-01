@@ -141,6 +141,12 @@ extension LeadAsk.Option {
         case .allowOnce where label == "Allow": String(localized: "Allow")
         case .allowAlways: String(localized: "Allow in Chat")
         case .deny where label == "Deny": String(localized: "Deny")
+        case .raise: String(localized: "legion.option.raise", defaultValue: "Raise the budget")
+        case .end: String(localized: "legion.option.end", defaultValue: "End it")
+        case .onceMore: String(localized: "legion.option.onceMore", defaultValue: "Once more")
+        case .withdraw: String(localized: "legion.option.withdraw", defaultValue: "Withdraw")
+        case .resume: String(localized: "Resume")
+        case .stop: String(localized: "Stop")
         default: recommended ? String(label.dropLast(Self.mark.count)).trimmingCharacters(in: .whitespaces) : label
         }
     }
@@ -291,9 +297,11 @@ struct LeadMeta: View {
 
 /// The pull request of the thread's branch; a tap opens it. `failed`: its
 /// CI is why the thread waits.
-private struct LeadPRRow: View {
+struct LeadPRRow: View {
     let pr: HerdrPR
     let failed: Bool
+    /// No wider than its words (the inbox's page).
+    var hugs = false
     let open: () -> Void
 
     var body: some View {
@@ -310,7 +318,7 @@ private struct LeadPRRow: View {
                     .font(.subheadline)
                     .foregroundStyle(Theme.Text.primary)
                     .lineLimit(1)
-                Spacer(minLength: 0)
+                if !hugs { Spacer(minLength: 0) }
                 if failed {
                     Text(Lead.ciFailed)
                         .font(.caption.weight(.medium))
@@ -337,68 +345,123 @@ struct LeadAskCard: View {
     let ask: LeadAsk
     /// The option on its way, 0 for Submit.
     let sending: Int?
+    /// What the button that sends says, where a tap on an option only picks
+    /// it (the inbox: the next card comes up as this one goes).
+    let sendTitle: String?
+    /// The name of what asks, when it is on the page already.
+    let known: String
+    /// The most of the card that what it is about may take: past it that
+    /// scrolls by itself, and the answers stay where they can be tapped.
+    let aboutRoom: CGFloat?
+    /// Told of each change, to keep what was picked and written.
+    let kept: ((LeadAskDraft) -> Void)?
     let send: ([LeadAskAnswer], Int) -> Void
     @State private var draft: LeadAskDraft
     @FocusState private var focused: Int?
 
-    init(ask: LeadAsk, sending: Int?, send: @escaping ([LeadAskAnswer], Int) -> Void) {
+    init(ask: LeadAsk, sending: Int?, draft: LeadAskDraft? = nil, sendTitle: String? = nil, known: String = "", aboutRoom: CGFloat? = nil,
+         kept: ((LeadAskDraft) -> Void)? = nil, send: @escaping ([LeadAskAnswer], Int) -> Void) {
         self.ask = ask
         self.sending = sending
+        self.sendTitle = sendTitle
+        self.known = known
+        self.aboutRoom = aboutRoom
+        self.kept = kept
         self.send = send
-        _draft = State(initialValue: LeadAskDraft(ask))
+        _draft = State(initialValue: draft ?? LeadAskDraft(ask))
     }
+
+    /// A tap on an option is the answer.
+    private var atOnce: Bool { ask.atOnce && sendTitle == nil }
+
+    /// On the inbox's page: a card on plain ground, its options flat until
+    /// one is picked, as on the desktop.
+    private var plain: Bool { sendTitle != nil }
+    private var row: RoundedRectangle { RoundedRectangle(cornerRadius: plain ? 12 : 14, style: .continuous) }
+    private var card: RoundedRectangle { RoundedRectangle(cornerRadius: plain ? 24 : 16, style: .continuous) }
+    private var title: String { ask.title == known ? "" : ask.title }
+    /// Words line up with the options' numbers.
+    private var inset: CGFloat { plain ? 10 : 0 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if !ask.title.isEmpty {
-                HStack(spacing: 6) {
-                    if ask.source == .approval {
-                        Image(systemName: "hand.raised.fill").foregroundStyle(ask.danger ? Theme.Text.destructive : Theme.Status.waiting)
-                        // The server words it in English; a known one reads
-                        // in the app's language.
-                        Text(LocalizedStringKey(ask.title))
-                    } else {
-                        Text(ask.title)
+            if let aboutRoom {
+                if !title.isEmpty || !ask.detail.isEmpty || !ask.code.isEmpty {
+                    PromptCardLayout(spacing: 0, room: aboutRoom) {
+                        ScrollView(.vertical) {
+                            VStack(alignment: .leading, spacing: 12) { about }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .layoutValue(key: PromptCardScrolls.self, value: 1)
+                        .accessibilityIdentifier("leadAskAbout")
                     }
                 }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.Text.primary)
+            } else {
+                about
             }
-            if !ask.detail.isEmpty {
-                Text(ask.detail)
-                    .font(.footnote)
-                    .foregroundStyle(Theme.Text.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if !ask.code.isEmpty { PromptCommandView(command: ask.code) }
             if ask.source == .approval {
                 approval
             } else {
                 ForEach(ask.questions.indices, id: \.self) { question($0) }
                 // Words written for the one question need sending too.
-                if !ask.atOnce || !draft.text(0).isEmpty { submit }
+                if !atOnce || !draft.text(0).isEmpty { submit }
             }
         }
-        .padding(14)
+        .padding(plain ? 12 : 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.accent.opacity(0.35), lineWidth: 1))
+        .background(plain ? Theme.Surface.background : Theme.Surface.code, in: card)
+        .overlay(card.strokeBorder(plain ? Theme.Text.primary.opacity(0.12) : Theme.accent.opacity(0.35), lineWidth: 1))
         .animation(Motion.snappy, value: draft)
         .disabled(sending != nil)
+        .onChange(of: draft) { _, d in kept?(d) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("leadAsk")
+    }
+
+    /// What it is about, over its question.
+    @ViewBuilder
+    private var about: some View {
+        if !title.isEmpty {
+            HStack(spacing: 6) {
+                if ask.source == .approval {
+                    if !plain {
+                        Image(systemName: "hand.raised.fill").foregroundStyle(ask.danger ? Theme.Text.destructive : Theme.Status.waiting)
+                    }
+                    // The server words it in English; a known one reads
+                    // in the app's language.
+                    Text(LocalizedStringKey(ask.title))
+                } else {
+                    Text(ask.title)
+                }
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Theme.Text.primary)
+            .padding(.horizontal, inset)
+            .padding(.top, plain ? 4 : 0)
+        }
+        if !ask.detail.isEmpty {
+            Text(ask.detail)
+                .font(.footnote)
+                .foregroundStyle(Theme.Text.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, inset)
+        }
+        if !ask.code.isEmpty { PromptCommandView(command: ask.code) }
     }
 
     private func question(_ i: Int) -> some View {
         let q = ask.questions[i]
         let own = q.options.firstIndex { $0.kind == .text }
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: plain ? 2 : 6) {
             if !q.text.isEmpty {
                 Text(q.text)
-                    .font(.subheadline.weight(.medium))
+                    .font(.subheadline.weight(plain && title.isEmpty ? .semibold : .medium))
                     .foregroundStyle(Theme.Text.primary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.bottom, 2)
+                    .padding(.horizontal, inset)
+                    .padding(.top, plain ? 4 : 0)
+                    .padding(.bottom, plain ? 6 : 2)
             }
             ForEach(q.options.indices, id: \.self) { j in
                 if j != own { option(q.options[j], j + 1, in: i) }
@@ -414,7 +477,7 @@ struct LeadAskCard: View {
             Haptics.selection()
             focused = nil
             draft.pick(n, in: i, multi: multi)
-            if ask.atOnce, let a = draft.answers(ask) { send(a, n) }
+            if atOnce, let a = draft.answers(ask) { send(a, n) }
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 if multi {
@@ -422,12 +485,12 @@ struct LeadAskCard: View {
                         .foregroundStyle(picked ? Theme.Text.primary : Theme.Text.tertiary)
                         .contentTransition(.symbolEffect(.replace))
                 } else {
-                    Text(verbatim: "\(n)").monospacedDigit().foregroundStyle(Theme.Text.secondary)
+                    number(n, picked: picked)
                 }
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(o.title).foregroundStyle(Theme.Text.primary)
+                VStack(alignment: .leading, spacing: plain ? 2 : 3) {
+                    Text(o.title).fontWeight(plain ? .medium : .regular).foregroundStyle(Theme.Text.primary)
                     if !o.detail.isEmpty {
-                        Text(o.detail).font(.caption).foregroundStyle(Theme.Text.secondary)
+                        Text(o.detail).font(plain ? .footnote : .caption).foregroundStyle(Theme.Text.secondary)
                     }
                     if o.recommended {
                         Text("Recommended").font(.caption2).foregroundStyle(Theme.Text.tertiary)
@@ -436,23 +499,53 @@ struct LeadAskCard: View {
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                if ask.atOnce, sending == n { Spinner(size: .mini) }
+                if atOnce, sending == n { Spinner(size: .mini) }
             }
             .font(.subheadline)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, plain ? 10 : 12)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(picked && !multi ? Theme.accent.opacity(0.16) : Theme.Text.primary.opacity(0.06), in: Self.row)
-            .contentShape(Self.row)
+            .background(fill(picked && (plain || !multi)), in: row)
+            .contentShape(row)
         }
         .buttonStyle(.pressable)
         .accessibilityAddTraits(picked ? .isSelected : [])
     }
 
-    private static let row = RoundedRectangle(cornerRadius: 14, style: .continuous)
+    private func fill(_ picked: Bool) -> Color {
+        if plain { return Theme.Text.primary.opacity(picked ? 0.06 : 0) }
+        return picked ? Theme.accent.opacity(0.16) : Theme.Text.primary.opacity(0.06)
+    }
+
+    /// An option's number. On the inbox's page a small key, dark once it is
+    /// the one.
+    @ViewBuilder
+    private func number(_ n: Int, picked: Bool) -> some View {
+        if plain {
+            let key = RoundedRectangle(cornerRadius: 6, style: .continuous)
+            // It sits on the first line as a word does, and doesn't make it taller.
+            Text(verbatim: "0")
+                .hidden()
+                .frame(width: 20)
+                .overlay {
+                    Text(verbatim: "\(n)")
+                        .font(.caption2.weight(.medium))
+                        .monospacedDigit()
+                        .foregroundStyle(picked ? Theme.Surface.background : Theme.Text.secondary)
+                        .frame(width: 20, height: 20)
+                        .background(Theme.Text.primary.opacity(picked ? 1 : 0), in: key)
+                        .overlay(key.strokeBorder(Theme.Text.primary.opacity(picked ? 1 : 0.16), lineWidth: 1))
+                        .fixedSize()
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: "\(n)"))
+        } else {
+            Text(verbatim: "\(n)").monospacedDigit().foregroundStyle(Theme.Text.secondary)
+        }
+    }
 
     /// The answer in the person's own words, numbered after the options.
-    private func ownWords(_ i: Int, number: Int) -> some View {
+    private func ownWords(_ i: Int, number n: Int) -> some View {
         let q = ask.questions[i]
         let words = Binding(get: { draft.texts.indices.contains(i) ? draft.texts[i] : "" },
                             set: { draft.write($0, in: i, multi: q.multi) })
@@ -462,7 +555,7 @@ struct LeadAskCard: View {
             if q.multi {
                 Image(systemName: "pencil.line").foregroundStyle(Theme.Text.tertiary)
             } else {
-                Text(verbatim: "\(number)").monospacedDigit().foregroundStyle(Theme.Text.secondary)
+                number(n, picked: !draft.text(i).isEmpty)
             }
             Group {
                 if q.secret {
@@ -477,10 +570,10 @@ struct LeadAskCard: View {
             .accessibilityIdentifier("leadAskOwn")
         }
         .font(.subheadline)
-        .padding(.horizontal, 12)
+        .padding(.horizontal, plain ? 10 : 12)
         .padding(.vertical, 10)
-        .background(draft.text(i).isEmpty ? Theme.Text.primary.opacity(0.06) : Theme.accent.opacity(0.16), in: Self.row)
-        .contentShape(Self.row)
+        .background(fill(!draft.text(i).isEmpty), in: row)
+        .contentShape(row)
         .onTapGesture { focused = i }
     }
 
@@ -504,13 +597,14 @@ struct LeadAskCard: View {
         } label: {
             HStack(spacing: 6) {
                 if sending == 0 { Spinner(size: .mini, tint: Theme.Surface.background) }
-                Text("Submit")
+                Text(sendTitle ?? String(localized: "Submit"))
             }
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Theme.Surface.background)
+            // Nothing picked yet: a quiet place to look at, not a grey slab.
+            .foregroundStyle(plain && answers == nil ? Theme.Text.tertiary : Theme.Surface.background)
             .frame(maxWidth: .infinity)
-            .frame(height: 40)
-            .background(Theme.Text.primary.opacity(answers == nil ? 0.3 : 1), in: Capsule())
+            .frame(height: plain ? 44 : 40)
+            .background(Theme.Text.primary.opacity(answers != nil ? 1 : plain ? 0.06 : 0.3), in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(.pressable)
@@ -522,6 +616,9 @@ struct LeadAskCard: View {
     /// Deny, the grant for the chat, Allow: as on the chat's own card.
     private var approval: some View {
         let options = ask.questions[0].options
+        // With no hand beside the title, the button itself says it is a
+        // dangerous one.
+        let yes = plain && ask.danger ? Theme.Text.destructive : Theme.Text.primary
         return HStack(spacing: 8) {
             ForEach([LeadAsk.Option.Kind.deny, .allowAlways, .allowOnce], id: \.self) { kind in
                 if let j = options.firstIndex(where: { $0.kind == kind }) {
@@ -536,7 +633,7 @@ struct LeadAskCard: View {
                             .overlay { if sending == j + 1 { Spinner(size: .mini, tint: filled ? Theme.Surface.background : nil) } }
                             .frame(maxWidth: .infinity)
                             .frame(height: 38)
-                            .background(Theme.Text.primary.opacity(filled ? 1 : 0.08), in: Capsule())
+                            .background(filled ? yes : Theme.Text.primary.opacity(0.08), in: Capsule())
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.pressable)

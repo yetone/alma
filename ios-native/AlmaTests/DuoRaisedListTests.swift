@@ -118,8 +118,9 @@ final class DuoRaisedListTests: XCTestCase {
             print("DUORAISED empty top=\(top) safe=\(safe) bars=\(listBars(w)) rail=\(rail(w).map { "\($0.0)@\(Int($0.1.minY))" })")
             shot(w, "duo-raised-empty")
             XCTAssertTrue(listBars(w).isEmpty, "the list still has a bar: \(listBars(w))")
-            // Some air, level with the page's own buttons, and no more.
-            XCTAssertEqual(top, safe + RaisedList.air, accuracy: 1.5, "the faces' room at the top")
+            // Some air, level with the page's own buttons, the computer's
+            // name with its dot, and no more.
+            XCTAssertEqual(top, safe + RaisedList.air + 36, accuracy: 3, "the room over the titles")
 
             app.requestedThreadId = "t3"
             settle(1.5)

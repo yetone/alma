@@ -1,8 +1,11 @@
 package app
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -35,6 +38,12 @@ func TestHdMachineFilesListedThere(t *testing.T) {
 				return
 			}
 			w.Write([]byte("# on mac2\n"))
+		case "/api/herdr/upload":
+			mu.Lock()
+			asked[len(asked)-1] = r.URL.Path + " " + q.Get("machine")
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte(`{"path":"/Users/me/Library/Application Support/alma/herdr/uploads/20261228-shot.png"}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -42,6 +51,8 @@ func TestHdMachineFilesListedThere(t *testing.T) {
 	defer srv.Close()
 
 	a := artConvApp(t)
+	a.ctx = context.Background()
+	pump := remotePreviewPump(t, a)
 	a.client = api.NewClient(srv.URL)
 	a.current, a.cv.page = "", "/agents"
 	sel := &hdcSel{HostID: "local", Pane: herdr.ChatPane{ID: "p1", Cwd: "/srv/app"}, Machine: "mac2"}
@@ -54,6 +65,7 @@ func TestHdMachineFilesListedThere(t *testing.T) {
 
 	a.artHdBind(artHdOwnerOf(sel))
 	s := a.artS()
+	artConvWait(t, "mac2 to say it has no Alma", func() bool { pump(); return !s.binding })
 	m := s.hdMach
 	if m == nil || m.machine != "mac2" || m.root != "/srv/app" || s.wsID != "" {
 		t.Fatalf("not bound to mac2's folder: %+v ws=%q", m, s.wsID)
@@ -61,6 +73,7 @@ func TestHdMachineFilesListedThere(t *testing.T) {
 	wait := func(what string, ok func() bool) {
 		t.Helper()
 		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			pump()
 			mu.Lock()
 			done := ok()
 			mu.Unlock()
@@ -87,14 +100,43 @@ func TestHdMachineFilesListedThere(t *testing.T) {
 	if m.view.msg == "" || m.view.text != "" {
 		t.Fatalf("too large a file shown: %+v", m.view)
 	}
+
+	// Videos and PDFs open via streaming apBinaryPreview without buffering into
+	// RAM or hitting the old 8 MB limit.
+	beforeCount := len(asked)
+	a.hdMachOpen(m, "/srv/app/promo.mp4")
+	if m.view.loading || m.view.artKind != artKindVideo || m.view.msg != "" {
+		t.Fatalf("video view: %+v", m.view)
+	}
+	if len(asked) != beforeCount {
+		t.Fatalf("video should stream via apServer, not buffer via HerdrMachineRead")
+	}
+	if u := hdMachFileURL(a.client, "mac2", "/srv/app/promo.mp4"); u != srv.URL+"/api/herdr/machine/read?machine=mac2&path=%2Fsrv%2Fapp%2Fpromo.mp4" {
+		t.Fatalf("hdMachFileURL = %q", u)
+	}
+
+	// Machine chat image URLs read from /api/herdr/machine/read rather than local disk.
+	sel.Backend = herdr.NewChatBackend("local", srv.URL)
+	if u := hdcImageURLFor(sel, "/Users/me/Library/Application Support/alma/herdr/uploads/shot.png"); u != srv.URL+"/api/herdr/machine/read?machine=mac2&path=%2FUsers%2Fme%2FLibrary%2FApplication+Support%2Falma%2Fherdr%2Fuploads%2Fshot.png" {
+		t.Fatalf("hdcImageURLFor machine = %q", u)
+	}
+	// An image out of the transcript has an address, not a path there.
+	if u := hdcImageURLFor(sel, "/api/herdr/image/10a7.png"); u != srv.URL+"/api/herdr/image/10a7.png" {
+		t.Fatalf("hdcImageURLFor of a transcript's image = %q", u)
+	}
+	if up, err := sel.Backend.UploadTo(context.Background(), []byte("PNG"), "image/png", "", "mac2"); err != nil || up != "/Users/me/Library/Application Support/alma/herdr/uploads/20261228-shot.png" {
+		t.Fatalf("UploadTo machine = %q, err=%v", up, err)
+	}
+
 	mu.Lock()
 	defer mu.Unlock()
 	for _, q := range asked {
-		if q[len(q)-1] == ' ' {
+		if q[len(q)-1] == ' ' && !strings.HasPrefix(q, "/api/herdr/machine-alma/") {
 			t.Fatalf("asked without a path: %q", q)
 		}
 	}
-	if len(asked) == 0 || asked[0] != "/api/herdr/machine/list mac2 /srv/app" {
+	listed := slices.IndexFunc(asked, func(q string) bool { return strings.HasPrefix(q, "/api/herdr/machine/") })
+	if listed < 0 || asked[listed] != "/api/herdr/machine/list mac2 /srv/app" {
 		t.Fatalf("asked: %q", asked)
 	}
 

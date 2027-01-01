@@ -5,6 +5,8 @@ import me.yetone.alma.networking.LeadOpen
 import me.yetone.alma.networking.LegionJson
 import me.yetone.alma.networking.LegionView
 import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.KeyValue
+import me.yetone.alma.support.PairingScoped
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -190,6 +192,28 @@ class LegionTest {
         val v = LegionJson.view(JsonValue.parse(DevLegion.json))
         assertNotNull(v)
         assertEquals(5, v!!.op.regions.size)
+    }
+
+    // A task typed for a squad and not sent is kept, each squad its own, and
+    // an empty box keeps nothing (as LegionTests.testDraftPerSquad on iOS).
+    @Test fun draftPerSquad() {
+        val map = HashMap<String, String>()
+        val saved = PairingScoped.store
+        PairingScoped.store = object : KeyValue {
+            override fun get(key: String) = map[key]
+            override fun set(key: String, value: String?) { if (value == null) map.remove(key) else map[key] = value }
+            override fun contains(key: String) = map.containsKey(key)
+        }
+        try {
+            assertEquals("", LegionDraft.text("a"))
+            LegionDraft.keep("Ship offline\nmode ", "a")
+            assertEquals("Ship offline\nmode ", LegionDraft.text("a"))
+            assertEquals("", LegionDraft.text("b"))
+            LegionDraft.keep(" \n", "a")
+            assertTrue(map.isEmpty())
+        } finally {
+            PairingScoped.store = saved
+        }
     }
 
     @Test fun openRequestGoesStale() {

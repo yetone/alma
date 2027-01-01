@@ -1,6 +1,6 @@
 import { NoSuchToolError, type ToolCallRepairFunction, type ToolSet } from 'ai';
 import { jsonrepair } from 'jsonrepair';
-import { bashInput } from './bashInput';
+import { bashInput, hasBashTimeoutAlias } from './bashInput';
 
 /**
  * Self-healing for malformed tool calls.
@@ -527,12 +527,12 @@ export function healToolInput(schema: JsonSchemaLike | undefined, rawInput: unkn
     const healed: Record<string, unknown> = {};
     let changed = reparsed;
 
-    // Bash's limit under its old name, seconds and all (a script's call has no
-    // schema to read it).
-    if (toolName === 'Bash' && 'timeout' in parsed && 'timeout_ms' in properties) {
+    // Bash's limit under its old name or another harness's, seconds and all (a
+    // script's call has no schema to read it).
+    if (toolName === 'Bash' && hasBashTimeoutAlias(parsed) && 'timeout_ms' in properties) {
         parsed = bashInput(parsed) as Record<string, unknown>;
         changed = true;
-        notes.push("read 'timeout' as 'timeout_ms'");
+        notes.push("read the time limit as 'timeout_ms'");
     }
 
     // Pass 1: rename misnamed keys onto schema properties.

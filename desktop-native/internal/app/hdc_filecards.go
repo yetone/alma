@@ -1,13 +1,22 @@
 package app
 
 // The files an agent hands over in its reply — the PDF it exported, the
-// sheet it filled in — show under the reply as cards that open them, as
+// sheet it filled in — show under the reply as rows that open them, as
 // a file `alma send file` sends shows in Alma's own chat. Source files a
 // reply cites stay links in its text.
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -24,7 +33,10 @@ import (
 // hdcLoosePath is whether s reads as a whole absolute path, whatever its
 // name has in it (spaces, Chinese, brackets): the ones hdcCodePathRe, made
 // for source paths, leaves out.
-func hdcLoosePath(s string) bool {
+func hdcLoosePath(s string) bool { return hdcLoosePathOn(s, runtime.GOOS == "windows") }
+
+// hdcLoosePathOn is hdcLoosePath on a computer that has drives, or not.
+func hdcLoosePathOn(s string, drives bool) bool {
 	if len(s) < 3 || len(s) > 1024 || strings.ContainsAny(s, "\n`<>|*?\"") || strings.Contains(s, "://") {
 		return false
 	}
@@ -34,18 +46,20 @@ func hdcLoosePath(s string) bool {
 	if strings.HasPrefix(s, `~\`) { // the home folder as Windows writes it
 		return !strings.HasSuffix(s, `\`)
 	}
-	return runtime.GOOS == "windows" && len(s) > 3 && s[1] == ':' && (s[2] == '\\' || s[2] == '/')
+	return drives && len(s) > 3 && s[1] == ':' && (s[2] == '\\' || s[2] == '/')
 }
 
 // hdcBarePath is the path a line of a reply is, when it is nothing else
 // (perhaps a list item, perhaps ending in a full stop); "" when it is not.
-func hdcBarePath(line string) string {
+func hdcBarePath(line string) string { return hdcBarePathOn(line, runtime.GOOS == "windows") }
+
+func hdcBarePathOn(line string, drives bool) string {
 	t := strings.TrimSpace(line)
 	for _, pre := range []string{"- ", "* ", "+ "} {
 		t = strings.TrimPrefix(t, pre)
 	}
 	t = strings.TrimRight(t, " 。.,，:：;；")
-	if hdcLoosePath(t) {
+	if hdcLoosePathOn(t, drives) {
 		return t
 	}
 	return ""
@@ -132,69 +146,144 @@ func hdcReplyFiles(text, cwd, home string) []string {
 	return files
 }
 
-// hdcFileCards puts the cards of the files a reply hands over under it.
-func (a *App) hdcFileCards(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, text string) {
-	if ps.sel == nil || ps.sel.Remote {
-		return
+// hdcFarLinkRe is where a link goes: hdcRemoteReplyLinked's own, or one the
+// agent wrote.
+var hdcFarLinkRe = lazyre.New(`\]\((?:<([^>
+]+)>|([^)\s]+))\)`)
+
+// hdcReplyFilesFar is hdcReplyFiles for a pane on another computer: the
+// paths its text links, once that computer says they are there.
+func (a *App) hdcReplyFilesFar(ps *hdcPaneSt, text string) []string {
+	if ps.sel.Backend == nil || !strings.ContainsAny(text, `/\`) {
+		return nil
 	}
-	files := hdcReplyFiles(text, ps.sel.Pane.Cwd, hdcHome())
-	if len(files) == 0 {
-		return
-	}
-	ui.Column(c.Key("hdc-files")).Gap(6.5).FillWidth().MaxWidth(440).Margin(3.25, 0, 0, 0).Children(func() {
-		for _, abs := range files {
-			if ps.sentFiles[abs] {
-				continue // its card is with the call that sent it
+	cwd := a.hdcRemoteCwd(ps.sel)
+	key := hdcReplyFilesKey{cwd: "\x00far" + cwd, text: text}
+	hdcCardsMu.Lock()
+	e, ok := hdcCardsM[key]
+	hdcCardsMu.Unlock()
+	if !ok {
+		linked := hdcRemoteReplyLinked(text)
+		for _, m := range hdcFarLinkRe.FindAllStringSubmatch(linked, -1) {
+			abs, _, _, ok := a.hdcRemoteFilePath(m[1]+m[2], ps.sel)
+			if ok && hdcDeliverable(abs, cwd) && !slices.Contains(e.files, abs) {
+				e.files = append(e.files, abs)
 			}
-			ui.Column(c.Key(abs)).FillWidth().Children(func() { a.hdcFileCard(c, p, abs) })
 		}
-	})
+		hdcCardsMu.Lock()
+		if len(hdcCardsM) >= 512 {
+			hdcCardsPrev, hdcCardsM = hdcCardsM, make(map[hdcReplyFilesKey]hdcCardsE, 64)
+		}
+		hdcCardsM[key] = e
+		hdcCardsMu.Unlock()
+	}
+	if len(e.files) == 0 {
+		return nil
+	}
+	at := a.hdcOwnerURL(ps.sel) // hd_far.go
+	if at == nil {
+		return nil
+	}
+	var files []string
+	for _, abs := range e.files {
+		u := at("/api/files-abs?maxBytes=4096&path=" + herdr.EncodeURIComponent(abs))
+		hdcLbChats[u] = ps.key
+		if a.sheetPeek(u, abs).there {
+			files = append(files, abs)
+		}
+	}
+	return files
 }
 
-// hdcFileCard is one file's card: a click opens it in its app.
-func (a *App) hdcFileCard(c *ui.Context, p *theme.Palette, abs string) {
-	title := filepath.Base(abs)
-	kind := msgFileKind(abs)
-	sub := filepath.Dir(abs)
-	if home := hdcHome(); home != "" && strings.HasPrefix(sub, home+string(filepath.Separator)) {
-		sub = "~" + sub[len(home):]
+// hdcFileCards puts the files a reply hands over under it.
+func (a *App) hdcFileCards(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, text string) {
+	defer func() { a.sheets().over = "" }() // the next reply's names are its own
+	if ps.sel == nil {
+		return
 	}
-	if ext := strings.ToUpper(msgExt(abs)); ext != "" {
-		switch kind {
-		case "artifactDocument", "document", "pdf":
-			sub = i18n.T("chat.endResource.documentFileType", "Document · {{extension}}", "extension", ext)
-		case "spreadsheet":
-			sub = i18n.T("chat.endResource.spreadsheetFileType", "Spreadsheet · {{extension}}", "extension", ext)
-		case "presentation":
-			sub = i18n.T("chat.endResource.presentationFileType", "Slides · {{extension}}", "extension", ext)
-		case "folder":
-			sub = i18n.T("chat.endResource.archiveFileType", "Archive · {{extension}}", "extension", ext)
+	names, sel := []string(nil), (*hdcSel)(nil)
+	if ps.sel.far() {
+		names, sel = a.hdcReplyFilesFar(ps, text), ps.sel
+	} else {
+		names = hdcReplyFiles(text, ps.sel.Pane.Cwd, hdcHome())
+	}
+	var files []replyFile
+	for _, abs := range names {
+		if !ps.sentFiles[abs] { // else it is with the call that sent it
+			files = append(files, a.hdcReplyFile(c, p, ps, sel, abs, ""))
 		}
 	}
+	if len(files) == 0 {
+		return // an empty column would still take a gap
+	}
+	a.replyFiles(c.Key("hdc-files"), p, files)
+}
+
+// hdcDirName is the parent directory of a POSIX or Windows path.
+func hdcDirName(p string) string {
+	t := strings.TrimRight(p, `/\`)
+	i := strings.LastIndexAny(t, `/\`)
+	if i < 0 {
+		return "."
+	}
+	if i == 0 {
+		return t[:1]
+	}
+	if i == 2 && len(t) > 2 && t[1] == ':' {
+		return t[:3]
+	}
+	return t[:i]
+}
+
+// hdcReplyFile is one file of ps's chat (reply_sheets.go), on sel's computer
+// (nil: this one), with what the agent said the file is: a click opens it in
+// its app. On a remote pane or hc machine, opening or revealing downloads the
+// file via the pane's sent-file route first.
+func (a *App) hdcReplyFile(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, sel *hdcSel, abs, caption string) replyFile {
+	far := sel.far()
+	title := rcBase(abs)
+	home := ""
+	if !far {
+		home = hdcHome()
+	}
+	place := replyFilePlace(abs, title, home)
 	open := func() {
 		if webFileUI {
 			a.webDownloadPath(a.hdcSide(), abs)
 			return
 		}
 		if mygo.App.IsReady() {
+			if far && hdcSentURL(sel, abs) != "" {
+				a.hdcSentOpen(sel, abs, false)
+				return
+			}
 			_ = a.sideOpenPath(a.hdcSide(), abs) // a remote pane's file is on its computer
 		}
 	}
 	reveal := func() {
 		if mygo.App.IsReady() {
+			if far && hdcSentURL(sel, abs) != "" {
+				a.hdcSentOpen(sel, abs, true)
+				return
+			}
 			a.sideReveal(a.hdcSide(), abs)
 		}
 	}
 	revealLabel := fileRevealLabel() // hdc_linkmenu.go
-	onArrow := reveal
-	arrowLabel := revealLabel
+	act := &replyAction{icon: luFolder, label: revealLabel, run: reveal}
 	if webFileUI {
-		onArrow = open
-		arrowLabel = webDownloadLabel()
+		act = nil // a click on the row downloads it
 	}
-	a.w5CardShell(c, p, func() { ui.Image(c, msgFileIcon(kind)).Size(18, 18) }, title, abs, nil, sub,
-		i18n.T("chat.endResource.openResource", "Open {{filename}}", "filename", title), open, onArrow, arrowLabel,
-		func(mn *ui.Menu) {
+	it := replyItem{
+		mark:    replyFileMark(c, p, abs, false),
+		title:   title,
+		tip:     func(t ui.Element) { t.Tooltip(abs) },
+		place:   place,
+		caption: caption,
+		label:   i18n.T("chat.endResource.openResource", "Open {{filename}}", "filename", title),
+		about:   place,
+		act:     act,
+		menu: func(mn *ui.Menu) {
 			if webFileUI {
 				if mn.Item(webDownloadLabel()).Chosen() {
 					open()
@@ -211,7 +300,31 @@ func (a *App) hdcFileCard(c *ui.Context, p *theme.Palette, abs string) {
 			if mn.Item(i18n.T("chat.endResource.copyPath", "Copy path")).Chosen() {
 				c.WriteClipboard(abs)
 			}
-		})
+		},
+	}
+	f := replyFile{item: it, run: open, path: abs, local: !far && !webFileUI}
+	if f.local {
+		f.item.place = replyFileSized(place, abs)
+	}
+	switch {
+	case !far:
+		f.faceOf(func(u string) string { return u })
+	default:
+		if at := a.hdcOwnerURL(sel); at != nil {
+			f.chat = ps.key
+			f.faceOf(at)
+		}
+	}
+	return f
+}
+
+// hdcFileLine is a file told in a line: one that should have been seen, and
+// is gone.
+func (a *App) hdcFileLine(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, abs, caption string) {
+	f := a.hdcReplyFile(c, p, ps, ps.sel, abs, caption)
+	if replyRowView(c, p, f.item) {
+		f.run()
+	}
 }
 
 // ---- alma send ----
@@ -228,18 +341,38 @@ func hdcSentFiles(t *herdr.ToolCall) []string {
 }
 
 // hdcSent is one file an `alma send` gave the user; a widget's is a page
-// the chat draws (hdc_widget.go), titled by the words after its path.
+// the chat draws (hdc_widget.go).
 type hdcSent struct {
-	path   string
-	widget bool
-	title  string
-	call   string // the tool call that sent it: a file sent twice is two widgets
+	path    string
+	widget  bool
+	caption string // what the agent said the file is; a widget's title
+	call    string // the tool call that sent it: a file sent twice is two widgets
 }
 
-// A POSIX path sent to a Windows client belongs to the pane's host.
-// Only a widget fetched from that host may use it, never a local file open.
+// A remote pane's path belongs to that host (POSIX or Windows alike);
+// a local pane's path must be native-absolute on this computer.
 func (s hdcSent) usableIn(sel *hdcSel) bool {
-	return filepath.IsAbs(s.path) || (s.widget && strings.HasPrefix(s.path, "/") && hdcWidgetSrcOf(sel, s.path).far)
+	if hdcWidgetSrcOf(sel, s.path).far {
+		return rcIsAbs(s.path)
+	}
+	return filepath.IsAbs(s.path)
+}
+
+// hdcResolveSentPath cleans an absolute sent path from any OS (POSIX `/…`,
+// Windows `C:\…` or `C:/…`, UNC `\\…`), returning "" for relative paths or
+// bare file names.
+func hdcResolveSentPath(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if p := hdcResolvePath(raw, "", ""); p != "" {
+		return p
+	}
+	if rcIsAbs(raw) {
+		return raw
+	}
+	return ""
 }
 
 // hdcSentCalls is what a finished shell call sent, in order: the lines
@@ -250,6 +383,9 @@ func (s hdcSent) usableIn(sel *hdcSel) bool {
 // or after a heredoc whose page has an apostrophe in it, hid the file from
 // the command line, and every widget an agent sent after its first few
 // tests said "Sent" and drew nothing (Discord/GitHub: RRR, #936).
+//
+// The caption is on the line after it; a CLI from before captions printed
+// none, and there it is the words the command line has after the path.
 func hdcSentCalls(t *herdr.ToolCall) []hdcSent {
 	if t == nil || !t.Done {
 		return nil
@@ -258,9 +394,12 @@ func hdcSentCalls(t *herdr.ToolCall) []hdcSent {
 	if out := hdcSentOutput(t.Result); len(out) > 0 {
 		for i := range out {
 			out[i].call = t.ID
-			for _, c := range fromCmd {
+			for j, c := range fromCmd {
 				if c.path == out[i].path && c.widget == out[i].widget {
-					out[i].title = c.title
+					if out[i].caption == "" {
+						out[i].caption = c.caption
+					}
+					fromCmd = slices.Delete(fromCmd, j, j+1) // one send, one line
 					break
 				}
 			}
@@ -276,8 +415,9 @@ func hdcSentCalls(t *herdr.ToolCall) []hdcSent {
 	return fromCmd
 }
 
-// hdcSentLine is the line `alma send` prints in a herdr pane (bin/alma).
-var hdcSentLine = lazyre.New(`(?m)^✅ Sent (.+) to the user: (their Alma chat draws it as a live widget|it shows in their Alma chat as a file they can open)\.\s*$`)
+// hdcSentLine is the line `alma send` prints in a herdr pane (bin/alma), with
+// the caption line right after it.
+var hdcSentLine = lazyre.New(`(?m)^✅ Sent (.+) to the user: (their Alma chat draws it as a live widget|it shows in their Alma chat as a file they can open)\.[ \t\r]*$(?:\nCaption: (.*)$)?`)
 
 // hdcSentOutput is what a call's output says `alma send` sent.
 func hdcSentOutput(out string) []hdcSent {
@@ -287,12 +427,12 @@ func hdcSentOutput(out string) []hdcSent {
 	var sent []hdcSent
 	for _, m := range hdcSentLine.FindAllStringSubmatch(out, -1) {
 		// No cwd or home: accept absolute paths only, including a remote
-		// pane's POSIX paths even when the client runs on Windows.
-		p := hdcResolvePath(strings.TrimSpace(m[1]), "", "")
+		// pane's POSIX or Windows paths across platforms.
+		p := hdcResolveSentPath(m[1])
 		if p == "" { // an older CLI's bare file name
 			continue
 		}
-		sent = append(sent, hdcSent{path: p, widget: strings.HasSuffix(m[2], "live widget")})
+		sent = append(sent, hdcSent{path: p, widget: strings.HasSuffix(m[2], "live widget"), caption: strings.TrimSpace(m[3])})
 	}
 	return sent
 }
@@ -315,7 +455,7 @@ func hdcSentCmd(t *herdr.ToolCall) []hdcSent {
 		}
 		if i > 0 { // a command, not a word of another's
 			switch words[i-1] {
-			case "&&", "||", ";", "|":
+			case "&&", "||", ";", "|", "&":
 			default:
 				continue
 			}
@@ -325,51 +465,72 @@ func hdcSentCmd(t *herdr.ToolCall) []hdcSent {
 		default:
 			continue
 		}
-		widget := words[i+2] == "widget"
-		for j := i + 3; j < len(words); j++ {
-			a := words[j]
-			if a == "&&" || a == "||" || a == ";" || a == "|" {
-				break
-			}
-			if a == "--chat" || a == "--thread" || a == "--text" {
-				j++
-				continue
-			}
-			if strings.HasPrefix(a, "~/") {
-				if h := hdcHome(); h != "" {
-					a = filepath.Join(h, a[2:])
-				}
-			}
-			if p := hdcResolvePath(a, "", ""); p != "" {
-				s := hdcSent{path: p, widget: widget}
-				if widget {
-					var title []string
-					for k := j + 1; k < len(words) && !hdcShellOp(words[k]); k++ {
-						title = append(title, words[k])
+		// As bin/alma reads them: the path, then the caption's words, with
+		// flags anywhere among them.
+		var pos []string
+		flag := ""
+		for j := i + 3; j < len(words) && !hdcShellOp(words[j]); j++ {
+			switch words[j] {
+			case "--caption", "--chat", "--thread", "--text", "--asset", "--desc", "--description", "--id", "--card-id":
+				if j+1 < len(words) && !hdcShellOp(words[j+1]) {
+					j++
+					if words[j-1] == "--caption" {
+						flag = words[j]
 					}
-					s.title = strings.Join(title, " ")
 				}
-				out = append(out, s)
+			default:
+				pos = append(pos, words[j])
 			}
-			break
 		}
+		if len(pos) == 0 {
+			continue
+		}
+		file := pos[0]
+		if strings.HasPrefix(file, "~/") {
+			if h := hdcHome(); h != "" {
+				file = filepath.Join(h, file[2:])
+			}
+		}
+		p := hdcResolveSentPath(file)
+		if p == "" {
+			continue
+		}
+		caption := flag
+		if caption == "" {
+			caption = strings.Join(pos[1:], " ")
+		}
+		caption = strings.Join(strings.Fields(caption), " ")
+		if hdcSentShellVar.MatchString(caption) {
+			caption = "" // "$NOTE" is what the shell was told, not what was said
+		}
+		out = append(out, hdcSent{path: p, widget: words[i+2] == "widget", caption: caption})
 	}
 	return out
 }
 
-func hdcShellOp(w string) bool { return w == "&&" || w == "||" || w == ";" || w == "|" }
+// hdcSentShellVar is a caption the shell still had to fill in.
+var hdcSentShellVar = lazyre.New("\\$[A-Za-z_{(]|`")
+
+func hdcShellOp(w string) bool {
+	return w == "&&" || w == "||" || w == ";" || w == "|" || w == "&"
+}
 
 // hdcShellWords splits a command line as a shell would its words: quotes
-// and backslashes, with && || ; | and newlines words of their own.
+// and backslashes, with && || ; | & and newlines words of their own, and
+// redirections left out.
 func hdcShellWords(s string) []string {
 	var words []string
 	var b strings.Builder
-	in := false
+	// quoted: part of the word was quoted, so its digits are no descriptor.
+	// target: the next word is where a redirection goes.
+	in, quoted, target := false, false, false
 	flush := func() {
 		if in {
-			words = append(words, b.String())
+			if !target {
+				words = append(words, b.String())
+			}
 			b.Reset()
-			in = false
+			in, quoted, target = false, false, false
 		}
 	}
 	rs := []rune(s)
@@ -377,12 +538,12 @@ func hdcShellWords(s string) []string {
 		r := rs[i]
 		switch {
 		case r == '\'':
-			in = true
+			in, quoted = true, true
 			for i++; i < len(rs) && rs[i] != '\''; i++ {
 				b.WriteRune(rs[i])
 			}
 		case r == '"':
-			in = true
+			in, quoted = true, true
 			for i++; i < len(rs) && rs[i] != '"'; i++ {
 				if rs[i] == '\\' && i+1 < len(rs) && strings.ContainsRune("\"\\$`", rs[i+1]) {
 					i++
@@ -392,16 +553,31 @@ func hdcShellWords(s string) []string {
 		case r == '\\' && i+1 < len(rs):
 			i++
 			if rs[i] != '\n' {
-				in = true
+				in, quoted = true, true
 				b.WriteRune(rs[i])
 			}
 		case r == ' ' || r == '\t':
 			flush()
 		case r == '\n' || r == ';':
 			flush()
+			target = false
 			words = append(words, ";")
+		case r == '<' || r == '>':
+			// 2>&1, >/dev/null, &>log: the digits right before it are its own.
+			if in && !quoted && strings.Trim(b.String(), "0123456789") == "" {
+				b.Reset()
+				in = false
+			}
+			flush()
+			for i+1 < len(rs) && strings.ContainsRune("<>&|", rs[i+1]) {
+				i++
+			}
+			target = true
+		case r == '&' && i+1 < len(rs) && rs[i+1] == '>':
+			flush()
 		case r == '&' || r == '|':
 			flush()
+			target = false
 			op := string(r)
 			if i+1 < len(rs) && rs[i+1] == r {
 				op += string(r)
@@ -417,8 +593,139 @@ func hdcShellWords(s string) []string {
 	return words
 }
 
+// hdcSentURL is the pane's host URL serving a file its agent sent
+// (/api/herdr/sent, or /api/herdr/machine/read for an hc machine's pane).
+func hdcSentURL(sel *hdcSel, abs string) string {
+	if sel == nil || sel.Backend == nil || abs == "" {
+		return ""
+	}
+	if sel.Machine != "" {
+		q := url.Values{"machine": {sel.Machine}, "path": {abs}}
+		return sel.Backend.URL("/api/herdr/machine/read?" + q.Encode())
+	}
+	if sel.Pane.ID == "" {
+		return ""
+	}
+	return sel.Backend.URL("/api/herdr/sent?pane=" + herdr.EncodeURIComponent(sel.Pane.ID) + "&path=" + herdr.EncodeURIComponent(abs))
+}
+
+// hdcSentDownload fetches a sent file from sel's host into this computer's
+// remote-file cache so the OS can open or reveal it.
+func (a *App) hdcSentDownload(sel *hdcSel, abs string) (string, error) {
+	u := hdcSentURL(sel, abs)
+	if u == "" {
+		return "", os.ErrNotExist
+	}
+	sum := sha256.Sum256([]byte(sel.HostID + "\x00" + sel.Machine + "\x00" + abs))
+	dir := filepath.Join(os.TempDir(), "alma-remote", hex.EncodeToString(sum[:8]))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	name := rcBase(abs)
+	if name == "" || name == "." || name == ".." {
+		name = "file"
+	}
+	out := filepath.Join(dir, name)
+	req, err := http.NewRequestWithContext(a.ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return "", err
+	}
+	var hc http.Client
+	if sel.Backend.HTTP != nil {
+		hc = *sel.Backend.HTTP
+	}
+	hc.Timeout = 0
+	resp, err := hc.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	tmp, err := os.CreateTemp(dir, ".part-*")
+	if err != nil {
+		return "", err
+	}
+	tmpPath := tmp.Name()
+	_, cpErr := io.Copy(tmp, resp.Body)
+	closeErr := tmp.Close()
+	if cpErr != nil {
+		_ = os.Remove(tmpPath)
+		return "", cpErr
+	}
+	if closeErr != nil {
+		_ = os.Remove(tmpPath)
+		return "", closeErr
+	}
+	if err := os.Rename(tmpPath, out); err != nil {
+		_ = os.Remove(tmpPath)
+		return "", err
+	}
+	return out, nil
+}
+
+// plain reports a file that shows as a row, not drawn in the chat itself.
+func (s hdcSent) plain() bool {
+	return !s.widget && msgFileKind(s.path) != "image" && !cvIsVideo("", s.path)
+}
+
+// hdcSentOpen downloads a remote pane's sent file and opens or reveals it.
+func (a *App) hdcSentOpen(sel *hdcSel, abs string, reveal bool) {
+	sd := rcSide{remote: true, host: sel.computer(), name: sel.computerName()}
+	go func() {
+		local, err := a.hdcSentDownload(sel, abs)
+		if err != nil {
+			a.update(func() { a.sideFileError(sd, abs, err) })
+			return
+		}
+		a.update(func() {
+			if reveal {
+				mygo.Shell.ShowItemInFolder(local)
+			} else {
+				_ = mygo.Shell.OpenPath(local)
+			}
+		})
+	}()
+}
+
+// hdcSentVideo plays a video sent via `alma send video|file` inline in the
+// herdr chat, proxied through apServer so both local and remote panes seek
+// cleanly with Range requests.
+func (a *App) hdcSentVideo(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s hdcSent, idx int) {
+	abs := s.path
+	u := hdcSentURL(ps.sel, abs)
+	if u == "" && !ps.sel.Remote && ps.sel.Machine == "" {
+		u = abs
+	}
+	if u == "" {
+		replyRows(c, p, 1, func(int) { a.hdcFileLine(c, p, ps, abs, s.caption) })
+		return
+	}
+	maxH := ps.chatH * .6
+	if maxH <= 0 {
+		maxH = 360
+	}
+	key := "hdc-vid:" + ps.key + ":" + s.call + ":" + strconv.Itoa(idx) + ":" + abs
+	ui.Box(c.Key("vid:" + s.call + ":" + strconv.Itoa(idx) + ":" + abs)).AlignSelf(ui.Start).MaxWidthPercent(100).Children(func() {
+		a.cvInlineVideo(c, p, key, u, cvVidMaxW, maxH)
+	})
+	hdcSentCaption(c, p, s.caption)
+}
+
+// hdcSentCaption is what the agent said a sent picture or video is, right
+// under it, as wide as a file's card gets.
+func hdcSentCaption(c *ui.Context, p *theme.Palette, caption string) {
+	if caption == "" {
+		return
+	}
+	ui.Text(c, caption).FontSize(11.5).LineHeight(1.4).TextColor(p.MutedForeground).MaxWidth(440).Margin(chatTight, 0, 0, 0)
+}
+
 // hdcSentCards shows, under a group of steps, the files its calls sent:
-// pictures as pictures, other files as cards.
+// widgets drawn inline, pictures as pictures, videos as inline players,
+// and other files as rows, those sent one after another on one surface (on
+// both local and remote panes).
 func (a *App) hdcSentCards(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, g []herdr.ChatItem) {
 	var files []hdcSent
 	for i := range g {
@@ -436,23 +743,50 @@ func (a *App) hdcSentCards(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, g []h
 	if ps.sentFiles == nil {
 		ps.sentFiles = map[string]bool{}
 	}
-	ui.Column(c.Key("hdc-sent")).Gap(6.5).FillWidth().Children(func() {
-		for _, s := range files {
-			abs := s.path
+	ui.Column(c.Key("hdc-sent")).Gap(chatStep).FillWidth().Children(func() {
+		for i, n := 0, 0; i < len(files); i += n {
+			s, abs := files[i], files[i].path
 			ps.sentFiles[abs] = true
+			n = 1
 			if s.widget {
 				// Drawn from the pane's own computer, or a note saying why not.
 				a.hdcWidget(c, p, ps, s) // hdc_widget.go
 				continue
 			}
-			if msgFileKind(abs) == "image" {
-				a.hdcImageCol(c, p, ps, abs, 260)
+			cell := ui.Column(c.Key(fmt.Sprintf("%d:%s", i, abs))).FillWidth()
+			switch {
+			case msgFileKind(abs) == "image":
+				cell.Children(func() {
+					if a.hdcSentImage(c, p, ps, abs, 260) {
+						hdcSentCaption(c, p, s.caption)
+						return
+					}
+					// Deleted since, or not readable: its card says so much,
+					// where nothing left a blank as tall as the gaps around it.
+					replyRows(c.Key("card"), p, 1, func(int) { a.hdcFileLine(c, p, ps, abs, s.caption) })
+				})
+			case cvIsVideo("", abs):
+				cell.Children(func() { a.hdcSentVideo(c, p, ps, s, i) })
+			default:
+				for i+n < len(files) && files[i+n].plain() {
+					ps.sentFiles[files[i+n].path] = true
+					n++
+				}
+				cell.Children(func() {
+					var given []replyFile
+					for _, f := range files[i : i+n] {
+						if !slices.ContainsFunc(given, func(g replyFile) bool { return g.path == f.path }) { // sent again: it is one file
+							given = append(given, a.hdcReplyFile(c, p, ps, ps.sel, f.path, f.caption))
+						}
+					}
+					a.replyFiles(c, p, given)
+				})
 				continue
 			}
-			if ps.sel.Remote {
-				continue // on the other computer: not here to open
+			// A caption keeps to its picture, not to what comes next.
+			if s.caption != "" && i < len(files)-1 {
+				cell.Margin(0, 0, chatTight, 0)
 			}
-			ui.Column(c.Key(abs)).FillWidth().MaxWidth(440).Children(func() { a.hdcFileCard(c, p, abs) })
 		}
 	})
 }

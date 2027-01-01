@@ -48,12 +48,15 @@ func TestGuideGoesToTheDesktop(t *testing.T) {
 	if code, b := f.guide(t, `{"action":"extensions","browser":"edge","path":"/etc"}`); code != 200 || b != `{"success":true}` {
 		t.Errorf("extensions: %d %s", code, b)
 	}
+	if code, b := f.guide(t, `{"action":"store","browser":"edge"}`); code != 200 || b != `{"success":true}` {
+		t.Errorf("store: %d %s", code, b)
+	}
 	for _, bad := range []string{`{}`, `{"action":"rm"}`, `{"action":3}`} {
 		if code, b := f.guide(t, bad); code != 400 {
 			t.Errorf("%s: %d %s", bad, code, b)
 		}
 	}
-	if len(asked) != 1 || asked[0] != `{"action":"extensions","browser":"edge"}` {
+	if len(asked) != 2 || asked[0] != `{"action":"extensions","browser":"edge"}` || asked[1] != `{"action":"store","browser":"edge"}` {
 		t.Errorf("the app was asked %q", asked)
 	}
 	// A server with no socket for the app (its group off) has no such help.

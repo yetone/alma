@@ -492,10 +492,7 @@ private class CachedOuterShadowNode(
     private var radius: Dp,
     private var dy: Dp,
 ) : Modifier.Node(), DrawModifierNode {
-    private var cachedImage: ImageBitmap? = null
-    private var cachedOffset: IntOffset = IntOffset.Zero
-    private var cachedDstSize: IntSize = IntSize.Zero
-    private var cachedSize: Size = Size.Unspecified
+    private var cached: ShadowPicture? = null
     private var cachedLayoutDirection: LayoutDirection? = null
     private var cachedDensity: Float = Float.NaN
     private var dirty: Boolean = true
@@ -506,10 +503,6 @@ private class CachedOuterShadowNode(
     private var movedAt = 0L
     private var seenSize: Size = Size.Unspecified
     private var settleJob: kotlinx.coroutines.Job? = null
-    private var cachedPadX = 0
-    private var cachedPadTop = 0
-    private var cachedPadBottom = 0
-    private var cachedScale = 1f
 
     fun update(shape: Shape, color: Color, radius: Dp, dy: Dp) {
         if (this.color != color || this.radius != radius || this.dy != dy) {
@@ -530,8 +523,7 @@ private class CachedOuterShadowNode(
     override fun onDetach() {
         settleJob?.cancel()
         settleJob = null
-        cachedImage = null
-        cachedSize = Size.Unspecified
+        cached = null
         dirty = true
     }
 
@@ -544,15 +536,15 @@ private class CachedOuterShadowNode(
                 seenSize = size
                 movedAt = now
             }
-            val img = cachedImage
-            val same = img != null && !dirty && cachedLayoutDirection == layoutDirection && cachedDensity == density
-            val moved = cachedSize != size || shapeMoved
+            val was = cached
+            val same = was != null && !dirty && cachedLayoutDirection == layoutDirection && cachedDensity == density
+            val moved = was?.size != size || shapeMoved
             if (same && moved && now - movedAt < SETTLE_NANOS) {
                 // The size or shape is animating (a composer growing, a card
                 // opening): blurring a new bitmap on the CPU every frame of it
                 // dropped frames. The last shadow is stretched over the new
                 // bounds, its corners kept, and drawn again once it settles.
-                drawNine(img!!)
+                was!!.drawStretched(this, size)
                 if (settleJob?.isActive != true) {
                     settleJob = coroutineScope.launch {
                         while (System.nanoTime() - movedAt < SETTLE_NANOS) kotlinx.coroutines.delay(SETTLE_NANOS / 1_000_000 + 8)
@@ -560,30 +552,59 @@ private class CachedOuterShadowNode(
                     }
                 }
             } else {
-                if (!same || moved) rebuildCache(this)
-                cachedImage?.let { drawImage(image = it, dstOffset = cachedOffset, dstSize = cachedDstSize, filterQuality = FilterQuality.Low) }
+                if (!same || moved) {
+                    cached = shadowPicture(shape, color, radius, dy, size)
+                    cachedLayoutDirection = layoutDirection
+                    cachedDensity = density
+                    dirty = false
+                    shapeMoved = false
+                }
+                cached?.draw(this)
             }
         }
         drawContent()
     }
 
-    /** The cached shadow over the current bounds: corners as drawn, edges and middle stretched. */
-    private fun androidx.compose.ui.graphics.drawscope.ContentDrawScope.drawNine(img: ImageBitmap) {
-        val cw = cachedSize.width
-        val ch = cachedSize.height
-        val nw = ceil(size.width).toInt()
-        val nh = ceil(size.height).toInt()
-        val corner = (minOf(cw, ch, size.width, size.height) / 2f).toInt()
-        val dstW = nw + cachedPadX * 2
-        val dstH = nh + cachedPadTop + cachedPadBottom
-        val srcW = img.width
-        val srcH = img.height
-        val sc = cachedScale
+    private companion object {
+        /** A size or shape that holds this long has settled. */
+        const val SETTLE_NANOS = 90_000_000L
+    }
+}
+
+/** An outer shadow drawn once into a bitmap, and where that bitmap goes. */
+internal class ShadowPicture(
+    private val image: ImageBitmap,
+    val size: Size,
+    private val padX: Int,
+    private val padTop: Int,
+    private val padBottom: Int,
+    private val scale: Float,
+) {
+    /** Over the bounds it was made for. */
+    fun draw(scope: DrawScope) = scope.drawImage(
+        image = image,
+        dstOffset = IntOffset(-padX, -padTop),
+        dstSize = IntSize(ceil(size.width).toInt() + padX * 2, ceil(size.height).toInt() + padTop + padBottom),
+        filterQuality = FilterQuality.Low,
+    )
+
+    /** Over other bounds than it was made for: corners as drawn, edges and middle stretched. */
+    fun drawStretched(scope: DrawScope, over: Size) = with(scope) {
+        val cw = this@ShadowPicture.size.width
+        val ch = this@ShadowPicture.size.height
+        val nw = ceil(over.width).toInt()
+        val nh = ceil(over.height).toInt()
+        val corner = (minOf(cw, ch, over.width, over.height) / 2f).toInt()
+        val dstW = nw + padX * 2
+        val dstH = nh + padTop + padBottom
+        val srcW = image.width
+        val srcH = image.height
+        val sc = scale
         // Column and row edges, in the bitmap and on screen.
-        val sx = intArrayOf(0, ((cachedPadX + corner) * sc).toInt(), srcW - ((cachedPadX + corner) * sc).toInt(), srcW)
-        val sy = intArrayOf(0, ((cachedPadTop + corner) * sc).toInt(), srcH - ((cachedPadBottom + corner) * sc).toInt(), srcH)
-        val dx = intArrayOf(0, cachedPadX + corner, dstW - cachedPadX - corner, dstW)
-        val dy = intArrayOf(0, cachedPadTop + corner, dstH - cachedPadBottom - corner, dstH)
+        val sx = intArrayOf(0, ((padX + corner) * sc).toInt(), srcW - ((padX + corner) * sc).toInt(), srcW)
+        val sy = intArrayOf(0, ((padTop + corner) * sc).toInt(), srcH - ((padBottom + corner) * sc).toInt(), srcH)
+        val dx = intArrayOf(0, padX + corner, dstW - padX - corner, dstW)
+        val dy = intArrayOf(0, padTop + corner, dstH - padBottom - corner, dstH)
         for (r in 0..2) for (c in 0..2) {
             val sw = sx[c + 1] - sx[c]
             val sh = sy[r + 1] - sy[r]
@@ -591,82 +612,69 @@ private class CachedOuterShadowNode(
             val dh = dy[r + 1] - dy[r]
             if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) continue
             drawImage(
-                image = img,
+                image = image,
                 srcOffset = IntOffset(sx[c], sy[r]),
                 srcSize = IntSize(sw, sh),
-                dstOffset = IntOffset(dx[c] - cachedPadX, dy[r] - cachedPadTop),
+                dstOffset = IntOffset(dx[c] - padX, dy[r] - padTop),
                 dstSize = IntSize(dw, dh),
                 filterQuality = FilterQuality.Low,
             )
         }
     }
+}
 
-    private fun rebuildCache(scope: androidx.compose.ui.graphics.drawscope.ContentDrawScope) {
-        val size = scope.size
-        val w = size.width
-        val h = size.height
-        val radiusPx = with(scope) { radius.toPx() }.coerceAtLeast(0.5f)
-        val dyPx = with(scope) { dy.toPx() }
-        val padX = ceil(radiusPx * 2f + 2f).toInt().coerceAtLeast(2)
-        val padTop = ceil(radiusPx * 2f + max(0f, -dyPx) + 2f).toInt().coerceAtLeast(2)
-        val padBottom = ceil(radiusPx * 2f + max(0f, dyPx) + 2f).toInt().coerceAtLeast(2)
-        val fullW = ceil(w).toInt() + padX * 2
-        val fullH = ceil(h).toInt() + padTop + padBottom
-        val baseScale = if (radiusPx >= 24f) 0.5f else 1f
-        val maxDim = max(fullW, fullH)
-        val scale = if (maxDim * baseScale > 2048f) 2048f / maxDim else baseScale
-        val bmpW = max(1, ceil(fullW * scale).toInt())
-        val bmpH = max(1, ceil(fullH * scale).toInt())
-        val scaleX = bmpW.toFloat() / fullW.toFloat()
-        val scaleY = bmpH.toFloat() / fullH.toFloat()
+/**
+ * The shadow around [shape] at [size], outside it only. One picture made for a
+ * small shape can stand for every larger one through [ShadowPicture.drawStretched].
+ */
+internal fun DrawScope.shadowPicture(shape: Shape, color: Color, radius: Dp, dy: Dp, size: Size): ShadowPicture {
+    val w = size.width
+    val h = size.height
+    val radiusPx = radius.toPx().coerceAtLeast(0.5f)
+    val dyPx = dy.toPx()
+    val padX = ceil(radiusPx * 2f + 2f).toInt().coerceAtLeast(2)
+    val padTop = ceil(radiusPx * 2f + max(0f, -dyPx) + 2f).toInt().coerceAtLeast(2)
+    val padBottom = ceil(radiusPx * 2f + max(0f, dyPx) + 2f).toInt().coerceAtLeast(2)
+    val fullW = ceil(w).toInt() + padX * 2
+    val fullH = ceil(h).toInt() + padTop + padBottom
+    val baseScale = if (radiusPx >= 24f) 0.5f else 1f
+    val maxDim = max(fullW, fullH)
+    val scale = if (maxDim * baseScale > 2048f) 2048f / maxDim else baseScale
+    val bmpW = max(1, ceil(fullW * scale).toInt())
+    val bmpH = max(1, ceil(fullH * scale).toInt())
+    val scaleX = bmpW.toFloat() / fullW.toFloat()
+    val scaleY = bmpH.toFloat() / fullH.toFloat()
 
-        val outline = shape.createOutline(size, scope.layoutDirection, scope)
-        val composePath = androidx.compose.ui.graphics.Path().apply { addOutline(outline) }
-        val androidPath = android.graphics.Path(composePath.asAndroidPath())
-        val matrix = android.graphics.Matrix().apply {
-            postTranslate(padX.toFloat(), padTop.toFloat())
-            postScale(scaleX, scaleY)
-        }
-        androidPath.transform(matrix)
-
-        val bitmap = android.graphics.Bitmap.createBitmap(bmpW, bmpH, android.graphics.Bitmap.Config.ARGB_8888)
-        val canvas = android.graphics.Canvas(bitmap)
-        val scaledRadius = (radiusPx * ((scaleX + scaleY) * 0.5f)).coerceAtLeast(0.5f)
-        val shadowArgb = color.toArgb()
-        val shadowPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = shadowArgb
-            maskFilter = android.graphics.BlurMaskFilter(scaledRadius, android.graphics.BlurMaskFilter.Blur.NORMAL)
-        }
-        canvas.save()
-        canvas.translate(0f, dyPx * scaleY)
-        canvas.drawPath(androidPath, shadowPaint)
-        canvas.restore()
-
-        // Strictly outside the shape: under translucent glass the shadow would
-        // grey the fill (PM-313).
-        val clearPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR)
-        }
-        canvas.drawPath(androidPath, clearPaint)
-
-        cachedImage = bitmap.asImageBitmap()
-        cachedOffset = IntOffset(-padX, -padTop)
-        cachedDstSize = IntSize(fullW, fullH)
-        cachedSize = size
-        cachedLayoutDirection = scope.layoutDirection
-        cachedDensity = scope.density
-        cachedPadX = padX
-        cachedPadTop = padTop
-        cachedPadBottom = padBottom
-        cachedScale = scale
-        dirty = false
-        shapeMoved = false
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val composePath = androidx.compose.ui.graphics.Path().apply { addOutline(outline) }
+    val androidPath = android.graphics.Path(composePath.asAndroidPath())
+    val matrix = android.graphics.Matrix().apply {
+        postTranslate(padX.toFloat(), padTop.toFloat())
+        postScale(scaleX, scaleY)
     }
+    androidPath.transform(matrix)
 
-    private companion object {
-        /** A size or shape that holds this long has settled. */
-        const val SETTLE_NANOS = 90_000_000L
+    val bitmap = android.graphics.Bitmap.createBitmap(bmpW, bmpH, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bitmap)
+    val scaledRadius = (radiusPx * ((scaleX + scaleY) * 0.5f)).coerceAtLeast(0.5f)
+    val shadowArgb = color.toArgb()
+    val shadowPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = shadowArgb
+        maskFilter = android.graphics.BlurMaskFilter(scaledRadius, android.graphics.BlurMaskFilter.Blur.NORMAL)
     }
+    canvas.save()
+    canvas.translate(0f, dyPx * scaleY)
+    canvas.drawPath(androidPath, shadowPaint)
+    canvas.restore()
+
+    // Strictly outside the shape: under translucent glass the shadow would
+    // grey the fill (PM-313).
+    val clearPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR)
+    }
+    canvas.drawPath(androidPath, clearPaint)
+
+    return ShadowPicture(bitmap.asImageBitmap(), size, padX, padTop, padBottom, scale)
 }
 
 /** A blurred, slightly lowered shadow the shape of `shape` (iOS glass lift). */

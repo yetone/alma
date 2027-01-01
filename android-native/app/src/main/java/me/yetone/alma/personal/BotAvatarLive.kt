@@ -336,6 +336,7 @@ internal fun BotLiveFace(spec: BotAvatarSpec, body: Color, size: Dp, mood: BotMo
     // Shown already in its mood: nothing to play (lists compose rows anew as they scroll).
     var anim by remember { mutableStateOf(BotLiveAnim(mood, -1e9)) }
     var clock by remember { mutableDoubleStateOf(nowSec()) }
+    val shown = me.yetone.alma.design.rememberOnScreen()
     LaunchedEffect(mood, still) {
         // One clock throughout: the frame clock (System.nanoTime's on a
         // device, the test clock under compose tests).
@@ -350,7 +351,7 @@ internal fun BotLiveFace(spec: BotAvatarSpec, body: Color, size: Dp, mood: BotMo
             // A change of mood at the screen's rate; then, thinking, its dots
             // only pulse: 30 a second, as on iOS.
             if (mood != BotMood.THINKING || clock - anim.since < BotLive.MORPH_SEC) withFrameNanos { clock = it / 1e9 }
-            else ambientFrames(Ambient.Fade) { clock = it / 1e9 }
+            else ambientFrames(shown, Ambient.Fade) { clock = it / 1e9 }
         }
     }
     val path = remember { Path() }
@@ -405,8 +406,13 @@ fun me.yetone.alma.app.AppModel.botMood(bot: BotProfile): BotMood {
     val dm = bot.dmThreadId
     if (dm != null && dm in generatingIds) return BotMood.THINKING
     if (bots.speakingByThread.any { (tid, a) -> a.botId == bot.id && tid in generatingIds }) return BotMood.THINKING
-    if (dm == null || visibleThread?.threadId == dm || dm !in newReplies.unseen || shouldSuppressLeadChildUnread(dm)) return BotMood.IDLE
-    return if (dm in failedReplies) BotMood.ERROR else BotMood.NOTIFY
+    val topics = bots.topicIds(bot)
+    if (topics.any { it in generatingIds }) return BotMood.THINKING
+    val news = (listOfNotNull(dm) + topics).filter {
+        visibleThread?.threadId != it && it in newReplies.unseen && !shouldSuppressLeadChildUnread(it)
+    }
+    if (news.isEmpty()) return BotMood.IDLE
+    return if (news.any { it in failedReplies }) BotMood.ERROR else BotMood.NOTIFY
 }
 
 /** A room member's: thinking while it has the floor, asleep while the room is paused. */

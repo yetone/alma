@@ -291,7 +291,7 @@ func (e *canvasEngine) shape(text []rune, style Style, spans []Span, width float
 	}
 
 	// Where lines may break, and the clusters between.
-	e.seg.Init(keepHangulWords(text, style.Lang))
+	e.seg.Init(keepHangulWords(breakText(text, spans), style.Lang))
 	var breaks []int
 	for it := e.seg.LineIterator(); it.Next(); {
 		l := it.Line()
@@ -572,7 +572,9 @@ var shadeGray = [...]uint8{0, 137, 188, 225, 255, 0}
 // glyph draws a glyph's text in the gray of its shade and reads its
 // coverage back: gray, or color for color fonts (emoji).
 func (e *canvasEngine) glyph(f *Font, id uint32, scale, dx float32, shade Shade, _ bool) bitmap {
-	if int(id) >= len(e.texts) || id == 0 {
+	// Glyphs of fonts since let go of draw nothing rather than stop the
+	// page (forgetFonts). alma patch
+	if int(id) >= len(e.texts) || id == 0 || int(f.native) >= len(e.css) {
 		return bitmap{}
 	}
 	text := e.texts[id]

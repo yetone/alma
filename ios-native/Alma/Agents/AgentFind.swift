@@ -48,8 +48,17 @@ enum AgentFind {
         "\u{201C}": "\"", "\u{201D}": "\"", "\u{201E}": "\"", "\u{201F}": "\"", "\u{2033}": "\"",
     ]
 
-    /// Where `query` is in `text` (UTF-16), ignoring case, accents and quote style.
+    /// Where `query` is in `text` (UTF-16), ignoring case, accents and quote
+    /// style, and what holds a link's icon to it (WebLinks.joiner).
     static func ranges(of query: String, in text: String) -> [NSRange] {
+        if text.contains(WebLinks.joiner) {
+            // Where each unit of the words alone is in the text.
+            let hold = String(WebLinks.joiner).utf16.first!
+            let at = text.utf16.enumerated().filter { $0.element != hold }.map(\.offset)
+            return ranges(of: query, in: said(text)).map {
+                NSRange(location: at[$0.location], length: at[$0.location + $0.length - 1] + 1 - at[$0.location])
+            }
+        }
         let q = fold(query)
         guard !q.isEmpty, !text.isEmpty else { return [] }
         let t = fold(text) as NSString
@@ -64,17 +73,20 @@ enum AgentFind {
         return out
     }
 
+    private static func said(_ s: String) -> String { s.filter { $0 != WebLinks.joiner } }
+
     /// Whether a paragraph as drawn is the line a match was counted in: the
     /// same words, give or take a list marker or the spaces around.
     static func isLine(_ line: String, _ paragraph: String) -> Bool {
-        let a = line.trimmingCharacters(in: .whitespaces), b = paragraph.trimmingCharacters(in: .whitespacesAndNewlines)
+        let a = said(line).trimmingCharacters(in: .whitespaces), b = said(paragraph).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !a.isEmpty, !b.isEmpty else { return false }
         return a == b || a.hasSuffix(b) || b.hasSuffix(a)
     }
 
     /// The text of an item the bar searches: what its bubble or reply
     /// shows, a paragraph a line; nothing for steps, notices and the like.
-    @MainActor static func shown(_ item: HerdrChatItem, cites: [String: [Cite]]) -> String? {
+    /// `folder`: the agent's, which says what of a reply is a file's name.
+    @MainActor static func shown(_ item: HerdrChatItem, cites: [String: [Cite]], folder: String? = nil) -> String? {
         guard let text = item.text, !text.isEmpty else { return nil }
         switch item.kind {
         case .user:
@@ -85,7 +97,7 @@ enum AgentFind {
             // A quote on top shows as its card; the bubble is the rest.
             return cites[item.id] == nil ? text : HerdrQuote.splitAll(text)?.rest ?? text
         case .assistant:
-            return SelectableText.styled(text).string
+            return SelectableText.styled(ReplyPaths.read(text, cwd: folder).text).string
         default:
             return nil
         }
@@ -93,12 +105,12 @@ enum AgentFind {
 
     /// Every match in the items, oldest first. `shown` is the cache of each
     /// item's text as shown.
-    @MainActor static func hits(_ query: String, in items: some Sequence<HerdrChatItem>, cites: [String: [Cite]], cache: ShownCache) -> [AgentFindHit] {
+    @MainActor static func hits(_ query: String, in items: some Sequence<HerdrChatItem>, cites: [String: [Cite]], folder: String? = nil, cache: ShownCache) -> [AgentFindHit] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return [] }
         var out: [AgentFindHit] = []
         for item in items {
-            guard let shown = cache.shown(item, cites: cites) else { continue }
+            guard let shown = cache.shown(item, cites: cites, folder: folder) else { continue }
             let total = max(1, (shown as NSString).length)
             var at = 0
             for line in shown.components(separatedBy: "\n") {
@@ -116,10 +128,10 @@ enum AgentFind {
     @MainActor final class ShownCache {
         private var map: [String: (text: String, cited: Bool, shown: String?)] = [:]
 
-        func shown(_ item: HerdrChatItem, cites: [String: [Cite]]) -> String? {
+        func shown(_ item: HerdrChatItem, cites: [String: [Cite]], folder: String? = nil) -> String? {
             let text = item.text ?? "", cited = cites[item.id] != nil
             if let c = map[item.id], c.text == text, c.cited == cited { return c.shown }
-            let s = AgentFind.shown(item, cites: cites)
+            let s = AgentFind.shown(item, cites: cites, folder: folder)
             map[item.id] = (text, cited, s)
             return s
         }

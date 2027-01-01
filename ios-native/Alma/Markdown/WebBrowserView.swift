@@ -31,9 +31,11 @@ final class WebBrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate {
     init(url: URL) {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
+        config.allowsPictureInPictureMediaPlayback = false
         webView = WKWebView(frame: .zero, configuration: config)
         self.url = url
         super.init()
+        OffScreenSound.hold(webView)
         webView.allowsBackForwardNavigationGestures = true
         webView.navigationDelegate = self
         webView.uiDelegate = self

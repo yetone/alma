@@ -5,10 +5,13 @@ package herdr
 // workspaces' folders that no tab holds and that aren't on the list.
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -39,9 +42,29 @@ func (r *Runtime) codexHomes() []string {
 	return herdrtranscript.CodexHomes(r.o.Home, osHome, r.o.Getenv("CODEX_HOME"), herdrtranscript.SeenCodexHomes())
 }
 
+// pastSkipLocked are the sessions that are no past chats: those on the list
+// or hidden from it, those a tab holds, and those just opened again.
+func (r *Runtime) pastSkipLocked(snap any, now float64) map[string]bool {
+	skip := r.Archive.KnownSessions()
+	for key, at := range r.reopenedPast {
+		if now-at > 120_000 {
+			delete(r.reopenedPast, key)
+		} else {
+			skip[key] = true
+		}
+	}
+	for _, p := range objsIn(ccGet(snap, "panes")) {
+		session, _ := routeField(p, "agent_session", "value").(string)
+		if agent := resumableAgentOf(p); agent != "" && session != "" {
+			skip[agent+"\n"+session] = true
+		}
+	}
+	return skip
+}
+
 // PastChats is pastChats(): the past sessions as archived-list rows,
 // cached for half a minute. Only this computer's folders: a remote
-// workspace's sessions are on its host.
+// workspace's sessions are on its host (farpast.go).
 func (r *Runtime) PastChats() []*jsonx.Object {
 	now := r.o.Now()
 	r.pastMu.Lock()
@@ -57,24 +80,7 @@ func (r *Runtime) PastChats() []*jsonx.Object {
 			}
 		}()
 		snapV := r.snapshot()
-		skip := r.Archive.KnownSessions()
-		for key, at := range r.reopenedPast {
-			if now-at > 120_000 {
-				delete(r.reopenedPast, key)
-			} else {
-				skip[key] = true
-			}
-		}
-		var snapObj *jsonx.Object
-		if snapV != nil {
-			snapObj, _ = jsonx.AsObject(snapV)
-		}
-		for _, p := range objsIn(ccGet(snapObj, "panes")) {
-			session, _ := routeField(p, "agent_session", "value").(string)
-			if agent := resumableAgentOf(p); agent != "" && session != "" {
-				skip[agent+"\n"+session] = true
-			}
-		}
+		skip := r.pastSkipLocked(snapV, now)
 		snap, ok := parseSnap(snapV)
 		if !ok {
 			panic(fmt.Errorf("the snapshot is not one"))
@@ -105,15 +111,30 @@ func (r *Runtime) PastChats() []*jsonx.Object {
 }
 
 // ArchivedCount is archivedCount(): what the archived list holds, the
-// archived chats and the past sessions.
+// archived chats, the past sessions, and the other computers' (farmerge.go).
 func (r *Runtime) ArchivedCount() int {
-	return r.Archive.Count() + len(r.PastChats())
+	return r.Archive.Count() + len(r.PastChats()) + r.farMerges().archived() + len(r.farPastChats(context.Background(), false))
 }
 
-// ArchiveChanged tells every client how many chats are archived.
+// ArchiveChanged tells every client how many chats are archived, and the other
+// computers' Almas that this one's archive is another one.
 func (r *Runtime) ArchiveChanged() {
 	r.pastMu.Lock()
 	r.past = nil
 	r.pastMu.Unlock()
+	r.archiveTurn(1)
+	r.archivesCounted()
+}
+
+// archiveTurn is a number that grows by more each time this computer's own
+// archive changed; it starts at the time, not where it was before a restart.
+func (r *Runtime) archiveTurn(more int64) string {
+	r.archiveTurns.CompareAndSwap(0, time.Now().UnixMilli())
+	return strconv.FormatInt(r.archiveTurns.Add(more), 10)
+}
+
+// archivesCounted tells every client how many chats are archived, on this
+// computer and the others.
+func (r *Runtime) archivesCounted() {
 	r.Hub.Notify(obj("type", "archived", "count", float64(r.ArchivedCount())))
 }

@@ -222,7 +222,7 @@ func (s *Server) recoveryIdle(ctx context.Context, db *sql.DB) {
 type recoveryDeps struct {
 	db        func() *sql.DB
 	busy      func(threadID string) bool
-	model     func(ctx context.Context, db *sql.DB, threadID, preferred string, threadModel any) (string, string)
+	model     func(ctx context.Context, db *sql.DB, threadID, preferred string, threadModel any) (model string, standIn bool, why string)
 	startTurn func(threadID string, frame []byte) (claim string, sent, busy bool)
 	tasks     func() ([]*jsonx.Object, string)
 	need      func(reason string)
@@ -245,8 +245,8 @@ func (s *Server) recoveryDeps() recoveryDeps {
 				}
 			}
 		},
-		model: func(ctx context.Context, db *sql.DB, threadID, preferred string, threadModel any) (string, string) {
-			return s.automatedTurnModel(ctx, db, threadID, "StartupRecovery", preferred, threadModel)
+		model: func(ctx context.Context, db *sql.DB, threadID, preferred string, threadModel any) (string, bool, string) {
+			return s.automatedTurnPick(ctx, db, threadID, "StartupRecovery", preferred, threadModel)
 		},
 		tasks: func() ([]*jsonx.Object, string) {
 			_, _, recs, why := readTaskFileWhy(true)
@@ -545,7 +545,7 @@ func recoverOne(ctx context.Context, t recoverThread, d recoveryDeps) string {
 		current = row.model
 	}
 	preferred, _ := t.model.(string)
-	model, why := d.model(ctx, db, t.id, preferred, current)
+	model, standIn, why := d.model(ctx, db, t.id, preferred, current)
 	if why != "" {
 		return "model pick: " + why
 	}
@@ -557,7 +557,7 @@ func recoverOne(ctx context.Context, t recoverThread, d recoveryDeps) string {
 		log.Printf("[StartupRecovery] Not resuming thread %s (%q): busy", t.id, t.title)
 		return ""
 	}
-	claim, sent, busy := d.startTurn(t.id, recoveryFrame(t.id, model, text))
+	claim, sent, busy := d.startTurn(t.id, recoveryFrame(t.id, model, standIn, text))
 	switch {
 	case sent:
 		log.Printf("[StartupRecovery] Resuming interrupted task in thread: %s (%q) from Go (claim %s)", t.id, t.title, claim)
@@ -678,7 +678,7 @@ func utf16Cut(s string, n int) (string, bool) {
 }
 
 // recoveryFrame is startRecoveryTurn's generateChatResponse.
-func recoveryFrame(threadID, model, text string) []byte {
+func recoveryFrame(threadID, model string, standIn bool, text string) []byte {
 	part := jsonx.NewRecord(2)
 	part.Set("type", "text")
 	part.Set("text", text)
@@ -692,6 +692,7 @@ func recoveryFrame(threadID, model, text string) []byte {
 	data := jsonx.NewRecord(5)
 	data.Set("threadId", threadID)
 	data.Set("model", model)
+	setStandIn(data, standIn)
 	data.Set("userMessage", user)
 	data.Set("source", "recovery")
 	data.Set("userMessageMetadata", meta)

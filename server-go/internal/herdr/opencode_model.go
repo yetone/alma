@@ -2,8 +2,10 @@ package herdr
 
 import (
 	"encoding/json"
+	"errors"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -195,6 +197,8 @@ type OpencodeModels struct {
 	// Models is the list for a folder; again asks OpenCode anew, for a
 	// model it has only just been given.
 	Models func(dir string, again bool) []AgentModel
+	// Problem is what OpenCode said when a folder's list came back empty.
+	Problem func(dir string) string
 	// Run is the opencode command, run in a folder.
 	Run func(dir string, args ...string) (string, error)
 }
@@ -219,8 +223,25 @@ func (s *Service) OpencodeModels() *OpencodeModels {
 			models, _ := s.listedModels("", OpencodeListedModels, false, "opencode", args...)
 			return models
 		},
+		Problem: func(dir string) string {
+			rootsFn := liveConfigRoots
+			if s.models.roots != nil {
+				rootsFn = s.models.roots
+			}
+			if p := s.listProblem("opencode", rootsFn(dir)); p != nil {
+				return p.Detail
+			}
+			return ""
+		},
 		Run: func(dir string, args ...string) (string, error) { return runAgentCommand(dir, "opencode", args...) },
 	}
+}
+
+// opencodeNoModel says which list a model is missing from: a name from
+// somewhere else (a gateway's, another app's) is no use until OpenCode has
+// that provider itself.
+func opencodeNoModel(who, id string) string {
+	return who + " has no model " + id + ": it isn't in the list of `opencode models`. Pick one from that list, or add its provider to OpenCode first."
 }
 
 func opencodeRefused(message string) error {
@@ -239,10 +260,17 @@ func (o *OpencodeModels) find(dir, id string) (*AgentModel, []AgentModel, error)
 		}
 	}
 	if len(models) == 0 {
-		return nil, nil, opencodeRefused("OpenCode didn't list its models")
+		why := ""
+		if o.Problem != nil {
+			why = o.Problem(dir)
+		}
+		if why != "" {
+			why = ": " + why
+		}
+		return nil, nil, opencodeRefused("OpenCode didn't list its models" + why)
 	}
 	if m == nil {
-		return nil, models, opencodeRefused("OpenCode has no model " + id)
+		return nil, models, opencodeRefused(opencodeNoModel("OpenCode", id))
 	}
 	return m, models, nil
 }
@@ -283,7 +311,14 @@ func (o *OpencodeModels) api(dir, method, path string, body *jsonx.Object) (*jso
 				return nil, opencodeRefused("OpenCode: " + said)
 			}
 		}
-		return nil, opencodeRefused("OpenCode didn't answer: " + err.Error())
+		said := err.Error()
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			if line := saidFirst(string(exit.Stderr)); line != "" {
+				said = line
+			}
+		}
+		return nil, opencodeRefused("OpenCode didn't answer: " + said)
 	}
 	if answer == nil {
 		return nil, nil
@@ -455,7 +490,7 @@ func (r *CallRouter) opencodeStartOn(machine, dir, model, variant string, rest [
 	case strings.HasSuffix(out, "alma:none"):
 		return nil, false, opencodeRefused("OpenCode isn't installed on " + machine)
 	case strings.HasSuffix(out, "alma:model"):
-		return nil, false, opencodeRefused("OpenCode on " + machine + " has no model " + model)
+		return nil, false, opencodeRefused(opencodeNoModel("OpenCode on "+machine, model))
 	case strings.HasSuffix(out, "alma:one"):
 		return append([]string{"--model", model}, rest...), true, nil
 	}

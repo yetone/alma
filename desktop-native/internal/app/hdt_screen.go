@@ -11,6 +11,7 @@ import (
 	"context"
 	"math"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -69,9 +70,21 @@ func hdtMetricsFor(family string, size, dpr float32) hdtMetrics {
 // hdtCell is one cell's width per point of size in family (the probe).
 var hdtCellCache sync.Map
 
+// hdtCellOf is a cell's width by the fonts of a generation of them: a page
+// fetches the terminal's after its first rows were measured with another.
+type hdtCellOf struct {
+	gen  uint64
+	cell float32
+}
+
+// hdtFontGen is the generation of the fonts, for keys of what was measured
+// or shaped with them.
+func hdtFontGen() string { return strconv.FormatUint(ui.TextGeneration(), 36) }
+
 func hdtCell(family string) float32 {
-	if v, ok := hdtCellCache.Load(family); ok {
-		return v.(float32)
+	gen := ui.TextGeneration()
+	if v, ok := hdtCellCache.Load(family); ok && v.(hdtCellOf).gen == gen {
+		return v.(hdtCellOf).cell
 	}
 	g := ui.Shape(strings.Repeat("0", hdtCellProbe), ui.Font{Family: family, Size: 12})
 	w := float32(0)
@@ -82,7 +95,7 @@ func hdtCell(family string) float32 {
 	if w > 0 {
 		cell = w / hdtCellProbe / 12
 	}
-	hdtCellCache.Store(family, cell)
+	hdtCellCache.Store(family, hdtCellOf{gen, cell})
 	return cell
 }
 
@@ -96,7 +109,7 @@ func (st *hdtScreenState) layRows(shown string, fs herdr.ScreenState, mode strin
 	if shown == "" {
 		return []string{}
 	}
-	if face := family + "|" + itoa(int(size*1000)); face != st.rowFace {
+	if face := family + "|" + itoa(int(size*1000)) + "|" + hdtFontGen(); face != st.rowFace {
 		st.screen, st.rowFace = herdr.AnsiScreen{}, face
 	}
 	lines := strings.Split(shown, "\n")
@@ -179,7 +192,7 @@ type hdtLay struct {
 
 // lay lays the screen (or the history) shown out, unless it is already.
 func (st *hdtScreenState) lay(l hdtLay, shown string, fs herdr.ScreenState) {
-	key := itoa(int(l.dpr*1000)) + "|" + l.mode + "|" + itoa(l.columns) + "|" + itoa(l.windowColumns) + "|" + itoa(int(l.size*1000)) + "|" + itoa(int(fs.Version)) + "|" + l.family
+	key := itoa(int(l.dpr*1000)) + "|" + l.mode + "|" + itoa(l.columns) + "|" + itoa(l.windowColumns) + "|" + itoa(int(l.size*1000)) + "|" + itoa(int(fs.Version)) + "|" + l.family + "|" + hdtFontGen()
 	if st.history != nil {
 		key += "|h" + itoa(len(*st.history))
 	}
@@ -896,6 +909,10 @@ func (a *App) hdtScreenIn(c *ui.Context, p *theme.Palette, pane *hdtPane, inDock
 		if g.Shortcut(ui.Ctrl, ui.KeyL) && st.composing == "" {
 			a.hdtScreenInput(st, pane, ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyL, Mods: ui.Ctrl, Time: c.Now()})
 		}
+		// F5 likewise, which runs a cut-off turn again (retry_key.go).
+		if k, ok := a.retryTurnFnKey(); ok && g.Shortcut(0, k) && st.composing == "" {
+			a.hdtScreenInput(st, pane, ui.InputEvent{Kind: ui.InputKeyDown, Key: k, Time: c.Now()})
+		}
 		st.appMouse, st.cellW, st.mouseCols, st.mouseRows = nil, shownSize*cell, columns, fs.Rows
 		if st.history == nil && !(s.mode == "reflow" && windowColumns < columns) {
 			st.appMouse = fs.Mouse
@@ -1208,6 +1225,8 @@ func (a *App) hdtScreenInput(st *hdtScreenState, pane *hdtPane, ev ui.InputEvent
 		if st.sel.a == st.sel.b {
 			st.sel = hdtSel{}
 			st.focusReq = true
+		} else if a.copiesOnSelect() {
+			st.copyReq, st.copyClear = true, false
 		}
 		return true
 	case ui.InputScroll:

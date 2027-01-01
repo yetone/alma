@@ -13,9 +13,12 @@ final class BotNewChatTests: XCTestCase {
         }
     }
 
-    private func thread(_ id: String, bot: String?, title: String, at: String) -> ChatThread {
+    private func thread(_ id: String, bot: String?, title: String, at: String, archived: Bool = false) -> ChatThread {
         var j: [String: JSONValue] = ["id": .string(id), "title": .string(title), "updatedAt": .string(at)]
-        if let bot { j["metadata"] = .object(["botDm": .object(["botId": .string(bot)])]) }
+        var meta: [String: JSONValue] = [:]
+        if let bot { meta["botDm"] = .object(["botId": .string(bot)]) }
+        if archived { meta["gtdStatus"] = .string("archived") }
+        if !meta.isEmpty { j["metadata"] = .object(meta) }
         return ChatThread(.object(j))!
     }
 
@@ -23,9 +26,10 @@ final class BotNewChatTests: XCTestCase {
         let mia = BotProfile(.object(["id": .string("mia"), "slug": .string("mia"), "name": .string("Mia"), "enabled": .bool(true),
                                       "dmThreadId": .string("now")]))!
         let threads = [
-            thread("old", bot: "mia", title: "Mia · Trip", at: "2026-12-20T10:00:00.000Z"),
+            thread("old", bot: "mia", title: "Mia · Trip", at: "2026-12-20T10:00:00.000Z", archived: true),
             thread("now", bot: "mia", title: "Mia", at: "2026-12-23T10:00:00.000Z"),
-            thread("newer", bot: "mia", title: "Books", at: "2026-12-22T10:00:00.000Z"),
+            thread("newer", bot: "mia", title: "Books", at: "2026-12-22T10:00:00.000Z", archived: true),
+            thread("topic", bot: "mia", title: "Taxes", at: "2026-12-24T10:00:00.000Z"),
             thread("leo", bot: "leo", title: "Leo", at: "2026-12-22T10:00:00.000Z"),
             thread("mine", bot: nil, title: "Mia", at: "2026-12-22T10:00:00.000Z"),
         ]

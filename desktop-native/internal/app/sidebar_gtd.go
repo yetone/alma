@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"math"
 	"sort"
-	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -23,8 +23,11 @@ type sbGtdStatus struct {
 	key, en string
 }
 
+// lucide circle-dashed: nobody has said yet what the chat is.
+var sbICircleDashed = lucide(`<path d="M10.1 2.182a10 10 0 0 1 3.8 0"></path><path d="M13.9 21.818a10 10 0 0 1-3.8 0"></path><path d="M17.609 3.721a10 10 0 0 1 2.69 2.7"></path><path d="M2.182 13.9a10 10 0 0 1 0-3.8"></path><path d="M20.279 17.609a10 10 0 0 1-2.7 2.69"></path><path d="M21.818 10.1a10 10 0 0 1 0 3.8"></path><path d="M3.721 6.391a10 10 0 0 1 2.7-2.69"></path><path d="M6.391 20.279a10 10 0 0 1-2.69-2.7"></path>`)
+
 var sbGtdStatuses = []sbGtdStatus{
-	{"inbox", sbIInbox, "sidebar.gtd.inbox", "Inbox"},
+	{"inbox", sbICircleDashed, "sidebar.gtd.inbox", "Unsorted"}, // the Inbox is the tab (ibx_page.go)
 	{"todo", sbIListTodo, "sidebar.gtd.todo", "To Do"},
 	{"in_progress", sbIClock, "sidebar.gtd.inProgress", "In Progress"},
 	{"done", sbICircleCheck, "sidebar.gtd.done", "Done"},
@@ -56,13 +59,15 @@ type sbGtdItem struct {
 	color string // a label header's dot
 	count int
 	open  bool
-	ti    int // the thread, as an index into a.threads
-	more  int // hidden rows behind Show more
+	list  []int // a header's threads, as indexes into a.threads
+	ti    int   // the thread, as an index into a.threads
+	more  int   // hidden rows behind Show more
 	exp   bool
 	gap   bool       // a header after another group's rows: air above it
 	last  bool       // a group's last row (or its Show more): its rule ends short
 	nest  sbNestMark // fork_nest.go: under its source, or the source of rows under it
 	lgRow lgFlatRow  // sbGKLgRow: 2-level Legion row
+	fold  sbFoldRef  // sidebar_fold.go
 }
 
 // sbGtdMenuState is an open label-header or Labels menu: labelID ""
@@ -85,8 +90,10 @@ func sbSameLabels(a, b []api.UISThreadLabel) bool {
 }
 
 // sbGtdOpen reports a section's open state (closed unless saved open, except
-// status-in_progress which opens automatically while it has live active
-// threads unless the user explicitly collapsed it).
+// the Inbox, which is open until the user shuts it: a chat goes back there
+// when its reply ends, and behind a shut header it looked gone (X:
+// @nnnnnnmsl); and status-in_progress, which opens automatically while it has
+// live active threads unless the user explicitly collapsed it).
 func (a *App) sbGtdOpen(sec string) bool {
 	o := a.sb.gtdOpen
 	switch {
@@ -97,7 +104,7 @@ func (a *App) sbGtdOpen(sec string) bool {
 		if v, set := o[id]; set {
 			return v
 		}
-		return id == "in_progress" && a.sb.gtdInProgressLive
+		return id == "inbox" || id == "in_progress" && a.sb.gtdInProgressLive
 	case strings.HasPrefix(sec, "label-"):
 		return o["label:"+sec[len("label-"):]]
 	}
@@ -191,6 +198,59 @@ func (a *App) sbGtdBuild() {
 	}
 	s.gtdKey = k
 	s.gtdLabels = append(s.gtdLabels[:0], labels...)
+	a.sbGtdFlatten(labels)
+	if len(s.mo.folds.gtd.runs) > 0 {
+		s.gtdItems = a.sbGtdFolds().built(func() []sbGtdItem {
+			a.sbGtdFlatten(labels)
+			return s.gtdItems
+		})
+	}
+}
+
+// sbGtdFolds is the GTD list for its folds: a section ("sec:"), its rows
+// past the first ones ("more:"), a Lead's or a Legion's rows ("kids:").
+func (a *App) sbGtdFolds() sbFoldList[sbGtdItem] {
+	s := &a.sb
+	return sbFoldList[sbGtdItem]{
+		set: &s.mo.folds.gtd, state: &s.gtdList, lead: s.gtdLead, items: s.gtdItems,
+		key: func(it *sbGtdItem) any { return it.key },
+		name: func(it *sbGtdItem) string {
+			switch {
+			case it.kind == sbGKHeader:
+				return "sec:" + it.sec
+			case it.kind == sbGKMore:
+				return "more:" + it.sec
+			case it.kind == sbGKLgRow:
+				return lgFlatFold(&it.lgRow)
+			case it.kind == sbGKRow && it.nest.kids > 0 && it.ti < len(a.threads):
+				return "kids:" + a.threads[it.ti].ID
+			}
+			return ""
+		},
+		gap: func(it *sbGtdItem) float32 {
+			if it.gap {
+				return sbNavSubGap
+			}
+			return 0
+		},
+		above: true,
+		ref:   func(it *sbGtdItem) *sbFoldRef { return &it.fold },
+	}
+}
+
+// sbGtdPinnedH is the height of the header pinned over the list when it is
+// sec's own, 0 when it is another's or none is.
+func (a *App) sbGtdPinnedH(sec string) float32 {
+	if i := a.sbGtdStickyIndex(); i >= 0 && a.sb.gtdItems[i].kind == sbGKHeader && a.sb.gtdItems[i].sec == sec {
+		return sbHeadH() + sbHeadUnder()
+	}
+	return 0
+}
+
+func (a *App) sbGtdFlatten(labels []api.UISThreadLabel) {
+	s := &a.sb
+	s.mo.foldIn = &s.mo.folds.gtd
+	defer func() { s.mo.foldIn = nil }()
 
 	var pinnedFav, fav []int
 	byStatus := map[string][]int{}
@@ -269,6 +329,7 @@ func (a *App) sbGtdBuild() {
 	rows := func(list []int, sec string) {
 		expanded := a.sbExpandTree(list, true, false)
 		exp := s.gtdMore[sec]
+		held := a.sbFoldHeld("more:", sec) // the rows past the first ones are on their way out
 		// Count top-level trees (depth == 0) against sbGtdMaxRows so a Lead
 		// tree is never sliced in half at row 20, and keep the tree holding
 		// the currently open conversation in sight past the fold.
@@ -307,12 +368,14 @@ func (a *App) sbGtdBuild() {
 		}
 		hidden := 0
 		for si, sp := range spans {
-			if exp || si < sbGtdMaxRows || sp.hasCurrent {
+			past := !exp && si >= sbGtdMaxRows && !sp.hasCurrent
+			if past {
+				hidden++
+			}
+			if !past || held {
 				for i := sp.start; i < sp.end; i++ {
 					emitRow(expanded[i])
 				}
-			} else {
-				hidden++
 			}
 		}
 		if len(spans) > sbGtdMaxRows {
@@ -325,13 +388,13 @@ func (a *App) sbGtdBuild() {
 	}
 	if nf := len(pinnedFav) + len(fav); nf > 0 {
 		open := a.sbGtdOpen("favorites")
-		header(sbGtdItem{key: "favorites", kind: sbGKHeader, sec: "favorites", title: i18n.T("sidebar.gtd.favorites", "Favorites"), icon: luStar, amber: true, count: nf, open: open})
-		if open {
-			// Combine pinned and unpinned favorites so unpinned Lead children
-			// still nest cleanly under a pinned favorite Lead parent.
-			allFav := make([]int, 0, nf)
-			allFav = append(allFav, pinnedFav...)
-			allFav = append(allFav, fav...)
+		// Combine pinned and unpinned favorites so unpinned Lead children
+		// still nest cleanly under a pinned favorite Lead parent.
+		allFav := make([]int, 0, nf)
+		allFav = append(allFav, pinnedFav...)
+		allFav = append(allFav, fav...)
+		header(sbGtdItem{key: "favorites", kind: sbGKHeader, sec: "favorites", title: i18n.T("sidebar.gtd.favorites", "Favorites"), icon: luStar, amber: true, count: nf, open: open, list: allFav})
+		if open || a.sbFoldHeld("sec:", "favorites") {
 			rows(allFav, "favorites")
 		}
 	}
@@ -343,8 +406,8 @@ func (a *App) sbGtdBuild() {
 		}
 		sec := "status-" + st.id
 		open := a.sbGtdOpen(sec)
-		header(sbGtdItem{key: sec, kind: sbGKHeader, sec: sec, title: i18n.T(st.key, st.en), icon: st.icon, count: len(list), open: open})
-		if open && len(list) > 0 {
+		header(sbGtdItem{key: sec, kind: sbGKHeader, sec: sec, title: i18n.T(st.key, st.en), icon: st.icon, count: len(list), open: open, list: list})
+		if (open || a.sbFoldHeld("sec:", sec)) && len(list) > 0 {
 			rows(list, sec)
 		}
 	}
@@ -353,8 +416,8 @@ func (a *App) sbGtdBuild() {
 		list := byLabel[lb.ID]
 		sec := "label-" + lb.ID
 		open := a.sbGtdOpen(sec)
-		header(sbGtdItem{key: sec, kind: sbGKHeader, sec: sec, title: lb.Name, icon: sbITag, color: lb.Color, count: len(list), open: open})
-		if open && len(list) > 0 {
+		header(sbGtdItem{key: sec, kind: sbGKHeader, sec: sec, title: lb.Name, icon: sbITag, color: lb.Color, count: len(list), open: open, list: list})
+		if (open || a.sbFoldHeld("sec:", sec)) && len(list) > 0 {
 			rows(list, sec)
 		}
 	}
@@ -419,9 +482,11 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 		card.Opacity(op)
 	}
 	card.Children(func() {
-		ui.Box(c).Height(39).Shrink(0).DragWindow()
+		if !a.qq2006SidebarTitleBar(c, p) {
+			ui.Box(c).Height(39).Shrink(0).DragWindow()
+		}
+		a.qq2006ProfileCard(c, p)
 		if !collapsed {
-			a.rcHostBar(c, p, 0) // whose chat: this computer or another (rc_host.go)
 			a.hdsToggle(c, p, 0) // Alma/Herdr (hds_toggle.go)
 		}
 		if collapsed {
@@ -459,11 +524,20 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 		menuBefore := s.menu
 		gtdBefore := s.gtdMenu
 		area := ui.Column(c.Key("sbGtdArea")).Grow(1).MinHeight(0)
+		if qq2006On() {
+			qq2006BevelWell(area.Margin(4, 4, 4, 4).Padding(2, 2, 2, 2), w3Re(qqC.listBg))
+		}
 		area.Children(func() {
 			g := &s.gtdGlide
+			g.wash = true           // nested under a group's rule, as a project's chats
 			g.begin(p, mgRowRadius) // the sliding selection (mg_glide.go)
 			s.glideIn = g
-			list := ui.List(c, &s.gtdList, lead+len(s.gtdItems), func(i int) {
+			more := a.sbGtdFolds().slide()
+			list := ui.List(c, &s.gtdList, lead+len(s.gtdItems)+more, func(i int) {
+				if i == lead+len(s.gtdItems) {
+					s.mo.folds.gtd.end(c)
+					return
+				}
 				if i < lead {
 					top := ui.Column(c.Key("sb-gtd-top")).Shrink(0).Padding(6.5, 6.5, 0, 6.5)
 					top.Children(func() {
@@ -489,8 +563,10 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 					if it.kind == sbGKRow && it.ti < len(a.threads) && a.sbExtraOf(a.threads[it.ti].ID).partner != "" {
 						h += 15 // the split partner line under the title
 					}
-					ui.Column(c.Key(it.key)).Height(h).Shrink(0).Children(func() {
-						a.sbGtdItemView(c, p, it)
+					it.fold.row(a, c, it.key, func() {
+						ui.Column(c.Key(it.key)).Height(h).Shrink(0).Children(func() {
+							a.sbGtdItemView(c, p, it)
+						})
 					})
 				}
 			}).Grow(1).TrackScroll(&s.mo.gtdScroll).ScrollbarStart() // sbBarAtLeft
@@ -508,7 +584,7 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 		case a.selectMode && len(a.sbSelectedIDs()) > 0:
 			a.sbGtdBatchBar(c, p)
 		case !a.selectMode:
-			a.sbFooterPad(c, p, ui.Color{}, 6.5, 6.5, 6.5, 6.5)
+			a.sbFooterPad(c, p, 6.5, 6.5, 6.5, 6.5)
 		}
 		a.sbResizeHandle(c, p)
 	})
@@ -597,37 +673,21 @@ func (a *App) sbGtdBatchBar(c *ui.Context, p *theme.Palette) {
 	})
 }
 
-// The GTD list's grid, as the Project list's: groups' icons in one 16px
-// column 8 in from the header's edge, their names 8 after it; a group's
-// chats nested under its name, on a rule down the icon column (.nav-sub);
-// a little air above a group that follows another's chats.
-const (
-	sbGtdInset    = 6.5 // the rows' and headers' margin from the list's sides
-	sbGtdSlot     = 16  // the icon column
-	sbGtdSlotGap  = 8   // icon column to words
-	sbGtdGroupGap = 10  // air above a header after rows
-)
-
-// sbGtdChevKey animates a header's chevron; sbGtdChevShowKey fades it.
-type (
-	sbGtdChevKey     struct{}
-	sbGtdChevShowKey struct{}
-)
-
-// sbGtdChevEase is the chevron's turn: something the user started.
-var sbGtdChevEase = ui.CubicBezier(.23, 1, .32, 1)
+// The GTD list stands on every group's grid (sidebar_head.go), sbGtdInset in
+// from the list's sides: its sticky header spans the whole list.
+const sbGtdInset = 6.5
 
 // sbGtdItemH is an item's height in the list: a row is Simple's row and
-// its gap, a header a row high and 2 under it (plus the air above one
-// after rows), a section label the air above it and its line.
+// its gap, a header and the air under it (plus the air above one after
+// rows), a section label the air above it and its line.
 func sbGtdItemH(it *sbGtdItem) float32 {
 	switch it.kind {
 	case sbGKSection:
 		return 30
 	case sbGKHeader:
-		h := float32(mgRowH + 2)
+		h := sbHeadH() + sbHeadUnder()
 		if it.gap {
-			h += sbGtdGroupGap
+			h += sbNavSubGap
 		}
 		return h
 	case sbGKRow:
@@ -637,15 +697,8 @@ func sbGtdItemH(it *sbGtdItem) float32 {
 	return 28
 }
 
-// sbGtdRuleX is where a group's rule runs (the icon column's middle),
-// and sbGtdRowX where its rows start, 8 in from the rule, so their words
-// line up under the group's name.
-func sbGtdRuleX() float32 {
-	_, ps, _, _ := p1DenRow()
-	return sbGtdInset + ps + sbGtdSlot/2
-}
-
-func sbGtdRowX() float32 { return sbGtdRuleX() + sbGtdSlot/2 }
+// sbGtdRowX is where the capsule of a group's row starts.
+func sbGtdRowX() float32 { return sbGtdInset + sbHeadInset() }
 
 // sbGtdRule is a group's .nav-sub rule beside one of its rows; retro
 // themes draw none, as in Project mode.
@@ -654,15 +707,10 @@ func sbGtdRule(c *ui.Context, p *theme.Palette, it *sbGtdItem) {
 		return
 	}
 	bottom := float32(0)
-	if it.last { // ends a little short of the last row's foot
-		bottom = 6
+	if it.last { // to the last row's foot, not into the gap under it
+		bottom = 3.25
 	}
-	ui.Box(c.Key("navsub")).Absolute().Left(sbGtdRuleX()).Top(0).Bottom(bottom).Width(1).Background(lineSoft(p)).PassThrough()
-}
-
-// sbGtdSlotBox is the 16px icon column, its icon centred in it.
-func sbGtdSlotBox(c *ui.Context, children func()) ui.Element {
-	return ui.Box(c).Size(sbGtdSlot, sbGtdSlot).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(children)
+	ui.Box(c.Key("navsub")).Absolute().Left(sbGtdInset + sbNavSubRuleX).Top(0).Bottom(bottom).Width(1).Background(lineSoft(p)).PassThrough()
 }
 
 func (a *App) sbGtdItemView(c *ui.Context, p *theme.Palette, it *sbGtdItem) {
@@ -720,59 +768,108 @@ func (a *App) sbGtdItemView(c *ui.Context, p *theme.Palette, it *sbGtdItem) {
 			ui.Text(c, label).FontSize(mgTextLabel).LineHeight(1.43).TextColor(fg).NoWrap()
 		})
 		if b.Clicked() {
+			a.sbFoldAsk("more:"+it.sec, !it.exp, a.sbGtdPinnedH(it.sec))
 			a.sb.gtdMore[it.sec] = !it.exp
 			a.sb.gtdRev++
 		}
 	}
 }
 
-// sbGtdHeader is a collapsible group: its icon (a label's dot) in the
-// icon column, the name, the chevron while shut or under the pointer, and
-// the count in bare muted figures, as a project's header.
+// sbGtdNews is an unread chat behind a shut header, a failed one first; ""
+// when nothing waits there. The open chat is being read, and an archived one
+// has no mark of its own either (sbGtdRow).
+func (a *App) sbGtdNews(it *sbGtdItem) string {
+	if it.open || len(a.unread) == 0 {
+		return ""
+	}
+	news := ""
+	for _, ti := range it.list {
+		if ti >= len(a.threads) {
+			break
+		}
+		t := &a.threads[ti]
+		if t.ID == a.current || !a.threadUnread(t.ID) || a.sbBusy(t.ID) || ux38Archived(t) {
+			continue
+		}
+		if a.ux26Failed(t.ID) {
+			return t.ID
+		}
+		if news == "" {
+			news = t.ID
+		}
+	}
+	return news
+}
+
+// sbGtdHeader is a collapsible group, a header as every other mode's
+// (sidebar_head.go): the arrow, its icon or a label's dot, the name, and the
+// count.
 func (a *App) sbGtdHeader(c *ui.Context, p *theme.Palette, it *sbGtdItem) {
 	if it.gap {
-		ui.Box(c).Height(sbGtdGroupGap).Shrink(0)
+		ui.Box(c).Height(sbNavSubGap).Shrink(0)
 	}
-	_, ps, _, _ := p1DenRow()
-	b := ui.ButtonBase(c.Key(it.key)).Margin(0, sbGtdInset).Height(mgRowH).Shrink(0).PaddingStart(ps).PaddingEnd(8).
-		Radius(mgRowRadius).Gap(sbGtdSlotGap).AlignItems(ui.Center).Label(it.title)
-	hov := b.Hovered()
+	b := sbHeadRow(ui.ButtonBase(c.Key(it.key))).Margin(0, sbGtdInset, sbHeadUnder(), sbGtdInset).Shrink(0).Label(it.title)
 	switch {
 	case a.sbGtdDropOn(b, it.sec):
 		b.Background(p.Primary.Alpha(0.14))
-	case hov:
+	case b.Hovered():
 		b.Background(sbHoverFill(p))
 	}
-	b.Transition(colorFade(hoverDuration))
+	b.Transition(colorFade(200 * time.Millisecond))
+	archClicked := false
 	b.Children(func() {
-		sbGtdSlotBox(c, func() {
+		sbHeadLead(c, p, it.open, func() {
 			switch {
 			case it.color != "":
 				ui.Box(c).Size(8, 8).Radius(4).Background(ui.Hex(it.color))
 			case it.amber:
-				ui.Icon(c, it.icon).Size(14, 14).TextColor(sbAmber.Alpha(0.7))
+				ui.Icon(c, it.icon).Size(sbHeadGlyph, sbHeadGlyph).TextColor(sbAmber.Alpha(0.7))
 			default:
-				ui.Icon(c, it.icon).Size(14, 14).TextColor(p.MutedForeground)
+				sbHeadIcon(c, p, it.icon)
 			}
 		})
-		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, it.title).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
-				FontSize(mgText).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground)
-			ch := ui.Icon(c.Key("chev"), sbIChevronRight).Size(10, 10).TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0)
-			rot, show := float32(0), float32(1)
-			if it.open {
-				rot = 90
-				if !hov {
-					show = 0
+		sbHeadName(c, p, it.title).Grow(1)
+		if id := a.sbGtdNews(it); id != "" {
+			ui.Box(c.Key("news")).Size(6, 6).Radius(3).Shrink(0).MarginStart(6).Background(a.ux26DotColor(p, id)).Tooltip(a.ux26DotTip(id))
+		}
+		if it.sec == "status-done" && len(it.list) > 0 {
+			var archIDs []string
+			held := a.ux38Held()
+			for _, ti := range it.list {
+				if ti < len(a.threads) && a.ux38CanArchiveBut(&a.threads[ti], held) {
+					archIDs = append(archIDs, a.threads[ti].ID)
 				}
 			}
-			ch.Rotate(ch.AnimateWith(sbGtdChevKey{}, rot, sbProjChevDur, sbGtdChevEase))
-			ch.Opacity(fadeValue(ch, sbGtdChevShowKey{}, show, hoverDuration))
-		})
-		ui.Text(c, strconv.Itoa(it.count)).FontSize(mgTextLabel).LineHeight(1.43).FontFeatures("tnum").
-			TextColor(p.MutedForeground.Alpha(0.8)).NoWrap().Shrink(0).MarginEnd(2)
+			if len(archIDs) > 0 {
+				lbl := i18n.T("sidebar.done.archiveAll", "Archive all")
+				ab := ui.ButtonBase(c.Key("gtd-arch-all")).Size(20, 20).Radius(radiusSm).
+					AlignItems(ui.Center).Justify(ui.Center).Shrink(0).MarginStart(4).Label(lbl).Tooltip(lbl)
+				fg := p.MutedForeground
+				if ab.Hovered() {
+					ab.Background(p.Muted)
+					fg = p.Foreground
+				}
+				o := float32(0)
+				if b.Hovered() || ab.Hovered() || it.open {
+					o = 1
+				}
+				if o = ab.AnimateWith(hdsDimKey{}, o, 150*time.Millisecond, twEaseOut); o < 1 {
+					ab.Opacity(o)
+				}
+				ab.Transition(colorFade(hoverDuration))
+				ab.Children(func() { ui.Icon(c, sbIArchive).Size(12, 12).TextColor(fg) })
+				if ab.Clicked() {
+					archClicked = true
+					a.sbGtdAskArchiveDone(archIDs)
+				}
+			}
+		}
+		if it.count > 0 {
+			sbHeadCount(c, p, it.count).MarginStart(6)
+		}
 	})
-	if b.Clicked() {
+	if b.Clicked() && !archClicked {
+		a.sbFoldAsk("sec:"+it.sec, !it.open, a.sbGtdPinnedH(it.sec))
 		a.sbGtdToggle(it.sec)
 	}
 	if strings.HasPrefix(it.sec, "label-") && b.RightClicked() {
@@ -783,7 +880,7 @@ func (a *App) sbGtdHeader(c *ui.Context, p *theme.Palette, it *sbGtdItem) {
 }
 
 // sbGtdRow is ThreadItem as a project's row: on its group's rule, its
-// words under the group's name; the star, the pick box, the auto-todo
+// words on the header's icon column; the star, the pick box, the auto-todo
 // mark and the title; the open one on the list's sliding card,
 // bg-primary/20 when picked; the working spinner or the unread dot at
 // the end.
@@ -802,7 +899,7 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 		lgLeafGuide(c, p, sbGtdRowX()+lgLeafGuideX(it.nest.lgLeaf.baseDepth, denGap), it.nest.lgLeaf.last)
 	}
 	ui.Box(c.Key(it.key)).Padding(0, sbGtdInset, 0, sbGtdRowX()).Children(func() {
-		row := ui.ButtonBase(c.Key("row")).MinHeight(denH).Radius(mgRowRadius).PaddingStart(denPS).PaddingEnd(11.7).PaddingY(denPY).Gap(denGap)
+		row := ui.ButtonBase(c.Key("row")).MinHeight(denH).Radius(mgRowRadius).PaddingStart(denPS).PaddingEnd(8).PaddingY(denPY).Gap(denGap)
 		row.AlignItems(ui.Center).Label(title)
 		if it.nest.isLgLeaf {
 			row.MarginStart(lgLeafIndent(it.nest.lgLeaf.baseDepth, it.nest.lgLeaf.sessDepth, denGap)) // legion_nest.go
@@ -827,8 +924,10 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 		case on:
 			row.Background(p.Primary.Alpha(0.2))
 		case under: // the list's sliding selection (mg_glide.go)
-		case active && !glide: // Magpie: the open one lifted white on its ring
+		case active && !glide && w3On(): // retro themes keep their own card
 			sbOnLook(row, p)
+		case active && !glide:
+			row.Background(mgNavHl(p))
 		case active:
 		case sideActive:
 			sbSideOnLook(row, p)
@@ -841,7 +940,9 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 			tfg = p.SidebarAccFg
 		}
 		row.Children(func() {
-			fold = a.sbNestChevron(c, p, id, it.nest.kids, tfg) // fork_nest.go: a source folds its forks
+			if !it.nest.isLgLeaf && it.nest.depth > 0 {
+				leadNestConnector(c, p, denH)
+			}
 			m := sbThreadMeta(t)
 			auto := !sel && m.AutoTodo != nil && m.GtdStatus == "todo"
 			var marks []sbInk // the torch lights the row's icons with its title
@@ -866,21 +967,41 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 				}
 			case t.IsFavorited:
 				ink := sbAmber.Alpha(0.5)
-				mark(ui.Icon(c, sbIStarFill).Size(13, 13).TextColor(ink).Shrink(0), ink) // the Button's [&_svg]:size-4
+				star := func() { mark(ui.Icon(c, sbIStarFill).Size(13, 13).TextColor(ink).Shrink(0), ink) } // the Button's [&_svg]:size-4
+				if auto {
+					star()
+				} else {
+					sbHeadMark(c, denGap, star)
+				}
 			}
 			if auto {
 				autoMark()
 			}
+			var arrow func()
+			if it.nest.kids > 0 { // fork_nest.go: a source folds its forks
+				arrow = func() {
+					var over bool
+					fold, over = a.sbNestFold(c, id, it.nest.kids, tfg)
+					canArchive = a.sbFoldStill(it.key, over, canArchive)
+				}
+			}
 			if renaming {
 				a.sbRenameInput(c, p, id, title, p.Foreground)
+				if arrow != nil {
+					arrow()
+				}
 			} else {
-				tt := ui.Text(c, title).Grow(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
-					FontSize(mgText).LineHeight(lhSm).FontWeight(sbRowWeight(active || sideActive)).TextColor(tfg)
-				lit := a.sbLamp(c, p, row, tt, id, tfg, active || sideActive || on || menuOpen) // sidebar_lamp.go
-				lit.lightAll(marks...)
-				a.gwcRedact(tt, tfg, gwcBar)
+				var lit *sbLit
+				sbFoldAfter(c, func() ui.Element {
+					wt, tfg := a.sbTitleFace(p, id, active || sideActive, unread, tfg)
+					tt := ui.Text(c, title).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
+						FontSize(mgText).LineHeight(lhSm).FontWeight(wt).TextColor(tfg)
+					lit = a.sbLamp(c, p, row, tt, id, tfg, active || sideActive || on || menuOpen) // sidebar_lamp.go
+					lit.lightAll(marks...)
+					return a.gwcRedact(tt, tfg, gwcBar)
+				}, arrow)
 				if tag, ok := a.sbProjectTag(c, p, t); ok && (a.sbBusy(id) || unread && !canArchive) {
-					tag.MarginEnd(9.75) // clear of the spinner/dot at right-3
+					tag.MarginEnd(9.75) // clear of the spinner/dot at the row's end
 				}
 				lit.lightAll(a.sbDraftPen(c, p, id, 12))
 			}
@@ -893,12 +1014,12 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 		})
 		switch {
 		case a.sbBusy(id):
-			ui.Row(c).Absolute().Right(9.75).Top(0).Bottom(0).AlignItems(ui.Center).PassThrough().Children(func() {
+			ui.Row(c).Absolute().Right(sbHeadEnd).Top(0).Bottom(0).AlignItems(ui.Center).PassThrough().Children(func() {
 				p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs)
 			})
 		case unread && !canArchive:
-			ui.Row(c).Absolute().Right(9.75).Top(0).Bottom(0).AlignItems(ui.Center).PassThrough().Children(func() {
-				ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(a.ux26DotColor(p, id))
+			ui.Row(c).Absolute().Right(sbHeadEnd).Top(0).Bottom(0).AlignItems(ui.Center).PassThrough().Children(func() {
+				ui.Box(c).Size(6, 6).Radius(3).Background(a.ux26DotColor(p, id)).Tooltip(a.ux26DotTip(id))
 			})
 		}
 		if renaming || fold {
@@ -1121,7 +1242,7 @@ func (a *App) sbGtdMenu(c *ui.Context, p *theme.Palette) {
 		panel.Children(func() {
 			l := &s.lp.labels
 			if m.labelID == "" {
-				if sbMenuItem(c, p, "add", sbITag, p.Foreground, i18n.T("sidebar.gtd.addLabel", "Add Label"), p.Foreground, nil).Margin(0).Clicked() && open {
+				if sbMenuItem(c, p, "add", sbITag, p.Foreground, i18n.T("sidebar.gtd.addLabel", "Add label"), p.Foreground, nil).Margin(0).Clicked() && open {
 					a.uiSOpenLabelDialog(l, nil)
 					s.gtdMenu = nil
 				}
@@ -1143,7 +1264,7 @@ func (a *App) sbGtdMenu(c *ui.Context, p *theme.Palette) {
 				s.gtdMenu = nil
 			}
 			menuSeparator(c, p)
-			if sbMenuItem(c, p, "del", luTrash2, p.Destructive, i18n.T("sidebar.gtd.deleteLabel", "Delete Label"), p.Destructive, nil).Margin(0).Clicked() && open {
+			if sbMenuItem(c, p, "del", luTrash2, p.Destructive, i18n.T("sidebar.gtd.deleteLabel", "Delete label"), p.Destructive, nil).Margin(0).Clicked() && open {
 				l.del, l.delShow = lb, true
 				fa1GTDLabelDel(l, lb) // fa1_gtdlabel.go: the sidebar.gtd wording
 				s.gtdMenu = nil

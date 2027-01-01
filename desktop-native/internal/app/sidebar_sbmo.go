@@ -201,12 +201,13 @@ func (a *App) sbmoRowMotion(c *ui.Context, e ui.Element, id string, g *sbGhost, 
 }
 
 // sbmoSimpleRow wraps a Simple row in the box its fold plays on.
-func (a *App) sbmoSimpleRow(c *ui.Context, id string, g *sbGhost, collapsed bool, row func()) {
+func (a *App) sbmoSimpleRow(c *ui.Context, id string, g *sbGhost, collapsed bool, row func()) ui.Element {
 	b := ui.Box(c.Key(sbmoRowKey{id}))
 	if !collapsed && (g != nil || len(a.sb.mo.x.enter) > 0) {
 		a.sbmoRowMotion(c, b, id, g, a.sbmoSimpleH(id))
 	}
 	b.Children(row)
+	return b
 }
 
 // sbmoSimpleH is a Simple row's pitch: 29.3 + mb 3.7, or the pb-1
@@ -390,11 +391,14 @@ func (a *App) sbmoProjSticky(c *ui.Context, p *theme.Palette) {
 	})
 }
 
+// sbmoStickyHeadH is how far the pinned header's own row reaches down the
+// list: what is in sight under it starts there.
+func (a *App) sbmoStickyHeadH() float32 { return sbHeadH() + sbHeadUnder() }
+
 // sbmoStickyFold is project-sticky-fold: rounded-b-lg bg-background
 // pl-[18px] pb-1 pt-0.5 shadow, a ChevronUp size-3 and "Show recent only"
 // at 11px, muted/65 turning foreground on hover.
 func (a *App) sbmoStickyFold(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
-	s := &a.sb
 	ui.Column(c.Key("sbmoStickyFold")).Radius(0, 0, 8.125, 8.125).Background(sbmoStickyBg(p)).
 		Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.08)).Padding(1.625, 0, 3.25, 18).Children(func() {
 		label := i18n.T("sidebar.project.showRecent", "Show recent only")
@@ -410,8 +414,7 @@ func (a *App) sbmoStickyFold(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 			ui.Text(c, label).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(11).LineHeight(1.43).TextColor(fg)
 		})
 		if b.Clicked() {
-			s.projRevealed[g.id] = !s.projRevealed[g.id]
-			s.proj.rev++
+			a.sbProjToggleAll(g.id, a.sbmoStickyHeadH())
 		}
 	})
 }
@@ -458,23 +461,6 @@ func (a *App) sbmoPluginBadge(c *ui.Context, p *theme.Palette) {
 	}
 }
 
-// sbmoProjUpdateBadge is ProjectSidebar's Update Badge: inline-flex gap-1.5
-// px-2.5 py-1 rounded-full text-[11px] font-medium tracking-[0.01em]
-// bg-foreground/5 (8 on hover), muted/80 text turning foreground,
-// transition-all 200ms, an ArrowUpCircle 12 before the label.
-func (a *App) sbmoProjUpdateBadge(c *ui.Context, p *theme.Palette) {
-	show, label := a.cvUpdateBadge()
-	if !show {
-		return
-	}
-	b := ui.ButtonBase(c.Key("cv-update-badge")).Shrink(0).Gap(4.875).AlignItems(ui.Center).
-		Label(label).Tooltip(i18n.T("updater.updateAvailable", "Update available"))
-	a.sbmoPillLook(c, p, b, cvaiCircleArrowUp, label)
-	if b.Clicked() {
-		a.cvBadgeClicked()
-	}
-}
-
 // sbmoPillLook is the Project footer's pill: rounded-full px-2.5 py-1,
 // 11px medium at 0.01em, foreground/5 → /8, muted/80 → foreground.
 //
@@ -497,7 +483,7 @@ func (a *App) sbmoPillLook(c *ui.Context, p *theme.Palette, b ui.Element, icon *
 	b.Children(func() {
 		ui.Icon(c, icon).Size(12, 12).TextColor(fg).Shrink(0)
 		if !compact {
-			ui.Text(c, label).FontSize(11).FontWeight(500).LetterSpacing(0.11).LineHeight(lhXs).TextColor(fg).NoWrap()
+			ui.Text(c, label).FontSize(11).FontWeight(500).LineHeight(lhXs).TextColor(fg).NoWrap()
 		}
 	})
 	return compact

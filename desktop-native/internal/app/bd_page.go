@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -98,12 +99,33 @@ func bdStatusMark(c *ui.Context, p *theme.Palette, status herdr.AgentStatus, id 
 
 // ---- the sidebar's entry ----
 
-// bdEntry is Boards at the top of the herdr sidebar's list: shown once
-// the server of the computer the sidebar shows has answered with boards
-// (a remembered computer's own Alma, through the tunnel).
-func (a *App) bdEntry(c *ui.Context, p *theme.Palette, sel hdsSel) {
+// bdEntry is Boards in the herdr sidebar's foot: shown once the server of
+// the computer the sidebar shows has answered with boards (a remembered
+// computer's own Alma, through the tunnel). It says whether it is there.
+func (a *App) bdEntry(c *ui.Context, p *theme.Palette, sel hdsSel) bool {
+	st := a.bdEntryOf(sel)
+	if st == nil {
+		return false
+	}
+	needs := 0
+	for _, bd := range st.boards {
+		needs += bd.Counts.NeedsYou
+	}
+	b := footIcon(c, p, "bd-entry", bdIKanban, i18n.T("board.title", "Boards"), a.cvRoute() == bdRoute, func() {
+		if needs > 0 { // a card waits on you
+			ui.Box(c.Key("needs")).Absolute().Top(4).Right(4).Size(5, 5).Radius(999).Background(hdsOrange500).PassThrough()
+		}
+	})
+	if b.Clicked() {
+		a.bdEntryOpen(st)
+	}
+	return true
+}
+
+// bdEntryOf is the selected computer's boards, nil when it has none to open.
+func (a *App) bdEntryOf(sel hdsSel) *bdState {
 	if !a.featOn(featBoards) { // features_shown.go
-		return
+		return nil
 	}
 	host := herdr.LocalHostID
 	if sel.Host != nil {
@@ -114,48 +136,16 @@ func (a *App) bdEntry(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		a.bdProbeOf(st)
 	}
 	if !st.avail {
-		return
+		return nil
 	}
-	active := a.cvRoute() == bdRoute
-	label := i18n.T("board.title", "Boards")
-	b := ui.ButtonBase(c.Key("bd-entry")).FillWidth().Shrink(0).Height(32).Gap(8).Radius(7).Padding(0, 8).
-		AlignItems(ui.Center).Label(label).Margin(0, 0, 4, 0)
-	fg := p.Foreground.Alpha(0.78)
-	if active {
-		fg = p.Foreground
-	} else if b.Hovered() {
-		b.Background(rowHover(p))
+	return st
+}
+
+func (a *App) bdEntryOpen(st *bdState) {
+	if id := bdBoardHere(st.boards, a.bdHere(st)); id != "" {
+		a.bdSelectOf(st, id)
 	}
-	b.Transition(colorFade(150 * time.Millisecond))
-	fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)
-	sc := float32(1)
-	if b.Pressed() {
-		sc = .985
-	}
-	if sc = b.AnimateWith(bdPressKey{}, sc, bdPressDur, bdEaseOut); sc != 1 {
-		b.TransformOrigin(.5, .5).Scale(sc, sc)
-	}
-	needs := 0
-	for _, bd := range st.boards {
-		needs += bd.Counts.NeedsYou
-	}
-	b.Children(func() {
-		if active && !w3On() {
-			ui.Box(c.Key("hl")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(7).Background(p.Foreground.Alpha(0.07)).PassThrough().
-				Transition(ui.ElementTransition{Animation: &hdsSpring, Match: hdsRowMatch{}})
-		}
-		ui.Icon(c, bdIKanban).Size(14, 14).Shrink(0).TextColor(fg)
-		ui.Text(c, label).Grow(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1)
-		if needs > 0 {
-			bdNeedsCount(c, p, needs)
-		}
-	})
-	if b.Clicked() {
-		if id := bdBoardHere(st.boards, a.bdHere(st)); id != "" {
-			a.bdSelectOf(st, id)
-		}
-		a.navigate(bdRoute)
-	}
+	a.navigate(bdRoute)
 }
 
 // bdNeedsCount is a small orange count of cards waiting on the person.
@@ -193,13 +183,21 @@ func (a *App) bdPage(c *ui.Context, p *theme.Palette) {
 		default:
 			a.bdHeader(c, p)
 			bdIssuesError(c, p, st.board())
-			a.bdColumns(c, p, root.LayoutBounds().W)
+			switch st.view {
+			case "runs":
+				a.bdRunsView(c, p, root.LayoutBounds().W)
+			case "overview":
+				a.bdOverviewView(c, p)
+			default:
+				a.bdColumns(c, p, root.LayoutBounds().W)
+			}
 		}
 	})
 	a.bdBoardDialog(c, p)
 	a.bdDeleteBoardDialog(c, p)
 	a.bdCardDialog(c, p)
 	a.bdDeleteCardDialog(c, p)
+	a.bdRunDiffDialog(c, p)
 	a.bdLightbox(c, p) // bd_files.go: a card's image, over all of it
 }
 
@@ -248,6 +246,58 @@ func (a *App) bdHeader(c *ui.Context, p *theme.Palette) {
 				ui.Icon(c, bdIPlay).Size(8, 8).TextColor(p.MutedForeground)
 				ui.Text(c, i18n.T("board.autoRunOn", "Auto-run")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
 			})
+		}
+		// Board | Runs segmented switch (zero new sidebar top-level items).
+		ui.Row(c.Key("bd-view-seg")).Shrink(0).Height(24).Padding(2).Radius(7).Background(p.Foreground.Alpha(.05)).Gap(2).AlignItems(ui.Center).Children(func() {
+			seg := func(id, label string, activeDot bool) {
+				on := (id == "board" && (st.view == "" || st.view == "board")) || st.view == id
+				sb := ui.ButtonBase(c.Key("bd-seg:"+id)).Height(20).Padding(0, 8).Radius(5).Gap(4).AlignItems(ui.Center).Label(label)
+				fg := p.MutedForeground
+				if on {
+					sb.Background(p.Card).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .06))
+					fg = p.Foreground
+				} else if sb.Hovered() {
+					fg = p.Foreground
+				}
+				sb.Children(func() {
+					if activeDot {
+						ui.Box(c).Size(5.5, 5.5).Radius(2.75).Background(bdKeptColor(p)).Shrink(0)
+					}
+					ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg).NoWrap()
+				})
+				if sb.Clicked() {
+					st.view = id
+					if id == "runs" {
+						a.bdFetchBoardRunsOf(st)
+					}
+				}
+			}
+			seg("board", i18n.T("board.view.board", "Board"), false)
+			seg("runs", i18n.T("board.view.runs", "Runs"), st.runsOv != nil && st.runsOv.ActiveRuns > 0)
+		})
+		if len(st.boards) > 1 {
+			onOv := st.view == "overview"
+			ovb := ui.ButtonBase(c.Key("bd-ov-btn")).Height(24).Padding(0, 8).Radius(7).Gap(4).AlignItems(ui.Center).Label(i18n.T("board.overview.short", "All"))
+			fg := p.MutedForeground
+			if onOv {
+				ovb.Background(p.Foreground.Alpha(.08))
+				fg = p.Foreground
+			} else if ovb.Hovered() {
+				ovb.Background(p.Foreground.Alpha(.05))
+				fg = p.Foreground
+			}
+			ovb.Children(func() {
+				ui.Icon(c, bdILayers).Size(11, 11).TextColor(fg)
+				ui.Text(c, i18n.T("board.overview.short", "All")).FontSize(textXs).TextColor(fg).NoWrap()
+			})
+			if ovb.Clicked() {
+				if onOv {
+					st.view = "board"
+				} else {
+					st.view = "overview"
+					a.bdFetchOverviewOf(st)
+				}
+			}
 		}
 		ui.Spacer(c).Grow(1)
 		g := ghostIcon{w: 26, radius: radiusMd, icon: 14, fg: p.MutedForeground, hoverFg: p.Foreground}
@@ -496,6 +546,36 @@ func (a *App) bdCardTile(c *ui.Context, p *theme.Palette, cd *bdCard) {
 			})
 		}
 		a.bdTileFiles(c, p, cd) // bd_files.go
+		// Live tool-level progress on active doing cards (#252).
+		if cd.Column == "doing" && cd.Chat != nil && cd.Chat.Progress != nil && cd.Chat.Progress.Tool != "" {
+			pl := cd.Chat.Progress.Tool
+			if cd.Chat.Progress.Target != "" {
+				pl += " · " + cd.Chat.Progress.Target
+			}
+			ui.Text(c, pl).Font(theme.FontMono).FontSize(10.5).LineHeight(1.3).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+		}
+		// Compact Autopilot Run pill when this card has a run.
+		if rs := cd.RunSummary; rs != nil {
+			rb := ui.ButtonBase(c.Key("bd-card-run:"+cd.ID)).AlignSelf(ui.Start).Height(20).Padding(0, 7).Radius(6).Gap(5).AlignItems(ui.Center).
+				Background(p.Secondary).Border(1, p.Border.Alpha(.65)).Label("Run")
+			rb.Children(func() {
+				dotCol := p.MutedForeground
+				if st := bdRunLook(rs.Status, rs.LandedCheck); st == "running" || st == "completed" {
+					dotCol = bdKeptColor(p)
+				} else if st == "needs_you" {
+					dotCol = hdsOrange500
+				}
+				ui.Box(c).Size(5.5, 5.5).Radius(2.75).Background(dotCol).Shrink(0)
+				txt := fmt.Sprintf("%d/%d %s", rs.KeptCount, rs.TotalAttempts, i18n.T("board.runs.kept", "kept"))
+				if rs.MetricName != "" && rs.BestMetric != nil {
+					txt += " · " + bdFormatMetricVal(*rs.BestMetric, rs.MetricUnit)
+				}
+				ui.Text(c, txt).FontSize(10.5).LineHeight(1).TextColor(p.SecondaryFg).FontFeatures("tnum").NoWrap()
+			})
+			if rb.Clicked() {
+				a.bdOpenCardRuns(st, cd.ID)
+			}
+		}
 		if cd.Column == "review" && cd.LastReply != "" {
 			ui.Text(c, bdPlain(cd.LastReply)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start).MaxLines(2).Ellipsis("…")
 		}
@@ -673,22 +753,12 @@ func (a *App) bdAdvanced(c *ui.Context, p *theme.Palette, key string, open *bool
 		fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 		b.Children(func() {
 			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg).NoWrap()
-			rot := float32(-90)
-			if *open {
-				rot = 0
-			}
-			ic := ui.Icon(c, bdIChevron).Size(10, 10).TextColor(fg)
-			ic.Rotate(ic.AnimateWith(bdChevKey{}, rot, 150*time.Millisecond, bdEaseOut))
+			foldTurn(c, ui.Icon(c, bdIChevron).Size(10, 10).TextColor(fg), *open, -90, 0)
 		})
 		if b.Clicked() {
 			*open = !*open
 		}
-		if *open {
-			ui.Column(c.Key("rows")).FillWidth().Gap(10).
-				Transition(ui.ElementTransition{Duration: 180 * time.Millisecond, Ease: bdEaseOut,
-					Enter: &ui.Motion{Opacity: 0, Collapse: true}, Exit: &ui.Motion{Opacity: 0, Collapse: true}}).
-				Children(fn)
-		}
+		foldBody(c, "rows", *open, foldOpts{over: 8}, func(in ui.Element, _ bool) { in.Gap(10).Children(fn) })
 	})
 }
 
@@ -700,7 +770,7 @@ func bdFieldLabel(c *ui.Context, p *theme.Palette, s string) {
 // bdPlaceField is "Workspace or folder": a Select of the herdr workspaces
 // on the board's computer, then the folders its chats run in, then (on
 // this computer) Choose folder…. A card's empty value is the board's place.
-func (a *App) bdPlaceField(c *ui.Context, p *theme.Palette, key string, f *bdForm, card bool) {
+func (a *App) bdPlaceControl(c *ui.Context, p *theme.Palette, key string, f *bdForm, card bool, width float32) {
 	const pick = "\x01pick"
 	st := a.bdSt()
 	var snap herdr.Snapshot
@@ -718,18 +788,22 @@ func (a *App) bdPlaceField(c *ui.Context, p *theme.Palette, key string, f *bdFor
 		items = append(items, tcSelItem{value: pick, label: i18n.T("board.placePick", "Choose folder…"), mt: 3.25})
 	}
 	ph := i18n.T("board.placePh", "Choose a workspace")
+	v, ok := tcSelect(c.Key(key), p, &f.placeSel, bdPlaceNow(snap, f.place), ph, width, items)
+	if !ok {
+		return
+	}
+	f.placeSel.open = false
+	if v == pick {
+		a.bdPickFolder(&f.place)
+		return
+	}
+	f.place = v
+}
+
+func (a *App) bdPlaceField(c *ui.Context, p *theme.Palette, key string, f *bdForm, card bool) {
 	ui.Column(c.Key(key)).FillWidth().Gap(4.875).Children(func() {
 		bdFieldLabel(c, p, i18n.T("board.place", "Workspace or folder"))
-		v, ok := tcSelect(c.Key("sel"), p, &f.placeSel, bdPlaceNow(snap, f.place), ph, -1, items)
-		if !ok {
-			return
-		}
-		f.placeSel.open = false
-		if v == pick {
-			a.bdPickFolder(&f.place)
-			return
-		}
-		f.place = v
+		a.bdPlaceControl(c, p, "sel", f, card, -1)
 	})
 }
 
@@ -892,35 +966,73 @@ func (a *App) bdClampEffort(st *bdState, f *bdForm, card bool) {
 	}
 }
 
-func (a *App) bdModelField(c *ui.Context, p *theme.Palette, key string, f *bdForm, card bool) {
+func (a *App) bdModelControl(c *ui.Context, p *theme.Palette, key string, f *bdForm, card bool, width float32) {
 	T := i18n.T
 	st := a.bdSt()
 	agent := bdEffectiveAgent(st, f, card)
 	models := a.bdAgentModels(st, a.bdPlaceCwd(f, card), agent)
-	ui.Column(c.Key(key)).FillWidth().Gap(4.875).Children(func() {
-		bdFieldLabel(c, p, T("board.model", "Model"))
-		if len(models) == 0 {
-			prev := f.model
-			g3Input(c.Key(key+"-in"), p, &f.model, T("board.modelPh", "Default · e.g. opus"))
-			if card && f.model != prev {
-				a.bdClampEffort(st, f, true)
-			}
-			return
+	if len(models) == 0 {
+		prev := f.model
+		in := g3Input(c.Key(key+"-in"), p, &f.model, T("board.modelPh", "Default · e.g. opus"))
+		if width > 0 {
+			in.Width(width)
 		}
-		if st.modelPick == nil {
-			st.modelPick = map[string]*chModelPick{}
+		if card && f.model != prev {
+			a.bdClampEffort(st, f, true)
 		}
-		pk := st.modelPick[key]
-		if pk == nil {
-			pk = &chModelPick{}
-			st.modelPick[key] = pk
-		}
+		return
+	}
+	if st.modelPick == nil {
+		st.modelPick = map[string]*chModelPick{}
+	}
+	pk := st.modelPick[key]
+	if pk == nil {
+		pk = &chModelPick{}
+		st.modelPick[key] = pk
+	}
+	wrap := ui.Box(c.Key(key + "-w"))
+	if width > 0 {
+		wrap.Width(width)
+	} else {
+		wrap.FillWidth()
+	}
+	wrap.Children(func() {
 		a.agentModelSelect(c, p, key, pk, agent, f.model, models, func(v string) {
 			f.model = v
 			if card {
 				a.bdClampEffort(st, f, true)
 			}
 		})
+	})
+}
+
+func (a *App) bdAgentSelectControl(c *ui.Context, p *theme.Palette, key string, f *bdForm, card bool, width float32) {
+	kinds := bdBoardKinds(a.bdInstalled(f, card), f.agent)
+	defLabel := i18n.T("board.agentDefault", "Default")
+	items := make([]tcSelItem, 0, len(kinds)+1)
+	items = append(items, tcSelItem{value: "\x00default", label: defLabel})
+	for _, k := range kinds {
+		items = append(items, tcSelItem{value: string(k.Kind), label: k.Title})
+	}
+	cur := f.agent
+	if cur == "" {
+		cur = "\x00default"
+	}
+	v, ok := tcSelect(c.Key(key), p, &f.agentSel, cur, defLabel, width, items)
+	if !ok {
+		return
+	}
+	f.agentSel.open = false
+	if v == "\x00default" {
+		v = ""
+	}
+	f.agent = v
+}
+
+func (a *App) bdModelField(c *ui.Context, p *theme.Palette, key string, f *bdForm, card bool) {
+	ui.Column(c.Key(key)).FillWidth().Gap(4.875).Children(func() {
+		bdFieldLabel(c, p, i18n.T("board.model", "Model"))
+		a.bdModelControl(c, p, key, f, card, 0)
 	})
 }
 
@@ -976,23 +1088,7 @@ func (a *App) agentModelSelect(c *ui.Context, p *theme.Palette, key string, pk *
 			}
 		}
 	}
-	trig := ui.ButtonBase(c.Key(key+"-trigger")).FillWidth().Height(swControlH).Padding(0, sgInputPadX).Gap(sgIconX).Radius(swCardRadius).
-		Border(sgRule, p.Input).AlignItems(ui.Center).Label(display)
-	if p.Dark {
-		bg := p.Input.Alpha(0.3)
-		if trig.Hovered() {
-			bg = p.Input.Alpha(0.5)
-		}
-		trig.Background(bg)
-	}
-	fg := p.Foreground
-	if value == "" {
-		fg = p.MutedForeground
-	}
-	trig.Children(func() {
-		ui.Text(c, display).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0).TextAlign(ui.Start)
-		ui.Icon(c, siChevronDown).Size(13, 13).Shrink(0).TextColor(p.Foreground).Opacity(0.4)
-	})
+	trig := mgPick(c, p, key+"-trigger", pickOpt{label: display, open: pk.open, empty: value == ""}).FillWidth()
 	if trig.Clicked() {
 		pk.open = !pk.open
 		if pk.open {
@@ -1000,7 +1096,7 @@ func (a *App) agentModelSelect(c *ui.Context, p *theme.Palette, key string, pk *
 		}
 	}
 	a.modelTip(c, p, trig, key, picked, pk.open) // model_tip.go
-	a.chModelPopover(c, p, pk, trig, opts, value, T("settings.agents.searchModels", "Search models..."), T("settings.agents.noModels", "No models found"), choose)
+	a.chModelPopover(c, p, pk, trig, opts, value, T("settings.agents.searchModels", "Search models…"), T("settings.agents.noModels", "No models found"), choose)
 }
 
 // bdEffortField picks an optional reasoning effort for a card's run: empty is
@@ -1240,17 +1336,18 @@ func (a *App) bdInstalled(f *bdForm, card bool) []herdr.AgentKind {
 	return s.State().Installed
 }
 
-// bdBoardKinds is the agents a board runs (agy since Discord: tovelo),
+// bdBoardKinds is the coding agents a board runs (all Herdr coding agents),
 // narrowed to the ones installed when that is known (Discord: jym); the
 // one already chosen stays.
 func bdBoardKinds(installed []herdr.AgentKind, cur string) []herdr.AgentKindInfo {
 	var all, have []herdr.AgentKindInfo
 	for _, k := range herdr.AgentKinds {
-		if k.Kind == "claude" || k.Kind == "codex" || k.Kind == "pi" || k.Kind == "agy" {
-			all = append(all, k)
-			if slices.Contains(installed, k.Kind) || string(k.Kind) == cur {
-				have = append(have, k)
-			}
+		if k.Kind == "" {
+			continue
+		}
+		all = append(all, k)
+		if slices.Contains(installed, k.Kind) || string(k.Kind) == cur {
+			have = append(have, k)
 		}
 	}
 	if installed == nil || !slices.ContainsFunc(have, func(k herdr.AgentKindInfo) bool { return slices.Contains(installed, k.Kind) }) {

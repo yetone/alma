@@ -11,6 +11,7 @@ import { wslGuestFolder } from './files';
 import type { HerdrCoreClient } from './core-client';
 import { handoffShell } from './core-handoff';
 import {
+    agentProgram,
     SPACE_LABEL,
     TAB_LABEL,
     coreAgentOf,
@@ -25,7 +26,7 @@ import {
     type HerdrAppLayout,
 } from './core-snapshot';
 import { renderRepaintScreen } from './core-screen';
-import { argConflict, commandNotFound, looksLikeShellPrompt, shellQuestion } from './prompt';
+import { argConflict, commandNotFound, looksLikeShellPrompt, shellQuestion, startFailureDetail, startReturnedToShell } from './prompt';
 import {
     isPiAgent,
     ompActivatedIn,
@@ -56,6 +57,9 @@ import {
     composerHolds,
     consoleLines,
     consolePastes,
+    dimKeepsPaste,
+    dimPaste,
+    dimPastes,
     ensureSubmitted,
     hasSlashArg,
     piComposerHolds,
@@ -111,6 +115,7 @@ const FOUND_BY = 'codex-3';
 /** The foreground process a Claude session label was found under: the label holds only while that process runs. */
 const CLAUDE_FG_LABEL = 'alma.session.fg';
 const SHELLS = new Set(['zsh', 'bash', 'fish', 'sh', 'dash', 'ksh', 'tcsh', 'csh', 'nu', 'pwsh', 'powershell', 'cmd']);
+const WIN_SHELLS = new Set(['pwsh', 'powershell', 'cmd']);
 
 type Layout = Required<HerdrAppLayout>['spaces'];
 type Space = Layout[number];
@@ -240,6 +245,11 @@ const programName = (p: string) =>
 export function isShell(t: CoreTerminal | undefined): boolean {
     const argv = t?.foreground?.argv ?? [];
     return SHELLS.has(programName(t?.foreground?.name || argv[0] || ''));
+}
+
+function isWindowsShell(t: CoreTerminal | undefined): boolean {
+    const argv = t?.foreground?.argv ?? [];
+    return WIN_SHELLS.has(programName(t?.foreground?.name || argv[0] || ''));
 }
 
 /** What a refused pane is running, so the refusal says why (Discord: tangcuyu); '' when the core reports nothing. */
@@ -2303,6 +2313,35 @@ export class HerdrCoreSource {
         return { space, tab: { id: want, name: null, root: { children: held.map(t => ({ content: { terminal: t.address } })) } } };
     }
 
+    /**
+     * Puts the tabs only `space`'s terminals name into the window's spaces, in
+     * the order the snapshot shows them, when `want` is one of them. Another
+     * computer's terminals are in no window, so the name or the place such a
+     * tab was given had nowhere to go: the call said ok and changed nothing
+     * (GitHub: #950).
+     */
+    private async listedTabs(space: Space, want: string): Promise<(spaces: Space[]) => void> {
+        const known = space.tabs ?? [];
+        if (!space.id || known.some(t => t.id === want)) return () => {};
+        const laidOut = new Set(known.flatMap(t => terminalsIn(t.root)));
+        const list = (await this.client.call('terminal.list', {}, 5_000)) as { terminals?: CoreTerminal[] };
+        const tabs = new Map<string, unknown[]>();
+        for (const t of list?.terminals ?? []) {
+            if (t.state !== undefined && t.state !== 'live') continue;
+            const id = t.labels?.[TAB_LABEL] || `new-${t.address}`;
+            if (t.labels?.[SPACE_LABEL] !== space.id || laidOut.has(t.address) || known.some(k => k.id === id)) continue;
+            tabs.set(id, [...(tabs.get(id) ?? []), { id: `p${hex()}`, type: 'block', content: { terminal: t.address } }]);
+        }
+        return spaces => {
+            let s = spaces.find(x => x.id === space.id);
+            // Herdr.app reads both as strings.
+            if (!s) spaces.push((s = { id: space.id, folder: space.folder ?? '', name: space.name ?? '' }));
+            const have = new Set((s.tabs ?? []).map(t => t.id));
+            const fresh = [...tabs].filter(([id]) => !have.has(id)).map(([id, children]) => ({ id, name: '', root: { id, type: 'row', children } }) as Tab);
+            s.tabs = [...(s.tabs ?? []), ...fresh];
+        };
+    }
+
     /** Whether Herdr.app is open: it then adds and removes tabs for the terminals itself. */
     private appRunning(): Promise<boolean> {
         return new Promise(resolve => {
@@ -2484,13 +2523,15 @@ export class HerdrCoreSource {
     /** Ends the terminals and, with Herdr.app closed, takes them out of the window too. */
     private async closeTerminals(addresses: string[], tidy: (spaces: Layout) => void): Promise<void> {
         // Removed too, as Herdr.app does: a closed tab leaves nothing behind.
+        // One on a computer that can't be reached runs on there and would be
+        // back with it: that is an error.
+        const gone = (err: unknown) => err instanceof HerdrRpcError && err.code === 'not_found';
         await Promise.all(
-            addresses.map(a =>
-                this.client
-                    .call('terminal.kill', { terminal: a }, 15_000)
-                    .catch(() => {})
-                    .then(() => this.client.call('terminal.rm', { terminal: a }, 5_000).catch(() => {}))
-            )
+            addresses.map(async a => {
+                const kill = await this.client.call('terminal.kill', { terminal: a }, 15_000).then(() => null, err => ({ err }));
+                const rm = await this.client.call('terminal.rm', { terminal: a }, 5_000).then(() => null, err => ({ err }));
+                if (machineOf(a) && kill && rm && !gone(kill.err) && !gone(rm.err)) throw kill.err;
+            })
         );
         if (!(await this.appRunning())) await this.editLayout(tidy);
     }
@@ -2580,7 +2621,9 @@ export class HerdrCoreSource {
                 const text = String(params.text ?? '');
                 // A paste of lines into Grok Build on a Windows console would
                 // send each line as a message: typed as its own line breaks.
-                const data = text.includes('\x1b[200~') && this.readsKeys(t) ? consolePastes(text) : text;
+                let data = text.includes('\x1b[200~') && this.readsKeys(t) ? consolePastes(text) : text;
+                // A long paste would reach Dim's model as a file's name (submit.ts).
+                if (data.includes('\x1b[200~') && this.agentOf(t) === 'dim') data = dimPastes(data);
                 await this.client.type(pane, data, { cols: t.cols ?? 80, rows: t.rows ?? 24 });
                 this.typedAt.set(pane, Date.now());
                 return { ok: true };
@@ -2739,7 +2782,9 @@ export class HerdrCoreSource {
                 // as Enter, one message a line (X: @lingran7031): a message of
                 // several lines is typed, Alt+Enter between its lines, then
                 // Enter (submit.ts consoleLines).
-                if (term && this.readsKeys(term) && breaksLine(text) && text.trim()) {
+                // Dim makes a file of a long paste (submit.ts dimPaste): several short ones.
+                const inParts = agent === 'dim' && !dimKeepsPaste(text);
+                if (term && ((this.readsKeys(term) && breaksLine(text)) || inParts) && text.trim()) {
                     let screen = lastScreen;
                     if (screen === null && !readAttempted) {
                         const r = (await this.client.call('terminal.read', { terminal: address, lines: 0 }, timeoutMs).catch(() => null)) as {
@@ -2750,7 +2795,7 @@ export class HerdrCoreSource {
                     if (screen !== null) screen = await this.closeLimitMenu(address, screen, size, timeoutMs);
                     if (screen !== null && waitsOnPerson(screen))
                         throw new HerdrRpcError('agent_blocked', 'The agent is waiting on a choice: answer the question on screen first.');
-                    await this.client.type(address, consoleLines(text), size);
+                    await this.client.type(address, inParts ? dimPaste(text) : consoleLines(text), size);
                     await sleep(TYPED_SLASH_GAP_MS);
                     await this.client.type(address, '\r', size);
                     this.typedAt.set(address, Date.now());
@@ -2827,23 +2872,36 @@ export class HerdrCoreSource {
                 return { workspace: { workspace_id: coreId(id) }, root_pane: { pane_id: coreId(address) } };
             }
 
-            case 'tab.rename':
-                await this.findTab(String(params.tab_id ?? ''));
+            case 'tab.rename': {
+                const { space } = await this.findTab(String(params.tab_id ?? ''));
+                const listed = await this.listedTabs(space, fromCoreId(String(params.tab_id)));
                 return this.editLayout(spaces => {
+                    listed(spaces);
                     for (const s of spaces) for (const t of s.tabs ?? []) if (t.id === fromCoreId(String(params.tab_id))) t.name = String(params.label ?? '');
                     return { ok: true };
                 });
+            }
 
-            case 'workspace.rename':
-                await this.findSpace(String(params.workspace_id ?? ''));
+            case 'workspace.rename': {
+                const space = await this.findSpace(String(params.workspace_id ?? ''));
                 return this.editLayout(spaces => {
-                    for (const s of spaces) if (s.id === fromCoreId(String(params.workspace_id))) s.name = String(params.label ?? '');
+                    const name = String(params.label ?? '');
+                    const inWindow = spaces.filter(s => s.id === fromCoreId(String(params.workspace_id)));
+                    for (const s of inWindow) s.name = name;
+                    // One only its terminals name: a workspace of another
+                    // computer. The window has no place for its name, so it is
+                    // given one; the rename had said ok and changed nothing
+                    // (Discord: kars).
+                    if (!inWindow.length) spaces.push({ ...space, name });
                     return { ok: true };
                 });
+            }
 
             case 'tab.move': {
                 const { space } = await this.findTab(String(params.tab_id ?? ''));
+                const listed = await this.listedTabs(space, fromCoreId(String(params.tab_id)));
                 return this.editLayout(spaces => {
+                    listed(spaces);
                     const s = spaces.find(x => x.id === space.id);
                     const from = s?.tabs?.findIndex(t => t.id === fromCoreId(String(params.tab_id))) ?? -1;
                     if (s?.tabs && from >= 0) s.tabs = moveTo(s.tabs, from, Number(params.insert_index) || 0);
@@ -2945,10 +3003,10 @@ export class HerdrCoreSource {
         }
         // What the screen said before: a "command not found" already there is an older one.
         const before = (await this.screenText(pane)) ?? '';
-        const missingBefore = commandNotFound(before, kind).length;
+        const missingBefore = commandNotFound(before, agentProgram(kind)).length;
         const conflictsBefore = argConflict(before).length;
         const goalAsk = kind === 'codex' ? this.goalAskFor(pane, args) : 0;
-        await this.client.type(pane, [kind, ...args].map(shellQuote).join(' ') + '\r', { cols: t.cols ?? 80, rows: t.rows ?? 24 });
+        await this.client.type(pane, [agentProgram(kind), ...args].map(shellQuote).join(' ') + '\r', { cols: t.cols ?? 80, rows: t.rows ?? 24 });
         if (supportsPermissionMode(kind)) {
             let startedMode: HerdrObservedPermissionMode | undefined =
                 reqPerm ?? (kind !== 'pi' || hasExplicitPermissionFlag(kind, args) ? permissionModeFromArgs(kind, args) : undefined);
@@ -2960,6 +3018,9 @@ export class HerdrCoreSource {
         }
         if (typeof params.name === 'string' && params.name) this.started.set(params.name, pane);
         const deadline = Date.now() + (Number(params.timeout_ms) || 30_000);
+        const shellPid = t.foreground?.pid ?? t.pid ?? 0;
+        const canFastFail = !this.shellHidesChildren && !isWindowsShell(t);
+        let exitedScreen: string | null = null;
         let seenAt = 0;
         for (let round = 1; Date.now() < deadline; round++) {
             await sleep(250);
@@ -2970,10 +3031,26 @@ export class HerdrCoreSource {
                 // for on another machine): say so now, in its words, not in 30 s.
                 if (round % 4 === 0) {
                     const screen = (await this.screenText(pane)) ?? '';
-                    const missing = commandNotFound(screen, kind);
+                    const missing = commandNotFound(screen, agentProgram(kind));
                     if (missing.length > missingBefore) throw new HerdrRpcError('agent_not_found', `${kind} isn't installed there: ${missing[missing.length - 1]}`);
                     const conflicts = argConflict(screen);
                     if (conflicts.length > conflictsBefore) throw new HerdrRpcError('invalid_args', `${kind} rejected launch arguments (check your shell alias or wrapper): ${conflicts[conflicts.length - 1]}`);
+                    if (
+                        canFastFail &&
+                        now &&
+                        isShell(now) &&
+                        (shellPid === 0 || (now.foreground?.pid ?? now.pid ?? 0) === shellPid) &&
+                        startReturnedToShell(before, screen, kind)
+                    ) {
+                        if (exitedScreen === screen) {
+                            const detailScreen = (await this.screenText(pane, 80)) ?? screen;
+                            const detail = startFailureDetail(before, detailScreen, kind);
+                            throw new HerdrRpcError('timeout', `${kind} didn't start` + (detail ? `: ${detail.slice(0, 200)}` : ''));
+                        }
+                        exitedScreen = screen;
+                    } else {
+                        exitedScreen = null;
+                    }
                 }
                 continue;
             }
@@ -2985,13 +3062,14 @@ export class HerdrCoreSource {
                 return { agent: { name: params.name ?? null, pane_id: coreId(pane) } };
             }
         }
-        const last = ((await this.screenText(pane)) ?? '').split(/\r?\n/).map(l => l.trim()).filter(Boolean).pop();
-        throw new HerdrRpcError('timeout', `${kind} didn't start` + (last ? `: ${last.slice(0, 200)}` : ''));
+        const detailScreen = (await this.screenText(pane, 80)) ?? '';
+        const detail = startFailureDetail(before, detailScreen, kind);
+        throw new HerdrRpcError('timeout', `${kind} didn't start` + (detail ? `: ${detail.slice(0, 200)}` : ''));
     }
 
     /** The pane's screen as text; null when it can't be read. */
-    private async screenText(pane: string): Promise<string | null> {
-        const r = (await this.client.call('terminal.read', { terminal: pane, lines: 0 }, 3_000).catch(() => null)) as { text?: string } | null;
+    private async screenText(pane: string, lines = 0): Promise<string | null> {
+        const r = (await this.client.call('terminal.read', { terminal: pane, lines }, 3_000).catch(() => null)) as { text?: string } | null;
         return r ? (r.text ?? '') : null;
     }
 

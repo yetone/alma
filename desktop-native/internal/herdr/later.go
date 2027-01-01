@@ -59,6 +59,11 @@ func (s *Store) SetLater(ctx context.Context, tabID string, untilMs int64) error
 		next := cloneLaterMap(st.Later)
 		if untilMs > 0 {
 			next[tabID] = untilMs
+			if _, ok := st.DoneTabs[tabID]; ok { // put off, so not done with
+				done := cloneLaterMap(st.DoneTabs)
+				delete(done, tabID)
+				st.DoneTabs = done
+			}
 		} else {
 			delete(next, tabID)
 		}
@@ -95,6 +100,9 @@ func (s *Store) putLater(ctx context.Context, body map[string]any, prev map[stri
 	}
 	s.update(func(st *State) { st.Later = prev })
 	s.loadLater(ctx)
+	if s.State().DoneTabs != nil {
+		s.loadDone(ctx)
+	}
 	if err != nil {
 		return err
 	}

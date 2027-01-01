@@ -58,6 +58,12 @@ func (a *App) webDownloadArtFile(s *artState, p string) {
 // webDownloadPath downloads an absolute path (end-of-turn resource card, Herdr
 // file card/link, Sources menu) on sd's server to the browser's computer.
 func (a *App) webDownloadPath(sd rcSide, p string) {
+	if sd.machine != "" {
+		if c, u := sd.fileURL(p); c != nil {
+			webDownloadURL(u, rcBase(p))
+		}
+		return
+	}
 	cl := sd.cl
 	if cl == nil {
 		cl = a.client

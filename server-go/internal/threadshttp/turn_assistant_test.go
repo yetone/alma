@@ -111,6 +111,14 @@ func TestInsertAndStopTurnAssistant(t *testing.T) {
 	if svc.MarkReasoningDuration(ctx, "t--gone", 1) {
 		t.Fatal("a missing row writes nothing")
 	}
+	// The tools the reply runs with, the same way (GitHub #670).
+	if !svc.MarkLoadedTools(ctx, "t--m", []string{"Read", "ToolSearch"}) || svc.MarkLoadedTools(ctx, "t--gone", []string{"Read"}) {
+		t.Fatal("loadedTools")
+	}
+	if err := db.QueryRow(`SELECT metadata FROM chat_messages WHERE id = 't--m'`).Scan(&meta); err != nil ||
+		!strings.Contains(meta, `"loadedTools":["Read","ToolSearch"]`) || !strings.Contains(meta, `"stopped":true`) {
+		t.Fatalf("loadedTools metadata: %s %v", meta, err)
+	}
 	if len(reindexed) != 1 {
 		t.Fatalf("reasoningDuration reindexed: %v", reindexed)
 	}

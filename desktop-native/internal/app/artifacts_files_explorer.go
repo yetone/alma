@@ -62,8 +62,7 @@ func (a *App) artExplorer(c *ui.Context, p *theme.Palette, s *artState) {
 	st := &s.files
 	ui.Row(c.Key("art-ex-head")).Height(26).Shrink(0).FillWidth().Padding(0, 6.5).AlignItems(ui.Center).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
-		ui.Text(c, strings.ToUpper(i18n.T("artifactsUi.explorer", "Explorer"))).FontSize(textXs).FontWeight(500).
-			LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap().Unselectable()
+		mgLabelText(c, p, i18n.T("artifactsUi.explorer", "Explorer")).NoWrap().Unselectable()
 		ui.Spacer(c)
 		ui.Row(c).Gap(1.625).AlignItems(ui.Center).Children(func() {
 			btn := artFIBtn{size: 19.5, radius: radiusMd, icon: 9.75, fg: p.Foreground}
@@ -172,6 +171,7 @@ func (a *App) artFilterRow(c *ui.Context, p *theme.Palette, s *artState) {
 type artTreeRow struct {
 	n     *api.ArtFileNode
 	level int
+	cut   foldCut
 }
 
 // artTree is the scrolling tree.
@@ -195,13 +195,21 @@ func (a *App) artTree(c *ui.Context, p *theme.Palette, s *artState) {
 			expanded[k] = v
 		}
 	}
+	view := st.scroll.Bounds(c).H
+	if view <= 0 {
+		_, view = c.Size()
+	}
+	st.folds.tick(c)
 	var rows []artTreeRow
 	var walk func([]*api.ArtFileNode, int)
 	walk = func(ns []*api.ArtFileNode, lvl int) {
 		for _, n := range ns {
-			rows = append(rows, artTreeRow{n, lvl})
-			if n.Type == "directory" && expanded[n.Path] {
+			rows = append(rows, artTreeRow{n: n, level: lvl})
+			if n.Type == "directory" && st.folds.shows(n.Path, expanded[n.Path]) {
+				at := len(rows)
 				walk(n.Children, lvl+1)
+				rows = append(rows[:at], foldCutRows(&st.folds, n.Path, view, rows[at:],
+					func(*artTreeRow) float32 { return artTreeRowH }, func(r *artTreeRow) *foldCut { return &r.cut })...)
 			}
 		}
 	}
@@ -255,15 +263,15 @@ func (a *App) artTree(c *ui.Context, p *theme.Palette, s *artState) {
 				ui.Text(c, i18n.T("artifactsUi.noFilesYet", "No files yet. AI will create files here.")).FontSize(textSm).
 					LineHeight(lhSm).TextColor(p.MutedForeground).Padding(26, 13).TextAlign(ui.Center).FillWidth()
 			}
-			lo, hi := artTreeWindow(c, st, rows)
+			lo, hi, above, below := artTreeWindow(c, st, rows)
 			if lo > 0 {
-				ui.Box(c.Key("art-tree-above")).Height(float32(lo) * artTreeRowH).FillWidth()
+				ui.Box(c.Key("art-tree-above")).Height(above).FillWidth()
 			}
 			for _, r := range rows[lo:hi] {
 				a.artTreeRow(c, p, s, r, tokens, expanded)
 			}
 			if hi < len(rows) {
-				ui.Box(c.Key("art-tree-below")).Height(float32(len(rows)-hi) * artTreeRowH).FillWidth()
+				ui.Box(c.Key("art-tree-below")).Height(below).FillWidth()
 			}
 			if filtering && filt.limited {
 				ui.Text(c, i18n.T("fileExplorer.resultLimit", "Showing the first {{count}} matches. Refine your search to narrow the results.",
@@ -276,12 +284,17 @@ func (a *App) artTree(c *ui.Context, p *theme.Palette, s *artState) {
 
 // artTreeRow builds one row of the tree.
 func (a *App) artTreeRow(c *ui.Context, p *theme.Palette, s *artState, r artTreeRow, tokens []string, expanded map[string]bool) {
+	n := r.n
+	open := n.Type == "directory" && expanded[n.Path]
+	r.cut.row(c, "fold:"+n.Path, func() { a.artTreeRowIn(c, p, s, r, tokens, open) })
+}
+
+func (a *App) artTreeRowIn(c *ui.Context, p *theme.Palette, s *artState, r artTreeRow, tokens []string, open bool) {
 	st := &s.files
 	n := r.n
 	dir := n.Type == "directory"
-	open := dir && expanded[n.Path]
 	selected := st.selected == n.Path
-	row := ui.Row(c.Key("row:" + n.Path)).FillWidth().Height(artTreeRowH).PaddingStart(float32(r.level)*12 + 8).PaddingEnd(6.5).
+	row := ui.Row(c.Key("row:" + n.Path)).FillWidth().Height(artTreeRowH).Shrink(0).PaddingStart(float32(r.level)*12 + 8).PaddingEnd(6.5).
 		Gap(3.25).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(n.Name)
 	hovered := row.Hovered()
 	fg := p.Foreground
@@ -308,9 +321,10 @@ func (a *App) artTreeRow(c *ui.Context, p *theme.Palette, s *artState, r artTree
 	}
 	if row.Clicked() {
 		if dir {
+			st.folds.ask(c, n.Path, !open)
 			if len(tokens) > 0 {
-				a.w1FilterToggle(s, n.Path, expanded[n.Path]) // w1_explorer.go
-			} else if expanded[n.Path] {
+				a.w1FilterToggle(s, n.Path, open) // w1_explorer.go
+			} else if open {
 				a.c1ArtUserCollapsed()
 				delete(st.expanded, n.Path)
 			} else {
@@ -339,11 +353,7 @@ func (a *App) artTreeRow(c *ui.Context, p *theme.Palette, s *artState, r artTree
 	row.Children(func() {
 		if dir {
 			ui.Box(c).Size(13, 13).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				ic := artFIChevronRight
-				if open {
-					ic = artFIChevronDown
-				}
-				ui.Icon(c, ic).Size(9.75, 9.75).TextColor(p.MutedForeground)
+				foldTurn(c, ui.Icon(c, artFIChevronRight).Size(9.75, 9.75).TextColor(p.MutedForeground), open, 0, 90)
 			})
 			ic := artFIFolder
 			if open {
@@ -683,11 +693,25 @@ const artTreeWindowMin = 400
 
 // artTreeWindow is the rows [lo, hi) to build: all of a small tree, the
 // view and a screenful either side of it for a big one, taking in the
-// row a reveal asks for (it scrolls there on this frame).
-func artTreeWindow(c *ui.Context, st *artFilesState, rows []artTreeRow) (lo, hi int) {
+// row a reveal asks for (it scrolls there on this frame). above and below
+// are the heights of the rows it leaves out.
+func artTreeWindow(c *ui.Context, st *artFilesState, rows []artTreeRow) (lo, hi int, above, below float32) {
 	n := len(rows)
 	if n <= artTreeWindowMin {
-		return 0, n
+		return 0, n, 0, 0
+	}
+	tall := func(rows []artTreeRow) (h float32) {
+		if len(st.folds.runs) == 0 {
+			return float32(len(rows)) * artTreeRowH
+		}
+		for i := range rows {
+			if rows[i].cut.on {
+				h += rows[i].cut.h
+			} else {
+				h += artTreeRowH
+			}
+		}
+		return h
 	}
 	view := st.scroll.Bounds(c).H
 	if view <= 0 {
@@ -697,7 +721,7 @@ func artTreeWindow(c *ui.Context, st *artFilesState, rows []artTreeRow) (lo, hi 
 	if st.reveal != "" {
 		for i, r := range rows {
 			if r.n.Path == st.reveal {
-				if y := float32(i) * artTreeRowH; y < top || y+artTreeRowH > top+view {
+				if y := tall(rows[:i]); y < top || y+artTreeRowH > top+view {
 					top = y - view/2
 				}
 				break
@@ -705,9 +729,19 @@ func artTreeWindow(c *ui.Context, st *artFilesState, rows []artTreeRow) (lo, hi 
 		}
 	}
 	per := int(view/artTreeRowH) + 1
-	lo = max(0, int(top/artTreeRowH)-per)
-	hi = min(n, lo+3*per)
-	return lo, hi
+	at := int(top / artTreeRowH)
+	if len(st.folds.runs) > 0 {
+		at = 0
+		for y := float32(0); at < n; at++ {
+			if y += tall(rows[at : at+1]); y > top {
+				break
+			}
+		}
+	}
+	// A row that is folding is less tall: its fold has a view of them at most.
+	lo = max(0, at-per)
+	hi = min(n, lo+(3+len(st.folds.runs))*per)
+	return lo, hi, tall(rows[:lo]), tall(rows[hi:])
 }
 
 // artAbsPath is rel under the workspace root, in the root's own separator:

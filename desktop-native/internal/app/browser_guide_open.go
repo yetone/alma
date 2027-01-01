@@ -25,6 +25,10 @@ func bgdName(app string) string {
 	return strings.TrimPrefix(strings.TrimPrefix(app, "Google "), "Microsoft ")
 }
 
+// bgdStore is the extension in the Chrome Web Store, which every browser
+// built on Chromium takes extensions from.
+const bgdStore = "https://chromewebstore.google.com/detail/alma-browser/meaojblmncdbfbkgfefiimiekddebmhd"
+
 func bgdPage(id string) string {
 	switch {
 	case strings.HasPrefix(id, "edge"):
@@ -69,8 +73,9 @@ func bgdUsed(root string) time.Time {
 var bgdOpensPages = func() bool { return runtime.GOOS == "darwin" }
 
 // bgdOpenPage brings the browser up on its extensions page, or just up
-// where it doesn't take the address. bgdStart brings it up. Tests replace
-// both.
+// where it doesn't take the address. bgdOpenStore brings it up on the
+// extension's page in the store, which every browser takes, and bgdStart
+// just up. Tests replace them.
 var (
 	bgdOpenPage = func(b bgdBrowser) {
 		if bgdOpensPages() {
@@ -79,21 +84,27 @@ var (
 		}
 		bgdRun(b, "")
 	}
-	bgdStart = func(b bgdBrowser) { bgdRun(b, "") }
+	bgdOpenStore = func(b bgdBrowser) { bgdRun(b, bgdStore) }
+	bgdStart     = func(b bgdBrowser) { bgdRun(b, "") }
 )
+
+// bgdCommand starts the browser, on the address if there is one.
+func bgdCommand(goos string, b bgdBrowser, page string) *exec.Cmd {
+	run, args := b.run, []string{}
+	if goos == "darwin" {
+		run, args = "/usr/bin/open", []string{"-a", b.run}
+	}
+	if page != "" {
+		args = append(args, page)
+	}
+	return exec.Command(run, args...)
+}
 
 func bgdRun(b bgdBrowser, page string) {
 	if b.run == "" {
 		return
 	}
-	cmd := exec.Command(b.run)
-	if runtime.GOOS == "darwin" {
-		args := []string{"-a", b.run}
-		if page != "" {
-			args = append(args, page)
-		}
-		cmd = exec.Command("/usr/bin/open", args...)
-	}
+	cmd := bgdCommand(runtime.GOOS, b, page)
 	if err := cmd.Start(); err != nil {
 		log.Printf("open %s: %v", b.Name, err)
 		return

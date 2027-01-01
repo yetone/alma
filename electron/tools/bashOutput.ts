@@ -4,7 +4,7 @@ import { tagNativeTool } from './nativeTool';
 import { waitForShellSnapshot, listBackgroundShells, markShellOutputRead, readGoShell } from './shellManager';
 import { notifyBackgroundTaskConsumed } from '../services/backgroundTaskResume';
 import { OUTPUT_LIMIT } from './shellManager';
-import { bufferOverflowNotice, clipOutputForModel } from './outputBudget';
+import { bufferOverflowNotice, clipOutputForModel, keepFullOutput } from './outputBudget';
 import { runPromotable } from './foregroundTaskPromotion';
 import { toolHooksContext } from './toolHooks';
 
@@ -62,11 +62,11 @@ const applyFilter = (text: string, filter?: string): string => {
  * already have dropped the head, the filter narrows it, and what survives still
  * has to fit one tool result's budget. Each loss is reported where it happened.
  */
-const prepareStream = (raw: string, overflowed: boolean, stream: 'stdout' | 'stderr', filter?: string): { text: string; complete: boolean } => {
+const prepareStream = (raw: string, overflowed: boolean, stream: 'stdout' | 'stderr', filter?: string): { text: string; full: string; complete: boolean } => {
     const filtered = applyFilter(raw, filter);
     const clipped = clipOutputForModel(filtered);
     const prefix = overflowed ? bufferOverflowNotice(stream, OUTPUT_LIMIT) : '';
-    return { text: prefix + clipped.text, complete: !overflowed && clipped.elided === 0 };
+    return { text: prefix + clipped.text, full: prefix + filtered, complete: !overflowed && clipped.elided === 0 };
 };
 
 export const bashOutputTool = tagNativeTool(
@@ -122,7 +122,7 @@ export const bashOutputTool = tagNativeTool(
             if (!snapshot.running) {
                 notifyBackgroundTaskConsumed(bash_id);
             }
-            return {
+            const result = {
                 bash_id,
                 stdout: stdout.text,
                 stderr: stderr.text,
@@ -139,6 +139,7 @@ export const bashOutputTool = tagNativeTool(
                 timedOut: snapshot.timedOut,
                 ...(steered && snapshot.running ? { steered: true, notice: BASH_OUTPUT_STEERED_MESSAGE } : {}),
             };
+            return keepFullOutput(result, { stdout: stdout.full, stderr: stderr.full });
         },
     }),
     'BashOutput'

@@ -3,6 +3,7 @@ package app
 import (
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -43,8 +44,6 @@ type sbStatusRow struct {
 	host bool
 }
 
-type sbStatusHKey struct{}
-
 // sbHasActiveSubagent reports whether an Alma chat thread has an actively
 // running background Task subagent or working/starting Lead child threads.
 func (a *App) sbHasActiveSubagent(id string) bool {
@@ -55,6 +54,47 @@ func (a *App) sbHasActiveSubagent(id string) bool {
 // an active subagent or working Lead child.
 func (a *App) sbHasAnyActiveSubagent() bool {
 	return a.msgSubHasAnyRunning() || a.leadHasAnyWorkingAlmaLead()
+}
+
+// sbSubagentChats are the chats sbHasActiveSubagent holds for, nil for none.
+// A list asks this once: asked for each chat, every subagent run of the
+// session was walked for every one of thousands of chats, in every frame.
+func (a *App) sbSubagentChats() map[string]bool {
+	var out map[string]bool
+	add := func(id string) {
+		if id == "" {
+			return
+		}
+		if out == nil {
+			out = map[string]bool{}
+		}
+		out[id] = true
+	}
+	if s := a.msgToolsPeek(); s != nil {
+		for id, on := range s.subSnap {
+			if on {
+				add(id)
+			}
+		}
+		for _, r := range s.subs {
+			if r.streaming {
+				add(r.threadID)
+			}
+		}
+	}
+	if h := a.leadHubPeek(); h != nil {
+		for ref := range h.refs {
+			if id, ok := strings.CutPrefix(ref, "alma:"); ok && leadRefHasWorkingChild(h, ref) {
+				add(id)
+			}
+		}
+		for ref := range h.all {
+			if id, ok := strings.CutPrefix(ref, "alma:"); ok && leadRefHasWorkingChild(h, ref) {
+				add(id)
+			}
+		}
+	}
+	return out
 }
 
 // sbThreadWorking reports whether thread id is actively working — either its
@@ -80,7 +120,8 @@ func (a *App) sbStatusRows() []sbStatusRow {
 		}
 	}
 	listed := a.sb.proj.statusListed
-	if len(needs) == 0 && len(a.generating) == 0 && len(a.unread) == 0 && !a.sbHasAnyActiveSubagent() {
+	sub := a.sbSubagentChats()
+	if len(needs) == 0 && len(a.generating) == 0 && len(a.unread) == 0 && len(sub) == 0 {
 		if len(listed) > 0 {
 			a.sb.proj.statusListed = nil
 		}
@@ -104,7 +145,7 @@ func (a *App) sbStatusRows() []sbStatusRow {
 		switch {
 		case needs[t.ID]:
 			n = append(n, sbStatusRow{t: *t, kind: sbStNeeds})
-		case a.sbThreadWorking(t.ID):
+		case a.generating[t.ID] || sub[t.ID]: // sbThreadWorking
 			if t.ID != a.sb.pers.id || !a.persCardShown() { // Alma's own card shows its spinner
 				r = append(r, sbStatusRow{t: *t, kind: sbStRunning})
 			}
@@ -223,7 +264,7 @@ func (a *App) sbStatusSection(c *ui.Context, p *theme.Palette) {
 		target = 0
 	}
 	wrap := ui.Box(c.Key("sbStatus")).Clip().Shrink(0)
-	h := wrap.AnimateWith(sbStatusHKey{}, target, sbPinChevDur, twEaseOut)
+	h := foldHeight(c, wrap, target) // as the parts in it fold: fold.go
 	if s.statusH > 0 {
 		wrap.Height(h)
 	}
@@ -246,14 +287,13 @@ func (a *App) sbStatusSection(c *ui.Context, p *theme.Palette) {
 				if a.sbStatusHead(c, p, kind, title, n, rows[0].kind != kind, folds[kind]) {
 					a.sbStatusFoldToggle(kind)
 				}
-				if folds[kind] {
-					return
-				}
-				for _, r := range rows {
-					if r.kind == kind {
-						a.sbStatusRow(c, p, r)
+				a.sbFoldRows(c, "sbStRows"+strconv.Itoa(kind), !folds[kind], func(ui.Element) {
+					for _, r := range rows {
+						if r.kind == kind {
+							a.sbStatusRow(c, p, r)
+						}
 					}
-				}
+				})
 			}
 			section(sbStNeeds, i18n.T("sidebar.status.needsYou", "Needs you"))
 			section(sbStRunning, i18n.T("sidebar.status.running", "Running"))
@@ -337,17 +377,12 @@ func (a *App) sbStatusHead(c *ui.Context, p *theme.Palette, kind int, title stri
 			ui.Text(c, strconv.Itoa(n)).FontSize(mgTextLabel).LineHeight(1.43).FontFeatures("tnum").TextColor(p.MutedForeground).NoWrap()
 		}
 		ui.Box(c).Grow(1)
-		rot, o := float32(0), float32(0)
-		if folded {
-			rot = -90
-		}
+		o := float32(0)
 		if hov || folded || hdr.FocusVisible() {
 			o = 1
 		}
 		ic := ui.Icon(c.Key("chev"), hdsIChevronDown).Size(11, 11).Shrink(0).TextColor(p.MutedForeground)
-		if rot = ic.AnimateWith(hdsChevronKey{}, rot, sbPinChevDur, twEaseOut); rot != 0 {
-			ic.Rotate(rot)
-		}
+		foldTurn(c, ic, !folded, -90, 0)
 		if o = ic.AnimateWith(hdsDimKey{}, o, 150*time.Millisecond, twEaseOut); o < 1 {
 			ic.Opacity(o)
 		}
@@ -383,8 +418,7 @@ func (a *App) sbStatusRow(c *ui.Context, p *theme.Palette, r sbStatusRow) {
 	fg = fadeColor(row, fgKey{}, fg, hoverDuration)
 	foldClicked := false
 	row.Children(func() {
-		foldClicked = a.sbNestChevron(c, p, id, r.kids, fg)
-		ui.Box(c).Size(12, 12).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+		ui.Box(c).Size(16, 16).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 			switch r.kind {
 			case sbStNeeds:
 				dot := sbAmber
@@ -398,16 +432,27 @@ func (a *App) sbStatusRow(c *ui.Context, p *theme.Palette, r sbStatusRow) {
 				ui.Box(c).Size(6, 6).Radius(3).Background(a.ux26DotColor(p, id)).Tooltip(a.ux26DotTip(id))
 			}
 		})
-		a.gwcRedact(ui.Text(c, a.threadName(t)).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(1.3).
-			TextColor(fg), fg, gwcBar)
-		if hovered && a.ux38CanArchive(t) { // in the project's place, as an unread chat has one
+		var fold func()
+		acts := hovered && a.ux38CanArchive(t)
+		if r.kids > 0 { // lead_nest.go: its rows fold under it
+			fold = func() {
+				var over bool
+				foldClicked, over = a.sbNestFold(c, id, r.kids, fg)
+				acts = a.sbFoldStill("st"+id, over, acts)
+			}
+		}
+		sbFoldAfter(c, func() ui.Element {
+			return a.gwcRedact(ui.Text(c, a.threadName(t)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(1.3).
+				TextColor(fg), fg, gwcBar)
+		}, fold)
+		if acts { // in the project's place, as an unread chat has one
 			a.sbArchiveButton(c, p, t) // ux38_archive.go
 			return
 		}
 		a.gwcRedact(ui.Text(c, a.sbWsDisplayName(t.WorkspaceID)).MaxLines(1).Ellipsis("…").Shrink(2).MinWidth(0).MaxWidth(90).
 			FontSize(mgTextLabel).LineHeight(1.43).TextColor(p.MutedForeground), p.MutedForeground, gwcBar)
 	})
-	if row.Clicked() && !foldClicked && !a.sbClickSelects(c, row, id, id) && !active {
+	if row.Clicked() && !foldClicked && !a.sbClickSelects(c, row, id, id) && !active && !(r.kind == sbStUnread && a.ibxOpenUnread(a.rcHostID(), "alma:"+id)) { // ibx_open.go
 		a.ux21OpenRow(id)
 		// The group lists chats of every workspace: the footer's workspace
 		// follows to the one the chat is in, and the tree below opens on

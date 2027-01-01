@@ -397,19 +397,36 @@ func leadPRHds(v *api.LeadPR) hdsPR {
 // waits for in its number's tint; a click opens it. failed says that its
 // CI still fails.
 func (a *App) leadPRRow(c *ui.Context, p *theme.Palette, v *api.LeadPR, failed bool) {
+	a.leadPR(c, p, v, failed, true)
+}
+
+// leadPRChip is the row as wide as its words.
+func (a *App) leadPRChip(c *ui.Context, p *theme.Palette, v *api.LeadPR) {
+	a.leadPR(c, p, v, false, false)
+}
+
+func (a *App) leadPR(c *ui.Context, p *theme.Palette, v *api.LeadPR, failed, wide bool) {
 	pr := leadPRHds(v)
 	label := i18n.T("herdr.pr.open", "Open PR #{{number}}", "number", itoa(pr.Number))
-	b := ui.ButtonBase(c).FillWidth().MinHeight(32).Padding(6.5, 9.75).Radius(8).Gap(6.5).AlignItems(ui.Center).Label(label).Tooltip(label)
+	b := ui.ButtonBase(c).MinHeight(32).Padding(6.5, 9.75).Radius(8).Gap(6.5).AlignItems(ui.Center).Label(label).Tooltip(label)
 	bd := p.Border
 	if b.Hovered() {
 		bd = p.Foreground.Alpha(.3)
+	}
+	if wide {
+		b.FillWidth()
+	} else {
+		b.Shrink(1).MinWidth(0)
 	}
 	b.Border(1, fadeColor(b, "bd", bd, hoverDuration))
 	b.Children(func() {
 		ui.Icon(c.Key("ic"), artGIGitPullRequest).Size(13, 13).Shrink(0).TextColor(hdsPRTint(p, pr))
 		hdsPRBadge(c, p, pr)
-		ui.Text(c.Key("t"), pr.Title).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
-			Grow(1).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TextAlign(ui.Start)
+		t := ui.Text(c.Key("t"), pr.Title).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
+			Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TextAlign(ui.Start)
+		if wide {
+			t.Grow(1)
+		}
 		if failed {
 			ui.Text(c.Key("ci"), leadCIFailedText()).FontSize(textXs).LineHeight(lhXs).TextColor(leadErrorColor(p)).SingleLine().Shrink(0)
 		}
@@ -517,7 +534,11 @@ func (a *App) leadApprovalButtons(c *ui.Context, p *theme.Palette, r *leadRef, k
 // leadAskOption is one option: its number (a check once ticked), the label,
 // what it does under it.
 func (a *App) leadAskOption(c *ui.Context, p *theme.Palette, o api.LeadAskOption, n int, multi, checked, disabled, spin bool) bool {
-	label, rec := msgQRecommended(o.Label)
+	return leadOptionRow(c, p, o, n, multi, checked, disabled, spin).Clicked() && !disabled
+}
+
+func leadOptionRow(c *ui.Context, p *theme.Palette, o api.LeadAskOption, n int, multi, checked, disabled, spin bool) ui.Element {
+	label, _ := msgQRecommended(o.Label)
 	b := ui.ButtonBase(c).FillWidth().Padding(7, 9).Radius(8).Gap(8).AlignItems(ui.Start).Label(label)
 	bd := p.Border
 	switch {
@@ -534,45 +555,70 @@ func (a *App) leadAskOption(c *ui.Context, p *theme.Palette, o api.LeadAskOption
 		}
 	}
 	mgPress(b, .985, b.Pressed() && !disabled)
-	b.Children(func() {
-		ui.Column(c.Key("n")).Size(18, 18.2).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-			if spin {
-				mcIconSwap(c, "spin", luLoaderCircle, 13, p.MutedForeground, 0, 0, 900*time.Millisecond)
-			} else {
-				msgQChip(c, p, n, multi, checked)
-			}
-		})
-		ui.Column(c.Key("l")).Grow(1).Shrink(1).MinWidth(0).Gap(1.5).Children(func() {
-			ui.Text(c.Key("t"), label).FontSize(13).LineHeight(1.4).FontWeight(500).TextColor(p.Foreground).TextAlign(ui.Start)
-			if s := strings.TrimSpace(o.Description); s != "" {
-				ui.Text(c.Key("d"), s).FontSize(textSm).LineHeight(1.45).TextColor(p.MutedForeground).TextAlign(ui.Start)
-			}
-			if rec {
-				ui.Text(c.Key("rec"), i18n.T("askUserQuestion.recommended", "Recommended")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(.8)).TextAlign(ui.Start)
-			}
-		})
+	b.Children(func() { leadOptionWords(c, p, o, n, multi, checked, spin) })
+	return b
+}
+
+// leadOptionWords is what stands in an option's row: its number, its label
+// and what it does.
+func leadOptionWords(c *ui.Context, p *theme.Palette, o api.LeadAskOption, n int, multi, checked, spin bool) {
+	label, rec := msgQRecommended(o.Label)
+	ui.Column(c.Key("n")).Size(18, 18.2).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+		if spin {
+			mcIconSwap(c, "spin", luLoaderCircle, 13, p.MutedForeground, 0, 0, 900*time.Millisecond)
+		} else {
+			msgQChip(c, p, n, multi, checked)
+		}
 	})
-	return b.Clicked() && !disabled
+	ui.Column(c.Key("l")).Grow(1).Shrink(1).MinWidth(0).Gap(1.5).Children(func() {
+		ui.Text(c.Key("t"), label).FontSize(13).LineHeight(1.4).FontWeight(500).TextColor(p.Foreground).TextAlign(ui.Start)
+		if s := strings.TrimSpace(o.Description); s != "" {
+			ui.Text(c.Key("d"), s).FontSize(textSm).LineHeight(1.45).TextColor(p.MutedForeground).TextAlign(ui.Start)
+		}
+		if rec {
+			ui.Text(c.Key("rec"), i18n.T("askUserQuestion.recommended", "Recommended")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(.8)).TextAlign(ui.Start)
+		}
+	})
 }
 
 // leadAskOwn is the answer in the person's own words, numbered after the
 // options: Enter sends it when it is the whole answer.
 func (a *App) leadAskOwn(c *ui.Context, p *theme.Palette, r *leadRef, k *api.LeadAsk, i, n int) {
-	st := &r.det
+	leadOwnBox(c, p, &r.det, k, i, n, func() {
+		if an, ok := r.det.answers(k); ok {
+			a.leadAnswer(r, k, an, -1)
+		}
+	})
+}
+
+// leadOwnBox is leadAskOwn's box over a draft; send is Enter with something
+// written.
+func leadOwnBox(c *ui.Context, p *theme.Palette, st *leadDetailSt, k *api.LeadAsk, i, n int, send func()) {
+	box, in, written := leadOwnRow(c, p, st, k, i, n, send)
+	bd := p.Border
+	switch {
+	case written:
+		bd = p.Foreground.Alpha(.8)
+	case in.Focused():
+		bd = p.Foreground.Alpha(.45)
+	case box.Hovered():
+		bd = p.Foreground.Alpha(.3)
+	}
+	box.Padding(0, 9).Border(1, fadeColor(box, "bd", bd, hoverDuration))
+}
+
+// leadOwnRow is the row without its edge: the number, and the field.
+func leadOwnRow(c *ui.Context, p *theme.Palette, st *leadDetailSt, k *api.LeadAsk, i, n int, send func()) (box, in ui.Element, written bool) {
 	q := k.Questions[i]
 	busy := st.busy != 0
 	before := st.texts[i]
-	written := strings.TrimSpace(before) != ""
-	send := func() bool {
-		an, ok := st.answers(k)
-		if !ok || busy || strings.TrimSpace(st.texts[i]) == "" {
-			return false
+	written = strings.TrimSpace(before) != ""
+	enter := func() {
+		if !busy && strings.TrimSpace(st.texts[i]) != "" {
+			send()
 		}
-		a.leadAnswer(r, k, an, -1)
-		return true
 	}
-	var in ui.Element
-	box := ui.Row(c).FillWidth().Gap(8).Padding(0, 9).Radius(8).AlignItems(ui.Start)
+	box = ui.Row(c).FillWidth().Gap(8).Radius(8).AlignItems(ui.Start)
 	box.Children(func() {
 		ui.Column(c.Key("n")).Padding(7, 0, 0, 0).Shrink(0).Children(func() { msgQChip(c, p, n, false, written) })
 		if q.Secret {
@@ -587,7 +633,7 @@ func (a *App) leadAskOwn(c *ui.Context, p *theme.Palette, r *leadRef, k *api.Lea
 					if !q.Multi && st.picks[i] != nil {
 						st.picks[i] = map[int]bool{}
 					}
-					send()
+					enter()
 					return true
 				})
 		}
@@ -598,20 +644,11 @@ func (a *App) leadAskOwn(c *ui.Context, p *theme.Palette, r *leadRef, k *api.Lea
 			in.Disabled(true)
 		}
 	})
-	bd := p.Border
-	switch {
-	case written:
-		bd = p.Foreground.Alpha(.8)
-	case in.Focused():
-		bd = p.Foreground.Alpha(.45)
-	case box.Hovered():
-		bd = p.Foreground.Alpha(.3)
-	}
-	box.Border(1, fadeColor(box, "bd", bd, hoverDuration))
 	if st.texts[i] != before && !q.Multi {
 		st.picks[i] = map[int]bool{} // one answer: the words
 	}
 	if q.Secret && in.Submitted() {
-		send()
+		enter()
 	}
+	return box, in, written
 }

@@ -349,7 +349,20 @@ final class ScreenLiveModel: Identifiable {
     /// link, and its pairing's id. Nil: the computer on screen.
     @ObservationIgnored private let otherBackend: (any Backend)?
     @ObservationIgnored private let otherPairing: String?
-    private var backend: (any Backend)? { otherBackend ?? app.api?.backend }
+    private var backend: (any Backend)? {
+        #if DEBUG
+        if let debugBackend { return debugBackend }
+        #endif
+        // Floating over the app, it stays with its computer whichever one
+        // Alma shows meanwhile.
+        if let home { return home == app.pairing?.id ? app.api?.backend : app.backend(on: home) }
+        return otherBackend ?? app.api?.backend
+    }
+    /// The computer's id while its picture floats (SystemPiP), or did and
+    /// the page is up still.
+    @ObservationIgnored private var home: String?
+    /// The computer this is the screen of.
+    var computerID: String? { home ?? otherPairing ?? app.pairing?.id }
 
     /// The last JPEG frame of the display (dropped once video draws).
     private(set) var frame: UIImage?
@@ -400,6 +413,13 @@ final class ScreenLiveModel: Identifiable {
     private(set) var shapeHold: CGSize?
     @ObservationIgnored private var shapeHoldEnd: Task<Void, Never>?
     @ObservationIgnored private var phoneFit = ScreenPhoneFit()
+    /// The room the full page's stage will tell, worked out by the page
+    /// while it waits for the first picture (the stage comes with it): the
+    /// `?fit=` of a first socket, with no room yet noted in a window of
+    /// this size. Without it the Mac sent its own display first and made
+    /// the phone's only once the stage had seen that, about 2 s of its
+    /// landscape screen in black bars (HQ log, 2026-12-11 01:31:59).
+    @ObservationIgnored private var firstRoom: (room: CGSize, window: CGSize)?
     @ObservationIgnored private var phoneReport: Task<Void, Never>?
     /// The Mac's display still not of the shape told it a while after
     /// (checkPhoneShape), and the shape already asked again for.
@@ -568,6 +588,24 @@ final class ScreenLiveModel: Identifiable {
     /// True for a moment after the Mac's clipboard landed on the phone.
     private(set) var clipboardNotice = false
     @ObservationIgnored private var clipboardNoticeTask: Task<Void, Never>?
+    /// True for a moment after Picture in Picture could not start.
+    private(set) var pipFailed = false
+    /// True for a moment after a window of its own could not open.
+    private(set) var windowFailed = false
+    @ObservationIgnored private var pipFailedTask: Task<Void, Never>?
+    /// Where the page draws the picture (see PictureAnchor): the place it
+    /// came to last. A window that is closed keeps its page for a second or
+    /// more after the one that took the picture over is up, so it is no
+    /// place any more.
+    var pictureAnchor: UIView? {
+        anchors.last { $0.view?.window.map { !AppScenes.isLeaving($0.windowScene) } == true }?.view
+    }
+    private struct AnchorRef { weak var view: UIView? }
+    @ObservationIgnored private var anchors: [AnchorRef] = []
+    func noteAnchor(_ view: UIView) {
+        anchors.removeAll { $0.view == nil || $0.view === view }
+        anchors.append(AnchorRef(view: view))
+    }
 
     private(set) var videoTrack: RTCVideoTrack?
     /// The Mac's sound, when the Mac sends it (older Macs don't).
@@ -578,8 +616,30 @@ final class ScreenLiveModel: Identifiable {
     var soundMuted = UserDefaults.standard.bool(forKey: ScreenLiveModel.soundMutedKey) {
         didSet {
             UserDefaults.standard.set(soundMuted, forKey: Self.soundMutedKey)
-            audioTrack?.isEnabled = !soundMuted
+            audioTrack?.isEnabled = soundOn
         }
+    }
+    /// The floating window is paused: its sound holds with its picture.
+    @ObservationIgnored var soundHeld = false {
+        didSet { audioTrack?.isEnabled = soundOn }
+    }
+    /// The window its page is in is out of sight while another of the
+    /// app's is not: its sound holds, and the Mac rests the picture.
+    @ObservationIgnored private var unseen = false {
+        didSet {
+            audioTrack?.isEnabled = soundOn
+            keepAwake()
+        }
+    }
+    private var soundOn: Bool { !soundMuted && !soundHeld && !unseen }
+    @ObservationIgnored private var awakeHeld = false
+    /// Watching a build or a log with no hand on the phone: it must not dim
+    /// and lock under the computer's screen.
+    private func keepAwake() {
+        let keep = holders > 0 && !unseen && !resting
+        guard keep != awakeHeld else { return }
+        awakeHeld = keep
+        ScreenAwake.hold(keep)
     }
     private(set) var rtcState = "idle"
     /// The video preset (Airhand's presets): a ceiling on pixels, frames
@@ -592,7 +652,8 @@ final class ScreenLiveModel: Identifiable {
             sendQuality(["quality": qualityJSON])
         }
     }
-    var qualityJSON: JSONValue { quality.json }
+    /// Floating, the least the presets ask for does; `quality` stays the user's.
+    var qualityJSON: JSONValue { smallView == nil ? quality.json : ScreenQuality.saver.json }
     /// The Mac encoder's own numbers, every couple of seconds while video streams.
     private(set) var link: ScreenLinkStats?
     var videoReady = false
@@ -617,6 +678,9 @@ final class ScreenLiveModel: Identifiable {
     @ObservationIgnored private var inputWatch = ScreenInputWatch()
     @ObservationIgnored private var rtcInputFailures = 0
     @ObservationIgnored private var holders = 0
+    /// Its floating window was closed with the page out of sight: nothing is
+    /// dialled for the page, still open behind, until it is in sight again.
+    @ObservationIgnored private var resting = false
     @ObservationIgnored private var pendingDisconnect: Task<Void, Never>?
     /// The window list was asked for while the socket was down: ask again
     /// once it is back.
@@ -634,6 +698,8 @@ final class ScreenLiveModel: Identifiable {
     /// The device pixels the picture is shown in, zoom included: the Mac
     /// sends no more than that (and refines the still picture after).
     @ObservationIgnored private var viewPixels: CGSize?
+    /// The floating window's size in device pixels, while only it shows the picture.
+    @ObservationIgnored private var smallView: CGSize?
     @ObservationIgnored private var viewReport: Task<Void, Never>?
     /// Removed with the model: a block observer stays registered until
     /// removed, so every model ever made (one per chat opened) still ran its
@@ -681,6 +747,10 @@ final class ScreenLiveModel: Identifiable {
     /// The trackpad under the picture (mouse mode, upright): on unless shut
     /// with its ×; the mode button's long press brings it back.
     static let padKey = "screen.trackpad"
+    /// The keys-and-trackpad panel under the picture (mouse mode, upright):
+    /// a computer's keys with a trackpad of its own under them, switched by
+    /// the keys bar's laptop button. Off unless switched on.
+    static let keysPadKey = "screen.keysPad"
     static let fitPhoneDefault = true
     /// Why the Mac couldn't, the last time it was asked (Settings shows it).
     static let fitPhoneErrorKey = "screen.fitPhoneError"
@@ -792,10 +862,9 @@ final class ScreenLiveModel: Identifiable {
     /// picture shrank to nothing, a black screen (Discord: jym). There it
     /// comes up only by hand.
     static let keyboardMinHeight: CGFloat = 500
-    private static var roomForKeyboard: Bool {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first else { return true }
-        let ok = scene.coordinateSpace.bounds.height >= keyboardMinHeight
+    private var roomForKeyboard: Bool {
+        guard let scene = pageWindow?.windowScene ?? AppScenes.main else { return true }
+        let ok = scene.coordinateSpace.bounds.height >= Self.keyboardMinHeight
         if !ok { Log.view.info("screen keyboard: not up by itself, the screen is too short for it and the picture") }
         return ok
     }
@@ -805,7 +874,7 @@ final class ScreenLiveModel: Identifiable {
     /// sliver of the picture (Discord: jym's video). Raised again by hand
     /// sideways, it stays.
     func screenResized() {
-        guard anyKeyboardShown, !Self.roomForKeyboard else { return }
+        guard anyKeyboardShown, !roomForKeyboard else { return }
         keyboardShown = false
         localInputShown = false
     }
@@ -856,10 +925,33 @@ final class ScreenLiveModel: Identifiable {
         let center = NotificationCenter.default
         lifeObservers.tokens = [
             center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.sendQuality(["background": .bool(true)]) }
+                MainActor.assumeIsolated {
+                    // Floating over the Home Screen it is seen still.
+                    guard let self, !SystemPiP.shared.keeps(self) else { return }
+                    self.noteBackground(true)
+                }
             },
             center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.handleForeground() }
+            },
+            // With more than one window the app stays in front when the one
+            // with this page goes.
+            center.addObserver(forName: UIScene.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] note in
+                let scene = (note.object as? UIScene).map(ObjectIdentifier.init)
+                MainActor.assumeIsolated {
+                    guard let self, AppScenes.all.count > 1, self.isIn(scene), !SystemPiP.shared.keeps(self) else { return }
+                    self.noteWindow(seen: false)
+                }
+            },
+            center.addObserver(forName: UIScene.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] note in
+                let scene = (note.object as? UIScene).map(ObjectIdentifier.init)
+                MainActor.assumeIsolated {
+                    guard let self, self.unseen, self.isIn(scene) else { return }
+                    self.noteWindow(seen: true)
+                }
+            },
+            center.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.checkSeen() }
             },
             // "Fit to phone screen" switched in Settings while the screen is open.
             center.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
@@ -914,8 +1006,9 @@ final class ScreenLiveModel: Identifiable {
         pendingDisconnect?.cancel()
         pendingDisconnect = nil
         if holders == 1 {
+            unseen = false
             connect()
-            ScreenAwake.hold(true)
+            keepAwake()
         }
     }
 
@@ -924,20 +1017,41 @@ final class ScreenLiveModel: Identifiable {
     /// straight back keeps the picture and the socket instead of
     /// reconnecting under the sheet.
     func release() {
-        let had = holders
         holders = max(0, holders - 1)
         guard holders == 0 else { return }
-        // Watching a build or a log with no hand on the phone: it must not
-        // dim and lock under the computer's screen.
-        if had == 1 { ScreenAwake.hold(false) }
+        resting = false
+        keepAwake()
         pendingDisconnect?.cancel()
         pendingDisconnect = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(1.5))
             guard let self, !Task.isCancelled, holders == 0 else { return }
-            pendingDisconnect = nil
-            // No page has held it for a while: the computer's page is gone.
-            disconnect(leaving: true)
+            leave()
         }
+    }
+
+    /// No page has held it for a while: the computer's page is gone.
+    private func leave() {
+        pendingDisconnect?.cancel()
+        pendingDisconnect = nil
+        disconnect(leaving: true)
+        home = nil
+    }
+
+    /// Its floating window was closed by hand, and has let go of the stream.
+    /// With no page left that is the end of it, at once. So it is with the
+    /// page out of sight (`away`: the whole app is): a page does not hear
+    /// that it went to the background, and would keep the stream, and dial
+    /// again and again, for nobody. It connects again once it is in sight.
+    func floatingClosed(away: Bool) {
+        guard holders > 0 else { return leave() }
+        guard away || unseen else { return }
+        Log.view.info("screen: its floating window was closed out of sight; the stream ends")
+        resting = true
+        #if DEBUG
+        debugRests += 1
+        #endif
+        keepAwake()
+        disconnect()
     }
 
     func reconnect(leaving: Bool = false) {
@@ -1370,26 +1484,61 @@ final class ScreenLiveModel: Identifiable {
     /// still goes (a Mac that doesn't know `fit` makes it then).
     private var fitQuery: String? {
         guard Self.fitPhone, windowTarget == nil else { return nil }
-        let window = ScreenFullView.keyWindow?.bounds.size
-        guard let canvas = phoneFit.canvas ?? window.flatMap({ Self.rememberedCanvas(window: $0) }) else { return nil }
+        let window = pageWindow?.bounds.size
+        // A stage's room first. Then the page's own, worked out before its
+        // stage came, in this window: exact (it is only worked out for a
+        // page laid out flat), where a remembered one may be from a layout
+        // switched since.
+        let first = window.flatMap { w in firstRoom.flatMap { Self.sameWindow($0.window, w) ? $0.room : nil } }
+        guard let canvas = phoneFit.canvas ?? first ?? window.flatMap({ Self.rememberedCanvas(window: $0) }) else { return nil }
         let p = Self.fitSize.points(for: canvas)
         return "fit=\(Int(p.width))x\(Int(p.height))"
     }
 
-    private static let fitCanvasKey = "screen.fitPhoneCanvas"
+    /// The full page, before its first picture: the room its stage will
+    /// tell (nil: one it can't know before, the panel's or the pad's).
+    func noteFirstRoom(_ size: CGSize?) {
+        guard let size, let window = pageWindow?.bounds.size else { firstRoom = nil; return }
+        let room = CGSize(width: size.width.rounded(), height: size.height.rounded())
+        firstRoom = room.width >= 100 && room.height >= 100 ? (room, window) : nil
+    }
 
-    /// The stage's room last noted in a window of `window`'s size ("WxH@WxH").
+    nonisolated static func sameWindow(_ a: CGSize, _ b: CGSize) -> Bool {
+        abs(a.width.rounded() - b.width.rounded()) < 1 && abs(a.height.rounded() - b.height.rounded()) < 1
+    }
+
+    /// A first socket with "Fit to phone screen" on waits this long at most
+    /// for a room to ask with: the page works it out in its first layout,
+    /// a moment after it asked for the socket.
+    static let firstRoomWait: Duration = .milliseconds(300)
+
+    private static let fitCanvasKey = "screen.fitPhoneCanvas"
+    /// Windows whose room is kept: a Duo folded and opened out, turned, an
+    /// iPad's split view. One kept only the last, so each fold met a first
+    /// socket with nothing to ask with.
+    static let rememberedWindows = 6
+
+    /// The stage's room last noted in a window of `window`'s size
+    /// ("WxH@WxH", the room then the window, newest first, ";" between).
     static func rememberedCanvas(window: CGSize, in d: UserDefaults = .standard) -> CGSize? {
         guard let v = d.string(forKey: fitCanvasKey) else { return nil }
-        let parts = v.split(separator: "@").map { $0.split(separator: "x").compactMap { Double($0) } }
-        guard parts.count == 2, parts[0].count == 2, parts[1].count == 2,
-              abs(parts[1][0] - Double(window.width.rounded())) < 1, abs(parts[1][1] - Double(window.height.rounded())) < 1,
-              parts[0][0] >= 100, parts[0][1] >= 100 else { return nil }
-        return CGSize(width: parts[0][0], height: parts[0][1])
+        return v.split(separator: ";").lazy.compactMap { Self.canvasEntry($0) }.first { Self.sameWindow($0.window, window) }?.room
     }
 
     static func rememberCanvas(_ canvas: CGSize, window: CGSize, in d: UserDefaults = .standard) {
-        d.set("\(Int(canvas.width))x\(Int(canvas.height))@\(Int(window.width.rounded()))x\(Int(window.height.rounded()))", forKey: fitCanvasKey)
+        let w = CGSize(width: window.width.rounded(), height: window.height.rounded())
+        let entry = "\(Int(canvas.width))x\(Int(canvas.height))@\(Int(w.width))x\(Int(w.height))"
+        let others = (d.string(forKey: fitCanvasKey) ?? "").split(separator: ";")
+            .filter { e in Self.canvasEntry(e).map { $0.window != w } ?? false }.map(String.init)
+        let v = ([entry] + others.prefix(rememberedWindows - 1)).joined(separator: ";")
+        if d.string(forKey: fitCanvasKey) != v { d.set(v, forKey: fitCanvasKey) }
+    }
+
+    private static func canvasEntry(_ e: Substring) -> (room: CGSize, window: CGSize)? {
+        let parts = e.split(separator: "@").map { $0.split(separator: "x").compactMap { Double($0) } }
+        guard parts.count == 2, parts[0].count == 2, parts[1].count == 2,
+              parts[0][0] >= 100, parts[0][1] >= 100 else { return nil }
+        return (CGSize(width: parts[0][0], height: parts[0][1]), CGSize(width: parts[1][0], height: parts[1][1]))
     }
 
     /// The tunnel came back or switched between relay and LAN: wake any
@@ -1405,11 +1554,20 @@ final class ScreenLiveModel: Identifiable {
     /// DataChannel or half-open socket recovers automatically before a click.
     private func handleForeground() {
         guard holders > 0 else { return }
+        if resting {
+            guard !unseen else { return }
+            resting = false
+            keepAwake()
+            reconnect()
+            return
+        }
         if socket == nil || !connected {
             tunnelMoved()
             return
         }
-        sendQuality(["background": .bool(false), "refresh": .bool(true)])
+        // Paused in its floating window, or in a window still out of
+        // sight: it stays at rest.
+        if !soundHeld, !unseen { noteBackground(false) }
         if bound {
             probeInput(viaRTC: rtcState == "connected" && !inputWatch.rtcInputBypassed)
         }
@@ -1425,7 +1583,7 @@ final class ScreenLiveModel: Identifiable {
     }
 
     private func connect() {
-        guard socketLoop == nil, let backend else { return }
+        guard socketLoop == nil, !resting, let backend else { return }
         lastError = nil
         unlockAtComputer = false
         typeToUnlock = false
@@ -1437,8 +1595,20 @@ final class ScreenLiveModel: Identifiable {
             while !Task.isCancelled {
                 guard let self else { return }
                 var connectedAt: Date?
+                // A first socket asks with the room it will be fitted to:
+                // the page works it out in its first layout.
+                if attempt == 0, Self.fitPhone, windowTarget == nil {
+                    let start = ContinuousClock.now
+                    while fitQuery == nil, ContinuousClock.now - start < Self.firstRoomWait, !Task.isCancelled {
+                        try? await Task.sleep(for: .milliseconds(20))
+                    }
+                    let waited = (ContinuousClock.now - start).components
+                    Log.view.info("screen socket: first ask \(fitQuery ?? "with no fit") after \(waited.seconds * 1000 + waited.attoseconds / 1_000_000_000_000_000) ms")
+                }
                 do {
                     let s = try await backend.socket(path: socketPath)
+                    // Let go of while it was being dialled: nobody's.
+                    guard !Task.isCancelled else { return await s.close() }
                     socket = s
                     connected = true
                     connectedAt = Date()
@@ -2220,7 +2390,7 @@ final class ScreenLiveModel: Identifiable {
                 videoTrack = track
                 videoCounted = videoCounter.count
             case .audio(let track):
-                track.isEnabled = !soundMuted
+                track.isEnabled = soundOn
                 audioTrack = track
             case .inputChannelOpen(let open):
                 if open, bound, inputWatch.supported, !inputWatch.rtcInputBypassed {
@@ -2300,7 +2470,7 @@ final class ScreenLiveModel: Identifiable {
         // A stage telling again after none did holds too, even at the shape
         // it had: that shape's hold went with the room.
         guard phoneFit.note(size, from: stage) != nil || (back && !phoneFit.rooms.isEmpty) else { return }
-        if let canvas = phoneFit.canvas, !phoneFit.keyboardUp, let window = ScreenFullView.keyWindow?.bounds.size {
+        if let canvas = phoneFit.canvas, !phoneFit.keyboardUp, let window = pageWindow?.bounds.size {
             Self.rememberCanvas(canvas, window: window)
         }
         reportPhoneCanvas(first: first)
@@ -2309,7 +2479,7 @@ final class ScreenLiveModel: Identifiable {
     /// The software keyboard's frame (screen space) as it will be; nil: gone.
     /// A hardware keyboard's shortcut bar is no keyboard taking the room.
     func noteSoftKeyboard(_ end: CGRect?) {
-        let bottom = ScreenFullView.keyWindow?.screen.bounds.maxY ?? .infinity
+        let bottom = pageWindow?.screen.bounds.maxY ?? .infinity
         let up = end.map { $0.height > 120 && $0.minY < bottom - 1 } ?? false
         guard up != phoneFit.keyboardUp else { return }
         phoneFit.keyboardUp = up
@@ -2497,7 +2667,7 @@ final class ScreenLiveModel: Identifiable {
         viewReport?.cancel()
         viewReport = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
-            guard let self, !Task.isCancelled, let view = viewJSON else { return }
+            guard let self, !Task.isCancelled, smallView == nil, let view = viewJSON else { return }
             Log.view.info("screen video: asked the computer for \(Int(rounded.width))×\(Int(rounded.height)) px")
             // The preset goes with it: a picture the JPEG carries (no
             // video) is held to it too, and no rtc_start told it (X: @heyiwei5).
@@ -2506,11 +2676,126 @@ final class ScreenLiveModel: Identifiable {
     }
 
     private var viewJSON: JSONValue? {
-        guard let v = viewPixels else { return nil }
+        guard let v = smallView ?? viewPixels else { return nil }
         return ["w": .number(Double(v.width)), "h": .number(Double(v.height))]
     }
 
+    // MARK: - Floating (SystemPiP)
+
+    /// The picture leaves for the floating window: whatever was being typed
+    /// into it is put away, and its link stays with this computer.
+    func beginFloating() {
+        home = computerID
+        if dictation.isActive { dictation.cancel() }
+        restInput()
+    }
+
+    /// The page goes to another window: nothing of its keyboard goes along.
+    func restInput() {
+        keyboardShown = false
+        localInputShown = false
+        fullBarShown = false
+    }
+
+    /// The window its page is in: a computer's own, or Alma's.
+    var pageWindow: UIWindow? {
+        guard AppScenes.all.count > 1 else { return ScreenFullView.keyWindow }
+        if ScreenWindow.shared.shows(self) { return ScreenWindow.shared.window(of: self) ?? ScreenFullView.keyWindow }
+        return pictureAnchor?.window ?? ScreenFullView.keyWindow
+    }
+
+    /// Strictly: with its own window on the way, Alma's going out of sight
+    /// under it is nothing to the page.
+    private func isIn(_ scene: ObjectIdentifier?) -> Bool {
+        let window = ScreenWindow.shared.shows(self) ? ScreenWindow.shared.window(of: self) : pageWindow
+        guard let own = window?.windowScene else { return false }
+        return ObjectIdentifier(own) == scene
+    }
+
+    /// Whether its page's window is in sight, looked at again whenever the
+    /// page moves to another one or the picture stops floating.
+    func checkSeen() {
+        guard holders > 0, !SystemPiP.shared.keeps(self),
+              let scene = (ScreenWindow.shared.shows(self) ? ScreenWindow.shared.window(of: self) : pageWindow)?.windowScene else { return }
+        let seen = scene.activationState != .background
+        // The only window there is goes with the app, which says so itself.
+        if seen || AppScenes.all.count > 1 { noteWindow(seen: seen) }
+    }
+
+    /// The window with its page went out of sight, or came back, while the
+    /// app is still in front with another.
+    func noteWindow(seen: Bool) {
+        guard unseen == seen else { return }
+        unseen = !seen
+        Log.view.info("screen: its window is \(seen ? "in sight" : "out of sight")")
+        if seen {
+            handleForeground()
+        } else {
+            if dictation.isActive { dictation.cancel() }
+            if holders > 0 { noteBackground(true) }
+        }
+    }
+
+    /// Alma moved to another computer, and this one's link to it with that:
+    /// dial again once the new one is there.
+    func followComputer() {
+        guard home != nil else { return }
+        Task { @MainActor [weak self] in
+            for _ in 0..<50 {
+                guard let self, self.holders > 0 else { return }
+                if self.backend != nil { return self.reconnect() }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+    }
+
+    /// Only a small window shows the picture (`size` device pixels), or a
+    /// page does again (nil). Its own view and quality come back with it,
+    /// sharp at once.
+    func noteSmall(_ size: CGSize?) {
+        guard size != smallView else { return }
+        smallView = size
+        var ask: [String: JSONValue] = ["quality": qualityJSON]
+        if let view = viewJSON { ask["view"] = view }
+        if size == nil { ask["refresh"] = .bool(true) }
+        sendQuality(ask)
+    }
+
+    /// Whether anyone sees the picture: the Mac drops to a few frames a
+    /// second, or none, while nobody does.
+    func noteBackground(_ away: Bool) {
+        sendQuality(away ? ["background": .bool(true)] : ["background": .bool(false), "refresh": .bool(true)])
+    }
+
+    /// A surface that joined mid-stream wants a whole picture now.
+    func refreshPicture() { sendQuality(["refresh": .bool(true)]) }
+
+    /// Said in the status, which a flat page keeps in its bar.
+    func notePiPFailed() {
+        pipFailed = true
+        fullBarShown = true
+        pipFailedTask?.cancel()
+        pipFailedTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            guard let self, !Task.isCancelled else { return }
+            pipFailed = false
+        }
+    }
+
+    /// The same, of a window of its own.
+    func noteWindowFailed() {
+        windowFailed = true
+        fullBarShown = true
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            self?.windowFailed = false
+        }
+    }
+
     private func sendQuality(_ fields: [String: JSONValue]) {
+        #if DEBUG
+        for (key, value) in fields { debugQuality[key] = value }
+        #endif
         guard socket != nil else { return }
         var msg = fields
         msg["type"] = "rtc_quality"
@@ -2787,7 +3072,45 @@ final class ScreenLiveModel: Identifiable {
         }
     }
 
+    #if DEBUG
+    /// What the page sent of late, for UI tests against the stand-in Mac
+    /// (no socket): clicks, presses and releases, keys, scrolls, the newest
+    /// last. Moves are left out.
+    private(set) var debugSent: [String] = []
+    /// The last of each thing the computer was asked about its picture
+    /// (rtc_quality), sent or not: a test has no computer to send it to.
+    private(set) var debugQuality: [String: JSONValue] = [:]
+    var debugHolders: Int { holders }
+    /// The computer, for a test of when it is dialled.
+    @ObservationIgnored var debugBackend: (any Backend)?
+    /// Connected, or trying to be.
+    var debugLinked: Bool { socketLoop != nil }
+    var debugResting: Bool { resting }
+    /// How often a close out of sight ended the stream.
+    private(set) var debugRests = 0
+    var debugUnseen: Bool { unseen }
+    var debugSoundOn: Bool { soundOn }
+
+    private func debugNote(_ msg: JSONValue) {
+        guard DevFlags.screenMouse != "", let t = msg["type"]?.string else { return }
+        let entry: String
+        switch t {
+        case "pointer": entry = msg["action"]?.string ?? "pointer"
+        case "key": entry = "key:" + (msg["key"]?.string ?? "")
+        case "scroll": entry = "scroll"
+        case "text": entry = "text"
+        default: return
+        }
+        // A run of scrolls is one.
+        if entry == "scroll", debugSent.last == "scroll" { return }
+        debugSent = Array((debugSent + [entry]).suffix(16))
+    }
+    #endif
+
     private func send(_ msg: JSONValue) {
+        #if DEBUG
+        debugNote(msg)
+        #endif
         let track = shouldTrackAck(msg)
         let (msg, seq) = numberedWithSeq(msg)
         if let rtc, rtcState == "connected", !inputWatch.rtcInputBypassed, rtc.send(msg) {

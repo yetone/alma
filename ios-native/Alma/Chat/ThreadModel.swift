@@ -24,6 +24,9 @@ final class ThreadModel {
     /// row turns Lead mode on before the first message goes, so the first
     /// turn already leads.
     var startsLead = false
+    /// The permission mode picked in the draft (ToolModes): its row takes
+    /// it before the first message goes, so the first turn has it.
+    var startMode: ToolMode?
     /// Whether the chat has a stocking in it, and so snow.
     @ObservationIgnored let christmas = Christmas.Scan()
     private unowned let app: AppModel
@@ -40,15 +43,37 @@ final class ThreadModel {
         // The pats the Mac keeps for it (PersonalPats), with each fetch.
         didSet {
             if let t = thread, let ms = t.raw["metadata"]?["pats"]?.array?.compactMap(\.double) { PersonalPats.shared.merge(t.id, ms: ms) }
+            takeSide()
         }
     }
+    /// What this chat is beside, for a side chat (SideChat.swift): its turns
+    /// are limited by it wherever the chat is open.
+    private(set) var side: SideChat? {
+        didSet { if app.isAside, side?.canRun == true { app.listenForAsks() } }
+    }
+    /// The "Can run commands" switch on its way to the computer.
+    @ObservationIgnored private var sideFlip: SideRecord?
+    /// When the computer last took one: a fetch asked for before is older.
+    @ObservationIgnored private var sideFlippedAt: Date?
+    /// The session as a question last carried it.
+    @ObservationIgnored private var sideRead: String?
+    /// The read of the session a question is waiting for.
+    @ObservationIgnored private var sideReading: Task<String?, Never>?
+    /// Questions not written to the computer yet: a stop pressed now goes
+    /// out behind them, or it would stop nothing.
+    @ObservationIgnored private var sideAsking = 0
+    @ObservationIgnored private var sideStopped = false
+    /// What a side chat not made yet is set to; the chat keeps them after.
+    private var draftModel: String?
+    private var draftEffort: String?
+    private var draftSpeed: ComposerSpeed?
     /// Files and changes panel state; lives with the thread so it keeps
     /// its place between opens.
     let workspace: WorkspaceModel
     private(set) var messages: [ChatMessage] = [] {
         didSet {
-            let nextTail = MessagesTail(messages)
-            if nextTail != tail { tail = nextTail }
+            if redo != nil, redo?.hides == nil { redo?.hold(messages) }
+            retail()
             guard !suppressSubagentRefresh else { return }
             refreshSubagentCache()
             nonStreamingMutationTick &+= 1
@@ -56,8 +81,30 @@ final class ThreadModel {
             recentStreamingIds.removeAll(keepingCapacity: true)
         }
     }
-    /// What the chat page's own body needs of `messages`, set only when it
-    /// changes: a view reading `messages` itself re-runs on every streamed
+    /// The retry or edit under way, until its turn is over however it ends
+    /// (`isGenerating`), so it hides nothing for longer than a turn runs.
+    private(set) var redo: Redo? {
+        didSet {
+            guard redo != oldValue else { return }
+            retail()
+            nonStreamingMutationTick &+= 1
+            userMarksRevision &+= 1
+            recentStreamingIds.removeAll(keepingCapacity: true)
+        }
+    }
+    /// The messages as the page draws them: `messages` without what a retry
+    /// or an edit is replacing.
+    var shown: [ChatMessage] { redo?.shown(messages) ?? messages }
+    private func retail() {
+        let next = MessagesTail(shown)
+        if next != tail { tail = next }
+    }
+    /// The reply whose retry never reached the computer: the error row's
+    /// Retry means that one, not the chat's last.
+    @ObservationIgnored private var failedRetry: String?
+
+    /// What the chat page's own body needs of `shown`, set only when it
+    /// changes: a view reading `shown` itself re-runs on every streamed
     /// delta (up to 30 a second), and the chat page is a big one.
     private(set) var tail = MessagesTail([])
     /// Cached subagent presence and calls, refreshed on structural/tool changes
@@ -79,8 +126,10 @@ final class ThreadModel {
             generatingChangedAt = Date()
             if isGenerating {
                 generatingSince = generatingChangedAt
+                failedRetry = nil
                 armStreamLivenessWatchdog()
             } else {
+                redo = nil
                 speed.reset()
                 streamLivenessTask?.cancel()
                 streamLivenessTask = nil
@@ -264,7 +313,11 @@ final class ThreadModel {
         }
         do {
             let asked = draftWorkspaceId
-            let t = try await app.createThread(title: draftTitle, workspaceId: draftWorkspaceId, noProject: draftNoProject)
+            let t = if let side {
+                try await createSide(side)
+            } else {
+                try await app.createThread(title: draftTitle, workspaceId: draftWorkspaceId, noProject: draftNoProject)
+            }
             thread = t
             let from = threadId
             threadId = t.id
@@ -276,6 +329,7 @@ final class ThreadModel {
             takeServerPath(t.activePath)
             workspace.rebind(threadId: t.id)
             app.adoptDraft(self, as: t.id)
+            app.toolModes.created(t.id)
             // Another project picked from the menu while the row was made.
             if draftWorkspaceId != asked { Task { [app, draftWorkspaceId] in await app.setThreadProject(t.id, to: draftWorkspaceId) } }
             if startsLead, let api {
@@ -287,6 +341,15 @@ final class ThreadModel {
                     Log.chat.error("lead start failed \(t.id): \(error.localizedDescription)")
                 }
             }
+            // The computer's default needs no row of its own.
+            if let startMode, startMode != app.toolModes.chats[ToolModes.newChat]?.mode ?? .ask, let api {
+                // Not fatal either: the chat is as any new one.
+                do {
+                    try await app.toolModes.set(t.id, startMode, api: api)
+                } catch {
+                    Log.chat.error("permission mode failed \(t.id): \(error.localizedDescription)")
+                }
+            }
             lastError = nil
             onCreated?(t)
             return true
@@ -295,6 +358,10 @@ final class ThreadModel {
             return false
         }
     }
+
+    #if DEBUG
+    func devCreate() { Task { _ = await ensureCreated() } }
+    #endif
 
     /// True once the server row exists; a failed creation is retried here.
     private func ensureCreated() async -> Bool {
@@ -309,8 +376,8 @@ final class ThreadModel {
 
     /// A rename made on this phone, shown before the Mac echoes it back.
     func applyTitle(_ title: String) { thread?.title = title }
-    func applyModel(_ id: String) { thread?.model = id }
-    func applyEffort(_ effort: String) { thread?.reasoningEffort = effort }
+    func applyModel(_ id: String) { if isSideDraft { draftModel = id } else { thread?.model = id } }
+    func applyEffort(_ effort: String) { if isSideDraft { draftEffort = effort } else { thread?.reasoningEffort = effort } }
     /// Another project for a chat with no messages yet (nil: No project),
     /// before its row exists too.
     func applyProject(_ id: String?) {
@@ -330,7 +397,226 @@ final class ThreadModel {
         t.raw = .object(o)
         thread = t
     }
-    func applySpeed(_ speed: ComposerSpeed) { thread?.speed = speed }
+    func applySpeed(_ speed: ComposerSpeed) { if isSideDraft { draftSpeed = speed } else { thread?.speed = speed } }
+
+    /// The chat's own model, thinking level and speed; nil: never chosen
+    /// here, and the composer's defaults go.
+    var ownModel: String? { thread?.model ?? draftModel }
+    var ownEffort: String? { thread?.reasoningEffort ?? draftEffort }
+    var ownSpeed: ComposerSpeed? { thread?.speed ?? draftSpeed }
+
+    /// The chat a model, level or speed picked here is kept with; nil for a
+    /// new chat, which starts at the composer's defaults.
+    var settingId: String? { thread?.id ?? (isSideDraft ? threadId : nil) }
+
+    // MARK: Side chat
+
+    /// A side chat nothing has been asked in yet: its row is made with the
+    /// first question.
+    var isSideDraft: Bool { draftId != nil && thread == nil && side != nil }
+
+    /// Its question went in with the sheet: the words kept for a blank one
+    /// (ComposerView.draftKey) stay for the next.
+    @ObservationIgnored private(set) var sideAsksAtOnce = false
+
+    /// Makes this draft a side chat, set as the chat it is beside is.
+    /// `asks`: its first question is on its way already.
+    func beginSide(_ s: SideChat, beside parent: ThreadModel? = nil, asks: Bool = false) {
+        guard draftId != nil, thread == nil else { return }
+        side = s
+        sideAsksAtOnce = asks
+        draftModel = parent?.ownModel
+        draftEffort = parent?.ownEffort
+        draftSpeed = parent?.ownSpeed
+    }
+
+    /// A side chat opened from its parent's list, known before its thread
+    /// is here: its copies never show, and its turns have their limits.
+    func expectSide(_ s: SideChat) {
+        if side == nil, thread == nil { side = s }
+    }
+
+    /// The thread's record of what it is beside. Never taken away: without
+    /// it the chat's turns would have no limits.
+    private func takeSide() {
+        guard var now = SideChat(metadata: thread?.raw["metadata"]) else { return }
+        if let sideFlip { now.record = sideFlip }
+        if now != side { side = now }
+    }
+
+    /// Whether its turns may run commands. Kept with the chat, so every
+    /// device says the same.
+    func allowCommands(_ on: Bool) async {
+        guard var s = side, s.canRun != on, s.agent?.away != true else { return }
+        let before = s
+        s.record.run = on
+        side = s
+        // Goes with the first question.
+        guard thread != nil else { return }
+        guard let api else {
+            side = before
+            lastError = RelayError.notConnected.localizedDescription
+            return
+        }
+        sideFlip = s.record
+        do {
+            try await api.saveSide(threadId, s.record)
+            // Flipped again meanwhile: that one is still on its way.
+            guard sideFlip == s.record else { return }
+            sideFlip = nil
+            sideFlippedAt = Date()
+            thread?.setMetadata("side", s.record.json)
+        } catch {
+            guard sideFlip == s.record else { return }
+            // Off stays off here (`sideFlip` goes on winning over what the
+            // computer says): no turn gets more than was asked for.
+            if on {
+                sideFlip = nil
+                side = before
+            }
+            lastError = error.localizedDescription
+        }
+    }
+
+    /// The row of a side chat, made with its first question: a branch of the
+    /// chat it is beside, or a thread of its own about an agent's session.
+    private func createSide(_ s: SideChat) async throws -> ChatThread {
+        guard let api else { throw RelayError.notConnected }
+        let asked = messages.first { $0.role == .user }?.plainText ?? ""
+        let named = SideChat.name(of: asked)
+        let title = named.isEmpty ? draftTitle : named
+        var t: ChatThread
+        var copied = 0
+        if let a = s.agent {
+            // Its project, so the chat reads that folder's files.
+            var folder: String?
+            if !a.away, !a.cwd.isEmpty { folder = (try? await api.resolveWorkspace(path: a.cwd))?.id }
+            t = try await api.createSideChat(about: a, title: title, model: draftModel ?? app.selectedModel, run: s.record.run, workspaceId: folder)
+            guard SideAgent(t.raw["metadata"]?["sideChat"]) != nil else {
+                // Made as a chat like any other, by an Alma that knows no
+                // side chats: it would stand in the list, and run anything.
+                try? await api.deleteThread(t.id)
+                throw APIError(status: 0, message: String(localized: "Update Alma on your computer to use side chats here."))
+            }
+        } else if let last = try await lastSaid(in: s.record.parent, api: api) {
+            t = try await api.branchSideChat(s.record.parent, at: last, title: title, run: s.record.run)
+            copied = t.activePath.count
+            if SideRecord(t.raw["metadata"]?["side"]) == nil, copied == 0 {
+                copied = try await api.threadPage(t.id, tail: 1).total ?? 0
+            }
+        } else {
+            // Nothing said there yet: a chat in the same project.
+            let folder = app.openThreadModel(s.record.parent)?.thread?.workspaceId
+            t = try await api.createThread(title: title, model: draftModel ?? app.selectedModel, reasoningEffort: draftEffort,
+                                           workspaceId: folder, noProject: folder == nil)
+        }
+        var fields: [String: JSONValue] = [:]
+        if let draftModel, t.model != draftModel {
+            fields["model"] = .string(draftModel)
+            t.model = draftModel
+        }
+        if let draftEffort, t.reasoningEffort != draftEffort {
+            fields["reasoningEffort"] = .string(draftEffort)
+            t.reasoningEffort = draftEffort
+        }
+        var meta: [String: JSONValue] = [:]
+        if let draftSpeed, t.speed != draftSpeed {
+            fields.merge(draftSpeed.fields) { $1 }
+            meta = draftSpeed.fields["metadata"]?.object ?? [:]
+            t.speed = draftSpeed
+        }
+        // The switch as it stands now: it may have been flipped meanwhile.
+        let kept = SideRecord(t.raw["metadata"]?["side"])
+        let record = SideRecord(parent: s.record.parent, base: kept?.base ?? copied, run: side?.record.run ?? s.record.run)
+        if kept != record {
+            meta["side"] = record.json
+            t.setMetadata("side", record.json)
+        }
+        if !meta.isEmpty { fields["metadata"] = .object(meta) }
+        if !fields.isEmpty {
+            fields["skipUpdatedAt"] = true
+            // Not fatal: the row exists, and a retry would make a second one.
+            do {
+                try await api.updateThread(t.id, fields: .object(fields))
+            } catch {
+                Log.chat.error("side chat \(t.id) not set up: \(error.localizedDescription)")
+            }
+        }
+        app.takeCreated(t)
+        return t
+    }
+
+    /// The last message of the chat it is beside, which a branch goes up to;
+    /// nil when nothing has been said there.
+    private func lastSaid(in parent: String, api: AlmaAPI) async throws -> String? {
+        if let m = app.openThreadModel(parent), m.loaded {
+            return m.messages.last { !$0.id.isEmpty && !$0.isOptimistic }?.id
+        }
+        return try await api.threadPage(parent, tail: 1).messages.last?.id
+    }
+
+    /// What the next turn is limited to and told: nothing in any other chat.
+    /// About an agent's session, that session as it stands now.
+    private func sideTurn() async -> SideTurn {
+        guard let asked = side else { return SideTurn() }
+        guard let a = asked.agent else { return asked.turn() }
+        var text: String?
+        if !sideStopped, let at = app.sidePane(a) {
+            let pane = HerdrScope.local(at.pane.id), backend = at.backend
+            let reading = Task { await SideContext.read(backend, pane: pane, files: !a.away) }
+            sideReading = reading
+            text = await reading.value
+            if sideReading == reading { sideReading = nil }
+        }
+        if let text { sideRead = text }
+        return (side ?? asked).turn(context: text ?? SideChat.unread(a, last: sideRead))
+    }
+
+    /// A question on its way out, its session still to be read.
+    private func sideAsks() { if side != nil { sideAsking += 1 } }
+
+    /// It is written, or it failed: a stop pressed meanwhile goes out now.
+    private func sideAsked() async {
+        guard sideAsking > 0 else { return }
+        sideAsking -= 1
+        guard sideAsking == 0, sideStopped else { return }
+        sideStopped = false
+        if isGenerating { await stop() }
+    }
+
+    /// The copies at the head of a side chat: its branch's first messages.
+    /// Kept, as a reply streaming in asks many times a second.
+    private var sideCopies: Set<String> {
+        guard let base = side?.record.base, base > 0, activePath.count >= base else { return Set(activePath) }
+        if let kept = sideCopied, kept.base == base, kept.last == activePath[base - 1] { return kept.ids }
+        let ids = Set(activePath.prefix(base))
+        sideCopied = (base, activePath[base - 1], ids)
+        return ids
+    }
+    @ObservationIgnored private var sideCopied: (base: Int, last: String, ids: Set<String>)?
+
+    /// What was said in the side chat itself. By id where the path is known:
+    /// a new branch holds none of its copies, and a kept page only the last.
+    var sideMessages: [ChatMessage] {
+        guard let side, side.record.base > 0 else { return shown }
+        let own: [ChatMessage]
+        if pathKnown {
+            let copies = sideCopies
+            own = Array(messages.drop { copies.contains($0.id) })
+        } else {
+            own = Array(messages.dropFirst(side.copies(earlier: earlierCount, held: messages.count)))
+        }
+        return redo?.shown(own) ?? own
+    }
+
+    /// The messages of the side chat itself still on the computer.
+    var sideEarlier: Int { max(0, earlierCount - (side?.record.base ?? 0)) }
+
+    /// Puts what a side chat brought back into the composer, before what is
+    /// written there.
+    func bringIn(_ text: String) {
+        refill = Refill(text: text, files: [], token: (refill?.token ?? 0) &+ 1)
+    }
 
     /// How full the model's context window is (the composer's ring): asked
     /// for when the chat opens, the model changes or a reply ends, and kept
@@ -353,24 +639,18 @@ final class ThreadModel {
 
     // MARK: Skills
 
-    /// The explicit skill selection; empty lets the Mac pick per message.
-    /// Until the phone touches it, this mirrors what the Mac stored on the
-    /// thread; after that it is the phone's own list, so a draft can select
-    /// skills before its row exists.
-    var skillIds: [String] { skillIdsSeeded ? localSkillIds : (thread?.skillIds ?? []) }
-    private var localSkillIds: [String] = []
-    private var skillIdsSeeded = false
+    /// The skills the chat is limited to, as chosen on the computer; empty
+    /// when it may use any. A skill named with `/` is the message's alone
+    /// (ComposerSkills.named).
+    var onlySkillIds: [String] { (thread?.skillIds ?? []).filter { $0 != Self.autoSkills } }
+    private static let autoSkills = "__auto_skill__"
 
-    /// `/skill` in the composer toggles a skill; the Mac stores the set on
-    /// the thread, like the desktop composer's skill picker does.
-    func toggleSkill(_ id: String) async {
-        if !skillIdsSeeded { skillIdsSeeded = true; localSkillIds = thread?.skillIds ?? [] }
-        if let i = localSkillIds.firstIndex(of: id) { localSkillIds.remove(at: i) } else { localSkillIds.append(id) }
-        let ids = localSkillIds
-        guard await ensureCreated(), let api = self.api else { return }
+    /// Lifts that limit.
+    func useAllSkills() async {
+        guard let api, thread != nil else { return }
         do {
-            try await api.updateThread(threadId, fields: ["skillIds": .array(ids.map { .string($0) })])
-            thread?.skillIds = ids
+            try await api.updateThread(threadId, fields: ["skillIds": .string(Self.autoSkills)])
+            thread?.skillIds = []
         } catch {
             Log.chat.error("skills: update failed: \(error.localizedDescription)")
         }
@@ -403,7 +683,7 @@ final class ThreadModel {
         }
         setCompaction(.running)
         do {
-            let r = try await api.compactThread(threadId, model: thread?.model ?? app.selectedModel)
+            let r = try await api.compactThread(threadId, model: ownModel ?? app.selectedModel)
             if r.success {
                 setCompaction(.done(savedTokens: r.savedTokens))
             } else if r.code == "nothing_to_compact" {
@@ -505,6 +785,35 @@ final class ThreadModel {
         }
     }
 
+    /// The conversation this one's replies can be sent to: the routine's,
+    /// when this is one of its runs (RoutinePostBack.swift).
+    var postBackTarget: String? { thread?.cronFor }
+    private(set) var postBackNotice: PostBackNotice?
+    private var postBackClear: Task<Void, Never>?
+
+    func postBack(_ messageId: String) async {
+        guard let api, postBackNotice != .sending else { return }
+        Haptics.impact(.light)
+        setPostBackNotice(.sending)
+        do {
+            let to = try await api.postBack(messageId: messageId)
+            setPostBackNotice(.sent(threadId: to, name: app.postBackName(of: to)))
+        } catch {
+            setPostBackNotice(.failed(error.localizedDescription))
+        }
+    }
+
+    private func setPostBackNotice(_ n: PostBackNotice) {
+        postBackNotice = n
+        postBackClear?.cancel()
+        guard n != .sending else { return }
+        postBackClear = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            self?.postBackNotice = nil
+        }
+    }
+
     private func setDedupeNotice(_ n: DedupeNotice?) {
         dedupeNotice = n
         dedupeClear?.cancel()
@@ -543,6 +852,7 @@ final class ThreadModel {
             let on = ids.contains { $0.string == threadId }
             if on {
                 isGenerating = true
+                replacing(Redo.replaced(in: threadId, snapshot: data))
             } else if isGenerating {
                 if ownSendInFlight {
                     Log.chat.info("snapshot says \(self.threadId) idle; keeping generating for a send in flight")
@@ -563,10 +873,18 @@ final class ThreadModel {
         }
     }
 
+    /// The computer says which message the running turn replaces; nil says
+    /// nothing new (the end of the turn is what ends it).
+    private func replacing(_ id: String?) {
+        guard let id, redo?.id != id else { return }
+        redo = Redo(id, in: messages)
+    }
+
     /// A send this page made that the Mac has not echoed yet: its turn may
     /// not have begun on the Mac, so "idle" from the Mac is not news.
     private var ownSendInFlight: Bool { sendsInFlight > 0 || !unacked.isEmpty }
     private var sendsInFlight = 0
+    private var optimisticSeq = 0
 
     /// The Mac's state says the turn is over, though its end never reached
     /// this page: settle the streaming rows as `thread_generating:false`
@@ -574,6 +892,7 @@ final class ThreadModel {
     /// `turnEndTick`, which is for the live end of a turn.
     private func endTurnFromSync() {
         flushPendingDeltas(structural: true)
+        let hadHoles = !earlyDeltas.isEmpty || accumulators.values.contains { $0.hasGap }
         isGenerating = false
         retryStatus = nil
         for id in accumulators.keys { finalizeStreaming(id) }
@@ -582,6 +901,7 @@ final class ThreadModel {
         gapResyncTask = nil
         gapResync.resetAll()
         scheduleCacheSave()
+        if hadHoles { resync() }
         drainQueue()
     }
 
@@ -753,7 +1073,10 @@ final class ThreadModel {
                 return
             }
             let merged = applied.messages
-            thread = t
+            var now = t
+            // Asked for before the computer had the switch as it stands.
+            if let side, let flipped = sideFlippedAt, requestedAt < flipped { now.setMetadata("side", side.record.json) }
+            thread = now
             // The live set only counts while the socket that keeps it is up:
             // a turn that ended while it was down is still in it.
             let serverSays = t.isGenerating || (app.generatingIdsCurrent && app.generatingIds.contains(threadId))
@@ -908,7 +1231,17 @@ final class ThreadModel {
         // An edit lands as a sibling of the old message: the server's
         // message_added truncates the old tail through the ledger, so no
         // optimistic row is needed (and one would double up the slot).
-        let optimisticId = replacing == nil ? (resendOf ?? "optimistic-\(Int(Date().timeIntervalSince1970 * 1000))") : nil
+        let optimisticId: String?
+        if replacing == nil {
+            if let resendOf {
+                optimisticId = resendOf
+            } else {
+                optimisticSeq &+= 1
+                optimisticId = "optimistic-\(Int(Date().timeIntervalSince1970 * 1000))-\(optimisticSeq)"
+            }
+        } else {
+            optimisticId = nil
+        }
         // Sent while a reply is streaming: it joins that turn at the next
         // step (as on the Mac) rather than waiting or racing a second turn.
         // An edit branches the tree, so it is never a steer. Nor is a bot
@@ -919,7 +1252,7 @@ final class ThreadModel {
         // A new turn: whatever held the queue was about the one before.
         if !steer { holdQueue = false }
         if let optimisticId {
-            ledger.merge(ChatMessage(optimisticId: optimisticId, threadId: threadId, text: text, files: files, replyTo: replyTo, voice: voice), into: &messages)
+            ledger.merge(ChatMessage(optimisticId: optimisticId, threadId: threadId, text: text, files: files, replyTo: replyTo, voice: voice, skills: ComposerSkills.named(in: text)), into: &messages)
             // The composer's words fly into this bubble (SendFlight); it is
             // hidden from the frame it is added in until they land.
             flight.claim(optimisticId, text: text)
@@ -934,9 +1267,13 @@ final class ThreadModel {
         }
         stoppedUnprocessedSteerCount = 0
         isGenerating = true
+        // An edit: what followed the message it changes is about to go.
+        if let replacing { redo = Redo(replacing, after: true, in: messages) }
         lastError = nil
         pendingSend = nil
         sendTick &+= 1
+        sideAsks()
+        defer { Task { await sideAsked() } }
         Log.chat.info("send: optimistic \(optimisticId ?? "none (edit)") messages=\(messages.count)")
         #if DEBUG
         if devTurn { devPlayTurn(); return }
@@ -947,8 +1284,9 @@ final class ThreadModel {
             pendingSend = optimisticId.map { PendingSend(optimisticId: $0, text: text, files: files, attempt: attempt, replyTo: replyTo, voice: voice) }
             // An edit has no bubble of its own: its words go back into the
             // field, still as the edit, instead of being gone.
-            if let replacing, editing == nil {
-                editing = EditTarget(id: replacing, text: text, replyTo: replyTo)
+            if let replacing {
+                redo = nil
+                if editing == nil { editing = EditTarget(id: replacing, text: text, replyTo: replyTo) }
             }
             // A failed steer leaves the running reply running, as a failed
             // send leaves a room's members thinking.
@@ -979,7 +1317,7 @@ final class ThreadModel {
                 Log.chat.error("send: Mac has no voice-note endpoint; sending the transcript only")
                 voice = nil
                 if let optimisticId, messages.contains(where: { $0.id == optimisticId }) {
-                    ledger.merge(ChatMessage(optimisticId: optimisticId, threadId: threadId, text: text, files: files, replyTo: replyTo), into: &messages)
+                    ledger.merge(ChatMessage(optimisticId: optimisticId, threadId: threadId, text: text, files: files, replyTo: replyTo, skills: ComposerSkills.named(in: text)), into: &messages)
                 }
             } catch {
                 Log.chat.error("send: voice upload failed after \(Date().timeIntervalSince(t0).secs): \(error.localizedDescription)")
@@ -994,12 +1332,13 @@ final class ThreadModel {
             fail(RelayError.notConnected.localizedDescription)
             return
         }
-        let model = thread?.model ?? app.selectedModel
+        let limits = await sideTurn()
+        let model = ownModel ?? app.selectedModel
         let info = app.models.first(where: { $0.id == model })
-        let effort = info?.reasoning == true ? (thread?.reasoningEffort ?? app.reasoningEffort) : nil
-        let fast = info?.fast == true ? (thread?.fastMode ?? app.fastMode) : nil
+        let effort = info?.reasoning == true ? (ownEffort ?? app.reasoningEffort) : nil
+        let fast = info?.fast == true ? (ownSpeed?.isFast ?? app.fastMode) : nil
         do {
-            let session = try await socket.generate(.init(threadId: threadId, model: model, text: text, files: sent, optimisticId: optimisticId, replaceMessageId: replacing, reasoningEffort: effort, fastMode: fast, steer: steer, replyTo: replyTo, voice: voice))
+            let session = try await socket.generate(.init(threadId: threadId, model: model, text: text, files: sent, optimisticId: optimisticId, replaceMessageId: replacing, reasoningEffort: effort, fastMode: fast, steer: steer, replyTo: replyTo, voice: voice, skills: ComposerSkills.named(in: text), side: limits))
             Log.chat.info("send: \(steer ? "steer_generation" : "generate_response") sent after \(Date().timeIntervalSince(t0).secs)")
             // Written is not delivered: a frame put on a tunnel that dies
             // a moment later reaches nobody. The send stays pending until
@@ -1221,11 +1560,33 @@ final class ThreadModel {
     }
 
     func retry(assistantMessageId: String) async {
-        guard let socket = self.socket else { return }
+        await replyAgain(to: assistantMessageId)
+    }
+
+    /// Asks the computer for a reply again: in place of `id`, or a new one
+    /// to the message the chat ends on. A request that can't go says so, and
+    /// the reply it was to replace is back.
+    private func replyAgain(to id: String?) async {
         stoppedUnprocessedSteerCount = 0
+        let was = isGenerating
         isGenerating = true
+        if let id { redo = Redo(id, in: messages) }
         lastError = nil
-        try? await socket.generate(.init(threadId: threadId, model: thread?.model ?? app.selectedModel, text: nil, retryOfMessageId: assistantMessageId))
+        sendsInFlight += 1
+        defer { sendsInFlight -= 1 }
+        sideAsks()
+        let limits = await sideTurn()
+        do {
+            guard let socket = self.socket else { throw RelayError.notConnected }
+            try await socket.generate(.init(threadId: threadId, model: ownModel ?? app.selectedModel, text: nil, retryOfMessageId: id, regenerate: id == nil, side: limits))
+        } catch {
+            Log.chat.error("retry \(self.threadId) failed: \(error.localizedDescription)")
+            redo = nil
+            if !was { isGenerating = false }
+            failedRetry = id
+            lastError = error.localizedDescription
+        }
+        await sideAsked()
     }
     /// A new chat from this one up to `messageId`, opened over this one so
     /// Back returns here, as desktop's Branch does (Discord: Taichi94).
@@ -1303,6 +1664,10 @@ final class ThreadModel {
             return
         }
         if draftId != nil, thread == nil { _ = await ensureCreated(); return }
+        if let id = failedRetry, isListed(id) {
+            await retry(assistantMessageId: id)
+            return
+        }
         let settled = messages.filter { !$0.isOptimistic && ($0.role == .user || $0.role == .assistant) }
         // A turn that failed before writing its reply leaves the thread on
         // the user's message. Retrying "the last assistant" then retried the
@@ -1319,11 +1684,7 @@ final class ThreadModel {
 
     /// A new reply to the user message the thread ends on.
     func regenerateFromEnd() async {
-        guard let socket = self.socket else { return }
-        stoppedUnprocessedSteerCount = 0
-        isGenerating = true
-        lastError = nil
-        try? await socket.generate(.init(threadId: threadId, model: thread?.model ?? app.selectedModel, text: nil, regenerate: true))
+        await replyAgain(to: nil)
     }
 
     func dismissStoppedSteerNotice() {
@@ -1360,7 +1721,19 @@ final class ThreadModel {
         replyFocusToken &+= 1
     }
 
+    /// Quote a passage of another chat: what a side chat is asked about.
+    func beginQuote(from reply: ReplyTo) {
+        guard editing == nil else { return }
+        replying = reply
+        replyFocusToken &+= 1
+    }
+
     func cancelReply() { replying = nil }
+
+    /// Puts the cursor in the composer: a side chat's, which opens to be
+    /// written in.
+    private(set) var composeToken = 0
+    func focusComposer() { composeToken &+= 1 }
 
     // MARK: Deleting
 
@@ -1543,6 +1916,11 @@ final class ThreadModel {
         // A reply you stopped is not one to follow up on by itself: what
         // waits behind it stays until you send it.
         if !queued.isEmpty { holdQueue = true }
+        if sideAsking > 0 {
+            sideStopped = true
+            sideReading?.cancel()
+            return
+        }
         try? await socket.stopGeneration(threadId: threadId)
         // Liveness: if the stop frame was lost or the server was already idle,
         // reconcile after 4s so the Stop spinner can never wedge permanently.
@@ -1675,11 +2053,13 @@ final class ThreadModel {
             }
             isGenerating = on
             if on {
+                replacing(e.data["replacesMessageId"]?.string)
                 stoppedUnprocessedSteerCount = 0
                 if retryStatus?.staysWhenStarting(e.data["model"]?.string) != true { retryStatus = nil }
                 noteStreamActivity()
             }
             if !on && reason != "reset" {
+                let hadHoles = !earlyDeltas.isEmpty || accumulators.values.contains { $0.hasGap }
                 retryStatus = nil
                 for id in accumulators.keys { finalizeStreaming(id) }
                 earlyDeltas.removeAll()
@@ -1688,6 +2068,7 @@ final class ThreadModel {
                 gapResync.resetAll()
                 turnEndTick &+= 1
                 scheduleCacheSave()
+                if hadHoles { resync() }
                 drainQueue()
             }
         case "generation_retry":
@@ -1715,9 +2096,15 @@ final class ThreadModel {
             if !activePath.contains(m.id) { activePath.append(m.id) }
             mergeLive(m)
             if m.role == .assistant {
-                var acc = DeltaAccumulator(message: m)
-                if let early = earlyDeltas.removeValue(forKey: m.id) { _ = acc.apply(early) }
-                accumulators[m.id] = acc
+                if accumulators[m.id] != nil {
+                    accumulators[m.id]!.reconcile(snapshot: m, authoritative: false)
+                    if let early = earlyDeltas.removeValue(forKey: m.id) { _ = accumulators[m.id]!.apply(early) }
+                } else {
+                    var acc = DeltaAccumulator(message: m)
+                    if let early = earlyDeltas.removeValue(forKey: m.id) { _ = acc.apply(early) }
+                    accumulators[m.id] = acc
+                }
+                let acc = accumulators[m.id]!
                 replace(acc.message)
                 if acc.hasGap {
                     scheduleGapResync(id: m.id)
@@ -1834,6 +2221,7 @@ final class ThreadModel {
             workspace.handleTerminalEvent(e)
         case "generation_error":
             flushPendingDeltas(structural: true)
+            let hadHoles = !earlyDeltas.isEmpty || accumulators.values.contains { $0.hasGap }
             lastError = e.data["error"]?.string
             isGenerating = false
             retryStatus = nil
@@ -1842,6 +2230,7 @@ final class ThreadModel {
             gapResyncTask?.cancel()
             gapResyncTask = nil
             gapResync.resetAll()
+            if hadHoles { resync() }
             // After a failed reply, what waits is the reader's to send.
             if !queued.isEmpty { holdQueue = true }
         case "generation_stopped":

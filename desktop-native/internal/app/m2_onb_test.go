@@ -13,6 +13,7 @@ import (
 // keep the key.
 func TestM2OnbSpaceAfterChoice(t *testing.T) {
 	a := c3OnbSetup(t, map[string]any{"dismissed": true})
+	onbAsksSound(t, true)
 	a.cvShowOnboarding()
 	view := func(c *ui.Context) {
 		ui.Box(c.Key("m2-under")).Fill()

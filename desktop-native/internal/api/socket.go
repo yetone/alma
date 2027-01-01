@@ -323,6 +323,30 @@ func (s *Socket) nextUp(lost uint64) <-chan struct{} {
 	return s.up
 }
 
+// WaitLater waits up to d for a connection later than number n (Session) and
+// reports whether there is one.
+func (s *Socket) WaitLater(ctx context.Context, n uint64, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	for {
+		if now := s.Session(); now != 0 && now != n {
+			return true
+		}
+		// nil: nobody runs it, or it connected just now (the next look sees it).
+		up := s.nextUp(n)
+		if up == nil && s.isRunning() {
+			continue
+		}
+		select {
+		case <-up:
+		case <-t.C:
+			return false
+		case <-ctx.Done():
+			return false
+		}
+	}
+}
+
 // SendRaw writes v as is (frames whose fields are not under "data").
 func (s *Socket) SendRaw(ctx context.Context, v any) error {
 	b, err := json.Marshal(v)

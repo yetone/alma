@@ -3,6 +3,7 @@ package acp
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,8 +19,10 @@ import (
 
 // SystemPromptResendInterval is how long a session keeps the system prompt
 // it was given before a changed one goes again (acp-system-prompt.ts
-// RESEND_INTERVAL_MS): agy keeps every append in the conversation, and
-// Codex reloads the thread for new instructions.
+// RESEND_INTERVAL_MS): Codex reloads the thread for new instructions. agy
+// reads the whole conversation again after one, so an open agy session keeps
+// the prompt it has, and a changed one goes when the session is next opened
+// (GitHub #670, postmortem 727).
 const SystemPromptResendInterval = 15 * time.Minute
 
 // sysNow is the clock of the resend interval (tests move it).
@@ -127,11 +130,51 @@ func SplitLeadingSystem(prompt provider.Prompt) (string, provider.Prompt) {
 	return strings.Join(parts, "\n\n"), prompt[i:]
 }
 
+// sameText reports whether two texts differ in white space at most: the
+// request joins the prompt's parts anew, and that is no change.
+func sameText(a, b string) bool {
+	return a == b || slices.Equal(strings.Fields(a), strings.Fields(b))
+}
+
+// ExpectSystemPrompt names the coming call's system prompt before the session
+// is opened for it (InitSession), so that the session/new or session/resume
+// carries it and no second session/resume has to bring it.
+func (m *Model) ExpectSystemPrompt(system string) {
+	if system = strings.TrimSpace(system); system == "" || !m.settings.SystemPromptAppend {
+		return
+	}
+	m.mu.Lock()
+	m.pendingSystem = system
+	m.mu.Unlock()
+}
+
+// SessionSystemPrompt is the system prompt to reopen the session with
+// (Settings.ResumeSystem): the last call's, else the one it holds; "" when
+// the agent takes none.
+func (m *Model) SessionSystemPrompt() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.sysChannel == "" {
+		return ""
+	}
+	if m.pendingSystem != "" {
+		return m.pendingSystem
+	}
+	return m.appliedSystem.text
+}
+
 // withSystem puts the pending system prompt into session params when the
-// agent takes one, and returns the text they carry ("" when none).
-func (m *Model) withSystem(params *jsjson.Object) string {
+// agent takes one, and returns the text they carry ("" when none). A session
+// opened again (reopen) before any call named one, for its slash commands,
+// gets the one it had.
+func (m *Model) withSystem(params *jsjson.Object, reopen bool) string {
 	m.mu.Lock()
 	text, channel := m.pendingSystem, m.sysChannel
+	if text == "" && reopen {
+		if text = m.appliedSystem.text; text == "" {
+			text = m.settings.ResumeSystem
+		}
+	}
 	m.mu.Unlock()
 	if channel == "" || text == "" {
 		return ""
@@ -221,7 +264,7 @@ func (m *Model) replaceUnpromptedCodexSession(ctx context.Context, conn *ClientS
 	m.mu.Lock()
 	id, text, applied := m.sessionID, m.pendingSystem, m.appliedSystem
 	oldResponse, oldMCP := m.sessionResponse, m.sessionMCP
-	replace := m.codexAgent && m.sysChannel == SystemPromptACP && id != "" && m.isFresh && text != "" && (applied.session != id || applied.text != text)
+	replace := m.codexAgent && m.sysChannel == SystemPromptACP && id != "" && m.isFresh && text != "" && (applied.session != id || !sameText(applied.text, text))
 	modelID, modeID, canClose := m.currentModelID, m.currentModeID, m.canClose
 	options := append([]any(nil), m.sessionConfig...)
 	m.mu.Unlock()
@@ -296,6 +339,9 @@ type appliedSystem struct {
 	session string
 	text    string
 	at      time.Time
+	// reopened: the session was opened again and had no call since. A changed
+	// prompt may still go now: the agent has just read the session anew.
+	reopened bool
 }
 
 // takeSystemPrompt readies a call's prompt: with SystemPromptAppend, the
@@ -324,21 +370,27 @@ func (m *Model) applySystemPrompt(ctx context.Context, system string) bool {
 	defer m.setupMu.Unlock()
 	m.mu.Lock()
 	channel, canResume, conn, sessionID := m.sysChannel, m.canResume, m.conn, m.sessionID
-	applied, mcpServers := m.appliedSystem, m.sessionMCP
+	applied, mcpServers, ephemeral := m.appliedSystem, m.sessionMCP, m.ephemeralLocked()
 	m.mu.Unlock()
 	if channel == "" || conn == nil || sessionID == "" {
 		return false
 	}
 	held := applied.session == sessionID
-	if held && applied.text == system {
+	if held && sameText(applied.text, system) {
+		m.mu.Lock()
+		m.appliedSystem.reopened = false
+		m.mu.Unlock()
 		return true
 	}
-	// A change waits out the interval (SystemPromptResendInterval).
-	if held && sysNow().Sub(applied.at) < SystemPromptResendInterval {
+	// A change waits for the next opening (agy) or out the interval
+	// (SystemPromptResendInterval).
+	if held && !applied.reopened && (channel == SystemPromptAgy || sysNow().Sub(applied.at) < SystemPromptResendInterval) {
 		return true
 	}
-	// acp-extension-claude keeps a session it holds open as it is.
-	if !canResume || channel == SystemPromptClaude {
+	// acp-extension-claude keeps a session it holds open as it is; Codex
+	// refuses a new system prompt for one it doesn't save, which gets the
+	// current one when it is next opened.
+	if !canResume || channel == SystemPromptClaude || ephemeral {
 		return held
 	}
 	if mcpServers == nil {

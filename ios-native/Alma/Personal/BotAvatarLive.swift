@@ -472,9 +472,13 @@ extension AppModel {
         if bots.speakingByThread.contains(where: { $0.value.botId == bot.id && generatingIds.contains($0.key) }) {
             return .thinking
         }
-        guard let dm = bot.dmThreadId, visibleThread?.threadId != dm, unseenReplies[dm] != nil,
-              !shouldSuppressLeadChildUnread(dm) else { return .idle }
-        return failedReplies.contains(dm) ? .error : .notify
+        let topics = bots.topicIds(of: bot)
+        if topics.contains(where: generatingIds.contains) { return .thinking }
+        let news = ([bot.dmThreadId].compactMap { $0 } + topics).filter {
+            visibleThread?.threadId != $0 && unseenReplies[$0] != nil && !shouldSuppressLeadChildUnread($0)
+        }
+        if news.isEmpty { return .idle }
+        return news.contains(where: failedReplies.contains) ? .error : .notify
     }
 }
 

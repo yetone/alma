@@ -50,7 +50,11 @@ func main() {
 	if !mygo.App.RequestSingleInstanceLock() {
 		return // the first instance takes our arguments (OnSecondInstance)
 	}
-	app.Fa6Logs()            // fa6_logs.go: userData/logs/native.log, main-crash.log
+	app.Fa6Logs() // fa6_logs.go: userData/logs/native.log, main-crash.log
+	if app.JoinInstall() {
+		log.Print("updater: an update is being installed; Alma opens again when it is done")
+		return // in1_update_installing.go
+	}
 	app.LcInstall()          // lc_lifecycle.go: userData/lifecycle.log
 	app.Z1MigrateElectron()  // z1_electron_migrate.go
 	app.Fa6WindowsIdentity() // fa6_aumid_windows.go: com.yetone.alma, before any window
@@ -68,6 +72,7 @@ func main() {
 	mygo.App.WhenReady(func() {
 		app.N1ProbeWindowRadius()             // n1_wincorners.go: the system's corners on macOS 26+
 		app.N1LaunchCorners(launchSettings()) // n1_wincorners.go: or the large ones the user keeps
+		app.VbLaunchGlass(launchSettings())   // vb_window.go: macOS translucent glass preference
 		opts := mygo.WindowOptions{
 			Title:                "Alma",
 			Width:                1200,

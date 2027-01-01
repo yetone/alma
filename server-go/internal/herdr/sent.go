@@ -10,16 +10,20 @@ package herdr
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"mime"
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
 
+	"github.com/yetone/alma/server-go/internal/chatpic"
 	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/httpx"
 )
@@ -47,6 +51,36 @@ const sentLimit = 512 << 20
 // sentChunk is how much of a session sentIn parses at a time.
 const sentChunk = 8 << 20
 
+// VerifySentFile checks that rawPath was sent by pane's agent via `alma send`
+// and returns the cleaned absolute path to the regular file on disk.
+func (s *Service) VerifySentFile(ctx context.Context, pane, rawPath string) (string, error) {
+	if s == nil || s.Transcript == nil {
+		return "", errors.New("herdr transcript unavailable")
+	}
+	p := expandHome(strings.TrimSpace(rawPath))
+	if p == "" || !filepath.IsAbs(p) || strings.ContainsRune(p, 0) {
+		return "", errors.New("absolute path required")
+	}
+	p = filepath.Clean(p)
+	tpath, format, _, code, found, err := s.Transcript(ctx, strings.TrimSpace(pane))
+	if err != nil || !found || code != "" || !chatFormat(format) {
+		return "", errors.New("pane transcript not found")
+	}
+	s.chatInit()
+	sent, err := s.sentIn(&herdrtranscript.Transcript{Path: tpath, Format: format, Images: s.chat.images})
+	if err != nil {
+		return "", err
+	}
+	if !sent[p] {
+		return "", errors.New("not a file this pane's agent sent")
+	}
+	st, err := os.Stat(p)
+	if err != nil || !st.Mode().IsRegular() {
+		return "", errors.New("file not found")
+	}
+	return p, nil
+}
+
 func (s *Service) sentFile(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	if s.Transcript == nil || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
 		return httpx.ErrDefer
@@ -55,12 +89,18 @@ func (s *Service) sentFile(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	if !ok {
 		return httpx.ErrDefer
 	}
-	p := expandHome(q["path"])
-	if p == "" || !filepath.IsAbs(p) || strings.ContainsRune(p, 0) {
+	rawPath := q["path"]
+	p := expandHome(rawPath)
+	isPosixAbs := strings.HasPrefix(rawPath, "/")
+	if p == "" || (!filepath.IsAbs(p) && !isPosixAbs) || strings.ContainsRune(p, 0) {
 		text(w, r, http.StatusBadRequest, "absolute path required")
 		return nil
 	}
-	p = filepath.Clean(p)
+	if isPosixAbs && !filepath.IsAbs(p) {
+		p = path.Clean(rawPath)
+	} else {
+		p = filepath.Clean(p)
+	}
 	tpath, format, _, code, found, err := s.Transcript(r.Context(), q["pane"])
 	if err != nil || !found {
 		return httpx.ErrDefer
@@ -81,6 +121,19 @@ func (s *Service) sentFile(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 		text(w, r, http.StatusNotFound, "not a file this pane's agent sent")
 		return nil
 	}
+	if s.Runtime != nil && s.Runtime.Sources != nil {
+		if addr := s.Runtime.Sources.RemoteAddress(q["pane"]); addr != "" {
+			if machine := MachineOf(addr); machine != "" {
+				exec := s.Runtime.Router.machineExec()
+				if exec == nil {
+					end(w, http.StatusServiceUnavailable)
+					return nil
+				}
+				s.serveMachineFile(w, r, exec, machine, p)
+				return nil
+			}
+		}
+	}
 	f, err := os.Open(p)
 	if err != nil {
 		end(w, http.StatusNotFound)
@@ -94,6 +147,9 @@ func (s *Service) sentFile(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	}
 	if st.Size() > sentLimit {
 		text(w, r, http.StatusRequestEntityTooLarge, "too large to open here")
+		return nil
+	}
+	if chatpic.Serve(w, r, p, "private, no-cache") {
 		return nil
 	}
 	h := w.Header()
@@ -340,7 +396,7 @@ func SentFiles(cmd string) []string {
 		}
 		if i > 0 { // a command, not a word of another's
 			switch words[i-1] {
-			case "&&", "||", ";", "|":
+			case "&&", "||", ";", "|", "&":
 			default:
 				continue
 			}
@@ -352,10 +408,10 @@ func SentFiles(cmd string) []string {
 		}
 		for j := i + 3; j < len(words); j++ {
 			a := words[j]
-			if a == "&&" || a == "||" || a == ";" || a == "|" {
+			if a == "&&" || a == "||" || a == ";" || a == "|" || a == "&" {
 				break
 			}
-			if a == "--chat" || a == "--thread" || a == "--text" {
+			if a == "--chat" || a == "--thread" || a == "--text" || a == "--caption" {
 				j++
 				continue
 			}
@@ -370,16 +426,21 @@ func SentFiles(cmd string) []string {
 }
 
 // shellWords splits a command line as a shell would its words: quotes
-// and backslashes, with && || ; | and newlines words of their own.
+// and backslashes, with && || ; | & and newlines words of their own, and
+// redirections left out.
 func shellWords(s string) []string {
 	var words []string
 	var b strings.Builder
-	in := false
+	// quoted: part of the word was quoted, so its digits are no descriptor.
+	// target: the next word is where a redirection goes.
+	in, quoted, target := false, false, false
 	flush := func() {
 		if in {
-			words = append(words, b.String())
+			if !target {
+				words = append(words, b.String())
+			}
 			b.Reset()
-			in = false
+			in, quoted, target = false, false, false
 		}
 	}
 	rs := []rune(s)
@@ -387,12 +448,12 @@ func shellWords(s string) []string {
 		r := rs[i]
 		switch {
 		case r == '\'':
-			in = true
+			in, quoted = true, true
 			for i++; i < len(rs) && rs[i] != '\''; i++ {
 				b.WriteRune(rs[i])
 			}
 		case r == '"':
-			in = true
+			in, quoted = true, true
 			for i++; i < len(rs) && rs[i] != '"'; i++ {
 				if rs[i] == '\\' && i+1 < len(rs) && strings.ContainsRune("\"\\$`", rs[i+1]) {
 					i++
@@ -402,16 +463,31 @@ func shellWords(s string) []string {
 		case r == '\\' && i+1 < len(rs):
 			i++
 			if rs[i] != '\n' {
-				in = true
+				in, quoted = true, true
 				b.WriteRune(rs[i])
 			}
 		case r == ' ' || r == '\t':
 			flush()
 		case r == '\n' || r == ';':
 			flush()
+			target = false
 			words = append(words, ";")
+		case r == '<' || r == '>':
+			// 2>&1, >/dev/null, &>log: the digits right before it are its own.
+			if in && !quoted && strings.Trim(b.String(), "0123456789") == "" {
+				b.Reset()
+				in = false
+			}
+			flush()
+			for i+1 < len(rs) && strings.ContainsRune("<>&|", rs[i+1]) {
+				i++
+			}
+			target = true
+		case r == '&' && i+1 < len(rs) && rs[i+1] == '>':
+			flush()
 		case r == '&' || r == '|':
 			flush()
+			target = false
 			op := string(r)
 			if i+1 < len(rs) && rs[i+1] == r {
 				op += string(r)

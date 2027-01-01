@@ -189,6 +189,7 @@ func TestHdcModelPickersOpenWithoutSlashList(t *testing.T) {
 	}{
 		{"grok", &herdr.AgentSettings{Model: "grok-4.7"}, herdr.AgentLaunch{Models: []herdr.AgentModelOption{{ID: "grok-4.7", Label: "Grok 4.7"}, {ID: "grok-mini", Label: "Grok Mini"}}}},
 		{"opencode", &herdr.AgentSettings{Model: "one", ModelProvider: "p"}, herdr.AgentLaunch{Switch: true, Models: []herdr.AgentModelOption{{ID: "p/one", Label: "Model One"}, {ID: "p/two", Label: "Model Two"}}}},
+		{"dim", &herdr.AgentSettings{Model: "one", ModelProvider: "p"}, herdr.AgentLaunch{Switch: true, Models: []herdr.AgentModelOption{{ID: "p/one", Label: "Model One"}, {ID: "p/two", Label: "Model Two"}}}},
 	} {
 		for _, status := range []string{"idle", "working"} {
 			pane := herdr.ChatPane{ID: "p", Agent: tc.agent, Cwd: "/w", AgentStatus: status}

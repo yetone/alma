@@ -764,7 +764,7 @@ How the endpoints behave:
   than custom; Responses API, custom headers, extraBody,
   useMaxCompletionTokens or a proxy; run_script (programmatic tool calling
   on); Gemini or ACP; any turn where mid-turn compaction could fire; a
-  large tool catalog with no initial active set (the PM-011 guard case);
+  large tool catalog with no initial active set (the PM-844 guard case);
   images or files in the model messages; retry turns; plus the existing
   MCP and plugin rules.
 - Task stays in Go: Node's subagent broadcasts already pass through the
@@ -819,7 +819,7 @@ Deviations from the approved design:
   and `ptc_inner_call` broadcasts stay in Node.
 - A partial initial active-tool set is allowed; Go widens it
   (ToolSearch / overflow Read). The large-catalog-without-initial-set
-  guard (PM-011) stays.
+  guard (PM-844) stays.
 - Activity is an explicit `turn_activity` op instead of Go inferring it
   from subagent broadcasts (Bash streaming does not broadcast through
   Go's view of the turn).
@@ -1229,7 +1229,7 @@ cause written down.
    gains +1 after a compaction (allowOneExtraStepAfterCompaction).
    `b3:near-compaction` and `b3:native-context` (which only skips this) drop.
 4. Other reasons:
-   - `b3:large-catalog`: Node applies streamTurn's PM-011 guard
+   - `b3:large-catalog`: Node applies streamTurn's PM-844 guard
      (captureWarning + buildInitialActiveTools([])) to the prepared turn
      before the handoff, through the same helper streamTurn uses.
    - `b3:no-function-calling`: getAIModel wraps the model with
@@ -1289,7 +1289,7 @@ types + Gemini), c66a3874 (compaction, native context, large catalog),
      providerOptions' contextManagement reaches the Go SDKs.
      TestB6NativeContextManagement covers Anthropic compact_20260112 and
      OpenAI Responses compaction.
-   - `b3:large-catalog` dropped. guardActiveToolsInvariant (PM-011) runs
+   - `b3:large-catalog` dropped. guardActiveToolsInvariant (PM-844) runs
      in beginStream before the hand-off, as in streamTurn. It has no
      contract test, because building a catalog of more than 40 tools
      needs MCP fixtures.
@@ -1359,7 +1359,7 @@ Known deviations and risks:
   without compacting that step. Node's in-process call cannot fail that
   way. The turn can then hit the provider's context limit where Node
   would have compacted.
-- The PM-011 large-catalog guard has no contract test, only the shared
+- The PM-844 large-catalog guard has no contract test, only the shared
   Node code path.
 - azure is unit-tested only, with no node-vs-go request check.
 - For cloudflare-ai-gateway, the provider is picked by a substring of the
@@ -15697,7 +15697,7 @@ mode on mac1 and on WSL.
   readers, `hasTools` or `disableParallelToolCalls`), the model id is ASCII
   (`turnAttemptCompletionWireExact`), and the active tools are set or the
   catalog is at most 40 tools (unset active tools over a larger catalog get
-  the PM-011 guard's minimal set at handoff, after this decision, so that
+  the PM-844 guard's minimal set at handoff, after this decision, so that
   case stays in Node). It sends `attemptCompletionInGo: {modelId,
   providerType, imageOutput}` with `isGeminiTextModel: false`.
 - **Runner.** `applyAttemptCompletionInGo` (after R5's tail, before the
@@ -15705,7 +15705,7 @@ mode on mac1 and on WSL.
   and the push onto set `InitialActiveTools` (Node's log lines kept), and
   `": attempt completion decided in Go"` for the contract test.
 - **Node streams the prepare.** `applyDeferredAttemptCompletion` in
-  `streamTurn` after `applyDeferredSystemTail` (before the PM-011 guard,
+  `streamTurn` after `applyDeferredSystemTail` (before the PM-844 guard,
   as in prepare).
 - **Kill switch** `ALMA_NODE_GEN_TOOL_CATALOG=1` (or
   `ALMA_NODE_TURN_ATTEMPT_COMPLETION=1`, OWNER, REGISTRY).

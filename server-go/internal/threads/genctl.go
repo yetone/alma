@@ -76,6 +76,10 @@ type Controls struct {
 	// PersonalMain (G4b) is the personal agent's main thread ("" for none);
 	// known=false when Go does not hold the agent Node runs.
 	PersonalMain func(ctx context.Context) (id string, known bool)
+	// TurnModel is the model a turn that goes on with the chat runs on, and
+	// whether it stands in for the chat's own ("" = no answer); nil = the
+	// chat's own.
+	TurnModel func(ctx context.Context, threadID string) (model string, standIn bool)
 	// PluginGate (G6b, idlestop.go's pluginGate) reports whether a plugin
 	// may take part in a turn on model (plugins.Set.TouchesTurn); nil = no
 	// answer.

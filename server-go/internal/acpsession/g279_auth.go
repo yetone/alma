@@ -25,11 +25,16 @@ func AcpAuthMethodFor(acpCommand, configured string) string {
 	return ""
 }
 
+// NoAcpKey is NO_ACP_KEY: what the app stores as an ACP provider's key when
+// none was typed. It is no key: handed to the agent it wins over the agent's
+// own sign-in, and every prompt answers 401.
+const NoAcpKey = "acp-provider"
+
 // AcpAgentKeyEnv is acpAgentKeyEnv: the env an agent reads a key pasted on
 // the ACP provider from; nil for an agent without one, or no key.
 func AcpAgentKeyEnv(acpCommand, apiKey string) map[string]*string {
 	key := jsTrim(apiKey)
-	if key == "" {
+	if key == "" || key == NoAcpKey {
 		return nil
 	}
 	name := ""
@@ -38,6 +43,8 @@ func AcpAgentKeyEnv(acpCommand, apiKey string) map[string]*string {
 		name = "COMMAND_CODE_API_KEY"
 	case "dsh":
 		name = "DEEPSEEK_API_KEY"
+	case "codebuddy":
+		name = "CODEBUDDY_API_KEY"
 	case "cursor-agent", "agent":
 		name = "CURSOR_API_KEY"
 	default:

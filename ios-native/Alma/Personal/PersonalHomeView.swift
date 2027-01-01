@@ -104,6 +104,8 @@ struct PersonalHomeView: View {
     @Environment(\.colorScheme) private var colorScheme
     /// nil beside the list (an iPad, a Duo): the list is already on show.
     var onSearch: (() -> Void)?
+    /// A phone: to the inbox, whose tab isn't on show over the conversation.
+    var onInbox: (() -> Void)?
     /// Where the chat list grows from when search opens it, and shrinks back to.
     var searchZoom: Namespace.ID?
     var onMemory: () -> Void
@@ -136,6 +138,8 @@ struct PersonalHomeView: View {
     @State private var lastPat: Date?
     /// Her past conversations, for Past Chats in her face's menu.
     @State private var past: [PersonalPastThread] = []
+    /// The conversation she just left for a new one (PersonalMain.follow).
+    @State private var movedFrom: String?
 
     var body: some View {
         BodyStats.personalHome &+= 1
@@ -159,6 +163,20 @@ struct PersonalHomeView: View {
             } else if tab == .routines {
                 RoutinesView { withAnimation(Motion.snappy) { tab = .chat } }
                     .transition(.opacity)
+            }
+        }
+        .overlay(alignment: .top) {
+            if let from = movedFrom, tab == .chat {
+                UndoToast(text: String(localized: "New topic, new chat"), label: "Earlier chat") {
+                    movedFrom = nil
+                    app.open(threadId: from, push: true)
+                }
+                .padding(.top, 8)
+                .task(id: from) {
+                    try? await Task.sleep(for: .seconds(6))
+                    guard !Task.isCancelled else { return }
+                    withAnimation(Motion.snappy) { movedFrom = nil }
+                }
             }
         }
         .onChange(of: tab) { old, now in
@@ -195,10 +213,10 @@ struct PersonalHomeView: View {
         // look, and the cost grows with its length (postmortem/523).
         .cut()
         .addMacSheet($addingMac)
-        .sheet(isPresented: $showBots) {
+        .apartSheet(isPresented: $showBots) {
             BotsDirectorySheet()
         }
-        .sheet(isPresented: $showRuns) {
+        .apartSheet(isPresented: $showRuns, size: .half, background: Theme.Personal.page) {
             PersonalRunsSheet(model: runs)
                 .presentationDetents([.medium, .large])
                 .presentationBackground(Theme.Personal.page)
@@ -229,6 +247,14 @@ struct PersonalHomeView: View {
             failed = nil
             withAnimation(Motion.snappy) { tab = .chat }
             threadId = id
+        }
+        .onReceive(NotificationCenter.default.publisher(for: PersonalMain.topicMoved)) { n in
+            guard let to = n.object as? String, let from = n.userInfo?["from"] as? String, let was = threadId,
+                  was == from || liveId == from else { return }
+            let typing = PersonalThread.model(app, was).composerFocused
+            threadId = to
+            if typing { app.threadModel(for: to).focusComposer() }
+            withAnimation(Motion.snappy) { movedFrom = from }
         }
         .onChange(of: listedNow) { old, now in
             // Missing from a list is not proof it was deleted: a refresh
@@ -497,6 +523,7 @@ struct PersonalHomeView: View {
                 if let onSearch {
                     SearchButton(action: onSearch)
                         .zoomSource(PersonalRoute.threads, in: searchZoom)
+                    if let onInbox { InboxButton(action: onInbox) }
                     if app.pairings.count > 1 {
                         // Whose Alma this is: another computer's, from here.
                         Menu {
@@ -790,6 +817,15 @@ private struct PersonalMoreButton: View {
                 .contentShape(Circle())
         }
         .accessibilityLabel("More")
+    }
+}
+
+private struct InboxButton: View {
+    let action: () -> Void
+    @AppEnvironment private var app
+
+    var body: some View {
+        GlassCircleButton(symbol: "tray", label: "Inbox", badge: app.inbox.badge != .none, action: action)
     }
 }
 

@@ -111,6 +111,8 @@ type CodexThread struct {
 	Updated  float64
 	Archived bool
 	Side     bool
+	// Title is the name Codex shows it under; Node reads none.
+	Title string
 }
 
 // JSON is the thread as Node builds it.
@@ -242,18 +244,22 @@ func registryThreads(dir string) ([]CodexThread, error) {
 		return "NULL"
 	}
 	rows, err := db.Query(`SELECT id, cwd, COALESCE(created_at_ms, created_at * 1000) AS created, COALESCE(updated_at_ms, updated_at * 1000) AS updated, archived, ` +
-		col("source") + ` AS source, ` + col("thread_source") + ` AS thread_source FROM threads`)
+		col("source") + ` AS source, ` + col("thread_source") + ` AS thread_source, ` + col("name") + ` AS name, ` + col("title") + ` AS title FROM threads`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []CodexThread
 	for rows.Next() {
-		var id, cwd, created, updated, archived, source, threadSource any
-		if err := rows.Scan(&id, &cwd, &created, &updated, &archived, &source, &threadSource); err != nil {
+		var id, cwd, created, updated, archived, source, threadSource, name, title any
+		if err := rows.Scan(&id, &cwd, &created, &updated, &archived, &source, &threadSource, &name, &title); err != nil {
 			return nil, err
 		}
-		out = append(out, RegistryThread(sqlText(id), sqlText(cwd), sqlNum(created), sqlNum(updated), sqlTruthy(archived), source, threadSource))
+		th := RegistryThread(sqlText(id), sqlText(cwd), sqlNum(created), sqlNum(updated), sqlTruthy(archived), source, threadSource)
+		if th.Title = threadTitle(name); th.Title == "" {
+			th.Title = threadTitle(title)
+		}
+		out = append(out, th)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -296,6 +302,16 @@ func sqlTruthy(v any) bool {
 		return true
 	}
 	return false
+}
+
+// threadTitle is as much of a thread's name as a terminal's title can show:
+// an unnamed one is its first message, which may be pages long.
+func threadTitle(v any) string {
+	s := sqlText(v)
+	if len(s) > 400 {
+		s = s[:400]
+	}
+	return strings.Clone(oneLine(strings.ToValidUTF8(s, "")))
 }
 
 // RegistryThread is registryThread: a row of Codex's threads table. The

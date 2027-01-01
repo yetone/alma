@@ -17,7 +17,9 @@ func TestAgentModelSwitchUnified(t *testing.T) {
 		{"pi", true, "anthropic/claude-opus-5-5", "/model anthropic/claude-opus-5-5", "high", "/thinking high"},
 		{"omp", true, "anthropic/claude-opus-5-5", "/switch anthropic/claude-opus-5-5", "xhigh", "/effort xhigh"},
 		{"grok", true, "grok-4.7", "/model grok-4.7", "high", "/effort high"},
+		{"codebuddy", true, "custom-local:m1", "/model custom-local:m1", "max", "/effort max"},
 		{"opencode", true, "anthropic/claude-opus-5-5", "/model anthropic/claude-opus-5-5", "high", "/effort high"},
+		{"dim", true, "openai/gpt-5.5", "/model openai/gpt-5.5", "high", "/effort high"},
 		{"amp", false, "", "", "", ""},
 	}
 	for _, tc := range cases {

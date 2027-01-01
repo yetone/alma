@@ -70,6 +70,47 @@ final class HerdrNeedsYouTests: XCTestCase {
         XCTAssertEqual(model.needsYou.map(\.id), [])
     }
 
+    func testAChatMarkedDoneIsNoNews() {
+        let model = AgentsModel(backend: NoBackend())
+        _ = model.apply(Self.snapshot([Self.asking, Self.finished, Self.quit]))
+        XCTAssertEqual(model.queue.map(\.id), ["a", "c", "b"])
+        _ = model.apply(["type": "done", "tabs": ["t2": 1_700_000_000_000, "t3": 1_700_000_000_000]])
+        XCTAssertEqual(model.needsYou.map(\.id), ["a"])
+        XCTAssertEqual(model.doneUnread.map(\.id), [])
+        XCTAssertEqual(model.queue.map(\.id), ["a"])
+        // The host takes them out again: they are back as they were.
+        _ = model.apply(["type": "done", "tabs": [:]])
+        XCTAssertEqual(model.queue.map(\.id), ["a", "c", "b"])
+    }
+
+    func testDoneTakesTheChatsListedUnderItAlong() {
+        let at = Date(timeIntervalSince1970: 1_700_000_000)
+        let under = ["worker": "lead", "other": "busy"]
+        XCTAssertEqual(AgentAttention.away(done: [:], under: under), [])
+        XCTAssertEqual(AgentAttention.away(done: ["lead": at, "alone": at], under: under), ["lead", "worker", "alone"])
+        // A worker goes where its lead is, whatever its own mark.
+        XCTAssertEqual(AgentAttention.away(done: ["other": at], under: under), [])
+        XCTAssertEqual(AgentAttention.newestFirst(["a": at, "b": at.addingTimeInterval(1), "c": at]), ["b", "a", "c"])
+    }
+
+    func testOnlyAChatThatHasStoppedCanBeMarkedDone() {
+        func pane(_ id: String, _ tab: String, _ status: String, _ more: [String: JSONValue] = [:]) -> JSONValue {
+            .object(["pane_id": .string(id), "workspace_id": "w1", "tab_id": .string(tab), "agent": "claude", "agent_status": .string(status)].merging(more) { _, b in b })
+        }
+        func can(_ tab: String, _ panes: [JSONValue], under: [String: String] = [:], leads: Set<String> = []) -> Bool {
+            AgentAttention.canSettle(tab, HerdrSnapshot(Self.snapshot(panes)["snapshot"]!), under: under, activeLeadPanes: leads)
+        }
+        XCTAssertTrue(can("t1", [pane("a", "t1", "idle")]))
+        XCTAssertTrue(can("t1", [pane("a", "t1", "done")]))
+        XCTAssertFalse(can("t1", [pane("a", "t1", "working")]))
+        XCTAssertFalse(can("t1", [pane("a", "t1", "blocked")]))
+        XCTAssertFalse(can("t1", [pane("a", "t1", "idle"), pane("b", "t1", "working")]), "another agent of the tab works")
+        XCTAssertFalse(can("t1", [pane("a", "t1", "idle"), pane("b", "t2", "working")], under: ["t2": "t1"]), "one listed under it works")
+        XCTAssertFalse(can("t2", [pane("a", "t1", "idle"), pane("b", "t2", "idle")], under: ["t2": "t1"]), "it goes with its lead")
+        XCTAssertFalse(can("t1", [pane("a", "t1", "idle")], leads: ["a"]), "its lead chat is running")
+        XCTAssertTrue(can("t1", [pane("a", "t1", "blocked", ["usage_limit": ["message": "Limit reached"]])]), "out of quota, it has stopped")
+    }
+
     func testLaterOffersAnHourTonightAndTomorrowMorning() {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "Asia/Shanghai")!
@@ -170,5 +211,7 @@ final class HerdrNeedsYouTests: XCTestCase {
         XCTAssertTrue(AgentPickerState.supportsMidChatSwitch("omp"))
         XCTAssertTrue(AgentPickerState.supportsMidChatSwitch("codex"))
         XCTAssertTrue(AgentPickerState.supportsMidChatSwitch("grok"))
+        XCTAssertTrue(AgentPickerState.supportsMidChatSwitch("codebuddy"))
+        XCTAssertFalse(AgentPickerState.supportsMidChatSwitch("dim"))
     }
 }

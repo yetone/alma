@@ -37,6 +37,7 @@ import me.yetone.alma.artifacts.resolveWorkspace
 import me.yetone.alma.artifacts.terminalSessions
 import me.yetone.alma.chat.Workspace
 import me.yetone.alma.networking.AlmaApi
+import me.yetone.alma.networking.ApiError
 import me.yetone.alma.networking.Backend
 import me.yetone.alma.networking.isLinkDrop
 import me.yetone.alma.support.L10n
@@ -203,7 +204,11 @@ class AgentDockModel(
     val backend: Backend,
     /** The live chat, laid over the transcript read here. */
     private val chat: AgentChatModel? = null,
+    /** The other machine (`hc machine`) the pane runs on, null for the
+     *  computer itself. The computer runs git there; it has no shell there. */
+    machine: String? = null,
 ) : TerminalSource {
+    val machine = machine?.ifEmpty { null }
     private val client = AlmaApi(backend)
     override val api: AlmaApi get() = client
     // Built on first use: it reads the hidden-files setting from Defaults.
@@ -222,6 +227,11 @@ class AgentDockModel(
         if (resolved && workspace != null) return
         if (cwd.isNullOrEmpty()) {
             workspaceMissing = true
+            resolved = true
+            return
+        }
+        machine?.let {
+            workspace = Workspace.onMachine(it, cwd)
             resolved = true
             return
         }
@@ -317,7 +327,13 @@ class AgentDockModel(
             throw e
         } catch (e: Throwable) {
             if (e.isLinkDrop) return
-            if (status == null) statusError = e.message ?: e.toString()
+            if (status != null) return
+            statusError = if (machine != null && (e as? ApiError)?.status == 404) {
+                // An Alma from before it ran git on other machines.
+                L10n.tr("Update Alma on the computer that connects to $machine to see its git here.")
+            } else {
+                e.message ?: e.toString()
+            }
         }
     }
 

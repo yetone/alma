@@ -7,11 +7,13 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"hash/maphash"
 	"math"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 	"unsafe"
 
@@ -128,7 +130,11 @@ func msgPhaseKind(pt *api.Part) string {
 	if pt.Type == "reasoning" {
 		return "thinking"
 	}
-	n := " " + msgToolName(pt) + " "
+	n := msgToolName(pt)
+	if len(n) > msgSigType {
+		return "generic" // no name in the lists is this long
+	}
+	n = " " + n + " "
 	switch {
 	case strings.Contains(msgExploringTools, n):
 		return "exploring"
@@ -146,6 +152,11 @@ func msgStandalone(pt *api.Part) bool {
 	return fa1Standalone(msgToolName(pt)) // fa1_standalone.go: origin's exact names
 }
 
+// msgSigType is how much of a part's type the signature holds. The grouping
+// asks only for names it knows, all of them shorter; an ACP agent's title
+// for a shell call is the whole command (#814).
+const msgSigType = 64
+
 // msgSignature appends what a reply's grouping hangs on to b: its parts'
 // kinds and states.
 func msgSignature(b []byte, m *api.Message, streaming bool) []byte {
@@ -155,7 +166,7 @@ func msgSignature(b []byte, m *api.Message, streaming bool) []byte {
 	b = append(b, '|')
 	for i := range m.Message.Parts {
 		pt := &m.Message.Parts[i]
-		b = append(b, pt.Type...)
+		b = append(b, pt.Type[:min(len(pt.Type), msgSigType)]...)
 		b = append(b, ':')
 		b = append(b, pt.State...)
 		b = append(b, ',')
@@ -554,32 +565,86 @@ var msgVerbAsk = map[string]string{
 // that already has spaces is an ACP agent's title for the call, often the
 // whole command line: it is only put on one line, never split at its
 // dashes, which turned `scp -o` into `scp  o` and km204-tls.html into
-// km204 tls.html (Discord: watsonldac).
+// km204 tls.html (Discord: watsonldac). A row shows one line of it, and asks
+// at every frame, so no more than msgTitleMax bytes are read (#814).
 func msgPrettyName(n string) string {
 	if strings.ContainsAny(n, " \t\r\n") {
-		return strings.Join(strings.Fields(n), " ")
+		if len(n) > msgTitleMax {
+			k := msgTitleMax
+			for k > 0 && !utf8.RuneStart(n[k]) {
+				k--
+			}
+			n = n[:k]
+		}
+		return msgOneLine(n)
 	}
 	return strings.Join(strings.FieldsFunc(n, func(r rune) bool { return r == '_' || r == '-' }), " ")
+}
+
+const msgTitleMax = 300
+
+// msgOneLine is strings.Join(strings.Fields(s), " ") in one piece, and s
+// itself when it is on one line already.
+func msgOneLine(s string) string {
+	s = strings.TrimSpace(s)
+	at, gap := -1, false // the first space that has to go
+	for i, r := range s {
+		sp := unicode.IsSpace(r)
+		if sp && (gap || r != ' ') {
+			at = i
+			break
+		}
+		gap = sp
+	}
+	if at < 0 {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	b.WriteString(strings.TrimRight(s[:at], " "))
+	gap = true
+	for _, r := range s[at:] {
+		if unicode.IsSpace(r) {
+			gap = true
+			continue
+		}
+		if gap {
+			b.WriteByte(' ')
+			gap = false
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
 // msgLongVerb: a verb this long is a title, not a word, and must give way
 // to the column like the object does.
 func msgLongVerb(v string) bool { return utf8.RuneCountInString(v) > 24 }
 
+// msgInputKeysCache is by the input's hash and length: the JSON itself as
+// the key kept a second copy of every script an agent ran.
 var msgInputKeysCache = struct {
 	sync.RWMutex
-	m map[string][]string
-}{m: map[string][]string{}}
+	m map[msgInputHash][]string
+}{m: map[msgInputHash][]string{}}
+
+type msgInputHash struct {
+	h uint64
+	n int
+}
+
+var msgInputSeed = maphash.MakeSeed()
 
 // msgInputKeys is the input object's keys in their JSON order, as
-// Object.entries gives them (cached by JSON text; Discord: Shovelry).
+// Object.entries gives them (cached; Discord: Shovelry).
 func msgInputKeys(pt *api.Part) []string {
 	raw := pt.Input
 	if len(raw) == 0 {
 		return nil
 	}
+	at := msgInputHash{maphash.Bytes(msgInputSeed, raw), len(raw)}
 	msgInputKeysCache.RLock()
-	if cached, ok := msgInputKeysCache.m[string(raw)]; ok {
+	if cached, ok := msgInputKeysCache.m[at]; ok {
 		msgInputKeysCache.RUnlock()
 		return cached
 	}
@@ -613,7 +678,7 @@ func msgInputKeys(pt *api.Part) []string {
 	if len(msgInputKeysCache.m) >= 4096 {
 		clear(msgInputKeysCache.m)
 	}
-	msgInputKeysCache.m[string(raw)] = keys
+	msgInputKeysCache.m[at] = keys
 	msgInputKeysCache.Unlock()
 	return keys
 }
@@ -722,13 +787,16 @@ func msgPhaseLabelHeld(m *api.Message, ph *msgPhase, live bool, secs int, held f
 	case "running":
 		return pick("running", "Running", "ran", "Ran"), msgPlural("activity.phase.commands", "{{count}} command", "{{count}} commands", n)
 	}
-	names := map[string]bool{}
-	name := ""
-	for _, i := range ph.items {
-		name = msgToolName(&m.Message.Parts[i])
-		names[name] = true
+	name, one := "", len(ph.items) > 0
+	for k, i := range ph.items {
+		if nm := msgToolName(&m.Message.Parts[i]); k == 0 {
+			name = nm
+		} else if nm != name {
+			one = false
+			break
+		}
 	}
-	if len(names) == 1 {
+	if one {
 		nm := msgPrettyName(name)
 		if n > 1 {
 			nm = fmt.Sprintf("%s ×%d", nm, n)
@@ -856,7 +924,7 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 	a.w5ActRoot(c, key, ui.Column(c.Key(key)).MinWidth(243.75)).Children(func() { // w5_activity.go: scroll anchor
 		// Header: one muted icon + one line (+ the disclosure mark in
 		// history). The phases themselves are in the rail it opens.
-		hdr := ui.Row(c).Height(26).Gap(6.5).AlignItems(ui.Center)
+		hdr := ui.Row(c).Height(chatLine).Gap(6.5).AlignItems(ui.Center)
 		hdrHover := false
 		if !live {
 			hdr.Margin(0, -6.5).Padding(0, 6.5).Radius(radiusMd)
@@ -987,19 +1055,24 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 			if f := ui.ButtonBase(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().Unselectable(); f.Clicked() {
 				toggleRail()
 			}
+			if !railOpen {
+				if imgs := a.mzSegImgList(m, g); len(imgs) > 0 {
+					a.mzMiniImageStrip(c, p, a.state(m.ThreadID), imgs)
+				}
+			}
 		})
 
 		// The rail.
 		a.msgCollapse(c, key+"/rail", railOpen, func() {
 			rail := ui.Column(c).Margin(0, 0, 0, 9.75).BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(.7)).PaddingStart(13)
 			if timelineOpen {
-				rail.Padding(6.5, 0, 3.25, 13).Gap(6.5).Children(func() {
+				rail.Padding(chatStep, 0, chatStepEnd, 13).Gap(chatStep).Children(func() {
 					for i := range phases {
 						ph := &phases[i]
 						if ph.kind == "thinking" && !allThinking && !(live && i == last) {
 							// With its label, or a long run words and shapes one
 							// for every thought it ever had on every frame.
-							w := ui.Column(c.Key(i)).Gap(3.25)
+							w := ui.Column(c.Key(i)).Gap(chatTight)
 							if a.msgRowCulled(c, w, ph.keysFor(key, i).cull+"/said", msgPhaseDone(m, ph)) {
 								continue
 							}
@@ -1019,7 +1092,7 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 				return
 			}
 			ph := &phases[openIdx]
-			rail.Padding(4.875, 0, 3.25, 13).Gap(4.875).Children(func() {
+			rail.Padding(chatStep, 0, chatStepEnd, 13).Gap(chatStep).Children(func() {
 				if !live && !allThinking && ph.kind == "thinking" {
 					verb, rest := msgPhaseLabelHeld(m, ph, false, secsFor(ph), a.msgHeld)
 					a.msgLabel(c, p, verb, rest, p.Foreground.Alpha(.85), false)
@@ -1066,7 +1139,7 @@ func (a *App) msgPhaseTimeline(c *ui.Context, p *theme.Palette, m *api.Message, 
 		return
 	}
 	k := ph.keysFor(segKey, phaseIdx)
-	w := ui.Column(c.Key(k.wrap)).Gap(6.5)
+	w := ui.Column(c.Key(k.wrap)).Gap(chatStep)
 	if a.msgRowCulled(c, w, k.cull, settled) {
 		return
 	}
@@ -1144,7 +1217,7 @@ func (a *App) msgPhaseBody(c *ui.Context, p *theme.Palette, m *api.Message, segK
 				s.rows[rowKey] = !open
 			}
 			a.msgCollapse(c, rowKey+"/detail", open, func() {
-				ui.Column(c).Padding(3.25, 0, 0, 0).Children(func() { a.msgToolDetail(c, p, pt) })
+				ui.Column(c).Padding(chatTight, 0, 0, 0).Gap(chatStep).Children(func() { a.msgToolDetail(c, p, pt) })
 			})
 		})
 	}
@@ -1240,70 +1313,10 @@ func msgGreen(p *theme.Palette) ui.Color {
 	return ui.Hex("#62846d")
 }
 
-// ---- CollapseRegion ----
-
-type msgCollapseState struct {
-	mounted bool
-	h       float32
-}
-
-type msgCollapseKey struct{}
-type msgCollapseFade struct{}
-
-var msgCollapseEase = ui.CubicBezier(.22, 1, .36, 1)
-
-// msgCollapse is CollapseRegion: the height eases between 0 and the
-// content's over 240ms, the content fading over 180ms and nudged 2px; the
-// first render takes the end state, and the content stays built through
-// the close.
+// msgCollapse is a part of a reply that opens and shuts (fold.go). A turn
+// folded or opened whole takes its end at once.
 func (a *App) msgCollapse(c *ui.Context, key string, open bool, body func()) {
-	s := a.msgState()
-	st := s.collapse[key]
-	if st == nil {
-		st = &msgCollapseState{mounted: open}
-		s.collapse[key] = st
-	}
-	if open {
-		st.mounted = true
-	}
-	w := ui.Column(c.Key(key)).ClipY()
-	target := boolf(open)
-	snap := a.turnFoldSnaps(c, key) || c.Preferences().ReduceMotion || w3On()
-	var v, o float32
-	if snap {
-		v = w.Jump(msgCollapseKey{}, target)
-		o = w.Jump(msgCollapseFade{}, target)
-	} else {
-		od := 130 * time.Millisecond
-		if open {
-			od = 200 * time.Millisecond
-		}
-		v = w.Spring(msgCollapseKey{}, target, mcSpringSoft)
-		o = w.AnimateWith(msgCollapseFade{}, target, od, hdcEaseOut)
-	}
-	if !open && (v <= 0.002 || w.Settled(msgCollapseKey{})) {
-		st.mounted = false
-	}
-	if !st.mounted {
-		w.Height(0)
-		return
-	}
-	if v < 0.999 {
-		w.Height(max(0, st.h*v))
-	}
-	if o < 0.999 {
-		w.Opacity(min(max(o, 0), 1))
-	}
-	w.Children(func() {
-		in := ui.Column(c.Key("in")).Shrink(0)
-		if h := in.LayoutBounds().H; h > 0 {
-			st.h = h
-		}
-		if v < 0.999 && !snap {
-			in.Translate(0, -3*(1-v))
-		}
-		in.Children(body)
-	})
+	foldBody(c, key, open, foldOpts{still: a.turnFoldSnaps(c, key)}, func(in ui.Element, _ bool) { in.Children(body) })
 }
 
 // msgHeld reports whether a pending approval waits on the call.

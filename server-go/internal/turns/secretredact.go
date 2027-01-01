@@ -67,7 +67,7 @@ func secretRefFor(value string) string {
 // credentialKeeps are CREDENTIAL_PATTERNS' keep, in credentialPatterns' order.
 var credentialKeeps = []int{11, 4, 7, 8, 3, 5, 4, 3, 6, 4, 4, 6}
 
-var bearerSecretRe = lazyre.New(`(?i)\b(authorization[` + jsSpace + `]*[:=][` + jsSpace + `]*["']?(?:bearer|token)[` + jsSpace + `]+)([^` + jsSpace + `"',}]{8,})`)
+var bearerSecretRe = lazyre.New(`(?i)\b(authorization["']?[` + jsSpace + `]*[:=][` + jsSpace + `]*["']?(?:bearer|token)[` + jsSpace + `]+)([^` + jsSpace + `"',}]{8,})`)
 
 // maskSecret is mask: !ok where the kept prefix would split a surrogate
 // pair (Node writes the lone half).
@@ -76,10 +76,67 @@ func maskSecret(value string, keep int) (string, bool) {
 	if keep > len(u) {
 		keep = len(u)
 	}
-	if keep > 0 && keep < len(u) && u[keep-1] >= 0xd800 && u[keep-1] < 0xdc00 {
+	if splitsSurrogate(u, keep) {
 		return "", false
 	}
 	return string(utf16.Decode(u[:keep])) + "…[redacted " + strconv.Itoa(len(u)) + " chars; write {{alma-secret:" + secretRefFor(value) + "}} in a tool argument to use the real value]", true
+}
+
+func splitsSurrogate(u []uint16, at int) bool {
+	return at > 0 && at < len(u) && u[at-1] >= 0xd800 && u[at-1] < 0xdc00
+}
+
+// archiveRefLimit is ARCHIVE_REF_LIMIT: the masks of one archive file that
+// name a reference. The store holds secretRefLimit for every chat, and a log
+// with a token on each line must not push theirs out.
+const archiveRefLimit = 50
+
+// redactForArchive is secretRedaction.ts redactForArchive. It never needs
+// Node: a prefix that would split a surrogate pair is left out.
+func redactForArchive(text string) string {
+	// JS counts a character past U+FFFF as two, and the patterns ask for a
+	// length: here each is followed by a filler that is not in the text.
+	filler := ""
+	in := text
+	if strings.ContainsFunc(text, func(r rune) bool { return r > 0xffff }) {
+		f := rune(0xe000)
+		for f < 0xf8ff && strings.ContainsRune(text, f) {
+			f++
+		}
+		filler = string(f)
+		var b strings.Builder
+		b.Grow(len(text) + len(text)/8)
+		for _, r := range text {
+			b.WriteRune(r)
+			if r > 0xffff {
+				b.WriteRune(f)
+			}
+		}
+		in = b.String()
+	}
+	if !containsSecret(in) {
+		return text
+	}
+	unfill := func(s string) string {
+		if filler == "" {
+			return s
+		}
+		return strings.ReplaceAll(s, filler, "")
+	}
+	refs := archiveRefLimit
+	mask := func(value string, keep int) string {
+		value = unfill(value)
+		u := utf16.Encode([]rune(value))
+		if keep = min(keep, len(u)); splitsSurrogate(u, keep) {
+			keep--
+		}
+		if refs--; refs >= 0 {
+			m, _ := maskSecret(value, keep)
+			return m
+		}
+		return string(utf16.Decode(u[:keep])) + "…[redacted " + strconv.Itoa(len(u)) + " chars]"
+	}
+	return unfill(outsideBase64Blobs(in, func(s string) string { return redactSegmentWith(s, mask) }))
 }
 
 // replaceSubmatches is String#replace with a /g regex and a replacer that
@@ -112,27 +169,63 @@ func redactSegment(text string) (string, bool) {
 		return text, true
 	}
 	ok := true
-	masked := func(v string, keep int) string {
+	out := redactSegmentWith(text, func(v string, keep int) string {
 		m, good := maskSecret(v, keep)
 		if !good {
 			ok = false
 			return v
 		}
 		return m
+	})
+	return out, ok
+}
+
+// isMasked: secretRedaction.ts isMasked. A second mask would name a reference
+// to the first one, not to the credential.
+func isMasked(value string) bool { return strings.Contains(value, "…[redacted") }
+
+func redactSegmentWith(text string, masked func(value string, keep int) string) string {
+	if text == "" {
+		return text
 	}
 	out := text
 	for i, re := range credentialPatterns {
+		if !mayHoldCredential(out, i) {
+			continue
+		}
 		keep := credentialKeeps[i]
 		out = re.ReplaceAllStringFunc(out, func(m string) string { return masked(m, keep) })
 	}
-	out = replaceSubmatches(bearerSecretRe, out, func(g []string) string { return g[1] + masked(g[2], 4) })
+	out = replaceSubmatches(bearerSecretRe, out, func(g []string) string {
+		if isMasked(g[2]) {
+			return g[1] + g[2]
+		}
+		return g[1] + masked(g[2], 4)
+	})
 	out = replaceSubmatches(keyedSecretRe, out, func(g []string) string {
-		if strings.Contains(g[2], "…[redacted") || !looksLikeCredentialValue(g[2]) {
+		if isMasked(g[2]) || !looksLikeCredentialValue(g[2]) {
 			return g[1] + g[2]
 		}
 		return g[1] + masked(g[2], 3)
 	})
-	return out, ok
+	return out
+}
+
+// outsideBase64Blobs applies fn to the parts of text outside long base64 runs.
+func outsideBase64Blobs(text string, fn func(segment string) string) string {
+	locs := base64BlobRe.FindAllStringIndex(text, -1)
+	if locs == nil {
+		return fn(text)
+	}
+	var b strings.Builder
+	last := 0
+	for _, loc := range locs {
+		b.WriteString(fn(text[last:loc[0]]))
+		b.WriteString(text[loc[0]:loc[1]])
+		last = loc[1]
+	}
+	b.WriteString(fn(text[last:]))
+	return b.String()
 }
 
 // redactSecretText is redactSecrets: the parts outside long base64 runs.
@@ -143,26 +236,16 @@ func redactSecretText(text string) (string, bool) {
 	if asciiFold(text) {
 		return text, false
 	}
-	var b strings.Builder
-	last := 0
-	for _, loc := range base64BlobRe.FindAllStringIndex(text, -1) {
-		seg, ok := redactSegment(text[last:loc[0]])
-		if !ok {
-			return text, false
-		}
-		b.WriteString(seg)
-		b.WriteString(text[loc[0]:loc[1]])
-		last = loc[1]
-	}
-	if last == 0 {
-		return redactSegment(text)
-	}
-	seg, ok := redactSegment(text[last:])
+	ok := true
+	out := outsideBase64Blobs(text, func(s string) string {
+		seg, good := redactSegment(s)
+		ok = ok && good
+		return seg
+	})
 	if !ok {
 		return text, false
 	}
-	b.WriteString(seg)
-	return b.String(), true
+	return out, true
 }
 
 // redactSecrets is redactInPlace: v with every secret masked, the image

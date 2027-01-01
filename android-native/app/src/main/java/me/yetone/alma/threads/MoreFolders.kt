@@ -131,7 +131,7 @@ internal fun MoreFoldersSheet(
 
     IosSheet({ if (!saving) onDismiss() }, background = Theme.Surface.grouped, medium = true) {
         NavBar(
-            title = { NavTitle(name) },
+            title = { NavTitle(name, verbatim = true) },
             leading = { NavTextButton("Cancel", enabled = !saving) { onDismiss() } },
             trailing = {
                 if (saving) Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { Spinner() }

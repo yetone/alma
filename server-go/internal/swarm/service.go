@@ -84,9 +84,14 @@ type Options struct {
 	Now func() float64
 	// Git runs git in dir (nil: the git on PATH, 120 s).
 	Git func(dir string, args ...string) (string, error)
+	// Far answers a route of the panel's for a chat or a swarm on another
+	// computer herdr is connected to, whose own Alma keeps it (nil: none
+	// are). args is a GET's query, a POST's body; far is false for this
+	// computer's.
+	Far func(method, path string, args *jsonx.Object) (status int, answer *jsonx.Object, far bool)
 }
 
-var agents = []string{"claude", "codex", "pi"}
+var agents = []string{"claude", "codex", "pi", "codebuddy", "dim"}
 
 const (
 	tickMS = 5_000
@@ -699,6 +704,7 @@ func (s *Service) revive(st *State, m *Member, todo []*Post, paneLeft bool) {
 		body.Set("agent", m.Agent)
 	}
 	body.Set("title", m.Name)
+	underCoordinator(st, m, body)
 	if args := MemberArgs(m.Agent, m.Model, false); len(args) > 0 {
 		body.Set("args", stringsAny(args))
 	}
@@ -894,6 +900,15 @@ func (s *Service) caller(pane any) (*State, *Member, error) {
 		return nil, nil, fail(404, "not_in_swarm", "this chat is in no swarm; start one with `alma swarm add <name> --brief \"…\"`")
 	}
 	return st, m, nil
+}
+
+// knows is whether the swarm b names, by id or any member's pane, is kept
+// here.
+func (s *Service) knows(b *jsonx.Object) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, _ := s.forYou(b)
+	return st != nil
 }
 
 // forYou: the person, from the panel, by swarm id or any member's pane.

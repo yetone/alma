@@ -75,6 +75,30 @@ type lgDeployForm struct {
 	err  string
 	// scoutOnly: send only the scout, for a briefing to read first.
 	scoutOnly bool
+	kept      string // the task as last kept for this squad (lgDraftKey)
+}
+
+// lgDraftKey is where a squad's unsent task is kept: closing the dialog,
+// or Alma, does not lose what was written in it (X: @KoKoQwQ46).
+func lgDraftKey(host, squad string) string { return "legion-draft:" + host + ":" + squad }
+
+// lgOpenDeploy opens the deploy dialog with the squad's unsent task.
+func (st *lgState) lgOpenDeploy(squad string) {
+	if st.deploy.busy { // still on its way: show it, don't start another
+		st.deploy.open = true
+		return
+	}
+	task, _ := cvLocalGet(lgDraftKey(st.host, squad))
+	st.deploy = lgDeployForm{open: true, pres: st.deploy.pres, task: task, kept: task}
+}
+
+// lgKeepDraft keeps task as the squad's unsent one; an empty one is dropped.
+func lgKeepDraft(host, squad, task string) {
+	if strings.TrimSpace(task) == "" {
+		cvLocalDel(lgDraftKey(host, squad))
+		return
+	}
+	cvLocalSet(lgDraftKey(host, squad), task)
 }
 
 type lgKey struct {
@@ -122,7 +146,7 @@ func (a *App) lgHost() string {
 		return ""
 	}
 	if h, _, ok := herdr.AgentsRoute(route); ok {
-		if h == herdr.LocalHostID {
+		if h, _ = hdFarSplit(h); h == herdr.LocalHostID {
 			return ""
 		}
 		return h
@@ -529,7 +553,38 @@ func (a *App) lgSquadForPlace(st *lgState) string {
 
 // ---- labels ----
 
+// lgPlainTerms caches the user's plain-engineering-terminology preference for Legion (#13).
+var lgPlainTermsRead bool
+var lgPlainTermsOn bool
+
+func lgPlainTerms() bool {
+	if !lgPlainTermsRead {
+		lgPlainTermsRead = true
+		artPrefGet("alma.legion.plainTerms", &lgPlainTermsOn)
+	}
+	return lgPlainTermsOn
+}
+
+func lgSetPlainTerms(on bool) {
+	lgPlainTermsRead = true
+	lgPlainTermsOn = on
+	artPrefSet("alma.legion.plainTerms", on)
+}
+
 func lgRole(r string) string {
+	if lgPlainTerms() {
+		switch r {
+		case "cmd":
+			return i18n.T("legion.plain.cmd", "Lead")
+		case "eng":
+			return i18n.T("legion.plain.eng", "Builder")
+		case "rev":
+			return i18n.T("legion.plain.rev", "Reviewer")
+		case "sco":
+			return i18n.T("legion.plain.sco", "Explorer")
+		}
+		return r
+	}
 	switch r {
 	case "cmd":
 		return i18n.T("legion.role.cmd", "Commander")
@@ -618,13 +673,24 @@ func lgTemplates() []selOpt {
 
 // ---- the sidebar entry ----
 
-// lgEntry is Legion's row in the herdr sidebar, under Boards. With
+// lgEntry is Legion in the herdr sidebar's foot, after Boards. With
 // another computer's agents on show it is that computer's Legion
 // (Discord: jym: the entry was gone there, then it opened this
-// computer's, empty).
-func (a *App) lgEntry(c *ui.Context, p *theme.Palette, sel hdsSel) {
+// computer's, empty). It says whether it is there.
+func (a *App) lgEntry(c *ui.Context, p *theme.Palette, sel hdsSel) bool {
+	if !a.lgEntryOn(sel) {
+		return false
+	}
+	if footIcon(c, p, "lg-entry", lgIFlag, i18n.T("legion.title", "Legion"), a.cvRoute() == lgRoute, nil).Clicked() {
+		a.lgOpen()
+	}
+	return true
+}
+
+// lgEntryOn is whether the selected computer has legions to open.
+func (a *App) lgEntryOn(sel hdsSel) bool {
 	if !a.featOn(featLegion) { // features_shown.go
-		return
+		return false
 	}
 	if sel.Host != nil {
 		a.lgUseHost(sel.Host.ID)
@@ -633,50 +699,12 @@ func (a *App) lgEntry(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	}
 	st := a.lg()
 	if st.unsupported || a.lgClient() == nil {
-		return
+		return false
 	}
 	if !st.fetched {
 		a.lgFetch()
 	}
-	active := a.cvRoute() == lgRoute
-	label := i18n.T("legion.title", "Legion")
-	b := ui.ButtonBase(c.Key("lg-entry")).FillWidth().Shrink(0).Height(32).Gap(8).Radius(7).Padding(0, 8).
-		AlignItems(ui.Center).Label(label).Margin(0, 0, 4, 0)
-	fg := p.Foreground.Alpha(0.78)
-	if active {
-		fg = p.Foreground
-	} else if b.Hovered() {
-		b.Background(rowHover(p))
-	}
-	b.Transition(colorFade(150 * time.Millisecond))
-	fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)
-	sc := float32(1)
-	if b.Pressed() {
-		sc = .985
-	}
-	if sc = b.AnimateWith(bdPressKey{}, sc, bdPressDur, bdEaseOut); sc != 1 {
-		b.TransformOrigin(.5, .5).Scale(sc, sc)
-	}
-	inOp := 0
-	for _, s := range st.squads {
-		if s.ActiveOp != nil {
-			inOp++
-		}
-	}
-	b.Children(func() {
-		if active && !w3On() {
-			ui.Box(c.Key("hl")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(7).Background(p.Foreground.Alpha(0.07)).PassThrough().
-				Transition(ui.ElementTransition{Animation: &hdsSpring, Match: hdsRowMatch{}})
-		}
-		ui.Icon(c, lgIFlag).Size(14, 14).Shrink(0).TextColor(fg)
-		ui.Text(c, label).Grow(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1)
-		if inOp > 0 {
-			ui.Text(c, strconv.Itoa(inOp)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(0)
-		}
-	})
-	if b.Clicked() {
-		a.lgOpen()
-	}
+	return true
 }
 
 // ---- the page ----
@@ -754,7 +782,7 @@ func (a *App) lgAssemble(c *ui.Context, p *theme.Palette) {
 						st.assembling = false
 					}
 				}
-				if g4Btn(c.Key("lg-add-project"), p, g4B{v: g4Primary, label: i18n.T("workspace.addWorkspace", "Add Project")}).Clicked() {
+				if g4Btn(c.Key("lg-add-project"), p, g4B{v: g4Primary, label: i18n.T("workspace.addWorkspace", "Add project")}).Clicked() {
 					a.lgAddProject() // pick a folder on this computer or the remote one; the page follows once the project list comes back
 				}
 			})
@@ -860,13 +888,28 @@ func (a *App) lgHeader(c *ui.Context, p *theme.Palette) {
 		if more.Clicked() {
 			st.moreOpen = !st.moreOpen
 		}
-		hdsPopover(c, p, more, &st.moreOpen, &st.morePres, 200, true, func() {
+		hdsPopover(c, p, more, &st.moreOpen, &st.morePres, 220, true, func() {
 			if hdsPopItem(c, p, "lg-refresh", lgIRefresh, i18n.T("legion.refresh", "Refresh"), p.Foreground, false).Clicked() {
 				st.moreOpen = false
 				a.lgFetch()
 			}
+			ptLabel := i18n.T("legion.plainTerms", "Plain engineering terms")
+			ptItem := hdsPopItem(c, p, "lg-plain-terms", nil, ptLabel, p.Foreground, false)
+			if lgPlainTerms() {
+				ptItem.Children(func() {
+					ui.Icon(c, bdICheck).Size(13, 13).Shrink(0).TextColor(p.Foreground)
+				})
+			}
+			if ptItem.Clicked() {
+				lgSetPlainTerms(!lgPlainTerms())
+				st.moreOpen = false
+			}
 			hdsPopSep(c, p)
-			if hdsPopItem(c, p, "lg-del", bdITrash, i18n.T("legion.deleteSquad", "Delete squad"), p.Destructive, s.ActiveOp != nil).Clicked() && s.ActiveOp == nil {
+			delLabel := i18n.T("legion.deleteSquad", "Delete squad")
+			if lgPlainTerms() {
+				delLabel = i18n.T("legion.plain.deleteTeam", "Delete team")
+			}
+			if hdsPopItem(c, p, "lg-del", bdITrash, delLabel, p.Destructive, s.ActiveOp != nil).Clicked() && s.ActiveOp == nil {
 				st.moreOpen = false
 				st.del = true
 			}
@@ -877,9 +920,13 @@ func (a *App) lgHeader(c *ui.Context, p *theme.Palette) {
 			if len(s.Slots) == 0 {
 				tip = i18n.T("legion.deployNeedsMembers", "Add someone to the squad first")
 			}
+			depLabel := i18n.T("legion.deploy", "Deploy")
+			if lgPlainTerms() {
+				depLabel = i18n.T("legion.plain.deploy", "Start run")
+			}
 			ui.Box(c.Key("lg-deploy-tip")).Shrink(0).Tooltip(tip).Children(func() {
-				if g4Btn(c.Key("lg-deploy"), p, g4B{v: g4Primary, sm: true, icon: lgIPlay, iconSize: 10, label: i18n.T("legion.deploy", "Deploy"), disabled: len(s.Slots) == 0}).Clicked() {
-					st.deploy = lgDeployForm{open: true, pres: st.deploy.pres}
+				if g4Btn(c.Key("lg-deploy"), p, g4B{v: g4Primary, sm: true, icon: lgIPlay, iconSize: 10, label: depLabel, disabled: len(s.Slots) == 0}).Clicked() {
+					st.lgOpenDeploy(s.ID)
 				}
 			})
 		}
@@ -1071,7 +1118,11 @@ func (a *App) lgOpBanner(c *ui.Context, p *theme.Palette, s *api.LegionSquad, op
 					if !r.OK {
 						mark, fg = "✗", p.Destructive
 					}
-					ui.Text(c.Key("run-"+strconv.Itoa(i)), mark+" "+r.Cmd).Font(theme.FontMono).FontSize(11.5).LineHeight(1.5).TextColor(fg).SingleLine().Ellipsis("…")
+					if r.Goal != "" {
+						ui.Text(c.Key("run-"+strconv.Itoa(i)), mark+" "+r.Goal).FontSize(12).LineHeight(1.5).TextColor(fg).SingleLine().Ellipsis("…")
+					} else {
+						ui.Text(c.Key("run-"+strconv.Itoa(i)), mark+" "+r.Cmd).Font(theme.FontMono).FontSize(11.5).LineHeight(1.5).TextColor(fg).SingleLine().Ellipsis("…")
+					}
 				}
 			})
 		}
@@ -1164,6 +1215,16 @@ func lgSince(ms int64) string {
 
 // ---- dialogs ----
 
+// lgPerkText is an ability in the user's language. The server keeps the
+// English words, which go into the unit's brief; one it doesn't know (an
+// older or a newer server's) is shown as sent.
+func lgPerkText(id, text string) string {
+	if id == "" {
+		return text
+	}
+	return i18n.T("legion.perk.text."+id, text)
+}
+
 // lgDeployDialog is Deploy: the task, then a new commander chat briefed
 // with the squad.
 func (a *App) lgDeployDialog(c *ui.Context, p *theme.Palette) {
@@ -1189,7 +1250,8 @@ func (a *App) lgDeployDialog(c *ui.Context, p *theme.Palette) {
 					return
 				}
 				close()
-				f.task = ""
+				lgKeepDraft(host, id, "")
+				f.task, f.kept = "", ""
 				a.lgFetchOf(st)
 				ref := out.Lead
 				if out.ThreadID != "" {
@@ -1203,10 +1265,18 @@ func (a *App) lgDeployDialog(c *ui.Context, p *theme.Palette) {
 	if s != nil {
 		name, folder = s.Name, c1ArtShowPath(s.Cwd)
 	}
-	bdDialog(c, p, "lg-deploy-dlg", &f.pres, f.open, close, 480, func() {
+	if s != nil && f.open && !f.busy && f.task != f.kept {
+		f.kept = f.task
+		lgKeepDraft(st.host, s.ID, f.task)
+	}
+	// Room for a long task: eight lines from the start, more as it grows,
+	// as far as the window goes.
+	_, wh := c.Size()
+	most := min(24, max(8, int((wh-300)/20)))
+	bdDialog(c, p, "lg-deploy-dlg", &f.pres, f.open, close, 640, func() {
 		g4DlgHeader(c, p, i18n.T("legion.deployTitle", "Deploy {{name}}", "name", name), folder)
-		ui.Column(c).Gap(10).Padding(6.5, 19.5).Children(func() {
-			in := g3Textarea(c.Key("lg-task"), p, &f.task, i18n.T("legion.taskPlaceholder", "What is the operation? e.g. Ship offline mode for the iOS app"), 8)
+		ui.Column(c).Gap(10).Padding(sgStep6, sgStep16).Children(func() {
+			in := g3Textarea(c.Key("lg-task"), p, &f.task, i18n.T("legion.taskPlaceholder", "What is the operation? e.g. Ship offline mode for the iOS app"), most).Lines(8, most)
 			if f.pres.entering {
 				in.Focus()
 			}

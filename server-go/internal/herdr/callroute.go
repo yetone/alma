@@ -49,6 +49,8 @@ type CallRouter struct {
 	// Opencode lists and switches OpenCode's models (opencode_model.go;
 	// nil: its arguments and messages go as they came).
 	Opencode *OpencodeModels
+	// Dim switches Dim's model (dim_model.go; nil: the same).
+	Dim *DimChats
 
 	Dirs      *WorkspaceDirs
 	Worktrees *WorktreeSettings
@@ -200,16 +202,23 @@ func (r *CallRouter) CallDirect(method string, params any, timeout time.Duration
 		if err != nil {
 			return nil, err
 		}
+		if !changed { // nor Dim (dim_model.go)
+			if args, changed, err = r.dimStart(p); err != nil {
+				return nil, err
+			}
+		}
 		if changed {
 			p.Set("args", strs(args))
 			params = withBackend(p, backend, hasBackend)
 		}
 	}
 	if method == "agent.prompt" {
-		if done, err := r.opencodePrompt(p); err != nil {
-			return nil, err
-		} else if done {
-			return obj("typed", true), nil
+		for _, takes := range []func(*jsonx.Object) (bool, error){r.opencodePrompt, r.dimPrompt} {
+			if done, err := takes(p); err != nil {
+				return nil, err
+			} else if done {
+				return obj("typed", true), nil
+			}
 		}
 	}
 	if method == "agent.start" && r.Dirs.Any() {
@@ -288,6 +297,7 @@ func (r *CallRouter) toBackend(method string, params any, timeout time.Duration)
 		}
 	}
 	p.Delete(CoreParentParam) // Herdr Core's alone
+	p.Delete(CoreLeadParam)
 	if method == "agent.prompt" {
 		if text, ok := p.Val("text").(string); ok {
 			p.Set("text", PlainPrompt(text))
@@ -732,7 +742,12 @@ func (r *CallRouter) withWorktree(method string, params *jsonx.Object, ask any, 
 	if method == "workspace.create" {
 		id = WorkspaceIDOf(res)
 	}
-	if id != "" && !byBranch {
+	// once: this chat's own, nothing about the chats to come (a board's card).
+	once := false
+	if a := objOf(ask); a != nil {
+		once = a.Val("once") == true
+	}
+	if id != "" && !byBranch && !once {
 		on := true
 		folder := keptFolder
 		if method == "workspace.create" {

@@ -2,9 +2,12 @@ package turns
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -74,8 +77,7 @@ func TestG256RedactMatchesNode(t *testing.T) {
 		if !ok || got != want[i] {
 			t.Errorf("%d: ok %v\n got %q\nwant %q", i, ok, got, want[i])
 		}
-		// The cleaner masks what containsSecret finds (redactInPlace): a
-		// bearer header alone is not one, in Node either.
+		// The cleaner masks what containsSecret finds (redactInPlace).
 		c := &resultCleaner{tool: "Read"}
 		if cleaned := c.redactSecrets(s); c.fallback || (containsSecret(s) && cleaned != want[i]) || (!containsSecret(s) && cleaned != s) {
 			t.Errorf("%d: the cleaner gave %q", i, cleaned)
@@ -109,6 +111,112 @@ func TestG256RedactMatchesNode(t *testing.T) {
 	for id, v := range out.Values {
 		if secretRefFor(v) != id {
 			t.Errorf("%s -> a value of another id", id)
+		}
+	}
+}
+
+// TestBearerSecret: a bearer header is a credential whatever its value looks
+// like (secretRedaction.test.ts has the same cases).
+func TestBearerSecret(t *testing.T) {
+	for _, s := range []string{
+		"Authorization: Bearer opaque-nonpattern-value-9988",
+		`{"headers": {"Authorization": "Bearer opaque-nonpattern-value-9988"}}`,
+		"authorization = token opaque-nonpattern-value-9988",
+	} {
+		c := &resultCleaner{tool: "Bash"}
+		if got := c.redactSecrets(s).(string); c.fallback || strings.Contains(got, "opaque-nonpattern") || !strings.Contains(got, "opaq…[redacted 28 chars") {
+			t.Errorf("%q", got)
+		}
+	}
+	for _, doc := range []string{"$API_KEY_2", "${API_KEY_2}", "<your-token-1>", "YOUR_API_KEY_1", "your-key-123", "process.env.KEY_1", "credentials"} {
+		if containsSecret(`curl -H "Authorization: Bearer ` + doc + `"`) {
+			t.Errorf("%s is a credential", doc)
+		}
+	}
+}
+
+// TestArchiveIsClosedAndMasked: what the model is not shown of a credential
+// the archive does not hold either, and no other account may read it.
+func TestArchiveIsClosedAndMasked(t *testing.T) {
+	secretRefs.Lock()
+	secretRefs.m, secretRefs.order = map[string]string{}, nil
+	secretRefs.Unlock()
+	other := secretRefFor("another chat's")
+	dir := filepath.Join(t.TempDir(), "tool-overflow")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var log strings.Builder
+	for i := range 2000 {
+		fmt.Fprintf(&log, "Authorization: Bearer opaque-value-%d\n", i)
+	}
+	c := &resultCleaner{tool: "Bash", dir: dir, spill: true}
+	sp := c.spillOverflow("stdout", log.String(), 0)
+	if sp == nil || c.fallback {
+		t.Fatal("not archived")
+	}
+	b, err := os.ReadFile(sp.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "opaque-value") || strings.Count(string(b), "\n") != 2000 || int64(len(b)) != sp.bytes {
+		t.Fatalf("archived %.200s", b)
+	}
+	if n := strings.Count(string(b), "alma-secret:"); n != archiveRefLimit {
+		t.Errorf("%d references", n)
+	}
+	secretRefs.Lock()
+	_, kept := secretRefs.m[other]
+	secretRefs.Unlock()
+	if !kept {
+		t.Error("another chat's reference is gone")
+	}
+	// `jq -C` puts a colour between the key and its value.
+	sp = c.spillOverflow("stdout", "\x1b[1;34m\"api_key\"\x1b[0m: \x1b[0;32m\"opaque-nonpattern-value-9988\"\x1b[0m\n\x1b[36mAuthorization\x1b[0m: \x1b[32mBearer opaque-value-1\x1b[0m\n", 0)
+	if b, err = os.ReadFile(sp.path); err != nil {
+		t.Fatal(err)
+	}
+	if s := string(b); !strings.HasPrefix(s, `"api_key": "opa…[redacted 28 chars; `) || !strings.Contains(s, "]\"\nAuthorization: Bearer opaq…[redacted 14 chars; ") || strings.Contains(s, "\x1b") {
+		t.Errorf("archived %q", s)
+	}
+	if runtime.GOOS != "windows" {
+		for p, want := range map[string]os.FileMode{dir: 0o700, sp.path: 0o600} {
+			if st, err := os.Stat(p); err != nil || st.Mode().Perm() != want {
+				t.Errorf("%s: %v %v", p, st.Mode(), err)
+			}
+		}
+	}
+	// A character JS counts as two at the end of what a mask keeps: the
+	// archive is still Go's to write.
+	if got := redactForArchive("Authorization: Bearer opa😀que-value-1"); !strings.HasPrefix(got, "Authorization: Bearer opa…[redacted 16 chars") {
+		t.Errorf("%q", got)
+	}
+	// Long enough only as JS counts them; what is left has its characters.
+	if got := redactForArchive("🚀 \ue000\nAuthorization: Bearer 😀1😀2😀\n🚀"); !strings.HasPrefix(got, "🚀 \ue000\nAuthorization: Bearer 😀1…[redacted 8 chars;") || !strings.HasSuffix(got, " value]\n🚀") {
+		t.Errorf("%q", got)
+	}
+	if s := "🚀 no credential 😀"; redactForArchive(s) != s {
+		t.Errorf("%q", redactForArchive(s))
+	}
+}
+
+// TestMaskedOnce: a masked text is masked once, and stays as it is
+// (secretRedaction.test.ts, "a masked text").
+func TestMaskedOnce(t *testing.T) {
+	for value, s := range map[string]string{
+		"ghp_" + strings.Repeat("aB3", 12):        "Authorization: Bearer ghp_" + strings.Repeat("aB3", 12),
+		"ab12-session-" + strings.Repeat("9", 16): "Authorization: Bearer ab12-session-" + strings.Repeat("9", 16),
+		"1ab" + strings.Repeat("x", 20):           "api_key=1ab" + strings.Repeat("x", 20),
+	} {
+		once, ok := redactSecretText(s)
+		if !ok || strings.Count(once, "…[redacted") != 1 || !strings.Contains(once, "{{alma-secret:"+secretRefFor(value)+"}}") {
+			t.Errorf("%v %q", ok, once)
+		}
+		if twice, _ := redactSecretText(once); containsSecret(once) || twice != once {
+			t.Errorf("masked again: %q", twice)
+		}
+		if got := redactForArchive(s); got != once {
+			t.Errorf("archived %q", got)
 		}
 	}
 }
@@ -189,5 +297,38 @@ func TestG256MCPSecretStaysInGo(t *testing.T) {
 	}
 	if !strings.Contains(l.bodies[1], `key ghp_…[redacted 24 chars; write {{alma-secret:`) || strings.Contains(l.bodies[1], "ghp_abcdefghijklmnop1234") {
 		t.Fatalf("second request = %s", l.bodies[1])
+	}
+}
+
+// A pattern whose literal is wrong would let its credentials through.
+func TestCredentialLiteralsMatchPatterns(t *testing.T) {
+	if len(credentialLiterals) != len(credentialPatterns) || len(credentialKeeps) != len(credentialPatterns) {
+		t.Fatalf("%d patterns, %d literals, %d keeps", len(credentialPatterns), len(credentialLiterals), len(credentialKeeps))
+	}
+	body := strings.Repeat("A1B2", 10)
+	for i, lits := range credentialLiterals {
+		for _, lit := range lits {
+			v := lit + body
+			switch lit {
+			case "xox":
+				v = lit + "b-" + body
+			case "AKIA":
+				v = lit + body[:16]
+			case "ey":
+				v = lit + body + "." + body + "." + body
+			}
+			if !credentialPatterns[i].MatchString("x " + v + " y") {
+				t.Errorf("%s: pattern %d does not take its own literal", lit, i)
+			}
+			if !containsSecret("x " + v + " y") {
+				t.Errorf("%s: not seen as a secret", lit)
+			}
+		}
+		if src := strings.TrimPrefix(credentialPatterns[i].String(), `\b`); i != 1 && !strings.HasPrefix(src, lits[0]) {
+			t.Errorf("pattern %d starts %q, its literal is %q", i, src, lits[0])
+		}
+	}
+	if re := credentialPatterns[1].String(); !strings.HasPrefix(re, `\bgh[pousr]_`) {
+		t.Errorf("the gh pattern changed to %q: list its literals again", re)
 	}
 }

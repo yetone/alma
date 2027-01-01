@@ -55,6 +55,12 @@ struct AppSettings: Sendable, Equatable {
     /// Settings → General → Features to show: the ids unchecked there
     /// (general.hiddenFeatures; Settings/Features.swift).
     var hiddenFeatures: [String]
+    /// Where an unread message opens: its chat, or its card in the inbox
+    /// (general.unreadOpens, "chat" | "inbox").
+    var unreadOpensInbox: Bool
+    /// When the computer says once a day what waits in the inbox, "HH:MM" by
+    /// its clock; "" never (general.inboxReminder).
+    var inboxReminder: String
     /// The model for titles, memory and the other background tasks, and the
     /// one agents' replies are translated with, as "providerId:modelId"; nil:
     /// none set (Settings/BackgroundModel.swift).
@@ -86,6 +92,8 @@ struct AppSettings: Sendable, Equatable {
         herdrEnabled = json?["general"]?["herdrEnabled"]?.bool ?? true
         almaEnabled = (json?["general"]?["almaEnabled"]?.bool ?? true) || !herdrEnabled
         hiddenFeatures = json?["general"]?["hiddenFeatures"]?.array?.compactMap(\.string) ?? []
+        unreadOpensInbox = json?["general"]?["unreadOpens"]?.string == "inbox"
+        inboxReminder = json?["general"]?["inboxReminder"]?.string ?? ""
         toolModel = json?[BackgroundModel.tool.group]?["model"]?.string.flatMap { $0.isEmpty ? nil : $0 }
         translationModel = json?[BackgroundModel.translation.group]?["model"]?.string.flatMap { $0.isEmpty ? nil : $0 }
     }
@@ -178,6 +186,12 @@ final class AlmaAPI: Sendable {
     /// runs, and what its updater has found or downloaded.
     func desktopUpdate() async throws -> DesktopUpdate {
         DesktopUpdate(try check(await backend.get("/api/update/status")).json)
+    }
+
+    /// How the computer's sign-in to the relay stands (GET
+    /// /api/mobile-relay/sign-in); 404 from an Alma before 0.4.3192.
+    func relaySignIn() async throws -> RelaySignIn? {
+        RelaySignIn(try check(await backend.get("/api/mobile-relay/sign-in")).json)
     }
 
     /// Has the computer's updater look for a new version now (POST
@@ -744,6 +758,37 @@ final class AlmaAPI: Sendable {
     func forgetImage(url: String) {
         guard let disk, let scope, let path = Self.backendImagePath(for: url), Self.isImmutable(path) else { return }
         disk.remove(DiskCache.key(scope, path, ""))
+        disk.remove(DiskCache.key(scope, path, Self.smallCopy))
+    }
+
+    /// The disk cache's version of a picture's small copy, beside "" for the
+    /// picture itself.
+    static let smallCopy = "small"
+
+    /// Whether the computer makes a small copy of the picture at `path`.
+    static func hasSmallCopy(_ path: String) -> Bool {
+        path.hasPrefix("/api/gallery/cache/") || path.hasPrefix("/api/files-abs-binary?")
+            || path.hasPrefix("/api/herdr/image/") || path.hasPrefix("/api/herdr/sent?") || path.hasPrefix("/api/herdr/file?")
+    }
+
+    /// The picture as a chat needs it to draw it `tall` pixels high. A
+    /// computer's screenshot is a megabyte and more, of which a phone shows
+    /// a third, and over the relay all of it was waited for (#707). Opening,
+    /// saving and sharing ask for the picture itself, `imageData`; once that
+    /// is here the chat uses it too. An older computer sends the picture
+    /// whichever is asked for, and it is kept as what it is.
+    func chatImageData(url: String, tall: Int) async throws -> Data {
+        guard tall > 0, !url.hasPrefix("data:"), let path = Self.backendImagePath(for: url), Self.hasSmallCopy(path) else {
+            return try await imageData(url: url)
+        }
+        let ask = path + (path.contains("?") ? "&" : "?") + "preview=\(tall)"
+        guard let scope, let disk, Self.isImmutable(path) else { return try check(await backend.get(ask)).body }
+        let whole = DiskCache.key(scope, path, ""), small = DiskCache.key(scope, path, Self.smallCopy)
+        if let hit = disk.data(for: whole) ?? disk.data(for: small) { return hit }
+        let answer = try check(await backend.get(ask))
+        let isSmall = answer.headers.contains { $0.key.caseInsensitiveCompare("x-alma-preview") == .orderedSame }
+        disk.store(answer.body, for: isSmall ? small : whole)
+        return answer.body
     }
 
     /// Fetch bytes for an image URL the server handed us. Host-local gallery
@@ -771,13 +816,17 @@ final class AlmaAPI: Sendable {
     /// connected clients read host files with. The phone can't open the
     /// Mac's paths itself; asked for one as a backend path it got a 404.
     static func backendImagePath(for src: String) -> String? {
-        if let file = macFilePath(of: src) {
-            let allowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&+=#?%"))
-            return "/api/files-abs-binary?path=\(file.addingPercentEncoding(withAllowedCharacters: allowed) ?? file)"
-        }
+        if let file = macFilePath(of: src) { return fileRoute(file) }
         if let path = localPath(of: src) { return path }
         if src.hasPrefix("/") && !src.hasPrefix("//") { return src }
         return nil
+    }
+
+    /// The route that serves the file at `path` on the computer, `~/…` too:
+    /// only that computer knows where its home is.
+    static func fileRoute(_ path: String) -> String {
+        let allowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&+=#?%"))
+        return "/api/files-abs-binary?path=\(path.addingPercentEncoding(withAllowedCharacters: allowed) ?? path)"
     }
 
     /// The Mac file an image src names: `file:///Users/a/x.png`,
@@ -807,12 +856,14 @@ final class AlmaAPI: Sendable {
             if path.isEmpty { return nil }
             // file:///C:/x → C:/x
             if path.hasPrefix("/"), hasDrivePrefix(path.dropFirst()) { path.removeFirst() }
+            // file:///~/x → ~/x (ReplyPaths.address)
+            if path.hasPrefix("/~/") { path.removeFirst() }
             if !host.isEmpty, host != "localhost" { return "//\(host)\(path)" }
             return path
         }
         if src.hasPrefix("//") { return nil } // protocol-relative remote URL
         if src.hasPrefix("/api/") || src.hasPrefix("/ws/") { return nil }
-        if src.hasPrefix("/") { return decoded(src) }
+        if src.hasPrefix("/") || src.hasPrefix("~/") { return decoded(src) }
         // `C:\a\x.png` reaches here as `C:%5Ca%5Cx.png`.
         let d = decoded(src)
         if hasDrivePrefix(d) { return d }
@@ -826,6 +877,33 @@ final class AlmaAPI: Sendable {
         var path = u.path
         if let q = u.query { path += "?\(q)" }
         return path
+    }
+
+    // MARK: Smart Categories
+
+    func smartCategories() async throws -> SmartCategoriesState {
+        SmartCategoriesState(try check(await backend.get("/api/smart-categories")).json)
+    }
+
+    func classifySmartCategories(mode: String = "incremental", language: String = "") async throws -> SmartCategoriesState {
+        var obj: [String: JSONValue] = ["mode": .string(mode)]
+        if !language.isEmpty { obj["language"] = .string(language) }
+        return SmartCategoriesState(try check(await backend.post("/api/smart-categories/classify", json: .object(obj))).json)
+    }
+
+    func assignSmartCategory(threadId: String, categoryId: String) async throws -> SmartCategoriesState {
+        let body: JSONValue = .object(["assign": .object(["id": .string(threadId), "categoryId": .string(categoryId)])])
+        return SmartCategoriesState(try check(await backend.put("/api/smart-categories", json: body)).json)
+    }
+
+    func renameSmartCategory(id: String, name: String) async throws -> SmartCategoriesState {
+        let body: JSONValue = .object(["rename": .object(["id": .string(id), "name": .string(name)])])
+        return SmartCategoriesState(try check(await backend.put("/api/smart-categories", json: body)).json)
+    }
+
+    func removeSmartCategory(id: String) async throws -> SmartCategoriesState {
+        let body: JSONValue = .object(["remove": .object(["id": .string(id)])])
+        return SmartCategoriesState(try check(await backend.put("/api/smart-categories", json: body)).json)
     }
 }
 

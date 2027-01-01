@@ -10,6 +10,7 @@ package app
 import (
 	"context"
 	"errors"
+	"net/url"
 	"path"
 	"strings"
 	"time"
@@ -23,8 +24,28 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// hdMachMax is the most of a file the preview reads.
-const hdMachMax = 8 << 20
+const (
+	// hdMachImageMax matches artifacts_files.go's 64 MiB image preview ceiling.
+	hdMachImageMax = 64 << 20
+	// hdMachTextMax caps in-memory text/markdown previews from an hc machine.
+	hdMachTextMax = 16 << 20
+)
+
+func hdMachHasBinaryPreview(kind string) bool {
+	switch kind {
+	case artKindVideo, artKindAudio, artKindPDF, artKindDocx, artKindExcel, artKindZip:
+		return true
+	}
+	return false
+}
+
+func hdMachFileURL(c *api.Client, machine, p string) string {
+	if c == nil || c.Base == "" || machine == "" || p == "" {
+		return ""
+	}
+	q := url.Values{"machine": {machine}, "path": {p}}
+	return c.Base + "/api/herdr/machine/read?" + q.Encode()
+}
 
 type hdMachDir struct {
 	entries []api.HerdrMachineEntry
@@ -36,9 +57,11 @@ type hdMachView struct {
 	path    string
 	seq     int
 	loading bool
-	kind    int // outView*: markdown, text, image
+	kind    int    // outView*: markdown, text, image
+	artKind string // artKind*: video, audio, pdf, docx, excel, zip (streamed via apBinaryPreview)
 	text    string
 	img     ui.ImageSource
+	imgPlay *ui.VideoPlayer
 	msg     string // shown in place of the file: too large, not text, an error
 }
 
@@ -109,19 +132,39 @@ func (a *App) hdMachOpen(m *hdMachSt, p string) {
 	}
 	v := &m.view
 	v.seq++
-	*v = hdMachView{path: p, seq: v.seq, loading: true}
-	m.doc = ui.ScrollState{}
 	seq, machine := v.seq, m.machine
+	m.doc = ui.ScrollState{}
+	artKind := artPreviewKind(p)
+	if hdMachHasBinaryPreview(artKind) {
+		// Video, audio, PDF, DOCX stream via apServer (/api/herdr/machine/read
+		// with Range/206) without buffering the whole file in memory; Excel and
+		// ZIP load via apBinaryPreview up to 256 MiB.
+		*v = hdMachView{path: p, seq: seq, artKind: artKind}
+		return
+	}
+	if artKind == artKindUnsupported || artKind == artKindPptx {
+		*v = hdMachView{path: p, seq: seq, msg: i18n.T("artifactsUi.previewUnavailable", "Preview not available")}
+		return
+	}
+	*v = hdMachView{path: p, seq: seq, loading: true}
+	limit := int64(hdMachTextMax)
+	limitLabel := "16 MB+"
+	if artKind == artKindImage {
+		limit = hdMachImageMax
+		limitLabel = "64 MB+"
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(artCtx(a), 90*time.Second)
 		defer cancel()
-		b, err := c.HerdrMachineRead(ctx, machine, p, hdMachMax+1)
+		b, err := c.HerdrMachineRead(ctx, machine, p, limit+1)
 		var img ui.ImageSource
+		var play *ui.VideoPlayer
 		kind := outViewKind(p)
 		if err == nil && kind == outViewImage {
 			img, err = ui.DecodeImage(b)
 			if err == nil {
 				releaseBitmapPixels(img)
+				play = gifPlayer(b)
 			}
 		}
 		a.update(func() {
@@ -131,12 +174,14 @@ func (a *App) hdMachOpen(m *hdMachSt, p string) {
 			v.loading = false
 			var he *api.Error
 			switch {
-			case errors.As(err, &he) && he.Status == 413, err == nil && len(b) > hdMachMax:
-				v.msg = i18n.T("artifactsUi.fileTooLargePreview", "File too large to preview ({{size}})", "size", "8 MB+")
+			case errors.As(err, &he) && he.Status == 413:
+				v.msg = i18n.T("artifactsUi.fileTooLargePreview", "File too large to preview ({{size}})", "size", "512 MB+")
+			case err == nil && int64(len(b)) > limit:
+				v.msg = i18n.T("artifactsUi.fileTooLargePreview", "File too large to preview ({{size}})", "size", limitLabel)
 			case err != nil:
 				v.msg = hdMachErr(err)
 			case kind == outViewImage:
-				v.kind, v.img = kind, img
+				v.kind, v.img, v.imgPlay = kind, img, play
 			case !utf8.Valid(b):
 				v.msg = i18n.T("artifactsUi.previewUnavailable", "Preview not available")
 			case kind == outViewMarkdown:
@@ -168,13 +213,29 @@ type hdMachRow struct {
 }
 
 // hdMachFiles is the dock's body for a pane on another machine: its
-// folder's tree beside the file picked, on the Files tab; the other tabs
-// need this computer's workspace and say so.
+// folder's tree beside the file picked, on the Files tab, the chat's own
+// writes on the Changes tab and the folder's git on the Commit tab; the other
+// tabs need this computer's workspace and say so.
 func (a *App) hdMachFiles(c *ui.Context, p *theme.Palette, s *artState) {
 	m := s.hdMach
-	if s.tab != artTabFiles {
-		a.artHdUnavailable(c, p, i18n.T("artifactsUi.hdMachineFilesOnly", "For a chat on {{machine}}, only its files can be shown here.", "machine", m.machine))
+	switch {
+	case s.tab == artTabDiff:
+		a.artChangesTab(c, p, s)
 		return
+	case s.tab == artTabCommit && s.gitp.noRoute && s.gitp.ws == s.gitWS():
+		a.artHdUnavailable(c, p, i18n.T("artifactsUi.hdMachineGitOld", "Update Alma on the computer that connects to {{machine}} to see its commits here.", "machine", m.machine))
+		return
+	case s.tab == artTabCommit:
+		a.artCommitTabSafe(c, p, s)
+		return
+	case s.tab != artTabFiles:
+		a.artHdUnavailable(c, p, i18n.T("artifactsUi.hdMachineFilesOnly", "For a chat on {{machine}}, only its files and changes can be shown here.", "machine", m.machine))
+		return
+	}
+	if s.files.pending != "" {
+		raw := s.files.pending
+		s.files.pending = ""
+		a.hdMachOpen(m, raw)
 	}
 	ui.Row(c.Key("hdm-files")).Grow(1).FillWidth().MinHeight(0).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
 		w := s.explorerW
@@ -205,7 +266,6 @@ func (a *App) hdMachExplorer(c *ui.Context, p *theme.Palette, m *hdMachSt) {
 			}
 		}
 	})
-	var rows []hdMachRow
 	var walk func(dir string, lvl int)
 	walk = func(dir string, lvl int) {
 		d := m.dirs[dir]
@@ -214,13 +274,15 @@ func (a *App) hdMachExplorer(c *ui.Context, p *theme.Palette, m *hdMachSt) {
 		}
 		for _, e := range d.entries {
 			full := path.Join(dir, e.Name)
-			rows = append(rows, hdMachRow{full, e.Name, e.Dir, lvl})
-			if e.Dir && m.open[full] {
-				walk(full, lvl+1)
+			a.hdMachTreeRow(c, p, m, hdMachRow{full, e.Name, e.Dir, lvl})
+			if e.Dir {
+				in := m.dirs[full] // opens once its files are here
+				foldBody(c, "in:"+full, m.open[full] && in != nil && len(in.entries) > 0, foldOpts{}, func(body ui.Element, _ bool) {
+					body.Children(func() { walk(full, lvl+1) })
+				})
 			}
 		}
 	}
-	walk(m.root, 0)
 	top := m.dirs[m.root]
 	ui.Scroll(c.Key("hdm-tree")).Grow(1).FillWidth().MinHeight(0).TrackScroll(&m.tree).Children(func() {
 		ui.Column(c).FillWidth().Padding(3.25, 0).Children(func() {
@@ -230,9 +292,7 @@ func (a *App) hdMachExplorer(c *ui.Context, p *theme.Palette, m *hdMachSt) {
 			case top.err != "":
 				ui.Text(c, top.err).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Padding(26, 13).TextAlign(ui.Center).FillWidth()
 			}
-			for _, r := range rows {
-				a.hdMachTreeRow(c, p, m, r)
-			}
+			walk(m.root, 0)
 		})
 	})
 }
@@ -270,11 +330,7 @@ func (a *App) hdMachTreeRow(c *ui.Context, p *theme.Palette, m *hdMachSt, r hdMa
 	row.Children(func() {
 		if r.dir {
 			ui.Box(c).Size(13, 13).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				ic := artFIChevronRight
-				if open {
-					ic = artFIChevronDown
-				}
-				ui.Icon(c, ic).Size(9.75, 9.75).TextColor(p.MutedForeground)
+				foldTurn(c, ui.Icon(c, artFIChevronRight).Size(9.75, 9.75).TextColor(p.MutedForeground), open, 0, 90)
 			})
 			ic := artFIFolder
 			if open {
@@ -310,12 +366,20 @@ func (a *App) hdMachPreview(c *ui.Context, p *theme.Palette, m *hdMachSt) {
 			MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
 	})
 	switch {
+	case v.artKind != "":
+		cl := a.hdMachClient(m)
+		ws := "hdm:" + m.owner + ":" + m.machine
+		a.apBinaryPreview(c, p, cl, ws, ws+"\x00"+v.path, v.path, v.artKind, v.seq, hdMachFileURL(cl, m.machine, v.path))
 	case v.loading:
 		ui.Box(c.Key("wait")).Grow(1).FillWidth().Justify(ui.Center).AlignItems(ui.Center).Children(func() { outViewSpin(c, p) })
 	case v.msg != "":
 		outEmpty(c, p, v.msg)
 	case v.kind == outViewImage:
 		ui.Box(c.Key("pic")).Grow(1).FillWidth().MinHeight(0).Padding(9.75).Clip().Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+			if v.imgPlay != nil {
+				ui.Video(c.Key(v.path), v.imgPlay).FillWidth().FillHeight().Fit(ui.Contain)
+				return
+			}
 			ui.Image(c.Key(v.path), v.img).FillWidth().FillHeight().Fit(ui.Contain)
 		})
 	default:

@@ -268,6 +268,31 @@ final class AgentDockTests: XCTestCase {
         XCTAssertNil(model.failure)
     }
 
+    func testAPaneOnAnotherMachineHasItsGitThere() async {
+        // X: flower55277: the folder was looked up on the computer itself.
+        let id = "machine~bGFiAC9ob21lL21lL-mhueebrg"
+        let mac = Scripted()
+        mac.routes["GET /api/workspaces/\(id)/git/status"] = (200, [
+            "isGitRepo": true, "branch": "main", "staged": [], "unstaged": [["path": "a", "status": "deleted"]], "conflicted": [],
+        ])
+        let model = AgentDockModel(paneID: "hc:lab/t1", cwd: "/home/me/项目", machine: "lab", backend: mac)
+        await model.resolve()
+        XCTAssertEqual(model.workspaceId, id)
+        XCTAssertFalse(model.workspaceMissing)
+        await model.refreshGit()
+        XCTAssertEqual(model.status?.unstaged.map(\.path), ["a"])
+        XCTAssertFalse(mac.calls.contains { $0.contains("resolve-path") })
+
+        // An Alma that doesn't know such a folder yet: what to do about it.
+        let old = Scripted()
+        old.routes["GET /api/workspaces/\(id)/git/status"] = (404, ["error": "Workspace not found"])
+        let there = AgentDockModel(paneID: "hc:lab/t1", cwd: "/home/me/项目", machine: "lab", backend: old)
+        await there.resolve()
+        await there.refreshGit()
+        XCTAssertTrue(there.statusError?.contains("lab") == true, there.statusError ?? "nil")
+        XCTAssertNotEqual(there.statusError, "Workspace not found")
+    }
+
     func testAFailedActionSaysSoAndNoFolderIsMissing() async {
         let mac = Scripted()
         mac.routes["POST /api/workspaces/resolve-path"] = (200, ["id": "ws1", "path": "/r"])

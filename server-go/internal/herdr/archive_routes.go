@@ -29,6 +29,8 @@ func (s *Service) registerRuntime(r *router.Registry) {
 	r.Handle(http.MethodPost, "/api/herdr/archive/reopen", Group, true, s.archiveReopen)
 	r.Handle(http.MethodDelete, "/api/herdr/archive/:id", Group, true, s.archiveForget)
 	r.Handle(http.MethodGet, "/api/herdr/sleeping", Group, false, s.sleepingList)
+	r.Handle(http.MethodGet, "/api/herdr/far-state", Group, false, s.farState)
+	r.Handle(http.MethodGet, farProgressPath, Group, false, s.farProgressRoute)
 	r.Handle(http.MethodPost, "/api/herdr/sleep", Group, true, s.paneAction(func(pane string) error { return s.Runtime.Calls.SleepPane(pane) }))
 	r.Handle(http.MethodPost, "/api/herdr/wake", Group, true, s.paneAction(func(pane string) error { return s.Runtime.Calls.WakePane(pane) }))
 	r.Handle(http.MethodGet, "/api/herdr/accounts", Group, false, s.accountsList)
@@ -56,6 +58,14 @@ func (s *Service) archiveList(w http.ResponseWriter, r *http.Request, _ []byte, 
 	}
 	for _, c := range rt.PastChats() {
 		chats = append(chats, c)
+	}
+	chats = append(chats, rt.farArchives(r)...)
+	if r.Header.Get(farAsker) == "" {
+		ctx, done := context.WithTimeout(r.Context(), farArchiveWait)
+		for _, c := range rt.farPastChats(ctx, true) {
+			chats = append(chats, c)
+		}
+		done()
 	}
 	httpx.JSON(w, r, http.StatusOK, obj("settings", archiveSettingsOut(rt.Archive.Settings()), "chats", chats))
 	return nil
@@ -157,9 +167,12 @@ func (s *Service) archiveChat(w http.ResponseWriter, r *http.Request, body []byt
 	if err != nil {
 		return runtimeFailed(w, r, err)
 	}
-	if s.LaterChanged != nil && !hasOtherInTab {
-		if tid := jsonx.ToString(tab); tid != "" {
+	if tid := jsonx.ToString(tab); tid != "" && !hasOtherInTab {
+		if s.LaterChanged != nil {
 			s.unlater(tid)
+		}
+		if s.DoneChanged != nil {
+			s.undone(tid)
 		}
 	}
 	if s.Crew != nil {
@@ -189,7 +202,7 @@ func (s *Service) deleteChat(w http.ResponseWriter, r *http.Request, body []byte
 		return nil
 	}
 	var unpin func(string)
-	if s.PinsChanged != nil || s.GroupsChanged != nil || s.LaterChanged != nil {
+	if s.PinsChanged != nil || s.GroupsChanged != nil || s.LaterChanged != nil || s.DoneChanged != nil {
 		unpin = func(tab string) {
 			if s.PinsChanged != nil {
 				s.unpin(tab)
@@ -199,6 +212,9 @@ func (s *Service) deleteChat(w http.ResponseWriter, r *http.Request, body []byte
 			}
 			if s.LaterChanged != nil {
 				s.unlater(tab)
+			}
+			if s.DoneChanged != nil {
+				s.undone(tab)
 			}
 		}
 	}
@@ -224,42 +240,52 @@ func (rt *Runtime) findArchived(id string) *jsonx.Object {
 				return c
 			}
 		}
+		return rt.farPastOf(id)
 	}
 	return nil
 }
 
 // archiveTranscript resolves an archived chat's transcript file on disk
 // without starting a terminal or changing archived state.
-func (s *Service) archiveTranscript(w http.ResponseWriter, r *http.Request) (q map[string]string, t *herdrtranscript.Transcript, sessionID string, ok bool) {
+func (s *Service) archiveTranscript(w http.ResponseWriter, r *http.Request) (q map[string]string, t *herdrtranscript.Transcript, sessionID, home string, ok bool) {
 	q, ok = paneQuery(r)
 	if !ok {
-		return nil, nil, "", false
+		return nil, nil, "", "", false
 	}
 	rt := s.Runtime
 	chat := rt.findArchived(q["id"])
 	if chat == nil {
 		rpcError(w, r, http.StatusNotFound, "not_found", "no such archived chat")
-		return nil, nil, "", true
+		return nil, nil, "", "", true
 	}
-	agent := jsonx.ToString(chat.Val("agent"))
-	session, _ := chat.Val("session").(string)
-	where, _ := firstTruthy(chat.Val("cwd"), chat.Val("folder"), "").(string)
-	found := rt.Transcripts.ForSession(agent, session, where)
+	found, home := rt.archivedTranscript(chat)
 	if found.Code != "" {
 		httpx.JSON(w, r, http.StatusOK, obj("error", obj("code", found.Code, "message", "no chat transcript for this archived chat")))
-		return nil, nil, "", true
+		return nil, nil, "", "", true
 	}
 	if !chatFormat(found.Format) {
 		httpx.JSON(w, r, http.StatusOK, obj("error", obj("code", "unsupported_agent", "message", "no chat transcript for this archived chat")))
-		return nil, nil, "", true
+		return nil, nil, "", "", true
 	}
 	found, err := rt.Transcripts.Unpacked(found)
 	if err != nil {
 		archiveReadFailed(w, r, err)
-		return nil, nil, "", true
+		return nil, nil, "", "", true
 	}
 	s.chatInit()
-	return q, &herdrtranscript.Transcript{Path: found.Path, Format: found.Format, Images: s.chat.images}, found.SessionID, true
+	return q, &herdrtranscript.Transcript{Path: found.Path, Format: found.Format, Images: s.chat.images}, found.SessionID, home, true
+}
+
+// archivedTranscript is where an archived chat can be read, and the home
+// folder of the computer it ran on when that is another one.
+func (r *Runtime) archivedTranscript(chat *jsonx.Object) (PaneTranscript, string) {
+	agent := jsonx.ToString(chat.Val("agent"))
+	session, _ := chat.Val("session").(string)
+	if machine, _ := chat.Val("machine").(string); machine != "" {
+		return r.Transcripts.ForMachineSession(machine, agent, session)
+	}
+	where, _ := firstTruthy(chat.Val("cwd"), chat.Val("folder"), "").(string)
+	return r.Transcripts.ForSession(agent, session, where), ""
 }
 
 func archiveReadFailed(w http.ResponseWriter, r *http.Request, err error) error {
@@ -274,14 +300,16 @@ func archiveReadFailed(w http.ResponseWriter, r *http.Request, err error) error 
 // archiveChatPage is GET /api/herdr/archive/chat?id=&before=&limit=: reads
 // an archived chat's transcript from disk, read-only.
 func (s *Service) archiveChatPage(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	q, t, sessionID, ok := s.archiveTranscript(w, r)
+	q, t, sessionID, h, ok := s.archiveTranscript(w, r)
 	if !ok {
 		return httpx.ErrDefer
 	}
 	if t == nil {
 		return nil
 	}
-	h := s.Runtime.o.Home
+	if h == "" {
+		h = s.Runtime.o.Home
+	}
 	if h == "" {
 		h = home()
 	}
@@ -321,7 +349,7 @@ func (s *Service) archiveChatPage(w http.ResponseWriter, r *http.Request, _ []by
 
 // archiveSubagentPage is GET /api/herdr/archive/subagent?id=&tool=&before=&limit=.
 func (s *Service) archiveSubagentPage(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	q, t, _, ok := s.archiveTranscript(w, r)
+	q, t, _, _, ok := s.archiveTranscript(w, r)
 	if !ok {
 		return httpx.ErrDefer
 	}
@@ -385,14 +413,17 @@ func (s *Service) archiveReopen(w http.ResponseWriter, r *http.Request, body []b
 		return httpx.ErrDefer
 	}
 	wid, _ := chat.Val("workspace_id").(string)
-	ws, ok := homeWorkspace(snap, wid, where)
-	if !ok {
-		return httpx.ErrDefer
-	}
+	machine, _ := chat.Val("machine").(string)
 	workspace := ""
-	if ws != nil {
+	if machine != "" {
+		folder, _ := chat.Val("folder").(string)
+		workspace = machineWorkspace(snapV, wid, machine, firstOf(folder, where))
+	} else if ws, ok := homeWorkspace(snap, wid, where); !ok {
+		return httpx.ErrDefer
+	} else if ws != nil {
 		workspace = ws.id
-	} else if l, isStr := chat.Val("workspace").(string); isStr {
+	}
+	if l, isStr := chat.Val("workspace").(string); isStr && workspace == "" {
 		workspace = l
 	}
 	var flags []string
@@ -410,6 +441,7 @@ func (s *Service) archiveReopen(w http.ResponseWriter, r *http.Request, body []b
 		title:        title,
 		args:         resumeArgs(agent, flags, session),
 		newWorkspace: true,
+		machine:      machine,
 	})
 	if err != nil {
 		return runtimeFailed(w, r, err)

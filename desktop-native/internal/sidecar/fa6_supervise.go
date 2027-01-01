@@ -3,6 +3,7 @@ package sidecar
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"time"
@@ -46,7 +47,7 @@ func (s *Server) fa6Spawn(l *Launch, opts Options) (<-chan struct{}, error) {
 	done := make(chan struct{})
 	if err := fa6StartTied(cmd, done); err != nil {
 		close(done)
-		return nil, errors.New("start alma-server (" + l.Source + "): " + err.Error())
+		return nil, fmt.Errorf("start alma-server (%s): %w", l.Source, err)
 	}
 	s.cmd = cmd
 	s.fa6 = fa6Proc{done: done}

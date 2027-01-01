@@ -83,8 +83,7 @@ func TestSidebarBotsAndRoomsFoldApart(t *testing.T) {
 			t.Fatalf("mode %q: Alma is listed among the bots under her own card", mode)
 		}
 		tt.ClickAt(hdr.X+hdr.W/2, hdr.Y+hdr.H/2)
-		tt.Frame()
-		tt.Frame()
+		tt.Advance(time.Second) // the fold is over
 		if tt.HasText("Writer bot") {
 			t.Fatalf("mode %q: Bots did not fold", mode)
 		}

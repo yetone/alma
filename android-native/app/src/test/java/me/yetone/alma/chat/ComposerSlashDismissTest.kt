@@ -55,4 +55,45 @@ class ComposerSlashDismissTest {
         assertNull(picked.first)
         assertEquals(ComposerTrigger.At("main.g", 4), read("ask @main.g", picked.second).first)
     }
+
+    /** Chinese, Japanese and Korean put no space before a "/" typed in the
+     *  middle of a sentence (X: @zyh6036). */
+    @Test fun aSlashRightAfterACjkWordOpens() {
+        assertEquals(ComposerTrigger.Slash("", 5), ComposerTrigger.detect("帮我把这个/"))
+        assertEquals(ComposerTrigger.Slash("pdf", 5), ComposerTrigger.detect("整理一下，/pdf"))
+        assertEquals(ComposerTrigger.Slash("", 3), ComposerTrigger.detect("テスト/"))
+        for (t in listOf("和/或", "打开/Users/me", "src/", "https://a.b/c", "https://例え.jp/a")) assertNull(t, ComposerTrigger.detect(t))
+        assertEquals(ComposerTrigger.At("项目/re", 0), ComposerTrigger.detect("@项目/re"))
+        assertEquals("帮我把这个" to "", ComposerTrigger.Slash("pd", 5).around("帮我把这个/pd"))
+    }
+
+    /** Its list matches names: "前端/end" is no skill "about the end". */
+    @Test fun gluedSlashMatchesNamesOnly() {
+        assertEquals(true, ComposerTrigger.glued("个/", 1))
+        assertEquals(false, ComposerTrigger.glued("个 /", 2))
+        assertEquals(false, ComposerTrigger.glued("/", 0))
+        assertEquals(true, slashNames("to", "pdf-tools"))
+        assertEquals(false, slashNames("ools", "pdf-tools"))
+    }
+
+    /** A skill named with "/" is the message's: it goes out with it. */
+    @Test fun aNamedSkillGoesWithTheMessage() {
+        val pdf = SkillInfo("s1", "pdf", "", true)
+        ComposerSkills.learn(listOf(pdf, SkillInfo("s2", "docx", "", true)))
+        val (head, tail) = ComposerSkills.toggle(pdf, "帮我把这个", "合并")
+        assertEquals("帮我把这个 <pdf> ", head)
+        assertEquals(listOf(NamedSkill("s1", "pdf")), ComposerSkills.named(ComposerTrigger.join(head, tail)))
+        assertEquals(emptyList<NamedSkill>(), ComposerSkills.named("a<pdf>b <none> 1 < 2"))
+        val m = ChatMessage.optimistic("o", "t", "<pdf> x", emptyList(), skills = ComposerSkills.named("<pdf> x"))
+        assertEquals(setOf("pdf"), m.metadata.slashSelectedSkills)
+    }
+
+    /** The way back for a chat an older version limited to one skill. */
+    @Test fun aLimitedChatSaysSo() {
+        val all = listOf(SkillInfo("s1", "pdf", "", true), SkillInfo("s2", "docx", "", true))
+        assertEquals(listOf("pdf"), onlySkills(all, listOf("s1")))
+        assertEquals(emptyList<String>(), onlySkills(all, listOf("s1", "s2")))
+        assertEquals(emptyList<String>(), onlySkills(all, emptyList()))
+        assertEquals(emptyList<String>(), onlySkills(null, listOf("s1")))
+    }
 }

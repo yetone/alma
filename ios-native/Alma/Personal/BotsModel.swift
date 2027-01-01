@@ -27,6 +27,10 @@ final class BotsModel {
     /// before it cannot put back an older set.
     private(set) var thinkingByRoom: [String: [String]] = [:]
     private var thinkingAt: [String: Date] = [:]
+    /// The bot of each open chat with one, the main chats too: BotTopics.swift.
+    private(set) var chatBot: [String: String] = [:]
+    /// Topics made here that the list of chats doesn't have yet.
+    @ObservationIgnored private var freshTopics: [String: String] = [:]
     private(set) var supported = true
     private(set) var loaded = false
     private(set) var lastError: String?
@@ -73,8 +77,40 @@ final class BotsModel {
         rooms.first { $0.threadId == threadId }
     }
 
+    /// The list of chats changed: which bot each open one is with.
+    func noteChats(_ threads: [ChatThread]) {
+        var next: [String: String] = [:]
+        for t in threads {
+            guard let bot = t.botDmId else { continue }
+            freshTopics[t.id] = nil
+            if !t.isArchived { next[t.id] = bot }
+        }
+        next.merge(freshTopics) { listed, _ in listed }
+        if next != chatBot { chatBot = next }
+    }
+
+    /// One chat changed, or came.
+    func noteChat(_ t: ChatThread) {
+        let bot = t.isArchived ? nil : t.botDmId
+        if t.botDmId != nil { freshTopics[t.id] = nil }
+        if freshTopics[t.id] == nil, chatBot[t.id] != bot { chatBot[t.id] = bot }
+    }
+
+    /// A topic just made here, the bot's from the first moment.
+    func adoptTopic(_ threadId: String, of botId: String) {
+        freshTopics[threadId] = botId
+        if chatBot[threadId] != botId { chatBot[threadId] = botId }
+    }
+
     func bot(for id: String) -> BotProfile? {
         bots.first { $0.id == id || $0.slug == id }
+    }
+
+    /// The picture chosen for Alma herself, nil while she has her own face.
+    var defaultPicture: String? {
+        guard let bot = bots.first(where: { $0.isDefault && $0.enabled }) else { return nil }
+        let id = BotAvatarSpec.resolve(avatar: bot.avatar, seed: bot.slug).picture
+        return id.isEmpty ? nil : id
     }
 
     func memberships(for botId: String) -> [BotGroupMembership] {
@@ -92,10 +128,11 @@ final class BotsModel {
         return dmBot(for: threadId) == nil ? nil : .dm
     }
 
-    /// The bot whose own 1:1 chat this thread is. The default bot's is Alma's
-    /// own conversation, not a bot DM.
+    /// The bot this chat is with: its main chat, or one of its topics
+    /// (BotTopics.swift). The default bot's is Alma's own conversation, not
+    /// a bot DM.
     func dmBot(for threadId: String) -> BotProfile? {
-        bots.first { !$0.isDefault && $0.dmThreadId == threadId }
+        bots.first { !$0.isDefault && $0.dmThreadId == threadId } ?? topicBot(for: threadId)
     }
 
     /// Who in a room is thinking now, longest first: what the newest
@@ -337,6 +374,8 @@ final class BotsModel {
         cache = nil
         saved = nil
         supported = true
+        chatBot = [:]
+        freshTopics = [:]
         bots = []
         arranged = nil
         ordering = nil

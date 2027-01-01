@@ -267,6 +267,13 @@ func (h *HerdrHub) SetWorkspaceExtras(f func(workspaceID string, panes []any) *j
 	h.mu.Unlock()
 }
 
+// SetTabExtras gives the hub what lays Alma's own fields on the tabs.
+func (h *HerdrHub) SetTabExtras(f func(tabs, panes []any) []any) {
+	h.mu.Lock()
+	h.state.TabExtras = f
+	h.mu.Unlock()
+}
+
 // SetSetup is setSetup: where setting up Herdr Core stands (nil:
 // undefined).
 func (h *HerdrHub) SetSetup(f func() *jsonx.Object) {

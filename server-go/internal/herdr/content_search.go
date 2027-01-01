@@ -361,6 +361,7 @@ func (s *Service) searchChats(w http.ResponseWriter, r *http.Request, _ []byte, 
 	for _, h := range hits {
 		out = append(out, obj("pane", h.Pane, "snippet", h.Snippet))
 	}
+	out = append(out, s.Runtime.farHits(r, query)...)
 	httpx.JSON(w, r, http.StatusOK, obj("hits", out))
 	return nil
 }

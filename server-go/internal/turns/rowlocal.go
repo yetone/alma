@@ -62,6 +62,9 @@ type TurnRowStore interface {
 	// MarkReasoningDuration is the stream op's updateMessageMetadata(row,
 	// {reasoningDuration}) once reasoning ended; false: nothing written.
 	MarkReasoningDuration(ctx context.Context, rowID string, seconds float64) bool
+	// MarkLoadedTools is updateMessageMetadata(row, {loadedTools}) while the
+	// reply is still being written; false: nothing written.
+	MarkLoadedTools(ctx context.Context, rowID string, tools []string) bool
 }
 
 // localRows is the turn's row store, nil when Node writes its rows.

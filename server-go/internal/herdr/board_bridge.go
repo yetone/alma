@@ -10,6 +10,7 @@ package herdr
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -35,7 +36,7 @@ func (s *Service) BoardOp(ctx context.Context, b *jsonx.Object) *jsonx.Object {
 		if t, ok := b.Val("followTask").(string); ok {
 			followTask = &t
 		}
-		h := &hubSession{s: s, ctx: context.WithoutCancel(ctx)}
+		h := &hubSession{s: s, ctx: context.WithoutCancel(ctx), ownWords: true}
 		out, _, err := s.startTask(h, body, followTask)
 		if err != nil {
 			return boardFailed(err)
@@ -65,12 +66,39 @@ func (s *Service) BoardOp(ctx context.Context, b *jsonx.Object) *jsonx.Object {
 			return boardValue(m)
 		}
 		return boardValue(nil)
+	case "exchange":
+		if you, says, ok := r.ExchangeOf(pane); ok {
+			return boardValue(obj("you", you, "says", says))
+		}
+		return boardValue(nil)
 	case "sessionFile":
 		r.Transcripts.Prepare(pane)
 		if f := r.Transcripts.For(pane); f.Code == "" {
 			return boardValue(f.Path)
 		}
 		return boardValue(nil)
+	case "interrupt":
+		h := &hubSession{s: s, ctx: context.WithoutCancel(ctx)}
+		_, _, err := h.call("pane.send_keys", paneParams(pane, "keys", keysOf("escape")), 5_000)
+		if err != nil {
+			return boardFailed(err)
+		}
+		return boardValue(true)
+	case "progress":
+		return boardValue(r.LatestToolProgress(pane))
+	case "accounts":
+		if r.Accounts == nil {
+			return boardValue([]any{})
+		}
+		agentFilter, _ := b.Val("agent").(string)
+		out := []any{}
+		for _, a := range r.Accounts.List() {
+			if agentFilter != "" && a.Agent != agentFilter {
+				continue
+			}
+			out = append(out, obj("id", a.ID, "name", a.Name, "agent", a.Agent, "dir", a.Dir))
+		}
+		return boardValue(out)
 	}
 	return boardFailed(rpcErr("bad_request", "unknown op"))
 }
@@ -122,17 +150,9 @@ func (r *Runtime) LastReplyOf(paneID string) (string, bool) {
 // MessagesOf is messagesOf: the chat's latest user and assistant lines,
 // oldest first ({role, text}), nil for none to read.
 func (r *Runtime) MessagesOf(paneID string, limit int) []any {
-	items, ok := r.paneItems(paneID, min(limit*4, 400))
+	out, ok := r.linesBack(paneID, min(limit*4, 400), func(lines []any) bool { return len(lines) > 0 || limit <= 0 })
 	if !ok {
 		return nil
-	}
-	out := []any{}
-	for _, it := range items {
-		kind := itemKind(it)
-		text, _ := ccGet(it, "text").(string)
-		if (kind == "user" || kind == "assistant") && jsonx.TrimJS(text) != "" {
-			out = append(out, obj("role", kind, "text", text))
-		}
 	}
 	// .slice(-limit)
 	switch {
@@ -142,6 +162,106 @@ func (r *Runtime) MessagesOf(paneID string, limit int) []any {
 		out = out[min(-limit, len(out)):]
 	}
 	return out
+}
+
+// ExchangeOf is the last thing the user said in a chat and the last said
+// after it, "" for nothing since; ok is false for a chat with no transcript.
+func (r *Runtime) ExchangeOf(paneID string) (you, says string, ok bool) {
+	lines, ok := r.linesBack(paneID, 48, func(lines []any) bool {
+		return slices.ContainsFunc(lines, func(l any) bool { return ccGet(l, "role") == "user" })
+	})
+	for _, l := range slices.Backward(lines) {
+		text := jsonx.TrimJS(ccGet(l, "text").(string))
+		if ccGet(l, "role") == "user" {
+			return text, says, ok
+		}
+		if says == "" {
+			says = text
+		}
+	}
+	return "", says, ok
+}
+
+// linesBackMax is how many items linesBack looks through for a line.
+const linesBackMax = 6000
+
+// linesBack is what was said at the end of a chat, by the user and the agent
+// ({role, text}, oldest first): of its last want items, and of as many more
+// before them until enough has what it needs. An agent runs hundreds of tools
+// without a word, and its last words are then far back.
+func (r *Runtime) linesBack(paneID string, want int, enough func(lines []any) bool) ([]any, bool) {
+	r.Transcripts.Prepare(paneID)
+	t := r.Transcripts.For(paneID).Reader(r.Images)
+	if t == nil {
+		return nil, false
+	}
+	out := []any{}
+	want = max(want, 0)
+	for end, read := int64(-1), 0; ; want = min(want*4, 1600) {
+		page, err := t.ReadBefore(end, want)
+		if err != nil {
+			return out, end >= 0 // what was read before it stands
+		}
+		var lines []any
+		for _, it := range page.Items {
+			kind := it.Kind
+			if text := it.Text; (kind == "user" || kind == "assistant") && jsonx.TrimJS(text) != "" {
+				lines = append(lines, obj("role", kind, "text", text))
+			}
+		}
+		out = append(lines, out...)
+		read += len(page.Items)
+		if page.Start <= 0 || page.Start == end || read >= linesBackMax || enough(out) {
+			return out, true
+		}
+		end = page.Start
+	}
+}
+
+// LatestToolProgress returns the most recent tool invocation in paneID's
+// transcript ({tool, target, step}) for live progress display on Board cards (#252).
+func (r *Runtime) LatestToolProgress(paneID string) *jsonx.Object {
+	items, ok := r.paneItems(paneID, 40)
+	if !ok || len(items) == 0 {
+		return nil
+	}
+	step := 0
+	var lastTool, lastTarget string
+	for _, it := range items {
+		k := itemKind(it)
+		if k == "user" {
+			step = 0
+			lastTool, lastTarget = "", ""
+			continue
+		}
+		if k == "tool" || k == "tool_use" || k == "tool_call" {
+			step++
+			if n, _ := ccGet(it, "toolName").(string); n != "" {
+				lastTool = n
+			} else if n, _ := ccGet(it, "name").(string); n != "" {
+				lastTool = n
+			} else if n, _ := ccGet(it, "tool").(string); n != "" {
+				lastTool = n
+			}
+			if tgt, _ := ccGet(it, "summary").(string); tgt != "" {
+				lastTarget = tgt
+			} else if tgt, _ := ccGet(it, "target").(string); tgt != "" {
+				lastTarget = tgt
+			} else if tgt, _ := ccGet(it, "title").(string); tgt != "" {
+				lastTarget = tgt
+			}
+		}
+	}
+	if lastTool == "" {
+		return nil
+	}
+	o := jsonx.NewObject()
+	o.Set("tool", lastTool)
+	if lastTarget != "" {
+		o.Set("target", lastTarget)
+	}
+	o.Set("step", step)
+	return o
 }
 
 // paneItems is transcript.readBefore(-1, want).items as JS values; ok is

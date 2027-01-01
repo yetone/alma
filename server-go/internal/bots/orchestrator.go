@@ -203,6 +203,7 @@ type Orchestrator struct {
 	laneOwners map[string]*roomRunner   // lane thread → its runner
 	laneWaits  map[string]chan laneDone // lane thread → the run waiting for its turn to end
 	laneLeft   map[string]bool          // lanes a stopped turn had not left in time
+	laneSeen   map[string]time.Time     // lane thread → its turn's newest sign of life
 	bigSem     roomSem
 	triageSem  roomSem
 	pacer      *adaptivePacer
@@ -894,12 +895,12 @@ func botIDs(bs []BotProfile) []string {
 	return out
 }
 
-// OnUserMessage handles a human message in a Bot Room. It stops every bot
-// still thinking (what they were writing is about the room before this
-// message), resets the room's counters, and wakes the members at once:
-// all of them, or only the ones it names when the router says it is meant
-// for them. Each still decides for itself whether to speak. messageID is
-// the saved message ("": the newest human one with that text).
+// OnUserMessage handles a human message in a Bot Room. It resets the
+// room's counters and wakes the members at once: all of them, or only the
+// ones it is meant for (routeRoomMessage). One still thinking about an
+// earlier word begins again, goes on, or stops (ownerSpokeLocked). Each
+// still decides for itself whether to speak. messageID is the saved
+// message ("": the newest human one with that text).
 func (o *Orchestrator) OnUserMessage(ctx context.Context, threadID, messageID, text string) error {
 	room, err := o.GetRoom(ctx, threadID)
 	if err != nil || room == nil {
@@ -933,49 +934,40 @@ func (o *Orchestrator) OnUserMessage(ctx context.Context, threadID, messageID, t
 			return nil
 		}
 	}
-	if stopped := o.cancelRoomLanes(threadID); stopped > 0 {
-		log.Printf("[Room] owner spoke in %s: stopped %d thinking bot(s)", threadID, stopped)
-	}
 	if host.IsGenerating(threadID) {
 		// A turn on the room thread itself (from before concurrent rooms).
 		host.StopGeneration(threadID)
 	}
-	o.mu.Lock()
-	st := o.roomStateLocked(threadID)
-	st.botTurns = 0
-	st.spoke = nil
-	st.humanAt = time.Now()
-	for _, r := range st.runners {
-		r.held = 0
-	}
-	o.mu.Unlock()
-
 	// Routing is a model call: keep it off a caller that may be short-lived.
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), roomRouteTimeout+2*time.Second)
 	defer cancel()
 	msg := roomHumanLine(host.RoomLog(rctx, threadID, 8), messageID, text)
 	only := o.routeRoomMessage(rctx, host, room, members, text, msg)
-	if only != nil {
-		if id := msg.ID; id != "" {
-			o.mu.Lock()
-			if st.directed == nil {
-				st.directed = map[string][]string{}
-			}
-			st.directed[id] = only
-			if len(st.directed) > 32 {
-				// Only the newest few matter: older ones are out of every
-				// bot's unread long before.
-				for k := range st.directed {
-					if k != id {
-						delete(st.directed, k)
-						break
-					}
+	stop := roomStopRE.MatchString(roomNoMentions(text, members))
+	o.mu.Lock()
+	st := o.roomStateLocked(threadID)
+	st.botTurns = 0
+	st.spoke = nil
+	st.humanAt = time.Now()
+	stopped, kept := o.ownerSpokeLocked(threadID, members, only, stop)
+	if id := msg.ID; id != "" && only != nil {
+		if st.directed == nil {
+			st.directed = map[string][]string{}
+		}
+		st.directed[id] = only
+		if len(st.directed) > 32 {
+			// Only the newest few matter: older ones are out of every
+			// bot's unread long before.
+			for k := range st.directed {
+				if k != id {
+					delete(st.directed, k)
+					break
 				}
 			}
-			o.mu.Unlock()
 		}
 	}
-	log.Printf("[Room] owner spoke in %s: waking %s", threadID, roomWakeList(members, only))
+	o.mu.Unlock()
+	log.Printf("[Room] owner spoke in %s: waking %s (%d began again, %d go on)", threadID, roomWakeList(members, only), stopped, kept)
 	o.wakeRoomBots(rctx, room, "", only)
 	o.emitRoomChanged(rctx, threadID)
 	return nil
@@ -1108,7 +1100,12 @@ func (o *Orchestrator) ObserveThreadEvent(frame []byte) {
 		return
 	}
 	typ, _ := top.Val("type").(string)
+	if typ == "thread_updated" {
+		o.observeRename(top)
+		return
+	}
 	if typ != "generation_completed" && typ != "generation_stopped" && typ != "generation_error" {
+		o.laneAlive(top)
 		return
 	}
 	data, ok := jsonx.AsObject(top.Val("data"))
@@ -1142,6 +1139,48 @@ func (o *Orchestrator) ObserveThreadEvent(frame []byte) {
 		return
 	}
 	go o.onTurnCompleted(ctx, threadID, data)
+}
+
+// observeRename gives a room the name its chat was given in the chat list:
+// Settings, `alma room list` and the members kept the old one (Discord:
+// jujuxia). Only a name a person typed counts (metadata.titleByUser).
+func (o *Orchestrator) observeRename(top *jsonx.Object) {
+	row, _ := jsonx.AsObject(top.Val("data"))
+	if row == nil {
+		return
+	}
+	id, _ := row.Val("id").(string)
+	meta, _ := jsonx.AsObject(row.Val("metadata"))
+	if id == "" || meta == nil || !jsonx.Truthy(meta.Val("botRoom")) || !jsonx.Truthy(meta.Val("titleByUser")) {
+		return
+	}
+	go func() { // the sender may still hold the database's one connection
+		ctx := context.Background()
+		db, err := o.Registry.db(ctx)
+		if err == nil && namesFromChats(ctx, db, id) > 0 {
+			o.emitRoomChanged(ctx, id)
+		}
+	}()
+}
+
+// namesFromChats gives the room threadID, or every room for "", the name a
+// person typed for its chat, and is how many had another one. A room renamed
+// in Settings has given its chat that name already.
+func namesFromChats(ctx context.Context, db *sql.DB, threadID string) int64 {
+	res, err := db.ExecContext(ctx, `
+		UPDATE bot_rooms
+		SET title = (SELECT trim(t.title) FROM chat_threads t WHERE t.id = bot_rooms.thread_id), updated_at = ?
+		WHERE (? = '' OR thread_id = ?) AND EXISTS (
+			SELECT 1 FROM chat_threads t
+			WHERE t.id = bot_rooms.thread_id AND trim(t.title) NOT IN ('', bot_rooms.title)
+			  AND json_valid(t.metadata) AND json_extract(t.metadata, '$.titleByUser')
+		)`, nowISO(), threadID, threadID)
+	if err != nil {
+		log.Printf("[Room] names from the chat list weren't read: %v", err)
+		return 0
+	}
+	n, _ := res.RowsAffected()
+	return n
 }
 
 func (o *Orchestrator) onTurnCompleted(ctx context.Context, threadID string, data *jsonx.Object) {

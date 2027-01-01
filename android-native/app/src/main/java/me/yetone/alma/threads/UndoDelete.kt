@@ -94,10 +94,12 @@ internal fun UndoDeleteToast(app: AppModel, modifier: Modifier = Modifier) {
     AnimatedVisibility(note != null, modifier, enter = floatUpEnter(), exit = floatUpExit()) {
         shown?.let { n ->
             key(n.id) {
-                UndoToast(n.text, Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp)) {
-                    Haptics.selection()
-                    n.undo()
-                }
+                UndoToast(n.text, Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), undo = n.undo?.let { undo ->
+                    {
+                        Haptics.selection()
+                        undo()
+                    }
+                })
             }
         }
     }

@@ -199,7 +199,9 @@ struct WorkspacePageView: UIViewRepresentable {
             config.defaultWebpagePreferences.preferredContentMode = .desktop
             config.userContentController.addUserScript(WKUserScript(source: Self.desktopViewport, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         }
+        config.allowsPictureInPictureMediaPlayback = false
         let view = WKWebView(frame: .zero, configuration: config)
+        OffScreenSound.hold(view)
         view.navigationDelegate = context.coordinator
         // A page with no background of its own is drawn on white, as in a browser.
         view.isOpaque = true

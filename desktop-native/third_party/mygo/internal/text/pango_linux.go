@@ -656,7 +656,7 @@ func (e *pangoEngine) shape(text []rune, style Style, spans []Span, width float3
 		return nil
 	}
 	l := &pangoLib
-	utf8, index := utf8Text(text)
+	utf8, index := utf8Text(breakText(text, spans))
 	dir := int32(pangoDirLTR)
 	if rtl {
 		dir = pangoDirRTL

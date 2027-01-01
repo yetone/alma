@@ -211,8 +211,8 @@ func (a *Agent) snapshotLocked() *jsonx.Object {
 		pending = append(pending, PendingLine{ID: sv(ap, "id"), Action: sv(ap, "action"), RunTitle: a.runTitleLocked(sv(ap, "runId"))})
 	}
 	c := jsonx.NewObject()
-	c.Set("main", MainThreadContextText(pending, true))
-	c.Set("mainNoHerdr", MainThreadContextText(pending, false))
+	c.Set("main", mainContextText(s, pending, true))
+	c.Set("mainNoHerdr", mainContextText(s, pending, false))
 	c.Set("background", BackgroundRulesText(s))
 	o.Set("context", c)
 	a.snapSeq++
@@ -282,6 +282,30 @@ func (a *Agent) OwnsNotification(ctx context.Context, threadID string) bool {
 	}
 	s := a.settingsLocked()
 	return s.ThreadID != "" && s.ReportResults && threadID != s.ThreadID && a.isBackgroundThreadLocked(ctx, threadID) && a.mainThreadIDLocked(ctx) != ""
+}
+
+// ReportsTurn: the turn's result reaches the user as a report in the main
+// conversation, so its own end is not told a second time. What the user
+// writes in a run's thread, and a resume after the run is over, are answered
+// there and get no report.
+func (a *Agent) ReportsTurn(ctx context.Context, threadID, source string) bool {
+	if !a.OwnsNotification(ctx, threadID) {
+		return false
+	}
+	if IsBackgroundSource(source) {
+		return true
+	}
+	if source != "background-resume" {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.runOpenLocked(threadID)
+}
+
+func (a *Agent) runOpenLocked(threadID string) bool {
+	run := a.runForThreadLocked(threadID)
+	return run != nil && (run.Val("status") == "running" || run.Val("status") == "waiting")
 }
 
 // settingsChanged is syncCheckIn after a settings write (no lock held).

@@ -131,6 +131,33 @@ enum LiveChunks {
         }
         return out
     }
+
+    /// A text cut at its blank lines, code fences kept whole: the thinking
+    /// is drawn a paragraph at a time while it is translated (LiveThinking).
+    static func paragraphs(_ source: String) -> [String] {
+        var out: [String] = []
+        var cur: [Substring] = []
+        var fence: (ch: Character, len: Int)?
+        func close() {
+            if !cur.isEmpty { out.append(cur.joined(separator: "\n")) }
+            cur = []
+        }
+        for line in source.split(separator: "\n", omittingEmptySubsequences: false) {
+            let bare = line.trimmingCharacters(in: .whitespaces)
+            let run = bare.first.map { ch in ch == "`" || ch == "~" ? bare.prefix { $0 == ch }.count : 0 } ?? 0
+            if let f = fence {
+                if run >= f.len, bare.first == f.ch, run == bare.count { fence = nil }
+            } else if run >= 3 {
+                fence = (bare.first!, run)
+            } else if bare.isEmpty {
+                close()
+                continue
+            }
+            cur.append(line)
+        }
+        close()
+        return out
+    }
 }
 
 enum LiveMode: String, CaseIterable, Sendable {
@@ -233,7 +260,9 @@ final class LiveTranslator {
     /// "source>target", for views to notice a change of languages.
     var languages: String { source + ">" + target }
     /// Translating at all: a mode on, and two different languages.
-    var active: Bool { mode != .original && !same }
+    var active: Bool { mode != .original && !same && offered }
+    /// Whether there is a computer to translate with: the demo has none.
+    private(set) var offered = true
 
     @ObservationIgnored private var backend: (any Backend)?
     /// Blocks the Mac says need no translating (already the target
@@ -275,6 +304,8 @@ final class LiveTranslator {
     func attach(_ backend: (any Backend)?) {
         dropAll()
         self.backend = backend
+        let offered = !(backend is DemoBackend)
+        if self.offered != offered { self.offered = offered }
         unsupported = false
         model = nil
         guard let backend else { return }
@@ -503,6 +534,87 @@ final class LiveTranslator {
 extension EnvironmentValues {
     /// Set by the chat views whose assistant text may be translated.
     @Entry var liveTranslatable = false
+    /// Set around the model's thinking: its translation reads as it does.
+    @Entry fileprivate var thinkingLook: ThinkingLook?
+}
+
+/// How a thinking text is set, and its translation with it.
+struct ThinkingLook: Equatable {
+    var font: Font = .subheadline
+    var italic = false
+}
+
+/// The model's thinking, where it is open: plain quiet words. With live
+/// translation on, each paragraph has its translation under it (or in its
+/// place), as on desktop (Discord: jujuxia). No translate button with it off:
+/// thinking is read in passing, and one under every thought would be clutter.
+struct LiveThinking: View {
+    let text: String
+    /// Still being written, where the caller knows it. An agent's chat only
+    /// sees its text grow: that is told from the text itself.
+    var live = false
+    /// How many of the last characters are still fading in (Reveal).
+    var tail = 0.0
+    var look = ThinkingLook()
+
+    /// The text as it last stood still; nil until first seen.
+    @State private var settled: String?
+
+    var body: some View {
+        if LiveTranslator.shared.active {
+            let writing = live || (settled != nil && settled != text)
+            let parts = LiveChunks.paragraphs(text)
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(Array(parts.enumerated()), id: \.offset) { i, part in
+                    let last = i == parts.count - 1
+                    ThinkingParagraph(text: part, live: writing && last, tail: last ? tail : 0, look: look).equatable()
+                }
+            }
+            .task(id: live ? nil : text) {
+                guard !live else { return }
+                if settled == nil { settled = text; return }
+                try? await Task.sleep(for: LiveCompose.settle)
+                if !Task.isCancelled { settled = text }
+            }
+        } else {
+            ThinkingWords(text: text, tail: tail, look: look)
+        }
+    }
+}
+
+/// One paragraph of it. Compared by its values: the ones above the line being
+/// written are not cut and measured again with every character that comes.
+private struct ThinkingParagraph: View, Equatable {
+    let text: String
+    let live: Bool
+    let tail: Double
+    let look: ThinkingLook
+
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        a.live == b.live && a.tail == b.tail && a.look == b.look && a.text == b.text
+    }
+
+    var body: some View {
+        LiveProseTranslated(text: text, live: live, mode: LiveTranslator.shared.mode) {
+            ThinkingWords(text: text, tail: tail, look: look)
+        }
+        .environment(\.thinkingLook, look)
+    }
+}
+
+private struct ThinkingWords: View {
+    let text: String
+    var tail = 0.0
+    let look: ThinkingLook
+
+    var body: some View {
+        Text(verbatim: text)
+            .font(look.font)
+            .italic(look.italic)
+            .foregroundStyle(Theme.Text.secondary)
+            .modifier(StreamTail(tail: tail))
+            .textSelection(.enabled)
+    }
 }
 
 /// A prose block of an assistant reply, with its translation under it (or in
@@ -542,7 +654,7 @@ private struct LiveProseOnDemand<Original: View>: View {
         // Still being written: no button until it stands.
         let cut = live ? nil : LiveTranslator.shared.cut(text)
         // Most blocks read in the reader's own language: just themselves.
-        if !stacked.on, let cut, cut.foreign.isEmpty {
+        if !LiveTranslator.shared.offered || (!stacked.on && cut?.foreign.isEmpty == true) {
             original()
         } else {
             let _ = stacked.on = true
@@ -776,6 +888,7 @@ private struct LiveTranslationText: View {
     let muted: Bool
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.thinkingLook) private var thinking
 
     @MainActor static func muted(_ typeSize: DynamicTypeSize) -> MarkdownUI.Theme {
         MarkdownUI.Theme.alma(typeSize).text {
@@ -785,21 +898,28 @@ private struct LiveTranslationText: View {
     }
 
     var body: some View {
-        let mathSize = muted ? max(12, typeSize.markdownBody - 1) : typeSize.markdownBody
-        // In the theme: a text style outside it is overwritten by the theme's.
-        let md = Markdown(MarkdownCache.content(text))
-            .markdownTheme(muted ? Self.muted(typeSize) : .alma(typeSize))
-            .markdownImageProvider(AlmaImageProvider(fontSize: mathSize))
-            .markdownInlineImageProvider(AlmaInlineImageProvider(fontSize: mathSize))
-            .modifier(SelectableUnlessLinked(linked: MarkdownCache.hasLink(text)))
         if muted {
-            md
+            words
                 .padding(.leading, 10)
                 .overlay(alignment: .leading) {
                     RoundedRectangle(cornerRadius: 1).fill(Color.secondary.opacity(0.25)).frame(width: 2)
                 }
         } else {
-            md
+            words
+        }
+    }
+
+    @ViewBuilder private var words: some View {
+        if let thinking {
+            ThinkingWords(text: text, look: thinking)
+        } else {
+            let mathSize = muted ? max(12, typeSize.markdownBody - 1) : typeSize.markdownBody
+            // In the theme: a text style outside it is overwritten by the theme's.
+            Markdown(MarkdownCache.content(text))
+                .markdownTheme(muted ? Self.muted(typeSize) : .alma(typeSize))
+                .markdownImageProvider(AlmaImageProvider(fontSize: mathSize))
+                .markdownInlineImageProvider(AlmaInlineImageProvider(fontSize: mathSize))
+                .modifier(SelectableUnlessLinked(linked: MarkdownCache.hasLink(text)))
         }
     }
 }

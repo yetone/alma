@@ -33,6 +33,8 @@ data class LeadChild(
     val updatedAt: Long,
     val archived: Boolean,
     val open: LeadOpen,
+    /** The computer's Alma can delete it (POST /api/lead/delete). */
+    val deletable: Boolean = false,
     /** What it waits on the person for; null when it doesn't, or when the
      *  computer's Alma doesn't say. */
     val ask: LeadAsk? = null,
@@ -70,10 +72,14 @@ data class LeadAsk(
     val questions: List<Question>,
 ) {
     /** AskUserQuestion, a tool's approval, or the choice on an agent's screen. */
-    enum class Source(val raw: String) { Question("question"), Approval("approval"), Screen("screen") }
+    enum class Source(val raw: String) { Question("question"), Approval("approval"), Screen("screen"), Legion("legion"), Run("run") }
 
     /** What an option does, where Alma knows. */
-    enum class Kind(val raw: String) { AllowOnce("allow_once"), AllowAlways("allow_always"), Deny("deny"), Text("text") }
+    enum class Kind(val raw: String) {
+        AllowOnce("allow_once"), AllowAlways("allow_always"), Deny("deny"), Text("text"),
+        // What a squad on hold waits for, and a board's stopped run.
+        Raise("raise"), End("end"), OnceMore("once_more"), Withdraw("withdraw"), Resume("resume"), Stop("stop"),
+    }
 
     data class Option(val label: String, val detail: String = "", val kind: Kind? = null, val checked: Boolean = false)
 
@@ -94,7 +100,7 @@ data class LeadAsk(
     val line: String
         get() {
             fun one(s: String) = s.split(spaces).filter { it.isNotEmpty() }.joinToString(" ")
-            if (source == Source.Question) questions.firstOrNull { it.text.isNotEmpty() }?.let { return one(it.text) }
+            if (source == Source.Question || source == Source.Legion || source == Source.Run) questions.firstOrNull { it.text.isNotEmpty() }?.let { return one(it.text) }
             val parts = listOf(title, code).map(::one).filter { it.isNotEmpty() }
             return if (parts.isEmpty()) one(questions[0].text) else parts.joinToString(" · ")
         }
@@ -206,6 +212,7 @@ object LeadJson {
             updatedAt = j["updatedAt"]?.long ?: 0L,
             archived = j["archived"]?.bool ?: false,
             open = open(j["open"]),
+            deletable = j["deletable"]?.bool ?: false,
             ask = ask(j["ask"]),
             phase = j["phase"].str(),
             pr = j["pr"]?.let(HerdrPR::from),
@@ -396,6 +403,11 @@ class LeadApi(val backend: Backend) {
 
     suspend fun archive(lead: String, child: String, archived: Boolean = true): LeadChild? =
         LeadJson.child(check(backend.post("/api/lead/archive", JsonValue.of("lead" to lead, "child" to child, "archived" to archived))))
+
+    /** Deletes a lead's thread with its chat. */
+    suspend fun delete(lead: String, child: String) {
+        check(backend.post("/api/lead/delete", JsonValue.of("lead" to lead, "child" to child)))
+    }
 
     suspend fun handoff(from: String, to: LeadHandoffTo, note: String? = null): LeadHandoffResult {
         val j = check(backend.post("/api/lead/handoff", LeadJson.handoffBody(from, to, note)))

@@ -53,6 +53,9 @@ func (s *Service) gitWorkspace(w http.ResponseWriter, r *http.Request, db *sql.D
 // Creating a worktree stays Node's there (G391 moved listing and removing
 // them; adopting one answers Node's 400 since G392).
 func (s *Service) gitReadWorkspace(w http.ResponseWriter, r *http.Request, db *sql.DB) (*workspace, *git, error) {
+	if ws, g, here, err := s.machineGit(w, r, db); here { // machinegit.go
+		return ws, g, err
+	}
 	ws, err := s.lookup(w, r, db)
 	if err != nil || ws == nil {
 		return nil, nil, err

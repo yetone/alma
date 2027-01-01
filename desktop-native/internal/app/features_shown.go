@@ -28,6 +28,7 @@ const (
 
 // The ids in general.hiddenFeatures.
 const (
+	featInbox      = "inbox"
 	featBots       = "bots"
 	featBoards     = "boards"
 	featLegion     = "legion"
@@ -42,6 +43,7 @@ const (
 	featGoals      = "goals"
 	featSchedule   = "scheduledSend"
 	featOptimize   = "promptOptimize"
+	featPermission = "permissionMode"
 	featRunAction  = "runAction"
 	featOpenEditor = "openInEditor"
 	featSimulator  = "simulator"
@@ -51,6 +53,7 @@ const (
 	featOutputs    = "outputs"
 	featSideChat   = "sideChat"
 	featQuota      = "quota"
+	featComputers  = "computers"
 )
 
 type featItem struct{ id, key, label string }
@@ -63,11 +66,13 @@ type featGroup struct {
 // featGroups are the checks, in groups by where the feature is seen.
 var featGroups = []featGroup{
 	{"settings.features.sidebar", "Sidebar", []featItem{
+		{featInbox, "inbox.title", "Inbox"},
 		{featBots, "settings.features.bots", "Bots & rooms"},
 		{featBoards, "board.title", "Boards"},
 		{featLegion, "legion.title", "Legion"},
 		{featCrystal, "crystal.dockTitle", "Crystallization"},
 		{featQuota, "sidebar.quota.title", "Quota left"},
+		{featComputers, "settings.features.computers", "Computers"},
 	}},
 	{"settings.features.more", "More menu", []featItem{
 		{featPromptApps, "promptApps.title", "Prompt Apps"},
@@ -81,13 +86,14 @@ var featGroups = []featGroup{
 	{"settings.features.chat", "Chat", []featItem{
 		{featGoals, "settings.features.goals", "Goals & loops"},
 		{featSchedule, "chat.scheduledSend.title", "Scheduled send"},
+		{featPermission, "herdr.permission.title", "Permission mode"},
 		{featOptimize, "chat.optimizePrompt", "Optimize prompt"},
 		{featRunAction, "chat.projectActions.run", "Run an action"},
 		{featOpenEditor, "settings.features.openInEditor", "Open in editor"},
 		{featSimulator, "settings.features.simulator", "Simulator"},
 	}},
 	{"settings.features.panel", "Side panel", []featItem{
-		{featGit, "settings.features.git", "Changes & Commit"},
+		{featGit, "settings.features.git", "Changes & commit"},
 		{featTerminal, "artifactsUi.tabTerminal", "Terminal"},
 		{featBrowser, "artifactsUi.tabBrowser", "Browser"},
 		{featOutputs, "outputs.files", "Outputs"},
@@ -175,7 +181,8 @@ func (a *App) featuresRow(c *ui.Context, p *theme.Palette) {
 	s := &a.sw
 	T := i18n.T
 	const fold = "features"
-	if a2Anc.reveal && a2Anc.id == hiddenFeaturesAnchor {
+	jump := a2Anc.reveal && a2Anc.id == hiddenFeaturesAnchor
+	if jump {
 		sAdvOpen[fold] = true
 	}
 	open := sAdvOpen[fold]
@@ -193,35 +200,29 @@ func (a *App) featuresRow(c *ui.Context, p *theme.Palette) {
 			fg = p.Foreground
 		}
 		fg = fadeColor(b, fgKey{}, fg, hoverDuration)
-		deg := float32(-90)
-		if open {
-			deg = 0
-		}
-		deg = b.AnimateWith(advChevKey{}, deg, hoverDuration, a2PulseEase)
 		b.Children(func() {
 			ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).TextColor(fg)
-			ui.Icon(c, siChevronDown).Size(13, 13).TextColor(fg).Rotate(deg)
+			foldTurn(c, ui.Icon(c, siChevronDown).Size(13, 13).TextColor(fg), open, -90, 0)
 		})
 		if b.Clicked() || sTakeEnter() {
 			sAdvOpen[fold] = !open
 			c.Invalidate()
 		}
 	}}
-	if open {
-		spec.below = func() {
-			ui.Row(c.Key("features")).Wrap().GapX(sgRowGapX).GapY(16).Padding(3.25, 0, 6.5, 0).AlignItems(ui.Start).Children(func() {
-				for _, g := range featGroups {
-					ui.Column(c.Key(g.key)).Width(150).Gap(sgStackY).Children(func() {
-						ui.Text(c, T(g.key, g.title)).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.MutedForeground)
-						for _, it := range g.items {
-							if sCheckbox(c.Key("feature-"+it.id), p, T(it.key, it.label), !slices.Contains(off, it.id), false) {
-								s.set(hiddenFeaturesPath, agentSkillsToggled(off, it.id))
-							}
+	spec.folds, spec.open, spec.jump = true, open, jump
+	spec.below = func() {
+		ui.Row(c.Key("features")).Wrap().GapX(sgRowGapX).GapY(16).Padding(3.25, 0, 6.5, 0).AlignItems(ui.Start).Children(func() {
+			for _, g := range featGroups {
+				ui.Column(c.Key(g.key)).Width(150).Gap(sgStackY).Children(func() {
+					ui.Text(c, T(g.key, g.title)).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.MutedForeground)
+					for _, it := range g.items {
+						if sCheckbox(c.Key("feature-"+it.id), p, T(it.key, it.label), !slices.Contains(off, it.id), false) {
+							s.set(hiddenFeaturesPath, agentSkillsToggled(off, it.id))
 						}
-					})
-				}
-			})
-		}
+					}
+				})
+			}
+		})
 	}
 	a2Mark(c, p, hiddenFeaturesAnchor, sRowOf(c.Key(hiddenFeaturesPath), p, spec))
 }

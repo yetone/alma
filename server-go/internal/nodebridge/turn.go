@@ -672,8 +672,18 @@ type TurnToolResultRequest struct {
 	Input      json.RawMessage `json:"input"`
 	Result     json.RawMessage `json:"result"`
 	Rearview   []RearviewVisit `json:"rearview,omitempty"`
+	// Full is what Result's clipped streams were clipped from, by stream:
+	// Node archives it, as Go's cleaner does (outputBudget.ts
+	// adoptFullOutput).
+	Full map[string]TurnFullOutput `json:"full,omitempty"`
 	// Shell (G7 (d) step 5): a turn Go entered, as on TurnToolRequest.
 	Shell *TurnToolShell `json:"shell,omitempty"`
+}
+
+// TurnFullOutput is outputBudget.ts FullOutput, less the text shown.
+type TurnFullOutput struct {
+	Text   string `json:"text"`
+	Elided int    `json:"elided,omitempty"`
 }
 
 // TurnValidateRequest (B4) checks a tool call's input against the tool's
@@ -1178,6 +1188,9 @@ type TurnEnteredFacts struct {
 	Model                                     string
 	Source, CronRunID, CronAttemptID          any
 	HasSource, HasCronRunID, HasCronAttemptID bool
+	// StandIn is data.standInModel: Model answers this turn because the
+	// chat's own could not; the chat is not moved to it.
+	StandIn bool
 }
 
 // TurnAfterTurn is the finish's afterTurn: the steps due and the message

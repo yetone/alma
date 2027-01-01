@@ -288,6 +288,9 @@ func (a *App) hdsSnoozedRow(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUn
 	}
 	if w3On() {
 		fg = w3SideRow(c, b, active, fg)
+		if active {
+			p = w3SelPalette(p, fg)
+		}
 	} else if !active && hov && !a.sbLampOn(c) {
 		b.Background(sbHoverFill(p))
 	}
@@ -303,8 +306,15 @@ func (a *App) hdsSnoozedRow(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUn
 			ui.Box(c.Key("hl")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(mgRowRadius).Background(mgNavHl(p)).PassThrough().
 				Transition(ui.ElementTransition{Animation: &hdsSpring, Match: hdsRowMatch{}})
 		}
-		m := hdsAgentMark(c, p, agent, true, true)
-		m.Margin(4.5, 0, 0, 0)
+		if look, ok := a.hdsRowSpace(sel, cv, showProject); ok {
+			on := ui.Color{}
+			if active && w3On() {
+				on = fg
+			}
+			hdsRowSpaceMark(c, p, look, active, 1, true, on)
+		} else {
+			hdsAgentMark(c, p, agent, true, true).Margin(4.5, 0, 0, 0)
+		}
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
 			a.hdsTitleFont(ui.Text(c, cv.Title), cv.Title).FontSize(textSm).LineHeight(lhSm).TextColor(fg).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
 			ui.Text(c, sub).FontSize(11).LineHeight(15.0 / 11.0).FontFeatures("tnum").TextColor(p.MutedForeground).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
@@ -346,7 +356,7 @@ func (a *App) hdsSnoozedRow(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUn
 			})
 		}
 	})
-	if b.Clicked() && !actClicked && sel.Host != nil {
+	if b.Clicked() && !actClicked && sel.Host != nil && !a.hdsPickClick(b, hdsPickKey{sel.Host.ID, targetPane.ID}) {
 		a.hdsOpenPane(sel.Host.ID, targetPane.ID)
 	}
 	if b.RightClicked() {
@@ -355,7 +365,7 @@ func (a *App) hdsSnoozedRow(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUn
 		m := a.hdsTabCtxMenu(sel, cv, nil, bb.X+x, bb.Y+y, nowMs)
 		pn := *targetPane
 		m.snoozedPane = &pn
-		m.laterTabID, m.laterUntil = "", 0
+		m.laterTabID, m.laterUntil, m.doneTabID, m.isDone = "", 0, "", false
 		if m.handoff == "" && sel.Host != nil && pn.ID != "" && (pn.Agent != "" || pn.SessionAgent != "") && a.client != nil {
 			m.handoff, m.handoffHost, m.handoffRemote = pn.ID, sel.Host.ID, sel.Host.Remote
 		}
@@ -376,4 +386,3 @@ func joinMiddleDot(parts []string) string {
 	}
 	return out
 }
-

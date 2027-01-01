@@ -1665,9 +1665,17 @@ final class PopSound {
     private var next = 0
     private var running = false
     private let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1)!
+    private let leaving = ObserverTokens()
 
     func start() {
         guard !running else { return }
+        // An engine left running would keep the app awake off screen; the
+        // next pop starts it again.
+        if leaving.tokens.isEmpty {
+            leaving.tokens = [NotificationCenter.default.addObserver(
+                forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+            ) { [weak self] _ in MainActor.assumeIsolated { self?.stop() } }]
+        }
         let session = AVAudioSession.sharedInstance()
         // Only take over the default; a chat reading aloud keeps its own.
         if session.category == .soloAmbient {

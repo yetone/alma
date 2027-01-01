@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"math"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,23 +25,21 @@ import (
 
 const (
 	sbUncat        = "__uncategorized__"
-	sbRecentLimit  = 5 // PROJECT_RECENT_THREAD_LIMIT, ui.projectRecentLimit's default
-	sbProjStrip    = 29.75
-	sbProjCountW   = 39.25 // the trailing slot: the two hover buttons
-	sbProjBarRoom  = 8.125 // sbBarGutter: the list column's px, where the start bar runs
-	sbProjChevDur  = 250 * time.Millisecond
-	sbPinChevDur   = 200 * time.Millisecond
-	sbProjTitleFs  = 12.5 // Magpie's .nav-sub
+	sbRecentLimit  = 5               // PROJECT_RECENT_THREAD_LIMIT, ui.projectRecentLimit's default
+	sbProjCountW   = 2*sbHeadBtn + 2 // the trailing slot: the two hover buttons
+	sbProjBarRoom  = 8.125           // sbBarGutter: the list column's px, where the start bar runs
+	sbProjTitleFs  = 12.5            // Magpie's .nav-sub
 	sbProjSubFs    = 10.5
 	sbProjSubLh    = 14.29
 	sbProjHeaderFs = 13 // Magpie's side-nav row
 
-	// Magpie's .nav-sub: margin-left 16 with its rule there, under the
-	// project's tile, rows 8 in from it. 6 under a project's last row, as
-	// Magpie: at 14, then 10, the list read as too airy (Discord: sukkk,
-	// 2026-12-02, twice); the header's tile and 600 weight mark the group.
-	sbNavSubRuleX = 16
-	sbNavSubInset = 24
+	// The rows under a group's header (sidebar_head.go): the rule stands
+	// under the arrow, a row's capsule starts at 16 and its content 8 in,
+	// in the header's icon column. 6 under a group's last row: at 14, then
+	// 10, the list read as too airy (Discord: sukkk, 2026-12-02, twice).
+	sbNavSubRuleX = 10
+	sbNavSubInset = 16
+	sbNavSubPad   = sbHeadIconX - sbNavSubInset
 	sbNavSubGap   = 6
 )
 
@@ -87,6 +86,7 @@ type sbProjItem struct {
 	inTG      bool
 	tgFirst   bool
 	tgLast    bool
+	fold      sbFoldRef // its part in a group that opens or shuts (sidebar_fold.go)
 }
 
 type sbProjItemKey struct {
@@ -353,6 +353,17 @@ func (a *App) sbWsThreadCount(id string) int {
 // would hide every new chat with it. A name given to it is kept.
 func sbProjChats(ws *api.Workspace) bool {
 	return ws != nil && ws.IsDefault && ws.RemoteHostID == nil && (ws.Name == "" || ws.Name == "Default")
+}
+
+// sbChatsGroup is the listed group the chats of no project are in: the
+// built-in Default project's, or their own without one.
+func (a *App) sbChatsGroup() string {
+	for i := range a.sb.proj.groups {
+		if g := &a.sb.proj.groups[i]; g.chats {
+			return g.id
+		}
+	}
+	return sbUncat
 }
 
 func sbWsName(ws *api.Workspace) string {
@@ -626,6 +637,70 @@ func (a *App) sbProjBuild() {
 		return
 	}
 	s.projKey = k
+	f := &s.mo.folds.proj
+	revealing := s.revealID != ""
+	if revealing || s.revealProj != "" {
+		f.stop() // the list jumps to a row: nothing is still on its way
+	}
+	revealing = a.sbProjFlatten() && revealing
+	if len(f.runs) > 0 {
+		s.projItems = a.sbProjFolds().built(func() []sbProjItem {
+			a.sbProjFlatten()
+			return s.projItems
+		})
+	}
+	if revealing {
+		a.sbRevealScroll()
+	}
+	a.sbRevealProjScroll()
+}
+
+// sbProjFolds is the project list for its folds: a project ("p:"), the
+// rows past its recent ones ("all:"), a chat group ("tg:"), a Lead's or a
+// Legion's rows ("kids:"), the empty projects ("idle").
+func (a *App) sbProjFolds() sbFoldList[sbProjItem] {
+	s := &a.sb
+	return sbFoldList[sbProjItem]{
+		set: &s.mo.folds.proj, state: &s.projList, lead: s.projLead, items: s.projItems,
+		key: func(it *sbProjItem) any { return it.key },
+		name: func(it *sbProjItem) string {
+			switch it.kind {
+			case sbPKHeader:
+				return "p:" + it.key.(sbProjItemKey).id
+			case sbPKFold:
+				return "all:" + it.key.(sbProjItemKey).id
+			case sbPKThreadGroup:
+				if it.tg != nil {
+					return "tg:" + it.tg.ID
+				}
+			case sbPKRow:
+				if it.nest.kids > 0 {
+					return "kids:" + it.key.(sbProjItemKey).id
+				}
+			case sbPKLgRow:
+				return lgFlatFold(&it.lgRow)
+			case sbPKIdleFold:
+				return "idle"
+			}
+			return ""
+		},
+		gap: func(it *sbProjItem) float32 {
+			if it.kind == sbPKHeader {
+				return 0
+			}
+			return sbLastGap(it)
+		},
+		ref: func(it *sbProjItem) *sbFoldRef { return &it.fold },
+	}
+}
+
+// sbProjFlatten builds the groups and the items of the list as they are at
+// rest, with the rows of the groups still shutting. It reports whether it
+// found the thread to reveal.
+func (a *App) sbProjFlatten() (revealing bool) {
+	s := &a.sb
+	s.mo.foldIn = &s.mo.folds.proj
+	defer func() { s.mo.foldIn = nil }()
 	now := time.Now()
 
 	byID := make(map[string]*api.Workspace, len(s.workspaces))
@@ -671,10 +746,8 @@ func (a *App) sbProjBuild() {
 			g.remote = ws.RemoteHostID != nil
 			g.proposal = sbHasProposal(ws)
 			if sbProjChats(ws) {
-				g.name, g.chats = i18n.T("sidebar.project.chats", "Chats"), true
+				g.name, g.chats = mvUncatLabel(), true
 			}
-		} else {
-			g.name = i18n.T("sidebar.project.uncategorized", "Uncategorized")
 		}
 		g.glyph, g.emoji = sbGlyph(ws, g.name)
 		idx[id] = len(groups)
@@ -766,17 +839,25 @@ func (a *App) sbProjBuild() {
 		}
 		group(ws.ID, ws)
 	}
+	// A chat in no project reads the same as one in the built-in Default
+	// project: they are the plain chats, under one Chats heading. The former
+	// had a heading of their own, Uncategorized, drawn as one more project
+	// (X: @LockUrLep).
+	if len(uncat) > 0 {
+		gi := slices.IndexFunc(groups, func(g sbProjGroup) bool { return g.chats })
+		if gi < 0 {
+			g := sbProjGroup{id: sbUncat, name: mvUncatLabel(), chats: true}
+			g.glyph, g.emoji = sbGlyph(nil, g.name)
+			gi, groups = len(groups), append(groups, g)
+		}
+		groups[gi].threads = append(groups[gi].threads, uncat...)
+	}
 	sort.SliceStable(groups, func(i, j int) bool {
 		if groups[i].chats != groups[j].chats {
 			return groups[j].chats // the plain chats after the projects
 		}
 		return strings.Compare(strings.ToLower(groups[i].name), strings.ToLower(groups[j].name)) < 0
 	})
-	if len(uncat) > 0 {
-		g := sbProjGroup{id: sbUncat, name: i18n.T("sidebar.project.uncategorized", "Uncategorized"), threads: uncat}
-		g.glyph = "U" // getWorkspaceGlyph(null), in every language
-		groups = append(groups, g)
-	}
 	for gi := range groups {
 		th := groups[gi].threads
 		if groups[gi].ws != nil { // n1: starred threads lead their project
@@ -790,6 +871,15 @@ func (a *App) sbProjBuild() {
 		rank := make(map[string]int, len(order))
 		for i, id := range order {
 			rank[id] = i
+		}
+		if i, ok := rank[sbUncat]; ok { // placed when the chats of no project were a group apart
+			for gi := range groups {
+				if id := groups[gi].id; groups[gi].chats && id != sbUncat {
+					if at, has := rank[id]; !has || i < at {
+						rank[id] = i
+					}
+				}
+			}
 		}
 		sort.SliceStable(groups, func(i, j int) bool {
 			ri, oki := rank[groups[i].id]
@@ -807,7 +897,7 @@ func (a *App) sbProjBuild() {
 	recentN := a.sbRecentN()
 	idleN := a.ux25IdleGroups(groups, now) // ux25_idleproj.go: the empty ones go last
 	idleFrom := len(groups) - idleN
-	revealing := s.revealID != "" && a.sbRevealPrep(groups, idleFrom) // sb_reveal.go
+	revealing = s.revealID != "" && a.sbRevealPrep(groups, idleFrom) // sb_reveal.go
 	a.sbRevealProjPrep(groups, idleFrom)
 
 	merged := map[string]bool{}
@@ -860,12 +950,12 @@ func (a *App) sbProjBuild() {
 		if idleN > 0 && gi == idleFrom {
 			items = append(items, sbProjItem{key: sbProjItemKey{sbPKIdleFold, ""}, kind: sbPKIdleFold, g: gi, hidden: idleN})
 		}
-		if idleN > 0 && gi >= idleFrom && !s.projIdleShown {
+		if idleN > 0 && gi >= idleFrom && !s.projIdleShown && !a.sbFoldHeld("idle", "") {
 			continue
 		}
 		items = append(items, sbProjItem{key: sbProjItemKey{sbPKHeader, g.id}, kind: sbPKHeader, g: gi})
 		g.shown, g.filtered = a.sbFilterApply(g)
-		if s.projCollapsed[g.id] {
+		if s.projCollapsed[g.id] && !a.sbFoldHeld("p:", g.id) {
 			// The open chat stays in sight under its shut project, so the
 			// sidebar always shows where you are.
 			for k, ti := range g.threads {
@@ -889,7 +979,7 @@ func (a *App) sbProjBuild() {
 			items = append(items, sbProjItem{key: sbProjItemKey{sbPKEmpty, g.id}, kind: sbPKEmpty, g: gi})
 			continue
 		}
-		revealed := s.projRevealed[g.id]
+		revealed := s.projRevealed[g.id] || a.sbFoldHeld("all:", g.id)
 		clear(marks)
 		flat := a.sbExpandTree(g.threads, true, false)
 		hasLg := false
@@ -976,7 +1066,11 @@ func (a *App) sbProjBuild() {
 			emitFlat(fr, k)
 		}
 		if folds {
-			items = append(items, sbProjItem{key: sbProjItemKey{sbPKFold, g.id}, kind: sbPKFold, g: gi, hidden: -1})
+			hidden := -1
+			if !s.projRevealed[g.id] { // shutting: it says so already
+				hidden = topCount - recentN
+			}
+			items = append(items, sbProjItem{key: sbProjItemKey{sbPKFold, g.id}, kind: sbPKFold, g: gi, hidden: hidden})
 		}
 	}
 	if !w3On() { // the retro tree keeps its PROJECTS header and its button
@@ -995,10 +1089,7 @@ func (a *App) sbProjBuild() {
 	}
 	s.proj.groups = groups
 	s.projItems = items
-	if revealing {
-		a.sbRevealScroll()
-	}
-	a.sbRevealProjScroll()
+	return revealing
 }
 
 // sbProjOrder is settings.ui.projectSidebarOrder.
@@ -1026,7 +1117,7 @@ func (a *App) sbNewThreadIn(wsID string) {
 	s := &a.sb
 	gid := wsID
 	if gid == "" {
-		gid = sbUncat
+		gid = a.sbChatsGroup()
 	}
 	if s.projCollapsed[gid] {
 		a.sbProjToggle(gid)
@@ -1043,7 +1134,7 @@ func (a *App) sbNewThreadIn(wsID string) {
 		t, err := c.CreateThread(a.ctx, body)
 		a.update(func() {
 			if err != nil {
-				a.showError("Couldn't create chat: " + err.Error())
+				a.showError(i18n.T("errors.createChat", "Couldn't create chat: {{error}}", "error", err.Error()))
 				return
 			}
 			a.mergeThreadMeta(*t)
@@ -1085,36 +1176,29 @@ func (a *App) sbAddProject() {
 	}, nil)
 }
 
-// sbProjectCard is the Project-mode card: the drag strip with its
-// divider, the pinned section, the Projects header, the grouped list and
-// the footer.
+// sbProjectCard is the Project-mode card: the drag strip, the pinned
+// section, the Projects header, the grouped list and the footer.
 func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 	s := &a.sb
 	collapsed := !a.sidebarShown
 	a.sbProjBuild()
-	divider := p.Border.Alpha(0.25)
-	foot := p.Border.Alpha(0.2)
-	if p.Dark {
-		divider, foot = ui.RGBA(255, 255, 255, 0.06), ui.RGBA(255, 255, 255, 0.06)
-	}
-	if !w3On() { // Magpie's side-nav: no rule under the toolbar, as Simple and GTD
-		divider = ui.Transparent
-	}
 	card := ui.Column(c.Key("sbCard")).Absolute().Left(sidebarMargin).Top(sidebarMargin).Bottom(sidebarMargin).Width(s.width).
 		Background(p.Card).Border(1, p.CardEdge).Radius(n1WindowCardRadius()).
 		Clip()
 	sbCardShadow(card, p)
-	w3ProjCard(card) // w3_retro.go: the flush Explorer pane
+	w3Card(card) // w3_retro.go: the flush Explorer pane
 	sbFlat(card, p, a.sb.width)
 	if op < 1 {
 		card.Opacity(op)
 	}
 	dropOver := !collapsed && a.w8ProjFolderDrop(card) // w8_dnd.go: folders dropped add projects
 	card.Children(func() {
-		ui.Box(c).Height(sbProjStrip).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(divider).DragWindow()
+		if !a.qq2006SidebarTitleBar(c, p) {
+			ui.Box(c).Height(39).Shrink(0).DragWindow()
+		}
+		a.qq2006ProfileCard(c, p)
 		if !collapsed {
-			a.rcHostBar(c, p, 9.25) // whose chat: this computer or another (rc_host.go); m3: pt-[calc(1.25rem-7px)]
-			a.hdsToggle(c, p, 0)    // Alma/Herdr (hds_toggle.go)
+			a.hdsToggle(c, p, 0) // Alma/Herdr (hds_toggle.go)
 		}
 		if !collapsed {
 			// 3.25 on top: the first row sits as far under the tabs as
@@ -1122,7 +1206,12 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 			// 6.5 at the start, as GTD's list: its rows, and the folder and
 			// name in them, line up under the computer picker and the
 			// Alma/Herdr toggle as GTD's do (Discord: WuSix).
-			ui.Column(c).Grow(1).Padding(w3Num(3.25, 6.5), 8.125, 8.125, w3Num(6.5, 8.125)).Children(func() {
+			col := ui.Column(c).Grow(1).Padding(3.25, 8.125, 8.125, 6.5)
+			if qq2006On() {
+				// 0.75 and the list's own 3.25: the 4 of Simple's well.
+				qq2006BevelWell(col.Margin(4, 4, 4, 4).Padding(0.75, 6, 4, 6), w3Re(qqC.listBg))
+			}
+			col.Children(func() {
 				lead := 0
 				if a.selectMode {
 					a.sbProjSelectBand(c, p)
@@ -1134,7 +1223,12 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 				g.wash = true              // .nav-hl under .nav-sub rows
 				g.begin(p, mgNavSubRadius) // the sliding selection (mg_glide.go)
 				s.glideIn = g
-				list := a.sbmoProjList(ui.List(c, &s.projList, lead+len(s.projItems), func(i int) {
+				more := a.sbProjFolds().slide()
+				list := a.sbmoProjList(ui.List(c, &s.projList, lead+len(s.projItems)+more, func(i int) {
+					if i == lead+len(s.projItems) {
+						s.mo.folds.proj.end(c)
+						return
+					}
 					if i < lead {
 						ui.Column(c.Key("sb-proj-top")).Shrink(0).Children(func() {
 							a.sb.pers.small = len(a.sbStatusRows()) > 0
@@ -1155,7 +1249,8 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 						return
 					}
 					if idx := i - lead; idx < len(s.projItems) {
-						a.sbProjItemView(c, p, &s.projItems[idx])
+						it := &s.projItems[idx]
+						it.fold.row(a, c, it.key, func() { a.sbProjItemView(c, p, it) })
 					}
 				}).Grow(1).TrackScroll(&s.mo.projScroll).ScrollbarStart(). // sbBarAtLeft; pr-1 -mr-0.5: the scrollbar's gutter (1.625 at the end)
 					// pt-1 -mt-1 pb-1 -mb-1: the scroller reaches 3.25 above the
@@ -1169,10 +1264,10 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 				a.sbFlushFreshGone(c)
 				a.w3TreeStatus(c, p) // w3_tree.go: the Explorer status bar
 			})
-			// px-2.5 py-2.5 border-t, with the 1.625 more at the top: the ···
+			// px-2.5 py-2.5, with the 1.625 more at the top: the ···
 			// button sits where Simple's and GTD's p-2 footers put it, so the
 			// open More menu stays still as its mode switch changes sidebars.
-			a.sbFooterPad(c, p, foot, 9.75, 8.125, 6.5, 6.5)
+			a.sbFooterPad(c, p, 9.75, 8.125, 6.5, 6.5)
 		} else {
 			ui.Box(c).Grow(1)
 		}
@@ -1181,11 +1276,9 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 	})
 }
 
-// sbSectionTitle is Pinned / Projects: Magpie's .nav-gl, 11px at 500,
-// .04em, --muted, in the words' own case.
+// sbSectionTitle is Pinned / Projects: Magpie's .nav-gl (mgLabelText).
 func sbSectionTitle(c *ui.Context, p *theme.Palette, s string) ui.Element {
-	return ui.Text(c, s).FontSize(mgTextLabel).FontWeight(500).LetterSpacing(0.44).LineHeight(1.43).
-		TextColor(p.MutedForeground).NoWrap()
+	return mgLabelText(c, p, s).NoWrap()
 }
 
 func sbCountBadge(c *ui.Context, p *theme.Palette, s string, fg ui.Color) ui.Element {
@@ -1211,60 +1304,49 @@ func (a *App) sbPinnedSection(c *ui.Context, p *theme.Palette) {
 	}
 	sec := ui.Column(c.Key("sbPinned")).Shrink(0)
 	if w3On() {
-		sec.Margin(0, 0, 6.5, 0).Padding(0, 0, 6.5, 0).BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.2))
-	} else {
-		sec.Margin(0, 0, 4, 0)
+		sec.Margin(0, 0, 6.5, 0).BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.2))
 	}
 	sec.Children(func() {
-		// .nav-gl: the words, a chevron that shows the pointer it folds.
-		hdr := ui.ButtonBase(c.Key("sbPinHdr")).Height(w3Num(22, 19.3)).PaddingX(w3Num(8, 6.5)).Gap(w3Num(4, 3.25)).AlignItems(ui.Center).Label(i18n.T("sidebar.pinned.title", "Pinned"))
-		hov := hdr.Hovered()
-		hdr.Children(func() {
-			rot := float32(90)
-			if s.pinnedClosed {
-				rot = 0
-			}
-			chev := func(size float32) ui.Element {
-				ch := ui.Icon(c.Key("sbPinChev"), sbIChevronRight).Size(size, size).TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0)
-				return ch.Rotate(ch.AnimateWith(sbPinChevKey{}, rot, sbPinChevDur, twEaseOut))
-			}
-			if w3On() {
-				chev(11)
-			}
-			sbSectionTitle(c, p, i18n.T("sidebar.pinned.title", "Pinned"))
-			if !w3On() {
-				o := float32(0)
-				if hov || s.pinnedClosed {
-					o = 1
-				}
-				ch := chev(10)
-				ch.Opacity(fadeValue(ch, sbHoverKey{}, o, hoverDuration))
-			}
-			ui.Spacer(c)
-			if w3On() {
-				sbCountBadge(c, p, strconv.Itoa(n)+"/3", p.MutedForeground.Alpha(0.7))
-			}
-		})
+		title := i18n.T("sidebar.pinned.title", "Pinned")
+		hdr := sbHeadRow(ui.ButtonBase(c.Key("sbPinHdr"))).Margin(0, 0, sbHeadUnder(), 0).Label(title) // sidebar_head.go
 		if hdr.Clicked() {
 			s.pinnedClosed = !s.pinnedClosed
 		}
+		if hdr.Hovered() {
+			hdr.Background(sbHoverFill(p))
+		}
+		hdr.Transition(colorFade(200 * time.Millisecond))
+		hdr.Children(func() {
+			sbHeadLead(c, p, !s.pinnedClosed, func() { sbHeadIcon(c, p, sbIPin) })
+			sbHeadName(c, p, title)
+			ui.Spacer(c)
+			if w3On() {
+				sbCountBadge(c, p, strconv.Itoa(n)+"/3", p.MutedForeground.Alpha(0.7)).Padding(0, 4.875).MarginEnd(-4.875)
+			}
+		})
 		wrap := ui.Box(c.Key("sbPinWrap")).Clip().Shrink(0)
 		target := s.proj.pinH
 		if s.pinnedClosed {
 			target = 0
 		}
-		var h float32
-		if s.proj.pinH == 0 {
-			h = wrap.Jump(sbPinHKey{}, target)
-		} else {
-			h = wrap.AnimateWith(sbPinHKey{}, target, sbPinChevDur, twEaseOut)
+		if s.proj.pinH > 0 { // measured
+			wrap.Height(foldHeight(c, wrap, target))
 		}
-		if s.proj.pinH > 0 {
-			wrap.Height(h)
+		glide := s.glideIn
+		o, moving := foldMove(c, wrap, !s.pinnedClosed, false)
+		if moving {
+			wrap.Opacity(o)
+			s.glideIn = nil // it is painted over the list, past the fold's edge
+		}
+		defer func() { s.glideIn = glide }()
+		if s.pinnedClosed && !moving {
+			wrap.Height(0)
+			return
 		}
 		wrap.Children(func() {
-			inner := ui.Column(c.Key("sbPinInner")).Shrink(0).Padding(w3Num(1, 3.25), 0, 0, 0).Gap(w3Num(1, 3.25))
+			inner := ui.Column(c.Key("sbPinInner")).Shrink(0).Padding(0, 0, sbNavSubGap, sbHeadInset()).Gap(w3Num(1, 3.25))
 			inner.Children(func() {
+				sbHeadRule(c, p, sbNavSubGap+3)
 				if n == 0 {
 					ui.MarkBlock(ui.Text(c, i18n.T("sidebar.pinned.empty", "Pin up to three threads from their menu.")).Padding(3.25, 6.5).
 						FontSize(10.5).LineHeight(1.375).TextColor(p.MutedForeground.Alpha(0.55)), false) // z6: a <p>, a capture candidate
@@ -1283,10 +1365,7 @@ func (a *App) sbPinnedSection(c *ui.Context, p *theme.Palette) {
 }
 
 type (
-	sbPinChevKey struct{}
-	sbPinHKey    struct{}
-	sbChevKey    struct{}
-	sbHoverKey   struct{}
+	sbHoverKey struct{}
 )
 
 func (a *App) sbWsDisplayName(id *string) string {
@@ -1295,7 +1374,7 @@ func (a *App) sbWsDisplayName(id *string) string {
 			return sbWsName(ws)
 		}
 	}
-	return i18n.T("sidebar.project.uncategorized", "Uncategorized")
+	return mvUncatLabel()
 }
 
 // sbPinnedRow is a pinned thread: the title over its project's name.
@@ -1307,7 +1386,7 @@ func (a *App) sbPinnedRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 		return
 	}
 	sideActive := !active && a.ux34IsOpenSide(id)
-	row := ui.ButtonBase(c.Key("pin"+id)).MinHeight(44.8).Radius(8.125).Border(1, ui.Color{}).PaddingStart(11.6).PaddingEnd(11.6).AlignItems(ui.Center).Gap(6.5).Label(sbTitle(t))
+	row := ui.ButtonBase(c.Key("pin"+id)).MinHeight(44.8).Radius(8.125).Border(1, ui.Color{}).PaddingStart(sbNavSubPad - 1).PaddingEnd(sbHeadEnd - 1).AlignItems(ui.Center).Gap(6.5).Label(sbTitle(t))
 	a.w8ThreadDrag(row, id, sbTitle(t)) // w8_dnd.go: threadDragProps
 	hovered := row.Hovered()
 	switch {
@@ -1353,7 +1432,7 @@ func (a *App) sbPinnedNavRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 	id := t.ID
 	active := a.current == id
 	sideActive := !active && a.ux34IsOpenSide(id)
-	row := ui.ButtonBase(c.Key("pin" + id)).Height(mgNavSubH).Radius(mgNavSubRadius).PaddingX(8).Gap(8).AlignItems(ui.Center).Label(sbTitle(t))
+	row := ui.ButtonBase(c.Key("pin" + id)).Height(mgNavSubH).Radius(mgNavSubRadius).PaddingStart(sbNavSubPad).PaddingEnd(sbHeadEnd).Gap(7).AlignItems(ui.Center).Label(sbTitle(t))
 	a.w8ThreadDrag(row, id, sbTitle(t)) // w8_dnd.go: threadDragProps
 	hovered := row.Hovered()
 	switch {
@@ -1371,7 +1450,9 @@ func (a *App) sbPinnedNavRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 	unpinned := false
 	row.Children(func() {
 		var pin sbInk // sb_marks.go: a click unpins
-		pin, unpinned = sbMarkButton(c, "sb-unpin", sbIPin, 12, p.MutedForeground.Alpha(0.8), p.Foreground, i18n.T("sidebar.pinned.unpin", "Unpin from sidebar"))
+		ui.Box(c).Size(sbHeadIconW(), sbHeadIconW()).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+			pin, unpinned = sbMarkButton(c, "sb-unpin", sbIPin, 12, p.MutedForeground.Alpha(0.8), p.Foreground, i18n.T("sidebar.pinned.unpin", "Unpin from sidebar"))
+		})
 		tt := ui.Text(c, sbTitle(t)).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(1.3).
 			FontWeight(sbRowWeight(active || sideActive)).TextColor(fg)
 		lit := a.sbLamp(c, p, row, tt, id, fg, active || sideActive) // sidebar_lamp.go: the pin and the pen take the light too
@@ -1448,7 +1529,7 @@ func (a *App) sbProjHeader(c *ui.Context, p *theme.Palette) {
 				ui.Icon(c.Key("sbProjIcon"), luFolderKanban).Size(9.5, 9.5).TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0)
 			})
 			sbSectionTitle(c, p, i18n.T("settings.appearance.sidebarProject", "Projects"))
-			label := i18n.T("workspace.selectDirectory", "Add Project")
+			label := i18n.T("workspace.selectDirectory", "Add project")
 			b := ui.ButtonBase(c.Key("sbAddProj")).Size(18, 18).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label)
 			if b.Hovered() {
 				b.Background(p.Foreground.Alpha(0.06))
@@ -1510,13 +1591,12 @@ func (a *App) sbProjHasTop() bool {
 
 func (a *App) sbProjAddView(c *ui.Context, p *theme.Palette) {
 	s := &a.sb
-	label := i18n.T("workspace.addWorkspace", "Add Project")
+	label := i18n.T("workspace.addWorkspace", "Add project")
 	box := ui.Box(c.Key(sbProjItemKey{sbPKAdd, ""})).Padding(0, 0, 3.25, 0)
 	a.sbmoNoteRow("__add__", box)
 	box.Children(func() {
-		b := ui.ButtonBase(c.Key("sbAddProj")).Height(mgRowH).Radius(mgRowRadius).PaddingStart(5.4).PaddingEnd(6.5).Gap(8).AlignItems(ui.Center).Label(label)
+		b := sbHeadRow(ui.ButtonBase(c.Key("sbAddProj"))).PaddingStart(sbHeadIconX).Label(label)
 		hov := b.Hovered()
-		b.Border(1, ui.Color{})
 		if hov {
 			b.Background(sbHoverFill(p))
 		}
@@ -1527,23 +1607,24 @@ func (a *App) sbProjAddView(c *ui.Context, p *theme.Palette) {
 		}
 		fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 		b.Children(func() {
-			ui.Box(c).Size(18, 18).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, luFolderPlus).Size(13, 13).TextColor(fg)
+			w := sbHeadIconW()
+			ui.Box(c).Size(w, w).Shrink(0).MarginEnd(sbHeadNameX() - sbHeadIconX - w).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, luFolderPlus).Size(sbHeadGlyph, sbHeadGlyph).TextColor(fg)
 			})
 			ui.Text(c, label).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjHeaderFs).LineHeight(1.4).TextColor(fg)
 			ui.Spacer(c)
 			// Always there, quieter until the pointer comes: hidden under
 			// it, people took the totals for gone (Discord: Lifesign).
-			cnt := ui.Row(c.Key("sbProjCounts")).Gap(3.25).AlignItems(ui.Center).Shrink(0)
+			cnt := ui.Row(c.Key("sbProjCounts")).Gap(5).AlignItems(ui.Center).Shrink(0)
 			o := float32(0.6)
 			if hov {
 				o = 1
 			}
 			cnt.Opacity(fadeValue(cnt, sbHoverKey{}, o, 200*time.Millisecond))
 			cnt.Children(func() {
-				sbCountBadge(c, p, strconv.Itoa(s.proj.projects), p.MutedForeground)
+				sbHeadCount(c, p, s.proj.projects)
 				ui.Text(c, "/").FontSize(10).LineHeight(1.43).TextColor(p.MutedForeground)
-				sbCountBadge(c, p, strconv.Itoa(s.proj.total), p.MutedForeground)
+				sbHeadCount(c, p, s.proj.total)
 			})
 		})
 		if b.Clicked() {
@@ -1597,16 +1678,14 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 		if g.ws != nil {
 			wsID = g.ws.ID
 		}
-		box := ui.Box(c.Key(it.key)).Padding(0, 0, 1, w3Num(sbNavSubInset, 26))
-		a.sbProjMotion(c, box, it, g.id)
+		box := ui.Box(c.Key(it.key)).Padding(0, 0, 1, sbHeadInset())
 		box.Children(func() {
 			sbNavSubRule(c, p, it)
 			a.sbThreadGroupHeader(c, p, "ptg:"+g.id+":"+it.tg.ID, *it.tg, it.tgMembers, wsID)
 		})
 	case sbPKLgRow:
-		leftPad := w3Num(sbNavSubInset, 26)
+		leftPad := sbHeadInset()
 		box := ui.Box(c.Key(it.key)).Padding(0, 0, sbLastGap(it), leftPad)
-		a.sbProjMotion(c, box, it, g.id)
 		box.Children(func() {
 			sbNavSubRule(c, p, it)
 			rowGap := w3Num(6, 4.875)
@@ -1634,9 +1713,8 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 		if it.last && !w3On() {
 			pitch += sbNavSubGap
 		}
-		leftPad := w3Num(sbNavSubInset, 26)
+		leftPad := sbHeadInset()
 		box := ui.Box(c.Key(it.key)).Padding(0, 0, pitch-h, leftPad)
-		a.sbProjMotion(c, box, it, g.id)
 		a.sbmoRowMotion(c, box, t.ID, a.sbGhostAt(it.ti), pitch)
 		box.Children(func() {
 			sbNavSubRule(c, p, it)
@@ -1654,7 +1732,7 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 				}
 			}
 			if it.inTG {
-				wrap := ui.Column(c.Key("ptg-row:"+t.ID)).Shrink(0).Padding(0, 0, 0, hdsKidIndent)
+				wrap := ui.Column(c.Key("ptg-row:"+t.ID)).Shrink(0).Padding(0, 0, 0, sbHeadKidIn())
 				if it.tg != nil {
 					a.sbGroupDropTarget(p, wrap, *it.tg)
 				}
@@ -1663,7 +1741,7 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 					if it.tgFirst {
 						above = 8
 					}
-					hdsKidLink(c, p, above, it.tgLast)
+					sbHeadKidLine(c, p, above, it.tgLast)
 					renderInner()
 				})
 				return
@@ -1672,17 +1750,14 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 		})
 		w3TreeRail(c, box, it.idx == len(g.threads)-1) // w3_tree.go
 	case sbPKFold:
-		box := ui.Box(c.Key(it.key)).Height(24+sbLastGap(it)).Shrink(0).Padding(0, 0, sbLastGap(it), w3Num(sbNavSubInset, 18))
-		a.sbProjMotion(c, box, it, g.id)
+		box := ui.Box(c.Key(it.key)).Height(24+sbLastGap(it)).Shrink(0).Padding(0, 0, sbLastGap(it), sbHeadInset())
 		box.Children(func() {
 			revealed := it.hidden < 0
 			label := i18n.T("sidebar.project.showRecent", "Show recent only")
-			icon := sbIChevronUp
 			if !revealed {
 				label = i18n.T("sidebar.project.showAll", "Show all · {{count}} more", "count", it.hidden)
-				icon = sbIChevronDown
 			}
-			b := ui.ButtonBase(c.Key("fold")).MinHeight(21.9).Radius(radiusMd).Padding(3.25, w3Num(9, 8.125)).Gap(4.875).AlignItems(ui.Center).Label(label)
+			b := ui.ButtonBase(c.Key("fold")).MinHeight(21.9).Radius(radiusMd).Padding(3.25, sbNavSubPad).Gap(4.875).AlignItems(ui.Center).Label(label)
 			sbNavSubRule(c, p, it)
 			fg := p.MutedForeground.Alpha(0.8)
 			if b.Hovered() {
@@ -1691,26 +1766,24 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 			b.Transition(colorFade(hoverDuration))
 			fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 			b.Children(func() {
-				ui.Icon(c, icon).Size(9.75, 9.75).TextColor(fg).Opacity(0.7).Shrink(0)
+				foldTurn(c, ui.Icon(c, sbIChevronDown).Size(9.75, 9.75).TextColor(fg).Opacity(0.7).Shrink(0), revealed, 0, 180)
 				ui.Text(c, label).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(11).LineHeight(1.43).TextColor(fg)
 			})
 			if b.Clicked() {
-				s.projRevealed[g.id] = !s.projRevealed[g.id]
-				s.proj.rev++
+				a.sbProjToggleAll(g.id, 0)
 			}
 		})
 	case sbPKIdleFold:
 		a.ux25IdleFoldView(c, p, it)
 	case sbPKEmpty:
-		box := ui.Box(c.Key(it.key)).Height(24+sbLastGap(it)).Shrink(0).Padding(0, 0, sbLastGap(it), w3Num(sbNavSubInset, 18))
-		a.sbProjMotion(c, box, it, g.id)
+		box := ui.Box(c.Key(it.key)).Height(24+sbLastGap(it)).Shrink(0).Padding(0, 0, sbLastGap(it), sbHeadInset())
 		box.Children(func() {
 			sbNavSubRule(c, p, it)
 			empty := i18n.T("sidebar.project.noThreads", "No threads yet")
 			if g.filtered {
 				empty = i18n.T("sidebar.project.filterEmpty", "No matching chats")
 			}
-			e := ui.Text(c, empty).Padding(3.25, w3Num(9, 8.125)).MinHeight(21.9).
+			e := ui.Text(c, empty).Padding(3.25, sbNavSubPad).MinHeight(21.9).
 				FontSize(11).LineHeight(1.43).TextColor(p.MutedForeground.Alpha(0.8))
 			if w3On() {
 				e.Italic()
@@ -1750,21 +1823,18 @@ func sbLastGap(it *sbProjItem) float32 {
 // left of a project's threads, under its header's chevron. Retro themes
 // draw their own tree rail.
 func sbNavSubRule(c *ui.Context, p *theme.Palette, it *sbProjItem) {
-	if w3On() {
-		return
-	}
 	bottom := float32(0)
 	if it.last { // ends 3 short of the last row's foot, as .nav-sub::before
 		bottom = sbLastGap(it) + 3
 	}
-	ui.Box(c.Key("navsub")).Absolute().Left(sbNavSubRuleX).Top(0).Bottom(bottom).Width(1).Background(lineSoft(p)).PassThrough()
+	sbHeadRule(c, p, bottom)
 }
 
 // sbGroupHeader is a project's header: chevron, tile, name, the count
 // that turns into the card and new-thread buttons on hover.
 func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 	s := &a.sb
-	closed := s.projCollapsed[g.id] || s.mo.closeID == g.id
+	closed := s.projCollapsed[g.id]
 	unread, failed, working := false, false, false
 	if closed {
 		for _, ti := range g.threads {
@@ -1784,15 +1854,12 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 			working = working || a.sbBusy(id)
 		}
 	}
-	a.sbmoHeaderBox(c, g, ui.Box(c.Key(sbProjItemKey{sbPKHeader, g.id})).Padding(0, 0, w3Num(2, 3.25), 0)).Children(func() {
-		// In modern mode h carries a 1px transparent border, so PaddingEnd(7)
-		// (and Right(7) inside the padding box) lands at R - 8, lining up its
-		// spinner, unread dot and hover buttons with the thread rows below.
-		h := ui.ButtonBase(c.Key("hdr")).Height(w3Num(mgRowH, 23.5)).Radius(mgRowRadius).PaddingStart(6.5).PaddingEnd(w3Num(7, 6.5)).Gap(4.875).AlignItems(ui.Center).Label(g.name)
-		hov := h.Hovered() // z6: Height 23.5 under retro: borderless 3+17.5+3
+	a.sbmoHeaderBox(c, g, ui.Box(c.Key(sbProjItemKey{sbPKHeader, g.id})).Padding(0, 0, sbHeadUnder(), 0)).Children(func() {
+		// Its marks end on sbHeadEnd, as the thread rows' below.
+		h := sbHeadRow(ui.ButtonBase(c.Key("hdr"))).Gap(w3Num(0, 4.875)).Label(g.name)
+		hov := h.Hovered()
 		// Magpie's side-nav row: no edge and no ground, --pill under the
 		// pointer, open or shut alike.
-		h.Border(1, ui.Color{})
 		if a.sb.mo.hlProj == g.id && g.id != "" {
 			h.Background(p.Foreground.Alpha(.09)) // just added: sb_reveal.go
 		} else if hov {
@@ -1809,7 +1876,7 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 		ho = fadeValue(h, sbHoverKey{}, ho, 200*time.Millisecond)
 		newClicked, cardClicked := false, false
 		drawUnreadDot := func() {
-			dot := sbSky.Alpha(0.7)
+			dot := sbNewsInk(p)
 			if failed {
 				dot = p.Destructive.Alpha(0.85)
 			}
@@ -1826,9 +1893,10 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 		}
 		drawHoverBtns := func() {
 			btn := func(key string, icon *ui.SVG, label string) bool {
-				b := ui.ButtonBase(c.Key(key)).Size(18, 18).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label)
-				fg := p.MutedForeground.Alpha(0.7)
+				b := ui.ButtonBase(c.Key(key)).Size(sbHeadBtn, sbHeadBtn).Radius(5).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label)
+				fg := p.MutedForeground.Alpha(0.8)
 				if b.Hovered() {
+					b.Background(p.Foreground.Alpha(0.07))
 					fg = p.Foreground
 				}
 				b.Children(func() {
@@ -1850,7 +1918,7 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 		h.Children(func() {
 			// MinWidth 0: a long name ellipsizes instead of pushing the
 			// count and New chat past the sidebar's edge (Discord: Sloan).
-			left := ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(w3Num(9, 6.5)).AlignItems(ui.Center)
+			left := ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center)
 			var restW float32
 			if !w3On() {
 				addRest := func(w float32) {
@@ -1880,71 +1948,56 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 					reserve = restW + 6
 				}
 				if hov || a.w8PlusLive(c, g) || ho > 0 {
-					btnW := float32(18)
+					btnW := float32(sbHeadBtn)
 					if g.ws != nil {
 						btnW = sbProjCountW
 					}
-					reserve = max(reserve, btnW+6)
+					reserve = max(reserve, btnW-sbHeadBtnOut+6)
 				}
 				if reserve > 0 {
 					left.PaddingEnd(reserve)
 				}
 			}
 			left.Children(func() {
-				// Magpie's side-nav row: the tile where its icon is, the name 9
-				// after it; a project shut shows its chevron after the name.
-				ch := ui.Icon(c.Key("chev"), sbIChevronRight).Size(11, 11).TextColor(p.MutedForeground.Alpha(0.5)).Shrink(0).Hidden(!w3On())
-				rot := float32(90)
-				if closed {
-					rot = 0
-				}
-				ch.Rotate(ch.AnimateWith(sbChevKey{}, rot, sbProjChevDur, twEaseOut))
-				tile := ui.Box(c).Size(w3Num(16, 18), w3Num(16, 18)).Radius(6).Shrink(0).Justify(ui.Center).AlignItems(ui.Center)
-				w3TreeGlyphs(c, ch, tile, closed) // w3_tree.go: [+] box and Folder98
-				tfg := p.MutedForeground
-				img := a.ux55Image(g.ws) // ux55_project_favicon.go: a picture goes without the tile
-				if img == nil && w3On() {
-					tile.Radius(4.5).Background(p.Muted) // --pill: a quiet chip, no edge
-				}
-				tile.Children(func() {
+				logo := a.ux55ImageURL(g.ws) // ux55_project_favicon.go
+				img, _ := pjDataImage(logo)
+				sbHeadLead(c, p, !closed, func() {
 					switch {
+					case w3On():
+						w3Folder(c, closed) // w3_tree.go
 					case img != nil:
-						ui.Image(c, img).Size(16, 16).Fit(ui.Contain).Radius(3.25)
+						hdsLogoAlone(c, p, logo, img, 16, 3.25)
 					case g.emoji:
 						ui.Text(c, g.glyph).FontSize(11).LineHeight(1)
 					case g.chats:
-						ui.Icon(c.Key("chats"), luMessageSquare).Size(13, 13).TextColor(tfg.Alpha(0.75))
-					case w3On():
-						ui.Text(c, g.glyph).FontSize(9).FontWeight(600).LineHeight(1).TextColor(tfg)
+						sbHeadIcon(c, p, luMessageSquare)
 					default:
 						// A plain folder, not the name's first letter again:
 						// the letter said nothing the name beside it didn't.
-						ui.Icon(c.Key("fold"), luFolder).Size(13, 13).TextColor(tfg.Alpha(0.75))
+						sbHeadIcon(c, p, luFolder)
 					}
 				})
-				ui.Text(c, g.name).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjHeaderFs).LineHeight(1.4).
-					FontWeight(sbProjHeaderWeight()).TextColor(sbProjHeaderFg(p)) // a heading over its chats, not one more of them
-				if closed && !w3On() {
-					ui.Icon(c.Key("shut"), sbIChevronRight).Size(10, 10).TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0).MarginStart(-4)
-				}
+				sbHeadName(c, p, g.name) // a heading over its chats, not one more of them
 				if w3On() {
 					ui.Spacer(c)
-					if g.remote {
-						ui.Icon(c, sbIServer).Size(10, 10).TextColor(p.MutedForeground.Alpha(0.6)).Shrink(0)
-					}
-					if unread {
-						drawUnreadDot()
-					}
-					if working {
-						p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs).Shrink(0)
-					}
-					if g.proposal {
-						drawProposal()
-					}
+					ui.Row(c.Key("marks")).Shrink(0).MarginStart(6.5).Gap(6.5).AlignItems(ui.Center).Children(func() {
+						if g.remote {
+							ui.Icon(c, sbIServer).Size(10, 10).TextColor(p.MutedForeground.Alpha(0.6)).Shrink(0)
+						}
+						if unread {
+							drawUnreadDot()
+						}
+						if working {
+							p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs).Shrink(0)
+						}
+						if g.proposal {
+							drawProposal()
+						}
+					})
 				}
 			})
 			if w3On() {
-				slot := ui.Row(c).Width(sbProjCountW).Height(18).Shrink(0).Justify(ui.End).AlignItems(ui.Center)
+				slot := ui.Row(c).Width(sbProjCountW).Height(sbHeadBtn).Shrink(0).Justify(ui.End).AlignItems(ui.Center)
 				slot.Children(func() {
 					if ho < 1 {
 						n := len(g.threads)
@@ -1955,11 +2008,11 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 							if g.filtered {
 								ui.Icon(c.Key("filt"), luListFilter).Size(11, 11).TextColor(p.Primary).Shrink(0)
 							}
-							sbCountBadge(c, p, strconv.Itoa(n), p.MutedForeground.Alpha(0.7)).Padding(0, 4.875)
+							sbCountBadge(c, p, strconv.Itoa(n), p.MutedForeground.Alpha(0.7)).Padding(0, 4.875).MarginEnd(-4.875)
 						})
 					}
 					if ho > 0 {
-						ui.Row(c).Absolute().Right(0).Top(0).Bottom(0).Gap(3.25).AlignItems(ui.Center).Opacity(ho).Children(drawHoverBtns)
+						ui.Row(c).Absolute().Right(-sbHeadBtnOut).Top(0).Bottom(0).Gap(2).AlignItems(ui.Center).Opacity(ho).Children(drawHoverBtns)
 					}
 				})
 				return
@@ -1968,7 +2021,7 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 			// sit flush at the row's right edge (aligned with thread rows'
 			// spinners and unread dots) and crossfade with the hover buttons.
 			if ho < 1 && restW > 0 {
-				rest := ui.Row(c).Absolute().Right(7).Top(0).Bottom(0).Gap(6).AlignItems(ui.Center).Opacity(1 - ho).PassThrough()
+				rest := ui.Row(c).Absolute().Right(sbHeadEnd).Top(0).Bottom(0).Gap(6).AlignItems(ui.Center).Opacity(1 - ho).PassThrough()
 				if ho > 0 {
 					rest.IgnoreInput(true)
 				}
@@ -1995,9 +2048,7 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 				})
 			}
 			if ho > 0 {
-				ui.Row(c).Absolute().Right(7).Top(0).Bottom(0).AlignItems(ui.Center).Opacity(ho).Children(func() {
-					ui.Row(c).Height(18).Gap(3.25).AlignItems(ui.Center).Children(drawHoverBtns)
-				})
+				ui.Row(c).Absolute().Right(sbHeadEnd - sbHeadBtnOut).Top(0).Bottom(0).Gap(2).AlignItems(ui.Center).Opacity(ho).Children(drawHoverBtns)
 			}
 		})
 		switch {
@@ -2013,6 +2064,7 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 			}
 		case h.Clicked() && c.Modifiers()&ui.Alt != 0: // pa_projall.go: Option-click folds or opens them all
 			a.paSetAll(!s.projCollapsed[g.id])
+		case h.Clicked() && a.pjSideIconClose(g.id): // a press beside its open icon popover
 		case h.Clicked():
 			a.sbProjToggle(g.id)
 		}
@@ -2020,7 +2072,9 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 			b := h.Bounds()
 			x, y, _ := h.PointerPosition()
 			s.wsMenu = &sbWsMenuState{wsID: g.id, x: b.X + x, y: b.Y + y}
+			a.pjSideIconClose(g.id)
 		}
+		a.pjSideIcon(c, p, g.ws, h) // pj_sideicon.go
 	})
 }
 
@@ -2035,9 +2089,9 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 	menuOpen := a.sb.menu != nil && a.sb.menu.threadID == id
 	row := ui.ButtonBase(c.Key("row")).Label(title)
 	if w3On() {
-		row.MinHeight(43.9).Radius(mgRowRadius).Border(1, ui.Color{}).PaddingY(5.2).PaddingStart(11.6).PaddingEnd(11.6).AlignItems(ui.Center)
+		row.MinHeight(43.9).Radius(mgRowRadius).Border(1, ui.Color{}).PaddingY(5.2).PaddingStart(sbNavSubPad - 1).PaddingEnd(sbHeadEnd - 1).AlignItems(ui.Center)
 	} else { // Magpie's .nav-sub > button: 26 high, 0 10 in, 6 round
-		row.MinHeight(mgNavSubH).Radius(mgNavSubRadius).PaddingY((mgNavSubH - 16.25) / 2).PaddingStart(9).PaddingEnd(8).AlignItems(ui.Center)
+		row.MinHeight(mgNavSubH).Radius(mgNavSubRadius).PaddingY((mgNavSubH - 16.25) / 2).PaddingStart(sbNavSubPad).PaddingEnd(sbHeadEnd).AlignItems(ui.Center)
 	}
 	rowGap := w3Num(6, 4.875)
 	if it.nest.isLgLeaf {
@@ -2076,47 +2130,53 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 		fg = p.Foreground
 	}
 	fg = w3SideRow(c, row, active, fg) // w3_retro.go
+	if active && w3On() {
+		p = w3SelPalette(p, fg)
+	}
 	fg = fadeColor(row, fgKey{}, fg, 200*time.Millisecond)
 	delClicked, starClicked, foldClicked := false, false, false
 	x := a.sbExtraOf(id)
 	show := hovered || menuOpen || a.armedDelete == id
 	split := !a.sbBusy(id) && a.sbInSplit(id)
-	// What stands at the line's end over the time: it gives way to them.
-	over := renaming || show || split || a.sbBusy(id) || a.threadUnread(id)
-	// The hover × and the armed Delete stand in the row's flow, at its end:
-	// laid over it they covered the title's end (the armed Delete half of
-	// it), and the title, no shorter for them, ran on under them.
-	inflow := show && !renaming && !split && !a.sbBusy(id)
-	if inflow {
-		row.PaddingEnd(4.875)
-	}
 	row.Children(func() {
-		col := ui.Column(c).Grow(1).MinWidth(0)
-		switch {
-		case inflow:
-		case w3On():
-			col.PaddingEnd(9.75)
-		case over:
-			col.PaddingEnd(16)
+		if !it.nest.isLgLeaf && it.nest.depth > 0 {
+			leadNestConnector(c, p, w3Num(mgNavSubH, 43.9))
 		}
+		col := ui.Column(c).Grow(1).MinWidth(0)
+		over := false
 		col.Children(func() {
 			ui.Row(c).Gap(rowGap).AlignItems(ui.Center).Children(func() {
-				foldClicked = a.sbNestChevron(c, p, id, it.nest.kids, fg) // fork_nest.go: a source folds its forks
+				var arrow func()
+				if it.nest.kids > 0 { // fork_nest.go: a source folds its forks
+					arrow = func() {
+						var on bool
+						foldClicked, on = a.sbNestFold(c, id, it.nest.kids, fg)
+						show = a.sbFoldStill(it.key, on, show)
+					}
+				}
 				var star sbInk
-				if t.IsFavorited {
-					star, starClicked = a.sbStarMark(c, id, 13) // sb_marks.go: a click unfavourites
+				if t.IsFavorited { // in the icon column, the title under the project's name
+					sbHeadMark(c, rowGap, func() { star, starClicked = a.sbStarMark(c, id, 13) }) // sb_marks.go: a click unfavourites
 				}
 				var lit *sbLit // the torch lights the row's icons with its title
 				if renaming {
 					a.sbRenameInput(c, p, id, title, fg)
+					if arrow != nil {
+						arrow()
+					}
 				} else {
-					tt := ui.Text(c, title).Grow(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(16.25 / sbProjTitleFs).
-						FontWeight(sbRowWeight(active || sideActive)).TextColor(fg)
-					lit = a.sbLamp(c, p, row, tt, id, fg, active || sideActive || menuOpen) // sidebar_lamp.go
-					lit.lightAll(star)
-					a.gwcRedact(tt, fg, gwcBar)
+					sbFoldAfter(c, func() ui.Element {
+						wt, fg := a.sbTitleFace(p, id, active || sideActive, a.threadUnread(id), fg)
+						tt := ui.Text(c, title).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(16.25 / sbProjTitleFs).
+							FontWeight(wt).TextColor(fg)
+						lit = a.sbLamp(c, p, row, tt, id, fg, active || sideActive || menuOpen) // sidebar_lamp.go
+						lit.lightAll(star)
+						return a.gwcRedact(tt, fg, gwcBar)
+					}, arrow)
 					lit.lightAll(a.sbDraftPen(c, p, id, 12))
 				}
+				// What stands at the line's end over the time: it gives way to them.
+				over = renaming || show || split || a.sbBusy(id) || a.threadUnread(id)
 				if it.merged {
 					col := sbVioletLight.Alpha(0.6)
 					if p.Dark {
@@ -2134,13 +2194,30 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 				}
 			})
 			if it.sub != "" && w3On() {
+				subFg := p.MutedForeground.Alpha(0.8)
+				if qq2006On() && !active && !sideActive {
+					subFg = w3Re(qqC.sub)
+				} else if qq2006On() {
+					subFg = ui.Hex("#dceeff")
+				}
 				ui.Text(c, it.sub).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
-					FontSize(sbProjSubFs).LineHeight(sbProjSubLh/sbProjSubFs).FontWeight(z6rActiveWeight(active || sideActive)).TextColor(p.MutedForeground.Alpha(0.8)).
+					FontSize(sbProjSubFs).LineHeight(sbProjSubLh/sbProjSubFs).FontWeight(z6rActiveWeight(active || sideActive)).TextColor(subFg).
 					Tooltip(it.tip).Margin(1, 0, 0, 0)
 			}
 			a.sbPartnerLine(c, p, id, x, 13)
 			sbWaitingLines(c, p, x, 1, 0.1)
 		})
+		// The hover × and the armed Delete stand in the row's flow, at its
+		// end: laid over it they covered the title's end (the armed Delete
+		// half of it), and the title, no shorter for them, ran on under them.
+		switch {
+		case show && !renaming && !split && !a.sbBusy(id):
+			row.PaddingEnd(4.875)
+		case w3On():
+			col.PaddingEnd(9.75)
+		case over:
+			col.PaddingEnd(16)
+		}
 		switch {
 		case renaming:
 		case split:
@@ -2159,7 +2236,9 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 			// × (22) and the armed Delete would make the row taller under
 			// the pointer and push the rows below down.
 			ui.Row(c).Shrink(0).Height(16.25).MarginStart(4.875).AlignItems(ui.Center).Children(func() {
-				delClicked = a.sbArchiveButton(c, p, t) // ux38_archive.go
+				if a.armedDelete != id { // armed, Delete holds the row's end alone (threadRow)
+					delClicked = a.sbArchiveButton(c, p, t) // ux38_archive.go
+				}
 				delClicked = a.deleteButton(c, p, id) || delClicked
 			})
 		case a.threadUnread(id):
@@ -2189,7 +2268,7 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 func (a *App) sbProjSelectRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 	id := t.ID
 	on := a.selected[id]
-	row := ui.ButtonBase(c.Key("sel")).MinHeight(29.3).Radius(radiusMd).Border(1, ui.Color{}).Padding(1.625, 8.125).Gap(6.5).AlignItems(ui.Center).Label(sbTitle(t))
+	row := ui.ButtonBase(c.Key("sel")).MinHeight(29.3).Radius(radiusMd).Border(1, ui.Color{}).Padding(1.625, sbNavSubPad-1).Gap(6.5).AlignItems(ui.Center).Label(sbTitle(t))
 	switch {
 	case on:
 		row.Border(1, p.Border.Alpha(0.35)).Background(p.Foreground.Alpha(0.05))

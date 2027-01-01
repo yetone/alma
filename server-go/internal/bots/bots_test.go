@@ -394,6 +394,7 @@ type postedMsg struct {
 	text     string
 	botID    string
 	source   string
+	model    string // what the author says it was written with
 }
 
 func (f *fakeHost) CreateRoomThread(ctx context.Context, title, _, _ string) (string, error) {
@@ -588,12 +589,12 @@ func (f *fakeHost) PostRoomMessage(_ context.Context, threadID, text string, aut
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.msgSeq++
-	bid := ""
+	bid, ran := "", ""
 	if author != nil {
-		bid = author.BotID
+		bid, ran = author.BotID, author.Model
 	}
 	id := "msg_" + strconv.Itoa(f.msgSeq)
-	f.posted = append(f.posted, postedMsg{threadID: threadID, text: text, botID: bid, source: source})
+	f.posted = append(f.posted, postedMsg{threadID: threadID, text: text, botID: bid, source: source, model: ran})
 	if f.msgTexts == nil {
 		f.msgTexts = map[string]string{}
 	}
@@ -892,6 +893,9 @@ func TestRoutesAndTurnTokenAntiSpoofing(t *testing.T) {
 		PastDMThreads: func(context.Context, *BotProfile) ([]any, error) {
 			return []any{map[string]any{"threadId": "dm_old"}}, nil
 		},
+		OpenChat: func(_ context.Context, _ *BotProfile, replace string) (string, bool, error) {
+			return "chat_after_" + replace, true, nil
+		},
 		ConsultBot: func(_ context.Context, target *BotProfile, question, _ string) (string, error) {
 			return "Answer from " + target.Slug + ": " + question, nil
 		},
@@ -957,6 +961,16 @@ func TestRoutesAndTurnTokenAntiSpoofing(t *testing.T) {
 	})
 	if rec.Code != 403 {
 		t.Fatalf("expected 403 when a turn starts a bot's chat over, got %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doReq("POST", "/api/bots/"+desID+"/chats", map[string]any{}, map[string]string{
+		"X-Alma-Turn-Token": almaTok,
+	})
+	if rec.Code != 403 {
+		t.Fatalf("expected 403 when a turn opens a chat with a bot, got %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doReq("POST", "/api/bots/"+desID+"/chats", map[string]any{"replace": "x"}, nil)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"threadId":"chat_after_x"`) {
+		t.Fatalf("opening a chat with a bot: %d %s", rec.Code, rec.Body.String())
 	}
 	rec = doReq("POST", "/api/bots/"+desID+"/dm/new", map[string]any{}, nil)
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"threadId":"dm_new"`) || !strings.Contains(rec.Body.String(), `"previousThreadId":"dm_old"`) {

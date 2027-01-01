@@ -312,15 +312,15 @@ func (c *Client) ArtFetchBytes(ctx context.Context, u string, limit int64) ([]by
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		// The server's own {error} says which 404 it is: "File not found"
 		// or a workspace/route it does not know.
-		msg := resp.Status
+		msg, code := resp.Status, ""
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		var e struct {
-			Error string `json:"error"`
+			Error json.RawMessage `json:"error"`
 		}
-		if json.Unmarshal(data, &e) == nil && e.Error != "" {
-			msg = e.Error
+		if json.Unmarshal(data, &e) == nil && len(e.Error) > 0 {
+			msg, code = parseAPIError(data)
 		}
-		return nil, &Error{Status: resp.StatusCode, Message: msg}
+		return nil, &Error{Status: resp.StatusCode, Message: msg, Code: code}
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err == nil && int64(len(b)) > limit {

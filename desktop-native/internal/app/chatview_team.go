@@ -1161,23 +1161,20 @@ func (a *App) cvTeamRail(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 					if b.Clicked() {
 						st.archivedOpen = !show
 					}
-					rot := float32(0)
-					if show {
-						rot = 90
-					}
 					b.Children(func() {
-						ic := ui.Icon(c, cvtiChevronRight).Size(11, 11).TextColor(fg).Shrink(0)
-						ic.Rotate(fadeValue(ic, "rot", rot, hoverDuration))
+						foldTurn(c, ui.Icon(c, cvtiChevronRight).Size(11, 11).TextColor(fg).Shrink(0), show, 0, 90)
 						ui.Text(c, T("team.rail.archived", "")).FontSize(11).LineHeight(1.4).TextColor(fg).Grow(1)
 						ui.Text(c, itoa(nArchived)).FontSize(11).LineHeight(1.4).TextColor(p.MutedForeground.Alpha(0.7))
 					})
-					if show {
-						for i := range st.channels {
-							if ch := &st.channels[i]; ch.ArchivedAt != nil {
-								a.cvTeamChannelRow(c, p, st, ch, ch.ThreadID == sel)
+					foldBody(c, "tm-archived", show, foldOpts{over: 1.625}, func(in ui.Element, _ bool) {
+						in.Gap(1.625).Children(func() {
+							for i := range st.channels {
+								if ch := &st.channels[i]; ch.ArchivedAt != nil {
+									a.cvTeamChannelRow(c, p, st, ch, ch.ThreadID == sel)
+								}
 							}
-						}
-					}
+						})
+					})
 				}
 			})
 		})
@@ -1526,7 +1523,7 @@ func (a *App) cvTeamMessages(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 		m2TeamRemSpacing(&st.mdTheme) // m2: the prose spacings are rems (m2_team_md.go)
 		st.md.Theme = &st.mdTheme
 		st.md.CodeBlock, st.md.Code, st.md.OnLink, st.md.LoadImage = a.md.CodeBlock, a.md.Code, a.md.OnLink, a.md.LoadImage
-		st.md.OnLinkClick = a.md.OnLinkClick
+		st.md.OnLinkClick, st.md.CodeClick = a.md.OnLinkClick, a.md.CodeClick
 		st.md.Math, st.md.InlineMath = a.md.Math, a.md.InlineMath
 		st.mdReady, st.mdDark = true, p.Dark
 	}
@@ -1935,7 +1932,7 @@ func (a *App) cvTeamHitRow(c *ui.Context, p *theme.Palette, st *cvTeamState, h *
 func (a *App) cvTeamArchivedNote(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 	ui.Row(c.Key("tm-archived-note")).Height(39).Shrink(0).AlignItems(ui.Center).Gap(9.75).Padding(0, 16.25).
 		BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(0.6)).Children(func() {
-		ui.Text(c, "This channel is archived — nobody can post here.").FontSize(textSm).LineHeight(lhSm).
+		ui.Text(c, i18n.T("team.channelArchivedNote", "This channel is archived — nobody can post here.")).FontSize(textSm).LineHeight(lhSm).
 			TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Grow(1).Shrink(1)
 		if st.status.Mode != "host" {
 			return
@@ -1951,7 +1948,9 @@ func (a *App) cvTeamArchivedNote(c *ui.Context, p *theme.Palette, st *cvTeamStat
 		if b.Clicked() {
 			a.cvTeamSetArchived(st, false)
 		}
-		b.Children(func() { ui.Text(c, "Reopen").FontSize(textXs).LineHeight(lhXs).TextColor(fg) })
+		b.Children(func() {
+			ui.Text(c, i18n.T("team.channelReopen", "Reopen")).FontSize(textXs).LineHeight(lhXs).TextColor(fg)
+		})
 	})
 }
 
@@ -2466,7 +2465,11 @@ func (a *App) cvTeamMembers(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 						}
 						ui.Spacer(c)
 						if !r.me {
-							a.teamSavePerson(c, p, &st.ts, r.id, r.name, hover)
+							op := float32(0)
+							if hover {
+								op = 1
+							}
+							a.teamSavePerson(c.Key("save"), p, &st.ts, r.id, r.name, fadeValue(e, teamOpacityKey{}, op, hoverDuration))
 						}
 					})
 				}

@@ -18,11 +18,16 @@ import (
 // navigate enters id ("" = new chat), recording where we came from.
 func (a *App) navigate(id string) {
 	a.rcRoot().updRestoreUserNav()
-	if a.rc.parent != nil && herdr.IsAgentsPath(id) { // herdr is this computer's side (rc_host.go)
+	if a.rc.parent != nil && (herdr.IsAgentsPath(id) || id == ibxRoute) { // herdr and the inbox are this computer's side (rc_host.go)
 		a.rc.parent.navigate(id)
 		return
 	}
-	a.rcSideLeave() // rc_side.go
+	if a.rc.dock {
+		ux34DockNavHook(a, id) // ux34_side_home.go
+		return
+	}
+	a.rcSideLeave()  // rc_side.go
+	a.rcAllLeave(id) // rc_allhosts.go
 	if ux34NavHook != nil && ux34NavHook(a, id) {
 		return
 	}
@@ -35,7 +40,8 @@ func (a *App) navigate(id string) {
 
 // pushNav records the current route before leaving it for id.
 func (a *App) pushNav(id string) {
-	a.rcSideLeave() // rc_side.go
+	a.rcSideLeave()  // rc_side.go
+	a.rcAllLeave(id) // rc_allhosts.go
 	if id == a.cvRoute() {
 		return
 	}
@@ -225,13 +231,12 @@ func (a *App) threadMenu(c *ui.Context, p *theme.Palette) {
 // Simple / Project / GTD control.
 func (a *App) sidebarModeSwitch(c *ui.Context, p *theme.Palette) {
 	ui.Column(c).Padding(1.6, 3.25, 3.25, 3.25).Children(func() {
-		ui.Text(c, "SIDEBAR").FontSize(10).FontWeight(500).LetterSpacing(0.8).
-			TextColor(p.MutedForeground.Alpha(0.7)).Padding(0, 3.25, 3.25, 3.25)
+		mgLabelText(c, p, "Sidebar").Padding(0, 3.25, 3.25, 3.25)
 		ui.Row(c).Gap(1.6).Padding(1.6).Radius(radiusMd).Background(p.Muted.Alpha(0.6)).Children(func() {
 			for _, m := range []struct {
 				value, label string
 				icon         *ui.SVG
-			}{{"simple", "Simple", luList}, {"project", "Project", luFolderKanban}, {"gtd", "GTD", luLayoutGrid}} {
+			}{{"simple", "Simple", luList}, {"project", "Project", luFolderKanban}, {"gtd", "GTD", luLayoutGrid}, {"smart", "Smart", ux23ISparkles}} {
 				on := a.sidebarMode == m.value || a.sidebarMode == "" && m.value == "simple"
 				b := ui.ButtonBase(c).Grow(1).Height(22).Radius(radiusSm).Gap(4).Justify(ui.Center).AlignItems(ui.Center).Label(m.label)
 				fg := p.MutedForeground
@@ -285,7 +290,7 @@ func (a *App) modelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, cur 
 		panel.Children(func() {
 			ui.Row(c).Height(32.5).Padding(0, 9.75).Gap(6.5).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 				ui.Icon(c, luSearch).Size(13, 13).TextColor(p.MutedForeground)
-				ui.TextInputBase(c, &a.modelFilter).PlainSelection().TextColor(p.Foreground).AutoFocus().Placeholder("Search models...").Grow(1).
+				ui.TextInputBase(c, &a.modelFilter).PlainSelection().TextColor(p.Foreground).AutoFocus().Placeholder("Search models…").Grow(1).
 					Padding(0).Background(ui.Transparent).BorderWidth(0).FontSize(textSm).LineHeight(lhSm)
 			})
 			q := strings.ToLower(strings.TrimSpace(a.modelFilter))
@@ -364,7 +369,7 @@ func (a *App) toastReminderCards(c *ui.Context, p *theme.Palette) {
 	// Only the chat on screen's: with another computer's chat shown, this
 	// computer's toasts are drawn over it too, and its card would sit on
 	// top of the other one under the same key.
-	if a.rcFront() == a && a.cvRoute() == "" && !a.cv.provNone && a.toolModelKnown && a.toolModel == "" && !a.toolModelDismissed && a.backendErr == "" {
+	if a.rcFront() == a && a.cvRoute() == "" && !a.cv.provNone && !a.cvNoModel() && a.toolModelKnown && a.toolModel == "" && !a.toolModelDismissed && a.backendErr == "" {
 		a.toolModelReminder(c, p)
 	} else {
 		a.reminderIn = false

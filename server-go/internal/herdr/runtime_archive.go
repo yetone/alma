@@ -63,7 +63,7 @@ func KeepWorkspaceParams(snapshot any, tabID string, folder string) *jsonx.Objec
 
 // keepWorkspace is keepWorkspace: opens a terminal in tabID's workspace
 // when that tab is its last, so closing it leaves the workspace listed.
-func (r *Runtime) keepWorkspace(tabID string) error {
+func (r *Runtime) keepWorkspace(tabID string, far bool) error {
 	snap := r.snapshot()
 	keep := KeepWorkspaceParams(snap, tabID, "")
 	if keep == nil {
@@ -74,7 +74,10 @@ func (r *Runtime) keepWorkspace(tabID string) error {
 		for _, w := range listWorkspaces(s) {
 			if w.id == wid {
 				if w.folder != "" {
-					keep.Set("cwd", hereDir(w.folder))
+					keep.Set("cwd", w.folder)
+					if !far {
+						keep.Set("cwd", hereDir(w.folder))
+					}
 				}
 				break
 			}
@@ -110,7 +113,10 @@ func (r *Runtime) archivePane(paneID, reason string) (*jsonx.Object, error) {
 	if !jsonx.Truthy(session) {
 		return nil, &RPCError{Code: "no_agent_session", Message: "the agent has no session to open again"}
 	}
-	if r.Router.elsewhere(paneID) != "" {
+	// A chat on another computer comes here when that one has no Alma
+	// (farroutes.go's alone). Archiving it frees no terminal here.
+	machine := MachineOf(r.Router.elsewhere(paneID))
+	if machine != "" && reason != "manual" {
 		return nil, &RPCError{Code: "unsupported", Message: "chats on another computer stay open"}
 	}
 	snap := r.snapshot()
@@ -166,10 +172,13 @@ func (r *Runtime) archivePane(paneID, reason string) (*jsonx.Object, error) {
 		last = at
 	}
 	chat.Set("last_active_at", last)
+	if machine != "" {
+		chat.Set("machine", machine)
+	}
 	entry := r.Archive.Add(chat)
 	defer r.o.After(30_000, func() { r.Use.SetClosing(paneID, false) })
 	tabID := jsonx.ToString(p.Val("tab_id"))
-	err := r.keepWorkspace(tabID)
+	err := r.keepWorkspace(tabID, machine != "")
 	if err == nil {
 		_, err = r.Calls.Call("tab.close", obj("tab_id", p.Val("tab_id")), archiveCallTimeout)
 	}
@@ -197,6 +206,9 @@ func (r *Runtime) ForgetArchived(id string) bool {
 				past = c
 				break
 			}
+		}
+		if past == nil {
+			past = r.farPastOf(id)
 		}
 	}
 	if past != nil {

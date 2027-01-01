@@ -184,7 +184,7 @@ func (a *App) artDockChrome(winW, leadTarget, apTarget float32, reduceMotion boo
 		minW = min(effW, artMinWidth)
 	}
 	resizing = s.resizing && !s.snapping
-	if resizing || reduceMotion {
+	if resizing || reduceMotion || s.hdSnap {
 		return target, target, false, resizing
 	}
 	cur = s.curW
@@ -362,6 +362,9 @@ func (a *App) paneHdcRestGutter(chatCol ui.Element) float32 {
 func (a *App) paneComposerW(col ui.Element, split bool) float32 {
 	restW := ui.Local(col, paneListRestKey{}, func() float32 { return 0 })
 	w := col.Bounds().W
+	if w <= 0 && !split && a.pc.mainNow > 0 {
+		w = a.pc.mainNow
+	}
 	if restW == nil {
 		return w
 	}

@@ -76,6 +76,8 @@ internal object SymIcons {
     /** SF `folder`: a tab, a body and the inner flap line (Lucide's has no flap); traced from iOS, 16×13pt at 15pt. */
     /** SF `tray`: an in-tray, sloped sides over a box, a notch in its lip. */
     val Tray: ImageVector by lazy { icon("tray") { s("M2.85 12L6.0 6.4Q6.5 5.45 7.6 5.45L16.4 5.45Q17.5 5.45 18.0 6.4L21.15 12L21.15 16.2A2.35 2.35 0 0 1 18.8 18.55L5.2 18.55A2.35 2.35 0 0 1 2.85 16.2ZM2.85 12L8.6 12Q9.2 12 9.4 12.6A2.7 2.7 0 0 0 14.6 12.6Q14.8 12 15.4 12L21.15 12") } }
+    /** SF `cup.and.saucer`: a round-bottomed cup, its ear, the saucer's line. */
+    val CupAndSaucer: ImageVector by lazy { icon("cup.and.saucer") { s("M4.5 5L16.5 5L16.5 11.5A5 5 0 0 1 11.5 16.5L9.5 16.5A5 5 0 0 1 4.5 11.5ZM16.5 7L18 7A2.5 2.5 0 0 1 18 12L16.5 12M3 20L18 20") } }
     val Folder: ImageVector by lazy { icon("folder") { s("M3.19 15.93L3.19 6.76A1.78 1.78 0 0 1 4.98 4.98L8.07 4.98Q8.79 4.98 9.26 5.57L10.1 6.47L18.66 6.47A2.14 2.14 0 0 1 20.81 8.61L20.81 15.93A2.86 2.86 0 0 1 17.95 18.78L6.05 18.78A2.86 2.86 0 0 1 3.19 15.93ZM5.46 9.14L18.66 9.14") } }
     val FolderFill: ImageVector by lazy { icon("FolderFill") { f("M20.03 20.774L20.464 20.735L21.034 20.575L21.476 20.35L21.825 20.09L22.129 19.779L22.458 19.287L22.629 18.886L22.745 18.404L22.775 18L22.768 7.813L22.691 7.323L22.486 6.768L22.262 6.394L21.94 6.017L21.606 5.738L21.09 5.448L20.677 5.309L20.248 5.237L12.111 5.225L11.722 5.171L11.464 5.058L11.173 4.822L10.142 3.326L9.706 2.869L9.363 2.624L9.126 2.496L8.733 2.344L8.321 2.253L7.93 2.225L4 2.225L3.596 2.255L3.172 2.352L2.768 2.514L2.394 2.738L2.017 3.06L1.738 3.394L1.448 3.91L1.309 4.323L1.232 4.813L1.225 18L1.295 18.618L1.448 19.09L1.738 19.606L2.06 19.983L2.524 20.35L2.91 20.552L3.382 20.705L3.813 20.768Z") } }
     /** SF `folder.badge.plus`: the folder, its top-right corner given to a
@@ -100,6 +102,8 @@ internal object SymIcons {
     val HandPointUp: ImageVector by lazy { icon("hand.point.up.left") { s("M22 14A8 8 0 0 1 14 22M18 11L18 10A2 2 0 0 0 14 10M14 10L14 9A2 2 0 0 0 10 9L10 10M10 9.5L10 4A2 2 0 0 0 6 4L6 14M18 11A2 2 0 1 1 22 11L22 14A8 8 0 0 1 14 22L12 22C9.2 22 7.5 21.14 6.01 19.66L2.41 16.06A2 2 0 0 1 5.24 13.24L7 15") } }
     /** SF `timer`: a dial with its crown and one hand. */
     val Timer: ImageVector by lazy { icon("timer") { s("M10 2L14 2M12 14L15 11M4 14A8 8 0 1 0 20 14A8 8 0 1 0 4 14Z") } }
+    /** SF `alarm`: a clock with its two bells and feet. */
+    val AlarmClock: ImageVector by lazy { icon("alarm") { s("M4 13A8 8 0 1 0 20 13A8 8 0 1 0 4 13ZM12 9L12 13L14 15M5 3L2 6M22 6L19 3M6.38 18.7L4 21M17.64 18.67L20 21") } }
     /** SF `waveform.path.ecg`: a heartbeat trace. */
     val Ecg: ImageVector by lazy { icon("waveform.path.ecg") { s("M2 12L6 12L9 4L15 20L18 12L22 12") } }
     /** SF `point.3.connected.trianglepath.dotted`: three nodes joined in a triangle. */
@@ -161,6 +165,8 @@ internal object SymIcons {
         f("M9.8 11.75A1.9 1.9 0 1 0 13.6 11.75A1.9 1.9 0 1 0 9.8 11.75Z")
     } }
     val Image: ImageVector by lazy { icon("image") { s("M5 3L19 3A2 2 0 0 1 21 5L21 19A2 2 0 0 1 19 21L5 21A2 2 0 0 1 3 19L3 5A2 2 0 0 1 5 3ZM7 9A2 2 0 1 0 11 9A2 2 0 1 0 7 9ZM21 15L17.914 11.914A2 2 0 0 0 15.086 11.914L6 21") } }
+    val Film: ImageVector by lazy { icon("film") { s("M5 3L19 3A2 2 0 0 1 21 5L21 19A2 2 0 0 1 19 21L5 21A2 2 0 0 1 3 19L3 5A2 2 0 0 1 5 3ZM7 3L7 21M3 7.5L7 7.5M3 12L21 12M3 16.5L7 16.5M17 3L17 21M17 7.5L21 7.5M17 16.5L21 16.5") } }
+    val CircleArrowDown: ImageVector by lazy { icon("circle-arrow-down") { s("M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12ZM12 8L12 16M8 12L12 16L16 12") } }
     val Users: ImageVector by lazy { icon("users") { s("M16 21L16 19A4 4 0 0 0 12 15L6 15A4 4 0 0 0 2 19L2 21M16 3.128A4 4 0 0 1 16 10.872M22 21L22 19A4 4 0 0 0 19 15.13M5 7A4 4 0 1 0 13 7A4 4 0 1 0 5 7Z") } }
     val CircleUserRound: ImageVector by lazy { icon("circle-user-round") { s("M17.925 20.056A6 6 0 0 0 6.074 20.057M8 11A4 4 0 1 0 16 11A4 4 0 1 0 8 11ZM2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12Z") } }
     val Menu: ImageVector by lazy { icon("menu") { s("M4 5L20 5M4 12L20 12M4 19L20 19") } }
@@ -238,6 +244,7 @@ internal object SymIcons {
     val Settings: ImageVector by lazy { icon("settings") { s("M9.671 4.136A2.34 2.34 0 0 1 14.33 4.136A2.34 2.34 0 0 0 17.649 6.051A2.34 2.34 0 0 1 19.979 10.084A2.34 2.34 0 0 0 19.979 13.915A2.34 2.34 0 0 1 17.649 17.948A2.34 2.34 0 0 0 14.33 19.863A2.34 2.34 0 0 1 9.671 19.863A2.34 2.34 0 0 0 6.351 17.948A2.34 2.34 0 0 1 4.021 13.915A2.34 2.34 0 0 0 4.021 10.084A2.34 2.34 0 0 1 6.35 6.051A2.34 2.34 0 0 0 9.669 4.136M9 12A3 3 0 1 0 15 12A3 3 0 1 0 9 12Z") } }
     val Cpu: ImageVector by lazy { icon("cpu") { s("M12 20L12 22M12 2L12 4M17 20L17 22M17 2L17 4M2 12L4 12M2 17L4 17M2 7L4 7M20 12L22 12M20 17L22 17M20 7L22 7M7 20L7 22M7 2L7 4M6 4L18 4A2 2 0 0 1 20 6L20 18A2 2 0 0 1 18 20L6 20A2 2 0 0 1 4 18L4 6A2 2 0 0 1 6 4ZM9 8L15 8A1 1 0 0 1 16 9L16 15A1 1 0 0 1 15 16L9 16A1 1 0 0 1 8 15L8 9A1 1 0 0 1 9 8Z") } }
     val Clock: ImageVector by lazy { icon("clock") { s("M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12ZM12 6L12 12L16 14") } }
+    val Hourglass: ImageVector by lazy { icon("hourglass") { s("M5 22L19 22M5 2L19 2M17 22L17 17.828A2 2 0 0 0 16.414 16.414L12 12L7.586 16.414A2 2 0 0 0 7 17.828L7 22M7 2L7 6.172A2 2 0 0 0 7.586 7.586L12 12L16.414 7.586A2 2 0 0 0 17 6.172L17 2") } }
     val Calendar: ImageVector by lazy { icon("calendar") { s("M8 2L8 5M16 2L16 5M5 3L19 3A2 2 0 0 1 21 5L21 19A2 2 0 0 1 19 21L5 21A2 2 0 0 1 3 19L3 5A2 2 0 0 1 5 3ZM3 9L21 9") } }
     val TextCursorInput: ImageVector by lazy { icon("text-cursor-input") { s("M12 20L11 20A2 2 0 0 1 9 18A2 2 0 0 1 7 20L6 20M13 8L20 8A2 2 0 0 1 22 10L22 14A2 2 0 0 1 20 16L13 16M5 16L4 16A2 2 0 0 1 2 14L2 10A2 2 0 0 1 4 8L5 8M6 4L7 4A2 2 0 0 1 9 6A2 2 0 0 1 11 4L12 4M9 6L9 18") } }
     val Camera: ImageVector by lazy { icon("camera") { s("M13.997 4A2 2 0 0 1 15.757 5.05L16.243 5.95A2 2 0 0 0 18.003 7L20 7A2 2 0 0 1 22 9L22 18A2 2 0 0 1 20 20L4 20A2 2 0 0 1 2 18L2 9A2 2 0 0 1 4 7L5.997 7A2 2 0 0 0 7.756 5.952L8.245 5.048A2 2 0 0 1 10.004 4ZM9 13A3 3 0 1 0 15 13A3 3 0 1 0 9 13Z") } }
@@ -253,6 +260,16 @@ internal object SymIcons {
     val MacWindow: ImageVector by lazy { icon("macwindow") {
         s("M5 4L19 4A2.5 2.5 0 0 1 21.5 6.5L21.5 17.5A2.5 2.5 0 0 1 19 20L5 20A2.5 2.5 0 0 1 2.5 17.5L2.5 6.5A2.5 2.5 0 0 1 5 4ZM2.5 8.6L21.5 8.6")
         f("M4.6 6.3A0.75 0.75 0 1 0 6.1 6.3A0.75 0.75 0 1 0 4.6 6.3ZM7.1 6.3A0.75 0.75 0 1 0 8.6 6.3A0.75 0.75 0 1 0 7.1 6.3ZM9.6 6.3A0.75 0.75 0 1 0 11.1 6.3A0.75 0.75 0 1 0 9.6 6.3Z")
+    } }
+    /** The small window filled in its corner (SF `pip`), and the arrow into it (`pip.enter`). */
+    val Pip: ImageVector by lazy { icon("pip") {
+        s("M5 4L19 4A2.5 2.5 0 0 1 21.5 6.5L21.5 17.5A2.5 2.5 0 0 1 19 20L5 20A2.5 2.5 0 0 1 2.5 17.5L2.5 6.5A2.5 2.5 0 0 1 5 4Z")
+        f("M13 11.5L17.8 11.5A1.2 1.2 0 0 1 19 12.7L19 16.3A1.2 1.2 0 0 1 17.8 17.5L13 17.5A1.2 1.2 0 0 1 11.8 16.3L11.8 12.7A1.2 1.2 0 0 1 13 11.5Z")
+    } }
+    val PipEnter: ImageVector by lazy { icon("pip.enter") {
+        s("M5 4L19 4A2.5 2.5 0 0 1 21.5 6.5L21.5 17.5A2.5 2.5 0 0 1 19 20L5 20A2.5 2.5 0 0 1 2.5 17.5L2.5 6.5A2.5 2.5 0 0 1 5 4Z")
+        s("M6 7.5L9.6 11.1M9.8 7.9L9.8 11.3L6.4 11.3")
+        f("M13.6 12.6L17.8 12.6A1.2 1.2 0 0 1 19 13.8L19 16.3A1.2 1.2 0 0 1 17.8 17.5L13.6 17.5A1.2 1.2 0 0 1 12.4 16.3L12.4 13.8A1.2 1.2 0 0 1 13.6 12.6Z")
     } }
     val Monitor: ImageVector by lazy { icon("monitor") { s("M4 3L20 3A2 2 0 0 1 22 5L22 15A2 2 0 0 1 20 17L4 17A2 2 0 0 1 2 15L2 5A2 2 0 0 1 4 3ZM8 21L16 21M12 17L12 21") } }
     /**
@@ -337,17 +354,21 @@ internal object SymIcons {
     val GitBranch: ImageVector by lazy { icon("git-branch") { s("M6 3v12M15 6a3 3 0 1 0 6 0a3 3 0 1 0-6 0M3 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0M18 9a9 9 0 0 1-9 9") } }
     val Pin: ImageVector by lazy { icon("pin") { s("M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z") } }
     val PinOff: ImageVector by lazy { icon("pin-off") { s("M12 17v5M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89M2 2l20 20M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11") } }
+    val RectangleSplit3: ImageVector by lazy { icon("rectangle-split-3") { s("M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM8.67 5v14M15.33 5v14") } }
     val GitPullRequest: ImageVector by lazy { icon("git-pull-request") { s("M15 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0M3 6a3 3 0 1 0 6 0a3 3 0 1 0-6 0M13 6h3a2 2 0 0 1 2 2v7M6 9v12") } }
     val GitMerge: ImageVector by lazy { icon("git-merge") { s("M15 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0M3 6a3 3 0 1 0 6 0a3 3 0 1 0-6 0M6 21V9a9 9 0 0 0 9 9") } }
     val Gauge: ImageVector by lazy { icon("gauge") { s("M12 14l4-4M3.34 19a10 10 0 1 1 17.32 0") } }
     val Pause: ImageVector by lazy { icon("pause") { s("M14 4h4v16h-4zM6 4h4v16H6z") } }
-    /** SF `play.fill`: a solid triangle with softened corners, pointing right. */
-    val PlayFill: ImageVector by lazy { icon("PlayFill") { f("M7 4.75L7 19.25A1.15 1.15 0 0 0 8.74 20.24L20.6 13A1.15 1.15 0 0 0 20.6 11L8.74 3.76A1.15 1.15 0 0 0 7 4.75Z") } }
+    /** SF `play.fill`: a solid triangle with softened corners, pointing right, optically centered in 24x24. */
+    val PlayFill: ImageVector by lazy { icon("PlayFill") { f("M6.1 4.75L6.1 19.25A1.15 1.15 0 0 0 7.84 20.24L19.7 13A1.15 1.15 0 0 0 19.7 11L7.84 3.76A1.15 1.15 0 0 0 6.1 4.75Z") } }
     /** SF `bubble.left.and.text.bubble.right.fill`: the front bubble filled. */
     val MessagesSquareFill: ImageVector by lazy { icon("MessagesSquareFill") { f("M16.775 4L16.735 3.536L16.575 2.966L16.35 2.524L16.09 2.175L15.779 1.871L15.287 1.542L14.828 1.352L14.404 1.255L14 1.225L3.813 1.232L3.382 1.295L3.114 1.371L2.713 1.542L2.394 1.738L2.017 2.06L1.619 2.576L1.352 3.172L1.232 3.813L1.225 14.286L1.281 14.682L1.475 15.107L1.803 15.459L2.213 15.683L2.687 15.769L3.003 15.74L3.305 15.644L3.58 15.487L3.76 15.336L6.033 13.069L6.272 12.909L6.542 12.809L6.843 12.775L14.187 12.768L14.464 12.735L14.886 12.629L15.287 12.458L15.606 12.262L15.983 11.94L16.381 11.424L16.629 10.886L16.745 10.404L16.775 10Z"); s("M20 9A2 2 0 0 1 22 11L22 21.286A0.71 0.71 0 0 1 20.788 21.788L18.586 19.586A2 2 0 0 0 17.172 19L10 19A2 2 0 0 1 8 17L8 16") } }
     val MessageSquareCheck: ImageVector by lazy { icon("message-square-check") { s("M22 17A2 2 0 0 1 20 19L6.828 19A2 2 0 0 0 5.414 19.586L3.212 21.788A0.7 0.7 0 0 1 2 21.286L2 5A2 2 0 0 1 4 3L20 3A2 2 0 0 1 22 5ZM9 11L11 13L15 9") } }
+    val MessageSquarePlus: ImageVector by lazy { icon("message-square-plus") { s("M22 17A2 2 0 0 1 20 19L6.828 19A2 2 0 0 0 5.414 19.586L3.212 21.788A0.7 0.7 0 0 1 2 21.286L2 5A2 2 0 0 1 4 3L20 3A2 2 0 0 1 22 5ZM12 8L12 14M9 11L15 11") } }
+    val CornerUpLeft: ImageVector by lazy { icon("corner-up-left") { s("M20 20L20 13A4 4 0 0 0 16 9L4 9M9 14L4 9L9 4") } }
     val MessageCircleMore: ImageVector by lazy { icon("message-circle-more") { s("M2.992 16.342A2 2 0 0 1 3.086 17.509L2.021 20.799A1 1 0 0 0 3.257 21.967L6.67 20.969A2 2 0 0 1 7.769 21.061A10 10 0 1 0 2.992 16.342M8 12L8.01 12M12 12L12.01 12M16 12L16.01 12") } }
     val ShieldCheck: ImageVector by lazy { icon("shield-check") { s("M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1zM9 12l2 2 4-4") } }
     val ShieldHalf: ImageVector by lazy { icon("shield-half") { s("M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1zM12 22V2") } }
     val ShieldOff: ImageVector by lazy { icon("shield-off") { s("m2 2 20 20M5 5a1 1 0 0 0-1 1v7c0 5 3.5 7.5 7.67 8.94a1 1 0 0 0 .67.01c2.35-.82 4.48-1.97 5.9-3.71M9.309 3.652A12.252 12.252 0 0 0 11.24 2.28a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1v7a9.784 9.784 0 0 1-.08 1.264") } }
+    val Eye: ImageVector by lazy { icon("eye") { s("M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z") } }
 }

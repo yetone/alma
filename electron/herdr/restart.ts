@@ -22,6 +22,11 @@ export function isResumable(agent: string | null | undefined): agent is Resumabl
     return agent === 'claude' || agent === 'codex' || agent === 'pi' || agent === 'omp' || agent === 'agy';
 }
 
+/** An agent started again in its pane on the session it has: a CodeBuddy or a Dim too, whose chats can't be slept or archived yet. */
+function canRestart(agent: string | null | undefined): agent is ResumableAgent | 'codebuddy' | 'dim' {
+    return isResumable(agent) || agent === 'codebuddy' || agent === 'dim';
+}
+
 interface FlagTable {
     /** Flags that take one value. */
     value: string[];
@@ -185,6 +190,37 @@ const FLAGS: Record<ResumableAgent, FlagTable> = {
 
 /** Flag tables for non-archive-resumable agents that still support live permission-mode restarts. */
 const EXTRA_FLAGS: Partial<Record<PermissionModeAgent, FlagTable>> = {
+    codebuddy: {
+        value: [
+            '--model',
+            '--effort',
+            '--permission-mode',
+            '--permission-mode-before-plan',
+            '--subagent-permission-mode',
+            '--context-window',
+            '--autocompact',
+            '--append-system-prompt',
+            '--system-prompt',
+            '--system-prompt-file',
+            '--prompt-vars-file',
+            '--settings',
+            '--setting-sources',
+            '--agent',
+            '--agents',
+            '--tools',
+            '--tool-mode',
+            '--text-to-image-model',
+            '--image-to-image-model',
+            '--channels',
+            '--max-turns',
+            '--port',
+            '--host',
+        ],
+        variadic: ['--add-dir', '--mcp-config', '--allowedTools', '--disallowedTools', '--plugin-dir', '-H', '--header'],
+        bool: ['-y', '--dangerously-skip-permissions', '--verbose', '--ide', '--strict-mcp-config', '--brief', '--multitask', '--swarm'],
+        dropBool: ['-c', '--continue', '-p', '--print', '--fork-session', '--resume-create-missing', '--worktree', '-w'],
+        dropValue: ['--session-id', '--worktree-branch'],
+    },
     opencode: {
         value: ['--server', '--log-level'],
         variadic: [],
@@ -279,10 +315,21 @@ const EXTRA_FLAGS: Partial<Record<PermissionModeAgent, FlagTable>> = {
         dropBool: [],
         dropValue: ['-p', '--prompt', '-i', '--prompt-interactive', '--session-file', '--session-id'],
     },
+    dim: {
+        value: ['--model', '--provider', '--effort', '--autocompact', '--permission', '--cwd', '--home', '--target', '--server', '--model-config', '--env'],
+        bool: ['--fullscreen', '--scrollback', '--no-tui'],
+        variadic: [],
+        dropBool: ['--worktree'], // the chat's folder is that worktree already
+        dropValue: ['-p', '--prompt', '--image', '--worktree-base', '--worktree-branch'],
+        dropSub: ['tui'],
+    },
 };
 
 /** The names an agent's program goes by (agy's: agy, antigravity, antigravity-cli). */
-const PROGRAM_NAMES: Partial<Record<PermissionModeAgent, string[]>> = { agy: ['agy', 'antigravity', 'antigravity-cli'] };
+const PROGRAM_NAMES: Partial<Record<PermissionModeAgent, string[]>> = {
+    agy: ['agy', 'antigravity', 'antigravity-cli'],
+    dim: ['dima', 'dimcode', 'dim'],
+};
 
 /**
  * The flags to start the agent with again, from the command line it was
@@ -417,7 +464,7 @@ export async function restartAgent(
         if (!supportsPermissionMode(agent)) {
             throw new HerdrRpcError('unsupported_agent', `${agent ?? 'this agent'} does not support per-pane permission modes`);
         }
-    } else if (!isResumable(agent)) {
+    } else if (!canRestart(agent)) {
         throw new HerdrRpcError('unsupported_agent', `${agent ?? 'this agent'} can't be restarted from here`);
     }
     if (!session && (!permissionMode || !pane.agent)) throw new HerdrRpcError('no_agent_session', 'the agent has no session to open again');

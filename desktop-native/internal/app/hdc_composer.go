@@ -219,6 +219,7 @@ func (a *App) hdcUpload(ps *hdcPaneSt, d *hdcDraft, f hdcFile, name string, imag
 		d.atts = append(d.atts, att)
 	}
 	b := ps.sel.Backend
+	machine := ps.sel.Machine
 	go func() {
 		data := f.data
 		var err error
@@ -233,7 +234,7 @@ func (a *App) hdcUpload(ps *hdcPaneSt, d *hdcDraft, f hdcFile, name string, imag
 		path := ""
 		if err == nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-			path, err = b.Upload(ctx, data, f.mime, name)
+			path, err = b.UploadTo(ctx, data, f.mime, name, machine)
 			cancel()
 		}
 		a.update(func() {
@@ -343,15 +344,29 @@ func (a *App) hdcPrompt(ps *hdcPaneSt, message string, interrupt bool, done func
 // hdcPromptBy is hdcPrompt with the send itself given: PromptWhenReady
 // for an agent just reopened (hdc_resend.go).
 func (a *App) hdcPromptBy(ps *hdcPaneSt, message string, interrupt bool, prompt func(*herdr.ChatBackend, context.Context, string, string) error, done func(error)) {
-	b, pane := ps.sel.Backend, ps.sel.Pane.ID
 	// Shown the moment it's sent (chat_sending.go), even in a new chat
 	// whose agent has written no transcript yet. A slash command isn't:
 	// it shows as its echo or on the terminal.
-	store, pending := a.hdcSt().store, ""
-	if store != nil && store.Backend == b && store.PaneID == pane && !strings.HasPrefix(strings.TrimSpace(message), "/") {
+	store, pending := a.hdcStoreOf(ps), ""
+	if store != nil && !strings.HasPrefix(strings.TrimSpace(message), "/") {
 		pending = store.Send(message)
 		ps.following, ps.wheelLeft = true, false
 	}
+	a.hdcPromptShown(ps, store, pending, message, interrupt, prompt, done)
+}
+
+// hdcStoreOf is the chat on screen when it is the pane's, else nil.
+func (a *App) hdcStoreOf(ps *hdcPaneSt) *herdr.ChatStore {
+	if st := a.hdcSt().store; st != nil && st.Backend == ps.sel.Backend && st.PaneID == ps.sel.Pane.ID {
+		return st
+	}
+	return nil
+}
+
+// hdcPromptShown is hdcPromptBy for a message store shows as pending already
+// ("" for none).
+func (a *App) hdcPromptShown(ps *hdcPaneSt, store *herdr.ChatStore, pending, message string, interrupt bool, prompt func(*herdr.ChatBackend, context.Context, string, string) error, done func(error)) {
+	b, pane := ps.sel.Backend, ps.sel.Pane.ID
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		if interrupt {
@@ -846,6 +861,9 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				}
 				a.hdcOngoingButton(c, p, ps.sel, ps) // hd_ongoing.go: set a goal or a loop
 				a.hdcSsButton(c, p, ps, d)           // hdc_sched_send.go: schedule a send
+				// The order of Alma's own composer (composer.go): the shield,
+				// the model and its thinking, then how full the context is.
+				suppressAuto := a.hdcPermChip(c, p, ps, a.hdcRestartOf(sel), st.Settings)
 				onModel, onCompact := a.hdcQuickCommands(ps, pane, builtins, onSent)
 				// hdc_picker.go: the same model and thinking pickers as a new
 				// chat's; hdc_sessioninfo.go: model · effort for an agent that
@@ -853,11 +871,10 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				if !a.hdcModelPickers(c, p, ps, d, pane, st.Settings, onModel, onCompact, onSent) {
 					hdcComposerInfo(c, p, st.Settings, onModel)
 				}
-				suppressAuto := a.hdcPermChip(c, p, ps, a.hdcRestartOf(sel), st.Settings)
-				hdcModeChip(c, p, st.Settings, suppressAuto) // other Claude sub-modes (plan, acceptEdits)
-				hdcAccountName(c, p, pane.Account)           // hds_accounts.go
-				ui.Box(c.Key("spacer")).Grow(1)
+				hdcModeChip(c, p, st.Settings, suppressAuto) // the session's own modes (plan, accept edits)
 				hdcContextMeter(c, p, st.Settings, onCompact)
+				hdcAccountName(c, p, pane.Account) // hds_accounts.go
+				ui.Box(c.Key("spacer")).Grow(1)
 				a.hdcPromptOptAction(c, p, ps.key, d)
 				a.hdcSendButton(c, p, d, pane.AgentStatus == "working", expanded, func() {
 					d.interrupt = a.hdcInterrupts(false, pane.AgentStatus == "working")
@@ -1067,7 +1084,7 @@ func (a *App) hdcAttTile(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d *hdcD
 // hdcAnnotateAtt marks up an attached image in the lightbox; the result
 // takes the attachment's place.
 func (a *App) hdcAnnotateAtt(ps *hdcPaneSt, x *hdcAtt) {
-	u := hdcImageURL(ps.sel.Backend, x.path)
+	u := hdcImageURLFor(ps.sel, x.path)
 	if x.data != nil && x.thumb != nil {
 		// The bytes are here already: the lightbox needn't fetch them.
 		if s := a.gw(); s.full[u] == nil || s.full[u].failed {

@@ -22,13 +22,17 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/herdr"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lead"
+	"github.com/yetone/alma/server-go/internal/nooutput"
+	"github.com/yetone/alma/server-go/internal/personal"
 	"github.com/yetone/alma/server-go/internal/providers"
+	"github.com/yetone/alma/server-go/internal/recovery"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/store"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
@@ -418,6 +422,55 @@ func (h *leadHost) ArchiveLeadChild(ctx context.Context, childThreadID, by strin
 	}
 }
 
+// DeleteLeadChild is lead.ChildDeleter: the routes the sidebar's Delete uses.
+func (h *leadHost) DeleteLeadChild(ctx context.Context, p *lead.Ref) error {
+	if p.Kind == "alma" {
+		if status, v := h.s.selfCall(ctx, http.MethodDelete, threadPath(p.ThreadID, ""), nil); status >= 400 && status != http.StatusNotFound {
+			return &lead.Error{Status: http.StatusBadGateway, Msg: errorText(v, "the chat could not be deleted")}
+		}
+		return nil
+	}
+	b := jsonx.NewObject()
+	b.Set("pane", p.Pane)
+	var status int
+	var v any
+	if p.ComputerID != "" {
+		var err error
+		if status, v, err = h.Remote(ctx, p.ComputerID, http.MethodPost, "delete", b); err != nil {
+			return err
+		}
+	} else {
+		status, v = h.s.selfCall(ctx, http.MethodPost, "/api/herdr/delete", b)
+	}
+	o, _ := jsonx.AsObject(v)
+	if o != nil {
+		if e, ok := o.Val("error").(*jsonx.Object); ok && e.Val("code") == "not_found" {
+			return nil // closed already
+		}
+	}
+	if status >= 400 || o == nil || o.Val("error") != nil {
+		return &lead.Error{Status: http.StatusBadGateway, Msg: errorText(v, "herdr did not answer")}
+	}
+	return nil
+}
+
+// errorText is an answer's error ("…" or {message}), or fallback.
+func errorText(v any, fallback string) string {
+	o, _ := jsonx.AsObject(v)
+	if o == nil {
+		return fallback
+	}
+	switch e := o.Val("error").(type) {
+	case string:
+		return e
+	case *jsonx.Object:
+		if m, ok := e.Val("message").(string); ok {
+			return m
+		}
+	}
+	return fallback
+}
+
 func threadPath(id, rest string) string {
 	return "/api/threads/" + url.PathEscape(id) + rest
 }
@@ -480,6 +533,8 @@ func (h *leadHost) WaitsOnUser(_ context.Context, id string) (bool, error) {
 	return false, nil
 }
 
+// AlmaMessages is the last of what was said in a chat, oldest first: what the
+// chat shows, so none of the rows it hides (hiddenInChat). nil for no chat.
 func (h *leadHost) AlmaMessages(ctx context.Context, id string, limit int) []lead.Message {
 	db := h.db()
 	if db == nil {
@@ -502,9 +557,9 @@ func (h *leadHost) AlmaMessages(ctx context.Context, id string, limit int) []lea
 	}
 	out := []lead.Message{}
 	for i := len(path) - 1; i >= 0 && len(out) < limit; i-- {
-		var msg, parent sql.NullString
-		if err := db.QueryRowContext(ctx, `SELECT "message", "parent_tool_call_id" FROM "chat_messages" WHERE "id" = ?`, path[i]).
-			Scan(&msg, &parent); err != nil || parent.String != "" {
+		var msg, meta, parent sql.NullString
+		if err := db.QueryRowContext(ctx, `SELECT "message", "metadata", "parent_tool_call_id" FROM "chat_messages" WHERE "id" = ?`, path[i]).
+			Scan(&msg, &meta, &parent); err != nil || parent.String != "" {
 			continue
 		}
 		v, err := jsonx.Parse([]byte(msg.String))
@@ -519,9 +574,18 @@ func (h *leadHost) AlmaMessages(ctx context.Context, id string, limit int) []lea
 		if role != "user" && role != "assistant" {
 			continue
 		}
-		if text := partsText(m.Val("parts")); text != "" {
-			out = append(out, lead.Message{Role: role, Text: text})
+		var md *jsonx.Object
+		if v, err := jsonx.Parse([]byte(meta.String)); err == nil {
+			md, _ = jsonx.AsObject(v)
 		}
+		if hiddenInChat(m, md) {
+			continue
+		}
+		text := partsText(m.Val("parts"))
+		if text == "" || role == "assistant" && nooutput.IsWholeSentinel(text) {
+			continue
+		}
+		out = append(out, lead.Message{Role: role, Text: text})
 	}
 	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
 		out[i], out[j] = out[j], out[i]
@@ -529,27 +593,58 @@ func (h *leadHost) AlmaMessages(ctx context.Context, id string, limit int) []lea
 	return out
 }
 
-// partsText is server.ts' textOf: the text parts, joined and trimmed.
+// compactionRow is a row a compaction wrote: the "Context Compacted" notice,
+// or the summary the model reads. It has a role, and nobody said it.
+func compactionRow(md *jsonx.Object) bool {
+	return md != nil && (jsonx.Truthy(md.Val("isCompactionIndicator")) || jsonx.Truthy(md.Val("isCompactionSummary")))
+}
+
+// hiddenInChat is a row that is no part of the conversation, which every
+// client draws as nothing or as a notice (threadFanout.ts hiddenInChat): a
+// compaction's, a reply that says only "(no output)", one marked as a repeat,
+// and what Alma itself told the model in the user's name.
+func hiddenInChat(m, md *jsonx.Object) bool {
+	if compactionRow(md) || nooutput.IsSilentReply(m, md) || recovery.Injected(m, md) {
+		return true
+	}
+	if md == nil {
+		return false
+	}
+	if m.Val("role") == "user" {
+		return jsonx.Truthy(md.Val("personalNudge"))
+	}
+	of, _ := md.Val("personalDuplicateOf").(string)
+	return of != ""
+}
+
+// partsText is the text parts and the AttemptCompletion result, where a
+// Gemini-type model writes its answer. What was said before a tool and after
+// it are two paragraphs, as in the chat and in the clients' plain text: with
+// one newline between them (assistantOutput.ts getAssistantResponseText)
+// Markdown sets both as lines of one paragraph, closer than all the others.
 func partsText(parts any) string {
 	a, _ := parts.([]any)
-	var buf bytes.Buffer
-	n := 0
+	var texts []string
+	completion := ""
 	for _, p := range a {
 		o, ok := jsonx.AsObject(p)
-		if !ok || o.Val("type") != "text" {
-			continue
-		}
-		t, ok := o.Val("text").(string)
 		if !ok {
 			continue
 		}
-		if n > 0 {
-			buf.WriteByte('\n')
+		if r := personal.CompletionResult(o); r != "" {
+			completion = r
+		} else if t, ok := o.Val("text").(string); ok && o.Val("type") == "text" && jsonx.TrimJS(t) != "" {
+			texts = append(texts, t)
 		}
-		buf.WriteString(t)
-		n++
 	}
-	return jsonx.TrimJS(buf.String())
+	text := jsonx.TrimJS(strings.Join(texts, "\n\n"))
+	switch {
+	case completion == "" || strings.Contains(text, completion):
+		return text
+	case text == "":
+		return completion
+	}
+	return text + "\n\n" + completion
 }
 
 // LeadTurn is the lead's report turn: Go starts it where it can tell the
@@ -590,7 +685,7 @@ func (h *leadHost) leadTurnGo(ctx context.Context, id, text string) (string, boo
 	if !ok || thread == nil {
 		return "", false
 	}
-	model, why := s.automatedTurnModel(ctx, db, id, "Lead", "", thread.model)
+	model, standIn, why := s.automatedTurnPick(ctx, db, id, "Lead", "", thread.model)
 	if why != "" {
 		log.Printf("[Lead] thread %s: model pick goes to Node (%s)", id, why)
 		return "", false
@@ -615,6 +710,7 @@ func (h *leadHost) leadTurnGo(ctx context.Context, id, text string) (string, boo
 	data := jsonx.NewObject()
 	data.Set("threadId", id)
 	data.Set("model", model)
+	setStandIn(data, standIn)
 	data.Set("userMessage", user)
 	data.Set("source", "lead-report")
 	data.Set("userMessageMetadata", meta)
@@ -708,6 +804,17 @@ func (h *leadHost) HerdrMessages(ctx context.Context, pane string, limit int) ([
 	return out, nil
 }
 
+// herdrExchange is the last thing the user said in a herdr chat and the last
+// said after it.
+func (h *leadHost) herdrExchange(ctx context.Context, pane string) (you, says string, err error) {
+	v, err := h.boardOp(ctx, "op", "exchange", "pane", pane)
+	if o, ok := jsonx.AsObject(v); ok {
+		you, _ = o.Val("you").(string)
+		says, _ = o.Val("says").(string)
+	}
+	return you, says, err
+}
+
 func (h *leadHost) HerdrSessionFile(ctx context.Context, pane string) (string, error) {
 	v, err := h.boardOp(ctx, "op", "sessionFile", "pane", pane)
 	if err != nil {
@@ -789,6 +896,15 @@ func (h *leadHost) DefaultAgent(ctx context.Context) string {
 		return "claude"
 	}
 	return h.s.herdrSvc.DefaultAgent(ctx)
+}
+
+// ModelEfforts is the levels a coding agent's catalog on this computer gives
+// a model.
+func (h *leadHost) ModelEfforts(agent, cwd, model string) []string {
+	if h.s.herdrSvc == nil {
+		return nil
+	}
+	return h.s.herdrSvc.ModelEfforts(agent, cwd, model)
 }
 
 func (h *leadHost) Summarize(ctx context.Context, transcript string) (string, error) {

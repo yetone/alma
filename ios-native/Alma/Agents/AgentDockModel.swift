@@ -168,10 +168,14 @@ final class AgentDockModel: Identifiable, TerminalSource {
     let files: AgentFilesModel
     /// The live chat, laid over the transcript read here.
     @ObservationIgnored private let chat: AgentChatModel?
+    /// The other machine (`hc machine`) the pane runs on, nil for the
+    /// computer itself. The computer runs git there; it has no shell there.
+    let machine: String?
 
-    init(paneID: String, cwd: String?, backend: any Backend, chat: AgentChatModel? = nil) {
+    init(paneID: String, cwd: String?, machine: String? = nil, backend: any Backend, chat: AgentChatModel? = nil) {
         self.paneID = paneID
         self.cwd = cwd
+        self.machine = machine.flatMap { $0.isEmpty ? nil : $0 }
         self.backend = backend
         self.chat = chat
         client = AlmaAPI(backend: backend)
@@ -200,6 +204,11 @@ final class AgentDockModel: Identifiable, TerminalSource {
         #endif
         guard let cwd, !cwd.isEmpty else {
             workspaceMissing = true
+            resolved = true
+            return
+        }
+        if let machine {
+            workspace = .onMachine(machine, folder: cwd)
             resolved = true
             return
         }
@@ -320,7 +329,13 @@ final class AgentDockModel: Identifiable, TerminalSource {
             if s.isRepo, let log = try? await client.gitLog(workspaceId: ws, limit: 10), log != commits { commits = log }
         } catch {
             if error.isCancellation || error.isLinkDrop { return }
-            if status == nil { statusError = error.localizedDescription }
+            guard status == nil else { return }
+            if let machine, (error as? APIError)?.status == 404 {
+                // An Alma from before it ran git on other machines.
+                statusError = String(localized: "Update Alma on the computer that connects to \(machine) to see its git here.")
+            } else {
+                statusError = error.localizedDescription
+            }
         }
     }
 

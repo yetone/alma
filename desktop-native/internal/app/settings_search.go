@@ -136,13 +136,17 @@ func (a *App) settingsNavRows(c *ui.Context, p *theme.Palette) {
 	if anyFolded {
 		ui.Box(c.Key("fold-gap")).Height(sgStep10)
 		a.settingsNavFold(c, p)
-		if s.foldOpen {
-			for gi, g := range settingsNavGroups {
-				if g.folded {
-					group(gi, g)
+		foldBody(c, "nav-more", s.foldOpen, foldOpts{still: s.navReveal}, func(in ui.Element, moving bool) {
+			s.navFolding = moving
+			in.Children(func() {
+				for gi, g := range settingsNavGroups {
+					if g.folded {
+						group(gi, g)
+					}
 				}
-			}
-		}
+			})
+			s.navFolding = false
+		})
 	}
 	for _, t := range settingsTabs { // a section added later still shows
 		if !listed[t.id] && a.swTabShown(t.id) && !settingsTabFolded(t.id) {
@@ -152,11 +156,8 @@ func (a *App) settingsNavRows(c *ui.Context, p *theme.Palette) {
 	a.swMineRows(c, p) // rc_settings_pick.go
 }
 
-type navFoldChevKey struct{}
-
 // settingsNavFold is More's row: a nav row in --muted whose chevron turns
-// down as it opens (120ms, strong ease-out), as a page's Advanced fold
-// does (sAdvanced); the sections under it appear at once.
+// down as it opens, as a page's Advanced fold does (sAdvanced).
 func (a *App) settingsNavFold(c *ui.Context, p *theme.Palette) {
 	s := &a.sw
 	open := s.foldOpen
@@ -170,14 +171,9 @@ func (a *App) settingsNavFold(c *ui.Context, p *theme.Palette) {
 	}
 	b.Transition(colorFade(hoverDuration))
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
-	deg := float32(-90)
-	if open {
-		deg = 0
-	}
-	deg = b.AnimateWith(navFoldChevKey{}, deg, hoverDuration, a2PulseEase)
 	b.Children(func() {
 		ui.Box(c).Size(swNavIcon, swNavIcon).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, siChevronDown).Size(13, 13).TextColor(fg).Rotate(deg)
+			foldTurn(c, ui.Icon(c, siChevronDown).Size(13, 13).TextColor(fg), open, -90, 0)
 		})
 		ui.Text(c, label).Grow(1).TextAlign(ui.Start).FontSize(mgText).FontWeight(sbRowWeight(false)).LineHeight(1.25).
 			TextColor(fg).MaxLines(1).Ellipsis("…")
@@ -189,10 +185,9 @@ func (a *App) settingsNavFold(c *ui.Context, p *theme.Palette) {
 }
 
 // settingsNavHeading is Magpie's .nav-gl: an 11px --muted group label at
-// 500, spaced .04em, 14 above and 4 below, in line with the rows' icons.
+// 500, 14 above and 4 below, in line with the rows' icons.
 func settingsNavHeading(c *ui.Context, p *theme.Palette, label string) {
-	ui.Text(c, label).Padding(mgNavGlTop, sgStep10+sgStep8, sgStep4, sgStep10+sgStep8).FontSize(mgTextLabel).LineHeight(1.3).FontWeight(500).
-		LetterSpacing(.04 * mgTextLabel).TextColor(p.MutedForeground).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+	mgLabelText(c, p, label).LineHeight(1.3).Padding(mgNavGlTop, sgStep10+sgStep8, sgStep4, sgStep10+sgStep8).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
 }
 
 // ---- search ----
@@ -212,8 +207,8 @@ var settingsExtra = []struct {
 	tab, anchor, key, fallback, keywords string
 	goos                                 string // only on this OS, when set
 }{
-	{"general", "settings-general-vision-model", "settings.visionModel.title", "Vision Model", "image vision model", ""},
-	{"general", "settings-general-translate-to", "settings.translateTo.title", "Translate To", "translate translation", ""},
+	{"general", "settings-general-vision-model", "settings.visionModel.title", "Vision model", "image vision model", ""},
+	{"general", "settings-general-translate-to", "settings.translateTo.title", "Translate into", "translate translation", ""},
 	{"general", "settings-general-startup", "settings.startup.autoStart", "Launch at login", "startup boot autostart login", ""},
 	{"general", "settings-general-daemon", "settings.daemon.title", "Background daemon", "daemon headless background service launchd systemd quit channels cron 后台 常驻 守护进程 退出 保持运行 バックグラウンド デーモン фоновая служба демон", ""},
 	{"general", "settings-general-start-minimized", "settings.startup.startMinimized", "Start minimized", "startup minimized hidden", ""},
@@ -224,7 +219,7 @@ var settingsExtra = []struct {
 	{"general", "settings-general-hide-tray-icon", "settings.window.hideTrayIcon", "Hide tray icon", "tray menu bar icon hide", ""},
 	{"general", "settings-general-tray-icon-style", "settings.trayIconStyle.title", "Tray icon style", "tray icon style monochrome silhouette portrait original 托盘 图标 样式 剪影 黑白 トレイ アイコン", "windows"},
 	{"general", "settings-general-confirm-quit", "settings.window.confirmQuit", "Hold ⌘Q or press it twice to quit", "quit cmd q confirm", "darwin"},
-	{"general", "settings-general-windows-shell", "settings.windowsShell.title", "Windows Shell", "shell bash powershell git", "windows"},
+	{"general", "settings-general-windows-shell", "settings.windowsShell.title", "Windows shell", "shell bash powershell git", "windows"},
 	{"workspace", "settings-workspace-chats-dir", "workspace.chatsDir", "Chat folder", "chat folder outputs files session workspace root path location directory drive disk documents 聊天 产物 位置 目录 路径 文件夹 磁盘 チャット 場所 フォルダ чат папка", ""},
 	{"workspace", "settings-workspace-worktrees-dir", "workspace.worktreesDir", "Worktree folder", "worktree folder path location directory drive disk 工作树 位置 目录 路径 文件夹 磁盘 ワークツリー 場所 フォルダ рабочее дерево папка", ""},
 	{"workspace", "settings-workspace-default-remote", "settings.git.defaultRemote", "Default Git remote", "git default remote origin upstream 默认远程仓库 リモート удалённый репозиторий", ""},
@@ -237,6 +232,9 @@ var settingsExtra = []struct {
 	{"general", "settings-general-herdr-new-workspaces", "settings.general.herdrNewWorkspaces", "New workspaces open in", "herdr core tui workspace backend default 工作区 默认 ワークスペース", ""},
 	{"general", "settings-general-herdr-recaps", "settings.general.herdrRecaps", "Recap an agent chat when you come back to it", "recap summary agent herdr tool model 回顾 摘要 振り返り", ""},
 	{"general", "settings-general-herdr-show-perm-button", "settings.general.herdrShowPermissionButton", "Show Herdr permission mode button", "permission mode shield button hide herdr sidebar toolbar 权限 盾牌 按钮 隐藏 権限 シールド ボタン", ""},
+	{"general", ibxUnreadAnchor, "settings.general.unreadOpens", "Clicking an unread message", "unread message click open inbox notification chat jump 未读 消息 点击 打开 收件箱 通知 跳转 未読 メッセージ 受信箱 通知 непрочитанные входящие", ""},
+	{"general", persLaunchAnchor, "settings.general.openAtLaunch", "Open at launch", "open at launch startup start alma bot personal agent new chat 启动 打开 机器人 新对话 起動時 開く запуск открыть", ""},
+	{"general", ibxDailyAnchor, "settings.general.inboxReminder", "Daily inbox reminder", "daily inbox reminder notification time every day digest 每日 每天 收件箱 提醒 通知 定时 毎日 受信箱 リマインダー ежедневно напоминание входящие", ""},
 	{"general", "settings-general-auto-switch-sidebar", "settings.general.autoSwitchSidebar", "Auto-switch sidebar between Alma and Herdr", "auto switch sidebar jump herdr alma legion cross 自动 跳转 切换 侧边栏 军团 工兵 自動切替 サイドバー", ""},
 	{"general", "settings-general-sync-sidebar-host", "settings.general.syncSidebarHost", "Sync computer switch between Alma and Herdr", "sync computer host switch remote herdr alma independent 同步 联动 切换 电脑 主机 远程 独立 コンピュータ 同期", ""},
 	{"general", hdsAgentsAnchor, "settings.general.codingAgents", "Coding agents", "coding agents install installed detect cli claude code codex antigravity agy opencode amp 安装 检测 编程 智能体 インストール", ""},
@@ -255,69 +253,77 @@ var settingsExtra = []struct {
 	{"general", "settings-general-title-instructions", "settings.toolModel.titleInstructions", "Title instructions", "thread title naming prompt", ""},
 	{"general", "settings-general-tool-thinking", "settings.toolModel.thinking", "Tool model thinking", "tool model thinking reasoning effort 工具模型 工具模型思考强度 思考 强度 推理 思考レベル", ""},
 	{"general", "settings-general-plugin-badge", "settings.plugins.sidebarBadge", "Show plugin update badge in the sidebar", "plugin update badge sidebar 插件 更新 プラグイン", ""},
-	{"general", "settings-general-logs", "settings.general.openLogFolder", "Open Log Folder", "logs log folder debug crash 日志 ログ", ""},
-	{"general", "settings-general-editor", "settings.codingAgent.editor", "Open Workspaces In", "editor ide workspace open", ""},
+	{"general", "settings-general-logs", "settings.general.openLogFolder", "Open log folder", "logs log folder debug crash 日志 ログ", ""},
+	{"general", "settings-general-editor", "settings.codingAgent.editor", "Open workspaces in", "editor ide workspace open", ""},
 	{"agents", "settings-agents-subagents", "settings.agents.subagents", "Sub-agents", "subagent sub-agent task tool delegate 子代理 サブエージェント", ""},
 	{"about", "settings-about-update-schedule", "settings.about.schedule.title", "Check for updates", "update updates schedule daily time interval manual 更新 检查 每天 アップデート 毎日", ""},
 	{"about", "settings-about-auto-restart", "settings.about.autoRestart", "Restart automatically after updating", "update restart relaunch automatic 更新 重启 自动 再起動", ""},
 	{"about", "settings-about-auto-download", "settings.about.autoDownload", "Download updates automatically", "update download automatic 更新 下载 ダウンロード", ""},
+	{"about", mobileAppAnchor, "settings.about.mobileApp", "Mobile app", "mobile phone tablet iphone ipad ios android apk testflight qr code download install app 手机 平板 安卓 苹果 下载 安装 二维码 扫码 手機 下載 安裝 スマホ スマートフォン アプリ ダウンロード 휴대폰 앱 다운로드 телефон приложение скачать telefon indir điện thoại tải", ""},
 	{"general", "settings-general-analytics", "settings.general.analytics.enable", "Enable anonymous analytics", "analytics telemetry privacy", ""},
 	{"chat", "settings-chat-selection-actions", "settings.chat.selectionActions.title", "Ask about selected text", "selection actions selected text", ""},
 	{"chat", "settings-chat-auto-settle", "settings.chat.autoSettle.title", "Mark inactive threads Done", "auto settle inactive done inbox", ""},
 	{"chat", "settings-chat-auto-archive", "settings.chat.autoArchive.title", "Auto-archive inactive chats", "auto archive inactive old idle chats threads", ""},
-	{"network", "settings-network-llm", "settings.network.llmTimeouts", "LLM Timeouts", "timeout stream idle llm tool model background 超时 工具模型 后台 タイムアウト", ""},
+	{"network", "settings-network-llm", "settings.network.llmTimeouts", "AI generation timeouts", "timeout stream idle llm tool model background 超时 工具模型 后台 タイムアウト", ""},
 	{"network", "settings-network-remote-routes", "settings.network.remoteRoutes", "Remote computers", "remote computer route lan local network tailscale tailnet vpn easytier zerotier wireguard relay direct 虚拟局域网 远程 路线 中继 リモート", ""},
-	{"ui", "settings-ui-haptics", "settings.ui.haptics", "Trackpad Haptics", "haptics trackpad feedback", "darwin"},
+	{"ui", "settings-ui-haptics", "settings.ui.haptics", "Trackpad haptics", "haptics trackpad feedback", "darwin"},
 	{"ui", "settings-ui-haptics-style", "settings.ui.hapticsStyle", "Ratchet style", "haptics trackpad style", "darwin"},
 	{"ui", "settings-ui-haptics-strength", "settings.ui.hapticsStrength", "Strength", "haptics trackpad strength", "darwin"},
-	{"ui", "settings-ui-code-font", "settings.ui.codeFontFamily", "Code Font", "code font monospace mono inline block 代码字体 代码 等宽 コードフォント моноширинный", ""},
-	{"ui", "settings-ui-font-size", "settings.ui.fontSize", "Font Size", "font size text", ""},
-	{"ui", "settings-ui-chat-width", "settings.ui.chatWidth", "Chat Width", "chat width column max narrow wide centre center layout 聊天宽度 居中 收窄 布局", ""},
-	{"ui", "settings-ui-reply-style", "settings.ui.replyStyle", "Reply Style", "reply style classic reading typography font size line height compact 回复排版 经典 阅读 字号 行距 紧凑", ""},
-	{"ui", "settings-ui-strong-color", "settings.ui.strongColor", "Bold Text Color", "bold strong text color colour highlight emphasis 加粗 粗体 文字 颜色 强调", ""},
-	{"ui", "settings-ui-diff-preview", "settings.ui.showEditDiffPreview", "Show Edit Diff Preview", "diff edit preview", ""},
+	{"ui", "settings-ui-code-font", "settings.ui.codeFontFamily", "Code font", "code font monospace mono inline block 代码字体 代码 等宽 コードフォント моноширинный", ""},
+	{"ui", "settings-ui-font-size", "settings.ui.fontSize", "Font size", "font size text", ""},
+	{"ui", "settings-ui-chat-font-size", "settings.ui.chatFontSize", "Chat font size", "chat font size text message reply conversation herdr agent bigger larger smaller 对话 聊天 字号 字体 大小 消息 回复", ""},
+	{"ui", "settings-ui-chat-width", "settings.ui.chatWidth", "Chat width", "chat width column max narrow wide centre center layout 聊天宽度 居中 收窄 布局", ""},
+	{"ui", "settings-ui-reply-style", "settings.ui.replyStyle", "Reply style", "reply style classic reading typography font size line height compact 回复排版 经典 阅读 字号 行距 紧凑", ""},
+	{"ui", "settings-ui-strong-color", "settings.ui.strongColor", "Bold text color", "bold strong text color colour highlight emphasis 加粗 粗体 文字 颜色 强调", ""},
+	{"ui", "settings-ui-diff-preview", "settings.ui.showEditDiffPreview", "Show edit diff preview", "diff edit preview", ""},
 	{"ui", "settings-ui-confirm-close", "settings.ui.terminalConfirmClose", "Ask before closing a running terminal", "terminal close confirm kill running process", ""},
-	{"ui", "settings-ui-terminal-font-size", "settings.ui.terminalFontSize", "Font Size", "terminal font size", ""},
+	{"ui", "settings-ui-terminal-font-size", "settings.ui.terminalFontSize", "Font size", "terminal font size", ""},
 	{"ui", "settings-ui-terminal-shell", "settings.ui.terminalShell", "Shell", "terminal shell zsh bash fish powershell pwsh cmd git bash program", ""},
-	{"ui", "settings-ui-large-corners", "settings.ui.largeWindowCorners", "Large Window Corners (26px)", "window corners radius rounded large 26 窗口 圆角 大圆角", "darwin"},
-	{"ui", "settings-ui-project-recent", "settings.ui.projectRecentLimit", "Recent Chats per Project", "recent chats per project sidebar limit count 最近 对话 项目 数量", ""},
-	{"ui", "settings-ui-project-thread-sort", "settings.ui.projectThreadSort", "Project Chat Order", "project chat order sort recent activity manual drag top sidebar 项目 聊天 排序 最近 活动 手动 拖动 置顶 並び替え", ""},
-	{"ui", "settings-ui-show-lead-unread", "settings.ui.showLeadChildrenInUnread", "Show Lead child chats in Unread", "lead child sub chats sessions unread list badge notification 子会话 未读 清单 提醒 リード 子セッション 未読", ""},
-	{"ui", "settings-ui-fold-lead", "settings.ui.foldLeadThreads", "Fold a Lead's Chats Under It", "lead sub chats threads children fold collapse nested sidebar default 子会话 收起 折叠 主会话 サブ 折りたたむ", ""},
-	{"ui", "settings-ui-bot-dm-view", "settings.ui.botDMChatView", "Bot DMs in the Chat View", "bot dm direct message private chat view bubble bubbles classic normal font 机器人 私聊 私信 气泡 普通 聊天 视图 字体 排版 ボット 吹き出し 表示", ""},
-	{"ui", "settings-ui-merge-agents", "settings.ui.sidebarMergeAgents", "Herdr Agents in Alma's Sidebar", "herdr agents merge merged unified combine one sidebar list alma threads together 合并 侧边栏 统一 エージェント 統合 サイドバー", ""},
-	{"ui", "settings-ui-switcher-track", "settings.ui.sidebarSwitcherTrack", "Sidebar Switcher Background", "sidebar switcher toggle capsule pill background track alma herdr 胶囊 背景", ""},
+	{"ui", "settings-ui-large-corners", "settings.ui.largeWindowCorners", "Large window corners (26px)", "window corners radius rounded large 26 窗口 圆角 大圆角", "darwin"},
+	{"ui", "settings-ui-translucent-glass", "settings.ui.translucentGlass", "Translucent glass", "glass vibrancy frosted translucent blur macos 玻璃 毛玻璃 透明 磨砂 半透明", "darwin"},
+	{"ui", "settings-ui-project-recent", "settings.ui.projectRecentLimit", "Recent chats per project", "recent chats per project sidebar limit count 最近 对话 项目 数量", ""},
+	{"ui", "settings-ui-project-thread-sort", "settings.ui.projectThreadSort", "Project chat order", "project chat order sort recent activity manual drag top sidebar 项目 聊天 排序 最近 活动 手动 拖动 置顶 並び替え", ""},
+	{"ui", "settings-ui-show-lead-unread", "settings.ui.showLeadChildrenInUnread", "Show lead child chats in Unread", "lead child sub chats sessions unread list badge notification 子会话 未读 清单 提醒 リード 子セッション 未読", ""},
+	{"ui", "settings-ui-fold-lead", "settings.ui.foldLeadThreads", "Fold child chats under their main chat", "lead sub chats threads children fold collapse nested sidebar default 子会话 收起 折叠 主会话 サブ 折りたたむ", ""},
+	{"ui", "settings-ui-bot-dm-view", "settings.ui.botDMChatView", "Bot DMs in the chat view", "bot dm direct message private chat view bubble bubbles classic normal font 机器人 私聊 私信 气泡 普通 聊天 视图 字体 排版 ボット 吹き出し 表示", ""},
+	{"ui", "settings-ui-merge-agents", "settings.ui.sidebarMergeAgents", "Herdr agents in Alma's sidebar", "herdr agents merge merged unified combine one sidebar list alma threads together 合并 侧边栏 统一 エージェント 統合 サイドバー", ""},
+	{"ui", "settings-ui-switcher-track", "settings.ui.sidebarSwitcherTrack", "Sidebar switcher background", "sidebar switcher toggle capsule pill background track alma herdr 胶囊 背景", ""},
 	{"ui", "settings-ui-reset-layout", "layout.reset", "Reset Layout", "layout reset width panel", ""},
 	{"chat", "settings-chat-collapse-reasoning", "settings.chat.autoCollapseReasoning", "Fold thinking", "reasoning thinking thoughts collapse fold expand default 思考 推理 折叠 收起 展开 默认 思考プロセス 折りたたむ", ""},
 	{"chat", "settings-chat-new-chat-suggestions", "settings.chat.showNewChatSuggestions", "Show suggested prompts on new chats", "suggested prompts new chat suggestions pills empty hero 推荐 提示词 新对话 おすすめ プロンプト", ""},
 	{"chat", "settings-chat-incognito-default", "settings.chat.incognitoByDefault", "Start new chats in incognito", "incognito private memory new chat default 无痕 隐身 默认 シークレット", ""},
 	{"chat", "settings-chat-open-links", "settings.chat.openLinksInApp", "Open links in the built-in browser", "links browser open", ""},
+	{"chat", "settings-chat-copy-on-select", "settings.chat.copyOnSelect", "Copy text as you select it", "copy on select selection clipboard terminal mouse drag auto copy 划选 选择 选中 复制 剪贴板 终端 自动 選取 複製 選択 コピー 복사", ""},
+	{"chat", "settings-chat-click-code", "settings.chat.clickCodeToCopy", "Click inline code to copy it", "copy inline code click clipboard backtick path 行内代码 单击 点击 复制 行內 按一下 複製 インラインコード クリック コピー 복사", ""},
 	{"chat", "settings-chat-agent-follow-up", "settings.chat.agentFollowUpBehavior.title", "Enter while an agent works", "enter agent working follow-up steer queue interrupt stop send 回车 智能体 打断 停下 发送 排队 エージェント 停止 送信", ""},
-	{"chat", "settings-chat-browser-pip", "settings.chat.browserAutoPip", "Show picture-in-picture when the AI uses the browser", "pip picture browser floating 画中画 悬浮 浏览器 ピクチャーインピクチャー", ""},
+	{"chat", "settings-chat-browser-pip", "settings.chat.browserAutoPip", "Show a floating browser while the AI uses it", "pip picture-in-picture browser floating 画中画 悬浮 浏览器 ピクチャーインピクチャー", ""},
 	{"chat", "settings-chat-browser-pip-top", "settings.chat.browserPipAboveApps", "Keep picture-in-picture above other apps", "pip picture browser floating always on top other apps 画中画 置顶 悬浮 最前 前面", ""},
 	{"computer-use", "settings-cu-pip", "settings.computerUse.pipTitle", "Picture-in-picture", "pip picture computer use desktop screen floating 画中画 悬浮 操控电脑 桌面 ピクチャーインピクチャー", "darwin"},
-	{"chat", "settings-chat-sound-preset", "settings.chatUi.soundPreset", "Sound Preset", "sound preset synth", ""},
+	{"chat", "settings-chat-sound-preset", "settings.chatUi.soundPreset", "Sound preset", "sound preset synth", ""},
 	{"chat", "settings-chat-sound-volume", "settings.chatUi.volume", "Volume", "sound volume", ""},
-	{"chat", "settings-chat-max-turn-minutes", "settings.chat.maxTurnMinutes", "Turn time limit (minutes)", "run limit turn time minutes duration cap stop 运行限制 时长 上限 分钟", ""},
-	{"chat", "settings-chat-max-turn-cost", "settings.chat.maxTurnCostUsd", "Turn cost limit (USD)", "run limit turn cost usd dollars credits budget cap stop 运行限制 费用 上限 美元 预算", ""},
-	{"chat", "settings-chat-acp-idle-timeout", "settings.chat.acpIdleTimeoutMinutes", "ACP agent idle timeout (minutes)", "acp agent idle timeout reap reclaim session resume prompt cache claude codex 空闲 回收 超时 会话 缓存", ""},
+	{"chat", "settings-chat-max-turn-minutes", "settings.chat.maxTurnMinutes", "Turn time limit", "run limit turn time minutes duration cap stop 运行限制 时长 上限 分钟", ""},
+	{"chat", "settings-chat-max-turn-cost", "settings.chat.maxTurnCostUsd", "Turn cost limit", "run limit turn cost usd dollars credits budget cap stop 运行限制 费用 上限 美元 预算", ""},
+	{"chat", "settings-chat-acp-idle-timeout", "settings.chat.acpIdleTimeoutMinutes", "ACP agent idle timeout", "acp agent idle timeout reap reclaim session resume prompt cache claude codex 空闲 回收 超时 会话 缓存", ""},
 	{"chat", "settings-chat-alma-card", "settings.chat.sidebarAlmaCard", "Alma card at the top of the sidebar", "alma card sidebar top main conversation hide 侧边栏 卡片 顶部 隐藏 主对话", ""},
 	{"chat", "settings-chat-companion", "settings.chat.companionEnabled", "Companion persona", "companion persona emotion fatigue selfie personality evolution soul plain assistant 拟人 陪伴 情绪 疲劳 自拍 性格 纯助手", ""},
 	{"chat", "settings-chat-acp-max-idle", "settings.chat.acpMaxIdleSessions", "Idle ACP agents kept", "acp agent idle processes cap limit kept warm 空闲 进程 上限 数量", ""},
+	{"chat", "settings-chat-codex-ephemeral-chats", "settings.chat.codexEphemeralChats", "Temporary Codex sessions in chats", "codex acp ephemeral temporary session history record rollout ~/.codex/sessions 临时 会话 记录 聊天 一時 セッション 履歴", ""},
+	{"chat", "settings-chat-codex-ephemeral-scheduled", "settings.chat.codexEphemeralScheduled", "Temporary Codex sessions in scheduled tasks", "codex acp ephemeral temporary session history record rollout ~/.codex/sessions cron heartbeat 临时 会话 记录 定时任务 一時 セッション 履歴 スケジュール", ""},
 	{"chat", "settings-chat-image-offload", "settings.chat.imageOffloadAt", "Images kept in a request", "image images offload screenshots context cache relay limit threshold path 图片 截图 上下文 缓存 卸载 阈值 数量", ""},
 	{"chat", "settings-chat-fallback-models", "settings.chat.fallbackModels.title", "Backup models", "backup model fallback failover priority order switch next limit quota unavailable 备用 模型 优先级 自动切换 顺序 额度 不可用", ""},
-	{"chat", "settings-chat-compact-threshold", "settings.chat.autoCompact.threshold", "Compaction Threshold", "compact threshold context", ""},
-	{"chat", "settings-chat-compact-keep", "settings.chat.autoCompact.keepRecentMessages", "Keep Recent Turns", "compact keep recent turns", ""},
+	{"chat", "settings-chat-compact-threshold", "settings.chat.autoCompact.threshold", "Compaction threshold", "compact threshold context", ""},
+	{"chat", "settings-chat-compact-keep", "settings.chat.autoCompact.keepRecentMessages", "Keep recent turns", "compact keep recent turns", ""},
 	{"chat", "settings-chat-compact-model", "settings.chat.autoCompact.summaryModel", "Compaction model", "compact summary model", ""},
 	{"chat", "settings-chat-live-mode", "liveTranslate.mode.title", "Agent replies", "live translation translate bilingual original agent replies 实时翻译 翻译 双语 译文 原文 emphasize highlight fade 突出 强调 变淡", ""},
 	{"chat", "settings-chat-live-lang", "liveTranslate.languages", "Languages", "live translation language source target translate from into auto detect 实时翻译 源语言 目标语言 自动检测 语言", ""},
 	{"chat", "settings-chat-live-model", "liveTranslate.model", "Live translation model", "live translation model 翻译 模型", ""},
-	{"whisper", "settings-whisper-enabled", "settings.whisper.enableWhisper", "Enable Speech Input", "speech voice input microphone whisper", ""},
-	{"whisper", "settings-whisper-language", "settings.whisper.language", "Recognition Language", "speech language whisper", ""},
+	{"whisper", "settings-whisper-enabled", "settings.whisper.enableWhisper", "Enable speech input", "speech voice input microphone whisper", ""},
+	{"whisper", "settings-whisper-language", "settings.whisper.language", "Recognition language", "speech language whisper", ""},
 	{"whisper", "settings-tts-auto-read", "settings.readAloud.autoReadReplies", "Auto-read chat replies", "read aloud tts speak replies", ""},
 	{"whisper", "settings-tts-read-notifications", "settings.readAloud.readNotifications", "Read notifications aloud", "read aloud tts notifications", ""},
-	{"bots", "settings-bots-roster", "settings.bots.heading", "Personal Bots", "personal bots soul persona dm template 个人 机器人 人格 私聊 模板 ボット боты", ""},
-	{"bots", "settings-bots-rooms", "settings.bots.roomsHeading", "Collaborative Bot Rooms", "bot rooms collaborative group goal board 协作 房间 群聊 目标看板 ルーム комнаты", ""},
+	{"bots", "settings-bots-roster", "settings.bots.heading", "Personal bots", "personal bots soul persona dm template 个人 机器人 人格 私聊 模板 ボット боты", ""},
+	{"bots", "settings-bots-rooms", "settings.bots.roomsHeading", "Bot rooms", "bot rooms collaborative group goal board 协作 房间 群聊 目标看板 ルーム комнаты", ""},
+	{"data", dataSharedPagesAnchor, "settings.data.sharedPages.title", "Shared web pages", "shared web pages cards share server url token link passcode 分享 网页 卡片 服务器 链接 访问密码 共有 ページ", ""},
 }
 
 // settingsDeepAnchors moves the command palette's deep links (paletteDeep,
@@ -382,7 +388,7 @@ func (a *App) settingsIndex() []settingsHit {
 	}
 	for _, k := range kbSConfigs {
 		name, _ := k.name()
-		add(settingsHit{id: "kb:" + k.id, title: name, tab: "keybindings"}, "shortcut keybinding", k.label)
+		add(settingsHit{id: "kb:" + k.id, title: name, tab: "keybindings", anchor: kbSAnchor(k.id)}, "shortcut keybinding", k.label)
 	}
 	// Each scheduled task by its name, so a search for it lands on its card
 	// (beyond T3Code #35715, which finds the page). The list loads with the

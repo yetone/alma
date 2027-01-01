@@ -143,7 +143,7 @@ func TestSystemPromptAppendResendInterval(t *testing.T) {
 	sysNow = func() time.Time { return now }
 	defer func() { sysNow = time.Now }()
 	a := newFakeAgent()
-	a.initResult = agyInit(true)
+	a.initResult = agentInit("@agentclientprotocol/codex-acp", true)
 	m := agyModel(t, a, Settings{SystemPromptAppend: true})
 	defer m.ForceCleanup()
 	streamTurn(t, m, sysTurn("Date: Monday.", userMsg("one")))
@@ -157,11 +157,110 @@ func TestSystemPromptAppendResendInterval(t *testing.T) {
 	if n := countMethod(a, MethodSessionResume); n != 1 {
 		t.Fatalf("%d resumes", n)
 	}
-	if got := jsjson.MarshalString(mustGet(a.params(MethodSessionResume), "_meta")); got != `{"antigravity":{"systemPrompt":{"append":"Date: Tuesday."}}}` {
-		t.Fatalf("resume _meta %s", got)
+	if got := jsjson.MarshalString(mustGet(a.params(MethodSessionResume), "systemPrompt")); got != `{"mode":"append","content":[{"type":"text","text":"Date: Tuesday."}]}` {
+		t.Fatalf("resume systemPrompt %s", got)
 	}
 	if got := lastPrompt(a); got != `[{"type":"text","text":"three"}]` {
 		t.Fatalf("prompt %s", got)
+	}
+}
+
+// agy reads the whole conversation again after a session/resume with another
+// text: an open session keeps the prompt it has (GitHub #670, postmortem 727).
+func TestSystemPromptAgyKeepsWhatItHas(t *testing.T) {
+	now := time.Unix(1_000_000, 0)
+	sysNow = func() time.Time { return now }
+	defer func() { sysNow = time.Now }()
+	a := newFakeAgent()
+	a.initResult = agyInit(true)
+	m := agyModel(t, a, Settings{SystemPromptAppend: true})
+	defer m.ForceCleanup()
+	for _, day := range []string{"Monday", "Tuesday", "Wednesday"} {
+		streamTurn(t, m, sysTurn("Date: "+day+".", userMsg("go")))
+		now = now.Add(2 * SystemPromptResendInterval)
+	}
+	if n := countMethod(a, MethodSessionResume); n != 0 {
+		t.Fatalf("%d resumes of an open agy session", n)
+	}
+	if got := m.SessionSystemPrompt(); got != "Date: Wednesday." {
+		t.Fatalf("reopens with %q", got)
+	}
+}
+
+// A turn on a parked session: one session/resume, with the turn's own text
+// (GitHub #670: a first one without, a second one 50 ms later).
+func TestSystemPromptParkedSessionIsResumedOnce(t *testing.T) {
+	for name, init := range map[string]*jsjson.Object{
+		"agy":   agyInit(true),
+		"codex": agentInit("@agentclientprotocol/codex-acp", true),
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := newFakeAgent()
+			a.initResult = init
+			m := agyModel(t, a, Settings{SystemPromptAppend: true, ResumeSessionID: "old", ResumeSystem: "You were Alma."})
+			defer m.ForceCleanup()
+			m.ExpectSystemPrompt("You are Alma.\n")
+			if _, err := m.InitSession(context.Background(), nil); err != nil {
+				t.Fatal(err)
+			}
+			streamTurn(t, m, sysTurn("You are  Alma.", userMsg("hi")))
+			if got := strings.Join(a.methods(), ","); got != "initialize,session/resume,session/prompt" {
+				t.Fatalf("methods %s", got)
+			}
+			if got := jsjson.MarshalString(a.params(MethodSessionResume)); !strings.Contains(got, `"You are Alma."`) || strings.Contains(got, "were") {
+				t.Fatalf("session/resume %s", got)
+			}
+		})
+	}
+}
+
+// Its slash commands opened a parked session first: with the text it had, so
+// a turn with the same text sends nothing, and a changed one goes at once.
+func TestSystemPromptParkedSessionOpenedForItsCommands(t *testing.T) {
+	for say, resumes := range map[string]int{"You are Alma.": 1, "You are Alma 2.": 2} {
+		a := newFakeAgent()
+		a.initResult = agyInit(true)
+		m := agyModel(t, a, Settings{SystemPromptAppend: true, ResumeSessionID: "old", ResumeSystem: "You are Alma."})
+		if _, err := m.InitSession(context.Background(), nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := jsjson.MarshalString(mustGet(a.params(MethodSessionResume), "_meta")); got != `{"antigravity":{"systemPrompt":{"append":"You are Alma."}}}` {
+			t.Fatalf("resume _meta %s", got)
+		}
+		for range 3 {
+			streamTurn(t, m, sysTurn(say, userMsg("hi")))
+		}
+		if n := countMethod(a, MethodSessionResume); n != resumes {
+			t.Fatalf("%q: %d resumes", say, n)
+		}
+		m.ForceCleanup()
+	}
+}
+
+// A turn's new session has its text from the start.
+func TestSystemPromptExpectedOnSessionNew(t *testing.T) {
+	a := newFakeAgent()
+	a.initResult = agyInit(true)
+	m := agyModel(t, a, Settings{SystemPromptAppend: true})
+	defer m.ForceCleanup()
+	m.ExpectSystemPrompt("You are Alma.")
+	if _, err := m.InitSession(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	streamTurn(t, m, sysTurn("You are Alma.", userMsg("hi")))
+	if got := strings.Join(a.methods(), ","); got != "initialize,session/new,session/prompt" {
+		t.Fatalf("methods %s", got)
+	}
+}
+
+func TestSameText(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{{"a b", "a\n\nb ", true}, {"a b", "a c", false}, {"a b", "a b c", false}, {"a b c", "a b", false}, {"", " ", true}} {
+		if sameText(c.a, c.b) != c.want {
+			t.Errorf("sameText(%q, %q) = %v", c.a, c.b, !c.want)
+		}
 	}
 }
 

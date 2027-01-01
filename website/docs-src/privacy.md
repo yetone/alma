@@ -57,7 +57,7 @@ The use of information received from Google APIs will adhere to the [Chrome Web 
 
 ## The Alma app
 
-The app itself can send anonymous usage statistics, such as which features and models are used. They never contain chats or page content. Turn them off in **Settings → Privacy**.
+The app itself can send anonymous usage statistics, such as which features and models are used. They never contain chats or page content. Turn them off in **Settings → Privacy**. The iPhone and iPad app has [a policy of its own](/app-privacy).
 
 ## Changes and questions
 

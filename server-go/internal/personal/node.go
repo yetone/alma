@@ -55,6 +55,10 @@ type NodeHost struct {
 	// AutoResumeOn reads Settings → General → "Resume after usage limits"
 	// (general.autoResumeUsageLimit, nil: on).
 	AutoResumeOn func(ctx context.Context) bool
+	// LastSaid and NewTopicChat, when set, are LastUserMessage and
+	// StartTopic (newtopic.go).
+	LastSaid     func(ctx context.Context, threadID string) string
+	NewTopicChat func(ctx context.Context, threadID, fromMessageID string) (string, error)
 
 	// G38: the agent Go attached itself at a lazy boot, before Node's
 	// start op. Pending reports that state (Service.Pending). Meanwhile,

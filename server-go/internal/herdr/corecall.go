@@ -322,6 +322,78 @@ func (s *CoreSource) findTab(id string) (space, tab *jsonx.Object, err error) {
 	return space, obj("id", want, "name", nil, "root", obj("children", children)), nil
 }
 
+// listedTabs is listedTabs: puts the tabs only space's terminals name into
+// the window's spaces, in the order the snapshot shows them, when want is one
+// of them. Another computer's terminals are in no window, so the name or the
+// place such a tab was given had nowhere to go: the call said ok and changed
+// nothing (GitHub: #950).
+func (s *CoreSource) listedTabs(space *jsonx.Object, want string) (func(spaces []any) []any, error) {
+	spaceID, _ := strAt(space, "id")
+	tabs, _ := val(space, "tabs").([]any)
+	laidOut, ids := map[string]bool{}, map[string]bool{}
+	for _, v := range tabs {
+		t := objOf(v)
+		id, _ := val(t, "id").(string)
+		ids[id] = true
+		for _, a := range terminalsIn(val(t, "root"), nil) {
+			laidOut[a] = true
+		}
+	}
+	if spaceID == "" || ids[want] {
+		return func(spaces []any) []any { return spaces }, nil
+	}
+	live, err := s.liveTerminals()
+	if err != nil {
+		return nil, err
+	}
+	var order []string
+	blocks := map[string][]any{}
+	for _, t := range live {
+		label, _ := labelOf(t, SpaceLabel)
+		id, _ := labelOf(t, TabLabel)
+		a := addressOf(t)
+		if id == "" {
+			id = "new-" + a
+		}
+		if label != spaceID || laidOut[a] || ids[id] {
+			continue
+		}
+		if blocks[id] == nil {
+			order = append(order, id)
+		}
+		blocks[id] = append(blocks[id], obj("id", "p"+s.newHex(), "type", "block", "content", obj("terminal", a)))
+	}
+	return func(spaces []any) []any {
+		var sp *jsonx.Object
+		for _, v := range spaces {
+			if o := objOf(v); o != nil && val(o, "id") == spaceID {
+				sp = o
+				break
+			}
+		}
+		if sp == nil {
+			// Herdr.app reads both as strings.
+			folder, _ := strAt(space, "folder")
+			name, _ := strAt(space, "name")
+			sp = obj("id", spaceID, "folder", folder, "name", name)
+			spaces = append(spaces, sp)
+		}
+		tabs, _ := val(sp, "tabs").([]any)
+		has := map[string]bool{}
+		for _, v := range tabs {
+			id, _ := val(objOf(v), "id").(string)
+			has[id] = true
+		}
+		for _, id := range order {
+			if !has[id] {
+				tabs = append(tabs, obj("id", id, "name", "", "root", obj("id", id, "type", "row", "children", blocks[id])))
+			}
+		}
+		sp.Set("tabs", tabs)
+		return spaces
+	}, nil
+}
+
 // appRunning is appRunning: whether Herdr.app is open, when it adds and
 // removes tabs for the terminals itself.
 func (s *CoreSource) appRunning() bool {
@@ -359,6 +431,9 @@ func (s *CoreSource) terminal(id string) (*jsonx.Object, error) {
 	if t == nil {
 		t = jsonx.NewObject()
 	}
+	if MachineOf(addressOf(t)) == "" {
+		s.followAgentFolders([]*jsonx.Object{t})
+	}
 	return t, nil
 }
 
@@ -374,7 +449,7 @@ func (s *CoreSource) shellNow(id string, fresh bool) (*jsonx.Object, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s.opts.Windows && statusAtShell(t) && liveLocal(t) {
+	if statusAtShell(t) && liveLocal(t) && shellMayHoldAgent(s.opts.Windows, t) {
 		s.awaitProcessList(fresh)
 	}
 	s.Status.DropLeftStatus([]*jsonx.Object{t})
@@ -599,6 +674,10 @@ func (s *CoreSource) runFreeingPtys(params *jsonx.Object, failed error) (any, er
 // (hc:t3) the new tab's shell is started for: its terminal's parent.
 const CoreParentParam = "parent_pane"
 
+// CoreLeadParam is the same for a shell whose terminal is to have LeadLabel
+// and no parent.
+const CoreLeadParam = "lead_pane"
+
 // openShell is openShell: a shell in a new tab of a space, put in the
 // window the way Herdr.app would; on `machine` when given.
 func (s *CoreSource) openShell(spaceID, cwd, machine string) (string, error) {
@@ -629,6 +708,21 @@ func (s *CoreSource) openShellFor(spaceID, cwd, machine, parent string) (string,
 		return s.openShellOn(spaceID, cwd, machine)
 	}
 	return s.openShellParams(spaceID, cwd, nil)
+}
+
+// openShellCall is openShellFor for a tab.create or workspace.create on this
+// computer, by its CoreParentParam or CoreLeadParam. The label is there from
+// the terminal's first moment, so its row is never one of its own first.
+func (s *CoreSource) openShellCall(spaceID, cwd string, p *jsonx.Object) (string, error) {
+	lead := fromCoreID(paramStr(p, CoreLeadParam))
+	if lead == "" || strings.Contains(lead, "/") { // a label names a terminal beside it
+		return s.openShellFor(spaceID, cwd, "", paramStr(p, CoreParentParam))
+	}
+	return s.openShellParams(spaceID, cwd, func(run *jsonx.Object) {
+		if labels := objOf(run.Val("labels")); labels != nil {
+			labels.Set(LeadLabel, lead)
+		}
+	})
 }
 
 // openShellOn is openShell on another machine. Herdr Core starts it in its
@@ -777,19 +871,35 @@ func (s *CoreSource) wslMachine(distro string) string {
 	return name
 }
 
+// isGone is whether hc says it has no such terminal.
+func isGone(err error) bool {
+	var e *RPCError
+	return errors.As(err, &e) && e.Code == "not_found"
+}
+
 // closeTerminals is closeTerminals: the terminals ended and removed, and
-// with Herdr.app closed taken out of the window too.
+// with Herdr.app closed taken out of the window too. One on a computer that
+// can't be reached runs on there and would be back with it: that is an error.
 func (s *CoreSource) closeTerminals(addresses []string, tidy func(spaces []any) []any) error {
 	var wg sync.WaitGroup
-	for _, a := range addresses {
+	left := make([]error, len(addresses))
+	for i, a := range addresses {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, _ = s.client.Call("terminal.kill", obj("terminal", a), 15*time.Second)
-			_, _ = s.client.Call("terminal.rm", obj("terminal", a), 5*time.Second)
+			_, kill := s.client.Call("terminal.kill", obj("terminal", a), 15*time.Second)
+			_, rm := s.client.Call("terminal.rm", obj("terminal", a), 5*time.Second)
+			if MachineOf(a) != "" && kill != nil && rm != nil && !isGone(kill) && !isGone(rm) {
+				left[i] = kill
+			}
 		}()
 	}
 	wg.Wait()
+	for _, err := range left {
+		if err != nil {
+			return err
+		}
+	}
 	if s.appRunning() {
 		return nil
 	}
@@ -917,7 +1027,7 @@ func (s *CoreSource) callCore(method string, p *jsonx.Object, timeout time.Durat
 			if cwd = s.wslFolder(space, terms, cwd); cwd == "" {
 				cwd = s.home
 			}
-			address, err = s.openShellFor(spaceID, cwd, "", paramStr(p, CoreParentParam))
+			address, err = s.openShellCall(spaceID, cwd, p)
 		}
 		if err != nil {
 			return nil, err
@@ -939,18 +1049,24 @@ func (s *CoreSource) callCore(method string, p *jsonx.Object, timeout time.Durat
 		}); err != nil {
 			return nil, err
 		}
-		address, err := s.openShellFor(id, cwd, "", paramStr(p, CoreParentParam))
+		address, err := s.openShellCall(id, cwd, p)
 		if err != nil {
 			return nil, err
 		}
 		return obj("workspace", obj("workspace_id", coreID(id)), "root_pane", obj("pane_id", coreID(address))), nil
 
 	case "tab.rename":
-		if _, _, err := s.findTab(paramStr(p, "tab_id")); err != nil {
+		space, _, err := s.findTab(paramStr(p, "tab_id"))
+		if err != nil {
 			return nil, err
 		}
 		want := fromCoreID(jsString(p, "tab_id"))
+		listed, err := s.listedTabs(space, want)
+		if err != nil {
+			return nil, err
+		}
 		return s.editLayout(func(spaces []any) ([]any, any) {
+			spaces = listed(spaces)
 			for _, v := range spaces {
 				tabs, _ := val(objOf(v), "tabs").([]any)
 				for _, tv := range tabs {
@@ -963,15 +1079,26 @@ func (s *CoreSource) callCore(method string, p *jsonx.Object, timeout time.Durat
 		})
 
 	case "workspace.rename":
-		if _, err := s.findSpace(paramStr(p, "workspace_id")); err != nil {
+		space, err := s.findSpace(paramStr(p, "workspace_id"))
+		if err != nil {
 			return nil, err
 		}
 		want := fromCoreID(jsString(p, "workspace_id"))
 		return s.editLayout(func(spaces []any) ([]any, any) {
+			named := false
 			for _, v := range spaces {
 				if sp := objOf(v); sp != nil && val(sp, "id") == want {
 					sp.Set("name", paramStr(p, "label"))
+					named = true
 				}
+			}
+			if !named {
+				// One only its terminals name: a workspace of another
+				// computer. The window has no place for its name, so it is
+				// given one, as createOn does; the rename had said ok and
+				// changed nothing (Discord: kars).
+				space.Set("name", paramStr(p, "label"))
+				spaces = append(spaces, space)
 			}
 			return spaces, okResult()
 		})
@@ -982,7 +1109,12 @@ func (s *CoreSource) callCore(method string, p *jsonx.Object, timeout time.Durat
 			return nil, err
 		}
 		want := fromCoreID(jsString(p, "tab_id"))
+		listed, err := s.listedTabs(space, want)
+		if err != nil {
+			return nil, err
+		}
 		return s.editLayout(func(spaces []any) ([]any, any) {
+			spaces = listed(spaces)
 			for _, v := range spaces {
 				sp := objOf(v)
 				if sp == nil || val(sp, "id") != val(space, "id") {

@@ -65,15 +65,18 @@ func TestE2EBrowserGuideForPhone(t *testing.T) {
 	var did []string
 	note := func(s string) { mu.Lock(); did = append(did, s); mu.Unlock() }
 	saw := func(s string) bool { mu.Lock(); defer mu.Unlock(); return slices.Contains(did, s) }
-	find, pages, page, start, window := bgdFind, bgdOpensPages, bgdOpenPage, bgdStart, bgdNewWindow
+	find, pages, page, store, start, window := bgdFind, bgdOpensPages, bgdOpenPage, bgdOpenStore, bgdStart, bgdNewWindow
 	bgdFind = func() []bgdBrowser {
 		return []bgdBrowser{{ID: "chrome", Name: "Chrome", Page: "chrome://extensions"}, {ID: "edge", Name: "Edge", Page: "edge://extensions"}}
 	}
 	bgdOpensPages = func() bool { return true }
 	bgdOpenPage = func(b bgdBrowser) { note("page " + b.Name) }
+	bgdOpenStore = func(b bgdBrowser) { note("store " + b.Name) }
 	bgdStart = func(b bgdBrowser) { note("start " + b.Name) }
 	bgdNewWindow = func(mygo.WindowOptions) *mygo.Window { note("panel"); return nil }
-	defer func() { bgdFind, bgdOpensPages, bgdOpenPage, bgdStart, bgdNewWindow = find, pages, page, start, window }()
+	defer func() {
+		bgdFind, bgdOpensPages, bgdOpenPage, bgdOpenStore, bgdStart, bgdNewWindow = find, pages, page, store, start, window
+	}()
 
 	p := &pump{ch: make(chan func(), 4096)}
 	a := New()
@@ -112,9 +115,13 @@ func TestE2EBrowserGuideForPhone(t *testing.T) {
 		return r.out
 	}
 	out := ask(map[string]any{"action": "look"})
-	if b, _ := json.Marshal(out["browsers"]); string(b) != `[{"id":"chrome","name":"Chrome"},{"id":"edge","name":"Edge"}]` {
+	if b, _ := json.Marshal(out["browsers"]); string(b) != `[{"id":"chrome","name":"Chrome"},{"id":"edge","name":"Edge"}]` || out["store"] != true {
 		t.Errorf("look: %v", out)
 	}
+	if out := ask(map[string]any{"action": "store", "browser": "edge"}); out["success"] != true || out["browser"] != "Edge" {
+		t.Errorf("store: %v", out)
+	}
+	p.until(t, "the store in Edge", 5*time.Second, tt, func() bool { return saw("store Edge") })
 	if out := ask(map[string]any{"action": "extensions", "browser": "edge"}); out["success"] != true || out["browser"] != "Edge" {
 		t.Errorf("extensions: %v", out)
 	}

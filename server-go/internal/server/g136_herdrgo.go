@@ -86,6 +86,7 @@ func (s *Server) herdrGoRuntime(o herdr.RuntimeOptions) *herdr.Runtime {
 		o.Hub.Home = o.Home
 	}
 	o.Muted = s.herdrSvc.Muted
+	o.TabsSeen, o.TabPrompted = s.herdrSvc.TabsSeen, s.herdrSvc.TabPrompted
 	if o.OnAgentNeedsYou == nil {
 		o.OnAgentNeedsYou = s.herdrAgentPush // G137
 	}
@@ -126,18 +127,47 @@ func (s *Server) herdrGoRuntime(o herdr.RuntimeOptions) *herdr.Runtime {
 	svc := s.herdrSvc
 	svc.Runtime = rt
 	rt.Router.Opencode = svc.OpencodeModels()
+	rt.Router.Dim = svc.DimChats()
 	svc.RPC = rt.PhoneRPC()
 	svc.PaneCwd = rt.PaneCwd()
 	svc.Transcript = rt.TranscriptFor()
-	svc.MutesChanged = herdr.RuntimeMutes
+	svc.MutesChanged = func(ctx context.Context, tabs, workspaces []string) error {
+		s.inboxPanesSeen()
+		return herdr.RuntimeMutes(ctx, tabs, workspaces)
+	}
+	svc.OnTabs = s.inboxPanesSeen
 	svc.PinsChanged = rt.RuntimePins()
 	svc.GroupsChanged = rt.RuntimeGroups()
 	svc.LaterChanged = rt.RuntimeLater()
+	svc.DoneChanged = rt.RuntimeDone()
+	svc.SmartCategoriesChanged = rt.RuntimeSmartCategories()
+	svc.SmartCategories = s.newHerdrSmartClassify(rt)
+	svc.MainChats = s.herdrMainChats
+	if rt.CoreSource != nil {
+		rt.CoreSource.MainChats = s.herdrMainChats
+	}
+	svc.HandoffPane = s.herdrHandoffPane
+	svc.QuotaAccounts = s.herdrQuotaAccounts
+	svc.DefaultSignedIn = s.herdrDefaultSignedIn
+	svc.OnPaneHandedOff = s.herdrPaneHandedOff
 	svc.Hub = rt.RuntimeHub(hub)
 	svc.Idle = nil // the runtime answers, offline or not
 	// G138: the sleep settings changed, so the sweep runs now.
 	svc.SweepSleep = func() { rt.Sweeper.Sweep() }
 	return rt
+}
+
+// herdrMainChats is each swarm worker's and lead's thread's pane, with its
+// main chat's: the rows every client nests under another.
+func (s *Server) herdrMainChats() map[string]string {
+	out := map[string]string{}
+	if s.leads != nil {
+		s.leads.HerdrPairs(out)
+	}
+	if s.swarms != nil {
+		s.swarms.Workers(out)
+	}
+	return out
 }
 
 // herdrGoStart starts the runtime, and Herdr Core when it is installed,
@@ -250,6 +280,8 @@ func (s *Server) herdrSocketGo(w http.ResponseWriter, r *http.Request) bool {
 			PinnedWorkspaces: s.herdrSvc.PinnedWorkspaces,
 			Groups:           s.herdrSvc.TabGroups,
 			Later:            s.herdrSvc.LaterTabs,
+			Done:             s.herdrSvc.DoneTabs,
+			SmartCategories:  s.herdrSvc.SmartCategoriesObj,
 		})
 		defer leave()
 	case "/ws/herdr/chat":

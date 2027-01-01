@@ -2,18 +2,18 @@
 
 5 分钟内开始使用 Alma。
 
-## 1. 配置服务商
+## 1. 配置提供商
 
-首次启动 Alma 时，你需要配置至少一个 AI 服务商。
+首次启动 Alma 时，你需要配置至少一个 AI 提供商。
 
 1. 打开 **设置**（`Cmd/Ctrl + ,`）
-2. 进入 **服务商** 选项卡
-3. 选择一个服务商（如 OpenAI）
-4. 输入你的 API 密钥
-5. 点击 **保存**
+2. 进入 **提供商**
+3. 在列表里选择一个提供商（如 OpenAI）
+4. 粘贴你的 API 密钥，会自动保存并启用
+5. 点击 **模型** 旁的 **获取**，打开你要用的模型
 
 ::: tip
-如果你没有 API 密钥，可以从服务商的官网获取：
+如果你没有 API 密钥，可以从提供商的官网获取：
 - [OpenAI API Keys](https://platform.openai.com/api-keys)
 - [Anthropic Console](https://console.anthropic.com/)
 - [Google AI Studio](https://makersuite.google.com/app/apikey)

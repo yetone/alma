@@ -252,6 +252,9 @@ const BROWSER_HELP = `alma browser — work in the user's own Chrome (signed in 
 const BROWSER_VALUE_FLAGS = ['tab', 'ref', 'max', 'gone', 'url', 'seconds', 'timeout', 'size', 'out', 'mod', 'limit'];
 const BROWSER_BOOL_FLAGS = ['front', 'interactive', 'full', 'png', 'mobile', 'double', 'right', 'middle', 'enter', 'append', 'slowly', 'errors', 'network'];
 
+/** The extension in the Chrome Web Store (browser_guide_open.go has it too). */
+const BROWSER_STORE = 'https://chromewebstore.google.com/detail/alma-browser/meaojblmncdbfbkgfefiimiekddebmhd';
+
 /** What an agent does about an extension that isn't there, by its code. */
 function browserMissing(code, extensionPath) {
     const what = {
@@ -270,7 +273,9 @@ function browserMissing(code, extensionPath) {
         lines.push('Ask the user to press the reload button of "Alma" on chrome://extensions, then try again.');
     } else {
         lines.push(
-            'To add it (once): open chrome://extensions in the browser (edge://extensions in Edge), turn on Developer mode, and drag this folder onto the page:',
+            'To add it (once), open this page in the browser and press Add to Chrome:',
+            `  ${BROWSER_STORE}`,
+            'Without the store: open chrome://extensions (edge://extensions in Edge), turn on Developer mode, and drag this folder onto the page:',
             `  ${extensionPath || '(Alma › Settings › Browser Extension shows it)'}`
         );
     }
@@ -1529,8 +1534,83 @@ async function generateImageViaOpenAI(provider, modelId, { sub, prompt, editPath
     process.exit(0);
 }
 
+/**
+ * The chat of a command Dim runs: Dim gives its commands only the variables on
+ * its own list, so neither HERDR_PANE_ID nor HC_TERMINAL_ID is there. Alma's
+ * own messages name the pane (`alma --pane hc:t7 …`); a command Dim wrote by
+ * itself belongs to the Dim chat at work in this folder, when there is one
+ * such chat. With more, none is guessed: the message lists them.
+ */
+async function findDimChatPane() {
+    if (process.platform === 'win32' || !isUnderDim()) return;
+    const answer = await apiTry('/api/herdr/workspaces', 8000);
+    if (!answer.ok) return;
+    const real = p => {
+        try {
+            return _fs.realpathSync(p);
+        } catch {
+            return p;
+        }
+    };
+    const here = real(process.cwd());
+    const inside = dir => !!dir && (here === real(dir) || here.startsWith(real(dir).replace(/\/$/, '') + '/'));
+    const chats = (answer.body?.workspaces || [])
+        .flatMap(w => w.chats || [])
+        .filter(c => c?.agent === 'dim' && c.status === 'working' && inside(c.cwd));
+    if (chats.length === 1) {
+        process.env.HERDR_PANE_ID = chats[0].pane_id;
+    } else if (chats.length > 1) {
+        console.error('Dim does not tell its commands which chat they run in, and several Dim chats are working in this folder:');
+        for (const c of chats) console.error(`  ${c.pane_id}  ${c.title || ''}`);
+        console.error('Name yours: alma --pane <id> <command>');
+        process.exit(1);
+    }
+}
+
+/**
+ * Can this command be one Dim runs? Not when a person types it, nor when its
+ * parents can be read up to the system and Dim is none of them. Dim's sandbox
+ * refuses `ps` (macOS) or hides the parents (Linux): then it can be.
+ */
+function isUnderDim() {
+    if (process.stdin.isTTY || process.stdout.isTTY) return false;
+    // Another agent's command says so itself.
+    if (process.env.CLAUDECODE || process.env.CODEX_SANDBOX || process.env.CODEX_THREAD_ID) return false;
+    let table;
+    try {
+        table = _execFileSync('ps', ['-axo', 'pid=,ppid=,comm='], { encoding: 'utf-8', maxBuffer: 1 << 24, stdio: ['ignore', 'pipe', 'ignore'] });
+    } catch {
+        return true;
+    }
+    const byPid = new Map();
+    for (const line of table.split('\n')) {
+        const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+        if (m) byPid.set(Number(m[1]), { ppid: Number(m[2]), comm: m[3].trim() });
+    }
+    let pid = process.ppid;
+    for (let i = 0; i < 32 && pid > 0; i++) {
+        const p = byPid.get(pid);
+        if (!p) return true;
+        if (/(^|\/)dim(code)?(-server|-app-server)?$/.test(p.comm)) return true;
+        if (pid === 1) return !/(^|\/)(launchd|systemd|init)$/.test(p.comm);
+        pid = p.ppid;
+    }
+    return false;
+}
+
+/** The commands that ask which herdr chat they run in. */
+const CHAT_COMMANDS = ['swarm', 'lead', 'legion', 'board', 'send', 'herdr', 'browser'];
+
 async function main() {
     const args = process.argv.slice(2);
+    // `alma --pane hc:t7 swarm …`: the herdr chat this runs in, for an agent
+    // that hides the terminal's variables from its commands.
+    if (args[0] === '--pane' && args[1]) {
+        process.env.HERDR_PANE_ID = args[1];
+        args.splice(0, 2);
+    } else if (CHAT_COMMANDS.includes(args[0]) && !herdrChatPane() && !process.env.ALMA_THREAD_ID) {
+        await findDimChatPane();
+    }
     const cmd = args[0];
 
     // alma --version: the running Alma's version (Discord: lantian_x),
@@ -1575,6 +1655,7 @@ async function main() {
 Usage:
   alma status                          Check if Alma is running
   alma --version                       Print the running Alma's version
+  alma --pane <id> <command>           Run as that herdr chat, where the terminal's variables are hidden
   alma health                          Detailed health check
   alma daemon status [--json]          Show background daemon status (launchd / systemd)
   alma daemon install [--port <p>] [--data-dir <dir>] [--bundle <dir>] [--dry-run]  Install and start background daemon
@@ -1735,7 +1816,7 @@ Usage:
   alma image generate ...              Generate an image (supports --model, --reference, --aspect)
   alma image edit ...                  Edit an image (supports --model, --aspect)
 
-  alma skill list                      List installed skills
+  alma skill list                      List installed skills; the ones turned off are named on the last line
   alma skill search <query>            Search skills (via skills.sh)
   alma skill find <query>              Alias for search
   alma skill install <source>          Install a skill (skills.sh or GitHub)
@@ -1773,7 +1854,7 @@ Usage:
   alma herdr where <workspace|folder>  Which computer has the project, and why (what --computer auto on herdr new / lead spawn picks)
   alma herdr workspaces                herdr workspaces: id, label, folder, how many chats are free
   alma herdr chats [workspace]         Every chat (pane id, agent, status, what it was doing)
-  alma herdr new --workspace W|--cwd D [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok] [--model M] [--effort E] [--title T] [--group <name|id>|--no-group] [<task>]   Open a new coding chat and send it the task (no task: just open it); pass --new-workspace to create a new workspace when none matches --cwd; --model starts the agent on that model, --effort (or --reasoning-effort) at that effort
+  alma herdr new --workspace W|--cwd D [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy|dim] [--model M] [--effort E] [--title T] [--group <name|id>|--no-group] [<task>]   Open a new coding chat and send it the task (no task: just open it); pass --new-workspace to create a new workspace when none matches --cwd; --model starts the agent on that model, --effort (or --reasoning-effort) at that effort
   alma herdr send --pane P <task>      Continue a free chat with the task
   alma herdr group list|set|ungroup|rename|dissolve   Organize coding chats into collapsible sidebar groups
   alma herdr card --pane P             Print a chat's card line (Alma shows it as a card that opens the chat), busy or not; sends nothing
@@ -1793,8 +1874,10 @@ Usage:
   alma legion init|status|deploy|debrief   Legion: a standing roster of agents with ranks, squads per project; deploy one on a task. See: alma legion help
   alma swarm add <name> --brief B      Swarm (inside a herdr chat): add a worker agent in its own chat; the first add makes you the coordinator. See: alma swarm help
   alma swarm post|read|wait|status     Talk on the swarm's board (@name wakes a member), read it, wait for a post, list members
+  alma inbox [--json]                  Inbox: what waits for the user in every chat, to decide and to read (read-only)
+  alma inbox show <key> [--json]       One of them in full: the question with its choices, the reply
   alma board                           Boards: coding tasks as cards, each run in its own herdr chat (counts per column)
-  alma board new <name> [--workspace W|--cwd D] [--agent A] [--model M] [--parallel N] [--follow] [--project] [--issues] [--issue-label L] [--sync-project P]   A new board; it runs its To-do cards by itself, N at a time (default 5, 0 = only by hand); --model: the model its chats' agent starts on; --project: kept in the project's .alma/boards.json too, to share through git; --issues: its folder's GitHub/Gitea issues (only those labelled L) come in as cards
+  alma board new <name> [--workspace W|--cwd D] [--agent A] [--model M] [--parallel N] [--follow] [--worktrees] [--project] [--issues] [--issue-label L] [--sync-project P]   A new board; it runs its To-do cards by itself, N at a time (default 5, 0 = only by hand); --model: the model its chats' agent starts on; --worktrees: each card in a git worktree and branch of its own; --project: kept in the project's .alma/boards.json too, to share through git; --issues: its folder's GitHub/Gitea issues (only those labelled L) come in as cards
   alma board show <board> [--json]     Its cards by column: To do, In progress, Review, Done (a card id: that card)
   alma board card [<card>] [--json]    One card in full: its board, column, chat, history (no id: the card this herdr chat works on)
   alma board add <board> <title> [--body B] [--agent A] [--model M] [--attach FILE]… [--run]   Add a card to To do (--attach: images/files its chat gets by path; --run: start it now)
@@ -1803,13 +1886,22 @@ Usage:
   alma board send <card> <text>        Send a card's chat more work; the card goes back to In progress
   alma board edit <card> [--title T] [--body B] [--workspace W] [--cwd D] [--agent A] [--model M] [--attach FILE]… [--detach ID]…
   alma board rm <card> | alma board delete <board>
-  alma board set <board> [--name N] [--workspace W] [--cwd D] [--agent A] [--model M] [--parallel N] [--follow on|off] [--project on|off] [--pause "14:00-18:00, 20:00-02:00"|off] [--issues on|off] [--issue-label L|off] [--close-issues on|off]   --pause: hours (local) auto-run starts no card, e.g. a provider's peak; --issues: the folder's GitHub/Gitea issues come in as To do cards (through your gh / gt / tea), a card reaching Done closes its issue
+  alma board set <board> [--name N] [--workspace W] [--cwd D] [--agent A] [--model M] [--parallel N] [--follow on|off] [--worktrees on|off] [--project on|off] [--pause "14:00-18:00, 20:00-02:00"|off] [--issues on|off] [--issue-label L|off] [--close-issues on|off]   --pause: hours (local) auto-run starts no card, e.g. a provider's peak; --issues: the folder's GitHub/Gitea issues come in as To do cards (through your gh / gt / tea), a card reaching Done closes its issue
   alma board sync <board>              Sync a board's issues and project now (it also syncs every 3 minutes)
   alma board gather <board>            Put every agent chat no card holds on the board (by its state), and send a chat to write what each is doing; again later adds no duplicates
   alma board issue <card>              Open a GitHub/Gitea issue from a card, and link the two
   alma board projects <board> [--owner O]   The GitHub Projects / Gitea project boards of the board's repo owner (or O)
   alma board set <board> --sync-project <number|owner/number|owner/repo/number|URL|off> [--project-field F] [--project-map todo=X,doing=Y,review=Z,done=W|off]   Sync the board with a GitHub Project (gh needs \`gh auth refresh -s project\`) or a Gitea 28+ project board (gt): items come in as cards by their Status, a card moved here moves its item, and the later move wins
   alma board item <card>               Add a card to the board's project: as its issue, or as a draft (Gitea: issues only)
+  alma board overview [--json]         Cross-project active cards, needs-you alerts, and Autopilot runs across all boards
+  alma board runs <board> [--json]     Autopilot morning digest & active/completed runs on a board
+  alma board run-status [<card>] [--json]  Full Autopilot run state, tracks, attempt strip, and queued next ideas
+  alma board check [<card>] [--hypothesis H] [--tag T] [--track ID]  Run deterministic verification & keep-or-revert checkpoint now
+  alma board queue <card> "<idea>" [--tag T] | --rm <id>   Queue (or remove) a next hypothesis for an Autopilot run
+  alma board pause|resume|stop <card>  Pause, resume, or stop an Autopilot run
+  alma board land <card> [--strategy merge|cherry-pick|pr] [--track ID] [--done]   Land winning Autopilot branch cleanly
+  alma board import-program <board> [<program.md>] [--start]   Import a Karpathy-style program.md as an Autopilot card
+  alma board detect-verify [<dir>]     Auto-detect verification command presets for a repository
   alma personal                        Personal agent: main conversation, today's spend, waiting approvals
   alma personal dispatch [--title T] [--model provider:model] [--effort e] <task>   Hand a big job to its own work thread (on that model; the default model is left as it is); its conclusion comes back here
   alma personal send <id> [--effort E] <message>   Add to, change or ask a job already handed off (it takes it at once, or picks the job up again)
@@ -1821,6 +1913,7 @@ Usage:
   alma personal inbound --source S [--from F] [--subject S] <text>   Route an outside message through the main conversation
   alma personal rules                  What background runs may do, the daily budget, routing
   alma personal main <threadId>        Make a thread the main conversation
+  alma personal new-topic              In the main conversation, while answering: this message opens a new topic; once answered, it goes on in a fresh conversation (Settings → Personal agent)
   alma webhook list                     Webhooks: outside events (GitHub, Stripe, Slack, mail…) that start work at once
   alma webhook add <name> [--verify hmac|github|stripe|slack|standard|token] [--prompt ".. {{payload}} .."] [--target run|inbox|thread] [--thread-id ID] [--events push,issues] [--allow-ip CIDR,..] [--rate N]
   alma webhook update <name> [same flags] [--enable|--disable]   Change a webhook
@@ -1938,7 +2031,7 @@ Usage:
   alma terminal <exec|read|write|list|create|kill>   The terminal panel's sessions (alias: term)
   alma preview <start|stop|status|detect>   Live preview server for the workspace
 
-  alma send <photo|file|audio|video|voice> [--chat <id> | --thread <id>] <path> [caption]   Send a file to a chat or thread
+  alma send <photo|file|audio|video|voice> [--chat <id> | --thread <id>] <path> [caption]   Send a file to a chat or thread; the caption says what it is and shows with it
   alma send widget "/absolute/path/widget.html" [title]   In a herdr pane: a live page drawn in the user's Alma chat
   alma send text [--platform weixin|telegram|discord|feishu|lark|dingtalk] [--chat <id>] "<text>"   Send text as is to a channel chat (--file <path|-> for a file or stdin)
   alma send chats [--json]   The chats of plugins' channels, by the address --chat and cron's --deliver-to take
@@ -5482,9 +5575,14 @@ Environment:
     if (cmd === 'skill' && (args[1] === 'list' || !args[1])) {
         const skills = await api('GET', '/api/skills');
         if (Array.isArray(skills)) {
+            // A skill turned off in Settings is not one to use: an agent looking
+            // for a skill took it from this list (Discord: zgjja).
             for (const s of skills) {
+                if (s.enabled === false) continue;
                 console.log(`${s.name || s.id}  [${s.source || 'unknown'}]  ${s.description || ''}`);
             }
+            const off = skills.filter(s => s.enabled === false).map(s => s.name || s.id);
+            if (off.length) console.log(`\nTurned off by the user, not available: ${off.join(', ')}`);
         } else {
             prettyPrint(skills);
         }
@@ -8368,14 +8466,14 @@ Without --squad: the squad of the project this folder is in.`;
   start [--goal "<text>"]                         this conversation leads threads (Alma chats: lead mode on)
   stop                                            lead mode off (its threads stay listed)
   goal "<text>"                                   set the goal
-  spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--project ID]
+  spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy|dim] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--project ID]
         [--model M] [--effort off|low|medium|high|xhigh|max|ultra|persistent] [--isolated] "<title>" ("<brief>" | --file <path|->)
                                                   start a thread; prints its ref. Pass --new-workspace only to
                                                   create a new herdr workspace when no open one matches --cwd.
                                                   Pass --isolated (Alma chats) for blind-review context isolation
                                                   (no personal memory, user profile, project context, activity, or time clues).
                                                   An Alma chat thinks at the lead chat's reasoning effort unless --effort says otherwise;
-                                                  coding agents forward --effort via their native flag when supported (claude, codex, pi, omp, agy, grok)
+                                                  coding agents forward --effort via their native flag when supported (claude, codex, pi, omp, agy, grok, codebuddy)
   send <thread> [--effort off|low|medium|high|xhigh|max|ultra|persistent] ("<text>" | --file <path|->)
                                                   a follow-up to a thread (--effort applies to idle Alma threads)
   wait [<thread>…] [--any] [--timeout 9m]         until threads stop (default: all that are running)
@@ -8383,7 +8481,7 @@ Without --squad: the squad of the project this folder is in.`;
   read <thread> [--limit 20]                      a thread's latest messages
   attach <ref>                                    an existing conversation joins this lead
   archive <thread> | unarchive <thread>
-  handoff [--to alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] ["<note>"]
+  handoff [--to alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy|dim] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] ["<note>"]
                                                   continue this conversation in another agent
   all                                             every lead
 <thread> is its number (2, or "#2" in quotes: a shell drops a bare #2), or a ref: alma:<threadId>, herdr:<pane>, herdr:<computerId>/<pane>.
@@ -8450,6 +8548,8 @@ Without --squad: the squad of the project this folder is in.`;
                     hermes: 'Hermes',
                     agy: 'Antigravity',
                     grok: 'Grok Build',
+                    codebuddy: 'CodeBuddy Code',
+                    dim: 'Dim',
                 }[c.agent] || c.agent
             }${c.computer ? ` on ${c.computer.label}` : ''}`;
         // Where a stopped thread's work stands: its pull request, or that its
@@ -8601,6 +8701,7 @@ Without --squad: the squad of the project this folder is in.`;
                 process.exit(1);
             }
             const agent = flag('--to') || 'alma';
+            const account = flag('--account');
             const computer = flag('--computer');
             const cwd = flag('--cwd');
             const workspace = flag('--workspace');
@@ -8613,6 +8714,7 @@ Without --squad: the squad of the project this folder is in.`;
                 from,
                 to: {
                     agent,
+                    ...(account ? { account } : {}),
                     computer: placed.computer,
                     cwd: placed.cwd ? _path.resolve(placed.cwd) : placed.cwd,
                     workspace: placed.workspace,
@@ -8660,7 +8762,7 @@ Without --squad: the squad of the project this folder is in.`;
         };
         const pane = herdrChatPane();
         const usage = `Usage: alma swarm <command> (run inside a herdr chat)
-  add <name> --brief "<everything it needs>" [--n K | --task "…" …] [--agent claude|codex|pi] [--model M]
+  add <name> --brief "<everything it needs>" [--n K | --task "…" …] [--agent claude|codex|pi|codebuddy|dim] [--model M]
              [--workspace inherit|share|branch] [--channel C …] [--cwd DIR] [--title "…"]
   post "<text with @name>" [--channel C]
   read [--since N] [--mentions]
@@ -8796,6 +8898,103 @@ Without --squad: the squad of the project this folder is in.`;
         process.exit(1);
     }
 
+    // What waits for the user, for an agent to read out. It only reads: what is
+    // asked there is the user's to answer, in Alma (docs/inbox.md).
+    if (cmd === 'inbox') {
+        const usage =
+            'Usage: alma inbox [--json]              What waits for the user, in every chat: what to decide, what to read\n' +
+            "       alma inbox show <key> [--json]   One of them in full: the question and its choices, the user's last words, the reply\n\n" +
+            'It only reads. The user answers in Alma: the Inbox tab, or the chat itself.';
+        const json = args.includes('--json');
+        const words = args.slice(1).filter(w => w !== '--json');
+        const sub = words.shift();
+        if (sub === 'help' || sub === '--help' || sub === '-h') return console.log(usage);
+        if ((sub && sub !== 'list' && sub !== 'show') || (sub === 'show' ? words.length !== 1 : words.length > 0)) {
+            console.error(usage);
+            process.exit(1);
+        }
+        const inbox = await api('GET', '/api/inbox', undefined, 'An older Alma has no inbox: update it.');
+        const items = Array.isArray(inbox?.items) ? inbox.items : null;
+        if (!items) {
+            console.error('Error: this Alma has no inbox yet: update it.');
+            process.exit(1);
+        }
+        const now = Date.now();
+        const ago = at => {
+            const m = Math.max(0, Math.round((now - at) / 60000));
+            return m < 60 ? `${m}m` : m < 48 * 60 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
+        };
+        const needs = { fail: 'its checks failed', conflict: 'it conflicts', changes: 'changes were asked for', review: 'it waits for a review', merge: 'it can be merged' };
+        const kinds = {
+            question: 'asks',
+            approval: 'wants permission',
+            screen: 'stopped at a choice',
+            expired: 'asked, and its turn is over',
+            legion: 'its operation asks',
+            run: "its card's run stopped",
+            reply: 'replied',
+            failed: 'failed',
+            card: 'a card to accept',
+            pr: 'a pull request',
+        };
+        const prLine = pr => `Pull request #${pr.number}: ${needs[pr.need] ?? 'open'}  ${pr.url}`;
+        const cardLine = c => `Card "${c.title}" on the board ${c.board}`;
+        const where = i => [i.project, i.agent].filter(Boolean).join(', ');
+        const head = i => `${i.title || i.key}${where(i) ? ` (${where(i)})` : ''}: ${kinds[i.kind] ?? (i.group === 'decide' ? 'asks' : 'to read')}, ${ago(i.at)}`;
+
+        if (sub === 'show') {
+            const item = items.find(i => i.key === words[0]) ?? items.find(i => i.key.slice(i.key.indexOf(':') + 1) === words[0]);
+            if (!item) {
+                console.error(`Error: nothing in the inbox is "${words[0]}". alma inbox lists what is, with its key.`);
+                process.exit(1);
+            }
+            const full = await api('GET', `/api/inbox/item?key=${encodeURIComponent(item.key)}`);
+            if (json) return console.log(JSON.stringify({ ...item, ...full }, null, 2));
+            console.log(`[${item.key}] ${head(item)}`);
+            for (const a of item.asks ?? []) {
+                console.log(`\n${a.from?.length ? `${a.from.join(' › ')} asks` : 'Asks'}, ${ago(a.at)}${a.expired ? ' (its turn is over; an answer starts a new one)' : ''}:`);
+                if (!a.ask) {
+                    console.log('  (its screen could not be read)');
+                    continue;
+                }
+                for (const t of [a.ask.title, a.ask.detail, a.ask.code]) if (t) console.log(`  ${t.replaceAll('\n', '\n  ')}`);
+                for (const q of a.ask.questions ?? []) {
+                    if (q.question && q.question !== a.ask.title) console.log(`  ${q.question}${q.multi ? ' (several may be chosen)' : ''}`);
+                    (q.options ?? []).forEach((o, n) => console.log(`    ${n + 1}. ${o.label}${o.description ? `: ${o.description}` : ''}`));
+                }
+            }
+            if (item.card) console.log(`\n${cardLine(item.card)}`);
+            const pr = full.pr ?? item.pr;
+            if (item.pr) console.log(`\n${prLine(item.pr)}`);
+            else if (pr?.url) console.log(`\nPull request #${pr.number}  ${pr.url}`);
+            if (full.you) console.log(`\nThe user said:\n  ${full.you.replaceAll('\n', '\n  ')}`);
+            if (full.says) console.log(`\n${item.key.startsWith('card:') ? 'The card says' : 'The reply'}:\n  ${full.says.replaceAll('\n', '\n  ')}`);
+            return;
+        }
+
+        if (json) return console.log(JSON.stringify(inbox, null, 2));
+        const off = items.filter(i => i.later > now);
+        const parts = [
+            ['To decide', items.filter(i => !(i.later > now) && i.group === 'decide')],
+            ['To read', items.filter(i => !(i.later > now) && i.group !== 'decide' && !i.seen)],
+            ['Read, still open', items.filter(i => !(i.later > now) && i.group !== 'decide' && i.seen)],
+            ['Put off', off],
+        ].filter(([, rows]) => rows.length);
+        if (!parts.length) return console.log('The inbox is empty: nothing waits for the user.');
+        for (const [n, [name, rows]] of parts.entries()) {
+            console.log(`${n ? '\n' : ''}${name} (${rows.length})`);
+            for (const i of rows) {
+                console.log(`- [${i.key}] ${head(i)}${i.later > now ? `, until ${new Date(i.later).toLocaleString('sv-SE').slice(0, 16)}` : ''}`);
+                const says = String(i.preview ?? '').replace(/\s+/g, ' ').trim();
+                if (says) console.log(`    ${says.length > 200 ? `${says.slice(0, 199)}…` : says}`);
+                if (i.card && !i.key.startsWith('card:')) console.log(`    ${cardLine(i.card)}`);
+                if (i.pr) console.log(`    ${prLine(i.pr)}`);
+            }
+        }
+        console.log('\nOne in full: alma inbox show <key>. Only the user answers, in Alma.');
+        return;
+    }
+
     if (cmd === 'board' || cmd === 'boards') {
         let sub = args[1];
         const rest = args.slice(2);
@@ -8889,10 +9088,17 @@ Without --squad: the squad of the project this folder is in.`;
         const chatLine = c => {
             if (!c.chat) return '';
             const st = c.needsYou ? 'WAITS ON THE USER' : c.chat.status;
-            return `  [${c.chat.paneId} ${c.chat.agent} ${st}${c.chat.title ? ` — ${c.chat.title}` : ''}]`;
+            const prog = c.chat.progress?.tool ? ` · ${c.chat.progress.tool}${c.chat.progress.target ? ` ${c.chat.progress.target}` : ''}` : '';
+            return `  [${c.chat.paneId} ${c.chat.agent} ${st}${prog}${c.chat.title ? ` — ${c.chat.title}` : ''}]`;
+        };
+        const runTag = c => {
+            const rs = c.runSummary;
+            if (!rs) return '';
+            const m = rs.metricName && rs.bestMetric !== undefined ? ` ${rs.metricName}=${rs.bestMetric}${rs.metricUnit || ''}` : '';
+            return `  [run:${rs.status} ${rs.keptCount}/${rs.totalAttempts} kept${m}]`;
         };
         const issueTag = c => (c.issue ? `  #${c.issue.number}${c.issue.closed ? ' (closed)' : ''}` : '');
-        const cardLine = c => `  ${c.id}  ${c.title}${issueTag(c)}${c.attachments?.length ? `  📎${c.attachments.length}` : ''}${chatLine(c)}${c.error ? `\n          error: ${c.error}` : ''}`;
+        const cardLine = c => `  ${c.id}  ${c.title}${issueTag(c)}${c.attachments?.length ? `  📎${c.attachments.length}` : ''}${runTag(c)}${chatLine(c)}${c.error ? `\n          error: ${c.error}` : ''}`;
         const projectName = l => `${l.host === 'github.com' ? '' : `${l.host}/`}${l.repo ?? l.owner}/${l.number}${l.title ? ` "${l.title}"` : ''}`;
         const where = b =>
             [b.workspace && `workspace ${b.workspace}`, b.cwd && `folder ${b.cwd}`, b.projectDir && `kept in ${b.projectDir}/.alma/boards.json`].filter(Boolean).join(', ') || 'no workspace or folder set';
@@ -8904,6 +9110,16 @@ Without --squad: the squad of the project this folder is in.`;
             if (o.error) console.log(`It could not start: ${o.error}`);
         };
         const isOn = v => v === 'on' || v === 'true' || v === 'yes';
+        // A switch given bare (--autopilot) or with on/off after it: 'on' when
+        // bare, so the next word is never taken for its value.
+        const onOff = name => {
+            const i = rest.indexOf(name);
+            if (i < 0) return undefined;
+            const v = String(rest[i + 1] ?? '').toLowerCase();
+            const given = ['on', 'true', 'yes', 'off', 'false', 'no', 'none'].includes(v);
+            rest.splice(i, given ? 2 : 1);
+            return given ? v : 'on';
+        };
         // --sync-project off unlinks; a number, owner/number, owner/repo/number or a project URL links. --project-map
         // todo=Backlog,done=Shipped names the options columns stand for (off: the defaults again).
         const projectBody = (ref, field, map) => {
@@ -8951,11 +9167,104 @@ Without --squad: the squad of the project this folder is in.`;
                 const v = flag(`--${k}`);
                 if (v !== undefined) o[k] = v;
             }
+            const wtBase = flag('--worktree-base');
+            if (wtBase !== undefined) o.worktreeBase = wtBase;
+            const wtMode = flag('--worktree');
+            if (wtMode !== undefined) o.worktreeMode = wtMode;
+            const wtPath = flag('--worktree-path');
+            if (wtPath !== undefined) o.worktreePath = wtPath;
+            const accountId = flag('--account');
+            if (accountId !== undefined) o.accountId = accountId;
+            const computerId = flag('--computer');
+            if (computerId !== undefined) o.computerId = computerId;
+            const followTarget = flag('--follow-target');
+            if (followTarget !== undefined) o.followTarget = followTarget;
+            const squadId = flag('--squad');
+            if (squadId !== undefined) o.squadId = squadId;
             return o;
+        };
+        const verifyAndAutopilotOpts = () => {
+            const out = {};
+            const vCmd = flag('--verify');
+            const vTimeout = flag('--verify-timeout');
+            const metric = flag('--metric');
+            const parser = flag('--parser');
+            const pattern = flag('--pattern');
+            const direction = flag('--direction');
+            const unit = flag('--unit');
+            const target = flag('--target');
+            const mutable = flag('--mutable');
+            const frozen = flag('--frozen');
+            const simplicity = has('--simplicity');
+            const reviewGate = has('--review-gate');
+            const reviewModel = flag('--review-model');
+            if (vCmd === 'off' || vCmd === 'none') {
+                out.verify = null;
+            } else if (vCmd !== undefined) {
+                const v = { command: vCmd };
+                if (vTimeout !== undefined) v.timeoutSec = Number(vTimeout);
+                if (mutable) v.mutablePaths = mutable.split(',').map(s => s.trim()).filter(Boolean);
+                if (frozen) v.frozenPaths = frozen.split(',').map(s => s.trim()).filter(Boolean);
+                if (simplicity) v.simplicityBias = true;
+                if (reviewGate || reviewModel) v.reviewGate = { enabled: true, ...(reviewModel ? { model: reviewModel } : {}) };
+                if (metric) {
+                    v.metric = {
+                        name: metric,
+                        parser: parser || 'regex',
+                        direction: direction || 'lower',
+                        ...(pattern ? { pattern } : {}),
+                        ...(unit ? { unit } : {}),
+                        ...(target !== undefined ? { target: Number(target) } : {}),
+                    };
+                }
+                out.verify = v;
+            }
+            const apFlag = onOff('--autopilot');
+            const keepRev = onOff('--keep-or-revert');
+            const tracksN = flag('--tracks');
+            const agentsList = flag('--agents');
+            const evolve = has('--evolve');
+            const syncMode = flag('--sync-mode') ?? (evolve ? 'evolve' : undefined);
+            const maxTime = flag('--max-time');
+            const maxAttempts = flag('--max-attempts');
+            const attemptTimeout = flag('--attempt-timeout');
+            const maxCost = flag('--max-cost');
+            const maxFails = flag('--max-fails');
+            const rotateAccounts = has('--rotate-accounts');
+            const notifyMode = flag('--notify');
+            const anyAp = apFlag !== undefined || keepRev !== undefined || tracksN !== undefined || agentsList !== undefined || syncMode !== undefined || maxTime !== undefined || maxAttempts !== undefined || attemptTimeout !== undefined || maxCost !== undefined || maxFails !== undefined || rotateAccounts || notifyMode !== undefined;
+            if (apFlag !== undefined && !isOn(apFlag)) {
+                out.autopilot = { enabled: false };
+            } else if (anyAp) {
+                const pol = { enabled: true };
+                if (keepRev !== undefined) pol.keepOrRevert = isOn(keepRev);
+                if (syncMode) pol.syncMode = syncMode;
+                if (maxTime !== undefined) pol.maxWallMinutes = Number(maxTime);
+                if (maxAttempts !== undefined) pol.maxAttempts = Number(maxAttempts);
+                if (attemptTimeout !== undefined) pol.attemptTimeoutMin = Number(attemptTimeout);
+                if (maxCost !== undefined) pol.maxCostUsd = Number(maxCost);
+                if (maxFails !== undefined) pol.maxConsecutiveFails = Number(maxFails);
+                if (rotateAccounts) pol.rotateAccounts = true;
+                if (notifyMode) pol.notifyMode = notifyMode;
+                if (agentsList) {
+                    pol.tracks = agentsList.split(',').map((a, i) => ({ id: `t${i + 1}`, agent: a.trim() })).filter(t => t.agent);
+                } else if (tracksN !== undefined && Number(tracksN) > 1) {
+                    pol.tracks = Array.from({ length: Math.min(8, Number(tracksN)) }, (_, i) => ({ id: `t${i + 1}` }));
+                }
+                out.autopilot = pol;
+            }
+            return out;
+        };
+        const resolveCardArg = async explicit => {
+            if (explicit) return explicit;
+            const pane = herdrChatPane();
+            if (!pane) return '';
+            const o = await call('GET', `/api/boards/by-pane/${enc(pane)}`);
+            return o.card?.id ?? '';
         };
         // --json prints what the server answered (Discord: pseudoyu); any other option ls/show/card do not take is an
         // error, never part of a board name ("b_0s7wqr --json" used to be looked up as one).
-        const asJson = (!sub || ['ls', 'list', 'show', 'card'].includes(sub)) && has('--json');
+        const asJson = (!sub || ['ls', 'list', 'show', 'card', 'overview', 'runs', 'run-status', 'detect-verify', 'check', 'attempt'].includes(sub)) && has('--json');
         const noOtherOptions = usage => {
             const bad = rest.find(a => /^--?[a-z]/i.test(a));
             if (bad) {
@@ -8985,10 +9294,11 @@ Without --squad: the squad of the project this folder is in.`;
             const issueLabel = flag('--issue-label');
             const issues = has('--issues') || issueLabel !== undefined;
             const project = projectBody(flag('--sync-project'), flag('--project-field'), flag('--project-map'));
-            const body = { ...placeOpts(), follow: has('--follow') || undefined, project: has('--project') || undefined, parallel: parallel !== undefined ? Number(parallel) : undefined, name: rest.join(' ').trim() };
+            const ap = verifyAndAutopilotOpts();
+            const body = { ...placeOpts(), ...ap, follow: has('--follow') || undefined, worktrees: has('--worktrees') || undefined, project: has('--project') || undefined, parallel: parallel !== undefined ? Number(parallel) : undefined, name: rest.join(' ').trim() };
             if (issues) body.issues = issuesBody('on', issueLabel, undefined);
             if (!body.name) {
-                console.error('Usage: alma board new "<name>" [--workspace W | --cwd DIR] [--agent claude|codex|pi|agy] [--model M] [--parallel N] [--follow] [--project] [--issues] [--issue-label L] [--sync-project P] [--project-field F] [--project-map todo=X,…]');
+                console.error('Usage: alma board new "<name>" [--workspace W | --cwd DIR] [--agent claude|codex|pi|agy] [--model M] [--parallel N] [--follow] [--worktrees] [--project] [--issues] [--issue-label L] [--sync-project P] [--project-field F] [--project-map todo=X,…]');
                 process.exit(1);
             }
             let { board } = await call('POST', '/api/boards', body);
@@ -9076,14 +9386,15 @@ Without --squad: the squad of the project this folder is in.`;
             const run = has('--run');
             const files = flags('--attach');
             const opts = placeOpts();
+            const ap = verifyAndAutopilotOpts();
             const [boardQ, ...words] = rest;
             const title = words.join(' ').trim();
             if (!boardQ || !title) {
-                console.error('Usage: alma board add <board> "<title>" [--body "<what to do, and what done means>"] [--agent A] [--model M] [--attach <file>]… [--run]');
+                console.error('Usage: alma board add <board> "<title>" [--body "<what to do, and what done means>"] [--agent A] [--model M] [--verify CMD] [--autopilot] [--attach <file>]… [--run]');
                 process.exit(1);
             }
             const attach = files.length ? await upload(files) : undefined;
-            const o = await call('POST', `/api/boards/${enc(boardQ)}/cards`, { title, body, column: run ? 'doing' : 'todo', attach, ...opts });
+            const o = await call('POST', `/api/boards/${enc(boardQ)}/cards`, { title, body, column: run ? 'doing' : 'todo', attach, ...opts, ...ap });
             showCard(o, 'Added');
             if (o.card.attachments?.length) console.log(filesLines(o.card).join('\n'));
             return;
@@ -9101,10 +9412,16 @@ Without --squad: the squad of the project this folder is in.`;
         }
         if (sub === 'run' || sub === 'start') {
             const pane = flag('--pane') ?? flag('-p');
+            const ap = verifyAndAutopilotOpts();
             const card = rest[0];
             if (!card) {
-                console.error('Usage: alma board run <card> [--pane <free chat to continue>]');
+                console.error('Usage: alma board run <card> [--pane <free chat to continue>] [--verify CMD] [--autopilot] [--tracks N]');
                 process.exit(1);
+            }
+            if (ap.verify || ap.autopilot) {
+                const o = await call('POST', `/api/boards/cards/${enc(card)}/run/start`, ap);
+                console.log(`✅ Autopilot started: ${card} (run ${o.run?.id ?? ''}, ${(o.run?.tracks ?? []).length} track(s))`);
+                return;
             }
             const o = await call('POST', `/api/boards/cards/${enc(card)}/run`, { pane });
             showCard(o, 'Started');
@@ -9127,13 +9444,14 @@ Without --squad: the squad of the project this folder is in.`;
             const files = flags('--attach');
             const detach = flags('--detach');
             const opts = placeOpts();
+            const ap = verifyAndAutopilotOpts();
             const card = rest[0];
             if (!card) {
-                console.error('Usage: alma board edit <card> [--title T] [--body B] [--workspace W] [--cwd DIR] [--agent A] [--model M] [--attach <file>]… [--detach <file id>]…');
+                console.error('Usage: alma board edit <card> [--title T] [--body B] [--workspace W] [--cwd DIR] [--agent A] [--model M] [--verify CMD] [--autopilot on|off] [--attach <file>]… [--detach <file id>]…');
                 process.exit(1);
             }
             const attach = files.length ? await upload(files) : undefined;
-            const o = await call('PATCH', `/api/boards/cards/${enc(card)}`, { title, body, attach, detach: detach.length ? detach : undefined, ...opts });
+            const o = await call('PATCH', `/api/boards/cards/${enc(card)}`, { title, body, attach, detach: detach.length ? detach : undefined, ...opts, ...ap });
             showCard(o, 'Edited');
             if (files.length || detach.length) console.log(o.card.attachments?.length ? filesLines(o.card).join('\n') : '  (no files)');
             return;
@@ -9213,21 +9531,24 @@ Without --squad: the squad of the project this folder is in.`;
         if (sub === 'set') {
             const name = flag('--name');
             const parallel = flag('--parallel');
-            const follow = flag('--follow');
-            const project = flag('--project');
+            const follow = onOff('--follow');
+            const worktrees = onOff('--worktrees');
+            const project = onOff('--project');
             const pause = flag('--pause');
             const issues = flag('--issues');
             const issueLabel = flag('--issue-label');
             const closeIssues = flag('--close-issues');
             const projectLink = projectBody(flag('--sync-project'), flag('--project-field'), flag('--project-map'));
             const opts = placeOpts();
+            const ap = verifyAndAutopilotOpts();
             const q = rest.join(' ').trim();
             if (!q) {
-                console.error('Usage: alma board set <board> [--name N] [--workspace W] [--cwd DIR] [--agent A] [--model M] [--parallel N] [--follow on|off] [--project on|off] [--pause "14:00-18:00, 20:00-02:00"|off] [--issues on|off] [--issue-label L|off] [--close-issues on|off] [--sync-project P|off] [--project-field F|off] [--project-map todo=X,doing=Y,review=Z,done=W|off]');
+                console.error('Usage: alma board set <board> [--name N] [--workspace W] [--cwd DIR] [--agent A] [--model M] [--parallel N] [--follow on|off] [--worktrees on|off] [--worktree-base REF] [--verify CMD] [--autopilot on|off] [--project on|off] [--pause "14:00-18:00, 20:00-02:00"|off] [--issues on|off] [--issue-label L|off] [--close-issues on|off] [--sync-project P|off] [--project-field F|off] [--project-map todo=X,doing=Y,review=Z,done=W|off]');
                 process.exit(1);
             }
-            const body = { ...opts, name, parallel: parallel !== undefined ? Number(parallel) : undefined };
+            const body = { ...opts, ...ap, name, parallel: parallel !== undefined ? Number(parallel) : undefined };
             if (follow !== undefined) body.follow = follow === 'on' || follow === 'true' || follow === 'yes';
+            if (worktrees !== undefined) body.worktrees = worktrees === 'on' || worktrees === 'true' || worktrees === 'yes';
             if (project !== undefined) body.project = project === 'on' || project === 'true' || project === 'yes';
             if (pause !== undefined) body.pause = pause === 'off' || pause === 'none' ? '' : pause;
             if (issues !== undefined || issueLabel !== undefined || closeIssues !== undefined) body.issues = issuesBody(issues, issueLabel, closeIssues);
@@ -9235,6 +9556,199 @@ Without --squad: the squad of the project this folder is in.`;
             if (Object.values(body).some(v => v !== undefined) || projectLink === undefined) board = (await call('PATCH', `/api/boards/${enc(q)}`, body)).board;
             board = (await setProject(board?.id ?? q, projectLink)) ?? board;
             console.log(`✅ ${boardLine(board)}`);
+            return;
+        }
+        if (sub === 'overview') {
+            const o = await call('GET', '/api/boards/overview');
+            if (asJson) {
+                console.log(JSON.stringify(o, null, 2));
+                return;
+            }
+            const ct = o.counts ?? {};
+            console.log(`Overview: ${ct.doing ?? 0} in progress · ${ct.needsYou ?? 0} needs you · ${ct.review ?? 0} to review · ${ct.activeRuns ?? 0} active autopilot runs`);
+            for (const c of o.activeCards ?? []) console.log(`  [${c.boardName || c.boardId}] ${cardLine(c).trim()}`);
+            return;
+        }
+        if (sub === 'detect-verify') {
+            const boardQ = flag('--board');
+            const cardQ = flag('--card');
+            const titleQ = flag('--title');
+            const useAI = has('--ai') || !!cardQ || !!titleQ;
+            const dir = rest.join(' ').trim();
+            const resolvedDir = dir ? _path.resolve(dir.replace(/^~(?=$|\/)/, _os.homedir())) : '';
+            if (useAI) {
+                const body = { dryRun: !has('--no-dry-run') };
+                if (resolvedDir) body.dir = resolvedDir;
+                if (boardQ) body.boardId = boardQ;
+                if (cardQ) body.cardId = await resolveCardArg(cardQ);
+                if (titleQ) body.title = titleQ;
+                const o = await call('POST', '/api/boards/detect-verify', body);
+                if (asJson) {
+                    console.log(JSON.stringify(o, null, 2));
+                    return;
+                }
+                const v = o.verify || {};
+                const dry = o.dryRunRan ? ` (dry-run exit=${o.dryRunExit}, ${o.dryRunDurationMs}ms)` : '';
+                console.log(`[${o.source || 'auto'}] ${v.command || '(review gate)'}${dry}`);
+                if (v.autoSummary) console.log(`  ${v.autoSummary}`);
+                return;
+            }
+            const qs = new URLSearchParams();
+            if (resolvedDir) qs.set('dir', resolvedDir);
+            if (boardQ) qs.set('boardId', boardQ);
+            const o = await call('GET', `/api/boards/detect-verify?${qs.toString()}`);
+            if (asJson) {
+                console.log(JSON.stringify(o, null, 2));
+                return;
+            }
+            if (!o.presets?.length) console.log(`No verification presets detected${o.dir ? ` in ${o.dir}` : ''}.`);
+            for (const p of o.presets ?? []) console.log(`  ${p.id.padEnd(12)} ${p.label} — ${p.verify.command}`);
+            return;
+        }
+        if (sub === 'runs') {
+            const q = rest.join(' ').trim();
+            if (!q) {
+                console.error('Usage: alma board runs <board> [--json]');
+                process.exit(1);
+            }
+            const o = await call('GET', `/api/boards/${enc(q)}/runs`);
+            if (asJson) {
+                console.log(JSON.stringify(o, null, 2));
+                return;
+            }
+            console.log(`Runs (${o.activeRuns ?? 0} active · ${o.needsYouRuns ?? 0} needs you · ${o.completedRuns ?? 0} done · ${o.totalKept ?? 0}/${o.totalAttempts ?? 0} kept)`);
+            for (const r of o.runs ?? []) {
+                const m = r.metricName && r.bestMetric !== undefined ? ` · ${r.metricName} ${r.baselineMetric ?? '?'} → ${r.bestMetric}${r.metricUnit || ''}` : '';
+                console.log(`  ${r.cardId}  [${r.status}]  ${r.cardTitle}  (${r.keptCount}/${r.totalAttempts} kept, ${r.undoneCount} undone${m})`);
+            }
+            return;
+        }
+        if (sub === 'run-status') {
+            const card = await resolveCardArg(rest[0]);
+            if (!card) {
+                console.error('Usage: alma board run-status <card> [--json]');
+                process.exit(1);
+            }
+            const o = await call('GET', `/api/boards/cards/${enc(card)}/run`);
+            if (asJson) {
+                console.log(JSON.stringify(o, null, 2));
+                return;
+            }
+            const r = o.run;
+            if (!r) {
+                console.log(`No autopilot run for ${card}.`);
+                return;
+            }
+            console.log(`Run ${r.id} (${r.status}${r.statusReason ? ` — ${r.statusReason}` : ''})`);
+            console.log(`  Attempts: ${r.totalAttempts} total · ${r.keptCount} kept · ${r.undoneCount} undone · ${r.crashCount} crashed`);
+            if (r.verify?.metric) console.log(`  Metric:   ${r.verify.metric.name} baseline=${r.baselineMetric ?? '?'} best=${r.bestMetric ?? '?'} (${r.verify.metric.direction})`);
+            for (const tr of r.tracks ?? []) {
+                const prog = tr.progress?.tool ? ` · ${tr.progress.tool}${tr.progress.target ? ` ${tr.progress.target}` : ''}` : '';
+                console.log(`  Track ${tr.id} [${tr.state}] ${tr.label || tr.agent || ''}${tr.branch ? ` (${tr.branch})` : ''}${prog}`);
+            }
+            if (r.nextQueue?.length) {
+                console.log('  Next queue:');
+                for (const q of r.nextQueue) console.log(`    - ${q.id}: ${q.text}`);
+            }
+            return;
+        }
+        if (sub === 'check') {
+            const hypothesis = flag('--hypothesis') ?? flag('-m');
+            const tag = flag('--tag');
+            const trackId = flag('--track');
+            const card = await resolveCardArg(rest[0]);
+            if (!card) {
+                console.error('Usage: alma board check [<card>] [--hypothesis "..."] [--tag T] [--track ID]');
+                process.exit(1);
+            }
+            const o = await call('POST', `/api/boards/cards/${enc(card)}/run/check`, { hypothesis, tag, trackId });
+            if (asJson) {
+                console.log(JSON.stringify(o, null, 2));
+                return;
+            }
+            const a = o.attempt ?? {};
+            console.log(`${a.status === 'kept' ? '✅' : '↩️'} Attempt #${a.seq ?? '?'} [${a.status}]: ${a.reason || ''}`);
+            return;
+        }
+        if (sub === 'pause' || sub === 'resume') {
+            const card = await resolveCardArg(rest[0]);
+            if (!card) {
+                console.error(`Usage: alma board ${sub} <card>`);
+                process.exit(1);
+            }
+            const o = await call('POST', `/api/boards/cards/${enc(card)}/run/pause`, { resume: sub === 'resume' });
+            console.log(`✅ Run ${o.run?.id ?? card}: ${o.run?.status ?? sub}`);
+            return;
+        }
+        if (sub === 'stop') {
+            const cleanWorktrees = has('--clean');
+            const card = await resolveCardArg(rest[0]);
+            if (!card) {
+                console.error('Usage: alma board stop <card> [--clean]');
+                process.exit(1);
+            }
+            const o = await call('POST', `/api/boards/cards/${enc(card)}/run/stop`, { cleanWorktrees });
+            console.log(`✅ Stopped run ${o.run?.id ?? card}`);
+            return;
+        }
+        if (sub === 'queue') {
+            const tag = flag('--tag');
+            const removeId = flag('--rm');
+            const [cardArg, ...words] = rest;
+            const card = await resolveCardArg(cardArg);
+            const text = words.join(' ').trim();
+            if (!card || (!removeId && !text)) {
+                console.error('Usage: alma board queue <card> "<next idea>" [--tag T]  |  alma board queue <card> --rm <ideaId>');
+                process.exit(1);
+            }
+            const o = await call('POST', `/api/boards/cards/${enc(card)}/run/queue`, removeId ? { removeId } : { text, tag, source: 'user' });
+            console.log(removeId ? `✅ Removed queued idea ${removeId}` : `✅ Queued idea (${(o.run?.nextQueue ?? []).length} in queue)`);
+            return;
+        }
+        if (sub === 'attempt') {
+            const [card, attemptId] = rest;
+            if (!card || !attemptId) {
+                console.error('Usage: alma board attempt <card> <attemptId> [--json]');
+                process.exit(1);
+            }
+            const o = await call('GET', `/api/boards/cards/${enc(card)}/run/attempts/${enc(attemptId)}`);
+            if (asJson) {
+                console.log(JSON.stringify(o, null, 2));
+                return;
+            }
+            console.log(`Attempt ${o.attempt?.id} [${o.attempt?.status}] — ${o.attempt?.reason || ''}`);
+            if (o.diff) console.log(`\n${o.diff}`);
+            return;
+        }
+        if (sub === 'land') {
+            const strategy = flag('--strategy') ?? 'merge';
+            const trackId = flag('--track');
+            const markDone = has('--done');
+            const cleanOthers = !has('--keep-others');
+            const card = await resolveCardArg(rest[0]);
+            if (!card) {
+                console.error('Usage: alma board land <card> [--strategy merge|cherry-pick|pr] [--track ID] [--done] [--keep-others]');
+                process.exit(1);
+            }
+            const o = await call('POST', `/api/boards/cards/${enc(card)}/run/land`, { strategy, trackId, markDone, cleanOthers });
+            console.log(`✅ Landed ${o.branch} via ${o.strategy}: ${o.result || 'ok'}`);
+            return;
+        }
+        if (sub === 'import-program') {
+            const title = flag('--title');
+            const start = has('--start');
+            const [boardQ, fileArg] = rest;
+            if (!boardQ) {
+                console.error('Usage: alma board import-program <board> [<path/to/program.md>] [--title T] [--start]');
+                process.exit(1);
+            }
+            const body = { title, start };
+            if (fileArg) {
+                const resolved = _path.resolve(fileArg.replace(/^~(?=$|\/)/, _os.homedir()));
+                body.content = _fs.readFileSync(resolved, 'utf8');
+            }
+            const o = await call('POST', `/api/boards/${enc(boardQ)}/import-program`, body);
+            showCard(o, 'Imported program.md');
             return;
         }
         if (sub === 'delete') {
@@ -9247,7 +9761,7 @@ Without --squad: the squad of the project this folder is in.`;
             console.log(`✅ Deleted the board "${q}" and its cards (their herdr chats stay open)`);
             return;
         }
-        console.error(`Unknown: alma board ${sub}. Try: alma board | new | show | card | add | move | run | send | edit | rm | set | sync | issue | item | projects | delete`);
+        console.error(`Unknown: alma board ${sub}. Try: alma board | overview | runs | run-status | check | queue | pause | resume | stop | land | import-program | detect-verify | new | show | card | add | move | run | send | edit | rm | set | sync | issue | item | projects | delete`);
         process.exit(1);
     }
 
@@ -9399,9 +9913,11 @@ Without --squad: the squad of the project this folder is in.`;
                         ? `  [disconnected${c.disconnected?.command ? `: ${c.disconnected.command}` : ''}]`
                         : c.status === 'usage_limited'
                           ? `  [usage limit${c.usage_limit?.reset_text ? `: resets ${c.usage_limit.reset_text}` : ''}]`
-                          : c.sleeping
-                            ? '  [sleeping]'
-                            : '';
+                          : c.status === 'account_error'
+                            ? `  [account error${c.account_error?.kind ? `: ${c.account_error.kind}` : ''}]`
+                            : c.sleeping
+                              ? '  [sleeping]'
+                              : '';
                     console.log(`    ${c.pane_id.padEnd(10)} ${(c.agent || 'none').padEnd(6)} ${(c.agent || c.status === 'disconnected' ? c.status : 'no agent (a shell, or its agent exited)').padEnd(13)} ${c.tab}${c.title ? ` — ${c.title}` : ''}${c.cwd && c.cwd !== w.folder ? `  (${short(c.cwd)})` : ''}${healthTag}${grp?.name ? `  [group: ${grp.name}]` : ''}${c.followed ? '  [followed]' : ''}`);
                 }
             }
@@ -9580,6 +10096,7 @@ Without --squad: the squad of the project this folder is in.`;
                 cwd: (c => (c && computer ? short(c) : c))(flag('--cwd')), // the shell's ~ is this computer's
                 pane: normPane(flag('--pane') ?? flag('-p')),
                 agent: flag('--agent'),
+                account: flag('--account'),
                 title: flag('--title'),
                 // The model the new chat's agent starts on: its own --model flag (claude, codex and pi all take it).
                 args: (m => (m ? ['--model', m] : undefined))(flag('--model')),
@@ -9599,7 +10116,7 @@ Without --squad: the squad of the project this folder is in.`;
                 process.exit(1);
             }
             if (sub === 'new' && (body.pane || (!body.workspace && !body.cwd))) {
-                console.error('Usage: alma herdr new (--workspace <id|label|folder> | --cwd <folder>) [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok] [--model M] [--effort E] [--title T] ["<task>"]');
+                console.error('Usage: alma herdr new (--workspace <id|label|folder> | --cwd <folder>) [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy|dim] [--model M] [--effort E] [--title T] ["<task>"]');
                 process.exit(1);
             }
             if (sub === 'send' && (body.args || body.reasoningEffort)) {
@@ -9821,6 +10338,76 @@ Without --squad: the squad of the project this folder is in.`;
             console.log(stop ? `✅ No longer following ${pane}.` : `✅ Following ${pane}: you'll be told each time it stops, until it is done.`);
             return;
         }
+        if (sub === 'candidates' || sub === 'failover-candidates') {
+            const pane = normPane(flag('--pane') ?? flag('-p'));
+            const agent = flag('--agent');
+            const account = flag('--account');
+            const asJson = takeSwitch('--json');
+            const qs = new URLSearchParams();
+            if (pane) qs.set('pane', pane);
+            if (agent) qs.set('agent', agent);
+            if (account) qs.set('account', account);
+            const suffix = qs.toString() ? `?${qs.toString()}` : '';
+            const o = await api('GET', `${hp}/failover-candidates${suffix}`);
+            if (o.error) {
+                console.error(`Error: ${o.error.message} (${o.error.code})`);
+                process.exit(1);
+            }
+            if (asJson) {
+                console.log(JSON.stringify(o, null, 2));
+                return;
+            }
+            const fmt = c => {
+                const who = `${c.agent}${c.accountName ? ` (${c.accountName})` : c.accountId ? ` (${c.accountId})` : ''}`;
+                const q = c.quotaKnown ? (c.unlimited ? 'unlimited' : `${c.minLeftPercent}% left`) : c.verified ? 'signed in' : 'installed';
+                const extra = c.excludedReason ? ` [${c.excludedReason}]` : '';
+                return `  ${who.padEnd(26)} ${q}${c.accountId ? `  --account ${c.accountId}` : ''}${extra}`;
+            };
+            if (o.candidates?.length) {
+                console.log('Available failover targets (ranked):');
+                for (const c of o.candidates) console.log(fmt(c));
+            } else {
+                console.log('No available failover targets.');
+            }
+            if (o.skipped?.length) {
+                console.log('Skipped:');
+                for (const c of o.skipped) console.log(fmt(c));
+            }
+            return;
+        }
+        if (sub === 'handoff') {
+            const pane = normPane(flag('--pane') ?? flag('-p'));
+            const to = flag('--to') ?? flag('--agent');
+            const account = flag('--account');
+            const model = flag('--model');
+            const effort = flag('--effort') ?? flag('--reasoning-effort');
+            const reason = flag('--reason');
+            const note = rest.join(' ').trim();
+            if (!pane) {
+                console.error('Usage: alma herdr handoff --pane <pane id> [--to <agent>] [--account <id|name>] [--model <M>] [--effort <E>] ["<continuation note>"]');
+                process.exit(1);
+            }
+            const o = await api('POST', `${hp}/handoff`, {
+                pane,
+                ...(to ? { to } : {}),
+                ...(account ? { account } : {}),
+                ...(model ? { model } : {}),
+                ...(effort ? { effort } : {}),
+                ...(reason ? { reason } : {}),
+                ...(note ? { note } : {}),
+            });
+            if (o.error) {
+                console.error(`Error: ${o.error.message} (${o.error.code})`);
+                process.exit(1);
+            }
+            if (computer && o.line) o.line = `${o.line} on "${computer.label.replace(/"/g, "'")}" (${computer.id})`;
+            if (o.line) console.log(`✅ ${o.line}`);
+            const accSuffix = o.to?.account_name ? ` (${o.to.account_name})` : o.to?.account ? ` (${o.to.account})` : '';
+            console.log(`Handed off ${pane} -> ${o.to?.pane_id} [${o.to?.agent}${accSuffix}]${o.followed ? ' (watch transferred)' : ''}`);
+            if (o.to?.cwd) console.log(`Folder: ${short(o.to.cwd)}`);
+            if (o.line) console.log(`✅ ${o.line}`);
+            return;
+        }
         // A file into a pane's folder, on the pane's computer (`--computer`, or
         // herdr's own other machines): the counterpart of `alma send file`.
         if (sub === 'put') {
@@ -10000,7 +10587,7 @@ Without --squad: the squad of the project this folder is in.`;
             } else console.log(`Its output: alma herdr read --pane ${pane}${computer ? ` --computer ${computer.id}` : ''}`);
             return;
         }
-        console.error(`Unknown: alma herdr ${sub}. Try: alma herdr computers [--workspaces] | where | workspaces | chats [workspace] | new | send | group | card | answer | close | follow | run | keys | read | put | sleep | wake  (--computer <name> runs it on another computer; --computer auto on new picks the one with the project)`);
+        console.error(`Unknown: alma herdr ${sub}. Try: alma herdr computers [--workspaces] | where | workspaces | chats [workspace] | new | send | handoff | candidates | group | card | answer | close | follow | run | keys | read | put | sleep | wake  (--computer <name> runs it on another computer; --computer auto on new picks the one with the project)`);
         process.exit(1);
     }
 
@@ -10927,6 +11514,16 @@ Without --squad: the squad of the project this folder is in.`;
             if (s.routing.mutedChats?.length) console.log(`Muted chats: ${s.routing.mutedChats.join(', ')}`);
             console.log(`Hand off to threads by itself: ${s.routing.autoHandle ? 'on' : 'off'}`);
             console.log('Change these in Alma (Settings → Personal agent, or Routines → Rules on the phone).');
+            return;
+        }
+        if (sub === 'new-topic') {
+            const threadId = process.env.ALMA_THREAD_ID;
+            if (!threadId) {
+                console.error('Error: missing ALMA_THREAD_ID — alma personal new-topic runs inside the main conversation, whose commands carry it (missing_thread)');
+                process.exit(1);
+            }
+            await api('POST', '/api/personal/new-topic', { threadId });
+            console.log('Noted. Answer as usual; when the answer ends, this goes on in a new conversation.');
             return;
         }
         if (sub === 'main') {
@@ -12966,10 +13563,18 @@ Without --squad: the squad of the project this folder is in.`;
         let chatIdExplicit = false;
         let threadIdExplicit = false;
         const positional = [];
+        const widgetAssets = [];
+        let widgetDesc;
+        let widgetCardId;
         let voiceText;
+        let captionFlag;
 
         for (let i = 0; i < sendArgs.length; i++) {
             const token = sendArgs[i];
+            if (token === '--caption' && sendArgs[i + 1] !== undefined) {
+                captionFlag = sendArgs[++i];
+                continue;
+            }
             if (token === '--chat' && sendArgs[i + 1]) {
                 chatId = sendArgs[++i];
                 chatIdExplicit = true;
@@ -12984,11 +13589,23 @@ Without --squad: the squad of the project this folder is in.`;
                 voiceText = sendArgs[++i];
                 continue;
             }
+            if (token === '--asset' && sendArgs[i + 1]) {
+                widgetAssets.push(sendArgs[++i]);
+                continue;
+            }
+            if ((token === '--desc' || token === '--description') && sendArgs[i + 1] !== undefined) {
+                widgetDesc = sendArgs[++i];
+                continue;
+            }
+            if ((token === '--id' || token === '--card-id') && sendArgs[i + 1]) {
+                widgetCardId = sendArgs[++i];
+                continue;
+            }
             positional.push(token);
         }
 
         const actualFilePath = positional[0];
-        const actualCaption = positional.slice(1).join(' ') || undefined;
+        const actualCaption = (captionFlag ?? positional.slice(1).join(' ')) || undefined;
         const isVoice = (subcmd || '').toLowerCase() === 'voice';
 
         if (voiceText !== undefined && !isVoice) {
@@ -13031,28 +13648,79 @@ Without --squad: the squad of the project this folder is in.`;
                 console.error(`❌ Use the file's absolute path: alma send ${subcmd} "${abs}"`);
                 process.exit(1);
             }
+            // What the file is, or a widget's title, on the line right after the
+            // one that names the file, where the herdr chat reads it. The first
+            // line stays word for word: Almas from before captions look for it.
+            const caption = Array.from((actualCaption || '').replace(/\s+/g, ' ').trim()).slice(0, 2000).join('').trim();
+            const captionLine = caption ? `\nCaption: ${caption}` : '';
             if (subcmd.toLowerCase() === 'widget') {
                 // The herdr chat reads the file and draws it inline, as widgetRenderer.
                 if (!/\.html?$/i.test(abs)) {
                     console.error('❌ A widget is an .html file: write the page into one, then send that.');
                     process.exit(1);
                 }
-                if (st.size > 1024 * 1024) {
-                    console.error('❌ The widget is over 1 MB. Load libraries from a CDN instead of pasting them in.');
+                if (st.size > 2 * 1024 * 1024) {
+                    console.error('❌ The widget is over 2 MB. Load libraries from a CDN or reference local images instead of base64-inlining them.');
                     process.exit(1);
                 }
                 // The whole path, on a line of its own: the herdr chat reads what was
                 // sent from it (hdc_filecards.go hdcSentOutput), which holds even when
                 // the command names the file through "$F", $(…) or a heredoc.
-                console.log(`✅ Sent ${abs} to the user: their Alma chat draws it as a live widget.`);
+                console.log(`✅ Sent ${abs} to the user: their Alma chat draws it as a live widget.${captionLine}`);
                 return;
             }
-            console.log(`✅ Sent ${abs} to the user: it shows in their Alma chat as a file they can open.`);
+            console.log(`✅ Sent ${abs} to the user: it shows in their Alma chat as a file they can open.${captionLine}`);
             return;
         }
         if ((subcmd || '').toLowerCase() === 'widget') {
-            console.error('❌ `alma send widget` works in a Herdr pane. In an Alma chat, draw it with the widgetRenderer tool.');
-            process.exit(1);
+            if (targetMode !== 'thread') {
+                console.error('❌ `alma send widget` works in a Herdr pane or an Alma GUI/Bot thread (--thread <threadId> / ALMA_THREAD_ID).');
+                process.exit(1);
+            }
+            const abs = _path.resolve(actualFilePath);
+            let st;
+            try {
+                st = _fs.statSync(abs);
+            } catch {
+                console.error(`❌ File not found: ${abs}`);
+                process.exit(1);
+            }
+            if (!st.isFile()) {
+                console.error(`❌ Not a file: ${abs}`);
+                process.exit(1);
+            }
+            if (!/\.html?$/i.test(abs)) {
+                console.error('❌ A widget is an .html file: write the page into one, then send that.');
+                process.exit(1);
+            }
+            if (st.size > 2 * 1024 * 1024) {
+                console.error('❌ The widget HTML is over 2 MB.');
+                process.exit(1);
+            }
+            const body = {
+                filePath: abs,
+                title: actualCaption || undefined,
+                description: widgetDesc || undefined,
+                cardId: widgetCardId || undefined,
+                assets: widgetAssets.length > 0 ? widgetAssets.map(p => _path.resolve(p)) : undefined,
+            };
+            if (threadId === process.env.ALMA_THREAD_ID) {
+                if (process.env.ALMA_MESSAGE_ID) body.messageId = process.env.ALMA_MESSAGE_ID;
+                if (process.env.ALMA_TOOL_CALL_ID) body.toolCallId = process.env.ALMA_TOOL_CALL_ID;
+            }
+            try {
+                const result = await api('POST', `/api/threads/${threadId}/send-widget`, body);
+                if (result?.ok || result?.cardId) {
+                    console.log(`✅ Sent widget card ${result.cardId || ''} (v${result.version || 1}) to thread ${threadId}`);
+                } else {
+                    console.error('Failed:', result?.error || 'unknown error');
+                    process.exit(1);
+                }
+            } catch (err) {
+                console.error('Failed:', err.message || err);
+                process.exit(1);
+            }
+            return;
         }
         if (!targetMode) {
             console.error('❌ No target found. Set ALMA_CHAT_ID / ALMA_THREAD_ID, or use --chat <chatId> / --thread <threadId>.');
@@ -14436,7 +15104,8 @@ Options:
         }
 
         if (!subcmd || subcmd === 'help') {
-            console.log(`alma iab — control the in-app browser (artifact Preview panel) via CDP
+            console.log(`alma iab — control the in-app browser via CDP (the artifact Preview panel; on a server
+without the desktop app, the server's own Chromium)
 
   alma iab status                       List open in-app browsers
   alma iab info                         Current url / title / nav state / environment
@@ -14490,7 +15159,7 @@ Options:
 
         if (subcmd === 'status') {
             const data = await api('GET', '/api/iab/status');
-            if (!data.targets || data.targets.length === 0) console.log('No in-app browser open. Open the artifact Preview panel.');
+            if (!data.targets || data.targets.length === 0) console.log('No in-app browser open. Open a page: alma iab goto <url>');
             else
                 for (const t of data.targets)
                     console.log(`  [${t.workspaceId}] ${t.url || '(blank)'}${t.env && t.env !== 'Default' ? `  (env: ${t.env})` : ''}`);

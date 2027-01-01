@@ -15,6 +15,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.launch
+import me.yetone.alma.chat.ChatThread
 import me.yetone.alma.chat.ThreadCache
 import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.support.ErrorText
@@ -80,10 +81,39 @@ class BotsModel(private val scope: CoroutineScope) {
 
     fun room(threadId: String): BotRoom? = rooms.firstOrNull { it.threadId == threadId }
 
-    /** The bot whose DM this thread is, if it is one. */
-    fun dmBot(threadId: String): BotProfile? = bots.firstOrNull { it.dmThreadId == threadId }
+    /** The bot this chat is with: its main chat, or one of its topics (BotTopics.kt). */
+    fun dmBot(threadId: String): BotProfile? = bots.firstOrNull { it.dmThreadId == threadId } ?: topicBot(threadId)
+
+    /** The bot of each open chat with one, the main chats too: BotTopics.kt. */
+    var chatBot by mutableStateOf<Map<String, String>>(emptyMap()); private set
+
+    /** Topics made here that the list of chats doesn't have yet. */
+    private val freshTopics = HashMap<String, String>()
+
+    /** The list of chats changed: which bot each open one is with. */
+    internal fun noteChats(threads: List<ChatThread>) {
+        val next = HashMap<String, String>()
+        for (t in threads) {
+            val bot = t.botDmId ?: continue
+            freshTopics.remove(t.id)
+            if (!t.isArchived) next[t.id] = bot
+        }
+        next.putAll(freshTopics)
+        if (next != chatBot) chatBot = next
+    }
+
+    /** A topic just made here, the bot's from the first moment. */
+    internal fun adoptTopic(threadId: String, botId: String) {
+        freshTopics[threadId] = botId
+        if (chatBot[threadId] != botId) chatBot = chatBot + (threadId to botId)
+    }
 
     fun bot(id: String): BotProfile? = bots.firstOrNull { it.id == id || it.slug == id }
+
+    /** The picture chosen for Alma herself, null while she has her own face. */
+    val defaultPicture: String?
+        get() = bots.firstOrNull { it.isDefault && it.enabled }
+            ?.let { BotAvatarSpec.resolve(it.avatar, it.slug).picture.ifEmpty { null } }
 
     fun memberships(botId: String): List<BotGroupMembership> = groupMemberships.filter { it.botId == botId }
 
@@ -333,6 +363,12 @@ class BotsModel(private val scope: CoroutineScope) {
         cache?.saveBots(copy)
     }
 
+    /** Tests: bots as a refresh would have read them. */
+    internal fun devSeedBots(bots: List<BotProfile>) {
+        this.bots = bots
+        loaded = true
+    }
+
     /** Tests: rooms as a refresh would have read them. */
     internal fun devSeed(rooms: List<BotRoom>) {
         this.rooms = rooms
@@ -341,6 +377,8 @@ class BotsModel(private val scope: CoroutineScope) {
 
     fun clear() {
         generation++
+        freshTopics.clear()
+        chatBot = emptyMap()
         reloadJob?.cancel()
         reloadJob = null
         reloadApi = null

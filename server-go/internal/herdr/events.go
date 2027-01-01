@@ -124,12 +124,14 @@ type EventsOptions struct {
 	Send func(raw []byte) bool
 	// Pins is pins.list() (nil: none); PinnedWorkspaces is
 	// pins.listWorkspaces() (nil: none); Groups is TabGroups() (nil: none);
-	// Later is LaterTabs() (nil: none);
+	// Later is LaterTabs() (nil: none); Done is DoneTabs() (nil: none);
 	// Archived is archivedCount() (nil: the runtime's ArchivedCount).
 	Pins             func() []any
 	PinnedWorkspaces func() []any
 	Groups           func() *jsonx.Object
 	Later            func() *jsonx.Object
+	Done             func() *jsonx.Object
+	SmartCategories  func() *jsonx.Object
 	Archived         func() int
 }
 
@@ -163,6 +165,14 @@ func (r *Runtime) JoinEvents(o EventsOptions) (leave func()) {
 	if o.Later != nil {
 		later = o.Later()
 	}
+	var done *jsonx.Object
+	if o.Done != nil {
+		done = o.Done()
+	}
+	var smartCats *jsonx.Object
+	if o.SmartCategories != nil {
+		smartCats = o.SmartCategories()
+	}
 	var archived int
 	if o.Archived != nil {
 		archived = o.Archived()
@@ -191,10 +201,17 @@ func (r *Runtime) JoinEvents(o EventsOptions) (leave func()) {
 	if later != nil {
 		out(obj("type", "later", "tabs", later))
 	}
+	if done != nil {
+		out(obj("type", "done", "tabs", done))
+	}
+	if smartCats != nil {
+		out(obj("type", "smart_categories", "state", smartCats))
+	}
 	out(obj("type", "archived", "count", float64(archived)))
 	out(migrate)
 	mu.Unlock()
 	r.Hub.Kick()
+	r.farMerges().see() // it hears of the other computers' archived chats
 	return leaveHub
 }
 

@@ -17,8 +17,8 @@ import java.time.Instant
  * guide. =install: the extension connects some seconds after its page was
  * opened; =stay: it never does; =away, =outdated, =ready; =paste: a computer
  * whose browsers take their page's address only by hand; =nobrowser;
- * =failing: a press doesn't get through; =old: an Alma that can't press the
- * buttons.
+ * =failing: a press doesn't get through; =nostore: an Alma from before the
+ * store, with the steps by hand only; =old: one that can't press the buttons.
  */
 internal object DevBrowserGuide {
     private val mode get() = DevFlags.env("ALMA_DEV_CHAT_BROWSER_GUIDE").orEmpty()
@@ -67,7 +67,7 @@ internal object DevBrowserGuide {
                     put("connected", false)
                     put("attachedTabs", 0)
                     if (mode != "old") put("desktop", true)
-                    if (mode == "ready" || opened && mode in listOf("install", "paste", "away", "outdated")) {
+                    if (mode == "ready" || opened && mode in listOf("install", "paste", "nostore", "away", "outdated")) {
                         put("connected", true); put("browser", "Google Chrome")
                     } else if (mode == "outdated") {
                         put("connected", true); put("outdated", true); put("browser", "Google Chrome")
@@ -77,12 +77,12 @@ internal object DevBrowserGuide {
                 }
                 "POST /api/chrome-relay/guide" -> 200 to when (body?.let { JsonValue.parse(it.decodeToString()) }?.get("action")?.string) {
                     "look" -> if (mode == "nobrowser") {
-                        mapOf("success" to false, "code" to "no_browser", "error" to "No browser the extension can go into")
+                        mapOf("success" to false, "store" to true, "code" to "no_browser", "error" to "No browser the extension can go into")
                     } else {
                         fun b(id: String, name: String) = mapOf("id" to id, "name" to name) + if (mode == "paste" && id != "arc") mapOf("page" to "$id://extensions") else emptyMap()
-                        mapOf("success" to true, "browsers" to listOf(b("chrome", "Chrome"), b("edge", "Edge"), b("arc", "Arc")))
+                        mapOf("success" to true, "store" to (mode != "nostore"), "browsers" to listOf(b("chrome", "Chrome"), b("edge", "Edge"), b("arc", "Arc")))
                     }
-                    "extensions", "browser" -> if (mode == "failing") {
+                    "store", "extensions", "browser" -> if (mode == "failing") {
                         mapOf("success" to false, "code" to "busy", "error" to "Alma on your computer is busy. Try again.")
                     } else {
                         openedAt = System.currentTimeMillis()

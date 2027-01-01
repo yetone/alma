@@ -565,6 +565,8 @@ data class PendingPrompt(
     /** Which of [tabs] is up: the question's header, or Submit on the
      *  screen that reviews the answers. */
     val tab: Int? = null,
+    /** What submits it, where no cursor goes to its row (Dim). */
+    val submitKeys: List<List<String>>? = null,
 ) {
     data class Tab(val label: String, val done: Boolean)
 
@@ -643,9 +645,25 @@ data class PendingPrompt(
         /** What answers it in place of its number: groups of keys, a pause
          *  between them (agy's approval panel, [agyApprovalOptions]). */
         val keys: List<List<String>>? = null,
+        /** The choice takes the user's words, in a field [keys] open (Dim). */
+        val write: Write? = null,
     ) {
         val id: String get() = number
+
+        /** agy's own row for the user's words. Claude Code's "Type something"
+         *  takes them as soon as the cursor is on it; here Enter opens a
+         *  field first, and until then letters are dropped and a digit picks
+         *  a row. */
+        val isWriteIn: Boolean get() = label == "Write-in..." || label == "Write-in…" || writeInIsOpen
+        val writeInIsOpen: Boolean get() = label.startsWith(WRITE_IN_OPEN)
+
+        /** A row for the user's words that still shows its hint. */
+        val hasNoWordsYet: Boolean get() = label.startsWith("Type something") || isWriteIn
     }
+
+    /** How words go into a choice's field: as many erased as it holds, then
+     *  the words, then the keys that send them. */
+    data class Write(val erase: Int, val done: List<List<String>>)
 
     /** The keys an option takes in place of its number or a move to its row. */
     fun keys(number: String): List<List<String>>? = options.firstOrNull { it.number == number }?.keys
@@ -735,10 +753,12 @@ data class PendingPrompt(
 
     /** Whether the option takes the user's own words: Claude Code's "Type
      *  something" row, which in a multiple-choice question shows what was
-     *  typed in place of its label, so there it is the last box. */
+     *  typed in place of its label, so there it is the last box; and agy's
+     *  "Write-in...". */
     fun isFreeText(i: Int): Boolean {
         val option = options[i]
-        if (option.label.startsWith("Type something")) return true
+        if (option.write != null || option.keys != null) return option.write != null
+        if (option.hasNoWordsYet) return true
         return submit != null && option.checked != null && i == options.indexOfLast { it.checked != null }
     }
 
@@ -765,6 +785,10 @@ data class PendingPrompt(
     }
 
     companion object {
+        /** What agy's write-in field says while it is empty: the row is
+         *  "Write-in..." until Enter, or its number, opens the field. */
+        const val WRITE_IN_OPEN = "Write-in reply"
+
         /** The question the agent waits on, from its transcript alone, for
          *  when the screen can't be read (a phone's link dropping, a read
          *  stuck behind it) or reads as no question: the banner said only
@@ -838,7 +862,7 @@ data class PendingPrompt(
             var at = lines.indexOfLast { firstChoice.containsMatchIn(it) }
             if (at < 0) at = lines.indexOfLast { trimFrame(it).trimStart('❯', '›', '>', ' ').startsWith(first) }
             if (at < 0) return ""
-            val above = flat(lines.subList(0, at).joinToString("")).filterNot { it in "─━═╌╭╮╰╯" }
+            val above = flat(lines.subList(0, at).joinToString("")).filterNot { it in "─━═╌╭╮╰╯▔▁" }
             return above.substring(maxOf(0, above.lastIndexOf("Wouldyouliketo")))
         }
 
@@ -880,6 +904,7 @@ data class PendingPrompt(
             var whole = blankHcNotes(screen.split("\n"))
             agyApproval(whole)?.let { return it }
             ompApproval(whole)?.let { return it }
+            DimPrompt.read(whole)?.let { return it }
             ompSwitchSheet(whole)?.let { return it }
             val off = maxOf(0, whole.size - 40)
             var raw = whole.subList(off, whole.size)
@@ -948,7 +973,7 @@ data class PendingPrompt(
             // the numbered one is the reply above it (pi's /model under a summary).
             parseBareAt(raw)?.let { (bare, first) -> if (first > bestEnd) return bare }
             val question = lines.subList(0, bst.first).asReversed().firstOrNull { line ->
-                line.isNotEmpty() && !line.all { it in "─━═╭╮╰╯" }
+                line.isNotEmpty() && !line.all { it in "─━═╭╮╰╯▔▁" }
             }
             if (!isMenu(raw, lines, bst.first, bestEnd, bst.second, bst.third != null, question)) return parseBare(raw) ?: grokHotkeyPrompt(whole)
             var prompt = PendingPrompt(question, bst.second)
@@ -1069,7 +1094,7 @@ data class PendingPrompt(
             var k = start - 1
             while (k >= 0 && start - k <= 12) {
                 val t = lines[k]
-                if (t.isEmpty() || isRule(t) || t.all { it in "─━═╭╮╰╯" }) {
+                if (t.isEmpty() || isRule(t) || t.all { it in "─━═╭╮╰╯▔▁" }) {
                     if (above.isNotEmpty()) break
                 } else {
                     above.add(t)
@@ -1155,8 +1180,8 @@ data class PendingPrompt(
          *  herdr.InputBoxShows. */
         fun inputBoxShows(screen: String): Boolean {
             val lines = blankHcNotes(screen.split("\n"))
-            // agy's and omp's approval panels stand over their input boxes.
-            if (agyApprovalRow(lines) >= 0 || ompApprovalRow(lines) >= 0) return false
+            // agy's, omp's and Dim's panels stand over their input boxes.
+            if (agyApprovalRow(lines) >= 0 || ompApprovalRow(lines) >= 0 || DimPrompt.read(lines) != null) return false
             var h = hintRow(lines)
             if (h < 0) {
                 val last = lines.indexOfLast { trimFrame(it).isNotEmpty() }
@@ -1302,6 +1327,9 @@ data class PendingPrompt(
                 }
                 i += 1
             }
+            // A wrapped message above the agent's own input box is chat history,
+            // never a menu whose hints sit below the input box.
+            if (inputBoxBelow(raw, last)) return null
             class BareRow(val i: Int, var label: String, val marked: Boolean)
             val rows = ArrayList<BareRow>()
             for (r in first..last) {
@@ -1391,7 +1419,7 @@ data class PendingPrompt(
          *  herdr.ScreenDialog. */
         fun screenDialog(screen: String): Boolean {
             val lines = blankHcNotes(screen.split("\n"))
-            if (agyApprovalRow(lines) >= 0 || ompApprovalRow(lines) >= 0 || ompSwitchSheet(lines) != null) return true
+            if (agyApprovalRow(lines) >= 0 || ompApprovalRow(lines) >= 0 || ompSwitchSheet(lines) != null || DimPrompt.read(lines) != null) return true
             val h = hintRow(lines)
             // Keys above the input box are the transcript's: a dialog takes its place.
             return h >= 0 && !underInputBox(lines, h) && !inputBoxBelow(lines, h)
@@ -1412,13 +1440,13 @@ data class PendingPrompt(
          *  row, the keys under them or a rule is not the choice's. */
         private fun wraps(raw: String, line: String): Boolean {
             if (line.isEmpty() || raw.isEmpty() || raw[0] in frameChars || raw.trimEnd().lastOrNull()?.let { it in "│┃║" } == true) return false
-            if (pattern.matches(line) || closing.matches(line) || allIn(line, "─━═╭╮╰╯")) return false
+            if (pattern.matches(line) || closing.matches(line) || allIn(line, "─━═╭╮╰╯▔▁")) return false
             return !hint.containsMatchIn(paren.replace(line, ""))
         }
 
         /** A choice's label with the row it wraps onto: a space between
          *  words, none between Chinese or Japanese characters. */
-        private fun join(label: String, more: String): String {
+        internal fun join(label: String, more: String): String {
             if (label.isEmpty()) return more
             val l = codePoints(label).last()
             val m = codePoints(more).firstOrNull() ?: return label
@@ -1859,15 +1887,16 @@ data class PendingPrompt(
                     i -= 1
                 }
             }
-            // agy draws its background tasks in a panel of their own between
-            // the input box and the footer ("● [22:47:17] sleep 40 running"):
-            // the box is the next one up (X: @Orz_C).
+            // agy draws its background tasks, subagents, and swarm status in a
+            // panel of their own between the input box and the footer ("● [22:47:17]
+            // sleep 40 running", "● Agent(...)", "● Swarm(...)", "↓ 1 more"):
+            // the box is the next one up.
             var panels = 0
             while (bottom >= 0 && panels < 3) {
                 panels += 1
                 var top = -1
                 var i = bottom - 1
-                while (i >= 0 && bottom - i <= 10) {
+                while (i >= 0 && bottom - i <= 16) {
                     if (isRule(trimFrame(lines[i]))) {
                         top = i
                         break
@@ -1892,12 +1921,12 @@ data class PendingPrompt(
             return false
         }
 
-        /** A row of agy's background tasks: "● [22:47:17] sleep 40 running". */
-        private val agyTask = Regex("""^[●○◉◌•]\s*\[\d{1,2}:\d{2}(:\d{2})?\]\s""")
+        /** A row of agy's panel under its input box: background tasks, subagents, swarm status, or overflow ("↓ 1 more"). */
+        private val agyTask = Regex("""^(?:[●○◉◌•](?:\s|\[\d{1,2}:\d{2}(:\d{2})?\]\s)|[↑↓]\s+\d+\s+more\b)""")
 
         /** What the question at row `q` is about, from the rows above it, read
          *  by their shape rather than their count: up to the rule that opens
-         *  the panel (─ or ╭), or to the top of the screen when the panel is
+         *  the panel (─, ▔ or ╭), or to the top of the screen when the panel is
          *  taller than it ([Context.clipped]). In it, blocks part at blank and
          *  dashed (╌) rows, and a block's rows are either quoted (│) or not:
          *
@@ -1916,7 +1945,7 @@ data class PendingPrompt(
          *  none of this fits, [Context.raw] keeps the rows as the screen shows
          *  them. Port of desktop-native/internal/herdr/prompt_context.go. */
         fun context(raw: List<String>, q: Int): Context? {
-            val rule = "─━═╭╮"
+            val rule = "─━═╭╮▔▁"
             var i = q - 1
             while (i >= 0) {
                 val t = raw[i].trim()
@@ -1946,7 +1975,7 @@ data class PendingPrompt(
             var width = 0
             for (l in raw.subList(maxOf(i, 0), q)) {
                 val t = l.trim()
-                if (t.isNotEmpty() && allIn(t, "─━═╭╮╌┄┈╍")) width = maxOf(width, cellsOf(l.trimEnd(' ')))
+                if (t.isNotEmpty() && allIn(t, "─━═╭╮╌┄┈╍▔▁")) width = maxOf(width, cellsOf(l.trimEnd(' ')))
             }
             if (width == 0) width = raw.maxOfOrNull { cellsOf(it.trimEnd(' ')) } ?: 0
             width -= 1

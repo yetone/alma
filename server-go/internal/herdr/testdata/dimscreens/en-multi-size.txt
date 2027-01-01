@@ -1,0 +1,26 @@
+ ✗ Write outside the folder · echo
+
+ ✗ Changed /Users/me/dev/outside2.txt
+
+ Done with it.
+
+ ┃ please ask me
+
+ ✓ Ran 1 tool
+
+ Thanks.
+
+ ┃ please ask twice
+
+ · Running 1 tool
+
+ ╭───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │   ✓ Toppings   ›   Size     Confirm                                                                                                                                                           2/3 │
+ │                                                                                                                                                                                                   │
+ │ How large?                                                                                                                                                                                        │
+ │                                                                                                                                                                                                   │
+ │ › 1 ( ) Small                                                                                                                                                                                     │
+ │   2 ( ) Large                                                                                                                                                                                     │
+ │   3 ( ) Type your own answer                                                                                                                                                                      │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ↑↓ move · 1-9 select · Enter next · Tab/←→ switch · / commands · Esc decline ─╯
+ ⏵⏵ Workspace write

@@ -12,7 +12,10 @@ on:
 
 concurrency:
   group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  # On main a run is left to finish: pushes come faster than the unit tests
+  # run, and cancelling left 47 of 60 runs without a verdict and none green.
+  # A newer push still replaces the one that waits.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   unit:
@@ -84,6 +87,50 @@ jobs:
 
       - name: Run native-runtime tests
         run: pnpm test:native
+
+  server-go:
+    # The Go server: everything compiles for the three systems, and the
+    # packages that own the data (store, schema, chats, bots, memories) and
+    # the agents' processes keep their tests green. Kept to the packages that
+    # need no Mac and no agent CLI; the full suite runs on the test machines.
+    name: Go server
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server-go/go.mod
+          cache-dependency-path: server-go/go.sum
+
+      - name: Build for macOS, Windows and Linux
+        working-directory: server-go
+        run: |
+          for os in linux windows darwin; do GOOS=$os go build ./...; done
+
+      - name: Vet
+        working-directory: server-go
+        run: go vet ./...
+
+      - name: Data and agent tests
+        working-directory: server-go
+        run: >-
+          go test -count=1 -timeout 10m
+          ./internal/store ./internal/schema ./internal/threadshttp
+          ./internal/bots ./internal/memories ./internal/activity
+          ./internal/dataimport ./internal/promptapps ./internal/workspaces
+          ./internal/turnprompt ./internal/toolapproval
+          ./internal/acphost ./internal/acpsession ./ai/acp
+
+      # The runner has Chrome, and Ubuntu's own rules about its sandbox.
+      - name: The server's browser, on a real Chrome
+        working-directory: server-go
+        env:
+          ALMA_TEST_BROWSER: '1'
+        run: go test -count=1 -timeout 5m ./internal/iabchrome ./internal/iabhost ./internal/chromelive
 
   desktop-native-fences:
     # Regression fences of the native desktop's chat list that a rewrite

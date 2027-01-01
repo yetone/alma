@@ -258,6 +258,7 @@ func (a *App) hdsArchivePreviewOlder(st *herdr.Store) {
 			if res.Phase != "ready" || res.Page == nil {
 				if p.ps != nil {
 					p.ps.anchor = nil
+					p.ps.hdcOlderFailed()
 				}
 				return
 			}
@@ -342,9 +343,17 @@ func (a *App) hdsArchivePreviewHeader(c *ui.Context, p *theme.Palette, sel hdsSe
 		titleRow := z6Title(c, p, ui.Row(c.Key("title")).MinWidth(0).Shrink(1).AlignItems(ui.Center).Gap(6.5), hdsArchivePreviewSubtitle(ch))
 		titleRow.Children(func() {
 			if ch.Workspace != "" {
-				ui.Text(c, ch.Workspace).FontSize(13).LineHeight(16.25 / 13).TextColor(p.MutedForeground).Shrink(0).SingleLine()
-				ui.Text(c, "/").FontSize(12).TextColor(p.MutedForeground.Alpha(.5)).Shrink(0)
+				id := ""
+				snap := sel.State.Snapshot
+				for i := range snap.Workspaces {
+					if hdsArchIn(ch, &snap.Workspaces[i], &snap) {
+						id = snap.Workspaces[i].ID
+						break
+					}
+				}
+				a.hdcHeaderSpace(c, p, sel, id, ch.Workspace)
 			}
+			hdcHeaderAgentMark(c, p, herdr.ChatPane{Agent: string(ch.Agent), SessionAgent: string(ch.Agent)})
 			ui.Text(c, title).FontSize(13).LineHeight(16.25 / 13).FontWeight(500).TextColor(p.Foreground).
 				SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 		})
@@ -422,10 +431,11 @@ func (a *App) hdsArchivePreviewBody(c *ui.Context, p *theme.Palette, sel hdsSel,
 		case !pv.loadingOlder:
 			ps.anchor = nil
 			if pv.hasOlder {
-				ps.olderRetryAt = time.Now().Add(3 * time.Second)
+				ps.hdcOlderFailed()
 			}
 		}
 	}
+	olderNear := hdcOlderNear(c, ps, first, pv.hasOlder)
 	ps.firstID = first
 
 	// Scroll to the end once when the latest page finishes laying out, so
@@ -440,7 +450,8 @@ func (a *App) hdsArchivePreviewBody(c *ui.Context, p *theme.Palette, sel hdsSel,
 		}
 		pv.initFrames++
 	}
-	if pv.scrolledInit && !ps.atBottom && sc.Y < 200 && sc.MaxY > 0 && pv.hasOlder && !pv.loadingOlder && ps.anchor == nil {
+	// hdsArchiveSeek asks for its own pages.
+	if olderNear && pv.scrolledInit && pv.seek == 0 && !pv.loadingOlder && ps.anchor == nil {
 		if wait := time.Until(ps.olderRetryAt); wait < 0 {
 			ps.anchor = &[2]float32{sc.MaxY, sc.Y}
 			a.hdsArchivePreviewOlder(sel.Store)
@@ -460,7 +471,7 @@ func (a *App) hdsArchivePreviewBody(c *ui.Context, p *theme.Palette, sel hdsSel,
 		wrap := ui.Box(c.Key("hdc-arch-wrap")).Grow(1).MinHeight(0).FillWidth()
 		wrap.Children(func() {
 			ui.Scroll(c.Key("hdc-arch-scroll")).TrackScroll(sc).Absolute().Left(0).Top(0).Right(0).Bottom(0).Children(func() {
-				rows := ui.Column(c.Key("hdc-arch-rows")).FillWidth().Gap(18).
+				rows := ui.Column(c.Key("hdc-arch-rows")).FillWidth().Gap(chatBlock).
 					Padding(19.5+a.hdcFindRoom(ps), rowsR, 32, rowsL).LineHeight(1.4)
 				ps.turnIDs = ps.turnIDs[:0]
 				if ps.turnY == nil {
@@ -468,21 +479,8 @@ func (a *App) hdsArchivePreviewBody(c *ui.Context, p *theme.Palette, sel hdsSel,
 				}
 				rows.Children(func() {
 					if pv.hasOlder {
-						b := ui.ButtonBase(c.Key("hdc-arch-older")).Height(22.75).AlignSelf(ui.Center).AlignItems(ui.Center).
-							Label(i18n.T("herdr.chat.loadEarlier", "Load earlier messages"))
-						b.Children(func() {
-							if pv.loadingOlder {
-								hdcSpin(c, 11.375, p.MutedForeground)
-							} else {
-								fg := p.MutedForeground
-								if b.Hovered() {
-									fg = p.Foreground
-								}
-								ui.Text(c, i18n.T("herdr.chat.loadEarlier", "Load earlier messages")).FontSize(12).TextColor(fg)
-							}
-						})
-						if b.Clicked() && ps.anchor == nil && !pv.loadingOlder {
-							ps.olderRetryAt = time.Time{}
+						if hdcOlderRow(c, p, "hdc-arch-older", ps, pv.loadingOlder) {
+							ps.olderRetryAt, ps.olderFails = time.Time{}, 0
 							ps.anchor = &[2]float32{sc.MaxY, sc.Y}
 							a.hdsArchivePreviewOlder(sel.Store)
 						}

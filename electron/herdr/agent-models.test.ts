@@ -112,6 +112,7 @@ describe('agent models', () => {
         expect(claude.models[0]).toEqual({ id: 'opus', label: 'Opus' });
         expect(claude.efforts).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
         expect(claude.launch).toEqual({ model: ['--model', '{model}'], effort: ['--effort', '{effort}'] });
+        expect((await agentLaunch('codex')).efforts).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']);
         expect((await agentLaunch('devin')).launch).toBeUndefined();
         expect((await agentLaunch('opencode')).launch).toBeUndefined();
     });

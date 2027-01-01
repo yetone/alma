@@ -115,8 +115,9 @@ type qwNtItem struct {
 	opening  bool
 	pollStop chan struct{}
 	hitMu    sync.Mutex
-	hit      ui.Rect // the card's box in window DIPs, for the poll
-	through  bool    // the window lets clicks through (under hitMu)
+	hit      ui.Rect    // the card's box in window DIPs, for the poll
+	through  bool       // the window lets clicks through (under hitMu)
+	placed   [4]float32 // x, y, scale and height as last drawn (qwNtFrame)
 	vbLast   mygo.VibrancyRegion
 }
 
@@ -488,20 +489,33 @@ func qwNtPollPointer(it *qwNtItem, w *mygo.Window, stop chan struct{}) {
 		}
 		p := mygo.Screen.CursorScreenPoint()
 		wx, wy := w.Position()
-		x, y := float32(p.X-wx), float32(p.Y-wy)
-		it.hitMu.Lock()
-		r := it.hit
-		in := r.W > 0 && x >= r.X && x < r.X+r.W && y >= r.Y && y < r.Y+r.H
-		change := in == it.through
+		in, change := it.pollAt(float32(p.X-wx), float32(p.Y-wy))
 		if change {
-			it.through = !in
-		}
-		it.hitMu.Unlock()
-		if change {
-			w.SetIgnoreMouseEvents(!in)
-			w.Invalidate()
+			// On the main thread, and only while the window is still this
+			// card's: a late tick must not set the next card's window.
+			w.Post(func() {
+				if it.win != w || it.exiting || w.IsDestroyed() {
+					return
+				}
+				w.SetIgnoreMouseEvents(!in)
+				w.Invalidate()
+			})
 		}
 	}
+}
+
+// pollAt is one tick of the poll with the pointer at x, y in the window:
+// whether it is on the card, and whether the window has to change for it.
+func (it *qwNtItem) pollAt(x, y float32) (in, change bool) {
+	it.hitMu.Lock()
+	defer it.hitMu.Unlock()
+	r := it.hit
+	in = r.W > 0 && x >= r.X && x < r.X+r.W && y >= r.Y && y < r.Y+r.H
+	change = in == it.through
+	if change {
+		it.through = !in
+	}
+	return in, change
 }
 
 // qwNtSetClickThrough: a card that is leaving lets clicks through, and
@@ -585,7 +599,9 @@ func (a *App) qwNtFrame(c *ui.Context, p *theme.Palette, it *qwNtItem, ww float3
 		frame.Jump(qwNtDragKey{}, 0)
 		frame.Jump(qwNtStackKey{}, qwNtStackOffset(it.index))
 		if a.d1NotificationSoundEnabled() { // d1_herdr_notify.go: Settings > General switch
-			time.AfterFunc(30*time.Millisecond, qwNtChime)
+			if !a.qq2006CardChime(it.n.Route) { // qq2006_events.go
+				time.AfterFunc(30*time.Millisecond, qwNtChime)
+			}
 		}
 		if truthy(a.settingAt("tts.readNotifications")) {
 			parts := []string{}
@@ -662,6 +678,15 @@ func (a *App) qwNtFrame(c *ui.Context, p *theme.Palette, it *qwNtItem, ww float3
 			m.invalidate()
 		}
 	}
+	// Bounds is where the frame before this one drew the card, so a frame
+	// that puts it anywhere else asks for one more to measure it there. A
+	// running spring did that by itself; with the system's animations off
+	// nothing did, a card that stays until it is answered drew no second
+	// frame, and its Allow and Deny let every click through (postmortem 825).
+	if at := [4]float32{x, y, scale, it.cardH}; at != it.placed {
+		it.placed = at
+		c.AnimationFrame()
+	}
 
 	// The auto-dismiss timer, paused while hovered.
 	elapsed := now.Sub(it.tick)
@@ -682,7 +707,7 @@ func (a *App) qwNtFrame(c *ui.Context, p *theme.Palette, it *qwNtItem, ww float3
 		it.presented = true // onPresented: nothing listens natively
 	}
 
-	frame.TransformOrigin((qwNtHitPad+qwNtCardW/2)/(qwNtCardW+qwNtHitPad), 0).
+	frame.TransformOrigin((qwNtHitPad+qwNtCardW/2.0)/(qwNtCardW+qwNtHitPad), 0).
 		Translate(x, y).Scale(scale, scale).Opacity(opacity).Cursor(ui.CursorGrab)
 	vbNtRegion(it, frame.LayoutBounds(), x, y, scale, opacity) // vb_window.go: the material under the card
 	if blur > 0.01 {
@@ -811,7 +836,7 @@ func (a *App) qwNtCornerButtons(c *ui.Context, p *theme.Palette, it *qwNtItem, h
 			if key == "x" {
 				ui.Icon(c, qwNtX).Size(9.75, 9.75).TextColor(fg)
 			} else {
-				ui.Text(c, label).FontSize(10).FontWeight(600).LetterSpacing(0.025 * 10).TextColor(fg)
+				ui.Text(c, label).FontSize(10).FontWeight(600).TextColor(fg)
 			}
 		})
 	}
@@ -820,7 +845,7 @@ func (a *App) qwNtCornerButtons(c *ui.Context, p *theme.Palette, it *qwNtItem, h
 			a.qwNtDismiss(it, 0)
 		}
 	})
-	pill("clear", hovered && queued, qwNtHitPad+16.25, 0, 1.04, 0.92, -4, i18n.T("common.clearAll", "Clear All"), func() {
+	pill("clear", hovered && queued, qwNtHitPad+16.25, 0, 1.04, 0.92, -4, i18n.T("common.clearAll", "Clear all"), func() {
 		a.qwNtClearAll()
 	})
 }

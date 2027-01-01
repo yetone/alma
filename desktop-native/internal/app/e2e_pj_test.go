@@ -117,7 +117,7 @@ func TestE2EPjCard(t *testing.T) {
 }
 
 // TestE2EPjDialogs shoots the references, snippet/bundle, time clues,
-// scratch, crystal dock and permissions surfaces.
+// scratch and crystal dock surfaces.
 func TestE2EPjDialogs(t *testing.T) {
 	a, tt, p, _ := pjE2ESetup(t)
 	for _, scheme := range []string{"light", "dark"} {
@@ -137,7 +137,5 @@ func TestE2EPjDialogs(t *testing.T) {
 		step("5-msgrefs", func() { a.pjOpenMessageRefs("alma://thread/t1", "") }, func() { a.pj().msgRefs.open = false })
 		step("6-link", func() { a.pjOpenRefLink("alma://thread/t1", "Port planning", "", nil) }, func() { a.pj().link.open = false })
 		step("7-dock", func() { a.pj().dock.open = true; a.pjDockLoad() }, func() { a.pj().dock.open = false })
-		pjPermGOOS = "darwin"
-		step("8-permissions", a.pjShowPermissions, func() { a.pj().perm.shown = false })
 	}
 }

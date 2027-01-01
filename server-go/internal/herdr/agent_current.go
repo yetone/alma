@@ -1271,6 +1271,8 @@ func AgentCurrentWithModels(agent string, r AgentConfigRoots, models []AgentMode
 		return GrokCurrent(r, models)
 	case "opencode":
 		return OpencodeCurrent(r)
+	case "dim":
+		return dimCurrent(r, models)
 	}
 	return AgentCurrent{}
 }

@@ -146,6 +146,36 @@ func TestG201d2NoBridge(t *testing.T) {
 	}
 }
 
+// The app is told to ask for Screen Recording when a phone's video wanted
+// the screen and Alma may not record it: not with the permission, and not
+// behind the lock screen, where the helper's pictures are all there is.
+func TestAskScreen(t *testing.T) {
+	for _, c := range []struct {
+		name                 string
+		source               string
+		denied, locked, want bool
+	}{
+		{"denied", "", true, false, true},
+		{"granted", "screen:7:0", false, false, false},
+		{"granted, nothing to capture", "", false, false, false},
+		{"locked", "", true, true, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r, b, s := videoRig(t, Options{})
+			r.hub.d.DisplaySource = func(context.Context, int64) string { return c.source }
+			r.hub.d.ScreenDenied = func() bool { return c.denied }
+			s.mu.Lock()
+			s.d.DisplaySource, s.d.ScreenDenied, s.locked = r.hub.d.DisplaySource, r.hub.d.ScreenDenied, c.locked
+			s.mu.Unlock()
+			s.Message([]byte(`{"type":"rtc_start"}`))
+			settle(t, "session made", func() bool { return b.n() == 1 })
+			if got := b.last().opts.AskScreen; got != c.want {
+				t.Fatalf("AskScreen %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
 func TestG201d2VideoLifecycle(t *testing.T) {
 	ice := []any{obj("urls", []any{"stun:stun.example.invalid:3478", "turn:turn.example.invalid:3478?transport=udp"}, "username", "u", "credential", "c")}
 	r, b, s := videoRig(t, Options{IceServers: func(ctx context.Context) ([]any, error) { return ice, nil }})

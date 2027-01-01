@@ -23,6 +23,7 @@ import me.yetone.alma.networking.LegionMember
 import me.yetone.alma.networking.LegionView
 import me.yetone.alma.support.ErrorText
 import me.yetone.alma.support.L10n
+import me.yetone.alma.support.PairingScoped
 import java.util.Locale
 
 /** A tapped Legion push with a question: its battle sheet opens once the
@@ -95,6 +96,15 @@ data class LegionSummary(
 ) {
     /** ToConfirm: the plan is filed and waits for the user's Go. */
     enum class Stage { Briefing, ToConfirm, Round, Paused }
+}
+
+/** A squad's unsent task: closing the sheet, or Alma, does not lose it. */
+object LegionDraft {
+    fun key(squad: String) = "legion.draft.$squad"
+
+    fun text(squad: String): String = PairingScoped.store.get(key(squad)).orEmpty()
+
+    fun keep(text: String, squad: String) = PairingScoped.store.set(key(squad), text.takeIf { it.isNotBlank() })
 }
 
 object Legion {

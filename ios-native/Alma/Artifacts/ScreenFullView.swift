@@ -91,6 +91,11 @@ struct ScreenFullView: View {
     /// Flat, neither folded nor folding: the picture has the whole screen
     /// and the bar hides behind its handle.
     private var flat: Bool { !shownLaptop && !deckShown }
+    /// The picture floats in the system's Picture in Picture: the page
+    /// shows a note in its place (ScreenAwayNote).
+    private var away: Bool { SystemPiP.shared.shows(live) }
+    /// The page is the whole of a window of its own (ScreenWindow).
+    @Environment(\.inScreenWindow) private var ownWindow
     /// The bar is over the picture: put down by hand, or while there is no
     /// picture to cover (connecting, an error: the status and Close matter).
     private var chromeUp: Bool { chromeShown || !live.hasPicture }
@@ -224,6 +229,16 @@ struct ScreenFullView: View {
     }
     /// Shut, the picture takes the pad's room and is itself the trackpad.
     @AppStorage(ScreenLiveModel.padKey) private var padOn = true
+    /// The keys-and-trackpad panel switched on (the keys bar's laptop button).
+    @AppStorage(ScreenLiveModel.keysPadKey) private var keysPad = false
+    /// The panel's switch belongs on the page as it is: flat and upright,
+    /// as the pad under the picture. Sideways the picture is the trackpad.
+    private var panelFits: Bool { live.bound && !landscape && !wide && !shownLaptop && !deckShown }
+    /// The panel is on: switched on, in mouse mode (its pad drives the
+    /// pointer; touch mode leaves it off until mouse mode is back).
+    private var panelOn: Bool { keysPad && live.mouseMode && panelFits }
+    /// The panel is laid out: on, with the keys bar up.
+    private var panelShown: Bool { panelOn && showsKeys && live.hasPicture }
     @AppStorage(ScreenLiveModel.fitPhoneKey) private var fitPhone = ScreenLiveModel.fitPhoneDefault
     /// "Fit to phone screen" is on and the Mac can make the display.
     private var fitsPhone: Bool { fitPhone && live.phoneDisplayOffered }
@@ -351,7 +366,7 @@ struct ScreenFullView: View {
             }
         }
         .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.2), value: gameRaw)
-        .onChange(of: game == .controller && live.bound, initial: true) { _, on in
+        .onChange(of: game == .controller && live.bound && !away, initial: true) { _, on in
             if on { gameController.start(live) } else { gameController.stop() }
         }
         .onDisappear { gameController.stop() }
@@ -363,7 +378,7 @@ struct ScreenFullView: View {
             Color.clear.ignoresSafeArea()
                 .onGeometryChange(for: [CGFloat].self) { g in
                     [g.size.width, g.size.height, g.safeAreaInsets.top, g.safeAreaInsets.leading, g.safeAreaInsets.trailing]
-                } action: { _ in housing = ScreenHousing.read(Self.keyWindow) }
+                } action: { _ in housing = ScreenHousing.read(live.pageWindow) }
         }
         .onChange(of: flat) { _, now in if !now { chromeShown = false } }
         // The Control picker covers the page: the bar goes away under it,
@@ -427,17 +442,20 @@ struct ScreenFullView: View {
         // above both bars.
         .overlay { ScreenTargetPanel(live: live, host: .fullScreen) }
         .overlay { ScreenWindowWallPanel(live: live) }
+        .modifier(ScreenAwayNote(live: live, onClose: close))
         // Flat, nothing of the phone's own over the picture: no status bar,
         // the home indicator fading, and every edge the picture reaches
         // answers the picture first: a pull from the top (the Mac's menu
         // bar) only shows the system's tab, a swipe up from the bottom
         // (its Dock) only the home indicator, and a tap there clicks.
         .statusBarHidden(landscape || flat)
-        .persistentSystemOverlays(flat ? .hidden : .automatic)
-        .defersSystemGestures(on: flat ? .all : [])
+        .persistentSystemOverlays(flat && !away ? .hidden : .automatic)
+        .defersSystemGestures(on: flat && !away ? .all : [])
         .preferredColorScheme(.dark)
         .onAppear {
             arrive()
+            // ScreenWindow holds the one in its window.
+            guard !ownWindow else { return }
             live.retain()
             OrientationLock.screenPagesShown += 1
             Log.view.info("screen page: appeared (mask \(OrientationLock.describe(OrientationLock.mask)), sideways \(OrientationLock.isSideways))")
@@ -472,6 +490,7 @@ struct ScreenFullView: View {
             #endif
         }
         .onDisappear {
+            guard !ownWindow else { return }
             live.release()
             OrientationLock.screenPagesShown -= 1
             Log.view.info("screen page: disappeared")
@@ -889,7 +908,8 @@ struct ScreenFullView: View {
         Button {
             Haptics.selection()
             withAnimation(Motion.snappy) { keysShown = true }
-            live.keyboardShown = true
+            // With the panel on, its keys are the keyboard.
+            if !panelOn { live.keyboardShown = true }
         } label: {
             Image(systemName: "keyboard")
                 .font(.footnote.weight(.semibold))
@@ -1094,8 +1114,21 @@ struct ScreenFullView: View {
             withAnimation(Motion.snappy) { keysShown = false }
         } else {
             withAnimation(Motion.snappy) { keysShown = true }
-            live.keyboardShown = true
+            if !panelOn { live.keyboardShown = true }
         }
+    }
+
+    /// The keys bar's laptop button: the panel on, mouse mode with it and
+    /// the phone's keyboard down (the panel's keys are the keyboard), or off.
+    private func toggleKeysPad() {
+        if panelOn {
+            withAnimation(Motion.snappy) { keysPad = false }
+            return
+        }
+        live.keyboardShown = false
+        live.localInputShown = false
+        if !live.mouseMode { live.mouseMode = true }
+        withAnimation(Motion.snappy) { keysPad = true }
     }
 
     /// What the Computer page's status line had besides (it is gone: the
@@ -1125,7 +1158,9 @@ struct ScreenFullView: View {
         .foregroundStyle(Theme.Text.primary)
         .floatingChrome(Circle(), interactive: false, when: !rail)
         .popover(isPresented: $sessionShown, arrowEdge: rail ? .trailing : .top) {
-            ScreenSessionSheet(live: live, onDisconnect: close)
+            ScreenSessionSheet(live: live, ownWindow: ownWindow) {
+                if ownWindow { ScreenWindow.shared.disconnect(live) } else { close() }
+            }
         }
         .accessibilityLabel("Session")
         .accessibilityIdentifier("screen.more")
@@ -1200,7 +1235,8 @@ struct ScreenFullView: View {
         if shownLaptop || deckShown {
             EmptyView()
         } else if live.bound, showsKeys {
-            ScreenKeyboardBar(live: live, floating: true) {
+            ScreenKeyboardBar(live: live, floating: true,
+                              keysPad: panelFits ? ScreenKeysPadSwitch(on: panelOn, toggle: toggleKeysPad) : nil) {
                 // Keys and keyboard go together, back to the corner button.
                 live.keyboardShown = false
                 live.localInputShown = false
@@ -1230,6 +1266,8 @@ struct ScreenFullView: View {
         if live.unlockAtComputer { return live.unlockStatus }
         if live.windowClosedNotice { return String(localized: "The window was closed") }
         if live.clipboardNotice { return String(localized: "Copied from the computer") }
+        if live.windowFailed { return String(localized: "The window could not open") }
+        if live.pipFailed { return String(localized: "Picture in Picture could not start") }
         return live.pictureStatus(detail: linkDetail)
     }
 
@@ -1239,13 +1277,12 @@ struct ScreenFullView: View {
     /// shrinks before the keyboard's notification comes (a floor kept while
     /// it was "down" was already the lifted one), and the proxy's bottom
     /// inset counts the keyboard even once the page has shrunk above it.
-    private static var restFloor: CGFloat? {
-        keyWindow.map { $0.bounds.height - $0.safeAreaInsets.bottom }
+    private var restFloor: CGFloat? {
+        live.pageWindow.map { $0.bounds.height - $0.safeAreaInsets.bottom }
     }
 
     static var keyWindow: UIWindow? {
-        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows).first { $0.isKeyWindow }
+        AppScenes.mains.flatMap(\.windows).first { $0.isKeyWindow }
     }
 
     nonisolated static func probe(told: CGSize?, display: CGSize, container: CGRect) -> String {
@@ -1258,7 +1295,7 @@ struct ScreenFullView: View {
     /// hidden, the home indicator's. The page fills to the window's bottom
     /// edge; the picture keeps to what the bars leave.
     private var restBottom: CGFloat? {
-        Self.restFloor.map { $0 - (barTop == nil ? 0 : barHeight) }
+        restFloor.map { $0 - (barTop == nil ? 0 : barHeight) }
     }
 
     nonisolated static func text(_ r: CGRect) -> String {
@@ -1302,7 +1339,7 @@ struct ScreenFullView: View {
                 // doesn't. (The bottom's tallest yet kept the bar-less
                 // bottom once the bar was hidden or not yet measured, and
                 // left the pad 140 less the bar: a 6-point sliver.)
-                let rest = Self.restFloor
+                let rest = restFloor
                 let lifted = rest.map { frame.maxY < $0 - 1 } ?? false
                 let steadyBottom = lifted ? max(bottom, rest! - barRoom - frame.minY) : bottom
                 // Flat, the picture starts under the camera's housing: over
@@ -1312,17 +1349,26 @@ struct ScreenFullView: View {
                 // edge: its inset stays tall with the status bar gone and
                 // no camera there, a black band across its top (photo,
                 // 2026-12-07 04:55). Sideways the housing has no top.
-                let top: CGFloat = OrientationLock.isDuo ? 0 : max(0, housing.top - frame.minY)
-                let window = Self.keyWindow
-                let right = railed ? railColumn : housing.right
-                let sides = (max(0, housing.left - frame.minX),
-                             max(0, frame.maxX - ((window?.bounds.width ?? frame.maxX) - right)))
+                let window = live.pageWindow
+                let (top, sides) = clearance(frame, window: window, railed: railed)
                 // On the rail's screen the picture (and the pad under it)
                 // keeps clear of the rail's column.
                 let page = railed ? CGSize(width: max(1, g.size.width - sides.1), height: g.size.height) : g.size
-                let split = !padWanted ? nil : fitsPhone
+                // The keys-and-trackpad panel: keys sized to the screen,
+                // not the page, which shrinks as the keyboard comes up.
+                let keys = ScreenLaptopMetrics.panel(width: page.width,
+                                                     keyHeight: ScreenLaptopMetrics.panelKeyHeight(screen: rest ?? g.size.height))
+                // Its floor is the keys row where it rests, never the bar as
+                // measured: the more keys, local input or the words being
+                // composed grow the bar upward, over the pad, and must not
+                // reshape the panel (nor the Mac's display made at it).
+                let panelFloor = (rest ?? frame.maxY - g.safeAreaInsets.bottom) - frame.minY - (ScreenQuick.height + 4)
+                let stacked = !panelShown ? nil
+                    : ScreenPictureArea.stacked(page: page, top: top, steadyFloor: panelFloor, keys: keys.keysHeight,
+                                                side: (page.width - keys.keyboardWidth) / 2, aspect: fitsPhone ? nil : aspect)
+                let split = stacked ?? (!padWanted ? nil : fitsPhone
                     ? ScreenPictureArea.fitted(page: page, top: top, floor: bottom, steadyFloor: steadyBottom)
-                    : ScreenPictureArea.shaped(page: page, aspect: aspect, floor: bottom)
+                    : ScreenPictureArea.shaped(page: page, aspect: aspect, floor: bottom))
                 // Fitting the phone, the room the Mac's display is made at
                 // is what shows of the picture: below the top bar, above the
                 // keys bar (where it rests), clear of the screen's sides.
@@ -1354,7 +1400,7 @@ struct ScreenFullView: View {
                                 tellsCanvas: shownLaptop || !deckShown)
                         .frame(width: area.picture.width, height: area.picture.height)
                         .offset(x: area.picture.minX, y: area.picture.minY)
-                        .background { HardwareKeyCatcher(live: live).frame(width: 1, height: 1) }
+                        .background { if !away { HardwareKeyCatcher(live: live).frame(width: 1, height: 1) } }
                         .onAppear {
                             guard DevFlags.browserZoom > 1, zoom.scale == 1 else { return }
                             zoom = PageZoom(scale: CGFloat(DevFlags.browserZoom), offset: .zero)
@@ -1372,10 +1418,40 @@ struct ScreenFullView: View {
                     Color.clear.frame(width: 1, height: 1)
                         .accessibilityElement()
                         .accessibilityIdentifier("screen.padProbe")
-                        .accessibilityLabel(Text(verbatim: "on=\(padOn) mouse=\(live.mouseMode) land=\(landscape) wide=\(wide) laptop=\(shownLaptop) deck=\(deckShown) fits=\(fitsPhone) zoom=\(zoom.scale)"))
+                        .accessibilityLabel(Text(verbatim: "on=\(padOn) mouse=\(live.mouseMode) land=\(landscape) wide=\(wide) laptop=\(shownLaptop) deck=\(deckShown) fits=\(fitsPhone) zoom=\(zoom.scale) panel=\(stacked != nil)"))
+                        .allowsHitTesting(false)
+                    // What was sent, newest last (the stand-in Mac has no socket).
+                    Color.clear.frame(width: 1, height: 1)
+                        .accessibilityElement()
+                        .accessibilityIdentifier("screen.sentProbe")
+                        .accessibilityLabel(Text(verbatim: live.debugSent.joined(separator: " ")))
                         .allowsHitTesting(false)
                     #endif
-                    if let split, let pad = split.below {
+                    if let split, let pad = split.below, let row = split.keys {
+                        // The panel. The phone's keyboard up (the bar's
+                        // button) puts the keys away, unseen in place, and
+                        // the pad moves into their place, down to the keys
+                        // bar over the keyboard: typing on the phone keeps
+                        // a trackpad. The picture stays where it was.
+                        let typing = live.anyKeyboardShown
+                        let typingPad = typing ? split.typingPad(floor: bottom) : nil
+                        let padRect = typingPad ?? pad
+                        let padHidden = typing && typingPad == nil
+                        ScreenLaptopKeyboard(live: live, metrics: keys)
+                            .frame(width: row.width, height: row.height)
+                            .offset(x: row.minX, y: row.minY)
+                            .opacity(typing ? 0 : 1)
+                            .allowsHitTesting(!typing)
+                            .accessibilityHidden(typing)
+                            .transition(.opacity)
+                        ScreenLaptopTrackpad(live: live, picture: split.picture.size)
+                            .frame(width: padRect.width, height: padRect.height)
+                            .offset(x: padRect.minX, y: padRect.minY)
+                            .opacity(padHidden ? 0 : 1)
+                            .allowsHitTesting(!padHidden)
+                            .accessibilityHidden(padHidden)
+                            .transition(.opacity)
+                    } else if let split, let pad = split.below {
                         ScreenLaptopTrackpad(live: live, picture: split.picture.size)
                             .overlay(alignment: .topLeading) { padClose }
                             .frame(width: pad.width, height: pad.height)
@@ -1391,7 +1467,7 @@ struct ScreenFullView: View {
                 .animation(Motion.snappy, value: split)
                 // The proxy read in the body: in an action it can be gone.
                 .onChange(of: split ?? fitted, initial: true) { [size = g.size] _, now in
-                    Log.view.info("screen picture area: \(now.map { "picture \(Self.text($0.picture)) pad \($0.below.map(Self.text) ?? "none")" } ?? "page") in \(VideoLog.text(size)) top \(String(format: "%.1f", top)) bottom \(String(format: "%.1f", bottom)) lift \(String(format: "%.1f", steadyBottom - bottom))\(fitsPhone ? " fitted" : "")")
+                    Log.view.info("screen picture area: \(now.map { "picture \(Self.text($0.picture))\($0.keys.map { " keys \(Self.text($0))" } ?? "") pad \($0.below.map(Self.text) ?? "none")" } ?? "page") in \(VideoLog.text(size)) top \(String(format: "%.1f", top)) bottom \(String(format: "%.1f", bottom)) lift \(String(format: "%.1f", steadyBottom - bottom))\(fitsPhone ? " fitted" : "")")
                 }
                 // All four in one line, each time one changes: the room told
                 // the Mac, the display it made, the picture drawn in the
@@ -1409,7 +1485,50 @@ struct ScreenFullView: View {
             }
         } else {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                // The room the stage will tell, worked out while the first
+                // socket is asked for: it asks with it, and the first frame
+                // is already of the phone's shape (the stage comes with the
+                // picture, and the Mac's own display showed meanwhile).
+                .background {
+                    GeometryReader { g in
+                        Color.clear.onChange(of: firstRoom(g), initial: true) { _, room in live.noteFirstRoom(room) }
+                    }
+                }
         }
+    }
+
+    /// Flat, how far the picture keeps from the page's top (the camera's
+    /// housing) and its sides (a side housing, the rail's column).
+    private func clearance(_ frame: CGRect, window: UIWindow?, railed: Bool) -> (top: CGFloat, sides: (CGFloat, CGFloat)) {
+        // Flat, the picture starts under the camera's housing: over
+        // the Mac's menu bar the Dynamic Island hid a menu opened
+        // there and its buttons (Magpie's Update; Discord: Been,
+        // photo 2026-12-08 13:57). An iPhone Duo starts at the top
+        // edge: its inset stays tall with the status bar gone and
+        // no camera there, a black band across its top (photo,
+        // 2026-12-07 04:55). Sideways the housing has no top.
+        let top: CGFloat = OrientationLock.isDuo ? 0 : max(0, housing.top - frame.minY)
+        let right = railed ? railColumn : housing.right
+        return (top, (max(0, housing.left - frame.minX),
+                      max(0, frame.maxX - ((window?.bounds.width ?? frame.maxX) - right))))
+    }
+
+    /// Before the first picture, the room the stage will tell the Mac
+    /// once it comes: fitting the phone, flat, nothing under the picture
+    /// (`.clear`, as `content` lays it out then). Nil for a layout whose
+    /// room waits on the keys bar (the trackpad or the panel under the
+    /// picture: mouse mode upright) or the fold: the room remembered for
+    /// this window asks then.
+    private func firstRoom(_ g: GeometryProxy) -> CGSize? {
+        guard fitPhone, flat,
+              !(live.mouseMode && !landscape && !wide && (padOn || (keysPad && showsKeys))),
+              let window = live.pageWindow else { return nil }
+        let frame = g.frame(in: .global)
+        // The rail comes with the picture (`railed`).
+        let (top, sides) = clearance(frame, window: window, railed: railColumn > 0)
+        let area = ScreenPictureArea.clear(page: g.size, top: top, floor: window.bounds.height - frame.minY,
+                                           left: sides.0, right: sides.1)
+        return area.picture.size
     }
 }
 
@@ -1431,9 +1550,32 @@ struct ScreenPictureArea: Equatable {
     /// while the keyboard covers the pad's room: no pad rather than a
     /// sliver of one; the picture is a trackpad as it is unsplit.
     let below: CGRect?
+    /// The keys-and-trackpad panel's keys, between the picture and the
+    /// pad (`below`); nil in every other layout.
+    var keys: CGRect? = nil
 
     static let minPad: CGFloat = 140
+    /// The panel's pad over the phone's keyboard: lower than `minPad` (it
+    /// is there only while typing), still well clear of a sliver.
+    static let typingMinPad: CGFloat = 88
     static let gap: CGFloat = 12
+    /// The panel: between the picture, the keys and the pad.
+    static let keysGap: CGFloat = 8
+    /// The panel fitting the phone: the pad's share of what the picture
+    /// and the pad split between them (the reference layout's, a remote
+    /// desktop app's: about two fifths).
+    static let padShare: CGFloat = 0.4
+
+    /// The panel's pad while the phone's keyboard is up: in the keys'
+    /// place, down to `floor` (the keys bar's top over the keyboard), so
+    /// typing on the phone keeps a trackpad. Nil outside the panel, or
+    /// when that is under `typingMinPad`.
+    func typingPad(floor: CGFloat) -> CGRect? {
+        guard let keys, let below else { return nil }
+        let height = (floor - Self.gap - keys.minY).rounded(.down)
+        guard height >= Self.typingMinPad else { return nil }
+        return CGRect(x: below.minX, y: keys.minY, width: below.width, height: height)
+    }
 
     /// The page, nothing under the picture.
     static func page(_ size: CGSize) -> ScreenPictureArea {
@@ -1494,6 +1636,42 @@ struct ScreenPictureArea: Equatable {
         // Checked before the rect: CGRect's height drops a negative's sign.
         guard floor - gap - (picture.maxY + gap) >= minPad else { return nil }
         return split(picture, page: page, floor: floor)
+    }
+
+    /// The keys-and-trackpad panel (mouse mode, the phone upright, its
+    /// switch on in the keys bar): the picture on top, a computer's keys
+    /// `keys` tall under it, and a trackpad of its own under those down to
+    /// the keys bar, so a thumb types and points with neither taking the
+    /// other's place. (The phone's keyboard came up over the pad and the
+    /// pad went: there was never a keyboard and a trackpad at once; a
+    /// user's email, 2026-12-30.) Laid out to `steadyFloor`, as `fitted`:
+    /// the phone's keyboard brought up over the panel reshapes nothing.
+    /// Fitting the phone (`aspect` nil) the picture is what the pad's share
+    /// leaves and the Mac's display is made at that shape; else the Mac's
+    /// shape across the top. `side` keeps the pad in line with the keys.
+    /// Nil when the page is too short for all three: the page as it was.
+    static func stacked(page: CGSize, top: CGFloat, steadyFloor: CGFloat, keys: CGFloat,
+                        side: CGFloat, aspect: CGFloat?) -> ScreenPictureArea? {
+        guard page.width > 2 * gap, keys > 0 else { return nil }
+        let y = max(0, top)
+        // What the picture and the pad share: the room less the keys and
+        // the gaps above them, between, and above the keys bar.
+        let shared = steadyFloor - y - keys - 2 * keysGap - gap
+        let height: CGFloat
+        if let aspect {
+            guard aspect > 0, aspect.isFinite else { return nil }
+            height = min((page.width / aspect).rounded(.down), (shared - minPad).rounded(.down))
+        } else {
+            height = (shared - max(minPad, (shared * padShare).rounded(.down))).rounded(.down)
+        }
+        guard height >= 100 else { return nil }
+        let picture = CGRect(x: 0, y: y, width: page.width, height: height)
+        let keysRect = CGRect(x: 0, y: picture.maxY + keysGap, width: page.width, height: keys)
+        let padTop = keysRect.maxY + keysGap
+        let x = min(max(side, 0), page.width / 2 - 1)
+        let pad = CGRect(x: x, y: padTop, width: page.width - 2 * x, height: (steadyFloor - gap - padTop).rounded(.down))
+        guard pad.height >= minPad else { return nil }
+        return ScreenPictureArea(picture: picture, below: pad, keys: keysRect)
     }
 
     /// `picture`, and the pad in what is left above `floor`, if it is a pad's height.

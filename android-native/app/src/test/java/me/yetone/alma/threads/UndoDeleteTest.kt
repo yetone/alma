@@ -33,7 +33,7 @@ class UndoDeleteTest {
         val u = UndoDelete(this) { erased += it }
         u.delete(setOf("a", "b"))
         assertEquals("2 chats deleted", u.note?.text)
-        u.note!!.undo()
+        u.note!!.undo!!()
         assertTrue(u.gone.isEmpty())
         assertNull(u.note)
         advanceTimeBy(60_000); runCurrent()
@@ -49,7 +49,7 @@ class UndoDeleteTest {
         u.delete(setOf("b"))
         assertEquals(listOf(setOf("a")), erased)
         // The first note's button, pressed as it left, takes nothing back.
-        first.undo()
+        first.undo!!()
         assertNotNull(u.note)
         assertTrue("b" in u.gone)
         advanceTimeBy(UndoDelete.KEEPS + 1); runCurrent()

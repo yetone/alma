@@ -8,6 +8,7 @@ package me.yetone.alma.chat
 import me.yetone.alma.agents.bottomInset
 import me.yetone.alma.support.L10n
 import me.yetone.alma.threads.NewReplies
+import me.yetone.alma.personal.BotTopics
 import me.yetone.alma.personal.LocalPersonalChat
 import me.yetone.alma.personal.PersonalStamp
 import androidx.compose.animation.AnimatedVisibility
@@ -86,6 +87,7 @@ import me.yetone.alma.lead.leadOpen
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.ErrorDisclosure
 import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.ImageCache
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.Log
 import me.yetone.alma.threads.RenameDraft
@@ -96,10 +98,10 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** How close to the end still counts as "at the bottom" (points). */
-private val bottomSlack = 48.dp
+internal val bottomSlack = 48.dp
 
-private const val FOOTER_KEY = "footer"
-private const val BOTTOM_KEY = "bottom"
+internal const val FOOTER_KEY = "footer"
+internal const val BOTTOM_KEY = "bottom"
 
 internal object ChatListMath {
     fun bottomIndex(messageCount: Int, hasFooter: Boolean): Int =
@@ -224,7 +226,7 @@ class ScrollMemo {
 
 /** `onChange(of:)`: runs [action] when [value] changes after the first composition. */
 @Composable
-private fun <T> OnChange(value: T, action: suspend CoroutineScope.(old: T, new: T) -> Unit) {
+internal fun <T> OnChange(value: T, action: suspend CoroutineScope.(old: T, new: T) -> Unit) {
     val holder = remember { arrayOf<Any?>(value) }
     LaunchedEffect(value) {
         @Suppress("UNCHECKED_CAST") val old = holder[0] as T
@@ -240,7 +242,7 @@ private fun <T> OnChange(value: T, action: suspend CoroutineScope.(old: T, new: 
  * composed the whole page and its composer again (X: @Orz_C).
  */
 @Composable
-private fun <T> OnChangeOf(read: () -> T, action: suspend CoroutineScope.(old: T, new: T) -> Unit) {
+internal fun <T> OnChangeOf(read: () -> T, action: suspend CoroutineScope.(old: T, new: T) -> Unit) {
     val get by rememberUpdatedState(read)
     val act by rememberUpdatedState(action)
     LaunchedEffect(Unit) {
@@ -256,7 +258,7 @@ private fun <T> OnChangeOf(read: () -> T, action: suspend CoroutineScope.(old: T
 
 /** Its own recompose scope: what [content] reads recomposes only it. */
 @Composable
-private fun Scoped(content: @Composable () -> Unit) = content()
+internal fun Scoped(content: @Composable () -> Unit) = content()
 
 /** Bodies run, for tests that count what a tap redoes (ChatTapCostTest). */
 internal object ChatStats { @JvmField var chat = 0; @JvmField var rows = 0; @JvmField var composer = 0 }
@@ -298,12 +300,24 @@ fun ChatView(
     LaunchedEffect(lead?.links) { lead?.links?.let { model.leading = it.lead?.active == true } }
     var handOff by remember { mutableStateOf(false) }
     var scheduleShown by remember { mutableStateOf(false) }
+    // Why a bot's new topic couldn't be started.
+    var topicError by remember { mutableStateOf<String?>(null) }
+    val export = remember(model) { ThreadExportDoor() }
+    val exportContext = androidx.compose.ui.platform.LocalContext.current
+    // The side chat over this one (SideChatPage.kt): a quick question beside
+    // the chat. Not from Alma's own conversation, a bot's, or a chat that is
+    // a side chat itself.
+    val sideDoor = rememberSideChatDoor { quote, question -> SideChatAsk.beside(app, model, quote, question) }
+    val offersSide = !LocalPersonalChat.current && app.bots.room(model.threadId) == null &&
+        app.bots.dmBot(model.threadId) == null && model.side == null && app.settings.shows(Feature.SideChat)
     var roomBannerHeight by remember { mutableFloatStateOf(0f) }
     // The chat's own actions: held on the title, and in the composer's More
     // (which has the model beside it, so not Change Model).
     fun chatMenu(showsModel: Boolean): List<MenuItem> = buildList {
-        // A bot's chat goes by the bot's name, changed on the bot's page.
-        if (app.bots.dmBot(model.threadId)?.isDefault != false) add(MenuItem("Rename", "pencil", enabled = app.status.isOnline && model.thread != null) {
+        val withBot = app.bots.dmBot(model.threadId)
+        if (withBot != null) addAll(BotTopics.menu(app, withBot, model.threadId) { topicError = it })
+        // A bot's main chat goes by the bot's name, changed on the bot's page.
+        if (withBot?.isDefault != false || withBot.dmThreadId != model.threadId) add(MenuItem("Rename", "pencil", enabled = app.status.isOnline && model.thread != null) {
             rename = RenameDraft.begin(model.threadId, model.title)
         })
         if (showsModel) add(MenuItem("Change Model", "cpu") { showModelPicker = true })
@@ -329,7 +343,33 @@ fun ChatView(
                     MenuItem("No project", "tray", checked = current == null) { pick(null) },
             ))
         }
+        ToolModes.of(app, model)?.let { mode ->
+            add(MenuItem("Permission mode", mode.symbol, enabled = app.status.isOnline, subtitle = mode.label, children = ToolModes.rows(app, model, mode)))
+        }
         if (app.settings.shows(Feature.ScheduledSend)) add(MenuItem("Schedule a Send…", "clock", enabled = app.status.isOnline && model.thread != null) { scheduleShown = true })
+        val exportChat: (Boolean) -> Unit = { full ->
+            Haptics.impact(Haptics.Impact.Light)
+            scope.launch { export.open(exportContext, app.api, model.threadId, model.title, full) }
+        }
+        add(MenuItem(
+            "Export", "square.and.arrow.up",
+            enabled = app.status.isOnline && model.thread != null && model.messages.isNotEmpty() && !export.busy,
+            children = listOf(
+                MenuItem("Markdown") { exportChat(false) },
+                MenuItem("Markdown with thinking and tools") { exportChat(true) },
+            ),
+        ))
+        val side = model.side
+        if (offersSide) {
+            add(MenuItem("Side Chat", "plus.bubble", enabled = app.status.isOnline && model.thread != null && model.messages.isNotEmpty()) { sideDoor.open() })
+        } else if (side != null && !side.away) {
+            // Open here from the chat list, a side chat keeps its limits,
+            // and this is where they are lifted.
+            add(MenuItem("Can run commands", "terminal", checked = side.canRun) {
+                Haptics.selection()
+                scope.launch { model.allowCommands(!side.canRun) }
+            })
+        }
         add(MenuItem.Divider)
         // The chat directs threads instead of doing the work.
         add(MenuItem(LeadL.leadMode, "arrow.triangle.branch", checked = model.leading, enabled = app.status.isOnline && lead != null && leadBackend != null) {
@@ -455,8 +495,9 @@ fun ChatView(
     // A messenger's bubbles and her stamps are made from the words; elsewhere
     // the page only follows which rows there are, and the last row reads its
     // own words (postmortem 436).
-    val messages = if (imChat || personalChat) model.messages else model.shape.messages
-    val imRows = remember(messages, imChat) { if (imChat) BotIMChat.rows(messages) else emptyList() }
+    val messages = if (imChat || personalChat) model.shown else model.shape.messages
+    val imRows = remember(messages, imChat, botRoom != null) { if (imChat) BotIMChat.rows(messages, room = botRoom != null) else emptyList() }
+    ToolModeRefresh(app, model)
     // The composer's More menu asks for these when it opens. One lambda for
     // the page's life, reading the latest chatMenu: a list or a fresh lambda
     // passed each time the chat redid itself redid the whole composer too
@@ -488,7 +529,9 @@ fun ChatView(
         val cmd = lastTool.input["command"]?.string
         if (lastTool.toolName == "Bash" && cmd != null) cmd.contains("alma cu ") || cmd.contains("alma computer-use ") else false
     }
-    val showsScreenPIP = DevFlags.screenPIP || (agentOnScreen && !screenPIPDismissed && !showWorkspace)
+    // Not while the picture floats, or has a window, outside the page (ScreenOut).
+    val showsScreenPIP = (DevFlags.screenPIP || (agentOnScreen && !screenPIPDismissed && !showWorkspace)) &&
+        me.yetone.alma.artifacts.ScreenOut.of(ws.screen) == null
     // The agent is in the Mac's sidebar browser right now (the Browser
     // tools, or `alma iab` from the CLI). Chrome Relay (`alma browser`) is
     // the user's own Chrome and never shows here.
@@ -675,7 +718,7 @@ fun ChatView(
     // Non-destructive safety nudge if a flat list ever settles off the bottom
     // with no visible message rows (never tears down and recreates the list).
     fun rescueBlankRows() {
-        if (!follow || memo.dragging || memo.scrolling || model.messages.isEmpty() || !rowsOffScreen()) return
+        if (!follow || memo.dragging || memo.scrolling || model.shown.isEmpty() || !rowsOffScreen()) return
         Log.view.error("rows not on screen ${short(model.threadId)} messages=${model.messages.size} content=${memo.minY.toInt()}…${memo.maxY.toInt()} viewport=${viewport.toInt()}; nudging")
         scope.launch {
             listState.scrollToItem(memo.bottomIndex)
@@ -689,8 +732,8 @@ fun ChatView(
     // rows above it. A reply still being written keeps the end.
     fun landOnAnswer() {
         if (model.isGenerating) return
-        val lastMsg = model.messages.lastIndex
-        val last = model.messages.getOrNull(lastMsg) ?: return
+        val lastMsg = model.shown.lastIndex
+        val last = model.shown.getOrNull(lastMsg) ?: return
         val lastIdx = memo.itemOf.getOrElse(lastMsg) { lastMsg }
         if (last.role != MessageRole.Assistant || memo.dragging) return
         val startInteraction = memo.interactionGen
@@ -916,14 +959,21 @@ fun ChatView(
     }
 
     // The browser guide comes in under a finished reply, and grows by a step
-    // as it is used: a reader at the end keeps all of it in sight.
-    val guideHeight = remember(browserGuide?.messageId) { IntArray(1) }
-    fun followGuide(height: Int) {
-        val old = guideHeight[0]
-        guideHeight[0] = height
-        if (height <= old || !follow || memo.dragging) return
-        if (old == 0 || memo.pinJob?.isActive == true) pin(animated = true)
-        else listState.requestScrollToItem(pinIndex())
+    // as it is used: a reader at the end keeps all of it in sight. Asked for
+    // after the layout: from inside it the list wrote the place it had just
+    // measured over the one asked for, and the card's foot stayed under the
+    // composer.
+    val guideHeight = remember(browserGuide?.messageId) { mutableIntStateOf(0) }
+    LaunchedEffect(guideHeight) {
+        var old = 0
+        snapshotFlow { guideHeight.intValue }.collect { height ->
+            val grew = height > old
+            val first = old == 0
+            old = height
+            if (!grew || !follow || memo.dragging) return@collect
+            if (first || memo.pinJob?.isActive == true) pin(animated = true)
+            else listState.requestScrollToItem(pinIndex())
+        }
     }
 
     // A reader who scrolled away during the reply and comes back to the end
@@ -994,13 +1044,20 @@ fun ChatView(
             // Let the last streamed words land first.
             delay(400)
             if (model.isGenerating) return@LaunchedEffect
-            VoiceOut.turnEnded(model.threadId, model.messages, app.api?.let { MacVoice(it.backend) })
+            VoiceOut.turnEnded(model.threadId, model.shown, app.api?.let { MacVoice(it.backend) })
         }
         DisposableEffect(model) {
             onDispose { VoiceOut.leave(model.threadId) }
         }
         // A reading that made no sound says why, rather than a speaker that
         // just goes back to idle (Discord: tangcuyu).
+        topicError?.let { why ->
+            me.yetone.alma.design.IosAlert(
+                "Couldn't start a new chat", why,
+                listOf(me.yetone.alma.design.AlertButton("OK", me.yetone.alma.design.AlertButton.Role.Cancel)),
+                onDismiss = { topicError = null },
+            )
+        }
         VoiceOut.failure?.let { why ->
             me.yetone.alma.design.IosAlert(
                 "Couldn't Read Aloud", why,
@@ -1027,9 +1084,9 @@ fun ChatView(
     }
     LaunchedEffect(model) {
         lightbox.gallery = {
-            model.messages.flatMap { it.parts }
-                .filter { it.kind == PartKind.File && (it.mediaType ?: "").startsWith("image/") }
-                .mapNotNull { it.url }
+            model.shown.flatMap { m -> messagePictures(m.parts.filter { it.kind == PartKind.File }) }
+                .flatMap { if (ImageCache.isMissing(it.url, app.api)) it.parts else listOf(it.url) }
+                .filter { it.isNotEmpty() }
         }
         delay(400)
         logLayout("settled")
@@ -1051,6 +1108,14 @@ fun ChatView(
         onDispose { lifecycle.removeObserver(observer) }
     }
 
+    // A picture takes its real size when it arrives, and the end is held in
+    // that very frame (postmortem/742).
+    val holdEnd = rememberUpdatedState {
+        val gliding = memo.pinJob?.isActive == true
+        if (gliding) memo.pinAgain = true
+        if (follow && !memo.dragging && !gliding && !listState.isScrollInProgress) listState.requestScrollToItem(pinIndex())
+    }
+
     // MARK: layout
 
     val systemUris = LocalUriHandler.current
@@ -1060,12 +1125,14 @@ fun ChatView(
         LocalThread provides model,
         me.yetone.alma.design.LocalSendFlight provides model.flight,
         LocalLightbox provides lightbox,
+        me.yetone.alma.support.LocalKeepsEnd provides remember { { holdEnd.value() } },
         me.yetone.alma.design.LocalChatCanvas provides true,
         LocalAnswerAnchors provides answerAnchors,
         LocalUriHandler provides remember(ws, systemUris) { WorkspaceUriHandler(ws, systemUris) },
         LocalListScrolling provides remember(listState) { { listState.isScrollInProgress } },
         LocalHasTurnRail provides remember(hasTurnRailRef) { { hasTurnRailRef[0] } },
         LocalOpenSubagentPart provides remember { { id: String -> openSubagentPartId = id } },
+        LocalSideChatDoor provides sideDoor.takeIf { offersSide },
     ) {
         Box(
             Modifier.fillMaxSize().background(Theme.Personal.page)
@@ -1220,7 +1287,7 @@ fun ChatView(
                             browserGuide?.let {
                                 BrowserGuideCard(
                                     it, model, { showScreenFull = true },
-                                    Modifier.onSizeChanged { size -> followGuide(size.height) }.padding(horizontal = Theme.Spacing.gutter),
+                                    Modifier.onSizeChanged { size -> guideHeight.intValue = size.height }.padding(horizontal = Theme.Spacing.gutter),
                                 )
                             }
                         }
@@ -1468,7 +1535,9 @@ fun ChatView(
                     }
                     // What this chat waits on, to Allow or Deny (Discord: fan).
                     ComposerApprovals(model.threadId, personalChat, Modifier.padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, bottom = 8.dp))
-                    ComposerView(model, composerMore)
+                    // And what it asks.
+                    ComposerQuestions(model.threadId, personalChat, topPad, Modifier.weight(1f, fill = false))
+                    ComposerView(model, more = composerMore)
                 }
             }
 
@@ -1509,7 +1578,7 @@ fun ChatView(
                         // lives, what answers, and whether it is pinned.
                         val maxW = if (paneWidth > 0) max(140f, paneWidth - 176f).dp else 240.dp
                         TitleCapsule(
-                            titleBot?.name ?: ChatThread.displayTitle(model.title), maxW,
+                            titleBot?.takeIf { it.dmThreadId == model.threadId }?.name ?: ChatThread.displayTitle(model.title), maxW,
                             Modifier.pointerInput(Unit) {
                                 detectTapGestures(onLongPress = {
                                     Haptics.impact(Haptics.Impact.Medium)
@@ -1609,6 +1678,8 @@ fun ChatView(
                 cancel = { scope.launch { app.setScheduledSend(model.threadId, null) } },
             )
         }
+        ThreadExportFailed(export)
+        sideDoor.ask?.let { SideChatSheet(it) { sideDoor.ask = null } }
         if (showSubagents) {
             SubagentListSheet(
                 model.threadId,
@@ -1659,7 +1730,7 @@ fun ChatView(
  * that waits on a tunnel still being dialled must not look hung.
  */
 @Composable
-private fun LoadingHint(status: ConnectionStatus) {
+internal fun LoadingHint(status: ConnectionStatus) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Spinner()
         when (status) {
@@ -1909,7 +1980,7 @@ object ReadMarks {
 
 /** The row a reply quote jumped to: an accent wash that holds a moment, then fades. */
 @Composable
-private fun Modifier.replyFlash(token: Int?): Modifier {
+internal fun Modifier.replyFlash(token: Int?): Modifier {
     val a = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(token) {
         if (token == null) { a.snapTo(0f); return@LaunchedEffect }
@@ -1932,7 +2003,7 @@ private fun Modifier.replyFlash(token: Int?): Modifier {
  * just generated) opens it in the panel, rendered; anything else goes to
  * the system as before. A relative link handed to the system went nowhere.
  */
-private class WorkspaceUriHandler(
+internal class WorkspaceUriHandler(
     private val ws: me.yetone.alma.artifacts.WorkspaceModel,
     private val system: androidx.compose.ui.platform.UriHandler,
 ) : androidx.compose.ui.platform.UriHandler {

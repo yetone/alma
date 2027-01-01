@@ -20,12 +20,29 @@ enum DuoLayout: Equatable {
     }
 
     var sideBySide: Bool { self == .wide || self == .book }
+
+    /// Whether the tab bar has a place of its own beside this layout. It is
+    /// a rail down the right edge held shut and opened out on its side, but
+    /// where it goes is the system's to say, not the window's shape: a low
+    /// window, Alma under another app, is wide too and has the bar across
+    /// the bottom, floating over the search field and the composer (Discord:
+    /// ylorn). So the bar's own shape is asked. It can be read while the bar
+    /// is hidden, and hiding it doesn't change it.
+    func hasTabs(bar: CGSize) -> Bool {
+        switch self {
+        case .compact: true
+        case .tall: false
+        case .wide, .book: bar.width <= 0 || bar.height <= 0 || bar.height > bar.width
+        }
+    }
 }
 
 /// What the page's bar needs to know: a way back when the page is pushed
 /// over the list, a sidebar button when the list sits beside it.
 struct DuoState: Equatable {
     var layout: DuoLayout = .compact
+    /// The tab bar is shown (`DuoLayout.hasTabs`).
+    var tabs = true
     var collapsed = true
     var sidebarShown = true
 }
@@ -54,7 +71,7 @@ struct DuoHome<Sidebar: View, Detail: View>: UIViewControllerRepresentable {
 
     func updateUIViewController(_ c: DuoHomeController, context: Context) {
         c.listHost.rootView = hosted(list)
-        c.detailHost.rootView = hosted(detail)
+        c.draw(hosted(detail), open: open)
         c.onPop = onPop
         c.onState = onState
         c.deep = deep
@@ -74,12 +91,17 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
     private let primary = UINavigationController()
     private let secondary = UINavigationController()
     private var open = false
+    /// The page slides away after `onPop`: it keeps what it showed until it
+    /// is gone, and what it shows next waits here.
+    private var leaving = false
+    private var nextDetail: AnyView?
     private var layoutKey = ""
     private lazy var foldHost = DuoFoldHost.make { [weak self] in self?.view.setNeedsLayout() }
     private var folded = false
     private var bookPosture = false
     private var foldPlaced = false
     private var updatingLayout = false
+    private var askingBar = false
     private var reported: DuoState?
     private var layout: DuoLayout {
         var size = view.bounds.size
@@ -163,6 +185,26 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
         }
         (folded ? foldHost?.controller : split)?.view.frame = view.bounds
         layoutColumns()
+        askBarAgain()
+    }
+
+    /// The bar moved from one edge to another: so did the space it takes.
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        askBarAgain()
+    }
+
+    /// The bar is laid out by the tab controller, not by this page, and may
+    /// get its place after it: asked once more when this pass is over, or a
+    /// rail read too early would stay hidden.
+    private func askBarAgain() {
+        guard !askingBar else { return }
+        askingBar = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            askingBar = false
+            report()
+        }
     }
 
     /// The page opened or closed: pushed over the list when they share
@@ -170,9 +212,30 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
     func update(open next: Bool) {
         guard next != open else { return }
         open = next
+        if next { leaving = false }
         guard isViewLoaded, !folded else { return }
         if split.isCollapsed { split.show(next ? .secondary : .primary) }
         else if next, !wide { split.show(.secondary) }
+    }
+
+    /// The open page as it is now. Let go of while it still slides away, it
+    /// would empty into "No chat open" in plain view.
+    func draw(_ detail: AnyView, open: Bool) {
+        if leaving, !open {
+            nextDetail = detail
+        } else {
+            nextDetail = nil
+            detailHost.rootView = detail
+        }
+    }
+
+    /// A row was picked: its page comes up even if it is the one already
+    /// open. Should the list ever lie over an open page again, that row (and
+    /// every other: `open` stays true) would do nothing otherwise.
+    func bringPage() {
+        guard open, isViewLoaded, !folded, split.isCollapsed, primary.topViewController === listHost,
+              primary.transitionCoordinator == nil else { return }
+        split.show(.secondary)
     }
 
     /// The page's back button, folded: slide back to the list first and
@@ -204,18 +267,37 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
     func splitViewControllerDidCollapse(_ svc: UISplitViewController) { report() }
     func splitViewControllerDidExpand(_ svc: UISplitViewController) { report() }
 
-    /// Back on the list by the edge swipe, and only by it: the page is
-    /// closed. The split view pops and pushes the same stack itself when
-    /// it collapses and expands (the Duo folding and unfolding), and
-    /// that must never read as the reader closing the page.
+    /// Back on the list without the page's back button: by the edge swipe,
+    /// or by a tap on the tab already on show, for which the system pops the
+    /// stack itself. Unheard, that tap left the chat open under the list,
+    /// and no row could be opened any more (postmortem/789).
+    ///
+    /// The split view pops and pushes the same stack when it collapses and
+    /// expands (the Duo folding and unfolding), and that must never read as
+    /// the reader closing the page. Those pops are never animated, and come
+    /// once the window has its new shape; `isCollapsed` may still say true.
     func navigationController(_ navigationController: UINavigationController, willShow viewController: UIViewController, animated: Bool) {
-        guard viewController === listHost, let transition = navigationController.transitionCoordinator,
-              transition.isInteractive else { return }
-        transition.notifyWhenInteractionChanges { [weak self] context in
-            guard let self, !context.isCancelled else { return }
-            self.open = false
-            self.onPop()
+        guard viewController === listHost, let transition = navigationController.transitionCoordinator else { return }
+        if transition.isInteractive {
+            transition.notifyWhenInteractionChanges { [weak self] context in
+                if !context.isCancelled { self?.popped() }
+            }
+        } else if open, animated, layout == .compact {
+            popped()
+        } else {
+            return
         }
+        transition.animate(alongsideTransition: nil) { [weak self] _ in
+            guard let self else { return }
+            leaving = false
+            if let nextDetail { draw(nextDetail, open: open) }
+        }
+    }
+
+    private func popped() {
+        open = false
+        leaving = true
+        onPop()
     }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -226,10 +308,20 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
     /// right edge held shut and opened out on its side, and stays. Opened
     /// out upright the system lays it across the bottom, floating over the
     /// page's composer (photo, 2026-12-23 03:33): hidden there, the list's
-    /// own buttons are the way between the sides (ThreadsView.duoTabs).
+    /// own buttons are the way between the sides (ThreadsView.duoTabs). The
+    /// same in the lower half of a split screen (`DuoLayout.hasTabs`).
+    private var hasTabs: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        // The iPad standing in for a Duo on its side has its bar across the
+        // top, where the Duo has the rail.
+        if ProcessInfo.processInfo.environment["ALMA_DEV_DUO_WIDE"] != nil { return layout.hasTabs(bar: .zero) }
+        #endif
+        return layout.hasTabs(bar: tabBarController?.tabBar.frame.size ?? .zero)
+    }
+
     private func syncTabBar() {
         guard view.window != nil, let tabs = tabBarController else { return }
-        let hide = layout == .tall
+        let hide = !hasTabs
         if #available(iOS 18, *) {
             if tabs.isTabBarHidden != hide { tabs.setTabBarHidden(hide, animated: false) }
         } else if tabs.tabBar.isHidden != hide {
@@ -240,7 +332,7 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
     private func report(sidebarShown: Bool? = nil) {
         guard isViewLoaded else { return }
         syncTabBar()
-        let state = DuoState(layout: layout, collapsed: !folded && split.isCollapsed,
+        let state = DuoState(layout: layout, tabs: hasTabs, collapsed: !folded && split.isCollapsed,
                              sidebarShown: sidebarShown ?? (split.displayMode != .secondaryOnly))
         guard state != reported else { return }
         reported = state

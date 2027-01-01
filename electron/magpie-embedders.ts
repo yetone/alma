@@ -30,6 +30,15 @@ export function embeddingItems(items: unknown): EmbeddingItem[] {
     );
 }
 
+/** A model to chat with is among the items. Magpie gives every other sort a `kind`. */
+function listsChat(items: unknown[]): boolean {
+    return items.some(m => {
+        if (!m || typeof m !== 'object') return false;
+        const { kind } = m as { kind?: unknown };
+        return typeof kind !== 'string' || kind === '' || kind === 'chat';
+    });
+}
+
 /** A stored model known to embed, by the gateway's word or the user's. */
 export function storedEmbeds(model: StoredProviderModel): boolean {
     return (model.capabilityOverrides?.embedding ?? model.capabilities?.embedding) === true;
@@ -44,7 +53,9 @@ export function listedByMagpie(provider: GatewayProvider, items: unknown[]): boo
  * The models to add to the chat ones just read from `listUrl`. They stay out
  * of the chat menu until someone switches them on, like every model fetched.
  * When Magpie does not say (an older one, or it stopped answering), the ones
- * known from before stay.
+ * known from before stay. An older one shows by answering with its chat
+ * models; an answer without them that names none means there are none, and the
+ * stored ones go (GitHub: alma#1735).
  */
 export async function fetchMagpieEmbedders(
     provider: GatewayProvider,
@@ -57,7 +68,11 @@ export async function fetchMagpieEmbedders(
     let items: EmbeddingItem[] = [];
     try {
         const response = await networkFetch(embeddingListUrl(listUrl), { headers });
-        if (response.ok) items = embeddingItems(((await response.json()) as { data?: unknown } | null)?.data);
+        if (response.ok) {
+            const data = ((await response.json()) as { data?: unknown } | null)?.data;
+            items = embeddingItems(data);
+            if (items.length === 0 && Array.isArray(data) && listsChat(chatItems) && !listsChat(data)) return [];
+        }
     } catch {
         // the chat models are here all the same
     }

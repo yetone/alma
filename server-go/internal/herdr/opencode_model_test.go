@@ -335,11 +335,20 @@ func TestOpencodeStartsOnAModel(t *testing.T) {
 	}
 	// What OpenCode doesn't have starts nothing.
 	for args, want := range map[string]string{
-		"--model fake/gone":                 "OpenCode has no model fake/gone",
+		"--model fake/gone":                 opencodeNoModel("OpenCode", "fake/gone"),
 		"--model fake/fake-a --variant max": "fake/fake-a has no variant max",
 	} {
 		if got, err := g.start(strings.Fields(args)...); err == nil || err.Error() != want || got != "" {
 			t.Errorf("%s: %v %s", args, err, got)
+		}
+	}
+	// No list at all: with what OpenCode said of it.
+	why := ""
+	none := &OpencodeModels{Models: func(string, bool) []AgentModel { return nil }, Problem: func(string) string { return why }}
+	for said, want := range map[string]string{"": "OpenCode didn't list its models", "port 49374 is in use": "OpenCode didn't list its models: port 49374 is in use"} {
+		why = said
+		if _, _, err := none.find("/w", "fake/fake-a"); err == nil || err.Error() != want {
+			t.Errorf("no list: %v, want %s", err, want)
 		}
 	}
 	// One it has only just been given is found by asking again.
@@ -387,7 +396,7 @@ func TestOpencodeStartsOnAnotherMachine(t *testing.T) {
 	}
 	for remote, want := range map[string]string{
 		"alma:none":  "OpenCode isn't installed on mini",
-		"alma:model": "OpenCode on mini has no model it's/x",
+		"alma:model": opencodeNoModel("OpenCode on mini", "it's/x"),
 		"":           "OpenCode on mini made no session",
 	} {
 		g.remote = remote
@@ -423,7 +432,7 @@ func TestOpencodeSwitchesARunningChat(t *testing.T) {
 		}
 	}
 	for text, want := range map[string]string{
-		"/model fake/gone": "OpenCode has no model fake/gone",
+		"/model fake/gone": opencodeNoModel("OpenCode", "fake/gone"),
 		"/effort max":      "fake/fake-a has no variant max",
 	} {
 		if _, err := g.prompt("p1", text); err == nil || err.Error() != want || strings.Contains(strings.Join(g.ran, "\n"), "POST") || len(g.sent) != 0 {

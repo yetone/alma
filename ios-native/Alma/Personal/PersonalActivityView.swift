@@ -67,7 +67,7 @@ struct PersonalActivitySection: View {
                 summary(o)
                 if !model.runs.isEmpty { runsCard }
             }
-            .sheet(isPresented: $showRules) {
+            .apartSheet(isPresented: $showRules, background: Theme.Personal.page) {
                 PersonalRulesView(model: model)
                     .presentationDetents([.large])
                     .presentationBackground(Theme.Personal.page)
@@ -325,6 +325,10 @@ struct PersonalRulesView: View {
                     divider
                     toggle("Report results to the chat", "What came of work Alma did on the side, as a message from her.", isOn: rules.reportResults) {
                         ["reportResults": .bool($0)]
+                    }
+                    divider
+                    toggle("Start a new chat when the topic changes", "The earlier chat goes to Past Chats.", isOn: rules.newTopics) {
+                        ["newTopics": .bool($0)]
                     }
                     divider
                     toggle("Route new email through the chat", "Alma decides whether to tell you, and hands real work to a thread.", isOn: rules.routeEmail) {

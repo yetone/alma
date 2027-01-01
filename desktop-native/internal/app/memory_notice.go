@@ -4,8 +4,10 @@ package app
 // (a custom gateway, X: Xezn_w) left semantic memory off without a word:
 // the server's memory_retrieval_progress only reached the typing row, and
 // that row never shows a "ready" stage. The server now tells why it had to
-// look by words alone (noEmbeddingModel, error); the app raises it once and
-// Settings → Memory keeps showing it under the model picker until it clears.
+// look by words alone (noEmbeddingModel, error), and Settings → Memory shows
+// it under the model picker until it clears. A model that fails is raised in
+// a toast too. Having none is not: memory still works, by words, and a new
+// user met it as an error card over their first chat (postmortem 865).
 
 import (
 	"encoding/json"
@@ -17,10 +19,6 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
-
-// memNoEmbeddingPref remembers that the no-model notice was shown: it is
-// a setup hint, not news, so it toasts once ever. Settings keeps it.
-const memNoEmbeddingPref = "alma-memory-no-embedding-notice"
 
 type memNotice struct {
 	missing bool   // no provider serves an embedding model
@@ -44,11 +42,6 @@ func (a *App) memRetrievalNotice(data json.RawMessage) {
 	switch {
 	case d.NoEmbeddingModel:
 		n.missing, n.err = true, ""
-		if !artPrefBool(memNoEmbeddingPref, false) {
-			artPrefSet(memNoEmbeddingPref, true)
-			a.memNoticeToast(i18n.T("settings.memory.embeddingMissing", "Memory has no embedding model"),
-				i18n.T("settings.memory.embeddingMissingDesc", ""))
-		}
 	case d.Error != "":
 		n.missing, n.err = false, d.Error
 		if !n.errToasted {
@@ -67,7 +60,7 @@ func (a *App) memNoticeToast(title, desc string) {
 	if it == nil {
 		return
 	}
-	it.action = i18n.T("settings.memory.setUp", "Set Up")
+	it.action = i18n.T("settings.memory.setUp", "Set up")
 	it.onAction = func() { a.openSettingsTab("memory", "") }
 }
 

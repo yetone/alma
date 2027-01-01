@@ -146,6 +146,7 @@ func TestLegionOpensAtTheProjectInView(t *testing.T) {
 // legion_changed event then shows the operation.
 func TestLegionAssembleAndDeploy(t *testing.T) {
 	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	chIsolateLocal(t)
 	fs := &lgFakeServer{bodies: map[string]map[string]any{}}
 	srv := httptest.NewServer(fs)
 	defer srv.Close()
@@ -218,10 +219,46 @@ func TestLegionAssembleAndDeploy(t *testing.T) {
 		t.Fatal(err)
 	}
 	run("the deploy dialog", func() bool { return a.lg().deploy.open && tt.HasText("Deploy alma") && tt.HasText("/x/alma") })
-	a.lg().deploy.task = "Ship offline mode"
+	// What is written stays through a closed dialog (X: @KoKoQwQ46), for
+	// this squad only, and typing goes on at its end.
+	st := a.lg()
+	draft := func() string { v, _ := cvLocalGet(lgDraftKey(st.host, "sq1")); return v }
+	tt.Type("Ship offline")
 	tt.Frame()
+	if got := draft(); got != "Ship offline" {
+		t.Fatalf("kept draft = %q", got)
+	}
+	tt.Key(0, ui.KeyEscape)
+	fade := func() { tt.Frame(); tt.Advance(400 * time.Millisecond); tt.Frame() }
+	fade()
+	run("the dialog gone", func() bool { return !st.deploy.open && !tt.HasText("Deploy alma") })
+	st.lgOpenDeploy("another squad")
+	if st.deploy.task != "" {
+		t.Fatalf("another squad's dialog opened with %q", st.deploy.task)
+	}
+	st.deploy.open = false
+	fade()
+	run("the dialog gone again", func() bool { return !tt.HasText("Deploy alma") })
+	if err := tt.Click("Deploy"); err != nil {
+		t.Fatal(err)
+	}
+	run("the draft back", func() bool { return st.deploy.open && st.deploy.task == "Ship offline" })
+	tt.Type(" mode")
+	tt.Frame()
+	if st.deploy.task != "Ship offline mode" || draft() != "Ship offline mode" {
+		t.Fatalf("typed on: task %q, kept %q", st.deploy.task, draft())
+	}
 	shot("legion-deploy.png")
-	a.lg().deploy.task = "Ship offline mode"
+	st.deploy.task = strings.TrimSpace(strings.Repeat("Ship offline mode for the iOS app, with every screen that can be read without a network.\n", 30))
+	tt.Frame()
+	tt.Frame()
+	shot("legion-deploy-long.png")
+	if r, ok := tt.Find("Cancel"); !ok || r.Y+r.H > 1100 {
+		t.Fatalf("a long task pushed the buttons out: %v %v", r, ok)
+	}
+	st.deploy.task = "Ship offline mode"
+	tt.Frame()
+	tt.Frame()
 	btns := tt.FindAll("Deploy")
 	if len(btns) < 2 {
 		t.Fatalf("Deploy buttons: %v", btns)
@@ -234,6 +271,9 @@ func TestLegionAssembleAndDeploy(t *testing.T) {
 	fs.mu.Unlock()
 	if db["squad"] != "sq1" || db["task"] != "Ship offline mode" {
 		t.Fatalf("deploy body = %v", db)
+	}
+	if got := draft(); got != "" || st.deploy.task != "" {
+		t.Fatalf("a sent task is still kept: %q, %q", got, st.deploy.task)
 	}
 
 	// Back on the page, an event shows the operation.
@@ -305,7 +345,7 @@ func TestLegionNoProjectOffersAddProject(t *testing.T) {
 		}
 		tt.Frame()
 	}
-	if !tt.HasText("Add Project") {
+	if !tt.HasText("Add project") {
 		t.Fatalf("no Add Project button:\n%s", strings.Join(tt.Texts(), "\n"))
 	}
 }

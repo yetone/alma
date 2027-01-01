@@ -6,6 +6,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // submit.test.ts in Go. X: @Lemo369: a message sometimes failed with no
@@ -315,5 +316,41 @@ func TestSubmitComposerDraftAndClear(t *testing.T) {
 	}
 	if got := ClearDraftBytes("line1\nline2", false); got != "\x15\x0b\x7f\x0b\x15\x0b" {
 		t.Fatalf("multi-line clear = %q", got)
+	}
+}
+
+// Dim makes a file of a paste of 201 characters or of four lines, and its
+// model reads the file's name: a brief goes in as several short pastes.
+func TestDimPaste(t *testing.T) {
+	for in, want := range map[string]string{
+		"hi":            "\x1b[200~hi\x1b[201~",
+		"a\r\nb\nc":     "\x1b[200~a\nb\nc\x1b[201~",
+		"a\nb\nc\nd":    "\x1b[200~a\nb\nc\x1b[201~\x1b[200~\nd\x1b[201~",
+		"\n\n\n\n":      "\x1b[200~\n\n\x1b[201~\x1b[200~\n\n\x1b[201~",
+		"a\x1b[201~\nb": "\x1b[200~a[201~\nb\x1b[201~",
+	} {
+		if got := DimPaste(in); got != want {
+			t.Errorf("DimPaste(%q) = %q, want %q", in, got, want)
+		}
+	}
+	long := strings.Repeat("字", 450) + "\n- one\n- two\n\n" + strings.Repeat("x y ", 120) + "\nend"
+	parts := bracketedPaste.FindAllStringSubmatch(DimPaste(long), -1)
+	joined := ""
+	for _, p := range parts {
+		joined += p[1]
+		if n := utf8.RuneCountInString(p[1]); n == 0 || n > 200 || strings.Count(p[1], "\n") > 2 {
+			t.Errorf("a part of %d characters, %d breaks", n, strings.Count(p[1], "\n"))
+		}
+	}
+	if joined != long || len(parts) < 5 {
+		t.Errorf("%d parts, joined %q", len(parts), joined)
+	}
+	if got := DimPastes("\x1b[200~a\nb\nc\nd\x1b[201~\r"); got != "\x1b[200~a\nb\nc\x1b[201~\x1b[200~\nd\x1b[201~\r" {
+		t.Errorf("DimPastes %q", got)
+	}
+	for _, same := range []string{"\x1b[200~one line\x1b[201~x", "a\nb\nc\nd", "\x1b[200~" + strings.Repeat("x\n", 15000) + "\x1b[201~"} {
+		if got := DimPastes(same); got != same {
+			t.Errorf("changed %.40q to %.40q", same, got)
+		}
 	}
 }

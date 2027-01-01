@@ -1,9 +1,11 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -48,6 +50,7 @@ func (s *Server) startScreenLive(r *router.Registry) {
 	s.ScreenLive = &screenlive.Sockets{Hub: screenlive.NewHub(s.screenLiveDeps(s.Iab))}
 	// A paired phone removed: its Screen tab closes too.
 	s.Iab.OnClosePhones(s.ScreenLive.ClosePhones)
+	r.Handle(http.MethodGet, "/api/herdr/screen-file", screenLiveGroup, false, s.screenClipFile)
 }
 
 // screenLiveOnGo: a Mac's screen (G201f), a Windows computer's (G201g3)
@@ -95,6 +98,7 @@ func (s *Server) screenLiveDeps(iab *iabhost.Hub) screenlive.Deps {
 			}
 			return windowSourceIn(s.captureSources(ctx, "window"), id)
 		},
+		ScreenDenied: func() bool { return runtime.GOOS == "darwin" && !s.screenGranted() },
 		PhoneDisplays: screenlive.NewPhoneDisplays(screenlive.PhoneDisplayBridge{
 			Available: iab.VirtualDisplays,
 			Make: func(ctx context.Context, key string, w, h float64) (*screenlive.VirtualDisplayInfo, error) {
@@ -249,6 +253,9 @@ func (s *Server) screenLiveSocket(w http.ResponseWriter, r *http.Request) bool {
 	opts.RelockWhenPhoneLeaves = s.relockWhenPhoneLeaves
 	iab := s.Iab
 	opts.IceServers = func(context.Context) ([]any, error) { return iab.IceServers(), nil }
+	if iab != nil {
+		go iab.IceServers() // there by the time the video is asked for
+	}
 	s.ScreenLive.ServeHTTP(w, r, opts, s.revoked(r.Context(), r.Header), phone)
 	return true
 }
@@ -277,6 +284,41 @@ func relockIn(st *jsonx.Object) bool {
 		return true
 	}
 	return screen.Val("relockWhenPhoneLeaves") != false
+}
+
+// screenClipFile is GET /api/herdr/screen-file?id=…&offset=N: a part of a
+// file copied on this computer and offered to a viewer of its screen
+// (screenlive/clipfiles.go). Under /api/herdr/ so that every route to
+// another computer carries it.
+func (s *Server) screenClipFile(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	q := r.URL.Query()
+	path, ok := s.ScreenLive.Hub.ClipFile(q.Get("id"))
+	if !ok {
+		httpx.Error(w, r, http.StatusNotFound, "that file is no longer on the clipboard")
+		return nil
+	}
+	offset, err := strconv.ParseInt(cmp.Or(q.Get("offset"), "0"), 10, 64)
+	if err != nil || offset < 0 {
+		httpx.Error(w, r, http.StatusBadRequest, "bad offset")
+		return nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		httpx.Error(w, r, http.StatusNotFound, "that file can't be read")
+		return nil
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.NewSectionReader(f, offset, screenlive.ClipFileChunk))
+	if err != nil {
+		httpx.Error(w, r, http.StatusInternalServerError, "that file can't be read")
+		return nil
+	}
+	h := w.Header()
+	h.Set("Content-Type", "application/octet-stream")
+	h.Set("Cache-Control", "no-store")
+	h.Set("Content-Length", strconv.Itoa(len(b)))
+	_, _ = w.Write(b)
+	return nil
 }
 
 // screenLiveDiag is GET /api/screen-live/diag (screenLiveDiagnostics).

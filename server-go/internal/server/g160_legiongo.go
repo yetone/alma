@@ -23,7 +23,9 @@ import (
 	"github.com/yetone/alma/server-go/internal/lead"
 	"github.com/yetone/alma/server-go/internal/legion"
 	"github.com/yetone/alma/server-go/internal/mobilepush"
+	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/toolgen"
 )
 
 const (
@@ -39,9 +41,17 @@ func (s *Server) legionGoRegister(r *router.Registry) {
 	}
 	h := &legionHost{s: s, lh: &leadHost{s: s}, sys: s.herdrSysInfo()}
 	adoptConfigStore(s.legionFile(), "legion", mergeLegion)
+	st := &providers.Streamer{DB: s.DB}
+	if s.Bridge != nil {
+		st.ResolveSystemProxy = s.systemProxy
+	}
+	gen := &toolgen.Service{DB: s.DB, Net: st}
 	s.legion = legion.New(legion.Options{
 		File: s.legionFile(),
 		Host: h.host(),
+		AskLLM: func(ctx context.Context, systemPrompt, userPrompt string) (string, error) {
+			return s.herdrAskCtx(ctx, gen, systemPrompt, 90*time.Second, userPrompt)
+		},
 	})
 	s.legion.Register(r, herdr.Group)
 }
@@ -176,6 +186,7 @@ func (h *legionHost) startLead(ctx context.Context, ref, goal, title string, sel
 }
 
 func (h *legionHost) changed() {
+	h.s.inboxPoke()
 	if h.s.Threads == nil {
 		return
 	}
@@ -324,8 +335,18 @@ func (h *legionHost) costOf(ctx context.Context, ref string, since int64) (*floa
 	if err != nil || file == "" {
 		return nil, nil
 	}
-	f, ok := legion.SessionCost(file, since, func(model string) *legion.Pricing {
-		if model == "" || h.s.Caps == nil {
+	f, ok := legion.SessionCost(file, since, h.s.agentPricing(ctx))
+	if !ok {
+		return nil, nil
+	}
+	return &f, nil
+}
+
+// agentPricing is the API price of the models a coding agent names in its
+// session file.
+func (s *Server) agentPricing(ctx context.Context) func(model string) *legion.Pricing {
+	return func(model string) *legion.Pricing {
+		if model == "" || s.Caps == nil {
 			return nil
 		}
 		typ := ""
@@ -335,16 +356,12 @@ func (h *legionHost) costOf(ctx context.Context, ref string, since int64) (*floa
 		case strings.HasPrefix(model, "gpt"), strings.HasPrefix(model, "o"):
 			typ = "openai"
 		}
-		v, err := h.s.Caps.PricingSync(ctx, model, typ)
+		v, err := s.Caps.PricingSync(ctx, model, typ)
 		if err != nil {
 			return nil
 		}
 		return legion.PricingOf(v)
-	})
-	if !ok {
-		return nil, nil
 	}
-	return &f, nil
 }
 
 // almaCost is getThreadUsageSince's rows, each priced as the usage page

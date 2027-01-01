@@ -104,7 +104,9 @@ final class FirewoodKeeper: NSObject, WKNavigationDelegate, WKUIDelegate {
         config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.addUserScript(
             WKUserScript(source: Self.soundHold, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        config.allowsPictureInPictureMediaPlayback = false
         let web = WKWebView(frame: .zero, configuration: config)
+        OffScreenSound.hold(web)
         web.navigationDelegate = self
         web.uiDelegate = self
         web.isOpaque = false
@@ -151,14 +153,24 @@ final class FirewoodKeeper: NSObject, WKNavigationDelegate, WKUIDelegate {
         if action.targetFrame?.isMainFrame == false || (own && action.navigationType != .linkActivated) {
             return decisionHandler(.allow)
         }
-        if ["http", "https", "itms-apps"].contains(url.scheme ?? "") { UIApplication.shared.open(url) }
+        openOutside(url)
         decisionHandler(.cancel)
+    }
+
+    /// Web and App Store addresses only: the page is another site's, and
+    /// must not open other apps by their own schemes.
+    private func openOutside(_ url: URL) {
+        if Self.opensOutside(url) { UIApplication.shared.open(url) }
+    }
+
+    nonisolated static func opensOutside(_ url: URL) -> Bool {
+        ["http", "https", "itms-apps"].contains(url.scheme?.lowercased() ?? "")
     }
 
     /// target=_blank: out to Safari or the App Store.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if let url = action.request.url { UIApplication.shared.open(url) }
+        if let url = action.request.url { openOutside(url) }
         return nil
     }
 

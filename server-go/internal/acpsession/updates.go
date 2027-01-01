@@ -30,6 +30,9 @@ type ToolExecutionResult struct {
 	ApprovalDecision     *ApprovalDecision
 	ParentToolCallID     string
 	AsyncAgentLaunched   bool
+	// InStream: the running prompt's stream holds this call, so the result
+	// also reaches the turn as a stream part.
+	InStream bool
 }
 
 // ApprovalRequest is requestToolApproval's request.
@@ -68,9 +71,14 @@ type QuestionResult struct {
 
 // UpdateHooks are what the session's notifications and requests reach.
 type UpdateHooks struct {
-	OnCompaction         func(threadID string, s CompactionStatus)
-	OnContextUsage       func(threadID string, totalTokens, contextWindow int)
-	OnToolResult         func(ToolExecutionResult)
+	OnCompaction   func(threadID string, s CompactionStatus)
+	OnContextUsage func(threadID string, totalTokens, contextWindow int)
+	OnToolResult   func(ToolExecutionResult)
+	// OnAside takes what the agent said by itself, between prompts, into the
+	// chat; false when the chat can't take it now (aside.go). nil drops it.
+	OnAside              func(threadID, text string) bool
+	streamsTool          func(toolCallID string) bool // acp.Model.StreamsTool, set by Observe
+	streams              func() bool                  // acp.Model.Streams, set by Observe
 	RequestApproval      func(ctx context.Context, r ApprovalRequest) (Approval, error)
 	RequestUserQuestion  func(ctx context.Context, r QuestionRequest) (QuestionResult, error)
 	RecordReportedWindow func(key string, window int)
@@ -170,6 +178,7 @@ func (m *Manager) Observe(s *Session, model *acp.Model, h UpdateHooks) {
 	if IsAgyCommand(s.Config.Command) {
 		s.agy = newAgySubagents(model.Inject, m.nest)
 	}
+	h.streamsTool, h.streams = model.StreamsTool, model.Streams
 	model.SetSessionUpdateObserver(func(n *jsjson.Object) *jsjson.Object { return m.observeUpdate(s, h, n) })
 	model.SetElicitationHandler(func(ctx context.Context, _ string, params any) (any, error) {
 		return m.elicitation(ctx, s, h, params)
@@ -193,6 +202,16 @@ func (m *Manager) isCurrentSession(s *Session) bool {
 	return m.sessions[s.Key] == s
 }
 
+// speaks reports an update in which the agent itself says or does something,
+// not one about its settings, commands or usage.
+func speaks(update map[string]any) bool {
+	switch str(update["sessionUpdate"]) {
+	case "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update":
+		return true
+	}
+	return false
+}
+
 func (m *Manager) observeUpdate(s *Session, h UpdateHooks, n *jsjson.Object) *jsjson.Object {
 	plain := toPlain(n)
 	update, _ := plain["update"].(map[string]any)
@@ -200,6 +219,9 @@ func (m *Manager) observeUpdate(s *Session, h UpdateHooks, n *jsjson.Object) *js
 		return nil
 	}
 	changed := false
+	if speaks(update) {
+		s.worked(m.d.Now())
+	}
 	s.noteContextUsed(update) // for compacting at the set window (g_compactguard.go)
 	// The patched client.sessionUpdate: compaction status, then parentage.
 	if c := CompactionStatusOf(update); c != nil {
@@ -210,22 +232,15 @@ func (m *Manager) observeUpdate(s *Session, h UpdateHooks, n *jsjson.Object) *js
 			return nil
 		}
 		if c.Kind == CompactionFailed {
-			nu := make(map[string]any, len(update))
-			for k, v := range update {
-				nu[k] = v
-			}
-			content := map[string]any{}
-			if cm, ok := update["content"].(map[string]any); ok {
-				for k, v := range cm {
-					content[k] = v
-				}
-			}
-			content["text"] = "\n\n" + c.Text
-			nu["content"] = content
-			update = nu
-			plain["update"] = nu
+			update = withText(update, "\n\n"+c.Text)
+			plain["update"] = update
 			changed = true
 		}
+	}
+	if before := m.aside(s, h, plain, update); before != "" {
+		update = withText(update, before+str(dig(update, "content", "text")))
+		plain["update"] = update
+		changed = true
 	}
 	toolCallID := str(dig(update, "toolCallId"))
 	parent := str(dig(update, "_meta", "claudeCode", "parentToolUseId"))
@@ -307,8 +322,8 @@ func (m *Manager) observeUpdate(s *Session, h UpdateHooks, n *jsjson.Object) *js
 		if status == "" {
 			status = "in_progress"
 		}
-		if str(update["sessionUpdate"]) == "tool_call" && status != "completed" && status != "failed" {
-			break
+		if status != "completed" && status != "failed" || h.OnToolResult == nil {
+			break // nothing to record yet: the stream shows a running call
 		}
 		name := str(update["title"])
 		if name == "" {
@@ -319,15 +334,31 @@ func (m *Manager) observeUpdate(s *Session, h UpdateHooks, n *jsjson.Object) *js
 			output = update["content"]
 		}
 		output = m.redactOutput(output) // G340
-		if h.OnToolResult != nil {
-			h.OnToolResult(ToolExecutionResult{ToolCallID: toolCallID, ToolName: name, Output: output, IsError: status == "failed",
-				Status: status, ThreadID: s.requestThread(), ProviderID: s.ProviderID, ParentToolCallID: parentOf, AsyncAgentLaunched: asyncOf})
-		}
+		h.OnToolResult(ToolExecutionResult{ToolCallID: toolCallID, ToolName: name, Output: output, IsError: status == "failed",
+			Status: status, ThreadID: s.requestThread(), ProviderID: s.ProviderID, ParentToolCallID: parentOf, AsyncAgentLaunched: asyncOf,
+			InStream: h.streamsTool != nil && h.streamsTool(toolCallID)})
 	}
 	if out := WithReadableToolError(plain); changed || !sameMap(out, plain) {
 		return fromPlain(out)
 	}
 	return n
+}
+
+// withText is update with its content's text replaced.
+func withText(update map[string]any, text string) map[string]any {
+	nu := make(map[string]any, len(update))
+	for k, v := range update {
+		nu[k] = v
+	}
+	content := map[string]any{}
+	if cm, ok := update["content"].(map[string]any); ok {
+		for k, v := range cm {
+			content[k] = v
+		}
+	}
+	content["text"] = text
+	nu["content"] = content
+	return nu
 }
 
 func sameMap(a, b map[string]any) bool {
@@ -412,16 +443,22 @@ func metadata(kv ...any) *jsjson.Object {
 	return o
 }
 
+// PermissionToolName is acpPermissionToolName: what the card calls the tool.
+// CodeBuddy sends neither a title nor a kind, only its own name for the tool;
+// its cards said "Unknown Tool".
+func PermissionToolName(toolCall map[string]any) string {
+	for _, v := range []any{toolCall["title"], dig(toolCall, "_meta", "codebuddy.ai/toolName"), toolCall["kind"]} {
+		if n := str(v); n != "" {
+			return n
+		}
+	}
+	return "Unknown Tool"
+}
+
 func (m *Manager) permission(ctx context.Context, s *Session, h UpdateHooks, params map[string]any) (any, error) {
 	tc, _ := params["toolCall"].(map[string]any)
 	toolCallID := str(tc["toolCallId"])
-	toolName := str(tc["title"])
-	if toolName == "" {
-		toolName = str(tc["kind"])
-	}
-	if toolName == "" {
-		toolName = "Unknown Tool"
-	}
+	toolName := PermissionToolName(tc)
 	source, subagent := h.HookContext()
 	thread := s.requestThread()
 	options, _ := params["options"].([]any)

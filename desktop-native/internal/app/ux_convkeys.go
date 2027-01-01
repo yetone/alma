@@ -39,7 +39,7 @@ func (a *App) convArchiveKey() {
 	}
 	pane := ""
 	if sel.State.CanArchive {
-		pane = hdsArchivablePane(sel.State.Snapshot, sel.Pane.TabID)
+		pane = a.hdsArchivable(sel, sel.Pane.TabID)
 	}
 	if pane == "" {
 		a.showToast(i18n.T("herdr.archive.cant", "This chat can't be archived"))

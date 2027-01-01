@@ -41,21 +41,31 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Alma uses the camera to scan the pairing QR code shown on your Mac.</string>
+	<string>Alma uses the camera to scan the pairing code on your computer and to take photos you add to a message.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Alma connects to your Mac on the local network to sync chats and stream responses.</string>
+	<string>Alma connects straight to your computer on the local network to show your chats and agents and stream replies.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Alma listens so you can dictate text onto your Mac.</string>
+	<string>Alma uses the microphone while you dictate text or record a voice message.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Alma saves images from chats to your photo library when you ask it to.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Alma attaches images from your photo library to chat messages.</string>
+	<string>Alma adds the photos and videos you choose to your messages.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Alma turns your voice into text to type on your Mac.</string>
+	<string>Alma turns what you dictate into text for your messages and your computer.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<true/>
+	</dict>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+		<string>audio</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

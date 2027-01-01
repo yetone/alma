@@ -52,6 +52,35 @@ enum ComposerTrigger: Equatable {
         if wordStart < chars.count, chars[wordStart] == "/" {
             return .slash(query: String(chars[(wordStart + 1)...]), start: wordStart)
         }
+        if let at = detectAt(chars) { return at }
+        // A `/` right after a CJK character or full-width punctuation: those
+        // languages put no space between words, so one typed in the middle of
+        // a sentence has none before it (X: @zyh6036). What follows is a
+        // name's start, so "和/或" and a path are not one.
+        if let s = chars.lastIndex(of: "/"), s > wordStart, isCJK(chars[s - 1]), !chars[(s + 1)...].contains(where: isCJK) {
+            return .slash(query: String(chars[(s + 1)...]), start: s)
+        }
+        return nil
+    }
+
+    /// The `/` at `start` has no space before it. It can be an "or" between
+    /// two words, so its list matches names only (SlashMenu.namesOnly).
+    static func glued(_ text: String, start: Int) -> Bool {
+        guard start > 0 else { return false }
+        return text.dropFirst(start - 1).first.map { !$0.isWhitespace } ?? false
+    }
+
+    private static func isCJK(_ c: Character) -> Bool {
+        guard let u = c.unicodeScalars.first?.value else { return false }
+        switch u {
+        case 0x3001...0x30FF, 0x3400...0x4DBF, 0x4E00...0x9FFF, 0xAC00...0xD7A3, 0xF900...0xFAFF,
+             0xFF01...0xFF0F, 0xFF1A...0xFF20, 0xFF3B...0xFF40, 0xFF5B...0xFF65, 0x20000...0x3FFFF,
+             0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2026: return true
+        default: return false
+        }
+    }
+
+    private static func detectAt(_ chars: [Character]) -> ComposerTrigger? {
         // At: the last `@` that begins a word; the run must hold no newline,
         // no double space, and be short enough to still be a search.
         guard let atIndex = chars.lastIndex(of: "@") else { return nil }
@@ -203,8 +232,26 @@ enum ComposerSkills {
     /// `<name>` as the desktop shows a selected skill in the draft.
     static func token(for skill: SkillInfo) -> String { "<\(skill.name)>" }
 
-    static func contains(_ text: String, skill: SkillInfo) -> Bool {
-        let tok = token(for: skill)
+    /// The skills the composers have listed, id by name.
+    @MainActor private(set) static var known: [String: String] = [:]
+
+    @MainActor static func learn(_ skills: [SkillInfo]) {
+        for s in skills where s.enabled { known[s.name] = s.id }
+    }
+
+    /// The skills a message names: they are that message's
+    /// (`metadata.slashSelectedSkills`), not the chat's.
+    @MainActor static func named(in text: String) -> [NamedSkill] {
+        guard text.contains("<") else { return [] }
+        return known.filter { contains(text, name: $0.key) }
+            .map { NamedSkill(id: $0.value, name: $0.key) }
+            .sorted { $0.name < $1.name }
+    }
+
+    static func contains(_ text: String, skill: SkillInfo) -> Bool { contains(text, name: skill.name) }
+
+    static func contains(_ text: String, name: String) -> Bool {
+        let tok = "<\(name)>"
         var search = text.startIndex
         while let r = text.range(of: tok, range: search..<text.endIndex) {
             let leftOk = r.lowerBound == text.startIndex || text[text.index(before: r.lowerBound)].isWhitespace
@@ -313,9 +360,8 @@ struct PickerSectionHeader: View {
     var detail: String? = nil
     var body: some View {
         HStack(spacing: 6) {
-            Text(title.uppercased())
-                .font(.caption2.weight(.semibold))
-                .tracking(0.6)
+            Text(title)
+                .font(.caption.weight(.medium))
                 .foregroundStyle(Theme.Text.secondary)
             if let detail {
                 Text(detail)
@@ -383,15 +429,24 @@ struct SlashMenu: View {
     let skills: [SkillInfo]?
     let prompts: [PromptInfo]?
     let plugins: [PluginCommandInfo]?
+    /// The skills the draft names already.
     let selectedSkillIds: Set<String>
+    /// The skills the chat is limited to, when it is.
+    var onlySkills: [String] = []
+    /// The `/` follows a word with no space between (ComposerTrigger.glued).
+    var namesOnly = false
     let canCompact: Bool
     /// In a bot's 1:1 chat: /new starts it over (BotNewChat).
     let canNew: Bool
+    /// /side: a question beside this chat (SideChatPage).
+    var canSide = false
     let onSkill: (SkillInfo) -> Void
     let onPrompt: (PromptInfo) -> Void
     let onPlugin: (PluginCommandInfo) -> Void
     let onCompact: () -> Void
     let onNew: () -> Void
+    var onSide: () -> Void = {}
+    var onAllSkills: () -> Void = {}
 
     private var q: String { query.lowercased() }
     /// 0 = name prefix, 1 = name substring, 2 = body only, 3 = no match — the
@@ -405,7 +460,14 @@ struct SlashMenu: View {
         if body.lowercased().contains(q) { return 2 }
         return 3
     }
-    private func score(name: String, body: String) -> Int { Self.score(q, name: name, body: body) }
+    private func score(name: String, body: String) -> Int {
+        namesOnly && !q.isEmpty ? (Self.names(q, name) ? 0 : 3) : Self.score(q, name: name, body: body)
+    }
+    /// A word of `name` starts with `q`.
+    nonisolated static func names(_ q: String, _ name: String) -> Bool {
+        let n = name.lowercased()
+        return n.hasPrefix(q) || n.contains("-" + q) || n.contains("_" + q) || n.contains(" " + q)
+    }
     private var matchedSkills: [SkillInfo] {
         (skills ?? []).map { ($0, score(name: $0.name, body: $0.description)) }
             .filter { $0.1 < 3 }
@@ -413,7 +475,8 @@ struct SlashMenu: View {
             .map(\.0)
     }
     private var matchedPrompts: [PromptInfo] {
-        PromptInfo.matching(query, in: prompts ?? [])
+        let found = PromptInfo.matching(query, in: prompts ?? [])
+        return namesOnly && !q.isEmpty ? found.filter { Self.names(q, $0.name) } : found
     }
     private var matchedPlugins: [PluginCommandInfo] {
         (plugins ?? []).map { ($0, score(name: $0.id, body: $0.title + "\n" + $0.description)) }
@@ -423,13 +486,21 @@ struct SlashMenu: View {
     }
     private var showCompact: Bool { canCompact && "compact".hasPrefix(q) }
     private var showNew: Bool { canNew && "new".hasPrefix(q) }
+    private var showSide: Bool { canSide && ("side".hasPrefix(q) || "btw".hasPrefix(q)) }
     private var loading: Bool { skills == nil || prompts == nil || plugins == nil }
 
     var body: some View {
         let prompts = matchedPrompts, plugins = matchedPlugins, skills = matchedSkills
+        // "和/or": a word that names nothing is not a command.
+        if !namesOnly || q.isEmpty || showCompact || showNew || showSide || !(prompts.isEmpty && plugins.isEmpty && skills.isEmpty) {
+            panel(prompts, plugins, skills)
+        }
+    }
+
+    private func panel(_ prompts: [PromptInfo], _ plugins: [PluginCommandInfo], _ skills: [SkillInfo]) -> some View {
         PickerPanel(maxHeight: 300) {
             PickerScroll(rows: prompts.count + plugins.count + skills.count, most: 300) {
-                if showNew || showCompact {
+                if showNew || showCompact || showSide {
                     PickerSectionHeader(title: String(localized: "Commands"))
                 }
                 if showNew {
@@ -437,6 +508,9 @@ struct SlashMenu: View {
                 }
                 if showCompact {
                     PickerRow(symbol: "rectangle.compress.vertical", title: "/compact", subtitle: String(localized: "Fold older turns into a summary"), action: onCompact)
+                }
+                if showSide {
+                    PickerRow(symbol: "plus.bubble", title: "/side", subtitle: String(localized: "Ask a side question with this chat's context, apart from it"), action: onSide)
                 }
                 if !prompts.isEmpty {
                     PickerSectionHeader(title: String(localized: "Prompts"))
@@ -452,11 +526,15 @@ struct SlashMenu: View {
                 }
                 if !skills.isEmpty {
                     PickerSectionHeader(title: String(localized: "Skills"))
+                    if q.isEmpty, !onlySkills.isEmpty {
+                        PickerRow(symbol: "arrow.uturn.backward", title: String(localized: "Use all skills again"),
+                                  subtitle: String(localized: "This chat uses only \(onlySkills.joined(separator: ", "))"), action: onAllSkills)
+                    }
                     ForEach(skills) { s in
                         PickerRow(symbol: "wand.and.rays", title: s.name, subtitle: s.description.isEmpty ? nil : s.description, selected: selectedSkillIds.contains(s.id)) { onSkill(s) }
                     }
                 }
-                if !showCompact && !showNew && prompts.isEmpty && plugins.isEmpty && skills.isEmpty {
+                if !showCompact && !showNew && !showSide && prompts.isEmpty && plugins.isEmpty && skills.isEmpty {
                     if loading {
                         HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Loading…") }
                             .font(.caption).foregroundStyle(Theme.Text.secondary)

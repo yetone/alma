@@ -885,6 +885,34 @@ func TestRunAutoContinueOnLength(t *testing.T) {
 	}
 }
 
+// After its tools a reply that breaks off in the middle of the thinking (the
+// stream closes, no finish reason) is asked for again; the turn used to end
+// there without a word.
+func TestRunAsksABrokenOffReplyAgain(t *testing.T) {
+	call := sse(chunk(`{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"Read","arguments":"{}"}}]}`, ""),
+		chunk(`{}`, "tool_calls"))
+	broken := func(w http.ResponseWriter, f http.Flusher) {
+		_, _ = w.Write([]byte(chunk(`{"role":"assistant","reasoning_content":"let me look at"}`, "")))
+		f.Flush()
+	}
+	l := &llm{script: []func(http.ResponseWriter, http.Flusher){
+		call, broken, sse(chunk(`{"role":"assistant","content":"done"}`, ""), chunk(`{}`, "stop")),
+	}}
+	b, th := newFakeBridge(), &fakeThreads{}
+	b.toolOut = `"file contents"`
+	_, fin := startTurn(t, l, b, th, func(p map[string]any) {
+		p["tools"] = []any{map[string]any{"name": "Read", "type": "function", "inputSchema": map[string]any{"type": "object"}}}
+	})
+	if fin.Outcome == nil {
+		t.Fatalf("finish = %+v", fin.Error)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.bodies) != 3 || !strings.Contains(l.bodies[2], "file contents") || !strings.Contains(l.bodies[2], "ended before the task was finished") {
+		t.Fatalf("%d requests, last = %s", len(l.bodies), l.bodies[len(l.bodies)-1])
+	}
+}
+
 // A ToolSearch result activates the tools it found (plus their companions)
 // for the next step; the rest of the catalog stays off the wire.
 func TestRunToolSearchActivation(t *testing.T) {

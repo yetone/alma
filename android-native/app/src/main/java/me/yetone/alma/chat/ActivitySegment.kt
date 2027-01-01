@@ -62,8 +62,6 @@ import me.yetone.alma.design.rememberAmbient
 import me.yetone.alma.design.semibold
 import me.yetone.alma.support.Haptics
 
-private val activityToolSepRe = Regex("[_-]+")
-
 data class ActivityPhase(val kind: Kind, val parts: List<Part>) {
     enum class Kind(val icon: String) {
         Thinking("brain"), Exploring("magnifyingglass"), Making("pencil"), Running("terminal"), Generic("wrench"),
@@ -106,9 +104,9 @@ data class ActivityPhase(val kind: Kind, val parts: List<Part>) {
             }
             Kind.Running -> (if (live) "Running" else "Ran") to plural(n, "command", "commands")
             Kind.Generic -> {
-                val names = parts.mapNotNull { it.toolName }.toSet()
-                if (names.size == 1) {
-                    val nm = names.first().replace(activityToolSepRe, " ")
+                val name = parts.firstOrNull()?.toolName
+                if (name != null && parts.all { it.toolName == name }) {
+                    val nm = ToolRowLabel.spoken(name)
                     (if (live) "Using" else "Used") to (if (n == 1) nm else "$nm ×$n")
                 } else {
                     (if (live) "Working" else "Worked") to plural(n, "step", "steps")
@@ -310,7 +308,9 @@ fun ActivitySegment(
                                     ActivityLabel(verb, rest, emphasis = 0.85f)
                                 }
                                 val text = if (open) ReasoningText.joined(phase.parts.map { it.text }) else ""
-                                if (text.isNotEmpty()) ReasoningBody(text, Theme.Text.secondary)
+                                if (text.isNotEmpty()) {
+                                    LiveThinking(text, liveEdge && phase.parts.any { it.state == "streaming" }, IosFont.subheadline, Theme.Text.secondary)
+                                }
                             }
                         } else {
                             Column {

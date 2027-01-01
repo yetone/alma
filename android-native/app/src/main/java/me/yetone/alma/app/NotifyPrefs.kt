@@ -30,13 +30,17 @@ enum class NotifyLevel(val raw: String) {
 /** The settings as one value. [batch]: minutes non-urgent news is held and
  *  sent as one summary; 0 sends each at once. */
 data class NotifyPrefs(val level: NotifyLevel = NotifyLevel.All, val sound: Boolean = true, val batch: Int = 0) {
-    /** The `notify` object of a push-device registration. */
-    fun body(mirrors: List<String>, lang: String): JsonValue = JsonValue.of(
-        "level" to level.raw,
-        "sound" to sound,
-        "batch" to batch,
-        "mirrors" to mirrors,
-        "lang" to lang,
+    /** The `notify` object of a push-device registration. [inbox]: the
+     *  computer says which chats left its inbox (inbox/InboxPush.kt). */
+    fun body(mirrors: List<String>, lang: String, inbox: Boolean = false): JsonValue = JsonValue.of(
+        *listOfNotNull(
+            "level" to level.raw,
+            "sound" to sound,
+            "batch" to batch,
+            "mirrors" to mirrors,
+            "lang" to lang,
+            if (inbox) "inbox" to "wake" else null,
+        ).toTypedArray(),
     )
 
     companion object {
@@ -89,7 +93,7 @@ object NotifySettings {
         onChange?.invoke()
     }
 
-    /** "Frequency" as the row says it. */
+    /** "Notification frequency" as the row says it. */
     fun batchLabel(m: Int): String = when (m) {
         0 -> "Immediately"
         60 -> "Every hour"

@@ -117,6 +117,8 @@ type spanBuilder struct {
 	object func(dest, text string, size float32) (InlineObject, bool)
 	// codeLink is Options.CodeLink.
 	codeLink func(code string) (dest, title string)
+	// codeTap has plain code be a piece of its own (Options.CodeClick).
+	codeTap bool
 	// image is Options.InlineImage.
 	image func(dest, alt string, size float32) (InlineObject, bool)
 	// emoji is Options.InlineEmoji (alma patch).
@@ -301,7 +303,7 @@ func (sb *spanBuilder) addSpan(text string, src, end int, exact bool, s spanStyl
 		}
 		sp.Background = th.CodeBackground
 		sp.Radius = max(3, sp.Size/4)
-		if th.CodePadding != ([2]float32{}) && !s.inLink {
+		if th.CodePadding != ([2]float32{}) && (!s.inLink || s.codeLink) {
 			sp.Radius, sp.BackgroundPadding = th.CodeRadius, max(sp.Size*th.CodePadding[1], 0.01)
 		}
 		if !s.inLink {
@@ -403,13 +405,19 @@ func (sb *spanBuilder) inlines(from, to int, s spanStyle) {
 					cs.inLink, cs.codeLink, cl = true, true, k
 				}
 			}
-			pad := cl == -1 && sb.th.CodePadding[0] > 0
+			plain := cl == -1
+			if plain && sb.codeTap {
+				cl = k // alma patch: it takes clicks
+			}
+			// A link made of code alone keeps the code's room; code within
+			// a link has none (alma patch).
+			pad := (plain || cs.codeLink) && sb.th.CodePadding[0] > 0
 			if pad {
-				sb.codePad(n.Start, cs)
+				sb.codePad(n.Start, cs, cl, true)
 			}
 			sb.add(n.Text, a, min(a+len(n.Text), z), z-a == len(n.Text), cs, cl)
 			if pad {
-				sb.codePad(n.End, cs)
+				sb.codePad(n.End, cs, cl, false)
 			}
 		case parser.Emphasis:
 			cs := s
@@ -495,9 +503,10 @@ func (sb *spanBuilder) inlines(from, to int, s spanStyle) {
 }
 
 // codePad adds the room Theme.CodePadding makes at an end, at src, of
-// a code span of style s: an object of its background that copies as
-// nothing.
-func (sb *spanBuilder) codePad(src int, s spanStyle) {
+// a code span of style s, in the piece of link: an object of its
+// background that copies as nothing. The one that opens the span stays
+// on the line of its first word.
+func (sb *spanBuilder) codePad(src int, s spanStyle, link int, opens bool) {
 	th := sb.th
 	size := th.em(th.CodeSize)
 	if s.size != 0 {
@@ -511,8 +520,8 @@ func (sb *spanBuilder) codePad(src int, s spanStyle) {
 	}
 	p := sb.p
 	p.objects = append(p.objects, mathObject{rune: p.runes, src: src, end: src})
-	pc := sb.piece(-1)
-	pc.spans = append(pc.spans, ui.Span{Text: "\uFFFC", Size: size, ObjectWidth: size * th.CodePadding[0], ObjectHeight: 1,
+	pc := sb.piece(link)
+	pc.spans = append(pc.spans, ui.Span{Text: "\uFFFC", Size: size, ObjectWidth: size * th.CodePadding[0], ObjectHeight: 1, ObjectKeep: opens,
 		Background: bg, Radius: th.CodeRadius, BackgroundPadding: max(size*th.CodePadding[1], 0.01)})
 	p.marks = append(p.marks, runMark{rune: p.runes, src: src, end: src})
 	p.runes++
@@ -550,7 +559,7 @@ func (sb *spanBuilder) mathObject(n *parser.Inline, s spanStyle, link int) bool 
 
 // linkIcon adds the object Options.LinkIcon makes for link n, the
 // inline k, within text of style s: one of no source, which copies as
-// nothing.
+// nothing, and which stays on the line of the link's first word.
 func (sb *spanBuilder) linkIcon(n *parser.Inline, s spanStyle, k int) {
 	size := sb.th.FontSize
 	if s.size != 0 {
@@ -563,7 +572,7 @@ func (sb *spanBuilder) linkIcon(n *parser.Inline, s spanStyle, k int) {
 	p := sb.p
 	p.objects = append(p.objects, mathObject{rune: p.runes, src: n.Start, end: n.Start, draw: o.Draw})
 	pc := sb.piece(k)
-	pc.spans = append(pc.spans, ui.Span{Text: "\uFFFC", Size: size, ObjectWidth: o.Width, ObjectHeight: max(o.Height, 0), ObjectDescent: max(o.Depth, 0)})
+	pc.spans = append(pc.spans, ui.Span{Text: "\uFFFC", Size: size, ObjectWidth: o.Width, ObjectHeight: max(o.Height, 0), ObjectDescent: max(o.Depth, 0), ObjectKeep: true})
 	p.marks = append(p.marks, runMark{rune: p.runes, src: n.Start, end: n.Start})
 	p.runes++
 }

@@ -766,4 +766,20 @@
         <changefreq>weekly</changefreq>
         <priority>0.5</priority>
     </url>
+    <url>
+        <loc>https://alma.now/docs/app-privacy</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/app-privacy" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/app-privacy" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/app-privacy" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/app-privacy</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/app-privacy" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/app-privacy" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/app-privacy" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
 </urlset>

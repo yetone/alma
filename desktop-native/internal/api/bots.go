@@ -16,6 +16,12 @@ type BotAuthorMeta struct {
 	Name   string  `json:"name"`
 	Avatar *string `json:"avatar,omitempty"`
 	Color  *string `json:"color,omitempty"`
+
+	// What the reply was written with, on a message whose turn is known:
+	// "provider:model", that model's name, and the harness it ran in.
+	Model     string `json:"model,omitempty"`
+	ModelName string `json:"modelName,omitempty"`
+	Harness   string `json:"harness,omitempty"`
 }
 
 // BotGroupMembership binds a persistent bot to a Team channel or external group.
@@ -81,6 +87,14 @@ type BotTemplate struct {
 	Color       string `json:"color"`
 	Description string `json:"description"`
 	Model       string `json:"model,omitempty"`
+}
+
+// BotRole is a role file on the computer (a markdown agent) that a new bot
+// can start from: CreateBot's "role" names it.
+type BotRole struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Source      string `json:"source"` // "user" | "plugin"
 }
 
 // BotProposal is a bot-initiated suggestion to create a new persistent bot.
@@ -204,14 +218,46 @@ func (c *Client) ListBots(ctx context.Context, includeDisabled bool) (*BotsListR
 	return &out, nil
 }
 
-func (c *Client) ListBotTemplates(ctx context.Context) ([]BotTemplate, error) {
+// BotRoleFiles is the role files a new bot can start from (none from an
+// older server).
+type BotRoleFiles struct {
+	Roles []BotRole `json:"roles"`
+	// Collections is the GitHub repositories some came from; nil from a
+	// server that can't bring role files in.
+	Collections []BotRoleCollection `json:"collections"`
+}
+
+// BotRoleCollection is a GitHub repository ("owner/repo") whose role files
+// the computer keeps.
+type BotRoleCollection struct {
+	From  string `json:"from"`
+	Count int    `json:"count"`
+}
+
+// ListBotTemplates is what a new bot can start from: the templates and the
+// role files.
+func (c *Client) ListBotTemplates(ctx context.Context) ([]BotTemplate, BotRoleFiles, error) {
 	var out struct {
 		Templates []BotTemplate `json:"templates"`
+		BotRoleFiles
 	}
-	if err := c.do(ctx, "GET", "/api/bots/templates", nil, &out); err != nil {
-		return nil, err
-	}
-	return out.Templates, nil
+	err := c.do(ctx, "GET", "/api/bots/templates", nil, &out)
+	return out.Templates, out.BotRoleFiles, err
+}
+
+// ImportBotRoles brings in the role files behind a GitHub link (or what
+// changed there since), and says what the lists are then.
+func (c *Client) ImportBotRoles(ctx context.Context, link string) (BotRoleFiles, error) {
+	var out BotRoleFiles
+	err := c.do(ctx, "POST", "/api/bots/roles/import", map[string]any{"url": link}, &out)
+	return out, err
+}
+
+// RemoveBotRoles takes a repository's role files off the computer again.
+func (c *Client) RemoveBotRoles(ctx context.Context, from string) (BotRoleFiles, error) {
+	var out BotRoleFiles
+	err := c.do(ctx, "POST", "/api/bots/roles/remove", map[string]any{"from": from}, &out)
+	return out, err
 }
 
 func (c *Client) CreateBot(ctx context.Context, body map[string]any) (*BotProfile, error) {
@@ -314,6 +360,23 @@ func (c *Client) NewBotDM(ctx context.Context, id string) (string, error) {
 		ThreadID string `json:"threadId"`
 	}
 	if err := c.do(ctx, "POST", "/api/bots/"+url.PathEscape(id)+"/dm/new", map[string]any{}, &out); err != nil {
+		return "", err
+	}
+	return out.ThreadID, nil
+}
+
+// OpenBotChat opens another chat with the bot beside its main one, or, with
+// replace, in the place of that other chat, which goes to Archived (POST
+// /api/bots/:id/chats). One that is still empty comes back instead.
+func (c *Client) OpenBotChat(ctx context.Context, id, replace string) (string, error) {
+	var out struct {
+		ThreadID string `json:"threadId"`
+	}
+	body := map[string]any{}
+	if replace != "" {
+		body["replace"] = replace
+	}
+	if err := c.do(ctx, "POST", "/api/bots/"+url.PathEscape(id)+"/chats", body, &out); err != nil {
 		return "", err
 	}
 	return out.ThreadID, nil

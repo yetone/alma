@@ -384,6 +384,7 @@ extension Cite {
         var u = 0, space = false
         for c in paragraph {
             let n = c.utf16.count
+            if c == WebLinks.joiner { u += n; continue }
             if c.isWhitespace {
                 if space { ends[ends.count - 1] = u + n } else { flat.append(" "); starts.append(u); ends.append(u + n) }
                 space = true

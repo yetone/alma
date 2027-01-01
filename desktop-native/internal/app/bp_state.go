@@ -163,6 +163,7 @@ var (
 
 // bpS returns the browser panel's state, creating it on first use.
 func (a *App) bpS() *bpState {
+	a = a.artHost()
 	bpStatesMu.Lock()
 	defer bpStatesMu.Unlock()
 	s := bpStates[a]
@@ -536,6 +537,9 @@ func (a *App) bpHostName(w *bpWs) string {
 	if sel := a.hdcSelection(); sel != nil && sel.HostID == w.host && sel.HostName != "" {
 		return sel.HostName
 	}
+	if _, machine, ok := strings.Cut(w.host, "/"); ok {
+		return machine
+	}
 	return w.host
 }
 
@@ -577,7 +581,7 @@ func (a *App) bpSession(envID string) *mygo.Session {
 		name = "alma-browser-env-" + envID
 	}
 	if a.rcRemote() {
-		name = rcNetSessionName(a.rc.host, envID) // rc_net.go: through that computer
+		name = rcNetSessionName(a.rcComputer(), envID) // rc_net.go: through that computer
 	}
 	sess := mygo.NewSession(name)
 	s.sessions[envID] = sess
@@ -607,7 +611,7 @@ func (a *App) bpEnsureView(w *bpWs, t *bpTab) {
 	sess := a.bpSessionOn(w.host, env)
 	remote := ""
 	if a.rcRemote() {
-		remote = a.rc.host
+		remote = a.rcComputer()
 	} else if w.host != "" {
 		remote = w.host // a remote herdr pane's workspace (bpSetHost)
 	}
@@ -837,6 +841,16 @@ func (a *App) bpNavigate(w *bpWs, t *bpTab, u string) {
 
 // bpEval runs js in the tab's page off the frame.
 func (a *App) bpEval(t *bpTab, js string, done func(any, error)) {
+	a.bpEvalOn(t, js, a.update, done)
+}
+
+// bpEvalQuiet is bpEval for a poll: done redraws (redrawAll) only when the
+// answer changed something shown.
+func (a *App) bpEvalQuiet(t *bpTab, js string, done func(any, error)) {
+	a.bpEvalOn(t, js, a.onUI, done)
+}
+
+func (a *App) bpEvalOn(t *bpTab, js string, on func(func()), done func(any, error)) {
 	if t == nil || t.view == nil {
 		done(nil, fmt.Errorf("no page"))
 		return
@@ -844,7 +858,7 @@ func (a *App) bpEval(t *bpTab, js string, done func(any, error)) {
 	v := t.view
 	go func() {
 		r, err := v.Page().Eval(js)
-		a.update(func() { done(r, err) })
+		on(func() { done(r, err) })
 	}()
 }
 

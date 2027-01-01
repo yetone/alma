@@ -5,7 +5,7 @@ vi.mock('./tool-model', () => ({ getEffectiveToolModel: vi.fn() }));
 vi.mock('./ai-model', () => ({ getAIModelByProviderId: vi.fn() }));
 vi.mock('./tools/chromeRelayManager', () => ({ chromeRelayManager: { isConnected: () => false } }));
 
-import { turnToolKeys, type TurnToolKeysRequest } from './turn-tool-keys';
+import { laterToolsBlock, turnToolKeys, type TurnToolKeysRequest } from './turn-tool-keys';
 
 // A catalog with a plugin tool and an MCP tool none of the analysis picks name.
 const CATALOG = ['Bash', 'BashOutput', 'KillShell', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Skill', 'ToolSearch', 'WebFetch', 'AskUserQuestion', 'plugin_deploy', 'srv__echo', 'run_script'];
@@ -96,5 +96,102 @@ describe('turnToolKeys: a large MCP server sends only its picked tools (Discord:
         expect(res.effectiveToolKeys.some(t => t.startsWith('big__'))).toBe(false);
         expect(res.initialActiveTools!.some(t => t.startsWith('big__'))).toBe(false);
         expect(res.initialActiveTools).toContain('Bash');
+    });
+});
+
+// The same cases as TestKeysLongThreadHoldsNewPicks (server-go/internal/turnkeys).
+describe('turnToolKeys: a long thread names new picks instead of loading them (GitHub #670)', () => {
+    const big = Array.from({ length: 20 }, (_, i) => ({ id: `big__t${i}`, serverName: 'big' }));
+    const small = ['a', 'b'].map(n => ({ id: `small__${n}`, serverName: 'small' }));
+    const catalog = [...CATALOG, 'BrowserOpen', ...big.map(t => t.id), ...small.map(t => t.id)];
+    const base = {
+        catalog,
+        enabledMCPServerIds: ['big', 'small'],
+        mcpToolsForAnalysis: [...big, ...small],
+        analysisTools: ['Glob', 'BrowserOpen', 'Grep', 'Bash'],
+        analysisMcpTools: ['big__t3', 'big__t5', 'small__a', 'big__t4'],
+    };
+    const long = { usage: { inputTokens: 40_000 }, loadedTools: ['Bash', 'ToolSearch', 'Glob', 'big__t3'], autoSelectedTools: ['Grep', 'big__t4'] };
+
+    it('keeps the tool list as it was and hands the new picks over', () => {
+        const res = turnToolKeys(req({ ...base, metadata: [long, {}] }));
+        expect(res.laterTools).toEqual(['BrowserOpen', 'big__t5', 'small__a']);
+        const quiet = turnToolKeys(req({ ...base, analysisTools: [], analysisMcpTools: [], metadata: [long, {}] }));
+        expect([...res.initialActiveTools!].sort()).toEqual([...quiet.initialActiveTools!].sort());
+        expect(quiet.laterTools).toBeUndefined();
+    });
+
+    it.each([
+        ['a short thread', [{ ...long, usage: { inputTokens: 31_999 } }], catalog],
+        ['a new thread', [], catalog],
+        ['compacted since', [{ ...long, isCompacted: true }], catalog],
+        ['last ran on an agent', [long, { usage: { inputTokens: 90_000 } }], catalog],
+        ['no ToolSearch to use', [long], catalog.filter(n => n !== 'ToolSearch')],
+    ])('loads them at once: %s', (_name, metadata, names) => {
+        const res = turnToolKeys(req({ ...base, catalog: names, metadata }));
+        expect(res.laterTools).toBeUndefined();
+        expect(res.initialActiveTools).toContain('BrowserOpen');
+    });
+
+    it('names them in one block', () => {
+        expect(laterToolsBlock(undefined)).toBe('');
+        expect(laterToolsBlock(['BrowserOpen', 'big__t5'])).toBe(
+            '<tools_to_load>\nThese tools may fit this message and are not loaded yet: BrowserOpen, big__t5.\nIf you need one, load it with ToolSearch.\n</tools_to_load>'
+        );
+        expect(laterToolsBlock(big.map(t => t.id))).toContain('big__t11.');
+    });
+
+    it('holds back auto-selected skill allowed-tools on a long thread while keeping eager and already-loaded tools', () => {
+        const extCatalog = [...CATALOG, 'PresentationCreate'];
+        const longRow = {
+            usage: { inputTokens: 40_000 },
+            loadedTools: ['Bash', 'BashOutput', 'KillShell', 'Skill', 'ToolSearch', 'AskUserQuestion'],
+            autoSelectedTools: ['Bash', 'Skill'],
+        };
+        const res = turnToolKeys(
+            req({
+                catalog: extCatalog,
+                analysisTools: ['Read'],
+                skillRequiredTools: ['Bash', 'Skill', 'Write', 'Read', 'WebFetch', 'PresentationCreate'],
+                skillAutoTools: ['Write', 'Read', 'WebFetch'],
+                skillPickedTools: ['Read', 'WebFetch'],
+                metadata: [longRow],
+            })
+        );
+        for (const held of ['Read', 'Write', 'WebFetch']) {
+            expect(res.initialActiveTools).not.toContain(held);
+            expect(res.effectiveToolKeys).not.toContain(held);
+        }
+        expect(res.initialActiveTools).toContain('PresentationCreate');
+        expect(res.laterTools).toEqual(['Read', 'WebFetch']);
+
+        // Once WebFetch was loaded mid-turn, it stays active and out of laterTools.
+        const afterLoad = turnToolKeys(
+            req({
+                catalog: extCatalog,
+                analysisTools: [],
+                skillRequiredTools: ['Bash', 'Skill', 'Write', 'WebFetch'],
+                skillAutoTools: ['Write', 'WebFetch'],
+                skillPickedTools: ['WebFetch'],
+                metadata: [longRow, { ...longRow, usage: { inputTokens: 45_000 }, loadedTools: [...longRow.loadedTools, 'WebFetch'] }],
+            })
+        );
+        expect(afterLoad.initialActiveTools).toContain('WebFetch');
+        expect(afterLoad.initialActiveTools).not.toContain('Write');
+        expect(afterLoad.laterTools).toBeUndefined();
+
+        // Short thread (< 32k) still loads auto skill tools eagerly.
+        const shortRes = turnToolKeys(
+            req({
+                catalog: extCatalog,
+                analysisTools: [],
+                skillRequiredTools: ['Bash', 'Skill', 'Read', 'WebFetch'],
+                skillAutoTools: ['Read', 'WebFetch'],
+                skillPickedTools: ['Read', 'WebFetch'],
+                metadata: [{ ...longRow, usage: { inputTokens: 31_999 } }],
+            })
+        );
+        expect(shortRes.initialActiveTools).toEqual(expect.arrayContaining(['Read', 'WebFetch']));
+        expect(shortRes.laterTools).toBeUndefined();
     });
 });

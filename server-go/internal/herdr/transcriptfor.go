@@ -16,8 +16,9 @@ import (
 
 // PaneTranscript is transcriptFor's answer: the file, its format and the
 // session, or Code, the lookup's error (pane_not_found, no_agent_session,
-// transcript_not_found, remote_unavailable, unsupported_agent), with what
-// was looked at for a Codex pane without a session.
+// session_not_saved, transcript_not_found, remote_unavailable,
+// unsupported_agent), with what was looked at for a Codex pane without a
+// session.
 type PaneTranscript struct {
 	Path, Format, SessionID string
 	Code                    string
@@ -27,14 +28,14 @@ type PaneTranscript struct {
 	Packed bool
 }
 
-// Reader is the transcript to read, nil for an error. The OpenCode and
-// Grok copies are in Claude Code's lines.
+// Reader is the transcript to read, nil for an error. The OpenCode, Dim, Grok
+// and CodeBuddy copies are in Claude Code's lines.
 func (t PaneTranscript) Reader(images *herdrtranscript.ImageStore) *herdrtranscript.Transcript {
 	if t.Code != "" {
 		return nil
 	}
 	switch t.Format {
-	case herdrtranscript.Claude, herdrtranscript.Pi, herdrtranscript.Codex, herdrtranscript.Agy, "opencode", "grok":
+	case herdrtranscript.Claude, herdrtranscript.Pi, herdrtranscript.Codex, herdrtranscript.Agy, "opencode", "dim", "grok", herdrtranscript.CodeBuddy:
 		return &herdrtranscript.Transcript{Path: t.Path, Format: t.Format, Images: images}
 	}
 	return nil
@@ -131,26 +132,53 @@ func (t *PaneTranscripts) opencodeCopy(id string) (string, bool) {
 	return herdrtranscript.OpencodeHistoryCopy(id, db, herdrtranscript.OpencodeCopiesDir())
 }
 
+func (t *PaneTranscripts) dimCopy(id string) (string, bool) {
+	db := herdrtranscript.DimDb(t.o.Getenv("DIMCODE_HOME"), t.o.Home)
+	return herdrtranscript.DimHistoryCopy(id, db, herdrtranscript.DimCopiesDir())
+}
+
 func (t *PaneTranscripts) grokCopy(id string) (string, bool) {
 	sessions := herdrtranscript.GrokSessionsDir(herdrtranscript.GrokHome(t.o.Getenv("GROK_HOME"), t.o.Home))
 	return herdrtranscript.GrokHistoryCopy(id, sessions, herdrtranscript.GrokCopiesDir())
 }
 
+// codeBuddyDir is this machine's CodeBuddy Code folder.
+func (t *PaneTranscripts) codeBuddyDir() string {
+	return herdrtranscript.CodeBuddyHome(t.o.Getenv("CODEBUDDY_CONFIG_DIR"), t.o.Home)
+}
+
+func (t *PaneTranscripts) codeBuddyCopy(id, cwd string) (string, bool) {
+	dir := t.codeBuddyDir()
+	src := herdrtranscript.FindCodeBuddyTranscript(id, cwd, dir)
+	if src == "" {
+		return "", false
+	}
+	return herdrtranscript.CodeBuddyHistoryCopy(id, src, filepath.Join(dir, "blobs"), herdrtranscript.CodeBuddyCopiesDir())
+}
+
 // Prepare is prepareTranscript: brings the local copy of a remote pane's
-// transcript up to date; for this machine's OpenCode or Grok session, its
-// copy.
+// transcript up to date; for this machine's OpenCode, Dim, Grok or CodeBuddy
+// session, its copy.
 func (t *PaneTranscripts) Prepare(paneID string) {
 	address := t.remoteAddress(paneID)
 	var s paneAgentSession
+	cwd := ""
 	if p := t.pane(paneID); p != nil {
 		s, _ = sessionOf(p)
+		cwd, _ = p.Val("cwd").(string)
 	}
 	if address == "" {
 		if s.agent == "opencode" && s.kind == "id" && s.value != "" {
 			t.opencodeCopy(s.value)
 		}
+		if s.agent == "dim" && s.kind == "id" && s.value != "" {
+			t.dimCopy(s.value)
+		}
 		if s.agent == "grok" && s.kind == "id" && s.value != "" {
 			t.grokCopy(s.value)
+		}
+		if s.agent == "codebuddy" && s.kind == "id" && s.value != "" {
+			t.codeBuddyCopy(s.value, cwd)
 		}
 		return
 	}
@@ -194,6 +222,15 @@ func (t *PaneTranscripts) HomeFor(paneID string) string {
 	return t.o.Home
 }
 
+// unsaved says a pane's pi keeps its conversation in memory only, so looking
+// on for its file is no use. Older clients say for the code what they say
+// for an agent without transcripts.
+func (t *PaneTranscripts) unsaved(paneID string, p *jsonx.Object) bool {
+	agent, _ := p.Val("agent").(string)
+	return herdrtranscript.IsPiAgent(agent) && t.o.Core != nil && isCoreID(paneID) &&
+		t.o.Core.Sessions != nil && t.o.Core.Sessions.Unsaved(fromCoreID(paneID))
+}
+
 // For is transcriptFor.
 func (t *PaneTranscripts) For(paneID string) PaneTranscript {
 	p := t.pane(paneID)
@@ -205,6 +242,9 @@ func (t *PaneTranscripts) For(paneID string) PaneTranscript {
 		return t.remoteFor(paneID, remote, s)
 	}
 	if s.value == "" || s.kind == "" {
+		if t.unsaved(paneID, p) {
+			return PaneTranscript{Code: "session_not_saved"}
+		}
 		// What was looked at, so the empty chat can say more than "not yet".
 		var detail *herdrtranscript.CodexSessionMiss
 		if agent, _ := p.Val("agent").(string); agent == "codex" {
@@ -226,7 +266,11 @@ func (t *PaneTranscripts) For(paneID string) PaneTranscript {
 	}
 	home := t.o.Home
 	if herdrtranscript.IsPiAgent(s.agent) {
-		return found(herdrtranscript.FindPiTranscript(s.kind, s.value, home), herdrtranscript.Pi)
+		file := herdrtranscript.FindPiTranscript(s.kind, s.value, home)
+		if file == "" && t.unsaved(paneID, p) {
+			return PaneTranscript{Code: "session_not_saved"}
+		}
+		return found(file, herdrtranscript.Pi)
 	}
 	if s.kind != "id" {
 		return PaneTranscript{Code: "no_agent_session"}
@@ -243,9 +287,16 @@ func (t *PaneTranscripts) For(paneID string) PaneTranscript {
 	case "opencode":
 		file, _ := t.opencodeCopy(s.value)
 		return found(file, "opencode")
+	case "dim":
+		file, _ := t.dimCopy(s.value)
+		return found(file, "dim")
 	case "grok":
 		file, _ := t.grokCopy(s.value)
 		return found(file, "grok")
+	case "codebuddy":
+		cwd, _ := p.Val("cwd").(string)
+		file, _ := t.codeBuddyCopy(s.value, cwd)
+		return found(file, herdrtranscript.CodeBuddy)
 	case "codex":
 		homes := herdrtranscript.CodexHomes(home, home, t.o.Getenv("CODEX_HOME"), herdrtranscript.SeenCodexHomes())
 		return found(herdrtranscript.FindCodexTranscript(s.value, homes), herdrtranscript.Codex)
@@ -293,9 +344,15 @@ func (t *PaneTranscripts) ForSession(agent, session, cwd string) PaneTranscript 
 	case "opencode":
 		file, _ := t.opencodeCopy(session)
 		return found(file, "opencode")
+	case "dim":
+		file, _ := t.dimCopy(session)
+		return found(file, "dim")
 	case "grok":
 		file, _ := t.grokCopy(session)
 		return found(file, "grok")
+	case "codebuddy":
+		file, _ := t.codeBuddyCopy(session, cwd)
+		return found(file, herdrtranscript.CodeBuddy)
 	case "codex":
 		var homes []string
 		if t.o.CodexHomes != nil {
@@ -358,16 +415,38 @@ func (t *PaneTranscripts) remoteFor(paneID, address string, s paneAgentSession) 
 		}
 		return PaneTranscript{Code: "transcript_not_found"}
 	}
-	format := herdrtranscript.Claude
+	return PaneTranscript{Path: known.file, Format: s.remoteFormat(), SessionID: s.value}
+}
+
+// remoteFormat is how a remoteKind's transcript is written.
+func (s paneAgentSession) remoteFormat() string {
 	switch {
 	case s.agent == "codex":
-		format = herdrtranscript.Codex
+		return herdrtranscript.Codex
 	case s.agent == "agy":
-		format = "agy"
+		return herdrtranscript.Agy
 	case s.agent == "grok":
-		format = herdrtranscript.Grok
+		return herdrtranscript.Grok
 	case herdrtranscript.IsPiAgent(s.agent):
-		format = herdrtranscript.Pi
+		return herdrtranscript.Pi
 	}
-	return PaneTranscript{Path: known.file, Format: format, SessionID: s.value}
+	return herdrtranscript.Claude
+}
+
+// ForMachineSession is ForSession for a session on another machine, read
+// through its copy here, and that machine's home ("" unknown).
+func (t *PaneTranscripts) ForMachineSession(machine, agent, session string) (found PaneTranscript, home string) {
+	s := paneAgentSession{agent: agent, kind: "id", value: session}
+	if session == "" {
+		return PaneTranscript{Code: "no_agent_session"}, ""
+	}
+	if !s.remoteKind() || t.o.RemoteTranscript == nil || filepath.IsAbs(session) {
+		return PaneTranscript{Code: "transcript_not_found"}, ""
+	}
+	// No terminal of it: only the machine in the address counts.
+	file, home, err := t.o.RemoteTranscript(machine+"/-", agent, session)
+	if err != nil {
+		return PaneTranscript{Code: remoteCode(err)}, ""
+	}
+	return PaneTranscript{Path: file, Format: s.remoteFormat(), SessionID: session}, home
 }

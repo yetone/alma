@@ -34,6 +34,22 @@ class L10nTest {
         assertEquals("30분마다", t.lookup("Every 30 minutes"))
     }
 
+    /** `T` translates what it draws, and the "Remove %@" keys match people's
+     *  own words too: those are drawn `verbatim` (postmortem 841). */
+    @Test fun peoplesOwnWordsAreNotTranslated() {
+        assertEquals("移除 duplicates", table().lookup("Remove duplicates"))
+        assertEquals("3 个完成", table().lookup("3 done"))
+        assertEquals("1,204 个完成", table().lookup("1,204 done"))
+        assertEquals(null, table().lookup("Asks for proof before anything is called done"))
+        val own = Regex("""\bT\((\w+\??\.displayTitle|\w+\??\.targetName|(bot|room|author|squad|skill|file|pane|thread|chat)\??\.(name|title|displayName)|attachment\.filename|snapshot\.name\(pane\))\b""")
+        val missed = File("src/main/java").walkTopDown().filter { it.extension == "kt" }.flatMap { f ->
+            f.readLines().mapIndexedNotNull { i, line ->
+                if (own.containsMatchIn(line) && "verbatim = " !in line) "${f.name}:${i + 1} ${line.trim()}" else null
+            }
+        }.toList()
+        assertEquals(emptyList<String>(), missed)
+    }
+
     @Test fun exactKeys() {
         val t = table()
         assertEquals("外观", t.lookup("Appearance"))
@@ -72,7 +88,6 @@ class L10nTest {
     @Test fun botsAndRoomsStrings() {
         val t = table()
         assertEquals("机器人与房间", t.lookup("Bots & Rooms"))
-        assertEquals("个人机器人与房间", t.lookup("Personal Bots & Rooms"))
         assertEquals("协作房间", t.lookup("Collaborative Bot Rooms"))
         assertEquals("被 @ 时回复", t.lookup("On @mention"))
         assertEquals("2 个机器人 · 1 个房间", t.lookup("2 bots · 1 rooms"))

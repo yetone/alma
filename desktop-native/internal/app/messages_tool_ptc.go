@@ -95,9 +95,8 @@ func (a *App) msgPtcLive(c *ui.Context, p *theme.Palette, callID string) {
 	if len(calls) == 0 {
 		return
 	}
-	ui.Column(c).Padding(6.5, 13, 0, 13).Gap(3.25).Children(func() {
-		ui.Text(c, strings.ToUpper(msgCallsLabel(len(calls)))).FontSize(11).LineHeight(1.4).FontWeight(500).
-			LetterSpacing(11 * .025).TextColor(p.MutedForeground.Alpha(.6)).Unselectable()
+	msgToolSection(c).Children(func() {
+		mgLabelText(c, p, msgCallsLabel(len(calls))).Unselectable()
 		a.msgPtcList(c, p, "live:"+callID, calls)
 	})
 }
@@ -105,7 +104,7 @@ func (a *App) msgPtcLive(c *ui.Context, p *theme.Palette, callID string) {
 // msgPtcList is PtcInnerCallList: `rounded-md border-muted bg-muted/30
 // divide-y divide-muted/60`.
 func (a *App) msgPtcList(c *ui.Context, p *theme.Palette, key string, calls []msgPtcCall) {
-	ui.Column(c).Radius(radiusMd).Border(1, p.Muted).Background(p.Muted.Alpha(.3)).Clip().Children(func() {
+	msgToolBox(c, p).Children(func() {
 		for i := range calls {
 			k := &calls[i]
 			id := k.ID
@@ -161,37 +160,35 @@ func (a *App) msgPtcRow(c *ui.Context, p *theme.Palette, key string, k *msgPtcCa
 			ui.Box(c).Grow(1)
 		}
 		if has {
-			ic := ui.Icon(c, msgIcChevronDown).Size(9.75, 9.75).TextColor(p.MutedForeground.Alpha(.6))
-			ic.Rotate(-90 * (1 - ic.AnimateWith("rot", boolf(open), hoverDuration, twDefault)))
+			foldTurn(c, ui.Icon(c, msgIcChevronDown).Size(9.75, 9.75).TextColor(p.MutedForeground.Alpha(.6)), open, -90, 0)
 		}
 	})
-	if !open || !has {
-		return
-	}
 	md := a.msgMarkdown(p)
-	ui.Column(c).Padding(0, 9.75, 6.5, 9.75).Gap(4.875).Children(func() {
-		sec := func(label, code string) {
-			lang := "plaintext"
-			if json.Valid([]byte(strings.TrimSpace(code))) {
-				lang = "json"
-			}
-			ui.Column(c.Key(label)).Gap(1.625).Children(func() {
-				ui.Text(c, strings.ToUpper(label)).FontSize(10).LineHeight(1.4).LetterSpacing(10 * .025).TextColor(p.MutedForeground.Alpha(.6)).Unselectable()
-				ui.Column(c).Radius(radiusXs).Border(1, p.Muted).Background(p.Muted.Alpha(.4)).Clip().Children(func() {
-					ui.Scroll(c).MaxHeight(156).Children(func() { markdown.View(c, msgFence(code, lang), &md.code) })
+	foldBody(c, "body", open && has, foldOpts{}, func(in ui.Element, _ bool) {
+		in.Padding(0, chatBoxX, chatBoxY, chatBoxX).Gap(chatStep).Children(func() {
+			sec := func(label, code string) {
+				lang := "plaintext"
+				if json.Valid([]byte(strings.TrimSpace(code))) {
+					lang = "json"
+				}
+				ui.Column(c.Key(label)).Gap(1.625).Children(func() {
+					mgLabelText(c, p, label).Unselectable()
+					ui.Column(c).Radius(radiusXs).Border(1, p.Muted).Background(p.Muted.Alpha(.4)).Clip().Children(func() {
+						ui.Scroll(c).MaxHeight(156).Children(func() { markdown.View(c, msgFence(code, lang), &md.code) })
+					})
 				})
-			})
-		}
-		if k.Args != "" {
-			sec("args", k.Args)
-		}
-		if k.ResultPreview != "" {
-			sec("result", k.ResultPreview)
-		}
-		if k.Error != "" {
-			ui.Text(c, k.Error).Font(theme.FontMono).FontSize(11).LineHeight(1.4).TextColor(p.Destructive).
-				Padding(4.875, 6.5).Radius(radiusXs).Border(1, p.Destructive.Alpha(.4)).Background(p.Destructive.Alpha(.1)).Selectable()
-		}
+			}
+			if k.Args != "" {
+				sec("args", k.Args)
+			}
+			if k.ResultPreview != "" {
+				sec("result", k.ResultPreview)
+			}
+			if k.Error != "" {
+				ui.Text(c, k.Error).Font(theme.FontMono).FontSize(11).LineHeight(1.4).TextColor(p.Destructive).
+					Padding(4.875, 6.5).Radius(radiusXs).Border(1, p.Destructive.Alpha(.4)).Background(p.Destructive.Alpha(.1)).Selectable()
+			}
+		})
 	})
 }
 
@@ -238,7 +235,7 @@ func (a *App) msgScriptResult(c *ui.Context, p *theme.Palette, pt *api.Part, r *
 	key := "calls:" + pt.ToolCallID
 	show := s.open[key]
 	md := a.msgMarkdown(p)
-	ui.Column(c).Padding(13).Gap(6.5).Children(func() {
+	msgToolSection(c).Children(func() {
 		ui.Row(c).Wrap().Gap(6.5).AlignItems(ui.Center).Children(func() {
 			a.msgSectionTitle(c, p, "toolBlock.result", "Result")
 			fg, bg, icon, label := msgEmerald(p), ui.Hex("#7ba791").Alpha(.1), msgIcCircleCheck, "Success"
@@ -264,8 +261,7 @@ func (a *App) msgScriptResult(c *ui.Context, p *theme.Palette, pt *api.Part, r *
 					s.open[key] = !show
 				}
 				b.Children(func() {
-					ic := ui.Icon(c, msgIcChevronDown).Size(9.75, 9.75).TextColor(fgc)
-					ic.Rotate(-90 * (1 - ic.AnimateWith("rot", boolf(show), hoverDuration, twDefault)))
+					foldTurn(c, ui.Icon(c, msgIcChevronDown).Size(9.75, 9.75).TextColor(fgc), show, -90, 0)
 					ui.Text(c, msgCallsLabel(n)).FontSize(11).LineHeight(1.4).TextColor(fgc).Unselectable()
 				})
 			}
@@ -273,8 +269,10 @@ func (a *App) msgScriptResult(c *ui.Context, p *theme.Palette, pt *api.Part, r *
 				ui.Text(c, "~"+msgThousands(r.SavedTokens)+" tokens saved").FontSize(11).LineHeight(1.4).TextColor(p.MutedForeground.Alpha(.7))
 			}
 		})
-		if show && len(r.ToolCalls) > 0 {
-			a.msgPtcList(c, p, key, r.ToolCalls)
+		if len(r.ToolCalls) > 0 {
+			foldBody(c, "calls", show, foldOpts{over: chatTight}, func(in ui.Element, _ bool) {
+				in.Children(func() { a.msgPtcList(c, p, key, r.ToolCalls) })
+			})
 		}
 		switch {
 		case stdout != "":
@@ -282,7 +280,7 @@ func (a *App) msgScriptResult(c *ui.Context, p *theme.Palette, pt *api.Part, r *
 			if json.Valid([]byte(stdout)) {
 				lang = "json"
 			}
-			ui.Column(c).Radius(radiusMd).Border(1, p.Muted).Background(p.Muted.Alpha(.4)).Clip().Children(func() {
+			msgToolBox(c, p).Children(func() {
 				ui.Scroll(c).MaxHeight(468).Children(func() { markdown.View(c, msgFence(stdout, lang), &md.code) })
 			})
 		case errS == "" && stderr == "":
@@ -292,7 +290,7 @@ func (a *App) msgScriptResult(c *ui.Context, p *theme.Palette, pt *api.Part, r *
 			if e == "" {
 				e = stderr
 			}
-			ui.Column(c).Radius(radiusMd).Border(1, p.Destructive.Alpha(.4)).Background(p.Destructive.Alpha(.1)).Padding(9.75, 13).Children(func() {
+			ui.Column(c).Radius(radiusMd).Border(1, p.Destructive.Alpha(.4)).Background(p.Destructive.Alpha(.1)).Padding(chatBoxY, chatBoxX).Children(func() {
 				ui.Text(c, e).Font(theme.FontMono).FontSize(textXs).LineHeight(1.625).TextColor(p.Destructive).Selectable()
 			})
 		}
@@ -378,7 +376,7 @@ func msgToolImagesOf(out json.RawMessage) *msgToolImagePayload {
 // image `max-h-[60vh] rounded-lg border object-contain`, a click opens it
 // in the lightbox, the caption under them.
 func (a *App) msgToolImagesView(c *ui.Context, p *theme.Palette, pt *api.Part, img *msgToolImagePayload) {
-	ui.Column(c).Padding(13).Gap(6.5).Children(func() {
+	msgToolSection(c).Children(func() {
 		a.msgSectionTitle(c, p, "toolBlock.result", "Result")
 		urls := make([]string, len(img.images))
 		for i, im := range img.images {

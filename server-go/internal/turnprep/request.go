@@ -118,6 +118,7 @@ type Request struct {
 	// Go leaves it and the keys to Node (tools picked by hand whose
 	// gateChosenTools inputs Go could not read).
 	ActiveTools    []string
+	LaterTools     []string // the keys answer's laterTools, named in the turn context
 	ActiveToolsWhy string
 	// Chosen is gateChosenTools' inputs for tools picked by hand (nil:
 	// not picked); Artifacts is the thread row's enableArtifacts (nil: no
@@ -201,10 +202,12 @@ type Request struct {
 	// Group 3: the turn_analyses tools answer, the turn_tools sections'
 	// inputs read at turn_prompt (ToolsFrame, or ToolsFrameWhy), and the
 	// skills answer's requiredTools.
-	ToolsAnalysis  *ToolsAnalysis
-	ToolsFrame     *ToolsFrameInputs
-	ToolsFrameWhy  string
-	SkillsRequired []string
+	ToolsAnalysis     *ToolsAnalysis
+	ToolsFrame        *ToolsFrameInputs
+	ToolsFrameWhy     string
+	SkillsRequired    []string
+	SkillsAutoTools   []string
+	SkillsPickedTools []string
 	// Entered (G7 (c)): the send Go entered (its finish answer's facts).
 	Entered *nodebridge.TurnEnteredFacts
 	// Retry is the entered send's retry counts when this prepare is a

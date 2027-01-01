@@ -24,6 +24,12 @@ Global interface font size (10-32px).
 
 Adjust this to make text larger or smaller throughout the application.
 
+### Chat Font Size
+
+Size of the text in conversations alone (10-32px): replies, thinking, your own messages and code blocks, in Alma's chats, Herdr agent chats and bot rooms. Menus, lists and tool rows keep the Font Size above, so you can have a small interface with large chat text, or the other way round.
+
+Until you set it, the field shows the size chats have now, which follows Font Size.
+
 ## Layout Settings
 
 ### Interface Density

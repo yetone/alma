@@ -4,6 +4,13 @@
 
 import Foundation
 
+/// A skill a message names with `/`, as `metadata.slashSelectedSkills` has it.
+struct NamedSkill: Sendable, Hashable {
+    let id: String
+    let name: String
+    var json: JSONValue { ["id": .string(id), "name": .string(name)] }
+}
+
 struct SkillInfo: Identifiable, Sendable, Hashable {
     let id: String
     let name: String

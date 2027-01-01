@@ -37,7 +37,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import me.yetone.alma.design.IosFont
@@ -106,6 +105,30 @@ sealed class ComposerTrigger {
             if (wordStart < text.length && text[wordStart] == '/') {
                 return Slash(text.substring(wordStart + 1), wordStart)
             }
+            detectAt(text)?.let { return it }
+            // A `/` right after a CJK character or full-width punctuation:
+            // those languages put no space between words, so one typed in the
+            // middle of a sentence has none before it (X: @zyh6036). What
+            // follows is a name's start, so "和/或" and a path are not one.
+            val s = text.lastIndexOf('/')
+            if (s > wordStart && isCJK(text[s - 1]) && (s + 1 until text.length).none { isCJK(text[it]) }) {
+                return Slash(text.substring(s + 1), s)
+            }
+            return null
+        }
+
+        /** The `/` at [start] has no space before it. It can be an "or"
+         *  between two words, so its list matches names only (SlashMenu). */
+        fun glued(text: String, start: Int): Boolean = start > 0 && start <= text.length && !text[start - 1].isWhitespace()
+
+        private fun isCJK(c: Char): Boolean = when (c.code) {
+            in 0x3001..0x30FF, in 0x3400..0x4DBF, in 0x4E00..0x9FFF, in 0xAC00..0xD7A3, in 0xF900..0xFAFF,
+            in 0xFF01..0xFF0F, in 0xFF1A..0xFF20, in 0xFF3B..0xFF40, in 0xFF5B..0xFF65,
+            0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2026 -> true
+            else -> false
+        }
+
+        private fun detectAt(text: String): ComposerTrigger? {
             // At: the last `@` that begins a word; the run must hold no newline,
             // no double space, and be short enough to still be a search.
             val atIndex = text.lastIndexOf('@')
@@ -153,12 +176,35 @@ data class ComposerReferenceToken(val label: String, val uri: String, val kind: 
 
 // MARK: - Skill tokens
 
+/** The names of the skills the chat is limited to, when it is: naming one with
+ *  `/` used to do that, and nothing else on the phone undoes it. */
+internal fun onlySkills(skills: List<SkillInfo>?, ids: List<String>): List<String> {
+    if (skills == null || ids.isEmpty()) return emptyList()
+    val only = skills.filter { it.id in ids }
+    return if (only.size < skills.size) only.map { it.name } else emptyList()
+}
+
 object ComposerSkills {
     /** `<name>` as the desktop shows a selected skill in the draft. */
     fun token(skill: SkillInfo): String = "<${skill.name}>"
 
-    fun contains(text: String, skill: SkillInfo): Boolean {
-        val tok = token(skill)
+    /** The skills the composers have listed, id by name. */
+    private val known = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    fun learn(skills: List<SkillInfo>) {
+        for (s in skills) if (s.enabled) known[s.name] = s.id
+    }
+
+    /** The skills a message names: they are that message's
+     *  (`metadata.slashSelectedSkills`), not the chat's. */
+    fun named(text: String): List<NamedSkill> =
+        if ('<' !in text) emptyList()
+        else known.filter { contains(text, it.key) }.map { NamedSkill(it.value, it.key) }.sortedBy { it.name }
+
+    fun contains(text: String, skill: SkillInfo): Boolean = contains(text, skill.name)
+
+    fun contains(text: String, name: String): Boolean {
+        val tok = "<$name>"
         var from = 0
         while (true) {
             val i = text.indexOf(tok, from)
@@ -260,7 +306,7 @@ internal fun PickerSectionHeader(title: String, detail: String? = null) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        T(title.uppercase(), IosFont.caption2.semibold.copy(letterSpacing = 0.055.em), Theme.Text.secondary, maxLines = 1)
+        T(title, IosFont.caption.medium, Theme.Text.secondary, maxLines = 1)
         if (detail != null) {
             T(
                 detail, IosFont.caption2, Theme.Text.tertiary,
@@ -319,31 +365,46 @@ fun SlashMenu(
     canCompact: Boolean,
     /** In a bot's 1:1 chat: /new starts it over (BotNewChat). */
     canNew: Boolean,
+    /** The skills the chat is limited to, when it is. */
+    onlySkills: List<String> = emptyList(),
+    /** The `/` follows a word with no space between (ComposerTrigger.glued). */
+    namesOnly: Boolean = false,
+    onAllSkills: () -> Unit = {},
     onSkill: (SkillInfo) -> Unit,
     onPrompt: (PromptInfo) -> Unit,
     onPlugin: (PluginCommandInfo) -> Unit,
     onCompact: () -> Unit,
     onNew: () -> Unit,
+    /** /side: a question beside this chat (SideChatPage). */
+    canSide: Boolean = false,
+    onSide: () -> Unit = {},
 ) {
     val q = query.lowercase()
-    fun score(name: String, body: String): Int = slashScore(q, name, body)
+    val strict = namesOnly && q.isNotEmpty()
+    fun score(name: String, body: String): Int = if (strict) (if (slashNames(q, name)) 0 else 3) else slashScore(q, name, body)
     val matchedSkills = (skills ?: emptyList()).map { it to score(it.name, it.description) }.filter { it.second < 3 }.sortedBy { it.second }.map { it.first }
-    val matchedPrompts = PromptInfo.matching(query, prompts ?: emptyList())
+    val matchedPrompts = PromptInfo.matching(query, prompts ?: emptyList()).filter { !strict || slashNames(q, it.name) }
     val matchedPlugins = (plugins ?: emptyList()).map { it to score(it.id, it.title + "\n" + it.description) }.filter { it.second < 3 }.sortedBy { it.second }.map { it.first }
     val showCompact = canCompact && "compact".startsWith(q)
     val showNew = canNew && "new".startsWith(q)
+    val showSide = canSide && ("side".startsWith(q) || "btw".startsWith(q))
     val loading = skills == null || prompts == null || plugins == null
-    val isEmpty = !showCompact && !showNew && matchedSkills.isEmpty() && matchedPrompts.isEmpty() && matchedPlugins.isEmpty()
+    val isEmpty = !showCompact && !showNew && !showSide && matchedSkills.isEmpty() && matchedPrompts.isEmpty() && matchedPlugins.isEmpty()
 
+    // "和/or": a word that names nothing is not a command.
+    if (strict && isEmpty) return
     PickerPanel(300.dp) {
         // Rows without keys: see SlashCommandList.
         LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 6.dp)) {
-            if (showNew || showCompact) item { PickerSectionHeader("Commands") }
+            if (showNew || showCompact || showSide) item { PickerSectionHeader("Commands") }
             if (showNew) item {
                 PickerRow("square.and.pencil", "/new", "Start over with this bot in a new chat; this one is archived", action = onNew)
             }
             if (showCompact) item {
                 PickerRow("rectangle.compress.vertical", "/compact", "Fold older turns into a summary", action = onCompact)
+            }
+            if (showSide) item {
+                PickerRow("plus.bubble", "/side", "Ask a side question with this chat's context, apart from it", action = onSide)
             }
             if (matchedPrompts.isNotEmpty()) {
                 item { PickerSectionHeader("Prompts") }
@@ -355,6 +416,9 @@ fun SlashMenu(
             }
             if (matchedSkills.isNotEmpty()) {
                 item { PickerSectionHeader("Skills") }
+                if (q.isEmpty() && onlySkills.isNotEmpty()) item {
+                    PickerRow("arrow.uturn.backward", "Use all skills again", "This chat uses only ${onlySkills.joinToString(", ")}", action = onAllSkills)
+                }
                 items(matchedSkills) { s ->
                     PickerRow("wand.and.rays", s.name, s.description.ifEmpty { null }, s.id in selectedSkillIds) { onSkill(s) }
                 }

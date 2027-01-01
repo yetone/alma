@@ -493,6 +493,63 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
         return texts.allElementsBoundByIndex.filter { $0.exists && $0.isHittable && screen.intersects($0.frame) }.count
     }
 
+    /// White pictures scrolled under the capsule in dark, black ones in
+    /// light: its words keep enough contrast with the glass. The bare glass
+    /// took the picture's brightness, and the grey line under the name
+    /// went (1.15:1 on an iPhone Duo). Runs without DESIGN_SHOTS_DIR.
+    func testCapsuleReadsOverWhitePicturesInDark() throws { try readsOverPaper("white", dark: true) }
+    func testCapsuleReadsOverBlackPicturesInLight() throws { try readsOverPaper("black", dark: false) }
+
+    private func readsOverPaper(_ paper: String, dark: Bool) throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-appearance", dark ? "dark" : "light"]
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_HERDR_OPEN": "p3",
+                                 "ALMA_DEV_HERDR_PAPER": paper]
+        app.launch()
+        defer { app.terminate() }
+        let cap = capsule(app).frame
+        let window = app.windows.firstMatch.frame.size
+        // The pictures load after the page is up.
+        var pixels: Pixels?
+        var under = 0.0
+        for _ in 0..<15 {
+            sleep(1)
+            guard let px = Pixels(XCUIScreen.main.screenshot().image, points: window) else { continue }
+            pixels = px
+            // Below the bar, where nothing dims the pictures.
+            let lumas = stride(from: cap.maxY + 30, to: cap.maxY + 150, by: 4)
+                .map { px.luma(Int(cap.midX * px.scale), Int($0 * px.scale)) }.sorted()
+            under = lumas[lumas.count / 2]
+            if dark ? under > 240 : under < 15 { break }
+        }
+        shot("paper-\(paper)")
+        let px = try XCTUnwrap(pixels)
+        XCTAssertTrue(dark ? under > 240 : under < 15, "no \(paper) picture under the bar (luma \(Int(under)))")
+
+        // The words cover well under half of the glass, so its middle value
+        // is the glass itself.
+        let box = cap.insetBy(dx: cap.height / 2, dy: 6)
+        var glass: [Double] = []
+        for y in stride(from: box.minY, to: box.maxY, by: 1) {
+            for x in stride(from: box.minX, to: box.maxX, by: 1) {
+                glass.append(px.luminance(Int(x * px.scale), Int(y * px.scale)))
+            }
+        }
+        glass.sort()
+        let back = glass[glass.count / 2]
+        // The words' own colours (Theme.swift: foreground, control).
+        let words: [(String, UInt32, Double)] = [
+            ("title", dark ? 0xededf1 : 0x1c1c21, 4.5),
+            ("meta", dark ? 0xa1a1aa : 0x63636b, 3),
+        ]
+        for (name, hex, floor) in words {
+            let ink = Pixels.luminance(hex)
+            let ratio = (max(ink, back) + 0.05) / (min(ink, back) + 0.05)
+            note("paper-\(paper) \(name): \(String(format: "%.2f", ratio)):1 on glass of luminance \(String(format: "%.3f", back))")
+            XCTAssertGreaterThanOrEqual(ratio, floor, "the capsule's \(name) is lost over \(paper) pictures")
+        }
+    }
+
     func testHerdrHeader() throws {
         try XCTSkipIf(dir == nil, "DESIGN_SHOTS_DIR not set")
         let app = XCUIApplication()
@@ -974,5 +1031,20 @@ private struct Pixels {
         let x = min(max(0, x), width - 1), y = min(max(0, y), height - 1)
         let i = (y * width + x) * 4
         return 0.299 * Double(data[i]) + 0.587 * Double(data[i + 1]) + 0.114 * Double(data[i + 2])
+    }
+
+    /// WCAG relative luminance, 0...1.
+    func luminance(_ x: Int, _ y: Int) -> Double {
+        let x = min(max(0, x), width - 1), y = min(max(0, y), height - 1)
+        let i = (y * width + x) * 4
+        return Self.luminance(UInt32(data[i]) << 16 | UInt32(data[i + 1]) << 8 | UInt32(data[i + 2]))
+    }
+
+    static func luminance(_ hex: UInt32) -> Double {
+        func linear(_ byte: UInt32) -> Double {
+            let v = Double(byte & 0xff) / 255
+            return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(hex >> 16) + 0.7152 * linear(hex >> 8) + 0.0722 * linear(hex)
     }
 }

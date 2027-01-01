@@ -25,8 +25,12 @@ type RoutesDeps struct {
 	// which is archived (prev); created is false when that one is still
 	// empty and stays.
 	NewDMThread func(ctx context.Context, bot *BotProfile) (threadID, prev string, created bool, err error)
-	// PastDMThreads is the bot's chats before the current one, newest
-	// first, each {threadId, until, title}.
+	// OpenChat opens one more chat with the bot beside those it has, in the
+	// place of replace when that is given; created is false when one opened
+	// before is still empty and is handed out again.
+	OpenChat func(ctx context.Context, bot *BotProfile, replace string) (threadID string, created bool, err error)
+	// PastDMThreads is the bot's chats that are archived, newest first,
+	// each {threadId, until, title}.
 	PastDMThreads    func(ctx context.Context, bot *BotProfile) ([]any, error)
 	ConsultBot       func(ctx context.Context, target *BotProfile, question, callerLabel string) (string, error)
 	ListGroupTargets func(ctx context.Context) []GroupTargetView
@@ -45,6 +49,10 @@ type RoutesDeps struct {
 	SearchChats func(ctx context.Context, bot *BotProfile, q string, limit int) []MemoryHit
 	// OnBotDeleted runs after a bot is deleted (its routines go with it).
 	OnBotDeleted func(ctx context.Context, bot *BotProfile)
+
+	// FetchURL reads a URL with the person's network settings (proxy and
+	// all): role files from GitHub.
+	FetchURL func(ctx context.Context, url string) (status int, body []byte, err error)
 
 	// OnBotEdited runs after a person changed a bot's settings.
 	OnBotEdited func(ctx context.Context, before, after *BotProfile)
@@ -211,7 +219,50 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 	})
 
 	reg.Handle("GET", "/api/bots/templates", Group, false, func(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-		httpx.JSON(w, r, http.StatusOK, map[string]any{"templates": bots.ListTemplates()})
+		httpx.JSON(w, r, http.StatusOK, map[string]any{
+			"templates": bots.ListTemplates(),
+			"roles":     ListRoles(),
+			// The repositories role files were brought in from. A client
+			// that finds no such field talks to an Alma that can't.
+			"collections": ListRoleCollections(),
+		})
+		return nil
+	})
+
+	// Role files from GitHub: a link brings them in, "from" (owner/repo)
+	// takes them off again. Both answer with what the lists are now.
+	roleAnswer := func(w http.ResponseWriter, r *http.Request, res *RoleImport) {
+		httpx.JSON(w, r, http.StatusOK, map[string]any{
+			"result": res, "roles": ListRoles(), "collections": ListRoleCollections(),
+		})
+	}
+	reg.Handle("POST", "/api/bots/roles/import", Group, true, func(w http.ResponseWriter, r *http.Request, raw []byte, _ bool) error {
+		body := parseMap(raw)
+		if err := deps.requireUserAction(r, body); err != nil {
+			return writeErr(w, r, err)
+		}
+		link, _ := body["url"].(string)
+		if deps.FetchURL == nil {
+			return writeErr(w, r, berr(503, "This Alma can't read from GitHub."))
+		}
+		res, err := ImportRoles(r.Context(), link, deps.FetchURL)
+		if err != nil {
+			return writeErr(w, r, err)
+		}
+		roleAnswer(w, r, res)
+		return nil
+	})
+	reg.Handle("POST", "/api/bots/roles/remove", Group, true, func(w http.ResponseWriter, r *http.Request, raw []byte, _ bool) error {
+		body := parseMap(raw)
+		if err := deps.requireUserAction(r, body); err != nil {
+			return writeErr(w, r, err)
+		}
+		from, _ := body["from"].(string)
+		res, err := RemoveRoles(from)
+		if err != nil {
+			return writeErr(w, r, err)
+		}
+		roleAnswer(w, r, res)
 		return nil
 	})
 
@@ -488,6 +539,30 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 			out["previousThreadId"] = prev
 		}
 		httpx.JSON(w, r, http.StatusOK, out)
+		return nil
+	})
+
+	reg.Handle("POST", "/api/bots/:id/chats", Group, true, func(w http.ResponseWriter, r *http.Request, body []byte, _ bool) error {
+		m := parseMap(body)
+		if err := deps.requireUserAction(r, m); err != nil {
+			return writeErr(w, r, err)
+		}
+		bot, err := bots.GetBot(r.Context(), router.Param(r, "id"))
+		if err != nil {
+			return writeErr(w, r, err)
+		}
+		if bot == nil {
+			return writeErr(w, r, berr(404, "Bot not found"))
+		}
+		if deps.OpenChat == nil {
+			return writeErr(w, r, berr(503, "Chat creation unavailable"))
+		}
+		replace, _ := m["replace"].(string)
+		tid, created, err := deps.OpenChat(r.Context(), bot, replace)
+		if err != nil {
+			return writeErr(w, r, err)
+		}
+		httpx.JSON(w, r, http.StatusOK, map[string]any{"threadId": tid, "created": created})
 		return nil
 	})
 

@@ -37,6 +37,12 @@ var w3TabSkins = map[string]*w3TabSkin{
 		active: ui.Hex("#1a1a1f"), border: ui.Hex("#45454f"), activeEdge: ui.Hex("#45454f"),
 		accent: ui.Hex("#8578c7"), accentIn: ui.Hex("#4a4160"), fg: ui.Hex("#e4e4ea"), boldActive: true,
 	},
+	"qq2006": {
+		stops:       w3Stops("#eff7ff", 0.0, "#c2dbf5", 1.0),
+		activeStops: w3Stops("#ffffff", 0.0, "#e8f3ff", 1.0),
+		active:      colorWhite, border: ui.Hex("#6a95c4"), activeEdge: ui.Hex("#1c4a82"),
+		accent: ui.Hex("#6ab5ff"), accentIn: ui.Hex("#cce2fa"), fg: ui.Hex("#0b2545"), boldActive: true,
+	},
 }
 
 // w3SettingsBandH is the title band's height in the Settings window:
@@ -64,8 +70,9 @@ func (a *App) w3SettingsChrome(c *ui.Context) {
 	gwmSyncTrafficLights(a.sw.win, w3On(), gwmGOOS == "darwin") // the traffic lights; elsewhere its own, below
 	a.n1SyncCorners()                                           // n1_wincorners.go: a change shows at once
 	if !w3On() {
+		p := a.palette(c)
+		gwmWindowEdge(c, p, a.sw.win)
 		if a.swControlsRoom() > 0 {
-			p := a.palette(c)
 			ui.Row(c.Key("sw-ctl")).Absolute().Top(4.875 + (26-gwmCtlSize)/2).Right(6.5).AlignItems(ui.Center).Children(func() {
 				gwmWindowControls(c, p, a.sw.win) // the main window's, in the theme's colors (Discord: Xylo)
 			})

@@ -34,9 +34,12 @@ var hdsAccountKinds = []herdr.AgentKind{"claude", "codex"}
 
 // accounts is the logins cr's agent can start on besides the default one.
 func (cr *hdsCreating) accounts() []herdr.AgentAccount {
-	if cr.store == nil || cr.ws.Machine != "" || !cr.lazy ||
+	if cr.store == nil || !cr.lazy ||
 		!strings.HasPrefix(cr.ws.ID, "hc:") && !strings.HasPrefix(cr.pane, "hc:") {
-		return nil // another machine has its own; the herdr TUI can't start one
+		return nil // the herdr TUI can't start one
+	}
+	if cr.ws.Machine != "" { // it has its own (hd_far_new.go)
+		return herdr.State{Accounts: cr.farAccounts}.AccountsOf(cr.agent)
 	}
 	return cr.store.State().AccountsOf(cr.agent)
 }
@@ -125,6 +128,9 @@ func (a *App) hdsAccountChip(c *ui.Context, p *theme.Palette, cr *hdsCreating) {
 				if row("a-"+x.ID, x.Name, id == x.ID, p.Foreground) {
 					pick(x.ID)
 				}
+			}
+			if cr.ws.Machine != "" {
+				return // Settings has this computer's
 			}
 			ui.Row(c.Key("sep")).FillWidth().Padding(3, 4).Children(func() {
 				ui.Box(c).Grow(1).Height(1).Background(p.Border.Alpha(.6))
@@ -326,7 +332,7 @@ func (a *App) hdsAccountDialog(c *ui.Context, p *theme.Palette) {
 	label := func(t string) { g4Text(c, t, textXs, 13, 500, p.Foreground) }
 	msgDialog(c, p, "hds-account", &s.pres, s.open, cancel, 400, func() {
 		g4DlgHeader(c, p, title, "")
-		ui.Column(c).Gap(11.375).Padding(6.5, 19.5).Children(func() {
+		ui.Column(c).Gap(11.375).Padding(sgStep6, sgStep16).Children(func() {
 			if s.edit == "" {
 				ui.Row(c.Key("agents")).Gap(4.875).Children(func() {
 					for _, k := range hdsAccountKinds {
@@ -405,20 +411,15 @@ func (a *App) hdsAccountFolder(c *ui.Context, p *theme.Palette, label func(strin
 		if b.Hovered() || s.advanced {
 			fg = p.Foreground
 		}
-		deg := float32(-90)
-		if s.advanced {
-			deg = 0
-		}
-		deg = b.AnimateWith(advChevKey{}, deg, hoverDuration, a2PulseEase)
 		b.Children(func() {
-			ui.Icon(c, siChevronDown).Size(11.375, 11.375).TextColor(fg).Rotate(deg)
+			foldTurn(c, ui.Icon(c, siChevronDown).Size(11.375, 11.375).TextColor(fg), s.advanced, -90, 0)
 			ui.Text(c, T("settings.advanced.title", "Advanced")).FontSize(textXs).LineHeight(lhXs).TextColor(fg)
 		})
 		if b.Clicked() {
 			s.advanced = !s.advanced
 		}
-		if s.advanced {
-			ui.Column(c.Key("folder")).Gap(4.875).Children(func() {
+		foldBody(c, "folder", s.advanced, foldOpts{over: 6.5}, func(in ui.Element, _ bool) {
+			in.Gap(4.875).Children(func() {
 				label(T("settings.general.accountDir", "Folder"))
 				ph := "~/." + s.agent + "-work"
 				in := g3Input(c.Key("in"), p, &s.dir, ph)
@@ -430,7 +431,7 @@ func (a *App) hdsAccountFolder(c *ui.Context, p *theme.Palette, label func(strin
 					save()
 				}
 			})
-		}
+		})
 	})
 }
 

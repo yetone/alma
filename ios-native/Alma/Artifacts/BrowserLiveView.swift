@@ -44,20 +44,29 @@ struct BrowserLiveView: View {
     @State private var settledRoom: CGSize = .zero
     @State private var roomReport: Task<Void, Never>?
 
+    /// Beside a Duo's rail the tabs are a button there.
+    @Environment(\.sectionsBesideRail) private var rail
+
+    private var strip: [StripTab] {
+        live.tabs.map { StripTab(id: $0.id, title: $0.label, symbol: $0.url.isEmpty ? "plus.square" : "globe", agent: $0.agent, busy: $0.loading) }
+    }
+
+    private func addTab() {
+        live.newTab()
+        focusOnNextTab = true
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             addressBar
             Divider().overlay(Theme.Surface.separator)
-            if !live.tabs.isEmpty {
+            if !live.tabs.isEmpty, !rail {
                 WorkspaceTabStrip(
-                    tabs: live.tabs.map { StripTab(id: $0.id, title: $0.label, symbol: $0.url.isEmpty ? "plus.square" : "globe", agent: $0.agent, busy: $0.loading) },
+                    tabs: strip,
                     activeId: live.activeTabId,
                     onSelect: { live.viewTab($0) },
                     onClose: { live.closeTab($0) },
-                    onAdd: {
-                        live.newTab()
-                        focusOnNextTab = true
-                    }
+                    onAdd: addTab
                 )
                 Divider().overlay(Theme.Surface.separator)
             }
@@ -79,6 +88,20 @@ struct BrowserLiveView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if live.bound { typingBar }
+        }
+        .toolbar {
+            if rail, !live.tabs.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    WorkspaceTabMenu(
+                        title: "Browser", symbol: "square.on.square", new: "New Tab",
+                        tabs: strip,
+                        activeId: live.activeTabId,
+                        onSelect: { live.viewTab($0) },
+                        onClose: { live.closeTab($0) },
+                        onAdd: addTab
+                    ) {}
+                }
+            }
         }
         .onAppear { live.retain(path: path) }
         .onDisappear { live.release() }

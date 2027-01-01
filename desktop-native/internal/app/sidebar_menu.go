@@ -44,7 +44,7 @@ func (a *App) sbOpenMenu(id string, x, y float32) {
 	a.sb.menu = &sbMenuState{threadID: id, x: x, y: y}
 	a.sb.subOpen = ""
 	a.armedDelete = ""
-	a.cgLoad(a.client) // one given on a phone or in another window
+	a.cgLoad(a.client, id) // one given on a phone or in another window
 }
 
 const (
@@ -359,6 +359,9 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 			}
 			if !a.persThread(t.ID) && !sbIsCron(t) {
 				sub("group", luLayers, i18n.T("sidebar.groups.group", "Group")) // sb_groups.go
+				if a.sidebarMode == "smart" || len(a.sb.smart.state.Categories) > 0 {
+					sub("smartcat", ux23ISparkles, i18n.T("sidebar.smart.moveToCategory", "Smart category"))
+				}
 			}
 			if a.ux47Offer(t) {
 				if item("discard-draft", luX, p.Foreground, i18n.T("sidebar.contextMenu.discardDraft", "Discard draft"), p.Foreground) { // ux47_discard_draft.go
@@ -421,7 +424,7 @@ func (a *App) sbMenuDelete(id string) {
 func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y float32) ui.Element {
 	s := &a.sb
 	w := float32(104)
-	fixed := s.subOpen == "pin" || s.subOpen == "move" || s.subOpen == "bmove" || s.subOpen == "group" || s.subOpen == "bgroup" || s.subOpen == "ppast"
+	fixed := s.subOpen == "pin" || s.subOpen == "move" || s.subOpen == "bmove" || s.subOpen == "group" || s.subOpen == "bgroup" || s.subOpen == "smartcat" || s.subOpen == "ppast"
 	if fixed {
 		w = 208
 	}
@@ -488,6 +491,8 @@ func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y flo
 				ids = a.sbSelectedIDs()
 			}
 			a.sbGroupSubMenuItems(c, p, ids, fs, close)
+		case "smartcat": // sidebar_smart.go
+			a.sbSmartSubMenuItems(c, p, t.ID, fs, close)
 		case "status":
 			cur := sbThreadMeta(t).GtdStatus
 			for _, st := range sbGtdStatuses {
@@ -571,7 +576,11 @@ func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y flo
 
 // sbEnterSelect starts Select Mode with id picked, anchored at key.
 func (a *App) sbEnterSelect(id string, key any) {
+	if a.rcAllShown() { // one computer's chats are picked at a time
+		a.rcShowHost(a.rcHostID())
+	}
 	a.ux21OwnMove()
+	a.hdsPickLeave() // agents are picked apart (hds_select.go)
 	a.selectMode, a.selected = true, map[string]bool{id: true}
 	a.sb.selAnchor, a.sb.selFromAt = key, time.Time{}
 	// Select Mode hides the rows above the projects. One of those can be
@@ -633,9 +642,16 @@ func (a *App) sbPick(c *ui.Context, row ui.Element, id string, key any, rows ite
 	}
 }
 
+// sbIsCron reports whether t is a routine's run the person never wrote in:
+// not a chat to archive, snooze or group.
 func sbIsCron(t *api.Thread) bool {
-	return sbThreadMeta(t).IsCron
+	m := sbThreadMeta(t)
+	return m.IsCron && !m.CronFollowUp
 }
+
+// sbIsRun reports whether a routine started t, written in or not: never
+// settled by itself, a lead, shared with the team or the main chat.
+func sbIsRun(t *api.Thread) bool { return sbThreadMeta(t).IsCron }
 
 // sbShareWithTeam is ShareWithTeamMenuItem's toggle.
 func (a *App) sbShareWithTeam(id string, share bool) {
@@ -690,6 +706,7 @@ func (a *App) sbSummarize(ids []string) {
 func (a *App) sbConfirms(c *ui.Context, p *theme.Palette) {
 	a.sbGroupMenuView(c, p)
 	a.sbGroupDialog(c, p)
+	a.sbSmartOverlays(c, p)
 	a.botsSidebarDeleteDialog(c, p)
 	s := &a.sb
 	if s.delID != "" {
@@ -747,7 +764,7 @@ func (a *App) sbConfirms(c *ui.Context, p *theme.Palette) {
 			if g3AlertButton(c, p, false, i18n.T("common.cancel", "Cancel")).Clicked() {
 				s.wsDel = nil
 			}
-			if g3AlertButton(c, p, true, i18n.T("workspace.deleteKeepThreads.confirm", "Delete Project")).Clicked() && s.wsDel != nil {
+			if g3AlertButton(c, p, true, i18n.T("workspace.deleteKeepThreads.confirm", "Delete project")).Clicked() && s.wsDel != nil {
 				a.sbDeleteWorkspace(s.wsDel.ID)
 				s.wsDel = nil
 			}
@@ -777,7 +794,7 @@ func (a *App) sbDeleteWorkspace(id string) {
 }
 
 // sbWsMenu is a project header's context menu (w-48): open the folder,
-// filter its chats, delete the project.
+// change its icon, filter its chats, delete the project.
 func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 	s := &a.sb
 	open := s.wsMenu != nil
@@ -808,6 +825,15 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 	w := float32(156)
 	if openLabel != "" {
 		w = ux40MenuWidth(c, w, openLabel)
+	}
+	changeIcon, resetIcon := "", ""
+	if ws.ID != sbUncat { // pj_sideicon.go
+		changeIcon = i18n.T("herdr.menu.changeIcon", "Change icon…")
+		w = ux40MenuWidth(c, w, changeIcon)
+		if ws.Icon != nil && *ws.Icon != "" {
+			resetIcon = i18n.T("herdr.menu.resetIcon", "Reset icon")
+			w = ux40MenuWidth(c, w, resetIcon)
+		}
 	}
 	if a.sidebarMode == "project" {
 		trW := float32(13 + sbMenuItemGap)
@@ -852,6 +878,17 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 					s.wsMenu = nil
 				}
 			}
+			if changeIcon != "" {
+				if sbMenuItem(c, p, "icon", luImage, p.Foreground, changeIcon, p.Foreground, nil).Clicked() && open {
+					a.pjSideIconOpen(ws.ID)
+					s.wsMenu = nil
+				}
+				if resetIcon != "" && sbMenuItem(c, p, "icon-reset", luRotateCcw, p.Foreground, resetIcon, p.Foreground, nil).Clicked() && open {
+					a.pjSetIcon(ws, "")
+					s.wsMenu = nil
+				}
+				canOpen = true
+			}
 			if a.sidebarMode == "project" { // sb_filter.go + z9_threadorder.go
 				if canOpen {
 					menuSeparator(c, p)
@@ -891,7 +928,7 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 				if on {
 					tr = func() { ui.Icon(c, luCheck).Size(13, 13).TextColor(p.Foreground).Shrink(0).MarginStart(6.5) }
 				}
-				if sbMenuItem(c, p, "trust", luShieldCheck, p.Foreground, i18n.T("workspace.trustProject", "Trust This Project"), p.Foreground, tr).Clicked() && open {
+				if sbMenuItem(c, p, "trust", luShieldCheck, p.Foreground, i18n.T("workspace.trustProject", "Trust this project"), p.Foreground, tr).Clicked() && open {
 					a.tpSet(ws.ID, !on)
 					s.wsMenu = nil
 				}
@@ -911,7 +948,7 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 				if canOpen {
 					menuSeparator(c, p)
 				}
-				if sbMenuItem(c, p, "del", luTrash2, p.Destructive, i18n.T("workspace.deleteKeepThreads.menu", "Delete Project…"), p.Destructive, nil).Margin(0).Clicked() && open {
+				if sbMenuItem(c, p, "del", luTrash2, p.Destructive, i18n.T("workspace.deleteKeepThreads.menu", "Delete project…"), p.Destructive, nil).Margin(0).Clicked() && open {
 					w := *ws
 					s.wsDel = &w
 					s.wsDelCount = a.sbWsThreadCount(ws.ID)

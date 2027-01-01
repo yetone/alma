@@ -49,8 +49,8 @@ func TestSbForkOf(t *testing.T) {
 
 // The plain list: forks under their source, a fork's fork under it, in
 // the list's order; a /new continuation and other chats stay put. A
-// source of forks starts open even with "Fold a lead's chats" on, and its
-// chevron folds them.
+// source of forks starts open, or folded with "Fold child chats" on (X:
+// @LockUrLep), and its mark folds and opens them.
 func TestForkNestPlainList(t *testing.T) {
 	a := New()
 	a.threads = forkTestThreads()
@@ -69,8 +69,12 @@ func TestForkNestPlainList(t *testing.T) {
 		t.Fatalf("depth %v kids %v", n.depth, n.kids)
 	}
 	a.settingsTree = map[string]any{"ui": map[string]any{"foldLeadThreads": true}}
-	if got := strings.Join(ids(), ","); got != "o1,p1,f1,f2,f3,c1" {
-		t.Fatalf("with leads folded by default: %s, want the forks open", got)
+	if got := strings.Join(ids(), ","); got != "o1,p1,c1" {
+		t.Fatalf("with child chats folded by default: %s, want the forks folded", got)
+	}
+	n.folded = map[string]bool{"p1": false}
+	if got := strings.Join(ids(), ","); got != "o1,p1,f1,f3,c1" {
+		t.Fatalf("opened by hand: %s, want its forks, with the one that has its own still folded", got)
 	}
 	n.folded = map[string]bool{"p1": true}
 	if got := strings.Join(ids(), ","); got != "o1,p1,c1" {
@@ -79,6 +83,39 @@ func TestForkNestPlainList(t *testing.T) {
 	a.current = "f2"
 	if got := strings.Join(ids(), ","); got != "o1,p1,f1,f2,c1" {
 		t.Fatalf("folded with a fork's fork open: %s, want it and its way up kept", got)
+	}
+}
+
+// A routine's run the person wrote in sits under its conversation, and is
+// archived by hand only
+// (X: @bxgz233).
+func TestRunFollowUpNests(t *testing.T) {
+	now := time.Now().UTC()
+	at := func(d time.Duration) string { return now.Add(-d).Format(time.RFC3339) }
+	a := New()
+	a.threads = []api.Thread{
+		{ID: "r1", Title: "Daily check", Metadata: json.RawMessage(`{"isCron":true,"cronFor":"home","cronFollowUp":true}`), UpdatedAt: at(0)},
+		{ID: "o1", Title: "Other chat", UpdatedAt: at(time.Minute)},
+		{ID: "home", Title: "Trip notes", UpdatedAt: at(2 * time.Minute)},
+		{ID: "r2", Title: "Lone check", Metadata: json.RawMessage(`{"isCron":true,"cronFor":"gone","cronFollowUp":true}`), UpdatedAt: at(3 * time.Minute)},
+	}
+	var out []string
+	for _, ri := range a.leadNestRows([]int{0, 1, 2, 3}) {
+		out = append(out, a.threads[ri].ID)
+	}
+	if got, want := strings.Join(out, ","), "o1,home,r1,r2"; got != want {
+		t.Fatalf("rows %s, want %s", got, want)
+	}
+	if n := &a.leadHub().nest; n.depth["r1"] != 1 || n.kids["home"] != 1 || n.depth["r2"] != 0 {
+		t.Fatalf("depth %v kids %v", n.depth, n.kids)
+	}
+	run := &a.threads[0]
+	if sbIsCron(run) || !sbIsRun(run) {
+		t.Fatal("a run written in is a chat to archive, but still a routine's")
+	}
+	quiet := api.Thread{ID: "q", Metadata: json.RawMessage(`{"isCron":true,"cronFor":"home"}`)}
+	if !sbIsCron(&quiet) || sbForkOf(&quiet) != "" {
+		t.Fatal("a run nobody wrote in is no chat of the list")
 	}
 }
 
@@ -149,8 +186,8 @@ func TestForkNestGtdAndProjects(t *testing.T) {
 	}
 }
 
-// In GTD, the layout the request came from: a fork's title lines up with
-// its source's past the chevron, the chevron folds it, and the menu's
+// In GTD, the layout the request came from: a fork stands one step in under
+// its source, the arrow after the source's title folds it, and the menu's
 // Copy Link beside "Have Alma read this conversation" copies the link.
 func TestForkNestGtdSidebar(t *testing.T) {
 	i18n.SetLanguage("en")
@@ -187,11 +224,11 @@ func TestForkNestGtdSidebar(t *testing.T) {
 	if fork.Y <= src.Y {
 		t.Errorf("the fork (y %.1f) is not under its source (y %.1f)", fork.Y, src.Y)
 	}
-	if d := fork.X - src.X; d < -1 || d > 1 {
-		t.Errorf("the fork's title at x %.1f, its source's at %.1f: not lined up", fork.X, src.X)
+	if d := fork.X - src.X; d < 12 || d > 20 {
+		t.Errorf("the fork's title at x %.1f, its source's at %.1f: want one step in", fork.X, src.X)
 	}
-	if src.X-other.X < 10 {
-		t.Errorf("the source's title (x %.1f) not past its chevron (others at %.1f)", src.X, other.X)
+	if d := src.X - other.X; d < -1 || d > 1 {
+		t.Errorf("the source's title starts at x %.1f, other chats' at %.1f", src.X, other.X)
 	}
 	dir := os.Getenv("ALMA_E2E_SHOTS")
 	if dir != "" {
@@ -203,7 +240,7 @@ func TestForkNestGtdSidebar(t *testing.T) {
 	}
 	tt.ClickAt(fold.X+fold.W/2, fold.Y+fold.H/2)
 	tt.Move(600, 600)
-	frames(16)
+	frames(45) // the fold is over
 	if a.current != "" {
 		t.Fatalf("the fold opened %q", a.current)
 	}

@@ -39,6 +39,7 @@ func (s *Server) swarmGoRegister(r *router.Registry) {
 		dir = store.DataDir()
 	}
 	s.swarms = swarm.New(swarm.Options{
+		Far:  s.herdrRT.FarSwarms().Ask,
 		Dir:  filepath.Join(dir, "swarms"),
 		Host: func() swarm.Host { return swarmHost{s.herdrRT, s.herdrSvc} },
 		Branch: func(dir, name string) string {

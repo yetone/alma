@@ -39,10 +39,6 @@ type (
 	cvIndGLMountKey struct{}
 	cvIndSpinKey    struct{}
 	cvIndPulseKey   struct{}
-	cvIndChevKey    struct{}
-	cvIndColHKey    struct{}
-	cvIndColOKey    struct{}
-	cvIndColStKey   struct{}
 )
 
 // cvIndT is one thread's indicator and banner state.
@@ -204,7 +200,7 @@ func cvIndTodosOf(msgs []api.Message) []api.CVIndTodo {
 func (a *App) cvIndTodos(ts *threadState, t *cvIndT) []api.CVIndTodo {
 	var msgs []api.Message
 	if ts.data != nil {
-		msgs = ts.data.Messages
+		msgs = a.shownMsgs(ts)
 	}
 	if sig := cvIndTodoSig(msgs); sig != t.sig {
 		t.sig = sig
@@ -250,52 +246,9 @@ func cvIndChevron(c *ui.Context, p *theme.Palette, expanded bool) {
 	mcChevron(c, ch, !expanded)
 }
 
-type cvIndColSt struct {
-	h      float32
-	open   bool
-	moving bool
-}
-
-// cvIndCollapse reveals or hides a card body between height 0 and auto using
-// mcSpringSoft with an asymmetric fade so rapid toggles stay continuous.
+// cvIndCollapse is a card's body under its header (fold.go).
 func cvIndCollapse(c *ui.Context, key string, open bool, fn func()) {
-	outer := ui.Column(c.Key(key)).Shrink(0).Clip()
-	st := ui.Local(outer, cvIndColStKey{}, func() cvIndColSt { return cvIndColSt{open: open} })
-	if st.open != open {
-		st.open, st.moving = open, true
-	}
-	var inner ui.Element
-	outer.Children(func() {
-		inner = ui.Column(c).Shrink(0)
-		inner.Children(fn)
-	})
-	if h := inner.LayoutBounds().H; h > 0 {
-		st.h = h
-	}
-	target, op := st.h*boolf(open), boolf(open)
-	snap := !st.moving || c.Preferences().ReduceMotion || w3On()
-	if snap {
-		outer.Jump(cvIndColHKey{}, target)
-		outer.Jump(cvIndColOKey{}, op)
-		st.moving = false
-		if !open {
-			outer.Height(0).Opacity(0)
-		}
-		return
-	}
-	od := 130 * time.Millisecond
-	if open {
-		od = 200 * time.Millisecond
-	}
-	h := outer.Spring(cvIndColHKey{}, target, mcSpringSoft)
-	o := outer.AnimateWith(cvIndColOKey{}, op, od, hdcEaseOut)
-	outer.Height(max(0, h)).Opacity(min(max(o, 0), 1))
-	if st.h > 0 && h < st.h {
-		inner.Translate(0, -3*(1-min(max(h/st.h, 0), 1)))
-	}
-	if outer.Settled(cvIndColHKey{}) && outer.Settled(cvIndColOKey{}) {
-		st.moving = false
-	}
+	foldBody(c, key, open, foldOpts{}, func(in ui.Element, _ bool) { in.Children(fn) })
 }
 
 // cvIndListMax is the most an open list takes over the composer: a plan of
@@ -931,17 +884,18 @@ func (a *App) cvFocusActivityCard(c *ui.Context, p *theme.Palette, current strin
 		b.Children(func() {
 			cvIndText(c, label, textXs, 13, p.MutedForeground).FontWeight(500)
 			if has {
-				ch := ui.Icon(c, cviiChevronDown).Size(11.375, 11.375).TextColor(p.MutedForeground).Shrink(0)
-				ch.Rotate(ch.AnimateWith(cvIndChevKey{}, 180*boolf(st.expanded), 200*time.Millisecond, twDefault))
+				foldTurn(c, ui.Icon(c, cviiChevronDown).Size(11.375, 11.375).TextColor(p.MutedForeground).Shrink(0), st.expanded, 0, 180)
 			}
 		})
-		if st.expanded && has {
-			ui.Scroll(c.Key("cv-focus-steps")).MaxHeight(130).Padding(0, 13, 3.25, 13).Children(func() {
-				for _, line := range recent {
-					cvIndText(c, line, textSm, 16.25, p.MutedForeground.Alpha(0.7)).MaxLines(1).Ellipsis("…").Padding(1.625, 0)
-				}
+		foldBody(c, "steps", st.expanded && has, foldOpts{}, func(in ui.Element, _ bool) {
+			in.Children(func() {
+				ui.Scroll(c.Key("cv-focus-steps")).MaxHeight(130).Padding(0, 13, 3.25, 13).Children(func() {
+					for _, line := range recent {
+						cvIndText(c, line, textSm, 16.25, p.MutedForeground.Alpha(0.7)).MaxLines(1).Ellipsis("…").Padding(1.625, 0)
+					}
+				})
 			})
-		}
+		})
 		// shimmer-text: a light band sweeping the label every 2s.
 		if !cvIndPulseStill { // mp_shimmer.go: the 2s sweep
 			m1ShimmerOn(c, p, ui.RichText(c, mpShimmer(c, p, []ui.Span{{Text: current, Size: textSm}})...).FontSize(textSm).LineHeight(16.25/textSm).

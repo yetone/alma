@@ -307,6 +307,9 @@ func (s *System) ReadGlyphs(scale float32, opaque bool) GlyphReader {
 	return GlyphReader{s: s, scale: scale, opaque: opaque && s.subpixel}
 }
 
+// Generation is System.Generation. alma patch
+func (r *GlyphReader) Generation() uint64 { return r.s.gen }
+
 // Close lets others use the system. alma patch
 func (r *GlyphReader) Close() { r.s.mu.Unlock() }
 
@@ -415,6 +418,9 @@ func (s *System) placement(f *Font, scale float32, subpixel bool) placement {
 	pl, ok := s.places[pk]
 	if !ok {
 		pl.n, pl.round = s.engine().positions(f, scale, subpixel)
+		if f.pixel {
+			pl.n, pl.round = 1, true
+		}
 		pl.n = max(pl.n, 1)
 		s.places[pk] = pl
 	}

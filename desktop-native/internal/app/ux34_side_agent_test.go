@@ -36,22 +36,54 @@ type ux34AgentRig struct {
 	frames  []map[string]any // the thread socket's, {type, data}
 	rpcs    []string         // what the agents were told
 	paths   []string         // every request, for a wait that ran out
+	chats   map[string][]any // the messages of the threads made, by id
+
+	// ux34_side_home_test.go: another computer, whose server answers under
+	// ux34FarPath, what its threads' ids start with, and its side chats
+	// (nil: it is too old to list them).
+	far   *ux34AgentRig
+	ids   string
+	sides []any
+	// machine: it is one of this computer's mesh (hc), whose agents are in
+	// this one's list and whose Alma, unless it has none, answers under
+	// hdFarPath.
+	machine   string
+	noAlma    bool
+	noDisplay bool // what its /api/health says (hd_far_screen_test.go)
 }
 
 func (r *ux34AgentRig) serve(w http.ResponseWriter, q *http.Request) {
+	farPath := ux34FarPath
+	if r.far != nil && r.far.machine != "" {
+		farPath = hdFarPath + r.far.machine
+	}
+	if at, ok := strings.CutPrefix(q.URL.Path, farPath); ok && r.far != nil {
+		if r.far.noAlma {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = w.Write([]byte(`{"error":"There is no Alma running there","code":"no_alma"}`))
+			return
+		}
+		q.URL.Path = at
+		r.far.serve(w, q)
+		return
+	}
 	js := func(v any) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(v)
 	}
-	socket := func(hello []any, got func(map[string]any)) {
+	socket := func(hello []any, got func(m map[string]any, reply func(any))) {
 		c, err := websocket.Accept(w, q, nil)
 		if err != nil {
 			return
 		}
 		defer c.CloseNow()
-		for _, v := range hello {
+		say := func(v any) {
 			b, _ := json.Marshal(v)
 			_ = c.Write(q.Context(), websocket.MessageText, b)
+		}
+		for _, v := range hello {
+			say(v)
 		}
 		for {
 			_, b, err := c.Read(q.Context())
@@ -60,7 +92,7 @@ func (r *ux34AgentRig) serve(w http.ResponseWriter, q *http.Request) {
 			}
 			var m map[string]any
 			if got != nil && json.Unmarshal(b, &m) == nil {
-				got(m)
+				got(m, say)
 			}
 		}
 	}
@@ -70,15 +102,37 @@ func (r *ux34AgentRig) serve(w http.ResponseWriter, q *http.Request) {
 	pane := q.URL.Query().Get("pane")
 	switch p := q.URL.Path; {
 	case p == "/ws/herdr":
-		socket([]any{map[string]any{"type": "herdr", "online": true}, map[string]any{"type": "snapshot", "snapshot": ux34AgentSnapshot()}}, nil)
+		snap := ux34AgentSnapshot()
+		if r.far != nil && r.far.machine != "" {
+			snap["workspaces"].([]any)[0].(map[string]any)["machine"] = r.far.machine
+		}
+		socket([]any{map[string]any{"type": "herdr", "online": true}, map[string]any{"type": "snapshot", "snapshot": snap}}, nil)
 	case strings.HasPrefix(p, "/ws/herdr"):
 		socket(nil, nil)
 	case p == "/ws/threads":
-		socket(nil, func(m map[string]any) {
+		socket(nil, func(m map[string]any, reply func(any)) {
 			r.mu.Lock()
 			r.frames = append(r.frames, m)
 			r.mu.Unlock()
+			// A question taken is said back, as the server does. One that
+			// never is has the app read the thread again (watchOptimistic).
+			if d, _ := m["data"].(map[string]any); m["type"] == "generate_response" {
+				id, _ := d["threadId"].(string)
+				reply(map[string]any{"type": "message_added", "data": r.keep(id, d["userMessage"], d["userMessageMetadata"])})
+			}
 		})
+	case p == "/api/health" && r.ids != "":
+		js(map[string]any{"status": "ok", "display": !r.noDisplay})
+	case p == "/api/simulators" && r.ids != "":
+		js(map[string]any{"devices": []any{map[string]any{"udid": "SIM1", "name": "iPhone 17", "state": "Booted", "runtime": "iOS 26"}}})
+	case p == "/api/herdr/open-url" && r.ids != "":
+		js(map[string]any{"window": map[string]any{"id": 7}})
+	case p == "/api/side-chats" && r.sides != nil:
+		js(r.sides)
+	case p == "/api/models" && r.ids != "":
+		js(map[string]any{"data": []any{map[string]any{"providerId": "q", "id": "far", "name": "Far Model"}}})
+	case p == "/api/settings" && r.ids != "":
+		js(map[string]any{"chat": map[string]any{"defaultModel": "q:far"}})
 	case p == "/api/herdr/chat/context":
 		r.mu.Lock()
 		text, hold := r.record, r.hold
@@ -124,16 +178,49 @@ func (r *ux34AgentRig) serve(w http.ResponseWriter, q *http.Request) {
 		_ = json.NewDecoder(q.Body).Decode(&body)
 		r.mu.Lock()
 		r.created = append(r.created, body)
-		id := fmt.Sprintf("side-%d", len(r.created))
+		id := fmt.Sprintf("%sside-%d", r.ids, len(r.created))
+		if r.chats == nil {
+			r.chats = map[string][]any{}
+		}
+		r.chats[id] = []any{}
 		r.mu.Unlock()
 		js(map[string]any{"id": id, "title": body["title"], "model": body["model"], "metadata": map[string]any{"sideChat": body["sideChat"]}})
 	case p == "/api/threads":
 		js([]any{})
+	case r.chat(strings.TrimPrefix(p, "/api/threads/")) != nil && q.Method == http.MethodGet:
+		id := strings.TrimPrefix(p, "/api/threads/")
+		js(map[string]any{"id": id, "messages": r.chat(id)})
 	case strings.HasSuffix(p, "/files"):
 		js(map[string]any{"files": []any{}})
 	default:
 		http.NotFound(w, q)
 	}
+}
+
+// keep is a question put in the thread at id, as it is kept.
+func (r *ux34AgentRig) keep(id string, message, metadata any) any {
+	m := map[string]any{"id": fmt.Sprintf("%s-m%d", id, len(r.chat(id))+1), "threadId": id, "message": message, "metadata": metadata}
+	r.put(id, m)
+	return m
+}
+
+// put adds a message to the thread at id, on the computer that has it.
+func (r *ux34AgentRig) put(id string, m any) {
+	if r.far != nil && strings.HasPrefix(id, r.far.ids) {
+		r = r.far
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.chats[id] != nil {
+		r.chats[id] = append(r.chats[id], m)
+	}
+}
+
+// chat is the messages of the thread at id, nil for one never made.
+func (r *ux34AgentRig) chat(id string) []any {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.chats[id])
 }
 
 func ux34AgentSnapshot() map[string]any {
@@ -153,7 +240,11 @@ func ux34AgentSnapshot() map[string]any {
 	}
 }
 
-func newUx34AgentRig(t *testing.T, dark bool) *ux34AgentRig {
+func newUx34AgentRig(t *testing.T, dark bool) *ux34AgentRig { return newUx34RigWith(t, dark, nil) }
+
+// newUx34RigWith is newUx34AgentRig with another computer remembered, when
+// far is set; the page shows the agent there.
+func newUx34RigWith(t *testing.T, dark bool, far *ux34AgentRig) *ux34AgentRig {
 	t.Helper()
 	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
 	ux34Sides = map[string]*ux34Side{}
@@ -162,7 +253,7 @@ func newUx34AgentRig(t *testing.T, dark bool) *ux34AgentRig {
 		clear(ux34Busy)
 		clear(ux34Prompt)
 	})
-	r := &ux34AgentRig{t: t, ch: make(chan func(), 4096), record: "The drafts moved."}
+	r := &ux34AgentRig{t: t, ch: make(chan func(), 4096), record: "The drafts moved.", far: far}
 	srv := httptest.NewServer(http.HandlerFunc(r.serve))
 	t.Cleanup(srv.Close)
 
@@ -180,14 +271,23 @@ func newUx34AgentRig(t *testing.T, dark bool) *ux34AgentRig {
 	mode := map[bool]string{true: "dark", false: "light"}[dark]
 	a.settingsTree = map[string]any{"general": map[string]any{"theme": mode}, "chat": map[string]any{"defaultModel": "p:m1"}}
 	a.themeSetting = mode
-	a.hds.reg = herdr.NewRegistry(srv.URL, noDisplayRemote(nil), hdsPrefs{})
+	var remote herdr.Remote = noDisplayRemote(nil)
+	host := herdr.LocalHostID
+	if far != nil && far.machine == "" {
+		remote, host = rcFakeRemote{[]herdr.RemoteHost{{ID: "pc", Label: "mac-mini"}}}, "pc"
+		base := bdRemoteBase
+		bdRemoteBase = func(id string) string { return srv.URL + strings.TrimSuffix(ux34FarPath, "pc") + id }
+		t.Cleanup(func() { bdRemoteBase = base })
+	}
+	a.hds.reg = herdr.NewRegistry(srv.URL, remote, hdsPrefs{})
+	a.hds.reg.Refresh()
 	a.hds.watched = map[string]bool{}
 	a.hds.reg.Subscribe(func() { a.update(func() {}) }) // reads the computers, as hdsConnect's does
 	t.Cleanup(a.hds.reg.Close)
 	r.a, r.tt = a, ui.NewTester(a.View, 1440, 860)
 	r.tt.SetScale(2)
 	r.tt.SetDark(dark)
-	a.hdsOpenPane(herdr.LocalHostID, "p1")
+	a.hdsOpenPane(host, "p1")
 	r.until("the agent's chat", func() bool { return r.tt.HasText("Writes are batched every 300 ms") && a.socket.Session() != 0 })
 	return r
 }
@@ -195,11 +295,15 @@ func newUx34AgentRig(t *testing.T, dark bool) *ux34AgentRig {
 // until draws frames and runs posted work until ok holds.
 func (r *ux34AgentRig) until(what string, ok func() bool) {
 	r.t.Helper()
-	for end := time.Now().Add(6 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+	r.tt.Frame() // what the test did just now draws, as a click's does
+	// A frame takes many times longer on a busy machine: some are always drawn.
+	end := time.Now().Add(6 * time.Second)
+	for n := 0; n < 40 || time.Now().Before(end); n++ {
 		r.frame()
 		if ok() {
 			return
 		}
+		time.Sleep(2 * time.Millisecond)
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -207,14 +311,12 @@ func (r *ux34AgentRig) until(what string, ok func() bool) {
 }
 
 func (r *ux34AgentRig) frame() {
-	for {
-		select {
-		case fn := <-r.ch:
-			fn()
-			continue
-		default:
-		}
-		break
+	posted := len(r.ch)
+	for range posted {
+		(<-r.ch)()
+	}
+	if posted > 0 {
+		r.tt.Frame() // as the window's Update has it draw again, once for all
 	}
 	r.tt.Advance(16 * time.Millisecond)
 	if r.a.sideHd != "" || r.a.current != "" || !r.a.artHdMode() {
@@ -235,18 +337,21 @@ func (r *ux34AgentRig) sent(typ, thread string) (out []map[string]any) {
 }
 
 // answer has the thread's turn come in and end.
-func (r *ux34AgentRig) answer(thread, question, text string) {
+func (r *ux34AgentRig) answer(thread, question, text string) { r.answerIn(r.a, thread, question, text) }
+
+func (r *ux34AgentRig) answerIn(a *App, thread, question, text string) {
 	add := func(m api.Message) {
 		m.ThreadID = thread
+		r.put(thread, m)
 		b, _ := json.Marshal(m)
-		r.a.handleEvent(api.Event{Type: "message_added", Data: b})
+		a.handleEvent(api.Event{Type: "message_added", Data: b})
 	}
-	r.a.handleEvent(ev("thread_generating", map[string]any{"id": thread, "isGenerating": true}))
+	a.handleEvent(ev("thread_generating", map[string]any{"id": thread, "isGenerating": true}))
 	if question != "" {
 		add(ux34Msg(thread+"-u", "user", question))
 	}
 	add(ux34Msg(thread+"-a", "assistant", text))
-	r.a.handleEvent(ev("thread_generating", map[string]any{"id": thread, "isGenerating": false}))
+	a.handleEvent(ev("thread_generating", map[string]any{"id": thread, "isGenerating": false}))
 }
 
 func (r *ux34AgentRig) say(text string) {
@@ -307,6 +412,7 @@ func TestUx34AgentSideChats(t *testing.T) {
 
 	// The other agent has its own; back here both are open still.
 	a.hdsOpenPane(herdr.LocalHostID, "p2")
+	a.artOpen(artTabSideChat)
 	r.until("Codex's side chats", func() bool {
 		return a.ux34Parent() == "agent:"+herdr.LocalHostID+":s-p2" && r.tt.HasText("Ask about this session without interrupting Codex")
 	})

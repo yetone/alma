@@ -270,7 +270,7 @@ func (a *App) relayNoteRow(c *ui.Context, p *theme.Palette, key string, n *relay
 				ui.Text(c, title).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).Unselectable()
 			})
 			ic := ui.Icon(c, msgIcChevronDown).Size(9.75, 9.75).Shrink(0).TextColor(p.MutedForeground)
-			ic.Rotate(180 * ic.AnimateWith("rot", boolf(open), hoverDuration, twDefault))
+			mcChevron(c, ic, open)
 		})
 		ui.Column(c.Key("card")).AlignSelf(ui.Stretch).Children(func() {
 			a.msgCollapse(c, id, open, func() {

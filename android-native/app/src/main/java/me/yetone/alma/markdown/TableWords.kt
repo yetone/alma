@@ -13,6 +13,7 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.IntState
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -114,11 +115,11 @@ internal class CellWords(private val said: InlineWords, private val style: TextS
         else -> 0
     }
 
-    fun draw(scope: DrawScope, color: Color, globe: Globe?, x: Int, y: Int) {
+    fun draw(scope: DrawScope, color: Color, marks: Marks?, x: Int, y: Int) {
         val l = laid ?: return
         with(scope) {
             drawText(l, color, Offset((x + side).toFloat(), y.toFloat()))
-            drawIcons(l, icons, globe, x + side, y)
+            drawIcons(l, icons, marks, x + side, y)
         }
     }
 
@@ -143,23 +144,26 @@ internal class CellWords(private val said: InlineWords, private val style: TextS
 
 private fun Rect.inflate(x: Float, y: Float) = Rect(left - x, top - y, right + x, bottom + y)
 
-/** What stands for a site without an icon, as [FaviconGlyph] draws it. */
-internal class Globe(val painter: Painter, val tint: ColorFilter)
+/** What stands for a site without an icon and for a file, as [FaviconGlyph] draws it: by the symbol's name. */
+internal class Marks(val painters: Map<String, Painter>, val tint: ColorFilter)
 
 @Composable
-internal fun globe(needed: Boolean): Globe? {
-    if (!needed) return null
-    val painter = rememberVectorPainter(symbol("globe"))
+internal fun marks(needed: Set<String>): Marks? {
+    if (needed.isEmpty()) return null
+    val painters = LinkedHashMap<String, Painter>()
+    for (name in needed) key(name) { painters[name] = rememberVectorPainter(symbol(name)) }
     val color = Sys.secondaryLabel
-    return remember(painter, color) { Globe(painter, ColorFilter.tint(color)) }
+    return remember(painters, color) { Marks(painters, ColorFilter.tint(color)) }
 }
 
-internal val List<AnnotatedString.Range<String>>.needGlobe get() = any { Favicons.cached(it.item)?.image == null }
+/** The symbols that stand in these icons' places: none for one that has its picture. */
+internal val List<AnnotatedString.Range<String>>.symbols: List<String>
+    get() = mapNotNull { if (Favicons.cached(it.item)?.image == null) Favicons.symbol(it.item) else null }
 
 private fun middle(size: IntSize, of: IntSize) = Alignment.Center.align(size, of, LayoutDirection.Ltr)
 
 /** The sites' [icons] in the words [l], which start at [x], [y]: each where [FaviconGlyph] would be. */
-internal fun DrawScope.drawIcons(l: TextLayoutResult, icons: List<AnnotatedString.Range<String>>, globe: Globe?, x: Int, y: Int) {
+internal fun DrawScope.drawIcons(l: TextLayoutResult, icons: List<AnnotatedString.Range<String>>, marks: Marks?, x: Int, y: Int) {
     if (icons.isEmpty()) return
     val side = Favicons.side.dp.roundToPx()
     val gap = Favicons.gap.dp.roundToPx()
@@ -179,10 +183,11 @@ internal fun DrawScope.drawIcons(l: TextLayoutResult, icons: List<AnnotatedStrin
             val corner = IntOffset(left, top) + middle(size = room, of = IntSize(w, h))
             val shape = Path().apply { addRoundRect(RoundRect(Rect(corner.toOffset(), room.toSize()), round)) }
             clipPath(shape) { drawImage(image, dstOffset = corner + middle(size, room), dstSize = size) }
-        } else if (globe != null) {
+        } else {
+            val painter = marks?.painters?.get(Favicons.symbol(icon.item)) ?: return@forEachIndexed
             val s = (Favicons.side.dp * SYM_CANVAS).roundToPx()
             translate((left + (w - s) / 2).toFloat(), (top + (h - s) / 2).toFloat()) {
-                with(globe.painter) { draw(Size(s.toFloat(), s.toFloat()), colorFilter = globe.tint) }
+                with(painter) { draw(Size(s.toFloat(), s.toFloat()), colorFilter = marks.tint) }
             }
         }
     }
@@ -205,8 +210,8 @@ internal class RowWords(val cells: Array<CellWords?>) {
     /** Column [c]'s words start [x] pixels into the row; true when they did not before. */
     fun start(c: Int, x: Int): Boolean = (starts[c] != x).also { starts[c] = x }
 
-    fun draw(scope: DrawScope, color: Color, globe: Globe?, top: Int) {
-        for (c in cells.indices) cells[c]?.draw(scope, color, globe, starts[c], top)
+    fun draw(scope: DrawScope, color: Color, marks: Marks?, top: Int) {
+        for (c in cells.indices) cells[c]?.draw(scope, color, marks, starts[c], top)
     }
 
     /** The link a finger at [at] is on, the words being [top] under the row's upper edge. */
@@ -217,13 +222,13 @@ internal class RowWords(val cells: Array<CellWords?>) {
 /** The words [row] draws, [top] under its upper edge. [moved] counts the times
  *  a column changed places, which a row that keeps its size does not notice. */
 @Composable
-internal fun RowWordsView(row: RowWords, color: Color, globe: Globe?, top: Int, moved: IntState) = Spacer(
+internal fun RowWordsView(row: RowWords, color: Color, marks: Marks?, top: Int, moved: IntState) = Spacer(
     Modifier
         .semantics { if (row.spoken.isNotEmpty()) text = row.spoken }
         .then(if (row.linked) Modifier.opensLinks(row, top) else Modifier)
         .drawBehind {
             moved.intValue
-            row.draw(this, color, globe, top)
+            row.draw(this, color, marks, top)
         },
 )
 
@@ -254,7 +259,7 @@ internal class TableWords private constructor(val rows: List<RowWords>, private 
 
     /** Sites whose icon was not there when the words were made. */
     val waits: Set<String> = rows.flatMapTo(HashSet()) { row -> row.cells.flatMap { it?.waits.orEmpty() } }
-    val needGlobe = rows.any { row -> row.cells.any { it?.icons?.needGlobe == true } }
+    val symbols = rows.flatMapTo(HashSet()) { row -> row.cells.flatMap { it?.icons?.symbols.orEmpty() } }
 
     /** With the icons that have come since; only the cells they are in are made again. */
     fun arrived(table: List<List<TableCell>>): TableWords {

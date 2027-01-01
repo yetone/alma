@@ -312,6 +312,12 @@ extension AgentCommand {
         guard rewindable else { return list }
         return list.filter { $0.name != "rewind" } + [rewind]
     }
+
+    /// Alma's side chat, wherever the agent's session can have one.
+    static func withSide(_ list: [AgentCommand], _ offered: Bool) -> [AgentCommand] {
+        guard offered else { return list }
+        return list.filter { $0.name != "side" } + [AgentCommand("side", String(localized: "Ask about this session without interrupting the agent"))]
+    }
 }
 
 extension EnvironmentValues {

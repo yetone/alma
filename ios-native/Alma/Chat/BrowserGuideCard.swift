@@ -1,9 +1,10 @@
 import SwiftUI
 
 /// The guide under a turn that needed the user's browser: what will happen,
-/// in a picture, then the steps, with the buttons pressed on the computer
-/// and its screen a tap away for the two that take a hand there. It sees by
-/// itself when the extension connects, and lets the chat go on.
+/// in a picture, then the button that opens the extension in the Chrome Web
+/// Store on the computer, or the steps by hand, with the computer's screen a
+/// tap away for what takes a hand there. It sees by itself when the
+/// extension connects, and lets the chat go on.
 struct BrowserGuideCard: View {
     let guide: BrowserGuideModel
     let model: ThreadModel
@@ -41,9 +42,15 @@ struct BrowserGuideCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 heading
                 if state == .install {
-                    if guide.canHelp { steps } else { elsewhere }
+                    if !guide.canHelp { elsewhere } else if guide.viaStore { store } else { steps }
                 }
-                if guide.opened, state != .ready, guide.canHelp { screenButton.padding(.top, 14).padding(.leading, state == .install ? 32 : 0) }
+                if guide.opened, state != .ready, guide.canHelp {
+                    Group {
+                        if state == .install, guide.otherWay != nil { waiting.padding(.top, 14) }
+                        screenButton.padding(.top, 14)
+                    }
+                    .padding(.leading, state == .install && !guide.viaStore ? 32 : 0)
+                }
                 if let f = guide.failure ?? folderError {
                     Text(f).font(.footnote).foregroundStyle(Theme.Text.destructive).padding(.top, 10)
                 }
@@ -59,6 +66,7 @@ struct BrowserGuideCard: View {
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.Palette.border, lineWidth: 0.5))
         .frame(maxWidth: 468)
         .animation(reduceMotion ? nil : Motion.snappy, value: guide.opened)
+        .animation(reduceMotion ? nil : Motion.snappy, value: guide.viaStore)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("browserGuideCard")
     }
@@ -103,8 +111,29 @@ struct BrowserGuideCard: View {
     }
 
     private var elsewhere: some View {
-        Text("Open this chat in Alma on your computer: the steps and the folder are there.")
+        Text("Open this chat in Alma on your computer and add it there.")
             .font(.subheadline).foregroundStyle(Theme.Text.primary).fixedSize(horizontal: false, vertical: true).padding(.top, 12)
+    }
+
+    // MARK: the store
+
+    @ViewBuilder private var store: some View {
+        if guide.noBrowser {
+            Text("Get Chrome on your computer, or another browser built on it")
+                .font(.subheadline).foregroundStyle(Theme.Text.primary).fixedSize(horizontal: false, vertical: true).padding(.top, 12)
+        } else if guide.browsers.count > 1 {
+            picker.padding(.top, 12)
+        }
+    }
+
+    /// What is left once the page is open there.
+    private var waiting: some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.mini)
+            (guide.viaStore ? Text("Add Alma Browser on the page that opened on your computer") : Text("Waiting for the extension…"))
+                .font(.subheadline).foregroundStyle(Theme.Text.primary).fixedSize(horizontal: false, vertical: true)
+        }
+        .transition(.opacity)
     }
 
     // MARK: steps
@@ -121,7 +150,7 @@ struct BrowserGuideCard: View {
                 } else {
                     step(1, done: guide.opened, Text("Open the extensions page")) { openButton(filled: !guide.opened) }
                 }
-                if guide.browsers.count > 1 { picker }
+                if guide.browsers.count > 1 { picker.padding(.leading, 32) }
             }
             step(2, Text("Turn on Developer mode, top right")) { switchPicture }
             step(3, Text("Drag the floating folder onto that page")) {
@@ -164,7 +193,6 @@ struct BrowserGuideCard: View {
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .padding(.leading, 32)
     }
 
     private var switchPicture: some View {
@@ -189,7 +217,21 @@ struct BrowserGuideCard: View {
         }
     }
 
-    /// The two steps left take a hand on the computer; this is one.
+    @ViewBuilder private var addButton: some View {
+        if let b = guide.browser {
+            Button {
+                Haptics.impact(.light)
+                Task { if await !guide.openStore() { Haptics.notify(.error) } }
+            } label: {
+                GuideButtonLabel(Text("Add to \(b.name)"), filled: !guide.opened, busy: guide.pressing)
+            }
+            .buttonStyle(.pressable)
+            .disabled(guide.pressing)
+            .accessibilityIdentifier("browserGuideAdd")
+        }
+    }
+
+    /// What is left takes a hand on the computer; this is one.
     private var screenButton: some View {
         Button {
             Haptics.impact(.light)
@@ -218,6 +260,8 @@ struct BrowserGuideCard: View {
     @ViewBuilder private var left: some View {
         if state == .away, guide.canHelp {
             quiet("Add It Again", id: "browserGuideAgain") { guide.addAgain() }
+        } else if state == .install, guide.canHelp, let other = guide.otherWay {
+            quiet(other == .store ? "Web Store" : "Add by Hand", id: "browserGuideOtherWay") { guide.turn(to: other) }
         } else if state != .ready, state != .outdated || guide.opened || !guide.canHelp {
             HStack(spacing: 7) {
                 ProgressView().controlSize(.mini)
@@ -249,6 +293,8 @@ struct BrowserGuideCard: View {
             .accessibilityIdentifier("browserGuideStart")
         } else if state == .outdated, guide.canHelp {
             openButton(filled: !guide.opened)
+        } else if state == .install, guide.canHelp, guide.viaStore {
+            addButton
         }
     }
 

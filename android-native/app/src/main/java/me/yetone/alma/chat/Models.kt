@@ -45,15 +45,19 @@ data class ChatThread(
 
     /** No conversation of the person's, so in no list, search or count: the
      *  hidden thread a bot room's member thinks in (`metadata.botLane`,
-     *  "Room lane · …"), or a team channel. `AppModel.threads` never holds
-     *  one (postmortem/450). */
-    val isHidden: Boolean = raw["metadata"]?.get("botLane")?.isNull == false || raw["metadata"]?.get("teamChannel")?.truthy == true
+     *  "Room lane · …"), a team channel, a side chat about an agent's
+     *  session (`metadata.sideChat`), which that session's page lists, or a
+     *  routine's run you never wrote in.
+     *  `AppModel.threads` never holds one (postmortem/450). */
+    val isHidden: Boolean = raw["metadata"]?.get("botLane")?.isNull == false || raw["metadata"]?.get("teamChannel")?.truthy == true ||
+        raw["metadata"]?.get("sideChat")?.obj != null ||
+        (raw["metadata"]?.get("isCron")?.truthy == true && raw["metadata"]?.get("cronFollowUp")?.truthy != true)
 
     /** The bot this is (or was) the 1:1 chat of (`metadata.botDm`). */
     val botDmId: String? = raw["metadata"]?.get("botDm")?.get("botId")?.string
 
     /** The desktop GTD sidebar's status (`metadata.gtdStatus`): inbox, todo,
-     *  in_progress, done or archived. Inbox when unset. */
+     *  in_progress, done or archived. Unsorted when unset. */
     val gtdStatus: String = raw["metadata"]?.get("gtdStatus")?.string?.ifEmpty { null } ?: "inbox"
     /** Archived on the computer: off Chats and Projects, under Archived. */
     val isArchived: Boolean get() = gtdStatus == "archived"
@@ -77,7 +81,20 @@ data class ChatThread(
      *  Lead child threads under their main conversation and cascade done/archived. */
     val leadParentId: String? = raw["metadata"]?.get("leadParentId")?.string?.trim()?.takeIf { it.isNotEmpty() && it != id }
 
+    /** The conversation a routine's run belongs to (`metadata.cronFor`). */
+    val cronFor: String? = raw["metadata"]?.takeIf { it["isCron"]?.truthy == true }?.get("cronFor")?.string?.takeIf { it.isNotEmpty() && it != id }
+
+    /** The chat this one sits under in the list: its Lead, or the conversation
+     *  of a routine's run you wrote in (`metadata.cronFollowUp`, X: @bxgz233). */
+    val nestParentId: String? = leadParentId ?: cronFor?.takeIf { raw["metadata"]?.get("cronFollowUp")?.truthy == true }
+
     fun apply(json: JsonValue): ChatThread = from(json) ?: this
+
+    /** With `metadata[key]` set, as the computer will send it. */
+    fun withMetadata(key: String, value: JsonValue): ChatThread {
+        val top = raw.obj ?: emptyMap()
+        return copy(raw = JsonValue.Obj(top + ("metadata" to JsonValue.Obj((top["metadata"]?.obj ?: emptyMap()) + (key to value)))))
+    }
 
     companion object {
         /** The server only auto-names threads whose title is exactly this sentinel. */
@@ -89,7 +106,7 @@ data class ChatThread(
 
         fun displayTitle(title: String): String {
             val t = title.trim()
-            return if (t.isEmpty() || t == UNTITLED) "New chat" else t
+            return if (t.isEmpty() || t == UNTITLED) me.yetone.alma.support.L10n.tr("New chat") else t
         }
 
         fun from(json: JsonValue?): ChatThread? {
@@ -204,6 +221,20 @@ data class Workspace(
         }
 
     companion object {
+        /** A folder on another of Herdr's machines (`hc machine`), which the
+         *  computer runs git in: no row of its own, the id names both
+         *  (server-go/internal/workspaces/machinegit.go). */
+        fun onMachine(machine: String, folder: String): Workspace = Workspace(
+            id = "machine~" + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString("$machine\u0000$folder".toByteArray()),
+            name = folder.split('/').lastOrNull { it.isNotEmpty() } ?: folder,
+            path = folder,
+            isTemporary = false,
+            isSession = false,
+            isWorktree = false,
+            parentWorkspaceId = null,
+            threadCount = 0,
+        )
+
         fun from(json: JsonValue?): Workspace? {
             val id = json?.get("id")?.string ?: return null
             return Workspace(
@@ -285,6 +316,19 @@ data class Part(
     fun withThread(id: String) = copy(threadIdHint = id)
 
     companion object {
+        /**
+         * An ACP agent's title for a shell call is the whole script, up to
+         * 100 KB of it, and a name is read at every step of a scroll (#814).
+         * One line is all that ever shows; `input` and `raw` keep the script.
+         */
+        const val NAME_MAX = 1000
+
+        fun cutName(s: String): String {
+            if (s.length <= NAME_MAX) return s
+            val n = if (s[NAME_MAX - 1].isHighSurrogate()) NAME_MAX - 1 else NAME_MAX
+            return s.substring(0, n) + "…"
+        }
+
         fun from(json: JsonValue, index: Int = 0): Part {
             val type = json["type"]?.string ?: ""
             var toolName: String? = null
@@ -293,8 +337,8 @@ data class Part(
                 type == "reasoning" -> PartKind.Reasoning
                 type == "file" -> PartKind.File
                 type == "step-start" -> PartKind.StepStart
-                type == "dynamic-tool" -> { toolName = json["toolName"]?.string ?: "tool"; PartKind.Tool }
-                type.startsWith("tool-") -> { toolName = type.removePrefix("tool-"); PartKind.Tool }
+                type == "dynamic-tool" -> { toolName = cutName(json["toolName"]?.string ?: "tool"); PartKind.Tool }
+                type.startsWith("tool-") -> { toolName = cutName(type.removePrefix("tool-")); PartKind.Tool }
                 else -> PartKind.Other(type)
             }
             val so = json["streamingOutput"]
@@ -336,7 +380,7 @@ data class MessageMetadata(val raw: JsonValue = JsonValue.Obj(emptyMap())) {
     val compactedTokens: Int? get() = raw["compactedTokens"]?.int
     val compactionSummary: String? get() = raw["compactionSummary"]?.string
     val replyTo: ReplyTo? get() = ReplyTo.from(raw["replyTo"])
-    /** The skills picked with `/` in the desktop composer
+    /** The skills picked with `/` in the composer
      *  (`metadata.slashSelectedSkills`): their `<name>` tokens in the text
      *  show as skill chips, as desktop's segmentUserText does. */
     val slashSelectedSkills: Set<String>
@@ -376,9 +420,13 @@ data class ReplyTo(val messageId: String, val threadId: String, val role: Messag
          *  bubble the Mac has not stored yet (its id is about to change). */
         fun replyingTo(message: ChatMessage, text: String): ReplyTo? {
             if (message.isOptimistic || message.role == MessageRole.System) return null
+            return ReplyTo(message.id, message.threadId, message.role, excerpt(text))
+        }
+
+        /** [text] on one line, cut to what a reply keeps. */
+        fun excerpt(text: String): String {
             val oneLine = text.split(whitespaceRe).filter { it.isNotEmpty() }.joinToString(" ")
-            val excerpt = if (oneLine.length > EXCERPT_MAX) oneLine.take(EXCERPT_MAX - 1) + "…" else oneLine
-            return ReplyTo(message.id, message.threadId, message.role, excerpt)
+            return if (oneLine.length > EXCERPT_MAX) oneLine.take(EXCERPT_MAX - 1) + "…" else oneLine
         }
     }
 }
@@ -566,7 +614,7 @@ data class ChatMessage(
             )
         }
 
-        fun optimistic(optimisticId: String, threadId: String, text: String, files: List<FileAttachment>, replyTo: ReplyTo? = null, voice: VoiceNote? = null): ChatMessage {
+        fun optimistic(optimisticId: String, threadId: String, text: String, files: List<FileAttachment>, replyTo: ReplyTo? = null, voice: VoiceNote? = null, skills: List<NamedSkill> = emptyList()): ChatMessage {
             val ps = mutableListOf<Part>()
             for (f in files) {
                 ps.add(Part.from(JsonValue.of("type" to "file", "mediaType" to f.mediaType, "url" to f.dataURL, "filename" to f.filename), ps.size))
@@ -575,6 +623,7 @@ data class ChatMessage(
             val fields = linkedMapOf<String, JsonValue>()
             replyTo?.let { fields["replyTo"] = it.json }
             voice?.let { fields["voice"] = it.json }
+            if (skills.isNotEmpty()) fields["slashSelectedSkills"] = JsonValue.Arr(skills.map { it.json })
             val meta = MessageMetadata(JsonValue.Obj(fields))
             return ChatMessage(optimisticId, threadId, MessageRole.User, ps, meta, Instant.now())
         }

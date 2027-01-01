@@ -301,7 +301,7 @@ final class LiveTableOrientationDriver: TableOrientationDriver {
     var currentMask: UIInterfaceOrientationMask { OrientationLock.mask }
     var isFree: Bool {
         let scene = AppWindow.current?.windowScene
-            ?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+            ?? AppScenes.mains.first
         return OrientationLock.isFree(scene)
     }
     var isSideways: Bool { OrientationLock.isSideways }
@@ -652,7 +652,7 @@ private struct TableFullscreenHostView: View {
         }
         .environment(\.herdrComputer, item.context.herdrComputer)
         .environment(\.openOnComputer, item.context.openOnComputer)
-        .environment(\.openURL, OpenURLAction { ThreadLink.open($0) })
+        .environment(\.openURL, OpenURLAction { [weak app = item.context.app] in ThreadLink.open($0, in: app) })
         .modifier(LoopbackOpensOnComputer())
         .modifier(TextSizeOverride())
     }

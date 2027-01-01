@@ -1,36 +1,40 @@
-// When Alma hands coding work to a herdr chat, the reply ends with it: a
-// card with the chat, its workspace and how it is doing, live. Tapped, the
-// chat opens. Found in the turn's own tool output (`alma herdr new|send`
+// When Alma hands coding work to a herdr chat, the reply ends with it: a row
+// with the chat, its workspace and how it is doing, live. Tapped, the chat
+// opens. Found in the turn's own tool output (`alma herdr new|send`
 // prints `Herdr chat <started|continued>: <pane> [<agent>] in "<workspace>"`;
 // `alma herdr card` the same with no verb, for a chat it only shows, busy or not).
 // Port of Personal/PersonalHerdrCard.swift.
 
 package me.yetone.alma.personal
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import me.yetone.alma.agents.AgentGlyph
 import me.yetone.alma.agents.AgentKind
 import me.yetone.alma.agents.AgentRoute
 import me.yetone.alma.agents.AgentStatus
+import me.yetone.alma.agents.AgentStatusDot
+import me.yetone.alma.agents.AgentTimeSection
+import me.yetone.alma.agents.AgentWorkingIndicator
 import me.yetone.alma.agents.HerdrPane
 import me.yetone.alma.agents.color
 import me.yetone.alma.agents.isPastePlaceholder
+import me.yetone.alma.agents.uiLocale
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.chat.Part
 import me.yetone.alma.chat.PartKind
+import me.yetone.alma.chat.ReplyEnd
+import me.yetone.alma.chat.ReplyRow
+import me.yetone.alma.chat.ReplyRowLabel
+import me.yetone.alma.chat.ReplyRows
+import me.yetone.alma.chat.ReplySymbol
+import me.yetone.alma.chat.ReplyWord
+import me.yetone.alma.chat.rowPress
 import me.yetone.alma.design.*
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.L10n
@@ -84,8 +88,15 @@ data class HerdrChatMade(val paneID: String, val agent: String, val workspace: S
     }
 }
 
+/** The chats a turn handed work to (or showed), one under the other. */
 @Composable
-fun PersonalHerdrCard(made: HerdrChatMade) {
+fun HerdrChatRows(chats: List<HerdrChatMade>, modifier: Modifier = Modifier) {
+    ReplyRows(chats, { it.paneID }, modifier) { PersonalHerdrCard(it) }
+}
+
+/** One chat's line. */
+@Composable
+internal fun PersonalHerdrCard(made: HerdrChatMade) {
     val app = LocalApp.current ?: return
     val agents = app.agents
     val pane = agents?.snapshot?.pane(made.paneID)
@@ -99,8 +110,9 @@ fun PersonalHerdrCard(made: HerdrChatMade) {
     }
 }
 
-/** The card itself. [tabName]: the name the chat's tab was given (`alma herdr
- *  new --title`), null for a tab nobody named. */
+/** The row itself, from what herdr says of the chat. [tabName]: the name the
+ *  chat's tab was given (`alma herdr new --title`), null for a tab nobody
+ *  named. */
 @Composable
 internal fun HerdrCardFace(made: HerdrChatMade, pane: HerdrPane?, gone: Boolean, tabName: String? = null, open: () -> Unit = {}) {
     val status = pane?.agentStatus ?: AgentStatus.Unknown
@@ -115,46 +127,49 @@ internal fun HerdrCardFace(made: HerdrChatMade, pane: HerdrPane?, gone: Boolean,
         ?: pane?.label?.takeIf { it.isNotEmpty() && !isPastePlaceholder(it) }
         ?: pane?.turnTitle?.takeIf { it.isNotEmpty() }
         ?: pane?.title?.takeIf { it.isNotEmpty() }
-        ?: if ((pane == null && !gone) || status == AgentStatus.Working) "$who is on it" else who
+        ?: if ((pane == null && !gone) || status == AgentStatus.Working) L10n.tr("$who is on it") else who
     val statusText = if (gone) "Closed" else status.label
+    // "alma · alma-wt-chip": its workspace, and the folder when the
+    // workspace's name doesn't say it.
+    val place = listOfNotNull(made.workspace, HerdrChatMade.folder(pane?.cwd, made.workspace)).filter { it.isNotEmpty() }.joinToString(" · ")
+    ReplyRowLabel(
+        headline,
+        Modifier.rowPress(!gone) { open() }.clearAndSetSemantics {
+            contentDescription = "$kindLabel. $headline. Workspace, ${made.workspace}. Status, $statusText."
+            if (!gone) onClick("Opens the chat in herdr") { open(); true }
+        },
+        place = place,
+        end = if (gone) ReplyEnd.None else ReplyEnd.Go,
+        voice = true,
+        closed = gone,
+        standing = { HerdrStanding(status, pane?.lastActive, gone) },
+    ) {
+        val agent = pane?.agent ?: made.agent
+        if (AgentKind.of(agent) != null) AgentGlyph(agent, Theme.Text.primary, ReplyRow.mark) else ReplySymbol("terminal")
+    }
+}
 
-    // "Working · alma · alma-wt-chip": how the chat is doing, its workspace,
-    // and the folder when the workspace's name doesn't say it.
-    val state = if (gone) L10n.tr("Closed") else if (status == AgentStatus.Unknown) "Herdr" else L10n.tr(status.label)
-    val detail = listOfNotNull(state, made.workspace, HerdrChatMade.folder(pane?.cwd, made.workspace)).filter { it.isNotEmpty() }.joinToString(" · ")
-
-    // The title and one line under it, as on the Mac: a turn that opened
-    // several chats lists them, where a tile each for the workspace and the
-    // status took half a screen a card (Discord: ɴᴇᴋᴏ).
-    Box(Modifier.fillMaxWidth().padding(end = 40.dp)) {
-        Row(
-            Modifier.fillMaxWidth()
-                .alpha(if (gone) 0.6f else 1f)
-                .personalGlass(RoundedCornerShape(16.dp), GlassWeight.Regular, shadow = false)
-                .pressable(enabled = !gone) { open() }
-                .clearAndSetSemantics {
-                    contentDescription = "$kindLabel. $headline. Workspace, ${made.workspace}. Status, $statusText."
-                    if (!gone) onClick("Opens the chat in herdr") { open(); true }
-                }
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            // The ink disc flips to near-white in dark mode, so the mark
-            // takes the paired on-primary ink, not a fixed white.
-            Box(Modifier.size(28.dp).background(Theme.Personal.primary, CircleShape), contentAlignment = Alignment.Center) {
-                AgentGlyph(pane?.agent ?: made.agent, Theme.Personal.onPrimary, 15.dp)
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                T(headline, sysFont(15, FontWeight.SemiBold), Theme.Personal.ink, maxLines = 2)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    if (!gone && status != AgentStatus.Idle && status != AgentStatus.Unknown) {
-                        Box(Modifier.size(6.dp).background(status.color, CircleShape))
-                    }
-                    T(detail, sysFont(12).copy(fontSize = 12.5.sp), Theme.Personal.muted, maxLines = 1)
-                }
-            }
-            if (!gone) Sym("chevron.right", 12.dp, Theme.Personal.muted)
+/** How the chat stands: what its agent is doing, or when a quiet one last
+ *  did something. Nothing when herdr doesn't say. */
+@Composable
+private fun HerdrStanding(status: AgentStatus, lastActive: java.time.Instant?, gone: Boolean) {
+    when {
+        gone -> ReplyWord("Closed")
+        status == AgentStatus.Working -> {
+            AgentWorkingIndicator(12.dp)
+            ReplyWord(status.label)
+        }
+        status == AgentStatus.Blocked -> {
+            AgentStatusDot(status)
+            ReplyWord(status.label)
+        }
+        status == AgentStatus.Done -> {
+            Sym("checkmark", IosFont.caption2.bold, status.color)
+            ReplyWord(status.label)
+        }
+        status == AgentStatus.Idle && lastActive != null -> {
+            val hour24 = android.text.format.DateFormat.is24HourFormat(LocalContext.current)
+            ReplyWord(AgentTimeSection.rowTime(lastActive, locale = uiLocale(), hour24 = hour24))
         }
     }
 }

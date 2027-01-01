@@ -93,7 +93,7 @@ func TestChangedFilesList(t *testing.T) {
 			if err := tt.Click(head); err != nil {
 				t.Fatal(err)
 			}
-			rfFrames(tt, 5)
+			rfFrames(tt, 60)
 			if tt.HasText("README.md") {
 				t.Errorf("%s: the header did not fold the list", scheme)
 			}
@@ -112,14 +112,16 @@ func TestChangedFilesListNarrow(t *testing.T) {
 		tt := ui.NewTester(a.View, w, 700)
 		tt.SetScale(2)
 		rfFrames(tt, 30)
-		n, ok := tt.Find(long)
-		if !ok {
-			t.Fatalf("%d: no name: %q", w, tt.Texts())
+		names := tt.FindAll(long) // the row, then the words in it
+		if len(names) != 2 {
+			t.Fatalf("%d: names at %+v: %q", w, names, tt.Texts())
 		}
-		st, ok := tt.Find("−1")
-		if !ok {
-			t.Fatalf("%d: no counts", w)
+		n := names[1]
+		all := tt.FindAll("−1") // the header's, then the file's
+		if len(all) != 2 {
+			t.Fatalf("%d: counts at %+v", w, all)
 		}
+		st := all[1]
 		if n.X+n.W > st.X || st.X+st.W > float32(w) {
 			t.Errorf("%d: name %+v, counts %+v", w, n, st)
 		}

@@ -129,6 +129,8 @@ data class PersonalRules(
     val routeNotifications: Boolean,
     val mutedApps: List<String>,
     val autoHandle: Boolean,
+    /** She starts a new chat by herself when the topic has changed. */
+    val newTopics: Boolean = false,
 ) {
     enum class Mode(val raw: String) { Allow("allow"), Ask("ask"), Never("never") }
 
@@ -150,6 +152,7 @@ data class PersonalRules(
                 routeNotifications = j?.get("routing")?.get("notifications")?.bool ?: false,
                 mutedApps = j?.get("routing")?.get("mutedApps")?.array.orEmpty().mapNotNull { it.string },
                 autoHandle = j?.get("routing")?.get("autoHandle")?.bool ?: true,
+                newTopics = j?.get("newTopics")?.bool ?: false,
             )
         }
 

@@ -10,6 +10,14 @@
         <item name="android:forceDarkAllowed" tools:targetApi="29">false</item>
     </style>
     <style name="Theme.Alma.Starting" parent="Theme.Alma" />
+    <!-- A computer's screen in a window of its own: black from its first
+         frame, and nothing before that frame, so the page it opens from
+         stays in sight until it takes over. -->
+    <style name="Theme.Alma.Screen" parent="Theme.Alma">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowDisablePreview">true</item>
+    </style>
     <!-- A sheet or an alert draws its own entrance; the system's on top of it
          holds the window to 60 Hz while it plays (HighRefresh.dialog). -->
     <style name="WindowDrawsItsEntrance">

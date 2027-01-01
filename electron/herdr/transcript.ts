@@ -18,7 +18,10 @@ export interface HerdrChatItem {
     text?: string;
     /** `teammate`: the agent-teams teammate that sent the message. */
     from?: string;
-    /** `teammate`: the sender's one-line summary of the message, if it gave one. */
+    /**
+     * `teammate`: the sender's one-line summary of the message, if it gave one.
+     * `notice` of a compaction: the summary the conversation goes on from.
+     */
     summary?: string;
     images?: HerdrChatImage[];
     tool?: HerdrChatTool;
@@ -142,6 +145,7 @@ export class HerdrTranscript {
             // times, for every pane of a computer watched through the relay)
             // send up to 2 MB of history each.
             let chunk = Math.min(2 * MB, Math.max(64 * 1024, want * 8 * 1024));
+            let whole = false;
             for (;;) {
                 let start = Math.max(0, end - chunk);
                 let buf = readAt(fd, start, end - start);
@@ -162,12 +166,33 @@ export class HerdrTranscript {
                     if (page) return page;
                 }
                 if (start === 0 && this.format === 'agy') items.unshift(...this.agyHead());
-                if (items.length >= want || start === 0 || chunk >= 256 * MB) return { items, start, end };
+                // Once: a record that names no summary here won't further back either.
+                const cut: boolean = !whole && start > 0 && this.codexCutSummary(items);
+                whole ||= cut;
+                if ((items.length >= want && !cut) || start === 0 || chunk >= 256 * MB) return { items, start, end };
                 chunk *= 4;
             }
         } finally {
             fs.closeSync(fd);
         }
+    }
+
+    /**
+     * Whether a window may start between a compaction's summary and its
+     * record: the page before would show the summary as a reply.
+     */
+    private codexCutSummary(items: HerdrChatItem[]): boolean {
+        const first = items[0];
+        return this.format === 'codex' && first?.kind === 'notice' && !!first.summary && first.id.startsWith('codex-');
+    }
+
+    /**
+     * Seeds a live read with the last thing said in the items before it: a
+     * summary written there may be told from a reply only by a line to come.
+     */
+    keepSaid(tools: Map<string, HerdrChatItem>, items: HerdrChatItem[]): void {
+        const said = this.format === 'codex' ? items.findLast(item => item.kind === 'assistant') : undefined;
+        if (said) tools.set(CODEX_SAID, said);
     }
 
     /**
@@ -271,7 +296,9 @@ export class HerdrTranscript {
         // those calls, as the live stream does.
         const tools = new Map<string, HerdrChatItem>();
         if (since > 0) {
-            for (const item of this.readBefore(since, 40).items) if (item.tool && !item.tool.done) tools.set(item.tool.id, item);
+            const before = this.readBefore(since, 40).items;
+            for (const item of before) if (item.tool && !item.tool.done) tools.set(item.tool.id, item);
+            this.keepSaid(tools, before);
         }
         // A rewind among the lines since, or an index-only rewind ceiling active
         // on this file: what the client holds is the abandoned branch, which
@@ -1070,7 +1097,7 @@ export class HerdrTranscript {
             // Not every item carries an ID; the line itself is stable.
             const id = p.id || 'codex-' + crypto.createHash('sha1').update(line).digest('hex').slice(0, 16);
             if (e.type === 'compacted') {
-                out.push({ id, kind: 'notice', time, text: 'Context compacted' });
+                codexCompacted(id, time, typeof p.message === 'string' ? p.message : '', out, local, tools);
                 continue;
             }
             if (e.type === 'event_msg') {
@@ -1156,7 +1183,11 @@ export class HerdrTranscript {
                         // stream, but writes the raw markup into rollout `response_item` text.
                         const cleaned = stripCodexCitations(text).trim();
                         // The approval reviewer's verdict, wherever Codex wrote it.
-                        if (cleaned && !isGuardianAssessment(cleaned)) out.push({ id, kind: 'assistant', time, text: cleaned });
+                        if (cleaned && !isGuardianAssessment(cleaned)) {
+                            const item: HerdrChatItem = { id, kind: 'assistant', time, text: cleaned };
+                            local.set(CODEX_SAID, item);
+                            out.push(item);
+                        }
                     }
                     break;
                 }
@@ -2054,6 +2085,46 @@ function isMachineMessage(text: string): boolean {
 const RE_SYSTEM_REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
 const RE_CODEX_MEM_CITATION = /<oai-mem-citation>[\s\S]*?<\/oai-mem-citation>/g;
 
+/** Marks the last thing Codex said, by the key it has in the map of calls. */
+const CODEX_SAID = 'codex:said';
+
+/**
+ * A context's compaction. Done on the computer (any provider but OpenAI's own),
+ * it writes the summary the conversation goes on from as a reply like any
+ * other, then this record with the same text after a preface of Codex's. That
+ * reply becomes the marker, with the text inside, so pages of notes to itself
+ * aren't read as an answer (X: elespitter).
+ */
+function codexCompacted(
+    id: string,
+    time: string | undefined,
+    message: string,
+    out: HerdrChatItem[],
+    local: Map<string, HerdrChatItem>,
+    tools: Map<string, HerdrChatItem> | null
+): void {
+    const text = 'Context compacted';
+    let summary = stripCodexCitations(message).trim();
+    if (!summary) {
+        // Done by OpenAI's servers, which hand back no text.
+        out.push({ id, kind: 'notice', time, text });
+        return;
+    }
+    const said = local.get(CODEX_SAID) ?? tools?.get(CODEX_SAID);
+    if (said?.text && `\n${summary}`.endsWith(`\n${said.text}`)) {
+        const marker: HerdrChatItem = { id: said.id, kind: 'notice', time: said.time, summary: said.text, text };
+        const at = local.get(CODEX_SAID) === said ? out.lastIndexOf(said) : -1;
+        // Sent in an earlier read (-1): it goes out again under its id.
+        if (at >= 0) out[at] = marker;
+        else out.push(marker);
+        local.delete(CODEX_SAID);
+        tools?.delete(CODEX_SAID);
+        return;
+    }
+    if (summary.startsWith('Another language model started') && summary.includes('\n')) summary = summary.slice(summary.indexOf('\n') + 1).trim();
+    out.push({ id, kind: 'notice', time, summary, text });
+}
+
 /** Strip Codex's hidden memory-citation XML blocks from assistant rollout text. */
 export function stripCodexCitations(text: string): string {
     return text.replace(RE_CODEX_MEM_CITATION, '');
@@ -2486,23 +2557,34 @@ export function truncate(s: string, n: number): string {
 
 /** A line `alma send file|photo|widget …` prints in a herdr pane (bin/alma). */
 const RE_SENT_LINE = /^✅ Sent .+ to the user: (?:it shows in their Alma chat as a file they can open|their Alma chat draws it as a live widget)\.$/;
+/** The line right after it that says what the file is (a widget's title), when `alma send` was given one. */
+const RE_CAPTION_LINE = /^Caption: [ \t\r]*[^ \t\r\n]/;
 
 /**
  * truncate for what a call answered, keeping the lines `alma send` printed
- * past the cut: the chats show a sent file from its line, and one sent at the
- * end of a long build log was never shown.
+ * past the cut: the chats show a sent file from its line (and the caption's
+ * under it), and one sent at the end of a long build log was never shown.
  */
 export function truncateResult(s: string, n: number): string {
-    const out = truncate(s, n);
+    let out = truncate(s, n);
     if (out === s) return s;
     const cut = out.length - 2;
+    const lineStart = (end: number) => (end > 0 ? s.lastIndexOf('\n', end - 1) + 1 : 0);
+    const trimEnd = (line: string) => line.replace(/[ \t\r]+$/, '');
     // Half a line says nothing: from its start.
-    const rest = s.slice(s[cut] === '\n' ? cut : s.lastIndexOf('\n', cut - 1) + 1);
+    let from = s[cut] === '\n' ? cut + 1 : lineStart(cut);
+    // A caption cut away from the line of its file: both again, past the cut.
+    if (from > 0 && RE_CAPTION_LINE.test(s.slice(from))) {
+        const prev = lineStart(from - 1);
+        if (RE_SENT_LINE.test(trimEnd(s.slice(prev, from - 1)))) {
+            from = prev;
+            out = s.slice(0, Math.max(0, prev - 1)) + '\n…';
+        }
+    }
+    const rest = s.slice(from);
     if (!rest.includes('✅ Sent ')) return out;
-    const sent = rest
-        .split('\n')
-        .map((line) => line.replace(/[ \t\r]+$/, ''))
-        .filter((line) => RE_SENT_LINE.test(line));
+    const lines = rest.split('\n').map(trimEnd);
+    const sent = lines.filter((line, i) => RE_SENT_LINE.test(line) || (i > 0 && RE_CAPTION_LINE.test(line) && RE_SENT_LINE.test(lines[i - 1])));
     return [out, ...sent].join('\n');
 }
 
@@ -3866,6 +3948,8 @@ function codexWaitCell(args: string | undefined): string | undefined {
 
 interface CodexItem {
     type?: string;
+    /** Of a `compacted` record: the preface and the summary. */
+    message?: string;
     item?: CodexCommandExecution;
     id?: string;
     role?: string;

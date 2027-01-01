@@ -395,7 +395,7 @@ private fun FileHeader(file: AgentTurnChanges.File, open: Boolean, onToggle: () 
     ) {
         Sym("chevron.right", 10.dp, Theme.Text.tertiary, Modifier.rotate(angle))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            T(file.name, IosFont.subheadline.semibold, Theme.Text.primary, maxLines = 1)
+            T(file.name, IosFont.subheadline.semibold, Theme.Text.primary, maxLines = 1, verbatim = true)
             if (file.folder.isNotEmpty()) PathLine(file.folder, IosFont.caption, Theme.Text.secondary)
         }
         DiffCount(file.added, file.removed, IosFont.footnote)

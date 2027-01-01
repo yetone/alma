@@ -42,13 +42,14 @@ func (ip *inlineParser) heal(s string) (string, int, bool) {
 		closer string
 	}
 	var open []opener
-	// Math not closed, by $$ or a single $ (ExtDollarMath), runs to the
+	// Math not closed, by $$ or a single $ (ExtDollarMath, or
+	// ExtDollarTeX once it is clearly TeX), runs to the
 	// end: what follows is TeX, whose _ and * open no emphasis.
 	math, closer := len(s), ""
 	if ip.ext&ExtMath != 0 && ip.openMath >= 0 {
 		math, closer = ip.openMath, "$$"
 	}
-	if ip.ext&ExtDollarMath != 0 && ip.openDollar >= 0 && ip.openDollar < math {
+	if ip.ext&(ExtDollarMath|ExtDollarTeX) != 0 && ip.openDollar >= 0 && ip.openDollar < math {
 		math, closer = ip.openDollar, "$"
 	}
 	if closer != "" {
@@ -102,12 +103,16 @@ func trimTrailingMarkers(s string) string {
 		}
 		run := len(t) - k
 		opening := k == 0 || t[k-1] == ' ' || t[k-1] == '\t' || t[k-1] == '\n'
+		// In CJK prose (no spaces between words), ** / * / ~ / $ immediately
+		// after a non-ASCII rune starts emphasis/strike/math rather than
+		// continuing an ASCII identifier (like foo_bar_).
+		cjkOpening := !opening && c != '_' && t[k-1] >= 0x80
 		switch {
 		case strings.HasSuffix(t, "!["):
 			t = t[:len(t)-2]
 		case c == '[':
 			t = t[:k]
-		case (c == '*' || c == '_' || c == '~' || c == '$') && opening:
+		case (c == '*' || c == '_' || c == '~' || c == '$') && (opening || cjkOpening):
 			t = t[:k]
 		case c == '`' && !closesSpan(t[:k], run):
 			t = t[:k]

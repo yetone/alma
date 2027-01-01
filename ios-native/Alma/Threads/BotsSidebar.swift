@@ -34,10 +34,13 @@ enum BotsSidebar {
     }
 
     /// Chats the chat list leaves to the faces above it, so none is there
-    /// twice: every room's, and each listed bot's 1:1 chat (Alma's is her
-    /// conversation, which has a row of its own). A search finds them all.
-    static func cardThreadIds(bots: [BotProfile], rooms: [BotRoom]) -> Set<String> {
-        Set(rooms.map(\.threadId)).union(shownBots(bots).filter { !$0.isDefault }.compactMap(\.dmThreadId))
+    /// twice: every room's, and each listed bot's 1:1 chat and topics
+    /// (Alma's is her conversation, which has a row of its own). A search
+    /// finds them all. `chatBot`: the bot of each open chat with one.
+    static func cardThreadIds(bots: [BotProfile], rooms: [BotRoom], chatBot: [String: String] = [:]) -> Set<String> {
+        let own = bots.filter(\.hasTopics)
+        let ids = Set(own.map(\.id))
+        return Set(rooms.map(\.threadId)).union(own.compactMap(\.dmThreadId)).union(chatBot.lazy.filter { ids.contains($0.value) }.map(\.key))
     }
 
     /// They show once the Mac answers for bots and has one on.

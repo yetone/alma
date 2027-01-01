@@ -12,6 +12,7 @@ import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import java.lang.ref.WeakReference
+import java.util.WeakHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -30,13 +31,52 @@ object OrientationLock {
 
     private var activity: WeakReference<Activity>? = null
 
+    /** What a window that isn't in front holds: its own mask, and what it was
+     *  last asked for. Alma has a second activity, a computer's screen out of
+     *  its page (ScreenWindowActivity), and each turns by its own page. */
+    private class Aside(var mask: Mask, val asked: Int?, var changed: Boolean = false)
+    private val asides = WeakHashMap<Activity, Aside>()
+
     /** MainActivity registers itself so the lock can reach its window. */
     fun attach(a: Activity) {
+        setAside(a)
+        asides.remove(a)
         activity = WeakReference(a)
         // Before its first frame, so it never shows the wrong way up.
         val first = allowed(a)
         asked = first
         if (a.requestedOrientation != first) a.requestedOrientation = first
+    }
+
+    /** [a] came to the front: the lock speaks for its window from here on,
+     *  and the one behind it keeps its own. */
+    fun front(a: Activity) {
+        if (activity?.get() === a) return
+        setAside(a)
+        activity = WeakReference(a)
+        val own = asides.remove(a)
+        mask = own?.mask ?: base
+        asked = own?.asked ?: a.requestedOrientation
+        if (own?.changed == true) apply(a, allowed(a))
+    }
+
+    /** A window opened from the one in front starts turned the way that one
+     *  is: a page pinned sideways on a phone held upright doesn't turn back
+     *  as its picture leaves it. */
+    fun inherit(a: Activity) {
+        val from = activity?.get() ?: return attach(a)
+        if (from === a) return
+        val held = asked ?: from.requestedOrientation
+        setAside(a)
+        activity = WeakReference(a)
+        asked = held
+        if (a.requestedOrientation != held) a.requestedOrientation = held
+    }
+
+    /** The window in front steps behind [next], with what it holds. */
+    private fun setAside(next: Activity) {
+        val was = activity?.get() ?: return
+        if (was !== next) asides[was] = Aside(mask, asked)
     }
 
     /**
@@ -65,7 +105,11 @@ object OrientationLock {
      * phone-width screen, a phone held sideways turns upright unless a page
      * allows otherwise.
      */
-    fun configurationChanged(a: Activity) = apply(a, allowed(a))
+    fun configurationChanged(a: Activity) {
+        // A window behind works it out as it comes back to the front.
+        if (activity?.get().let { it != null && it !== a }) { asides[a]?.changed = true; return }
+        apply(a, allowed(a))
+    }
 
     /**
      * What the mask allows, honouring the phone's rotation lock the way iOS
@@ -116,15 +160,20 @@ object OrientationLock {
     private fun apply(a: Activity, orientation: Int) {
         if (asked == orientation) return
         asked = orientation
-        turns.launch { if (asked == orientation) a.requestedOrientation = orientation }
+        turns.launch { if (asked == orientation && activity?.get() === a) a.requestedOrientation = orientation }
     }
 
     /**
      * Widen or narrow what the window may show. Back to portrait-only: a
      * phone lying on its side turns upright now rather than on its next move
-     * (SCREEN_ORIENTATION_PORTRAIT does that by itself).
+     * (SCREEN_ORIENTATION_PORTRAIT does that by itself). [of]: the page's
+     * own window, which may be behind another by now.
      */
-    fun allow(m: Mask) {
+    fun allow(m: Mask, of: Activity? = null) {
+        if (of != null && activity?.get().let { it != null && it !== of }) {
+            asides[of]?.let { if (it.mask != m) { it.mask = m; it.changed = true } }
+            return
+        }
         if (m == mask) return
         mask = m
         val a = activity?.get() ?: return

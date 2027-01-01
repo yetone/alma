@@ -410,7 +410,7 @@ func (a *App) ux28SubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, fs fun
 
 // ux28RowButton is the row's hover Snooze button, beside Delete, as
 // T3Code's SnoozeMenuButton: a click lists the times under it.
-func (a *App) ux28RowButton(c *ui.Context, p *theme.Palette, t *api.Thread) {
+func (a *App) ux28RowButton(c *ui.Context, p, menuP *theme.Palette, t *api.Thread) {
 	if sbIsCron(t) {
 		return
 	}
@@ -444,7 +444,7 @@ func (a *App) ux28RowButton(c *ui.Context, p *theme.Palette, t *api.Thread) {
 	}
 	keep := true
 	ui.PopoverBase(c, b, &keep, func(panel ui.Element) {
-		menuPanel(panel, p, 200)
+		menuPanel(panel, menuP, 200)
 		panel.AttachTo(b, ui.AnchorTopRight, ui.AnchorBottomRight).Margin(4, 0, 0, 0)
 		v := sz.rowPres.progress(panel, sz.rowOpen, radixDuration, ui.CubicBezier(.23, 1, .32, 1))
 		sc := .95 + .05*v
@@ -454,7 +454,7 @@ func (a *App) ux28RowButton(c *ui.Context, p *theme.Palette, t *api.Thread) {
 		}
 		panel.FocusGroup(ui.Vertical)
 		panel.Children(func() {
-			a.ux28SubMenu(c, p, t, func(e ui.Element) ui.Element { return e }, func() { sz.rowOpen = false })
+			a.ux28SubMenu(c, menuP, t, func(e ui.Element) ui.Element { return e }, func() { sz.rowOpen = false })
 		})
 	})
 	if !keep {
@@ -473,11 +473,8 @@ func (a *App) ux28Pill(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	label := i18n.T("sidebar.snooze.shelf", "Snoozed") + " " + itoa(len(list))
-	ui.Box(c).Width(4.875).Shrink(0)
-	b := ui.ButtonBase(c.Key("ux28-pill")).Shrink(0).Gap(4.875).AlignItems(ui.Center).Label(label)
-	if a.sbmoPillLook(c, p, b, sbIClock, label) {
-		b.Tooltip(label)
-	}
+	a.sbFootGap(c)
+	b := footIcon(c, p, "ux28-pill", sbIClock, label, sz.open, nil)
 	if b.Clicked() {
 		sz.open = !sz.open
 	}

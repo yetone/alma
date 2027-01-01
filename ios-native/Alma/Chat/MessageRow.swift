@@ -203,7 +203,6 @@ extension ChatMessage {
 /// the summary on tap. Mirrors the desktop's CompactionDivider.
 private struct CompactionRow: View {
     let message: ChatMessage
-    @State private var showSummary = false
 
     private var meta: MessageMetadata { message.metadata }
 
@@ -217,10 +216,34 @@ private struct CompactionRow: View {
     }
 
     var body: some View {
+        CompactionSeam(summary: meta.compactionSummary, detail: detail)
+            .padding(.horizontal, Theme.Spacing.gutter)
+    }
+
+    /// 3,882,723 → "3.9M tokens"; 1,657 → "1.7K tokens".
+    static func tokens(_ n: Int) -> String {
+        let s: String
+        switch n {
+        case 1_000_000...: s = String(format: "%.1fM", Double(n) / 1_000_000).replacingOccurrences(of: ".0M", with: "M")
+        case 1_000...: s = String(format: "%.1fK", Double(n) / 1_000).replacingOccurrences(of: ".0K", with: "K")
+        default: s = "\(n)"
+        }
+        return s + " tokens"
+    }
+}
+
+/// The seam itself, in Alma's own chats and in a coding agent's.
+struct CompactionSeam: View {
+    /// What the conversation goes on from; nil when it wasn't handed over.
+    let summary: String?
+    var detail = ""
+    @State private var showSummary = false
+
+    var body: some View {
         HStack(spacing: 10) {
             seam
             Button {
-                guard meta.compactionSummary != nil else { return }
+                guard summary != nil else { return }
                 Haptics.selection()
                 showSummary = true
             } label: {
@@ -244,7 +267,7 @@ private struct CompactionRow: View {
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .disabled(meta.compactionSummary == nil)
+            .disabled(summary == nil)
             // Its full width when the row has it, cut short when not: held
             // at its full width (fixedSize), a capsule wider than the phone
             // (Chinese, large text) widened the whole thread, and every
@@ -252,9 +275,8 @@ private struct CompactionRow: View {
             .layoutPriority(1)
             seam
         }
-        .padding(.horizontal, Theme.Spacing.gutter)
         .apartSheet(isPresented: $showSummary, size: .half, inRow: true) {
-            CompactionSummarySheet(summary: meta.compactionSummary ?? "", detail: detail)
+            CompactionSummarySheet(summary: summary ?? "", detail: detail)
         }
     }
 
@@ -263,17 +285,6 @@ private struct CompactionRow: View {
             .fill(Theme.Surface.separator)
             .frame(height: 1)
             .frame(maxWidth: .infinity)
-    }
-
-    /// 3,882,723 → "3.9M tokens"; 1,657 → "1.7K tokens".
-    static func tokens(_ n: Int) -> String {
-        let s: String
-        switch n {
-        case 1_000_000...: s = String(format: "%.1fM", Double(n) / 1_000_000).replacingOccurrences(of: ".0M", with: "M")
-        case 1_000...: s = String(format: "%.1fK", Double(n) / 1_000).replacingOccurrences(of: ".0K", with: "K")
-        default: s = "\(n)"
-        }
-        return s + " tokens"
     }
 }
 
@@ -421,6 +432,7 @@ private struct UserRow: View {
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(ThreadModel.self) private var thread: ThreadModel?
     @Environment(\.personalChat) private var personal
+    @Environment(\.sideChatDoor) private var sideChatDoor
     @State private var selecting = false
     @State private var deleting = false
 
@@ -445,11 +457,11 @@ private struct UserRow: View {
                 if cite == nil, let reply = message.metadata.replyTo {
                     ReplyQuote(reply: reply)
                 }
-                ForEach(files.filter { ($0.mediaType ?? "").hasPrefix("image/") }) { p in
-                    RemoteImage(url: p.url ?? "", maxHeight: 220)
+                ForEach(MessagePicture.all(of: files)) { p in
+                    RemoteImage(url: p.url, maxHeight: 220, parts: p.parts)
                 }
                 ForEach(files.filter { !($0.mediaType ?? "").hasPrefix("image/") }) { p in
-                    ChatFilePart(part: p)
+                    ChatFilePart(part: p, look: .chip)
                 }
                 if let quote = parsed.quote {
                     QuoteCard(quote: quote)
@@ -584,7 +596,8 @@ private struct UserRow: View {
             MessagePreview(text: parsed.plain, user: true)
         }
         .apartSheet(isPresented: $selecting, size: .tall, inRow: true) {
-            SelectTextSheet(text: parsed.plain, onQuote: quotable ? { (s: QuotedSelection) -> Void in thread?.beginQuote(message, text: s.text, shown: SelectableText.styled(parsed.plain).string, at: s.range) } : nil)
+            SelectTextSheet(text: parsed.plain, onQuote: quotable ? { (s: QuotedSelection) -> Void in thread?.beginQuote(message, text: s.text, shown: SelectableText.styled(parsed.plain).string, at: s.range) } : nil,
+                            onAskSide: quotable ? sideChatDoor?.asks(about: message, shown: parsed.plain) : nil)
         }
         .modifier(DeleteMessageConfirm(message: message, thread: thread, isPresented: $deleting))
     }
@@ -952,39 +965,72 @@ private struct QuoteCard: View {
     }
 }
 
-/// A document the user sent along: icon, name, and what kind of thing it is.
-/// Also a file an agent sent (AgentSentFiles.swift), the icon a spinner
-/// while it comes over.
+/// A document the user sent along, on their side of the chat: icon and
+/// name, as wide as they are, on a surface as their words are. The icon is
+/// a spinner while the file comes over.
 struct FileChip: View {
     let name: String
     let mediaType: String
     var loading = false
-    /// The line under the name; the file's kind when there's none.
-    var detail: String? = nil
-    var symbol: String? = nil
+    /// How a download goes, after the name.
+    var note: String? = nil
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: symbol ?? FileKind.of(name: name, isDirectory: false).symbol)
-                .font(.body)
-                .foregroundStyle(Theme.accent)
-                .opacity(loading ? 0 : 1)
-                .overlay { if loading { Spinner(size: .small) } }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(name).font(.subheadline.weight(.medium)).lineLimit(1).truncationMode(.middle)
-                Text(detail ?? Self.kindLabel(name: name, mediaType: mediaType)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+        FileWords(name: name, mediaType: mediaType, loading: loading, note: note)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .background(Theme.Surface.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .frame(maxWidth: 300, alignment: .trailing)
+    }
+}
+
+/// A file's icon and name in a line, on whatever it stands on.
+struct FileWords: View {
+    let name: String
+    let mediaType: String
+    var loading = false
+    var note: String? = nil
+    var ink = Theme.Text.primary
+    var muted = Theme.Text.secondary
+    @ScaledMetric(relativeTo: .subheadline) private var side = ReplyRow.mark
+    @Environment(\.dynamicTypeSize) private var type
+
+    var body: some View {
+        // At the largest text sizes the note left no room for the name.
+        let words = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 10))
+        HStack(spacing: 10) {
+            SentFileMark(name: name, loading: loading, tint: muted).frame(width: side, height: side)
+            words {
+                Text(name)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(ink)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if let more = note ?? kind {
+                    Text(more).font(.footnote.monospacedDigit()).foregroundStyle(muted).lineLimit(1).fixedSize()
+                }
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .frame(maxWidth: 240, alignment: .leading)
-        .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous))
     }
 
-    static func kindLabel(name: String, mediaType: String) -> String {
-        let ext = (name as NSString).pathExtension.uppercased()
-        if !ext.isEmpty { return ext }
-        return mediaType.split(separator: "/").last.map(String.init)?.uppercased() ?? String(localized: "File")
+    /// What kind of file it is, where its name doesn't end in it.
+    private var kind: String? {
+        guard (name as NSString).pathExtension.isEmpty else { return nil }
+        return mediaType.split(separator: "/").last.map { $0.uppercased() }
+    }
+}
+
+/// A file's icon, a spinner in its place while the file comes over.
+struct SentFileMark: View {
+    let name: String
+    var loading = false
+    var tint = Theme.Text.secondary
+
+    var body: some View {
+        ReplySymbol(FileKind.of(name: name, isDirectory: false).symbol)
+            .foregroundStyle(tint)
+            .opacity(loading ? 0 : 1)
+            .overlay { if loading { Spinner(size: .mini, tint: tint) } }
     }
 }
 
@@ -1074,6 +1120,7 @@ private struct AssistantRow: View {
     private var notice: PersonalNotice? { PersonalNotice(message.metadata.raw["personal"]) }
     private var botAuthor: BotAuthorMeta? { BotAuthorMeta(message.metadata.raw["botAuthor"]) }
     @Environment(\.personalChat) private var personal
+    @Environment(\.sideChatDoor) private var sideChatDoor
     @Environment(\.longReplyRows) private var continued
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1160,7 +1207,8 @@ private struct AssistantRow: View {
         }
         .apartSheet(isPresented: $selecting, size: .tall, inRow: true) {
             let text = selectText ?? message.plainText
-            SelectTextSheet(text: text, onQuote: quotable ? { (s: QuotedSelection) -> Void in thread?.beginQuote(message, text: s.text, shown: SelectableText.styled(text).string, at: s.range) } : nil)
+            SelectTextSheet(text: text, onQuote: quotable ? { (s: QuotedSelection) -> Void in thread?.beginQuote(message, text: s.text, shown: SelectableText.styled(text).string, at: s.range) } : nil,
+                            onAskSide: quotable ? sideChatDoor?.asks(about: message, shown: text) : nil)
         }
         .modifier(DeleteMessageConfirm(message: message, thread: thread, isPresented: $deleting))
     }
@@ -1189,6 +1237,7 @@ private struct AssistantRow: View {
             }
             // Not the reply being written: Branch, whatever is running.
             if quotable { BranchMenuItem(thread: thread, message: message) }
+            if quotable, !workOnly { PostBackMenuItem(thread: thread, message: message) }
             if !workOnly { Divider() }
         }
         if !workOnly {
@@ -1283,9 +1332,7 @@ private struct AssistantRow: View {
         if let made {
             PersonalRoutineCard(made: made)
         }
-        ForEach(chats) { chat in
-            PersonalHerdrCard(made: chat)
-        }
+        HerdrChatRows(chats: chats)
         sessionChips
         if let notice, notice.hasBar, !streaming {
             PersonalNoticeBar(notice: notice)
@@ -1389,13 +1436,11 @@ private struct AssistantRow: View {
                 ThinkingIndicator()
             }
             // A chat Alma handed work to in herdr (or showed) ends the turn
-            // as its card, here as in the personal conversation and on the
+            // as its row, here as in the personal conversation and on the
             // desktop: the line in the tool output is all that says which
             // chat "this one" is (Discord: 阿肥).
             if !streaming {
-                ForEach(HerdrChatMade.find(in: message.parts)) { chat in
-                    PersonalHerdrCard(made: chat)
-                }
+                HerdrChatRows(chats: HerdrChatMade.find(in: message.parts))
             }
             sessionChips
             if let notice, notice.hasBar, !streaming {
@@ -1821,12 +1866,15 @@ struct SelectTextSheet: View {
     /// Reply to the message quoting the selected passage; nil where the
     /// message can't be replied to (still streaming, not saved yet).
     var onQuote: ((QuotedSelection) -> Void)?
+    /// Ask about the passage in a side chat; nil where there are none.
+    var onAskSide: ((QuotedSelection) -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var selection = QuotedSelection()
 
     var body: some View {
         NavigationStack {
-            SelectableText(text: text, selection: $selection, onQuote: onQuote.map { q in { q($0); dismiss() } })
+            SelectableText(text: text, selection: $selection, onQuote: onQuote.map { q in { q($0); dismiss() } },
+                           onAskSide: onAskSide.map { q in { q($0); dismiss() } })
                 .background(Theme.Surface.background)
                 .navigationTitle("Select Text")
                 .navigationBarTitleDisplayMode(.inline)
@@ -1851,11 +1899,29 @@ struct SelectTextSheet: View {
                                 // A Label collapses to its icon in a bottom bar.
                                 HStack(spacing: 6) {
                                     Image(systemName: "text.quote")
-                                    Text(selection.text.isEmpty ? "Select a passage to quote" : "Quote Selection")
+                                    // Beside Ask in Side Chat there is room for the short one:
+                                    // with the long one the bar folds into a "…".
+                                    Text(selection.text.isEmpty ? "Select a passage to quote" : onAskSide == nil ? "Quote Selection" : "Quote")
                                 }
                                 .padding(.horizontal, 8)
                             }
                             .disabled(selection.text.isEmpty)
+                        }
+                    }
+                    if let onAskSide, !selection.text.isEmpty {
+                        ToolbarItem(placement: .bottomBar) {
+                            Button {
+                                Haptics.selection()
+                                onAskSide(selection)
+                                dismiss()
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "plus.bubble")
+                                    Text("Ask in Side Chat")
+                                }
+                                .padding(.horizontal, 8)
+                            }
+                            .accessibilityIdentifier("askInSideChat")
                         }
                     }
                 }
@@ -1877,6 +1943,7 @@ struct SelectableText: UIViewRepresentable {
     let text: String
     @Binding var selection: QuotedSelection
     var onQuote: ((QuotedSelection) -> Void)?
+    var onAskSide: ((QuotedSelection) -> Void)?
 
     func makeUIView(context: Context) -> UITextView {
         let view = UITextView()
@@ -1924,15 +1991,19 @@ struct SelectableText: UIViewRepresentable {
 
         /// "Quote" first in the menu over a selection, next to Copy.
         func textView(_ view: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
-            guard let onQuote = parent.onQuote, range.length > 0 else { return nil }
-            let quote = UIAction(title: "Quote", image: UIImage(systemName: "text.quote")) { [weak view] _ in
-                guard let view else { return }
-                let s = Self.selected(in: view)
-                guard !s.text.isEmpty else { return }
-                Haptics.selection()
-                onQuote(s)
+            guard range.length > 0 else { return nil }
+            func act(_ title: String, _ symbol: String, _ then: @escaping (QuotedSelection) -> Void) -> UIAction {
+                UIAction(title: title, image: UIImage(systemName: symbol)) { [weak view] _ in
+                    guard let view else { return }
+                    let s = Self.selected(in: view)
+                    guard !s.text.isEmpty else { return }
+                    Haptics.selection()
+                    then(s)
+                }
             }
-            return UIMenu(children: [quote] + suggestedActions)
+            let own = [parent.onQuote.map { act(String(localized: "Quote"), "text.quote", $0) },
+                       parent.onAskSide.map { act(String(localized: "Ask in Side Chat"), "plus.bubble", $0) }].compactMap { $0 }
+            return own.isEmpty ? nil : UIMenu(children: own + suggestedActions)
         }
     }
 
@@ -2091,15 +2162,11 @@ struct ReasoningRow: View {
             .zIndex(1)
             if expanded {
                 // Flows in at an even pace, as in the activity rail.
-                Reveal(text: Self.joined(parts.map(\.text)), streaming: streaming, fromStart: false) { shown, _, tail in
-                    Text(shown)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .modifier(StreamTail(tail: tail))
+                Reveal(text: Self.joined(parts.map(\.text)), streaming: streaming, fromStart: false) { shown, live, tail in
+                    LiveThinking(text: shown, live: live, tail: tail)
                 }
                 .padding(.leading, 12)
                 .overlay(alignment: .leading) { Rectangle().fill(Theme.Surface.separator).frame(width: 2) }
-                .textSelection(.enabled)
             }
         }
     }
@@ -2171,6 +2238,16 @@ struct ToolRowLabel: Equatable {
     var minus: Int?
 
     private static let toolNameSepRe = try! NSRegularExpression(pattern: "[_-]+")
+
+    /// mcp_list-files as words. A name that has spaces already is an ACP
+    /// agent's title for the call, often a command: it only goes on one line,
+    /// for split at its dashes `scp -o` read `scp  o`.
+    static func spoken(_ name: String) -> String {
+        if name.contains(where: \.isWhitespace) {
+            return name.prefix(160).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }
+        return toolNameSepRe.stringByReplacingMatches(in: name, range: NSRange(name.startIndex..., in: name), withTemplate: " ")
+    }
 
     static func lines(_ s: String?) -> Int? {
         guard let s, !s.isEmpty else { return nil }
@@ -2249,7 +2326,7 @@ struct ToolRowLabel: Equatable {
         default:
             // Unknown tools read as their name, plus the first short string
             // argument as the object — the desktop's generic fallback.
-            let verb = Self.toolNameSepRe.stringByReplacingMatches(in: name, range: NSRange(name.startIndex..., in: name), withTemplate: " ")
+            let verb = Self.spoken(name)
             var object = ""
             if let o = input.object {
                 for k in o.keys.sorted() {

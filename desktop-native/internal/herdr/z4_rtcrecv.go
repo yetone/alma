@@ -24,7 +24,7 @@ func Z4RTCReceiveWith(offer string, iceServers any, hevc bool, send func(msg any
 		return nil, errors.New("no H.264 decoder")
 	}
 	r := &Z4RTCRecv{frames: newRTCFrames()}
-	p, err := rtcAnswer(offer, rtcIceServers(iceServers), r.frames, send, func() {}, func() {}, func() {}, hevc, false)
+	p, err := rtcAnswer(offer, rtcIceServers(iceServers), r.frames, send, func() {}, func() {}, func() {}, hevc, false, nil)
 	if err != nil {
 		return nil, err
 	}

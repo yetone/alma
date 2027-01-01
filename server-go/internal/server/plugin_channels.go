@@ -265,11 +265,11 @@ func (s *Server) pluginChatTurn(ctx context.Context, threadID string, t pluginch
 			return answer, err
 		}
 	}
-	model, err := s.pluginChatModel(ctx, db, threadID, bot, t.Chat.Tools)
+	model, standIn, err := s.pluginChatModel(ctx, db, threadID, bot, t.Chat.Tools)
 	if err != nil {
 		return answer, err
 	}
-	frame, err := s.pluginChatFrame(threadID, model, bot, t)
+	frame, err := s.pluginChatFrame(threadID, model, standIn, bot, t)
 	if err != nil {
 		return answer, err
 	}
@@ -342,10 +342,10 @@ func lastAnswer(ctx context.Context, db *sql.DB, threadID string) (id string, pa
 // pluginChatModel is the bot's model, else the default one. An agent (ACP)
 // brings tools of its own that Alma cannot take away, so a chat without tools
 // never runs on one.
-func (s *Server) pluginChatModel(ctx context.Context, db *sql.DB, threadID string, bot *bots.BotProfile, tools bool) (string, error) {
+func (s *Server) pluginChatModel(ctx context.Context, db *sql.DB, threadID string, bot *bots.BotProfile, tools bool) (model string, standIn bool, err error) {
 	row, ok := readThreadSendRow(ctx, db, threadID)
 	if !ok || row == nil {
-		return "", errors.New("the conversation is gone: send /new in the chat")
+		return "", false, errors.New("the conversation is gone: send /new in the chat")
 	}
 	var tries []string
 	if bot != nil && bot.Model != nil && *bot.Model != "" {
@@ -363,24 +363,24 @@ func (s *Server) pluginChatModel(ctx context.Context, db *sql.DB, threadID strin
 	}
 	agent := ""
 	for _, preferred := range tries {
-		model, why := s.automatedTurnModel(ctx, db, threadID, "PluginChannel", preferred, row.model)
+		model, standIn, why := s.automatedTurnPick(ctx, db, threadID, "PluginChannel", preferred, row.model)
 		switch {
 		case why != "":
-			return "", errors.New("no model could be picked: " + why)
+			return "", false, errors.New("no model could be picked: " + why)
 		case model == "":
 		case !tools && turnModelIsACP(ctx, db, model):
 			agent = model
 		default:
-			return model, nil
+			return model, standIn, nil
 		}
 	}
 	if agent != "" {
-		return "", fmt.Errorf("%s is an agent with tools of its own: give this chat's bot another model, or allow tools here", agent)
+		return "", false, fmt.Errorf("%s is an agent with tools of its own: give this chat's bot another model, or allow tools here", agent)
 	}
-	return "", errors.New("no model is set up")
+	return "", false, errors.New("no model is set up")
 }
 
-func (s *Server) pluginChatFrame(threadID, model string, bot *bots.BotProfile, t pluginchannels.Turn) ([]byte, error) {
+func (s *Server) pluginChatFrame(threadID, model string, standIn bool, bot *bots.BotProfile, t pluginchannels.Turn) ([]byte, error) {
 	var parts []any
 	if t.Text != "" {
 		part := jsonx.NewObject()
@@ -411,6 +411,7 @@ func (s *Server) pluginChatFrame(threadID, model string, bot *bots.BotProfile, t
 	data := jsonx.NewObject()
 	data.Set("threadId", threadID)
 	data.Set("model", model)
+	setStandIn(data, standIn)
 	data.Set("userMessage", user)
 	data.Set("source", pluginchannels.Source)
 	data.Set("userMessageMetadata", meta)

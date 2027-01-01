@@ -75,7 +75,7 @@ func TestWebFileCardContextMenuHasDownloadNotDesktopActions(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) {
 		p := a.palette(c)
 		ui.Column(c).Fill().Padding(8).Children(func() {
-			a.w5FileCard(c, p, res, "/srv/proj")
+			a.replyFiles(c, p, []replyFile{a.w5ReplyFile(c, p, res, "/srv/proj")})
 		})
 	}, 420, 120)
 	tt.Frame()

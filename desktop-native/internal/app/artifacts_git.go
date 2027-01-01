@@ -99,19 +99,19 @@ type artGitState struct {
 	detailBusy bool
 	detailFor  string
 	detailSc   ui.ScrollState
-	detailY    float32 // where detailSc's content starts in the window, last frame
+	detailY    float32                    // where detailSc's content starts in the window, last frame
 	detailXs   map[string]*ui.ScrollState // how far each file is scrolled sideways
 	fileSc     ui.ScrollState
-	detailJump string  // the file block to scroll to
+	detailJump string // the file block to scroll to
 	// detailFiles is detail's diff parsed, once per detail (detailOf).
 	detailFiles []artGDiffFile
 	detailOf    *api.ArtGitCommitDetail
 	detailLoad  map[string]bool // large files whose diff was asked for
 	fileOf      string          // fileParsed's source: the diff text
 	fileParsed  artGDiffFile
-	fileLoad    bool // a large file diff was asked for
-	detailVW   float32 // a file box's width, last frame
-	fileVW     float32 // the file diff's viewport width, last frame
+	fileLoad    bool    // a large file diff was asked for
+	detailVW    float32 // a file box's width, last frame
+	fileVW      float32 // the file diff's viewport width, last frame
 
 	// GitFileDiff
 	selFile     *api.ArtGitChange
@@ -158,10 +158,12 @@ type artGitState struct {
 	contentY  float32
 	rowsSeen  func(*ui.Painter, ui.Rect)
 	rowsBuilt int
+	// noRoute: the computer's server is too old for git on a machine.
+	noRoute bool
 }
 
 func (st *artGitState) bind(a *App, s *artState) {
-	*st = artGitState{ws: s.wsID, repo: s.gitRepo(s.wsID), status: s.git, histLimit: 10}
+	*st = artGitState{ws: s.gitWS(), repo: s.gitRepo(s.gitWS()), status: s.git, histLimit: 10}
 	if s.git != nil {
 		st.lastBranch = artGStr(s.git.Branch)
 	}
@@ -194,15 +196,15 @@ func artGStr(p *string) string {
 // the repository chosen in it, and applies what it returns there, unless the
 // dock left that one.
 func (a *App) artGGo(s *artState, work func(c *api.Client, ws string) func()) {
-	c := s.cl(a)
-	ws, repo := s.wsID, s.gitp.repo
+	c := s.gitCl(a)
+	ws, repo := s.gitWS(), s.gitp.repo
 	if c == nil || ws == "" {
 		return
 	}
 	go func() {
 		apply := artGWork(work, c.InRepo(repo), ws)
 		a.update(func() {
-			if s.wsID != ws || s.gitp.ws != ws || s.gitp.repo != repo || apply == nil {
+			if s.gitWS() != ws || s.gitp.ws != ws || s.gitp.repo != repo || apply == nil {
 				return
 			}
 			apply()
@@ -213,7 +215,7 @@ func (a *App) artGGo(s *artState, work func(c *api.Client, ws string) func()) {
 // loadWorkspace reads isWorktree / worktreeBranch, then gh's status and
 // the rebase state for a worktree.
 func (st *artGitState) loadWorkspace(a *App, s *artState) {
-	if st.repo != "" {
+	if st.repo != "" || s.gitMach() != nil {
 		return // a worktree is a repository's own workspace
 	}
 	a.artGGo(s, func(c *api.Client, ws string) func() {
@@ -236,7 +238,7 @@ func (st *artGitState) loadWorkspace(a *App, s *artState) {
 // and the history, and hands the badge the new status.
 func (a *App) artGRefresh(s *artState, fetch bool) {
 	st := &s.gitp
-	if s.cl(a) == nil {
+	if s.gitCl(a) == nil {
 		st.statusErr = st.status == nil
 		return
 	}
@@ -245,7 +247,7 @@ func (a *App) artGRefresh(s *artState, fetch bool) {
 		return
 	}
 	st.statusBusy = true
-	st.statusAt = time.Now().Add(artGitPoll)
+	st.statusAt = time.Now().Add(s.gitPoll())
 	worktree := st.worktree
 	unpushed := st.unpushed
 	a.artGGo(s, func(c *api.Client, ws string) func() {
@@ -258,7 +260,7 @@ func (a *App) artGRefresh(s *artState, fetch bool) {
 			st.statusBusy = false
 			if err != nil {
 				if st.status == nil {
-					st.statusErr = true
+					st.statusErr, st.noRoute = true, s.gitMach() != nil && hdMachNoGit(err)
 				}
 				return
 			}
@@ -307,7 +309,7 @@ func (a *App) artGLoadHistory(s *artState) {
 		return
 	}
 	st.histBusy = true
-	st.histAt = time.Now().Add(artGitPoll)
+	st.histAt = time.Now().Add(s.gitPoll())
 	limit := st.histLimit
 	a.artGGo(s, func(c *api.Client, ws string) func() {
 		commits, err := c.ArtGitLog(a.ctx, ws, limit, 0)
@@ -346,15 +348,16 @@ func (a *App) artGPoll(c *ui.Context, s *artState) {
 
 func (a *App) artCommitTab(c *ui.Context, p *theme.Palette, s *artState) {
 	st := &s.gitp
-	if st.ws != s.wsID {
+	ws := s.gitWS()
+	if st.ws != ws {
 		st.bind(a, s)
 	}
-	if s.branchReq && s.wsID != "" { // ⌘⇧G (ux17_dock.go)
+	if s.branchReq && ws != "" { // ⌘⇧G (ux17_dock.go)
 		s.branchReq = false
 		st.selFile, st.selCommit = nil, ""
 		st.branchOpen, st.branches, st.newBranch = true, nil, ""
 	}
-	if s.wsID == "" {
+	if ws == "" {
 		ui.Column(c).Grow(1).FillWidth().Padding(13).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 			ui.Text(c, i18n.T("artifactsUi.noWorkspaceSelected", "No workspace selected")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 		})
@@ -383,7 +386,7 @@ func (a *App) artCommitTab(c *ui.Context, p *theme.Palette, s *artState) {
 		ui.Column(c).Grow(1).FillWidth().Padding(13).Gap(9.75).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 			ui.Icon(c, artGIGitBranch).Size(26, 26).TextColor(p.MutedForeground).Opacity(0.5)
 			ui.Text(c, i18n.T("artifactsUi.notGitRepo", "Not a git repository")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-			if artGBtn(c.Key("init"), p, artGOutline, 26, 8.45, false, nil, false, i18n.T("artifactsUi.initializeRepository", "Initialize Repository"), false).Clicked() {
+			if s.gitMach() == nil && artGBtn(c.Key("init"), p, artGOutline, 26, 8.45, false, nil, false, i18n.T("artifactsUi.initializeRepository", "Initialize Repository"), false).Clicked() {
 				a.artGGo(s, func(cl *api.Client, ws string) func() {
 					err := cl.ArtGitInit(a.ctx, ws)
 					return func() {

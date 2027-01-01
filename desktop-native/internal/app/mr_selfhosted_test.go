@@ -106,11 +106,11 @@ func TestSelfHostedRelayTurnsOnWithoutKey(t *testing.T) {
 		_, _ = w.Write([]byte(`{"enabled":false,"serverUrl":"https://relay.example.com","hasToken":false,"state":"disabled"}`))
 		return true
 	})
-	sh.until(t, "Enable", func() bool { return sh.tt.HasText("Enable") })
+	sh.until(t, "the switch", func() bool { return sh.tt.HasText("Use Alma from your phone") })
 	if sh.tt.HasText("Alma account") || sh.tt.HasText("Sign in with Google") {
 		t.Errorf("an Alma account on a self-hosted relay's page: %q", sh.tt.Texts())
 	}
-	sh.click(t, "Enable")
+	sh.clickSwitch(t, "Use Alma from your phone")
 	sh.frames(20)
 	select {
 	case b := <-posted:
@@ -118,6 +118,33 @@ func TestSelfHostedRelayTurnsOnWithoutKey(t *testing.T) {
 			t.Fatalf("posted %v", b)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("Enable posted nothing")
+		t.Fatal("the switch posted nothing")
+	}
+}
+
+// Another computer's page sends its reader to this one's pairing link. With
+// remote access off there is none yet, and the page says how to get it
+// (X: @hydracide).
+func TestPairingLinkRowSaysHowToGetIt(t *testing.T) {
+	status := map[string]any{"enabled": false, "serverUrl": "https://relay.example.com", "hasToken": false, "state": "disabled", "e2eEncryption": true}
+	var mu sync.Mutex
+	sh := newSettingsHarnessWith(t, "mobileRelay", 1200, func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != "/api/mobile-relay/status" {
+			return false
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(status)
+		return true
+	})
+	was := sAdvOpen["mobileRelay"]
+	sAdvOpen["mobileRelay"] = true
+	t.Cleanup(func() { sAdvOpen["mobileRelay"] = was })
+	sh.until(t, "the row", func() bool { return sh.tt.HasText("Pairing link") })
+	sh.frames(60)
+	speechShot(sh, "pairing-link-off")
+	if !sh.tt.HasText("Turn on Use Alma from your phone to get the link that connects another computer to this one.") {
+		t.Errorf("the row doesn't say how to get the link: %q", sh.tt.Texts())
 	}
 }

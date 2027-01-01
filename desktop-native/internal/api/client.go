@@ -38,10 +38,12 @@ func NewClient(base string) *Client {
 	return &Client{Base: strings.TrimRight(base, "/"), HTTP: &http.Client{Timeout: 60 * time.Second}, reval: &revalidateCache{}}
 }
 
-// Error is a non-2xx response ({"error": "..."}).
+// Error is a non-2xx response ({"error": "..."}). Code is the reason's name
+// when the server gives one ({"error": {"code", "message"}}).
 type Error struct {
 	Status  int
 	Message string
+	Code    string
 }
 
 // loopbackAPI is a URL a server writes for itself: its own /api/ route on
@@ -138,19 +140,39 @@ func (c *Client) doReq(ctx context.Context, method, path string, body, out any, 
 		}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		var e struct {
-			Error string `json:"error"`
-		}
-		_ = json.Unmarshal(data, &e)
-		if e.Error == "" {
-			e.Error = strings.TrimSpace(string(data))
-		}
-		return &Error{Status: resp.StatusCode, Message: e.Error}
+		msg, code := parseAPIError(data)
+		return &Error{Status: resp.StatusCode, Message: msg, Code: code}
 	}
 	if out == nil || len(data) == 0 {
 		return nil
 	}
 	return json.Unmarshal(data, out)
+}
+
+// parseAPIError extracts a readable message, and the reason's code when there
+// is one, from non-2xx responses carrying either {"error":"..."} or
+// {"error":{"code":"...","message":"..."}}, falling back to the raw trimmed
+// body.
+func parseAPIError(data []byte) (msg, code string) {
+	var e struct {
+		Error json.RawMessage `json:"error"`
+		Code  json.RawMessage `json:"code"` // beside a plain error
+	}
+	if json.Unmarshal(data, &e) == nil && len(e.Error) > 0 {
+		var s string
+		if json.Unmarshal(e.Error, &s) == nil && s != "" {
+			_ = json.Unmarshal(e.Code, &code)
+			return s, code
+		}
+		var obj struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(e.Error, &obj) == nil && obj.Message != "" {
+			return obj.Message, obj.Code
+		}
+	}
+	return strings.TrimSpace(string(data)), ""
 }
 
 // Threads lists sidebar threads (server order: favorites, pins, updatedAt).
@@ -297,11 +319,47 @@ func (c *Client) BranchThread(ctx context.Context, sourceID, targetMessageID str
 // BranchThreadTitled is BranchThread with the new thread's title ("" lets
 // the server name it).
 func (c *Client) BranchThreadTitled(ctx context.Context, sourceID, targetMessageID, title string) (*ThreadWithMessages, error) {
-	var out ThreadWithMessages
 	body := map[string]any{"targetMessageId": targetMessageID}
 	if title != "" {
 		body["title"] = title
 	}
+	return c.branchThread(ctx, sourceID, body)
+}
+
+// BranchSideChat branches a thread into a side chat beside it: a branch
+// marked with what it is beside, how much of it is copied, and run, whether
+// it may run commands (metadata.side; an older server leaves the mark out).
+func (c *Client) BranchSideChat(ctx context.Context, sourceID, targetMessageID, title string, run bool) (*ThreadWithMessages, error) {
+	return c.branchThread(ctx, sourceID, map[string]any{"targetMessageId": targetMessageID, "title": title, "side": map[string]any{"run": run}})
+}
+
+// SideChat is a row of GET /api/side-chats.
+type SideChat struct {
+	ID        string          `json:"id"`
+	Title     string          `json:"title"`
+	Parent    string          `json:"parent"`
+	Base      int             `json:"base"`
+	Run       bool            `json:"run"`
+	UpdatedAt string          `json:"updatedAt"`
+	SideChat  json.RawMessage `json:"sideChat"`
+}
+
+// SideChats is the side chats beside parent: a thread's ID, or
+// "agent:<host>:<session>". An older server has no such route (404).
+func (c *Client) SideChats(ctx context.Context, parent string) ([]SideChat, error) {
+	var out []SideChat
+	return out, c.do(ctx, http.MethodGet, "/api/side-chats?parent="+url.QueryEscape(parent), nil, &out)
+}
+
+// ThreadsByID is GET /api/threads?ids=…: those of ids that are there, the
+// ones no list shows too.
+func (c *Client) ThreadsByID(ctx context.Context, ids []string) ([]Thread, error) {
+	var out []Thread
+	return out, c.do(ctx, http.MethodGet, "/api/threads?ids="+url.QueryEscape(strings.Join(ids, ",")), nil, &out)
+}
+
+func (c *Client) branchThread(ctx context.Context, sourceID string, body map[string]any) (*ThreadWithMessages, error) {
+	var out ThreadWithMessages
 	if err := c.do(ctx, http.MethodPost, "/api/threads/"+url.PathEscape(sourceID)+"/branch", body, &out); err != nil {
 		return nil, err
 	}
@@ -500,6 +558,8 @@ type Provider struct {
 	Name    string `json:"name"`
 	Type    string `json:"type"`
 	Enabled bool   `json:"enabled"`
+	APIKey  string `json:"apiKey"`
+	BaseURL string `json:"baseURL"`
 }
 
 // Providers is GET /api/providers.

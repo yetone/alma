@@ -145,6 +145,7 @@ func (f *feed) serve(w http.ResponseWriter, r *http.Request) {
 		map[string]any{"type": "pins", "tabs": []any{}},
 		map[string]any{"type": "groups", "groups": map[string]any{}},
 		map[string]any{"type": "later", "tabs": map[string]any{}},
+		map[string]any{"type": "done", "tabs": map[string]any{}},
 		map[string]any{"type": "archived", "count": 0},
 		map[string]any{"type": "migrate", "legacy": 0, "core": "running"},
 	} {

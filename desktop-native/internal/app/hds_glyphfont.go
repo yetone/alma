@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 // A pane's title is the terminal's, and an agent's title often carries a
@@ -43,5 +45,8 @@ func (a *App) hdsTitleFont(t ui.Element, text string) ui.Element {
 		return t
 	}
 	f, _ := a.uiSSetting("fontFamily").(string)
+	if f == "" && qq2006On() {
+		f = theme.FontPixel
+	}
 	return t.Font(hdsGlyphFamily(f, a.n3bFace().family))
 }

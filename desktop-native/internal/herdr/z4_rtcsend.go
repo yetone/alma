@@ -577,7 +577,7 @@ func Z4NewRTCSendWith(iceServers any, relayOnly bool, o Z4RTCOptions, h Z4RTCHan
 	if relayOnly {
 		cfg.ICETransportPolicy = webrtc.ICETransportPolicyRelay
 	}
-	se := webrtc.SettingEngine{}
+	se := rtcSettings(relayOnly)
 	rn, cancelNet := newRTCCancelNet()
 	if rn != nil {
 		se.SetNet(rn)

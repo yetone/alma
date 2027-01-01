@@ -38,7 +38,9 @@ type hdsArchive struct {
 }
 
 // hdsArchivablePane is the pane a tab's Archive acts on: the tab's only
-// pane, with an agent that can open its session again; "" otherwise.
+// pane, with an agent that can open its session again; "" otherwise. A chat
+// on a computer added over SSH goes on that computer's own list, which the
+// server shows with this one's and reopens from.
 func hdsArchivablePane(snap herdr.Snapshot, tabID string) string {
 	var only *herdr.Pane
 	for i := range snap.Panes {
@@ -61,6 +63,25 @@ func hdsArchivablePane(snap herdr.Snapshot, tabID string) string {
 		return ""
 	}
 	return only.ID
+}
+
+// hdsArchivable is hdsArchivablePane of a tab in sel's list. A chat on a
+// machine without an Alma goes on the list of the Alma that shows it.
+func (a *App) hdsArchivable(sel hdsSel, tabID string) string {
+	return hdsArchivablePane(sel.State.Snapshot, tabID)
+}
+
+// hdsNoAlma is whether pane's chat runs on a machine (hc) that was last seen
+// to have no Alma to ask. One never asked is asked now, and taken to have
+// one until it says.
+func (a *App) hdsNoAlma(sel hdsSel, pane herdr.Pane) bool {
+	ws := sel.State.Snapshot.FindWorkspace(pane.WorkspaceID)
+	if sel.Host == nil || ws == nil || ws.Machine == "" {
+		return false
+	}
+	on := &hdcSel{HostID: sel.Host.ID, Remote: sel.Host.Remote, Machine: ws.Machine}
+	s := a.artSFor(true)
+	return !a.hdFarHas(s, on) && s.hdFarOf(on).none
 }
 
 // hdsArchivePane archives a chat: its tab closes, and it goes on the list.

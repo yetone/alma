@@ -19,19 +19,25 @@ You can watch: click any tab in the group. Close the group whenever you like.
 
 ## Add the extension
 
-You don't need to prepare anything. When a chat needs your browser and the extension isn't there, **a short guide appears in the chat**:
+Get [**Alma Browser** from the Chrome Web Store](https://chromewebstore.google.com/detail/alma-browser/meaojblmncdbfbkgfefiimiekddebmhd) and press **Add to Chrome**. It finds Alma on your computer by itself; there is nothing to fill in.
+
+It works with Google Chrome, Microsoft Edge, Brave, Vivaldi and other browsers built on Chromium. In Edge, press **Get**, and **Allow** if Edge asks about extensions from other stores.
+
+You don't have to do this beforehand. When a chat needs your browser and the extension isn't there, **a short guide appears in the chat**, with a button that opens the store page in the browser you pick. Alma sees the extension connect, and the chat can go on.
+
+On iPhone, iPad and Android the guide appears in the chat too, and its button opens the page on your computer. To add the extension there, sit down at the computer or tap **Control the computer from here**.
+
+The same guide is in **Settings → Browser Extension**. After this once, the extension connects whenever the browser and Alma are both running.
+
+### If the store doesn't open
+
+Alma keeps a copy of the extension that you can add without the store. Press **Add by Hand** in the guide, then:
 
 1. **Open the extensions page.** One button does it. On Windows and Linux it also copies the address for you to paste.
 2. **Turn on Developer mode**, at the top right of that page.
 3. **Drag the folder** from Alma onto that page.
 
-Alma sees the extension connect, says so, and the chat goes on by itself.
-
-On iPhone, iPad and Android the guide appears in the chat too. Its button opens the extensions page and the folder on your computer. For the two steps after that, sit down at the computer or tap **Control the computer from here**.
-
-The same guide is in **Settings → Browser Extension**, if you want to set it up beforehand. It works with Google Chrome, Microsoft Edge, Brave, Vivaldi and other browsers built on Chromium.
-
-After this once, the extension connects whenever the browser and Alma are both running, and updates together with Alma.
+The browser updates the extension from the store. The one added by hand updates together with Alma. Keep only one of the two.
 
 ::: tip
 The extension must be on the computer Alma runs on. If your app is connected to Alma on another computer, open Alma there and add it.
@@ -80,6 +86,6 @@ The extension talks only to Alma on the same computer. What it reads and where t
 
 **"Reload the extension once."** The browser still runs an old version. Press the reload button on Alma's card on the extensions page. Later versions update by themselves.
 
-**The extension disappeared or won't load.** Don't move or delete the folder it was added from; the browser reads it at every start. Add it again from **Settings → Browser Extension**.
+**The extension disappeared or won't load.** Add it again from **Settings → Browser Extension**. If you added it by hand, don't move or delete the folder it came from; the browser reads it at every start.
 
-**You pressed Regenerate under Auth Token.** The extension reads the new token from its folder. Only one loaded from another folder has to be added again.
+**You pressed Regenerate under Auth Token.** There is nothing to do: the extension gets the new token from Alma by itself.

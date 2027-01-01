@@ -250,11 +250,7 @@ func artGSectionHeader(c *ui.Context, p *theme.Palette, title, count string, ico
 	}
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 	return b.Children(func() {
-		chev := artGIChevronRight
-		if open {
-			chev = artGIChevronDown
-		}
-		ui.Icon(c, chev).Size(11.375, 11.375).TextColor(fg).Shrink(0)
+		foldTurn(c, ui.Icon(c, artGIChevronRight).Size(11.375, 11.375).TextColor(fg).Shrink(0), open, 0, 90)
 		if icon != nil {
 			ui.Icon(c, icon).Size(9.75, 9.75).TextColor(fg).Shrink(0)
 		}
@@ -298,10 +294,12 @@ func (a *App) artGSection(c *ui.Context, p *theme.Palette, s *artState, title st
 				*closed = !*closed
 			}
 		})
-		if !*closed {
-			col := ui.Column(c.Key("rows")).FillWidth().Margin(0, 0, 0, 3.25).MinWidth(0)
-			col.Children(func() { rows(col) })
-		}
+		foldBody(c, "fold", !*closed, foldOpts{over: 3.25}, func(in ui.Element, _ bool) {
+			in.Children(func() {
+				col := ui.Column(c.Key("rows")).FillWidth().Margin(0, 0, 0, 3.25).MinWidth(0)
+				col.Children(func() { rows(col) })
+			})
+		})
 	})
 }
 
@@ -482,25 +480,24 @@ func (a *App) artGStash(c *ui.Context, p *theme.Palette, s *artState) {
 			ui.Spacer(c)
 			a.artGStashPush(c, p, s)
 		})
-		if !st.stashOpen {
-			return
-		}
-		ui.Column(c).FillWidth().Margin(0, 0, 0, 3.25).Gap(1.625).MinWidth(0).Children(func() {
-			switch {
-			case !st.stashLoaded:
-				ui.Row(c).FillWidth().Padding(6.5, 0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-					artGIcon(c, artGILoader2, 9.75, p.MutedForeground, true).Margin(0, 4.875, 0, 0)
-					ui.Text(c, i18n.T("artifactsUi.loadingStashes", "Loading stashes...")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-				})
-			case len(st.stashes) == 0:
-				ui.Text(c, i18n.T("artifactsUi.noStashes", "No stashes")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
-					FillWidth().TextAlign(ui.Center).Padding(6.5, 0)
-			default:
-				now := time.Now()
-				for _, sh := range st.stashes {
-					a.artGStashRow(c.Key("stash-"+itoa(sh.Index)), p, s, sh, now)
+		foldBody(c, "fold", st.stashOpen, foldOpts{over: 3.25}, func(in ui.Element, _ bool) {
+			in.PaddingStart(3.25).Gap(1.625).Children(func() {
+				switch {
+				case !st.stashLoaded:
+					ui.Row(c).FillWidth().Padding(6.5, 0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+						artGIcon(c, artGILoader2, 9.75, p.MutedForeground, true).Margin(0, 4.875, 0, 0)
+						ui.Text(c, i18n.T("artifactsUi.loadingStashes", "Loading stashes...")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+					})
+				case len(st.stashes) == 0:
+					ui.Text(c, i18n.T("artifactsUi.noStashes", "No stashes")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
+						FillWidth().TextAlign(ui.Center).Padding(6.5, 0)
+				default:
+					now := time.Now()
+					for _, sh := range st.stashes {
+						a.artGStashRow(c.Key("stash-"+itoa(sh.Index)), p, s, sh, now)
+					}
 				}
-			}
+			})
 		})
 	})
 }
@@ -635,44 +632,43 @@ func (a *App) artGHistory(c *ui.Context, p *theme.Palette, s *artState) {
 		if artGSectionHeader(c.Key("hdr"), p, "HEAD", "", artGIHistory, !st.histClosed, false).AlignSelf(ui.Start).Clicked() {
 			st.histClosed = !st.histClosed
 		}
-		if st.histClosed {
-			return
-		}
-		ui.Column(c).FillWidth().Margin(0, 0, 0, 3.25).Gap(1.625).MinWidth(0).Children(func() {
-			switch {
-			case !st.histLoaded && len(st.commits) == 0:
-				artGLoading(c, p, i18n.T("artifactsUi.loadingHistory", "Loading history..."))
-			case len(st.commits) == 0:
-				ui.Text(c, i18n.T("artifactsUi.noCommits", "No commits yet")).FontSize(textSm).LineHeight(lhSm).
-					TextColor(p.MutedForeground).FillWidth().TextAlign(ui.Center).Padding(13, 0)
-			default:
-				now := time.Now()
-				for _, cm := range st.commits {
-					a.artGCommitItem(c.Key("c-"+cm.Hash), p, s, cm, now)
-				}
-				if len(st.commits) == st.histLimit {
-					label := i18n.T("artifactsUi.loadMore", "Load more")
-					if st.histBusy {
-						label = i18n.T("common.loading", "Loading...")
+		foldBody(c, "fold", !st.histClosed, foldOpts{over: 3.25}, func(in ui.Element, _ bool) {
+			in.PaddingStart(3.25).Gap(1.625).Children(func() {
+				switch {
+				case !st.histLoaded && len(st.commits) == 0:
+					artGLoading(c, p, i18n.T("artifactsUi.loadingHistory", "Loading history..."))
+				case len(st.commits) == 0:
+					ui.Text(c, i18n.T("artifactsUi.noCommits", "No commits yet")).FontSize(textSm).LineHeight(lhSm).
+						TextColor(p.MutedForeground).FillWidth().TextAlign(ui.Center).Padding(13, 0)
+				default:
+					now := time.Now()
+					for _, cm := range st.commits {
+						a.artGCommitItem(c.Key("c-"+cm.Hash), p, s, cm, now)
 					}
-					mb := ui.ButtonBase(c.Key("more")).FillWidth().Height(22.75).Radius(radiusXl).Justify(ui.Center).AlignItems(ui.Center).
-						Label(label).Disabled(st.histBusy)
-					if mb.Hovered() {
-						mb.Background(rowHover(p))
-					}
-					mb.Children(func() {
+					if len(st.commits) == st.histLimit {
+						label := i18n.T("artifactsUi.loadMore", "Load more")
 						if st.histBusy {
-							artGIcon(c, artGILoader2, 9.75, p.MutedForeground, true).Margin(0, 3.25, 0, 0)
+							label = i18n.T("common.loading", "Loading…")
 						}
-						ui.Text(c, label).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.MutedForeground)
-					})
-					if mb.Clicked() && !st.histBusy {
-						st.histLimit += 20
-						st.histAt = time.Time{}
-						a.artGLoadHistory(s)
+						mb := ui.ButtonBase(c.Key("more")).FillWidth().Height(22.75).Radius(radiusXl).Justify(ui.Center).AlignItems(ui.Center).
+							Label(label).Disabled(st.histBusy)
+						if mb.Hovered() {
+							mb.Background(rowHover(p))
+						}
+						mb.Children(func() {
+							if st.histBusy {
+								artGIcon(c, artGILoader2, 9.75, p.MutedForeground, true).Margin(0, 3.25, 0, 0)
+							}
+							ui.Text(c, label).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.MutedForeground)
+						})
+						if mb.Clicked() && !st.histBusy {
+							st.histLimit += 20
+							st.histAt = time.Time{}
+							a.artGLoadHistory(s)
+						}
 					}
 				}
-			}
+			})
 		})
 	})
 }

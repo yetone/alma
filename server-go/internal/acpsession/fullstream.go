@@ -35,6 +35,9 @@ type StreamDeps struct {
 	SubagentReader func(sessionID, taskToolCallID string) interface{ ReadBlocks() []SubagentBlock }
 	OnError        func(error)
 	Log            func(format string, a ...any)
+	// Redact masks the stored secrets in a tool's output (G340): the parts
+	// the clients see and the saved reply are built from the stream.
+	Redact func(string) string
 }
 
 type streamTool struct {
@@ -50,6 +53,9 @@ type streamTool struct {
 	parentToolCallID     string
 	asyncAgentLaunched   bool
 	minSideSeq           uint64
+	// The cut name partName found for args, once it has read them.
+	nameCut  string
+	nameRead bool
 }
 
 // slot is a finished part, or the tool whose state renders there.
@@ -88,6 +94,30 @@ func errorText(v any) string {
 		return "undefined"
 	}
 	return fmt.Sprint(v)
+}
+
+// mask is RedactToolOutput for a stream part, whose objects keep their keys'
+// order.
+func (s *acpStream) mask(output any) any {
+	if s.d.Redact == nil || output == nil || jsjson.IsUndefined(output) {
+		return output
+	}
+	if text, ok := output.(string); ok {
+		return s.d.Redact(text)
+	}
+	j, err := jsjson.Marshal(output)
+	if err != nil {
+		return output
+	}
+	masked := s.d.Redact(string(j))
+	if masked == string(j) {
+		return output
+	}
+	v, err := jsjson.DecodeString(masked)
+	if err != nil {
+		return output
+	}
+	return v
 }
 
 // ProcessFullStream runs the stream through yield. It returns the stream's
@@ -226,12 +256,13 @@ func (s *acpStream) adoptSideChannel(t *streamTool) {
 }
 
 func (s *acpStream) toolPart(t *streamTool) ai.UIMessagePart {
-	p := ai.UIMessagePart{Type: "tool-" + t.toolName, ToolCallID: t.toolCallID, State: t.state, Input: t.args,
+	name := t.partName()
+	p := ai.UIMessagePart{Type: "tool-" + name, ToolCallID: t.toolCallID, State: t.state, Input: t.args,
 		Output: t.output, ErrorText: t.errText, ProviderExecuted: t.providerExecuted}
 	if p.Input == nil {
 		p.Input = jsjson.NewObject()
 	}
-	extra := jsjson.Obj("toolName", t.toolName)
+	extra := jsjson.Obj("toolName", name)
 	if t.parentToolCallID != "" {
 		extra.Set("parentToolCallId", t.parentToolCallID)
 	}
@@ -431,7 +462,7 @@ func (s *acpStream) handle(part ai.StreamPart, emit func()) {
 			if part.Delta != "" {
 				t.argsText += part.Delta
 				if v, ok := jsjson.BestEffortParse(t.argsText); ok && jsjson.IsObjectLike(v) {
-					t.args = unwrapArgs(v)
+					t.setArgs(v)
 				}
 			}
 			emit()
@@ -449,7 +480,7 @@ func (s *acpStream) handle(part ai.StreamPart, emit func()) {
 			if in == nil || jsjson.IsUndefined(in) {
 				in = jsjson.NewObject()
 			}
-			t.args = unwrapArgs(in)
+			t.setArgs(in)
 			t.state = "input-available"
 			emit()
 		}
@@ -461,7 +492,7 @@ func (s *acpStream) handle(part ai.StreamPart, emit func()) {
 			} else if t.parentToolCallID != "" {
 				s.syncSubagent(t.parentToolCallID)
 			}
-			t.output = part.Output
+			t.output = s.mask(part.Output)
 			t.state = "output-available"
 			emit()
 		}
@@ -469,6 +500,9 @@ func (s *acpStream) handle(part ai.StreamPart, emit func()) {
 		if t := s.findOpen(part.ToolCallID); t != nil {
 			s.applyParent(t)
 			e := errorText(part.Error)
+			if s.d.Redact != nil {
+				e = s.d.Redact(e)
+			}
 			t.errText = &e
 			t.state = "output-error"
 			emit()

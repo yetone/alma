@@ -5,8 +5,6 @@
 package me.yetone.alma.threads
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,26 +31,27 @@ fun BotsOrderView(app: AppModel, onDismiss: () -> Unit) {
             Box(Modifier.align(Alignment.Center)) { NavTitle("Arrange Bots") }
             Box(Modifier.align(Alignment.CenterEnd)) { NavTextButton("Done") { onDismiss() } }
         }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 42.dp).iosBottomSafeArea()) {
-            IosSection {
-                ReorderList(
-                    bots.map { it.id to it.name },
-                    faceWidth = 28.dp,
-                    face = { id ->
-                        bots.firstOrNull { it.id == id }?.let { BotAvatarCircle(avatar = it.avatar, colorHex = it.color, size = 28.dp, seed = it.slug) }
-                    },
-                    onMove = ::order,
-                )
-            }
-            errorText?.let {
-                T(it, IosFont.footnote, Theme.Text.destructive, Modifier.padding(horizontal = SettingsGrid.pagePadX + SettingsGrid.cardPadX, vertical = 7.dp))
-            }
-            IosSection(modifier = Modifier.padding(top = 22.dp)) {
-                val arranged = app.bots.arranged == true
-                IosRow(onClick = if (arranged) ({ order(emptyList()) }) else null, separator = false) {
-                    T("Restore Default Order", IosFont.body, if (arranged) Theme.accent else Sys.secondaryLabel)
+        ReorderList(
+            bots.map { it.id to it.name },
+            faceWidth = 28.dp,
+            contentPadding = PaddingValues(top = 42.dp, bottom = iosBottomInset),
+            face = { id ->
+                bots.firstOrNull { it.id == id }?.let { BotAvatarCircle(avatar = it.avatar, colorHex = it.color, size = 28.dp, seed = it.slug) }
+            },
+            after = {
+                item {
+                    errorText?.let {
+                        T(it, IosFont.footnote, Theme.Text.destructive, Modifier.padding(horizontal = SettingsGrid.pagePadX + SettingsGrid.cardPadX, vertical = 7.dp))
+                    }
+                    IosSection(modifier = Modifier.padding(top = 22.dp)) {
+                        val arranged = app.bots.arranged == true
+                        IosRow(onClick = if (arranged) ({ order(emptyList()) }) else null, separator = false) {
+                            T("Restore Default Order", IosFont.body, if (arranged) Theme.accent else Sys.secondaryLabel)
+                        }
+                    }
                 }
-            }
-        }
+            },
+            onMove = ::order,
+        )
     }
 }

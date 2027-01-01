@@ -49,6 +49,8 @@ var agentUpdates = []agentUpdate{
 	{Kind: "hermes", Args: []string{"update", "--yes"}, Latest: "https://github.com/NousResearch/hermes-agent/releases/latest"},
 	{Kind: "agy", Args: []string{"update"}, Latest: agyManifest},
 	{Kind: "grok", Args: []string{"update"}, Latest: npm("@xai-official/grok")},
+	{Kind: "codebuddy", Args: []string{"update"}, Latest: npm("@tencent-ai/codebuddy-code")},
+	{Kind: "dim", Args: []string{"update"}, Latest: npm("dimcode-alpha")},
 }
 
 const agyManifest = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/%s_%s.json"
@@ -67,6 +69,7 @@ func agentUpdateOf(kind string) *agentUpdate {
 var agentNames = map[string]string{
 	"claude": "Claude Code", "codex": "Codex", "pi": "pi", "omp": "omp", "amp": "Amp",
 	"opencode": "OpenCode", "devin": "Devin", "hermes": "Hermes", "agy": "Antigravity", "grok": "Grok Build",
+	"codebuddy": "CodeBuddy Code", "dim": "Dim",
 }
 
 var versionRe = lazyre.New(`\d+\.\d+(?:\.\d+)*(?:[-+][0-9A-Za-z.\-]+)?`)
@@ -394,7 +397,7 @@ func (u *AgentUpdates) file(env []string, kind string) string {
 			continue
 		}
 		for _, e := range exts {
-			if f := filepath.Join(d, kind+e); executable(f, u.o.GOOS) {
+			if f := filepath.Join(d, AgentProgram(kind)+e); executable(f, u.o.GOOS) {
 				return f
 			}
 		}
@@ -484,14 +487,14 @@ func (u *AgentUpdates) update(kind string) (agentJob, string) {
 	defer cancel()
 	env := u.o.Env(ctx)
 	log := NewLogTail(0)
-	log.Push("$ " + kind + " " + strings.Join(up.Args, " "))
+	log.Push("$ " + AgentProgram(kind) + " " + strings.Join(up.Args, " "))
 	failed := func(message string) (agentJob, string) {
 		text := log.Text()
 		return agentJob{phase: "failed", err: message, code: ClassifyFailure(text), log: text}, ""
 	}
 	file := u.file(env, kind)
 	if file == "" {
-		log.Push(kind + ": command not found")
+		log.Push(AgentProgram(kind) + ": command not found")
 		return failed("command not found")
 	}
 	// npm, curl and the updaters inside the CLIs read a proxy only here.

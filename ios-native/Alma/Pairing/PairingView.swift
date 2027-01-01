@@ -1,6 +1,7 @@
 // First run: camera-first pairing gate. Scan the QR from the Mac's
 // Settings → Remote Access, or paste the link. Settings presents it again
-// to add another Mac.
+// to add another Mac. `alma://demo` pasted here, or "Try the demo" on the
+// first run's page, opens the app over a made-up computer (Demo/).
 
 import SwiftUI
 
@@ -22,7 +23,7 @@ struct PairingView: View {
                 .frame(width: 88, height: 88)
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .padding(.bottom, 28)
-            Text(onDone == nil ? "Alma" : "Add a Device")
+            Text(onDone == nil ? "Alma" : "Add a device")
                 .font(.system(size: 34, weight: .bold))
             Text(onDone == nil ? "Your computer's agent, in your pocket." : "Switch between your devices from the title of your chats.")
                 .font(.body)
@@ -44,6 +45,13 @@ struct PairingView: View {
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 6)
+                if onDone == nil {
+                    Button("Try the demo") { startDemo() }
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 6)
+                        .accessibilityIdentifier("pairing.demo")
+                }
             }
             .padding(.horizontal, 24)
             Text("On your computer, open Alma → Settings → Remote Access.")
@@ -83,7 +91,14 @@ struct PairingView: View {
         } message: { Text(error ?? "") }
     }
 
+    private func startDemo() {
+        app.startDemo()
+        Haptics.notify(.success)
+        onDone?()
+    }
+
     private func apply(_ raw: String) {
+        if DemoMode.isLink(raw) { return startDemo() }
         guard let link = PairingLink.parse(raw) else {
             error = String(localized: "That isn't an Alma pairing link.")
             Haptics.notify(.error)

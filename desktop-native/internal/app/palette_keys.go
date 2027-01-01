@@ -38,7 +38,8 @@ func (a *App) palBinding(id string) (string, bool) {
 }
 
 // palKey reports whether the binding id was pressed. A binding without
-// Cmd, Ctrl or Alt is skipped while a text field has the focus.
+// Cmd, Ctrl or Alt is skipped while a text field has the focus, unless it
+// is a function key: those type nothing.
 func (a *App) palKey(c *ui.Context, id string) bool {
 	v, ok := a.palBinding(id)
 	if !ok {
@@ -48,7 +49,7 @@ func (a *App) palKey(c *ui.Context, id string) bool {
 	if !ok {
 		return false
 	}
-	if mods&(ui.Super|ui.Ctrl|ui.Alt) == 0 && c.TextFocused() {
+	if mods&(ui.Super|ui.Ctrl|ui.Alt) == 0 && !isFnKey(key) && c.TextFocused() {
 		return false
 	}
 	return c.Shortcut(mods, key)
@@ -78,7 +79,7 @@ func (a *App) palShortcuts(c *ui.Context) {
 	}
 	// Only while speech input is on: Ctrl+Shift+V is otherwise the
 	// system's paste as plain text.
-	if truthy(a.settingAt("whisper.enabled")) && a.palKey(c, "toggleWhisper") {
+	if a.spOn() && a.palKey(c, "toggleWhisper") {
 		if fn := palHooks["toggle-whisper"]; fn != nil {
 			fn(a)
 		}
@@ -98,8 +99,16 @@ func (a *App) palShortcuts(c *ui.Context) {
 }
 
 // palStepThread is Layout's navigateToThread: the next or previous chat,
-// wrapping; the first one when no chat (or an unknown one) is open.
+// wrapping; the first one when no chat (or an unknown one) is open. With
+// agents in the sidebar it goes by its rows.
 func (a *App) palStepThread(dir int) {
+	if r := a.rcRoot(); r.ibxShown() {
+		r.ibxMove(dir) // the rows beside it are the inbox's
+		return
+	}
+	if a.ux3Step(dir) { // ux3_jump.go
+		return
+	}
 	ts := a.threads
 	if len(ts) == 0 {
 		return

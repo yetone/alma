@@ -110,6 +110,8 @@ final class BrowserGuideTests: XCTestCase {
         XCTAssertEqual(c.asked.last, "extensions edge")
         g.pick("chrome")
         XCTAssertFalse(g.opened, "another browser's page isn't open")
+        XCTAssertFalse(g.viaStore, "a computer that says nothing of the store has the steps by hand")
+        XCTAssertNil(g.otherWay)
 
         c.status = ["connected": true, "desktop": true, "browser": "Microsoft Edge"]
         await g.refresh()
@@ -122,6 +124,35 @@ final class BrowserGuideTests: XCTestCase {
         await later.refresh()
         XCTAssertEqual(later.state, .ready)
         XCTAssertEqual(later.connectedHere, 0)
+    }
+
+    @MainActor func testTheStoreAndByHand() async {
+        let c = Computer()
+        c.look = ["success": true, "store": true, "browsers": [["id": "chrome", "name": "Chrome"], ["id": "edge", "name": "Edge"]]]
+        let g = guide(c)
+        await g.refresh()
+        XCTAssertTrue(g.viaStore)
+        XCTAssertEqual(g.otherWay, .byHand)
+        g.pick("edge")
+        let added = await g.openStore()
+        XCTAssertTrue(added)
+        XCTAssertTrue(g.opened)
+        XCTAssertEqual(c.asked.last, "store edge")
+
+        g.turn(to: .byHand)
+        XCTAssertFalse(g.viaStore)
+        XCTAssertFalse(g.opened, "the other way's page isn't open")
+        XCTAssertEqual(g.otherWay, .store)
+        XCTAssertEqual(g.browserName, "Edge", "the browser picked stays")
+        let byHand = await g.openExtensions()
+        XCTAssertTrue(byHand)
+        XCTAssertEqual(c.asked.last, "extensions edge")
+
+        g.turn(to: .store)
+        XCTAssertTrue(g.viaStore)
+        g.close()
+        for _ in 0..<50 where c.asked.last != "close" { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(c.asked.last, "close", "what an earlier press left there goes too")
     }
 
     @MainActor func testAwayOpensTheBrowserItWasIn() async {

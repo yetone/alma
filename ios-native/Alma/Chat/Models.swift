@@ -38,13 +38,14 @@ private struct ChatThreadFields: Sendable, Equatable {
     var isBackgroundRun: Bool
     /// No conversation of the person's, so in no list, search or count: the
     /// hidden thread a bot room's member thinks in (`metadata.botLane`,
-    /// "Room lane · …"), or a team channel. `AppModel.threads` never holds
-    /// one (postmortem/450).
+    /// "Room lane · …"), a team channel, a side chat about a coding agent's
+    /// session (`metadata.sideChat`, SideChat.swift), or a routine's run you
+    /// never wrote in. `AppModel.threads` never holds one (postmortem/450).
     var isHidden: Bool
     /// The bot this is (or was) the 1:1 chat of (metadata.botDm).
     var botDmId: String?
     /// The desktop GTD sidebar's status (`metadata.gtdStatus`): inbox,
-    /// todo, in_progress, done or archived. Inbox when unset.
+    /// todo, in_progress, done or archived. Unsorted when unset.
     var gtdStatus: String
     /// Thread labels it carries (`metadata.labelIds`).
     var labelIds: [String]
@@ -61,6 +62,11 @@ private struct ChatThreadFields: Sendable, Equatable {
     /// Persisted parent Lead thread (`metadata.leadParentId`), used to nest
     /// Lead child threads under their main conversation and cascade done/archived.
     var leadParentId: String?
+    /// The conversation a routine's run belongs to (`metadata.cronFor`).
+    var cronFor: String?
+    /// The chat this one sits under in the list: its Lead, or the conversation
+    /// of a routine's run you wrote in (`metadata.cronFollowUp`, X: @bxgz233).
+    var nestParentId: String?
 
     init?(_ json: JSONValue) {
         guard let id = json["id"]?.string else { return nil }
@@ -82,6 +88,8 @@ private struct ChatThreadFields: Sendable, Equatable {
         raw = json.saying(flags: ChatThread.flags)
         isBackgroundRun = !(json["metadata"]?["personalRun"]?.isNull ?? true)
         isHidden = !(json["metadata"]?["botLane"]?.isNull ?? true) || json["metadata"]?["teamChannel"]?.truthy == true
+            || json["metadata"]?["sideChat"]?.object != nil
+            || (json["metadata"]?["isCron"]?.truthy == true && json["metadata"]?["cronFollowUp"]?.truthy != true)
         botDmId = json["metadata"]?["botDm"]?["botId"]?.string
         let status = json["metadata"]?["gtdStatus"]?.string ?? ""
         gtdStatus = status.isEmpty ? "inbox" : status
@@ -103,6 +111,12 @@ private struct ChatThreadFields: Sendable, Equatable {
         } else {
             leadParentId = nil
         }
+        if json["metadata"]?["isCron"]?.truthy == true, let to = json["metadata"]?["cronFor"]?.string, !to.isEmpty, to != id {
+            cronFor = to
+        } else {
+            cronFor = nil
+        }
+        nestParentId = leadParentId ?? (json["metadata"]?["cronFollowUp"]?.truthy == true ? cronFor : nil)
     }
 }
 
@@ -167,6 +181,8 @@ struct ChatThread: Identifiable, Sendable, Equatable {
     var readAt: Date? { _read { yield box.fields.readAt } }
     var threadGroup: ThreadGroup? { _read { yield box.fields.threadGroup } }
     var leadParentId: String? { _read { yield box.fields.leadParentId } }
+    var cronFor: String? { _read { yield box.fields.cronFor } }
+    var nestParentId: String? { _read { yield box.fields.nestParentId } }
     var title: String { _read { yield box.fields.title } _modify { yield &own.title } }
     var model: String? { _read { yield box.fields.model } _modify { yield &own.model } }
     var reasoningEffort: String? { _read { yield box.fields.reasoningEffort } _modify { yield &own.reasoningEffort } }
@@ -182,6 +198,15 @@ struct ChatThread: Identifiable, Sendable, Equatable {
     var createdAt: Date { _read { yield box.fields.createdAt } _modify { yield &own.createdAt } }
     var updatedAt: Date { _read { yield box.fields.updatedAt } _modify { yield &own.updatedAt } }
     var raw: JSONValue { _read { yield box.fields.raw } _modify { yield &own.raw } }
+
+    /// One of its metadata set here, as the computer will send it back.
+    mutating func setMetadata(_ key: String, _ value: JSONValue) {
+        var o = raw.object ?? [:]
+        var meta = o["metadata"]?.object ?? [:]
+        meta[key] = value
+        o["metadata"] = .object(meta)
+        raw = .object(o)
+    }
 }
 
 /// The chat list as the server sent it, in its order, with the ETag it had:
@@ -305,6 +330,16 @@ struct Workspace: Identifiable, Sendable, Equatable {
         remoteHostId = json["remoteHostId"]?.string.flatMap { $0.isEmpty ? nil : $0 }
     }
 
+    /// A folder on another of Herdr's machines (`hc machine`), which the
+    /// computer runs git in: no row of its own, the id names both
+    /// (server-go/internal/workspaces/machinegit.go).
+    static func onMachine(_ machine: String, folder: String) -> Workspace? {
+        let id = Data("\(machine)\u{0}\(folder)".utf8).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        return Workspace(["id": .string("machine~" + id), "path": .string(folder),
+                          "name": .string(folder.split(separator: "/").last.map(String.init) ?? folder)])
+    }
+
     /// `additionalPaths` as a list: a JSON-encoded string (or, should a
     /// server ever send it so, an array), repeats and blanks dropped.
     static func folders(_ raw: JSONValue?) -> [String] {
@@ -366,11 +401,11 @@ struct Part: Sendable, Equatable, Identifiable {
         case "step-start": kind = .stepStart
         case "dynamic-tool":
             kind = .tool
-            toolName = json["toolName"]?.string ?? "tool"
+            toolName = Self.cutName(json["toolName"]?.string ?? "tool")
         default:
             if type.hasPrefix("tool-") {
                 kind = .tool
-                toolName = String(type.dropFirst(5))
+                toolName = Self.cutName(type.dropFirst(5))
             } else {
                 kind = .other(type)
             }
@@ -389,6 +424,15 @@ struct Part: Sendable, Equatable, Identifiable {
         if let so = json["streamingOutput"] {
             streamingOutput = StreamingOutput(stdout: so["stdout"]?.string ?? "", stderr: so["stderr"]?.string ?? "")
         }
+    }
+
+    /// An ACP agent's title for a shell call is the whole script, up to
+    /// 100 KB of it, and a name is read at every step of a scroll (#814).
+    /// One line is all that ever shows; `input` and `raw` keep the script.
+    static let nameMax = 1000
+
+    static func cutName(_ s: some StringProtocol) -> String {
+        s.utf8.count <= nameMax ? String(s) : String(s.prefix(nameMax)) + "…"
     }
 
     /// Set by the row that renders the part; parts don't carry their thread.
@@ -443,9 +487,13 @@ struct ReplyTo: Sendable, Equatable {
     /// the Mac has not stored yet (its id is about to change).
     init?(replyingTo message: ChatMessage, text: String) {
         guard !message.isOptimistic, message.role != .system else { return nil }
+        self.init(messageId: message.id, threadId: message.threadId, role: message.role, excerpt: Self.excerpt(of: text))
+    }
+
+    /// `text` on one line, as much of it as is kept.
+    static func excerpt(of text: String) -> String {
         let oneLine = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        self.init(messageId: message.id, threadId: message.threadId, role: message.role,
-                  excerpt: oneLine.count > Self.excerptMax ? String(oneLine.prefix(Self.excerptMax - 1)) + "…" : oneLine)
+        return oneLine.count > excerptMax ? String(oneLine.prefix(excerptMax - 1)) + "…" : oneLine
     }
 
     var json: JSONValue {
@@ -476,7 +524,7 @@ struct MessageMetadata: Sendable, Equatable {
     var reactions: [MessageReaction]
     var raw: JSONValue
 
-    /// The skills picked with `/` in the desktop composer
+    /// The skills picked with `/` in the composer
     /// (`metadata.slashSelectedSkills`): their `<name>` tokens in the text
     /// show as skill chips, as desktop's segmentUserText does.
     var slashSelectedSkills: Set<String> {
@@ -530,7 +578,7 @@ struct ChatMessage: Identifiable, Sendable, Equatable {
         createdAt = Date.fromISO(json["createdAt"]?.string) ?? Date.fromISO(json["timestamp"]?.string) ?? Date()
     }
 
-    init(optimisticId: String, threadId: String, text: String, files: [(mediaType: String, dataURL: String, filename: String)], replyTo: ReplyTo? = nil, voice: VoiceNote? = nil) {
+    init(optimisticId: String, threadId: String, text: String, files: [(mediaType: String, dataURL: String, filename: String)], replyTo: ReplyTo? = nil, voice: VoiceNote? = nil, skills: [NamedSkill] = []) {
         id = optimisticId
         self.threadId = threadId
         role = .user
@@ -544,6 +592,7 @@ struct ChatMessage: Identifiable, Sendable, Equatable {
         if let replyTo { meta["replyTo"] = replyTo.json }
         if let cite = replyTo?.cite { meta["cite"] = cite.json }
         if let voice { meta["voice"] = voice.json }
+        if !skills.isEmpty { meta["slashSelectedSkills"] = .array(skills.map(\.json)) }
         metadata = MessageMetadata(.object(meta))
         createdAt = Date()
     }

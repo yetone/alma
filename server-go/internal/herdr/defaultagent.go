@@ -58,6 +58,10 @@ func herdrAgentForAcpCommand(command string, args []string) string {
 			return "pi"
 		case "agy":
 			return "agy"
+		case "codebuddy", "codebuddy-code":
+			return "codebuddy"
+		case "dima", "dimcode", "dimcode-alpha":
+			return "dim"
 		}
 	}
 	return ""
@@ -208,9 +212,10 @@ func agentOnPath(agent string) bool {
 		dirs = append(dirs, versionBins(filepath.Join(home, ".nvm", "versions", "node"))...)
 		dirs = append(dirs, versionBins(filepath.Join(home, ".local", "share", "mise", "installs", "node"))...)
 	}
-	names := []string{agent}
+	program := AgentProgram(agent)
+	names := []string{program}
 	if runtime.GOOS == "windows" {
-		names = []string{agent + ".exe", agent + ".cmd", agent + ".ps1", agent}
+		names = []string{program + ".exe", program + ".cmd", program + ".ps1", program}
 	}
 	found := false
 	for _, d := range dirs {

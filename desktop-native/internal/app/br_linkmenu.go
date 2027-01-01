@@ -36,7 +36,11 @@ var (
 // computer's browser.
 func brLinkMenu() {
 	ui.LinkMenu = func(url string) []ui.LinkMenuItem {
-		if a := menusApp; a != nil {
+		var a *App
+		if menusApp != nil {
+			a = menusApp.rcFront()
+		}
+		if a != nil {
 			if items, ok := a.hdcFileLinkMenu(url); ok { // hdc_linkmenu.go: a file an agent's chat names
 				return items
 			}
@@ -48,9 +52,9 @@ func brLinkMenu() {
 			}
 		}
 		cp := ui.LinkMenuItem{Label: i18n.T("chat.linkMenu.copy", "Copy Link"), Run: func() { brLinkCopy(url) }}
-		if a := menusApp; a != nil && a.win != nil && brWebLink(url) {
+		if a != nil && a.win != nil && brWebLink(url) {
 			items := []ui.LinkMenuItem{
-				{Label: i18n.T("chat.linkMenu.openExternal", "Open in System Browser"), Run: func() { brLinkOpen(url) }},
+				{Label: i18n.T("chat.linkMenu.openExternal", "Open in System Browser"), Run: func() { brLinkOpen(linkFrom(a.shownLinkHost(), url)) }},
 				{Label: i18n.T("chat.linkMenu.openInApp", "Open in Built-in Browser"), Run: func() {
 					a.update(func() { a.brOpenInDock(url) })
 				}},

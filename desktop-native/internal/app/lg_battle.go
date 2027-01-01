@@ -1283,7 +1283,11 @@ func lgRuns(c *ui.Context, p *theme.Palette, runs []api.LegionRun) {
 				cmd += "  " + r.Dir + "/"
 			}
 			ui.Row(c.Key("run-" + strconv.Itoa(i))).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, mark+" "+cmd).Font(theme.FontMono).FontSize(11.5).LineHeight(1.5).TextColor(fg).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).Shrink(1)
+				if r.Goal != "" {
+					ui.Text(c, mark+" "+r.Goal).FontSize(12).LineHeight(1.5).TextColor(fg).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).Shrink(1)
+				} else {
+					ui.Text(c, mark+" "+cmd).Font(theme.FontMono).FontSize(11.5).LineHeight(1.5).TextColor(fg).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).Shrink(1)
+				}
 				if r.Ms > 0 {
 					ui.Text(c, lgMins(float64(r.Ms)/60000)).FontSize(11).FontFeatures("tnum").TextColor(p.MutedForeground).Shrink(0)
 				}
@@ -1305,7 +1309,7 @@ func (a *App) lgSwapDialog(c *ui.Context, p *theme.Palette, v *api.LegionOpView)
 	}
 	bdDialog(c, p, "lg-swap-"+v.Op.ID, &u.swapPres, m != nil, close, 420, func() {
 		g4DlgHeader(c, p, i18n.T("legion.swap.title", "Swap {{name}}", "name", name), "")
-		ui.Column(c).Gap(10).Padding(6.5, 19.5).Children(func() {
+		ui.Column(c).Gap(10).Padding(sgStep6, sgStep16).Children(func() {
 			if m == nil {
 				return
 			}
@@ -1624,12 +1628,12 @@ func (a *App) lgPerkDialog(c *ui.Context, p *theme.Palette) {
 	}
 	bdDialog(c, p, "lg-perk", &st.perkPres, u != nil, close, 460, func() {
 		g4DlgHeader(c, p, title, desc)
-		ui.Column(c).Gap(8).Padding(6.5, 19.5).Children(func() {
+		ui.Column(c).Gap(8).Padding(sgStep6, sgStep16).Children(func() {
 			if u == nil {
 				return
 			}
 			for _, o := range u.PendingPerk.Options {
-				b := ui.ButtonBase(c.Key("pk-"+o.ID)).FillWidth().Column().AlignItems(ui.Stretch).Gap(3).Padding(10, 12).Radius(9).Border(1, p.Border).Label(o.Text)
+				b := ui.ButtonBase(c.Key("pk-"+o.ID)).FillWidth().Column().AlignItems(ui.Stretch).Gap(3).Padding(10, 12).Radius(9).Border(1, p.Border).Label(lgPerkText(o.ID, o.Text))
 				if b.Hovered() {
 					b.Background(p.Foreground.Alpha(.04)).Border(1, p.Foreground.Alpha(.3))
 				}
@@ -1638,7 +1642,7 @@ func (a *App) lgPerkDialog(c *ui.Context, p *theme.Palette) {
 					b.Scale(.985, .985)
 				}
 				b.Children(func() {
-					ui.Text(c, o.Text).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).MaxLines(4)
+					ui.Text(c, lgPerkText(o.ID, o.Text)).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).MaxLines(4)
 					if o.From != "" {
 						g4Xs(c, o.From, p.MutedForeground)
 					}

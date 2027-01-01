@@ -66,8 +66,8 @@ const routeWordList = "" +
 	"rebuild-progress recap recent recipes reclaim reconnect " +
 	"reference-voice refresh refresh-quotas refs regenerate " +
 	"regenerate-title reindex related relay reload remote-hosts " +
-	"remote-launch remotes remove rename reopen reorder report reset " +
-	"resolve resolve-ai resolve-all-ai resolve-path resolve-proposal " +
+	"remote-launch remotes remove rename reopen reorder replies report " +
+	"reset resolve resolve-ai resolve-all-ai resolve-path resolve-proposal " +
 	"resource-templates resources respond responses restart-agent restore " +
 	"resume resume-now retry-failed review revise revoke rewind rollback " +
 	"rpc rtk run run-status runs schedule-resume scheduled-send scratch " +

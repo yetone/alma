@@ -73,7 +73,7 @@ func (a *App) ux38Groups(list []*api.Thread) []ux38Group {
 	var uncat []*api.Thread
 	for _, t := range list {
 		ws := a.threadProjectWS(t.ID)
-		if ws == nil {
+		if ws == nil || sbProjChats(ws) { // the plain chats, under one heading as in the sidebar
 			uncat = append(uncat, t)
 			continue
 		}
@@ -86,7 +86,7 @@ func (a *App) ux38Groups(list []*api.Thread) []ux38Group {
 		out[i].threads = append(out[i].threads, t)
 	}
 	if len(uncat) > 0 {
-		out = append(out, ux38Group{id: sbUncat, name: i18n.T("sidebar.project.uncategorized", "Uncategorized"), threads: uncat})
+		out = append(out, ux38Group{id: sbUncat, name: mvUncatLabel(), threads: uncat})
 	}
 	return out
 }
@@ -101,10 +101,7 @@ func (a *App) ux38GroupHeader(c *ui.Context, p *theme.Palette, g *ux38Group) {
 		h.Background(p.Muted)
 	}
 	h.Children(func() {
-		ch := ui.Icon(c, luChevronRight).Size(11.375, 11.375).TextColor(p.MutedForeground)
-		if !closed {
-			ch.Rotate(90)
-		}
+		foldTurn(c, ui.Icon(c, luChevronRight).Size(11.375, 11.375).TextColor(p.MutedForeground), !closed, 0, 90)
 		ui.Text(c, g.name).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").TextAlign(ui.Start).Grow(1).MinWidth(0)
 		ui.Text(c, itoa(len(g.threads))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(0)
 	})
@@ -180,9 +177,11 @@ func (a *App) ux38Archive(id string) {
 	}
 	prev := sbThreadMeta(t).GtdStatus
 	a.sbPatchMeta(id, map[string]any{"gtdStatus": "archived", "archivedFrom": prev})
+	undoFn := func() { a.ux38Unarchive(id) }
+	a.sbPushUndo(false, i18n.T("sidebar.undo.archived", "Archived"), undoFn)
 	it := a.pushToast(toastSuccess, i18n.T("sidebar.archive.done", "Archived"), "")
 	it.action = i18n.T("common.undo", "Undo")
-	it.onAction = func() { a.ux38Unarchive(id) }
+	it.onAction = undoFn
 }
 
 // ux38ArchiveMany archives several threads at once (Select Mode's Archive
@@ -215,13 +214,15 @@ func (a *App) ux38ArchiveMany(ids []string) int {
 			n++
 		}
 	}
-	it := a.pushToast(toastSuccess, i18n.T("sidebar.archive.doneCount", "Archived {{count}} conversations", "count", n), "")
-	it.action = i18n.T("common.undo", "Undo")
-	it.onAction = func() {
+	undoFn := func() {
 		for _, id := range done {
 			a.ux38Unarchive(id)
 		}
 	}
+	a.sbPushUndo(false, i18n.T("sidebar.undo.archivedCount", "Archived {{count}}", "count", n), undoFn)
+	it := a.pushToast(toastSuccess, i18n.T("sidebar.archive.doneCount", "Archived {{count}} conversations", "count", n), "")
+	it.action = i18n.T("common.undo", "Undo")
+	it.onAction = undoFn
 	return n
 }
 
@@ -253,9 +254,14 @@ func (a *App) ux38ArchiveSelected(ids []string) {
 func (a *App) ux38ProjectThreads(wsID string) []string {
 	var out []string
 	held := a.ux38Held()
+	// The built-in Default project's heading, Chats, holds the chats of no
+	// project too.
+	loose, scope := sbProjChats(a.sbWorkspace(wsID)), a.ux39ScopeKey()
 	for i := range a.threads {
 		t := &a.threads[i]
-		if t.WorkspaceID == nil || *t.WorkspaceID != wsID || hiddenFromThreadList(*t) ||
+		in := t.WorkspaceID != nil && *t.WorkspaceID == wsID ||
+			loose && a.threadProjectWS(t.ID) == nil && !a.ux39Out(t, scope)
+		if !in || hiddenFromThreadList(*t) ||
 			bgRunTucked(t) || !a.ux38CanArchiveBut(t, held) {
 			continue
 		}
@@ -338,11 +344,8 @@ func (a *App) ux38Pill(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	label := i18n.T("sidebar.archive.shelf", "Archived") + " " + itoa(len(list))
-	ui.Box(c).Width(4.875).Shrink(0)
-	b := ui.ButtonBase(c.Key("ux38-pill")).Shrink(0).Gap(4.875).AlignItems(ui.Center).Label(label)
-	if a.sbmoPillLook(c, p, b, sbIArchive, label) {
-		b.Tooltip(label)
-	}
+	a.sbFootGap(c)
+	b := footIcon(c, p, "ux38-pill", sbIArchive, label, sh.open, nil)
 	if b.Clicked() {
 		sh.open = !sh.open
 		sh.focusQ = sh.open
@@ -398,12 +401,13 @@ func (a *App) ux38Pill(c *ui.Context, p *theme.Palette) {
 				}
 				for _, g := range a.ux38Groups(list) {
 					a.ux38GroupHeader(c, p, &g)
-					if ux38Shelf.closed[g.id] {
-						continue
-					}
-					for _, t := range g.threads {
-						a.ux38Row(c, p, t, true)
-					}
+					foldBody(c, "arb-"+g.id, !ux38Shelf.closed[g.id], foldOpts{}, func(in ui.Element, _ bool) {
+						in.Children(func() {
+							for _, t := range g.threads {
+								a.ux38Row(c, p, t, true)
+							}
+						})
+					})
 				}
 			})
 		})

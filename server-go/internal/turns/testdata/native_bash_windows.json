@@ -189,7 +189,7 @@
    "cmd": "echo start; sleep 30",
    "timeoutMs": 2000,
    "stdout": "start\n",
-   "stderr": "",
+   "stderr": "\n[alma] Process killed: it ran past its limit of 2000ms (timeout_ms, at most 600000); work that needs longer than that belongs in run_in_background",
    "exitCode": 1,
    "timedOut": true
   },
@@ -198,7 +198,7 @@
    "timeoutMs": 1500,
    "mark": "m-fg",
    "stdout": "start\n",
-   "stderr": "",
+   "stderr": "\n[alma] Process killed: it ran past its limit of 1500ms (timeout_ms, at most 600000); work that needs longer than that belongs in run_in_background",
    "exitCode": 1,
    "timedOut": true,
    "marker": false

@@ -58,21 +58,21 @@ func TestG269ConvertShots(t *testing.T) {
 	for _, want := range []string{
 		"Browser screenshot (800x600) - T (https://example.invalid/)", `"mediaType":"image/png"`,
 		"Chrome tab screenshot (1600x900, resized to 1024px wide for context) - R (https://example.invalid/r). Full resolution saved at: /tmp/x.png",
-		`"mediaType":"image/jpeg"`,
+		`"mediaType":"image/jpeg"`, `"filename":"/tmp/x.png"`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("vision: no %q in %s", want, got)
 		}
 	}
 
-	// A model without vision: the browser's own gate keeps the text; the
-	// relay's image stays (the strip after the conversion takes it).
+	// A model without vision: each tool's own gate keeps the text.
 	got, err = g269Convert(t, msgs, &no)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(got, "Browser screenshot (800x600) - T (https://example.invalid/)\\n"+toolImageNoticeUnsupported) ||
-		strings.Contains(got, "image/png") || !strings.Contains(got, "image/jpeg") {
+		!strings.Contains(got, "Full resolution saved at: /tmp/x.png\\n"+toolImageNoticeUnsupported) ||
+		strings.Contains(got, "image/png") || strings.Contains(got, "image/jpeg") {
 		t.Errorf("no vision: %s", got)
 	}
 
@@ -122,8 +122,9 @@ func TestG269ConvertShots(t *testing.T) {
 	}
 }
 
-// TestG269ApplyStrips: Go's runner offloads, then strips a replayed relay
-// image for a model that does not see; Node is never asked.
+// TestG269ApplyStrips: a replayed relay image is never sent to a model that
+// does not see; Node is asked only when an image is left and the request has
+// no offload inputs.
 func TestG269ApplyStrips(t *testing.T) {
 	relay := g269Part("ChromeRelayScreenshot", `{"success":true,"image_base64":"`+g269JPG+`","width":1,"height":1,"title":"R","url":"https://example.invalid/","full_image_path":"/tmp/x.png"}`)
 	body := func(vision string, offload bool) json.RawMessage {
@@ -143,7 +144,9 @@ func TestG269ApplyStrips(t *testing.T) {
 		{"false", true, 0, false, toolImageNoticeUnsupported},
 		{"null", true, 0, false, toolImageNoticeUnconfirmed},
 		{"true", true, 0, true, ""},
-		{"false", false, 1, false, ""}, // no offload inputs: Node's steps
+		{"false", false, 0, false, toolImageNoticeUnsupported},
+		{"null", false, 0, false, toolImageNoticeUnconfirmed},
+		{"true", false, 1, false, ""}, // an image and no offload inputs: Node's steps
 	} {
 		b := &fakeHistoryNodeBridge{out: json.RawMessage(`[{"role":"user","content":"node"}]`)}
 		p := nodebridge.TurnPrepareResponse{TurnID: "t", HistoryInGo: body(c.vision, c.offload)}

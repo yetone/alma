@@ -28,6 +28,47 @@ final class CodeBlockWrapUITests: XCTestCase {
         XCTAssertLessThanOrEqual(para.frame.width, window.width, "the paragraph runs off as one line")
     }
 
+    /// The button beside Copy wraps a block wider than the phone and back;
+    /// a block that fits has none. With DESIGN_SHOTS_DIR set, screenshots.
+    func testWrapButton() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1",
+                                 "ALMA_DEV_THREADS_OPEN": "c2", "ALMA_DEV_THREADS_CODE": "wide"]
+        app.launch()
+        let short = app.staticTexts["let retries = 3"]
+        XCTAssertTrue(app.staticTexts.firstMatch.waitForExistence(timeout: 20))
+        sleep(2)
+        for _ in 0..<14 where !(short.exists && short.isHittable) { app.swipeDown(velocity: .slow); usleep(700_000) }
+        XCTAssertTrue(short.isHittable, "the reply is not there")
+        func shot(_ name: String) {
+            guard let dir = ProcessInfo.processInfo.environment["DESIGN_SHOTS_DIR"] else { return }
+            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("codewrap-\(name).png"))
+        }
+        let buttons = app.buttons.matching(identifier: "codeWrap")
+        XCTAssertTrue(buttons.firstMatch.waitForExistence(timeout: 5), "a wide block has no wrap button")
+        shot("off")
+        let code = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'func load('")).firstMatch
+        let off = code.frame, y = buttons.firstMatch.frame.minY
+        XCTAssertEqual(buttons.firstMatch.label, "自动换行")
+        XCTAssertGreaterThan(y, short.frame.maxY, "the block that fits has a wrap button")
+        buttons.firstMatch.tap()
+        sleep(1)
+        shot("on")
+        print("CODEWRAP off \(off) on \(code.frame) buttons \(buttons.count)")
+        XCTAssertEqual(buttons.firstMatch.label, "不换行")
+        XCTAssertGreaterThan(code.frame.height, off.height * 1.5, "the lines are not wrapped")
+        XCTAssertLessThanOrEqual(code.frame.maxX, app.windows.firstMatch.frame.maxX)
+        XCTAssertGreaterThan(buttons.count, 1, "the long block has no wrap button")
+        buttons.element(boundBy: 1).tap()
+        sleep(1)
+        shot("long")
+        buttons.firstMatch.tap()
+        sleep(1)
+        XCTAssertEqual(code.frame.height, off.height, accuracy: 1, "the lines are still wrapped")
+    }
+
     /// Code typed into a message reads as code in its bubble, fences and
     /// backticks gone, and a reply's short unlabeled fence shows its line
     /// (Discord: humorce). With DESIGN_SHOTS_DIR set, a screenshot.

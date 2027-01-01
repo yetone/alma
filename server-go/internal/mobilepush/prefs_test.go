@@ -68,6 +68,12 @@ func TestParsePrefs(t *testing.T) {
 	if got := writePrefs(parse(`{"level":"loud","batch":7}`)); got != `{"level":"all","sound":true,"batch":0,"mirrors":[],"lang":"en"}` {
 		t.Fatalf("defaults %v", got)
 	}
+	if got := writePrefs(parse(`{"inbox":"count"}`)); got != `{"level":"all","sound":true,"batch":0,"mirrors":[],"lang":"en","inbox":"count"}` {
+		t.Fatalf("inbox %v", got)
+	}
+	if parse(`{"inbox":"loud"}`).Inbox != "" {
+		t.Fatal("unknown inbox word")
+	}
 	bad := "{bad"
 	if readPrefs(&bad).Level != "all" || readPrefs(nil) != nil {
 		t.Fatal("stored")

@@ -2,7 +2,8 @@ import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { resolveWorkspacePath, relativeToWorkspace, isHashlineEnabled } from './utils';
 import { wfsReadTextFile, wfsWriteFile, assertWorkspaceFileExists as assertFileExists } from '../remote/workspaceFs';
-import { applyHashlineEdits, HashlineMismatchError, type HashlineEdit, parseTag } from './hashline';
+import { applyHashlineEdits, computeLineHash, HashlineMismatchError, type HashlineEdit, parseTag } from './hashline';
+import { editDiff, editNoMatchMessage, trimAllSpace } from './editDiff';
 import { withFileLock } from './fileLock';
 import { tagNativeTool } from './nativeTool';
 
@@ -21,10 +22,6 @@ function convertLineEndings(str: string, lineEnding: '\n' | '\r\n'): string {
 
 function trimTrailingSpace(str: string): string {
     return str.replace(/[ \t\r]+$/, '');
-}
-
-function trimAllSpace(str: string): string {
-    return str.replace(/\s+/g, '');
 }
 
 function trimEscapes(str: string): string {
@@ -95,9 +92,32 @@ const strReplaceOutputSchema = z.object({
     file_path: z.string(),
     replacements: z.number(),
     changed: z.boolean(),
+    // What changed, as a unified diff with the file's line numbers. Older
+    // rows have `preview` instead, 400 characters around the change.
+    diff: z.string().optional(),
     preview: z.string().optional(),
     start_line: z.number().optional(),
 });
+
+/** What a str_replace that wrote `updated` answers; the caller writes it. */
+function strReplaceResult(resolved: string, original: string, updated: string, replacements: number, startLine: number) {
+    const diff = editDiff(normalizeLineEndings(original), normalizeLineEndings(updated));
+    return {
+        file_path: relativeToWorkspace(resolved),
+        replacements,
+        changed: true,
+        ...(diff ? { diff } : {}),
+        start_line: startLine,
+    };
+}
+
+/** An edit that leaves the file as it was is an error: nothing was done. */
+function assertChanges(resolved: string, original: string, updated: string): void {
+    if (updated !== original) return;
+    throw new Error(
+        `The edit leaves ${relativeToWorkspace(resolved)} exactly as it was, so nothing was changed: new_string gives the text that is already there.`
+    );
+}
 
 const strReplaceTool = tool({
     description: 'Perform search-and-replace operations inside a file. Always inspect the file with Read first.',
@@ -126,12 +146,9 @@ const strReplaceTool = tool({
                 const targetLines = normalizeLineEndings(old_string).split('\n');
                 const matchResult = fuzzyMatch(originalLines, targetLines);
                 if (!matchResult) {
-                    return {
-                        file_path: relativeToWorkspace(resolved),
-                        replacements: 0,
-                        changed: false,
-                        preview: original.slice(0, 400),
-                    };
+                    // An error, not a result: a "success" with 0 replacements
+                    // is read as an edit that was made (#1629).
+                    throw new Error(editNoMatchMessage(relativeToWorkspace(resolved), normalizedOriginal, normalizeLineEndings(old_string)));
                 }
                 const { startLine, endLine } = matchResult;
                 const originalLineEnding = original.includes('\r\n') ? '\r\n' : '\n';
@@ -145,19 +162,10 @@ const strReplaceTool = tool({
                 if (originalLineEnding === '\r\n') {
                     updated = updated.replace(/\n/g, '\r\n');
                 }
+                assertChanges(resolved, original, updated);
+                const result = strReplaceResult(resolved, original, updated, 1, startLine + 1);
                 await wfsWriteFile(resolved, updated);
-                const changeIndex = beforeLines.join('\n').length + (beforeLines.length > 0 ? 1 : 0);
-                const anchorCandidate = new_string ? updated.indexOf(newLines[0]) : changeIndex;
-                const anchor = anchorCandidate >= 0 ? anchorCandidate : changeIndex;
-                const snippetStart = Math.max(0, anchor - 200);
-                const snippet = updated.slice(snippetStart, snippetStart + 400);
-                return {
-                    file_path: relativeToWorkspace(resolved),
-                    replacements: 1,
-                    changed: true,
-                    preview: snippet,
-                    start_line: startLine + 1,
-                };
+                return result;
             }
 
             const searchString = useNormalized ? normalizedOldString : old_string;
@@ -169,33 +177,23 @@ const strReplaceTool = tool({
             // turn every replacement newline into "\r\r\n" on Windows.
             const replacementForWorking = useNormalized ? normalizeLineEndings(new_string) : convertLineEndings(new_string, originalLineEnding);
 
-            let changeIndex = workingContent.indexOf(searchString);
+            const changeIndex = workingContent.indexOf(searchString);
             const startLine = workingContent.slice(0, changeIndex).split('\n').length;
             let updated: string;
             let replacements = 1;
             if (replace_all) {
                 updated = workingContent.split(searchString).join(replacementForWorking);
                 replacements = occurrences;
-                changeIndex = replacementForWorking ? updated.indexOf(replacementForWorking) : changeIndex;
             } else {
                 updated = `${workingContent.slice(0, changeIndex)}${replacementForWorking}${workingContent.slice(changeIndex + searchString.length)}`;
             }
             if (useNormalized && originalLineEnding === '\r\n') {
                 updated = updated.replace(/\n/g, '\r\n');
             }
+            assertChanges(resolved, original, updated);
+            const result = strReplaceResult(resolved, original, updated, replacements, startLine);
             await wfsWriteFile(resolved, updated);
-            const finalReplacement = convertLineEndings(new_string, originalLineEnding);
-            const anchorCandidate = finalReplacement ? updated.indexOf(finalReplacement) : changeIndex;
-            const anchor = anchorCandidate >= 0 ? anchorCandidate : changeIndex;
-            const snippetStart = Math.max(0, anchor - 200);
-            const snippet = updated.slice(snippetStart, snippetStart + 400);
-            return {
-                file_path: relativeToWorkspace(resolved),
-                replacements,
-                changed: true,
-                preview: snippet,
-                start_line: startLine,
-            };
+            return result;
         });
     },
 });
@@ -282,12 +280,13 @@ Tags MUST match the most recent read output. Stale tags are rejected with update
                 if (original.includes('\r\n')) {
                     finalContent = finalContent.replace(/\n/g, '\r\n');
                 }
+                const diff = editDiff(normalizedOriginal, result.lines, (line, number) => `${number}#${computeLineHash(number, line)}`);
                 await wfsWriteFile(resolved, finalContent);
 
                 const addedLines = result.lines.split('\n').length - normalizedOriginal.split('\n').length;
                 const warningText = result.warnings?.length ? `\nWarnings: ${result.warnings.join('; ')}` : '';
                 return {
-                    result: `Applied ${edits.length} edit(s) to ${relativeToWorkspace(resolved)} (net ${addedLines >= 0 ? '+' : ''}${addedLines} lines)${warningText}`,
+                    result: `Applied ${edits.length} edit(s) to ${relativeToWorkspace(resolved)} (net ${addedLines >= 0 ? '+' : ''}${addedLines} lines)${warningText}${diff ? `\nThe change, with the file's current LINE#ID tags:\n${diff}` : ''}`,
                     changed: true,
                     firstChangedLine: result.firstChangedLine,
                 };

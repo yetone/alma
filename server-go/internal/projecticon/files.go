@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,6 +28,9 @@ type Files interface {
 
 // maxBytes is MAX_BYTES.
 const maxBytes = 8 * 1024 * 1024
+
+// maxDirs is MAX_DIRS: how many folders the walk without git looks into.
+const maxDirs = 3000
 
 var imageGlobs = []string{"*.png", "*.svg", "*.ico", "*.jpg", "*.jpeg", "*.webp", "*.PNG", "*.SVG"}
 
@@ -68,16 +72,21 @@ func (l Local) Root(cwd string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	home := ""
-	if l.Home != nil {
-		if h, err := filepath.Abs(l.Home()); err == nil {
-			home = h
-		}
-	}
-	if tooWide(root, home) {
+	if tooWide(root, l.home()) {
 		return "", false
 	}
 	return root, true
+}
+
+func (l Local) home() string {
+	if l.Home != nil {
+		if h := l.Home(); h != "" {
+			if h, err := filepath.Abs(h); err == nil {
+				return h
+			}
+		}
+	}
+	return ""
 }
 
 // RootStands is whether the first .git from cwd up is root's: git answers
@@ -119,7 +128,10 @@ func (l Local) Stamp(root string) string {
 }
 
 func (l Local) Images(root string) ([]string, error) {
-	if listed, ok := l.git(root, append([]string{"ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"}, imageGlobs...)...); ok {
+	listed, ok := l.git(root, append([]string{"ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"}, imageGlobs...)...)
+	// Nothing listed in a folder that is no checkout itself: the one around
+	// it (someone's dotfiles in home) may ignore it whole.
+	if ok && (listed != "" || holdsGit(root)) {
 		var out []string
 		for _, f := range strings.Split(listed, "\x00") {
 			if f != "" {
@@ -129,9 +141,13 @@ func (l Local) Images(root string) ([]string, error) {
 		return out, nil
 	}
 	var out []string
+	dirs := 0
 	var walk func(dir, rel string, depth int)
 	walk = func(dir, rel string, depth int) {
 		if len(out) > 4000 || depth > 4 {
+			return
+		}
+		if dirs++; dirs > maxDirs {
 			return
 		}
 		entries, err := os.ReadDir(dir)
@@ -144,7 +160,8 @@ func (l Local) Images(root string) ([]string, error) {
 				r = rel + "/" + e.Name()
 			}
 			if e.IsDir() {
-				if !skipDir.MatchString(strings.ToLower(e.Name())) && !strings.HasPrefix(e.Name(), ".") {
+				// A checkout inside a folder of them is a project of its own.
+				if !skipDir.MatchString(strings.ToLower(e.Name())) && !strings.HasPrefix(e.Name(), ".") && !holdsGit(filepath.Join(dir, e.Name())) {
 					walk(filepath.Join(dir, e.Name()), r, depth+1)
 				}
 			} else if e.Type().IsRegular() && imageRe.MatchString(e.Name()) {
@@ -154,6 +171,13 @@ func (l Local) Images(root string) ([]string, error) {
 	}
 	walk(root, "", 0)
 	return out, nil
+}
+
+// holdsGit is whether a folder is a checkout: a .git folder, or a
+// worktree's .git file.
+func holdsGit(dir string) bool {
+	_, err := os.Lstat(filepath.Join(dir, ".git"))
+	return err == nil
 }
 
 func (l Local) Read(root, rel string) []byte {
@@ -213,10 +237,11 @@ func (m Machine) Images(root string) ([]string, error) {
 		globs[i] = shq(g)
 		names[i] = "-name " + shq(g)
 	}
-	// git's list, else a shallow find that leaves out hidden folders and dependencies.
+	// git's list, else a shallow find that leaves out hidden folders and
+	// dependencies; it names the .git folders it passes, for ownFiles.
 	line := "cd " + shq(root) + " 2>/dev/null || exit 3; " +
 		"git ls-files -z --cached --others --exclude-standard -- " + strings.Join(globs, " ") + " 2>/dev/null || " +
-		`find . -maxdepth 5 \( -name node_modules -o -name '.*' ! -name . \) -prune -o -type f \( ` + strings.Join(names, " -o ") + ` \) -print0 2>/dev/null | head -c 1048576`
+		`find . -maxdepth 5 -name .git -prune -print0 -o \( -name node_modules -o -name '.*' ! -name . \) -prune -o -type f \( ` + strings.Join(names, " -o ") + ` \) -print0 2>/dev/null | head -c 1048576`
 	code, out, err := m.Exec(m.Machine, line, 20)
 	if err != nil {
 		return nil, err
@@ -230,7 +255,21 @@ func (m Machine) Images(root string) ([]string, error) {
 			files = append(files, f)
 		}
 	}
-	return files, nil
+	return ownFiles(files), nil
+}
+
+// ownFiles is ownFiles: a listing without the checkouts inside the folder,
+// each marked by its .git.
+func ownFiles(files []string) []string {
+	var nested []string
+	for _, f := range files {
+		if dir, ok := strings.CutSuffix(f, "/.git"); ok {
+			nested = append(nested, dir+"/")
+		}
+	}
+	return slices.DeleteFunc(files, func(f string) bool {
+		return f == ".git" || slices.ContainsFunc(nested, func(n string) bool { return strings.HasPrefix(f, n) })
+	})
 }
 
 func (m Machine) Read(root, rel string) []byte {

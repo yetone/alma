@@ -29,7 +29,7 @@ import me.yetone.alma.personal.PersonalStampView
 import me.yetone.alma.personal.PersonalNotice
 import me.yetone.alma.personal.PersonalNoticeBar
 import me.yetone.alma.personal.HerdrChatMade
-import me.yetone.alma.personal.PersonalHerdrCard
+import me.yetone.alma.personal.HerdrChatRows
 import me.yetone.alma.personal.PersonalSessionChips
 import me.yetone.alma.personal.PersonalSessionRef
 import me.yetone.alma.personal.isPostedWhole
@@ -83,6 +83,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -132,6 +133,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.core.content.res.ResourcesCompat
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -183,6 +185,7 @@ import me.yetone.alma.design.monospaced
 import me.yetone.alma.design.pressable
 import me.yetone.alma.design.pressableRow
 import me.yetone.alma.design.semibold
+import me.yetone.alma.design.tabular
 import me.yetone.alma.markdown.LocalMarkdownSelectable
 import me.yetone.alma.markdown.LocalWritingClock
 import me.yetone.alma.markdown.MarkdownText
@@ -197,7 +200,6 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** `.monospacedDigit()`. */
-private val androidx.compose.ui.text.TextStyle.tabular get() = copy(fontFeatureSettings = "tnum")
 
 /**
  * [stamped]: the personal look's centered time above this message.
@@ -293,7 +295,6 @@ private fun MessageBody(message: ChatMessage, isLast: Boolean, generating: Boole
  */
 @Composable
 private fun CompactionRow(message: ChatMessage) {
-    var showSummary by remember { mutableStateOf(false) }
     val meta = message.metadata
     val detail = run {
         val bits = mutableListOf<String>()
@@ -303,9 +304,15 @@ private fun CompactionRow(message: ChatMessage) {
         if (o != null && c != null && o > c) bits.add("${compactionTokens(o - c)} saved")
         bits.joinToString(" · ")
     }
+    CompactionMark(meta.compactionSummary, detail, Modifier.padding(horizontal = Theme.Spacing.gutter))
+}
 
+/** The seam itself, in Alma's own chats and in a coding agent's. [summary] is null when it wasn't handed over. */
+@Composable
+internal fun CompactionMark(summary: String?, detail: String = "", modifier: Modifier = Modifier) {
+    var showSummary by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter),
+        modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -315,8 +322,8 @@ private fun CompactionRow(message: ChatMessage) {
                 Modifier
                     .clip(CircleShape)
                     .background(Theme.Surface.code)
-                    .pressable(enabled = meta.compactionSummary != null, scale = 1f, dim = 0.5f) {
-                        if (meta.compactionSummary == null) return@pressable
+                    .pressable(enabled = summary != null, scale = 1f, dim = 0.5f) {
+                        if (summary == null) return@pressable
                         Haptics.selection()
                         showSummary = true
                     }
@@ -332,7 +339,7 @@ private fun CompactionRow(message: ChatMessage) {
         CompactionSeam(Modifier.weight(1f))
     }
     if (showSummary) {
-        CompactionSummarySheet(meta.compactionSummary ?: "", detail) { showSummary = false }
+        CompactionSummarySheet(summary ?: "", detail) { showSummary = false }
     }
 }
 
@@ -533,11 +540,11 @@ private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<Tu
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             message.metadata.replyTo?.let { ReplyQuote(it) }
-            files.filter { (it.mediaType ?: "").startsWith("image/") }.forEach { p ->
-                androidx.compose.runtime.key(p.id) { RemoteImage(p.url ?: "", maxHeight = 220.dp) }
+            messagePictures(files).forEach { p ->
+                androidx.compose.runtime.key(p.id) { RemoteImage(p.url, maxHeight = 220.dp, parts = p.parts) }
             }
             files.filter { !(it.mediaType ?: "").startsWith("image/") }.forEach { p ->
-                androidx.compose.runtime.key(p.id) { ChatFilePart(p) }
+                androidx.compose.runtime.key(p.id) { ChatFilePart(p, FileLook.Mine) }
             }
             parsed.quote?.let { QuoteCard(it) }
             parsed.notes.forEach { note -> androidx.compose.runtime.key(note.id) { NoteCard(note) } }
@@ -656,6 +663,7 @@ private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<Tu
         SelectTextSheet(
             parsed.plain,
             onQuote = if (thread != null && !message.isOptimistic) { s -> thread.beginReply(message, s) } else null,
+            onAskSide = if (thread != null && !message.isOptimistic) LocalSideChatDoor.current?.asks(message) else null,
         ) { selecting = false }
     }
     DeleteMessageConfirm(message, thread, deleting) { deleting = false }
@@ -965,33 +973,53 @@ private fun QuoteCard(quote: MessageText.Quote) {
     }
 }
 
-/** A document the user sent along: icon, name, and what kind of thing it is
- *  ([detail] in its place when given). Also an agent's sent files (agents/AgentSentFiles.kt). */
+private val chipShape = RoundedCornerShape(16.dp)
+
+/** A document the user sent along, on their side of the chat: icon and name,
+ *  as wide as they are, on a surface of its own: it is said to the agent,
+ *  as a bubble is. The
+ *  icon is a spinner while the file comes over ([busy]); [note] says how
+ *  that goes. */
 @Composable
-internal fun FileChip(name: String, mediaType: String, modifier: Modifier = Modifier, detail: String? = null, busy: Boolean = false) {
-    Row(
-        Modifier.widthIn(max = 240.dp)
-            .then(modifier)
-            .clip(RoundedCornerShape(Theme.Radius.chip))
-            .background(Theme.Surface.code)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Sym(FileKind.of(name, isDirectory = false).symbol, IosFont.body, Theme.accent)
-        Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            T(name, IosFont.subheadline.medium, Sys.label, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-            T(detail ?: fileKindLabel(name, mediaType), IosFont.caption2, Sys.secondaryLabel, maxLines = 2)
+internal fun FileChip(name: String, mediaType: String, modifier: Modifier = Modifier, note: String? = null, busy: Boolean = false) {
+    FileWords(
+        name, mediaType,
+        Modifier.widthIn(max = 300.dp).then(modifier).clip(chipShape).background(Theme.Surface.card)
+            .heightIn(min = 44.dp).padding(horizontal = 14.dp),
+        note, busy, Theme.Text.primary, Theme.Text.secondary,
+    )
+}
+
+/** A file's icon and name in a line, on whatever it stands on. */
+@Composable
+internal fun FileWords(name: String, mediaType: String, modifier: Modifier, note: String?, busy: Boolean, ink: Color, muted: Color) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        FileMark(name, busy, muted)
+        val title = @Composable { m: Modifier -> T(name, IosFont.subheadline.medium, ink, m, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, verbatim = true) }
+        val more = @Composable { (note ?: fileKind(name, mediaType))?.let { T(it, IosFont.footnote.tabular, muted, maxLines = 1) } }
+        // At the largest text sizes the note left no room for the name.
+        if (LocalDensity.current.fontScale > 1.5f) {
+            Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) { title(Modifier); more() }
+        } else {
+            title(Modifier.weight(1f, fill = false))
+            more()
         }
-        if (busy) Spinner(SpinnerSize.mini, Sys.secondaryLabel)
     }
 }
 
-internal fun fileKindLabel(name: String, mediaType: String): String {
+/** A file's icon, a spinner in its place while the file comes over. */
+@Composable
+internal fun FileMark(name: String, busy: Boolean, tint: Color = Theme.Text.secondary) {
+    Box(Modifier.size(ReplyRow.mark), contentAlignment = Alignment.Center) {
+        if (busy) Spinner(SpinnerSize.mini, tint) else ReplySymbol(FileKind.of(name, isDirectory = false).symbol, tint)
+    }
+}
+
+/** What kind of file it is, where its name doesn't end in it. */
+internal fun fileKind(name: String, mediaType: String): String? {
     val base = name.substringAfterLast('/')
-    val ext = if (base.contains('.') && !base.startsWith('.')) base.substringAfterLast('.').uppercase() else ""
-    if (ext.isNotEmpty()) return ext
-    return mediaType.split('/').lastOrNull { true }?.takeIf { it.isNotEmpty() }?.uppercase() ?: "File"
+    if (base.contains('.') && !base.startsWith('.') && !base.endsWith('.')) return null
+    return mediaType.substringAfterLast('/').ifEmpty { null }?.uppercase()
 }
 
 // MARK: - Versions
@@ -1338,11 +1366,11 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
             if (LocalPersonalChat.current && !streaming) {
                 remember(message.parts) { RoutineMade.find(message.parts) }?.let { PersonalRoutineCard(it) }
             }
-            // So does a chat she handed coding work to in herdr (or showed),
+            // So do the chats she handed coding work to in herdr (or showed),
             // in every conversation, as on the desktop: the line in the tool
             // output is all that says which chat "this one" is (Discord: 阿肥).
             if (!streaming) {
-                remember(message.parts) { HerdrChatMade.find(message.parts) }.forEach { PersonalHerdrCard(it) }
+                HerdrChatRows(remember(message.parts) { HerdrChatMade.find(message.parts) })
             }
             // The sessions this message stands for, read once it is whole.
             if (!streaming) PersonalSessionChips(remember(message.parts, notice) { PersonalSessionRef.find(notice, message.parts, message.threadId) })
@@ -1380,6 +1408,7 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
                     Haptics.selection()
                     thread.branch(message.id)
                 })
+                if (quotable && !workOnly) postBackMenuItem(thread, message, scope)?.let { add(it) }
                 if (!workOnly) add(MenuItem.Divider)
             }
             if (!workOnly) addAll(MessageMenu(if (personalMenu) words ?: message.plainText else message.plainText) { selecting = true })
@@ -1402,6 +1431,7 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
         SelectTextSheet(
             menuText?.takeIf { it.isNotBlank() } ?: message.plainText,
             onQuote = if (quotable) { s -> thread?.beginReply(message, s) } else null,
+            onAskSide = if (quotable) LocalSideChatDoor.current?.asks(message) else null,
         ) { selecting = false }
     }
     DeleteMessageConfirm(message, thread, deleting) { deleting = false }
@@ -1473,7 +1503,9 @@ internal fun LongReplyRow(text: String, message: ChatMessage, last: Boolean, per
             MessagePreview(text, user = false)
         }
     }
-    if (selecting) SelectTextSheet(text, onQuote = null) { selecting = false }
+    if (selecting) SelectTextSheet(
+        text, onAskSide = if (personal || message.isOptimistic) null else LocalSideChatDoor.current?.asks(message),
+    ) { selecting = false }
 }
 
 /**
@@ -2111,23 +2143,27 @@ internal object PreviewHead {
 // MARK: - Select Text
 
 private const val QUOTE_ACTION_ID = 0x51A0
+private const val ASK_SIDE_ACTION_ID = 0x51A1
 
 /** The message as plain selectable text: drag the handles to copy any part,
  *  or quote it: [onQuote] replies to the message with just that passage
  *  (null where the message can't be replied to: still streaming, not saved).
  *  [onQuoteSelection] is the same with where the passage was picked, so a
- *  passage that shows more than once is quoted from that place. */
+ *  passage that shows more than once is quoted from that place.
+ *  [onAskSide] asks about the passage beside the chat (SideChatPage.kt). */
 @Composable
 fun SelectTextSheet(
     text: String,
     onQuote: ((String) -> Unit)? = null,
     onQuoteSelection: ((QuotedSelection) -> Unit)? = null,
+    onAskSide: ((String) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     var selection by remember { mutableStateOf(QuotedSelection()) }
     val wants = onQuoteSelection ?: onQuote?.let { q -> { s: QuotedSelection -> q(s.text) } }
     val quote: ((QuotedSelection) -> Unit)? = wants?.let { q -> { s: QuotedSelection -> Haptics.selection(); q(s); onDismiss() } }
+    val askSide: ((QuotedSelection) -> Unit)? = onAskSide?.let { ask -> { s: QuotedSelection -> Haptics.selection(); ask(s.text); onDismiss() } }
     IosSheet(onDismiss, background = Theme.Surface.background) {
         NavBar(
             title = { NavTitle("Select Text") },
@@ -2140,25 +2176,40 @@ fun SelectTextSheet(
             },
             trailing = { NavTextButton("Done") { onDismiss() } },
         )
-        SelectableText(text, Modifier.fillMaxWidth().weight(1f), onSelection = { selection = it }, onQuote = quote)
-        if (quote != null) {
+        SelectableText(text, Modifier.fillMaxWidth().weight(1f), onSelection = { selection = it }, onQuote = quote, onAskSide = askSide)
+        if (quote != null || askSide != null) {
             val enabled = selection.text.isNotEmpty()
-            Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                Row(
-                    Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(Sys.fill)
-                        .pressable(enabled = enabled) { quote(selection) }
-                        .padding(horizontal = 18.dp, vertical = 11.dp)
-                        .alpha(if (enabled) 1f else 0.4f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Sym("text.quote", 17.dp, Theme.accent)
-                    T(if (enabled) "Quote Selection" else "Select a passage to quote", IosFont.body, Theme.accent)
+            // One under the other where the two don't fit on a line.
+            FlowRow(
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Theme.Spacing.gutter, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (quote != null) SelectionPill("text.quote", if (enabled) "Quote Selection" else "Select a passage to quote", enabled) { quote(selection) }
+                // Until something is selected there is one hint, not two.
+                if (askSide != null && (enabled || quote == null)) {
+                    SelectionPill("plus.bubble", "Ask in Side Chat", enabled, Modifier.testTag("askInSideChat")) { askSide(selection) }
                 }
             }
         }
+    }
+}
+
+/** What to do with the passage selected, under the text. */
+@Composable
+private fun SelectionPill(icon: String, title: String, enabled: Boolean, modifier: Modifier = Modifier, action: () -> Unit) {
+    Row(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(Sys.fill)
+            .pressable(enabled = enabled, onClick = action)
+            .padding(horizontal = 18.dp, vertical = 11.dp)
+            .alpha(if (enabled) 1f else 0.4f),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Sym(icon, 17.dp, Theme.accent)
+        T(title, IosFont.body, Theme.accent)
     }
 }
 
@@ -2168,11 +2219,12 @@ fun SelectTextSheet(
 data class QuotedSelection(val text: String = "", val start: Int = -1, val end: Int = -1)
 
 @Composable
-private fun SelectableText(text: String, modifier: Modifier, onSelection: (QuotedSelection) -> Unit = {}, onQuote: ((QuotedSelection) -> Unit)? = null) {
+private fun SelectableText(text: String, modifier: Modifier, onSelection: (QuotedSelection) -> Unit = {}, onQuote: ((QuotedSelection) -> Unit)? = null, onAskSide: ((QuotedSelection) -> Unit)? = null) {
     val label = Sys.label.toArgb()
     val link = Theme.accent.toArgb()
     val currentSelection by rememberUpdatedState(onSelection)
     val currentQuote by rememberUpdatedState(onQuote)
+    val currentAskSide by rememberUpdatedState(onAskSide)
     // The TextView scrolls itself (SelectableScrollText): wrapped in
     // Compose's verticalScroll it took every touch and never scrolled, and
     // inside a NestedScrollView a selection could not be dragged past what
@@ -2196,13 +2248,18 @@ private fun SelectableText(text: String, modifier: Modifier, onSelection: (Quote
                 customSelectionActionModeCallback = object : android.view.ActionMode.Callback {
                     override fun onCreateActionMode(mode: android.view.ActionMode, menu: android.view.Menu): Boolean {
                         if (currentQuote != null) menu.add(android.view.Menu.NONE, QUOTE_ACTION_ID, 0, "Quote")
+                        if (currentAskSide != null) menu.add(android.view.Menu.NONE, ASK_SIDE_ACTION_ID, 1, L10n.tr("Ask in Side Chat"))
                         return true
                     }
                     override fun onPrepareActionMode(mode: android.view.ActionMode, menu: android.view.Menu) = false
                     override fun onActionItemClicked(mode: android.view.ActionMode, item: android.view.MenuItem): Boolean {
-                        if (item.itemId != QUOTE_ACTION_ID) return false
+                        val act = when (item.itemId) {
+                            QUOTE_ACTION_ID -> currentQuote
+                            ASK_SIDE_ACTION_ID -> currentAskSide
+                            else -> return false
+                        }
                         val s = selected()
-                        if (s.text.isNotEmpty()) currentQuote?.invoke(s)
+                        if (s.text.isNotEmpty()) act?.invoke(s)
                         mode.finish()
                         return true
                     }
@@ -2387,20 +2444,10 @@ fun ReasoningRow(parts: List<Part>, streaming: Boolean, duration: Double?) {
                     drawRect(bar, size = androidx.compose.ui.geometry.Size(2.dp.toPx(), size.height))
                 }.padding(start = 12.dp),
             ) {
-                ReasoningBody(ReasoningText.joined(parts.map { it.text }), Sys.secondaryLabel)
+                LiveThinking(ReasoningText.joined(parts.map { it.text }), streaming, IosFont.subheadline, Sys.secondaryLabel)
             }
         }
     }
-}
-
-/**
- * The model's own thinking, as it streams. Not through `T`: that looks the
- * string up in the UI-language table and caches it, so in Chinese every
- * streamed token parsed and kept one more copy of the whole growing text.
- */
-@Composable
-internal fun ReasoningBody(text: String, color: Color) {
-    androidx.compose.material3.Text(text, color = color, style = IosFont.subheadline)
 }
 
 object ReasoningText {
@@ -2518,6 +2565,16 @@ data class ToolRowLabel(
 ) {
     companion object {
         private val toolNameSepRe = Regex("[_-]+")
+        private val spaces = Regex("\\s+")
+
+        /**
+         * mcp_list-files as words. A name that has spaces already is an ACP
+         * agent's title for the call, often a command: it only goes on one
+         * line, for split at its dashes `scp -o` read `scp  o`.
+         */
+        fun spoken(name: String): String =
+            if (name.any { it.isWhitespace() }) name.take(300).trim().replace(spaces, " ")
+            else name.replace(toolNameSepRe, " ")
 
         fun lines(s: String?): Int? {
             if (s.isNullOrEmpty()) return null
@@ -2578,7 +2635,7 @@ data class ToolRowLabel(
                 else -> {
                     // Unknown tools read as their name, plus the first short string
                     // argument as the object — the desktop's generic fallback.
-                    val verb = name.replace(toolNameSepRe, " ")
+                    val verb = spoken(name)
                     var obj = ""
                     input.obj?.let { o ->
                         for (k in o.keys.sorted()) {
@@ -2903,9 +2960,10 @@ fun Modifier.shimmer(active: Boolean, rest: Float = 1f): Modifier = composed {
     // a tool does redrew the window twice as often. Read only where it is
     // drawn, so a step redraws the row, never recomposes it.
     val phaseState = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val shown = me.yetone.alma.design.rememberOnScreen()
     androidx.compose.runtime.LaunchedEffect(Unit) {
         var start = -1L
-        me.yetone.alma.design.ambientFrames(me.yetone.alma.design.Ambient.Move) { t ->
+        me.yetone.alma.design.ambientFrames(shown, me.yetone.alma.design.Ambient.Move) { t ->
             if (start < 0) start = t
             phaseState.floatValue = ((t - start) / 1_000_000L % period).toFloat() / period
         }

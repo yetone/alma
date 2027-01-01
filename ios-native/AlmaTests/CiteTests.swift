@@ -137,6 +137,10 @@ final class CiteTests: XCTestCase {
         XCTAssertEqual(two.markRange(in: "This is the end."), NSRange(location: 8, length: 8))
         XCTAssertEqual(two.markRange(in: "Next begins here."), NSRange(location: 0, length: 11))
 
+        // A link's icon is held to it by a mark that nobody wrote.
+        let file = Cite(messageId: "a0", threadId: "t1", text: "看 报告.pdf 吧")
+        XCTAssertEqual(file.markRange(in: "请看 \u{2060}报告.pdf 吧。"), NSRange(location: 1, length: 11))
+
         // Not there: nil, and the jump lights the row instead.
         XCTAssertNil(cite.markRange(in: "something else"))
         XCTAssertFalse(cite.isMarkable(in: "something else\nentirely"))

@@ -28,7 +28,7 @@ const (
 // permission tier controllable per pane.
 func SupportsPermissionMode(agent string) bool {
 	switch agent {
-	case "claude", "codex", "agy", "pi", "omp", "opencode", "gemini", "grok", "devin", "amp":
+	case "claude", "codex", "agy", "pi", "omp", "opencode", "gemini", "grok", "devin", "amp", "codebuddy", "dim":
 		return true
 	default:
 		return false
@@ -164,6 +164,8 @@ func HasExplicitPermissionFlag(agent string, args []string) bool {
 	switch agent {
 	case "claude":
 		flags = []string{"--dangerously-skip-permissions", "--permission-mode"}
+	case "codebuddy":
+		flags = []string{"--dangerously-skip-permissions", "-y", "--permission-mode"}
 	case "codex":
 		flags = []string{"--dangerously-bypass-approvals-and-sandbox", "--yolo", "--full-auto", "--approve-for-me", "-a", "--ask-for-approval", "-s", "--sandbox"}
 	case "agy":
@@ -184,6 +186,8 @@ func HasExplicitPermissionFlag(agent string, args []string) bool {
 		flags = []string{"-y", "--yolo", "--approval-mode"}
 	case "hermes":
 		flags = []string{"--yolo"}
+	case "dim":
+		flags = []string{"--permission"}
 	default:
 		return false
 	}
@@ -217,14 +221,16 @@ func PermissionModeFromArgs(agent string, args []string) string {
 		return ""
 	}
 	switch agent {
-	case "claude":
+	case "dim":
+		return dimPermissionMode(dimPreset(args))
+	case "claude", "codebuddy": // CodeBuddy Code's flags are Claude Code's, and -y
 		mode := PermissionModeAsk
 		for i := 0; i < len(args); i++ {
 			a := args[i]
 			if a == "--" {
 				break
 			}
-			if a == "--dangerously-skip-permissions" {
+			if a == "--dangerously-skip-permissions" || a == "-y" && agent == "codebuddy" {
 				return PermissionModeBypass
 			}
 			if a == "--permission-mode" && i+1 < len(args) {
@@ -482,14 +488,16 @@ func ApplyPermissionMode(agent string, flags []string, mode string) []string {
 	}
 	out := make([]string, 0, len(flags)+2)
 	switch agent {
-	case "claude":
+	case "dim":
+		return applyDimPermission(flags, mode)
+	case "claude", "codebuddy":
 		for i := 0; i < len(flags); i++ {
 			a := flags[i]
 			if a == "--" {
 				out = append(out, flags[i:]...)
 				break
 			}
-			if a == "--dangerously-skip-permissions" {
+			if a == "--dangerously-skip-permissions" || a == "-y" && agent == "codebuddy" {
 				continue
 			}
 			if a == "--permission-mode" && i+1 < len(flags) {

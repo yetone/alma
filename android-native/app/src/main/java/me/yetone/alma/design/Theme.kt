@@ -169,12 +169,16 @@ object Theme {
     /** Behind a row pulled aside (iOS Theme.Swipe). */
     object Swipe {
         object P {
-            val neutral = dyn(0x63636b, 0x4a4a52)
-            val pin = dyn(0xc9923a, 0x9c7535)
+            val neutral = dyn(0x63636b, 0x4a4a52) // later, move, read, restore
+            val quiet = dyn(0x85858d, 0x3f3f46) // archive
+            val pin = dyn(0xc9923a, 0x9c7535) // pin, favorite
+            val done = dyn(0x4f9a6b, 0x3f7d57) // done, handled
             val destructive = dyn(0xd64545, 0xb44a45)
         }
         val neutral: Color @Composable @ReadOnlyComposable get() = P.neutral.value
+        val quiet: Color @Composable @ReadOnlyComposable get() = P.quiet.value
         val pin: Color @Composable @ReadOnlyComposable get() = P.pin.value
+        val done: Color @Composable @ReadOnlyComposable get() = P.done.value
         val destructive: Color @Composable @ReadOnlyComposable get() = P.destructive.value
     }
 

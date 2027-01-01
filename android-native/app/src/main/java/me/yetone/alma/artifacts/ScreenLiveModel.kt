@@ -38,8 +38,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import java.time.Instant
 import java.util.Locale
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -48,6 +50,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.yetone.alma.app.AppModel
+import me.yetone.alma.networking.Backend
 import me.yetone.alma.networking.BackendSocket
 import me.yetone.alma.relay.SocketMessage
 import me.yetone.alma.support.Defaults
@@ -202,13 +205,97 @@ private const val TIMEOUT_RETRY_DELAY_MS = 800L
 private const val UNLOCK_TIMEOUT_MS = 30_000L
 
 private const val SOUND_MUTED_KEY = "screen.soundMuted"
+/** A first socket with "Fit to phone screen" on waits this long at most
+ *  for a room to ask with: the page works it out in its first layout, a
+ *  moment after it asked for the socket. */
+private const val FIRST_ROOM_WAIT_MS = 300L
 private const val MAC_MENU_BAR_KEY = "screen.macMenuBar"
 private const val MAC_DOCK_KEY = "screen.macDock"
 
 /** [computer]: another paired computer's screen, beside the one on screen
  *  (its pairing's id); null for the computer on screen. */
 class ScreenLiveModel(private val app: AppModel, private val computer: String? = null) {
-    private val backend: me.yetone.alma.networking.Backend? get() = if (computer != null) app.backend(computer) else app.api?.backend
+    private val backend: Backend? get() {
+        val out = pinned
+        return when {
+            out != null -> pinnedBackend(out)
+            computer != null -> app.backend(computer)
+            else -> app.api?.backend
+        }
+    }
+
+    // MARK: - Out of its page (ScreenOut)
+
+    /** The computer the picture stays on while it is out of its page, in
+     *  Picture in Picture or its own window: whichever computer Alma shows
+     *  meanwhile, and after the side chat it was opened from is gone. */
+    private var pinned: String? by mutableStateOf(null)
+
+    private fun pinnedBackend(id: String): Backend? {
+        val home = app.root ?: app
+        return if (id == home.pairing?.id) home.api?.backend else home.backend(id)
+    }
+
+    /** The computer its page shows (its pairing's id); empty with none paired. */
+    val pageKey: String get() = computer ?: app.pairing?.id ?: ""
+
+    /** The computer it shows, in its page or out of it. */
+    val computerKey: String get() = pinned ?: pageKey
+
+    /** Alma still has this computer: a picture out of its page ends with it. */
+    val stillPaired: Boolean get() {
+        val id = computerKey.ifEmpty { return true }
+        val home = app.root ?: app
+        return home.pairing?.id == id || home.pairings.any { it.id == id }
+    }
+
+    fun pin() { pinned = computerKey.ifEmpty { null } }
+
+    /** Back to the computer its page shows. */
+    fun unpin() {
+        if (pinned == null) return
+        val was = backend
+        pinned = null
+        if (backend !== was) reconnect()
+    }
+
+    /** The connection the picture comes through: another one once Alma dials
+     *  this computer anew (switching to it, or away from it). */
+    val dialed: Backend? get() = backend
+
+    /** Only Picture in Picture shows it: a small picture, asked for as one.
+     *  The user's own quality is kept, and goes back with the page. */
+    var floating = false
+        set(v) {
+            if (v == field) return
+            field = v
+            sendQuality("quality" to qualityJson)
+        }
+
+    /** Work for the picture that outlives its page. */
+    internal val scope: CoroutineScope get() = app.scope
+
+    /** What shows now is kept as the still: the surface that takes over, in
+     *  another window, starts from it instead of black (ScreenLayers). */
+    fun keepStill() {
+        if (rtcActive) videoCounter.still()?.let { frame = it.asImageBitmap() }
+    }
+
+    /** The system took no Picture in Picture: the status line says so for a while. */
+    var pipFailedNotice by mutableStateOf(false)
+        private set
+    private var pipFailedTask: Job? = null
+
+    fun notePipFailed() {
+        Haptics.notify(Haptics.Notify.Error)
+        pipFailedNotice = true
+        fullBarShown = true
+        pipFailedTask?.cancel()
+        pipFailedTask = app.scope.launch {
+            delay(4000)
+            pipFailedNotice = false
+        }
+    }
 
     /** The last JPEG frame of the display (dropped once video draws). */
     var frame: ImageBitmap? by mutableStateOf(null)
@@ -446,7 +533,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     var quality: ScreenQuality by mutableStateOf(ScreenQuality.of(Defaults.string(ScreenQuality.KEY)))
         private set
 
-    val qualityJson: JsonValue get() = quality.json
+    val qualityJson: JsonValue get() = if (floating) ScreenQuality.Saver.json else quality.json
 
     fun chooseQuality(q: ScreenQuality) {
         if (q == quality) return
@@ -668,6 +755,8 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     private val inputWatch = ScreenInputWatch()
     private var rtcInputFailures = 0
     private var holders = 0
+    /** Someone shows the picture, or hears it. */
+    internal val held: Boolean get() = holders > 0
     private var pendingDisconnect: Job? = null
     /** The window list was asked for while the socket was down: ask again
      *  once it is back. */
@@ -754,6 +843,15 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
             pendingDisconnect = null
             disconnect(leaving = true)
         }
+    }
+
+    /** Closed by hand with nobody else showing it: the sound stops with the
+     *  picture, not a moment later. */
+    fun leaveIfUnheld() {
+        if (holders != 0 || pendingDisconnect == null) return
+        pendingDisconnect?.cancel()
+        pendingDisconnect = null
+        disconnect(leaving = true)
     }
 
     fun reconnect(leaving: Boolean = false) {
@@ -993,6 +1091,13 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
             var attempt = 0
             while (isActive) {
                 var connectedAt = 0L
+                // A first socket asks with the room it will be fitted to:
+                // the page works it out in its first layout.
+                if (attempt == 0 && ScreenFitPhone.on && chosenWindowId == null) {
+                    val start = android.os.SystemClock.elapsedRealtime()
+                    while (fitQuery() == null && android.os.SystemClock.elapsedRealtime() - start < FIRST_ROOM_WAIT_MS && isActive) delay(20)
+                    Log.view.info("screen socket: first ask ${fitQuery() ?: "with no fit"} after ${android.os.SystemClock.elapsedRealtime() - start} ms")
+                }
                 try {
                     val s = backend.socket(socketPath())
                     socket = s
@@ -1087,9 +1192,29 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
      *  the display takes, then jumping. The stage's room, else the one a
      *  stage last had in a window of this size. The ask after the status
      *  still goes (a Mac that doesn't know `fit` makes it then). iOS: fitQuery. */
-    private fun fitQuery(): String? {
+    /** The room the full page's stage will tell, worked out by the page
+     *  while it waits for the first picture (the stage comes with it), and
+     *  the window it was in: the `?fit=` of a first socket with no room yet
+     *  noted in a window of this size. Without it the Mac sent its own
+     *  display first and made the phone's only once the stage had seen
+     *  that: about 2 s of its landscape screen (iOS: firstRoom). */
+    private var firstRoom: Pair<Size, IntSize>? = null
+
+    /** The full page, before its first picture: the room its stage will
+     *  tell (null: one it can't know before, the pad's or the panel's). */
+    fun noteFirstRoom(room: Size?) {
+        firstRoom = room?.let { Size(it.width.roundToInt().toFloat(), it.height.roundToInt().toFloat()) }
+            ?.takeIf { it.width >= 100f && it.height >= 100f }?.let { it to windowDp() }
+    }
+
+    internal fun fitQuery(): String? {
         if (!ScreenFitPhone.on || chosenWindowId != null) return null
-        val canvas = phoneFit.canvas ?: ScreenFitPhone.rememberedCanvas(windowDp()) ?: return null
+        // A stage's room first; then the page's own, worked out before its
+        // stage came, in this window: exact, where a remembered one may be
+        // from a layout switched since.
+        val window = windowDp()
+        val canvas = phoneFit.canvas ?: firstRoom?.takeIf { it.second == window }?.first
+            ?: ScreenFitPhone.rememberedCanvas(window) ?: return null
         val p = ScreenFitPhone.size.points(canvas)
         return "fit=${p.width.toInt()}x${p.height.toInt()}"
     }
@@ -1158,6 +1283,8 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     fun debugReceive(json: JsonValue) = handle(json)
     /** Tests: a frame of the display, as one from the Mac. */
     fun debugFrame(bmp: ImageBitmap) { frame = bmp }
+    /** Tests: the Mac's sound, as one that arrived. */
+    fun debugSound(track: org.webrtc.AudioTrack) { audioTrack = track }
 
     /**
      * A capture that timed out (or was cut short by the computer rebuilding
@@ -1729,7 +1856,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     /** This computer's login password, if the user chose to remember it: kept
      *  in the Keystore-sealed store on this phone and sent to the Mac only
      *  over the paired, end-to-end encrypted link. */
-    private val passwordKey: String? get() = (computer ?: app.pairing?.id)?.let { "screen-unlock.$it" }
+    private val passwordKey: String? get() = computerKey.ifEmpty { null }?.let { "screen-unlock.$it" }
 
     val hasRememberedPassword: Boolean get() = passwordKey?.let { Keychain.get(it) } != null
 

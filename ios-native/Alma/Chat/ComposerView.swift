@@ -19,6 +19,8 @@ struct ComposerView: View {
     var placeholder: String? = nil
     /// The More menu's rows from the chat (rename, lead mode, hand off).
     var more: (() -> [AttachMenuItem])? = nil
+    /// What the chat does before a tool runs, where it can be picked.
+    var permission: (mode: ToolMode, items: () -> [AttachMenuItem])? = nil
     @AppEnvironment private var app
     @State private var text = ""
     @State private var attachments: [ComposerAttachment] = []
@@ -40,6 +42,9 @@ struct ComposerView: View {
     /// instead of the chats list's switch or the settings menu (Discord: EC).
     @State private var desktop: ScreenLiveModel?
     @State private var attachError: String?
+    /// Why "/side" opened nothing.
+    @State private var sideNote: String?
+    @Environment(\.sideChatDoor) private var sideChatDoor
     @State private var startingNewChat = false
     @State private var newChatError: String?
     @State private var promptOptimizer = PromptOptimizer()
@@ -194,7 +199,7 @@ struct ComposerView: View {
         if hold != nil { return holdByFieldMic }
         return model.editing == nil && !tapDictating && text.isEmpty
     }
-    private var currentModel: ModelInfo? { app.models.first { $0.id == (model.thread?.model ?? app.selectedModel) } }
+    private var currentModel: ModelInfo? { app.models.first { $0.id == (model.ownModel ?? app.selectedModel) } }
     private var hasVision: Bool { currentModel?.vision ?? true }
 
     /// The + menu's rows, the first nearest +.
@@ -251,10 +256,14 @@ struct ComposerView: View {
             return items
         }, open: $toolMenuOpen)
         .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
+        if let permission, permission.mode != .ask {
+            ComposerPermissionButton(mode: permission.mode, items: permission.items, open: $toolMenuOpen)
+                .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
+        }
         if let info = currentModel, info.reasoning {
             ComposerEffortButton(levels: ModelPickerView.levels(info), selection: effort, open: $toolMenuOpen) { level in
                 app.reasoningEffort = level
-                if let id = model.thread?.id { Task { await app.setThreadEffort(id, to: level) } } else { model.applyEffort(level) }
+                if let id = model.settingId { Task { await app.setThreadEffort(id, to: level) } } else { model.applyEffort(level) }
             }
             .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
             .layoutValue(key: ComposerBarLayout.Yields.self, value: true)
@@ -271,7 +280,12 @@ struct ComposerView: View {
     }
 
     /// Where this thread's unsent text is kept; a new chat has none until its row exists.
-    private var draftKey: String? { model.draftId == nil || model.thread != nil ? model.threadId : nil }
+    private var draftKey: String? {
+        // Words written in a side chat nobody asked anything in yet are kept
+        // under what it is beside: each blank one is another draft.
+        if model.isSideDraft { return model.sideAsksAtOnce ? nil : model.side.map { "side:" + $0.record.parent } }
+        return model.draftId == nil || model.thread != nil ? model.threadId : nil
+    }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Visual effects off: the field's glass stays still under the finger.
@@ -294,8 +308,8 @@ struct ComposerView: View {
     /// row as on the desktop — +, More, effort, the model, the context
     /// ring, then send (Discord: Alex). Always a card.
     private var tools: Bool { !personalChat }
-    private var modelID: String { model.thread?.model ?? app.selectedModel ?? "" }
-    private var effort: String { model.thread?.reasoningEffort ?? app.reasoningEffort ?? "medium" }
+    private var modelID: String { model.ownModel ?? app.selectedModel ?? "" }
+    private var effort: String { model.ownEffort ?? app.reasoningEffort ?? "medium" }
 
     /// iOS 26.1+, a one-line bar: +, the field and send are three pieces of
     /// glass, as in WeChat. The field's glass is the system's interactive
@@ -307,8 +321,19 @@ struct ComposerView: View {
     /// Between pieces at rest, and how near they must come to join.
     private static let pieceGap: CGFloat = 6
     private static let blend: CGFloat = 4
-    /// The mic at the end of a field with words in it.
+    /// The mic at the end of the field, and what else stands there.
     private static let micWidth: CGFloat = 30
+    private static let micHeight: CGFloat = 36
+    private static let micFont = Font.system(size: 17, weight: .regular)
+    /// From the field's end to the last of them. In a capsule of its own it
+    /// stands on the middle of the round end; over the tools row, on the
+    /// middle of Send below it (X: @LockUrLep).
+    private var trailingInset: CGFloat {
+        if pieces { return (Self.pieceSize - Self.micWidth) / 2 }
+        return tools ? (ComposerTools.sendSize - Self.micWidth) / 2 : 0
+    }
+    /// The capsule is taller than the button, which keeps to the last line.
+    private var trailingLift: CGFloat { pieces ? (Self.pieceSize - Self.micHeight) / 2 : 0 }
 
     /// Quiet monochrome prompt optimize button, shown right beside the mic once
     /// there is text (or while optimizing so a second tap cancels cleanly).
@@ -326,6 +351,11 @@ struct ComposerView: View {
             + (optimizeUndoShown ? Self.micWidth : 0)
             + (fieldMicShown ? Self.micWidth : 0)
     }
+    /// Room the words leave for them at the field's end.
+    private var wordsTrailing: CGFloat {
+        let taken = trailingAccessoryWidth
+        return taken > 0 ? taken + trailingInset + 1 : pieces ? 10 : 0
+    }
 
     /// The mic once there is text (Discord: Been), drawn by the chat beside
     /// Hide Keyboard (ComposerMicButton): a tap dictates into the field, a
@@ -340,9 +370,9 @@ struct ComposerView: View {
 
     private var fieldMicButton: some View {
         Image(systemName: "mic")
-            .font(.system(size: 15, weight: .regular))
+            .font(Self.micFont)
             .foregroundStyle(Theme.Personal.ink.opacity(0.55))
-            .frame(width: Self.micWidth, height: 36)
+            .frame(width: Self.micWidth, height: Self.micHeight)
             .opacity(hold == nil ? 1 : 0)
             .overlay {
                 HoldToTalkZone(onTap: startTapDictation,
@@ -367,9 +397,9 @@ struct ComposerView: View {
             }
         } label: {
             Image(systemName: "arrow.uturn.backward")
-                .font(.system(size: 15, weight: .regular))
+                .font(Self.micFont)
                 .foregroundStyle(Theme.Personal.ink.opacity(0.55))
-                .frame(width: Self.micWidth, height: 36)
+                .frame(width: Self.micWidth, height: Self.micHeight)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -405,11 +435,11 @@ struct ComposerView: View {
                         .tint(Theme.Personal.ink.opacity(0.7))
                 } else {
                     Image(systemName: "sparkles")
-                        .font(.system(size: 15, weight: .regular))
+                        .font(Self.micFont)
                         .foregroundStyle(Theme.Personal.ink.opacity(0.55))
                 }
             }
-            .frame(width: Self.micWidth, height: 36)
+            .frame(width: Self.micWidth, height: Self.micHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -425,7 +455,8 @@ struct ComposerView: View {
                 if optimizeShown { fieldOptimizeButton }
                 if fieldMicShown { fieldMicButton }
             }
-            .padding(.trailing, pieces ? 6 : 0)
+            .padding(.trailing, trailingInset)
+            .padding(.bottom, trailingLift)
         }
     }
     private var sendSize: CGFloat { pieces ? Self.pieceSize : tools ? ComposerTools.sendSize : 36 }
@@ -451,6 +482,10 @@ struct ComposerView: View {
             DedupeStrip(state: dedupe)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         }
+        if let sent = model.postBackNotice {
+            PostBackStrip(state: sent) { app.open(threadId: $0, push: true) }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
         if let plugin = model.pluginNotice {
             PluginStrip(state: plugin)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -466,9 +501,13 @@ struct ComposerView: View {
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
         switch trigger {
-        case .slash(let query, _):
-            SlashMenu(query: query, skills: skills, prompts: prompts, plugins: plugins, selectedSkillIds: Set(model.skillIds), canCompact: model.tail.count > 1, canNew: dmBot != nil,
-                      onSkill: pickSkill, onPrompt: pickPrompt, onPlugin: pickPlugin, onCompact: runCompact, onNew: runNew)
+        case .slash(let query, let start):
+            SlashMenu(query: query, skills: skills, prompts: prompts, plugins: plugins, 
+                      selectedSkillIds: Set((skills ?? []).filter { ComposerSkills.contains(text, skill: $0) }.map(\.id)),
+                      onlySkills: onlySkills, namesOnly: ComposerTrigger.glued(text, start: start), canCompact: model.tail.count > 1, canNew: dmBot != nil,
+                      canSide: sideChatDoor != nil && model.thread != nil && model.tail.count > 0,
+                      onSkill: pickSkill, onPrompt: pickPrompt, onPlugin: pickPlugin, onCompact: runCompact, onNew: runNew, onSide: runSide,
+                      onAllSkills: { Haptics.selection(); Task { await model.useAllSkills() } })
                 .padding(.top, 6)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         case .at(let query, _):
@@ -549,7 +588,7 @@ struct ComposerView: View {
                 )
                     .sendFlightOrigin(wordsOrigin)
                     .padding(.leading, pieces ? 14 : card ? 12 : 4)
-                    .padding(.trailing, (pieces ? 10 : 0) + trailingAccessoryWidth)
+                    .padding(.trailing, wordsTrailing)
                     .padding(.vertical, 7)
                     .frame(minHeight: 36)
                     .overlay(alignment: .leading) {
@@ -562,7 +601,7 @@ struct ComposerView: View {
                                 .foregroundStyle(Color(uiColor: .placeholderText))
                                 .lineLimit(1)
                                 .padding(.leading, pieces ? 14 : card ? 12 : 4)
-                                .padding(.trailing, (pieces ? 10 : 0) + trailingAccessoryWidth)
+                                .padding(.trailing, wordsTrailing)
                                 .allowsHitTesting(false)
                                 #if DEBUG
                                 .accessibilityIdentifier("composerPlaceholder")
@@ -726,7 +765,7 @@ struct ComposerView: View {
         .background {
             HoldToTalkPanelAnchor(active: hold != nil, aim: holdAim, sending: hold == .sending, polishing: holdPolishing,
                                   settledWords: holdSettled, dictation: dictation,
-                                  onCancel: { endHold(.cancel) }, onEdit: editHold, onPolish: polishHold,
+                                  onCancel: { hold == .sending ? stopWaiting() : endHold(.cancel) }, onEdit: editHold, onPolish: polishHold,
                                   onSkipPolish: { placePolished(nil) })
         }
         .composerGlassPiece(RoundedRectangle(cornerRadius: barRadius, style: .continuous),
@@ -775,6 +814,7 @@ struct ComposerView: View {
         let trigger: ComposerTrigger?
         let compaction: ThreadModel.Compaction?
         let dedupeNotice: ThreadModel.DedupeNotice?
+        let postBackNotice: PostBackNotice?
         let pluginNotice: ThreadModel.PluginNotice?
         let recording: Bool
         let hasHoldNote: Bool
@@ -787,6 +827,7 @@ struct ComposerView: View {
             trigger: trigger,
             compaction: model.compaction,
             dedupeNotice: model.dedupeNotice,
+            postBackNotice: model.postBackNotice,
             pluginNotice: model.pluginNotice,
             recording: hold == .recording,
             hasHoldNote: holdNote != nil
@@ -860,7 +901,7 @@ struct ComposerView: View {
         .onDrop(of: [.image, .fileURL, .item], isTargeted: $dropTargeted, perform: accept)
         .cut()
         .apartSheet(isPresented: $showModelPicker, size: .half) {
-            ModelPickerView(threadId: model.thread?.id, threadModel: model.thread?.model, threadEffort: model.thread?.reasoningEffort, threadSpeed: model.thread?.speed)
+            ModelPickerView(threadId: model.settingId, threadModel: model.ownModel, threadEffort: model.ownEffort, threadSpeed: model.ownSpeed)
         }
         .photosPicker(isPresented: $showPhotos, selection: $pickerItems, maxSelectionCount: 4, matching: .any(of: [.images, .videos]))
         .onChange(of: pickerItems) { _, items in
@@ -882,6 +923,9 @@ struct ComposerView: View {
             ComputerSheet(live: live) { desktop = nil }
         }
         .cut()
+        .alert(sideNote ?? "", isPresented: Binding(get: { sideNote != nil }, set: { if !$0 { sideNote = nil } })) {
+            Button("OK", role: .cancel) {}
+        }
         .alert("Couldn't attach", isPresented: Binding(get: { attachError != nil }, set: { if !$0 { attachError = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(attachError ?? "") }
@@ -930,6 +974,7 @@ struct ComposerView: View {
             // the keyboard, even when re-replying to the same message.
             if model.replying != nil { requestFocus() }
         }
+        .onChange(of: model.composeToken) { _, _ in requestFocus() }
         .onChange(of: editing) { _, now in
             if !now { closeTrigger() }
             if !now, Date() < holdFocusUntil { requestFocus() }
@@ -1319,6 +1364,9 @@ struct ComposerView: View {
         if voice == nil, model.editing == nil, attachments.isEmpty, let rest = BotNewChat.command(t), let bot = dmBot {
             return startNewChat(bot, draft: rest)
         }
+        if voice == nil, model.editing == nil, attachments.isEmpty, sideChatDoor != nil || model.side != nil, let question = SideChat.command(t) {
+            return startSideChat(question)
+        }
         let files = attachments.map { (mediaType: $0.mediaType, dataURL: $0.dataURL, filename: $0.filename) }
         let wasEditing = model.editing != nil
         let reply = model.takeReply()
@@ -1505,6 +1553,15 @@ struct ComposerView: View {
             dictation.cancel()
             hold = nil
         }
+    }
+
+    /// The panel's Cancel after letting go, while the computer works the
+    /// words out: they are dropped, nothing sent.
+    private func stopWaiting() {
+        guard hold == .sending, !holdPolishing else { return }
+        Haptics.selection()
+        dictation.cancel()
+        hold = nil
     }
 
     /// The card's Edit, pressed while the field is still held: listening
@@ -1724,6 +1781,8 @@ struct ComposerView: View {
             return
         }
         tokens = ComposerReferences.prune(tokens, in: new)
+        // A restored draft can name a skill (`<name>`): the list says which.
+        if skills == nil, new.contains("<") { loadCatalog() }
         let head = restoredAfterEdit == new ? nil : fieldCaret.head(of: new, pending: pickSelection)
         restoredAfterEdit = nil
         if let s = pickSelection, s.text != new { pickSelection = nil }
@@ -1778,7 +1837,9 @@ struct ComposerView: View {
             async let s = api.skills(workspacePath: path)
             async let p = api.prompts()
             async let c = api.pluginCommands()
-            skills = (try? await s)?.filter(\.enabled) ?? []
+            let enabled = (try? await s)?.filter(\.enabled) ?? []
+            ComposerSkills.learn(enabled)
+            skills = enabled
             prompts = (try? await p) ?? []
             plugins = (try? await c) ?? []
             catalogTask = nil
@@ -1814,7 +1875,14 @@ struct ComposerView: View {
         let (base, tail) = trigger?.around(text) ?? (text, "")
         let picked = ComposerSkills.toggle(skill, head: base, tail: tail)
         setText(picked.head, before: picked.tail)
-        Task { await model.toggleSkill(skill.id) }
+    }
+
+    /// The names of the skills the chat is limited to, when it is: naming one
+    /// with `/` used to do that, and nothing else on the phone undoes it.
+    private var onlySkills: [String] {
+        guard let skills, !model.onlySkillIds.isEmpty else { return [] }
+        let only = skills.filter { model.onlySkillIds.contains($0.id) }
+        return only.count < skills.count ? only.map(\.name) : []
     }
 
     /// A saved prompt is sent as the message. One with a {{blank}} stays in
@@ -1853,10 +1921,40 @@ struct ComposerView: View {
         Task { await model.compact() }
     }
 
-    /// The bot whose 1:1 chat this is.
+    private func runSide() {
+        replaceRun(with: "")
+        trigger = nil
+        startSideChat(ComposerReferences.materialize(text.trimmingCharacters(in: .whitespacesAndNewlines), tokens: tokens))
+    }
+
+    /// "/side" and "/btw": what follows is asked beside this chat, which
+    /// hears nothing of it, along with the passage quoted here.
+    private func startSideChat(_ question: String) {
+        guard model.side == nil, let sideChatDoor else {
+            sideNote = String(localized: "Side chats cannot start side chats.")
+            return
+        }
+        guard model.thread != nil, model.tail.count > 0 else {
+            sideNote = String(localized: "Side chats start after the first message.")
+            return
+        }
+        let typed = text
+        TextComposition.endComposition()
+        if !typed.isEmpty { ComposerHistory.alma.add(typed, box: model.threadId) }
+        setText("")
+        TextComposition.clearLeftover(typed) { [text = $text] in text.wrappedValue.isEmpty }
+        tokens = []
+        if let draftKey {
+            ComposerDrafts.save(draftKey, "", mac: model.mac)
+            ComposerDrafts.flush()
+        }
+        sideChatDoor.open(quote: model.takeReply(), question: question)
+    }
+
+    /// The bot this chat is with, its main chat or a topic.
     private var dmBot: BotProfile? {
         let id = model.threadId
-        return app.bots.bots.first { $0.dmThreadId == id }
+        return app.bots.bots.first { $0.dmThreadId == id } ?? app.bots.topicBot(for: id)
     }
 
     private func runNew() {
@@ -1875,7 +1973,11 @@ struct ComposerView: View {
         Task {
             defer { startingNewChat = false }
             do {
-                try await BotNewChat.start(app, bot: bot, draft: draft)
+                if app.bots.topicBot(for: model.threadId) != nil { // a topic's, never the bot's main chat
+                    try await BotNewChat.topic(app, bot: bot, replacing: model.threadId, draft: draft)
+                } else {
+                    try await BotNewChat.start(app, bot: bot, draft: draft)
+                }
                 setText("")
                 tokens = []
                 if let draftKey {

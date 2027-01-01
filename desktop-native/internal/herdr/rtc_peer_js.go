@@ -12,12 +12,12 @@ type rtcICEServer struct{}
 
 func rtcIceServers(any) []rtcICEServer { return nil }
 
-func rtcAnswer(string, []rtcICEServer, *rtcFrames, func(any), func(), func(), func(), bool, bool) (*rtcPeer, error) {
+func rtcAnswer(string, []rtcICEServer, *rtcFrames, func(any), func(), func(), func(), bool, bool, *liveSound) (*rtcPeer, error) {
 	return nil, errors.New("WebRTC video is not available in the browser")
 }
 
-func (p *rtcPeer) isClosed() bool             { return true }
-func (p *rtcPeer) addICE(any)                 {}
-func (p *rtcPeer) isHEVC() bool               { return false }
+func (p *rtcPeer) isClosed() bool              { return true }
+func (p *rtcPeer) addICE(any)                  {}
+func (p *rtcPeer) isHEVC() bool                { return false }
 func (p *rtcPeer) input(_ []byte, _ bool) bool { return false }
-func (p *rtcPeer) close()                     {}
+func (p *rtcPeer) close()                      {}

@@ -135,6 +135,39 @@ func TestInstallerKeepsTheStartMenuShortcut(t *testing.T) {
 	}
 }
 
+// The page of the folder turns down one the user can't write in: without
+// administrator rights that is Program Files, where NSIS's own answer is
+// "Abort, Retry or Ignore?" at the first file.
+func TestInstallerChecksTheFolder(t *testing.T) {
+	c := &Config{Name: "Alma", Slug: "alma", Identifier: "com.yetone.alma", Version: "0.4.3156"}
+	c.Windows.InstallDirName = "Alma Native"
+	script, err := installerScript(c, `C:\stage\a.exe`, "Alma.exe", "  File \"C:\\stage\\Alma.exe\"\n", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := 0
+	for _, line := range []string{
+		"!define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckInstallDir\n!insertmacro MUI_PAGE_DIRECTORY\n",
+		"Function CheckInstallDir\n",
+		`FileOpen $0 "$INSTDIR\mygo-write-test.tmp" w`,
+		"  IfErrors denied\n",
+		`StrCpy $INSTDIR "$LOCALAPPDATA\Programs\Alma Native"`,
+		`MessageBox MB_OK|MB_ICONEXCLAMATION "Alma can't write to this folder:`,
+		"  Abort\n",
+		"FunctionEnd\n",
+		"\nSection\n",
+	} {
+		i := strings.Index(script[last:], line)
+		if i < 0 {
+			t.Fatalf("missing, or out of order: %s", line)
+		}
+		last += i
+	}
+	if n := strings.Count(script, "Call CheckInstallDir"); n != 0 {
+		t.Fatalf("CheckInstallDir is called %d times outside its page: a silent update must not run it", n)
+	}
+}
+
 func TestCloseAppPS1Hardening(t *testing.T) {
 	for _, want := range []string{
 		"Get-CimInstance Win32_Process -ErrorAction Stop",

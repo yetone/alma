@@ -100,6 +100,25 @@ class OpenCodePickTest {
         assertFalse(r.pick.outdated)
     }
 
+    /** Dim's works the same way: the computer starts it again on its session
+     *  with the model and level picked (X: @sngzhu15). */
+    @Test fun dimIsSwitchedByTheComputerToo() {
+        val old = Rig(settings("""{"model":"plain"}"""), one, agent = "dim")
+        assertFalse(old.pick.canPickModel)
+        val r = Rig(settings("""{"model":"claude-sonnet-5-6","modelProvider":"proxy","effort":"low"}"""), two, agent = "dim")
+        assertTrue(r.pick.canPickModel)
+        assertTrue(r.pick.offersDefaultEffort)
+        assertEquals("proxy/claude-sonnet-5-6", r.pick.checkedModel)
+        assertEquals("low", r.pick.checkedEffort)
+        r.pick.chooseModel("groq/openai/gpt-oss-120b")
+        assertEquals("openai/gpt-oss-120b", r.chat.settings.model)
+        assertEquals("groq", r.chat.settings.modelProvider)
+        r.pick.chooseEffort(null)
+        assertEquals(listOf("/model groq/openai/gpt-oss-120b", "/effort default"), r.sent)
+        assertEquals(emptyList<String>(), AgentSessionPick.defaultEfforts("dim"))
+        assertFalse(pane("dim").commandOpensScreen("/model zen/plain"))
+    }
+
     @Test fun theAnswerTellsTheChatItSwitches() = runBlocking {
         val chat = AgentChatModel("p1")
         val pick = AgentSessionPick({ two }, chat, agent = "opencode") { _, _ -> }

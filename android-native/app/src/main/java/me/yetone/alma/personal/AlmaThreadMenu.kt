@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.DpOffset
 import kotlinx.coroutines.launch
 import me.yetone.alma.app.AppModel
+import me.yetone.alma.chat.ComposerDrafts
 import me.yetone.alma.chat.ComposerReferences
 import me.yetone.alma.design.IosMenu
 import me.yetone.alma.design.MenuItem
@@ -44,7 +45,33 @@ object AlmaMain {
 
     fun switchTo(id: String, pairingId: String?) {
         PersonalThread.store(id, pairingId)
+        movedFrom = null
         switches++
+    }
+
+    /** The conversation she just left for a new one, until home has said so. */
+    var movedFrom by mutableStateOf<String?>(null)
+
+    /**
+     * She started a new conversation by herself, the topic having changed
+     * (X: @T_t__biu): what is typed but not sent goes along, and home moves
+     * there. Nothing is opened: whoever is somewhere else stays there.
+     */
+    fun follow(app: AppModel, from: String, to: String) {
+        val pairing = app.pairing?.id
+        if (from == to || PersonalThread.devThread != null || PersonalThread.stored(pairing) != from) return
+        moveDraft(pairing, from, to)
+        val typing = app.openThreadModel(from)?.composerFocused == true
+        switchTo(to, pairing)
+        movedFrom = from
+        if (typing) app.threadModel(to).focusComposer()
+    }
+
+    fun moveDraft(pairing: String?, from: String, to: String) {
+        val typed = ComposerDrafts.load(pairing, from)
+        if (typed.isNullOrBlank() || ComposerDrafts.hasDraft(pairing, to)) return
+        ComposerDrafts.save(pairing, to, typed)
+        ComposerDrafts.save(pairing, from, "")
     }
 }
 

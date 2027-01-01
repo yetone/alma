@@ -123,6 +123,8 @@ export interface GenerateChatResponseOptions {
     /** A side question (readOnlyTurn.ts): only the reading tools. */
     readOnly?: boolean;
     ephemeralModel?: boolean;
+    /** The model stands in for the chat's own on this turn: the chat keeps its own. */
+    standInModel?: boolean;
     userMessageMetadata?: Record<string, unknown>;
     // Ephemeral context from channel bridges (platformHint, groupChatContext, etc.)
     // Injected only into the current AI request, NOT stored in DB, to prevent

@@ -74,6 +74,18 @@ func hdsPermInk(p *theme.Palette, mode string, quiet bool) ui.Color {
 	return p.MutedForeground
 }
 
+// hdsPermPickInk is a mode's shield in the menu that picks one: asking every
+// time is the safe one, green beside the blue and the amber of the others.
+func hdsPermPickInk(p *theme.Palette, mode string) ui.Color {
+	if mode != herdr.PermissionModeAsk {
+		return hdsPermInk(p, mode, false)
+	}
+	if p.Dark {
+		return ui.RGBA(112, 184, 140, 0.88)
+	}
+	return ui.RGBA(46, 128, 82, 0.90)
+}
+
 func hdsPermIcon(mode string) *ui.SVG {
 	switch mode {
 	case herdr.PermissionModeBypass:
@@ -223,9 +235,9 @@ func (cr *hdsCreating) resolvePermMode() string {
 }
 
 // hdsPermPopoverBody renders the 2-tier permission selector inside a popover.
-// When current is Claude Code's observed "auto" mode, a read-only current row
-// is shown above Ask / Full access so neither switchable option is checked and
-// either can be picked to switch away from auto.
+// When current is the "auto" mode the agent's own session reports, a read-only
+// current row is shown above Ask / Full access so neither switchable option is
+// checked and either can be picked to switch away from auto.
 func hdsPermPopoverBody(c *ui.Context, p *theme.Palette, current, agentName string, sleeping, isNew, busy bool, onPick func(mode string)) {
 	ui.Column(c.Key("perm-pop")).FillWidth().Padding(4, 4).Gap(1).Children(func() {
 		hdsSection(c, p, i18n.T("herdr.permission.title", "Permission mode"), 3.25)
@@ -237,8 +249,12 @@ func hdsPermPopoverBody(c *ui.Context, p *theme.Palette, current, agentName stri
 						TextColor(p.Foreground).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).SingleLine().Ellipsis("…")
 					ui.Icon(c, luCheck).Size(13, 13).Shrink(0).TextColor(hdsPermInk(p, current, false))
 				})
-				ui.Text(c, hdsPermDetail(current)).FontSize(11).LineHeight(14.5 / 11).TextColor(p.MutedForeground).
-					PaddingStart(18).TextAlign(ui.Start)
+				// The sentence names Claude: another agent's own auto mode
+				// (Antigravity's) goes without one.
+				if strings.HasPrefix(agentName, "Claude") {
+					ui.Text(c, hdsPermDetail(current)).FontSize(11).LineHeight(14.5 / 11).TextColor(p.MutedForeground).
+						PaddingStart(18).TextAlign(ui.Start)
+				}
 			})
 			ui.Box(c).Height(1).Shrink(0).Margin(3.25, 4).Background(p.Border)
 		}
@@ -252,7 +268,7 @@ func hdsPermPopoverBody(c *ui.Context, p *theme.Palette, current, agentName stri
 			}
 			b.Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Icon(c, hdsPermIcon(mode)).Size(12, 12).Shrink(0).TextColor(hdsPermInk(p, mode, false))
+					ui.Icon(c, hdsPermIcon(mode)).Size(12, 12).Shrink(0).TextColor(hdsPermPickInk(p, mode))
 					ui.Text(c, hdsPermLabel(mode)).FontSize(12.5).LineHeight(16.0 / 12.5).FontWeight(500).
 						TextColor(p.Foreground).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).SingleLine().Ellipsis("…")
 					if on {
@@ -319,7 +335,7 @@ func (a *App) hdsPanePermMode(hostID string, pane herdr.Pane) string {
 // hdsPermRowMark draws the glanceable permission shield inside a sidebar row
 // for Claude Code and Codex panes, opening a quick 2-option popover on click.
 // Returns true if the badge was clicked (so the row itself doesn't navigate).
-func (a *App) hdsPermRowMark(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conversation, lit *sbLit) bool {
+func (a *App) hdsPermRowMark(c *ui.Context, p, menuP *theme.Palette, sel hdsSel, cv herdr.Conversation, lit *sbLit) bool {
 	if !a.hdsShowPermButton() {
 		if a != nil && a.hds.permPop.open {
 			a.hds.permPop.open = false
@@ -378,8 +394,8 @@ func (a *App) hdsPermRowMark(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 		s.permPop.beside = true
 		pane := cv.Pane
 		store := sel.Store
-		a.cmpCard(c, p, b, &s.permPop, 228, 6, func(_ ui.Element) {
-			hdsPermPopoverBody(c, p, mode, herdr.PaneAgentName(pane), pane.Sleeping, false, busy, func(next string) {
+		a.cmpCard(c, menuP, b, &s.permPop, 228, 6, func(_ ui.Element) {
+			hdsPermPopoverBody(c, menuP, mode, herdr.PaneAgentName(pane), pane.Sleeping, false, busy, func(next string) {
 				s.permPop.open = false
 				s.permPopID = ""
 				a.hdsRememberPerm(hdsPanePermAgent(pane), next)
@@ -427,7 +443,7 @@ func (a *App) hdsPermSubmenu(c *ui.Context, p *theme.Palette, sel hdsSel, m hdsC
 			if on {
 				tr = func() { ui.Icon(c, luCheck).Size(14, 14).TextColor(p.Foreground).Shrink(0) }
 			}
-			item := sbMenuItem(c, p, "perm-"+mode, hdsPermIcon(mode), hdsPermInk(p, mode, false), hdsPermLabel(mode), p.Foreground, tr)
+			item := sbMenuItem(c, p, "perm-"+mode, hdsPermIcon(mode), hdsPermPickInk(p, mode), hdsPermLabel(mode), p.Foreground, tr)
 			if busy {
 				item.Disabled(true).Opacity(.5)
 			}
@@ -446,17 +462,21 @@ func (a *App) hdsPermSubmenu(c *ui.Context, p *theme.Palette, sel hdsSel, m hdsC
 	return sp
 }
 
-// hdcResolvePermMode computes the observed permission mode for a running Herdr
-// chat pane and whether hdcModeChip should suppress a duplicate "auto mode"
-// chip (only for Claude panes when hdcPermChip is visible and already showing
-// Auto mode, or while a recent switch to Ask is fencing a stale transcript).
+// hdcResolvePermMode is the permission mode a running Herdr chat's shield
+// shows, and whether hdcModeChip leaves the session's own "auto" out.
+//
+// The pane says what the agent was started with (ask or full access); the
+// agent's own session says what it is on now, and that may be "auto" for any
+// of them (Claude Code, Antigravity). They are one thing to the reader, so
+// there is one mark: the shield, which takes the session's auto over "ask".
+// With the shield hidden the session's mode is still told by hdcModeChip. A
+// switch to Ask fences the auto of a transcript that hasn't caught up yet.
 func (a *App) hdcResolvePermMode(ps *hdcPaneSt, st *herdr.AgentSettings) (string, bool) {
 	if ps == nil || ps.sel == nil {
 		return "", false
 	}
 	pane := ps.sel.Pane
 	mode := pane.EffectivePermissionMode()
-	isClaude := pane.Agent == "claude" || pane.SessionAgent == "claude" || (pane.Disconnected != nil && pane.Disconnected.Agent == "claude")
 	paneKey := ps.key
 	if paneKey == "" && ps.sel.HostID != "" {
 		paneKey = ps.sel.HostID + ":" + pane.ID
@@ -468,16 +488,41 @@ func (a *App) hdcResolvePermMode(ps *hdcPaneSt, st *herdr.AgentSettings) (string
 		}
 	}
 	fencedAsk := paneKey != "" && a != nil && a.hds.permSwitchedAsk[paneKey]
-	if isClaude && mode == herdr.PermissionModeAsk && stIsAuto && !fencedAsk {
+	if mode == herdr.PermissionModeAsk && stIsAuto && !fencedAsk {
 		mode = herdr.PermissionModeAuto
 	}
-	suppressAuto := isClaude && ((a.hdsShowPermButton() && pane.CanSetPermission() && mode == herdr.PermissionModeAuto) || fencedAsk)
-	return mode, suppressAuto
+	return mode, fencedAsk || (a.hdsShowPermButton() && pane.CanSetPermission())
 }
 
-// hdcPermChip renders the interactive permission mode chip in a running
+// hdcPermShield is the permission mode in a coding agent's composer row, the
+// shield alone as in Alma's own (cmpPermAction): its tooltip says the mode, a
+// click opens the card that picks one.
+func (a *App) hdcPermShield(c *ui.Context, p *theme.Palette, key, mode, tip string, open, busy bool) ui.Element {
+	b := ui.ButtonBase(c.Key(key)).Size(22.75, 22.75).Radius(11.375).Shrink(0).
+		Justify(ui.Center).AlignItems(ui.Center).Label(hdsPermShortLabel(mode)).Disabled(busy)
+	on := open || (b.Hovered() && !busy)
+	if on {
+		b.Background(p.Muted)
+	}
+	b.Transition(colorFade(hoverDuration))
+	fg := hdsPermInk(p, mode, false)
+	if on && mode == herdr.PermissionModeAsk {
+		fg = p.Foreground
+	}
+	b = z6Title(c, p, b, tip)
+	b.Children(func() {
+		if busy {
+			hdcSpin(c, 11, p.MutedForeground)
+			return
+		}
+		ui.Icon(c, hdsPermIcon(mode)).Size(13, 13).TextColor(fg).Shrink(0)
+	})
+	return b
+}
+
+// hdcPermChip renders the interactive permission mode shield in a running
 // coding agent chat composer tool row. Returns true when hdcModeChip should
-// suppress a duplicate "auto mode" chip for this pane.
+// leave the session's own "auto" out for this pane.
 func (a *App) hdcPermChip(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, restart *hdcRestart, st *herdr.AgentSettings) bool {
 	mode, suppressAuto := a.hdcResolvePermMode(ps, st)
 	if !a.hdsShowPermButton() {
@@ -491,31 +536,14 @@ func (a *App) hdcPermChip(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, restar
 	}
 	pane := ps.sel.Pane
 	busy := restart.Running()
-	label := hdsPermShortLabel(mode)
 	tip := hdsPermTip(mode)
-
-	b := ui.ButtonBase(c.Key("hdc-perm-mode")).AlignItems(ui.Center).Gap(3.25).Height(22.75).Padding(0, 5.5).Shrink(0).
-		Radius(radiusMd).Label(label).Disabled(busy)
-	hov := b.Hovered() && !busy
-	if hov || ps.permPop.open {
-		b.Background(p.Muted)
+	if mode == herdr.PermissionModeBypass && st != nil && strings.EqualFold(st.PermissionMode, "auto") {
+		// Started with full access, on its own auto mode now: one mark, and
+		// the tooltip says the rest.
+		tip += "\n" + hdcModeTitle(st.PermissionMode)
 	}
-	b.Transition(colorFade(hoverDuration))
-	fg := hdsPermInk(p, mode, false)
-	if (hov || ps.permPop.open) && mode == herdr.PermissionModeAsk {
-		fg = p.Foreground
-	}
-	b = z6Title(c, p, b, tip)
-	b.Children(func() {
-		if busy {
-			hdcSpin(c, 10, p.MutedForeground)
-		} else {
-			ui.Icon(c, hdsPermIcon(mode)).Size(10.5, 10.5).TextColor(fg).Shrink(0)
-		}
-		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(fg).SingleLine()
-	})
+	b := a.hdcPermShield(c, p, "hdc-perm-mode", mode, tip, ps.permPop.open, busy)
 	if b.Clicked() && !busy {
-		ps.permPop.top = true
 		ps.permPop.open = !ps.permPop.open
 	}
 	ps.permPop.top = true
@@ -536,7 +564,7 @@ func (a *App) hdcPermChip(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, restar
 	return suppressAuto
 }
 
-// hdsLazyPermChip renders the per-chat permission tier picker on a new
+// hdsLazyPermChip renders the per-chat permission shield on a new
 // coding agent chat before its first message is sent.
 func (a *App) hdsLazyPermChip(c *ui.Context, p *theme.Palette, cr *hdsCreating, l *hdsLaunch) {
 	if !a.hdsShowPermButton() {
@@ -566,27 +594,8 @@ func (a *App) hdsLazyPermChip(c *ui.Context, p *theme.Palette, cr *hdsCreating, 
 		mode = herdr.PermissionModeAsk
 	}
 	busy := cr.busy
-	label := hdsPermShortLabel(mode)
-	tip := hdsPermTip(mode)
-
-	b := ui.ButtonBase(c.Key("hds-lazy-perm")).AlignItems(ui.Center).Gap(3.25).Height(22.75).Padding(0, 5.5).Shrink(0).
-		Radius(radiusMd).Label(label).Disabled(busy)
-	hov := b.Hovered() && !busy
-	if hov || cr.permPop.open {
-		b.Background(p.Muted)
-	}
-	b.Transition(colorFade(hoverDuration))
-	fg := hdsPermInk(p, mode, false)
-	if (hov || cr.permPop.open) && mode == herdr.PermissionModeAsk {
-		fg = p.Foreground
-	}
-	b = z6Title(c, p, b, tip)
-	b.Children(func() {
-		ui.Icon(c, hdsPermIcon(mode)).Size(10.5, 10.5).TextColor(fg).Shrink(0)
-		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(fg).SingleLine()
-	})
+	b := a.hdcPermShield(c, p, "hds-lazy-perm", mode, hdsPermTip(mode), cr.permPop.open, busy)
 	if b.Clicked() && !busy {
-		cr.permPop.top = true
 		cr.permPop.open = !cr.permPop.open
 	}
 	cr.permPop.top = true

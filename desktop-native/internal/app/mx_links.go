@@ -19,10 +19,11 @@ import (
 // browser. With chat.openLinksInApp turned on it opens in the dock's
 // browser instead (a tab of the workspace's strip, origin "user"; the
 // dock opens on its Browser tab), Cmd/Ctrl still giving the system's.
-// Either way the right-click menu offers both (brLinkMenu).
+// Either way the right-click menu offers both (brLinkMenu), and a chat on
+// another computer reaches its localhost through it (link_loopback.go).
 func (a *App) mxOpenHTTP(u string, mods ui.Modifiers) {
 	if a.settingAt("chat.openLinksInApp") != true || mods&(ui.Super|ui.Ctrl) != 0 || a.win == nil {
-		openExternal(u)
+		linkOpener(a.mxLinkHost())(u)
 		return
 	}
 	a.brOpenInDock(u)
@@ -103,6 +104,17 @@ func mxFileLinkPath(u string) string {
 	}
 	if p, err := url.PathUnescape(u); err == nil {
 		u = p
+	}
+	clean := tsLineSuffix.ReplaceAllString(fileLinkClean(u), "")
+	cand := strings.ReplaceAll(clean, `\`, "/")
+	if tsAbsolute.MatchString(cand) || fileLinkHomeRel(cand) {
+		if fileLinkHomeRel(cand) {
+			cand = "/h" + strings.TrimPrefix(cand, "~")
+		}
+		if !tsLooksLikeAbsoluteFilePath(cand) {
+			return ""
+		}
+		return u
 	}
 	if !tsLooksLikeFilePath(u) {
 		return ""

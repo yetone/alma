@@ -36,6 +36,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/gitprefs"
 	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/macproc"
 )
 
 // RuntimeOptions are the HerdrOptions the runtime uses so far, and what a
@@ -60,12 +61,21 @@ type RuntimeOptions struct {
 	OnTaskStopped func(TaskStop)
 	// OnFollowedChange is options.onFollowedChange.
 	OnFollowedChange func()
+	// AutoFailover hands a blocked watched pane off to an available alternate
+	// account/agent and transfers its watch.
+	AutoFailover func(watch *jsonx.Object, sig *FailoverSignal) (newPane string, err error)
+	// ListFailoverCandidates lists viable and skipped failover candidates for a pane.
+	ListFailoverCandidates func(paneID string) (viable, skipped []FailoverCandidate)
 	// OnAgentNeedsYou is options.onAgentNeedsYou (nil: no pushes).
 	OnAgentNeedsYou func(AgentAlert)
 	// OnLiveActivity is options.onLiveActivity.
 	OnLiveActivity func(push *jsonx.Object)
 	// Muted is mutes.has(workspace, tab).
 	Muted func(workspaceID, tabID string) bool
+	// TabsSeen and TabPrompted are the Service's (tabwatch.go): each
+	// snapshot, and a message on its way to a pane.
+	TabsSeen    func()
+	TabPrompted func(pane string)
 	// Checkpoints is the worktrees' checkpoints (nil: none).
 	Checkpoints *Checkpoints
 
@@ -141,6 +151,21 @@ type Runtime struct {
 
 	panes paneIndex // PaneSession's lookup
 
+	farAlmaOnce sync.Once
+	farAlma     *FarAlma // the other computers' Almas (faralma.go)
+
+	farMergeOnce sync.Once
+	farMerge     *farMerges // their parts of the lists that hold every chat (farmerge.go)
+
+	farStateOnce sync.Once
+	farStateKept *farStates // how they list their chats (farstate.go)
+	farNotes     farNotes   // what is being made here, for them (farcall.go)
+
+	archiveTurns atomic.Int64 // archiveTurn
+
+	farSocketOnce  sync.Once
+	farSocketLines *farSocketLines // this one's sockets there (farsockets.go)
+
 	// Accounts are the further logins of Claude Code and Codex.
 	Accounts *AgentAccounts
 
@@ -185,6 +210,9 @@ type Runtime struct {
 	agyCrons agyCronScreens
 	// agyQueue is the messages waiting in agy's panes (agy_queue.go).
 	agyQueue agyQueues
+	// gate: no message goes into a pane whose queue is being taken back
+	// (queue_take.go).
+	gate promptGate
 	// The screen streams open now, by pane (index.ts screenStreams), and
 	// the holds of terminal views that closed (parkedHolds). coreHold is
 	// herdr-core's client.hold (nil without herdr-core).
@@ -257,6 +285,11 @@ type Runtime struct {
 	// to fence pre-restart Claude transcript permissionMode lines.
 	permHints      map[string]panePermHint
 	claudePermBase map[string]claudePermBaseline
+	// argvPerms are the modes read off the command lines of the old herdr's
+	// agents (permission_argv.go); PaneProcess is how they are read (nil:
+	// they aren't).
+	argvPerms   map[string]*argvPerm
+	PaneProcess func(paneID string) (*jsonx.Object, error)
 	// rewinding is the rewinds under way, by pane (this.rewinding).
 	rewinding map[string]*rewindRun
 
@@ -389,7 +422,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 	}
 	r.Router = NewCallRouter(o.DataDir, oldCall, route, r.Hub.Backends, r.Hub.CurrentSnapshot, r.Hub.Redecorate)
 	r.Router.RawSnapshot = r.Hub.RawSnapshot
-	r.Router.Notify = r.Hub.Notify
+	r.Router.Notify = r.notify // farcall.go
 	r.Router.WorktreesDir = r.o.WorktreesDir
 	r.Router.GitPrefs = r.o.GitPrefs
 	r.Router.TuiFirst = r.o.NewWorkspacesOnTui
@@ -419,7 +452,13 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 	if r.o.TranscriptPath == nil {
 		r.o.TranscriptPath = r.transcriptPath
 	}
-	r.Calls = &SleepCalls{Router: r.Router, Asleep: r.Sleep, Kick: r.Hub.Kick, LastUsed: r.Use.SetLastUsed, Now: r.o.Now, WakeShell: r.wakeShell, Notice: r.sleepNotice, SessionOf: r.heldAgySession, MachinePs: r.machinePs}
+	r.Calls = &SleepCalls{Router: r.Router, Asleep: r.Sleep, Far: r.farSleep, FarAccount: r.farAccount, Kick: r.Hub.Kick, LastUsed: r.Use.SetLastUsed, Now: r.o.Now, WakeShell: r.wakeShell, Notice: r.sleepNotice, SessionOf: r.heldAgySession, MachinePs: r.machinePs, Woken: r.SetPanePermHint}
+	if r.CoreSource != nil {
+		r.CoreSource.Far.Changed = r.Hub.Redecorate
+		r.CoreSource.FarTitles.Changed = r.Hub.Redecorate
+	}
+	r.Calls.Sending = r.gate.send
+	r.PaneProcess = r.paneProcess
 	if r.CoreSource != nil {
 		r.Calls.PaneAccount = func(paneID string) AgentAccount {
 			if !isCoreID(paneID) {
@@ -429,8 +468,11 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		}
 	}
 	r.Calls.Prompted = func(pane, text string) {
-		if p := r.PaneSession(pane); p != nil && p.Val("agent") == "agy" {
+		if p := r.PaneSession(pane); p != nil && (p.Val("agent") == "agy" || p.Val("agent") == "claude") {
 			r.agyQueue.prompted(pane, text, r.o.Now())
+		}
+		if o.TabPrompted != nil {
+			o.TabPrompted(pane)
 		}
 	}
 	resumeFile := ""
@@ -490,6 +532,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		HasCore:           r.hasCore,
 		CoreIds:           r.CoreIds,
 		Sleep:             r.Sleep,
+		FarSleep:          r.farSleep,
 		Redecorate:        r.Hub.Redecorate,
 		Snapshot:          r.Hub.CurrentSnapshot,
 		RawSnapshot:       r.Hub.RawSnapshot,
@@ -509,7 +552,12 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 			}
 			r.Hub.Kick()
 		},
-		ObserveUsageLimit: r.Resume.ObserveUsageLimit,
+		ObserveUsageLimit: func(id string, info *UsageLimitInfo) *ScheduledResume {
+			if r.farKnown(id) {
+				return nil // its own Alma goes on with it (farstate.go)
+			}
+			return r.Resume.ObserveUsageLimit(id, info)
+		},
 		ScheduledResume:   r.Resume.Get,
 		ScheduledSend:     r.SchedSends.Get,
 		PermissionMode:    r.panePermissionMode,
@@ -524,6 +572,12 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 			}
 			return r.CoreSource.RemoteGrokSession(addr, cwd, since)
 		},
+		RemoteTitle: func(paneID, agent, session string) string {
+			if r.CoreSource == nil {
+				return ""
+			}
+			return r.CoreSource.RemoteTitle(CoreRemoteAddress(r.hasCore, paneID), agent, session)
+		},
 	})
 	r.Resume.ClearHealth = r.Sources.Readers.ClearHealth
 	r.Resume.Load()
@@ -535,8 +589,13 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		namers = r.sessionFinders(namers)
 	}
 	r.Namers = NewSessionNamers(namers)
-	r.Hub.SetPaneExtras(r.Sources.Extras)
-	r.Hub.SetWorkspaceExtras(r.Router.WorkspaceExtras)
+	r.Hub.SetPaneExtras(func(id string, pane *jsonx.Object) *jsonx.Object {
+		return r.farExtras(id, pane, r.Sources.Extras(id, pane))
+	})
+	r.Hub.SetTabExtras(r.farLabelTabs)
+	r.Hub.SetWorkspaceExtras(func(id string, panes []any) *jsonx.Object {
+		return r.farSpaceExtras(id, panes, r.Router.WorkspaceExtras(id, panes))
+	})
 	r.PhoneAlerts = &PhoneAlertGate{}
 	r.phoneSeenFile = filepath.Join(o.DataDir, "phone-seen")
 	r.phoneSeen.Store(fileExists(r.phoneSeenFile))
@@ -563,18 +622,22 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		}
 	})
 	r.Follow = NewTaskFollow(TaskFollowOptions{
-		Watches:     r.Watches,
-		Retries:     r.Retries,
-		OnStop:      o.OnTaskStopped,
-		Snapshot:    r.snapshot,
-		Online:      r.Hub.Online,
-		PaneSession: r.PaneSession,
-		Items:       o.Items,
-		ReadScreen:  o.ReadScreen,
-		SendRetry:   o.SendRetry,
-		DataDir:     o.DataDir,
-		Now:         r.o.Now,
-		After:       r.o.After,
+		Watches:         r.Watches,
+		Retries:         r.Retries,
+		OnStop:          o.OnTaskStopped,
+		Snapshot:        r.snapshot,
+		Online:          r.Hub.Online,
+		PaneSession:     r.PaneSession,
+		Items:           o.Items,
+		ReadScreen:      o.ReadScreen,
+		SendRetry:       o.SendRetry,
+		AutoResumeOn:    o.AutoResumeOn,
+		ScheduledResume: r.Resume.Get,
+		AutoFailover:    o.AutoFailover,
+		ListCandidates:  o.ListFailoverCandidates,
+		DataDir:         o.DataDir,
+		Now:             r.o.Now,
+		After:           r.o.After,
 	})
 	r.Sweeper = r.newSleepSweep()
 	// What each snapshot forgets (NoteUse): sleeping chats whose tab is
@@ -637,13 +700,10 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		PhoneSeen:           r.phoneSeen.Load,
 		OnAgentNeedsYou:     o.OnAgentNeedsYou,
 		Muted:               o.Muted,
-		IsSnoozed: func(id string) bool {
-			sr := r.Resume.Get(id)
-			return sr != nil && sr.SendAt > int64(r.o.Now())
-		},
+		IsSnoozed:           r.waitsForLimit,
 		ObserveUsageLimitScreen: func(id, screen string) bool {
 			ul := ParseScreenUsageLimit(screen, time.UnixMilli(int64(r.o.Now())))
-			if ul == nil {
+			if ul == nil || r.farKnown(id) {
 				return false
 			}
 			if sr := r.Resume.ObserveUsageLimit(id, ul); sr != nil {
@@ -692,6 +752,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		Namers:      r.Namers,
 		Sources:     r.Sources,
 		Resume:      r.Resume,
+		Tabs:        o.TabsSeen,
 		Now:         r.o.Now,
 		OnHerdrState: func(nowOnline bool) {
 			becameOnline := seenOnlineState && !wasOnline && nowOnline
@@ -916,6 +977,16 @@ func (r *Runtime) Stop() {
 	r.keptTurns.Save()
 }
 
+// waitsForLimit is whether the pane waits for its usage limit to end, to be
+// sent on by itself then.
+func (r *Runtime) waitsForLimit(paneID string) bool {
+	if r.Resume == nil {
+		return false
+	}
+	sr := r.Resume.Get(paneID)
+	return sr != nil && sr.SendAt > int64(r.o.Now())
+}
+
 // snapshot is hub.currentSnapshot(), a nil any for none.
 func (r *Runtime) snapshot() any {
 	if s := r.Hub.CurrentSnapshot(); s != nil {
@@ -987,7 +1058,7 @@ func (r *Runtime) paneMesh(id string) (core, key string, own, ok bool) {
 // terminal for one with no agent, so agy, Claude Code and Codex all showed
 // as plain terminals once herdr ran on Go (Discord: Dawson).
 func coreSourceOptions(home, dataDir, goos string) CoreSourceOptions {
-	return CoreSourceOptions{Home: home, MirrorDir: filepath.Join(dataDir, "machines"), Windows: goos == "windows"}
+	return CoreSourceOptions{Home: home, MirrorDir: filepath.Join(dataDir, "machines"), Windows: goos == "windows", ProcessEnv: macproc.Env}
 }
 
 // agyLook is AgySessions' look with herdr-core's agy processes, as Node's
@@ -1100,6 +1171,8 @@ func (r *Runtime) SetPanePermHint(paneID, mode string) {
 	}
 	r.permHints[paneID] = panePermHint{mode: mode, file: trFile, minOffset: trSize}
 	delete(r.claudePermBase, paneID)
+	// The program this was read off is being started again.
+	delete(r.argvPerms, paneID)
 	r.holdMu.Unlock()
 	if r.CoreSource != nil && isCoreID(paneID) {
 		r.CoreSource.SetStartedPermissionMode(fromCoreID(paneID), mode)
@@ -1134,7 +1207,7 @@ func (r *Runtime) paneAccount(paneID string, p *jsonx.Object) (AgentAccount, boo
 
 func (r *Runtime) panePermissionMode(paneID string, p *jsonx.Object) string {
 	if r.Sleep != nil {
-		if m := r.Sleep.PermissionMode(paneID); m != "" {
+		if m := r.SleepOf(paneID).PermissionMode(paneID); m != "" {
 			return m
 		}
 	}
@@ -1156,6 +1229,9 @@ func (r *Runtime) panePermissionMode(paneID string, p *jsonx.Object) string {
 	}
 	if baseMode == "" && agent == "pi" {
 		baseMode = ReadPiPermissionMode(r.o.Home, paneID)
+	}
+	if baseMode == "" {
+		baseMode = r.argvPermissionMode(paneID, agent, p)
 	}
 	if baseMode == "" && agent == "claude" && r.CoreSource != nil && (r.Sources == nil || r.Sources.RemoteAddress(paneID) == "") {
 		cwd, _ := p.Val("foreground_cwd").(string)

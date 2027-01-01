@@ -194,4 +194,19 @@ final class LegionTests: XCTestCase {
         XCTAssertTrue(LegionRequest(op: "op-1", at: .now).isFresh)
         XCTAssertFalse(LegionRequest(op: "op-1", at: .now.addingTimeInterval(-120)).isFresh)
     }
+
+    /// A task typed for a squad and not sent is kept, each squad its own,
+    /// and an empty box keeps nothing.
+    func testDraftPerSquad() throws {
+        let name = "legion-draft-tests"
+        let store = try XCTUnwrap(UserDefaults(suiteName: name))
+        store.removePersistentDomain(forName: name)
+        defer { store.removePersistentDomain(forName: name) }
+        XCTAssertEqual(LegionDraft.text(squad: "a", in: store), "")
+        LegionDraft.keep("Ship offline\nmode ", squad: "a", in: store)
+        XCTAssertEqual(LegionDraft.text(squad: "a", in: store), "Ship offline\nmode ")
+        XCTAssertEqual(LegionDraft.text(squad: "b", in: store), "")
+        LegionDraft.keep(" \n", squad: "a", in: store)
+        XCTAssertNil(store.object(forKey: LegionDraft.key("a")))
+    }
 }

@@ -7,8 +7,9 @@ import os
 /// answers its guide. =install: the extension connects some seconds after its
 /// page was opened; =stay: it never does; =away, =outdated, =ready; =paste:
 /// a computer whose browsers take their page's address only by hand;
-/// =nobrowser; =failing: a press doesn't get through; =old: an Alma that
-/// can't press the buttons.
+/// =nobrowser; =failing: a press doesn't get through; =nostore: an Alma from
+/// before the store, with the steps by hand only; =old: one that can't press
+/// the buttons.
 enum DevBrowserGuideFixture {
     static let mode = ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_BROWSER_GUIDE"] ?? ""
     static var enabled: Bool { !mode.isEmpty }
@@ -38,7 +39,7 @@ enum DevBrowserGuideFixture {
         case ("GET", "/api/chrome-relay/status"):
             var s: [String: JSONValue] = ["connected": false, "attachedTabs": 0, "extensionPath": "/Users/me/.config/alma/browser-extension/Alma"]
             if mode != "old" { s["desktop"] = true }
-            if mode == "ready" || (["install", "paste", "away", "outdated"].contains(mode) && since > 8) {
+            if mode == "ready" || (["install", "paste", "nostore", "away", "outdated"].contains(mode) && since > 8) {
                 s["connected"] = true
                 s["browser"] = "Google Chrome"
             } else if mode == "outdated" {
@@ -51,15 +52,15 @@ enum DevBrowserGuideFixture {
             let json = body.flatMap { JSONValue.parse($0) }
             switch json?["action"]?.string {
             case "look" where mode == "nobrowser":
-                return (200, ["success": false, "code": "no_browser", "error": "No browser the extension can go into"])
+                return (200, ["success": false, "store": true, "code": "no_browser", "error": "No browser the extension can go into"])
             case "look":
                 var chrome: [String: JSONValue] = ["id": "chrome", "name": "Chrome"]
                 var edge: [String: JSONValue] = ["id": "edge", "name": "Edge"]
                 if mode == "paste" { (chrome["page"], edge["page"]) = ("chrome://extensions", "edge://extensions") }
-                return (200, ["success": true, "browsers": [.object(chrome), .object(edge), ["id": "arc", "name": "Arc"]]])
-            case "extensions" where mode == "failing", "browser" where mode == "failing":
+                return (200, ["success": true, "store": .bool(mode != "nostore"), "browsers": [.object(chrome), .object(edge), ["id": "arc", "name": "Arc"]]])
+            case "store" where mode == "failing", "extensions" where mode == "failing", "browser" where mode == "failing":
                 return (200, ["success": false, "code": "busy", "error": "Alma on your computer is busy. Try again."])
-            case "extensions", "browser":
+            case "store", "extensions", "browser":
                 openedAt.withLock { $0 = Date() }
                 return (200, ["success": true, "browser": "Chrome"])
             default:

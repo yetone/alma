@@ -39,11 +39,7 @@ func (a *App) swHostShown() bool {
 func (a *App) swHostPick(c *ui.Context, p *theme.Palette) {
 	s := &a.sw
 	st := a.rcHosts()
-	var cur *herdr.Host
-	if a.rcRemote() {
-		cur = a.rcHost(a.rc.host)
-	}
-	name := hdsHostName(cur)
+	name := a.rcHostName()
 	b := ui.ButtonBase(c.Key("sw-host")).Height(24).MinWidth(0).Shrink(1).MaxWidth(swSidebarW-90).Gap(4).Radius(6).Padding(0, 6).
 		AlignItems(ui.Center).Label(i18n.T("herdr.host.computers", "Computers") + ": " + name)
 	if b.Hovered() || s.hostMenu {
@@ -63,7 +59,7 @@ func (a *App) swHostPick(c *ui.Context, p *theme.Palette) {
 	}
 	hdsPopover(c, p, b, &s.hostMenu, &s.hostPres, 208, true, func() {
 		hdsSection(c, p, i18n.T("herdr.host.computers", "Computers"), 4.875)
-		mine := a.rcHostID()
+		mine := a.swHostID()
 		for i := range st.Hosts {
 			h := st.Hosts[i]
 			row := ui.ButtonBase(c.Key("sw-host-"+h.ID)).FillWidth().MinHeight(26).Padding(3.25, 6.5).Gap(6.5).Radius(radiusSm).
@@ -90,12 +86,21 @@ func (a *App) swHostPick(c *ui.Context, p *theme.Palette) {
 	})
 }
 
+// swHostID is the computer in the menu whose Settings a's are: "" for those of
+// a machine, which it doesn't list.
+func (a *App) swHostID() string {
+	if a.rc.machine != "" {
+		return ""
+	}
+	return a.rcHostID()
+}
+
 // swSwitchHost opens the computer id's Settings in place of a's.
 func (a *App) swSwitchHost(id string) { a.swSwitchTo(id, a.sw.tab, "") }
 
 // swSwitchTo is swSwitchHost for a section and a card of it.
 func (a *App) swSwitchTo(id, tab, anchor string) {
-	if id == a.rcHostID() {
+	if id == a.swHostID() {
 		return
 	}
 	r := a.rcRoot()

@@ -59,12 +59,12 @@ func TestBotRoutineRowText(t *testing.T) {
 	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
 	next, last := "2026-12-20T15:00:00.000Z", "2026-12-20T10:00:00.000Z"
 	on := api.CronJob{ID: "c1", Name: "Morning brief", ScheduleType: "every", Schedule: "1h", Enabled: true, NextRunAt: &next, LastRunAt: &last}
-	if got := botRoutineMeta(on, nil, now); got != "Every hour · Next run in about 3 hours · Last run about 2 hours ago" {
+	if got := cronMeta(&cronState{}, on, now); got != "Every hour · Next run in about 3 hours · Last run about 2 hours ago" {
 		t.Fatalf("on: %q", got)
 	}
 	off := on
 	off.Enabled, off.LastRunAt = false, nil
-	if got := botRoutineMeta(off, nil, now); got != "Every hour · Paused · Not run yet" {
+	if got := cronMeta(&cronState{}, off, now); got != "Every hour · Paused · Not run yet" {
 		t.Fatalf("off: %q", got)
 	}
 	if got := botRoutineName(on); got != "Morning brief" {
@@ -78,7 +78,7 @@ func TestBotRoutineRowText(t *testing.T) {
 	}
 	i18n.SetLanguage("zh")
 	defer i18n.SetLanguage("en")
-	if got := botRoutineMeta(off, nil, now); !strings.Contains(got, "已暂停") || !strings.Contains(got, "尚未运行") {
+	if got := cronMeta(&cronState{}, off, now); !strings.Contains(got, "已暂停") || !strings.Contains(got, "尚未运行") {
 		t.Fatalf("zh: %q", got)
 	}
 }
@@ -270,8 +270,29 @@ func TestBotsRoutinesAndMemory(t *testing.T) {
 	sh.a.botsRefresh()
 	sh.frames(40)
 
+	// The roster says what each bot runs on; the model menu names an outside
+	// agent, which may offer the same model as Alma does.
+	mira := "cc:opus"
+	sh.a.models = []api.Model{
+		{ProviderID: "cc", ProviderType: "acp", ProviderName: "Claude Code (ACP)", ID: "opus", Name: "Opus 5.6"},
+		{ProviderID: "sub", ProviderType: "claude-subscription", ProviderName: "Claude Subscription", ID: "claude-opus-5-6", Name: "Opus 5.6"},
+	}
+	sh.a.defaultModel = "sub:claude-opus-5-6"
+	for i := range sh.a.bots.bots {
+		if sh.a.bots.bots[i].ID == "mira" {
+			sh.a.bots.bots[i].Model = &mira
+		}
+	}
+	sh.a.sw.pages["bots"].(*botsSettingsState).editModel = mira
+	sh.frames(2)
+	// Once in her row, and twice on the menu: its words, and its name to a
+	// screen reader.
+	if n := len(sh.tt.FindAll("Claude Code · Opus 5.6")); n != 3 || !sh.tt.HasText("Opus 5.6") {
+		t.Errorf("Mira's harness is on the page %d times, want her row and her model: %q", n, sh.tt.Texts())
+	}
+
 	for _, s := range []string{"Routines", "New routine", "Morning standup digest", "Check the release feeds", "Weekly retro notes",
-		"Memory", "Daily notes", "2026-12-19", "1.8 KB", "People · 2", "Yin", "Ari"} {
+		"Memory", "Daily notes", "2026-12-19", "1.8 KB", "People", "Yin", "Ari"} {
 		if !sh.tt.HasText(s) {
 			t.Errorf("missing %q\ntexts: %q", s, sh.tt.Texts())
 		}
@@ -390,7 +411,7 @@ func TestBotsRoutinesAndMemory(t *testing.T) {
 	st := sh.a.sw.pages["bots"].(*botsSettingsState)
 	st.selectedBotID = "alma"
 	sh.frames(30)
-	if !sh.tt.HasText("No routines yet.") || !sh.tt.HasText("No daily notes yet.") {
+	if !sh.tt.HasText("No routines yet") || !sh.tt.HasText("None yet") {
 		t.Errorf("default agent: %q", sh.tt.Texts())
 	}
 	if st.rt == nil || st.rt.bot.id != "alma" || !st.rt.bot.isDefault {

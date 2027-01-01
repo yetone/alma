@@ -67,7 +67,8 @@ const (
 	bashExitGraceMs         = 2_000
 	bashStreamThrottleMs    = 50
 	bashOutputDefaultWaitMs = 30_000
-	modelOutputBudget       = 30_000 // outputBudget.ts MODEL_OUTPUT_BUDGET
+	modelOutputBudget       = 30_000    // outputBudget.ts MODEL_OUTPUT_BUDGET
+	archiveOutputLimit      = 4_000_000 // outputBudget.ts ARCHIVE_OUTPUT_LIMIT
 )
 
 // Timings tests shorten.
@@ -144,8 +145,8 @@ var bashSafeRes = jsRes(
 	`^ls(\s|$)`, `^pwd(\s|$)`, `^cat(\s|$)`, `^head(\s|$)`, `^tail(\s|$)`, `^wc(\s|$)`, `^du(\s|$)`, `^df(\s|$)`, `^file\s`, `^stat\s`,
 	`^date(\s|$)`, `^cal(\s|$)`, `^uptime(\s|$)`, `^whoami(\s|$)`, `^id(\s|$)`, `^groups(\s|$)`, `^hostname(\s|$)`, `^uname(\s|$)`,
 	`^env$`, `^cd(\s|$)`, `^(exit|true|false|sleep|test)(\s|$)`, `^printenv(\s|$)`, `^which\s`, `^whereis\s`, `^type\s`, `^echo\s`, `^printf\s`, `^grep\s`, `^egrep\s`, `^fgrep\s`,
-	`^sort(\s|$)`, `^uniq(\s|$)`, `^cut\s`, `^tr\s`, `^diff\s`, `^comm\s`,
-	`^git\s+status(\s|$)`, `^git\s+log(\s|$)`, `^git\s+diff(\s|$)`, `^git\s+branch(\s|$)`, `^git\s+show(\s|$)`, `^git\s+remote\s+-v(\s|$)`,
+	bashSortSafe, bashUniqSafe, `^cut\s`, `^tr\s`, `^diff\s`, `^comm\s`,
+	`^git\s+status(\s|$)`, `^git\s+log(\s|$)`, `^git\s+diff(\s|$)`, `^git\s+branch(\s|$)`, `^git\s+show(\s|$)`, `^git\s+remote\s+-v(\s*\d*[<>]|$)`,
 	`^npm\s+list(\s|$)`, `^npm\s+ls(\s|$)`, `^pnpm\s+list(\s|$)`, `^pnpm\s+ls(\s|$)`,
 	`^node\s+--version(\s|$)`, `^node\s+-v(\s|$)`, `^python\s+--version(\s|$)`, `^python3?\s+-V(\s|$)`,
 	`^cargo\s+--version(\s|$)`, `^rustc\s+--version(\s|$)`, `^ps(\s|$)`, `^pgrep\s`, `^jobs(\s|$)`,
@@ -160,20 +161,32 @@ var bashSafeRes = jsRes(
 	`^alma\s+thread\s+info(\s|$)`,
 )
 
+// sort and uniq can write a file or run a program, so only the options that
+// can't are listed; uniq takes one file, its second one is written.
+const (
+	bashSortSafe = `^sort(?:\s+(?:-[bCcdfghiMmnRrsuVz]*(?:k\s*[\w.,]+|t\s*(?:'[^']*'|"[^"$` + "`" + `\\]*"|\$'\\t'|[^\s"'$` + "`" + `\\]+))?|--(?:reverse|unique|numeric-sort|human-numeric-sort|version-sort|general-numeric-sort|month-sort|random-sort|ignore-case|stable|check)|'[^'-][^']*'|"[^"$` + "`" + `\\-][^"$` + "`" + `\\]*"|[^-\s"'$` + "`" + `\\{*?\[][^\s"'$` + "`" + `\\{]*))*$`
+	bashUniqSafe = `^uniq(?:\s+(?:-(?:[cdDiuz]+(?:[fsw]\s*\d+)?|[fsw]\s*\d+)|--(?:count|repeated|all-repeated|unique|ignore-case)))*(?:\s+(?:'[^'-][^']*'|"[^"$` + "`" + `\\-][^"$` + "`" + `\\]*"|[^-\s"'$` + "`" + `\\{*?\[<>0-9][^\s"'$` + "`" + `\\{<>]*))?(?:\s*\d*(?:>>?|<)\s*(?:'[^']*'|"[^"$` + "`" + `\\]*"|[^\s"'$` + "`" + `\\{<>]+))*$`
+)
+
+// bashUnsureRes is UNSURE_COMMAND_PATTERNS: safe by name, but the arguments
+// are more than they look: the shell writes git's options out itself, or a
+// variable's index runs a command.
+var bashUnsureRes = jsRes(`^git\s.*(\$'|\{[^}]*(,|\.\.))`, "^(printf|test)\\s.*-v.*(`|\\$\\()")
+
 // bashDangerRes is DANGEROUS_COMMAND_PATTERNS.
 var bashDangerRes = jsRes(
 	`^rm\s`, `^sudo\s`, `^su(\s|$)`, `^chmod\s`, `^chown\s`, `^kill\s`, `^killall\s`, `^pkill\s`,
 	`^git\s+push(\s|$)`, `^git\s+commit(\s|$)`, `^git\s+add(\s|$)`, `^git\s+checkout(\s|$)`, `^git\s+merge(\s|$)`,
 	`^git\s+rebase(\s|$)`, `^git\s+reset(\s|$)`,
 	`^git\s+branch\s+(.*\s)?(-[a-zA-Z]*[dDmMcCf][a-zA-Z]*|--delete|--move|--copy|--force)(\s|$)`,
-	`^git\s+(log|diff|show)\s+(.*\s)?--output`,
-	`^sort\s+(.*\s)?(-[a-zA-Z]*o|--output)`,
+	`^git\s+(log|diff|show)\s.*--ou`, // git takes a shortened --output
+	`^sort\s+(.*\s)?(-[a-zA-Z]*o|--o)`,
 	`^npm\s+install(\s|$)`, `^npm\s+i(\s|$)`, `^pnpm\s+install(\s|$)`, `^pnpm\s+i(\s|$)`, `^pnpm\s+add\s`,
 	`^yarn\s+install(\s|$)`, `^yarn\s+add\s`, `^pip\s+install\s`, `^brew\s+install\s`, `^apt\s+install\s`, `^apt-get\s+install\s`,
 )
 
 var (
-	bashRedirectRe = jsRe(`(?:>>?)\s*["']?([^"'\s|&;><]+)["']?`)
+	bashRedirectRe = jsRe(`>>?&?\s*["']?([^"'\s|&;><]+)["']?`)
 	bashSedRe      = jsRe(`\bsed\s+(?:-[^i\s]*\s+)*-i(?:\.[^\s]*)?\s+(?:["'][^"']*["']\s+)*["']?([^"'\s|&;><]+)["']?\s*$`)
 )
 
@@ -190,9 +203,7 @@ func bashWithoutHarmlessRedirects(command string) string {
 func bashWriteTargets(command string) []string {
 	var targets []string
 	for _, m := range bashRedirectRe.FindAllStringSubmatch(command, -1) {
-		if m[1] != "" && !strings.HasPrefix(m[1], "&") {
-			targets = append(targets, m[1])
-		}
+		targets = append(targets, m[1])
 	}
 	if m := bashSedRe.FindStringSubmatch(command); m != nil && m[1] != "" {
 		targets = append(targets, m[1])
@@ -449,13 +460,15 @@ func utf16Prefix(s string, n int) string {
 }
 
 // clipOutputForModel keeps the first 30% and the last 70% of the budget.
-func clipOutputForModel(text string) (string, int) {
+func clipOutputForModel(text string) (string, int) { return clipOutput(text, modelOutputBudget) }
+
+func clipOutput(text string, budget int) (string, int) {
 	n := utf16Len(text)
-	if n <= modelOutputBudget {
+	if n <= budget {
 		return text, 0
 	}
-	headBudget := modelOutputBudget * 3 / 10
-	tailBudget := modelOutputBudget - headBudget
+	headBudget := budget * 3 / 10
+	tailBudget := budget - headBudget
 	u := utf16.Encode([]rune(text))
 	head := utf16Slice(u[:headBudget])
 	middle := utf16Slice(u[headBudget : n-tailBudget])
@@ -466,6 +479,48 @@ func clipOutputForModel(text string) (string, int) {
 		"only the first " + strconv.Itoa(headBudget) + " and last " + strconv.Itoa(tailBudget) + " characters are shown. " +
 		"Re-run with grep/head/tail/sed, or redirect to a file and Read the part you need, if the middle matters.] ...\n\n"
 	return head + marker + tail, elided
+}
+
+// fullOutput is what a result's stream was clipped from (outputBudget.ts
+// FullOutput); elided counts what even this copy lacks.
+type fullOutput struct {
+	shown, text string
+	elided      int
+}
+
+// fullOutputs holds a call's, by stream. The clip stays in the tool, the only
+// bound on a result nothing compacts later; the cleaner that does compact one
+// archives what it was clipped from, not the clipped text (#1629).
+type fullOutputs map[string]fullOutput
+
+type fullOutputsKey struct{}
+
+// withFullOutputs gives the call run with ctx somewhere to leave them. They
+// are read only once the call has returned.
+func withFullOutputs(ctx context.Context, into fullOutputs) context.Context {
+	return context.WithValue(ctx, fullOutputsKey{}, into)
+}
+
+// keepFullOutput is outputBudget.ts keepFullOutput for one stream.
+func keepFullOutput(ctx context.Context, stream, shown, full string) {
+	into, _ := ctx.Value(fullOutputsKey{}).(fullOutputs)
+	if into == nil || shown == full {
+		return
+	}
+	text, elided := clipOutput(full, archiveOutputLimit)
+	into[stream] = fullOutput{shown: shown, text: text, elided: elided}
+}
+
+// wire is the outputs as Node takes them (adoptFullOutput).
+func (f fullOutputs) wire() map[string]nodebridge.TurnFullOutput {
+	if len(f) == 0 {
+		return nil
+	}
+	out := make(map[string]nodebridge.TurnFullOutput, len(f))
+	for stream, o := range f {
+		out[stream] = nodebridge.TurnFullOutput{Text: o.text, Elided: o.elided}
+	}
+	return out
 }
 
 func bufferOverflowNotice(stream string) string {
@@ -1233,6 +1288,11 @@ loop:
 	p.onData = nil
 	stdout, stderr := out.String(), errs.String()
 	p.mu.Unlock()
+	if timedOut {
+		// Which limit ran out: without the number the model runs it again with
+		// the same one (#1629; shellManager.ts).
+		stderr += "\n[alma] Process killed: it ran past its limit of " + strconv.FormatInt(o.timeout.Milliseconds(), 10) + "ms (timeout_ms, at most 600000); work that needs longer than that belongs in run_in_background"
+	}
 	if stalled {
 		stderr += "\n[alma] Process killed: no output for 90s (likely waiting for interactive input that cannot be provided)"
 	}
@@ -1548,6 +1608,8 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 	}
 	stdout, outElided := clipOutputForModel(res.stdout)
 	stderr, errElided := clipOutputForModel(res.stderr)
+	keepFullOutput(ctx, "stdout", stdout, res.stdout)
+	keepFullOutput(ctx, "stderr", stderr, res.stderr)
 	o := jsjson.NewObject()
 	o.Set("stdout", stdout)
 	o.Set("stderr", stderr)
@@ -1638,6 +1700,7 @@ func (t *turn) nativeBashOutput(ctx context.Context, b BashBridge, in *jsjson.Ob
 		if overflowed {
 			prefix = bufferOverflowNotice(stream)
 		}
+		keepFullOutput(ctx, stream, prefix+clipped, prefix+raw)
 		return prefix + clipped, !overflowed && elided == 0
 	}
 	stdout, outComplete := prepare(outText, snap.outTrunc, "stdout")

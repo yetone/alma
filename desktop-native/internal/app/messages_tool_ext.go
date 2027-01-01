@@ -13,7 +13,6 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
-	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -56,12 +55,14 @@ func (a *App) msgTools() *msgToolStore {
 
 func (a *App) msgToolsPeek() *msgToolStore { return msgToolStores[a] }
 
-// msgIsCompletion is isAttemptCompletionToolName.
-var msgCompletionRe = lazyre.New(`[:.]AttemptCompletion$`)
-
+// msgIsCompletion is isAttemptCompletionToolName. It is asked of every step
+// of every reply on screen each frame, so it looks at the name's end only: a
+// pattern read an agent's whole script to get there (#814).
 func msgIsCompletion(name string) bool {
-	return name == "AttemptCompletion" || msgCompletionRe.MatchString(name) ||
-		strings.EqualFold(name, "attempt_completion")
+	if head, ok := strings.CutSuffix(name, "AttemptCompletion"); ok {
+		return head == "" || head[len(head)-1] == ':' || head[len(head)-1] == '.'
+	}
+	return strings.EqualFold(name, "attempt_completion")
 }
 
 // msgToolCardExt draws a standalone tool part; true when it handled it.
@@ -95,7 +96,7 @@ func (a *App) msgCompletionBlock(c *ui.Context, p *theme.Palette, pt *api.Part) 
 		return
 	}
 	s := a.msgMarkdown(p)
-	ui.Column(c).Padding(6.5, 0).Children(func() {
+	ui.Column(c).Children(func() {
 		if pt.State == "input-streaming" {
 			markdown.Stream(c, res, &s.prose)
 		} else {

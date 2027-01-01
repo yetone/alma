@@ -35,6 +35,16 @@ type cmpModelItem struct {
 	// vendor's header inside its router's models (X: @Xezn_w).
 	brand string
 	vsub  bool
+	cut   foldCut // its provider is opening or shutting
+}
+
+// cmpHeaderKey is a header's row, by its provider where it has one: the
+// rows over it come and go.
+func cmpHeaderKey(i int, it cmpModelItem) string {
+	if it.pid != "" {
+		return "h:" + it.pid + ":" + it.header
+	}
+	return fmt.Sprint("h", i, it.header)
 }
 
 // cmpIsHeader says the row is a header: neither a model nor a group row.
@@ -219,13 +229,18 @@ func (a *App) cmpModelItems(cur string) []cmpModelItem {
 		// A search shows every match; folding only tidies the full list.
 		folded := q == "" && a.cmpProviderCollapsed(pid)
 		items = append(items, cmpModelItem{header: g, ptype: ms[0].ProviderType, picon: cmpIcon(ms[0]), pid: pid, collapsed: folded})
-		if folded {
+		if !a.cmp.folds.shows(pid, !folded) {
 			continue
+		}
+		at := len(items)
+		cut := func() {
+			items = append(items[:at], foldCutRows(&a.cmp.folds, pid, 300, items[at:], cmpItemH, func(it *cmpModelItem) *foldCut { return &it.cut })...)
 		}
 		if len(vendors) == 0 {
 			for _, m := range ms {
 				items = append(items, cmpModelItem{m: m, starred: fav[m.Key()]})
 			}
+			cut()
 			continue
 		}
 		for _, v := range vendors {
@@ -242,6 +257,7 @@ func (a *App) cmpModelItems(cur string) []cmpModelItem {
 				items = append(items, cmpModelItem{m: m, starred: fav[m.Key()]})
 			}
 		}
+		cut()
 	}
 	return items
 }
@@ -305,11 +321,12 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 		} else {
 			a.cmp.modelPres.menuPop(panel, open, 0, -slide, 0, 0)
 		}
+		a.cmp.folds.tick(c)
 		items := a.cmpModelItems(cur)
 		var sel []int
 		subAt := -1 // the open group's row
 		for i, it := range items {
-			if !it.cmpIsHeader() {
+			if !it.cmpIsHeader() && !it.cut.out {
 				sel = append(sel, i)
 			}
 			if it.group != "" && it.group == a.cmp.modelSub {
@@ -360,7 +377,7 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 				ui.Icon(c, luSearch).Size(13, 13).TextColor(p.Foreground).Opacity(0.5).Margin(0, 6.5, 0, 0).Shrink(0)
 				prev := a.cmp.modelQ
 				ui.TextInputBase(c, &a.cmp.modelQ).PlainSelection().TextColor(p.Foreground).AutoFocus().
-					Placeholder(i18n.T("chat.searchModels", "Search models...")).Grow(1).Height(32.5).
+					Placeholder(i18n.T("chat.searchModels", "Search models…")).Grow(1).Height(32.5).
 					Padding(9.75, 0).Background(ui.Transparent).BorderWidth(0).FontSize(textSm).LineHeight(lhSm).
 					OnTextKey(func(k ui.TextKey) bool {
 						if len(sel) == 0 && k.Key != ui.KeyEscape {
@@ -425,6 +442,11 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 					a.cmpCloseSub()
 				}
 			})
+			if len(items) == 0 && a.cmp.modelQ == "" && a.cvNoModel() && a.client != nil {
+				// Nothing to find yet: say what is missing, and where it is.
+				ui.Row(c).Padding(19.5, 13, 13, 13).Justify(ui.Center).Children(func() { a.cmpNoModelHint(c, p) })
+				return
+			}
 			if len(items) == 0 {
 				ui.Text(c, i18n.T("chat.noModelFound", "No model found.")).FontSize(textSm).LineHeight(lhSm).
 					TextColor(p.MutedForeground).TextAlign(ui.Center).Padding(19.5, 0)
@@ -453,7 +475,7 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 				case it.group != "":
 					return "g:" + it.group
 				}
-				return fmt.Sprint("h", i, it.header)
+				return cmpHeaderKey(i, it)
 			}
 			if kbd && hi >= 0 {
 				a.cmp.modelList.ScrollIntoView(hi)
@@ -478,10 +500,7 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 			// modelSubList, a panic that took the app down (X: @Xezn_w).
 			var subAnchor ui.Element
 			var subItem cmpModelItem
-			ui.List(c.Key("model-list"), &a.cmp.modelList, len(items), func(i int) {
-				if i >= len(items) {
-					return
-				}
+			item := func(i int) {
 				it := items[i]
 				top, bottom := float32(0), float32(0)
 				if i == 0 {
@@ -491,7 +510,7 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 					bottom = 3.25
 				}
 				if it.cmpIsHeader() {
-					hc := c.Key(fmt.Sprint("h", i, it.header))
+					hc := c.Key(cmpHeaderKey(i, it))
 					ui.Column(hc).FillWidth().Padding(top, 3.25, bottom, 3.25).Children(func() { a.cmpModelHeader(hc, p, it) })
 					return
 				}
@@ -540,6 +559,11 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 						}
 					}
 				})
+			}
+			ui.List(c.Key("model-list"), &a.cmp.modelList, len(items), func(i int) {
+				if i < len(items) {
+					items[i].cut.row(c, fmt.Sprint("fold:", a.cmp.modelList.Key(i)), func() { item(i) })
+				}
 			}).Height(listH).FillWidth()
 			// One menu of models: the group open now, beside its row while
 			// the list shows it (a group opened from none plays its enter).
@@ -592,17 +616,25 @@ func cmpModelRowH(m *api.CmpModel) float32 {
 
 func cmpModelListH(items []cmpModelItem) float32 {
 	total := float32(6.5)
-	for _, it := range items {
-		switch {
-		case it.m != nil:
-			total += cmpModelRowH(it.m)
-		case it.group != "":
-			total += 29
-		default:
-			total += 27
+	for i := range items {
+		if it := &items[i]; it.cut.on {
+			total += it.cut.h
+		} else {
+			total += cmpItemH(it)
 		}
 	}
 	return min(total, 300)
+}
+
+// cmpItemH is how tall a row of the picker is.
+func cmpItemH(it *cmpModelItem) float32 {
+	switch {
+	case it.m != nil:
+		return cmpModelRowH(it.m)
+	case it.group != "":
+		return 29
+	}
+	return 27
 }
 
 func cmpModelSubH(ms []*api.CmpModel) float32 {
@@ -689,6 +721,7 @@ func (a *App) cmpModelHeader(c *ui.Context, p *theme.Palette, it cmpModelItem) {
 		// A provider's header folds its models (Discord: lxcontract).
 		b := ui.ButtonBase(c).Padding(4.875, 6.5).Radius(radiusSm).Justify(ui.Start).AlignItems(ui.Center).Label(it.header)
 		if b.Clicked() {
+			a.cmp.folds.ask(c, it.pid, it.collapsed)
 			a.cmpToggleProvider(it.pid)
 		}
 		if b.Hovered() {
@@ -723,11 +756,7 @@ func (a *App) cmpModelHeader(c *ui.Context, p *theme.Palette, it cmpModelItem) {
 			}
 			ui.Text(c, it.header).FontSize(textXs).LineHeight(lhXs).FontWeight(wt).TextColor(fg).Grow(1)
 			if it.pid != "" && strings.TrimSpace(a.cmp.modelQ) == "" {
-				ic := luChevronDown
-				if it.collapsed {
-					ic = luChevronRight
-				}
-				ui.Icon(c, ic).Size(12, 12).TextColor(p.MutedForeground).Shrink(0)
+				foldTurn(c, ui.Icon(c, luChevronRight).Size(12, 12).TextColor(p.MutedForeground).Shrink(0), !it.collapsed, 0, 90)
 			}
 		})
 	})

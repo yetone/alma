@@ -87,7 +87,7 @@ func (a *App) nwOpen(id string) {
 	}
 	r := a.nwRoot()
 	if r.client == nil {
-		a.showToast(i18n.T("common.loading", "Loading..."))
+		a.showToast(i18n.T("common.loading", "Loading…"))
 		return
 	}
 	k := New()
@@ -226,6 +226,9 @@ func (a *App) nwOpenThread(id string) {
 	w := a.nwWindowFor(id)
 	open := func() {
 		w.menusShowWindow()
+		if w.ibxOpenUnread(w.rcHostID(), "alma:"+id) { // ibx_open.go: unread messages open in the inbox
+			return
+		}
 		w.navigate(id)
 		w.ntFollowThread(id) // nt_follow.go
 	}

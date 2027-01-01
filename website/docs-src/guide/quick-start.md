@@ -9,15 +9,14 @@ Before you can chat, you need to configure at least one AI provider.
 1. Open Alma
 2. Click the **Settings** icon (⚙️) in the sidebar or press `Cmd+,` (macOS) / `Ctrl+,` (Windows)
 3. Navigate to **Providers**
-4. Click **Add Provider**
+4. Choose your provider in the list
 
 ### Example: Setting up OpenAI
 
-1. Select **OpenAI** as the provider type
-2. Enter a name (e.g., "OpenAI")
-3. Paste your OpenAI API key
-4. Click **Save**
-5. Alma will automatically fetch available models
+1. Choose **OpenAI** in the list
+2. Paste your OpenAI API key: it is saved by itself, and the provider is switched on
+3. Click **Fetch** beside **Models**
+4. Switch on the models you want to use
 
 ::: tip Getting an API Key
 - **OpenAI**: Visit [platform.openai.com/api-keys](https://platform.openai.com/api-keys)
@@ -72,8 +71,8 @@ Tools allow the AI to perform actions like searching the web or reading files.
 
 Workspaces connect chats to project directories for coding assistance.
 
-1. Click the **folder icon** in the chat header
-2. Select a directory to use as workspace
+1. Click **+** in the composer, then **Select project**
+2. Pick a project, or select a directory
 3. The AI can now read and write files in that directory
 
 ## Keyboard Shortcuts

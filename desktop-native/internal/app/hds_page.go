@@ -47,6 +47,9 @@ func (a *App) hdsPage(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	rv := a.hdsFollowRoute()
+	if a.artHdMode() {
+		a.artHdSwitch() // the chat is laid out beside its own dock from its first frame
+	}
 	route, routeHost, paneID, archiveID, screen := rv.route, rv.routeHost, rv.paneID, rv.archiveID, rv.screen
 	hosts, hostKnown, sel, pane := rv.hosts, rv.hostKnown, rv.sel, rv.pane
 	a.hdsDirectToast(sel)
@@ -95,7 +98,8 @@ func (a *App) hdsPage(c *ui.Context, p *theme.Palette) {
 		a.hdcLeave()
 		// This computer's screen too, from its own server.
 		if sel.Host != nil && sel.Store != nil && sel.Store.Backend != nil {
-			a.hdsRemoteScreen(c, p, sel)
+			_, machine := hdFarSplit(hdsScreenOf(route))
+			a.hdsRemoteScreen(c, p, sel, machine)
 			return
 		}
 		connecting()
@@ -194,6 +198,7 @@ func (a *App) hdsFollowRoute() hdsRouteView {
 		return hdsRouteView{}
 	}
 	route := a.cvRoute()
+	s.shownRoute = route
 	routeHost, paneID, screen := hdsRouteOf(route)
 	archiveID := ""
 	if h, aid, ok := herdr.ArchivePreviewRoute(route); ok {
