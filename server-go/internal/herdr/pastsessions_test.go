@@ -48,6 +48,61 @@ func TestParseClaudeSessionHead(t *testing.T) {
 	}
 }
 
+func TestClaudeCommandTitle(t *testing.T) {
+	const cmd = `{"type":"user","message":{"content":"<command-message>review</command-message>\n<command-name>/review</command-name>"}}` + "\n"
+	const title = `{"type":"ai-title","aiTitle":"  Review\n  changes  "}`
+	for _, c := range []struct{ name, text, title, ask string }{
+		{"command", cmd + title, "Review changes", ""},
+		{"blocks", `{"type":"user","message":{"content":[{"type":"text","text":"<command-name>/review</command-name>"}]}}` + "\n" + title, "Review changes", ""},
+		{"ask wins", cmd + title + "\n" + `{"type":"user","message":{"content":"check this"}}`, "check this", "check this"},
+		{"command only", cmd, "", ""},
+		{"blank title", cmd + `{"type":"ai-title","aiTitle":" \t "}`, "", ""},
+		{"title only", title, "", ""},
+		{"wrong type", cmd + `{"type":"assistant","aiTitle":"No"}`, "", ""},
+		{"meta", `{"type":"user","isMeta":true,"message":{"content":"<command-message>review</command-message>"}}` + "\n" + title, "", ""},
+		{"reminder only", `{"type":"user","message":{"content":"<system-reminder>note</system-reminder>"}}`, "", ""},
+		{"SDK", `{"entrypoint":"sdk-cli"}` + "\n" + cmd + title, "", ""},
+		{"sidechain", `{"type":"user","isSidechain":true,"message":{"content":"<command-message>review</command-message>"}}` + "\n" + title, "", ""},
+	} {
+		head, ok := ParseClaudeSessionHead(c.text)
+		if ok != (c.title != "") || head.Title != c.title || head.Ask != c.ask {
+			t.Errorf("%s: %+v %v", c.name, head, ok)
+		}
+	}
+}
+
+func TestClaudePastSessionsLateCommandTitle(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "projects", "-work", "review.jsonl")
+	now := time.Unix(1_800_000_000, 0)
+	const cmd = `{"type":"user","message":{"content":"<command-message>review</command-message>"}}` + "\n"
+	padding := `{"type":"assistant","message":{"content":"` + strings.Repeat("x", 320*1024) + `"}}` + "\n"
+	check := func(text, want string) {
+		t.Helper()
+		write(t, file, cmd+text)
+		// Hold mtime fixed to exercise the size check on cached misses and hits.
+		if err := os.Chtimes(file, now, now); err != nil {
+			t.Fatal(err)
+		}
+		got := ClaudePastSessions([]string{dir}, "/work", float64(now.UnixMilli()), PastPerFolder)
+		if want == "" {
+			if len(got) != 0 {
+				t.Fatalf("unexpected session: %+v", got)
+			}
+			return
+		}
+		if len(got) != 1 || got[0].Session != "review" || got[0].Title != want {
+			t.Fatalf("want %q, got %+v", want, got)
+		}
+	}
+	partial := padding + `{"type":"ai-title","aiTitle":"改动`
+	check(partial, "")
+	check(padding+`{"type":"user","message":{"content":"outside the old head"}}`, "")
+	check(partial+`摘要"}`+"\n"+padding, "改动摘要")
+	check(padding+padding+`{"type":"ai-title","aiTitle":"At the end"}`, "At the end")
+	check(padding+padding+`{"type":"ai-title","aiTitle":"Auto"}`+"\n"+`{"type":"user","message":{"content":"check this"}}`, "check this")
+}
+
 func writeSession(t *testing.T, file, ask string, mtime time.Time) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
@@ -345,9 +400,14 @@ func TestPastSessionsMirrorNode(t *testing.T) {
 		"const m = /\"text\":(\"(?:[^\"\\\\]|\\\\.)*\")/.exec(line);",
 		"if (o.type === 'custom-title' && typeof o.customTitle === 'string') title = o.customTitle;",
 		"else if (o.type === 'summary' && typeof o.summary === 'string' && !title) title = o.summary;",
-		"return { title: oneLine(title || ask), ask: oneLine(ask) };",
+		"if (content.startsWith('<command-message>') || content.startsWith('<command-name>')) command = true;",
+		"else if (o.type === 'ai-title' && typeof o.aiTitle === 'string' && o.aiTitle.trim()) aiTitle = o.aiTitle;",
+		"if (!ask && (!command || !aiTitle)) return null;",
+		"return { title: oneLine(title || ask || aiTitle), ask: oneLine(ask) };",
+		"const CLAUDE_HEAD_BYTES = 64 * 1024;",
+		"const CLAUDE_TITLE_BYTES = 512 * 1024;",
 		"if (!st.isFile() || now - st.mtimeMs > PAST_MAX_AGE_MS) continue;",
-		"head = parseClaudeSessionHead(readHead(f.file, 64 * 1024));",
+		"head = claudeHeadResult(readClaudeSessionHead(f.file, f.size));",
 		"if (heads.size > 5_000) heads.clear();",
 		".sort((a, b) => Number(b.slice(6, -7)) - Number(a.slice(6, -7)))[0];",
 		"const updated = cols.has('updated_at_ms') ? 'COALESCE(updated_at_ms, updated_at * 1000)' : 'updated_at * 1000';",

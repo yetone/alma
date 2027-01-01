@@ -55,6 +55,51 @@ describe('parseClaudeSessionHead', () => {
     });
 });
 
+describe('Claude command titles', () => {
+    const command = { type: 'user', message: { content: '<command-message>review</command-message>\n<command-name>/review</command-name>' } };
+    const title = line({ type: 'ai-title', aiTitle: '  Review\n  changes  ' });
+
+    it('uses an AI title only if the command has no ordinary ask', () => {
+        const text = [line(command), title].join('\n');
+        expect(parseClaudeSessionHead(text)).toEqual({ title: 'Review changes', ask: '' });
+        const blocks = line({ type: 'user', message: { content: [{ type: 'text', text: '<command-name>/review</command-name>' }] } });
+        expect(parseClaudeSessionHead([blocks, title].join('\n'))).toEqual({ title: 'Review changes', ask: '' });
+        const ask = line({ type: 'user', message: { content: 'check this' } });
+        expect(parseClaudeSessionHead([text, ask].join('\n'))).toEqual({ title: 'check this', ask: 'check this' });
+    });
+
+    it('leaves out empty commands, notes and sessions without a user command', () => {
+        expect(parseClaudeSessionHead(line(command))).toBeNull();
+        expect(parseClaudeSessionHead([line(command), line({ type: 'ai-title', aiTitle: ' \t ' })].join('\n'))).toBeNull();
+        expect(parseClaudeSessionHead(title)).toBeNull();
+        expect(parseClaudeSessionHead([line(command), line({ type: 'assistant', aiTitle: 'No' })].join('\n'))).toBeNull();
+        expect(parseClaudeSessionHead([line({ ...command, isMeta: true }), title].join('\n'))).toBeNull();
+        expect(parseClaudeSessionHead(line({ type: 'user', message: { content: '<system-reminder>note</system-reminder>' } }))).toBeNull();
+        expect(parseClaudeSessionHead([line({ ...command, entrypoint: 'sdk-cli' }), title].join('\n'))).toBeNull();
+        expect(parseClaudeSessionHead([line({ ...command, isSidechain: true }), title].join('\n'))).toBeNull();
+    });
+
+    it('picks up a completed title beyond 300 KiB even when the mtime is unchanged', () => {
+        const dir = path.join(tmp, 'projects', claudeProjectDir('/work'));
+        fs.mkdirSync(dir, { recursive: true });
+        const file = path.join(dir, 'review.jsonl');
+        const now = new Date();
+        const padding = line({ type: 'assistant', message: { content: 'x'.repeat(320 * 1024) } });
+        const list = (text: string) => {
+            fs.writeFileSync(file, [line(command), text].join('\n'));
+            fs.utimesSync(file, now, now);
+            return claudePastSessions([tmp], '/work', +now).map(s => [s.session, s.title]);
+        };
+        const partial = padding + '\n{"type":"ai-title","aiTitle":"改动';
+        expect(list(partial)).toEqual([]);
+        expect(list(padding + '\n' + line({ type: 'user', message: { content: 'outside the old head' } }))).toEqual([]);
+        expect(list(partial + '摘要"}\n' + padding)).toEqual([['review', '改动摘要']]);
+        const late = [padding, padding, line({ type: 'ai-title', aiTitle: 'At the end' })].join('\n');
+        expect(list(late)).toEqual([['review', 'At the end']]);
+        expect(list(late + '\n' + line({ type: 'user', message: { content: 'check this' } }))).toEqual([['review', 'check this']]);
+    });
+});
+
 describe('claudePastSessions', () => {
     it("lists a folder's sessions newest first, leaving out empty and old ones", () => {
         const dir = path.join(tmp, '.claude', 'projects', claudeProjectDir('/work/app'));

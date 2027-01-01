@@ -11,6 +11,8 @@ package herdr
 // their folder, in the newest state_N.sqlite of its home.
 
 import (
+	"bytes"
+	"cmp"
 	"os"
 	"path/filepath"
 	"sort"
@@ -61,9 +63,8 @@ func pastOneLine(s string) string {
 	return string(utf16.Decode(u[:max-1])) + "…"
 }
 
-// claudeUserText is the text of a user line of a Claude session; ok false
-// for a tool result, a command or a note meant for the model.
-func claudeUserText(o *jsonx.Object) (string, bool) {
+// claudeUserContent keeps commands, but excludes tool results and internal messages.
+func claudeUserContent(o *jsonx.Object) (string, bool) {
 	if o.Val("type") != "user" || jsonx.Truthy(o.Val("isMeta")) || jsonx.Truthy(o.Val("isSidechain")) {
 		return "", false
 	}
@@ -89,6 +90,10 @@ func claudeUserText(o *jsonx.Object) (string, bool) {
 			}
 		}
 	}
+	return jsonx.TrimJS(text), true
+}
+
+func claudeUserText(text string) (string, bool) {
 	text = jsonx.TrimJS(pastImage.ReplaceAllString(text, ""))
 	if text == "" || strings.HasPrefix(text, "<") {
 		return "", false
@@ -99,21 +104,37 @@ func claudeUserText(o *jsonx.Object) (string, bool) {
 // ClaudeSessionHead is what a Claude session was about.
 type ClaudeSessionHead struct{ Title, Ask string }
 
-// ParseClaudeSessionHead is parseClaudeSessionHead: the title the session
-// was given (/rename, or the one Claude made), else its first ask; ok
-// false when it has no ask at all.
+// ParseClaudeSessionHead is parseClaudeSessionHead. A slash command can
+// have a generated title without an ordinary first ask.
 func ParseClaudeSessionHead(text string) (ClaudeSessionHead, bool) {
+	return scanClaudeHead(text).result()
+}
+
+type claudeHeadScan struct {
+	title, ask, aiTitle string
+	command             bool
+}
+
+func (s claudeHeadScan) result() (ClaudeSessionHead, bool) {
+	if s.ask == "" && (!s.command || s.aiTitle == "") {
+		return ClaudeSessionHead{}, false
+	}
+	return ClaudeSessionHead{Title: pastOneLine(cmp.Or(s.title, s.ask, s.aiTitle)), Ask: pastOneLine(s.ask)}, true
+}
+
+func scanClaudeHead(text string) claudeHeadScan {
 	// A session a program ran (claude -p, the Agent SDK: Alma's own Claude
 	// Code ACP chats) is nobody's herdr chat (Discord: xiaoyumuxi).
 	if m := pastEntrypoint.FindStringSubmatch(text); m != nil && strings.HasPrefix(m[1], "sdk-") {
-		return ClaudeSessionHead{}, false
+		return claudeHeadScan{}
 	}
-	ask, title := "", ""
+	ask, title, aiTitle := "", "", ""
+	command := false
 	for _, line := range strings.Split(text, "\n") {
 		if !strings.HasPrefix(line, "{") {
 			continue
 		}
-		v, err := jsonx.Parse([]byte(line))
+		v, err := jsonx.ParseString(line)
 		o, isObj := jsonx.AsObject(v)
 		if err != nil || !isObj {
 			// Cut off by the read (an ask with a pasted image runs to megabytes): its text comes before the image.
@@ -135,35 +156,69 @@ func ParseClaudeSessionHead(text string) (ClaudeSessionHead, bool) {
 			title = customTitle
 		case o.Val("type") == "summary" && isSummary && title == "":
 			title = summary
+		case o.Val("type") == "ai-title":
+			if t, ok := o.Val("aiTitle").(string); ok && jsonx.TrimJS(t) != "" {
+				aiTitle = t
+			}
 		case ask == "":
-			ask, _ = claudeUserText(o)
+			content, ok := claudeUserContent(o)
+			if !ok {
+				continue
+			}
+			if strings.HasPrefix(content, "<command-message>") || strings.HasPrefix(content, "<command-name>") {
+				command = true
+			}
+			ask, _ = claudeUserText(content)
 		}
 	}
-	if ask == "" {
-		return ClaudeSessionHead{}, false
-	}
-	if title == "" {
-		title = ask
-	}
-	return ClaudeSessionHead{Title: pastOneLine(title), Ask: pastOneLine(ask)}, true
+	return claudeHeadScan{title: title, ask: ask, aiTitle: aiTitle, command: command}
 }
 
-func readHead(file string, n int) (string, error) {
+const (
+	claudeHeadBytes  = 64 * 1024
+	claudeTitleBytes = 512 * 1024
+)
+
+func readClaudeSessionHead(file string, size int64) (claudeHeadScan, error) {
 	f, err := os.Open(file)
 	if err != nil {
-		return "", err
+		return claudeHeadScan{}, err
 	}
 	defer f.Close()
-	buf := make([]byte, n)
-	got := 0
-	for got < n {
-		k, err := f.Read(buf[got:])
-		got += k
-		if err != nil || k == 0 {
-			break
-		}
+	buf := make([]byte, min(size, claudeHeadBytes))
+	if _, err := f.ReadAt(buf, 0); err != nil {
+		return claudeHeadScan{}, err
 	}
-	return strings.ToValidUTF8(string(buf[:got]), "�"), nil
+	first := scanClaudeHead(strings.ToValidUTF8(string(buf), "�"))
+	if size <= claudeHeadBytes || !first.command || first.ask != "" {
+		return first, nil
+	}
+
+	// A command's ai-title can be nearly 500 KB in, with more turns after
+	// it. Extend the head, keeping only whole lines on either side of a gap.
+	full := make([]byte, min(size, claudeTitleBytes+claudeHeadBytes))
+	copy(full, buf)
+	prefix := full
+	if int64(len(full)) < size {
+		prefix = full[:claudeTitleBytes]
+	}
+	if _, err := f.ReadAt(prefix[len(buf):], int64(len(buf))); err != nil {
+		return claudeHeadScan{}, err
+	}
+	if len(prefix) < len(full) {
+		tail := full[len(prefix):]
+		if _, err := f.ReadAt(tail, size-claudeHeadBytes); err != nil {
+			return claudeHeadScan{}, err
+		}
+		_, lines, _ := bytes.Cut(tail, []byte{'\n'})
+		full = append(prefix[:bytes.LastIndexByte(prefix, '\n')+1], lines...)
+	}
+	// Widening the read must not admit unrelated sessions without a title.
+	extended := scanClaudeHead(string(full))
+	if extended.aiTitle == "" {
+		return claudeHeadScan{}, nil
+	}
+	return extended, nil
 }
 
 // PastSession is one session on disk.
@@ -173,13 +228,14 @@ type PastSession struct {
 }
 
 type pastHead struct {
+	size  int64
 	mtime float64
 	head  ClaudeSessionHead
 	ok    bool
 }
 
 // pastHeads is what each session file's head said, by its path, while its
-// mtime holds.
+// mtime and size hold.
 var (
 	pastHeadsMu sync.Mutex
 	pastHeads   = map[string]pastHead{}
@@ -190,6 +246,7 @@ var (
 func ClaudePastSessions(configDirs []string, folder string, now float64, limit int) []PastSession {
 	type sessionFile struct {
 		file, id string
+		size     int64
 		mtime    float64
 	}
 	var files []sessionFile
@@ -213,7 +270,7 @@ func ClaudePastSessions(configDirs []string, folder string, now float64, limit i
 			if !st.Mode().IsRegular() || now-mtime > PastMaxAgeMs {
 				continue
 			}
-			files = append(files, sessionFile{file: file, id: n[:len(n)-6], mtime: mtime})
+			files = append(files, sessionFile{file: file, id: n[:len(n)-6], mtime: mtime, size: st.Size()})
 		}
 	}
 	sort.SliceStable(files, func(i, j int) bool { return files[i].mtime > files[j].mtime })
@@ -230,13 +287,13 @@ func ClaudePastSessions(configDirs []string, folder string, now float64, limit i
 		pastHeadsMu.Lock()
 		h, known := pastHeads[f.file]
 		pastHeadsMu.Unlock()
-		if !known || h.mtime != f.mtime {
-			text, err := readHead(f.file, 64*1024)
+		if !known || h.mtime != f.mtime || h.size != f.size {
+			scan, err := readClaudeSessionHead(f.file, f.size)
 			if err != nil {
 				continue
 			}
-			head, ok := ParseClaudeSessionHead(text)
-			h = pastHead{mtime: f.mtime, head: head, ok: ok}
+			head, ok := scan.result()
+			h = pastHead{mtime: f.mtime, size: f.size, head: head, ok: ok}
 			pastHeadsMu.Lock()
 			if len(pastHeads) > 5_000 {
 				pastHeads = map[string]pastHead{}

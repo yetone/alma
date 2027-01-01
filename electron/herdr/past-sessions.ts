@@ -45,8 +45,8 @@ function oneLine(s: string, max = 120): string {
     return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 }
 
-/** The text of a user line of a Claude session, or null for a tool result, a command or a note meant for the model. */
-function claudeUserText(o: Record<string, unknown>): string | null {
+/** Keep commands, but exclude tool results and internal messages. */
+function claudeUserContent(o: Record<string, unknown>): string | null {
     if (o.type !== 'user' || o.isMeta || o.isSidechain) return null;
     const content = (o.message as { content?: unknown } | undefined)?.content;
     let text = '';
@@ -58,6 +58,10 @@ function claudeUserText(o: Record<string, unknown>): string | null {
             if (p?.type === 'text' && typeof p.text === 'string') text += `${p.text} `;
         }
     }
+    return text.trim();
+}
+
+function claudeUserText(text: string): string | null {
     text = text.replace(/\[Image #\d+\]/g, '').trim();
     if (!text || text.startsWith('<')) return null;
     return text;
@@ -65,17 +69,30 @@ function claudeUserText(o: Record<string, unknown>): string | null {
 
 /**
  * What a Claude session was about: the title it was given (/rename, or the
- * one Claude made), else its first ask. Null when it has no ask at all, or
- * when a program ran it rather than a person in a terminal: `claude -p`
+ * one Claude made), else its first ask. A slash command can have a generated
+ * title without an ordinary ask. Skip sessions a program ran: `claude -p`
  * (entrypoint sdk-cli) or the Agent SDK (sdk-ts, sdk-py), which is how
  * Alma's own Claude Code (ACP) chats, their compaction and recaps, run.
  * Those are nobody's herdr chat, and they open again as a blank terminal
  * at best (Discord: xiaoyumuxi).
  */
 export function parseClaudeSessionHead(text: string): { title: string; ask: string } | null {
+    return claudeHeadResult(scanClaudeHead(text));
+}
+
+function claudeHeadResult(scan: ReturnType<typeof scanClaudeHead>) {
+    if (!scan) return null;
+    const { title, ask, aiTitle, command } = scan;
+    if (!ask && (!command || !aiTitle)) return null;
+    return { title: oneLine(title || ask || aiTitle), ask: oneLine(ask) };
+}
+
+function scanClaudeHead(text: string) {
     if (/^sdk-/.test(/"entrypoint":"([^"]*)"/.exec(text)?.[1] ?? '')) return null;
     let ask = '';
     let title = '';
+    let aiTitle = '';
+    let command = false;
     for (const line of text.split('\n')) {
         if (!line.startsWith('{')) continue;
         let o: Record<string, unknown>;
@@ -96,18 +113,48 @@ export function parseClaudeSessionHead(text: string): { title: string; ask: stri
         }
         if (o.type === 'custom-title' && typeof o.customTitle === 'string') title = o.customTitle;
         else if (o.type === 'summary' && typeof o.summary === 'string' && !title) title = o.summary;
-        else if (!ask) ask = claudeUserText(o) ?? '';
+        else if (o.type === 'ai-title' && typeof o.aiTitle === 'string' && o.aiTitle.trim()) aiTitle = o.aiTitle;
+        else if (!ask) {
+            const content = claudeUserContent(o);
+            if (content === null) continue;
+            if (content.startsWith('<command-message>') || content.startsWith('<command-name>')) command = true;
+            ask = claudeUserText(content) ?? '';
+        }
     }
-    if (!ask) return null;
-    return { title: oneLine(title || ask), ask: oneLine(ask) };
+    return { title, ask, aiTitle, command };
 }
 
-function readHead(file: string, bytes: number): string {
+const CLAUDE_HEAD_BYTES = 64 * 1024;
+const CLAUDE_TITLE_BYTES = 512 * 1024;
+
+function readClaudeSessionHead(file: string, size: number) {
     const fd = fs.openSync(file, 'r');
     try {
-        const buf = Buffer.alloc(bytes);
-        const n = fs.readSync(fd, buf, 0, bytes, 0);
-        return buf.subarray(0, n).toString('utf8');
+        const read = (buf: Buffer, pos: number) => {
+            if (fs.readSync(fd, buf, 0, buf.length, pos) !== buf.length) throw new Error('Short session read');
+        };
+        const buf = Buffer.alloc(Math.min(size, CLAUDE_HEAD_BYTES));
+        read(buf, 0);
+        const first = scanClaudeHead(buf.toString('utf8'));
+        if (size <= CLAUDE_HEAD_BYTES || !first?.command || first.ask) return first;
+
+        // A command's ai-title can be nearly 500 KB in, with more turns after
+        // it. Extend the head, keeping only whole lines on either side of a gap.
+        const full = Buffer.alloc(Math.min(size, CLAUDE_TITLE_BYTES + CLAUDE_HEAD_BYTES));
+        buf.copy(full);
+        const prefix = full.length < size ? full.subarray(0, CLAUDE_TITLE_BYTES) : full;
+        read(prefix.subarray(buf.length), buf.length);
+        let end = prefix.length;
+        if (prefix.length < full.length) {
+            const tail = full.subarray(prefix.length);
+            read(tail, size - CLAUDE_HEAD_BYTES);
+            end = prefix.lastIndexOf('\n') + 1;
+            const start = tail.indexOf('\n');
+            if (start >= 0) end += tail.copy(full, end, start + 1);
+        }
+        // Widening the read must not admit unrelated sessions without a title.
+        const extended = scanClaudeHead(full.toString('utf8', 0, end));
+        return extended?.aiTitle ? extended : null;
     } finally {
         fs.closeSync(fd);
     }
@@ -120,12 +167,12 @@ export interface PastSession {
     updated: number;
 }
 
-/** What each session file's head said, by its path, while its mtime holds. */
-const heads = new Map<string, { mtime: number; head: ReturnType<typeof parseClaudeSessionHead> }>();
+/** What each session file's head said, by its path, while its mtime and size hold. */
+const heads = new Map<string, { mtime: number; size: number; head: ReturnType<typeof parseClaudeSessionHead> }>();
 
 /** A folder's Claude sessions, newest first. */
 export function claudePastSessions(configDirs: string[], folder: string, now = Date.now(), limit = PAST_PER_FOLDER): PastSession[] {
-    const files: { file: string; id: string; mtime: number }[] = [];
+    const files: { file: string; id: string; mtime: number; size: number }[] = [];
     for (const dir of configDirs) {
         const proj = path.join(dir, 'projects', claudeProjectDir(folder));
         let names: string[];
@@ -140,7 +187,7 @@ export function claudePastSessions(configDirs: string[], folder: string, now = D
             try {
                 const st = fs.statSync(file);
                 if (!st.isFile() || now - st.mtimeMs > PAST_MAX_AGE_MS) continue;
-                files.push({ file, id: n.slice(0, -6), mtime: st.mtimeMs });
+                files.push({ file, id: n.slice(0, -6), mtime: st.mtimeMs, size: st.size });
             } catch {
                 /* gone */
             }
@@ -153,15 +200,16 @@ export function claudePastSessions(configDirs: string[], folder: string, now = D
         if (out.length >= limit) break;
         if (seen.has(f.id)) continue;
         seen.add(f.id);
-        let head = heads.get(f.file)?.mtime === f.mtime ? heads.get(f.file)!.head : undefined;
+        const cached = heads.get(f.file);
+        let head = cached?.mtime === f.mtime && cached.size === f.size ? cached.head : undefined;
         if (head === undefined) {
             try {
-                head = parseClaudeSessionHead(readHead(f.file, 64 * 1024));
+                head = claudeHeadResult(readClaudeSessionHead(f.file, f.size));
             } catch {
                 continue;
             }
             if (heads.size > 5_000) heads.clear();
-            heads.set(f.file, { mtime: f.mtime, head });
+            heads.set(f.file, { mtime: f.mtime, size: f.size, head });
         }
         if (!head) continue;
         out.push({ agent: 'claude', session: f.id, title: head.title, updated: Math.round(f.mtime) });
