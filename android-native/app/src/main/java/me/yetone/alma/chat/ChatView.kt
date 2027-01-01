@@ -158,10 +158,6 @@ internal object ChatListMath {
 /** The composer's last measured height with the keyboard down, for the next page's first frame. */
 internal object ComposerHeightMemo { var last = 0f }
 
-object ChatAnchors {
-    fun answerAnchor(messageId: String) = "answer-$messageId"
-}
-
 /** Root-space top edges of the answer markers on this page, by message id. */
 class AnswerAnchors {
     /** Read when landing, not written on each frame a row moves. */
@@ -171,7 +167,7 @@ class AnswerAnchors {
 
 val LocalAnswerAnchors = staticCompositionLocalOf<AnswerAnchors?> { null }
 
-/** Marks where a reply's answer begins (see [ChatAnchors.answerAnchor]). */
+/** Marks where a reply's answer begins. */
 fun Modifier.answerAnchor(messageId: String): Modifier = composed {
     val anchors = LocalAnswerAnchors.current
     if (anchors == null) this else this.onPlaced { anchors.coords[messageId] = it }

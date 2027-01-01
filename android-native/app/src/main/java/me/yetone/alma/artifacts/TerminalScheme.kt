@@ -28,8 +28,6 @@ data class TerminalScheme(
     fun uiColor(hex: Int): Color = Color(0xFF000000.toInt() or (hex and 0xFFFFFF))
     val backgroundColor: Color get() = uiColor(background)
     val foregroundColor: Color get() = uiColor(foreground)
-    val selectionColor: Color get() = uiColor(selection)
-
     /** Selection highlight (background, foreground) RGB hex pair guaranteed to
      *  have >= 3.0x contrast against [background] and >= 4.5x legibility on
      *  both default and coloured prompt cells (mirrors iOS MirrorTerminalView). */

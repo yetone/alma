@@ -61,26 +61,3 @@ enum class ScreenQuality(val title: String, private val shape: String, val maxSh
     }
 }
 
-/** The preset picker on the status line, while video streams. */
-@Composable
-fun ScreenQualityMenu(live: ScreenLiveModel, side: Dp = 28.dp, modifier: Modifier = Modifier) {
-    var open by remember { mutableStateOf(false) }
-    Box(modifier) {
-        Box(
-            Modifier.size(side)
-                .clickable(remember { MutableInteractionSource() }, null) { open = true }
-                .semanticsLabel("Quality"),
-            contentAlignment = Alignment.Center,
-        ) { Sym("gauge.with.dots.needle.33percent", IosFont.footnote.medium, Theme.Text.primary) }
-        IosMenu(
-            open, { open = false },
-            ScreenQuality.entries.map { q ->
-                MenuItem(q.title, checked = q == live.quality, subtitle = q.detail) {
-                    Haptics.selection()
-                    live.chooseQuality(q)
-                }
-            },
-            alignment = Alignment.TopEnd,
-        )
-    }
-}

@@ -20,10 +20,4 @@ class Broadcaster<T> {
         subscribers[key] = { v -> trySend(v) }
         awaitClose { subscribers.remove(key) }
     }.buffer(Channel.UNLIMITED)
-
-    val hasSubscribers: Boolean get() = subscribers.isNotEmpty()
-
-    companion object {
-        const val UNBOUNDED = Channel.UNLIMITED
-    }
 }

@@ -195,7 +195,6 @@ fun IosAlert(
             enter = fadeIn(tween(160, easing = Motion.enter)) + scaleIn(iosSpring(0.3, 0.75), initialScale = 1.12f),
             exit = fadeOut(tween(120, easing = Motion.enter)) + scaleOut(tween(120, easing = Motion.enter), targetScale = 0.95f),
         ) {
-            val dark = LocalDark.current
             Column(
                 Modifier
                     .padding(horizontal = 44.dp)

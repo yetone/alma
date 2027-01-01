@@ -2458,31 +2458,6 @@ private fun Modifier.foldedAway(folded: Boolean, visible: Float): Modifier =
             .clearAndSetSemantics { },
     )
 
-/** The row a cite card jumped to, when its passage can't be marked there:
- *  an accent wash, in fast and out fast. A fade only, so Reduce Motion
- *  keeps it. */
-@Composable
-private fun Modifier.rowFlash(on: Boolean): Modifier {
-    val a by animateFloatAsState(
-        if (on) 1f else 0f,
-        tween(if (on) 160 else 280, easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)),
-        label = "row-flash",
-    )
-    val color = Theme.accent
-    return drawBehind {
-        if (a > 0f) {
-            val dx = 4.dp.toPx()
-            val dy = 4.dp.toPx()
-            drawRoundRect(
-                color.copy(alpha = 0.14f * a),
-                topLeft = androidx.compose.ui.geometry.Offset(-dx, -dy),
-                size = androidx.compose.ui.geometry.Size(size.width + 2 * dx, size.height + 2 * dy),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(16.dp.toPx()),
-            )
-        }
-    }
-}
-
 /** Where the new process starts: "Restarted · 18:32". */
 @Composable
 private fun RestartLine(restart: AgentRestart?, group: AgentChatGroup) {
@@ -2512,7 +2487,6 @@ private fun WorkingBar(
     /** Opens the games, given when the turn started. */
     bubbles: (java.time.Instant) -> Unit = {},
 ) {
-    val scope = rememberCoroutineScope()
     val appeared = remember { java.time.Instant.now() }
     var menu by remember { mutableStateOf(false) }
     /** The turn's start, unless the transcript's is missing or implausible

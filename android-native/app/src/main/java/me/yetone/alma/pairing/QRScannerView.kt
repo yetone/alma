@@ -87,7 +87,6 @@ fun QRScannerView(onCode: (String) -> Unit, onCancel: () -> Unit) {
 
 @Composable
 private fun CameraPreview(onCode: (String) -> Unit) {
-    val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val fired = remember { AtomicBoolean(false) }
     val executor = remember { Executors.newSingleThreadExecutor() }
@@ -139,5 +138,4 @@ private fun CameraPreview(onCode: (String) -> Unit) {
         },
         modifier = Modifier.fillMaxSize(),
     )
-    @Suppress("UNUSED_VARIABLE") val unused = context
 }

@@ -190,16 +190,3 @@ private fun ScreenUnlockCard(live: ScreenLiveModel) {
     }
 }
 
-/** Lock the computer from the phone (as ⌃⌘Q does at the desk). */
-@Composable
-internal fun ScreenLockButton(live: ScreenLiveModel) {
-    Box(
-        Modifier.size(28.dp)
-            .clickable(remember { MutableInteractionSource() }, null) {
-                Haptics.impact()
-                live.lockComputer()
-            }
-            .semanticsLabel("Lock computer"),
-        contentAlignment = Alignment.Center,
-    ) { Sym("lock", IosFont.footnote.medium, Theme.Text.primary) }
-}

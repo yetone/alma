@@ -1041,42 +1041,6 @@ internal fun ScreenLayers(live: ScreenLiveModel) {
 
 // MARK: - Buttons
 
-/** The phone's clipboard, pasted on the Mac. Sits first in the key row:
- *  the one key the Mac's keyboard cannot offer. Whether there is anything
- *  to paste is known without reading the clipboard (no system notice). */
-@Composable
-fun ScreenPasteButton(live: ScreenLiveModel) {
-    var hasText by remember { mutableStateOf(Pasteboard.hasStrings) }
-    DisposableEffect(Unit) {
-        val l = ClipboardManager.OnPrimaryClipChangedListener { hasText = Pasteboard.hasStrings }
-        Pasteboard.addListener(l)
-        onDispose { Pasteboard.removeListener(l) }
-    }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle) {
-        val o = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) hasText = Pasteboard.hasStrings }
-        lifecycle.addObserver(o)
-        onDispose { lifecycle.removeObserver(o) }
-    }
-    Row(
-        Modifier.alpha(if (hasText) 1f else 0.45f)
-            .pressable(enabled = live.bound && hasText) {
-                Haptics.impact(Haptics.Impact.Light)
-                live.pastePhoneClipboard()
-            }
-            .semanticsLabel("Paste this device's clipboard on the computer")
-            .height(30.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(Theme.accent.copy(alpha = 0.12f))
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Sym("doc.on.clipboard", IosFont.footnote.medium, Theme.accent)
-        T("Paste", IosFont.footnote.medium, Theme.accent, maxLines = 1)
-    }
-}
-
 /** The microphone: tap to start dictating. Lit while listening.
  *  `prominent` sits it on the full-screen page's dark chrome. */
 @Composable

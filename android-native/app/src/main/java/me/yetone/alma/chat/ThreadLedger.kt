@@ -29,8 +29,6 @@ class ThreadLedger {
     }
 
     fun isTombstoned(id: String) = tombstones.containsKey(id)
-    fun lastLiveWrite(id: String): Instant? = liveWrites[id]
-
     private fun trim(map: HashMap<String, Instant>) {
         if (map.size <= BOUND) return
         map.entries.sortedBy { it.value }.take(map.size - BOUND).map { it.key }.forEach { map.remove(it) }

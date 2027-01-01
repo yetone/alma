@@ -46,7 +46,6 @@ data class SimulatorDevice(
     val runtime: String = "",
     val family: String = "other",
 ) {
-    val id: String get() = udid
     val booted: Boolean get() = state == "Booted"
     /** Android emulators come as `android:<avd>` and take Back, not Siri or Shake. */
     val android: Boolean get() = udid.startsWith("android:")

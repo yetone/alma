@@ -85,9 +85,7 @@ object SettingsGrid {
     val swatchRowRuleInset = 98.dp
     /** A row's title → the line under it (a subtitle, a status). */
     val subtitleGapY = 3.dp
-    /** A row's title → a preview of what it picks (a font's sample line). */
-    val sampleGapY = 5.dp
-    /** [sampleGapY] in JetBrains Mono: its line sits a pixel short of SF Mono's (rows pitched 70.3 against iOS's 70.7 at 5). */
+    /** A row's title → a preview of what it picks (a font's sample line), in JetBrains Mono: its line sits a pixel short of SF Mono's (rows pitched 70.3 against iOS's 70.7 at 5). */
     val monoSampleGapY = 5.33.dp
     /** A row's title → a progress bar or field under it. */
     val stackGapY = 8.dp

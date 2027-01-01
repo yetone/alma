@@ -480,10 +480,6 @@ class BrowserLiveModel(private val app: AppModel) {
         send(JsonValue.of("type" to "tap", "x" to Math.rint(at.x.toDouble()), "y" to Math.rint(at.y.toDouble())))
     }
 
-    fun doubleTap(at: Offset) {
-        send(JsonValue.of("type" to "double_tap", "x" to Math.rint(at.x.toDouble()), "y" to Math.rint(at.y.toDouble())))
-    }
-
     /** A finger dragging the page by (dx, dy) CSS px scrolls it the other way. */
     fun scroll(at: Offset, by: Offset) {
         scrollRemainder += by

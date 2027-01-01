@@ -181,8 +181,6 @@ internal data class QuotaAccount(
 
 private fun String.lowercased() = lowercase(java.util.Locale.ROOT)
 
-private fun instant(iso: String?) = QuotaAccount.instant(iso)
-
 /**
  * What the computer's logins have left, and whether some are still being
  * asked. [refresh] has it ask the vendors now.

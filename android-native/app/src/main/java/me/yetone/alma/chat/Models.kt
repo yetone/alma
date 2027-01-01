@@ -311,7 +311,6 @@ data class Part(
             val r = input["result"]?.string ?: output["result"]?.string
             return if (r.isNullOrEmpty()) null else r
         }
-    val isDone: Boolean get() = state == "done" || state == null
 
     fun withThread(id: String) = copy(threadIdHint = id)
 
@@ -541,8 +540,6 @@ data class ChatMessage(
                 parts.all { it.kind == PartKind.StepStart || (it.kind == PartKind.Text && it.text.isBlank()) } &&
                     endResources.isEmpty() && metadata.voice == null && metadata.raw["personal"] == null && metadata.reactions.isEmpty()
         }
-
-    fun reindexParts() = copy(parts = parts.mapIndexed { i, p -> p.copy(index = i) })
 
     companion object {
         private const val NO_OUTPUT_WORDS = "(?:no output|nothing to report|无输出|無輸出|没有输出|沒有輸出|无内容|出力なし)"

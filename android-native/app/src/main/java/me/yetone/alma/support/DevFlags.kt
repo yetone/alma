@@ -113,7 +113,4 @@ object DevFlags {
     fun releaseToolAutoOpen() { toolAutoOpened = false; toolAutoOpenEpoch.intValue++ }
     /** Bumped on release, so the groups still on screen try again. */
     val toolAutoOpenEpoch = sharedIntStateOf(0)
-
-    /** DEBUG: the composer gained or lost focus (`Notification.Name.almaDevComposerFocus`, object: Bool). */
-    val composerFocus = Broadcaster<Boolean>()
 }

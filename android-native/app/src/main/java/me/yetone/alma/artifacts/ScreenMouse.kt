@@ -142,22 +142,6 @@ internal object ScreenPointerMode {
     }
 }
 
-/** The mode switch: an arrow while the phone is a trackpad, a pointing
- *  hand while a tap clicks where it lands. */
-@Composable
-internal fun ScreenPointerModeButton(live: ScreenLiveModel) {
-    val mouse = ScreenPointerMode.mouse
-    Box(
-        Modifier.size(28.dp)
-            .clickable(remember { MutableInteractionSource() }, null) {
-                Haptics.selection()
-                ScreenPointerMode.toggle(live)
-            }
-            .semanticsLabel(pointerModeLabel(mouse)),
-        contentAlignment = Alignment.Center,
-    ) { Sym(pointerModeSymbol(mouse), IosFont.footnote.medium, if (mouse) Theme.accent else Theme.Text.primary) }
-}
-
 internal fun pointerModeSymbol(mouse: Boolean) = if (mouse) "cursorarrow" else "hand.point.up.left"
 internal fun pointerModeLabel(mouse: Boolean) = if (mouse) "Mouse mode: switch to touch" else "Touch mode: switch to mouse"
 

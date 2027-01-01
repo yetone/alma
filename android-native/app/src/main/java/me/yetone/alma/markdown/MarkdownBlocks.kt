@@ -147,9 +147,7 @@ sealed interface MdKind {
     data object Footnotes : MdKind
 }
 
-data class MarkdownBlock(val id: Int, val text: String, val kind: MdKind) {
-    val isCode: Boolean get() = kind == MdKind.Code
-}
+data class MarkdownBlock(val id: Int, val text: String, val kind: MdKind)
 
 object MarkdownSplitter {
     private val alertHead = Regex("""^ {0,3}> ?\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(.*)$""", RegexOption.IGNORE_CASE)

@@ -1858,8 +1858,6 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
      *  over the paired, end-to-end encrypted link. */
     private val passwordKey: String? get() = computerKey.ifEmpty { null }?.let { "screen-unlock.$it" }
 
-    val hasRememberedPassword: Boolean get() = passwordKey?.let { Keychain.get(it) } != null
-
     private val autoUnlockFailuresKey: String? get() = passwordKey?.let { "screen-unlock-fails.$it" }
 
     private fun resetAutoUnlockFailures() {

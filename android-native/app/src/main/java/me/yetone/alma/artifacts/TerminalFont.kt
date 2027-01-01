@@ -118,8 +118,6 @@ enum class TerminalFont(val rawValue: String) {
         /** The faces [unpack]ed so far, by resource. */
         private val files = ConcurrentHashMap<Int, File>()
 
-        val allCases: List<TerminalFont> get() = entries
-
         fun fromRaw(raw: String?): TerminalFont? = entries.firstOrNull { it.rawValue == raw }
 
         var current: TerminalFont
