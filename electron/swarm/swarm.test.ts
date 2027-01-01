@@ -64,6 +64,8 @@ class FakeHerdr {
                 return {};
             },
             lastReply: async () => null,
+            messages: async () => [],
+            sessionFile: async () => null,
             mainThread: () => null,
         };
     }
@@ -190,6 +192,41 @@ describe('SwarmService', () => {
         expect(herdr.starts.at(-1)).toMatchObject({ agent: 'codebuddy', title: 'scout', args });
         await svc.add({ pane: r.added[0].pane, name: 'helper', brief: 'Help scout.' });
         expect(herdr.starts.at(-1)).toMatchObject({ agent: 'codebuddy', title: 'helper', args });
+    });
+
+    it('inherits agy from the coordinator instead of using the configured default', async () => {
+        herdr.panes[0].agent = 'agy';
+        await svc.add({ pane: 'w1:p1', name: 'worker', brief: 'Do it.' });
+        expect(herdr.starts[0]).toMatchObject({ agent: 'agy', title: 'worker' });
+        expect(herdr.starts[0].args).toBeUndefined();
+    });
+
+    it('adds an agy member whose helper inherits its agent and model', async () => {
+        const args = ['--model', 'gemini-4-neon-high'];
+        const r = await svc.add({ pane: 'w1:p1', name: 'scout', brief: 'Look around.', agent: 'agy', model: 'gemini-4-neon-high' });
+        expect(herdr.starts.at(-1)).toMatchObject({ agent: 'agy', title: 'scout', args });
+        await svc.add({ pane: r.added[0].pane, name: 'helper', brief: 'Help scout.' });
+        expect(herdr.starts.at(-1)).toMatchObject({ agent: 'agy', title: 'helper', args });
+    });
+
+    it('keeps the agy board identity, agent and model on reload and revival', async () => {
+        const model = 'gemini-helium-medium';
+        await svc.add({ pane: 'w1:p1', name: 'scout', agent: 'agy', model, brief: 'Read only.' });
+        svc.stop();
+        svc = make();
+        expect(svc.snapshot({ pane: 'w1:p1' })).toMatchObject({
+            members: expect.arrayContaining([expect.objectContaining({ name: 'scout', agent: 'agy', model, parent: 'coordinator', pane: 'w1:p2' })]),
+        });
+        herdr.panes = herdr.panes.filter(p => p.pane_id !== 'w1:p2');
+        now += 120_000;
+        svc.post({ pane: 'w1:p1', text: '@scout check again' });
+        svc.sweep();
+        await flush();
+        expect(herdr.starts).toHaveLength(2);
+        for (const start of herdr.starts) {
+            expect(start).toMatchObject({ agent: 'agy', args: ['--model', model], text: expect.stringContaining('alma swarm help') });
+        }
+        expect(svc.snapshot({ pane: 'w1:p3' })).toMatchObject({ me: 'scout' });
     });
 
     it('wakes a waiting member with posts that name it, once', async () => {

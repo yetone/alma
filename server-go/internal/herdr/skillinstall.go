@@ -582,7 +582,7 @@ const SwarmSkill = "---\n" +
 	"     conversation. Say what it owns, what it must not touch, what it needs to\n" +
 	"     know that it cannot easily find, and what \"done\" looks like.\n" +
 	"   - Workers run your own agent and model unless the user asks otherwise\n" +
-	"     (`--agent claude|codex|pi|codebuddy`, `--model <m>`). Never pick other models on\n" +
+	"     (`--agent claude|codex|pi|codebuddy|agy`, `--model <m>`). Never pick other models on\n" +
 	"     your own initiative.\n" +
 	"   - Many copies of one role: `--n 4` (or `--task \"slice 1\" --task \"slice 2\"`)\n" +
 	"     makes `name-1`…`name-k`; `@name` and `kill name` address the group.\n" +
