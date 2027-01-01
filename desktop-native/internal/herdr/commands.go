@@ -225,6 +225,27 @@ var agyCommands = []SlashCommand{
 	builtin("boost", "Invoke the Boost multi-agent orchestrator for complex tasks."),
 }
 
+// zcodeCommands are ZCode CLI's own slash commands (`zcode --help`).
+var zcodeCommands = []SlashCommand{
+	builtin("help", "Show slash command help", "[command]"),
+	builtin("login", "Choose Z.AI or BigModel browser login"),
+	builtin("logout", "Remove the shared Z.AI login credentials"),
+	builtin("compact", "Compact the current conversation", "[instructions]"),
+	builtin("expert", "Run or manage the expert workflow", "[status|resume|stop|<task>]"),
+	builtin("dwf", "List, cancel, or resume dynamic workflow runs", "[list|cancel|resume]"),
+	builtin("fork", "Fork a new session from a workspace checkpoint", "[latest|checkpointId]"),
+	builtin("mcp", "Show or manage MCP servers", "[list|status|connect|disconnect]"),
+	builtin("mode", "Show or switch permission mode: build, edit, plan, yolo, or guarded", "[mode]"),
+	builtin("model", "Show or switch the current session model", "[provider/model]"),
+	builtin("effort", "Show or switch reasoning effort", "[level]"),
+	builtin("variant", "Alias for /effort", "[level]"),
+	builtin("new", "Start a fresh session in the TUI"),
+	builtin("resume", "Resume a session by sessionId; omit it for latest in cwd", "[sessionId]"),
+	builtin("rewind", "Show latest checkpoint or restore workspace files", "[latest|checkpointId]"),
+	builtin("skill", "List skills, or force the next prompt to load one", "[name] [task]"),
+	builtin("goal", "Show or set the current session goal", "[action]"),
+}
+
 // SlashAgent is whose commands a pane's "/" list shows: its session's
 // agent, or omp's for an omp, whose session is given out as pi's.
 func SlashAgent(agent, sessionAgent string) string {
@@ -273,6 +294,8 @@ func agentSlashCommands(agent string) []SlashCommand {
 		return ompCommands
 	case "agy":
 		return agyCommands
+	case "zcode":
+		return zcodeCommands
 	}
 	return nil
 }

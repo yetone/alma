@@ -144,7 +144,7 @@ func (v *hdsPickerView) defaultModelName() string {
 }
 
 var hdsEffortNames = map[string]string{
-	"off": "Off", "none": "None", "minimal": "Minimal", "low": "Low", "medium": "Medium",
+	"off": "Off", "none": "None", "disabled": "Disabled", "minimal": "Minimal", "low": "Low", "medium": "Medium",
 	"high": "High", "xhigh": "Extra high", "max": "Max", "ultra": "Ultra", "persistent": "Persistent", "auto": "Auto",
 }
 
@@ -157,7 +157,7 @@ func hdsEffortName(e string) string {
 
 // hdsEffortBars is how many of the meter's four bars level fills among levels.
 func hdsEffortBars(levels []string, level string) int {
-	if level == "" || level == "off" || level == "none" {
+	if level == "" || level == "off" || level == "none" || level == "disabled" {
 		return 0
 	}
 	i := slices.Index(levels, level)
@@ -165,7 +165,7 @@ func hdsEffortBars(levels []string, level string) int {
 		return 2
 	}
 	n := len(levels)
-	if len(levels) > 0 && (levels[0] == "off" || levels[0] == "none") {
+	if len(levels) > 0 && (levels[0] == "off" || levels[0] == "none" || levels[0] == "disabled") {
 		i, n = i-1, n-1
 	}
 	if n <= 0 {

@@ -36,6 +36,9 @@ var GrokEfforts = []string{"low", "medium", "high", "xhigh"}
 // accepts in every chat (it takes "ultracode" too, a mode of its own).
 var CodeBuddyEfforts = []string{"low", "medium", "high", "xhigh", "max"}
 
+// ZCodeEfforts are the fallback reasoning effort levels ZCode CLI's /effort accepts.
+var ZCodeEfforts = []string{"low", "medium", "high", "xhigh", "max"}
+
 // AgentModelSwitch returns the mid-chat model/effort switching capability for
 // agent, or ok=false when the agent has no direct in-session model switch CLI.
 func AgentModelSwitch(agent string) (ModelSwitchSpec, bool) {
@@ -93,6 +96,13 @@ func AgentModelSwitch(agent string) (ModelSwitchSpec, bool) {
 			ModelCommand:   func(id string) string { return "/model " + id },
 			EffortCommand:  func(lv string) string { return "/effort " + lv },
 			DefaultEfforts: CodeBuddyEfforts,
+		}, true
+	case "zcode":
+		return ModelSwitchSpec{
+			Agent:          "zcode",
+			ModelCommand:   func(id string) string { return "/model " + id },
+			EffortCommand:  func(lv string) string { return "/effort " + lv },
+			DefaultEfforts: ZCodeEfforts,
 		}, true
 	case "opencode": // its levels are each model's own variants
 		return ModelSwitchSpec{

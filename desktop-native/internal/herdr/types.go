@@ -477,9 +477,9 @@ func AgentHasChat(agent string) bool {
 func PaneCanRestart(p Pane) bool {
 	if p.Disconnected != nil && p.Disconnected.SessionID != "" {
 		a := p.Disconnected.Agent
-		return a == "claude" || a == "codex" || a == "pi" || a == "omp" || a == "agy"
+		return a == "claude" || a == "codex" || a == "pi" || a == "omp" || a == "agy" || a == "zcode"
 	}
-	return PaneHasChat(p) && p.Agent != "" && p.Agent != "opencode" && p.Agent != "grok" && p.Agent != "zcode"
+	return PaneHasChat(p) && p.Agent != "" && p.Agent != "opencode" && p.Agent != "grok"
 }
 
 // Per-pane permission tiers for interactive coding agents.

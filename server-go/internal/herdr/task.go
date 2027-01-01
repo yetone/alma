@@ -1424,11 +1424,22 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 	}
 
 	name := ""
+	var zcodeModel, zcodeEffort string
 	if !req.asleep {
+		startArgs := req.args
+		if agent == "zcode" {
+			if stripped, m, e, changed := stripZCodeArgs(startArgs); changed {
+				startArgs = stripped
+				zcodeModel, zcodeEffort = m, e
+			}
+		}
 		var err error
-		if name, err = h.startAgent(pane, agent, req.args, req.account, req.env); err != nil {
+		if name, err = h.startAgent(pane, agent, startArgs, req.account, req.env); err != nil {
 			h.dropBlank(pane, err)
 			return nil, err
+		}
+		if zcodeModel != "" || zcodeEffort != "" {
+			h.applyZCodeLaunch(pane, zcodeModel, zcodeEffort)
 		}
 	}
 	if text != "" && !req.asleep {

@@ -65,6 +65,14 @@ var restartFlags = map[string]flagTable{
 		dropBool:  []string{"-c", "--continue", "-p", "--print", "--prompt", "--new-project"},
 		dropValue: []string{"--conversation", "-i", "--prompt-interactive"},
 	},
+	// ZCode CLI opens a persisted session again with --resume <sess_...>.
+	"zcode": {
+		value:     []string{"--cwd", "--locale", "--mode", "--surface", "--browser-use", "--browser-executable", "--browser-state", "--toolsearch-mode", "--total-tokens-reminder", "--agent-always-background", "--workflow-mode"},
+		variadic:  []string{"--disallowed-tools", "--disallowedTools"},
+		boolean:   []string{"--no-browser-state", "--force-mcs", "--no-color", "--verbose"},
+		dropBool:  []string{"-c", "--continue", "--memory-bench", "--json", "--no-browser", "--target-replace"},
+		dropValue: []string{"-p", "--prompt", "--attach", "--target", "--model", "--effort"},
+	},
 }
 
 // extraRestartFlags holds flag tables for agents that support per-pane

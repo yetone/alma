@@ -231,7 +231,7 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 	switch {
 	case !known:
 		cur = opts.CurrentModel
-	case spec.HostSwitches && st.ModelProvider != "":
+	case (spec.HostSwitches || agent == "zcode") && st.ModelProvider != "" && !strings.HasPrefix(strings.ToLower(cur), strings.ToLower(st.ModelProvider)+"/"):
 		cur = st.ModelProvider + "/" + cur // two providers may have the same model
 	}
 	effort := st.CurrentEffort()

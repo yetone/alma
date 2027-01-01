@@ -380,6 +380,9 @@ func ParsePrompt(screen string) *PendingPrompt {
 	if p := agyApproval(whole); p != nil {
 		return p
 	}
+	if p := zcodePrompt(whole); p != nil {
+		return p
+	}
 	if p := ompApproval(whole); p != nil {
 		return p
 	}

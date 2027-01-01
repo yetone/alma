@@ -61,9 +61,9 @@ func (p ChatPane) OpensAsChat() bool {
 func (p ChatPane) CanRestart() bool {
 	if p.Disconnected != nil && p.Disconnected.SessionID != "" {
 		a := p.Disconnected.Agent
-		return a == "claude" || a == "codex" || a == "pi" || a == "omp" || a == "agy"
+		return a == "claude" || a == "codex" || a == "pi" || a == "omp" || a == "agy" || a == "zcode"
 	}
-	return p.HasChat() && p.Agent != "" && p.Agent != "opencode" && p.Agent != "grok" && p.Agent != "zcode"
+	return p.HasChat() && p.Agent != "" && p.Agent != "opencode" && p.Agent != "grok"
 }
 
 // CanSetPermission reports whether the chat supports switching ask/bypass mode.
@@ -171,6 +171,7 @@ var (
 	rePiThinking   = lazyre.New(`^/thinking(\s|$)`)
 	reOmpEffort    = lazyre.New(`^/effort(\s|$)`)
 	reGrokModel    = lazyre.New(`^/(?:model|effort)(\s|$)`)
+	reZCodeModel   = lazyre.New(`^/(?:model|effort|variant)(\s|$)`)
 	reOpencodePick = lazyre.New(`^/(?:model|effort)\s+\S+\s*$`)
 	reLocalCommand = lazyre.New(`(?i)^/([a-z][\w:.-]*)(?:\s|$)`)
 	// /new and /reset are Claude Code's names for /clear, which the new
@@ -183,7 +184,7 @@ func (p ChatPane) CommandShowsOnScreen(message string) bool {
 	// Whose agent it is, as the "/" list reads it: herdr may not name the
 	// process (Windows), while the session still says codex (Discord: sukkk).
 	switch SlashAgent(p.Agent, p.SessionAgent) {
-	case "pi", "omp", "codex", "agy", "opencode", "grok":
+	case "pi", "omp", "codex", "agy", "opencode", "grok", "zcode":
 		return reShowsOnScreen.MatchString(strings.TrimLeftFunc(message, unicode.IsSpace))
 	}
 	return false
@@ -209,6 +210,8 @@ func (p ChatPane) CommandOpensScreen(message string) bool {
 		return !rePiSkill.MatchString(m) && !reOmpSwitch.MatchString(m) && !reOmpEffort.MatchString(m)
 	case "grok":
 		return !reGrokModel.MatchString(m)
+	case "zcode":
+		return !reZCodeModel.MatchString(m)
 	case "opencode": // a pick of the chat's pickers; the host switches it
 		return !reOpencodePick.MatchString(m)
 	}

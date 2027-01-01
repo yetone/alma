@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf16"
 
@@ -66,6 +67,11 @@ type CallRouter struct {
 	WorktreesDir func() string
 	// GitPrefs is the Git workflow settings, options.gitPrefs (nil: none).
 	GitPrefs func() gitprefs.Prefs
+
+	// ZCodeWait overrides how long zcodeApply waits for the TUI prompt box (tests).
+	ZCodeWait    time.Duration
+	zcodeMu      sync.Mutex
+	zcodePending map[string]chan struct{}
 }
 
 // NewCallRouter makes the router's state in dataDir, as the service's
@@ -190,6 +196,7 @@ func (r *CallRouter) CallDirect(method string, params any, timeout time.Duration
 		}
 		return res, nil
 	}
+	var zcodePane, zcodeName, zcodeModel, zcodeEffort string
 	if method == "agent.start" {
 		// Only Herdr Core's agents are started here, by Alma (startAgent).
 		if pane, _ := strAt(p, "pane_id"); paramStr(p, "account") != "" && !isCoreID(pane) {
@@ -204,8 +211,18 @@ func (r *CallRouter) CallDirect(method string, params any, timeout time.Duration
 			p.Set("args", strs(args))
 			params = withBackend(p, backend, hasBackend)
 		}
+		// ZCode has no --model/--effort flags (zcode_models.go): strip them
+		// before starting and send /model and /effort once the TUI is idle.
+		if zArgs, m, e, zChanged := zcodeStart(p); zChanged {
+			p.Set("args", strs(zArgs))
+			params = withBackend(p, backend, hasBackend)
+			zcodePane, _ = strAt(p, "pane_id")
+			zcodeName, _ = strAt(p, "name")
+			zcodeModel, zcodeEffort = m, e
+		}
 	}
 	if method == "agent.prompt" {
+		r.waitZCodePending(p)
 		if done, err := r.opencodePrompt(p); err != nil {
 			return nil, err
 		} else if done {
@@ -235,7 +252,11 @@ func (r *CallRouter) CallDirect(method string, params any, timeout time.Duration
 				o.Set("args", strs(withDirs))
 				q = o
 			}
-			return r.toBackend(method, q, timeout)
+			res, err := r.toBackend(method, q, timeout)
+			if err == nil && (zcodeModel != "" || zcodeEffort != "") {
+				r.startZCodeApply(zcodePane, zcodeName, zcodeModel, zcodeEffort)
+			}
+			return res, err
 		}
 	}
 	if method == "workspace.close" {
@@ -248,7 +269,11 @@ func (r *CallRouter) CallDirect(method string, params any, timeout time.Duration
 			return res, nil
 		}
 	}
-	return r.toBackend(method, params, timeout)
+	res, err := r.toBackend(method, params, timeout)
+	if err == nil && (zcodeModel != "" || zcodeEffort != "") {
+		r.startZCodeApply(zcodePane, zcodeName, zcodeModel, zcodeEffort)
+	}
+	return res, err
 }
 
 // createOnMachine is workspace.create in a folder of another of Herdr Core's

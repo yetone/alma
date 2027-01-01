@@ -18,6 +18,7 @@ func TestAgentModelSwitchUnified(t *testing.T) {
 		{"omp", true, "anthropic/claude-opus-5-5", "/switch anthropic/claude-opus-5-5", "xhigh", "/effort xhigh"},
 		{"grok", true, "grok-4.7", "/model grok-4.7", "high", "/effort high"},
 		{"codebuddy", true, "custom-local:m1", "/model custom-local:m1", "max", "/effort max"},
+		{"zcode", true, "magpie/auto/deepseek-v4.1-flash-1214", "/model magpie/auto/deepseek-v4.1-flash-1214", "high", "/effort high"},
 		{"opencode", true, "anthropic/claude-opus-5-5", "/model anthropic/claude-opus-5-5", "high", "/effort high"},
 		{"amp", false, "", "", "", ""},
 	}
@@ -51,6 +52,10 @@ func TestCommandOpensScreenInChatModelSwitches(t *testing.T) {
 		{"grok", "/model grok-4.7", false},
 		{"grok", "/effort high", false},
 		{"grok", "/help", true},
+		{"zcode", "/model magpie/auto/deepseek-v4.1-flash-1214", false},
+		{"zcode", "/effort high", false},
+		{"zcode", "/variant low", false},
+		{"zcode", "/help", true},
 		{"opencode", "/model anthropic/claude-opus-5-5", false},
 		{"opencode", "/effort default", false},
 		{"opencode", "/model", true},

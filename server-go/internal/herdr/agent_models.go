@@ -102,10 +102,13 @@ var agentLaunches = map[string]agentLaunchSpec{
 	"agy":       {[]string{"low", "medium", "high", "xhigh", "max"}, []string{"--model", "{model}"}, []string{"--effort", "{effort}"}},
 	"grok":      {[]string{"low", "medium", "high", "xhigh"}, []string{"-m", "{model}"}, []string{"--reasoning-effort", "{effort}"}},
 	"codebuddy": {[]string{"low", "medium", "high", "xhigh", "max"}, []string{"--model", "{model}"}, []string{"--effort", "{effort}"}},
+	// ZCode CLI has no --model/--effort flags; CallRouter strips them before
+	// agent.start and applies /model and /effort once the TUI is idle.
+	"zcode": {[]string{"disabled", "off", "minimal", "low", "medium", "high", "xhigh", "max"}, []string{"--model", "{model}"}, []string{"--effort", "{effort}"}},
 }
 
 // effortOrder is EFFORT_ORDER: thinking levels from least to most.
-var effortOrder = []string{"off", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
+var effortOrder = []string{"off", "none", "disabled", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
 
 // OrderEfforts is orderEfforts: levels as a picker lists them, least first
 // (Grok's catalog lists them the other way).
@@ -1047,6 +1050,11 @@ func (s *Service) agentModels(agent string, roots AgentConfigRoots, fast bool) (
 		return s.listedModels(roots.Wsl, OpencodeListedModels, fast, "opencode", opencodeListArgs(roots)...)
 	case "codebuddy": // no list of its own but the one in its help
 		return s.listedModels(roots.Wsl, CodeBuddyListedModels, fast, "codebuddy", "--help")
+	case "zcode":
+		if roots.Wsl != "" {
+			return []AgentModel{}, false
+		}
+		return zcodeReadModels(roots), false
 	case "grok":
 		catPath := grokCatalogPath(roots)
 		cfgPath := grokConfigPath(roots)
@@ -1123,6 +1131,11 @@ func (s *Service) effortModels(agent string, roots AgentConfigRoots) []AgentMode
 		return s.cachedListedModels(roots.Wsl, "opencode", opencodeListArgs(roots)...)
 	case "codebuddy":
 		return s.cachedListedModels(roots.Wsl, "codebuddy", "--help")
+	case "zcode":
+		if roots.Wsl != "" {
+			return nil
+		}
+		return zcodeReadModels(roots)
 	case "grok":
 		catPath := grokCatalogPath(roots)
 		cfgPath := grokConfigPath(roots)

@@ -148,6 +148,12 @@ func TestHdcModelPickersNames(t *testing.T) {
 	if tt, drew := render("grok", &herdr.AgentSettings{Model: "grok-4.7", Effort: "high"}, grokOpts, onModel); !drew || !tt.HasText("Grok 4.7") || !tt.HasText("High") {
 		t.Errorf("grok picker: drew=%v texts=%s", drew, texts(tt))
 	}
+	zcodeOpts := herdr.AgentLaunch{Models: []herdr.AgentModelOption{
+		{ID: "magpie/auto/minimax-m3.1-flash", Label: "MiniMax-M3.1-Flash", Group: "magpie", HasEfforts: true, Efforts: []string{"disabled", "low", "high"}},
+	}}
+	if tt, drew := render("zcode", &herdr.AgentSettings{Model: "auto/minimax-m3.1-flash", ModelProvider: "magpie", Effort: "disabled"}, zcodeOpts, onModel); !drew || !tt.HasText("MiniMax-M3.1-Flash") || !tt.HasText("Disabled") {
+		t.Errorf("zcode picker: drew=%v texts=%s", drew, texts(tt))
+	}
 	// OpenCode where the host can't switch it keeps hdcComposerInfo.
 	oc := herdr.AgentLaunch{CurrentModel: "anthropic/claude-opus-5-5", CurrentEffort: "high", Models: []herdr.AgentModelOption{
 		{ID: "anthropic/claude-opus-5-5", Label: "Opus five", Group: "anthropic", HasEfforts: true, Efforts: []string{"high", "max"}},
