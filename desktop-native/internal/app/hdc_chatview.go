@@ -524,6 +524,14 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 
 	// pl-3 pb-3: the conversation and the composer fill the pane.
 	chatCol := ui.Column(c.Key("hdc-chat")).Grow(1).MinWidth(0).MinHeight(0).FillWidth().Padding(0, 0, 9.75, 9.75)
+	if !ps.readOnly {
+		ps.paneDrop = chatCol.FileDragOver()
+		if files := chatCol.DroppedFiles(); len(files) > 0 {
+			a.hdcAttachPaths(ps, s.draft(ps.key), files)
+		}
+	} else {
+		ps.paneDrop = false
+	}
 	colB := chatCol.LayoutBounds()
 	ps.chatH = colB.H
 	// Chat Width (ccw_chatwidth.go), as Alma's chat: the transcript and the

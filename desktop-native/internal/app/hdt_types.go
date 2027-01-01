@@ -24,6 +24,7 @@ type hdtPane struct {
 	Agent       string
 	AgentStatus string
 	Remote      bool
+	Machine     string
 	// Scrollback is the lines herdr keeps above the screen (nil unknown).
 	Scrollback *int
 	Backend    *herdr.Backend

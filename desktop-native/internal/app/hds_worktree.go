@@ -424,7 +424,8 @@ func (cr *hdsCreating) paneSt(a *App, sel hdsSel) *hdcPaneSt {
 			Agent:          string(cr.agent),
 			WorkspaceLabel: cr.ws.Title(),
 		},
-		Store: cr.store,
+		Store:   cr.store,
+		Machine: cr.ws.Machine,
 	}
 	return cr.ps
 }
@@ -727,6 +728,10 @@ func (a *App) hdsLazyPage(c *ui.Context, p *theme.Palette, sel hdsSel, cr *hdsCr
 	ui.Column(c.Key("hdc-main")).Grow(1).FillWidth().FillHeight().MinHeight(0).MinWidth(0).Children(func() {
 		a.hdsLazyHeader(c, p, sel, cr, pane)
 		chatCol := ui.Column(c.Key("hdc-chat")).Grow(1).MinHeight(0).FillWidth().Padding(0, 0, 9.75, 9.75)
+		ps.paneDrop = chatCol.FileDragOver()
+		if files := chatCol.DroppedFiles(); len(files) > 0 {
+			a.hdcAttachPaths(ps, cr.draft, files)
+		}
 		colW, _ := a.paneHdcColWidths(chatCol, nil, chatCol.LayoutBounds().W)
 		rowsL, rowsR, botL, botR := a.hdcColumn(colW)
 		chatCol.Children(func() {
@@ -1007,7 +1012,7 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 		}
 	}
 	col := ui.Column(c.Key("hdc-composer")).FillWidth().Gap(6.5)
-	dragging := col.FileDragOver()
+	dragging := col.FileDragOver() || ps.paneDrop
 	if files := col.DroppedFiles(); len(files) > 0 {
 		a.hdcAttachPaths(ps, d, files)
 	}

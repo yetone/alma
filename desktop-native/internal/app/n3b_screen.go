@@ -373,16 +373,56 @@ func (a *App) n3bDrop(g ui.Element, st *hdtScreenState) {
 	g.Focus()
 }
 
+// n3bCanPasteLocalPath reports whether a dropped local folder's path makes
+// sense in st's terminal: only on a native client showing a pane on this same
+// computer (not a remote host, another hc machine, or the Web UI).
+func (a *App) n3bCanPasteLocalPath(st *hdtScreenState) bool {
+	if a.rcRemote() || webFileUI || st.remote {
+		return false
+	}
+	if st.backend != nil && st.backend.HostID != "" && st.backend.HostID != herdr.LocalHostID {
+		return false
+	}
+	return true
+}
+
+func (a *App) n3bPastePaths(st *hdtScreenState, paths []string) {
+	if len(paths) == 0 {
+		return
+	}
+	quoted := make([]string, len(paths))
+	for i, p := range paths {
+		if strings.ContainsAny(p, " \t") {
+			p = `"` + p + `"`
+		}
+		quoted[i] = p
+	}
+	a.hdtSend(st, herdr.TerminalInput{Text: "\x1b[200~" + strings.Join(quoted, " ") + " \x1b[201~"})
+}
+
 // n3bSendFiles is sendFiles: each file up to the pane's computer in turn,
-// then their paths pasted (bracketed, so the app takes it as a drop).
+// then their paths pasted (bracketed, so the app takes it as a drop). Dropped
+// folders on a local pane skip upload and paste their local paths directly.
 func (a *App) n3bSendFiles(st *hdtScreenState, files []n3bFile) {
-	var usable []n3bFile
+	type dropItem struct {
+		file  n3bFile
+		isDir bool
+	}
+	var items []dropItem
+	firstUpload := ""
 	tooBig := ""
+	canLocalDir := a.n3bCanPasteLocalPath(st)
 	for _, f := range files {
 		size := int64(len(f.data))
 		if f.path != "" {
 			fi, err := os.Stat(f.path)
-			if err != nil || fi.IsDir() {
+			if err != nil {
+				continue
+			}
+			if fi.IsDir() {
+				if canLocalDir {
+					items = append(items, dropItem{file: f, isDir: true})
+				}
 				continue
 			}
 			size = fi.Size()
@@ -394,26 +434,42 @@ func (a *App) n3bSendFiles(st *hdtScreenState, files []n3bFile) {
 			continue
 		}
 		if size > 0 {
-			usable = append(usable, f)
+			if firstUpload == "" {
+				firstUpload = f.name
+				if firstUpload == "" {
+					firstUpload = "image"
+				}
+			}
+			items = append(items, dropItem{file: f})
 		}
 	}
 	st.n3b.uploadErr = ""
 	if tooBig != "" {
 		st.n3b.uploadErr = i18n.T("herdr.composer.tooBig", "{{name}} is over 30 MB.", "name", tooBig)
 	}
-	if len(usable) == 0 {
+	if len(items) == 0 {
 		return
 	}
-	st.n3b.uploading = usable[0].name
-	if st.n3b.uploading == "" {
-		st.n3b.uploading = "image"
+	if firstUpload == "" {
+		paths := make([]string, len(items))
+		for i, it := range items {
+			paths[i] = it.file.path
+		}
+		a.n3bPastePaths(st, paths)
+		return
 	}
+	st.n3b.uploading = firstUpload
 	b := herdr.ChatBackendOf(st.backend)
 	machine := hdPaneMachine(st.paneID)
 	go func() {
 		var paths []string
 		failed := ""
-		for _, f := range usable {
+		for _, it := range items {
+			if it.isDir {
+				paths = append(paths, it.file.path)
+				continue
+			}
+			f := it.file
 			data, err := f.data, error(nil)
 			if data == nil {
 				data, err = os.ReadFile(f.path)
@@ -443,17 +499,7 @@ func (a *App) n3bSendFiles(st *hdtScreenState, files []n3bFile) {
 			if failed != "" {
 				st.n3b.uploadErr = failed
 			}
-			if len(paths) == 0 {
-				return
-			}
-			quoted := make([]string, len(paths))
-			for i, p := range paths {
-				if strings.Contains(p, " ") {
-					p = `"` + p + `"`
-				}
-				quoted[i] = p
-			}
-			a.hdtSend(st, herdr.TerminalInput{Text: "\x1b[200~" + strings.Join(quoted, " ") + " \x1b[201~"})
+			a.n3bPastePaths(st, paths)
 		})
 	}()
 }

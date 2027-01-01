@@ -123,6 +123,7 @@ type hdcPaneSt struct {
 	shown         string // the mode on screen, which crossfades to the chosen one
 	screenFocused string // the pane whose screen took the focus on showing (ScreenView autoFocus)
 	fadeOut       bool
+	paneDrop      bool // files dragged over the chat pane, forwarded to the composer (hdc_chatview.go)
 
 	scroll    ui.ScrollState
 	following bool

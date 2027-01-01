@@ -147,24 +147,45 @@ type hdcFile struct {
 	path string // read when attached
 }
 
+// hdcCanDropFolder reports whether a dropped local folder's path makes sense
+// on the pane's computer: only on a native client looking at a pane on this
+// same computer (not a remote host, another hc machine, or the Web UI).
+func (a *App) hdcCanDropFolder(ps *hdcPaneSt) bool {
+	if a.rcRemote() || webFileUI {
+		return false
+	}
+	if ps != nil && ps.sel != nil && (ps.sel.Remote || ps.sel.Machine != "") {
+		return false
+	}
+	return true
+}
+
 // hdcAttach is attach: a pasted image goes up unnamed, anything else under
-// its own name, which the agent sees.
+// its own name, which the agent sees. A dropped folder is no attachment: on a
+// local pane its path goes into the draft, as in Alma's own composer.
 func (a *App) hdcAttach(ps *hdcPaneSt, d *hdcDraft, files []hdcFile) {
 	d.err = ""
 	room := hdcMaxAtts - len(d.atts)
-	if len(files) > room {
-		files = files[:max(0, room)]
-	}
+	canFolder := a.hdcCanDropFolder(ps)
 	for _, f := range files {
 		if f.path != "" {
 			st, err := os.Stat(f.path)
-			switch {
-			case err == nil && st.IsDir(), err == nil && st.Size() == 0:
-				// Nothing to send, and a dropped folder looks the same.
-				d.err = i18n.T("herdr.composer.empty", "{{name}} is empty.", "name", f.name)
+			if err == nil && st.IsDir() {
+				if canFolder {
+					d.text = cmpDraftWithPath(d.text, f.path)
+					d.caret, d.focus = utf8.RuneCountInString(d.text), true
+				}
 				continue
+			}
+			if room <= 0 {
+				continue
+			}
+			switch {
 			case err != nil:
 				d.err = err.Error()
+				continue
+			case st.Size() == 0:
+				d.err = i18n.T("herdr.composer.empty", "{{name}} is empty.", "name", f.name)
 				continue
 			case st.Size() > hdcMaxFile:
 				d.err = i18n.T("herdr.composer.tooBig", "{{name}} is over 30 MB.", "name", f.name)
@@ -172,6 +193,9 @@ func (a *App) hdcAttach(ps *hdcPaneSt, d *hdcDraft, files []hdcFile) {
 			}
 			f.size = st.Size()
 		} else {
+			if room <= 0 {
+				continue
+			}
 			if f.size > hdcMaxFile {
 				d.err = i18n.T("herdr.composer.tooBig", "{{name}} is over 30 MB.", "name", f.name)
 				continue
@@ -189,6 +213,7 @@ func (a *App) hdcAttach(ps *hdcPaneSt, d *hdcDraft, files []hdcFile) {
 		if image && (f.name == "" || f.name == "image.png") && f.path == "" {
 			name = ""
 		}
+		room--
 		a.hdcUpload(ps, d, f, name, image, "")
 	}
 }
@@ -612,7 +637,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	a.hdcRedirect(c, ps, d) // hdc_typefocus.go: typing in the messages goes here
 
 	col := ui.Column(c.Key("hdc-composer")).FillWidth().Gap(6.5)
-	dragging := col.FileDragOver()
+	dragging := col.FileDragOver() || ps.paneDrop
 	if files := col.DroppedFiles(); len(files) > 0 {
 		a.hdcAttachPaths(ps, d, files)
 	}

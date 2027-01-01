@@ -165,7 +165,7 @@ func (a *App) hdtPaneOf(sel *hdcSel) *hdtPane {
 			g.backends[sel.Backend] = b
 		}
 	}
-	tp.HostID, tp.HostName, tp.ID, tp.Remote, tp.Backend = sel.HostID, sel.HostName, sel.Pane.ID, sel.Remote, b
+	tp.HostID, tp.HostName, tp.ID, tp.Remote, tp.Machine, tp.Backend = sel.HostID, sel.HostName, sel.Pane.ID, sel.Remote, sel.Machine, b
 	tp.Agent, tp.AgentStatus = sel.Pane.Agent, sel.Pane.AgentStatus
 	tp.Scrollback = nil
 	if sel.Store != nil && sel.Raw.Scrollback >= 0 {

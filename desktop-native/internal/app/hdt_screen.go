@@ -488,6 +488,7 @@ type hdtScreenState struct {
 	feed    *herdr.ScreenFeed
 	backend *herdr.Backend
 	paneID  string
+	remote  bool
 	working atomic.Bool
 	seen    uint64
 
@@ -620,6 +621,7 @@ func (a *App) hdtScreenFor(pane *hdtPane) *hdtScreenState {
 		s.screens[key] = st
 	}
 	st.seen = s.gen
+	st.remote = pane.Remote || pane.Machine != ""
 	st.working.Store(pane.working())
 	a.hdtStartSweep()
 	return st
