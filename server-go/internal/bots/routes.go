@@ -1065,8 +1065,11 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 		if err != nil {
 			return writeErr(w, r, err)
 		}
-		if strField(m, "status") == "done" {
-			o.DispatchReadyGoalTasks(r.Context(), tid)
+		// Settle only on real transitions into a settling status: done
+		// dispatches newly unblocked tasks and may move the goal to review;
+		// failed wakes the room when the remaining todo tasks are blocked.
+		if st := strField(m, "status"); st == "done" || st == "failed" {
+			o.SettleGoalAfterTaskTransition(r.Context(), tid)
 		}
 		httpx.JSON(w, r, http.StatusOK, task)
 		return nil
