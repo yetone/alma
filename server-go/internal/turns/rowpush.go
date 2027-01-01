@@ -10,7 +10,9 @@ package turns
 
 import (
 	"context"
+	"errors"
 	"os"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
@@ -29,17 +31,37 @@ func (t *turn) rowPush() bool {
 // turnRow is the turn's /turn/row, or its push.
 func (t *turn) turnRow(ctx context.Context, req nodebridge.TurnRowRequest) (*nodebridge.TurnRowResponse, error) {
 	req.Presend = t.takePresendState()
-	if !t.rowPush() {
-		out, err := t.bridge().TurnRow(ctx, req)
-		if err != nil {
-			t.restorePresendState(req.Presend)
+	httpCtx := ctx
+	if t.rowPush() {
+		var out nodebridge.TurnRowResponse
+		err := t.r.PushCall(ctx, "row", req, &out)
+		if err == nil {
+			return &out, nil
 		}
-		return out, err
+		// Not sent: Node never saw it, loopback HTTP is safe.
+		if !errors.Is(err, nodebridge.ErrNotPushed) || errors.Is(ctx.Err(), context.Canceled) {
+			t.restorePresendState(req.Presend)
+			return nil, err
+		}
+		if t.bridge() == nil {
+			t.restorePresendState(req.Presend)
+			return nil, err
+		}
+		needsRefresh := ctx.Err() != nil
+		if !needsRefresh {
+			if dl, ok := ctx.Deadline(); ok && time.Until(dl) < bridgeCallTimeout/2 {
+				needsRefresh = true
+			}
+		}
+		if needsRefresh {
+			var cancel context.CancelFunc
+			httpCtx, cancel = context.WithTimeout(context.Background(), bridgeCallTimeout)
+			defer cancel()
+		}
 	}
-	var out nodebridge.TurnRowResponse
-	if err := t.r.PushCall(ctx, "row", req, &out); err != nil {
+	out, err := t.bridge().TurnRow(httpCtx, req)
+	if err != nil {
 		t.restorePresendState(req.Presend)
-		return nil, err
 	}
-	return &out, nil
+	return out, err
 }

@@ -39,8 +39,10 @@ func repairForRead(ctx context.Context, db *sql.DB, id string, live bool) error 
 // the chronology; a caller that wants the thread then did all of it a second
 // time.
 func repairAndRead(ctx context.Context, db *sql.DB, id string, live bool) (*jsonx.Object, error) {
-	var empty, tree, heal bool
+	var empty, tree, heal, stale bool
+	var th *jsonx.Object
 	if err := readTx(ctx, db, func(tx dbtx) error {
+		tx = &lightMemo{dbtx: tx}
 		m, err := emptyPathMigrates(tx, id)
 		if err != nil || m {
 			empty = m
@@ -50,8 +52,17 @@ func repairAndRead(ctx context.Context, db *sql.DB, id string, live bool) (*json
 			return err
 		}
 		h, err := planPathHeal(tx, id)
-		heal = h != nil
-		return err
+		if err != nil || h != nil {
+			heal = h != nil
+			return err
+		}
+		t, err := readThread(tx, id, live)
+		if err == nil {
+			th = t
+		}
+		var sc *staleChronology
+		stale = errors.As(err, &sc)
+		return nil
 	}); err != nil {
 		return nil, err
 	}
@@ -79,21 +90,7 @@ func repairAndRead(ctx context.Context, db *sql.DB, id string, live bool) (*json
 			return nil, nil
 		}
 		return nil, err
-	}
-	var th *jsonx.Object
-	var stale bool
-	if err := readTx(ctx, db, func(tx dbtx) error {
-		t, err := readThread(tx, id, live)
-		if err == nil {
-			th = t
-		}
-		var sc *staleChronology
-		stale = errors.As(err, &sc)
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-	if stale && ChronologyRefreshEnabled() {
+	case stale && ChronologyRefreshEnabled():
 		return nil, writeTx(ctx, db, func(tx *sql.Tx) error { _, _, err := refreshChronology(tx, id, live); return err })
 	}
 	return th, nil

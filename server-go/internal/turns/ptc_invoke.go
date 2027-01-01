@@ -264,7 +264,10 @@ func (t *turn) ptcAnswer(ctx context.Context, c ptchost.Context, call ptcCall, s
 		d.Set("threadId", c.ThreadID)
 		d.Set("parentToolCallId", c.ParentToolCallID)
 		d.Set("call", ev)
-		if err := t.r.Threads.Broadcast(context.WithoutCancel(ctx), "ptc_inner_call", d, nil); err != nil {
+		bctx, bcancel := context.WithTimeout(context.WithoutCancel(ctx), broadcastTimeout)
+		err := t.r.Threads.Broadcast(bctx, "ptc_inner_call", d, nil)
+		bcancel()
+		if err != nil {
 			log.Printf("[PTC] ptc_inner_call broadcast: %v", err)
 		}
 	}
