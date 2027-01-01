@@ -91,26 +91,25 @@ func (w *window) FlashFrame(flash bool) {
 // pin a window to every virtual desktop.
 func (w *window) SetVisibleOnAllWorkspaces(bool) {}
 
-// SetIcon sets the window's own icons, in the sizes of the title bar and
-// the taskbar at its DPI.
+// SetIcon sizes the title bar icon for the window's DPI. Keep the original
+// resolution for ICON_BIG: docks read WM_GETICON and can draw the image
+// much larger than the system's taskbar icon (#1100).
 func (w *window) SetIcon(png []byte) error {
 	var small, big uintptr
 	if png != nil {
-		const smCxIcon, smCxSmIcon = 11, 49
+		const smCxSmIcon = 49
 		dpi := uintptr(dpiOf(w.hwnd))
-		size := func(metric uintptr, def int) int {
-			if has(procGetSystemMetricsForDpi) {
-				if n, _, _ := procGetSystemMetricsForDpi.Call(metric, dpi); n != 0 {
-					return int(n)
-				}
+		size := 16 * int(dpi) / 96
+		if has(procGetSystemMetricsForDpi) {
+			if n, _, _ := procGetSystemMetricsForDpi.Call(smCxSmIcon, dpi); n != 0 {
+				size = int(n)
 			}
-			return def * int(dpi) / 96
 		}
 		var err error
-		if small, err = iconFromPNG(png, size(smCxSmIcon, 16)); err != nil {
+		if small, err = iconFromPNG(png, size); err != nil {
 			return err
 		}
-		if big, err = iconFromPNG(png, size(smCxIcon, 32)); err != nil {
+		if big, err = iconFromPNG(png, 0); err != nil {
 			procDestroyIcon.Call(small)
 			return err
 		}
