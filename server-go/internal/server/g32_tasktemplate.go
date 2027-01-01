@@ -57,7 +57,7 @@ func (s *Server) taskTemplateEnv(ctx context.Context) (*turns.TaskTemplateEnv, e
 		if !offerGated[strings.ToLower(name)] {
 			return true, false
 		}
-		ok, _ := skillOfferGate(ctx, db, name)()
+		ok, _ := s.skillOfferGate(ctx, db, name)()
 		return ok, true
 	}
 	return env, nil

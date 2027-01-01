@@ -149,6 +149,7 @@ func (a *App) artBoardTab(c *ui.Context, p *theme.Palette, s *artState) {
 	if a.cvRoute() != bdRoute { // the board page has these already
 		a.bdDockWith(st, func() {
 			a.bdCardDialog(c, p)
+			a.bdLinkDialog(c, p, st)
 			a.bdDeleteCardDialog(c, p)
 			a.bdLightbox(c, p)
 		})
@@ -373,7 +374,7 @@ func (a *App) bdDockCards(c *ui.Context, p *theme.Palette, st *bdState) {
 					a.bdDockTile(c, p, st, &cards[i])
 				}
 			}
-			if !shown {
+			if !shown && !st.adding {
 				ui.Text(c, i18n.T("board.empty.title", "Plan work for your agents")).FontSize(textSm).LineHeight(lhSm).
 					TextColor(p.MutedForeground).Padding(24, 4).FillWidth().TextAlign(ui.Center)
 			}
@@ -442,11 +443,14 @@ func (a *App) bdDockTile(c *ui.Context, p *theme.Palette, st *bdState, cd *bdCar
 		if body := bdPlain(cd.Body); body != "" {
 			ui.Text(c, body).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start).MaxLines(2).Ellipsis("…")
 		}
-		if label, status, ok := bdStatus(cd); ok {
-			ui.Row(c).Gap(5.5).AlignItems(ui.Center).Children(func() {
-				bdStatusMark(c, p, status, "dock:"+cd.ID)
-				ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
-			})
+		if msg := cd.failure(); msg != "" {
+			ui.Text(c, msg).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).TextAlign(ui.Start).MaxLines(2).Ellipsis("…")
+		}
+		if result := bdPlain(cd.result()); result != "" {
+			ui.Text(c, result).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start).MaxLines(2).Ellipsis("…")
+		}
+		if a.bdTileMeta(c, p, st, cd, "dock:") {
+			ran = true
 		}
 		if cd.Column == "review" {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Margin(2, 0, 0, 0).Children(func() {
@@ -510,8 +514,18 @@ func (a *App) bdDockSendBack(st *bdState, id string) {
 // 都没法去修改内容").
 func (a *App) bdCardMenu(m *ui.Menu, st *bdState, id string) {
 	if cd := st.card(id); cd != nil {
-		if chat := bdDockChat(cd); chat != "" && m.Item(i18n.T("board.openChat", "Open chat")).Chosen() {
-			a.hdsOpenPane(st.host, chat)
+		if cd.canOpen() {
+			label := i18n.T("board.openChat", "Open chat")
+			if cd.nativeRef() == "" {
+				label = i18n.T("board.executor.open", "Open")
+			}
+			if m.Item(label).Chosen() {
+				a.bdOpenExecutor(st, cd)
+			}
+		}
+		if cd.canLink() && m.Item(i18n.T("board.link.title", "Link existing work")).Chosen() {
+			a.bdDockWith(st, func() { a.bdOpenCard(id) })
+			a.bdOpenLink(st, cd.executor().kind(), id, false)
 		}
 		if cd.Column == "review" && m.Item(i18n.T("board.accept", "Accept")).Chosen() {
 			a.bdDockAccept(st, id)
@@ -550,12 +564,25 @@ func (a *App) bdDockWith(st *bdState, fn func()) {
 // the board's To do, so a board is filled from beside the chat (Discord:
 // Sloan).
 func (a *App) bdDockAdd(c *ui.Context, p *theme.Palette, st *bdState) {
-	label := i18n.T("board.addCard", "Add card")
-	in := g3Input(c.Key("bd-dock-add"), p, &st.dockAdd, label)
-	in.FillWidth().Margin(0, 0, 4, 0).Label(label)
-	if in.Submitted() {
-		a.bdDockAddCard(st)
+	// Expand into the board's composer here, preserving the quick-entry
+	// text. No default agent is started before a target is chosen.
+	if st.adding && a.cvRoute() != bdRoute {
+		a.bdDockWith(st, func() { a.bdAddCard(c, p) })
+		return
 	}
+	ui.Row(c.Key("bd-dock-new")).FillWidth().Margin(0, 0, 4, 0).AlignItems(ui.Center).Gap(4).Children(func() {
+		label := i18n.T("board.addCard", "Add card")
+		in := g3Input(c.Key("bd-dock-add"), p, &st.dockAdd, label)
+		in.Grow(1).Shrink(1).MinWidth(0).Label(label)
+		if in.Submitted() {
+			a.bdDockAddCard(st)
+		}
+		g := ghostIcon{w: 26, radius: radiusMd, icon: 14, fg: p.MutedForeground, hoverFg: p.Foreground, disabled: st.dockAddBusy || st.adding}
+		if g.build(c.Key("bd-dock-assign"), p, bdISettings, i18n.T("board.executor.label", "Assign to")).Clicked() {
+			st.beginDraft(st.dockAdd)
+			st.dockAdd = ""
+		}
+	})
 }
 
 // bdDockAddCard sends the field's text as a new To do card. The field is
@@ -581,7 +608,7 @@ func (a *App) bdDockAddCard(st *bdState) {
 // bdDockCanRun is whether a card can be run in the open Alma chat: there is
 // one, the card is not done, and no herdr chat is already working on it.
 func (a *App) bdDockCanRun(cd *bdCard) bool {
-	if a.current == "" || cd.Column == "done" || bdCardText(cd) == "" {
+	if a.current == "" || cd.Column == "done" || cd.executor().kind() != "agent" || cd.Execution != nil || cd.RunSummary != nil || bdCardText(cd) == "" {
 		return false
 	}
 	if ch := cd.Chat; ch != nil && ch.PaneID != "" && ch.Status != "gone" {
@@ -595,10 +622,10 @@ func (a *App) bdDockCanRun(cd *bdCard) bool {
 // to Review, out of what is left to do. Moving it to In progress would
 // start a herdr agent on it; the chat is doing the work here.
 func (a *App) bdDockRun(st *bdState, cd bdCard) {
-	key, text := a.current, bdCardText(&cd)
-	if key == "" || text == "" {
+	if !a.bdDockCanRun(&cd) {
 		return
 	}
+	key, text := a.current, bdCardText(&cd)
 	if a.client == nil || a.socket == nil {
 		a.showToast(i18n.T("chat.notConnectedYet", "Not connected to the Alma server yet"))
 		return

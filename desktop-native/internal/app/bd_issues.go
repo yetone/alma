@@ -241,7 +241,12 @@ func (a *App) bdCreateIssue(st *bdState, id string) {
 }
 
 func (a *App) bdPostSavedCard(st *bdState, id, action string, done func(cd *bdCard, startErr string, err error)) {
-	post := func() { a.bdMutateOf(st, http.MethodPost, bdPath("cards", id, action), nil, done) }
+	a.bdPostAfterEdits(st, id, action, nil, done)
+}
+
+// Post only once the edited description and target have been saved.
+func (a *App) bdPostAfterEdits(st *bdState, id, action string, body any, done func(cd *bdCard, startErr string, err error)) {
+	post := func() { a.bdMutateOf(st, http.MethodPost, bdPath("cards", id, action), body, done) }
 	var edits map[string]any
 	if cd := st.card(id); cd != nil && st.detail == id {
 		edits = st.cardEdits(cd)
@@ -250,8 +255,8 @@ func (a *App) bdPostSavedCard(st *bdState, id, action string, done func(cd *bdCa
 		post()
 		return
 	}
-	a.bdMutateOf(st, http.MethodPatch, bdPath("cards", id), edits, func(cd *bdCard, startErr string, err error) {
-		if err != nil {
+	a.bdMutateOf(st, http.MethodPatch, bdCardPath(bdPath("cards", id), edits), edits, func(cd *bdCard, startErr string, err error) {
+		if err != nil || startErr != "" {
 			done(cd, startErr, err)
 			return
 		}

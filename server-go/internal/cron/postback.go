@@ -142,13 +142,15 @@ func (s *Service) postBack(messageID string) (postedBack, error) {
 				if n, _ := get(job, "name").(string); n != "" {
 					title = n
 				}
-				if bid := strings.TrimSpace(toStr(get(get(job, "payload"), "botId"))); bid != "" && bid != "alma" && bid != "undefined" && bid != "null" {
-					meta.Set("botId", bid)
-				}
 			}
 			break
 		}
 	})
+	// A job can change hands. The thread records who ran this turn,
+	// even if the job is now someone else's or has been removed.
+	if src.botID != "" {
+		meta.Set("botId", src.botID)
+	}
 	meta.Set("title", title)
 	meta.Set("threadId", runThread)
 	meta.Set("sourceMessageId", messageID)
@@ -172,6 +174,7 @@ func (s *Service) postBack(messageID string) (postedBack, error) {
 // runThreadFacts is what a routine's own thread says about itself.
 type runThreadFacts struct {
 	target     string // the conversation it belongs to (metadata.cronFor)
+	botID      string // metadata.botRoutine.botId, empty for Alma
 	title      string // the routine's name, from the thread's title
 	generating bool
 }
@@ -191,6 +194,7 @@ func readRunThread(db *sql.DB, id string) (runThreadFacts, error) {
 	f := runThreadFacts{title: runThreadTitle.ReplaceAllString(title.String, ""), generating: gen.Int64 != 0}
 	if v, perr := jsonx.Parse([]byte(meta.String)); perr == nil && truthy(get(v, "isCron")) {
 		f.target, _ = get(v, "cronFor").(string)
+		f.botID = routineBotID(get(v, "botRoutine"))
 	}
 	return f, nil
 }

@@ -151,6 +151,10 @@ export interface Card {
     model?: string;
     /** Optional reasoning effort level for its chat's agent, e.g. low, medium, high, xhigh, max. */
     reasoningEffort?: string;
+    /** The Go service owns these. Keep its snapshot intact in the local file. */
+    executor?: { kind: string; id?: string };
+    execution?: { status: string; paneId?: string };
+    hold?: boolean;
     chat?: CardChat;
     lastReply?: string;
     error?: string;
@@ -190,6 +194,32 @@ export class BoardError extends Error {
     ) {
         super(message);
     }
+}
+
+export function requireGoBoards(): never {
+    throw new BoardError(503, 'executor_unavailable', 'Card executors, links and holds require the Go board service.');
+}
+
+// A partial execution record must never turn back into a coding task on restart.
+function goCard(card: Card): boolean {
+    return 'executor' in card || 'execution' in card || 'link' in card || !!card.hold || !!(card.tracked && card.history?.some(e => e.event === 'linked'));
+}
+
+function executorKind(value: unknown): string {
+    return value && typeof value === 'object' && 'kind' in value && typeof value.kind === 'string' ? value.kind : '';
+}
+
+function checkAgentCard(input: Record<string, unknown>, card?: Card): void {
+    if (card && goCard(card)) requireGoBoards();
+    // The CLI sends this selector when editing the agent of a legacy card.
+    if ('executor' in input) {
+        const target = input.executor;
+        if (!target || typeof target !== 'object' || !('kind' in target) || target.kind !== 'agent' || Object.keys(target).length !== 1) requireGoBoards();
+    }
+    // Match resolveExecutor in server-go/internal/board, including misplaced selectors.
+    if ('execution' in input || 'link' in input || 'hold' in input) requireGoBoards();
+    const selectors = ['bot', 'room', 'squad', 'botId', 'squadId', 'roomId', 'runId', 'threadId', 'taskId', 'goalId', 'operationId', 'paneId'];
+    if (selectors.some(key => key in input)) requireGoBoards();
 }
 
 /** A stop must hold this long to move a card: a chat flips through states as it answers. */
@@ -558,6 +588,8 @@ export class BoardService {
     private readonly filesDir: string | null;
     /** Project boards files by project folder. */
     private readonly projects = new Map<string, ProjectState>();
+    /** A local safety hold stays in boards.json and never becomes a teammate's instruction. */
+    private readonly localHolds = new WeakSet<Card>();
     /** Boards and cards kept in a project whose file no longer has them (a pull, a branch switch): hidden, their local state kept until they come back. */
     private readonly absent = new Set<string>();
     private readonly issueCli: IssueCli;
@@ -695,7 +727,7 @@ export class BoardService {
     private cardView(c: Card, panes: Map<string, SnapPane> | null): CardView {
         const { chat, ...fields } = c;
         const rest = { ...fields, attachments: c.attachments ?? [] };
-        if (!chat) return { ...rest, needsYou: false };
+        if (!chat) return { ...rest, needsYou: c.column === 'doing' && c.execution?.status === 'waiting' };
         // herdr down: the chat's state is unknown, not gone.
         const pane = panes?.get(chat.paneId);
         const status = !panes ? 'unknown' : !pane ? 'gone' : pane.agent ? pane.agent_status || 'unknown' : 'gone';
@@ -955,6 +987,7 @@ export class BoardService {
     // ── Cards ──────────────────────────────────────────────────────
 
     async addCard(boardIdOrName: string, input: Record<string, unknown>, from?: { threadId?: string }): Promise<{ card: CardView; error?: string }> {
+        checkAgentCard(input);
         this.syncProjects();
         const board = this.findBoard(boardIdOrName);
         let title = text(input.title, 'title', TITLE_MAX)?.trim();
@@ -1013,6 +1046,7 @@ export class BoardService {
     async updateCard(id: string, input: Record<string, unknown>, from?: { threadId?: string }): Promise<{ card: CardView; error?: string }> {
         this.syncProjects();
         const card = this.findCard(id);
+        checkAgentCard(input, card);
         const title = text(input.title, 'title', TITLE_MAX)?.trim();
         if (input.title !== undefined && !title) throw new BoardError(400, 'bad_request', 'a card needs a title');
         const column = columnOf(input.column);
@@ -1103,7 +1137,9 @@ export class BoardService {
     async runCard(id: string, input: Record<string, unknown>, from?: { threadId?: string }): Promise<{ card: CardView; error?: string }> {
         this.syncProjects();
         const card = this.findCard(id);
+        checkAgentCard(input, card);
         const pane = optional(input.pane, 'pane') ?? undefined;
+        if (pane && this.cards.some(c => c.execution?.paneId === pane || (c.chat?.paneId === pane && goCard(c)))) requireGoBoards();
         const error = await this.startCard(card, { pane }, from);
         void this.autoRun(card.boardId);
         return { card: this.card(card.id), ...(error ? { error } : {}) };
@@ -1113,6 +1149,7 @@ export class BoardService {
     async sendCard(id: string, input: Record<string, unknown>, from?: { threadId?: string }): Promise<{ card: CardView; error?: string }> {
         this.syncProjects();
         const card = this.findCard(id);
+        checkAgentCard(input, card);
         const note = text(input.text, 'text')?.trim();
         if (!note) throw new BoardError(400, 'bad_request', 'say what to send');
         const host = this.options.herdr();
@@ -1152,7 +1189,7 @@ export class BoardService {
         if (!host.online()) throw new BoardError(502, 'herdr_unavailable', 'herdr is not running');
         const snap = (host.snapshot() ?? {}) as { panes?: SnapPane[]; workspaces?: { workspace_id: string; label?: string }[] };
         const labels = new Map((snap.workspaces ?? []).map(w => [w.workspace_id, w.label || w.workspace_id]));
-        const held = new Set(this.cards.flatMap(c => (c.chat ? [c.chat.paneId] : [])));
+        const held = new Set(this.cards.map(c => c.chat?.paneId ?? c.execution?.paneId));
         const senders = new Set(this.boards.flatMap(b => (b.gather ? [b.gather.paneId] : [])));
         const panes = [...(snap.panes ?? [])].filter(p => p.agent).sort((a, b) => byId(a.pane_id, b.pane_id));
         const here = spacesOf(boardPlace(board), this.workspaces());
@@ -1189,7 +1226,7 @@ export class BoardService {
             this.options.changed(board.id);
         }
         const live = new Map(panes.map(p => [p.pane_id, p]));
-        const mine = this.cardsOf(board.id).filter(c => c.tracked && c.chat && live.has(c.chat.paneId));
+        const mine = this.cardsOf(board.id).filter(c => c.tracked && c.chat && !goCard(c) && live.has(c.chat.paneId));
         const cards = mine.map(c => ({ id: c.id, paneId: c.chat!.paneId, agent: c.chat!.agent, status: live.get(c.chat!.paneId)!.agent_status || 'unknown' }));
         const done = (more: { paneId?: string; error?: string } = {}) => ({ board: this.boardView(board, this.panes()), added, cards: cards.map(c => c.id), ...more });
         if (!cards.length) return done(wrong ? { error: wrong } : {});
@@ -1240,6 +1277,7 @@ export class BoardService {
 
     /** Opens the card's chat and sends it the card; returns the error that stopped it, if one did. */
     private async startCard(card: Card, opts: { pane?: string }, from?: { threadId?: string }): Promise<string | undefined> {
+        if (goCard(card)) requireGoBoards();
         if (this.starting.has(card.id)) return undefined;
         const board = this.boards.find(b => b.id === card.boardId);
         const host = this.options.herdr();
@@ -1321,7 +1359,7 @@ export class BoardService {
                 const doing = busy.size;
                 if (doing >= board.parallel) return;
                 // A card that failed to start waits for the person (edit or move clears it).
-                const next = this.cardsOf(boardId, 'todo').find(c => !c.error && !this.starting.has(c.id));
+                const next = this.cardsOf(boardId, 'todo').find(c => !c.error && !goCard(c) && !this.starting.has(c.id));
                 if (!next) return;
                 await this.startCard(next, {});
             }
@@ -1596,7 +1634,7 @@ export class BoardService {
             list.sort((a, b) => Number(!a.startedAt) - Number(!b.startedAt) || byId(a.id, b.id));
             for (const c of list.slice(1)) {
                 changed = true;
-                if (c.chat || c.attachments?.length) {
+                if (c.chat || c.attachments?.length || goCard(c)) {
                     delete c.issue;
                     c.updatedAt = nowIso();
                     continue;
@@ -1613,7 +1651,7 @@ export class BoardService {
         const sync = board.issues!;
         let changed = false;
         for (const c of this.cards) {
-            if (c.boardId !== board.id || !this.shown(c) || !c.issue || c.issue.number !== i.number || !sameRepo(c.issue, sync)) continue;
+            if (c.boardId !== board.id || !this.shown(c) || !c.issue || c.issue.number !== i.number || !sameRepo(c.issue, sync) || goCard(c)) continue;
             if (i.url && c.issue.url !== i.url) {
                 c.issue = { ...c.issue, url: i.url };
                 changed = true;
@@ -1797,6 +1835,7 @@ export class BoardService {
                     continue;
                 }
                 const c = found;
+                if (goCard(c)) continue;
                 if (c.item?.id !== item.id) {
                     c.item = { id: item.id };
                     changed = true;
@@ -2356,17 +2395,36 @@ export class BoardService {
             } else if (this.absent.delete(id)) changed = true;
             put(card, 'title', title);
             put(card, 'body', typeof ce.body === 'string' ? ce.body : '');
-            if ((COLUMNS as readonly unknown[]).includes(ce.column)) put(card, 'column', ce.column);
+            // Only the kind travels. A change, including a switch back to an
+            // agent, invalidates the local target but never an existing run.
+            const kind = 'executor' in ce ? executorKind(ce.executor) : 'agent';
+            const local = 'executor' in card ? executorKind(card.executor) : 'agent';
+            const busy = this.starting.has(id) || 'execution' in card;
+            if (kind !== local && !busy && !card.chat) {
+                putJson(card, 'executor', kind === 'agent' ? undefined : { kind });
+                put(card, 'hold', true);
+            }
+            // A pull can park a queued task. It cannot release a local hold or requeue a live chat.
+            const held = ce.hold === true;
+            const takeProgress = !busy && !(card.chat && (kind !== local || held || ce.column === 'todo'));
+            if (takeProgress && (COLUMNS as readonly unknown[]).includes(ce.column)) put(card, 'column', ce.column);
+            if (takeProgress && held && card.column === 'todo') put(card, 'hold', true);
+            if (card.hold && !held) this.localHolds.add(card);
+            else this.localHolds.delete(card);
             if (typeof ce.order === 'number' && Number.isInteger(ce.order) && ce.order >= 0) put(card, 'order', ce.order);
-            put(card, 'agent', agentFrom(ce.agent));
-            put(card, 'model', str(ce.model));
-            put(card, 'reasoningEffort', str(ce.reasoningEffort)?.trim().toLowerCase());
+            if (card.executor || kind === 'agent') {
+                put(card, 'agent', card.executor ? undefined : agentFrom(ce.agent));
+                put(card, 'model', card.executor ? undefined : str(ce.model));
+                put(card, 'reasoningEffort', card.executor ? undefined : str(ce.reasoningEffort)?.trim().toLowerCase());
+            }
             putJson(card, 'issue', issueRefFrom(ce.issue));
             putJson(card, 'item', itemRefFrom(ce.item));
             keep(card, 'createdAt', ce.createdAt);
             keep(card, 'updatedAt', ce.updatedAt);
-            put(card, 'startedAt', str(ce.startedAt));
-            put(card, 'finishedAt', str(ce.finishedAt));
+            if (takeProgress) {
+                put(card, 'startedAt', str(ce.startedAt));
+                put(card, 'finishedAt', str(ce.finishedAt));
+            }
         }
         for (const c of this.cards) {
             if (c.boardId !== board.id || seen.has(c.id) || this.absent.has(c.id)) continue;
@@ -2392,6 +2450,8 @@ export class BoardService {
                     body: c.body,
                     column: c.column,
                     order: c.order,
+                    hold: c.column === 'todo' && c.hold === true && !this.localHolds.has(c) ? true : undefined,
+                    executor: 'executor' in c || 'execution' in c ? { kind: executorKind(c.executor) } : undefined,
                     agent: c.agent,
                     model: c.model,
                     reasoningEffort: c.reasoningEffort,
@@ -2460,6 +2520,7 @@ export class BoardService {
             const ids = new Set(this.boards.map(b => b.id));
             this.cards = Array.isArray(raw.cards) ? raw.cards.filter(c => c?.id && ids.has(c.boardId) && (COLUMNS as readonly string[]).includes(c.column)) : [];
             for (const c of this.cards) {
+                if (c.hold && 'executor' in c && !c.executor?.id) this.localHolds.add(c);
                 if (c.attachments === undefined) continue;
                 c.attachments = Array.isArray(c.attachments) ? c.attachments.filter(a => a?.id && a.name && a.path) : [];
                 if (!c.attachments.length) delete c.attachments;

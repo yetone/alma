@@ -9,7 +9,11 @@ import (
 // jobBotID is the bot a job belongs to: payload.botId, "" for the default
 // Alma agent's.
 func jobBotID(job any) string {
-	id := strings.TrimSpace(toStr(get(get(job, "payload"), "botId")))
+	return routineBotID(get(job, "payload"))
+}
+
+func routineBotID(payload any) string {
+	id := strings.TrimSpace(toStr(get(payload, "botId")))
 	switch id {
 	case "", "alma", "undefined", "null":
 		return ""

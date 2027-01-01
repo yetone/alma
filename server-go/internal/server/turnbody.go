@@ -580,7 +580,7 @@ func (s *Server) turnSkillsBody(ctx context.Context, db *sql.DB, threadID, prepa
 		o := turnprep.OfferedSkill{ID: id, Name: name, Offered: true}
 		if offerGated[strings.ToLower(name)] {
 			var why string
-			if o.Offered, why = offerGate(threadID, name, nb != nil, nodeOffered[id], skillOfferGate(ctx, db, name)); why != "" {
+			if o.Offered, why = offerGate(threadID, name, nb != nil, nodeOffered[id], s.skillOfferGate(ctx, db, name)); why != "" {
 				return turnprep.Body{Why: why}
 			}
 		}

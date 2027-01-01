@@ -1976,7 +1976,9 @@ func (o *Orchestrator) afterRoomPost(ctx context.Context, host RoomHost, roomID,
 		o.emitRoomChanged(ctx, roomID)
 		return
 	}
-	o.DispatchReadyGoalTasks(ctx, roomID)
+	if fresh.Goal != nil {
+		o.dispatchReadyGoalTasks(ctx, roomID, fresh.Goal.ID, true)
+	}
 	o.wakeRoomBots(ctx, fresh, botID, nil)
 	o.emitRoomChanged(ctx, roomID)
 }

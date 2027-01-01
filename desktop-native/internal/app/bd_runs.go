@@ -546,7 +546,7 @@ func (a *App) bdRunsEmpty(c *ui.Context, p *theme.Palette, st *bdState) {
 		AlignItems(ui.Center).Justify(ui.Center).Gap(10).Children(func() {
 		ui.Icon(c, bdIRuns).Size(22, 22).TextColor(p.MutedForeground.Alpha(0.65))
 		ui.Text(c, i18n.T("board.runs.emptyTitle", "No Autopilot runs yet")).FontSize(14).FontWeight(500).TextColor(p.Foreground)
-		ui.Text(c, i18n.T("board.runs.emptyDesc", "Start Autopilot on any card — AI will automatically choose and verify the right check for your project.")).
+		ui.Text(c, i18n.T("board.runs.emptyDesc", "Start Autopilot on a coding agent card. AI will choose and run the right check for your project.")).
 			FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).MaxWidth(420).TextAlign(ui.Center)
 		ui.Row(c).Gap(8).Margin(6, 0, 0, 0).Children(func() {
 			if g4Btn(c.Key("bd-runs-cfg"), p, g4B{v: g4Outline, sm: true, icon: bdISettings, iconSize: 12, label: i18n.T("board.runs.configure", "Autopilot settings")}).Clicked() {
@@ -1333,7 +1333,7 @@ func (a *App) bdRunsWorkspace(c *ui.Context, p *theme.Palette, st *bdState, run 
 						if idx > 0 {
 							ui.Box(c).Height(1).FillWidth().Background(p.Border.Alpha(.55))
 						}
-						ui.Row(c.Key("q:"+q.ID)).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
+						ui.Row(c.Key("q:" + q.ID)).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
 							ui.Text(c, fmt.Sprintf("%d.", idx+1)).Font(theme.FontMono).FontSize(11).TextColor(p.MutedForeground).Padding(1, 0, 0, 0).Shrink(0)
 							ui.Text(c, q.Text).Grow(1).MinWidth(0).FontSize(12.5).LineHeight(1.4).TextColor(p.Foreground).MaxLines(3).Ellipsis("…")
 							g := ghostIcon{w: 18, radius: 5, icon: 10, fg: p.MutedForeground, hoverFg: p.Foreground}
@@ -1558,6 +1558,7 @@ func (a *App) bdOverviewView(c *ui.Context, p *theme.Palette) {
 					ui.Text(c, i18n.T("board.needsYou", "Needs you")).FontSize(12.5).FontWeight(600).TextColor(p.Foreground).PaddingStart(2)
 					for _, cd := range ov.NeedsYouCards {
 						cd := cd
+						opened := false
 						row := ui.ButtonBase(c.Key("ov-ny:"+cd.ID)).FillWidth().Padding(12, 15).Radius(10).
 							Background(p.Card).Border(1, p.Border).Row().Gap(10).AlignItems(ui.Center).Label(cd.Title)
 						row.Children(func() {
@@ -1566,8 +1567,11 @@ func (a *App) bdOverviewView(c *ui.Context, p *theme.Palette) {
 								ui.Text(c, cd.BoardName).Font(theme.FontMono).FontSize(10.5).TextColor(p.SecondaryFg).NoWrap()
 							})
 							ui.Text(c, cd.Title).Grow(1).MinWidth(0).FontSize(13).FontWeight(500).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+							if cd.Executor != nil {
+								opened = a.bdExecutorChip(c, p, st, &cd.bdCard)
+							}
 						})
-						if row.Clicked() {
+						if row.Clicked() && !opened {
 							st.view = "board"
 							a.bdSelect(cd.BoardID)
 						}
@@ -1580,10 +1584,15 @@ func (a *App) bdOverviewView(c *ui.Context, p *theme.Palette) {
 					ui.Text(c, i18n.T("board.column.doing", "In progress")).FontSize(12.5).FontWeight(600).TextColor(p.Foreground).PaddingStart(2)
 					for _, cd := range ov.ActiveCards {
 						cd := cd
+						opened := false
 						row := ui.ButtonBase(c.Key("ov-act:"+cd.ID)).FillWidth().Padding(11, 15).Radius(10).
 							Background(p.Card).Border(1, p.Border).Row().Gap(10).AlignItems(ui.Center).Label(cd.Title)
 						row.Children(func() {
-							hdsWorking(c, p.MutedForeground, 9)
+							if _, status, ok := bdStatus(&cd.bdCard); ok {
+								bdStatusMark(c, p, status, "ov:"+cd.ID)
+							} else {
+								hdsWorking(c, p.MutedForeground, 9)
+							}
 							ui.Box(c).Height(20).Padding(0, 7).Radius(5).Background(p.Secondary).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
 								ui.Text(c, cd.BoardName).Font(theme.FontMono).FontSize(10.5).TextColor(p.SecondaryFg).NoWrap()
 							})
@@ -1595,8 +1604,11 @@ func (a *App) bdOverviewView(c *ui.Context, p *theme.Palette) {
 								}
 								ui.Text(c, pl).Font(theme.FontMono).FontSize(11).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").MaxWidth(240)
 							}
+							if cd.Executor != nil {
+								opened = a.bdExecutorChip(c, p, st, &cd.bdCard)
+							}
 						})
-						if row.Clicked() {
+						if row.Clicked() && !opened {
 							st.view = "board"
 							a.bdSelect(cd.BoardID)
 						}

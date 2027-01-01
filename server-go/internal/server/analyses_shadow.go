@@ -140,7 +140,7 @@ func (s *Server) analysesInputs(ctx context.Context, db *sql.DB, threadID string
 		}
 		name, _ := sk.Val("name").(string)
 		if offerGated[strings.ToLower(name)] {
-			offered, why := offerGate(threadID, name, false, false, skillOfferGate(ctx, db, name))
+			offered, why := offerGate(threadID, name, false, false, s.skillOfferGate(ctx, db, name))
 			if why != "" {
 				return a, why
 			}

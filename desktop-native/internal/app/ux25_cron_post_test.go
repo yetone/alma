@@ -133,6 +133,9 @@ func newCronChatRig(t *testing.T, lang string, failJob bool) *cronChatRig {
 	fxWithLang(t, lang)
 	r := &cronChatRig{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		if cronEmptyRoster(w, q) {
+			return
+		}
 		if q.Method != http.MethodGet {
 			raw, _ := io.ReadAll(q.Body)
 			r.mu.Lock()
@@ -261,6 +264,9 @@ func TestCronNewTaskChineseShot(t *testing.T) {
 func TestCronEditLongPromptAndHeartbeat(t *testing.T) {
 	fxWithLang(t, "en")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if cronEmptyRoster(w, r) {
+			return
+		}
 		w.Write([]byte(`[]`))
 	}))
 	defer srv.Close()

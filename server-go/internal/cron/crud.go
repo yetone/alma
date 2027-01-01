@@ -3,7 +3,6 @@ package cron
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"sort"
 	"strings"
@@ -141,6 +140,64 @@ func (s *Service) removeJob(t *task, id any) (bool, error) {
 	return true, nil
 }
 
+var errRunDestination = errors.New("Wait for the current run to finish before changing the bot or where results go.")
+
+// A run (including retries and recovery) reads its job again at delivery.
+// Keep the owner and destination stable until then. Other edits and a save
+// that repeats the same destination are safe.
+func changesRunDestination(job *jsonx.Object, patch any, merged *jsonx.Object) bool {
+	if mode := get(patch, "executionMode"); !isUndef(mode) && !strictEq(mode, job.Val("executionMode")) {
+		return true
+	}
+	before := job.Val("payload")
+	if routineBotID(before) != routineBotID(merged) {
+		return true
+	}
+	for _, key := range []string{"threadId", "deliverTo", "viaAgent", "botCheckIn", "personalCheckIn"} {
+		old, next := get(before, key), get(merged, key)
+		if (truthy(old) || truthy(next)) && !strictEq(old, next) {
+			return true
+		}
+	}
+	oldPlatform, _ := getDeliveryPlatform(before)
+	nextPlatform, _ := getDeliveryPlatform(merged)
+	return truthy(get(merged, "deliverTo")) && oldPlatform != nextPlatform
+}
+
+// An owner change is explicit. Never infer the new owner from the chat
+// that requested the original job, or carry its destination to another bot.
+func (s *Service) updateRoutineOwner(before, patch any, merged *jsonx.Object) error {
+	if !hasIn(patch, "botId") {
+		return nil
+	}
+	if v := get(patch, "botId"); v != nil {
+		if _, ok := v.(string); !ok {
+			return errors.New("botId must be a bot ID or slug")
+		}
+	}
+	if b, ok, err := s.routineBot(merged); err != nil {
+		return err
+	} else if ok {
+		merged.Set("botId", b.ID)
+	} else {
+		merged.Delete("botId")
+	}
+	if routineBotID(before) == routineBotID(merged) {
+		return nil
+	}
+	for _, key := range []string{"botCheckIn", "personalCheckIn", "viaAgent"} {
+		if truthy(get(before, key)) || truthy(get(merged, key)) {
+			return errors.New("cannot change the bot of a check-in or personal agent routine")
+		}
+	}
+	for _, key := range []string{"threadId", "deliverTo", "deliveryPlatform"} {
+		if !hasIn(patch, key) {
+			merged.Delete(key)
+		}
+	}
+	return nil
+}
+
 // updateJob is CronService.updateJob; nil job when there is none with id.
 func (s *Service) updateJob(t *task, id any, patch any) (*jsonx.Object, error) {
 	s.reloadJobs()
@@ -155,6 +212,9 @@ func (s *Service) updateJob(t *task, id any, patch any) (*jsonx.Object, error) {
 	assign(merged, get(patch, "payload"))
 	if _, err := getDeliveryPlatform(merged); err != nil {
 		return nil, err
+	}
+	if k := mapKey(id); (s.active[k] != nil || s.pending[k] != nil) && changesRunDestination(job, patch, merged) {
+		return nil, errRunDestination
 	}
 	if pp := get(patch, "payload"); truthy(pp) {
 		switch pp.(type) {
@@ -197,6 +257,9 @@ func (s *Service) updateJob(t *task, id any, patch any) (*jsonx.Object, error) {
 			return nil, err
 		}
 	}
+	if err := s.updateRoutineOwner(job.Val("payload"), get(patch, "payload"), merged); err != nil {
+		return nil, err
+	}
 	if v := get(patch, "name"); !isUndef(v) {
 		job.Set("name", v)
 	}
@@ -224,8 +287,7 @@ func (s *Service) updateJob(t *task, id any, patch any) (*jsonx.Object, error) {
 		job.Set("enabled", v)
 	}
 	if pp := get(patch, "payload"); !isUndef(pp) {
-		p := spread(job.Val("payload"))
-		assign(p, pp)
+		p := merged
 		if v, ok := p.Get("timeoutSeconds"); ok && v == nil {
 			p.Delete("timeoutSeconds")
 		}
@@ -406,30 +468,24 @@ func (s *Service) livePhases() *jsonx.Object {
 // in a bot's chat (payload.threadId, else sourceThreadId) is that bot's.
 // The default Alma agent's jobs carry no botId.
 func (s *Service) tagRoutineBot(payload *jsonx.Object) error {
-	if payload == nil || s.Bot == nil {
+	if payload == nil {
+		return nil
+	}
+	if strings.TrimSpace(toStr(get(payload, "botId"))) == "alma" {
+		payload.Delete("botId")
+		return nil
+	}
+	if b, ok, err := s.routineBot(payload); err != nil {
+		return err
+	} else if ok {
+		payload.Set("botId", b.ID)
+		return nil
+	}
+	if s.Bot == nil || s.ThreadBot == nil {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	raw := strings.TrimSpace(toStr(get(payload, "botId")))
-	if raw == "undefined" || raw == "null" {
-		raw = ""
-	}
-	if raw == "alma" {
-		payload.Delete("botId")
-		return nil
-	}
-	if raw != "" {
-		b, ok := s.Bot(ctx, raw)
-		if !ok {
-			return fmt.Errorf("Bot %s not found", raw)
-		}
-		payload.Set("botId", b.ID)
-		return nil
-	}
-	if s.ThreadBot == nil {
-		return nil
-	}
 	for _, k := range []string{"threadId", "sourceThreadId"} {
 		tid := strings.TrimSpace(toStr(get(payload, k)))
 		if tid == "" || tid == "undefined" || tid == "null" {

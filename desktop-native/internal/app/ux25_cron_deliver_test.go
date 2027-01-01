@@ -99,6 +99,42 @@ func TestCronDeliverDialog(t *testing.T) {
 	}
 }
 
+// The original delivery picker can also change a running job's target.
+// A refused save must be visible in Settings and keep the old destination.
+func TestCronBusyDelivery(t *testing.T) {
+	sh := newSettingsHarnessWith(t, "cron", 800, func(w http.ResponseWriter, r *http.Request) bool {
+		switch r.URL.Path {
+		case "/api/cron/jobs":
+			w.Write([]byte(`[{"id":"j","name":"News","enabled":true,"scheduleType":"every","schedule":"1h","executionMode":"isolated","payload":{"deliverTo":"channel","deliveryPlatform":"discord"}}]`))
+		case "/api/cron/jobs/j/runs":
+			w.Write([]byte("[]"))
+		case "/api/cron/jobs/j":
+			w.WriteHeader(http.StatusConflict)
+			w.Write([]byte(`{"error":"busy"}`))
+		default:
+			return false
+		}
+		return true
+	})
+	sh.tt.SetRendering(false)
+	frames := func() { sh.frames(30) }
+	frames()
+	sh.click(t, "Recent runs")
+	frames()
+	sh.click(t, "Deliver results to")
+	frames()
+	cronPickPlat(t, sh.tt, "Discord", "Alma", frames)
+	sh.click(t, "Save")
+	st := pageState[cronState](&sh.a.sw, "cron")
+	if st.jobs[0].Payload.DeliverTo != "channel" {
+		t.Fatal("destination changed before the server accepted it")
+	}
+	frames()
+	if st.jobs[0].Payload.DeliverTo != "channel" || !sh.tt.HasText("Wait for this run to finish before changing the bot or destination.") {
+		t.Fatalf("no explanation or wrong destination: %q", sh.tt.Texts())
+	}
+}
+
 // Back to Alma clears the target; a blank chat id is no target.
 func TestCronDeliverPatch(t *testing.T) {
 	for _, c := range []struct{ plat, to, want string }{

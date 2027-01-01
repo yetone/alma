@@ -237,6 +237,31 @@ func TestCostLimitResumed(t *testing.T) {
 	}
 }
 
+func TestCostLimitKeepsPanesAcrossRestart(t *testing.T) {
+	g := newCostRig(t, Policy{MaxCostUSD: 5, Tracks: twoTracks})
+	g.runner.spend("hc:t1", 3)
+	g.runner.spend("hc:t2", 2)
+	g.watch(time.Minute) // measure
+	g.watch(time.Minute) // pause
+
+	g.mgr = NewManager(g.dir, g.runner, func() time.Time { return g.now })
+	if r := g.run(); r.Status != "needs_you" || !r.CostLimitReached() {
+		t.Fatalf("after restart: %s, spent %v", r.Status, r.CostUSD)
+	}
+	for _, pane := range []string{"hc:t1", "hc:t2"} {
+		if !g.mgr.HasPane(pane) {
+			t.Errorf("the board could claim %s while waiting for a new budget", pane)
+		}
+	}
+	if _, err := g.mgr.ResumeRun(t.Context(), "c"); err != nil {
+		t.Fatal(err)
+	}
+	g.watch(time.Minute)
+	if r := g.run(); r.Status != "running" || r.CostBase != 5 {
+		t.Errorf("after resume: %s, cost base %v", r.Status, r.CostBase)
+	}
+}
+
 // -1 is no limit, and an agent whose spending can't be told stops nothing.
 func TestCostWithoutALimit(t *testing.T) {
 	g := newCostRig(t, Policy{MaxCostUSD: -1})

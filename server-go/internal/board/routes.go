@@ -108,8 +108,23 @@ func (s *Service) Register(r *router.Registry, group string) {
 		return s.LandCardRun(router.Param(req, "cardId"), b)
 	})
 
-	route(http.MethodPatch, "/api/boards/cards/:cardId", func(req *http.Request, b *jsonx.Object) (any, error) {
+	// Dedicated dispatch paths prevent clients talking to older servers
+	// from silently starting a default agent when new fields are ignored.
+	dispatch := func(run func(*http.Request, *jsonx.Object) (any, error)) func(*http.Request, *jsonx.Object) (any, error) {
+		return func(req *http.Request, b *jsonx.Object) (any, error) {
+			if !b.Has("executor") && !b.Has("hold") && !b.Has("link") {
+				return nil, bad("dispatch needs executor, hold or link")
+			}
+			return run(req, b)
+		}
+	}
+	edit := func(req *http.Request, b *jsonx.Object) (any, error) {
 		return s.UpdateCard(router.Param(req, "cardId"), b, fromOf(b))
+	}
+	route(http.MethodPatch, "/api/boards/cards/:cardId", edit)
+	route(http.MethodPatch, "/api/boards/cards/:cardId/dispatch", dispatch(edit))
+	route(http.MethodPost, "/api/boards/cards/:cardId/link", func(req *http.Request, b *jsonx.Object) (any, error) {
+		return s.LinkCard(req.Context(), router.Param(req, "cardId"), b)
 	})
 	route(http.MethodDelete, "/api/boards/cards/:cardId", func(req *http.Request, _ *jsonx.Object) (any, error) {
 		return ok(s.DeleteCard(router.Param(req, "cardId")))
@@ -133,6 +148,9 @@ func (s *Service) Register(r *router.Registry, group string) {
 	route(http.MethodGet, "/api/boards/by-pane/:paneId", func(req *http.Request, _ *jsonx.Object) (any, error) {
 		return s.ByPane(router.Param(req, "paneId")), nil
 	})
+	route(http.MethodGet, "/api/boards/by-thread/:threadId", func(req *http.Request, _ *jsonx.Object) (any, error) {
+		return s.ByThread(router.Param(req, "threadId")), nil
+	})
 
 	route(http.MethodGet, "/api/boards", func(*http.Request, *jsonx.Object) (any, error) {
 		return wrap("boards", s.List(), nil)
@@ -151,9 +169,11 @@ func (s *Service) Register(r *router.Registry, group string) {
 	route(http.MethodDelete, "/api/boards/:boardId", func(req *http.Request, _ *jsonx.Object) (any, error) {
 		return ok(s.DeleteBoard(router.Param(req, "boardId")))
 	})
-	route(http.MethodPost, "/api/boards/:boardId/cards", func(req *http.Request, b *jsonx.Object) (any, error) {
+	add := func(req *http.Request, b *jsonx.Object) (any, error) {
 		return s.AddCard(req.Context(), router.Param(req, "boardId"), b, fromOf(b))
-	})
+	}
+	route(http.MethodPost, "/api/boards/:boardId/cards", add)
+	route(http.MethodPost, "/api/boards/:boardId/cards/dispatch", dispatch(add))
 	// Every agent chat no card holds becomes a card here; a chat is sent to word them (docs/board.md).
 	route(http.MethodPost, "/api/boards/:boardId/gather", func(req *http.Request, b *jsonx.Object) (any, error) {
 		return s.Gather(router.Param(req, "boardId"), fromOf(b))
@@ -228,13 +248,25 @@ func send(w http.ResponseWriter, r *http.Request, v any, err error) {
 	default:
 		log.Printf("[board] %v", err)
 	}
+	var owner *linkedConflict
+	if errors.As(err, &owner) {
+		writeError(w, r, status, code, err.Error(), owner.cardID)
+		return
+	}
 	sendError(w, r, status, code, err.Error())
 }
 
 func sendError(w http.ResponseWriter, r *http.Request, status int, code, msg string) {
+	writeError(w, r, status, code, msg, "")
+}
+
+func writeError(w http.ResponseWriter, r *http.Request, status int, code, msg, cardID string) {
 	e := jsonx.NewRecord(2)
 	e.Set("code", code)
 	e.Set("message", msg)
+	if cardID != "" {
+		e.Set("cardId", cardID)
+	}
 	out := jsonx.NewRecord(1)
 	out.Set("error", e)
 	httpx.JSON(w, r, status, out)

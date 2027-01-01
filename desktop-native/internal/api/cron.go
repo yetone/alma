@@ -45,6 +45,11 @@ type CronJobPayload struct {
 	// DeliveryPlatform (telegram when empty, discord or weixin).
 	DeliverTo        string `json:"deliverTo,omitempty"`
 	DeliveryPlatform string `json:"deliveryPlatform,omitempty"`
+	// Check-ins belong to their agent. ViaAgent hands the result to
+	// the personal agent and cannot be combined with a bot.
+	BotCheckIn      bool `json:"botCheckIn,omitempty"`
+	PersonalCheckIn bool `json:"personalCheckIn,omitempty"`
+	ViaAgent        bool `json:"viaAgent,omitempty"`
 }
 
 // CronUpdate is PUT /api/cron/jobs/:id; the server merges a payload

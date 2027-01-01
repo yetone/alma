@@ -500,7 +500,7 @@ func (a *App) bdCardFiles(c *ui.Context, p *theme.Palette, cd *bdCard, up func(*
 // bdAttachUp attaches a file that has arrived to card id: shown on it at
 // once, then claimed on the server.
 func (a *App) bdAttachUp(st *bdState, id string, u *bdUp) {
-	a.bdMutate(http.MethodPatch, bdPath("cards", id), map[string]any{"attach": []string{u.id}}, func(_ *bdCard, _ string, err error) {
+	a.bdMutateOf(st, http.MethodPatch, bdPath("cards", id), map[string]any{"attach": []string{u.id}}, func(_ *bdCard, _ string, err error) {
 		st.detForm.ups = bdDropUp(st.detForm.ups, u.key)
 		if err != nil {
 			a.pushToast(toastError, i18n.T("board.files.failed", "Couldn't add {{name}}: {{error}}", "name", u.name, "error", err.Error()), "")
@@ -520,7 +520,7 @@ func (a *App) bdDetach(st *bdState, id, attID string) {
 		}
 		cd.Attachments = rest
 	}
-	a.bdMutate(http.MethodPatch, bdPath("cards", id), map[string]any{"detach": []string{attID}}, func(_ *bdCard, _ string, err error) {
+	a.bdMutateOf(st, http.MethodPatch, bdPath("cards", id), map[string]any{"detach": []string{attID}}, func(_ *bdCard, _ string, err error) {
 		if err != nil {
 			a.pushToast(toastError, i18n.T("board.files.removeFailed", "Couldn't remove the file: {{error}}", "error", err.Error()), "")
 		}

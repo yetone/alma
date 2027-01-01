@@ -63,8 +63,9 @@ func (s *Server) boardGoRegister(r *router.Registry) {
 	gen := &toolgen.Service{DB: s.DB, Net: st}
 	ask := s.herdrAsk(gen, boardNameSystem, boardNameTimeout)
 	s.boards = board.New(board.Options{
-		File: filepath.Join(dir, "boards.json"),
-		Host: func() board.Host { return boardHost{s, s.herdrRT, s.herdrSvc} },
+		File:      filepath.Join(dir, "boards.json"),
+		Host:      func() board.Host { return boardHost{s, s.herdrRT, s.herdrSvc} },
+		Executors: boardExecutors{s},
 		NameCard: func(_ context.Context, details string) (string, error) {
 			text, err := ask(slice16G162(details, 2000) + threadshttp.TitleLanguageHint([]string{details}))
 			if err != nil {

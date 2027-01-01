@@ -552,6 +552,12 @@ func TestG162ReasoningEffort(t *testing.T) {
 	r.herdr.mu.Lock()
 	r.herdr.panes = append(r.herdr.panes, &Pane{PaneID: "w1:p9", Agent: "codex", AgentStatus: "idle"})
 	r.herdr.mu.Unlock()
+	// Even an explicit --pane must not start a second copy of this task.
+	_, err = r.svc.RunCard(cid, in("pane", "w1:p9"), From{})
+	wantErr(t, err, "active coding agent")
+	eq(t, len(r.herdr.starts()), 2)
+	r.status("w1:p1", "done")
+	r.clock.advance(r.svc, SettleTime)
 	if _, err := r.svc.RunCard(cid, in("pane", "w1:p9"), From{}); err != nil {
 		t.Fatal(err)
 	}

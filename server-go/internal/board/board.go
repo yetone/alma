@@ -152,6 +152,13 @@ type Attachment struct {
 
 // Card is one card as boards.json keeps it.
 type Card struct {
+	// Executor is nil for the original coding-agent path, including old cards.
+	Executor  *Executor
+	Execution *Execution
+	// Hold keeps a To do card out of auto-run. A local safeguard must
+	// not add a hold to the project when saving an unrelated edit.
+	Hold            bool
+	localHold       bool
 	ID              string
 	BoardID         string
 	Title           string
@@ -457,6 +464,9 @@ func sameJSON(a, b any) bool {
 }
 
 func effectiveVerify(c *Card, b *Board) *autopilot.VerifySpec {
+	if c != nil && c.Executor != nil {
+		return nil
+	}
 	var cv, bv *autopilot.VerifySpec
 	if c != nil {
 		cv = c.Verify
@@ -495,6 +505,9 @@ func effectiveVerify(c *Card, b *Board) *autopilot.VerifySpec {
 }
 
 func effectiveAutopilot(c *Card, b *Board) *autopilot.Policy {
+	if c != nil && c.Executor != nil {
+		return nil
+	}
 	if c != nil && c.Autopilot != nil {
 		return c.Autopilot
 	}

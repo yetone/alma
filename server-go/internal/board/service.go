@@ -70,6 +70,8 @@ type Options struct {
 	FilesDir string
 	// Host is herdr, nil while it is not set up here.
 	Host func() Host
+	// Executors runs and follows a card in a Bot, Room or Legion squad.
+	Executors Executors
 	// NameCard names a card from its details (the tool model), or "".
 	NameCard func(ctx context.Context, details string) (string, error)
 	// Changed: a board (or, with "", the list) changed.
@@ -100,14 +102,17 @@ type Service struct {
 	o        Options
 	filesDir string
 
-	mu          sync.Mutex
-	boards      []*Board
-	cards       []*Card
-	settle      map[string]*settleTimer
-	missing     map[string]int
-	starting    map[string]bool
-	autoRunning map[string]bool
-	seen        map[string]string
+	mu       sync.Mutex
+	boards   []*Board
+	cards    []*Card
+	settle   map[string]*settleTimer
+	missing  map[string]int
+	starting map[string]bool
+	// Herdr can publish a pane before Start returns its id to the board.
+	// Don't adopt that pane until its real owner is known.
+	allocatingPanes int
+	autoRunning     map[string]bool
+	seen            map[string]string
 	// projects is the project boards files by project folder (project.go).
 	projects map[string]*projectState
 	// absent is the boards and cards kept in a project whose file no
@@ -149,8 +154,11 @@ type Service struct {
 	// project's, not the person's.
 	fromProject bool
 
-	ap            *autopilot.Manager
-	watchdogBusy  atomic.Bool
+	ap           *autopilot.Manager
+	watchdogBusy atomic.Bool
+
+	executionChanges         chan struct{}
+	refreshing, refreshAgain bool
 }
 
 // New loads the boards and drops stale uploads.
@@ -158,7 +166,8 @@ func New(o Options) *Service {
 	s := &Service{
 		o: o, settle: map[string]*settleTimer{}, missing: map[string]int{}, starting: map[string]bool{},
 		autoRunning: map[string]bool{}, seen: map[string]string{}, stopped: make(chan struct{}),
-		projects: map[string]*projectState{}, absent: map[string]bool{},
+		executionChanges: make(chan struct{}, 1),
+		projects:         map[string]*projectState{}, absent: map[string]bool{},
 		issueRuns: map[string]time.Time{}, issueBusy: map[string]chan struct{}{}, finishing: map[string]bool{},
 		viewed: map[string]int64{}, remotes: map[string]remoteHit{},
 		projectRuns: map[string]time.Time{}, projectBusy: map[string]chan struct{}{}, projectAgain: map[string]bool{},
@@ -235,6 +244,7 @@ func (s *Service) Wait() {
 func (s *Service) Start() {
 	s.lock()
 	s.attach()
+	s.refreshExecutions()
 	s.unlock()
 	tick := s.o.Tick
 	if tick <= 0 {
@@ -243,10 +253,21 @@ func (s *Service) Start() {
 	go func() {
 		t := time.NewTicker(tick)
 		defer t.Stop()
+		var refresh <-chan time.Time
 		for {
 			select {
 			case <-s.stopped:
 				return
+			case <-s.executionChanges:
+				// Several native events often announce the same transition.
+				if refresh == nil {
+					refresh = time.After(150 * time.Millisecond)
+				}
+			case <-refresh:
+				refresh = nil
+				s.lock()
+				s.refreshExecutions()
+				s.unlock()
 			case <-t.C:
 				s.lock()
 				s.attach()
@@ -371,6 +392,17 @@ func (s *Service) CardWithBoard(id string) (*jsonx.Object, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A CLI status check immediately after native work (for example
+	// Legion debrief) need not wait for a broadcast or the next sweep.
+	if s.follows(c) {
+		ref := c.Execution
+		s.unlock()
+		s.refreshExecution(c, ref)
+		s.lock()
+		if c, err = s.findCard(id); err != nil {
+			return nil, err
+		}
+	}
 	return s.cardWithBoard(c), nil
 }
 
@@ -389,17 +421,52 @@ func (s *Service) cardWithBoard(c *Card) *jsonx.Object {
 // ByPane is the card whose chat is pane id (the latest started), with
 // its board; nulls when none.
 func (s *Service) ByPane(paneID string) *jsonx.Object {
+	id := trim(paneID)
+	return s.byExecution(func(c *Card) int {
+		if id != "" && c.paneID() == id {
+			if c.Column != "done" {
+				return 2
+			}
+			return 1
+		}
+		return 0
+	})
+}
+
+// ByThread lets a Bot, Room or commander find the card it works on.
+func (s *Service) ByThread(threadID string) *jsonx.Object {
+	id := trim(threadID)
+	return s.byExecution(func(c *Card) int {
+		e := c.Execution
+		if id == "" || e == nil || e.ThreadID != id && e.RunThreadID != id {
+			return 0
+		}
+		// A task and its enclosing goal can both be on the board. The
+		// worker's chat addresses the task, the room addresses the goal.
+		rank := 1
+		if e.RunThreadID == id && e.TaskID != "" || e.ThreadID == id && e.TaskID == "" {
+			rank++
+		}
+		if c.Column == "doing" {
+			rank += 2
+		}
+		return rank
+	})
+}
+
+func (s *Service) byExecution(rank func(*Card) int) *jsonx.Object {
 	s.lock()
 	defer s.unlock()
 	s.syncProjects()
-	id := trim(paneID)
 	var best *Card
+	bestRank := 0
 	for _, c := range s.cards {
-		if c.Chat == nil || c.Chat.PaneID != id || !s.shown(c) {
+		r := rank(c)
+		if r == 0 || !s.shown(c) {
 			continue
 		}
-		if best == nil || c.StartedAt > best.StartedAt {
-			best = c
+		if best == nil || r > bestRank || r == bestRank && c.StartedAt > best.StartedAt {
+			best, bestRank = c, r
 		}
 	}
 	if best == nil {
@@ -519,11 +586,22 @@ func chatStatus(c *Card, panes map[string]*Pane) (status, title string) {
 }
 
 func (s *Service) needsYou(c *Card, panes map[string]*Pane) bool {
+	if c.Column != "doing" {
+		return false
+	}
+	if c.Execution != nil {
+		return c.Execution.Status == "waiting"
+	}
+	if s.ap != nil {
+		if run := s.ap.SummaryOf(c.ID); run != nil && (run.Status == "needs_you" || run.Status == "paused") {
+			return true
+		}
+	}
 	if c.Chat == nil {
 		return false
 	}
 	st, _ := chatStatus(c, panes)
-	return st == "blocked" && c.Column == "doing"
+	return st == "blocked"
 }
 
 func (s *Service) cardView(c *Card, panes map[string]*Pane) *jsonx.Object {
@@ -808,6 +886,11 @@ func (s *Service) DeleteBoard(idOrName string) error {
 	if err != nil {
 		return err
 	}
+	for _, c := range s.cards {
+		if c.BoardID == b.ID && s.starting[c.ID] {
+			return conflict("a card is starting on this board")
+		}
+	}
 	var boards []*Board
 	for _, x := range s.boards {
 		if x != b {
@@ -867,6 +950,34 @@ func (s *Service) AddCard(ctx context.Context, boardIDOrName string, in *jsonx.O
 	if err != nil {
 		return nil, err
 	}
+	column, err := columnOf(in)
+	if err != nil {
+		return nil, err
+	}
+	if column == "" {
+		column = "todo"
+	}
+	target, err := s.resolveExecutor(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	if target != nil && column != "doing" && column != "todo" {
+		return nil, bad("add an executor card to To do or In progress")
+	}
+	var link *cardLink
+	if in.Has("link") {
+		o, ok := jsonx.AsObject(in.Val("link"))
+		if !ok || in.Has("executor") || column != "todo" || in.Val("hold") == true {
+			return nil, bad("link an existing execution without starting or holding the card")
+		}
+		link, err = s.lookupLink(ctx, o)
+		if err != nil {
+			return nil, err
+		}
+		if title == "" && trim(details) == "" {
+			title = clip(trim(collapse(link.ref.Name+" "+link.ref.ref())), titleMax)
+		}
+	}
 	// Only details: the card is named from them (Discord: edc).
 	if title == "" && trim(details) != "" {
 		title = s.nameCard(ctx, details)
@@ -875,13 +986,14 @@ func (s *Service) AddCard(ctx context.Context, boardIDOrName string, in *jsonx.O
 		return nil, bad("a card needs a title, or details to name it from")
 	}
 	s.lock()
-	column, err := columnOf(in)
-	if err != nil {
-		s.unlock()
-		return nil, err
+	defer s.unlock()
+	if !s.hasBoard(b) || s.absent[b.ID] {
+		return nil, conflict("the board no longer exists")
 	}
-	if column == "" {
-		column = "todo"
+	if link != nil {
+		if err := s.checkLink(link); err != nil {
+			return nil, err
+		}
 	}
 	stored := column
 	if column == "doing" {
@@ -889,8 +1001,7 @@ func (s *Service) AddCard(ctx context.Context, boardIDOrName string, in *jsonx.O
 	}
 	at := s.nowIso()
 	c := &Card{ID: newID("c"), BoardID: b.ID, Title: title, Body: details, Column: stored, Order: len(s.cardsOf(b.ID, stored)), CreatedAt: at, UpdatedAt: at}
-	if err := s.setPlace(c, in); err != nil {
-		s.unlock()
+	if err := s.configure(c, in, target, column); err != nil {
 		return nil, err
 	}
 	s.log(c, Event{Event: "created", To: c.Column})
@@ -903,10 +1014,12 @@ func (s *Service) AddCard(ctx context.Context, boardIDOrName string, in *jsonx.O
 		err = s.claim(c, staged)
 	}
 	if err != nil {
-		s.unlock()
 		return nil, err
 	}
 	s.cards = append(s.cards, c)
+	if link != nil {
+		s.adopt(c, link)
+	}
 	s.save()
 	s.changed(b.ID)
 	errMsg := ""
@@ -917,7 +1030,6 @@ func (s *Service) AddCard(ctx context.Context, boardIDOrName string, in *jsonx.O
 	if errMsg == "" {
 		s.autoRun(b.ID)
 	}
-	defer s.unlock()
 	return s.result(c, errMsg)
 }
 
@@ -1008,6 +1120,29 @@ func (s *Service) UpdateCard(id string, in *jsonx.Object, from From) (*jsonx.Obj
 	if err != nil {
 		return nil, err
 	}
+	if in.Has("link") {
+		return nil, bad("use the card's link action to adopt an execution")
+	}
+	if s.starting[c.ID] {
+		return nil, conflict("this card is starting")
+	}
+	// Block auto-run while resolving an edited target, before committing
+	// any changes to this card or its files.
+	if in.Has("executor") {
+		s.starting[c.ID] = true
+		s.unlock()
+	}
+	target, err := s.resolveExecutor(context.Background(), in)
+	if in.Has("executor") {
+		s.lock()
+		delete(s.starting, c.ID)
+		if current, _ := s.findCard(c.ID); current != c {
+			return nil, conflict("the card changed while choosing an executor")
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
 	title, has, err := text(in, "title", titleMax)
 	if err != nil {
 		return nil, err
@@ -1019,6 +1154,33 @@ func (s *Service) UpdateCard(id string, in *jsonx.Object, from From) (*jsonx.Obj
 	column, err := columnOf(in)
 	if err != nil {
 		return nil, err
+	}
+	if column == "doing" || column == "done" && c.Column != "done" {
+		if err := s.checkCurrent(c); err != nil {
+			return nil, err
+		}
+	}
+	if c.Chat != nil && c.Column == "done" && column != "" && column != "done" {
+		if err := s.checkPaneOwner(c.Chat.PaneID, c); err != nil {
+			return nil, err
+		}
+	}
+	draft := *c
+	if err := s.configure(&draft, in, target, column); err != nil {
+		return nil, err
+	}
+	if err := draft.checkMove(column); err != nil {
+		return nil, err
+	}
+	if title != "" {
+		draft.Title = title
+	}
+	body, has, err := text(in, "body", 20_000)
+	if err != nil {
+		return nil, err
+	}
+	if has {
+		draft.Body = body
 	}
 	index := -1
 	if in.Has("index") {
@@ -1046,25 +1208,29 @@ func (s *Service) UpdateCard(id string, in *jsonx.Object, from From) (*jsonx.Obj
 	if err != nil {
 		return nil, err
 	}
+	if column == "done" && c.Column != "done" && c.Execution != nil {
+		if err := s.approveExecution(c); err != nil {
+			return nil, err
+		}
+	}
 	s.detach(c, detach)
 	if err := s.claim(c, staged); err != nil {
 		return nil, err
 	}
-	if title != "" {
-		c.Title = title
+	// Apply just the edited fields; event and project state may have
+	// advanced while the native service accepted the result.
+	c.Title, c.Body = draft.Title, draft.Body
+	c.Executor, c.Execution = draft.Executor, draft.Execution
+	c.Hold, c.localHold = draft.Hold, draft.localHold
+	c.Agent, c.Model, c.ReasoningEffort = draft.Agent, draft.Model, draft.ReasoningEffort
+	c.Workspace, c.WorkspaceFolder, c.Cwd = draft.Workspace, draft.WorkspaceFolder, draft.Cwd
+	c.WorktreeMode, c.WorktreePath, c.WorktreeBase = draft.WorktreeMode, draft.WorktreePath, draft.WorktreeBase
+	c.AccountID, c.ComputerID = draft.AccountID, draft.ComputerID
+	c.Autopilot, c.Verify = draft.Autopilot, draft.Verify
+	// A native failure remains visible until an explicit retry.
+	if c.Execution == nil {
+		c.Error = nil
 	}
-	body, has, err := text(in, "body", 20_000)
-	if err != nil {
-		return nil, err
-	}
-	if has {
-		c.Body = body
-	}
-	if err := s.setPlace(c, in); err != nil {
-		return nil, err
-	}
-	// Edited or moved by the person: an old start error is theirs to retry.
-	c.Error = nil
 	c.UpdatedAt = s.nowIso()
 	was := c.Column
 	if column != "" || index >= 0 {
@@ -1078,7 +1244,7 @@ func (s *Service) UpdateCard(id string, in *jsonx.Object, from From) (*jsonx.Obj
 		c.FinishedAt = c.UpdatedAt
 	}
 	errMsg := ""
-	if column == "doing" && was != "doing" && s.liveChat(c) == nil {
+	if column == "doing" && was != "doing" && s.liveChat(c) == nil && !s.activeAutopilot(c) {
 		// Moved into In progress with no chat working on it: start one.
 		errMsg = s.startCard(c, "", from)
 	} else {
@@ -1132,6 +1298,9 @@ func (s *Service) DeleteCard(id string) error {
 	if err != nil {
 		return err
 	}
+	if s.starting[c.ID] {
+		return conflict("this card is starting")
+	}
 	// Its item is not taken again; its issue, still open, neither.
 	skipItem(s.boardOf(c), c)
 	skipIssue(s.boardOf(c), c)
@@ -1156,6 +1325,9 @@ func (s *Service) DeleteCard(id string) error {
 
 // RunCard starts a card now: a new chat, or free chat pane continued.
 func (s *Service) RunCard(id string, in *jsonx.Object, from From) (*jsonx.Object, error) {
+	if err := checkAction(in); err != nil {
+		return nil, err
+	}
 	s.lock()
 	defer s.unlock()
 	s.syncProjects()
@@ -1167,6 +1339,27 @@ func (s *Service) RunCard(id string, in *jsonx.Object, from From) (*jsonx.Object
 	if err != nil {
 		return nil, err
 	}
+	if s.starting[c.ID] {
+		return nil, conflict("this card is starting")
+	}
+	if c.Executor != nil {
+		if err := checkAgentOptions(in); err != nil {
+			return nil, err
+		}
+		if c.Execution != nil && c.Execution.Status != "failed" {
+			return nil, conflict("this card already has an execution; send feedback after review")
+		}
+		if err := s.checkCurrent(c); err != nil {
+			return nil, err
+		}
+	} else if s.agentBusy(c) {
+		return nil, conflict("this card already has an active coding agent")
+	}
+	if pane.v != "" {
+		if err := s.checkFreePane(pane.v, c); err != nil {
+			return nil, err
+		}
+	}
 	errMsg := s.startCard(c, pane.v, from)
 	s.autoRun(c.BoardID)
 	return s.result(c, errMsg)
@@ -1174,6 +1367,9 @@ func (s *Service) RunCard(id string, in *jsonx.Object, from From) (*jsonx.Object
 
 // SendCard is more work for a card's chat; the card goes back to doing.
 func (s *Service) SendCard(id string, in *jsonx.Object, from From) (*jsonx.Object, error) {
+	if err := checkAction(in); err != nil {
+		return nil, err
+	}
 	s.lock()
 	defer s.unlock()
 	s.syncProjects()
@@ -1188,11 +1384,33 @@ func (s *Service) SendCard(id string, in *jsonx.Object, from From) (*jsonx.Objec
 	if note = trim(note); note == "" {
 		return nil, bad("say what to send")
 	}
+	if s.starting[c.ID] {
+		return nil, conflict("this card is starting")
+	}
+	if c.Executor != nil {
+		if c.Execution == nil || (c.Execution.Status != "review" && c.Execution.Status != "failed") {
+			return nil, conflict("send feedback after this execution finishes")
+		}
+		if err := s.checkCurrent(c); err != nil {
+			return nil, err
+		}
+		s.starting[c.ID] = true
+		msg := s.dispatch(c, note, from)
+		delete(s.starting, c.ID)
+		s.autoRun(c.BoardID)
+		return s.result(c, msg)
+	}
 	h := s.host()
 	if h == nil {
 		return nil, &Error{502, "herdr_unavailable", "herdr is not set up on this computer"}
 	}
 	if c.Chat == nil || s.liveChat(c) == nil {
+		if s.activeAutopilot(c) {
+			return nil, conflict("this card already has an active Autopilot run")
+		}
+		if c.Chat != nil && !h.Online() {
+			return nil, &Error{502, "herdr_unavailable", "the card's chat is offline"}
+		}
 		// Its chat is gone: a new one gets the card with the note.
 		if b := trim(c.Body); b != "" {
 			c.Body = b + "\n\n" + note
@@ -1201,11 +1419,16 @@ func (s *Service) SendCard(id string, in *jsonx.Object, from From) (*jsonx.Objec
 		}
 		return s.result(c, s.startCard(c, "", from))
 	}
+	if err := s.checkPaneOwner(c.Chat.PaneID, c); err != nil {
+		return nil, err
+	}
 	body := jsonx.NewObject()
 	body.Set("text", SendText(c, s.boardOf(c), note))
 	body.Set("pane", c.Chat.PaneID)
 	thread, needMain := s.followThread(c, from)
 	task := s.followTask(c, note)
+	s.starting[c.ID] = true
+	defer delete(s.starting, c.ID)
 	s.unlock()
 	if needMain {
 		thread = h.MainThread()
@@ -1220,6 +1443,7 @@ func (s *Service) SendCard(id string, in *jsonx.Object, from From) (*jsonx.Objec
 	}
 	s.log(c, Event{Event: "sent", Note: note})
 	s.place(c, "doing", -1)
+	c.Hold = false
 	c.Error = nil
 	c.FinishedAt = ""
 	c.UpdatedAt = s.nowIso()
@@ -1240,6 +1464,35 @@ func (s *Service) liveChat(c *Card) *Pane {
 		return p
 	}
 	return nil
+}
+
+func (s *Service) activeAutopilot(c *Card) bool {
+	if s.ap == nil || c.Executor != nil {
+		return false
+	}
+	run := s.ap.SummaryOf(c.ID)
+	return run != nil && (run.Status == "running" || run.Status == "paused" || run.Status == "needs_you")
+}
+
+func (s *Service) agentBusy(c *Card) bool {
+	if s.activeAutopilot(c) {
+		return true
+	}
+	if c.Chat == nil {
+		return false
+	}
+	status, _ := chatStatus(c, s.panes())
+	// A start can return before the new pane reaches the hub snapshot.
+	if status == "working" || status == "blocked" {
+		return true
+	}
+	if c.Column == "doing" && s.ap != nil && (status == "idle" || status == "done") {
+		// An explicitly stopped run may leave behind a known idle pane.
+		if run := s.ap.SummaryOf(c.ID); run != nil && run.Status == "stopped" {
+			return false
+		}
+	}
+	return c.Column == "doing"
 }
 
 // followThread is the conversation that follows the card's chat: the
@@ -1293,6 +1546,14 @@ func (s *Service) prepStart(c *Card, pane string) (Host, bool, string) {
 	if s.starting[c.ID] {
 		return nil, false, ""
 	}
+	c.Hold = false
+	if c.Executor != nil {
+		if pane != "" || c.Execution != nil && c.Execution.Status != "failed" && c.Execution.Status != "review" {
+			return nil, false, "this card follows its existing execution"
+		}
+		s.starting[c.ID] = true
+		return nil, true, ""
+	}
 	h := s.host()
 	if h == nil {
 		return nil, false, s.fail(c, "herdr is not set up on this computer")
@@ -1308,11 +1569,21 @@ func (s *Service) prepStart(c *Card, pane string) (Host, bool, string) {
 // runStart is the rest of startCard (the lock held on entry and return).
 func (s *Service) runStart(c *Card, pane string, from From, h Host) (msg string) {
 	defer delete(s.starting, c.ID)
+	if c.Executor != nil {
+		return s.dispatch(c, "", from)
+	}
 	s.unlock()
 	h.EnsureOnline()
 	s.lock()
 	if !h.Online() {
 		return s.fail(c, "herdr is not running")
+	}
+	// EnsureOnline can take time. Another card may have adopted the
+	// chosen chat, or the chat may now be busy.
+	if pane != "" {
+		if err := s.checkFreePane(pane, c); err != nil {
+			return s.fail(c, err.Error())
+		}
 	}
 	b := s.boardOf(c)
 	var to target
@@ -1409,15 +1680,7 @@ func (s *Service) runStart(c *Card, pane string, from From, h Host) (msg string)
 	body.Set("title", clip(c.Title, 60))
 	thread, needMain := s.followThread(c, from)
 	followTask := s.followTask(c, task)
-	s.unlock()
-	if needMain {
-		thread = h.MainThread()
-	}
-	if thread != "" {
-		body.Set("thread_id", thread)
-	}
-	res, err := h.Start(body, followTask)
-	s.lock()
+	res, err := s.launchPane(h, body, followTask, thread, needMain)
 	if err != nil {
 		return s.fail(c, err.Error())
 	}
@@ -1441,10 +1704,33 @@ func (s *Service) runStart(c *Card, pane string, from From, h Host) (msg string)
 	return ""
 }
 
+// launchPane is called with the board lock held and returns it held, so
+// the caller can immediately bind the returned id. Independent launches
+// may proceed in parallel while the hub is publishing their snapshots.
+func (s *Service) launchPane(h Host, body *jsonx.Object, task, thread string, needMain bool) (Started, error) {
+	s.allocatingPanes++
+	s.unlock()
+	if needMain {
+		thread = h.MainThread()
+	}
+	if thread != "" {
+		body.Set("thread_id", thread)
+	}
+	res, err := h.Start(body, task)
+	s.lock()
+	s.allocatingPanes--
+	return res, err
+}
+
 // autoRun fills a board's free doing slots from the top of todo. Called
 // with the lock held: what Node runs before its first await runs here;
 // the rest goes on in the background.
 func (s *Service) autoRun(boardID string) {
+	select {
+	case <-s.stopped:
+		return
+	default:
+	}
 	var b *Board
 	for _, x := range s.boards {
 		if x.ID == boardID {
@@ -1452,9 +1738,6 @@ func (s *Service) autoRun(boardID string) {
 		}
 	}
 	if b == nil || b.Parallel <= 0 || s.absent[boardID] || s.autoRunning[boardID] {
-		return
-	}
-	if h := s.host(); h == nil || !h.Online() {
 		return
 	}
 	s.autoRunning[boardID] = true
@@ -1478,6 +1761,11 @@ func (s *Service) autoRun(boardID string) {
 // or nil when the board is full, paused or has none to start. Cards
 // that fail at once are passed over.
 func (s *Service) autoNext(b *Board) (*Card, Host) {
+	select {
+	case <-s.stopped:
+		return nil, nil
+	default:
+	}
 	for {
 		if !s.hasBoard(b) || b.Parallel <= 0 || s.absent[b.ID] {
 			return nil, nil
@@ -1500,13 +1788,20 @@ func (s *Service) autoNext(b *Board) (*Card, Host) {
 		if len(busy) >= b.Parallel {
 			return nil, nil
 		}
-		// A card that failed to start waits for the person (edit or move clears it).
+		// A parked card, a failed start, or a linked Room task still
+		// waiting for its prerequisites must not get a second execution.
 		var next *Card
+		h := s.host()
+		online := h != nil && h.Online()
 		for _, c := range s.cardsOf(b.ID, "todo") {
-			if c.Error == nil && !s.starting[c.ID] {
-				next = c
-				break
+			if c.Error != nil || c.Hold || c.Execution != nil || s.starting[c.ID] {
+				continue
 			}
+			if c.Executor == nil && (!online || c.Tracked || s.agentBusy(c)) {
+				continue
+			}
+			next = c
+			break
 		}
 		if next == nil {
 			return nil, nil
@@ -1559,23 +1854,26 @@ func (s *Service) statusChanged(pane, from, to string) {
 		}
 		s.save()
 	} else if from == "working" && (to == "done" || to == "idle") {
-		t := &settleTimer{}
-		t.stop = s.after(SettleTime, func() {
-			s.lock()
-			if s.settle[pane] != t {
-				s.unlock()
-				return
-			}
-			delete(s.settle, pane)
-			s.chatStopped(pane, to)
-			s.unlock()
-		})
-		s.settle[pane] = t
+		s.settleChat(pane, to)
 	}
 	// Status alone (working ↔ blocked) changes what the card shows.
 	for _, b := range boards {
 		s.changed(b)
 	}
+}
+
+func (s *Service) settleChat(pane, status string) {
+	t := &settleTimer{}
+	t.stop = s.after(SettleTime, func() {
+		s.lock()
+		defer s.unlock()
+		if s.settle[pane] != t {
+			return
+		}
+		delete(s.settle, pane)
+		s.chatStopped(pane, status)
+	})
+	s.settle[pane] = t
 }
 
 // chatStopped: a card's chat stopped and held still; its cards go to
@@ -1592,6 +1890,9 @@ func (s *Service) chatStopped(pane, status string) {
 		if err == nil {
 			reply = r
 		}
+		if p := s.panes()[pane]; p != nil && p.AgentStatus != status {
+			return // it resumed during LastReply
+		}
 	}
 	if s.ap != nil && s.ap.HasPane(pane) {
 		s.goWork(func() {
@@ -1601,7 +1902,7 @@ func (s *Service) chatStopped(pane, status string) {
 	}
 	var boards []string
 	for _, c := range s.cards {
-		if c.Chat == nil || c.Chat.PaneID != pane || c.Column != "doing" || !s.shown(c) {
+		if c.Chat == nil || c.Chat.PaneID != pane || c.Column != "doing" || s.starting[c.ID] || !s.shown(c) {
 			continue
 		}
 		s.toReview(c, reply)
@@ -1634,6 +1935,7 @@ func (s *Service) toReview(c *Card, reply string) {
 func (s *Service) sweep() {
 	// A pull or a teammate's edit shows up within a tick.
 	s.syncProjects()
+	s.refreshExecutions()
 	s.syncIssuesDue()
 	s.projectsDue()
 	if s.ap != nil && s.ap.ActiveCount() > 0 && s.watchdogBusy.CompareAndSwap(false, true) {
@@ -1643,22 +1945,22 @@ func (s *Service) sweep() {
 		})
 	}
 	panes := s.panes()
-	if panes == nil {
-		return
-	}
 	var boards []string
 	for _, c := range s.cards {
-		if c.Column != "doing" || c.Chat == nil || s.starting[c.ID] {
+		if panes == nil || c.Column != "doing" || c.Chat == nil || s.starting[c.ID] {
 			continue
 		}
 		// Cards actively managed by Autopilot handle their own multi-track panes.
-		if s.ap != nil {
-			if sum := s.ap.SummaryOf(c.ID); sum != nil && (sum.Status == "running" || sum.Status == "paused") {
-				continue
-			}
+		if s.activeAutopilot(c) {
+			continue
 		}
 		if p := panes[c.Chat.PaneID]; p != nil && p.Agent != "" {
 			delete(s.missing, c.ID)
+			// The chat may have stopped while Alma was closed. A reconnect
+			// gives us only a snapshot, so recover the missed settle event.
+			if (p.AgentStatus == "idle" || p.AgentStatus == "done") && s.settle[p.PaneID] == nil {
+				s.settleChat(p.PaneID, p.AgentStatus)
+			}
 			continue
 		}
 		s.missing[c.ID]++

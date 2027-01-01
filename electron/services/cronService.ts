@@ -41,6 +41,9 @@ export interface CronJobPayload {
     reasoningEffort?: ReasoningEffort | null;
     /** Thread ID for main session mode */
     threadId?: string;
+    /** A non-default bot needs the Go scheduler to run in its own chat. */
+    botId?: string;
+    botCheckIn?: boolean;
     /** Conversation the job was created from (stamped by `alma cron add` from
      * ALMA_THREAD_ID). A link back for the time clues dialog, never a dispatch
      * target. */
@@ -244,6 +247,27 @@ function getDeliveryPlatform(payload?: CronJobPayload): DeliveryPlatform {
     if (platform === 'discord' || platform === 'weixin' || platform === 'feishu' || platform === 'lark') return platform;
     if (typeof platform === 'string' && platform.startsWith('plugin:')) return platform;
     throw new Error('deliveryPlatform must be telegram, discord, weixin, feishu or lark');
+}
+
+// Node can inherit Go's jobs.json when ALMA_GO_ROUTES=-cron or ALMA_GO_SERVER=0.
+// Never run a bot's prompt as the personal agent, even after a restart.
+const BOT_REQUIRES_GO = 'Bot routines require the Go scheduler. Enable it or choose Alma.';
+function isBotRoutine(payload?: CronJobPayload): boolean {
+    return !['', 'alma', 'null', 'undefined'].includes(String(payload?.botId).trim());
+}
+
+export class CronDestinationBusy extends Error {}
+
+// A run reads its job again at delivery. Protect the same fields as Go's
+// changesRunDestination, while allowing prompt and timeout edits.
+function changesRunDestination(job: CronJobRecord, patch: Partial<CronJobRecord>, next: CronJobPayload): boolean {
+    if (patch.executionMode !== undefined && patch.executionMode !== job.executionMode) return true;
+    const before = job.payload;
+    if (isBotRoutine(before) !== isBotRoutine(next)) return true;
+    for (const key of ['threadId', 'deliverTo', 'viaAgent', 'botCheckIn', 'personalCheckIn'] as const) {
+        if ((before[key] || next[key]) && before[key] !== next[key]) return true;
+    }
+    return !!next.deliverTo && getDeliveryPlatform(before) !== getDeliveryPlatform(next);
 }
 
 // ── Run time limit ──
@@ -485,7 +509,7 @@ export class CronService {
     private activeIsolatedGenerations = new Map<string, ActiveGeneration>();
     private consumedOneShots = new Set<string>();
     private retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
-    private pendingMainDispatches = new Map<string, { threadId: string; runId: string; reserved: boolean }>();
+    private pendingDispatches = new Map<string, string>(); // job id → run id while connecting
     private stopped = false;
     private stuckGenerationCleanupTimer?: ReturnType<typeof setInterval>;
 
@@ -727,6 +751,11 @@ export class CronService {
             if (run.completedAt) continue;
             changed = true;
             const job = this.jobs.find(j => j.id === run.jobId);
+            if (isBotRoutine(job?.payload)) {
+                run.completedAt = now;
+                run.error = BOT_REQUIRES_GO;
+                continue;
+            }
             const thread = run.threadId ? this.readThread(run.threadId) : null;
             if (!job || !thread || this.activeIsolatedGenerations.has(job.id)) {
                 run.completedAt = now;
@@ -892,8 +921,10 @@ export class CronService {
      */
     stop(): void {
         this.stopped = true;
-        for (const [jobId] of this.pendingMainDispatches) this.recordRun(jobId, null, 'Service stopped before dispatch');
-        this.pendingMainDispatches.clear();
+        for (const [jobId, runId] of this.pendingDispatches) {
+            if (!this.activeIsolatedGenerations.has(jobId)) this.recordRun(jobId, null, 'Service stopped before dispatch', runId);
+        }
+        this.pendingDispatches.clear();
         for (const [id, job] of this.activeJobs) {
             forgetIntervalPhase(this, id);
             if (job instanceof Cron) {
@@ -1253,6 +1284,7 @@ export class CronService {
                                         : this.executeIsolated(job, info.retryCount + 1);
                                 retry.catch(err => {
                                     console.error(`[CronService] Failed to start retry for job "${info.jobId}":`, err);
+                                    this.pendingDispatches.delete(info.jobId);
                                     this.failRun(info.jobId, `Retry could not start: ${err instanceof Error ? err.message : String(err)}`, info.runId);
                                     this.activeIsolatedGenerations.delete(info.jobId);
                                     this.consumedOneShots.delete(info.jobId);
@@ -1461,6 +1493,11 @@ export class CronService {
     private scheduleJob(job: CronJobRecord): void {
         // Clear existing schedule
         this.unscheduleJob(job.id);
+        if (isBotRoutine(job.payload)) {
+            // Leave the schedule intact for Go, including unconsumed one-shots.
+            console.warn(`[CronService] Skipping job ${job.id}: ${BOT_REQUIRES_GO}`);
+            return;
+        }
 
         try {
             switch (job.scheduleType) {
@@ -1601,7 +1638,7 @@ export class CronService {
         } catch (error) {
             this.failRun(job.id, error instanceof Error ? error.message : String(error), this.activeIsolatedGenerations.get(job.id)?.runId);
             this.activeIsolatedGenerations.delete(job.id);
-            this.pendingMainDispatches.delete(job.id);
+            this.pendingDispatches.delete(job.id);
         } finally {
             if (!this.activeIsolatedGenerations.has(job.id)) this.consumedOneShots.delete(job.id);
         }
@@ -1611,6 +1648,7 @@ export class CronService {
      * Execute a job.
      */
     private async executeJob(job: CronJobRecord): Promise<void> {
+        if (this.pendingDispatches.has(job.id)) return;
         // Skip if this job already has an active generation in progress —
         // unless that run is over its time limit or lost its end event, which
         // the watchdog would end on its next pass anyway.
@@ -1644,7 +1682,9 @@ export class CronService {
             const errorMsg = err instanceof Error ? err.message : String(err);
             console.error(`[CronService] Job "${job.name}" failed:`, errorMsg);
             const active = this.activeIsolatedGenerations.get(job.id);
-            this.failRun(job.id, errorMsg, active?.runId);
+            const runId = active?.runId ?? this.pendingDispatches.get(job.id);
+            this.pendingDispatches.delete(job.id);
+            this.failRun(job.id, errorMsg, runId);
             if (active && !active.settling) this.activeIsolatedGenerations.delete(job.id);
         }
     }
@@ -1691,8 +1731,9 @@ export class CronService {
         const runId = await this.waitForMainDispatch(job.id, threadId, retryCount);
         if (!runId) return;
         const socket = await this.ensureWebSocket();
+        if (this.pendingDispatches.get(job.id) !== runId) return;
+        this.pendingDispatches.delete(job.id);
         if (!socket) {
-            this.pendingMainDispatches.delete(job.id);
             this.failRun(job.id, 'Backend disconnected before dispatch', runId);
             this.activeIsolatedGenerations.delete(job.id);
             this.consumedOneShots.delete(job.id);
@@ -1713,7 +1754,6 @@ export class CronService {
             runId,
             attemptId: randomUUID(),
         });
-        this.pendingMainDispatches.delete(job.id);
         this.runThreads.set(runId, side.id);
         this.setRunThread(runId, side.id);
         this.observe(o => o.onRunStart(job, runId, side.id));
@@ -1745,25 +1785,21 @@ export class CronService {
 
     private async waitForMainDispatch(jobId: string, threadId: string, retryCount: number): Promise<string | null> {
         const runId = (retryCount > 0 ? this.activeIsolatedGenerations.get(jobId)?.runId : undefined) || this.startRun(jobId);
-        const pending = { threadId, runId, reserved: false };
-        this.pendingMainDispatches.set(jobId, pending);
+        this.pendingDispatches.set(jobId, runId);
         const deadline = Date.now() + 180_000;
         while (Date.now() < deadline) {
-            if (this.pendingMainDispatches.get(jobId) !== pending || !this.getJob(jobId) || this.stopped) return null;
+            if (this.pendingDispatches.get(jobId) !== runId || !this.getJob(jobId) || this.stopped) return null;
             if (!databaseService.getThreadById(threadId)) break;
             // The run works in its own side thread, so neither the user's
             // turn nor another routine for this conversation has to finish
             // first; only its reply waits for the conversation to be idle
             // (deliverToThread). Waiting here made a routine fail
             // whenever it shared a slot with a long one.
-            if (this.ws?.readyState === WebSocket.OPEN) {
-                pending.reserved = true;
-                return runId;
-            }
+            if (this.ws?.readyState === WebSocket.OPEN) return runId;
             await new Promise(resolve => setTimeout(resolve, 1000));
         }
-        if (this.pendingMainDispatches.get(jobId) === pending) {
-            this.pendingMainDispatches.delete(jobId);
+        if (this.pendingDispatches.get(jobId) === runId) {
+            this.pendingDispatches.delete(jobId);
             this.failRun(jobId, 'Timed out waiting for a connected backend', runId);
             this.activeIsolatedGenerations.delete(jobId);
             this.consumedOneShots.delete(jobId);
@@ -1775,7 +1811,11 @@ export class CronService {
      * Execute in isolated mode - create temp thread, run, deliver result.
      */
     private async executeIsolated(job: CronJobRecord, retryCount = 0): Promise<void> {
+        const runId = (retryCount > 0 ? this.activeIsolatedGenerations.get(job.id)?.runId : undefined) || this.startRun(job.id);
+        this.pendingDispatches.set(job.id, runId);
         const socket = await this.ensureWebSocket();
+        if (this.pendingDispatches.get(job.id) !== runId) return;
+        this.pendingDispatches.delete(job.id);
         if (!socket) {
             throw new Error('WebSocket not connected');
         }
@@ -1806,7 +1846,6 @@ export class CronService {
         databaseService.updateThread(threadId, { metadata: { isCron: true } });
 
         // Track for response handling
-        const runId = retryCount > 0 ? this.activeIsolatedGenerations.get(job.id)?.runId : undefined;
         const startedAt = Date.now();
         this.activeIsolatedGenerations.set(job.id, {
             threadId,
@@ -1814,13 +1853,12 @@ export class CronService {
             startedAt,
             lastActivityAt: startedAt,
             retryCount,
-            runId: runId ?? this.startRun(job.id),
+            runId,
             attemptId: randomUUID(),
         });
-        const openRunId = this.activeIsolatedGenerations.get(job.id)!.runId!;
-        this.runThreads.set(openRunId, threadId);
-        this.setRunThread(openRunId, threadId);
-        this.observe(o => o.onRunStart(job, openRunId, threadId));
+        this.runThreads.set(runId, threadId);
+        this.setRunThread(runId, threadId);
+        this.observe(o => o.onRunStart(job, runId, threadId));
 
         const rawMessage = job.payload.agentTurn || job.payload.systemEvent || `[CronJob: ${job.name}]`;
         const messageText = job.payload.viaAgent
@@ -1974,6 +2012,7 @@ export class CronService {
         payload?: CronJobPayload;
         enabled?: boolean;
     }): CronJobRecord {
+        if (isBotRoutine(opts.payload)) throw new Error(BOT_REQUIRES_GO);
         getDeliveryPlatform(opts.payload);
         validateTimeoutSeconds(opts.payload?.timeoutSeconds);
         const normalizedEffort = validateReasoningEffort(opts.payload?.reasoningEffort);
@@ -2028,7 +2067,7 @@ export class CronService {
         if (retryTimer) clearTimeout(retryTimer);
         this.retryTimers.delete(id);
         this.consumedOneShots.delete(id);
-        this.pendingMainDispatches.delete(id);
+        this.pendingDispatches.delete(id);
 
         // Cancel any in-progress isolated generation for this job
         const activeGen = this.activeIsolatedGenerations.get(id);
@@ -2068,7 +2107,24 @@ export class CronService {
         this.reloadJobsFromFile();
         const job = this.jobs.find(j => j.id === id);
         if (!job) return null;
-        getDeliveryPlatform({ ...job.payload, ...patch.payload });
+        const merged = { ...job.payload, ...patch.payload };
+        // Like Go's updateRoutineOwner, taking a stored bot job back to Alma
+        // keeps only destinations explicitly chosen for the new owner.
+        if (patch.payload && isBotRoutine(job.payload) && !isBotRoutine(merged)) {
+            if (merged.botId != null && typeof merged.botId !== 'string') throw new Error('botId must be a bot ID or slug');
+            for (const key of ['botCheckIn', 'personalCheckIn', 'viaAgent'] as const) {
+                if (job.payload[key] || merged[key]) throw new Error('cannot change the bot of a check-in or personal agent routine');
+            }
+            for (const key of ['threadId', 'deliverTo', 'deliveryPlatform'] as const) {
+                if (!(key in patch.payload)) delete merged[key];
+            }
+            if (merged.threadId === null) delete merged.threadId;
+        }
+        getDeliveryPlatform(merged);
+        if ((this.pendingDispatches.has(id) || this.activeIsolatedGenerations.has(id)) && changesRunDestination(job, patch, merged)) {
+            throw new CronDestinationBusy('Wait for the current run to finish before changing the bot or where results go.');
+        }
+        if (isBotRoutine(merged)) throw new Error(BOT_REQUIRES_GO);
         if (patch.payload && 'timeoutSeconds' in patch.payload) validateTimeoutSeconds(patch.payload.timeoutSeconds);
         const hasEffortPatch = Boolean(patch.payload && 'reasoningEffort' in patch.payload);
         const normalizedEffort = hasEffortPatch ? validateReasoningEffort(patch.payload?.reasoningEffort) : undefined;
@@ -2086,7 +2142,7 @@ export class CronService {
         if (patch.enabled !== undefined) job.enabled = patch.enabled;
         if (patch.payload !== undefined) {
             // Deep merge payload; timeoutSeconds: null and reasoningEffort: null/"" clear back to automatic.
-            job.payload = { ...job.payload, ...patch.payload };
+            job.payload = merged;
             if (job.payload.timeoutSeconds === null) delete job.payload.timeoutSeconds;
             if (hasEffortPatch) {
                 if (normalizedEffort) job.payload.reasoningEffort = normalizedEffort;
@@ -2110,6 +2166,7 @@ export class CronService {
         this.reloadJobsFromFile();
         const job = this.jobs.find(j => j.id === id);
         if (!job) return null;
+        if (enabled && isBotRoutine(job.payload)) throw new Error(BOT_REQUIRES_GO);
 
         job.enabled = enabled;
         job.updatedAt = new Date().toISOString();
@@ -2130,6 +2187,7 @@ export class CronService {
     async runJobNow(id: string): Promise<void> {
         const job = this.getJob(id);
         if (!job) throw new Error(`Job ${id} not found`);
+        if (isBotRoutine(job.payload)) throw new Error(BOT_REQUIRES_GO);
         // A run started by hand is held like a one-shot's last run: a paused
         // job's schedule being off must not cancel its retries — the first
         // "Cannot connect to API" ended it with "Job disabled before retry"

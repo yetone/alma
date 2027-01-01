@@ -53,6 +53,7 @@ vi.mock('../database-sqlite', () => ({
     },
 }));
 import {
+    CronDestinationBusy,
     CronService,
     DEFAULT_CRON_TIMEOUT_SECONDS,
     evaluateActiveGeneration,
@@ -765,6 +766,128 @@ describe('one-shot cron lifecycle', () => {
         restarted['loadFromFile']();
         return { restarted, post };
     }
+    it('rejects assigning a routine to a bot when Node owns the scheduler', () => {
+        const payload = { botId: 'designer' };
+        expect(() => service.addJob({ name: 'check', scheduleType: 'every', schedule: '5m', payload })).toThrow(/Go scheduler/);
+        const job = add();
+        expect(() => service.updateJob(job.id, { name: 'changed', payload })).toThrow(/Go scheduler/);
+        expect(service.listJobs()).toEqual([job]);
+        expect(service.updateJob(job.id, { payload: { botId: 'alma' } })).toMatchObject({ id: job.id });
+    });
+    it('keeps a stored bot routine for Go without using the default chat on a tick or a manual run', async () => {
+        const job = add();
+        service.stop();
+        const jobs = [...mocks.files.keys()].find(p => p.endsWith('jobs.json'))!;
+        mocks.files.set(jobs, JSON.stringify([{ ...job, payload: { agentTurn: 'private', botId: 'designer' } }]));
+        const { restarted, post } = restart();
+        try {
+            restarted.setObserver({ beforeRun: () => null, mainThreadId: () => 'personal', onRunStart: vi.fn(), onRunEnd: vi.fn() });
+            restarted['loadAndScheduleAll']();
+            await vi.advanceTimersByTimeAsync(180_000);
+            expect(mocks.send).not.toHaveBeenCalled();
+            expect(restarted.getJob(job.id)?.enabled).toBe(true);
+            await expect(restarted.runJobNow(job.id)).rejects.toThrow(/Go scheduler/);
+            restarted.toggleJob(job.id, false);
+            expect(() => restarted.toggleJob(job.id, true)).toThrow(/Go scheduler/);
+            expect(restarted.getJob(job.id)?.enabled).toBe(false);
+            expect(post).not.toHaveBeenCalled();
+            expect(mocks.createThread).not.toHaveBeenCalled();
+            expect(restarted.updateJob(job.id, { executionMode: 'isolated', payload: { botId: '' } })?.payload.botId).toBe('');
+            await restarted.runJobNow(job.id);
+            expect(mocks.send).toHaveBeenCalledOnce();
+        } finally {
+            restarted.stop();
+        }
+    });
+    function storedBotJob(extra: CronJobPayload = {}) {
+        const job = add();
+        const jobs = [...mocks.files.keys()].find(p => p.endsWith('jobs.json'))!;
+        const payload = {
+            botId: 'designer',
+            agentTurn: 'Review',
+            sourceThreadId: 'origin',
+            threadId: 'bot-dm',
+            deliverTo: 'old-channel',
+            deliveryPlatform: 'discord',
+            ...extra,
+        };
+        mocks.files.set(jobs, JSON.stringify([{ ...job, payload }]));
+        return job;
+    }
+    it('does not send an inherited bot routine to the former channel after an owner-only edit', async () => {
+        const { id } = storedBotJob();
+        const send = vi.fn();
+        service.setSendToDiscord(send);
+        service.updateJob(id, { executionMode: 'isolated', payload: { botId: '' } });
+        await service.runJobNow(id);
+        complete(id);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(send).not.toHaveBeenCalled();
+        const payload = service.listJobs()[0].payload;
+        expect(payload.sourceThreadId).toBe('origin');
+        expect(payload.threadId).toBeUndefined();
+        expect(payload.deliverTo).toBeUndefined();
+        expect(payload.deliveryPlatform).toBeUndefined();
+    });
+    it('keeps the explicit destination when taking an inherited bot routine back to Alma', () => {
+        const { id } = storedBotJob();
+        const payload = { botId: 'alma', threadId: 'new-chat', deliverTo: 'new-channel', deliveryPlatform: 'feishu' as const };
+        expect(service.updateJob(id, { payload })?.payload).toMatchObject(payload);
+    });
+    it('uses the default platform for a new address without inheriting the old bot platform', async () => {
+        const { id } = storedBotJob();
+        const send = vi.fn();
+        service.setSendToTelegram(send);
+        service.updateJob(id, { executionMode: 'isolated', payload: { botId: 'alma', deliverTo: 'new-chat' } });
+        await service.runJobNow(id);
+        complete(id);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(send).toHaveBeenCalledWith('new-chat', 'Reminder delivered');
+    });
+    it.each(['botCheckIn', 'personalCheckIn', 'viaAgent'] as const)('refuses to reassign an inherited %s routine', flag => {
+        const { id, name } = storedBotJob({ [flag]: true });
+        expect(() => service.updateJob(id, { name: 'changed', payload: { botId: '', [flag]: false } })).toThrow(/check-in or personal agent/);
+        expect(service.listJobs()[0]).toMatchObject({ name, payload: { botId: 'designer', [flag]: true, deliverTo: 'old-channel' } });
+    });
+    it.each(['main', 'isolated'] as const)('keeps the %s destination while connecting and running', async mode => {
+        const job = add(mode);
+        const send = vi.fn();
+        service.setSendToDiscord(send);
+        const patch = { name: 'changed', payload: { deliveryPlatform: 'discord' as const, deliverTo: 'channel' } };
+        const run = service.runJobNow(job.id);
+        expect(() => service.updateJob(job.id, patch)).toThrow(CronDestinationBusy);
+        await service.runJobNow(job.id);
+        await run;
+        expect(mocks.send).toHaveBeenCalledOnce();
+        expect(() => service.updateJob(job.id, patch)).toThrow(CronDestinationBusy);
+        expect(() => service.updateJob(job.id, { payload: { threadId: 'another' } })).toThrow(CronDestinationBusy);
+        expect(() => service.updateJob(job.id, { payload: { viaAgent: true } })).toThrow(CronDestinationBusy);
+        expect(service.getJob(job.id)?.name).toBe(job.name);
+        service.updateJob(job.id, { name: 'next', executionMode: mode, payload: { botId: 'alma', threadId: 'current-thread', deliverTo: '' } });
+        complete(job.id);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(send).not.toHaveBeenCalled();
+        expect(service.updateJob(job.id, patch)?.name).toBe('changed');
+        await service.runJobNow(job.id);
+        expect(() => service.updateJob(job.id, { payload: { deliveryPlatform: 'telegram' } })).toThrow(CronDestinationBusy);
+        complete(job.id);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(send).toHaveBeenCalledWith('channel', 'Reminder delivered');
+    });
+    it.each(['main', 'isolated'] as const)('releases a failed %s dispatch and never sends a deleted one', async mode => {
+        const job = add(mode);
+        vi.spyOn(service as unknown as { ensureWebSocket: () => Promise<unknown> }, 'ensureWebSocket').mockRejectedValueOnce(new Error('offline'));
+        await service.runJobNow(job.id);
+        expect(service.getJobRuns(job.id)[0].error).toContain('offline');
+        expect(service.updateJob(job.id, { payload: { threadId: 'next' } })?.payload.threadId).toBe('next');
+        const run = service.runJobNow(job.id);
+        service.removeJob(job.id);
+        await run;
+        expect(mocks.send).not.toHaveBeenCalled();
+        expect(mocks.createThread).not.toHaveBeenCalled();
+        expect(service.getJobRuns(job.id)).toHaveLength(2);
+        expect(service.getJobRuns(job.id).every(r => r.completedAt)).toBe(true);
+    });
     it('follows a run cut off by a restart to its resumed turn, without re-firing a consumed one-shot', async () => {
         const job = add();
         await vi.advanceTimersByTimeAsync(180_000);

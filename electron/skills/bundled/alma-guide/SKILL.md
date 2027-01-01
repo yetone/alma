@@ -138,7 +138,8 @@ one-shot in-thread subagents via `Task`):
   decide, replies, pull requests and board cards to read. They answer there
   without opening the chat; the command only reads.
 - **Boards** (`alma board`, bundled `board` skill) — a kanban board (`To do`,
-  `In progress`, `Review`, `Done`) where each card runs in its own Herdr chat.
+  `In progress`, `Review`, `Done`) where each card tracks a coding agent,
+  bot, room or Legion squad. Link existing work with `alma board link`.
 
 ### Settings (Cmd/Ctrl+,)
 

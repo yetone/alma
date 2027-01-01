@@ -969,8 +969,11 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 		return nil
 	})
 
-	reg.Handle("POST", "/api/rooms/:threadId/goal/start", Group, true, func(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-		goal, dispatched, err := o.ApproveAndStartGoal(r.Context(), router.Param(r, "threadId"))
+	reg.Handle("POST", "/api/rooms/:threadId/goal/start", Group, true, func(w http.ResponseWriter, r *http.Request, body []byte, _ bool) error {
+		// Room bots can call the same CLI command as the user. Only a
+		// manual start may override a pause or a spending limit.
+		isTool, _ := deps.readTurnAuth(r, parseMap(body))
+		goal, dispatched, err := o.startGoal(r.Context(), router.Param(r, "threadId"), isTool)
 		if err != nil {
 			return writeErr(w, r, err)
 		}
@@ -982,15 +985,15 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 		m := parseMap(body)
 		tid := router.Param(r, "threadId")
 		status := strField(m, "status")
-		goal, err := o.Goals.SetGoalStatus(r.Context(), tid, status)
+		var goal *BotGoal
+		var err error
+		if status == "executing" {
+			goal, _, err = o.startGoal(r.Context(), tid, true)
+		} else {
+			goal, err = o.Goals.SetGoalStatus(r.Context(), tid, status)
+		}
 		if err != nil {
 			return writeErr(w, r, err)
-		}
-		if status == "executing" {
-			o.DispatchReadyGoalTasks(r.Context(), tid)
-			if fresh, _ := o.Goals.GetGoalByID(r.Context(), goal.ID); fresh != nil {
-				goal = fresh
-			}
 		}
 		httpx.JSON(w, r, http.StatusOK, goal)
 		return nil
@@ -1022,7 +1025,10 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 		if err != nil {
 			return writeErr(w, r, err)
 		}
-		o.DispatchReadyGoalTasks(r.Context(), tid)
+		if task == nil {
+			return writeErr(w, r, berr(404, "Goal task not found"))
+		}
+		o.dispatchReadyGoalTasks(r.Context(), tid, task.GoalID, true)
 		if fresh, _ := o.Goals.GetTaskByID(r.Context(), task.ID); fresh != nil {
 			task = fresh
 		}
@@ -1037,8 +1043,11 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 		if err != nil {
 			return writeErr(w, r, err)
 		}
+		if task == nil {
+			return writeErr(w, r, berr(404, "Goal task not found"))
+		}
 		if strField(m, "status") == "done" {
-			o.DispatchReadyGoalTasks(r.Context(), tid)
+			o.dispatchReadyGoalTasks(r.Context(), tid, task.GoalID, true)
 		}
 		httpx.JSON(w, r, http.StatusOK, task)
 		return nil

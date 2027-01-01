@@ -801,6 +801,97 @@ func (g *GoalBoard) FindReadyTasks(ctx context.Context, goalID string) []BotGoal
 	return ready
 }
 
+// A board retry, the room's Start button and a completion can all observe
+// the same ready tasks. Only the caller that moved the task out of To do
+// owns its dispatch. No database connection is held across the host call.
+func (g *GoalBoard) claimReadyTask(ctx context.Context, task BotGoalTask, respectLimits bool) bool {
+	db, err := g.registry.db(ctx)
+	if err != nil {
+		return false
+	}
+	r, err := db.ExecContext(ctx, `
+		UPDATE bot_goal_tasks SET status = 'running', run_id = NULL, run_thread_id = NULL, updated_at = ?
+		WHERE id = ? AND goal_id = ? AND status = 'todo' AND updated_at = ?
+		  AND EXISTS (SELECT 1 FROM bot_goals g JOIN bot_rooms r ON r.thread_id = g.room_thread_id
+		              WHERE g.id = ? AND g.status = 'executing' AND (r.active_goal_id IS NULL OR r.active_goal_id = g.id)
+		              AND (? = 0 OR (r.paused = 0 AND (r.budget_usd IS NULL OR r.spent_usd < r.budget_usd))))
+		  AND NOT EXISTS (SELECT 1 FROM json_each(bot_goal_tasks.depends_on) d
+		                  LEFT JOIN bot_goal_tasks t ON t.id = d.value WHERE d.type = 'text' AND t.status IS NOT 'done')`,
+		nowISO(), task.ID, task.GoalID, task.UpdatedAt, task.GoalID, boolInt(respectLimits))
+	if err != nil {
+		return false
+	}
+	if n, _ := r.RowsAffected(); n != 1 {
+		return false
+	}
+	g.emit(task.RoomThreadID)
+	return true
+}
+
+// A final approval can finish a goal without another background callback.
+// Recheck the exact goal and its tasks together: a concurrent retry or a
+// room switching to a new goal must not be overwritten.
+func (g *GoalBoard) reviewIfComplete(ctx context.Context, roomID, goalID string) {
+	db, err := g.registry.db(ctx)
+	if err != nil {
+		return
+	}
+	r, err := db.ExecContext(ctx, `
+		UPDATE bot_goals SET status = 'review', updated_at = ?
+		WHERE id = ? AND room_thread_id = ? AND status = 'executing'
+		  AND EXISTS (SELECT 1 FROM bot_rooms WHERE thread_id = ? AND (active_goal_id IS NULL OR active_goal_id = ?))
+		  AND NOT EXISTS (SELECT 1 FROM bot_goal_tasks WHERE goal_id = ? AND status IN ('todo','running','waiting_approval'))`,
+		nowISO(), goalID, roomID, roomID, goalID, goalID)
+	if err == nil {
+		if n, _ := r.RowsAffected(); n == 1 {
+			g.emit(roomID)
+		}
+	}
+}
+
+// Only fill the link columns. Edits made during dispatch must survive.
+func (g *GoalBoard) recordTaskRun(ctx context.Context, task BotGoalTask, run *DispatchedRunInfo) {
+	db, err := g.registry.db(ctx)
+	if err != nil {
+		return
+	}
+	r, err := db.ExecContext(ctx, `
+		UPDATE bot_goal_tasks SET run_id = NULLIF(?, ''), run_thread_id = NULLIF(?, ''), updated_at = ?
+		WHERE id = ? AND goal_id = ? AND run_id IS NULL`,
+		run.ID, run.ThreadID, nowISO(), task.ID, task.GoalID)
+	if err == nil {
+		if n, _ := r.RowsAffected(); n == 1 {
+			g.emit(task.RoomThreadID)
+		}
+	}
+}
+
+// The task may have been retried since the callback first read it. Check
+// ownership in the same write as the result before notifying the room or
+// unlocking dependents. An unassigned run id never accepts a completion.
+func (g *GoalBoard) finishTaskRun(ctx context.Context, task *BotGoalTask, runID, threadID, status, summary string) bool {
+	db, err := g.registry.db(ctx)
+	if err != nil {
+		return false
+	}
+	now := nowISO()
+	r, err := db.ExecContext(ctx, `
+		UPDATE bot_goal_tasks SET status = ?, result_summary = ?, updated_at = ?,
+			run_thread_id = COALESCE(run_thread_id, NULLIF(?, ''))
+		WHERE id = ? AND goal_id = ? AND run_id = ?
+		  AND (run_thread_id IS NULL OR ? = '' OR run_thread_id = ?)`,
+		status, summary, now, threadID, task.ID, task.GoalID, runID, threadID, threadID)
+	if err != nil {
+		return false
+	}
+	if n, _ := r.RowsAffected(); n != 1 {
+		return false
+	}
+	_, _ = db.ExecContext(ctx, `UPDATE bot_goals SET updated_at = ? WHERE id = ?`, now, task.GoalID)
+	g.emit(task.RoomThreadID)
+	return true
+}
+
 // ReplaceHerdrPane updates any goal task bound to oldPane to point at newPane
 // after a Herdr failover handoff, emitting room updates for affected rooms.
 func (g *GoalBoard) ReplaceHerdrPane(ctx context.Context, oldPane, newPane string) {

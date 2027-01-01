@@ -68,7 +68,7 @@ describe('offer gates', () => {
     it('hides a gated skill from the model while its gate is closed', async () => {
         let up = false;
         skillsManager.setOfferGate('herdr', () => up);
-        // Boards run in herdr chats: server.ts gates them with herdr.
+        // Legacy Node boards share the Herdr gate.
         skillsManager.setOfferGate('board', () => up);
         skillsManager.setDisabledFoldersSource(() => []);
         await skillsManager.loadSkills();

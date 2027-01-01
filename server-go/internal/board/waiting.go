@@ -6,7 +6,7 @@ import "time"
 // autopilot run stopped for them.
 type Waiting struct {
 	ID, BoardID, Board, Title, Body string
-	// Agent and Pane are of the chat that worked on it, Reply its last words.
+	// Agent names the executor, Reply its last words. Only Herdr chats have a Pane.
 	Agent, Pane, Reply string
 	// Review is when an agent finished it, Unix ms; 0 for one not in review.
 	Review int64
@@ -40,7 +40,9 @@ func (s *Service) Waiting() []Waiting {
 				}
 			}
 		}
-		if c.Column == "review" && c.Chat != nil && !busy {
+		// A bot, room or squad can finish a card without a Herdr chat.
+		delivered := c.Chat != nil || c.Execution != nil && c.Execution.Status == "review"
+		if c.Column == "review" && delivered && !busy {
 			w.Review = isoToMs(c.FinishedAt)
 		}
 		if w.Review == 0 && w.Run == "" {
@@ -72,6 +74,8 @@ func (s *Service) waitingOf(c *Card) Waiting {
 		if c.Chat.Agent != "" {
 			w.Agent = c.Chat.Agent
 		}
+	} else if c.Execution != nil {
+		w.Agent = c.Execution.Name
 	}
 	if c.LastReply != nil {
 		w.Reply = *c.LastReply

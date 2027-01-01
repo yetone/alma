@@ -1,7 +1,9 @@
 package app
 
 import (
+	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,6 +47,7 @@ type cronState struct {
 	editID         string                          // "" = a new task
 	form           cronForm
 	saving         bool
+	saveErr        string
 	// bot is a bot's own routines (Settings → Bots → Routines,
 	// bots_routines.go): the list, the editor and the delete alert are
 	// this page's, over GET /api/bots/:id/routines. nil is every job.
@@ -91,6 +94,11 @@ func (a *App) cronLoad(st *cronState) {
 				return
 			}
 			st.jobs = jobs
+			// A Settings window can open before the sidebar has loaded
+			// the bots. Resolve owners and their DMs for the list too.
+			if scope == nil && !a.bots.loaded && slices.ContainsFunc(jobs, func(j api.CronJob) bool { return cronBotID(j) != "" }) {
+				a.botsRefresh()
+			}
 			for id := range st.open {
 				if st.open[id] {
 					a.cronLoadRuns(st, id)
@@ -204,10 +212,33 @@ func cronThread(j api.CronJob) string {
 	return j.Payload.SourceThreadID
 }
 
+// Match the scheduler's jobBotID, including older jobs with no owner.
+func cronBotID(j api.CronJob) string {
+	id := strings.TrimSpace(j.Payload.BotID)
+	switch id {
+	case "alma", "undefined", "null":
+		return ""
+	}
+	return id
+}
+
+// Without an explicit main chat, a bot posts in its DM. A bot running
+// in isolation does too unless it sends the result to a channel.
+func cronPostsToDM(j api.CronJob) bool {
+	return cronBotID(j) != "" && (j.ExecutionMode == "main" && j.Payload.ThreadID == "" ||
+		j.ExecutionMode == "isolated" && j.Payload.DeliverTo == "")
+}
+
 // cronOpenThread is the chat the Open button enters: the job's own, the
 // main chat for a main-session job with none (it posts there), and none
 // once that chat is gone (Discord: humorce).
 func (a *App) cronOpenThread(j api.CronJob) string {
+	if cronPostsToDM(j) {
+		if b := a.botByID(cronBotID(j)); b != nil && b.DmThreadID != nil {
+			return *b.DmThreadID
+		}
+		return ""
+	}
 	if j.ExecutionMode == "main" && j.Payload.ThreadID == "" {
 		// It posts wherever main is when it runs (cronService: no
 		// threadId → the main thread), not where it was made: moved to
@@ -253,6 +284,17 @@ func (a *App) settingsCron(c *ui.Context, p *theme.Palette) {
 	a.cronDeliverDialog(c, p, st)
 	a.cronEditDialog(c, p, st)
 	a.cronDeleteDialog(c, p, st)
+	a.dataSToaster(c, p)
+}
+
+// A move, an external delivery choice and a change of bot all use the
+// same update endpoint. A running job keeps its original destination.
+func cronChangeError(err error) string {
+	var e *api.Error
+	if errors.As(err, &e) && e.Status == http.StatusConflict {
+		return g4T("settings.cron.destinationBusy", "Wait for this run to finish before changing the bot or destination.")
+	}
+	return d6ErrText(err)
 }
 
 // cronDeleteDialog asks before a job goes: a scheduled task here, a
@@ -308,8 +350,12 @@ func (a *App) cronTaskRow(c *ui.Context, p *theme.Palette, st *cronState, i int,
 	it.body = func() {
 		// Always there: a run's chat can be opened while it runs, and a
 		// task not run yet says so (Discord: humorce).
+		meta := cronMeta(st, j, now)
+		if id := cronBotID(j); st.bot == nil && id != "" {
+			meta = a.cronBotScope(id).name + " · " + meta
+		}
 		if sItemOpener(c.Key("cron-hist"), p, T("settings.cron.history", "Recent runs"), open,
-			sItem{name: name, sub: cronMeta(st, j, now), dim: !j.Enabled}) {
+			sItem{name: name, sub: meta, dim: !j.Enabled}) {
 			st.open[j.ID] = !open
 			if !open {
 				a.cronLoadRuns(st, j.ID)
@@ -339,6 +385,11 @@ func (a *App) cronTaskRow(c *ui.Context, p *theme.Palette, st *cronState, i int,
 	}
 	it.folds, it.open = true, open
 	it.below = func() {
+		if j.Enabled && j.NextRunAt != nil {
+			if t := sbParseTime(*j.NextRunAt).Local(); t.After(now) {
+				g4Xs(c, T("settings.cron.nextAt", "Next run {{time}}", "time", t.Format("2006-01-02 15:04:05 MST")), p.MutedForeground)
+			}
+		}
 		a.cronRunsView(c, p, st.runs[j.ID], now)
 		if st.bot == nil {
 			a.cronTaskMore(c, p, st, j)
@@ -355,6 +406,10 @@ func (a *App) cronTaskMore(c *ui.Context, p *theme.Palette, st *cronState, j api
 		if tid := a.cronOpenThread(j); tid != "" {
 			if sButton(c.Key("cron-open"), p, btnOutlineSm, T("settings.cron.openThread", "Open chat"), false).Clicked() {
 				a.d6OpenThread(tid)
+			}
+		} else if cronPostsToDM(j) && a.botByID(cronBotID(j)) != nil {
+			if sButton(c.Key("cron-open"), p, btnOutlineSm, T("settings.bots.openDM", "Open 1:1 DM"), false).Clicked() {
+				a.openBotDM(cronBotID(j))
 			}
 		}
 		if sButton(c.Key("cron-move"), p, btnOutlineSm, T("settings.cron.move", "Move to another chat"), false).Clicked() {
@@ -531,22 +586,24 @@ func (a *App) cronMoveTargets(cur, q string) []*api.Thread {
 // whichever chat is main when it runs.
 func (a *App) cronMove(st *cronState, id, tid string) {
 	st.move.open = false
-	for i := range st.jobs {
-		if st.jobs[i].ID == id {
-			st.jobs[i].Payload.ThreadID = tid // at once; the reload settles it
-			st.jobs[i].ExecutionMode = "main"
-		}
-	}
-	var to any = tid
+	payload := map[string]any{"threadId": tid}
 	if tid == "" {
-		to = nil
+		payload["threadId"] = nil
+	}
+	for _, j := range st.jobs {
+		if j.ID == id && cronBotID(j) != "" {
+			// The bot's destination is a chat or a channel. A channel
+			// would otherwise take precedence over the chat just picked.
+			payload["deliverTo"] = ""
+			break
+		}
 	}
 	client, ctx := a.client, a.ctx
 	go func() {
-		err := client.CronUpdate(ctx, id, map[string]any{"executionMode": "main", "payload": map[string]any{"threadId": to}})
+		err := client.CronUpdate(ctx, id, map[string]any{"executionMode": "main", "payload": payload})
 		a.update(func() {
 			if err != nil {
-				a.showToast(err.Error())
+				a.dataSToast(toastError, cronChangeError(err))
 			} else {
 				a.showToast(g4T("settings.cron.moved", "Moved"))
 			}
@@ -558,15 +615,21 @@ func (a *App) cronMove(st *cronState, id, tid string) {
 func (a *App) cronMoveDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 	T := g4T
 	st.move.maxH = .7
-	var cur string
-	follows := false // already posts to whichever chat is main
+	var cur, mainLabel string
 	for _, j := range st.jobs {
 		if j.ID == st.moveID {
 			cur = cronThread(j)
-			follows = j.ExecutionMode == "main" && j.Payload.ThreadID == ""
+			if j.ExecutionMode != "main" || j.Payload.ThreadID != "" || cronBotID(j) != "" && j.Payload.DeliverTo != "" {
+				// No threadId follows the owner's main chat, which is
+				// the DM for a bot's routine.
+				if id := cronBotID(j); id != "" {
+					mainLabel = T("settings.bots.routines.toDM", "1:1 DM with {{bot}}", "bot", a.cronBotScope(id).name)
+				} else if a.sb.pers.id != "" {
+					mainLabel = T("settings.personal.main", "Main chat")
+				}
+			}
 		}
 	}
-	main := a.sb.pers.id
 	a.g4Modal(c, p, "cron-move", &st.move, true, func(panel ui.Element) {
 		open := st.move.open
 		g4AlertHeader(c, p, T("settings.cron.move", "Move to another chat"), nil)
@@ -576,7 +639,7 @@ func (a *App) cronMoveDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 		}
 		// The main chat leads the list: a job moved there follows whichever
 		// chat is main, as an unassigned one does (Discord: humorce).
-		if to, ok := a.cronChatList(c, p, "cron-move", cur, st.moveQ, main != "" && !follows, open && in.Submitted()); ok && open {
+		if to, ok := a.cronChatList(c, p, "cron-move", cur, st.moveQ, mainLabel, open && in.Submitted()); ok && open {
 			a.cronMove(st, st.moveID, to)
 		}
 	})
@@ -587,13 +650,13 @@ func (a *App) cronMoveDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 const cronChatListMax = 50
 
 // cronChatList is the conversations a task can work in, filtered by q,
-// without cur; main puts the main chat ("") first. It answers the one
+// without cur; mainLabel puts the main chat ("") first. It answers the one
 // picked, the first one when enter is true.
-func (a *App) cronChatList(c *ui.Context, p *theme.Palette, key, cur, q string, main, enter bool) (string, bool) {
+func (a *App) cronChatList(c *ui.Context, p *theme.Palette, key, cur, q, mainLabel string, enter bool) (string, bool) {
 	T := g4T
 	picked, ok := "", false
 	targets := a.cronMoveTargets(cur, q)
-	mainLabel := T("settings.personal.main", "Main chat")
+	main := mainLabel != ""
 	if lq := strings.ToLower(strings.TrimSpace(q)); lq != "" && !strings.Contains(strings.ToLower(mainLabel), lq) {
 		main = false
 	}
@@ -775,21 +838,12 @@ func cronDeliverPatch(plat, to string) map[string]any {
 func (a *App) cronDeliverSave(st *cronState) {
 	st.deliver.open = false
 	id, patch := st.deliverID, cronDeliverPatch(st.dPlat, st.dTo)
-	pl := patch["payload"].(map[string]any)
-	for i := range st.jobs {
-		if st.jobs[i].ID == id { // at once; the reload settles it
-			st.jobs[i].Payload.DeliverTo = pl["deliverTo"].(string)
-			if v, ok := pl["deliveryPlatform"].(string); ok {
-				st.jobs[i].Payload.DeliveryPlatform = v
-			}
-		}
-	}
 	client, ctx := a.client, a.ctx
 	go func() {
 		err := client.CronUpdate(ctx, id, patch)
 		a.update(func() {
 			if err != nil {
-				a.showToast(err.Error())
+				a.dataSToast(toastError, cronChangeError(err))
 			} else {
 				a.showToast(g4T("settings.cron.saved", "Saved"))
 			}

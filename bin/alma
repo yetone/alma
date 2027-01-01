@@ -1871,17 +1871,20 @@ Usage:
   alma swarm post|read|wait|status     Talk on the swarm's board (@name wakes a member), read it, wait for a post, list members
   alma inbox [--json]                  Inbox: what waits for the user in every chat, to decide and to read (read-only)
   alma inbox show <key> [--json]       One of them in full: the question with its choices, the reply
-  alma board                           Boards: coding tasks as cards, each run in its own herdr chat (counts per column)
-  alma board new <name> [--workspace W|--cwd D] [--agent A] [--model M] [--parallel N] [--follow] [--worktrees] [--project] [--issues] [--issue-label L] [--sync-project P]   A new board; it runs its To-do cards by itself, N at a time (default 5, 0 = only by hand); --model: the model its chats' agent starts on; --worktrees: each card in a git worktree and branch of its own; --project: kept in the project's .alma/boards.json too, to share through git; --issues: its folder's GitHub/Gitea issues (only those labelled L) come in as cards
+  alma board [--json]                  Boards: cards for coding agents, bots, rooms and Legion squads (counts per column)
+  alma board new <name> [--workspace W|--cwd D] [--agent A] [--model M] [--squad ID] [--parallel N] [--follow] [--worktrees] [--project] [--issues] [--issue-label L] [--sync-project P] [--json]   A new board; it runs its To-do cards by itself, N at a time (default 5, 0 = only by hand); --model: the model its chats' agent starts on; --worktrees: each card in a git worktree and branch of its own; --project: kept in the project's .alma/boards.json too, to share through git; --issues: its folder's GitHub/Gitea issues (only those labelled L) come in as cards
   alma board show <board> [--json]     Its cards by column: To do, In progress, Review, Done (a card id: that card)
-  alma board card [<card>] [--json]    One card in full: its board, column, chat, history (no id: the card this herdr chat works on)
-  alma board add <board> <title> [--body B] [--agent A] [--model M] [--attach FILE]… [--run]   Add a card to To do (--attach: images/files its chat gets by path; --run: start it now)
-  alma board move <card> <todo|doing|review|done> [--index N]   Move a card; into doing starts its chat
-  alma board run <card> [--pane P]     Start a card now (a new chat, or continue free chat P)
-  alma board send <card> <text>        Send a card's chat more work; the card goes back to In progress
-  alma board edit <card> [--title T] [--body B] [--workspace W] [--cwd D] [--agent A] [--model M] [--attach FILE]… [--detach ID]…
+  alma board card [<card>] [--json]    One card in full, including its execution, result and history (no id: this pane or thread's card)
+  alma board add <board> <title> [--body B] [--agent A | --bot SLUG | --room ID | --squad ID] [--attach FILE]… [--run | --hold] [--json]   Start now, hold in To do, or follow auto-run. Coding agents alone take --workspace W, --cwd D, --model M, --verify CMD and --autopilot
+  alma board add <board> [<title>] (--operation ID | --bot-run ID | --thread ID | --room-thread ID | --goal ID | --task ID | --pane P) [--json]   Put existing work on a new card without starting it again
+  alma board link <card> (--operation ID | --bot-run ID | --thread ID | --room ID | --goal ID | --task ID | --pane P) [--title T] [--body B] [--json]   Track one existing Legion operation, bot run or thread, room, goal, task or herdr pane
+  alma board move <card> <todo|doing|review|done> [--index N] [--json]   Move a card. Into doing starts it, done accepts it
+  alma board run <card> [--pane P] [--json]   Start a card now or retry a failure (coding agent: optionally continue free chat P)
+  alma board send <card> <text> [--json]   Send more work or return a result for changes
+  alma board edit <card> [--title T] [--body B] [--agent A | --bot SLUG | --room ID | --squad ID] [--hold on|off] [--workspace W] [--cwd D] [--model M] [--attach FILE]… [--detach ID]… [--json]
   alma board rm <card> | alma board delete <board>
-  alma board set <board> [--name N] [--workspace W] [--cwd D] [--agent A] [--model M] [--parallel N] [--follow on|off] [--worktrees on|off] [--project on|off] [--pause "14:00-18:00, 20:00-02:00"|off] [--issues on|off] [--issue-label L|off] [--close-issues on|off]   --pause: hours (local) auto-run starts no card, e.g. a provider's peak; --issues: the folder's GitHub/Gitea issues come in as To do cards (through your gh / gt / tea), a card reaching Done closes its issue
+  alma board set <board> [--name N] [--workspace W] [--cwd D] [--agent A] [--model M] [--parallel N] [--follow on|off] [--worktrees on|off] [--project on|off] [--pause "14:00-18:00, 20:00-02:00"|off] [--issues on|off] [--issue-label L|off] [--close-issues on|off] [--json]   --pause: hours (local) auto-run starts no card, e.g. a provider's peak; --issues: the folder's GitHub/Gitea issues come in as To do cards (through your gh / gt / tea), a card reaching Done closes its issue
+  alma board set <board> --squad ID     Set the board's squad (also on board new). Only add/edit --squad selects a card's executor
   alma board sync <board>              Sync a board's issues and project now (it also syncs every 3 minutes)
   alma board gather <board>            Put every agent chat no card holds on the board (by its state), and send a chat to write what each is doing; again later adds no duplicates
   alma board issue <card>              Open a GitHub/Gitea issue from a card, and link the two
@@ -1918,8 +1921,10 @@ Usage:
   alma webhook listen <host:port>|off   Open the webhook listener (only POST /hooks/<name> is served there)
   alma webhook remove <name>            Remove a webhook
   alma cron list [--json]               List cron jobs (--json: every job whole, full ids)
-  alma cron add <name> <type> <sched>   Add a cron job (type: at|every|cron; --model, --reasoning-effort/--effort, --mcp, --timeout)
-  alma cron update <id> [options]       Edit a cron job (--model, --reasoning-effort/--effort <lvl|auto>, --mcp a,b|none, --timeout 30m|0|default)
+  alma cron add <name> <type> <sched> [--bot SLUG|alma] [--json]   Add a cron job (type: at|every|cron; --model, --reasoning-effort/--effort, --mcp, --timeout; --json: full saved job)
+  alma cron update <id> [--bot SLUG|alma] [options] [--json]   Edit a cron job (--model, --reasoning-effort/--effort <lvl|auto>, --mcp a,b|none, --timeout 30m|0|default; --json: full saved job)
+  alma cron update <id> --bot SLUG|alma   Changing owner clears the previous chat and delivery. A bot uses its DM, Alma a fresh chat per run. Use --deliver-to for a new channel
+  alma cron edit <id> [--bot SLUG|alma] [options] [--json]   Same as alma cron update
   alma cron remove <id>                 Remove a cron job (its run history is kept)
   alma cron run <id>                    Run a cron job now
   alma cron enable <id>                 Enable a cron job
@@ -8993,14 +8998,23 @@ Without --squad: the squad of the project this folder is in.`;
     if (cmd === 'board' || cmd === 'boards') {
         let sub = args[1];
         const rest = args.slice(2);
+        if (sub === 'help') {
+            console.log(`Usage:\n${MAIN_HELP.split('\n').filter(line => line.startsWith('  alma board ')).join('\n')}`);
+            return;
+        }
         if (sub === '--json') {
             sub = undefined;
             rest.unshift('--json');
         }
+        const invalid = message => {
+            console.error(`Error: ${message}`);
+            process.exit(1);
+        };
         const flag = name => {
             const i = rest.indexOf(name);
             if (i < 0) return undefined;
             const v = rest[i + 1];
+            if (v === undefined || /^--?[a-z][\w-]*(?:=.*)?$/i.test(v)) invalid(`${name} requires a value`);
             rest.splice(i, 2);
             return v;
         };
@@ -9013,11 +9027,7 @@ Without --squad: the squad of the project this folder is in.`;
         // A flag given several times (--attach a.png --attach b.pdf): every value, in order.
         const flags = name => {
             const out = [];
-            for (let i = rest.indexOf(name); i >= 0; i = rest.indexOf(name)) {
-                const v = rest[i + 1];
-                rest.splice(i, 2);
-                if (v !== undefined) out.push(v);
-            }
+            for (let v = flag(name); v !== undefined; v = flag(name)) out.push(v);
             return out;
         };
         // Files go up as bytes, so they reach the computer the board's chats run on even when this CLI talks to another one.
@@ -9072,14 +9082,23 @@ Without --squad: the squad of the project this folder is in.`;
                 console.error(`Error: HTTP ${resp.status} ${resp.statusText}${resp.status === 404 ? ' (this Alma has no boards yet; update it)' : ''}`);
                 process.exit(1);
             }
-            if (o.error && !o.card && !o.board) {
-                console.error(`Error: ${o.error.message} (${o.error.code})`);
-                process.exit(1);
-            }
+            if (o.error && !o.card && !o.board) invalid(typeof o.error === 'string' ? o.error : `${o.error.message} (${o.error.code})`);
             return o;
         };
         const enc = encodeURIComponent;
         const COL = { todo: 'To do', doing: 'In progress', review: 'Review', done: 'Done' };
+        const executorTag = c => {
+            const x = c.executor;
+            const e = c.execution;
+            if (!x || x.kind === 'agent') return c.hold ? '  [on hold]' : '';
+            const label = { bot: 'Bot', room: 'Room', squad: 'Legion' }[x.kind] || 'Executor';
+            if (!x.id) return `  [${label} · choose on this computer]`;
+            const who = x.name && x.name !== x.id ? `${x.name} (${x.id})` : x.id;
+            const state = c.column === 'done' ? 'accepted' : c.needsYou ? 'WAITS ON THE USER' : c.hold ? 'on hold' : e?.status || 'not started';
+            const refs = ['operation', 'goal', 'task', 'run', 'thread', 'pane'].filter(k => e?.[k + 'Id']).map(k => `${k} ${e[k + 'Id']}`);
+            if (e?.runThreadId) refs.push(`worker thread ${e.runThreadId}`);
+            return `  [${[`${label} ${who}`, state, ...refs].join(' · ')}]`;
+        };
         const chatLine = c => {
             if (!c.chat) return '';
             const st = c.needsYou ? 'WAITS ON THE USER' : c.chat.status;
@@ -9090,18 +9109,20 @@ Without --squad: the squad of the project this folder is in.`;
             const rs = c.runSummary;
             if (!rs) return '';
             const m = rs.metricName && rs.bestMetric !== undefined ? ` ${rs.metricName}=${rs.bestMetric}${rs.metricUnit || ''}` : '';
-            return `  [run:${rs.status} ${rs.keptCount}/${rs.totalAttempts} kept${m}]`;
+            return `  [run:${rs.status} ${rs.keptCount}/${rs.totalAttempts} kept${m}${rs.runId ? ` · ${rs.runId}` : ''}]`;
         };
         const issueTag = c => (c.issue ? `  #${c.issue.number}${c.issue.closed ? ' (closed)' : ''}` : '');
-        const cardLine = c => `  ${c.id}  ${c.title}${issueTag(c)}${c.attachments?.length ? `  📎${c.attachments.length}` : ''}${runTag(c)}${chatLine(c)}${c.error ? `\n          error: ${c.error}` : ''}`;
+        const cardLine = c => `  ${c.id}  ${c.title}${issueTag(c)}${c.attachments?.length ? `  📎${c.attachments.length}` : ''}${executorTag(c)}${runTag(c)}${chatLine(c)}${c.error ? `\n          error: ${c.error}` : ''}`;
         const projectName = l => `${l.host === 'github.com' ? '' : `${l.host}/`}${l.repo ?? l.owner}/${l.number}${l.title ? ` "${l.title}"` : ''}`;
         const where = b =>
             [b.workspace && `workspace ${b.workspace}`, b.cwd && `folder ${b.cwd}`, b.projectDir && `kept in ${b.projectDir}/.alma/boards.json`].filter(Boolean).join(', ') || 'no workspace or folder set';
         const boardLine = b =>
             `${b.id}  "${b.name}"  ${b.counts.todo} to do · ${b.counts.doing} in progress${b.counts.needsYou ? ` (${b.counts.needsYou} waiting on the user)` : ''} · ${b.counts.review} to review · ${b.counts.done} done   (${where(b)}${b.parallel ? `, runs ${b.parallel} at a time` : ''}${b.follow ? ', followed by the personal agent' : ''}${b.issues ? `, syncs issues of ${b.issues.host === 'github.com' ? '' : `${b.issues.host}/`}${b.issues.repo}${b.issues.label ? ` labelled ${b.issues.label}` : ''}` : ''}${b.projectSync ? `, syncs with project ${projectName(b.projectSync)}` : ''})${b.issuesError ? `\n  issues: ${b.issuesError}` : ''}${b.projectSyncError ? `\n  project: ${b.projectSyncError}` : ''}`;
         const showCard = (o, verb) => {
+            if (o.error) process.exitCode = 1;
+            if (asJson) return prettyPrint(o);
             const c = o.card;
-            console.log(`✅ ${verb}: ${c.id} "${c.title}" → ${COL[c.column]}${chatLine(c)}`);
+            console.log(`${o.error ? '⚠️' : '✅'} ${verb}: ${c.id} "${c.title}" → ${COL[c.column]}${executorTag(c)}${chatLine(c)}`);
             if (o.error) console.log(`It could not start: ${o.error}`);
         };
         const isOn = v => v === 'on' || v === 'true' || v === 'yes';
@@ -9114,6 +9135,10 @@ Without --squad: the squad of the project this folder is in.`;
             const given = ['on', 'true', 'yes', 'off', 'false', 'no', 'none'].includes(v);
             rest.splice(i, given ? 2 : 1);
             return given ? v : 'on';
+        };
+        const holdOption = () => {
+            const value = onOff('--hold');
+            return value === undefined ? undefined : isOn(value);
         };
         // --sync-project off unlinks; a number, owner/number, owner/repo/number or a project URL links. --project-map
         // todo=Backlog,done=Shipped names the options columns stand for (off: the defaults again).
@@ -9174,10 +9199,10 @@ Without --squad: the squad of the project this folder is in.`;
             if (computerId !== undefined) o.computerId = computerId;
             const followTarget = flag('--follow-target');
             if (followTarget !== undefined) o.followTarget = followTarget;
-            const squadId = flag('--squad');
-            if (squadId !== undefined) o.squadId = squadId;
             return o;
         };
+        // Board-level --squad is a saved setting. It never chooses a card's executor.
+        const boardOpts = () => ({ ...placeOpts(), squadId: flag('--squad') });
         const verifyAndAutopilotOpts = () => {
             const out = {};
             const vCmd = flag('--verify');
@@ -9259,7 +9284,7 @@ Without --squad: the squad of the project this folder is in.`;
         };
         // --json prints what the server answered (Discord: pseudoyu); any other option ls/show/card do not take is an
         // error, never part of a board name ("b_0s7wqr --json" used to be looked up as one).
-        const asJson = (!sub || ['ls', 'list', 'show', 'card', 'overview', 'runs', 'run-status', 'detect-verify', 'check', 'attempt'].includes(sub)) && has('--json');
+        const asJson = (!sub || ['ls', 'list', 'new', 'create', 'set', 'show', 'card', 'add', 'edit', 'link', 'move', 'run', 'start', 'send', 'overview', 'runs', 'run-status', 'detect-verify', 'check', 'attempt'].includes(sub)) && has('--json');
         const noOtherOptions = usage => {
             const bad = rest.find(a => /^--?[a-z]/i.test(a));
             if (bad) {
@@ -9267,6 +9292,41 @@ Without --squad: the squad of the project this folder is in.`;
                 process.exit(1);
             }
         };
+        const linkOpts = () => {
+            const fields = {
+                '--operation': 'operationId', '--bot-run': 'runId', '--thread': 'threadId',
+                '--room-thread': 'roomId', '--goal': 'goalId', '--task': 'taskId', '--pane': 'paneId',
+            };
+            if (sub === 'link') fields['--room'] = 'roomId';
+            const links = rest.filter(k => Object.hasOwn(fields, k));
+            if (links.length > 1) invalid('choose just one existing execution to link');
+            if (!links.length) return undefined;
+            const [option] = links;
+            // Accept Lead's chat references as well as the raw ids.
+            let id = flag(option).trim();
+            if (option === '--pane') id = id.replace(/^herdr:/, '');
+            if (option === '--thread') id = id.replace(/^alma:/, '');
+            if (!id) invalid(`${option} requires an id`);
+            return { [fields[option]]: id };
+        };
+        const cardOpts = () => {
+            const choices = rest.filter(k => ['--agent', '--bot', '--room', '--squad'].includes(k));
+            if (choices.length > 1) invalid('choose one executor: --agent, --bot, --room or --squad');
+            const choice = choices[0];
+            if (choice && choice !== '--agent') {
+                const id = flag(choice).trim();
+                if (!id) invalid(`${choice} requires an id`);
+                noOtherOptions(`With ${choice}, leave out coding agent settings and Autopilot.`);
+                return { executor: { kind: choice.slice(2), id } };
+            }
+            const opts = { ...placeOpts(), ...verifyAndAutopilotOpts() };
+            if (choice && !opts.agent?.trim()) invalid('--agent requires a name');
+            if (choice && sub === 'edit') opts.executor = { kind: 'agent' };
+            return opts;
+        };
+        // Older servers discard unknown fields and could start a coding agent instead.
+        // Keep an explicit --agent edit on the old path. Never retry a rejected dispatch.
+        const dispatchPath = opts => ((opts.executor && opts.executor.kind !== 'agent') || opts.link || opts.hold !== undefined ? '/dispatch' : '');
         // A card id given to show: that card, as 'alma board card' shows it (unless a board has that name).
         if (sub === 'show' && /^c_[a-z0-9]{6}$/.test(rest.join(' ').trim())) {
             const q = rest.join(' ').trim();
@@ -9290,14 +9350,16 @@ Without --squad: the squad of the project this folder is in.`;
             const issues = has('--issues') || issueLabel !== undefined;
             const project = projectBody(flag('--sync-project'), flag('--project-field'), flag('--project-map'));
             const ap = verifyAndAutopilotOpts();
-            const body = { ...placeOpts(), ...ap, follow: has('--follow') || undefined, worktrees: has('--worktrees') || undefined, project: has('--project') || undefined, parallel: parallel !== undefined ? Number(parallel) : undefined, name: rest.join(' ').trim() };
+            const body = { ...boardOpts(), ...ap, follow: has('--follow') || undefined, worktrees: has('--worktrees') || undefined, project: has('--project') || undefined, parallel: parallel !== undefined ? Number(parallel) : undefined, name: rest.join(' ').trim() };
+            noOtherOptions('Usage: alma board new "<name>" [--squad ID] [--agent A] [--parallel N] [--json]');
             if (issues) body.issues = issuesBody('on', issueLabel, undefined);
             if (!body.name) {
-                console.error('Usage: alma board new "<name>" [--workspace W | --cwd DIR] [--agent claude|codex|pi|agy] [--model M] [--parallel N] [--follow] [--worktrees] [--project] [--issues] [--issue-label L] [--sync-project P] [--project-field F] [--project-map todo=X,…]');
+                console.error('Usage: alma board new "<name>" [--workspace W | --cwd DIR] [--agent A] [--model M] [--squad ID] [--parallel N] [--follow] [--worktrees] [--project] [--issues] [--issue-label L] [--sync-project P] [--project-field F] [--project-map todo=X,…] [--json]');
                 process.exit(1);
             }
             let { board } = await call('POST', '/api/boards', body);
             if (project) board = (await setProject(board.id, project)) ?? board;
+            if (asJson) return prettyPrint({ board });
             console.log(`✅ Board ${board.id} "${board.name}" (${where(board)})`);
             return;
         }
@@ -9326,38 +9388,48 @@ Without --squad: the squad of the project this folder is in.`;
             return;
         }
         if (sub === 'card') {
-            // A card in full. With no id, inside a herdr chat: the card this chat works on.
+            // With no id use this chat, preferring the pane for existing herdr callers.
             noOtherOptions('Usage: alma board card [<card>] [--json]');
             const q = rest.join(' ').trim();
             const pane = herdrChatPane();
-            if (!q && !pane) {
-                console.error('Usage: alma board card <card>   (or, inside a card\'s herdr chat, alma board card)');
+            const room = process.env.ALMA_ROOM_ID;
+            const thread = process.env.ALMA_THREAD_ID || room;
+            if (!q && !pane && !thread) {
+                console.error('Usage: alma board card <card>   (or, inside a linked pane or thread, alma board card)');
                 process.exit(1);
             }
-            const o = q ? await call('GET', `/api/boards/cards/${enc(q)}`) : await call('GET', `/api/boards/by-pane/${enc(pane)}`);
+            const path = q ? `cards/${enc(q)}` : pane ? `by-pane/${enc(pane)}` : `by-thread/${enc(thread)}`;
+            let o = await call('GET', `/api/boards/${path}`);
+            // A room task can have its own card. Prefer that worker thread over
+            // the shared room when both are available.
+            if (!q && !pane && !o.card && room && room !== thread) o = await call('GET', `/api/boards/by-thread/${enc(room)}`);
             if (asJson) {
                 console.log(JSON.stringify({ card: o.card ?? null, board: o.board ?? null }, null, 2));
                 return;
             }
             if (!o.card) {
-                console.log(`This chat (herdr pane ${pane}) works on no board card. \`alma board\` lists the boards.`);
+                console.log(`This chat (${pane ? `herdr pane ${pane}` : `thread ${thread}`}) works on no board card. \`alma board\` lists the boards.`);
                 return;
             }
             const c = o.card;
             const b = o.board;
             if (b) console.log(`Board: ${boardLine(b)}`);
-            console.log(`Card:  ${c.id} "${c.title}" — ${COL[c.column]} (${c.column}), column ${['todo', 'doing', 'review', 'done'].indexOf(c.column) + 1} of 4${c.needsYou ? ', its chat waits on the user' : ''}`);
-            const eff = k => c[k] ?? (b ? b[k] : undefined);
-            const place = [eff('workspace') && `workspace ${eff('workspace')}`, eff('cwd') && `folder ${eff('cwd')}`, eff('agent') && `agent ${eff('agent')}`].filter(Boolean);
-            if (place.length) console.log(`Runs:  ${place.join(', ')}`);
-            if (c.chat) console.log(`Chat:  ${chatLine(c).trim()}${pane && c.chat.paneId === pane ? '  (this chat)' : ''}`);
-            else console.log('Chat:  not started');
+            console.log(`Card:  ${c.id} "${c.title}" — ${COL[c.column]} (${c.column}), column ${['todo', 'doing', 'review', 'done'].indexOf(c.column) + 1} of 4${c.needsYou ? ', waits on the user' : ''}${executorTag(c)}${runTag(c)}`);
+            if (!c.executor || c.executor.kind === 'agent') {
+                const source = c.workspace || c.cwd || c.workspaceFolder ? c : b;
+                const agent = c.agent ?? b?.agent;
+                const place = [source?.workspace && `workspace ${source.workspace}`, source?.cwd && `folder ${source.cwd}`, agent && `agent ${agent}`].filter(Boolean);
+                if (place.length) console.log(`Runs:  ${place.join(', ')}`);
+                if (c.chat) console.log(`Chat:  ${chatLine(c).trim()}${pane && c.chat.paneId === pane ? '  (this chat)' : ''}`);
+                else if (!c.runSummary) console.log('Chat:  not started');
+            }
             if (c.issue) console.log(`Issue: #${c.issue.number} ${c.issue.url}${c.issue.closed ? ' (closed)' : ''}`);
             if (c.item) console.log(`Item:  in the board's project${c.item.status ? `, status ${c.item.status}` : ''}`);
-            if (c.error) console.log(`Error: ${c.error}`);
+            if (c.error || c.execution?.error) console.log(`Error: ${c.error || c.execution.error}`);
             console.log(`\nTask:\n${c.body && c.body.trim() ? `${c.title}\n\n${c.body.trim()}` : c.title}`);
             if (c.attachments?.length) console.log(`\nFiles (${c.attachments.length}, on the computer this card's chat runs on — read them by path):\n${filesLines(c).join('\n')}`);
-            if (c.lastReply) console.log(`\nLast reply:\n${c.lastReply}`);
+            if (c.execution?.result) console.log(`\nResult:\n${c.execution.result}`);
+            else if (c.lastReply) console.log(`\nLast reply:\n${c.lastReply}`);
             if (Array.isArray(c.history) && c.history.length) {
                 console.log('\nHistory:');
                 for (const e of c.history) {
@@ -9370,35 +9442,57 @@ Without --squad: the squad of the project this folder is in.`;
                 const others = cards.filter(x => x.id !== c.id && x.column !== 'done');
                 if (others.length) {
                     console.log('\nOther open cards on this board:');
-                    for (const col of ['todo', 'doing', 'review']) for (const x of others.filter(y => y.column === col)) console.log(`  ${COL[col].padEnd(11)} ${x.id}  ${x.title}${chatLine(x)}`);
+                    for (const col of ['todo', 'doing', 'review']) for (const x of others.filter(y => y.column === col)) console.log(`  ${COL[col].padEnd(11)} ${x.id}  ${x.title}${executorTag(x)}${chatLine(x)}`);
                 }
             }
-            console.log(`\nMove it: alma board move ${c.id} review   ·   split off a sub-task: alma board add ${c.boardId} "<title>" --body "…"`);
+            if (c.column === 'review') console.log(`\nAccept: alma board move ${c.id} done   ·   send back: alma board send ${c.id} "<changes>"`);
+            else if (c.column === 'todo' && c.executor && !c.executor.id) console.log(`\nChoose an executor with alma board edit ${c.id} or link existing work with alma board link ${c.id}.`);
+            else if (c.column === 'todo' && c.execution?.status === 'todo') console.log('\nThis card follows existing work. It will move when that work starts.');
+            else if (c.column === 'todo') console.log(`\n${c.error ? 'Retry' : 'Start'}: alma board run ${c.id}`);
+            else if (c.column === 'doing' && !c.executor) console.log(`\nMove it: alma board move ${c.id} review   ·   split off a sub-task: alma board add ${c.boardId} "<title>" --body "…"`);
             return;
         }
         if (sub === 'add') {
+            const usage = 'Usage: alma board add <board> "<title>" [--body B] [--agent A | --bot SLUG | --room ID | --squad ID] [--attach FILE]… [--run | --hold] [--json]';
             const body = flag('--body');
-            const run = has('--run');
             const files = flags('--attach');
-            const opts = placeOpts();
-            const ap = verifyAndAutopilotOpts();
+            const link = linkOpts();
+            const run = has('--run');
+            const hold = holdOption();
+            if (run && hold !== undefined) invalid('choose either --run or --hold');
+            if (link && (run || hold !== undefined)) invalid('link existing work without --run or --hold');
+            const opts = link ? { link } : { ...cardOpts(), column: run ? 'doing' : 'todo', hold };
+            noOtherOptions(link ? 'Link one existing execution without an executor or coding agent settings.' : usage);
             const [boardQ, ...words] = rest;
             const title = words.join(' ').trim();
-            if (!boardQ || !title) {
-                console.error('Usage: alma board add <board> "<title>" [--body "<what to do, and what done means>"] [--agent A] [--model M] [--verify CMD] [--autopilot] [--attach <file>]… [--run]');
+            if (!boardQ || (!title && !link)) {
+                console.error(usage);
                 process.exit(1);
             }
             const attach = files.length ? await upload(files) : undefined;
-            const o = await call('POST', `/api/boards/${enc(boardQ)}/cards`, { title, body, column: run ? 'doing' : 'todo', attach, ...opts, ...ap });
-            showCard(o, 'Added');
-            if (o.card.attachments?.length) console.log(filesLines(o.card).join('\n'));
+            const o = await call('POST', `/api/boards/${enc(boardQ)}/cards${dispatchPath(opts)}`, { title: title || undefined, body, attach, ...opts });
+            showCard(o, link ? 'Linked' : 'Added');
+            if (!asJson && o.card.attachments?.length) console.log(filesLines(o.card).join('\n'));
+            return;
+        }
+        if (sub === 'link') {
+            const usage = 'Usage: alma board link <card> (--operation ID | --bot-run ID | --thread ID | --room ID | --goal ID | --task ID | --pane P) [--title T] [--body B] [--json]';
+            const title = flag('--title');
+            const body = flag('--body');
+            const link = linkOpts();
+            noOtherOptions(usage);
+            if (!link || rest.length !== 1 || !rest[0].trim()) {
+                console.error(usage);
+                process.exit(1);
+            }
+            showCard(await call('POST', `/api/boards/cards/${enc(rest[0])}/link`, { ...link, title, body }), 'Linked');
             return;
         }
         if (sub === 'move') {
             const index = flag('--index');
             const [card, column] = rest;
-            if (!card || !COL[column]) {
-                console.error('Usage: alma board move <card> <todo|doing|review|done> [--index N]');
+            if (!card || !Object.hasOwn(COL, column) || rest.length !== 2) {
+                console.error('Usage: alma board move <card> <todo|doing|review|done> [--index N] [--json]');
                 process.exit(1);
             }
             const o = await call('PATCH', `/api/boards/cards/${enc(card)}`, { column, index: index !== undefined ? Number(index) : undefined });
@@ -9409,12 +9503,16 @@ Without --squad: the squad of the project this folder is in.`;
             const pane = flag('--pane') ?? flag('-p');
             const ap = verifyAndAutopilotOpts();
             const card = rest[0];
-            if (!card) {
-                console.error('Usage: alma board run <card> [--pane <free chat to continue>] [--verify CMD] [--autopilot] [--tracks N]');
+            noOtherOptions('Choose an executor with alma board add or edit before starting a card.');
+            if (!card || rest.length !== 1) {
+                console.error('Usage: alma board run <card> [--pane <free chat to continue>] [--verify CMD] [--autopilot] [--tracks N] [--json]');
                 process.exit(1);
             }
             if (ap.verify || ap.autopilot) {
+                if (pane) invalid('choose either --pane or an Autopilot run');
+                if (ap.autopilot?.enabled === false) invalid('turn off Autopilot with alma board edit <card> --autopilot off');
                 const o = await call('POST', `/api/boards/cards/${enc(card)}/run/start`, ap);
+                if (asJson) return prettyPrint(o);
                 console.log(`✅ Autopilot started: ${card} (run ${o.run?.id ?? ''}, ${(o.run?.tracks ?? []).length} track(s))`);
                 return;
             }
@@ -9426,7 +9524,7 @@ Without --squad: the squad of the project this folder is in.`;
             const [card, ...words] = rest;
             const text = words.join(' ').trim();
             if (!card || !text) {
-                console.error('Usage: alma board send <card> "<more work for its chat>"');
+                console.error('Usage: alma board send <card> "<follow-up>" [--json]');
                 process.exit(1);
             }
             const o = await call('POST', `/api/boards/cards/${enc(card)}/send`, { text });
@@ -9434,21 +9532,23 @@ Without --squad: the squad of the project this folder is in.`;
             return;
         }
         if (sub === 'edit') {
+            const usage = 'Usage: alma board edit <card> [--title T] [--body B] [--agent A | --bot SLUG | --room ID | --squad ID] [--hold on|off] [--workspace W] [--cwd DIR] [--model M] [--verify CMD] [--autopilot on|off] [--attach <file>]… [--detach <file id>]… [--json]';
             const title = flag('--title');
             const body = flag('--body');
             const files = flags('--attach');
             const detach = flags('--detach');
-            const opts = placeOpts();
-            const ap = verifyAndAutopilotOpts();
+            const hold = holdOption();
+            const opts = { ...cardOpts(), hold };
+            noOtherOptions(usage);
             const card = rest[0];
-            if (!card) {
-                console.error('Usage: alma board edit <card> [--title T] [--body B] [--workspace W] [--cwd DIR] [--agent A] [--model M] [--verify CMD] [--autopilot on|off] [--attach <file>]… [--detach <file id>]…');
+            if (!card || rest.length !== 1) {
+                console.error(usage);
                 process.exit(1);
             }
             const attach = files.length ? await upload(files) : undefined;
-            const o = await call('PATCH', `/api/boards/cards/${enc(card)}`, { title, body, attach, detach: detach.length ? detach : undefined, ...opts, ...ap });
+            const o = await call('PATCH', `/api/boards/cards/${enc(card)}${dispatchPath(opts)}`, { title, body, attach, detach: detach.length ? detach : undefined, ...opts });
             showCard(o, 'Edited');
-            if (files.length || detach.length) console.log(o.card.attachments?.length ? filesLines(o.card).join('\n') : '  (no files)');
+            if (!asJson && (files.length || detach.length)) console.log(o.card.attachments?.length ? filesLines(o.card).join('\n') : '  (no files)');
             return;
         }
         if (sub === 'rm' || sub === 'remove') {
@@ -9534,11 +9634,12 @@ Without --squad: the squad of the project this folder is in.`;
             const issueLabel = flag('--issue-label');
             const closeIssues = flag('--close-issues');
             const projectLink = projectBody(flag('--sync-project'), flag('--project-field'), flag('--project-map'));
-            const opts = placeOpts();
+            const opts = boardOpts();
             const ap = verifyAndAutopilotOpts();
+            noOtherOptions('Usage: alma board set <board> [--squad ID] [--agent A] [--parallel N] [--json]');
             const q = rest.join(' ').trim();
             if (!q) {
-                console.error('Usage: alma board set <board> [--name N] [--workspace W] [--cwd DIR] [--agent A] [--model M] [--parallel N] [--follow on|off] [--worktrees on|off] [--worktree-base REF] [--verify CMD] [--autopilot on|off] [--project on|off] [--pause "14:00-18:00, 20:00-02:00"|off] [--issues on|off] [--issue-label L|off] [--close-issues on|off] [--sync-project P|off] [--project-field F|off] [--project-map todo=X,doing=Y,review=Z,done=W|off]');
+                console.error('Usage: alma board set <board> [--name N] [--workspace W] [--cwd DIR] [--agent A] [--model M] [--squad ID] [--parallel N] [--follow on|off] [--worktrees on|off] [--worktree-base REF] [--verify CMD] [--autopilot on|off] [--project on|off] [--pause "14:00-18:00, 20:00-02:00"|off] [--issues on|off] [--issue-label L|off] [--close-issues on|off] [--sync-project P|off] [--project-field F|off] [--project-map todo=X,doing=Y,review=Z,done=W|off] [--json]');
                 process.exit(1);
             }
             const body = { ...opts, ...ap, name, parallel: parallel !== undefined ? Number(parallel) : undefined };
@@ -9550,6 +9651,7 @@ Without --squad: the squad of the project this folder is in.`;
             let board = null;
             if (Object.values(body).some(v => v !== undefined) || projectLink === undefined) board = (await call('PATCH', `/api/boards/${enc(q)}`, body)).board;
             board = (await setProject(board?.id ?? q, projectLink)) ?? board;
+            if (asJson) return prettyPrint({ board });
             console.log(`✅ ${boardLine(board)}`);
             return;
         }
@@ -9756,7 +9858,7 @@ Without --squad: the squad of the project this folder is in.`;
             console.log(`✅ Deleted the board "${q}" and its cards (their herdr chats stay open)`);
             return;
         }
-        console.error(`Unknown: alma board ${sub}. Try: alma board | overview | runs | run-status | check | queue | pause | resume | stop | land | import-program | detect-verify | new | show | card | add | move | run | send | edit | rm | set | sync | issue | item | projects | delete`);
+        console.error(`Unknown: alma board ${sub}. Try: alma board | overview | runs | run-status | check | queue | pause | resume | stop | land | import-program | detect-verify | new | show | card | add | link | move | run | send | edit | rm | set | sync | issue | item | projects | delete`);
         process.exit(1);
     }
 
@@ -11669,6 +11771,46 @@ Without --squad: the squad of the project this folder is in.`;
 
     if (cmd === 'cron') {
         const subcmd = args[1];
+        const invalid = message => {
+            console.error(`❌ ${message}`);
+            process.exit(1);
+        };
+        // Check for missing values before another option swallows --bot or --json.
+        // Only add may default to the bot asking for the routine.
+        const cronFlags = start => {
+            const asJson = args.includes('--json', start);
+            const flags = args.slice(start).filter(a => /^--bot(?:=|$)/.test(a));
+            if (!flags.length && !asJson) return {};
+            if (flags.length > 1) invalid('Choose just one --bot.');
+            for (let i = start; i < args.length; i++) {
+                if (args[i] === '--json' || args[i] === '--via-agent' || !/^--[\w-]+$/.test(args[i])) continue;
+                if (args[i + 1] === undefined || /^--[\w-]+(?:=|$)/.test(args[i + 1])) invalid(`${args[i]} requires a value`);
+            }
+            if (!flags.length) return { asJson };
+            const i = args.indexOf(flags[0], start);
+            const separate = args[i] === '--bot';
+            const bot = (separate ? args[i + 1] || '' : args[i].slice(6)).trim().replace(/^@/, '');
+            if (!/^\w[\w-]*$/.test(bot) || /^(null|undefined)$/i.test(bot)) invalid('--bot requires a bot slug or alma');
+            args.splice(i, separate ? 2 : 1);
+            return { asJson, explicitBot: bot.toLowerCase() === 'alma' ? 'alma' : bot };
+        };
+        const owner = job => {
+            const id = String(job.payload?.botId ?? '').trim();
+            return ['alma', 'null', 'undefined'].includes(id) ? '' : id;
+        };
+        // Compare stable ids, like the desktop editor. Re-selecting a bot by
+        // slug should leave that bot's current chat and delivery intact.
+        const botForUpdate = async (key, current) => {
+            if (key === 'alma') return '';
+            const { bots } = await api('GET', '/api/bots?all=1', undefined, 'Bot routines require the Go scheduler.');
+            if (!Array.isArray(bots)) invalid('Alma could not list bots. The job was left unchanged.');
+            const matches = bots.filter(b => b.id === key || b.slug?.toLowerCase() === key.toLowerCase());
+            if (matches.length > 1) invalid(`Ambiguous bot ${key}. Choose another id or slug from alma bot list --json.`);
+            const bot = matches[0];
+            if (!bot?.id || bot.isDefault || bot.id === 'alma') invalid(`Bot ${key} not found. See alma bot list --json.`);
+            if (!bot.enabled && bot.id !== current) invalid(`Bot ${key} is disabled.`);
+            return bot.id;
+        };
 
         if (subcmd === 'list' || !subcmd) {
             const jobs = await api('GET', '/api/cron/jobs');
@@ -11682,12 +11824,13 @@ Without --squad: the squad of the project this folder is in.`;
                 for (const j of jobs) {
                     const status = j.enabled ? '✅' : '⏸️';
                     const lastRun = j.lastRunAt ? formatDate(j.lastRunAt) : 'never';
+                    const bot = owner(j);
                     const timezoneSuffix = j.scheduleType === 'cron' && j.payload?.timezone ? `  tz:${j.payload.timezone}` : '';
                     const modelSuffix = j.payload?.model ? `  model:${j.payload.model}` : '';
                     const effortSuffix = j.payload?.reasoningEffort ? `  effort:${j.payload.reasoningEffort}` : '';
                     const timeoutSuffix = typeof j.payload?.timeoutSeconds === 'number' ? `  timeout:${formatCronTimeout(j.payload.timeoutSeconds)}` : '';
                     console.log(
-                        `${status} ${j.id.slice(0, 8)}  ${j.name}  [${j.scheduleType}:${j.schedule}]${timezoneSuffix}${modelSuffix}${effortSuffix}${timeoutSuffix}  mode:${j.executionMode}  runs:${j.runCount}  last:${lastRun}`
+                        `${status} ${j.id.slice(0, 8)}  ${j.name}  [${j.scheduleType}:${j.schedule}]${timezoneSuffix}${modelSuffix}${effortSuffix}${timeoutSuffix}${bot ? `  bot:${bot}` : ''}  mode:${j.executionMode}  runs:${j.runCount}  last:${lastRun}`
                     );
                 }
             } else {
@@ -11701,15 +11844,16 @@ Without --squad: the squad of the project this folder is in.`;
             const name = args[2];
             const scheduleType = args[3]; // at, every, cron
             const schedule = args[4];
-            if (!name || !scheduleType || !schedule) {
+            if (!name || !scheduleType || !schedule || schedule.startsWith('--')) {
                 console.error(
-                    'Usage: alma cron add <name> <at|every|cron> <schedule> [--mode main|isolated] [--prompt "..."] [--thread-id ID] [--bot SLUG] [--deliver-to CHAT_ID] [--model MODEL] [--reasoning-effort LEVEL] [--mcp SERVERS] [--timezone IANA_TZ] [--timeout 30m]'
+                    'Usage: alma cron add <name> <at|every|cron> <schedule> [--mode main|isolated] [--prompt "..."] [--thread-id ID] [--bot SLUG|alma] [--deliver-to CHAT_ID] [--model MODEL] [--reasoning-effort LEVEL] [--mcp SERVERS] [--timezone IANA_TZ] [--timeout 30m] [--json]'
                 );
                 console.error('Options:');
                 console.error('  --mode main|isolated   main = run inside an existing Alma thread; isolated = fresh hidden thread per run (default)');
                 console.error('  --thread-id ID         (main mode) the Alma thread to run in — ALMA_THREAD_ID of the current conversation');
-                console.error('  --bot SLUG             a routine of that bot: it wakes the bot (its soul, memory, model) and posts in');
+                console.error('  --bot SLUG|alma        wake a bot (its soul, memory, model) or choose alma for a personal job. A bot posts in');
                 console.error('                         the bot\'s DM, or --deliver-to one of its channels. A bot\'s own turn defaults to itself.');
+                console.error('  --json                 print the full saved job, including its id and payload');
                 console.error('  --delivery-platform telegram|discord|weixin|feishu|lark|dingtalk   external delivery channel (default: telegram)');
                 console.error('  --deliver-to CHAT_ID   send to an explicitly authorized external target; Telegram chat/group id or Discord channel id,');
                 console.error('                         WeChat user id, i.e. ALMA_CHAT_ID when a channel message triggered this turn. NOT an Alma thread id.');
@@ -11737,16 +11881,15 @@ Without --squad: the squad of the project this folder is in.`;
                 executionMode: 'isolated',
                 payload: {},
             };
-            let explicitBot = false;
+            const { asJson, explicitBot } = cronFlags(5);
+            if (explicitBot) body.payload.botId = explicitBot;
             for (let i = 5; i < args.length; i++) {
+                if (args[i] === '--json') continue;
                 if (args[i] === '--mode' && args[i + 1]) body.executionMode = args[++i];
                 else if (args[i] === '--prompt' && args[i + 1]) body.payload.agentTurn = args[++i];
                 else if (args[i] === '--event' && args[i + 1]) body.payload.systemEvent = args[++i];
                 else if (args[i] === '--thread-id' && args[i + 1]) body.payload.threadId = args[++i];
-                else if (args[i] === '--bot' && args[i + 1]) {
-                    explicitBot = true;
-                    body.payload.botId = String(args[++i]).replace(/^@/, '');
-                } else if (args[i] === '--deliver-to' && args[i + 1]) body.payload.deliverTo = args[++i];
+                else if (args[i] === '--deliver-to' && args[i + 1]) body.payload.deliverTo = args[++i];
                 else if (args[i] === '--via-agent') {
                     const v = cronOnOff(args[i + 1]);
                     if (v !== undefined) i++;
@@ -11774,7 +11917,7 @@ Without --squad: the squad of the project this folder is in.`;
                 } else if (args[i] === '--timeout' && args[i + 1] !== undefined) {
                     const seconds = parseCronTimeout(args[++i]);
                     if (seconds !== null) body.payload.timeoutSeconds = seconds;
-                }
+                } else if (asJson || args[i].startsWith('--json=')) invalid(`Unknown option or missing value: ${args[i]}`);
             }
             splitPluginTarget(body.payload);
             if (body.payload.viaAgent && body.payload.deliverTo) {
@@ -11802,6 +11945,7 @@ Without --squad: the squad of the project this folder is in.`;
             // The turn that asked, so a routine's results can quote the user's request.
             if (process.env.ALMA_THREAD_ID && process.env.ALMA_MESSAGE_ID) body.payload.sourceMessageId = process.env.ALMA_MESSAGE_ID;
             const job = await api('POST', '/api/cron/jobs', body);
+            if (asJson) return console.log(JSON.stringify(job, null, 2));
             const timezoneSuffix = job.scheduleType === 'cron' && job.payload?.timezone ? ` tz:${job.payload.timezone}` : '';
             const effortSuffix = job.payload?.reasoningEffort ? ` effort:${job.payload.reasoningEffort}` : '';
             console.log(`✅ Job created: ${job.id} "${job.name}" [${job.scheduleType}:${job.schedule}]${timezoneSuffix}${effortSuffix}`);
@@ -11810,16 +11954,16 @@ Without --squad: the squad of the project this folder is in.`;
 
         if (subcmd === 'update' || subcmd === 'edit') {
             const id = args[2];
-            if (!id) {
+            if (!id || id.startsWith('--')) {
                 console.error(
-                    'Usage: alma cron update <id> [--name "..."] [--prompt "..."] [--schedule "..."] [--deliver-to CHAT_ID] [--via-agent on|off] [--mode main|isolated] [--model MODEL] [--reasoning-effort LEVEL|auto] [--mcp SERVERS|none] [--timezone IANA_TZ] [--timeout 30m|0|default]'
+                    'Usage: alma cron update <id> [--bot SLUG|alma] [--name "..."] [--prompt "..."] [--schedule "..."] [--deliver-to CHAT_ID] [--via-agent on|off] [--mode main|isolated] [--model MODEL] [--reasoning-effort LEVEL|auto] [--mcp SERVERS|none] [--timezone IANA_TZ] [--timeout 30m|0|default] [--json]'
                 );
                 process.exit(1);
             }
-            const jobs = await api('GET', '/api/cron/jobs');
-            const match = resolveCronJob(jobs, id);
+            const { asJson, explicitBot } = cronFlags(3);
             const patch = { payload: {} };
             for (let i = 3; i < args.length; i++) {
+                if (args[i] === '--json') continue;
                 if (args[i] === '--name' && args[i + 1]) patch.name = args[++i];
                 else if (args[i] === '--prompt' && args[i + 1]) patch.payload.agentTurn = args[++i];
                 else if (args[i] === '--event' && args[i + 1]) patch.payload.systemEvent = args[++i];
@@ -11846,8 +11990,28 @@ Without --squad: the squad of the project this folder is in.`;
                 } else if (args[i] === '--timezone' && args[i + 1]) patch.payload.timezone = args[++i];
                 else if (args[i] === '--mcp' && args[i + 1] !== undefined) patch.payload.mcpServerIds = parseCronMcp(args[++i]);
                 else if (args[i] === '--timeout' && args[i + 1] !== undefined) patch.payload.timeoutSeconds = parseCronTimeout(args[++i]);
+                else invalid(`Unknown option or missing value: ${args[i]}`);
             }
+            if (patch.executionMode !== undefined && !['main', 'isolated'].includes(patch.executionMode)) invalid('--mode must be main or isolated');
             splitPluginTarget(patch.payload);
+            const jobs = await api('GET', '/api/cron/jobs');
+            const match = resolveCronJob(jobs, id);
+            const current = owner(match);
+            const next = explicitBot ? await botForUpdate(explicitBot, current) : current;
+            if (next !== current) {
+                const old = match.payload ?? {};
+                if (old.botCheckIn || old.personalCheckIn || old.viaAgent || patch.payload.viaAgent)
+                    invalid('Check-ins and jobs routed via the personal agent cannot change owner.');
+                if (patch.payload.deliveryPlatform && !patch.payload.deliverTo) invalid('Choose a new --deliver-to target with --delivery-platform when changing owner.');
+                patch.payload.botId = next;
+                patch.payload.threadId = null;
+                patch.payload.deliverTo ??= '';
+                // A fresh external target defaults to Telegram. Without one,
+                // the scheduler drops the previous platform on reassignment.
+                if (patch.payload.deliverTo) patch.payload.deliveryPlatform ??= 'telegram';
+                patch.executionMode ??= next && !patch.payload.deliverTo ? 'main' : 'isolated';
+            }
+            if (next && patch.payload.viaAgent) invalid('A bot routine answers in its own DM or --deliver-to. Leave out --via-agent.');
             if (patch.payload.viaAgent && patch.payload.deliverTo) {
                 console.error('❌ --via-agent and --deliver-to: the personal agent tells you in the main conversation; use one of them');
                 process.exit(1);
@@ -11857,7 +12021,13 @@ Without --squad: the squad of the project this folder is in.`;
             if (deliveryTarget && (patch.payload.deliverTo !== undefined || patch.payload.deliveryPlatform !== undefined))
                 await validateDeliverTo(deliveryTarget, deliveryPlatform);
             if (Object.keys(patch.payload).length === 0) delete patch.payload;
+            if ((explicitBot || asJson) && !Object.keys(patch).length) {
+                if (asJson) return console.log(JSON.stringify(match, null, 2));
+                console.log(`✅ Job ${match.id.slice(0, 8)} already belongs to ${next || 'Alma'}.`);
+                return;
+            }
             const updated = await api('PUT', `/api/cron/jobs/${match.id}`, patch);
+            if (asJson) return console.log(JSON.stringify(updated, null, 2));
             const timezoneSuffix = updated.scheduleType === 'cron' && updated.payload?.timezone ? ` tz:${updated.payload.timezone}` : '';
             const effortSuffix =
                 patch.payload && 'reasoningEffort' in patch.payload
@@ -11871,7 +12041,8 @@ Without --squad: the squad of the project this folder is in.`;
                         ? ` timeout:${formatCronTimeout(updated.payload.timeoutSeconds)}`
                         : ' timeout:default'
                     : '';
-            console.log(`✅ Job updated: ${updated.id.slice(0, 8)} "${updated.name}"${timezoneSuffix}${effortSuffix}${timeoutSuffix}`);
+            const botSuffix = explicitBot ? ` bot:${owner(updated) || 'alma'} mode:${updated.executionMode}` : '';
+            console.log(`✅ Job updated: ${updated.id.slice(0, 8)} "${updated.name}"${botSuffix}${timezoneSuffix}${effortSuffix}${timeoutSuffix}`);
             return;
         }
 

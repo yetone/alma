@@ -1,34 +1,75 @@
 ---
 name: board
-description: The user's boards — coding tasks on a kanban (To do, In progress, Review, Done), each card run in its own herdr chat that the board follows, through `alma board`. Use when the user asks to put tasks on a board, plan or split a project into cards, start, check, move, accept or send back cards, see what is in progress / waiting on them / ready to review, or run several coding tasks at once ("do these five things", "two at a time").
+description: Manage tasks for coding agents, bots, rooms and Legion squads on the user's kanban boards. Use alma board to split projects into cards, dispatch parallel work, link existing sessions, check what needs the user, request changes, review results or schedule board checks.
 allowed-tools:
   - Bash
-description-zh: "看板：把编程任务放成卡片（待办、进行中、审阅、完成），每张卡片在自己的 herdr 会话里运行"
-description-ja: "ボード：コーディングタスクをカード（未着手・進行中・レビュー・完了）で管理し、各カードを専用の herdr チャットで実行"
+description-zh: "看板：用卡片安排编程 Agent、Bot、Room 或军团的任务，关联已有工作，跟进进度、返工和验收"
+description-ja: "ボード：コーディングエージェント、Bot、ルーム、Legion にタスクを割り当て、既存の作業と紐付けて進捗、手戻り、レビューを管理"
 ---
 
-# Boards: coding tasks the user can see at a glance
+# Boards
 
-A **board** holds coding tasks as **cards** in four columns:
+Use one card per task and one executor per card. First check where the work belongs and whether it has already started.
 
 | column | means |
 | --- | --- |
-| `todo` (To do) | not started |
-| `doing` (In progress) | its herdr chat is working, or waits on the user |
-| `review` (Review) | its chat stopped: someone checks the result |
+| `todo` (To do) | queued, held, or failed with a reason |
+| `doing` (In progress) | working or waiting on the user (`needsYou`) |
+| `review` (Review) | ready for someone to check the result |
 | `done` (Done) | accepted |
-
-Each started card runs in its **own herdr chat** (see the `herdr` skill), opened in the board's workspace or folder with the card's title and body as the task. Alma moves the cards by itself: a card whose chat works is In progress; when the chat stops it goes to Review with the chat's last words; a chat waiting on a prompt shows "waits on the user". A board runs its To-do cards by itself (auto-run, on for a new board): it keeps up to 5 in progress, starting the next To-do card whenever one stops. In the apps auto-run is one switch, with no number. The user sees the boards in Alma on the Mac and on the phone, and moves cards there too.
 
 ```bash
 alma board                                   # every board: counts per column, where it runs
-alma board show "<board>"                    # its cards by column, with each chat's pane, status and last reply
-alma board card <card>                       # one card in full: board, column, chat, history (no id inside a card's chat: that card)
+alma board show "<board>" --json             # check open cards before adding one
+alma board card <card> --json                # executor, execution ids, result, error, history
+alma board overview --json                   # active work across boards
 ```
+
+## Choose who does the work
+
+Look up the user's existing choices before dispatching. Match the project's folder, especially when two squads have the same name. Use the returned ids when names are ambiguous.
+
+Before using an executor or link option, check that `alma board add --help` lists it. An older CLI may include unknown options in the title and auto-start a coding agent. If the option is missing, stop and report the version mismatch.
+
+```bash
+alma bot list --json                         # enabled bots and their slugs
+alma room list --json                        # room thread ids, members and active goals
+alma room status <room-id> --json            # current goal and task ids
+alma legion squads --json                    # projects, squads, formations and operations
+alma legion status --squad <squad-id> --json
+```
+
+| Work | One card, one command |
+| --- | --- |
+| A change in a checkout | `alma board add B "Fix login timeout" --agent pi --run` |
+| A specialist's research | `alma board add B "Compare plans" --bot researcher --body "Compare price and limits, with sources." --hold` |
+| A collaborative goal | `alma board add B "Agree on requirements" --room ROOM_ID --body "Record the decision and open risks." --run` |
+| A project's standing team | `alma board add B "Refactor login" --squad SQUAD_ID --run --json` |
+
+Coding cards use Herdr. Omit `--agent` and `--model` to inherit the user's defaults. Only coding cards take coding settings, verification and Autopilot. Bot cards use Bot Ask, rooms use their own goals, and Legion starts a separate commander with that squad's formation. `board new` and `board set` keep their board-level `--squad` setting. To assign work to a squad, pass `--squad` on **add** or **edit**.
+
+For “front end and back end in parallel, then tests, then independent review”, inspect the squad's formation first. Use the Legion skill to validate and select a graph with those dependencies. If the requested order requires a graph and this installation lacks it, explain the limitation and keep the card on hold. Once the formation is ready, start **one** squad card. Track its `execution.operationId` with `alma legion watch --op OP`. Never follow a board dispatch with a second `legion deploy`, `bot ask`, `room goal start` or `herdr new` for the same task.
+
+## Track work already under way
+
+Link the existing native record in one call, even when auto-run is on. Choose one of these forms.
+
+```bash
+alma board add B "Refactor login" --operation OP     # new card, existing operation
+alma board link CARD --operation OP                  # existing unstarted To do card
+alma board link CARD --bot-run RUN                   # or --thread THREAD for that bot run
+alma board link CARD --goal GOAL                     # or --task TASK for a single room task
+alma board link CARD --room ROOM_ID                  # current work in the room
+alma board link CARD --pane PANE                     # observe an agent chat without sending a new prompt
+```
+
+These link flags also work on `add`. Use `add --room-thread ROOM_ID` to adopt a room, since `add --room ROOM_ID` assigns a new goal. Read existing operation ids with `alma legion ops --squad SQUAD_ID --json`. If a card already tracks the execution, use that card. A linked task can still be in To do while waiting on dependencies. Let the native service start it.
+
+If a start timed out or Alma restarted during dispatch, check the card and the native service for an existing run before retrying. If this Alma lacks the execution routes, report that it needs updating. Never drop an executor flag to make a command succeed.
 
 ### Inside a card's chat
 
-If you are the chat a card started, your first message ends in a `[Board context]` block: your card and board ids, your column, the board's other open cards and these commands. `alma board card` (no id) shows your card again. When your work is done, `alma board move <your card> review` (Alma also moves it when you stop); split off a sub-task with `alma board add <board> "<title>" --body "…"`; leave Done to the user.
+`alma board card` with no id looks up the current Herdr pane or linked Alma thread. Use the explicit card id when several tasks share a room. A new coding chat's first message ends in a `[Board context]` block with the card and board ids, column and other open work. Alma moves the card to Review when the chat stops. Leave Done to the user.
 
 ## Making a board and its cards
 
@@ -39,24 +80,46 @@ alma board add "Alma 0.5" "RSS feed" --body "…" --run          # --run starts 
 alma board add "Alma 0.5" "Match the mock" --body "…" --attach ~/Desktop/mock.png --attach spec.pdf   # files its chat gets by absolute path
 ```
 
-- One card = one task a coding agent can finish on its own. Split a big ask into cards that don't step on each other (different files or features); keep dependent steps in one card, or add the later card after the earlier one is done.
-- Write the body so it stands alone: the agent in that chat does not see this conversation. Say what to change, the constraints, and what done means.
-- A card added to a board with auto-run on starts at once (top of To do first), so order the cards before adding them, and add a dependent card only after the one it needs is done. To lay out cards without starting them, `alma board set "<board>" --parallel 0` first (auto-run off), then turn it back on with `--parallel 5`.
-- `--parallel N` caps how many run at once (default 5). Lower it only when the user asks, or when the cards would edit the same files in one checkout. `--worktrees` (on `board new`, or `board set … --worktrees on|off`) starts each card in a git worktree and branch of its own instead, so cards don't touch each other's files; the board's folder must be a git repository, and each card's branch is merged afterwards. Turn it on when the user asks for it. Leave `--agent` out unless the user asked for one, and `--model` too: add `--model <name>` (on `board new`/`set` for every card, on `board add`/`edit` for one) only when the user named a model; a card's own `--agent` other than the board's drops the board's model. A chat that is already open keeps its model.
+- Write the card so the executor can work from its title and body alone. State the goal, constraints, deliverables and acceptance checks.
+- A new board starts eligible To do cards from the top, up to five in progress by default. `add --run` starts now. `add --hold` saves one card without starting it. For dependent cards, hold each later step until its prerequisites pass, then `board run CARD` or release it to the queue with `board edit CARD --hold off`.
+- `--parallel N` controls board-wide auto-run. Zero disables it. Change it only when requested or needed to avoid concurrent edits in one checkout. For independent coding work, `board new … --worktrees` or `board set … --worktrees on` gives each new coding card a Git worktree and branch when the user wants that. Merge the branches afterwards as requested.
 
 ## Moving cards
 
 ```bash
-alma board run <card>                 # start it now (same as moving it into doing)
+alma board run <card>                 # start or retry a failed card
 alma board move <card> doing|review|done|todo
-alma board send <card> "<more work>"  # a Review card isn't right yet: its chat gets the note, the card goes back to In progress
+alma board send <card> "<changes>"    # return a Review card with concrete feedback
+alma board edit <card> --bot researcher --hold on   # change an unstarted card
 alma board edit <card> --title "…" --body "…"
 alma board edit <card> --attach shot.png --detach <file id>   # file ids: alma board card <card>
 alma board rm <card>
 alma board set "<board>" --parallel 3 --follow on
 ```
 
-`--project` (on `board new`, or `board set … --project on|off`) keeps the board in its project's `.alma/boards.json` too, so the team shares it through git; only when the user asks for that.
+Read `card.execution.status`, `result` and `error` for bot, room and squad progress, or `card.chat`, `runSummary` and `lastReply` for a coding card. When `needsYou` is true, inspect the linked conversation, goal or operation to identify the decision. Respect a user's stop or pause. On failure, fix the cause and retry the same card only after checking that no live work remains. After Review, `alma board move CARD done` records acceptance. Keep anything requiring the user's sign-off in Review.
+
+While a squad is working, leave coordination and targeted rework to its commander. In a graph the commander can return one node and keep independent approvals. A squad card in Review has already won. Sending it back with `board send`, or retrying a failed operation with `board run`, starts a new operation on the same card. Read `card.execution.operationId` again.
+
+`--project` (on `board new`, or `board set … --project on|off`) shares the board through the project's `.alma/boards.json`. Enable it only when the user asks. Older installations ignore `hold` and `executor` in shared files and can auto-run these cards as coding tasks. Upgrade all computers sharing a project before using these fields there.
+
+A shared To do card with `--hold` stays parked on each updated computer that pulls it. Release it only on the computer that should run it. Use one auto-run computer per shared board because offline computers can start the same unheld task independently. If a shared card has an executor kind but no local id, choose the local target with `board edit` or link its existing execution before starting it.
+
+## Scheduled board work
+
+Use the `scheduler` skill and Alma's existing cron jobs when the user asks for timed work. Put the board id, steps and conditions in the prompt. For a recurring dispatch, check for existing work first and say what to do if it is already running.
+
+```bash
+alma cron list --json                 # ids, enabled state and nextRunAt
+alma cron add "Morning review" cron "0 9 * * 1-5" --mode isolated --prompt "Inspect board B. Summarize blockers, pending decisions and results ready for review."
+alma cron add "Weekly research" cron "0 10 * * 1" --mode main --bot researcher --prompt "Check board B for an open comparison. If one exists, report its progress. Otherwise prepare this week's comparison."
+alma cron update JOB_ID --schedule "0 10 * * 1-5"
+alma cron history JOB_ID --json
+alma cron disable JOB_ID
+alma cron enable JOB_ID
+alma cron run JOB_ID
+alma cron remove JOB_ID
+```
 
 ## The agents already running
 
@@ -98,11 +161,11 @@ Only move a card to `done` when it is done the way the user counts it (for code 
 
 ## Following a board
 
-`--follow on` (or `alma board new … --follow`) hands every chat the board starts to the personal agent: each time one stops you are told what it said, as with `alma herdr new` from the main conversation. Answer it when you can, `alma board send` it its next step, move the card to `done` when it is really finished, and ask the user only what only they can decide. Cards you start yourself from the main conversation (`alma board run`, `add --run`, `move … doing`) are followed the same way.
+`--follow on` (or `alma board new … --follow`) sends the personal agent each coding chat's result when it stops. Coding chats started from the main conversation are followed the same way. Answer what you can, use `alma board send` for the next step and ask the user only what only they can decide.
 
 ## Autopilot, deterministic verification, and keep-or-revert runs
 
-Boards support unattended verify-and-iterate runs (pass/fail rework or metric-driven keep-or-revert, single or multi-track in parallel Git worktrees, with a shared attempt ledger and quiet morning summary):
+Coding cards support unattended verification and iteration. Autopilot runs one or more tracks in Git worktrees, keeps an attempt ledger and produces a morning summary.
 
 ```bash
 alma board detect-verify ~/code/app                              # static repo scan (package.json scripts, monorepo modules, Makefile…)

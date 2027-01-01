@@ -59,7 +59,7 @@ func (a *App) bdCardBody(c *ui.Context, p *theme.Palette, st *bdState, f *bdForm
 		st.detEdit = true
 	}
 	if st.detEdit {
-		ta := g3Textarea(c.Key("bd-det-body"), p, &f.body, i18n.T("board.cardBody", "Details"), 10)
+		ta := g3Textarea(c.Key("bd-det-body"), p, &f.body, bdTaskPlaceholder(f.executor.kind()), 10)
 		ta.OnPaste(paste)
 		if st.detFocus && g3Mounted(ta) {
 			ta.Focus()

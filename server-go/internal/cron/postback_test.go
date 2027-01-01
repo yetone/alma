@@ -1,6 +1,7 @@
 package cron
 
 import (
+	"context"
 	"database/sql"
 	"net/http"
 	"net/http/httptest"
@@ -129,18 +130,70 @@ func TestPostBack(t *testing.T) {
 	}
 }
 
-// TestPostBackNamesTheRun: while the run is on record its post says which
-// run and routine it is, and which bot's.
+// A follow-up belongs to the run's original conversation and author,
+// even when the routine has since been renamed or given to another bot.
 func TestPostBackNamesTheRun(t *testing.T) {
+	for _, tc := range []struct{ name, before, after string }{
+		{"same bot", "bot_d", "bot_d"},
+		{"different bot", "bot_d", "bot_w"},
+		{"back to Alma", "bot_d", ""},
+		{"from Alma", "", "bot_d"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := postBackDB(t)
+			h := postBackHarness(t, db, map[string]*jsonx.Object{
+				"reply:run": postBackReply("run", "assistant", "Today's news."),
+				"more":      postBackReply("run", "assistant", "More."),
+			})
+			h.s.Bot = func(_ context.Context, id string) (RoutineBot, bool) {
+				return RoutineBot{ID: id, DMThreadID: "dm-" + id}, true
+			}
+			// Persist the real dispatch metadata, as the thread service does.
+			h.handle("thread", func(b *jsonx.Object) (any, error) {
+				_, err := db.Exec(`UPDATE chat_threads SET metadata = ? WHERE id = 'run'`, jsonx.MarshalString(b.Val("metadata")))
+				return mkObj("id", "run"), err
+			})
+			job := h.mustAdd(`{"name":"Daily news","scheduleType":"every","schedule":"1h","executionMode":"main","payload":{"threadId":"home","botId":"` + tc.before + `"}}`)
+			h.runNow(job)
+			h.eventually("active run", func() bool { return h.active(job) != nil })
+			runID := h.active(job).runID
+			h.complete(job)
+			h.eventually("first reply", func() bool { return h.active(job) == nil })
+			if _, err := h.update(job.Val("id"), `{"name":"News, renamed","payload":{"botId":"`+tc.after+`"}}`); err != nil {
+				t.Fatal(err)
+			}
+			if code, o := h.postBack("more"); code != 200 {
+				t.Fatalf("%d %s", code, jsonx.MarshalString(o))
+			}
+			posts := h.opsOf("post")
+			if len(posts) != 2 {
+				t.Fatalf("%d posts", len(posts))
+			}
+			for _, p := range posts {
+				m := p.Val("meta")
+				if p.Val("threadId") != "home" || get(m, "jobId") != job.Val("id") || get(m, "runId") != runID || routineBotID(m) != tc.before {
+					t.Errorf("post = %s", jsonx.MarshalString(p))
+				}
+			}
+			if get(posts[1].Val("meta"), "title") != "News, renamed" {
+				t.Errorf("meta = %s", jsonx.MarshalString(posts[1].Val("meta")))
+			}
+		})
+	}
+}
+
+// The job and its run record can be gone while the conversation survives.
+func TestPostBackWithoutRunRecord(t *testing.T) {
 	db := postBackDB(t)
+	if _, err := db.Exec(`UPDATE chat_threads SET metadata = '{"isCron":true,"cronFor":"home","botRoutine":{"botId":"bot_d"}}' WHERE id = 'run'`); err != nil {
+		t.Fatal(err)
+	}
 	h := postBackHarness(t, db, map[string]*jsonx.Object{"more": postBackReply("run", "assistant", "More.")})
-	job := h.mustAdd(`{"name":"News, renamed","scheduleType":"every","schedule":"1h","executionMode":"main","payload":{"threadId":"home","botId":"bot-7"}}`)
-	h.do(func(*task) { h.s.runs = append(h.s.runs, mkObj("id", "r9", "jobId", job.Val("id"), "threadId", "run")) })
 	if code, o := h.postBack("more"); code != 200 {
 		t.Fatalf("%d %s", code, jsonx.MarshalString(o))
 	}
 	m := h.opsOf("post")[0].Val("meta")
-	if get(m, "jobId") != job.Val("id") || get(m, "runId") != "r9" || get(m, "title") != "News, renamed" || get(m, "botId") != "bot-7" {
+	if get(m, "botId") != "bot_d" || get(m, "title") != "Daily news" || !isUndef(get(m, "jobId")) || !isUndef(get(m, "runId")) {
 		t.Errorf("meta = %s", jsonx.MarshalString(m))
 	}
 }

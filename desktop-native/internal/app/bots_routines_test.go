@@ -148,7 +148,9 @@ func TestBotRoutinePatch(t *testing.T) {
 	f.deliver = "" // back to the DM
 	p, _ = f.patch(now)
 	pl = p["payload"].(map[string]any)
-	if p["executionMode"] != "main" || pl["deliverTo"] != "" || pl["deliveryPlatform"] != "" {
+	// Like cronDeliverPatch, clear only the target. Go's getDeliveryPlatform
+	// rejects an empty platform even when there is no external target.
+	if _, sent := pl["deliveryPlatform"]; p["executionMode"] != "main" || pl["deliverTo"] != "" || sent {
 		t.Fatalf("to DM patch %v", p)
 	}
 }
