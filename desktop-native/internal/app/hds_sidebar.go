@@ -576,6 +576,17 @@ func (a *App) hdsNewTab(sel hdsSel, ws herdr.Workspace, agent herdr.AgentKind) {
 }
 
 func (a *App) hdsNewTabWithGroup(sel hdsSel, ws herdr.Workspace, agent herdr.AgentKind, group *herdr.ThreadGroup) {
+	a.hdsNewTabWithGroupMode(sel, ws, agent, group, "")
+}
+
+// hdsNewTabWithGroupSplit starts a new pane without taking the current route
+// over. The caller adds the real pane to the split tree once tab creation has
+// returned an id.
+func (a *App) hdsNewTabWithGroupSplit(sel hdsSel, ws herdr.Workspace, agent herdr.AgentKind, group *herdr.ThreadGroup, side string) {
+	a.hdsNewTabWithGroupMode(sel, ws, agent, group, side)
+}
+
+func (a *App) hdsNewTabWithGroupMode(sel hdsSel, ws herdr.Workspace, agent herdr.AgentKind, group *herdr.ThreadGroup, splitSide string) {
 	s := &a.hds
 	if sel.Store == nil || sel.Host == nil || s.starting {
 		return
@@ -603,11 +614,19 @@ func (a *App) hdsNewTabWithGroup(sel hdsSel, ws herdr.Workspace, agent herdr.Age
 		// composer, so they create the worktree immediately.
 		s.starting = false
 		lazy := herdr.AgentHasChat(string(agent))
+		if splitSide != "" {
+			lazy = false
+		}
 		cr := &hdsCreating{id: hdsCreatingID(), host: host, store: st, ws: ws, agent: agent, group: groupCopy, cwd: cwd, worktree: wt, lazy: lazy}
+		cr.splitSide = splitSide
 		if lazy {
 			cr.draft = &hdcDraft{caret: -1, hov: -1, focus: true}
 		}
 		s.creating = cr
+		if splitSide != "" {
+			a.hdsCreate(cr, wt)
+			return
+		}
 		a.navigate(herdr.PaneRoute(host, cr.id))
 		if !lazy {
 			a.hdsCreate(cr, wt)
@@ -635,7 +654,11 @@ func (a *App) hdsNewTabWithGroup(sel hdsSel, ws herdr.Workspace, agent herdr.Age
 				s.fresh, s.freshHost, s.freshUntil = herdr.Pane{ID: id, WorkspaceID: ws.ID, Cwd: freshCwd, Agent: string(agent), Scrollback: -1}, host, time.Now().Add(hdsFreshFor)
 				time.AfterFunc(hdsFreshFor, func() { a.update(func() {}) }) // to "Pane closed" if it never shows
 			}
-			a.hdsOpenNewPane(host, id)
+			if splitSide != "" {
+				a.hdcOpenSplit(host, id, splitSide)
+			} else {
+				a.hdsOpenNewPane(host, id)
+			}
 		})
 	}()
 }

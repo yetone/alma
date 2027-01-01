@@ -218,4 +218,12 @@ func TestE2EHdncPicker(t *testing.T) {
 		}
 		return false
 	})
+	// The picker exposes ⌘↵ beside the regular start shortcut.
+	e.idle(300 * time.Millisecond)
+	cmdN()
+	if !tt.HasText(palT().openBeside) {
+		t.Fatalf("picker did not show the split hint: %s", strings.Join(tt.Texts(), " | "))
+	}
+	tt.Key(0, ui.KeyEscape)
+	e.idle(300 * time.Millisecond)
 }
