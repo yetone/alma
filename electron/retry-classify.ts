@@ -13,6 +13,8 @@
  *   pays — a 429 that says so is not a rate limit.
  */
 
+import { isStreamTerminationError } from './stream-termination';
+
 type Rec = Record<string, unknown>;
 
 function rec(v: unknown): Rec | undefined {
@@ -40,6 +42,52 @@ const USAGE_LIMIT =
     /usage limit|usage_limit|hit your (?:(?:weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit|\d+-hour limit\b|weekly limit\b|insufficient_quota|exceeded your current quota|quota (?:has been )?exceeded|out of credits|credit balance is too low|insufficient (?:balance|credits?)|billing hard limit|余额不足|额度已用完|用量已达上限/i;
 
 export type FatalReason = 'unreachable' | 'client' | 'usage-limit';
+
+// The connection can go silent without a socket error. Only accept the
+// transport's timers, not a tool deadline or a caller's AbortError.
+export function modelTransportTimeout(error: unknown): boolean {
+    return chain(error).some(
+        link =>
+            link.message === 'STREAM_INACTIVITY_TIMEOUT' ||
+            (typeof link.message === 'string' && /^Request timeout: no response headers within \d+s\b/.test(link.message)) ||
+            link.code === 'UND_ERR_HEADERS_TIMEOUT' ||
+            link.code === 'UND_ERR_BODY_TIMEOUT'
+    );
+}
+
+// A narrowly opted-in turn can wait for a known endpoint to come back. A
+// transient status in an inner error must never win over a caller rejection,
+// cancellation, billing limit or explicit cooldown elsewhere in the chain.
+export function canWaitForNetwork(error: unknown): boolean {
+    if (!(error instanceof Error) || retryAfterExceedsCap(error)) return false;
+    let transport = false;
+    let gateway = false;
+    for (const link of chain(error)) {
+        const text = [link.code, link.message, link.responseBody].filter(v => typeof v === 'string').join('\n');
+        if (
+            link.name === 'AbortError' ||
+            link.name === 'ResponseAborted' ||
+            USAGE_LIMIT.test(text) ||
+            /aborted|cancelled|canceled|certificate|unauthenticated|unauthorized|invalid.api.key|permission denied|forbidden|payment required|rate.limit|quota|billing|insufficient.funds|content.policy|safety.filter|余额|额度|欠费|\b(?:401|402|403|429)\b/i.test(
+                text
+            )
+        )
+            return false;
+        for (const status of [link.status, link.statusCode]) {
+            if (typeof status !== 'number' || status < 400) continue;
+            if (status === 500) continue; // Only with independent transport evidence.
+            if (![502, 503, 504].includes(status)) return false;
+            gateway = true;
+        }
+        if (
+            /\b(?:ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ENETDOWN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|UND_ERR_SOCKET|UND_ERR_CONNECT_TIMEOUT)\b|: no such host\b|connect: connection refused|network is (?:down|unreachable)|other side closed|socket hang up|cannot connect to api: [^\n]*\bEOF\b/i.test(
+                text
+            )
+        )
+            transport = true;
+    }
+    return transport || gateway || isStreamTerminationError(error) || modelTransportTimeout(error);
+}
 
 /** Why retrying this error cannot help, or null when it might. */
 export function fatalProviderError(error: unknown): FatalReason | null {

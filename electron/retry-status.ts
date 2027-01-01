@@ -203,6 +203,10 @@ export function withStreamRetryObserver<T extends LanguageModel>(
     opts: {
         maxRetries?: number;
         onRetry: (obs: StreamRetryObservation) => void;
+        /** Recheck the provider even on the next step after a long-running tool. */
+        canStream?: () => boolean;
+        /** Optional, cancellable wait before returning a retryable failure to the SDK. */
+        beforeRetry?: (error: unknown, consecutiveFailures: number) => Promise<void>;
         now?: () => number;
     }
 ): T {
@@ -210,7 +214,7 @@ export function withStreamRetryObserver<T extends LanguageModel>(
         return model;
     }
     const maxRetries = opts.maxRetries ?? 2;
-    if (maxRetries <= 0) return model;
+    if (maxRetries <= 0 && !opts.canStream) return model;
     const nowFn = opts.now ?? Date.now;
     let consecutiveFailures = 0;
 
@@ -218,6 +222,7 @@ export function withStreamRetryObserver<T extends LanguageModel>(
         get(target, prop, receiver) {
             if (prop === 'doStream') {
                 return async (...args: unknown[]) => {
+                    if (opts.canStream && !opts.canStream()) throw new Error('Provider changed or disabled during turn');
                     const callOpts = args[0] as { abortSignal?: AbortSignal } | undefined;
                     try {
                         const res = await (target as { doStream: (...a: unknown[]) => Promise<unknown> }).doStream(...args);
@@ -230,6 +235,7 @@ export function withStreamRetryObserver<T extends LanguageModel>(
                         }
                         if (isSdkRetryableError(error) && consecutiveFailures < maxRetries) {
                             consecutiveFailures++;
+                            if (opts.beforeRetry) await opts.beforeRetry(error, consecutiveFailures);
                             const retryInMs = computeSdkRetryDelayMs(error, consecutiveFailures, nowFn());
                             const info = extractRetryErrorInfo(error);
                             try {

@@ -14,7 +14,8 @@ import { parseThreadWindow } from './threadWindow';
 import { parseWslList, ResolvePathError, resolveWorkspaceForPath, terminalCwdWithin, wslGitEnv, wslUncDirs } from './workspaceResolvePath';
 import { cronNextRunAt } from './services/cronNextRun';
 import { GENERATION_RETRY_MAX, GenerationRetryBudget } from './services/generationRetryBudget';
-import { fatalProviderError, getRetryAfterMs, RETRY_AFTER_CAP_MS, retryAfterExceedsCap } from './retry-classify';
+import { canWaitForNetwork, fatalProviderError, getRetryAfterMs, RETRY_AFTER_CAP_MS, retryAfterExceedsCap } from './retry-classify';
+import { activeTurnLimit, failedNetworkReplyId, NetworkRecovery, recoveryOrigin } from './services/networkRecovery';
 import {
     buildRetryClearPayload,
     buildRetryStatusPayload,
@@ -437,6 +438,7 @@ import fontList from 'font-list';
 import { parse as bestEffortJsonParse } from 'best-effort-json-parser';
 import {
     networkFetch,
+    probeModelOrigin,
     installGlobalProxyDispatcher,
     invalidateNetworkSettingsCache,
     normalizeStoredNetworkTimeouts,
@@ -1285,6 +1287,18 @@ const STREAM_INACTIVITY_TIMEOUT_MS = 60_000; // the base of the stream's idle li
 // per-tool timeouts are the primary bound (Claude Code resilience model).
 const TOOL_EXECUTION_TIMEOUT_MS = DEFAULT_TOOL_EXECUTION_TIMEOUT_MS; // 10 minutes
 const MAX_GENERATION_TIME_MS = 4 * 60 * 60 * 1000; // 4 hours max generation time (watchdog for runaway generations)
+
+// A cached model can survive a settings change while a child is waiting.
+// Check the parent's own route too, including after a child returns an error.
+function recoveryRouteActive(providerId: string | undefined, model: string, source: string | undefined, origin: string): boolean {
+    const provider = providerId && databaseService.getProviderByIdFromDatabaseOnly(providerId);
+    return (
+        !!provider &&
+        provider.enabled &&
+        provider.type !== 'acp' &&
+        recoveryOrigin(model, provider.baseURL, source, () => databaseService.getSettings()?.settingsData) === origin
+    );
+}
 
 // Background-task → turn-resume tuning (see services/backgroundTaskResume.ts).
 const BG_RESUME_DEBOUNCE_MS = 1500; // batch near-simultaneous completions
@@ -19837,6 +19851,11 @@ Write it in the same language as the user's message (or the agent's reply if the
             classifyPrepared: async (turn, prepared) => {
                 // B102: only a prepare that left the agent to Go streams there.
                 if (prepared.isAcpProvider) return prepared.acp ? null : 'acp-provider';
+                // Keep a long, cancellable offline wait outside the short-lived
+                // retry bridge. Node already owns the prepared turn and tools.
+                if (recoveryOrigin(turn.model, prepared.provider?.baseURL, turn.opts?.source, () => databaseService.getSettings()?.settingsData)) {
+                    return 'network-recovery';
+                }
                 // chat.params.transform's temperature, topP or topK: Go's runner
                 // sends none, the AI SDK here does (postmortem 485).
                 if (prepared.samplingParams) return 'plugin-params';
@@ -29168,6 +29187,10 @@ ${memoryList}`;
                 throw new Error('Provider not found or disabled');
             }
 
+            if (!forceNoTools && provider.type !== 'acp') {
+                attempt.recoveryOrigin = recoveryOrigin(model, provider.baseURL, opts?.source, () => databaseService.getSettings()?.settingsData);
+            }
+
             // Check if the model is enabled for this provider (warning only, not blocking)
             // The enabled list is a UI filter; if the user or a saved thread references a model,
             // we should try to use it. The provider API will reject truly invalid models.
@@ -32068,7 +32091,7 @@ ${memoryList}`;
             // throw it so the outer retry loop can handle with exponential backoff
             const retryCandidate =
                 turn.capturedStreamError instanceof Error ? turn.capturedStreamError : new Error(this.formatGenerationError(turn.capturedStreamError));
-            if (isRetryableError(retryCandidate)) {
+            if (isRetryableError(retryCandidate) || (attempt.recoveryOrigin && canWaitForNetwork(retryCandidate))) {
                 console.log('[Retry] Captured stream error is retryable, throwing for retry with backoff');
                 throw retryCandidate;
             }
@@ -32193,7 +32216,7 @@ ${memoryList}`;
         }
 
         // Re-throw retryable errors for outer retry logic
-        if (error instanceof Error && isRetryableError(error)) {
+        if (error instanceof Error && (isRetryableError(error) || (attempt.recoveryOrigin && canWaitForNetwork(error)))) {
             throw error;
         }
 
@@ -33180,8 +33203,10 @@ ${memoryList}`;
                 turn.retryStatusShown = false;
                 this.broadcastThreadSync('generation_retry', buildRetryClearPayload(threadId));
             };
+            const origin = attempt.recoveryOrigin;
             const observeRetryModel = <T extends LanguageModel>(m: T): T =>
                 withStreamRetryObserver(m, {
+                    canStream: origin ? () => recoveryRouteActive(attempt.activeProviderId, model, opts?.source, origin) : undefined,
                     onRetry: obs => {
                         if (turn.abortController.signal.aborted) return;
                         this.generationTimerResetRefs.get(threadId)?.current?.();
@@ -33693,12 +33718,13 @@ ${memoryList}`;
 
             // Watchdog timer: abort if total generation time exceeds limit
             // (the turn's own time: a card waiting on the user stops it)
+            const generationLimit = activeTurnLimit(attempt.recoveryOrigin, MAX_GENERATION_TIME_MS);
             const stopWatchdog = afterActive(
-                MAX_GENERATION_TIME_MS,
+                generationLimit,
                 () => userWaitState(threadId),
                 () => {
                     streamAbortReasonRef.current = 'max_generation_time';
-                    console.error(`[Watchdog] Generation for thread ${threadId} exceeded ${MAX_GENERATION_TIME_MS}ms, aborting`);
+                    console.error(`[Watchdog] Generation for thread ${threadId} exceeded ${generationLimit}ms, aborting`);
                     turn.abortController.abort();
                 }
             );
@@ -34743,6 +34769,7 @@ ${memoryList}`;
         const { perf: turnPerf, perfPhase: _perfPhase, refreshMessagesForRetry } = turn;
         let pendingAdopted = adopted;
         let lastAttempt: TurnAttempt | undefined;
+        let interruptedRow: string | undefined;
 
         // Execute the generation within the workspace context
         const executeGeneration = async () => {
@@ -34791,6 +34818,7 @@ ${memoryList}`;
         // Transient provider failures (dropped stream, 5xx/429, timeouts): counted
         // per streak, reset by an attempt that persisted work (see the module).
         const retryBudget = adopted?.retry ? GenerationRetryBudget.from(adopted.retry.consecutive, adopted.retry.total) : new GenerationRetryBudget();
+        const recovery = new NetworkRecovery(probeModelOrigin);
 
         const executeWithRetry = async () => {
             for (;;) {
@@ -34905,7 +34933,9 @@ ${memoryList}`;
                     }
 
                     // Handle stream inactivity timeout and other retryable API errors with exponential backoff
-                    if (error instanceof Error && isRetryableError(error)) {
+                    const origin = lastAttempt?.recoveryOrigin;
+                    const waitForNetwork = recovery.eligible(origin, error);
+                    if (error instanceof Error && (isRetryableError(error) || waitForNetwork)) {
                         const canRetry = retryBudget.fail();
                         const isTimeout = error.message === 'STREAM_INACTIVITY_TIMEOUT';
                         const errorType = isTimeout ? 'stream inactivity timeout' : `retryable error (${error.message.slice(0, 80)})`;
@@ -34942,6 +34972,7 @@ ${memoryList}`;
                             return;
                         }
                         const discardedPartial = this.discardPartialAttemptOnRetry(threadId, opts, lastAttempt, error);
+                        if (waitForNetwork && !discardedPartial && lastAttempt?.messageStorageId) interruptedRow = lastAttempt.messageStorageId;
                         console.log(
                             `[RETRY] ${errorType}, retry attempt ${retryBudget.attempt}/${GENERATION_RETRY_MAX} (${retryBudget.failures} failure(s) this turn)${this.formatRetryDiag(error, attemptProgressed, discardedPartial)}`
                         );
@@ -34981,6 +35012,49 @@ ${memoryList}`;
                         // go-bridge(turns) B31: Go's ack of the retry's set, in
                         // parallel with the backoff (a no-op outside TURNS).
                         await Promise.all([new Promise(resolve => setTimeout(resolve, delay)), this.genSetAcked('retry', threadId, turn.abortController)]);
+                        if (waitForNetwork && origin) {
+                            const controller = turn.abortController;
+                            const current = () => this.genHolds('network wait', threadId, controller);
+                            const enrolled = () => recoveryRouteActive(lastAttempt?.activeProviderId, model, opts?.source, origin);
+                            const state = await recovery.wait(origin, {
+                                signal: controller.signal,
+                                current: () => current() && enrolled(),
+                                notify: retryInMs =>
+                                    this.broadcastThreadSync(
+                                        'generation_retry',
+                                        buildRetryStatusPayload({
+                                            threadId,
+                                            attempt: retryBudget.attempt + 1,
+                                            maxAttempts: GENERATION_RETRY_MAX,
+                                            statusCode: retryInfo.statusCode,
+                                            message: 'Waiting for the model endpoint',
+                                            retryInMs,
+                                            layer: 'turn',
+                                        })
+                                    ),
+                            });
+                            if (controller.signal.aborted || !current()) return;
+                            if (state !== 'ready' || !enrolled()) {
+                                const reason = state === 'expired' ? 'Network wait limit reached' : 'Provider changed during network wait';
+                                // Keep tool receipts intact. Update only this turn's own
+                                // interrupted reply if it still ends the current path.
+                                if (interruptedRow) {
+                                    try {
+                                        const path = databaseService.getThreadById(threadId)?.metadata?.activePath;
+                                        const { reply } = lastReplyOnPath(Array.isArray(path) ? path : [], id => databaseService.getMessageById(id) as any);
+                                        const id = failedNetworkReplyId(interruptedRow, reply);
+                                        if (id && !databaseService.getMessageById(id)?.metadata?.stopped) {
+                                            const row = databaseService.updateMessageMetadata(id, { turnEndReason: 'error' });
+                                            if (row) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(row));
+                                        }
+                                    } catch (err) {
+                                        console.warn('[Retry] Failed to record the network wait outcome:', err);
+                                    }
+                                }
+                                this.goRetryHost().giveUp(turn, new Error(reason), 'retryable', retryBudget.attempt);
+                                return;
+                            }
+                        }
                         // Stopped or superseded (an edit resent) while waiting out the
                         // backoff: don't come back as a second turn.
                         if (!this.genHolds('retry', threadId, turn.abortController)) {
@@ -34998,7 +35072,10 @@ ${memoryList}`;
                         // The attempt finished a tool step before it failed: a new
                         // streak. A half-written reply alone — or a stuck tool fixed
                         // into output-error by cleanup — keeps counting.
-                        if (resumed.progressed && (lastAttempt?.hadFinishedToolStep !== false || resumed.added > 1)) retryBudget.progressed();
+                        if (resumed.progressed && (lastAttempt?.hadFinishedToolStep !== false || resumed.added > 1)) {
+                            retryBudget.progressed();
+                            recovery.progressed();
+                        }
                         continue;
                     }
 

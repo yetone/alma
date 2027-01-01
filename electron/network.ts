@@ -1271,6 +1271,20 @@ const networkFetchOnce: typeof fetch = async (input, init = {}) => {
  */
 export const networkFetch: typeof fetch = withMultiKeyRotation(networkFetchOnce);
 
+// Probe only the model's explicitly opted-in origin, with the same transport
+// and proxy settings. Never inherit model headers, path, query or redirects.
+export async function probeModelOrigin(origin: string, signal: AbortSignal): Promise<number> {
+    const response = await networkFetchOnce(new URL(origin).origin + '/', {
+        method: 'HEAD',
+        credentials: 'omit',
+        redirect: 'manual',
+        signal,
+        almaRetryAttempts: 0,
+        almaTimeoutMs: 5_000,
+    } as RequestInit & FetchOverrides);
+    return response.status;
+}
+
 /**
  * Wrap a custom fetch function with proxy support.
  * If customFetch is provided, it will be called with the proxy dispatcher added to the options.
