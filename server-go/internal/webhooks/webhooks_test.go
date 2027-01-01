@@ -285,6 +285,66 @@ func TestRoutesAndDeliveries(t *testing.T) {
 	routetest.Want(t, f.reg, "GET", "/api/webhooks/gh", "", 404)
 }
 
+func TestNotifyTarget(t *testing.T) {
+	f := newFixture(t)
+	for _, body := range []string{
+		`{"name":"job","target":"notify"}`,
+		`{"name":"job","target":"notify","threadId":"  "}`,
+	} {
+		routetest.Want(t, f.reg, "POST", "/api/webhooks", body, 400)
+	}
+	created := routetest.Obj(t, f.reg, "POST", "/api/webhooks", `{"name":"job","target":"notify","threadId":" chat ","events":["done"],"prompt":"{{name}} {{event}} {{delivery}} {{payload.steps.0.summary}}"}`, 201)
+	if created.Val("target") != "notify" || created.Val("threadId") != "chat" {
+		t.Fatal(created)
+	}
+	routetest.Want(t, f.reg, "PUT", "/api/webhooks/job", `{"threadId":""}`, 400)
+	body := `{"steps":[{"summary":"Build finished {{name}}"}]}`
+	headers := map[string]string{
+		"X-Alma-Event": "started", "X-Alma-Delivery": "d1",
+		"X-Alma-Signature": Sign(created.Val("secret").(string), []byte(body)),
+	}
+	if w := f.post("job", body, headers, ""); w.Code != 202 || len(f.work) != 0 {
+		t.Fatalf("filtered event: %d %s", w.Code, w.Body)
+	}
+	headers["X-Alma-Event"] = "done"
+	if w := f.post("job", body, headers, ""); w.Code != 202 || len(f.work) != 1 {
+		t.Fatalf("notice: %d %s", w.Code, w.Body)
+	}
+	w := f.work[0]
+	if w.Trigger.ThreadID != "chat" || w.Trigger.Target != "notify" || w.Trigger.Secret != "" || w.Text != "job done d1 Build finished {{name}}" {
+		t.Fatalf("notice work: %+v", w)
+	}
+	if dup := f.post("job", body, headers, ""); dup.Code != 200 || len(f.work) != 1 {
+		t.Fatalf("duplicate: %d %s", dup.Code, dup.Body)
+	}
+}
+
+func TestNotifyTemplate(t *testing.T) {
+	f := newFixture(t)
+	routetest.Want(t, f.reg, "POST", "/api/webhooks", `{"name":"build"}`, 201)
+	routetest.Want(t, f.reg, "PUT", "/api/webhooks/build", `{"target":"notify","threadId":"t"}`, 200)
+	for _, tc := range []struct{ prompt, body, want string }{
+		{"", "Job complete", "Job complete"},
+		{"", `{"ok":true}`, "{\n  \"ok\": true\n}"},
+		{"Status {{payload}}", `{"ok":true}`, "Status {\n  \"ok\": true\n}"},
+		{"{{payload.result}}", `{"result":"` + strings.Repeat("好", 3000) + `"}`, strings.Repeat("好", 3000)},
+	} {
+		routetest.Want(t, f.reg, "PUT", "/api/webhooks/build", `{"prompt":`+strconv.Quote(tc.prompt)+`}`, 200)
+		routetest.Want(t, f.reg, "POST", "/api/webhooks/build/test", tc.body, 202)
+		f.s.Wait()
+		if got := f.work[len(f.work)-1].Text; got != tc.want {
+			t.Fatalf("prompt %q: got %.80q (%d bytes), want %.80q (%d bytes)", tc.prompt, got, len(got), tc.want, len(tc.want))
+		}
+	}
+	// Switching back to a model target restores its data boundaries.
+	routetest.Want(t, f.reg, "PUT", "/api/webhooks/build", `{"target":"thread","prompt":"{{payload}}"}`, 200)
+	routetest.Want(t, f.reg, "POST", "/api/webhooks/build/test", "Job complete", 202)
+	f.s.Wait()
+	if got := f.work[len(f.work)-1].Text; !strings.Contains(got, "<webhook-payload>") || !strings.Contains(got, "<system-reminder>") {
+		t.Fatalf("model prompt: %q", got)
+	}
+}
+
 func TestSlackChallengeAndListener(t *testing.T) {
 	f := newFixture(t)
 	routetest.Want(t, f.reg, "POST", "/api/webhooks", `{"name":"slack","verify":"slack","secret":"slack-signing"}`, 201)

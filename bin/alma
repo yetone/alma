@@ -1915,7 +1915,8 @@ Usage:
   alma personal main <threadId>        Make a thread the main conversation
   alma personal new-topic              In the main conversation, while answering: this message opens a new topic; once answered, it goes on in a fresh conversation (Settings → Personal agent)
   alma webhook list                     Webhooks: outside events (GitHub, Stripe, Slack, mail…) that start work at once
-  alma webhook add <name> [--verify hmac|github|stripe|slack|standard|token] [--prompt ".. {{payload}} .."] [--target run|inbox|thread] [--thread-id ID] [--events push,issues] [--allow-ip CIDR,..] [--rate N]
+  alma webhook add <name> [--verify hmac|github|stripe|slack|standard|token] [--prompt ".. {{payload}} .."] [--target run|inbox|thread|notify] [--thread-id ID] [--events push,issues] [--allow-ip CIDR,..] [--rate N]
+                                       Use --target notify --thread-id ID to post a notice without running a model or adding it to model context
   alma webhook update <name> [same flags] [--enable|--disable]   Change a webhook
   alma webhook secret|rotate <name>     Show or replace its signing secret
   alma webhook test <name> [json]       Deliver a test payload (no signature needed from this Mac)
@@ -11595,9 +11596,10 @@ Without --squad: the squad of the project this folder is in.`;
             return out;
         };
         const show = t => {
-            const where = t.target === 'thread' ? `thread ${t.threadId}` : t.target;
+            const where = t.target === 'thread' || t.target === 'notify' ? `${t.target} ${t.threadId}` : t.target;
             const state = t.enabled ? '' : '  (disabled)';
-            console.log(`${t.name}${state}  verify: ${t.verify}  → ${where}${t.model ? `  model: ${t.model}` : ''}`);
+            const model = t.target !== 'notify' && t.model ? `  model: ${t.model}` : '';
+            console.log(`${t.name}${state}  verify: ${t.verify}  → ${where}${model}`);
             if (t.events?.length) console.log(`  events: ${t.events.join(', ')}`);
             if (t.allowIps?.length) console.log(`  from: ${t.allowIps.join(', ')}${t.trustProxy ? ' (X-Forwarded-For trusted)' : ''}`);
             if (t.urls?.listener) console.log(`  ${t.urls.listener}`);
@@ -11615,7 +11617,7 @@ Without --squad: the squad of the project this folder is in.`;
         if (sub === 'add' || sub === 'update') {
             const name = rest.shift();
             if (!name) {
-                console.error(`Usage: alma webhook ${sub} <name> [--verify hmac|github|stripe|slack|standard|token] [--secret S] [--prompt "…{{payload}}…"] [--target run|inbox|thread] [--thread-id ID] [--model M] [--events push,issues] [--allow-ip 140.82.112.0/20,…] [--trust-proxy] [--rate N]${sub === 'update' ? ' [--enable|--disable]' : ''}`);
+                console.error(`Usage: alma webhook ${sub} <name> [--verify hmac|github|stripe|slack|standard|token] [--secret S] [--prompt "…{{payload}}…"] [--target run|inbox|thread|notify] [--thread-id ID] [--model M] [--events push,issues] [--allow-ip 140.82.112.0/20,…] [--trust-proxy] [--rate N]${sub === 'update' ? ' [--enable|--disable]' : ''}`);
                 process.exit(1);
             }
             const body = fields();
@@ -11661,7 +11663,7 @@ Without --squad: the squad of the project this folder is in.`;
                 console.error(`Error: HTTP ${resp.status} — ${text}`);
                 process.exit(1);
             }
-            console.log(`Delivered as a test (${text}). Check it: alma webhook events ${name}`);
+            console.log(`Test delivery accepted (${text}). Check the result with alma webhook events ${name}`);
             return;
         }
         if (sub === 'events' || sub === 'log') {

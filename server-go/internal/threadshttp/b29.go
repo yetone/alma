@@ -40,6 +40,23 @@ const GroupB29 = "gen-b29"
 // noticeMaxLength is threadNotice.ts THREAD_NOTICE_MAX_LENGTH (UTF-16 units).
 const noticeMaxLength = 8000
 
+// ClipNoticeText fits generated notices into the same UTF-16 budget as the
+// notify route. Keep the last rune intact and mark a cut with an ellipsis.
+func ClipNoticeText(text string) string {
+	text = jsonx.TrimJS(text)
+	remaining, cut := noticeMaxLength, 0
+	for i, r := range text {
+		if remaining > 0 {
+			cut = i // the prefix before this rune still leaves room for "…"
+		}
+		remaining -= utf16.RuneLen(r)
+		if remaining < 0 {
+			return text[:cut] + "…"
+		}
+	}
+	return text
+}
+
 func registerB29(r *router.Registry, s *Service) {
 	r.Handle(http.MethodPut, "/api/threads/:id/goal", GroupB29, true, s.goalSet)
 	r.Handle(http.MethodPost, "/api/threads/batch-delete", GroupB29, true, s.batchDelete)
