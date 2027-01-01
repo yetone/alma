@@ -695,7 +695,7 @@ private class LastTap {
 /** A mouse over the page (PageTouchSurface's `mouse`): hover, buttons and
  *  wheel as the Mac's mouse, in page points. The iPad hides its own
  *  pointer here the same way: the Mac's is in the picture. */
-private fun Modifier.mouseInput(
+internal fun Modifier.mouseInput(
     sizeS: androidx.compose.runtime.State<Size>,
     pageS: androidx.compose.runtime.State<Size>,
     viewportS: androidx.compose.runtime.State<Size>,

@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.dp
@@ -346,10 +347,22 @@ internal fun ScreenTrackpad(
     val originS = rememberUpdatedState(origin)
     val zoomS = rememberUpdatedState(zoom)
     val onZoomS = rememberUpdatedState(onZoom)
+    val pageS = rememberUpdatedState(live.displaySize)
+    val perAxisS = rememberUpdatedState(true)
+    val physicalMouseEvents = rememberUpdatedState<(PageTouchSurface.Event) -> Unit> { event ->
+        when (event) {
+            is PageTouchSurface.Event.MouseMove -> live.selectMove(event.at)
+            is PageTouchSurface.Event.MouseDown -> live.mouseDown(event.at)
+            is PageTouchSurface.Event.MouseUp -> live.selectEnd(event.at)
+            is PageTouchSurface.Event.MouseRight -> live.rightClick(event.at)
+            is PageTouchSurface.Event.Scroll -> live.scroll(event.at, event.by)
+            else -> Unit
+        }
+    }
     val slop = LocalViewConfiguration.current.touchSlop
 
     Box(
-        modifier.pointerInput(live) {
+        modifier.mouseInput(sizeS, pageS, viewportS, originS, zoomS, physicalMouseEvents, perAxisS).pointerInput(live) {
             val density = this.density
             val slopDp = slop / density
             awaitEachGesture {
@@ -406,6 +419,10 @@ internal fun ScreenTrackpad(
 
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 down.consume()
+                if (down.type == PointerType.Mouse) {
+                    while (awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }) Unit
+                    return@awaitEachGesture
+                }
                 // A finger down stops a scroll's glide, as on a trackpad.
                 live.stopGlide()
                 val twoVelocity = VelocityTracker()
