@@ -142,7 +142,10 @@ one-shot in-thread subagents via `Task`):
 
 ### Settings (Cmd/Ctrl+,)
 
-Sections, top to bottom, with what each holds:
+Expand **More** in the Settings sidebar to see the AI, Computer, Connect
+and System groups. Press Cmd/Ctrl+F to search for a setting, or `/` when
+no text field has focus. Select a result or press Enter to jump to the
+control. Esc clears the search.
 
 - **General** — language, startup, window behaviour, app icon, quick chat,
   "Use Herdr" (Alma and Herdr / Alma only / Herdr only), Permission request
@@ -157,8 +160,8 @@ Sections, top to bottom, with what each holds:
   request body fields.
 - **Agents** — the specialist roster subagents hand work to, and which
   backend `coder` subagents use (Coding agent).
-- **Bots & rooms** — bots with a name, face and model of their own, and rooms
-  where several of them talk together.
+- **Bots & rooms** (More › Connect) — bots with a name, face and model of
+  their own, and rooms where several of them talk together.
 - **Channels** — connect Alma to Telegram, Discord, Feishu, DingTalk, WeChat, email and
   others so people can talk to her there; bind a channel to a project.
 - **Projects** — folders Alma works in (chats in a project get the workspace
@@ -181,8 +184,9 @@ Sections, top to bottom, with what each holds:
 - **Plugins** — installed plugins, marketplace, and **Create with AI** (or use the bundled `plugin-creator` skill in chat to build custom plugins from natural language).
 - **Hooks** — shell commands that run at lifecycle events.
 - **Scheduled tasks** — prompts Alma runs on a schedule.
-- **Voice** — voice input (engine, model, shortcut) and the voice Alma reads
-  replies aloud with.
+- **Voice** — choose the engine and model under **Speech input** and the
+  voice for spoken replies under **Read aloud**. To change the recording
+  shortcut, go to Keybindings and look for "Toggle voice input".
 - **People** — profiles that match one person across Telegram, Discord,
   Feishu and others.
 - **Web search** — which search provider the web-search skill uses.
@@ -222,8 +226,6 @@ Sections, top to bottom, with what each holds:
 - **About** — version and updates (Check for updates), and Mobile app: the
   QR codes and links to install Alma for iPhone (TestFlight) and Android
   (APK, also at https://alma.now/android).
-
-The search field at the top of Settings filters sections by name.
 
 ### Keyboard shortcuts (defaults; macOS shown, Ctrl on Windows/Linux)
 
