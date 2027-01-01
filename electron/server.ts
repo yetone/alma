@@ -1372,6 +1372,12 @@ function userIsAtDesk(): boolean {
     // Dev/test hook: deliver to the phone even while someone is typing here.
     if (process.env.ALMA_MOBILE_PUSH_IGNORE_IDLE === '1') return false;
     try {
+        // The headless shim reports 0 idle until the native app feeds it
+        // (POST /api/native-power). 0 there means "unknown", not "at the
+        // desk": with nobody known to be in front of a screen, the phone is
+        // the only place the reply can reach them.
+        const idleKnown = (powerMonitor as { nativeIdleKnown?: () => boolean }).nativeIdleKnown?.();
+        if (idleKnown === false) return false;
         const focused = BrowserWindow.getFocusedWindow() || (powerMonitor as { nativeFocused?: () => boolean }).nativeFocused?.();
         const limit = focused ? AT_DESK_FOCUSED_IDLE_SECONDS : AT_DESK_IDLE_SECONDS;
         return powerMonitor.getSystemIdleTime() < limit;
