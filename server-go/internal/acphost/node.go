@@ -82,17 +82,20 @@ func (h *Host) Commands(ctx context.Context, threadID, providerID string, c node
 	needsInit := !h.mgr.Has(threadID, providerID)
 	if needsInit {
 		h.d.Log("[ACP] Creating session for commands request: thread=%s, provider=%s", threadID, providerID)
-		m, err := h.session(threadID, providerID, c, source)
+		m, err := h.session(ctx, threadID, providerID, c, source, true)
 		if err != nil {
 			h.d.Log("[ACP] Error creating session for commands: %v", err)
 			return []acpsession.AvailableCommand{}
 		}
-		resp, err := m.InitSession(ctx, nil)
-		if err != nil {
-			h.d.Log("[ACP] Error initializing session for commands: %v", err)
-		} else if cmds := sessionCommands(resp); len(cmds) > 0 {
-			if s := h.mgr.Get(threadID, providerID); s != nil {
-				h.mgr.SetAvailableCommands(s, cmds)
+		// If a turn opened the session, wait for its commands below.
+		if m != nil {
+			resp, err := m.InitSession(ctx, nil)
+			if err != nil {
+				h.d.Log("[ACP] Error initializing session for commands: %v", err)
+			} else if cmds := sessionCommands(resp); len(cmds) > 0 {
+				if s := h.mgr.Get(threadID, providerID); sessionModel(s) == m {
+					h.mgr.SetAvailableCommands(s, cmds)
+				}
 			}
 		}
 	}

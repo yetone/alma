@@ -84,6 +84,7 @@ type Host struct {
 	redact func(string) string
 
 	mu            sync.Mutex
+	opening       map[string]chan struct{}
 	deniedThreads map[string]bool
 	deniedIDs     map[string]map[string]bool
 	resets        map[string]func()
@@ -137,6 +138,7 @@ func New(d Deps) *Host {
 		d.Log = log.Printf
 	}
 	h := &Host{d: d, side: acpsession.NewSideChannel(),
+		opening:       map[string]chan struct{}{},
 		deniedThreads: map[string]bool{}, deniedIDs: map[string]map[string]bool{},
 		resets: map[string]func(){}, sources: map[string]string{}, pins: map[*acp.Model]*acpsession.ModelPin{},
 		targets: map[*acp.Model]acpsession.ModelTarget{}, effortLevels: map[string]string{}}
@@ -255,7 +257,7 @@ func (h *Host) Model(ctx context.Context, p *nodebridge.TurnPrepareResponse, too
 	if p.ACP == nil {
 		return nil, fmt.Errorf("ACP turn without a session config")
 	}
-	m, err := h.session(p.ThreadID, p.ProviderID, p.ACP.Config, p.ACP.Source)
+	m, err := h.session(ctx, p.ThreadID, p.ProviderID, p.ACP.Config, p.ACP.Source, false)
 	if err != nil {
 		return nil, err
 	}
@@ -364,10 +366,49 @@ func (h *Host) reportEffortLevels(ctx context.Context, providerID, modelID strin
 	}
 }
 
-// session is getOrCreateSession + cleanupOtherProvidersForThread +
-// setupSessionUpdateHandler: the thread's agent for the provider, the
-// thread's other agents stopped, its update hooks wired.
-func (h *Host) session(threadID, providerID string, c nodebridge.TurnACPConfig, source string) (*acp.Model, error) {
+func sessionModel(s *acpsession.Session) *acp.Model {
+	if s != nil {
+		if a, ok := s.Agent.(*acpsession.ModelAgent); ok {
+			return a.Provider.Model()
+		}
+	}
+	return nil
+}
+
+// Commands and the first turn can both find a cold session. Serialize the
+// lookup through hook installation, leaving unrelated keys and RPCs free.
+func (h *Host) session(ctx context.Context, threadID, providerID string, c nodebridge.TurnACPConfig, source string, commandsOnly bool) (*acp.Model, error) {
+	key := acpsession.SessionKey(threadID, providerID)
+	h.mu.Lock()
+	for h.opening[key] != nil {
+		done := h.opening[key]
+		h.mu.Unlock()
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		h.mu.Lock()
+	}
+	if err := ctx.Err(); err != nil {
+		h.mu.Unlock()
+		return nil, err
+	}
+	done := make(chan struct{})
+	h.opening[key] = done
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		delete(h.opening, key)
+		close(done)
+		h.mu.Unlock()
+	}()
+
+	// A late menu lookup must not replace a turn's richer config or source.
+	previous := h.mgr.Get(threadID, providerID)
+	if commandsOnly && previous != nil {
+		return nil, nil
+	}
 	s, err := h.mgr.GetOrCreate(threadID, providerID, acpsession.SessionConfig{
 		Command: c.Command, Args: c.Args, Cwd: c.Cwd, RequestThreadID: c.RequestThreadID,
 		AuthMethodID: c.AuthMethodID, APIProviderEnv: c.APIProviderEnv, LinkedProviderID: c.LinkedProviderID,
@@ -381,6 +422,12 @@ func (h *Host) session(threadID, providerID string, c nodebridge.TurnACPConfig, 
 	h.mu.Lock()
 	h.sources[threadID] = source
 	h.mu.Unlock()
+	// Reuse the session observer and its AGY subagent state across turns.
+	if s == previous {
+		if m := sessionModel(s); m != nil {
+			return m, nil
+		}
+	}
 	m := h.mgr.Wire(s, acpsession.UpdateHooks{
 		OnCompaction:         h.onCompaction,
 		OnContextUsage:       h.onContextUsage,
