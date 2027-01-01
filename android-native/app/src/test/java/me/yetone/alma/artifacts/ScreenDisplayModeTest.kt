@@ -239,14 +239,28 @@ class ScreenDisplayModeTest {
         }
     }
 
-    /** HD and Native ask the Mac to stay sharp on a slow link, whichever
-     *  menu they were picked in; the others follow the link. */
+    /** HD and Native (and their 30 fps variants) ask the Mac to stay sharp on
+     *  a slow link, whichever menu they were picked in; the others follow the link. */
     @Test
     fun hdAndNativeAreHeld() {
+        val heldPresets = setOf(ScreenQuality.Hd30, ScreenQuality.Hd, ScreenQuality.Native30, ScreenQuality.Native)
         for (q in ScreenQuality.entries) {
-            val held = q == ScreenQuality.Hd || q == ScreenQuality.Native
+            val held = q in heldPresets
+            assertEquals(q.raw, held, q.holds)
             assertEquals(q.raw, held, q.json["hold"]?.bool ?: false)
             assertEquals(q.raw, q.maxShort, q.json["maxShort"]?.int)
         }
+    }
+
+    @Test
+    fun hd30AndNative30KeepResolutionAt30Fps() {
+        assertEquals(1440, ScreenQuality.Hd30.maxShort)
+        assertEquals(30, ScreenQuality.Hd30.fps)
+        assertEquals(8000, ScreenQuality.Hd30.kbps)
+        assertEquals(0, ScreenQuality.Native30.maxShort)
+        assertEquals(30, ScreenQuality.Native30.fps)
+        assertEquals(16000, ScreenQuality.Native30.kbps)
+        assertEquals("hd30", ScreenQuality.Hd30.raw)
+        assertEquals("native30", ScreenQuality.Native30.raw)
     }
 }

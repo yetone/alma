@@ -6947,6 +6947,8 @@
       "qBalanced": "Dengeli",
       "qSmooth": "Akıcı",
       "qHD": "HD",
+      "qHD30": "HD 30 fps",
+      "qNative30": "Yerel 30 fps",
       "qNative": "Yerli",
       "display": "Ekran",
       "resolution": "Çözünürlük",

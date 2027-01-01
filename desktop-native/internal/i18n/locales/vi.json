@@ -6916,6 +6916,8 @@
             "qBalanced": "Cân bằng",
             "qSmooth": "Mượt",
             "qHD": "HD",
+            "qHD30": "HD 30 fps",
+            "qNative30": "Gốc 30 fps",
             "qNative": "Nguyên bản",
             "display": "Màn hình",
             "resolution": "Độ phân giải",

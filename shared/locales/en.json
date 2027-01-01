@@ -6993,6 +6993,8 @@
             "qBalanced": "Balanced",
             "qSmooth": "Smooth",
             "qHD": "HD",
+            "qHD30": "HD 30",
+            "qNative30": "Native 30",
             "qNative": "Native",
             "display": "Display",
             "resolution": "Resolution",

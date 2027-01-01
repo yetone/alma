@@ -6,7 +6,7 @@
 import SwiftUI
 
 enum ScreenQuality: String, CaseIterable, Identifiable {
-    case saver, balanced, smooth, hd, native
+    case saver, balanced, smooth, hd30, hd, native30, native
 
     static let key = "screen.quality"
     static var stored: ScreenQuality {
@@ -26,7 +26,9 @@ enum ScreenQuality: String, CaseIterable, Identifiable {
         case .saver: "Data Saver"
         case .balanced: "Balanced"
         case .smooth: "Smooth"
+        case .hd30: "HD 30"
         case .hd: "HD"
+        case .native30: "Native 30"
         case .native: "Native"
         }
     }
@@ -45,7 +47,9 @@ enum ScreenQuality: String, CaseIterable, Identifiable {
         case .saver: "720p · 24 fps"
         case .balanced: "1080p · 30 fps"
         case .smooth: "1080p · 60 fps"
+        case .hd30: "1440p · 30 fps"
         case .hd: "1440p · 60 fps"
+        case .native30: "Full · 30 fps"
         case .native: String(localized: "Full · 60 fps")
         }
     }
@@ -55,15 +59,15 @@ enum ScreenQuality: String, CaseIterable, Identifiable {
         switch self {
         case .saver: 720
         case .balanced, .smooth: 1080
-        case .hd: 1440
-        case .native: 0
+        case .hd30, .hd: 1440
+        case .native30, .native: 0
         }
     }
 
     var fps: Int {
         switch self {
         case .saver: 24
-        case .balanced: 30
+        case .balanced, .hd30, .native30: 30
         default: 60
         }
     }
@@ -72,8 +76,8 @@ enum ScreenQuality: String, CaseIterable, Identifiable {
         switch self {
         case .saver: 1200
         case .balanced: 4000
-        case .smooth: 8000
-        case .hd: 16000
+        case .smooth, .hd30: 8000
+        case .hd, .native30: 16000
         case .native: 30000
         }
     }
@@ -81,7 +85,7 @@ enum ScreenQuality: String, CaseIterable, Identifiable {
     /// HD and Native are picked to stay sharp: on a slow link the Mac keeps
     /// their size and sends fewer pictures (Discord: Axel Burks). It goes
     /// with the preset, whichever menu it was picked in (X: @eddieInCodding).
-    var holds: Bool { self == .hd || self == .native }
+    var holds: Bool { self == .hd30 || self == .hd || self == .native30 || self == .native }
 
     var json: JSONValue {
         var o: [String: JSONValue] = ["fps": .number(Double(fps)), "kbps": .number(Double(kbps)), "maxShort": .number(Double(maxShort))]

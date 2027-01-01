@@ -6991,6 +6991,8 @@
             "qBalanced": "보통",
             "qSmooth": "부드럽게",
             "qHD": "HD",
+            "qHD30": "HD 30fps",
+            "qNative30": "원본 30fps",
             "qNative": "원본",
             "display": "디스플레이",
             "resolution": "해상도",
