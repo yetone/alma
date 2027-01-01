@@ -428,6 +428,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     private var recoveryRepeats: Set<String> = []
     private var compactions = CompactionInline.Placement()
     private var steerStates: [String: SteeringDeliveryState] = [:]
+    private var compactionBefore: Int?
     private var guideWant: BrowserGuide.Want?
     /// Finished replies too long for one row, by sendKey: the words they
     /// end with, which the list goes on with in rows of their own.
@@ -871,8 +872,14 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
                 } else if nonStreamingMutationTick != lastNonStreamingMutationTick {
                     lastNonStreamingMutationTick = nonStreamingMutationTick
                     guideWant = BrowserGuide.want(messages)
+                    var userRowChanged = false
                     for i in rows.indices where rows[i].message != messages[i] {
+                        if messages[i].role == .user { userRowChanged = true }
                         rows[i] = KeyedMessage(id: rows[i].id, message: messages[i])
+                    }
+                    // A steer can be delivered in place, without adding a reply.
+                    if userRowChanged {
+                        steerStates = SteeringDeliveryState.states(in: messages, generating: generating)
                     }
                     refreshLongTails(generating: generating, personalChat: personalChat)
                 }
@@ -936,7 +943,8 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         if earlierCount > 0 {
             out.append(.loadEarlier)
         }
-        for r in rows {
+        for (i, r) in rows.enumerated() {
+            if i == compactionBefore { out.append(.thinking) }
             out.append(.message(r.id))
             if let tail = longTails[r.id], let more = LongText.rows(tail) {
                 for i in 1..<more.count { out.append(.more(r.id, i)) }
@@ -947,7 +955,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         }
         // Compacting says so here, where the reply will come. A send's
         // compaction runs before its turn counts as generating (Discord: ɴᴇᴋᴏ).
-        if !personalChat, compacting || generating
+        if !personalChat, compactionBefore == nil, compacting || generating
             && (retryStatus != nil || messages.last?.role != .assistant || messages.last?.isPostedWhole == true) {
             out.append(.thinking)
         }
@@ -1052,6 +1060,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             browserGuide: guide?.messageId
         )
 
+        compactionBefore = CompactionInline.beforeQueued(messages, states: steerStates, compacting: footer.compacting && !footer.personalChat)
         let nextItems = rowsWait(view) ? [] : buildItems(
             earlierCount: view.earlierCount,
             personalChat: view.env.personalChat,
@@ -1605,6 +1614,12 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         }
     }
 
+    /// Pin the start of the queue with its status still visible above it.
+    private func holdAnchor(_ sendKey: String) -> ChatListItem {
+        if let first = compactionBefore, let i = sendKeyToIndex[sendKey], i >= first { return .thinking }
+        return .message(sendKey)
+    }
+
     private func updateHoldInsetIfNeeded() {
         guard holdTail else {
             if holdExtraInset != 0 {
@@ -1624,7 +1639,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             }
             return
         }
-        guard let ip = dataSource.indexPath(for: .message(sendKey)),
+        guard let ip = dataSource.indexPath(for: holdAnchor(sendKey)),
               let attrs = collectionView.layoutAttributesForItem(at: ip) else {
             return
         }
@@ -1661,7 +1676,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         guard !items.isEmpty else { return nil }
         if holdTail, pinToBubble, holdExtraInset > 0,
            let sendKey = heldUserSendKey ?? rows.last(where: { $0.message.role == .user })?.id,
-           let ip = dataSource.indexPath(for: .message(sendKey)),
+           let ip = dataSource.indexPath(for: holdAnchor(sendKey)),
            let attrs = collectionView.layoutAttributesForItem(at: ip) {
             return min(maxOffsetY, max(minOffsetY, attrs.frame.minY - collectionView.adjustedContentInset.top - 8))
         }

@@ -572,7 +572,6 @@ fun ChatView(
         IntArray(longRows.size) { i -> n.also { n += 1 + ((longRows[i]?.size ?: 1) - 1) } }
     }
     val itemCount = if (itemOf.isEmpty()) 0 else itemOf.last() + (longRows.last()?.size ?: 1)
-    val lastUserIdx = messages.indexOfLast { it.role == MessageRole.User }.let { if (it < 0) -1 else itemOf[it] }
     val hasPatTail = !pats?.tail.isNullOrEmpty()
     val liveStep = if (personalChat) personalTailStep(messages, model.isGenerating) else null
     val hasLiveStep = liveStep != null
@@ -582,6 +581,10 @@ fun ChatView(
     val compacting = model.compaction == ThreadModel.Compaction.Running
     // A messenger thread says whose turn it is in the capsule over the composer.
     val hasThinking = !personalChat && !imChat && (compacting || model.isGenerating && (model.retryStatus != null || messages.lastOrNull().let { it == null || it.role != MessageRole.Assistant || it.isPostedWhole }))
+    val compactionBefore = CompactionInline.beforeQueued(messages, steerStates, compacting && hasThinking)
+    val thinkingInFooter = hasThinking && compactionBefore == null
+    // Pin the start of the queue with its status still visible above it.
+    val lastUserIdx = (compactionBefore ?: messages.indexOfLast { it.role == MessageRole.User }).let { if (it < 0) -1 else itemOf[it] }
     // A reply that lands after "Thinking…" is written out, even when it
     // comes whole (PacedText.kt).
     val awaitId = model.threadId
@@ -595,7 +598,7 @@ fun ChatView(
     // The last turn needed the user's browser, and Alma's extension isn't in it.
     val guideWant = remember(messages) { BrowserGuide.want(messages) }?.takeIf { it.messageId !in BrowserGuide.Closed.ids }
     val browserGuide = remember(model, guideWant) { guideWant?.let(model::guideFor) }
-    val hasFooter = hasPatTail || hasLiveStep || hasThinking || hasError || hasStoppedSteers || browserGuide != null
+    val hasFooter = hasPatTail || hasLiveStep || thinkingInFooter || hasError || hasStoppedSteers || browserGuide != null
     val bottomIndex = ChatListMath.bottomIndex(itemCount, hasFooter)
 
     val gapPx = with(density) { Theme.Spacing.messageGap.toPx() }
@@ -1206,6 +1209,10 @@ fun ChatView(
                 if (!arrival.begun) return@LazyColumn
                 val lastIdx = messages.lastIndex
                 val messageItem: @Composable androidx.compose.foundation.lazy.LazyItemScope.(Int) -> Unit = { i ->
+                    // Share the queued message's lazy item so list indices and row keys stay stable.
+                    if (i == compactionBefore) {
+                        ThinkingIndicator(compacting = true, modifier = Modifier.padding(horizontal = Theme.Spacing.gutter).padding(bottom = Theme.Spacing.messageGap))
+                    }
                     val isLast = i == lastIdx
                     val m = if (isLast) model.asWritten(messages[i]) else messages[i]
                     Box(
@@ -1265,7 +1272,7 @@ fun ChatView(
                             // whatever came last.
                             if (hasLiveStep) PersonalLiveStepRow(messages, model.isGenerating, Modifier.padding(horizontal = Theme.Spacing.gutter))
                             // The personal chat murmurs by her badge instead.
-                            if (hasThinking) {
+                            if (thinkingInFooter) {
                                 ThinkingIndicator(retry = model.retryStatus, compacting = compacting, modifier = Modifier.padding(horizontal = Theme.Spacing.gutter))
                             }
                             model.lastError?.let { err ->

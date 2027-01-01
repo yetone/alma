@@ -30,6 +30,25 @@ final class CompactionInlineTests: XCTestCase {
         XCTAssertEqual(CompactionInline.cut(reply), 0)
     }
 
+    func testRunningCompactionPrecedesOnlyMessagesStillWaitingForTheModel() {
+        let reply = message("reply")
+        let sent = message("sent", role: "user", #"{"steering":true,"steeringState":"delivered"}"#)
+        let first = message("first", role: "user", #"{"steering":true,"steeringState":"queued"}"#)
+        let second = message("second", role: "user", #"{"steering":true}"#)
+        func position(_ messages: [ChatMessage], compacting: Bool = true) -> Int? {
+            let states = SteeringDeliveryState.states(in: messages, generating: true)
+            return CompactionInline.beforeQueued(messages, states: states, compacting: compacting)
+        }
+
+        XCTAssertEqual(position([reply, first]), 1)
+        XCTAssertEqual(position([reply, sent, first, second]), 2)
+        XCTAssertEqual(position([second]), 0)
+        XCTAssertNil(position([reply, first], compacting: false))
+        XCTAssertNil(position([first, reply, sent]))
+        XCTAssertNil(position([message("ordinary", role: "user")]))
+        XCTAssertNil(position([]))
+    }
+
     func testPreRequestIndicatorKeepsItsRow() {
         let reply = message("t1--r1", parts: parts)
         let pre = message("t1--compaction-0", #"{"isCompactionIndicator":true}"#)

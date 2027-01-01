@@ -37,6 +37,25 @@ class CompactionInlineTest {
         assertEquals(0, CompactionInline.cut(reply))
     }
 
+    @Test fun runningCompactionPrecedesOnlyMessagesStillWaitingForTheModel() {
+        val reply = msg("reply")
+        val sent = msg("sent", """{"steering":true,"steeringState":"delivered"}""", role = MessageRole.User)
+        val first = msg("first", """{"steering":true,"steeringState":"queued"}""", role = MessageRole.User)
+        val second = msg("second", """{"steering":true}""", role = MessageRole.User)
+        fun position(messages: List<ChatMessage>, compacting: Boolean = true): Int? {
+            val states = SteeringDeliveryState.states(messages, generating = true)
+            return CompactionInline.beforeQueued(messages, states, compacting)
+        }
+
+        assertEquals(1, position(listOf(reply, first)))
+        assertEquals(2, position(listOf(reply, sent, first, second)))
+        assertEquals(0, position(listOf(second)))
+        assertNull(position(listOf(reply, first), compacting = false))
+        assertNull(position(listOf(first, reply, sent)))
+        assertNull(position(listOf(msg("ordinary", role = MessageRole.User))))
+        assertNull(position(emptyList()))
+    }
+
     @Test fun preRequestIndicatorKeepsItsRow() {
         val reply = msg("t1--r1", parts = parts)
         val pre = msg("t1--compaction-0", """{"isCompactionIndicator":true}""")

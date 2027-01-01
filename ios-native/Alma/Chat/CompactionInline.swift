@@ -31,6 +31,18 @@ enum CompactionInline {
         return out
     }
 
+    /// The running indicator goes before the first message still waiting for
+    /// the model. Only the rows since the last reply can be queued.
+    static func beforeQueued(_ messages: [ChatMessage], states: [String: SteeringDeliveryState], compacting: Bool) -> Int? {
+        guard compacting else { return nil }
+        var first: Int?
+        for i in messages.indices.reversed() {
+            if messages[i].role == .assistant { break }
+            if states[messages[i].id] == .queued { first = i }
+        }
+        return first
+    }
+
     /// The part a mid-turn compaction kept the reply from; 0: the whole
     /// reply.
     static func cut(_ m: ChatMessage) -> Int {

@@ -35,6 +35,18 @@ object CompactionInline {
         return Placement(byReply, inlined)
     }
 
+    /** The running indicator goes before the first message still waiting for
+     *  the model. Only the rows since the last reply can be queued. */
+    fun beforeQueued(messages: List<ChatMessage>, states: Map<String, SteeringDeliveryState>, compacting: Boolean): Int? {
+        if (!compacting) return null
+        var first: Int? = null
+        for (i in messages.lastIndex downTo 0) {
+            if (messages[i].role == MessageRole.Assistant) break
+            if (states[messages[i].id] == SteeringDeliveryState.Queued) first = i
+        }
+        return first
+    }
+
     /** The part a mid-turn compaction kept the reply from; 0: the whole reply. */
     fun cut(m: ChatMessage): Int {
         val k = m.metadata.raw["compactedPartsBefore"]?.int ?: return 0

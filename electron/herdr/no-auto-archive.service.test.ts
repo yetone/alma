@@ -38,6 +38,8 @@ interface Fake {
 
 function fakeHerdr(dataDir: string, list: Chat[], startNow: number): Fake {
     const svc = new HerdrService({ dataDir });
+    // The fake supplies every snapshot. Stop polling the missing session as the clock advances.
+    svc.hub.stop();
     const s = svc as unknown as Record<string, any>;
     const open = new Map(list.map(c => [c.tab, c]));
     const calls: string[] = [];
