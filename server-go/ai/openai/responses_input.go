@@ -140,11 +140,20 @@ func convertToResponsesInput(prompt provider.Prompt, o responsesInputOptions) ([
 					if o.hasPrevResponseID && o.store && id != nil {
 						break
 					}
-					var args any = p.Input
-					if args == nil {
-						args = jsjson.NewObject()
+					argsJSON := ""
+					if raw := p.RawInput; strings.TrimSpace(raw) != "" {
+						if _, err := jsjson.DecodeString(raw); err == nil {
+							argsJSON = raw
+						}
 					}
-					call := jsjson.Obj("type", "function_call", "call_id", p.ToolCallID, "name", p.ToolName, "arguments", jsjson.MarshalString(args))
+					if argsJSON == "" {
+						var args any = p.Input
+						if args == nil {
+							args = jsjson.NewObject()
+						}
+						argsJSON = jsjson.MarshalString(args)
+					}
+					call := jsjson.Obj("type", "function_call", "call_id", p.ToolCallID, "name", p.ToolName, "arguments", argsJSON)
 					if namespace != nil {
 						call.Set("namespace", namespace)
 					}

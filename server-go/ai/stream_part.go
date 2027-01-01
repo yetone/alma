@@ -90,9 +90,14 @@ type StreamPart struct {
 	Delta            string // tool-input-delta
 	ProviderMetadata provider.ProviderMetadata
 
-	ToolCallID       string
-	ToolName         string
-	Input            any
+	ToolCallID string
+	ToolName   string
+	Input      any
+	// RawInput is a tool-call's arguments text exactly as the model emitted
+	// it, before schema validation filled defaults or stripped keys. It is
+	// only used to replay the call's arguments to the model; execution still
+	// uses Input. Never serialized into stream parts or UI chunks.
+	RawInput         string
 	Output           any
 	Error            any
 	ProviderExecuted *bool

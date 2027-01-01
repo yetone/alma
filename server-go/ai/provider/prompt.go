@@ -83,9 +83,12 @@ type Part struct {
 	// custom
 	Kind string `json:"kind,omitempty"`
 	// tool-call / tool-result
-	ToolCallID       string            `json:"toolCallId,omitempty"`
-	ToolName         string            `json:"toolName,omitempty"`
-	Input            any               `json:"input,omitempty"`
+	ToolCallID string `json:"toolCallId,omitempty"`
+	ToolName   string `json:"toolName,omitempty"`
+	Input      any    `json:"input,omitempty"`
+	// RawInput is the model's original arguments JSON text for a tool-call,
+	// used only when replaying raw-arguments APIs (Responses arguments).
+	RawInput         string            `json:"-"`
 	ProviderExecuted *bool             `json:"providerExecuted,omitempty"`
 	Output           *ToolResultOutput `json:"output,omitempty"`
 	// tool-approval-response

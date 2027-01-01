@@ -478,7 +478,7 @@ func convertMessage(m ModelMessage, assets downloadedAssets) (provider.Message, 
 			case "reasoning", "text":
 				content = append(content, provider.Part{Type: p.Type, Text: p.Text, ProviderOptions: po})
 			case "tool-call":
-				content = append(content, provider.Part{Type: "tool-call", ToolCallID: p.ToolCallID, ToolName: p.ToolName, Input: p.Input, ProviderExecuted: p.ProviderExecuted, ProviderOptions: po})
+				content = append(content, provider.Part{Type: "tool-call", ToolCallID: p.ToolCallID, ToolName: p.ToolName, Input: p.Input, RawInput: p.RawInput, ProviderExecuted: p.ProviderExecuted, ProviderOptions: po})
 			case "tool-result":
 				out, err := mapToolResultOutput(p.Output, assets)
 				if err != nil {
