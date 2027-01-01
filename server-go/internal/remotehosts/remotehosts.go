@@ -128,6 +128,27 @@ func plainASCII(s string) bool {
 	return true
 }
 
+// OpenSSH expands each Include pattern in lexical order. Unlike filepath.Glob,
+// it only matches leading dots when the corresponding pattern starts with a dot.
+func includeMatches(pattern string) []string {
+	files, _ := filepath.Glob(pattern)
+	parts := strings.Split(filepath.ToSlash(pattern), "/")
+	matches := files[:0]
+next:
+	for _, file := range files {
+		for i, part := range strings.Split(filepath.ToSlash(file), "/") {
+			if strings.HasPrefix(part, ".") && !strings.HasPrefix(parts[i], ".") {
+				continue next
+			}
+		}
+		if info, err := os.Stat(file); err == nil && info.Mode().IsRegular() {
+			matches = append(matches, file)
+		}
+	}
+	sort.Strings(matches)
+	return matches
+}
+
 func (p *parser) parse(file string) {
 	if p.visited[file] || !p.ok {
 		return
@@ -156,9 +177,6 @@ func (p *parser) parse(file string) {
 		switch key {
 		case "include":
 			for _, tok := range splitWS(value) {
-				if strings.ContainsAny(tok, "*?[]") {
-					continue
-				}
 				if runtime.GOOS == "windows" && (strings.HasPrefix(tok, "/") || strings.HasPrefix(tok, `\`)) {
 					p.ok = false // win32 path.isAbsolute differs from filepath.IsAbs
 					return
@@ -171,7 +189,13 @@ func (p *parser) parse(file string) {
 				if !filepath.IsAbs(expanded) {
 					resolved = filepath.Join(p.home, ".ssh", expanded)
 				}
-				p.parse(resolved)
+				if !strings.ContainsAny(tok, "*?[") {
+					p.parse(resolved)
+				} else {
+					for _, file := range includeMatches(resolved) {
+						p.parse(file)
+					}
+				}
 				if !p.ok {
 					return
 				}

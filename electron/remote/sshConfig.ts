@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import fg from 'fast-glob';
 
 /**
  * A concrete Host alias from the user's ~/.ssh/config.
@@ -46,13 +47,21 @@ function parseConfigFile(filePath: string, visited: Set<string>, out: Map<string
         const value = match[2].trim();
 
         if (key === 'include') {
-            // Include supports globs and multiple patterns; keep it simple: expand ~,
-            // resolve relative to ~/.ssh, and only follow literal (non-glob) paths.
             for (const token of value.split(/\s+/)) {
-                if (/[*?[\]]/.test(token)) continue;
                 const expanded = token.startsWith('~') ? path.join(os.homedir(), token.slice(1)) : token;
                 const resolved = path.isAbsolute(expanded) ? expanded : path.join(os.homedir(), '.ssh', expanded);
-                parseConfigFile(resolved, visited, out);
+                if (!/[*?[]/.test(token)) {
+                    parseConfigFile(resolved, visited, out);
+                    continue;
+                }
+                // OpenSSH expands each pattern in lexical order. The first value for an alias wins.
+                const files = fg.sync(resolved.split(path.sep).join('/'), {
+                    globstar: false,
+                    braceExpansion: false,
+                    extglob: false,
+                    suppressErrors: true,
+                });
+                for (const file of files.sort()) parseConfigFile(path.normalize(file), visited, out);
             }
             continue;
         }
@@ -85,7 +94,7 @@ function parseConfigFile(filePath: string, visited: Set<string>, out: Map<string
     }
 }
 
-/** List concrete Host aliases from ~/.ssh/config (and its literal Includes). */
+/** List concrete Host aliases from ~/.ssh/config and its included files. */
 export function listSshConfigHosts(): SshConfigHost[] {
     const out = new Map<string, SshConfigHost>();
     parseConfigFile(path.join(os.homedir(), '.ssh', 'config'), new Set(), out);
@@ -118,7 +127,7 @@ export function remoteCdExpr(remotePath: string): string {
 export function splitSshTarget(target: string): { target: string; port?: number } {
     let t = target.trim();
     if (t.toLowerCase().startsWith('ssh://')) t = t.slice(6).replace(/\/+$/, '');
-    const m = /^(.*?)(?:\[([^\]]+)\]|([^:\[\]]+)):(\d{1,5})$/.exec(t);
+    const m = /^(.*?)(?:\[([^\]]+)\]|([^:[\]]+)):(\d{1,5})$/.exec(t);
     if (!m || (m[3] !== undefined && t.split(':').length > 2)) return { target: t };
     const port = Number(m[4]);
     if (!(port > 0 && port < 65536)) return { target: t };

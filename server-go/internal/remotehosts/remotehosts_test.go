@@ -41,6 +41,33 @@ Host _a b-1 b.1 a
 	}
 }
 
+func TestListIncludeGlobs(t *testing.T) {
+	home := t.TempDir()
+	for name, contents := range map[string]string{
+		"config":             "Include missing/* ~/.ssh/config.d/* extra/?.conf\nHost local\n",
+		"config.d/20-work":   "Host build\n  User ignored\n  Port 2222\n",
+		"config.d/10-base":   "Host build\n  User first\nInclude config.d/*\n",
+		"config.d/.disabled": "Host hidden\n",
+		"extra/a.conf":       "Host other\n",
+		"extra/ab.conf":      "Host unwanted\n",
+	} {
+		file := filepath.Join(home, ".ssh", name)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hosts, ok := List(home)
+	if !ok || len(hosts) != 3 || hosts[0].Val("alias") != "build" || hosts[1].Val("alias") != "local" || hosts[2].Val("alias") != "other" {
+		t.Fatalf("expected build, local and other from SSH config, got %v (ok=%v)", hosts, ok)
+	}
+	if got := jsonx.MarshalString(hosts[0]); got != `{"alias":"build","user":"first","port":2222}` {
+		t.Fatalf("expected first value in lexical include order, got %s", got)
+	}
+}
+
 func TestListDefers(t *testing.T) {
 	home := t.TempDir()
 	os.MkdirAll(filepath.Join(home, ".ssh"), 0o755)
