@@ -65,6 +65,8 @@ struct ComposerView: View {
     /// talks, and the mic dictates either way.
     @State private var clipHasText = UIPasteboard.general.hasStrings
     @Environment(\.personalChat) private var personalChat
+    @Environment(\.personalReadingMode) private var personalReadingMode
+    private var readingMode: Bool { personalChat && personalReadingMode }
     @Environment(Lightbox.self) private var lightbox: Lightbox?
     /// A hardware Return just ran: a lost focus until then is put back.
     @State private var holdFocusUntil = Date.distantPast
@@ -189,6 +191,9 @@ struct ComposerView: View {
     /// words still being weighed (Discord: Been). Kept through its hold.
     private var micShown: Bool {
         if hold != nil { return holdByMic }
+        // In reading mode all composer actions stay inside the single bottom bar
+        // instead of spawning an extra floating mic button over the transcript.
+        if readingMode { return false }
         return holdAvailable && !text.isEmpty
     }
     /// The empty field's own mic, at its end: one tap dictates, with no word
@@ -197,6 +202,9 @@ struct ComposerView: View {
     /// takes over above the composer.
     private var fieldMicShown: Bool {
         if hold != nil { return holdByFieldMic }
+        if readingMode {
+            return model.editing == nil && !tapDictating && (text.isEmpty || holdAvailable)
+        }
         return model.editing == nil && !tapDictating && text.isEmpty
     }
     private var currentModel: ModelInfo? { app.models.first { $0.id == (model.ownModel ?? app.selectedModel) } }

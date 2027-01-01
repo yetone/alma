@@ -36,6 +36,7 @@ struct ChatCellEnvironment {
     let model: ThreadModel
     let lightbox: Lightbox
     let personalChat: Bool
+    var readingMode: Bool = false
     let openOnComputer: OpenOnComputer?
     let herdrComputer: String?
     let citeJumper: CiteJumper?
@@ -51,7 +52,7 @@ struct ChatCellEnvironment {
     /// Whether a row built in the other one has to be told of this one.
     @MainActor
     func differs(from other: Self) -> Bool {
-        model !== other.model || personalChat != other.personalChat || holdSettledActivity != other.holdSettledActivity
+        model !== other.model || personalChat != other.personalChat || readingMode != other.readingMode || holdSettledActivity != other.holdSettledActivity
             || herdrComputer != other.herdrComputer || botIM != other.botIM || sideChatDoor !== other.sideChatDoor
     }
 }
@@ -74,6 +75,7 @@ struct ChatRowPayload: Equatable {
     let impactToken: Int
     let citeMark: CiteMark?
     let personalChat: Bool
+    let readingMode: Bool
     let holdSettledActivity: Bool
     /// The words this reply ends with when the list goes on with them in
     /// rows of their own (LongText.rows).
@@ -154,6 +156,7 @@ private struct ChatMessageCellHost: View {
         .environment(\.touchRipples, box.touchRipples)
         .environment(\.citeMark, payload.citeMark)
         .environment(\.personalChat, env.personalChat)
+        .environment(\.personalReadingMode, env.readingMode)
         .environment(\.openOnComputer, env.openOnComputer)
         .environment(\.herdrComputer, env.herdrComputer)
         .environment(\.citeJumper, env.citeJumper)
@@ -984,6 +987,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             impactToken: highlights.impactRow == m.id ? highlights.impactToken : 0,
             citeMark: highlights.markedRow == m.id ? highlights.citeMark : nil,
             personalChat: env?.personalChat ?? false,
+            readingMode: env?.readingMode ?? false,
             holdSettledActivity: env?.holdSettledActivity ?? false,
             longTail: longTails[sendKey],
             im: imRows[sendKey]
@@ -996,6 +1000,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         let prevRows = self.rows
         let prevStillWater = self.stillWater
         let prevThreadId = self.threadId
+        let prevReadingMode = self.env?.readingMode ?? false
 
         self.env = view.env
         self.threadId = view.env.model.threadId
@@ -1118,6 +1123,9 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         } else {
             // Reconfigure only currently visible cells whose payload actually changed
             reconfigureChangedVisibleCells()
+            if prevReadingMode != view.env.readingMode {
+                collectionView.collectionViewLayout.invalidateLayout()
+            }
             if itemsChanged, prependAnchor == nil, follow, !isUserDragging, hasInitiallyPositioned {
                 collectionView.layoutIfNeeded()
                 updateHoldInsetIfNeeded()
@@ -1272,7 +1280,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         guard let env, case .more(let sendKey, let i) = item,
               let tail = longTails[sendKey], let more = LongText.rows(tail), i < more.count,
               let idx = sendKeyToIndex[sendKey], idx < rows.count else { return nil }
-        return LongReplyRow(text: more[i], message: rows[idx].message, last: i == more.count - 1, personal: env.personalChat)
+        return LongReplyRow(text: more[i], message: rows[idx].message, last: i == more.count - 1, personal: env.personalChat, readingMode: env.readingMode)
     }
 
     /// A row of a long reply after the reply's own (LongText.rows).
@@ -1299,6 +1307,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
                 .environment(\.pageRest, ahead.rest.row(item))
                 .environment(\.rowSlices, slices)
                 .environment(\.personalChat, env.personalChat)
+                .environment(\.personalReadingMode, env.readingMode)
                 .environment(\.openOnComputer, env.openOnComputer)
                 .environment(\.herdrComputer, env.herdrComputer)
                 .environment(env.app)
@@ -1379,6 +1388,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
                 }
             }
             .environment(\.personalChat, env.personalChat)
+            .environment(\.personalReadingMode, env.readingMode)
             .environment(env.app)
             .environment(env.model)
             .hoverEffectDisabled()

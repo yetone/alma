@@ -240,17 +240,21 @@ struct LongReplyRow: View, Equatable {
     let message: ChatMessage
     let last: Bool
     let personal: Bool
+    var readingMode: Bool = false
     @Environment(\.sideChatDoor) private var sideChatDoor
     @State private var selecting = false
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
-        a.text == b.text && a.last == b.last && a.personal == b.personal && (!a.last || a.message == b.message)
+        a.text == b.text && a.last == b.last && a.personal == b.personal && a.readingMode == b.readingMode && (!a.last || a.message == b.message)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             SwiftUI.Group {
-                if personal {
+                if personal && readingMode {
+                    MarkdownText(text: text)
+                        .modifier(PersonalReadingBlock())
+                } else if personal {
                     MarkdownText(text: text)
                         .modifier(PersonalBubble())
                 } else {

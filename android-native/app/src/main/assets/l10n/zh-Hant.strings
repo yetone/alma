@@ -1485,6 +1485,7 @@
 
 /* Settings → Appearance → Text Size */
 "Text size" = "文字大小";
+"Reading mode" = "閱讀模式";
 "Small" = "小";
 "Standard" = "標準";
 "Speed" = "速度";

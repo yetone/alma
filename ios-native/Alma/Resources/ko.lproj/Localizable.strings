@@ -1891,6 +1891,7 @@
 
 /* Settings → Appearance → Text Size (Design/TextSize.swift) */
 "Text size" = "텍스트 크기";
+"Reading mode" = "읽기 모드";
 "Small" = "작게";
 "Standard" = "표준";
 "Speed" = "속도";

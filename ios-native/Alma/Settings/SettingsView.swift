@@ -30,6 +30,7 @@ struct SettingsView: View {
     @AppStorage(ComposerPrefs.keepKeyboardKey) private var keepKeyboardAfterSend = false
     @Bindable private var effects = EffectsPrefs.shared
     @AppStorage(TextSize.defaultsKey) private var textSize = TextSize.standard.rawValue
+    @AppStorage(PersonalReadingMode.defaultsKey) private var personalReadingMode = false
     @AppStorage(RoutePreference.defaultsKey) private var routePreference: RoutePreference = .automatic
     @AppStorage(LocalRouteNotice.key) private var localRouteNotice = true
     @AppStorage(NotifyPrefs.levelKey) private var notifyLevel: NotifyLevel = .all
@@ -405,6 +406,9 @@ struct SettingsView: View {
                         ForEach(TextSize.allCases) { Text($0.title).tag($0.rawValue) }
                     }
                     .accessibilityIdentifier("settings.textSize")
+                    Toggle("Reading mode", isOn: $personalReadingMode)
+                        .toggleStyle(.almaSwitch)
+                        .accessibilityIdentifier("settings.personalReadingMode")
                     Toggle("Visual effects", isOn: $effects.visualEffects)
                         .toggleStyle(.almaSwitch)
                         .accessibilityIdentifier("settings.chatWater")

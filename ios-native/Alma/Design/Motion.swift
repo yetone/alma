@@ -200,8 +200,8 @@ extension View {
     /// `page`, glass that thickens downward (`BottomGlassFade`), drawn by
     /// us on 26.1+ too. (The chat's list hides the 26.1+ edge effect at its
     /// bottom: the composer sits on the rows.)
-    func bottomBand<Band: View>(page: Color? = nil, @ViewBuilder _ band: () -> Band) -> some View {
-        modifier(BottomBand(page: page, band: band()))
+    func bottomBand<Band: View>(page: Color? = nil, solidFade: Bool = false, @ViewBuilder _ band: () -> Band) -> some View {
+        modifier(BottomBand(page: page, solidFade: solidFade, band: band()))
     }
 
     /// No system blur at the top: what stands there covers the rows itself.
@@ -514,6 +514,7 @@ private struct FootHung: Layout {
 /// `FieldEditingProbe`).
 private struct BottomBand<Band: View>: ViewModifier {
     let page: Color?
+    var solidFade = false
     let band: Band
     /// Visual effects off (or Reduce Motion): the page's own colour under
     /// the band instead of the blur, which the GPU redrew each time the
@@ -523,6 +524,12 @@ private struct BottomBand<Band: View>: ViewModifier {
     // AnyView and 26.1 for the reason FloatingChrome gives.
     func body(content: Content) -> AnyView {
         if #available(iOS 26.1, *) {
+            if solidFade {
+                let fadePage = page ?? BottomGlassFade.page
+                return AnyView(content.safeAreaBar(edge: .bottom, spacing: 0) {
+                    band.background(alignment: .top) { BottomReadingFade(page: fadePage) }
+                })
+            }
             if page != nil {
                 return AnyView(content.safeAreaBar(edge: .bottom, spacing: 0) { band })
             }
@@ -537,7 +544,15 @@ private struct BottomBand<Band: View>: ViewModifier {
         }
         return AnyView(content.safeAreaInset(edge: .bottom, spacing: 0) {
             band.background(alignment: .top) {
-                if let page { BottomPageFade(page: page) } else if plain { BottomPageFade(page: BottomGlassFade.page) } else { BottomGlassFade() }
+                if solidFade {
+                    BottomReadingFade(page: page ?? BottomGlassFade.page)
+                } else if let page {
+                    BottomPageFade(page: page)
+                } else if plain {
+                    BottomPageFade(page: BottomGlassFade.page)
+                } else {
+                    BottomGlassFade()
+                }
             }
         })
     }

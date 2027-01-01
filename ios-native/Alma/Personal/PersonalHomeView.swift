@@ -102,6 +102,8 @@ struct PersonalColumnButton {
 struct PersonalHomeView: View {
     @AppEnvironment private var app
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @AppStorage(PersonalReadingMode.defaultsKey) private var readingModeStored = false
     /// nil beside the list (an iPad, a Duo): the list is already on show.
     var onSearch: (() -> Void)?
     /// A phone: to the inbox, whose tab isn't on show over the conversation.
@@ -133,11 +135,21 @@ struct PersonalHomeView: View {
     @State private var failed: String?
     @State private var runs = PersonalRunsModel()
     @State private var showRuns = false
+    @State private var headerWidth: CGFloat = 0
     @State private var showBots = false
     @State private var today = PersonalTodayModel()
     @State private var lastPat: Date?
     /// Her past conversations, for Past Chats in her face's menu.
     @State private var past: [PersonalPastThread] = []
+
+    private var readingMode: Bool {
+        #if DEBUG
+        if let env = ProcessInfo.processInfo.environment["ALMA_DEV_PERSONAL_READING"] {
+            return env == "1" || env.lowercased() == "true"
+        }
+        #endif
+        return readingModeStored
+    }
 
     var body: some View {
         BodyStats.personalHome &+= 1
@@ -147,6 +159,7 @@ struct PersonalHomeView: View {
                 let model = PersonalThread.model(app, threadId)
                 ChatView(model: model)
                     .environment(\.personalChat, true)
+                    .environment(\.personalReadingMode, readingMode)
                     .environment(\.chatOnShow, tab == .chat)
                     .id(threadId)
                     .opacity(tab == .chat ? 1 : 0)
@@ -168,7 +181,7 @@ struct PersonalHomeView: View {
                 hideKeyboard()
             }
         }
-        .personalHeader { header }
+        .personalHeader(fade: readingMode) { header }
         .toolbar(rail ? .visible : .hidden, for: .navigationBar)
         .toolbar {
             if rail {
@@ -263,12 +276,42 @@ struct PersonalHomeView: View {
                 }
             }
         }
-        // ALMA_DEV_PERSONAL_FILL=N: N made-up exchanges in the conversation,
-        // with no pairing, to look the header over with rows scrolling under it.
+        // ALMA_DEV_PERSONAL_FILL=N|run|reading: made-up exchanges in the conversation,
+        // with no pairing, to look the header and layouts over with rows scrolling under them.
         .task(id: threadId) {
             let fill = ProcessInfo.processInfo.environment["ALMA_DEV_PERSONAL_FILL"] ?? ""
-            guard fill == "run" || Int(fill) != nil else { return }
+            guard fill == "run" || fill == "reading" || Int(fill) != nil else { return }
             guard let threadId else { return threadId = PersonalThread.draftId(for: app.pairing?.id) }
+            if fill == "reading" {
+                func row(_ id: String, _ minutesAgo: Double, _ role: String, _ parts: [JSONValue]) -> ChatMessage? {
+                    let iso = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-minutesAgo * 60))
+                    return ChatMessage(["id": .string(id), "threadId": .string(threadId), "createdAt": .string(iso),
+                                        "message": ["role": .string(role), "parts": .array(parts)]])
+                }
+                let longReply = """
+                我把这周 iOS 主对话排版和长文本阅读体验的调研结论整理好了，重点放在窄屏 iPhone 上的可读性与信息密度：
+
+                - **放宽助手正文宽度**：去掉助手左侧外框和多余右侧留白后，单行中文能多容纳约四到六个字，读连续几段分析时眼动跳行明显减少。
+                - **列表换行对齐正文**：把无序圆点与有序编号的标记列收紧，避免二级列表把整段文字挤成细长竖条，多行条目折行后垂直对齐首字。
+                - **中文长段落行距**：在常规字号和大字号下按比例增加行距，避免汉字笔画密集排在一起产生压迫感。
+
+                接下来建议按下面三个步骤推进：
+
+                1. 先把「阅读模式」作为可选项放进外观设置与主对话菜单，保留现有气泡样式，方便用户对照体验。
+                2. 在窄屏设备上同时验证常规字号、大字号、键盘弹起以及向上翻阅历史记录时的顶部与底部渐隐表现。
+                3. 确认滚到底部时最后一行文字完整露出，不被输入框或底部安全区裁切。
+                """
+                let rows = [
+                    row("rd0", 12, "user", [["type": "text", "text": "帮我梳理一下 iOS 主对话在窄屏手机上读长中文回复和嵌套列表时的排版问题，\n并给出一套可以直接落地的改进步骤。"]]),
+                    row("rd1", 11, "assistant", [
+                        ["type": "text", "text": "我看一下目前的布局参数和列表缩进计算，马上整理给你。"],
+                        ["type": "tool-invocation", "toolName": "read_file", "state": "result", "args": ["path": "PersonalChatStyle.swift"]],
+                        ["type": "text", "text": .string(longReply)],
+                    ]),
+                ].compactMap { $0 }
+                PersonalThread.model(app, threadId).devSeed(thread: ChatThread(["id": .string(threadId), "title": "Alma"])!, messages: rows, generating: false)
+                return
+            }
             if fill == "run" {
                 // ALMA_DEV_PERSONAL_FILL=run: a herdr chat's report, the
                 // files it sent and a few quick lines, then one after a
@@ -488,12 +531,137 @@ struct PersonalHomeView: View {
     /// Her face over the conversation: a contact photo's size, not a
     /// portrait, so the header (and the blur under it) leaves the rows room.
     static let badge: CGFloat = 72
+    /// Smaller face used in the compact single-row reading header.
+    static let compactBadge: CGFloat = 36
+
+    @ViewBuilder
+    private var header: some View {
+        if readingMode {
+            readingHeader
+        } else {
+            bubbleHeader
+        }
+    }
+
+    @ViewBuilder
+    private var leadingControl: some View {
+        if let onSearch {
+            SearchButton(action: onSearch)
+                .zoomSource(PersonalRoute.threads, in: searchZoom)
+        } else if let columnButton, !rail {
+            // On the rail the bar's own back button does this.
+            GlassCircleButton(symbol: columnButton.symbol, label: columnButton.label, action: columnButton.action)
+        }
+    }
+
+    @ViewBuilder
+    private func compactMascot(size: CGFloat) -> some View {
+        if app.settings.companion {
+            let model = threadId.map { PersonalThread.model(app, $0) }
+            MascotBadge(model: model, size: size, onPat: pat)
+                .contentShape(.contextMenuPreview, Circle())
+                .contextMenu { PersonalChatMenu(threadId: threadId, past: past) }
+                .overlay(alignment: .topLeading) {
+                    PersonalMurmurBubble(active: model?.isGenerating ?? false)
+                        .frame(width: 0, height: 0, alignment: .bottomLeading)
+                        .offset(x: size * 0.85, y: size * 0.15)
+                }
+        }
+    }
+
+    private func moreButton(includeRuns: Bool, includeDevices: Bool = false) -> some View {
+        PersonalMoreButton(
+            runs: runs,
+            includeRuns: includeRuns,
+            includeDevices: includeDevices,
+            showWorkspace: tab == .chat && threadId != nil,
+            readingMode: $readingModeStored,
+            onAddMac: { addingMac = true },
+            onRuns: { showRuns = true },
+            onWorkspace: {
+                if let threadId { PersonalThread.model(app, threadId).workspace.sheetRequested = true }
+            },
+            onBots: { showBots = true },
+            onMemory: onMemory
+        )
+    }
+
+    /// Compact reading-mode header (#1268): keeps the avatar and the
+    /// Chat / Today / Routines switch on one row when width and text size
+    /// allow, and falls back to two rows at large accessibility text sizes
+    /// or very narrow widths without dropping any entry.
+    @ViewBuilder
+    private var readingHeader: some View {
+        let measured = headerWidth > 0 ? headerWidth : 390
+        let multiRow = ReadingTypography.prefersMultiRowHeader(width: measured, dynamicTypeSize: dynamicTypeSize)
+        Group {
+            if rail {
+                HStack(spacing: 8) {
+                    leadingControl
+                    compactMascot(size: Self.compactBadge)
+                    Spacer(minLength: 0)
+                }
+            } else if multiRow {
+                multiRowReadingHeader
+            } else {
+                singleRowReadingHeader
+            }
+        }
+        .padding(.horizontal, Theme.Spacing.gutter)
+        .padding(.top, 2)
+        .padding(.bottom, 4)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerWidth = $0 }
+    }
+
+    private var singleRowReadingHeader: some View {
+        HStack(spacing: 6) {
+            leadingControl
+            compactMascot(size: Self.compactBadge)
+            Spacer(minLength: 0)
+            PersonalTabSwitch(tab: $tab, compact: true)
+            Spacer(minLength: 0)
+            moreButton(includeRuns: true, includeDevices: onSearch != nil && app.pairings.count > 1)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("personal.header.singleRow")
+    }
+
+    private var multiRowReadingHeader: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 8) {
+                leadingControl
+                if onSearch != nil, app.pairings.count > 1 {
+                    Menu {
+                        MacSwitcherItems { addingMac = true }
+                    } label: {
+                        Image(systemName: "desktopcomputer")
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(Theme.Personal.ink)
+                            .frame(width: 44, height: 44)
+                            .personalGlass(Circle())
+                            .contentShape(Circle())
+                    }
+                    .accessibilityLabel(app.switcherTitle ?? String(localized: "Devices"))
+                }
+                Spacer(minLength: 0)
+                compactMascot(size: 40)
+                Spacer(minLength: 0)
+                if app.settings.companion {
+                    PersonalRunsButton(runs: runs, show: $showRuns, glass: true)
+                }
+                moreButton(includeRuns: !app.settings.companion)
+            }
+            PersonalTabSwitch(tab: $tab)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("personal.header.multiRow")
+    }
 
     /// One compact block: the side buttons on her face's centre line, the
     /// switch pinned to the bottom of her disc rather than hanging a gap
     /// under it, so the header is her face plus the switch and nothing
     /// else (106pt, from 124).
-    private var header: some View {
+    private var bubbleHeader: some View {
         ZStack(alignment: Alignment(horizontal: .center, vertical: .personalFace)) {
             HStack(spacing: 8) {
                 if let onSearch {
@@ -523,17 +691,7 @@ struct PersonalHomeView: View {
                     if app.settings.companion {
                         PersonalRunsButton(runs: runs, show: $showRuns, glass: true)
                     }
-                    PersonalMoreButton(
-                        runs: runs,
-                        includeRuns: !app.settings.companion,
-                        showWorkspace: tab == .chat && threadId != nil,
-                        onRuns: { showRuns = true },
-                        onWorkspace: {
-                            if let threadId { PersonalThread.model(app, threadId).workspace.sheetRequested = true }
-                        },
-                        onBots: { showBots = true },
-                        onMemory: onMemory
-                    )
+                    moreButton(includeRuns: !app.settings.companion)
                 }
             }
             // Level with her face.
@@ -587,6 +745,7 @@ private extension VerticalAlignment {
 /// the conversation, it sits on a frosted capsule of its own.
 private struct PersonalTabSwitch: View {
     @Binding var tab: PersonalTab
+    var compact = false
     /// Where the lens went, until it has settled and the page follows.
     @State private var pick: PersonalTab?
     @State private var commit: Task<Void, Never>?
@@ -594,16 +753,28 @@ private struct PersonalTabSwitch: View {
     private static let thumbTravel: Duration = .milliseconds(240)
 
     var body: some View {
+        Group {
+            if compact {
+                picker
+                    .frame(maxWidth: 236)
+            } else {
+                picker
+                    .fixedSize()
+            }
+        }
+        .padding(compact ? 2 : 3)
+        .personalGlass(Capsule())
+        .accessibilityIdentifier("personal.tabSwitch")
+    }
+
+    private var picker: some View {
         Picker("Page", selection: selection) {
             Text("Chat").tag(PersonalTab.chat)
             Text(LocalizedStringKey(PersonalTab.todayTitle)).tag(PersonalTab.today)
             Text("Routines").tag(PersonalTab.routines)
         }
         .pickerStyle(.segmented)
-        .fixedSize()
-        .padding(3)
-        .personalGlass(Capsule())
-        .accessibilityIdentifier("personal.tabSwitch")
+        .controlSize(compact ? .small : .regular)
     }
 
     private var selection: Binding<PersonalTab> {
@@ -628,16 +799,23 @@ private struct PersonalTabSwitch: View {
 /// edge and gone by the bottom of the header, while Alma and the switch
 /// stay sharp. Earlier systems keep a plain inset.
 private struct PersonalHeaderBar<H: View>: ViewModifier {
+    let fade: Bool
     let header: H
 
     func body(content: Content) -> some View {
-        content.topBand { header }
+        if fade {
+            content.topBand {
+                header.background { TopPageFade(page: Theme.Personal.page) }
+            }
+        } else {
+            content.topBand { header }
+        }
     }
 }
 
 extension View {
-    func personalHeader<H: View>(@ViewBuilder _ header: () -> H) -> some View {
-        modifier(PersonalHeaderBar(header: header()))
+    func personalHeader<H: View>(fade: Bool = false, @ViewBuilder _ header: () -> H) -> some View {
+        modifier(PersonalHeaderBar(fade: fade, header: header()))
     }
 }
 
@@ -722,7 +900,10 @@ private struct PersonalRunsButton: View {
 private struct PersonalMoreButton: View {
     let runs: PersonalRunsModel
     let includeRuns: Bool
+    var includeDevices = false
     let showWorkspace: Bool
+    @Binding var readingMode: Bool
+    var onAddMac: () -> Void = {}
     let onRuns: () -> Void
     let onWorkspace: () -> Void
     let onBots: () -> Void
@@ -740,6 +921,13 @@ private struct PersonalMoreButton: View {
             nil
         }
         Menu {
+            if includeDevices {
+                Menu {
+                    MacSwitcherItems { onAddMac() }
+                } label: {
+                    Label(app.switcherTitle ?? String(localized: "Devices"), systemImage: "desktopcomputer")
+                }
+            }
             if includeRuns {
                 Button {
                     Haptics.selection()
@@ -775,6 +963,13 @@ private struct PersonalMoreButton: View {
                 onMemory()
             } label: {
                 Label("About you", systemImage: "person")
+            }
+            Divider()
+            Toggle(isOn: Binding(get: { readingMode }, set: { new in
+                Haptics.selection()
+                withAnimation(Motion.snappy) { readingMode = new }
+            })) {
+                Label("Reading mode", systemImage: "doc.plaintext")
             }
         } label: {
             Image(systemName: "ellipsis")

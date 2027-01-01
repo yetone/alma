@@ -36,6 +36,8 @@ final class PlainProse {
         var top: CGFloat = 0
         /// How tall the capitals of its biggest letters are.
         var capitals: CGFloat = 0
+        /// Precomputed CJK presence for reading-mode line spacing.
+        var hasCJK = false
     }
 
     let rows: [Row]
@@ -217,7 +219,8 @@ final class PlainProse {
             // All of it in code, it has the smaller letters only.
             let isCode = marker != nil && text.runs.allSatisfy { $0.backgroundColor != nil }
             let capitals = UIFont.systemFont(ofSize: round(size * (isCode ? 0.9 : 1))).capHeight
-            rows.append(Row(pieces: pieces, heading: heading, marker: marker, lists: lists, top: top, capitals: capitals))
+            let hasCJK = pieces.contains { ReadingTypography.containsCJK(String($0.words.characters)) }
+            rows.append(Row(pieces: pieces, heading: heading, marker: marker, lists: lists, top: top, capitals: capitals, hasCJK: hasCJK))
         }
         let pages = markdown.utf8.count >= SelectionWait.pages && rows.contains { row in
             row.pieces.contains { $0.words.unicodeScalars.count >= SelectionWait.pages }
@@ -238,6 +241,7 @@ final class PlainProse {
 
 struct PlainProseView: View {
     let prose: PlainProse
+    var readingMode = false
     @Environment(\.citeMark) private var cite
     @Environment(\.agentFindMark) private var find
     @Environment(\.displayScale) private var scale
@@ -257,7 +261,7 @@ struct PlainProseView: View {
             if prose.rows.count == 1, prose.rows[0].marker == nil {
                 line(prose.rows[0])
             } else {
-                PlainProseLayout(prose: prose, scale: scale) {
+                PlainProseLayout(prose: prose, scale: scale, readingMode: readingMode) {
                     ForEach(prose.rows.indices, id: \.self) { i in
                         if let marker = prose.rows[i].marker { bullet(marker) }
                         line(prose.rows[i])
@@ -281,7 +285,8 @@ struct PlainProseView: View {
     }
 
     private func paragraph(_ row: PlainProse.Row) -> some View {
-        words(row).fixedSize(horizontal: false, vertical: true).lineSpacing(3)
+        let spacing = ReadingTypography.lineSpacing(bodySize: prose.size, readingMode: readingMode, cjk: row.hasCJK)
+        return words(row).fixedSize(horizontal: false, vertical: true).lineSpacing(spacing)
     }
 
     private func words(_ row: PlainProse.Row) -> Text {
@@ -310,8 +315,10 @@ struct PlainProseLayout: Layout {
     let prose: PlainProse
     /// Pixels to a point.
     let scale: CGFloat
+    var readingMode = false
     /// Between a marker and its text, as in a Label.
     static let gap: CGFloat = 8
+    private var markerGap: CGFloat { ReadingTypography.listMarkerGap(readingMode: readingMode) }
 
     struct Cache {
         /// Where each row's text starts, and its marker's size.
@@ -327,26 +334,36 @@ struct PlainProseLayout: Layout {
     /// one missing closed the app (postmortem/619).
     func makeCache(subviews: Subviews) -> Cache {
         guard subviews.count == prose.views else { return Cache() }
-        let least = (prose.size * 1.5).rounded()
-        var cache = Cache(), widths: [Int: CGFloat] = [:], at = 0
+        var cache = Cache(), widths: [Int: CGFloat] = [:], orderedLists: Set<Int> = [], at = 0
         for (r, row) in prose.rows.enumerated() {
             if row.marker != nil, let list = row.lists.last {
                 let marker = subviews[at].dimensions(in: .unspecified), size = CGSize(width: marker.width, height: marker.height)
                 cache.markers[r] = size
+                let isOrdered: Bool
                 if case .number = row.marker {
+                    isOrdered = true
+                    orderedLists.insert(list)
                     cache.middles[r] = marker[VerticalAlignment.firstTextBaseline] - UIFont.systemFont(ofSize: prose.size).capHeight / 2
                 } else {
+                    isOrdered = false
                     // A symbol says how tall the capitals beside it are in
                     // whole pixels.
                     let capitals = (UIFont.systemFont(ofSize: prose.dotSize).capHeight * scale).rounded() / scale
                     cache.middles[r] = marker[VerticalAlignment.firstTextBaseline] - capitals / 2
                 }
-                widths[list] = max(widths[list] ?? least, size.width)
+                let minWidth = ReadingTypography.listMarkerMinWidth(bodySize: prose.size, ordered: isOrdered, readingMode: readingMode)
+                widths[list] = max(widths[list] ?? minWidth, size.width)
                 at += 1
             }
             at += 1
         }
-        cache.starts = prose.rows.map { $0.lists.reduce(0) { $0 + (widths[$1] ?? least) + Self.gap } }
+        let gap = markerGap
+        cache.starts = prose.rows.map { row in
+            row.lists.reduce(0) { acc, list in
+                let fallback = ReadingTypography.listMarkerMinWidth(bodySize: prose.size, ordered: orderedLists.contains(list), readingMode: readingMode)
+                return acc + (widths[list] ?? fallback) + gap
+            }
+        }
         return cache
     }
 
@@ -386,7 +403,7 @@ struct PlainProseLayout: Layout {
             y += out.above
             subviews[at].place(at: CGPoint(x: bounds.minX + start, y: y), proposal: room)
             if let marker, let size = cache.markers[r], let half = cache.middles[r] {
-                marker.place(at: CGPoint(x: bounds.minX + start - Self.gap - size.width, y: y + middle(r, text) - half), proposal: .unspecified)
+                marker.place(at: CGPoint(x: bounds.minX + start - markerGap - size.width, y: y + middle(r, text) - half), proposal: .unspecified)
             }
             y += text.height + out.below
             at += 1
