@@ -13,6 +13,7 @@ type ToolGroupSummaryText struct {
 	Ja string `json:"ja"`
 	Ru string `json:"ru,omitempty"`
 	Ko string `json:"ko,omitempty"`
+	Vi string `json:"vi,omitempty"`
 }
 
 // ToolGroupSummarySegment identifies one settled ActivitySegment for batch lookup.

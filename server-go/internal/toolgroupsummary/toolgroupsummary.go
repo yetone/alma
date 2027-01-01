@@ -42,16 +42,16 @@ import (
 const Group = "tool-group-summary"
 
 // SystemPrompt instructs the tool model to produce concise, human-readable
-// one-line summaries in all five Alma UI languages at once.
+// one-line summaries in all six Alma UI languages at once.
 const SystemPrompt = `You summarize a sequence of agent thinking and tool calls into one concise, natural, human-readable line describing what this block of work accomplished.
 Rules:
 - Write like a clear status update for a human reader, naming the concrete topic, file, feature, or goal when visible.
 - NEVER use vague filler like "Ran tools", "Other steps", "Tool calls", "Executed commands", or "工具调用".
-- Concise single line: 4-10 words in English; 8-22 characters in Chinese/Japanese; 10-30 characters in Korean; 4-10 words in Russian.
+- Concise single line: 4-10 words in English; 8-22 characters in Chinese/Japanese; 10-30 characters in Korean; 4-10 words in Russian; 4-10 words in Vietnamese.
 - Plain text only: no markdown, no HTML, no surrounding quotes, no trailing period.
 - Stay strictly grounded in the provided tool calls, thinking excerpts, and context; never invent unrelated topics.
-Return ONLY a JSON object with five localized strings, no prose or code fences:
-{"en": "...", "zh": "...", "ja": "...", "ru": "...", "ko": "..."}`
+Return ONLY a JSON object with six localized strings, no prose or code fences:
+{"en": "...", "zh": "...", "ja": "...", "ru": "...", "ko": "...", "vi": "..."}`
 
 const (
 	defaultConcurrency = 2
@@ -75,6 +75,7 @@ type SummaryText struct {
 	Ja string `json:"ja"`
 	Ru string `json:"ru,omitempty"`
 	Ko string `json:"ko,omitempty"`
+	Vi string `json:"vi,omitempty"`
 }
 
 // Object returns the JSON object representation matching Node's shape.
@@ -91,6 +92,9 @@ func (s *SummaryText) Object() *jsonx.Object {
 	}
 	if s.Ko != "" {
 		o.Set("ko", s.Ko)
+	}
+	if s.Vi != "" {
+		o.Set("vi", s.Vi)
 	}
 	return o
 }
@@ -973,9 +977,10 @@ func CleanSummary(raw string) *SummaryText {
 	ja := str("ja")
 	ru := str("ru")
 	ko := str("ko")
+	vi := str("vi")
 	fallback := en
 	if fallback == "" {
-		for _, cand := range []string{zh, ja, ru, ko} {
+		for _, cand := range []string{zh, ja, ru, ko, vi} {
 			if cand != "" {
 				fallback = cand
 				break
@@ -1000,7 +1005,10 @@ func CleanSummary(raw string) *SummaryText {
 	if ko == "" {
 		ko = en
 	}
-	return &SummaryText{En: en, Zh: zh, Ja: ja, Ru: ru, Ko: ko}
+	if vi == "" {
+		vi = en
+	}
+	return &SummaryText{En: en, Zh: zh, Ja: ja, Ru: ru, Ko: ko, Vi: vi}
 }
 
 func cleanLine(raw string) string {

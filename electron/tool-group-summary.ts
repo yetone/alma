@@ -25,7 +25,7 @@ Rules:
 - Plain text only: no markdown, no HTML, no surrounding quotes, no trailing period.
 - Stay strictly grounded in the provided tool calls, thinking excerpts, and context; never invent unrelated topics.
 Return ONLY a JSON object with five localized strings, no prose or code fences:
-{"en": "...", "zh": "...", "ja": "...", "ru": "...", "ko": "..."}`;
+{"en": "...", "zh": "...", "ja": "...", "ru": "...", "ko": "...", "vi": "..."}`;
 
 export interface ToolGroupCall {
     id?: string;
@@ -296,14 +296,16 @@ export function cleanToolGroupSummary(raw: string): ToolGroupSummaryText | null 
     let ja = cleanLine(obj.ja);
     let ru = cleanLine(obj.ru);
     let ko = cleanLine(obj.ko);
-    const fallback = en || zh || ja || ru || ko;
+    let vi = cleanLine(obj.vi);
+    const fallback = en || zh || ja || ru || ko || vi;
     if (!fallback) return null;
     if (!en) en = fallback;
     if (!zh) zh = en;
     if (!ja) ja = en;
     if (!ru) ru = en;
     if (!ko) ko = en;
-    return { en, zh, ja, ru, ko };
+    if (!vi) vi = en;
+    return { en, zh, ja, ru, ko, vi };
 }
 
 function partToolName(part: Record<string, unknown>): string {

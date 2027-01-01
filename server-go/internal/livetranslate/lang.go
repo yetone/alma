@@ -48,13 +48,14 @@ var zhHans, zhHant = func() (map[rune]bool, map[rune]bool) {
 	return s, t
 }()
 
-var latinLangs = []Lang{"en", "es", "fr", "de"}
+var latinLangs = []Lang{"en", "es", "fr", "de", "vi"}
 
 var stopwords = map[Lang]map[string]bool{
 	"en": wordSet("the a an and or of to in is are was were be it this that for with on as at by from not but if you we i can will so do does have has"),
 	"es": wordSet("el la los las y o de del que en es son un una por para con no se lo su al como más pero"),
 	"fr": wordSet("le la les et ou de des du que en est sont un une pour avec ne pas se ce qui dans au aux sur mais"),
 	"de": wordSet("der die das und oder zu ist sind ein eine nicht mit von den dem des auf für auch sich es im aber wenn"),
+	"vi": wordSet("và của là trong không có được cho với này đó một các đã sẽ khi người tôi bạn"),
 }
 
 func wordSet(s string) map[string]bool {

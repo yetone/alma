@@ -12,7 +12,7 @@ word for the same thing.
 | --- | --- | --- |
 | Desktop and browser Web UI | `shared/locales/<lang>.json`, copied into `desktop-native/internal/i18n/locales` by `desktop-native/scripts/sync-locales.sh` | Dates, notices and launch dialogs that branch on `i18n.Language()` in `desktop-native/internal/app` |
 | iOS | `ios-native/Alma/Resources/<lang>.lproj`, `ios-native/AlmaWidgets/<lang>.lproj` | Small word tables in Swift (`Chat/HoldToTalk.swift`, `App/AlmaIntents.swift`, `App/NotifyPrefs.swift`) |
-| Android | `assets/l10n/ko.strings` (a copy of iOS's `Localizable.strings`), `assets/l10n/ko.android.strings` (what only Android says), `res/values-ko`; `zh-Hans.*` and `values-zh`, `zh-Hant.*` and `values-b+zh+Hant` in the same way | Word tables in Kotlin (`LeadL`, `SwarmL`, `LegionL`, `ShortcutWords`, `HoldToTalk.Words`, `ReplyStep`); their Traditional Chinese is in `assets/l10n/zh-Hant.inline.strings`, keyed by the Simplified |
+| Android | `assets/l10n/ko.strings` (a copy of iOS's `Localizable.strings`), `assets/l10n/ko.android.strings` (what only Android says), `res/values-ko`; `vi.*` and `values-vi` in the same way; `zh-Hans.*` and `values-zh`, `zh-Hant.*` and `values-b+zh+Hant` in the same way | Word tables in Kotlin (`LeadL`, `SwarmL`, `LegionL`, `ShortcutWords`, `HoldToTalk.Words`, `ReplyStep`); their Traditional Chinese is in `assets/l10n/zh-Hant.inline.strings`, keyed by the Simplified |
 | Backend | None | `server-go` and its TypeScript twin in `electron/`: push notices, picker labels, tool step summaries, launch dialogs |
 
 - English is the source. A desktop key missing from a language falls back
@@ -20,7 +20,7 @@ word for the same thing.
 - Keep every `{{name}}` of a desktop string, every `%@` and `%lld` of a
   mobile one (`%1$lld` when the order changes), and every `${name}` of a
   Shortcuts phrase.
-- Chinese, Japanese and Korean have no plural. Korean still says both
+- Chinese, Japanese, Korean and Vietnamese have no plural. Korean still says both
   `_one` and `_other`, with the same words, because a caller asks for
   `_one` by name.
 - A change that adds an English string adds the languages its author can
@@ -31,8 +31,8 @@ word for the same thing.
 - `cd desktop-native && go test ./internal/i18n`: the copies are in sync,
   and Korean keeps the placeholders of the English.
 - `cd android-native && ./gradlew :app:testDebugUnitTest --tests '*L10n*'`:
-  Korean keeps the slots of each string, and Android's copy of iOS's file
-  is the same. Traditional Chinese has no string Simplified lacks; one it
+  Korean and Vietnamese keep the slots of each string, and Android's copy
+  of iOS's file is the same. Traditional Chinese has no string Simplified lacks; one it
   doesn't have yet reads in Simplified on Android, in English on iOS.
 
 ## Korean (ko)

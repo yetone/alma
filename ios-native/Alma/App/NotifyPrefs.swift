@@ -100,6 +100,7 @@ enum NotifyPrefs {
         if p.hasPrefix("zh") { return "zh" }
         if p.hasPrefix("ja") { return "ja" }
         if p.hasPrefix("ko") { return "ko" }
+        if p.hasPrefix("vi") { return "vi" }
         return "en"
     }
 

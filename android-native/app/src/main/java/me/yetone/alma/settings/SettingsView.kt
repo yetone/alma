@@ -394,7 +394,7 @@ private fun SettingsRoot(
                 if (app.bots.supported) {
                     val pending = app.bots.pendingProposals.size
                     val summary = if (pending > 0) {
-                        when (L10n.lang) { "zh" -> L10n.zh("$pending 个新提案"); "ko" -> "새 제안 ${pending}개"; else -> "$pending new" }
+                        when (L10n.lang) { "zh" -> L10n.zh("$pending 个新提案"); "ko" -> "새 제안 ${pending}개"; "vi" -> "$pending đề xuất mới"; else -> "$pending new" }
                     } else {
                         "${app.bots.bots.size} bots · ${app.bots.rooms.size} rooms"
                     }

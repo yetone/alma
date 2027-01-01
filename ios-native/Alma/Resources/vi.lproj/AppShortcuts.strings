@@ -1,0 +1,8 @@
+/* Shortcuts, Siri and the Action Button (AlmaIntents.swift). */
+"Talk to ${applicationName}" = "Nói chuyện với ${applicationName}";
+"Start a voice chat with ${applicationName}" = "Bắt đầu trò chuyện bằng giọng nói với ${applicationName}";
+"Start ${applicationName} voice chat" = "Bắt đầu trò chuyện bằng giọng nói trên ${applicationName}";
+"New ${applicationName} chat" = "Cuộc trò chuyện mới trên ${applicationName}";
+"Start a new chat in ${applicationName}" = "Bắt đầu một cuộc trò chuyện mới trong ${applicationName}";
+"Send a message to ${applicationName}" = "Gửi một tin nhắn tới ${applicationName}";
+"Message ${applicationName}" = "Nhắn tin cho ${applicationName}";

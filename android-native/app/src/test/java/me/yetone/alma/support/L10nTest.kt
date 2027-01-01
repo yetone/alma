@@ -50,6 +50,27 @@ class L10nTest {
         assertEquals(emptyList<String>(), missed)
     }
 
+    // Vietnamese covers every key Korean and Simplified Chinese have, and
+    // the ones it has keep their slots.
+    @Test fun vietnameseKeepsTheSlots() {
+        val zh = entries("zh-Hans.strings") + entries("zh-Hans.android.strings")
+        val ko = entries("ko.strings") + entries("ko.android.strings")
+        val vi = entries("vi.strings") + entries("vi.android.strings")
+        assertEquals(emptyList<String>(), (zh.keys + ko.keys - vi.keys).toList())
+        assertEquals(emptyList<String>(), (zh + ko).filter { (k, v) -> vi[k]?.let { slots(it) != slots(v) } == true }.keys.toList())
+    }
+
+    @Test fun vietnameseIsTheCopyOfIOS() {
+        assertEquals(File("../../ios-native/Alma/Resources/vi.lproj/Localizable.strings").readText(), File("src/main/assets/l10n/vi.strings").readText())
+    }
+
+    @Test fun vietnameseStrings() {
+        val t = L10n.Table().apply { for (f in listOf("vi.strings", "vi.android.strings")) load(File("src/main/assets/l10n/$f").readText()) }
+        assertEquals("3 cuộc trò chuyện", t.lookup("3 chats"))
+        assertEquals("Ngôn ngữ", t.lookup("Language"))
+        assertEquals("Designer và 3 người nữa đang suy nghĩ", t.lookup("Designer and 3 more are thinking"))
+    }
+
     @Test fun exactKeys() {
         val t = table()
         assertEquals("外观", t.lookup("Appearance"))

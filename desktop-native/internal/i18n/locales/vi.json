@@ -208,6 +208,8 @@
         "outputShowAll": "Hiện toàn bộ đầu ra (có thể chậm)",
         "diffPreviewOff": "dòng — đã tắt xem trước thay đổi trong Cài đặt",
         "quickEmpty": "Bắt đầu trò chuyện…",
+        "noModel": "Không có mô hình nào khả dụng",
+        "openSettings": "Mở Cài đặt",
         "goalStrip": {
             "goalActive": "Mục tiêu đang thực hiện",
             "goalPaused": "Mục tiêu đã tạm dừng",
@@ -327,7 +329,6 @@
             "emptyHint": "Chưa cất gì. Nhấn {{key}} khi có tin nhắn trong ô nhập để cất nó."
         },
         "continueTurnMessage": "Tiếp tục",
-        "responseInterrupted": "Phản hồi bị gián đoạn. Nội dung ở trên có thể chưa đầy đủ; hãy gửi tin nhắn khác để tiếp tục.",
         "enterToContinue": "Nhấn Enter để tiếp tục, hoặc gõ tin nhắn",
         "loadSlow": "Vẫn đang tải cuộc trò chuyện này…",
         "loadFailed": "Không thể tải cuộc trò chuyện này",
@@ -350,6 +351,7 @@
             "cancelQuote": "Bỏ trích dẫn",
             "notePlaceholder": "Trả lời đoạn này…"
         },
+        "responseInterrupted": "Phản hồi bị gián đoạn. Nội dung ở trên có thể chưa đầy đủ; hãy gửi tin nhắn khác để tiếp tục.",
         "workedFor": "Đã làm trong {{duration}}",
         "backgroundAgentsRunning_one": "{{count}} tác nhân vẫn đang chạy nền · tự động tiếp tục khi xong",
         "backgroundAgentsRunning_other": "{{count}} tác nhân vẫn đang chạy nền · tự động tiếp tục khi xong",
@@ -490,6 +492,7 @@
             "resumeHint": "Bắt đầu thử lại mới từ điểm gián đoạn này.",
             "resumeFailed": "Không tiếp tục được tác vụ bị gián đoạn",
             "noOutput": "Không có đầu ra",
+            "noOutputYet": "Chưa có nội dung nào",
             "statusCompletedNoOutput": "Tác vụ hoàn tất không có văn bản đầu ra",
             "statusFailedNoDetail": "Tác vụ thất bại không có chi tiết lỗi",
             "statusNotFound": "Không tìm thấy tác vụ — có thể đã bị dọn",
@@ -985,6 +988,14 @@
         "voice": {
             "pause": "Tạm dừng",
             "play": "Phát"
+        },
+        "skillsCommandsAndPrompts": "Kỹ năng, Lệnh & Prompt",
+        "skillsAndCommands": "Kỹ năng & Lệnh",
+        "skillsAndPrompts": "Kỹ năng & Prompt",
+        "slash": {
+            "allSkills": "Tất cả kỹ năng",
+            "allCommands": "Tất cả lệnh",
+            "allPrompts": "Tất cả prompt"
         }
     },
     "reasoning": {
@@ -1991,7 +2002,9 @@
             "deleteLabelTitle": "Xoá nhãn",
             "deleteLabelDesc": "Bạn có chắc muốn xoá nhãn này? Các cuộc trò chuyện dùng nhãn này sẽ không còn được gắn nhãn nữa.",
             "sidebarSmart": "Thông minh",
-            "sidebarSmartDesc": "Tự động phân nhóm theo chủ đề bằng AI"
+            "sidebarSmartDesc": "Tự động phân nhóm theo chủ đề bằng AI",
+            "translucentGlass": "Kính mờ trong",
+            "translucentGlassDesc": "Làm mờ nhẹ thanh bên sau cửa sổ trong khi giữ khung trò chuyện đặc"
         },
         "network": {
             "title": "Mạng",
@@ -2642,7 +2655,9 @@
             "createTheme": "Tạo chủ đề",
             "createWithAI": "Tạo với AI",
             "createWithAIPrompt": "Dùng kỹ năng theme-creator để hướng dẫn tôi từng bước tạo một chủ đề Alma tuỳ chỉnh.",
-            "win98Trail": "Vệt kéo cửa sổ"
+            "win98Trail": "Vệt kéo cửa sổ",
+            "qq2006Sounds": "Hiệu ứng âm thanh QQ 2006",
+            "qq2006Audition": "Chuông cổ điển"
         },
         "themeEditor": {
             "createTitle": "Tạo chủ đề",
@@ -3872,7 +3887,10 @@
             "moreProviders": "Thêm nhà cung cấp",
             "failed": "Không thể kết nối: {{error}}",
             "keyRefused": "{{provider}} không chấp nhận khóa này. Hãy kiểm tra xem khóa đã được sao chép đầy đủ và còn hiệu lực không.",
-            "noModels": "Không tìm thấy mô hình nào cho nhà cung cấp này."
+            "noModels": "Không tìm thấy mô hình nào cho nhà cung cấp này.",
+            "noEnabledTitle": "Chưa bật mô hình nào",
+            "noEnabledBody": "Bật ít nhất một mô hình trong Cài đặt để bắt đầu trò chuyện.",
+            "enableModels": "Bật mô hình trong Cài đặt"
         },
         "heroTitle": "Bắt đầu từ đâu nhỉ?",
         "heroSubtitle": "Một ý tưởng, một ý chưa trọn, một đoạn dán — Alma lo phần còn lại.",
@@ -4099,7 +4117,12 @@
             "unpin": "Gỡ khỏi thanh bên",
             "off": "Tắt",
             "offDone": "Đã tắt hạn mức còn lại",
-            "offHint": "Alma không đọc nữa. Bật lại trong Cài đặt → Chung → Tính năng hiển thị."
+            "offHint": "Alma không đọc nữa. Bật lại trong Cài đặt → Chung → Tính năng hiển thị.",
+            "windowLeft": "Còn {{pct}} của cửa sổ",
+            "machine": "Máy",
+            "cpu": "CPU",
+            "memory": "Bộ nhớ",
+            "disk": "Ổ đĩa"
         },
         "background": {
             "shelf": "Nền",
@@ -4300,6 +4323,18 @@
             "deleteCategory": "Xóa danh mục",
             "moveToCategory": "Danh mục thông minh",
             "moveToUncategorized": "Chuyển sang Chưa phân loại"
+        },
+        "undo": {
+            "inline": "{{label}}, {{key}} để hoàn tác",
+            "done": "Đã xong",
+            "archived": "Đã lưu trữ",
+            "archivedCount": "Đã lưu trữ {{count}}"
+        },
+        "done": {
+            "archiveAll": "Lưu trữ tất cả",
+            "archiveAllTitle": "Lưu trữ {{count}} cuộc trò chuyện đã xong?",
+            "archiveAllTitleOne": "Lưu trữ cuộc trò chuyện đã xong?",
+            "archiveAllDesc": "Chúng vẫn còn trong Đã lưu trữ."
         }
     },
     "windowControls": {
@@ -4844,6 +4879,7 @@
             "saving": "Đang lưu…"
         },
         "autoWorktreeBaseBranch": "Nhánh gốc",
+        "autoWorktreeBaseBranchDescription": "Nhập branch hoặc HEAD cho bản checkout hiện tại của dự án. Để trống để dùng branch gốc mặc định trong Nâng cao, hoặc để Alma tự chọn.",
         "refresh": "Làm mới",
         "worktrees": "Worktree"
     },
@@ -5454,6 +5490,9 @@
         "tabTools": "Công cụ",
         "moreTabs": "Thêm thẻ",
         "preparingWorkspace": "Đang chuẩn bị không gian làm việc…",
+        "noWorkspaceTitle": "Chưa có không gian làm việc",
+        "noWorkspaceDetail": "Cuộc trò chuyện này chưa nối với thư mục nào. Chọn một thư mục để duyệt tệp, xem thay đổi và dùng terminal.",
+        "noWorkspaceAction": "Chọn thư mục…",
         "selectFileToPreview": "Chọn tệp để xem trước",
         "writing": "Đang ghi...",
         "noFilesYet": "Chưa có tệp nào. AI sẽ tạo tệp ở đây.",
@@ -5508,6 +5547,11 @@
         "insertions": "{{n}} dòng thêm (+)",
         "deletions": "{{n}} dòng xoá (-)",
         "failedCreateCommit": "Không thể tạo commit",
+        "commitPushFailed": "Đã commit ở máy này. Push thất bại.",
+        "commitNotPushed": "Đã commit ở máy này. Thêm Git remote trước khi push.",
+        "commitBranchChanged": "Đã commit ở máy này. Kiểm tra branch trước khi push.",
+        "commitReadFailed": "Đã commit ở máy này. Kiểm tra lịch sử Git trước khi push.",
+        "retryPush": "Push lại",
         "failedGenerateCommitMessage": "Không thể tạo thông điệp commit",
         "commitMessagePlaceholder": "Lời nhắn commit...",
         "generateCommitMessage": "Tạo thông điệp commit bằng AI",
@@ -6581,6 +6625,7 @@
             "allRead": "Đã đọc hết",
             "workingSection": "Đang làm",
             "settled": "Đã ổn định",
+            "newWorkspaceOn": "Không gian làm việc mới trên {{name}}",
             "groupByWorkspace": "Nhóm theo không gian làm việc",
             "groupByStatus": "Nhóm theo trạng thái",
             "wsStyle": "Kiểu không gian làm việc",
@@ -6593,6 +6638,7 @@
             "wsStyleCards": "Thẻ",
             "wsStyleDeck": "Bộ bài",
             "wsStyleDropdown": "Menu thả xuống",
+            "wsStyleTree": "Cây",
             "filterWorkspaces": "Lọc không gian làm việc…",
             "noMatchingWorkspaces": "Không có không gian làm việc phù hợp",
             "useDropdownStyle": "Chuyển sang menu thả xuống",
@@ -6667,7 +6713,16 @@
         "moveToTui": {
             "done": "Đã chuyển sang herdr TUI",
             "failed": "Không thể chuyển sang herdr TUI: {{error}}",
-            "stayed": "Nó vẫn ở lại Herdr Core: {{why}}"
+            "stayed": "Nó vẫn ở lại Herdr Core: {{why}}",
+            "menu": "Chuyển tất cả sang herdr TUI…",
+            "moving": "Đang chuyển sang herdr TUI… {{done}}/{{total}}",
+            "moved": "Đã chuyển {{count}} sang herdr TUI",
+            "error": "Không chuyển được sang herdr TUI",
+            "left": "{{count}} vẫn ở Herdr Core:",
+            "newOnes": "Không gian làm việc mới vẫn mở trong Herdr Core. Cài đặt → Chung để đổi.",
+            "askWhy": "Mỗi cuộc trò chuyện mở lại ở đó với nguyên nội dung. Cuộc nào đang làm việc thì ở lại Herdr Core, pane tách rời quay lại thành tab riêng.",
+            "askTitle_one": "Chuyển {{count}} cuộc trò chuyện sang herdr TUI?",
+            "askTitle_other": "Chuyển {{count}} cuộc trò chuyện sang herdr TUI?"
         },
         "menu": {
             "moveToTui": "Chuyển sang herdr TUI",
@@ -6707,11 +6762,13 @@
             "creating": "Đang tạo worktree…",
             "fromBase": "Từ {{base}}",
             "fromDefault": "Từ nhánh mặc định",
+            "fromSetting": "Từ branch gốc",
             "createFailed": "Không thể tạo worktree",
             "retry": "Thử lại",
             "without": "Mở không dùng worktree",
             "ready": "Cuộc trò chuyện worktree mới",
             "readyDefault": "Một worktree mới từ nhánh mặc định sẽ được tạo khi bạn gửi tin nhắn đầu tiên.",
+            "readySetting": "Một worktree mới từ branch gốc sẽ được tạo khi bạn gửi tin nhắn đầu tiên.",
             "readyBase": "Một worktree mới từ {{base}} sẽ được tạo khi bạn gửi tin nhắn đầu tiên.",
             "opening": "Đang mở cuộc trò chuyện…",
             "startingAgent": "Đang khởi động {{name}}…",
@@ -6748,9 +6805,20 @@
             "defaultModelOf": "Mặc định · {{model}}",
             "modelTitle": "Mô hình để bắt đầu",
             "effortTitle": "Mức suy nghĩ",
+            "accountTitle": "Tài khoản để bắt đầu",
+            "defaultAccount": "Tài khoản mặc định",
+            "manageAccounts": "Quản lý tài khoản…",
+            "accountOf": "Tài khoản: {{name}}",
             "defaultEffort": "Mặc định",
             "search": "Tìm mô hình",
             "noModels": "Không tìm thấy mô hình",
+            "problem": {
+                "missing": "{{name}} chưa được cài ở đó",
+                "timeout": "{{command}} chạy quá lâu",
+                "empty": "{{command}} không liệt kê mô hình nào",
+                "failed": "{{command}} thất bại",
+                "failedWith": "{{command}} thất bại: {{detail}}"
+            },
             "recent": "Gần đây",
             "other": "Khác",
             "custom": "Tuỳ chỉnh",
@@ -6842,7 +6910,16 @@
             "all": "Mọi cuộc trò chuyện đều đang dùng Herdr Core",
             "waiting": "{{count}} cuộc trò chuyện sẽ chuyển sang Herdr Core",
             "waitingWhy": "Mỗi cuộc sẽ chuyển khi đã rảnh vài phút.",
-            "stuck": "{{count}} cuộc trò chuyện không thể chuyển sang Herdr Core"
+            "stuck": "{{count}} cuộc trò chuyện không thể chuyển sang Herdr Core",
+            "account": "trên tài khoản khác",
+            "menu": "Chuyển tất cả sang Herdr Core…",
+            "ok": "Chuyển",
+            "back": "Chuyển về…",
+            "askWhy": "Chúng rời herdr TUI, mỗi cuộc mở lại trên Herdr Core với nguyên nội dung. Trong terminal, chạy hc để gắn vào. Bạn chuyển về bất cứ lúc nào cũng được.",
+            "prompt_one": "{{count}} cuộc trò chuyện đang ở herdr TUI",
+            "prompt_other": "{{count}} cuộc trò chuyện đang ở herdr TUI",
+            "askTitle_one": "Chuyển {{count}} cuộc trò chuyện sang Herdr Core?",
+            "askTitle_other": "Chuyển {{count}} cuộc trò chuyện sang Herdr Core?"
         },
         "empty": {
             "connecting": "Đang kết nối…",
@@ -6852,7 +6929,8 @@
             "offline": "herdr không chạy",
             "offlineDetail": "Khởi động herdr trên máy tính đó và tác nhân của nó sẽ hiện ở đây.",
             "noWorkspaces": "Không có không gian làm việc",
-            "noWorkspacesDetail": "Bắt đầu một không gian làm việc để chạy tác nhân trong thư mục."
+            "noWorkspacesDetail": "Bắt đầu một không gian làm việc để chạy tác nhân trong thư mục.",
+            "noAgents": "Chưa có agent nào"
         },
         "status": {
             "blocked": "Cần nhập liệu",
@@ -7084,6 +7162,7 @@
             "sentWhileWorking": "Đã gửi khi đang làm việc",
             "quote": "Trích dẫn",
             "recap": "Tóm tắt",
+            "recapAsk": "Yêu cầu gốc: {{ask}}",
             "teammateMessage": "Tin nhắn từ @{{name}}",
             "thinking": "Đang suy nghĩ",
             "thought": "Đã suy nghĩ",
@@ -7122,7 +7201,8 @@
             "suggestionHint": "Bấm để gửi. Bấm chuột phải để sửa trước.",
             "interruptHint": "{{keys}} dừng tác nhân và gửi",
             "blocked": "{{name}} đang chờ bạn xác nhận một thao tác. Hãy trả lời ở trên trước.",
-            "blockedScreen": "{{name}} đang chờ bạn chọn trong terminal. Hãy trả lời ở đó trước."
+            "blockedScreen": "{{name}} đang chờ bạn chọn trong terminal. Hãy trả lời ở đó trước.",
+            "openElsewhere": "Cuộc trò chuyện này đang mở trong ứng dụng khác, chẳng hạn ChatGPT trên máy tính đó, nên Codex không ghi vào đây được. Đóng ở đó rồi gửi lại."
         },
         "annotate": {
             "action": "Chú thích",
@@ -7314,7 +7394,8 @@
             "section": "Xong",
             "back": "Đã quay lại danh sách",
             "busy": "Cuộc trò chuyện này chưa xong",
-            "changeFailed": "Không thể cập nhật mục Xong: {{error}}"
+            "changeFailed": "Không thể cập nhật mục Xong: {{error}}",
+            "archiveAllDesc": "Chúng vẫn còn trong Cuộc trò chuyện cũ."
         },
         "widget": {
             "thisComputer": "máy tính này",
@@ -7654,6 +7735,7 @@
             "translation": "Bản dịch",
             "bilingual": "Song ngữ"
         },
+        "emphasis": "Nhấn mạnh",
         "languages": "Ngôn ngữ",
         "source": "Dịch từ",
         "target": "Dịch sang",
@@ -7694,6 +7776,11 @@
         "downloadTable": "Tải bảng xuống"
     },
     "lead": {
+        "note": {
+            "threads_one": "{{count}} cuộc trò chuyện đã báo cáo",
+            "threads_other": "{{count}} cuộc trò chuyện đã báo cáo",
+            "report": "Báo cáo cuộc trò chuyện"
+        },
         "title": "Lead",
         "openPanel": "Mở Lead",
         "mode": "Chế độ Lead",
@@ -7770,6 +7857,10 @@
         }
     },
     "legion": {
+        "note": {
+            "brief": "Bản tin tác chiến",
+            "update": "Cập nhật tác chiến"
+        },
         "title": "Legion",
         "unavailable": "Legion cần máy chủ Alma mới hơn",
         "empty": {
@@ -7913,7 +8004,7 @@
         },
         "obj": {
             "remove": "Xoá",
-            "add": "Describe what counts as done, e.g. all unit tests pass and build succeeds"
+            "add": "Mô tả điều kiện được coi là xong, ví dụ: mọi kiểm thử đơn vị đều đạt và bản dựng thành công"
         },
         "signoff": "Người đánh giá ký duyệt",
         "filter": {
@@ -8040,7 +8131,10 @@
             "title": "hỏi",
             "raise": "Tăng ngân sách",
             "end": "Dừng ở đây",
-            "onceMore": "Thêm một lần"
+            "onceMore": "Thêm một lần",
+            "own": "Trả lời bằng lời của bạn…",
+            "other": "Khác…",
+            "close": "Đã trả lời trong cuộc trò chuyện"
         },
         "feed": {
             "more": "{{n}} mục trước",
@@ -8096,6 +8190,7 @@
             "open": "Mở trận đấu",
             "round": "Vòng {{n}}/{{of}}",
             "asks": "{{n}} đang hỏi",
+            "member": "{{name}} hỏi",
             "commander": "Chỉ huy"
         },
         "dock": {
@@ -8124,6 +8219,13 @@
             "deleteTeam": "Xoá nhóm"
         }
     },
+    "serverProblem": {
+        "staleTitle": "Cập nhật chưa xong",
+        "stale": "Máy chủ của Alma vẫn là {{version}}. Thoát Alma và cài bản mới nhất đè lên.",
+        "missingTitle": "Thiếu máy chủ của Alma",
+        "missing": "Có thể phần mềm diệt virus đã xoá nó. Thoát Alma và cài bản mới nhất đè lên.",
+        "download": "Tải xuống"
+    },
     "bots": {
         "topics": {
             "new": "Chủ đề mới",
@@ -8148,6 +8250,7 @@
             "botsWithNew": "Bot ({{count}} mới)",
             "rooms": "Phòng",
             "newRoom": "Phòng mới",
+            "resetOrder": "Khôi phục thứ tự mặc định",
             "newRoomWith": "Phòng mới với @{{slug}}",
             "viewBubbles": "Hiện DM dạng bong bóng",
             "viewChat": "Hiện DM trong chế độ trò chuyện"
@@ -8237,6 +8340,84 @@
         "errorAuth": "Hãy đăng nhập hoặc cấu hình mã thông báo máy chủ chia sẻ trong Cài đặt → Dữ liệu để xuất bản trang web.",
         "errorUnreachable": "Không thể kết nối tới máy chủ chia sẻ. Kiểm tra mạng hoặc URL máy chủ chia sẻ trong Cài đặt → Dữ liệu.",
         "openShareSettings": "Cài đặt chia sẻ"
+    },
+    "qq2006": {
+        "sfxCall": "Cuộc gọi",
+        "sfxGlobal": "Phát thanh",
+        "sfxNudge": "Rung cửa sổ",
+        "preset": "Khi agent làm xong",
+        "presetClassic": "Bíp",
+        "presetKnock": "Gõ cửa",
+        "presetQuiet": "Im lặng",
+        "hornTip": "Tới người bạn tiếp theo đang chờ bạn",
+        "newChat": "Cuộc trò chuyện mới",
+        "show": "QQ Show",
+        "showTip": "Diện mạo khác cho người bạn này",
+        "showNone": "Mở cuộc trò chuyện của một người bạn trước, rồi chọn diện mạo",
+        "tabClose": "Đóng tab",
+        "toolFiles": "Tệp đã chia sẻ",
+        "toolChanges": "Thay đổi",
+        "toolSplitR": "Cuộc trò chuyện khác bên cạnh cuộc này",
+        "toolSplitD": "Cuộc trò chuyện khác bên dưới cuộc này",
+        "toolMore": "Thêm công cụ",
+        "statusWaiting": "{{count}} đang chờ bạn trả lời!",
+        "statusGroup": "Nhóm: {{name}}",
+        "statusPlace": "Nhóm: {{name}}  ·  Thư mục: {{path}}",
+        "groupWaiting": "Đang chờ bạn",
+        "groupTyping": "Đang nhập",
+        "groupFriends": "Bạn bè của tôi (Agent)",
+        "newsCount": "[{{count}} mới]",
+        "tagWaiting": "[Tới lượt bạn!]",
+        "tagNew": "[Tin nhắn mới!]",
+        "tagTyping": "[Đang nhập…]",
+        "tagline": "Sẵn sàng lập trình hôm nay chưa?",
+        "groupPrefix": "Nhóm: {{name}}",
+        "online": "Trực tuyến",
+        "onlineTip": "Chuyển sang Bận (tắt âm thanh QQ 2006)",
+        "busy": "Bận",
+        "busyTip": "Chuyển sang Trực tuyến (bật âm thanh QQ 2006)",
+        "svcZone": "Không gian",
+        "svcZoneMsg": "Độ nổi tiếng không gian +1 hôm nay — chào mừng trở lại Alma!",
+        "svcMail": "Hộp thư đến",
+        "svcMailEmpty": "Hộp thư đã sạch — không còn cuộc trò chuyện chưa đọc đang chờ",
+        "svcPet": "Thú cưng",
+        "svcPetMsg": "Sạch hết! Bạn pixel của bạn đang trông các agent.",
+        "svcMusic": "Nghe thử chuông cổ điển",
+        "svcGame": "Dò mìn",
+        "menu": "Menu",
+        "find": "Tìm",
+        "findTip": "Tìm cuộc trò chuyện và lệnh",
+        "safetyPrefix": "Mẹo an toàn QQ: {{tip}}",
+        "chattingWith": "Đang trò chuyện với Alma",
+        "toolSound": "Nghe thử chuông tin nhắn cổ điển",
+        "toolNudge": "Rung cửa sổ",
+        "toolSkin": "Đổi giao diện",
+        "typing": "Đang nhập…",
+        "folderPrefix": "Thư mục: {{path}}",
+        "statusOnline": "Trực tuyến · Đã xem hết",
+        "statusUnread": "{{count}} chưa đọc",
+        "statusTyping": "{{count}} đang nhập…",
+        "statusWelcome": "QQ 2006 cho Alma",
+        "muteTip": "Tắt âm thanh QQ 2006",
+        "unmuteTip": "Bật âm thanh QQ 2006",
+        "systemNotice": "Tin nhắn hệ thống QQ",
+        "windowTitle": "QQ 2006",
+        "chatTitle": "Đang trò chuyện với {{name}}",
+        "dockTitle": "Hộp công cụ QQ",
+        "dockMin": "Thu gọn bảng",
+        "winMin": "Thu nhỏ cửa sổ trò chuyện",
+        "winMax": "Bật/tắt cửa sổ trò chuyện rộng",
+        "winClose": "Đóng cửa sổ trò chuyện",
+        "badgeTyping": "Đang nhập…",
+        "badgeWaiting": "Đang chờ trả lời!",
+        "switchSkin": "Giao diện",
+        "sfxMsg": "Bíp",
+        "sfxKnock": "Gõ cửa",
+        "sfxCough": "Ho"
+    },
+    "lightbox": {
+        "hintSingle": "Cuộn để phóng to · Esc để đóng",
+        "hintMulti": "← → để xem · Cuộn để phóng to · Esc để đóng"
     },
     "inbox": {
         "title": "Hộp thư đến",

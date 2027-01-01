@@ -54,6 +54,8 @@ func czTimeHM(t time.Time) string {
 		return czAmPm(t) + t.Format("03:04")
 	case "ko":
 		return czAmPmKo(t) + t.Format("03:04")
+	case "vi":
+		return t.Format("15:04")
 	}
 	return t.Format("03:04 PM")
 }
@@ -69,6 +71,8 @@ func czTimeSec(t time.Time) string {
 		return czAmPm(t) + t.Format("3:04:05")
 	case "ko":
 		return czAmPmKo(t) + t.Format("3:04:05")
+	case "vi":
+		return t.Format("15:04:05")
 	}
 	return t.Format("3:04:05 PM")
 }
@@ -78,7 +82,7 @@ func czDateTime(t time.Time) string {
 	switch czLang() {
 	case "en":
 		return t.Format("1/2/2006, 3:04:05 PM")
-	case "ko":
+	case "ko", "vi":
 		return sxLocaleDate(t) + " " + czTimeSec(t)
 	}
 	return t.Format("2006/1/2") + " " + czTimeSec(t)
@@ -97,6 +101,8 @@ func czLongWeekday(t time.Time) string {
 		return md + " 星期" + sxWeekdayZh[t.Weekday()]
 	case "ko":
 		return sxFormatDay(t, false, false) + " " + sxWeekdayKo[t.Weekday()] + "요일"
+	case "vi":
+		return [7]string{"Chủ nhật", "Thứ hai", "Thứ ba", "Thứ tư", "Thứ năm", "Thứ sáu", "Thứ bảy"}[t.Weekday()] + ", " + strconv.Itoa(t.Day()) + " tháng " + strconv.Itoa(int(t.Month()))
 	}
 	return t.Format("Monday, January 2")
 }

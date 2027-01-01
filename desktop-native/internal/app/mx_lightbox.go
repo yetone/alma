@@ -118,6 +118,8 @@ func mxLocaleTimeLayout() string {
 		return "2006/1/2 15:04:05"
 	case "ko":
 		return "2006. 1. 2. 15:04:05"
+	case "vi":
+		return "2/1/2006 15:04:05"
 	}
 	return "1/2/2006, 3:04:05 PM"
 }

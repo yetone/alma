@@ -700,6 +700,7 @@ fun botGroupRoomTitle(names: List<String>, lang: String = L10n.lang): String = w
     names.isEmpty() -> ""
     names.size == 1 -> names[0]
     lang == "ko" -> if (names.size <= 3) names.joinToString(", ") else "${names[0]}, ${names[1]} 외 ${names.size - 2}명"
+    lang == "vi" -> if (names.size <= 3) names.joinToString(", ") else "${names[0]}, ${names[1]} và ${names.size - 2} người nữa"
     names.size == 2 -> if (lang == "zh") "${names[0]} 和 ${names[1]}" else "${names[0]} & ${names[1]}"
     names.size == 3 -> if (lang == "zh") "${names[0]}、${names[1]} 和 ${names[2]}" else "${names[0]}, ${names[1]} & ${names[2]}"
     else -> if (lang == "zh") "${names[0]}、${names[1]} 和另外 ${names.size - 2} 位"

@@ -1052,6 +1052,14 @@ object ImageEditInstruction {
                             overallLabel = "전체: ",
                         )
                     }
+                    if (lang.startsWith("vi")) {
+                        return Strings(
+                            directive = "Hãy sửa trực tiếp ảnh đã chú thích này (dùng chỉnh sửa ảnh trên ảnh gốc — KHÔNG tạo ảnh mới).",
+                            sourcePathLabel = "Đường dẫn cục bộ của ảnh gốc (dùng làm đầu vào chỉnh sửa): ",
+                            visibleHeader = "🖌️ Hãy sửa ảnh này theo các dấu bên dưới (số khớp với vùng trên ảnh):",
+                            overallLabel = "Tổng thể: ",
+                        )
+                    }
                     return Strings(
                         directive = "Please edit this annotated image directly (use image editing on the original — do NOT generate a new image).",
                         sourcePathLabel = "Local path of the source image (use it as the edit input): ",
@@ -1077,6 +1085,7 @@ object ImageEditInstruction {
             lang.startsWith("zh") -> "图上的标注（序号对应图中区域）："
             lang.startsWith("ja") -> "画像の注釈（番号は画像上の領域に対応）："
             lang.startsWith("ko") -> "이미지의 표시(번호는 영역과 일치해요):"
+            lang.startsWith("vi") -> "Các dấu trên ảnh (số khớp với vùng):"
             else -> "Marks on the image (numbers match the regions):"
         }
         val lines = marks.map { m -> "${if (m.index in 1..20) circled[m.index - 1].toString() else "${m.index}."} ${m.label}" }

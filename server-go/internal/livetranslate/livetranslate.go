@@ -55,6 +55,7 @@ var targets = map[string]string{
 	"zh-Hant": "Traditional Chinese (繁體中文)",
 	"ja":      "Japanese",
 	"ko":      "Korean",
+	"vi":      "Vietnamese",
 	"en":      "English",
 	"es":      "Spanish",
 	"fr":      "French",

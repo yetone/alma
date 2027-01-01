@@ -198,6 +198,7 @@ enum LiveLanguage {
         ("es", Set("el la los las y o de del que en es son un una por para con no se lo su al como más pero".split(separator: " ").map(String.init))),
         ("fr", Set("le la les et ou de des du que en est sont un une pour avec ne pas se ce qui dans au aux sur mais".split(separator: " ").map(String.init))),
         ("de", Set("der die das und oder zu ist sind ein eine nicht mit von den dem des auf für auch sich es im aber wenn".split(separator: " ").map(String.init))),
+        ("vi", Set("và của là trong không có được cho với này đó một các đã sẽ khi người tôi bạn".split(separator: " ").map(String.init))),
     ]
 
     private static func all(_ s: String) -> NSRange { NSRange(location: 0, length: (s as NSString).length) }

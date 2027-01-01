@@ -63,7 +63,7 @@ func ParsePrefs(raw any) *Prefs {
 			}
 		}
 	}
-	if l, _ := r.Val("lang").(string); l == "zh" || l == "ja" || l == "ko" {
+	if l, _ := r.Val("lang").(string); l == "zh" || l == "ja" || l == "ko" || l == "vi" {
 		p.Lang = l
 	}
 	if i, _ := r.Val("inbox").(string); i == "count" || i == "wake" {
@@ -117,6 +117,8 @@ func digestTitle(n int, lang string) string {
 		return strconv.Itoa(n) + " 件の更新"
 	case "ko":
 		return "업데이트 " + strconv.Itoa(n) + "개"
+	case "vi":
+		return strconv.Itoa(n) + " cập nhật"
 	}
 	return strconv.Itoa(n) + " updates"
 }

@@ -26,6 +26,7 @@ data class ToolGroupSummaryText(
     val ja: String,
     val ru: String = "",
     val ko: String = "",
+    val vi: String = "",
 ) {
     fun localized(
         choice: String = L10n.choice,
@@ -35,6 +36,7 @@ data class ToolGroupSummaryText(
             L10n.ZH, L10n.ZH_HANT -> "zh"
             L10n.EN -> "en"
             L10n.KO -> "ko"
+            L10n.VI -> "vi"
             else -> systemLang.lowercase(Locale.ROOT)
         }
         when {
@@ -42,12 +44,14 @@ data class ToolGroupSummaryText(
             primary.startsWith("ja") && ja.isNotEmpty() -> return ja
             primary.startsWith("ru") && ru.isNotEmpty() -> return ru
             primary.startsWith("ko") && ko.isNotEmpty() -> return ko
+            primary.startsWith("vi") && vi.isNotEmpty() -> return vi
             primary.startsWith("en") && en.isNotEmpty() -> return en
         }
         if (en.isNotEmpty()) return en
         if (zh.isNotEmpty()) return zh
         if (ja.isNotEmpty()) return ja
-        return ru.ifEmpty { ko }
+        if (ru.isNotEmpty()) return ru
+        return ko.ifEmpty { vi }
     }
 
     companion object {
@@ -58,8 +62,9 @@ data class ToolGroupSummaryText(
             val ja = j["ja"]?.string?.trim().orEmpty()
             val ru = j["ru"]?.string?.trim().orEmpty()
             val ko = j["ko"]?.string?.trim().orEmpty()
-            if (en.isEmpty() && zh.isEmpty() && ja.isEmpty() && ru.isEmpty() && ko.isEmpty()) return null
-            return ToolGroupSummaryText(en = en, zh = zh, ja = ja, ru = ru, ko = ko)
+            val vi = j["vi"]?.string?.trim().orEmpty()
+            if (en.isEmpty() && zh.isEmpty() && ja.isEmpty() && ru.isEmpty() && ko.isEmpty() && vi.isEmpty()) return null
+            return ToolGroupSummaryText(en = en, zh = zh, ja = ja, ru = ru, ko = ko, vi = vi)
         }
     }
 }

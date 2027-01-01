@@ -27,7 +27,7 @@ enum class ToolExpand(val wire: String) {
         get() = when (this) {
             Auto -> "Automatic"
             // The table's "Expanded" is what a screen reader calls an open row.
-            Always -> when (L10n.lang) { "zh" -> L10n.zh("展开"); "ko" -> "펼침"; else -> "Expanded" }
+            Always -> when (L10n.lang) { "zh" -> L10n.zh("展开"); "ko" -> "펼침"; "vi" -> "Đã mở rộng"; else -> "Expanded" }
             Never -> "Folded"
         }
 

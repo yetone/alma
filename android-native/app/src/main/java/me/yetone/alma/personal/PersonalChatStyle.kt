@@ -214,7 +214,7 @@ fun PersonalMurmurBubble(active: Boolean, modifier: Modifier = Modifier) {
 
 /** What she says to herself while she works. Short, plain, no pep talk. */
 object PersonalMurmurs {
-    enum class Language { En, Zh, ZhHant, Ja, Ko }
+    enum class Language { En, Zh, ZhHant, Ja, Ko, Vi }
 
     const val FIRST_DELAY = 2.5
     /** After this she's clearly on something longer; the lines change. */
@@ -226,6 +226,7 @@ object PersonalMurmurs {
         if (first.startsWith("zh")) return Language.Zh
         if (first.startsWith("ja")) return Language.Ja
         if (first.startsWith("ko")) return Language.Ko
+        if (first.startsWith("vi")) return Language.Vi
         return Language.En
     }
 
@@ -239,6 +240,7 @@ object PersonalMurmurs {
         Language.ZhHant -> if (!late) listOf("嗯…", "我看一下", "稍等", "想想…", "讓我整理一下") else listOf("還在看", "有點複雜", "再確認一下", "別急，在處理了", "嗯…快了")
         Language.Ja -> if (!late) listOf("うーん…", "ちょっと見てみる", "少し待って", "考え中…", "整理してる") else listOf("まだ見てる", "ちょっとややこしい", "もう一回確認", "もう少し", "うん…")
         Language.Ko -> if (!late) listOf("음…", "한번 볼게", "잠깐만", "생각 중…", "정리하는 중") else listOf("아직 보는 중", "좀 까다롭네", "다시 확인하는 중", "조금만 더", "음… 거의 다 됐어")
+        Language.Vi -> if (!late) listOf("Ừm…", "Để mình xem", "Chờ chút", "Đang nghĩ…", "Đang sắp xếp lại") else listOf("Vẫn đang xem", "Hơi rối", "Đang kiểm tra lại", "Chờ mình chút", "Ừm, sắp xong")
         Language.En -> if (!late) listOf("Hmm…", "Let me look", "One sec", "Thinking…", "Sorting it out") else listOf("Still on it", "Bit tricky", "Double-checking", "Hang on", "Hmm, nearly")
     }
 

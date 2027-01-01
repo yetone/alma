@@ -246,12 +246,12 @@ data class LiveLang(val code: String, val name: String) {
         val targets = listOf(
             LiveLang("zh-Hans", "简体中文"), LiveLang("zh-Hant", "繁體中文"), LiveLang("ja", "日本語"),
             LiveLang("ko", "한국어"), LiveLang("en", "English"), LiveLang("fr", "Français"),
-            LiveLang("de", "Deutsch"), LiveLang("es", "Español"),
+            LiveLang("de", "Deutsch"), LiveLang("es", "Español"), LiveLang("vi", "Tiếng Việt"),
         )
         val sources: List<LiveLang> get() = listOf(LiveLang(AUTO, me.yetone.alma.support.L10n.tr("Auto-detect"))) + listOf(
             LiveLang("en", "English"), LiveLang("zh-Hans", "简体中文"), LiveLang("zh-Hant", "繁體中文"),
             LiveLang("ja", "日本語"), LiveLang("ko", "한국어"), LiveLang("es", "Español"),
-            LiveLang("fr", "Français"), LiveLang("de", "Deutsch"),
+            LiveLang("fr", "Français"), LiveLang("de", "Deutsch"), LiveLang("vi", "Tiếng Việt"),
         )
 
         /** The source is the target: nothing to translate, the feature is off. */

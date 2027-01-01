@@ -29,12 +29,13 @@ object L10n {
     const val ZH = "zh-Hans"
     const val ZH_HANT = "zh-Hant"
     const val KO = "ko"
+    const val VI = "vi"
 
     /** What the picker offers, and the choice: one of them. */
-    val CHOICES = listOf(SYSTEM, EN, ZH, ZH_HANT, KO)
+    val CHOICES = listOf(SYSTEM, EN, ZH, ZH_HANT, KO, VI)
 
     /** A choice's name, each language in its own. */
-    fun title(choice: String): String = when (choice) { EN -> "English"; ZH -> "简体中文"; ZH_HANT -> "繁體中文"; KO -> "한국어"; else -> "System" }
+    fun title(choice: String): String = when (choice) { EN -> "English"; ZH -> "简体中文"; ZH_HANT -> "繁體中文"; KO -> "한국어"; VI -> "Tiếng Việt"; else -> "System" }
 
     var choice by sharedStateOf(runCatching { Defaults.string(KEY) }.getOrNull() ?: SYSTEM)
         private set
@@ -49,11 +50,13 @@ object L10n {
         ZH, ZH_HANT -> "zh"
         EN -> "en"
         KO -> "ko"
+        VI -> "vi"
         else -> Locale.getDefault().language
     }
 
     val chinese: Boolean get() = lang == "zh"
     val korean: Boolean get() = lang == "ko"
+    val vietnamese: Boolean get() = lang == "vi"
 
     /** The Chinese is Traditional: the choice, or a system language
      *  written in it (Taiwan, Hong Kong, Macau). */
@@ -78,6 +81,7 @@ object L10n {
         val words = when (lang) {
             "zh" -> if (traditional) hantWords else zhWords
             "ko" -> koWords
+            "vi" -> viWords
             else -> return text
         }
         if (text.isEmpty() || !text.any { it in 'A'..'Z' || it in 'a'..'z' }) return text
@@ -101,6 +105,7 @@ object L10n {
     private val zhWords = Words("zh-Hans.strings", "zh-Hans.android.strings")
     private val hantWords = Words("zh-Hant.strings", "zh-Hant.android.strings", fallback = zhWords)
     private val koWords = Words("ko.strings", "ko.android.strings")
+    private val viWords = Words("vi.strings", "vi.android.strings")
 
     /** Its keys are whole strings of the app's own, so a short one ("%@ 个")
      *  is no risk of matching someone's title. */

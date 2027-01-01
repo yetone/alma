@@ -323,6 +323,7 @@ internal fun noteDateLabel(
             when (lang) {
                 "zh" -> DateTimeFormatter.ofPattern(if (thisYear) "M月d日 EEE" else "yyyy年M月d日", chineseLocale)
                 "ko" -> DateTimeFormatter.ofPattern(if (thisYear) "M월 d일 (EEE)" else "yyyy년 M월 d일", Locale.KOREA)
+        "vi" -> DateTimeFormatter.ofPattern(if (thisYear) "d/M (EEE)" else "d/M/yyyy", Locale.forLanguageTag("vi"))
                 else -> DateTimeFormatter.ofPattern(if (thisYear) "EEE, MMM d" else "MMM d, yyyy", locale)
             }.format(d)
         }

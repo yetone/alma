@@ -37,6 +37,8 @@ func fxPaMonthShort(m time.Month) string {
 		return strconv.Itoa(int(m)) + "月"
 	case "ko":
 		return strconv.Itoa(int(m)) + "월"
+	case "vi":
+		return "Tháng " + strconv.Itoa(int(m))
 	}
 	return m.String()[:3]
 }

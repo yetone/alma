@@ -4672,7 +4672,8 @@
         "collapseAll": "Collapse all folders",
         "expandAll": "Expand all folders",
         "resultLimit": "Showing the first {{count}} matches. Refine your search to narrow the results.",
-        "collapse": "Collapse explorer"
+        "collapse": "Collapse explorer",
+        "loadFailed": "Couldn't load workspace files."
     },
     "projectCard": {
         "brief": "What this project is",
@@ -5703,7 +5704,8 @@
         "createBranch": "Create branch",
         "deleteBranch": "Delete branch",
         "maximize": "Maximize",
-        "selectModelFirst": "Select a model first, then send your edits."
+        "selectModelFirst": "Select a model first, then send your edits.",
+        "rebuildView": "Rebuild browser view"
     },
     "quickChat": {
         "selectModel": "Select model...",
@@ -6929,7 +6931,8 @@
             "offline": "herdr isn't running",
             "offlineDetail": "Start herdr on that computer and its agents show up here.",
             "noWorkspaces": "No workspaces yet",
-            "noWorkspacesDetail": "Create a workspace for a folder first, then start an agent in it."
+            "noWorkspacesDetail": "Create a workspace for a folder first, then start an agent in it.",
+            "noAgents": "No agents yet"
         },
         "status": {
             "blocked": "Needs input",
@@ -7440,7 +7443,8 @@
         "certTrustDetail": "Trust it only for a server you run, such as a local dev server. Alma trusts this certificate for this address until it quits.",
         "certUntrusted": "{{origin}}'s certificate isn't trusted",
         "downloadFailed": "Download failed",
-        "downloaded": "Downloaded"
+        "downloaded": "Downloaded",
+        "forgetPage": "Remove from history"
     },
     "browserGuide": {
         "title": "Let Alma use your browser",

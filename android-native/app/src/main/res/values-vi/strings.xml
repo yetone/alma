@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_voice_chat">Bắt đầu trò chuyện giọng nói</string>
+    <string name="shortcut_new_chat">Cuộc trò chuyện mới</string>
+    <string name="widget_quick_chat_name">Trò chuyện nhanh</string>
+    <string name="widget_quick_chat_description">Mở ngay cuộc trò chuyện mới, Alma, trò chuyện giọng nói hoặc Tác nhân.</string>
+    <string name="widget_brand">Alma</string>
+    <string name="widget_ask_placeholder">Hỏi Alma bất cứ điều gì…</string>
+    <string name="widget_action_new_chat">Cuộc trò chuyện mới</string>
+    <string name="widget_action_alma">Alma</string>
+    <string name="widget_action_voice">Giọng nói</string>
+    <string name="widget_action_agents">Tác nhân</string>
+</resources>

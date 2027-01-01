@@ -63,8 +63,8 @@ enum class Feature(val id: String, private val title: String) {
         /** The settings row's value. Translated here, not in the strings:
          *  a "%lld hidden" pattern would match any sentence ending so. */
         fun summary(hidden: List<String>, lang: String = L10n.lang): String = when (val n = hiddenCount(hidden)) {
-            0 -> when (lang) { "zh" -> "全部"; "ko" -> "모두"; else -> "All" }
-            else -> when (lang) { "zh" -> L10n.zh("已隐藏 $n 个"); "ko" -> "${n}개 숨김"; else -> "$n hidden" }
+            0 -> when (lang) { "zh" -> "全部"; "ko" -> "모두"; "vi" -> "Tất cả"; else -> "All" }
+            else -> when (lang) { "zh" -> L10n.zh("已隐藏 $n 个"); "ko" -> "${n}개 숨김"; "vi" -> "Đã ẩn $n"; else -> "$n hidden" }
         }
     }
 }

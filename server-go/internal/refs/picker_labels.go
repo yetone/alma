@@ -9,7 +9,7 @@ import "strings"
 
 func pickerLang(tag string) string {
 	l := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(tag)), "_", "-")
-	for _, k := range []string{"en", "zh", "ja", "ko"} {
+	for _, k := range []string{"en", "zh", "ja", "ko", "vi"} {
 		if l == k || strings.HasPrefix(l, k+"-") {
 			return k
 		}
@@ -24,6 +24,7 @@ var dateNames = map[string][]string{
 	"zh": {"今天", "本周", "下周一"},
 	"ja": {"今日", "今週", "来週の月曜日"},
 	"ko": {"오늘", "이번 주", "다음 주 월요일"},
+	"vi": {"Hôm nay", "Tuần này", "Thứ hai tuần sau"},
 }
 
 func defaultDateName(lang string, i int) string {
@@ -41,6 +42,8 @@ func exclusiveNote(lang string) string {
 		return "（含まず）"
 	case "ko":
 		return " (미포함)"
+	case "vi":
+		return " (không gồm)"
 	}
 	return " (exclusive)"
 }
@@ -60,4 +63,6 @@ var crystalLabels = map[string]crystalWords{
 		types: map[string]string{"entity": "実体／イベント", "concept": "概念", "claim": "主張", "process": "プロセス", "rule": "ルール", "project": "プロジェクト"}},
 	"ko": {formal: "정식", seed: "시드", nucleus: "핵", dormant: "휴면",
 		types: map[string]string{"entity": "대상/사건", "concept": "개념", "claim": "주장", "process": "절차", "rule": "규칙", "project": "프로젝트"}},
+	"vi": {formal: "Chính thức", seed: "Hạt giống", nucleus: "Lõi", dormant: "Ngủ đông",
+		types: map[string]string{"entity": "Đối tượng/Sự kiện", "concept": "Khái niệm", "claim": "Luận điểm", "process": "Quy trình", "rule": "Quy tắc", "project": "Dự án"}},
 }

@@ -318,92 +318,93 @@ object LeadPrefs {
     }
 }
 
-// ---- Words (en, zh, ja, ko) ----
+// ---- Words (en, zh, ja, ko, vi) ----
 
 object LeadL {
     private val lang: Int get() = when {
         L10n.chinese -> 1
         L10n.choice == L10n.SYSTEM && Locale.getDefault().language == "ja" -> 2
         L10n.korean -> 3
+        L10n.vietnamese -> 4
         else -> 0
     }
-    private fun p(en: String, zh: String, ja: String, ko: String) = when (lang) { 1 -> L10n.zh(zh); 2 -> ja; 3 -> ko; else -> en }
+    private fun p(en: String, zh: String, ja: String, ko: String, vi: String = en) = when (lang) { 1 -> L10n.zh(zh); 2 -> ja; 3 -> ko; 4 -> vi; else -> en }
 
-    val lead get() = p("Lead", "Lead", "リード", "Lead")
-    val untitled get() = p("Untitled", "未命名", "無題", "제목 없음")
+    val lead get() = p("Lead", "Lead", "リード", "Lead", "Trưởng nhóm")
+    val untitled get() = p("Untitled", "未命名", "無題", "제목 없음", "Chưa có tiêu đề")
     // A Legion's own ways out of a question.
-    val raise get() = p("Raise the budget", "提高预算", "予算を追加", "예산 늘리기")
-    val end get() = p("End it", "到此为止", "ここまで", "종료")
-    val onceMore get() = p("Once more", "再来一次", "もう一度", "한 번 더")
-    val withdraw get() = p("Withdraw", "撤下", "撤収", "철수")
-    val open get() = p("Open", "打开", "開く", "열기")
-    val openLead get() = p("Open the lead", "打开 Lead", "リードを開く", "Lead 열기")
-    val archive get() = p("Archive", "归档", "アーカイブ", "아카이브")
-    val delete get() = p("Delete…", "删除…", "削除…", "삭제…")
-    fun deleteTitle(title: String) = p("Delete $title?", "删除「$title」？", "「$title」を削除しますか？", "$title 항목을 삭제할까요?")
-    val deleteAlma get() = p("It moves to Recently Deleted, where you can restore it within 30 days.", "此对话将移到“最近删除”，30 天内可以恢复。", "この会話は「最近削除した項目」に移動し、30 日以内なら復元できます。", "이 채팅을 최근 삭제된 항목으로 옮겨요. 30일 안에 복원할 수 있어요.")
-    val deleteAgent get() = p("The agent quits and the chat leaves Alma, its archive and past sessions included.", "智能体会退出，这个对话会从 Alma 里移除，归档和历史会话里也不再保留。", "エージェントが終了し、このチャットはアーカイブや過去のセッションを含めて Alma から消えます。", "에이전트가 종료되고, 아카이브와 지난 세션을 포함해 Alma에서 이 채팅이 사라져요.")
-    val unarchive get() = p("Unarchive", "取消归档", "アーカイブ解除", "아카이브 해제")
-    fun archived(n: Int) = p("Archived ($n)", "已归档（$n）", "アーカイブ済み（$n）", "아카이브됨 ($n)")
-    val goal get() = p("Goal", "目标", "ゴール", "Goal")
-    val save get() = p("Save", "保存", "保存", "저장")
-    val leadMode get() = p("Lead mode", "Lead 模式", "リードモード", "Lead 모드")
-    val threadsHeader get() = p("Threads", "线程", "スレッド", "스레드")
-    val sort get() = p("Sort", "排序", "並び替え", "정렬")
-    val sortRunning get() = p("Running First", "运行中优先", "実行中を先に", "실행 중인 순")
-    val sortNewest get() = p("Newest First", "最新创建", "新しい順", "최신순")
-    val sortOldest get() = p("Oldest First", "最早创建", "古い順", "오래된 순")
-    val sortRecent get() = p("Recently Active", "最近活跃", "最近の更新順", "최근 활동순")
-    val failed get() = p("Couldn't change the lead", "没能修改 Lead", "リードを変更できませんでした", "lead를 변경하지 못했어요")
+    val raise get() = p("Raise the budget", "提高预算", "予算を追加", "예산 늘리기", "Tăng ngân sách")
+    val end get() = p("End it", "到此为止", "ここまで", "종료", "Kết thúc")
+    val onceMore get() = p("Once more", "再来一次", "もう一度", "한 번 더", "Thêm lần nữa")
+    val withdraw get() = p("Withdraw", "撤下", "撤収", "철수", "Rút lại")
+    val open get() = p("Open", "打开", "開く", "열기", "Mở")
+    val openLead get() = p("Open the lead", "打开 Lead", "リードを開く", "Lead 열기", "Mở trưởng nhóm")
+    val archive get() = p("Archive", "归档", "アーカイブ", "아카이브", "Lưu trữ")
+    val delete get() = p("Delete…", "删除…", "削除…", "삭제…", "Xoá…")
+    fun deleteTitle(title: String) = p("Delete $title?", "删除「$title」？", "「$title」を削除しますか？", "$title 항목을 삭제할까요?", "Xoá $title?")
+    val deleteAlma get() = p("It moves to Recently Deleted, where you can restore it within 30 days.", "此对话将移到“最近删除”，30 天内可以恢复。", "この会話は「最近削除した項目」に移動し、30 日以内なら復元できます。", "이 채팅을 최근 삭제된 항목으로 옮겨요. 30일 안에 복원할 수 있어요.", "Nó chuyển vào Đã xoá gần đây, nơi bạn khôi phục được trong 30 ngày.")
+    val deleteAgent get() = p("The agent quits and the chat leaves Alma, its archive and past sessions included.", "智能体会退出，这个对话会从 Alma 里移除，归档和历史会话里也不再保留。", "エージェントが終了し、このチャットはアーカイブや過去のセッションを含めて Alma から消えます。", "에이전트가 종료되고, 아카이브와 지난 세션을 포함해 Alma에서 이 채팅이 사라져요.", "Tác nhân sẽ thoát và cuộc trò chuyện rời khỏi Alma, kể cả bản lưu trữ và các phiên trước.")
+    val unarchive get() = p("Unarchive", "取消归档", "アーカイブ解除", "아카이브 해제", "Bỏ lưu trữ")
+    fun archived(n: Int) = p("Archived ($n)", "已归档（$n）", "アーカイブ済み（$n）", "아카이브됨 ($n)", "Đã lưu trữ ($n)")
+    val goal get() = p("Goal", "目标", "ゴール", "Goal", "Mục tiêu")
+    val save get() = p("Save", "保存", "保存", "저장", "Lưu")
+    val leadMode get() = p("Lead mode", "Lead 模式", "リードモード", "Lead 모드", "Chế độ trưởng nhóm")
+    val threadsHeader get() = p("Threads", "线程", "スレッド", "스레드", "Các cuộc trò chuyện")
+    val sort get() = p("Sort", "排序", "並び替え", "정렬", "Sắp xếp")
+    val sortRunning get() = p("Running First", "运行中优先", "実行中を先に", "실행 중인 순", "Đang chạy trước")
+    val sortNewest get() = p("Newest First", "最新创建", "新しい順", "최신순", "Mới nhất trước")
+    val sortOldest get() = p("Oldest First", "最早创建", "古い順", "오래된 순", "Cũ nhất trước")
+    val sortRecent get() = p("Recently Active", "最近活跃", "最近の更新順", "최근 활동순", "Hoạt động gần đây")
+    val failed get() = p("Couldn't change the lead", "没能修改 Lead", "リードを変更できませんでした", "lead를 변경하지 못했어요", "Không đổi được trưởng nhóm")
     val unsupported get() = p(
         "The Alma on this computer doesn't have Lead yet. Update it, then try again.",
         "这台电脑上的 Alma 还没有 Lead。更新 Alma 后再试。",
         "このコンピュータの Alma にはまだ Lead がありません。アップデートしてからもう一度お試しください。",
         "이 컴퓨터의 Alma에는 아직 Lead가 없어요. 업데이트한 뒤 다시 시도해 주세요.",
-    )
-    val newLead get() = p("New lead", "新建 Lead", "新しいリード", "새 Lead")
-    val handOff get() = p("Hand off…", "交接…", "引き継ぐ…", "넘기기…")
-    val handOffAction get() = p("Hand off", "交接", "引き継ぐ", "넘기기")
-    val cancel get() = p("Cancel", "取消", "キャンセル", "취소")
-    val agentHeader get() = p("Agent", "Agent", "エージェント", "에이전트")
-    val computerHeader get() = p("Computer", "电脑", "コンピューター", "컴퓨터")
-    val thisComputer get() = p("This computer", "这台电脑", "このコンピューター", "이 컴퓨터")
-    val folder get() = p("Folder", "文件夹", "フォルダー", "폴더")
-    val note get() = p("Note", "备注", "メモ", "메모")
-    val notePlaceholder get() = p("What should it pick up?", "接手后要做什么？", "何を引き継ぎますか？", "무엇을 이어받아야 하나요?")
-    val advanced get() = p("Advanced", "高级", "詳細", "고급")
-    val noAgents get() = p("No agents are installed on this computer.", "这台电脑上没有装好的 Agent。", "このコンピューターにはエージェントがありません。", "이 컴퓨터에 설치된 에이전트가 없어요.")
-    val unreachable get() = p("That computer isn't paired with this phone.", "这台手机没有配对那台电脑。", "このスマートフォンはそのコンピューターとペアリングされていません。", "그 컴퓨터는 이 휴대폰과 페어링되어 있지 않아요.")
+    , "Alma trên máy tính này chưa có Trưởng nhóm. Cập nhật rồi thử lại.")
+    val newLead get() = p("New lead", "新建 Lead", "新しいリード", "새 Lead", "Trưởng nhóm mới")
+    val handOff get() = p("Hand off…", "交接…", "引き継ぐ…", "넘기기…", "Bàn giao…")
+    val handOffAction get() = p("Hand off", "交接", "引き継ぐ", "넘기기", "Bàn giao")
+    val cancel get() = p("Cancel", "取消", "キャンセル", "취소", "Huỷ")
+    val agentHeader get() = p("Agent", "Agent", "エージェント", "에이전트", "Tác nhân")
+    val computerHeader get() = p("Computer", "电脑", "コンピューター", "컴퓨터", "Máy tính")
+    val thisComputer get() = p("This computer", "这台电脑", "このコンピューター", "이 컴퓨터", "Máy tính này")
+    val folder get() = p("Folder", "文件夹", "フォルダー", "폴더", "Thư mục")
+    val note get() = p("Note", "备注", "メモ", "메모", "Ghi chú")
+    val notePlaceholder get() = p("What should it pick up?", "接手后要做什么？", "何を引き継ぎますか？", "무엇을 이어받아야 하나요?", "Nó cần tiếp nhận việc gì?")
+    val advanced get() = p("Advanced", "高级", "詳細", "고급", "Nâng cao")
+    val noAgents get() = p("No agents are installed on this computer.", "这台电脑上没有装好的 Agent。", "このコンピューターにはエージェントがありません。", "이 컴퓨터에 설치된 에이전트가 없어요.", "Chưa cài tác nhân nào trên máy tính này.")
+    val unreachable get() = p("That computer isn't paired with this phone.", "这台手机没有配对那台电脑。", "このスマートフォンはそのコンピューターとペアリングされていません。", "그 컴퓨터는 이 휴대폰과 페어링되어 있지 않아요.", "Máy tính đó chưa ghép nối với điện thoại này.")
     val placeholder get() = p(
         "Describe the goal — the lead splits it into threads",
         "描述目标——Lead 会把它拆成几条线程",
         "ゴールを書いてください — リードがスレッドに分けます",
         "goal을 설명하세요 — lead가 여러 스레드로 나눠요",
-    )
-    val now get() = p("now", "刚刚", "今", "방금")
-    fun minutes(n: Long) = p("${n}m", "$n 分钟", "${n}分", "${n}분 전")
-    fun hours(n: Long) = p("${n}h", "$n 小时", "${n}時間", "${n}시간 전")
-    fun days(n: Long) = p("${n}d", "$n 天", "${n}日", "${n}일 전")
-    val back get() = p("Back", "返回", "戻る", "뒤로")
-    val allow get() = p("Allow", "允许", "許可", "허용")
-    val allowInChat get() = p("Allow in Chat", "本对话允许", "このチャットで許可", "이 채팅에서 허용")
-    val deny get() = p("Deny", "拒绝", "拒否", "거부")
-    val submit get() = p("Submit", "提交", "送信", "제출")
-    val typeSomething get() = p("Type something", "输入内容", "入力してください", "내용을 입력하세요")
-    val recommended get() = p("Recommended", "推荐", "おすすめ", "추천")
-    val askChanged get() = p("The question has changed. Nothing was sent.", "问题已经变了，没有发送任何内容。", "質問が変わりました。何も送信していません。", "질문이 바뀌었어요. 아무것도 보내지 않았어요.")
-    fun notSent(why: String) = p("Not sent: $why", "未发送：$why", "送信できませんでした：$why", "보내지 못함: $why")
+    , "Mô tả mục tiêu — trưởng nhóm sẽ chia thành các cuộc trò chuyện")
+    val now get() = p("now", "刚刚", "今", "방금", "vừa xong")
+    fun minutes(n: Long) = p("${n}m", "$n 分钟", "${n}分", "${n}분 전", "${n} phút trước")
+    fun hours(n: Long) = p("${n}h", "$n 小时", "${n}時間", "${n}시간 전", "${n} giờ trước")
+    fun days(n: Long) = p("${n}d", "$n 天", "${n}日", "${n}일 전", "${n} ngày trước")
+    val back get() = p("Back", "返回", "戻る", "뒤로", "Quay lại")
+    val allow get() = p("Allow", "允许", "許可", "허용", "Cho phép")
+    val allowInChat get() = p("Allow in Chat", "本对话允许", "このチャットで許可", "이 채팅에서 허용", "Cho phép trong cuộc trò chuyện")
+    val deny get() = p("Deny", "拒绝", "拒否", "거부", "Từ chối")
+    val submit get() = p("Submit", "提交", "送信", "제출", "Gửi")
+    val typeSomething get() = p("Type something", "输入内容", "入力してください", "내용을 입력하세요", "Nhập nội dung")
+    val recommended get() = p("Recommended", "推荐", "おすすめ", "추천", "Khuyên dùng")
+    val askChanged get() = p("The question has changed. Nothing was sent.", "问题已经变了，没有发送任何内容。", "質問が変わりました。何も送信していません。", "질문이 바뀌었어요. 아무것도 보내지 않았어요.", "Câu hỏi đã thay đổi. Chưa gửi gì cả.")
+    fun notSent(why: String) = p("Not sent: $why", "未发送：$why", "送信できませんでした：$why", "보내지 못함: $why", "Chưa gửi: $why")
 
-    fun threads(n: Int) = p(if (n == 1) "1 thread" else "$n threads", "$n 条线程", "スレッド $n", "스레드 ${n}개")
-    fun needsYouCount(n: Int) = p("$n needs you", "$n 条等你", "$n 件あなた待ち", "입력 필요 ${n}개")
-    fun reviewCount(n: Int) = p("$n in review", "$n 条待审", "$n 件レビュー待ち", "검토 중 ${n}개")
+    fun threads(n: Int) = p(if (n == 1) "1 thread" else "$n threads", "$n 条线程", "スレッド $n", "스레드 ${n}개", "$n cuộc trò chuyện")
+    fun needsYouCount(n: Int) = p("$n needs you", "$n 条等你", "$n 件あなた待ち", "입력 필요 ${n}개", "$n đang chờ bạn")
+    fun reviewCount(n: Int) = p("$n in review", "$n 条待审", "$n 件レビュー待ち", "검토 중 ${n}개", "$n đang rà soát")
     /** A pull request whose CI the thread couldn't get to pass. */
-    val ciFailed get() = p("CI still fails", "CI 仍未通过", "CI がまだ失敗しています", "CI가 계속 실패함")
-    fun ledBy(t: String) = p("Led by $t", "由「$t」带领", "$t がリード", "Lead: $t")
-    fun continuedFrom(t: String) = p("Continued from $t", "接续自「$t」", "$t から引き継ぎ", "${t}에서 이어짐")
+    val ciFailed get() = p("CI still fails", "CI 仍未通过", "CI がまだ失敗しています", "CI가 계속 실패함", "CI vẫn thất bại")
+    fun ledBy(t: String) = p("Led by $t", "由「$t」带领", "$t がリード", "Lead: $t", "Do $t dẫn dắt")
+    fun continuedFrom(t: String) = p("Continued from $t", "接续自「$t」", "$t から引き継ぎ", "${t}에서 이어짐", "Tiếp nối từ $t")
     fun continuedIn(t: String, agent: String, computer: String?) =
-        if (computer.isNullOrBlank()) p("Continued in $t · $agent", "已在「$t」继续 · $agent", "$t で続行 · $agent", "$t(으)로 이어짐 · $agent")
-        else p("Continued in $t · $agent on $computer", "已在「$t」继续 · $computer 上的 $agent", "$t で続行 · $computer の $agent", "$t(으)로 이어짐 · ${computer}의 $agent")
+        if (computer.isNullOrBlank()) p("Continued in $t · $agent", "已在「$t」继续 · $agent", "$t で続行 · $agent", "$t(으)로 이어짐 · $agent", "Đã tiếp tục trong $t · $agent")
+        else p("Continued in $t · $agent on $computer", "已在「$t」继续 · $computer 上的 $agent", "$t で続行 · $computer の $agent", "$t(으)로 이어짐 · ${computer}의 $agent", "Đã tiếp tục trong $t · $agent trên $computer")
 
     fun agent(id: String) = when (id) {
         "alma" -> "Alma"
@@ -423,23 +424,23 @@ object LeadL {
     }
 
     // What Alma writes to a lead or a commander (RelayNote.kt).
-    val noteReport get() = p("Thread report", "线程回报", "スレッドの報告", "스레드 보고")
-    val noteBrief get() = p("Operation brief", "作战简报", "作戦ブリーフ", "작전 브리핑")
-    val noteUpdate get() = p("Operation update", "行动通知", "作戦の連絡", "작전 소식")
-    fun noteThreads(n: Int) = p("$n threads reported", "$n 个线程有了结果", "$n 件のスレッドから報告", "스레드 ${n}개가 보고했어요")
+    val noteReport get() = p("Thread report", "线程回报", "スレッドの報告", "스레드 보고", "Báo cáo cuộc trò chuyện")
+    val noteBrief get() = p("Operation brief", "作战简报", "作戦ブリーフ", "작전 브리핑", "Bản tin tác chiến")
+    val noteUpdate get() = p("Operation update", "行动通知", "作戦の連絡", "작전 소식", "Cập nhật tác chiến")
+    fun noteThreads(n: Int) = p("$n threads reported", "$n 个线程有了结果", "$n 件のスレッドから報告", "스레드 ${n}개가 보고했어요", "$n cuộc trò chuyện đã báo cáo")
 
     fun state(s: String) = when (s) {
-        "starting" -> p("Starting", "启动中", "起動中", "시작 중")
-        "working" -> p("Working", "进行中", "作業中", "작업 중")
-        "needs_you" -> p("Needs you", "等你回复", "あなた待ち", "입력 필요")
-        "done" -> p("Done", "已完成", "完了", "완료")
-        "idle" -> p("Idle", "空闲", "待機中", "유휴")
-        "error" -> p("Error", "出错", "エラー", "오류")
-        "stopped" -> p("Stopped", "已停止", "停止", "중지됨")
-        "missing" -> p("Gone", "已关闭", "終了", "사라짐")
-        "review" -> p("In review", "待审", "レビュー待ち", "검토 중")
-        "merging" -> p("Merging", "合并中", "マージ中", "병합 중")
-        "settled" -> p("Settled", "已了结", "決着済み", "정리됨")
+        "starting" -> p("Starting", "启动中", "起動中", "시작 중", "Đang bắt đầu")
+        "working" -> p("Working", "进行中", "作業中", "작업 중", "Đang làm việc")
+        "needs_you" -> p("Needs you", "等你回复", "あなた待ち", "입력 필요", "Cần bạn")
+        "done" -> p("Done", "已完成", "完了", "완료", "Xong")
+        "idle" -> p("Idle", "空闲", "待機中", "유휴", "Rảnh")
+        "error" -> p("Error", "出错", "エラー", "오류", "Lỗi")
+        "stopped" -> p("Stopped", "已停止", "停止", "중지됨", "Đã dừng")
+        "missing" -> p("Gone", "已关闭", "終了", "사라짐", "Đã đóng")
+        "review" -> p("In review", "待审", "レビュー待ち", "검토 중", "Đang rà soát")
+        "merging" -> p("Merging", "合并中", "マージ中", "병합 중", "Đang gộp")
+        "settled" -> p("Settled", "已了结", "決着済み", "정리됨", "Đã xong")
         else -> s
     }
 }

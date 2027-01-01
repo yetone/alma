@@ -225,6 +225,10 @@ func tgsPick(s api.ToolGroupSummaryText, lang string) string {
 		if s.Ko != "" {
 			return s.Ko
 		}
+	case strings.HasPrefix(l, "vi"):
+		if s.Vi != "" {
+			return s.Vi
+		}
 	}
 	if s.En != "" {
 		return s.En
@@ -238,7 +242,10 @@ func tgsPick(s api.ToolGroupSummaryText, lang string) string {
 	if s.Ru != "" {
 		return s.Ru
 	}
-	return s.Ko
+	if s.Ko != "" {
+		return s.Ko
+	}
+	return s.Vi
 }
 
 func tgsParseMap(m map[string]any) (api.ToolGroupSummaryText, bool) {
@@ -252,15 +259,16 @@ func tgsParseMap(m map[string]any) (api.ToolGroupSummaryText, bool) {
 		Ja: str("ja"),
 		Ru: str("ru"),
 		Ko: str("ko"),
+		Vi: str("vi"),
 	}
-	if t.En == "" && t.Zh == "" && t.Ja == "" && t.Ru == "" && t.Ko == "" {
+	if t.En == "" && t.Zh == "" && t.Ja == "" && t.Ru == "" && t.Ko == "" && t.Vi == "" {
 		return t, false
 	}
 	return t, true
 }
 
 func (a *App) tgsPut(key string, text api.ToolGroupSummaryText) {
-	if key == "" || (text.En == "" && text.Zh == "" && text.Ja == "" && text.Ru == "" && text.Ko == "") {
+	if key == "" || (text.En == "" && text.Zh == "" && text.Ja == "" && text.Ru == "" && text.Ko == "" && text.Vi == "") {
 		return
 	}
 	st := a.tgs()

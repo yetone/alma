@@ -1606,7 +1606,8 @@ private fun rememberListClock(): ListClock {
             lang == system.language && (lang != "zh" || me.yetone.alma.support.L10n.isTraditional(system) == me.yetone.alma.support.L10n.traditional) -> system
             lang == "zh" -> me.yetone.alma.support.L10n.chineseLocale
             lang == "ko" -> java.util.Locale.KOREA
-            else -> if (system.language == "zh" || system.language == "ko") java.util.Locale.ENGLISH else system
+            lang == "vi" -> java.util.Locale.forLanguageTag("vi")
+            else -> if (system.language == "zh" || system.language == "ko" || system.language == "vi") java.util.Locale.ENGLISH else system
         }
         val zone = java.time.ZoneId.systemDefault()
         return ListClock(java.time.LocalDate.now(zone), zone, locale, android.text.format.DateFormat.is24HourFormat(context))

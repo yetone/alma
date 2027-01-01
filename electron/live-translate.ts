@@ -50,6 +50,7 @@ const TARGETS: Record<string, string> = {
     es: 'Spanish',
     fr: 'French',
     de: 'German',
+    vi: 'Vietnamese',
 };
 
 export function liveTargetName(code: string | undefined): string {
@@ -67,9 +68,9 @@ export function liveTargetName(code: string | undefined): string {
  * identifier, an error line). Latin text is English unless Spanish, French
  * or German function words outnumber English ones.
  */
-export type LiveLang = 'zh' | 'zh-Hans' | 'zh-Hant' | 'ja' | 'ko' | 'en' | 'es' | 'fr' | 'de' | 'none';
+export type LiveLang = 'zh' | 'zh-Hans' | 'zh-Hant' | 'ja' | 'ko' | 'en' | 'es' | 'fr' | 'de' | 'vi' | 'none';
 
-export const SOURCES = ['auto', 'en', 'zh-Hans', 'zh-Hant', 'ja', 'ko', 'es', 'fr', 'de'] as const;
+export const SOURCES = ['auto', 'en', 'zh-Hans', 'zh-Hant', 'ja', 'ko', 'es', 'fr', 'de', 'vi'] as const;
 
 // Simplified / Traditional pairs of common characters that differ.
 const ZH_PAIRS =
@@ -81,13 +82,14 @@ for (let i = 0; i + 1 < ZH_PAIRS.length; i += 2) {
     ZH_HANT.add(ZH_PAIRS[i + 1]);
 }
 
-const STOPWORDS: Record<'en' | 'es' | 'fr' | 'de', Set<string>> = {
+const STOPWORDS: Record<'en' | 'es' | 'fr' | 'de' | 'vi', Set<string>> = {
     en: new Set(
         'the a an and or of to in is are was were be it this that for with on as at by from not but if you we i can will so do does have has'.split(' ')
     ),
     es: new Set('el la los las y o de del que en es son un una por para con no se lo su al como más pero'.split(' ')),
     fr: new Set('le la les et ou de des du que en est sont un une pour avec ne pas se ce qui dans au aux sur mais'.split(' ')),
     de: new Set('der die das und oder zu ist sind ein eine nicht mit von den dem des auf für auch sich es im aber wenn'.split(' ')),
+    vi: new Set('và của là trong không có được cho với này đó một các đã sẽ khi người tôi bạn'.split(' ')),
 };
 
 const COMMAND =
@@ -155,7 +157,7 @@ export function detectLiveLang(block: string): LiveLang {
         return kana > 0 ? 'ja' : 'zh';
     }
     const score = { en: 0, es: 0, fr: 0, de: 0 };
-    for (const w of words) for (const k of ['en', 'es', 'fr', 'de'] as const) if (STOPWORDS[k].has(w)) score[k]++;
+    for (const w of words) for (const k of ['en', 'es', 'fr', 'de', 'vi'] as const) if (STOPWORDS[k].has(w)) score[k]++;
     let best: 'en' | 'es' | 'fr' | 'de' = 'en';
     for (const k of ['es', 'fr', 'de'] as const) if (score[k] > score[best]) best = k;
     if (/[äöüß]/i.test(prose) && best !== 'de' && score.de >= score[best] - 1) best = 'de';

@@ -272,5 +272,6 @@ internal fun desktopUpdateWhere(name: String?, lang: String = me.yetone.alma.sup
     name.isNullOrBlank() -> "On your computer"
     lang == "zh" -> "在 $name 上"
     lang == "ko" -> "${name}에서"
+    lang == "vi" -> "trên $name"
     else -> "On $name"
 }

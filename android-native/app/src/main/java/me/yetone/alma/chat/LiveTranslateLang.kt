@@ -35,6 +35,7 @@ object LiveLangDetect {
         "es" to "el la los las y o de del que en es son un una por para con no se lo su al como más pero".split(" ").toSet(),
         "fr" to "le la les et ou de des du que en est sont un une pour avec ne pas se ce qui dans au aux sur mais".split(" ").toSet(),
         "de" to "der die das und oder zu ist sind ein eine nicht mit von den dem des auf für auch sich es im aber wenn".split(" ").toSet(),
+        "vi" to "và của là trong không có được cho với này đó một các đã sẽ khi người tôi bạn".split(" ").toSet(),
     )
 
     // JavaScript's \s (WhiteSpace and LineTerminator).

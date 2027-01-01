@@ -300,6 +300,25 @@ func gd1LaunchCopy(locale string) gd1Copy {
 			hostsMenu:        "호스트",
 			chatUnavailable:  "이 호스트의 채팅을 열지 못했어요. 잠시 후 다시 시도해 주세요.",
 		}
+	case strings.HasPrefix(lang, "vi"):
+		return gd1Copy{
+			askTitle:         "Mở Alma",
+			askMessage:       "Bạn muốn mở Alma trên máy tính nào?",
+			thisComputer:     "Máy tính này",
+			cannotReachFmt:   "Không kết nối được tới %s",
+			retry:            "Thử lại",
+			otherHost:        "Máy chủ khác…",
+			chooseHost:       "Kết nối tới máy chủ nào?",
+			useClipboardLink: "Dùng liên kết ghép nối trong bộ nhớ tạm",
+			runLocally:       "Chạy Alma trên máy này",
+			quit:             "Thoát",
+			cancel:           "Huỷ",
+			noHostMessage:    "Chưa nhớ máy chủ nào",
+			noHostDetail:     "Máy tính này được đặt chỉ chạy như máy khách. Sao chép liên kết ghép nối của máy chủ (Cài đặt → Truy cập từ xa) rồi chọn “Dùng liên kết ghép nối trong bộ nhớ tạm”, hoặc chạy Alma trên máy này và thêm máy chủ trong Cài đặt.",
+			clientOnlyDetail: "Máy tính này chỉ chạy như máy khách; Alma trên máy này không chạy.",
+			hostsMenu:        "Máy chủ",
+			chatUnavailable:  "Không mở được cuộc trò chuyện của máy chủ này. Thử lại sau một lúc.",
+		}
 	}
 	return gd1Copy{
 		askTitle:         "Open Alma",

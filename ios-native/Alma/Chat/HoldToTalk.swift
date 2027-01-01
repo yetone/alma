@@ -377,22 +377,22 @@ enum HoldToTalkWords {
         return ["zh-hant", "zh-tw", "zh-hk", "zh-mo"].contains { t.hasPrefix($0) }
     }
 
-    static func pick(_ en: String, _ hans: String, _ hant: String, _ ko: String) -> String {
-        lang == "zh" ? (traditional ? hant : hans) : lang == "ko" ? ko : en
+    static func pick(_ en: String, _ hans: String, _ hant: String, _ ko: String, _ vi: String = "") -> String {
+        lang == "zh" ? (traditional ? hant : hans) : lang == "ko" ? ko : lang == "vi" && !vi.isEmpty ? vi : en
     }
-    static var placeholder: String { pick("Hold to talk", "按住 说话", "按住 說話", "길게 눌러 말하기") }
-    static var release: String { pick("Release to send", "松开 发送", "放開 傳送", "손을 떼면 보내기") }
-    static var releaseToCancel: String { pick("Release to cancel", "松开 取消", "放開 取消", "손을 떼면 취소") }
-    static var releaseToEdit: String { pick("Release to edit", "松开 编辑", "放開 編輯", "손을 떼면 편집") }
-    static var releaseToPolish: String { pick("Release to polish", "松开 润色", "放開 潤飾", "손을 떼면 다듬기") }
-    static var cancel: String { pick("Cancel", "取消", "取消", "취소") }
-    static var edit: String { pick("Edit", "编辑", "編輯", "편집") }
-    static var polish: String { pick("Polish", "润色", "潤飾", "다듬기") }
-    static var polishing: String { pick("Polishing…", "正在润色…", "正在潤飾…", "다듬는 중…") }
-    static var polishFailed: String { pick("Couldn't polish; these are your own words", "没能润色，放入的是原话", "沒能潤飾，放入的是原話", "다듬지 못해 원래 말을 그대로 넣었어요") }
-    static var starting: String { pick("Starting…", "正在准备…", "正在準備…", "시작하는 중…") }
-    static var listening: String { pick("Listening…", "正在听…", "正在聆聽…", "듣는 중…") }
-    static var sending: String { pick("Finishing…", "正在识别…", "正在辨識…", "마무리하는 중…") }
+    static var placeholder: String { pick("Hold to talk", "按住 说话", "按住 說話", "길게 눌러 말하기", "Nhấn giữ để nói") }
+    static var release: String { pick("Release to send", "松开 发送", "放開 傳送", "손을 떼면 보내기", "Thả ra để gửi") }
+    static var releaseToCancel: String { pick("Release to cancel", "松开 取消", "放開 取消", "손을 떼면 취소", "Thả ra để huỷ") }
+    static var releaseToEdit: String { pick("Release to edit", "松开 编辑", "放開 編輯", "손을 떼면 편집", "Thả ra để sửa") }
+    static var releaseToPolish: String { pick("Release to polish", "松开 润色", "放開 潤飾", "손을 떼면 다듬기", "Thả ra để trau chuốt") }
+    static var cancel: String { pick("Cancel", "取消", "取消", "취소", "Huỷ") }
+    static var edit: String { pick("Edit", "编辑", "編輯", "편집", "Sửa") }
+    static var polish: String { pick("Polish", "润色", "潤飾", "다듬기", "Trau chuốt") }
+    static var polishing: String { pick("Polishing…", "正在润色…", "正在潤飾…", "다듬는 중…", "Đang trau chuốt…") }
+    static var polishFailed: String { pick("Couldn't polish; these are your own words", "没能润色，放入的是原话", "沒能潤飾，放入的是原話", "다듬지 못해 원래 말을 그대로 넣었어요", "Không trau chuốt được; đây là nguyên lời của bạn") }
+    static var starting: String { pick("Starting…", "正在准备…", "正在準備…", "시작하는 중…", "Đang bắt đầu…") }
+    static var listening: String { pick("Listening…", "正在听…", "正在聆聽…", "듣는 중…", "Đang nghe…") }
+    static var sending: String { pick("Finishing…", "正在识别…", "正在辨識…", "마무리하는 중…", "Đang hoàn tất…") }
 }
 
 /// In the field's place while the finger is down: the level and how long it

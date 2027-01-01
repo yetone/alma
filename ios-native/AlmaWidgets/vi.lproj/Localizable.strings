@@ -1,0 +1,30 @@
+/* The agents Live Activity (AgentsLiveActivity.swift). The widget extension
+   doesn't see the app's strings, so it carries its own. */
+"Agents" = "Tác nhân";
+"Needs your input" = "Cần thông tin từ bạn";
+"Working" = "Đang làm việc";
+"All done" = "Đã xong hết";
+"%lld waiting" = "%lld đang chờ";
+"%lld working" = "%lld đang làm việc";
+
+/* Quick Chat Home Screen & Lock Screen widget (QuickChatWidget.swift). */
+"Quick Chat" = "Trò chuyện nhanh";
+"Jump straight into a new chat, Alma, voice input, or Agents." = "Vào thẳng cuộc trò chuyện mới, Alma, nhập bằng giọng nói hoặc xem Tác nhân.";
+"Choose what tapping the small or lock screen widget opens." = "Chọn nội dung mở khi chạm vào tiện ích nhỏ hoặc tiện ích trên màn hình khóa.";
+"Action" = "Hành động";
+"New Chat" = "Cuộc trò chuyện mới";
+"Voice Chat" = "Trò chuyện bằng giọng nói";
+"Voice" = "Giọng nói";
+"Start a fresh conversation" = "Bắt đầu cuộc trò chuyện hoàn toàn mới";
+"Open Alma's main chat" = "Mở cuộc trò chuyện chính của Alma";
+"Open Alma ready to listen" = "Mở Alma sẵn sàng lắng nghe";
+"Tap and speak right away" = "Chạm và nói ngay";
+"Check running agents" = "Kiểm tra các tác nhân đang chạy";
+"Ask Alma…" = "Hỏi Alma…";
+"Ask Alma anything…" = "Hỏi Alma bất cứ điều gì…";
+"Message Alma…" = "Nhắn tin cho Alma…";
+"Speak now…" = "Nói ngay…";
+"View agents" = "Xem tác nhân";
+"Alma · New Chat" = "Alma · Cuộc trò chuyện mới";
+"Alma · Voice" = "Alma · Giọng nói";
+"Alma · Agents" = "Alma · Tác nhân";

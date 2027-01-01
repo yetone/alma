@@ -14,6 +14,7 @@ import (
 var sxWeekdayJa = [7]string{"日", "月", "火", "水", "木", "金", "土"}
 var sxWeekdayZh = [7]string{"日", "一", "二", "三", "四", "五", "六"}
 var sxWeekdayKo = [7]string{"일", "월", "화", "수", "목", "금", "토"}
+var sxWeekdayVi = [7]string{"CN", "T2", "T3", "T4", "T5", "T6", "T7"}
 
 // sxFormatDay is Intl.DateTimeFormat(locale, { month: 'short', day:
 // 'numeric' } + year: 'numeric' + weekday: 'short').
@@ -41,6 +42,15 @@ func sxFormatDay(t time.Time, withYear, weekday bool) string {
 			s += " (" + sxWeekdayKo[t.Weekday()] + ")"
 		}
 		return s
+	case "vi":
+		s := strconv.Itoa(t.Day()) + "/" + strconv.Itoa(int(t.Month()))
+		if withYear {
+			s += "/" + strconv.Itoa(t.Year())
+		}
+		if weekday {
+			s = sxWeekdayVi[t.Weekday()] + ", " + s
+		}
+		return s
 	}
 	f := "Jan 2"
 	if withYear {
@@ -59,6 +69,8 @@ func sxMonthTitle(t time.Time) string {
 		return strconv.Itoa(t.Year()) + "年" + strconv.Itoa(int(t.Month())) + "月"
 	case "ko":
 		return strconv.Itoa(t.Year()) + "년 " + strconv.Itoa(int(t.Month())) + "월"
+	case "vi":
+		return "Tháng " + strconv.Itoa(int(t.Month())) + " năm " + strconv.Itoa(t.Year())
 	}
 	return t.Format("January 2006")
 }
@@ -73,6 +85,8 @@ func sxWeekdayNarrow(d int) string {
 		return sxWeekdayZh[d]
 	case "ko":
 		return sxWeekdayKo[d]
+	case "vi":
+		return sxWeekdayVi[d]
 	}
 	return [7]string{"S", "M", "T", "W", "T", "F", "S"}[d]
 }
@@ -81,6 +95,9 @@ func sxWeekdayNarrow(d int) string {
 // Intl.Locale getWeekInfo().firstDay — Sunday for en (US), ja and ko, Monday
 // for zh-CN.
 func sxFirstWeekday() int {
+	if i18n.Language() == "vi" { // vi-VN starts on Monday
+		return 1
+	}
 	if i18n.Language() == "zh" && !czZhTW() { // zh-TW starts on Sunday
 		return 1
 	}
@@ -95,6 +112,8 @@ func sxLocaleDate(t time.Time) string {
 		return t.Format("2006/1/2")
 	case "ko":
 		return t.Format("2006. 1. 2.")
+	case "vi":
+		return t.Format("2/1/2006")
 	}
 	return t.Format("1/2/2006")
 }

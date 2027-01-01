@@ -482,6 +482,7 @@ private fun dayTitle(day: LocalDate?): String {
     return day.format(when (L10n.lang) {
         "zh" -> DateTimeFormatter.ofPattern("M月d日 EEE", L10n.chineseLocale)
         "ko" -> DateTimeFormatter.ofPattern("M월 d일 (EEE)", Locale.KOREA)
+        "vi" -> DateTimeFormatter.ofPattern("d/M (EEE)", Locale.forLanguageTag("vi"))
         else -> DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
     })
 }

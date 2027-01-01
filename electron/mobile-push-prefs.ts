@@ -6,7 +6,7 @@
 // and applies the same JSON (server-go/internal/mobilepush/prefs.go).
 
 export type MobilePushLevel = 'all' | 'needs' | 'off';
-export type MobilePushLang = 'en' | 'zh' | 'ja' | 'ko';
+export type MobilePushLang = 'en' | 'zh' | 'ja' | 'ko' | 'vi';
 
 export interface MobilePushPrefs {
     /** all: everything; needs: only what waits on the user; off: nothing. */
@@ -42,7 +42,7 @@ export function parsePushPrefs(raw: unknown): MobilePushPrefs | null {
     const mirrors = Array.isArray(r.mirrors)
         ? [...new Set(r.mirrors.filter((m): m is string => typeof m === 'string' && m.length > 0 && m.length <= 128))].slice(0, MIRRORS_MAX)
         : [];
-    const lang: MobilePushLang = r.lang === 'zh' || r.lang === 'ja' || r.lang === 'ko' ? r.lang : 'en';
+    const lang: MobilePushLang = r.lang === 'zh' || r.lang === 'ja' || r.lang === 'ko' || r.lang === 'vi' ? r.lang : 'en';
     const prefs: MobilePushPrefs = { level, sound, batch, mirrors, lang };
     if (r.inbox === 'count' || r.inbox === 'wake') prefs.inbox = r.inbox;
     return prefs;
@@ -69,5 +69,6 @@ export function digestTitle(count: number, lang: MobilePushLang): string {
     if (lang === 'zh') return `${count} 条更新`;
     if (lang === 'ja') return `${count} 件の更新`;
     if (lang === 'ko') return `업데이트 ${count}개`;
+    if (lang === 'vi') return `${count} cập nhật`;
     return `${count} updates`;
 }

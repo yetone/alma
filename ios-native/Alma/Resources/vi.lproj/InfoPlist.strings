@@ -1,0 +1,7 @@
+/* Why Alma asks for each permission; the English is in project.yml. */
+"NSCameraUsageDescription" = "Alma dùng máy ảnh khi bạn quét mã ghép nối của máy tính và chụp ảnh để đưa vào tin nhắn.";
+"NSPhotoLibraryUsageDescription" = "Alma thêm ảnh và video bạn chọn vào tin nhắn của bạn.";
+"NSPhotoLibraryAddUsageDescription" = "Alma lưu hình ảnh trong cuộc trò chuyện vào ứng dụng Ảnh khi bạn yêu cầu.";
+"NSMicrophoneUsageDescription" = "Alma chỉ dùng micrô trong lúc bạn đọc chính tả hoặc ghi âm tin nhắn thoại.";
+"NSSpeechRecognitionUsageDescription" = "Alma biến lời đọc chính tả thành văn bản cho tin nhắn hoặc máy tính của bạn.";
+"NSLocalNetworkUsageDescription" = "Alma kết nối trực tiếp với máy tính qua mạng cục bộ để hiện cuộc trò chuyện và agent, và nhận câu trả lời theo thời gian thực.";

@@ -464,7 +464,7 @@ class AppModel private constructor(
      */
     private fun notifyBody(): JsonValue {
         val snapshots = listOfNotNull(agents?.snapshot) + peerAgents.values.map { it.snapshot }
-        val lang = me.yetone.alma.support.L10n.lang.takeIf { it == "zh" || it == "ko" } ?: "en"
+        val lang = me.yetone.alma.support.L10n.lang.takeIf { it == "zh" || it == "ko" || it == "vi" } ?: "en"
         return NotifySettings.prefs.body(NotifyPrefs.mirrors(snapshots), lang, settings.shows(me.yetone.alma.settings.Feature.Inbox))
     }
 

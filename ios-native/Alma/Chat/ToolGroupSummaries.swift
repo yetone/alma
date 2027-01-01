@@ -11,13 +11,15 @@ struct ToolGroupSummaryText: Sendable, Equatable {
     var ja: String
     var ru: String
     var ko: String
+    var vi: String
 
-    init(en: String, zh: String, ja: String, ru: String = "", ko: String = "") {
+    init(en: String, zh: String, ja: String, ru: String = "", ko: String = "", vi: String = "") {
         self.en = en
         self.zh = zh
         self.ja = ja
         self.ru = ru
         self.ko = ko
+        self.vi = vi
     }
 
     init?(_ json: JSONValue?) {
@@ -27,12 +29,14 @@ struct ToolGroupSummaryText: Sendable, Equatable {
         let ja = j["ja"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let ru = j["ru"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let ko = j["ko"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !en.isEmpty || !zh.isEmpty || !ja.isEmpty || !ru.isEmpty || !ko.isEmpty else { return nil }
+        let vi = j["vi"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !en.isEmpty || !zh.isEmpty || !ja.isEmpty || !ru.isEmpty || !ko.isEmpty || !vi.isEmpty else { return nil }
         self.en = en
         self.zh = zh
         self.ja = ja
         self.ru = ru
         self.ko = ko
+        self.vi = vi
     }
 
     /// Read once (PM-391): `summary(for:)` runs in message rows' bodies, and
@@ -47,12 +51,14 @@ struct ToolGroupSummaryText: Sendable, Equatable {
             if lang.hasPrefix("ja"), !ja.isEmpty { return ja }
             if lang.hasPrefix("ru"), !ru.isEmpty { return ru }
             if lang.hasPrefix("ko"), !ko.isEmpty { return ko }
+            if lang.hasPrefix("vi"), !vi.isEmpty { return vi }
             if lang.hasPrefix("en"), !en.isEmpty { return en }
         }
         if !en.isEmpty { return en }
         if !zh.isEmpty { return zh }
         if !ja.isEmpty { return ja }
-        return ru.isEmpty ? ko : ru
+        if !ru.isEmpty { return ru }
+        return ko.isEmpty ? vi : ko
     }
 }
 
