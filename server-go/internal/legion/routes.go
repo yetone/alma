@@ -76,7 +76,7 @@ func (s *Service) Register(r *router.Registry, group string) {
 	post("/api/legion/resolve", ok, plain(s.Resolve))
 	post("/api/legion/answer", ok, withCtx(s.Answer))
 	post("/api/legion/order", ok, withCtx(s.Order))
-	post("/api/legion/swap", ok, plain(s.Swap))
+	post("/api/legion/swap", ok, withCtx(s.Swap))
 	post("/api/legion/reinforce", ok, plain(s.Reinforce))
 	post("/api/legion/withdraw", ok, withCtx(s.Withdraw))
 	post("/api/legion/pause", ok, plain(s.Pause))

@@ -288,6 +288,35 @@ func TestWithdrawStopsTheMember(t *testing.T) {
 	}
 }
 
+// Swap(unit) ends the outgoing member's live turn, while swapping only the model does not.
+func TestSwapStopsTheMember(t *testing.T) {
+	r, id, refs := stopBattle(t)
+	ctx := context.Background()
+	var who string
+	for _, m := range r.op(id).Members {
+		if m.Ref == refs[0] {
+			who = m.Callsign
+		}
+	}
+	sv, err := r.svc.Recruit(obj("role", "eng", "agent", "codex"))
+	spare := must(t, sv, err)
+
+	if _, err := r.svc.Swap(ctx, obj("op", id, "callsign", who, "model", "opus")); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.stops(); len(got) != 0 {
+		t.Fatalf("model swap stopped turns: %v", got)
+	}
+
+	if _, err := r.svc.Swap(ctx, obj("op", id, "callsign", who, "unit", at(spare, "callsign"))); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the outgoing turn ended", func() bool { return slices.Equal(r.stops(), refs[:1]) })
+	if len(r.sentTo) != 0 {
+		t.Fatal(r.sentTo)
+	}
+}
+
 // The user's Go on a briefing stopped while it was planned lets it go on:
 // there is nothing else to press.
 func TestGoAfterAStop(t *testing.T) {

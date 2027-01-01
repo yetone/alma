@@ -1255,13 +1255,13 @@ func TestSwapReinforceWithdraw(t *testing.T) {
 	if _, err := r.svc.Plan(obj("op", opID, "plan", planObj)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.svc.Swap(obj("op", opID, "callsign", "charlie", "model", "opus")); err != nil {
+	if _, err := r.svc.Swap(ctx, obj("op", opID, "callsign", "charlie", "model", "opus")); err != nil {
 		t.Fatal(err)
 	}
 	if m := at(find(at(r.op(opID.(string)), "op.members"), "callsign", "charlie"), "model"); m != "opus" {
 		t.Fatal(m)
 	}
-	if _, err := r.svc.Swap(obj("op", opID, "callsign", "delta", "unit", at(spare, "callsign"))); err != nil {
+	if _, err := r.svc.Swap(ctx, obj("op", opID, "callsign", "delta", "unit", at(spare, "callsign"))); err != nil {
 		t.Fatal(err)
 	}
 	o := r.op(opID.(string))
@@ -1281,6 +1281,83 @@ func TestSwapReinforceWithdraw(t *testing.T) {
 	if st := at(find(at(r.op(opID.(string)), "op.members"), "callsign", at(helper, "callsign")), "state"); st != "withdrawn" {
 		t.Fatal(st)
 	}
+}
+
+func TestSwapStopsLiveMemberAndRejoinsWithdrawn(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	s := r.scaffold(obj("projectId", "p1"))
+	if _, err := r.svc.UpdateSquad(obj("squad", at(s, "id"), "orders", obj("confirmBrief", false))); err != nil {
+		t.Fatal(err)
+	}
+	sv, err := r.svc.Recruit(obj("role", "eng", "agent", "codex"))
+	spare := must(t, sv, err)
+	v, err := r.svc.Deploy(ctx, obj("squad", at(s, "id"), "task", "Ship it"))
+	d := must(t, v, err)
+	opID := at(d, "op.id").(string)
+	planObj, _ := jsonx.Parse([]byte(battlePlan))
+	if _, err := r.svc.Plan(obj("op", opID, "plan", planObj)); err != nil {
+		t.Fatal(err)
+	}
+
+	sp1, err := r.svc.Spawn(ctx, obj("op", opID, "callsign", "delta", "text", "build web"))
+	first := must(t, sp1, err)
+	firstRef := at(first, "ref").(string)
+	r.setChild(0, "working", nil)
+	r.tick()
+
+	// Swapping only the model does not stop the running member.
+	if _, err := r.svc.Swap(ctx, obj("op", opID, "callsign", "delta", "model", "opus")); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.sentTo) != 0 {
+		t.Fatalf("model swap should not stop live member, got %v", r.sentTo)
+	}
+
+	// Swapping to another unit stops the old live member via LeadSend when StopTurn is unset.
+	if _, err := r.svc.Swap(ctx, obj("op", opID, "callsign", "delta", "unit", at(spare, "callsign"))); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.sentTo) != 1 || r.sentTo[0][0] != firstRef || !strings.Contains(r.sentTo[0][1], "Stop here:") {
+		t.Fatalf("expected stop message to %s, got %v", firstRef, r.sentTo)
+	}
+
+	// Swapping the withdrawn member back adds a new active entry; subsequent lookups
+	// must hit the new active entry rather than the earlier withdrawn record.
+	if _, err := r.svc.Swap(ctx, obj("op", opID, "callsign", at(spare, "callsign"), "unit", "delta")); err != nil {
+		t.Fatal(err)
+	}
+	sp2, err := r.svc.Spawn(ctx, obj("op", opID, "callsign", "delta", "text", "finish web"))
+	second := must(t, sp2, err)
+	secondRef := at(second, "ref").(string)
+	if secondRef == firstRef {
+		t.Fatalf("expected a fresh session ref, got %s", secondRef)
+	}
+	var deltaStates []string
+	for _, x := range list(at(r.op(opID), "op.members")) {
+		if at(x, "callsign") == "delta" {
+			deltaStates = append(deltaStates, at(x, "state").(string))
+		}
+	}
+	if !slices.Equal(deltaStates, []string{"withdrawn", "starting"}) {
+		t.Fatalf("delta states = %v, want [withdrawn starting]", deltaStates)
+	}
+
+	if _, err := r.svc.Order(ctx, obj("op", opID, "callsign", "delta", "text", "check tests")); err != nil {
+		t.Fatal(err)
+	}
+	if last := r.sentTo[len(r.sentTo)-1]; last != [2]string{secondRef, "check tests"} {
+		t.Fatalf("order sent to %v, want %s", last, secondRef)
+	}
+
+	if _, err := r.svc.Withdraw(ctx, obj("op", opID, "callsign", "delta")); err != nil {
+		t.Fatal(err)
+	}
+	if last := r.sentTo[len(r.sentTo)-1]; last[0] != secondRef {
+		t.Fatalf("withdraw sent to %v, want %s", last, secondRef)
+	}
+	_, err = r.svc.Spawn(ctx, obj("op", opID, "callsign", "delta", "text", "again"))
+	wantErr(t, err, "Delta was withdrawn by the user")
 }
 
 func TestExportImportUnit(t *testing.T) {

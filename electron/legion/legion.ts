@@ -768,7 +768,7 @@ export class LegionService {
         const rework = (Array.isArray(b.rework) ? b.rework : str(b.rework) ? [b.rework] : []).map(x => String(x).toLowerCase());
         const why = str(b.why);
         for (const c of rework) {
-            const m = op.members?.find(x => x.callsign === c);
+            const m = this.memberOf(op, c);
             if (m) this.rework(op, m, why);
             else op.reworks[c] = (op.reworks[c] ?? 0) + 1;
         }
@@ -816,7 +816,15 @@ export class LegionService {
             op.promotions = promoted;
             const memberCost = (op.members ?? []).reduce((n, m) => n + m.cost, 0);
             for (const u of units) {
-                const m = op.members?.find(x => x.unitId === u.id);
+                let m: Member | undefined;
+                for (const y of op.members ?? []) {
+                    if (y.unitId !== u.id) continue;
+                    if (y.state !== 'withdrawn') {
+                        m = y;
+                        break;
+                    }
+                    m = y;
+                }
                 if (m?.state === 'withdrawn' && !m.segments.length) continue;
                 const cost = m ? m.cost : u.role === 'cmd' ? Math.max(0, (op.cost ?? 0) - memberCost) : 0;
                 const mins = m ? Math.round(minutesIn(m, now)) : minutes;
@@ -936,7 +944,7 @@ export class LegionService {
                 for (const c of st?.children ?? []) {
                     const m =
                         op.members!.find(x => x.ref === c.ref) ??
-                        op.members!.find(x => !x.ref && c.title.toLowerCase().startsWith(`${x.callsign}:`));
+                        op.members!.find(x => !x.ref && x.state !== 'withdrawn' && c.title.toLowerCase().startsWith(`${x.callsign}:`));
                     if (!m || m.state === 'withdrawn') continue;
                     if (m.ref !== c.ref) {
                         m.ref = c.ref;
@@ -1188,9 +1196,19 @@ export class LegionService {
         };
     }
 
+    private memberOf(op: Op, callsign: string): Member | undefined {
+        let withdrawn: Member | undefined;
+        for (const m of op.members ?? []) {
+            if (m.callsign !== callsign) continue;
+            if (m.state !== 'withdrawn') return m;
+            withdrawn = m;
+        }
+        return withdrawn;
+    }
+
     private member(op: Op, callsign: unknown): Member {
         const c = str(callsign)?.toLowerCase();
-        const m = c ? op.members!.find(x => x.callsign === c) : undefined;
+        const m = c ? this.memberOf(op, c) : undefined;
         if (!m) throw new LegionError(404, `${c ? titleCase(c) : '(no callsign)'} is not in this operation (${op.members!.map(x => titleCase(x.callsign)).join(', ')})`);
         return m;
     }
@@ -1283,7 +1301,7 @@ export class LegionService {
         parsed.rounds.forEach((r, i) => r.tasks.forEach(t => first.has(t.callsign) || first.set(t.callsign, i + 1)));
         for (const r of parsed.rounds)
             for (const t of r.tasks) {
-                const m = op.members!.find(x => x.callsign === t.callsign)!;
+                const m = this.memberOf(op, t.callsign)!;
                 if (t.area) {
                     if (!m.area) m.area = t.area;
                     const reg = op.board && regionFor(op.board, t.area);
@@ -1294,7 +1312,7 @@ export class LegionService {
                     else m.base = t.base;
                 }
             }
-        for (const m of op.members!) if (first.has(m.callsign)) m.round = first.get(m.callsign);
+        for (const m of op.members!) if (m.state !== 'withdrawn' && first.has(m.callsign)) m.round = first.get(m.callsign);
         const wait = !!op.scoutOnly || (s?.orders.confirmBrief ?? DEFAULT_ORDERS.confirmBrief) !== false;
         if (!wait) op.phase = 'battle';
         this.feed(op, 'plan', this.commanderOf(op), '', { rounds: parsed.rounds.length, conflicts: parsed.conflicts.length });
@@ -1497,7 +1515,7 @@ export class LegionService {
         a.answer = answer;
         a.answeredAt = this.now();
         this.feed(op, 'answer', a.from, answer, undefined, a.id);
-        const m = op.members!.find(x => x.callsign === a.from);
+        const m = this.memberOf(op, a.from);
         if (a.kind === 'budget') {
             const s = this.store.squads.find(x => x.id === op.squadId);
             if (answer === 'raise' && s) {
@@ -1539,13 +1557,15 @@ export class LegionService {
     }
 
     /** Another model for a member, or another unit in its place. */
-    swap(b: Record<string, unknown>): OpView {
+    async swap(b: Record<string, unknown>): Promise<OpView> {
         const op = this.userOp(b);
         const m = this.member(op, b.callsign);
         const model = str(b.model);
+        let stopRef: string | undefined;
         if (str(b.unit)) {
             const u = this.findUnit(b.unit);
             if (op.members!.some(x => x.unitId === u.id && x.state !== 'withdrawn')) throw new LegionError(409, `${titleCase(u.callsign)} is already in this operation`);
+            if (m.ref && ['starting', 'working', 'needs_you'].includes(m.state)) stopRef = m.ref;
             const n = this.newMember(u, { unitId: u.id, ...(m.area ? { area: m.area } : {}) }, m.base);
             n.round = m.round;
             this.withdrawMember(op, m, true);
@@ -1560,6 +1580,14 @@ export class LegionService {
             this.tell(op, `The user moved ${titleCase(m.callsign)} to model ${m.model}. ${m.ref ? `Its next start (\`alma legion spawn ${m.callsign}\`) uses it; let its current thread finish first.` : ''}`.trim());
         } else throw new LegionError(400, 'unit or model required');
         this.save();
+        if (stopRef && this.host.leadSend)
+            await this.host
+                .leadSend({
+                    lead: op.lead,
+                    child: stopRef,
+                    text: 'Stop here: the user swapped you out of this operation. Leave your work as it is and do nothing more.',
+                })
+                .catch(() => undefined);
         return this.opView(op);
     }
 
@@ -1593,10 +1621,17 @@ export class LegionService {
     async withdraw(b: Record<string, unknown>): Promise<OpView> {
         const op = this.userOp(b);
         const m = this.member(op, b.callsign);
-        if (m.ref && ['starting', 'working', 'needs_you'].includes(m.state) && this.host.leadSend)
-            await this.host.leadSend({ lead: op.lead, child: m.ref, text: 'Stop here: the user withdrew you from this operation. Leave your work as it is and do nothing more.' }).catch(() => undefined);
+        const stopRef = m.ref && ['starting', 'working', 'needs_you'].includes(m.state) ? m.ref : undefined;
         this.withdrawMember(op, m);
         this.save();
+        if (stopRef && this.host.leadSend)
+            await this.host
+                .leadSend({
+                    lead: op.lead,
+                    child: stopRef,
+                    text: 'Stop here: the user withdrew you from this operation. Leave your work as it is and do nothing more.',
+                })
+                .catch(() => undefined);
         return this.opView(op);
     }
 

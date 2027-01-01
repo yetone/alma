@@ -420,10 +420,14 @@ func (s *Service) Debrief(ctx context.Context, b *jsonx.Object) (any, error) {
 		for _, u := range units {
 			var m *Member
 			for _, y := range op.Members {
-				if y.UnitID == u.ID {
+				if y.UnitID != u.ID {
+					continue
+				}
+				if y.State != "withdrawn" {
 					m = y
 					break
 				}
+				m = y
 			}
 			if m != nil && m.State == "withdrawn" && len(m.Segments) == 0 {
 				continue
@@ -680,7 +684,7 @@ func (s *Service) Tick(ctx context.Context) {
 			}
 			if m == nil {
 				for _, y := range op.Members {
-					if y.Ref == "" && strings.HasPrefix(strings.ToLower(c.Title), y.Callsign+":") {
+					if y.Ref == "" && y.State != "withdrawn" && strings.HasPrefix(strings.ToLower(c.Title), y.Callsign+":") {
 						m = y
 						break
 					}
@@ -1170,12 +1174,17 @@ func (s *Service) newMember(u *Unit, sl Slot, base string) *Member {
 }
 
 func memberOf(op *Op, callsign string) *Member {
+	var withdrawn *Member
 	for _, m := range op.Members {
-		if m.Callsign == callsign {
+		if m.Callsign != callsign {
+			continue
+		}
+		if m.State != "withdrawn" {
 			return m
 		}
+		withdrawn = m
 	}
-	return nil
+	return withdrawn
 }
 
 func (s *Service) member(op *Op, callsign any) (*Member, error) {
@@ -1471,8 +1480,10 @@ func (s *Service) Plan(b *jsonx.Object) (any, error) {
 		}
 	}
 	for _, m := range op.Members {
-		if r, ok := first[m.Callsign]; ok {
-			m.Round = r
+		if m.State != "withdrawn" {
+			if r, ok := first[m.Callsign]; ok {
+				m.Round = r
+			}
 		}
 	}
 	confirm := defaultOrders.ConfirmBrief
@@ -2053,7 +2064,8 @@ func areaSlot(u *Unit, area string) Slot {
 }
 
 // Swap is another model for a member, or another unit in its place.
-func (s *Service) Swap(b *jsonx.Object) (any, error) {
+func (s *Service) Swap(ctx context.Context, b *jsonx.Object) (any, error) {
+	ctx = context.WithoutCancel(ctx)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	op, err := s.userOp(b)
@@ -2066,6 +2078,7 @@ func (s *Service) Swap(b *jsonx.Object) (any, error) {
 	}
 	model := str(b.Val("model"))
 	T := titleCase(m.Callsign)
+	stopRef, stopLead := "", op.Lead
 	switch {
 	case str(b.Val("unit")) != "":
 		u, err := s.findUnit(b.Val("unit"))
@@ -2074,6 +2087,9 @@ func (s *Service) Swap(b *jsonx.Object) (any, error) {
 		}
 		if slices.ContainsFunc(op.Members, func(x *Member) bool { return x.UnitID == u.ID && x.State != "withdrawn" }) {
 			return nil, lerr(409, titleCase(u.Callsign)+" is already in this operation")
+		}
+		if m.Ref != "" && slices.Contains(liveStates, m.State) {
+			stopRef = m.Ref
 		}
 		n := s.newMember(u, areaSlot(u, m.Area), m.Base)
 		n.Round = m.Round
@@ -2112,6 +2128,7 @@ func (s *Service) Swap(b *jsonx.Object) (any, error) {
 		return nil, lerr(400, "unit or model required")
 	}
 	s.save()
+	s.stopMember(ctx, stopLead, stopRef, "Stop here: the user swapped you out of this operation. Leave your work as it is and do nothing more.")
 	return s.opView(op), nil
 }
 
@@ -2197,18 +2214,27 @@ func (s *Service) Withdraw(ctx context.Context, b *jsonx.Object) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if m.Ref != "" && slices.Contains(liveStates, m.State) && s.host.StopTurn != nil {
-		ref := m.Ref
-		s.goBg(func() { s.endTurns(ctx, []string{ref}) })
-	} else if m.Ref != "" && slices.Contains(liveStates, m.State) && s.host.LeadSend != nil {
-		lead, ref := op.Lead, m.Ref
-		s.unlocked(func() {
-			_ = s.host.LeadSend(ctx, lead, ref, "Stop here: the user withdrew you from this operation. Leave your work as it is and do nothing more.")
-		})
+	stopRef, stopLead := "", op.Lead
+	if m.Ref != "" && slices.Contains(liveStates, m.State) {
+		stopRef = m.Ref
 	}
 	s.withdrawMember(op, m, false)
 	s.save()
+	s.stopMember(ctx, stopLead, stopRef, "Stop here: the user withdrew you from this operation. Leave your work as it is and do nothing more.")
 	return s.opView(op), nil
+}
+
+func (s *Service) stopMember(ctx context.Context, lead, ref, msg string) {
+	if ref == "" {
+		return
+	}
+	if s.host.StopTurn != nil {
+		s.goBg(func() { s.endTurns(ctx, []string{ref}) })
+	} else if s.host.LeadSend != nil {
+		s.unlocked(func() {
+			_ = s.host.LeadSend(ctx, lead, ref, msg)
+		})
+	}
 }
 
 func (s *Service) withdrawMember(op *Op, m *Member, quiet bool) {

@@ -581,9 +581,9 @@ describe('LegionService: the battle', () => {
         const d = await svc.deploy({ squad: s.id, task: 'Ship it' });
         expect(d.op.phase).toBe('briefing'); // a scout means a briefing
         svc.plan({ op: d.op.id, plan });
-        svc.swap({ op: d.op.id, callsign: 'charlie', model: 'opus' });
+        await svc.swap({ op: d.op.id, callsign: 'charlie', model: 'opus' });
         expect(svc.op({ op: d.op.id }).op.members!.find(m => m.callsign === 'charlie')!.model).toBe('opus');
-        svc.swap({ op: d.op.id, callsign: 'delta', unit: spare.callsign });
+        await svc.swap({ op: d.op.id, callsign: 'delta', unit: spare.callsign });
         let v = svc.op({ op: d.op.id });
         expect(v.op.members!.find(m => m.callsign === 'delta')!.state).toBe('withdrawn');
         expect(v.op.rounds![1].tasks.map(t => t.callsign)).toContain(spare.callsign);
@@ -593,6 +593,43 @@ describe('LegionService: the battle', () => {
         expect(helper).toBeTruthy();
         await svc.withdraw({ op: d.op.id, callsign: helper.callsign });
         expect(svc.op({ op: d.op.id }).op.members!.find(m => m.callsign === helper.callsign)!.state).toBe('withdrawn');
+    });
+
+    it('swap(unit) stops a live member and prefers the active entry when a withdrawn unit is swapped back', async () => {
+        const s = await svc.scaffold({ projectId: 'p1' });
+        svc.updateSquad({ squad: s.id, orders: { confirmBrief: false } });
+        const spare = svc.recruit({ role: 'eng', agent: 'codex' });
+        const d = await svc.deploy({ squad: s.id, task: 'Ship it' });
+        svc.plan({ op: d.op.id, plan });
+
+        const first = await svc.spawn({ op: d.op.id, callsign: 'delta', text: 'build web' });
+        children.find(c => c.ref === first.ref)!.state = 'working';
+        await svc.tick();
+
+        // Swapping only the model leaves the running session alone.
+        await svc.swap({ op: d.op.id, callsign: 'delta', model: 'opus' });
+        expect(sentTo).toEqual([]);
+
+        // Swapping the unit stops the live session before handing off.
+        await svc.swap({ op: d.op.id, callsign: 'delta', unit: spare.callsign });
+        expect(sentTo).toHaveLength(1);
+        expect(sentTo[0].child).toBe(first.ref);
+        expect(sentTo[0].text).toMatch(/Stop here:/);
+
+        // Swapping the previously withdrawn unit back appends a new active entry;
+        // callsign lookups must resolve it instead of the older withdrawn record.
+        await svc.swap({ op: d.op.id, callsign: spare.callsign, unit: 'delta' });
+        const second = await svc.spawn({ op: d.op.id, callsign: 'delta', text: 'finish web' });
+        expect(second.ref).not.toBe(first.ref);
+        const deltas = svc.op({ op: d.op.id }).op.members!.filter(m => m.callsign === 'delta');
+        expect(deltas.map(m => m.state)).toEqual(['withdrawn', 'starting']);
+
+        await svc.order({ op: d.op.id, callsign: 'delta', text: 'check tests' });
+        expect(sentTo[sentTo.length - 1]).toEqual({ child: second.ref, text: 'check tests' });
+
+        await svc.withdraw({ op: d.op.id, callsign: 'delta' });
+        expect(sentTo[sentTo.length - 1].child).toBe(second.ref);
+        await expect(svc.spawn({ op: d.op.id, callsign: 'delta', text: 'again' })).rejects.toThrow(/Delta was withdrawn by the user/);
     });
 
     it('exports and imports a unit with its record', async () => {
