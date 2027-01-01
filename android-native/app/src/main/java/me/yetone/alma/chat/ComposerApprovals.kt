@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.design.*
@@ -35,23 +36,30 @@ internal fun <T : AsksInChat> composerApprovals(all: List<T>, threadId: String, 
     return own + others.filter { a -> a.threadId?.let(alsoOf) == true }
 }
 
+/** In the composer's column, given what the rest of it leaves (`weight`, not
+ *  filled): the card is measured after the composer and scrolls inside.
+ *  [header] is where the page's header ends. */
 @Composable
-fun ComposerApprovals(threadId: String, personal: Boolean, modifier: Modifier = Modifier) {
+fun ComposerApprovals(threadId: String, personal: Boolean, header: Dp, modifier: Modifier = Modifier) {
     val app = LocalApp.current ?: return
     val waiting = app.composerApprovals(threadId, personal)
     var last by remember { mutableStateOf<PendingApproval?>(null) }
     waiting.firstOrNull()?.let { last = it }
     AnimatedVisibility(
         waiting.isNotEmpty(),
+        modifier,
         enter = fadeIn(tween(200, easing = composerAskEase)),
         exit = fadeOut(tween(150, easing = composerAskEase)),
     ) {
         val a = last ?: return@AnimatedVisibility
         val elsewhere = a.threadId?.takeIf { it != threadId }
         val more = waiting.size - 1
-        Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(
+            Modifier.padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             ComposerAskHead(elsewhere, more)
-            key(a.requestId) { ApprovalCard(a) }
+            key(a.requestId) { ApprovalCard(a, ceiling = header + QUESTION_CLEAR) }
         }
     }
 }

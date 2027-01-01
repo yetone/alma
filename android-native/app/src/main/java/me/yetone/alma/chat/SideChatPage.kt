@@ -987,7 +987,7 @@ private fun SideChatReading(
                     .imePadding().iosBottomSafeArea()
                     .offset { IntOffset(0, round(restPx()).toInt()) },
             ) {
-                ComposerApprovals(model.threadId, false, Modifier.padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, bottom = 8.dp))
+                ComposerApprovals(model.threadId, false, 0.dp, Modifier.weight(1f, fill = false))
                 ComposerQuestions(model.threadId, false, 0.dp, Modifier.weight(1f, fill = false))
                 SideChatStrip(app, model, messages, ::bringBack)
                 ComposerView(model, placeholder = L10n.tr("Ask a side question…"))

@@ -19,6 +19,9 @@ struct ApprovalCards: View {
 
 struct ApprovalCard: View {
     let request: PendingApproval
+    /// The height it may have: past it the command and description scroll,
+    /// Deny and Allow staying in reach. Nil: as tall as it is.
+    var room: CGFloat? = nil
     @AppEnvironment private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var sending = false
@@ -30,25 +33,43 @@ struct ApprovalCard: View {
         return m
     }
 
+    private var descriptionText: String? {
+        guard let d = request.description, !d.isEmpty else { return nil }
+        return d
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        PromptCardLayout(spacing: 10, room: room.map { max(0, $0 - 28) }, least: 64) {
             HStack(spacing: 6) {
                 Image(systemName: "hand.raised.fill").foregroundStyle(request.danger ? Theme.Text.destructive : Theme.Status.waiting)
                 // The server words it in English; a known title reads in the app's language.
                 Text(LocalizedStringKey(request.title.isEmpty ? "Allow Bash Command?" : request.title))
                     .font(.subheadline.weight(.semibold))
             }
-            if let c = asked {
-                Text(c)
-                    .font(.system(.footnote, design: .monospaced))
-                    .lineLimit(6)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
-                    .background(Theme.Text.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            }
-            if let d = request.description, !d.isEmpty {
-                Text(d).font(.footnote).foregroundStyle(Theme.Text.secondary)
+            if asked != nil || descriptionText != nil {
+                ScrollView(.vertical) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if let c = asked {
+                            Text(c)
+                                .font(.system(.footnote, design: .monospaced))
+                                .lineLimit(room == nil ? 6 : nil)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(10)
+                                .background(Theme.Text.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        }
+                        if let d = descriptionText {
+                            Text(d)
+                                .font(.footnote)
+                                .foregroundStyle(Theme.Text.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .layoutValue(key: PromptCardScrolls.self, value: 2)
             }
             HStack(spacing: 8) {
                 button("Deny", action: "deny", filled: false)
@@ -79,6 +100,7 @@ struct ApprovalCard: View {
         }
         .padding(14)
         .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(chosenAction != nil ? Theme.Text.primary.opacity(0.28) : Theme.Status.waiting.opacity(0.35), lineWidth: 1)

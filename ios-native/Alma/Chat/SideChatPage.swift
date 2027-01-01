@@ -464,7 +464,7 @@ private struct SideChatPage: View {
             }
             .bottomBand(page: Theme.Personal.page) {
                 VStack(spacing: 8) {
-                    ComposerApprovals(threadId: model.threadId, personal: false)
+                    ComposerApprovals(threadId: model.threadId, personal: false, room: questionRoom)
                         .padding(.horizontal, Theme.Spacing.gutter)
                     ComposerQuestions(threadId: model.threadId, personal: false, room: questionRoom)
                         .padding(.horizontal, Theme.Spacing.gutter)

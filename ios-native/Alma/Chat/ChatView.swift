@@ -999,7 +999,7 @@ struct ChatView: View {
                     .transition(.opacity)
                 }
                 // What this chat waits on, to Allow or Deny (Discord: fan).
-                ComposerApprovals(threadId: model.threadId, personal: personalChat)
+                ComposerApprovals(threadId: model.threadId, personal: personalChat, room: questionRoom)
                     .padding(.horizontal, Theme.Spacing.gutter)
                 // And what it asks.
                 ComposerQuestions(threadId: model.threadId, personal: personalChat, room: questionRoom)

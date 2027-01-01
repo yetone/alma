@@ -42,7 +42,25 @@ class ApprovalOverComposerTest {
 
     @Test fun aSubagentsRequestInAChat() = check("subagent", personal = false, state = "input-available", call = "not-here")
 
-    private fun check(id: String, personal: Boolean, state: String, call: String) {
+    /** Longer than the screen: it scrolls inside, Allow and Deny stay in reach. */
+    @Test fun aLongOneStaysOnTheScreen() {
+        val body = (1..80).joinToString("\n") { "echo 'line $it of a very long command waiting for approval'" }
+        check(
+            "long",
+            personal = true,
+            state = "approval-requested",
+            call = "c1",
+            approval = PendingApproval("r1", "long", "c1", "Allow Bash Command?", body, "Execute: $body", false),
+        )
+    }
+
+    private fun check(
+        id: String,
+        personal: Boolean,
+        state: String,
+        call: String,
+        approval: PendingApproval = PendingApproval("r1", id, call, "Allow ACP Tool Permission?", null, null, false, "ACP requested permission for tool: Write"),
+    ) {
         val app = AppModel()
         val model = ThreadModel.draft(id, null, app, lazy = true)
         fun add(m: String, role: String, parts: String) = model.handle(
@@ -54,9 +72,7 @@ class ApprovalOverComposerTest {
         add("u", "user", """[{"type":"text","text":"Write the file","state":"done"}]""")
         add("a", "assistant", """[{"type":"tool-Bash","toolCallId":"c1","state":"$state","input":{"command":"ls"}}]""")
         model.handle(ThreadEvent.local("thread_generating", JsonValue.parse("""{"isGenerating":true}""")!!))
-        app.seedApprovalsForTesting(
-            listOf(PendingApproval("r1", id, call, "Allow ACP Tool Permission?", null, null, false, "ACP requested permission for tool: Write")),
-        )
+        app.seedApprovalsForTesting(listOf(approval))
         ActivityScenario.launch(AlmaActivity::class.java).use { scenario ->
             scenario.onActivity { a ->
                 a.setContent {
@@ -66,14 +82,21 @@ class ApprovalOverComposerTest {
             val end = SystemClock.uptimeMillis() + 15_000
             while (field() == null && SystemClock.uptimeMillis() < end) Thread.sleep(200)
             Thread.sleep(2500)
-            val asks = all { it.text?.toString()?.contains("ACP requested permission for tool: Write") == true }
+            val title = all { it.text?.toString() == approval.title }
+            val allow = all { it.text?.toString() == "Allow" }
+            val deny = all { it.text?.toString() == "Deny" }
             val composer = field()
-            println("APPROVAL $id asks=${asks.map { it.toShortString() }} field=${composer?.toShortString()}")
-            assertEquals("one card", 1, asks.size)
-            assertTrue("over the composer", asks[0].bottom < composer!!.top)
+            println("APPROVAL $id title=${title.map { it.toShortString() }} allow=${allow.map { it.toShortString() }} field=${composer?.toShortString()}")
+            assertEquals("one card", 1, title.size)
+            assertEquals("allow button visible", 1, allow.size)
+            assertEquals("deny button visible", 1, deny.size)
+            assertTrue("allow over the composer", allow[0].bottom < composer!!.top)
+            assertTrue("deny over the composer", deny[0].bottom < composer.top)
+            val density = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
+            assertTrue("clear of the header", title[0].top > 54 * density)
             scenario.onActivity { app.seedApprovalsForTesting(emptyList()) }
             Thread.sleep(800)
-            assertTrue("gone once answered", all { it.text?.toString()?.contains("ACP requested permission") == true }.isEmpty())
+            assertTrue("gone once answered", all { it.text?.toString() == "Allow" }.isEmpty())
         }
     }
 

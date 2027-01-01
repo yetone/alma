@@ -12,7 +12,10 @@ import SwiftUI
 struct ComposerApprovals: View {
     let threadId: String
     let personal: Bool
+    let room: QuestionRoom
     @AppEnvironment private var app
+    /// What stands over the card in the composer's column.
+    @State private var above: CGFloat = 0
 
     /// What waits over the composer of `threadId`: its own requests first,
     /// each one, then those of the chats `alsoOf` names.
@@ -28,8 +31,9 @@ struct ComposerApprovals: View {
             let elsewhere = a.threadId == threadId ? nil : a.threadId
             VStack(alignment: .leading, spacing: 6) {
                 ComposerAskHead(elsewhere: elsewhere, more: waiting.count - 1)
-                ApprovalCard(request: a)
+                ApprovalCard(request: a, room: room.height(under: above))
                     .id(a.requestId)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(ComposerQuestions.column)).minY.rounded() } action: { above = $0 }
             }
             .transition(.opacity)
         }

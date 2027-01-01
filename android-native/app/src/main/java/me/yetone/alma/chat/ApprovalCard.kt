@@ -9,17 +9,23 @@ package me.yetone.alma.chat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import me.yetone.alma.agents.PromptCardLayout
+import me.yetone.alma.agents.PromptCardScrolls
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.design.*
 import me.yetone.alma.networking.PendingApproval
@@ -33,8 +39,11 @@ fun ApprovalCards(parts: List<Part>) {
     ApprovalCard(a)
 }
 
+/** [ceiling]: how far short of the page's top it ends; past that the command
+ *  and description scroll, Deny and Allow staying in reach. Null in a page
+ *  that scrolls itself: as tall as it is. */
 @Composable
-fun ApprovalCard(request: PendingApproval) {
+fun ApprovalCard(request: PendingApproval, ceiling: Dp? = null) {
     val app = LocalApp.current ?: return
     val scope = rememberCoroutineScope()
     val reduceMotion = LocalReduceMotion.current || plainEffects
@@ -56,11 +65,12 @@ fun ApprovalCard(request: PendingApproval) {
         }
     }
     val shape = RoundedCornerShape(16.dp)
-    Column(
+    PromptCardLayout(
+        spacing = 10.dp,
+        ceiling = ceiling ?: 0.dp,
         Modifier.fillMaxWidth().clip(shape).background(Theme.Surface.code)
             .border(1.dp, if (chosenAction != null) Theme.Text.primary.copy(alpha = 0.28f) else Theme.Status.waiting.copy(alpha = 0.35f), shape)
             .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Sym("hand.raised.fill", IosFont.subheadline, if (request.danger) Theme.Text.destructive else Theme.Status.waiting)
@@ -68,15 +78,24 @@ fun ApprovalCard(request: PendingApproval) {
             T(request.title.ifEmpty { "Allow Bash Command?" }, IosFont.subheadline.semibold)
         }
         val asked = request.asked
-        asked?.let { c ->
-            T(
-                c, IosFont.footnote.copy(fontFamily = FontFamily.Monospace), Theme.Text.primary,
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                    .background(Theme.Text.primary.copy(alpha = 0.05f)).padding(10.dp),
-                maxLines = 6,
-            )
+        val description = request.description?.takeIf { it.isNotEmpty() }
+        if (asked != null || description != null) {
+            Column(
+                Modifier.layoutId(PromptCardScrolls.Choices).fillMaxWidth()
+                    .then(if (ceiling != null) Modifier.verticalScroll(rememberScrollState()) else Modifier),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                asked?.let { c ->
+                    T(
+                        c, IosFont.footnote.copy(fontFamily = FontFamily.Monospace), Theme.Text.primary,
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                            .background(Theme.Text.primary.copy(alpha = 0.05f)).padding(10.dp),
+                        maxLines = if (ceiling != null) Int.MAX_VALUE else 6,
+                    )
+                }
+                description?.let { T(it, IosFont.footnote, Sys.secondaryLabel) }
+            }
         }
-        request.description?.takeIf { it.isNotEmpty() }?.let { T(it, IosFont.footnote, Sys.secondaryLabel) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ApprovalButton("Deny", filled = false, picked = chosenAction == "deny", reduceMotion = reduceMotion, enabled = !sending) { answer("deny", false) }
             ApprovalButton("Allow in Chat", filled = false, picked = chosenAction == "allow_always", reduceMotion = reduceMotion, enabled = !sending) { answer("allow_always", false) }
