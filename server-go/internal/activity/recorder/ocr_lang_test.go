@@ -235,7 +235,7 @@ func TestWindowsFocusPollWindowTitleAndSnapshots(t *testing.T) {
 		o.GOOS = "windows"
 		o.OCRFunc = func(context.Context, string, string) (string, error) { return "", nil }
 		o.HostShot = func(ctx context.Context, maxWidth int, quality float64) ([]byte, error) {
-			p, err := o.Shot(ctx, filepath.Join(t.TempDir(), "win.jpg"), maxWidth, quality)
+			p, err := o.Shot(ctx, filepath.Join(t.TempDir(), "win.jpg"), maxWidth, quality, 0)
 			if err != nil {
 				return nil, err
 			}
@@ -318,7 +318,7 @@ func TestWindowsFocusPollTitleUpdateWhileIdle(t *testing.T) {
 		o.GOOS = "windows"
 		o.OCRFunc = func(context.Context, string, string) (string, error) { return "", nil }
 		o.HostShot = func(ctx context.Context, maxWidth int, quality float64) ([]byte, error) {
-			p, err := o.Shot(ctx, filepath.Join(t.TempDir(), "idle.jpg"), maxWidth, quality)
+			p, err := o.Shot(ctx, filepath.Join(t.TempDir(), "idle.jpg"), maxWidth, quality, 0)
 			if err != nil {
 				return nil, err
 			}
@@ -383,7 +383,7 @@ func TestWindowsOCRPipeline(t *testing.T) {
 	}, func(o *Options) {
 		o.GOOS = "windows"
 		o.HostShot = func(ctx context.Context, maxWidth int, quality float64) ([]byte, error) {
-			p, err := o.Shot(ctx, filepath.Join(t.TempDir(), "ocr.jpg"), maxWidth, quality)
+			p, err := o.Shot(ctx, filepath.Join(t.TempDir(), "ocr.jpg"), maxWidth, quality, 0)
 			if err != nil {
 				return nil, err
 			}

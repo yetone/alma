@@ -95,6 +95,10 @@ type screen struct {
 	box image.Rectangle
 	err error
 	n   int
+	// asked is the display of every shot, in order; displayErr fails the
+	// shots of the displays it names.
+	asked      []int
+	displayErr map[int]error
 }
 
 func (s *screen) set(bg color.RGBA, box image.Rectangle) {
@@ -104,10 +108,14 @@ func (s *screen) set(bg color.RGBA, box image.Rectangle) {
 }
 
 // shot is computerUseManager.shotDisplay over a 1280x720 display.
-func (s *screen) shot(_ context.Context, out string, maxWidth int, quality float64) (string, error) {
+func (s *screen) shot(_ context.Context, out string, maxWidth int, quality float64, displayID int) (string, error) {
 	s.mu.Lock()
 	bg, box, err := s.bg, s.box, s.err
 	s.n++
+	s.asked = append(s.asked, displayID)
+	if derr := s.displayErr[displayID]; derr != nil {
+		err = derr
+	}
 	s.mu.Unlock()
 	if err != nil {
 		return "", err
@@ -135,6 +143,13 @@ func (s *screen) shots() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.n
+}
+
+// displays is the display of each shot so far, in order.
+func (s *screen) displays() []int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]int(nil), s.asked...)
 }
 
 type harness struct {
@@ -717,7 +732,7 @@ func TestHostShotOffMacOS(t *testing.T) {
 			mu.Lock()
 			asked = append(asked, maxWidth)
 			mu.Unlock()
-			p, err := o.Shot(ctx, filepath.Join(t.TempDir(), "x.jpg"), maxWidth, quality)
+			p, err := o.Shot(ctx, filepath.Join(t.TempDir(), "x.jpg"), maxWidth, quality, 0)
 			if err != nil {
 				return nil, err
 			}
@@ -755,6 +770,110 @@ func TestHostShotOffMacOS(t *testing.T) {
 	h.clock.advance(120 * time.Second)
 	h.settle()
 	if !h.logged(errNoScreenSource + " (the Alma app's screen capture is not registered)") {
+		t.Fatalf("logs: %v", h.logs)
+	}
+}
+
+// A Mac with a second monitor: the frames are of the display the user is
+// working on, the daemon asked which one once per capture, for the compare
+// frame and the full frame alike.
+func TestCaptureFollowsTheActiveDisplay(t *testing.T) {
+	var mu sync.Mutex
+	asks := 0
+	h := newHarness(t, nil, func(o *Options) {
+		o.ActiveDisplay = func(context.Context) (int, error) {
+			mu.Lock()
+			asks++
+			mu.Unlock()
+			return 7, nil
+		}
+	})
+	h.r.Start()
+	h.settle()
+	h.input("app_focus", "bundleId", "com.apple.Safari", "appName", "Safari")
+	if n := h.count(`SELECT COUNT(*) FROM activity_snapshots`); n != 1 {
+		t.Fatalf("snapshots = %d, want 1", n)
+	}
+	// app_focus took a compare frame and a full one, of the one display.
+	if got := fmt.Sprint(h.scr.displays()); got != "[7 7]" {
+		t.Fatalf("displays shot: %s, want [7 7]", got)
+	}
+	if snap := h.rows(`SELECT width, height FROM activity_snapshots`); snap[0] != "1280|720" {
+		t.Fatalf("snapshot: %v", snap)
+	}
+	// The same screen after the debounce: a duplicate, but of the display
+	// the user is on.
+	h.clock.advance(4 * time.Second)
+	h.input("click", "x", 10.0, "y", 20.0, "button", "left")
+	if got := fmt.Sprint(h.scr.displays()); got != "[7 7 7]" {
+		t.Fatalf("displays shot: %s, want [7 7 7]", got)
+	}
+	mu.Lock()
+	n := asks
+	mu.Unlock()
+	if n != 2 { // one per capture, not one per frame
+		t.Fatalf("the active display was asked %d times for two captures", n)
+	}
+	if n := strings.Count(strings.Join(h.logs, "\n"), "[ActivityRecorder] capturing display 7"); n != 1 {
+		t.Fatalf("the display was logged %d times, want once: %v", n, h.logs)
+	}
+}
+
+// No display to follow: the primary display is what the recorder always
+// shot, the frames go on and nothing is logged about displays.
+func TestPrimaryDisplayWhenTheActiveOneIsUnknown(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		active func(context.Context) (int, error)
+	}{
+		{"error", func(context.Context) (int, error) { return 0, fmt.Errorf("screen_windows: no focused window") }},
+		{"no display", func(context.Context) (int, error) { return 0, nil }},
+		{"not wired", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, nil, func(o *Options) { o.ActiveDisplay = tc.active })
+			h.r.Start()
+			h.settle()
+			h.input("app_focus", "bundleId", "com.apple.Safari", "appName", "Safari")
+			if n := h.count(`SELECT COUNT(*) FROM activity_snapshots`); n != 1 {
+				t.Fatalf("snapshots = %d, want 1", n)
+			}
+			for _, id := range h.scr.displays() {
+				if id != 0 {
+					t.Fatalf("displays shot: %v, want the primary display", h.scr.displays())
+				}
+			}
+			if h.logged("capturing display") {
+				t.Fatalf("logs: %v", h.logs)
+			}
+		})
+	}
+}
+
+// The display the user was on went away (unplugged, asleep): the primary
+// display instead, in the same capture, and the frame is stored.
+func TestActiveDisplayGoneFallsBackToThePrimary(t *testing.T) {
+	h := newHarness(t, nil, func(o *Options) {
+		o.ActiveDisplay = func(context.Context) (int, error) { return 7, nil }
+	})
+	h.scr.mu.Lock()
+	h.scr.displayErr = map[int]error{7: fmt.Errorf("The display could not be captured")}
+	h.scr.mu.Unlock()
+	h.r.Start()
+	h.settle()
+	h.input("app_focus", "bundleId", "com.apple.Safari", "appName", "Safari")
+	if n := h.count(`SELECT COUNT(*) FROM activity_snapshots`); n != 1 {
+		t.Fatalf("snapshots = %d, want 1", n)
+	}
+	// The compare frame's shot of that display failed, the primary one
+	// answered it, and the full frame asked the primary straight away.
+	if got := fmt.Sprint(h.scr.displays()); got != "[7 0 0]" {
+		t.Fatalf("displays shot: %s, want [7 0 0]", got)
+	}
+	if !h.logged("display 7: The display could not be captured; the primary display instead") {
+		t.Fatalf("logs: %v", h.logs)
+	}
+	if !h.logged("[ActivityRecorder] capturing the primary display") {
 		t.Fatalf("logs: %v", h.logs)
 	}
 }

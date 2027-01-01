@@ -109,10 +109,14 @@ type Options struct {
 	// Logf is console.log/warn/error (log.Printf when nil).
 	Logf func(format string, args ...any)
 	// Shot is computerUseManager.shotDisplay: the daemon writes a JPEG of
-	// the primary display at out, its long edge at most maxWidth, and
-	// answers the path it wrote. ShotAvailable is isAvailable().
-	Shot          func(ctx context.Context, out string, maxWidth int, quality float64) (string, error)
+	// the display displayID (0: the primary one) at out, its long edge at
+	// most maxWidth, and answers the path it wrote. ShotAvailable is
+	// isAvailable(). ActiveDisplay is the display the user is working on
+	// (the frontmost window's): asked once per capture, and nil or an
+	// error keeps the primary display.
+	Shot          func(ctx context.Context, out string, maxWidth int, quality float64, displayID int) (string, error)
 	ShotAvailable func() bool
+	ActiveDisplay func(ctx context.Context) (int, error)
 	// HostShot is the native desktop app's JPEG of the primary display
 	// (capturehost's /screen/shot), off macOS: the headless server has no
 	// screen to capture there.
@@ -219,6 +223,7 @@ type Recorder struct {
 	lastInputAt         float64
 	captureInFlight     bool
 	useNative           int8 // 0 unknown, 1 in use, -1 unavailable
+	shotDisplay         int  // the display the frames come from (0: the primary one)
 	hostShotLogged      bool
 	grimShotLogged      bool
 	stops               int // stop() calls: one calls off a start waiting on the screencopy probe
@@ -511,6 +516,7 @@ func (r *Recorder) startLocked() {
 
 	_ = os.MkdirAll(r.snapshotsDir(), 0o755)
 	r.useNative = 0
+	r.shotDisplay = 0
 	_ = os.RemoveAll(r.captureTmpDir())
 	_ = os.MkdirAll(r.captureTmpDir(), 0o755)
 
@@ -1033,6 +1039,9 @@ func (r *Recorder) capture(trigger string, compareFirst bool, ts float64) (err e
 		r.mu.Unlock()
 	}()
 
+	// Once per capture: the compare frame and the full frame are of the
+	// one display the user is on.
+	r.resolveShotDisplay()
 	img, jp, cerr := r.captureScreen(compareFirst)
 	if cerr != nil {
 		r.bo.failure()
@@ -1238,6 +1247,45 @@ func (r *Recorder) captureViaHost(compareOnly bool, quality float64, tmp string)
 	return img, out, nil
 }
 
+// resolveShotDisplay picks the display the capture asks the daemon for:
+// the one the user is working on, so a Mac with a second monitor records
+// that screen and not only the built-in one. Unknown, one display, or a
+// daemon that can't say leaves the primary display, as it always was.
+func (r *Recorder) resolveShotDisplay() {
+	r.mu.Lock()
+	active := r.opt.ActiveDisplay
+	ask := active != nil && r.shouldTryNative()
+	parent := r.ctx
+	r.mu.Unlock()
+	if !ask {
+		return
+	}
+	id := 0
+	ctx, cancel := context.WithTimeout(parent, cuDisplayTimeout)
+	got, err := active(ctx)
+	cancel()
+	if err == nil && got > 0 {
+		id = got
+	}
+	r.setShotDisplay(id)
+}
+
+// setShotDisplay is the display the next frames come from, logged where it
+// changes: the size of a snapshot then says which screen it is of.
+func (r *Recorder) setShotDisplay(id int) {
+	r.mu.Lock()
+	prev := r.shotDisplay
+	r.shotDisplay = id
+	r.mu.Unlock()
+	switch {
+	case prev == id:
+	case id == 0:
+		r.logf("[ActivityRecorder] capturing the primary display")
+	default:
+		r.logf("[ActivityRecorder] capturing display %d", id)
+	}
+}
+
 func (r *Recorder) captureViaNativeDaemon(compareOnly bool, quality float64, tmp string) (*bitmap, string, error) {
 	maxWidth := fullCaptureMaxLongEdge
 	if compareOnly {
@@ -1247,7 +1295,18 @@ func (r *Recorder) captureViaNativeDaemon(compareOnly bool, quality float64, tmp
 	out := filepath.Join(tmp, "cap-"+randomUUID()[:8]+".jpg")
 	ctx, cancel := context.WithTimeout(r.ctx, 30*time.Second)
 	defer cancel()
-	p, err := r.opt.Shot(ctx, out, maxWidth, quality)
+	r.mu.Lock()
+	display := r.shotDisplay
+	r.mu.Unlock()
+	p, err := r.opt.Shot(ctx, out, maxWidth, quality, display)
+	if err != nil && display != 0 && ctx.Err() == nil {
+		// The display the user was on is gone (unplugged, asleep): the
+		// primary display is the one the recorder shot before, and the
+		// frames go on. A shot that ran out of time is not asked again.
+		r.logf("[ActivityRecorder] display %d: %v; the primary display instead", display, err)
+		r.setShotDisplay(0)
+		p, err = r.opt.Shot(ctx, out, maxWidth, quality, 0)
+	}
 	if err != nil {
 		return nil, "", err
 	}

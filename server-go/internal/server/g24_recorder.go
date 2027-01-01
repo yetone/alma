@@ -150,10 +150,12 @@ func (s *Server) goRecorder(ctx context.Context) (*recorder.Recorder, error) {
 	cu := g.cu
 	opt := recorder.Options{
 		DB: s.DB, Home: home, Logf: log.Printf,
-		Shot: func(_ context.Context, out string, maxWidth int, quality float64) (string, error) {
-			return cu.ShotDisplay(out, maxWidth, quality)
+		Shot: func(_ context.Context, out string, maxWidth int, quality float64, displayID int) (string, error) {
+			return cu.ShotDisplay(out, maxWidth, quality, displayID)
 		},
 		ShotAvailable: cu.Available,
+		// The display the user is working on: the frontmost window's.
+		ActiveDisplay: func(context.Context) (int, error) { return cu.ActiveDisplay() },
 		// Off macOS the native app takes the picture (Discord: bennyshi2020).
 		HostShot: func(ctx context.Context, maxWidth int, quality float64) ([]byte, error) {
 			if s.Capture == nil {
