@@ -53,7 +53,7 @@ func (s *Service) RecordACPEffortLevels(ctx context.Context, providerID, modelID
 		next = values
 		alma = levels
 	}
-	fastSame := fast == nil || (jsonx.Truthy(capVal("acpFastMode")) == *fast && jsonx.Truthy(capVal("acpUltrafast")) == ultra)
+	fastSame := fast == nil || (capVal("acpFastMode") == *fast && capVal("acpUltrafast") == ultra)
 	effortSame := sameEffortLevels(capVal("acpEffortLevels"), next) && (next == nil || sameEffortLevels(capVal("reasoningLevels"), alma))
 	if effortSame && fastSame {
 		return true
@@ -74,16 +74,9 @@ func (s *Service) RecordACPEffortLevels(ctx context.Context, providerID, modelID
 		}
 	}
 	if fast != nil {
-		if *fast {
-			caps.Set("acpFastMode", true)
-		} else {
-			caps.Delete("acpFastMode")
-		}
-		if ultra {
-			caps.Set("acpUltrafast", true)
-		} else if caps.Has("acpUltrafast") {
-			caps.Set("acpUltrafast", false) // the catalog's word doesn't bring it back
-		}
+		// Preserve explicit negatives across catalog backfills.
+		caps.Set("acpFastMode", *fast)
+		caps.Set("acpUltrafast", ultra)
 	}
 	updated := make([]any, len(models))
 	copy(updated, models)

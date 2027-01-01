@@ -180,42 +180,32 @@ export function isCodexAcpCommand(acpCommand: string | null | undefined, acpArgs
 
 type StoredModel = { id?: unknown; capabilities?: Record<string, unknown> | null };
 
-/**
- * Mark Fast and the thinking-depth levels the catalog gives a model, where
- * nothing is known yet: a model that has run a turn carries acpEffortLevels,
- * and what the live session showed then stays the truth. Returns null when
- * nothing changed.
- */
+/** Fill unknown speed and effort independently. Explicit session answers win. */
 export function withCodexCatalog<T extends StoredModel>(models: readonly T[], catalog: CodexCatalog): T[] | null {
     if (catalog.fast.size === 0 && catalog.effort.size === 0) return null;
     let changed = false;
     const next = models.map(m => {
         if (!m || typeof m.id !== 'string') return m;
-        let caps = m.capabilities ?? {};
+        const caps = m.capabilities ?? {};
+        const add: Record<string, unknown> = {};
+        // Older records can have effort levels without any speed information.
+        if (catalog.fast.has(m.id) && caps.acpFastMode === undefined) add.acpFastMode = true;
+        if (catalog.ultra.has(m.id) && (caps.acpFastMode ?? add.acpFastMode) && caps.acpUltrafast === undefined) {
+            add.acpUltrafast = true;
+        }
         if (caps.acpEffortLevels) {
-            // A model that ran before Alma knew Ultrafast has no word on it yet: the
-            // catalog's stands until its next session answers.
-            if (catalog.ultra.has(m.id) && caps.acpFastMode && caps.acpUltrafast === undefined) {
-                changed = true;
-                caps = { ...caps, acpUltrafast: true };
-                m = { ...m, capabilities: caps };
-            }
             // Re-derive reasoningLevels when an already-recorded raw list holds a newly supported level (e.g. persistent).
             if (catalog.effort.size > 0 && Array.isArray(caps.acpEffortLevels) && Array.isArray(caps.reasoningLevels)) {
                 const rawLevels = caps.acpEffortLevels.filter((v): v is string => typeof v === 'string');
                 const recomputed = acpAlmaEffortLevels(rawLevels);
                 if (recomputed.length > 0 && !sameAcpEffortLevels(caps.reasoningLevels as readonly string[], recomputed)) {
-                    changed = true;
-                    return { ...m, capabilities: { ...caps, reasoning: true, reasoningLevels: recomputed } };
+                    Object.assign(add, { reasoning: true, reasoningLevels: recomputed });
                 }
             }
-            return m;
+        } else {
+            const values = catalog.effort.get(m.id);
+            if (values) Object.assign(add, acpEffortCapabilities(values));
         }
-        const add: Record<string, unknown> = {};
-        if (catalog.fast.has(m.id) && !caps.acpFastMode) add.acpFastMode = true;
-        if (catalog.ultra.has(m.id) && caps.acpUltrafast === undefined) add.acpUltrafast = true;
-        const values = catalog.effort.get(m.id);
-        if (values) Object.assign(add, acpEffortCapabilities(values));
         if (Object.keys(add).length === 0) return m;
         changed = true;
         return { ...m, capabilities: { ...caps, ...add } };

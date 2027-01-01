@@ -70,7 +70,7 @@ describe('codex model catalog', () => {
         const models = [
             { id: 'gpt-6.2-sol', capabilities: { streaming: true } },
             // ran a turn: the live session's answer stands, even without Fast
-            { id: 'gpt-6.1-sol', capabilities: { acpEffortLevels: ['low', 'high'] } },
+            { id: 'gpt-6.1-sol', capabilities: { acpEffortLevels: ['low', 'high'], acpFastMode: false } },
             { id: 'gpt-6-sol', capabilities: { acpFastMode: true } },
             { id: 'other', capabilities: {} },
         ];
@@ -96,6 +96,23 @@ describe('codex model catalog', () => {
         expect(cat.effort.get('gpt-6.2-sol')).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
         expect(cat.effort.get('plain')).toEqual(['low', 'high']);
         expect(cat.effort.has('none')).toBe(false);
+    });
+
+    it('fills unknown speed flags independently of effort and respects live negatives', () => {
+        const cat = { fast: new Set(['sol']), ultra: new Set(['sol']), effort: new Map() };
+        const known = { acpEffortLevels: ['low'] };
+        const models = [
+            { id: 'sol', capabilities: known },
+            { id: 'sol', capabilities: { ...known, acpFastMode: false } },
+            { id: 'sol', capabilities: { acpFastMode: false } },
+            { id: 'sol', capabilities: { ...known, acpUltrafast: false } },
+        ];
+        const next = withCodexCatalog(models, cat)!;
+        expect(next[0].capabilities).toEqual({ ...known, acpFastMode: true, acpUltrafast: true });
+        expect(next[1]).toBe(models[1]);
+        expect(next[2]).toBe(models[2]);
+        expect(next[3].capabilities).toEqual({ ...known, acpFastMode: true, acpUltrafast: false });
+        expect(withCodexCatalog(next, cat)).toBeNull();
     });
 
     // Discord: jimmy — no Ultrafast in the speed menu.
@@ -191,6 +208,7 @@ describe('codex model catalog', () => {
         ];
         const healed = withCodexCatalog(stale, cat)!;
         expect(healed[0].capabilities).toEqual({
+            acpFastMode: true,
             reasoning: true,
             reasoningLevels: astraLevels,
             acpEffortLevels: astraLevels,

@@ -13368,10 +13368,17 @@ Write it in the same language as the user's message (or the agent's reply if the
                             }
                             // The session's thinking-depth option belongs to the model it runs now.
                             const currentAcpModel = (modelConfigOption as { currentValue?: unknown } | undefined)?.currentValue;
+                            const codex = isCodexAcpCommand(provider.acpCommand, provider.acpArgs);
+                            const speedCaps = (fast: boolean, ultra: boolean) => ({
+                                ...(codex || fast ? { acpFastMode: fast } : {}),
+                                ...(codex || ultra ? { acpUltrafast: ultra } : {}),
+                            });
+                            if (codex && typeof currentAcpModel === 'string') {
+                                (probedAcpModelIds ??= new Set()).add(currentAcpModel);
+                            }
                             const currentAcpEffortCaps = {
                                 ...acpEffortCapabilities(getAcpEffortValues(sessionAny as AcpSessionResponseLike)),
-                                ...(acpSupportsFast(sessionAny as AcpSessionResponseLike) ? { acpFastMode: true } : {}),
-                                ...(acpSupportsUltrafast(sessionAny as AcpSessionResponseLike) ? { acpUltrafast: true } : {}),
+                                ...speedCaps(acpSupportsFast(sessionAny as AcpSessionResponseLike), acpSupportsUltrafast(sessionAny as AcpSessionResponseLike)),
                             };
                             // Flatten both flat options ({value, name}) and grouped SessionConfigSelectGroup
                             // entries ({group, name, options}) used by DeepSeek Harness (`dsh --profile acp`) (X: @CNSA0422).
@@ -13455,8 +13462,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                                 const modelEffortCaps = probed
                                     ? {
                                           ...acpEffortCapabilities(probed.effortValues),
-                                          ...(probed.fast ? { acpFastMode: true } : {}),
-                                          ...(probed.ultrafast ? { acpUltrafast: true } : {}),
+                                          ...speedCaps(probed.fast, probed.ultrafast),
                                       }
                                     : modelId === currentAcpModel
                                       ? currentAcpEffortCaps
@@ -13476,7 +13482,7 @@ Write it in the same language as the user's message (or the agent's reply if the
 
                             // Codex shows its Fast switch and thinking depth for the current model
                             // only; its own catalog says what the others have (Discord: Sloan; X: @wzseng).
-                            if (isCodexAcpCommand(provider.acpCommand, provider.acpArgs)) {
+                            if (codex) {
                                 modelsWithCapabilities = withCodexCatalog(modelsWithCapabilities, readCodexCatalog()) ?? modelsWithCapabilities;
                             }
 
@@ -13578,8 +13584,11 @@ Write it in the same language as the user's message (or the agent's reply if the
                                     acpEffortLevels: existing.capabilities.acpEffortLevels,
                                 };
                             }
-                            if (existing?.capabilities?.acpFastMode && !caps?.acpFastMode) caps = { ...caps, acpFastMode: true };
-                            if (existing?.capabilities?.acpUltrafast !== undefined && caps?.acpUltrafast === undefined) {
+                            // A catalog fallback for an unprobed model must not erase a live negative.
+                            if (existing?.capabilities?.acpFastMode !== undefined) {
+                                caps = { ...caps, acpFastMode: existing.capabilities.acpFastMode };
+                            }
+                            if (existing?.capabilities?.acpUltrafast !== undefined) {
                                 caps = { ...caps, acpUltrafast: existing.capabilities.acpUltrafast };
                             }
                             return caps;
@@ -14026,7 +14035,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             // fast undefined: the reporter did not look (an older Go server), keep what is stored.
             const fastSame =
                 fast === undefined ||
-                (!!stored.capabilities?.acpFastMode === fast && !!stored.capabilities?.acpUltrafast === ultrafast);
+                (stored.capabilities?.acpFastMode === fast && stored.capabilities?.acpUltrafast === ultrafast);
             const hasNext = (next.acpEffortLevels?.length ?? 0) > 0;
             const effortSame =
                 sameAcpEffortLevels(stored.capabilities?.acpEffortLevels, next.acpEffortLevels ?? []) &&
@@ -14038,10 +14047,11 @@ Write it in the same language as the user's message (or the agent's reply if the
                 if (stored.capabilities?.acpEffortLevels) delete capabilities.reasoningLevels;
                 Object.assign(capabilities, next);
             }
-            if (fast === true) capabilities.acpFastMode = true;
-            else if (fast === false) delete capabilities.acpFastMode;
-            // A no is kept, so the catalog's word doesn't bring it back.
-            if (fast !== undefined && (ultrafast || capabilities.acpUltrafast !== undefined)) capabilities.acpUltrafast = ultrafast;
+            // Keep explicit negatives distinct from missing flags during catalog backfill.
+            if (fast !== undefined) {
+                capabilities.acpFastMode = fast;
+                capabilities.acpUltrafast = ultrafast;
+            }
             const updated = models.map((m, i) => (i === index ? { ...m, capabilities } : m));
             const updatedProvider = databaseService.updateProviderAvailableModels(providerId, updated);
             if (updatedProvider) this.broadcastProviderSync('provider_updated', updatedProvider);

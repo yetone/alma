@@ -25,7 +25,7 @@ func TestG279ACPEffortLevels(t *testing.T) {
 	if !r.svc.RecordACPEffortLevels(ctx, "acp1", "gpt-5", []string{"low", "medium", "high", "xhigh", "none"}, &yes, false) {
 		t.Fatal("not handled")
 	}
-	want := `[{"id":"gpt-5","name":"G","capabilities":{"vision":true,"reasoning":true,"reasoningLevels":["low","medium","high","xhigh"],"acpEffortLevels":["low","medium","high","xhigh","none"],"acpFastMode":true}},{"id":"other"}]`
+	want := `[{"id":"gpt-5","name":"G","capabilities":{"vision":true,"reasoning":true,"reasoningLevels":["low","medium","high","xhigh"],"acpEffortLevels":["low","medium","high","xhigh","none"],"acpFastMode":true,"acpUltrafast":false}},{"id":"other"}]`
 	if got := stored(); got != want {
 		t.Fatalf("stored\n%s\nwant\n%s", got, want)
 	}
@@ -39,7 +39,7 @@ func TestG279ACPEffortLevels(t *testing.T) {
 	}
 	// No Alma level: the agent's levels and the picker go; Fast off.
 	r.svc.RecordACPEffortLevels(ctx, "acp1", "gpt-5", []string{"turbo"}, &no, false)
-	want = `[{"id":"gpt-5","name":"H","capabilities":{"vision":true,"reasoning":true}},{"id":"other"}]`
+	want = `[{"id":"gpt-5","name":"H","capabilities":{"vision":true,"reasoning":true,"acpFastMode":false,"acpUltrafast":false}},{"id":"other"}]`
 	if got := stored(); got != want {
 		t.Fatalf("no levels\n%s\nwant\n%s", got, want)
 	}
@@ -75,7 +75,7 @@ func TestRecordACPUltrafast(t *testing.T) {
 		ultra bool
 		want  string
 	}{
-		{false, `"acpFastMode":true}`},
+		{false, `"acpFastMode":true,"acpUltrafast":false}`},
 		{true, `"acpFastMode":true,"acpUltrafast":true}`},
 		{false, `"acpFastMode":true,"acpUltrafast":false}`},
 		{true, `"acpFastMode":true,"acpUltrafast":true}`},

@@ -375,6 +375,7 @@ func (s *Service) discoveredModels(ctx context.Context, b []byte, acpCommand str
 		}
 	}
 
+	codex := isCodexAcpCommand(acpCommand, acpArgs)
 	buildEffortCaps := func(values []string, fast, ultra bool) *jsonx.Object {
 		o := jsonx.NewObject()
 		if levels := acpsession.AlmaEffortLevels(values); len(levels) > 0 {
@@ -382,11 +383,11 @@ func (s *Service) discoveredModels(ctx context.Context, b []byte, acpCommand str
 			o.Set("reasoningLevels", strs(levels))
 			o.Set("acpEffortLevels", strs(values))
 		}
-		if fast {
-			o.Set("acpFastMode", true)
+		if fast || codex {
+			o.Set("acpFastMode", fast)
 		}
-		if ultra {
-			o.Set("acpUltrafast", true)
+		if ultra || codex {
+			o.Set("acpUltrafast", ultra)
 		}
 		return o
 	}
@@ -471,10 +472,10 @@ func (s *Service) discoveredModels(ctx context.Context, b []byte, acpCommand str
 				caps.Set(k, effortCaps.Val(k))
 			}
 		}
-		list[i] = fetched{id: e.id, name: e.name, caps: caps, description: e.description, probedCaps: modelEffort != nil}
+		list[i] = fetched{id: e.id, name: e.name, caps: caps, description: e.description, probedCaps: modelEffort != nil || (codex && current == e.id)}
 	}
 
-	if isCodexAcpCommand(acpCommand, acpArgs) && s.CodexCatalogFile != nil {
+	if codex && s.CodexCatalogFile != nil {
 		objs := make([]any, len(list))
 		for i, f := range list {
 			o := jsonx.NewObject()
@@ -536,17 +537,13 @@ func keepACPCaps(caps *jsonx.Object, ex *jsonx.Object) *jsonx.Object {
 		}
 		out.Set("acpEffortLevels", exCaps.Val("acpEffortLevels"))
 	}
-	if jsonx.Truthy(exCaps.Val("acpFastMode")) && !jsonx.Truthy(caps.Val("acpFastMode")) {
-		if out == caps {
-			out = out.Clone()
+	for _, key := range []string{"acpFastMode", "acpUltrafast"} {
+		if v, ok := exCaps.Val(key).(bool); ok && v != caps.Val(key) {
+			if out == caps {
+				out = out.Clone()
+			}
+			out.Set(key, v)
 		}
-		out.Set("acpFastMode", true)
-	}
-	if v, ok := exCaps.Get("acpUltrafast"); ok && !caps.Has("acpUltrafast") {
-		if out == caps {
-			out = out.Clone()
-		}
-		out.Set("acpUltrafast", v)
 	}
 	return out
 }

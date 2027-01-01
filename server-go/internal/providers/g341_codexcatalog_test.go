@@ -157,7 +157,7 @@ func TestG341WithCodexCatalog(t *testing.T) {
 	}
 	stale := g341Models(t, `[{"id":"gpt-6.3-astra","capabilities":{"reasoning":true,"reasoningLevels":["low","medium","high","xhigh","max","ultra"],"acpEffortLevels":["low","medium","high","xhigh","max","ultra","persistent"]}}]`)
 	healed := withCodexCatalog(stale, astraCat)
-	wantHealed := `[{"id":"gpt-6.3-astra","capabilities":{"reasoning":true,"reasoningLevels":["low","medium","high","xhigh","max","ultra","persistent"],"acpEffortLevels":["low","medium","high","xhigh","max","ultra","persistent"]}}]`
+	wantHealed := `[{"id":"gpt-6.3-astra","capabilities":{"reasoning":true,"reasoningLevels":["low","medium","high","xhigh","max","ultra","persistent"],"acpEffortLevels":["low","medium","high","xhigh","max","ultra","persistent"],"acpFastMode":true}}]`
 	if got := jsonx.MarshalString(healed); got != wantHealed {
 		t.Fatalf("healed\n%s\nwant\n%s", got, wantHealed)
 	}
@@ -217,7 +217,7 @@ func TestG341CatalogUltrafast(t *testing.T) {
 		{"slug":"no","additional_speed_tiers":["fast","ultrafast"],"supported_reasoning_levels":["low"]},
 		{"slug":"plain","additional_speed_tiers":["fast"],"supported_reasoning_levels":["low"]}]}`))
 	next := withCodexCatalog(g341Models(t, `[{"id":"sol"},{"id":"tier"},
-		{"id":"ran","capabilities":{"reasoningLevels":["low"],"acpEffortLevels":["low"],"acpFastMode":true}},
+		{"id":"ran","capabilities":{"reasoningLevels":["low"],"acpEffortLevels":["low"]}},
 		{"id":"no","capabilities":{"reasoningLevels":["low"],"acpEffortLevels":["low"],"acpFastMode":true,"acpUltrafast":false}},
 		{"id":"plain"}]`), cat)
 	want := map[string]any{"sol": true, "tier": true, "ran": true, "no": false, "plain": nil}

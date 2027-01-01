@@ -224,6 +224,11 @@ func TestG442KeepACPCaps(t *testing.T) {
 	if jsonx.MarshalString(caps) != `{"streaming":true}` {
 		t.Error("caps changed in place")
 	}
+	negative := parse(`{"capabilities":{"acpFastMode":false,"acpUltrafast":false}}`)
+	fallback := parse(`{"acpFastMode":true,"acpUltrafast":true}`)
+	if got := jsonx.MarshalString(keepACPCaps(fallback, negative)); got != `{"acpFastMode":false,"acpUltrafast":false}` {
+		t.Errorf("lost live negatives: %s", got)
+	}
 	own := parse(`{"acpEffortLevels":["b"],"acpFastMode":true}`)
 	if got := keepACPCaps(own, ex); got != own {
 		t.Error("own depths replaced")

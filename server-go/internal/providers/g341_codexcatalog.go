@@ -130,6 +130,7 @@ func CodexCatalogPath(codexHome, home string) string {
 	}
 	return fallback
 }
+
 // readCodexCatalog is readCodexCatalog: empty when there is no readable one.
 func readCodexCatalog(file string) codexCatalog {
 	out := codexCatalog{fast: map[string]bool{}, ultra: map[string]bool{}, effort: map[string][]string{}}
@@ -223,10 +224,9 @@ func IsCodexACP(row *jsonx.Object) bool {
 	return isCodexAcpCommand(cmd, row.Val("acpArgs"))
 }
 
-// withCodexCatalog is withCodexCatalog: Fast and the thinking depths the
-// catalog gives a model where nothing is known yet (a model that ran a turn
-// carries acpEffortLevels, and the live session's answer stands). nil when
-// nothing changed.
+// withCodexCatalog adds what the catalog knows to the listed models.
+// Fill unknown speed and effort independently. Explicit session answers win.
+// nil when nothing changed.
 func withCodexCatalog(models []any, cat codexCatalog) []any {
 	if len(cat.fast) == 0 && len(cat.effort) == 0 {
 		return nil
@@ -252,15 +252,13 @@ func withCodexCatalog(models []any, cat codexCatalog) []any {
 		default:
 			continue // not an object: left as it is
 		}
-		// A model that ran before Alma knew Ultrafast has no word on it yet:
-		// the catalog's stands until its next session answers.
-		if cat.ultra[id] && jsonx.Truthy(caps.Val("acpFastMode")) && !caps.Has("acpUltrafast") {
-			changed = true
-			caps = caps.Clone()
-			caps.Set("acpUltrafast", true)
-			o = o.Clone()
-			o.Set("capabilities", caps)
-			next[i] = o
+		add := jsonx.NewObject()
+		fillFast := cat.fast[id] && !caps.Has("acpFastMode")
+		if fillFast {
+			add.Set("acpFastMode", true)
+		}
+		if cat.ultra[id] && (fillFast || jsonx.Truthy(caps.Val("acpFastMode"))) && !caps.Has("acpUltrafast") {
+			add.Set("acpUltrafast", true)
 		}
 		if jsonx.Truthy(caps.Val("acpEffortLevels")) {
 			// Re-derive reasoningLevels when an already-recorded raw list holds a newly supported level (e.g. persistent).
@@ -274,27 +272,13 @@ func withCodexCatalog(models []any, cat codexCatalog) []any {
 							}
 						}
 						if recomputed := acpsession.AlmaEffortLevels(rawLevels); len(recomputed) > 0 && !sameEffortLevels(caps.Val("reasoningLevels"), recomputed) {
-							changed = true
-							nc := caps.Clone()
-							nc.Set("reasoning", true)
-							nc.Set("reasoningLevels", strs(recomputed))
-							nm := o.Clone()
-							nm.Set("capabilities", nc)
-							next[i] = nm
+							add.Set("reasoning", true)
+							add.Set("reasoningLevels", strs(recomputed))
 						}
 					}
 				}
 			}
-			continue
-		}
-		add := jsonx.NewObject()
-		if cat.fast[id] && !jsonx.Truthy(caps.Val("acpFastMode")) {
-			add.Set("acpFastMode", true)
-		}
-		if cat.ultra[id] && !caps.Has("acpUltrafast") {
-			add.Set("acpUltrafast", true)
-		}
-		if values, ok := cat.effort[id]; ok {
+		} else if values, ok := cat.effort[id]; ok {
 			// acpEffortCapabilities
 			if levels := acpsession.AlmaEffortLevels(values); len(levels) > 0 {
 				add.Set("reasoning", true)
