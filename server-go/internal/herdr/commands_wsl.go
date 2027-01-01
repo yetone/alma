@@ -3,9 +3,11 @@ package herdr
 import (
 	"context"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
@@ -90,4 +92,28 @@ func wslHomeOf(distro string) string {
 	}
 	wslHomes.of[distro] = home
 	return home
+}
+
+// Windows can list the project but fail to follow .claude/skills through
+// the WSL share. Only ask the distro after that directory read fails.
+func resolveWslSkills(dir string) string {
+	if runtime.GOOS != "windows" {
+		return ""
+	}
+	return wslSkillTarget(dir, wslHomeExec)
+}
+
+func wslSkillTarget(dir string, run func(context.Context, ...string) ([]byte, error)) string {
+	distro, guest, ok := wslGuestFolder(dir)
+	if !ok || !wslDistroName.MatchString(distro) || strings.HasPrefix(distro, "-") || distro == "." || distro == ".." {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := run(ctx, "-d", distro, "-e", "readlink", "-en", "--", guest)
+	target := string(out)
+	if err != nil || !utf8.Valid(out) || !linuxAbs(target) || strings.ContainsAny(target, "\\\r\n\x00:") {
+		return ""
+	}
+	return wslShareRe.FindString(dir) + strings.ReplaceAll(target, "/", `\`)
 }

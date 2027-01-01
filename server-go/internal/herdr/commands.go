@@ -214,8 +214,19 @@ func markdownCommands(dir string, nested bool, prefix string, depth int) ([]name
 
 // skillDirs is skills(): a folder each, with a SKILL.md.
 func skillDirs(dir string) ([]namedFile, bool) {
+	return skillsIn(dir, nil)
+}
+
+func skillsIn(dir string, resolve func(string) string) ([]namedFile, bool) {
+	entries, err := os.ReadDir(dir)
+	if err != nil && resolve != nil {
+		if target := resolve(dir); target != "" && target != dir {
+			dir = target
+			entries = listCommandDir(dir)
+		}
+	}
 	var out []namedFile
-	for _, e := range listCommandDir(dir) {
+	for _, e := range entries {
 		n := e.Name()
 		if strings.HasPrefix(n, ".") || !entryIsDir(dir, e) {
 			continue
@@ -556,7 +567,7 @@ func listAgentCommands(agent string, roots commandRoots) ([]agentCommand, bool) 
 		if project != "" {
 			cmds, g := markdownCommands(filepath.Join(project, ".claude", "commands"), true, "", 0)
 			add(cmds, g, "command", nil)
-			sk, g := skillDirs(filepath.Join(project, ".claude", "skills"))
+			sk, g := skillsIn(filepath.Join(project, ".claude", "skills"), resolveWslSkills)
 			add(sk, g, "skill", nil)
 		}
 		for _, dir := range configs {
