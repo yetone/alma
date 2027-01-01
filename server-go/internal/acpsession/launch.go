@@ -295,9 +295,16 @@ func isNativeExecutable(file string) bool {
 	return false
 }
 
+// Homebrew sets AGY_CLI_DISABLE_AUTO_UPDATE by export or inline before exec.
+// Match complete words on one line, as in electron/acp-launch.ts.
+const (
+	agyAssignment = `[A-Za-z_][A-Za-z0-9_]*=(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|'[^'\r\n]*'|(?:[^\s"'\\;&|]|\\[^\r\n])*)`
+	agyTarget     = `(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s"';&|]+))(?:[ \t\r\n;&|]|$)`
+)
+
 var (
 	agyIDEMarkerRE = lazyre.New(`ELECTRON_RUN_AS_NODE|\bcli\.js\b`)
-	agyExecRE      = lazyre.New(`(?m)^\s*exec\s+(?:"([^"]+)"|'([^']+)'|([^\s"';&|]+))`)
+	agyExecRE      = lazyre.New(`(?m)^[ \t]*(?:` + agyAssignment + `[ \t]+)*exec[ \t]+` + agyTarget)
 )
 
 // AgyWrapperTarget is agyWrapperTarget: the native CLI a `#!` script named

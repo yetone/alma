@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -19,6 +19,10 @@ describe('agy-acp launch env', () => {
 
     beforeEach(() => {
         tmp = mkdtempSync(path.join(os.tmpdir(), 'alma-agy-'));
+        // A developer's own installation takes precedence over the test PATH.
+        vi.spyOn(os, 'homedir').mockReturnValue(tmp);
+        vi.stubEnv('LOCALAPPDATA', tmp);
+        vi.stubEnv('AGY_BIN', undefined);
         shimDir = path.join(tmp, 'ide', 'bin');
         realDir = path.join(tmp, 'real');
         mkdirSync(shimDir, { recursive: true });
@@ -29,6 +33,8 @@ describe('agy-acp launch env', () => {
     });
 
     afterEach(() => {
+        vi.unstubAllEnvs();
+        vi.restoreAllMocks();
         rmSync(tmp, { recursive: true, force: true });
     });
 
@@ -66,11 +72,9 @@ describe('agy-acp launch env', () => {
         mkdirSync(brewBin, { recursive: true });
         mkdirSync(cask, { recursive: true });
         writeFileSync(path.join(cask, 'antigravity'), Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0x00]), { mode: 0o755 });
-        writeFileSync(
-            path.join(brewBin, 'agy'),
-            `#!/bin/bash\nexport AGY_CLI_DISABLE_AUTO_UPDATE="true"\nexec "${path.join(cask, 'antigravity')}" "$@"\n`,
-            { mode: 0o755 }
-        );
+        writeFileSync(path.join(brewBin, 'agy'), `#!/bin/bash\nexport AGY_CLI_DISABLE_AUTO_UPDATE="true"\nexec "${path.join(cask, 'antigravity')}" "$@"\n`, {
+            mode: 0o755,
+        });
         writeFileSync(path.join(brewBin, 'npx'), '#!/usr/bin/env node\n', { mode: 0o755 });
         writeFileSync(path.join(brewBin, 'node'), Buffer.from([0xcf, 0xfa, 0xed, 0xfe]), { mode: 0o755 });
 
@@ -93,12 +97,49 @@ describe('agy-acp launch env', () => {
         const ide = path.join(tmp, 'ide2');
         mkdirSync(ide, { recursive: true });
         writeFileSync(path.join(ide, 'Electron'), Buffer.from([0xcf, 0xfa, 0xed, 0xfe]), { mode: 0o755 });
-        writeFileSync(
-            path.join(ide, 'agy'),
-            `#!/usr/bin/env bash\nELECTRON_RUN_AS_NODE=1 exec "${path.join(ide, 'Electron')}" "$CLI" "$@"\n`,
-            { mode: 0o755 }
-        );
+        writeFileSync(path.join(ide, 'agy'), `#!/usr/bin/env bash\nELECTRON_RUN_AS_NODE=1 exec "${path.join(ide, 'Electron')}" "$CLI" "$@"\n`, { mode: 0o755 });
         expect(agyWrapperTarget(path.join(ide, 'agy'))).toBeNull();
+    });
+
+    // Homebrew's antigravity-cli 1.6.4 cask sets AGY_CLI_DISABLE_AUTO_UPDATE inline
+    // before exec on the same line (GitHub: yetone/alma#813).
+    it('recognises a wrapper with inline env assignments before exec and still filters IDE launchers', async () => {
+        const { agyWrapperTarget, agyLaunchOverrides, resolveAgyCliPath } = await import('./acp-launch');
+        const cask = path.join(tmp, 'Caskroom', 'antigravity-cli', '1.6.4');
+        const bin = path.join(cask, 'antigravity');
+        mkdirSync(cask, { recursive: true });
+        writeFileSync(bin, Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0x00]), { mode: 0o755 });
+
+        const cases: Array<[string, string, string | null]> = [
+            ['export-then-exec', `#!/bin/bash\nexport AGY_CLI_DISABLE_AUTO_UPDATE="true"\nexec "${bin}" "$@"\n`, bin],
+            ['inline-env', `#!/bin/bash\nAGY_CLI_DISABLE_AUTO_UPDATE="true" exec "${bin}" "$@"\n`, bin],
+            ['multi-env-single-quote', `#!/bin/bash\n  FOO="a \\"b\\"" BAR='c d' BAZ=1 EMPTY= exec '${bin}' "$@"\n`, bin],
+            ['crlf-inline-env', `#!/bin/bash\r\nAGY_CLI_DISABLE_AUTO_UPDATE=true exec "${bin}" "$@"\r\n`, bin],
+            ['commented', `#!/bin/bash\n# AGY_CLI_DISABLE_AUTO_UPDATE="true" exec "${bin}" "$@"\n`, null],
+            ['non-assignment-prefix', `#!/bin/bash\necho exec "${bin}" "$@"\n`, null],
+            ['invalid-env-name', `#!/bin/bash\n123=1 exec "${bin}" "$@"\n`, null],
+            ['escaped-separator', `#!/bin/bash\nFOO=a\\ exec "${bin}" "$@"\n`, null],
+            ['partial-target', `#!/bin/bash\nFOO=1 exec "${bin}".old "$@"\n`, null],
+            ['non-native-target', `#!/bin/bash\nFOO=1 exec "${path.join(shimDir, 'agy')}" "$@"\n`, null],
+            ['ide-electron', `#!/usr/bin/env bash\nELECTRON_RUN_AS_NODE=1 exec "${bin}" "$CLI"\n`, null],
+            ['ide-cli-js', `#!/bin/bash\nAGY_CLI_DISABLE_AUTO_UPDATE="true" exec "${bin}" /app/cli.js "$@"\n`, null],
+            ['non-abs', `#!/bin/bash\nAGY_CLI_DISABLE_AUTO_UPDATE="true" exec open -a Antigravity "$@"\n`, null],
+        ];
+        if (!/\s/.test(bin)) {
+            cases.push(['unquoted-target', `#!/bin/bash\nAGY_CLI_DISABLE_AUTO_UPDATE=true exec ${bin} "$@"\n`, bin]);
+        }
+        for (const [name, script, want] of cases) {
+            const dir = path.join(tmp, 'wrap', name);
+            mkdirSync(dir, { recursive: true });
+            const wrapper = path.join(dir, 'agy');
+            writeFileSync(wrapper, script, { mode: 0o755 });
+            expect(agyWrapperTarget(wrapper), name).toBe(want);
+            if (want) {
+                const search = [shimDir, dir].join(path.delimiter);
+                expect(resolveAgyCliPath(search, {}), name).toBe(wrapper);
+                expect(agyLaunchOverrides(search, {}), name).toEqual({ AGY_BIN: wrapper });
+            }
+        }
     });
 
     // X: @involvements — the adapter runs agy in node-pty, and on Windows ConPTY
@@ -112,11 +153,16 @@ describe('agy-acp launch env', () => {
         expect(path.isAbsolute(overrides.AGY_BIN)).toBe(true);
     });
 
-    it('honours an existing AGY_BIN from the user env', async () => {
-        const { agyLaunchOverrides } = await import('./acp-launch');
+    it('prefers the official install over PATH and an explicit AGY_BIN over both', async () => {
+        const { resolveAgyCliPath, agyLaunchOverrides } = await import('./acp-launch');
+        const official = process.platform === 'win32' ? path.join(tmp, 'agy', 'bin', 'agy.exe') : path.join(tmp, '.local', 'bin', 'agy');
+        mkdirSync(path.dirname(official), { recursive: true });
+        writeFileSync(official, 'MZ');
+        expect(resolveAgyCliPath(realDir, {})).toBe(official);
+        expect(agyLaunchOverrides(realDir, {})).toEqual({ AGY_BIN: official });
         const pinned = path.join(realDir, 'agy');
-        const overrides = agyLaunchOverrides(shimDir, { AGY_BIN: pinned });
-        expect(overrides).toEqual({});
+        expect(resolveAgyCliPath(shimDir, { AGY_BIN: pinned })).toBe(pinned);
+        expect(agyLaunchOverrides(shimDir, { AGY_BIN: pinned })).toEqual({});
     });
 
     it.skipIf(process.platform === 'win32')('launches the npx fallback by absolute path', async () => {
@@ -150,11 +196,9 @@ describe('agy-acp launch env', () => {
     // agy 1.5.1+ serves ACP itself (`agy acp`), the preset since 0.4.1462 (Discord: 思维怪怪).
     it('runs the CLI agy, never the IDE shim, for a native `agy acp` row', async () => {
         const mod = await import('./acp-launch');
-        const official = mod.defaultAgyBinaryPath();
-        const want = existsSync(official) ? official : path.join(realDir, 'agy');
-        expect(mod.resolveAgyCliPath([shimDir, realDir].join(path.delimiter), {})).toBe(want);
+        expect(mod.resolveAgyCliPath([shimDir, realDir].join(path.delimiter), {})).toBe(path.join(realDir, 'agy'));
         expect(mod.resolveAgyCliPath(shimDir, { AGY_BIN: path.join(realDir, 'agy') })).toBe(path.join(realDir, 'agy'));
-        if (!existsSync(official)) expect(mod.resolveAgyCliPath(shimDir, {})).toBeNull();
+        expect(mod.resolveAgyCliPath(shimDir, {})).toBeNull();
         expect(mod.isAgyCommand('agy')).toBe(true);
         expect(mod.isAgyCommand('agy-acp')).toBe(true);
         expect(mod.isAgyCommand('C:\\tools\\agy.exe')).toBe(true);

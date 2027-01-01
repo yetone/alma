@@ -8,13 +8,17 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/acproutes"
+	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/routetest"
 )
 
 func write(t *testing.T, path, body string, at time.Time) {
@@ -371,6 +375,49 @@ func TestClaudeAccountsKeepsTheDefaultLogin(t *testing.T) {
 	answer = `{}`
 	write(t, conf, `{"oauthAccount":{"emailAddress":"me@example.com"}}`, now.Add(time.Minute))
 	check("no answer", 2, true)
+}
+
+// GitHub: yetone/alma#813. Both quota routes must find Homebrew's wrapper
+// without AGY_BIN or a separate ~/.local/bin/agy. Fake only the CLI output.
+func TestAgyHomebrewQuotaRoutes(t *testing.T) {
+	home := t.TempDir()
+	now := time.Now()
+	write(t, filepath.Join(home, ".gemini", "antigravity-cli", "conversations", "a.db"), "x", now)
+	bin := filepath.Join(home, "Caskroom", "antigravity-cli", "1.6.4", "antigravity")
+	write(t, bin, "\xcf\xfa\xed\xfe", now)
+	// ~/bin is the first extra PATH directory after the absent ~/.local/bin.
+	wrapper := filepath.Join(home, "bin", "agy")
+	write(t, wrapper, "#!/bin/bash\nAGY_CLI_DISABLE_AUTO_UPDATE=\"true\" exec \""+bin+"\" \"$@\"\n", now)
+	acp := &acproutes.Service{
+		Host: acpsession.Host{GOOS: runtime.GOOS, Home: home},
+		Run: func(_ context.Context, cmd string, args, env []string) (string, string, error) {
+			if cmd != wrapper || len(args) != 1 || args[0] != "usage" {
+				return "", "", fmt.Errorf("unexpected command: %s %v", cmd, args)
+			}
+			return "Gemini\tWeekly Limit Remaining\t90%\nGemini\tFive Hour Limit Remaining\t80%\n" +
+				"Claude and GPT\tWeekly Limit Remaining\t70%\nClaude and GPT\tFive Hour Limit Remaining\t60%\n", "", nil
+		},
+	}
+	r := router.New("")
+	acp.Register(r)
+	s := &Service{Sources: []Source{Agy(func() string { return home }, acp.ReadAgyUsage)}}
+	s.Register(r)
+	usage := routetest.Obj(t, r, "GET", "/api/acp/agy-usage", "", 200)
+	if windows, _ := usage.Val("windows").([]any); len(windows) != 4 {
+		t.Fatalf("agy usage: %s", usage)
+	}
+	sidebar := routetest.Obj(t, r, "GET", "/api/quotas", "", 200)
+	accounts, _ := sidebar.Val("accounts").([]any)
+	if len(accounts) != 1 {
+		t.Fatalf("sidebar: %s", sidebar)
+	}
+	account, ok := jsonx.AsObject(accounts[0])
+	if !ok || account.Val("provider") != "agy" || account.Val("name") != "Antigravity" {
+		t.Fatalf("sidebar: %s", sidebar)
+	}
+	if windows, _ := account.Val("windows").([]any); len(windows) != 4 {
+		t.Fatalf("sidebar windows: %s", account)
+	}
 }
 
 // TestAgySignedInHasNoTokenFile: agy keeps its login in the system's keyring,
