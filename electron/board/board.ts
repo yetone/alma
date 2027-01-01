@@ -1270,13 +1270,14 @@ export class BoardService {
             const prompt = board
                 ? cardPrompt(card, board, this.cardsOf(board.id), 'doing', opts.pane ? { model: '' } : { workspace: to.name ?? '', cwd: to.cwd ?? '', agent, model, worktree })
                 : task;
+            const initialTitle = card.title;
             const result = await host.start(
                 {
                     text: prompt,
                     pane: opts.pane,
                     workspace: to.workspace,
                     cwd: to.cwd,
-                    ...(opts.pane ? {} : { new_workspace: true }),
+                    ...(opts.pane ? {} : { new_workspace: true, titleIfEmpty: true }),
                     ...(worktree ? { worktree: true } : {}),
                     agent,
                     ...(model ? { args: ['--model', model] } : {}),
@@ -1286,6 +1287,22 @@ export class BoardService {
                 },
                 this.followTask(card, task)
             );
+            // Finish naming the new tab before publishing the link. An edit
+            // can arrive during start, or during the rename itself.
+            if (!opts.pane && !result.reused && result.pane_id && result.tab_id && card.title !== initialTitle) {
+                let sent = clip(initialTitle, 60);
+                try {
+                    while (this.cards.includes(card)) {
+                        const label = clip(card.title, 60);
+                        if (label === sent) break;
+                        const renamed = await host.call('tab.rename', { tab_id: result.tab_id, pane_id: result.pane_id, if_label: sent, label });
+                        if (renamed !== true) break;
+                        sent = label;
+                    }
+                } catch {
+                    console.warn("[board] could not update the new chat's title");
+                }
+            }
             card.chat = { paneId: result.pane_id, workspaceId: result.workspace_id, workspace: result.workspace, agent: result.agent };
             if (card.column !== 'doing') this.place(card, 'doing');
             this.log(card, { event: 'started', paneId: result.pane_id, note: `${result.agent} in ${result.workspace}${result.branch ? ` (${result.branch})` : ''}` });

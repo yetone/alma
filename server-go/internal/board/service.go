@@ -38,6 +38,8 @@ type HubEvent struct {
 // Started is what herdr's start answers.
 type Started struct {
 	PaneID, WorkspaceID, Workspace, Agent string
+	TabID                                 string
+	Reused                                bool
 	Branch                                string // of the worktree made for it, "" for none
 	Cwd                                   string // actual working directory (including created worktree path)
 }
@@ -54,6 +56,8 @@ type Host interface {
 	// not block), until leave.
 	Join(on func(HubEvent)) (leave func())
 	Start(body *jsonx.Object, followTask string) (Started, error)
+	// RenameStartedTab only changes the new pane's tab if it still has the name we sent.
+	RenameStartedTab(chat Started, sent, title string) (bool, error)
 	// LastReply is the chat's last words ("" when none).
 	LastReply(paneID string) (string, error)
 	// MainThread is the personal agent's main conversation, or "".
@@ -1387,6 +1391,7 @@ func (s *Service) runStart(c *Card, pane string, from From, h Host) (msg string)
 			body.Set("cwd", to.cwd)
 		}
 		body.Set("new_workspace", true)
+		body.Set("titleIfEmpty", true)
 		if worktree {
 			body.Set("worktree", true)
 			if wtBase != "" {
@@ -1420,6 +1425,29 @@ func (s *Service) runStart(c *Card, pane string, from From, h Host) (msg string)
 	s.lock()
 	if err != nil {
 		return s.fail(c, err.Error())
+	}
+	// The card can be edited while Start is working. Finish naming the new
+	// tab before publishing the link, so a later edit can't race this write.
+	sent, _ := body.Val("title").(string)
+	for pane == "" && !res.Reused && res.PaneID != "" && res.TabID != "" {
+		title := clip(c.Title, 60)
+		if title == sent {
+			break
+		}
+		if current, _ := s.findCard(c.ID); current != c {
+			break
+		}
+		s.unlock()
+		renamed, err := h.RenameStartedTab(res, sent, title)
+		s.lock()
+		if err != nil {
+			log.Print("[board] could not update the new chat's title")
+			break
+		}
+		if !renamed {
+			break
+		}
+		sent = title // check again in case the card changed during the call
 	}
 	c.Chat = &Chat{PaneID: res.PaneID, WorkspaceID: res.WorkspaceID, Workspace: res.Workspace, Agent: res.Agent}
 	if c.Column != "doing" {

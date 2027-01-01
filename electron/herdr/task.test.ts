@@ -194,6 +194,14 @@ describe('sendTask', () => {
         expect(taskLine(r)).toBe('Herdr chat started: w2:p9 [claude] in "alma"');
     });
 
+    it('guards the first title of a board tab while an agent starts', async () => {
+        const { deps, calls } = fakeDeps();
+        await sendTask(deps, { text: 'work', workspace: 'alma', title: 'A', titleIfEmpty: true });
+        expect(calls.filter(c => c.method === 'tab.rename')).toEqual([
+            { method: 'tab.rename', params: { tab_id: 'w2:t9', pane_id: 'w2:p9', if_label: '', label: 'A' } },
+        ]);
+    });
+
     it('opens a workspace for a folder that has none only when newWorkspace is explicitly set', async () => {
         const { deps, calls } = fakeDeps();
         await expect(sendTask(deps, { text: 'add rss', cwd: '/Users/me/code/blog/', agent: 'codex' })).rejects.toMatchObject({

@@ -2247,6 +2247,7 @@ export class HerdrCoreSource {
             const value: HerdrAppLayout = doc.value ?? { spaces: [] };
             value.spaces ??= [];
             const result = change(value.spaces);
+            if (result === false) return result; // a conditional edit declined the write
             try {
                 await this.client.call('doc.set', { name: LAYOUT_DOC, value, version: doc.version }, 5_000);
                 return result;
@@ -2874,10 +2875,19 @@ export class HerdrCoreSource {
 
             case 'tab.rename': {
                 const { space } = await this.findTab(String(params.tab_id ?? ''));
-                const listed = await this.listedTabs(space, fromCoreId(String(params.tab_id)));
+                const id = fromCoreId(String(params.tab_id));
+                const listed = await this.listedTabs(space, id);
                 return this.editLayout(spaces => {
                     listed(spaces);
-                    for (const s of spaces) for (const t of s.tabs ?? []) if (t.id === fromCoreId(String(params.tab_id))) t.name = String(params.label ?? '');
+                    // The hub may not show the first rename yet. Check the
+                    // live layout again on every version conflict.
+                    if ('if_label' in params) {
+                        const tab = spaces.flatMap(s => s.tabs ?? []).find(t => t.id === id);
+                        if (!tab || (tab.name ?? '') !== params.if_label || !terminalsIn(tab.root).includes(pane)) return false;
+                        tab.name = String(params.label ?? '');
+                        return true;
+                    }
+                    for (const s of spaces) for (const t of s.tabs ?? []) if (t.id === id) t.name = String(params.label ?? '');
                     return { ok: true };
                 });
             }

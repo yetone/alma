@@ -750,6 +750,7 @@ type taskRequest struct {
 	text                        string
 	pane, workspace, cwd, agent string // "" is undefined
 	title                       string
+	titleIfEmpty                bool // keep a name given while the agent was starting
 	// args are the agent's command-line arguments (nil: none).
 	args []string
 	// newWorkspace allows creating a new Herdr workspace when no existing
@@ -1494,6 +1495,10 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 		p := jsonx.NewObject()
 		p.Set("tab_id", *tabID)
 		p.Set("label", title)
+		if req.titleIfEmpty {
+			p.Set("pane_id", pane)
+			p.Set("if_label", "")
+		}
 		if _, _, err := h.call("tab.rename", p, 0); err != nil {
 			if _, js := err.(*hubError); !js {
 				return nil, err

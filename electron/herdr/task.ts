@@ -121,6 +121,8 @@ export interface TaskRequest {
     agent?: TaskAgent;
     /** Names the new chat's tab. */
     title?: string;
+    /** Keep a name given while the agent was starting. */
+    titleIfEmpty?: boolean;
     /** The agent's own command-line arguments for a new chat (a swarm worker's --model). */
     args?: string[];
     /** Explicitly allow creating a new Herdr workspace when no existing open workspace matches (default false). */
@@ -878,7 +880,8 @@ export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskRe
     }
     remember(workspaceId);
     if (tabId && req.title?.trim()) {
-        await deps.call('tab.rename', { tab_id: tabId, label: req.title.trim().slice(0, 60) }).catch(() => {});
+        const guard = req.titleIfEmpty ? { pane_id: pane, if_label: '' } : {};
+        await deps.call('tab.rename', { tab_id: tabId, label: req.title.trim().slice(0, 60), ...guard }).catch(() => {});
     }
     return { pane_id: pane, tab_id: tabId, workspace_id: workspaceId, workspace: label, agent, reused: false, cwd, ...(branch ? { branch } : {}) };
 }

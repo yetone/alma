@@ -149,6 +149,57 @@ describe('BoardService', () => {
         expect(changed).toContain(b.id);
     });
 
+    const long = '字'.repeat(65);
+    const clipped = '字'.repeat(59) + '…';
+    it.each([
+        { name: 'last edit', first: 'A', last: long, want: clipped, writes: [clipped] },
+        { name: 'back to original', first: 'A', last: 'A', want: 'A', writes: [] },
+        { name: 'same clipped name', first: long, last: long + '!', want: clipped, writes: [] },
+        { name: 'user named tab', first: 'A', last: 'C', manual: true, want: 'Mine', writes: [] },
+        { name: 'existing chat', first: 'A', last: 'C', reused: true, want: 'A', writes: [] },
+        { name: 'no tab', first: 'A', last: 'C', missing: true, want: 'A', writes: [] },
+        { name: 'rename refused', first: 'A', last: 'C', fail: true, want: 'A', writes: [] },
+        { name: 'edit while renaming', first: 'A', last: 'C', editAgain: true, want: 'D', writes: ['C', 'D'] },
+    ])('card title during start: $name', async tc => {
+        const { card } = await svc.addCard(board().id, { title: tc.first });
+        const start = herdr.host.start;
+        let entered!: () => void, release!: () => void;
+        const sent = new Promise<void>(resolve => (entered = resolve));
+        const resume = new Promise<void>(resolve => (release = resolve));
+        const writes: string[] = [];
+        let label = '';
+        herdr.host.start = async (body, task) => {
+            const result = await start(body, task);
+            label = body.title!;
+            entered();
+            await resume;
+            return { ...result, reused: !!tc.reused, tab_id: tc.missing ? null : result.tab_id };
+        };
+        herdr.host.call = async (method, params) => {
+            const p = params as { pane_id: string; tab_id: string; if_label: string; label: string };
+            if (method !== 'tab.rename' || p.pane_id !== 'w1:p1' || p.tab_id !== 't1' || p.if_label !== label) return false;
+            if (tc.fail) throw new Error('refused');
+            if (tc.editAgain && !writes.length) await svc.updateCard(card.id, { title: 'D' });
+            writes.push(p.label);
+            label = p.label;
+            return true;
+        };
+        const pending = svc.runCard(card.id, {});
+        await sent;
+        await svc.updateCard(card.id, { title: 'B' });
+        const edited = await svc.updateCard(card.id, { title: tc.last });
+        expect(edited.card.chat).toBeUndefined();
+        if (tc.manual) label = 'Mine';
+        release();
+        const result = await pending;
+        expect(result.error).toBeUndefined();
+        expect(result.card).toMatchObject({ column: 'doing', title: tc.editAgain ? 'D' : tc.last, chat: { paneId: 'w1:p1' } });
+        expect(herdr.started).toHaveLength(1);
+        expect(herdr.started[0]).toMatchObject({ title: tc.first === long ? clipped : tc.first, titleIfEmpty: true });
+        expect(label).toBe(tc.want);
+        expect(writes).toEqual(tc.writes);
+    });
+
     it('runs a card on agy, Antigravity (Discord: tovelo)', async () => {
         const b = board({ agent: 'agy' });
         const card = (await svc.addCard(b.id, { title: 'Fix login' })).card;

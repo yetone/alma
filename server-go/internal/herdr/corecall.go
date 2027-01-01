@@ -139,6 +139,9 @@ func (s *CoreSource) FoldSameNamedSpaces() (int, error) {
 	return r.(int), nil
 }
 
+// unchangedLayout returns a result without writing the document.
+type unchangedLayout struct{ result any }
+
 // editLayout is editLayout: the window read, changed and written if nobody
 // wrote meanwhile, else again (five times at most).
 func (s *CoreSource) editLayout(change func(spaces []any) ([]any, any)) (any, error) {
@@ -150,6 +153,9 @@ func (s *CoreSource) editLayout(change func(spaces []any) ([]any, any)) (any, er
 		value := docOf(doc)
 		spaces, _ := value.Val("spaces").([]any)
 		next, result := change(spaces)
+		if skip, ok := result.(unchangedLayout); ok {
+			return skip.result, nil
+		}
 		value.Set("spaces", next)
 		p := obj("name", layoutDoc, "value", value)
 		if doc != nil {
@@ -1067,6 +1073,17 @@ func (s *CoreSource) callCore(method string, p *jsonx.Object, timeout time.Durat
 		}
 		return s.editLayout(func(spaces []any) ([]any, any) {
 			spaces = listed(spaces)
+			// The hub may not show the initial name yet. Check the live
+			// layout again on every version conflict, including the first
+			// write to a tab the person could already have named.
+			if p.Has("if_label") {
+				_, tab := tabHolding(spaces, pane)
+				if tab == nil || val(tab, "id") != want || paramStr(tab, "name") != p.Val("if_label") {
+					return spaces, unchangedLayout{false}
+				}
+				tab.Set("name", paramStr(p, "label"))
+				return spaces, true
+			}
 			for _, v := range spaces {
 				tabs, _ := val(objOf(v), "tabs").([]any)
 				for _, tv := range tabs {

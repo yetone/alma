@@ -1719,6 +1719,17 @@ export class HerdrService {
             if (toCore) return this.core.call(method, p, timeoutMs);
         }
         delete p.parent_pane; // Herdr Core's alone
+        if (method === 'tab.rename' && 'if_label' in p) {
+            // The old herdr has no conditional write. Read it directly just
+            // before the rename: the hub can still show an earlier label.
+            return this.client.snapshot().then(async snapshot => {
+                const { panes, tabs } = snapshot as { panes?: { pane_id: string; tab_id: string }[]; tabs?: { tab_id: string; label?: string }[] };
+                if (!panes?.some(x => x.pane_id === p.pane_id && x.tab_id === p.tab_id)) return false;
+                if (!tabs?.some(t => t.tab_id === p.tab_id && (t.label ?? '') === p.if_label)) return false;
+                await this.client.call(method, { tab_id: p.tab_id, label: p.label }, timeoutMs);
+                return true;
+            });
+        }
         const ready = method === 'agent.prompt' ? this.closeGoalPrompt(p, timeoutMs) : null;
         const out = ready ? ready.then(() => this.client.call(method, p, timeoutMs)) : this.client.call(method, p, timeoutMs);
         return method === 'agent.prompt' ? out.then(r => this.promptWent(r, String(p.text ?? ''), timeoutMs)) : out;
@@ -5541,6 +5552,7 @@ async function startHerdrTask(
             cwd,
             agent: resolvedAgent,
             title: str(b.title),
+            titleIfEmpty: b.titleIfEmpty === true,
             ...(args ? { args } : {}),
             ...(b.new_workspace === true || b.newWorkspace === true ? { newWorkspace: true } : {}),
             ...(b.worktree === true ? { worktree: true } : {}),
@@ -5583,6 +5595,7 @@ export interface BoardHerdrHost {
             cwd?: string;
             agent?: string;
             title?: string;
+            titleIfEmpty?: boolean;
             thread_id?: string;
             args?: string[];
             reasoningEffort?: string;

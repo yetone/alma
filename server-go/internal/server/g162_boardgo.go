@@ -235,6 +235,8 @@ func (h boardHost) Start(body *jsonx.Object, followTask string) (board.Started, 
 	var out board.Started
 	if v, ok := jsonx.AsObject(res.Val("value")); ok {
 		out.PaneID, _ = v.Val("pane_id").(string)
+		out.TabID, _ = v.Val("tab_id").(string)
+		out.Reused, _ = v.Val("reused").(bool)
 		out.WorkspaceID, _ = v.Val("workspace_id").(string)
 		out.Workspace, _ = v.Val("workspace").(string)
 		out.Agent, _ = v.Val("agent").(string)
@@ -242,6 +244,20 @@ func (h boardHost) Start(body *jsonx.Object, followTask string) (board.Started, 
 		out.Cwd, _ = v.Val("cwd").(string)
 	}
 	return out, nil
+}
+
+func (h boardHost) RenameStartedTab(chat board.Started, sent, title string) (bool, error) {
+	p := jsonx.NewObject()
+	p.Set("tab_id", chat.TabID)
+	p.Set("pane_id", chat.PaneID)
+	p.Set("if_label", sent)
+	p.Set("label", title)
+	op := jsonx.NewObject()
+	op.Set("op", "call")
+	op.Set("method", "tab.rename")
+	op.Set("params", p)
+	res := h.svc.BoardOp(context.Background(), op)
+	return res.Val("value") == true, boardRPC(res)
 }
 
 func (h boardHost) Interrupt(pane string) error {

@@ -2809,6 +2809,30 @@ describe('HerdrCoreSource', () => {
         await expect(source.call('tab.close', { tab_id: 'hc:tbnope' }, 5_000)).rejects.toThrow(/no tab hc:tbnope/);
     });
 
+    it('checks the new tab and its name again if the person edits the window during a board start', async () => {
+        await source.call('workspace.create', { label: 'Docs', cwd: '/work/docs' }, 5_000);
+        const tab = () => core.doc.value!.spaces![0].tabs![0];
+        const params = { tab_id: 'hc:' + tab().id, pane_id: 'hc:t1', if_label: 'A', label: 'B' };
+        const initial = { ...params, if_label: '', label: 'A' };
+        expect(await source.call('tab.rename', initial, 1_000)).toBe(true);
+        const version = core.doc.version;
+        expect(await source.call('tab.rename', initial, 1_000)).toBe(false);
+        expect(await source.call('tab.rename', { ...params, pane_id: 'hc:other' }, 1_000)).toBe(false);
+        expect(await source.call('tab.rename', params, 1_000)).toBe(true);
+        expect(tab().name).toBe('B');
+        const call = source.client.call.bind(source.client);
+        vi.spyOn(source.client, 'call').mockImplementation((method, p, timeout) => {
+            if (method === 'doc.set' && tab().name === 'B') {
+                tab().name = 'Mine';
+                core.doc.version++;
+            }
+            return call(method, p, timeout);
+        });
+        expect(await source.call('tab.rename', { ...params, if_label: 'B', label: 'C' }, 1_000)).toBe(false);
+        expect(tab().name).toBe('Mine');
+        expect(core.doc.version).toBe(version + 2);
+    });
+
     it('opens workspaces and tabs in the window doc, and edits it', async () => {
         const ws = (await source.call('workspace.create', { label: 'Docs', cwd: '/work/docs' }, 5_000)) as {
             workspace: { workspace_id: string };

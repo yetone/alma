@@ -298,6 +298,30 @@ func (r *CallRouter) toBackend(method string, params any, timeout time.Duration)
 	}
 	p.Delete(CoreParentParam) // Herdr Core's alone
 	p.Delete(CoreLeadParam)
+	if method == "tab.rename" && p.Has("if_label") {
+		// The old herdr has no conditional write. Read it directly just
+		// before the rename: the hub can still show an earlier label.
+		raw, err := r.Old("session.snapshot", obj(), timeout)
+		if err != nil {
+			return nil, err
+		}
+		snap, ok := parseSnap(val(objOf(raw), "snapshot"))
+		if !ok {
+			return false, nil
+		}
+		for _, pane := range snap.panes {
+			if pane.id != p.Val("pane_id") || pane.tab != p.Val("tab_id") {
+				continue
+			}
+			for _, tab := range snap.tabs {
+				if tab.id == pane.tab && tab.label == p.Val("if_label") {
+					_, err := r.Old(method, obj("tab_id", tab.id, "label", p.Val("label")), timeout)
+					return err == nil, err
+				}
+			}
+		}
+		return false, nil
+	}
 	if method == "agent.prompt" {
 		if text, ok := p.Val("text").(string); ok {
 			p.Set("text", PlainPrompt(text))
