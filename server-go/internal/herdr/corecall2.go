@@ -608,6 +608,11 @@ func (s *CoreSource) agentPrompt(p *jsonx.Object, timeout time.Duration) (any, e
 				}
 				lastScreen = s.closeGoalPrompt(address, held, term, timeout)
 			}
+			// Codex 0.180 shows its trust screen after the first idle status:
+			// a new chat may read the composer and then the question.
+			if hasScreen && WaitsOnPerson(lastScreen) && !PickerOpen(lastScreen) && !GoalPromptOpen(lastScreen) {
+				return nil, &RPCError{Code: "agent_blocked", Message: "The agent is waiting on a choice: answer the question on screen first."}
+			}
 		}
 	}
 	// One just started may not listen yet (pisend.go).

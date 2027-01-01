@@ -369,6 +369,7 @@ func TestCoreCall2MirrorsNode(t *testing.T) {
 		"if (now.status?.state || Date.now() - seenAt > 2_500) {",
 		"return { agent: { name: params.name ?? null, pane_id: coreId(pane) } };",
 		"if (lastScreen !== null) lastScreen = await this.closeGoalPrompt(address, lastScreen, size, timeoutMs);",
+		"if (lastScreen !== null && waitsOnPerson(lastScreen) && !pickerOpen(lastScreen) && !goalPromptOpen(lastScreen))",
 		"const GOAL_ASK_MS = 5_000;",
 		"const GOAL_ASK_FAR_MS = 1_500;",
 		"const detail = startFailureDetail(before, detailScreen, kind);",
@@ -463,6 +464,30 @@ func TestPiSlashBracketedPasteAndPickerClose(t *testing.T) {
 	want2 := []string{"\x1b\x15\x0b", "\x1b[200~/thinking high\x1b[201~", "\r", "\r"}
 	if strings.Join(typed2, "|") != strings.Join(want2, "|") {
 		t.Fatalf("stuck typed = %q, want %q", typed2, want2)
+	}
+}
+
+// Codex 0.180 asks "Trust this folder?" with numbered choices and a hint
+// row after its first idle status. agent.prompt must not type the task into
+// that screen (Enter would answer it).
+func TestCoreCall2CodexTrustPromptBlocksPrompt(t *testing.T) {
+	trust := "Folder access\n/private/tmp/alma-untrusted-repo.jZJ42L\n\nTrust this folder? Codex can read, edit, and run files here, subject to your permission settings. Folder settings\ncan run code automatically, even without a model request. Continue only if you trust these files. Your trust decision\nwill be saved.\n\n› 1. Trust and continue\n  2. Back to Agent Command Center\n\nenter continue · esc back · ⌃c quit"
+	hc := &ccall2HC{
+		terminals: []any{obj("address", "t2", "cols", 120.0, "rows", 30.0, "foreground", obj("name", "codex", "argv", []any{"codex"}))},
+		screens:   obj("t2", []any{trust}),
+		gets:      map[string]int{},
+		step:      obj("send", obj("started", true)),
+	}
+	src := NewCoreSource(hc, CoreSourceOptions{Home: t.TempDir(), Sleep: func(int) {}})
+	_, err := src.Call("agent.prompt", obj("target", "hc:t2", "text", "go"), time.Second)
+	e, ok := err.(*RPCError)
+	if !ok || e.Code != "agent_blocked" {
+		t.Fatalf("want agent_blocked, got %v", err)
+	}
+	for _, c := range hc.calls {
+		if arr, ok := c.([]any); ok && len(arr) > 0 && arr[0] == "send" {
+			t.Fatalf("typed the task into the trust screen: %v", hc.calls)
+		}
 	}
 }
 

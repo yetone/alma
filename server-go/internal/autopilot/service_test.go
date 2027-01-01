@@ -2,6 +2,7 @@ package autopilot
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,8 @@ type fakeRunner struct {
 	interrupted  []string
 	notifs       []string
 	finished     []string
+	startFailed  []string
+	startErr     error
 	reviewAnswer string
 	reviewErr    error
 	reviewAsked  []string
@@ -24,6 +27,12 @@ type fakeRunner struct {
 }
 
 func (f *fakeRunner) StartTrack(ctx context.Context, req StartTrackReq) (StartTrackRes, error) {
+	f.mu.Lock()
+	err := f.startErr
+	f.mu.Unlock()
+	if err != nil {
+		return StartTrackRes{}, err
+	}
 	wtDir := filepath.Join(filepath.Dir(f.repo), "wt-"+req.TrackID)
 	branch := "alma/run/" + req.CardID + "/" + req.TrackID
 	if _, err := CreateTrackWorktree(ctx, f.repo, wtDir, branch, "HEAD"); err != nil {
@@ -85,6 +94,11 @@ func (f *fakeRunner) OnRunChanged(_, _, _, _ string) {}
 func (f *fakeRunner) OnRunFinished(_, _, status, summary string) {
 	f.mu.Lock()
 	f.finished = append(f.finished, status+": "+summary)
+	f.mu.Unlock()
+}
+func (f *fakeRunner) OnRunStartFailed(_, _, reason string) {
+	f.mu.Lock()
+	f.startFailed = append(f.startFailed, reason)
 	f.mu.Unlock()
 }
 
@@ -196,5 +210,44 @@ func TestWatchdogBusyTimeoutInterrupts(t *testing.T) {
 	mgr.WatchdogTick(ctx)
 	if len(runner.interrupted) != 1 || runner.interrupted[0] != "hc:t1" {
 		t.Fatalf("expected busy timeout interrupt on hc:t1, got %v", runner.interrupted)
+	}
+}
+
+// A trust screen (or any start error) means the task never reached the agent:
+// the run is needs_you, the track is escalated rather than editing, and the
+// board is told so it can put the card back in todo.
+func TestStartFailureEscalatesWithoutEditing(t *testing.T) {
+	ctx := context.Background()
+	repo := initTestRepo(t)
+	runner := &fakeRunner{repo: repo, startErr: errors.New("the new chat p1 is waiting on the user at \"Trust this folder?\", so the task was not sent.")}
+	mgr := NewManager(t.TempDir(), runner, nil)
+	_, err := mgr.StartRun(ctx, StartInput{
+		BoardID:      "b_1",
+		CardID:       "c_1",
+		CardTitle:    "Trust",
+		RepoRoot:     repo,
+		DefaultAgent: "codex",
+		Verify:       VerifySpec{Command: "true"},
+		Policy:       Policy{Enabled: true, MaxAttempts: 2},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr.Wait()
+	det, err := mgr.GetRun("c_1", "", 10)
+	if err != nil || det == nil {
+		t.Fatalf("run: %v, %v", det, err)
+	}
+	if det.Run.Status != "needs_you" || !strings.Contains(det.Run.StatusReason, "Trust this folder") {
+		t.Fatalf("run = %+v", det.Run)
+	}
+	if len(det.Run.Tracks) != 1 || det.Run.Tracks[0].State != "escalated" || det.Run.Tracks[0].Error == "" {
+		t.Fatalf("tracks = %+v", det.Run.Tracks)
+	}
+	if det.Run.Tracks[0].TurnStartedAt != "" {
+		t.Fatalf("failed start set TurnStartedAt: %q", det.Run.Tracks[0].TurnStartedAt)
+	}
+	if len(runner.startFailed) != 1 || !strings.Contains(runner.startFailed[0], "Trust this folder") {
+		t.Fatalf("startFailed = %v", runner.startFailed)
 	}
 }

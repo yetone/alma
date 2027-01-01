@@ -60,6 +60,9 @@ type Runner interface {
 	Notify(ctx context.Context, boardID, cardID, title, body string, urgent bool)
 	OnRunChanged(boardID, cardID, kind, etag string)
 	OnRunFinished(boardID, cardID, status, summary string)
+	// OnRunStartFailed is called once when every track failed to start, so
+	// the board can put the card back where the person can retry it.
+	OnRunStartFailed(boardID, cardID, reason string)
 }
 
 // Manager owns all autopilot runs across boards, persisted under BaseDir.
@@ -562,8 +565,12 @@ func (m *Manager) startSingleTrack(
 		}
 		m.saveRunLocked(r)
 		etag := r.ETag
+		bid, reason := r.BoardID, r.StatusReason
 		m.mu.Unlock()
-		m.emitChanged(r.BoardID, cardID, "track", etag)
+		m.emitChanged(bid, cardID, "track", etag)
+		if allFailed && m.runner != nil {
+			m.runner.OnRunStartFailed(bid, cardID, reason)
+		}
 		return
 	}
 

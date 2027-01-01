@@ -283,3 +283,76 @@ func TestBoardAutopilotZeroManualVerifyCommandWithLLM(t *testing.T) {
 		t.Fatalf("expected LLM resolver to run for preview and start, got %d calls", llmCalls)
 	}
 }
+
+// A card whose autopilot track fails to start (for example Codex 0.180's
+// "Trust this folder?" screen) must not stay in doing with a running run and
+// an editing track. The error goes on the card and the card returns to todo.
+func TestBoardAutopilotStartFailureReturnsCardToTodo(t *testing.T) {
+	dir := initTestGitRepo(t)
+	h := newFake()
+	var notes []string
+	dataFile := filepath.Join(t.TempDir(), "boards.json")
+	svc := New(Options{
+		File: dataFile,
+		Host: func() Host { return h },
+		Notify: func(_ context.Context, _, _, title, body string, _ bool) {
+			notes = append(notes, title+": "+body)
+		},
+	})
+	defer svc.Stop()
+	reg := router.New("")
+	svc.Register(reg, "board")
+
+	w, _ := routetest.Do(t, reg, http.MethodPost, "/api/boards", `{"name":"Trust","cwd":"`+dir+`","parallel":0,"verify":{"command":"true"}}`)
+	if w.Code != 200 {
+		t.Fatalf("create board (%d): %s", w.Code, w.Body.String())
+	}
+	bv, _ := jsonx.Parse(w.Body.Bytes())
+	bo, _ := jsonx.AsObject(bv)
+	boardObj, _ := jsonx.AsObject(bo.Val("board"))
+	bid, _ := boardObj.Val("id").(string)
+
+	w, _ = routetest.Do(t, reg, http.MethodPost, "/api/boards/"+bid+"/cards",
+		`{"title":"Card","autopilot":{"enabled":true,"maxAttempts":2},"verify":{"command":"true"}}`)
+	if w.Code != 200 {
+		t.Fatalf("add card (%d): %s", w.Code, w.Body.String())
+	}
+	cv, _ := jsonx.Parse(w.Body.Bytes())
+	co, _ := jsonx.AsObject(cv)
+	cardObj, _ := jsonx.AsObject(co.Val("card"))
+	cid, _ := cardObj.Val("id").(string)
+
+	h.mu.Lock()
+	h.fail = `the new chat p1 is waiting on the user at "Trust this folder?", so the task was not sent.`
+	h.mu.Unlock()
+
+	w, _ = routetest.Do(t, reg, http.MethodPost, "/api/boards/cards/"+cid+"/run/start", `{}`)
+	if w.Code != 200 {
+		t.Fatalf("start run (%d): %s", w.Code, w.Body.String())
+	}
+	svc.Wait()
+
+	w, _ = routetest.Do(t, reg, http.MethodGet, "/api/boards/"+bid, "")
+	if w.Code != 200 {
+		t.Fatalf("board (%d): %s", w.Code, w.Body.String())
+	}
+	body := w.Body.String()
+	if !strings.Contains(body, `"column":"todo"`) || !strings.Contains(body, `"error":"Failed to start track: the new chat p1`) {
+		t.Fatalf("card did not return to todo with the error: %s", body)
+	}
+	if strings.Contains(body, `"state":"editing"`) || strings.Contains(body, `"turnStartedAt":"2`) {
+		t.Fatalf("failed start entered editing: %s", body)
+	}
+
+	rw, _ := routetest.Do(t, reg, http.MethodGet, "/api/boards/cards/"+cid+"/run", "")
+	if rw.Code != 200 {
+		t.Fatalf("run (%d): %s", rw.Code, rw.Body.String())
+	}
+	runBody := rw.Body.String()
+	if !strings.Contains(runBody, `"status":"needs_you"`) || !strings.Contains(runBody, `"state":"escalated"`) {
+		t.Fatalf("run is not needs_you/escalated: %s", runBody)
+	}
+	if len(notes) == 0 || !strings.Contains(notes[0], "Trust this folder") {
+		t.Fatalf("no needs-attention notification: %v", notes)
+	}
+}

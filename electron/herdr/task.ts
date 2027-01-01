@@ -430,7 +430,7 @@ const PROMPT_SETTLE_MS = 60_000;
 
 /** The number of a trust screen's Yes: 1, except where it comes after No (Claude Code 2.1's "❯ No, exit / Yes, I trust this folder"). */
 export function trustYes(screen: string): number {
-    const i = parsePrompt(screen)?.options.findIndex(o => /^Yes\b/.test(o.label)) ?? -1;
+    const i = parsePrompt(screen)?.options.findIndex(o => /^(?:Yes|Trust)\b/.test(o.label)) ?? -1;
     return i >= 0 ? i + 1 : 1;
 }
 
@@ -475,14 +475,20 @@ const SUBMIT_WATCH_MS = 8_000;
  */
 async function confirmStarted(deps: TaskDeps, pane: string, sent: unknown): Promise<void> {
     if ((sent as { started?: unknown } | null)?.started !== false) return;
+    // blocked: the agent may have taken the task and asked something, or it
+    // may have opened its "do you trust this folder?" screen instead of
+    // taking the task (Codex 0.180 shows it after its first idle status).
+    // Only a trust screen is a failed start; anything else is the agent
+    // waiting on the person about the task it did take.
     for (let attempt = 0; attempt < SUBMIT_RETRIES; attempt++) {
         const status = paneStatus(deps, pane);
-        // Working, or asking the person something (an Enter would answer it).
-        if (status === 'working' || status === 'blocked') return;
+        if (status === 'working') return;
+        if (status === 'blocked') return failIfTrustPrompt(deps, pane);
         await deps.call('pane.send_keys', { pane_id: pane, keys: ['enter'] });
         for (let waited = 0; waited < SUBMIT_WATCH_MS; waited += 250) {
             const now = paneStatus(deps, pane);
-            if (now === 'working' || now === 'blocked') return;
+            if (now === 'working') return;
+            if (now === 'blocked') return failIfTrustPrompt(deps, pane);
             await deps.sleep(250);
         }
     }
@@ -538,10 +544,9 @@ async function prompt(deps: TaskDeps, target: string, pane: string, text: string
         // A new agent: never type into its trust screen (checked before each try,
         // and before falling back to pasting).
         if (waitReady) await failIfTrustPrompt(deps, pane);
+        let sent: unknown;
         try {
-            const sent = await deps.call('agent.prompt', { target, text }, 30_000);
-            await confirmStarted(deps, pane, sent);
-            return;
+            sent = await deps.call('agent.prompt', { target, text }, 30_000);
         } catch (err) {
             if (err instanceof HerdrRpcError && err.code === 'not_started') throw err;
             const message = errText(err);
@@ -571,6 +576,14 @@ async function prompt(deps: TaskDeps, target: string, pane: string, text: string
             }
             throw err;
         }
+        // Outside the agent.prompt catch: a trust screen found here must
+        // keep its own error instead of being rewritten as "waiting on the
+        // user; answer it first".
+        await confirmStarted(deps, pane, sent);
+        // A new chat's trust screen can appear just after the task was
+        // accepted (Codex 0.180 shows it after its first idle status).
+        if (waitReady) await failIfTrustPrompt(deps, pane);
+        return;
     }
 }
 

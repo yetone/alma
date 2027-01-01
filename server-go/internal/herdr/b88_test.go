@@ -412,6 +412,44 @@ func TestB88Task(t *testing.T) {
 	wantDefer(t, reg, "POST", "/api/herdr/task", `{"pane":"p1","text":"go"}`)
 }
 
+// A new chat can report started and still open Codex 0.180's trust screen
+// right after the task was accepted. The post-start check must fail the
+// start instead of leaving the task lost behind the trust screen.
+func TestB88TaskCodexTrustScreenAfterPrompt(t *testing.T) {
+	f := newHub()
+	f.snap = testSnap()
+	trust := "Folder access\n/private/tmp/alma-untrusted-repo.jZJ42L\n\nTrust this folder? Codex can read, edit, and run files here, subject to your permission settings. Folder settings\ncan run code automatically, even without a model request. Continue only if you trust these files. Your trust decision\nwill be saved.\n\n› 1. Trust and continue\n  2. Back to Agent Command Center\n\nenter continue · esc back · ⌃c quit"
+	showTrust := false
+	f.calls["tab.create"] = func(*jsonx.Object) (any, *jsonx.Object) {
+		v, _ := jsonx.Parse([]byte(strings.Replace(js(testSnap()), `"agent_status":"working","cwd":"/u/alma"}`,
+			`"agent_status":"working","cwd":"/u/alma"},{"pane_id":"p9","tab_id":"t9","workspace_id":"w1","cwd":"/u/alma"}`, 1)))
+		f.snap = v
+		return map[string]any{"tab": map[string]any{"tab_id": "t9"}, "root_pane": map[string]any{"pane_id": "p9"}}, nil
+	}
+	ok := func(*jsonx.Object) (any, *jsonx.Object) { return map[string]any{"ok": true}, nil }
+	f.calls["agent.start"] = ok
+	f.calls["tab.rename"] = ok
+	f.calls["agent.prompt"] = func(*jsonx.Object) (any, *jsonx.Object) {
+		showTrust = true
+		return map[string]any{"status": "working", "turn": 1, "started": true}, nil
+	}
+	f.calls["pane.read"] = func(*jsonx.Object) (any, *jsonx.Object) {
+		if !showTrust {
+			return map[string]any{"read": map[string]any{"text": ""}}, nil
+		}
+		return map[string]any{"read": map[string]any{"text": trust}}, nil
+	}
+	reg, _ := hubReg(f)
+	got := routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"workspace":"Alma","agent":"codex","text":"go"}`, 200)
+	e, _ := jsonx.AsObject(got.Val("error"))
+	if e == nil || e.Val("code") != "agent_blocked" {
+		t.Fatalf("want agent_blocked, got %s", js(got))
+	}
+	if f.argsOf("call pane.send_text") != nil {
+		t.Fatal("typed the task into the trust screen")
+	}
+}
+
 // A herdr before 0.7.5 has no agent.prompt ("unknown variant"): the task
 // is pasted in and Enter pressed, as for an agent herdr never saw ready.
 func TestB88TaskOldHerdrPastes(t *testing.T) {
@@ -542,6 +580,63 @@ func TestB88TaskConfirmsStart(t *testing.T) {
 	routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"pane":"p1","text":"go"}`, 200)
 	if enters != 0 {
 		t.Fatal(enters)
+	}
+}
+
+// Codex 0.180 shows its "Trust this folder?" screen after the first idle
+// status: the task is typed into the composer, the trust screen replaces it,
+// and an Enter sent to confirm the start can land on that screen. A blocked
+// trust screen must fail the start, not report a started chat.
+func TestB88TaskCodexTrustScreenDuringConfirm(t *testing.T) {
+	f := newHub()
+	f.snap = testSnap()
+	trust := "Folder access\n/private/tmp/alma-untrusted-repo.jZJ42L\n\nTrust this folder? Codex can read, edit, and run files here, subject to your permission settings. Folder settings\ncan run code automatically, even without a model request. Continue only if you trust these files. Your trust decision\nwill be saved.\n\n› 1. Trust and continue\n  2. Back to Agent Command Center\n\nenter continue · esc back · ⌃c quit"
+	showTrust := false
+	f.calls["tab.create"] = func(*jsonx.Object) (any, *jsonx.Object) {
+		v, _ := jsonx.Parse([]byte(strings.Replace(js(testSnap()), `"agent_status":"working","cwd":"/u/alma"}`,
+			`"agent_status":"working","cwd":"/u/alma"},{"pane_id":"p9","tab_id":"t9","workspace_id":"w1","cwd":"/u/alma"}`, 1)))
+		f.snap = v
+		return map[string]any{"tab": map[string]any{"tab_id": "t9"}, "root_pane": map[string]any{"pane_id": "p9"}}, nil
+	}
+	ok := func(*jsonx.Object) (any, *jsonx.Object) { return map[string]any{"ok": true}, nil }
+	f.calls["agent.start"] = ok
+	f.calls["tab.rename"] = ok
+	f.calls["agent.prompt"] = func(*jsonx.Object) (any, *jsonx.Object) {
+		return map[string]any{"status": "idle", "turn": 0, "started": false}, nil
+	}
+	f.calls["pane.read"] = func(*jsonx.Object) (any, *jsonx.Object) {
+		if !showTrust {
+			return map[string]any{"read": map[string]any{"text": ""}}, nil
+		}
+		return map[string]any{"read": map[string]any{"text": trust}}, nil
+	}
+	enters := 0
+	f.calls["pane.send_keys"] = func(*jsonx.Object) (any, *jsonx.Object) {
+		enters++
+		showTrust = true
+		v, _ := jsonx.Parse([]byte(strings.Replace(js(f.snap), `"pane_id":"p9","tab_id":"t9","workspace_id":"w1","cwd":"/u/alma"`,
+			`"pane_id":"p9","tab_id":"t9","workspace_id":"w1","agent":"codex","agent_status":"blocked","cwd":"/u/alma"`, 1)))
+		f.snap = v
+		return map[string]any{"ok": true}, nil
+	}
+	if got := trustYes(trust); got != 1 {
+		t.Fatalf("trustYes = %d, want 1 (Trust and continue)", got)
+	}
+	reg, _ := hubReg(f)
+	got := routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"workspace":"Alma","agent":"codex","text":"go"}`, 200)
+	e, _ := jsonx.AsObject(got.Val("error"))
+	if e == nil || e.Val("code") != "agent_blocked" {
+		t.Fatalf("want agent_blocked, got %s", js(got))
+	}
+	msg, _ := e.Val("message").(string)
+	if !strings.Contains(msg, "Trust this folder?") || !strings.Contains(msg, "task was not sent") {
+		t.Fatalf("unclear trust error: %s", msg)
+	}
+	if enters != 1 {
+		t.Fatalf("enters = %d, want 1", enters)
+	}
+	if f.argsOf("call pane.send_text") != nil {
+		t.Fatal("typed the task into the trust screen")
 	}
 }
 
@@ -790,7 +885,9 @@ func TestTaskWslCodexNoDaemonAndCoreStartError(t *testing.T) {
 	}
 	f3.calls["agent.start"] = func(*jsonx.Object) (any, *jsonx.Object) { return map[string]any{"ok": true}, nil }
 	f3.calls["agent.prompt"] = func(*jsonx.Object) (any, *jsonx.Object) { return map[string]any{"started": true}, nil }
-	f3.calls["pane.read"] = func(*jsonx.Object) (any, *jsonx.Object) { return map[string]any{"read": map[string]any{"text": ""}}, nil }
+	f3.calls["pane.read"] = func(*jsonx.Object) (any, *jsonx.Object) {
+		return map[string]any{"read": map[string]any{"text": ""}}, nil
+	}
 	reg3, _ := hubReg(f3)
 	got3 := routetest.Obj(t, reg3, "POST", "/api/herdr/task", `{"cwd":"\\\\wsl.localhost\\Ubuntu\\home\\joe\\my-proj\\","agent":"claude","text":"hi","new_workspace":true}`, 200)
 	if got3.Val("error") != nil {

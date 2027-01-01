@@ -2701,6 +2701,10 @@ export class HerdrCoreSource {
                         if (r) lastScreen = r.text ?? '';
                     }
                     if (lastScreen !== null) lastScreen = await this.closeGoalPrompt(address, lastScreen, size, timeoutMs);
+                    // Codex 0.180 shows its trust screen after the first idle
+                    // status: a new chat may read the composer and then the question.
+                    if (lastScreen !== null && waitsOnPerson(lastScreen) && !pickerOpen(lastScreen) && !goalPromptOpen(lastScreen))
+                        throw new HerdrRpcError('agent_blocked', 'The agent is waiting on a choice: answer the question on screen first.');
                 }
                 const text = String(params.text ?? '');
                 const clearDraft = async (screen: string, skipIfHolds: boolean) => {

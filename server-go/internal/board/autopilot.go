@@ -239,6 +239,32 @@ func (r *boardAutopilotRunner) OnRunChanged(boardID, cardID, kind, etag string) 
 	}
 }
 
+// OnRunStartFailed returns a card whose tracks never got their task to the
+// agent (a trust screen, a missing agent, herdr offline) to todo, with the
+// error kept on the card, so the board is not left with a doing card whose
+// run never started.
+func (r *boardAutopilotRunner) OnRunStartFailed(boardID, cardID, reason string) {
+	r.s.lock()
+	c, err := r.s.findCard(cardID)
+	if err != nil {
+		r.s.unlock()
+		return
+	}
+	msg := reason
+	c.Error = &msg
+	r.s.log(c, Event{Event: "error", Note: msg})
+	if c.Column == "doing" {
+		r.s.place(c, "todo", 0)
+	}
+	c.UpdatedAt = r.s.nowIso()
+	r.s.save()
+	r.s.changed(boardID)
+	title := c.Title
+	r.s.autoRun(boardID)
+	r.s.unlock()
+	r.Notify(context.Background(), boardID, cardID, title+" needs attention", reason, true)
+}
+
 func (r *boardAutopilotRunner) OnRunFinished(boardID, cardID, status, summary string) {
 	r.s.lock()
 	c, err := r.s.findCard(cardID)

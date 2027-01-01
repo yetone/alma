@@ -20,6 +20,8 @@
 {"name":"trust/claude_trust","out":"Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open"}
 {"name":"parse/codex_trust","out":{"question":"> Do you trust the contents of this directory? Working with untrusted contents comes with higher risk.","options":[{"number":"1","label":"Yes, continue","selected":true,"checked":null},{"number":"2","label":"No, quit","selected":false,"checked":null}],"context":null,"submit":null,"cursor":0}}
 {"name":"trust/codex_trust","out":"> Do you trust the contents of this directory? Working with untrusted contents comes with higher risk."}
+{"name":"parse/codex_180_trust","out":{"question":"will be saved.","options":[{"number":"1","label":"Trust and continue","selected":true,"checked":null},{"number":"2","label":"Back to Agent Command Center","selected":false,"checked":null}],"context":{"title":"","detail":[],"command":null,"notes":[],"clipped":true,"raw":"Folder access\n/private/tmp/alma-untrusted-repo.jZJ42L\n\nTrust this folder? Codex can read, edit, and run files here, subject to your permission settings. Folder settings\ncan run code automatically, even without a model request. Continue only if you trust these files. Your trust decision"},"submit":null,"cursor":0,"hints":"enter continue · esc back · ⌃c quit"}}
+{"name":"trust/codex_180_trust","out":"Trust this folder? Codex can read, edit, and run files here, subject to your permission settings. Folder settings"}
 {"name":"parse/ready","out":null}
 {"name":"trust/ready","out":null}
 {"name":"parse/empty","out":null}

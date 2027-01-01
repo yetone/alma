@@ -341,7 +341,44 @@ describe('sendTask', () => {
             return r;
         };
         await sendTask(deps, { text: 'go', pane: 'w2:p1' });
-        expect(calls.map(c => c.method)).toEqual(['agent.prompt']);
+        expect(calls.map(c => c.method)).toEqual(['agent.prompt', 'pane.read']);
+    });
+
+    it('fails when a trust screen replaces the composer while confirming the start', async () => {
+        const trust = [
+            'Folder access',
+            '/private/tmp/alma-untrusted-repo',
+            '',
+            'Trust this folder? Codex can read, edit, and run files here, subject to your permission settings. Folder settings',
+            'can run code automatically, even without a model request. Continue only if you trust these files. Your trust decision',
+            'will be saved.',
+            '',
+            '› 1. Trust and continue',
+            '  2. Back to Agent Command Center',
+            '',
+            'enter continue · esc back · ⌃c quit',
+        ].join('\n');
+        const { deps, calls } = fakeDeps({ promptResult: { status: 'idle', turn: 0, started: false } });
+        const call = deps.call;
+        let trustUp = false;
+        deps.call = async (method, params, timeoutMs) => {
+            if (method === 'pane.read') {
+                calls.push({ method, params: params as Record<string, unknown> });
+                return { read: { text: trustUp ? trust : '' } };
+            }
+            const r = await call(method, params, timeoutMs);
+            if (method === 'agent.prompt') {
+                trustUp = true;
+                (deps.snapshot() as { panes: { pane_id: string; agent_status?: string }[] }).panes.find(p => p.pane_id === 'w2:p1')!.agent_status = 'blocked';
+            }
+            return r;
+        };
+        await expect(sendTask(deps, { text: 'go', pane: 'w2:p1' })).rejects.toMatchObject({
+            code: 'agent_blocked',
+            message: expect.stringContaining('Trust this folder?'),
+        });
+        expect(calls.map(c => c.method)).toEqual(['agent.prompt', 'pane.read']);
+        expect(calls.map(c => c.method)).not.toContain('pane.send_keys');
     });
 
     it('fails a new chat whose agent quit at once, and types nothing into its shell (X: @shenggxhz)', async () => {
@@ -404,6 +441,39 @@ describe('sendTask', () => {
         expect(methods).not.toContain('tab.close');
     });
 
+    it('fails a new chat whose trust screen appears after agent.prompt said it started', async () => {
+        const trust = [
+            'Folder access',
+            '/private/tmp/alma-untrusted-repo',
+            '',
+            'Trust this folder? Codex can read, edit, and run files here, subject to your permission settings. Folder settings',
+            'can run code automatically, even without a model request. Continue only if you trust these files. Your trust decision',
+            'will be saved.',
+            '',
+            '› 1. Trust and continue',
+            '  2. Back to Agent Command Center',
+            '',
+            'enter continue · esc back · ⌃c quit',
+        ].join('\n');
+        const { deps, calls } = fakeDeps({ promptResult: { started: true } });
+        const call = deps.call;
+        let trustUp = false;
+        deps.call = async (method, params, timeoutMs) => {
+            if (method === 'pane.read') {
+                calls.push({ method, params: params as Record<string, unknown> });
+                return { read: { text: trustUp ? trust : '' } };
+            }
+            const r = await call(method, params, timeoutMs);
+            if (method === 'agent.prompt') trustUp = true;
+            return r;
+        };
+        await expect(sendTask(deps, { text: 'go', workspace: 'alma', agent: 'codex' })).rejects.toMatchObject({
+            code: 'agent_blocked',
+            message: expect.stringContaining('Trust this folder?'),
+        });
+        expect(calls.map(c => c.method)).not.toContain('pane.send_text');
+    });
+
     it("names the Yes option of Claude Code 2.1's trust screen, which lists No first", async () => {
         const screen = [
             ' Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source',
@@ -416,6 +486,7 @@ describe('sendTask', () => {
         ].join('\n');
         expect(trustYes(screen)).toBe(2);
         expect(trustYes('Do you trust this folder?\n❯ 1. Yes, I trust this folder\n  2. No, exit')).toBe(1);
+        expect(trustYes('Trust this folder?\n› 1. Trust and continue\n  2. Back to Agent Command Center')).toBe(1);
         const { deps } = fakeDeps({ notReadyTimes: 1_000, screen });
         await expect(sendTask(deps, { text: 'add rss', cwd: '/Users/me/code/blog', newWorkspace: true })).rejects.toMatchObject({
             code: 'agent_blocked',

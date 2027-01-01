@@ -915,7 +915,7 @@ func (h *hubSession) screenText(pane string) (string, error) {
 	return t, nil
 }
 
-var trustYesLabelRe = lazyre.New(`^Yes\b`)
+var trustYesLabelRe = lazyre.New(`^(?:Yes|Trust)\b`)
 
 // trustYes is the number of a trust screen's Yes: 1, except where it comes
 // after No (Claude Code 2.1's "❯ No, exit / Yes, I trust this folder").
@@ -987,16 +987,25 @@ func (h *hubSession) confirmStarted(pane string, sent any) error {
 	if !ok || o.Val("started") != false {
 		return nil
 	}
+	// blocked: the agent may have taken the task and asked something, or it
+	// may have opened its "do you trust this folder?" screen instead of
+	// taking the task (Codex 0.180 shows it after its first idle status).
+	// Only a trust screen is a failed start; anything else is the agent
+	// waiting on the person about the task it did take.
 	for attempt := 0; attempt < submitRetries; attempt++ {
-		if st := h.paneStatus(pane); st == "working" || st == "blocked" {
+		if st := h.paneStatus(pane); st == "working" {
 			return nil
+		} else if st == "blocked" {
+			return h.failIfTrustPrompt(pane)
 		}
 		if _, _, err := h.call("pane.send_keys", paneParams(pane, "keys", keysOf("enter")), 0); err != nil {
 			return err
 		}
 		for waited := 0; waited < submitWatchMS; waited += 250 {
-			if st := h.paneStatus(pane); st == "working" || st == "blocked" {
+			if st := h.paneStatus(pane); st == "working" {
 				return nil
+			} else if st == "blocked" {
+				return h.failIfTrustPrompt(pane)
 			}
 			h.taskSleep(250)
 		}
@@ -1017,7 +1026,15 @@ func (h *hubSession) prompt(target, pane, text string, waitReady bool) error {
 		p.Set("text", text)
 		sent, _, err := h.call("agent.prompt", p, 30_000)
 		if err == nil {
-			return h.confirmStarted(pane, sent)
+			if err := h.confirmStarted(pane, sent); err != nil {
+				return err
+			}
+			// A new chat's trust screen can appear just after the task was
+			// accepted (Codex 0.180 shows it after its first idle status).
+			if waitReady {
+				return h.failIfTrustPrompt(pane)
+			}
+			return nil
 		}
 		e, js := err.(*hubError)
 		if !js {
