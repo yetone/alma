@@ -495,6 +495,13 @@ export function stopBrief(stop: HerdrTaskStop): string {
         '',
         `A reply you text the user (1 or 4) is posted with this chat's card under it, which opens ${pane}: name the chat in words (what it worked on, its workspace), not by its pane id.`,
         '',
+        // The brief hands out one chat. A follow-up that opens chats of its own
+        // (a review, a build) works beside whoever handed the task out, unseen:
+        // two of them waited on the same chat for an hour and a half
+        // (2026-12-31). The next step that needs another pair of hands goes
+        // back to the user, who hands it out. Mirrors watch.go StopBrief.
+        'You move this one chat and nothing else: `alma herdr send`, `alma herdr answer`, `alma herdr follow --stop`, `alma herdr chats`. Do not open a new chat (`alma herdr new`, `alma lead spawn`) or any other agent for a review, a build or a second opinion: that is for the user to hand out. When the next step needs one, reply with what came of it and what you suggest (4), and stop.',
+        '',
         'Check before you act: `alma herdr chats` shows its status now; if it is already working again, someone moved it on, so reply "(no output)".'
     );
     if (idle)
