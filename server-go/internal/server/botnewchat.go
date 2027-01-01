@@ -23,6 +23,43 @@ const maxPastBotChats = 50
 // follow by themselves: they ask for its chat on each message. created is
 // false when the current chat has nothing in it yet: it is the new one.
 func (s *Server) newBotChat(ctx context.Context, bot *bots.BotProfile) (tid, prev string, created bool, err error) {
+	return s.newBotChatFrom(ctx, bot, "", "")
+}
+
+// newTopicChat is personal.NodeHost's NewTopicChat: Alma's own conversation
+// starts over, with what was said from the message from on.
+func (s *Server) newTopicChat(ctx context.Context, threadID, from string) (string, error) {
+	s.openDB()
+	if s.Bots == nil || s.Bots.Registry == nil || s.botThreads == nil || s.DB() == nil {
+		return "", errors.New("bots are not running")
+	}
+	bot, err := s.Bots.Registry.EnsureDefaultBot(ctx, threadID)
+	if err != nil {
+		return "", err
+	}
+	tid, _, created, err := s.newBotChatFrom(ctx, bot, threadID, from)
+	if err != nil || !created {
+		return "", err
+	}
+	return tid, nil
+}
+
+// lastSaid is personal.NodeHost's LastSaid.
+func (s *Server) lastSaid(ctx context.Context, threadID string) string {
+	if s.botThreads == nil {
+		return ""
+	}
+	id, err := s.botThreads.LastUserMessage(ctx, threadID)
+	if err != nil {
+		log.Printf("[Bots] last message of %s: %v", threadID, err)
+	}
+	return id
+}
+
+// newBotChatFrom is newBotChat for the chat only, when it is given, and with
+// its messages from fromMsg on taken along. created is false when that chat
+// is no longer the bot's, or is in use again: nothing has changed.
+func (s *Server) newBotChatFrom(ctx context.Context, bot *bots.BotProfile, only, fromMsg string) (tid, prev string, created bool, err error) {
 	if bot == nil {
 		return "", "", false, errors.New("bot is nil")
 	}
@@ -42,6 +79,9 @@ func (s *Server) newBotChat(ctx context.Context, bot *bots.BotProfile) (tid, pre
 	db := s.DB()
 	if db == nil {
 		return "", "", false, fmt.Errorf("database unavailable")
+	}
+	if only != "" && cur != only {
+		return cur, "", false, nil
 	}
 	if cur != before && !bot.IsDefault {
 		return cur, "", true, nil // it had none until now
@@ -79,6 +119,15 @@ func (s *Server) newBotChat(ctx context.Context, bot *bots.BotProfile) (tid, pre
 	if err != nil {
 		return "", "", false, err
 	}
+	if fromMsg != "" {
+		ok, err := s.botThreads.CopyTail(ctx, cur, tid, fromMsg)
+		if err != nil || !ok || (s.Threads != nil && s.Threads.Busy(cur)) {
+			if derr := (&serverBotHost{s: s}).DeleteThread(ctx, tid); derr != nil {
+				log.Printf("[Bots] %s: the chat %s made for a new topic stays: %v", bot.Slug, tid, derr)
+			}
+			return cur, "", false, err
+		}
+	}
 	if bot.IsDefault {
 		if a := s.ensurePersonalAgentForBots(); a != nil {
 			if err := a.SetMainThread(ctx, tid); err != nil {
@@ -94,6 +143,10 @@ func (s *Server) newBotChat(ctx context.Context, bot *bots.BotProfile) (tid, pre
 			// The new chat is in place; the old one only stays in the list.
 			log.Printf("[Bots] %s: archiving its chat %s: %v", bot.Slug, cur, err)
 		}
+	}
+	if fromMsg != "" {
+		// Named now, not after the next message: it already says something.
+		s.botThreads.ScheduleCompletionTitle(ctx, tid)
 	}
 	return tid, cur, true, nil
 }

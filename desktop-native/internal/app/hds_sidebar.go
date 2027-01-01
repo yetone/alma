@@ -87,13 +87,15 @@ func hdsSpin(ic ui.Element) ui.Element {
 }
 
 // hdsRouteOf splits an /agents route: its host, its pane, whether it is
-// a computer's screen.
+// a computer's screen (which one's: hdsScreenOf, as it can be a machine's
+// of the host's mesh).
 func hdsRouteOf(route string) (host, pane string, screen bool) {
 	h, p, ok := herdr.AgentsRoute(route)
 	if !ok {
 		return "", "", false
 	}
 	if p == "screen" {
+		h, _ = hdFarSplit(h)
 		return h, "", true
 	}
 	return h, p, false
@@ -335,22 +337,13 @@ func (a *App) remoteDesktopKey(c *ui.Context, host *herdr.Host, store *herdr.Sto
 func (a *App) hdsScreenNav(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	route := a.cvRoute()
 	ui.Column(c.Key("hds-screens")).Grow(1).MinHeight(0).Padding(4, 8.125, 8, 8.125).Gap(1).Children(func() {
-		for i := range sel.Hosts.Hosts {
-			h := sel.Hosts.Hosts[i]
-			on := route == herdr.ScreenRoute(h.ID)
-			if !on && a.hdsNoDisplay(h.ID) {
-				continue // a server: nothing to see there
+		row := func(id, name string, online bool) {
+			on := route == herdr.ScreenRoute(id)
+			if !on && a.hdsNoDisplay(id) {
+				return // a server: nothing to see there
 			}
-			online := true
-			if h.Remote {
-				online = false
-				if st := sel.Reg.Running(h.ID); st != nil {
-					s := st.State()
-					online = s.Connected && s.Live
-				}
-			}
-			b := ui.ButtonBase(c.Key("hds-screen-"+h.ID)).Height(30).Gap(8).Radius(8).Padding(0, 8).AlignItems(ui.Center).
-				Label(hdsHostName(&h))
+			b := ui.ButtonBase(c.Key("hds-screen-"+id)).Height(30).Gap(8).Radius(8).Padding(0, 8).AlignItems(ui.Center).
+				Label(name)
 			if on {
 				b.Background(p.Foreground.Alpha(0.06))
 			} else if b.Hovered() {
@@ -363,18 +356,34 @@ func (a *App) hdsScreenNav(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			}
 			b.Children(func() {
 				ui.Icon(c, hdsIMonitor).Size(15, 15).Shrink(0).TextColor(fg.Alpha(0.75))
-				ui.Text(c, hdsHostName(&h)).FontSize(13).LineHeight(18.0 / 13).TextColor(fg).
+				ui.Text(c, name).FontSize(13).LineHeight(18.0 / 13).TextColor(fg).
 					MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…")
 				ui.Box(c).Grow(1)
-				if a.hds.screenOff != h.ID && a.hdtScreenOpen(h.ID) {
+				if a.hds.screenOff != id && a.hdtScreenOpen(id) {
 					ui.Box(c).Size(6, 6).Radius(999).Shrink(0).Background(p.Foreground.Alpha(0.5))
-				} else if h.Remote && !online {
+				} else if !online {
 					ui.Text(c, i18n.T("herdr.remoteScreen.offline", "Away")).FontSize(11.5).TextColor(p.MutedForeground).Shrink(0)
 				}
 			})
 			if b.Clicked() && !on {
 				a.hds.screenOff = ""
-				a.navigate(herdr.ScreenRoute(h.ID))
+				a.navigate(herdr.ScreenRoute(id))
+			}
+		}
+		for i := range sel.Hosts.Hosts {
+			h := sel.Hosts.Hosts[i]
+			online := true
+			if h.Remote {
+				online = false
+				if st := sel.Reg.Running(h.ID); st != nil {
+					s := st.State()
+					online = s.Connected && s.Live
+				}
+			}
+			row(h.ID, hdsHostName(&h), online)
+			for _, id := range a.hdFarScreens(h.ID) {
+				_, machine := hdFarSplit(id)
+				row(id, machine, online)
 			}
 		}
 	})
@@ -2077,7 +2086,7 @@ func (a *App) hdsTabCtxMenu(sel hdsSel, cv herdr.Conversation, fold *hdsRowFold,
 			m.pr, m.prPane = &pr, &pane
 		}
 		if sel.State.CanArchive {
-			m.archive = hdsArchivablePane(sel.State.Snapshot, t.ID)
+			m.archive = a.hdsArchivable(sel, t.ID)
 			if cv.Pane.ID != "" {
 				pn := cv.Pane
 				m.del = &pn

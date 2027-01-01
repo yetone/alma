@@ -1,0 +1,26 @@
+
+ I need to write outside.
+
+ · Write outside the folder · echo
+
+ ╭─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── fakeai / fake ─╮
+ │ › Ask anything... · Ctrl+J newline                                                                                                                                                                │
+ ╰─ permission required  1.2K / 128K ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── /Users/me/dev/work ─╯
+ ╭─ Permissions ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │ Permission mode                                                                                                                                                                                   │
+ │   ( ) Read only                                                                                                                                                                                   │
+ │   (*) Workspace write                                                                                                                                                                             │
+ │   ( ) Auto review                                                                                                                                                                                 │
+ │   ( ) Full access                                                                                                                                                                                 │
+ │ Command sandbox · all sessions on this computer                                                                                                                                                   │
+ │   Sandbox  On                                                                                                                                                                                     │
+ │   Network access  On                                                                                                                                                                              │
+ │ Related settings                                                                                                                                                                                  │
+ │   Command rules  ›                                                                                                                                                                                │
+ │   Workspace grants  ›                                                                                                                                                                             │
+ │   Auto-review model  ›                                                                                                                                                                            │
+ │                                                                                                                                                                                                   │
+ │ Hint: Current session; remembered for new sessions. Workspace and granted paths writable; other risks usually ask.                                                                                │
+ │       Now: commands write only the workspace and granted paths, cannot read credentials, and can use the network.                                                                                 │
+ ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ↑↓/Tab move · Enter keep mode · Esc close ─╯
+ ⏵⏵ Workspace write

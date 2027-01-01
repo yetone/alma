@@ -44,6 +44,7 @@ type msgUIState struct {
 	mdClassic  bool   // ui.replyStyle classic, as the Options were built
 	mdStrong   string // ui.strongColor, as the Options were built (msg_strong_color.go)
 	mdCodeFont string // ui.codeFontFamily, as the Options were built (settings_ui_apply.go)
+	mdScale    float32 // ui.chatFontSize, as the Options were built (msg_textsize.go)
 	mdDark  bool
 	mdReady bool
 	think   markdown.Options // the thinking body: text-sm, muted
@@ -80,9 +81,11 @@ func (a *App) msgMarkdown(p *theme.Palette) *msgUIState {
 	classic := a.msgClassicProse()
 	strong, _ := a.polSetting("ui", "strongColor").(string)
 	codeFont := a.uiCodeFont()
-	if s.mdReady && s.mdDark == p.Dark && s.mdDollar == dollar && s.mdClassic == classic && s.mdStrong == strong && s.mdCodeFont == codeFont {
+	k := a.chatTextScale() // msg_textsize.go
+	if s.mdReady && s.mdDark == p.Dark && s.mdDollar == dollar && s.mdClassic == classic && s.mdStrong == strong && s.mdCodeFont == codeFont && s.mdScale == k {
 		return s
 	}
+	s.mdScale = k
 	s.mdReady, s.mdDark, s.mdDollar, s.mdClassic, s.mdStrong, s.mdCodeFont = true, p.Dark, dollar, classic, strong, codeFont
 	derive := func(o *markdown.Options, size, lh float32, fg ui.Color) {
 		msgCopyOptions(o, &a.md)
@@ -93,12 +96,12 @@ func (a *App) msgMarkdown(p *theme.Palette) *msgUIState {
 		th.Text, th.Strong, th.Marker = fg, fg, fg
 		o.Theme = &th
 	}
-	derive(&s.think, textSm, 18.2, p.MutedForeground)
+	derive(&s.think, textSm*k, 18.2*k, p.MutedForeground)
 	s.think.Theme.BlockSpacing = 3.25 / textSm // [&_p]:my-1
 	msgHangingLists(s.think.Theme)
 	// The summary's prose classes have no plugin behind them: preflight
 	// text, 13px at 1.5, headings as plain text, no margins.
-	derive(&s.summary, textBody, 19.5, p.Foreground)
+	derive(&s.summary, textBody*k, 19.5*k, p.Foreground)
 	const none = 1e-4 // a zero takes the theme default
 	s.summary.Theme.BlockSpacing, s.summary.Theme.StrongWeight = none, 700
 	for i := range s.summary.Theme.Headings {
@@ -113,6 +116,7 @@ func (a *App) msgMarkdown(p *theme.Palette) *msgUIState {
 	if col, ok := msgStrongColor(strong); ok {
 		pth.Strong = col
 	}
+	a.chatScaleTheme(&pth, k)
 	s.prose.Theme = &pth
 	s.prose.Block = a.msgImageBlock(p)
 	s.prose.Overlay = a.msgTableOverlay(p)
@@ -143,6 +147,9 @@ func (a *App) msgMarkdown(p *theme.Palette) *msgUIState {
 	a.mxMdOptions(p, s)         // mx_links.go
 	a.tsMdOptions(p, s)         // ts_fileref.go
 	a.w5MdOptions(p, s)         // w5_media.go
+	a.chatScaleCode(&s.prose, k)
+	a.chatScaleCode(&s.think, k)
+	a.chatScaleCode(&s.summary, k)
 	return s
 }
 

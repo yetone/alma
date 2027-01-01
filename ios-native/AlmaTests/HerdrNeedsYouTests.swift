@@ -212,5 +212,6 @@ final class HerdrNeedsYouTests: XCTestCase {
         XCTAssertTrue(AgentPickerState.supportsMidChatSwitch("codex"))
         XCTAssertTrue(AgentPickerState.supportsMidChatSwitch("grok"))
         XCTAssertTrue(AgentPickerState.supportsMidChatSwitch("codebuddy"))
+        XCTAssertFalse(AgentPickerState.supportsMidChatSwitch("dim"))
     }
 }

@@ -18,6 +18,7 @@ import (
 	"errors"
 	"net"
 	"net/url"
+	"strings"
 
 	"github.com/egoist/mygo"
 
@@ -25,8 +26,12 @@ import (
 )
 
 // rcNetOpenFn opens the host's /ws/net-tunnel?to=addr on the computer id
-// (hdmRemote's tunnel); tests replace it.
+// (hdmRemote's tunnel, or the machine "host/name" of its mesh); tests
+// replace it.
 var rcNetOpenFn = func(id, addr string, h herdr.RemoteSocketHandlers) (hoNetSocket, error) {
+	if strings.Contains(id, "/") {
+		return hdFarNetSocket(id, addr, h) // a machine of its mesh (hd_far.go)
+	}
 	s, err := hdmRemote().OpenNetSocket(id, addr, h)
 	if err != nil {
 		return nil, err
@@ -84,7 +89,7 @@ func rcNetProxyFor(id string) (*hoNetProxy, error) {
 // environment envID ("" = the default one): its own cookies and storage,
 // apart from this computer's, since its proxy is fixed once it shows a page.
 func rcNetSessionName(host, envID string) string {
-	name := "alma-browser-remote-" + host
+	name := "alma-browser-remote-" + strings.ReplaceAll(host, "/", "-machine-")
 	if envID != "" {
 		name += "-env-" + envID
 	}

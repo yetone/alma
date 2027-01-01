@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import me.yetone.alma.inbox.InboxDot
 import me.yetone.alma.inbox.InboxL
+import me.yetone.alma.agents.UndoToast
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.app.topChromeHeader
@@ -381,6 +382,20 @@ fun PersonalHomeView(
             val onTop = nav == null || nav.ids.isEmpty() || nav.ids.lastOrNull() == PersonalRoute.HOME
             Box(Modifier.fillMaxWidth().statusBarsPadding().topChromeHeader(onTop)) {
                 PersonalHeader(app, tab, threadId, onSearch, onMemory, runs = runs, onRuns = { showRuns = true }, onBots = { showBots = true }, setTab = setTab, columnButton = columnButton, onInbox = onInbox)
+            }
+            AlmaMain.movedFrom?.let { from ->
+                LaunchedEffect(from) {
+                    kotlinx.coroutines.delay(6_000)
+                    if (AlmaMain.movedFrom == from) AlmaMain.movedFrom = null
+                }
+                if (chatVisible) UndoToast(
+                    "New topic, new chat",
+                    Modifier.align(Alignment.TopCenter).padding(top = statusTop + headerHeight + 8.dp).padding(horizontal = 16.dp),
+                    label = "Earlier chat",
+                ) {
+                    AlmaMain.movedFrom = null
+                    app.open(from, push = true)
+                }
             }
             if (showRuns) PersonalRunsSheet(app, runs) { showRuns = false }
             if (showBots) BotsDirectorySheet(app) { showBots = false }

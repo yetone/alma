@@ -68,7 +68,7 @@ func (s *Service) transcript(w http.ResponseWriter, r *http.Request, withDetail 
 // what the phone draws from it, GET /api/herdr/sent serves from too.
 func chatFormat(format string) bool {
 	switch format {
-	case herdrtranscript.Claude, herdrtranscript.Pi, herdrtranscript.Codex, herdrtranscript.Agy, herdrtranscript.OpenCode, herdrtranscript.Grok, herdrtranscript.CodeBuddy:
+	case herdrtranscript.Claude, herdrtranscript.Pi, herdrtranscript.Codex, herdrtranscript.Agy, herdrtranscript.OpenCode, herdrtranscript.Grok, herdrtranscript.CodeBuddy, herdrtranscript.Dim:
 		return true
 	}
 	return false
@@ -138,6 +138,9 @@ func (s *Service) chatPage(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	h := home()
 	if h == "" {
 		return readFailed(w, r, errors.New("no home folder"))
+	}
+	if s.Runtime != nil && s.Runtime.farPane(q["pane"]) && s.Runtime.Transcripts != nil {
+		h = s.Runtime.Transcripts.HomeFor(q["pane"])
 	}
 	// Errors (read_failed in Node, with Node's message) are Node's to send,
 	// or, with Node's herdr routes off, this route's (readFailed).

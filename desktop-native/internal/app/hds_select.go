@@ -193,7 +193,7 @@ func (a *App) hdsPickBar(c *ui.Context, p *theme.Palette) {
 			}
 			if k.sel.State.CanArchive {
 				canDelete = true
-				if hdsArchivablePane(k.sel.State.Snapshot, k.pane.TabID) == k.pane.ID {
+				if a.hdsArchivable(k.sel, k.pane.TabID) == k.pane.ID {
 					archive = append(archive, k)
 				}
 			}

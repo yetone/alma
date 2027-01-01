@@ -23,7 +23,7 @@ type mzUserMD struct {
 	o                markdown.Options
 	ready, dark, dol bool
 	x2gen            int // x2_codetheme.go: a base46 change rebuilds
-	lh               float32
+	lh, scale        float32
 	texts            map[string]*mzText
 	labels           map[string]string
 }
@@ -439,10 +439,10 @@ func (a *App) mzUserOptions(p *theme.Palette) *markdown.Options {
 	s := a.msgMarkdown(p)
 	u := &a.mzS().user
 	lh := czDenLH()
-	if u.ready && u.dark == p.Dark && u.dol == s.mdDollar && u.lh == lh && u.o.Theme != nil && u.o.Theme.Text == w3UserFg(p) && u.o.Theme.CodeFont == a.md.Theme.CodeFont && u.x2gen == a.x2ThemeGen(p) { // w3: + retro fg; x2: base46 gen
+	if u.ready && u.dark == p.Dark && u.dol == s.mdDollar && u.lh == lh && u.scale == s.mdScale && u.o.Theme != nil && u.o.Theme.Text == w3UserFg(p) && u.o.Theme.CodeFont == a.md.Theme.CodeFont && u.x2gen == a.x2ThemeGen(p) { // w3: + retro fg; x2: base46 gen
 		return &u.o
 	}
-	u.ready, u.dark, u.dol, u.lh = true, p.Dark, s.mdDollar, lh
+	u.ready, u.dark, u.dol, u.lh, u.scale = true, p.Dark, s.mdDollar, lh, s.mdScale
 	u.x2gen = a.x2ThemeGen(p)
 	if u.texts == nil {
 		u.texts = map[string]*mzText{}
@@ -470,17 +470,19 @@ func (a *App) mzUserOptions(p *theme.Palette) *markdown.Options {
 		}
 		a.w5CodeBlockOn(c, b, cp, ubg)
 	}
+	a.chatScaleCode(o, s.mdScale)
 	a.x1TxReplace(p, o, a.x1TxOwnerID) // x1_translate.go: translations in place
 	th := *a.md.Theme
-	const none = 1e-4 // a zero takes the theme default
-	fg := w3UserFg(p) // w3_retro.go: p.ChatUserFg, dark on the retro bubbles
-	th.FontSize = textBody
+	const none = 1e-4                  // a zero takes the theme default
+	fg := w3UserFg(p)                  // w3_retro.go: p.ChatUserFg, dark on the retro bubbles
+	th.FontSize = textBody * s.mdScale // ems below: msg_textsize.go
 	th.LineHeight = lh
 	th.Text, th.Strong, th.Link, th.Marker = fg, fg, fg, ui.Transparent
 	th.StrongWeight, th.LinkWeight = 600, 400
 	th.BlockSpacing = 6.5 / textBody
 	th.CodeSize = textSm / textBody
-	fb1UserMd(&th, fg) // fb1_markdown.go
+	fb1UserMd(&th, fg)       // fb1_markdown.go
+	th.CodeSize *= s.mdScale // its px are those of the size as it ships
 	for i := range th.Headings {
 		th.Headings[i] = markdown.HeadingStyle{Size: 1, Weight: 400, Color: fg, Top: none, Bottom: none}
 	}
@@ -489,7 +491,9 @@ func (a *App) mzUserOptions(p *theme.Palette) *markdown.Options {
 	th.ListPadding, th.ListItemPadding, th.NestedListIndent, th.NestedListSpacing = none, none, none, none
 	th.QuoteBar, th.QuoteText, th.QuoteBarWidth, th.QuoteItalic = ui.Transparent, fg, none, false
 	o.Theme = &th
-	o.Math = func(c *ui.Context, tex string) { msgMathBlock(c, tex, textBody, fg, p.MutedForeground, a.uiCodeFont()) }
+	o.Math = func(c *ui.Context, tex string) {
+		msgMathBlock(c, tex, th.FontSize, fg, p.MutedForeground, a.uiCodeFont())
+	}
 	o.InlineMath = msgInlineMath(fg)
 	o.InlineEmoji = msgInlineEmoji // pol_twemoji.go
 	o.LinkIcon, o.LinkLabel = nil, nil

@@ -193,6 +193,52 @@ func TestWhatTheCheckCantTellIsReviewed(t *testing.T) {
 	}
 }
 
+// The task is the very file that the command reads. Alma used to say that the
+// command passes without it as well, and had not run it (X: @ClanceyPang).
+func TestTheFileTheCommandReadsIsTakenAwayToo(t *testing.T) {
+	dir := initTestRepo(t)
+	ctx := context.Background()
+	commit := func(files map[string]string) string {
+		put(t, dir, files)
+		if _, err := gitRun(ctx, dir, "add", "-A"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := gitRun(ctx, dir, "commit", "-m", "x"); err != nil {
+			t.Fatal(err)
+		}
+		oid, err := HeadCommit(ctx, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return oid
+	}
+	base := commit(map[string]string{"report.txt": "draft\n", "notes.txt": "a\n"})
+	oid := commit(map[string]string{"report.txt": "done\n"})
+	for command, want := range map[string]string{
+		"git grep -q done -- report.txt":       proofOwn,
+		"git grep -q . -- report.txt":          proofAbsent,
+		"git grep -q done -- other report.txt": proofOwn,
+	} {
+		log := filepath.Join(t.TempDir(), "without.log")
+		proof, err := proveChange(ctx, dir, base, oid, VerifySpec{Command: command}, nil, log, nil)
+		if err != nil || proof != want {
+			t.Errorf("%s: %q, %v; want %q", command, proof, err, want)
+		}
+		if _, err := os.Stat(log); err != nil {
+			t.Errorf("%s was not run without the change: %v", command, err)
+		}
+		if b, _ := os.ReadFile(filepath.Join(dir, "report.txt")); strings.TrimSpace(string(b)) != "done" {
+			t.Errorf("the change is not back: %q", b)
+		}
+	}
+	if s := unprovenReview(proofOwn); strings.Contains(s, "passes without") || !strings.Contains(s, "check weaker") || strings.Contains(s, "%") {
+		t.Errorf("the reviewer is told %q", s)
+	}
+	if s := unprovenReview(proofAbsent); !strings.Contains(s, "ask for a test") || strings.Contains(s, "%") {
+		t.Errorf("the reviewer is told %q", s)
+	}
+}
+
 // Alma was closed while a change was away: the next start gives it back.
 func TestAChangeIsPutBackAfterAClose(t *testing.T) {
 	ctx := context.Background()

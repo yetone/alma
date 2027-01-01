@@ -64,8 +64,9 @@ var reOpencodeSession = lazyre.New(`^ses_[A-Za-z0-9]+$`)
 // ocConn is open()'s better-sqlite3 handle: one read-only connection with
 // a 200 ms busy timeout.
 type ocConn struct {
-	db *sql.DB
-	c  *sql.Conn
+	db   *sql.DB
+	c    *sql.Conn
+	path string
 }
 
 func ocOpen(path string) *ocConn {
@@ -84,7 +85,7 @@ func ocOpen(path string) *ocConn {
 		db.Close()
 		return nil
 	}
-	return &ocConn{db: db, c: c}
+	return &ocConn{db: db, c: c, path: path}
 }
 
 func (c *ocConn) close() {
@@ -773,6 +774,7 @@ type OpencodeSessionCandidate struct {
 	ID          string
 	Title       string
 	TimeUpdated float64
+	cwd         string
 }
 
 // OpencodeTitleMatches reports whether an OpenCode terminal title

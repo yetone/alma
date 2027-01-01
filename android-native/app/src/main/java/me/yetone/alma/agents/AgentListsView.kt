@@ -323,9 +323,9 @@ fun AgentGlyph(agent: String?, tint: androidx.compose.ui.graphics.Color = Theme.
  *  row's tint. */
 @Composable
 fun AgentMenuMark(agent: AgentKind, size: androidx.compose.ui.unit.Dp = 22.dp) {
-    // Grok's and CodeBuddy's marks are one ink: black on a dark menu would
-    // vanish, so they take the row's text colour.
-    val ink = if (agent == AgentKind.Grok || agent == AgentKind.CodeBuddy) ColorFilter.tint(androidx.compose.material3.LocalContentColor.current) else null
+    // These marks are one ink: black on a dark menu would vanish, so they
+    // take the row's text colour.
+    val ink = if (agent == AgentKind.Hermes || agent == AgentKind.Grok || agent == AgentKind.CodeBuddy || agent == AgentKind.Dim) ColorFilter.tint(androidx.compose.material3.LocalContentColor.current) else null
     Image(painterResource(agent.menuDrawable), null, Modifier.size(size), contentScale = ContentScale.Fit, colorFilter = ink)
 }
 

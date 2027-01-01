@@ -337,6 +337,9 @@ func (t *turn) localTaskSetupWhy(ctx context.Context, rec *jsjson.Object, taskID
 	req := base.Clone()
 	req.Set("runId", taskID)
 	req.Set("headers", subagentSessionHeaders(t.subagentFastHeaders(ctx, req, rec), subagentSessionID(threadID, taskID)))
+	if po := t.subagentReplayOptions(req); po != nil {
+		req.Set("providerOptions", po)
+	}
 	req.Set("systemPrompt", systemPrompt)
 	if p, has := recDefined(rec, "prompt"); has {
 		req.Set("prompt", p)

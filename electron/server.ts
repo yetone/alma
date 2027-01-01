@@ -27546,7 +27546,7 @@ Do NOT include any explanation, just output the title directly.${
         const { providerId, modelId } = parsedToolModel;
 
         // Get AI model (handles both database and plugin providers)
-        const aiModel = await getAIModelByProviderId(providerId, modelId);
+        const aiModel = await getAIModelByProviderId(providerId, modelId, { minimalReasoning: true });
         if (!aiModel) {
             console.log('[ToolModel] Tool model provider not found, disabled, or not authenticated for memory extraction');
             return emptyResult;

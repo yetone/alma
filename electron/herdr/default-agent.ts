@@ -10,6 +10,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { agentProgram } from './core-snapshot';
 import type { TaskAgent } from './task';
 
 /** The part of an ACP provider row that says which agent it runs. */
@@ -36,6 +37,7 @@ export function herdrAgentForAcpCommand(command: string | null | undefined, args
         if (name === 'pi' || name === 'pi-acp') return 'pi';
         if (name === 'agy') return 'agy';
         if (name === 'codebuddy' || name === 'codebuddy-code') return 'codebuddy';
+        if (name === 'dima' || name === 'dimcode' || name === 'dimcode-alpha') return 'dim';
     }
     return null;
 }
@@ -102,7 +104,8 @@ export function agentInstalled(agent: TaskAgent): boolean {
         ...versionBins(path.join(home, '.nvm', 'versions', 'node')),
         ...versionBins(path.join(home, '.local', 'share', 'mise', 'installs', 'node')),
     ].filter(Boolean);
-    const names = process.platform === 'win32' ? [`${agent}.exe`, `${agent}.cmd`, `${agent}.ps1`, agent] : [agent];
+    const program = agentProgram(agent);
+    const names = process.platform === 'win32' ? [`${program}.exe`, `${program}.cmd`, `${program}.ps1`, program] : [program];
     const found = dirs.some(d => names.some(n => fs.existsSync(path.join(d, n))));
     onPathCache.set(agent, { found, at: Date.now() });
     return found;

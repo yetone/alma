@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { HerdrService } from './index';
 import { grokComposer } from './core-status';
-import { SUBMIT_TRIES, breaksLine, clearDraftBytes, composerDraft, composerHolds, consoleLines, consolePastes, ensureSubmitted } from './submit';
+import { SUBMIT_TRIES, breaksLine, clearDraftBytes, composerDraft, composerHolds, consoleLines, consolePastes, dimPaste, dimPastes, ensureSubmitted } from './submit';
 
 // X: @Lemo369 — "in Alma's Herdr window a message sometimes fails with no
 // reaction, as if it was never sent, and has to be sent again". The Enter
@@ -103,6 +103,17 @@ describe('Grok Build (X: @lingran7031)', () => {
         expect(consolePastes('\x1b[200~alpha\nbeta\x1b[201~')).toBe('alpha\x1b\rbeta');
         expect(consolePastes('\x1b[200~one line\x1b[201~x')).toBe('\x1b[200~one line\x1b[201~x');
         expect(consolePastes('a\nb')).toBe('a\nb');
+    });
+
+    it('pastes a long text into Dim in parts short enough to stay text', () => {
+        expect(dimPaste('hi')).toBe('\x1b[200~hi\x1b[201~');
+        expect(dimPaste('a\nb\nc\nd')).toBe('\x1b[200~a\nb\nc\x1b[201~\x1b[200~\nd\x1b[201~');
+        const long = `${'字'.repeat(450)}\n- one\n- two\n\n${'x y '.repeat(120)}\nend`;
+        const parts = [...dimPaste(long).matchAll(/\x1b\[200~([\s\S]*?)\x1b\[201~/g)].map((m) => m[1]);
+        expect(parts.join('')).toBe(long);
+        expect(parts.every((p) => [...p].length <= 200 && p.split('\n').length <= 3)).toBe(true);
+        expect(dimPastes('\x1b[200~a\nb\nc\nd\x1b[201~\r')).toBe('\x1b[200~a\nb\nc\x1b[201~\x1b[200~\nd\x1b[201~\r');
+        expect(dimPastes('\x1b[200~one line\x1b[201~x')).toBe('\x1b[200~one line\x1b[201~x');
     });
 });
 

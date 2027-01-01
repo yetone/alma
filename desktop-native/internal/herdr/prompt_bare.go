@@ -76,7 +76,7 @@ func agyDetailPairs(labels []string, cur int, hint string) bool {
 // 2026-11-25).
 func ScreenDialog(screen string) bool {
 	lines := blankHcNotes(strings.Split(PromptStripAnsi(screen), "\n"))
-	if agyApprovalRow(lines) >= 0 || ompApprovalRow(lines) >= 0 || ompSwitchSheet(lines) != nil {
+	if agyApprovalRow(lines) >= 0 || ompApprovalRow(lines) >= 0 || ompSwitchSheet(lines) != nil || dimPrompt(lines) != nil {
 		return true
 	}
 	h := hintRow(lines)
@@ -95,7 +95,7 @@ func ScreenDialog(screen string) bool {
 func InputBoxShows(screen string) bool {
 	lines := blankHcNotes(strings.Split(PromptStripAnsi(screen), "\n"))
 	// agy's and omp's approval panels stand over their input boxes.
-	if agyApprovalRow(lines) >= 0 || ompApprovalRow(lines) >= 0 {
+	if agyApprovalRow(lines) >= 0 || ompApprovalRow(lines) >= 0 || dimPrompt(lines) != nil {
 		return false
 	}
 	h := hintRow(lines)

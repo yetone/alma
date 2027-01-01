@@ -211,8 +211,8 @@ func (a *Agent) snapshotLocked() *jsonx.Object {
 		pending = append(pending, PendingLine{ID: sv(ap, "id"), Action: sv(ap, "action"), RunTitle: a.runTitleLocked(sv(ap, "runId"))})
 	}
 	c := jsonx.NewObject()
-	c.Set("main", MainThreadContextText(pending, true))
-	c.Set("mainNoHerdr", MainThreadContextText(pending, false))
+	c.Set("main", mainContextText(s, pending, true))
+	c.Set("mainNoHerdr", mainContextText(s, pending, false))
 	c.Set("background", BackgroundRulesText(s))
 	o.Set("context", c)
 	a.snapSeq++

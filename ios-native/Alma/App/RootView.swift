@@ -322,7 +322,7 @@ private struct DevComputerSurface: View {
                 // As the system keeps a bar: the window's safe area, below SwiftUI.
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(200))
-                    let root = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }.first
+                    let root = AppScenes.mains.compactMap { $0.keyWindow?.rootViewController }.first
                     root?.additionalSafeAreaInsets.right = Self.sideBar
                 }
             }

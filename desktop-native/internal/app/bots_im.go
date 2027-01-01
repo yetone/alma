@@ -804,13 +804,14 @@ func (a *App) botIMMarkdownText(c *ui.Context, p *theme.Palette, key, text strin
 		m.o.LinkIcon, m.o.LinkLabel, m.o.InlineEmoji = s.prose.LinkIcon, s.prose.LinkLabel, msgInlineEmoji
 		m.o.Reveal = nil // a bubble lands whole
 		th := *s.prose.Theme
-		k := th.FontSize / botIMTextSize
+		size := a.botIMSize()
+		k := th.FontSize / size
 		th.BlockSpacing *= k
 		th.ListPadding *= k
 		th.ListItemPadding *= k
 		th.NestedListIndent *= k
 		th.NestedListSpacing *= k
-		th.FontSize, th.LineHeight = botIMTextSize, botIMTextLH
+		th.FontSize, th.LineHeight = size, botIMTextLH
 		th.Text, th.Marker, th.QuoteText = p.Foreground, p.Foreground, p.Foreground
 		m.o.Theme = &th
 	}
@@ -823,10 +824,10 @@ func (a *App) botIMMarkdownText(c *ui.Context, p *theme.Palette, key, text strin
 func (a *App) botIMText(c *ui.Context, p *theme.Palette, text string, fg ui.Color, self bool) {
 	spans := botIMSpans(text, p, self)
 	if len(spans) == 1 && spans[0].Color == (ui.Color{}) {
-		ui.Text(c, text).FontSize(botIMTextSize).LineHeight(botIMTextLH).TextColor(fg).Wrap()
+		ui.Text(c, text).FontSize(a.botIMSize()).LineHeight(botIMTextLH).TextColor(fg).Wrap()
 		return
 	}
-	ui.RichText(c, spans...).FontSize(botIMTextSize).LineHeight(botIMTextLH).TextColor(fg).Wrap()
+	ui.RichText(c, spans...).FontSize(a.botIMSize()).LineHeight(botIMTextLH).TextColor(fg).Wrap()
 }
 
 // botIMSpans splits text on @mentions: each one takes the accent color, a

@@ -1035,10 +1035,10 @@ func (a *App) artOpenAbsHTML(abs string) bool {
 	s := a.artS()
 	cl := s.client
 	if s.hd && cl == nil {
-		if sel := a.hdcSelection(); sel != nil && sel.Remote {
+		if sel := a.hdcSelection(); sel.far() {
 			var err error
 			cl, err = a.artHdClient(s, sel)
-			if err != nil || cl == nil {
+			if err != nil || cl == nil || s.hdFarNone(sel) {
 				return false
 			}
 		}

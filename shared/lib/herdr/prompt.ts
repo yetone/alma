@@ -192,7 +192,7 @@ export function parsePrompt(screen: string): PendingPrompt | null {
     });
     const found = best as { start: number; end: number; options: PromptOption[]; submit: Submit | null } | null;
     const above = found ? lines.slice(0, found.start) : [];
-    const question = [...above].reverse().find(l => l !== '' && ![...l].every(c => '─━═╭╮╰╯'.includes(c))) ?? null;
+    const question = [...above].reverse().find(l => l !== '' && ![...l].every(c => '─━═╭╮╰╯▔▁'.includes(c))) ?? null;
     if (!found || !isMenu(raw, lines, found, question)) return trustChoice(lines);
     const prompt: PendingPrompt = { question, options: found.options, context: null, submit: null, cursor: null };
     const q = question === null ? -1 : above.lastIndexOf(question);
@@ -638,7 +638,7 @@ function trustChoice(lines: string[]): PendingPrompt | null {
  */
 function promptWraps(raw: string, line: string): boolean {
     if (!line || !raw || /^[\s│┃║]/.test(raw) || /[│┃║]\s*$/.test(raw)) return false;
-    if (OPTION.test(line) || CLOSING.test(line) || allIn(line, '─━═╭╮╰╯')) return false;
+    if (OPTION.test(line) || CLOSING.test(line) || allIn(line, '─━═╭╮╰╯▔▁')) return false;
     return !HINT.test(line.replace(/\([^()]*\)/g, ''));
 }
 
@@ -706,7 +706,7 @@ function screenText(rows: string[]): string {
 
 /**
  * What the question at row q is about, from the rows above it, by their shape rather than their count: up to the
- * rule that opens the panel (─ or ╭), or to the top of the screen when the panel is taller than it (clipped). In it,
+ * rule that opens the panel (─, ▔ or ╭), or to the top of the screen when the panel is taller than it (clipped). In it,
  * blocks part at blank and dashed (╌) rows, and a block's rows are quoted (│) or not: the title and detail, then the
  * command (the first quoted block), then notes. An older panel boxes it (╭) with the command indented. When none of
  * this fits, `raw` keeps the rows as the screen shows them. A port of desktop-native's promptContext.
@@ -715,7 +715,7 @@ function promptContext(raw: string[], q: number): PromptContext | null {
     let i = q - 1;
     while (i >= 0) {
         const t = raw[i].trim();
-        if (t && allIn(t, '─━═╭╮')) break;
+        if (t && allIn(t, '─━═╭╮▔▁')) break;
         i--;
     }
     const clipped = i < 0;
@@ -730,7 +730,7 @@ function promptContext(raw: string[], q: number): PromptContext | null {
     let width = 0;
     for (const l of raw.slice(Math.max(i, 0), q)) {
         const t = l.trim();
-        if (t && allIn(t, '─━═╭╮╌┄┈╍')) width = Math.max(width, textWidth(l.replace(/ +$/, '')));
+        if (t && allIn(t, '─━═╭╮╌┄┈╍▔▁')) width = Math.max(width, textWidth(l.replace(/ +$/, '')));
     }
     if (width === 0) for (const l of raw) width = Math.max(width, textWidth(l.replace(/ +$/, '')));
     width--;

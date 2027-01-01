@@ -45,8 +45,8 @@ func TestBoardAgentsUnlockedAndProjectRoundtrip(t *testing.T) {
 	svc := New(Options{File: dataFile})
 	defer svc.Stop()
 
-	// All Herdr coding agents + alma + acp:* should be accepted.
-	for _, ag := range []string{"claude", "codex", "pi", "omp", "amp", "opencode", "devin", "hermes", "agy", "grok", "codebuddy", "alma", "acp:custom-runner"} {
+	// All Herdr coding agents are accepted.
+	for _, ag := range []string{"claude", "codex", "pi", "omp", "amp", "opencode", "devin", "hermes", "agy", "grok", "codebuddy", "dim"} {
 		in := jsonx.NewObject()
 		in.Set("name", "B-"+ag)
 		in.Set("cwd", dir)
@@ -67,6 +67,15 @@ func TestBoardAgentsUnlockedAndProjectRoundtrip(t *testing.T) {
 	badIn.Set("agent", "unknown-agent")
 	if _, err := svc.CreateBoard(badIn); err == nil {
 		t.Fatal("expected unknown agent to fail")
+	}
+	// Herdr can't start these, so a board doesn't take them (#1744).
+	for _, ag := range []string{"alma", "acp:custom-runner"} {
+		in := jsonx.NewObject()
+		in.Set("name", "Bad")
+		in.Set("agent", ag)
+		if _, err := svc.CreateBoard(in); err == nil || !strings.Contains(err.Error(), ag+" isn't a Herdr agent") {
+			t.Fatalf("%s: %v", ag, err)
+		}
 	}
 
 	// Declarative verify + autopilot + worktreeBase round-trip cleanly through .alma/boards.json.
@@ -281,5 +290,117 @@ func TestBoardAutopilotZeroManualVerifyCommandWithLLM(t *testing.T) {
 	}
 	if llmCalls < 2 {
 		t.Fatalf("expected LLM resolver to run for preview and start, got %d calls", llmCalls)
+	}
+}
+
+// boardWithCard is a board that runs nothing by itself, with one card.
+func boardWithCard(t *testing.T, svc *Service, dir string) *Card {
+	t.Helper()
+	in := jsonx.NewObject()
+	in.Set("name", "One")
+	in.Set("cwd", dir)
+	in.Set("parallel", float64(0))
+	b, err := svc.CreateBoard(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := b.Val("id").(string)
+	card := jsonx.NewObject()
+	card.Set("title", "Speed up score")
+	if _, err := svc.AddCard(context.Background(), id, card, From{}); err != nil {
+		t.Fatal(err)
+	}
+	svc.lock()
+	defer svc.unlock()
+	return svc.cards[0]
+}
+
+// A board saved while "alma" was still taken: both ways to start its card say
+// what is wrong, before a model is asked for a verify command and without
+// starting anything in Herdr (#1744).
+func TestBoardSavedWithAnAgentHerdrCannotStart(t *testing.T) {
+	h := newFake()
+	asked := 0
+	svc := New(Options{
+		File: filepath.Join(t.TempDir(), "boards.json"),
+		Host: func() Host { return h },
+		Review: func(context.Context, string, string, string) (string, error) {
+			asked++
+			return `{"command":"true"}`, nil
+		},
+	})
+	defer svc.Stop()
+	c := boardWithCard(t, svc, initTestGitRepo(t))
+	svc.lock()
+	svc.boards[0].Agent = "alma"
+	svc.unlock()
+
+	auto, _ := jsonx.Parse([]byte(`{"autopilot":{"enabled":true}}`))
+	body, _ := jsonx.AsObject(auto)
+	if _, err := svc.StartCardRun(c.ID, body); err == nil || !strings.Contains(err.Error(), "alma isn't a Herdr agent") {
+		t.Fatalf("autopilot: %v", err)
+	}
+	svc.lock()
+	c.Autopilot = nil
+	svc.runStart(c, "", From{}, h)
+	said := ""
+	if c.Error != nil {
+		said = *c.Error
+	}
+	svc.unlock()
+	if !strings.Contains(said, "alma isn't a Herdr agent") {
+		t.Fatalf("plain start: %q", said)
+	}
+	if asked != 0 || len(h.started) != 0 {
+		t.Fatalf("asked %d, started %v", asked, h.started)
+	}
+}
+
+// Choosing the verify command can take minutes. Another start of the card in
+// the meantime must not make a second run.
+func TestBoardAutopilotStartedTwiceMakesOneRun(t *testing.T) {
+	h := newFake()
+	asking, answer := make(chan struct{}, 4), make(chan struct{})
+	svc := New(Options{
+		File: filepath.Join(t.TempDir(), "boards.json"),
+		Host: func() Host { return h },
+		Review: func(context.Context, string, string, string) (string, error) {
+			asking <- struct{}{}
+			<-answer
+			return `{"command":"cat score.txt"}`, nil
+		},
+	})
+	defer svc.Stop()
+	c := boardWithCard(t, svc, initTestGitRepo(t))
+	first := make(chan error, 1)
+	go func() {
+		_, err := svc.StartCardRun(c.ID, jsonx.NewObject())
+		first <- err
+	}()
+	<-asking
+	second := make(chan error, 1)
+	go func() {
+		_, err := svc.StartCardRun(c.ID, jsonx.NewObject())
+		second <- err
+	}()
+	select {
+	case err := <-second:
+		if err == nil || !strings.Contains(err.Error(), "already starting") {
+			t.Errorf("second start: %v", err)
+		}
+	case <-asking:
+		t.Error("the second start asked the model again")
+	}
+	close(answer)
+	if err := <-first; err != nil {
+		t.Fatal(err)
+	}
+	svc.Wait()
+	// The card can be started again afterwards.
+	svc.lock()
+	left := len(svc.starting)
+	svc.unlock()
+	if left != 0 {
+		t.Fatalf("%d cards still marked as starting", left)
 	}
 }

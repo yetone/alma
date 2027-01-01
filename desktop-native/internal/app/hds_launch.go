@@ -82,12 +82,21 @@ func (a *App) hdsLaunchPut(host, agent, cwd, account string, opts herdr.AgentLau
 	}
 }
 
-// hdsLaunchOf is cr's pickers, asking the host what the agent takes once.
-// None in a workspace on another machine: what the host lists are its own
-// models, and the agent there may know none of them, so it starts on its own.
+// hdsLaunchOf is cr's pickers, asking the host what the agent takes once. In
+// a workspace on another machine that machine's own Alma is asked: what the
+// host lists are its own models, and the agent there may know none of them.
+// Without one to ask there are none, and the agent starts on its own.
 func (a *App) hdsLaunchOf(cr *hdsCreating, b *herdr.ChatBackend) *hdsLaunch {
-	if !herdr.AgentHasChat(string(cr.agent)) || cr.ws.Machine != "" {
+	if !herdr.AgentHasChat(string(cr.agent)) {
 		return nil
+	}
+	host := cr.host
+	if cr.ws.Machine != "" {
+		far := a.hdsFarNew(cr) // hd_far_new.go
+		if far == nil {
+			return cr.launch
+		}
+		host, b = far.HostID, a.hdg().chatOf(far)
 	}
 	account := ""
 	if cr.agent == "codex" {
@@ -97,8 +106,8 @@ func (a *App) hdsLaunchOf(cr *hdsCreating, b *herdr.ChatBackend) *hdsLaunch {
 		account = cr.accountID()
 	}
 	if cr.launch == nil || cr.launch.account != account {
-		l := &hdsLaunch{agent: cr.agent, host: cr.host, account: account}
-		if cached, ok := a.hdsLaunchCached(cr.host, string(cr.agent), cr.cwd, account); ok {
+		l := &hdsLaunch{agent: cr.agent, host: host, account: account}
+		if cached, ok := a.hdsLaunchCached(host, string(cr.agent), cr.cwd, account); ok {
 			opts := cached
 			if l.agent == "agy" {
 				opts = herdr.AgyLaunchModels(opts)

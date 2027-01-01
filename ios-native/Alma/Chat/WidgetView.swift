@@ -1312,7 +1312,9 @@ private struct WidgetWebView: UIViewRepresentable {
         controller.add(context.coordinator, name: "widget")
         config.userContentController = controller
         config.setURLSchemeHandler(context.coordinator.schemeHandler, forURLScheme: "alma-card")
+        config.allowsPictureInPictureMediaPlayback = false
         let web = WKWebView(frame: .zero, configuration: config)
+        OffScreenSound.hold(web)
         web.isOpaque = false
         web.backgroundColor = .clear
         web.scrollView.backgroundColor = .clear

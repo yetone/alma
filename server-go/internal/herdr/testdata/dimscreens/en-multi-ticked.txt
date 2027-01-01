@@ -1,0 +1,26 @@
+
+ Done with it.
+
+ ┃ please ask me
+
+ ✓ Ran 1 tool
+
+ Thanks.
+
+ ┃ please ask twice
+
+ · Running 1 tool
+
+ ╭───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │ › ✓ Toppings       Size     Confirm                                                                                                                                                           1/3 │
+ │                                                                                                                                                                                                   │
+ │ Which toppings should the pizza have?                                                                                                                                                             │
+ │                                                                                                                                                                                                   │
+ │   1 [x] Cheese                                                                                                                                                                                    │
+ │         melted on top                                                                                                                                                                             │
+ │   2 [ ] Olives                                                                                                                                                                                    │
+ │         black ones                                                                                                                                                                                │
+ │ › 3 [x] Basil                                                                                                                                                                                     │
+ │   4 [ ] Type your own answer                                                                                                                                                                      │
+ ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ↑↓ move · Space toggle · Enter next · Tab/←→ switch · / commands · Esc decline ─╯
+ ⏵⏵ Workspace write

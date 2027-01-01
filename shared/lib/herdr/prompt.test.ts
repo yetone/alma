@@ -149,3 +149,35 @@ describe('omp tool-approval dialog', () => {
         expect(scroll?.context?.raw).toContain('Command:\n  ✓ step 1 (allowed: rule)');
     });
 });
+
+describe('a panel opened with a row of ▔', () => {
+    // The user, 2027-01-01: Claude Code's usage-limit menu. The row was no rule to the reader, so the chat over the
+    // menu read as what the menu was about.
+    it('takes nothing of the chat over it', () => {
+        const limit = parsePrompt(
+            [
+                '⏺ The three releases are out and checked.',
+                '',
+                '> Continue',
+                "  ⎿  You've hit your weekly limit · resets Jan 7 at 2pm",
+                '',
+                '✻ Cogitated for 3s · done 6:56 PM',
+                '▔'.repeat(60),
+                '  What do you want to do?',
+                '',
+                '  ❯ 1. Stop and wait for limit to reset',
+                '    2. Wait here, then continue automatically at Jan 7 at 2pm',
+                '    3. Switch to usage credits',
+                '',
+                '  enter to confirm · esc to cancel',
+            ].join('\n'),
+        );
+        expect(limit?.question).toBe('What do you want to do?');
+        expect(limit?.options.map(o => o.label)).toEqual([
+            'Stop and wait for limit to reset',
+            'Wait here, then continue automatically at Jan 7 at 2pm',
+            'Switch to usage credits',
+        ]);
+        expect(limit?.context).toBeNull();
+    });
+});

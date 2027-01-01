@@ -1567,6 +1567,11 @@ func New(cfg Config) *Server {
 		return s.Bridge.HerdrLater(ctx, o)
 	}, Transcript: s.Bridge.HerdrTranscript, Hub: s.Bridge.HerdrB88, DB: s.DB, Idle: s.herdrIdle, SysInfo: s.herdrSysInfo(), StepSummaries: s.toolGroupSummaries} // G22: Idle; G120: SysInfo
 	s.herdrSvc.RemoteTree = s.herdrRemoteTree // G312
+	s.herdrSvc.FromPhone = func(r *http.Request) bool {
+		// Not mobilerelay.FromPhone: a paired desktop comes through the same
+		// tunnels as a phone, and shows this computer's chats.
+		return isPhoneRequest(r.Header) || s.revoked(r.Context(), r.Header)
+	}
 	// G136: the runtime first, so Register adds the routes it answers
 	// (G150: they were left to Node before).
 	s.herdrRT = s.herdrGoRuntime(herdr.RuntimeOptions{})
@@ -2271,7 +2276,8 @@ func New(cfg Config) *Server {
 			return s.memories.Related(ctx, query)
 		},
 		GoHerdrAvailable: s.herdrGoCoding, GoHerdrChats: s.herdrGoChats, // G143
-		AutoResumeOn: func(ctx context.Context) bool { return autoResumeUsageLimitStored(ctx, s.DB()) }}
+		AutoResumeOn: func(ctx context.Context) bool { return autoResumeUsageLimitStored(ctx, s.DB()) },
+		LastSaid:     s.lastSaid, NewTopicChat: s.newTopicChat}
 	s.Personal = &personal.Service{Node: personalHost, Idle: s.personalIdle} // G22
 	// G38a: the agent Go attaches at a lazy boot (g38_personal.go).
 	personalHost.Pending, personalHost.Idle = s.Personal.Pending, s.nodeIdle

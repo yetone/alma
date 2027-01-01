@@ -617,9 +617,11 @@ func hiddenInChat(m, md *jsonx.Object) bool {
 	return of != ""
 }
 
-// partsText is assistantOutput.ts getAssistantResponseText: the text parts,
-// joined and trimmed, and the AttemptCompletion result, where a Gemini-type
-// model writes its answer.
+// partsText is the text parts and the AttemptCompletion result, where a
+// Gemini-type model writes its answer. What was said before a tool and after
+// it are two paragraphs, as in the chat and in the clients' plain text: with
+// one newline between them (assistantOutput.ts getAssistantResponseText)
+// Markdown sets both as lines of one paragraph, closer than all the others.
 func partsText(parts any) string {
 	a, _ := parts.([]any)
 	var texts []string
@@ -631,11 +633,11 @@ func partsText(parts any) string {
 		}
 		if r := personal.CompletionResult(o); r != "" {
 			completion = r
-		} else if t, ok := o.Val("text").(string); ok && o.Val("type") == "text" {
+		} else if t, ok := o.Val("text").(string); ok && o.Val("type") == "text" && jsonx.TrimJS(t) != "" {
 			texts = append(texts, t)
 		}
 	}
-	text := jsonx.TrimJS(strings.Join(texts, "\n"))
+	text := jsonx.TrimJS(strings.Join(texts, "\n\n"))
 	switch {
 	case completion == "" || strings.Contains(text, completion):
 		return text

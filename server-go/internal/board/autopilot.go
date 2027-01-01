@@ -58,6 +58,9 @@ func (r *boardAutopilotRunner) StartTrack(ctx context.Context, req autopilot.Sta
 	if !h.Online() {
 		return autopilot.StartTrackRes{}, errors.New("herdr is not running")
 	}
+	if err := agentRefusal(req.Agent); err != nil {
+		return autopilot.StartTrackRes{}, err
+	}
 	worktreePath := req.Cwd
 	branch := ""
 	useHerdrWorktree := req.Worktree
@@ -285,6 +288,21 @@ func (s *Service) startAutopilotCardLocked(c *Card, b *Board, to target, verifyO
 		return nil, bad("a project folder is required for autopilot verification")
 	}
 
+	pol := policyOverride
+	if pol == nil {
+		pol = effectiveAutopilot(c, b)
+	}
+	agent := c.Agent
+	if agent == "" && b != nil {
+		agent = b.Agent
+	}
+	// Said before a model is asked for a verify command, which takes a while.
+	if pol == nil || len(pol.Tracks) == 0 {
+		if err := agentRefusal(agent); err != nil {
+			return nil, err
+		}
+	}
+
 	v := verifyOverride
 	if v == nil {
 		v = effectiveVerify(c, b)
@@ -332,10 +350,6 @@ func (s *Service) startAutopilotCardLocked(c *Card, b *Board, to target, verifyO
 		}
 		v = &merged
 	}
-	pol := policyOverride
-	if pol == nil {
-		pol = effectiveAutopilot(c, b)
-	}
 	var effPol autopilot.Policy
 	if pol != nil {
 		effPol = *pol
@@ -345,10 +359,6 @@ func (s *Service) startAutopilotCardLocked(c *Card, b *Board, to target, verifyO
 	wtBase := c.WorktreeBase
 	if wtBase == "" && b != nil {
 		wtBase = b.WorktreeBase
-	}
-	agent := c.Agent
-	if agent == "" && b != nil {
-		agent = b.Agent
 	}
 	model := CardModel(c, b)
 
@@ -634,7 +644,12 @@ func (s *Service) StartCardRun(cardID string, in *jsonx.Object) (*jsonx.Object, 
 	if c.Executor != nil {
 		return nil, bad("Autopilot is only available on coding agent cards")
 	}
-	if s.starting[c.ID] || s.agentBusy(c) {
+	// Choosing a verify command can take minutes: a second try must not start
+	// a second run on the same card.
+	if s.starting[c.ID] {
+		return nil, bad("this card is already starting")
+	}
+	if s.agentBusy(c) {
 		return nil, conflict("this card already has an active execution")
 	}
 	s.starting[c.ID] = true

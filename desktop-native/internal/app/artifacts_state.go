@@ -178,9 +178,11 @@ type artState struct {
 	// a remote pane's computer (nil: a.client), hdClients those made.
 	hd          bool
 	client      *api.Client
-	hdClients   map[string]*api.Client
-	hdErr       string    // the pane's folder could not be resolved
-	hdMach      *hdMachSt // a pane on another of hc's machines: its folder there (hd_machine_files.go)
+	hdClients   map[string]*api.Client // by hdcSel.computer (hd_far.go)
+	hdSide      rcSide                 // the computer client is on (artSide)
+	hdAlmas     map[string]*hdFarSeen  // what is known of the machines' own Almas, the same way
+	hdErr       string                 // the pane's folder could not be resolved
+	hdMach      *hdMachSt              // a pane on a machine whose Alma can't be asked: its folder there, to read (hd_machine_files.go)
 	hdCwd       string
 	hdWritesSig uint64
 	// The folder the chat's agent works in now (hd_workdir.go), for
@@ -638,7 +640,7 @@ func (a *App) artThread() string {
 func (a *App) artHealBinding() {
 	s := a.artS()
 	owner := a.artOwner()
-	if !s.open || s.binding || owner == "" || (s.wsID != "" && s.threadID == owner) || (s.hd && s.hdErr != "") {
+	if !s.open || s.binding || owner == "" || (s.wsID != "" && s.threadID == owner) || (s.hd && s.hdErr != "" && !s.artHdAskAgain(owner)) {
 		return
 	}
 	if time.Since(s.bindTried) < artHealEvery {

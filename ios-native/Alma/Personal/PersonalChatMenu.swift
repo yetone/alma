@@ -53,6 +53,22 @@ enum PersonalMain {
         announce(id, app)
     }
 
+    /// She started a new conversation by herself, the topic having changed
+    /// (X: @T_t__biu): what is typed but not sent goes along, and her page,
+    /// when it shows the old one, moves there. Nothing is opened: whoever
+    /// is somewhere else stays there.
+    static let topicMoved = Notification.Name("alma.personal.topicMoved")
+    static func follow(from: String, to: String, _ app: AppModel) {
+        let mac = app.pairing?.id
+        guard from != to, PersonalThread.stored(for: mac) == from else { return }
+        if let typed = ComposerDrafts.load(from, mac: mac), !ComposerDrafts.hasDraft(to, mac: mac) {
+            ComposerDrafts.save(to, typed, mac: mac)
+            ComposerDrafts.save(from, "", mac: mac)
+        }
+        PersonalThread.store(to, for: mac)
+        NotificationCenter.default.post(name: topicMoved, object: to, userInfo: ["from": from])
+    }
+
     /// Her page shows it: told where it is, and opened from the list
     /// (as the desktop goes to her chat).
     private static func announce(_ id: String, _ app: AppModel) {

@@ -43,6 +43,8 @@ type hdtRemoteState struct {
 	// preset's id.
 	display int
 	quality string
+	asked   herdr.ScreenQuality // what that computer was last asked for
+	dim     bool                // at the background rate: nobody could see it
 	stats   hdtRemoteStats
 
 	img    ui.ImageSource
@@ -106,16 +108,18 @@ func (a *App) hdtRemoteFor(pane *hdtPane) *hdtRemoteState {
 			stats = artPrefBool(hdtRemoteStatsPref, false)
 		}
 		q := hdtRemoteQualityID()
-		st = &hdtRemoteState{backend: pane.Backend, window: want, display: disp, quality: q, self: !pane.Remote, files: files}
+		ask := a.hdtRemoteWant(pane.HostID, q)
+		st = &hdtRemoteState{backend: pane.Backend, window: want, display: disp, quality: q, asked: ask, self: !pane.Remote, files: files}
 		st.stats.on = stats
 		onFiles := func(o herdr.ClipOffer) { a.update(func() { a.hdtFilesOffered(st, o) }) }
 		if webBuild { // a browser's clipboard holds no files of ours
 			onFiles = nil
 		}
-		st.live = herdr.NewScreenLiveOn(pane.Backend, want, disp, hdtRemoteQuality(q), func() { a.hdtPictureCame(&st.pic, st.said) }, func(text string) {
+		st.live = herdr.NewScreenLiveOn(pane.Backend, want, disp, &ask, func() { a.hdtPictureCame(&st.pic, st.said) }, func(text string) {
 			a.update(func() { st.clip, st.clipNew = text, true })
 		}, onFiles)
 		files.live = st.live
+		st.live.SetMuted(artPrefBool(hdtRemoteMutedPref, false))
 		if !st.self {
 			st.live.WantPrivacy(artPrefBool(hdtRemotePrivacyPref+pane.HostID, false))
 		}
@@ -176,9 +180,14 @@ func (s *hdtState) hdtSelfShown() bool {
 }
 
 // hdtCloseRemote ends host's screen at once, as its page is left: the
-// sweep's few seconds would go on capturing a screen nobody looks at.
+// sweep's few seconds would go on capturing a screen nobody looks at. Its
+// window closes with it, if it is out of the page (hdt_remote_out.go).
 func (a *App) hdtCloseRemote(hostID string) {
 	s := a.hdt()
+	if o := s.outs[hostID]; o != nil {
+		delete(s.outs, hostID)
+		o.shut()
+	}
 	if s.full == hostID {
 		a.hdtSetFull(hostID, false) // the window comes back with it
 	}
@@ -348,6 +357,10 @@ func (a *App) hdtRemoteScreen(c *ui.Context, p *theme.Palette, pane *hdtPane, on
 		a.hdtSelfScreenNote(c, p, pane, onBack)
 		return
 	}
+	if o := a.hdtOutOf(pane.HostID); o != nil {
+		a.hdtOutNote(c, p, pane, o, onBack)
+		return
+	}
 	st, ls := a.hdtRemoteTick(c, pane)
 	ready := ls.Phase == herdr.ScreenLivePhase
 	hasPicture := st.img != nil
@@ -425,6 +438,17 @@ func (a *App) hdtRemoteScreen(c *ui.Context, p *theme.Palette, pane *hdtPane, on
 					ui.Text(c, status).FontSize(12).TextColor(p.MutedForeground)
 				})
 			}
+			a.hdtSoundButton(c, p, st, ls)
+			if canFull && !webBuild { // a browser tab opens no windows of ours
+				tip := i18n.T("herdr.remoteScreen.pip", "Picture in Picture")
+				if z6Title(c, p, hdtGhost(c.Key("pip"), hdtIconPictureInPicture2, 26, 13, radiusMd, p.MutedForeground, p.Foreground, p.Muted, tip, false), tip).Clicked() {
+					a.hdtTakeOut(pane, hdtOutPip)
+				}
+				tip = i18n.T("herdr.remoteScreen.newWindow", "Open in New Window")
+				if z6Title(c, p, hdtGhost(c.Key("window"), nwIAppWindow, 26, 13, radiusMd, p.MutedForeground, p.Foreground, p.Muted, tip, false), tip).Clicked() {
+					a.hdtTakeOut(pane, hdtOutWindow)
+				}
+			}
 			if canFull {
 				tip := hdtFullTip(i18n.T("herdr.remoteScreen.fullScreen", "Full Screen"))
 				full := z6Title(c, p, hdtGhost(c.Key("full"), apIMaximize, 26, 13, radiusMd, p.MutedForeground, p.Foreground, p.Muted, tip, false), tip)
@@ -441,24 +465,12 @@ func (a *App) hdtRemoteScreen(c *ui.Context, p *theme.Palette, pane *hdtPane, on
 		})
 		// The screen.
 		area := ui.Box(c).Grow(1).FillWidth().MinHeight(0).Padding(0, 18, 18, 18).Justify(ui.Center).AlignItems(ui.Center)
-		ab := area.Bounds()
+		ab := a.hdtRoom(area)
 		ab.W, ab.H = max(ab.W-36, 0), max(ab.H-18, 0)
 		area.Children(func() {
 			switch {
 			case ls.Phase == herdr.ScreenUnbound || (ls.Phase == herdr.ScreenError && !hasPicture):
-				ui.Column(c).MaxWidth(360).AlignItems(ui.Center).Gap(6.5).Children(func() {
-					ui.Icon(c, hdtIconMonitorX).Size(19.5, 19.5).TextColor(p.MutedForeground.Alpha(0.7))
-					ui.Text(c, i18n.T("herdr.remoteScreen.unavailable", "Can't see {{name}}'s screen", "name", pane.HostName)).
-						FontSize(14).FontWeight(500).TextColor(p.Foreground).TextAlign(ui.Center)
-					detail := ls.Error
-					if detail == "" && !pane.Remote {
-						detail = i18n.T("herdr.remoteScreen.unavailableDetailHere", "Allow Screen Recording and Accessibility for Alma in System Settings → Privacy & Security.")
-					}
-					if detail == "" {
-						detail = i18n.T("herdr.remoteScreen.unavailableDetail", "Open Alma on that Mac and allow Screen Recording and Accessibility.")
-					}
-					ui.Text(c, detail).FontSize(12.5).TextColor(p.MutedForeground).TextAlign(ui.Center)
-				})
+				hdtCantSee(c, pane, ls, p.Foreground, p.MutedForeground, false)
 			case !hasPicture:
 				pjSpinner(c, 16.25, p.MutedForeground)
 			}
@@ -481,6 +493,33 @@ func (a *App) hdtRemoteScreen(c *ui.Context, p *theme.Palette, pane *hdtPane, on
 	})
 }
 
+// hdtCantSee says that pane's screen can't be seen, and why; short: the
+// first of it alone, where there is little room.
+func hdtCantSee(c *ui.Context, pane *hdtPane, ls herdr.ScreenLiveState, fg, dim ui.Color, short bool) {
+	ui.Column(c).MaxWidth(360).AlignItems(ui.Center).Gap(6.5).Children(func() {
+		if !short {
+			ui.Icon(c, hdtIconMonitorX).Size(19.5, 19.5).TextColor(dim.Alpha(0.7))
+		}
+		size := float32(14)
+		if short {
+			size = 12.5
+		}
+		ui.Text(c, i18n.T("herdr.remoteScreen.unavailable", "Can't see {{name}}'s screen", "name", pane.HostName)).
+			FontSize(size).FontWeight(500).TextColor(fg).TextAlign(ui.Center)
+		if short {
+			return
+		}
+		detail := ls.Error
+		if detail == "" && !pane.Remote {
+			detail = i18n.T("herdr.remoteScreen.unavailableDetailHere", "Allow Screen Recording and Accessibility for Alma in System Settings → Privacy & Security.")
+		}
+		if detail == "" {
+			detail = i18n.T("herdr.remoteScreen.unavailableDetail", "Open Alma on that Mac and allow Screen Recording and Accessibility.")
+		}
+		ui.Text(c, detail).FontSize(12.5).TextColor(dim).TextAlign(ui.Center)
+	})
+}
+
 // take takes the newest picture of ls.
 func (st *hdtRemoteState) take(ls herdr.ScreenLiveState, now time.Time) {
 	hdtStill(&st.img, &st.imgSeq, &st.imgW, &st.imgH, ls.Still, ls.StillSeq)
@@ -491,6 +530,14 @@ func (st *hdtRemoteState) take(ls herdr.ScreenLiveState, now time.Time) {
 	} else if ls.Still != nil {
 		st.stats.frame(ls.StillSeq, now)
 	}
+}
+
+// paintTake is take as the picture is painted; true: the view has to be
+// built with it (hdtPaintPicture).
+func (st *hdtRemoteState) paintTake(pt *ui.Painter) bool {
+	w, h, since := st.imgW, st.imgH, st.stats.since
+	st.take(st.live.State(), pt.Now())
+	return st.imgW != w || st.imgH != h || st.stats.on && st.stats.since != since
 }
 
 // said is what a view of st is built with but for the picture.
@@ -505,10 +552,16 @@ func hdtScreenSaid(ls herdr.ScreenLiveState) any {
 }
 
 // hdtRemoteTick is the stream's work each frame, wherever its picture
-// shows (the page, or full screen): the latest picture, the clipboard
+// shows (the page, full screen, a window of its own): the latest picture,
+// the quality it takes, the clipboard
 // both ways, and the keys going there as soon as it shows.
 func (a *App) hdtRemoteTick(c *ui.Context, pane *hdtPane) (*hdtRemoteState, herdr.ScreenLiveState) {
 	st := a.hdtRemoteFor(pane)
+	st.ask(a.hdtRemoteWant(pane.HostID, st.quality))
+	if o := a.hdt().outs[pane.HostID]; st.dim && (o == nil || !o.hidden()) {
+		st.dim = false // drawn again: seen, without the sweep's seconds
+		st.live.SetBackground(false)
+	}
 	ls := st.live.State()
 	if ls.WindowClosed && st.window != 0 {
 		// The browser window closed there: the socket shows the whole
@@ -611,11 +664,7 @@ func (a *App) hdtRemoteSurface(c *ui.Context, p *theme.Palette, st *hdtRemoteSta
 	}
 	sf.TextCaret(caret)
 	sf.Draw(func(pt *ui.Painter, r ui.Rect) {
-		a.hdtPaintPicture(pt, r, radius, &st.img, func(pt *ui.Painter) bool {
-			w, h, since := st.imgW, st.imgH, st.stats.since
-			st.take(st.live.State(), pt.Now())
-			return st.imgW != w || st.imgH != h || st.stats.on && st.stats.since != since
-		})
+		a.hdtPaintPicture(pt, r, radius, &st.img, st.paintTake)
 	})
 	if !st.self {
 		hdtClaimEscape(sf, st.composing, st.live.Key, "escape")

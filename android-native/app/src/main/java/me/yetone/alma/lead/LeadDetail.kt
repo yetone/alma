@@ -72,6 +72,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CancellationException
@@ -393,7 +394,9 @@ private val plainRow = RoundedCornerShape(12.dp)
  *  [sendTitle]: what the button that sends says, where a tap on an option
  *  only picks it (the inbox: the next card comes up as this one goes).
  *  [kept] is told of each change, to keep what was picked and written; it
- *  comes back as [start]. [known]: the page's own title, not said again. */
+ *  comes back as [start]. [known]: the page's own title, not said again.
+ *  [aboutRoom]: the most of the card that what it is about may take; past it
+ *  that scrolls by itself, and the answers stay where they can be tapped. */
 @Composable
 internal fun LeadAskCard(
     ask: LeadAsk,
@@ -403,6 +406,7 @@ internal fun LeadAskCard(
     enabled: Boolean = true,
     kept: ((LeadAskDraft) -> Unit)? = null,
     known: String = "",
+    aboutRoom: Dp? = null,
     onSend: (List<LeadAskAnswer>, Int) -> Unit,
 ) {
     val title = if (ask.title == known) "" else ask.title
@@ -438,18 +442,26 @@ internal fun LeadAskCard(
             .padding(if (plain) 12.dp else 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (title.isNotEmpty()) {
-            Row(inset.padding(top = if (plain) 4.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (approval) {
-                    if (!plain) Sym("hand.raised.fill", IosFont.subheadline, if (ask.danger) Theme.Text.destructive else Theme.Status.waiting, Modifier.padding(top = 1.dp))
-                    // The server words it in English; a known one reads in
-                    // the app's language.
-                    T(title, IosFont.subheadline.semibold, Theme.Text.primary)
-                } else Words(title, IosFont.subheadline.semibold, Theme.Text.primary)
+        if (title.isNotEmpty() || ask.detail.isNotEmpty() || ask.code.isNotEmpty()) {
+            val scroll = rememberScrollState()
+            Column(
+                if (aboutRoom == null) Modifier else Modifier.heightIn(max = aboutRoom).testTag("leadAskAbout").verticalScroll(scroll),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (title.isNotEmpty()) {
+                    Row(inset.padding(top = if (plain) 4.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (approval) {
+                            if (!plain) Sym("hand.raised.fill", IosFont.subheadline, if (ask.danger) Theme.Text.destructive else Theme.Status.waiting, Modifier.padding(top = 1.dp))
+                            // The server words it in English; a known one reads in
+                            // the app's language.
+                            T(title, IosFont.subheadline.semibold, Theme.Text.primary)
+                        } else Words(title, IosFont.subheadline.semibold, Theme.Text.primary)
+                    }
+                }
+                if (ask.detail.isNotEmpty()) Words(ask.detail, IosFont.footnote, Theme.Text.secondary, inset)
+                if (ask.code.isNotEmpty()) PromptCommand(ask.code, cutAbove = false, showAll = null)
             }
         }
-        if (ask.detail.isNotEmpty()) Words(ask.detail, IosFont.footnote, Theme.Text.secondary, inset)
-        if (ask.code.isNotEmpty()) PromptCommand(ask.code, cutAbove = false, showAll = null)
         if (approval) {
             LeadApproval(ask.questions[0].options, sending, enabled, danger = plain && ask.danger) { n -> onSend(listOf(LeadAskAnswer(listOf(n))), n) }
         } else {

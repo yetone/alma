@@ -14,6 +14,8 @@
         "quit": "Quit Alma"
     },
     "personal": {
+        "topicMoved": "New topic, new chat",
+        "topicBack": "Earlier chat",
         "notice": {
             "approved": "Approved. The run is continuing.",
             "denied": "Declined.",
@@ -1078,6 +1080,8 @@
             "overBudget": "Background runs are paused until tomorrow.",
             "noLimit": "No limit",
             "report": "Report results to the main chat",
+            "newTopics": "Start a new chat when the topic changes",
+            "newTopicsHint": "The earlier chat goes to Past chats.",
             "routeEmail": "New email",
             "autoHandle": "Let these messages start work",
             "autoHandleHint": "When off, they are only noted",
@@ -1552,6 +1556,9 @@
             "unreadOpens": "Clicking an unread message",
             "unreadOpensChat": "Opens the chat",
             "unreadOpensInbox": "Shows it in the inbox",
+            "openAtLaunch": "Open at launch",
+            "openAtLaunchNew": "New chat",
+            "openAtLaunchBot": "Chat with {{name}}",
             "inboxReminder": "Daily inbox reminder"
         },
         "toolModel": {
@@ -1905,6 +1912,7 @@
             "codeFontFamily": "Code font",
             "codeFontDefault": "Default (Ioskeley Mono)",
             "fontSize": "Font size",
+            "chatFontSize": "Chat font size",
             "small": "Small",
             "medium": "Medium",
             "large": "Large",
@@ -3900,6 +3908,7 @@
         "recordingElsewhere": "Recording into “{{title}}”. Click to stop",
         "processing": "Processing speech...",
         "modelNotDownloaded": "Speech model not downloaded. Go to Settings > Speech to download.",
+        "needsCloudHere": "This computer has no speech model of its own. On the connected computer, pick a cloud provider in Settings > Speech.",
         "noAudioData": "No audio data captured",
         "noSound": "The microphone sent only silence. Check the input device in your sound settings.",
         "noSpeech": "No speech recognized",
@@ -7023,6 +7032,11 @@
             "connect": "Connect",
             "fullScreen": "Full Screen",
             "exitFullScreen": "Exit Full Screen",
+            "pip": "Picture in Picture",
+            "newWindow": "Open in New Window",
+            "bringBack": "Bring Back",
+            "inWindow": "Showing in its own window",
+            "inPip": "Showing in Picture in Picture",
             "filesCount": "{{count}} files",
             "filesUpdate": "Update Alma on that computer to copy files.",
             "filesReady": "Ready to paste there: {{name}}",

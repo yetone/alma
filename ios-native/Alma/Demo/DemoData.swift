@@ -391,7 +391,7 @@ enum DemoData {
     }
 
     static let personalSettings: JSONValue = [
-        "reportResults": true, "proactive": true, "dailyBudgetUsd": 5,
+        "reportResults": true, "proactive": true, "newTopics": false, "dailyBudgetUsd": 5,
         "permissions": ["web": "allow", "browser": "ask", "files": "allow", "send": "ask", "spend": "ask"],
         "routing": ["email": true, "telegram": false, "notifications": false, "mutedApps": [], "autoHandle": false],
     ]

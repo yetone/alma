@@ -942,7 +942,7 @@ func (m *Manager) runVerifyCycle(ctx context.Context, cardID, trackID string) *A
 				spec = *gate
 			}
 			spec.Enabled = true
-			spec.Criteria = strings.TrimSpace(spec.Criteria + "\n\n" + fmt.Sprintf(unprovenCriteria, unprovenWhy(proof)))
+			spec.Criteria = strings.TrimSpace(spec.Criteria + "\n\n" + unprovenReview(proof))
 			gate, reviewFrom = &spec, startCommit
 		}
 	}

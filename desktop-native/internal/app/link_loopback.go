@@ -13,26 +13,26 @@ import (
 // (X: @Hikamous_desu). Links to anywhere else stay as they are.
 
 // hdcLinkHost is the other computer the open agent conversation runs on,
-// "" for this one. A pane on a further machine (`hc machine`) is neither's:
-// its localhost can't be reached this way.
+// "" for this one: a paired computer, or a machine in Herdr Core's mesh.
 func (a *App) hdcLinkHost() string {
-	if a.ibxShown() { // the open row's words
-		return a.rcRoot().ibx.cur.Host
-	}
 	sel := a.hdcSelection()
-	if sel == nil || !sel.Remote || sel.Machine != "" {
-		return ""
+	if a.ibxShown() { // the open row's words
+		it := &a.rcRoot().ibx.cur
+		sel = &hdcSel{HostID: ibxHostID(it.Host), Remote: it.Host != "", Machine: hdPaneMachine(it.Open.Pane)}
 	}
-	return sel.HostID
+	if sel != nil && sel.Machine != "" {
+		// rcNetOpenFn finds the way to a machine by its id once this ran.
+		if _, err := a.artHdClient(a.artSFor(true), sel); err != nil {
+			return ""
+		}
+	}
+	return sel.computer()
 }
 
 // mxLinkHost is the other computer an Alma chat drawn by a is on, "" for
 // this one.
 func (a *App) mxLinkHost() string {
-	if a.rcRemote() {
-		return a.rc.host
-	}
-	return ""
+	return a.rcComputer()
 }
 
 // shownLinkHost is the other computer the conversation on screen is on,

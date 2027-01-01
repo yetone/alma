@@ -135,6 +135,8 @@ func TestApAbsPageOnRemotePane(t *testing.T) {
 // folder of the same path (Discord: yuan2514).
 func TestHdOtherMachinePaneNotLocal(t *testing.T) {
 	a := artConvApp(t)
+	a.ctx = context.Background()
+	pump := remotePreviewPump(t, a)
 	a.client = api.NewClient("http://127.0.0.1:1")
 	a.current, a.cv.page = "", "/agents"
 	if !a.artHdMode() {
@@ -150,11 +152,12 @@ func TestHdOtherMachinePaneNotLocal(t *testing.T) {
 
 	a.artHdBind(artHdOwnerOf(sel))
 	s := a.artS()
-	if s.binding || s.wsID != "" || s.hdErr == "" {
+	artConvWait(t, "an answer about the folder", func() bool { pump(); return !s.binding })
+	if s.wsID != "" || s.hdErr == "" {
 		t.Fatalf("another machine's pane bound to this computer's folder: binding=%v ws=%q err=%q", s.binding, s.wsID, s.hdErr)
 	}
 	sd := a.hdcSide()
-	if !sd.remote || sd.cl != nil || sd.name != "mac2" {
+	if !sd.remote || sd.cl == nil || sd.cl == a.client || sd.name != "mac2" {
 		t.Fatalf("another machine's pane's side: %+v", sd)
 	}
 	f := filepath.Join(sel.Pane.Cwd, "a.txt")

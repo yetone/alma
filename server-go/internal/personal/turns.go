@@ -90,6 +90,7 @@ type turnState struct {
 	attached         bool
 	cronAttached     bool
 	checkInMu        sync.Mutex
+	topic            topicMark // the running turn opened a new topic (newtopic.go)
 }
 
 func newTurnState() turnState {
@@ -312,7 +313,7 @@ func (a *Agent) ContextFor(ctx context.Context, threadID, source string) (string
 		for _, ap := range a.pendingLocked() {
 			pending = append(pending, PendingLine{ID: sv(ap, "id"), Action: sv(ap, "action"), RunTitle: a.runTitleLocked(sv(ap, "runId"))})
 		}
-		return MainThreadContextText(pending, a.host.HerdrAvailable(ctx)), true
+		return mainContextText(s, pending, a.host.HerdrAvailable(ctx)), true
 	}
 	if a.isBackgroundTurnLocked(ctx, threadID, source) {
 		return BackgroundRulesText(s), true
@@ -1898,6 +1899,7 @@ func (a *Agent) ThreadEvent(ctx context.Context, typ string, data *jsonx.Object)
 			a.flushLocked(ctx)
 		}
 	}()
+	topic := a.takeTopicLocked(threadID)
 	switch typ {
 	case "generation_completed":
 		a.onCompletedLocked(ctx, data)
@@ -1907,8 +1909,12 @@ func (a *Agent) ThreadEvent(ctx context.Context, typ string, data *jsonx.Object)
 		a.tagReplyLocked(ctx, data)
 		a.voiceReplyLocked(ctx, data)
 		go func() {
-			if _, err := a.maybeFollowUp(context.Background(), data); err != nil {
+			going, err := a.maybeFollowUp(context.Background(), data)
+			if err != nil {
 				log.Printf("[Personal] follow-up check failed: %v", err)
+			}
+			if !going {
+				a.startTopic(context.Background(), topic)
 			}
 		}()
 	case "generation_error":

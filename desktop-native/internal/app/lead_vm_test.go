@@ -306,6 +306,7 @@ func TestLeadAllAgentsAndPerComputerChoices(t *testing.T) {
 		"agy":       "Antigravity",
 		"grok":      "Grok Build",
 		"codebuddy": "CodeBuddy Code",
+		"dim":       "Dim",
 	}
 	for id, want := range wantLabels {
 		if got := leadAgentLabel(id); got != want {

@@ -67,7 +67,7 @@ func AgentsOnPath(pathValue, goos, agyPath string) map[string]bool {
 	dirs:
 		for _, d := range dirs {
 			for _, e := range exts {
-				if executable(filepath.Join(d, kind+e), goos) {
+				if executable(filepath.Join(d, AgentProgram(kind)+e), goos) {
 					found[kind] = true
 					break dirs
 				}
@@ -91,26 +91,35 @@ func ParseShellProbe(stdout string) map[string]bool {
 		if i < 0 {
 			continue
 		}
-		kind := jsonx.TrimJS(line[i+len(installedAgentMark):])
+		program := jsonx.TrimJS(line[i+len(installedAgentMark):])
 		for _, k := range taskAgents {
-			if k == kind {
-				found[kind] = true
+			if AgentProgram(k) == program {
+				found[k] = true
 			}
 		}
 	}
 	return found
 }
 
+// taskPrograms is taskPrograms(): the command of each of taskAgents.
+func taskPrograms() []string {
+	out := make([]string, len(taskAgents))
+	for i, k := range taskAgents {
+		out[i] = AgentProgram(k)
+	}
+	return out
+}
+
 // ShellProbeScript is shellProbeScript().
 func ShellProbeScript() string {
-	return `for a in ` + strings.Join(taskAgents, " ") + `; do command -v "$a" >/dev/null 2>&1 && printf '` + installedAgentMark + `%s\n' "$a"; done; exit 0`
+	return `for a in ` + strings.Join(taskPrograms(), " ") + `; do command -v "$a" >/dev/null 2>&1 && printf '` + installedAgentMark + `%s\n' "$a"; done; exit 0`
 }
 
 // WslProbeScript is wslProbeScript(): only commands the distro has itself.
 // WSL puts Windows' PATH after its own, so npm's extensionless shims under
 // /mnt/c would pass for Linux agents.
 func WslProbeScript() string {
-	return `for a in ` + strings.Join(taskAgents, " ") + `; do p=$(command -v "$a" 2>/dev/null) && case "$p" in /mnt/*) ;; *) printf '` + installedAgentMark + `%s\n' "$a" ;; esac; done; exit 0`
+	return `for a in ` + strings.Join(taskPrograms(), " ") + `; do p=$(command -v "$a" 2>/dev/null) && case "$p" in /mnt/*) ;; *) printf '` + installedAgentMark + `%s\n' "$a" ;; esac; done; exit 0`
 }
 
 // WslProbeArgs is wslProbeArgs: wsl.exe's arguments, the probe in the
@@ -393,6 +402,25 @@ func (a *InstalledAgents) elsewhere(key string, probe func() string) []string {
 	return run.kinds
 }
 
+// farInstalled is what machine's own Alma lists as installed there, so that a
+// new tab offers the same as with that computer chosen; nil when it can't say.
+func (rt *Runtime) farInstalled(ctx context.Context, machine string) any {
+	if w, ok := rt.Router.Core.(interface{ IsWslMachine(string) bool }); ok && w.IsWslMachine(machine) {
+		return nil // this computer's: its Alma is the one asked
+	}
+	a, err := rt.farAlmas().Ask(ctx, machine, FarRequest{
+		Method: http.MethodGet, Path: "/api/herdr/agents", Polled: true, Timeout: wslProbeTimeout,
+	})
+	if err != nil {
+		return nil
+	}
+	answer := a.JSON()
+	if in, _ := answer.Val("installed").([]any); a.Status == http.StatusOK && len(in) > 0 {
+		return in
+	}
+	return nil
+}
+
 // machineOfWorkspace is the machine a workspace is on, "" for this one.
 func machineOfWorkspace(snapshot any, workspaceID string) string {
 	list, _ := val(objOf(snapshot), "workspaces").([]any)
@@ -409,7 +437,8 @@ func machineOfWorkspace(snapshot any, workspaceID string) string {
 // start here, for the New Tab menus; null when it can't tell. With
 // ?workspace=, a workspace inside WSL lists the distro's agents, and one
 // on another machine that machine's; with ?folder= (a board's place), a
-// folder inside WSL does; ?machine= asks about a machine itself.
+// folder inside WSL does; ?machine= asks about a machine itself: its own Alma
+// (farInstalled), or its shell where there is none.
 func (s *Service) installedAgentsRoute(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	rt := s.Runtime
 	if rt == nil || rt.Installed == nil {
@@ -424,9 +453,11 @@ func (s *Service) installedAgentsRoute(w http.ResponseWriter, r *http.Request, _
 		machine = machineOfWorkspace(rt.snapshot(), ws)
 	}
 	if machine != "" {
-		var installed any
-		if in := rt.Installed.OnMachine(rt.Router.machineExec(), machine); in != nil {
-			installed = stringsAny(in)
+		installed := rt.farInstalled(r.Context(), machine)
+		if installed == nil {
+			if in := rt.Installed.OnMachine(rt.Router.machineExec(), machine); in != nil {
+				installed = stringsAny(in)
+			}
 		}
 		httpx.JSON(w, r, http.StatusOK, obj("installed", installed, "machine", machine))
 		return nil

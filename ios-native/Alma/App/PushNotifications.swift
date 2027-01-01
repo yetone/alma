@@ -269,6 +269,8 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
         let tapped = response.actionIdentifier == UNNotificationDefaultActionIdentifier
         let action = AgentNotificationAction(rawValue: response.actionIdentifier)
         let text = (response as? UNTextInputNotificationResponse)?.userText
+        // With a computer's own window in front: Alma's is where it opens.
+        if tapped { DispatchQueue.main.async { MainActor.assumeIsolated { AppScenes.showMain() } } }
         if tapped, InboxReminder(response.notification.request.content.userInfo) != nil {
             return DispatchQueue.main.async {
                 MainActor.assumeIsolated { AppDelegate.app?.requestedInbox = .list }

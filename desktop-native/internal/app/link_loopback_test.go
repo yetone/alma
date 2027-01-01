@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -19,12 +20,13 @@ import (
 // a command's output, the right-click menu (X: @Hikamous_desu). On this
 // computer, and for any other address, it opens as it is.
 func TestLoopbackLinkGoesThroughItsComputer(t *testing.T) {
-	was, dial := openCodeURL, rcLoopDial
+	was, dial, base := openCodeURL, rcLoopDial, bdRemoteBase
+	bdRemoteBase = func(id string) string { return "http://127.0.0.1:1/api/herdr-remote/t/" + id }
 	var opened []string
 	openCodeURL = func(u string) { opened = append(opened, u) }
 	rcLoopDial = func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("not in this test") }
 	t.Cleanup(func() {
-		openCodeURL, rcLoopDial, hdcTestSelect = was, dial, nil
+		openCodeURL, rcLoopDial, bdRemoteBase, hdcTestSelect = was, dial, base, nil
 		rcLoopForwards.Lock()
 		rcLoopForwards.m = map[string]int{}
 		rcLoopForwards.Unlock()
@@ -34,14 +36,15 @@ func TestLoopbackLinkGoesThroughItsComputer(t *testing.T) {
 	further := &hdcSel{HostID: "mini", Remote: true, Machine: "box", Store: remote.Store}
 	sel := remote
 	hdcTestSelect = func(*App) *hdcSel { return sel }
-	forward := func(port string) string { // this computer's port that reaches mini's
+	forwardTo := func(computer, port string) string { // this computer's port that reaches that one's
 		rcLoopForwards.Lock()
 		defer rcLoopForwards.Unlock()
-		if n := rcLoopForwards.m["mini\x00"+port]; n != 0 {
+		if n := rcLoopForwards.m[computer+"\x00"+port]; n != 0 {
 			return itoa(n)
 		}
 		return ""
 	}
+	forward := func(port string) string { return forwardTo("mini", port) }
 
 	// Something of this computer answers on the same ports, so a link that
 	// opened here would land on the wrong page.
@@ -111,13 +114,39 @@ func TestLoopbackLinkGoesThroughItsComputer(t *testing.T) {
 		t.Fatalf("a remote Alma chat's localhost opened %q", last)
 	}
 
-	for name, s := range map[string]*hdcSel{"this computer": local, "a further machine": further} {
-		sel = s
-		if got := click(t, page, code("See `"+page+"` first.")); got != page {
-			t.Errorf("%s: %q", name, got)
+	// A machine of that computer's mesh has a localhost of its own.
+	sel = further
+	got = click(t, page, code("See `"+page+"` first."))
+	if port := forwardTo("mini/box", webPort); port == "" || port == forward(webPort) || got != "http://localhost:"+port+"/shop?a=1" {
+		t.Errorf("a further machine: %q", got)
+	}
+	got = click(t, served, tool)
+	if port := forwardTo("mini/box", outPort); port == "" || port == forward(outPort) || got != "http://127.0.0.1:"+port+"/" {
+		t.Errorf("a further machine, output: %q", got)
+	}
+
+	// A row of the inbox: the words are of a chat on the computer the row is
+	// from, or on a machine of its mesh, whatever the sidebar has chosen.
+	sel = local
+	for _, c := range []struct{ host, pane, want string }{
+		{"", "hc:t1", ""},
+		{"", "hc:box/t1", "local/box"},
+		{"mini", "hc:t1", "mini"},
+		{"mini", "hc:box/t1", "mini/box"},
+		{"mini", "", "mini"}, // an Alma chat
+	} {
+		a := &App{client: api.NewClient("http://127.0.0.1:1")}
+		a.cv.page = ibxRoute
+		a.ibx.cur = api.InboxItem{Host: c.host, Open: api.InboxOpen{Pane: c.pane}}
+		if got := a.shownLinkHost(); got != c.want {
+			t.Errorf("a row of %q on %q: its links are of %q, not %q", c.pane, c.host, got, c.want)
 		}
-		if got := click(t, served, tool); got != served {
-			t.Errorf("%s, output: %q", name, got)
-		}
+	}
+
+	if got := click(t, page, code("See `"+page+"` first.")); got != page {
+		t.Errorf("this computer: %q", got)
+	}
+	if got := click(t, served, tool); got != served {
+		t.Errorf("this computer, output: %q", got)
 	}
 }

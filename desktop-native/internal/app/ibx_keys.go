@@ -104,5 +104,6 @@ func (a *App) ibxDigit(n int) {
 		s.own = true
 	case n <= len(q.Options):
 		ibxTick(st, q, i, n)
+		s.see = n
 	}
 }

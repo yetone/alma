@@ -24,6 +24,7 @@ var generalSearchCases = []struct{ query, anchor, goos string }{
 	{"translate", "settings-general-translate-to", ""},
 	{"unread message", ibxUnreadAnchor, ""},
 	{"daily inbox", ibxDailyAnchor, ""},
+	{"open at launch", persLaunchAnchor, ""},
 	{"app icon", "settings-general-app-icon", ""},
 	{"auto start", "settings-general-startup", ""},
 	{"start minimized", "settings-general-start-minimized", ""},

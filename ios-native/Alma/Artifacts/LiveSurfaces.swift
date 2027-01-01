@@ -145,6 +145,7 @@ final class VideoHost: UIView {
     private func countNow() {
         let inWindow = window != nil
         counter?.surface(ObjectIdentifier(self), up: inWindow)
+        if inWindow { counter?.drawing = renderer }
         renderer.counter = inWindow && shown ? counter : nil
     }
 
@@ -195,6 +196,28 @@ nonisolated final class FrameLayerRenderer: NSObject, RTCVideoRenderer, @uncheck
         last = nil
         lastSize = .zero
         lock.unlock()
+    }
+
+    /// The next frame's size is told as a new one (another track).
+    func forgetSize() {
+        lock.lock()
+        lastSize = .zero
+        lock.unlock()
+    }
+
+    /// The last frame given to the layer.
+    var lastSample: CMSampleBuffer? {
+        lock.lock(); defer { lock.unlock() }
+        return last
+    }
+
+    /// Shows a picture that did not come from the track.
+    func show(_ sample: CMSampleBuffer) {
+        lock.lock()
+        last = sample
+        let display = _display
+        lock.unlock()
+        enqueue(sample, on: display)
     }
 
     func setSize(_ size: CGSize) {}

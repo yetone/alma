@@ -144,6 +144,50 @@ export function consolePastes(data: string): string {
 }
 
 /**
+ * Dim keeps a paste as the text it is only while it is short: one of 201
+ * characters or of four lines becomes a file, and its model is told
+ * "[Pasted text: …/paste.txt (N lines)]" in place of the words.
+ */
+const DIM_PASTE_CHARS = 200;
+const DIM_PASTE_LINES = 3;
+/** Past this a file is the better way, and what Dim does is left alone. */
+const DIM_PASTE_MOST = 20000;
+
+/** Whether Dim takes `text` as it is in one paste. */
+export function dimKeepsPaste(text: string): boolean {
+    const n = [...text].length;
+    return n > DIM_PASTE_MOST || (n <= DIM_PASTE_CHARS && text.split('\n').length <= DIM_PASTE_LINES);
+}
+
+/** `text` for Dim's input, in as many pastes as it takes for each to stay text; they join up in the box. */
+export function dimPaste(text: string): string {
+    const plain = text.replace(/\r\n?/g, '\n').replace(/\x1b/g, '');
+    const put = (part: string): string => `\x1b[200~${part}\x1b[201~`;
+    if (dimKeepsPaste(plain)) return put(plain);
+    let out = '';
+    let part = '';
+    let chars = 0;
+    let breaks = 0;
+    for (const c of plain) {
+        if (chars === DIM_PASTE_CHARS || (c === '\n' && breaks === DIM_PASTE_LINES - 1)) {
+            out += put(part);
+            part = '';
+            chars = 0;
+            breaks = 0;
+        }
+        part += c;
+        chars++;
+        if (c === '\n') breaks++;
+    }
+    return out + put(part);
+}
+
+/** `data` for Dim's terminal: each bracketed paste in it that Dim would make a file sent as dimPaste instead. */
+export function dimPastes(data: string): string {
+    return data.replace(/\x1b\[200~([\s\S]*?)\x1b\[201~/g, (whole, inner: string) => (dimKeepsPaste(inner.replace(/\r\n?/g, '\n')) ? whole : dimPaste(inner)));
+}
+
+/**
  * Whether `text` is a one-line slash command carrying a non-empty argument
  * (e.g. `/model foo`, `/thinking high`), as opposed to a bare `/model` that
  * opens an interactive selector.

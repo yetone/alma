@@ -211,6 +211,7 @@ func (r *Runtime) JoinEvents(o EventsOptions) (leave func()) {
 	out(migrate)
 	mu.Unlock()
 	r.Hub.Kick()
+	r.farMerges().see() // it hears of the other computers' archived chats
 	return leaveHub
 }
 

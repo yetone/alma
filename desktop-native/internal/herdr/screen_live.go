@@ -310,6 +310,8 @@ type ScreenLiveState struct {
 	// while this one looks: off, on, dismissed (lifted there by holding
 	// Esc) or unsupported. "" where it doesn't know of one.
 	Privacy string
+	// Sound: that computer sends what it plays; Muted: it isn't played here.
+	Sound, Muted bool
 }
 
 // ScreenMode is one resolution a display can take: its size in points
@@ -467,6 +469,11 @@ func NewScreenLiveOn(b *Backend, window, display int, quality *ScreenQuality, on
 	l.sock.receiveBi = l.receiveBinary
 	l.rtc = newRTCLink(l.sock, false, func() bool { return l.State().Phase == ScreenLivePhase }, l.videoChanged, l.frameShown)
 	l.rtc.hevc = true
+	// Not of this computer: what is played here is recorded there again, an
+	// echo of itself.
+	if b.HostID != LocalHostID {
+		l.rtc.sound = newLiveSound(func() { l.set(func(st *ScreenLiveState) { st.Sound = true }) })
+	}
 	if quality != nil {
 		l.rtc.quality = quality.msg()
 	}
@@ -480,6 +487,16 @@ func (l *ScreenLive) SetQuality(q ScreenQuality) { l.rtc.setQuality(q.msg()) }
 // SetBackground tells the host nobody looks at the screen (true) or
 // someone does again: unseen, the video drops to a few frames a second.
 func (l *ScreenLive) SetBackground(b bool) { l.rtc.setBackground(b) }
+
+// SetMuted stops playing that computer's sound here (it still plays
+// there), or plays it again.
+func (l *ScreenLive) SetMuted(muted bool) {
+	if l.rtc.sound == nil {
+		return
+	}
+	l.rtc.sound.setMuted(muted)
+	l.set(func(st *ScreenLiveState) { st.Muted = muted })
+}
 
 func parseDisplays(v any) []ScreenDisplay {
 	arr, _ := v.([]any)

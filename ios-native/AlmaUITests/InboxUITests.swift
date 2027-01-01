@@ -186,6 +186,34 @@ final class InboxUITests: XCTestCase {
         shot("inbox-13-silent")
     }
 
+    /// A screenful over the question had pushed the answers off the page.
+    func testALongAskHasItsAnswersInSight() throws {
+        fixture("limit")
+        launch()
+        toTheInbox()
+        let r = row("herdr:w1:p12")
+        for _ in 0..<4 where !r.isHittable { app.swipeUp() }
+        wait(r, "the long one is not in the list")
+        r.tap()
+        let last = option("Switch to usage credits")
+        wait(last, "the answers are not there without a scroll")
+        shot("inbox-long-ask")
+        let about = any("leadAskAbout")
+        wait(about, "what it is about is not there")
+        XCTAssertLessThan(about.frame.height, app.frame.height * 0.34)
+        XCTAssertLessThan(last.frame.maxY, app.frame.maxY)
+        let stood = last.frame.minY
+        about.swipeUp()
+        shot("inbox-long-ask-scrolled")
+        XCTAssertEqual(last.frame.minY, stood, accuracy: 1, "the answers went along")
+        last.tap()
+        let send = app.buttons["leadAskSubmit"]
+        XCTAssertTrue(send.isHittable, "Send is not in sight")
+        send.tap()
+        let gone = expectation(for: NSPredicate { _, _ in !self.keys().contains("herdr:w1:p12") }, evaluatedWith: nil)
+        wait(for: [gone], timeout: 10)
+    }
+
     func testRepliesAreReadOneByOne() throws {
         launch()
         toTheInbox()

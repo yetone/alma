@@ -429,7 +429,7 @@ private struct MediaPlayerView: View {
     @State private var player: AVPlayer?
 
     var body: some View {
-        VideoPlayer(player: player)
+        FilePlayerView(player: player)
             .background(Color.black)
             .onAppear {
                 player = AVPlayer(url: url)

@@ -228,7 +228,7 @@ private fun InboxCard(app: AppModel, row: InboxRow, ask: InboxAsk?, nameLeft: (B
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
                 CardWords(app, row, ask, decides, gone) { nameHeight = it }
-                if (decides) Box(Modifier.padding(top = GAP).onSizeChanged { askHeight = it.height }) { Waits(app, row, ask, gone) }
+                if (decides) Box(Modifier.padding(top = GAP).onSizeChanged { askHeight = it.height }) { Waits(app, row, ask, gone, room) }
             }
         }
         if (card != null) CardFoot(app, row, card) else if (foot) Foot(inbox, row, gone, past)
@@ -336,8 +336,10 @@ private fun Early(app: AppModel, row: InboxRow, asked: String) {
 
 // ---- What it waits for ----
 
+/** What an ask is about takes a third of the [page] at most, so its answers
+ *  are there when it opens. */
 @Composable
-private fun Waits(app: AppModel, row: InboxRow, k: InboxAsk?, gone: Boolean) {
+private fun Waits(app: AppModel, row: InboxRow, k: InboxAsk?, gone: Boolean, page: Dp) {
     val inbox = app.inbox
     val focus = LocalFocusManager.current
     val acts = inbox.canAct(row)
@@ -357,6 +359,7 @@ private fun Waits(app: AppModel, row: InboxRow, k: InboxAsk?, gone: Boolean) {
                     enabled = acts && !gone,
                     kept = { inbox.keep(it, k, row) },
                     known = row.item.name,
+                    aboutRoom = (page * 0.3f).coerceAtLeast(120.dp),
                 ) { answers, n -> send(app, focus) { inbox.answer(k, answers, n) } }
             }
         } else {

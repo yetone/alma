@@ -76,6 +76,26 @@
             </intent-filter>
         </activity>
 
+        <!-- A computer's screen outside its page (ScreenOut): in Picture in
+             Picture, or a window of its own beside Alma's. Its own task, so
+             Alma stays as it is underneath. -->
+        <activity
+            android:name=".artifacts.ScreenWindowActivity"
+            android:exported="false"
+            android:taskAffinity="me.yetone.alma.screen"
+            android:supportsPictureInPicture="true"
+            android:resizeableActivity="true"
+            android:autoRemoveFromRecents="true"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|touchscreen|density|uiMode|fontScale|layoutDirection|colorMode|mcc|mnc"
+            android:theme="@style/Theme.Alma.Screen">
+            <!-- No smallest size: Picture in Picture would keep to it too, and
+                 cover the phone. -->
+            <layout
+                android:defaultWidth="960dp"
+                android:defaultHeight="640dp" />
+        </activity>
+
         <!-- Default launcher alias keeps the original .app.MainActivity component
              name so existing home-screen icons survive upgrades without moving or
              disappearing; AlmaActivity stays always-enabled for deep links, share

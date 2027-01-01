@@ -238,13 +238,20 @@ object ScreenGameController {
     var connected by sharedStateOf(false)
         private set
 
-    fun start(live: ScreenLiveModel) {
-        stop()
+    /** The page playing: one that gives the picture to another window goes
+     *  after the other has started, and must not stop it. */
+    private var page: Any? = null
+
+    fun start(live: ScreenLiveModel, by: Any? = null) {
+        stop(page)
+        page = by
         held = ScreenHeldKeys { k, d -> live.keyPhase(k, d) }
         connected = gamepadConnected()
     }
 
-    fun stop() {
+    fun stop(by: Any? = null) {
+        if (by !== page) return
+        page = null
         held?.releaseAll()
         held = null
         buttons.clear()

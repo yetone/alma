@@ -3077,18 +3077,27 @@ internal fun AgentPromptBanner(
         parsed = next
     }
 
+    suspend fun send(keys: List<List<String>>) = keys.forEachIndexed { i, group ->
+        if (i > 0) delay(700)
+        agents.sendKeys(pane, group)
+    }
+
+    /** The user's words in the field the option opens (Dim's "Type your own
+     *  answer"), in place of what it holds, and sent. */
+    suspend fun fill(field: PendingPrompt.Write, option: PendingPrompt.Option, words: String) {
+        option.keys?.let { send(it); delay(300) }
+        if (field.erase > 0) agents.sendKeys(pane, List(field.erase) { "backspace" })
+        agents.sendText(pane, words)
+        delay(300)
+        send(field.done)
+    }
+
     /** Enter on `row`, or the option's number when the cursor can't be seen;
      *  the option's own keys when it has them (agy's approval panel), a
      *  pause between their groups. */
     suspend fun press(number: String, row: Int, p: PendingPrompt) {
         val keys = p.keys(number)
-        if (!keys.isNullOrEmpty()) {
-            keys.forEachIndexed { i, group ->
-                if (i > 0) delay(700)
-                agents.sendKeys(pane, group)
-            }
-            return
-        }
+        if (!keys.isNullOrEmpty()) return send(keys)
         val steps = p.steps(row)
         if (steps != null) agents.sendKeys(pane, move(steps) + "enter") else agents.sendText(pane, number)
     }
@@ -3295,6 +3304,20 @@ internal fun AgentPromptBanner(
             val now = confirm(seen) ?: return@launch
             val i = seen.indexIn(now, index)
             val option = now.options[i]
+            if (option.write != null) {
+                chosen = option.number
+                runCatching { fill(option.write, option, words) }.onFailure {
+                    chosen = null
+                    failure = it.message
+                    // Another tap on the row brings the words back.
+                    draft = words
+                    draftFor = seen.options[index].number
+                    Haptics.notify(Haptics.Notify.Error)
+                }
+                delay(300)
+                reread()
+                return@launch
+            }
             if (option.isWriteIn) {
                 if (!openWriteIn(i, now)) {
                     failure = "The write-in field didn't open"
@@ -3569,7 +3592,7 @@ internal fun AgentPromptBanner(
                     }
                 }
             }
-            val submitLabel = p.submit?.takeIf { p.cursor != null }?.first ?: if (p.submitsByEnter) L10n.tr("Submit") else null
+            val submitLabel = p.submitLabel ?: if (p.submitsByEnter) L10n.tr("Submit") else null
             if (submitLabel != null && editing == null) {
                 val ready = p.options.any { o ->
                     val sc = o.checked ?: return@any false
@@ -3585,9 +3608,10 @@ internal fun AgentPromptBanner(
                             scope.launch {
                                 val now = confirm(p)
                                 // agy's: Enter answers from any row; else Enter on the Submit row.
-                                val keys = if (now?.submitsByEnter == true) listOf("enter") else now?.submit?.let { now.steps(it.second) }?.let { move(it) + "enter" }
+                                val keys = now?.submitKeys
+                                    ?: if (now?.submitsByEnter == true) listOf(listOf("enter")) else now?.submit?.let { now.steps(it.second) }?.let { listOf(move(it) + "enter") }
                                 if (keys != null) {
-                                    runCatching { agents.sendKeys(pane, keys) }
+                                    runCatching { send(keys) }
                                     delay(400)
                                     reread()
                                 }

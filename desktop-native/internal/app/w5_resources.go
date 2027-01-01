@@ -308,7 +308,7 @@ func (a *App) w5InOutputs(abs string) string {
 	if id == "" || ts == nil || ts.data == nil {
 		return ""
 	}
-	files, _ := a.artOutputs(s, id, ts.data.Messages)
+	files, _ := a.artOutputs(s, id, ts.data.Messages, false)
 	want := filepath.Clean(abs)
 	for _, f := range files {
 		if f.abs != "" && filepath.Clean(f.abs) == want {

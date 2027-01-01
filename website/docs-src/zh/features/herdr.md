@@ -31,7 +31,7 @@ Alma 还会读取登录 Shell 的环境变量，所以即使 Alma 是从程序�
 
 在侧边栏选一个面板，Alma 会把 Agent 的会话显示为对话，而不是终端：
 
-- 直接读取 **Claude Code**、**Codex**、**pi**、**omp**、**Antigravity**（agy）、**OpenCode**、**Grok Build** 和 **CodeBuddy Code** 的会话记录，工具调用、子 Agent 和文件改动按顺序排好。其他 Agent 显示为实时终端。
+- 直接读取 **Claude Code**、**Codex**、**pi**、**omp**、**Antigravity**（agy）、**OpenCode**、**Grok Build**、**CodeBuddy Code** 和 **Dim**（dima）的会话记录，工具调用、子 Agent 和文件改动按顺序排好。其他 Agent 显示为实时终端。
 - 在输入框里输入即可回复。发送的内容会进入该面板里的 Agent，就像你在那里直接输入一样。
 - 在输入框下方选择 Agent 的模型和推理强度，适用于 Claude Code、Codex、OpenCode 2 和其他支持切换的 Agent。
 - 随时切到**屏幕**视图查看真实终端。
@@ -98,13 +98,15 @@ Alma 用 Herdr Core 运行 Agent。如果你在 herdr TUI 里已经有对话，�
 
 想按电脑来看，在桌面端点列表标签旁的筛选图标，选**分组与排序 › 按工作区分组**：每台通过 SSH 连接的电脑各有一个标题，下面是它的工作区，点标题上的 **+** 就能在那台电脑上新建工作区。
 
+**远程屏幕**在 Alma 里显示已配对电脑的屏幕，并能直接操控；对方是 Mac 时还能听到它的声音。画面右上角的按钮可以把它移出 Alma：**画中画**是一个始终置顶的小窗，**在新窗口中打开**则给它一个独立窗口。点**收回**就回到 Alma 里，不用重新连接；关掉窗口则断开连接。
+
 ## 在 iPhone 和 Android 上
 
 iPhone 版（公测中，通过 [TestFlight](https://testflight.apple.com/join/rSzrhtBH) 安装）和 [Android 版](https://alma.now/zh/#download)与电脑上的 Alma 配对后，同样的 Agent 都会跟过来：
 
 - 阅读并回复每个 Agent，也能启动新的。
 - Agent 需要你时收到推送通知。需要你批准时，通知会写明要运行的命令和用途，并带有「允许」和「拒绝」。
-- **远程屏幕**：在手机上查看并操控电脑的屏幕，macOS、Windows、Linux 都支持。Mac 需要为 Alma 开启屏幕录制和辅助功能权限；GNOME 和 KDE 的 Wayland 桌面会在电脑上询问一次是否共享屏幕，请同时打开「允许远程交互」。
+- **远程屏幕**：在手机上查看并操控电脑的屏幕，macOS、Windows、Linux 都支持。用其他 App 时，可以用画中画继续看着它。Mac 需要为 Alma 开启屏幕录制和辅助功能权限；GNOME 和 KDE 的 Wayland 桌面会在电脑上询问一次是否共享屏幕，请同时打开「允许远程交互」。
 - **模拟器**：查看并操作那台电脑上运行的 iOS 模拟器或 Android 模拟器。
 
 ## 常见问题

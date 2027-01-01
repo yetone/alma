@@ -29,6 +29,8 @@ func (s *Service) registerRuntime(r *router.Registry) {
 	r.Handle(http.MethodPost, "/api/herdr/archive/reopen", Group, true, s.archiveReopen)
 	r.Handle(http.MethodDelete, "/api/herdr/archive/:id", Group, true, s.archiveForget)
 	r.Handle(http.MethodGet, "/api/herdr/sleeping", Group, false, s.sleepingList)
+	r.Handle(http.MethodGet, "/api/herdr/far-state", Group, false, s.farState)
+	r.Handle(http.MethodGet, farProgressPath, Group, false, s.farProgressRoute)
 	r.Handle(http.MethodPost, "/api/herdr/sleep", Group, true, s.paneAction(func(pane string) error { return s.Runtime.Calls.SleepPane(pane) }))
 	r.Handle(http.MethodPost, "/api/herdr/wake", Group, true, s.paneAction(func(pane string) error { return s.Runtime.Calls.WakePane(pane) }))
 	r.Handle(http.MethodGet, "/api/herdr/accounts", Group, false, s.accountsList)
@@ -57,6 +59,7 @@ func (s *Service) archiveList(w http.ResponseWriter, r *http.Request, _ []byte, 
 	for _, c := range rt.PastChats() {
 		chats = append(chats, c)
 	}
+	chats = append(chats, rt.farArchives(r)...)
 	httpx.JSON(w, r, http.StatusOK, obj("settings", archiveSettingsOut(rt.Archive.Settings()), "chats", chats))
 	return nil
 }

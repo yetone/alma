@@ -101,6 +101,9 @@ func (s *Service) Get(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) 
 		// computer must not attach to it (desktop sidecar fa6Claim).
 		o.Set("uid", uid)
 	}
+	// This Alma answers the others for its own chats, followed live
+	// (herdr/farstate.go, farsockets.go). They look for it before they ask.
+	o.Set("far", 1)
 	if s.Daemon {
 		// Tells the desktop app (sidecar fa6Claim) this server is the user's
 		// managed background daemon and must be attached to rather than killed.

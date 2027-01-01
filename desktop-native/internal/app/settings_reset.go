@@ -63,10 +63,10 @@ var settingsResetPaths = map[string][]string{
 		"general.hideDockIcon", "general.dockIconWithWindows", "general.hideTrayIcon", "general.trayIconStyle", "general.quickChatInjectScreenContext",
 		"general.quickChatClickThroughDefault", "general.chatNotifications", "general.herdrNotifications", "general.notificationSound", "general.notificationsStay", "general.systemNotifications", leadMutePath, leadNeedsYouPath,
 		"general.translateTo", "general.keepAwakeWhileAgentsWork", "general.herdrSkipPermissions", "general.herdrShowPermissionButton", "general.herdrDefaultAgent",
-		"general.installAgentSkills", "general.herdrEnabled", "general.almaEnabled", "general.herdrRecaps", "general.herdrNewWorkspacesOnTui", "general.autoResumeUsageLimit", hiddenFeaturesPath, ibxUnreadPath, ibxDailyPath,
+		"general.installAgentSkills", "general.herdrEnabled", "general.almaEnabled", "general.herdrRecaps", "general.herdrNewWorkspacesOnTui", "general.autoResumeUsageLimit", hiddenFeaturesPath, ibxUnreadPath, ibxDailyPath, persLaunchPath,
 	},
 	"ui": {
-		"general.theme", "ui.fontFamily", "ui.codeFontFamily", "ui.fontSize", "ui.density", "ui.sidebarMode", "ui.projectThreadSort", leadUnreadPath,
+		"general.theme", "ui.fontFamily", "ui.codeFontFamily", "ui.fontSize", chatTextPath, "ui.density", "ui.sidebarMode", "ui.projectThreadSort", leadUnreadPath,
 		"ui.showLineNumbers", "ui.wordWrap", "ui.showEditDiffPreview",
 		"ui.showMinimap", "ui.useSystemCaret", "ui.sidebarSwitcherTrack", hdsMergePath, leadFoldPath, botDMChatViewPath, "ui.largeWindowCorners", vbGlassPath, "ui.sidebarWidth", "ui.artifactPanelWidth", "ui.chatWidth", "ui.replyStyle", msgStrongPath,
 		"ui.haptics.enabled", "ui.haptics.style", "ui.haptics.strength",

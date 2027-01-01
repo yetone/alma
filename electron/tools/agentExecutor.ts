@@ -48,7 +48,7 @@ import { databaseService, type MCPServer, type Provider } from '../database-sqli
 import { agentTracingService } from '../services/agentTracingService';
 import { acpSessionManager, type ACPSessionConfig } from '../acp-session-manager';
 import { resolveAcpSpawn } from '../acp-utils';
-import { acpAgentKeyEnv, acpAgentModelId, acpAuthMethodFor } from '../acp-launch';
+import { acpAgentKeyEnv, acpAgentModelId, acpAuthMethodFor, withAcpUserEnv } from '../acp-launch';
 import { codexEphemeral } from '../codex-ephemeral';
 import { syncAcpSubagentSession, type AcpLanguageModelLike } from '../acp-session-model';
 import { resolveSpawnableCommand } from '../windows-spawn-utils';
@@ -362,6 +362,8 @@ async function buildACPConfigForProvider(provider: Provider, modelId: string, re
     const authMethodId = apiProviderEnv ? (provider.acpCommand === 'codex-acp' ? 'openai-api-key' : undefined) : acpAuthMethodFor(provider.acpCommand, provider.acpAuthMethodId);
     // An agent's own key, pasted on the provider (Command Code).
     apiProviderEnv ??= acpAgentKeyEnv(provider.acpCommand, provider.apiKey);
+    // The provider's own env, as the main chat's session gets it.
+    apiProviderEnv = withAcpUserEnv(apiProviderEnv, provider.acpEnv);
 
     const resolvedSpawn = resolveAcpSpawn(provider.acpCommand, provider.acpArgs || []);
     return {

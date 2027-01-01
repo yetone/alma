@@ -119,6 +119,9 @@ func (s *settingsWindow) netSNumber(c *ui.Context, p *theme.Palette, path, label
 	f := netSState(s)
 	d := f.draft(path)
 	val := math.Round(s.num(path) / scale)
+	if val == 0 && s.unsetNum[path] != 0 {
+		val = s.unsetNum[path]
+	}
 	shown := strconv.FormatFloat(val, 'f', -1, 64)
 	in := ui.TextInputBase(c.Key("num-"+path), d)
 	focused := in.Focused()

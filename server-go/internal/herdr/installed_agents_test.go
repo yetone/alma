@@ -92,15 +92,15 @@ func TestInstalledAgentsProbe(t *testing.T) {
 
 	src := readNodeSource(t, "installed-agents.ts")
 	for _, line := range []string{
-		"export const HERDR_AGENT_KINDS = ['claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'hermes', 'agy', 'grok', 'codebuddy'] as const;",
+		"export const HERDR_AGENT_KINDS = ['claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'hermes', 'agy', 'grok', 'codebuddy', 'dim'] as const;",
 		"const TTL_MS = 60_000;",
 		"const SHELL_TIMEOUT_MS = 6_000;",
 		"const MARK = '@@alma-agent:';",
 		"accessSync(file, process.platform === 'win32' ? constants.F_OK : constants.X_OK);",
 		"const exts = platform === 'win32' ? ['.exe', '.cmd', '.bat', '.ps1', ''] : [''];",
 		"if (!found.has('agy') && existsSync(defaultAgyBinaryPath())) found.add('agy');",
-		"return `for a in ${HERDR_AGENT_KINDS.join(' ')}; do command -v \"$a\" >/dev/null 2>&1 && printf '${MARK}%s\\\\n' \"$a\"; done; exit 0`;",
-		"return `for a in ${HERDR_AGENT_KINDS.join(' ')}; do p=$(command -v \"$a\" 2>/dev/null) && case \"$p\" in /mnt/*) ;; *) printf '${MARK}%s\\\\n' \"$a\" ;; esac; done; exit 0`;",
+		"return `for a in ${PROGRAMS.join(' ')}; do command -v \"$a\" >/dev/null 2>&1 && printf '${MARK}%s\\\\n' \"$a\"; done; exit 0`;",
+		"return `for a in ${PROGRAMS.join(' ')}; do p=$(command -v \"$a\" 2>/dev/null) && case \"$p\" in /mnt/*) ;; *) printf '${MARK}%s\\\\n' \"$a\" ;; esac; done; exit 0`;",
 		"const login = 's=$(getent passwd \"$(id -un)\" 2>/dev/null | cut -d: -f7); exec \"${s:-${SHELL:-/bin/sh}}\" -ilc \"$0\"';",
 		"return ['-d', distro, '-e', 'sh', '-c', login, wslProbeScript()];",
 		"const shell = process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash');",
@@ -256,5 +256,51 @@ func TestAnAgentInstalledSinceWindowsAlmaStarted(t *testing.T) {
 	ia.Forget()
 	if got := ia.Kinds(); !reflect.DeepEqual(got, []string{"claude", "codex"}) {
 		t.Fatal(got)
+	}
+}
+
+// A machine's own Alma says what is installed there, so a new tab offers the
+// same as with that computer chosen; its shell does when that Alma can't.
+func TestFarInstalledIsWhatItsOwnAlmaLists(t *testing.T) {
+	d := newFarDesk(t)
+	d.s.Runtime.Router.Core = &CoreSource{exec: func(machine, _ string, _ int) (MachineResult, error) {
+		if machine != "box" {
+			t.Errorf("asked the shell of %q", machine)
+		}
+		return MachineResult{Stdout: []byte(installedAgentMark + "pi\n")}, nil
+	}}
+	d.s.Runtime.Installed = NewInstalledAgents(InstalledAgentsOptions{GOOS: "linux", Home: t.TempDir()})
+	get := func(q string) string {
+		t.Helper()
+		w := httptest.NewRecorder()
+		if err := d.s.installedAgentsRoute(w, httptest.NewRequest("GET", "/api/herdr/agents"+q, nil), nil, false); err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(w.Body.String())
+	}
+	const there, shells = `{"installed":["claude","amp"],"machine":"box"}`, `{"installed":["pi"],"machine":"box"}`
+
+	d.box.says(200, `{"installed":["claude","amp"],"installable":["codex"],"accounts":[{"id":"a","name":"Work","agent":"claude"}]}`)
+	for _, q := range []string{"?machine=box", "?workspace=hc%3Abox%2Fw1"} {
+		if got := get(q); got != there {
+			t.Fatal(q, got)
+		}
+		if asked := d.box.was(); len(asked) != 1 || asked[0].method != "GET" || asked[0].uri != "/api/herdr/agents" {
+			t.Fatalf("%s asked %v", q, asked)
+		}
+	}
+	// It can't tell, fails, or is not there: the shell says.
+	for _, a := range []struct {
+		status int
+		body   string
+	}{{200, `{"installed":null}`}, {200, `{"installed":[]}`}, {200, `[]`}, {500, `{"installed":["claude"]}`}, {404, `{"error":"Route not found","path":"/api/herdr/agents"}`}} {
+		d.box.says(a.status, a.body)
+		if got := get("?machine=box"); got != shells {
+			t.Fatal(a, got)
+		}
+	}
+	d.box.set(func() { d.box.down = true })
+	if got := get("?machine=box"); got != shells {
+		t.Fatal("away:", got)
 	}
 }

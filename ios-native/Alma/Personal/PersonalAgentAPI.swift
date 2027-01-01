@@ -17,6 +17,8 @@ struct PersonalRules: Equatable, Sendable {
     var routeNotifications: Bool
     var mutedApps: [String]
     var autoHandle: Bool
+    /// She starts a new chat by herself when the topic has changed.
+    var newTopics: Bool
 
     init(_ j: JSONValue?) {
         reportResults = j?["reportResults"]?.bool ?? true
@@ -30,6 +32,7 @@ struct PersonalRules: Equatable, Sendable {
         routeNotifications = j?["routing"]?["notifications"]?.bool ?? false
         mutedApps = (j?["routing"]?["mutedApps"]?.array ?? []).compactMap(\.string)
         autoHandle = j?["routing"]?["autoHandle"]?.bool ?? true
+        newTopics = j?["newTopics"]?.bool ?? false
     }
 
     static func label(_ category: String) -> String {

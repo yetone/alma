@@ -71,6 +71,9 @@ Launch Alma automatically when you log in to your computer.
 ### Start Minimized
 Start in the system tray instead of opening a window.
 
+### Open at Launch {#open-at-launch}
+What Alma shows first when you open it: a **new chat**, or the chat with your personal agent. It is under Advanced in **Settings → General**.
+
 ## Window Behavior
 
 ### Minimize to Tray

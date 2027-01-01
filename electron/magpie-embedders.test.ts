@@ -57,7 +57,7 @@ describe('fetchMagpieEmbedders', () => {
         for (const say of [
             () => Promise.reject(new Error('offline')),
             () => Promise.resolve(answer([], false)),
-            () => Promise.resolve(answer([])),
+            () => Promise.resolve(answer(undefined)),
             () => Promise.resolve(answer([chat])), // an older Magpie answers with its chat models
         ]) {
             networkFetch.mockImplementation(say);
@@ -67,6 +67,18 @@ describe('fetchMagpieEmbedders', () => {
                 [gemini.id, 'Gemini', true],
             ]);
         }
+    });
+
+    // They came back with every fetch and could not be got rid of (GitHub: alma#1735).
+    it('lets the ones known from before go when Magpie answers and names none', async () => {
+        const availableModels = [{ id: small.id, name: 'Small', capabilities: { embedding: true } }];
+        for (const data of [[], [image]]) {
+            networkFetch.mockResolvedValue(answer(data));
+            expect(await fetchMagpieEmbedders({ id: 'magpie', availableModels }, [chat, image], url, {}, caps)).toEqual([]);
+        }
+        // nothing to chat with either: it may only be starting
+        networkFetch.mockResolvedValue(answer([]));
+        expect(await fetchMagpieEmbedders({ id: 'magpie', availableModels }, [], url, {}, caps)).toHaveLength(1);
     });
 });
 

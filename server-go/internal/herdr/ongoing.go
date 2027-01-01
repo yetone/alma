@@ -188,6 +188,10 @@ func (s *Service) ongoingRoute(w http.ResponseWriter, r *http.Request, _ []byte,
 		pane = vals[0]
 	}
 	rt := s.Runtime
-	httpx.JSON(w, r, http.StatusOK, obj("ongoing", rt.OngoingDetails(pane), "now", rt.o.Now()))
+	on := rt.OngoingDetails(pane)
+	if pane == "" {
+		rt.farAddKeyed(r, on, "/api/herdr/ongoing", "ongoing", farOngoingGood)
+	}
+	httpx.JSON(w, r, http.StatusOK, obj("ongoing", on, "now", rt.o.Now()))
 	return nil
 }

@@ -8,9 +8,9 @@ package app
 // models, about a session and a folder that are its own. It is the same side
 // chat that computer and a phone connected to it show.
 //
-// A machine reached through Herdr's hc has no Alma, and an Alma from before
-// side chats were kept on the server (GET /api/side-chats) can't list them:
-// there everything stays as it was.
+// A machine of a mesh is asked for its Alma the same way (hd_far.go). One
+// without, and an Alma from before side chats were kept on the server (GET
+// /api/side-chats), can't list them: there everything stays as it was.
 //
 // The thread, its live answer, its composer and its models are another
 // server's, so they are drawn by an App of their own, as the remote chat's are
@@ -65,22 +65,45 @@ func (a *App) artHost() *App {
 	return a
 }
 
-// ux34Remote reports a session on a remembered computer, whose Alma it is
-// reached through. A machine's (hc) has none to run a side chat on.
+// ux34Remote reports a session on another computer, whose Alma it is reached
+// through.
 func (a *App) ux34Remote(ref *ux34Agent) bool {
-	return !a.rcRemote() && ref != nil && ref.remote && !ref.machine && ref.Host != herdr.LocalHostID
+	return !a.rcRemote() && ref != nil && ref.remote && ref.home() != herdr.LocalHostID
+}
+
+// ux34HomeKey names a computer in homes and docks: host, or a machine of its
+// mesh (host ids have no "/").
+func ux34HomeKey(host, machine string) string {
+	if machine == "" {
+		return host
+	}
+	return host + "/" + machine
+}
+
+// ux34Base is that computer's own Alma API, "" when it can't be reached.
+func (a *App) ux34Base(host, machine string) string {
+	base := ""
+	if host != herdr.LocalHostID {
+		base = bdRemoteBase(host)
+	} else if c := a.rcRoot().client; c != nil {
+		base = c.Base
+	}
+	if base == "" || machine == "" {
+		return base
+	}
+	return hdFarBase(base, machine)
 }
 
 // ux34AskHome finds out whether ref's computer keeps side chats itself.
 func (a *App) ux34AskHome(ref *ux34Agent) *ux34Home {
 	st := a.ux34S()
-	h := st.homes[ref.Host]
+	h := st.homes[ref.home()]
 	if h == nil {
 		if st.homes == nil {
 			st.homes = map[string]*ux34Home{}
 		}
 		h = &ux34Home{}
-		st.homes[ref.Host] = h
+		st.homes[ref.home()] = h
 	}
 	wait := ux34HomeRetry
 	switch {
@@ -92,7 +115,7 @@ func (a *App) ux34AskHome(ref *ux34Agent) *ux34Home {
 	if h.yes || h.asking || !h.asked.IsZero() && time.Since(h.asked) < wait {
 		return h
 	}
-	base := bdRemoteBase(ref.Host)
+	base := a.ux34Base(ref.Host, ref.machine)
 	if base == "" {
 		return h
 	}
@@ -114,7 +137,7 @@ func (a *App) ux34AskHome(ref *ux34Agent) *ux34Home {
 			switch {
 			case err == nil:
 				h.yes, h.no = true, false
-			case errors.As(err, &he) && he.Status == 404:
+			case errors.As(err, &he) && he.Status == 404, ref.machine != "" && hdFarNoAlma(err):
 				h.no = true
 			}
 		})
@@ -133,8 +156,16 @@ func (a *App) ux34HomesDrain() {
 		if len(h.then) == 0 || h.waiting() {
 			continue
 		}
-		if d := a.rc.docks[host]; h.yes && d != nil && !d.ux34DockReady() {
-			continue
+		if h.yes {
+			// Made here when nothing drew its tab since it answered: asked
+			// without one, the question would be this computer's.
+			d := a.rc.docks[host]
+			if d == nil {
+				d = a.ux34Dock(hdFarSplit(host))
+			}
+			if d != nil && !d.ux34DockReady() {
+				continue
+			}
 		}
 		then := h.then
 		h.then = nil
@@ -159,7 +190,7 @@ func (a *App) ux34HomeOf(parentID string) (owner *App, parent string, wait *ux34
 		}
 		return a, parentID, nil
 	}
-	d := a.ux34Dock(ref.Host)
+	d := a.ux34Dock(ref.Host, ref.machine)
 	if d == nil {
 		return a, parentID, nil
 	}
@@ -192,18 +223,28 @@ func (a *App) ux34Routed(parentID string, fn func(owner *App, parent string)) bo
 
 // ---- the dock App ----
 
-// ux34Dock is the dock App of the remembered computer id, made (and
-// connected) the first time; nil when it can't be reached.
-func (a *App) ux34Dock(id string) *App {
-	r := a.rcRoot()
-	if d := r.rc.docks[id]; d != nil {
+// ux34Dock is the dock App of the remembered computer host, or of a machine
+// of its mesh, made (and connected) the first time; nil when it can't be
+// reached.
+func (a *App) ux34Dock(host, machine string) *App {
+	r, id := a.rcRoot(), ux34HomeKey(host, machine)
+	d := r.rc.docks[id]
+	if d != nil && machine == "" {
 		return d
 	}
-	base := bdRemoteBase(id)
+	base := r.ux34Base(host, machine)
+	if d != nil && (base == "" || d.client.Base == base) {
+		return d
+	}
 	if base == "" {
 		return nil
 	}
-	d := r.rcMake(id)
+	if d != nil { // this computer's server, which has the machine, moved since
+		d.rcClose()
+	}
+	d = r.rcMake(host)
+	d.rc.machine = machine
+	hdFarLines.Store(id, base) // its links and terminals (rc_net.go)
 	d.rc.dock, d.rc.pendingAt = true, time.Now()
 	d.threadsReady = true // it lists none
 	if r.rc.docks == nil {
@@ -293,7 +334,7 @@ func (a *App) ux34DockShown() *App {
 	if !a.ux34Remote(ref) {
 		return nil
 	}
-	d := a.rc.docks[ref.Host]
+	d := a.rc.docks[ref.home()]
 	if d == nil || d.ux34S().old[ux34HomeParent(ref)] {
 		return nil
 	}
@@ -344,6 +385,9 @@ func (a *App) ux34DockNavigate(id string) {
 	if herdr.IsAgentsPath(id) {
 		r.navigate(id)
 		return
+	}
+	if a.rc.machine != "" {
+		return // a machine's Alma has no page in this window
 	}
 	if k := r.rcKid(host); k != nil {
 		r.rcCommit(host)
@@ -462,7 +506,7 @@ func (a *App) ux34NoteShown(parentID string) {
 // what was typed about it here and not sent.
 func (a *App) ux34Settle(d *App, ref *ux34Agent) string {
 	mine := *ref
-	mine.Host, mine.Away, mine.remote = herdr.LocalHostID, false, false
+	mine.Host, mine.Away, mine.remote, mine.machine = herdr.LocalHostID, false, false, ""
 	key := mine.parent()
 	st := d.ux34S()
 	if old := st.agents[key]; old == nil || *old != mine {

@@ -437,10 +437,16 @@ func uiText(parts []any) (string, bool) {
 	return strings.Join(texts, "\n"), true
 }
 
+// afterTurnUsage is how the after-turn calls run: short reads and yes/no
+// answers, so they think as little as settings.toolModel.thinking asks for.
+// At a reasoning model's own default they cost more than they read, on every
+// turn (X: @Yuelan_Zhong).
+var afterTurnUsage = toolgen.Usage{MinReasoning: true}
+
 // extract is summarizeAndStoreMemories from its first model request on. Its
 // error is that request's: nothing was read.
 func (r *memoryRun) extract(ctx context.Context, conversation, ownerHint string, recent []TurnMessage) error {
-	text, ok, err := r.s.Gen.Text(ctx, r.pid, r.mid, memorySummarizationPrompt+ownerHint, "Extract memories from this conversation:\n\n"+conversation, toolgen.Usage{})
+	text, ok, err := r.s.Gen.Text(ctx, r.pid, r.mid, memorySummarizationPrompt+ownerHint, "Extract memories from this conversation:\n\n"+conversation, afterTurnUsage)
 	if err == nil && !ok {
 		err = errModelGone
 	}
@@ -694,7 +700,7 @@ func (r *memoryRun) deleteOp(ctx context.Context, op memoryOp) error {
 
 // prompt is generateText({model, messages: [user]}) with no instructions.
 func (r *memoryRun) prompt(ctx context.Context, prompt string) (string, error) {
-	text, ok, err := r.s.Gen.Prompt(ctx, r.pid, r.mid, prompt, toolgen.Usage{})
+	text, ok, err := r.s.Gen.Prompt(ctx, r.pid, r.mid, prompt, afterTurnUsage)
 	if err == nil && !ok {
 		err = errors.New("tool model unavailable")
 	}
@@ -913,7 +919,7 @@ func (r *memoryRun) cleanup(ctx context.Context, conversation string) error {
 	}
 	now := time.Now().In(r.loc)
 	prompt := "Current date and time: " + localDate(now) + " " + r.clock(now) + "\n\nCurrent conversation context:\n" + conversation + "\n\nTemporary memories related to this conversation:\n" + strings.Join(lines, "\n")
-	text, ok, err := r.s.Gen.Text(ctx, r.pid, r.mid, temporaryMemoryCleanupPrompt, prompt, toolgen.Usage{})
+	text, ok, err := r.s.Gen.Text(ctx, r.pid, r.mid, temporaryMemoryCleanupPrompt, prompt, afterTurnUsage)
 	if err == nil && !ok {
 		err = errors.New("tool model unavailable")
 	}

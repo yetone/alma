@@ -352,6 +352,7 @@
 "New Terminal" = "新增終端";
 "New Workspace" = "新增工作區";
 "Next" = "下次";
+"Next question" = "下一題";
 "No Simulators" = "沒有模擬器";
 "No Subagents" = "沒有子 Agent";
 "No Windows" = "沒有視窗";
@@ -483,6 +484,10 @@
 "Replying to yourself" = "回覆你自己";
 "Report" = "報告";
 "Report results to the chat" = "把結果彙報到對話";
+"Start a new chat when the topic changes" = "換了話題就自動開始新對話";
+"The earlier chat goes to Past Chats." = "之前的對話會放進「過往對話」。";
+"New topic, new chat" = "換了話題，已接著在新對話裡聊";
+"Earlier chat" = "之前的對話";
 "Resize list" = "調整列表寬度";
 "Restart %@" = "重啟 %@";
 "Restart & Continue" = "重啟並繼續";

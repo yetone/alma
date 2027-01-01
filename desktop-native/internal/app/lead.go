@@ -1178,6 +1178,8 @@ func leadAgentLabel(agent string) string {
 		return "Grok Build"
 	case "codebuddy":
 		return "CodeBuddy Code"
+	case "dim":
+		return "Dim"
 	}
 	return agent
 }

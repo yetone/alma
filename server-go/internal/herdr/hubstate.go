@@ -23,6 +23,9 @@ type HubState struct {
 	// WorkspaceExtras adds Alma's own fields to a workspace
 	// (setWorkspaceExtras); panes are the decorated snapshot's.
 	WorkspaceExtras func(workspaceID string, panes []any) *jsonx.Object
+	// TabExtras is the tabs with Alma's own fields on them, the same list
+	// when there are none; panes are the decorated snapshot's.
+	TabExtras func(tabs, panes []any) []any
 
 	// enc is the last snapshot's JSON (nil: none sent since online);
 	// scratch is a buffer a snapshot like the last one was written into,
@@ -317,6 +320,9 @@ func (h *HubState) Decorate(raw *jsonx.Object, now float64) *jsonx.Object {
 	h.agentsSpare, h.idsSpare = h.agents, ids
 	h.agents = agents
 	out := RollUp(raw, panes)
+	if tabs, ok := out.Val("tabs").([]any); ok && h.TabExtras != nil && len(tabs) > 0 {
+		out.Set("tabs", h.TabExtras(tabs, panes)) // RollUp's own copy
+	}
 	ws, ok := out.Val("workspaces").([]any)
 	if h.WorkspaceExtras == nil || !ok {
 		return out

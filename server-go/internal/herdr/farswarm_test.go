@@ -1,6 +1,7 @@
 package herdr
 
 import (
+	"bytes"
 	"encoding/base64"
 	"errors"
 	"net/http"
@@ -49,6 +50,10 @@ func newFarSwarmBox(t *testing.T) *farSwarmBox {
 	}
 	b := &farSwarmBox{t: t, at: time.Unix(1_800_000_000, 0), home: t.TempDir(), swarm: farSwarmAnswerFixture}
 	alma := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/health" {
+			_, _ = w.Write([]byte(`{"status":"ok"}`))
+			return
+		}
 		said := r.Method + " " + r.URL.Path
 		if r.Method == http.MethodGet {
 			q := r.URL.Query()
@@ -70,8 +75,9 @@ func newFarSwarmBox(t *testing.T) *farSwarmBox {
 	}))
 	t.Cleanup(alma.Close)
 	b.env = []string{"ALMA_API_URL=" + alma.URL + "/"}
+	now := func() time.Time { return b.at }
 	b.f = &FarSwarms{
-		call: func() coreCallFn { return b.call },
+		alma: newFarAlma(func() coreCallFn { return b.call }, now),
 		elsewhere: func(paneID string) string {
 			a := strings.TrimPrefix(paneID, CorePrefix)
 			if a == paneID || MachineOf(a) == "" {
@@ -80,7 +86,7 @@ func newFarSwarmBox(t *testing.T) *farSwarmBox {
 			return a
 		},
 		panes: func() []any { return b.panes },
-		now:   func() time.Time { return b.at },
+		now:   now,
 	}
 	return b
 }
@@ -95,22 +101,32 @@ func (b *farSwarmBox) call(method string, params any, _ time.Duration) (any, err
 	if b.down {
 		return nil, errors.New("box is away")
 	}
+	return farExec(b.t, p, append([]string{"HOME=" + b.home, "PATH=" + os.Getenv("PATH")}, b.env...)), nil
+}
+
+// farExec runs a machine.exec's line in this computer's own sh, which says
+// something first, as a shell with a noisy profile does.
+func farExec(t *testing.T, p map[string]any, env []string) any {
+	t.Helper()
 	line, _ := p["line"].(string)
-	cmd := exec.Command("sh", "-c", line)
-	cmd.Env = append([]string{"HOME=" + b.home, "PATH=" + os.Getenv("PATH")}, b.env...)
+	cmd := exec.Command("/bin/sh", "-c", line)
+	cmd.Env = env
 	if in, _ := p["input"].(string); in != "" {
 		raw, err := base64.StdEncoding.DecodeString(in)
 		if err != nil {
-			b.t.Fatal(err)
+			t.Fatal(err)
 		}
-		cmd.Stdin = strings.NewReader(string(raw))
+		cmd.Stdin = bytes.NewReader(raw)
 	}
 	out, err := cmd.Output()
 	var exit *exec.ExitError
 	if err != nil && !errors.As(err, &exit) {
-		b.t.Fatal(err)
+		t.Fatal(err)
 	}
-	return obj("code", float64(cmd.ProcessState.ExitCode()), "stdout", base64.StdEncoding.EncodeToString(append([]byte("Welcome to box\n"), out...)), "stderr", ""), nil
+	if !strings.HasPrefix(line, "tail ") {
+		out = append([]byte("Welcome to box\n"), out...)
+	}
+	return obj("code", float64(cmd.ProcessState.ExitCode()), "stdout", base64.StdEncoding.EncodeToString(out), "stderr", "")
 }
 
 // answers sets the Alma's own answer.

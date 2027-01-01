@@ -1,0 +1,58 @@
+# please work on it
+user please work on it
+assistant I'll look around first.
+tool Bash done=true error=true {"command":"printf 'one\\ntwo\\n'; ls","description":"List the files"}
+   → Tool `exec` is not allowed by the read-only preset (starting processes)
+tool Read done=true error=false {"file_path":"a.txt"}
+   → 1	ALPHA⏎2	beta
+tool Edit done=true error=true {"file_path":"a.txt","old_string":"alpha","new_string":"ALPHA"}
+   → Tool `edit` is not allowed by the read-only preset (writing files)
+tool Grep done=true error=false {"pattern":"ALPHA","path":"."}
+   → Matched 1 records in 1 shown files. Not truncated.⏎⏎a.txt⏎  ALPHA
+tool Glob done=true error=false {"pattern":"*.txt"}
+   → Matched 2 files. Showing 2 files. Not truncated.⏎⏎a.txt⏎b.txt
+tool Write done=true error=true {"file_path":"b.txt","content":"new file\n"}
+   → Tool `write` is not allowed by the read-only preset (writing files)
+tool Bash done=true error=true {"command":"echo bad >&2; exit 3","description":"Fail on purpose"}
+   → Tool `exec` is not allowed by the read-only preset (starting processes)
+tool Read done=true error=true {"file_path":"missing.txt"}
+   → File not found: missing.txt
+assistant All **done**.
+user please ask me
+tool AskUserQuestion done=true error=false {"questions":[{"header":"Colour","options":[{"description":"warm","label":"Red"},{"descrip…"Which colour?"}]}
+   → User answered:⏎1. Which colour?⏎   -> Blue
+assistant Thanks.
+user please run slowly
+tool Bash done=true error=true {"command":"sleep 20; echo late","description":"Wait"}
+   → Tool `exec` is not allowed by the read-only preset (starting processes)
+assistant Late but done.
+# please approve it
+user please approve it
+assistant I need to write outside.
+tool Bash done=true error=true {"command":"echo out > /Users/me/dev/outside.txt && curl -sS -m 3 http://127.0.0.1:18123/v…tside the folder"}
+   → zsh:1: operation not permitted: /Users/me/dev/outside.txt⏎⏎⏎Command exited with code 1.
+tool Write done=true error=false {"file_path":"/Users/me/dev/outside2.txt","content":"x\n"}
+   → Wrote /Users/me/dev/outside2.txt
+assistant Done with it.
+user please run slowly
+tool Bash done=false error=false {"command":"sleep 20; echo late","description":"Wait"}
+   → 
+# please think first
+user please think first
+thinking Let me look at the files before I answer.
+assistant Looking now.
+tool Bash done=true error=false {"command":"cat a.txt; cat b.txt","description":"Show both files"}
+   → ALPHA⏎beta⏎new file⏎
+thinking Both are short.
+assistant Two small files:⏎⏎1. `a.txt`⏎2. `b.txt`
+user please run slowly
+tool Bash done=true error=true {"command":"sleep 20; echo late","description":"Wait"}
+   → Command cancelled.
+user and a queued one
+notice Interrupted
+user /permissions
+assistant Done: /permissions
+user /model
+assistant Done: /model
+user /new
+assistant Done: /new

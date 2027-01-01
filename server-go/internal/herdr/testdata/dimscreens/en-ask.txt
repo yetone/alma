@@ -1,0 +1,26 @@
+ ┃ please approve it
+
+ I need to write outside.
+
+ ✗ Write outside the folder · echo
+
+ ✗ Changed /Users/me/dev/outside2.txt
+
+ Done with it.
+
+ ┃ please ask me
+
+ · Running 1 tool
+
+ ╭───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │ ›   Colour     Confirm                                                                                                                                                                        1/2 │
+ │                                                                                                                                                                                                   │
+ │ Which colour?                                                                                                                                                                                     │
+ │                                                                                                                                                                                                   │
+ │ › 1 ( ) Red                                                                                                                                                                                       │
+ │         warm                                                                                                                                                                                      │
+ │   2 ( ) Blue                                                                                                                                                                                      │
+ │         cold                                                                                                                                                                                      │
+ │   3 ( ) Type your own answer                                                                                                                                                                      │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ↑↓ move · 1-9 select · Enter next · Tab/←→ switch · / commands · Esc decline ─╯
+ ⏵⏵ Workspace write

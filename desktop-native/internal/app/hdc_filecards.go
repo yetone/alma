@@ -33,7 +33,10 @@ import (
 // hdcLoosePath is whether s reads as a whole absolute path, whatever its
 // name has in it (spaces, Chinese, brackets): the ones hdcCodePathRe, made
 // for source paths, leaves out.
-func hdcLoosePath(s string) bool {
+func hdcLoosePath(s string) bool { return hdcLoosePathOn(s, runtime.GOOS == "windows") }
+
+// hdcLoosePathOn is hdcLoosePath on a computer that has drives, or not.
+func hdcLoosePathOn(s string, drives bool) bool {
 	if len(s) < 3 || len(s) > 1024 || strings.ContainsAny(s, "\n`<>|*?\"") || strings.Contains(s, "://") {
 		return false
 	}
@@ -43,18 +46,20 @@ func hdcLoosePath(s string) bool {
 	if strings.HasPrefix(s, `~\`) { // the home folder as Windows writes it
 		return !strings.HasSuffix(s, `\`)
 	}
-	return runtime.GOOS == "windows" && len(s) > 3 && s[1] == ':' && (s[2] == '\\' || s[2] == '/')
+	return drives && len(s) > 3 && s[1] == ':' && (s[2] == '\\' || s[2] == '/')
 }
 
 // hdcBarePath is the path a line of a reply is, when it is nothing else
 // (perhaps a list item, perhaps ending in a full stop); "" when it is not.
-func hdcBarePath(line string) string {
+func hdcBarePath(line string) string { return hdcBarePathOn(line, runtime.GOOS == "windows") }
+
+func hdcBarePathOn(line string, drives bool) string {
 	t := strings.TrimSpace(line)
 	for _, pre := range []string{"- ", "* ", "+ "} {
 		t = strings.TrimPrefix(t, pre)
 	}
 	t = strings.TrimRight(t, " 。.,，:：;；")
-	if hdcLoosePath(t) {
+	if hdcLoosePathOn(t, drives) {
 		return t
 	}
 	return ""
@@ -172,9 +177,16 @@ func (a *App) hdcReplyFilesFar(ps *hdcPaneSt, text string) []string {
 		hdcCardsM[key] = e
 		hdcCardsMu.Unlock()
 	}
+	if len(e.files) == 0 {
+		return nil
+	}
+	at := a.hdcOwnerURL(ps.sel) // hd_far.go
+	if at == nil {
+		return nil
+	}
 	var files []string
 	for _, abs := range e.files {
-		u := ps.sel.Backend.URL("/api/files-abs?maxBytes=4096&path=" + herdr.EncodeURIComponent(abs))
+		u := at("/api/files-abs?maxBytes=4096&path=" + herdr.EncodeURIComponent(abs))
 		hdcLbChats[u] = ps.key
 		if a.sheetPeek(u, abs).there {
 			files = append(files, abs)
@@ -186,11 +198,11 @@ func (a *App) hdcReplyFilesFar(ps *hdcPaneSt, text string) []string {
 // hdcFileCards puts the files a reply hands over under it.
 func (a *App) hdcFileCards(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, text string) {
 	defer func() { a.sheets().over = "" }() // the next reply's names are its own
-	if ps.sel == nil || ps.sel.Machine != "" {
-		return // an hc machine is only asked for a file when it is opened
+	if ps.sel == nil {
+		return
 	}
 	names, sel := []string(nil), (*hdcSel)(nil)
-	if ps.sel.Remote {
+	if ps.sel.far() {
 		names, sel = a.hdcReplyFilesFar(ps, text), ps.sel
 	} else {
 		names = hdcReplyFiles(text, ps.sel.Pane.Cwd, hdcHome())
@@ -228,7 +240,7 @@ func hdcDirName(p string) string {
 // its app. On a remote pane or hc machine, opening or revealing downloads the
 // file via the pane's sent-file route first.
 func (a *App) hdcReplyFile(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, sel *hdcSel, abs, caption string) replyFile {
-	far := sel != nil && (sel.Remote || sel.Machine != "")
+	far := sel.far()
 	title := rcBase(abs)
 	home := ""
 	if !far {
@@ -297,9 +309,11 @@ func (a *App) hdcReplyFile(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, sel *
 	switch {
 	case !far:
 		f.faceOf(func(u string) string { return u })
-	case sel.Remote && sel.Machine == "" && sel.Backend != nil:
-		f.chat = ps.key
-		f.faceOf(sel.Backend.URL)
+	default:
+		if at := a.hdcOwnerURL(sel); at != nil {
+			f.chat = ps.key
+			f.faceOf(at)
+		}
 	}
 	return f
 }
@@ -658,11 +672,7 @@ func (s hdcSent) plain() bool {
 
 // hdcSentOpen downloads a remote pane's sent file and opens or reveals it.
 func (a *App) hdcSentOpen(sel *hdcSel, abs string, reveal bool) {
-	sd := rcSide{remote: true, host: sel.HostID, name: sel.HostName}
-	if sel.Machine != "" {
-		sd.host = sel.HostID + "/" + sel.Machine
-		sd.name = sel.Machine
-	}
+	sd := rcSide{remote: true, host: sel.computer(), name: sel.computerName()}
 	go func() {
 		local, err := a.hdcSentDownload(sel, abs)
 		if err != nil {

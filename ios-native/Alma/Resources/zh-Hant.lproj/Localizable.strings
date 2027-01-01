@@ -353,6 +353,7 @@
 "New Terminal" = "新增終端";
 "New Workspace" = "新增工作區";
 "Next" = "下次";
+"Next question" = "下一題";
 "No Simulators" = "沒有模擬器";
 "No Subagents" = "沒有子 Agent";
 "No Windows" = "沒有視窗";
@@ -485,6 +486,10 @@
 "Replying to yourself" = "回覆你自己";
 "Report" = "報告";
 "Report results to the chat" = "把結果彙報到對話";
+"Start a new chat when the topic changes" = "換了話題就自動開始新對話";
+"The earlier chat goes to Past Chats." = "之前的對話會放進「過往對話」。";
+"New topic, new chat" = "換了話題，已接著在新對話裡聊";
+"Earlier chat" = "之前的對話";
 "Resize list" = "調整列表寬度";
 "Restart %@" = "重啟 %@";
 "Restart & Continue" = "重啟並繼續";
@@ -818,6 +823,7 @@
 "Download the %@ model in Settings → Voice Input." = "請在 設定 → 語音輸入 中下載 %@ 模型。";
 "Add your Doubao keys in Settings → Voice Input." = "請在 設定 → 語音輸入 中新增豆包金鑰。";
 "Dictation didn't start. Try again." = "聽寫沒有啟動，請重試。";
+"Dictation stopped when you left Alma." = "你離開 Alma 後，聽寫已停止。";
 "Speech recognition can't take this audio." = "語音辨識無法處理這段音訊。";
 "The microphone is busy with a call or another app." = "麥克風正被通話或其他應用程式佔用。";
 "No microphone input." = "沒有麥克風輸入。";
@@ -825,6 +831,12 @@
 "Finishing…" = "正在完成…";
 "No display" = "沒有顯示器";
 "Copied from the computer" = "已從電腦複製";
+"Picture in Picture" = "子母畫面";
+"Showing in Picture in Picture" = "正在子母畫面中顯示";
+"Picture in Picture could not start" = "子母畫面沒能啟動";
+"Showing in its own window" = "正在獨立視窗中顯示";
+"The window could not open" = "視窗沒能開啟";
+"Alma is open in another window" = "Alma 已在另一個視窗中開啟";
 "Unlocking…" = "正在解鎖…";
 "Enter its login password to unlock it." = "輸入它的登入密碼以解鎖。";
 "Forward Delete" = "向前刪除";

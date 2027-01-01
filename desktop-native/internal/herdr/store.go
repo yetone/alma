@@ -1482,6 +1482,8 @@ func StartArgs(kind AgentKind) []string {
 		return []string{"--always-approve"}
 	case "devin":
 		return []string{"--permission-mode", "dangerous"}
+	case "dim":
+		return []string{"--permission", "full-access"}
 	case "amp":
 		return []string{"--dangerously-allow-all"}
 	case "gemini", "hermes":
@@ -1756,6 +1758,8 @@ func ApplyPermissionMode(agent string, flags []string, mode string) []string {
 			out = append([]string{"--always-approve"}, out...)
 		}
 		return out
+	case "dim":
+		return applyDimPermission(flags, mode)
 	case "devin":
 		hasAskMode := false
 		for i := 0; i < len(flags); i++ {
@@ -2074,7 +2078,9 @@ func (s *Store) loadAgentsQuery(ctx context.Context, q string) {
 	}
 }
 
-// takeAgents reads /api/herdr/agents: {installed: [kind…] | null}.
+// takeAgents reads /api/herdr/agents: {installed: [kind…] | null}. The answer
+// for a machine or a WSL distro (its name with it) says nothing of what the
+// host can install or of its accounts, which stay.
 func (s *Store) takeAgents(v any) {
 	l, ok := jobj(v)["installed"].([]any)
 	var kinds []AgentKind
@@ -2098,9 +2104,13 @@ func (s *Store) takeAgents(v any) {
 			}
 		}
 	}
-	accounts := parseAccounts(jobj(v)["accounts"])
+	accounts := AccountsIn(v)
+	elsewhere := jstr(jobj(v), "machine") != "" || jstr(jobj(v), "wsl") != ""
 	s.update(func(st *State) {
 		st.Installed = kinds
+		if elsewhere {
+			return
+		}
 		st.Installable = can
 		st.Accounts = accounts
 	})

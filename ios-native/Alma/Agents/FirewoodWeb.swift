@@ -104,7 +104,9 @@ final class FirewoodKeeper: NSObject, WKNavigationDelegate, WKUIDelegate {
         config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.addUserScript(
             WKUserScript(source: Self.soundHold, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        config.allowsPictureInPictureMediaPlayback = false
         let web = WKWebView(frame: .zero, configuration: config)
+        OffScreenSound.hold(web)
         web.navigationDelegate = self
         web.uiDelegate = self
         web.isOpaque = false

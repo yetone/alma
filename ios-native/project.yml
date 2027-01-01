@@ -143,7 +143,14 @@ targets:
         NSSupportsLiveActivities: true
         # A computer's silent push: the number on the icon and the
         # notifications already answered follow its inbox (InboxPush).
-        UIBackgroundModes: [remote-notification]
+        # audio: a computer's screen in Picture in Picture, its picture and
+        # sound going on over other apps (SystemPiP). Everything else stops
+        # as the app leaves the screen (OffScreenSound).
+        UIBackgroundModes: [remote-notification, audio]
+        # Windows on an iPad: Alma in one, a computer's screen in its own
+        # beside it (ScreenWindow). A second Alma is turned away (MainWindow).
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
         NSCameraUsageDescription: Alma uses the camera to scan the pairing code on your computer and to take photos you add to a message.
         NSPhotoLibraryUsageDescription: Alma adds the photos and videos you choose to your messages.
         NSPhotoLibraryAddUsageDescription: Alma saves images from chats to your photo library when you ask it to.

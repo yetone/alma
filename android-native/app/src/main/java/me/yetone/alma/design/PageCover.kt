@@ -86,19 +86,27 @@ internal fun CoverStatusBar(hidden: Boolean) {
 internal object PageBars {
     class Cover(val darkTop: Boolean, val darkBottom: Boolean)
 
-    private var dark = false
-    /** What a page that isn't the app's own colour put under the bars. */
-    private var ground: Boolean? = null
-    private val covers = ArrayList<Cover>()
+    /** Each window its own: a computer's screen in a window of its own is
+     *  dark whatever Alma's is. */
+    private class Bars {
+        var dark = false
+        /** What a page that isn't the app's own colour put under the bars. */
+        var ground: Boolean? = null
+        val covers = ArrayList<Cover>()
+    }
 
-    fun page(window: Window, dark: Boolean) { this.dark = dark; apply(window) }
-    fun ground(window: Window, dark: Boolean?) { ground = dark; apply(window) }
-    fun over(window: Window, c: Cover) { covers += c; apply(window) }
-    fun off(window: Window, c: Cover) { covers -= c; apply(window) }
+    private val windows = java.util.WeakHashMap<Window, Bars>()
+    private fun bars(window: Window) = windows.getOrPut(window) { Bars() }
+
+    fun page(window: Window, dark: Boolean) { bars(window).dark = dark; apply(window) }
+    fun ground(window: Window, dark: Boolean?) { bars(window).ground = dark; apply(window) }
+    fun over(window: Window, c: Cover) { bars(window).covers += c; apply(window) }
+    fun off(window: Window, c: Cover) { bars(window).covers -= c; apply(window) }
 
     private fun apply(window: Window) = WindowCompat.getInsetsController(window, window.decorView).run {
-        val top = covers.lastOrNull()
-        val dark = ground ?: dark
+        val of = bars(window)
+        val top = of.covers.lastOrNull()
+        val dark = of.ground ?: of.dark
         isAppearanceLightStatusBars = !(dark || top?.darkTop == true)
         isAppearanceLightNavigationBars = !(dark || top?.darkBottom == true)
     }

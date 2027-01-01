@@ -44,7 +44,7 @@ type uxDraftStore struct {
 // another has sent.
 func (a *App) uxDraftsPref() string {
 	if a.rc.dock {
-		return uxDraftsKey + ":" + a.rc.host
+		return uxDraftsKey + ":" + a.rcComputer()
 	}
 	return uxDraftsKey
 }

@@ -147,6 +147,7 @@ struct AgentLaunch: Equatable, Sendable {
     /// Applies an explicit permission mode to raw CLI args (fallback when talking to an older host).
     static func applyPermissionMode(_ mode: String?, to args: [String], agent: AgentKind) -> [String] {
         guard mode == "ask" || mode == "bypass" else { return args }
+        if agent == .dim { return dimPermission(mode == "bypass", args) }
         var cleaned = args
         if agent == .claude || agent == .codebuddy {
             cleaned = []
@@ -215,7 +216,35 @@ struct AgentLaunch: Equatable, Sendable {
             return cleaned.contains("--dangerously-allow-all") ? cleaned : cleaned + ["--dangerously-allow-all"]
         case .hermes:
             return cleaned.contains("--yolo") ? cleaned : cleaned + ["--yolo"]
+        case .dim:
+            return cleaned // dimPermission
         }
+    }
+
+    /// Dim's preset is one flag with a value, as the server writes it
+    /// (server-go/internal/herdr/dimpermission.go). A read-only chat asked to
+    /// ask stays read-only.
+    private static func dimPermission(_ bypass: Bool, _ args: [String]) -> [String] {
+        var rest: [String] = []
+        var had: String?
+        var i = 0
+        while i < args.count {
+            if args[i] == "--" {
+                rest += args[i...]
+                break
+            }
+            if args[i] == "--permission", i + 1 < args.count {
+                i += 1
+                had = args[i]
+            } else if args[i].hasPrefix("--permission=") {
+                had = String(args[i].dropFirst("--permission=".count))
+            } else {
+                rest.append(args[i])
+            }
+            i += 1
+        }
+        if !bypass, had == "read-only" { return args }
+        return ["--permission", bypass ? "full-access" : "workspace-write"] + rest
     }
 
     /// Claude Code's own aliases and levels, for a running chat on a Mac

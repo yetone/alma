@@ -89,6 +89,7 @@ func (s *Service) Register(r *router.Registry) {
 	r.Handle(http.MethodPost, "/api/personal/send", Group, true, s.send)
 	r.Handle(http.MethodPost, "/api/personal/stop", Group, true, s.stop)
 	r.Handle(http.MethodPost, "/api/personal/progress", Group, true, s.progress)
+	r.Handle(http.MethodPost, "/api/personal/new-topic", Group, true, s.newTopic)
 	r.Handle(http.MethodPost, "/api/personal/inbound", Group, true, s.inbound)
 	r.Handle(http.MethodPost, "/api/personal/notifications/open-access", Group, false, s.openAccess)
 	r.Handle(http.MethodPost, "/api/personal/notifications/check", Group, false, s.check)
@@ -485,6 +486,22 @@ func (s *Service) progress(w http.ResponseWriter, r *http.Request, b []byte, ove
 		return fail(w, r, err)
 	}
 	httpx.JSON(w, r, 200, run)
+	return nil
+}
+
+func (s *Service) newTopic(w http.ResponseWriter, r *http.Request, b []byte, over bool) error {
+	in, err := body(r, b, over)
+	if err != nil {
+		return err
+	}
+	a, err := s.need()
+	if err != nil {
+		return fail(w, r, err)
+	}
+	if err := a.NewTopic(r.Context(), strField(in, "threadId")); err != nil {
+		return fail(w, r, err)
+	}
+	httpx.JSON(w, r, 200, obj("ok", true))
 	return nil
 }
 

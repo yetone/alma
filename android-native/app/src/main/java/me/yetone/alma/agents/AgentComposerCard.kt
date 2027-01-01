@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.preferKeepClear
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -45,6 +46,8 @@ internal fun AgentComposerCard(
     ComposerBar(
         true,
         modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter)
+            // Android moves a computer's Picture in Picture off it.
+            .preferKeepClear()
             .christmasPile(ComposerBarLayout.cardRadius, greeted)
             .personalGlass(RoundedCornerShape(ComposerBarLayout.cardRadius))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onTap)

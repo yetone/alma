@@ -951,3 +951,84 @@ func TestInboxShots(t *testing.T) {
 		}
 	}
 }
+
+// ibxLongAsk is an open row whose ask says n lines of what it is about, over
+// opts.
+func ibxLongAsk(n int, opts ...string) func() ([]api.InboxItem, map[string]api.InboxDetail) {
+	return func() ([]api.InboxItem, map[string]api.InboxDetail) {
+		ask := ibxQuestionAsk("What do you want to do?", opts...)
+		ask.Source = "screen"
+		ask.Questions[0].Custom = false
+		for i := range n {
+			ask.Detail += fmt.Sprintf("Line %d of what is above the question on the screen.\n", i+1)
+		}
+		if n > 0 {
+			ask.Code = strings.Repeat("make build\n", n)
+		}
+		items := []api.InboxItem{{Key: "herdr:w1:p2", Group: "decide", Source: "herdr", Kind: "screen", Title: "Move the settings store", Agent: "claude", At: ibxAgo(6 * time.Hour),
+			Asks: []api.InboxAsk{ibxAskOf("a1", "herdr:w1:p2", ask)}, Open: api.InboxOpen{Pane: "w1:p2", Tab: "w1:t2", Workspace: "w1"}}}
+		return items, map[string]api.InboxDetail{"herdr:w1:p2|": {Key: "herdr:w1:p2", You: "Continue", Says: "You've hit your weekly limit."}}
+	}
+}
+
+// The user, 2027-01-01: 「我管它到最下面才能看到这个选择框，它应该固定到下面。」
+// A screen's worth of words over the question had pushed it, its answers and
+// Send out of the card, and the card stood in the middle of the page.
+func TestInboxAnswersStandAtTheFoot(t *testing.T) {
+	opts := []string{"Stop and wait for limit to reset", "Wait here, then continue automatically", "Switch to usage credits"}
+	for _, n := range []int{0, 1, 120} {
+		for _, h := range []int{480, 800, 1300} {
+			t.Run(fmt.Sprintf("%d lines in %d", n, h), func(t *testing.T) {
+				g := newIbxRigOf(t, ibxLongAsk(n, opts...))
+				g.tt.SetSize(1200, h)
+				g.open()
+				botIMShot(t, g.tt, fmt.Sprintf("inbox-foot-%d-%d.png", n, h))
+				at := float32(0)
+				for _, s := range append([]string{"What do you want to do?"}, append(slices.Clone(opts), "Don't answer")...) {
+					r, ok := g.tt.Find(s)
+					if !ok || r.Y < at || r.Y+r.H > float32(h) {
+						t.Fatalf("%q is at %+v (%v), under %v, in a window %d tall", s, r, ok, at, h)
+					}
+					at = r.Y + r.H
+				}
+				if last, _ := g.tt.Find(opts[2]); at-last.Y-last.H < 20 {
+					t.Fatalf("the last answer, at %+v, is under the foot", last)
+				}
+				if send, _ := g.tt.Find("Send"); send.Y+send.H > float32(h) || float32(h)-send.Y-send.H > 50 {
+					t.Fatalf("Send is at %+v, not at the foot of a window %d tall", send, h)
+				}
+				// What was said is there too.
+				if r, ok := g.tt.Find("You've hit your weekly limit."); !ok || r.Y > float32(h)/2 {
+					t.Fatalf("the words are at %+v (%v)", r, ok)
+				}
+			})
+		}
+	}
+}
+
+// More answers than the card has room for: they scroll, and Send stays. One
+// picked with its digit comes into sight.
+func TestInboxManyAnswersLeaveSendInSight(t *testing.T) {
+	var opts []string
+	for i := range 9 {
+		opts = append(opts, fmt.Sprintf("Answer number %d|%s", i+1, strings.Repeat("What it means, at some length. ", 8)))
+	}
+	g := newIbxRigOf(t, ibxLongAsk(120, opts...))
+	g.tt.SetSize(1000, 620)
+	g.open()
+	foot, ok := g.tt.Find("Don't answer")
+	if !ok || foot.Y+foot.H > 620 || foot.Y < 540 {
+		t.Fatalf("the foot is at %+v (%v)", foot, ok)
+	}
+	why, _ := g.tt.Find("Line 1 of what is above")
+	q, _ := g.tt.Find("What do you want to do?")
+	if q.Y-why.Y < 40 || q.Y+q.H > foot.Y {
+		t.Fatalf("what it is about is at %+v, the question at %+v, the foot at %+v", why, q, foot)
+	}
+	g.key(ui.Key9)
+	botIMShot(t, g.tt, "inbox-foot-many.png")
+	last, ok := g.tt.Find("Answer number 9")
+	if !ok || last.Y < q.Y || last.Y+last.H > foot.Y {
+		t.Fatalf("the answer picked is at %+v (%v), the foot at %+v", last, ok, foot)
+	}
+}

@@ -301,7 +301,7 @@ final class LiveTableOrientationDriver: TableOrientationDriver {
     var currentMask: UIInterfaceOrientationMask { OrientationLock.mask }
     var isFree: Bool {
         let scene = AppWindow.current?.windowScene
-            ?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+            ?? AppScenes.mains.first
         return OrientationLock.isFree(scene)
     }
     var isSideways: Bool { OrientationLock.isSideways }

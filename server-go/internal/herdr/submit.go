@@ -269,6 +269,61 @@ func ConsolePastes(data string) string {
 	})
 }
 
+// Dim keeps a paste as the text it is only while it is short: one of 201
+// characters or of four lines becomes a file, and its model is told
+// "[Pasted text: …/paste.txt (N lines)]" in place of the words.
+const (
+	dimPasteChars = 200
+	dimPasteLines = 3
+	// Past this a file is the better way, and what Dim does is left alone.
+	dimPasteMost = 20000
+)
+
+// dimKeepsPaste is whether Dim takes text as it is in one paste.
+func dimKeepsPaste(text string) bool {
+	n := utf8.RuneCountInString(text)
+	return n > dimPasteMost || n <= dimPasteChars && strings.Count(text, "\n") < dimPasteLines
+}
+
+// DimPaste is submit.ts dimPaste: text for Dim's input, in as many pastes as
+// it takes for each to stay text; they join up in the box.
+func DimPaste(text string) string {
+	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+	text = strings.ReplaceAll(text, "\x1b", "")
+	if dimKeepsPaste(text) {
+		return "\x1b[200~" + text + "\x1b[201~"
+	}
+	var b strings.Builder
+	put := func(part string) {
+		b.WriteString("\x1b[200~" + part + "\x1b[201~")
+	}
+	from, chars, breaks := 0, 0, 0
+	for i, r := range text {
+		if chars == dimPasteChars || r == '\n' && breaks == dimPasteLines-1 {
+			put(text[from:i])
+			from, chars, breaks = i, 0, 0
+		}
+		chars++
+		if r == '\n' {
+			breaks++
+		}
+	}
+	put(text[from:])
+	return b.String()
+}
+
+// DimPastes is submit.ts dimPastes: data for Dim's terminal, each bracketed
+// paste in it that Dim would make a file sent as DimPaste instead.
+func DimPastes(data string) string {
+	return bracketedPaste.ReplaceAllStringFunc(data, func(whole string) string {
+		inner := whole[len("\x1b[200~") : len(whole)-len("\x1b[201~")]
+		if dimKeepsPaste(strings.ReplaceAll(strings.ReplaceAll(inner, "\r\n", "\n"), "\r", "\n")) {
+			return whole
+		}
+		return DimPaste(inner)
+	})
+}
+
 // NotSubmittedMessage is the not_submitted error's message.
 const NotSubmittedMessage = "The message reached the agent's input box, but Enter didn't send it. It is still there: press Enter in the agent's terminal to send it."
 

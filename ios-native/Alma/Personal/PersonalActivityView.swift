@@ -327,6 +327,10 @@ struct PersonalRulesView: View {
                         ["reportResults": .bool($0)]
                     }
                     divider
+                    toggle("Start a new chat when the topic changes", "The earlier chat goes to Past Chats.", isOn: rules.newTopics) {
+                        ["newTopics": .bool($0)]
+                    }
+                    divider
                     toggle("Route new email through the chat", "Alma decides whether to tell you, and hands real work to a thread.", isOn: rules.routeEmail) {
                         ["routing": .object(["email": .bool($0)])]
                     }

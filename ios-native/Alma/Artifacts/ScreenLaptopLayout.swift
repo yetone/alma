@@ -698,7 +698,7 @@ struct ScreenLaptopLayout<Screen: View, Bar: View>: View {
             // status column, and read as reaching the window.
             Color.clear
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { _ in
-                    let window = ScreenFullView.keyWindow
+                    let window = live.pageWindow
                     windowMaxX = window?.bounds.width ?? 0
                     let status = window?.windowScene?.statusBarManager?.statusBarFrame ?? .zero
                     windowTop = status.width >= windowMaxX - 1 && windowMaxX > 0 && status.minY < 1 && status.height >= 20 ? status.maxY : 0

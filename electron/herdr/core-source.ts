@@ -11,6 +11,7 @@ import { wslGuestFolder } from './files';
 import type { HerdrCoreClient } from './core-client';
 import { handoffShell } from './core-handoff';
 import {
+    agentProgram,
     SPACE_LABEL,
     TAB_LABEL,
     coreAgentOf,
@@ -56,6 +57,9 @@ import {
     composerHolds,
     consoleLines,
     consolePastes,
+    dimKeepsPaste,
+    dimPaste,
+    dimPastes,
     ensureSubmitted,
     hasSlashArg,
     piComposerHolds,
@@ -2617,7 +2621,9 @@ export class HerdrCoreSource {
                 const text = String(params.text ?? '');
                 // A paste of lines into Grok Build on a Windows console would
                 // send each line as a message: typed as its own line breaks.
-                const data = text.includes('\x1b[200~') && this.readsKeys(t) ? consolePastes(text) : text;
+                let data = text.includes('\x1b[200~') && this.readsKeys(t) ? consolePastes(text) : text;
+                // A long paste would reach Dim's model as a file's name (submit.ts).
+                if (data.includes('\x1b[200~') && this.agentOf(t) === 'dim') data = dimPastes(data);
                 await this.client.type(pane, data, { cols: t.cols ?? 80, rows: t.rows ?? 24 });
                 this.typedAt.set(pane, Date.now());
                 return { ok: true };
@@ -2776,7 +2782,9 @@ export class HerdrCoreSource {
                 // as Enter, one message a line (X: @lingran7031): a message of
                 // several lines is typed, Alt+Enter between its lines, then
                 // Enter (submit.ts consoleLines).
-                if (term && this.readsKeys(term) && breaksLine(text) && text.trim()) {
+                // Dim makes a file of a long paste (submit.ts dimPaste): several short ones.
+                const inParts = agent === 'dim' && !dimKeepsPaste(text);
+                if (term && ((this.readsKeys(term) && breaksLine(text)) || inParts) && text.trim()) {
                     let screen = lastScreen;
                     if (screen === null && !readAttempted) {
                         const r = (await this.client.call('terminal.read', { terminal: address, lines: 0 }, timeoutMs).catch(() => null)) as {
@@ -2787,7 +2795,7 @@ export class HerdrCoreSource {
                     if (screen !== null) screen = await this.closeLimitMenu(address, screen, size, timeoutMs);
                     if (screen !== null && waitsOnPerson(screen))
                         throw new HerdrRpcError('agent_blocked', 'The agent is waiting on a choice: answer the question on screen first.');
-                    await this.client.type(address, consoleLines(text), size);
+                    await this.client.type(address, inParts ? dimPaste(text) : consoleLines(text), size);
                     await sleep(TYPED_SLASH_GAP_MS);
                     await this.client.type(address, '\r', size);
                     this.typedAt.set(address, Date.now());
@@ -2995,10 +3003,10 @@ export class HerdrCoreSource {
         }
         // What the screen said before: a "command not found" already there is an older one.
         const before = (await this.screenText(pane)) ?? '';
-        const missingBefore = commandNotFound(before, kind).length;
+        const missingBefore = commandNotFound(before, agentProgram(kind)).length;
         const conflictsBefore = argConflict(before).length;
         const goalAsk = kind === 'codex' ? this.goalAskFor(pane, args) : 0;
-        await this.client.type(pane, [kind, ...args].map(shellQuote).join(' ') + '\r', { cols: t.cols ?? 80, rows: t.rows ?? 24 });
+        await this.client.type(pane, [agentProgram(kind), ...args].map(shellQuote).join(' ') + '\r', { cols: t.cols ?? 80, rows: t.rows ?? 24 });
         if (supportsPermissionMode(kind)) {
             let startedMode: HerdrObservedPermissionMode | undefined =
                 reqPerm ?? (kind !== 'pi' || hasExplicitPermissionFlag(kind, args) ? permissionModeFromArgs(kind, args) : undefined);
@@ -3023,7 +3031,7 @@ export class HerdrCoreSource {
                 // for on another machine): say so now, in its words, not in 30 s.
                 if (round % 4 === 0) {
                     const screen = (await this.screenText(pane)) ?? '';
-                    const missing = commandNotFound(screen, kind);
+                    const missing = commandNotFound(screen, agentProgram(kind));
                     if (missing.length > missingBefore) throw new HerdrRpcError('agent_not_found', `${kind} isn't installed there: ${missing[missing.length - 1]}`);
                     const conflicts = argConflict(screen);
                     if (conflicts.length > conflictsBefore) throw new HerdrRpcError('invalid_args', `${kind} rejected launch arguments (check your shell alias or wrapper): ${conflicts[conflicts.length - 1]}`);

@@ -3915,7 +3915,7 @@ enum BottomLine {
 
     /// The key window's bottom safe area: the home indicator, never the keyboard.
     static var homeInset: CGFloat {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scenes = AppScenes.mains
         let window = scenes.lazy.compactMap(\.keyWindow).first ?? scenes.first?.windows.first
         return window?.safeAreaInsets.bottom ?? 0
     }

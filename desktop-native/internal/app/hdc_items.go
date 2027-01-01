@@ -157,8 +157,8 @@ func (a *App) hdcMarkdown(p *theme.Palette) *hdcMd {
 	// bold a shade up ("Reasoning 内容没有Markdown渲染": its **headings**
 	// showed their asterisks). Written for a terminal, as a reply is.
 	for _, o := range []*markdown.Options{&m.think, &m.relayOp} {
-		derive(o, 12.5, 1.625, p.MutedForeground)
-		o.Theme.BlockSpacing = 6.5 / 12.5
+		derive(o, 12.5*s.mdScale, 1.625, p.MutedForeground)
+		o.Theme.BlockSpacing = 6.5 / 12.5 // ems
 		o.Theme.Strong = p.Foreground.Alpha(.78)
 		o.HardBreaks = true
 	}
@@ -167,7 +167,7 @@ func (a *App) hdcMarkdown(p *theme.Palette) *hdcMd {
 	if w3On() {
 		ufg = w3UserFg(p) // the retro bubble is a light field
 	}
-	derive(&m.user, textBody, 1.55, ufg)
+	derive(&m.user, textBody*s.mdScale, 1.55, ufg)
 	m.user.Block, m.user.Code = nil, nil
 	// What a person typed is escaped line for line, and Default's math
 	// reads the escaped \( … \) as TeX: no math in a user's text.
@@ -535,6 +535,8 @@ func hdcImageURL(b *herdr.ChatBackend, src string) string {
 
 // hdcImageURLFor resolves an image path for sel: on an hc machine pane, POSIX
 // paths live on that machine and are served through /api/herdr/machine/read.
+// An /api/ address is no path: the images a transcript holds are named by what
+// is in them (/api/herdr/image/…), and this computer's Alma has them too.
 func hdcImageURLFor(sel *hdcSel, src string) string {
 	if sel == nil || sel.Backend == nil {
 		return src
@@ -542,7 +544,7 @@ func hdcImageURLFor(sel *hdcSel, src string) string {
 	if strings.HasPrefix(src, "http://") || strings.HasPrefix(src, "https://") || strings.HasPrefix(src, "data:") {
 		return src
 	}
-	if sel.Machine != "" && strings.HasPrefix(src, "/") {
+	if sel.Machine != "" && strings.HasPrefix(src, "/") && !strings.HasPrefix(src, "/api/") {
 		q := url.Values{"machine": {sel.Machine}, "path": {src}}
 		return sel.Backend.URL("/api/herdr/machine/read?" + q.Encode())
 	}
@@ -815,7 +817,7 @@ func (a *App) hdcItemView(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *he
 	case herdr.KindNotice:
 		switch it.Command {
 		case "input":
-			hdcCommandBubble(c, p, it.Text, it.OnTerminal, showScreen)
+			hdcCommandBubble(c, p, it.Text, it.OnTerminal, showScreen, a.chatTextScale())
 		case "output":
 			hdcCommandOutput(c, p, ps, it)
 		default:
@@ -1349,7 +1351,7 @@ func (a *App) hdcNoticeEventDetail(c *ui.Context, p *theme.Palette, ps *hdcPaneS
 		ui.Column(c.Key("agent")).FillWidth().MinWidth(0).Gap(10).Children(func() {
 			if prompt, ok := hdcStr(tool.Input["prompt"]); ok && strings.TrimSpace(prompt) != "" {
 				ui.Column(c.Key("prompt")).FillWidth().BorderWidth(0, 0, 0, 2).BorderColor(p.Border).Padding(0, 0, 0, 9).Children(func() {
-					ui.Text(c, strings.TrimSpace(prompt)).FontSize(12.5).LineHeight(1.55).TextColor(p.MutedForeground).TextAlign(ui.Start).Selectable()
+					ui.Text(c, strings.TrimSpace(prompt)).FontSize(12.5 * a.chatTextScale()).LineHeight(1.55).TextColor(p.MutedForeground).TextAlign(ui.Start).Selectable()
 				})
 			}
 			if report := strings.TrimSpace(tool.Result); report != "" {
@@ -1389,10 +1391,10 @@ func (a *App) hdcNoticeEventDetail(c *ui.Context, p *theme.Palette, ps *hdcPaneS
 	})
 }
 
-func hdcCommandBubble(c *ui.Context, p *theme.Palette, text string, onTerminal bool, showScreen func()) {
+func hdcCommandBubble(c *ui.Context, p *theme.Palette, text string, onTerminal bool, showScreen func(), scale float32) {
 	ui.Column(c.Key("cmd")).FillWidth().AlignItems(ui.End).Gap(3.25).Padding(0, 0, 0, 39).Children(func() {
 		ui.Column(c).MaxWidthPercent(100).Radius(13).Background(p.Muted).Padding(6.5, 11.375).Children(func() {
-			ui.Text(c, strings.TrimSpace(text)).Font(theme.FontMono).FontSize(13).LineHeight(1.55).TextColor(p.Foreground).Selectable()
+			ui.Text(c, strings.TrimSpace(text)).Font(theme.FontMono).FontSize(13 * scale).LineHeight(1.55).TextColor(p.Foreground).Selectable()
 		})
 		if onTerminal {
 			fg := p.MutedForeground.Alpha(.8)
@@ -1458,7 +1460,7 @@ func (a *App) hdcRecap(c *ui.Context, p *theme.Palette, text, ask string) {
 	replyAside(c.Key("recap"), p, hdciHistory, i18n.T("herdr.chat.recap", "Recap"), func() {
 		ui.Column(c).FillWidth().Selectable().Children(func() {
 			if ask != "" {
-				ui.Text(c, i18n.T("herdr.chat.recapAsk", "Original request: {{ask}}", "ask", ask)).FontSize(12.5).LineHeight(1.55).TextColor(p.MutedForeground).TextAlign(ui.Start).FillWidth().Margin(0, 0, 4.875, 0)
+				ui.Text(c, i18n.T("herdr.chat.recapAsk", "Original request: {{ask}}", "ask", ask)).FontSize(12.5 * a.chatTextScale()).LineHeight(1.55).TextColor(p.MutedForeground).TextAlign(ui.Start).FillWidth().Margin(0, 0, 4.875, 0)
 			}
 			markdown.View(c, strings.TrimSpace(text), &md.note)
 		})

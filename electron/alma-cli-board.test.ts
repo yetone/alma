@@ -76,6 +76,8 @@ async function fakeAlma(reply?: Record<string, unknown> | ((path: string) => Rec
                     runs: [{ runId: 'run_1', cardId: card.id, cardTitle: card.title, status: 'running', keptCount: 1, totalAttempts: 3, undoneCount: 2 }],
                 })
             );
+        if (p === `/api/boards/cards/${card.id}/run/start`) return res.end(JSON.stringify({ run: { id: 'run_1', tracks: [{ id: 't1' }] } }));
+        if (p === `/api/boards/cards/${card.id}/run`) return res.end(JSON.stringify({ card }));
         if (p === `/api/boards/cards/${card.id}/run/check`)
             return res.end(JSON.stringify({ attempt: { id: 'att_0001', seq: 1, status: 'kept', reason: 'All tests passed' } }));
         if (p === `/api/boards/cards/${card.id}/run/queue`)
@@ -187,6 +189,16 @@ describe('alma board executors', () => {
         expect(alma.paths.slice(1)).toEqual([`/api/boards/cards/${card.id}/dispatch`, `/api/boards/cards/${card.id}`]);
     });
 
+    it('keeps the executor after a bare --hold and sends an explicit off as a boolean', async () => {
+        const alma = await fakeAlma({ card });
+        expect((await run(alma.url, 'add', board.id, 'Plan', '--hold', '--squad', 's')).code).toBe(0);
+        expect((await run(alma.url, 'edit', '--hold', 'NO', card.id)).code).toBe(0);
+        expect(alma.bodies).toEqual([
+            { title: 'Plan', executor: { kind: 'squad', id: 's' }, column: 'todo', hold: true },
+            { hold: false },
+        ]);
+    });
+
     it('keeps legacy coding agent requests and parses bare Autopilot switches without eating the next flag', async () => {
         const alma = await fakeAlma({ card });
         await run(alma.url, 'add', board.id, 'Fix it', '--agent', 'pi', '--model', 'm', '--autopilot', '--keep-or-revert', '--tracks', '2', '--run');
@@ -244,6 +256,8 @@ describe('alma board executors', () => {
             ['add', board.id, 'A', '--body', '--bot=researcher'],
             ['add', board.id, 'A', '--squad', '  '],
             ['add', board.id, 'A', '--bot', 'x', '--autopilot', '--attach', 'package.json'],
+            ['add', board.id, 'A', '--autopilot', '--room', 'r'],
+            ['add', board.id, 'A', '--operation', 'op', '--autopilot'],
             ['add', board.id, 'A', '--room', 'r', '--cwd', '/tmp'],
             ['add', board.id, 'A', '--squad', 's', '--model', 'm'],
             ['add', board.id, 'A', '--sqaud', 's'],
@@ -408,5 +422,37 @@ describe('alma board autopilot commands', () => {
         expect(l.code).toBe(0);
         expect(l.stdout).toContain('Landed alma/c_fa1gcb-t1 via merge');
         expect(alma.bodies.at(-1)).toMatchObject({ strategy: 'merge', markDone: true });
+    });
+
+    // `--autopilot` is a switch: bare it means on, and the word after it is
+    // never its value (#1744).
+    it('takes --autopilot bare as on, wherever it stands', async () => {
+        const alma = await fakeAlma();
+        const start = `/api/boards/cards/${card.id}/run/start`;
+        const command = 'findstr /C:"all done" "my report.txt"';
+        for (const [args, sent] of [
+            [[card.id, '--autopilot'], { autopilot: { enabled: true } }],
+            [['--autopilot', card.id], { autopilot: { enabled: true } }],
+            [[card.id, '--autopilot', 'on'], { autopilot: { enabled: true } }],
+            [[card.id, '--autopilot', '--verify', command], { autopilot: { enabled: true }, verify: { command } }],
+            [[card.id, '--autopilot', '--max-attempts', '5'], { autopilot: { enabled: true, maxAttempts: 5 } }],
+            [[card.id, '--keep-or-revert', '--max-cost', '2'], { autopilot: { enabled: true, keepOrRevert: true, maxCostUsd: 2 } }],
+        ] as [string[], Record<string, unknown>][]) {
+            const r = await run(alma.url, 'run', ...args);
+            expect(r, args.join(' ')).toMatchObject({ code: 0 });
+            expect(r.stdout).toContain('Autopilot started');
+            expect(alma.paths.at(-1)).toBe(start);
+            expect(alma.bodies.at(-1)).toEqual(sent);
+        }
+        expect((await run(alma.url, 'run', card.id)).stdout).not.toContain('Autopilot');
+        expect(alma.paths.at(-1)).toBe(`/api/boards/cards/${card.id}/run`);
+    });
+
+    it('board set takes its switches bare too, and "no" as off', async () => {
+        const alma = await fakeAlma();
+        expect((await run(alma.url, 'set', board.id, '--autopilot', 'no')).code).toBe(0);
+        expect(alma.bodies.at(-1)).toMatchObject({ autopilot: { enabled: false } });
+        expect((await run(alma.url, 'set', '--worktrees', board.id, '--follow')).code).toBe(0);
+        expect(alma.bodies.at(-1)).toMatchObject({ worktrees: true, follow: true });
     });
 });

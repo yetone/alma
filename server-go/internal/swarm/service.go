@@ -91,7 +91,7 @@ type Options struct {
 	Far func(method, path string, args *jsonx.Object) (status int, answer *jsonx.Object, far bool)
 }
 
-var agents = []string{"claude", "codex", "pi", "codebuddy"}
+var agents = []string{"claude", "codex", "pi", "codebuddy", "dim"}
 
 const (
 	tickMS = 5_000

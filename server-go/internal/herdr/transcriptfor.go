@@ -28,14 +28,14 @@ type PaneTranscript struct {
 	Packed bool
 }
 
-// Reader is the transcript to read, nil for an error. The OpenCode, Grok
+// Reader is the transcript to read, nil for an error. The OpenCode, Dim, Grok
 // and CodeBuddy copies are in Claude Code's lines.
 func (t PaneTranscript) Reader(images *herdrtranscript.ImageStore) *herdrtranscript.Transcript {
 	if t.Code != "" {
 		return nil
 	}
 	switch t.Format {
-	case herdrtranscript.Claude, herdrtranscript.Pi, herdrtranscript.Codex, herdrtranscript.Agy, "opencode", "grok", herdrtranscript.CodeBuddy:
+	case herdrtranscript.Claude, herdrtranscript.Pi, herdrtranscript.Codex, herdrtranscript.Agy, "opencode", "dim", "grok", herdrtranscript.CodeBuddy:
 		return &herdrtranscript.Transcript{Path: t.Path, Format: t.Format, Images: images}
 	}
 	return nil
@@ -132,6 +132,11 @@ func (t *PaneTranscripts) opencodeCopy(id string) (string, bool) {
 	return herdrtranscript.OpencodeHistoryCopy(id, db, herdrtranscript.OpencodeCopiesDir())
 }
 
+func (t *PaneTranscripts) dimCopy(id string) (string, bool) {
+	db := herdrtranscript.DimDb(t.o.Getenv("DIMCODE_HOME"), t.o.Home)
+	return herdrtranscript.DimHistoryCopy(id, db, herdrtranscript.DimCopiesDir())
+}
+
 func (t *PaneTranscripts) grokCopy(id string) (string, bool) {
 	sessions := herdrtranscript.GrokSessionsDir(herdrtranscript.GrokHome(t.o.Getenv("GROK_HOME"), t.o.Home))
 	return herdrtranscript.GrokHistoryCopy(id, sessions, herdrtranscript.GrokCopiesDir())
@@ -152,7 +157,7 @@ func (t *PaneTranscripts) codeBuddyCopy(id, cwd string) (string, bool) {
 }
 
 // Prepare is prepareTranscript: brings the local copy of a remote pane's
-// transcript up to date; for this machine's OpenCode, Grok or CodeBuddy
+// transcript up to date; for this machine's OpenCode, Dim, Grok or CodeBuddy
 // session, its copy.
 func (t *PaneTranscripts) Prepare(paneID string) {
 	address := t.remoteAddress(paneID)
@@ -165,6 +170,9 @@ func (t *PaneTranscripts) Prepare(paneID string) {
 	if address == "" {
 		if s.agent == "opencode" && s.kind == "id" && s.value != "" {
 			t.opencodeCopy(s.value)
+		}
+		if s.agent == "dim" && s.kind == "id" && s.value != "" {
+			t.dimCopy(s.value)
 		}
 		if s.agent == "grok" && s.kind == "id" && s.value != "" {
 			t.grokCopy(s.value)
@@ -279,6 +287,9 @@ func (t *PaneTranscripts) For(paneID string) PaneTranscript {
 	case "opencode":
 		file, _ := t.opencodeCopy(s.value)
 		return found(file, "opencode")
+	case "dim":
+		file, _ := t.dimCopy(s.value)
+		return found(file, "dim")
 	case "grok":
 		file, _ := t.grokCopy(s.value)
 		return found(file, "grok")
@@ -333,6 +344,9 @@ func (t *PaneTranscripts) ForSession(agent, session, cwd string) PaneTranscript 
 	case "opencode":
 		file, _ := t.opencodeCopy(session)
 		return found(file, "opencode")
+	case "dim":
+		file, _ := t.dimCopy(session)
+		return found(file, "dim")
 	case "grok":
 		file, _ := t.grokCopy(session)
 		return found(file, "grok")

@@ -84,6 +84,10 @@ type PaneExtras struct {
 	PermissionMode func(paneID string, p *jsonx.Object) string
 	// Account is the further login the pane's agent is on (accounts.go).
 	Account func(paneID string, p *jsonx.Object) (AgentAccount, bool)
+
+	// DimResolve is the session a Dim on this computer shows. It is asked
+	// for every pane, whatever runs in it, so it knows when a Dim started.
+	DimResolve func(paneID string, agent any, cwd, title string) string
 }
 
 func isCoreID(id string) bool { return strings.HasPrefix(id, CorePrefix) }
@@ -201,6 +205,10 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 		} else if x.OpencodeSession != nil && (x.SharedFolderAgent == nil || !x.SharedFolderAgent(id, "opencode", f)) {
 			oc = x.OpencodeSession(f, ocSince)
 		}
+	}
+	dim := ""
+	if x.DimResolve != nil && !remote() && !jsonx.Truthy(value()) {
+		dim = x.DimResolve(id, agent, folder(), dimPaneTitle(pane))
 	}
 	if x.GrokSince != nil {
 		grokSince = x.GrokSince(id, agent)
@@ -378,6 +386,9 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	}
 	if oc != "" {
 		out.Set("agent_session", obj("agent", "opencode", "kind", "id", "value", oc))
+	}
+	if dim != "" {
+		out.Set("agent_session", obj("agent", "dim", "kind", "id", "value", dim))
 	}
 	if grok != "" {
 		out.Set("agent_session", obj("agent", "grok", "kind", "id", "value", grok))

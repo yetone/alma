@@ -106,7 +106,7 @@ func (a *App) w8Unread(c *ui.Context, st *w8State) {
 // save would drop the others' marks.
 func (a *App) w8UnreadStore() string {
 	if a.rc.parent != nil {
-		return w8UnreadKey + ":" + a.rc.host
+		return w8UnreadKey + ":" + a.rcComputer()
 	}
 	return w8UnreadKey
 }

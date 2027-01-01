@@ -178,7 +178,7 @@ func (a *App) hdsDoneSection(c *ui.Context, p *theme.Palette, sel hdsSel, rows [
 	var archPanes []string
 	if sel.State.CanArchive && sel.Host != nil {
 		for _, u := range units {
-			if pane := hdsArchivablePane(sel.State.Snapshot, u.Lead.Tab.ID); pane != "" {
+			if pane := a.hdsArchivable(sel, u.Lead.Tab.ID); pane != "" {
 				archPanes = append(archPanes, pane)
 			}
 		}

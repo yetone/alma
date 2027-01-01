@@ -1,0 +1,26 @@
+
+ ✗ Changed /Users/me/dev/outside2.txt
+
+ Done with it.
+
+ ┃ please ask me
+
+ ✓ Ran 1 tool
+
+ Thanks.
+
+ ┃ please ask twice
+
+ · Running 1 tool
+
+ ╭───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │   ✓ Toppings     ✓ Size   › Confirm                                                                                                                                                           3/3 │
+ │                                                                                                                                                                                                   │
+ │ Review your answers and press Enter to submit.                                                                                                                                                    │
+ │                                                                                                                                                                                                   │
+ │   1 Toppings                                                                                                                                                                                      │
+ │     Cheese, Basil                                                                                                                                                                                 │
+ │   2 Size                                                                                                                                                                                          │
+ │     Large                                                                                                                                                                                         │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── Enter submit · 1-9 edit · Tab/←→ back · / commands · Esc decline ─╯
+ ⏵⏵ Workspace write

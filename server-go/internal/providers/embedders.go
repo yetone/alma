@@ -34,6 +34,20 @@ func embeddingItems(items []any) []any {
 	return out
 }
 
+// listsChat is magpie-embedders.ts listsChat: a model to chat with is among
+// the items. Magpie gives every other sort a "kind".
+func listsChat(items []*jsonx.Object) bool {
+	for _, m := range items {
+		if m == nil {
+			continue
+		}
+		if kind, _ := m.Val("kind").(string); kind == "" || kind == "chat" {
+			return true
+		}
+	}
+	return false
+}
+
 // storedEmbeds is gateway-model-hints.ts storedEmbeds: a stored model known
 // to embed, by the gateway's word or the user's.
 func storedEmbeds(model *jsonx.Object) bool {
@@ -86,7 +100,9 @@ func hasMagpieItem(items []any) bool {
 // withEmbedders adds the models a Magpie embeds with to the ones just read
 // from listURL. They stay out of the chat menu until someone switches them
 // on, like every model fetched. When Magpie does not say (an older one, or
-// it stopped answering), the ones known from before stay.
+// it stopped answering), the ones known from before stay. An older one shows
+// by answering with its chat models; an answer without them that names none
+// means there are none, and the stored ones go (GitHub: alma#1735).
 func (s *Service) withEmbedders(ctx context.Context, row *jsonx.Object, list []fetched, chat []*jsonx.Object, listURL string, h []header, typ string, magpie bool) ([]fetched, error) {
 	for _, m := range chat {
 		magpie = magpie || isMagpieItem(m)
@@ -95,14 +111,22 @@ func (s *Service) withEmbedders(ctx context.Context, row *jsonx.Object, list []f
 		return list, nil
 	}
 	var items []*jsonx.Object
+	none := false
 	if res, err := s.get(ctx, embeddingListURL(listURL), h); err == nil && res.ok() {
 		if data, ok := res.json(); ok {
 			if o, ok := jsonx.AsObject(data); ok {
-				all, _ := o.Val("data").([]any)
+				all, listed := o.Val("data").([]any)
 				for _, it := range embeddingItems(all) {
 					m, _ := jsonx.AsObject(it)
 					items = append(items, m)
 				}
+				var answer []*jsonx.Object
+				for _, it := range all {
+					if m, ok := jsonx.AsObject(it); ok {
+						answer = append(answer, m)
+					}
+				}
+				none = listed && listsChat(chat) && !listsChat(answer)
 			}
 		}
 	}
@@ -115,6 +139,9 @@ func (s *Service) withEmbedders(ctx context.Context, row *jsonx.Object, list []f
 			more[i].apiFormat = "" // embeddings have one endpoint
 		}
 		return append(list, more...), nil
+	}
+	if none {
+		return list, nil
 	}
 	stored, _ := row.Val("availableModels").([]any)
 	for _, e := range stored {

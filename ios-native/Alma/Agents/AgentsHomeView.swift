@@ -5054,6 +5054,7 @@ struct LaterChoice {
 /// bottom of the list for a few seconds.
 struct UndoToast: View {
     let text: String
+    var label: LocalizedStringKey = "Undo"
     let undo: (() -> Void)?
 
     var body: some View {
@@ -5063,7 +5064,7 @@ struct UndoToast: View {
                 .foregroundStyle(Theme.Text.primary)
                 .lineLimit(1)
             if let undo {
-                Button("Undo", action: undo)
+                Button(label, action: undo)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.accent)
                     .buttonStyle(.pressable)

@@ -54,7 +54,8 @@ func hdsSideOf(route string) int {
 
 // hdsHasOtherComputer says whether a computer other than this one is
 // remembered, whose screen the Remote Desktop side could show: not a
-// server, which has none (hds_nodisplay.go).
+// server, which has none (hds_nodisplay.go). A machine of one's mesh counts
+// as well, once its own Alma has answered (hd_far_screen.go).
 func (a *App) hdsHasOtherComputer() bool {
 	if a.hds.reg == nil {
 		return false
@@ -62,6 +63,11 @@ func (a *App) hdsHasOtherComputer() bool {
 	for _, h := range a.hds.reg.State().Hosts {
 		if h.Remote && !a.hdsNoDisplay(h.ID) {
 			return true
+		}
+		for _, id := range a.hdFarScreens(h.ID) {
+			if !a.hdsNoDisplay(id) {
+				return true
+			}
 		}
 	}
 	return false

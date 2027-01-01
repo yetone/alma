@@ -39,6 +39,9 @@ type hdtState struct {
 	settled uint64 // and as what a sweep found built was all that shows
 	screens map[string]*hdtScreenState
 	remotes map[string]*hdtRemoteState
+	// outs are the computers whose screen shows out of its page: in a
+	// window of its own, or picture-in-picture (hdt_remote_out.go).
+	outs map[string]*hdtRemoteOut
 	// selfShield: Alma's window is kept out of captures (hdtShieldSelf).
 	selfShield bool
 	sims       map[string]*hdtSimState
@@ -126,7 +129,7 @@ func (a *App) hdt() *hdtState {
 	defer hdtMu.Unlock()
 	s := hdtStates[a]
 	if s == nil {
-		s = &hdtState{screens: map[string]*hdtScreenState{}, remotes: map[string]*hdtRemoteState{}, sims: map[string]*hdtSimState{},
+		s = &hdtState{screens: map[string]*hdtScreenState{}, remotes: map[string]*hdtRemoteState{}, outs: map[string]*hdtRemoteOut{}, sims: map[string]*hdtSimState{},
 			remoteWin: map[string]int{}, remoteDisplay: map[string]int{}, remoteOpening: map[string]string{}, linksHere: map[string]bool{},
 			remoteTab: map[string]int{}, browsers: map[string]*hdtBrowserState{},
 			mode: "reflow", size: 0, dockW: 340}
@@ -239,6 +242,16 @@ func (a *App) hdtClose(gen uint64, hidden bool) bool {
 		}
 	}
 	for k, v := range s.remotes {
+		if o := s.outs[k]; o != nil { // it has a window of its own
+			v.dim = o.hidden()
+			v.live.SetBackground(v.dim)
+			continue
+		}
+		if v.seen < gen && a.hdtHeard(k, v) {
+			v.dim = true
+			v.live.SetBackground(true)
+			continue
+		}
 		if v.seen < gen {
 			v.files.stop()
 			v.live.Close()

@@ -15,8 +15,7 @@ import UIKit
 enum TopPresenter {
     /// The page on top, to present over.
     static func top() -> UIViewController? {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        let scene = AppScenes.main
         guard var top = scene?.keyWindow?.rootViewController ?? scene?.windows.first?.rootViewController else { return nil }
         while let p = top.presentedViewController, !p.isBeingDismissed { top = p }
         return top
@@ -34,6 +33,8 @@ enum FullScreenVideo {
         let vc = PausingPlayerController()
         let player = AVPlayer(url: file)
         vc.player = player
+        vc.allowsPictureInPicturePlayback = false
+        OffScreenSound.hold(player)
         vc.modalPresentationStyle = .fullScreen
         vc.view.accessibilityIdentifier = "chat.video.fullscreen"
         top.present(vc, animated: true) { player.play() }

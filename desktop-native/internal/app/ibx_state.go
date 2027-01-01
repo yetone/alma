@@ -84,6 +84,7 @@ type ibxState struct {
 	drafts map[string]*leadDetailSt
 	ask    int  // which of the row's asks
 	q      int  // which of its questions the digits answer
+	see    int  // the answer a digit picked, to bring into sight
 	own    bool // the box for the user's own words takes the keys
 	typing bool // it has them
 	blur   bool // and gives them back

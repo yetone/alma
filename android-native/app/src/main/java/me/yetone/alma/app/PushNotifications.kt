@@ -31,8 +31,6 @@ import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ProcessLifecycleOwner
 import kotlinx.coroutines.CompletableDeferred
 import me.yetone.alma.R
 import me.yetone.alma.chat.ChatThread
@@ -303,7 +301,7 @@ object PushCenter {
         }
         val ask = data["legionAsk"]?.takeIf { it.isNotEmpty() }
         val ring = NotifyGate.shared.remote(prefs, NotifyGate.urgent(kind, data["category"], ask), quiet)
-        val foreground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        val foreground = AlmaFront.shown
         val app = AlmaApplication.app
         val visible = app.visibleThread?.threadId.takeIf { foreground }
         if (kind == "reply") {
@@ -358,7 +356,7 @@ object PushCenter {
      * has the reply on screen, a banner over it would be noise.
      */
     private fun post(app: AppModel, info: PushInfo, title: String, body: String, urgent: Boolean, approval: PendingApproval? = null) {
-        val foreground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        val foreground = AlmaFront.shown
         if (foreground && (app.root ?: app).visibleThread?.threadId == info.threadId) return
         val ring = NotifyGate.shared.local(NotifySettings.prefs, urgent)
         if (ring == Ring.None) return

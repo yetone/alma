@@ -63,6 +63,9 @@ type hdGlue struct {
 
 	// over is a split pane's selection while that pane builds (hdc_split.go).
 	over *hdcSel
+
+	// far reach the machines' own Almas, by computer id (hd_far_screen.go).
+	far map[string]*herdr.Backend
 }
 
 var (
@@ -87,7 +90,7 @@ func (a *App) hdg() *hdGlue {
 func (a *App) hdcSelection() *hdcSel {
 	if a.rc.dock { // ux34_side_home.go
 		sel := a.rc.parent.hdcSelection()
-		if sel == nil || sel.HostID != a.rc.host || sel.Machine != "" {
+		if sel == nil || sel.HostID != a.rc.host || sel.Machine != a.rc.machine {
 			return nil
 		}
 		return sel
@@ -174,7 +177,7 @@ func (a *App) hdtPaneOf(sel *hdcSel) *hdtPane {
 
 // hdtOpenRemoteScreen is the header's Monitor link: the computer's screen.
 func (a *App) hdtOpenRemoteScreen(sel *hdcSel) {
-	a.navigate(herdr.ScreenRoute(sel.HostID))
+	a.navigate(herdr.ScreenRoute(sel.computer()))
 }
 
 // hdsScreenOff is a computer's screen page after Disconnect: nothing is
@@ -190,15 +193,7 @@ func (a *App) hdsScreenOff(c *ui.Context, p *theme.Palette, name string, connect
 		ui.Column(c).Grow(1).FillWidth().MinHeight(0).Justify(ui.Center).AlignItems(ui.Center).Gap(10).Children(func() {
 			ui.Icon(c, hdsIMonitor).Size(19.5, 19.5).TextColor(p.MutedForeground.Alpha(0.7))
 			ui.Text(c, i18n.T("herdr.remoteScreen.disconnected", "Disconnected")).FontSize(14).FontWeight(500).TextColor(p.Foreground)
-			b := ui.ButtonBase(c.Key("connect")).Height(28).Padding(0, 14).Radius(radiusMd).AlignItems(ui.Center).
-				Background(p.Primary).Label(i18n.T("herdr.remoteScreen.connect", "Connect"))
-			if b.Pressed() {
-				b.TransformOrigin(.5, .5).Scale(.97, .97)
-			}
-			b.Children(func() {
-				ui.Text(c, i18n.T("herdr.remoteScreen.connect", "Connect")).FontSize(12.5).FontWeight(500).TextColor(p.PrimaryForeground)
-			})
-			if b.Clicked() {
+			if sButton(c.Key("connect"), p, btnPrimary, i18n.T("herdr.remoteScreen.connect", "Connect"), false).Margin(4, 0, 0, 0).Clicked() {
 				connect()
 			}
 		})
@@ -206,17 +201,22 @@ func (a *App) hdsScreenOff(c *ui.Context, p *theme.Palette, name string, connect
 }
 
 // hdsScreenPane is the selected computer's screen as the screen views
-// take it: the page's, and full screen's (hdt_remote_full.go).
-func (a *App) hdsScreenPane(sel hdsSel) *hdtPane {
+// take it: the page's, and full screen's (hdt_remote_full.go). With a
+// machine, that one's of the selected computer's mesh.
+func (a *App) hdsScreenPane(sel hdsSel, machine string) *hdtPane {
 	g := a.hdg()
-	key := sel.Host.ID + "\x00screen"
+	hostID, name, remote, b := sel.Host.ID, hdsHostName(sel.Host), sel.Host.Remote, sel.Store.Backend
+	if machine != "" {
+		b = g.hdFarBackend(b, machine)
+		hostID, name, remote = b.HostID, machine, true
+	}
+	key := hostID + "\x00screen"
 	tp := g.panes[key]
 	if tp == nil {
 		tp = &hdtPane{}
 		g.panes[key] = tp
 	}
-	tp.HostID, tp.HostName, tp.Remote, tp.Backend = sel.Host.ID, hdsHostName(sel.Host), sel.Host.Remote, sel.Store.Backend
-	hostID := sel.Host.ID
+	tp.HostID, tp.HostName, tp.Remote, tp.Backend = hostID, name, remote, b
 	tp.Disconnect = func() {
 		a.hdtCloseRemote(hostID)
 		a.hds.screenOff = hostID
@@ -225,23 +225,26 @@ func (a *App) hdsScreenPane(sel hdsSel) *hdtPane {
 }
 
 // hdsRemoteScreen is the /agents/<host>/screen page of a computer, this
-// one included (RemoteScreen); back returns to where it was opened from.
-func (a *App) hdsRemoteScreen(c *ui.Context, p *theme.Palette, sel hdsSel) {
+// one included (RemoteScreen), or of a machine of its mesh; back returns to
+// where it was opened from.
+func (a *App) hdsRemoteScreen(c *ui.Context, p *theme.Palette, sel hdsSel, machine string) {
 	g := a.hdg()
-	tp := a.hdsScreenPane(sel)
-	hostID := sel.Host.ID
+	tp := a.hdsScreenPane(sel, machine)
+	hostID := tp.HostID
 	if a.hds.screenOff == hostID {
 		a.hdsScreenOff(c.Key("hds-remote-off-"+hostID), p, tp.HostName, func() { a.hds.screenOff = "" })
 		return
 	}
 	a.hdtRemoteScreen(c.Key("hds-remote-"+hostID), p, tp, func() {
-		a.hdtCloseRemote(hostID)
+		if a.hdtOutOf(hostID) == nil { // in a window of its own it goes on
+			a.hdtCloseRemote(hostID)
+		}
 		if a.canGoBack() {
 			a.goBack()
 			return
 		}
-		if id := g.lastPane[hostID]; id != "" {
-			a.hdsReplace(herdr.PaneRoute(hostID, id))
+		if id := g.lastPane[sel.Host.ID]; id != "" {
+			a.hdsReplace(herdr.PaneRoute(sel.Host.ID, id))
 			return
 		}
 		a.hdsReplace("/agents")

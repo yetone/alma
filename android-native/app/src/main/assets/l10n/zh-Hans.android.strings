@@ -46,6 +46,11 @@
 "Controlling the entire screen" = "正在控制整个屏幕";
 "Controlling %@: %@" = "正在控制 %1$@：%2$@";
 "held for the next key" = "按住，等待下一个键";
+"Picture in Picture" = "画中画";
+"Open in New Window" = "在新窗口中打开";
+"Showing in Picture in Picture" = "正在画中画中显示";
+"Showing in its own window" = "正在独立窗口中显示";
+"Picture in Picture could not start" = "画中画没能启动";
 
 /* Agents */
 "ran 1 command" = "运行了 1 条命令";

@@ -20,17 +20,35 @@ import (
 const (
 	proofShown   = "fails_without"  // the command fails without the change: it tells
 	proofAbsent  = "passes_without" // it passes either way: it says nothing about the task
+	proofOwn     = "own_files"      // it fails without the change, but the change is the check's own files
 	proofUnknown = "unknown"        // it could not be run without the change
 )
 
 // unprovenCriteria is what the reviewer is told when the command can't tell.
 const unprovenCriteria = `The verification command does NOT show that this task is done: %s. Ignore that it passed.
 Decide from the task and the diff alone whether what the task asks for is really there and complete. Do not pass a change that only touches unrelated lines, that weakens, skips or deletes tests, or that edits the check itself.
-If a test could cover what the task asks for and the diff has none, do not pass it: ask for a test that fails without the change.`
+%s`
+
+const (
+	askForTest = `If a test could cover what the task asks for and the diff has none, do not pass it: ask for a test that fails without the change.`
+	askOwn     = `Look at whether the diff makes the check weaker, and at whether it is the work that the task asks for (a document or data file that the command reads can be all of it).`
+)
+
+// unprovenReview is what the reviewer is told for a proof other than proofShown.
+func unprovenReview(proof string) string {
+	ask := askForTest
+	if proof == proofOwn {
+		ask = askOwn
+	}
+	return fmt.Sprintf(unprovenCriteria, unprovenWhy(proof), ask)
+}
 
 func unprovenWhy(proof string) string {
-	if proof == proofAbsent {
+	switch proof {
+	case proofAbsent:
 		return "it passes without the change too"
+	case proofOwn:
+		return "the change is only in files of the check itself (tests, or files that the command names), so its result without the change doesn't tell"
 	}
 	return "Alma could not run it without the change"
 }
@@ -45,14 +63,25 @@ func proveChange(ctx context.Context, dir, base, oid string, verify VerifySpec, 
 		log.Printf("[autopilot] proof: %v", err)
 		return proofUnknown, nil
 	}
-	var code []string
+	var code, own []string
 	for _, p := range changed {
-		if !isCheckFile(p, verify.Command) && !underAny(p, keep) {
+		switch {
+		case underAny(p, keep):
+		case isCheckFile(p, verify.Command):
+			own = append(own, p)
+		default:
 			code = append(code, p)
 		}
 	}
+	fails := proofShown
 	if len(code) == 0 {
-		return proofAbsent, nil // taking nothing away changes nothing
+		// Nothing but the check's files: those go, for the command to be run
+		// without them and not only supposed to pass. That it fails then
+		// proves nothing: it would for a check that was made weaker too.
+		code, fails = own, proofOwn
+	}
+	if len(code) == 0 {
+		return proofUnknown, nil
 	}
 
 	proof := proofUnknown
@@ -61,7 +90,7 @@ func proveChange(ctx context.Context, dir, base, oid string, verify VerifySpec, 
 	} else if out, err := RunVerify(ctx, dir, verify, env, logPath); err != nil {
 		log.Printf("[autopilot] proof: %v", err)
 	} else if !out.TimedOut {
-		proof = proofShown
+		proof = fails
 		if out.ExitCode == 0 {
 			proof = proofAbsent
 		}
@@ -241,6 +270,17 @@ func isTestName(s string) bool {
 // namedBy reports whether the command itself names the file, from whatever
 // folder it runs in.
 func namedBy(command, p string) bool {
+	for _, tok := range commandPaths(command) {
+		if p == tok || strings.HasSuffix(p, "/"+tok) {
+			return true
+		}
+	}
+	return false
+}
+
+// commandPaths is the command's words as paths, whatever they really are.
+func commandPaths(command string) []string {
+	var out []string
 	for _, tok := range strings.FieldsFunc(command, func(r rune) bool {
 		return unicode.IsSpace(r) || strings.ContainsRune(`"'`+"`"+`;&|()<>=`, r)
 	}) {
@@ -251,9 +291,7 @@ func namedBy(command, p string) bool {
 		for strings.HasPrefix(tok, "../") {
 			tok = tok[3:]
 		}
-		if p == tok || strings.HasSuffix(p, "/"+tok) {
-			return true
-		}
+		out = append(out, tok)
 	}
-	return false
+	return out
 }

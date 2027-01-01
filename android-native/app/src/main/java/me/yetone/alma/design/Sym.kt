@@ -163,6 +163,8 @@ fun symbol(name: String): ImageVector = when (name) {
     "display.menu" -> SymIcons.DisplayOutline
     "desktopcomputer" -> SymIcons.Monitor
     "macwindow" -> SymIcons.MacWindow
+    "pip" -> SymIcons.Pip
+    "pip.enter" -> SymIcons.PipEnter
     "mac" -> SymIcons.Laptop
     "laptopcomputer" -> SymIcons.Laptop
     "lock.fill" -> SymIcons.LockFill

@@ -27,6 +27,10 @@ import (
 
 // settingsWindow is the Settings window's state.
 type settingsWindow struct {
+	// unsetNum is what a number's field shows while its setting is 0, "none
+	// set": the value in force.
+	unsetNum map[string]float64
+
 	m2SelRadius float32 // m2: sSelect trigger radius when not swCardRadius
 	win         *mygo.Window
 	opening     bool
@@ -282,7 +286,7 @@ func settingsMatch(t settingsTab, query string) bool {
 // showSettings opens the Settings window on tab (or keeps its tab when
 // empty), or brings it forward when it is open.
 func (a *App) showSettings(tab, anchor string) {
-	if a.rc.dock { // the remote chat's window, one a computer
+	if a.rc.dock && a.rc.machine == "" { // the remote chat's window, one a computer
 		if k := a.rc.parent.rcKid(a.rc.host); k != nil {
 			k.showSettings(tab, anchor)
 		}

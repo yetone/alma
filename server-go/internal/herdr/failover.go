@@ -364,7 +364,7 @@ func EvaluateFailover(sig *FailoverSignal, autoResumeEnabled bool, now time.Time
 // canonicalAgentOrder defines the preferred tie-breaker ordering among coding
 // agents when selecting a failover target.
 var canonicalAgentOrder = []string{
-	"claude", "codex", "agy", "pi", "omp", "amp", "opencode", "devin", "hermes", "grok", "codebuddy",
+	"claude", "codex", "agy", "pi", "omp", "amp", "opencode", "devin", "hermes", "grok", "codebuddy", "dim",
 }
 
 func agentRank(agent string) int {

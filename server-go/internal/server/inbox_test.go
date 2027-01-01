@@ -775,6 +775,12 @@ func TestInboxDetail(t *testing.T) {
 	if o.Val("you") != "Book it" || o.Val("says") != "Booked." {
 		t.Fatal(jsonx.MarshalString(o))
 	}
+	// What it said before its tools and after them are paragraphs, as far
+	// apart as the reply's own; an empty text in between adds nothing.
+	crThread(t, g.db, "t2", false, user("Sum up the day"), `{"role":"assistant","parts":[{"type":"step-start"},{"type":"text","text":"Let me look."},{"type":"tool-Bash","state":"output-available"},{"type":"text","text":"\n"},{"type":"tool-Bash","state":"output-available"},{"type":"text","text":"Happy new year!\n\nNothing is open."}]}`)
+	if o := routetest.Obj(t, g.reg, "GET", "/api/inbox/item?key=alma:t2", "", 200); o.Val("says") != "Let me look.\n\nHappy new year!\n\nNothing is open." {
+		t.Fatal(jsonx.MarshalString(o))
+	}
 	routetest.Want(t, g.reg, "GET", "/api/inbox/item?key=", "", 400)
 	if you, says := lastExchange([]lead.Message{{Role: "user", Text: "a"}, {Role: "assistant", Text: "b"}, {Role: "user", Text: "c"}}); you != "c" || says != "" {
 		t.Fatal(you, says)

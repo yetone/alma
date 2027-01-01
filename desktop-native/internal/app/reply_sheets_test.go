@@ -262,17 +262,23 @@ func TestHdcFileLinkLabel(t *testing.T) {
 func TestHdcFilesOfAnotherComputer(t *testing.T) {
 	var mu sync.Mutex
 	asked := map[string]int{}
+	// The tunnel as it is (herdr.RemoteHosts.ParsePath): a chat's own backend
+	// carries herdr's routes only, and the computer's files are behind the
+	// other prefix.
+	const whole, chat = herdr.ChatPrefix + "tok/far", herdr.RemotePrefix + "tok/far"
 	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		p := r.URL.Query().Get("path")
+		route, ok := strings.CutPrefix(r.URL.Path, whole)
 		mu.Lock()
-		asked[r.URL.Path+" "+p]++
+		asked[strings.TrimPrefix(route, chat)+" "+p]++
 		mu.Unlock()
 		switch {
+		case !ok:
 		case strings.HasSuffix(p, "gone.pdf"):
-		case r.URL.Path == "/api/files-abs":
+		case route == "/api/files-abs":
 			_ = json.NewEncoder(rw).Encode(map[string]any{"content": "", "size": 7})
 			return
-		case r.URL.Path == "/api/files-abs-face":
+		case route == "/api/files-abs-face":
 			_, _ = rw.Write(sheetJPEG(420, 594))
 			return
 		}
@@ -288,7 +294,10 @@ func TestHdcFilesOfAnotherComputer(t *testing.T) {
 	a := New()
 	defer a.Close()
 	a.post = func(fn func()) { ch <- fn }
-	b := herdr.NewChatBackend("far", srv.URL)
+	base := bdRemoteBase
+	bdRemoteBase = func(host string) string { return srv.URL + herdr.ChatPrefix + "tok/" + host }
+	defer func() { bdRemoteBase = base }()
+	b := herdr.NewChatBackend("far", srv.URL+chat)
 	ps := &hdcPaneSt{key: "far:p1", sel: &hdcSel{HostID: "far", Remote: true, Backend: b, Pane: herdr.ChatPane{ID: "p1", Cwd: "/home/u/work"}}}
 	text := "Both are done:\n\n- Report: `/home/u/out/Q3 报告（定稿）.pdf`\n- Old: `/home/u/out/gone.pdf`\n"
 	p := paletteSoftDark

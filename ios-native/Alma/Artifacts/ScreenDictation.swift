@@ -94,6 +94,11 @@ final class Dictation {
                 if #available(iOS 26, *) { Task { await AnalyzerCache.shared.reset() } }
                 MainActor.assumeIsolated { self?.lost(String(localized: "The phone's audio restarted. Try again.")) }
             },
+            // Never listening with the app off screen, which the audio
+            // background mode would let it do.
+            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.lost(String(localized: "Dictation stopped when you left Alma.")) }
+            },
         ]
     }
 

@@ -4,6 +4,7 @@
 //   /fx/reset         the list as it started
 //   /fx/add?t=Title   one more that waits for an answer
 //   /fx/drop?k=key    one dealt with somewhere else
+//   /fx/limit         a question under a screenful of what it is about
 //   /fx/quiet         a scheduled task that ended without a word
 //   /fx/past          some that were read, for the Read group
 //   /fx/work          a squad's question, cards and pull requests
@@ -86,6 +87,7 @@ const srv = http.createServer((req, res) => {
     if (!/^\/api\/(inbox|health)/.test(p) || req.method !== 'GET') console.log(req.method, req.url, b.slice(0, 200));
     if (p === '/api/health') return send({ status: 'ok', version: '0.4.3230' });
     if (p === '/fx/add') { items.push(item('alma:new' + rev, 'decide', 'alma', 'question', u.searchParams.get('t') || 'New', 'alma', '', 'ok?', Date.now(), [ask('n' + rev, 'alma:new' + rev, Date.now(), { questions: [q('ok?', ['A', 'B'])] })])); rev++; tell(); return send(list()); }
+    if (p === '/fx/limit') { const said = n => Array.from({ length: n }, (_, i) => T(`屏幕上问题上面的第 ${i + 1} 行。`, `Line ${i + 1} of what is above the question on the screen.`)).join('\n'); items.push(item('herdr:w1:p12', 'decide', 'herdr', 'question', T('每周用量', 'The weekly limit'), 'alma', 'claude', '', Date.now(), [ask('lim', 'herdr:w1:p12', Date.now(), { source: 'screen', title: T('额度用完了', 'The limit is reached'), detail: said(80), code: 'make build\nmake test', questions: [q(T('接下来怎么办？', 'What do you want to do?'), [T('等额度恢复', 'Stop and wait for limit to reset'), T('等着，到时候自动继续', 'Wait here, then continue automatically'), T('改用按量付费', 'Switch to usage credits')], { custom: false })] })])); rev++; tell(); return send(list()); }
     if (p === '/fx/quiet') { items.push(item('alma:quiet', 'review', 'alma', 'reply', '⏰ Cron: ' + T('盘点库存', 'Check the inventory'), '', '', '', Date.now() - 60_000, [])); rev++; tell(); return send(list()); }
     if (p === '/fx/long') { const k = u.searchParams.get('k'); says[k] = Array.from({ length: 9 }, (_, i) => `**Step ${i + 1}.** ` + 'The old table is read one last time, its rows are copied in batches of five hundred, and each batch is checked against the count before the next one starts. ').join('\n\n'); rev++; tell(); return send(list()); }
     if (p === '/fx/reset') { delete gen.inboxReminder; items = first(); done = new Map(); rev++; tell(); return send(list()); }

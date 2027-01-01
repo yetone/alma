@@ -1,0 +1,1189 @@
+[
+ {
+  "name": "en-after",
+  "want": null
+ },
+ {
+  "name": "en-approve-moved",
+  "want": {
+   "question": "Permission required",
+   "title": "Writing outside the session workspace requires approval: /Users/me/dev/outside2.txt",
+   "command": "write {\"path\":\"/Users/me/dev/outside2.txt\",\"content\":\"x\\n\",\"env\":\"local\"}",
+   "options": [
+    {
+     "number": "1",
+     "label": "Allow once",
+     "keys": [
+      [
+       "left",
+       "enter"
+      ]
+     ]
+    },
+    {
+     "number": "2",
+     "label": "Allow for this session",
+     "selected": true,
+     "keys": [
+      [
+       "enter"
+      ]
+     ]
+    },
+    {
+     "number": "3",
+     "label": "Reject",
+     "keys": [
+      [
+       "right",
+       "enter"
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "en-approve-session",
+  "want": {
+   "question": "Permission required",
+   "title": "Writing outside the session workspace requires approval: /Users/me/dev/outside2.txt",
+   "command": "write {\"path\":\"/Users/me/dev/outside2.txt\",\"content\":\"x\\n\",\"env\":\"local\"}",
+   "options": [
+    {
+     "number": "1",
+     "label": "Allow once",
+     "selected": true,
+     "keys": [
+      [
+       "enter"
+      ]
+     ]
+    },
+    {
+     "number": "2",
+     "label": "Allow for this session",
+     "keys": [
+      [
+       "right",
+       "enter"
+      ]
+     ]
+    },
+    {
+     "number": "3",
+     "label": "Reject",
+     "keys": [
+      [
+       "right",
+       "right",
+       "enter"
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "en-approve",
+  "want": {
+   "question": "Permission required",
+   "title": "Write outside the folder",
+   "detail": [
+    "Tool `exec` requires approval for starting processes under the workspace-write preset"
+   ],
+   "command": "echo out > /Users/me/dev/outside.txt && curl -sS -m 3 http://127.0.0.1:18123/v1/models",
+   "options": [
+    {
+     "number": "1",
+     "label": "Allow once",
+     "selected": true,
+     "keys": [
+      [
+       "enter"
+      ]
+     ]
+    },
+    {
+     "number": "2",
+     "label": "Reject",
+     "keys": [
+      [
+       "right",
+       "enter"
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "en-ask-confirm",
+  "want": {
+   "question": "Review your answers and press Enter to submit.",
+   "detail": [
+    "Colour: green one"
+   ],
+   "options": [
+    {
+     "number": "1",
+     "label": "Confirm",
+     "selected": true,
+     "keys": [
+      [
+       "enter"
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "en-ask-typed",
+  "want": {
+   "question": "Which colour?",
+   "options": [
+    {
+     "number": "1",
+     "label": "Red",
+     "detail": "warm",
+     "keys": [
+      [
+       "esc"
+      ],
+      [
+       "1"
+      ],
+      [
+       "enter"
+      ]
+     ]
+    },
+    {
+     "number": "2",
+     "label": "Blue",
+     "detail": "cold",
+     "keys": [
+      [
+       "esc"
+      ],
+      [
+       "2"
+      ],
+      [
+       "enter"
+      ]
+     ]
+    },
+    {
+     "number": "3",
+     "label": "green one",
+     "selected": true,
+     "erase": 9,
+     "done": [
+      [
+       "enter"
+      ],
+      [
+       "enter"
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "en-ask-typing",
+  "want": {
+   "question": "Which colour?",
+   "options": [
+    {
+     "number": "1",
+     "label": "Red",
+     "detail": "warm",
+     "keys": [
+      [
+       "esc"
+      ],
+      [
+       "1"
+      ],
+      [
+       "enter"
+      ]
+     ]
+    },
+    {
+     "number": "2",
+     "label": "Blue",
+     "detail": "cold",
+     "keys": [
+      [
+       "esc"
+      ],
+      [
+       "2"
+      ],
+      [
+       "enter"
+      ]
+     ]
+    },
+    {
+     "number": "3",
+     "label": "Type something",
+     "selected": true,
+     "done": [
+      [
+       "enter"
+      ],
+      [
+       "enter"
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "en-ask",
+  "want": {
+   "question": "Which colour?",
+   "options": [
+    {
+     "number": "1",
+     "label": "Red",
+     "detail": "warm",
+     "selected": true,
+     "keys": [
+      [
+       "1"
+      ],
+      [
+       "enter"
+      ]
+     ]
+    },
+    {
+     "number": "2",
+     "label": "Blue",
+     "detail": "cold",
+     "keys": [
+      [
+       "2"
+      ],
+      [
+       "enter"
+      ]
+     ]
+    },
+    {
+     "number": "3",
+     "label": "Type something",
+     "keys": [
+      [
+       "3"
+      ]
+     ],
+     "done": [
+      [
+       "enter"
+      ],
+      [
+       "enter"
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "en-idle",
+  "want": null
+ },
+ {
+  "name": "en-multi-confirm",
+  "want": {
+   "question": "Review your answers and press Enter to submit.",
+   "detail": [
+    "Toppings: Cheese, Basil",
+    "Size: Large"
+   ],
+   "options": [
+    {
+     "number": "1",
+     "label": "Confirm",
+     "selected": true,
+     "keys": [
+      [
+       "enter"
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "en-multi-size",
+  "want": {
+   "question": "How large?",
+   "options": [
+    {
+     "number": "1",
+     "label": "Small",
+     "selected": true,
+     "keys": [
+      [
+       "1"
+      ],
+      [
+       "enter"
+      ]
+     ]
+    },
+    {
+     "number": "2",
+     "label": "Large",
+     "keys": [
+      [
+       "2"
+      ],
+      [
+       "enter"
+      ]
+     ]
+    },
+    {
+     "number": "3",
+     "label": "Type something",
+     "keys": [
+      [
+       "3"
+      ]
+     ],
+     "done": [
+      [
+       "enter"
+      ],
+      [
+       "enter"
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "en-multi-ticked",
+  "want": {
+   "question": "Which toppings should the pizza have?",
+   "options": [
+    {
+     "number": "1",
+     "label": "Cheese",
+     "detail": "melted on top",
+     "checked": true,
+     "keys": [
+      [
+       "1"
+      ]
+     ]
+    },
+    {
+     "number": "2",
+     "label": "Olives",
+     "detail": "black ones",
+     "checked": false,
+     "keys": [
+      [
+       "2"
+      ]
+     ]
+    },
+    {
+     "number": "3",
+     "label": "Basil",
+     "selected": true,
+     "checked": true,
+     "keys": [
+      [
+       "3"
+      ]
+     ]
+    },
+    {
+     "number": "4",
+     "label": "Type something",
+     "checked": false,
+     "keys": [
+      [
+       "4"
+      ]
+     ],
+     "done": [
+      [
+       "enter"
+      ]
+     ]
+    }
+   ],
+   "submit": "Next",
+   "submitKeys": [
+    [
+     "tab"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "en-multi",
+  "want": {
+   "question": "Which toppings should the pizza have?",
+   "options": [
+    {
+     "number": "1",
+     "label": "Cheese",
+     "detail": "melted on top",
+     "selected": true,
+     "checked": false,
+     "keys": [
+      [
+       "1"
+      ]
+     ]
+    },
+    {
+     "number": "2",
+     "label": "Olives",
+     "detail": "black ones",
+     "checked": false,
+     "keys": [
+      [
+       "2"
+      ]
+     ]
+    },
+    {
+     "number": "3",
+     "label": "Basil",
+     "checked": false,
+     "keys": [
+      [
+       "3"
+      ]
+     ]
+    },
+    {
+     "number": "4",
+     "label": "Type something",
+     "checked": false,
+     "keys": [
+      [
+       "4"
+      ]
+     ],
+     "done": [
+      [
+       "enter"
+      ]
+     ]
+    }
+   ],
+   "submit": "Next",
+   "submitKeys": [
+    [
+     "tab"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "en-settings",
+  "want": null
+ },
+ {
+  "name": "zh-after",
+  "want": null
+ },
+ {
+  "name": "zh-approve-moved",
+  "want": {
+   "question": "需要授权",
+   "title": "Writing outside the session workspace requires approval: /Users/me/dev/outside2.txt",
+   "command": "write {\"path\":\"/Users/me/dev/outside2.txt\",\"content\":\"x\\n\",\"env\":\"local\"}",
+   "options": [
+    {
+     "number": "1",
+     "label": "允许一次",
+     "keys": [
+      [
+       "left",
+       "enter"
+      ]
+     ]
+    },
+    {
+     "number": "2",
+     "label": "本次会话内允许",
+     "selected": true,
+     "keys": [
+      [
+       "enter"
+      ]
+     ]
+    },
+    {
+     "number": "3",
+     "label": "拒绝",
+     "keys": [
+      [
+       "right",
+       "enter"
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "zh-approve-session",
+  "want": {
+   "question": "需要授权",
+   "title": "Writing outside the session workspace requires approval: /Users/me/dev/outside2.txt",
+   "command": "write {\"path\":\"/Users/me/dev/outside2.txt\",\"content\":\"x\\n\",\"env\":\"local\"}",
+   "options": [
+    {
+     "number": "1",
+     "label": "允许一次",
+     "selected": true,
+     "keys": [
+      [
+       "enter"
+      ]
+     ]
+    },
+    {
+     "number": "2",
+     "label": "本次会话内允许",
+     "keys": [
+      [
+       "right",
+       "enter"
+      ]
+     ]
+    },
+    {
+     "number": "3",
+     "label": "拒绝",
+     "keys": [
+      [
+       "right",
+       "right",
+       "enter"
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "zh-approve",
+  "want": {
+   "question": "需要授权",
+   "title": "Write outside the folder",
+   "detail": [
+    "Tool `exec` requires approval for starting processes under the workspace-write preset"
+   ],
+   "command": "echo out > /Users/me/dev/outside.txt && curl -sS -m 3 http://127.0.0.1:18123/v1/models",
+   "options": [
+    {
+     "number": "1",
+     "label": "允许一次",
+     "selected": true,
+     "keys": [
+      [
+       "enter"
+      ]
+     ]
+    },
+    {
+     "number": "2",
+     "label": "拒绝",
+     "keys": [
+      [
+       "right",
+       "enter"
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "zh-ask-confirm",
+  "want": {
+   "question": "确认答案后按 Enter 提交。",
+   "detail": [
+    "Colour: green one"
+   ],
+   "options": [
+    {
+     "number": "1",
+     "label": "确认",
+     "selected": true,
+     "keys": [
+      [
+       "enter"
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "zh-ask-typed",
+  "want": {
+   "question": "Which colour?",
+   "options": [
+    {
+     "number": "1",
+     "label": "Red",
+     "detail": "warm",
+     "keys": [
+      [
+       "esc"
+      ],
+      [
+       "1"
+      ],
+      [
+       "enter"
+      ]
+     ]
+    },
+    {
+     "number": "2",
+     "label": "Blue",
+     "detail": "cold",
+     "keys": [
+      [
+       "esc"
+      ],
+      [
+       "2"
+      ],
+      [
+       "enter"
+      ]
+     ]
+    },
+    {
+     "number": "3",
+     "label": "green one",
+     "selected": true,
+     "erase": 9,
+     "done": [
+      [
+       "enter"
+      ],
+      [
+       "enter"
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "zh-ask-typing",
+  "want": {
+   "question": "Which colour?",
+   "options": [
+    {
+     "number": "1",
+     "label": "Red",
+     "detail": "warm",
+     "keys": [
+      [
+       "esc"
+      ],
+      [
+       "1"
+      ],
+      [
+       "enter"
+      ]
+     ]
+    },
+    {
+     "number": "2",
+     "label": "Blue",
+     "detail": "cold",
+     "keys": [
+      [
+       "esc"
+      ],
+      [
+       "2"
+      ],
+      [
+       "enter"
+      ]
+     ]
+    },
+    {
+     "number": "3",
+     "label": "Type something",
+     "selected": true,
+     "done": [
+      [
+       "enter"
+      ],
+      [
+       "enter"
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "zh-ask",
+  "want": {
+   "question": "Which colour?",
+   "options": [
+    {
+     "number": "1",
+     "label": "Red",
+     "detail": "warm",
+     "selected": true,
+     "keys": [
+      [
+       "1"
+      ],
+      [
+       "enter"
+      ]
+     ]
+    },
+    {
+     "number": "2",
+     "label": "Blue",
+     "detail": "cold",
+     "keys": [
+      [
+       "2"
+      ],
+      [
+       "enter"
+      ]
+     ]
+    },
+    {
+     "number": "3",
+     "label": "Type something",
+     "keys": [
+      [
+       "3"
+      ]
+     ],
+     "done": [
+      [
+       "enter"
+      ],
+      [
+       "enter"
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "zh-idle",
+  "want": null
+ },
+ {
+  "name": "zh-multi-confirm",
+  "want": {
+   "question": "确认答案后按 Enter 提交。",
+   "detail": [
+    "Toppings: Cheese, Basil",
+    "Size: Large"
+   ],
+   "options": [
+    {
+     "number": "1",
+     "label": "确认",
+     "selected": true,
+     "keys": [
+      [
+       "enter"
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "zh-multi-size",
+  "want": {
+   "question": "How large?",
+   "options": [
+    {
+     "number": "1",
+     "label": "Small",
+     "selected": true,
+     "keys": [
+      [
+       "1"
+      ],
+      [
+       "enter"
+      ]
+     ]
+    },
+    {
+     "number": "2",
+     "label": "Large",
+     "keys": [
+      [
+       "2"
+      ],
+      [
+       "enter"
+      ]
+     ]
+    },
+    {
+     "number": "3",
+     "label": "Type something",
+     "keys": [
+      [
+       "3"
+      ]
+     ],
+     "done": [
+      [
+       "enter"
+      ],
+      [
+       "enter"
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "zh-multi-ticked",
+  "want": {
+   "question": "Which toppings should the pizza have?",
+   "options": [
+    {
+     "number": "1",
+     "label": "Cheese",
+     "detail": "melted on top",
+     "checked": true,
+     "keys": [
+      [
+       "1"
+      ]
+     ]
+    },
+    {
+     "number": "2",
+     "label": "Olives",
+     "detail": "black ones",
+     "checked": false,
+     "keys": [
+      [
+       "2"
+      ]
+     ]
+    },
+    {
+     "number": "3",
+     "label": "Basil",
+     "selected": true,
+     "checked": true,
+     "keys": [
+      [
+       "3"
+      ]
+     ]
+    },
+    {
+     "number": "4",
+     "label": "Type something",
+     "checked": false,
+     "keys": [
+      [
+       "4"
+      ]
+     ],
+     "done": [
+      [
+       "enter"
+      ]
+     ]
+    }
+   ],
+   "submit": "Next",
+   "submitKeys": [
+    [
+     "tab"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "zh-multi",
+  "want": {
+   "question": "Which toppings should the pizza have?",
+   "options": [
+    {
+     "number": "1",
+     "label": "Cheese",
+     "detail": "melted on top",
+     "selected": true,
+     "checked": false,
+     "keys": [
+      [
+       "1"
+      ]
+     ]
+    },
+    {
+     "number": "2",
+     "label": "Olives",
+     "detail": "black ones",
+     "checked": false,
+     "keys": [
+      [
+       "2"
+      ]
+     ]
+    },
+    {
+     "number": "3",
+     "label": "Basil",
+     "checked": false,
+     "keys": [
+      [
+       "3"
+      ]
+     ]
+    },
+    {
+     "number": "4",
+     "label": "Type something",
+     "checked": false,
+     "keys": [
+      [
+       "4"
+      ]
+     ],
+     "done": [
+      [
+       "enter"
+      ]
+     ]
+    }
+   ],
+   "submit": "Next",
+   "submitKeys": [
+    [
+     "tab"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "zh-settings",
+  "want": null
+ },
+ {
+  "name": "a box further up",
+  "screen": " words\n ╭─ Permission required ──╮\n │ # x │\n │ › Allow once     Reject     Permissions │\n ╰───╯\n ⏵⏵ Full access\nmore\nmore\nmore\nmore\nmore\nmore\n",
+  "want": null
+ },
+ {
+  "name": "a subagent's request",
+  "screen": " words\n ╭─ Subagent tool approval [local] ──╮\n │ Leader branch: root │\n │ exec: rm -r build │\n │  │\n │ › Allow once     Reject │\n ╰───╯\n ⏵⏵ Full access\n",
+  "want": {
+   "question": "Subagent tool approval",
+   "title": "Leader branch: root",
+   "detail": [
+    "exec: rm -r build"
+   ],
+   "options": [
+    {
+     "number": "1",
+     "label": "Allow once",
+     "selected": true,
+     "keys": [
+      [
+       "enter"
+      ]
+     ]
+    },
+    {
+     "number": "2",
+     "label": "Reject",
+     "keys": [
+      [
+       "right",
+       "enter"
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "a titled box with columns",
+  "screen": " words\n ╭─ Files ──╮\n │ › name     size │\n ╰───╯\n ⏵⏵ Full access\n",
+  "want": null
+ },
+ {
+  "name": "boxes alone",
+  "screen": " words\n ╭───╮\n │ ›   Tests     Confirm     1/2 │\n │  │\n │ Which? │\n │ › 1 [ ] Unit │\n │   2 [x] End to end │\n ╰── ↑↓ move · Tab/←→ switch · Esc decline ─╯\n ⏵⏵ Full access\n",
+  "want": {
+   "question": "Which?",
+   "options": [
+    {
+     "number": "1",
+     "label": "Unit",
+     "selected": true,
+     "checked": false,
+     "keys": [
+      [
+       "1"
+      ]
+     ]
+    },
+    {
+     "number": "2",
+     "label": "End to end",
+     "checked": true,
+     "keys": [
+      [
+       "2"
+      ]
+     ]
+    }
+   ],
+   "submit": "Submit",
+   "submitKeys": [
+    [
+     "tab"
+    ],
+    [
+     "enter"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "no room for the count",
+  "screen": " words\n ╭───╮\n │ › ✓ Size     Confirm │\n │  │\n │ How large? │\n │   1 ( ) Small │\n │ › 2 (•) Large │\n ╰── ↑↓ move · Tab/←→ switch · Esc decline ─╯\n ⏵⏵ Full access\n",
+  "want": {
+   "question": "How large?",
+   "options": [
+    {
+     "number": "1",
+     "label": "Small",
+     "keys": [
+      [
+       "1"
+      ],
+      [
+       "enter"
+      ]
+     ]
+    },
+    {
+     "number": "2",
+     "label": "Large",
+     "selected": true,
+     "keys": [
+      [
+       "2"
+      ],
+      [
+       "enter"
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "one question of three, narrow",
+  "screen": " words\n ╭───╮\n │ ›   Size 2/3 │\n │  │\n │ How large? │\n │ › 1 ( ) Small · a slice │\n │   2 ( ) Large │\n ╰── ↑↓ move · Tab/←→ switch · Esc decline ─╯\n ⏵⏵ Full access\n",
+  "want": {
+   "question": "How large?",
+   "options": [
+    {
+     "number": "1",
+     "label": "Small · a slice",
+     "selected": true,
+     "keys": [
+      [
+       "1"
+      ]
+     ]
+    },
+    {
+     "number": "2",
+     "label": "Large",
+     "keys": [
+      [
+       "2"
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "the only question, narrow",
+  "screen": " words\n ╭───╮\n │ › ✓ Size 1/2 │\n │  │\n │ How large │\n │ is it? │\n │   1 ( ) Small │\n │ › 2 (•) Large │\n ╰── ↑↓ move · Tab/←→ switch · Esc decline ─╯\n ⏵⏵ Full access\n",
+  "want": {
+   "question": "How large is it?",
+   "options": [
+    {
+     "number": "1",
+     "label": "Small",
+     "keys": [
+      [
+       "1"
+      ],
+      [
+       "enter"
+      ]
+     ]
+    },
+    {
+     "number": "2",
+     "label": "Large",
+     "selected": true,
+     "keys": [
+      [
+       "2"
+      ],
+      [
+       "enter"
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "words in Dim's own field",
+  "screen": " words\n ╭───╮\n │ › one     two     three │\n ╰── 1.2K / 128K ─╯\n ⏵⏵ Full access\n",
+  "want": null
+ }
+]

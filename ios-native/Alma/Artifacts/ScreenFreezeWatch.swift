@@ -249,6 +249,15 @@ nonisolated final class ScreenVideoCounter: @unchecked Sendable {
     private let lock = NSLock()
     private var n = 0
     private var up = Set<ObjectIdentifier>()
+    private weak var _drawing: FrameLayerRenderer?
+
+    /// What draws the video on the page now.
+    var drawing: FrameLayerRenderer? {
+        get { lock.lock(); defer { lock.unlock() }; return _drawing }
+        set { lock.lock(); _drawing = newValue; lock.unlock() }
+    }
+    /// The video's last picture, for a surface that joins a screen at rest.
+    var lastSample: CMSampleBuffer? { drawing?.lastSample }
 
     /// Frames shown so far.
     var count: Int {

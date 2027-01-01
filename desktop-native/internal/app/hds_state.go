@@ -327,11 +327,14 @@ type hdsState struct {
 	// so reopening a new chat or a running chat shows model & effort immediately
 	// while refreshing in the background (hds_launch.go, hdc_picker.go).
 	launchCache map[string]herdr.AgentLaunch
-	shownPane   string // the pane the main area shows now
-	shownRoute  string // the route it went by (hdsFollowRoute)
-	seen        string // pane+status last marked seen
-	routeWas    map[string]herdr.Route
-	autoOpen    string
+	// farLogins is the logins on a machine as last read, by the id of its own
+	// Alma (hd_far_new.go).
+	farLogins  map[string][]herdr.AgentAccount
+	shownPane  string // the pane the main area shows now
+	shownRoute string // the route it went by (hdsFollowRoute)
+	seen       string // pane+status last marked seen
+	routeWas   map[string]herdr.Route
+	autoOpen   string
 
 	// The PRs agents' folders are on, per host (hds_prs.go).
 	prs map[string]*hdsPRHost
@@ -663,7 +666,7 @@ func (a *App) hdsSidePath(agents bool) string {
 // selected computer's (this one's before any is chosen).
 func (a *App) hdsScreenPath() string {
 	if last := a.hds.lastScreen; last != "" {
-		if host, _, _ := hdsRouteOf(last); !a.hdsNoDisplay(host) {
+		if !a.hdsNoDisplay(hdsScreenOf(last)) {
 			return last
 		}
 	}

@@ -59,7 +59,7 @@ func TestOpencodeSessionOfAnotherFolder(t *testing.T) {
 	look := func(title, want string) {
 		t.Helper()
 		panes = []any{pane("p1", "/w", title)}
-		if got := s.resolveOpencodeSession("p1", "/w", title, 500); got != want {
+		if got := s.resolveTitled(s.opencode, "p1", "/w", title, 500); got != want {
 			t.Fatalf("%q: %q, want %q", title, got, want)
 		}
 	}
@@ -75,14 +75,14 @@ func TestOpencodeSessionOfAnotherFolder(t *testing.T) {
 	write(`INSERT INTO session_v2 VALUES ('ses_mine', NULL, '/w', 'Greeting', 50, NULL)`)
 	look("OC | Greeting", "ses_mine")
 	panes = []any{pane("p1", "/w", "OC | Greeting"), pane("p2", "/w5", "OC | Greeting")}
-	if got := s.resolveOpencodeSession("p2", "/w5", "OC | Greeting", 500); got != "ses_away" {
+	if got := s.resolveTitled(s.opencode, "p2", "/w5", "OC | Greeting", 500); got != "ses_away" {
 		t.Fatalf("another tab: %q", got)
 	}
 
 	// In a folder with nothing of its own, the chat stays when the title goes
 	// back to OpenCode's name, as a session of the folder does.
 	panes = []any{pane("p2", "/w5", "OpenCode")}
-	if got := s.resolveOpencodeSession("p2", "/w5", "OpenCode", 500); got != "ses_away" {
+	if got := s.resolveTitled(s.opencode, "p2", "/w5", "OpenCode", 500); got != "ses_away" {
 		t.Fatalf("title gone: %q", got)
 	}
 }

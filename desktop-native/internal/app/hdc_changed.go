@@ -293,9 +293,9 @@ func (a *App) hdcChangedCardIn(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, i
 	key := hdcChangedKey(ps, id)
 	cwd, local := "", false
 	if ps.sel != nil {
-		cwd, local = ps.sel.Pane.Cwd, !ps.sel.Remote
+		cwd, local = ps.sel.Pane.Cwd, !ps.sel.far()
 	}
-	home := hdcHome()
+	home := ps.sel.home()
 	all := a.hdcChangedAll[key]
 	shown := files
 	if !all && len(files) > hdcChangedFold+1 {

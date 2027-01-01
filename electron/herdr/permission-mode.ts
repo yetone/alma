@@ -10,12 +10,12 @@ import { claudeSettingsLayers, managedSettingsPath } from './claude-models';
 export type HerdrPermissionMode = 'ask' | 'bypass';
 export type HerdrObservedPermissionMode = 'ask' | 'auto' | 'bypass';
 
-export type PermissionModeAgent = 'claude' | 'codex' | 'agy' | 'pi' | 'omp' | 'opencode' | 'gemini' | 'grok' | 'devin' | 'amp' | 'codebuddy';
+export type PermissionModeAgent = 'claude' | 'codex' | 'agy' | 'pi' | 'omp' | 'opencode' | 'gemini' | 'grok' | 'devin' | 'amp' | 'codebuddy' | 'dim';
 
 /** herdr-core terminal label recording a pi pane's permission tier ("ask" | "bypass"). */
 export const PI_PERMISSION_LABEL = 'alma.permission_mode';
 
-const SUPPORTED_AGENTS = new Set<string>(['claude', 'codex', 'agy', 'pi', 'omp', 'opencode', 'gemini', 'grok', 'devin', 'amp', 'codebuddy']);
+const SUPPORTED_AGENTS = new Set<string>(['claude', 'codex', 'agy', 'pi', 'omp', 'opencode', 'gemini', 'grok', 'devin', 'amp', 'codebuddy', 'dim']);
 
 /** Whether agent supports an interactive ask/bypass permission tier. */
 export function supportsPermissionMode(agent: string | null | undefined): agent is PermissionModeAgent {
@@ -140,6 +140,9 @@ export function hasExplicitPermissionFlag(agent: string, args: readonly string[]
         case 'codebuddy':
             flags = ['--dangerously-skip-permissions', '-y', '--permission-mode'];
             break;
+        case 'dim':
+            flags = ['--permission'];
+            break;
         case 'codex':
             flags = ['--dangerously-bypass-approvals-and-sandbox', '--yolo', '--full-auto', '--approve-for-me', '-a', '--ask-for-approval', '-s', '--sandbox'];
             break;
@@ -189,11 +192,45 @@ export function hasExplicitPermissionFlag(agent: string, args: readonly string[]
     return false;
 }
 
+/**
+ * Dim's permission presets (`--permission PRESET`) that don't ask: read-only
+ * refuses every change without a word, workspace-write asks.
+ */
+const DIM_MODES: Record<string, HerdrObservedPermissionMode> = { 'full-access': 'bypass', 'auto-review': 'auto' };
+
+/** The preset args start Dim with, '' for none. */
+function dimPreset(args: readonly string[]): string {
+    let preset = '';
+    for (let i = 0; i < args.length && args[i] !== '--'; i++) {
+        if (args[i] === '--permission' && i + 1 < args.length) preset = args[++i];
+        else if (args[i].startsWith('--permission=')) preset = args[i].slice('--permission='.length);
+    }
+    return preset;
+}
+
+/**
+ * flags with the preset of mode. Dim keeps the preset in the session, so one
+ * opened again to ask is told so: without the flag it would stay on full
+ * access. A read-only chat asked to ask stays read-only.
+ */
+function applyDimPermission(flags: readonly string[], mode: HerdrPermissionMode): string[] {
+    if (mode === 'ask' && dimPreset(flags) === 'read-only') return [...flags];
+    const out = ['--permission', mode === 'bypass' ? 'full-access' : 'workspace-write'];
+    for (let i = 0; i < flags.length; i++) {
+        if (flags[i] === '--') return [...out, ...flags.slice(i)];
+        if (flags[i] === '--permission') i++;
+        else if (!flags[i].startsWith('--permission=')) out.push(flags[i]);
+    }
+    return out;
+}
+
 /** Infers 'ask', 'auto' (Claude Code), or 'bypass' from an agent's CLI flag list (without argv[0]). */
 export function permissionModeFromArgs(agent: string | null | undefined, args: readonly string[] | undefined): HerdrObservedPermissionMode | undefined {
     if (!supportsPermissionMode(agent)) return undefined;
     const list = args ?? [];
     switch (agent) {
+        case 'dim':
+            return DIM_MODES[dimPreset(list)] ?? 'ask';
         case 'codebuddy':
         case 'claude': {
             let mode: HerdrObservedPermissionMode = 'ask';
@@ -346,6 +383,8 @@ export function applyPermissionMode(agent: string, flags: readonly string[], mod
     if (!supportsPermissionMode(agent)) return [...flags];
     const out: string[] = [];
     switch (agent) {
+        case 'dim':
+            return applyDimPermission(flags, mode);
         case 'codebuddy':
         case 'claude':
             for (let i = 0; i < flags.length; i++) {

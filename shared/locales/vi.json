@@ -14,6 +14,8 @@
         "quit": "Thoát Alma"
     },
     "personal": {
+        "topicMoved": "Chủ đề mới, cuộc trò chuyện mới",
+        "topicBack": "Cuộc trò chuyện trước",
         "notice": {
             "approved": "Đã phê duyệt. Lần chạy đang tiếp tục.",
             "denied": "Đã từ chối.",
@@ -1067,6 +1069,8 @@
             "overBudget": "Tiến trình nền tạm dừng cho đến ngày mai.",
             "noLimit": "Không giới hạn",
             "report": "Báo kết quả về cuộc trò chuyện chính",
+            "newTopics": "Bắt đầu cuộc trò chuyện mới khi đổi chủ đề",
+            "newTopicsHint": "Cuộc trò chuyện cũ sẽ nằm trong Cuộc trò chuyện trước đây.",
             "routeEmail": "Email mới",
             "autoHandle": "Cho phép các tin nhắn này bắt đầu công việc",
             "autoHandleHint": "Khi tắt, chúng chỉ được ghi nhận",
@@ -1541,6 +1545,9 @@
             "unreadOpens": "Khi bấm vào tin nhắn chưa đọc",
             "unreadOpensChat": "Mở cuộc trò chuyện",
             "unreadOpensInbox": "Hiện trong hộp thư đến",
+            "openAtLaunch": "Mở khi khởi động",
+            "openAtLaunchNew": "Cuộc trò chuyện mới",
+            "openAtLaunchBot": "Trò chuyện với {{name}}",
             "inboxReminder": "Nhắc hộp thư đến hằng ngày"
         },
         "toolModel": {
@@ -1894,6 +1901,7 @@
             "codeFontFamily": "Phông chữ mã",
             "codeFontDefault": "Mặc định (Ioskeley Mono)",
             "fontSize": "Cỡ chữ",
+            "chatFontSize": "Cỡ chữ trò chuyện",
             "small": "Nhỏ",
             "medium": "Vừa",
             "large": "Lớn",
@@ -3882,6 +3890,7 @@
         "recordingElsewhere": "Đang ghi vào “{{title}}”. Nhấp để dừng",
         "processing": "Đang xử lý giọng nói...",
         "modelNotDownloaded": "Chưa tải mô hình giọng nói. Vào Cài đặt > Giọng nói để tải xuống.",
+        "needsCloudHere": "Máy tính này không có mô hình giọng nói riêng. Trên máy tính đã kết nối, hãy chọn nhà cung cấp đám mây trong Cài đặt > Giọng nói.",
         "noAudioData": "Không ghi được dữ liệu âm thanh",
         "noSound": "Micrô chỉ gửi tiếng im lặng. Hãy kiểm tra thiết bị đầu vào trong cài đặt âm thanh.",
         "noSpeech": "Không nhận dạng được giọng nói",
@@ -6946,6 +6955,11 @@
             "connect": "Kết nối",
             "fullScreen": "Toàn màn hình",
             "exitFullScreen": "Thoát toàn màn hình",
+            "pip": "Hình trong hình",
+            "newWindow": "Mở trong cửa sổ mới",
+            "bringBack": "Đưa về đây",
+            "inWindow": "Đang mở trong cửa sổ riêng",
+            "inPip": "Đang hiển thị ở chế độ Hình trong hình",
             "filesCount": "{{count}} tệp",
             "filesUpdate": "Hãy cập nhật Alma trên máy tính đó để sao chép tệp.",
             "filesReady": "{{name}} đã sẵn sàng để dán trên máy tính đó.",

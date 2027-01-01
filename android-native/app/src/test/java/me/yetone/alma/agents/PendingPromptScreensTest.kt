@@ -153,4 +153,44 @@ class PendingPromptScreensTest {
         // Nothing above the question: nothing to show.
         assertNull(PendingPrompt.parse("Pick one\n❯ 1. Red\n  2. Blue")!!.context)
     }
+
+    /** Claude Code opens a panel with a row of ▔ now (the user, 2027-01-01).
+     *  It was no rule to the reader, so the chat over the usage-limit menu
+     *  read as what the menu was about. */
+    @Test fun screenPanelsTopEdge() {
+        val limit = PendingPrompt.parse(listOf(
+            "⏺ The three releases are out and checked.",
+            "",
+            "> Continue",
+            "  ⎿  You've hit your weekly limit · resets Jan 7 at 2pm",
+            "",
+            "✻ Cogitated for 3s · done 6:56 PM",
+            "▔".repeat(60),
+            "  What do you want to do?",
+            "",
+            "  ❯ 1. Stop and wait for limit to reset",
+            "    2. Wait here, then continue automatically at Jan 7 at 2pm",
+            "    3. Switch to usage credits",
+            "",
+            "  enter to confirm · esc to cancel",
+        ).joinToString("\n"))!!
+        assertEquals("What do you want to do?", limit.question)
+        assertEquals(3, limit.options.size)
+        assertNull(limit.context)
+        val permission = PendingPrompt.parse(listOf(
+            "⏺ The three releases are out and checked.",
+            "▔".repeat(60),
+            " Bash command",
+            " Remove the build folder",
+            "╌".repeat(60),
+            " │ rm -rf build",
+            "╌".repeat(60),
+            " Do you want to proceed?",
+            " ❯ 1. Yes",
+            "   2. No",
+            "",
+            " Esc to cancel",
+        ).joinToString("\n"))!!
+        assertEquals(PendingPrompt.Context("Bash command", detail = listOf("Remove the build folder"), command = "rm -rf build"), permission.context)
+    }
 }

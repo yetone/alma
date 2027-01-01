@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 )
@@ -20,6 +19,13 @@ type VerifyOutput struct {
 	LogTail    string
 	FullOutput string
 	LogPath    string
+}
+
+// alwaysPasses is for the command "true", which leaves the whole decision to
+// the review. It is a word of sh: cmd on Windows has none, and said there that
+// every attempt had failed (X: @ClanceyPang). So no shell is asked for it.
+func alwaysPasses(command string) bool {
+	return strings.TrimSpace(command) == "true"
 }
 
 // RunVerify runs spec.Command inside worktreeDir (or its safe relative spec.Cwd),
@@ -37,19 +43,21 @@ func RunVerify(ctx context.Context, worktreeDir string, spec VerifySpec, extraEn
 		runDir = filepath.Join(worktreeDir, clean)
 	}
 
-	var cmd *exec.Cmd
-	if runtime.GOOS == "windows" {
-		cmd = exec.Command("cmd", "/C", spec.Command)
-	} else {
-		cmd = exec.Command("sh", "-c", spec.Command)
+	if alwaysPasses(spec.Command) {
+		if logPath != "" {
+			_ = os.MkdirAll(filepath.Dir(logPath), 0o755)
+			_ = os.WriteFile(logPath, nil, 0o644)
+		}
+		return VerifyOutput{LogPath: logPath}, nil
 	}
+
+	cmd := shellCommand(spec.Command)
 	cmd.Dir = runDir
 	env := append([]string(nil), os.Environ()...)
 	for k, v := range extraEnv {
 		env = append(env, k+"="+v)
 	}
 	cmd.Env = env
-	setProcGroup(cmd)
 
 	buf := &cappedBuffer{max: MaxLogBytes, head: 512 * 1024}
 	cmd.Stdout = buf
@@ -59,7 +67,7 @@ func RunVerify(ctx context.Context, worktreeDir string, spec VerifySpec, extraEn
 	timedOut, runErr := waitCmdWithTimeout(ctx, cmd, spec.EffectiveTimeout())
 	dur := time.Since(start).Milliseconds()
 
-	raw := buf.Bytes()
+	raw := readableOutput(buf.Bytes())
 	if logPath != "" {
 		_ = os.MkdirAll(filepath.Dir(logPath), 0o755)
 		_ = os.WriteFile(logPath, raw, 0o644)

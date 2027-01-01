@@ -14,6 +14,8 @@
     "quit": "Alma'ı Kapat"
   },
   "personal": {
+    "topicMoved": "Yeni konu, yeni sohbet",
+    "topicBack": "Önceki sohbet",
     "notice": {
       "approved": "Onaylandı. Çalışmaya devam ediliyor.",
       "denied": "Reddedildi.",
@@ -1068,6 +1070,8 @@
       "overBudget": "Arka plandaki çalışmalar yarın beklemeye devam eder.",
       "noLimit": "Sınır yok",
       "report": "Sonuçları ana sohbete raporla",
+      "newTopics": "Konu değişince yeni sohbet başlat",
+      "newTopicsHint": "Önceki sohbet Geçmiş sohbetler'e taşınır.",
       "routeEmail": "Yeni e-posta",
       "autoHandle": "Bu mesajlar iş başlatabilsin",
       "autoHandleHint": "Kapalıyken yalnızca not edilirler",
@@ -1542,6 +1546,9 @@
       "unreadOpens": "Okunmamış bir mesaja tıklayınca",
       "unreadOpensChat": "Sohbeti açar",
       "unreadOpensInbox": "Gelen kutusunda gösterir",
+      "openAtLaunch": "Açılışta aç",
+      "openAtLaunchNew": "Yeni sohbet",
+      "openAtLaunchBot": "{{name}} ile sohbet",
       "inboxReminder": "Günlük gelen kutusu hatırlatması"
     },
     "toolModel": {
@@ -1895,6 +1902,7 @@
       "codeFontFamily": "Kod Yazı Tipi",
       "codeFontDefault": "Varsayılan (Ioskeley Mono)",
       "fontSize": "Yazı Tipi Boyutu",
+      "chatFontSize": "Sohbet Yazı Tipi Boyutu",
       "small": "Küçük",
       "medium": "Orta",
       "large": "Büyük",
@@ -3883,6 +3891,7 @@
     "recordingElsewhere": "“{{title}}”’ye kaydediliyor. Durdurmak için tıklayın",
     "processing": "Ses işleniyor...",
     "modelNotDownloaded": "Konuşma modeli indirilmedi. İndirmek için Ayarlar > Konuşma'ya gidin.",
+    "needsCloudHere": "Bu bilgisayarın kendi konuşma modeli yok. Bağlı bilgisayarda Ayarlar > Konuşma bölümünden bir bulut sağlayıcı seçin.",
     "noAudioData": "Ses verisi yakalanamadı",
     "noSound": "Mikrofon yalnızca sessizlik gönderdi. Ses ayarlarınızda giriş cihazını kontrol edin.",
     "noSpeech": "Konuşma algılanamadı",
@@ -6977,6 +6986,11 @@
       "connect": "Bağlan",
       "fullScreen": "Tam Ekran",
       "exitFullScreen": "Tam Ekrandan Çık",
+      "pip": "Resim İçinde Resim",
+      "newWindow": "Yeni pencerede aç",
+      "bringBack": "Geri Getir",
+      "inWindow": "Kendi penceresinde açık",
+      "inPip": "Resim İçinde Resim olarak gösteriliyor",
       "filesCount": "{{count}} dosya",
       "filesUpdate": "Dosya kopyalamak için o bilgisayardaki Alma'yı güncelleyin.",
       "filesReady": "{{name}} o bilgisayarda yapıştırılmaya hazır.",

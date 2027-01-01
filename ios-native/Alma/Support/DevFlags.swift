@@ -82,6 +82,9 @@ enum DevFlags {
     static let screenMouse = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_MOUSE"] ?? ""
     /// Float the Mac-screen thumbnail over the chat from the start.
     nonisolated(unsafe) static let screenPIP = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_PIP"] == "1"
+    /// The remote desktop's Picture in Picture goes up in name only, for a
+    /// simulator that has none (an iPhone's).
+    nonisolated static let screenPiPStandIn = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_PIP_STANDIN"] == "1"
     /// Float the sidebar-browser thumbnail over the chat from the start.
     nonisolated(unsafe) static let browserPIP = ProcessInfo.processInfo.environment["ALMA_DEV_BROWSER_PIP"] == "1"
     /// Open the full-screen Mac screen as soon as the chat is up.

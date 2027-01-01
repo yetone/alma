@@ -91,6 +91,11 @@ struct ScreenFullView: View {
     /// Flat, neither folded nor folding: the picture has the whole screen
     /// and the bar hides behind its handle.
     private var flat: Bool { !shownLaptop && !deckShown }
+    /// The picture floats in the system's Picture in Picture: the page
+    /// shows a note in its place (ScreenAwayNote).
+    private var away: Bool { SystemPiP.shared.shows(live) }
+    /// The page is the whole of a window of its own (ScreenWindow).
+    @Environment(\.inScreenWindow) private var ownWindow
     /// The bar is over the picture: put down by hand, or while there is no
     /// picture to cover (connecting, an error: the status and Close matter).
     private var chromeUp: Bool { chromeShown || !live.hasPicture }
@@ -361,7 +366,7 @@ struct ScreenFullView: View {
             }
         }
         .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.2), value: gameRaw)
-        .onChange(of: game == .controller && live.bound, initial: true) { _, on in
+        .onChange(of: game == .controller && live.bound && !away, initial: true) { _, on in
             if on { gameController.start(live) } else { gameController.stop() }
         }
         .onDisappear { gameController.stop() }
@@ -373,7 +378,7 @@ struct ScreenFullView: View {
             Color.clear.ignoresSafeArea()
                 .onGeometryChange(for: [CGFloat].self) { g in
                     [g.size.width, g.size.height, g.safeAreaInsets.top, g.safeAreaInsets.leading, g.safeAreaInsets.trailing]
-                } action: { _ in housing = ScreenHousing.read(Self.keyWindow) }
+                } action: { _ in housing = ScreenHousing.read(live.pageWindow) }
         }
         .onChange(of: flat) { _, now in if !now { chromeShown = false } }
         // The Control picker covers the page: the bar goes away under it,
@@ -437,17 +442,20 @@ struct ScreenFullView: View {
         // above both bars.
         .overlay { ScreenTargetPanel(live: live, host: .fullScreen) }
         .overlay { ScreenWindowWallPanel(live: live) }
+        .modifier(ScreenAwayNote(live: live, onClose: close))
         // Flat, nothing of the phone's own over the picture: no status bar,
         // the home indicator fading, and every edge the picture reaches
         // answers the picture first: a pull from the top (the Mac's menu
         // bar) only shows the system's tab, a swipe up from the bottom
         // (its Dock) only the home indicator, and a tap there clicks.
         .statusBarHidden(landscape || flat)
-        .persistentSystemOverlays(flat ? .hidden : .automatic)
-        .defersSystemGestures(on: flat ? .all : [])
+        .persistentSystemOverlays(flat && !away ? .hidden : .automatic)
+        .defersSystemGestures(on: flat && !away ? .all : [])
         .preferredColorScheme(.dark)
         .onAppear {
             arrive()
+            // ScreenWindow holds the one in its window.
+            guard !ownWindow else { return }
             live.retain()
             OrientationLock.screenPagesShown += 1
             Log.view.info("screen page: appeared (mask \(OrientationLock.describe(OrientationLock.mask)), sideways \(OrientationLock.isSideways))")
@@ -482,6 +490,7 @@ struct ScreenFullView: View {
             #endif
         }
         .onDisappear {
+            guard !ownWindow else { return }
             live.release()
             OrientationLock.screenPagesShown -= 1
             Log.view.info("screen page: disappeared")
@@ -1149,7 +1158,9 @@ struct ScreenFullView: View {
         .foregroundStyle(Theme.Text.primary)
         .floatingChrome(Circle(), interactive: false, when: !rail)
         .popover(isPresented: $sessionShown, arrowEdge: rail ? .trailing : .top) {
-            ScreenSessionSheet(live: live, onDisconnect: close)
+            ScreenSessionSheet(live: live, ownWindow: ownWindow) {
+                if ownWindow { ScreenWindow.shared.disconnect(live) } else { close() }
+            }
         }
         .accessibilityLabel("Session")
         .accessibilityIdentifier("screen.more")
@@ -1255,6 +1266,8 @@ struct ScreenFullView: View {
         if live.unlockAtComputer { return live.unlockStatus }
         if live.windowClosedNotice { return String(localized: "The window was closed") }
         if live.clipboardNotice { return String(localized: "Copied from the computer") }
+        if live.windowFailed { return String(localized: "The window could not open") }
+        if live.pipFailed { return String(localized: "Picture in Picture could not start") }
         return live.pictureStatus(detail: linkDetail)
     }
 
@@ -1264,13 +1277,12 @@ struct ScreenFullView: View {
     /// shrinks before the keyboard's notification comes (a floor kept while
     /// it was "down" was already the lifted one), and the proxy's bottom
     /// inset counts the keyboard even once the page has shrunk above it.
-    private static var restFloor: CGFloat? {
-        keyWindow.map { $0.bounds.height - $0.safeAreaInsets.bottom }
+    private var restFloor: CGFloat? {
+        live.pageWindow.map { $0.bounds.height - $0.safeAreaInsets.bottom }
     }
 
     static var keyWindow: UIWindow? {
-        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows).first { $0.isKeyWindow }
+        AppScenes.mains.flatMap(\.windows).first { $0.isKeyWindow }
     }
 
     nonisolated static func probe(told: CGSize?, display: CGSize, container: CGRect) -> String {
@@ -1283,7 +1295,7 @@ struct ScreenFullView: View {
     /// hidden, the home indicator's. The page fills to the window's bottom
     /// edge; the picture keeps to what the bars leave.
     private var restBottom: CGFloat? {
-        Self.restFloor.map { $0 - (barTop == nil ? 0 : barHeight) }
+        restFloor.map { $0 - (barTop == nil ? 0 : barHeight) }
     }
 
     nonisolated static func text(_ r: CGRect) -> String {
@@ -1327,7 +1339,7 @@ struct ScreenFullView: View {
                 // doesn't. (The bottom's tallest yet kept the bar-less
                 // bottom once the bar was hidden or not yet measured, and
                 // left the pad 140 less the bar: a 6-point sliver.)
-                let rest = Self.restFloor
+                let rest = restFloor
                 let lifted = rest.map { frame.maxY < $0 - 1 } ?? false
                 let steadyBottom = lifted ? max(bottom, rest! - barRoom - frame.minY) : bottom
                 // Flat, the picture starts under the camera's housing: over
@@ -1337,7 +1349,7 @@ struct ScreenFullView: View {
                 // edge: its inset stays tall with the status bar gone and
                 // no camera there, a black band across its top (photo,
                 // 2026-12-07 04:55). Sideways the housing has no top.
-                let window = Self.keyWindow
+                let window = live.pageWindow
                 let (top, sides) = clearance(frame, window: window, railed: railed)
                 // On the rail's screen the picture (and the pad under it)
                 // keeps clear of the rail's column.
@@ -1388,7 +1400,7 @@ struct ScreenFullView: View {
                                 tellsCanvas: shownLaptop || !deckShown)
                         .frame(width: area.picture.width, height: area.picture.height)
                         .offset(x: area.picture.minX, y: area.picture.minY)
-                        .background { HardwareKeyCatcher(live: live).frame(width: 1, height: 1) }
+                        .background { if !away { HardwareKeyCatcher(live: live).frame(width: 1, height: 1) } }
                         .onAppear {
                             guard DevFlags.browserZoom > 1, zoom.scale == 1 else { return }
                             zoom = PageZoom(scale: CGFloat(DevFlags.browserZoom), offset: .zero)
@@ -1510,7 +1522,7 @@ struct ScreenFullView: View {
     private func firstRoom(_ g: GeometryProxy) -> CGSize? {
         guard fitPhone, flat,
               !(live.mouseMode && !landscape && !wide && (padOn || (keysPad && showsKeys))),
-              let window = Self.keyWindow else { return nil }
+              let window = live.pageWindow else { return nil }
         let frame = g.frame(in: .global)
         // The rail comes with the picture (`railed`).
         let (top, sides) = clearance(frame, window: window, railed: railColumn > 0)

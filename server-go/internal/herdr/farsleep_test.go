@@ -388,6 +388,60 @@ func TestFarChatFallsAsleepAndWakesThere(t *testing.T) {
 	g.asleep("hc:box/t1", false)
 }
 
+// Told that it changed, the list is read at once: a chat is written down as
+// asleep after its terminal is seen without the agent.
+func TestFarSleepReadAgain(t *testing.T) {
+	home := farHome(t)
+	going := farEntry("hc:t1", farSession)
+	going.Set("asleep", false)
+	writeFarSleeping(t, home, going)
+	g := newFarRig(t, home, farShell())
+	g.read(0)
+	g.settle()
+	g.asleep("hc:box/t1", false)
+	writeFarSleeping(t, home, farEntry("hc:t1", farSession))
+	n := g.asked()
+	g.src.Far.Again("nobody")
+	if g.asked() != n {
+		t.Error("a computer it knows nothing of was asked")
+	}
+	g.r.farStates().slept("box") // as its Alma's word of it does
+	g.asleep("hc:box/t1", true)
+	g.settle()
+	if got := g.asked() - n; got != 1 {
+		t.Errorf("asked %d times", got)
+	}
+	// While it is being read: once more after it, not at the same time.
+	g.src.Far.mu.Lock()
+	l := g.src.Far.machines["box"]
+	l.running = true
+	g.src.Far.mu.Unlock()
+	g.src.Far.Again("box")
+	g.src.Far.Again("box")
+	if got := g.asked() - n; got != 1 {
+		t.Fatalf("read twice at a time: %d", got)
+	}
+	g.src.Far.told("box", l, g.src.Far.read("box", l))
+	g.settle()
+	if got := g.asked() - n; got != 3 {
+		t.Errorf("asked %d times in all", got)
+	}
+}
+
+// The list is made anew when another computer's sleeping chats changed, and
+// only then.
+func TestFarSleepTold(t *testing.T) {
+	told := 0
+	f := &FarSleep{Changed: func() { told++ }}
+	f.told("box", &farSleepLook{}, false)
+	if told != 0 {
+		t.Error("told of nothing")
+	}
+	if f.told("box", &farSleepLook{}, true); told != 1 {
+		t.Error("not told")
+	}
+}
+
 // The list is asked for seldom while nothing changes, and soon once a
 // terminal does.
 func TestFarSleepReadsAreFew(t *testing.T) {

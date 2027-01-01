@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -26,6 +27,10 @@ func TestGetDaemonAndVersion(t *testing.T) {
 		}
 		if _, exists := body["daemon"]; exists {
 			t.Fatalf("expected daemon key to be omitted when false, got %v", body["daemon"])
+		}
+		// The other computers' Almas look for it (herdr farKnows).
+		if !strings.HasPrefix(w.Body.String(), `{"status":"ok",`) || !strings.Contains(w.Body.String(), `"far":1`) {
+			t.Fatal(w.Body)
 		}
 		if body["version"] != "0.4.2752" {
 			t.Fatalf("version = %v, want 0.4.2752", body["version"])

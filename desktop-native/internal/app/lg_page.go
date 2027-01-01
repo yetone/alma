@@ -146,7 +146,7 @@ func (a *App) lgHost() string {
 		return ""
 	}
 	if h, _, ok := herdr.AgentsRoute(route); ok {
-		if h == herdr.LocalHostID {
+		if h, _ = hdFarSplit(h); h == herdr.LocalHostID {
 			return ""
 		}
 		return h

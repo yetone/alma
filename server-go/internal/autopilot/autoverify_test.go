@@ -117,3 +117,73 @@ func TestResolveVerifyEmptyRepoReviewFallback(t *testing.T) {
 		t.Fatalf("expected review gate fallback, got %+v", res.Verify)
 	}
 }
+
+// The fallback is no command of Windows' cmd, and needs no shell anywhere.
+func TestTheReviewFallbackNeedsNoShell(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	log := filepath.Join(dir, "logs", "a.log")
+	out, err := RunVerify(context.Background(), dir, VerifySpec{Command: " true "}, nil, log)
+	if err != nil || out.ExitCode != 0 || out.TimedOut {
+		t.Fatalf("%+v, %v", out, err)
+	}
+	if _, err := os.Stat(log); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A model froze the file that the task was about, and the finished work was
+// turned down for touching it (X: @ClanceyPang).
+func TestTheTasksOwnFileIsNotFrozen(t *testing.T) {
+	const passFail, metric = `null`, `{"name":"ms","parser":"regex","pattern":"([0-9]+) ms","direction":"lower"}`
+	for _, c := range []struct{ name, command, metric, frozen, targets, want string }{
+		{"the result the command reads", `python -c \"open('report.txt').read()\"`, passFail, `"report.txt"`, ``, ""},
+		{"by a pattern", `findstr done docs/report.txt`, passFail, `"docs/*.txt","*_test.go"`, ``, "*_test.go"},
+		{"the model's own target", `node bench.mjs`, metric, `"src/solve.js","bench.mjs"`, `"src/solve.js"`, "bench.mjs"},
+		{"tests to be written", `go test ./...`, passFail, `"**/*_test.go"`, `"a/a_test.go"`, ""},
+		{"tests and scripts stay", `sh ci/check.sh && pytest tests/`, passFail, `"ci/check.sh","tests/**","*.spec.ts"`, `"src/a.py"`, "ci/check.sh,tests/**,*.spec.ts"},
+		{"data of a benchmark stays", `node bench.mjs data.json`, metric, `"data.json"`, `"src/a.js"`, "data.json"},
+		{"a file the user wants left alone", `go test ./...`, passFail, `"LICENSE"`, `"main.go"`, "LICENSE"},
+	} {
+		spec, err := parseLLMVerifyJSON(`{"command":"` + c.command + `","metric":` + c.metric + `,"frozenPaths":[` + c.frozen + `],"targetPaths":[` + c.targets + `]}`)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if got := strings.Join(spec.FrozenPaths, ","); got != c.want {
+			t.Errorf("%s: frozen %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestTheModelIsToldTheShell(t *testing.T) {
+	if s := buildAutoVerifyUserPrompt(RepoSignals{}, nil, "", "a", ""); !strings.Contains(s, "- Host shell: ") {
+		t.Errorf("%q", s)
+	}
+	if !strings.Contains(hostShell("windows"), "cmd.exe") || !strings.Contains(hostShell("linux"), "sh -c") {
+		t.Errorf("%q, %q", hostShell("windows"), hostShell("linux"))
+	}
+}
+
+// The judge sees the change without a shell's help: uncommitted work first,
+// else the last commit.
+func TestTheJudgeSeesTheChange(t *testing.T) {
+	dir := initTestRepo(t)
+	ctx := context.Background()
+	put(t, dir, map[string]string{"story.txt": "once upon a time\n"})
+	if _, err := gitRun(ctx, dir, "add", "-A"); err != nil {
+		t.Fatal(err)
+	}
+	if s := recentDiff(ctx, dir); !strings.Contains(s, "+once upon a time") || !strings.Contains(s, "story.txt | 1 +") {
+		t.Errorf("not committed: %q", s)
+	}
+	if _, err := gitRun(ctx, dir, "commit", "-m", "the story"); err != nil {
+		t.Fatal(err)
+	}
+	if s := recentDiff(ctx, dir); !strings.Contains(s, "the story") || !strings.Contains(s, "+once upon a time") {
+		t.Errorf("committed: %q", s)
+	}
+	put(t, dir, map[string]string{"story.txt": strings.Repeat("很久很久以前\n", 9000)})
+	if s := recentDiff(ctx, dir); len(s) > 13000 || strings.ToValidUTF8(s, "") != s {
+		t.Errorf("%d bytes", len(s))
+	}
+}

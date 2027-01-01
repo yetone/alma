@@ -135,6 +135,7 @@ class LeadTest {
         assertEquals("Antigravity", LeadL.agent("agy"))
         assertEquals("Grok Build", LeadL.agent("grok"))
         assertEquals("CodeBuddy Code", LeadL.agent("codebuddy"))
+        assertEquals("Dim", LeadL.agent("dim"))
     }
 
     @Test fun handoffRequest() {

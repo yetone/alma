@@ -166,7 +166,13 @@ func gwFetchBytes(a *App, client *api.Client, u string) ([]byte, error) {
 // thread. A client-only window has no local client, even with a live pane.
 func (a *App) gwImageClient(u string) *api.Client {
 	if key := hdcLbChats[u]; key != "" {
-		if ps := a.hdcSt().panes[key]; ps != nil && ps.sel != nil && ps.sel.Remote {
+		ps := a.hdcSt().panes[key]
+		if ps != nil && ps.sel.far() {
+			if c, err := a.artHdClient(a.artSFor(true), ps.sel); err == nil && c != nil && strings.HasPrefix(u, c.Base+"/") {
+				return c // hdcOwnerURL's
+			}
+		}
+		if ps != nil && ps.sel != nil && ps.sel.Remote {
 			b := ps.sel.Backend
 			if b == nil {
 				return nil

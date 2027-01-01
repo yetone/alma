@@ -69,6 +69,7 @@ func (a *App) uiLanguageValue() string {
 var generalAdvancedAnchors = map[string]bool{
 	"settings-general-translate-to":       true,
 	"settings-general-app-icon":           true,
+	persLaunchAnchor:                      true,
 	ibxUnreadAnchor:                       true,
 	ibxDailyAnchor:                        true,
 	"settings-general-windows-shell":      true,
@@ -182,8 +183,9 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 						s.set("general.translateTo", v)
 					}
 				}}))
-			a.ibxUnreadRow(c, p) // ibx_open.go (X: @Hikamous_desu)
-			a.ibxDailyRow(c, p)  // ibx_daily.go
+			a.persLaunchRow(c, p) // pers_topic.go
+			a.ibxUnreadRow(c, p)  // ibx_open.go (X: @Hikamous_desu)
+			a.ibxDailyRow(c, p)   // ibx_daily.go
 			a.generalAppIconRow(c, p)
 			if runtime.GOOS == "windows" { // the Bash tool's shell
 				shells := []selOpt{

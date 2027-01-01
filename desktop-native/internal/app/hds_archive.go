@@ -39,8 +39,8 @@ type hdsArchive struct {
 
 // hdsArchivablePane is the pane a tab's Archive acts on: the tab's only
 // pane, with an agent that can open its session again; "" otherwise. A chat
-// on a computer added over SSH stays open there: its session could not be
-// opened again from here.
+// on a computer added over SSH goes on that computer's own list, which the
+// server shows with this one's and reopens from.
 func hdsArchivablePane(snap herdr.Snapshot, tabID string) string {
 	var only *herdr.Pane
 	for i := range snap.Panes {
@@ -52,7 +52,7 @@ func hdsArchivablePane(snap herdr.Snapshot, tabID string) string {
 		}
 		only = &snap.Panes[i]
 	}
-	if only == nil || only.SessionID == "" || hdsPaneMachine(snap, *only) != "" {
+	if only == nil || only.SessionID == "" {
 		return ""
 	}
 	agent := only.Agent
@@ -65,13 +65,33 @@ func hdsArchivablePane(snap herdr.Snapshot, tabID string) string {
 	return only.ID
 }
 
-// hdsPaneMachine names the added computer a chat runs on; "" for the one its
-// list is read from (a WSL distro is that one's own).
-func hdsPaneMachine(snap herdr.Snapshot, pane herdr.Pane) string {
-	if ws := snap.FindWorkspace(pane.WorkspaceID); ws != nil {
-		return ws.Machine
+// hdsArchivable is hdsArchivablePane of a tab in sel's list, "" for a chat
+// whose computer was just seen to have no Alma: the list it would go on is
+// that Alma's.
+func (a *App) hdsArchivable(sel hdsSel, tabID string) string {
+	id := hdsArchivablePane(sel.State.Snapshot, tabID)
+	if id == "" {
+		return ""
 	}
-	return ""
+	for _, p := range sel.State.Snapshot.Panes {
+		if p.ID == id && a.hdsNoAlma(sel, p) {
+			return ""
+		}
+	}
+	return id
+}
+
+// hdsNoAlma is whether pane's chat runs on a machine (hc) that was last seen
+// to have no Alma to ask. One never asked is asked now, and taken to have
+// one until it says.
+func (a *App) hdsNoAlma(sel hdsSel, pane herdr.Pane) bool {
+	ws := sel.State.Snapshot.FindWorkspace(pane.WorkspaceID)
+	if sel.Host == nil || ws == nil || ws.Machine == "" {
+		return false
+	}
+	on := &hdcSel{HostID: sel.Host.ID, Remote: sel.Host.Remote, Machine: ws.Machine}
+	s := a.artSFor(true)
+	return !a.hdFarHas(s, on) && s.hdFarOf(on).none
 }
 
 // hdsArchivePane archives a chat: its tab closes, and it goes on the list.

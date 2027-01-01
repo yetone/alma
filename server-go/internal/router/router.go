@@ -41,6 +41,7 @@ type Registry struct {
 	pattern []*patternRoute     // routes with :params or {*wildcards}, in registration order
 	ws      map[string]*WSRoute // "/path"
 	wsPre   []*WSRoute          // "/ws/x/": every path under it
+	around  map[string]func(rt *Route, next Handler) Handler
 	enabled func(group string) bool
 }
 
@@ -66,6 +67,25 @@ func (g *Registry) Handle(method, path, group string, wantBody bool, h Handler) 
 		return
 	}
 	g.routes[method+" "+normalize(path)] = rt
+}
+
+// Around has f answer a group's requests, the routes registered later too:
+// f is given the route a request matched (its Path as registered) and the
+// handler that would have answered it. One f a group.
+func (g *Registry) Around(group string, f func(rt *Route, next Handler) Handler) {
+	if g.around == nil {
+		g.around = map[string]func(*Route, Handler) Handler{}
+	}
+	g.around[group] = f
+}
+
+func (g *Registry) wrapped(rt *Route) *Route {
+	if g.around[rt.Group] == nil {
+		return rt
+	}
+	cp := *rt
+	cp.Handler = g.around[rt.Group](rt, rt.Handler)
+	return &cp
 }
 
 type patternRoute struct {
@@ -148,7 +168,7 @@ func (g *Registry) lookupPattern(method, p string) *Route {
 			// Express takes the first match; a switched-off route is Node's.
 			return nil
 		}
-		h := pr.Handler
+		h := g.wrapped(pr.Route).Handler // inside, so that it can read the params
 		cp := *pr.Route
 		if bad {
 			cp.Handler = func(http.ResponseWriter, *http.Request, []byte, bool) error { return httpx.ErrDefer }
@@ -190,7 +210,7 @@ func (g *Registry) Lookup(r *http.Request) *Route {
 	if !g.enabled(rt.Group) {
 		return nil
 	}
-	return rt
+	return g.wrapped(rt)
 }
 
 // LookupWS returns the enabled Go WebSocket endpoint for r, if any. The ws

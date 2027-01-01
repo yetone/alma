@@ -93,6 +93,14 @@ var extraRestartFlags = map[string]flagTable{
 		dropBool:  []string{"-c", "--continue", "-p", "--print", "--fork-session", "--resume-create-missing", "--worktree", "-w"},
 		dropValue: []string{"--session-id", "--worktree-branch"},
 	},
+	"dim": {
+		value: []string{"--model", "--provider", "--effort", "--autocompact", "--permission", "--cwd", "--home", "--target", "--server",
+			"--model-config", "--env"},
+		boolean:   []string{"--fullscreen", "--scrollback", "--no-tui"},
+		dropBool:  []string{"--worktree"}, // the chat's folder is that worktree already
+		dropValue: []string{"-p", "--prompt", "--image", "--worktree-base", "--worktree-branch"},
+		dropSub:   []string{"tui"},
+	},
 	"devin": {
 		value:     []string{"--model", "--permission-mode", "--config", "--process-model", "--verbosity", "--respect-workspace-trust"},
 		boolean:   []string{"--sandbox", "--cloud"},
@@ -116,7 +124,10 @@ var extraRestartFlags = map[string]flagTable{
 }
 
 // programNames are the names an agent's program goes by.
-var programNames = map[string][]string{"agy": {"agy", "antigravity", "antigravity-cli"}}
+var programNames = map[string][]string{
+	"agy": {"agy", "antigravity", "antigravity-cli"},
+	"dim": {"dima", "dimcode", "dim"},
+}
 
 // programAt is where argv names the agent's program, -1 for nowhere: by its
 // name, as a path of either kind and with Windows's or a script's extension
@@ -150,8 +161,10 @@ func programAt(agent string, argv []string) int {
 func isResumable(agent string) bool { _, ok := restartFlags[agent]; return ok }
 
 // canRestart is whether an agent is started again in its pane on the session
-// it has: a CodeBuddy too, whose chats can't be slept or archived yet.
-func canRestart(agent string) bool { return isResumable(agent) || agent == "codebuddy" }
+// it has: a CodeBuddy or a Dim too, whose chats can't be slept or archived yet.
+func canRestart(agent string) bool {
+	return isResumable(agent) || agent == "codebuddy" || agent == "dim"
+}
 
 // keptFlags is the command line's flags but the session it opened and a
 // first prompt.
@@ -500,6 +513,10 @@ func (h *hubSession) restartAgentWithOptions(paneID, thenPrompt, fallbackAgent, 
 	}
 	if session == "" && fallbackSession != "" {
 		session = fallbackSession
+	}
+	if session == "" && agent == "dim" {
+		// A Dim's session is found by Alma, so only its own list knows it.
+		session = h.s.Runtime.SessionInSnapshot(paneID)
 	}
 	hasLiveAgent := pane.agent != nil && *pane.agent != ""
 	if session == "" && (permissionMode == "" || !hasLiveAgent) {

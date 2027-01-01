@@ -196,6 +196,19 @@ func (s *Service) HandoffAndTransferWatch(
 		out.AccountID = targetAccount
 	}
 
+	// Mark the newly opened pane as task-spawned so idle sleep works normally.
+	if out.PaneID != "" {
+		s.markSpawned(out.PaneID)
+	}
+	newWatch := s.paneHandedOff(ctx, oldPane, out, fromAgent, fromAccountID, reason, sig)
+	s.Runtime.Hub.Kick()
+	return out, newWatch, nil
+}
+
+// paneHandedOff moves what this Alma does for a chat to the one that goes on
+// with it: its timers end, and who follows it follows the new one (the watch
+// it returns, nil without one).
+func (s *Service) paneHandedOff(ctx context.Context, oldPane string, out *HandoffPaneOutput, fromAgent, fromAccountID, reason string, sig *FailoverSignal) *jsonx.Object {
 	// Cancel any pending auto-resume and retry/stop timers on the old pane.
 	if s.Runtime.Resume != nil {
 		s.Runtime.Resume.Cancel(oldPane)
@@ -206,40 +219,30 @@ func (s *Service) HandoffAndTransferWatch(
 	if s.Runtime.Follow != nil {
 		s.Runtime.Follow.CancelTimers(oldPane)
 	}
-	// Mark the newly opened pane as task-spawned so idle sleep works normally.
-	if out.PaneID != "" {
-		s.markSpawned(out.PaneID)
+	if out.PaneID == "" {
+		return nil
 	}
-
 	// Atomically migrate TaskWatches if the old pane was followed.
 	var newWatch *jsonx.Object
-	if w != nil && out.PaneID != "" {
+	if s.Runtime.Watches.Get(oldPane) != nil {
 		if reason == "" {
+			reason = "handoff"
 			if sig != nil {
 				reason = sig.Kind
-			} else {
-				reason = "handoff"
 			}
 		}
 		newWatch = s.Runtime.Watches.Transfer(oldPane, out.PaneID, out.Agent, out.AccountID, out.Workspace, out.WorkspaceID, fromAgent, fromAccountID, reason)
+		account := ""
+		if a := firstOf(out.AccountName, out.AccountID); a != "" {
+			account = ":" + a
+		}
 		log.Printf("[HerdrFailover] %s [%s] -> %s [%s%s] (reason=%s, handoffs=%v)",
-			oldPane, fromAgent, out.PaneID, out.Agent,
-			func() string {
-				if out.AccountName != "" {
-					return ":" + out.AccountName
-				}
-				if out.AccountID != "" {
-					return ":" + out.AccountID
-				}
-				return ""
-			}(),
-			reason, newWatch.Val("handoffCount"))
+			oldPane, fromAgent, out.PaneID, out.Agent, account, reason, newWatch.Val("handoffCount"))
 	}
-	if s.OnPaneHandedOff != nil && out.PaneID != "" {
+	if s.OnPaneHandedOff != nil {
 		s.OnPaneHandedOff(ctx, oldPane, out.PaneID)
 	}
-	s.Runtime.Hub.Kick()
-	return out, newWatch, nil
+	return newWatch
 }
 
 // failoverCandidatesRoute is GET /api/herdr/failover-candidates.
@@ -295,7 +298,7 @@ func (s *Service) handoffRoute(w http.ResponseWriter, r *http.Request, body []by
 		toAgent = trimmedStr(b.Val("agent"))
 	}
 	if toAgent != "" && !isTaskAgent(toAgent) {
-		rpcError(w, r, 400, "bad_request", "to agent must be one of claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok or codebuddy")
+		rpcError(w, r, 400, "bad_request", "to agent must be one of claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok, codebuddy or dim")
 		return nil
 	}
 	account := trimmedStr(b.Val("account"))

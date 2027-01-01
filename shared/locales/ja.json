@@ -14,6 +14,8 @@
         "quit": "Alma を終了"
     },
     "personal": {
+        "topicMoved": "話題が変わったので、新しいチャットで続けます",
+        "topicBack": "前のチャット",
         "notice": {
             "approved": "許可しました。実行を続けています。",
             "denied": "断りました。",
@@ -1177,6 +1179,8 @@
             "overBudget": "明日までバックグラウンド実行を停止しています。",
             "noLimit": "上限なし",
             "report": "結果をメインのチャットに報告",
+            "newTopics": "話題が変わったら新しいチャットを始める",
+            "newTopicsHint": "前のチャットは「過去のチャット」に移ります。",
             "routeEmail": "新着メール",
             "autoHandle": "これらのメッセージで作業を始める",
             "autoHandleHint": "オフの場合は記録のみ",
@@ -1647,6 +1651,9 @@
             "unreadOpens": "未読メッセージをクリックしたとき",
             "unreadOpensChat": "チャットを開く",
             "unreadOpensInbox": "受信箱で表示する",
+            "openAtLaunch": "起動時に開く",
+            "openAtLaunchNew": "新しいチャット",
+            "openAtLaunchBot": "{{name}} とのチャット",
             "inboxReminder": "受信箱の毎日のリマインダー"
         },
         "toolModel": {
@@ -1883,6 +1890,7 @@
             "codeFontFamily": "コードフォント",
             "codeFontDefault": "デフォルト（Ioskeley Mono）",
             "fontSize": "フォントサイズ",
+            "chatFontSize": "チャットのフォントサイズ",
             "small": "小",
             "medium": "中",
             "large": "大",
@@ -3882,6 +3890,7 @@
         "recordingElsewhere": "「{{title}}」に録音中。クリックで停止",
         "processing": "音声を処理中...",
         "modelNotDownloaded": "音声モデルがダウンロードされていません。設定 > 音声 でダウンロードしてください。",
+        "needsCloudHere": "このコンピュータには音声モデルがありません。接続先のコンピュータの 設定 > 音声 でクラウドプロバイダーを選んでください。",
         "noAudioData": "音声データがキャプチャされませんでした",
         "noSound": "マイクから無音しか届きませんでした。サウンド設定で入力デバイスを確認してください。",
         "noSpeech": "音声を認識できませんでした",
@@ -6985,6 +6994,11 @@
             "connect": "接続",
             "fullScreen": "フルスクリーン",
             "exitFullScreen": "フルスクリーンを終了",
+            "pip": "ピクチャーインピクチャー",
+            "newWindow": "新しいウインドウで開く",
+            "bringBack": "元に戻す",
+            "inWindow": "別のウインドウで表示中",
+            "inPip": "ピクチャーインピクチャーで表示中",
             "filesCount": "{{count}} 個のファイル",
             "filesUpdate": "ファイルをコピーするには、相手のコンピュータの Alma を更新してください。",
             "filesReady": "{{name}} を相手のコンピュータで貼り付けられます。",

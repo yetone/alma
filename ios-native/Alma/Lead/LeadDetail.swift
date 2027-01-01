@@ -350,18 +350,22 @@ struct LeadAskCard: View {
     let sendTitle: String?
     /// The name of what asks, when it is on the page already.
     let known: String
+    /// The most of the card that what it is about may take: past it that
+    /// scrolls by itself, and the answers stay where they can be tapped.
+    let aboutRoom: CGFloat?
     /// Told of each change, to keep what was picked and written.
     let kept: ((LeadAskDraft) -> Void)?
     let send: ([LeadAskAnswer], Int) -> Void
     @State private var draft: LeadAskDraft
     @FocusState private var focused: Int?
 
-    init(ask: LeadAsk, sending: Int?, draft: LeadAskDraft? = nil, sendTitle: String? = nil, known: String = "",
+    init(ask: LeadAsk, sending: Int?, draft: LeadAskDraft? = nil, sendTitle: String? = nil, known: String = "", aboutRoom: CGFloat? = nil,
          kept: ((LeadAskDraft) -> Void)? = nil, send: @escaping ([LeadAskAnswer], Int) -> Void) {
         self.ask = ask
         self.sending = sending
         self.sendTitle = sendTitle
         self.known = known
+        self.aboutRoom = aboutRoom
         self.kept = kept
         self.send = send
         _draft = State(initialValue: draft ?? LeadAskDraft(ask))
@@ -381,32 +385,21 @@ struct LeadAskCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if !title.isEmpty {
-                HStack(spacing: 6) {
-                    if ask.source == .approval {
-                        if !plain {
-                            Image(systemName: "hand.raised.fill").foregroundStyle(ask.danger ? Theme.Text.destructive : Theme.Status.waiting)
+            if let aboutRoom {
+                if !title.isEmpty || !ask.detail.isEmpty || !ask.code.isEmpty {
+                    PromptCardLayout(spacing: 0, room: aboutRoom) {
+                        ScrollView(.vertical) {
+                            VStack(alignment: .leading, spacing: 12) { about }
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        // The server words it in English; a known one reads
-                        // in the app's language.
-                        Text(LocalizedStringKey(ask.title))
-                    } else {
-                        Text(ask.title)
+                        .scrollBounceBehavior(.basedOnSize)
+                        .layoutValue(key: PromptCardScrolls.self, value: 1)
+                        .accessibilityIdentifier("leadAskAbout")
                     }
                 }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.Text.primary)
-                .padding(.horizontal, inset)
-                .padding(.top, plain ? 4 : 0)
+            } else {
+                about
             }
-            if !ask.detail.isEmpty {
-                Text(ask.detail)
-                    .font(.footnote)
-                    .foregroundStyle(Theme.Text.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, inset)
-            }
-            if !ask.code.isEmpty { PromptCommandView(command: ask.code) }
             if ask.source == .approval {
                 approval
             } else {
@@ -424,6 +417,37 @@ struct LeadAskCard: View {
         .onChange(of: draft) { _, d in kept?(d) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("leadAsk")
+    }
+
+    /// What it is about, over its question.
+    @ViewBuilder
+    private var about: some View {
+        if !title.isEmpty {
+            HStack(spacing: 6) {
+                if ask.source == .approval {
+                    if !plain {
+                        Image(systemName: "hand.raised.fill").foregroundStyle(ask.danger ? Theme.Text.destructive : Theme.Status.waiting)
+                    }
+                    // The server words it in English; a known one reads
+                    // in the app's language.
+                    Text(LocalizedStringKey(ask.title))
+                } else {
+                    Text(ask.title)
+                }
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Theme.Text.primary)
+            .padding(.horizontal, inset)
+            .padding(.top, plain ? 4 : 0)
+        }
+        if !ask.detail.isEmpty {
+            Text(ask.detail)
+                .font(.footnote)
+                .foregroundStyle(Theme.Text.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, inset)
+        }
+        if !ask.code.isEmpty { PromptCommandView(command: ask.code) }
     }
 
     private func question(_ i: Int) -> some View {

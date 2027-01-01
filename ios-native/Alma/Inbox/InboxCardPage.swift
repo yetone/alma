@@ -207,7 +207,7 @@ private struct InboxCard: View {
                         words
                         if decides {
                             Spacer(minLength: 0)
-                            waits
+                            waits(page.size.height)
                                 .id("ask")
                                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { askHeight = $0 }
                         }
@@ -351,8 +351,9 @@ private struct InboxCard: View {
 
     // MARK: What it waits for
 
-    @ViewBuilder
-    private var waits: some View {
+    /// What it is about takes a third of the page at most, so the answers are
+    /// there when it opens.
+    private func waits(_ page: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if let k = ask {
                 whose(k)
@@ -361,7 +362,7 @@ private struct InboxCard: View {
                 }
                 if let a = k.ask, !k.readOnly {
                     LeadAskCard(ask: a, sending: sending(k), draft: inbox.draft(k, on: row), sendTitle: sendTitle, known: row.item.name,
-                                kept: { inbox.keep($0, of: k, on: row) }) { answers, n in
+                                aboutRoom: max(120, page * 0.3), kept: { inbox.keep($0, of: k, on: row) }) { answers, n in
                         send { await inbox.answer(k, answers, option: n) }
                     }
                     .disabled(!acts || gone)

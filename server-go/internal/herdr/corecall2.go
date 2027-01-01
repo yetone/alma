@@ -472,6 +472,10 @@ func (s *CoreSource) paneSendText(p *jsonx.Object, pane string) (any, error) {
 	if strings.Contains(text, "\x1b[200~") && s.readsKeys(t) {
 		text = ConsolePastes(text)
 	}
+	// A long paste would reach Dim's model as a file's name (submit.go).
+	if strings.Contains(text, "\x1b[200~") && s.Claude.AgentOf(t) == "dim" {
+		text = DimPastes(text)
+	}
 	if err := s.typeInto(pane, text, t); err != nil {
 		return nil, err
 	}
@@ -728,7 +732,10 @@ func (s *CoreSource) agentPrompt(p *jsonx.Object, timeout time.Duration) (any, e
 	// Grok Build on a Windows console takes a paste's line breaks as Enter,
 	// one message a line (X: @lingran7031): a message of several lines is
 	// typed, Alt+Enter between its lines, then Enter (submit.go ConsoleLines).
-	if termErr == nil && s.readsKeys(term) && BreaksLine(text) && jsonx.TrimJS(text) != "" {
+	// Dim makes a file of a long paste (submit.go DimPaste): several short ones.
+	keys := termErr == nil && s.readsKeys(term) && BreaksLine(text)
+	inParts := agent == "dim" && !dimKeepsPaste(text)
+	if (keys || inParts) && jsonx.TrimJS(text) != "" {
 		screen, screenOK := lastScreen, hasScreen
 		if !screenOK && !readAttempted {
 			screen, screenOK = s.readText(address, timeout)
@@ -736,10 +743,14 @@ func (s *CoreSource) agentPrompt(p *jsonx.Object, timeout time.Duration) (any, e
 		if screenOK {
 			screen = s.closeLimitMenu(address, screen, term, timeout)
 		}
-		if screenOK && WaitsOnPerson(screen) {
+		if screenOK && (WaitsOnPerson(screen) || inParts && dimPrompt(crlf.Split(screen, -1)) != nil) {
 			return nil, &RPCError{Code: "agent_blocked", Message: "The agent is waiting on a choice: answer the question on screen first."}
 		}
-		if err := s.typeInto(address, ConsoleLines(text), term); err != nil {
+		data := ConsoleLines(text)
+		if inParts {
+			data = DimPaste(text)
+		}
+		if err := s.typeInto(address, data, term); err != nil {
 			return nil, err
 		}
 		s.sleep(TypedSlashGapMS)
@@ -924,10 +935,11 @@ func (s *CoreSource) startAgent(pane string, p *jsonx.Object) (any, error) {
 	}
 	// What the screen said before: a "command not found" already there is an older one.
 	before, _ := s.screenText(pane)
-	missingBefore := len(CommandNotFound(before, kind))
+	program := AgentProgram(kind)
+	missingBefore := len(CommandNotFound(before, program))
 	conflictsBefore := len(ArgConflict(before))
 	words := make([]string, 0, len(args)+1)
-	for _, w := range append([]string{kind}, args...) {
+	for _, w := range append([]string{program}, args...) {
 		words = append(words, shellQuote(w))
 	}
 	goalAsk := 0.0
@@ -997,7 +1009,7 @@ func (s *CoreSource) startAgent(pane string, p *jsonx.Object) (any, error) {
 			// in 30 s.
 			if round%4 == 0 {
 				screen, _ := s.screenText(pane)
-				if missing := CommandNotFound(screen, kind); len(missing) > missingBefore {
+				if missing := CommandNotFound(screen, program); len(missing) > missingBefore {
 					return nil, &RPCError{Code: "agent_not_found", Message: kind + " isn't installed there: " + missing[len(missing)-1]}
 				}
 				if conflicts := ArgConflict(screen); len(conflicts) > conflictsBefore {

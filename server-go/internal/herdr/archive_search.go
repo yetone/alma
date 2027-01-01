@@ -237,7 +237,8 @@ func (s *Service) archiveSearch(w http.ResponseWriter, r *http.Request, body []b
 	}
 	rt := s.Runtime
 	chats := append(append([]*jsonx.Object{}, rt.Archive.List()...), rt.PastChats()...)
-	if ids, given := b.Val("ids").([]any); given {
+	ids, given := b.Val("ids").([]any)
+	if given {
 		want := make(map[any]bool, len(ids))
 		for _, id := range ids {
 			if id, ok := id.(string); ok {
@@ -254,11 +255,19 @@ func (s *Service) archiveSearch(w http.ResponseWriter, r *http.Request, body []b
 	}
 	ctx, done := context.WithTimeout(r.Context(), archiveSearchTime)
 	defer done()
+	var farHits []any
+	var farCut bool
+	var far sync.WaitGroup
+	if r.Header.Get(farAsker) == "" {
+		far.Go(func() { farHits, farCut = rt.farArchiveSearch(r.Context(), query, ids, given) })
+	}
 	hits, cut := rt.SearchArchive(ctx, chats, query)
-	out := make([]any, 0, len(hits))
+	far.Wait()
+	out := make([]any, 0, len(hits)+len(farHits))
 	for _, h := range hits {
 		out = append(out, obj("id", h.ID, "snippet", h.Snippet))
 	}
+	out, cut = append(out, farHits...), cut || farCut
 	httpx.JSON(w, r, http.StatusOK, obj("hits", out, "cut", cut))
 	return nil
 }

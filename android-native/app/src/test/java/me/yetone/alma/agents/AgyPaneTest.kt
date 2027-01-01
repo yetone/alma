@@ -15,7 +15,7 @@ class AgyPaneTest {
 
     @Test fun newTabListsEveryAgentTheComputerStarts() {
         // desktop-native/internal/herdr/types.go AgentKinds, in its order.
-        assertEquals(listOf("claude", "codex", "pi", "omp", "amp", "opencode", "devin", "hermes", "agy", "grok", "codebuddy"), AgentKind.entries.map { it.raw })
+        assertEquals(listOf("claude", "codex", "pi", "omp", "amp", "opencode", "devin", "hermes", "agy", "grok", "codebuddy", "dim"), AgentKind.entries.map { it.raw })
         assertEquals(AgentKind.Agy, AgentKind.of("agy"))
         assertEquals("Antigravity", AgentKind.Agy.title)
     }
@@ -63,6 +63,23 @@ class AgyPaneTest {
         val args = listOf("-y", "--model", "m1")
         assertEquals(listOf("--model", "m1", "--dangerously-skip-permissions"), AgentLaunchCatalog.applyPermissionMode("bypass", args, AgentKind.CodeBuddy))
         assertEquals(listOf("--model", "m1"), AgentLaunchCatalog.applyPermissionMode("ask", args, AgentKind.CodeBuddy))
+    }
+
+    /** Dim is in the new-tab menu, opens as a chat and can be started again in another permission mode (X: @T_t__biu). */
+    @Test fun dimIsKnownByName() {
+        assertEquals(AgentKind.Dim, AgentKind.of("dim"))
+        assertEquals("Dim", AgentKind.Dim.title)
+        val p = pane(""","agent":"dim","agent_session":{"agent":"dim","kind":"id","value":"s1"}""")
+        assertTrue(p.hasChat)
+        assertTrue(p.opensInChat)
+        assertTrue(p.canRestart)
+        assertEquals("Dim", p.agentName)
+        assertTrue(p.supportsPermissionMode)
+        assertTrue(pane(""","agent":"dim"""").opensInChat)
+        fun mode(m: String, vararg a: String) = AgentLaunchCatalog.applyPermissionMode(m, a.toList(), AgentKind.Dim)
+        assertEquals(listOf("--permission", "full-access", "--model", "m1"), mode("bypass", "--model", "m1"))
+        assertEquals(listOf("--permission", "workspace-write"), mode("ask", "--permission", "full-access"))
+        assertEquals(listOf("--permission=read-only"), mode("ask", "--permission=read-only"))
     }
 
     /** CodeBuddy's screen at work: its own spinner, its tip and a waiting message above a > between two rules. */

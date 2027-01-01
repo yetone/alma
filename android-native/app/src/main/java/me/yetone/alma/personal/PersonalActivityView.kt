@@ -404,6 +404,10 @@ fun PersonalRulesView(app: AppModel, model: PersonalActivityModel) {
                 JsonValue.of("reportResults" to it)
             }
             Hairline0()
+            Toggle("Start a new chat when the topic changes", "The earlier chat goes to Past Chats.", rules.newTopics) {
+                JsonValue.of("newTopics" to it)
+            }
+            Hairline0()
             Toggle("Route new email through the chat", "Alma decides whether to tell you, and hands real work to a thread.", rules.routeEmail) {
                 JsonValue.of("routing" to JsonValue.of("email" to it))
             }

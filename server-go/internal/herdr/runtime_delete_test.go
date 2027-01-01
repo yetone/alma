@@ -164,7 +164,13 @@ func TestDeleteChatOnAnotherComputer(t *testing.T) {
 	if err := os.WriteFile(record, []byte("{}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	const ask = `{"pane":"hc:mini/t1","session_record":true}`
+	const ask = `{"pane":"hc:mini/t1"}`
+
+	// Its record can only be deleted by its own Alma: without one the chat
+	// is left as it is, not closed with the record still there.
+	if w := routetest.Obj(t, reg, "POST", "/api/herdr/delete", `{"pane":"hc:mini/t1","session_record":true}`, 503); w.Val("error") == nil || len(core) != 0 && strings.Contains(strings.Join(core, " "), "tab.close") {
+		t.Fatal(jsonx.MarshalString(w), core)
+	}
 
 	// The computer can't be reached: said so, not taken for done.
 	answer = func(m string) (any, error) {

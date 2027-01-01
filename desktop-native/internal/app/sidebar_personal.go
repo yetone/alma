@@ -46,6 +46,10 @@ type sbPersonal struct {
 	// group has rows, and the room she would grow into is theirs
 	// (Discord: ndemonctur).
 	small bool
+
+	// fresh: the server said which conversation is hers; launched: what
+	// Open at launch asks for was looked at (pers_topic.go).
+	fresh, launched bool
 }
 
 // persCardShown is whether her card is in the sidebar: over her main
@@ -148,6 +152,8 @@ func (a *App) sbPersonalFetch() {
 				a.sb.pers.id = id
 				a.sbTouch()
 			}
+			a.sb.pers.fresh = true
+			a.persLaunchStep() // pers_topic.go
 		})
 	}()
 }

@@ -41,6 +41,9 @@ export interface AppSettings {
         // Download a newly found version in the background, then prompt to
         // restart. Default: false (the user starts downloads).
         autoDownloadUpdates?: boolean;
+        // Native desktop: what the window opens on. Unset = 'new' (a new chat);
+        // 'bot' = the personal agent's chat.
+        openAtLaunch?: 'new' | 'bot';
         // Native desktop (desktop-native upd_schedule.go): when the background
         // update checks run. Unset = 'auto' (every 30 minutes); 'daily' checks
         // once a day at updateTime ('HH:MM' local, default '04:00'); 'manual'
@@ -133,6 +136,8 @@ export interface AppSettings {
         fontFamily?: string; // Global font family for the application
         codeFontFamily?: string; // Monospace font family for inline code and code blocks
         fontSize: number;
+        /** The text of conversations alone, px; 0 or none follows fontSize. */
+        chatFontSize?: number;
         density: 'compact' | 'comfortable' | 'spacious';
         sidebarWidth: number;
         artifactPanelWidth?: number;

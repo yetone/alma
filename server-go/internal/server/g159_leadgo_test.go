@@ -222,7 +222,7 @@ func TestG159LeadHostReads(t *testing.T) {
 	}
 
 	got := h.AlmaMessages(ctx, "t1", 10)
-	if len(got) != 2 || got[0] != (lead.Message{Role: "user", Text: "Fix the login bug"}) || got[1] != (lead.Message{Role: "assistant", Text: "Looking.  \nDone"}) {
+	if len(got) != 2 || got[0] != (lead.Message{Role: "user", Text: "Fix the login bug"}) || got[1] != (lead.Message{Role: "assistant", Text: "Looking.  \n\nDone"}) {
 		t.Fatalf("%+v", got)
 	}
 	if got := h.AlmaMessages(ctx, "t1", 1); len(got) != 1 || got[0].Role != "assistant" {

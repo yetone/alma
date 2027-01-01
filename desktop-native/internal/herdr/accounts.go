@@ -40,6 +40,11 @@ func parseAccounts(v any) []AgentAccount {
 	return out
 }
 
+// AccountsIn is the accounts an /api/herdr/agents answer lists.
+func AccountsIn(answer any) []AgentAccount {
+	return parseAccounts(jobj(answer)["accounts"])
+}
+
 // AccountsOf is the accounts of agent.
 func (st State) AccountsOf(agent AgentKind) []AgentAccount {
 	var out []AgentAccount

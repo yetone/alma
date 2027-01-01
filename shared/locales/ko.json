@@ -14,6 +14,8 @@
         "quit": "Alma 종료"
     },
     "personal": {
+        "topicMoved": "주제가 바뀌어 새 채팅에서 이어갑니다",
+        "topicBack": "이전 채팅",
         "notice": {
             "approved": "승인했어요. 실행을 계속하고 있어요.",
             "denied": "거부했어요.",
@@ -1078,6 +1080,8 @@
             "overBudget": "백그라운드 실행이 내일까지 일시 중지됐어요.",
             "noLimit": "제한 없음",
             "report": "메인 채팅에 결과 보고",
+            "newTopics": "주제가 바뀌면 새 채팅 시작",
+            "newTopicsHint": "이전 채팅은 '지난 채팅'으로 이동합니다.",
             "routeEmail": "새 이메일",
             "autoHandle": "이 메시지로 작업 시작 허용",
             "autoHandleHint": "끄면 기록만 해요",
@@ -1552,6 +1556,9 @@
             "unreadOpens": "읽지 않은 메시지를 클릭할 때",
             "unreadOpensChat": "채팅 열기",
             "unreadOpensInbox": "Inbox에서 보기",
+            "openAtLaunch": "시작할 때 열기",
+            "openAtLaunchNew": "새 채팅",
+            "openAtLaunchBot": "{{name}}와의 채팅",
             "inboxReminder": "매일 Inbox 알림"
         },
         "toolModel": {
@@ -1905,6 +1912,7 @@
             "codeFontFamily": "코드 글꼴",
             "codeFontDefault": "기본값 (Ioskeley Mono)",
             "fontSize": "글꼴 크기",
+            "chatFontSize": "채팅 글꼴 크기",
             "small": "작게",
             "medium": "보통",
             "large": "크게",
@@ -3898,6 +3906,7 @@
         "recordingElsewhere": "\"{{title}}\" 채팅에 녹음하고 있어요. 클릭해서 중지",
         "processing": "음성 처리 중...",
         "modelNotDownloaded": "음성 모델을 다운로드하지 않았어요. 설정 > 음성에서 다운로드하세요.",
+        "needsCloudHere": "이 컴퓨터에는 음성 모델이 없어요. 연결된 컴퓨터의 설정 > 음성에서 클라우드 제공업체를 선택하세요.",
         "noAudioData": "캡처된 오디오 데이터가 없어요",
         "noSound": "마이크에서 아무 소리도 들어오지 않았어요. 사운드 설정에서 입력 장치를 확인하세요.",
         "noSpeech": "인식된 음성이 없어요",
@@ -7021,6 +7030,11 @@
             "connect": "연결",
             "fullScreen": "전체 화면",
             "exitFullScreen": "전체 화면 종료",
+            "pip": "PIP",
+            "newWindow": "새 창에서 열기",
+            "bringBack": "되돌리기",
+            "inWindow": "별도 창에서 표시 중",
+            "inPip": "PIP로 표시 중",
             "filesCount": "파일 {{count}}개",
             "filesUpdate": "파일을 복사하려면 상대 컴퓨터의 Alma를 업데이트하세요.",
             "filesReady": "{{name}}: 상대 컴퓨터에 붙여넣을 수 있습니다.",

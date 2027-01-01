@@ -148,12 +148,12 @@ func (a *App) hdtFullWindowChanged(full bool) {
 // hdtFullCandidate is the computer whose screen the page shows, live and
 // with a picture, that full screen would take; "" for none.
 func (a *App) hdtFullCandidate() string {
-	host, _, screen := hdsRouteOf(a.cvRoute())
-	if !screen || host == "" || a.hds.screenOff == host {
+	host := hdsScreenOf(a.cvRoute())
+	if host == "" || a.hds.screenOff == host {
 		return ""
 	}
 	s := a.hdtFullPeek()
-	if s == nil || s.remoteOpening[host] != "" || s.remoteTab[host] > 0 {
+	if s == nil || s.remoteOpening[host] != "" || s.remoteTab[host] > 0 || s.outs[host] != nil {
 		return ""
 	}
 	st := s.remotes[host]
@@ -171,14 +171,14 @@ func (a *App) hdtFullFrame(c *ui.Context, p *theme.Palette) bool {
 	if host == "" {
 		return false
 	}
-	routeHost, _, screen := hdsRouteOf(a.cvRoute())
+	on, machine := hdFarSplit(host)
 	sel := a.hdsSelected()
-	if !screen || routeHost != host || a.hds.screenOff == host || sel.Host == nil || sel.Host.ID != host ||
+	if hdsScreenOf(a.cvRoute()) != host || a.hds.screenOff == host || sel.Host == nil || sel.Host.ID != on ||
 		sel.Store == nil || sel.Store.Backend == nil {
 		a.hdtSetFull(host, false)
 		return false
 	}
-	if !a.hdtFullScreen(c, p, a.hdsScreenPane(sel)) {
+	if !a.hdtFullScreen(c, p, a.hdsScreenPane(sel, machine)) {
 		a.hdtSetFull(host, false)
 		return false
 	}
@@ -189,7 +189,7 @@ func (a *App) hdtFullFrame(c *ui.Context, p *theme.Palette) bool {
 // can't show there (it isn't another computer's, or it ended).
 func (a *App) hdtFullScreen(c *ui.Context, p *theme.Palette, pane *hdtPane) bool {
 	s := a.hdt()
-	if !pane.Remote || s.remoteOpening[pane.HostID] != "" || s.remoteTab[pane.HostID] > 0 {
+	if !pane.Remote || s.remoteOpening[pane.HostID] != "" || s.remoteTab[pane.HostID] > 0 || s.outs[pane.HostID] != nil {
 		return false
 	}
 	st, ls := a.hdtRemoteTick(c, pane)
@@ -217,7 +217,7 @@ func (a *App) hdtFullScreen(c *ui.Context, p *theme.Palette, pane *hdtPane) bool
 	case py > hdtFullBarTop+60:
 		s.fullBar = false
 	}
-	b := root.Bounds()
+	b := a.hdtRoom(root)
 	root.Children(func() {
 		if st.img == nil {
 			ui.Box(c).Fill().Justify(ui.Center).AlignItems(ui.Center).Children(func() {
@@ -233,7 +233,7 @@ func (a *App) hdtFullScreen(c *ui.Context, p *theme.Palette, pane *hdtPane) bool
 			a.hdtRemoteSurface(c, p, st, fw, fh, (b.W-fw)/2, (b.H-fh)/2, true)
 		}
 		if s.fullBar {
-			a.hdtFullBar(c, hostID)
+			hdtFullBar(c, func() { a.hdtSetFull(hostID, false) })
 		}
 	})
 	return true
@@ -249,7 +249,7 @@ var hdtFullBarTop float32 = func() float32 {
 }()
 
 // hdtFullBar is the way out: a quiet pill at the top edge.
-func (a *App) hdtFullBar(c *ui.Context, hostID string) {
+func hdtFullBar(c *ui.Context, leave func()) {
 	ui.Row(c.Key("hdt-full-bar")).Absolute().Left(0).Right(0).Top(hdtFullBarTop).Justify(ui.Center).PassThrough().
 		Transition(ui.ElementTransition{Duration: 160 * time.Millisecond, Ease: hdtFullEase, Enter: &ui.Motion{Y: -6}, Exit: &ui.Motion{Y: -4}}).
 		Children(func() {
@@ -270,7 +270,7 @@ func (a *App) hdtFullBar(c *ui.Context, hostID string) {
 				ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(fg).MaxLines(1)
 			})
 			if b.Clicked() {
-				a.hdtSetFull(hostID, false)
+				leave()
 			}
 		})
 }

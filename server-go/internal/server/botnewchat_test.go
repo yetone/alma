@@ -235,3 +235,105 @@ func TestBotNewChatOfAlmaMovesHerMainOn(t *testing.T) {
 		t.Fatalf("past: %v", past[0])
 	}
 }
+
+// A new topic (personal newtopic.go): the fresh chat starts with the
+// exchange that opened it, the one before keeps everything; a message still
+// unanswered keeps the conversation where it is and leaves nothing behind.
+func TestBotNewTopicTakesTheExchangeAlong(t *testing.T) {
+	ctx := context.Background()
+	s, db, _ := botChatServer(t)
+	if _, err := db.Exec(`INSERT INTO chat_threads (id, title, metadata, created_at, updated_at) VALUES ('main', 'Trip', '{}', 'x', 'x')`); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "state.json"), []byte(`{"settings":{"threadId":"main"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := &personal.NodeHost{DB: func() *sql.DB { return db }, Call: func(context.Context, any, bool) (any, error) { return nil, nil }}
+	s.Personal = &personal.Service{Node: h}
+	s.Personal.Agent = personal.New(dir, h)
+	prev := ""
+	for i, m := range [][3]string{{"m1", "user", "plan the trip"}, {"m2", "assistant", "here it is"}, {"m3", "user", "fix my css"}, {"m4", "assistant", "done"}} {
+		sayInChat(t, db, "main", m[0], m[1], m[2], "2026-12-24T00:00:0"+string(rune('0'+i))+".000Z")
+		if _, err := db.Exec(`UPDATE chat_messages SET slot_id = id, parent_id = NULLIF(?, ''), depth = ? WHERE id = ?`, prev, i, m[0]); err != nil {
+			t.Fatal(err)
+		}
+		prev = m[0]
+	}
+	if _, err := db.Exec(`UPDATE chat_threads SET metadata = '{"activePath":["m1","m2","m3","m4"]}' WHERE id = 'main'`); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.lastSaid(ctx, "main"); got != "m3" {
+		t.Fatalf("last said: %q", got)
+	}
+	texts := func(id string) string {
+		rows, err := db.Query(`SELECT json_extract(message, '$.role') || ':' || json_extract(message, '$.parts[0].text') FROM chat_messages WHERE thread_id = ? ORDER BY depth`, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var out []string
+		for rows.Next() {
+			var x string
+			rows.Scan(&x)
+			out = append(out, x)
+		}
+		return strings.Join(out, " / ")
+	}
+	count := func() (n int) {
+		db.QueryRow(`SELECT COUNT(*) FROM chat_threads`).Scan(&n)
+		return
+	}
+
+	// Another message came in and is not answered yet: nothing changes.
+	sayInChat(t, db, "main", "m5", "user", "and the font", "2026-12-24T00:00:05.000Z")
+	if _, err := db.Exec(`UPDATE chat_messages SET slot_id = id, parent_id = 'm4', depth = 4, metadata = '{"personalBusy":true}' WHERE id = 'm5'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE chat_threads SET metadata = '{"activePath":["m1","m2","m3","m4","m5"]}' WHERE id = 'main'`); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.lastSaid(ctx, "main"); got != "m3" {
+		t.Fatalf("last said beside it: %q", got)
+	}
+	if id, err := s.newTopicChat(ctx, "main", "m3"); err != nil || id != "" {
+		t.Fatal(id, err)
+	}
+	if n := count(); n != 1 || s.Personal.MainThreadID(ctx) != "main" {
+		t.Fatalf("%d chats, main %q", n, s.Personal.MainThreadID(ctx))
+	}
+	if _, err := db.Exec(`UPDATE chat_messages SET metadata = '{"personalBusy":false}' WHERE id = 'm5'`); err != nil {
+		t.Fatal(err)
+	}
+
+	// A conversation that is not her main one is left alone.
+	if id, err := s.newTopicChat(ctx, "gone", "m3"); err != nil || id != "" {
+		t.Fatal(id, err)
+	}
+
+	id, err := s.newTopicChat(ctx, "main", "m3")
+	if err != nil || id == "" || id == "main" {
+		t.Fatal(id, err)
+	}
+	if got := s.Personal.MainThreadID(ctx); got != id {
+		t.Fatalf("main is %q, want %q", got, id)
+	}
+	if got := texts(id); got != "user:fix my css / assistant:done / user:and the font" {
+		t.Fatalf("the new one says %q", got)
+	}
+	if got := texts("main"); got != "user:plan the trip / assistant:here it is / user:fix my css / assistant:done / user:and the font" {
+		t.Fatalf("the old one says %q", got)
+	}
+	var meta string
+	if err := db.QueryRow(`SELECT metadata FROM chat_threads WHERE id = ?`, id).Scan(&meta); err != nil {
+		t.Fatal(err)
+	}
+	v, _ := jsonx.Parse([]byte(meta))
+	o, _ := jsonx.AsObject(v)
+	if path, _ := o.Val("activePath").([]any); len(path) != 3 {
+		t.Fatalf("path: %s", meta)
+	}
+	if err := db.QueryRow(`SELECT metadata FROM chat_threads WHERE id = 'main'`).Scan(&meta); err != nil || !strings.Contains(meta, `"archived"`) {
+		t.Fatal(meta, err)
+	}
+}

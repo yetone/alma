@@ -6,6 +6,7 @@
 package me.yetone.alma.artifacts
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
 import android.view.TextureView
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -121,7 +122,7 @@ internal fun videoBuffer(view: IntSize, frame: IntSize): IntSize {
 }
 
 /** TextureView + EglRenderer: what `RTCMTLVideoView` is on iOS. */
-private class VideoTextureView(context: Context) : TextureView(context), TextureView.SurfaceTextureListener, VideoSink {
+private class VideoTextureView(context: Context) : TextureView(context), TextureView.SurfaceTextureListener, VideoSink, ScreenStill {
     private val renderer = EglRenderer("RTCVideoSurface")
     private var track: VideoTrack? = null
     private var lastW = 0
@@ -177,6 +178,13 @@ private class VideoTextureView(context: Context) : TextureView(context), Texture
         val t = track ?: return
         try { t.removeSink(this) } catch (_: Throwable) {}
         track = null
+    }
+
+    override fun still(): Bitmap? {
+        val side = max(frameSize.width, frameSize.height)
+        if (!surfaceUp || !shown || side <= 0) return null
+        val k = min(1f, STILL_SIDE / side)
+        return runCatching { getBitmap(Math.round(frameSize.width * k), Math.round(frameSize.height * k)) }.getOrNull()
     }
 
     /** Off the main thread: release waits for the render thread to finish
@@ -241,6 +249,8 @@ private class VideoTextureView(context: Context) : TextureView(context), Texture
     }
 
     override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
+
+    private companion object { const val STILL_SIDE = 1280f }
 }
 
 // MARK: - Touch surface

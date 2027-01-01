@@ -582,7 +582,7 @@ const SwarmSkill = "---\n" +
 	"     conversation. Say what it owns, what it must not touch, what it needs to\n" +
 	"     know that it cannot easily find, and what \"done\" looks like.\n" +
 	"   - Workers run your own agent and model unless the user asks otherwise\n" +
-	"     (`--agent claude|codex|pi|codebuddy`, `--model <m>`). Never pick other models on\n" +
+	"     (`--agent claude|codex|pi|codebuddy|dim`, `--model <m>`). Never pick other models on\n" +
 	"     your own initiative.\n" +
 	"   - Many copies of one role: `--n 4` (or `--task \"slice 1\" --task \"slice 2\"`)\n" +
 	"     makes `name-1`…`name-k`; `@name` and `kill name` address the group.\n" +
@@ -688,7 +688,7 @@ const LeadSkill = "---\n" +
 	"| Command | What it is for |\n" +
 	"|---|---|\n" +
 	"| `alma lead start [--goal \"…\"]` | This conversation leads. |\n" +
-	"| `alma lead spawn [--agent alma\\|claude\\|codex\\|pi\\|omp\\|amp\\|opencode\\|devin\\|hermes\\|agy\\|grok\\|codebuddy] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] [--isolated] \"<title>\" --file -` | Start a thread; the brief comes on stdin. Prints `#n` and its ref. |\n" +
+	"| `alma lead spawn [--agent alma\\|claude\\|codex\\|pi\\|omp\\|amp\\|opencode\\|devin\\|hermes\\|agy\\|grok\\|codebuddy\\|dim] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] [--isolated] \"<title>\" --file -` | Start a thread; the brief comes on stdin. Prints `#n` and its ref. |\n" +
 	"| `alma lead wait [<n> …] [--any] [--timeout 9m]` | Block until the threads stop; prints their last replies. |\n" +
 	"| `alma lead send <n> [--effort E] \"<text>\"` | A follow-up or a correction (`--effort` applies to idle Alma threads). |\n" +
 	"| `alma lead read <n> [--limit 40]` | The thread's conversation, when its last reply is not enough. |\n" +

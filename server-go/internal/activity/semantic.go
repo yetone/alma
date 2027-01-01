@@ -56,7 +56,7 @@ func (s *Service) semantic(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 		if err := run.Drain(r.Context()); err != nil {
 			return errDefer
 		}
-		matches, err := relSearch(r.Context(), db, text, limit, math.Inf(-1), run.Embed)
+		matches, err := relSearch(r.Context(), db, text, limit, math.Inf(-1), run.Embed, nil)
 		if errors.Is(err, errArrayLen) {
 			httpx.Error(w, r, http.StatusInternalServerError, err.Error())
 			return nil

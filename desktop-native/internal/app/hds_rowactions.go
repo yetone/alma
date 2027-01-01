@@ -46,7 +46,7 @@ func (a *App) hdsRowActions(c *ui.Context, p *theme.Palette, sel hdsSel, cv herd
 		return a.hdsRowSettle(c, p, sel, cv)
 	}
 	ui.Row(c.Key("row-acts")).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
-		if pane := hdsArchivablePane(sel.State.Snapshot, cv.Tab.ID); pane != "" {
+		if pane := a.hdsArchivable(sel, cv.Tab.ID); pane != "" {
 			lbl := i18n.T("herdr.menu.archive", "Archive")
 			b := ui.ButtonBase(c.Key("hdsArchive")).Size(22, 22).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(lbl).Tooltip(lbl)
 			mpFadePresence(b, rowDuration)

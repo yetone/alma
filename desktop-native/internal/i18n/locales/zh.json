@@ -14,6 +14,8 @@
         "quit": "退出 Alma"
     },
     "personal": {
+        "topicMoved": "换了话题，已接着在新对话里聊",
+        "topicBack": "之前的对话",
         "notice": {
             "approved": "已同意，运行继续中。",
             "denied": "已拒绝。",
@@ -1076,6 +1078,8 @@
             "overBudget": "后台运行已暂停，明天恢复。",
             "noLimit": "不限",
             "report": "把结果汇报到主对话",
+            "newTopics": "换了话题就自动开始新对话",
+            "newTopicsHint": "之前的对话会放进「历史对话」。",
             "routeEmail": "新邮件",
             "autoHandle": "允许这些消息直接开工",
             "autoHandleHint": "关闭时只记录",
@@ -1550,6 +1554,9 @@
             "unreadOpens": "点未读消息时",
             "unreadOpensChat": "打开对话",
             "unreadOpensInbox": "在收件箱里看",
+            "openAtLaunch": "启动时打开",
+            "openAtLaunchNew": "新对话",
+            "openAtLaunchBot": "和 {{name}} 的对话",
             "inboxReminder": "每日收件箱提醒"
         },
         "toolModel": {
@@ -1903,6 +1910,7 @@
             "codeFontFamily": "代码字体",
             "codeFontDefault": "默认（Ioskeley Mono）",
             "fontSize": "字体大小",
+            "chatFontSize": "对话字体大小",
             "small": "小",
             "medium": "中",
             "large": "大",
@@ -3898,6 +3906,7 @@
         "recordingElsewhere": "正在录入「{{title}}」，点击停止",
         "processing": "正在处理语音...",
         "modelNotDownloaded": "语音模型未下载，请前往 设置 > 语音 下载。",
+        "needsCloudHere": "这台电脑没有自己的语音模型。请在已连接的电脑上，到 设置 > 语音 选择云端提供商。",
         "noAudioData": "未捕获到音频数据",
         "noSound": "麦克风只录到了静音，请在声音设置中检查输入设备。",
         "noSpeech": "没有识别到语音",
@@ -7008,6 +7017,11 @@
             "connect": "连接",
             "fullScreen": "全屏",
             "exitFullScreen": "退出全屏",
+            "pip": "画中画",
+            "newWindow": "在新窗口中打开",
+            "bringBack": "收回",
+            "inWindow": "正在独立窗口中显示",
+            "inPip": "正在画中画中显示",
             "filesCount": "{{count}} 个文件",
             "filesUpdate": "请先更新那台电脑上的 Alma，再复制文件。",
             "filesReady": "{{name}} 已可在那台电脑上粘贴。",

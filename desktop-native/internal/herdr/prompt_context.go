@@ -67,7 +67,7 @@ func stripPromptQueueFromRaw(raw, queue string) string {
 
 // promptContext reads what the question at row q is about from the rows
 // above it, by their shape rather than their count: up to the rule that
-// opens the panel (─ or ╭), or to the top of the screen when the panel is
+// opens the panel (─, ▔ or ╭), or to the top of the screen when the panel is
 // taller than it (Clipped). In it, blocks part at blank and dashed (╌) rows,
 // and a block's rows are either quoted (│) or not. Claude Code's panel:
 //
@@ -85,7 +85,7 @@ func promptContext(raw []string, q int) *PromptContext {
 	i := q - 1
 	for i >= 0 {
 		t := strings.TrimSpace(raw[i])
-		if t != "" && allIn(t, "─━═╭╮") {
+		if t != "" && allIn(t, "─━═╭╮▔▁") {
 			break
 		}
 		i--
@@ -114,7 +114,7 @@ func promptContext(raw []string, q int) *PromptContext {
 	// with none, the screen's).
 	width := 0
 	for _, l := range raw[max(i, 0):q] {
-		if t := strings.TrimSpace(l); t != "" && allIn(t, "─━═╭╮╌┄┈╍") {
+		if t := strings.TrimSpace(l); t != "" && allIn(t, "─━═╭╮╌┄┈╍▔▁") {
 			width = max(width, cellsOf(strings.TrimRight(l, " ")))
 		}
 	}

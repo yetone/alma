@@ -15,11 +15,15 @@ import { accessSync, constants, existsSync } from 'fs';
 import os from 'os';
 import path from 'path';
 import { augmentedAcpPath, defaultAgyBinaryPath } from '../acp-launch';
+import { agentProgram } from './core-snapshot';
 import { wslGuestFolder } from './files';
 import { listWorkspaces } from './task';
 
 /** Every kind a herdr tab can start, in menu order (desktop-native herdr.AgentKinds). */
-export const HERDR_AGENT_KINDS = ['claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'hermes', 'agy', 'grok', 'codebuddy'] as const;
+export const HERDR_AGENT_KINDS = ['claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'hermes', 'agy', 'grok', 'codebuddy', 'dim'] as const;
+
+/** The command of each kind: herdr calls Dim Alpha "dim", and it is run as `dima`. */
+const PROGRAMS = HERDR_AGENT_KINDS.map(agentProgram);
 
 const TTL_MS = 60_000;
 const SHELL_TIMEOUT_MS = 6_000;
@@ -40,7 +44,7 @@ export function agentsOnPath(pathValue: string = augmentedAcpPath().value, platf
     const exts = platform === 'win32' ? ['.exe', '.cmd', '.bat', '.ps1', ''] : [''];
     const found = new Set<string>();
     for (const kind of HERDR_AGENT_KINDS) {
-        if (dirs.some(d => exts.some(e => executable(path.join(d, kind + e))))) found.add(kind);
+        if (dirs.some(d => exts.some(e => executable(path.join(d, agentProgram(kind) + e))))) found.add(kind);
     }
     if (!found.has('agy') && existsSync(defaultAgyBinaryPath())) found.add('agy');
     return found;
@@ -52,14 +56,15 @@ export function parseShellProbe(stdout: string): Set<string> {
     for (const line of stdout.split(/\r?\n/)) {
         const i = line.indexOf(MARK);
         if (i < 0) continue;
-        const kind = line.slice(i + MARK.length).trim();
-        if ((HERDR_AGENT_KINDS as readonly string[]).includes(kind)) found.add(kind);
+        const program = line.slice(i + MARK.length).trim();
+        const kind = HERDR_AGENT_KINDS.find(k => agentProgram(k) === program);
+        if (kind) found.add(kind);
     }
     return found;
 }
 
 export function shellProbeScript(): string {
-    return `for a in ${HERDR_AGENT_KINDS.join(' ')}; do command -v "$a" >/dev/null 2>&1 && printf '${MARK}%s\\n' "$a"; done; exit 0`;
+    return `for a in ${PROGRAMS.join(' ')}; do command -v "$a" >/dev/null 2>&1 && printf '${MARK}%s\\n' "$a"; done; exit 0`;
 }
 
 function agentsInShell(): Promise<Set<string>> {
@@ -84,7 +89,7 @@ function agentsInShell(): Promise<Set<string>> {
  * extensionless shims under /mnt/c would pass for Linux agents.
  */
 export function wslProbeScript(): string {
-    return `for a in ${HERDR_AGENT_KINDS.join(' ')}; do p=$(command -v "$a" 2>/dev/null) && case "$p" in /mnt/*) ;; *) printf '${MARK}%s\\n' "$a" ;; esac; done; exit 0`;
+    return `for a in ${PROGRAMS.join(' ')}; do p=$(command -v "$a" 2>/dev/null) && case "$p" in /mnt/*) ;; *) printf '${MARK}%s\\n' "$a" ;; esac; done; exit 0`;
 }
 
 /** wsl.exe's arguments: the probe in the distro user's own login shell. */

@@ -80,13 +80,17 @@ func (s *Store) RemoveWorktree(ctx context.Context, ws Workspace) error {
 
 // NewWorktreeWorkspace makes a new worktree of the repository cwd is in,
 // from base ("" for the default branch), and a workspace in it named by its
-// branch. It returns the workspace's first pane.
-func (s *Store) NewWorktreeWorkspace(ctx context.Context, cwd, base string) (string, error) {
+// branch, on machine as NewWorkspaceOn. It returns the workspace's first pane.
+func (s *Store) NewWorktreeWorkspace(ctx context.Context, machine, cwd, base string) (string, error) {
 	ask := map[string]any{"name": "branch", "base": nil}
 	if base = strings.TrimSpace(base); base != "" {
 		ask["base"] = base
 	}
-	res, err := s.RPC(ctx, "workspace.create", map[string]any{"focus": false, "cwd": cwd, "worktree": ask})
+	params := map[string]any{"focus": false, "cwd": cwd, "worktree": ask}
+	if machine != "" {
+		params["machine"] = machine
+	}
+	res, err := s.RPC(ctx, "workspace.create", params)
 	if err != nil {
 		return "", err
 	}

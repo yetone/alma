@@ -83,6 +83,16 @@ Response creativity level (0-2).
 ### Tools
 Configure which tools are available.
 
+## The Personal Agent: a Fresh Chat for a New Topic {#bot-topics}
+
+One long chat with your personal agent piles up old topics. Turn on **Settings → Personal agent → Start a new chat when the topic changes**, and when you bring up something clearly unrelated, it starts a new chat by itself:
+
+- When its answer is done, your message and that answer move to the new chat, and you go on from there.
+- The earlier chat goes to Past chats, where you can read it any time.
+- Its personality, memory and background tasks stay as they are. While something is unfinished or waits for your reply, it stays where it is.
+
+The desktop app and the phones follow to the new chat and take along what you typed but did not send. **Earlier chat** in the notice takes you straight back. The switch is off by default and covers only the personal agent's main chat.
+
 ## Auto-Titling
 
 Threads are automatically titled based on the first message. You can:

@@ -138,6 +138,8 @@ struct PersonalHomeView: View {
     @State private var lastPat: Date?
     /// Her past conversations, for Past Chats in her face's menu.
     @State private var past: [PersonalPastThread] = []
+    /// The conversation she just left for a new one (PersonalMain.follow).
+    @State private var movedFrom: String?
 
     var body: some View {
         BodyStats.personalHome &+= 1
@@ -161,6 +163,20 @@ struct PersonalHomeView: View {
             } else if tab == .routines {
                 RoutinesView { withAnimation(Motion.snappy) { tab = .chat } }
                     .transition(.opacity)
+            }
+        }
+        .overlay(alignment: .top) {
+            if let from = movedFrom, tab == .chat {
+                UndoToast(text: String(localized: "New topic, new chat"), label: "Earlier chat") {
+                    movedFrom = nil
+                    app.open(threadId: from, push: true)
+                }
+                .padding(.top, 8)
+                .task(id: from) {
+                    try? await Task.sleep(for: .seconds(6))
+                    guard !Task.isCancelled else { return }
+                    withAnimation(Motion.snappy) { movedFrom = nil }
+                }
             }
         }
         .onChange(of: tab) { old, now in
@@ -231,6 +247,14 @@ struct PersonalHomeView: View {
             failed = nil
             withAnimation(Motion.snappy) { tab = .chat }
             threadId = id
+        }
+        .onReceive(NotificationCenter.default.publisher(for: PersonalMain.topicMoved)) { n in
+            guard let to = n.object as? String, let from = n.userInfo?["from"] as? String, let was = threadId,
+                  was == from || liveId == from else { return }
+            let typing = PersonalThread.model(app, was).composerFocused
+            threadId = to
+            if typing { app.threadModel(for: to).focusComposer() }
+            withAnimation(Motion.snappy) { movedFrom = from }
         }
         .onChange(of: listedNow) { old, now in
             // Missing from a list is not proof it was deleted: a refresh

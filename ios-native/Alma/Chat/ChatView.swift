@@ -498,7 +498,8 @@ struct ChatView: View {
     /// Float the Mac's screen over the chat while the agent works the desktop.
     private var showsScreenPIP: Bool {
         if DevFlags.screenPIP { return true }
-        return agentOnScreen && !screenPIPDismissed && !showWorkspace
+        // Floating in the system's Picture in Picture it is in sight already.
+        return agentOnScreen && !screenPIPDismissed && !showWorkspace && !SystemPiP.shared.floats(model.workspace.screen)
     }
 
     /// The agent is in the Mac's sidebar browser right now: its newest tool
@@ -1061,7 +1062,7 @@ struct ChatView: View {
         .environment(model.workspace)
         .environment(model.flight)
         .fullScreenCover(isPresented: $showScreenFull) {
-            ScreenFullView(live: model.workspace.screen) { showScreenFull = false }
+            ScreenLiveView(live: model.workspace.screen) { showScreenFull = false }
         }
         .fullScreenCover(item: $lightbox.item) { item in
             ImageLightboxView(item: item, dismiss: { lightbox.item = nil }, onEdit: applyImageEdit)

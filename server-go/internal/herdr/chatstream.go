@@ -13,6 +13,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -618,6 +619,22 @@ func (s *Service) ServeChat(ctx context.Context, pane, from string, conn ChatCon
 		conn.Close(1011, "herdr is not available")
 		return
 	}
+	// Another computer's chat is followed there (farchat.go), and in this
+	// computer's copy while its Alma can't be asked.
+	machine, own := s.farChatOn(pane)
+	var back chan struct{}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if machine != "" {
+		far, e := s.farChatOpen(ctx, machine, own, from)
+		if e == nil && far.relay(ctx, s, pane, conn) {
+			return
+		}
+		if e != nil {
+			back = make(chan struct{})
+			go s.farChatBack(ctx, machine, back)
+		}
+	}
 	c, closed := s.OpenChatStream(pane, from, func(m *jsonx.Object) { conn.Send(jsonx.Marshal(m)) })
 	if closed != nil {
 		conn.Close(closed.Code, closed.Reason)
@@ -629,6 +646,17 @@ func (s *Service) ServeChat(ctx context.Context, pane, from string, conn ChatCon
 	for {
 		select {
 		case <-ctx.Done():
+			return
+		case <-back:
+			far, e := s.farChatOpen(ctx, machine, own, strconv.FormatInt(c.offset, 10))
+			if e != nil {
+				go s.farChatBack(ctx, machine, back)
+				continue
+			}
+			c.Stop()
+			if !far.relay(ctx, s, pane, conn) {
+				conn.Close(1012, "The other computer went away")
+			}
 			return
 		case <-t.C:
 		}

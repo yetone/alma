@@ -34,9 +34,12 @@ var hdsAccountKinds = []herdr.AgentKind{"claude", "codex"}
 
 // accounts is the logins cr's agent can start on besides the default one.
 func (cr *hdsCreating) accounts() []herdr.AgentAccount {
-	if cr.store == nil || cr.ws.Machine != "" || !cr.lazy ||
+	if cr.store == nil || !cr.lazy ||
 		!strings.HasPrefix(cr.ws.ID, "hc:") && !strings.HasPrefix(cr.pane, "hc:") {
-		return nil // another machine has its own; the herdr TUI can't start one
+		return nil // the herdr TUI can't start one
+	}
+	if cr.ws.Machine != "" { // it has its own (hd_far_new.go)
+		return herdr.State{Accounts: cr.farAccounts}.AccountsOf(cr.agent)
 	}
 	return cr.store.State().AccountsOf(cr.agent)
 }
@@ -125,6 +128,9 @@ func (a *App) hdsAccountChip(c *ui.Context, p *theme.Palette, cr *hdsCreating) {
 				if row("a-"+x.ID, x.Name, id == x.ID, p.Foreground) {
 					pick(x.ID)
 				}
+			}
+			if cr.ws.Machine != "" {
+				return // Settings has this computer's
 			}
 			ui.Row(c.Key("sep")).FillWidth().Padding(3, 4).Children(func() {
 				ui.Box(c).Grow(1).Height(1).Background(p.Border.Alpha(.6))

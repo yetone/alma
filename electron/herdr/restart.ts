@@ -22,9 +22,9 @@ export function isResumable(agent: string | null | undefined): agent is Resumabl
     return agent === 'claude' || agent === 'codex' || agent === 'pi' || agent === 'omp' || agent === 'agy';
 }
 
-/** An agent started again in its pane on the session it has: a CodeBuddy too, whose chats can't be slept or archived yet. */
-function canRestart(agent: string | null | undefined): agent is ResumableAgent | 'codebuddy' {
-    return isResumable(agent) || agent === 'codebuddy';
+/** An agent started again in its pane on the session it has: a CodeBuddy or a Dim too, whose chats can't be slept or archived yet. */
+function canRestart(agent: string | null | undefined): agent is ResumableAgent | 'codebuddy' | 'dim' {
+    return isResumable(agent) || agent === 'codebuddy' || agent === 'dim';
 }
 
 interface FlagTable {
@@ -315,10 +315,21 @@ const EXTRA_FLAGS: Partial<Record<PermissionModeAgent, FlagTable>> = {
         dropBool: [],
         dropValue: ['-p', '--prompt', '-i', '--prompt-interactive', '--session-file', '--session-id'],
     },
+    dim: {
+        value: ['--model', '--provider', '--effort', '--autocompact', '--permission', '--cwd', '--home', '--target', '--server', '--model-config', '--env'],
+        bool: ['--fullscreen', '--scrollback', '--no-tui'],
+        variadic: [],
+        dropBool: ['--worktree'], // the chat's folder is that worktree already
+        dropValue: ['-p', '--prompt', '--image', '--worktree-base', '--worktree-branch'],
+        dropSub: ['tui'],
+    },
 };
 
 /** The names an agent's program goes by (agy's: agy, antigravity, antigravity-cli). */
-const PROGRAM_NAMES: Partial<Record<PermissionModeAgent, string[]>> = { agy: ['agy', 'antigravity', 'antigravity-cli'] };
+const PROGRAM_NAMES: Partial<Record<PermissionModeAgent, string[]>> = {
+    agy: ['agy', 'antigravity', 'antigravity-cli'],
+    dim: ['dima', 'dimcode', 'dim'],
+};
 
 /**
  * The flags to start the agent with again, from the command line it was

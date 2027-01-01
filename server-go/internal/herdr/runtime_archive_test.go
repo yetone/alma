@@ -66,6 +66,27 @@ func (b *archiveBackend) calls() string {
 	return out
 }
 
+// waitArgvReads waits for the agents' command lines, which are read in the
+// background once the panes are known: a read still on its way would be
+// counted among the calls of what the test does next.
+func waitArgvReads(t *testing.T, r *Runtime) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		r.holdMu.Lock()
+		busy := false
+		for _, e := range r.argvPerms {
+			busy = busy || e.reading
+		}
+		r.holdMu.Unlock()
+		if !busy {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the agents' command lines are still being read")
+		}
+	}
+}
+
 func TestRuntimeArchivePane(t *testing.T) {
 	defer func(h func(string) string) { hostDir = h }(hostDir)
 	hostDir = func(string) string { return "" }
@@ -106,6 +127,7 @@ func TestRuntimeArchivePane(t *testing.T) {
 	defer r.Stop()
 	clock.Advance(2 * time.Second)
 	r.Listener.Wait()
+	waitArgvReads(t, r)
 	b.calls()
 	var told []string
 	_, leave := r.Hub.Join(func(m *jsonx.Object) {

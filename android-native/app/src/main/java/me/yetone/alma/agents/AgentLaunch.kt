@@ -357,6 +357,7 @@ data class AgentLaunchCatalog(
         /** Applies an explicit permission mode to raw CLI args (fallback for older hosts). */
         fun applyPermissionMode(mode: String?, args: List<String>, agent: AgentKind): List<String> {
             if (mode != "ask" && mode != "bypass") return args
+            if (agent == AgentKind.Dim) return dimPermission(mode == "bypass", args)
             val cleaned = if (agent == AgentKind.Claude || agent == AgentKind.CodeBuddy) {
                 buildList {
                     var i = 0
@@ -427,7 +428,31 @@ data class AgentLaunchCatalog(
                     if ("--dangerously-allow-all" in cleaned) cleaned else cleaned + "--dangerously-allow-all"
                 AgentKind.Hermes ->
                     if ("--yolo" in cleaned) cleaned else cleaned + "--yolo"
+                AgentKind.Dim -> cleaned // dimPermission
             }
+        }
+
+        /** Dim's preset is one flag with a value, as the server writes it
+         *  (server-go/internal/herdr/dimpermission.go). A read-only chat asked
+         *  to ask stays read-only. */
+        private fun dimPermission(bypass: Boolean, args: List<String>): List<String> {
+            var had: String? = null
+            val rest = buildList {
+                var i = 0
+                while (i < args.size) {
+                    val a = args[i]
+                    if (a == "--") {
+                        addAll(args.subList(i, args.size))
+                        break
+                    }
+                    if (a == "--permission" && i + 1 < args.size) had = args[++i]
+                    else if (a.startsWith("--permission=")) had = a.removePrefix("--permission=")
+                    else add(a)
+                    i++
+                }
+            }
+            if (!bypass && had == "read-only") return args
+            return listOf("--permission", if (bypass) "full-access" else "workspace-write") + rest
         }
     }
 }

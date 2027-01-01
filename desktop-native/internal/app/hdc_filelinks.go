@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
@@ -687,21 +688,42 @@ func (a *App) hdcOpenRemoteFile(sel *hdcSel, abs string, line int) {
 		return
 	}
 	s := a.artS()
-	if sel.Machine != "" {
-		if s.hdMach != nil && s.hdMach.owner == owner {
-			a.artOpen(artTabFiles)
-			a.hdMachOpen(s.hdMach, abs)
-		} else {
-			s.files.pending = abs
-			a.artOpen(artTabFiles)
-		}
-		return
-	}
 	cl, err := a.artHdClient(s, sel)
 	if err != nil || cl == nil {
 		a.showError(i18n.T("artifactsUi.hdUnavailable", "This chat's folder can't be opened from here."))
 		return
 	}
+	own := artHdOwnerOf(sel) == a.artHdShown()
+	if own && s.hdMach != nil && s.hdMach.owner == owner && !a.artReady() {
+		a.artOpen(artTabFiles) // its dock only reads (hd_far.go)
+		a.hdMachOpen(s.hdMach, abs)
+		return
+	}
+	if own && !artIsHTML(abs) {
+		a.hdcOpenRemoteFileOn(s, sel, cl, owner, abs, line)
+		return // the dock finds out what there is on its machine
+	}
+	a.hdFarKnown(s, sel, func() {
+		if a.artS() != s || a.artOwner() != owner {
+			return
+		}
+		switch {
+		case !s.hdFarNone(sel):
+			a.hdcOpenRemoteFileOn(s, sel, cl, owner, abs, line)
+		case own:
+			s.files.pending = abs
+			a.artOpen(artTabFiles)
+		case hdcRunsWhenOpened(abs):
+			a.sideReveal(a.hdcSideOf(s, sel, cl), abs)
+		default:
+			_ = a.sideOpenPath(a.hdcSideOf(s, sel, cl), abs)
+		}
+	})
+}
+
+// hdcOpenRemoteFileOn is hdcOpenRemoteFile once cl, the computer's own Alma,
+// is known to be there or the dock finds out.
+func (a *App) hdcOpenRemoteFileOn(s *artState, sel *hdcSel, cl *api.Client, owner, abs string, line int) {
 	if artIsHTML(abs) {
 		if a.artReady() && artHdOwnerOf(sel) == owner && s.wsID != "" {
 			if rel, ok := c1ArtRelPath(abs, s.wsPath); ok && rel != "" {
@@ -744,7 +766,7 @@ func (a *App) hdcOpenFileLink(link string, mods ui.Modifiers) bool {
 	if sel == nil {
 		return false
 	}
-	if sel.Remote || sel.Machine != "" {
+	if sel.far() {
 		abs, line, _, ok := a.hdcRemoteFilePath(link, sel)
 		if !ok {
 			return false

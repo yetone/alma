@@ -264,7 +264,7 @@ func (a *App) hdcPane(c *ui.Context, p *theme.Palette) {
 			}
 		})
 		// The docked simulator sits right of the pane column (PaneView).
-		a.hdtSimulatorDock(c.Key("hdc-dock"), p, tp)
+		a.hdtSimulatorDock(c.Key("hdc-dock"), p, a.hdtDevicePaneOf(sel))
 	})
 }
 
@@ -480,9 +480,12 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 				a.hdcSetPaneMode(sel, ps, []string{"chat", "screen"}[i], true)
 			}
 		}
-		addFixed(a.hdtSimulatorButton(c.Key("hdc-sim"), p, a.hdtPaneOf(sel)), -4.875)
-		if sel.Remote && !a.hdsNoDisplay(sel.HostID) {
-			tip := i18n.T("herdr.remoteScreen.open", "See and control {{name}}'s screen", "name", sel.HostName)
+		dev, there := a.hdtDevicePaneOf(sel), a.hdFarOn(sel)
+		if there || !sel.far() { // a machine without an Alma has none to show
+			addFixed(a.hdtSimulatorButton(c.Key("hdc-sim"), p, dev), -4.875)
+		}
+		if a.hdFarShows(sel) {
+			tip := i18n.T("herdr.remoteScreen.open", "See and control {{name}}'s screen", "name", sel.computerName())
 			b := ghostIcon{w: 26, radius: radiusMd, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground}.build(c.Key("hdc-remote"), p, hdciMonitor, tip)
 			b.Margin(0, -4.875, 0, 0)
 			addFixed(b, -4.875)
@@ -492,7 +495,7 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 		}
 
 		winW, _ := c.Size()
-		simDock := a.hdt().dock != nil && a.hdt().dock.Host == sel.HostID
+		simDock := a.hdt().dock != nil && a.hdt().dock.Host == dev.HostID
 		hst := ui.Local(head, hdcHeadStKey{}, func() hdcHeadSt {
 			return hdcHeadSt{winW: winW, mainNow: a.pc.mainNow, simDock: simDock}
 		})

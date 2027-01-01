@@ -4,20 +4,16 @@ package herdr
 // the Alma of the computer its chats run on, in that Alma's own files, and
 // this one knows none of them: a chat of a swarm on another computer opened
 // here with no swarm over its composer (yetone). That computer's Alma is
-// asked through hc instead, with curl on its own loopback, as `alma swarm`
-// there asks it. Its answer is given with the ids the panes have here
+// asked instead (faralma.go). Its answer is given with the ids the panes have here
 // (hc:<machine>/t1), and the swarm's own id is given a machine the same
 // way, so what a client sends back about the swarm (a post, a kill, its
 // end) finds its computer with nothing new in the client.
 
 import (
-	"bytes"
-	"compress/gzip"
-	"io"
+	"context"
 	"net/http"
 	"net/url"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -32,42 +28,11 @@ const (
 	// For farSwarmWatch after they changed (a swarm's workers are filed
 	// under their coordinator) it is asked each time.
 	farSwarmWatch = 20 * time.Second
-	// A computer whose Alma didn't answer is asked again after
-	// farSwarmRetry, then twice that, up to farSwarmIdle.
-	farSwarmRetry = 5 * time.Second
-	// farSwarmMax is the longest answer taken.
-	farSwarmMax = 64 << 20
 )
-
-// farSwarmScript asks this computer's Alma and prints "A " and the gzipped
-// answer, the HTTP status on its last line. Where that Alma listens is found
-// as bin/alma finds it (ALMA_API_URL, else port 23001), then in the pid files
-// the app keeps, for an app that found its port taken. Its exits: 4 no Alma
-// answers, 5 no curl, 6 the Alma was reached and the answer lost.
-// %PATH% is the quoted path and query, %SEND% curl's further arguments,
-// %BODY% what they send, %MAX% curl's time in seconds.
-const farSwarmScript = `command -v curl >/dev/null 2>&1 || exit 5
-body=%BODY%
-ports=
-for d in "$ALMA_DATA_DIR" "$HOME/Library/Application Support/alma" "${XDG_CONFIG_HOME:-$HOME/.config}/alma" "${XDG_DATA_HOME:-$HOME/.local/share}/alma"; do
-  for f in "$d"/native-server-*.pid; do
-    p=${f##*/native-server-}; p=${p%.pid}
-    case $p in *[!0-9]*|'') ;; *) ports="$ports http://127.0.0.1:$p" ;; esac
-  done
-done
-for b in ${ALMA_API_URL:+"${ALMA_API_URL%/}"} "http://127.0.0.1:${ALMA_PORT:-23001}" $ports; do
-  out=$(printf %s "$body" | curl -q -s -m %MAX% --noproxy '*' -w '\n%{http_code}' %SEND% "$b"%PATH%)
-  rc=$?
-  [ $rc = 7 ] && continue
-  [ $rc = 0 ] || exit 6
-  case $out in '{'*) printf 'A '; printf %s "$out" | gzip -c; exit ;; esac
-done
-exit 4`
 
 // FarSwarms asks the other computers' Almas about their swarms.
 type FarSwarms struct {
-	// call is a herdr-core call; nil while it isn't running.
-	call func() coreCallFn
+	alma *FarAlma
 	// elsewhere is the address of a pane on another computer, "" for this
 	// one's (a WSL distro's too).
 	elsewhere func(paneID string) string
@@ -77,7 +42,6 @@ type FarSwarms struct {
 
 	mu    sync.Mutex
 	chats map[string]*farSwarmChat
-	away  map[string]*farSwarmAway
 }
 
 // farSwarmChat is a chat last found in no swarm.
@@ -88,36 +52,10 @@ type farSwarmChat struct {
 	askedAt   time.Time
 }
 
-// farSwarmAway is a computer whose Alma didn't answer.
-type farSwarmAway struct {
-	fails int
-	until time.Time
-	err   farSwarmError
-}
-
-type farSwarmError struct {
-	status        int
-	code, message string
-}
-
-func (e farSwarmError) answer() (int, *jsonx.Object) {
-	o := jsonx.NewObject()
-	o.Set("code", e.code)
-	o.Set("message", e.message)
-	out := jsonx.NewObject()
-	out.Set("error", o)
-	return e.status, out
-}
-
 // FarSwarms are the swarms of the computers rt's herdr-core is connected to.
 func (rt *Runtime) FarSwarms() *FarSwarms {
 	return &FarSwarms{
-		call: func() coreCallFn {
-			if rt.CoreSource == nil || rt.CoreSource.client == nil {
-				return nil
-			}
-			return rt.CoreSource.client.Call
-		},
+		alma: rt.farAlmas(),
 		elsewhere: func(paneID string) string {
 			if rt.Router == nil {
 				return ""
@@ -168,10 +106,8 @@ func (f *FarSwarms) Ask(method, path string, args *jsonx.Object) (status int, an
 	if method != http.MethodGet {
 		out, e := f.fetch(machine, method, path, sent)
 		if e != nil {
-			status, answer = e.answer()
-			return status, answer, true
+			return e.Status, e.Object(), true
 		}
-		f.answered(machine)
 		return out.status, out.body, true
 	}
 
@@ -179,55 +115,34 @@ func (f *FarSwarms) Ask(method, path string, args *jsonx.Object) (status int, an
 	if key == "id" {
 		chat = ""
 	}
-	if e, none := f.held(machine, chat); e != nil {
-		status, answer = e.answer()
-		return status, answer, true
-	} else if none {
-		return http.StatusOK, noFarSwarm(), true
+	// A computer that can't be asked is an error, never "no swarm": the
+	// client keeps what it shows and asks again.
+	if e := f.alma.held(machine); e != nil {
+		return e.Status, e.Object(), true
+	}
+	if f.held(chat) {
+		return http.StatusOK, obj("swarm", nil), true
 	}
 	out, e := f.fetch(machine, method, path, sent)
-	f.note(machine, chat, out, e)
 	if e != nil {
-		status, answer = e.answer()
-		return status, answer, true
+		return e.Status, e.Object(), true
 	}
+	f.note(chat, out)
 	if out.status == http.StatusOK {
 		out.body = farSwarmHere(out.body, machine)
 	}
 	return out.status, out.body, true
 }
 
-// answered: the computer's Alma can be asked again.
-func (f *FarSwarms) answered(machine string) {
-	f.mu.Lock()
-	delete(f.away, machine)
-	f.mu.Unlock()
-}
-
-func noFarSwarm() *jsonx.Object {
-	o := jsonx.NewObject()
-	o.Set("swarm", nil)
-	return o
-}
-
-// held is what is answered without asking: that the computer's Alma didn't
-// answer a moment ago, or that the chat is in no swarm. A computer that
-// can't be asked is an error, never "no swarm": the client keeps what it
-// shows and asks again.
-func (f *FarSwarms) held(machine, chat string) (e *farSwarmError, none bool) {
-	kin := ""
-	if chat != "" {
-		kin = farSwarmKin(f.panes(), chat)
+// held: the chat was just found in no swarm, and nothing about it changed.
+func (f *FarSwarms) held(chat string) bool {
+	if chat == "" {
+		return false
 	}
+	kin := farSwarmKin(f.panes(), chat)
 	now := f.now()
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if a := f.away[machine]; a != nil && now.Before(a.until) {
-		return &a.err, false
-	}
-	if chat == "" {
-		return nil, false
-	}
 	c := f.chats[chat]
 	if c == nil {
 		if f.chats == nil {
@@ -245,30 +160,15 @@ func (f *FarSwarms) held(machine, chat string) (e *farSwarmError, none bool) {
 		c.kin, c.changedAt = kin, now
 	}
 	if c.none && now.Sub(c.askedAt) < farSwarmIdle && now.Sub(c.changedAt) >= farSwarmWatch {
-		return nil, true
+		return true
 	}
 	c.askedAt = now
-	return nil, false
+	return false
 }
 
-func (f *FarSwarms) note(machine, chat string, out farSwarmAnswer, e *farSwarmError) {
+func (f *FarSwarms) note(chat string, out farSwarmAnswer) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if e != nil {
-		a := f.away[machine]
-		if a == nil {
-			if f.away == nil {
-				f.away = map[string]*farSwarmAway{}
-			}
-			a = &farSwarmAway{}
-			f.away[machine] = a
-		}
-		a.err = *e
-		a.until = f.now().Add(min(farSwarmIdle, farSwarmRetry<<min(a.fails, 8)))
-		a.fails++
-		return
-	}
-	delete(f.away, machine)
 	if c := f.chats[chat]; c != nil && out.status == http.StatusOK {
 		v, has := out.body.Get("swarm")
 		c.none = has && v == nil
@@ -303,79 +203,28 @@ type farSwarmAnswer struct {
 	body   *jsonx.Object
 }
 
-func (f *FarSwarms) fetch(machine, method, path string, args *jsonx.Object) (farSwarmAnswer, *farSwarmError) {
-	call := f.call()
-	if call == nil {
-		return farSwarmAnswer{}, &farSwarmError{http.StatusServiceUnavailable, "unavailable", "herdr-core is not running"}
-	}
-	timeoutS, send := 15, ""
-	var input []byte
+func (f *FarSwarms) fetch(machine, method, path string, args *jsonx.Object) (farSwarmAnswer, *FarError) {
+	q := FarRequest{Method: method, Path: path, Timeout: 25 * time.Second}
 	if method == http.MethodGet {
-		q := url.Values{}
+		vals := url.Values{}
 		for _, k := range args.Keys() {
 			if v, ok := args.Val(k).(string); ok {
-				q.Set(k, v)
+				vals.Set(k, v)
 			}
 		}
-		path += "?" + q.Encode()
+		q.Path, q.Timeout = path+"?"+vals.Encode(), 12*time.Second
 	} else {
-		// curl may be run more than once, so the script keeps the body.
-		input, timeoutS = []byte(jsonx.MarshalString(args)), 28
-		send = "-X " + method + " -H 'Content-Type: application/json' --data-binary @-"
+		q.Body = []byte(jsonx.MarshalString(args))
 	}
-	body := `''`
-	if input != nil {
-		body = `$(cat)`
+	a, e := f.alma.Ask(context.Background(), machine, q)
+	if e != nil {
+		return farSwarmAnswer{}, e
 	}
-	line := strings.NewReplacer("%BODY%", body, "%MAX%", strconv.Itoa(timeoutS-3), "%SEND%", send, "%PATH%", machineShq(path)).Replace(farSwarmScript)
-	res, err := runMachineExecInput(call, machine, line, input, timeoutS)
-	bad := func(code, msg string) (farSwarmAnswer, *farSwarmError) {
-		return farSwarmAnswer{}, &farSwarmError{http.StatusBadGateway, code, msg}
-	}
-	switch {
-	case err != nil:
-		return bad("unavailable", err.Error())
-	case res.Code == 4:
-		return bad("no_alma", "Alma isn't running on "+machine)
-	case res.Code == 5:
-		return bad("no_curl", machine+" has no curl")
-	case res.Code != 0:
-		return bad("unavailable", "Alma on "+machine+" didn't answer")
-	}
-	out, ok := parseFarSwarm(res.Stdout)
-	if !ok {
-		return bad("bad_answer", "Alma on "+machine+" gave no answer that can be read")
+	out := farSwarmAnswer{status: a.Status, body: a.JSON()}
+	if out.body == nil {
+		return out, &FarError{Status: http.StatusBadGateway, Code: "bad_answer", Message: "Alma on " + machine + " gave no answer that can be read"}
 	}
 	return out, nil
-}
-
-func parseFarSwarm(stdout []byte) (out farSwarmAnswer, ok bool) {
-	// A shell may have said something first.
-	at := bytes.Index(stdout, []byte("A \x1f\x8b"))
-	if at < 0 {
-		return out, false
-	}
-	z, err := gzip.NewReader(bytes.NewReader(stdout[at+2:]))
-	if err != nil {
-		return out, false
-	}
-	b, err := io.ReadAll(io.LimitReader(z, farSwarmMax))
-	if err != nil {
-		return out, false
-	}
-	end := bytes.LastIndexByte(b, '\n')
-	if end < 0 {
-		return out, false
-	}
-	if out.status, err = strconv.Atoi(string(b[end+1:])); err != nil || out.status < 200 || out.status > 599 {
-		return out, false
-	}
-	v, err := jsonx.Parse(b[:end])
-	if err != nil {
-		return out, false
-	}
-	out.body = objOf(v)
-	return out, out.body != nil
 }
 
 // farSwarmHere gives a snapshot the ids its panes and its swarm have here. A

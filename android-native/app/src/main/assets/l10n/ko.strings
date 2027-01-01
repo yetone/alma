@@ -353,6 +353,7 @@
 "New Terminal" = "새 터미널";
 "New Workspace" = "새 워크스페이스";
 "Next" = "다음";
+"Next question" = "다음 질문";
 "No Simulators" = "시뮬레이터 없음";
 "No Subagents" = "Subagent 없음";
 "No Windows" = "창 없음";
@@ -485,6 +486,10 @@
 "Replying to yourself" = "나에게 답장 중";
 "Report" = "보고서";
 "Report results to the chat" = "결과를 채팅에 보고";
+"Start a new chat when the topic changes" = "주제가 바뀌면 새 채팅 시작";
+"The earlier chat goes to Past Chats." = "이전 채팅은 '지난 채팅'으로 이동합니다.";
+"New topic, new chat" = "주제가 바뀌어 새 채팅에서 이어갑니다";
+"Earlier chat" = "이전 채팅";
 "Resize list" = "목록 크기 조절";
 "Restart %@" = "%@ 재시작";
 "Restart & Continue" = "재시작하고 계속하기";

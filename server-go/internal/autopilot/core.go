@@ -164,7 +164,7 @@ type AttemptRecord struct {
 	StartedAt    string         `json:"startedAt"`
 	FinishedAt   string         `json:"finishedAt"`
 	// Proof says how the check did without the change, in pass/fail mode:
-	// "fails_without", "passes_without" or "unknown" (proof.go).
+	// "fails_without", "passes_without", "own_files" or "unknown" (proof.go).
 	Proof string `json:"proof,omitempty"`
 	// hold is why a passing attempt can't end the run by itself.
 	hold string

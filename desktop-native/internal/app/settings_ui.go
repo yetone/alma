@@ -148,6 +148,7 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 			})
 		}
 	}
+	s.unsetNum = map[string]float64{chatTextPath: a.chatTextShown()}
 	sgStack(c, func() {
 		sGroup(c.Key("appearance"), p, T("settings.groups.appearance", "Appearance"), func() {
 			// The theme applies at once, as setTheme does.
@@ -199,6 +200,9 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 			a2Mark(c, p, "settings-ui-font-size", sRowOf(c.Key("font-size"), p, sRowSpec{
 				title: T("settings.ui.fontSize", "Font size"), reset: s.resetFor("ui.fontSize"),
 				control: px("ui.fontSize", T("settings.ui.fontSize", "Font size"), 10, 32)}))
+			a2Mark(c, p, "settings-ui-chat-font-size", sRowOf(c.Key("chat-font-size"), p, sRowSpec{ // msg_textsize.go
+				title: T("settings.ui.chatFontSize", "Chat font size"), reset: s.resetFor(chatTextPath),
+				control: px(chatTextPath, T("settings.ui.chatFontSize", "Chat font size"), chatTextMin, chatTextMax)}))
 			seg("settings-ui-density", "ui.density", T("settings.ui.interfaceDensity", "Interface density"), "", []selOpt{
 				{"compact", T("settings.ui.compact", "Compact")},
 				{"comfortable", T("settings.ui.comfortable", "Comfortable")},

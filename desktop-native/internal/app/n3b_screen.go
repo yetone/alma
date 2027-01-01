@@ -409,12 +409,7 @@ func (a *App) n3bSendFiles(st *hdtScreenState, files []n3bFile) {
 		st.n3b.uploading = "image"
 	}
 	b := herdr.ChatBackendOf(st.backend)
-	machine := ""
-	if addr, ok := strings.CutPrefix(st.paneID, "hc:"); ok {
-		if m, _, has := strings.Cut(addr, "/"); has {
-			machine = m
-		}
-	}
+	machine := hdPaneMachine(st.paneID)
 	go func() {
 		var paths []string
 		failed := ""

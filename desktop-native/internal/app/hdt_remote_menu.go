@@ -198,7 +198,7 @@ func (a *App) hdtRemoteMenuButton(c *ui.Context, p *theme.Palette, pane *hdtPane
 				if m.Item(label).Radio(q.id == st.quality).Chosen() {
 					artPrefSet(hdtRemoteQualityPref, q.id)
 					st.quality = q.id
-					st.live.SetQuality(q.q)
+					st.ask(a.hdtRemoteWant(pane.HostID, q.id))
 				}
 			}
 		})
@@ -259,7 +259,7 @@ func (a *App) hdtRemoteMenuButton(c *ui.Context, p *theme.Palette, pane *hdtPane
 				m.Item(i18n.T("herdr.remoteScreen.privacyFailed", "This computer couldn’t turn on the privacy screen")).Disabled(true)
 			}
 		}
-		if !st.self {
+		if _, machine := hdFarSplit(pane.HostID); !st.self && machine == "" { // its page is behind the tunnel to a paired computer
 			// The same screen in a browser here, for an agent that drives
 			// one (Discord: Alex).
 			if m.Item(i18n.T("herdr.remoteScreen.openInBrowser", "Open in Browser")).Chosen() {
