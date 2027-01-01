@@ -104,3 +104,29 @@ func TestMathCorpusParses(t *testing.T) {
 		}
 	}
 }
+
+// A bracket on the line after \\ opens the next row, as a commutator's or an
+// interval's does: taken for the length of \\[4pt], it went missing with
+// everything in it. A length is still one, past a space too.
+func TestMathRowStartsWithBracket(t *testing.T) {
+	for _, c := range []struct{ tex, same string }{
+		{"\\begin{aligned}\n[A, B] &= C \\\\\n[B, C] &= A\n\\end{aligned}", `\begin{aligned} [A, B] &= C \\ {}[B, C] &= A \end{aligned}`},
+		{`\begin{cases} 0 & x < 0 \\ [x] & x \ge 0 \end{cases}`, `\begin{cases} 0 & x < 0 \\ {}[x] & x \ge 0 \end{cases}`},
+		{`\begin{matrix} [0, 1) \\ [1, 2) \end{matrix}`, `\begin{matrix} [0, 1) \\ {}[1, 2) \end{matrix}`},
+		{`\sum_{\substack{i < n \\ [i] = 0}} i`, `\sum_{\substack{i < n \\ {}[i] = 0}} i`},
+		{`a \\ [b]`, `a \\ {}[b]`},
+		{`\begin{matrix} a \\[4pt] b \end{matrix}`, `\begin{matrix} a \\ b \end{matrix}`},
+		{`\begin{matrix} a \\[0.5\baselineskip] b \end{matrix}`, `\begin{matrix} a \\ b \end{matrix}`},
+		{"\\begin{matrix} a \\\\ [4pt] b \\\\\n[-0.5em] c \\end{matrix}", `\begin{matrix} a \\ b \\ c \end{matrix}`},
+	} {
+		got, ok := mathLayout(c.tex, 15, true)
+		want, wantOK := mathLayout(c.same, 15, true)
+		if !ok || !wantOK {
+			t.Errorf("does not parse: %s (%v), %s (%v)", c.tex, ok, c.same, wantOK)
+			continue
+		}
+		if got.w != want.w || got.h != want.h || len(got.items) != len(want.items) {
+			t.Errorf("%s\nlays out %d items, %g × %g; want %d, %g × %g", c.tex, len(got.items), got.w, got.h, len(want.items), want.w, want.h)
+		}
+	}
+}

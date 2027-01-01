@@ -267,12 +267,7 @@ func (p *mParser) rows(stop func(string) bool) [][][]*mNode {
 			continue
 		case `\\`, `\cr`:
 			p.i++
-			if p.peek() == "[" { // \\[4pt]
-				for p.i < len(p.toks) && p.toks[p.i] != "]" {
-					p.i++
-				}
-				p.i++
-			}
+			p.rowGap()
 			rows = append(rows, row)
 			row = nil
 			if s := p.peek(); s == "" || stop(s) {
@@ -286,6 +281,27 @@ func (p *mParser) rows(stop func(string) bool) [][][]*mNode {
 		rows = append(rows, row)
 	}
 	return rows
+}
+
+// rowGap skips the length after a row's \\, as in \\[4pt]. Past a space or a
+// line break only a length is one: another bracket opens the next row, as
+// in [B, C] &= A.
+func (p *mParser) rowGap() {
+	touching := p.i < len(p.toks) && p.toks[p.i] == "["
+	if p.peek() != "[" {
+		return
+	}
+	open := p.i
+	p.i++
+	if touching {
+		for p.i < len(p.toks) && p.toks[p.i] != "]" {
+			p.i++
+		}
+	} else if _, ok := p.dimen(); !ok || p.peek() != "]" {
+		p.i = open
+		return
+	}
+	p.i++
 }
 
 // list parses atoms to a stop, which it leaves.
