@@ -1046,7 +1046,7 @@ internal fun measuredText(node: Node): AnnotatedString =
     buildAnnotatedString { inlines(node, Color.Unspecified, Color.Unspecified) }.untrackedCjk()
 
 /** What `inlines` found that needs inline content: favicons and math. */
-private class InlineNeeds {
+private class InlineNeeds(val reserveFavicons: Boolean = false) {
     val hosts = mutableSetOf<String>()
     /** The ones whose icon is not in the text yet. */
     val waits = mutableSetOf<String>()
@@ -1057,10 +1057,12 @@ private class InlineNeeds {
 internal fun MdInlineText(node: Node, style: TextStyle, modifier: Modifier = Modifier, align: TextAlign? = null, fit: FitText? = null, end: String = "") {
     val accent = Theme.accent
     val code = Theme.Surface.inlineCode
-    // Each web link gets its site's favicon in front (WebLinks), once fetched.
-    val version = Favicons.version.intValue
-    val needs = remember(node, version) { InlineNeeds() }
-    val s = remember(node, accent, code, version, end) {
+    // Once the writing clock stops, comingUp would leave the last letter faint
+    // if a late icon added a character. Give it its room from the first step.
+    val reserve = LocalWritingClock.current != null && node !is TableCell
+    val version = if (reserve) 0 else Favicons.version.intValue
+    val needs = remember(node, reserve, version) { InlineNeeds(reserve) }
+    val s = remember(needs, accent, code, end) {
         needs.hosts.clear()
         needs.math.clear()
         buildAnnotatedString { inlines(node, accent, code, needs) }.endedBy(end).untrackedCjk()
@@ -1178,7 +1180,7 @@ private fun AnnotatedString.Builder.inlines(parent: Node, accent: Color, codeBg:
             is Link -> {
                 n.faviconHost()?.let { host ->
                     needs?.hosts?.add(host)
-                    if (!with(WebLinks) { appendFavicon(host) }) needs?.waits?.add(host)
+                    if (!with(WebLinks) { appendFavicon(host, reserve = needs?.reserveFavicons == true) }) needs?.waits?.add(host)
                 }
                 withLink(LinkAnnotation.Url(n.destination ?: "", TextLinkStyles(SpanStyle(color = accent)))) { inlines(n, accent, codeBg, needs) }
             }

@@ -162,10 +162,9 @@ object WebLinks {
     /** The tag `appendInlineContent` marks its places with (Compose keeps the name to itself). */
     private const val INLINE_CONTENT = "androidx.compose.foundation.text.inlineContent"
 
-    /** Puts a site's favicon into a string being built, if it is fetched;
-     *  returns false (and the caller asks for it) when it isn't yet. */
-    fun AnnotatedString.Builder.appendFavicon(host: String): Boolean {
-        if (Favicons.cached(host) == null) return false
+    /** Put in a fetched icon, or [reserve] its place while it loads. */
+    fun AnnotatedString.Builder.appendFavicon(host: String, reserve: Boolean = false): Boolean {
+        if (!reserve && Favicons.cached(host) == null) return false
         appendInlineContent(inlineID(host), "⁠")
         // A line may break after an inline content whatever stands for it: the
         // joiner keeps the icon on the line of the words it belongs to.
@@ -275,6 +274,8 @@ object Favicons {
 @Composable
 fun FaviconGlyph(host: String) {
     val glyph = Favicons.cached(host)
+    // An empty slot follows the cache so its text need not be built again.
+    if (glyph == null) Favicons.version.intValue
     Box(Modifier.fillMaxSize().padding(end = Favicons.gap.dp), contentAlignment = Alignment.Center) {
         val image = glyph?.image
         if (image != null) {
