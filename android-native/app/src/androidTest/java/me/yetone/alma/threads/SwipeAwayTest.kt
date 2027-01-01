@@ -10,6 +10,8 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.chat.ChatThread
@@ -149,17 +151,21 @@ class SwipeAwayTest {
         assertFalse(shown("Chat 3"))
     }
 
-    @Test fun undoHasItBack() {
-        open(dark = true)
+    @Test fun undoAfterBatchArchiveRestoresTheSwipedChatUnarchived() {
+        val app = open(dark = true)
         val (w, y) = place("Chat 4")
         finger(w * 0.88f, y, -w * 0.62f to 0f) { shot("swipe-armed-dark") }
         rule.waitUntil(3_000) { shown("Chat deleted") && !shown("Chat 4") }
         shot("swipe-undo-dark")
+        runBlocking(Dispatchers.Main) { app.archiveThreads(setOf("t4", "t5")) }
+        rule.waitUntil(3_000) { !shown("Chat 5") }
         rule.onAllNodesWithText("Undo").onFirst().performClick()
         rule.waitUntil(3_000) { shown("Chat 4") }
         Thread.sleep(4_500)
         assertTrue(shown("Chat 4"))
         assertEquals(emptyList<String>(), deletes())
+        assertEquals(listOf("t5"), app.threads.filter { it.isArchived }.map { it.id })
+        assertEquals(listOf("PUT /api/threads/t5"), asked.filter { it.startsWith("PUT /api/threads/") })
         assertEquals("the row is where it was", y, place("Chat 4").second, 2f)
     }
 
