@@ -157,7 +157,7 @@ type Channel struct {
 	clients   map[*Client]bool // value: joined (receives broadcasts)
 	connected chan struct{}    // closed while the upstream is connected
 	up        bool
-	upConn    *websocket.Conn
+	upWriter  chan upstreamWrite // one slot per connection, held only while writing
 	// everUp: the upstream has connected once; handoverDown: AwaitHandover
 	// gave up once.
 	everUp, handoverDown atomic.Bool
@@ -211,16 +211,31 @@ func (ch *Channel) CloseAll(code websocket.StatusCode, reason string) {
 // ErrUpstreamDown is SendUpstream's error while there is no upstream.
 var ErrUpstreamDown = errors.New("wshub: upstream is not connected")
 
-// SendUpstream writes a text message to the upstream connection. Writes
-// are ordered per caller (coder/websocket serializes concurrent writes).
+type upstreamWrite func(context.Context, websocket.MessageType, []byte) error
+
+// SendUpstream lets a caller cancel while waiting for its turn. Once a
+// frame starts, only a stalled bridge may time out the write: coder/websocket
+// closes the entire connection when the write context is canceled.
 func (ch *Channel) SendUpstream(ctx context.Context, msg []byte) error {
 	ch.mu.Lock()
-	conn := ch.upConn
+	writer := ch.upWriter
 	ch.mu.Unlock()
-	if conn == nil {
+	if writer == nil {
 		return ErrUpstreamDown
 	}
-	return conn.Write(ctx, websocket.MessageText, msg)
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case write := <-writer:
+		defer func() { writer <- write }()
+		// The writer and cancellation can become ready together.
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		return write(writeCtx, websocket.MessageText, msg)
+	}
 }
 
 // Clients counts the connected clients.
@@ -284,7 +299,12 @@ func (ch *Channel) setUp(up bool, conn *websocket.Conn) {
 	ch.mu.Lock()
 	defer ch.mu.Unlock()
 	ch.init()
-	ch.upConn = conn
+	// Queued frames belong to this socket. Never replay them on a redial.
+	ch.upWriter = nil
+	if up {
+		ch.upWriter = make(chan upstreamWrite, 1)
+		ch.upWriter <- conn.Write
+	}
 	if up == ch.up {
 		return
 	}
