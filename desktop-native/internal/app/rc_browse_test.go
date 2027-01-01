@@ -1,8 +1,13 @@
 package app
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -107,4 +112,84 @@ func TestRcSelectDirectoryBrowsesTheRemoteComputer(t *testing.T) {
 	p.drain(tt, 400*time.Millisecond)
 	rcbClickLast(t, tt, i18n.T("workspace.selectDirectory", "Select directory…")) // the card's footer
 	rcbBrowsing(t, k, tt, p)
+}
+
+// A project card's "More folders → Add folder", on a remote computer's chat,
+// opens that computer's folder browser instead of the local OS folder picker,
+// and saves the chosen remote folder back to the workspace.
+func TestRcProjectCardAddFolderBrowsesAndSavesOnRemoteComputer(t *testing.T) {
+	_, k, tt, p := rcBrowseApp(t)
+
+	var mu sync.Mutex
+	var savedPaths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/fs/browse":
+			cur := r.URL.Query().Get("path")
+			if cur == "" {
+				cur = "/home/u"
+			}
+			parent := "/home"
+			_ = json.NewEncoder(w).Encode(api.FsListing{
+				Path:    cur,
+				Parent:  &parent,
+				Home:    "/home/u",
+				Entries: []api.FsEntry{{Name: "proj", Path: cur + "/proj"}},
+			})
+		case r.URL.Path == "/api/workspaces/ws-1/project-card" && r.Method == http.MethodGet:
+			_ = json.NewEncoder(w).Encode(api.PjCardResult{})
+		case r.URL.Path == "/api/workspaces/ws-1/additional-paths" && r.Method == http.MethodPut:
+			var body struct {
+				Paths []string `json:"paths"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			savedPaths = slices.Clone(body.Paths)
+			mu.Unlock()
+			raw, _ := json.Marshal(body.Paths)
+			s := string(raw)
+			_ = json.NewEncoder(w).Encode(api.Workspace{
+				ID:              "ws-1",
+				Name:            "App",
+				Path:            "/home/u/app",
+				AdditionalPaths: &s,
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	k.client = api.NewClient(srv.URL)
+	k.client.Remote = true
+	k.sb.workspaces = []api.Workspace{{ID: "ws-1", Name: "App", Path: "/home/u/app"}}
+	k.sb.wsLoaded = true
+
+	k.pjOpenProjectCard("ws-1")
+	p.drain(tt, 400*time.Millisecond)
+
+	rcbClickLast(t, tt, i18n.T("projectCard.addFolder", "Add folder"))
+	rcbBrowsing(t, k, tt, p)
+
+	// Navigate into /home/u/proj and choose it from the remote browser.
+	rcbClickLast(t, tt, "proj")
+	p.drain(tt, 400*time.Millisecond)
+	if k.rcb.at.Path != "/home/u/proj" {
+		t.Fatalf("remote browser path = %q, want /home/u/proj", k.rcb.at.Path)
+	}
+	rcbClickLast(t, tt, i18n.T("remoteChat.browse.choose", "Choose"))
+	p.drain(tt, 500*time.Millisecond)
+
+	if k.rcb.open {
+		t.Fatal("remote folder browser stayed open after Choose")
+	}
+	mu.Lock()
+	got := slices.Clone(savedPaths)
+	mu.Unlock()
+	if !slices.Equal(got, []string{"/home/u/proj"}) {
+		t.Fatalf("saved additional paths = %v, want [/home/u/proj]", got)
+	}
+	if ws := k.sbWorkspace("ws-1"); ws == nil || !slices.Equal(ws.Folders(), []string{"/home/u/proj"}) {
+		t.Fatalf("workspace folders = %v, want [/home/u/proj]", ws)
+	}
 }

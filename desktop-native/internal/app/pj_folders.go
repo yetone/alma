@@ -79,9 +79,19 @@ func (a *App) pjFoldersSection(c *ui.Context, p *theme.Palette, ws *api.Workspac
 	})
 }
 
-// pjPickFolder asks the OS for a folder and adds it to the project's.
+// pjPickFolder asks for a folder on the project's computer — the system
+// picker for this computer, or the folder browser (rc_browse.go) on another
+// computer or in the web build — and adds it to the project's folders.
 func (a *App) pjPickFolder(id string, folders []string) {
-	a.pickFolder(func(path string) { a.pjSetFolders(id, append(slices.Clone(folders), path)) })
+	a.rcPickDir(func(path string) { // rc_browse.go: the chat's computer's folders
+		a.update(func() {
+			cur := folders
+			if ws := a.sbWorkspace(id); ws != nil {
+				cur = ws.Folders()
+			}
+			a.pjSetFolders(id, append(slices.Clone(cur), path))
+		})
+	}, nil)
 }
 
 // pjSetFolders saves the project's more folders and takes the server's
