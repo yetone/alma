@@ -35,7 +35,7 @@ func skillsReq(t *testing.T, raw string) *jsonx.Object {
 func TestNativeSkills(t *testing.T) {
 	sorted := skillsObjs(t, `[{"id":"a","name":"A","path":"/a","enabled":true,"x":1},{"id":"b","name":"B","path":"/b","enabled":false},{"id":"h","name":"H","path":"/h","enabled":true}]`)
 	req := skillsReq(t, `{"enabledIds":["a"],"unofferedIds":["h"],"threadSkillIds":null,"defaultSkillSelection":"auto"}`)
-	got, why := NativeSkills(sorted, req, []string{"a"}, "", nil)
+	got, why := NativeSkills(sorted, req, []string{"a"}, "", nil, nil)
 	if why != "" {
 		t.Fatal(why)
 	}
@@ -51,7 +51,7 @@ func TestNativeSkills(t *testing.T) {
 		{`{"enabledIds":["a"],"unofferedIds":["h"],"threadSkillIds":null,"defaultSkillSelection":"none"}`, `["a"]`},
 		{`{"enabledIds":["a"],"unofferedIds":["h"],"threadSkillIds":"a","defaultSkillSelection":"none"}`, ``},
 	} {
-		got, _ := NativeSkills(sorted, skillsReq(t, c.req), []string{"a"}, "", nil)
+		got, _ := NativeSkills(sorted, skillsReq(t, c.req), []string{"a"}, "", nil, nil)
 		a := ""
 		if got.Allow != nil {
 			b, _ := json.Marshal(*got.Allow)
@@ -61,19 +61,50 @@ func TestNativeSkills(t *testing.T) {
 			t.Fatalf("%s: allow %q want %q", c.req, a, c.allow)
 		}
 	}
-	got, _ = NativeSkills(sorted, req, nil, "Proj", []string{"A"})
+	got, _ = NativeSkills(sorted, req, nil, "Proj", []string{"A"}, nil)
 	if got.Boundary == nil || got.Boundary.WorkspaceName != "Proj" || got.Boundary.Skills[0] != "A" {
 		t.Fatalf("boundary %+v", got.Boundary)
 	}
 	// Go's enabled skills must be Node's.
-	if _, why := NativeSkills(sorted, skillsReq(t, `{"enabledIds":["a"],"unofferedIds":[]}`), nil, "", nil); why == "" {
+	if _, why := NativeSkills(sorted, skillsReq(t, `{"enabledIds":["a"],"unofferedIds":[]}`), nil, "", nil, nil); why == "" {
 		t.Fatal("a skill Node does not have enabled")
 	}
-	if _, why := NativeSkills(sorted, skillsReq(t, `{"enabledIds":["a","h","z"],"unofferedIds":[]}`), nil, "", nil); why == "" {
+	if _, why := NativeSkills(sorted, skillsReq(t, `{"enabledIds":["a","h","z"],"unofferedIds":[]}`), nil, "", nil, nil); why == "" {
 		t.Fatal("a skill Go does not have")
 	}
-	if _, why := NativeSkills(sorted, nil, nil, "", nil); why == "" {
+	if _, why := NativeSkills(sorted, nil, nil, "", nil, nil); why == "" {
 		t.Fatal("no section")
+	}
+}
+
+// A manual-only skill (disable-model-invocation) is Skill's only when the
+// user's message names it: goNativeSkillsConfig's manualOnly is true for the
+// others (the turn's message does not name them).
+func TestNativeSkillsManualOnly(t *testing.T) {
+	sorted := skillsObjs(t, `[{"id":"m","name":"M","path":"/m","enabled":true,"manualOnly":true},{"id":"n","name":"N","path":"/n","enabled":true}]`)
+	req := skillsReq(t, `{"enabledIds":["n"],"unofferedIds":["m"],"threadSkillIds":null,"defaultSkillSelection":"auto"}`)
+	manualOnly := func(named map[string]bool) bool {
+		t.Helper()
+		got, why := NativeSkills(sorted, req, nil, "", nil, named)
+		if why != "" {
+			t.Fatal(why)
+		}
+		for _, s := range got.List {
+			if s.Name == "M" {
+				return s.ManualOnly
+			}
+			if s.ManualOnly {
+				t.Fatalf("%s is not manual-only", s.Name)
+			}
+		}
+		t.Fatal("M not in the list")
+		return false
+	}
+	if !manualOnly(nil) {
+		t.Fatal("unnamed manual-only skill is not manualOnly")
+	}
+	if manualOnly(map[string]bool{"M": true}) {
+		t.Fatal("a named manual-only skill is manualOnly")
 	}
 }
 

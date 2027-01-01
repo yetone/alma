@@ -21,6 +21,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/pluginspath"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/settings"
+	"github.com/yetone/alma/server-go/internal/skills"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
 	"github.com/yetone/alma/server-go/internal/turnprep"
@@ -541,11 +542,8 @@ func (s *Server) turnSkillsBody(ctx context.Context, db *sql.DB, threadID, prepa
 	if len(rawMsgs) == 0 {
 		rawMsgs = res.Prompt
 	}
-	for i := len(rawMsgs) - 1; i >= 0; i-- {
-		if m := rawMsgs[i]; m.Val("role") == "user" {
-			in.RawUserText, in.Parts = uiMessageText(m), m.Val("parts")
-			break
-		}
+	if m := lastUserMessage(rawMsgs); m != nil {
+		in.RawUserText, in.Parts = uiMessageText(m), m.Val("parts")
 	}
 	if prepareID != "" {
 		s.prepReqs.Peek(prepareID, func(q *turnprep.Request) {
@@ -578,7 +576,14 @@ func (s *Server) turnSkillsBody(ctx context.Context, db *sql.DB, threadID, prepa
 		id, _ := sk.Val("id").(string)
 		name, _ := sk.Val("name").(string)
 		o := turnprep.OfferedSkill{ID: id, Name: name, Offered: true}
-		if offerGated[strings.ToLower(name)] {
+		// A manual-only skill (disable-model-invocation) is never offered:
+		// skillsManager.offered reads always false for it, so offerSplit puts
+		// it with the unoffered ones (never listed, never picked). Skill still
+		// loads it when the user's message names it (NativeSkills).
+		if manual, _ := sk.Val("manualOnly").(bool); manual {
+			o.Offered = false
+		}
+		if offerGated[strings.ToLower(name)] && o.Offered {
 			var why string
 			if o.Offered, why = offerGate(threadID, name, nb != nil, nodeOffered[id], skillOfferGate(ctx, db, name)); why != "" {
 				return turnprep.Body{Why: why}
@@ -587,6 +592,40 @@ func (s *Server) turnSkillsBody(ctx context.Context, db *sql.DB, threadID, prepa
 		in.Enabled = append(in.Enabled, o)
 	}
 	return turnprep.SkillsBody(in)
+}
+
+// lastUserMessage is the last message of msgs with role user (nil: none).
+func lastUserMessage(msgs []*jsonx.Object) *jsonx.Object {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if m := msgs[i]; m != nil && m.Val("role") == "user" {
+			return m
+		}
+	}
+	return nil
+}
+
+// pickedSkillsOf is the message's metadata.slashSelectedSkills: the skills
+// the composer's /skills: list picked ({id, name} each).
+func pickedSkillsOf(m *jsonx.Object) []skills.NamedSkill {
+	meta, ok := jsonx.AsObject(m.Val("metadata"))
+	if !ok || meta == nil {
+		return nil
+	}
+	l, _ := meta.Val("slashSelectedSkills").([]any)
+	var out []skills.NamedSkill
+	for _, v := range l {
+		o, ok := jsonx.AsObject(v)
+		if !ok || o == nil {
+			continue
+		}
+		id, _ := o.Val("id").(string)
+		name, _ := o.Val("name").(string)
+		if id == "" && name == "" {
+			continue
+		}
+		out = append(out, skills.NamedSkill{ID: id, Name: name})
+	}
+	return out
 }
 
 // noSkillToolModel: getSkillToolModel's chat.skillModel is unset and

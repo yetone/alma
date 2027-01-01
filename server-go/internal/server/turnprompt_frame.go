@@ -29,6 +29,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/plugins"
 	"github.com/yetone/alma/server-go/internal/pluginspath"
 	"github.com/yetone/alma/server-go/internal/providers"
+	"github.com/yetone/alma/server-go/internal/skills"
 	"github.com/yetone/alma/server-go/internal/threads"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 	"github.com/yetone/alma/server-go/internal/turnprep"
@@ -975,7 +976,47 @@ func (s *Server) turnNativeSkills(threadID string, body any, ids []string, skill
 	if err != nil {
 		return nil, "skills boundary: " + err.Error()
 	}
-	return turnprep.NativeSkills(sorted, req, ids, name, list)
+	return turnprep.NativeSkills(sorted, req, ids, name, list, s.turnManualNamed(ctx, threadID, sorted))
+}
+
+// turnManualNamed is the manual-only (disable-model-invocation) skills the
+// turn's user message names: goNativeSkillsConfig's userNamedSkill. A
+// manual-only skill Skill loads only when the message names it — typed as
+// /name or /skills:name, a <name> token, or picked in the composer's
+// /skills: list (metadata.slashSelectedSkills). Names, as the skills name
+// them; no database or message reads as none.
+func (s *Server) turnManualNamed(ctx context.Context, threadID string, sorted []*jsonx.Object) map[string]bool {
+	named := map[string]bool{}
+	s.openDB()
+	db := s.DB()
+	if db == nil {
+		return named
+	}
+	res, err := threadshttp.TurnMessages(ctx, db, threadID, threadshttp.TurnHistoryInput{HostZone: s.hostZone()})
+	if err != nil || res == nil {
+		return named
+	}
+	msgs := res.RawPrompt
+	if len(msgs) == 0 {
+		msgs = res.Prompt
+	}
+	m := lastUserMessage(msgs)
+	if m == nil {
+		return named
+	}
+	text, picked := uiMessageText(m), pickedSkillsOf(m)
+	for _, sk := range sorted {
+		manual, _ := sk.Val("manualOnly").(bool)
+		if !manual {
+			continue
+		}
+		id, _ := sk.Val("id").(string)
+		name, _ := sk.Val("name").(string)
+		if name != "" && skills.MessageNamesSkill(text, picked, id, name) {
+			named[name] = true
+		}
+	}
+	return named
 }
 
 // turnNativeSkillList is the skills list goNativeSkillsConfig reads: the

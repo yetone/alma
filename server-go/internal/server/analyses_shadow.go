@@ -13,6 +13,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/mcpclient"
+	"github.com/yetone/alma/server-go/internal/skills"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
 	"github.com/yetone/alma/server-go/internal/turnprep"
@@ -134,11 +135,22 @@ func (s *Server) analysesInputs(ctx context.Context, db *sql.DB, threadID string
 	if err != nil {
 		return a, "skills: " + err.Error()
 	}
+	// A manual-only skill (disable-model-invocation) is not getEnabledSkills'
+	// unless the turn's message names it.
+	var userText string
+	var picked []skills.NamedSkill
+	if m := lastUserMessage(a.Messages); m != nil {
+		userText, picked = uiMessageText(m), pickedSkillsOf(m)
+	}
 	for _, sk := range all {
 		if sk.Val("enabled") != true {
 			continue
 		}
+		id, _ := sk.Val("id").(string)
 		name, _ := sk.Val("name").(string)
+		if manual, _ := sk.Val("manualOnly").(bool); manual && !skills.MessageNamesSkill(userText, picked, id, name) {
+			continue
+		}
 		if offerGated[strings.ToLower(name)] {
 			offered, why := offerGate(threadID, name, false, false, skillOfferGate(ctx, db, name))
 			if why != "" {

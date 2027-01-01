@@ -12,9 +12,11 @@ import (
 // section loaded it for the turn's workspace), req the turn_prompt skills
 // section's body (Node's enabledIds/unofferedIds and the thread's
 // selection), ids the turn's skills (Go's skills answer, effectiveSkillIds),
-// and boundary the project's restricted.skills with its label (nil: none).
-// A why means Node's block is borrowed.
-func NativeSkills(sorted []*jsonx.Object, req *jsonx.Object, ids []string, boundaryName string, boundary []string) (*nodebridge.TurnNativeSkills, string) {
+// boundary the project's restricted.skills with its label (nil: none), and
+// named the manual-only skills the turn's user message names (skills.
+// MessageNamesSkill) — goNativeSkillsConfig's manualOnly is true for the
+// other manual-only ones. A why means Node's block is borrowed.
+func NativeSkills(sorted []*jsonx.Object, req *jsonx.Object, ids []string, boundaryName string, boundary []string, named map[string]bool) (*nodebridge.TurnNativeSkills, string) {
 	if req == nil {
 		return nil, "no skills section"
 	}
@@ -41,7 +43,8 @@ func NativeSkills(sorted []*jsonx.Object, req *jsonx.Object, ids []string, bound
 		if !ok1 || !ok2 || !ok3 || !ok4 {
 			return nil, "a skill whose id, name, path or enabled is not Node's type"
 		}
-		out.List = append(out.List, nodebridge.TurnNativeSkill{ID: id, Name: name, Path: path, Enabled: on})
+		manual, _ := sk.Val("manualOnly").(bool)
+		out.List = append(out.List, nodebridge.TurnNativeSkill{ID: id, Name: name, Path: path, Enabled: on, ManualOnly: manual && !named[name]})
 		if !on {
 			continue
 		}
