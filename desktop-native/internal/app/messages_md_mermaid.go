@@ -12,6 +12,7 @@ package app
 // code, as a diagram still streaming in does before its first render.
 
 import (
+	"fmt"
 	"math"
 	"sort"
 	"strconv"
@@ -1100,35 +1101,44 @@ func sign32(v float32) float32 {
 
 // msgMermaidBlock is MermaidBlock.
 func (a *App) msgMermaidBlock(dark bool) func(c *ui.Context, b *markdown.CodeBlockView) {
+	prefix := fmt.Sprintf("mermaid:%p:%t:", a, dark)
 	return func(c *ui.Context, b *markdown.CodeBlockView) {
 		p := paletteLight
 		if dark {
 			p = paletteDark
 		}
 		code := b.Code()
-		// Keep one stable state key across the open -> closed transition so
-		// st.mer survives fence close and w5MerMorph smoothly morphs instead of
-		// dropping the diagram back to raw code.
-		st := mdBlockState("mermaid:"+map[bool]string{true: "d", false: "l"}[dark]+":"+strconv.Itoa(b.Index), "mermaid")
-		// Lay out again when the code changed: at most every 260ms while
-		// streaming, as the renderer's throttle.
-		if (st.merCode != code || m2BmStale(st.mer, code, b.Open)) && (!b.Open || st.mer == nil || c.Now().Sub(st.merAt) >= 260*time.Millisecond) {
-			if d, ok := a.m2MerParse(code, merPalette(p), b.Open); ok { // m2: beautiful-mermaid's render (m2_bm.go)
-				st.mer = d
-			} else if !b.Open {
-				st.mer = nil
+		box := ui.Column(c)
+		// The element identifies the fence across frames and fence close;
+		// an index alone is shared by blocks in different Markdown views.
+		block := prefix + strconv.FormatUint(box.ID(), 36) + ":" + b.Info
+		st := mdBlockState(block, "mermaid")
+		if st.merCode != code || st.merOpen != b.Open {
+			if b.Open && st.mer != nil && c.Now().Sub(st.merAt) < 260*time.Millisecond {
+				c.After(260 * time.Millisecond)
+			} else {
+				d, pending := a.m2MerParseBlock(block, code, merPalette(p), b.Open)
+				if d != nil || !b.Open && pending == nil {
+					st.mer = d
+				}
+				st.merPending, st.merCode, st.merOpen, st.merAt = pending, code, b.Open, c.Now()
 			}
-			st.merCode, st.merAt = code, c.Now()
 		}
-		if b.Open && st.merCode != code {
-			c.After(260 * time.Millisecond)
+		if e := st.merPending; e != nil && e.finished() {
+			if d := e.diagram(merPalette(p)); d != nil {
+				st.mer = d
+			} else if !st.merOpen {
+				// A failed final render may keep its own native layout, not an older snapshot.
+				st.mer, _ = merParseCached(st.merCode, merPalette(p))
+			}
+			st.merPending = nil
 		}
 		d := a.w5MerMorph(c, st, st.mer) // w5_mermaid_morph.go: streaming renders morph
 		if d == nil {
-			a.codeBlock(c, b)
+			box.Children(func() { a.codeBlock(c, b) })
 			return
 		}
-		box := ui.Column(c).AlignSelf(ui.Stretch).MinHeight(97.5).Background(p.Background).Border(1, p.Border).
+		box.AlignSelf(ui.Stretch).MinHeight(97.5).Background(p.Background).Border(1, p.Border).
 			Radius(radiusXl).Clip().Justify(ui.Center).AlignItems(ui.Stretch).Unselectable()
 		azZoomInput(box, &st.zoom, 0.25, 4, 0.25, true)
 		if open, _ := st.pointer(box); open {

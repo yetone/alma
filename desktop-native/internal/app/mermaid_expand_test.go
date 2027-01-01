@@ -6,9 +6,11 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 )
 
-const merExpandDoc = "# Flow\n\n```mermaid\ngraph TD\n A[Start]-->B[Middle]\n B-->C[End]\n```\n"
+const merExpandCode = "graph TD\n A[Start]-->B[Middle]\n B-->C[End]"
+const merExpandDoc = "# Flow\n\n```mermaid\n" + merExpandCode + "\n```\n"
 
 // merExpandBlock is the state of the one diagram drawn, and a point on it.
 func merExpandBlock(t *testing.T, tt *ui.Tester) (*msgMdBlock, float32, float32) {
@@ -18,9 +20,10 @@ func merExpandBlock(t *testing.T, tt *ui.Tester) (*msgMdBlock, float32, float32)
 		t.Fatalf("no Expand button: %q", tt.Texts())
 	}
 	var st *msgMdBlock
-	for k, b := range msgMdBlocks {
-		if strings.HasPrefix(k, "mermaid:") && b.used > 0 && (st == nil || b.used > st.used) {
+	for _, b := range msgMdBlocks {
+		if b.mer != nil && strings.TrimSpace(b.merCode) == merExpandCode {
 			st = b
+			break
 		}
 	}
 	if st == nil {
@@ -29,11 +32,51 @@ func merExpandBlock(t *testing.T, tt *ui.Tester) (*msgMdBlock, float32, float32)
 	return st, r.X - 120, r.Y + 90
 }
 
+// Closing a fence keeps that diagram's zoom without changing a sibling
+// Markdown view's diagram at the same block index.
+func TestMermaidFenceCloseKeepsIndependentZoom(t *testing.T) {
+	fxWithLang(t, "en")
+	a := New()
+	defer a.Close()
+	o := markdown.Options{
+		Code:   map[string]func(*ui.Context, *markdown.CodeBlockView){"mermaid": a.msgMermaidBlock(false)},
+		Reveal: &markdown.Reveal{Unit: markdown.AtOnce},
+	}
+	const src = "```mermaid\n" + merExpandCode + "\n"
+	open := true
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).FillWidth().Children(func() {
+			if open {
+				markdown.Stream(c.Key("first"), src, &o)
+			} else {
+				markdown.View(c.Key("first"), src+"```", &o)
+			}
+			markdown.View(c.Key("second"), src+"```", &o)
+		})
+	}, 800, 900)
+	tt.Frame()
+	if len(tt.FindAll("100%")) != 2 {
+		t.Fatalf("both diagrams must be visible before zoom: %q", tt.Texts())
+	}
+	if err := tt.Click("Zoom in"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("125%"); !ok {
+		t.Fatalf("first diagram did not zoom before fence close: %q", tt.Texts())
+	}
+	open = false
+	tt.Frame()
+	if len(tt.FindAll("125%")) != 1 || len(tt.FindAll("100%")) != 1 {
+		t.Fatalf("want one zoomed diagram and one unchanged after fence close; got %q", tt.Texts())
+	}
+}
+
 // A click on a chat's diagram, or its Expand button, opens it full screen
 // at once, and Escape or Close goes back to the chat (X: @4swYgvF1v935664).
 func TestMermaidOpensFullScreenInOneStep(t *testing.T) {
 	fxWithLang(t, "en")
-	msgMdBlocks = map[string]*msgMdBlock{}
+	msgMdBlocksLRU.clear()
 	a, tt := mdDock(merExpandDoc)
 	s := a.apS()
 	open := func() bool { return s.open && s.full }
@@ -91,7 +134,7 @@ func TestMermaidOpensFullScreenInOneStep(t *testing.T) {
 // Drags move a diagram only once it is zoomed in, and never open it.
 func TestMermaidDragMovesOnlyWhenZoomed(t *testing.T) {
 	fxWithLang(t, "en")
-	msgMdBlocks = map[string]*msgMdBlock{}
+	msgMdBlocksLRU.clear()
 	a, tt := mdDock(merExpandDoc)
 	s := a.apS()
 	drag := func() (float32, float32) {
@@ -136,7 +179,7 @@ func TestMermaidDragMovesOnlyWhenZoomed(t *testing.T) {
 // panel before it.
 func TestMermaidGoesBackToTheOpenArtifact(t *testing.T) {
 	fxWithLang(t, "en")
-	msgMdBlocks = map[string]*msgMdBlock{}
+	msgMdBlocksLRU.clear()
 	a, tt := mdDock(merExpandDoc)
 	s := a.apS()
 	a.apOpenArtifact(apArtifact{id: "x", typ: "code", title: "main.go", lang: "go", content: "package main"})

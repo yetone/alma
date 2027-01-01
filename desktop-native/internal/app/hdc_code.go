@@ -117,7 +117,7 @@ func hdcDiffRunsOf(lines []msgDiffLine) []hdcDiffRun {
 				nums.WriteByte('\n')
 				text.WriteByte('\n')
 			}
-			nums.WriteString(strconv.Itoa(num) + " " + mark)
+			nums.WriteString(strconv.Itoa(int(num)) + " " + mark)
 			text.WriteString(l.text)
 		}
 		out = append(out, hdcDiffRun{op, i - from, nums.String(), text.String()})

@@ -14,11 +14,6 @@ import (
 	"github.com/dop251/goja"
 )
 
-// m2BmPatience: never block the UI thread synchronously waiting for Mermaid's
-// background JS layout; render immediately with the native fallback and repaint
-// via wake() as soon as beautiful-mermaid finishes.
-const m2BmPatience = 0
-
 type m2BmVM struct {
 	vm *goja.Runtime
 	fn goja.Callable

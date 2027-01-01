@@ -13,10 +13,6 @@ import (
 // up for a second or two while a chat's diagrams were laid out (Discord:
 // alex). The browser has an engine of its own, and threads to run it in.
 
-// m2BmPatience: a page cannot wait for the diagram, which comes in one of
-// the browser's events.
-const m2BmPatience = 0
-
 // m2BmThread is the thread's script around the bundle. The bundle finds
 // what goja has (m2_bm_vm.go): with a thread's own self or Worker, elkjs
 // takes the thread's messages, or starts one more.

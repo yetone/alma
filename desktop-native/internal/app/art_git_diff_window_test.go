@@ -63,6 +63,10 @@ func newArtGDiffs(t *testing.T, diff string) *artGDiffs {
 		w.Header().Set("Content-Type", "application/json")
 		b := "main"
 		switch p := r.URL.Path; {
+		case r.Method == http.MethodGet && p == "/api/threads/t1":
+			w.Write([]byte(`{"id":"t1","title":"Hello","workspaceId":"w1","messages":[]}`))
+		case r.Method == http.MethodGet && p == "/api/workspaces/w1":
+			w.Write([]byte(`{"id":"w1","path":"/Users/me/orbit","name":"orbit","isTemporary":false,"showInList":true}`))
 		case strings.HasSuffix(p, "/git/status"):
 			json.NewEncoder(w).Encode(api.ArtGitStatus{IsGitRepo: true, Branch: &b, Unstaged: []api.ArtGitChange{{Path: "src/file-0.go", Status: "modified"}}})
 		case strings.HasSuffix(p, "/git/log"):
@@ -79,8 +83,18 @@ func newArtGDiffs(t *testing.T, diff string) *artGDiffs {
 	}))
 	t.Cleanup(srv.Close)
 	m.a, _ = liveApp()
+	t.Cleanup(m.a.Close)
+	posted := make(chan func(), 256)
+	m.a.post = func(fn func()) {
+		select {
+		case posted <- fn:
+		case <-m.a.ctx.Done():
+		}
+	}
+	m.a.postQuiet = m.a.post
 	m.a.client = api.NewClient(srv.URL)
 	m.tt = ui.NewTester(func(c *ui.Context) {
+		drainSettingsUpdates(posted)
 		artGLinesBuilt = 0
 		m.a.View(c)
 		m.most = max(m.most, artGLinesBuilt)
@@ -92,7 +106,7 @@ func newArtGDiffs(t *testing.T, diff string) *artGDiffs {
 	}, 1300, 800)
 	m.frames(3)
 	m.s = m.a.artS()
-	m.s.wsID, m.s.threadID = "w1", m.a.current
+	m.until(t, func() bool { return m.s.threadID == "t1" && m.s.wsID == "w1" })
 	m.a.artSetTab(artTabCommit)
 	m.a.artSetOpen(true)
 	m.until(t, func() bool { return m.s.gitp.status != nil && m.s.gitp.histLoaded })

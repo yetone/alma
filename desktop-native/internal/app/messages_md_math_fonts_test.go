@@ -6,6 +6,26 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestMathGlyphTemplatesFollowFontGeneration(t *testing.T) {
+	mathRegisterFonts()
+	l := &mLayout{base: 14}
+	first := l.glyphBox('x', "Math-Italic", 14, "ord")
+	if err := ui.RegisterFont(katexMainRegular, "Alma Math Glyph Revision Test"); err != nil {
+		t.Fatal(err)
+	}
+	fresh := l.glyphBox('x', "Math-Italic", 14, "ord")
+	warm := l.glyphBox('x', "Math-Italic", 14, "ord")
+	if len(first.items) == 0 || len(fresh.items) == 0 || len(warm.items) == 0 {
+		t.Fatal("glyph template is empty")
+	}
+	if &first.items[0] == &fresh.items[0] {
+		t.Error("glyph template survived a font-generation change")
+	}
+	if &fresh.items[0] != &warm.items[0] {
+		t.Error("unchanged fonts did not reuse the new glyph template")
+	}
+}
+
 // A formula measured with the fonts there were is measured again once there
 // are others, as those a page fetches, and only then.
 func TestMathMeasuredAgainWithOtherFonts(t *testing.T) {
