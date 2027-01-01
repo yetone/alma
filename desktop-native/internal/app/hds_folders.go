@@ -235,10 +235,8 @@ func hdsWinPath(p string) bool {
 		len(p) >= 3 && p[1] == ':' && (p[2] == '\\' || p[2] == '/') && (p[0]|0x20 >= 'a' && p[0]|0x20 <= 'z')
 }
 
-// hdsPickFrom is where the new-workspace dialog's picker opens: at the folder
-// typed. With nothing typed the OS goes to the place it used last. On Windows
-// any other dialog of Alma moves that place, away from a WSL distro too, so
-// there it is the folder the most used workspace is in.
+// hdsPickFrom starts an additional folder next to one already chosen on
+// Windows. A typed folder takes priority on every platform.
 func hdsPickFrom(typed string, recent []string, windows bool) string {
 	if typed = strings.TrimSpace(typed); typed != "" || !windows {
 		return typed

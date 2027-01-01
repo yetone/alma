@@ -1,8 +1,6 @@
 package app
 
 import (
-	"runtime"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/herdr"
@@ -31,7 +29,7 @@ func (a *App) d1HdsFolderRow(c *ui.Context, p *theme.Palette, st *herdr.Store, l
 		})
 		if b.Clicked() {
 			if local {
-				a.d1HdsPickFolder(st)
+				a.d1HdsPickFolder()
 			} else if st != nil {
 				a.hdsOpenBrowse(st)
 			}
@@ -41,13 +39,10 @@ func (a *App) d1HdsFolderRow(c *ui.Context, p *theme.Palette, st *herdr.Store, l
 
 // d1HdsPickFolder opens the native folder picker off the UI goroutine and
 // puts the picked folder in the dialog's folder field. It opens where the
-// field points.
-func (a *App) d1HdsPickFolder(st *herdr.Store) {
-	var recent []string
-	if st != nil {
-		recent = hdsRecentFolders(st.State().Snapshot)
-	}
-	a.pickFolderFrom(hdsPickFrom(a.hds.newWsFolder, recent, runtime.GOOS == "windows"), func(path string) { a.hds.newWsFolder = path })
+// field points. Leave an empty field to the OS: forcing the busiest local
+// workspace's parent can hide the last WSL location on Windows (#1065).
+func (a *App) d1HdsPickFolder() {
+	a.pickFolderFrom(a.hds.newWsFolder, func(path string) { a.hds.newWsFolder = path })
 }
 
 // d1HdsPickHook stands in for the OS picker in e2e tests.

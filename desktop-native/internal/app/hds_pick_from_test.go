@@ -88,7 +88,7 @@ func TestHdsChooseOpensAtTheTypedFolder(t *testing.T) {
 	a.post = func(fn func()) { posted <- fn }
 	dir := t.TempDir()
 	a.hds.newWsFolder = filepath.Join(dir, "not-there-yet")
-	a.d1HdsPickFolder(nil)
+	a.d1HdsPickFolder()
 	select {
 	case got := <-at:
 		if got != dir {
@@ -105,5 +105,25 @@ func TestHdsChooseOpensAtTheTypedFolder(t *testing.T) {
 	}
 	if a.hds.newWsFolder != picked {
 		t.Fatalf("folder %q, want %q", a.hds.newWsFolder, picked)
+	}
+}
+
+func TestHdsEmptyFolderKeepsLastPickerLocation(t *testing.T) {
+	old := openFolderPicker
+	t.Cleanup(func() { openFolderPicker = old })
+	at := make(chan string, 1)
+	openFolderPicker = func(from string) ([]string, error) {
+		at <- from
+		return nil, nil
+	}
+	a := &App{}
+	a.d1HdsPickFolder()
+	select {
+	case got := <-at:
+		if got != "" {
+			t.Fatalf("empty field forced the picker to %q", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no picker")
 	}
 }
