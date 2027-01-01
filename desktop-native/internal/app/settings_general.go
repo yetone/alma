@@ -498,7 +498,6 @@ type modelPick struct {
 	result  *api.ToolModelTest
 	testErr string
 	lastEff string
-	seenEff bool
 
 	// path / placeholder override the tool picker's toolModel.model and
 	// "Select tool model" (Memory's memory.toolModel); with a path set the
@@ -551,17 +550,11 @@ func (a *App) modelSelector(c *ui.Context, p *theme.Palette, st *modelPick, visi
 	if eff == "" && !vision { // a2: value || autoDetectedModel in every ToolModelSelector
 		eff = a.toolModel
 	}
-	// A new effective model is tested right away (not on first mount).
-	if !vision {
-		if !st.seenEff {
-			st.seenEff, st.lastEff = true, eff
-		} else if st.lastEff != eff {
-			st.lastEff = eff
-			st.result, st.testErr = nil, ""
-			if eff != "" {
-				a.testToolModel(st, eff)
-			}
-		}
+	// Only the Test button should make a potentially billable request.
+	if !vision && st.lastEff != eff {
+		st.lastEff = eff
+		st.testSeq++ // Ignore a late reply for the previous model.
+		st.testing, st.result, st.testErr = false, nil, ""
 	}
 	models := a.a2PickModels(vision) // a2_modelpick.go: ready providers' available models
 	var selected *api.Model
@@ -938,7 +931,7 @@ func (a *App) testToolModel(st *modelPick, model string) {
 		defer cancel()
 		r, err := client.TestToolModel(ctx, model)
 		a.update(func() {
-			if seq != st.testSeq {
+			if seq != st.testSeq || model != st.lastEff {
 				return
 			}
 			st.testing = false

@@ -2,14 +2,18 @@ package app
 
 import (
 	"bytes"
+	"encoding/json"
 	"image/png"
 	"net/http"
 	"os"
 	"runtime"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
@@ -165,6 +169,82 @@ func TestSettingsCmdFFromTextField(t *testing.T) {
 	sh.frames(3)
 	if sh.a.sw.search != "dock" {
 		t.Fatalf("search = %q after ⌘F and typing", sh.a.sw.search)
+	}
+}
+
+// A tool model test can cost money. Picking a model or going back to
+// automatic must only save the choice (GitHub: #1211).
+func TestToolModelOnlyTestsOnClick(t *testing.T) {
+	var calls atomic.Int32
+	sh := newSettingsHarnessWith(t, "general", 1200, func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != "/api/tool-model/test" {
+			return false
+		}
+		calls.Add(1)
+		var body struct{ Model string }
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || r.Method != http.MethodPost || body.Model != "p:small" {
+			t.Errorf("unexpected model test: %s %q (%v)", r.Method, body.Model, err)
+		}
+		w.Write([]byte(`{"success":true,"selectedTools":["Read"]}`))
+		return true
+	})
+	pick := sh.a.a2PickSt()
+	pick.asked, pick.loaded, pick.ready = true, true, true
+	pick.models = []api.Model{{ProviderID: "p", ProviderName: "Local", ID: "small"}}
+	sh.a.toolModel, sh.a.toolModelKnown = "p:default", true
+	sh.frames(2)
+	sh.click(t, "default")
+	sh.tt.Advance(mgPopDur)
+	sh.click(t, "small")
+	sh.waitPut(t, 1)
+	sh.tt.Advance(mgPopOutDur)
+	sh.frames(2)
+	if got := lastPut(sh, "toolModel")["model"]; got != "p:small" {
+		t.Fatalf("saved model = %v", got)
+	}
+	st := &sh.a.sw.toolPick
+	if n := calls.Load(); n != 0 || st.testing {
+		t.Fatalf("test requests after picking a model = %d, want 0", n)
+	}
+	wtdShot(t, sh.tt, "tool-model-picked")
+
+	sh.click(t, "Test model")
+	sh.until(t, "test result", func() bool { return sh.tt.HasText("Test passed") })
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("one click sent %d test requests", n)
+	}
+	wtdShot(t, sh.tt, "tool-model-tested")
+
+	sh.click(t, "small")
+	sh.tt.Advance(mgPopDur)
+	sh.click(t, "Pick automatically")
+	sh.waitPut(t, 2)
+	sh.tt.Advance(mgPopOutDur)
+	sh.frames(2)
+	if calls.Load() != 1 || st.testing || st.result != nil || st.testErr != "" {
+		t.Fatal("reset ran a test or kept the previous model's result")
+	}
+	wtdShot(t, sh.tt, "tool-model-reset")
+}
+
+// Leave the response in the UI queue until after the model changes.
+func TestToolModelIgnoresLateTest(t *testing.T) {
+	sh := modelResetHarness(t, "general", nil)
+	sh.click(t, "Test model")
+	st := &sh.a.sw.toolPick
+	if !st.testing {
+		t.Fatal("the test did not start")
+	}
+	select {
+	case reply := <-sh.ch:
+		sh.a.clearModel(toolModelPath)
+		sh.tt.Frame()
+		reply()
+	case <-time.After(5 * time.Second):
+		t.Fatal("no reply from the model test")
+	}
+	if st.testing || st.result != nil || st.testErr != "" {
+		t.Fatal("reset left an active test or a result for the old model")
 	}
 }
 
