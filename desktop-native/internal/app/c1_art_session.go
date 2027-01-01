@@ -266,6 +266,10 @@ func (a *App) c1ArtOpenChanged(open bool) {
 			cs.remove(a.current)
 		}
 		cs.saveSig = ""
+	}
+	// Herdr keeps a.current empty, so the restore cannot wait on the thread
+	// match: any close that is not a thread switch hands the width back.
+	if !s.switchClose {
 		a.c1ArtRestoreWidth()
 	}
 }
