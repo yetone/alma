@@ -368,7 +368,7 @@ fun PersonalHomeView(
             ) { overlay ->
                 when (overlay) {
                     PersonalTab.Today -> Box(Modifier.fillMaxSize().background(Theme.Personal.page)) {
-                        TodayView(app, today, top = statusTop + headerHeight, open = ::openToday)
+                        TodayView(app, today, top = statusTop + headerHeight, onRuns = { showRuns = true }, open = ::openToday)
                     }
                     PersonalTab.Routines -> Box(Modifier.fillMaxSize().background(Theme.Personal.page)) {
                         RoutinesView(top = statusTop + headerHeight) { setTab(PersonalTab.Chat) }

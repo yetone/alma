@@ -357,6 +357,20 @@ describe('PersonalAgent', () => {
         return { agent, ...h };
     }
 
+    it('keeps valid runs available when stored history contains null or non-object entries', () => {
+        const runs = [
+            { id: 'first', kind: 'dispatch', status: 'done', startedAt: '2020-01-01T00:00:00Z' },
+            null,
+            [],
+            'invalid',
+            { id: 'second', kind: 'routine', status: 'done', startedAt: '2020-01-02T00:00:00Z' },
+        ];
+        fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ runs }));
+        const { agent } = setup();
+        expect(agent.listRuns().map(r => r.id)).toEqual(['second', 'first']);
+        expect(agent.listRuns(1, 'dispatch').map(r => r.id)).toEqual(['first']);
+    });
+
     it('keeps the main conversations it replaced, newest first, and drops the one made main again (Lifesign)', () => {
         const { agent, threads } = setup();
         threads.set('second', { title: 'Second' });

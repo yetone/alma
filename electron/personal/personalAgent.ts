@@ -1992,7 +1992,7 @@ export class PersonalAgent implements PersonalAgentApi {
             const raw = JSON.parse(fs.readFileSync(this.file, 'utf-8'));
             this.state = {
                 settings: raw.settings && typeof raw.settings === 'object' ? raw.settings : undefined,
-                runs: Array.isArray(raw.runs) ? raw.runs : [],
+                runs: Array.isArray(raw.runs) ? raw.runs.filter((run: unknown) => run !== null && typeof run === 'object' && !Array.isArray(run)) : [],
                 approvals: Array.isArray(raw.approvals) ? raw.approvals : [],
                 spend: raw.spend && typeof raw.spend === 'object' ? raw.spend : {},
                 routes: raw.routes && typeof raw.routes === 'object' ? raw.routes : {},

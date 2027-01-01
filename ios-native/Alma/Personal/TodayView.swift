@@ -230,6 +230,7 @@ final class PersonalTodayModel {
 struct TodayView: View {
     @AppEnvironment private var app
     let model: PersonalTodayModel
+    var onRuns: () -> Void = {}
     var open: (PersonalTodayRow) -> Void
     @State private var showQuiet = false
 
@@ -239,7 +240,7 @@ struct TodayView: View {
             // (79 rows on one computer, 204 more folded away), all of them
             // built before the page could answer the tap (postmortem/703).
             LazyVStack(alignment: .leading, spacing: 0) {
-                TodayHead(model: model)
+                TodayHead(model: model, onRuns: onRuns)
                 content
             }
             .padding(.horizontal, Theme.Spacing.gutter)
@@ -477,6 +478,7 @@ enum TodayMetrics {
 /// The date the page is about and what came of it, the span switch beside it.
 private struct TodayHead: View {
     let model: PersonalTodayModel
+    let onRuns: () -> Void
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -501,14 +503,23 @@ private struct TodayHead: View {
                 .foregroundStyle(Theme.Personal.ink)
                 .lineLimit(1)
                 .contentTransition(.opacity)
-            Text(verbatim: tally)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Theme.Personal.mutedOnPage)
-                .lineLimit(1)
-                .contentTransition(.opacity)
+            HStack(spacing: 0) {
+                Text(verbatim: tally)
+                if model.span == .today, let page = model.page, page.running > 0 {
+                    Text(verbatim: " · ").accessibilityHidden(true)
+                    Button(action: onRuns) {
+                        Text("\(page.running) in progress").foregroundStyle(Theme.Personal.teal)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Running tasks")
+                }
+            }
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(Theme.Personal.mutedOnPage)
+            .lineLimit(1)
+            .contentTransition(.opacity)
         }
         .fixedSize()
-        .accessibilityElement(children: .combine)
     }
 
     private var title: String {
@@ -520,13 +531,12 @@ private struct TodayHead: View {
         return w.date.formatted(.dateTime.month(.abbreviated).day().weekday(.abbreviated))
     }
 
-    /// "1 waiting on you · 4 done · 1 in progress"; blank while loading.
+    /// The day's counts before the link to running tasks. Blank while loading.
     private var tally: String {
         guard let page = model.page else { return " " }
         var parts: [String] = []
         if !page.attention.isEmpty { parts.append(String(localized: "\(page.attention.count) waiting on you")) }
         parts.append(String(localized: "\(page.items.count) done"))
-        if page.running > 0 { parts.append(String(localized: "\(page.running) in progress")) }
         return parts.joined(separator: " · ")
     }
 }

@@ -11483,7 +11483,8 @@ Without --squad: the squad of the project this folder is in.`;
             if (kind) q.set('kind', kind);
             const { runs } = await api('GET', `/api/personal/runs?${q}`);
             if (!runs.length) console.log('No background runs yet.');
-            for (const r of runs) console.log(runLine(r));
+            // The server keeps all active work visible even when it exceeds the requested page size.
+            for (const r of runs.slice(0, Math.max(1, Number(n) || 50))) console.log(runLine(r));
             return;
         }
         if (sub === 'run') {

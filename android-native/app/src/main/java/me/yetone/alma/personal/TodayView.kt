@@ -75,7 +75,7 @@ import kotlinx.coroutines.delay
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TodayView(app: AppModel, model: TodayModel, top: Dp, open: (TodayRow) -> Unit) {
+fun TodayView(app: AppModel, model: TodayModel, top: Dp, onRuns: () -> Unit, open: (TodayRow) -> Unit) {
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
     val seeded = remember { DevFlags.env("ALMA_DEV_TODAY") }
@@ -101,7 +101,7 @@ fun TodayView(app: AppModel, model: TodayModel, top: Dp, open: (TodayRow) -> Uni
         },
         modifier = Modifier.fillMaxSize(),
     ) {
-        TodayContent(model, top, open)
+        TodayContent(model, top, onRuns, open)
     }
 }
 
@@ -119,7 +119,7 @@ private object TodayMetrics {
 }
 
 @Composable
-fun TodayContent(model: TodayModel, top: Dp, open: (TodayRow) -> Unit) {
+fun TodayContent(model: TodayModel, top: Dp, onRuns: () -> Unit = {}, open: (TodayRow) -> Unit) {
     val page = model.page
     val quiet = page?.quiet?.size ?: 0
     var quietOpen by rememberSaveable(model.span, quiet) { mutableStateOf(false) }
@@ -141,7 +141,7 @@ fun TodayContent(model: TodayModel, top: Dp, open: (TodayRow) -> Unit) {
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)),
         contentPadding = PaddingValues(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, top = top + 14.dp, bottom = 40.dp),
     ) {
-        item("head", "head") { Head(model) }
+        item("head", "head") { Head(model, onRuns) }
         when {
             model.needsMacUpdate -> item("old", "empty") { Empty("arrow.down.circle.fill", "Update Alma on your computer", paint) }
             page != null -> items(lines, { it.key }, { it.kind::class }) { line ->
@@ -497,24 +497,31 @@ private fun headTitle(span: TodaySpan, today: LocalDate = LocalDate.now()): Stri
     else from.format(DateTimeFormatter.ofPattern("MMM d", Locale.US)) + " – " + (if (same) "${date.dayOfMonth}" else date.format(DateTimeFormatter.ofPattern("MMM d", Locale.US)))
 }
 
-/** "1 waiting on you · 4 done · 1 in progress"; blank while loading. */
+/** The day's counts before the link to running tasks. Blank while loading. */
 private fun tally(page: TodayPage?): String {
     page ?: return " "
     val parts = ArrayList<String>()
     if (page.attention.isNotEmpty()) parts += L10n.tr("${page.attention.size} waiting on you")
     parts += L10n.tr("${page.items.size} done")
-    if (page.running > 0) parts += L10n.tr("${page.running} in progress")
     return parts.joinToString(" · ")
 }
 
 /** The date and the tally, the span switch beside them, or under them when the row is too narrow. */
 @Composable
-private fun Head(model: TodayModel) {
+private fun Head(model: TodayModel, onRuns: () -> Unit) {
     Layout(
         content = {
             Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 T(headTitle(model.span), sysFont(22, FontWeight.SemiBold).copy(letterSpacing = (-0.4).sp), Theme.Personal.ink, maxLines = 1)
-                T(tally(model.page), sysFont(13, FontWeight.Medium), Theme.Personal.mutedOnPage, maxLines = 1)
+                Row {
+                    val style = sysFont(13, FontWeight.Medium)
+                    val running = model.page?.running ?: 0
+                    T(tally(model.page), style, Theme.Personal.mutedOnPage, maxLines = 1)
+                    if (model.span == TodaySpan.Today && running > 0) {
+                        T(" · ", style, Theme.Personal.mutedOnPage, maxLines = 1)
+                        T("$running in progress", style, Theme.Personal.teal, Modifier.pressableRow(onClick = onRuns), maxLines = 1)
+                    }
+                }
             }
             SpanSwitch(model.span) { model.span = it }
         },

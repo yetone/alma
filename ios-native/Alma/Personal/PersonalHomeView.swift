@@ -158,7 +158,7 @@ struct PersonalHomeView: View {
                 starting
             }
             if tab == .today {
-                TodayView(model: today, open: openToday)
+                TodayView(model: today, onRuns: { showRuns = true }, open: openToday)
                     .transition(.opacity)
             } else if tab == .routines {
                 RoutinesView { withAnimation(Motion.snappy) { tab = .chat } }

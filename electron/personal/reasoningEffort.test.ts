@@ -210,6 +210,11 @@ describe('reasoningEffort inheritance (POST /api/threads, Personal Agent, CLI)',
                     res.end(JSON.stringify({ id: 'th_1', title: body?.title ?? 'New Thread', reasoningEffort: body?.reasoningEffort ?? 'low' }));
                     return;
                 }
+                if (req.method === 'GET' && url.startsWith('/api/personal/runs?')) {
+                    const runs = ['first', 'second'].map(id => ({ id, status: 'running', kind: 'dispatch', title: id, startedAt: '2026-01-01T00:00:00Z' }));
+                    res.end(JSON.stringify({ runs }));
+                    return;
+                }
                 if (req.method === 'POST' && url === '/api/personal/dispatch') {
                     res.end(JSON.stringify({ id: 'run_1', title: body?.title ?? 'Work', threadId: 'th_2' }));
                     return;
@@ -258,6 +263,14 @@ describe('reasoningEffort inheritance (POST /api/threads, Personal Agent, CLI)',
 
         afterAll(async () => {
             await closeServer(server);
+        });
+
+        it('honors personal runs -n when the server returns more active runs', async () => {
+            const env = { ...process.env, ALMA_API_URL: base };
+            const { stdout } = await run(process.execPath, [almaBin, 'personal', 'runs', '--kind', 'dispatch', '-n', '1'], { env });
+            expect(calls.at(-1)?.url).toBe('/api/personal/runs?limit=1&kind=dispatch');
+            expect(stdout).toContain('first');
+            expect(stdout).not.toContain('second');
         });
 
         it('omits reasoningEffort by default on `alma thread create` and passes --effort / --reasoning-effort', async () => {
