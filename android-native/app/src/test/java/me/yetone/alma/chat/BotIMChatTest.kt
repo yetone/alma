@@ -1,5 +1,6 @@
 package me.yetone.alma.chat
 
+import androidx.compose.ui.unit.sp
 import java.time.Instant
 import java.time.ZoneId
 import me.yetone.alma.support.JsonValue
@@ -16,6 +17,11 @@ import org.junit.Test
  * bubble, how one sender's run groups, and where the clock shows.
  */
 class BotIMChatTest {
+    @Test fun plainRepliesUseChatBodyTypeAndSentWordsKeepTheirFlightSize() {
+        assertEquals(me.yetone.alma.markdown.paragraphStyle, imTextStyle(self = false))
+        assertEquals(14.sp, imTextStyle(self = true).fontSize)
+    }
+
     private val zone: ZoneId = ZoneId.of("Asia/Shanghai")
 
     private fun at(hour: Int, minute: Int, second: Int = 0, day: Int = 21): Instant =

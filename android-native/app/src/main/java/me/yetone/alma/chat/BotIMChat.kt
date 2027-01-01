@@ -412,8 +412,11 @@ private fun IMQuote(reply: ReplyTo, self: Boolean) {
     }
 }
 
-/** The type of a bubble's words. */
+/** Sent words keep the same metrics in flight and in the bubble. */
 private val imType: TextStyle get() = IosFont.footnote.copy(fontSize = 14.sp, lineHeight = 21.sp)
+
+internal fun imTextStyle(self: Boolean): TextStyle =
+    if (self) imType else me.yetone.alma.markdown.paragraphStyle
 
 /** What a message just sent here flies into (SendFlight): the reader's own
  *  bubble, as [IMBubble] draws it. */
@@ -475,11 +478,7 @@ private fun IMBubble(row: BotIMRow, group: Boolean, live: Boolean, modifier: Mod
         }
         if (row.stocking) ChristmasStocking()
         if (!row.self && BotIMChat.readsAsMarkdown(row.text)) {
-            // The chat's renderer sets its body at 17sp; the bubble's words
-            // are 14sp, so scale the type (not the layout) to match.
-            val d = androidx.compose.ui.platform.LocalDensity.current
             androidx.compose.runtime.CompositionLocalProvider(
-                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale * 14f / 17f),
                 androidx.compose.material3.LocalContentColor provides ink,
                 me.yetone.alma.markdown.LocalWritingClock provides clock.during(live || shown.length < row.text.length),
             ) {
@@ -492,7 +491,7 @@ private fun IMBubble(row: BotIMRow, group: Boolean, live: Boolean, modifier: Mod
                 text,
                 Modifier.sendFlightTarget(if (quoted) flightKey else null, bare = true),
                 color = ink,
-                style = imType,
+                style = imTextStyle(row.self),
             )
         }
     }

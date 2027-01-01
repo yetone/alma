@@ -238,6 +238,7 @@ struct BotIMRow: View {
     let message: ChatMessage
     @Environment(ThreadModel.self) private var thread: ThreadModel?
     @Environment(AppModel.self) private var app: AppModel?
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// The Select Text sheet, from the long-press menu's Select Text or Quote….
     @State private var selecting = false
 
@@ -249,8 +250,7 @@ struct BotIMRow: View {
     @State private var column: CGFloat = Self.lastColumn
     private static var lastColumn: CGFloat = 0
 
-    /// Bubble text: 14pt on a 1.5 line height (SF sets 14pt at about 16.7,
-    /// so four points of extra leading makes 1.5).
+    /// Sent words keep the same metrics in flight and in the bubble.
     private static let fontSize: CGFloat = 14
     private static let lineSpacing: CGFloat = 4
     private static let padH: CGFloat = 12
@@ -477,15 +477,11 @@ struct BotIMRow: View {
             // A greeting at Christmas hangs a stocking (Christmas.swift).
             if Christmas.marked(message) { ChristmasStocking() }
             if info.side == .theirs, BotIMLayout.readsAsMarkdown(message.imText) {
-                // A bot's reply in Markdown reads as the chat reads it: bold,
-                // tables and lists drawn, its HTML dropped, at the bubble's
-                // 14pt (.xSmall is the 14pt body, TextSize.swift).
                 MarkdownText(text: message.imText)
-                    .environment(\.dynamicTypeSize, .xSmall)
                     .frame(maxWidth: maxContent, alignment: .leading)
             } else if !parsed.plain.isEmpty {
                 Text(BotIMLayout.attributed(parsed.segments, highlight: Theme.accent))
-                    .font(.system(size: Self.fontSize))
+                    .font(.system(size: info.side == .mine ? Self.fontSize : typeSize.markdownBody))
                     .foregroundStyle(ink)
                     .lineSpacing(Self.lineSpacing)
                     .multilineTextAlignment(.leading)
