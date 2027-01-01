@@ -14,6 +14,7 @@ import (
 	"io"
 	"log"
 	"math"
+	"strings"
 	"sync"
 	"time"
 
@@ -260,6 +261,7 @@ func (h *Host) Model(ctx context.Context, p *nodebridge.TurnPrepareResponse, too
 		return nil, err
 	}
 	h.mgr.SetSessionModel(p.ThreadID, p.ProviderID, p.ModelID)
+	newlyOpenedSession := m.SessionID() == ""
 	m.ExpectSystemPrompt(p.SystemPrompt)
 	if _, err := m.InitSession(ctx, tools); err != nil {
 		// An agent that could not start: the turn says so, it does not
@@ -291,16 +293,36 @@ func (h *Host) Model(ctx context.Context, p *nodebridge.TurnPrepareResponse, too
 	}
 	h.mu.Unlock()
 	if p.ACP.AcpCommand == "agy-acp" && !acpsession.UsesModelConfigOption(target) {
-		if normalized != "default" {
-			if err := acpsession.SetConfigOption(ctx, target, "model", normalized); err != nil {
+		if normalized != "" && normalized != "default" {
+			if err := retrySessionModelSync(ctx, func() error {
+				return acpsession.SetConfigOption(ctx, target, "model", normalized)
+			}); err != nil {
 				h.d.Log("[ACP] Could not set agy-acp model %q: %v", normalized, err)
+				if !isUnsupportedSetModelError(err) {
+					if newlyOpenedSession {
+						h.mgr.CleanupForProvider(p.ThreadID, p.ProviderID)
+					}
+					return nil, fmt.Errorf("failed to set ACP session model %q: %w", normalized, err)
+				}
 			} else {
 				h.d.Log("[ACP] Applied agy-acp model config option: %s", normalized)
 			}
 		}
 	} else {
-		if method, err := pin.Sync(ctx, target, normalized); err != nil {
+		var method acpsession.ApplyMethod
+		err := retrySessionModelSync(ctx, func() error {
+			var syncErr error
+			method, syncErr = pin.Sync(ctx, target, normalized)
+			return syncErr
+		})
+		if err != nil {
 			h.d.Log("[ACP] Could not set session model %q: %v", normalized, err)
+			if normalized != "" && normalized != "default" && !isUnsupportedSetModelError(err) {
+				if newlyOpenedSession {
+					h.mgr.CleanupForProvider(p.ThreadID, p.ProviderID)
+				}
+				return nil, fmt.Errorf("failed to set ACP session model %q: %w", normalized, err)
+			}
 		} else {
 			cur := m.CurrentModelID()
 			if cur == "" {
@@ -851,4 +873,40 @@ func plainToJS(v any) any {
 		return v
 	}
 	return out
+}
+
+// modelSyncRetryDelay is the backoff before retrying a transient
+// session/set_model failure (e.g., an agent whose model-catalog fetch hit an
+// upstream EOF right after session creation). Overridden in tests.
+var modelSyncRetryDelay = 500 * time.Millisecond
+
+func isUnsupportedSetModelError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var reqErr *acp.RequestError
+	if errors.As(err, &reqErr) && reqErr.Code == -32601 {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "method not found") ||
+		strings.Contains(msg, "not implemented") ||
+		strings.Contains(msg, "-32601")
+}
+
+func retrySessionModelSync(ctx context.Context, fn func() error) error {
+	err := fn()
+	if err == nil || isUnsupportedSetModelError(err) {
+		return err
+	}
+	if modelSyncRetryDelay > 0 {
+		timer := time.NewTimer(modelSyncRetryDelay)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return err
+		case <-timer.C:
+		}
+	}
+	return fn()
 }

@@ -63,9 +63,11 @@ type fakeAgent struct {
 	sets    []string
 	// fastModel, when set, makes session/new advertise codex-acp's
 	// "fast-mode" option while that model is current.
-	fastModel string
-	fast      string
-	promptFn  func(context.Context, *acp.Connection) (any, error)
+	fastModel   string
+	fast        string
+	promptFn    func(context.Context, *acp.Connection) (any, error)
+	setModelErr func(attempt int) error
+	setModels   int
 }
 
 // configOptions is the agent's configOptions (a.mu held).
@@ -119,6 +121,18 @@ func (a *fakeAgent) spawn(command string, args []string, cwd string, env []strin
 				return jsjson.Obj("sessionId", "sess-1", "configOptions", opts), nil
 			}
 			return jsjson.Obj("sessionId", "sess-1"), nil
+		case acp.MethodSessionSetModel:
+			a.mu.Lock()
+			a.setModels++
+			attempt := a.setModels
+			errFn := a.setModelErr
+			a.mu.Unlock()
+			if errFn != nil {
+				if err := errFn(attempt); err != nil {
+					return nil, err
+				}
+			}
+			return jsjson.NewObject(), nil
 		case acp.MethodSessionPrompt:
 			if a.promptFn != nil {
 				return a.promptFn(ctx, conn)
@@ -788,5 +802,168 @@ func TestLiveContextUsageUpdatesAcrossCompactionOnlyForActiveSession(t *testing.
 	}
 	if got := hub2.got(); strings.Join(got, "\n") != strings.Join(want2, "\n") {
 		t.Fatalf("compact-window events:\ngot:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want2, "\n"))
+	}
+}
+
+func TestModelFailsFastOnPersistentSetModelError(t *testing.T) {
+	origDelay := modelSyncRetryDelay
+	modelSyncRetryDelay = 0
+	t.Cleanup(func() { modelSyncRetryDelay = origDelay })
+
+	a := &fakeAgent{
+		setModelErr: func(attempt int) error {
+			return &acp.RequestError{Code: -32602, Message: "Unknown model ID: gemini-3-pro"}
+		},
+	}
+	h, _ := newHost(t, a, nil)
+	p := &nodebridge.TurnPrepareResponse{
+		ThreadID:   "th-fail-fast",
+		ProviderID: "antigravity-acp",
+		ModelID:    "gemini-3-pro",
+		ACP:        &nodebridge.TurnACP{Config: cfg, AcpCommand: "antigravity-acp"},
+	}
+	_, err := h.Model(context.Background(), p, nil)
+	if err == nil {
+		t.Fatal("expected h.Model to fail fast when session/set_model fails with Unknown model ID")
+	}
+	if !strings.Contains(err.Error(), "gemini-3-pro") || !strings.Contains(err.Error(), "Unknown model ID") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	a.mu.Lock()
+	attempts := a.setModels
+	a.mu.Unlock()
+	if attempts != 2 {
+		t.Fatalf("expected 2 attempts (initial + 1 retry), got %d", attempts)
+	}
+}
+
+func TestModelRetriesTransientSetModelFailureAndSucceeds(t *testing.T) {
+	origDelay := modelSyncRetryDelay
+	modelSyncRetryDelay = 0
+	t.Cleanup(func() { modelSyncRetryDelay = origDelay })
+
+	a := &fakeAgent{
+		setModelErr: func(attempt int) error {
+			if attempt == 1 {
+				return &acp.RequestError{Code: -32602, Message: "Unknown model ID: gemini-3-pro"}
+			}
+			return nil
+		},
+	}
+	h, _ := newHost(t, a, nil)
+	p := &nodebridge.TurnPrepareResponse{
+		ThreadID:   "th-retry-ok",
+		ProviderID: "antigravity-acp",
+		ModelID:    "gemini-3-pro",
+		ACP:        &nodebridge.TurnACP{Config: cfg, AcpCommand: "antigravity-acp"},
+	}
+	if _, err := h.Model(context.Background(), p, nil); err != nil {
+		t.Fatalf("expected transient set_model failure to succeed on retry, got %v", err)
+	}
+	a.mu.Lock()
+	attempts := a.setModels
+	a.mu.Unlock()
+	if attempts != 2 {
+		t.Fatalf("expected 2 attempts, got %d", attempts)
+	}
+}
+
+func TestModelContinuesWhenSetModelIsUnsupported(t *testing.T) {
+	origDelay := modelSyncRetryDelay
+	modelSyncRetryDelay = 0
+	t.Cleanup(func() { modelSyncRetryDelay = origDelay })
+
+	a := &fakeAgent{
+		setModelErr: func(attempt int) error {
+			return acp.MethodNotFound(acp.MethodSessionSetModel)
+		},
+	}
+	h, _ := newHost(t, a, nil)
+	p := &nodebridge.TurnPrepareResponse{
+		ThreadID:   "th-unsupported",
+		ProviderID: "antigravity-acp",
+		ModelID:    "gemini-3-pro",
+		ACP:        &nodebridge.TurnACP{Config: cfg, AcpCommand: "antigravity-acp"},
+	}
+	if _, err := h.Model(context.Background(), p, nil); err != nil {
+		t.Fatalf("expected unsupported set_model to continue gracefully, got %v", err)
+	}
+	a.mu.Lock()
+	attempts := a.setModels
+	a.mu.Unlock()
+	if attempts != 1 {
+		t.Fatalf("expected no retry on unsupported method, got %d attempts", attempts)
+	}
+}
+
+func TestModelCleansUpNewSessionButPreservesReusedSessionOnSetModelError(t *testing.T) {
+	origDelay := modelSyncRetryDelay
+	modelSyncRetryDelay = 0
+	t.Cleanup(func() { modelSyncRetryDelay = origDelay })
+
+	// Case 1: newly opened session fails set_model -> cleaned up (next call spawns a fresh session).
+	a1 := &fakeAgent{
+		setModelErr: func(attempt int) error {
+			if attempt <= 2 {
+				return &acp.RequestError{Code: -32602, Message: "unsupported model: bad-model"}
+			}
+			return nil
+		},
+	}
+	h1, _ := newHost(t, a1, nil)
+	p1 := &nodebridge.TurnPrepareResponse{
+		ThreadID:   "th-new-cleanup",
+		ProviderID: "antigravity-acp",
+		ModelID:    "bad-model",
+		ACP:        &nodebridge.TurnACP{Config: cfg, AcpCommand: "antigravity-acp"},
+	}
+	if _, err := h1.Model(context.Background(), p1, nil); err == nil {
+		t.Fatal("expected unsupported model error not to be swallowed")
+	}
+	if _, err := h1.Model(context.Background(), p1, nil); err != nil {
+		t.Fatalf("expected second turn to succeed with fresh session, got %v", err)
+	}
+	a1.mu.Lock()
+	spawns1 := a1.spawns
+	a1.mu.Unlock()
+	if spawns1 != 2 {
+		t.Fatalf("expected failed new session to be cleaned up and respawned (spawns=2), got %d", spawns1)
+	}
+
+	// Case 2: existing healthy session fails mid-thread model switch -> session stays alive (no respawn).
+	var failSwitch bool
+	a2 := &fakeAgent{
+		setModelErr: func(attempt int) error {
+			if failSwitch {
+				return &acp.RequestError{Code: -32602, Message: "Unknown model ID: bad-switch"}
+			}
+			return nil
+		},
+	}
+	h2, _ := newHost(t, a2, nil)
+	p2 := &nodebridge.TurnPrepareResponse{
+		ThreadID:   "th-reuse-keep",
+		ProviderID: "antigravity-acp",
+		ModelID:    "good-model",
+		ACP:        &nodebridge.TurnACP{Config: cfg, AcpCommand: "antigravity-acp"},
+	}
+	if _, err := h2.Model(context.Background(), p2, nil); err != nil {
+		t.Fatalf("initial turn failed: %v", err)
+	}
+	failSwitch = true
+	p2Bad := *p2
+	p2Bad.ModelID = "bad-switch"
+	if _, err := h2.Model(context.Background(), &p2Bad, nil); err == nil {
+		t.Fatal("expected mid-thread bad model switch to fail fast")
+	}
+	failSwitch = false
+	if _, err := h2.Model(context.Background(), p2, nil); err != nil {
+		t.Fatalf("expected reused healthy session to remain usable, got %v", err)
+	}
+	a2.mu.Lock()
+	spawns2 := a2.spawns
+	a2.mu.Unlock()
+	if spawns2 != 1 {
+		t.Fatalf("expected reused healthy session not to be killed (spawns=1), got %d", spawns2)
 	}
 }
