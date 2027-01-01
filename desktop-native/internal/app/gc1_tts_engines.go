@@ -62,6 +62,13 @@ type gc1TtsState struct {
 	uploading bool
 	refErr    string
 	text      sDraft // what the reference clip says
+
+	// pending is the engine the user just picked, until the server reports
+	// it. The setting saves at the end of the frame and the engine list is
+	// read back only once that write landed, so without it the select's
+	// label (and the row's buttons) would keep showing the engine picked
+	// before — the pick looked ignored until the next one.
+	pending string
 }
 
 func (a *App) gc1Tts() *gc1TtsState { return pageState[gc1TtsState](&a.sw, "gc1-tts") }
@@ -185,9 +192,23 @@ func (a *App) gc1TtsEngines(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	a2Mark(c, p, "settings-tts-engine", a.gc1EngineRow(c.Key("gc1-engine"), p, s, st, e))
-	if gc1IsCosyVoice(e.Engine) {
+	if gc1IsCosyVoice(gc1EngineNow(s, st, e)) {
 		a.gc1ReferenceVoice(c.Key("gc1-ref"), p, s, st)
 	}
+}
+
+// gc1EngineNow is the engine the row draws: the one just picked while the
+// server has not taken it yet, else the server's. A pick the server now
+// reports, or a write that failed, drops it: the server's engine is the
+// one in force then.
+func gc1EngineNow(s *settingsWindow, st *gc1TtsState, e *api.TTSEngines) string {
+	if st.pending != "" && (st.pending == e.Engine || s.failed != nil || s.str("tts.engine") != st.pending) {
+		st.pending = ""
+	}
+	if st.pending != "" {
+		return st.pending
+	}
+	return e.Engine
 }
 
 // gc1EngineRow picks the voice engine, and downloads, tests and removes
@@ -195,8 +216,11 @@ func (a *App) gc1TtsEngines(c *ui.Context, p *theme.Palette) {
 func (a *App) gc1EngineRow(c *ui.Context, p *theme.Palette, s *settingsWindow, st *gc1TtsState, e *api.TTSEngines) ui.Element {
 	T := i18n.T
 	locked := e.Override != nil && *e.Override != ""
+	// The server reports the engine it has saved; a pick shows at once and
+	// is confirmed by the list read back after that save landed.
+	now := gc1EngineNow(s, st, e)
 	var opts []selOpt
-	for _, id := range gc1EngineChoices(e.Engine, e.Engines) {
+	for _, id := range gc1EngineChoices(now, e.Engines) {
 		opts = append(opts, selOpt{id, gc1EngineLabel(id)})
 	}
 	spec := sRowSpec{title: T("settings.readAloud.engine", "Voice engine")}
@@ -206,22 +230,33 @@ func (a *App) gc1EngineRow(c *ui.Context, p *theme.Palette, s *settingsWindow, s
 			box.Opacity(0.5).IgnoreInput(true)
 		}
 		box.Children(func() {
-			if v, ok := s.rowSelect(c, p, "gc1-tts-engine", e.Engine, opts); ok && v != e.Engine {
+			if v, ok := s.rowSelect(c, p, "gc1-tts-engine", now, opts); ok && v != now {
 				// updateTts({engine}) + refreshEngines(), as origin: the
-				// select shows the server's engine, the saved one.
+				// select shows the engine picked, and the list is read back
+				// when the write is in, not while it is on its way.
+				st.pending = v
 				gc1TtsSet(s, map[string]any{"engine": v})
-				a.gc1TtsRefresh(st)
+				a.gc1TtsAfterSave()
 				a.ttsRefresh(pageState[ttsState](s, "tts")) // the engine decides which voices read
 			}
 		})
 	}
 	spec.control = pick
 	for i := range e.Engines {
-		if e.Engines[i].ID == e.Engine {
-			a.gc1EngineControls(c.Key("row-"+e.Engine), p, st, e.Engines[i], &spec, pick)
+		if e.Engines[i].ID == now {
+			a.gc1EngineControls(c.Key("row-"+now), p, st, e.Engines[i], &spec, pick)
 		}
 	}
 	return sRowOf(c, p, spec)
+}
+
+// gc1TtsAfterSave reads the engine list back once the settings write has
+// landed: the pick is only the server's then. Asking before it (as
+// refreshEngines() did) raced the PUT, and the answer carried the engine
+// that was just replaced. One registration per Settings window, however
+// many picks.
+func (a *App) gc1TtsAfterSave() {
+	a.sw.swAfterSave("gc1-tts-engines", func() { a.gc1TtsRefresh(a.gc1Tts()) })
 }
 
 // gc1ReferenceVoice is the clip CosyVoice clones. With its transcript it

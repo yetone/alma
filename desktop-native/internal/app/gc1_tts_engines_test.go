@@ -1,9 +1,16 @@
 package app
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
@@ -190,5 +197,193 @@ func TestGc1TtsSettingsEngineError(t *testing.T) {
 	a.gc1TtsSettingsEvent(api.TTSEvent{Type: "engine-ready", Engine: "kokoro"})
 	if len(st.errs) != 0 {
 		t.Fatalf("errs = %v", st.errs)
+	}
+}
+
+// TestGc1EnginePickShowsAtOnce: the engine list comes from the server, and
+// the settings write only goes out at the end of the frame. Reading the
+// list back before it landed answered with the engine just replaced, so a
+// pick looked ignored and the next one showed the previous pick. The row
+// draws the engine picked until the server reports it, and the list is
+// read again once the save is through.
+func TestGc1EnginePickShowsAtOnce(t *testing.T) {
+	a := &App{}
+	s := &a.sw
+	s.begin(map[string]any{"tts": map[string]any{"provider": "elevenlabs", "engine": "cosyvoice3"}})
+	st := a.gc1Tts()
+	e := &api.TTSEngines{Supported: true, Engine: "cosyvoice3", Engines: []api.TTSEngineInfo{
+		{ID: "cosyvoice2", Installable: true, Installed: true},
+		{ID: "cosyvoice3", Installable: true, Installed: true},
+	}}
+	st.engines = e
+
+	// Nothing picked: the server's engine.
+	if got := gc1EngineNow(s, st, e); got != "cosyvoice3" {
+		t.Fatalf("engine %q", got)
+	}
+	// The user picks "Standard": it shows at once, before any refetch, and
+	// its row keeps showing it while the list still says the old engine.
+	st.pending = "sherpa"
+	gc1TtsSet(s, map[string]any{"engine": "sherpa"})
+	if got := gc1EngineNow(s, st, e); got != "sherpa" {
+		t.Fatalf("after the pick the row still shows %q", got)
+	}
+	if got := gc1EngineChoices(gc1EngineNow(s, st, e), e.Engines); len(got) != 3 || got[2] != "sherpa" {
+		t.Fatalf("choices %v", got)
+	}
+	// The after-save hook is registered once, however many picks.
+	a.gc1TtsAfterSave()
+	a.gc1TtsAfterSave()
+	if n := len(s.afterSave); n != 1 {
+		t.Fatalf("%d after-save hooks, want 1", n)
+	}
+	// The server reports the engine picked: the pick is the truth now.
+	e.Engine = "sherpa"
+	if got := gc1EngineNow(s, st, e); got != "sherpa" || st.pending != "" {
+		t.Fatalf("engine %q, pending %q", got, st.pending)
+	}
+	// A write that failed gives up the pick: the engine in force is the
+	// server's.
+	st.pending = "cosyvoice2"
+	s.failed = map[string]any{}
+	if got := gc1EngineNow(s, st, e); got != "sherpa" {
+		t.Fatalf("engine %q", got)
+	}
+	if st.pending != "" {
+		t.Fatal("the pick outlived a failed save")
+	}
+	// So does a local copy that no longer holds the pick (a revert).
+	s.failed = nil
+	s.begin(map[string]any{"tts": map[string]any{"provider": "elevenlabs", "engine": "cosyvoice3"}})
+	e.Engine = "cosyvoice3"
+	gc1TtsSet(s, map[string]any{"engine": "sherpa"})
+	st.pending = "sherpa"
+	if got := gc1EngineNow(s, st, e); got != "sherpa" {
+		t.Fatalf("engine %q", got)
+	}
+	s.set("tts.engine", "cosyvoice2") // reverted: the pick is gone from the copy
+	if got := gc1EngineNow(s, st, e); got != "cosyvoice3" || st.pending != "" {
+		t.Fatalf("engine %q, pending %q", got, st.pending)
+	}
+}
+
+// TestGc1EnginePickInTheSelect: the Voice engine select changes as soon as
+// an item is picked. The engines come from the server and the settings
+// write goes out at the end of the frame, so the row used to keep drawing
+// the engine the server still reported: the pick looked ignored, and the
+// next pick showed the one before (the list read back in that gap).
+func TestGc1EnginePickInTheSelect(t *testing.T) {
+	fxWithLang(t, "en")
+	var mu sync.Mutex
+	engines := api.TTSEngines{Supported: true, Engine: "cosyvoice3", Engines: []api.TTSEngineInfo{
+		{ID: "cosyvoice2", Installable: true, Installed: true},
+		{ID: "cosyvoice3", Installable: true, Installed: true},
+	}}
+	var put []map[string]any
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/tts/speech/engines", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		e := engines
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(e)
+	})
+	mux.HandleFunc("/api/settings", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			var patch map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&patch)
+			mu.Lock()
+			put = append(put, patch)
+			if tts, ok := patch["tts"].(map[string]any); ok {
+				if e, ok := tts["engine"].(string); ok {
+					engines.Engine = e // the server saves it
+				}
+			}
+			mu.Unlock()
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	})
+	mux.HandleFunc("/api/tts/model-status", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"available":true}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	a := New()
+	posted := make(chan func(), 256)
+	a.post = func(fn func()) { posted <- fn } // the UI thread the app would use
+	a.client = api.NewClient(srv.URL)
+	a.settingsTree = map[string]any{"tts": map[string]any{"provider": "elevenlabs", "engine": "cosyvoice3"}}
+	a.sw.tab, a.settingsTab = "whisper", "whisper"
+	tt := ui.NewTester(a.SettingsView, 980, 1400)
+	frames := func(n int) {
+		for i := 0; i < n; i++ {
+			for {
+				select {
+				case fn := <-posted:
+					fn()
+					continue
+				default:
+				}
+				break
+			}
+			tt.Advance(16 * time.Millisecond)
+			tt.Frame()
+			time.Sleep(2 * time.Millisecond)
+		}
+	}
+	waitText := func(what string) {
+		t.Helper()
+		for end := time.Now().Add(20 * time.Second); time.Now().Before(end); {
+			frames(1)
+			if tt.HasText(what) {
+				return
+			}
+		}
+		t.Fatalf("no %q: %q", what, tt.Texts())
+	}
+	waitText("Voice engine")
+	waitText("CosyVoice 3")
+
+	// Open the list and pick the other engine.
+	if err := tt.Click("CosyVoice 3"); err != nil {
+		t.Fatal(err)
+	}
+	frames(8)
+	if err := tt.Click("CosyVoice 2"); err != nil {
+		t.Fatalf("no CosyVoice 2 in the list: %q", tt.Texts())
+	}
+	// No refetch is waited for: the label says the engine picked at once.
+	frames(4)
+	if !tt.HasText("CosyVoice 2") {
+		t.Fatalf("the pick did not show: %q", tt.Texts())
+	}
+	if got := a.sw.get("tts.engine"); got != "cosyvoice2" {
+		t.Fatalf("saved engine %v", got)
+	}
+	// The write goes out, and the row keeps the pick: the list is read
+	// back only once it landed, so the answer has the engine just picked
+	// (not the one it replaced).
+	until := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(20 * time.Second); time.Now().Before(end); {
+			frames(1)
+			if ok() {
+				return
+			}
+		}
+		t.Fatalf("%s: %q", what, tt.Texts())
+	}
+	until("the save to be written", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(put) > 0 && engines.Engine == "cosyvoice2"
+	})
+	st := a.gc1Tts()
+	until("the engines read back", func() bool { return st.poll.done && st.pending == "" })
+	if !tt.HasText("CosyVoice 2") {
+		t.Fatalf("the row fell back after the save: %q", tt.Texts())
 	}
 }

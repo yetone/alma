@@ -52,6 +52,12 @@ type settingsWindow struct {
 	editAt time.Time
 	failed map[string]any
 
+	// afterSave runs once a save has landed: a page whose value comes from
+	// the backend refetches it then, not while the write is still in
+	// flight (a GET racing the PUT answered with the value just replaced).
+	afterSave     []func()
+	afterSaveKeys map[string]bool
+
 	srch settingsSearchState // settings_search.go
 
 	sel      map[string]*selectState // open Select dropdowns, by id
@@ -538,6 +544,19 @@ var settingsDefaults = map[string]any{
 	"screen.relockWhenPhoneLeaves":      true, // screen_relock_setting.go: electron/screen-relock.ts, default on
 }
 
+// swAfterSave registers fn to run once the next save lands. A page asks on
+// every frame, so a key already asked for is not added again.
+func (s *settingsWindow) swAfterSave(key string, fn func()) {
+	if s.afterSaveKeys == nil {
+		s.afterSaveKeys = map[string]bool{}
+	}
+	if s.afterSaveKeys[key] {
+		return
+	}
+	s.afterSaveKeys[key] = true
+	s.afterSave = append(s.afterSave, fn)
+}
+
 // saveSettings writes the changed top-level sections back, and the main
 // window picks them up. An edit made while it is in flight stays dirty
 // and goes in the next save.
@@ -576,6 +595,9 @@ func (a *App) saveSettings() {
 			}
 			s.saved = sent
 			a.applySettings(sent)
+			for _, fn := range s.afterSave {
+				fn()
+			}
 		})
 	}()
 }
