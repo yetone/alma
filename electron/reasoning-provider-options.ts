@@ -263,6 +263,7 @@ export type ReasoningProviderContext = {
     /** OpenCode Go per-model transport; null for other providers. */
     openCodeGoFormat: string | null;
     modelSupportsReasoning: boolean;
+    maxOutputTokens?: number;
     /** Thinking levels the model lists, when known (the tool model's least effort snaps to them). */
     reasoningLevels?: string[];
 };
@@ -396,6 +397,7 @@ export async function resolveReasoningProviderContext(modelString: string | null
             customOptionsKey: null,
             openCodeGoFormat: null,
             modelSupportsReasoning,
+            maxOutputTokens: capabilities.maxOutputTokens,
             ...(reasoningLevels ? { reasoningLevels } : {}),
         };
     }
@@ -412,6 +414,7 @@ export async function resolveReasoningProviderContext(modelString: string | null
         customOptionsKey: provider.type === 'custom' ? getOpenAICompatibleOptionsKey(db?.name) : null,
         openCodeGoFormat: provider.type === 'opencode-go' ? getOpenCodeGoModelApiFormat(modelId, db?.availableModels) : null,
         modelSupportsReasoning,
+        maxOutputTokens: capabilities.maxOutputTokens,
         ...(reasoningLevels ? { reasoningLevels } : {}),
     };
 }

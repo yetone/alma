@@ -84,6 +84,7 @@ import { buildFileSubagentSystemPrompt, findFileSubagent } from './fileSubagents
 import { parseModelString } from '../model-utils';
 import { explicitACPModel } from './explicit-acp-model';
 import { pluginHooks } from '../plugins/hooks';
+import { prepareSummaryModel } from '../summary-output-cap';
 import { getAIModelByProviderId, getStatelessResponsesProviderOptions } from '../ai-model';
 import { currentLlmSession, subagentSessionId, withSessionHeader } from '../llm-session';
 import { acpSpentUsage } from '../acp-usage';
@@ -2015,7 +2016,8 @@ async function executeAgentRun(
                     capabilities.contextWindow
                 );
                 const summaryParsed = autoCompactSettings.summaryModel ? parseModelString(autoCompactSettings.summaryModel) : null;
-                const summaryModel = (summaryParsed && (await getAIModelByProviderId(summaryParsed.providerId, summaryParsed.modelId))) || executionModel;
+                const dedicated = summaryParsed && (await getAIModelByProviderId(summaryParsed.providerId, summaryParsed.modelId));
+                const summaryModel = await prepareSummaryModel(dedicated || executionModel, dedicated ? autoCompactSettings.summaryModel : executionModelString);
                 return createSubagentCompactionStep({
                     label: task.id,
                     contextWindow,

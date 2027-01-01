@@ -391,6 +391,7 @@ func (b localTaskSide) subagentSummarizer(in *SubagentRequest) subagentSummarize
 			threadID := in.ThreadID
 			m = r.UsageTracking(m, "tool", in.ProviderID+":"+in.ModelID, &threadID)
 		}
+		ctx = r.withSummaryLimits(ctx, in.Provider, in.ModelID, nil)
 		return generateSummaryText(ctx, m, req)
 	}
 }

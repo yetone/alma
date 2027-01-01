@@ -1014,7 +1014,7 @@ import {
     type CompactionResult,
     type LiveTurnCompaction,
 } from './context-compactor';
-import { withSummaryOutputCap } from './summary-output-cap';
+import { prepareSummaryModel } from './summary-output-cap';
 import { getModelPricing, getModelPricingSync } from './model-capabilities';
 import { generateApiSpec } from './api-spec-generator';
 import { handleHandoffQuestionRequest } from './handoffQuestionEndpoint';
@@ -17899,17 +17899,17 @@ Write it in the same language as the user's message (or the agent's reply if the
             // Create AI model instance
             let summaryAiModel;
             if (summaryProvider.isPlugin) {
-                summaryAiModel = await getAIModelByProviderId(summaryParsed.providerId, summaryParsed.modelId);
+                summaryAiModel = await prepareSummaryModel(await getAIModelByProviderId(summaryParsed.providerId, summaryParsed.modelId), summaryModelString);
             } else if (summaryProvider.dbProvider) {
                 summaryAiModel = withUsageTracking(
                     summaryProvider.dbProvider.type === 'acp'
                         ? this.acpSummaryModel(summaryProvider.dbProvider, summaryParsed.modelId, threadId, workspacePath || undefined)
-                        : withSummaryOutputCap(
+                        : await prepareSummaryModel(
                               await this.getAIModel(summaryProvider.dbProvider, summaryParsed.modelId, {
                                   threadId,
                                   workspacePath: workspacePath || undefined,
                               }),
-                              (await resolveModelCapabilities(summaryParsed.providerId, summaryParsed.modelId)).maxOutputTokens
+                              summaryModelString
                           ),
                     { purpose: 'tool', modelString: `${summaryParsed.providerId}:${summaryParsed.modelId}`, threadId }
                 );
@@ -30078,7 +30078,7 @@ ${memoryList}`;
                         // Create AI model based on provider type
                         if (summaryProvider.isPlugin) {
                             const pluginModel = await getAIModelByProviderId(parsedSummaryModel.providerId, parsedSummaryModel.modelId);
-                            summaryAiModel = pluginModel ?? undefined;
+                            summaryAiModel = (await prepareSummaryModel(pluginModel, summaryModelString)) ?? undefined;
                             // go-bridge(compaction) C9: Go compacts, Node makes the call.
                             if (summaryAiModel) summaryGoModel = { providerId: parsedSummaryModel.providerId, modelId: parsedSummaryModel.modelId };
                         } else if (summaryProvider.dbProvider) {
@@ -30094,9 +30094,9 @@ ${memoryList}`;
                                 // of its own, not the thread's (acp-summary-model.ts).
                                 dbSummaryProvider.type === 'acp'
                                     ? this.acpSummaryModel(dbSummaryProvider, parsedSummaryModel.modelId, threadId, turn.workspacePath || undefined)
-                                    : withSummaryOutputCap(
+                                    : await prepareSummaryModel(
                                           await buildSummaryModel(),
-                                          (await resolveModelCapabilities(parsedSummaryModel.providerId, parsedSummaryModel.modelId)).maxOutputTokens
+                                          summaryModelString
                                       ),
                                 { purpose: 'tool', modelString: `${parsedSummaryModel.providerId}:${parsedSummaryModel.modelId}`, threadId }
                             );
@@ -35119,17 +35119,17 @@ ${memoryList}`;
                             // Create AI model based on provider type
                             let summaryAiModel;
                             if (summaryProvider.isPlugin) {
-                                summaryAiModel = await getAIModelByProviderId(summaryParsed.providerId, summaryParsed.modelId);
+                                summaryAiModel = await prepareSummaryModel(await getAIModelByProviderId(summaryParsed.providerId, summaryParsed.modelId), summaryModelString);
                             } else if (summaryProvider.dbProvider) {
                                 summaryAiModel = withUsageTracking(
                                     summaryProvider.dbProvider.type === 'acp'
                                         ? this.acpSummaryModel(summaryProvider.dbProvider, summaryParsed.modelId, threadId, turn.workspacePath || undefined)
-                                        : withSummaryOutputCap(
+                                        : await prepareSummaryModel(
                                               await this.getAIModel(summaryProvider.dbProvider, summaryParsed.modelId, {
                                                   threadId,
                                                   workspacePath: turn.workspacePath || undefined,
                                               }),
-                                              (await resolveModelCapabilities(summaryParsed.providerId, summaryParsed.modelId)).maxOutputTokens
+                                              summaryModelString
                                           ),
                                     { purpose: 'tool', modelString: `${summaryParsed.providerId}:${summaryParsed.modelId}`, threadId }
                                 );

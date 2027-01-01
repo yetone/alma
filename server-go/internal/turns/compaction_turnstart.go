@@ -58,7 +58,7 @@ type TurnStartSummaryModel struct {
 	// call runs in a session of its own on the Go ACP host.
 	ACP *nodebridge.TurnACP `json:"acp,omitempty"`
 	// MaxOutputTokens is the summary model's own output cap when known;
-	// planCompactFrom passes it to withSummaryOutputCap (capped at summaryOutputCap).
+	// planCompactFrom passes it to withSummaryLimits (capped at summaryOutputCap).
 	MaxOutputTokens *float64 `json:"maxOutputTokens,omitempty"`
 }
 
@@ -185,7 +185,7 @@ func (r *Runner) planCompactFrom(threadID string, in *TurnStartInput, msgs []any
 	isACP := sm.ACP != nil
 	return ui, func(ctx context.Context, req compaction.Request) (string, error) {
 		if !isACP {
-			ctx = withSummaryOutputCap(ctx, maxOut)
+			ctx = r.withSummaryLimits(ctx, sm.Provider, sm.ModelID, maxOut)
 		}
 		return generateSummaryText(ctx, model, req)
 	}, true

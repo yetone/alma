@@ -337,3 +337,55 @@ func TestCompactionSummarizerGate(t *testing.T) {
 		t.Fatal("kill switch")
 	}
 }
+
+func TestSummaryReasoningLimits(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	_, err = db.Exec(`CREATE TABLE providers (id TEXT, name TEXT, api_format TEXT, is_response_api INTEGER, available_models TEXT);
+        INSERT INTO providers VALUES ('p', 'gateway.chat', 'openai-chat', 0,
+            '[{"id":"auto/gemini-4-neon","capabilities":{"reasoning":true,"reasoningLevels":["low","xhigh"]}},
+              {"id":"strict","capabilities":{"reasoning":true}},
+              {"id":"disabled","capabilities":{"reasoning":true,"reasoningLevels":["low"]},"capabilityOverrides":{"reasoning":false}},
+              {"id":"responses","apiFormat":"openai-responses","capabilities":{"reasoning":true,"reasoningLevels":["low"]}}]')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &Runner{DB: func() *sql.DB { return db }}
+	p := &nodebridge.TurnProvider{ID: "p", Type: "custom"}
+	req, ok := compaction.SummarizationRequest("USER:\nUse port `23017` for the test.", "")
+	if !ok {
+		t.Fatal("request")
+	}
+	note := "## Active work\n- **Original request:** Ship it.\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone"
+	for _, tc := range []struct{ id, key string }{
+		{"auto/gemini-4-neon", "gateway"}, {"responses", "openai"}, {"strict", ""}, {"disabled", ""},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			m := &summaryModel{replies: []summaryReply{
+				{text: "## Summary\npartial", finish: "length"},
+				{text: note, finish: "stop"},
+				{text: "1: keep — port `23017`", finish: "stop"},
+			}}
+			cap := float64(65536)
+			ctx := r.withSummaryLimits(context.Background(), p, tc.id, &cap)
+			if _, err := generateSummaryText(ctx, m, req); err != nil || len(m.calls) != 3 {
+				t.Fatalf("summary: %v, calls=%d", err, len(m.calls))
+			}
+			for _, call := range m.calls {
+				if call.MaxOutputTokens == nil || *call.MaxOutputTokens != summaryOutputCap {
+					t.Fatal("output cap missing")
+				}
+				if tc.key == "" {
+					if len(call.ProviderOptions) != 0 {
+						t.Fatal("unexpected reasoning options")
+					}
+				} else if value, _ := call.ProviderOptions[tc.key].Get("reasoningEffort"); value != "low" {
+					t.Fatalf("missing effort under %s", tc.key)
+				}
+			}
+		})
+	}
+}

@@ -2,15 +2,20 @@ package turns
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"log"
 	"math"
 	"os"
+	"slices"
+	"strings"
 
 	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/compaction"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/providers"
 )
 
 // go-bridge(compaction) C3: a Go turn makes its mid-turn compaction's
@@ -51,7 +56,7 @@ func (t *turn) compactionSummarizer(sink SSEDebugSink) compactSummarizer {
 			return "", errors.New("compaction summary model is nil")
 		}
 		threadID := p.ThreadID
-		ctx = withSummaryOutputCap(ctx, p.MaxOutputTokens)
+		ctx = r.withSummaryLimits(ctx, p.Provider, p.ModelID, p.MaxOutputTokens)
 		return generateSummaryText(ctx, r.UsageTracking(m, "tool", p.ProviderID+":"+p.ModelID, &threadID), req)
 	}
 }
@@ -83,7 +88,7 @@ func (t *turn) nodeLessSummarizer() compactSummarizer {
 		}
 		tid := threadID
 		if !isACP {
-			ctx = withSummaryOutputCap(ctx, maxOut)
+			ctx = r.withSummaryLimits(ctx, sm.Provider, sm.ModelID, maxOut)
 		}
 		return generateSummaryText(ctx, r.UsageTracking(m, "tool", sm.ProviderID+":"+sm.ModelID, &tid), req)
 	}
@@ -94,6 +99,66 @@ func (t *turn) nodeLessSummarizer() compactSummarizer {
 const summaryOutputCap = 16384
 
 type summaryOutputCapKey struct{}
+type summaryReasoningKey struct{}
+
+// Resolve the summary model's own capabilities once per compaction. The
+// same options apply to the first call, a length retry and the gap pass.
+func (r *Runner) withSummaryLimits(ctx context.Context, p *nodebridge.TurnProvider, modelID string, maxOut *float64) context.Context {
+	ctx = withSummaryOutputCap(ctx, maxOut)
+	if p == nil || r.DB == nil || (p.Type != "custom" && p.Type != "openai" && p.Type != "google") {
+		return ctx
+	}
+	db := r.DB()
+	if db == nil {
+		return ctx
+	}
+	var name, available, format sql.NullString
+	var responses sql.NullBool
+	err := db.QueryRowContext(ctx, `SELECT name, available_models, api_format, is_response_api FROM providers WHERE id=?`, p.ID).Scan(&name, &available, &format, &responses)
+	if err != nil {
+		return ctx
+	}
+	entry, _ := rawModelEntry(modelID, available.String)
+	supports, levels := providers.StoredReasoning(entry)
+	if !supports {
+		return ctx
+	}
+	opts := provider.ProviderOptions{}
+	switch p.Type {
+	case "google":
+		if major, _, _, ok := parseGeminiVersion(modelID); !ok || major < 3 {
+			return ctx
+		}
+		opts["google"] = jsjson.Obj("thinkingConfig", jsjson.Obj("thinkingLevel", "low", "includeThoughts", false))
+	case "custom":
+		// A strict compatible gateway may reject unknown request fields.
+		if !slices.Contains(levels, "low") {
+			return ctx
+		}
+		switch providers.CustomAPIFormat(format.String, responses.Bool, available.String, modelID) {
+		case "openai-chat":
+			key, _, _ := strings.Cut(name.String, ".")
+			if key = jsTrim(key); key == "" {
+				return ctx
+			}
+			opts[key] = jsjson.Obj("reasoningEffort", "low")
+		case "openai-responses":
+			opts["openai"] = summaryResponsesOptions(modelID, "low")
+		default:
+			return ctx
+		}
+	case "openai":
+		opts["openai"] = summaryResponsesOptions(modelID, snapReasoningLevel("low", levels))
+	}
+	return context.WithValue(ctx, summaryReasoningKey{}, opts)
+}
+
+func summaryResponsesOptions(modelID, effort string) *jsjson.Object {
+	options := forcedResponsesReasoningOptions(modelID)
+	options.Set("reasoningEffort", effort)
+	options.Set("reasoningSummary", nil)
+	return options
+}
 
 // withSummaryOutputCap is withSummaryOutputCap: the summary calls made with
 // ctx send maxOutputTokens, summaryOutputCap or the model's own limit when
@@ -116,6 +181,7 @@ func streamSummary(ctx context.Context, m provider.LanguageModel, instructions, 
 		Headers:       map[string]string{"x-alma-timeout-ms": summaryRequestTimeoutMs, "x-alma-retry-attempts": "0"},
 		MaxRetries:    intp(0),
 	}
+	opts.ProviderOptions, _ = ctx.Value(summaryReasoningKey{}).(provider.ProviderOptions)
 	if n, ok := ctx.Value(summaryOutputCapKey{}).(int); ok && n > 0 {
 		opts.CallSettings.MaxOutputTokens = &n
 	}

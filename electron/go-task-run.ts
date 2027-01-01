@@ -54,6 +54,7 @@ import { databaseService } from './database-sqlite';
 import { agentTracingService } from './services/agentTracingService';
 import { getManagedAgentCatalogPrompt, getManagedAgentSystemPrompt, getManagedAgentsSettings, resolveSubagentMaxSteps } from './tools/managedAgents';
 import { parseModelString } from './model-utils';
+import { prepareSummaryModel } from './summary-output-cap';
 import { getAIModelByProviderId, getStatelessResponsesProviderOptions } from './ai-model';
 import { recordAuxUsage } from './usage-tracking';
 import { getReasoningProviderOptions, mergeProviderOptions } from './reasoning-provider-options';
@@ -237,7 +238,8 @@ export async function goTaskRunSetup(body: Body): Promise<Body> {
             const capabilities = await resolveModelCapabilitiesFromString(executionModelString ?? execModelId ?? '');
             const contextWindow = effectiveContextWindow(contextLimitKey(parsedExec.providerId, execModelId ?? ''), capabilities.contextWindow);
             const summaryParsed = autoCompactSettings.summaryModel ? parseModelString(autoCompactSettings.summaryModel) : null;
-            const summaryModel = (summaryParsed && (await getAIModelByProviderId(summaryParsed.providerId, summaryParsed.modelId))) || executionModel;
+            const dedicated = summaryParsed && (await getAIModelByProviderId(summaryParsed.providerId, summaryParsed.modelId));
+            const summaryModel = await prepareSummaryModel(dedicated || executionModel, dedicated ? autoCompactSettings.summaryModel : executionModelString);
             const toolDefinitionTokens = estimateTokensFromText(JSON.stringify(tools));
             compactGate = {
                 contextWindow,

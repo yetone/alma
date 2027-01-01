@@ -319,36 +319,10 @@ func parseAvailableModels(raw sql.NullString) ([]modelEntry, bool) {
 		}
 		id, isStr := o.Val("id").(string)
 		e := modelEntry{id: id, isID: isStr, hasHeaders: truthy(o.Val("customHeaders")), hasExtraBody: truthy(o.Val("extraBody"))}
-		e.reasoning, e.levels = storedReasoning(o)
+		e.reasoning, e.levels = providers.StoredReasoning(o)
 		out = append(out, e)
 	}
 	return out, true
-}
-
-// storedReasoning is a stored model's reasoning capability and levels,
-// capabilityOverrides before capabilities.
-func storedReasoning(o *jsonx.Object) (bool, []string) {
-	ov, _ := jsonx.AsObject(o.Val("capabilityOverrides"))
-	caps, _ := jsonx.AsObject(o.Val("capabilities"))
-	pick := func(key string) any {
-		if ov != nil && ov.Has(key) && ov.Val(key) != nil {
-			return ov.Val(key)
-		}
-		if caps != nil {
-			return caps.Val(key)
-		}
-		return nil
-	}
-	on, _ := pick("reasoning").(bool)
-	var levels []string
-	if list, ok := pick("reasoningLevels").([]any); ok {
-		for _, l := range list {
-			if str, ok := l.(string); ok {
-				levels = append(levels, str)
-			}
-		}
-	}
-	return on, levels
 }
 
 func truthy(v any) bool {

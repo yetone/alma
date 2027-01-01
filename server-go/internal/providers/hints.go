@@ -26,6 +26,32 @@ func inferReasoningLevels(modelID string) []any {
 // HasInferredReasoningLevels reports MAX_EFFORT_MODEL_PATTERN (gpt-5.6+, gpt-6+).
 func HasInferredReasoningLevels(modelID string) bool { return inferReasoningLevels(modelID) != nil }
 
+// StoredReasoning is a stored model's reasoning capability and levels,
+// capabilityOverrides before capabilities.
+func StoredReasoning(o *jsonx.Object) (bool, []string) {
+	ov, _ := jsonx.AsObject(o.Val("capabilityOverrides"))
+	caps, _ := jsonx.AsObject(o.Val("capabilities"))
+	pick := func(key string) any {
+		if ov != nil && ov.Has(key) && ov.Val(key) != nil {
+			return ov.Val(key)
+		}
+		if caps != nil {
+			return caps.Val(key)
+		}
+		return nil
+	}
+	on, _ := pick("reasoning").(bool)
+	var levels []string
+	if list, ok := pick("reasoningLevels").([]any); ok {
+		for _, l := range list {
+			if str, ok := l.(string); ok {
+				levels = append(levels, str)
+			}
+		}
+	}
+	return on, levels
+}
+
 // deepseekLevels is [...DEEPSEEK_REASONING_LEVELS].
 func deepseekLevels() []any { return []any{"low", "high", "max"} }
 
