@@ -192,13 +192,31 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 					{"auto", T("settings.windowsShell.auto", "Auto (Git Bash if installed)")},
 					{"gitbash", T("settings.windowsShell.gitbash", "Git Bash")},
 					{"powershell", T("settings.windowsShell.powershell", "PowerShell (7 if installed)")},
+					{"custom", T("settings.windowsShell.custom", "Custom")},
+				}
+				mode := s.str("general.windowsShell")
+				if s.on("general.customAgentShell.enabled") {
+					mode = "custom"
 				}
 				a2Mark(c, p, "settings-general-windows-shell", sRow(c.Key("windows-shell"), p, T("settings.windowsShell.title", "Windows shell"),
 					T("settings.generalShort.windowsShell", "The shell the Bash tool runs commands in"), func() {
-						if v, ok := s.rowSelect(c, p, "windows-shell", s.str("general.windowsShell"), shells); ok {
-							s.set("general.windowsShell", v)
+						if v, ok := s.rowSelect(c, p, "windows-shell", mode, shells); ok {
+							if v == "custom" {
+								if s.raw("general.customAgentShell") == nil {
+									s.set("general.customAgentShell", map[string]any{"type": "bash", "path": "", "args": []any{"-c"}})
+								}
+								s.set("general.customAgentShell.enabled", true)
+							} else {
+								if mode == "custom" {
+									s.set("general.customAgentShell.enabled", false)
+								}
+								s.set("general.windowsShell", v)
+							}
 						}
 					}))
+				if mode == "custom" {
+					s.customAgentShellRows(c, p)
+				}
 			}
 			s.toggleRow(c, p, "settings-general-start-minimized", "general.startMinimized",
 				T("settings.startup.startMinimized", "Start minimized"), "", false)
@@ -1055,4 +1073,44 @@ func (s *settingsWindow) toolThinkingRow(c *ui.Context, p *theme.Palette) {
 			}
 		})
 	}))
+}
+
+// The local Bash tool takes a trusted executable and startup flags. Keep
+// general.windowsShell for interactive sessions while the override is on.
+func (s *settingsWindow) customAgentShellRows(c *ui.Context, p *theme.Palette) {
+	T := i18n.T
+	const key = "general.customAgentShell."
+	kind := s.str(key + "type")
+	sRow(c.Key("shell-type"), p, T("settings.windowsShell.syntax", "Command syntax"), "", func() {
+		if v, ok := s.rowSelect(c, p, "shell-type", kind, []selOpt{{"bash", "Bash"}, {"powershell", "PowerShell"}}); ok && v != kind {
+			s.set(key+"type", v)
+			args := []any{"-c"}
+			if v == "powershell" {
+				args = []any{"-NoProfile", "-Command"}
+			}
+			s.set(key+"args", args)
+		}
+	})
+	ph, example := `C:\Program Files\Git\bin\bash.exe`, "-c"
+	if kind == "powershell" {
+		ph, example = "pwsh.exe", "-NoProfile -Command"
+	}
+	sRow(c.Key("shell-path"), p, T("settings.windowsShell.executable", "Executable"),
+		T("settings.windowsShell.trust", "Use a trusted .exe path or PATH name. It receives tool commands and secrets."), func() {
+			ui.Column(c).Width(240).Children(func() {
+				s.netSInput(c, p, key+"path", ph, false, false)
+			})
+		})
+	sRow(c.Key("shell-args"), p, T("settings.windowsShell.arguments", "Arguments"),
+		T("settings.windowsShell.flags", "Separate flags with spaces. Bash requires MSYS paths and -c. Use -Command for PowerShell."), func() {
+			d := netSState(s).draft(key + "args")
+			in := ui.TextInputBase(c.Key("shell-flags"), d)
+			if !in.Focused() {
+				*d = strings.Join(chStrList(s.get(key+"args")), " ")
+			}
+			netSInputStyle(in, p).Width(240).Placeholder(example).Label(example)
+			if in.Changed() {
+				s.set(key+"args", chAnyList(strings.Fields(*d)))
+			}
+		})
 }

@@ -99,6 +99,25 @@ func firstDiff(a, b string) int {
 	return min(len(a), len(b))
 }
 
+func TestCustomShellGuidance(t *testing.T) {
+	for _, c := range []struct {
+		kind, file string
+		pwsh       bool
+		want       string
+	}{
+		{"powershell", "C:/Shell/powershell.exe", false, "Chain with `;` ONLY"},
+		{"powershell", "C:/Shell/pwsh.exe", true, "PowerShell 7 supports all three"},
+		{"powershell", "C:/Shell/wrapper.exe", false, "Do not assume && or ||"},
+		{"bash", "C:/Shell/bash.exe", false, "MSYS-style drive paths"},
+		{"invalid", "", false, "Bash is unavailable"},
+	} {
+		got := windowsInfo(&Shell{Custom: true, Type: c.kind, Path: c.file, Pwsh: c.pwsh})
+		if !strings.Contains(got, c.want) {
+			t.Errorf("want %q in %q", c.want, got)
+		}
+	}
+}
+
 func TestPieces(t *testing.T) {
 	f := &Facts{ThreadID: "t", WorkspacePath: "/w", Platform: "darwin", Clock: Clock{Year: 2026, Month: 11, Date: 24, Day: 4, Hours: 18, Minutes: 30, Time: "18:30:00", TimezoneOffset: -330},
 		RemoteHost: &Host{"box", "me@box"}, SessionScaffold: true, CrewCatalog: "CREW"}

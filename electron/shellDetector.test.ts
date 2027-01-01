@@ -1,10 +1,14 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as path from 'node:path';
 import {
     clearShellCache,
     configureTerminalShell,
     configureWindowsShellPreference,
     getInteractiveShell,
+    loginProbeShell,
+    customShellNote,
+    promptShell,
     getPosixShell,
     getShellInfo,
     getTerminalShell,
@@ -74,6 +78,46 @@ describe('Windows shell preference', () => {
         configureWindowsShellPreference('powershell');
         expect(getShellInfo().type).toBe('powershell');
         expect(getInteractiveShell()).toBe(getShellInfo().path);
+    });
+
+    it('changes only the tool shell and picks up new arguments without restarting', () => {
+        Object.defineProperty(process, 'platform', { value: 'win32' });
+        configureWindowsShellPreference('powershell');
+        const terminal = getInteractiveShell();
+        const custom = { enabled: true, path: 'powershell', type: 'powershell', args: ['-NoProfile', '-Command'] };
+        const file = 'C:\\Tools Folder\\powershell.exe';
+        const stat = vi.spyOn(fs, 'statSync').mockImplementation(p => ({ isFile: () => p === file }) as fs.Stats);
+        vi.stubEnv('PATH', 'C:\\Tools Folder');
+        try {
+            configureWindowsShellPreference('powershell', custom);
+            expect(getShellInfo()).toMatchObject({ path: file, args: custom.args, type: 'powershell' });
+            expect(loginProbeShell()).toBeNull();
+            expect(getInteractiveShell()).toBe(terminal);
+            configureWindowsShellPreference('powershell', { ...custom, path: '"' + file + '"', args: ['-Command'] });
+            expect(getShellInfo().path).toBe(file);
+            expect(getShellInfo().args).toEqual(['-Command']);
+            for (const args of [[], ['-File'], ['-Command', 'echo other', '-Command'], ['-NoProfile -Command']]) {
+                configureWindowsShellPreference('powershell', { ...custom, args });
+                expect(() => getShellInfo()).toThrow(/custom shell/i);
+                expect(customShellNote(promptShell())).toContain('unavailable');
+            }
+            configureWindowsShellPreference('powershell');
+            expect(getShellInfo().path).toBe(terminal);
+        } finally {
+            stat.mockRestore();
+            vi.unstubAllEnvs();
+        }
+    });
+
+    it('never falls back from a broken custom shell, or applies a Windows setting on Linux', () => {
+        const custom = { enabled: true, type: 'bash', path: 'missing-alma-shell.exe', args: ['-c'] };
+        Object.defineProperty(process, 'platform', { value: 'win32' });
+        for (const config of [{ enabled: true }, custom, { ...custom, args: '-c' }, { ...custom, type: 'fish' }]) {
+            configureWindowsShellPreference('auto', config);
+            expect(() => getShellInfo()).toThrow(/custom shell/i);
+        }
+        Object.defineProperty(process, 'platform', { value: 'linux' });
+        expect(getShellInfo()).toEqual({ path: getPosixShell(), args: ['-l', '-c'], type: 'bash' });
     });
 
     it('PowerShell loads the user profile, as Git Bash runs as a login shell', () => {

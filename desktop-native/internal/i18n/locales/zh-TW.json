@@ -2867,7 +2867,13 @@
             "title": "Windows Shell",
             "auto": "自動（優先 Git Bash）",
             "gitbash": "Git Bash",
-            "powershell": "PowerShell（已安裝則用 7）"
+            "powershell": "PowerShell（已安裝則用 7）",
+            "custom": "自訂",
+            "syntax": "命令語法",
+            "executable": "執行檔",
+            "trust": "輸入可信任 .exe 的絕對路徑或 PATH 中的名稱。此程式會收到工具命令與環境變數中的金鑰。",
+            "arguments": "參數",
+            "flags": "選項用空格分隔。Bash 須相容於 MSYS 路徑，以 -c 結尾。PowerShell 以 -Command 結尾。"
         },
         "trayIconStyle": {
             "title": "系統匣圖示樣式",

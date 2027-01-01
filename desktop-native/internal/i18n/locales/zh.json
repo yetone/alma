@@ -2873,7 +2873,13 @@
             "title": "Windows Shell",
             "auto": "自动（优先 Git Bash）",
             "gitbash": "Git Bash",
-            "powershell": "PowerShell（已安装则用 7）"
+            "powershell": "PowerShell（已安装则用 7）",
+            "custom": "自定义",
+            "syntax": "命令语法",
+            "executable": "可执行文件",
+            "trust": "输入可信 .exe 的绝对路径或 PATH 中的名称。该程序会收到工具命令和环境变量中的密钥。",
+            "arguments": "参数",
+            "flags": "选项用空格分隔。Bash 需兼容 MSYS 路径，以 -c 结尾。PowerShell 以 -Command 结尾。"
         },
         "trayIconStyle": {
             "title": "托盘图标样式",

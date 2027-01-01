@@ -6,17 +6,19 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { getWorkspaceRoot, getWorkspaceHostId } from './utils';
-import { getShellInfo } from '../shellDetector';
+import { getShellInfo, loginProbeShell } from '../shellDetector';
 import { buildRemoteShellArgs } from '../remote/remoteHostService';
 import { notifyBackgroundTaskComplete } from '../services/backgroundTaskResume';
 import { secretsService } from '../services/secretsService';
 import { bindRunningCli, runningCliWrappers } from './runningCli';
 import { registerForegroundPromoter } from './foregroundTaskPromotion';
 
-let runningCliDirectory: string | null | undefined;
-export function getRunningCliDirectory(): string | null {
-    if (runningCliDirectory !== undefined) return runningCliDirectory;
-    runningCliDirectory = null;
+// Niubash prefers alma.cmd over the adjacent sh script. Keep the batch
+// parser out of custom Bash calls so quoted arguments stay intact.
+const runningCliDirectories = new Map<boolean, string | null>();
+export function getRunningCliDirectory(customBash = false): string | null {
+    if (runningCliDirectories.has(customBash)) return runningCliDirectories.get(customBash)!;
+    runningCliDirectories.set(customBash, null);
     const devSource = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin', 'alma');
     const resources = process.resourcesPath;
     const bundledSource = resources ? path.join(resources, 'cli', 'alma') : '';
@@ -25,16 +27,17 @@ export function getRunningCliDirectory(): string | null {
     const source = packaged ? bundledSource : devSource;
     if (!fs.existsSync(source)) return null;
     try {
-        const directory = path.join(almaScratchDir(), `cli-${process.pid}`);
+        const directory = path.join(almaScratchDir(), `cli-${process.pid}`, customBash ? 'bash' : '');
         fs.mkdirSync(directory, { recursive: true });
         const wrappers = runningCliWrappers(packaged ? bundledRuntime : process.execPath, source, !packaged);
         fs.writeFileSync(path.join(directory, 'alma'), wrappers.posix, { mode: 0o700 });
-        if (process.platform === 'win32') fs.writeFileSync(path.join(directory, 'alma.cmd'), wrappers.windows);
-        runningCliDirectory = directory;
+        if (process.platform === 'win32' && !customBash) fs.writeFileSync(path.join(directory, 'alma.cmd'), wrappers.windows);
+        runningCliDirectories.set(customBash, directory);
+        return directory;
     } catch (error) {
         console.warn('[Shell] Could not bind running Alma CLI:', error instanceof Error ? error.message : 'unknown error');
     }
-    return runningCliDirectory;
+    return null;
 }
 
 /**
@@ -115,7 +118,7 @@ function getCommonDevToolDirs(): string[] {
 }
 
 // Ensure alma CLI and common dev tools are in PATH
-export function getEnhancedEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
+export function getEnhancedEnv(extra?: Record<string, string>, currentCli = getRunningCliDirectory()): NodeJS.ProcessEnv {
     const isWin = process.platform === 'win32';
     const sep = isWin ? ';' : ':';
 
@@ -134,7 +137,6 @@ export function getEnhancedEnv(extra?: Record<string, string>): NodeJS.ProcessEn
     const devToolDirs = getCommonDevToolDirs();
 
     const envPath = process.env.PATH || '';
-    const currentCli = getRunningCliDirectory();
     const dirsToAdd = [...(currentCli ? [currentCli] : []), ...almaDirs, appBinDir, ...devToolDirs].filter(d => !envPath.split(sep).includes(d));
     const enhancedPath = dirsToAdd.length > 0 ? `${dirsToAdd.join(sep)}${sep}${envPath}` : envPath;
     // Point children at a temp dir Alma owns and sweeps.
@@ -256,8 +258,9 @@ export function _resetLoginProfileHung(): void {
  * switches later commands to a non-login shell — when it does.
  */
 export function probeLoginProfile(timeoutMs = 8_000): Promise<boolean> {
-    const shellInfo = getShellInfo();
-    if (loginProfileHung || getWorkspaceHostId() || !shellInfo.args.includes('-l')) return Promise.resolve(false);
+    if (loginProfileHung || getWorkspaceHostId()) return Promise.resolve(false);
+    const shellInfo = loginProbeShell();
+    if (!shellInfo?.args.includes('-l')) return Promise.resolve(false);
     return new Promise(resolve => {
         let done = false;
         const child = spawn(shellInfo.path, ['-l', '-c', 'exit 0'], {
@@ -294,7 +297,7 @@ export function probeLoginProfile(timeoutMs = 8_000): Promise<boolean> {
 function buildShellSpawn(
     command: string,
     extraEnv?: Record<string, string>
-): { file: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv; label: string } {
+): { file: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv; label: string; custom?: boolean } {
     const hostId = getWorkspaceHostId();
     if (hostId) {
         const remote = buildRemoteShellArgs(hostId, getWorkspaceRoot(), command);
@@ -306,10 +309,12 @@ function buildShellSpawn(
     // A login profile that hangs wedges every command, /bin/echo included;
     // once probeLoginProfile has seen that, run without it (PATH comes from
     // getEnhancedEnv either way).
-    const shellArgs = loginProfileHung ? shellInfo.args.filter(a => a !== '-l') : shellInfo.args;
+    const cliDir = getRunningCliDirectory(shellInfo.custom && shellInfo.type === 'bash');
+    const shellArgs = loginProfileHung && !shellInfo.custom ? shellInfo.args.filter(a => a !== '-l') : shellInfo.args;
     return {
+        custom: shellInfo.custom,
         file: shellInfo.path,
-        args: [...shellArgs, bindRunningCli(command, getRunningCliDirectory(), shellInfo.type)],
+        args: [...shellArgs, bindRunningCli(command, cliDir, shellInfo.type)],
         cwd: resolveSpawnCwd(),
         env: {
             // User-stored secrets, decrypted here in the main process only.
@@ -318,7 +323,7 @@ function buildShellSpawn(
             // (see redactChunk), so injection, not retrieval, is the one way
             // agents consume secrets.
             ...secretsService.getEnvSecrets(),
-            ...getEnhancedEnv(extraEnv),
+            ...getEnhancedEnv(extraEnv, cliDir),
             // Signal non-interactive mode to well-behaved CLIs
             CI: '1',
             DEBIAN_FRONTEND: 'noninteractive',
@@ -857,7 +862,7 @@ export async function runForegroundCommand(
                     durationMs: Math.round(performance.now() - start),
                     timedOut: timedOut || stalled || aborted,
                 });
-            if (!silentKill) return finish('');
+            if (!silentKill || spawnPlan.custom) return finish('');
             void probeLoginProfile().then(hung =>
                 finish(
                     hung

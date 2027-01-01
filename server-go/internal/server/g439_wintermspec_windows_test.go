@@ -111,6 +111,9 @@ func TestG439TermSpecWindows(t *testing.T) {
 		}
 		return
 	}
+	// A broken Bash override must not break a tab or an interactive exec.
+	mustExec(t, db, `UPDATE app_settings SET settings_data = ?`,
+		`{"general":{"windowsShell":"powershell","customAgentShell":{"enabled":true}},"terminal":{"shell":"myshell"}}`)
 	file, cwd, env := spec("create")
 	if file != filepath.Join(bin, "myshell.exe") || cwd != ws {
 		t.Fatalf("create: %q %q", file, cwd)

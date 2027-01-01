@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
@@ -46,5 +48,17 @@ func TestG300PowerShellRtk(t *testing.T) {
 	cfg.PowerShell = false
 	if !rtkPrefixed(cfg, `FOO=1 & 'C:\r\rtk.exe' git`) {
 		t.Fatal("bash keeps the VAR= prefix")
+	}
+}
+
+func TestInvalidCustomShellIsAToolError(t *testing.T) {
+	tr, _, _ := newBashTestTurn(t)
+	tr.p.NativeTools.Bash = &nodebridge.TurnNativeBash{ShellError: "custom shell: missing executable"}
+	in := jsjson.NewObject()
+	in.Set("command", "echo should-not-run")
+	tool := nodebridge.TurnTool{Name: "Bash", Native: &nodebridge.TurnNativeTool{Kind: "Bash"}}
+	_, handled, err := tr.execNative(tool, in, ai.ToolExecutionOptions{ToolCallID: "bash1", Ctx: tr.ctx})
+	if !handled || err == nil || err.Error() != tr.p.NativeTools.Bash.ShellError {
+		t.Fatalf("handled=%v err=%v", handled, err)
 	}
 }

@@ -106,7 +106,7 @@ func (s *Server) goBashBlockFor(ctx context.Context, db *sql.DB, threadID string
 		}
 	}
 	scratch := bashScratchDir(e, home)
-	cliDir := s.bashCliDir(paths.ResourcesPath, paths.Dirname, scratch)
+	cliDir := s.bashCliDir(paths.ResourcesPath, paths.Dirname, scratch, false)
 	b := &nodebridge.TurnNativeBash{
 		Shell:      posixShell(e),
 		ShellArgs:  []string{"-l", "-c"},
@@ -143,13 +143,13 @@ func bashScratchDir(e *orderedEnv, home string) string {
 
 var (
 	bashCliMu  sync.Mutex
-	bashCliKey string // runtime + source of the wrapper written
+	bashCliKey = make(map[bool]string) // last wrapper per directory (standard or custom Bash)
 )
 
 // bashCliDir is getRunningCliDirectory(): a wrapper for the running app's
 // `alma` CLI in <scratch>/cli-<pid> (Go's pid: the wrapper is this
 // process's). "" when the CLI's source is missing or the write fails.
-func (s *Server) bashCliDir(resources, dirname, scratch string) string {
+func (s *Server) bashCliDir(resources, dirname, scratch string, customBash bool) string {
 	devSource := filepath.Join(dirname, "..", "..", "bin", "alma")
 	var bundledSource, bundledRuntime string
 	if resources != "" {
@@ -180,15 +180,20 @@ func (s *Server) bashCliDir(resources, dirname, scratch string) string {
 		return ""
 	}
 	dir := filepath.Join(scratch, "cli-"+strconv.Itoa(os.Getpid()))
+	// Niubash prefers alma.cmd over a sibling sh script. A second parse
+	// by cmd.exe can split quoted arguments containing &.
+	if customBash {
+		dir = filepath.Join(dir, "bash")
+	}
 	file := filepath.Join(dir, "alma")
 	key := rt + "\x00" + source + "\x00" + dir
 	bashCliMu.Lock()
 	defer bashCliMu.Unlock()
 	cmdFile := ""
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == "windows" && !customBash {
 		cmdFile = filepath.Join(dir, "alma.cmd")
 	}
-	if bashCliKey == key && fileExists(file) && (cmdFile == "" || fileExists(cmdFile)) {
+	if bashCliKey[customBash] == key && fileExists(file) && (cmdFile == "" || fileExists(cmdFile)) {
 		return dir
 	}
 	if err := os.MkdirAll(dir, 0o777); err != nil {
@@ -207,7 +212,7 @@ func (s *Server) bashCliDir(resources, dirname, scratch string) string {
 			return ""
 		}
 	}
-	bashCliKey = key
+	bashCliKey[customBash] = key
 	return dir
 }
 

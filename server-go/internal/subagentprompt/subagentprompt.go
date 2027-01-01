@@ -181,6 +181,9 @@ func (b *Builder) environment(ctx context.Context, workspacePath string) (string
 
 // winShellLine is the note's win32 line for the shell Bash runs through.
 func winShellLine(sh winshell.Info) string {
+	if note := winshell.CustomNote(sh.Custom, sh.Type, sh.Path); note != "" {
+		return "Platform: " + note
+	}
 	if sh.Type == "bash" {
 		return "Platform: Windows. Bash runs through Git Bash (" + sh.Path + "); use POSIX syntax there. Git Bash prints drives as /c/Users/... — " +
 			`file tools (Read/Edit/Write/Glob/Grep) accept that spelling as well as C:\Users\...; relative paths resolve against the working directory.`

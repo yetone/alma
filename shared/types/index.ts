@@ -38,6 +38,8 @@ export interface AppSettings {
         // Windows only: which shell the Bash tool uses. 'auto' = Git Bash when
         // installed, PowerShell otherwise.
         windowsShell?: 'auto' | 'gitbash' | 'powershell';
+        // Windows only. Overrides the local Bash tool, leaving interactive shells alone.
+        customAgentShell?: { enabled: boolean; path: string; args: string[]; type: 'bash' | 'powershell' };
         // Download a newly found version in the background, then prompt to
         // restart. Default: false (the user starts downloads).
         autoDownloadUpdates?: boolean;

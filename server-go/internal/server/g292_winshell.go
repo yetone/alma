@@ -27,50 +27,60 @@ func (s *Server) nodeGetenvFold(k string) string {
 	return ""
 }
 
-// winShellPref is the preference Node's process holds:
-// configureWindowsShellPreference(parsed?.general?.windowsShell) of the
-// stored settings, applied at start and after every settings write or
-// reset. ok false when the row does not parse (Node keeps the preference
-// it had, which Go cannot tell).
-func winShellPref(ctx context.Context, db *sql.DB) (string, bool) {
+// Both the prompt and the Bash block read the current saved settings. The
+// interactive terminal only uses the original general.windowsShell choice.
+func winShellSettings(ctx context.Context, db *sql.DB) (*jsonx.Object, bool) {
 	if db == nil {
-		return "", false
+		return nil, false
 	}
 	var raw string
 	switch err := db.QueryRowContext(ctx, `SELECT settings_data FROM app_settings WHERE id = 'default'`).Scan(&raw); {
 	case err == sql.ErrNoRows:
-		return winshell.Pref(nil), true
+		return nil, true
 	case err != nil:
-		return "", false
+		return nil, false
 	}
 	v, err := jsonx.Parse([]byte(raw))
-	if err != nil {
-		return "", false
-	}
-	var pref any
-	if o, ok := jsonx.AsObject(v); ok {
-		if g, ok := jsonx.AsObject(o.Val("general")); ok {
-			pref = g.Val("windowsShell")
-		}
-	}
-	return winshell.Pref(pref), true
+	o, _ := jsonx.AsObject(v)
+	g, _ := jsonx.AsObject(o.Val("general"))
+	return g, err == nil
 }
 
-// winShellFact is shellFact() on win32: {type, path, pwsh} of
-// getShellInfo(), or why it is Node's.
+func winToolShell(ctx context.Context, db *sql.DB, env winshell.Env, exists winshell.Exists) (winshell.Info, string) {
+	g, ok := winShellSettings(ctx, db)
+	if !ok {
+		return winshell.Info{}, "the shell on Windows: settings unreadable"
+	}
+	custom, _ := jsonx.AsObject(g.Val("customAgentShell"))
+	if custom.Val("enabled") != true {
+		return winshell.Resolve(winshell.Pref(g.Val("windowsShell")), env, exists), ""
+	}
+	name, _ := custom.Val("path").(string)
+	kind, _ := custom.Val("type").(string)
+	args, _ := custom.Val("args").([]any)
+	file := resolveTerminalShell(&orderedEnv{m: map[string]string{
+		"PATH": env("PATH"), "PATHEXT": env("PATHEXT"), "HOME": env("HOME"), "USERPROFILE": env("USERPROFILE"),
+	}}, name)
+	return winshell.Custom(file, kind, args)
+}
+
+// An invalid override still has a prompt fact: chat can explain why Bash
+// is unavailable. Only an unreadable settings row needs Node's help.
 func (s *Server) winShellFact(ctx context.Context, db *sql.DB, exists winshell.Exists) (*jsonx.Object, string) {
 	if os.Getenv("ALMA_NODE_WIN_SHELL") == "1" {
 		return nil, "the shell fact on Windows (ALMA_NODE_WIN_SHELL)"
 	}
-	pref, ok := winShellPref(ctx, db)
-	if !ok {
-		return nil, "the shell fact on Windows: settings unreadable"
+	sh, why := winToolShell(ctx, db, s.nodeGetenvFold, exists)
+	if why != "" && sh.Type != "invalid" {
+		return nil, why
 	}
-	sh := winshell.Resolve(pref, s.nodeGetenvFold, exists)
 	o := jsonx.NewObject()
 	o.Set("type", sh.Type)
 	o.Set("path", sh.Path)
 	o.Set("pwsh", winshell.IsPwsh(sh.Path))
+	if sh.Custom {
+		o.Set("custom", true)
+	}
 	return o, ""
 }
 
@@ -79,9 +89,6 @@ func (s *Server) winShellInfo(ctx context.Context) (winshell.Info, bool) {
 	if os.Getenv("ALMA_NODE_WIN_SHELL") == "1" {
 		return winshell.Info{}, false
 	}
-	pref, ok := winShellPref(ctx, s.DB())
-	if !ok {
-		return winshell.Info{}, false
-	}
-	return winshell.Resolve(pref, s.nodeGetenvFold, winshell.FileExists), true
+	sh, why := winToolShell(ctx, s.DB(), s.nodeGetenvFold, winshell.FileExists)
+	return sh, why == "" || sh.Type == "invalid"
 }

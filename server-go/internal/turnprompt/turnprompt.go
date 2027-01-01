@@ -27,6 +27,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/mood"
 	"github.com/yetone/alma/server-go/internal/persona"
+	"github.com/yetone/alma/server-go/internal/winshell"
 )
 
 const (
@@ -72,9 +73,10 @@ func ClockAt(t time.Time) Clock {
 
 // Shell is the Bash tool's shell on win32.
 type Shell struct {
-	Type string `json:"type"`
-	Path string `json:"path"`
-	Pwsh bool   `json:"pwsh"`
+	Type   string `json:"type"`
+	Path   string `json:"path"`
+	Custom bool   `json:"custom,omitempty"`
+	Pwsh   bool   `json:"pwsh"`
 }
 
 // Host is the remote workspace host.
@@ -184,6 +186,9 @@ func pad2(n int) string {
 func windowsInfo(sh *Shell) string {
 	if sh == nil {
 		sh = &Shell{}
+	}
+	if note := winshell.CustomNote(sh.Custom, sh.Type, sh.Path); note != "" {
+		return note
 	}
 	gitBash := sh.Type == "bash"
 	pwsh := !gitBash && sh.Pwsh

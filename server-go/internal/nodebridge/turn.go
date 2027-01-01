@@ -307,6 +307,9 @@ type TurnNativeWeb struct {
 // dir (the cwd fallback), RTK's prefix and database, and the thread's channel
 // chat id (ALMA_CHAT_ID; a turn sent in the app gets none, turns.sentFromApp).
 type TurnNativeBash struct {
+	// A configured shell that cannot run is a tool error. A nil Bash
+	// block would send the command to another runner.
+	ShellError string            `json:"shellError,omitempty"`
 	Shell      string            `json:"shell"`
 	ShellArgs  []string          `json:"shellArgs"`
 	CliDir     string            `json:"cliDir,omitempty"`

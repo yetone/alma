@@ -41,6 +41,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/winshell"
 )
 
 func (s *Server) termIdle() bool { return s.idleFor("TERMSPEC") }
@@ -124,13 +125,12 @@ func (s *Server) termSpecIdle(ctx context.Context, kind string, workspaceID, thr
 	}
 	var shell, cwd string
 	if win {
-		// G439: spawn() on win32. The shell is getShellInfo's (G292) and
-		// node-pty resolves the cwd; it adds no PWD or TERM of its own.
-		info, ok := s.winShellInfo(ctx)
+		// Interactive shells ignore the local Bash tool's custom override.
+		g, ok := winShellSettings(ctx, db)
 		if !ok {
 			return nil, "windows shell settings"
 		}
-		shell = info.Path
+		shell = winshell.Resolve(winshell.Pref(g.Val("windowsShell")), s.nodeGetenvFold, winshell.FileExists).Path
 		if kind == "create" {
 			shell = getTerminalShell(env, s.terminalShellPref(ctx, db), shell)
 		}

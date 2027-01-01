@@ -61,6 +61,17 @@ describe('spawned shells get a temp dir Alma owns', () => {
         // a busy build host; the scratch ownership assertions remain unchanged.
     }, 20_000);
 
+    it('keeps the batch wrapper out of a custom Bash lookup (Niubash prefers alma.cmd)', async () => {
+        const { getRunningCliDirectory } = await import('./shellManager');
+        const standard = getRunningCliDirectory()!;
+        const bash = getRunningCliDirectory(true)!;
+        expect(bash).not.toBe(standard);
+        expect(fs.readFileSync(path.join(bash, 'alma'), 'utf8')).toBe(fs.readFileSync(path.join(standard, 'alma'), 'utf8'));
+        expect(fs.existsSync(path.join(bash, 'alma.cmd'))).toBe(false);
+        expect(getRunningCliDirectory()).toBe(standard);
+        expect(getRunningCliDirectory(true)).toBe(bash);
+    });
+
     it('drops __CFBundleIdentifier so child tools do not check in under Alma in the Dock', async () => {
         const prev = process.env.__CFBundleIdentifier;
         process.env.__CFBundleIdentifier = 'com.yetone.alma';

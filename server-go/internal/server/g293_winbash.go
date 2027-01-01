@@ -278,15 +278,17 @@ func bashRtkWin(ctx context.Context, db *sql.DB, e *orderedEnv, home, resources,
 // goBashBlockWin is goNativeBashConfig(threadID).bash on win32, after the
 // checks every platform makes (goBashBlock).
 func (s *Server) goBashBlockWin(ctx context.Context, db *sql.DB, threadID string) (*nodebridge.TurnNativeBash, string) {
-	pref, ok := winShellPref(ctx, db)
-	if !ok {
-		return nil, "the shell on Windows: settings unreadable"
-	}
 	e, ok := s.nodeProcessEnvWin()
 	if !ok {
 		return nil, "Node's process.env is unknown"
 	}
-	sh := winshell.Resolve(pref, func(k string) string { return getFold(e, k) }, winshell.FileExists)
+	sh, why := winToolShell(ctx, db, func(k string) string { return getFold(e, k) }, winshell.FileExists)
+	if sh.Type == "invalid" {
+		return &nodebridge.TurnNativeBash{ShellError: why}, ""
+	}
+	if why != "" {
+		return nil, why
+	}
 	pwsh := sh.Type == "powershell"
 	if pwsh && os.Getenv("ALMA_NODE_WIN_PWSH") == "1" {
 		return nil, "PowerShell (ALMA_NODE_WIN_PWSH)"
@@ -306,7 +308,7 @@ func (s *Server) goBashBlockWin(ctx context.Context, db *sql.DB, threadID string
 		}
 	}
 	scratch := bashScratchDirWin(e, home)
-	cliDir := s.bashCliDir(resources, dirname, scratch)
+	cliDir := s.bashCliDir(resources, dirname, scratch, sh.Custom && sh.Type == "bash")
 	return &nodebridge.TurnNativeBash{
 		Shell:      sh.Path,
 		ShellArgs:  sh.Args,

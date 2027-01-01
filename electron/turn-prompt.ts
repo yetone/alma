@@ -25,7 +25,7 @@ import { databaseService } from './database-sqlite';
 import { loadMoodContext, type MoodContext } from './mood-context';
 import { splitMood } from './mood-once';
 import { loadPersonaContext, type PersonaContext } from './persona-context';
-import { getShellInfo, isPwsh } from './shellDetector';
+import { customShellNote, isPwsh, promptShell } from './shellDetector';
 
 /** `now` as Node's Date reads it in the local zone. */
 export interface PromptClock {
@@ -49,7 +49,7 @@ export interface BasePromptFacts {
     clock: PromptClock;
     platform: string;
     /** win32 only: the Bash tool's shell. */
-    shell: { type: string; path: string; pwsh: boolean } | null;
+    shell: { type: string; path: string; pwsh: boolean; custom?: boolean } | null;
     sessionScaffold: boolean;
     remoteHost: { name: string; sshTarget: string } | null;
     persona: PersonaContext;
@@ -207,8 +207,8 @@ export async function buildBasePrompt(req: BasePromptRequest, framed?: GoFramedS
 
 function shellFact(): BasePromptFacts['shell'] {
     if (process.platform !== 'win32') return null;
-    const sh = getShellInfo();
-    return { type: sh.type, path: sh.path, pwsh: isPwsh(sh.path) };
+    const sh = promptShell();
+    return { type: sh.type, path: sh.path, pwsh: isPwsh(sh.path), ...(sh.custom && { custom: true }) };
 }
 
 export async function gatherBasePromptFacts(req: BasePromptRequest): Promise<BasePromptFacts> {
@@ -417,6 +417,8 @@ Parse the JSON output for structured data, or omit --json for human-readable out
             : platform === 'win32'
               ? (() => {
                     const sh = f.shell ?? { type: '', path: '', pwsh: false };
+                    const note = sh.custom && customShellNote(sh);
+                    if (note) return note;
                     const viaGitBash = sh.type === 'bash';
                     const viaPwsh = !viaGitBash && sh.pwsh;
                     return (

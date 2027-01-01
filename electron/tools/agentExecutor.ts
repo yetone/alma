@@ -53,7 +53,7 @@ import { codexEphemeral } from '../codex-ephemeral';
 import { syncAcpSubagentSession, type AcpLanguageModelLike } from '../acp-session-model';
 import { resolveSpawnableCommand } from '../windows-spawn-utils';
 import { buildClaudeCodeAgentEnv } from './agentSpawnEnv';
-import { getShellInfo, isPwsh } from '../shellDetector';
+import { customShellNote, isPwsh, promptShell } from '../shellDetector';
 import { copilotService } from '../copilot-service';
 import { spawn } from 'child_process';
 import * as path from 'path';
@@ -608,8 +608,11 @@ export function buildSubagentEnvironmentNote(task: TaskRecord): string {
     if (remote) {
         lines.push('This directory lives on a remote host; Bash and the file tools run there. Prefer relative paths inside it.');
     } else if (process.platform === 'win32') {
-        const sh = getShellInfo();
-        if (sh.type === 'bash') {
+        const sh = promptShell();
+        const note = sh.custom && customShellNote(sh);
+        if (note) {
+            lines.push('Platform: ' + note);
+        } else if (sh.type === 'bash') {
             lines.push(
                 `Platform: Windows. Bash runs through Git Bash (${sh.path}); use POSIX syntax there. Git Bash prints drives as /c/Users/... — file tools (Read/Edit/Write/Glob/Grep) accept that spelling as well as C:\\Users\\...; relative paths resolve against the working directory.`
             );

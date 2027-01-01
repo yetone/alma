@@ -9,9 +9,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/schema"
 	"github.com/yetone/alma/server-go/internal/store"
+	"github.com/yetone/alma/server-go/internal/winshell"
 )
 
 // G293: process.env as a Windows Node child reads it.
@@ -75,6 +77,7 @@ func TestG293WinBashBlock(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("the win32 block")
 	}
+	t.Setenv("ALMA_NODE_WIN_SHELL", "")
 	t.Setenv("ALMA_NODE_WIN_BASH", "")
 	t.Setenv("ALMA_NODE_GEN_BASH", "")
 	root := t.TempDir()
@@ -171,6 +174,57 @@ func TestG293WinBashBlock(t *testing.T) {
 	}
 	if b, _ := s.goBashBlock(ctx, db, "t1"); b == nil || b.Rtk != nil {
 		t.Fatalf("rtk off: %+v", b)
+	}
+	// A saved override applies to the next turn.
+	customDir := filepath.Join(root, "Shell Folder")
+	for _, name := range []string{"wsl.exe", "nu.exe", "fish.exe", "cmd.exe", "run.cmd"} {
+		touch(t, filepath.Join(customDir, name))
+	}
+	touch(t, filepath.Join(customDir, "pwsh.exe"))
+	s.nodeEnv = append(s.nodeEnv, "Path="+customDir+";"+gitCmd)
+	save := func(custom string) {
+		t.Helper()
+		if _, err := db.Exec(`UPDATE app_settings SET settings_data = ?`, `{"general":{"customAgentShell":`+custom+`}}`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(`{"enabled":true,"type":"powershell","path":"pwsh","args":["-NoProfile","-Command"]}`)
+	b, why = s.goBashBlock(ctx, db, "t1")
+	if b == nil || b.Shell != filepath.Join(customDir, "pwsh.exe") || b.ShellType != "powershell" ||
+		strings.Join(b.ShellArgs, " ") != "-NoProfile -Command" || b.Rtk == nil || !b.Rtk.PowerShell {
+		t.Fatalf("custom PowerShell: %+v %q", b, why)
+	}
+	fact, why := s.winShellFact(ctx, db, winshell.FileExists)
+	if fact == nil || fact.Val("pwsh") != true || fact.Val("path") != b.Shell {
+		t.Fatalf("custom prompt: %v %q", fact, why)
+	}
+	save(`{"enabled":true,"type":"bash","path":` + jsonx.MarshalString(`"`+bash+`"`) + `,"args":["-c"]}`)
+	if b, why := s.goBashBlock(ctx, db, "t1"); b == nil || b.Shell != bash || strings.Join(b.ShellArgs, " ") != "-c" {
+		t.Fatalf("custom Bash: %+v %q", b, why)
+	} else if !fileExists(filepath.Join(b.CliDir, "alma")) || fileExists(filepath.Join(b.CliDir, "alma.cmd")) ||
+		!strings.HasPrefix(b.Env["PATH"], b.CliDir+";") {
+		t.Fatal("custom Bash must find the sh wrapper first, without a sibling alma.cmd")
+	}
+	for _, invalid := range []string{
+		`{"enabled":true}`,
+		`{"enabled":true,"type":"bash","path":"wsl","args":["-c"]}`,
+		`{"enabled":true,"type":"bash","path":"nu","args":["-c"]}`,
+		`{"enabled":true,"type":"bash","path":"fish","args":["-c"]}`,
+		`{"enabled":true,"type":"bash","path":"cmd","args":["-c"]}`,
+		`{"enabled":true,"type":"bash","path":"run.cmd","args":["-c"]}`,
+		`{"enabled":true,"type":"bash","path":"pwsh","args":["-c"]}`,
+		`{"enabled":true,"type":"powershell","path":"pwsh","args":["-Command","echo other"]}`,
+		`{"enabled":true,"type":"powershell","path":"pwsh","args":[42,"-Command"]}`,
+		`{"enabled":true,"type":"powershell","path":"missing","args":["-Command"]}`,
+	} {
+		save(invalid)
+		if b, why := s.goBashBlock(ctx, db, "t1"); b == nil || b.Shell != "" || !strings.Contains(b.ShellError, "custom shell") {
+			t.Fatalf("invalid custom shell %s: %+v %q", invalid, b, why)
+		}
+	}
+	save(`{"enabled":false}`)
+	if b, _ := s.goBashBlock(ctx, db, "t1"); b == nil || b.Shell != bash || strings.Join(b.ShellArgs, " ") != "-l -c" {
+		t.Fatal("turning off the override did not restore Git Bash")
 	}
 	// G332: stored secrets go into the block (a made-up key and value).
 	s.nodeEnv = append(s.nodeEnv, "ALMA_SAFE_STORAGE_KEY=AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=")

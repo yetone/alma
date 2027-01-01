@@ -2875,7 +2875,13 @@
             "title": "Windows shell",
             "auto": "Auto (Git Bash if installed)",
             "gitbash": "Git Bash",
-            "powershell": "PowerShell (7 if installed)"
+            "powershell": "PowerShell (7 if installed)",
+            "custom": "Custom",
+            "syntax": "Command syntax",
+            "executable": "Executable",
+            "trust": "Use a trusted .exe path or PATH name. It receives tool commands and secrets.",
+            "arguments": "Arguments",
+            "flags": "Separate flags with spaces. Bash requires MSYS paths and -c. Use -Command for PowerShell."
         },
         "trayIconStyle": {
             "title": "Tray icon style",

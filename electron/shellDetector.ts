@@ -1,10 +1,11 @@
-import * as fs from 'node:fs';
+import fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
 
 export interface ShellInfo {
     path: string;
     args: string[];
+    custom?: boolean;
     type: 'bash' | 'powershell' | 'cmd';
 }
 
@@ -13,6 +14,7 @@ const PWSH_EXE = 'pwsh.exe';
 /** Windows PowerShell 5.1 — always present, always the last resort. */
 const LEGACY_POWERSHELL_EXE = 'powershell.exe';
 
+let customShell: Partial<ShellInfo> | undefined;
 let cachedShellInfo: ShellInfo | null = null;
 
 export type WindowsShellPreference = 'auto' | 'gitbash' | 'powershell';
@@ -23,7 +25,9 @@ let windowsShellPreference: WindowsShellPreference = 'auto';
  * 'auto' keeps the historical behavior: Git Bash when installed, PowerShell
  * otherwise. Resets the cached resolution so changes apply to the next spawn.
  */
-export function configureWindowsShellPreference(pref: unknown): void {
+export function configureWindowsShellPreference(pref: unknown, custom?: unknown): void {
+    const config = custom as (Partial<ShellInfo> & { enabled?: boolean }) | undefined;
+    customShell = config?.enabled === true ? config : undefined;
     const next: WindowsShellPreference = pref === 'powershell' || pref === 'gitbash' ? pref : 'auto';
     if (next !== windowsShellPreference) {
         windowsShellPreference = next;
@@ -112,7 +116,7 @@ export function getWindowsPowerShellPath(env: NodeJS.ProcessEnv = process.env, e
  * prompt (`&&` / `||` chaining only exists in 7+).
  */
 export function isPwsh(shellPath: string): boolean {
-    return path.basename(shellPath).toLowerCase() === PWSH_EXE;
+    return path.win32.basename(shellPath).toLowerCase() === PWSH_EXE;
 }
 
 /**
@@ -130,6 +134,70 @@ export function isGitBashAvailable(): boolean {
  *   installed, otherwise Windows PowerShell 5.1)
  */
 export function getShellInfo(): ShellInfo {
+    if (process.platform === 'win32' && customShell) return resolveCustomShell(customShell);
+    return defaultShell();
+}
+
+// As in winshell.Custom, accept only startup flags followed by a command
+// switch. A script or a second command here would escape the approval gate.
+function resolveCustomShell({ path: name, type, args }: Partial<ShellInfo>): ShellInfo {
+    const file = typeof name === 'string' && resolveTerminalShell(name);
+    if (!file || !/^[a-z]:[\\/][^\0\r\n"]*\.exe$/i.test(file)) {
+        throw new Error('Custom shell: choose a trusted Windows .exe by absolute path or PATH name in Settings > General.');
+    }
+    const base = path.win32.basename(file).toLowerCase();
+    const dir = path.win32.basename(path.win32.dirname(path.win32.normalize(file))).toLowerCase();
+    if (
+        (type !== 'bash' && type !== 'powershell') ||
+        ['wsl.exe', 'fish.exe', 'nu.exe', 'nushell.exe', 'cmd.exe'].includes(base) ||
+        (base === 'bash.exe' && (type !== 'bash' || ['system32', 'sysnative', 'windowsapps'].includes(dir))) ||
+        ((base === PWSH_EXE || base === LEGACY_POWERSHELL_EXE) && type !== 'powershell')
+    ) {
+        throw new Error('Custom shell: choose Bash with MSYS-style paths or PowerShell and select the matching syntax.');
+    }
+    const bash = type === 'bash';
+    const flags = bash ? ['-l', '--login', '--noprofile', '--norc'] : ['-noprofile', '-nologo', '-noninteractive'];
+    const last = bash ? ['-c', '-lc'] : ['-command', '-c'];
+    if (
+        !Array.isArray(args) ||
+        !args.length ||
+        !args.every((arg, i) => typeof arg === 'string' && (i === args.length - 1 ? last : flags).includes(bash ? arg : arg.toLowerCase()))
+    ) {
+        throw new Error('Custom shell: use startup flags followed by ' + (bash ? '-c' : '-Command') + ' in Settings > General.');
+    }
+    return { path: file, type, args, custom: true };
+}
+
+// A timed-out command may finish after the user has edited the setting.
+// The login-profile probe must never launch (or validate) a custom shell.
+export function loginProbeShell(): ShellInfo | null {
+    return process.platform === 'win32' && customShell ? null : defaultShell();
+}
+
+// An invalid setting blocks Bash, not the entire chat.
+export function promptShell() {
+    try {
+        return getShellInfo();
+    } catch (error) {
+        if (!customShell || process.platform !== 'win32') throw error;
+        return { type: 'invalid', path: '', custom: true };
+    }
+}
+
+// Shared by the main turn and subagents. Known PowerShell versions keep
+// their normal guidance. See also winshell.CustomNote.
+export function customShellNote(sh: { type: string; path: string }): string {
+    if (sh.type === 'invalid') return 'Windows. Bash is unavailable. Check the custom shell in Settings > General.';
+    if (sh.type === 'bash') {
+        return 'Windows. Bash runs through a custom shell. Use Bash syntax, &&, /dev/null and MSYS-style drive paths such as /c/Users/.';
+    }
+    if (!isPwsh(sh.path) && path.win32.basename(sh.path).toLowerCase() !== LEGACY_POWERSHELL_EXE) {
+        return 'Windows. Use PowerShell syntax with ; for chaining and $null for discarded output. Do not assume && or ||.';
+    }
+    return '';
+}
+
+function defaultShell(): ShellInfo {
     if (cachedShellInfo) return cachedShellInfo;
 
     if (process.platform === 'win32') {
@@ -171,11 +239,11 @@ export function getShellInfo(): ShellInfo {
 /**
  * Get the shell path for interactive terminal sessions
  * - macOS/Linux: User's default shell
- * - Windows: the same choice as tool commands (settings general.windowsShell)
+ * - Windows: general.windowsShell, without the tool-only override
  */
 export function getInteractiveShell(): string {
     if (process.platform === 'win32') {
-        return getShellInfo().path;
+        return defaultShell().path;
     }
     return getPosixShell();
 }

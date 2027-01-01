@@ -13,9 +13,10 @@ import (
 
 // Info is ShellInfo.
 type Info struct {
-	Path string
-	Args []string
-	Type string // "bash" or "powershell"
+	Custom bool
+	Path   string
+	Args   []string
+	Type   string // "bash" or "powershell"
 }
 
 // Env is process.env of the Node child: on Windows its names are
@@ -116,6 +117,64 @@ func PowerShellPath(env Env, exists Exists) string {
 // IsPwsh is isPwsh: the shell is PowerShell 7+.
 func IsPwsh(shellPath string) bool {
 	return strings.ToLower(filepath.Base(shellPath)) == pwshExe
+}
+
+// Custom validates the resolved Windows executable and the command boundary.
+// Keep in step with resolveCustomShell in electron/shellDetector.ts.
+func Custom(file, kind string, args []any) (Info, string) {
+	bad := Info{Type: "invalid", Custom: true}
+	if len(file) < 3 || !filepath.IsAbs(file) || file[1] != ':' || strings.ContainsAny(file, "\x00\r\n\"") || !strings.EqualFold(filepath.Ext(file), ".exe") {
+		return bad, "custom shell: choose a trusted Windows .exe by absolute path or PATH name in Settings > General"
+	}
+	bash := kind == "bash"
+	base := strings.ToLower(filepath.Base(file))
+	dir := strings.ToLower(filepath.Base(filepath.Dir(file)))
+	switch {
+	case !bash && kind != "powershell",
+		base == "wsl.exe" || base == "fish.exe" || base == "nu.exe" || base == "nushell.exe" || base == "cmd.exe",
+		base == "bash.exe" && (!bash || dir == "system32" || dir == "sysnative" || dir == "windowsapps"),
+		(base == pwshExe || base == legacyExe) && bash:
+		return bad, "custom shell: choose Bash with MSYS-style paths or PowerShell and select the matching syntax"
+	}
+	// A script or a second command here would escape the approval gate.
+	const why = "custom shell: use startup flags followed by -c (Bash) or -Command (PowerShell)"
+	if len(args) == 0 {
+		return bad, why
+	}
+	sh := Info{Path: file, Type: kind, Custom: true}
+	for i, v := range args {
+		arg, _ := v.(string)
+		a := strings.ToLower(arg)
+		flag := a == "-noprofile" || a == "-nologo" || a == "-noninteractive"
+		command := a == "-command" || a == "-c"
+		if bash {
+			flag = arg == "-l" || arg == "--login" || arg == "--noprofile" || arg == "--norc"
+			command = arg == "-c" || arg == "-lc"
+		}
+		if (i == len(args)-1 && !command) || (i < len(args)-1 && !flag) {
+			return bad, why
+		}
+		sh.Args = append(sh.Args, arg)
+	}
+	return sh, ""
+}
+
+// CustomNote avoids assuming Git Bash drive mappings or PowerShell 7
+// chaining for an unfamiliar executable. Named PowerShell uses the usual note.
+func CustomNote(custom bool, kind, file string) string {
+	if !custom {
+		return ""
+	}
+	if kind == "invalid" {
+		return "Windows. Bash is unavailable. Check the custom shell in Settings > General."
+	}
+	if kind == "bash" {
+		return "Windows. Bash runs through a custom shell. Use Bash syntax, &&, /dev/null and MSYS-style drive paths such as /c/Users/."
+	}
+	if !IsPwsh(file) && !strings.EqualFold(filepath.Base(file), legacyExe) {
+		return "Windows. Use PowerShell syntax with ; for chaining and $null for discarded output. Do not assume && or ||."
+	}
+	return ""
 }
 
 // Resolve is getShellInfo on win32 for the preference pref (Pref's).
