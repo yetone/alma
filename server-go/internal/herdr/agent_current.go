@@ -517,9 +517,12 @@ func codexCatalogCandidatesFromMerged(codexHome, homeDir string, merged map[stri
 		entry = top["model_catalog_json"]
 	}
 	if raw := strings.TrimSpace(entry.value); raw != "" {
-		expanded := expandConfigHome(raw, homeDir)
-		custom := expanded
-		if !filepath.IsAbs(custom) {
+		custom := expandConfigHome(raw, homeDir)
+		// Windows treats /home/... as relative. Use the same distro share
+		// as the config file that supplied this path.
+		if share := wslShareRe.FindString(entry.baseDir); share != "" && linuxAbs(raw) {
+			custom = share + strings.ReplaceAll(raw, "/", `\`)
+		} else if !filepath.IsAbs(custom) {
 			custom = filepath.Join(entry.baseDir, custom)
 		}
 		if custom != fallback {
