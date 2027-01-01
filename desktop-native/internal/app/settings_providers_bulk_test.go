@@ -2,6 +2,7 @@ package app
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
@@ -80,5 +81,37 @@ func TestProvMagpieCardTakesTheWorkingOne(t *testing.T) {
 	st.list[0].Enabled, st.list[1].Enabled = false, false // both off: the card's own
 	if got := st.forPredef(d); got == nil || got.ID != "magpie" {
 		t.Fatalf("both off: card shows %v, want its own", got)
+	}
+}
+
+// Atlas Cloud's card is a custom provider pinned to its endpoint: it claims
+// the one at that address, never a custom provider of the user's own.
+func TestProvAtlasCloudCardClaimsItsEndpoint(t *testing.T) {
+	d := provPredefByID("atlascloud")
+	if d == nil {
+		t.Fatal("no atlascloud preset")
+	}
+	st := &provState{list: []api.ProvConfig{
+		{ID: "c1", Name: "Mine", Type: "custom"},
+		{ID: "c2", Name: "Other", Type: "custom", BaseURL: "https://example.com/v1"},
+	}}
+	if got := st.forPredef(d); got != nil {
+		t.Fatalf("claimed a custom provider of its own: %v", got.ID)
+	}
+	st.list = append(st.list, api.ProvConfig{ID: "a1", Name: "Atlas", Type: "custom", BaseURL: "https://api.atlascloud.ai/v1"})
+	if got := st.forPredef(d); got == nil || got.ID != "a1" {
+		t.Fatalf("atlascloud card claims %v, want a1", got)
+	}
+	for _, p := range st.customList() {
+		if p.ID == "a1" {
+			t.Fatal("atlascloud's provider still listed as custom")
+		}
+	}
+	body := provPredefBody(d, "k")
+	if body["type"] != "custom" || body["baseURL"] != "https://api.atlascloud.ai/v1" || body["apiFormat"] != "openai-chat" {
+		t.Fatalf("create body %v", body)
+	}
+	if link, ok := provAPIKeyLinks["atlascloud"]; !ok || !strings.Contains(link[0], "utm_campaign=alma") {
+		t.Fatalf("key link %v", link)
 	}
 }

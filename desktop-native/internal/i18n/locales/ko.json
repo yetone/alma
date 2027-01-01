@@ -3601,6 +3601,7 @@
             },
             "providerDescriptions": {
                 "magpie": "Magpie의 모든 모델을 로컬 게이트웨이로",
+                "atlascloud": "API 키 하나로 DeepSeek, Kimi, GLM, Qwen 등을 사용",
                 "openai": "OpenAI의 GPT 모델",
                 "anthropic": "Anthropic의 Claude 모델",
                 "gemini": "Google의 Gemini 모델",

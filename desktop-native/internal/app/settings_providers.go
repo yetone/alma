@@ -206,6 +206,10 @@ const (
 	magpieDownloadURL    = "https://usemagpie.ai/?utm_source=alma&utm_medium=app&utm_campaign=providers&utm_content=get_magpie"
 )
 
+// Atlas Cloud is an OpenAI-compatible gateway, so its card is a custom
+// provider pinned to its endpoint.
+const atlasCloudBaseURL = "https://api.atlascloud.ai/v1"
+
 var provOpenExternal = openExternal
 
 // provPredefined is PREDEFINED_PROVIDERS, in order.
@@ -220,6 +224,7 @@ var provPredefined = []provDef{
 	{id: "zai-coding-plan", name: "Z.AI Coding Plan", typ: "zai-coding-plan", descKey: "settings.providersUi.providerDescriptions.zaiCodingPlan", baseURL: "https://api.z.ai/api/coding/paas/v4", models: []string{"glm-4.7", "glm-4.6", "glm-4.5"}},
 	{id: "kimi-coding-plan", name: "Kimi Coding Plan", typ: "kimi-coding-plan", descKey: "settings.providersUi.providerDescriptions.kimiCodingPlan", baseURL: "https://api.kimi.com/coding/v1", models: []string{"kimi-for-coding"}},
 	{id: "opencode-go", name: "OpenCode Go", typ: "opencode-go", descKey: "settings.providersUi.providerDescriptions.opencodeGo", baseURL: "https://opencode.ai/inference/go/v1"},
+	{id: "atlascloud", name: "Atlas Cloud", typ: "custom", descKey: "settings.providersUi.providerDescriptions.atlascloud", baseURL: atlasCloudBaseURL},
 	{id: "openrouter", name: "OpenRouter", typ: "openrouter", descKey: "settings.providersUi.providerDescriptions.openrouter", baseURL: "https://openrouter.ai/api/v1", models: []string{"openai/gpt-4o-mini", "openai/gpt-4o", "anthropic/claude-3.5-sonnet", "google/gemini-pro-1.5", "meta-llama/llama-3.2-90b-instruct"}},
 	{id: "azure", name: "Azure OpenAI", typ: "azure", descKey: "settings.providersUi.providerDescriptions.azure", models: []string{"gpt-4o-mini", "gpt-4o", "gpt-4", "gpt-4-turbo", "gpt-35-turbo", "model-router"}, requiresBaseURL: true},
 	{id: "copilot", name: "GitHub Copilot", typ: "copilot", descKey: "settings.providersUi.providerDescriptions.copilot", baseURL: "https://api.githubcopilot.com", models: []string{"gpt-4o-mini", "gpt-4o", "claude-3.5-sonnet", "claude-sonnet-4", "o1", "o1-mini", "o3-mini"}, isOAuth: true},
@@ -270,6 +275,7 @@ var provAPIKeyLinks = map[string][2]string{
 	"kimi-coding-plan":      {"https://www.kimi.com/code/console", "Kimi Coding Plan Console"},
 	"opencode-go":           {"https://opencode.ai/auth", "OpenCode Go"},
 	"cloudflare-ai-gateway": {"https://dash.cloudflare.com/?to=/:account/ai/ai-gateway/general", "Cloudflare AI Gateway"},
+	"atlascloud":            {"https://console.atlascloud.ai/api-keys?utm_source=github&utm_medium=link&utm_campaign=alma", "Atlas Cloud API Keys"},
 	"volcengine":            {"https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey", "Volcengine Ark Console"},
 }
 
@@ -297,7 +303,8 @@ func (st *provState) forPredef(d *provDef) *api.ProvConfig {
 	}
 	for i := range st.list {
 		p := &st.list[i]
-		if p.Type == d.typ && (p.BaseURL == "" || p.BaseURL == d.baseURL) {
+		// a custom card is its endpoint: a custom provider with no address is the user's own
+		if p.Type == d.typ && (p.BaseURL == d.baseURL || (p.BaseURL == "" && d.typ != "custom")) {
 			return p
 		}
 	}

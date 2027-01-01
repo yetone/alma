@@ -3581,6 +3581,7 @@
             },
             "providerDescriptions": {
                 "magpie": "Magpie のすべてのモデルをローカルゲートウェイ経由で",
+                "atlascloud": "1 つの API キーで DeepSeek、Kimi、GLM、Qwen などを利用",
                 "openai": "OpenAI の GPT モデル",
                 "anthropic": "Anthropic の Claude モデル",
                 "gemini": "Google の Gemini モデル",
