@@ -109,6 +109,16 @@ var (
 	}
 )
 
+// isUnfinishedGoalTaskStatus reports whether a task still requires work before
+// its parent goal can enter review.
+func isUnfinishedGoalTaskStatus(status string) bool {
+	switch status {
+	case "todo", "running", "waiting_approval", "blocked":
+		return true
+	}
+	return false
+}
+
 // DepNode is a minimal DAG node for cycle detection.
 type DepNode struct {
 	ID        string
@@ -251,17 +261,16 @@ func (g *GoalBoard) GetGoalByID(ctx context.Context, goalID string) (*BotGoal, e
 	return &goal, rows.Err()
 }
 
-// GetTaskByID loads one goal task along with its RoomThreadID.
-func (g *GoalBoard) GetTaskByID(ctx context.Context, taskID string) (*BotGoalTask, error) {
-	db, err := g.registry.db(ctx)
-	if err != nil {
-		return nil, err
-	}
+type rowQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func getTaskByIDTx(ctx context.Context, q rowQuerier, taskID string) (*BotGoalTask, error) {
 	var roomID string
 	var t BotGoalTask
 	var depsRaw, artRaw string
 	var runID, runTh, herdr, summary sql.NullString
-	err = db.QueryRowContext(ctx, `
+	err := q.QueryRowContext(ctx, `
 		SELECT t.id, t.goal_id, t.title, t.description, t.owner_bot_id, t.depends_on, t.status,
 		       t.run_id, t.run_thread_id, t.herdr_pane_id, t.result_summary, t.artifacts,
 		       t.created_at, t.updated_at, g.room_thread_id
@@ -279,6 +288,15 @@ func (g *GoalBoard) GetTaskByID(ctx context.Context, taskID string) (*BotGoalTas
 	}
 	hydrateTask(&t, depsRaw, artRaw, runID, runTh, herdr, summary, roomID)
 	return &t, nil
+}
+
+// GetTaskByID loads one goal task along with its RoomThreadID.
+func (g *GoalBoard) GetTaskByID(ctx context.Context, taskID string) (*BotGoalTask, error) {
+	db, err := g.registry.db(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return getTaskByIDTx(ctx, db, taskID)
 }
 
 func scanTask(s scanner, roomThreadID string) (BotGoalTask, error) {
@@ -451,6 +469,197 @@ func (g *GoalBoard) SetGoalStatus(ctx context.Context, roomThreadID, status stri
 	return g.GetGoalByID(ctx, goal.ID)
 }
 
+// TryMarkGoalReview atomically transitions an executing goal with at least one
+// task to review iff no unfinished tasks remain.
+func (g *GoalBoard) TryMarkGoalReview(ctx context.Context, roomThreadID, goalID string) (bool, error) {
+	if goalID == "" {
+		return false, nil
+	}
+	db, err := g.registry.db(ctx)
+	if err != nil {
+		return false, err
+	}
+	now := nowISO()
+	res, err := db.ExecContext(ctx, `
+		UPDATE bot_goals
+		SET status = 'review', updated_at = ?
+		WHERE id = ?
+		  AND status = 'executing'
+		  AND EXISTS (SELECT 1 FROM bot_goal_tasks WHERE goal_id = ?)
+		  AND NOT EXISTS (
+		    SELECT 1 FROM bot_goal_tasks
+		    WHERE goal_id = ?
+		      AND status IN ('todo', 'running', 'waiting_approval', 'blocked')
+		  )`, now, goalID, goalID, goalID)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	if n > 0 {
+		g.emit(roomThreadID)
+		return true, nil
+	}
+	return false, nil
+}
+
+// ClaimTaskForDispatch atomically transitions a todo task to running iff its
+// parent goal is executing, so concurrent dispatchers cannot launch duplicate
+// background runs or dispatch tasks on non-executing goals.
+func (g *GoalBoard) ClaimTaskForDispatch(ctx context.Context, roomThreadID, goalID, taskID string) (bool, error) {
+	if goalID == "" || taskID == "" {
+		return false, nil
+	}
+	db, err := g.registry.db(ctx)
+	if err != nil {
+		return false, err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	now := nowISO()
+	res, err := tx.ExecContext(ctx, `
+		UPDATE bot_goal_tasks
+		SET status = 'running', run_id = NULL, run_thread_id = NULL, updated_at = ?
+		WHERE id = ?
+		  AND goal_id = ?
+		  AND status = 'todo'
+		  AND EXISTS (SELECT 1 FROM bot_goals WHERE id = ? AND status = 'executing')`,
+		now, taskID, goalID, goalID,
+	)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	if n <= 0 {
+		return false, nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE bot_goals SET updated_at = ? WHERE id = ?`, now, goalID); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	g.emit(roomThreadID)
+	return true, nil
+}
+
+// SetTaskRunInfo atomically attaches run identifiers to a running task that
+// does not yet have a run_id. It never alters status or result_summary, so a
+// fast-finishing run that already moved the task to done/failed is unaffected.
+func (g *GoalBoard) SetTaskRunInfo(ctx context.Context, roomThreadID, taskID, runID, runThreadID string) (bool, error) {
+	if taskID == "" || (runID == "" && runThreadID == "") {
+		return false, nil
+	}
+	db, err := g.registry.db(ctx)
+	if err != nil {
+		return false, err
+	}
+	now := nowISO()
+	res, err := db.ExecContext(ctx, `
+		UPDATE bot_goal_tasks
+		SET run_id = CASE WHEN ? != '' THEN ? ELSE run_id END,
+		    run_thread_id = CASE WHEN ? != '' THEN ? ELSE run_thread_id END,
+		    updated_at = ?
+		WHERE id = ? AND status = 'running' AND (run_id IS NULL OR run_id = '')`,
+		runID, runID, runThreadID, runThreadID, now, taskID,
+	)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	if n > 0 {
+		g.emit(roomThreadID)
+		return true, nil
+	}
+	return false, nil
+}
+
+// CompleteTaskRun atomically transitions a running goal task to a finished
+// status iff the task is still running and matches runID (or has not yet had a
+// run_id attached). Returns the updated task and true when a row changed.
+func (g *GoalBoard) CompleteTaskRun(ctx context.Context, roomThreadID, taskID, runID, runThreadID, finalStatus, resultSummary string) (*BotGoalTask, bool, error) {
+	if taskID == "" || !validTaskStatuses[finalStatus] || isUnfinishedGoalTaskStatus(finalStatus) {
+		return nil, false, nil
+	}
+	db, err := g.registry.db(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(resultSummary) > 2000 {
+		resultSummary = resultSummary[:2000]
+	}
+	var sumVal any
+	if resultSummary != "" {
+		sumVal = resultSummary
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, false, err
+	}
+	defer tx.Rollback()
+	now := nowISO()
+	res, err := tx.ExecContext(ctx, `
+		UPDATE bot_goal_tasks
+		SET status = ?,
+		    result_summary = ?,
+		    run_id = CASE WHEN ? != '' THEN ? ELSE run_id END,
+		    run_thread_id = CASE WHEN ? != '' THEN ? ELSE run_thread_id END,
+		    updated_at = ?
+		WHERE id = ?
+		  AND status = 'running'
+		  AND (
+		    run_id IS NULL
+		    OR run_id = ''
+		    OR (? != '' AND run_id = ?)
+		  )`,
+		finalStatus, sumVal,
+		runID, runID,
+		runThreadID, runThreadID,
+		now,
+		taskID,
+		runID, runID,
+	)
+	if err != nil {
+		return nil, false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return nil, false, err
+	}
+	if n <= 0 {
+		return nil, false, nil
+	}
+	task, err := getTaskByIDTx(ctx, tx, taskID)
+	if err != nil {
+		return nil, false, err
+	}
+	if task != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE bot_goals SET updated_at = ? WHERE id = ?`, now, task.GoalID); err != nil {
+			return nil, false, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, false, err
+	}
+	emitRoom := roomThreadID
+	if emitRoom == "" && task != nil {
+		emitRoom = task.RoomThreadID
+	}
+	g.emit(emitRoom)
+	return task, true, nil
+}
+
 // AddDecision appends a decision record to the active goal.
 func (g *GoalBoard) AddDecision(ctx context.Context, roomThreadID, text, byBotID string) (*BotGoal, error) {
 	db, err := g.registry.db(ctx)
@@ -548,7 +757,12 @@ func (g *GoalBoard) AddTask(ctx context.Context, roomThreadID string, in AddGoal
 
 	depsBytes, _ := json.Marshal(deps)
 	now := nowISO()
-	_, err = db.ExecContext(ctx, `
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx, `
 		INSERT INTO bot_goal_tasks (
 			id, goal_id, title, description, owner_bot_id, depends_on,
 			status, run_id, run_thread_id, herdr_pane_id, result_summary,
@@ -559,7 +773,16 @@ func (g *GoalBoard) AddTask(ctx context.Context, roomThreadID string, in AddGoal
 	if err != nil {
 		return nil, err
 	}
-	_, _ = db.ExecContext(ctx, `UPDATE bot_goals SET updated_at = ? WHERE id = ?`, now, goal.ID)
+	if _, err = tx.ExecContext(ctx, `
+		UPDATE bot_goals
+		SET status = CASE WHEN status = 'review' THEN 'executing' ELSE status END,
+		    updated_at = ?
+		WHERE id = ?`, now, goal.ID); err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
 	g.emit(roomThreadID)
 	return g.GetTaskByID(ctx, id)
 }
@@ -570,16 +793,30 @@ func (g *GoalBoard) UpdateTask(ctx context.Context, taskID string, in UpdateGoal
 	if err != nil {
 		return nil, err
 	}
-	existing, err := g.GetTaskByID(ctx, taskID)
+	var resolvedOwnerID string
+	if in.OwnerBotID != nil {
+		owner, err := g.registry.GetBot(ctx, *in.OwnerBotID)
+		if err != nil {
+			return nil, err
+		}
+		if owner == nil {
+			return nil, berr(404, fmt.Sprintf("Unknown owner bot: %s", *in.OwnerBotID))
+		}
+		resolvedOwnerID = owner.ID
+	}
+
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	existing, err := getTaskByIDTx(ctx, tx, taskID)
 	if err != nil {
 		return nil, err
 	}
 	if existing == nil {
 		return nil, berr(404, "Goal task not found")
-	}
-	goal, err := g.GetGoalByID(ctx, existing.GoalID)
-	if err != nil || goal == nil {
-		return nil, berr(404, "Parent goal not found")
 	}
 
 	title := existing.Title
@@ -603,21 +840,42 @@ func (g *GoalBoard) UpdateTask(ctx context.Context, taskID string, in UpdateGoal
 	}
 	ownerBotID := existing.OwnerBotID
 	if in.OwnerBotID != nil {
-		owner, err := g.registry.GetBot(ctx, *in.OwnerBotID)
-		if err != nil {
-			return nil, err
-		}
-		if owner == nil {
-			return nil, berr(404, fmt.Sprintf("Unknown owner bot: %s", *in.OwnerBotID))
-		}
-		ownerBotID = owner.ID
+		ownerBotID = resolvedOwnerID
 	}
 	deps := existing.DependsOn
 	if in.HasDependsOn {
+		rows, err := tx.QueryContext(ctx, `
+			SELECT id, depends_on
+			FROM bot_goal_tasks
+			WHERE goal_id = ? ORDER BY created_at ASC`, existing.GoalID)
+		if err != nil {
+			return nil, err
+		}
+		type taskDep struct {
+			id   string
+			deps []string
+		}
+		var goalTasks []taskDep
+		for rows.Next() {
+			var tid, raw string
+			if err := rows.Scan(&tid, &raw); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			var d []string
+			_ = json.Unmarshal([]byte(raw), &d)
+			goalTasks = append(goalTasks, taskDep{id: tid, deps: d})
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		rows.Close()
+
 		siblings := map[string]bool{}
-		for _, t := range goal.Tasks {
-			if t.ID != taskID {
-				siblings[t.ID] = true
+		for _, t := range goalTasks {
+			if t.id != taskID {
+				siblings[t.id] = true
 			}
 		}
 		var filtered []string
@@ -629,13 +887,13 @@ func (g *GoalBoard) UpdateTask(ctx context.Context, taskID string, in UpdateGoal
 		if filtered == nil {
 			filtered = []string{}
 		}
-		nodes := make([]DepNode, 0, len(goal.Tasks))
-		for _, t := range goal.Tasks {
-			d := t.DependsOn
-			if t.ID == taskID {
+		nodes := make([]DepNode, 0, len(goalTasks))
+		for _, t := range goalTasks {
+			d := t.deps
+			if t.id == taskID {
 				d = filtered
 			}
-			nodes = append(nodes, DepNode{ID: t.ID, DependsOn: d})
+			nodes = append(nodes, DepNode{ID: t.id, DependsOn: d})
 		}
 		if HasDependencyCycle(nodes) {
 			return nil, berr(400, "Task dependencies cannot form a cycle")
@@ -643,8 +901,10 @@ func (g *GoalBoard) UpdateTask(ctx context.Context, taskID string, in UpdateGoal
 		deps = filtered
 	}
 	status := existing.Status
+	reopenReview := false
 	if in.Status != nil && validTaskStatuses[*in.Status] {
 		status = *in.Status
+		reopenReview = isUnfinishedGoalTaskStatus(status)
 	}
 	runID := existing.RunID
 	if in.ClearRunID {
@@ -711,7 +971,7 @@ func (g *GoalBoard) UpdateTask(ctx context.Context, taskID string, in UpdateGoal
 	depsBytes, _ := json.Marshal(deps)
 	artsBytes, _ := json.Marshal(arts)
 	now := nowISO()
-	_, err = db.ExecContext(ctx, `
+	_, err = tx.ExecContext(ctx, `
 		UPDATE bot_goal_tasks SET
 			title = ?, description = ?, owner_bot_id = ?, depends_on = ?,
 			status = ?, run_id = ?, run_thread_id = ?, herdr_pane_id = ?,
@@ -724,9 +984,27 @@ func (g *GoalBoard) UpdateTask(ctx context.Context, taskID string, in UpdateGoal
 	if err != nil {
 		return nil, err
 	}
-	_, _ = db.ExecContext(ctx, `UPDATE bot_goals SET updated_at = ? WHERE id = ?`, now, goal.ID)
+	if reopenReview {
+		_, err = tx.ExecContext(ctx, `
+			UPDATE bot_goals
+			SET status = CASE WHEN status = 'review' THEN 'executing' ELSE status END,
+			    updated_at = ?
+			WHERE id = ?`, now, existing.GoalID)
+	} else {
+		_, err = tx.ExecContext(ctx, `UPDATE bot_goals SET updated_at = ? WHERE id = ?`, now, existing.GoalID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	updated, err := getTaskByIDTx(ctx, tx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
 	g.emit(existing.RoomThreadID)
-	return g.GetTaskByID(ctx, taskID)
+	return updated, nil
 }
 
 // DeleteTask deletes a task and prunes dangling dependency pointers on sibling tasks.

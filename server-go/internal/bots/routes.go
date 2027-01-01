@@ -1014,7 +1014,7 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 		if err != nil {
 			return writeErr(w, r, err)
 		}
-		if status == "executing" {
+		if status == "executing" && goal != nil {
 			o.DispatchReadyGoalTasks(r.Context(), tid)
 			if fresh, _ := o.Goals.GetGoalByID(r.Context(), goal.ID); fresh != nil {
 				goal = fresh
@@ -1051,8 +1051,10 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 			return writeErr(w, r, err)
 		}
 		o.DispatchReadyGoalTasks(r.Context(), tid)
-		if fresh, _ := o.Goals.GetTaskByID(r.Context(), task.ID); fresh != nil {
-			task = fresh
+		if task != nil {
+			if fresh, _ := o.Goals.GetTaskByID(r.Context(), task.ID); fresh != nil {
+				task = fresh
+			}
 		}
 		httpx.JSON(w, r, http.StatusOK, task)
 		return nil
@@ -1061,12 +1063,21 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 	reg.Handle("PUT", "/api/rooms/:threadId/goal/tasks/:taskId", Group, true, func(w http.ResponseWriter, r *http.Request, body []byte, _ bool) error {
 		m := parseMap(body)
 		tid := router.Param(r, "threadId")
-		task, err := o.Goals.UpdateTask(r.Context(), router.Param(r, "taskId"), parseUpdateTask(m))
+		taskID := router.Param(r, "taskId")
+		in := parseUpdateTask(m)
+		task, err := o.Goals.UpdateTask(r.Context(), taskID, in)
 		if err != nil {
 			return writeErr(w, r, err)
 		}
-		if strField(m, "status") == "done" {
+		status := strField(m, "status")
+		if status == "done" || status == "todo" || in.HasDependsOn {
 			o.DispatchReadyGoalTasks(r.Context(), tid)
+			if fresh, _ := o.Goals.GetTaskByID(r.Context(), taskID); fresh != nil {
+				task = fresh
+			}
+		}
+		if task == nil {
+			return writeErr(w, r, berr(404, "Goal task not found"))
 		}
 		httpx.JSON(w, r, http.StatusOK, task)
 		return nil
