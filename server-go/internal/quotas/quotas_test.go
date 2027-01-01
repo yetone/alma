@@ -163,6 +163,35 @@ func codexAnswer(t *testing.T, week float64, reset time.Time) *jsonx.Object {
 	return obj(v)
 }
 
+func TestCodexHomeSymlink(t *testing.T) {
+	home := t.TempDir()
+	alias := filepath.Join(t.TempDir(), "personal")
+	if err := os.Symlink(home, alias); err != nil {
+		t.Skipf("cannot create symlink: %v", err)
+	}
+	homes := []string{alias, home}
+	asked := 0
+	reset := time.Now().Add(7 * 24 * time.Hour)
+	src := Codex(func() []string { return homes }, func(_ context.Context, dir string) (*jsonx.Object, error) {
+		asked++
+		if dir != alias {
+			// Different reset times would defeat the login heuristic.
+			return codexAnswer(t, 0, reset.Add(time.Hour)), nil
+		}
+		return codexAnswer(t, 64, reset), nil
+	})
+	got, _ := src.Read(context.Background(), true)
+	if asked != 1 || len(got) != 1 || got[0].dir != alias || got[0].Windows[0].Used != 64 {
+		t.Fatalf("asked %d times, got %+v", asked, got)
+	}
+	// Only the real path remains. The last live answer still applies.
+	homes = []string{home}
+	got, _ = src.Read(context.Background(), false)
+	if asked != 1 || len(got) != 1 || got[0].dir != home || got[0].Windows[0].Used != 64 {
+		t.Fatalf("after alias disappeared: asked %d times, got %+v", asked, got)
+	}
+}
+
 // Limits that were reset early are in no record until the next message:
 // Codex is asked once its records are no longer fresh (X: @Coffee12s).
 func TestCodexIsAskedWhenItsRecordsAreOld(t *testing.T) {

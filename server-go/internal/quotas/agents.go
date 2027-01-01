@@ -82,22 +82,34 @@ func Codex(homes func() []string, live func(ctx context.Context, home string) (*
 	answers := map[string]codexRead{}
 	return Source{Name: "codex", Every: codexEvery, Read: func(ctx context.Context, refresh bool) ([]Account, bool) {
 		var all []codexRead
+		seen := map[string]bool{}
 		for i, home := range homes() {
+			// A pane and a saved account can name the same home through a
+			// symlink. Share the read and cache, keeping the first path for
+			// the launcher, label and preference ID.
+			key, err := filepath.EvalSymlinks(home)
+			if err != nil {
+				key = home
+			}
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
 			now := time.Now()
 			r, ok := codexNoted(home)
 			used := r.at
-			if a, was := answers[home]; was && (!ok || a.at.After(r.at)) {
+			if a, was := answers[key]; was && (!ok || a.at.After(r.at)) {
 				r, ok = a, true
 			}
-			due := ok && now.Sub(r.at) > codexAsk && now.Sub(used) < codexInUse && now.Sub(asked[home]) > codexAsk
+			due := ok && now.Sub(r.at) > codexAsk && now.Sub(used) < codexInUse && now.Sub(asked[key]) > codexAsk
 			// Whether it is signed in only Codex knows: the login may be in
 			// the system's keyring.
 			if live != nil && (due || refresh && !modTime(home).IsZero()) {
-				asked[home] = now
+				asked[key] = now
 				if l, err := live(ctx, home); err == nil {
 					if a, told := codexTold(l); told {
 						r, ok = codexRead{Account: a, at: now}, true
-						answers[home] = r
+						answers[key] = r
 					}
 				}
 			}
