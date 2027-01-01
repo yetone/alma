@@ -135,8 +135,9 @@ func hdcClaudeModels(l herdr.AgentLaunch, st *herdr.AgentSettings) herdr.AgentLa
 }
 
 // hdcCheckedModel is the entry of l a running model is: the one listed
-// by its id, else (Claude Code) the alias it is or is of, as the phone's
-// menu checks it; else the model itself, listed as Custom.
+// by its id, else (Claude Code) the alias it is or is of or the listed row
+// whose display name a custom `modelPicker` pick is echoed back as, as the
+// phone's menu checks it; else the model itself, listed as Custom.
 func hdcCheckedModel(l herdr.AgentLaunch, st *herdr.AgentSettings, cur string, claude bool) string {
 	if cur == "" {
 		return ""
@@ -176,6 +177,9 @@ func hdcCheckedModel(l herdr.AgentLaunch, st *herdr.AgentSettings, cur string, c
 		}
 	}
 	if claude {
+		if m := listedNamed(l, cur); m != nil {
+			return m.ID
+		}
 		aliased := slices.ContainsFunc(herdr.ClaudeModelAliases, func(a struct{ Alias, Name string }) bool { return strings.EqualFold(st.Aliases[a.Alias], cur) })
 		if m := l.ListedVersion(cur); m != nil && !aliased {
 			return m.ID
@@ -191,6 +195,24 @@ func hdcCheckedModel(l herdr.AgentLaunch, st *herdr.AgentSettings, cur string, c
 		}
 	}
 	return cur
+}
+
+// listedNamed is the listed model whose name is cur, case aside: the row's
+// label, else its id. Claude Code echoes a custom `modelPicker` entry back as
+// its display name ("DeepSeek V4.1 Flash 1214 · routing group"), not the id
+// the row carries, so the running picker still checks that row and doesn't
+// add the name as a Custom one.
+func listedNamed(l herdr.AgentLaunch, cur string) *herdr.AgentModelOption {
+	name := strings.TrimSpace(cur)
+	if name == "" {
+		return nil
+	}
+	for i := range l.Models {
+		if strings.EqualFold(strings.TrimSpace(l.Models[i].Name()), name) {
+			return &l.Models[i]
+		}
+	}
+	return nil
 }
 
 // hdcDefaultEffort is what the host takes for no level: the model's own

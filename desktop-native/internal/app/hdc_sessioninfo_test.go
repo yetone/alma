@@ -342,6 +342,35 @@ func TestHdcCheckedModel(t *testing.T) {
 	}
 }
 
+// Claude Code echoes a custom `modelPicker` pick back as its display name
+// ("DeepSeek V4.1 Flash 1214 · routing group"), not the id the row carries:
+// the running picker checks the listed row instead of adding a Custom one.
+func TestHdcCheckedModelMatchesClaudeDisplayName(t *testing.T) {
+	l := herdr.AgentLaunch{Models: []herdr.AgentModelOption{
+		{ID: "group/smart-split[1m]", Label: "难题给强模型，简单的给便宜模型"},
+		{ID: "auto/deepseek-v4.1-flash-1214[1m]", Label: "DeepSeek V4.1 Flash 1214 · routing group"},
+	}}
+	const id = "auto/deepseek-v4.1-flash-1214[1m]"
+	st := &herdr.AgentSettings{Configured: []string{id}}
+	cl := hdcClaudeModels(l, st)
+	for _, cur := range []string{
+		"DeepSeek V4.1 Flash 1214 · routing group",
+		"deepseek v4.1 flash 1214 · routing group",
+		"  DeepSeek V4.1 Flash 1214 · routing group  ",
+	} {
+		if got := hdcCheckedModel(cl, st, cur, true); got != id {
+			t.Errorf("checked(%q) = %q, want %q", cur, got, id)
+		}
+	}
+	v := hdsPickerView{opts: cl, checked: id}
+	rows, _ := hdsLaunchRows(&v, "", nil)
+	for _, r := range rows {
+		if r.custom {
+			t.Errorf("listed model drawn as Custom: %+v", r)
+		}
+	}
+}
+
 // A new chat with no pick names what the agent will start on: the chips
 // say the config's model and level, the Default row says what it is, and
 // "Default" stays only where nothing is known.
