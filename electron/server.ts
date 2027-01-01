@@ -640,6 +640,7 @@ import {
     saveExtractedSkill,
     buildConversationSummary,
     isToolCallPart,
+    skipDispatchSuggestion,
     type SkillExtractionProgress,
     type SuggestedSkill,
 } from './skill-extraction';
@@ -27248,6 +27249,10 @@ Do NOT include any explanation, just output the title directly.${
         const thread = databaseService.getThreadById(threadId);
         if (thread?.isIncognito) {
             console.log('[SkillExtraction] Skipping - incognito thread');
+            return;
+        }
+        if (skipDispatchSuggestion(thread, settings.autoSave)) {
+            console.log('[SkillExtraction] Skipping - background dispatch');
             return;
         }
 

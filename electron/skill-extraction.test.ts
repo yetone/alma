@@ -5,7 +5,26 @@ vi.mock('./model-utils', () => ({ parseModelString: vi.fn() }));
 vi.mock('./ai-model', () => ({ getAIModelByProviderId: vi.fn() }));
 vi.mock('./skills/skillsManager', () => ({ skillsManager: { getAllSkills: () => [], getSkillByName: () => undefined } }));
 
-import { buildConversationSummary, isToolCallPart } from './skill-extraction';
+import { buildConversationSummary, isToolCallPart, skipDispatchSuggestion } from './skill-extraction';
+
+describe('skipDispatchSuggestion', () => {
+    const hidden = { metadata: { personalRun: { kind: 'dispatch' } }, isFavorited: false, favoritePinnedOrder: null };
+
+    it('skips interactive suggestions in background dispatches but keeps automatic saves', () => {
+        expect(skipDispatchSuggestion(hidden, false)).toBe(true);
+        expect(skipDispatchSuggestion(hidden, true)).toBe(false);
+    });
+
+    it('keeps suggestions when the dispatch is visible in the sidebar', () => {
+        expect(skipDispatchSuggestion({ ...hidden, isFavorited: true }, false)).toBe(false);
+        expect(skipDispatchSuggestion({ ...hidden, favoritePinnedOrder: 0 }, false)).toBe(false);
+    });
+
+    it('leaves ordinary chats and inbound runs alone', () => {
+        expect(skipDispatchSuggestion({ ...hidden, metadata: null }, false)).toBe(false);
+        expect(skipDispatchSuggestion({ ...hidden, metadata: { personalRun: { kind: 'inbound' } } }, false)).toBe(false);
+    });
+});
 
 describe('isToolCallPart', () => {
     it("counts AI SDK 5 'tool-<name>' and 'dynamic-tool' parts and legacy 'tool-invocation'", () => {

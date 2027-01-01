@@ -85,14 +85,24 @@ func skillGateCounts(ctx context.Context, db *sql.DB, threadID string) (pass boo
 		log.Print("[SkillExtraction] Disabled in settings")
 		return false, "", 0, 0
 	}
-	var incognito sql.NullInt64
-	switch err := db.QueryRowContext(ctx, `SELECT "is_incognito" FROM "chat_threads" WHERE "id" = ? LIMIT 1`, threadID).Scan(&incognito); {
+	var incognito, favorited, pinnedOrder sql.NullInt64
+	var runKind sql.NullString
+	const threadQuery = `SELECT is_incognito, is_favorited, favorite_pinned_order,
+		CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.personalRun.kind') END
+		FROM chat_threads WHERE id = ? LIMIT 1`
+	switch err := db.QueryRowContext(ctx, threadQuery, threadID).Scan(&incognito, &favorited, &pinnedOrder, &runKind); {
 	case err == sql.ErrNoRows:
 	case err != nil:
 		return true, "thread", 0, 0
 	}
 	if incognito.Valid && incognito.Int64 != 0 {
 		log.Print("[SkillExtraction] Skipping - incognito thread")
+		return false, "", 0, 0
+	}
+	// The parent receives a report without the skill card. Match the sidebar's
+	// bgRunTucked rule for dispatches, leaving automatic saves alone.
+	if runKind.String == "dispatch" && favorited.Int64 == 0 && !pinnedOrder.Valid && !skillAutoSave(db) {
+		log.Print("[SkillExtraction] Skipping - background dispatch")
 		return false, "", 0, 0
 	}
 	total, last, ok = skillToolCalls(ctx, db, threadID)

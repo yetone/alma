@@ -1,6 +1,7 @@
 import { generateText } from 'ai';
 import * as fs from 'fs';
 import * as path from 'path';
+import type { ChatThread } from './database-schema';
 import { getEffectiveToolModel } from './tool-model';
 import { parseModelString } from './model-utils';
 import { getAIModelByProviderId } from './ai-model';
@@ -381,6 +382,16 @@ export async function saveExtractedSkill(
         console.error('[SkillExtraction] Failed to save skill:', error);
         return null;
     }
+}
+
+// The parent receives the dispatch report without its skill card. Match
+// bgRunTucked in the desktop sidebar and the Go after-turn gate.
+export function skipDispatchSuggestion(
+    thread: Pick<ChatThread, 'metadata' | 'isFavorited' | 'favoritePinnedOrder'> | undefined,
+    autoSave: boolean
+): boolean {
+    if (!thread || autoSave) return false;
+    return thread.metadata?.personalRun?.kind === 'dispatch' && !thread.isFavorited && thread.favoritePinnedOrder == null;
 }
 
 /**

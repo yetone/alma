@@ -15,7 +15,8 @@ func TestSkillGate(t *testing.T) {
 	}
 	t.Cleanup(func() { db.Close() })
 	if _, err := db.Exec(`CREATE TABLE app_settings (id TEXT PRIMARY KEY, settings_data TEXT);
-		CREATE TABLE chat_threads (id TEXT PRIMARY KEY, is_incognito INTEGER);
+		CREATE TABLE chat_threads (id TEXT PRIMARY KEY, is_incognito INTEGER, metadata TEXT,
+			is_favorited INTEGER DEFAULT 0, favorite_pinned_order INTEGER);
 		CREATE TABLE chat_messages (id TEXT PRIMARY KEY, thread_id TEXT, message TEXT, metadata TEXT)`); err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +47,15 @@ func TestSkillGate(t *testing.T) {
 		`{"type":"text","text":"x"},{"type":"reasoning","text":"r"},{"type":7},"tool-y",3,null]}`
 	two := `{"role":"assistant","parts":[{"type":"tool-Bash","toolCallId":"c5","state":"output-available","input":{},"output":"a"},{"type":"tool-Write","toolCallId":"c6","state":"output-available","input":{},"output":"b"}]}`
 
-	exec(`INSERT INTO chat_threads VALUES ('t0', 0), ('t5', 0), ('inc', 1), ('dedup', 0), ('back', 0), ('odd', 0)`)
+	exec(`INSERT INTO chat_threads (id, is_incognito) VALUES ('t0', 0), ('t5', 0), ('inc', 1), ('dedup', 0), ('back', 0), ('odd', 0)`)
+	exec(`INSERT INTO chat_threads (id, metadata, is_favorited, favorite_pinned_order) VALUES
+		('hidden', '{"personalRun":{"kind":"dispatch"}}', 0, NULL),
+		('favorite', '{"personalRun":{"kind":"dispatch"}}', 1, NULL),
+		('pinned', '{"personalRun":{"kind":"dispatch"}}', 0, 0),
+		('inbound', '{"personalRun":{"kind":"inbound"}}', 0, NULL)`)
+	for _, id := range []string{"hidden", "favorite", "pinned", "inbound"} {
+		msg(id, id, five, nil)
+	}
 	msg("a", "t0", `{"role":"user","parts":[{"type":"text","text":"hi"},{"type":"source-url"}]}`, nil)
 	msg("b", "t5", five, `{"skillExtractionAnalyzed":false,"skillExtractionToolCallCount":9}`)
 	msg("c", "inc", five, nil)
@@ -71,6 +80,12 @@ func TestSkillGate(t *testing.T) {
 		{`{"skillExtraction":{"minToolCalls":6}}`, "t5", false, ""},
 		{`{"skillExtraction":{"minToolCalls":"5"}}`, "t5", true, "settings"},
 		{"", "inc", false, ""},
+		{"", "hidden", false, ""},
+		{`{"skillExtraction":{"autoSave":true}}`, "hidden", true, "analysis"},
+		{`{"skillExtraction":{"autoSave":"true"}}`, "hidden", false, ""},
+		{"", "favorite", true, "analysis"},
+		{"", "pinned", true, "analysis"},
+		{"", "inbound", true, "analysis"},
 		{"", "missing", false, ""},
 		{`{"skillExtraction":{"minToolCalls":0}}`, "missing", true, "analysis"},
 		// 10 calls, 3 at the last analysis: 7 new >= max(5, 3).
