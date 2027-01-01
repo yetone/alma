@@ -565,6 +565,7 @@ import {
     decideAfterTurn,
     goalMessageText,
     isGoalActive,
+    goalStillCurrent,
     isGoalRunning,
     parseVerdict,
     UNAVAILABLE_VERDICT,
@@ -25913,9 +25914,16 @@ Write it in the same language as the user's message (or the agent's reply if the
         return goal && typeof goal.condition === 'string' ? goal : null;
     }
 
-    private setGoal(threadId: string, goal: GoalState | null): void {
-        databaseService.updateThread(threadId, { metadata: { goal: goal ?? undefined } as any });
-        this.broadcastThreadSync('goal_updated', { threadId, goal });
+    private setGoal(threadId: string, goal: GoalState | null, expected?: GoalState): boolean {
+        // Go can update the same thread from another connection. Check the
+        // evaluator's snapshot and write under one lock, then broadcast.
+        const saved = databaseService.writeTransaction(() => {
+            if (expected && !goalStillCurrent(expected, this.getGoal(threadId))) return false;
+            databaseService.updateThread(threadId, { metadata: { goal: goal ?? undefined } as any });
+            return true;
+        });
+        if (saved) this.broadcastThreadSync('goal_updated', { threadId, goal });
+        return saved;
     }
 
     /**
@@ -25999,7 +26007,8 @@ Write it in the same language as the user's message (or the agent's reply if the
         const decision = decideAfterTurn(goal, verdict);
         if (decision.action === 'none') return;
 
-        this.setGoal(threadId, applyDecision(goal, decision));
+        const next = applyDecision(goal, decision);
+        if (!this.setGoal(threadId, next, goal)) return;
         console.log(`[Goal] thread ${threadId}: ${decision.action} — ${'reason' in decision ? decision.reason : ''}`);
 
         // No verdict: ask the evaluator again later, never start a turn on it.

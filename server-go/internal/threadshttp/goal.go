@@ -36,6 +36,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -521,6 +522,25 @@ func goalApply(g *jsonx.Object, turns, tokens float64, d goalDecision, now float
 	return next
 }
 
+// A goal can be edited in place (setAt survives), replaced with the same
+// condition, or advanced by a different check. Compare only the goal, not
+// other thread metadata or the order in which its fields were stored.
+func goalStillCurrent(snapshot, live *jsonx.Object) bool {
+	if !goalRunning(live) || live.Len() != snapshot.Len() {
+		return false
+	}
+	for _, k := range snapshot.Keys() {
+		if v, ok := live.Get(k); !ok || jsonx.MarshalString(v) != jsonx.MarshalString(snapshot.Val(k)) {
+			return false
+		}
+	}
+	return true
+}
+
+// writeTx preserves wrapped errDefer errors. This one means rollback
+// without handing the same stale decision to Node.
+var errGoalChanged = fmt.Errorf("%w: goal changed during evaluation", errDefer)
+
 // evaluateGoal is evaluateGoalAfterTurn.
 func (s *Service) evaluateGoal(ctx context.Context, db *sql.DB, threadID string) {
 	g := s.Goals
@@ -655,12 +675,19 @@ func (s *Service) evaluateGoal(ctx context.Context, db *sql.DB, threadID string)
 
 	// setGoal: updateThread(threadId, { metadata: { goal } }), then goal_updated.
 	if err := writeTx(ctx, db, func(tx *sql.Tx) error {
-		return msgtree.UpdateMetadata(ctx, tx, threadID, false, func(*jsonx.Object) (*jsonx.Object, error) {
+		return msgtree.UpdateMetadata(ctx, tx, threadID, false, func(cur *jsonx.Object) (*jsonx.Object, error) {
+			live, _ := jsonx.AsObject(cur.Val("goal"))
+			if !goalStillCurrent(goal, live) {
+				return nil, errGoalChanged
+			}
 			upd := jsonx.NewObject()
 			upd.Set("goal", next)
 			return upd, nil
 		})
 	}); err != nil {
+		if errors.Is(err, errGoalChanged) {
+			return
+		}
 		s.goalDecideInNode(ctx, threadID, goal, raw, thread.Val("model"), "write")
 		return
 	}
