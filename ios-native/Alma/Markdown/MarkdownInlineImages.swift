@@ -26,15 +26,21 @@ enum MarkdownInlineImages {
     /// Parse `markdown` into `MarkdownContent`, hoisting inline images out of
     /// enclosing emphasis/strong/strikethrough/link spans and bounding per-block
     /// inline node depth so SwiftUI `Text` resolution can never stack-overflow.
-    static func content(_ markdown: String) -> MarkdownContent {
+    ///
+    /// `hardBreaks` keeps a paragraph's line ends as newlines in its text.
+    /// MarkdownUI's own `.lineBreak` mode loses the space after bold, code or
+    /// a link that starts a line, and Foundation (PlainProse) forgets a soft
+    /// break inside a link.
+    static func content(_ markdown: String, hardBreaks: Bool = false) -> MarkdownContent {
         let parsed = MarkdownContent(markdown)
         let hasImages = markdown.contains("![")
         let maybeDeep = mightExceedInlineLimit(markdown)
-        guard hasImages || maybeDeep else { return parsed }
+        let mayBreak = hardBreaks && markdown.contains("\n")
+        guard hasImages || maybeDeep || mayBreak else { return parsed }
         let html = parsed.renderHTML()
         let hoistNeeded = hasImages && needsHoist(html)
         let depthExceeded = maybeDeep && exceedsInlineLimit(html, markdown: markdown, limit: maxInlineNodes)
-        guard hoistNeeded || depthExceeded else { return parsed }
+        guard hoistNeeded || depthExceeded || mayBreak else { return parsed }
 
         let sourceParsed: MarkdownContent
         let sourceHTML: String
@@ -42,7 +48,7 @@ enum MarkdownInlineImages {
             // `renderHTML()` omits raw HTML nodes (e.g. `std::vector<int>`),
             // whereas MarkdownUI renders them as literal text. Escape
             // non-autolink `<` outside code so the round-trip preserves them.
-            sourceParsed = MarkdownContent(escapeRawHTML(markdown))
+            sourceParsed = MarkdownContent(escapeRawHTML(markdown, breakTags: hardBreaks))
             sourceHTML = sourceParsed.renderHTML()
         } else {
             sourceParsed = parsed
@@ -54,7 +60,8 @@ enum MarkdownInlineImages {
         // `renderMarkdown()` emits the full canonical GFM pipe table with
         // alignments and cell separators intact.
         let tables = sourceHTML.contains("<table>") ? extractRenderedTables(from: sourceParsed.renderMarkdown()) : []
-        guard let blocks = parseHTML(sourceHTML, tables: tables), !blocks.isEmpty else { return parsed }
+        guard let (blocks, broken) = parseHTML(sourceHTML, tables: tables, hardBreaks: hardBreaks),
+              hoistNeeded || depthExceeded || broken else { return parsed }
         let bounded = boundInlineDepth(blocks, limit: maxInlineNodes)
         return buildContent(bounded)
     }
@@ -235,7 +242,9 @@ enum MarkdownInlineImages {
 
     // MARK: - Raw HTML escaping fallback
 
-    static func escapeRawHTML(_ markdown: String) -> String {
+    /// `breakTags`: a tag that breaks the line and InlineHTML left (`</br>`,
+    /// `<br class="x">`) still does, where it would come out as words.
+    static func escapeRawHTML(_ markdown: String, breakTags: Bool = false) -> String {
         let lines = markdown.split(separator: "\n", omittingEmptySubsequences: false)
         var inFence = false
         return lines.map { sub -> String in
@@ -245,11 +254,11 @@ enum MarkdownInlineImages {
                 return line
             }
             guard !inFence, line.contains("<") else { return line }
-            return escapeRawHTMLInLine(line)
+            return escapeRawHTMLInLine(line, breakTags: breakTags && !line.drop(while: { $0 == " " }).hasPrefix("|"))
         }.joined(separator: "\n")
     }
 
-    private static func escapeRawHTMLInLine(_ line: String) -> String {
+    private static func escapeRawHTMLInLine(_ line: String, breakTags: Bool) -> String {
         var out = ""
         out.reserveCapacity(line.count + 8)
         var i = line.startIndex
@@ -286,6 +295,11 @@ enum MarkdownInlineImages {
                     if let autoEnd = autolinkEnd(in: line, from: i) {
                         out.append(contentsOf: line[i..<autoEnd])
                         i = autoEnd
+                        continue
+                    }
+                    if breakTags, let tag = line[i...].prefixMatch(of: /<\/?br\b[^>]*>/.ignoresCase()) {
+                        i = tag.range.upperBound
+                        out.append(i == end ? "  " : "\\\n")
                         continue
                     }
                     out.append("\\<")
@@ -514,6 +528,10 @@ enum MarkdownInlineImages {
     private struct Parser {
         let tokens: [Token]
         let tables: [ExtractedTable]
+        /// Line ends stay in the text; else each is a `.softBreak`.
+        var hardBreaks = false
+        /// Some did.
+        var broken = false
         var pos = 0
         var tableIndex = 0
         var hadError = false
@@ -695,6 +713,8 @@ enum MarkdownInlineImages {
                             if raw == "\n" { continue }
                         }
                     }
+                    // cmark's own line end before a nested block, not a break.
+                    if raw.hasSuffix("\n"), isBlockBoundaryAhead() { raw.removeLast() }
                     appendDecodedText(raw, to: &inlineBuf)
                 default:
                     stripLeadingSpace = false
@@ -808,7 +828,7 @@ enum MarkdownInlineImages {
             }
         }
 
-        private func appendDecodedText(_ raw: String, to out: inout [Inline]) {
+        private mutating func appendDecodedText(_ raw: String, to out: inout [Inline]) {
             var s = raw
             // cmark emits `<br />\n` for `CMARK_NODE_LINEBREAK`; drop the trailing `\n`
             // paired with an immediately preceding `.lineBreak` so it isn't also a `.softBreak`.
@@ -817,6 +837,11 @@ enum MarkdownInlineImages {
             }
             guard !s.isEmpty else { return }
             let decoded = decodeEntities(s)
+            if hardBreaks {
+                broken = broken || decoded.contains("\n")
+                out.append(.text(decoded))
+                return
+            }
             let parts = decoded.split(separator: "\n", omittingEmptySubsequences: false)
             for (idx, part) in parts.enumerated() {
                 if idx > 0 { out.append(.softBreak) }
@@ -825,11 +850,11 @@ enum MarkdownInlineImages {
         }
     }
 
-    private static func parseHTML(_ html: String, tables: [ExtractedTable]) -> [Block]? {
-        var parser = Parser(tokens: tokenize(html), tables: tables)
+    private static func parseHTML(_ html: String, tables: [ExtractedTable], hardBreaks: Bool) -> (blocks: [Block], broken: Bool)? {
+        var parser = Parser(tokens: tokenize(html), tables: tables, hardBreaks: hardBreaks)
         let blocks = parser.parseBlocks(until: nil)
         guard !parser.hadError, parser.tableIndex == tables.count, !blocks.isEmpty else { return nil }
-        return blocks
+        return (blocks, parser.broken)
     }
 
     // MARK: - Canonical rendered table extraction
@@ -1122,7 +1147,7 @@ enum MarkdownInlineImages {
                 out.append(.softBreak)
                 nodes.removeFirst()
             case .text(let s):
-                let cut = s.firstIndex(where: { $0 != " " && $0 != "\t" })
+                let cut = s.firstIndex(where: { $0 != " " && $0 != "\t" && $0 != "\n" })
                 guard let cut else {
                     out.append(.text(s))
                     nodes.removeFirst()
@@ -1149,7 +1174,7 @@ enum MarkdownInlineImages {
                 reversed.append(.softBreak)
                 nodes.removeLast()
             case .text(let s):
-                let lastNonSpace = s.lastIndex(where: { $0 != " " && $0 != "\t" })
+                let lastNonSpace = s.lastIndex(where: { $0 != " " && $0 != "\t" && $0 != "\n" })
                 guard let lastNonSpace else {
                     reversed.append(.text(s))
                     nodes.removeLast()
@@ -1256,13 +1281,13 @@ enum MarkdownInlineImages {
     /// attached to the node that follows them.
     private static func splitInlines(_ inlines: [Inline], limit: Int) -> [[Inline]] {
         guard inlines.count > limit else { return [inlines] }
+        var inlines = inlines
         var chunks: [[Inline]] = []
         var start = 0
-        let count = inlines.count
-        while start < count {
-            let maxEnd = min(start + limit, count)
-            if maxEnd == count {
-                chunks.append(Array(inlines[start..<count]))
+        while start < inlines.count {
+            let maxEnd = min(start + limit, inlines.count)
+            if maxEnd == inlines.count {
+                chunks.append(Array(inlines[start...]))
                 break
             }
             var cut = maxEnd
@@ -1272,6 +1297,12 @@ enum MarkdownInlineImages {
                 switch inlines[idx] {
                 case .lineBreak, .softBreak:
                     cut = idx
+                    foundBreak = true
+                case .text(let s):
+                    // `hardBreaks`: the last line end in it, its two sides parted.
+                    guard let end = s.lastIndex(of: "\n") else { break }
+                    inlines.replaceSubrange(idx...idx, with: [.text(String(s[..<end])), .softBreak, .text(String(s[s.index(after: end)...]))])
+                    cut = idx + 1
                     foundBreak = true
                 default:
                     break
@@ -1342,11 +1373,19 @@ enum MarkdownInlineImages {
         }
     }
 
+    /// Pictures alone, a line each, with breaks of MarkdownUI's between them:
+    /// with any words there it would not draw them as pictures.
+    private static func picturesApart(_ inlines: [Inline]) -> [Inline] {
+        func isNewline(_ node: Inline) -> Bool { if case .text("\n") = node { true } else { false } }
+        guard inlines.allSatisfy({ isHoistableAtom($0) || isNewline($0) }) else { return inlines }
+        return inlines.map { isNewline($0) ? .lineBreak : $0 }
+    }
+
     @MarkdownContentBuilder
     private static func buildBlock(_ block: Block) -> MarkdownContent {
         switch block {
         case .paragraph(let inlines):
-            Paragraph { buildInlines(inlines) }
+            Paragraph { buildInlines(picturesApart(inlines)) }
         case .heading(let level, let inlines):
             Heading(Heading.Level(rawValue: level) ?? .level1) { buildInlines(inlines) }
         case .blockquote(let children):

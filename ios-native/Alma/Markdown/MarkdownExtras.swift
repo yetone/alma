@@ -541,12 +541,13 @@ struct DetailsBlockView: View {
 struct FootnotesView: View {
     let text: String
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.hardBreaks) private var hardBreaks
 
     var body: some View {
         let mathSize = round(typeSize.markdownBody * 14 / 17)
         VStack(alignment: .leading, spacing: 8) {
             Divider()
-            Markdown(MarkdownCache.content(text))
+            Markdown(MarkdownCache.content(text, hardBreaks: hardBreaks))
                 .markdownTheme(.almaFootnotes(typeSize))
                 .markdownImageProvider(AlmaImageProvider(fontSize: mathSize))
                 .markdownInlineImageProvider(AlmaInlineImageProvider(fontSize: mathSize))

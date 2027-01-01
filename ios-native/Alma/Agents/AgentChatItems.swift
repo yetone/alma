@@ -20,7 +20,7 @@ struct AgentChatItemView: View, Equatable {
             } else {
                 UserBubble(item: item)
             }
-        case .assistant: AssistantText(id: item.id, text: item.text ?? "")
+        case .assistant: AssistantText(id: item.id, text: item.text ?? "").environment(\.hardBreaks, true)
         case .thinking: ThinkingView(text: item.text ?? "")
         case .tool:
             if let tool = item.tool {

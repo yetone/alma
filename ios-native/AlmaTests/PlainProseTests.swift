@@ -158,6 +158,88 @@ final class PlainProseTests: XCTestCase {
     func testAndInTheDark() throws { try same(.large, dark: true) }
     func testAndAtOtherTextSizes() throws { for size in [DynamicTypeSize.xSmall, .medium, .xLarge, .accessibility1] { try same(size) } }
 
+    // MARK: line ends (EnvironmentValues.hardBreaks)
+
+    /// The block's lines, a list's items and all, as each of the three ways
+    /// to draw it has them: nil for one that leaves it to another.
+    private func drawn(_ block: String, hardBreaks: Bool) -> (written: [String]?, writing: [String]?, library: String) {
+        let prose = PlainProse.read(block, typeSize: .large, hardBreaks: hardBreaks)
+        let doc = ProseDoc.make(MarkdownCache.rewritten(block), size: 17, metrics: .of(17, .large), hardBreaks: hardBreaks)
+        return (prose?.rows.flatMap { row in row.pieces.map { String($0.words.characters) }.joined().components(separatedBy: "\n") },
+                doc?.leaves.flatMap { $0.text.string.replacingOccurrences(of: "\u{FFFC}", with: "").components(separatedBy: "\n") },
+                MarkdownCache.content(block, hardBreaks: hardBreaks).renderPlainText())
+    }
+
+    func testAnAgentsReplyKeepsTheLinesItWasWrittenIn() {
+        for (block, lines) in [
+            ("🔹 **Thinner text is normal.**\nmacOS draws the text.\n• **Monitor first:** brightness.\n• **kitty:** `0.6`\n• **iTerm2:** settings.",
+             ["🔹 Thinner text is normal.", "macOS draws the text.", "• Monitor first: brightness.", "• kitty: 0.6", "• iTerm2: settings."]),
+            ("First.\nSecond.", ["First.", "Second."]),
+            // No line end, no new line.
+            ("Pick one • or the other • as you like.", ["Pick one • or the other • as you like."]),
+            ("**bold\non two** and *slant\ntoo*", ["bold", "on two and slant", "too"]),
+            ("**kitty:** one\n**iTerm2:** two\n`code` three", ["kitty: one", "iTerm2: two", "code three"]),
+            ("one\\\ntwo  \nthree<br>four\nfive", ["one", "two", "three", "four", "five"]),
+            ("- item\n  its second line\n- next", ["item", "its second line", "next"]),
+            ("- outer\n  more\n  - inner\n    more", ["outer", "more", "inner", "more"]),
+            ("Two lines\nof a heading\n---", ["Two lines", "of a heading"]),
+            ("see [the\nnotes](https://one.invalid) there", ["see the", "notes there"]),
+            ("1 < 2 & 3\na_b * c", ["1 < 2 & 3", "a_b * c"]),
+        ] {
+            let agent = drawn(block, hardBreaks: true)
+            XCTAssertEqual(agent.written, lines, block)
+            XCTAssertEqual(agent.writing, lines, block)
+        }
+        // A code span is one line, wherever its source broke.
+        XCTAssertEqual(drawn("a `b\nc` d", hardBreaks: true).written, ["a b c d"])
+        // Windows line ends are plain ones by the time they are blocks.
+        XCTAssertEqual(MarkdownCache.blocks("One.\r\nTwo.\r\n\r\nThree.", streaming: false).map(\.text), ["One.\nTwo.", "Three."])
+    }
+
+    /// The same words in both chats, whichever came first.
+    func testAgentAndOrdinaryChatsShareNoLines() {
+        for agentFirst in [true, false] {
+            let block = "first \(agentFirst)\nsecond", long = (0..<90).map { "`\(agentFirst)\($0)` x" }.joined(separator: "\n")
+            for hard in agentFirst ? [true, false, true] : [false, true, false] {
+                XCTAssertEqual(drawn(block, hardBreaks: hard).written, hard ? ["first \(agentFirst)", "second"] : ["first \(agentFirst) second"])
+                XCTAssertEqual(drawn(long, hardBreaks: hard).written?.count, hard ? 90 : 2)
+            }
+        }
+    }
+
+    /// What is MarkdownUI's to draw has the line ends as text: its own
+    /// `.lineBreak` mode would lose the space after "kitty:".
+    func testTheFallbackKeepsTheLinesToo() {
+        for (block, html) in [
+            ("> **Note:** first\n> **kitty:** second", "<strong>Note:</strong> first\n<strong>kitty:</strong> second</p>"),
+            ("- [ ] **a:** one\n  two\n- [x] b", "<strong>a:</strong> one\ntwo</li>"),
+            ("see [all **of**\nit](mailto:a@b.c)\nnow", ">all <strong>of</strong>\nit</a>\nnow</p>"),
+            ("**kitty** costs $x$\n**iTerm2** more", "\n<strong>iTerm2</strong> more</p>"),
+        ] {
+            XCTAssertNil(PlainProse.read(block, typeSize: .large, hardBreaks: true), block)
+            let content = MarkdownCache.content(block, hardBreaks: true)
+            XCTAssertTrue(content.renderHTML().contains(html), content.renderHTML())
+            // As text, not as soft breaks: those Markdown writes back as line ends.
+            XCTAssertTrue(content.renderMarkdown().contains("&#10;"), content.renderMarkdown())
+            XCTAssertFalse(MarkdownCache.content(block).renderMarkdown().contains("&#10;"), block)
+        }
+        // The line ends are all that is another, and HTML has both as one.
+        let table = "one\ntwo\n| a | b |\n| --- | --: |\n| **1** | `x` |", nested = "1. a\n   b\n   - c\n     d\n\n   e\n   f\n2. g\n   ```sh\n   h\n   i\n   ```"
+        for block in Self.blocks.map(\.1) + ProseParityTests.blocks.map(\.1) + [table, nested, "costs $x$\nof **it $y$ now**", "- a\n  b\n1. c", "[![x](https://a.b/c.png)](https://a.b)\nwords"] {
+            XCTAssertEqual(MarkdownCache.content(block, hardBreaks: true).renderHTML(), MarkdownCache.content(block).renderHTML(), block)
+        }
+        XCTAssertEqual(MarkdownCache.content("a std::vector<int> b\nand c", hardBreaks: true).renderHTML(), "<p>a std::vector&lt;int&gt; b\nand c</p>\n")
+        XCTAssertTrue(MarkdownCache.content(table, hardBreaks: true).renderMarkdown().contains("|**1**|`x`|"))
+        // Pictures alone stay pictures, a line each.
+        XCTAssertEqual(MarkdownCache.content("![](https://a.b/1.png)\n![](https://a.b/2.png)", hardBreaks: true), MarkdownCache.content("![](https://a.b/1.png)\\\n![](https://a.b/2.png)"))
+        // Nothing to keep: the very same content.
+        for block in ["One line.", "- a\n- b\n  - c", "| a | b |\n| --- | --- |\n| 1 | 2 |", "- a\n  ```\n  x\n  y\n  ```", "a  \nb", "3. a\n4. b"] {
+            XCTAssertEqual(MarkdownCache.content(block, hardBreaks: true), MarkdownCache.content(block), block)
+        }
+        // A tag InlineHTML leaves to MarkdownUI breaks its line once.
+        XCTAssertEqual(MarkdownCache.content("one</br>\ntwo\nthree", hardBreaks: true).renderHTML(), "<p>one<br />\ntwo\nthree</p>\n")
+    }
+
     func testMoreThanTextIsLeftToMarkdownUI() {
         for block in ["- [ ] to do\n- [x] done", "> a quote", "- a\n\n  > quoted\n- b", "- a\n  ```\n  code\n  ```\n- b", "---",
                       "![a](https://alma.now/a.png)", "costs $x^2$ of it", "see [`Row.swift`](https://alma.now)", "a `b` [c `d`](https://alma.now) e", "see [all **of** it](https://alma.now)", "see [~~that~~](https://alma.now)", "- a\n- b\n\n1. c\n2. d", "a std::vector<int> b",

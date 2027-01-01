@@ -33,6 +33,36 @@ final class ProseFlowTests: XCTestCase {
         XCTAssertTrue(f.rows.allSatisfy { $0.show == .done })
     }
 
+    // MARK: line ends (EnvironmentValues.hardBreaks)
+
+    private let lines = "🔹 **Thinner text is normal.**\nmacOS draws the text.\n• **Monitor first:** brightness.\n• **kitty:** `0.6`\n• **iTerm2:** settings."
+
+    /// While it is written, whole and in chunks, and as it settles.
+    func testAnAgentsReplyComesOutLineByLine() {
+        for chars in [3, 11, 500] {
+            let f = ProseFlow()
+            var t = 100.0, sent = 0, last = ""
+            while !f.settled, t < 130 {
+                if sent < lines.count {
+                    sent = min(lines.count, sent + chars)
+                    f.set(String(lines.prefix(sent)), streaming: sent < lines.count, whole: false, native: true, typeSize: .large, hardBreaks: true, now: t)
+                }
+                for _ in 0..<6 { t += 1.0 / 60; f.tick(1.0 / 60, now: t); if let live = f.liveBlock(0) { last = out(live) } }
+            }
+            XCTAssertTrue(f.settled)
+            XCTAssertEqual(last.components(separatedBy: "\n"), ["🔹 Thinner text is normal.", "macOS draws the text.", "• Monitor first: brightness.", "• kitty: 0.6", "• iTerm2: settings."])
+            XCTAssertEqual(f.rows.map(\.block.text), [lines], "the words stay as they came")
+        }
+    }
+
+    func testTheRuleCanChangeWhileItIsWritten() {
+        let f = ProseFlow()
+        f.set("one\ntwo", streaming: true, whole: false, native: true, typeSize: .large, now: 1)
+        XCTAssertEqual(f.liveBlock(0)?.doc.string, "one two")
+        f.set("one\ntwo", streaming: true, whole: false, native: true, typeSize: .large, hardBreaks: true, now: 1)
+        XCTAssertEqual(f.liveBlock(0)?.doc.string, "one\ntwo")
+    }
+
     // MARK: links
 
     /// What is out of a block drawn by us.

@@ -78,13 +78,13 @@ final class PlainProse {
     /// Nil for a block MarkdownUI is to draw. `block`: a prose block of a
     /// reply that is no longer being written. On any thread: a page of many
     /// blocks reads them before it shows them (MarkdownPage).
-    static func read(_ block: String, typeSize: DynamicTypeSize) -> PlainProse? {
-        let key = "\(typeSize)\n\(block)" as NSString
+    static func read(_ block: String, typeSize: DynamicTypeSize, hardBreaks: Bool = false) -> PlainProse? {
+        let key = "\(typeSize)\(hardBreaks ? " hard" : "")\n\(block)" as NSString
         if let hit = cache.object(forKey: key) { return hit.prose }
         // As MarkdownUI writes it back: its links, pictures and formulas
         // already in Markdown's own words. Code of several lines it writes
         // back as words, straight under those of an item.
-        let prose = block.contains("```") || block.contains("~~~") ? nil : make(MarkdownCache.content(block).renderMarkdown(), size: typeSize.markdownBody)
+        let prose = block.contains("```") || block.contains("~~~") ? nil : make(MarkdownCache.content(block, hardBreaks: hardBreaks).renderMarkdown(), size: typeSize.markdownBody)
         cache.setObject(Read(prose), forKey: key)
         return prose
     }

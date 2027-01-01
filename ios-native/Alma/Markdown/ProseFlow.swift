@@ -161,6 +161,7 @@ final class ProseFlow {
     @ObservationIgnored private var streaming = false
     @ObservationIgnored private var native = true
     @ObservationIgnored private var typeSize = DynamicTypeSize.large
+    @ObservationIgnored private var hardBreaks = false
     @ObservationIgnored private var blocks: [MarkdownBlock] = []
     /// Characters in each block's source: its size until it is entered.
     @ObservationIgnored private var sizes: [Double] = []
@@ -196,12 +197,13 @@ final class ProseFlow {
 
     /// The reply as it is now. `whole`: what is there on the first call
     /// stands at once, and only what comes after flows.
-    func set(_ new: String, streaming: Bool, whole: Bool, native: Bool, typeSize: DynamicTypeSize, now: Double = ProseFlow.now()) {
+    func set(_ new: String, streaming: Bool, whole: Bool, native: Bool, typeSize: DynamicTypeSize, hardBreaks: Bool = false, now: Double = ProseFlow.now()) {
         let first = text == nil
-        guard first || new != text || streaming != self.streaming || native != self.native || typeSize != self.typeSize else { return }
-        let look = native != self.native || typeSize != self.typeSize
+        guard first || new != text || streaming != self.streaming || native != self.native || typeSize != self.typeSize || hardBreaks != self.hardBreaks else { return }
+        let look = native != self.native || typeSize != self.typeSize || hardBreaks != self.hardBreaks
         self.native = native
         self.typeSize = typeSize
+        self.hardBreaks = hardBreaks
         if self.streaming, !streaming { pace.finish(at: now) }
         self.streaming = streaming
         if first || new != text || look || (held && !streaming) { take(new, now: now) }
@@ -269,7 +271,7 @@ final class ProseFlow {
         guard native, blocks[i].kind == .prose else { return nil }
         let all = blocks[i].text, metrics = metrics
         guard streaming, i == blocks.count - 1 else {
-            return ProseDoc.make(MarkdownCache.rewritten(all), size: metrics.size, metrics: metrics).map { ($0, nil) }
+            return ProseDoc.make(MarkdownCache.rewritten(all), size: metrics.size, metrics: metrics, hardBreaks: hardBreaks).map { ($0, nil) }
         }
         let (text, growing) = WebLinks.unfinished(all)
         // A marker with nothing after it yet: nothing shows until it has.
@@ -278,7 +280,7 @@ final class ProseFlow {
             return (ProseDoc(), nil)
         }
         held = text.utf8.count < all.utf8.count
-        return ProseDoc.make(MarkdownCache.rewritten(text), size: metrics.size, metrics: metrics).map { ($0, growing) }
+        return ProseDoc.make(MarkdownCache.rewritten(text), size: metrics.size, metrics: metrics, hardBreaks: hardBreaks).map { ($0, growing) }
     }
 
     /// Starts on block `i`, `front` (0…1) of it out already.
@@ -452,20 +454,21 @@ struct FlowingMarkdown: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.liveTranslatable) private var translatable
     @Environment(\.agentFindMark) private var find
+    @Environment(\.hardBreaks) private var hardBreaks
 
-    private struct Given: Equatable { let text: String; let streaming, native: Bool; let typeSize: DynamicTypeSize }
+    private struct Given: Equatable { let text: String; let streaming, native: Bool; let typeSize: DynamicTypeSize; let hardBreaks: Bool }
 
     var body: some View {
         // A translation is written into the block's own view, and a find
         // mark drawn on it.
         let native = find == nil && !(translatable && LiveTranslator.shared.active)
-        let given = Given(text: text, streaming: streaming, native: native, typeSize: typeSize)
-        let _ = flow.start(text, streaming: streaming, whole: !fromStart, native: native, typeSize: typeSize)
+        let given = Given(text: text, streaming: streaming, native: native, typeSize: typeSize, hardBreaks: hardBreaks)
+        let _ = flow.start(text, streaming: streaming, whole: !fromStart, native: native, typeSize: typeSize, hardBreaks: hardBreaks)
         let flows = flow.started && !flow.settled
         MarkdownText(text: text, streaming: flows, flow: flows ? flow : nil)
             .onChange(of: given) { _, g in
                 guard flow.started else { return }
-                flow.set(g.text, streaming: g.streaming, whole: false, native: g.native, typeSize: g.typeSize)
+                flow.set(g.text, streaming: g.streaming, whole: false, native: g.native, typeSize: g.typeSize, hardBreaks: g.hardBreaks)
             }
             .onAppear { flow.appear(true) }
             .onDisappear { flow.appear(false) }
@@ -476,9 +479,9 @@ extension ProseFlow {
     /// The first text, given while the view is first drawn so that frame
     /// has it. A reply that stands is not split and read here for nothing,
     /// in the frame it scrolls in: it has a flow once more of it comes.
-    func start(_ text: String, streaming: Bool, whole: Bool, native: Bool, typeSize: DynamicTypeSize) {
+    func start(_ text: String, streaming: Bool, whole: Bool, native: Bool, typeSize: DynamicTypeSize, hardBreaks: Bool = false) {
         guard !started, streaming || !whole else { return }
-        set(text, streaming: streaming, whole: whole, native: native, typeSize: typeSize)
+        set(text, streaming: streaming, whole: whole, native: native, typeSize: typeSize, hardBreaks: hardBreaks)
     }
 }
 

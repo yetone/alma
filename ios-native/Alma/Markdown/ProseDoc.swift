@@ -59,7 +59,7 @@ struct ProseDoc {
 
     /// `markdown` as MarkdownUI is handed it (MarkdownCache.rewritten), its
     /// body `size` points; nil when it has something this does not draw.
-    static func make(_ markdown: String, size: CGFloat, metrics: ProseMetrics) -> ProseDoc? {
+    static func make(_ markdown: String, size: CGFloat, metrics: ProseMetrics, hardBreaks: Bool = false) -> ProseDoc? {
         // Told without parsing: a picture, or math, that is not an icon.
         if markdown.contains("!["), markdown.replacingOccurrences(of: "![](favicon://", with: "").contains("![") { return nil }
         cmark_gfm_core_extensions_ensure_registered()
@@ -71,7 +71,7 @@ struct ProseDoc {
         cmark_parser_feed(parser, markdown, markdown.utf8.count)
         guard let root = cmark_parser_finish(parser) else { return nil }
         defer { cmark_node_free(root) }
-        var b = Builder(size: size, metrics: metrics)
+        var b = Builder(size: size, metrics: metrics, hardBreaks: hardBreaks)
         guard b.sequence(root, at: Place()) else { return nil }
         // A marker with nothing after it yet waits for its text.
         guard b.waiting.isEmpty || !b.doc.leaves.isEmpty else { return nil }
@@ -93,6 +93,7 @@ struct ProseDoc {
     private struct Builder {
         let size: CGFloat
         let metrics: ProseMetrics
+        let hardBreaks: Bool
         var doc = ProseDoc()
         /// Markers of items whose text has not come up yet.
         var waiting: [Mark] = []
@@ -200,7 +201,7 @@ struct ProseDoc {
         }
 
         private mutating func leaf(_ node: UnsafeMutablePointer<cmark_node>, em: CGFloat, heading: Bool, pad: CGFloat, at place: Place) -> Bool {
-            var run = Run(size: size, em: em, heading: heading, dim: place.dim)
+            var run = Run(size: size, em: em, heading: heading, dim: place.dim, hardBreaks: hardBreaks)
             var child = cmark_node_first_child(node), count = 0
             while let c = child {
                 guard run.top(c) else { return false }
@@ -231,6 +232,8 @@ struct ProseDoc {
         let em: CGFloat
         let heading: Bool
         let dim: Bool
+        /// See EnvironmentValues.hardBreaks.
+        let hardBreaks: Bool
         let out = NSMutableAttributedString()
         var links = false
         var sites: [String] = []
@@ -240,11 +243,12 @@ struct ProseDoc {
 
         struct Look { var bold = false; var italic = false; var struck = false; var link: URL? }
 
-        init(size: CGFloat, em: CGFloat, heading: Bool, dim: Bool) {
+        init(size: CGFloat, em: CGFloat, heading: Bool, dim: Bool, hardBreaks: Bool) {
             self.size = size
             self.em = em
             self.heading = heading
             self.dim = dim
+            self.hardBreaks = hardBreaks
         }
 
         mutating func top(_ node: UnsafeMutablePointer<cmark_node>) -> Bool {
@@ -267,7 +271,7 @@ struct ProseDoc {
                 text(literal(node), look)
                 return true
             case CMARK_NODE_SOFTBREAK:
-                if skipSpace { skipSpace = false } else { put(" ", look) }
+                if skipSpace { skipSpace = false } else { put(hardBreaks ? "\n" : " ", look) }
                 return true
             case CMARK_NODE_LINEBREAK:
                 put("\n", look)

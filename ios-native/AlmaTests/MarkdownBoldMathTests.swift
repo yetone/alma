@@ -347,6 +347,20 @@ final class MarkdownBoldMathTests: XCTestCase {
         XCTAssertTrue(softPlain.contains("line699"))
         XCTAssertFalse(MarkdownInlineImages.exceedsInlineLimit(softContent.renderHTML()))
 
+        // The same in an agent's reply: still one node, each line on its own.
+        let hardContent = MarkdownCache.content(softBreakParagraph, hardBreaks: true, store: false)
+        XCTAssertFalse(MarkdownInlineImages.exceedsInlineLimit(hardContent.renderHTML().replacingOccurrences(of: "\n", with: " ")))
+        XCTAssertEqual(PlainProse.read(softBreakParagraph, typeSize: .large, hardBreaks: true).map { $0.rows.map { String($0.pieces[0].words.characters) } }, [softBreakParagraph])
+        // Too many nodes for one block: cut where a line ends.
+        let hardLines = (0..<200).map { "• **k\($0):** `v\($0)` and $x_{\($0)}$" }.joined(separator: "\n")
+        let cut = MarkdownCache.content(hardLines, hardBreaks: true, store: false)
+        let paragraphs = cut.renderHTML().components(separatedBy: "</p>").dropLast()
+        XCTAssertGreaterThan(paragraphs.count, 1)
+        for p in paragraphs {
+            XCTAssertFalse(MarkdownInlineImages.exceedsInlineLimit(p.replacingOccurrences(of: "<p>", with: "").replacingOccurrences(of: "\n", with: " ")))
+            for line in p.replacingOccurrences(of: "<p>", with: "").split(separator: "\n") { XCTAssertTrue(line.hasPrefix("• <strong>k") && line.contains("<img"), String(line)) }
+        }
+
         // 2. 650 inline code spans in a single paragraph: split into <= maxInlineNodes chunks.
         let codeSpans = (0..<650).map { "`tok\($0)`" }.joined(separator: " ")
         let codeContent = MarkdownCache.content(codeSpans, store: false)
@@ -372,6 +386,8 @@ final class MarkdownBoldMathTests: XCTestCase {
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(rootView: VStack {
             Markdown(softContent)
+            Markdown(hardContent)
+            Markdown(cut)
             Markdown(codeContent)
             Markdown(linkContent)
             Markdown(headingContent)

@@ -214,6 +214,45 @@ final class LiveTranslateTests: XCTestCase {
         lt.release([c])
     }
 
+    /// The translation of an agent's reply keeps its lines as the reply does
+    /// (EnvironmentValues.hardBreaks), wherever it shows: in the reply's
+    /// place, under it, and under it when asked for with the button. In an
+    /// ordinary chat they are Markdown's still.
+    @MainActor
+    func testATranslatedAgentReplyKeepsItsLines() {
+        let lt = LiveTranslator.shared
+        let (mode, first, source, target) = (lt.mode, lt.translationFirst, lt.source, lt.target)
+        defer { lt.mode = mode; lt.translationFirst = first; lt.setLanguages(source: source, target: target) }
+        lt.setLanguages(source: "auto", target: "zh-Hans")
+        // Two alike, one translated with line ends, one with breaks asked for.
+        let reply = "The text is drawn thinner.\n• **Monitor:** check the brightness.\n• **kitty:** change the settings."
+        let lines = "文字更细。\n• **显示器：**检查亮度。\n• **kitty：** 修改设置。"
+        let blocks = [reply, reply.replacingOccurrences(of: "thinner", with: "lighter")]
+        let keys = blocks.map { LiveChunks.blocks($0, streaming: false)[0].text }
+        lt.take(keys, translations: [lines, lines.replacingOccurrences(of: "\n", with: "\\\n")], skipped: [false, false])
+
+        func height(_ text: String, hardBreaks: Bool) -> CGFloat {
+            let host = UIHostingController(rootView: MarkdownText(text: text).environment(\.liveTranslatable, true).environment(\.hardBreaks, hardBreaks))
+            host.safeAreaRegions = []
+            return host.sizeThatFits(in: CGSize(width: 361, height: 0)).height
+        }
+        func check(_ how: String) {
+            let agent = height(blocks[0], hardBreaks: true)
+            XCTAssertEqual(agent, height(blocks[1], hardBreaks: true), how)
+            XCTAssertGreaterThan(agent, height(blocks[0], hardBreaks: false), how)
+        }
+        lt.mode = .translation
+        check("in its place")
+        // Only the translation shows, so its lines are all there is to it.
+        XCTAssertEqual(height(blocks[1], hardBreaks: false), height(blocks[0], hardBreaks: true))
+        lt.mode = .bilingual
+        for first in [false, true] { lt.translationFirst = first; check("under it, first: \(first)") }
+        lt.mode = .original
+        lt.ask(keys)
+        defer { lt.unask(keys) }
+        check("asked for")
+    }
+
     func testNoModelIsSaid() {
         XCTAssertFalse(LiveModelInfo(JSONValue.parse(#"{"model":"m:x","from":"toolModel","label":"magpie:x"}"#)).missing)
         XCTAssertTrue(LiveModelInfo(JSONValue.parse(#"{"model":null}"#)).missing)

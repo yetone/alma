@@ -889,6 +889,7 @@ private struct LiveTranslationText: View {
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.thinkingLook) private var thinking
+    @Environment(\.hardBreaks) private var hardBreaks
 
     @MainActor static func muted(_ typeSize: DynamicTypeSize) -> MarkdownUI.Theme {
         MarkdownUI.Theme.alma(typeSize).text {
@@ -915,7 +916,7 @@ private struct LiveTranslationText: View {
         } else {
             let mathSize = muted ? max(12, typeSize.markdownBody - 1) : typeSize.markdownBody
             // In the theme: a text style outside it is overwritten by the theme's.
-            Markdown(MarkdownCache.content(text))
+            Markdown(MarkdownCache.content(text, hardBreaks: hardBreaks))
                 .markdownTheme(muted ? Self.muted(typeSize) : .alma(typeSize))
                 .markdownImageProvider(AlmaImageProvider(fontSize: mathSize))
                 .markdownInlineImageProvider(AlmaInlineImageProvider(fontSize: mathSize))

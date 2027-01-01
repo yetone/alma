@@ -34,6 +34,11 @@ final class ProseParityTests: XCTestCase {
         ("ko", "한국어 문장은 단어 사이에서 줄이 바뀌어야 합니다. 긴 문장을 써서 두 줄 이상이 되도록 합니다."),
         ("ar", "هذه فقرة عربية طويلة بما يكفي لتلتف على سطرين أو أكثر في عرض الهاتف، مع كلمة English في الوسط."),
         ("th", "ภาษาไทยไม่มีช่องว่างระหว่างคำ จึงต้องตัดบรรทัดตามพจนานุกรม และมีสระบนล่างที่สูงกว่าปกติ"),
+        // An agent's, whose line ends stand (EnvironmentValues.hardBreaks).
+        ("agent", "🔹 **Thinner text is normal.**\nmacOS draws the text.\n• **Monitor first:** brightness, which is long enough to wrap on a phone of any width.\n• **kitty:** `0.6` is a start\n• **iTerm2:** settings."),
+        ("agent-list", "- item\n  its **second** line\n- next"),
+        ("agent-quote", "> **Note:** first\n> **kitty:** second"),
+        ("agent-heading", "Two lines\nof a heading\n---"),
         ("long", String(repeating: "一段很长的文字，用来看很多行以后位置会不会慢慢错开。Many lines, no drift. ", count: 8)),
     ]
 
@@ -52,9 +57,10 @@ final class ProseParityTests: XCTestCase {
     private struct Theirs: View {
         let block: String
         let width: CGFloat
+        let hardBreaks: Bool
         @Environment(\.dynamicTypeSize) private var typeSize
         var body: some View {
-            Markdown(MarkdownCache.content(block))
+            Markdown(MarkdownCache.content(block, hardBreaks: hardBreaks))
                 .markdownTheme(.alma(typeSize))
                 .markdownImageProvider(AlmaImageProvider(fontSize: typeSize.markdownBody))
                 .markdownInlineImageProvider(AlmaInlineImageProvider(fontSize: typeSize.markdownBody))
@@ -80,6 +86,33 @@ final class ProseParityTests: XCTestCase {
         return out
     }
 
+    /// An agent's line ends lay out as breaks the writer asked for do.
+    func testAnAgentsLinesStandAsExplicitBreaksDo() throws {
+        let block = Self.blocks.first { $0.0 == "agent" }!.1, asked = block.replacingOccurrences(of: "\n", with: "\\\n")
+        for size in [DynamicTypeSize.large, .xxLarge] {
+            let metrics = ProseMetrics.of(size.markdownBody, size)
+            func layout(_ text: String, _ hardBreaks: Bool) throws -> ProseLayout {
+                ProseLayout(try XCTUnwrap(ProseDoc.make(MarkdownCache.rewritten(text), size: size.markdownBody, metrics: metrics, hardBreaks: hardBreaks)), width: 361, metrics: metrics, scale: 3)
+            }
+            func height(_ text: String, _ hardBreaks: Bool) throws -> CGFloat {
+                let host = UIHostingController(rootView: PlainProseView(prose: try XCTUnwrap(PlainProse.read(text, typeSize: size, hardBreaks: hardBreaks))).environment(\.dynamicTypeSize, size))
+                return host.sizeThatFits(in: CGSize(width: 361, height: 0)).height
+            }
+            let agent = try layout(block, true)
+            XCTAssertEqual(agent.lines.map(\.start), try layout(asked, false).lines.map(\.start))
+            XCTAssertEqual(agent.height, try layout(asked, false).height)
+            XCTAssertEqual(try height(block, true), try height(asked, false))
+            // Each is the first of a line on the screen, however the long one wraps.
+            let starts = Set(agent.lines.map(\.start))
+            var at = 0
+            for line in agent.doc.string.components(separatedBy: "\n") {
+                XCTAssertTrue(starts.contains(at), "\(line) starts a line at \(size)")
+                at += line.utf16.count + 1
+            }
+            XCTAssertGreaterThan(agent.lines.count, 5)
+        }
+    }
+
     func testEveryLineStandsWhereMarkdownUIPutsIt() throws {
         var off: [String] = [], report = ""
         var native = 0
@@ -91,12 +124,13 @@ final class ProseParityTests: XCTestCase {
                     for (key, block) in Self.blocks {
                         let id = "\(key)-\(name)-\(Int(width))\(dark ? "-dark" : "")"
                         let metrics = ProseMetrics.of(size.markdownBody, size)
-                        guard let doc = ProseDoc.make(MarkdownCache.rewritten(block), size: size.markdownBody, metrics: metrics) else {
+                        let hardBreaks = key.hasPrefix("agent")
+                        guard let doc = ProseDoc.make(MarkdownCache.rewritten(block), size: size.markdownBody, metrics: metrics, hardBreaks: hardBreaks) else {
                             off.append("\(id): not drawn by us")
                             continue
                         }
                         native += 1
-                        let host = UIHostingController(rootView: Theirs(block: block, width: width).environment(\.dynamicTypeSize, size))
+                        let host = UIHostingController(rootView: Theirs(block: block, width: width, hardBreaks: hardBreaks).environment(\.dynamicTypeSize, size))
                         host.safeAreaRegions = []
                         host.view.backgroundColor = .systemBackground
                         // MarkdownUI learns its margins from the first pass.

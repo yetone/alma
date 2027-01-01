@@ -546,6 +546,8 @@ enum MarkdownCache {
     /// These two, and what they keep, are for any thread: a Markdown file's
     /// page fills them before its rows show (MarkdownPage).
     nonisolated(unsafe) private static let contents: NSCache<NSString, Content> = { let c = NSCache<NSString, Content>(); c.countLimit = 3000; return c }()
+    /// The same for text whose line ends stand (EnvironmentValues.hardBreaks).
+    nonisolated(unsafe) private static let hardContents: NSCache<NSString, Content> = { let c = NSCache<NSString, Content>(); c.countLimit = 3000; return c }()
 
     /// The top-level blocks of `text`. A streaming text changes on every
     /// tick, so it is split afresh and never stored.
@@ -578,13 +580,20 @@ enum MarkdownCache {
 
     /// One prose block, rewritten and parsed. `store: false` for the block
     /// still being streamed into, which will not be asked for again.
-    nonisolated static func content(_ block: String, store: Bool = true) -> MarkdownContent {
-        let key = block as NSString
+    nonisolated static func content(_ block: String, hardBreaks: Bool = false, store: Bool = true) -> MarkdownContent {
+        let key = block as NSString, contents = hardBreaks ? hardContents : contents
         if let hit = contents.object(forKey: key) { return hit.value }
-        let value = MarkdownInlineImages.content(rewritten(block))
+        let value = MarkdownInlineImages.content(rewritten(block), hardBreaks: hardBreaks)
         if store { contents.setObject(Content(value), forKey: key) }
         return value
     }
+}
+
+extension EnvironmentValues {
+    /// Every line end in a paragraph starts a new line, as in the terminal an
+    /// agent's reply was written for (the desktop's HardBreaks); else it is
+    /// Markdown's space.
+    @Entry var hardBreaks = false
 }
 
 struct MarkdownText: View, Equatable {
@@ -662,6 +671,7 @@ struct MarkdownBlockRow: View, Equatable {
     /// Drawn by us while it is written (ProseFlow).
     var prose: ProseLive?
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.hardBreaks) private var hardBreaks
 
     // A live block follows its own text (ProseLive.version).
     nonisolated static func == (a: Self, b: Self) -> Bool {
@@ -695,14 +705,14 @@ struct MarkdownBlockRow: View, Equatable {
                     SwiftUI.Group {
                         if !live, tail == 0, let table = PlainTable.block(block.text, typeSize: typeSize) {
                             MarkdownTableBlockView(content: table.content, block: table, rows: block.rows).transition(.identity)
-                        } else if !live, tail == 0, let prose = PlainProse.read(block.text, typeSize: typeSize) {
+                        } else if !live, tail == 0, let prose = PlainProse.read(block.text, typeSize: typeSize, hardBreaks: hardBreaks) {
                             if linked {
                                 PlainProseView(prose: prose).transition(.identity)
                             } else {
                                 PlainProseView(prose: prose).modifier(SelectableOnceStill(waits: !prose.pages)).transition(.identity)
                             }
                         } else {
-                            Markdown(MarkdownCache.content(block.text, store: !live))
+                            Markdown(MarkdownCache.content(block.text, hardBreaks: hardBreaks, store: !live))
                                 .markdownTheme(.alma(typeSize))
                                 .markdownImageProvider(AlmaImageProvider(fontSize: typeSize.markdownBody))
                                 .markdownInlineImageProvider(AlmaInlineImageProvider(fontSize: typeSize.markdownBody))
