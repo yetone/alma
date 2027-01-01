@@ -542,6 +542,8 @@ export class SwarmService {
         if (bad) throw new SwarmError(400, 'bad_name', bad);
         const brief = typeof body.brief === 'string' ? body.brief.trim() : '';
         if (!brief) throw new SwarmError(400, 'no_brief', 'a worker needs a brief: --brief "<everything it needs to know>"');
+        const wanted = typeof body.agent === 'string' && body.agent.trim() ? body.agent.trim() : undefined;
+        if (wanted && !AGENTS.includes(wanted)) throw new SwarmError(400, 'bad_agent', `--agent is one of ${AGENTS.join(', ')}`);
         const tasks = Array.isArray(body.tasks) ? body.tasks.filter((t): t is string => typeof t === 'string' && !!t.trim()).map(t => t.trim()) : [];
         const n = tasks.length || Math.max(0, Math.min(12, Number(body.n) || 0));
 
@@ -588,8 +590,6 @@ export class SwarmService {
         if (Object.keys(s.members).length + names.length > MEMBERS_MAX) throw new SwarmError(400, 'too_many', `a swarm has at most ${MEMBERS_MAX} members`);
         if (Object.values(s.members).some(x => x.name === name || x.group === name)) throw new SwarmError(409, 'name_taken', `there is already a @${name}`);
 
-        const wanted = typeof body.agent === 'string' && body.agent.trim() ? body.agent.trim() : undefined;
-        if (wanted && !AGENTS.includes(wanted)) throw new SwarmError(400, 'bad_agent', `--agent is one of ${AGENTS.join(', ')}`);
         // Unset: the user's coding agent (Settings), which startHerdrTask picks.
         const agent = wanted ?? (AGENTS.includes(adder.agent) ? adder.agent : undefined);
         const model = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : !wanted || wanted === adder.agent ? adder.model : undefined;

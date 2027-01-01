@@ -754,6 +754,78 @@ func TestLoadSkipsTornLines(t *testing.T) {
 	}
 }
 
+func TestAddValidatesExplicitAgentBeforeCreatingSwarm(t *testing.T) {
+	r := newRig(t)
+	_, err := r.svc.Add(obj("pane", "w1:p1", "name", "reviewer", "brief", "Review the design.", "agent", "unsupported-agent"))
+	var se *Error
+	if !errors.As(err, &se) || se.Code != "bad_agent" {
+		t.Fatalf("expected bad_agent, got %v", err)
+	}
+	if snap := r.snap("pane", "w1:p1"); snap["swarm"] != nil {
+		t.Fatalf("invalid request created a swarm: %#v", snap)
+	}
+	if len(r.herdr.startsCopy()) != 0 {
+		t.Fatal("invalid request started a worker")
+	}
+}
+
+func TestAddRejectsInvalidRequestBeforeCreatingSwarm(t *testing.T) {
+	for _, tc := range []struct {
+		name, code string
+		input      *jsonx.Object
+		noCwd      bool
+	}{
+		{"bad_workspace", "bad_workspace", obj("workspace", "unsupported"), false},
+		{"no_cwd", "no_cwd", obj("workspace", "branch"), true},
+		{"no_channel", "no_channel", obj("channels", []any{"missing"}), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t)
+			if tc.noCwd {
+				r.herdr.panes[0].cwd = ""
+			}
+			tc.input.Set("pane", "w1:p1")
+			tc.input.Set("name", "reviewer")
+			tc.input.Set("brief", "Review the design.")
+			_, err := r.svc.Add(tc.input)
+			var se *Error
+			if !errors.As(err, &se) || se.Code != tc.code {
+				t.Fatalf("expected %s, got %v", tc.code, err)
+			}
+			if snap := r.snap("pane", "w1:p1"); snap["swarm"] != nil {
+				t.Fatalf("invalid request created a swarm: %#v", snap)
+			}
+			if len(r.herdr.startsCopy()) != 0 {
+				t.Fatal("invalid request started a worker")
+			}
+			entries, err := os.ReadDir(r.dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, e := range entries {
+				if strings.HasPrefix(e.Name(), "sw_") {
+					t.Fatalf("invalid request left board files: %s", e.Name())
+				}
+			}
+		})
+	}
+}
+
+func TestAddKeepsPaneIDFromNotStartedMarkdownMessage(t *testing.T) {
+	r := newRig(t)
+	r.herdr.fail = "not_started: Look at that chat (`alma herdr read --pane hc:t42`): the task may still be sitting in its input box"
+	res, err := r.svc.Add(obj("pane", "w1:p1", "name", "reviewer", "brief", "Review the design."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Errors) != 1 {
+		t.Fatalf("expected one start error, got %#v", res.Errors)
+	}
+	if got := member(r.snap("pane", "w1:p1"), "reviewer")["pane"]; got != "hc:t42" {
+		t.Fatalf("recovered pane ID = %#v, want hc:t42", got)
+	}
+}
+
 func TestRoutes(t *testing.T) {
 	r := newRig(t)
 	reg := router.New("")
