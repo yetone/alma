@@ -70,6 +70,7 @@ func TestBuildToday(t *testing.T) {
 	tz := 0
 	rg, _ := ParseTodayRange("", 1, &tz, now)
 	runs := objs(t, `[
+		{"id":"stop","kind":"dispatch","title":"Stopped job","threadId":"deleted-thread","status":"failed","stopped":true,"error":"Stopped","startedAt":"2026-11-25T10:45:00.000Z"},
 		{"id":"old","kind":"routine","title":"Yesterday","status":"done","startedAt":"2026-11-24T08:00:00.000Z","completedAt":"2026-11-24T08:01:00.000Z","summary":"old news"},
 		{"id":"brief","kind":"routine","title":"Morning brief","status":"done","startedAt":"2026-11-25T08:00:00.000Z","completedAt":"2026-11-25T08:02:00.000Z","summary":"## Morning brief\nThree PRs wait","reportMessageId":"m1"},
 		{"id":"hb","kind":"routine","title":"Heartbeat","status":"done","startedAt":"2026-11-25T09:00:00.000Z","completedAt":"2026-11-25T09:00:10.000Z","summary":"Nothing to report"},
@@ -92,8 +93,11 @@ func TestBuildToday(t *testing.T) {
 	if got := ids(res.Items); len(got) != 2 || got[0] != "herdr" || got[1] != "brief" {
 		t.Fatalf("items %v", got)
 	}
-	if got := ids(res.Quiet); len(got) != 4 {
+	if got := ids(res.Quiet); len(got) != 5 || got[0] != "stop" {
 		t.Fatalf("quiet %v", got)
+	}
+	if str(res.Quiet[0], "status") != "skipped" || str(runs[0], "status") != "failed" {
+		t.Fatalf("stopped row %s, run %s", res.Quiet[0], runs[0])
 	}
 	if res.Running != 1 {
 		t.Fatalf("running %d", res.Running)
@@ -116,6 +120,22 @@ func TestBuildToday(t *testing.T) {
 	res = BuildToday(runs, aps, y)
 	if len(res.Attention) != 0 || len(res.Items) != 1 || res.Running != 0 {
 		t.Fatalf("yesterday %v %v %d", ids(res.Attention), ids(res.Items), res.Running)
+	}
+}
+
+func TestTodayDispatchStoppedInThread(t *testing.T) {
+	tz := 0
+	rg, _ := ParseTodayRange("", 1, &tz, time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC))
+	runs := objs(t, `[
+		{"id":"stop","kind":"dispatch","status":"failed","startedAt":"2026-11-25T10:00:00.000Z","error":"Stopped","reportStatus":"skipped","reportSkipReason":"suppressed"},
+		{"id":"fail","kind":"dispatch","status":"failed","startedAt":"2026-11-25T10:00:00.000Z","error":"Stopped","reportStatus":"delivered"}
+	]`)
+	res := BuildToday(runs, nil, rg)
+	if got := ids(res.Attention); len(got) != 1 || got[0] != "fail" {
+		t.Fatalf("attention %v", got)
+	}
+	if got := ids(res.Quiet); len(got) != 1 || got[0] != "stop" || str(res.Quiet[0], "status") != "skipped" {
+		t.Fatalf("quiet %v", got)
 	}
 }
 

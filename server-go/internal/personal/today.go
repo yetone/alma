@@ -140,6 +140,12 @@ func BuildToday(runs, approvals []*jsonx.Object, rg TodayRange) TodayResult {
 		if _, ok := in(at); !ok {
 			continue
 		}
+		// generation_stopped in a dispatch's own thread suppresses the report without setting stopped.
+		threadStop := str(r, "kind") == "dispatch" && status == "failed" && str(r, "error") == "Stopped" && str(r, "reportSkipReason") == "suppressed"
+		// Even a folded row gets a failure badge from the stored status.
+		if r.Val("stopped") == true || threadStop {
+			status = "skipped"
+		}
 		o := jsonx.NewObject()
 		o.Set("id", str(r, "id"))
 		o.Set("kind", str(r, "kind"))
@@ -181,7 +187,7 @@ func BuildToday(runs, approvals []*jsonx.Object, rg TodayRange) TodayResult {
 			}
 			o.Set("summary", Gist(s, title, 200))
 			res.Attention = append(res.Attention, o)
-		case status == "skipped", r.Val("stopped") == true, IsQuietRunReply(summary),
+		case status == "skipped", IsQuietRunReply(summary),
 			inbound != nil && str(inbound, "action") == "ignore":
 			o.Set("summary", Gist(summary, title, 200))
 			res.Quiet = append(res.Quiet, o)

@@ -56,6 +56,16 @@ describe('personal today', () => {
 
     it('sorts runs into attention, output and quiet', () => {
         const run = (r: Partial<BackgroundRun>): BackgroundRun => ({ kind: 'routine', source: 'cron', costUsd: 0, title: r.id!, ...r }) as BackgroundRun;
+        const stopped = run({
+            id: 'stop',
+            kind: 'dispatch',
+            source: 'dispatch',
+            threadId: 'deleted-thread',
+            status: 'failed',
+            stopped: true,
+            error: 'Stopped',
+            startedAt: '2026-11-25T10:00:00.000Z',
+        });
         const runs = [
             run({ id: 'old', status: 'done', startedAt: '2026-11-24T08:00:00.000Z', completedAt: '2026-11-24T08:01:00.000Z', summary: 'old news' }),
             run({
@@ -67,6 +77,7 @@ describe('personal today', () => {
                 reportMessageId: 'm1',
             }),
             run({ id: 'hb', status: 'done', startedAt: '2026-11-25T09:00:00.000Z', completedAt: '2026-11-25T09:00:10.000Z', summary: 'HEARTBEAT_OK' }),
+            stopped,
             run({
                 id: 'fail',
                 kind: 'dispatch',
@@ -98,10 +109,35 @@ describe('personal today', () => {
         expect(res.attention[1]).toMatchObject({ summary: 'wrangler: 401', failure: 'auth' });
         // its heading only repeats the title ('brief'): the line after it is the summary
         expect(res.items.map(r => [r.id, r.summary])).toEqual([['brief', 'Three PRs']]);
-        expect(res.quiet.map(r => r.id)).toEqual(['hb']);
+        expect(res.quiet.map(r => r.id)).toEqual(['stop', 'hb']);
+        expect(res.quiet[0].status).toBe('skipped');
+        expect(stopped.status).toBe('failed');
         expect(res.running).toBe(1);
         const y = buildToday(runs, aps, parseTodayRange('2026-11-24', 1, 0, now)!);
         expect([y.attention.length, y.items.map(r => r.id), y.running]).toEqual([0, ['old'], 0]);
+    });
+
+    it('recognizes a dispatch stopped in its own thread without hiding a reported error with the same text', () => {
+        const run: BackgroundRun = {
+            id: 'stop',
+            title: 'Draft',
+            kind: 'dispatch',
+            source: 'dispatch',
+            status: 'failed',
+            error: 'Stopped',
+            costUsd: 0,
+            startedAt: now.toISOString(),
+        };
+        const res = buildToday(
+            [
+                { ...run, reportStatus: 'skipped', reportSkipReason: 'suppressed' },
+                { ...run, id: 'fail', reportStatus: 'delivered' },
+            ],
+            [],
+            parseTodayRange(undefined, 1, 0, now)!
+        );
+        expect(res.attention.map(r => r.id)).toEqual(['fail']);
+        expect(res.quiet).toMatchObject([{ id: 'stop', status: 'skipped' }]);
     });
 
     it('points rows at the main conversation and its files', () => {
