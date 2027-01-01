@@ -77,7 +77,7 @@ describe('computeThreadSignals', () => {
 
 describe('recipe evaluation lifecycle', () => {
     it('repeatable-doc-task fills with input+corrections+tools+output and goes quiet after dismissal', () => {
-        databaseService.addMessage(threadId, userMsg('u1', '做报表', true), { appendToActivePath: true });
+        databaseService.addMessage(threadId, userMsg('u1', '', true), { appendToActivePath: true });
         databaseService.addMessage(threadId, assistantMsg('a1', { write: '/tmp/out.xlsx' }), { appendToActivePath: true });
         databaseService.addMessage(threadId, userMsg('u2', '不对，改成按月'), { appendToActivePath: true });
         databaseService.addMessage(threadId, assistantMsg('a2', { write: '/tmp/out.xlsx' }), { appendToActivePath: true });
@@ -87,10 +87,41 @@ describe('recipe evaluation lifecycle', () => {
         const first = evaluateRecipes(threadId);
         const target = first.fresh.find(r => r.id === 'repeatable-doc-task');
         expect(target).toBeDefined();
+        expect(target!.extractPrompt).toContain('用户消息');
         expect(target!.extractPrompt).toContain('alma://thread/');
         expect(target!.extractPrompt).toContain('alchemy');
 
-        // notified → no longer fresh, still open (banner rehydration)
+        const english = evaluateRecipes(threadId, 'en-US').fresh.find(r => r.id === 'repeatable-doc-task');
+        expect(english?.title).toBe('Repeatable document/report task');
+        expect(english?.slots[0].label).toBe('Input materials (attachments or file references)');
+        expect(english?.extractPrompt).toContain('User message');
+        expect(english?.extractPrompt).toContain('Materials:');
+        expect(english?.extractPrompt).toContain('Requirements:');
+
+        const locales = [
+            ['en-US', 'Repeatable document/report task', 'Materials:', 'User message'],
+            ['ja', '繰り返せる文書／レポート作業', '資料：', 'ユーザーメッセージ'],
+            ['ko', '반복 가능한 문서/보고서 작업', '자료:', '사용자 메시지'],
+            ['ru', 'Повторяемая работа с документами/отчётами', 'Материалы:', 'Сообщение пользователя'],
+            ['tr', 'Tekrarlanabilir belge/rapor görevi', 'Malzemeler:', 'Kullanıcı mesajı'],
+            ['vi', 'Tác vụ tài liệu/báo cáo có thể lặp lại', 'Tài liệu:', 'Tin nhắn người dùng'],
+            ['zh', '可重复的文档/报表任务', '材料：', '用户消息'],
+            ['zh-TW', '可重复的文档/报表任务', '材料：', '用户消息'],
+        ] as const;
+        const localized = locales.map(([language]) => evaluateRecipes(threadId, language).fresh.find(r => r.id === 'repeatable-doc-task')!);
+        locales.forEach(([, title, heading, fallback], i) => {
+            expect(localized[i].title).toBe(title);
+            expect(localized[i].extractPrompt).toContain(heading);
+            expect(localized[i].extractPrompt).toContain(fallback);
+            if (locales[i][0] === 'ko') {
+                expect(localized[i].extractPrompt).toContain('skill');
+                expect(localized[i].extractPrompt).toContain('turn');
+                expect(localized[i].extractPrompt).toContain('"');
+                expect(localized[i].extractPrompt).not.toContain('「');
+            }
+        });
+        expect(localized[6].extractPrompt).toBe(target!.extractPrompt);
+        expect(localized[7].extractPrompt).toBe(target!.extractPrompt);
         markRecipeState(threadId, 'repeatable-doc-task', 'notified');
         const second = evaluateRecipes(threadId);
         expect(second.fresh.find(r => r.id === 'repeatable-doc-task')).toBeUndefined();

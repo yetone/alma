@@ -16,10 +16,12 @@ package refs
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -314,6 +316,142 @@ var recipes = []recipe{
 	},
 }
 
+type recipeText struct {
+	title, description string
+	slots              map[string]string
+}
+
+func recipeLanguage(language string) string {
+	l := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(language), "_", "-"))
+	switch {
+	case strings.HasPrefix(l, "zh"):
+		return "zh"
+	case strings.HasPrefix(l, "ja"):
+		return "ja"
+	case strings.HasPrefix(l, "ko"):
+		return "ko"
+	case strings.HasPrefix(l, "ru"):
+		return "ru"
+	case strings.HasPrefix(l, "tr"):
+		return "tr"
+	case strings.HasPrefix(l, "vi"):
+		return "vi"
+	case l == "":
+		return "zh"
+	default:
+		return "en"
+	}
+}
+
+func recipeTexts(language string) map[string]recipeText {
+	switch recipeLanguage(language) {
+	case "en":
+		return map[string]recipeText{
+			"repeatable-doc-task": {"Repeatable document/report task", "Input materials + several rule corrections + a successful result — extract it into a task that can run directly next time.", map[string]string{"input": "Input materials (attachments or file references)", "rules": "Calculation/format rules (correction rounds or rule references)", "toolchain": "Successful toolchain", "output": "Final output (written files)"}},
+			"mcp-pipeline":        {"Fixed MCP processing flow", "External tools (MCP) + fixed-format output — extract it into a flow that can rerun when new materials are provided.", map[string]string{"material": "Input materials", "mcp": "Successful MCP tool calls", "output": "Fixed-format output"}},
+			"thread-to-workflow":  {"Extract this conversation into a workflow", "This thread has completed a multi-step task — extract it as a Skill/workflow that can be reused with one sentence next time.", map[string]string{"depth": "Enough back-and-forth refinement (≥5 user turns)", "work": "Actual output (files or multiple tools)", "materials": "Collected materials (referenced objects)"}},
+		}
+	case "ja":
+		return map[string]recipeText{
+			"repeatable-doc-task": {"繰り返せる文書／レポート作業", "入力資料 + 複数回の基準修正 + 成果物 —— 次回から直接実行できるタスクとして抽出できます。", map[string]string{"input": "入力資料（添付またはファイル参照）", "rules": "集計／書式の基準（修正回数またはルール参照）", "toolchain": "成功したツールチェーン", "output": "最終成果物（書き出したファイル）"}},
+			"mcp-pipeline":        {"固定の MCP 処理フロー", "外部ツール（MCP）+ 固定形式の成果物 —— 新しい資料を入れるだけで再実行できるフローとして抽出できます。", map[string]string{"material": "入力資料", "mcp": "成功した MCP ツール呼び出し", "output": "固定形式の成果物"}},
+			"thread-to-workflow":  {"この会話をワークフローに抽出", "このスレッドでは複数ステップの作業が完了しています —— 次回一言で再利用できる Skill／ワークフローとして抽出できます。", map[string]string{"depth": "十分な往復のブラッシュアップ（ユーザーの発話 5 回以上）", "work": "実際の成果物（ファイルまたは複数のツール）", "materials": "蓄積した資料（参照したオブジェクト）"}},
+		}
+	case "ko":
+		return map[string]recipeText{
+			"repeatable-doc-task": {"반복 가능한 문서/보고서 작업", "입력 자료 + 여러 차례 기준 수정 + 성공적인 결과물 —— 다음에 바로 실행할 수 있는 작업으로 추출할 수 있어요.", map[string]string{"input": "입력 자료(첨부 파일 또는 파일 참조)", "rules": "통계/서식 기준(수정 회차 또는 규칙 참조)", "toolchain": "성공한 툴체인", "output": "최종 결과물(작성된 파일)"}},
+			"mcp-pipeline":        {"고정된 MCP 처리 흐름", "외부 툴(MCP) + 고정 형식 결과물 —— 새 자료를 넣기만 하면 다시 실행할 수 있는 흐름으로 추출할 수 있어요.", map[string]string{"material": "입력 자료", "mcp": "성공한 MCP 툴 호출", "output": "고정 형식 결과물"}},
+			"thread-to-workflow":  {"이 대화를 워크플로로 추출", "이 스레드에서 여러 단계의 작업이 완료됐어요 —— 다음에 한마디로 다시 쓸 skill/워크플로로 추출할 수 있어요.", map[string]string{"depth": "충분한 반복 개선(사용자 turn 5회 이상)", "work": "실제 결과물(파일 또는 여러 툴)", "materials": "정리된 자료(참조한 객체)"}},
+		}
+	case "ru":
+		return map[string]recipeText{
+			"repeatable-doc-task": {"Повторяемая работа с документами/отчётами", "Входные материалы + несколько уточнений правил + успешный результат — можно извлечь в задачу для запуска в следующий раз.", map[string]string{"input": "Входные материалы (вложения или ссылки на файлы)", "rules": "Правила подсчёта/формата (уточнения или ссылки на правила)", "toolchain": "Успешная цепочка инструментов", "output": "Итоговый результат (созданные файлы)"}},
+			"mcp-pipeline":        {"Фиксированный процесс MCP", "Внешние инструменты (MCP) + результат в фиксированном формате — можно извлечь в процесс, который повторно запускается с новыми материалами.", map[string]string{"material": "Входные материалы", "mcp": "Успешный вызов инструмента MCP", "output": "Результат в фиксированном формате"}},
+			"thread-to-workflow":  {"Извлечь этот разговор в рабочий процесс", "В этой ветке успешно выполнена многоэтапная задача — её можно извлечь как Skill/рабочий процесс и использовать снова одной фразой.", map[string]string{"depth": "Достаточно итераций улучшения (≥5 ходов пользователя)", "work": "Практический результат (файлы или несколько инструментов)", "materials": "Собранные материалы (использованные объекты)"}},
+		}
+	case "tr":
+		return map[string]recipeText{
+			"repeatable-doc-task": {"Tekrarlanabilir belge/rapor görevi", "Girdi malzemeleri + birden çok kural düzeltmesi + başarılı çıktı — bir sonraki çalıştırmada doğrudan kullanılacak göreve dönüştürülebilir.", map[string]string{"input": "Girdi malzemeleri (ekler veya dosya referansları)", "rules": "Hesaplama/biçim kuralları (düzeltmeler veya kural referansları)", "toolchain": "Başarılı araç zinciri", "output": "Son çıktı (oluşturulan dosya)"}},
+			"mcp-pipeline":        {"Sabit MCP işleme akışı", "Harici araçlar (MCP) + sabit biçimli çıktı — yeni malzemeler verilince yeniden çalıştırılacak bir akışa dönüştürülebilir.", map[string]string{"material": "Girdi malzemeleri", "mcp": "Başarılı MCP araç çağrısı", "output": "Sabit biçimli çıktı"}},
+			"thread-to-workflow":  {"Bu konuşmayı iş akışına çıkar", "Bu iş parçacığında çok adımlı bir iş tamamlandı — bir sonraki sefer tek cümleyle kullanılacak Skill/iş akışına dönüştürülebilir.", map[string]string{"depth": "Yeterli yinelemeli iyileştirme (≥5 kullanıcı turu)", "work": "Gerçek çıktı (dosya veya birden çok araç)", "materials": "Biriktirilmiş malzemeler (başvurulan nesneler)"}},
+		}
+	case "vi":
+		return map[string]recipeText{
+			"repeatable-doc-task": {"Tác vụ tài liệu/báo cáo có thể lặp lại", "Tài liệu đầu vào + nhiều vòng sửa quy tắc + đầu ra thành công —— có thể trích xuất thành tác vụ chạy trực tiếp lần sau.", map[string]string{"input": "Tài liệu đầu vào (tệp đính kèm hoặc tham chiếu tệp)", "rules": "Quy tắc thống kê/định dạng (vòng sửa hoặc tham chiếu quy tắc)", "toolchain": "Chuỗi công cụ thành công", "output": "Đầu ra cuối (tệp đã ghi)"}},
+			"mcp-pipeline":        {"Quy trình xử lý MCP cố định", "Công cụ bên ngoài (MCP) + đầu ra định dạng cố định —— có thể trích xuất thành quy trình chạy lại khi đưa tài liệu mới vào.", map[string]string{"material": "Tài liệu đầu vào", "mcp": "Lời gọi công cụ MCP thành công", "output": "Đầu ra định dạng cố định"}},
+			"thread-to-workflow":  {"Trích xuất cuộc trò chuyện này thành quy trình", "Luồng này đã hoàn thành một việc nhiều bước —— có thể trích xuất thành Skill/quy trình để dùng lại bằng một câu lần sau.", map[string]string{"depth": "Đủ số vòng hoàn thiện (≥5 lượt người dùng)", "work": "Đầu ra thực tế (tệp hoặc nhiều công cụ)", "materials": "Tài liệu đã tích lũy (đối tượng đã tham chiếu)"}},
+		}
+	default:
+		return map[string]recipeText{
+			"repeatable-doc-task": {"可重复的文档/报表任务", "输入材料 + 多轮口径修正 + 成功产出 —— 可以提取成一个下次直接运行的任务。", map[string]string{"input": "输入材料（附件或文件引用）", "rules": "统计/格式口径（修正轮次或规则引用）", "toolchain": "成功的工具链", "output": "最终产出（写出的文件）"}},
+			"mcp-pipeline":        {"固定的 MCP 处理流程", "外部工具（MCP）+ 固定格式产出 —— 可以提取成放入新材料即可复跑的流程。", map[string]string{"material": "输入材料", "mcp": "成功的 MCP 工具调用", "output": "固定格式产出"}},
+			"thread-to-workflow":  {"把这次对话提炼成工作流", "这条线程已经跑通了一件多步骤的事 —— 可以提炼成 Skill/工作流，下次一句话复用。", map[string]string{"depth": "足够的来回打磨（≥5 个用户回合）", "work": "实际产出（文件或多种工具）", "materials": "沉淀的材料（引用过的对象）"}},
+		}
+	}
+}
+
+func localizedRecipes(language string) []recipe {
+	texts := recipeTexts(language)
+	out := make([]recipe, len(recipes))
+	copy(out, recipes)
+	for i := range out {
+		out[i].slots = slices.Clone(recipes[i].slots)
+		text, ok := texts[out[i].id]
+		if !ok {
+			continue
+		}
+		out[i].title, out[i].description = text.title, text.description
+		for j := range out[i].slots {
+			if label, ok := text.slots[out[i].slots[j].key]; ok {
+				out[i].slots[j].label = label
+			}
+		}
+	}
+	return out
+}
+
+type promptText struct {
+	intro, materials, session, anchor, output, mcp, tools, requirements string
+}
+
+func userMessageLabel(language string) string {
+	switch recipeLanguage(language) {
+	case "en":
+		return "User message"
+	case "ja":
+		return "ユーザーメッセージ"
+	case "ko":
+		return "사용자 메시지"
+	case "ru":
+		return "Сообщение пользователя"
+	case "tr":
+		return "Kullanıcı mesajı"
+	case "vi":
+		return "Tin nhắn người dùng"
+	default:
+		return "用户消息"
+	}
+}
+
+func promptForLanguage(language string) promptText {
+	switch recipeLanguage(language) {
+	case "en":
+		return promptText{"Extract the already-working “%s” in this thread into a reusable, traceable object (using the alchemy skill).", "Materials:", "- This conversation @", "- Key turn @", "- Output files: ", "- MCP tools used: ", "- Tools used: ", "Requirements: first read the referenced turns above to restore the conventions and workflow; choose the most suitable form (Skill / scheduled task / Agent / plan template) and create it directly; give it a task-appropriate name; after creating it, provide the object's alma:// reference and explain how to use it with one sentence next time."}
+	case "ja":
+		return promptText{"このスレッドで完了した「%s」を、再利用可能で追跡可能なオブジェクトとして抽出してください（alchemy スキルを使用）。", "資料：", "- この会話 @", "- 重要な往復 @", "- 出力ファイル: ", "- 使用した MCP ツール: ", "- 使用したツール: ", "要件：上の参照された往復を先に読み、基準と手順を復元してください。最適な形（Skill / 定期タスク / Agent / 計画テンプレート）を選んで直接作成し、タスクに合う名前を付けてください。作成後、オブジェクトの alma:// 参照と次回に一言で使う方法を示してください。"}
+	case "ko":
+		return promptText{"이 스레드에서 완료한 \"%s\"을(를) 재사용 가능하고 추적할 수 있는 객체로 추출해 주세요(alchemy skill 사용).", "자료:", "- 이 대화 @", "- 핵심 turn @", "- 결과 파일: ", "- 사용한 MCP 툴: ", "- 사용한 툴: ", "요구 사항: 위에서 인용한 turn을 먼저 읽고 기준과 흐름을 복원하세요. 가장 알맞은 형태(Skill / 예약 작업 / 에이전트 / 계획 템플릿)를 골라 직접 만들고, 작업에 맞는 이름을 지으세요. 만든 뒤 객체의 alma:// 참조와 다음에 한 문장으로 사용하는 방법을 알려 주세요."}
+	case "ru":
+		return promptText{"Извлеките уже выполненный в этой ветке процесс «%s» в пригодный для повторного использования и отслеживаемый объект (с помощью навыка alchemy).", "Материалы:", "- Этот разговор @", "- Ключевой ход @", "- Файлы результата: ", "- Использованные инструменты MCP: ", "- Использованные инструменты: ", "Требования: сначала прочитайте указанные выше ходы, чтобы восстановить правила и процесс; выберите подходящую форму (Skill / запланированная задача / Agent / шаблон плана) и создайте её; дайте имя по задаче; после создания укажите ссылку alma:// на объект и объясните, как использовать его в следующий раз одной фразой."}
+	case "tr":
+		return promptText{"Bu iş parçacığında tamamlanan “%s” sürecini yeniden kullanılabilir ve izlenebilir bir nesne olarak çıkarın (alchemy becerisini kullanın).", "Malzemeler:", "- Bu konuşma @", "- Önemli tur @", "- Çıktı dosyaları: ", "- Kullanılan MCP araçları: ", "- Kullanılan araçlar: ", "Gereksinimler: önce yukarıdaki referans verilen turları okuyup kuralları ve akışı yeniden oluşturun; en uygun biçimi (Skill / zamanlanmış görev / Agent / plan şablonu) seçip doğrudan oluşturun; göreve uygun bir ad verin; oluşturduktan sonra nesnenin alma:// referansını verin ve bir sonraki sefer tek cümleyle nasıl kullanılacağını açıklayın."}
+	case "vi":
+		return promptText{"Hãy trích xuất “%s” đã hoàn tất trong luồng này thành một đối tượng có thể tái sử dụng và truy vết (dùng kỹ năng alchemy).", "Tài liệu:", "- Cuộc trò chuyện này @", "- Lượt trao đổi chính @", "- Tệp đầu ra: ", "- Công cụ MCP đã dùng: ", "- Công cụ đã dùng: ", "Yêu cầu: trước hết đọc các lượt được tham chiếu ở trên để khôi phục quy tắc và quy trình; chọn dạng phù hợp nhất (Skill / tác vụ định kỳ / Agent / mẫu kế hoạch) và tạo trực tiếp; đặt tên phù hợp với tác vụ; sau khi tạo, đưa tham chiếu alma:// của đối tượng và giải thích cách dùng bằng một câu vào lần sau."}
+	default:
+		return promptText{"请把这条线程里已经跑通的「%s」提取成一个可复用、可追溯的对象（用 alchemy 炼丹炉技能）。", "材料：", "- 本次会话 @", "- 关键回合 @", "- 产出文件: ", "- 用到的 MCP 工具: ", "- 用到的工具: ", "要求：先读取上面引用的回合还原口径与流程；选择最合适的形态（Skill / 定时任务 / Agent / 计划模板）并直接创建；名字用中文、贴合任务；创建完成后给出对象的 alma:// 引用,并说明下次如何一句话使用。"}
+	}
+}
+
 // sanitizeReferenceLabel is core.ts sanitizeReferenceLabel; ok=false for
 // a cut through a surrogate pair.
 func sanitizeReferenceLabel(in string) (string, bool) {
@@ -347,7 +485,7 @@ func firstN(list []string, n int) []string {
 }
 
 // buildExtractPrompt is buildExtractPrompt.
-func buildExtractPrompt(rc *recipe, sg *recipeSignals, thread *jsonx.Object) (string, error) {
+func buildExtractPrompt(rc *recipe, sg *recipeSignals, thread *jsonx.Object, language string) (string, error) {
 	title := ""
 	if v := thread.Val("title"); jsonx.Truthy(v) {
 		var isStr bool
@@ -359,32 +497,33 @@ func buildExtractPrompt(rc *recipe, sg *recipeSignals, thread *jsonx.Object) (st
 	if !ok {
 		return "", httpx.DeferBecause("recipes: title label")
 	}
-	materials := []string{"- 本次会话 @[" + label + "](" + FormatURI("thread", sg.threadID) + ")"}
+	pt := promptForLanguage(language)
+	materials := []string{pt.session + "[" + label + "](" + FormatURI("thread", sg.threadID) + ")"}
 	for _, a := range firstAnchors(sg.userAnchors, 4) {
 		short, ok := clip(a.text, 30)
 		if !ok {
 			return "", httpx.DeferBecause("recipes: anchor cuts a surrogate pair")
 		}
 		if short == "" {
-			short = "用户消息"
+			short = userMessageLabel(language)
 		}
 		if label, ok = sanitizeReferenceLabel(short); !ok {
 			return "", httpx.DeferBecause("recipes: anchor label")
 		}
-		materials = append(materials, "- 关键回合 @["+label+"]("+FormatURI("thread", sg.threadID, "message", a.slotID)+")")
+		materials = append(materials, pt.anchor+"["+label+"]("+FormatURI("thread", sg.threadID, "message", a.slotID)+")")
 	}
 	if len(sg.filesWritten) > 0 {
-		materials = append(materials, "- 产出文件: "+strings.Join(firstN(sg.filesWritten, 5), ", "))
+		materials = append(materials, pt.output+strings.Join(firstN(sg.filesWritten, 5), ", "))
 	}
 	if len(sg.mcpToolNames) > 0 {
-		materials = append(materials, "- 用到的 MCP 工具: "+strings.Join(firstN(sg.mcpToolNames, 6), ", "))
+		materials = append(materials, pt.mcp+strings.Join(firstN(sg.mcpToolNames, 6), ", "))
 	}
 	if len(sg.toolNames) > 0 {
-		materials = append(materials, "- 用到的工具: "+strings.Join(firstN(sg.toolNames, 8), ", "))
+		materials = append(materials, pt.tools+strings.Join(firstN(sg.toolNames, 8), ", "))
 	}
-	lines := []string{"请把这条线程里已经跑通的「" + rc.title + "」提取成一个可复用、可追溯的对象（用 alchemy 炼丹炉技能）。", "", "材料："}
+	lines := []string{fmt.Sprintf(pt.intro, rc.title), "", pt.materials}
 	lines = append(lines, materials...)
-	lines = append(lines, "", "要求：先读取上面引用的回合还原口径与流程；选择最合适的形态（Skill / 定时任务 / Agent / 计划模板）并直接创建；名字用中文、贴合任务；创建完成后给出对象的 alma:// 引用,并说明下次如何一句话使用。")
+	lines = append(lines, "", pt.requirements)
 	return strings.Join(lines, "\n"), nil
 }
 
@@ -402,7 +541,7 @@ type readyRecipe struct {
 }
 
 // evaluateRecipes is evaluateRecipes inside tx.
-func evaluateRecipes(tx *sql.Tx, threadID string) (fresh, open []readyRecipe, all []any, err error) {
+func evaluateRecipes(tx *sql.Tx, threadID, language string) (fresh, open []readyRecipe, all []any, err error) {
 	sg, err := computeRecipeSignals(tx, threadID)
 	if err != nil {
 		return nil, nil, nil, err
@@ -421,8 +560,9 @@ func evaluateRecipes(tx *sql.Tx, threadID string) (fresh, open []readyRecipe, al
 	if meta, ok := jsonx.AsObject(thread.Val("metadata")); ok {
 		state, _ = jsonx.AsObject(meta.Val("recipeState"))
 	}
-	for i := range recipes {
-		rc := &recipes[i]
+	localized := localizedRecipes(language)
+	for i := range localized {
+		rc := &localized[i]
 		slots := make([]any, len(rc.slots))
 		every := true
 		for j, sl := range rc.slots {
@@ -434,7 +574,7 @@ func evaluateRecipes(tx *sql.Tx, threadID string) (fresh, open []readyRecipe, al
 		if !every {
 			continue
 		}
-		prompt, err := buildExtractPrompt(rc, sg, thread)
+		prompt, err := buildExtractPrompt(rc, sg, thread, language)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -502,7 +642,7 @@ func (s *Service) runRecipes(threadID string) {
 		// first; one Go cannot make leaves the whole run to Node.
 		err = threadshttp.WriteTx(ctx, db, func(tx *sql.Tx) error {
 			var err error
-			if fresh, _, _, err = evaluateRecipes(tx, threadID); err != nil {
+			if fresh, _, _, err = evaluateRecipes(tx, threadID, ""); err != nil {
 				return err
 			}
 			for _, rc := range fresh {
@@ -584,12 +724,13 @@ func (s *Service) getRecipes(w http.ResponseWriter, r *http.Request, _ []byte, _
 	if err := threadshttp.RepairForRead(r.Context(), db, threadID); err != nil {
 		return recipeDefer(err, "repair") // a repair only Node's read makes
 	}
+	language, _ := qstr(v, "lang")
 	tx, err := db.BeginTx(r.Context(), nil)
 	if err != nil {
 		return httpx.DeferBecause("db begin")
 	}
 	defer tx.Rollback() //nolint:errcheck
-	_, open, all, err := evaluateRecipes(tx, threadID)
+	_, open, all, err := evaluateRecipes(tx, threadID, language)
 	if err != nil {
 		return recipeDefer(err, "read error") // Node's 500 text, or its repairing read
 	}

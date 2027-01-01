@@ -73,11 +73,14 @@ type cvIndT struct {
 	editFocus bool
 	editDraft string
 
-	recipes []api.CVBannerRecipe
-	sugg    *api.CVBannerSuggestion
-	dlgOpen bool
-	dlgPres presence
-	dlg     cvSuggDlg
+	recipes      []api.CVBannerRecipe
+	recipeLang   string
+	recipeSeq    uint64
+	recipeHidden map[string]bool
+	sugg         *api.CVBannerSuggestion
+	dlgOpen      bool
+	dlgPres      presence
+	dlg          cvSuggDlg
 }
 
 type cvIndState struct {
@@ -121,6 +124,9 @@ func (a *App) cvIndAbove(c *ui.Context, p *theme.Palette, ts *threadState) {
 	if mounted {
 		a.cvIndMount(id, t)
 	}
+	if a.client != nil && t.recipeLang != i18n.Tag() {
+		a.cvRecipeFetch(id)
+	}
 	w.Children(func() {
 		generating := a.generating[id]
 		if t.plan != nil && t.plan.Exists && t.plan.Progress.Total > 0 {
@@ -131,9 +137,9 @@ func (a *App) cvIndAbove(c *ui.Context, p *theme.Palette, ts *threadState) {
 		}
 		a.cvRecipeBanner(c, p, id, t)
 		a.cvSuggestionBanner(c, p, id, t)
-		a.ssBanner(c, p, id)   // ss_scheduled_send.go: Sends “继续” at 15:00 · Send now
-		a.ux28Banner(c, p, id) // ux28_snooze.go: Snoozed until … · Wake now
-		a.ux38Banner(c, p, id) // ux38_archive.go: Archived · Unarchive
+		a.ssBanner(c, p, id)    // ss_scheduled_send.go: Sends “继续” at 15:00 · Send now
+		a.ux28Banner(c, p, id)  // ux28_snooze.go: Snoozed until … · Wake now
+		a.ux38Banner(c, p, id)  // ux38_archive.go: Archived · Unarchive
 		a.bgRunBanner(c, p, id) // ux_bg_runs.go: Background session · Keep in sidebar
 	})
 }

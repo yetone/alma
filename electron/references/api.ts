@@ -405,7 +405,7 @@ export function registerReferenceRoutes(app: Application, deps: ReferenceApiDeps
         const threadId = str(req.query.threadId);
         if (!threadId) return res.status(400).json({ error: 'threadId is required' });
         try {
-            const { open, all } = evaluateRecipes(threadId);
+            const { open, all } = evaluateRecipes(threadId, str(req.query.lang));
             return res.json({ threadId, open, all });
         } catch (err) {
             return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });

@@ -152,12 +152,13 @@ type CVBannerRecipe struct {
 	ExtractPrompt string `json:"extractPrompt"`
 }
 
-// CVBannerRecipes is getRecipes(threadId).open.
-func (c *Client) CVBannerRecipes(ctx context.Context, threadID string) ([]CVBannerRecipe, error) {
+// CVBannerRecipes is getRecipes(threadId, lang).open.
+func (c *Client) CVBannerRecipes(ctx context.Context, threadID, language string) ([]CVBannerRecipe, error) {
 	var out struct {
 		Open []CVBannerRecipe `json:"open"`
 	}
-	err := c.do(ctx, "GET", "/api/refs/recipes?threadId="+url.QueryEscape(threadID), nil, &out)
+	path := "/api/refs/recipes?threadId=" + url.QueryEscape(threadID) + "&lang=" + url.QueryEscape(language)
+	err := c.do(ctx, "GET", path, nil, &out)
 	return out.Open, err
 }
 

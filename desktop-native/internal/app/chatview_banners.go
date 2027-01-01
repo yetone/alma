@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -23,27 +24,91 @@ type cvSuggDlg struct {
 	revising, saving            bool
 }
 
+const (
+	cvRecipeFetchRetries    = 1
+	cvRecipeFetchRetryDelay = 100 * time.Millisecond
+)
+
 // cvBannerFetch is both banners' thread-entry effect.
 func (a *App) cvBannerFetch(id string) {
+	a.cvRecipeFetch(id)
+	a.cvSuggestionFetch(id)
+}
+
+func (a *App) cvRecipeFetch(id string) {
+	client := a.client
+	if client == nil {
+		return
+	}
+	t := a.cvIndThread(id)
+	lang := i18n.Tag()
+	t.recipeSeq++
+	seq := t.recipeSeq
+	t.recipeLang = lang
+	t.recipes = nil
+	a.cvRecipeFetchAttempt(id, lang, seq, 0, client)
+}
+
+func (a *App) cvRecipeFetchAttempt(id, lang string, seq uint64, attempt int, client *api.Client) {
+	go func() {
+		rs, err := client.CVBannerRecipes(a.ctx, id, lang)
+		a.update(func() {
+			t := a.cvIndThread(id)
+			if seq != t.recipeSeq || lang != i18n.Tag() || a.client != client {
+				return
+			}
+			if err != nil {
+				if attempt < cvRecipeFetchRetries {
+					time.AfterFunc(cvRecipeFetchRetryDelay, func() {
+						a.update(func() {
+							t := a.cvIndThread(id)
+							if seq != t.recipeSeq || lang != i18n.Tag() || a.client != client {
+								return
+							}
+							a.cvRecipeFetchAttempt(id, lang, seq, attempt+1, client)
+						})
+					})
+				}
+				return
+			}
+			if t.recipeHidden == nil {
+				t.recipeHidden = map[string]bool{}
+			}
+			open := make(map[string]bool, len(rs))
+			filtered := make([]api.CVBannerRecipe, 0, len(rs))
+			for _, r := range rs {
+				open[r.ID] = true
+				if !t.recipeHidden[r.ID] {
+					filtered = append(filtered, r)
+				}
+			}
+			for rid := range t.recipeHidden {
+				if !open[rid] {
+					delete(t.recipeHidden, rid)
+				}
+			}
+			t.recipes = filtered
+		})
+	}()
+}
+
+func (a *App) cvSuggestionFetch(id string) {
 	if a.client == nil {
 		return
 	}
 	go func() {
-		rs, rerr := a.client.CVBannerRecipes(a.ctx, id)
-		ss, serr := a.client.CVBannerSuggestions(a.ctx)
+		ss, err := a.client.CVBannerSuggestions(a.ctx)
 		a.update(func() {
-			t := a.cvIndThread(id)
-			if rerr == nil {
-				t.recipes = rs
+			if err != nil {
+				return
 			}
-			if serr == nil {
-				t.sugg = nil
-				for i := range ss {
-					if ss[i].Has(id) {
-						s := ss[i]
-						t.sugg = &s
-						break
-					}
+			t := a.cvIndThread(id)
+			t.sugg = nil
+			for i := range ss {
+				if ss[i].Has(id) {
+					s := ss[i]
+					t.sugg = &s
+					break
 				}
 			}
 		})
@@ -82,13 +147,9 @@ func (a *App) cvIndOnEvent(ev api.Event) {
 		if json.Unmarshal(ev.Data, &d) != nil || d.ThreadID == "" || d.Recipe == nil {
 			return
 		}
-		t := a.cvIndThread(d.ThreadID)
-		for i := range t.recipes {
-			if t.recipes[i].ID == d.Recipe.ID {
-				return
-			}
-		}
-		t.recipes = append(t.recipes, *d.Recipe)
+		// The broadcast has no per-client locale. Re-fetch only the recipe
+		// banner so an open suggestion dialog keeps its edits.
+		a.cvRecipeFetch(d.ThreadID)
 	case "project_suggestion":
 		var d api.CVBannerSuggestion
 		if json.Unmarshal(ev.Data, &d) != nil {
@@ -178,6 +239,11 @@ func (a *App) cvRecipeBanner(c *ui.Context, p *theme.Palette, id string, t *cvIn
 
 func (a *App) cvRecipeDrop(id, rid, state string) {
 	t := a.cvIndThread(id)
+	t.recipeSeq++
+	if t.recipeHidden == nil {
+		t.recipeHidden = map[string]bool{}
+	}
+	t.recipeHidden[rid] = true
 	next := t.recipes[:0:0]
 	for _, r := range t.recipes {
 		if r.ID != rid {
