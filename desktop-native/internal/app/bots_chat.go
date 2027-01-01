@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
@@ -77,11 +78,25 @@ func (a *App) botTypingBanner(c *ui.Context, p *theme.Palette, ts *threadState) 
 	if len(who) == 0 {
 		return
 	}
+	// The thinking behind the capsule (#360): a bot DM's reads the reasoning
+	// parts of its newest turn; a room relays each member's hidden-lane
+	// thinking to the room as room_reasoning_delta. Either way the pill opens
+	// on a click to show it.
+	text := botTurnReasoning(ts)
+	if room != nil {
+		text = a.roomReasonText(ts.id, who)
+	}
+	a.botsEnsureMaps()
+	hasReason := strings.TrimSpace(text) != ""
+	open := a.bots.capsuleOpen[ts.id] && hasReason
 	// AlignSelf(Start): the pill hugs its words instead of spanning the
 	// composer column, the way the phone's capsule does.
 	fill := p.Muted.Alpha(.45)
 	row := ui.Row(c.Key("bot-typing-"+ts.id)).AlignSelf(ui.Start).Margin(0, 0, 6.5, 0).Padding(4, 9.75).Gap(6.5).AlignItems(ui.Center).
 		Radius(radiusMd).Background(fill).Border(1, p.Border.Alpha(.5))
+	if hasReason {
+		row.Cursor(ui.CursorPointer)
+	}
 	row.Children(func() {
 		botCapsuleAvatars(c, p, who, fill.Over(p.Background))
 		label := botThinkingLine(who)
@@ -92,7 +107,128 @@ func (a *App) botTypingBanner(c *ui.Context, p *theme.Palette, ts *threadState) 
 			MaxLines(1).Ellipsis("…").MaxWidth(420).Shrink(1).MinWidth(0).Unselectable()
 		botSpeakingClock(c, p, ts.id)
 		p3ClockSpinner(c)
+		if hasReason {
+			// A chevron turns over when the capsule is open, as a fold's does.
+			ch := ui.Box(c.Key("cap-chev")).Size(13, 13).Shrink(0)
+			mcChevron(c, ch, open)
+			ch.Children(func() { ui.Icon(c, luChevronDown).Size(13, 13).TextColor(p.MutedForeground) })
+		}
 	})
+	if hasReason && row.Clicked() {
+		a.bots.capsuleOpen[ts.id] = !open
+		open = !open
+	}
+	if hasReason {
+		a.botCapsuleReasoning(c, p, ts, text, open)
+	}
+}
+
+// roomReasonText is a room capsule's thinking: the member that streamed most
+// recently (else the first speaker), with its name in front when more than
+// one thinks at once, so a room of several is never ambiguous about whose
+// thought shows (#360).
+func (a *App) roomReasonText(roomID string, who []api.BotAuthorMeta) string {
+	a.botsEnsureMaps()
+	byBot := a.bots.roomReason[roomID]
+	if len(byBot) == 0 {
+		return ""
+	}
+	id := a.bots.roomReasonLast[roomID]
+	if byBot[id] == "" {
+		for _, ba := range who {
+			if s := byBot[peerBotID(ba)]; s != "" {
+				id = peerBotID(ba)
+				break
+			}
+		}
+	}
+	text := strings.TrimSpace(byBot[id])
+	if text == "" {
+		return ""
+	}
+	var name string
+	for _, ba := range who {
+		if peerBotID(ba) == id {
+			name = ba.Name
+			break
+		}
+	}
+	if name != "" && len(who) > 1 {
+		return name + "\n\n" + text
+	}
+	return text
+}
+
+// botCapsuleReasoning is the capsule's expanded body (#360): this turn's
+// thinking, drawn as each delta lands so the bot's thought streams under the
+// pill while it generates, and readable after it ends. key is the scroll and
+// fold state; it is disjoint from botTurnReasoning's message-id key, so a DM
+// row and the capsule share neither.
+func (a *App) botCapsuleReasoning(c *ui.Context, p *theme.Palette, ts *threadState, text string, open bool) {
+	a.msgCollapse(c, "bot-cap-capsule:"+ts.id, open, func() {
+		body := ui.Column(c.Key("bot-cap-body")).Margin(4, 0, 6.5, 0).AlignSelf(ui.Start).
+			MaxWidth(420).Padding(8, 10).Radius(radiusMd).
+			Background(p.Muted.Alpha(.3)).Border(1, p.Border.Alpha(.5)).Gap(6.5)
+		body.Children(func() {
+			sc := ui.Scroll(c.Key("bot-cap-scroll")).MaxHeight(220).TrackScroll(a.botCapsuleReasonScroll(ts.id))
+			sc.Children(func() {
+				shown, cut := msgCapText(text)
+				markdown.View(c, shown, a.w5ReasonOptions(p))
+				if cut {
+					a.msgHugeNote(c, p, p.MutedForeground, "bot-cap-"+ts.id, shown, text)
+				}
+			})
+		})
+	})
+}
+
+// botCapsuleReasonScroll is the expanded capsule's scroll state, kept per
+// thread so the thought does not jump back to its top each frame.
+func (a *App) botCapsuleReasonScroll(threadID string) *ui.ScrollState {
+	a.botsEnsureMaps()
+	if a.bots.capScrols == nil {
+		a.bots.capScrols = map[string]*ui.ScrollState{}
+	}
+	st := a.bots.capScrols[threadID]
+	if st == nil {
+		st = &ui.ScrollState{}
+		a.bots.capScrols[threadID] = st
+	}
+	return st
+}
+
+// botTurnReasoning is the reasoning the newest turn has written: the
+// reasoning parts of the last assistant message, joined. A turn that is
+// still thinking has no message row yet, so its live thought arrives one
+// delta at a time into that row (events.go onDeltas → writeLive).
+func botTurnReasoning(ts *threadState) string {
+	if ts == nil || ts.data == nil {
+		return ""
+	}
+	msgs := ts.data.Messages
+	for i := len(msgs) - 1; i >= 0; i-- {
+		m := &msgs[i]
+		switch m.Role() {
+		case "user":
+			return ""
+		case "assistant":
+		default:
+			continue
+		}
+		var b strings.Builder
+		for j := range m.Message.Parts {
+			pt := &m.Message.Parts[j]
+			if pt.Type != "reasoning" {
+				continue
+			}
+			if b.Len() > 0 {
+				b.WriteString("\n\n")
+			}
+			b.WriteString(pt.Text)
+		}
+		return strings.TrimSpace(b.String())
+	}
+	return ""
 }
 
 // botThinkingLine is who is thinking, as a group chat says who is typing.

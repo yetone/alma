@@ -1104,6 +1104,11 @@ func (o *Orchestrator) ObserveThreadEvent(frame []byte) {
 		o.observeRename(top)
 		return
 	}
+	if typ == "message_delta" {
+		o.laneAlive(top)
+		o.relayLaneDeltaFrame(top)
+		return
+	}
 	if typ != "generation_completed" && typ != "generation_stopped" && typ != "generation_error" {
 		o.laneAlive(top)
 		return
@@ -1181,6 +1186,26 @@ func namesFromChats(ctx context.Context, db *sql.DB, threadID string) int64 {
 	}
 	n, _ := res.RowsAffected()
 	return n
+}
+
+// relayLaneDeltaFrame relays a hidden lane's streaming reasoning to its room
+// (#360): a message_delta frame's data names the lane thread and its deltas;
+// only a lane's reasoning is passed on, so no other thread's delta costs a
+// lookup.
+func (o *Orchestrator) relayLaneDeltaFrame(top *jsonx.Object) {
+	data, ok := jsonx.AsObject(top.Val("data"))
+	if !ok || data == nil {
+		return
+	}
+	lane, _ := data.Val("threadId").(string)
+	if lane == "" {
+		return
+	}
+	deltas, _ := data.Val("deltas").([]any)
+	if len(deltas) == 0 {
+		return
+	}
+	o.relayLaneReasoning(lane, deltas)
 }
 
 func (o *Orchestrator) onTurnCompleted(ctx context.Context, threadID string, data *jsonx.Object) {

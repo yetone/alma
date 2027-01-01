@@ -1011,3 +1011,101 @@ func TestBotIMAttemptCompletion(t *testing.T) {
 		t.Errorf("silent sentinel leaked into Bot IM stream: %q", texts)
 	}
 }
+
+// TestBotDMCapsuleExpandsReasoning: a bot DM's speaking capsule opens on a
+// click (#360): this turn's thinking shows under the pill, folded again by
+// another click. The thought comes from the reasoning parts of the live
+// streamed reply.
+func TestBotDMCapsuleExpandsReasoning(t *testing.T) {
+	dm := "th_bot_dm_capsule"
+	a := New()
+	a.botsEnsureMaps()
+	a.bots.bots = []api.BotProfile{{ID: "designer", Slug: "designer", Name: "Designer", Color: "#c084fc",
+		DmThreadID: &dm, Enabled: true}}
+	a.generating[dm] = true
+	a.bots.speaking[dm] = &api.BotAuthorMeta{BotID: "designer", Slug: "designer", Name: "Designer", Color: ptr("#c084fc")}
+	ux50Since[dm] = time.Now()
+	t.Cleanup(func() {
+		delete(ux50Since, dm)
+		delete(a.generating, dm)
+		a.Close()
+	})
+	base := time.Date(2026, 12, 20, 15, 41, 0, 0, time.UTC)
+	ts := a.state(dm)
+	ts.data = &api.ThreadWithMessages{Thread: api.Thread{ID: dm, Title: "Designer"}}
+	ts.data.Messages = []api.Message{
+		botIMMsgAt(t, "u1", "user", base, map[string]any{"type": "text", "text": "在吗"}),
+		botIMMsgAt(t, "b1", "assistant", base.Add(3*time.Second),
+			map[string]any{"type": "reasoning", "text": "LIVE_THOUGHT_TEXT", "state": "streaming"}),
+	}
+
+	tt := botIMTester(t, a, ts, false, false, 420)
+	botIMPump(tt)
+	if tt.HasText("LIVE_THOUGHT_TEXT") {
+		t.Fatalf("the thought shows before the capsule is opened: %q", tt.Texts())
+	}
+	// The capsule (named by the bot thinking) opens the fold.
+	if err := tt.Click(i18n.T("bots.thinking", "", "name", "Designer")); err != nil {
+		t.Fatalf("click capsule: %v; texts: %q", err, tt.Texts())
+	}
+	botIMPump(tt)
+	if !tt.HasText("LIVE_THOUGHT_TEXT") {
+		t.Fatalf("the thought does not show after opening the capsule: %q", tt.Texts())
+	}
+	// A second click folds it away.
+	if err := tt.Click(i18n.T("bots.thinking", "", "name", "Designer")); err != nil {
+		t.Fatalf("click capsule again: %v", err)
+	}
+	botIMPump(tt)
+	if tt.HasText("LIVE_THOUGHT_TEXT") {
+		t.Fatalf("the thought still shows after folding the capsule: %q", tt.Texts())
+	}
+}
+
+// TestBotRoomCapsuleExpandsReasoning: a room's speaking capsule opens too
+// (#360): the member's thinking, relayed from its hidden lane as
+// room_reasoning_delta, shows under the pill and folds again. With two
+// members thinking, the one that streamed most recently is the one shown.
+func TestBotRoomCapsuleExpandsReasoning(t *testing.T) {
+	a, ts, _, thread := botRoomFixture(t)
+	ring := i18n.T("bots.thinkingMore", "", "a", "Designer", "n", 2)
+
+	tt := botIMTester(t, a, ts, false, false, 420)
+	botIMPump(tt)
+	// Relayed thinking for two members, Designer last.
+	ev := func(botID, text string) {
+		data, _ := json.Marshal(map[string]any{"threadId": thread, "botId": botID, "delta": "", "text": text})
+		a.botsOnEvent(api.Event{Type: "room_reasoning_delta", Data: data})
+	}
+	ev("alma", "ALMA_THOUGHT")
+	ev("designer", "DESIGNER_THOUGHT")
+	botIMPump(tt)
+	if tt.HasText("DESIGNER_THOUGHT") || tt.HasText("ALMA_THOUGHT") {
+		t.Fatalf("a room's thought shows before the capsule is opened: %q", tt.Texts())
+	}
+	if err := tt.Click(ring); err != nil {
+		t.Fatalf("click room capsule: %v; texts: %q", err, tt.Texts())
+	}
+	botIMPump(tt)
+	if !tt.HasText("DESIGNER_THOUGHT") {
+		t.Fatalf("the room's latest thought does not show after opening: %q", tt.Texts())
+	}
+	if tt.HasText("ALMA_THOUGHT") {
+		t.Fatalf("a member that did not stream last shows: %q", tt.Texts())
+	}
+	// Folding it away hides the thought again.
+	if err := tt.Click(ring); err != nil {
+		t.Fatalf("click room capsule again: %v", err)
+	}
+	botIMPump(tt)
+	if tt.HasText("DESIGNER_THOUGHT") {
+		t.Fatalf("the room's thought still shows after folding: %q", tt.Texts())
+	}
+	// A room turn ending (thread_generating:false) clears the buffers, so a
+	// new turn does not open onto an old turn's thought.
+	data, _ := json.Marshal(map[string]any{"id": thread, "isGenerating": false})
+	a.botsOnEvent(api.Event{Type: "thread_generating", Data: data})
+	if len(a.bots.roomReason) != 0 {
+		t.Fatalf("the room's buffers survive a turn's end: %v", a.bots.roomReason)
+	}
+}

@@ -330,6 +330,11 @@ type roomRunner struct {
 	// putOff: the run at work left its answer to a later try. The try's
 	// timer (retry) can fire before the run has ended, so it is no sign.
 	putOff bool
+	// reasoning is the thinking this bot's current turn has written, as the
+	// lane's reasoning parts have streamed so far (relayed to the room so the
+	// capsule above the composer can show it, #360). Reset when the turn
+	// starts. Guarded by o.mu.
+	reasoning string
 }
 
 // roomLaneState is a room's concurrent floor.
@@ -1496,6 +1501,7 @@ func (o *Orchestrator) laneTurn(ctx context.Context, host RoomHost, opts StartBo
 		// be read as this turn's, or its old words are posted as the answer.
 		shown := host.ThreadMessageCount(ctx, lane)
 		ch := o.waitLane(lane)
+		o.resetLaneReasoning(lane)
 		err := host.StartBotTurn(ctx, opts)
 		if err == nil {
 			return o.laneEnd(ctx, host, lane, ch, shown)
@@ -1652,6 +1658,67 @@ func laneResult(ctx context.Context, host RoomHost, d laneDone) laneOutcome {
 		}
 	}
 	return out
+}
+
+// resetLaneReasoning clears the thinking a lane's runner has relayed so far:
+// the lane is about to start a new turn (#360).
+func (o *Orchestrator) resetLaneReasoning(lane string) {
+	o.mu.Lock()
+	if r := o.laneOwners[lane]; r != nil {
+		r.reasoning = ""
+	}
+	o.mu.Unlock()
+}
+
+// relayLaneReasoning is one streaming message_delta of a hidden lane: the
+// reasoning text_append deltas of a bot's turn are broadcast to the room as
+// room_reasoning_delta, so the speaking capsule above the composer shows the
+// bot's thought as it streams. The member posts only its answer to the room;
+// the thought stays in the hidden lane, so without this relay a client saw
+// the capsule's clock but never the thinking behind it (#360).
+func (o *Orchestrator) relayLaneReasoning(lane string, deltas []any) {
+	o.mu.Lock()
+	r := o.laneOwners[lane]
+	o.mu.Unlock()
+	if r == nil {
+		return
+	}
+	var add strings.Builder
+	for _, v := range deltas {
+		d, ok := jsonx.AsObject(v)
+		if !ok || d == nil {
+			continue
+		}
+		if typ, _ := d.Val("type").(string); typ != "text_append" {
+			continue
+		}
+		if pt, _ := d.Val("partType").(string); pt != "reasoning" {
+			continue
+		}
+		if s, _ := d.Val("text").(string); s != "" {
+			add.WriteString(s)
+		}
+	}
+	if add.Len() == 0 {
+		return
+	}
+	o.mu.Lock()
+	if cur := o.laneOwners[lane]; cur != r {
+		o.mu.Unlock()
+		return
+	}
+	r.reasoning += add.String()
+	roomThreadID, botID, text := r.room, r.botID, r.reasoning
+	o.mu.Unlock()
+	host := o.getHost()
+	if host == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	host.Broadcast(ctx, "room_reasoning_delta", map[string]any{
+		"threadId": roomThreadID, "botId": botID, "delta": add.String(), "text": text,
+	})
 }
 
 // observeLane hands a lane's end-of-turn frame to the run waiting for it.

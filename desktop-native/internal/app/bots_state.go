@@ -51,6 +51,16 @@ type botsState struct {
 	roomMemberAddOpen string
 	roomMembersFor    string
 	roomMembersPres   presence
+	// capsuleOpen is whether a bot DM's or room's speaking capsule above the
+	// composer is expanded to show this turn's reasoning (#360), by thread id.
+	capsuleOpen map[string]bool
+	// capScrols is each expanded capsule's scroll state, per thread.
+	capScrols map[string]*ui.ScrollState
+	// roomReason is a room's members' thinking so far, relayed from their
+	// hidden lanes (room_reasoning_delta), by room thread and bot id (#360);
+	// roomReasonLast is the member that streamed most recently.
+	roomReason     map[string]map[string]string
+	roomReasonLast map[string]string
 
 	// imLists and imW are the bot rooms' and bot DMs' IM stream
 	// (bots_im.go): each thread's list, and its width as last laid out.
@@ -78,6 +88,13 @@ func (a *App) botsEnsureMaps() {
 	}
 	if a.bots.goalCollapsed == nil {
 		a.bots.goalCollapsed = map[string]bool{}
+	}
+	if a.bots.capsuleOpen == nil {
+		a.bots.capsuleOpen = map[string]bool{}
+	}
+	if a.bots.roomReason == nil {
+		a.bots.roomReason = map[string]map[string]string{}
+		a.bots.roomReasonLast = map[string]string{}
 	}
 	if a.bots.imLists == nil {
 		a.bots.imLists = map[string]*ui.ListState{}
@@ -208,8 +225,31 @@ func (a *App) botsOnEvent(ev api.Event) {
 				if a.botRoomFor(d.ID) != nil {
 					a.bots.thinking[d.ID] = nil
 					a.bots.thinkingAt[d.ID] = time.Now()
+					// The turn is over: its thinking is done, and the next
+					// turn's buffers start clean (#360).
+					delete(a.bots.roomReason, d.ID)
+					delete(a.bots.roomReasonLast, d.ID)
 				}
 			}
+		}
+	case "room_reasoning_delta":
+		var d struct {
+			ThreadID string `json:"threadId"`
+			BotID    string `json:"botId"`
+			Delta    string `json:"delta"`
+			Text     string `json:"text"`
+		}
+		if json.Unmarshal(ev.Data, &d) == nil && d.ThreadID != "" && d.BotID != "" {
+			byBot := a.bots.roomReason[d.ThreadID]
+			if byBot == nil {
+				byBot = map[string]string{}
+				a.bots.roomReason[d.ThreadID] = byBot
+			}
+			// Text is the whole thought so far; a client that heard an
+			// earlier frame has the same prefix, so this keeps it in order
+			// even if a delta frame is missed.
+			byBot[d.BotID] = d.Text
+			a.bots.roomReasonLast[d.ThreadID] = d.BotID
 		}
 	}
 }
