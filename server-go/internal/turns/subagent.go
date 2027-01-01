@@ -20,6 +20,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/ai/providerutils"
+	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/turnprep"
 )
@@ -560,7 +561,21 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 	live, endLive := beginSubagentLive(in.RunID, in.ThreadID, cancel) // alma subagent send/stop
 	defer endLive()
 
-	instructions := ai.InstructionsText(r.subagentSystemPrompt(ctx, in))
+	systemPrompt := r.subagentSystemPrompt(ctx, in)
+	instructions := ai.InstructionsText(systemPrompt)
+	cacheProvider := subagentCacheProviderType(in, model)
+	if cacheProvider != "" {
+		sysParts := 0
+		if jsonx.TrimJS(systemPrompt) != "" {
+			if sys := buildSystemWithCacheControl(systemPrompt, cacheProvider); len(sys) > 0 {
+				instructions = ai.InstructionsMessages(sys...)
+				sysParts = len(sys)
+			}
+		} else if cacheMessageLevel(cacheProvider) {
+			instructions = ai.InstructionsMessages()
+		}
+		log.Printf("[PromptCache] Applied cache markers for %s subagent %s (system: %d part(s), messages: last 2 marked)", cacheProvider, in.RunID, sysParts)
+	}
 	headers := subagentRunHeaders(in)
 	curMessages := []ai.ModelMessage{ai.UserMessage(in.Prompt)}
 	var (
@@ -651,20 +666,26 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 				if len(statelessKeys) > 0 {
 					stepMessages = stripUnpersistedResponseItemIDs(messages, statelessKeys)
 				}
-				lastPreparedMsgs = append([]ai.ModelMessage(nil), stepMessages...)
 				lastPreparedStep = globalStep
 				lastStepUsage, lastStepTools, _ = subagentStepUsage(oGlobal)
-				if msgs, ok := finalReportStep(globalStep, maxSteps, stepMessages); ok {
-					lastPreparedMsgs = append([]ai.ModelMessage(nil), msgs...)
-					return &ai.PrepareStepResult{ToolChoice: &ai.ToolChoice{Type: "none"}, Messages: msgs}, nil
+				finalMsgs := stepMessages
+				var toolChoice *ai.ToolChoice
+				modified := len(statelessKeys) > 0 || compacted || stripped || steered
+				if msgs, ok := finalReportStep(globalStep, maxSteps, finalMsgs); ok {
+					finalMsgs = msgs
+					toolChoice = &ai.ToolChoice{Type: "none"}
+					modified = true
+				} else if note := budgetNote(globalStep, maxSteps); note != "" {
+					finalMsgs = append(append([]ai.ModelMessage{}, finalMsgs...), ai.UserMessage(note))
+					modified = true
 				}
-				if note := budgetNote(globalStep, maxSteps); note != "" {
-					withNote := append(append([]ai.ModelMessage{}, stepMessages...), ai.UserMessage(note))
-					lastPreparedMsgs = append([]ai.ModelMessage(nil), withNote...)
-					return &ai.PrepareStepResult{Messages: withNote}, nil
+				if cacheProvider != "" {
+					finalMsgs = refreshCacheMarkers(finalMsgs, cacheProvider)
+					modified = true
 				}
-				if len(statelessKeys) > 0 || compacted || stripped || steered {
-					return &ai.PrepareStepResult{Messages: stepMessages}, nil
+				lastPreparedMsgs = append([]ai.ModelMessage(nil), finalMsgs...)
+				if modified {
+					return &ai.PrepareStepResult{ToolChoice: toolChoice, Messages: finalMsgs}, nil
 				}
 				return nil, nil
 			},
@@ -1330,6 +1351,51 @@ func subagentSessionHeaders(h *jsjson.Object, session string) *jsjson.Object {
 	}
 	out.Set("x-session-id", session)
 	return out
+}
+
+// subagentCacheProviderType returns the prompt-cache provider family when the
+// subagent runs on an explicit-breakpoint provider (Anthropic Messages,
+// Bedrock, or OpenRouter), or "" for providers that cache automatically or do
+// not use Anthropic-style cache_control breakpoints.
+func subagentCacheProviderType(in *SubagentRequest, model provider.LanguageModel) string {
+	// Check the built LanguageModel's wire provider first: providers such as
+	// kimi-coding-plan, claude-subscription, custom (apiFormat=anthropic),
+	// cloudflare-ai-gateway (/anthropic), and opencode-go (anthropic) all
+	// build an "anthropic.messages" model even when EffectiveProviderType is
+	// omitted or set to "custom".
+	if model != nil {
+		mp := strings.ToLower(model.Provider())
+		switch {
+		case mp == "anthropic.messages" || mp == "anthropic":
+			return "anthropic"
+		case mp == "amazon-bedrock" || strings.HasPrefix(mp, "amazon-bedrock.") || mp == "bedrock" || strings.HasPrefix(mp, "bedrock."):
+			return "bedrock"
+		case mp == "openrouter" || strings.HasPrefix(mp, "openrouter."):
+			return "openrouter"
+		}
+	}
+	if in == nil {
+		return ""
+	}
+	var cands []string
+	if in.EffectiveProviderType != "" {
+		cands = append(cands, in.EffectiveProviderType)
+	}
+	if in.Provider != nil && in.Provider.Type != "" {
+		cands = append(cands, in.Provider.Type)
+	}
+	for _, cand := range cands {
+		c := strings.ToLower(cand)
+		switch {
+		case strings.Contains(c, "anthropic"):
+			return "anthropic"
+		case strings.Contains(c, "bedrock"):
+			return "bedrock"
+		case strings.Contains(c, "openrouter"):
+			return "openrouter"
+		}
+	}
+	return ""
 }
 
 // subagentRunHeaders: the run's headers, naming its own session when Node's
