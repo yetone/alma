@@ -64,11 +64,11 @@ func (rt *n3aReplyTo) syncPrimaryCite() {
 	rt.Excerpt = n3aReplyExcerpt(first.Text)
 }
 
-// n3aAddCite stacks rt's cite onto threadID's pending quotes (deduplicating
-// identical passages), or sets it when no quotes are pending yet.
-func (a *App) n3aAddCite(threadID string, rt *n3aReplyTo) {
+// n3aAddCite stacks rt's cite onto threadID's pending quotes and returns
+// the passage to focus, reusing the existing one for a duplicate.
+func (a *App) n3aAddCite(threadID string, rt *n3aReplyTo) *msgCite {
 	if rt == nil {
-		return
+		return nil
 	}
 	s := a.n3aS()
 	cur := s.pending[threadID]
@@ -77,7 +77,7 @@ func (a *App) n3aAddCite(threadID string, rt *n3aReplyTo) {
 			rt.cites = []*msgCite{rt.cite}
 		}
 		s.pending[threadID] = rt
-		return
+		return rt.cite
 	}
 	if len(cur.cites) == 0 && cur.cite != nil {
 		cur.cites = []*msgCite{cur.cite}
@@ -85,7 +85,7 @@ func (a *App) n3aAddCite(threadID string, rt *n3aReplyTo) {
 	for _, existing := range cur.cites {
 		if existing.MessageID == rt.cite.MessageID && existing.Text == rt.cite.Text &&
 			existing.Prefix == rt.cite.Prefix && existing.Suffix == rt.cite.Suffix {
-			return
+			return existing
 		}
 	}
 	if len(cur.cites) == 1 && strings.TrimSpace(cur.cites[0].Note) == "" && strings.TrimSpace(a.draft[threadID]) != "" {
@@ -98,6 +98,7 @@ func (a *App) n3aAddCite(threadID string, rt *n3aReplyTo) {
 	}
 	cur.cites = append(cur.cites, rt.cite)
 	cur.syncPrimaryCite()
+	return rt.cite
 }
 
 // n3aDropCite removes the cite at idx from threadID's pending quotes, or
@@ -137,6 +138,9 @@ type n3aState struct {
 	// focus asks the composer of a thread for the caret (Reply puts it
 	// there, like Telegram).
 	focus map[string]bool
+	// A selected passage gets first choice of the caret when it has its
+	// own reply field. A single quote or side chat uses the main field.
+	focusNote map[string]*msgCite
 
 	menu  *n3aMenu
 	flash *n3aFlash
@@ -161,6 +165,7 @@ func (a *App) n3aS() *n3aState {
 		s.pending = map[string]*n3aReplyTo{}
 		s.queued = map[string]*n3aReplyTo{}
 		s.focus = map[string]bool{}
+		s.focusNote = map[string]*msgCite{}
 		s.react = map[string]map[string]n3aReactOp{}
 		s.reactQ = map[string][]n3aReactReq{}
 		s.reactOn = map[string]bool{}
@@ -418,6 +423,7 @@ func n3aReplyPut(payload map[string]any, rt *n3aReplyTo) {
 // n3aTakeFocus reports whether the composer of key is to take the caret.
 func (a *App) n3aTakeFocus(key string) bool {
 	s := a.n3aS()
+	delete(s.focusNote, key) // no matching note field took the request
 	if !s.focus[key] {
 		return false
 	}

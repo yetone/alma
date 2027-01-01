@@ -296,12 +296,12 @@ func msgSelAnchor(sel ui.TextSelection) (float32, float32) {
 
 // msgSelQuote is the Quote button: the selection as a reply's quote, or,
 // where the message cannot carry one (a bubble not yet saved, a tool's
-// row), as a Markdown quote at the end of the draft. Either way the
-// composer takes the caret.
+// row), as a Markdown quote at the end of the draft. Focus the new
+// passage's reply field when there is one, otherwise the composer.
 func (a *App) msgSelQuote(ts *threadState, threadID, msgID, text string, parts []ui.SelectedText) {
 	s := a.n3aS()
 	if rt := ctBuild(ts, msgID, text, parts); rt != nil {
-		a.n3aAddCite(threadID, rt)
+		s.focusNote[threadID] = a.n3aAddCite(threadID, rt)
 	} else {
 		a.draft[threadID] = hdcQuoteInto(a.draft[threadID], text)
 	}

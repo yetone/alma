@@ -409,7 +409,7 @@ func (a *App) ctComposerBar(c *ui.Context, p *theme.Palette, key string, rt *n3a
 			ctPendingBar(c, p, func() {
 				a.ctCard(c, p, ts, cardKey, item, p.Foreground)
 				if len(cites) > 1 {
-					a.ctNoteInput(c, p, key, idx, item, len(cites))
+					a.ctNoteInput(c, p, key, idx, cites)
 				}
 			}, func() {
 				a.n3aDropCite(key, idx)
@@ -419,15 +419,12 @@ func (a *App) ctComposerBar(c *ui.Context, p *theme.Palette, key string, rt *n3a
 	}
 }
 
-// ctNoteFocus is the note input of a composer to take the caret next, by
-// composer key: Return in one note moves on to the next.
-var ctNoteFocus = map[*App]map[string]int{}
-
 // ctNoteInput is the reply to one quoted passage, under its card: once two
 // or more passages are quoted each can be answered on its own, and the
 // turn carries every passage with its reply. Return goes on to the next
 // passage's, then to the composer.
-func (a *App) ctNoteInput(c *ui.Context, p *theme.Palette, key string, idx int, ct *msgCite, n int) {
+func (a *App) ctNoteInput(c *ui.Context, p *theme.Palette, key string, idx int, cites []*msgCite) {
+	ct := cites[idx]
 	ph := i18n.T("chat.reply.notePlaceholder", "Reply to this passage…")
 	in := ui.TextInputBase(c.Key("ct-cite-note"), &ct.Note).FillWidth().Height(26).Margin(3.25, 0, 0, 0).
 		Padding(0, 8.125).Radius(radiusMd).Border(1, p.Border.Alpha(.7)).
@@ -436,23 +433,21 @@ func (a *App) ctNoteInput(c *ui.Context, p *theme.Palette, key string, idx int, 
 	if in.Focused() {
 		in.BorderColor(p.Ring)
 	}
-	if m := ctNoteFocus[a]; m != nil {
-		if want, ok := m[key]; ok && want == idx {
-			delete(m, key)
-			in.Focus()
-		}
+	s := a.n3aS()
+	if s.focusNote[key] == ct {
+		delete(s.focusNote, key)
+		delete(s.focus, key) // the main field is drawn after the notes
+		in.Focus()
 	}
 	if in.Submitted() {
-		if idx+1 < n {
-			if ctNoteFocus[a] == nil {
-				ctNoteFocus[a] = map[string]int{}
-			}
-			ctNoteFocus[a][key] = idx + 1
+		if idx+1 < len(cites) {
+			s.focusNote[key] = cites[idx+1]
 		} else {
-			a.n3aS().focus[key] = true
+			s.focus[key] = true
 		}
 	}
 }
+
 // ctPendingBar lays a pending cite's card out beside the button that
 // drops it (cancel).
 func ctPendingBar(c *ui.Context, p *theme.Palette, card func(), cancel func()) {
