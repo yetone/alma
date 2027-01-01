@@ -162,7 +162,7 @@ func TestG202gX11ScreenShots(t *testing.T) {
 	if err := s.Input(ctx, in); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"mousemove", "--sync", "2880", "540", "click", "1"}; !reflect.DeepEqual(r.keys[len(r.keys)-1], want) {
+	if want := []string{"mousemove", "2880", "540", "click", "1"}; !reflect.DeepEqual(r.keys[len(r.keys)-1], want) {
 		t.Fatal(r.keys)
 	}
 

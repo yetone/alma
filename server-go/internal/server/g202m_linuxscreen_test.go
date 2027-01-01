@@ -181,7 +181,7 @@ func TestG202mHostedX11(t *testing.T) {
 	if err := own.Input(context.Background(), click); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.of("xdotool"); len(got) != 1 || got[0] != "xdotool mousemove --sync 2880 540 click 1" {
+	if got := f.of("xdotool"); len(got) != 1 || got[0] != "xdotool mousemove 2880 540 click 1" {
 		t.Fatal(got)
 	}
 	list, _ := own.Displays(context.Background())

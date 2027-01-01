@@ -538,7 +538,8 @@ func (in *XdotoolInput) Input(a *jsonx.Object) error {
 	}
 	switch a.Val("kind") {
 	case "pointer":
-		move := append([]string{"mousemove", "--sync"}, at()...)
+		// One command keeps the move before the button. Older xdotool --sync stalls on a tap in place.
+		move := append([]string{"mousemove"}, at()...)
 		switch a.Val("action") {
 		case "move":
 			return in.Run(move)

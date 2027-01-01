@@ -617,9 +617,14 @@ func TestG202aXdotoolInput(t *testing.T) {
 		return o
 	}
 	for _, e := range []*jsonx.Object{
+		// A tap where the pointer already sits must still send the button.
+		ev("kind", "pointer", "action", "move", "x", 0.5, "y", 0.5),
 		ev("kind", "pointer", "action", "click", "x", 0.5, "y", 0.5),
 		ev("kind", "pointer", "action", "down", "button", "right", "x", 0.0, "y", 1.0, "display_id", 1.0),
+		ev("kind", "pointer", "action", "up", "button", "right", "x", 0.0, "y", 1.0, "display_id", 1.0),
 		ev("kind", "pointer", "action", "double", "x", 0.25, "y", 0.25),
+		ev("kind", "pointer", "action", "right", "x", 0.5, "y", 0.5),
+		ev("kind", "pointer", "action", "middle", "x", 0.5, "y", 0.5),
 		ev("kind", "scroll", "dx", 0.0, "dy", 30.0, "x", 0.5, "y", 0.5),
 		ev("kind", "scroll", "dx", -90.0, "dy", 60.0, "x", 0.5, "y", 0.5),
 		ev("kind", "key", "key", "cmd+c"),
@@ -630,9 +635,13 @@ func TestG202aXdotoolInput(t *testing.T) {
 		}
 	}
 	want := []string{
-		"mousemove --sync 1280 800 click 1",
-		"mousemove --sync 1280 1080 mousedown 3",
-		"mousemove --sync 640 400 click --repeat 2 --delay 30 1",
+		"mousemove 1280 800",
+		"mousemove 1280 800 click 1",
+		"mousemove 1280 1080 mousedown 3",
+		"mousemove 1280 1080 mouseup 3",
+		"mousemove 640 400 click --repeat 2 --delay 30 1",
+		"mousemove 1280 800 click 3",
+		"mousemove 1280 800 click 2",
 		"mousemove 1280 800 click --repeat 2 --delay 0 4 click --repeat 2 --delay 0 7",
 		"key --clearmodifiers ctrl+c",
 		"type --clearmodifiers --delay 0 -- hi -there",

@@ -1207,7 +1207,8 @@ export function createLinuxInput(place: (displayId?: number) => Place = display)
     return async (args: RemoteInputArgs): Promise<void> => {
         switch (args.kind) {
             case 'pointer': {
-                const move = ['mousemove', '--sync', ...at(args.x, args.y, args.display_id)];
+                // One command keeps the move before the button. Older xdotool --sync stalls on a tap in place.
+                const move = ['mousemove', ...at(args.x, args.y, args.display_id)];
                 switch (args.action) {
                     case 'move':
                         return xdotool(move);
