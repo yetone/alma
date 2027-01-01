@@ -15,6 +15,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
+
 // PaneSourcesOptions are what the readers reach outside: herdr, the hub,
 // the clock and the files of this computer.
 type PaneSourcesOptions struct {
@@ -83,17 +84,17 @@ type PaneSources struct {
 	o     PaneSourcesOptions
 	panes paneIndex // PaneSession's lookup
 
-	Readers *PaneReaders
-	Turns   *PaneTurnTitles
-	Held    *HeldPi
-	Attach  *herdrtranscript.ClaudeAttached
-	Active  *LastActive
-	Agy     *herdrtranscript.AgySessions
-	opencode, dim  *titledSessions
-	grok           *herdrtranscript.OpencodeTabStarts
-	grokClaimsMu   sync.Mutex
-	grokClaims     map[string]opencodeClaim
-	extras         *PaneExtras
+	Readers              *PaneReaders
+	Turns                *PaneTurnTitles
+	Held                 *HeldPi
+	Attach               *herdrtranscript.ClaudeAttached
+	Active               *LastActive
+	Agy                  *herdrtranscript.AgySessions
+	opencode, dim, zcode *titledSessions
+	grok                 *herdrtranscript.OpencodeTabStarts
+	grokClaimsMu         sync.Mutex
+	grokClaims           map[string]opencodeClaim
+	extras               *PaneExtras
 }
 
 type opencodeClaim struct {
@@ -140,16 +141,16 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 		}
 	}
 	s.Readers = &PaneReaders{
-		Call:           o.Call,
-		Redecorate:     redecorate,
-		RemoteAddress:  s.RemoteAddress,
-		RemoteTitle:    o.RemoteTitle,
-		ClaudeDirs:     o.ClaudeDirs,
-		Home:           o.Home,
-		Getenv:         o.Getenv,
-		Now:            o.Now,
-		Spawn:          o.Spawn,
-		After:          func(ms float64, f func()) { o.After(ms, f) },
+		Call:              o.Call,
+		Redecorate:        redecorate,
+		RemoteAddress:     s.RemoteAddress,
+		RemoteTitle:       o.RemoteTitle,
+		ClaudeDirs:        o.ClaudeDirs,
+		Home:              o.Home,
+		Getenv:            o.Getenv,
+		Now:               o.Now,
+		Spawn:             o.Spawn,
+		After:             func(ms float64, f func()) { o.After(ms, f) },
 		TranscriptPath:    o.TranscriptPath,
 		EnableHealth:      o.EnableHealth,
 		OnCodexNewSession: o.OnCodexNewSession,
@@ -196,6 +197,13 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 		},
 	}
 	dimDb := func() string { return herdrtranscript.DimDb(o.Getenv("DIMCODE_HOME"), o.Home) }
+	zcodeDb := func() string {
+		env := o.Getenv("ZCODE_SESSION_DB_PATH")
+		if env == "" {
+			env = o.Getenv("ZCODE_SESSION_DB")
+		}
+		return herdrtranscript.ZCodeDb(env, o.Home)
+	}
 	s.dim = &titledSessions{
 		agent:   "dim",
 		prefix:  "DIM | ",
@@ -207,6 +215,15 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 		named: func(title string) []herdrtranscript.OpencodeSessionCandidate {
 			return herdrtranscript.DimSessionsNamed(title, dimDb())
 		},
+	}
+	s.zcode = &titledSessions{
+		agent:   "zcode",
+		starts:  herdrtranscript.NewOpencodeTabStarts(born, 15_000, 2_000, "zcode"),
+		matches: func(string, string) bool { return false },
+		in: func(cwd string) []herdrtranscript.OpencodeSessionCandidate {
+			return herdrtranscript.ZCodeSessionsFor(cwd, 0, zcodeDb())
+		},
+		named: func(string) []herdrtranscript.OpencodeSessionCandidate { return nil },
 	}
 	s.grok = herdrtranscript.NewOpencodeTabStarts(born, 15_000, 2_000, "grok")
 	s.Attach = &herdrtranscript.ClaudeAttached{Home: o.Home, EnvDir: o.Getenv("CLAUDE_CONFIG_DIR")}
@@ -249,6 +266,16 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 			}
 			return s.resolveTitled(s.dim, id, cwd, title, since)
 		},
+		ZCodeResolve: func(id string, agent any, cwd string) string {
+			a, _ := agent.(string)
+			since := s.zcode.starts.Since(id, a, o.Now())
+			if a != "zcode" {
+				return ""
+			}
+			// ZCode CLI names its terminal "zcode-cli" whatever session it
+			// shows: claims by folder and start keep folder-mates apart.
+			return s.resolveTitled(s.zcode, id, cwd, "", since)
+		},
 		GrokSince: func(id string, agent any) float64 {
 			a, _ := agent.(string)
 			return s.grok.Since(id, a, o.Now())
@@ -261,10 +288,10 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 		GrokResolve:       s.resolveGrokSession,
 		RemoteGrokSession: o.RemoteGrokSession,
 		SharedFolderAgent: s.hasSharedFolderAgent,
-		TurnTitle:       s.Turns.Get,
-		SessionTitle:    s.Readers.SessionTitle,
-		LastActive:      s.Active.Minute,
-		RemoteAddress:   s.RemoteAddress,
+		TurnTitle:         s.Turns.Get,
+		SessionTitle:      s.Readers.SessionTitle,
+		LastActive:        s.Active.Minute,
+		RemoteAddress:     s.RemoteAddress,
 		PaneHealth:        s.Readers.PaneHealth,
 		PaneAccountError:  s.Readers.PaneAccountError,
 		StaleBlocked:      s.Readers.StaleBlocked,
@@ -498,6 +525,7 @@ func (s *PaneSources) resolveTitled(k *titledSessions, paneID, cwd, title string
 	k.claims[paneID] = opencodeClaim{cwdKey: wantKey, sessionID: best.ID}
 	return best.ID
 }
+
 // resolveGrokSession matches a local Grok Build pane (whose Grok reports no
 // session to herdr) to its session in its folder, as resolveTitled
 // does OpenCode's. A lead and the Grok thread it starts work in one folder

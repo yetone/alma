@@ -443,7 +443,7 @@ func TabDisplayName(t Tab) string {
 
 // PaneHasChat is whether the pane can be shown as a chat rather than a screen.
 func PaneHasChat(p Pane) bool {
-	return ((p.SessionAgent == "claude" || p.SessionAgent == "codex" || p.SessionAgent == "agy" || p.SessionAgent == "opencode" || p.SessionAgent == "grok" || p.SessionAgent == "codebuddy" || p.SessionAgent == "dim") && p.SessionKind == "id") ||
+	return ((p.SessionAgent == "claude" || p.SessionAgent == "codex" || p.SessionAgent == "agy" || p.SessionAgent == "opencode" || p.SessionAgent == "grok" || p.SessionAgent == "codebuddy" || p.SessionAgent == "dim" || p.SessionAgent == "zcode") && p.SessionKind == "id") ||
 		(p.SessionAgent == "pi" && p.SessionKind != "")
 }
 
@@ -469,7 +469,7 @@ func PaneOpensAsChat(p Pane) bool {
 // its own database, and a new chat has no session there until its first
 // message (X: @T_t__biu).
 func AgentHasChat(agent string) bool {
-	return agent == "claude" || agent == "codex" || agent == "pi" || agent == "omp" || agent == "agy" || agent == "opencode" || agent == "grok" || agent == "codebuddy" || agent == "dim"
+	return agent == "claude" || agent == "codex" || agent == "pi" || agent == "omp" || agent == "agy" || agent == "opencode" || agent == "grok" || agent == "codebuddy" || agent == "dim" || agent == "zcode"
 }
 
 // PaneCanRestart is whether the computer can quit the agent and reopen its
@@ -479,7 +479,7 @@ func PaneCanRestart(p Pane) bool {
 		a := p.Disconnected.Agent
 		return a == "claude" || a == "codex" || a == "pi" || a == "omp" || a == "agy"
 	}
-	return PaneHasChat(p) && p.Agent != "" && p.Agent != "opencode" && p.Agent != "grok"
+	return PaneHasChat(p) && p.Agent != "" && p.Agent != "opencode" && p.Agent != "grok" && p.Agent != "zcode"
 }
 
 // Per-pane permission tiers for interactive coding agents.

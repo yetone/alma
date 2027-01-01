@@ -48,7 +48,7 @@ func (p ChatPane) IsSnoozed(nowMs int64) bool {
 
 // HasChat is paneHasChat.
 func (p ChatPane) HasChat() bool {
-	return ((p.SessionAgent == "claude" || p.SessionAgent == "codex" || p.SessionAgent == "agy" || p.SessionAgent == "opencode" || p.SessionAgent == "grok" || p.SessionAgent == "codebuddy" || p.SessionAgent == "dim") && p.SessionKind == "id") || (p.SessionAgent == "pi" && p.SessionKind != "")
+	return ((p.SessionAgent == "claude" || p.SessionAgent == "codex" || p.SessionAgent == "agy" || p.SessionAgent == "opencode" || p.SessionAgent == "grok" || p.SessionAgent == "codebuddy" || p.SessionAgent == "dim" || p.SessionAgent == "zcode") && p.SessionKind == "id") || (p.SessionAgent == "pi" && p.SessionKind != "")
 }
 
 // OpensAsChat is paneOpensAsChat.
@@ -63,7 +63,7 @@ func (p ChatPane) CanRestart() bool {
 		a := p.Disconnected.Agent
 		return a == "claude" || a == "codex" || a == "pi" || a == "omp" || a == "agy"
 	}
-	return p.HasChat() && p.Agent != "" && p.Agent != "opencode" && p.Agent != "grok"
+	return p.HasChat() && p.Agent != "" && p.Agent != "opencode" && p.Agent != "grok" && p.Agent != "zcode"
 }
 
 // CanSetPermission reports whether the chat supports switching ask/bypass mode.

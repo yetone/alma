@@ -35,7 +35,7 @@ func (t PaneTranscript) Reader(images *herdrtranscript.ImageStore) *herdrtranscr
 		return nil
 	}
 	switch t.Format {
-	case herdrtranscript.Claude, herdrtranscript.Pi, herdrtranscript.Codex, herdrtranscript.Agy, "opencode", "dim", "grok", herdrtranscript.CodeBuddy:
+	case herdrtranscript.Claude, herdrtranscript.Pi, herdrtranscript.Codex, herdrtranscript.Agy, "opencode", "dim", "grok", herdrtranscript.CodeBuddy, herdrtranscript.ZCode:
 		return &herdrtranscript.Transcript{Path: t.Path, Format: t.Format, Images: images}
 	}
 	return nil
@@ -142,6 +142,18 @@ func (t *PaneTranscripts) grokCopy(id string) (string, bool) {
 	return herdrtranscript.GrokHistoryCopy(id, sessions, herdrtranscript.GrokCopiesDir())
 }
 
+// zcodeCopy is the copy of this machine's ZCode CLI session. ZCode's own
+// database is where its TUI keeps the conversation; there is no transcript
+// file beside it.
+func (t *PaneTranscripts) zcodeCopy(id string) (string, bool) {
+	env := t.o.Getenv("ZCODE_SESSION_DB_PATH")
+	if env == "" {
+		env = t.o.Getenv("ZCODE_SESSION_DB")
+	}
+	db := herdrtranscript.ZCodeDb(env, t.o.Home)
+	return herdrtranscript.ZCodeHistoryCopy(id, db, herdrtranscript.ZCodeCopiesDir())
+}
+
 // codeBuddyDir is this machine's CodeBuddy Code folder.
 func (t *PaneTranscripts) codeBuddyDir() string {
 	return herdrtranscript.CodeBuddyHome(t.o.Getenv("CODEBUDDY_CONFIG_DIR"), t.o.Home)
@@ -179,6 +191,9 @@ func (t *PaneTranscripts) Prepare(paneID string) {
 		}
 		if s.agent == "codebuddy" && s.kind == "id" && s.value != "" {
 			t.codeBuddyCopy(s.value, cwd)
+		}
+		if s.agent == "zcode" && s.kind == "id" && s.value != "" {
+			t.zcodeCopy(s.value)
 		}
 		return
 	}
@@ -290,6 +305,9 @@ func (t *PaneTranscripts) For(paneID string) PaneTranscript {
 	case "dim":
 		file, _ := t.dimCopy(s.value)
 		return found(file, "dim")
+	case "zcode":
+		file, _ := t.zcodeCopy(s.value)
+		return found(file, herdrtranscript.ZCode)
 	case "grok":
 		file, _ := t.grokCopy(s.value)
 		return found(file, "grok")
@@ -347,6 +365,9 @@ func (t *PaneTranscripts) ForSession(agent, session, cwd string) PaneTranscript 
 	case "dim":
 		file, _ := t.dimCopy(session)
 		return found(file, "dim")
+	case "zcode":
+		file, _ := t.zcodeCopy(session)
+		return found(file, herdrtranscript.ZCode)
 	case "grok":
 		file, _ := t.grokCopy(session)
 		return found(file, "grok")

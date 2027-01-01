@@ -39,6 +39,7 @@ var contextAgents = map[string]string{
 	herdrtranscript.Grok:      "Grok",
 	herdrtranscript.CodeBuddy: "CodeBuddy Code",
 	herdrtranscript.Dim:       "Dim",
+	herdrtranscript.ZCode:     "ZCode",
 }
 
 // chatContext is GET /api/herdr/chat/context?pane=[&files=1]: the pane's

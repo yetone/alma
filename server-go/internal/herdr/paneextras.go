@@ -88,6 +88,9 @@ type PaneExtras struct {
 	// DimResolve is the session a Dim on this computer shows. It is asked
 	// for every pane, whatever runs in it, so it knows when a Dim started.
 	DimResolve func(paneID string, agent any, cwd, title string) string
+	// ZCodeResolve is the session a local ZCode CLI pane shows. It is asked
+	// for every pane, whatever runs in it, so it knows when one started.
+	ZCodeResolve func(paneID string, agent any, cwd string) string
 }
 
 func isCoreID(id string) bool { return strings.HasPrefix(id, CorePrefix) }
@@ -209,6 +212,10 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	dim := ""
 	if x.DimResolve != nil && !remote() && !jsonx.Truthy(value()) {
 		dim = x.DimResolve(id, agent, folder(), dimPaneTitle(pane))
+	}
+	zcode := ""
+	if x.ZCodeResolve != nil && !remote() && !jsonx.Truthy(value()) {
+		zcode = x.ZCodeResolve(id, agent, folder())
 	}
 	if x.GrokSince != nil {
 		grokSince = x.GrokSince(id, agent)
@@ -339,7 +346,7 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	if x.Account != nil {
 		account, onAccount = x.Account(id, p)
 	}
-	if !onAccount && title == "" && !asks && !runs && !agyIdle && !staleBlocked && heldSession == nil && kind == "" && agy == "" && omp == nil && oc == "" && grok == "" && !hasTitleOverride && overlay == nil && !hasActive && machineID == "" && usageLimit == nil && disconnected == nil && accountError == nil && schedResume == nil && schedSend == nil && permMode == "" {
+	if !onAccount && title == "" && !asks && !runs && !agyIdle && !staleBlocked && heldSession == nil && kind == "" && agy == "" && omp == nil && oc == "" && zcode == "" && grok == "" && !hasTitleOverride && overlay == nil && !hasActive && machineID == "" && usageLimit == nil && disconnected == nil && accountError == nil && schedResume == nil && schedSend == nil && permMode == "" {
 		return nil
 	}
 	// The overlay is this call's own: pane was merged from a copy of it.
@@ -389,6 +396,9 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	}
 	if dim != "" {
 		out.Set("agent_session", obj("agent", "dim", "kind", "id", "value", dim))
+	}
+	if zcode != "" {
+		out.Set("agent_session", obj("agent", "zcode", "kind", "id", "value", zcode))
 	}
 	if grok != "" {
 		out.Set("agent_session", obj("agent", "grok", "kind", "id", "value", grok))
