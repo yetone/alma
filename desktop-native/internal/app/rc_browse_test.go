@@ -108,3 +108,37 @@ func TestRcSelectDirectoryBrowsesTheRemoteComputer(t *testing.T) {
 	rcbClickLast(t, tt, i18n.T("workspace.selectDirectory", "Select directory…")) // the card's footer
 	rcbBrowsing(t, k, tt, p)
 }
+
+// A browser tab has no native folder dialog: the web UI's folder pickers use
+// the server's folder browser instead of failing silently.
+func TestWebPickFolderUsesServerBrowser(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
+	withWebFileUI(t)
+	p := &rcbPump{ch: make(chan func(), 64)}
+	a := New()
+	a.post = p.post
+	a.client, _ = rcServer(t, nil)
+	var got string
+	if !a.pickFolderInWeb("", func(dir string) { got = dir }) {
+		t.Fatal("web folder picker did not open the browser dialog")
+	}
+	drain := func(done func() bool) {
+		deadline := time.Now().Add(2 * time.Second)
+		for !done() && time.Now().Before(deadline) {
+			select {
+			case fn := <-p.ch:
+				fn()
+			case <-time.After(5 * time.Millisecond):
+			}
+		}
+	}
+	drain(func() bool { return !a.rcb.busy && a.rcb.at.Path != "" })
+	if !a.rcb.open || a.rcb.at.Path != "/home/u" || a.rcb.at.Entries[0].Name != "proj" {
+		t.Fatalf("folder browser: open=%v at=%+v err=%q", a.rcb.open, a.rcb.at, a.rcb.err)
+	}
+	a.rcBrowseClose("/home/u/proj")
+	drain(func() bool { return got != "" })
+	if got != "/home/u/proj" {
+		t.Fatalf("picked %q, want /home/u/proj", got)
+	}
+}

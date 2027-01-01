@@ -176,13 +176,25 @@ func (a *App) wsAddWorkspace(st *wsState) {
 	if !mygo.App.IsReady() || a.client == nil {
 		return
 	}
-	client, win := a.client, a.sw.win
+	if a.pickFolderInWeb("", func(path string) { a.wsAddWorkspaceAt(st, path) }) {
+		return
+	}
+	win := a.sw.win
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Directory: true, CreateDirectories: true})
 		if err != nil || len(paths) == 0 || paths[0] == "" {
 			return
 		}
-		path := paths[0]
+		a.wsAddWorkspaceAt(st, paths[0])
+	}()
+}
+
+func (a *App) wsAddWorkspaceAt(st *wsState, path string) {
+	client := a.client
+	if client == nil {
+		return
+	}
+	go func() {
 		name := filepath.Base(path)
 		if name == "" || name == "." || name == string(filepath.Separator) {
 			name = path

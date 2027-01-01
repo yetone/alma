@@ -163,6 +163,9 @@ func (a *App) plPickFolder(st *plState) {
 	if !mygo.App.IsReady() {
 		return
 	}
+	if a.pickFolderInWeb("", func(path string) { st.instInput = path }) {
+		return
+	}
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Directory: true, CreateDirectories: true})
 		if err != nil || len(paths) == 0 || paths[0] == "" {
