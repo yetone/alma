@@ -401,6 +401,30 @@ export function storedPushPlatform(platform: string, token: string): 'ios' | 'an
     return 'ios';
 }
 
+// After dropping missing IDs, a steer and the reply that continued the
+// chat can still both be on the path, in different slots under one parent.
+// A single root-to-leaf walk would discard one of them. As in Go's
+// threadshttp/pathmigrate.go, another delete can land before this read.
+// Validate only through the last surviving ID, with ancestors in order.
+function selectSurvivingPath(rows: Pick<ChatMessage, 'id' | 'parentId' | 'slotId' | 'parentToolCallId'>[], path: string[]): string[] | undefined {
+    const positions = new Map(path.map((id, i) => [id, i]));
+    const slots = new Set<string>();
+    let end = 0;
+    for (const row of rows) {
+        const i = positions.get(row.id);
+        if (i === undefined) continue;
+        if (row.parentToolCallId) return undefined;
+        if (row.parentId != null) {
+            const parent = positions.get(row.parentId);
+            if (parent === undefined || parent >= i) return undefined;
+        }
+        slots.add(row.slotId || row.id);
+        end = Math.max(end, i + 1);
+    }
+    if (slots.size !== end) return undefined; // a gap before the last row or a repeated slot
+    return path.slice(0, end);
+}
+
 export class DatabaseService {
     private sqlite: Database.Database | null = null;
     private db: ReturnType<typeof drizzle> | null = null;
@@ -4417,8 +4441,16 @@ export class DatabaseService {
                 const changed = rebuilt.length !== activePath.length || rebuilt.some((mid, i) => mid !== activePath[i]);
                 const isStrictExtension = rebuilt.length > activePath.length && activePath.every((mid, i) => rebuilt[i] === mid);
                 if (changed && (isOneTimeActivePathMigration || isStrictExtension)) {
-                    console.warn(`[getThreadWithMessages] Rebuilt corrupted activePath for thread ${id}: ${activePath.length} → ${rebuilt.length} messages`);
-                    activePath = rebuilt;
+                    // Explicit false marks a second pass after pruning dangling IDs.
+                    // A first migration has no prior selection to protect.
+                    const afterCleanup = metadata._activePathRebuilt === false && Array.isArray(metadata.activePath);
+                    const kept = afterCleanup ? selectSurvivingPath(allThreadRows, activePath) : undefined;
+                    if (kept && !kept.every((mid, i) => rebuilt[i] === mid)) {
+                        activePath = kept;
+                    } else {
+                        console.warn(`[getThreadWithMessages] Rebuilt corrupted activePath for thread ${id}: ${activePath.length} → ${rebuilt.length} messages`);
+                        activePath = rebuilt;
+                    }
                 }
             }
 

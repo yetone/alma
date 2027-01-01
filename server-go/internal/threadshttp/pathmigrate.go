@@ -23,11 +23,12 @@ func PathMigrateEnabled() bool {
 
 // treePathMigration is the one-time migration getThreadWithMessages writes
 // for a thread with message rows whose metadata has an activePath array
-// but no _activePathRebuilt: the tree walk's path when the tree is reliable
-// and the walk differs, else the stored one. ok=false leaves the thread to
-// readThread (it defers to Node): no such migration, a thread being
-// generated (unless live: a Go turn owns it), or anything this port does
-// not reproduce (a metadata without an activePath array takes Node's
+// but no truthy _activePathRebuilt. A first migration trusts the tree walk;
+// after a dangling ID was dropped, an intact path may only be extended.
+// ok=false leaves the thread to readThread (it defers to Node):
+// no such migration, a thread being generated (unless live: a Go turn
+// owns it), or anything this port does not reproduce (metadata without
+// an activePath array takes Node's
 // timestamp fallback first; a createdAt that is not toISOString() output).
 func treePathMigration(tx dbtx, id string, live bool) (meta *jsonx.Object, path []any, ok bool, err error) {
 	if !PathMigrateEnabled() {
@@ -72,12 +73,50 @@ func treePathMigration(tx dbtx, id string, live bool) (meta *jsonx.Object, path 
 	}
 	if reliable && !sameIDs(rebuilt, stored) {
 		final = rebuilt
+		if meta.Val("_activePathRebuilt") == false {
+			kept := selectSurvivingPath(all, stored)
+			if len(kept) > len(rebuilt) || !sameIDs(kept, rebuilt[:len(kept)]) {
+				final = kept
+			}
+		}
 	}
 	path = make([]any, len(final))
 	for i, s := range final {
 		path[i] = s
 	}
 	return meta, path, true, nil
+}
+
+// An explicit false marks a second pass after dropping missing rows. A
+// steer and the reply that continued the chat can share a parent but have
+// different slots. A single root-to-leaf walk would discard one of them.
+// Another delete can land before this read. Validate only through the
+// last surviving ID, requiring each ancestor to appear before its child.
+func selectSurvivingPath(all []lightRow, path []string) []string {
+	positions := make(map[string]int, len(path))
+	for i, id := range path {
+		positions[id] = i
+	}
+	slots := make(map[string]bool, len(path))
+	end := 0
+	for _, m := range all {
+		i, active := positions[m.id]
+		if !active {
+			continue
+		}
+		if m.parentTool != "" {
+			return nil
+		}
+		if p, ok := positions[m.parent]; m.hasParent && (!ok || p >= i) {
+			return nil
+		}
+		slots[m.slotKey()] = true
+		end = max(end, i+1)
+	}
+	if len(slots) != end { // a gap before the last row or a repeated slot
+		return nil
+	}
+	return path[:end]
 }
 
 func sameIDs(a, b []string) bool {

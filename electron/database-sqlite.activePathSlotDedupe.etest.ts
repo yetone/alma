@@ -37,6 +37,106 @@ beforeEach(async () => {
     threadId = db.createThread('slot-dedupe').id;
 });
 
+describe('activePath after deleting the tail', () => {
+    // A historical steer and the reply that continued the conversation
+    // share a parent but not a slot. Both were on the path before DELETE.
+    const seed = (count: number, selection: 'both' | 'short' | 'long') => {
+        const add = (id: string, parentId?: string) => db.addMessage(threadId, uiMsg(id, 'assistant'), { parentId, skipFtsIndex: true })[0].id;
+        const root = db.addMessage(threadId, uiMsg('root', 'user'))[0].id;
+        const steer = db.addMessage(threadId, uiMsg('steer', 'user'), { parentId: root })[0].id;
+        const short = [steer, add('short', steer)];
+        const long: string[] = [];
+        for (let i = 0; i < count; i++) long.push(add(`reply${i}`, long.at(-1) ?? root));
+        const kept = [root, ...(selection === 'long' ? [] : short), ...(selection === 'short' ? [] : long)];
+        return { kept, add, root, short, long };
+    };
+
+    it.each([
+        ['both', 1],
+        ['both', 10],
+        ['short', 1],
+        ['long', 1],
+    ] as const)('keeps the visible messages across reads (%s, %i deleted)', (selection, deleted) => {
+        const { kept, add } = seed(3, selection);
+        const activePath = [...kept];
+        for (let i = 0; i < deleted; i++) activePath.push(add(`tail${i}`, activePath.at(-1)));
+        db.updateThread(threadId, { metadata: { activePath, _activePathRebuilt: true } });
+        for (const id of activePath.slice(kept.length)) expect(db.deleteMessage(id)).toBe(true);
+
+        for (let i = 0; i < 3; i++) {
+            expect(db.getThreadWithMessages(threadId)?.messages.map(m => m.id)).toEqual(kept);
+            expect(storedPath()).toEqual(kept);
+        }
+    });
+
+    it('still repairs a path missing a parent and extends a truncated prefix', () => {
+        const { root, short, long } = seed(3, 'both');
+        for (const activePath of [[root, short[1], long[0]], [root, long[0]]]) {
+            db.updateThread(threadId, { metadata: { activePath, _activePathRebuilt: false } });
+            expect(db.getThreadWithMessages(threadId)?.messages.map(m => m.id)).toEqual([root, ...long]);
+            expect(storedPath()).toEqual([root, ...long]);
+        }
+    });
+
+    it('respects a retry switch made between cleanup and migration', () => {
+        const { kept, add, root, short, long } = seed(3, 'both');
+        const [retry] = db.addMessage(threadId, uiMsg('retry', 'assistant'), { parentId: root, slotId: long[0] });
+        const tail = add('tail', kept.at(-1));
+        db.updateThread(threadId, { metadata: { activePath: [...kept, tail], _activePathRebuilt: true } });
+        expect(db.deleteMessage(tail)).toBe(true);
+        expect(db.getThreadWithMessages(threadId)?.messages.map(m => m.id)).toEqual(kept);
+        db.selectVersion(threadId, long[0], retry.id);
+        expect(db.getThreadWithMessages(threadId)?.messages.map(m => m.id)).toEqual([root, ...short, retry.id]);
+        db.selectVersion(threadId, retry.id, long[0]);
+        expect(db.getThreadWithMessages(threadId)?.messages.map(m => m.id)).toEqual(kept);
+    });
+
+    const deleteLastOfTwo = (count: number) => {
+        const { kept, add } = seed(count, 'both');
+        const tail0 = add('tail0', kept.at(-1));
+        const tail1 = add('tail1', tail0);
+        db.updateThread(threadId, { metadata: { activePath: [...kept, tail0, tail1], _activePathRebuilt: true } });
+        expect(db.deleteMessage(tail1)).toBe(true);
+        return { kept, tail0 };
+    };
+
+    it('keeps the remaining history when another deletion follows the first read', () => {
+        const { kept, tail0 } = deleteLastOfTwo(147);
+        expect(db.getThreadWithMessages(threadId)?.messages.map(m => m.id)).toEqual([...kept, tail0]);
+        expect(db.deleteMessage(tail0)).toBe(true);
+        for (let i = 0; i < 3; i++) {
+            expect(db.getThreadWithMessages(threadId)?.messages.map(m => m.id)).toEqual(kept);
+            expect(storedPath()).toEqual(kept);
+        }
+    });
+
+    it('accepts a surviving page anchor after another deletion during cleanup', () => {
+        const { kept, tail0 } = deleteLastOfTwo(414);
+        const last = db.getThreadWithMessages(threadId, { tail: 300 })!;
+        expect([last.messagesOffset, last.messagesTotal]).toEqual([118, 418]);
+        expect(db.deleteMessage(tail0)).toBe(true);
+        const first = db.getThreadWithMessages(threadId, { before: last.messages[0].id, limit: 300 });
+        expect(first?.messagesTotal).toBe(417);
+        expect(first?.messages.map(m => m.id)).toEqual(kept.slice(0, 118));
+        expect(storedPath()).toEqual(kept);
+    });
+
+    it('keeps the anchor returned by the first tail page', () => {
+        const { kept, add } = seed(414, 'both');
+        const tail = add('tail', kept.at(-1));
+        db.updateThread(threadId, { metadata: { activePath: [...kept, tail], _activePathRebuilt: true } });
+        expect(db.deleteMessage(tail)).toBe(true);
+        const last = db.getThreadWithMessages(threadId, { tail: 300 })!;
+        expect([last.messagesOffset, last.messagesTotal]).toEqual([117, 417]);
+        const first = db.getThreadWithMessages(threadId, { before: last.messages[0].id, limit: 300 });
+        expect(first?.messagesOffset).toBe(0);
+        expect(first?.messagesTotal).toBe(417);
+        expect([...first!.messages, ...last.messages].map(m => m.id)).toEqual(kept);
+        expect(storedPath()).toEqual(kept);
+        expect(db.getThreadWithMessages(threadId, { before: tail })).toBeNull();
+    });
+});
+
 describe('activePath slot dedupe on read', () => {
     it('collapses multiple same-slot versions to the LAST occurrence and persists the healed path', () => {
         // u1 -> a1, then an edit-resend creates u2 as a SECOND VERSION of u1's slot.
