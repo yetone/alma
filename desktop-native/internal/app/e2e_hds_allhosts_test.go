@@ -101,7 +101,116 @@ func TestE2EHdsAllHosts(t *testing.T) {
 	if !(local.Y < first.Y && first.Y < studio.Y && studio.Y < last.Y) {
 		t.Fatalf("sections out of order: This Mac %v, row %v, Studio %v, row %v", local.Y, first.Y, studio.Y, last.Y)
 	}
+	// Each computer shows its workspaces above its chats: the "Workspaces"
+	// bar (All, alma, herdr as cards), then the chats under their
+	// workspace's heading — the fixture's w1 "alma", w2 "herdr". A card's
+	// label and its text are both found, so two hits a card, one a heading.
+	wsHead := tt.FindAll("Workspaces")
+	ah, hh := tt.FindAll("alma"), tt.FindAll("herdr")
+	if len(wsHead) != 2 || len(ah) != 6 || len(hh) != 6 || len(tt.FindAll("All")) != 4 {
+		t.Fatalf("workspace bar or headings: Workspaces %d, All %d, alma %d, herdr %d; texts: %q",
+			len(wsHead), len(tt.FindAll("All")), len(ah), len(hh), tt.Texts())
+	}
+	fix, _ := tt.Find("Fix the sidebar toggle")
+	if !(local.Y < wsHead[0].Y && wsHead[0].Y < ah[0].Y && ah[0].Y < fix.Y &&
+		ah[2].Y < fix.Y && fix.Y < hh[2].Y && hh[2].Y < first.Y) {
+		t.Fatalf("workspace bar out of order: This Mac %v, Workspaces %v, alma card %v, Fix %v, alma head %v, herdr head %v, row %v",
+			local.Y, wsHead[0].Y, ah[0].Y, fix.Y, ah[2].Y, hh[2].Y, first.Y)
+	}
+	if !(studio.Y < wsHead[1].Y && wsHead[1].Y < ah[3].Y && ah[3].Y < ah[5].Y && ah[5].Y < last.Y) {
+		t.Fatalf("Studio's workspace bar out of order: Studio %v, Workspaces %v, alma card %v, alma head %v, row %v",
+			studio.Y, wsHead[1].Y, ah[3].Y, ah[5].Y, last.Y)
+	}
 	shot(t, tt, "hds-allhosts")
+
+	// A workspace card filters its computer's chats to that workspace;
+	// All brings every workspace back, as in the single-computer list.
+	tt.ClickAt(ah[0].X+ah[0].W/2, ah[0].Y+ah[0].H/2)
+	for end := time.Now().Add(5 * time.Second); ; {
+		hdtSettle(p, tt, 200*time.Millisecond)
+		rs := tt.FindAll(row)
+		left := len(rs)
+		for _, r := range rs {
+			if r.Y < studio.Y {
+				left = 0
+			}
+		}
+		if left > 0 {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("alma picked on This Mac left its other workspace's rows: %q", tt.Texts())
+		}
+	}
+	shot(t, tt, "hds-allhosts-ws")
+	alls := tt.FindAll("All")
+	tt.ClickAt(alls[0].X+alls[0].W/2, alls[0].Y+alls[0].H/2)
+	for end := time.Now().Add(5 * time.Second); ; {
+		hdtSettle(p, tt, 200*time.Millisecond)
+		if len(tt.FindAll(row)) == 4 {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("All did not bring back every workspace's rows: %q", tt.Texts())
+		}
+	}
+
+	// One workspace is picked for the whole list: picking herdr on Studio
+	// clears the alma picked on This Mac (whose herdr rows come back),
+	// and New studio starts there.
+	findBelow := func(rs []ui.Rect, y float32) (ui.Rect, bool) {
+		for _, r := range rs {
+			if r.Y > y {
+				return r, true
+			}
+		}
+		return ui.Rect{}, false
+	}
+	studioY := func() float32 {
+		r, _ := tt.Find("Studio")
+		return r.Y
+	}
+	herdrCard, ok := findBelow(tt.FindAll("herdr"), studioY())
+	if !ok {
+		t.Fatalf("Studio's herdr card not found: %q", tt.Texts())
+	}
+	tt.ClickAt(herdrCard.X+herdrCard.W/2, herdrCard.Y+herdrCard.H/2)
+	for end := time.Now().Add(5 * time.Second); ; {
+		hdtSettle(p, tt, 200*time.Millisecond)
+		ps := tt.FindAll("Port the store to Go")
+		inStudio := false
+		for _, r := range ps {
+			if r.Y > studioY() {
+				inStudio = true
+			}
+		}
+		if len(tt.FindAll(row)) == 4 && !inStudio {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("herdr picked on Studio left another workspace picked: %q", tt.Texts())
+		}
+	}
+	if a.hdsProject(herdr.LocalHostID) != "" || a.hdsProject("studio") == "" {
+		t.Fatalf("picks: this Mac %q, studio %q; want only Studio's", a.hdsProject(herdr.LocalHostID), a.hdsProject("studio"))
+	}
+	if sel := a.hdsSelected(); sel.Host == nil || sel.Host.ID != "studio" {
+		t.Fatalf("picking Studio's workspace left %v selected; want studio", sel.Host)
+	}
+	allStudio, ok := findBelow(tt.FindAll("All"), studioY())
+	if !ok {
+		t.Fatalf("Studio's All card not found: %q", tt.Texts())
+	}
+	tt.ClickAt(allStudio.X+allStudio.W/2, allStudio.Y+allStudio.H/2)
+	for end := time.Now().Add(5 * time.Second); ; {
+		hdtSettle(p, tt, 200*time.Millisecond)
+		if a.hdsProject("studio") == "" {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("Studio's All did not clear its pick: %q", tt.Texts())
+		}
+	}
 
 	// Every computer's pins sit in one Pinned section above the
 	// computers, as on the phone (Discord: oreoft).

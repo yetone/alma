@@ -17,6 +17,20 @@ func (a *App) hdsPickProject(sel hdsSel, id string) {
 		return
 	}
 	host := sel.Host.ID
+	// In All computers one workspace is picked for the whole list: a pick
+	// here clears the other computers' picks and makes this computer the
+	// selected one, so New chat starts in the workspace picked (hdsNewTabWs
+	// reads the selected computer's pick).
+	if a.hdsAllHostsOn(a.hdsSelected()) {
+		for _, h := range sel.Hosts.Hosts {
+			if h.ID != host {
+				a.hdsSetProject(h.ID, "")
+			}
+		}
+		if sel.Hosts.Selected != host && sel.Reg != nil {
+			sel.Reg.Select(host)
+		}
+	}
 	a.hdsSetProject(host, id)
 	route := a.cvRoute()
 	_, _, screen := hdsRouteOf(route)
