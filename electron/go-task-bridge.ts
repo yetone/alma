@@ -29,7 +29,7 @@ import { getParentAgentTaskIdFromContext } from './tools/agentCrewService';
 import { getWorkspaceRoot } from './tools/utils';
 import { goTaskRunSetup } from './go-task-run';
 import { runPromotable } from './tools/foregroundTaskPromotion';
-import { builtinTypeAsAgentId } from './tools/taskResolve';
+import { assertTaskModelAllowed, builtinTypeAsAgentId } from './tools/taskResolve';
 
 type Body = Record<string, unknown>;
 
@@ -73,6 +73,7 @@ async function resolveInputs(input: Body, boundaryThreadId: string | undefined) 
             fromCaller = false;
         }
     }
+    assertTaskModelAllowed(boundaryThreadId, effectiveModel);
     return {
         subagentType,
         ...(effectiveModel !== undefined ? { model: effectiveModel } : {}),

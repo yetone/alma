@@ -51,9 +51,10 @@ func rig(t *testing.T, agents string) *Resolver {
 	}
 	get := func() *sql.DB { return db }
 	return &Resolver{
-		Agents:   (&settings.Service{DB: get}).ManagedAgents,
-		Boundary: (&workspaces.Service{DB: get}).AgentBoundary,
-		DB:       get,
+		Agents:         (&settings.Service{DB: get}).ManagedAgents,
+		Boundary:       (&workspaces.Service{DB: get}).AgentBoundary,
+		ModelsBoundary: (&workspaces.Service{DB: get}).ModelsBoundary,
+		DB:             get,
 	}
 }
 

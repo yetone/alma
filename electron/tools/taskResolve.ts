@@ -1,5 +1,5 @@
 import path from 'path';
-import { checkAgentAgainstBoundary } from '../projectCard';
+import { checkAgentAgainstBoundary, checkModelAgainstBoundary } from '../projectCard';
 import { databaseService } from '../database-sqlite';
 import { parseModelString } from '../model-utils';
 import { getAIModelByProviderId } from '../ai-model';
@@ -102,12 +102,20 @@ export async function resolveTaskInputs(input: TaskResolveInput): Promise<Resolv
                 model: r.model ?? undefined,
                 fromCaller: r.fromCaller === true,
             };
+            assertTaskModelAllowed(input.threadId, resolved.model);
             logIgnoredModel(input, resolved);
             return resolved;
         }
         if (out) console.warn('[GoTaskResolve] fallback:', out.fallback);
     }
     return resolveTaskInputsLocally(input);
+}
+
+/** Check the selected override after the resolver has handled caller model availability. */
+export function assertTaskModelAllowed(threadId: string | undefined, model: string | undefined): void {
+    if (!model) return;
+    const boundaryError = checkModelAgainstBoundary(threadId, model);
+    if (boundaryError) throw new Error(boundaryError);
 }
 
 function logIgnoredModel(input: TaskResolveInput, resolved: ResolvedTaskInputs): void {
@@ -198,5 +206,6 @@ async function resolveTaskInputsLocally({ agent_id, subagent_type, model, thread
             return { ...resolved, model: undefined, fromCaller: false };
         }
     }
+    assertTaskModelAllowed(threadId, effectiveModel);
     return resolved;
 }

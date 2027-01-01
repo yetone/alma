@@ -87,6 +87,9 @@ type Resolver struct {
 	// Boundary is the thread's project restricted.agents and workspace label
 	// (workspaces.Service.AgentBoundary).
 	Boundary func(ctx context.Context, threadID string) (name string, agents []string, err error)
+	// ModelsBoundary is the thread's project restricted.models and workspace
+	// label (workspaces.Service.ModelsBoundary).
+	ModelsBoundary func(ctx context.Context, threadID string) (name string, models []string, err error)
 	// DB holds the providers table.
 	DB func() *sql.DB
 }
@@ -231,6 +234,21 @@ func (r *Resolver) Resolve(ctx context.Context, in Input) (res *Result, errText 
 			// the whole delegation failing (Discord: Lifesign).
 			log.Printf("[Task] requested model %q is not available; inheriting the conversation model", in.Model)
 			res.Model, res.FromCaller = "", false
+		}
+	}
+	// Check the model that will actually run: a role pin wins over the caller,
+	// and unavailable caller hints have already fallen back to inheritance.
+	if res.Model != "" {
+		if r.ModelsBoundary == nil {
+			return nil, "", ErrNode
+		}
+		name, models, err := r.ModelsBoundary(ctx, in.ThreadID)
+		if err != nil {
+			return nil, "", ErrNode
+		}
+		if len(models) > 0 && !contains(models, res.Model) {
+			return nil, `Project "` + name + `" only allows these models: ` + strings.Join(models, ", ") + `. Requested: ` + res.Model +
+				`. Change the project's run configuration to use another model.`, nil
 		}
 	}
 	return res, "", nil

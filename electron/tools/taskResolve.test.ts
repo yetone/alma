@@ -14,7 +14,10 @@ vi.mock('./managedAgents', () => ({
     subagentsEnabled: () => local.subagents,
     resolveManagedAgentProfile: () => local.profile,
 }));
-vi.mock('../projectCard', () => ({ checkAgentAgainstBoundary: () => local.boundary }));
+vi.mock('../projectCard', () => ({
+    checkAgentAgainstBoundary: () => local.boundary,
+    checkModelAgainstBoundary: () => null,
+}));
 vi.mock('../database-sqlite', () => ({
     databaseService: {
         getProviderByIdFromDatabaseOnly: (id: string) =>

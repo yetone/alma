@@ -3917,6 +3917,7 @@ func (s *Server) taskResolver() *taskresolve.Resolver {
 	}
 	if s.Workspaces != nil {
 		tr.Boundary = s.Workspaces.AgentBoundary
+		tr.ModelsBoundary = s.Workspaces.ModelsBoundary
 	}
 	return tr
 }
