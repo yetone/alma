@@ -185,6 +185,7 @@ type LegionOp struct {
 
 	// The battle (absent on operations from before it).
 	Phase     string           `json:"phase,omitempty"` // briefing, battle
+	Graph     *LegionGraphRun  `json:"graph,omitempty"`
 	ScoutOnly bool             `json:"scoutOnly,omitempty"`
 	Board     *LegionBoard     `json:"board,omitempty"`
 	Members   []LegionMember   `json:"members,omitempty"`
@@ -373,7 +374,8 @@ type LegionSquad struct {
 	Name       string            `json:"name"`
 	Cwd        string            `json:"cwd"`
 	ProjectID  *string           `json:"projectId,omitempty"`
-	Formation  string            `json:"formation"` // relay, pincer, race, cover
+	Formation  string            `json:"formation"` // relay, pincer, race, cover, graph
+	Graph      *LegionGraph      `json:"graph,omitempty"`
 	Slots      []LegionSlot      `json:"slots"`
 	Orders     LegionOrders      `json:"orders"`
 	Objectives []LegionObjective `json:"objectives"`

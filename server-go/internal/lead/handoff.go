@@ -268,6 +268,9 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 	if err != nil {
 		return nil, err
 	}
+	if s.o.AllowSpawn != nil && !s.o.AllowSpawn(ctx, fromRef) {
+		return nil, errf(409, "an active Legion graph needs this conversation; use alma legion graph status")
+	}
 	to, ok := b.Val("to").(*jsonx.Object)
 	if !ok {
 		to = jsonx.NewObject()

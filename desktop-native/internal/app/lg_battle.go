@@ -43,6 +43,15 @@ type lgOpEntry struct {
 	seq      int
 }
 
+// A response started before a change must not replace a newer view under
+// another key. lgOpWant retries only when this entry is actually shown.
+func (e *lgOpEntry) invalidate() {
+	if e.fetching {
+		e.seq++
+	}
+	e.stale = true
+}
+
 // lgOpUI is the controls' state for one operation.
 type lgOpUI struct {
 	order    string
@@ -60,7 +69,8 @@ type lgOpUI struct {
 	retPres  presence
 	words    map[string]*string // a question's id → the answer being typed
 	typing   string             // the question whose field takes the focus once
-	reveal   string             // what the squad bar was pressed for: "asks", "go"
+	reveal   string             // what the squad bar was pressed for: "asks", "go", "graph"
+	graph    lgGraphRunUI
 }
 
 type lgBattleState struct {
@@ -68,8 +78,9 @@ type lgBattleState struct {
 	ui   map[string]*lgOpUI
 	busy string
 
-	perk     string // the unit whose perk choice is open
-	perkPres presence
+	graphVersion uint64 // orders graph actions across operation and chat keys
+	perk         string // the unit whose perk choice is open
+	perkPres     presence
 }
 
 var (
@@ -131,7 +142,7 @@ func (a *App) lgOpFetch(key string, e *lgOpEntry) {
 	cl := a.lgClient()
 	e.fetching, e.stale = true, false
 	e.seq++
-	seq := e.seq
+	seq, graphVersion := e.seq, st.graphVersion
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
 		defer cancel()
@@ -146,6 +157,22 @@ func (a *App) lgOpFetch(key string, e *lgOpEntry) {
 			e.fetching = false
 			if seq != e.seq {
 				return
+			}
+			// A chat's first lookup only reveals the operation ID now.
+			// A graph action may already have changed it on the squad page.
+			if v != nil && v.Op.Graph != nil {
+				if u := st.ui[v.Op.ID]; u != nil && u.graph.changed > graphVersion {
+					e.stale = true
+					return
+				}
+			}
+			if e.view != nil && e.view.Op.Graph != nil {
+				if u := st.ui[e.view.Op.ID]; u != nil && u.graph.refreshing {
+					u.graph.refreshing = false
+					if err != nil {
+						a.showError(lgErrText(err))
+					}
+				}
 			}
 			e.at = time.Now()
 			var ae *api.Error
@@ -199,7 +226,7 @@ func (a *App) lgOpStaleHost(host string) {
 		return
 	}
 	for _, e := range st.ops {
-		e.stale = true
+		e.invalidate()
 	}
 }
 
@@ -219,6 +246,11 @@ func (a *App) lgOpDo(v *api.LegionOpView, busy, action string, body map[string]a
 		out, err := cl.LegionOpAction(ctx, action, id, body)
 		a.update(func() {
 			st.busy = ""
+			if v.Op.Graph != nil {
+				// A slow poll from before the action must not put an old
+				// attempt back on screen. A rejected action may be stale too.
+				st.lgRefreshGraph(id, err != nil)
+			}
 			if err != nil {
 				a.showError(lgErrText(err))
 				return
@@ -259,17 +291,20 @@ func (a *App) lgStopWithLead(sel *hdcSel) func(leadStopped bool) {
 	if ref == "" || cl == nil || v == nil || v.Op.State != "active" || v.Op.Lead != ref {
 		return func(bool) {}
 	}
-	id := v.Op.ID
+	id, st := v.Op.ID, a.lgb()
 	return func(leadStopped bool) {
 		ctx, cancel := context.WithTimeout(a.ctxOrBg(), time.Minute)
 		defer cancel()
 		out, err := cl.LegionOpAction(ctx, "stop", id, map[string]any{"leadStopped": leadStopped})
 		a.update(func() {
+			if v.Op.Graph != nil {
+				st.lgRefreshGraph(id, err != nil)
+			}
 			if err != nil {
 				a.showError(lgErrText(err))
 				return
 			}
-			lgOpShareOf(a.lgb(), out)
+			lgOpShareOf(st, out)
 		})
 	}
 }
@@ -403,6 +438,14 @@ func (a *App) lgToCommander() bool {
 
 // ---- labels ----
 
+// A graph's levels illustrate dependencies. Members never wait for a round.
+func lgOpMemberState(op *api.LegionOp, m api.LegionMember) string {
+	if op.Graph != nil {
+		m.Round = 0
+	}
+	return lgMemberState(m)
+}
+
 func lgMemberState(m api.LegionMember) string {
 	switch m.State {
 	case "pending":
@@ -525,7 +568,9 @@ func (a *App) lgBriefCard(c *ui.Context, p *theme.Palette, v *api.LegionOpView) 
 		lgCardHead(c, p, i18n.T("legion.brief.title", "Briefing"), v.Squad.Name+" · "+lgFormation(v.Squad.Formation), state)
 		ui.Text(c, op.Task).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground.Alpha(.86)).MaxLines(3).Ellipsis("…")
 		a.lgAsks(c, p, v, u)
-		if sc := op.Scouting; sc != nil {
+		if op.Graph != nil {
+			a.lgGraphRun(c, p, v, u)
+		} else if sc := op.Scouting; sc != nil {
 			line := i18n.T("legion.brief.scoutDone", "{{name}} scouted · read {{n}} files · {{t}}", "name", lgCallsign(sc.By), "n", strconv.Itoa(sc.Files), "t", lgMins(float64(sc.Ms)/60000))
 			g4Xs(c, "✓ "+line, p.MutedForeground)
 		} else {
@@ -536,15 +581,17 @@ func (a *App) lgBriefCard(c *ui.Context, p *theme.Palette, v *api.LegionOpView) 
 				}
 			}
 		}
-		if op.Board != nil {
+		if op.Graph == nil && op.Board != nil {
 			lgBoard(c, p, "lg-brief-board", op.Board, op.Members, 150)
 			lgBoardLegend(c, p, op.Board)
 		}
-		if len(op.Rounds) == 0 {
-			g4Xs(c, i18n.T("legion.brief.planning", "The commander is drawing up the plan…"), p.MutedForeground)
-		}
-		for i, rd := range op.Rounds {
-			lgRoundRow(c, p, i, rd)
+		if op.Graph == nil {
+			if len(op.Rounds) == 0 {
+				g4Xs(c, i18n.T("legion.brief.planning", "The commander is drawing up the plan…"), p.MutedForeground)
+			}
+			for i, rd := range op.Rounds {
+				lgRoundRow(c, p, i, rd)
+			}
 		}
 		for _, cf := range op.Conflicts {
 			a.lgConflictRow(c, p, u, cf)
@@ -555,6 +602,9 @@ func (a *App) lgBriefCard(c *ui.Context, p *theme.Palette, v *api.LegionOpView) 
 			ui.Text(c, line).FontSize(textXs).LineHeight(lhXs).FontFeatures("tnum").TextColor(p.MutedForeground)
 		}
 		btns := ui.Row(c.Key("lg-brief-btns")).FillWidth().Gap(6).AlignItems(ui.Center)
+		if op.Graph != nil {
+			btns.Wrap().Justify(ui.End)
+		}
 		if u.reveal == "go" {
 			u.reveal = ""
 			btns.ScrollIntoView()
@@ -728,12 +778,14 @@ func (a *App) lgFight(c *ui.Context, p *theme.Palette, v *api.LegionOpView) {
 					}
 				}
 			})
-			if len(op.Rounds) > 0 {
+			if op.Graph == nil && len(op.Rounds) > 0 {
 				lgRoundsBar(c, p, op)
 			}
 		})
 		a.lgAsks(c, p, v, u)
-		if op.Board != nil {
+		if op.Graph != nil {
+			a.lgGraphRun(c, p, v, u)
+		} else if op.Board != nil {
 			lgBoard(c, p, "lg-f-board", op.Board, op.Members, 170)
 			lgBoardLegend(c, p, op.Board)
 		}
@@ -749,7 +801,11 @@ func (a *App) lgFight(c *ui.Context, p *theme.Palette, v *api.LegionOpView) {
 		}
 		a.lgFeed(c, p, v, u)
 		a.lgOrderBox(c, p, v, u)
-		ui.Row(c.Key("lg-f-btns")).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+		btns := ui.Row(c.Key("lg-f-btns")).FillWidth().Gap(6).AlignItems(ui.Center)
+		if op.Graph != nil {
+			btns.Wrap().Justify(ui.End)
+		}
+		btns.Children(func() {
 			if g4Btn(c.Key("lg-f-open"), p, g4B{v: g4Ghost, sm: true, icon: lgIOpen, iconSize: 12, label: i18n.T("legion.op.open", "Open commander")}).Clicked() {
 				a.lgOpenRef(op.Lead)
 			}
@@ -757,6 +813,9 @@ func (a *App) lgFight(c *ui.Context, p *theme.Palette, v *api.LegionOpView) {
 			lst := a.lg()
 			if g4Btn(c.Key("lg-f-end"), p, g4B{v: g4Ghost, sm: true, label: i18n.T("legion.op.end", "End"), spin: lst.busy == "end", disabled: lst.busy != ""}).Clicked() {
 				a.lgRunDebrief(op.ID, false, true)
+			}
+			if !lgGraphCanDebrief(op) {
+				return
 			}
 			signoff := len(v.Squad.Objectives) == 0
 			label := i18n.T("legion.op.debrief", "Debrief")
@@ -836,7 +895,7 @@ func (a *App) lgMemberCard(c *ui.Context, p *theme.Palette, v *api.LegionOpView,
 				ui.Text(c, ux3Label(m.N)).FontSize(10.5).LineHeight(1.3).FontFeatures("tnum").TextColor(p.MutedForeground).Shrink(0)
 			}
 		})
-		line := lgMemberState(m)
+		line := lgOpMemberState(&v.Op, m)
 		if m.Role == "cmd" {
 			line = lgRole("cmd") + " · " + line
 		}
@@ -867,7 +926,7 @@ func (a *App) lgMemberCard(c *ui.Context, p *theme.Palette, v *api.LegionOpView,
 		return
 	}
 	hdsPopover(c, p, b, &u.menuOpen, &u.menuPres, 200, false, func() {
-		live := m.State != "withdrawn"
+		live := m.State != "withdrawn" && lgGraphCanOrder(&v.Op, m.Callsign)
 		if hdsPopItem(c, p, "mm-open", lgIOpen, i18n.T("legion.m.open", "Open chat"), p.Foreground, m.Ref == "").Clicked() && m.Ref != "" {
 			u.menuOpen = false
 			a.lgOpenRef(m.Ref)
@@ -879,7 +938,7 @@ func (a *App) lgMemberCard(c *ui.Context, p *theme.Palette, v *api.LegionOpView,
 				u.to = ""
 			}
 		}
-		if m.Role == "cmd" {
+		if m.Role == "cmd" || v.Op.Graph != nil {
 			return
 		}
 		hdsPopSep(c, p)
@@ -1119,6 +1178,9 @@ func lgFeedText(v *api.LegionOpView, it api.LegionFeedItem) string {
 	case "scout":
 		return i18n.T("legion.feed.scout", "scouted {{n}} files", "n", d("files"))
 	case "plan":
+		if g := v.Op.Graph; g != nil {
+			return lgFormation("graph") + " · " + lgGraphSummary(len(g.Nodes), len(g.Edges))
+		}
 		return i18n.T("legion.feed.plan", "drew up {{n}} rounds", "n", d("rounds"))
 	case "go":
 		return i18n.T("legion.feed.go", "Go: the squad sets out")
@@ -1130,7 +1192,20 @@ func lgFeedText(v *api.LegionOpView, it api.LegionFeedItem) string {
 			s += " · " + t
 		}
 		return s
-	case "report", "order":
+	case "report":
+		// Submission and approval carry the same title. The event records
+		// what happened then, even if the node has since been sent back.
+		if v.Op.Graph != nil && d("node") != "" {
+			if it.Data["approved"] == true {
+				return i18n.T("legion.graphLive.approved", "Approved") + " · " + it.Text
+			}
+			if attempt := d("attempt"); attempt != "" {
+				return i18n.T("legion.graphLive.submitted", "Submitted") + " · " + it.Text + " · " +
+					i18n.T("legion.graphLive.attempt", "Attempt {{n}}", "n", attempt)
+			}
+		}
+		return it.Text
+	case "order":
 		return it.Text
 	case "rework":
 		return i18n.T("legion.feed.rework", "sent back: {{why}}", "why", it.Text)
@@ -1174,9 +1249,10 @@ func lgFeedText(v *api.LegionOpView, it api.LegionFeedItem) string {
 // to the member picked with Order….
 func (a *App) lgOrderBox(c *ui.Context, p *theme.Palette, v *api.LegionOpView, u *lgOpUI) {
 	st := a.lgb()
+	canOrder := lgGraphCanOrder(&v.Op, u.to)
 	send := func() {
 		text := strings.TrimSpace(u.order)
-		if text == "" || st.busy != "" {
+		if text == "" || st.busy != "" || !canOrder {
 			return
 		}
 		a.lgOpDo(v, "order", "order", map[string]any{"callsign": u.to, "text": text}, func() { u.order, u.to = "", "" })
@@ -1203,7 +1279,7 @@ func (a *App) lgOrderBox(c *ui.Context, p *theme.Palette, v *api.LegionOpView, u
 		if in.Submitted() {
 			send()
 		}
-		if g4Btn(c.Key("lg-order-send"), p, g4B{v: g4Primary, iconOnly: true, icon: lgISend, iconSize: 13, tip: i18n.T("legion.order.send", "Send"), spin: st.busy == "order", disabled: strings.TrimSpace(u.order) == "" || st.busy != ""}).Clicked() {
+		if g4Btn(c.Key("lg-order-send"), p, g4B{v: g4Primary, iconOnly: true, icon: lgISend, iconSize: 13, tip: i18n.T("legion.order.send", "Send"), spin: st.busy == "order", disabled: !canOrder || strings.TrimSpace(u.order) == "" || st.busy != ""}).Clicked() {
 			send()
 		}
 	})
@@ -1226,6 +1302,10 @@ func (a *App) lgFailedRuns(c *ui.Context, p *theme.Palette, v *api.LegionOpView,
 		ui.Text(c, i18n.T("legion.failed.title", "{{n}} of {{of}} objectives failed", "n", strconv.Itoa(failed), "of", strconv.Itoa(len(d.Runs)))).
 			FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Destructive)
 		lgRuns(c, p, d.Runs)
+		if v.Op.Graph != nil {
+			g4Xs(c, i18n.T("legion.graphLive.failedHint", "Open the node that needs another pass and choose Rework."), p.MutedForeground)
+			return
+		}
 		ui.Row(c.Key("lg-failed-btns")).FillWidth().Wrap().GapX(6).GapY(6).AlignItems(ui.Center).Children(func() {
 			rb := g4Btn(c.Key("lg-retry"), p, g4B{v: g4Outline, sm: true, label: i18n.T("legion.retryOne", "Redo only the failed part"), disabled: st.busy != ""})
 			if rb.Clicked() {
@@ -1382,6 +1462,9 @@ func (a *App) lgDebriefCard(c *ui.Context, p *theme.Palette, v *api.LegionOpView
 		}
 		if op.SignedOff {
 			g4Xs(c, "✓ "+i18n.T("legion.deb.signed", "Signed off"), p.MutedForeground)
+		}
+		if op.Graph != nil {
+			a.lgGraphRun(c, p, v, st.opUI(op.ID))
 		}
 		a.lgTimeline(c, p, v)
 		if op.MVP != "" {
@@ -1617,7 +1700,7 @@ func (a *App) lgPerkDialog(c *ui.Context, p *theme.Palette) {
 					return
 				}
 				close()
-				a.lgFetchOf(lst)
+				a.lgRefreshOf(lst)
 			})
 		}()
 	}
@@ -1678,9 +1761,18 @@ func (a *App) lgSquadBar(c *ui.Context, p *theme.Palette, ref string, side float
 		return false
 	}
 	op := &v.Op
-	ui.Row(c.Key("lg-bar-pad")).FillWidth().Gap(6).AlignItems(ui.Center).Padding(0, side, 4.875, side).Children(func() {
+	bar := ui.Row(c.Key("lg-bar-pad")).FillWidth().Gap(6).AlignItems(ui.Center).Padding(0, side, 4.875, side)
+	bar.Children(func() {
 		b := ui.ButtonBase(c.Key("lg-bar")).Grow(1).MinWidth(0).MinHeight(34).AlignItems(ui.Center).Gap(8).Radius(12).
 			Padding(4.875, 9.75).Border(1, p.Border.Alpha(.7)).Label(i18n.T("legion.bar.open", "Open the battle"))
+		// In a narrow chat leave room for the action that needs attention.
+		width := b.LayoutBounds().W
+		if op.Graph != nil {
+			b.Clip()
+			if bar.LayoutBounds().W <= 0 {
+				c.AnimationFrame()
+			}
+		}
 		bg := p.Background.Alpha(.95)
 		if b.Hovered() {
 			bg = p.Muted.Alpha(.6)
@@ -1696,6 +1788,8 @@ func (a *App) lgSquadBar(c *ui.Context, p *theme.Palette, ref string, side float
 			switch {
 			case op.Phase == "briefing" || op.ScoutOnly:
 				where = i18n.T("legion.brief.title", "Briefing")
+			case op.Graph != nil:
+				where = lgGraphProgress(op.Graph)
 			case len(op.Rounds) > 0 && op.Round > 0:
 				where = i18n.T("legion.bar.round", "Round {{n}}/{{of}}", "n", strconv.Itoa(op.Round), "of", strconv.Itoa(len(op.Rounds)))
 			}
@@ -1703,9 +1797,12 @@ func (a *App) lgSquadBar(c *ui.Context, p *theme.Palette, ref string, side float
 				where = lgPausedText(op)
 			}
 			if where != "" {
-				ui.Text(c, where).FontSize(12.5).LineHeight(1.4).TextColor(p.MutedForeground).Shrink(0)
+				t := ui.Text(c, where).FontSize(12.5).LineHeight(1.4).TextColor(p.MutedForeground).Shrink(0)
+				if op.Graph != nil {
+					t.SingleLine().MinWidth(0).Shrink(1).Ellipsis("…").Tooltip(where).Hidden(width < 150)
+				}
 			}
-			ui.Row(c.Key("dots")).Shrink(0).Gap(3).AlignItems(ui.Center).Children(func() {
+			ui.Row(c.Key("dots")).Shrink(0).Gap(3).AlignItems(ui.Center).Hidden(op.Graph != nil && width < 300+9*float32(len(op.Members))).Children(func() {
 				for _, m := range op.Members {
 					col := p.Foreground.Alpha(.2)
 					switch m.State {
@@ -1718,11 +1815,13 @@ func (a *App) lgSquadBar(c *ui.Context, p *theme.Palette, ref string, side float
 					case "error":
 						col = p.Destructive
 					}
-					ui.Box(c.Key("d-"+m.Callsign)).Size(6, 6).Radius(3).Background(col).Tooltip(lgCallsign(m.Callsign) + " · " + lgMemberState(m))
+					ui.Box(c.Key("d-"+m.Callsign)).Size(6, 6).Radius(3).Background(col).Tooltip(lgCallsign(m.Callsign) + " · " + lgOpMemberState(op, m))
 				}
 			})
 			ui.Spacer(c).Grow(1)
-			ui.Text(c, lgMoney(op.Cost)+"/"+strconv.FormatFloat(v.Squad.Orders.Budget, 'f', -1, 64)).FontSize(12).FontFeatures("tnum").LineHeight(1.4).TextColor(p.MutedForeground).Shrink(0)
+			if op.Graph == nil || width >= 260 {
+				ui.Text(c, lgMoney(op.Cost)+"/"+strconv.FormatFloat(v.Squad.Orders.Budget, 'f', -1, 64)).FontSize(12).FontFeatures("tnum").LineHeight(1.4).TextColor(p.MutedForeground).Shrink(0)
+			}
 			ui.Icon(c, leadIcChevronR).Size(11.375, 11.375).TextColor(p.MutedForeground.Alpha(.7)).Shrink(0)
 		})
 		if b.Clicked() {
@@ -1730,7 +1829,11 @@ func (a *App) lgSquadBar(c *ui.Context, p *theme.Palette, ref string, side float
 		}
 		a.lgBarWaits(c, p, v, ref)
 		if ref != op.Lead && op.Phase != "briefing" {
-			if g4Btn(c.Key("lg-bar-cmd"), p, g4B{v: g4Ghost, sm: true, label: i18n.T("legion.bar.commander", "Commander") + " " + ux3Label(0), tip: i18n.T("legion.op.open", "Open commander")}).Clicked() {
+			cmd := g4B{v: g4Ghost, sm: true, label: i18n.T("legion.bar.commander", "Commander") + " " + ux3Label(0), tip: i18n.T("legion.op.open", "Open commander")}
+			if op.Graph != nil && bar.LayoutBounds().W-2*side < 480 {
+				cmd.icon, cmd.iconOnly = lgIOpen, true
+			}
+			if g4Btn(c.Key("lg-bar-cmd"), p, cmd).Clicked() {
 				a.lgOpenRef(op.Lead)
 			}
 		}
@@ -1758,8 +1861,14 @@ func (a *App) lgBarWaits(c *ui.Context, p *theme.Palette, v *api.LegionOpView, r
 		label, show = i18n.T("legion.bar.member", "{{name}} asks", "name", lgCallsign(open[0].From)), "asks"
 	case len(open) > 0:
 		label, show = i18n.T("legion.bar.asks", "{{n}} asking", "n", strconv.Itoa(len(open))), "asks"
-	case (op.Phase == "briefing" || op.ScoutOnly) && len(op.Rounds) > 0 && !op.Paused:
+	case (op.Phase == "briefing" || op.ScoutOnly) && (len(op.Rounds) > 0 || op.Graph != nil) && !op.Paused:
 		label, show = i18n.T("legion.brief.pending", "To confirm"), "go"
+	case op.Graph != nil && !op.Paused:
+		node, n := lgGraphAttention(op.Graph)
+		if n == 0 {
+			return
+		}
+		label, show = i18n.T("legion.graphLive.attention", "Needs attention · {{n}}", "n", strconv.Itoa(n)), "graph:"+node
 	default:
 		return
 	}

@@ -196,6 +196,42 @@ describe('LegionService', () => {
     });
     afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
+    it('requires an ID for ambiguous squad names when changing formation or deploying', async () => {
+        const first = svc.createSquad({ projectId: 'p1', name: 'Shop' });
+        expect(svc.squad({ squad: 'shop' }).id).toBe(first.id);
+        const other = svc.createSquad({ cwd: dir, name: 'SHOP' });
+        expect(() => svc.updateSquad({ squad: 'shop', formation: 'cover' })).toThrow(/squad ID/);
+        await expect(svc.deploy({ squad: 'Shop', cwd: proj, task: 'Login' })).rejects.toThrow(/squad ID/);
+        expect(leads).toHaveLength(0);
+        expect(svc.squad({ cwd: proj })).toMatchObject({ id: first.id, formation: 'relay' });
+        svc.updateSquad({ squad: first.id, name: other.id });
+        expect(svc.updateSquad({ squad: other.id, formation: 'cover' })).toMatchObject({ id: other.id, formation: 'cover' });
+    });
+
+    it('never substitutes an old formation for a graph, but a saved, unselected graph is harmless', async () => {
+        expect(() => svc.createSquad({ projectId: 'p1', formation: 'graph' })).toThrow(/Go Legion/);
+        const squad = svc.createSquad({ projectId: 'p1' }).id;
+        expect(() => svc.updateSquad({ squad, formation: 'graph', name: 'Ignored' })).toThrow(/Go Legion/);
+        expect(svc.squad({ squad }).name).not.toBe('Ignored');
+        const file = path.join(dir, 'legion.json');
+        const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+        const graph = { nodes: [{ id: 'test' }], edges: [] };
+        Object.assign(saved.squads[0], { graph, formation: 'graph' });
+        fs.writeFileSync(file, JSON.stringify(saved));
+        svc = new LegionService({ file, host: host() });
+        await expect(svc.deploy({ squad, task: 'Ship' })).rejects.toThrow(/Go Legion/);
+        expect(leads).toHaveLength(0);
+        expect(sent).toHaveLength(0);
+        expect(svc.ops().ops).toHaveLength(0);
+
+        saved.squads[0].formation = 'relay';
+        fs.writeFileSync(file, JSON.stringify(saved));
+        svc = new LegionService({ file, host: host() });
+        await svc.deploy({ squad, task: 'Ship' });
+        expect(leads).toHaveLength(1);
+        expect(svc.squad({ squad })).toMatchObject({ graph, formation: 'relay' });
+    });
+
     it('scaffolds a squad from the project, and undo takes it and its recruits back', async () => {
         const s = await svc.scaffold({ projectId: 'p1' });
         expect(s.name).toBe('shop squad');
@@ -420,6 +456,35 @@ describe('LegionService: the battle', () => {
         ],
         conflicts: [{ path: 'shared/types.ts', callsigns: ['charlie', 'delta'] }],
     };
+
+    it('leaves a graph operation and queued reports to Go even after the squad changed formation', async () => {
+        const file = path.join(dir, 'legion.json');
+        const squad = (await svc.scaffold({ projectId: 'p1' })).id;
+        const { op } = await svc.deploy({ squad, task: 'Ship' });
+        svc.stop();
+        const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+        const run = saved.ops[0];
+        run.graph = { nodes: [{ id: 'test', status: 'blocked' }], edges: [] };
+        run.phase = 'battle';
+        run.members[0].ref = 'herdr:p1';
+        delete run.board;
+        saved.tells = [{ op: op.id, ref: op.lead, text: 'Waiting', at: now }];
+        fs.writeFileSync(file, JSON.stringify(saved));
+        children.push({ ref: 'herdr:p1', title: 'Bravo', state: 'needs_you', n: 1, lastReply: 'Help' });
+        svc = new LegionService({ file, host: host(), now: () => now });
+        svc.start();
+        await svc.mapOld();
+        await svc.tick();
+        const other = svc.createSquad({ projectId: 'p1' });
+        await expect(svc.deploy({ squad: other.id, task: 'Reuse', lead: op.lead })).rejects.toThrow(/Go Legion/);
+        await expect(svc.spawn({ op: op.id, callsign: 'bravo', text: 'go' })).rejects.toThrow(/Go Legion/);
+        await expect(svc.debrief({ lead: op.lead, signoff: true })).rejects.toThrow(/Go Legion/);
+        expect(() => svc.report({ ref: 'herdr:p1', text: 'Done' })).toThrow(/Go Legion/);
+        expect(() => svc.confirm({ op: op.id })).toThrow(/Go Legion/);
+        expect(svc.op({ op: op.id }).op).toEqual(run);
+        expect([spawned, sentTo, told, pushes]).toEqual([[], [], [], []]);
+        expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject({ ops: [run], tells: saved.tells });
+    });
 
     it('an operation from before the battle map gets one, its members holding their regions', async () => {
         const s = await svc.scaffold({ projectId: 'p1' });

@@ -108,11 +108,39 @@ func (s *Service) stop(ctx context.Context, op *Op, withLead bool) {
 // since, and that one works for them.
 func (s *Service) stopTurns(ctx context.Context, op *Op, withLead bool, known []string) []string {
 	s.mu.Lock()
-	lead := op.Lead
+	lead, graph := op.Lead, op.Graph != nil
 	s.mu.Unlock()
 	var kids []LeadChild
 	if s.host.LeadStatus != nil {
-		kids, _ = s.host.LeadStatus(ctx, lead)
+		var ok bool
+		kids, ok = s.host.LeadStatus(ctx, lead)
+		if !ok && graph {
+			// Probe local panes even if Lead could not list them. A
+			// submitted node's last turn may still be working.
+			kids = nil
+			s.mu.Lock()
+			for _, n := range op.Graph.Nodes {
+				if !n.Commander && n.Ref != "" && s.canCheckGraphPane(n.Ref) {
+					kids = append(kids, LeadChild{Ref: n.Ref})
+				}
+			}
+			s.mu.Unlock()
+		}
+	}
+	var unknown map[string]bool
+	if graph {
+		unknown = make(map[string]bool)
+		kids = slices.Clone(kids)
+		for i, c := range kids {
+			if slices.Contains(known, c.Ref) {
+				continue
+			}
+			if state, ok := s.graphTurnState(ctx, c); ok {
+				kids[i].State = state
+			} else {
+				unknown[c.Ref] = true
+			}
+		}
 	}
 	s.mu.Lock()
 	if op.State != "active" || !op.stopped() {
@@ -137,6 +165,9 @@ func (s *Service) stopTurns(ctx context.Context, op *Op, withLead bool, known []
 	}
 	atRest := []string{}
 	for _, c := range kids {
+		if unknown[c.Ref] {
+			continue // leave it for the second pass
+		}
 		if !slices.Contains(liveStates, memberState(c.State)) {
 			atRest = append(atRest, c.Ref)
 			continue
@@ -153,7 +184,7 @@ func (s *Service) stopTurns(ctx context.Context, op *Op, withLead bool, known []
 	}
 	for _, m := range op.Members {
 		// Not among the lead's threads (away, or not looked at yet).
-		if m.Ref != "" && m.Ref != lead && slices.Contains(liveStates, m.State) && !slices.Contains(atRest, m.Ref) {
+		if m.Ref != "" && m.Ref != lead && !unknown[m.Ref] && slices.Contains(liveStates, m.State) && !slices.Contains(atRest, m.Ref) {
 			add(m.Ref, titleCase(m.Callsign))
 		}
 	}
@@ -232,6 +263,9 @@ func (s *Service) letGo(op *Op, ended bool) {
 
 // resumeText is what the commander is told when a stopped operation goes on.
 func resumeText(op *Op) string {
+	if op.Graph != nil {
+		return "The user resumed the operation. " + graphCommand + " Check interrupted nodes and use `alma legion graph rework <node> --why \"interrupted\"` for any piece that needs restarting."
+	}
 	if len(op.Halted) == 0 {
 		return "The user lets the operation go on after stopping it. Nobody was stopped in the middle of a step: carry on from where it stands."
 	}

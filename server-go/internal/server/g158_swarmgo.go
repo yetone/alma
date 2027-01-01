@@ -17,6 +17,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/herdr"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/legion"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/store"
 	"github.com/yetone/alma/server-go/internal/swarm"
@@ -39,8 +40,14 @@ func (s *Server) swarmGoRegister(r *router.Registry) {
 		dir = store.DataDir()
 	}
 	s.swarms = swarm.New(swarm.Options{
-		Far:  s.herdrRT.FarSwarms().Ask,
-		Dir:  filepath.Join(dir, "swarms"),
+		Far: s.herdrRT.FarSwarms().Ask,
+		Dir: filepath.Join(dir, "swarms"),
+		AllowAdd: func(pane string) bool {
+			if s.legion == nil {
+				return !legion.StoredGraphOwns(s.legionFile(), "herdr:"+pane)
+			}
+			return s.legion.AllowSwarm("herdr:" + pane)
+		},
 		Host: func() swarm.Host { return swarmHost{s.herdrRT, s.herdrSvc} },
 		Branch: func(dir, name string) string {
 			return workspaces.GeneratedBranch(context.Background(), s.DB(), dir, name)

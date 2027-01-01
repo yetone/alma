@@ -24,6 +24,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/lead/startref"
 	"github.com/yetone/alma/server-go/internal/workspaces"
 	"github.com/yetone/alma/server-go/internal/worktreedir"
 )
@@ -1439,6 +1440,11 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 
 	name := ""
 	if !req.asleep {
+		// The agent can issue commands before the workspace and tab
+		// lookups below finish. Reserve only this newly opened pane.
+		if err := startref.Reserve(h.ctx, "herdr:"+pane); err != nil {
+			return nil, rpcErr("open_failed", err.Error())
+		}
 		var err error
 		if name, err = h.startAgent(pane, agent, req.args, req.account, req.env); err != nil {
 			h.dropBlank(pane, err)

@@ -213,6 +213,8 @@ func (s *Service) stallText(op *Op, state string, still int64) string {
 	}
 	b.WriteString("\nNext: ")
 	switch {
+	case op.Graph != nil:
+		b.WriteString(graphCommand + " Submit any verified work, approve or rework pending results, and debrief when all are approved.")
 	case op.Phase == "briefing":
 		b.WriteString("there is no plan yet; file it (`alma legion plan --file -`).")
 	case len(op.Rounds) == 0:
@@ -251,6 +253,13 @@ func (s *Service) OrdersFor(ref string) string {
 			where = "round " + strconv.Itoa(op.Round) + " of " + strconv.Itoa(n)
 		}
 		goesOn := "\nThe operation is on until `alma legion debrief`: end no turn with work left and nobody at it."
+		if op.Graph != nil {
+			where = "graph"
+			goesOn = "\n" + graphCommand
+			if op.Phase == "briefing" {
+				goesOn += " The briefing is waiting for the user's go."
+			}
+		}
 		if op.stopped() {
 			where += ", stopped by the user"
 			goesOn = "\nThe user stopped the operation, and everybody in it: nobody works, and you start nobody and send nothing. If what they say now asks for work on it, run `alma legion resume` first, then do it; if it is only a question, answer it and leave the operation stopped."

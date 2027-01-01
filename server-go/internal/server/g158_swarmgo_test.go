@@ -70,6 +70,36 @@ func TestG158SwarmElsewhere(t *testing.T) {
 	}
 }
 
+// Go can serve Swarm while Legion is still on Node. A saved graph must
+// keep its pane from starting workers even without a live Go Legion.
+func TestG158SwarmStoredGraph(t *testing.T) {
+	data := t.TempDir()
+	t.Setenv("ALMA_USER_DATA_DIR", data)
+	t.Setenv(swarmsNodeKey, "")
+	rt := &herdr.Runtime{Hub: herdr.NewHerdrHub(nil, nil, herdr.HerdrHubOptions{})}
+	s := &Server{cfg: Config{DataDir: data}, herdrRT: rt, herdrSvc: &herdr.Service{DataDir: data}}
+	file := s.legionFile()
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const saved = `{"ops":[{"state":"active","lead":"herdr:hc:t1","graph":{}}]}`
+	if err := os.WriteFile(file, []byte(saved), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reg := router.New("")
+	s.swarmGoRegister(reg)
+	const body = `{"pane":"hc:t1","name":"reviewer","brief":"Check the tests."}`
+	req := httptest.NewRequest("POST", "/api/herdr/swarm/add", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	if err := reg.Lookup(req).Handler(w, req, []byte(body), false); err != nil {
+		t.Fatal(err)
+	}
+	if w.Code != 403 || !strings.Contains(w.Body.String(), `"code":"swarm_not_allowed"`) {
+		t.Fatal(w.Code, w.Body.String())
+	}
+}
+
 func TestG158BoardErr(t *testing.T) {
 	if boardErr(jsonx.NewObject()) != nil {
 		t.Fatal("value taken for an error")

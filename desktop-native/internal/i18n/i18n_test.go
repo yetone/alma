@@ -177,3 +177,19 @@ func TestTraditionalChinesePlaceholders(t *testing.T) {
 		}
 	}
 }
+
+// The graph preview separates the draft label from the next step, and
+// the live view separates its attention label from the count.
+func TestLegionGraphLabels(t *testing.T) {
+	for _, lang := range []string{"en", "ja", "zh", "zh-TW", "ru", "ko", "vi", "tr"} {
+		labels := load(lang)
+		for _, key := range []string{"legion.graph.suggestion", "legion.graphLive.attention"} {
+			left, right, ok := strings.Cut(labels[key], " · ")
+			if !ok || left == "" || right == "" {
+				t.Errorf("%s: %s = %q, want two parts separated by a middle dot", lang, key, labels[key])
+			} else if key == "legion.graphLive.attention" && !strings.Contains(right, "{{n}}") {
+				t.Errorf("%s: missing count after the separator in %q", lang, labels[key])
+			}
+		}
+	}
+}

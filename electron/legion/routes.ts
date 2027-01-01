@@ -2,7 +2,7 @@
 import type { Application, Request, Response } from 'express';
 import { HerdrRpcError } from '../herdr/client';
 import { LeadError } from '../lead/lead';
-import { LegionError, type LegionService } from './legion';
+import { LegionError, requireGoLegion, type LegionService } from './legion';
 
 function send(res: Response, run: () => unknown | Promise<unknown>, status = 200): void {
     Promise.resolve()
@@ -22,6 +22,7 @@ const query = (req: Request) => req.query as Record<string, unknown>;
 export function registerLegionRoutes(app: Application, legion: LegionService): void {
     const route = (method: 'get' | 'post', p: string, handler: (req: Request) => unknown, status = 200) =>
         app[method](p, (req: Request, res: Response) => send(res, () => handler(req), status));
+    app.use('/api/legion/graph', (_req: Request, res: Response) => send(res, requireGoLegion));
     route('get', '/api/legion/roster', () => legion.roster());
     route('get', '/api/legion/squads', req => legion.squads(query(req)));
     route('get', '/api/legion/squad', req => legion.squad(query(req)));

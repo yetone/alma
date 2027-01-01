@@ -18,6 +18,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,6 +26,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/lead/startref"
 )
 
 // Error is LeadError: a refusal with its HTTP status.
@@ -275,10 +277,17 @@ type AlmaStatusOpt interface {
 
 // Options is LeadServiceOptions.
 type Options struct {
-	File string
-	Host Host
-	Now  func() int64
-	Tick time.Duration
+	// AllowSpawn is consulted before a launch, outside the Lead lock. A
+	// commander in a graph must not bypass dependencies via raw lead spawn.
+	AllowSpawn func(ctx context.Context, ref string) bool
+	AllowSend  func(lead, child string) bool
+	// KnownStops says through when each child's stops were accounted
+	// for (zero while managed). Called outside the Lead lock.
+	KnownStops func(lead string) map[string]int64
+	File       string
+	Host       Host
+	Now        func() int64
+	Tick       time.Duration
 	// APIURL is this Alma's API URL, which a herdr lead's tool-call hook
 	// asks. Without it herdr chats have no lead mode gate.
 	APIURL func() string
@@ -341,6 +350,9 @@ type childRec struct {
 	// itself is not: a restart in between lost the report, and the lead
 	// waited for a thread that was long done.
 	Owed bool
+	// A genuine follow-up may outlive the operation that started the
+	// child. Preserve its time on queued reports through a restart.
+	FollowupAt int64
 	// Pulls are the pull requests that are its own, Phase where its work
 	// stood when it stopped (pull.go).
 	Pulls []*pullRec
@@ -356,6 +368,9 @@ type leadRec struct {
 	Children         []*childRec
 	// LastN is the highest number a deleted thread had: none gets it again.
 	LastN int
+	// Spawns open a chat or pane outside the lock. Reserve its number
+	// and space in the lead before the host starts work.
+	spawning map[int]bool
 }
 
 type handoffRec struct {
@@ -468,6 +483,10 @@ type Service struct {
 	// freshAt is when a herdr thread was last asked to start or given a
 	// message.
 	freshAt map[string]int64
+	// Local launches share the Herdr snapshot, even across different leads.
+	// Overlap stays set until every overlapping start has returned.
+	openingPanes int
+	paneOverlap  bool
 	// answeredAt is when the user last answered a thread from the panel.
 	answeredAt   map[string]int64
 	prs          map[string]*prLook
@@ -680,7 +699,7 @@ func parseStore(b []byte, s *Service) bool {
 			l.Children = append(l.Children, &childRec{Ref: str(co.Val("ref")), Agent: str(co.Val("agent")), Computer: computerFrom(co.Val("computer")),
 				Title: str(co.Val("title")), Origin: str(co.Val("origin")), Brief: str(co.Val("brief")), N: int(num(co.Val("n"))),
 				Created: int64(num(co.Val("createdAt"))), Archived: co.Val("archived") == true, Isolated: co.Val("isolated") == true,
-				LastState: str(co.Val("lastState")), ReportedState: reported,
+				LastState: str(co.Val("lastState")), ReportedState: reported, FollowupAt: int64(num(co.Val("followupAt"))),
 				Pulls: pullRecsFrom(co.Val("pulls")), Phase: str(co.Val("phase"))})
 		}
 		// Version 1 marked every lead active, herdr chats included, before a herdr chat had lead mode.
@@ -721,6 +740,9 @@ func (c *childRec) json() *jsonx.Object {
 	o.Set("reportedState", c.ReportedState)
 	if c.Owed {
 		o.Set("owed", true)
+	}
+	if c.FollowupAt > 0 {
+		o.Set("followupAt", c.FollowupAt)
 	}
 	if len(c.Pulls) > 0 {
 		ps := make([]any, len(c.Pulls))
@@ -1157,6 +1179,10 @@ func (s *Service) IsChild(ref string) bool {
 	}
 	s.lock()
 	defer s.mu.Unlock()
+	return s.isChildLocked(target)
+}
+
+func (s *Service) isChildLocked(target string) bool {
 	for _, k := range s.order {
 		l := s.leads[k]
 		if l == nil || canonicalRef(l.Ref) == target {
@@ -1666,26 +1692,48 @@ func nextN(l *leadRec) int {
 	for _, c := range l.Children {
 		n = max(n, c.N)
 	}
+	for reserved := range l.spawning {
+		n = max(n, reserved)
+	}
 	return n + 1
+}
+
+func (l *leadRec) childRoom() error {
+	live := len(l.spawning)
+	for _, c := range l.Children {
+		if !c.Archived {
+			live++
+		}
+	}
+	if live >= childrenMax {
+		return errf(409, "a lead holds at most %d threads; archive finished ones with `alma lead archive <n>` and retry", childrenMax)
+	}
+	return nil
 }
 
 // addChild puts a thread under a lead (or brings an archived one back);
 // s.mu held.
 func (s *Service) addChild(l *leadRec, c *childRec, reported string) (*childRec, error) {
+	reserved := l.spawning[c.N]
+	if reserved {
+		delete(l.spawning, c.N)
+	}
 	for _, x := range l.Children {
 		if x.Ref == c.Ref {
+			if x.Archived && !reserved {
+				if err := l.childRoom(); err != nil {
+					return nil, err
+				}
+			}
 			x.Archived = false
 			return x, nil
 		}
 	}
-	live := 0
-	for _, x := range l.Children {
-		if !x.Archived {
-			live++
+	if !reserved {
+		if err := l.childRoom(); err != nil {
+			return nil, err
 		}
-	}
-	if live >= childrenMax {
-		return nil, errf(409, "a lead holds at most %d threads; archive finished ones", childrenMax)
+		c.N = nextN(l)
 	}
 	// A thread joins one lead at a time.
 	for _, k := range s.order {
@@ -1701,7 +1749,6 @@ func (s *Service) addChild(l *leadRec, c *childRec, reported string) (*childRec,
 		}
 		other.Children = kept
 	}
-	c.N = nextN(l)
 	c.Created = s.now()
 	c.Archived = false
 	c.LastState = ""
@@ -1744,11 +1791,31 @@ func orHTTP(msg string, status int) string {
 	return "HTTP " + strconv.Itoa(status)
 }
 
+// FindSpawn matches a durable reservation in a child's original brief.
+// A thread title can be renamed and cannot identify a launch after a crash.
+func (s *Service) FindSpawn(lead, briefPrefix string) (ref string, n int) {
+	s.lock()
+	defer s.mu.Unlock()
+	l := s.leads[lead]
+	if l == nil || briefPrefix == "" {
+		return "", 0
+	}
+	for _, c := range l.Children {
+		if c.Origin == "spawn" && strings.HasPrefix(c.Brief, briefPrefix) {
+			return c.Ref, c.N
+		}
+	}
+	return "", 0
+}
+
 // Spawn starts a thread of a lead.
 func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, error) {
 	leadRef, leadP, err := s.ref(b.Val("lead"), "lead")
 	if err != nil {
 		return nil, err
+	}
+	if s.o.AllowSpawn != nil && !s.o.AllowSpawn(ctx, leadRef) {
+		return nil, errf(409, "Legion starts this graph’s members automatically; use alma legion graph status")
 	}
 	title := slice16(trimmed(b.Val("title")), 200)
 	brief := trimmed(b.Val("brief"))
@@ -1792,8 +1859,24 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 		return nil, errf(400, "--isolated is only supported for Alma chats (--agent alma)")
 	}
 	s.lock()
-	text := childBrief(str(s.info(ctx, l).Val("title")), leadRef, title, brief, nextN(l), isolated)
+	if err := l.childRoom(); err != nil {
+		s.mu.Unlock()
+		return nil, err
+	}
+	number := nextN(l)
+	if l.spawning == nil {
+		l.spawning = map[int]bool{}
+	}
+	l.spawning[number] = true
+	text := childBrief(str(s.info(ctx, l).Val("title")), leadRef, title, brief, number, isolated)
 	s.mu.Unlock()
+	// addChild consumes this reservation. A failed host or invalid option
+	// must release it too, without leaving a phantom child in leads.json.
+	defer func() {
+		s.mu.Lock()
+		delete(l.spawning, number)
+		s.mu.Unlock()
+	}()
 	model := trimmed(b.Val("model"))
 	effort := trimmed(b.Val("effort"))
 	if effort == "" {
@@ -1844,8 +1927,11 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 			return nil, err
 		}
 		ref := AlmaRef(threadID)
+		if err := startref.Reserve(ctx, ref); err != nil {
+			return nil, err
+		}
 		s.lock()
-		child, err := s.addChild(l, &childRec{Ref: ref, Agent: agent, Title: title, Origin: "spawn", Brief: brief, Isolated: isolated}, "")
+		child, err := s.addChild(l, &childRec{N: number, Ref: ref, Agent: agent, Title: title, Origin: "spawn", Brief: brief, Isolated: isolated}, "")
 		if err != nil {
 			s.mu.Unlock()
 			return nil, err
@@ -1923,7 +2009,7 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 	ref := HerdrRef(pane, toCompID)
 	s.lock()
 	defer s.mu.Unlock()
-	child, err := s.addChild(l, &childRec{Ref: ref, Agent: agent, Computer: computer, Title: title, Origin: "spawn", Brief: brief}, "")
+	child, err := s.addChild(l, &childRec{N: number, Ref: ref, Agent: agent, Computer: computer, Title: title, Origin: "spawn", Brief: brief}, "")
 	if err != nil {
 		return nil, err
 	}
@@ -1988,6 +2074,18 @@ func (s *Service) startHerdr(ctx context.Context, computer *Computer, body *json
 	if !h.EnsureOnline(ctx) {
 		return "", errf(503, "herdr is not running")
 	}
+	// A parallel start can publish its pane before its caller gets the
+	// ID. Remember the overlap across both snapshots, even if the other
+	// launch finishes before this one fails. Never serialize host calls.
+	s.mu.Lock()
+	s.openingPanes++
+	s.paneOverlap = s.openingPanes > 1
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.openingPanes--
+		s.mu.Unlock()
+	}()
 	before := s.snapPanes()
 	pane, err := h.Start(ctx, body)
 	if err == nil {
@@ -1999,17 +2097,31 @@ func (s *Service) startHerdr(ctx context.Context, computer *Computer, body *json
 	if m := paneInMsg.FindStringSubmatch(msg); m != nil {
 		return m[1], nil
 	}
+	// A chat opened directly from Herdr also appears in this snapshot
+	// without going through Lead. Only a blocked chat can be evidence
+	// for an unnamed trust or sign-in screen.
+	var rpc *RPCError
+	if before == nil || (errors.As(err, &rpc) && rpc.Code != "agent_blocked") {
+		return "", errf(502, "%s", msg)
+	}
 	agent, _ := body.Val("agent").(string)
-	var opened []string
+	var opened []Pane
 	if h := s.host().Herdr(); h != nil && h.Online() {
 		for _, p := range h.Panes() {
 			if _, was := before[p.ID]; !was && (p.Agent == "" || p.Agent == agent) {
-				opened = append(opened, p.ID)
+				opened = append(opened, p)
 			}
 		}
 	}
-	if len(opened) == 1 {
-		return opened[0], nil
+	if len(opened) == 1 && opened[0].ID != "" && opened[0].threadStatus() == "blocked" {
+		// A pane omitted from an earlier snapshot can already belong
+		// to another task. Only infer the ID for an unclaimed pane.
+		s.lock()
+		defer s.mu.Unlock()
+		ref := HerdrRef(opened[0].ID, "")
+		if !s.paneOverlap && s.leads[ref] == nil && !s.isChildLocked(ref) {
+			return opened[0].ID, nil
+		}
 	}
 	return "", errf(502, "%s", msg)
 }
@@ -2059,9 +2171,26 @@ func (s *Service) send(ctx context.Context, b *jsonx.Object, asked bool) (*jsonx
 		s.mu.Unlock()
 		return nil, errf(400, "--effort cannot be changed on an existing %s chat; pass --effort on alma lead spawn / alma lead handoff or use the agent's own command", agentName)
 	}
+	if s.o.AllowSend != nil {
+		lead, child := l.Ref, c.Ref
+		s.mu.Unlock()
+		if !s.o.AllowSend(lead, child) {
+			return nil, errf(409, "this graph node is not running or the operation is paused; use alma legion graph status")
+		}
+		s.lock()
+		if s.leads[lead] != l || !slices.Contains(l.Children, c) {
+			s.mu.Unlock()
+			return nil, errf(409, "the child changed, check alma lead status")
+		}
+		if err := l.refuseHeld(b); err != nil {
+			s.mu.Unlock()
+			return nil, err
+		}
+	}
 	c.ReportedState = ""
 	s.mu.Unlock()
 	working := func() {
+		c.FollowupAt = s.now()
 		c.backToWork()
 		if asked {
 			// Told what to do about its CI, maybe: it may try again.
@@ -2283,7 +2412,14 @@ func (s *Service) Archive(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 		s.mu.Unlock()
 		return nil, err
 	}
-	c.Archived = !b.Has("archived") || b.Val("archived") == true
+	archive := !b.Has("archived") || b.Val("archived") == true
+	if c.Archived && !archive {
+		if err := l.childRoom(); err != nil {
+			s.mu.Unlock()
+			return nil, err
+		}
+	}
+	c.Archived = archive
 	if !c.Archived {
 		s.woken[c.Ref] = true
 	}

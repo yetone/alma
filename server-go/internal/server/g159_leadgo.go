@@ -29,6 +29,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/herdr"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lead"
+	"github.com/yetone/alma/server-go/internal/legion"
 	"github.com/yetone/alma/server-go/internal/nooutput"
 	"github.com/yetone/alma/server-go/internal/personal"
 	"github.com/yetone/alma/server-go/internal/providers"
@@ -61,6 +62,24 @@ func (s *Server) leadGoRegister(r *router.Registry) {
 		File:   s.leadsFile(),
 		Host:   h,
 		APIURL: s.leadAPIURL,
+		AllowSpawn: func(ctx context.Context, ref string) bool {
+			if s.legion == nil {
+				return !legion.StoredGraphOwns(s.legionFile(), ref)
+			}
+			return s.legion.AllowLeadSpawn(ctx, ref)
+		},
+		KnownStops: func(lead string) map[string]int64 {
+			if s.legion == nil {
+				return nil
+			}
+			return s.legion.KnownGraphStops(lead)
+		},
+		AllowSend: func(lead, child string) bool {
+			if s.legion == nil {
+				return !legion.StoredGraphOwns(s.legionFile(), child)
+			}
+			return s.legion.AllowLeadSend(lead, child)
+		},
 	})
 	s.leads.Register(r, herdr.Group)
 	if s.trash != nil {

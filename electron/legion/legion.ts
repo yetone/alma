@@ -94,6 +94,21 @@ export class LegionError extends Error {
     }
 }
 
+export function requireGoLegion(): never {
+    throw new LegionError(503, 'Graph formations and operations require the Go Legion service.');
+}
+
+// A squad can keep a saved graph while using one of the four original
+// formations. An operation, however, always follows its own snapshot.
+function checkFormation(body: Record<string, unknown>, squad?: Squad): void {
+    if ('graph' in body || str(body.formation)?.toLowerCase() === 'graph') requireGoLegion();
+    if (squad && !isFormation(squad.formation) && ('graph' in squad || str(squad.formation) === 'graph')) requireGoLegion();
+}
+
+function graphOperation(op: Op): boolean {
+    return 'graph' in op || ('formation' in op && op.formation === 'graph');
+}
+
 export interface LegionProject {
     id: string;
     name: string;
@@ -223,6 +238,7 @@ export class LegionService {
             const raw = JSON.parse(fs.readFileSync(this.options.file, 'utf8')) as Partial<Store>;
             if (raw && typeof raw === 'object')
                 this.store = {
+                    ...raw, // Keep Go's queued tells on disk without delivering them here.
                     version: 1,
                     units: Array.isArray(raw.units) ? raw.units : [],
                     squads: Array.isArray(raw.squads) ? raw.squads : [],
@@ -316,9 +332,12 @@ export class LegionService {
         const k = str(v);
         const all = this.store.squads;
         if (k) {
-            const s = all.find(x => x.id === k) ?? all.find(x => x.name.toLowerCase() === k.toLowerCase());
-            if (!s) throw new LegionError(404, `no squad ${k}`);
-            return s;
+            const byId = all.find(x => x.id === k);
+            if (byId) return byId;
+            const matches = all.filter(x => x.name.toLowerCase() === k.toLowerCase());
+            if (!matches.length) throw new LegionError(404, `no squad ${k}`);
+            if (matches.length > 1) throw new LegionError(409, 'several squads have this name, pass --squad with the squad ID');
+            return matches[0];
         }
         if (cwd) {
             const s = squadAt(all, cwd);
@@ -337,6 +356,7 @@ export class LegionService {
               ? this.store.ops.filter(x => x.lead === lead).sort((a, b) => b.startedAt - a.startedAt)[0]
               : undefined;
         if (!o) throw new LegionError(404, k ? `no operation ${k}` : 'which operation? (pass --op)');
+        if (graphOperation(o)) requireGoLegion();
         return o;
     }
 
@@ -442,6 +462,7 @@ export class LegionService {
             if (!squad.scaffold) throw new LegionError(409, 'this squad has been changed by hand; its template is fixed');
             if (this.activeOp(squad.id)) throw new LegionError(409, 'this squad is in an operation');
         }
+        checkFormation(b, squad);
         const at = squad ? { cwd: squad.cwd, projectId: squad.projectId ?? null, name: squad.scaffold!.scan.name } : this.where(b);
         const scan = await this.scan(at.cwd, at.name);
         if (squad) this.dropRecruits(squad);
@@ -503,6 +524,7 @@ export class LegionService {
     }
 
     createSquad(b: Record<string, unknown>): SquadView {
+        checkFormation(b);
         const at = this.where(b);
         const now = this.now();
         const s: Squad = {
@@ -524,6 +546,7 @@ export class LegionService {
 
     updateSquad(b: Record<string, unknown>): SquadView {
         const s = this.findSquad(b.squad);
+        checkFormation(b, s);
         if (str(b.name)) s.name = str(b.name)!.slice(0, 80);
         if (isFormation(b.formation)) s.formation = b.formation;
         if (b.orders && typeof b.orders === 'object') s.orders = ordersOf({ ...s.orders, ...(b.orders as object) });
@@ -658,6 +681,9 @@ export class LegionService {
      */
     async deploy(b: Record<string, unknown>): Promise<{ op: Op; lead: string; brief: string; threadId?: string }> {
         const s = this.findSquad(b.squad, str(b.cwd));
+        checkFormation(b, s);
+        let lead = str(b.lead);
+        if (lead && this.store.ops.some(o => o.state === 'active' && o.lead === lead && graphOperation(o))) requireGoLegion();
         const task = str(b.task);
         if (!task) throw new LegionError(400, 'task required');
         const running = this.activeOp(s.id);
@@ -720,7 +746,6 @@ export class LegionService {
         };
         const brief = commanderBrief({ op, squad: s, members });
         const title = `${s.name}: ${task.split('\n')[0].slice(0, 60)}`;
-        let lead = str(b.lead);
         let threadId: string | undefined;
         // The commander starts on its unit's model and thinking effort, as a member does (Discord: jym).
         const cmdEffort = cmd?.effort;
@@ -878,7 +903,7 @@ export class LegionService {
             void this.mapOld();
         }
         if (this.timer || !this.host.leadStatus) return;
-        if (!this.store.ops.some(o => o.state === 'active' && o.members)) return;
+        if (!this.store.ops.some(o => o.state === 'active' && o.members && !graphOperation(o))) return;
         this.timer = setInterval(() => void this.tick(), this.options.tickMs ?? TICK_MS);
         this.timer.unref?.();
     }
@@ -895,7 +920,7 @@ export class LegionService {
      * scanned once and each member holds its slot's region as at deploy.
      */
     async mapOld(): Promise<void> {
-        const unmapped = (op: Op) => op.state === 'active' && !op.board?.regions.length;
+        const unmapped = (op: Op) => op.state === 'active' && !graphOperation(op) && !op.board?.regions.length;
         let changed = false;
         for (const op of this.store.ops.filter(unmapped)) {
             const s = this.store.squads.find(x => x.id === op.squadId);
@@ -925,7 +950,7 @@ export class LegionService {
             let dirty = false;
             const costDue = now - this.lastCost >= COST_MS;
             if (costDue) this.lastCost = now;
-            const active = this.store.ops.filter(o => o.state === 'active' && o.members);
+            const active = this.store.ops.filter(o => o.state === 'active' && o.members && !graphOperation(o));
             for (const op of active) {
                 let st: ReturnType<NonNullable<LegionHost['leadStatus']>> = null;
                 try {
@@ -1148,16 +1173,9 @@ export class LegionService {
                 (a, b) => Number(b.state === 'active') - Number(a.state === 'active') || b.startedAt - a.startedAt,
             );
             for (const o of newest) {
-                if (o.lead === caller) {
-                    if (o.state !== 'active') throw new LegionError(409, `operation ${o.id} has ended (${o.state})`);
-                    if (!o.members) this.upgrade(o);
-                    return { op: o };
-                }
+                if (o.lead === caller) return { op: this.commanding({ op: o.id }) };
                 const m = o.members?.find(x => x.ref === caller);
-                if (m) {
-                    if (o.state !== 'active') throw new LegionError(409, `operation ${o.id} has ended (${o.state})`);
-                    return { op: o, self: m };
-                }
+                if (m) return { op: this.commanding({ op: o.id }), self: m };
             }
         }
         return { op: this.commanding(b) };

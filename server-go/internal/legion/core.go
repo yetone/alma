@@ -23,7 +23,7 @@ var (
 	roles        = []string{"cmd", "eng", "rev", "sco"}
 	agents       = []string{"alma", "claude", "codex", "pi", "omp", "agy", "opencode"}
 	codingAgents = []string{"claude", "codex", "pi", "omp", "agy", "opencode"}
-	formations   = []string{"relay", "pincer", "race", "cover"}
+	formations   = []string{"relay", "pincer", "race", "cover", "graph"}
 	templates    = []string{"standard", "light", "assault"}
 )
 
@@ -230,6 +230,7 @@ type Squad struct {
 	Cwd        string      `json:"cwd"`
 	ProjectID  *string     `json:"projectId"`
 	Formation  string      `json:"formation"`
+	Graph      *Graph      `json:"graph,omitempty"`
 	Slots      []Slot      `json:"slots"`
 	Orders     Orders      `json:"orders"`
 	Objectives []Objective `json:"objectives"`
@@ -271,6 +272,8 @@ type Changes struct {
 type Op struct {
 	ID          string      `json:"id"`
 	SquadID     string      `json:"squadId"`
+	Formation   string      `json:"formation,omitempty"`
+	Graph       *GraphRun   `json:"graph,omitempty"`
 	Task        string      `json:"task"`
 	Lead        string      `json:"lead"`
 	State       string      `json:"state"`
@@ -786,6 +789,7 @@ var formationPlay = map[string]string{
 	"pincer": "Pincer: split the task by area and start every engineer at once, each on its own area. When they are all done, the reviewer checks the whole.",
 	"race":   "Race: give every engineer the same task at once, each in its own worktree. When they are done, the reviewer compares the attempts and you keep the best one.",
 	"cover":  "Cover: the engineer does one step, the reviewer checks it, then the next step. Never two steps unchecked.",
+	"graph":  "Graph: Legion starts independent nodes together. Every dependency needs an approved result before its consumer can start.",
 }
 
 type commandUnit struct {
@@ -1005,6 +1009,10 @@ func commanderBrief(op *Op, squad *Squad, members []commandUnit, almaLed bool) s
 		"A rework: send it back (`alma lead send <n>`) and record it with `alma legion lesson <callsign> \"<what to do differently>\"`; the lesson goes with that unit into every later operation.")
 	if !op.ScoutOnly {
 		steps = append(steps, "Debrief. When the work is in, `alma legion debrief`. It runs the objectives and prints what failed. Send failures back to their owners, then debrief again. If the task cannot be done, `alma legion debrief --end \"<why>\" --lost` ends it as lost; if the user calls it off, `--end \"<why>\"` alone stops it, neither won nor lost. Then tell the user the result in two or three lines.")
+	}
+	if op.Graph != nil {
+		roster = graphRoster(op.Graph)
+		steps = graphCommands(op)
 	}
 	var b strings.Builder
 	b.WriteString("<legion-op id=\"" + op.ID + "\">\n")

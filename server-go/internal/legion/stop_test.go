@@ -74,7 +74,18 @@ func (r *stopRig) op(id string) *Op {
 	for _, o := range r.svc.st.Ops {
 		if o.ID == id {
 			c := *o
+			// Tick keeps updating these records after op releases mu.
+			// Copy the values, not just the slices of pointers.
 			c.Halted = slices.Clone(o.Halted)
+			for i, h := range c.Halted {
+				halt := *h
+				c.Halted[i] = &halt
+			}
+			c.Members = slices.Clone(o.Members)
+			for i, m := range c.Members {
+				member := *m
+				c.Members[i] = &member
+			}
 			return &c
 		}
 	}
