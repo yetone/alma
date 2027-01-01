@@ -114,8 +114,11 @@ func TestMemoryActivityApart(t *testing.T) {
 	wait(func() bool { return asked("GET /api/memories?limit=20&offset=0&from=chat ") })
 	click("Screen activity")
 	wait(func() bool {
-		return asked("GET /api/memories?limit=20&offset=0&from=activity ") && !tt.HasText("likes tea")
+		return asked("GET /api/memories?limit=20&offset=0&from=activity ") && tt.HasText("edits main.go") && !tt.HasText("likes tea")
 	})
+	if !tt.HasText("1 total") {
+		t.Errorf("the heading should count only screen activity: %v", tt.Texts())
+	}
 
 	// Clearing now takes only those, through the route an older server lacks.
 	click("Clear all")

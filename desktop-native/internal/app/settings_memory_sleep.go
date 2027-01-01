@@ -174,6 +174,9 @@ func (a *App) memSleepEvent(st *memState, ev api.Event) {
 		sl.progress = &next
 	case "memory-sleep-completed":
 		sl.running, sl.progress = false, nil
+		if st.fetchedOn {
+			a.memRefresh(st)
+		}
 		a.memSleepFetchStatus(st)
 		a.memSleepFetchRuns(st)
 		if sl.archiveOpen {
@@ -200,6 +203,9 @@ func (a *App) memSleepRunNow(st *memState) {
 				st.sl.errMsg = T("settings.memory.sleep.genericFailure", "Sleep cycle failed")
 			case fail != "":
 				st.sl.errMsg = fail
+			case st.sl.running:
+				// The completion event may already have refreshed the list.
+				a.memRefresh(st)
 			}
 			st.sl.running = false
 			a.memSleepFetchStatus(st)
@@ -260,6 +266,7 @@ func (a *App) memSleepRestore(st *memState, id string) {
 			}
 			a.memSleepFetchArchive(st, st.sl.archivePage)
 			a.memSleepFetchStatus(st)
+			a.memRefresh(st)
 		})
 	}()
 }

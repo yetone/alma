@@ -49,10 +49,12 @@ type memState struct {
 	from       string // the list's filter: "", api.MemoryFromActivity or api.MemoryFromOther
 	fromMCP    bool   // from was set by an MCP server being the source
 	stats      *api.MemoryStats
-	loaded     bool // !initialLoading
+	loaded     bool // have a page for the current filter
+	listErr    string
 	refreshing bool
 	threads    map[string]string
 	listSeq    int
+	statsSeq   int
 	fetchedOn  bool
 
 	search    string
@@ -216,18 +218,27 @@ func (a *App) memEvent(st *memState, ev api.Event) {
 // memErr is error.message as the renderer shows it.
 func memErr(err error) string { return d6ErrText(err) }
 
-func (a *App) memFetchList(st *memState, refresh bool, page int) {
+func (a *App) memFetchList(st *memState, withStats bool, page int) {
 	client := a.client
 	if client == nil {
 		return
 	}
-	if refresh {
-		st.refreshing = true
+	if withStats {
+		a.memFetchStats(st)
 	}
+	st.listErr = ""
 	st.listSeq++
 	seq, from := st.listSeq, st.from
 	go func() {
 		items, total, err := client.MemoryList(a.ctx, from, memPageSize, page*memPageSize)
+		// Sleep or a deletion can remove the page we were reading.
+		for err == nil && page > 0 && len(items) == 0 && page*memPageSize >= total {
+			page = max(0, (total-1)/memPageSize)
+			if total == 0 {
+				break
+			}
+			items, total, err = client.MemoryList(a.ctx, from, memPageSize, page*memPageSize)
+		}
 		var names map[string]string
 		if err == nil {
 			// Fetch only the threads referenced by the loaded memories.
@@ -251,12 +262,20 @@ func (a *App) memFetchList(st *memState, refresh bool, page int) {
 			log.Printf("Failed to fetch memories: %v", err)
 		}
 		a.update(func() {
-			st.refreshing = false
-			st.loaded = true
-			if err != nil || seq != st.listSeq {
+			if seq != st.listSeq {
 				return
 			}
-			st.memories, st.total, st.threads = items, total, names
+			st.refreshing = false
+			if err != nil {
+				st.listErr = memErr(err)
+				return
+			}
+			// Ordinary page turns need no full-library scan unless the count changed.
+			if !withStats && from == "" && st.total != total && st.stats != nil && st.stats.Total != float64(total) {
+				a.memFetchStats(st)
+			}
+			st.loaded = true
+			st.page, st.memories, st.total, st.threads = page, items, total, names
 		})
 	}()
 }
@@ -266,10 +285,12 @@ func (a *App) memFetchStats(st *memState) {
 	if client == nil {
 		return
 	}
+	st.statsSeq++
+	seq := st.statsSeq
 	go func() {
 		s, err := client.MemoryStats(a.ctx)
 		a.update(func() {
-			if err == nil {
+			if err == nil && seq == st.statsSeq {
 				st.stats = s
 				a.memExtract = s.Extraction
 				if s.Activity == 0 && st.from != "" {
@@ -284,6 +305,7 @@ func (a *App) memFetchStats(st *memState) {
 // memSetFrom filters the list by where the memories came from.
 func (a *App) memSetFrom(st *memState, from string) {
 	st.from, st.page = from, 0
+	st.loaded, st.memories, st.total = false, nil, 0
 	a.memFetchList(st, false, 0)
 }
 
@@ -293,8 +315,7 @@ func (st *memState) memHasActivity() bool { return st.stats != nil && st.stats.A
 
 // memRefresh is fetchMemories() + fetchStats() at the current page.
 func (a *App) memRefresh(st *memState) {
-	a.memFetchList(st, false, st.page)
-	a.memFetchStats(st)
+	a.memFetchList(st, true, st.page)
 }
 
 func (a *App) memSearch(st *memState) {
@@ -420,8 +441,7 @@ func (a *App) memClearAll(st *memState) {
 				a.showError(i18n.T("settings.memory.clearFailed", "Couldn't clear the memories"))
 				return
 			}
-			st.page = 0
-			a.memRefresh(st)
+			a.memFetchList(st, true, 0)
 		})
 	}()
 }
@@ -512,7 +532,7 @@ func (a *App) settingsMemory(c *ui.Context, p *theme.Palette) {
 		if st.sock != nil {
 			st.sock.Close()
 		}
-		*st = memState{}
+		*st = memState{listSeq: st.listSeq + 1, statsSeq: st.statsSeq + 1}
 		st.rebuild.Status = "idle"
 		st.tool.path = "memory.toolModel"
 		st.tool.placeholder = T("settings.toolModel.useDefault", "Use default tool model")
@@ -777,7 +797,8 @@ func (a *App) memListCard(c *ui.Context, p *theme.Palette, st *memState, activit
 			r := memButton(c.Key("refresh"), p, memBtnOutline, memBtnSm, siMemRefreshCw, 0, st.refreshing, "", st.refreshing)
 			r.Label(T("common.refresh", "Refresh"))
 			if r.Clicked() {
-				a.memFetchList(st, true, st.page)
+				st.refreshing = true
+				a.memRefresh(st)
 			}
 			if sButton(c.Key("clear"), p, btnOutlineSm, T("settings.memory.clearAll", "Clear all"), len(st.memories) == 0).Clicked() {
 				st.clearDlg = true
@@ -795,7 +816,9 @@ func (a *App) memListCard(c *ui.Context, p *theme.Palette, st *memState, activit
 		if filter || activityOnly {
 			sgRowFree(c.Key("mem-tools"), p, func() {
 				if !filter {
-					ui.Text(c, T("settings.memory.total", "", "total", g3FormatNum(float64(st.total)))).FontSize(textXs).LineHeight(lhXs).TextColor(muted)
+					if st.loaded {
+						ui.Text(c, T("settings.memory.total", "", "total", g3FormatNum(float64(st.total)))).FontSize(textXs).LineHeight(lhXs).TextColor(muted)
+					}
 					return
 				}
 				ui.Row(c).Children(func() {
@@ -808,6 +831,12 @@ func (a *App) memListCard(c *ui.Context, p *theme.Palette, st *memState, activit
 					}
 				})
 			}, tools)
+		}
+		if st.listErr != "" {
+			memErrorBox(c, p, st.listErr)
+			if !st.loaded {
+				return
+			}
 		}
 		switch {
 		case !st.loaded:
@@ -904,10 +933,6 @@ func (a *App) memPagination(c *ui.Context, p *theme.Palette, st *memState) {
 	totalPages := (st.total + memPageSize - 1) / memPageSize
 	start := st.page*memPageSize + 1
 	end := min((st.page+1)*memPageSize, st.total)
-	go2 := func(n int) {
-		st.page = n
-		a.memFetchList(st, false, n)
-	}
 	small := func(s string) {
 		ui.Text(c, s).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 	}
@@ -915,11 +940,11 @@ func (a *App) memPagination(c *ui.Context, p *theme.Palette, st *memState) {
 		small(i18n.T("settings.memory.sleep.archivePage", "", "start", strconv.Itoa(start), "end", strconv.Itoa(end), "total", strconv.Itoa(st.total)))
 	}, func() {
 		if memButton(c.Key("prev"), p, memBtnOutline, memBtnSm, nil, 0, false, "←", st.page == 0).Clicked() {
-			go2(st.page - 1)
+			a.memFetchList(st, false, st.page-1)
 		}
 		small(fmt.Sprintf("%d / %d", st.page+1, totalPages))
 		if memButton(c.Key("next"), p, memBtnOutline, memBtnSm, nil, 0, false, "→", st.page+1 >= totalPages).Clicked() {
-			go2(st.page + 1)
+			a.memFetchList(st, false, st.page+1)
 		}
 	})
 }
@@ -990,14 +1015,18 @@ func (a *App) memAdvanced(c *ui.Context, p *theme.Palette, st *memState) {
 	})
 }
 
-// memStatsNote is how many memories there are, said beside the list's
-// caption.
+// The pager and caption count the same list. Stats cover all memories and
+// can be older than the page, so only use a breakdown that still fits.
 func memStatsNote(st *memState) string {
-	if st.stats == nil {
+	if !st.loaded {
 		return ""
 	}
-	return i18n.T("settings.memory.count", "", "total", g3FormatNum(st.stats.Total),
-		"auto", g3FormatNum(st.stats.BySource["auto"]), "manual", g3FormatNum(st.stats.BySource["manual"]))
+	n, s := float64(st.total), st.stats
+	if st.from != "" || s == nil || s.Total != n || s.BySource["auto"]+s.BySource["manual"] != n {
+		return i18n.T("settings.memory.total", "", "total", g3FormatNum(n))
+	}
+	return i18n.T("settings.memory.count", "", "total", g3FormatNum(n),
+		"auto", g3FormatNum(s.BySource["auto"]), "manual", g3FormatNum(s.BySource["manual"]))
 }
 
 // memAddBlock is a new memory's text and its button.
