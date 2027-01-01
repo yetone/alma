@@ -22,6 +22,7 @@ import {
     compactContext,
     extractLatestUserObjective,
     extractSummaryBody,
+    generateSummaryText,
     compactModelMessages,
     estimateModelMessagesTokens,
     findWithinTurnPartSplit,
@@ -873,6 +874,20 @@ describe('extractSummaryBody', () => {
     it('recovers a summary whose analysis close tag was lost, and flags one cut off inside the analysis', () => {
         expect(extractSummaryBody('<analysis>\nlong\n## Conversation Summary\nY').summary).toBe('## Conversation Summary\nY');
         expect(extractSummaryBody('<analysis>\n1. walking the messages... 2. more...')).toEqual({ summary: '', truncatedInAnalysis: true });
+    });
+});
+
+describe('generateSummaryText — failed summary stream', () => {
+    it('rejects a partial summary when the stream ends with finishReason error', async () => {
+        streamTextMock.mockReset();
+        streamTextMock.mockImplementationOnce(() => mockSummary('## Goal\nShip the rel', 'error'));
+        await expect(generateSummaryText({} as never, { instructions: 'instructions', prompt: 'prompt' })).rejects.toThrow(/summary stream failed/);
+    });
+
+    it('keeps the summary when the stream ends with stop', async () => {
+        streamTextMock.mockReset();
+        streamTextMock.mockImplementationOnce(() => mockSummary('## Goal\nShip it', 'stop'));
+        await expect(generateSummaryText({} as never, { instructions: 'instructions', prompt: 'prompt' })).resolves.toBe('## Goal\nShip it');
     });
 });
 

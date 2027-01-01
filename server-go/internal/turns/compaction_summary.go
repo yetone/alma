@@ -119,12 +119,31 @@ func streamSummary(ctx context.Context, m provider.LanguageModel, instructions, 
 	if n, ok := ctx.Value(summaryOutputCapKey{}).(int); ok && n > 0 {
 		opts.CallSettings.MaxOutputTokens = &n
 	}
+	var streamErr any
+	opts.OnError = func(err any) {
+		if streamErr == nil {
+			streamErr = err
+		}
+	}
 	res := ai.StreamText(ctx, opts)
 	text, err := res.Text()
 	if err != nil {
 		return "", "", err
 	}
 	finish, _ := res.FinishReason()
+	// A stream that failed part way (an SSE error frame, a truncated body)
+	// still resolves Text() with whatever arrived and finish reason "error":
+	// the SDK keeps partial output. A failed summary must not be accepted,
+	// or compaction replaces the turns with the truncated text (#548). The
+	// caller retries on the error and, if that fails too, leaves the
+	// conversation as it was.
+	if finish == provider.FinishError {
+		msg := "summary stream failed"
+		if streamErr != nil {
+			msg += ": " + provider.GetErrorMessage(streamErr)
+		}
+		return "", "", errors.New(msg)
+	}
 	return text, finish, nil
 }
 

@@ -1055,6 +1055,14 @@ async function streamSummary(model: LanguageModel, instructions: string, prompt:
     } catch {
         finishReason = undefined;
     }
+    // A stream that failed part way (an error chunk, a broken connection)
+    // still resolves `result.text` with whatever arrived and finishReason
+    // 'error'. A failed summary must not be accepted, or compaction replaces
+    // the turns with a partial summary (#548): the caller retries on the
+    // error and, if that fails too, leaves the conversation as it was.
+    if (finishReason === 'error') {
+        throw new Error('summary stream failed');
+    }
     return { text, finishReason };
 }
 
