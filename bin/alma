@@ -3364,6 +3364,22 @@ Environment:
     if (cmd === 'model') {
         if (args[1] === 'set' && args[2]) {
             const modelId = args[2];
+            const result = await api('GET', '/api/models');
+            const models = Array.isArray(result) ? result : result?.data;
+            if (!Array.isArray(models)) {
+                console.error('Could not read the enabled models. The default model was not changed.');
+                process.exit(1);
+            }
+            // Compare the whole key. Both plugin provider IDs and model tags can contain colons.
+            const enabled = models.some(m => {
+                if (typeof m === 'string') return m === modelId && m.includes(':');
+                const provider = m?.providerId || m?.provider;
+                return provider && m.id && `${provider}:${m.id}` === modelId;
+            });
+            if (!enabled) {
+                console.error(`Unknown model ${modelId}. Use an enabled provider:model from 'alma models'.`);
+                process.exit(1);
+            }
             const settings = await api('GET', '/api/settings');
             delete settings.needsEmbeddingRebuild;
             settings.chat = settings.chat || {};
