@@ -58,8 +58,8 @@ type effMsg struct {
 	before float64
 	notes  bool // pushRow put a dispatch or reply note first
 	others bool // othersWords (memmsgs.go)
-	// parts hold notes in place of old tool outputs: they, not the stored
-	// message's, go to the model (uiMessage).
+	// parts hold notes in place of old tool outputs or a large widget's
+	// HTML: they, not the stored message's, go to the model (uiMessage).
 	cleared bool
 }
 
@@ -193,6 +193,17 @@ func buildEffective(rows []effRow, hostZone string) ([]*effMsg, error) {
 				c.parts, c.cleared = cleared[i], true
 				messages[i] = &c
 			}
+		}
+	}
+	// The HTML of large widgets (compaction/widgethistory.go).
+	for i, m := range messages {
+		if m.role != "assistant" {
+			continue
+		}
+		if parts, changed := compaction.WithoutLargeWidgetHTML(m.parts); changed {
+			c := *m
+			c.parts, c.cleared = parts, true
+			messages[i] = &c
 		}
 	}
 	return messages, nil

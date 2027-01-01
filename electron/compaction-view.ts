@@ -25,6 +25,7 @@
  * - A row marked `toolOutputsClearedThrough: <tool call id>` (the last such
  *   row whose call is still there wins) clears old tool outputs: each clearable output up to that call
  *   reads as a short note (tool-output-clearing.ts).
+ * - A large widget's HTML reads as a short note (widget-history.ts).
  */
 
 import type { UIMessage } from 'ai';
@@ -32,6 +33,7 @@ import type { UIMessage } from 'ai';
 import { activeWorkBlockOf, resumeHint } from './active-work';
 import { hasAssistantContentParts } from './assistant-content';
 import { applyToolOutputsCleared, clearingMark } from './tool-output-clearing';
+import { withoutLargeWidgetHtml } from './widget-history';
 import { replyOrCitesContextText } from '../shared/lib/messageReply';
 
 export interface CompactionViewRow {
@@ -142,12 +144,15 @@ export function buildEffectiveMessages(rows: CompactionViewRow[]): UIMessage[] {
         if (index >= 0) messages[index] = withResumeHint(resume.message, resume.summary);
     }
 
-    // Old tool outputs a compaction cleared (tool-output-clearing.ts).
-    return applyToolOutputsCleared(
-        messages,
-        clearingMark(
+    // Old tool outputs a compaction cleared (tool-output-clearing.ts), and
+    // the HTML of large widgets (widget-history.ts).
+    return withoutLargeWidgetHtml(
+        applyToolOutputsCleared(
             messages,
-            rows.map(row => row.metadata)
+            clearingMark(
+                messages,
+                rows.map(row => row.metadata)
+            )
         )
     );
 }
