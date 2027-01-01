@@ -3,6 +3,7 @@ package turns
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -64,42 +65,28 @@ func TestRunScriptReadInput(t *testing.T) {
 }
 
 func TestRunScriptHardCap(t *testing.T) {
-	dir := t.TempDir()
-	c := &resultCleaner{tool: "run_script", dir: dir, spill: true}
-	if got := string(runScriptHardCap(c, "ok", "stdout")); got != `"ok"` {
-		t.Fatalf("short: %s", got)
+	full := fullOutputs{}
+	ctx := withFullOutputs(t.Context(), full)
+	if got := string(runScriptHardCap(ctx, "ok", "stdout")); got != `"ok"` || len(full) != 0 {
+		t.Fatalf("short: %s full=%+v", got, full)
 	}
 	big := strings.Repeat("a", runScriptHardCapMax) + "tail"
-	v, err := jsjson.Decode(runScriptHardCap(c, big, "stdout"))
+	v, err := jsjson.Decode(runScriptHardCap(ctx, big, "stdout"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := v.(string)
-	head, rest, _ := strings.Cut(s, "\n...[run_script stdout hard-capped: 256004 chars; full output saved to ")
-	if head != strings.Repeat("a", runScriptHardCapMax) || !strings.HasSuffix(rest, " — read it with Read offset/limit or grep]") {
-		t.Fatalf("capped: …%q", s[len(s)-200:])
-	}
-	path := strings.TrimSuffix(rest, " — read it with Read offset/limit or grep]")
-	if filepath.Dir(path) != dir || !strings.HasPrefix(filepath.Base(path), "run_script-stdout-") {
-		t.Fatalf("spill path %q", path)
-	}
-	if b, err := os.ReadFile(path); err != nil || string(b) != big {
-		t.Fatalf("spilled content: %v", err)
-	}
-
-	// No overflow store: no pointer.
-	off := &resultCleaner{tool: "run_script"}
-	v, _ = jsjson.Decode(runScriptHardCap(off, big, "stderr"))
-	if !strings.HasSuffix(v.(string), "\n...[run_script stderr hard-capped: 256004 chars]") {
-		t.Fatal("no pointer expected")
+	if s != strings.Repeat("a", runScriptHardCapMax)+"\n...[run_script stdout hard-capped: 256004 chars]" || full["stdout"] != (fullOutput{shown: s, text: big}) {
+		t.Fatalf("capped: …%q full=%+v", s[len(s)-120:], full["stdout"])
 	}
 
 	// The cut splits 😀: JS keeps its high surrogate, which only JSON can carry.
+	delete(full, "stdout")
 	split := strings.Repeat("a", runScriptHardCapMax-1) + "😀b"
-	raw := runScriptHardCap(off, split, "stdout")
+	raw := runScriptHardCap(ctx, split, "stdout")
 	want := `\ud83d` + "\\n...[run_script stdout hard-capped: 256002 chars]\""
-	if !strings.HasSuffix(string(raw), want) || !hasSurrogateEscape(raw) {
-		t.Fatalf("split: …%s", raw[len(raw)-80:])
+	if !strings.HasSuffix(string(raw), want) || !hasSurrogateEscape(raw) || full["stdout"] != (fullOutput{text: split}) {
+		t.Fatalf("split: …%s full=%+v", raw[len(raw)-80:], full["stdout"])
 	}
 }
 
@@ -120,4 +107,69 @@ func TestRunScriptCleanProfile(t *testing.T) {
 	if _, ok := out.(*jsjson.Object); !ok {
 		t.Fatalf("clean: %T", out)
 	}
+}
+
+func TestNativeRunScriptArchiving(t *testing.T) {
+	run := func(t *testing.T, stdout, stderr string) (*jsjson.Object, *fakeBridge, string) {
+		t.Helper()
+		tr, bunHost, _ := nodeLessRunScriptTurn(t)
+		t.Setenv("ALMA_TOOL_APPROVAL", "auto")
+		tr.p.NodeLess, tr.p.NativeTools.Overflow = false, true
+		fb := newFakeBridge()
+		tr.r.Bridge = ptcFakeBridge{fb}
+		bunHost.out, bunHost.err = stdout, stderr
+		out, handled, err := runScriptCall(tr)
+		if err != nil || !handled {
+			t.Fatalf("handled=%v err=%v", handled, err)
+		}
+		obj, _ := out.(*jsjson.Object)
+		return obj, fb, tr.p.OverflowDir
+	}
+	readArchive := func(t *testing.T, dir, prefix string) (string, string) {
+		t.Helper()
+		entries, err := os.ReadDir(dir)
+		if err != nil || len(entries) != 1 || !strings.HasPrefix(entries[0].Name(), prefix) {
+			t.Fatalf("expected 1 %s* archive: err=%v entries=%v", prefix, err, entries)
+		}
+		p := filepath.Join(dir, entries[0].Name())
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p, string(b)
+	}
+	for _, tc := range []struct{ field, stdout, stderr, head, tail string }{
+		{"stdout", "HEAD_MARK\n\x1b[32m" + strings.Repeat("m", 270_000) + "\x1b[0m\nTAIL_PAST_256K\n", "", "HEAD_MARK", "TAIL_PAST_256K"},
+		{"stderr", "ok\n", "ERR_HEAD\n" + strings.Repeat("e", 270_000) + "\nERR_TAIL_PAST_256K\n", "ERR_HEAD", "ERR_TAIL_PAST_256K"},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			obj, _, dir := run(t, tc.stdout, tc.stderr)
+			got := obj.GetString(tc.field)
+			p, saved := readArchive(t, dir, "run_script-"+tc.field+"-")
+			for _, s := range []string{got, saved} {
+				if !strings.Contains(s, tc.head) || !strings.Contains(s, tc.tail) || strings.Contains(s, "hard-capped") {
+					t.Fatalf("%s head/tail/cap mismatch (len=%d)", tc.field, len(s))
+				}
+			}
+			if want := "Full output (4 lines, " + strconv.Itoa(len(saved)) + " bytes) saved to " + p; !strings.Contains(got, want) {
+				t.Fatalf("want %q in %q", want, got)
+			}
+		})
+	}
+	t.Run("surrogate_fallback", func(t *testing.T) {
+		_, fb, _ := run(t, strings.Repeat("a", runScriptHardCapMax-1)+"😀TAIL_AFTER_EMOJI", "")
+		if len(fb.toolResults) != 1 || fb.toolResults[0].Full["stdout"].Elided != 0 || !strings.HasSuffix(fb.toolResults[0].Full["stdout"].Text, "😀TAIL_AFTER_EMOJI") {
+			t.Fatalf("bridge full stdout: %+v", fb.toolResults)
+		}
+	})
+	t.Run("over_archive_limit", func(t *testing.T) {
+		obj, _, dir := run(t, strings.Repeat("a", archiveOutputLimit+50_000), "")
+		got := obj.GetString("stdout")
+		if strings.Contains(got, "hard-capped") || strings.Contains(got, "Full output (") || !strings.Contains(got, "Output without 50000 characters of its middle") {
+			t.Fatalf("unexpected stdout notice: %q", got)
+		}
+		if _, saved := readArchive(t, dir, "run_script-stdout-"); len(saved) >= archiveOutputLimit+1_000 {
+			t.Fatalf("archive not bounded: %d bytes", len(saved))
+		}
+	})
 }
