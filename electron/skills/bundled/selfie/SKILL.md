@@ -35,7 +35,7 @@ Your appearance is in your system prompt (SOUL.md "My Appearance"). When generat
 
 ### If you have selfies in your album (check first!):
 
-**ALWAYS use `alma selfie take`** — it automatically applies face reference.
+**ALWAYS use `alma selfie take`** — it automatically attaches up to five album photos as face references. Set the Bash tool's `timeout_ms` to `300000` to keep the command in the foreground until it returns the image path.
 
 ```bash
 alma selfie take "description of scene, outfit, mood, pose"
@@ -98,5 +98,5 @@ done
 
 - After generating, send the selfie with `alma send photo <path>` — do NOT just paste the path in text
 - **NEVER assume the API is broken.** API errors are transient. Always try the command.
-- `alma selfie take` auto-varies: it picks a random reference photo and injects pose-variation instructions. But YOU should also vary your prompts — describe different poses, angles, moods, and scenarios each time.
+- `alma selfie take` auto-varies: it picks random reference photos and injects pose-variation instructions. But YOU should also vary your prompts — describe different poses, angles, moods, and scenarios each time.
 - Match your current emotion/state to the selfie: tired → lazy pose, happy → bright smile, bored → deadpan expression. Don't always use the same vibe.

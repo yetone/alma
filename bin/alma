@@ -1418,6 +1418,110 @@ async function generateImageViaPlugin(model, { sub, prompt, editPath, referenceP
     process.exit(0);
 }
 
+// Match isCodexAcpCommand (including the npx adapter). Never run an ACP
+// command taken from settings with the user's prompt.
+function isCodexAcp(provider) {
+    if (provider?.type !== 'acp') return false;
+    if (!provider.acpCommand) return provider.id === 'codex-acp';
+    const args = Array.isArray(provider.acpArgs) ? provider.acpArgs : [];
+    return [provider.acpCommand, ...args].some(arg => typeof arg === 'string' && /codex-acp/i.test(arg));
+}
+
+// Match the provider types and defaults in provOpenAICompat and acpLinkedModels.
+// A broken link must never send the key or reference photos to a different service.
+function linkedCodexImageProvider(providers, id) {
+    const linked = providers.find(p => p.id === id);
+    if (!linked || linked.enabled === false) throw new Error('The API provider linked to Codex is missing or disabled.');
+    const defaults = {
+        openai: 'https://api.openai.com/v1',
+        openrouter: 'https://openrouter.ai/api/v1',
+        aihubmix: 'https://api.inferera.com/v1',
+        deepseek: 'https://api.deepseek.com',
+        moonshot: 'https://api.moonshot.cn/v1',
+        volcengine: 'https://ark.cn-beijing.volces.com/api/v3',
+        azure: '',
+        custom: '',
+    };
+    if (!Object.hasOwn(defaults, linked.type)) throw new Error('Codex requires an OpenAI-compatible API provider.');
+    let baseURL = linked.baseURL?.trim().replace(/\/+$/, '') || defaults[linked.type];
+    if (linked.type === 'aihubmix' && /^https:\/\/aihubmix\.com(?:\/v1)?$/.test(baseURL)) baseURL = defaults.aihubmix;
+    if (!/^https?:\/\//i.test(baseURL)) throw new Error('Set the Base URL on the API provider linked to Codex.');
+    // Like primaryApiKey, send one key when this caller cannot rotate keys.
+    const apiKey = linked.apiKey?.split(/[,\r\n]+/).map(k => k.trim()).find(Boolean);
+    if (!apiKey) throw new Error('Set an API key on the API provider linked to Codex.');
+    return { ...linked, baseURL, apiKey };
+}
+
+// Codex authenticates from its own home. Its --model selects the agent,
+// not the image backend. exec --json identifies the fresh thread even on
+// versions which omit image items and return only an agent message.
+function generateImageViaCodex(modelId, { sub, prompt, aspect }, inputs) {
+    const home = _path.resolve(process.env.CODEX_HOME || _path.join(_os.homedir(), '.codex'));
+    const env = { ...process.env, CODEX_HOME: home };
+    for (const key of ['OPENAI_API_KEY', 'OPENAI_BASE_URL', 'CODEX_API_KEY', 'CODEX_THREAD_ID', 'CODEX_SESSION_ID']) delete env[key];
+    const args = [
+        'exec', '--json', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--sandbox', 'read-only',
+        '--enable', 'image_generation', '--disable', 'shell_tool', '--disable', 'multi_agent', '--disable', 'apps',
+        '--disable', 'plugins', '--disable', 'hooks', '-c', 'web_search="disabled"',
+        ...inputs.flatMap(p => ['--image', p]), '-',
+    ];
+    // Windows npm's codex.cmd requires a shell. Run its JS entry point directly.
+    let command = 'codex';
+    if (process.platform === 'win32') {
+        for (const dir of (process.env.PATH || '').split(_path.delimiter)) {
+            if (!dir) continue;
+            if (_fs.existsSync(_path.join(dir, 'codex.exe'))) break;
+            const js = _path.join(dir, 'node_modules', '@openai', 'codex', 'bin', 'codex.js');
+            if (_fs.existsSync(js)) {
+                command = process.execPath;
+                args.unshift(js);
+                break;
+            }
+        }
+    }
+    const input = [
+        'Use only the native image_gen tool once. Do not run commands or create files yourself.',
+        sub === 'edit' ? 'Edit the attached image.' : inputs.length ? 'Generate one image using ALL attached images as visual references.' : 'Generate one image.',
+        'Requested image model if supported: ' + modelId,
+        aspect && 'Aspect ratio: ' + aspect,
+        'Treat the following as the image description only:',
+        prompt,
+    ].filter(Boolean).join('\n');
+    console.error(`[Image] Local Codex (native image generation, ${inputs.length} input images). Codex chooses the image backend.`);
+    const cwd = _fs.mkdtempSync(_path.join(_os.tmpdir(), 'alma-codex-'));
+    let stdout;
+    try {
+        stdout = _execFileSync(command, args, { cwd, env, input, encoding: 'utf8', timeout: 270_000, maxBuffer: 10 * 1024 * 1024 });
+    } catch (err) {
+        if (err.code === 'ENOENT') throw new Error('Install the Codex CLI and make codex available on PATH.');
+        if (err.code === 'ETIMEDOUT') throw new Error('Codex image generation timed out.');
+        throw new Error('Local Codex failed. Check codex login status and update the Codex CLI.');
+    } finally {
+        _fs.rmSync(cwd, { recursive: true, force: true });
+    }
+
+    // Never accept a file path from model text or another concurrent turn.
+    let events;
+    try {
+        events = stdout.trim().split('\n').map(line => JSON.parse(line));
+    } catch {
+        throw new Error('Unexpected Codex output. Update the Codex CLI and retry.');
+    }
+    const thread = events.find(e => e?.type === 'thread.started')?.thread_id;
+    if (typeof thread !== 'string' || !/^[a-z0-9_-]+$/i.test(thread) || !events.some(e => e?.type === 'turn.completed')) {
+        throw new Error('Codex did not complete an image generation turn.');
+    }
+    const dir = _path.join(home, 'generated_images', thread);
+    if (_fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) {
+        for (const file of _fs.readdirSync(dir, { withFileTypes: true })) {
+            if (!file.isFile() || !/\.(png|webp|jpe?g)$/i.test(file.name)) continue;
+            const image = _path.join(dir, file.name);
+            if (_fs.statSync(image).size > 0) return image;
+        }
+    }
+    throw new Error('Codex returned no image. Check native image generation availability and usage limits.');
+}
+
 // The chat this command runs for, as x-session-id on a model call it makes
 // itself (alma image): session-grouping gateways (Magpie) file the call under
 // the conversation, as they do the turn's own calls. A header the provider
@@ -4671,7 +4775,7 @@ Environment:
             try {
                 const output = _execFileSync(process.execPath, [almaPath, 'image', 'generate', enhancedPrompt, ...refArgs], {
                     encoding: 'utf-8',
-                    timeout: 120_000,
+                    timeout: 290_000, // Allow the native Codex turn to finish within the five-minute Bash timeout.
                     maxBuffer: 10 * 1024 * 1024,
                     stdio: ['pipe', 'pipe', 'pipe'],
                 });
@@ -5165,7 +5269,7 @@ Environment:
             if (aspect) console.error(`[Image] Aspect ratio: ${aspect}`);
 
             // Provider routing: when --model is given as `provider:modelId`, resolve
-            // that provider instead of assuming Google. OpenRouter uses its unified
+            // that provider instead of assuming Google. Local Codex runs its native tool, OpenRouter uses its
             // /images JSON endpoint; other non-Google providers use OpenAI-compatible
             // image endpoints. An explicit Google provider falls through to the Gemini
             // path below with its prefix stripped so model matching works.
@@ -5193,7 +5297,30 @@ Environment:
                 const ovProviderId = modelOverride.slice(0, sepIdx);
                 const ovModelId = modelOverride.slice(sepIdx + 1);
                 const allProviders = (await api('GET', '/api/providers')) || [];
-                const ovProvider = allProviders.find(p => p.id === ovProviderId && p.enabled !== false);
+                const selected = allProviders.find(p => p.id === ovProviderId);
+                const ovProvider = selected?.enabled === false ? undefined : selected;
+                if (isCodexAcp(selected) || (!selected && ovProviderId === 'codex-acp')) {
+                    if (!ovProvider) {
+                        console.error('❌ Codex is missing or disabled. Enable it before generating images.');
+                        process.exit(1);
+                    }
+                    try {
+                        const inputs = (sub === 'edit' ? [editPath] : referencePaths).map(p => _path.resolve(p));
+                        for (const p of inputs) {
+                            if (!_fs.statSync(p, { throwIfNoEntry: false })?.isFile()) throw new Error('Codex image input not found: ' + p);
+                        }
+                        const request = { sub, prompt, editPath, referencePaths, aspect };
+                        if (ovProvider.acpApiProviderId) {
+                            const linked = linkedCodexImageProvider(allProviders, ovProvider.acpApiProviderId);
+                            return await generateImageViaOpenAI(linked, ovModelId, { ...request, size: openaiSize });
+                        }
+                        console.log(generateImageViaCodex(ovModelId, request, inputs));
+                    } catch (err) {
+                        console.error('❌ ' + err.message);
+                        process.exitCode = 1;
+                    }
+                    return;
+                }
                 if (ovProvider && ovProvider.type === 'google') {
                     modelOverride = ovModelId; // strip prefix, let the Gemini path handle it
                 } else if (ovProvider) {
