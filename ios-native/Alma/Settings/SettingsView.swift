@@ -275,8 +275,6 @@ struct SettingsView: View {
                         LabeledContent("Encryption", value: p.link.e2e ? String(localized: "End-to-end") : String(localized: "Transport only"))
                         LabeledContent("Paired", value: p.pairedAt.formatted(date: .abbreviated, time: .shortened))
                         DesktopUpdateRows()
-                        Button("Forget this device", role: .destructive) { forgetting = p }
-                            .foregroundStyle(.red)
                     }
                 }
                 // The demo has nothing to notify of.
@@ -548,6 +546,12 @@ struct SettingsView: View {
                             }
                         }
                     NavigationLink("Connection log") { ConnectionLogView() }
+                }
+                if let p = app.pairing {
+                    Section {
+                        Button("Forget this device", role: .destructive) { forgetting = p }
+                            .foregroundStyle(.red)
+                    }
                 }
             }
             .listStyle(.insetGrouped)

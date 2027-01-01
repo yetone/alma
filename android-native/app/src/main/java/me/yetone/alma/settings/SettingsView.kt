@@ -299,11 +299,8 @@ private fun SettingsRoot(
                     RelaySignInRow(app)
                     Labeled("Host", current.link.host)
                     Labeled("Encryption", if (current.link.e2e) "End-to-end" else "Transport only")
-                    Labeled("Paired", dateTime(current.pairedAt))
+                    Labeled("Paired", dateTime(current.pairedAt), separator = app.hasDesktopUpdateRows())
                     DesktopUpdateRows(app)
-                    IosRow(onClick = { forget(current) }, separator = false) {
-                        T("Forget this device", IosFont.body, Sys.red)
-                    }
                 }
             }
 
@@ -510,6 +507,14 @@ private fun SettingsRoot(
                 IosRow(onClick = { push(SettingsPage.LOG) }, separator = false) {
                     T("Connection log", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
                     Disclosure()
+                }
+            }
+
+            if (current != null) {
+                IosSection {
+                    IosRow(onClick = { forget(current) }, separator = false) {
+                        T("Forget this device", IosFont.body, Sys.red)
+                    }
                 }
             }
         }
