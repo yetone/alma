@@ -44,11 +44,13 @@ type (
 // cvIndT is one thread's indicator and banner state.
 type cvIndT struct {
 	// useThreadTodos: the TodoWrite parts' list, and the realtime one.
-	sig      [3]int
-	msgCount int
-	msgTodos []api.CVIndTodo
-	rt       []api.CVIndTodo
-	hasRT    bool
+	sig       [3]int
+	msgCount  int
+	msgTodos  []api.CVIndTodo
+	rt        []api.CVIndTodo
+	hasRT     bool
+	todoBusy  bool
+	todoStale bool // the socket was down: fetch the saved list again once it is back
 
 	todoOpen, todoAll, todoSeen bool
 	planOpen, planAll, planSeen bool
@@ -131,9 +133,9 @@ func (a *App) cvIndAbove(c *ui.Context, p *theme.Palette, ts *threadState) {
 		}
 		a.cvRecipeBanner(c, p, id, t)
 		a.cvSuggestionBanner(c, p, id, t)
-		a.ssBanner(c, p, id)   // ss_scheduled_send.go: Sends “继续” at 15:00 · Send now
-		a.ux28Banner(c, p, id) // ux28_snooze.go: Snoozed until … · Wake now
-		a.ux38Banner(c, p, id) // ux38_archive.go: Archived · Unarchive
+		a.ssBanner(c, p, id)    // ss_scheduled_send.go: Sends “继续” at 15:00 · Send now
+		a.ux28Banner(c, p, id)  // ux28_snooze.go: Snoozed until … · Wake now
+		a.ux38Banner(c, p, id)  // ux38_archive.go: Archived · Unarchive
 		a.bgRunBanner(c, p, id) // ux_bg_runs.go: Background session · Keep in sidebar
 	})
 }
@@ -142,11 +144,42 @@ func (a *App) cvIndAbove(c *ui.Context, p *theme.Palette, ts *threadState) {
 // and the banners reset, and every source refetches.
 func (a *App) cvIndMount(id string, t *cvIndT) {
 	t.rt, t.hasRT = nil, false
+	t.todoStale = false
 	t.todoSeen, t.planSeen = false, false
 	t.todoAt, t.planStep = "", ""
 	t.recipes, t.sugg, t.dlgOpen = nil, nil, false
+	a.cvIndFetchTodos(id)
 	a.cvIndFetchPlan(id, false)
 	a.cvBannerFetch(id)
+}
+
+// cvIndFetchTodos restores the thread's saved todo list (GET /api/todos).
+// A chat's panel otherwise only follows the realtime todo_update broadcasts,
+// so opening the chat again or reconnecting after a missed one left a saved
+// list (todos.json) with no panel (GitHub: dompling, alma-releases#1009).
+// A failed read leaves the TodoWrite parts' list in place.
+func (a *App) cvIndFetchTodos(id string) {
+	t := a.cvIndThread(id)
+	if a.client == nil || t.todoBusy {
+		return
+	}
+	t.todoBusy = true
+	t.todoStale = false
+	go func() {
+		todos, err := a.client.CVIndTodos(a.ctx, id)
+		a.update(func() {
+			t.todoBusy = false
+			if err != nil {
+				return
+			}
+			// Do not hide a TodoWrite list when the server has no saved list
+			// (an older thread whose todos.json never existed).
+			if len(todos) == 0 && len(t.msgTodos) > 0 {
+				return
+			}
+			t.rt, t.hasRT = todos, true
+		})
+	}()
 }
 
 // ---- useThreadTodos ----
@@ -198,6 +231,13 @@ func cvIndTodosOf(msgs []api.Message) []api.CVIndTodo {
 }
 
 func (a *App) cvIndTodos(ts *threadState, t *cvIndT) []api.CVIndTodo {
+	if a.client != nil {
+		if !a.connected {
+			t.todoStale = true
+		} else if t.todoStale {
+			a.cvIndFetchTodos(ts.id)
+		}
+	}
 	var msgs []api.Message
 	if ts.data != nil {
 		msgs = a.shownMsgs(ts)
