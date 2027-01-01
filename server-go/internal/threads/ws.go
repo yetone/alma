@@ -185,7 +185,8 @@ type Service struct {
 
 	// G7 (d) (idleprep.go): the idle driver's sends being prepared, by
 	// thread (*idlePrep).
-	preps sync.Map
+	preps             sync.Map
+	compactTurnStarts sync.Map // C5 request ID -> context.CancelFunc
 
 	// G7 part 6 (localhub.go): LocalHub reports that Go's hub may serve
 	// the clients alone (the lazy Node child is idle); nil = never. Demand
@@ -588,6 +589,9 @@ func (s *Service) onUpstream(msg []byte) bool {
 		return true
 	case "compact_turnstart":
 		s.onCompactTurnStart(msg) // C5 (compactturnstart.go)
+		return true
+	case "compact_turnstart_cancel":
+		s.onCompactTurnStartCancel(msg)
 		return true
 	case "gen_aborted":
 		s.onGenAborted(msg) // lifecycle endgame F2 (genabort.go)

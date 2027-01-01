@@ -10346,12 +10346,19 @@ Write it in the same language as the user's message (or the agent's reply if the
             if (!model || typeof b.instructions !== 'string' || typeof b.prompt !== 'string') {
                 return res.json(thrown(new Error('Summary model is no longer available')));
             }
+            const controller = new AbortController();
+            res.once('close', () => controller.abort());
             try {
                 const transcript = typeof b.transcript === 'string' ? b.transcript : undefined;
                 const previousSummary = typeof b.previousSummary === 'string' ? b.previousSummary : null;
-                res.json({ text: await generateSummaryText(model, { instructions: b.instructions, prompt: b.prompt, transcript, previousSummary }) });
+                const text = await generateSummaryText(
+                    model,
+                    { instructions: b.instructions, prompt: b.prompt, transcript, previousSummary },
+                    controller.signal
+                );
+                if (!controller.signal.aborted) res.json({ text });
             } catch (err) {
-                res.json(thrown(err));
+                if (!controller.signal.aborted) res.json(thrown(err));
             }
         });
         // G159: Go keeps the leads and asks for a lead's report turn it cannot start itself.
@@ -23831,7 +23838,6 @@ Write it in the same language as the user's message (or the agent's reply if the
 
     /** go-bridge(compaction) C5: compact_turnstart requests waiting for Go, by reqId. */
     private goCompactPending = new Map<string, { ws: WebSocket; ack: (accepted: boolean) => void; done: (result: unknown) => void }>();
-    private goCompactSeq = 0;
 
     /** go-bridge(compaction) C9: summary models only Node builds, lent to a Go compaction by id. */
     private goSummaryModels = new Map<string, LanguageModel>();
@@ -23914,7 +23920,8 @@ Write it in the same language as the user's message (or the agent's reply if the
         targetTokenLimit: number,
         keepRecentMessages: number,
         summary: { providerId: string; modelId: string } | undefined,
-        summaryModel?: LanguageModel
+        summaryModel: LanguageModel | undefined,
+        signal: AbortSignal
     ): Promise<CompactionResult | null | undefined> {
         const ws = opts?.goRowWrites ? opts.sourceClient : undefined;
         if (!summary || !ws || process.env.ALMA_GO_TURNS !== '1' || !this.goBridgeSockets.has(ws) || ws.readyState !== WebSocket.OPEN) return undefined;
@@ -23922,7 +23929,7 @@ Write it in the same language as the user's message (or the agent's reply if the
         const lent = await this.goSummarySpec(threadId, summary, summaryModel, '[AutoCompact]');
         if (!lent) return undefined;
         try {
-            return await this.goCompactTurnStartWith(ws, threadId, messages, systemPrompt, targetTokenLimit, keepRecentMessages, lent.spec);
+            return await this.goCompactTurnStartWith(ws, threadId, messages, systemPrompt, targetTokenLimit, keepRecentMessages, lent.spec, signal);
         } finally {
             lent.release();
         }
@@ -23935,29 +23942,43 @@ Write it in the same language as the user's message (or the agent's reply if the
         systemPrompt: string,
         targetTokenLimit: number,
         keepRecentMessages: number,
-        summary: Record<string, unknown>
+        summary: Record<string, unknown>,
+        signal: AbortSignal
     ): Promise<CompactionResult | null | undefined> {
-        const reqId = `c${++this.goCompactSeq}`;
+        if (signal.aborted) return null;
+        const reqId = crypto.randomUUID();
         const wire = await new Promise<unknown>(resolve => {
-            const timer = setTimeout(() => {
+            const done = (result: unknown) => {
+                clearTimeout(timer);
                 this.goCompactPending.delete(reqId);
+                signal.removeEventListener('abort', abort);
+                resolve(result);
+            };
+            const cancel = () => {
+                try {
+                    ws.send(JSON.stringify({ type: '__alma_go', op: 'compact_turnstart_cancel', reqId }));
+                } catch {
+                    // The connection may already have closed.
+                }
+            };
+            const abort = () => {
+                cancel();
+                done(null);
+            };
+            const timer = setTimeout(() => {
+                cancel();
                 console.warn(`[AutoCompact] thread ${threadId}: no answer from Go; Node compacts`);
-                resolve(undefined);
+                done(undefined);
             }, 10_000);
             this.goCompactPending.set(reqId, {
                 ws,
                 ack: accepted => {
                     clearTimeout(timer);
-                    if (accepted) return;
-                    this.goCompactPending.delete(reqId);
-                    resolve(undefined);
+                    if (!accepted) done(undefined);
                 },
-                done: result => {
-                    clearTimeout(timer);
-                    this.goCompactPending.delete(reqId);
-                    resolve(result);
-                },
+                done,
             });
+            signal.addEventListener('abort', abort, { once: true });
             try {
                 ws.send(
                     JSON.stringify({
@@ -30242,10 +30263,11 @@ ${memoryList}`;
                                     targetTokenLimit,
                                     keepRecentMessages,
                                     summaryGoModel,
-                                    summaryAiModel
+                                    summaryAiModel,
+                                    turn.abortController.signal
                                 );
+                                if (cancelledCompaction()) return;
                                 if (goResult !== undefined) {
-                                    if (cancelledCompaction()) return;
                                     compactionResult = goResult;
                                     if (compactionResult && compactionResult.success && compactionResult.compactedMessageCount > 0) {
                                         messagesWithMemory = compactionResult.compactedMessages;

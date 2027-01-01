@@ -111,7 +111,11 @@ func (r *Runner) CompactTurnStart(threadID string, raw json.RawMessage) (run fun
 		return nil, false
 	}
 	return func(ctx context.Context) any {
-		return turnStartOutcome(plan.run(ctx, sum), fallback)
+		result := plan.run(ctx, sum)
+		if ctx.Err() != nil {
+			return nil
+		}
+		return turnStartOutcome(result, fallback)
 	}, true
 }
 
@@ -198,7 +202,7 @@ func turnStartOutcome(res *UICompactResult, fallback *uiFallback) *UICompactResu
 		return res
 	}
 	if res.OriginalTokenCount-res.CompactedTokenCount > 0 {
-		log.Printf("[AutoCompact] Successfully compacted %d messages. Tokens: %d -> %d", res.CompactedMessageCount, res.OriginalTokenCount, res.CompactedTokenCount)
+		log.Printf("[AutoCompact] Prepared summary for %d messages. Tokens: %d -> %d", res.CompactedMessageCount, res.OriginalTokenCount, res.CompactedTokenCount)
 		return res
 	}
 	log.Printf("[AutoCompact] Ignoring ineffective compaction (saved=%d, tokens=%d -> %d)", res.OriginalTokenCount-res.CompactedTokenCount, res.OriginalTokenCount, res.CompactedTokenCount)

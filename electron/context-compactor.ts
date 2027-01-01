@@ -1035,11 +1035,13 @@ export function extractSummaryBody(raw: string): { summary: string; truncatedInA
     return { summary: text, truncatedInAnalysis: false };
 }
 
-async function streamSummary(model: LanguageModel, instructions: string, prompt: string): Promise<{ text: string; finishReason: string | undefined }> {
+async function streamSummary(model: LanguageModel, instructions: string, prompt: string, signal?: AbortSignal): Promise<{ text: string; finishReason: string | undefined }> {
+    signal?.throwIfAborted();
     const result = streamText({
         model,
         instructions,
         prompt,
+        abortSignal: signal,
         maxRetries: 0,
         headers: {
             [ALMA_TIMEOUT_HEADER]: String(SUMMARY_REQUEST_TIMEOUT_MS),
@@ -1078,9 +1080,10 @@ export interface SummaryRequest {
 }
 
 /** The summary of a request, its gaps closed (compaction-gaps.ts). */
-export async function generateSummaryText(model: LanguageModel, request: SummaryRequest): Promise<string> {
-    const summary = await generateSummaryBody(model, request);
-    return request.transcript ? closeGaps(model, summary, request.source || request.transcript, request.previousSummary ?? null) : summary;
+export async function generateSummaryText(model: LanguageModel, request: SummaryRequest, signal?: AbortSignal): Promise<string> {
+    const summary = await generateSummaryBody(model, request, signal);
+    signal?.throwIfAborted();
+    return request.transcript ? closeGaps(model, summary, request.source || request.transcript, request.previousSummary ?? null, signal) : summary;
 }
 
 /**
@@ -1090,7 +1093,7 @@ export async function generateSummaryText(model: LanguageModel, request: Summary
  * audited; a failed or unusable gap call keeps the summary plus the hard
  * facts found by pattern (gapBackstop).
  */
-async function closeGaps(model: LanguageModel, written: string, transcript: string, previousSummary: string | null): Promise<string> {
+async function closeGaps(model: LanguageModel, written: string, transcript: string, previousSummary: string | null, signal?: AbortSignal): Promise<string> {
     if (!written.trim() || !isCheckpoint(written)) return written;
     // Identifiers written bare go in code spans first: the next merge only sees code spans and URLs.
     const summary = markIdentifiers(written, transcript, previousSummary);
@@ -1101,7 +1104,7 @@ async function closeGaps(model: LanguageModel, written: string, transcript: stri
         return facts.length ? finalizeSummary(summary, null, { facts, rules: [] }).summary : summary;
     };
     try {
-        const { text } = await streamSummary(model, GAP_SYSTEM, gapRequest(summary, items));
+        const { text } = await streamSummary(model, GAP_SYSTEM, gapRequest(summary, items), signal);
         const kept = gapVerdict(items, text, summary, `${previousSummary ?? ''}\n${transcript}`);
         if (!kept) {
             console.warn(`[ContextCompactor] Gap pass answer unusable (${items.length} items); keeping the summary and the pattern-found facts`);
@@ -1111,6 +1114,7 @@ async function closeGaps(model: LanguageModel, written: string, transcript: stri
         console.log(`[ContextCompactor] Gap pass: ${items.length} items left out, kept ${kept.facts.length} fact(s) and ${kept.rules.length} rule(s)`);
         return finalizeSummary(summary, null, kept).summary;
     } catch (error) {
+        signal?.throwIfAborted();
         console.warn(
             `[ContextCompactor] Gap pass failed (${error instanceof Error ? error.message : String(error)}); keeping the summary and the pattern-found facts`
         );
@@ -1118,8 +1122,8 @@ async function closeGaps(model: LanguageModel, written: string, transcript: stri
     }
 }
 
-async function generateSummaryBody(model: LanguageModel, request: SummaryRequest): Promise<string> {
-    const first = await streamSummary(model, request.instructions, request.prompt);
+async function generateSummaryBody(model: LanguageModel, request: SummaryRequest, signal?: AbortSignal): Promise<string> {
+    const first = await streamSummary(model, request.instructions, request.prompt, signal);
     const extracted = extractSummaryBody(first.text);
     if (extracted.summary && first.finishReason !== 'length') {
         return extracted.summary;
@@ -1136,7 +1140,8 @@ async function generateSummaryBody(model: LanguageModel, request: SummaryRequest
     const retry = await streamSummary(
         model,
         `${request.instructions}\n\nIMPORTANT: Your previous attempt exceeded the output limit. Skip the <analysis> block entirely this time and write ONLY the structured summary. HARD LIMIT: 1,500 words in total — condense, and drop finished history and Context before anything in Active work or Constraints; never drop a field of Active work.`,
-        request.prompt.replace(/Produce the <analysis>, then the/, 'Skip the <analysis> block and produce only the')
+        request.prompt.replace(/Produce the <analysis>, then the/, 'Skip the <analysis> block and produce only the'),
+        signal
     );
     const second = extractSummaryBody(retry.text);
     if (second.summary && retry.finishReason !== 'length') return second.summary;

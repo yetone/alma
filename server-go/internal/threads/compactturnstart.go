@@ -46,7 +46,14 @@ func (s *Service) onCompactTurnStart(msg []byte) {
 		log.Printf("[AutoCompact] bad compact_turnstart frame: %v", err)
 		return
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), compactTurnStartTimeout)
+	if _, loaded := s.compactTurnStarts.LoadOrStore(f.ReqID, cancel); loaded {
+		cancel()
+		return
+	}
 	go func() {
+		defer s.compactTurnStarts.Delete(f.ReqID)
+		defer cancel()
 		var run func(ctx context.Context) any
 		ok := false
 		if c, isC := s.Turns.(TurnStartCompactor); isC && f.ThreadID != "" {
@@ -58,11 +65,22 @@ func (s *Service) onCompactTurnStart(msg []byte) {
 			return
 		}
 		log.Printf("[AutoCompact] thread %s: Go compacts (C5)", f.ThreadID)
-		ctx, cancel := context.WithTimeout(context.Background(), compactTurnStartTimeout)
-		defer cancel()
+		if ctx.Err() != nil {
+			return
+		}
 		res := run(ctx)
 		s.sendCompactFrame(compactTurnStartDone{Type: "__alma_go", Op: "compact_turnstart_done", ReqID: f.ReqID, Result: res})
 	}()
+}
+
+func (s *Service) onCompactTurnStartCancel(msg []byte) {
+	var f compactTurnStartFrame
+	if json.Unmarshal(msg, &f) != nil {
+		return
+	}
+	if cancel, ok := s.compactTurnStarts.Load(f.ReqID); ok {
+		cancel.(context.CancelFunc)()
+	}
 }
 
 func (s *Service) sendCompactFrame(v any) {
