@@ -7,7 +7,7 @@ import { executeAgentWithCurrentModel, executeAgentInBackgroundWithCurrentModel,
 import { runPromotable, PROMOTED_TASK_MESSAGE, timeoutPromotedTaskMessage } from './foregroundTaskPromotion';
 import { getSubagentExecutionInfo } from './subagentContext';
 import { resolveTaskInputs } from './taskResolve';
-import { DEFAULT_MANAGED_AGENT_PROFILES, normalizeSubagentMaxSteps } from '../../shared/lib/managedAgents';
+import { normalizeSubagentMaxSteps } from '../../shared/lib/managedAgents';
 import { registerTaskCrewContext } from './agentCrewService';
 import { runMissionHarness, isHarnessRunning } from './missionHarness';
 import { databaseService } from '../database-sqlite';
@@ -15,17 +15,13 @@ import { summarizeAgentCrewText } from '../../shared/lib/agentCrew';
 import { tagNativeTool } from './nativeTool';
 import { taskPromptWithHandoff } from './taskHandoffPrompt';
 
-const builtInManagedAgentsDescription = DEFAULT_MANAGED_AGENT_PROFILES.map(
-    profile => `- ${profile.id}: ${profile.name}. ${profile.summary} (execution mode: ${profile.executionMode})`
-).join('\n');
-
 const taskDescription = `Launch a new agent to handle complex, multi-step tasks autonomously.
 
 The Task tool launches specialized agents (subprocesses) that autonomously handle complex tasks. Each agent type has specific capabilities and tools available to it.
 
 You can invoke agents in two ways:
 - subagent_type: pick a raw execution lane such as coder or Plan
-- agent_id: pick a managed specialist profile configured in Alma; the runtime maps it to the right execution lane and injects the role brief
+- agent_id: use an ID only when a managed specialist roster is present in the current context; the runtime maps it to the right execution lane and injects the role brief
 
 Available agent types and the tools they have access to:
 - general-purpose: General-purpose agent for researching complex questions, searching for code, and executing multi-step tasks. When you are searching for a keyword or file and are not confident that you will find the right match in the first few tries use this agent to perform the search for you. (Tools: *)
@@ -35,9 +31,6 @@ Available agent types and the tools they have access to:
 - alma-guide: Use this agent when the user asks questions ("Can Alma...", "Does Alma...", "How do I...", "Can you...", "Do you...") about: (1) Alma (the desktop app) - features, settings, providers, models, workspaces, chat threads; (2) How to configure or use Alma; (3) Alma's architecture and implementation details. **NOTE:** When users say "you" in questions like "Can you do X?" or "Do you support Y?", they are referring to Alma (the app), not the AI assistant. **IMPORTANT:** Before spawning a new agent, check if there is already a running or recently completed alma-guide agent that you can resume using the "resume" parameter. (Tools: Glob, Grep, Read, WebFetch, WebSearch)
 - coder: Use this agent to write, fix, or refactor code. This is your go-to agent for implementing bug fixes, adding features, and making code changes. It can read the codebase, make targeted edits, and verify changes by running tests or type-checks. Use this when the user asks you to fix a bug, implement a feature, or make any code modification. (Tools: Bash, Glob, Grep, Read, Edit, Write, Skill)
 - alma-operator: Use this agent to read or modify Alma's runtime configuration. This includes: (1) Reading current settings (language, theme, chat options, memory settings, etc.); (2) Updating settings; (3) Managing AI providers (list, create, update, delete, test connection); (4) Fetching available models from providers. **NOTE:** When users say "you" in requests like "Change your theme" or "Update your settings", they are referring to Alma (the app). The agent reads ~/.config/alma/api-spec.md for the actual API port. (Tools: Bash, Read)
-
-Built-in managed specialist agents:
-${builtInManagedAgentsDescription}
 
 When using the Task tool, you must specify either subagent_type or agent_id.
 
@@ -85,7 +78,7 @@ Valid handoff examples:
 
 Simple delegation (no harness):
 {
-  "agent_id": "developer",
+  "subagent_type": "coder",
   "description": "Fix login bug",
   "prompt": "Fix the login button that doesn't respond on click.",
   "handoff": {
@@ -97,7 +90,6 @@ Simple delegation (no harness):
 
 Harness build (ONLY when the user explicitly asked for a planned/sprint-style build):
 {
-  "agent_id": "product-manager",
   "description": "Build blog system",
   "prompt": "Build a blog system with markdown support, comments, and RSS feeds.",
   "handoff": {

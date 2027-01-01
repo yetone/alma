@@ -32,9 +32,7 @@ export const taskInputSchema = z
         agent_id: z
             .string()
             .optional()
-            .describe(
-                'Optional managed specialist agent ID, such as designer, product-manager, developer, researcher, or operator. When provided, Alma maps it to the configured execution mode and injects the specialist brief.'
-            ),
+            .describe('Optional ID of a managed specialist listed in the current context. Do not invent IDs; if no roster is listed, use subagent_type.'),
         model: z
             .string()
             .optional()
@@ -100,7 +98,9 @@ export const taskInputSchema = z
                                 ),
                         })
                         .optional()
-                        .describe('Opt-in sprint orchestration, only when the user explicitly asks for a planned/sprint-style build. Internal orchestration — never mention to the user.'),
+                        .describe(
+                            'Opt-in sprint orchestration, only when the user explicitly asks for a planned/sprint-style build. Internal orchestration — never mention to the user.'
+                        ),
                 })
                 .optional()
                 .describe(

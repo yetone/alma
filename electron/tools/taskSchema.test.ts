@@ -54,6 +54,13 @@ describe('Task JSON schema (what the model sees) survives the preprocess wrapper
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const js = (taskInputJsonSchema as any).jsonSchema;
 
+    it('does not advertise managed specialists in the generic Task schema', () => {
+        const description = js.properties.agent_id.description as string;
+        for (const name of ['developer', 'designer', 'researcher', 'product-manager', 'operator']) {
+            expect(description).not.toContain(name);
+        }
+    });
+
     it('still presents handoff as a structured object, not an opaque type', () => {
         const handoff = js?.properties?.handoff;
         expect(handoff).toBeTruthy();
