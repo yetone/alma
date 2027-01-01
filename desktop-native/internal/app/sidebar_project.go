@@ -2076,6 +2076,9 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 		case h.Clicked():
 			a.sbProjToggle(g.id)
 		}
+		if a.bots.newRoom.anchor == "project:"+g.id {
+			a.botsNewRoomPopover(c, p, h, a.bots.newRoom.anchor)
+		}
 		if h.RightClicked() && (g.ws != nil || g.id == sbUncat) { // Uncategorized: its spaces and the filters
 			b := h.Bounds()
 			x, y, _ := h.PointerPosition()

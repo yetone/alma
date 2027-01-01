@@ -203,8 +203,64 @@ func TestBotsNewRoomAutoTitle(t *testing.T) {
 	}
 }
 
-// Bots' + opens New room under its header: a name and the bots, nothing
-// else. Picking bots names it; Create room makes the room, opens its conversation and lists it under Rooms.
+func TestSidebarNewRoomProject(t *testing.T) {
+	fxWithLang(t, "en")
+	a, tt, pump, created := nrApp(t)
+	a.sidebarMode = "project"
+	a.sb.workspaces = []api.Workspace{{ID: "p1", Name: "Atlas", Path: "/atlas"}, {ID: "p2", Name: "Orion", Path: "/orion"}}
+	a.sbTouch()
+	settle := func() { pump(func() bool { return true }) }
+	settle()
+	r, ok := tt.Find("Atlas")
+	if !ok {
+		t.Fatalf("missing project: %v", tt.Texts())
+	}
+	tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
+	settle()
+	nrClickLast(t, tt, "New room")
+	settle()
+	if a.bots.newRoom.workspaceID != "p1" || !tt.HasText("Create room") {
+		t.Fatalf("project form: %+v %v", a.bots.newRoom, tt.Texts())
+	}
+	nrClickLast(t, tt, "Designer")
+	nrClickLast(t, tt, "Create room")
+	pump(func() bool { return !a.bots.newRoom.open })
+	if got := created(); len(got) != 1 || got[0]["workspaceId"] != "p1" {
+		t.Fatalf("project request: %v", got)
+	}
+}
+
+func TestSidebarNewRoomPickProject(t *testing.T) {
+	fxWithLang(t, "en")
+	a, tt, pump, created := nrApp(t)
+	a.sb.workspaces = []api.Workspace{{ID: "p2", Name: "Orion", Path: "/orion"}}
+	a.botsNewRoomOpen("bots", "b-pm")
+	pump(func() bool { return true })
+	nrClickLast(t, tt, "Auto")
+	pump(func() bool { return true })
+	nrClickLast(t, tt, "Orion")
+	nrClickLast(t, tt, "Create room")
+	pump(func() bool { return !a.bots.newRoom.open })
+	if got := created(); len(got) != 1 || got[0]["workspaceId"] != "p2" {
+		t.Fatalf("selected request: %v", got)
+	}
+	a.botsNewRoomOpen("bots", "b-pm")
+	if body, ok := a.botsNewRoomBody(); !ok || body["workspaceId"] != nil {
+		t.Fatalf("new global form retained project: %v", body)
+	}
+}
+
+func TestSettingsNewRoomProject(t *testing.T) {
+	a, _, pump, created := nrApp(t)
+	st := &botsSettingsState{roomTitle: "Launch", roomBudget: "5", roomWorkspaceID: "p2", roomMembers: map[string]bool{"alma": true}}
+	a.botsCreateRoom(st)
+	pump(func() bool { return !st.busy })
+	if got := created(); len(got) != 1 || got[0]["workspaceId"] != "p2" || got[0]["budgetUsd"] != float64(5) || st.roomWorkspaceID != "" {
+		t.Fatalf("settings request: %v, project after creation: %q", got, st.roomWorkspaceID)
+	}
+}
+
+// Picking bots names the room. Create opens its conversation and lists it under Rooms.
 func TestSidebarNewRoomCreate(t *testing.T) {
 	prev := i18n.Language()
 	i18n.SetLanguage("en")
@@ -380,9 +436,11 @@ func TestSidebarNewRoomShots(t *testing.T) {
 		a.bots.loaded = true
 		a.settingsTree = map[string]any{"general": map[string]any{"theme": th}, "ui": map[string]any{sbBotsUIKey: map[string]any{"bots": true}}}
 		a.themeSetting = th
+		a.sb.workspaces = []api.Workspace{{ID: "atlas", Name: "Atlas", Path: "/atlas"}}
 		a.sbTouch()
 		a.botsNewRoomOpen("bots", "b-designer")
 		a.botsNewRoomToggle("b-pm")
+		a.bots.newRoom.workspaceID = "atlas"
 		tt := ui.NewTester(a.View, 1100, 720)
 		tt.SetScale(2)
 		tt.SetDark(th == "dark")

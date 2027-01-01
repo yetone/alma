@@ -879,6 +879,12 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 				}
 				menuSeparator(c, p)
 			}
+			if ws.ID != sbUncat && !ws.IsTemporary && !ws.IsWorktree && !sbWsArchived(ws) && a.sbBotsShown() && len(a.bots.bots) > 0 {
+				if sbMenuItem(c, p, "new-room", sbIPlus, p.Foreground, i18n.T("bots.sidebar.newRoom", "New room"), p.Foreground, nil).Clicked() && open {
+					s.wsMenu = nil
+					a.botsNewRoomInProject(ws.ID)
+				}
+			}
 			if canOpen {
 				if sbMenuItem(c, p, "open", sbIFolderOpen, p.Foreground, openLabel, p.Foreground, nil).Clicked() && open {
 					openExternal("file://" + ws.Path)

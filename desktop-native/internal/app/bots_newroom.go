@@ -19,12 +19,13 @@ import (
 // something to add.
 type botsNewRoom struct {
 	open bool
-	// anchor is the header it drops from: "bots" or "rooms".
+	// anchor is "bots", "rooms" or "project:<id>".
 	anchor string
 	pres   presence
 
-	title   string
-	members []string // bot ids, in the order picked
+	workspaceID string
+	title       string
+	members     []string // bot ids, in the order picked
 
 	// refocus: a bot was picked; the name field takes the keys back, so
 	// Enter creates the room rather than pressing the row clicked last.
@@ -45,6 +46,7 @@ func (a *App) botsNewRoomOpen(anchor, preselect string) {
 		anchor = "bots"
 	}
 	nr := &a.bots.newRoom
+	delete(a.sw.sel, "sidebar-room-project")
 	*nr = botsNewRoom{pres: nr.pres, open: true, anchor: anchor}
 	if preselect != "" && a.botsNewRoomBot(preselect) != nil {
 		nr.members = []string{preselect}
@@ -54,6 +56,36 @@ func (a *App) botsNewRoomOpen(anchor, preselect string) {
 	if anchor == "bots" && len(a.sbBotsListed()) > 0 && !a.sbBotsOpen("bots") {
 		a.sbBotsSetOpen("bots", true)
 	}
+}
+
+// Keep the anchor on the original header even if the user changes projects.
+func (a *App) botsNewRoomInProject(id string) {
+	a.botsNewRoomOpen("project:"+id, "")
+	a.bots.newRoom.workspaceID = id
+}
+
+func (a *App) botsRoomProjectPicker(c *ui.Context, p *theme.Palette, key string, id *string) {
+	projects := a.ux42Projects("")
+	opts := []selOpt{{"", i18n.T("workspace.auto", "Auto")}}
+	found := false
+	for _, ws := range projects {
+		opts = append(opts, selOpt{ws.ID, sbWsName(ws)})
+		found = found || ws.ID == *id
+	}
+	if !found {
+		*id = ""
+	}
+	if len(projects) == 0 {
+		return
+	}
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+		ui.Text(c, i18n.T("references.kinds.project", "Project")).FontSize(textXs).TextColor(p.MutedForeground)
+		ui.Column(c).Grow(1).Shrink(1).Children(func() {
+			if v, ok := a.sw.sSelect(c, p, key, *id, opts); ok {
+				*id = v
+			}
+		})
+	})
 }
 
 // botsNewRoomClose closes the popover; it plays its exit.
@@ -148,10 +180,14 @@ func (a *App) botsNewRoomBody() (map[string]any, bool) {
 	if title == "" {
 		title = botsNewRoomAutoTitle(names)
 	}
-	return map[string]any{
+	body := map[string]any{
 		"title":        title,
 		"memberBotIds": ids,
-	}, true
+	}
+	if nr.workspaceID != "" {
+		body["workspaceId"] = nr.workspaceID
+	}
+	return body, true
 }
 
 // botsNewRoomCreate creates the room and opens its conversation, as
@@ -220,8 +256,7 @@ func (a *App) sbBotsAddButton(c *ui.Context, p *theme.Palette, key string, hov b
 	}
 }
 
-// botsNewRoomPopover draws the popover under header (the "bots" or
-// "rooms" one) while it is that one's.
+// botsNewRoomPopover draws the form at the header that opened it.
 func (a *App) botsNewRoomPopover(c *ui.Context, p *theme.Palette, header ui.Element, key string) {
 	nr := &a.bots.newRoom
 	if nr.anchor != key {
@@ -245,6 +280,7 @@ func (a *App) botsNewRoomPopover(c *ui.Context, p *theme.Palette, header ui.Elem
 		nr.pres.menuPop(panel, open, 0, -4, 0, 0)
 		popShadow(panel.Width(320).Radius(radiusXl).Background(p.Popover).Border(1, p.Border).Clip(), p)
 		panel.Role(ui.RoleDialog).Label(T("bots.newRoom.title", "New room"))
+		selectOpen := a.sw.selState("sidebar-room-project").open
 		panel.Children(func() {
 			ui.Column(c).FillWidth().Padding(12, 12, 10, 12).Gap(10).Children(func() {
 				ui.Text(c, T("bots.newRoom.title", "New room")).FontSize(textSm).FontWeight(600).LineHeight(lhSm).TextColor(p.Foreground)
@@ -256,6 +292,7 @@ func (a *App) botsNewRoomPopover(c *ui.Context, p *theme.Palette, header ui.Elem
 					nr.refocus = false
 				}
 
+				a.botsRoomProjectPicker(c, p, "sidebar-room-project", &nr.workspaceID)
 				a.botsNewRoomList(c, p)
 
 				if nr.err != "" {
@@ -273,7 +310,7 @@ func (a *App) botsNewRoomPopover(c *ui.Context, p *theme.Palette, header ui.Elem
 				})
 			})
 		})
-		if open {
+		if open && !selectOpen {
 			switch {
 			case panel.OverlayShortcut(0, ui.KeyEscape), panel.PressedOutside():
 				a.botsNewRoomClose()

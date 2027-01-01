@@ -75,10 +75,11 @@ type botsSettingsState struct {
 	chanName       string
 
 	// Create room form
-	roomOpen    bool
-	roomTitle   string
-	roomBudget  string
-	roomMembers map[string]bool
+	roomOpen        bool
+	roomWorkspaceID string
+	roomTitle       string
+	roomBudget      string
+	roomMembers     map[string]bool
 
 	// "Delete Bot…" confirmation
 	del botDeleteConfirm
@@ -719,6 +720,9 @@ func (a *App) botsCreateRoom(st *botsSettingsState) {
 		"title":        strings.TrimSpace(st.roomTitle),
 		"memberBotIds": members,
 	}
+	if st.roomWorkspaceID != "" {
+		body["workspaceId"] = st.roomWorkspaceID
+	}
 	if v, err := strconv.ParseFloat(strings.TrimSpace(st.roomBudget), 64); err == nil && v >= 0 {
 		body["budgetUsd"] = v
 	}
@@ -732,6 +736,7 @@ func (a *App) botsCreateRoom(st *botsSettingsState) {
 				return
 			}
 			st.roomTitle, st.roomOpen = "", false
+			st.roomWorkspaceID = ""
 			a.fetchThreads()
 			a.botsChanged()
 			a.d6OpenThread(room.ThreadID)
@@ -1256,6 +1261,7 @@ func (a *App) botsRoomForm(c *ui.Context, p *theme.Palette, st *botsSettingsStat
 	sRow(c.Key("title"), p, title, "", func() {
 		g3ShellInput(c.Key("nr-title"), p, &st.roomTitle, T("settings.bots.roomTitlePlaceholder", "Launch squad")).Label(title).Width(sTextW)
 	})
+	a.botsRoomProjectPicker(c, p, "settings-room-project", &st.roomWorkspaceID)
 	sAreaRow(c.Key("members"), p, T("settings.bots.members", "Members"), "", func() {
 		ui.Row(c).Gap(sgStep6).Wrap().Children(func() {
 			for _, b := range a.bots.bots {
