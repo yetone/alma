@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -396,6 +397,37 @@ func TestMakeWorktreeGit(t *testing.T) {
 	if got := git(made.Path, "rev-parse", "--abbrev-ref", "HEAD"); got != "brave-otter" {
 		t.Errorf("branch %q", got)
 	}
+
+	// Model another track writing upstream config for the entire launch.
+	// A real lock makes the race reproducible even if Git runs serially.
+	t.Run("parallel remote starts", func(t *testing.T) {
+		lock := filepath.Join(repo, ".git", "config.lock")
+		if err := os.WriteFile(lock, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Remove(lock)
+		want := git(repo, "rev-parse", "origin/main")
+		var tracks [5]MadeWorktree
+		var wg sync.WaitGroup
+		for i := range tracks {
+			wg.Go(func() {
+				name := "track-" + strconv.Itoa(i)
+				wt, err := MakeWorktree(MakeWorktreeOptions{Cwd: repo, Names: []string{name}})
+				if err != nil {
+					t.Errorf("%s: %v", name, err)
+					return
+				}
+				tracks[i] = wt
+			})
+		}
+		wg.Wait()
+		for i, wt := range tracks {
+			name := "track-" + strconv.Itoa(i)
+			if wt.Branch != name || git(wt.Path, "rev-parse", "HEAD") != want {
+				t.Errorf("wrong branch or base for %s: %+v", name, wt)
+			}
+		}
+	})
 
 	// HEAD starts from the branch checked out; a taken name is skipped.
 	git(repo, "branch", "taken-name")
