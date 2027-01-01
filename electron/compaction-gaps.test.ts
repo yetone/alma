@@ -31,11 +31,12 @@ describe('gap pass', () => {
 
     it('numbers the items after the note', () => {
         const items: GapItem[] = [
-            { kind: 'id', value: '23017', line: 'port `23017`' },
+            { kind: 'id', value: '23017', line: 'port `23017` for `feat/live`' },
+            { kind: 'id', value: 'feat/live', line: 'port `23017` for `feat/live`' },
             { kind: 'rule', value: '用中文', line: '用中文' },
         ];
         expect(gapRequest('## Active work\nNone', items)).toBe(
-            '<note>\n## Active work\nNone\n</note>\n\n<items>\n[1] identifier `23017` — port `23017`\n[2] user line: 用中文\n</items>'
+            '<note>\n## Active work\nNone\n</note>\n\n<items>\n[1] identifier `23017` — port `23017` for `feat/live`\n[2] identifier `feat/live` — same line as [1]\n[3] user line: 用中文\n</items>'
         );
     });
 

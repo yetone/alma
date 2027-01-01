@@ -653,5 +653,38 @@
    "`w8:p3B` still running"
   ],
   "rules": []
+ },
+ {
+  "name": "bare keeps reuse the mention and a drop without evidence cannot erase a handle",
+  "transcript": "ASSISTANT:\nCheck the running job `w3:p2K` on branch `feat/live`.\nUSER:\nNever publish before verification.",
+  "note": "",
+  "previous": "",
+  "marked": "",
+  "items": [
+   {
+    "kind": "id",
+    "value": "w3:p2K",
+    "line": "Check the running job `w3:p2K` on branch `feat/live`."
+   },
+   {
+    "kind": "id",
+    "value": "feat/live",
+    "line": "Check the running job `w3:p2K` on branch `feat/live`."
+   },
+   {
+    "kind": "rule",
+    "value": "Never publish before verification.",
+    "line": "Never publish before verification."
+   }
+  ],
+  "answer": "1: keep\n2: drop\n3: keep",
+  "ok": true,
+  "facts": [
+   "Check the running job `w3:p2K` on branch `feat/live`.",
+   "Check the running job `w3:p2K` on branch `feat/live`."
+  ],
+  "rules": [
+   "\"Never publish before verification.\""
+  ]
  }
 ]

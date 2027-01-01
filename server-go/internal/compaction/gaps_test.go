@@ -49,8 +49,12 @@ func TestGapCases(t *testing.T) {
 }
 
 func TestGapRequest(t *testing.T) {
-	got := GapRequest("## Active work\nNone", []GapItem{{Kind: "id", Value: "23017", Line: "port `23017`"}, {Kind: "rule", Value: "用中文", Line: "用中文"}})
-	want := "<note>\n## Active work\nNone\n</note>\n\n<items>\n[1] identifier `23017` — port `23017`\n[2] user line: 用中文\n</items>"
+	got := GapRequest("## Active work\nNone", []GapItem{
+		{Kind: "id", Value: "23017", Line: "port `23017` for `feat/live`"},
+		{Kind: "id", Value: "feat/live", Line: "port `23017` for `feat/live`"},
+		{Kind: "rule", Value: "用中文", Line: "用中文"},
+	})
+	want := "<note>\n## Active work\nNone\n</note>\n\n<items>\n[1] identifier `23017` — port `23017` for `feat/live`\n[2] identifier `feat/live` — same line as [1]\n[3] user line: 用中文\n</items>"
 	if got != want {
 		t.Fatalf("%q", got)
 	}
