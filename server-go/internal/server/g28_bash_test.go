@@ -3,6 +3,7 @@ package server
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -62,5 +63,30 @@ func TestG28NvmDir(t *testing.T) {
 	// String order: v20.11.0 < v20.3.1, so the last v20 is v20.3.1 (as Node's sort()).
 	if dirs[4] != filepath.Join(home, ".nvm", "versions", "node", "v20.3.1", "bin") {
 		t.Fatalf("nvm dir %q", dirs[4])
+	}
+}
+
+func TestG28RtkBinaryDirSkipsNonExecutable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX execute bits do not apply on Windows")
+	}
+	home := t.TempDir()
+	resources := filepath.Join(home, "resources")
+	if err := os.MkdirAll(filepath.Join(resources, "rtk"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(resources, "rtk", "rtk"), []byte("nope"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	localBin := filepath.Join(home, ".local", "bin")
+	if err := os.MkdirAll(localBin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(localBin, "rtk"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got := rtkBinaryDir(home, resources, filepath.Join(home, "app", "dist"))
+	if got != localBin {
+		t.Fatalf("rtkBinaryDir = %q, want %q", got, localBin)
 	}
 }

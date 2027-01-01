@@ -30,11 +30,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/pluginchannels"
 	"github.com/yetone/alma/server-go/internal/secrets"
+	"github.com/yetone/alma/server-go/internal/turns"
 )
 
 // bashBlockInGo: the idle driver's turns get Go's Bash block.
@@ -385,30 +385,14 @@ func bashRtk(ctx context.Context, db *sql.DB, e *orderedEnv, home, resources, di
 // rtkEnabledSetting is server.ts's check: advanced.rtkEnabled !== false
 // (no row, or a row that does not parse: on).
 func rtkEnabledSetting(ctx context.Context, db *sql.DB) bool {
-	var raw sql.NullString
-	if err := db.QueryRowContext(ctx, `SELECT settings_data FROM app_settings WHERE id = 'default'`).Scan(&raw); err != nil || !raw.Valid || raw.String == "" {
-		return true
-	}
-	v, err := jsonx.Parse([]byte(raw.String))
-	if err != nil {
-		return true
-	}
-	o, _ := jsonx.AsObject(v)
-	if o == nil {
-		return true
-	}
-	adv, _ := jsonx.AsObject(o.Val("advanced"))
-	if adv == nil {
-		return true
-	}
-	return adv.Val("rtkEnabled") != false
+	return turns.RtkEnabledInDB(ctx, db)
 }
 
 // rtkBinaryDir is getRtkBinaryDir(): resources/rtk, then the dev
 // vendor/rtk/<platform>-<arch>, then the usual install dirs.
 func rtkBinaryDir(home, resources, dirname string) string {
 	if resources != "" {
-		if d := filepath.Join(resources, "rtk"); fileExists(filepath.Join(d, "rtk")) {
+		if d := filepath.Join(resources, "rtk"); turns.RtkCandidateUsable(filepath.Join(d, "rtk"), true) {
 			return d
 		}
 	}
@@ -416,11 +400,11 @@ func rtkBinaryDir(home, resources, dirname string) string {
 	if arch == "amd64" {
 		arch = "x64"
 	}
-	if d := filepath.Join(dirname, "..", "..", "vendor", "rtk", runtime.GOOS+"-"+arch); fileExists(filepath.Join(d, "rtk")) {
+	if d := filepath.Join(dirname, "..", "..", "vendor", "rtk", runtime.GOOS+"-"+arch); turns.RtkCandidateUsable(filepath.Join(d, "rtk"), true) {
 		return d
 	}
 	for _, d := range []string{filepath.Join(home, ".local", "bin"), filepath.Join(home, ".cargo", "bin"), "/usr/local/bin", "/opt/homebrew/bin"} {
-		if fileExists(filepath.Join(d, "rtk")) {
+		if turns.RtkCandidateUsable(filepath.Join(d, "rtk"), false) {
 			return d
 		}
 	}

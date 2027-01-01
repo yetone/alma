@@ -437,7 +437,13 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		mode = toolResultSafetyMode(name)
 	}
 	if kind == "Bash" && nt.Bash != nil {
-		if cmd := in.GetString("command"); rtkApply(nt.Bash.Rtk, cmd) != cmd {
+		rtkCfg := nt.Bash.Rtk
+		if rtkCfg != nil && t.r != nil && t.r.DB != nil {
+			if db := t.r.DB(); db != nil && !RtkEnabledInDB(ctx, db) {
+				rtkCfg = nil
+			}
+		}
+		if cmd := in.GetString("command"); rtkApply(rtkCfg, cmd) != cmd {
 			mode = "exact" // rtk already compacted it: only the secret check
 		}
 	}

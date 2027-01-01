@@ -397,6 +397,8 @@ func rtkHideWindow(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 }
 
+func rtkIsSigillErr(error) bool { return false }
+
 // getFoldMap: whether env names k in any case.
 func getFoldMap(env map[string]string, k string) bool {
 	for n := range env {

@@ -278,7 +278,7 @@ func rtkFirstWord(cmd string) (string, int, bool) {
 }
 
 func rtkApply(cfg *nodebridge.TurnNativeRtk, command string) string {
-	if cfg == nil || cfg.Prefix == "" || rtkStuck() {
+	if cfg == nil || cfg.Prefix == "" || rtkStuck() || (cfg.Binary != "" && RtkBinaryDisabled(cfg.Binary)) {
 		return command
 	}
 	t := jsTrim(command)
@@ -313,10 +313,13 @@ func rtkPrefixed(cfg *nodebridge.TurnNativeRtk, command string) bool {
 // prefix makes the result exact (native.go); a rewrite's output is still
 // cleaned as usual.
 func rtkApplyFull(cfg *nodebridge.TurnNativeRtk, command string) string {
+	if cfg == nil || cfg.Prefix == "" || rtkStuck() || (cfg.Binary != "" && RtkBinaryDisabled(cfg.Binary)) {
+		return command
+	}
 	if simple := rtkApply(cfg, command); simple != command {
 		return simple
 	}
-	if cfg == nil || cfg.Prefix == "" || cfg.Binary == "" || cfg.PowerShell || rtkStuck() {
+	if cfg.Binary == "" || cfg.PowerShell {
 		return command
 	}
 	if strings.TrimSpace(command) == "" || utf16Len(command) > rtkRewriteMaxChars {
@@ -350,6 +353,9 @@ var (
 		out, err := cmd.Output()
 		code := 0
 		if err != nil {
+			if rtkIsSigillErr(err) {
+				return rtkSigillCode, ""
+			}
 			var ee *exec.ExitError
 			if !errors.As(err, &ee) {
 				return -1, ""
@@ -368,6 +374,9 @@ type rtkRewriteHit struct {
 // rtkRewrite is rtkBridge.ts rtkRewrite: the rewrite on exit 0 (allow) or
 // 3 (ask, the default); 1 (no rewrite) and 2 (deny) keep the command.
 func rtkRewrite(binary, command string) (string, bool) {
+	if RtkBinaryDisabled(binary) {
+		return "", false
+	}
 	rtkRewriteMu.Lock()
 	if h, ok := rtkRewriteCache[command]; ok {
 		rtkRewriteMu.Unlock()
@@ -376,6 +385,10 @@ func rtkRewrite(binary, command string) (string, bool) {
 	rtkRewriteMu.Unlock()
 	code, out, ok := rtkRewriteBounded(binary, command)
 	if !ok {
+		return "", false
+	}
+	if code == rtkSigillCode {
+		MarkRtkBinaryBroken(binary, "SIGILL")
 		return "", false
 	}
 	text := strings.TrimSuffix(strings.TrimSuffix(out, "\n"), "\r")
@@ -1547,10 +1560,22 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 		}
 	}
 	// RTK is off in a remote workspace (rtkBridge.ts: getWorkspaceHostId()).
-	if remote == nil {
-		effective = rtkApplyFull(cfg.Rtk, command)
-		if effective != command || rtkPrefixed(cfg.Rtk, effective) {
-			extra["RTK_DB_PATH"] = cfg.Rtk.DBPath
+	rtkCfg := cfg.Rtk
+	if remote == nil && rtkCfg != nil && t.r != nil && t.r.DB != nil {
+		if db := t.r.DB(); db != nil && !RtkEnabledInDB(ctx, db) {
+			rtkCfg = nil
+		}
+	}
+	wasSimplePrefix := false
+	if remote == nil && rtkCfg != nil {
+		if simple := rtkApply(rtkCfg, command); simple != command {
+			effective = simple
+			wasSimplePrefix = true
+		} else {
+			effective = rtkApplyFull(rtkCfg, command)
+		}
+		if effective != command || rtkPrefixed(rtkCfg, effective) {
+			extra["RTK_DB_PATH"] = rtkCfg.DBPath
 		}
 	}
 	timeout := float64(bashDefaultTimeoutMs)
@@ -1573,6 +1598,17 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 		timeout: time.Duration(timeout) * time.Millisecond, explicit: explicit > 0, command: effective, threadID: threadID, notify: b,
 		onStream: streamer.push, steered: fgSteered,
 	})
+	if err == nil && remote == nil && rtkCfg != nil && effective != command && res.promoted == nil && res.exitCode == rtkSigillCode {
+		MarkRtkBinaryBroken(rtkCfg.Binary, "SIGILL")
+		if wasSimplePrefix {
+			delete(extra, "RTK_DB_PATH")
+			effective = command
+			res, err = runBashForeground(ctx, spawn(effective, extra), bashFgOpts{
+				timeout: time.Duration(timeout) * time.Millisecond, explicit: explicit > 0, command: effective, threadID: threadID, notify: b,
+				onStream: streamer.push, steered: fgSteered,
+			})
+		}
+	}
 	streamer.close()
 	if err != nil {
 		return nil, err

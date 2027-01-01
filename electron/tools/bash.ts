@@ -12,7 +12,7 @@ import { toolHooksContext } from './toolHooks';
 import { decideWithoutAsking, requestToolApproval } from '../tool-approval';
 import { ToolPermissionDeniedError } from './toolErrors';
 import * as githubService from '../githubService';
-import { applyRtkAsync, isRtkPrefixed, getRtkDbPath } from './rtkBridge';
+import { applyRtkAsync, isRtkPrefixed, getRtkDbPath, reportRtkCommandSigill } from './rtkBridge';
 import { tagNativeTool } from './nativeTool';
 import { leadBashGate } from '../lead/gate';
 import { additionalPathsForWorkspacePath } from '../projectFolders';
@@ -274,7 +274,7 @@ export const bashTool = tagNativeTool(
             'overruns — so pass `timeout_ms` when you want to keep a command in the foreground for that duration. ' +
             'With no `timeout_ms` it gets a 120s deadline but is moved to a background shell if it is still running after 60s, and you then ' +
             'wait using BashOutput (default blocking read, bounded to 30s), not rapid polling or TaskOutput. Background shells (run_in_background) have NO default timeout — pass `timeout_ms` only to bound them. ' +
-            'To create or change a file, use Write or Edit, not a python/sed/perl/echo/heredoc command: only their changes reach the thread\'s diff, file history and review.',
+            "To create or change a file, use Write or Edit, not a python/sed/perl/echo/heredoc command: only their changes reach the thread's diff, file history and review.",
         inputSchema: zodSchema(bashInputSchema),
         outputSchema: zodSchema(bashOutputSchema),
         execute: async ({ command, description, timeout_ms, run_in_background = false }, options) => {
@@ -380,36 +380,52 @@ export const bashTool = tagNativeTool(
                     // Not when the user sent the turn in the app (it names no source):
                     // the thread may be a channel's all the same, and what the turn
                     // sends belongs in the conversation (Discord: fan).
-                    if (context.source) try {
-                        const { channelMappingService } = await import('../channels/channel-mapping');
-                        const mapping = channelMappingService.getMappingByThreadId(context.threadId);
-                        // A plugin's chat by its whole address, as `alma send` takes it (#512).
-                        if (mapping?.chatId) envExtra.ALMA_CHAT_ID = mapping.platform.startsWith('plugin:') ? `${mapping.platform}/${mapping.chatId}` : mapping.chatId;
-                    } catch {
-                        /* ignore mapping lookup errors */
-                    }
+                    if (context.source)
+                        try {
+                            const { channelMappingService } = await import('../channels/channel-mapping');
+                            const mapping = channelMappingService.getMappingByThreadId(context.threadId);
+                            // A plugin's chat by its whole address, as `alma send` takes it (#512).
+                            if (mapping?.chatId)
+                                envExtra.ALMA_CHAT_ID = mapping.platform.startsWith('plugin:') ? `${mapping.platform}/${mapping.chatId}` : mapping.chatId;
+                        } catch {
+                            /* ignore mapping lookup errors */
+                        }
                 }
                 const effectiveCommand = await applyRtkAsync(command);
+                const wasSimplePrefix = effectiveCommand !== command && isRtkPrefixed(effectiveCommand);
                 // Tell RTK to use Alma's own tracking database so stats stay separate
                 if (effectiveCommand !== command || isRtkPrefixed(effectiveCommand)) {
                     envExtra.RTK_DB_PATH = getRtkDbPath();
                 }
+                const execFg = (cmd: string) =>
+                    runForegroundCommand(cmd, foregroundTimeout, onStream, {
+                        env: envExtra,
+                        // Only rescue commands nobody bounded; an explicit timeout is a
+                        // deadline the caller chose and gets honoured in the foreground.
+                        autoPromoteMs: explicitTimeout === undefined ? AUTO_PROMOTE_MS : undefined,
+                        originThreadId: resumeThreadId,
+                        steerThreadId: resumeThreadId,
+                        abortSignal,
+                        // Drop the implicit 120s foreground deadline when promoting an
+                        // unbounded command; an explicit timeout keeps its remaining budget.
+                        dropTimeoutOnPromote: explicitTimeout === undefined,
+                        promotedMaxMs: explicitTimeout === undefined ? AUTO_PROMOTED_MAX_MS : undefined,
+                        // (a solver, a sleep, a quiet build) as an interactive hang.
+                        disableStallGuard: explicitTimeout !== undefined,
+                    });
                 console.log(`[Bash] Starting foreground command: toolCallId=${toolCallId}, hasOnStream=${!!onStream}, timeout=${foregroundTimeout}`);
-                const result = await runForegroundCommand(effectiveCommand, foregroundTimeout, onStream, {
-                    env: envExtra,
-                    // Only rescue commands nobody bounded; an explicit timeout is a
-                    // deadline the caller chose and gets honoured in the foreground.
-                    autoPromoteMs: explicitTimeout === undefined ? AUTO_PROMOTE_MS : undefined,
-                    originThreadId: resumeThreadId,
-                    steerThreadId: resumeThreadId,
-                    abortSignal,
-                    // Drop the implicit 120s foreground deadline when promoting an
-                    // unbounded command; an explicit timeout keeps its remaining budget.
-                    dropTimeoutOnPromote: explicitTimeout === undefined,
-                    promotedMaxMs: explicitTimeout === undefined ? AUTO_PROMOTED_MAX_MS : undefined,
-                    // (a solver, a sleep, a quiet build) as an interactive hang.
-                    disableStallGuard: explicitTimeout !== undefined,
-                });
+                let result = await execFg(effectiveCommand);
+                if (
+                    effectiveCommand !== command &&
+                    'exitCode' in result &&
+                    result.exitCode === 132 &&
+                    reportRtkCommandSigill(result.exitCode) &&
+                    wasSimplePrefix
+                ) {
+                    delete envExtra.RTK_DB_PATH;
+                    console.log(`[Bash] Retrying command without RTK after SIGILL: toolCallId=${toolCallId}`);
+                    result = await execFg(command);
+                }
                 const exitInfo = 'exitCode' in result ? `exitCode=${result.exitCode}` : 'promoted';
                 const durInfo = 'durationMs' in result ? `${result.durationMs}ms` : 'N/A';
                 console.log(`[Bash] Command completed: toolCallId=${toolCallId}, ${exitInfo}, duration=${durInfo}`);

@@ -95,3 +95,14 @@ func bashWinWhy(*nodebridge.TurnNativeBash, string, string, []string) string { r
 func bashPathIsAbs(p string) bool { return strings.HasPrefix(p, "/") }
 
 func rtkHideWindow(*exec.Cmd) {}
+
+func rtkIsSigillErr(err error) bool {
+	ee, ok := err.(*exec.ExitError)
+	if !ok {
+		return false
+	}
+	if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() && ws.Signal() == syscall.SIGILL {
+		return true
+	}
+	return ee.ExitCode() == rtkSigillCode
+}

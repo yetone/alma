@@ -14,7 +14,7 @@
  */
 
 import { execFile, spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import * as fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -44,48 +44,207 @@ export function getRtkDbPath(): string {
 }
 
 // ---------------------------------------------------------------------------
-// RTK binary resolution
+// RTK compatibility, probing, and binary resolution
 // ---------------------------------------------------------------------------
 
-let resolvedRtkPath: string | null | undefined; // undefined = not yet resolved
+type RtkProbeOutcome = { status: number | null; signal?: NodeJS.Signals | null };
+type RtkProbeRunner = (binary: string) => RtkProbeOutcome;
+
+const defaultProbeRunner: RtkProbeRunner = binary => {
+    const r = spawnSync(binary, ['--version'], { encoding: 'utf8', timeout: 2000, windowsHide: true });
+    return { status: r.status, signal: r.signal ?? null };
+};
+
+let resolvedRtk: { dir: string; binary: string; identity: string } | null | undefined;
+let linuxAvx2Override: boolean | null = null;
+let cachedLinuxAvx2: boolean | undefined;
+let rtkProbeRunner: RtkProbeRunner = defaultProbeRunner;
+
+const disabledRtkBinaries = new Map<string, string>();
+const warnedRtkKeys = new Set<string>();
+const probedRtkBinaries = new Map<string, boolean>();
+
+function rtkBinaryIdentity(binary: string): string {
+    try {
+        const st = fs.statSync(binary);
+        return `${binary}\0${st.size}\0${st.mtimeMs}`;
+    } catch {
+        // Fall back to path identity when statSync fails or is unavailable (e.g. partial fs mocks).
+        return binary;
+    }
+}
+
+function isExecutableRtk(binary: string): boolean {
+    if (!fs.existsSync(binary)) return false;
+    if (process.platform !== 'win32') {
+        let access: typeof fs.accessSync | undefined;
+        let xOk: number | undefined;
+        try {
+            access = fs.accessSync;
+            xOk = fs.constants?.X_OK;
+        } catch {
+            // Partial fs mocks (e.g. existsSync only) skip the execute-bit check.
+            return true;
+        }
+        if (typeof access === 'function' && xOk !== undefined) {
+            try {
+                access(binary, xOk);
+            } catch (err) {
+                const code = (err as NodeJS.ErrnoException | null)?.code;
+                if (code === 'EACCES' || code === 'EPERM') return false;
+            }
+        }
+    }
+    return true;
+}
+
+function linuxCpuSupportsAvx2(): boolean {
+    if (linuxAvx2Override !== null) return linuxAvx2Override;
+    if (process.platform !== 'linux' || process.arch !== 'x64') return true;
+    if (cachedLinuxAvx2 !== undefined) return cachedLinuxAvx2;
+    try {
+        const read = fs.readFileSync;
+        if (typeof read !== 'function') {
+            cachedLinuxAvx2 = true;
+            return true;
+        }
+        const cpuinfo = read('/proc/cpuinfo', 'utf8');
+        if (!/^flags\s*:/im.test(cpuinfo)) {
+            cachedLinuxAvx2 = true;
+            return true;
+        }
+        cachedLinuxAvx2 = /^flags\s*:.*\bavx2\b/im.test(cpuinfo);
+        return cachedLinuxAvx2;
+    } catch {
+        cachedLinuxAvx2 = true;
+        return true;
+    }
+}
+
+function warnRtkOnce(identity: string, reason: string, message: string): void {
+    const key = `${identity}:${reason}`;
+    if (warnedRtkKeys.has(key)) return;
+    warnedRtkKeys.add(key);
+    console.warn(message);
+}
+
+function markRtkBinaryBroken(binary: string, reason: string): void {
+    const identity = rtkBinaryIdentity(binary);
+    disabledRtkBinaries.set(identity, reason);
+    probedRtkBinaries.delete(identity);
+    rtkRewriteCache.clear();
+    rtkRewriteInFlight.clear();
+    if (resolvedRtk && resolvedRtk.binary === binary) {
+        resolvedRtk = undefined;
+    }
+    warnRtkOnce(identity, reason, `[rtk] Disabling RTK binary (${binary}) after ${reason}; falling back to original commands until the binary changes.`);
+}
+
+function isRtkBinaryDisabled(binary: string): boolean {
+    return disabledRtkBinaries.has(rtkBinaryIdentity(binary));
+}
+
+function isSigillOutcome(r: { status: number | null; signal?: NodeJS.Signals | null }): boolean {
+    return r.signal === 'SIGILL' || r.status === 132;
+}
+
+/** Tests: override Linux x86_64 AVX2 detection (null restores /proc/cpuinfo). */
+export function setLinuxAvx2CheckForTest(value: boolean | null): void {
+    linuxAvx2Override = value;
+    cachedLinuxAvx2 = undefined;
+    resolvedRtk = undefined;
+}
+
+/** Tests: stand in for the non-AVX2 system-RTK `--version` probe (null restores default). */
+export function setRtkProbeRunnerForTest(runner: RtkProbeRunner | null): void {
+    rtkProbeRunner = runner ?? defaultProbeRunner;
+    probedRtkBinaries.clear();
+    resolvedRtk = undefined;
+}
+
+/** Tests: reset cached resolution, probe results, disabled binaries, and warnings. */
+export function resetRtkStateForTest(): void {
+    resolvedRtk = undefined;
+    linuxAvx2Override = null;
+    cachedLinuxAvx2 = undefined;
+    rtkProbeRunner = defaultProbeRunner;
+    disabledRtkBinaries.clear();
+    warnedRtkKeys.clear();
+    probedRtkBinaries.clear();
+    rtkRewriteCache.clear();
+    rtkRewriteInFlight.clear();
+}
+
+function rtkCandidateUsable(dir: string, binary: string, bundled: boolean): boolean {
+    if (!isExecutableRtk(binary) || isRtkBinaryDisabled(binary)) return false;
+    if (process.platform === 'linux' && process.arch === 'x64' && !linuxCpuSupportsAvx2()) {
+        const identity = rtkBinaryIdentity(binary);
+        if (bundled) {
+            warnRtkOnce(
+                identity,
+                'no-avx2',
+                `[rtk] Skipping bundled Linux x86_64 RTK (${binary}): CPU lacks AVX2 support; falling back to compatible system RTK or original commands.`
+            );
+            return false;
+        }
+        const probed = probedRtkBinaries.get(identity);
+        if (probed !== undefined) return probed;
+        try {
+            const outcome = rtkProbeRunner(binary);
+            if (isSigillOutcome(outcome) || outcome.status !== 0) {
+                markRtkBinaryBroken(binary, isSigillOutcome(outcome) ? 'SIGILL' : 'probe failed');
+                return false;
+            }
+            probedRtkBinaries.set(identity, true);
+        } catch {
+            markRtkBinaryBroken(binary, 'probe failed');
+            return false;
+        }
+    }
+    resolvedRtk = { dir, binary, identity: rtkBinaryIdentity(binary) };
+    return true;
+}
 
 function getRtkBinaryDir(): string | null {
-    if (resolvedRtkPath !== undefined) return resolvedRtkPath;
+    if (resolvedRtk) {
+        if (isExecutableRtk(resolvedRtk.binary) && !isRtkBinaryDisabled(resolvedRtk.binary) && rtkBinaryIdentity(resolvedRtk.binary) === resolvedRtk.identity) {
+            return resolvedRtk.dir;
+        }
+        resolvedRtk = undefined;
+    }
 
     const isWin = process.platform === 'win32';
     const platformPath = isWin ? path.win32 : path;
     const binaryName = isWin ? 'rtk.exe' : 'rtk';
 
+    const candidates: Array<{ dir: string; bundled: boolean }> = [];
+
     // 1. Packaged app: resources/rtk/rtk
     const resourceDir = process.resourcesPath ? platformPath.join(process.resourcesPath, 'rtk') : null;
-    if (resourceDir && existsSync(platformPath.join(resourceDir, binaryName))) {
-        resolvedRtkPath = resourceDir;
-        return resolvedRtkPath;
-    }
+    if (resourceDir) candidates.push({ dir: resourceDir, bundled: true });
 
     // 2. Development mode: vendor/rtk/<platform>-<arch>/rtk
     const platform = process.platform; // darwin, linux, win32
     const arch = process.arch; // arm64, x64
     const __dirname = path.dirname(fileURLToPath(import.meta.url));
     const vendorDir = path.resolve(__dirname, '..', '..', 'vendor', 'rtk', `${platform}-${arch}`);
-    if (existsSync(path.join(vendorDir, binaryName))) {
-        resolvedRtkPath = vendorDir;
-        return resolvedRtkPath;
-    }
+    candidates.push({ dir: vendorDir, bundled: true });
 
     // 3. System-installed RTK (e.g. via brew/cargo)
     const systemDirs = isWin
         ? [path.join(os.homedir(), '.cargo', 'bin')]
         : [path.join(os.homedir(), '.local', 'bin'), path.join(os.homedir(), '.cargo', 'bin'), '/usr/local/bin', '/opt/homebrew/bin'];
-
     for (const dir of systemDirs) {
-        if (existsSync(path.join(dir, binaryName))) {
-            resolvedRtkPath = dir;
-            return resolvedRtkPath;
+        candidates.push({ dir, bundled: false });
+    }
+
+    for (const candidate of candidates) {
+        const binary = platformPath.join(candidate.dir, binaryName);
+        if (rtkCandidateUsable(candidate.dir, binary, candidate.bundled)) {
+            return candidate.dir;
         }
     }
 
-    resolvedRtkPath = null;
     return null;
 }
 
@@ -95,6 +254,23 @@ function getRtkBinaryDir(): string | null {
  */
 export function getRtkDir(): string | null {
     return getRtkBinaryDir();
+}
+
+/**
+ * Disable the active RTK binary when a wrapped Bash command exits with SIGILL.
+ * Returns true if RTK was disabled so the caller can retry unprefixed.
+ */
+export function reportRtkCommandSigill(exitCode: number | null, signal?: string | null): boolean {
+    if (signal !== 'SIGILL' && exitCode !== 132) return false;
+    const binary = resolvedRtk?.binary;
+    if (binary) {
+        markRtkBinaryBroken(binary, 'SIGILL');
+        return true;
+    }
+    const rtkDir = getRtkBinaryDir();
+    if (!rtkDir) return false;
+    markRtkBinaryBroken(rtkBinaryPath(rtkDir), 'SIGILL');
+    return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -234,23 +410,26 @@ const RTK_REWRITE_CACHE_MAX = 256;
 const rtkRewriteCache = new Map<string, string | null>();
 const rtkRewriteInFlight = new Map<string, Promise<string | null>>();
 
-type RtkRewriteRunner = (binary: string, command: string) => { status: number | null; stdout: string };
-type RtkRewriteAsyncRunner = (binary: string, command: string) => Promise<{ status: number | null; stdout: string }>;
+type RtkRewriteOutcome = { status: number | null; stdout: string; signal?: NodeJS.Signals | null };
+type RtkRewriteRunner = (binary: string, command: string) => RtkRewriteOutcome;
+type RtkRewriteAsyncRunner = (binary: string, command: string) => Promise<RtkRewriteOutcome>;
 
 const defaultSyncRunner: RtkRewriteRunner = (binary, command) => {
     const r = spawnSync(binary, ['rewrite', '--', command], { encoding: 'utf8', timeout: 2000, windowsHide: true });
-    return { status: r.status, stdout: typeof r.stdout === 'string' ? r.stdout : '' };
+    return { status: r.status, stdout: typeof r.stdout === 'string' ? r.stdout : '', signal: r.signal ?? null };
 };
 
 const defaultAsyncRunner: RtkRewriteAsyncRunner = (binary, command) =>
     new Promise(resolve => {
         execFile(binary, ['rewrite', '--', command], { encoding: 'utf8', timeout: 2000, windowsHide: true, maxBuffer: 1024 * 1024 }, (err, stdout) => {
             let status: number | null = 0;
+            let signal: NodeJS.Signals | null = null;
             if (err) {
-                const code = (err as NodeJS.ErrnoException & { code?: number | string }).code;
-                status = typeof code === 'number' ? code : null;
+                const execErr = err as NodeJS.ErrnoException & { code?: number | string; signal?: NodeJS.Signals | null };
+                status = typeof execErr.code === 'number' ? execErr.code : null;
+                signal = execErr.signal ?? null;
             }
-            resolve({ status, stdout: typeof stdout === 'string' ? stdout : '' });
+            resolve({ status, stdout: typeof stdout === 'string' ? stdout : '', signal });
         });
     });
 
@@ -275,7 +454,7 @@ export function setRtkRewriteAsyncRunnerForTest(runner: RtkRewriteAsyncRunner | 
     return prev;
 }
 
-function parseRtkRewriteResult(command: string, r: { status: number | null; stdout: string }): string | null {
+function parseRtkRewriteResult(command: string, r: RtkRewriteOutcome): string | null {
     const text = r.stdout.replace(/\r?\n$/, '');
     if ((r.status === 0 || r.status === 3) && text.trim() && text !== command && /(^|[\s;&|(])rtk\s/.test(text)) {
         return text;
@@ -314,7 +493,12 @@ function rtkRewrite(binary: string, command: string): string | null {
     if (hit !== undefined) return hit;
     let out: string | null = null;
     try {
-        out = parseRtkRewriteResult(command, rtkRewriteRunner(binary, command));
+        const r = rtkRewriteRunner(binary, command);
+        if (isSigillOutcome(r)) {
+            markRtkBinaryBroken(binary, 'SIGILL');
+            return null;
+        }
+        out = parseRtkRewriteResult(command, r);
     } catch {
         out = null;
     }
@@ -335,6 +519,10 @@ async function rtkRewriteAsync(binary: string, command: string): Promise<string 
                 : rtkRewriteRunner !== defaultSyncRunner
                   ? rtkRewriteRunner(binary, command)
                   : await defaultAsyncRunner(binary, command);
+            if (isSigillOutcome(r)) {
+                markRtkBinaryBroken(binary, 'SIGILL');
+                return null;
+            }
             out = parseRtkRewriteResult(command, r);
         } catch {
             out = null;
