@@ -189,7 +189,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 			})
 		}
 		if !home {
-			a.n3aReplyBar(c, p, key) // n3a_reply.go: ComposerReplyBar
+			a.n3aReplyBar(c, p, key, &text) // n3a_reply.go: ComposerReplyBar
 		}
 		a.cmpAttachments(c, p, key)
 		// pk_stage.go: staged element picks

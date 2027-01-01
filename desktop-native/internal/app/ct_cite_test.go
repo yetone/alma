@@ -473,3 +473,148 @@ func TestCtSecondQuoteTakesTheDraft(t *testing.T) {
 		t.Fatalf("a third quote moved the overall comment: %+v, draft %q", cites[1], a.draft["t1"])
 	}
 }
+
+// Removing quotes back down to one puts the remaining quote's reply back
+// into the composer draft, a blank line after any overall comment, and
+// clears the note so it cannot linger hidden under the lone card.
+func TestCtDropCiteRestoresNote(t *testing.T) {
+	for _, tc := range []struct {
+		name, draft string
+		dropIdx     int
+		want        string
+	}{
+		{"appends after draft", "Overall: fine.", 1, "Overall: fine.\n\nGo"},
+		{"fills empty draft", "", 1, "Go"},
+		{"replaces blank draft", " \n", 1, "Go"},
+		{"keeps the remaining quote's note", "Overall: fine.", 0, "Overall: fine.\n\nSQLite"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, ts := liveApp()
+			ts.data.Messages = []api.Message{
+				mustMsg("a0", "assistant", "Which language? Which database?", 0),
+			}
+			full := "Which language? Which database?"
+			p1, p2 := "Which language?", "Which database?"
+			a.msgSelQuote(ts, "t1", "a0", p1, []ui.SelectedText{{Text: full, Start: 0, End: len([]rune(p1))}})
+			a.msgSelQuote(ts, "t1", "a0", p2, []ui.SelectedText{{Text: full, Start: len([]rune(p1)) + 1, End: len([]rune(full))}})
+			rt := a.n3aS().pending["t1"]
+			cites := rt.allCites()
+			cites[0].Note = "  Go  "
+			cites[1].Note = "  SQLite  "
+			a.draft["t1"] = tc.draft
+
+			if !a.n3aDropCite("t1", tc.dropIdx) {
+				t.Fatal("dropping to one quote did not report the note merge")
+			}
+			rt = a.n3aS().pending["t1"]
+			cites = rt.allCites()
+			if len(cites) != 1 || cites[0].Note != "" {
+				t.Fatalf("after dropping to one quote: %+v", cites)
+			}
+			if got := a.draft["t1"]; got != tc.want {
+				t.Fatalf("draft %q, want %q", got, tc.want)
+			}
+			wantCite := p1
+			if tc.dropIdx == 0 {
+				wantCite = p2
+			}
+			if rt.cite != cites[0] || rt.cite.Text != wantCite || rt.Excerpt != wantCite {
+				t.Fatalf("primary cite not synced to the remaining quote: %+v", rt)
+			}
+		})
+	}
+}
+
+// Dropping from three quotes to two leaves every note where it is: the
+// per-quote reply boxes are still shown, so nothing moves into the draft.
+func TestCtDropCiteLeavesNotesWithSeveralQuotes(t *testing.T) {
+	a, ts := liveApp()
+	ts.data.Messages = []api.Message{
+		mustMsg("a0", "assistant", "First point. Second point. Third point.", 0),
+	}
+	full := "First point. Second point. Third point."
+	quote := func(s string) {
+		i := strings.Index(full, s)
+		a.msgSelQuote(ts, "t1", "a0", s, []ui.SelectedText{{Text: full, Start: len([]rune(full[:i])), End: len([]rune(full[:i])) + len([]rune(s))}})
+	}
+	quote("First point.")
+	quote("Second point.")
+	quote("Third point.")
+	rt := a.n3aS().pending["t1"]
+	cites := rt.allCites()
+	cites[0].Note = "Go"
+	cites[1].Note = "SQLite"
+	cites[2].Note = "Postgres"
+	a.draft["t1"] = "Overall: fine."
+
+	if a.n3aDropCite("t1", 2) {
+		t.Fatal("dropping from three quotes to two merged a note")
+	}
+	cites = rt.allCites()
+	if len(cites) != 2 || cites[0].Note != "Go" || cites[1].Note != "SQLite" || a.draft["t1"] != "Overall: fine." {
+		t.Fatalf("after dropping to two quotes: notes %q/%q, draft %q", cites[0].Note, cites[1].Note, a.draft["t1"])
+	}
+}
+
+// The composer writes its local text back at the end of the frame, so
+// dropping a quote during the frame has to update that text too or the
+// restored note is overwritten immediately.
+func TestCtDropCiteSyncsComposerFrame(t *testing.T) {
+	prev := i18n.Language()
+	i18n.SetLanguage("en")
+	defer i18n.SetLanguage(prev)
+
+	a, ts := liveApp()
+	ts.data.Messages = []api.Message{
+		mustMsg("a0", "assistant", "Which language? Which database?", 0),
+	}
+	full := "Which language? Which database?"
+	p1, p2 := "Which language?", "Which database?"
+	a.msgSelQuote(ts, "t1", "a0", p1, []ui.SelectedText{{Text: full, Start: 0, End: len([]rune(p1))}})
+	a.msgSelQuote(ts, "t1", "a0", p2, []ui.SelectedText{{Text: full, Start: len([]rune(p1)) + 1, End: len([]rune(full))}})
+	a.n3aS().pending["t1"].allCites()[0].Note = "Go"
+	a.draft["t1"] = "Overall: fine."
+	a.draftModel = "p:m"
+
+	var fields []ui.CapTextBox
+	tt := ui.NewTester(func(c *ui.Context) {
+		a.View(c)
+		fields = c.CapTextBoxes()
+	}, 1200, 800)
+	ctFrames(tt, 6)
+
+	xs := tt.FindAll("Remove quote")
+	if len(xs) != 2 {
+		t.Fatalf("%d Remove quote buttons, want 2: %q", len(xs), tt.Texts())
+	}
+	second := xs[0]
+	if xs[1].Y > second.Y {
+		second = xs[1]
+	}
+	tt.ClickAt(second.X+second.W/2, second.Y+second.H/2)
+	tt.Move(640, 5) // off the button and its tooltip
+	ctFrames(tt, 2)
+
+	rt := a.n3aS().pending["t1"]
+	if rt == nil || len(rt.allCites()) != 1 {
+		t.Fatalf("after removing the second quote: %+v", rt)
+	}
+	if rt.allCites()[0].Note != "" {
+		t.Fatalf("the lone quote kept a hidden note: %q", rt.allCites()[0].Note)
+	}
+	if got, want := a.draft["t1"], "Overall: fine.\n\nGo"; got != want {
+		t.Fatalf("draft %q, want %q", got, want)
+	}
+	shown := false
+	for _, b := range fields {
+		if b.Field && b.Multiline && b.Text == "Overall: fine.\n\nGo" {
+			shown = true
+		}
+	}
+	if !shown {
+		t.Fatalf("the composer frame did not show the restored note: %+v", fields)
+	}
+	if n := strings.Count(strings.Join(tt.Texts(), "\n"), "Reply to this passage…"); n != 0 {
+		t.Fatalf("a note box is still shown under the lone quote: %q", tt.Texts())
+	}
+}

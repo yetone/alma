@@ -1075,7 +1075,7 @@ func ux34SnippetLabel(n int) string {
 // ux34CiteBar renders pending selected-text quotes in the Side chat composer as
 // a compact pill ("1 selected snippet ×") with a hover preview popover above it
 // and click-to-expand individual quote cards.
-func (a *App) ux34CiteBar(c *ui.Context, p *theme.Palette, key string, rt *n3aReplyTo) {
+func (a *App) ux34CiteBar(c *ui.Context, p *theme.Palette, key string, rt *n3aReplyTo, text *string) {
 	cites := rt.allCites()
 	if len(cites) == 0 {
 		return
@@ -1099,7 +1099,9 @@ func (a *App) ux34CiteBar(c *ui.Context, p *theme.Palette, key string, rt *n3aRe
 					ctPendingBar(c, p, func() {
 						a.ctCard(c, p, ts, cardKey, item, p.Foreground)
 					}, func() {
-						a.n3aDropCite(key, idx)
+						if a.n3aDropCite(key, idx) && text != nil {
+							*text = a.draft[key]
+						}
 						if a.n3aS().pending[key] == nil && s.side.citeExpanded != nil {
 							delete(s.side.citeExpanded, key)
 						}

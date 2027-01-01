@@ -354,7 +354,7 @@ func n3aAccentBar(c *ui.Context, p *theme.Palette) {
 
 // n3aReplyBar is ComposerReplyBar: `mx-2 mt-2 flex items-center gap-2
 // rounded-md border-l-2 border-primary/70 bg-muted/40 py-1 pl-2 pr-1`.
-func (a *App) n3aReplyBar(c *ui.Context, p *theme.Palette, key string) {
+func (a *App) n3aReplyBar(c *ui.Context, p *theme.Palette, key string, text *string) {
 	s := a.n3aS()
 	rt := s.pending[key]
 	if rt == nil {
@@ -362,10 +362,10 @@ func (a *App) n3aReplyBar(c *ui.Context, p *theme.Palette, key string) {
 	}
 	if len(rt.allCites()) > 0 {
 		if a.ux34DockBuilding() || ux34IsDraftKey(key) || ux34Of(key) != nil {
-			a.ux34CiteBar(c, p, key, rt) // ux34_side_chat.go
+			a.ux34CiteBar(c, p, key, rt, text) // ux34_side_chat.go
 			return
 		}
-		a.ctComposerBar(c, p, key, rt) // ct_cite.go
+		a.ctComposerBar(c, p, key, rt, text) // ct_cite.go
 		return
 	}
 	name := i18n.T("chat.reply.assistant", "Assistant")

@@ -101,27 +101,40 @@ func (a *App) n3aAddCite(threadID string, rt *n3aReplyTo) {
 }
 
 // n3aDropCite removes the cite at idx from threadID's pending quotes, or
-// clears the pending reply when no cites remain.
-func (a *App) n3aDropCite(threadID string, idx int) {
+// clears the pending reply when no cites remain. It reports whether the
+// remaining quote's note moved into the composer draft.
+func (a *App) n3aDropCite(threadID string, idx int) bool {
 	s := a.n3aS()
 	cur := s.pending[threadID]
 	if cur == nil {
-		return
+		return false
 	}
 	cites := cur.allCites()
 	if idx < 0 || idx >= len(cites) {
 		delete(s.pending, threadID)
-		return
+		return false
 	}
 	next := make([]*msgCite, 0, len(cites)-1)
 	next = append(next, cites[:idx]...)
 	next = append(next, cites[idx+1:]...)
 	if len(next) == 0 {
 		delete(s.pending, threadID)
-		return
+		return false
+	}
+	merged := false
+	if len(next) == 1 {
+		if note := strings.TrimSpace(next[0].Note); note != "" {
+			// With one quote the composer holds its reply again: the note
+			// typed under the remaining card goes back into the draft
+			// rather than disappearing with its box.
+			a.draft[threadID] = bdJoinText(a.draft[threadID], note)
+			merged = true
+		}
+		next[0].Note = ""
 	}
 	cur.cites = next
 	cur.syncPrimaryCite()
+	return merged
 }
 
 // n3aState is everything n3a keeps; App.n3a.
