@@ -13,6 +13,7 @@ import (
 // in T3Code (#29179), going to it and coming back.
 func TestUx21FocusBack(t *testing.T) {
 	a, _ := liveApp()
+	a.postQuiet = func(func()) {} // No UI loop to dispatch background polls.
 	a.threads = append(a.threads, api.Thread{ID: "t2", Title: "Other", UpdatedAt: time.Now().UTC().Format(time.RFC3339)})
 	a.state("t2").data = &api.ThreadWithMessages{Thread: a.threads[1]}
 	a.defaultModel = "p:m"
@@ -27,6 +28,8 @@ func TestUx21FocusBack(t *testing.T) {
 	if !a.f6.inCmp {
 		t.Fatal("click did not focus the composer")
 	}
+	tt.Type("secret")
+	a.draft["t2"] = "other draft"
 	o, _ := tt.Find("Other")
 	tt.ClickAt(o.X+o.W/2, o.Y+o.H/2)
 	tt.Frame()
@@ -37,6 +40,21 @@ func TestUx21FocusBack(t *testing.T) {
 	if !a.f6.inCmp {
 		t.Error("t2 opened from the sidebar without the caret in its composer")
 	}
+	checkScope := func(want string) {
+		t.Helper()
+		tt.Key(ui.Cmd, ui.KeyZ)
+		gd1Eq(t, a.draft[a.current], want)
+		tt.Key(ui.Cmd|ui.Shift, ui.KeyZ)
+		gd1Eq(t, a.draft[a.current], want)
+	}
+	checkScope("other draft")
+	tt.Command("selectAll")
+	tt.Type("mine")
+	tt.Key(ui.Cmd, ui.KeyZ)
+	gd1Eq(t, a.draft["t2"], "other draft")
+	tt.Command("redo")
+	gd1Eq(t, a.draft["t2"], "mine")
+	tt.Command("undo")
 	h, _ := tt.Find("Hello")
 	tt.ClickAt(h.X+h.W/2, h.Y+h.H/2)
 	tt.Frame()
@@ -44,4 +62,40 @@ func TestUx21FocusBack(t *testing.T) {
 	if !a.f6.inCmp {
 		t.Fatal("back in t1, the composer lost the focus")
 	}
+	checkScope("secret")
+
+	// Adding an attachment keeps the caret. Removing it refocuses only this chat.
+	a.cmp.caret, a.cmp.caretKey = 2, "t1"
+	tt.Frame()
+	a.cmp.atts = map[string][]*cmpAtt{"t1": {{id: "f", name: "f.txt"}}, "t2": {{id: "g", name: "g.txt"}}}
+	tt.Frame()
+	tt.Type("X")
+	gd1Eq(t, a.draft["t1"], "seXcret")
+	gd1Eq(t, tt.Click("Add files and more"), nil)
+	a.cmpRemoveAtt("t1", "f")
+	tt.Frame()
+	gd1Eq(t, a.f6.inCmp, true)
+	gd1Eq(t, tt.Click("Other"), nil)
+	tt.Frame()
+	gd1Eq(t, a.current, "t2")
+}
+
+func TestComposerHeldSendFocus(t *testing.T) {
+	a, tt := inputBugApp(t)
+	t.Cleanup(a.Close)
+	a.models = []api.Model{{ID: "m", ProviderID: "p", Name: "m"}}
+	a.cvs.loaded, a.cvs.trees = true, cvSplitInsert(nil, "t1", "t2", "right")
+	ph := a.ux24Placeholder("t2", "shot.png", "image/png", 10)
+	a.draft["t2"] = "first"
+	tt.Frame()
+	nrClickLast(t, tt, "Send message")
+	tt.Type("next")
+	gd1Eq(t, [3]string{a.cmp.held["t2"], a.draft["t2"], a.draft["t1"]}, [3]string{"first", "next", ""})
+	gd1Eq(t, tt.Click(alField), nil)
+	tt.Type("a")
+	a.ux24Failed("t2")
+	a.cmpRemoveAtt("t2", ph.id)
+	tt.Frame()
+	tt.Type("b")
+	gd1Eq(t, [2]string{a.draft["t1"], a.draft["t2"]}, [2]string{"ab", "first\nnext"})
 }

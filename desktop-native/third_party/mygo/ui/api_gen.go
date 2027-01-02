@@ -5367,7 +5367,7 @@ func (_handle Element) PaintAlpha(fn func(p *Painter) float32) Element {
 func (_handle Element) PaintKeyframes(key any, frames []Keyframe, options ...KeyframeOptions) func(p *Painter) float32 {
 	_node := _handle.node()
 	if _node == nil {
-		return func(*Painter) float32 { return 0 }
+		return func(p *Painter) float32 { return 0 }
 	}
 	_ctx := _node.c
 	_ = _ctx
@@ -5385,7 +5385,7 @@ func (_handle Element) PaintKeyframes(key any, frames []Keyframe, options ...Key
 func (_handle Element) PaintLoop(key any, period time.Duration, ease Easing) func(p *Painter) float32 {
 	_node := _handle.node()
 	if _node == nil {
-		return func(*Painter) float32 { return 0 }
+		return func(p *Painter) float32 { return 0 }
 	}
 	_ctx := _node.c
 	_ = _ctx
@@ -5417,7 +5417,7 @@ func (_handle Element) PaintRotate(fn func(p *Painter) float32) Element {
 func (_handle Element) PaintSpin(key any, period time.Duration) func(p *Painter) float32 {
 	_node := _handle.node()
 	if _node == nil {
-		return func(*Painter) float32 { return 0 }
+		return func(p *Painter) float32 { return 0 }
 	}
 	_ctx := _node.c
 	_ = _ctx

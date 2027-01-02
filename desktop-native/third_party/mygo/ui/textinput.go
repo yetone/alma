@@ -232,6 +232,12 @@ func (k TextKey) SetText(s string) {
 	}
 }
 
+// ReplaceText replaces runes [start, end) with s as its own undo step.
+func (k TextKey) ReplaceText(start, end int, s string) { k.valid().replaceStep(start, end, s) }
+
+// Select immediately sets the rune selection [start, end).
+func (k TextKey) Select(start, end int) { k.valid().setSelection(start, end) }
+
 // Lines makes a text area as high as its text, wrapped at its width, from
 // min lines up to max, past which it scrolls, as a message field grows with
 // what is typed: TextArea(c, &draft).Lines(1, 8). Without it, a text area is
@@ -293,6 +299,12 @@ func (e *node) SetTextSelection(start, end int) *node {
 	if ed == nil {
 		return e
 	}
+	ed.setSelection(start, end)
+	e.c.rt.requestFrame()
+	return e
+}
+
+func (ed *editor) setSelection(start, end int) {
 	n := ed.buf.n
 	start, end = min(max(start, 0), n), min(max(end, 0), n)
 	if start != ed.anchor || end != ed.caret {
@@ -303,8 +315,42 @@ func (e *node) SetTextSelection(start, end int) *node {
 	if ed.area != nil {
 		ed.area.reveal = true
 	}
-	e.c.rt.requestFrame()
+	if ed.client != nil {
+		ed.client.rt.requestFrame()
+	}
+}
+
+// UndoScope isolates undo/redo history by key without losing focus or composition.
+func (e Element) UndoScope(key string) Element {
+	if n := e.node(); n != nil && n.st.editor != nil && n.st.editor.undoScope != key {
+		ed := n.st.editor
+		ed.undoScope, ed.undo, ed.redo = key, nil, nil
+		if ed.compositionActive {
+			ed.record(false)
+		}
+	}
 	return e
+}
+
+// ReplaceText replaces runes [start, end) with s as its own undo step.
+func (e Element) ReplaceText(start, end int, s string) Element {
+	if n := e.node(); n != nil && n.flags&flagEditable != 0 && n.st.editor != nil {
+		n.st.editor.replaceStep(start, end, s)
+	}
+	return e
+}
+
+func (ed *editor) replaceStep(start, end int, s string) {
+	start = min(max(start, 0), ed.buf.n)
+	ed.record(false)
+	ed.replace(start, min(max(end, start), ed.buf.n), s)
+	ed.hasDesired = false
+	if ed.keying || ed.value == nil {
+		ed.client.publish()
+	} else {
+		*ed.value = ed.String()
+	}
+	ed.client.rt.requestFrame()
 }
 
 // Composing reports whether an input method composes text in a text

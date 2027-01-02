@@ -10,6 +10,13 @@ import (
 // track w wide: from a third of it before its start to past its end.
 func sweepAt(t, w float32) float32 { return (-1 + 4*t) * w / 3 }
 
+func TestPaintDefaults(t *testing.T) {
+	var e Element
+	if e.PaintKeyframes("k", []Keyframe{{Value: 1}})(nil) != 0 || e.PaintLoop("k", time.Second, Linear)(nil) != 0 || e.PaintSpin("k", time.Second)(nil) != 0 {
+		t.Fatal("an absent element must return a callable zero")
+	}
+}
+
 // TestPaintTranslateRepaintsAlone: a bar sweeping as it paints
 // (PaintTranslate on PaintLoop) moves without building the view, on the
 // endless animations' grid, the rest of the window still.
@@ -155,6 +162,7 @@ func TestPaintTransformPaintsAsBuilt(t *testing.T) {
 		built, painted := mk(false), mk(true)
 		built.SetScale(2)
 		painted.SetScale(2)
+		built.now = time.Unix(1700000000, 0) // Fix the animation phase so pixel rounding is deterministic.
 		painted.now = built.now
 		show = true
 		built.Frame()

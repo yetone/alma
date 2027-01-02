@@ -1,6 +1,8 @@
 package app
 
 import (
+	"cmp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -420,7 +422,7 @@ func (b cmpSlashByScore) Swap(i, j int) {
 // with items: move, pick, close.
 func (a *App) cmpSlashKey(key string, k ui.TextKey, submit func(string) bool) bool {
 	s := a.cmp.slash
-	if s == nil || s.key != key || !s.p.open || len(s.items) == 0 {
+	if s == nil || s.key != key || !s.p.open || s.dismissed || len(s.items) == 0 {
 		return false
 	}
 	n := len(s.items)
@@ -445,6 +447,8 @@ func (a *App) cmpSlashKey(key string, k ui.TextKey, submit func(string) bool) bo
 		a.draft[key] = t
 		a.cmp.caret, a.cmp.caretKey = at, key
 		a.cmpPromptSlot(it, t, at)
+		k.Select(a.cmp.caret, max(a.cmp.caret, a.cmp.caretEnd))
+		a.cmp.caret, a.cmp.caretEnd = -1, 0
 	case k.Key == ui.KeyEscape:
 		s.dismissed = true
 	default:
@@ -494,6 +498,88 @@ func cmpSlashSplit(text string, caret int) (head, tail string) {
 // cmpSlotRe is a blank in a prompt's text to fill in when it is used:
 // "清理 {{branch name}} 分支".
 var cmpSlotRe = lazyre.New(`\{\{[^{}\n]{1,80}\}\}`)
+
+type cmpBlank struct {
+	start, end, cut int // rune offsets; skipping also removes a redundant space
+	name            string
+}
+
+// Match saved prompts even in restored drafts, not arbitrary {{expressions}}.
+func (a *App) cmpBlanksIn(text string) (blanks []cmpBlank) {
+	pos, offset := 0, 0
+	for _, m := range cmpSlotRe.FindAllStringIndex(text, -1) {
+		tok := text[m[0]:m[1]]
+		for _, pr := range a.cmp.prompts {
+			if strings.Contains(pr.Content, tok) {
+				start := pos + utf8.RuneCountInString(text[offset:m[0]])
+				pos, offset = start+utf8.RuneCountInString(tok), m[1]
+				b := cmpBlank{start, pos, pos, cmp.Or(strings.TrimSpace(tok[2:len(tok)-2]), tok)}
+				if r, _ := utf8.DecodeLastRuneInString(text[:m[0]]); (start == 0 || unicode.IsSpace(r)) && strings.HasPrefix(text[offset:], " ") {
+					b.cut++
+				}
+				blanks = append(blanks, b)
+				break
+			}
+		}
+	}
+	return blanks
+}
+
+func (a *App) cmpBlankFrom(text string, at int) (int, int) {
+	for _, b := range a.cmpBlanksIn(text) {
+		if b.start >= at {
+			return b.start, b.end
+		}
+	}
+	return at, at
+}
+
+func (a *App) cmpBlankKey(k ui.TextKey, start, end int) bool {
+	remove := (k.Key == ui.KeyBackspace || k.Key == ui.KeyDelete) && k.Mods == 0
+	if !remove && (k.Key != ui.KeyTab || k.Mods&^ui.Shift != 0) {
+		return false
+	}
+	blanks := a.cmpBlanksIn(k.Text())
+	if k.Mods == ui.Shift {
+		slices.Reverse(blanks)
+	}
+	for _, b := range blanks {
+		if remove && b.start == start && b.end == end {
+			k.ReplaceText(start, b.cut, "")
+			k.Select(a.cmpBlankFrom(k.Text(), start))
+			return true
+		}
+		if !remove && (k.Mods == ui.Shift && b.end <= start || k.Mods == 0 && b.start >= end) {
+			k.Select(b.start, b.end)
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) cmpBlankBar(c *ui.Context, p *theme.Palette, key, text string) (skip cmpBlank) {
+	if blanks := a.cmpBlanksIn(text); len(blanks) > 0 {
+		ui.Row(c.Key("cmp-blanks")).Wrap().Gap(4.875).Padding(6.5, 9.75, 0, 9.75).AlignItems(ui.Center).Children(func() {
+			x := ghostIcon{w: 16.25, radius: radiusSm, icon: 9.75, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.Muted}
+			for i, b := range blanks {
+				cc := c.Key(i)
+				ui.Row(cc).Radius(radiusMd).Background(p.Muted.Alpha(0.6)).Border(1, p.Border.Alpha(0.5)).AlignItems(ui.Center).MaxWidth(260).Children(func() {
+					if ui.ButtonBase(cc.Key("name")).Shrink(1).MinWidth(0).Padding(1.625, 3.25, 1.625, 6.5).
+						Label(i18n.T("chat.blanks.fill", "Fill in {{name}}", "name", b.name)).Children(func() {
+						ui.Text(cc, b.name).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+					}).Clicked() {
+						a.cmp.caret, a.cmp.caretEnd, a.cmp.caretKey, a.cmp.refFocus = b.start, b.end, key, &key
+					}
+					if x.build(cc.Key("skip"), p, luX, i18n.T("chat.blanks.skip", "Skip {{name}}", "name", b.name)).Clicked() {
+						skip = b
+					}
+				})
+			}
+			ui.Text(c.Key("hint"), i18n.T("chat.blanks.hint", "Tab next · ⌫ skip")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1)
+		})
+	}
+	return skip
+}
 
 // cmpPromptSlot selects the first {{blank}} of the prompt just picked into
 // text (it ends before rune at), so typing fills it in (Discord:
