@@ -66,15 +66,7 @@ func (a *App) artExplorer(c *ui.Context, p *theme.Palette, s *artState) {
 		ui.Spacer(c)
 		ui.Row(c).Gap(1.625).AlignItems(ui.Center).Children(func() {
 			btn := artFIBtn{size: 19.5, radius: radiusMd, icon: 9.75, fg: p.Foreground}
-			f := btn
-			f.active = st.filterOpen
-			if f.build(c.Key("ex-filter"), p, artFISearch, i18n.T("fileExplorer.filter", "Filter files")).Clicked() {
-				if st.filterOpen {
-					st.filterOpen, st.query = false, ""
-				} else {
-					st.filterOpen, st.filterFocus = true, true
-				}
-			}
+			btn.filterButton(c, p, st)
 			if btn.build(c.Key("ex-collapse-all"), p, artFIListCollapse, i18n.T("fileExplorer.collapseAll", "Collapse all folders")).Clicked() {
 				a.w1CollapseAll(s) // w1_explorer.go
 			}
@@ -99,7 +91,13 @@ func (a *App) artExplorer(c *ui.Context, p *theme.Palette, s *artState) {
 		})
 	})
 	if st.filterOpen {
-		a.artFilterRow(c, p, s)
+		artFilterRow(c, p, st, func() {
+			if nodes, ok := a.w1VisibleNodes(s); ok {
+				if f := ux17FirstFile(nodes, st.query); f != "" {
+					a.artSelectFile(s, f)
+				}
+			}
+		})
 	}
 	a.artTree(c, p, s)
 }
@@ -120,9 +118,19 @@ func (a *App) artToggleHidden(s *artState) {
 	}
 }
 
-// artFilterRow is the filter input under the header.
-func (a *App) artFilterRow(c *ui.Context, p *theme.Palette, s *artState) {
-	st := &s.files
+func (btn artFIBtn) filterButton(c *ui.Context, p *theme.Palette, st *artFilesState) {
+	btn.active = st.filterOpen
+	if btn.build(c.Key("ex-filter"), p, artFISearch, i18n.T("fileExplorer.filter", "Filter files")).Clicked() {
+		if st.filterOpen {
+			st.filterOpen, st.query = false, ""
+		} else {
+			st.filterOpen, st.filterFocus = true, true
+		}
+	}
+}
+
+// artFilterRow is shared by the workspace and read-only machine explorers.
+func artFilterRow(c *ui.Context, p *theme.Palette, st *artFilesState, openFirst func()) {
 	ui.Column(c.Key("art-ex-filter")).Shrink(0).Padding(3.25, 6.5).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 		ui.Box(c).FillWidth().Height(19.5).Children(func() {
 			in := ui.TextInputBase(c.Key("in"), &st.query).FillWidth().Height(19.5).Radius(radiusMd).
@@ -137,11 +145,7 @@ func (a *App) artFilterRow(c *ui.Context, p *theme.Palette, s *artState) {
 				// Enter opens the first file the filter shows (⌘P's quick
 				// open, ux17_dock.go).
 				if k.Key == ui.KeyEnter && k.Mods == 0 {
-					if nodes, ok := a.w1VisibleNodes(s); ok {
-						if f := ux17FirstFile(nodes, st.query); f != "" {
-							a.artSelectFile(s, f)
-						}
-					}
+					openFirst()
 					return true
 				}
 				if k.Key == ui.KeyEscape && k.Mods == 0 {
@@ -366,15 +370,19 @@ func (a *App) artTreeRowIn(c *ui.Context, p *theme.Palette, s *artState, r artTr
 				ui.Icon(c, artFileIcon(n.Name)).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
 			}
 		}
-		if len(tokens) > 0 {
-			ui.RichText(c, artHighlightSpans(n.Name, tokens, fg, p.Primary.Alpha(0.2))...).Grow(1).Shrink(1).MinWidth(0).
-				FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1).TextAlign(ui.Start).Unselectable()
-		} else {
-			ui.Text(c, n.Name).Grow(1).Shrink(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(fg).
-				MaxLines(1).Ellipsis("…").TextAlign(ui.Start).Unselectable()
-		}
+		artExplorerName(c, p, n.Name, tokens, fg)
 		a.c1ArtRowLabel(c, p, n.Path)
 	})
+}
+
+func artExplorerName(c *ui.Context, p *theme.Palette, name string, tokens []string, fg ui.Color) {
+	if len(tokens) > 0 {
+		ui.RichText(c, artHighlightSpans(name, tokens, fg, p.Primary.Alpha(0.2))...).Grow(1).Shrink(1).MinWidth(0).
+			FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1).TextAlign(ui.Start).Unselectable()
+	} else {
+		ui.Text(c, name).Grow(1).Shrink(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(fg).
+			MaxLines(1).Ellipsis("…").TextAlign(ui.Start).Unselectable()
+	}
 }
 
 // artRowMenu is a row's context menu.

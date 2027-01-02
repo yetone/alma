@@ -12,6 +12,7 @@ import (
 	"errors"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -77,6 +78,12 @@ type hdMachSt struct {
 	tree    ui.ScrollState
 	doc     ui.ScrollState
 	md      outPanelSt
+
+	loaded     []*api.ArtFileNode
+	query      string
+	tokens     []string
+	filterOpen map[string]bool // full paths, only while filtering
+	visible    artFiltered
 }
 
 // hdMachBind binds the dock to sel's folder on its machine.
@@ -120,6 +127,7 @@ func (a *App) hdMachLoad(m *hdMachSt, dir string) {
 				return
 			}
 			d.entries = list
+			m.loaded = nil
 		})
 	}()
 }
@@ -243,7 +251,7 @@ func (a *App) hdMachFiles(c *ui.Context, p *theme.Palette, s *artState) {
 			w = artExplorerMin
 		}
 		ui.Column(c.Key("hdm-explorer")).Width(w).Shrink(0).MinHeight(0).BorderWidth(0, 1, 0, 0).BorderColor(p.Border).Children(func() {
-			a.hdMachExplorer(c, p, m)
+			a.hdMachExplorer(c, p, s)
 		})
 		ui.Column(c.Key("hdm-preview")).Grow(1).Shrink(1).MinWidth(0).MinHeight(0).Clip().Children(func() {
 			a.hdMachPreview(c, p, m)
@@ -251,12 +259,67 @@ func (a *App) hdMachFiles(c *ui.Context, p *theme.Palette, s *artState) {
 	})
 }
 
-func (a *App) hdMachExplorer(c *ui.Context, p *theme.Palette, m *hdMachSt) {
+// loadedNodes adapts only listings already received from the machine.
+// A search can see inside a closed folder, but never issues a remote walk.
+func (m *hdMachSt) loadedNodes(dir, rel string) []*api.ArtFileNode {
+	d := m.dirs[dir]
+	if d == nil {
+		return nil
+	}
+	nodes := make([]*api.ArtFileNode, 0, len(d.entries))
+	for _, e := range d.entries {
+		if e.Name == "" || e.Name == "." || e.Name == ".." || strings.Contains(e.Name, "/") {
+			continue
+		}
+		n := &api.ArtFileNode{Name: e.Name, Path: path.Join(rel, e.Name), Type: "file"}
+		if e.Dir {
+			n.Type = "directory"
+			n.Children = m.loadedNodes(path.Join(dir, e.Name), n.Path)
+		}
+		nodes = append(nodes, n)
+	}
+	return nodes
+}
+
+// Rebuild on a new query or a fresh listing, not on every frame. Explicit
+// folds live for the query even when a listing arrives while it is open.
+func (m *hdMachSt) treeFor(query string) (artFiltered, map[string]bool) {
+	if m.loaded == nil || query != m.query {
+		if m.loaded == nil {
+			m.loaded = m.loadedNodes(m.root, "")
+		}
+		if query != m.query {
+			m.query, m.filterOpen = query, nil
+			m.tokens = artFilterTokens(query)
+		}
+		m.visible = artFiltered{nodes: m.loaded}
+		if len(m.tokens) > 0 {
+			m.visible = artFilterTree(m.loaded, m.tokens, artFilterLimit)
+			if m.filterOpen == nil {
+				m.filterOpen = map[string]bool{}
+			}
+			for rel := range m.visible.autoExpanded {
+				full := path.Join(m.root, rel)
+				if _, set := m.filterOpen[full]; !set {
+					m.filterOpen[full] = true
+				}
+			}
+		}
+	}
+	if m.filterOpen != nil {
+		return m.visible, m.filterOpen
+	}
+	return m.visible, m.open
+}
+
+func (a *App) hdMachExplorer(c *ui.Context, p *theme.Palette, s *artState) {
+	m, st := s.hdMach, &s.files
 	ui.Row(c.Key("hdm-head")).Height(26).Shrink(0).FillWidth().Padding(0, 6.5).Gap(3.25).AlignItems(ui.Center).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 		ui.Text(c, m.machine+" · "+path.Base(m.root)).Grow(1).Shrink(1).MinWidth(0).FontSize(textXs).FontWeight(500).
 			LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").TextAlign(ui.Start).Unselectable()
 		r := artFIBtn{size: 19.5, radius: radiusMd, icon: 9.75, fg: p.Foreground}
+		r.filterButton(c, p, st)
 		r.spin = m.dirs[m.root] != nil && m.dirs[m.root].loading
 		if r.build(c.Key("hdm-refresh"), p, artFIRefreshCw, i18n.T("common.refresh", "Refresh")).Clicked() {
 			for dir := range m.dirs {
@@ -266,19 +329,26 @@ func (a *App) hdMachExplorer(c *ui.Context, p *theme.Palette, m *hdMachSt) {
 			}
 		}
 	})
-	var walk func(dir string, lvl int)
-	walk = func(dir string, lvl int) {
-		d := m.dirs[dir]
-		if d == nil {
-			return
-		}
-		for _, e := range d.entries {
-			full := path.Join(dir, e.Name)
-			a.hdMachTreeRow(c, p, m, hdMachRow{full, e.Name, e.Dir, lvl})
-			if e.Dir {
-				in := m.dirs[full] // opens once its files are here
-				foldBody(c, "in:"+full, m.open[full] && in != nil && len(in.entries) > 0, foldOpts{}, func(body ui.Element, _ bool) {
-					body.Children(func() { walk(full, lvl+1) })
+	if st.filterOpen {
+		artFilterRow(c, p, st, func() {
+			tree, _ := m.treeFor(st.query)
+			if m.filterOpen != nil {
+				if f := ux17FirstFile(tree.nodes, st.query); f != "" {
+					a.hdMachOpen(m, path.Join(m.root, f))
+				}
+			}
+		})
+	}
+	tree, expanded := m.treeFor(st.query)
+	var walk func([]*api.ArtFileNode, int)
+	walk = func(nodes []*api.ArtFileNode, lvl int) {
+		for _, n := range nodes {
+			full := path.Join(m.root, n.Path)
+			dir := n.Type == "directory"
+			a.hdMachTreeRow(c, p, m, hdMachRow{full, n.Name, dir, lvl}, expanded)
+			if dir {
+				foldBody(c, "in:"+full, expanded[full] && len(n.Children) > 0, foldOpts{}, func(body ui.Element, _ bool) {
+					body.Children(func() { walk(n.Children, lvl+1) })
 				})
 			}
 		}
@@ -291,14 +361,22 @@ func (a *App) hdMachExplorer(c *ui.Context, p *theme.Palette, m *hdMachSt) {
 				ui.Box(c.Key("wait")).FillWidth().Padding(26, 13).Justify(ui.Center).AlignItems(ui.Center).Children(func() { outViewSpin(c, p) })
 			case top.err != "":
 				ui.Text(c, top.err).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Padding(26, 13).TextAlign(ui.Center).FillWidth()
+			case m.filterOpen != nil && len(tree.nodes) == 0:
+				ui.Text(c, i18n.T("fileExplorer.noMatches", "No files match")).FontSize(textSm).LineHeight(lhSm).
+					TextColor(p.MutedForeground).Padding(26, 13).TextAlign(ui.Center).FillWidth()
 			}
-			walk(m.root, 0)
+			walk(tree.nodes, 0)
+			if tree.limited {
+				ui.Text(c, i18n.T("fileExplorer.resultLimit", "Showing the first {{count}} matches. Refine your search to narrow the results.",
+					"count", strconv.Itoa(artFilterLimit))).FontSize(textXs).LineHeight(lhXs).
+					TextColor(p.MutedForeground).Padding(6.5, 9.75)
+			}
 		})
 	})
 }
 
-func (a *App) hdMachTreeRow(c *ui.Context, p *theme.Palette, m *hdMachSt, r hdMachRow) {
-	open := r.dir && m.open[r.path]
+func (a *App) hdMachTreeRow(c *ui.Context, p *theme.Palette, m *hdMachSt, r hdMachRow, expanded map[string]bool) {
+	open := r.dir && expanded[r.path]
 	selected := !r.dir && m.view.path == r.path
 	row := ui.Row(c.Key("row:" + r.path)).FillWidth().Height(artTreeRowH).PaddingStart(float32(r.level)*12 + 8).PaddingEnd(6.5).
 		Gap(3.25).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(r.name)
@@ -316,9 +394,9 @@ func (a *App) hdMachTreeRow(c *ui.Context, p *theme.Palette, m *hdMachSt, r hdMa
 	if row.Clicked() {
 		switch {
 		case r.dir && open:
-			delete(m.open, r.path)
+			expanded[r.path] = false
 		case r.dir:
-			m.open[r.path] = true
+			expanded[r.path] = true
 			if d := m.dirs[r.path]; d == nil || d.err != "" {
 				a.hdMachLoad(m, r.path)
 			}
@@ -353,8 +431,7 @@ func (a *App) hdMachTreeRow(c *ui.Context, p *theme.Palette, m *hdMachSt, r hdMa
 			ui.Box(c).Size(13, 13).Shrink(0)
 			ui.Icon(c, artFileIcon(r.name)).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
 		}
-		ui.Text(c, r.name).Grow(1).Shrink(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(fg).
-			MaxLines(1).Ellipsis("…").TextAlign(ui.Start).Unselectable()
+		artExplorerName(c, p, r.name, m.tokens, fg)
 		if open && d != nil && d.loading {
 			outViewSpin(c, p)
 		}

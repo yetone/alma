@@ -23,8 +23,9 @@ func TestHdMachineFileMenu(t *testing.T) {
 			"/srv/app":     {entries: []api.HerdrMachineEntry{{Name: "src", Dir: true}, {Name: "README.md"}}},
 			"/srv/app/src": {entries: []api.HerdrMachineEntry{{Name: "main.go"}}},
 		}}
+	s := &artState{hdMach: m}
 	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { a.hdMachExplorer(c, a.palette(c), m) })
+		ui.Column(c).Fill().Children(func() { a.hdMachExplorer(c, a.palette(c), s) })
 	}, 320, 400)
 	mdSettle(tt)
 	pick := func(row, item string) {
@@ -57,4 +58,65 @@ func TestHdMachineFileMenu(t *testing.T) {
 	if got := tt.Clipboard(); got != "/srv/app/src/main.go" {
 		t.Fatalf("copied %q", got)
 	}
+}
+
+// Filtering the machine tree should reveal a match in a closed directory
+// without listing an unopened sibling or changing the unfiltered tree.
+func TestHdMachineFileFilter(t *testing.T) {
+	a := artConvApp(t)
+	m := &hdMachSt{machine: "mac2", root: "/srv/app", open: map[string]bool{"/srv/app/docs": true},
+		dirs: map[string]*hdMachDir{
+			"/srv/app":      {entries: []api.HerdrMachineEntry{{Name: "docs", Dir: true}, {Name: "src", Dir: true}, {Name: "vendor", Dir: true}}},
+			"/srv/app/docs": {entries: []api.HerdrMachineEntry{{Name: "main.md"}}},
+			"/srv/app/src":  {entries: []api.HerdrMachineEntry{{Name: "main.go"}, {Name: "other.go"}}},
+		}}
+	s := &artState{hdMach: m, tab: artTabFiles}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Children(func() { a.hdMachFiles(c, a.palette(c), s) })
+	}, 600, 360)
+	check := func(label string, want bool) {
+		t.Helper()
+		if _, ok := tt.Find(label); ok != want {
+			t.Fatalf("%q visible = %v, want %v (query %q)", label, ok, want, s.files.query)
+		}
+	}
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		mdSettle(tt)
+	}
+	mdSettle(tt)
+	check("main.md", true)
+	check("main.go", false)
+	click(i18n.T("fileExplorer.filter", "Filter files"))
+	tt.Type("SRC\\main .go")
+	mdSettle(tt)
+	check("src", true)
+	check("main.go", true)
+	check("other.go", false)
+	check("docs", false)
+	if m.dirs["/srv/app/vendor"] != nil {
+		t.Fatal("filtering listed an unopened folder")
+	}
+	tt.Key(0, ui.KeyEscape)
+	mdSettle(tt)
+	check("main.md", true)
+	tt.Type("srv/app")
+	mdSettle(tt)
+	check(i18n.T("fileExplorer.noMatches", "No files match"), true)
+	tt.Key(0, ui.KeyEscape)
+	mdSettle(tt)
+	tt.Type("main.go")
+	mdSettle(tt)
+	check("main.go", true)
+	click("src")
+	check("main.go", false)
+	click("src")
+	check("main.go", true)
+	click(i18n.T("fileExplorer.clearFilter", "Clear filter"))
+	check("main.go", false)
+	check("main.md", true)
+	check("vendor", true)
 }
