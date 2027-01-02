@@ -924,7 +924,7 @@ func (s *CoreSource) startAgent(pane string, p *jsonx.Object) (any, error) {
 		return nil, err
 	}
 	if localMac {
-		if t, err = s.handoffShell(pane, t, shellParent); err != nil {
+		if t, err = s.handoffShell(pane, t, shellCtx); err != nil {
 			return nil, err
 		}
 	}
