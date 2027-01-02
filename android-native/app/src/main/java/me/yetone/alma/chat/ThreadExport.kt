@@ -50,7 +50,7 @@ object ThreadExport {
         return cut.trim().trimStart('.').ifEmpty { "Conversation" } + ".md"
     }
 
-    private fun words(s: String, assistant: Boolean): String = (if (assistant) Christmas.words(s) { false } else s).trim()
+    private fun words(s: String, assistant: Boolean): String = (if (assistant) ReplySuggestions.stripInline(Christmas.words(s) { false }) else s).trim()
 
     private fun part(p: Part, assistant: Boolean): String = when (p.kind) {
         PartKind.Text -> words(p.text, assistant)

@@ -387,6 +387,11 @@ data class MessageMetadata(val raw: JsonValue = JsonValue.Obj(emptyMap())) {
         get() = raw["slashSelectedSkills"]?.array?.mapNotNull { it["name"]?.string?.ifEmpty { null } }?.toSet() ?: emptySet()
     /** Emoji the user put on this message, in the order first added. */
     val reactions: List<MessageReaction> get() = MessageReaction.list(raw["reactions"])
+    /** Quick-reply suggestions generated after a turn (`metadata.suggestions`). */
+    val suggestions: List<String>
+        get() = raw["suggestions"]?.array.orEmpty()
+            .mapNotNull { it.string?.trim()?.takeIf(String::isNotEmpty) }
+            .distinctBy { it.lowercase() }
 
     fun merge(json: JsonValue) = MessageMetadata(raw.merging(json))
 
@@ -475,7 +480,7 @@ data class ChatMessage(
     val plainText: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
         val texts = parts.mapNotNull { if (it.kind == PartKind.Text) it.text else it.completionResult }
         // The Christmas marker is the stocking, never words.
-        (if (role == MessageRole.Assistant) texts.map { Christmas.words(it) } else texts).joinToString("\n\n")
+        (if (role == MessageRole.Assistant) texts.map { ReplySuggestions.stripInline(Christmas.words(it)) } else texts).joinToString("\n\n")
     }
 
     val slotId: String get() = metadata.slotId ?: id

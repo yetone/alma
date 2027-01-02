@@ -1474,7 +1474,7 @@ internal fun longReplyTail(message: ChatMessage, personal: Boolean): String? {
     if (personal) groups = withoutRepeats(sent(groups, streaming = false))
     val text = when (val g = groups.lastOrNull()) {
         is Group.Text -> MessageText.replyWords(if (notice == null) g.p.text else PersonalNoticeText.stripRunLink(g.p.text))
-        is Group.Completion -> Christmas.words(g.p.completionResult ?: "")
+        is Group.Completion -> ReplySuggestions.stripInline(Christmas.words(g.p.completionResult ?: ""))
         else -> return null
     }
     return if (me.yetone.alma.markdown.LongText.rows(text) == null) null else text
@@ -1556,7 +1556,7 @@ private fun personalBubbleText(message: ChatMessage, group: Group): String? = wh
         else PersonalNoticeText.stripRunLink(group.p.text)
         MessageText.replyWords(raw).takeIf { it.isNotBlank() }
     }
-    is Group.Completion -> group.p.completionResult?.let { Christmas.words(it) }?.takeIf { it.isNotBlank() }
+    is Group.Completion -> group.p.completionResult?.let { ReplySuggestions.stripInline(Christmas.words(it)) }?.takeIf { it.isNotBlank() }
     else -> null
 }
 
@@ -2123,7 +2123,7 @@ fun MessagePreview(text: String, user: Boolean) {
         } else {
             Box(Modifier.width(width).padding(16.dp)) {
                 CompositionLocalProvider(LocalMarkdownSelectable provides false, me.yetone.alma.markdown.LocalMarkdownHead provides maxHeight) {
-                    MarkdownText(remember(text) { MessageText.stripToolPlaceholderLines(text) })
+                    MarkdownText(remember(text) { MessageText.stripToolPlaceholderLines(ReplySuggestions.stripInline(text)) })
                 }
             }
         }

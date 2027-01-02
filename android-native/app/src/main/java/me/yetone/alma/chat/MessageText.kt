@@ -258,7 +258,7 @@ object MessageText {
 
     /** What a reply's text part shows: no narrated tool calls, no Christmas
      *  marker (the row hangs the stocking there). */
-    fun replyWords(text: String): String = stripToolPlaceholderLines(Christmas.words(text))
+    fun replyWords(text: String): String = stripToolPlaceholderLines(ReplySuggestions.stripInline(Christmas.words(text)))
 
     /**
      * Some models narrate a tool call as a literal `*[Tool: bash]*` line

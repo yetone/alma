@@ -1629,6 +1629,36 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
                 )
             }
         }
+        val replySuggestions = remember(model.messages, model.isGenerating, model.queued) {
+            if (model.isGenerating || model.queued.isNotEmpty()) emptyList()
+            else ReplySuggestions.forMessages(model.messages)
+        }
+        val suggestionsUp = replySuggestions.isNotEmpty() &&
+            textEmpty &&
+            attachments.isEmpty() &&
+            model.editing == null &&
+            model.replying == null &&
+            hold == null &&
+            !tapDictating &&
+            trigger == null
+        AnimatedVisibility(suggestionsUp, enter = enterBottom, exit = exitBottom) {
+            var lastSuggestions by remember(model.threadId) { mutableStateOf(replySuggestions) }
+            if (replySuggestions.isNotEmpty()) lastSuggestions = replySuggestions
+            ReplySuggestionRow(
+                replies = lastSuggestions,
+                onEdit = { s ->
+                    text = s
+                    tokens = emptyList()
+                    refocus += 1
+                },
+                onSend = { s ->
+                    if (text.trim().isNotEmpty() || attachments.isNotEmpty() || model.editing != null) return@ReplySuggestionRow
+                    text = s
+                    tokens = emptyList()
+                    primaryAction()
+                },
+            )
+        }
         if (attachments.isNotEmpty()) {
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())

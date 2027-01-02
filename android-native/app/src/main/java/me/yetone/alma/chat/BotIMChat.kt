@@ -229,7 +229,7 @@ object BotIMChat {
                     else -> null
                 }
             }
-            .map { if (m.role == MessageRole.Assistant) Christmas.words(it) else it }
+            .map { if (m.role == MessageRole.Assistant) ReplySuggestions.stripInline(Christmas.words(it)) else it }
             .joinToString("\n\n")
             .let { MessageText.stripToolPlaceholderLines(it) }
             .trim()
