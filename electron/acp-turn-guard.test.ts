@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MockLanguageModelV3, convertArrayToReadableStream } from 'ai/test';
 import { streamText } from 'ai';
 import { REPLY_END_GRACE_MS, cancelAcpPrompt, guardAcpModel, hasInflightAcpPrompt, noteAcpSessionUpdate, softCancelAcpPrompt } from './acp-turn-guard';
-import { acpSpentUsage } from './acp-usage';
+import { acpSpentUsage, turnUsageForRecord } from './acp-usage';
 
 function deferred<T = unknown>() {
     let resolve!: (v: T) => void;
@@ -391,6 +391,44 @@ describe('ACP turn usage is the context the agent holds (Discord: tangcuyu — a
             totalTokens: 2_095_358,
         });
         expect(acpSpentUsage([{ usage: { inputTokens: 5, outputTokens: 1 } }, {}])).toBeUndefined();
+
+        // Main-chat Node finalizeTurn writes usage_records via turnUsageForRecord:
+        // scaled ACP turns must record the unscaled turn sum (both via result.steps
+        // and when steps timed out and only totalUsage is available).
+        const expectedSpent = {
+            inputTokens: 2_086_358,
+            outputTokens: 9_000,
+            cachedInputTokens: 1_600_000,
+            cacheWriteInputTokens: 6_358,
+            reasoningTokens: 4_000,
+            totalTokens: 2_095_358,
+        };
+        const steps = await result.steps;
+        const lastUsage = steps[steps.length - 1].usage;
+        expect(turnUsageForRecord(steps, lastUsage, undefined)).toEqual(expectedSpent);
+        expect(turnUsageForRecord([], lastUsage, undefined)).toEqual(expectedSpent);
+
+        // Unscaled / non-ACP turns pass totalUsage and cacheWriteInputTokens through unchanged.
+        expect(
+            turnUsageForRecord(
+                [{ usage: { inputTokens: 120, outputTokens: 30, inputTokenDetails: { cacheReadTokens: 40 }, outputTokenDetails: { reasoningTokens: 7 } } }],
+                {
+                    inputTokens: 120,
+                    outputTokens: 30,
+                    totalTokens: 150,
+                    inputTokenDetails: { cacheReadTokens: 40 },
+                    outputTokenDetails: { reasoningTokens: 7 },
+                },
+                15
+            )
+        ).toEqual({
+            inputTokens: 120,
+            outputTokens: 30,
+            cachedInputTokens: 40,
+            cacheWriteInputTokens: 15,
+            reasoningTokens: 7,
+            totalTokens: 150,
+        });
     });
 
     it('a subagent session’s usage_update is not the turn’s context', async () => {
