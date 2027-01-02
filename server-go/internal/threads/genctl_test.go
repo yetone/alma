@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -55,6 +56,9 @@ type ctlNode struct {
 	log   *ctlLog
 	conns chan *websocket.Conn
 	envs  chan envelope
+	// muteOpen: open is read but no generating_snapshot is answered, as a
+	// Node that has not reached the bridge message yet.
+	muteOpen atomic.Bool
 
 	// B28: the registry state frames Go sent (genmirror.go).
 	stMu   sync.Mutex
@@ -94,8 +98,10 @@ func (n *ctlNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			n.stMu.Unlock()
 			continue
 		case "open":
-			b, _ := json.Marshal(envelope{Type: "__alma_go", Op: "send", ClientID: env.ClientID, Payload: `{"type":"generating_snapshot"}`})
-			_ = c.Write(context.Background(), websocket.MessageText, b)
+			if !n.muteOpen.Load() {
+				b, _ := json.Marshal(envelope{Type: "__alma_go", Op: "send", ClientID: env.ClientID, Payload: `{"type":"generating_snapshot"}`})
+				_ = c.Write(context.Background(), websocket.MessageText, b)
+			}
 		case "fence":
 			n.log.add("node:fence")
 			b, _ := json.Marshal(envelope{Type: "__alma_go", Op: "fence", ID: env.ID})

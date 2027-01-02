@@ -388,6 +388,7 @@ func (s *Service) attach(st *clientState, id, why string) {
 	fail := func(what string, err error) {
 		log.Printf("[threads] client %s: handover to Node: %s: %v — closing it to reconnect", id, what, err)
 		if pre != nil {
+			s.rollbackIdleGenerating(pre.cl.ThreadID)
 			s.sends.claimEnded(pre.cl.ID, "not sent")
 			s.ctl.Gen.Release(pre.cl.ID, "not sent")
 			if pre.row != nil {
@@ -422,16 +423,25 @@ func (s *Service) attach(st *clientState, id, why string) {
 		fail("open", err)
 		return
 	}
+	// Node's generating_snapshot answers open, but it is not what lets the
+	// send leave Go: open and message travel on the same ordered bridge.
+	// Forward the idle send first; a late snapshot must only delay this
+	// client's view, never release the claim and drop a row already written.
+	if pre != nil {
+		sent := s.forwardWith(st.c, id, pre.msg, pre.cl, pre.plugins, pre.row, func() {
+			s.rollbackIdleGenerating(pre.cl.ThreadID)
+		})
+		pre = nil // forwarded (or forwardWith ended it): Node's claim_end owns the claim now
+		if !sent {
+			return
+		}
+	}
 	t := time.NewTimer(openTimeout)
 	defer t.Stop()
 	select {
 	case <-st.nodeReady:
 	case <-t.C:
-		fail("open", errOpenTimeout)
-		return
-	}
-	if pre != nil {
-		s.forwardWith(st.c, id, pre.msg, pre.cl, pre.plugins, pre.row)
+		log.Printf("[threads] client %s: handover to Node: open: %v — continuing (snapshot is late)", id, errOpenTimeout)
 	}
 	for {
 		st.amu.Lock()
@@ -444,6 +454,38 @@ func (s *Service) attach(st *clientState, id, why string) {
 		st.aq = st.aq[1:]
 		st.amu.Unlock()
 		s.dispatch(st.c, st, id, msg)
+	}
+}
+
+// rollbackIdleGenerating clears the early is_generating an idle send wrote
+// before the turn was built, when the send never reached Node. The claim is
+// still held here: clear before releasing it so a newer send cannot start
+// between the reset and its release. reason reset avoids a false turn end
+// (postmortem 012).
+func (s *Service) rollbackIdleGenerating(threadID string) {
+	if threadID == "" || s.ctl == nil || s.ctl.DB == nil {
+		return
+	}
+	db := s.ctl.DB()
+	if db == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), controlTimeout)
+	defer cancel()
+	now := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+	if _, err := db.ExecContext(ctx, `UPDATE chat_threads SET is_generating = 0, updated_at = ? WHERE id = ? AND is_generating = 1`, now, threadID); err != nil {
+		log.Printf("[genctl] thread %s: rollback is_generating: %v", threadID, err)
+	}
+	data := map[string]any{"id": threadID, "isGenerating": false, "reason": "reset"}
+	if !s.upEver.Load() {
+		// Node has not taken the hub yet (failed bridge/open): the Go-opened
+		// clients are still here, and Broadcast would wait for a bridge that
+		// may never come before resetting them.
+		s.localBroadcast("thread_generating", data)
+		return
+	}
+	if err := s.Broadcast(ctx, "thread_generating", data, nil); err != nil {
+		log.Printf("[genctl] thread %s: rollback thread_generating: %v", threadID, err)
 	}
 }
 

@@ -140,7 +140,7 @@ func (s *Service) awakeTurn(st *clientState, id string, msg []byte, cl claimRef)
 	branches := json.Unmarshal(msg, &f) == nil && (awakeBranch(f) != "plain" || awakeChannelInGo() && truthy(f.Data.Source))
 	row := s.entryClaimAs(msg, cl, plugins, branches)
 	if row == nil {
-		s.forwardWith(st.c, id, msg, cl, plugins, nil) // entry stays in Node: forward's send
+		s.forwardWith(st.c, id, msg, cl, plugins, nil, nil) // entry stays in Node: forward's send
 		return
 	}
 	if s.OnEntry != nil {
@@ -152,7 +152,9 @@ func (s *Service) awakeTurn(st *clientState, id string, msg []byte, cl claimRef)
 		if fwd.ID == "" {
 			fwd = nil // a retry or a regenerate: no row for Node to take
 		}
-		s.forwardWith(st.c, id, msg, cl, plugins, fwd)
+		s.forwardWith(st.c, id, msg, cl, plugins, fwd, func() {
+			s.rollbackIdleGenerating(cl.ThreadID)
+		})
 	})
 	if ok {
 		log.Printf("[GoAwake] send %s on thread %s: run Node-less with Node up", cl.ID, cl.ThreadID)

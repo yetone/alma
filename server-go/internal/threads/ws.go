@@ -254,7 +254,9 @@ type clientState struct {
 	pre *preClaim
 }
 
-// openTimeout bounds the wait for Node to take a new client.
+// openTimeout bounds the wait for Node's generating_snapshot after open.
+// onOpen refuses a client that gets no snapshot; attach continues, because
+// open and the frames after it share the ordered bridge.
 var openTimeout = 10 * time.Second
 
 // New returns the service and its channel.

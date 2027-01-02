@@ -573,27 +573,35 @@ func (s *Service) forward(c *wshub.Client, id string, msg []byte, cl claimRef) {
 		}
 	}
 	plugins := s.pluginGate(msg, cl)
-	s.forwardWith(c, id, msg, cl, plugins, s.entryClaim(msg, cl, plugins))
+	s.forwardWith(c, id, msg, cl, plugins, s.entryClaim(msg, cl, plugins), nil)
 }
 
 // forwardWith is forward once the plugin gate answered and the entry was
-// decided (the idle driver's send it gave back: idleturn.go).
-func (s *Service) forwardWith(c *wshub.Client, id string, msg []byte, cl claimRef, plugins *bool, entered *enteredRow) {
+// decided (the idle driver's send it gave back: idleturn.go). onNotSent runs
+// before the claim is released when the frame never reached Node, so an idle
+// send can clear the is_generating it wrote while it still owns the thread.
+func (s *Service) forwardWith(c *wshub.Client, id string, msg []byte, cl claimRef, plugins *bool, entered *enteredRow, onNotSent func()) bool {
 	env := envelope{Op: "message", ClientID: id, Payload: string(msg), ClaimID: cl.ID, Decision: cl.Decision, Gid: cl.Gid, Plugins: plugins, Entered: entered}
 	if s.OnEntry != nil && cl.ThreadID != "" {
 		s.OnEntry(cl.ThreadID, msg, env.Entered != nil)
 	}
-	if err := s.toNode(c, env); err != nil && cl.ID != "" {
-		s.sends.claimEnded(cl.ID, "not sent") // never reached Node: a resend is a new send
-		s.ctl.Gen.Release(cl.ID, "not sent")
-		if env.Entered != nil {
-			log.Printf("[GoTurn] WARN send %s on thread %s: user row %s written, the frame did not reach Node", cl.ID, cl.ThreadID, env.Entered.ID)
+	if err := s.toNode(c, env); err != nil {
+		if onNotSent != nil {
+			onNotSent()
 		}
-		return
+		if cl.ID != "" {
+			s.sends.claimEnded(cl.ID, "not sent") // never reached Node: a resend is a new send
+			s.ctl.Gen.Release(cl.ID, "not sent")
+			if env.Entered != nil {
+				log.Printf("[GoTurn] WARN send %s on thread %s: user row %s written, the frame did not reach Node", cl.ID, cl.ThreadID, env.Entered.ID)
+			}
+		}
+		return false
 	}
 	if env.Entered != nil && env.Entered.TimeClues {
 		go s.readTimeClues(env.Entered.ID) // S4b, after the envelope as after a user_saved
 	}
+	return true
 }
 
 // onClaimEnd: Node's prepare of a claimed send ended ({op:"claim_end"}).
@@ -777,6 +785,7 @@ func (s *Service) idleClaimed(threadID, claimID, clientID string, frame []byte) 
 			}
 			if err != nil {
 				log.Printf("[GoIdle] send %s on thread %s: did not reach Node: %v", claimID, threadID, err)
+				s.rollbackIdleGenerating(threadID)
 				s.ctl.Gen.Release(claimID, "not sent")
 				if fwd != nil {
 					log.Printf("[GoTurn] WARN send %s on thread %s: user row %s written, the frame did not reach Node", claimID, threadID, fwd.ID)
