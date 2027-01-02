@@ -442,6 +442,94 @@ func TestCheckInSync(t *testing.T) {
 	}
 }
 
+type statefulCheckInHost struct {
+	*fakeHost
+	jobSeq int
+	stored []*jsonx.Object
+}
+
+func (h *statefulCheckInHost) Cron(_ context.Context, step *jsonx.Object) (any, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	op := sv(step, "op")
+	h.cron = append(h.cron, op)
+	h.cronSteps = append(h.cronSteps, step)
+	switch op {
+	case "listJobs":
+		out := make([]any, len(h.stored))
+		for i, j := range h.stored {
+			out[i] = j
+		}
+		return out, nil
+	case "addJob":
+		h.jobSeq++
+		opts, _ := jsonx.AsObject(step.Val("opts"))
+		j := obj("id", "job"+strconv.Itoa(h.jobSeq), "enabled", true, "payload", opts.Val("payload"))
+		h.stored = append(h.stored, j)
+		return j, nil
+	case "removeJob":
+		id := sv(step, "id")
+		kept := h.stored[:0]
+		for _, j := range h.stored {
+			if sv(j, "id") != id {
+				kept = append(kept, j)
+			}
+		}
+		h.stored = kept
+		return true, nil
+	}
+	return true, nil
+}
+
+// Removing the check-in job because the main thread was deleted must clear
+// checkInJobID, so binding a new main thread recreates it instead of turning
+// proactive off as if the user had deleted the routine.
+func TestCheckInKeptWhenMainThreadReplaced(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "state.json"), []byte(`{"settings":{"threadId":"main","proactive":true}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fh := &fakeHost{threads: map[string]bool{"main": true, "other": true, "third": true}}
+	h := &statefulCheckInHost{fakeHost: fh}
+	a := New(dir, h)
+	ctx := context.Background()
+
+	a.AttachCron(ctx)
+	if len(h.stored) != 1 || a.CheckInJobID() != "job1" {
+		t.Fatalf("initial check-in: jobs=%d id=%q", len(h.stored), a.CheckInJobID())
+	}
+
+	// Main thread deleted while proactive is still on: sync removes the job and forgets its id.
+	delete(fh.threads, "main")
+	a.SyncCheckIn(ctx)
+	if len(h.stored) != 0 || a.CheckInJobID() != "" || !a.Settings().Proactive {
+		t.Fatalf("after main deleted: jobs=%d id=%q proactive=%v", len(h.stored), a.CheckInJobID(), a.Settings().Proactive)
+	}
+
+	// Setting a new main thread keeps proactive on and recreates the check-in job.
+	if err := a.SetMainThread(ctx, "other"); err != nil {
+		t.Fatal(err)
+	}
+	if !a.Settings().Proactive || len(h.stored) != 1 || a.CheckInJobID() != "job2" {
+		t.Fatalf("after replacing main: proactive=%v jobs=%d id=%q", a.Settings().Proactive, len(h.stored), a.CheckInJobID())
+	}
+	if p, _ := jsonx.AsObject(h.stored[0].Val("payload")); sv(p, "threadId") != "other" {
+		t.Fatalf("new check-in threadId = %q, want other", sv(p, "threadId"))
+	}
+
+	// If the user deleted the routine themselves before losing the main thread,
+	// replacing the main thread must still turn proactive off.
+	h.stored = nil
+	delete(fh.threads, "other")
+	a.SyncCheckIn(ctx)
+	if err := a.SetMainThread(ctx, "third"); err != nil {
+		t.Fatal(err)
+	}
+	if a.Settings().Proactive || len(h.stored) != 0 || a.CheckInJobID() != "" {
+		t.Fatalf("after user deletion + main replaced: proactive=%v jobs=%d id=%q", a.Settings().Proactive, len(h.stored), a.CheckInJobID())
+	}
+}
+
 // A routine made by an older version gets today's words; one the user
 // rewrote keeps its own.
 func TestCheckInPromptBroughtUpToDate(t *testing.T) {

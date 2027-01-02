@@ -923,7 +923,13 @@ export class PersonalAgent implements PersonalAgentApi {
         const all: ReturnType<CheckInCron['listJobs']> = yield { op: 'listJobs' };
         const ours = all.filter(j => j.payload?.personalCheckIn);
         if (!s.proactive || !main) {
-            for (const j of ours) yield { op: 'removeJob', id: j.id };
+            for (const j of ours) {
+                yield { op: 'removeJob', id: j.id };
+                if (this.state.checkInJobId === j.id) {
+                    this.state.checkInJobId = undefined;
+                    this.save();
+                }
+            }
             if (!s.proactive && this.state.checkInJobId) {
                 this.state.checkInJobId = undefined;
                 this.save();

@@ -2377,9 +2377,16 @@ func (a *Agent) syncCheckIn(ctx context.Context, s Settings, main string) error 
 	}
 	if !s.Proactive || main == "" {
 		for _, j := range ours {
+			id := sv(j, "id")
 			if _, err := a.cron(ctx, "op", "removeJob", "id", j.Val("id")); err != nil {
 				return err
 			}
+			a.mu.Lock()
+			if id != "" && a.st.checkInJobID == id {
+				a.st.checkInJobID = ""
+				a.save()
+			}
+			a.mu.Unlock()
 		}
 		a.mu.Lock()
 		if !s.Proactive && a.st.checkInJobID != "" {
