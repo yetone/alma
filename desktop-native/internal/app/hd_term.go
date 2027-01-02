@@ -100,6 +100,12 @@ func (a *App) artHdAgentTab(c *ui.Context, p *theme.Palette, s *artState, agent 
 
 // artHdAgentScreen is the agent's screen in the Terminal tab's area.
 func (a *App) artHdAgentScreen(c *ui.Context, p *theme.Palette, s *artState, agent *hdtPane) {
+	// The prompt dialog owns this pane's grid and keyboard while it is
+	// visible. Leave the dock's selected tab intact for when it closes.
+	ps := a.hdcSt().panes[agent.HostID+":"+agent.ID]
+	if ps != nil && (ps.prompt.screenPres.was || ps.prompt.screenPres.leaving) && !a.bpFocusActive() {
+		return
+	}
 	st := &s.term
 	if st.focusReq {
 		st.focusReq = false

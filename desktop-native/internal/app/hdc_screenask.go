@@ -122,7 +122,7 @@ var hdcaChevronLeft = lucide(`<path d="m15 18-6-6 6-6"></path>`)
 // hdcPromptField is a field's row: its name, then its value at the end,
 // ‹ Mixed › with both ways to turn it, or a plain value (true) that a click
 // on the row turns.
-func (a *App) hdcPromptField(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, prompt *herdr.PendingPrompt, index int) {
+func (a *App) hdcPromptField(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, prompt *herdr.PendingPrompt, index int, focus bool) {
 	o := prompt.Options[index]
 	pr := &ps.prompt
 	fg, bg := p.Foreground.Alpha(.8), ui.Transparent
@@ -137,6 +137,9 @@ func (a *App) hdcPromptField(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, pro
 	}
 	line.Background(bg).Transition(colorFade(hoverDuration)).Children(func() {
 		row := ui.ButtonBase(c.Key("name")).Grow(1).MinWidth(0).AlignSelf(ui.Stretch).AlignItems(ui.Center).Padding(4.875, 9.75).Label(o.Label)
+		if focus {
+			row.FocusFromKeyboard()
+		}
 		row.Children(func() {
 			ui.Text(c, o.Label).FontSize(13.5).TextColor(fg).Grow(1).MinWidth(0).TextAlign(ui.Start)
 		})

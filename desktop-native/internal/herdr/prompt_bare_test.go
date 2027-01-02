@@ -99,6 +99,22 @@ func TestParsePromptNumberedUnchanged(t *testing.T) {
 	}
 }
 
+func TestParsePromptCodexUpdateInTallPane(t *testing.T) {
+	const menu = "  Update available · 0.179.0 → 0.180.0\n  Release notes: https://example.org\n\n" +
+		"› 1. Update now\n  2. Skip\n  3. Skip until next version\n\n  enter continue · esc skip"
+	padding := strings.Repeat("\n    ", 100)
+	p := ParsePrompt(menu + padding)
+	if p == nil || len(p.Options) != 3 || p.Options[1].Label != "Skip" || p.Cursor != 0 || !p.Cancel {
+		t.Fatalf("missing update choices: %+v", p)
+	}
+	if p := ParsePrompt("  1. First\n  2. Second" + padding); p != nil {
+		t.Fatalf("old numbered output became a question: %+v", p)
+	}
+	if p := ParsePrompt(menu + strings.Repeat("\noutput", 45) + padding); p != nil {
+		t.Fatalf("a menu above later output became a question: %+v", p)
+	}
+}
+
 // Antigravity (agy) at work: "esc to cancel" under its input box all through
 // the turn, and the reply above it ending in a numbered list of suggestions.
 // That list is no question (Discord, 2026-11-25: the suggestions stayed
