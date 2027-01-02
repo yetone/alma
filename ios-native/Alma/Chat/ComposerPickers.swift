@@ -469,7 +469,7 @@ struct SlashMenu: View {
         return n.hasPrefix(q) || n.contains("-" + q) || n.contains("_" + q) || n.contains(" " + q)
     }
     private var matchedSkills: [SkillInfo] {
-        (skills ?? []).map { ($0, score(name: $0.name, body: $0.description)) }
+        (skills ?? []).filter(\.showInSlashMenu).map { ($0, score(name: $0.name, body: $0.description)) }
             .filter { $0.1 < 3 }
             .sorted { $0.1 < $1.1 }
             .map(\.0)

@@ -27,6 +27,7 @@ export interface SkillMetadata {
     'always-inject'?: boolean;
     /** Claude Code's field: true makes the skill the user's to run (manualOnly). */
     'disable-model-invocation'?: unknown;
+    'user-invocable'?: unknown;
     metadata?: Record<string, unknown>;
 }
 
@@ -38,6 +39,12 @@ export interface SkillMetadata {
 export function isManualOnly(meta: SkillMetadata): boolean {
     const v = meta['disable-model-invocation'];
     return v === true || (typeof v === 'string' && v.trim().toLowerCase() === 'true');
+}
+
+/** Only the slash menu uses this flag. The model can still pick the skill. */
+function hiddenFromSlash(meta: SkillMetadata): boolean {
+    const v = meta['user-invocable'];
+    return v === false || (typeof v === 'string' && v.trim().toLowerCase() === 'false');
 }
 
 // Skill source types
@@ -77,6 +84,7 @@ export interface Skill {
     metadata?: Record<string, unknown>;
     /** disable-model-invocation (isManualOnly): never offered, Skill loads it only when the user names it. */
     manualOnly?: boolean;
+    userInvocable?: boolean;
     content: string; // Markdown content (without frontmatter)
     fullContent: string; // Full SKILL.md content including frontmatter
     path: string; // Skill directory path
@@ -96,6 +104,7 @@ export interface FileSystemSkill {
     alwaysInject?: boolean;
     metadata?: Record<string, unknown>;
     manualOnly?: boolean;
+    userInvocable?: boolean;
     content: string;
     fullContent: string;
     path: string;
@@ -381,6 +390,7 @@ class SkillsManager {
                         alwaysInject: parsed.metadata['always-inject'],
                         metadata: parsed.metadata.metadata,
                         ...(isManualOnly(parsed.metadata) ? { manualOnly: true } : {}),
+                        ...(hiddenFromSlash(parsed.metadata) ? { userInvocable: false } : {}),
                         content: parsed.content,
                         fullContent,
                         path: skillDir,
@@ -476,6 +486,7 @@ class SkillsManager {
                         alwaysInject: parsed.metadata['always-inject'],
                         metadata: parsed.metadata.metadata,
                         ...(isManualOnly(parsed.metadata) ? { manualOnly: true } : {}),
+                        ...(hiddenFromSlash(parsed.metadata) ? { userInvocable: false } : {}),
                         content: parsed.content,
                         fullContent,
                         path: skillDir,

@@ -115,6 +115,34 @@ func refresh(t *testing.T, e *env, body string) []any {
 	return routetest.Obj(t, e.reg, "POST", "/api/skills/refresh", body, 200).Val("skills").([]any)
 }
 
+func TestUserInvocable(t *testing.T) {
+	e, ids := turnSetup(t)
+	id := skillID(write(t, e.personal(), "runbook", md("runbook", "Troubleshoot", "user-invocable: false\n", "steps")))
+	write(t, e.personal(), "quoted", md("quoted", "More", "user-invocable: \" False \"\n", "steps"))
+	write(t, e.personal(), "visible", md("visible", "Visible", "user-invocable: true\n", "steps"))
+	var hidden []string
+	for _, x := range list(t, e, "/api/skills") {
+		s := x.(*jsonx.Object)
+		if v, ok := s.Get("userInvocable"); ok {
+			if v != false || s.Val("enabled") != true || s.Has("manualOnly") {
+				t.Errorf("unexpected skill: %s", jsonx.Marshal(s))
+			}
+			hidden = append(hidden, s.Val("name").(string))
+		}
+	}
+	sort.Strings(hidden)
+	if strings.Join(hidden, ",") != "quoted,runbook" {
+		t.Errorf("hidden skills: %v", hidden)
+	}
+	req := e.turnReq(ids)
+	req.Auto = true
+	req.AnalysisSkillIDs = []any{id}
+	r, err := runTurn(t, e, req)
+	if err != nil || !strings.Contains(r.Picked, `"runbook"`) || !strings.Contains(r.Prompt, `"quoted"`) {
+		t.Fatalf("agent lost a hidden skill: %+v, %v", r, err)
+	}
+}
+
 func TestParseSkillMd(t *testing.T) {
 	meta, body, ok := parseSkillMd("---\r\nname: a\r\ndescription: d\r\nlicense: 3\r\nallowed-tools:\r\n  - Bash\r\nalways-inject: true\r\nmetadata:\r\n  k: v\r\n  n: ~\r\n  q: \"true\"\r\n  h: 0x1F\r\n  o: 0o17\r\n  f: .5\r\n  y: yes\r\n---\r\n\r\n  # Body\r\n\r\n")
 	if !ok {

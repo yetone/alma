@@ -9,12 +9,14 @@ data class NamedSkill(val id: String, val name: String) {
     val json: JsonValue get() = JsonValue.of("id" to id, "name" to name)
 }
 
-data class SkillInfo(val id: String, val name: String, val description: String, val enabled: Boolean) {
+data class SkillInfo(val id: String, val name: String, val description: String, val enabled: Boolean, val userInvocable: Boolean = true) {
+    val showInSlashMenu: Boolean get() = enabled && userInvocable
+
     companion object {
         fun from(j: JsonValue?): SkillInfo? {
             val id = j?.get("id")?.string ?: return null
             val name = j["name"]?.string ?: return null
-            return SkillInfo(id, name, j["description"]?.string ?: "", j["enabled"]?.bool ?: true)
+            return SkillInfo(id, name, j["description"]?.string ?: "", j["enabled"]?.bool ?: true, j["userInvocable"]?.bool ?: true)
         }
     }
 }

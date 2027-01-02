@@ -19,14 +19,29 @@ function writeSkill(name: string, extra: string) {
     fs.writeFileSync(path.join(home, '.claude/skills', name, 'SKILL.md'), `---\nname: ${name}\ndescription: ${name} skill\n${extra}---\nbody\n`);
 }
 
-describe('disable-model-invocation (Discord: cgyy)', () => {
+describe('skill invocation frontmatter', () => {
     writeSkill('deploy-prod', 'disable-model-invocation: true\n');
     writeSkill('quoted', 'disable-model-invocation: "true"\n');
     writeSkill('normal', 'disable-model-invocation: false\n');
     writeSkill('plain', '');
+    writeSkill('runbook', 'user-invocable: false\n');
+    writeSkill('quoted-hidden', 'user-invocable: " False "\n');
+    writeSkill('visible', 'user-invocable: true\n');
     afterAll(() => fs.rmSync(home, { recursive: true, force: true }));
 
-    it('is never offered to the model, but stays enabled in Settings', async () => {
+    it('keeps user-invocable: false skills available to the model', async () => {
+        const all = await skillsManager.loadSkills();
+        const by = (name: string) => all.find(s => s.name === name)!;
+        for (const name of ['runbook', 'quoted-hidden']) {
+            expect(by(name).userInvocable).toBe(false);
+            expect(by(name).enabled).toBe(true);
+            expect(skillsManager.getEnabledSkills()).toContain(by(name));
+            expect(skillsManager.buildSkillsContext([by(name).id])).toContain(name);
+        }
+        for (const name of ['plain', 'visible', 'deploy-prod']) expect(by(name).userInvocable).toBeUndefined();
+    });
+
+    it('keeps disable-model-invocation skills enabled in Settings but out of model offers (Discord: cgyy)', async () => {
         const all = await skillsManager.loadSkills();
         const by = (n: string) => all.find(s => s.name === n)!;
         expect(by('deploy-prod').manualOnly).toBe(true);

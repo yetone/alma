@@ -77,6 +77,8 @@ The `description` is critical - Claude uses it to determine when to activate the
 
 Alma picks skills by itself. To be sure one is used, type `/` in your message and choose it. The skill goes with that message only, and the chat keeps the rest of its skills.
 
+To keep a skill out of the `/` menu and its search results, add `user-invocable: false` to the YAML frontmatter of its `SKILL.md`. Alma can still pick the enabled skill automatically. Remove the field to show it again.
+
 To limit a whole chat to certain skills, tick them in the skills menu of the composer. From then on that chat has only those. Choose **Auto** there to give it all of them back.
 
 ## Skill Locations

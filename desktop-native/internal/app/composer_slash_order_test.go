@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,39 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
+
+func TestCmpSlashUserInvocable(t *testing.T) {
+	a, _ := liveApp()
+	a.cmpInit()
+	if err := json.Unmarshal([]byte(`[
+		{"id":"a","name":"runbook","description":"troubleshoot","enabled":true,"userInvocable":false},
+		{"id":"b","name":"disabled","enabled":false,"userInvocable":true},
+		{"id":"c","name":"pdf","enabled":true},
+		{"id":"d","name":"translate","enabled":true,"userInvocable":true}
+	]`), &a.cmp.skillList); err != nil {
+		t.Fatal(err)
+	}
+	for text, want := range map[string][]string{
+		"/":             {"pdf", "translate"},
+		"/runbook":      nil,
+		"/troubleshoot": nil,
+		"整理/run":        nil,
+	} {
+		var got []string
+		for _, it := range a.cmpSlashRefresh("t1", text).items {
+			if it.kind == cmpSlashSkill {
+				got = append(got, it.name)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%q lists %q, want %q", text, got, want)
+		}
+	}
+	a.cmp.skillList = a.cmp.skillList[:1]
+	if a.cmpSlashRefresh("", "/").match {
+		t.Error("a hidden skill opened an empty picker")
+	}
+}
 
 // Skills lead the "/" menu in their own section above Commands and Prompts,
 // with "All skills" folding long lists when browsing "/", while typing an

@@ -1,5 +1,6 @@
 package me.yetone.alma.chat
 
+import me.yetone.alma.support.JsonValue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -74,6 +75,14 @@ class ComposerSlashDismissTest {
         assertEquals(false, ComposerTrigger.glued("/", 0))
         assertEquals(true, slashNames("to", "pdf-tools"))
         assertEquals(false, slashNames("ools", "pdf-tools"))
+    }
+
+    @Test fun slashMenuHidesRunbooksWithoutDisablingThem() {
+        val hidden = SkillInfo.from(JsonValue.of("id" to "a", "name" to "runbook", "userInvocable" to false))!!
+        val visible = SkillInfo.from(JsonValue.of("id" to "b", "name" to "pdf"))!!
+        val disabled = SkillInfo.from(JsonValue.of("id" to "c", "name" to "docx", "enabled" to false, "userInvocable" to true))!!
+        assertEquals(true, hidden.enabled)
+        assertEquals(listOf(visible), listOf(hidden, visible, disabled).filter { it.showInSlashMenu })
     }
 
     /** A skill named with "/" is the message's: it goes out with it. */

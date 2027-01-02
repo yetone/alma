@@ -382,7 +382,8 @@ fun SlashMenu(
     val q = query.lowercase()
     val strict = namesOnly && q.isNotEmpty()
     fun score(name: String, body: String): Int = if (strict) (if (slashNames(q, name)) 0 else 3) else slashScore(q, name, body)
-    val matchedSkills = (skills ?: emptyList()).map { it to score(it.name, it.description) }.filter { it.second < 3 }.sortedBy { it.second }.map { it.first }
+    val matchedSkills = skills.orEmpty().filter { it.showInSlashMenu }
+        .map { it to score(it.name, it.description) }.filter { it.second < 3 }.sortedBy { it.second }.map { it.first }
     val matchedPrompts = PromptInfo.matching(query, prompts ?: emptyList()).filter { !strict || slashNames(q, it.name) }
     val matchedPlugins = (plugins ?: emptyList()).map { it to score(it.id, it.title + "\n" + it.description) }.filter { it.second < 3 }.sortedBy { it.second }.map { it.first }
     val showCompact = canCompact && "compact".startsWith(q)

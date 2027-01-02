@@ -16,6 +16,8 @@ struct SkillInfo: Identifiable, Sendable, Hashable {
     let name: String
     let description: String
     let enabled: Bool
+    let userInvocable: Bool
+    var showInSlashMenu: Bool { enabled && userInvocable }
 
     init?(_ json: JSONValue) {
         guard let id = json["id"]?.string, let name = json["name"]?.string else { return nil }
@@ -23,6 +25,7 @@ struct SkillInfo: Identifiable, Sendable, Hashable {
         self.name = name
         description = json["description"]?.string ?? ""
         enabled = json["enabled"]?.bool ?? true
+        userInvocable = json["userInvocable"]?.bool ?? true
     }
 }
 

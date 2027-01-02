@@ -22,11 +22,18 @@ type SKSkill struct {
 	Source      string `json:"source"`
 	Enabled     bool   `json:"enabled"`
 	SortOrder   int    `json:"sortOrder"`
+	// Only an explicit false hides a skill from the slash menu.
+	UserInvocable *bool `json:"userInvocable,omitempty"`
 	// Agents: a built-in skill copied into the coding agents' skills
 	// folders (Settings → Skills, Discord: royce).
 	Agents bool `json:"agents,omitempty"`
 	// Descriptions holds the SKILL.md's description-zh / description-ja.
 	Descriptions map[string]string `json:"descriptions,omitempty"`
+}
+
+// ShowInSlashMenu leaves the chat's skill selection independent of the picker.
+func (s *SKSkill) ShowInSlashMenu() bool {
+	return s.Enabled && (s.UserInvocable == nil || *s.UserInvocable)
 }
 
 // localize puts the description in the UI language in Description, when the

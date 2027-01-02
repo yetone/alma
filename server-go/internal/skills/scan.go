@@ -82,6 +82,13 @@ func fsSkill(dir, source string, meta *jsonx.Object) *jsonx.Object {
 	} else if str, ok := v.(string); ok && strings.ToLower(jsonx.TrimJS(str)) == "true" {
 		o.Set("manualOnly", true)
 	}
+	// Only the slash menu uses this flag. An omitted field keeps older
+	// skills visible and ordinary agent selection still uses enabled.
+	if v := meta.Val("user-invocable"); v == false {
+		o.Set("userInvocable", false)
+	} else if str, ok := v.(string); ok && strings.EqualFold(jsonx.TrimJS(str), "false") {
+		o.Set("userInvocable", false)
+	}
 	// description-zh / description-ja: the description in that language, for
 	// the skill lists to show by the UI language (Discord: xiaoyumuxi). The
 	// model still reads the plain description.

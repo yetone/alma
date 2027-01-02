@@ -78,6 +78,14 @@ final class ComposerSlashDismissTests: XCTestCase {
         XCTAssertFalse(SlashMenu.names("ools", "pdf-tools"))
     }
 
+    func testSlashMenuHidesRunbooksWithoutDisablingThem() throws {
+        let hidden = try XCTUnwrap(SkillInfo(["id": "a", "name": "runbook", "userInvocable": false]))
+        let visible = try XCTUnwrap(SkillInfo(["id": "b", "name": "pdf"]))
+        let disabled = try XCTUnwrap(SkillInfo(["id": "c", "name": "docx", "enabled": false, "userInvocable": true]))
+        XCTAssertTrue(hidden.enabled)
+        XCTAssertEqual([hidden, visible, disabled].filter(\.showInSlashMenu), [visible])
+    }
+
     /// A skill named with "/" is the message's: it goes out with it.
     @MainActor func testANamedSkillGoesWithTheMessage() throws {
         let pdf = try XCTUnwrap(SkillInfo(["id": "s1", "name": "pdf"])), docx = try XCTUnwrap(SkillInfo(["id": "s2", "name": "docx"]))

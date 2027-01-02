@@ -172,7 +172,7 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 	builtIn := key != "" // Chat.tsx passes /compact; Main.tsx has no built-ins
 	var skills int
 	for _, sk := range a.cmp.skillList {
-		if sk.Enabled {
+		if sk.ShowInSlashMenu() {
 			skills++
 		}
 	}
@@ -211,7 +211,7 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 	var skillItems []cmpSlashItem
 	var skScore []int
 	for _, sk := range a.cmp.skillList {
-		if !sk.Enabled {
+		if !sk.ShowInSlashMenu() {
 			continue
 		}
 		sc := ux26SkillScore(sk.Name, sk.Description, search, lower) // ux26_slashq.go
