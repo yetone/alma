@@ -441,9 +441,9 @@ func TestUpdRestoreHerdrLocalAndRemotePane(t *testing.T) {
 		})
 	}
 
-	// Sleeping Herdr pane: restoring saved "screen" mode gracefully yields to chat
-	// when the pane has no live PTY after relaunch.
-	t.Run("sleeping-pane-skips-screen-mode", func(t *testing.T) {
+	// Sleeping Herdr pane: restoring saved "screen" mode keeps screen mode
+	// because sleep quits only the agent and keeps the tab's PTY alive.
+	t.Run("sleeping-pane-restores-screen-mode", func(t *testing.T) {
 		updRestoreTestEnv(t)
 		a, _ := updNewQueueApp(t)
 		hs := a.hdcSt()
@@ -455,8 +455,8 @@ func TestUpdRestoreHerdrLocalAndRemotePane(t *testing.T) {
 			Pane:    herdr.ChatPane{ID: "p-sleep", Cwd: "/tmp/proj", Agent: "claude", Sleeping: true},
 		}
 		_, ps := a.hdcSync(sel)
-		if ps.mode != "" || ps.shown != "" {
-			t.Fatalf("sleeping pane should not restore screen mode: mode=%q shown=%q", ps.mode, ps.shown)
+		if ps.mode != "screen" || ps.shown != "screen" {
+			t.Fatalf("sleeping pane should restore screen mode: mode=%q shown=%q", ps.mode, ps.shown)
 		}
 		if hs.restoreModeKey != "" {
 			t.Fatal("restoreModeKey was not cleared for sleeping pane")

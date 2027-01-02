@@ -28,7 +28,7 @@ func (a *App) artHdAgentTerm(s *artState) (*hdtPane, string) {
 	}
 	// The selected pane's, bound or not: its screen needs no workspace.
 	sel := a.hdcSelection()
-	if sel == nil || sel.Backend == nil || sel.Pane.Cwd == "" || sel.Pane.Sleeping {
+	if sel == nil || sel.Backend == nil || sel.Pane.Cwd == "" {
 		return nil, ""
 	}
 	// herdr forgets the session for a moment while a restart has the agent
@@ -122,9 +122,6 @@ func (a *App) artHdAgentScreen(c *ui.Context, p *theme.Palette, s *artState, age
 func (a *App) hdcShowAgentTerm() bool {
 	s := a.artS()
 	if !s.hd || a.artOwner() == "" {
-		return false
-	}
-	if sel := a.hdcSelection(); sel != nil && sel.Pane.Sleeping {
 		return false
 	}
 	a.artSetTab(artTabTerminal)

@@ -54,8 +54,9 @@ func hdcViewModeSet(mode string) {
 }
 
 // hdcPaneHasLiveTerminal reports whether the pane currently has a live
-// terminal screen that can be rendered in the main view. Sleeping panes and
-// archived read-only previews have no live PTY.
+// terminal screen that can be rendered in the main view. Archived read-only
+// previews have no live PTY; sleeping panes quit only the agent process and
+// keep their tab's PTY alive.
 func hdcPaneHasLiveTerminal(sel *hdcSel, ps *hdcPaneSt) bool {
 	if sel == nil || sel.Backend == nil || sel.Pane.ID == "" {
 		return false
@@ -63,7 +64,7 @@ func hdcPaneHasLiveTerminal(sel *hdcSel, ps *hdcPaneSt) bool {
 	if ps != nil && ps.readOnly {
 		return false
 	}
-	return !sel.Pane.Sleeping
+	return true
 }
 
 // hdcPaneEffectiveMode resolves whether a Herdr pane renders its chat ("chat")
@@ -77,6 +78,11 @@ func hdcPaneEffectiveMode(sel *hdcSel, ps *hdcPaneSt, chatCapable bool) string {
 	}
 	if ps != nil && (ps.mode == "chat" || ps.mode == "screen") {
 		return ps.mode
+	}
+	// Keep sleeping chats on Chat by default even when the global view mode
+	// is Terminal; users can still switch explicitly to Terminal.
+	if sel != nil && sel.Pane.Sleeping {
+		return "chat"
 	}
 	if hdcViewModeGet() == "terminal" {
 		return "screen"

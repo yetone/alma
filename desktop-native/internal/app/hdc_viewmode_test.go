@@ -168,11 +168,11 @@ func TestHdcViewModeSleepingAndReadOnlyFallback(t *testing.T) {
 	hdcTestSelect = func(*App) *hdcSel { return sleeping }
 	t.Cleanup(func() { hdcTestSelect = nil })
 
-	if hdcPaneHasLiveTerminal(sleeping, nil) {
-		t.Fatal("sleeping pane reported hasLiveTerminal=true")
+	if !hdcPaneHasLiveTerminal(sleeping, nil) {
+		t.Fatal("sleeping pane reported hasLiveTerminal=false; its tab PTY stays alive")
 	}
 	if mode := hdcPaneEffectiveMode(sleeping, nil, true); mode != "chat" {
-		t.Fatalf("sleeping pane effective mode = %q, want chat", mode)
+		t.Fatalf("sleeping pane default effective mode = %q, want chat", mode)
 	}
 
 	p := theme.Light()
@@ -182,15 +182,36 @@ func TestHdcViewModeSleepingAndReadOnlyFallback(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 
-	// Clicking disabled Terminal on a sleeping pane must not switch out of chat.
-	_ = tt.Click("Terminal")
-	tt.Frame()
-	ps := a.hdcSt().panes["local:p-sleep"]
-	if ps == nil || ps.shown != "chat" || ps.mode == "screen" {
-		t.Fatalf("sleeping pane switched to terminal: ps=%+v", ps)
+	// Sleeping pane starts in Chat even with persisted "terminal" pref, but
+	// clicking Terminal explicitly switches to the pane's live terminal view.
+	if err := tt.Click("Terminal"); err != nil {
+		t.Fatalf("click Terminal on sleeping pane: %v", err)
 	}
-	if _, ok := tt.Find("Terminal input"); ok {
-		t.Fatal("sleeping pane mounted Terminal input")
+	for range 5 {
+		tt.Advance(50 * time.Millisecond)
+		tt.Frame()
+		if _, ok := tt.Find("Terminal input"); ok {
+			break
+		}
+	}
+	ps := a.hdcSt().panes["local:p-sleep"]
+	if ps == nil || ps.mode != "screen" || ps.shown != "screen" {
+		t.Fatalf("sleeping pane did not switch to terminal: ps=%+v", ps)
+	}
+	if _, ok := tt.Find("Terminal input"); !ok {
+		t.Fatalf("sleeping pane did not mount Terminal input after clicking Terminal; texts=%v", tt.Texts())
+	}
+
+	// Clicking Chat returns to the sleeping pane's conversation view.
+	if err := tt.Click("Chat"); err != nil {
+		t.Fatalf("click Chat on sleeping pane: %v", err)
+	}
+	for range 5 {
+		tt.Advance(50 * time.Millisecond)
+		tt.Frame()
+	}
+	if ps.mode != "chat" || ps.shown != "chat" {
+		t.Fatalf("sleeping pane did not return to chat: ps=%+v", ps)
 	}
 
 	// Read-only archived preview also refuses screen mode.
