@@ -395,7 +395,9 @@ func (a *App) mpsChip(c *ui.Context, p *theme.Palette) {
 					}
 					return
 				} else {
-					ui.Scroll(c.Key("mps.roles")).MaxHeight(max(0, height-98)).Children(func() {
+					// The right padding keeps each row's × off the overlay
+					// scroll bar, which runs along the container's right edge.
+					ui.Scroll(c.Key("mps.roles")).MaxHeight(max(0, height-98)).Padding(0, 10, 0, 0).Children(func() {
 						for _, k := range rows {
 							a.mpsRole(c, p, v, k, a.mpsRoleLabel(k, roster))
 						}
