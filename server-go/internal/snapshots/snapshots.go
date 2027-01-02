@@ -33,6 +33,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -304,10 +305,13 @@ func (s *Service) createOnce(message string) (*Snapshot, error) {
 	sum := sha256.Sum256([]byte(timestamp + "-" + message + "-" + jsonx.FormatNumber(rand.Float64())))
 	id := hex.EncodeToString(sum[:])[:16]
 
-	next, mtimes := s.scan()
+	next, mtimes, scanErr := s.scanWorkspace(true)
 	if next == nil {
 		s.tooLargeAt = time.Now()
 		return nil, &TooLargeError{s.root}
+	}
+	if scanErr != nil {
+		return nil, scanErr
 	}
 	s.tooLargeAt = time.Time{}
 
@@ -316,11 +320,6 @@ func (s *Service) createOnce(message string) (*Snapshot, error) {
 		prev = jsonx.NewObject()
 	}
 	added, modified, deleted := diff(prev, next)
-	for _, rel := range append(append([]string(nil), added...), modified...) {
-		if _, err := s.storeFile(filepath.Join(s.root, rel)); err != nil {
-			return nil, err
-		}
-	}
 	parent, err := s.latestID()
 	if err != nil {
 		return nil, err
@@ -497,29 +496,86 @@ func (s *Service) objectPath(hash string) string {
 	return filepath.Join(s.objects, hash[:2], hash[2:])
 }
 
-func (s *Service) storeFile(abs string) (string, error) {
-	content, err := os.ReadFile(abs)
-	if err != nil {
-		return "", err
+// gzipWriters keeps the flate compressor each object is written with.
+// gzip.NewWriter allocates about a megabyte per call, which on a first
+// snapshot (one call per file) was most of the store time.
+var gzipWriters = sync.Pool{New: func() any { return gzip.NewWriter(&bytes.Buffer{}) }}
+
+func gzipObject(content []byte) ([]byte, error) {
+	var buf bytes.Buffer
+	zw := gzipWriters.Get().(*gzip.Writer)
+	zw.Reset(&buf)
+	_, werr := zw.Write(content)
+	cerr := zw.Close()
+	gzipWriters.Put(zw)
+	if werr != nil {
+		return nil, werr
 	}
-	sum := sha256.Sum256(content)
-	hash := hex.EncodeToString(sum[:])
+	if cerr != nil {
+		return nil, cerr
+	}
+	return buf.Bytes(), nil
+}
+
+func (s *Service) storeObject(content []byte, hash string) error {
 	p := s.objectPath(hash)
 	if _, err := os.Stat(p); err == nil {
-		return hash, nil
+		return nil
 	}
-	var buf bytes.Buffer
-	zw := gzip.NewWriter(&buf)
-	if _, err := zw.Write(content); err != nil {
-		return "", err
-	}
-	if err := zw.Close(); err != nil {
-		return "", err
+	data, err := gzipObject(content)
+	if err != nil {
+		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		return "", err
+		return err
 	}
-	return hash, os.WriteFile(p, buf.Bytes(), 0o644)
+	// Two workers can store files with the same content at once: write a
+	// private temp file and rename it into place so neither reads a
+	// half-written object.
+	tmp, err := os.CreateTemp(filepath.Dir(p), ".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		os.Remove(tmpName)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmpName)
+		return err
+	}
+	if err := os.Chmod(tmpName, 0o644); err != nil {
+		os.Remove(tmpName)
+		return err
+	}
+	if err := os.Rename(tmpName, p); err != nil {
+		os.Remove(tmpName)
+		// Another worker may have stored the same object first.
+		if _, statErr := os.Stat(p); statErr == nil {
+			return nil
+		}
+		return err
+	}
+	return nil
+}
+
+// snapshotWorkers is how many files scan handles at once. Reading, hashing
+// and (for a snapshot) gzipping each file used to run one file at a time;
+// on a large workspace that is most of the wait.
+func snapshotWorkers(n int) int {
+	w := runtime.GOMAXPROCS(0)
+	if w > 16 {
+		w = 16
+	}
+	if w > n {
+		w = n
+	}
+	if w < 1 {
+		w = 1
+	}
+	return w
 }
 
 func (s *Service) shouldIgnore(rel string) bool {
@@ -562,10 +618,20 @@ type scanned struct {
 	mtime     int64
 }
 
-// scan is scanWorkspace: nil when the workspace has more than
+// scan is scanWorkspace without storing objects (rollback reads an old
+// snapshot, nothing new to keep).
+func (s *Service) scan() (index *jsonx.Object, mtimes map[string]int64) {
+	index, mtimes, _ = s.scanWorkspace(false)
+	return index, mtimes
+}
+
+// scanWorkspace is scanWorkspace: nil when the workspace has more than
 // MaxSnapshotFiles files. mtimes is the cache for the index it returns
 // (the files in it only), for the caller to keep once that index is saved.
-func (s *Service) scan() (index *jsonx.Object, mtimes map[string]int64) {
+// When store is true it also writes each new/changed file's object while
+// the content is already in memory, so a snapshot reads and hashes every
+// file once instead of scanning and then storing in a second pass.
+func (s *Service) scanWorkspace(store bool) (index *jsonx.Object, mtimes map[string]int64, storeErr error) {
 	s.loadConfigGlobs()
 	start := time.Now()
 	var files []scanned
@@ -616,7 +682,7 @@ func (s *Service) scan() (index *jsonx.Object, mtimes map[string]int64) {
 	collectDur := time.Since(start)
 	if tooLarge {
 		log.Printf("[Snapshot] %s: over %d files, snapshot skipped (%dms)", s.root, MaxSnapshotFiles, collectDur.Milliseconds())
-		return nil, nil
+		return nil, nil, nil
 	}
 	hashStart := time.Now()
 	prev := s.current
@@ -625,8 +691,17 @@ func (s *Service) scan() (index *jsonx.Object, mtimes map[string]int64) {
 	}
 	index = jsonx.NewObject()
 	mtimes = make(map[string]int64, len(files))
-	hashed, reused, skippedLarge := 0, 0, 0
-	for _, f := range files {
+	hashed, reused, skippedLarge, stored := 0, 0, 0, 0
+	type hashResult struct {
+		hash   string
+		ok     bool
+		stored bool
+		err    error
+	}
+	results := make([]hashResult, len(files))
+	var pending []int
+	for i := range files {
+		f := &files[i]
 		if f.size > maxFileSize {
 			skippedLarge++
 			continue
@@ -638,18 +713,61 @@ func (s *Service) scan() (index *jsonx.Object, mtimes map[string]int64) {
 			reused++
 			continue
 		}
-		content, err := os.ReadFile(f.full)
-		if err != nil {
+		pending = append(pending, i)
+	}
+	if len(pending) > 0 {
+		workers := snapshotWorkers(len(pending))
+		jobs := make(chan int)
+		var wg sync.WaitGroup
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for i := range jobs {
+					content, err := os.ReadFile(files[i].full)
+					if err != nil {
+						continue
+					}
+					sum := sha256.Sum256(content)
+					r := hashResult{hash: hex.EncodeToString(sum[:]), ok: true}
+					if store {
+						if old, _ := prev.Val(files[i].rel).(string); old != r.hash {
+							if err := s.storeObject(content, r.hash); err != nil {
+								r.err = err
+							} else {
+								r.stored = true
+							}
+						}
+					}
+					results[i] = r
+				}
+			}()
+		}
+		for _, i := range pending {
+			jobs <- i
+		}
+		close(jobs)
+		wg.Wait()
+	}
+	for _, i := range pending {
+		r := results[i]
+		if !r.ok {
 			continue
 		}
-		sum := sha256.Sum256(content)
-		index.Set(f.rel, hex.EncodeToString(sum[:]))
+		if r.err != nil && storeErr == nil {
+			storeErr = r.err
+		}
+		if r.stored {
+			stored++
+		}
+		f := &files[i]
+		index.Set(f.rel, r.hash)
 		mtimes[f.rel] = f.mtime
 		hashed++
 	}
-	log.Printf("[Snapshot] Scanned workspace in %dms (collect: %dms, hash: %dms) [hashed: %d, reused: %d, skipped-large: %d]",
-		time.Since(start).Milliseconds(), collectDur.Milliseconds(), time.Since(hashStart).Milliseconds(), hashed, reused, skippedLarge)
-	return index, mtimes
+	log.Printf("[Snapshot] Scanned workspace in %dms (collect: %dms, hash: %dms) [hashed: %d, reused: %d, skipped-large: %d, stored: %d]",
+		time.Since(start).Milliseconds(), collectDur.Milliseconds(), time.Since(hashStart).Milliseconds(), hashed, reused, skippedLarge, stored)
+	return index, mtimes, storeErr
 }
 
 // diff is calculateDiff.
