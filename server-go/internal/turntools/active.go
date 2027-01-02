@@ -1,5 +1,59 @@
 package turntools
 
+import (
+	"encoding/xml"
+	"os"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+)
+
+// RunScriptUnsupported reports whether run_script cannot run here because
+// Bun needs macOS 13 or later (bunUnsupportedReason in electron/bunPath.ts).
+var RunScriptUnsupported = func() bool { return macBunUnsupported() }
+
+var macBunUnsupported = sync.OnceValue(func() bool {
+	if runtime.GOOS != "darwin" {
+		return false
+	}
+	b, err := os.ReadFile("/System/Library/CoreServices/SystemVersion.plist")
+	if err != nil {
+		return false
+	}
+	return macVersionUnsupported(b)
+})
+
+// macVersionUnsupported reads ProductVersion from macOS's SystemVersion.plist.
+func macVersionUnsupported(b []byte) bool {
+	d := xml.NewDecoder(strings.NewReader(string(b)))
+	want := false
+	tag := ""
+	for {
+		tok, err := d.Token()
+		if err != nil {
+			return false
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			tag = t.Name.Local
+		case xml.CharData:
+			v := strings.TrimSpace(string(t))
+			if v == "" {
+				continue
+			}
+			if tag == "key" {
+				want = v == "ProductVersion"
+			} else if tag == "string" && want {
+				major, err := strconv.Atoi(strings.SplitN(v, ".", 2)[0])
+				return err == nil && major > 0 && major < 13
+			}
+		case xml.EndElement:
+			tag = ""
+		}
+	}
+}
+
 // active.go holds electron/tools/activeToolSet.ts's tables and
 // turn-tool-gate.ts gateChosenTools (turnkeys and turnprep both read them).
 //

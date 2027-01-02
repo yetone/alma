@@ -344,6 +344,11 @@ func (s *Service) Keys(ctx context.Context, req KeysRequest) (*KeysResult, error
 			log.Printf("[AutoToolSelection] Long thread: new picks named, not loaded: %v", res.LaterTools)
 		}
 	}
+	if turntools.RunScriptUnsupported() && !req.NoTools && !req.ACP {
+		drop := func(k string) bool { return k == "run_script" }
+		eff = slices.DeleteFunc(eff, drop)
+		res.LaterTools = slices.DeleteFunc(res.LaterTools, drop)
+	}
 	res.EffectiveToolKeys = eff
 	return res, nil
 }
@@ -784,8 +789,21 @@ func BuildInitialActiveTools(effective []string, available map[string]bool, ptc,
 	for _, k := range always {
 		set.add(k)
 	}
-	if ptc && available["run_script"] {
+	bunUnsupported := turntools.RunScriptUnsupported()
+	if bunUnsupported {
+		kept := newOrderedSet()
+		for _, k := range set.list {
+			if k != "run_script" {
+				kept.add(k)
+			}
+		}
+		set = kept
+	}
+	if ptc && (available["run_script"] || bunUnsupported) {
 		for _, k := range PTCActive {
+			if bunUnsupported && k == "run_script" {
+				continue
+			}
 			if available[k] {
 				set.add(k)
 			}
@@ -876,7 +894,16 @@ func (s *Service) Catalog(ctx context.Context, req CatalogRequest) (*CatalogResu
 	if err != nil {
 		return nil, err
 	}
-	if ptc && !seen["run_script"] && len(res.All) > 0 {
+	if turntools.RunScriptUnsupported() && seen["run_script"] {
+		for i := range res.All {
+			if res.All[i].Name == "run_script" {
+				res.All = append(res.All[:i], res.All[i+1:]...)
+				delete(seen, "run_script")
+				break
+			}
+		}
+	}
+	if ptc && !turntools.RunScriptUnsupported() && !seen["run_script"] && len(res.All) > 0 {
 		add(CatalogEntry{Name: "run_script", From: "ptc"})
 	}
 	names := make([]string, len(res.All))

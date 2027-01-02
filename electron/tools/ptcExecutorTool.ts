@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { bunSandbox } from '../bunSandbox';
+import { bunUnsupportedReason } from '../bunPath';
 import { ptcSessionManager, type PtcToolCallRecord } from './ptcSession';
 import { ptcStats } from './ptcStats';
 import { getWorkspaceRoot, getWorkspaceHostId } from './utils';
@@ -117,6 +118,11 @@ export function isPtcEnabled(): boolean {
  * there are no other tools worth orchestrating.
  */
 export function injectPtcExecutor(tools: Record<string, unknown>, apiBaseUrl?: string): void {
+    // macOS 12 cannot run Bun: never offer the model a tool that can only fail.
+    if (bunUnsupportedReason()) {
+        delete tools.run_script;
+        return;
+    }
     if (!isPtcEnabled()) return;
     if (tools.run_script) return;
     if (Object.keys(tools).length === 0) return;

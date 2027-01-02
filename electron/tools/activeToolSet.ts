@@ -17,6 +17,8 @@
  * drift apart, and the logic is unit-tested.
  */
 
+import { bunUnsupportedReason } from '../bunPath';
+
 /** Tools always exposed regardless of per-turn selection. ToolSearch is mandatory —
  * it's how the model reaches everything NOT in the initial active set. */
 export const ALWAYS_ACTIVE_TOOL_KEYS = ['ToolSearch', 'AskUserQuestion', 'widgetReadme', 'widgetRenderer', 'pieChart', 'barChart'] as const;
@@ -66,8 +68,11 @@ export function buildInitialActiveTools(
     for (const t of opts?.headless ? HEADLESS_ALWAYS_ACTIVE_TOOL_KEYS : ALWAYS_ACTIVE_TOOL_KEYS) set.add(t);
     // PTC: keep run_script directly callable, plus delegation (Task/TaskOutput) — run_script
     // intentionally rejects Task, so the model must be able to call it directly.
-    if (ptcEnabled && availableToolKeys.has('run_script')) {
+    const bunUnsupported = bunUnsupportedReason() !== null;
+    if (bunUnsupported) set.delete('run_script');
+    if (ptcEnabled && (availableToolKeys.has('run_script') || bunUnsupported)) {
         for (const t of PTC_ACTIVE_TOOL_KEYS) {
+            if (bunUnsupported && t === 'run_script') continue;
             if (availableToolKeys.has(t)) set.add(t);
         }
     }

@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/settings"
 	"github.com/yetone/alma/server-go/internal/turns"
+	"github.com/yetone/alma/server-go/internal/turntools"
 )
 
 func (s *Server) taskTemplateEnv(ctx context.Context) (*turns.TaskTemplateEnv, error) {
@@ -28,6 +29,9 @@ func (s *Server) taskTemplateEnv(ctx context.Context) (*turns.TaskTemplateEnv, e
 		if adv, ok := jsonx.AsObject(st.Val("advanced")); ok && adv.Val("programmaticToolCalling") == false {
 			env.PTC = false
 		}
+	}
+	if turntools.RunScriptUnsupported() {
+		env.PTC = false
 	}
 	agents, err := s.Settings.ManagedAgents(ctx)
 	if err != nil {
