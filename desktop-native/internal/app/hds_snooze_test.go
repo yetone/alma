@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -82,6 +83,68 @@ func TestHdsSplitSnoozedAndMergeOrder(t *testing.T) {
 	merged := hdsMergeOrder(list)
 	if len(merged) != 3 || merged[0].Lead.Tab.ID != "t-work" {
 		t.Fatalf("merged order should place working agent ahead of snoozed blocked agents: got lead %s", merged[0].Lead.Tab.ID)
+	}
+}
+
+func TestHdsSnoozedWorkerKeepsCoordinatorWorking(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	a := New()
+	t.Cleanup(a.Close)
+	const host = herdr.LocalHostID
+	team := hdsSwarmTeam{Lead: "p1", Panes: []string{"p2", "p3"}}
+	a.hds.swarms = map[string]*hdsSwarmHost{host: {teams: []hdsSwarmTeam{team}}}
+	resume := &herdr.PaneScheduledResume{SendAt: time.Now().Add(time.Hour).UnixMilli(), Auto: true, Reason: "usage_limit"}
+	snap := herdr.Snapshot{
+		Workspaces: []herdr.Workspace{{ID: "w"}},
+		Tabs: []herdr.Tab{
+			{ID: "t1", WorkspaceID: "w", Label: "Coordinator"},
+			{ID: "t2", WorkspaceID: "w", Label: "Limited worker"},
+			{ID: "t3", WorkspaceID: "w", Label: "Active worker"},
+		},
+		Panes: []herdr.Pane{
+			{ID: "p1", TabID: "t1", WorkspaceID: "w", Agent: "agy", AgentStatus: herdr.StatusWorking},
+			{ID: "p2", TabID: "t2", WorkspaceID: "w", Agent: "codex", AgentStatus: herdr.StatusBlocked, BlockedKind: "usage_limit", ScheduledResume: resume},
+			{ID: "p3", TabID: "t3", WorkspaceID: "w", Agent: "claude", AgentStatus: herdr.StatusWorking},
+		},
+	}
+	sel := hdsSel{
+		Host: &herdr.Host{ID: host}, Store: &herdr.Store{}, Activity: &herdr.Activity{},
+		State: herdr.State{Available: herdr.AvailYes, HerdrOnline: true, Live: true, Snapshot: snap},
+	}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Size(300, 400).Children(func() { a.hdsNav(c, theme.Light(), sel) })
+	}, 300, 400)
+	tt.Frame()
+	if got := hdsUnitIDs(a.hds.lists.sec.working); got != "t1[t3]" {
+		t.Errorf("working units = %q, want coordinator and active worker", got)
+	}
+	if got := hdsRowIDs(a.hds.lists.split.snoozed); got != "t2" {
+		t.Errorf("snoozed rows = %q, want only the limited worker", got)
+	}
+	for _, tab := range snap.Tabs {
+		if err := tt.Click(tab.Label); err != nil {
+			t.Errorf("%v; sidebar: %v", err, tt.Texts())
+			continue
+		}
+		if got, want := a.cvRoute(), herdr.PaneRoute(host, herdr.PrimaryPane(snap, tab).ID); got != want {
+			t.Errorf("clicking %q opened %q, want %q", tab.Label, got, want)
+		}
+	}
+}
+
+func TestHdsSnoozedWorkerRejoinsOnExpiry(t *testing.T) {
+	split := hdsKid("w", "p", herdr.StatusBlocked, 0)
+	split.Under = "c"
+	split.Pane.ScheduledResume = &herdr.PaneScheduledResume{SendAt: 100}
+	rows := []herdr.Conversation{split, hdsConv("c", herdr.StatusWorking), hdsWorker("w", "c", herdr.StatusIdle)}
+	var memo hdsSplitMemo
+	before := memo.of(rows, 99)
+	if got := hdsUnitIDs(hdsUnits(before.snoozed)); got != "w[w/p]" {
+		t.Fatalf("snoozed units = %q, want the worker with its split", got)
+	}
+	after := memo.of(rows, 100)
+	if got := hdsUnitIDs(hdsUnits(after.rest)); got != "c[w/p w]" || len(after.snoozed) != 0 {
+		t.Fatalf("after expiry: units %q, snoozed %q", got, hdsRowIDs(after.snoozed))
 	}
 }
 

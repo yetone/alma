@@ -11,13 +11,22 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
 
-// hdsSplitSnoozedRef is hdsSplitSnoozed as it was: always copies.
+// hdsSplitSnoozedRef works on a private copy, without the list memo.
 func hdsSplitSnoozedRef(list []herdr.Conversation, nowMs int64) (snoozed, rest []herdr.Conversation) {
 	type item struct {
 		rows   []herdr.Conversation
 		sendAt int64
 	}
 	var snz []item
+	for _, cv := range list {
+		if cv.Under != "" && cv.Pane.IsSnoozed(nowMs) {
+			for i := range list {
+				if list[i].Tab.ID == cv.Tab.ID {
+					list[i].Under = ""
+				}
+			}
+		}
+	}
 	for _, u := range hdsUnitsRef(list) {
 		if _, sr := hdsUnitSnooze(u, nowMs); sr != nil {
 			snz = append(snz, item{u.rows(), sr.SendAt})

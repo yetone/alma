@@ -94,6 +94,29 @@ func hdsUnitSnooze(u hdsUnit, nowMs int64) (*herdr.Pane, *herdr.PaneScheduledRes
 	return bestPane, best
 }
 
+// A snoozed worker needs its own shelf row. Otherwise the coordinator's
+// title opens the worker and the other agents disappear with it. Detach
+// the whole tab, including its splits, only for the life of the snooze.
+func hdsSeparateSnoozedWorkers(list []herdr.Conversation, nowMs int64) []herdr.Conversation {
+	apart := make(map[string]bool)
+	for i := range list {
+		cv := &list[i]
+		if cv.Under != "" && cv.Pane.IsSnoozed(nowMs) {
+			apart[cv.Tab.ID] = true
+		}
+	}
+	if len(apart) == 0 {
+		return list
+	}
+	rows := slices.Clone(list) // the cached list must still nest the worker when it wakes
+	for i := range rows {
+		if apart[rows[i].Tab.ID] {
+			rows[i].Under = ""
+		}
+	}
+	return rows
+}
+
 // hdsSplitSnoozed separates snoozed Herdr conversation units from the rest,
 // ordering snoozed units soonest-wake-first. With none snoozed and every
 // row beside its unit's already, the rest is list itself, not a copy.
@@ -103,7 +126,8 @@ func hdsSplitSnoozed(list []herdr.Conversation, nowMs int64) (snoozed, rest []he
 		sendAt int64
 	}
 	var snz []item
-	buf := hdsUnitsTemp(list)
+	rows := hdsSeparateSnoozedWorkers(list, nowMs)
+	buf := hdsUnitsTemp(rows)
 	defer hdsUnitsDone(buf)
 	units := *buf
 	for i := range units {
@@ -114,7 +138,12 @@ func hdsSplitSnoozed(list []herdr.Conversation, nowMs int64) (snoozed, rest []he
 	if len(snz) == 0 && len(list) > 0 && hdsInUnitOrder(units, list) {
 		return nil, slices.Clip(list)
 	}
-	rest = make([]herdr.Conversation, 0, len(list))
+	if sameList(rows, list) {
+		rest = make([]herdr.Conversation, 0, len(list))
+	} else {
+		// The units have their own copies. Reuse the detached rows for the result.
+		rest = rows[:0]
+	}
 	for i := range units {
 		if _, sr := hdsUnitSnooze(units[i], nowMs); sr == nil {
 			rest = units[i].appendRows(rest)
