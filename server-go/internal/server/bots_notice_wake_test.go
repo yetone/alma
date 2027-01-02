@@ -120,7 +120,8 @@ func TestServerPersonalNoticeRoomWakeWiring(t *testing.T) {
 	}
 
 	// Wait for the async OnRoomNoticePosted callback to run roomBudgetSpent and pause the room.
-	deadline := time.Now().Add(5 * time.Second)
+	// Allow headroom above AttachIdle's 4s flushRetry timer under CI load.
+	deadline := time.Now().Add(10 * time.Second)
 	for {
 		fresh, err := s.Bots.GetRoom(ctx, room.ThreadID)
 		if err != nil {

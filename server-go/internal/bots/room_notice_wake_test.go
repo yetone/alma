@@ -52,26 +52,38 @@ func TestOnRoomNoticePostedWakesTeammatesAndExcludesSender(t *testing.T) {
 }
 
 func TestOnRoomNoticePostedEmptyBotIDExcludesDefaultAgent(t *testing.T) {
-	g := setupNoticeRoom(t)
-	g.host.say("pn-2", DefaultBotID, "alma", "Herdr follow-up done, @developer @designer take a look")
+	cases := []struct {
+		name string
+		meta *jsonx.Object
+	}{
+		{
+			name: "empty_botId",
+			meta: noticeMeta("type", "message", "kind", "dispatch", "status", "done", "botId", ""),
+		},
+		{
+			name: "omitted_botId",
+			meta: noticeMeta("type", "message", "kind", "dispatch", "status", "done"),
+		},
+	}
 
-	// Empty botId (and omitted botId) should fall back to excluding DefaultBotID (@alma).
-	g.orch.OnRoomNoticePosted(g.ctx, g.room.ThreadID, noticeMeta(
-		"type", "message",
-		"kind", "dispatch",
-		"status", "done",
-		"botId", "",
-	))
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			g := setupNoticeRoom(t)
+			g.host.say("pn-2", DefaultBotID, "alma", "Herdr follow-up done, @developer @designer take a look")
 
-	g.waitTurns(t, 2)
-	g.settle(t)
+			g.orch.OnRoomNoticePosted(g.ctx, g.room.ThreadID, tc.meta)
 
-	got := g.started()
-	slices.Sort(got)
-	want := []string{g.des.ID, g.dev.ID}
-	slices.Sort(want)
-	if !slices.Equal(got, want) {
-		t.Fatalf("woken bots = %v, want %v (default agent %s must not self-wake)", got, want, DefaultBotID)
+			g.waitTurns(t, 2)
+			g.settle(t)
+
+			got := g.started()
+			slices.Sort(got)
+			want := []string{g.des.ID, g.dev.ID}
+			slices.Sort(want)
+			if !slices.Equal(got, want) {
+				t.Fatalf("woken bots = %v, want %v (default agent %s must not self-wake)", got, want, DefaultBotID)
+			}
+		})
 	}
 }
 
