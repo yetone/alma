@@ -1336,6 +1336,10 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 			fromLeadID = trimmedFrom
 		}
 	}
+	reqBotID := ""
+	if rawBot, ok := in.Val("botId").(string); ok {
+		reqBotID = strings.TrimSpace(rawBot)
+	}
 
 	var row *jsonx.Object
 	var createdID string
@@ -1361,8 +1365,16 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 		if err != nil {
 			return err
 		}
+		resolvedBotID, botModel, botEffort, botOK, err := resolveCreateBot(tx, reqBotID)
+		if err != nil {
+			return err
+		}
 		if model == "" {
-			model = pModel
+			if botOK && botModel != "" {
+				model = botModel
+			} else {
+				model = pModel
+			}
 		}
 		id := dbrow.NewID()
 		createdID = id
@@ -1393,6 +1405,9 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 		if efforts[effortIn] {
 			initial = effortIn
 		}
+		if initial == "" && botOK && efforts[botEffort] {
+			initial = botEffort
+		}
 		if initial == "" {
 			initial = pEffort
 		}
@@ -1419,10 +1434,11 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 		if row == nil {
 			return errDefer
 		}
-		if headless || threadGroup != nil || sideChat != nil || (fromLeadID != "" && fromLeadID != id) {
+		if headless || threadGroup != nil || sideChat != nil || (fromLeadID != "" && fromLeadID != id) || botOK {
 			// G230: `alma run` asks for a headless thread; grouped thread
 			// creation writes metadata.threadGroup on the same row; threads
-			// created inside an active Lead stamp metadata.leadParentId.
+			// created inside an active Lead stamp metadata.leadParentId;
+			// explicit/workspace-bound non-default bot stamps metadata.botChat.
 			u := jsonx.NewObject()
 			meta := jsonx.NewObject()
 			if headless {
@@ -1440,6 +1456,11 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 			}
 			if fromLeadID != "" && fromLeadID != id {
 				meta.Set("leadParentId", fromLeadID)
+			}
+			if botOK {
+				bc := jsonx.NewObject()
+				bc.Set("botId", resolvedBotID)
+				meta.Set("botChat", bc)
 			}
 			u.Set("metadata", meta)
 			if row, err = updateRow(tx, id, u, false); err != nil {
@@ -1462,6 +1483,32 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 	s.broadcast(r.Context(), "thread_created", row)
 	httpx.JSON(w, r, 201, row)
 	return nil
+}
+
+// resolveCreateBot validates an optional botId passed to POST /api/threads.
+// Only enabled, non-default bots bind metadata.botChat (the default bot is
+// already the implicit owner of plain chats).
+func resolveCreateBot(tx dbtx, botID string) (id, model, effort string, ok bool, err error) {
+	if botID == "" {
+		return "", "", "", false, nil
+	}
+	var m, e sql.NullString
+	var isDef, enabled int
+	err = tx.QueryRow(`SELECT "id", "model", "reasoning_effort", "is_default", "enabled" FROM "bots" WHERE "id" = ? LIMIT 1`, botID).
+		Scan(&id, &m, &e, &isDef, &enabled)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", "", false, nil
+	}
+	if err != nil {
+		if strings.Contains(err.Error(), "no such table") {
+			return "", "", "", false, nil
+		}
+		return "", "", "", false, err
+	}
+	if isDef != 0 || enabled == 0 {
+		return "", "", "", false, nil
+	}
+	return id, strings.TrimSpace(m.String), strings.TrimSpace(e.String), true, nil
 }
 
 // parseSideChat is chat_threads.metadata.sideChat: the coding agent's

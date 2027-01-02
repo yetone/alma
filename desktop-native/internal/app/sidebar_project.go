@@ -1136,10 +1136,14 @@ func (a *App) sbNewThreadIn(wsID string) {
 		return
 	}
 	level := a.newChatLevel(a.pickModelFor("")) // new_chat_level.go
+	botID := a.ux72DefaultBotID(wsID)
 	go func() {
 		body := map[string]any{"title": api.NewThreadTitle}
 		if wsID != "" {
 			body["workspaceId"] = wsID
+		}
+		if botID != "" {
+			body["botId"] = botID
 		}
 		t, err := createChatAt(a.ctx, c, level, body)
 		a.update(func() {
@@ -1413,8 +1417,15 @@ func (a *App) sbPinnedRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 		fg = p.Foreground
 	}
 	row.Children(func() {
-		ui.Column(c).Grow(1).Children(func() {
-			a.gwcRedact(ui.Text(c, sbTitle(t)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjHeaderFs).LineHeight(1.375).FontWeight(500).TextColor(fg), fg, gwcBar)
+		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+			if a.botChatForThread(t) != nil {
+				ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
+					a.gwcRedact(ui.Text(c, sbTitle(t)).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjHeaderFs).LineHeight(1.375).FontWeight(500).TextColor(fg), fg, gwcBar)
+					a.sbChatBotTag(c, p, t)
+				})
+			} else {
+				a.gwcRedact(ui.Text(c, sbTitle(t)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjHeaderFs).LineHeight(1.375).FontWeight(500).TextColor(fg), fg, gwcBar)
+			}
 			a.gwcRedact(ui.Text(c, a.sbWsDisplayName(t.WorkspaceID)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").Margin(1, 0, 0, 0).
 				FontSize(sbProjSubFs).LineHeight(1.429).FontWeight(500).TextColor(p.MutedForeground.Alpha(0.6)), p.MutedForeground.Alpha(0.6), gwcBar)
 		})
@@ -1468,6 +1479,7 @@ func (a *App) sbPinnedNavRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 		lit := a.sbLamp(c, p, row, tt, id, fg, active || sideActive) // sidebar_lamp.go: the pin and the pen take the light too
 		lit.lightAll(pin)
 		a.gwcRedact(tt, fg, gwcBar)
+		a.sbChatBotTag(c, p, t) // composer_bot.go
 		lit.lightAll(a.sbDraftPen(c, p, id, 12))
 		if a.sbBusy(id) {
 			p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs).Shrink(0)
@@ -2189,6 +2201,7 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 						lit.lightAll(star)
 						return a.gwcRedact(tt, fg, gwcBar)
 					}, arrow)
+					a.sbChatBotTag(c, p, t) // composer_bot.go
 					lit.lightAll(a.sbDraftPen(c, p, id, 12))
 				}
 				// What stands at the line's end over the time: it gives way to them.

@@ -16728,7 +16728,7 @@ Write it in the same language as the user's message (or the agent's reply if the
 
     private createThread(req: express.Request, res: express.Response) {
         try {
-            const { title, model, workspaceId, enableArtifacts, reasoningEffort, noProject, headless, threadGroup, fromThreadId } = req.body;
+            const { title, model, workspaceId, enableArtifacts, reasoningEffort, noProject, headless, threadGroup, fromThreadId, botId } = req.body;
             if (!title) {
                 return res.status(400).json({ error: 'Title is required' });
             }
@@ -16776,11 +16776,36 @@ Write it in the same language as the user's message (or the agent's reply if the
             // (card → 运行配置 → 优先使用) whenever the caller did not specify its own
             // model or reasoningEffort (Discord: youngw).
             const projectDefaults = getProjectRunDefaults(finalWorkspaceId);
-            let thread = databaseService.createThread(title, model || projectDefaults?.model, finalWorkspaceId, enableArtifacts);
-            // Precedence: explicit request effort -> project default -> Settings → Chat → New chats
+            const resolvedBot = (() => {
+                const raw = typeof botId === 'string' ? botId.trim() : '';
+                if (!raw) return null;
+                try {
+                    const row = databaseService
+                        .getSqlite()
+                        ?.prepare('SELECT id, model, reasoning_effort, is_default, enabled FROM bots WHERE id = ? LIMIT 1')
+                        .get(raw) as
+                        | { id: string; model?: string | null; reasoning_effort?: string | null; is_default?: number; enabled?: number }
+                        | undefined;
+                    if (!row || row.is_default || !row.enabled) return null;
+                    return {
+                        id: row.id,
+                        model: typeof row.model === 'string' ? row.model.trim() : '',
+                        reasoningEffort: typeof row.reasoning_effort === 'string' ? row.reasoning_effort.trim() : '',
+                    };
+                } catch {
+                    return null;
+                }
+            })();
+            let thread = databaseService.createThread(
+                title,
+                model || resolvedBot?.model || projectDefaults?.model,
+                finalWorkspaceId,
+                enableArtifacts,
+            );
+            // Precedence: explicit request effort -> bot default -> project default -> Settings → Chat → New chats
             // (`chat.newChatReasoningEffort`) -> column default `medium`.
             const initialEffort = resolveNewThreadReasoningEffort({
-                projectEffort: projectDefaults?.reasoningEffort,
+                projectEffort: resolvedBot?.reasoningEffort || projectDefaults?.reasoningEffort,
                 requestEffort: reasoningEffort,
                 globalNewChatEffort: this.getNewChatReasoningEffort(),
             });
@@ -16796,6 +16821,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             // Optional threadGroup { id, name } attaches the new thread to a sidebar group.
             const initMeta: Record<string, unknown> = {};
             if (headless === true) initMeta.headless = true;
+            if (resolvedBot) initMeta.botChat = { botId: resolvedBot.id };
             const callerLeadId =
                 typeof fromThreadId === 'string' && fromThreadId.trim() && this.isActiveLeadThread(fromThreadId.trim()) ? fromThreadId.trim() : null;
             if (callerLeadId && callerLeadId !== thread.id) {

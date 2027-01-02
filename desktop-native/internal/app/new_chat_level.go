@@ -36,5 +36,15 @@ func createChatAt(ctx context.Context, c *api.Client, level string, body map[str
 	if level != "" {
 		body["reasoningEffort"] = level
 	}
-	return c.CreateThread(ctx, body)
+	t, err := c.CreateThread(ctx, body)
+	if err == nil && t != nil {
+		if botID, _ := body["botId"].(string); botID != "" && sbThreadMeta(t).BotChat != botID {
+			if u, perr := c.UpdateThread(ctx, t.ID, map[string]any{
+				"metadata": map[string]any{"botChat": map[string]any{"botId": botID}},
+			}); perr == nil && u != nil {
+				t = u
+			}
+		}
+	}
+	return t, err
 }

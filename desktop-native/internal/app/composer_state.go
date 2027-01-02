@@ -159,6 +159,12 @@ type cmpState struct {
 	permSeen      map[string]bool
 	permClient    *api.Client
 
+	// composer_bot.go: optional bot picker on new/empty regular chats
+	botP          cmpHover
+	botSkipClick  bool
+	botPending    string
+	botPendingSet bool
+
 	capsTab string
 	capsQ   string
 
@@ -1343,6 +1349,11 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 		body["model"] = model
 	}
 	a.cmpWsCreateFields(body, patch)
+	selWsID, _ := body["workspaceId"].(string)
+	if botID := a.cmpBotResolved("", selWsID); botID != "" {
+		body["botId"] = botID
+		cmpBotChatPatch(patch, botID)
+	}
 	if ultra {
 		cmpUltraPatch(patch)
 	}
@@ -1397,6 +1408,7 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 			cmpHistory.Rename("", t.ID)
 			a.ux72Adopt(t) // ux72_spaces.go: into the workspace it was started in
 			a.cmpWsHomeReset()
+			a.cmpBotHomeReset()
 			a.n1NewChatDraftSent()
 			ts := a.state(t.ID)
 			ts.data = &api.ThreadWithMessages{Thread: *t}

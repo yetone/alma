@@ -33,6 +33,8 @@ type ux42State struct {
 	armed         string
 	// ux73: the project whose right-click menu (rename, workspaces) is open.
 	menu string
+	// spaceBotMenu: the workspace whose default-bot picker popover is open.
+	spaceBotMenu string
 }
 
 var ux42 ux42State
@@ -293,13 +295,27 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 						if id == "" && len(unread) > 0 || isSpace && ux42SpaceUnread(names[spID], unread) || isProject && unread[id] {
 							ui.Box(c).Size(6, 6).Radius(3).Background(sbNewsInk(p)).Shrink(0)
 						}
-						if isSpace && (hov || st.armed == spID) {
+						if isSpace && (hov || st.armed == spID || st.spaceBotMenu == spID) {
 							acted = a.ux42SpaceActions(c, p, names[spID])
 							return
 						}
 						if isSpace && !on {
+							if bid := names[spID].DefaultBotID; bid != "" {
+								if b := a.botByID(bid); b != nil && b.Enabled && !b.IsDefault {
+									btag, _ := clipChars(b.Name, 8)
+									ui.Text(c, btag).FontSize(textXs).LineHeight(lhXs).TextColor(p.Primary).MaxLines(1).Shrink(0)
+								}
+							}
 							ui.Text(c, a.ux72Count(names[spID])).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(0)
 							return
+						}
+						if isSpace && on {
+							if bid := names[spID].DefaultBotID; bid != "" {
+								if b := a.botByID(bid); b != nil && b.Enabled && !b.IsDefault {
+									btag, _ := clipChars(b.Name, 8)
+									ui.Text(c, btag).FontSize(textXs).LineHeight(lhXs).TextColor(p.Primary).MaxLines(1).Shrink(0)
+								}
+							}
 						}
 						// ux73: a project in another workspace says which.
 						if isProject {
@@ -318,6 +334,12 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 						}
 						ui.Icon(c, luCheck).Size(13, 13).Shrink(0).TextColor(p.Foreground).Opacity(op)
 					})
+					if isSpace && it.RightClicked() && len(a.cmpCustomBots()) > 0 {
+						st.spaceBotMenu = spID
+					}
+					if isSpace && st.spaceBotMenu == spID {
+						a.ux42SpaceBotMenu(c, p, it, names[spID])
+					}
 					if isProject && it.RightClicked() && (id != sbUncat || len(names) > 0) {
 						st.menu = id
 					}
@@ -449,6 +471,25 @@ func (a *App) ux42SpaceActions(c *ui.Context, p *theme.Palette, sp ux72Space) bo
 		})
 		return b.Clicked()
 	}
+	if len(a.cmpCustomBots()) > 0 {
+		botFG := p.MutedForeground
+		botTip := i18n.T("sidebar.contextMenu.spaceDefaultBot", "Default bot")
+		if sp.DefaultBotID != "" {
+			if b := a.botByID(sp.DefaultBotID); b != nil && b.Enabled && !b.IsDefault {
+				botFG = p.Primary
+				botTip = i18n.T("sidebar.contextMenu.spaceDefaultBotNamed", "Default bot: {{name}}", "name", b.Name)
+			}
+		}
+		if btn("bot", bdIBot, botTip, botFG, ui.Color{}) {
+			st.armed = ""
+			if st.spaceBotMenu == sp.ID {
+				st.spaceBotMenu = ""
+			} else {
+				st.spaceBotMenu = sp.ID
+			}
+			return true
+		}
+	}
 	if btn("ren", luPencil, i18n.T("sidebar.contextMenu.spaceRename", "Rename"), p.MutedForeground, ui.Color{}) {
 		st.editing, st.edit, st.editFocused, st.armed = sp.ID, sp.Name, false, ""
 		return true
@@ -466,6 +507,64 @@ func (a *App) ux42SpaceActions(c *ui.Context, p *theme.Palette, sp ux72Space) bo
 		return true
 	}
 	return false
+}
+
+// ux42SpaceBotMenu lets the user bind (or clear) a default custom bot on a
+// workspace so chats created inside it start with that bot.
+func (a *App) ux42SpaceBotMenu(c *ui.Context, p *theme.Palette, row ui.Element, sp ux72Space) {
+	st := &ux42
+	custom := a.cmpCustomBots()
+	if len(custom) == 0 {
+		st.spaceBotMenu = ""
+		return
+	}
+	shown := true
+	ui.PopoverBase(c, row, &shown, func(panel ui.Element) {
+		panel.AttachTo(row, ui.AnchorEnd, ui.AnchorStart).MarginStart(6)
+		popShadow(panel.Width(204).Padding(3.25).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border), p)
+		panel.Children(func() {
+			ui.Text(c, i18n.T("sidebar.contextMenu.spaceDefaultBot", "Default bot")).Padding(4.875, 6.5).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.MutedForeground)
+			botRow := func(key, title string, bot *api.BotProfile, selected bool, onPick func()) {
+				r := ui.ButtonBase(c.Key(key)).FillWidth().Padding(4.875, 6.5).Gap(6.5).Radius(radiusSm).AlignItems(ui.Center).Label(title)
+				if r.Hovered() {
+					r.Background(p.Muted)
+				}
+				r.Children(func() {
+					if bot != nil {
+						sbBotFace(c, p, bot, 15)
+					} else {
+						ui.Icon(c, bdIBot).Size(13, 13).TextColor(p.MutedForeground).Shrink(0)
+					}
+					ui.Text(c, title).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
+						Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).SingleLine().Ellipsis("…")
+					if selected {
+						ui.Icon(c, luCheck).Size(13, 13).TextColor(p.Foreground).Shrink(0)
+					}
+				})
+				if r.Clicked() && st.spaceBotMenu == sp.ID {
+					onPick()
+					st.spaceBotMenu = ""
+				}
+			}
+			defBot := a.cmpDefaultBot()
+			defName := i18n.T("chat.botPicker.default", "Default")
+			if defBot != nil && defBot.Name != "" {
+				defName = defBot.Name + " (" + defName + ")"
+			}
+			botRow("ux72-bot-default", defName, defBot, sp.DefaultBotID == "", func() {
+				a.ux72SetBot(sp.ID, "")
+			})
+			for _, bot := range custom {
+				b := bot
+				botRow("ux72-bot-"+b.ID, b.Name, b, sp.DefaultBotID == b.ID, func() {
+					a.ux72SetBot(sp.ID, b.ID)
+				})
+			}
+		})
+	})
+	if !shown {
+		st.spaceBotMenu = ""
+	}
 }
 
 // ux42EditRow names a workspace in place: Enter keeps the name, Escape

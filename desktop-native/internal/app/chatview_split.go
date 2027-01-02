@@ -731,6 +731,9 @@ func (a *App) cvSplitDropNew(anchor, workspaceID, side string) {
 	if workspaceID != "" {
 		body["workspaceId"] = workspaceID
 	}
+	if botID := a.ux72DefaultBotID(workspaceID); botID != "" {
+		body["botId"] = botID
+	}
 	m := a.pickModel()
 	if m != "" {
 		body["model"] = m

@@ -588,6 +588,7 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 				if !menuOpen && !(a.sb.sz.rowOpen && a.sb.sz.rowMenu == id) { // a menu over the row: no card beside it
 					a.ux29Card(c, pageP, row, t, title) // ux29_hovercard.go: T3Code's ThreadHoverCard
 				}
+				a.sbChatBotTag(c, p, t) // composer_bot.go
 				a.sbProjectTag(c, p, t) // sidebar_projname.go
 			}
 			lit.lightAll(a.leadSidebarMark(c, p, id)) // lead_ui.go

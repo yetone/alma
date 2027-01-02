@@ -229,7 +229,7 @@ func parseAlmaThreadMeta(raw string) (skip bool, labels []string) {
 	if st, _ := m["gtdStatus"].(string); st == "archived" {
 		return true, nil
 	}
-	for _, hiddenKey := range []string{"sideChat", "personalRun", "botDm", "botRoutine", "botChat", "botRoom", "leadParentId"} {
+	for _, hiddenKey := range []string{"sideChat", "personalRun", "botDm", "botRoutine", "botRoom", "leadParentId"} {
 		if v, ok := m[hiddenKey]; ok && v != nil {
 			if s, isStr := v.(string); !isStr || strings.TrimSpace(s) != "" {
 				return true, nil

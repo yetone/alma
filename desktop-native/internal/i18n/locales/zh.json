@@ -216,6 +216,12 @@
             "looping": "循环中",
             "loopMeta": "每 {{mins}} 分钟 · 第 {{count}} 次"
         },
+        "botPicker": {
+            "default": "默认",
+            "choose": "选择 Bot",
+            "speakingAs": "与 {{name}} 对话",
+            "title": "此会话的 Bot"
+        },
         "linkMenu": {
             "unknownAlma": "这个链接在 Alma 里没有对应的页面",
             "open": "打开链接",
@@ -4167,6 +4173,8 @@
             "spaceName": "工作区名称",
             "spaceRename": "重命名",
             "spaceMove": "工作区",
+            "spaceDefaultBot": "默认 Bot",
+            "spaceDefaultBotNamed": "默认 Bot：{{name}}",
             "filterAdd": "把 {{name}} 加入筛选",
             "filterDrop": "把 {{name}} 移出筛选",
             "autoSettleOn": "闲置时标为完成",

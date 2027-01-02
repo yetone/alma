@@ -261,6 +261,7 @@ func (a *App) cvCrumb(c *ui.Context, p *theme.Palette, t *api.Thread, proj, sliv
 	pers := a.persThread(t.ID)
 	bot := a.botTitled(t.ID)          // its face and name alone, as a messenger's header
 	topicOf := a.botTopicFor(t.ID)    // the bot whose topic it is
+	chatBot := a.botChatFor(t.ID)     // custom bot bound to a regular/workspace chat
 	room := a.botRoomFor(t.ID) != nil // so is a room: its project is where the bots work, not where it is
 	row := ui.Row(c.Key("cv-crumb")).Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(6)
 	qq2006TabStyle(row)
@@ -292,6 +293,9 @@ func (a *App) cvCrumb(c *ui.Context, p *theme.Palette, t *api.Thread, proj, sliv
 				a.sbReveal(t.ID, true) // sb_reveal.go
 			}
 			ui.Text(c, "/").FontSize(cvCrumbFs).LineHeight(cvCrumbLH).TextColor(p.MutedForeground.Alpha(.5)).Shrink(0)
+		}
+		if chatBot != nil && topicOf == nil && bot == nil && !pers && !room && proj {
+			a.cvCrumbBot(c, p, chatBot)
 		}
 		if pers {
 			ui.Text(c, persName()).FontSize(cvCrumbFs).LineHeight(cvCrumbLH).FontWeight(500).TextColor(p.Foreground).

@@ -249,6 +249,7 @@ func (a *App) sbNewThreadInGroup(g sbThreadGroup, wsID string) {
 		return
 	}
 	level := a.newChatLevel(a.pickModelFor("")) // new_chat_level.go
+	botID := a.ux72DefaultBotID(wsID)
 	go func() {
 		body := map[string]any{
 			"title":       api.NewThreadTitle,
@@ -256,6 +257,9 @@ func (a *App) sbNewThreadInGroup(g sbThreadGroup, wsID string) {
 		}
 		if wsID != "" {
 			body["workspaceId"] = wsID
+		}
+		if botID != "" {
+			body["botId"] = botID
 		}
 		t, err := createChatAt(a.ctx, c, level, body)
 		a.update(func() {
