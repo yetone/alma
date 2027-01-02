@@ -1150,24 +1150,9 @@ func (ip *inlineParser) parseCloseBracket() {
 		save := ip.pos
 		ip.pos++
 		ip.spnl()
-		if d, ok := ip.parseLinkDestination(); ok {
+		if d, ok := ip.parseLinkDestination(ip.fileLinkSpaces(s[ip.pos:])); ok {
 			dest = d
-			before := ip.pos
-			ip.spnl()
-			ok := true
-			if ip.pos > before {
-				if t, tok := ip.parseLinkTitle(); tok {
-					title = t
-				} else {
-					ip.pos = before
-					ip.spnl()
-				}
-			}
-			ip.spnl()
-			if ok && ip.pos < len(s) && s[ip.pos] == ')' {
-				ip.pos++
-				matched = true
-			}
+			title, matched = ip.parseLinkEnd()
 		}
 		if !matched {
 			ip.pos = save
@@ -1300,9 +1285,29 @@ func (ip *inlineParser) parseLinkLabel() int {
 	return 0
 }
 
+func (ip *inlineParser) fileLinkSpaces(dest string) bool {
+	return ip.ext&ExtFileLinkSpaces != 0 && strings.HasPrefix(dest, "file:///")
+}
+
+// parseLinkEnd reads the optional title and closing parenthesis after
+// an inline destination. A title must be separated by whitespace.
+func (ip *inlineParser) parseLinkEnd() (title string, ok bool) {
+	before := ip.pos
+	ip.spnl()
+	if ip.pos > before {
+		title, _ = ip.parseLinkTitle()
+		ip.spnl()
+	}
+	if ip.pos >= len(ip.s) || ip.s[ip.pos] != ')' {
+		return "", false
+	}
+	ip.pos++
+	return title, true
+}
+
 // parseLinkDestination reads a link destination at pos, <…> or bare
 // with balanced parentheses.
-func (ip *inlineParser) parseLinkDestination() (string, bool) {
+func (ip *inlineParser) parseLinkDestination(fileSpaces bool) (string, bool) {
 	s := ip.s
 	i := ip.pos
 	if i < len(s) && s[i] == '<' {
@@ -1345,6 +1350,20 @@ loop:
 			}
 			parens--
 			j++
+		case c == ' ' && fileSpaces:
+			// Only a complete suffix ends the path: "(copy).md"
+			// is part of the name, but "(title))" starts a title.
+			if parens == 0 {
+				ip.pos = j
+				_, end := ip.parseLinkEnd()
+				ip.pos = i
+				if end {
+					break loop
+				}
+			}
+			for j < len(s) && s[j] == ' ' {
+				j++
+			}
 		case c <= ' ' || c == 0x7f:
 			break loop
 		default:
@@ -1440,7 +1459,7 @@ func (ip *inlineParser) parseReference(d *Document, s string, at int) int {
 	}
 	ip.pos++
 	ip.spnl()
-	dest, ok := ip.parseLinkDestination()
+	dest, ok := ip.parseLinkDestination(false)
 	if !ok {
 		return 0
 	}

@@ -59,13 +59,31 @@ func (a *App) mxMdOptions(p *theme.Palette, s *msgUIState) {
 			if dir := a.mxLocalDirLink(u); dir != "" {
 				mxOpenDirOrReveal(dir)
 			} else if path := mxFileLinkPath(u); path != "" {
-				a.tsOpenFileRef(path) // ts_fileref.go: the dock's Files tab, PDFs included
+				a.mxOpenFileLink(u, path)
 			}
 		}
 		return true
 	}
 	s.prose.OnLink, s.think.OnLink = nil, nil
 	s.prose.OnLinkClick, s.think.OnLinkClick = on, on
+}
+
+// An explicit file URL already gives the full path. In the browser
+// os.Stat cannot see the chat's disk, and the file reference index
+// omits folders. Let the Files tab reveal the path from the server tree.
+func (a *App) mxOpenFileLink(u, path string) {
+	if webFileUI && strings.HasPrefix(u, "file:///") {
+		s := a.artS()
+		_, ws, _ := a.tsEffectiveWS(s, true)
+		if rel, ok := c1ArtRelPath(path, ws); ok && rel == "" {
+			a.artOpen(artTabFiles)
+			a.artSetExplorerCollapsed(s, false)
+			return
+		}
+		a.artOpenChatFile(path)
+		return
+	}
+	a.tsOpenFileRef(path)
 }
 
 // mxFileLinkPath is the file a Markdown link names, as T3Code opens such
@@ -75,23 +93,10 @@ func (a *App) mxMdOptions(p *theme.Palette, s *msgUIState) {
 func mxFileLinkPath(u string) string {
 	u = strings.TrimSpace(u)
 	if rest, ok := strings.CutPrefix(u, "file://"); ok {
-		// A #L7 or ?query is the URL's, not the name's (a # or ? in a
-		// name is escaped): Antigravity and other ACP agents link lines
-		// as file:///…/README.md#L7, which was looked up as a file named
-		// "README.md#L7" and refused (Discord: kokoro).
-		if i := strings.IndexAny(rest, "?#"); i >= 0 {
-			rest = rest[:i]
-		}
-		if i := strings.IndexByte(rest, '/'); i > 0 { // file://host/path
+		if i := strings.IndexAny(rest, "/?#"); i > 0 && rest[i] == '/' { // file://host/path
 			rest = rest[i:]
 		}
-		if len(rest) > 3 && rest[0] == '/' && rest[2] == ':' { // file:///C:/x
-			rest = rest[1:]
-		}
-		if p, err := url.PathUnescape(rest); err == nil {
-			rest = p
-		}
-		return rest
+		return mxDecodeFilePath(rest)
 	}
 	if i := strings.IndexByte(u, '#'); i >= 0 {
 		u = u[:i]
@@ -122,6 +127,22 @@ func mxFileLinkPath(u string) string {
 	return u
 }
 
+// Drop a query or fragment before decoding the path once. ACP agents
+// link lines as file:///…/README.md#L7 (Discord: kokoro), but %23 in
+// a file or image name is a literal '#'.
+func mxDecodeFilePath(path string) string {
+	if i := strings.IndexAny(path, "?#"); i >= 0 {
+		path = path[:i]
+	}
+	if len(path) > 3 && path[0] == '/' && path[2] == ':' { // file:///C:/x
+		path = path[1:]
+	}
+	if p, err := url.PathUnescape(path); err == nil {
+		return p
+	}
+	return path
+}
+
 // mxFaviconAnyStatus reports a favicon source whose error answers still
 // carry an image an <img> shows: Google's s2 service.
 func mxFaviconAnyStatus(u string) bool {
@@ -141,21 +162,11 @@ func mxDirLinkCandidate(u string) string {
 	if u == "" {
 		return ""
 	}
-	if rest, ok := strings.CutPrefix(u, "file://"); ok {
-		if i := strings.IndexByte(rest, '/'); i > 0 { // file://host/path
-			rest = rest[i:]
-		}
-		if i := strings.IndexAny(rest, "?#"); i >= 0 {
-			rest = rest[:i]
-		}
-		if len(rest) > 3 && rest[0] == '/' && rest[2] == ':' { // file:///C:/x
-			rest = rest[1:]
-		}
-		u = rest
+	if strings.HasPrefix(u, "file://") {
+		u = mxFileLinkPath(u)
 	} else if strings.Contains(u, "://") {
 		return ""
-	}
-	if p, err := url.PathUnescape(u); err == nil {
+	} else if p, err := url.PathUnescape(u); err == nil {
 		u = p
 	}
 	if u = fileLinkClean(u); fileLinkHomeRel(u) { // ~, ~/…, ~\…
@@ -172,6 +183,9 @@ func mxDirLinkCandidate(u string) string {
 // mxLocalDirLink is the folder u names when it is one on this computer;
 // "" for anything else, and in a chat whose files are on another computer.
 func (a *App) mxLocalDirLink(u string) string {
+	if webFileUI {
+		return ""
+	}
 	p := mxDirLinkCandidate(u)
 	if p == "" || a.artSide(a.artS()).remote {
 		return ""

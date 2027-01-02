@@ -17,7 +17,7 @@ func (ip *inlineParser) heal(s string) (string, int, bool) {
 	s = trimTrailingMarkers(s)
 	from := len(s)
 	// A link whose destination is being written: [text](http…
-	s += pendingLink(s)
+	s += ip.pendingLink(s)
 	// A code span not closed.
 	if ticks := openCodeSpan(s); ticks > 0 {
 		run := 0
@@ -132,7 +132,7 @@ func closesSpan(s string, n int) bool { return openCodeSpan(s) == n }
 // pendingLink returns what closes the destination of a link being
 // written at the end of s, after ](, or nothing: the parentheses it
 // opened, and the link's, or > and ) for one in angle brackets.
-func pendingLink(s string) string {
+func (ip *inlineParser) pendingLink(s string) string {
 	k := strings.LastIndex(s, "](")
 	if k < 0 || !strings.Contains(s[:k], "[") {
 		return ""
@@ -148,6 +148,7 @@ func pendingLink(s string) string {
 		}
 		return ">)"
 	}
+	fileSpaces := ip.fileLinkSpaces(rest)
 	depth := 0
 	for i := 0; i < len(rest); i++ {
 		switch rest[i] {
@@ -160,7 +161,11 @@ func pendingLink(s string) string {
 				return "" // the link is closed
 			}
 			depth--
-		case ' ', '\t', '\n':
+		case ' ':
+			if !fileSpaces {
+				return ""
+			}
+		case '\t', '\n':
 			return ""
 		}
 	}

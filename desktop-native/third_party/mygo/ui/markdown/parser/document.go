@@ -56,12 +56,15 @@ const (
 	// ExtDollarMath reads. It needs ExtMath, and says nothing where
 	// ExtDollarMath is on.
 	ExtDollarTeX
+	// ExtFileLinkSpaces accepts spaces in file:/// paths in inline links
+	// and images, as assistants often write local file names.
+	ExtFileLinkSpaces
 
 	// GFM is GitHub Flavored Markdown.
 	GFM = ExtTables | ExtTaskLists | ExtStrikethrough | ExtAutolinks
-	// Default is GitHub Flavored Markdown with footnotes and math, as
-	// language models write it.
-	Default = GFM | ExtFootnotes | ExtMath | ExtAlerts
+	// Default is GitHub Flavored Markdown with footnotes, math, alerts
+	// and local file links as language models write them.
+	Default = GFM | ExtFootnotes | ExtMath | ExtAlerts | ExtFileLinkSpaces
 )
 
 // Kind is what a block is.
