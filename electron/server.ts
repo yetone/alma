@@ -868,6 +868,7 @@ import { probeFocusedWindow, type FrontAppContext, type TraversalResult } from '
 import { generateActivityReport } from './services/activityReport';
 import { pluginHooks } from './plugins/hooks';
 import { transformSystemPrompt, transformTurnParams, wantsTurnParams } from './plugins/turnTransforms';
+import { applyWillSendContent } from './plugins/willSendContent';
 import { setIsolatedThreadLookup } from './plugins/isolation';
 import { cloudSyncService } from './cloud-sync/cloudSyncService';
 import { executeStatusBarCommand, setStatusBarCommandExecutor, statusBarManager } from './plugins/statusBarManager';
@@ -29350,14 +29351,10 @@ ${memoryList}`;
                 return [...turn.messages.slice(0, lastUserMessageIndex), modifiedMessage, ...turn.messages.slice(lastUserMessageIndex + 1)];
             }
 
-            if (hookOutput.content && hookOutput.content !== originalContent) {
+            const rewrittenParts = applyWillSendContent(originalParts, originalContent, hookOutput.content);
+            if (rewrittenParts !== originalParts) {
                 console.log('[Plugins] chat.message.willSend hook modified content');
-                const modifiedMessage: UIMessage = {
-                    ...lastUserMessage,
-                    parts: lastUserMessage.parts?.map(part => (part.type === 'text' ? { ...part, text: hookOutput.content! } : part)) ?? [
-                        { type: 'text', text: hookOutput.content },
-                    ],
-                };
+                const modifiedMessage: UIMessage = { ...lastUserMessage, parts: rewrittenParts };
                 return [...turn.messages.slice(0, lastUserMessageIndex), modifiedMessage, ...turn.messages.slice(lastUserMessageIndex + 1)];
             }
             return null;
