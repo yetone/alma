@@ -1,8 +1,11 @@
 package acpsession
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -53,5 +56,45 @@ func TestPermissionToolName(t *testing.T) {
 		if got := PermissionToolName(toPlain(jobj(t, c.call))); got != c.want {
 			t.Errorf("%s: %q, want %q", c.call, got, c.want)
 		}
+	}
+}
+
+// A cached "on PATH" probe must not outlive the binary: when the shim is gone
+// (uninstalled, or npm rewriting it during an update) the launch falls back to
+// npx instead of spawning a bare name that fails with ENOENT, and a binary
+// installed while Alma runs is picked up without a restart.
+func TestCodeBuddyLaunchStaleProbe(t *testing.T) {
+	ClearAcpProbeCaches()
+	t.Cleanup(ClearAcpProbeCaches)
+	bin := t.TempDir()
+	name := "codebuddy"
+	if runtime.GOOS == "windows" {
+		name = "codebuddy.cmd"
+	}
+	shim := filepath.Join(bin, name)
+	writeExe(t, shim, []byte("@echo off\n"))
+	h := fakeHost(t, map[string]string{"PATH": bin, "PATHEXT": ".EXE;.CMD;.BAT;.COM"})
+	got := h.ResolveAcpLaunch("codebuddy", nil)
+	if got.Source != "path" || got.Launcher != "local" {
+		t.Fatalf("installed: %+v", got)
+	}
+	if runtime.GOOS == "windows" {
+		if got.Command != "cmd.exe" || !strings.Contains(strings.ToLower(strings.Join(got.Args, " ")), strings.ToLower(shim)) {
+			t.Fatalf("installed Windows launch: %+v", got)
+		}
+	} else if got.Command != shim {
+		t.Fatalf("installed launch: %+v", got)
+	}
+	if err := os.Remove(shim); err != nil {
+		t.Fatal(err)
+	}
+	got = h.ResolveAcpLaunch("codebuddy", nil)
+	if got.Launcher != "npx" || got.Source != "npx:@tencent-ai/codebuddy-code" || !reflect.DeepEqual(got.Args, []string{"-y", "@tencent-ai/codebuddy-code@latest", "--acp"}) {
+		t.Fatalf("removed binary: %+v", got)
+	}
+	writeExe(t, shim, []byte("@echo off\n"))
+	got = h.ResolveAcpLaunch("codebuddy", nil)
+	if got.Source != "path" || got.Launcher != "local" {
+		t.Fatalf("reinstalled binary: %+v", got)
 	}
 }

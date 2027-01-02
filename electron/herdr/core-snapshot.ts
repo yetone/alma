@@ -88,6 +88,7 @@ const AGENTS = new Set([
     'goose',
     'crush',
     'dim',
+    'codebuddy',
 ]);
 /**
  * Herdr.app's names for them (its status `app`) and their programs' names,
@@ -113,6 +114,8 @@ const ALIASES: Record<string, string> = {
     'grok-build': 'grok',
     dima: 'dim',
     dimcode: 'dim',
+    'codebuddy-code': 'codebuddy',
+    cbc: 'codebuddy',
 };
 /** The command that starts a kind, where it isn't the kind's own name: Dim Alpha is run as `dima`. */
 /**
@@ -143,6 +146,7 @@ const LAUNCHERS = new Set(['npx', 'bunx', 'pnpx', 'pnpm', 'yarn', 'dlx', 'exec',
 const PACKAGES: Record<string, string> = {
     '@anthropic-ai/claude-code': 'claude',
     '@openai/codex': 'codex',
+    '@tencent-ai/codebuddy-code': 'codebuddy',
     '@mariozechner/pi-coding-agent': 'pi',
     '@earendil-works/pi-coding-agent': 'pi',
     '@oh-my-pi/pi-coding-agent': 'omp',

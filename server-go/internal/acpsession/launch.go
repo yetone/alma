@@ -170,16 +170,30 @@ func (h Host) resolveAcpCommandUncached(command string) string {
 		}
 		return all[0]
 	}
-	rel, ok := windowsNativeBinaries[command]
-	if !ok {
+	rel, native := windowsNativeBinaries[command]
+	cands := h.commandCandidatesOnPath(command)
+	if len(cands) == 0 {
 		return command
 	}
-	if c := h.commandCandidatesOnPath(command); len(c) > 0 && strings.HasSuffix(strings.ToLower(c[0]), ".cmd") {
-		if exe := filepath.Join(filepath.Dir(c[0]), rel); fileExists(exe) {
+	if native && strings.HasSuffix(strings.ToLower(cands[0]), ".cmd") {
+		if exe := filepath.Join(filepath.Dir(cands[0]), rel); fileExists(exe) {
 			return exe
 		}
 	}
-	return command
+	// Return the real file found on PATH, not the bare name: on Windows npm
+	// installs .cmd shims, and resolving once keeps ResolveSpawnable from
+	// looking PATH up a second time (and missing a shim that just went away).
+	for _, c := range cands {
+		if strings.HasSuffix(strings.ToLower(c), ".exe") {
+			return c
+		}
+	}
+	for _, c := range cands {
+		if l := strings.ToLower(c); strings.HasSuffix(l, ".cmd") || strings.HasSuffix(l, ".bat") {
+			return c
+		}
+	}
+	return cands[0]
 }
 
 // AcpAgentSetting is one built-in ACP agent.
@@ -457,6 +471,25 @@ func IsNpxCommand(command string) bool {
 	return base == "npx" || base == "npx.cmd"
 }
 
+// forgetProbe drops the cached probe of one command, so a binary that was
+// removed or reinstalled (npm rewrites its .cmd shim) is looked up again.
+func forgetProbe(bin string) {
+	probeMu.Lock()
+	defer probeMu.Unlock()
+	delete(acpCommandCache, bin)
+	delete(commandOnPathMap, bin)
+}
+
+// launchable reports that a locally resolved command is still a file on disk.
+// A cached probe must not outlive the binary it named: spawning the bare name
+// would fail with ENOENT instead of falling back to npx.
+func (h Host) launchable(resolved, bin string) bool {
+	if resolved == "" || resolved == bin || !h.isAbsPath(resolved) {
+		return false
+	}
+	return fileExists(resolved)
+}
+
 func (h Host) isCommandOnPath(bin string) bool {
 	probeMu.Lock()
 	v, ok := commandOnPathMap[bin]
@@ -606,13 +639,30 @@ func (h Host) ResolveAcpLaunch(command string, args []string) ResolvedAcpLaunch 
 	bin := command
 	if known {
 		bin = agent.BinName
+		// A binary installed while Alma is running (npm install -g, or a PATH
+		// folder added after start) is picked up on the next launch instead of
+		// staying on the npx fallback until a restart.
+		if !h.isCommandOnPath(bin) {
+			forgetProbe(bin)
+		}
 	}
 	if h.isCommandOnPath(bin) {
 		resolved := h.ResolveAcpCommand(bin)
+		legacy := command == "codex-acp" && IsLegacyCodexAcp(resolved)
+		if !legacy && !h.launchable(resolved, bin) {
+			// The cached probe said the binary was on PATH, but it is gone now
+			// (uninstalled, or npm is rewriting the shim mid-update): probe
+			// again before falling back to npx.
+			forgetProbe(bin)
+			if h.isCommandOnPath(bin) {
+				resolved = h.ResolveAcpCommand(bin)
+				legacy = command == "codex-acp" && IsLegacyCodexAcp(resolved)
+			}
+		}
 		// A global codex-acp that is still Zed's deprecated 0.16.0 has no Fast
 		// mode and never updates: run the maintained adapter instead
 		// (Discord: Sloan — /fast said the model had none).
-		if !(command == "codex-acp" && IsLegacyCodexAcp(resolved)) {
+		if !legacy && h.launchable(resolved, bin) {
 			return ResolvedAcpLaunch{h.ResolveSpawnable(resolved, final), "local", "path"}
 		}
 	}

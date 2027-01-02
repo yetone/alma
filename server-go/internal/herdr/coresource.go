@@ -237,9 +237,18 @@ func NewCoreSource(client CoreCaller, opts CoreSourceOptions) *CoreSource {
 	}
 	codeBuddy := NewCoreCodeBuddy(herdrtranscript.CodeBuddyHome(os.Getenv("CODEBUDDY_CONFIG_DIR"), s.home), s.now)
 	codeBuddy.PidOf = func(t *jsonx.Object) int {
-		if opts.Windows { // the shell is all hc names there
-			pid, _, _ := s.Claude.AgentUnderShell(t)
-			return pid
+		if opts.Windows {
+			// hc on Windows names the CodeBuddy process itself as the terminal's
+			// foreground process when the shell started it directly (node.exe,
+			// not the shell). AgentUnderShell walks below the foreground pid, so
+			// it never sees it; only a shell foreground has the agent below it.
+			if !IsShellTerminal(t) && CoreAgentOf(t) == "codebuddy" {
+				return pidOrFg(t)
+			}
+			if pid, _, ok := s.Claude.AgentUnderShell(t); ok && pid != 0 {
+				return pid
+			}
+			return 0
 		}
 		return pidOrFg(t)
 	}

@@ -107,26 +107,38 @@ function resolveAcpCommandUncached(command: string): string {
         'codex-acp': 'node_modules/@zed-industries/codex-acp/node_modules/@zed-industries/codex-acp-win32-x64/bin/codex-acp.exe',
     };
 
-    const relativePath = nativeBinaryPaths[command];
-    if (!relativePath) {
+    const candidates = commandCandidatesOnPath(command);
+    if (candidates.length === 0) {
         return command;
     }
 
-    try {
-        const cmdPath = commandCandidatesOnPath(command)[0];
-        if (cmdPath && cmdPath.toLowerCase().endsWith('.cmd')) {
-            const npmDir = path.dirname(cmdPath);
-            const nativeExePath = path.join(npmDir, relativePath);
-            if (existsSync(nativeExePath)) {
-                console.log(`[ACP] Resolved ${command} to native binary: ${nativeExePath}`);
-                return nativeExePath;
+    const relativePath = nativeBinaryPaths[command];
+    if (relativePath) {
+        try {
+            const cmdPath = candidates[0];
+            if (cmdPath && cmdPath.toLowerCase().endsWith('.cmd')) {
+                const npmDir = path.dirname(cmdPath);
+                const nativeExePath = path.join(npmDir, relativePath);
+                if (existsSync(nativeExePath)) {
+                    console.log(`[ACP] Resolved ${command} to native binary: ${nativeExePath}`);
+                    return nativeExePath;
+                }
             }
+        } catch (error) {
+            console.log(`[ACP] Could not resolve native binary for ${command}, using original:`, error instanceof Error ? error.message : error);
         }
-    } catch (error) {
-        console.log(`[ACP] Could not resolve native binary for ${command}, using original:`, error instanceof Error ? error.message : error);
     }
 
-    return command;
+    // Return the real file found on PATH, not the bare name: npm installs .cmd
+    // shims on Windows, and resolving once keeps resolveSpawnableCommand from
+    // looking PATH up a second time (and missing a shim that just went away).
+    const exe = candidates.find(c => c.toLowerCase().endsWith('.exe'));
+    if (exe) return exe;
+    const shim = candidates.find(c => {
+        const l = c.toLowerCase();
+        return l.endsWith('.cmd') || l.endsWith('.bat');
+    });
+    return shim ?? candidates[0];
 }
 
 /**
@@ -487,6 +499,17 @@ function isCommandOnPathUncached(binName: string): boolean {
     return commandCandidatesOnPath(binName).length > 0;
 }
 
+/** Drop one command's cached probes so a binary removed or reinstalled is looked up again. */
+function forgetProbe(binName: string): void {
+    acpCommandCache.delete(binName);
+    commandOnPathCache.delete(binName);
+}
+
+/** A locally resolved command is still a file on disk (a cached probe must not outlive it). */
+function launchable(resolved: string, binName: string): boolean {
+    return resolved !== '' && resolved !== binName && path.isAbsolute(resolved) && existsSync(resolved);
+}
+
 /**
  * The auth method an agent is run with: the provider's own, else the one an
  * agent can't start a session without. The Cursor CLI answers session/new
@@ -560,15 +583,32 @@ export function resolveAcpLaunch(command: string, args: string[] = []): Resolved
     //    could shadow the package we actually want to launch. resolveAcpCommand also
     //    applies the npm-managed preference and the Windows native-binary mapping.
     const binName = agent?.binName ?? command;
+    if (agent && !isCommandOnPath(binName)) {
+        // A binary installed while Alma is running (npm install -g, or a PATH
+        // folder added after start) is picked up on the next launch instead of
+        // staying on the npx fallback until a restart.
+        forgetProbe(binName);
+    }
     if (isCommandOnPath(binName)) {
-        const resolved = resolveAcpCommand(binName);
+        let resolved = resolveAcpCommand(binName);
+        let legacy = command === 'codex-acp' && codexAcpFlavor(resolved) === 'legacy';
+        if (!legacy && !launchable(resolved, binName)) {
+            // The cached probe said the binary was on PATH, but it is gone now
+            // (uninstalled, or npm is rewriting the shim mid-update): probe
+            // again before falling back to npx.
+            forgetProbe(binName);
+            if (isCommandOnPath(binName)) {
+                resolved = resolveAcpCommand(binName);
+                legacy = command === 'codex-acp' && codexAcpFlavor(resolved) === 'legacy';
+            }
+        }
         // A global `codex-acp` that is still Zed's deprecated 0.16.0 has no
         // Fast mode (or anything newer) and never updates: run the maintained
         // adapter instead (Discord: Sloan — /fast said the model had none).
-        if (!(command === 'codex-acp' && codexAcpFlavor(resolved) === 'legacy')) {
+        if (!legacy && launchable(resolved, binName)) {
             return { ...resolveSpawnableCommand(resolved, finalArgs), launcher: 'local', source: 'path' };
         }
-        console.log(`[ACP] Skipping ${resolved}: it is the deprecated ${LEGACY_CODEX_ACP_PACKAGE}`);
+        if (legacy) console.log(`[ACP] Skipping ${resolved}: it is the deprecated ${LEGACY_CODEX_ACP_PACKAGE}`);
     }
 
     // 3. Known agent, not installed — fetch on demand via npx.

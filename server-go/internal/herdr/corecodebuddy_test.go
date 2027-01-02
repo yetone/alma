@@ -461,3 +461,54 @@ func TestRestartCodeBuddyKeepsItsSession(t *testing.T) {
 		t.Fatalf("start %s %s", kind, args)
 	}
 }
+
+// On Windows hc names the CodeBuddy node process itself as a terminal's
+// foreground process when the shell started it directly; its session must be
+// read from that pid, not only from an agent below a shell foreground.
+func TestCodeBuddySessionOnWindowsForeground(t *testing.T) {
+	t.Setenv("CODEBUDDY_CONFIG_DIR", "")
+	home := t.TempDir()
+	dir := filepath.Join(home, ".codebuddy", "sessions")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "4256.json"), []byte(`{"pid":4256,"sessionId":"`+cbFirst+`","cwd":"D:/harness workspace"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	argv := []string{`C:\Program Files\nodejs\node.exe`, `D:\Tools\npm/node_modules/@tencent-ai/codebuddy-code/bin/codebuddy`, "--model", "deepseek-v4.1-flash", "--effort", "max"}
+	argvAny := make([]any, len(argv))
+	for i, a := range argv {
+		argvAny[i] = a
+	}
+	procs := &Processes{
+		Order: []int{7588, 4256},
+		By: map[int]ProcessInfo{
+			7588: {PPID: 1, Command: `C:\Program Files\PowerShell\7\pwsh.exe`},
+			4256: {PPID: 7588, Command: strings.Join(argv, " "), Argv: argv},
+		},
+	}
+	shell := []any{`C:\Program Files\PowerShell\7\pwsh.exe`}
+	for _, c := range []struct {
+		name string
+		term *jsonx.Object
+	}{
+		{"foreground is CodeBuddy itself", obj("address", "hc:t29", "pid", 7588.0,
+			"foreground", obj("pid", 4256.0, "name", "node.exe", "argv", argvAny),
+			"status", obj("app", "codebuddy", "state", "working"))},
+		{"foreground is the shell above CodeBuddy", obj("address", "hc:t29", "pid", 7588.0,
+			"foreground", obj("pid", 7588.0, "name", "pwsh.exe", "argv", shell),
+			"status", obj("app", "codebuddy", "state", "working"))},
+	} {
+		src := NewCoreSource(&ccall2HC{terminals: []any{}, screens: jsonx.NewObject()}, CoreSourceOptions{
+			Home: home, Windows: true,
+			ClaudeConfigDirs: func() []string { return []string{} },
+			Now:              func() float64 { return 1_800_000_000_000 },
+			Alive:            func(float64) bool { return true },
+		})
+		src.Claude.SetProcesses(procs)
+		got := src.Sessions.SessionOf(c.term, "codebuddy")
+		if id, _ := strAt(got, "value"); id != cbFirst {
+			t.Fatalf("%s: session %q, want %q", c.name, id, cbFirst)
+		}
+	}
+}

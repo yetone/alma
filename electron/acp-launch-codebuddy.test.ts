@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync, chmodSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -32,6 +32,39 @@ describe('CodeBuddy ACP launch', () => {
         const launch = resolveAcpLaunch('codebuddy', ['--acp']);
         expect(launch.launcher).toBe('local');
         expect(launch.args).toEqual(['--acp']);
+    });
+
+    it.skipIf(process.platform === 'win32')('falls back to npx when the installed binary goes away, and finds it again when reinstalled', () => {
+        const dir = mkdtempSync(path.join(os.tmpdir(), 'acp-codebuddy-stale-'));
+        const bin = path.join(dir, 'codebuddy');
+        writeFileSync(bin, '#!/bin/sh\n');
+        chmodSync(bin, 0o755);
+        process.env.PATH = dir;
+        clearAcpProbeCaches();
+        expect(resolveAcpLaunch('codebuddy', ['--acp']).source).toBe('path');
+        rmSync(bin);
+        const gone = resolveAcpLaunch('codebuddy', ['--acp']);
+        expect(gone.launcher).toBe('npx');
+        expect(gone.source).toBe('npx:@tencent-ai/codebuddy-code');
+        expect(gone.args).toEqual(['-y', '@tencent-ai/codebuddy-code@latest', '--acp']);
+        writeFileSync(bin, '#!/bin/sh\n');
+        chmodSync(bin, 0o755);
+        expect(resolveAcpLaunch('codebuddy', ['--acp']).source).toBe('path');
+    });
+
+    it.runIf(process.platform === 'win32')('resolves a Windows .cmd shim through cmd.exe and falls back when it goes away', () => {
+        const dir = mkdtempSync(path.join(os.tmpdir(), 'acp-codebuddy-win-'));
+        const shim = path.join(dir, 'codebuddy.cmd');
+        writeFileSync(shim, '@echo off\r\n');
+        process.env.PATH = dir;
+        process.env.PATHEXT = '.EXE;.CMD;.BAT;.COM';
+        clearAcpProbeCaches();
+        const launch = resolveAcpLaunch('codebuddy', ['--acp']);
+        expect(launch.source).toBe('path');
+        expect(launch.command.toLowerCase()).toBe('cmd.exe');
+        expect(launch.args.map(a => a.toLowerCase())).toContain(shim.toLowerCase());
+        rmSync(shim);
+        expect(resolveAcpLaunch('codebuddy', ['--acp']).launcher).toBe('npx');
     });
 
     it('passes a key pasted on the provider as CODEBUDDY_API_KEY', () => {
