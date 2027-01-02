@@ -57,19 +57,26 @@ SOURCES=(
 #   CoreGraphics          — CGWindowID, CGRect, CGEvent (physical click path)
 #   CoreServices          — Spotlight / NSMetadataQuery for list_apps recency
 #   ScreenCaptureKit      — Window-scoped screenshots (macOS 12.3+, new API 14+)
-FRAMEWORKS=(-framework AppKit -framework ApplicationServices -framework AVFoundation -framework Carbon -framework IOKit -framework CoreGraphics -framework CoreMedia -framework CoreServices -framework CoreVideo -framework ImageIO -framework Network -framework ScreenCaptureKit -framework Security -framework Vision)
+# ScreenCaptureKit is macOS 12.3+ only; weak-link it so the binary loads on
+# macOS 12.0-12.2 and falls back to CoreGraphics when SCK is unavailable.
+FRAMEWORKS=(-framework AppKit -framework ApplicationServices -framework AVFoundation -framework Carbon -framework IOKit -framework CoreGraphics -framework CoreMedia -framework CoreServices -framework CoreVideo -framework ImageIO -framework Network -Xlinker -weak_framework -Xlinker ScreenCaptureKit -framework Security -framework Vision)
 
-# macOS 13 floor gives us the full set of AX/SCK APIs we need without
-# writing separate legacy code paths. Alma itself already targets recent
-# macOS.
-TARGET_OS=13.0
+# macOS 12.0 floor matches Alma's LSMinimumSystemVersion so dyld resolves
+# Foundation/AppKit symbols against Monterey's runtime (e.g. JSONDecoder).
+# ScreenCaptureKit (12.3+) and SCScreenshotManager (14+) are guarded with
+# #available checks and public API fallbacks.
+TARGET_OS=12.0
 
 build_arch() {
     local arch="$1"
     local out="$2"
     echo "Building AlmaComputerUse for $arch..."
+    # macOS 12 keeps the Swift Foundation overlay in /usr/lib/swift/libswiftFoundation.dylib;
+    # SDK 13+ merged it into Foundation.framework, so lowering -target alone is not enough
+    # and dyld fails with missing $s10Foundation (JSONDecoder) symbols on macOS 12.
     swiftc "${SOURCES[@]}" \
         "${FRAMEWORKS[@]}" \
+        -lswiftFoundation \
         -target "${arch}-apple-macosx${TARGET_OS}" \
         -O -o "$out"
 }

@@ -308,10 +308,11 @@ func (c *Client) Call(ctx context.Context, cmd string, args any, timeout time.Du
 	if c.goos() != "darwin" {
 		return nil, &Error{Code: "unsupported_platform", Message: "computer-use is macOS only (v1)."}
 	}
-	if v := macOSMajor(); v > 0 && v < 13 {
-		// The helper is built for macOS 13 (ScreenCaptureKit, SMAppService):
-		// on 12 it would not even launch.
-		return nil, &Error{Code: "unsupported_platform", Message: fmt.Sprintf("Computer Use needs macOS 13 or later; this Mac runs macOS %d.", v)}
+	if v := macOSMajor(); v > 0 && v < 12 {
+		// The helper is built for macOS 12 (with ScreenCaptureKit weak-linked
+		// for 12.3+ and CoreGraphics fallbacks for 12.0-12.2): on 11 and
+		// earlier it would not launch.
+		return nil, &Error{Code: "unsupported_platform", Message: fmt.Sprintf("Computer Use needs macOS 12 or later; this Mac runs macOS %d.", v)}
 	}
 	if timeout == 0 {
 		timeout = RequestTimeout

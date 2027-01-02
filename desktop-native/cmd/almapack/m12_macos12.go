@@ -53,7 +53,6 @@ var m12LateBinaries = []m12LateBinary{
 	{"/node_modules/@fugood/node-whisper-", "speech input (whisper.node, Metal residency sets), loaded by a helper on first use: its error is shown"},
 	{"/node_modules/sqlite-vec-darwin-", "memory vector search (vec0.dylib): memory is turned off when it does not load (database-sqlite.ts)"},
 	{"/node_modules/font-list/libs/darwin/", "the font list helper: font-list falls back to system_profiler"},
-	{"/Alma Computer Use.app/", "the Computer Use / Appshots helper (its own LSMinimumSystemVersion 13.0): internal/asdaemon reports it"},
 }
 
 // m12Opts are the m12 settings of packer.

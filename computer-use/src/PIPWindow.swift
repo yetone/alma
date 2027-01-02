@@ -31,7 +31,7 @@ import ScreenCaptureKit
 final class PIPManager {
     static let shared = PIPManager()
 
-    private var sessions: [CGWindowID: PIPSession] = [:]
+    private var sessions: [CGWindowID: AnyObject] = [:]
     private let lock = NSLock()
 
     private init() {}
@@ -46,8 +46,15 @@ final class PIPManager {
         title: String?,
         preferredSize: NSSize?
     ) throws -> [String: Any?] {
+        guard #available(macOS 12.3, *) else {
+            throw CUError(
+                code: "unsupported_os",
+                message: "PIP window mirroring requires macOS 12.3 or later (ScreenCaptureKit).",
+                hint: "Upgrade macOS to 12.3 or newer to use PIP mirroring."
+            )
+        }
         lock.lock()
-        if let existing = sessions[windowId] {
+        if let existing = sessions[windowId] as? PIPSession {
             lock.unlock()
             DispatchQueue.main.async { existing.bringToFront() }
             return existing.statusSnapshot()
@@ -85,8 +92,9 @@ final class PIPManager {
     /// Close the PIP for a specific window. No-op if not open.
     @discardableResult
     func close(windowId: CGWindowID) -> Bool {
+        guard #available(macOS 12.3, *) else { return false }
         lock.lock()
-        let session = sessions.removeValue(forKey: windowId)
+        let session = sessions.removeValue(forKey: windowId) as? PIPSession
         lock.unlock()
         guard let s = session else { return false }
         DispatchQueue.main.async { s.shutdown() }
@@ -95,8 +103,9 @@ final class PIPManager {
 
     /// Close every open PIP.
     func closeAll() {
+        guard #available(macOS 12.3, *) else { return }
         lock.lock()
-        let all = Array(sessions.values)
+        let all = sessions.values.compactMap { $0 as? PIPSession }
         sessions.removeAll()
         lock.unlock()
         DispatchQueue.main.async { all.forEach { $0.shutdown() } }
@@ -104,8 +113,9 @@ final class PIPManager {
 
     /// Snapshot of every live PIP — used by `pip_status`.
     func statusList() -> [[String: Any?]] {
+        guard #available(macOS 12.3, *) else { return [] }
         lock.lock(); defer { lock.unlock() }
-        return sessions.values.map { $0.statusSnapshot() }
+        return sessions.values.compactMap { ($0 as? PIPSession)?.statusSnapshot() }
     }
 
     /// Look up a live session by target window id — used by the minimise
@@ -151,6 +161,7 @@ final class PIPManager {
 /// One PIP floater + one SCStream + one output sink. Lifetime: from `open`
 /// to explicit `close` OR target-window-closed signal (AXObserver or
 /// SCStream error).
+@available(macOS 12.3, *)
 final class PIPSession: NSObject, SCStreamDelegate, SCStreamOutput {
     let windowId: CGWindowID
     let pid: pid_t?
@@ -258,12 +269,16 @@ final class PIPSession: NSObject, SCStreamDelegate, SCStreamOutput {
         config.height = pixH
         config.minimumFrameInterval = CMTime(value: 1, timescale: 30)
         config.showsCursor = true
-        config.capturesAudio = false
+        if #available(macOS 13.0, *) {
+            config.capturesAudio = false
+        }
         config.pixelFormat = kCVPixelFormatType_32BGRA
         config.queueDepth = 3
+        #if swift(>=5.9)
         if #available(macOS 14.0, *) {
             config.ignoreShadowsSingleWindow = true
         }
+        #endif
 
         super.init()
         // SCStream's delegate is passed only at init time (no settable
