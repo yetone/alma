@@ -162,8 +162,8 @@ func sAreaRow(c *ui.Context, p *theme.Palette, title, desc string, area func()) 
 }
 
 // sCheckChip is one of a set any of which can be on (whom an agent may
-// hand work to): a word that is ticked and filled when on, a hairline
-// when not.
+// hand work to): a ring before the word that fills with a tick when on,
+// the chip filled too; a hairline when not. The same width either way.
 func sCheckChip(c *ui.Context, p *theme.Palette, label string, on bool) bool {
 	b := ui.ButtonBase(c).Height(sgChipH).Padding(0, sgStep8).Gap(sgStep4).Radius(mgBadgeRadius).AlignItems(ui.Center).Label(label)
 	fg, bg, line := p.MutedForeground, ui.Transparent, p.Border
@@ -175,12 +175,24 @@ func sCheckChip(c *ui.Context, p *theme.Palette, label string, on bool) bool {
 	}
 	b.Background(bg).Border(sgRule, line).Transition(colorFade(hoverDuration))
 	b.Children(func() {
-		if on {
-			ui.Icon(c, siCheck).Size(11, 11).TextColor(fg)
-		}
+		sCheckDisc(c, p, fg, on)
 		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg).MaxLines(1)
 	})
 	return b.Clicked()
+}
+
+func sCheckDisc(c *ui.Context, p *theme.Palette, fg ui.Color, on bool) {
+	disc := ui.Box(c).Size(13, 13).Radius(6.5).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
+	if on {
+		disc.Background(fg).Border(sgRule, fg)
+	} else {
+		disc.Border(sgRule, fg.Alpha(0.55))
+	}
+	disc.Children(func() {
+		if on {
+			ui.Icon(c, msgIc3Check).Size(9, 9).TextColor(p.Card)
+		}
+	})
 }
 
 // sItem is a thing in a group (a project, a host, a secret): what it is
