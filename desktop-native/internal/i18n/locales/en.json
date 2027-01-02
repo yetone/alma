@@ -216,6 +216,12 @@
             "looping": "Looping",
             "loopMeta": "Every {{mins}} min · run {{count}}"
         },
+        "botPicker": {
+            "default": "Default",
+            "choose": "Choose bot",
+            "speakingAs": "Chat with {{name}}",
+            "title": "Bot for this chat"
+        },
         "linkMenu": {
             "unknownAlma": "This link doesn't lead anywhere in Alma",
             "open": "Open Link",
@@ -4171,6 +4177,8 @@
             "spaceName": "Workspace name",
             "spaceRename": "Rename",
             "spaceMove": "Workspace",
+            "spaceDefaultBot": "Default bot",
+            "spaceDefaultBotNamed": "Default bot: {{name}}",
             "filterAdd": "Add {{name}} to the filter",
             "filterDrop": "Take {{name}} out of the filter",
             "autoSettleOn": "Mark Done when inactive",

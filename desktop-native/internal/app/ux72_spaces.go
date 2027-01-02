@@ -32,8 +32,9 @@ const (
 )
 
 type ux72Space struct {
-	ID, Name string
-	Projects []string
+	ID, Name     string
+	Projects     []string
+	DefaultBotID string
 }
 
 var (
@@ -53,7 +54,8 @@ func (a *App) ux72Spaces() []ux72Space {
 			continue
 		}
 		name, _ := m["name"].(string)
-		sp := ux72Space{ID: id, Name: name}
+		defBot, _ := m["defaultBotId"].(string)
+		sp := ux72Space{ID: id, Name: name, DefaultBotID: strings.TrimSpace(defBot)}
 		ps, _ := m["projects"].([]any)
 		for _, p := range ps {
 			if s, ok := p.(string); ok && s != "" {
@@ -72,7 +74,11 @@ func (a *App) ux72Save(sps []ux72Space) {
 		for _, p := range sp.Projects {
 			ps = append(ps, p)
 		}
-		raw = append(raw, map[string]any{"id": sp.ID, "name": sp.Name, "projects": ps})
+		entry := map[string]any{"id": sp.ID, "name": sp.Name, "projects": ps}
+		if sp.DefaultBotID != "" {
+			entry["defaultBotId"] = sp.DefaultBotID
+		}
+		raw = append(raw, entry)
 	}
 	a.sbSaveUI(map[string]any{ux72UIKey: raw})
 	a.ux72Changed()
@@ -122,6 +128,7 @@ func (a *App) ux72Scopes() ([]string, bool) {
 // goes.
 func (a *App) ux72Select(id string) {
 	a.nwScopeSet("", id)
+	a.cmpBotHomeReset()
 	a.ux72Changed()
 }
 
@@ -149,6 +156,58 @@ func (a *App) ux72Rename(id, name string) {
 		}
 	}
 	a.ux72Save(sps)
+}
+
+// ux72SetBot binds a default custom bot ("" to clear) to workspace id.
+func (a *App) ux72SetBot(id, botID string) {
+	botID = strings.TrimSpace(botID)
+	sps := a.ux72Spaces()
+	changed := false
+	for i := range sps {
+		if sps[i].ID == id {
+			if sps[i].DefaultBotID != botID {
+				sps[i].DefaultBotID = botID
+				changed = true
+			}
+		}
+	}
+	if changed {
+		a.ux72Save(sps)
+		if cur := a.ux72Cur(); cur != nil && cur.ID == id {
+			a.cmpBotHomeReset()
+		}
+	}
+}
+
+// ux72DefaultBotID resolves the bound enabled custom bot for wsID (or the
+// currently picked workspace when wsID belongs to none).
+func (a *App) ux72DefaultBotID(wsID string) string {
+	var cand string
+	foundSpace := false
+	if wsID != "" {
+		root := a.ux39Root(wsID)
+		if spID := a.ux72SpaceOf(root); spID != "" {
+			foundSpace = true
+			for _, sp := range a.ux72Spaces() {
+				if sp.ID == spID {
+					cand = sp.DefaultBotID
+					break
+				}
+			}
+		}
+	}
+	if !foundSpace {
+		if cur := a.ux72Cur(); cur != nil {
+			cand = cur.DefaultBotID
+		}
+	}
+	if cand == "" {
+		return ""
+	}
+	if b := a.botByID(cand); b != nil && b.Enabled && !b.IsDefault {
+		return b.ID
+	}
+	return ""
 }
 
 // ux72Delete drops workspace id; its projects stay, under All.

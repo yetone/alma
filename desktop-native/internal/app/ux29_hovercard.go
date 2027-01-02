@@ -20,6 +20,7 @@ import (
 type ux29Line struct {
 	icon *ui.SVG
 	text string
+	bot  *api.BotProfile
 	// ptype/picon, for the model line: the provider's logo instead of
 	// icon, as the model picker shows it (after T3Code #31527).
 	ptype, picon string
@@ -29,6 +30,9 @@ type ux29Line struct {
 // ux29Lines is what the card says about t under its title.
 func (a *App) ux29Lines(t *api.Thread, now time.Time) []ux29Line {
 	var out []ux29Line
+	if bot := a.botChatForThread(t); bot != nil {
+		out = append(out, ux29Line{bot: bot, text: bot.Name})
+	}
 	if t.WorkspaceID != nil && *t.WorkspaceID != "" {
 		out = append(out, ux29Line{icon: luFolder, text: a.sbWsDisplayName(t.WorkspaceID)})
 	}
@@ -110,7 +114,9 @@ func (a *App) ux29Card(c *ui.Context, p *theme.Palette, row ui.Element, t *api.T
 							fg = p.Destructive
 						}
 						ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-							if l.ptype != "" {
+							if l.bot != nil {
+								sbBotFace(c, p, l.bot, 12)
+							} else if l.ptype != "" {
 								provLogo(c, p, l.ptype, l.picon, 12, fg)
 							} else {
 								ui.Icon(c, l.icon).Size(12, 12).Shrink(0).TextColor(fg)

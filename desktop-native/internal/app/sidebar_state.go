@@ -629,6 +629,7 @@ type sbMeta struct {
 	snoozedUntil        time.Time
 	snoozeReason        string
 	BotDm               string         // the bot whose chat it is or was (bots_new_chat.go)
+	BotChat             string         // non-default bot bound to a regular/workspace chat (composer_bot.go)
 	CronFor             string         // the conversation a routine's run belongs to (cron_postback.go)
 	CronFollowUp        bool           // a routine's run the person wrote in: listed (X: @bxgz233)
 	chatWindows         map[string]any // read only: chatview_gauge_chatwin.go
@@ -677,6 +678,7 @@ func sbThreadMeta(t *api.Thread) sbMeta {
 		SnoozedUntil    string          `json:"snoozedUntil"`
 		SnoozeReason    string          `json:"snoozeReason"`
 		BotDm           json.RawMessage `json:"botDm"`
+		BotChat         json.RawMessage `json:"botChat"`
 		ContextWindows  json.RawMessage `json:"contextWindows"`
 	}
 	err := json.Unmarshal(t.Metadata, &raw)
@@ -715,6 +717,13 @@ func sbThreadMeta(t *api.Thread) sbMeta {
 			}
 			_ = json.Unmarshal(raw.BotDm, &dm)
 			m.BotDm = dm.BotID
+		}
+		if len(raw.BotChat) > 0 {
+			var bc struct {
+				BotID string `json:"botId"`
+			}
+			_ = json.Unmarshal(raw.BotChat, &bc)
+			m.BotChat = bc.BotID
 		}
 		if len(raw.ContextWindows) > 0 {
 			var windows map[string]any // not &m: a cached read would put m on the heap

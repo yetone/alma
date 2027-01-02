@@ -1007,8 +1007,14 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 					lit.lightAll(marks...)
 					return a.gwcRedact(tt, tfg, gwcBar)
 				}, arrow)
-				if tag, ok := a.sbProjectTag(c, p, t); ok && (a.sbBusy(id) || unread && !canArchive) {
-					tag.MarginEnd(9.75) // clear of the spinner/dot at the row's end
+				botTag, botOK := a.sbChatBotTag(c, p, t)
+				projTag, projOK := a.sbProjectTag(c, p, t)
+				if a.sbBusy(id) || unread && !canArchive {
+					if projOK {
+						projTag.MarginEnd(9.75) // clear of the spinner/dot at the row's end
+					} else if botOK {
+						botTag.MarginEnd(9.75) // clear of the spinner/dot at the row's end
+					}
 				}
 				lit.lightAll(a.sbDraftPen(c, p, id, 12))
 			}

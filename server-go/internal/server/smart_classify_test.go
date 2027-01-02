@@ -30,6 +30,7 @@ func TestCollectAlmaSmartSessions(t *testing.T) {
 		INSERT INTO chat_threads (id, title, workspace_id, is_incognito, metadata, updated_at) VALUES ('t_inc', 'Secret', NULL, 1, '{}', '2026-12-29T03:00:00Z');
 		INSERT INTO chat_threads (id, title, workspace_id, is_incognito, metadata, updated_at) VALUES ('t_side', 'Side', NULL, 0, '{"sideChat":{"pane":"p1"}}', '2026-12-29T03:00:00Z');
 		INSERT INTO chat_threads (id, title, workspace_id, is_incognito, metadata, updated_at) VALUES ('t_bot', 'Bot DM', NULL, 0, '{"botDm":{"botId":"b1"}}', '2026-12-29T03:00:00Z');
+		INSERT INTO chat_threads (id, title, workspace_id, is_incognito, metadata, updated_at) VALUES ('t3', 'Exam prep', 'w1', 0, '{"botChat":{"botId":"b1"}}', '2026-12-29T02:30:00Z');
 	`)
 
 	s := &Server{db: db}
@@ -37,21 +38,24 @@ func TestCollectAlmaSmartSessions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("collectAlmaSmartSessions failed: %v", err)
 	}
-	if len(sessions) != 2 || len(active) != 2 {
-		t.Fatalf("want 2 active sessions, got %d / %d: %+v", len(sessions), len(active), sessions)
+	if len(sessions) != 3 || len(active) != 3 {
+		t.Fatalf("want 3 active sessions, got %d / %d: %+v", len(sessions), len(active), sessions)
 	}
-	// Ordered by updated_at DESC: t2 first, then t1.
-	if sessions[0].ID != "t2" {
-		t.Fatalf("expected t2 first, got %+v", sessions[0])
+	// Ordered by updated_at DESC: t3 (regular botChat), t2, then t1.
+	if sessions[0].ID != "t3" || sessions[0].Workspace != "Alma" {
+		t.Fatalf("expected t3 first, got %+v", sessions[0])
 	}
-	if sessions[0].Snippet != "Plan a 4-day trip to Kyoto / Add ramen spots near Gion" {
-		t.Fatalf("unexpected t2 snippet: %q", sessions[0].Snippet)
+	if sessions[1].ID != "t2" {
+		t.Fatalf("expected t2 second, got %+v", sessions[1])
 	}
-	if sessions[1].ID != "t1" || sessions[1].Workspace != "Alma" || sessions[1].Snippet != "Investigating dropped websocket pings" {
-		t.Fatalf("unexpected t1 session: %+v", sessions[1])
+	if sessions[1].Snippet != "Plan a 4-day trip to Kyoto / Add ramen spots near Gion" {
+		t.Fatalf("unexpected t2 snippet: %q", sessions[1].Snippet)
 	}
-	if len(sessions[1].Labels) != 1 || sessions[1].Labels[0] != "bug" {
-		t.Fatalf("expected bug label on t1, got %+v", sessions[1].Labels)
+	if sessions[2].ID != "t1" || sessions[2].Workspace != "Alma" || sessions[2].Snippet != "Investigating dropped websocket pings" {
+		t.Fatalf("unexpected t1 session: %+v", sessions[2])
+	}
+	if len(sessions[2].Labels) != 1 || sessions[2].Labels[0] != "bug" {
+		t.Fatalf("expected bug label on t1, got %+v", sessions[2].Labels)
 	}
 }
 

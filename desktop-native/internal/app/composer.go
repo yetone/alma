@@ -407,6 +407,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 					more = a.cmpMore(c, p, key, cmpMoreFor{home: home, tools: tools, noFiles: attDisabled, disabled: busy})
 					if tools && !sideDock {
 						a.cmpWorkspace(c, p, key, busy)
+						a.cmpBotAction(c, p, key, home, busy)
 					}
 					a.cmpGoalAction(c, p, key, cur, false, more) // held by the server until the turn ends
 					if tools {

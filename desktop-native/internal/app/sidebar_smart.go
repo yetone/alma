@@ -872,8 +872,13 @@ func (a *App) sbSmartNewChat(categoryID string) {
 		a.sbSmartToggleCollapsed(categoryID)
 	}
 	level := a.newChatLevel(a.pickModelFor("")) // new_chat_level.go
+	botID := a.ux72DefaultBotID("")
 	go func() {
-		t, err := createChatAt(a.ctx, cl, level, map[string]any{"title": api.NewThreadTitle})
+		body := map[string]any{"title": api.NewThreadTitle}
+		if botID != "" {
+			body["botId"] = botID
+		}
+		t, err := createChatAt(a.ctx, cl, level, body)
 		a.update(func() {
 			if err != nil {
 				a.showError(i18n.T("errors.createChat", "Couldn't create chat: {{error}}", "error", err.Error()))
