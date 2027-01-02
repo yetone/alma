@@ -61,7 +61,8 @@ type cmpState struct {
 	flushing   map[string]bool
 
 	ws    *cmpWsState    // the workspace selector (composer_workspace.go)
-	slash *cmpSlashState // the slash picker (composer_slash.go)
+	slash   *cmpSlashState            // the active slash picker (composer_slash.go)
+	slashes map[string]*cmpSlashState // per composer key so side chat / split panes stay isolated
 	refs  *cmpRefState   // the @ reference picker (composer_refs.go)
 
 	// the reference-token ranges for the text they were found in

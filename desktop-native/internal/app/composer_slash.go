@@ -138,17 +138,29 @@ type cmpSlashState struct {
 	ptr            cmpPtrGate
 }
 
-func (a *App) cmpSlashS() *cmpSlashState {
-	if a.cmp.slash == nil {
-		a.cmp.slash = &cmpSlashState{hov: -1}
+func (a *App) cmpSlashS(key string) *cmpSlashState {
+	if a.cmp.slashes == nil {
+		a.cmp.slashes = map[string]*cmpSlashState{}
 	}
-	return a.cmp.slash
+	s := a.cmp.slashes[key]
+	if s == nil {
+		s = &cmpSlashState{hov: -1}
+		a.cmp.slashes[key] = s
+	}
+	return s
+}
+
+func (a *App) cmpSlashNoteActive(s *cmpSlashState) {
+	if s.match || a.cmp.slash == nil || a.cmp.slash == s {
+		a.cmp.slash = s
+	}
 }
 
 // cmpSlashRefresh finds the trigger and filters the items again, only
 // when the text, the thread, expansion toggles, or the lists changed.
 func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
-	s := a.cmpSlashS()
+	s := a.cmpSlashS(key)
+	defer a.cmpSlashNoteActive(s)
 	a.tkSlashLoad(key, text)
 	if s.key == key && s.text == text && s.sig.Equal(a.cmp.listsAt) && s.tkGen == a.tk.slashGen && s.items != nil && s.expandRev == 0 {
 		return s
@@ -419,7 +431,7 @@ func (b cmpSlashByScore) Swap(i, j int) {
 // cmpSlashKey is PromptsPicker's capture-phase keydown while it is open
 // with items: move, pick, close.
 func (a *App) cmpSlashKey(key string, k ui.TextKey, submit func(string) bool) bool {
-	s := a.cmp.slash
+	s := a.cmp.slashes[key]
 	if s == nil || s.key != key || !s.p.open || len(s.items) == 0 {
 		return false
 	}
@@ -542,7 +554,7 @@ func cmpSlashJoinTail(head, tail string) string {
 
 // cmpSlashPickHead picks it into the text before the caret.
 func (a *App) cmpSlashPickHead(key string, it cmpSlashItem, input string, submit func(string) bool) string {
-	s := a.cmpSlashS()
+	s := a.cmpSlashS(key)
 	s.dismissed = true
 	base := input
 	if at, _, _, ok := cmpSlashFind(input); ok {
