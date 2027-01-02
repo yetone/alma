@@ -37,6 +37,7 @@ import {
     cosineSimilarity,
     localDateKey,
     nearDuplicates,
+    normalizeMemoryContent,
     parseDailyTime,
     parseMergeResponse,
     pickRepresentative,
@@ -774,7 +775,8 @@ export class MemorySleepService {
         }
         if (usage) this.recordTokenUsage(usage);
 
-        const { deleteIds, synthesize } = parseMergeResponse(raw, cluster);
+        const parsedMerge = parseMergeResponse(raw, cluster);
+        let { deleteIds, synthesize } = parsedMerge;
         if (deleteIds.length === 0 && synthesize.length === 0) return 0;
 
         // Hard invariant: cluster must not vanish. If the model wants to
@@ -784,6 +786,29 @@ export class MemorySleepService {
             console.warn('[MemorySleep] Layer 3 wanted to delete entire cluster with no synthesis; aborting');
             return 0;
         }
+
+        // A merge must not add copies or grow the cluster (#1719).
+        deleteIds = [...new Set(deleteIds)];
+        const seenContent = new Map<string, string | undefined>();
+        for (const m of remaining) {
+            const key = normalizeMemoryContent(m.content);
+            if (!seenContent.has(key)) seenContent.set(key, m.id);
+        }
+        let duplicateSurvivor: string | undefined;
+        synthesize = synthesize.filter(item => {
+            const key = normalizeMemoryContent(item.content);
+            if (seenContent.has(key)) {
+                duplicateSurvivor ??= seenContent.get(key);
+                return false;
+            }
+            seenContent.set(key, undefined);
+            return true;
+        });
+        if (synthesize.length > deleteIds.length) {
+            console.warn('[MemorySleep] Layer 3 wanted to write more memories than it archives; aborting');
+            return 0;
+        }
+        if (deleteIds.length === 0) return 0;
 
         // Insert synthesized memories first so we have an id to point
         // mergedInto at. We support multiple synthesis entries (e.g. the
@@ -844,7 +869,7 @@ export class MemorySleepService {
         // Pick the mergedInto pointer. Prefer the first synthesized survivor
         // if any (so the archive UI shows "merged into <new aggregate>").
         // Otherwise fall back to the highest-ranked unchanged remainder.
-        const survivorId = synthesizedIds[0] ?? remaining.sort((a, b) => survivorRank(b) - survivorRank(a))[0]?.id;
+        const survivorId = synthesizedIds[0] ?? duplicateSurvivor ?? remaining.sort((a, b) => survivorRank(b) - survivorRank(a))[0]?.id;
 
         if (this.dryRunReport) {
             for (const id of deleteIds) {

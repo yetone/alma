@@ -1472,6 +1472,44 @@ func (s *Sleep) layer3Merge(ctx context.Context, cluster []*sleepMemory, runID s
 		log.Printf("[MemorySleep] Layer 3 wanted to delete entire cluster with no synthesis; aborting")
 		return 0, nil
 	}
+	// A merge must not add copies or grow the cluster (#1719).
+	uniqueDeletes := make([]string, 0, len(deleteIDs))
+	seenDeletes := map[string]bool{}
+	for _, id := range deleteIDs {
+		if !seenDeletes[id] {
+			seenDeletes[id] = true
+			uniqueDeletes = append(uniqueDeletes, id)
+		}
+	}
+	deleteIDs = uniqueDeletes
+	seenContent := map[string]string{}
+	for _, m := range remaining {
+		key := normalizeMemoryContent(m.content)
+		if _, ok := seenContent[key]; !ok {
+			seenContent[key] = m.id
+		}
+	}
+	var duplicateSurvivor *string
+	keptSynth := make([]synthItem, 0, len(synth))
+	for _, it := range synth {
+		key := normalizeMemoryContent(it.content)
+		if id, ok := seenContent[key]; ok {
+			if id != "" && duplicateSurvivor == nil {
+				duplicateSurvivor = &id
+			}
+			continue
+		}
+		seenContent[key] = ""
+		keptSynth = append(keptSynth, it)
+	}
+	synth = keptSynth
+	if len(synth) > len(deleteIDs) {
+		log.Printf("[MemorySleep] Layer 3 wanted to write %d memories for %d archived; aborting", len(synth), len(deleteIDs))
+		return 0, nil
+	}
+	if len(deleteIDs) == 0 {
+		return 0, nil
+	}
 	var synthesized []string
 	var sourceIDs []any
 	if len(deleteIDs) > 0 {
@@ -1518,6 +1556,8 @@ func (s *Sleep) layer3Merge(ctx context.Context, cluster []*sleepMemory, runID s
 	var survivor *string
 	if len(synthesized) > 0 {
 		survivor = &synthesized[0]
+	} else if duplicateSurvivor != nil {
+		survivor = duplicateSurvivor
 	} else if len(remaining) > 0 {
 		r, err := sortByRank(remaining)
 		if err != nil {
