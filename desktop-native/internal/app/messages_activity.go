@@ -718,6 +718,36 @@ func msgThinkSeconds(m *api.Message, ph *msgPhase) int {
 	return max(1, int(math.Round(ms/1000)))
 }
 
+// msgRunThinkSeconds is the thinking time of a run that holds tool calls as
+// well as thoughts: every thinking phase's reasoning stamps added up, or,
+// when they carry none, what the phase labels show (a lone thinking phase
+// falls back to the message-level duration through secsFor).
+func msgRunThinkSeconds(m *api.Message, phases []msgPhase, secsFor func(*msgPhase) int) int {
+	ms, found := 0.0, false
+	for i := range phases {
+		if phases[i].kind != "thinking" {
+			continue
+		}
+		for _, idx := range phases[i].items {
+			var d float64
+			if msgRawField(&m.Message.Parts[idx], "reasoningDurationMs", &d) && d >= 0 {
+				ms += d
+				found = true
+			}
+		}
+	}
+	if found && ms > 0 {
+		return max(1, int(math.Round(ms/1000)))
+	}
+	total := 0
+	for i := range phases {
+		if phases[i].kind == "thinking" {
+			total += secsFor(&phases[i])
+		}
+	}
+	return total
+}
+
 // msgPhaseLabel is phaseLabel: present progressive while live, past tense
 // in history.
 func msgPhaseLabel(m *api.Message, ph *msgPhase, live bool, secs int) (string, string) {
@@ -1021,6 +1051,16 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 					title := a.tgsAlmaFor(m, g, !live && !turnStreaming)
 					if title == "" {
 						title = msgPlural("activity.toolsUsed", "{{count}} tool used", "{{count}} tools used", units)
+					}
+					// A run that also thought — thinking phases folded among
+					// the tool calls — still says so: with the tool count
+					// alone a folded agent turn reads as if the model never
+					// thought at all.
+					if thinkingPhases > 0 {
+						if s := msgRunThinkSeconds(m, phases, secsFor); s > 0 {
+							title += " · " + i18n.T("activity.phase.thought", "Thought") + " " +
+								i18n.T("activity.phase.thoughtFor", "for {{seconds}}s", "seconds", s)
+						}
 					}
 					ui.Text(c, title).
 						FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(labelFg).MaxLines(1).Ellipsis("…").Shrink(1)
