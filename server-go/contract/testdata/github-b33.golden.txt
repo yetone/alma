@@ -20,8 +20,7 @@ merge rebase -> 200 {"success":true}
 merge default -> 200 {"success":true}
   gh pr merge 7 --squash
   row 7 http://127.0.0.1:9/o/r/pull/7 MERGED main
-merge bad method -> 200 {"success":true}
-  gh pr merge 7 --5
+merge bad method -> 400 {"error":"Invalid merge method. Must be \"merge\", \"squash\", or \"rebase\""}
   row 7 http://127.0.0.1:9/o/r/pull/7 MERGED main
 close -> 200 {"success":true}
   gh pr close 7

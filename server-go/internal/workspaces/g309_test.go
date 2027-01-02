@@ -158,6 +158,34 @@ func TestG309PRRoutes(t *testing.T) {
 		t.Fatalf("merged state: %v", state)
 	}
 
+	// Reject option injection in merge method, baseBranch, and branch lookup without invoking gh/git.
+	for _, body := range []string{
+		`{"method":"admin"}`,
+		`{"method":"delete-branch"}`,
+		`{"method":"body-file=/etc/passwd"}`,
+		`{"method":5}`,
+		`{"method":null}`,
+		`{"method":""}`,
+	} {
+		o := routetest.Obj(t, r, http.MethodPost, "/api/workspaces/w/github/pr/merge", body, 400)
+		msg, _ := o.Val("error").(string)
+		if !strings.Contains(msg, "Invalid merge method") {
+			t.Fatalf("merge %s: %v", body, o)
+		}
+	}
+	if o := routetest.Obj(t, r, http.MethodPost, "/api/workspaces/w/github/pr", `{"title":"T","baseBranch":"--web"}`, 400); o.Val("error") != "Invalid base branch" {
+		t.Fatalf("create bad base: %v", o)
+	}
+	if _, err := db.Exec(`INSERT INTO workspaces (id, path, name, show_in_list, is_worktree, worktree_branch, created_at, updated_at) VALUES ('w-opt', ?, 'P2', 1, 1, '--web', 'c', 'u')`, wsDir); err != nil {
+		t.Fatal(err)
+	}
+	if got := routetest.Want(t, r, http.MethodGet, "/api/workspaces/w-opt/github/pr", "", 200); got != nil {
+		t.Fatalf("getPR option branch: %v", got)
+	}
+	if b, _ := os.ReadFile(logPath); len(b) != 0 {
+		t.Fatalf("expected no gh/git calls for rejected option inputs, got: %s", b)
+	}
+
 	// libuv looks in the spawn's cwd before PATH (Windows only).
 	if runtime.GOOS == "windows" {
 		local := g309Tool(t, wsDir, "gh")

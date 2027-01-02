@@ -17,7 +17,7 @@ import {
     renameBranch,
     withoutCredentials,
 } from './gitService';
-import { hasUnpushedCommits, pushBranch } from './githubService';
+import { createPR, getPRForBranch, hasUnpushedCommits, isValidMergeMethod, mergePR, pushBranch } from './githubService';
 
 const prefs = gitPrefs({ git: { defaultRemote: ' fork ', defaultBaseBranch: 'release', branchPrefix: 'team/', pushAfterCommit: true } });
 
@@ -408,5 +408,25 @@ describe('local Git workflows', () => {
         git(repo, 'commit', '-qm', 'more');
         expect(await pushBranch(repo, 'other')).toEqual({ success: true });
         expect(git(origin, 'rev-parse', 'other')).toBe(git(repo, 'rev-parse', 'other'));
+    });
+
+    it('rejects option injection in mergePR, pushBranch, hasUnpushedCommits, getPRForBranch, and createPR', async () => {
+        for (const ok of ['merge', 'squash', 'rebase']) {
+            expect(isValidMergeMethod(ok)).toBe(true);
+        }
+        for (const bad of ['admin', 'delete-branch', 'auto', 'body-file=/etc/passwd', '', null, 5]) {
+            expect(isValidMergeMethod(bad)).toBe(false);
+            const res = await mergePR(repo, 7, bad as never);
+            expect(res.success).toBe(false);
+            expect(res.error).toContain('Invalid merge method');
+        }
+
+        await expect(pushBranch(repo, 'main', false, '--receive-pack=false')).rejects.toThrow('Invalid git remote');
+        await expect(pushBranch(repo, '--delete', true, 'origin')).rejects.toThrow('Invalid branch name');
+        await expect(pushBranch(repo, ':main', false, 'origin')).rejects.toThrow('Invalid branch name');
+        expect(await hasUnpushedCommits(repo, '--all', 'origin')).toBe(false);
+        expect(await hasUnpushedCommits(repo, 'main', '--all')).toBe(false);
+        expect(await getPRForBranch(repo, '--web')).toBeNull();
+        await expect(createPR(repo, { title: 'T', baseBranch: '--web' })).rejects.toThrow('Invalid base branch');
     });
 });

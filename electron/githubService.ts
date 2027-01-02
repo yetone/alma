@@ -161,8 +161,17 @@ export async function getRemoteInfo(cwd: string): Promise<RemoteInfo | null> {
     }
 }
 
+const VALID_MERGE_METHODS = new Set<string>(['merge', 'squash', 'rebase']);
+
+export function isValidMergeMethod(value: unknown): value is 'merge' | 'squash' | 'rebase' {
+    return typeof value === 'string' && VALID_MERGE_METHODS.has(value);
+}
+
 // Create a pull request
 export async function createPR(cwd: string, input: CreatePRInput): Promise<PRInfo> {
+    if (input.baseBranch && (input.baseBranch.startsWith('-') || input.baseBranch.includes('\0'))) {
+        throw new Error('Invalid base branch');
+    }
     const args = ['pr', 'create', '--title', input.title];
 
     if (input.body) {
@@ -196,6 +205,9 @@ export async function createPR(cwd: string, input: CreatePRInput): Promise<PRInf
 
 // Get PR for the current branch
 export async function getPRForBranch(cwd: string, branch: string): Promise<PRInfo | null> {
+    if (!branch || branch.startsWith('-') || branch.includes('\0')) {
+        return null;
+    }
     try {
         const output = await runGh(cwd, [
             'pr',
@@ -272,6 +284,12 @@ function parsePRJson(output: string): PRInfo {
 // Note: We don't use --delete-branch because in worktree setups, main is often checked out
 // in another worktree and git will fail. The PostMergeDialog handles worktree cleanup instead.
 export async function mergePR(cwd: string, prNumber: number, method: 'merge' | 'squash' | 'rebase' = 'squash'): Promise<{ success: boolean; error?: string }> {
+    if (!isValidMergeMethod(method)) {
+        return {
+            success: false,
+            error: 'Invalid merge method. Must be "merge", "squash", or "rebase"',
+        };
+    }
     try {
         const args = ['pr', 'merge', prNumber.toString(), `--${method}`];
         await runGh(cwd, args);
@@ -299,12 +317,17 @@ export async function closePR(cwd: string, prNumber: number): Promise<{ success:
 
 // Push current branch to remote (needed before creating PR)
 export async function pushBranch(cwd: string, branch: string, force: boolean = false, remote = 'origin'): Promise<{ success: boolean; error?: string }> {
+    if (!remote || remote.startsWith('-') || remote.includes('\0')) {
+        throw new Error('Invalid git remote');
+    }
+    if (!branch || branch.startsWith('-') || branch.includes(':') || branch.includes('\0')) {
+        throw new Error('Invalid branch name');
+    }
     try {
-        // Git reads a bare branch named "+x" as "force-push x", so name both sides.
-        const args = ['push', remote, force ? branch : `refs/heads/${branch}:refs/heads/${branch}`];
-        if (force) {
-            args.splice(1, 0, '--force');
-        }
+        // Git reads a bare branch named "+x" as "force-push x", so name both sides,
+        // and separate options from remote/refspec with "--".
+        const refspec = `refs/heads/${branch}:refs/heads/${branch}`;
+        const args = ['push', ...(force ? ['--force'] : []), '--', remote, refspec];
         // Use git push directly since gh doesn't have a push command
         return new Promise((resolve, reject) => {
             const gitProcess = spawn('git', args, {
@@ -456,6 +479,9 @@ export async function getFailedCILogs(cwd: string, prNumber: number): Promise<{ 
 
 // Check if branch has unpushed commits
 export async function hasUnpushedCommits(cwd: string, branch: string, remote = 'origin'): Promise<boolean> {
+    if (!remote || remote.startsWith('-') || remote.includes('\0') || !branch || branch.startsWith('-') || branch.includes(':') || branch.includes('\0')) {
+        return false;
+    }
     try {
         const output = await new Promise<string>((resolve, reject) => {
             const gitProcess = spawn('git', ['rev-list', '--count', `${remote}/${branch}..${branch}`], {
