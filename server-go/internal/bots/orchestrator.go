@@ -412,6 +412,18 @@ func (o *Orchestrator) GetRoom(ctx context.Context, threadID string) (*BotRoomSu
 	return &r, nil
 }
 
+// limitRoomText counts runes, as generated room titles do. A byte limit
+// can split the last character of a name or description.
+func limitRoomText(s string, maxRunes int) string {
+	for i := range s {
+		if maxRunes == 0 {
+			return s[:i]
+		}
+		maxRunes--
+	}
+	return s
+}
+
 // CreateRoom creates a thread and binds a Bot Room + member roster to it.
 func (o *Orchestrator) CreateRoom(ctx context.Context, in CreateRoomInput) (*BotRoomSummary, error) {
 	host := o.getHost()
@@ -427,14 +439,8 @@ func (o *Orchestrator) CreateRoom(ctx context.Context, in CreateRoomInput) (*Bot
 		return nil, err
 	}
 
-	title := strings.TrimSpace(in.Title)
-	if len(title) > 120 {
-		title = title[:120]
-	}
-	desc := strings.TrimSpace(in.Description)
-	if len(desc) > 600 {
-		desc = desc[:600]
-	}
+	title := limitRoomText(strings.TrimSpace(in.Title), 120)
+	desc := limitRoomText(strings.TrimSpace(in.Description), 600)
 	// Every new room is a group chat; a mode sent by an old client is ignored.
 	mode := "group"
 	maxTurns := clampTurnCap(in.MaxConsecutiveTurns, 8)
@@ -480,10 +486,7 @@ func (o *Orchestrator) CreateRoom(ctx context.Context, in CreateRoomInput) (*Bot
 		for _, b := range resolved {
 			names = append(names, b.Name)
 		}
-		title = GroupRoomTitle(names)
-		if len([]rune(title)) > 120 {
-			title = string([]rune(title)[:120])
-		}
+		title = limitRoomText(GroupRoomTitle(names), 120)
 		if title == "" {
 			title = "Group"
 		}
@@ -566,10 +569,7 @@ func (o *Orchestrator) UpdateRoom(ctx context.Context, threadID string, in Updat
 
 	title := existing.Title
 	if in.Title != nil {
-		t := strings.TrimSpace(*in.Title)
-		if len(t) > 120 {
-			t = t[:120]
-		}
+		t := limitRoomText(strings.TrimSpace(*in.Title), 120)
 		if t == "" {
 			return nil, berr(400, "Room title cannot be empty")
 		}
@@ -577,11 +577,7 @@ func (o *Orchestrator) UpdateRoom(ctx context.Context, threadID string, in Updat
 	}
 	desc := existing.Description
 	if in.Description != nil {
-		d := strings.TrimSpace(*in.Description)
-		if len(d) > 600 {
-			d = d[:600]
-		}
-		desc = d
+		desc = limitRoomText(strings.TrimSpace(*in.Description), 600)
 	}
 	mode := existing.Mode
 	if in.Mode != nil && validRoomModes[*in.Mode] {

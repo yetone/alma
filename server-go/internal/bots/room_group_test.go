@@ -308,6 +308,33 @@ func TestCreateRoomIsGroupWithAutoTitle(t *testing.T) {
 	}
 }
 
+func TestRoomTextLimitsCountRunes(t *testing.T) {
+	g := newGroupFixture(t)
+	// Each field is one byte over the old byte limit, well below the rune limit.
+	title := "A" + strings.Repeat("中", 40)
+	desc := "B" + strings.Repeat("文", 200)
+	room, err := g.orch.CreateRoom(g.ctx, CreateRoomInput{Title: title, Description: desc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if room.Title != title || room.Description != desc {
+		t.Errorf("create: saved %d and %d bytes, want %d and %d", len(room.Title), len(room.Description), len(title), len(desc))
+	}
+
+	for _, ch := range []string{"😄", "a"} {
+		wantTitle := strings.Repeat(ch, 120)
+		wantDesc := strings.Repeat(ch, 600)
+		title, desc := wantTitle+"x", wantDesc+"x"
+		updated, err := g.orch.UpdateRoom(g.ctx, room.ThreadID, UpdateRoomInput{Title: &title, Description: &desc})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if updated.Title != wantTitle || updated.Description != wantDesc {
+			t.Errorf("update with %q: want the first 120 title and 600 description runes", ch)
+		}
+	}
+}
+
 func TestRoomRestates(t *testing.T) {
 	alma := "别 逗 你 爻 光 姐 笑 了\n\n还真按顺序来了 😄"
 	for _, c := range []struct {
