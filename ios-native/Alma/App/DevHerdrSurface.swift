@@ -357,6 +357,11 @@ enum DevHerdrFixture {
         // workspace styles (chips, cards, deck); one waits on you.
         // "deep" has them in folders of folders, for the tree.
         let many = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_SPACES"]
+        if many == "single" {
+            spaces.removeAll { $0["workspace_id"] != "w1" }
+            tabs.removeAll { $0["workspace_id"] != "w1" }
+            panes.removeAll { $0["workspace_id"] != "w1" }
+        }
         if many == "1" || many == "deep" {
             let over = many == "deep" ? ["lab/", "lab/x/", "lab/x/", "work/", "work/", "", "work/airpods/"] : []
             for (i, name) in ["nextai-translator", "x-rewind", "x-hands", "naive-ai", "glean", "airpods", "cumora"].enumerated() {

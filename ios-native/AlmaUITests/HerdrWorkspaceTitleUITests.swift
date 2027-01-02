@@ -9,6 +9,21 @@ final class HerdrWorkspaceTitleUITests: XCTestCase {
 
     override func setUp() { continueAfterFailure = false }
 
+    func testMoreOffersASecondWorkspaceInTheHerdrTab() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-phone.use", "both"]
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1",
+                                 "ALMA_DEV_THREADS_HERDR": "1", "ALMA_DEV_HERDR_SPACES": "single"]
+        app.launch()
+        let tab = app.tabBars.buttons["herdr"].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 30))
+        tab.tap()
+        XCTAssertTrue(app.staticTexts["Fix the iOS archive"].firstMatch.waitForExistence(timeout: 30))
+        app.buttons["herdrMore"].firstMatch.tap()
+        XCTAssertTrue(item(app, "New Workspace…").waitForExistence(timeout: 5))
+        XCTAssertTrue(item(app, "Manage Workspaces…").exists)
+    }
+
     func testPicksAWorkspace() { run("light") }
 
     func testPicksAWorkspaceInDark() throws {
