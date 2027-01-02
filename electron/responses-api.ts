@@ -14,6 +14,7 @@ import type { ChatCompletionCreateParamsStreaming, ChatCompletionMessageParam, C
 import type { FunctionParameters } from 'openai/resources/shared';
 import type { Request, Response as ExpressResponse } from 'express';
 import { StreamChunkTimeoutError, withStreamChunkTimeout } from './network';
+import { logProxyBody, proxyDebugEnabled, proxyRequestSummary } from './proxy-debug';
 
 // ============================================================================
 // Types
@@ -382,10 +383,10 @@ export async function handleResponsesApiRequest(req: Request, res: ExpressRespon
     const options: ProxyOptions = typeof optionsOrBaseUrl === 'string' ? { baseUrl: optionsOrBaseUrl, apiKey: apiKey! } : optionsOrBaseUrl;
 
     const startTime = Date.now();
-    console.log(`[Responses API] Request started at ${startTime}`);
-    console.log(`[Responses API] Raw request body:`, JSON.stringify(req.body).slice(0, 2000));
-    // Log each input item's type and role for debugging
-    if (Array.isArray(req.body?.input)) {
+    console.log(`[Responses API] Request: ${proxyRequestSummary(req.body)}`);
+    logProxyBody('Responses API', req.body);
+    // Log each input item's type and role when debugging
+    if (proxyDebugEnabled() && Array.isArray(req.body?.input)) {
         console.log(`[Responses API] Input items (${req.body.input.length}):`);
         req.body.input.forEach((item: { type?: string; role?: string }, i: number) => {
             console.log(`  [${i}] type=${item.type}, role=${item.role}`);
@@ -418,7 +419,7 @@ export async function handleResponsesApiRequest(req: Request, res: ExpressRespon
             `[Responses API] previous_response_id="${body.previous_response_id}" was provided but is not supported by the proxy. Full conversation history must be sent in the input array.`
         );
     }
-    console.log(`[Responses API] Request body:`, JSON.stringify(body).slice(0, 500));
+    logProxyBody('Responses API', body, 'Request body', 500);
 
     const abort = clientAbortController(res);
     try {

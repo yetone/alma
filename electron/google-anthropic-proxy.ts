@@ -15,6 +15,7 @@ import { clientAbortController, PROXY_ABORTED_MESSAGE, type ProxyOptions } from 
 /** A Gemini stream that ended (cleanly) before any candidate carried a finishReason. */
 export const GEMINI_STREAM_TRUNCATED_MESSAGE = 'Upstream stream ended before a finish reason';
 import { anthropicMessagesRequestSchema, type AnthropicMessagesRequestInput } from './anthropic-api';
+import { logProxyBody } from './proxy-debug';
 
 // ============================================================================
 // Types
@@ -496,7 +497,7 @@ async function serveViaGoogle(req: Request, res: ExpressResponse, options: Proxy
     const apiUrl = `${baseUrl}/models/${body.model}:${endpoint}`;
 
     console.log(`[Google Anthropic Proxy] API URL: ${apiUrl}`);
-    console.log(`[Google Anthropic Proxy] Request body:`, JSON.stringify(geminiRequest, null, 2).substring(0, 2000));
+    logProxyBody('Google Anthropic Proxy', geminiRequest, 'Request body', 2000, true);
 
     // Build headers
     const headers: Record<string, string> = {

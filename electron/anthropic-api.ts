@@ -22,6 +22,7 @@ import type { ModelCapabilities } from './model-capabilities';
 import { resolveModelCapabilities, resolveModelCapabilitiesFromString } from './resolve-model-capabilities';
 import { networkFetch, withStreamChunkTimeout, readWithTimeout } from './network';
 import { clientAbortController, PROXY_ABORTED_MESSAGE, PROXY_CHAT_TRUNCATED_MESSAGE, type ProxyOptions } from './responses-api';
+import { logProxyBody, proxyRequestSummary } from './proxy-debug';
 
 /** A Responses API stream that ended before its terminal event (response.completed / incomplete / failed). */
 export const PROXY_RESPONSES_TRUNCATED_MESSAGE = 'Upstream stream ended before response.completed';
@@ -247,8 +248,8 @@ export async function handleAnthropicApiRequest(req: Request, res: ExpressRespon
 
 async function serveAnthropicApiRequest(req: Request, res: ExpressResponse, options: ProxyOptions): Promise<void> {
     const startTime = Date.now();
-    console.log(`[Anthropic API] Request started at ${startTime}`);
-    console.log(`[Anthropic API] Raw request body:`, JSON.stringify(req.body).slice(0, 2000));
+    console.log(`[Anthropic API] Request: ${proxyRequestSummary(req.body)}`);
+    logProxyBody('Anthropic API', req.body);
 
     // Validate request body
     const parseResult = anthropicMessagesRequestSchema.safeParse(req.body);
@@ -806,7 +807,7 @@ async function* runAnthropicStream(body: AnthropicMessagesRequestInput, options:
 
     const payload = await buildAnthropicChatPayload(body, options, true);
 
-    console.log(`[Anthropic API] OpenAI payload:`, JSON.stringify(payload).slice(0, 1000));
+    logProxyBody('Anthropic API', payload, 'OpenAI payload', 1000);
 
     const messageId = generateUniqueId('msg');
     let inputTokens = 0;
@@ -1321,7 +1322,7 @@ async function* runAnthropicStreamViaResponses(body: AnthropicMessagesRequestInp
     let outputTokens = 0;
 
     const request = await buildAnthropicResponsesRequest(body, options, true);
-    console.log(`[Anthropic API/Responses] Payload:`, JSON.stringify(request.payload).slice(0, 1000));
+    logProxyBody('Anthropic API/Responses', request.payload, 'Payload', 1000);
 
     // Make request to Responses API
     const fetchFn = options.customFetch ?? networkFetch;
