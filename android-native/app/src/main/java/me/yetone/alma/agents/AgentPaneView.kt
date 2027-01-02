@@ -1208,9 +1208,13 @@ private fun AgentChatView(
      *  for its answer, a command for its permission. */
     val pendingCalls = model.items.takeLast(40).mapNotNull { item -> item.tool?.takeIf { !it.done } } + subagentCalls
     /** A question the agent asked (AskUserQuestion) still unanswered in the
-     *  transcript: it waits on the person even when herdr calls it done. */
+     *  transcript: it waits on the person even when herdr calls it done.
+     *  Codex panes are excluded: the server already reports both blocking
+     *  request_user_input and queued request_user_input_async as blocked, and
+     *  an async question dismissed with Esc stays `done: false` in the
+     *  transcript. */
     // pi's ask_user_question too (GitHub: alma-releases#566).
-    val asksPerson = pendingCalls.any { it.name in me.yetone.alma.chat.questionToolNames }
+    val asksPerson = pane.agent != "codex" && pendingCalls.any { it.name in me.yetone.alma.chat.questionToolNames }
     val latestPending by rememberUpdatedState(pendingCalls)
     /** The screen ends in a question the agent doesn't report itself
      *  blocked on: pi's /model and its extensions' lists, Claude Code's own

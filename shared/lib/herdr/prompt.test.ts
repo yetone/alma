@@ -103,6 +103,20 @@ describe('a numbered list the agent wrote is no question', () => {
         expect(inputBoxShows(screen)).toBe(true);
         expect(parsePrompt(screen)).toBeNull();
     });
+
+    it('detects Codex queued follow-up async questions and ignores plain queued messages', () => {
+        const queued = '• Queued follow-up inputs\n  ? 2 questions\n    ⇧← to answer\n\n› \n  ? for shortcuts\n';
+        expect(parsePrompt(queued)).toEqual({
+            question: '2 questions waiting',
+            options: [{ number: '1', label: 'Answer questions (⇧←)', selected: false, checked: null, keys: [['shift+left']] }],
+            context: null,
+            submit: null,
+            cursor: null,
+            hints: '⇧← to answer',
+        });
+        expect(inputBoxShows(queued)).toBe(false);
+        expect(parsePrompt('• Queued follow-up inputs\n  fix lint\n  ↑ to edit last queued message\n')).toBeNull();
+    });
 });
 
 describe('omp tool-approval dialog', () => {

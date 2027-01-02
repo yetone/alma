@@ -127,6 +127,46 @@ describe('codexTurn', () => {
         expect(codexTurn(j(ev('task_started'), item('message'), ev('task_complete')))?.state).toBe('done');
         expect(codexTurn(j(ev('task_started'), item('function_call'), ev('turn_aborted')))?.state).toBe('done');
     });
+
+    it('detects blocking request_user_input and unanswered request_user_input_async', () => {
+        const call = (name: string, call_id: string, args: unknown) => ({
+            type: 'response_item',
+            payload: { type: 'function_call', name, call_id, arguments: JSON.stringify(args) },
+        });
+        const out = (call_id: string, output: string) => ({ type: 'response_item', payload: { type: 'function_call_output', call_id, output } });
+        const reply = (arr: unknown[]) => ({
+            type: 'response_item',
+            payload: {
+                type: 'message',
+                role: 'user',
+                content: [{ type: 'input_text', text: `<send_user_message_question_reply>${JSON.stringify(arr)}</send_user_message_question_reply>` }],
+            },
+        });
+        expect(codexTurn(j(ev('task_started'), call('request_user_input', 'c1', { questions: [{ id: 'q', question: 'Pick?' }] })))).toEqual({
+            state: 'working',
+            toolPending: true,
+            asks: true,
+        });
+        const qCall = call('request_user_input_async', 'ca1', { questions: [{ title: 'Q1?', options: ['A', 'B'] }, { title: 'Q2?' }] });
+        const qAck = out('ca1', '{"accepted":true}');
+        expect(codexTurn(j(ev('task_started'), qCall, qAck, ev('task_complete')))).toEqual({
+            state: 'done',
+            toolPending: false,
+            asyncAsks: true,
+        });
+        const r1 = reply([{ questionItemId: '["request_user_input_async","ca1",0]', question: 'Q1?', answer: 'A' }]);
+        expect(codexTurn(j(ev('task_started'), qCall, qAck, r1, ev('task_complete')))).toEqual({
+            state: 'done',
+            toolPending: false,
+            asyncAsks: true,
+        });
+        const r2 = reply([{ questionItemId: '["request_user_input_async","ca1",1]', question: 'Q2?', answer: 'ok' }]);
+        expect(codexTurn(j(ev('task_started'), qCall, qAck, r1, r2, ev('task_complete')))).toEqual({
+            state: 'done',
+            toolPending: false,
+        });
+        expect(waitsOnPerson('• Queued follow-up inputs\n  ? 2 questions\n    ⇧← to answer\n\n› \n')).toBe(true);
+    });
 });
 
 describe('piTurn', () => {

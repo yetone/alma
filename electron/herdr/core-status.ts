@@ -1,5 +1,5 @@
 import fs from 'fs';
-import { blankHcNotes, inputBoxBelow, ompApprovalRow, underInputBox } from '../../shared/lib/herdr/prompt';
+import { blankHcNotes, codexQueuedRow, inputBoxBelow, ompApprovalRow, underInputBox } from '../../shared/lib/herdr/prompt';
 
 /**
  * An agent's turn as its own transcript tells it, for terminals hc reports
@@ -21,6 +21,8 @@ export interface Turn {
      * AskUserQuestion): the agent waits on them whatever else reports it done.
      */
     asks?: boolean;
+    /** Codex queued non-blocking request_user_input_async question(s) still unanswered in this turn. */
+    asyncAsks?: boolean;
     /** When the line that settled it was written (ms), where the transcript says. */
     at?: number;
 }
@@ -107,20 +109,155 @@ export function claudeTurn(lines: string[]): Turn | null {
     return null;
 }
 
+const CODEX_REPLY_RE = /^<send_user_message_question_reply>\s*([\s\S]*?)\s*<\/send_user_message_question_reply>$/;
+const CODEX_CTX_RE = /^\s*<([a-z_]+)>/;
+
+function codexTurnMessageText(content: unknown): string {
+    const parts: string[] = [];
+    for (const blk of blocks(content)) {
+        if (blk.type === 'input_text' || blk.type === 'output_text') parts.push(blk.text ?? '');
+    }
+    return parts.join('\n');
+}
+
+function codexTurnIsContext(text: string): boolean {
+    if (text.trimStart().startsWith('# AGENTS.md instructions')) return true;
+    const m = CODEX_CTX_RE.exec(text);
+    return !!(m && text.includes(`</${m[1]}>`));
+}
+
+function codexTurnAccepted(output: unknown): boolean {
+    if (typeof output !== 'string') return false;
+    const s = output.trim();
+    if (!s.startsWith('{') || !s.endsWith('}')) return false;
+    try {
+        const v: unknown = JSON.parse(s);
+        return (
+            !!v &&
+            typeof v === 'object' &&
+            !Array.isArray(v) &&
+            (v as Record<string, unknown>).accepted === true &&
+            !('answers' in (v as Record<string, unknown>))
+        );
+    } catch {
+        return false;
+    }
+}
+
+function codexTurnCollectReplies(text: string, byCall: Map<string, Set<number>>, byQuestion: Set<string>): boolean {
+    const m = CODEX_REPLY_RE.exec(text.trim());
+    if (!m) return false;
+    try {
+        const arr: unknown = JSON.parse(m[1]);
+        if (!Array.isArray(arr)) return true;
+        for (const raw of arr) {
+            if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+            const r = raw as { question?: unknown; questionItemId?: unknown };
+            if (typeof r.question === 'string' && r.question.trim()) byQuestion.add(r.question.trim());
+            if (typeof r.questionItemId === 'string' && r.questionItemId) {
+                try {
+                    const tuple: unknown = JSON.parse(r.questionItemId);
+                    if (Array.isArray(tuple) && tuple.length >= 3 && typeof tuple[1] === 'string' && tuple[1] && typeof tuple[2] === 'number') {
+                        let set = byCall.get(tuple[1]);
+                        if (!set) {
+                            set = new Set<number>();
+                            byCall.set(tuple[1], set);
+                        }
+                        set.add(Math.trunc(tuple[2]));
+                    }
+                } catch {
+                    // ignore malformed questionItemId
+                }
+            }
+        }
+    } catch {
+        // ignore malformed JSON
+    }
+    return true;
+}
+
+function codexTurnAsyncQuestions(rawArgs: unknown): string[] {
+    if (typeof rawArgs !== 'string' || !rawArgs) return [];
+    try {
+        const parsed: unknown = JSON.parse(rawArgs);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return [];
+        const list = (parsed as { questions?: unknown }).questions;
+        if (!Array.isArray(list)) return [];
+        const out: string[] = [];
+        for (const raw of list) {
+            if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+            const q = raw as { question?: unknown; title?: unknown };
+            const text =
+                typeof q.question === 'string' && q.question.trim()
+                    ? q.question.trim()
+                    : typeof q.title === 'string' && q.title.trim()
+                      ? q.title.trim()
+                      : '';
+            if (text) out.push(text);
+        }
+        return out;
+    } catch {
+        return [];
+    }
+}
+
 /**
  * Codex: `task_started` and `task_complete` / `turn_aborted` events bracket
- * each turn; a call with no output after it is a tool at work.
+ * each turn; a call with no output after it is a tool at work. Blocking
+ * `request_user_input` sets `asks`; unanswered non-blocking
+ * `request_user_input_async` in the current/latest turn sets `asyncAsks`.
  */
 export function codexTurn(lines: string[]): Turn | null {
     let newest: string | null = null;
+    let newestName = '';
+    let done = false;
+    let asyncAsks = false;
+    const failedCalls = new Set<string>();
+    const answeredByCall = new Map<string, Set<number>>();
+    const answeredQuestions = new Set<string>();
     for (let i = lines.length - 1; i >= 0; i--) {
         const j = parse(lines[i]);
-        const type = ((j?.payload ?? {}) as { type?: string }).type ?? '';
-        if (j?.type === 'event_msg') {
-            if (type === 'task_complete' || type === 'turn_aborted') return { state: 'done', toolPending: false };
-            if (type === 'task_started') return { state: 'working', toolPending: /_call$/.test(newest ?? '') };
-        } else if (j?.type === 'response_item') newest ??= type;
+        if (!j) continue;
+        const pl = (j.payload ?? {}) as Record<string, unknown>;
+        const type = typeof pl.type === 'string' ? pl.type : '';
+        if (j.type === 'event_msg') {
+            if (type === 'turn_aborted')
+                return done ? { state: 'done', toolPending: false, ...(asyncAsks ? { asyncAsks } : {}) } : { state: 'done', toolPending: false };
+            if (type === 'task_complete') {
+                if (!done) {
+                    done = true;
+                    continue;
+                }
+                return { state: 'done', toolPending: false, ...(asyncAsks ? { asyncAsks } : {}) };
+            }
+            if (type === 'task_started') {
+                if (done) return { state: 'done', toolPending: false, ...(asyncAsks ? { asyncAsks } : {}) };
+                const toolPending = /_call$/.test(newest ?? '');
+                const asks = toolPending && newest === 'function_call' && newestName === 'request_user_input';
+                return { state: 'working', toolPending, ...(asks ? { asks } : {}), ...(asyncAsks ? { asyncAsks } : {}) };
+            }
+        } else if (j.type === 'response_item') {
+            if (newest === null) {
+                newest = type;
+                if (type === 'function_call' && typeof pl.name === 'string') newestName = pl.name;
+            }
+            if (type === 'function_call_output') {
+                const callId = typeof pl.call_id === 'string' ? pl.call_id : '';
+                if (callId && !codexTurnAccepted(pl.output)) failedCalls.add(callId);
+            } else if (type === 'message' && pl.role === 'user') {
+                const text = codexTurnMessageText(pl.content);
+                if (codexTurnCollectReplies(text, answeredByCall, answeredQuestions)) continue;
+                if (done && !codexTurnIsContext(text) && text.trim()) return { state: 'done', toolPending: false, ...(asyncAsks ? { asyncAsks } : {}) };
+            } else if (type === 'function_call' && pl.name === 'request_user_input_async') {
+                const callId = typeof pl.call_id === 'string' ? pl.call_id : '';
+                if (callId && failedCalls.has(callId)) continue;
+                const qs = codexTurnAsyncQuestions(pl.arguments);
+                const idxs = answeredByCall.get(callId);
+                if (qs.length > 0 && qs.some((q, idx) => !idxs?.has(idx) && !answeredQuestions.has(q))) asyncAsks = true;
+            }
+        }
     }
+    if (done) return { state: 'done', toolPending: false, ...(asyncAsks ? { asyncAsks } : {}) };
     return null;
 }
 
@@ -282,7 +419,9 @@ const OPTION = /^\s*(?:[│|]\s*)?(?:[❯›>]\s*)?(\d+)\.\s+(.*?)\s*(?:│.*)?$
  */
 export function waitsOnPerson(screen: string): boolean {
     // A HERDR Core note quotes another agent's screen, its choices too (X: @Orz_C).
-    const own = blankHcNotes(screen.split(/\r?\n/)).join('\n');
+    const lines = blankHcNotes(screen.split(/\r?\n/));
+    if (codexQueuedRow(lines) >= 0) return true;
+    const own = lines.join('\n');
     return numberedApproval(own) || showsChoice(own);
 }
 

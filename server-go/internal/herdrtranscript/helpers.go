@@ -1440,7 +1440,60 @@ func CodexTool(p any) (string, any) {
 			return shell(get(args, "command"), getU(args, "workdir"))
 		case "exec_command":
 			return shell(orDefault(getU(args, "cmd"), get(args, "command")), getU(args, "workdir"))
+		case "request_user_input", "request_user_input_async":
+			return agyAsk, codexAskInput(args)
 		}
 	}
 	return name, args
+}
+
+// codexAskInput normalizes Codex's blocking request_user_input and
+// non-blocking request_user_input_async payloads into the canonical
+// ask_user_question shape shared by desktop, iOS and Android.
+func codexAskInput(args any) *jsonx.Object {
+	list, _ := get(args, "questions").([]any)
+	questions := []any{}
+	for _, raw := range list {
+		if !isObj(raw) {
+			continue
+		}
+		text, _ := get(raw, "question").(string)
+		if text == "" {
+			text, _ = get(raw, "title").(string)
+		}
+		if text == "" {
+			continue
+		}
+		opts, _ := get(raw, "options").([]any)
+		options := make([]any, 0, len(opts))
+		for _, o := range opts {
+			switch v := o.(type) {
+			case string:
+				if v != "" {
+					options = append(options, obj("label", v))
+				}
+			default:
+				if isObj(v) {
+					label := jsonx.ToString(coalesce(getU(v, "label"), ""))
+					if label == "" {
+						continue
+					}
+					opt := obj("label", label)
+					if desc, ok := get(v, "description").(string); ok && desc != "" {
+						opt.Set("description", desc)
+					}
+					options = append(options, opt)
+				}
+			}
+		}
+		q := obj("question", text, "options", options, "multiSelect", false)
+		if id, ok := get(raw, "id").(string); ok && id != "" {
+			q.Set("id", id)
+		}
+		if header, ok := get(raw, "header").(string); ok && header != "" {
+			q.Set("header", header)
+		}
+		questions = append(questions, q)
+	}
+	return obj("questions", questions)
 }

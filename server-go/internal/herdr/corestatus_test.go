@@ -191,7 +191,7 @@ func TestCoreStatusMirrorsNode(t *testing.T) {
 		"if (!isShell(t) || !t.foreground?.pid || (t.pid && t.foreground.pid !== t.pid)) continue;",
 		"if (!this.processes.size || this.agentUnderShell(t)) continue;",
 		"const fresh = agent !== 'codex' || Date.now() - (known?.at ?? 0) < TRANSCRIPT_RECHECK_MS;",
-		"if (reported && (reported === 'blocked' || this.agentOf(t) !== 'claude')) continue;",
+		"if (reported && (reported === 'blocked' || (this.agentOf(t) !== 'claude' && this.agentOf(t) !== 'codex'))) continue;",
 		"const written = entry?.file === file ? Math.max(st.mtime, now) : st.mtime;",
 		"if (state === 'done' && entry.written < this.startedAt) state = 'idle';",
 		"else if (state === 'working' && entry.turn.toolPending && now - entry.written > 1_500) {",

@@ -406,7 +406,7 @@ func (s *CoreStatus) InferStatus(terminals []*jsonx.Object) {
 			t.Set("status_ms", s.screenAskedAt[address])
 			continue
 		}
-		if jsonx.Truthy(reported) && (reported == "blocked" || c.AgentOf(t) != "claude") {
+		if jsonx.Truthy(reported) && (reported == "blocked" || (c.AgentOf(t) != "claude" && c.AgentOf(t) != "codex")) {
 			continue
 		}
 		agent := c.AgentOf(t)
@@ -473,7 +473,7 @@ func (s *CoreStatus) InferStatus(terminals []*jsonx.Object) {
 			waits(t, address, status, agent)
 			continue
 		}
-		if agent != "" && !stOK && firstScreenAgents[agent] {
+		if !jsonx.Truthy(reported) && agent != "" && !stOK && firstScreenAgents[agent] {
 			// No turn yet: the agent may be on its first screen, asking
 			// whether to trust the folder. That waits on the person, so
 			// Chat offers its choices; a task typed at it would answer it.
@@ -529,26 +529,37 @@ func (s *CoreStatus) InferStatus(terminals []*jsonx.Object) {
 			continue
 		}
 		if jsonx.Truthy(reported) {
-			if !turn.Asks {
-				entry.state = ""
+			if turn.Asks {
+				if entry.state != "blocked" {
+					entry.state = "blocked"
+					entry.since = now
+				}
+				t.Set("status", statusWith(status, "", "blocked", "ask"))
+				t.Set("status_ms", entry.since)
+				continue
+			}
+			if turn.AsyncAsks {
+				s.readScreen(address, "")
+				if s.asking[address] {
+					if entry.state != "blocked" {
+						entry.state = "blocked"
+						entry.since = now
+					}
+					t.Set("status", statusWith(status, "", "blocked", "ask"))
+					t.Set("status_ms", entry.since)
+					continue
+				}
+			} else if agent == "claude" && reported == "working" && turn.ToolPending && now-entry.written > 1_500 {
 				// A dialog Claude Code doesn't report leaves it "working"
 				// for as long as it is up, so a tool that is long in
 				// answering has its screen looked at
 				// (yetone/alma-releases#1125).
-				if reported == "working" && turn.ToolPending && now-entry.written > 1_500 {
-					waits(t, address, status, "")
-				} else {
-					delete(s.asking, address)
-					delete(s.screenAskedAt, address)
-				}
-				continue
+				waits(t, address, status, "")
+			} else {
+				delete(s.asking, address)
+				delete(s.screenAskedAt, address)
 			}
-			if entry.state != "blocked" {
-				entry.state = "blocked"
-				entry.since = now
-			}
-			t.Set("status", statusWith(status, "", "blocked", "ask"))
-			t.Set("status_ms", entry.since)
+			entry.state = ""
 			continue
 		}
 		state := turn.State
@@ -564,8 +575,15 @@ func (s *CoreStatus) InferStatus(terminals []*jsonx.Object) {
 			state = "idle"
 		}
 		// A tool that hasn't answered for a moment may be waiting to be allowed.
+		asks := turn.Asks
 		if turn.Asks {
 			state = "blocked"
+		} else if turn.AsyncAsks {
+			s.readScreen(address, "")
+			if s.asking[address] {
+				state = "blocked"
+				asks = true
+			}
 		} else if state == "working" && turn.ToolPending && now-entry.written > 1_500 {
 			s.readScreen(address, "")
 			if s.asking[address] {
@@ -579,7 +597,7 @@ func (s *CoreStatus) InferStatus(terminals []*jsonx.Object) {
 			entry.since = now
 		}
 		kindOut := ""
-		if turn.Asks {
+		if asks {
 			kindOut = "ask"
 		}
 		t.Set("status", statusWith(status, agent, state, kindOut))

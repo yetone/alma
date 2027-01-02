@@ -190,4 +190,70 @@ conversation with Alma. How should the real app work?  counts.
         assertNull(PendingPrompt.fromCall(listOf(call("""{"id":"t1","name":"Bash","input":{"command":"ls"}}"""))))
         assertNull(PendingPrompt.fromCall(emptyList()))
     }
+
+    @Test fun codexQueuedQuestionsAndAlign() {
+        val single = listOf(
+            "• Working on deployment…",
+            "",
+            "• Queued follow-up inputs",
+            "  ? 1 question",
+            "    ⇧← to answer",
+            "",
+            "› ",
+            "  ? for shortcuts",
+        ).joinToString("\n")
+        assertTrue(PendingPrompt.screenDialog(single))
+        assertTrue(PendingPrompt.screenAsks(single))
+        assertFalse(PendingPrompt.inputBoxShows(single))
+        val p = PendingPrompt.parse(single)!!
+        assertEquals("1 question waiting", p.question)
+        assertEquals(listOf("Answer question (⇧←)"), p.options.map { it.label })
+        assertEquals(listOf(listOf("shift+left")), p.options[0].keys)
+        assertEquals("⇧← to answer", p.hints)
+
+        // A numbered list in Codex's reply above the collapsed indicator must
+        // not be mistaken for the prompt.
+        val withNumberedReply = listOf(
+            "Here are the next steps:",
+            "1. Build the project",
+            "2. Run the unit tests",
+            "",
+            "• Queued follow-up inputs",
+            "  ? 2 questions",
+            "    ⇧← to answer",
+            "",
+            "› ",
+            "  ? for shortcuts",
+        ).joinToString("\n")
+        assertTrue(PendingPrompt.screenDialog(withNumberedReply))
+        assertFalse(PendingPrompt.inputBoxShows(withNumberedReply))
+        val pm = PendingPrompt.parse(withNumberedReply)!!
+        assertEquals("2 questions waiting", pm.question)
+        assertEquals(listOf("Answer questions (⇧←)"), pm.options.map { it.label })
+        assertEquals(listOf(listOf("shift+left")), pm.options[0].keys)
+
+        // Normal queued user message without "? N question" / "⇧← to answer"
+        // must not parse as a prompt.
+        val plainQueued = listOf(
+            "• Queued follow-up inputs",
+            "  fix the lint error next",
+            "  ↑ to edit last queued message",
+        ).joinToString("\n")
+        assertNull(PendingPrompt.parse(plainQueued))
+
+        // Aligning with a multi-question ask_user_question surfaces the first
+        // unanswered question and advances after a partial reply.
+        val q1 = "Which mode do you prefer?"
+        val q2 = "Enter a verification word."
+        val ask1 = call("""{"id":"call_async_1","name":"ask_user_question","done":false,"input":{"questions":[{"question":"$q1","options":[{"label":"Option A"},{"label":"Option B"}]},{"question":"$q2","options":[]}]}}""")
+        val a1 = pm.aligned(listOf(ask1))
+        assertEquals(q1, a1.question)
+        assertEquals("Question 1/2", a1.header)
+        assertEquals(listOf("• Option A", "• Option B", "Next: $q2"), a1.context?.detail)
+
+        val ask2 = call("""{"id":"call_async_1","name":"ask_user_question","done":false,"result":"Your questions have been answered: \"$q1\"=\"Option A\". You can now continue with these answers in mind.","input":{"questions":[{"question":"$q1","options":[{"label":"Option A"},{"label":"Option B"}]},{"question":"$q2","options":[]}]}}""")
+        val a2 = pm.aligned(listOf(ask2))
+        assertEquals(q2, a2.question)
+        assertEquals("Question 2/2", a2.header)
+    }
 }

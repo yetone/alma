@@ -138,6 +138,8 @@ export function parsePrompt(screen: string): PendingPrompt | null {
     let whole = blankHcNotes(screen.split('\n'));
     const omp = ompApproval(whole);
     if (omp) return omp;
+    const codexQueued = codexQueuedPrompt(whole);
+    if (codexQueued) return codexQueued;
     const off = Math.max(0, whole.length - 40);
     let raw = whole.slice(off);
     // A panel beside the prompt (Claude Code's diff view) shares its rows: keep only what is left of the divider.
@@ -568,6 +570,52 @@ export function ompApproval(lines: string[]): PendingPrompt | null {
     return parseOmpApproval(lines)?.prompt ?? null;
 }
 
+const CODEX_QUEUED_COUNT = /^(?:[•●·]\s*)?\?\s+(\d+)\s+questions?\b/i;
+const CODEX_QUEUED_HINT = /(?:⇧←|shift\+(?:←|left))\s+to\s+answer\b/i;
+
+/**
+ * Codex CLI 0.180+ queues non-blocking request_user_input_async questions
+ * collapsed at the bottom of the TUI ("? N question(s)" + "⇧← to answer").
+ * Returns the row of the hint and queued question count, or null.
+ */
+export function codexQueuedInfo(lines: string[]): { row: number; count: number } | null {
+    const start = Math.max(0, lines.length - 25);
+    for (let i = lines.length - 1; i >= start; i--) {
+        const t = lines[i].replace(FRAME, '');
+        if (!CODEX_QUEUED_HINT.test(t)) continue;
+        for (let j = i - 1, seen = 0; j >= start && seen < 2; j--) {
+            const prev = lines[j].replace(FRAME, '');
+            if (!prev) continue;
+            seen++;
+            const m = CODEX_QUEUED_COUNT.exec(prev);
+            if (m) {
+                const count = parseInt(m[1], 10);
+                if (count > 0) return { row: i, count };
+            }
+        }
+    }
+    return null;
+}
+
+export function codexQueuedRow(lines: string[]): number {
+    return codexQueuedInfo(lines)?.row ?? -1;
+}
+
+export function codexQueuedPrompt(lines: string[]): PendingPrompt | null {
+    const info = codexQueuedInfo(lines);
+    if (!info) return null;
+    const question = info.count > 1 ? `${info.count} questions waiting` : '1 question waiting';
+    const label = info.count > 1 ? 'Answer questions (⇧←)' : 'Answer question (⇧←)';
+    return {
+        question,
+        options: [{ number: '1', label, selected: false, checked: null, keys: [['shift+left']] }],
+        context: null,
+        submit: null,
+        cursor: null,
+        hints: '⇧← to answer',
+    };
+}
+
 /**
  * agy's footer when it gives no keys: "? for shortcuts", "Press up to edit queued messages" while a message waits, or what
  * waits for a look and the command that opens it, "1 artifact · /artifact to review".
@@ -582,7 +630,7 @@ const AGY_FOOTER = /^(\? for shortcuts|[Pp]ress \S+ to edit queued messages|[0-9
  */
 export function inputBoxShows(screen: string): boolean {
     const lines = blankHcNotes(screen.split(/\r?\n/));
-    if (agyApprovalRow(lines) >= 0 || ompApprovalRow(lines) >= 0) return false;
+    if (agyApprovalRow(lines) >= 0 || ompApprovalRow(lines) >= 0 || codexQueuedRow(lines) >= 0) return false;
     let h = hintRow(lines);
     if (h < 0) {
         for (let i = lines.length - 1; i >= 0; i--) {
@@ -601,7 +649,7 @@ export function inputBoxShows(screen: string): boolean {
  */
 export function dialogShows(screen: string): boolean {
     const lines = blankHcNotes(screen.split(/\r?\n/));
-    if (agyApprovalRow(lines) >= 0 || ompApprovalRow(lines) >= 0) return true;
+    if (agyApprovalRow(lines) >= 0 || ompApprovalRow(lines) >= 0 || codexQueuedRow(lines) >= 0) return true;
     const h = hintRow(lines);
     return h >= 0 && !underInputBox(lines, h) && !inputBoxBelow(lines, h);
 }

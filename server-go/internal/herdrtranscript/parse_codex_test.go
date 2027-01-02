@@ -253,3 +253,145 @@ func TestCodexCompactedAcrossPages(t *testing.T) {
 		t.Errorf("items %q, want %q", got, want)
 	}
 }
+
+func TestParseCodexRequestUserInputAsyncAndSync(t *testing.T) {
+	line := func(typ string, p map[string]any) []byte {
+		b, err := json.Marshal(map[string]any{"timestamp": "2026-12-26T17:11:03Z", "type": typ, "payload": p})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return append(b, '\n')
+	}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "rollout.jsonl")
+
+	// 1. Multi-question request_user_input_async: Q1 choices + Q2 free-text,
+	// immediately acknowledged with {"accepted":true}.
+	q1 := "Which mode do you prefer?"
+	q2 := "Enter a custom verification word."
+	argsJSON, _ := json.Marshal(map[string]any{
+		"questions": []map[string]any{
+			{"title": q1, "options": []string{"Option A", "Option B"}},
+			{"title": q2, "options": nil},
+		},
+	})
+	first := append(
+		line("response_item", map[string]any{"type": "function_call", "id": "fc_async", "name": "request_user_input_async", "call_id": "call_async_1", "arguments": string(argsJSON)}),
+		line("response_item", map[string]any{"type": "function_call_output", "call_id": "call_async_1", "output": `{"accepted":true}`})...,
+	)
+	if err := os.WriteFile(file, first, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	tr := &Transcript{Path: file, Format: Codex}
+	tools := map[string]*Item{}
+	items, off, err := tr.ReadFrom(0, tools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].Tool == nil {
+		t.Fatalf("got %d items (%+v), want 1 ask tool", len(items), items)
+	}
+	ask := items[0].Tool
+	if ask.Name() != agyAsk {
+		t.Fatalf("name = %q, want %q", ask.Name(), agyAsk)
+	}
+	if ask.Done() {
+		t.Fatal("accepted async question was prematurely marked done")
+	}
+	if res, _ := ask.vals["result"].(string); res != "" {
+		t.Fatalf("accepted async question leaked result %q", res)
+	}
+	qs := codexAskQuestions(ask.vals["input"])
+	if len(qs) != 2 || qs[0] != q1 || qs[1] != q2 {
+		t.Fatalf("questions = %q, want [%q, %q]", qs, q1, q2)
+	}
+
+	// 2. Partial reply: user answers Q1 only (index 0). Card should record Q1's
+	// answer, remain done=false while Q2 is still unanswered, and suppress raw XML.
+	reply1JSON, _ := json.Marshal([]map[string]any{{
+		"questionItemId": `["request_user_input_async","call_async_1",0]`,
+		"question":       q1,
+		"answer":         "Option A",
+	}})
+	appendLine := func(b []byte) {
+		f, err := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Write(b); err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+	}
+	appendLine(line("response_item", map[string]any{
+		"type": "message", "id": "u_r1", "role": "user",
+		"content": []map[string]any{{"type": "input_text", "text": "<send_user_message_question_reply>\n" + string(reply1JSON) + "\n</send_user_message_question_reply>"}},
+	}))
+	items, off, err = tr.ReadFrom(off, tools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].Kind != "tool" || items[0].Tool.ID() != "call_async_1" {
+		t.Fatalf("partial reply items = %+v, want updated ask tool only", items)
+	}
+	if items[0].Tool.Done() {
+		t.Fatal("partially answered multi-question call should stay done=false")
+	}
+	wantPartial := `Your questions have been answered: "` + q1 + `"="Option A". You can now continue with these answers in mind.`
+	if got, _ := items[0].Tool.vals["result"].(string); got != wantPartial {
+		t.Fatalf("partial result = %q, want %q", got, wantPartial)
+	}
+
+	// 3. Second reply: user answers Q2 (index 1). Card merges both answers and marks done=true.
+	reply2JSON, _ := json.Marshal([]map[string]any{{
+		"questionItemId": `["request_user_input_async","call_async_1",1]`,
+		"question":       q2,
+		"answer":         "zebra-42",
+	}})
+	appendLine(line("response_item", map[string]any{
+		"type": "message", "id": "u_r2", "role": "user",
+		"content": []map[string]any{{"type": "input_text", "text": "<send_user_message_question_reply>\n" + string(reply2JSON) + "\n</send_user_message_question_reply>"}},
+	}))
+	items, off, err = tr.ReadFrom(off, tools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || !items[0].Tool.Done() {
+		t.Fatalf("full reply items = %+v, want done=true ask tool", items)
+	}
+	wantFull := `Your questions have been answered: "` + q1 + `"="Option A", "` + q2 + `"="zebra-42". You can now continue with these answers in mind.`
+	if got, _ := items[0].Tool.vals["result"].(string); got != wantFull {
+		t.Fatalf("full result = %q, want %q", got, wantFull)
+	}
+
+	// 4. Blocking request_user_input with id/header/options + JSON answers output.
+	syncArgs, _ := json.Marshal(map[string]any{
+		"questions": []map[string]any{{
+			"id":       "env",
+			"header":   "Environment",
+			"question": "Which target environment?",
+			"options": []map[string]any{
+				{"label": "staging", "description": "Pre-prod"},
+				{"label": "prod", "description": "Live"},
+			},
+		}},
+	})
+	appendLine(line("response_item", map[string]any{"type": "function_call", "id": "fc_sync", "name": "request_user_input", "call_id": "call_sync_1", "arguments": string(syncArgs)}))
+	appendLine(line("response_item", map[string]any{"type": "function_call_output", "call_id": "call_sync_1", "output": `{"answers":{"env":{"answers":["prod"]}}}`}))
+
+	page, err := tr.ReadBefore(-1, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 2 {
+		t.Fatalf("whole read got %d items (%+v), want 2 ask tools", len(page.Items), page.Items)
+	}
+	if got, _ := page.Items[0].Tool.vals["result"].(string); got != wantFull || !page.Items[0].Tool.Done() {
+		t.Fatalf("whole read async = %q done=%v", got, page.Items[0].Tool.Done())
+	}
+	wantSync := `Your questions have been answered: "Which target environment?"="prod". You can now continue with these answers in mind.`
+	if got, _ := page.Items[1].Tool.vals["result"].(string); page.Items[1].Tool.Name() != agyAsk || !page.Items[1].Tool.Done() || got != wantSync {
+		t.Fatalf("whole read sync = name=%q done=%v result=%q", page.Items[1].Tool.Name(), page.Items[1].Tool.Done(), got)
+	}
+}

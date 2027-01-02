@@ -1173,6 +1173,14 @@ export class HerdrTranscript {
                         .map(b => b.text ?? '')
                         .join('\n');
                     if (p.role === 'user') {
+                        const reply = codexApplyQuestionReplies(text, local, tools, touch);
+                        if (reply.handled) {
+                            if (reply.fallback) {
+                                const item = userItem(id, time, reply.fallback, []);
+                                if (item) out.push(item);
+                            }
+                            break;
+                        }
                         // Codex's own context, sent as user messages.
                         if (text.trimStart().startsWith('# AGENTS.md instructions') || isCodexContext(text)) break;
                         const images = blocks.flatMap(b => (b?.type === 'input_image' ? (this.storeDataUrl(b.image_url) ?? []) : []));
@@ -1223,22 +1231,28 @@ export class HerdrTranscript {
                 case 'function_call_output':
                 case 'custom_tool_call_output': {
                     const key = p.call_id ?? '';
-                    let item = local.get(key);
-                    if (!item && tools) {
-                        item = tools.get(key);
-                        if (item && !emitted.has(item.id)) {
-                            emitted.add(item.id);
-                            out.push(item);
-                        }
-                    }
-                    if (!item?.tool) break;
+                    const found = local.get(key) ?? tools?.get(key);
+                    if (!found?.tool) break;
                     const { text, images, failed } = this.codexOutput(p.output);
                     // A code-mode cell's output, under Codex's header.
                     const cell = codexCellOutput(text);
-                    item.tool.result = truncateResult(cell.text.replace(RE_ANSI, ''), 6000) || undefined;
-                    item.tool.result_images = images.length ? images : undefined;
-                    item.tool.is_error = failed || cell.state === 'failed' || undefined;
-                    item.tool.done = true;
+                    // request_user_input_async returns {"accepted":true} as soon as
+                    // Codex queues the question; the user has not answered yet.
+                    if (found.tool.name === AGY_ASK && !failed && cell.state !== 'failed' && codexAskAccepted(cell.text)) break;
+                    if (!local.has(key) && !emitted.has(found.id)) {
+                        emitted.add(found.id);
+                        out.push(found);
+                    }
+                    const isError = failed || cell.state === 'failed';
+                    let outText = cell.text.replace(RE_ANSI, '');
+                    if (found.tool.name === AGY_ASK && !isError) {
+                        const formatted = codexSyncAskAnswers(outText, found.tool.input);
+                        if (formatted !== null) outText = formatted;
+                    }
+                    found.tool.result = truncateResult(outText, 6000) || undefined;
+                    found.tool.result_images = images.length ? images : undefined;
+                    found.tool.is_error = isError || undefined;
+                    found.tool.done = true;
                     break;
                 }
             }
@@ -4018,9 +4032,239 @@ export function codexTool(p: CodexItem): { name: string; input: Record<string, u
             return shell(args.command, args.workdir);
         case 'exec_command':
             return shell(args.cmd ?? args.command, args.workdir);
+        case 'request_user_input':
+        case 'request_user_input_async':
+            return { name: AGY_ASK, input: codexAskInput(args) };
         default:
             return { name: p.name ?? 'tool', input: args };
     }
+}
+
+function codexAskInput(args: Record<string, unknown>): Record<string, unknown> {
+    const list = Array.isArray(args.questions) ? args.questions : [];
+    const questions: Record<string, unknown>[] = [];
+    for (const raw of list) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+        const r = raw as Record<string, unknown>;
+        const text = typeof r.question === 'string' && r.question ? r.question : typeof r.title === 'string' && r.title ? r.title : '';
+        if (!text) continue;
+        const opts = Array.isArray(r.options) ? r.options : [];
+        const options: Record<string, unknown>[] = [];
+        for (const o of opts) {
+            if (typeof o === 'string') {
+                if (o) options.push({ label: o });
+            } else if (o && typeof o === 'object' && !Array.isArray(o)) {
+                const oo = o as Record<string, unknown>;
+                const label = String(oo.label ?? '');
+                if (!label) continue;
+                const opt: Record<string, unknown> = { label };
+                if (typeof oo.description === 'string' && oo.description) opt.description = oo.description;
+                options.push(opt);
+            }
+        }
+        const q: Record<string, unknown> = { question: text, options, multiSelect: false };
+        if (typeof r.id === 'string' && r.id) q.id = r.id;
+        if (typeof r.header === 'string' && r.header) q.header = r.header;
+        questions.push(q);
+    }
+    return { questions };
+}
+
+const RE_CODEX_QUESTION_REPLY = /^<send_user_message_question_reply>\s*([\s\S]*?)\s*<\/send_user_message_question_reply>$/;
+
+function codexAskAccepted(text: string): boolean {
+    const s = text.trim();
+    if (!s.startsWith('{') || !s.endsWith('}')) return false;
+    try {
+        const v: unknown = JSON.parse(s);
+        return (
+            !!v &&
+            typeof v === 'object' &&
+            !Array.isArray(v) &&
+            (v as Record<string, unknown>).accepted === true &&
+            !('answers' in (v as Record<string, unknown>))
+        );
+    } catch {
+        return false;
+    }
+}
+
+function codexAskQuestions(input: Record<string, unknown> | undefined): string[] {
+    const list = Array.isArray(input?.questions) ? input.questions : [];
+    const out: string[] = [];
+    for (const raw of list) {
+        if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+            const q = (raw as { question?: unknown }).question;
+            if (typeof q === 'string' && q) out.push(q);
+        }
+    }
+    return out;
+}
+
+function codexParseAskAnswers(result: string, questions: string[]): Map<string, string> {
+    const out = new Map<string, string>();
+    if (!result || questions.length === 0) return out;
+    let at = 0;
+    for (let i = 0; i < questions.length; i++) {
+        const q = questions[i];
+        const key = `"${q}"="`;
+        const j = result.indexOf(key, at);
+        if (j < 0) continue;
+        const start = j + key.length;
+        const rest = result.slice(start);
+        let end = -1;
+        const take = (sep: string) => {
+            const k = rest.indexOf(sep);
+            if (k >= 0 && (end < 0 || k < end)) end = k;
+        };
+        for (let n = i + 1; n < questions.length; n++) take(`", "${questions[n]}"=`);
+        take('". You can now continue');
+        if (end < 0) end = rest.lastIndexOf('"');
+        if (end < 0) continue;
+        out.set(q, rest.slice(0, end));
+        at = start + end;
+    }
+    return out;
+}
+
+function codexFormatAskAnswers(questions: string[], answers: Map<string, string>): string {
+    const pairs: string[] = [];
+    for (const q of questions) {
+        const a = (answers.get(q) ?? '').trim();
+        if (a) pairs.push(`"${q}"="${a}"`);
+    }
+    if (pairs.length === 0) return 'The user did not answer the questions.';
+    return `Your questions have been answered: ${pairs.join(', ')}. You can now continue with these answers in mind.`;
+}
+
+function codexSyncAskAnswers(text: string, input: Record<string, unknown> | undefined): string | null {
+    const s = text.trim();
+    if (!s.startsWith('{') || !s.endsWith('}')) return null;
+    let root: unknown;
+    try {
+        root = JSON.parse(s);
+    } catch {
+        return null;
+    }
+    if (!root || typeof root !== 'object' || Array.isArray(root) || !('answers' in (root as Record<string, unknown>))) return null;
+    const ansObj = (root as { answers?: unknown }).answers;
+    if (!ansObj || typeof ansObj !== 'object' || Array.isArray(ansObj)) return null;
+    const list = Array.isArray(input?.questions) ? input.questions : [];
+    const questions = codexAskQuestions(input);
+    const byId = new Map<string, string>();
+    for (const raw of list) {
+        if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+            const r = raw as { id?: unknown; question?: unknown };
+            if (typeof r.id === 'string' && r.id && typeof r.question === 'string' && r.question) byId.set(r.id, r.question);
+        }
+    }
+    const answers = new Map<string, string>();
+    for (const [k, val] of Object.entries(ansObj as Record<string, unknown>)) {
+        const q = byId.get(k) ?? k;
+        let joined = '';
+        if (val && typeof val === 'object' && !Array.isArray(val) && Array.isArray((val as { answers?: unknown }).answers)) {
+            joined = (val as { answers: unknown[] }).answers
+                .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+                .map(x => x.trim())
+                .join(', ');
+        } else if (typeof val === 'string') {
+            joined = val.trim();
+        }
+        if (joined) answers.set(q, joined);
+    }
+    return codexFormatAskAnswers(questions, answers);
+}
+
+interface CodexQuestionReply {
+    callId: string;
+    index: number;
+    question: string;
+    answer: string;
+}
+
+function codexParseQuestionReplies(text: string): CodexQuestionReply[] | null {
+    const m = RE_CODEX_QUESTION_REPLY.exec(text.trim());
+    if (!m) return null;
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(m[1]);
+    } catch {
+        return null;
+    }
+    if (!Array.isArray(parsed)) return null;
+    const out: CodexQuestionReply[] = [];
+    for (const raw of parsed) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+        const r = raw as { questionItemId?: unknown; question?: unknown; answer?: unknown };
+        let callId = '';
+        let index = -1;
+        if (typeof r.questionItemId === 'string' && r.questionItemId) {
+            try {
+                const tuple: unknown = JSON.parse(r.questionItemId);
+                if (Array.isArray(tuple)) {
+                    if (typeof tuple[1] === 'string') callId = tuple[1];
+                    if (typeof tuple[2] === 'number') index = Math.trunc(tuple[2]);
+                }
+            } catch {
+                // ignore malformed questionItemId
+            }
+        }
+        out.push({
+            callId,
+            index,
+            question: typeof r.question === 'string' ? r.question.trim() : '',
+            answer: typeof r.answer === 'string' ? r.answer.trim() : '',
+        });
+    }
+    return out;
+}
+
+function codexApplyQuestionReplies(
+    text: string,
+    local: Map<string, HerdrChatItem>,
+    tools: Map<string, HerdrChatItem> | null,
+    touch: (item: HerdrChatItem) => void
+): { handled: boolean; fallback: string } {
+    const replies = codexParseQuestionReplies(text);
+    if (!replies) return { handled: false, fallback: '' };
+    const findByQuestion = (q: string): HerdrChatItem | undefined => {
+        if (!q) return undefined;
+        let best: HerdrChatItem | undefined;
+        const scan = (m: Map<string, HerdrChatItem> | null) => {
+            if (!m) return;
+            for (const it of m.values()) {
+                if (!it.tool || it.tool.name !== AGY_ASK) continue;
+                if (codexAskQuestions(it.tool.input).includes(q)) {
+                    if (!best || (it.time ?? '') >= (best.time ?? '')) best = it;
+                }
+            }
+        };
+        scan(tools);
+        scan(local);
+        return best;
+    };
+    const unmatched: string[] = [];
+    for (const r of replies) {
+        const item = (r.callId ? (local.get(r.callId) ?? tools?.get(r.callId)) : undefined) ?? findByQuestion(r.question);
+        if (!item?.tool || item.tool.name !== AGY_ASK) {
+            if (r.answer) unmatched.push(r.answer);
+            continue;
+        }
+        const questions = codexAskQuestions(item.tool.input);
+        if (questions.length === 0) {
+            if (r.answer) unmatched.push(r.answer);
+            continue;
+        }
+        const answers = codexParseAskAnswers(item.tool.result ?? '', questions);
+        const qText = r.index >= 0 && r.index < questions.length ? questions[r.index] : r.question;
+        if (qText && r.answer) answers.set(qText, r.answer);
+        const formatted = codexFormatAskAnswers(questions, answers);
+        item.tool.result = truncate(formatted, 6000) || undefined;
+        item.tool.is_error = undefined;
+        item.tool.done = questions.every(q => (answers.get(q) ?? '').trim().length > 0);
+        touch(item);
+    }
+    return { handled: true, fallback: unmatched.join('\n') };
 }
 
 /**

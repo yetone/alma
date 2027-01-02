@@ -522,6 +522,9 @@ func parsePrompt(screen string) *pendingPrompt {
 	if ompAskShows(whole) {
 		return ompAsk(whole)
 	}
+	if p := codexQueuedPrompt(whole); p != nil {
+		return p
+	}
 	off := max(0, len(whole)-40)
 	raw := whole[off:]
 	if d := dividerColumn(raw); d >= 0 {

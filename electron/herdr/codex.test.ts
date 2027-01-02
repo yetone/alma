@@ -335,6 +335,96 @@ describe('Codex rollouts', () => {
         });
     });
 
+    it('normalizes request_user_input_async (including partial multi-question replies) and sync request_user_input', () => {
+        const line = (type: string, payload: unknown) => JSON.stringify({ timestamp: '2026-12-26T17:11:03Z', type, payload }) + '\n';
+        const dir = tmp('herdr-codex-ask-');
+        const file = path.join(dir, 'rollout.jsonl');
+        const q1 = 'Which mode do you prefer?';
+        const q2 = 'Enter a verification word.';
+        const args = JSON.stringify({
+            questions: [
+                { title: q1, options: ['Option A', 'Option B'] },
+                { title: q2, options: null },
+            ],
+        });
+        fs.writeFileSync(
+            file,
+            line('response_item', { type: 'function_call', id: 'fc_async', name: 'request_user_input_async', call_id: 'call_a1', arguments: args }) +
+                line('response_item', { type: 'function_call_output', call_id: 'call_a1', output: '{"accepted":true}' })
+        );
+        const t = new HerdrTranscript(file, new HerdrImageStore(path.join(dir, 'img')), false, 'codex');
+        const tools = new Map<string, HerdrChatItem>();
+        const first = t.readFrom(0, tools);
+        expect(first.items).toHaveLength(1);
+        expect(first.items[0].tool).toMatchObject({
+            id: 'call_a1',
+            name: 'ask_user_question',
+            done: false,
+            input: {
+                questions: [
+                    { question: q1, options: [{ label: 'Option A' }, { label: 'Option B' }], multiSelect: false },
+                    { question: q2, options: [], multiSelect: false },
+                ],
+            },
+        });
+        expect(first.items[0].tool?.result).toBeUndefined();
+
+        // Partial reply answering Q1 only keeps done=false and suppresses raw XML user bubble.
+        const r1 = JSON.stringify([{ questionItemId: '["request_user_input_async","call_a1",0]', question: q1, answer: 'Option A' }]);
+        fs.appendFileSync(
+            file,
+            line('response_item', {
+                type: 'message',
+                id: 'u_r1',
+                role: 'user',
+                content: [{ type: 'input_text', text: `<send_user_message_question_reply>\n${r1}\n</send_user_message_question_reply>` }],
+            })
+        );
+        const second = t.readFrom(first.offset, tools);
+        expect(second.items).toHaveLength(1);
+        expect(second.items[0].tool).toMatchObject({
+            id: 'call_a1',
+            done: false,
+            result: `Your questions have been answered: "${q1}"="Option A". You can now continue with these answers in mind.`,
+        });
+
+        // Second reply answering Q2 merges both answers and marks done=true.
+        const r2 = JSON.stringify([{ questionItemId: '["request_user_input_async","call_a1",1]', question: q2, answer: 'zebra-42' }]);
+        fs.appendFileSync(
+            file,
+            line('response_item', {
+                type: 'message',
+                id: 'u_r2',
+                role: 'user',
+                content: [{ type: 'input_text', text: `<send_user_message_question_reply>\n${r2}\n</send_user_message_question_reply>` }],
+            })
+        );
+        const third = t.readFrom(second.offset, tools);
+        expect(third.items).toHaveLength(1);
+        expect(third.items[0].tool).toMatchObject({
+            id: 'call_a1',
+            done: true,
+            result: `Your questions have been answered: "${q1}"="Option A", "${q2}"="zebra-42". You can now continue with these answers in mind.`,
+        });
+
+        // Blocking request_user_input formats JSON answers output.
+        const syncArgs = JSON.stringify({
+            questions: [{ id: 'env', header: 'Env', question: 'Which env?', options: [{ label: 'staging' }, { label: 'prod' }] }],
+        });
+        fs.appendFileSync(
+            file,
+            line('response_item', { type: 'function_call', id: 'fc_sync', name: 'request_user_input', call_id: 'call_s1', arguments: syncArgs }) +
+                line('response_item', { type: 'function_call_output', call_id: 'call_s1', output: '{"answers":{"env":{"answers":["prod"]}}}' })
+        );
+        const whole = t.readBefore(-1, 50).items;
+        expect(whole).toHaveLength(2);
+        expect(whole[1].tool).toMatchObject({
+            name: 'ask_user_question',
+            done: true,
+            result: 'Your questions have been answered: "Which env?"="prod". You can now continue with these answers in mind.',
+        });
+    });
+
     it('finds a rollout by thread id, newest days first', () => {
         const home = tmp('herdr-home-');
         const id = '01a183bd-b58b-7fe0-b847-30d31cbb2628';

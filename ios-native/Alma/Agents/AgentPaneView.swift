@@ -2461,7 +2461,13 @@ private struct AgentChatView: View {
     /// ask_user_question) still unanswered in the transcript: it waits on
     /// the person even when herdr calls it done. pi's went unseen on the
     /// phone while the desktop showed it (GitHub: alma-releases#566).
-    private var asksPerson: Bool { pendingCalls.contains { Part.questionToolNames.contains($0.name) } }
+    /// Codex panes are excluded: the server already reports both blocking
+    /// request_user_input and queued request_user_input_async as blocked,
+    /// and an async question dismissed with Esc stays `done: false` in the
+    /// transcript.
+    private var asksPerson: Bool {
+        pane.agent != "codex" && pendingCalls.contains { Part.questionToolNames.contains($0.name) }
+    }
     /// The prompt card's entrance: the card alone, eased out.
     private var promptEntrance: AnyTransition {
         let curve = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.3)

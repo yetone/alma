@@ -141,6 +141,14 @@ func (t *Transcript) parseCodex(src *span, tools map[string]*Item) []*Item {
 			text := codexText(blocks)
 			switch role {
 			case "user":
+				if fallback, handled := codexApplyQuestionReplies(p, text); handled {
+					if fallback != "" {
+						if item := userItem(id(), time(), fallback, nil); item != nil {
+							p.push(item)
+						}
+					}
+					return
+				}
 				if strings.HasPrefix(trimStart(text), "# AGENTS.md instructions") || isCodexContext(text) {
 					return
 				}
@@ -181,18 +189,31 @@ func (t *Transcript) parseCodex(src *span, tools map[string]*Item) []*Item {
 			p.local[callID] = item
 			p.push(item)
 		case "function_call_output", "custom_tool_call_output":
-			item := p.call(nz(get(pl, "call_id"), ""))
+			callID := nz(get(pl, "call_id"), "")
+			item := p.find(callID)
 			if item == nil || item.Tool == nil {
 				return
 			}
 			text, images, failed := t.codexOutput(get(pl, "output"))
 			// A code-mode cell's output, under Codex's header.
 			state, rest, _ := codexCellOutput(text)
+			// request_user_input_async returns {"accepted":true} as soon as
+			// Codex queues the question; the user has not answered yet.
+			if item.Tool.name() == agyAsk && !failed && state != "failed" && codexAskAccepted(rest) {
+				return
+			}
+			item = p.call(callID)
 			var isError any = undef
 			if failed || state == "failed" {
 				isError = true
 			}
-			setResult(item.Tool, stripANSI(rest), images, isError)
+			out := stripANSI(rest)
+			if item.Tool.name() == agyAsk && isError == undef {
+				if formatted, ok := codexSyncAskAnswers(out, item.Tool.vals["input"]); ok {
+					out = formatted
+				}
+			}
+			setResult(item.Tool, out, images, isError)
 		}
 	})
 	return p.done()
@@ -684,4 +705,280 @@ func (p *parser) find(key string) *Item {
 		return p.tools[key]
 	}
 	return nil
+}
+
+var reCodexQuestionReply = lazyre.New(`(?s)^<send_user_message_question_reply>\s*(.*?)\s*</send_user_message_question_reply>$`)
+
+// codexAskAccepted reports whether a Codex function_call_output is the
+// immediate {"accepted":true} acknowledgement for request_user_input_async.
+func codexAskAccepted(text string) bool {
+	s := trim(text)
+	if !strings.HasPrefix(s, "{") || !strings.HasSuffix(s, "}") {
+		return false
+	}
+	v, ok := parseJSONString(s)
+	if !ok {
+		return false
+	}
+	o, isO := jsonx.AsObject(v)
+	return isO && o.Val("accepted") == true && !o.Has("answers")
+}
+
+// codexAskQuestions returns the ordered question strings from a normalized
+// ask_user_question input object.
+func codexAskQuestions(input any) []string {
+	list, _ := get(input, "questions").([]any)
+	out := make([]string, 0, len(list))
+	for _, raw := range list {
+		if q, ok := get(raw, "question").(string); ok && q != "" {
+			out = append(out, q)
+		}
+	}
+	return out
+}
+
+// codexParseAskAnswers reads previously recorded `"<question>"="<answer>"`
+// pairs back out of a normalized ask_user_question result so multi-question
+// async replies can accumulate across separate user reply messages.
+func codexParseAskAnswers(result string, questions []string) map[string]string {
+	out := map[string]string{}
+	if result == "" || len(questions) == 0 {
+		return out
+	}
+	at := 0
+	for i, q := range questions {
+		key := `"` + q + `"="`
+		j := strings.Index(result[at:], key)
+		if j < 0 {
+			continue
+		}
+		start := at + j + len(key)
+		rest := result[start:]
+		end := -1
+		take := func(sep string) {
+			if k := strings.Index(rest, sep); k >= 0 && (end < 0 || k < end) {
+				end = k
+			}
+		}
+		for _, next := range questions[i+1:] {
+			take(`", "` + next + `"=`)
+		}
+		take(`". You can now continue`)
+		if end < 0 {
+			end = strings.LastIndex(rest, `"`)
+		}
+		if end < 0 {
+			continue
+		}
+		out[q] = rest[:end]
+		at = start + end
+	}
+	return out
+}
+
+// codexFormatAskAnswers formats question->answer pairs into the canonical
+// Claude Code sentence parsed by desktop, iOS and Android ask cards.
+func codexFormatAskAnswers(questions []string, answers map[string]string) string {
+	var pairs []string
+	for _, q := range questions {
+		if a := trim(answers[q]); a != "" {
+			pairs = append(pairs, `"`+q+`"="`+a+`"`)
+		}
+	}
+	if len(pairs) == 0 {
+		return "The user did not answer the questions."
+	}
+	return "Your questions have been answered: " + strings.Join(pairs, ", ") + ". You can now continue with these answers in mind."
+}
+
+// codexSyncAskAnswers formats blocking request_user_input's JSON output
+// `{"answers":{"<id>":{"answers":["..."]}}}` into canonical ask answers.
+func codexSyncAskAnswers(text string, input any) (string, bool) {
+	s := trim(text)
+	if !strings.HasPrefix(s, "{") || !strings.HasSuffix(s, "}") {
+		return "", false
+	}
+	v, ok := parseJSONString(s)
+	if !ok {
+		return "", false
+	}
+	root, isO := jsonx.AsObject(v)
+	if !isO || !root.Has("answers") {
+		return "", false
+	}
+	ansObj, ok := jsonx.AsObject(root.Val("answers"))
+	if !ok || ansObj == nil {
+		return "", false
+	}
+	list, _ := get(input, "questions").([]any)
+	questions := codexAskQuestions(input)
+	byID := map[string]string{}
+	for _, raw := range list {
+		q, _ := get(raw, "question").(string)
+		id, _ := get(raw, "id").(string)
+		if q != "" && id != "" {
+			byID[id] = q
+		}
+	}
+	answers := map[string]string{}
+	for _, k := range ansObj.Keys() {
+		q := byID[k]
+		if q == "" {
+			q = k
+		}
+		val := ansObj.Val(k)
+		var joined string
+		if o, isObj := jsonx.AsObject(val); isObj {
+			if arr, ok := o.Val("answers").([]any); ok {
+				var parts []string
+				for _, x := range arr {
+					if str, ok := x.(string); ok && trim(str) != "" {
+						parts = append(parts, trim(str))
+					}
+				}
+				joined = strings.Join(parts, ", ")
+			}
+		} else if str, ok := val.(string); ok {
+			joined = trim(str)
+		}
+		if joined != "" {
+			answers[q] = joined
+		}
+	}
+	return codexFormatAskAnswers(questions, answers), true
+}
+
+type codexQuestionReply struct {
+	callID   string
+	index    int
+	question string
+	answer   string
+}
+
+func codexParseQuestionReplies(text string) ([]codexQuestionReply, bool) {
+	m := reCodexQuestionReply.FindStringSubmatch(trim(text))
+	if m == nil {
+		return nil, false
+	}
+	v, ok := parseJSONString(m[1])
+	if !ok {
+		return nil, false
+	}
+	arr, ok := v.([]any)
+	if !ok {
+		return nil, false
+	}
+	out := make([]codexQuestionReply, 0, len(arr))
+	for _, raw := range arr {
+		if !isObj(raw) {
+			continue
+		}
+		r := codexQuestionReply{
+			index:    -1,
+			question: trim(orStr(get(raw, "question"))),
+			answer:   trim(orStr(get(raw, "answer"))),
+		}
+		if qid, ok := get(raw, "questionItemId").(string); ok && qid != "" {
+			if parsed, ok := parseJSONString(qid); ok {
+				if tuple, ok := parsed.([]any); ok {
+					if len(tuple) >= 2 {
+						r.callID, _ = tuple[1].(string)
+					}
+					if len(tuple) >= 3 {
+						if n, ok := tuple[2].(float64); ok {
+							r.index = int(n)
+						}
+					}
+				}
+			}
+		}
+		out = append(out, r)
+	}
+	return out, true
+}
+
+// codexApplyQuestionReplies attaches Codex's <send_user_message_question_reply>
+// payload back onto the matching ask_user_question tool item(s). When every
+// reply matches a known call, the raw XML user message is suppressed; any
+// unmatched reply (e.g. a paginated tail whose call lies before the window)
+// falls back to plain readable text.
+func codexApplyQuestionReplies(p *parser, text string) (fallback string, handled bool) {
+	replies, ok := codexParseQuestionReplies(text)
+	if !ok {
+		return "", false
+	}
+	findByQuestion := func(q string) *Item {
+		if q == "" {
+			return nil
+		}
+		var best *Item
+		scan := func(m map[string]*Item) {
+			for _, it := range m {
+				if it == nil || it.Tool == nil || it.Tool.name() != agyAsk {
+					continue
+				}
+				for _, cand := range codexAskQuestions(it.Tool.vals["input"]) {
+					if cand == q {
+						if best == nil || it.Time >= best.Time {
+							best = it
+						}
+						break
+					}
+				}
+			}
+		}
+		if p.tools != nil {
+			scan(p.tools)
+		}
+		scan(p.local)
+		return best
+	}
+
+	var unmatched []string
+	for _, r := range replies {
+		var item *Item
+		if r.callID != "" {
+			item = p.find(r.callID)
+		}
+		if item == nil {
+			item = findByQuestion(r.question)
+		}
+		if item == nil || item.Tool == nil || item.Tool.name() != agyAsk {
+			if r.answer != "" {
+				unmatched = append(unmatched, r.answer)
+			}
+			continue
+		}
+		questions := codexAskQuestions(item.Tool.vals["input"])
+		if len(questions) == 0 {
+			if r.answer != "" {
+				unmatched = append(unmatched, r.answer)
+			}
+			continue
+		}
+		existing, _ := item.Tool.vals["result"].(string)
+		answers := codexParseAskAnswers(existing, questions)
+		qText := ""
+		if r.index >= 0 && r.index < len(questions) {
+			qText = questions[r.index]
+		} else if r.question != "" {
+			qText = r.question
+		}
+		if qText != "" && r.answer != "" {
+			answers[qText] = r.answer
+		}
+		formatted := codexFormatAskAnswers(questions, answers)
+		item.Tool.set("result", orUndef(truncate(formatted, 6000)))
+		item.Tool.set("is_error", undef)
+		allAnswered := true
+		for _, q := range questions {
+			if trim(answers[q]) == "" {
+				allAnswered = false
+				break
+			}
+		}
+		item.Tool.set("done", allAnswered)
+		p.touch(item)
+	}
+	return strings.Join(unmatched, "\n"), true
 }

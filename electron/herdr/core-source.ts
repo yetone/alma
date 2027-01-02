@@ -2019,7 +2019,7 @@ export class HerdrCoreSource {
                 }
                 continue;
             }
-            if (reported && (reported === 'blocked' || this.agentOf(t) !== 'claude')) continue;
+            if (reported && (reported === 'blocked' || (this.agentOf(t) !== 'claude' && this.agentOf(t) !== 'codex'))) continue;
             const agent = this.agentOf(t);
             // Hermes reports nothing to hc and keeps no transcript Alma
             // reads: its message box's mark says what it does.
@@ -2051,7 +2051,7 @@ export class HerdrCoreSource {
             const session = agent && read ? this.sessionOf(t, agent) : null;
             const file = session && agent ? this.transcriptFile(agent, session, t.foreground?.cwd || t.cwd || undefined) : null;
             const st = file ? statFile(file) : null;
-            if (agent && st === null && FIRST_SCREEN_AGENTS.has(agent)) {
+            if (!reported && agent && st === null && FIRST_SCREEN_AGENTS.has(agent)) {
                 // No turn yet: the agent may be on its first screen, asking
                 // whether to trust the folder. That waits on the person, so
                 // Chat offers its choices; a task typed at it would answer it.
@@ -2077,16 +2077,28 @@ export class HerdrCoreSource {
             }
             if (!entry.turn) continue;
             if (reported) {
-                if (!entry.turn.asks) {
-                    entry.state = null;
+                if (entry.turn.asks) {
+                    if (entry.state !== 'blocked') {
+                        entry.state = 'blocked';
+                        entry.since = now;
+                    }
+                    t.status = { ...t.status, state: 'blocked', kind: 'ask' };
+                    t.status_ms = entry.since;
                     continue;
                 }
-                if (entry.state !== 'blocked') {
-                    entry.state = 'blocked';
-                    entry.since = now;
-                }
-                t.status = { ...t.status, state: 'blocked', kind: 'ask' };
-                t.status_ms = entry.since;
+                if (entry.turn.asyncAsks) {
+                    this.readScreen(t.address);
+                    if (this.asking.get(t.address)) {
+                        if (entry.state !== 'blocked') {
+                            entry.state = 'blocked';
+                            entry.since = now;
+                        }
+                        t.status = { ...t.status, state: 'blocked', kind: 'ask' };
+                        t.status_ms = entry.since;
+                        continue;
+                    }
+                } else this.asking.delete(t.address);
+                entry.state = null;
                 continue;
             }
             let state: string = entry.turn.state;
@@ -2099,8 +2111,15 @@ export class HerdrCoreSource {
             }
             if (state === 'done' && entry.written < this.startedAt) state = 'idle';
             // A tool that hasn't answered for a moment may be waiting to be allowed.
+            let asks = !!entry.turn.asks;
             if (entry.turn.asks) state = 'blocked';
-            else if (state === 'working' && entry.turn.toolPending && now - entry.written > 1_500) {
+            else if (entry.turn.asyncAsks) {
+                this.readScreen(t.address);
+                if (this.asking.get(t.address)) {
+                    state = 'blocked';
+                    asks = true;
+                }
+            } else if (state === 'working' && entry.turn.toolPending && now - entry.written > 1_500) {
                 this.readScreen(t.address);
                 if (this.asking.get(t.address)) state = 'blocked';
             } else this.asking.delete(t.address);
@@ -2108,7 +2127,7 @@ export class HerdrCoreSource {
                 entry.state = state;
                 entry.since = now;
             }
-            t.status = { ...t.status, app: agent, state, ...(entry.turn.asks ? { kind: 'ask' } : {}) };
+            t.status = { ...t.status, app: agent, state, ...(asks ? { kind: 'ask' } : {}) };
             t.status_ms = entry.since;
         }
         for (const a of this.turns.keys()) if (!kept.has(a)) this.turns.delete(a);

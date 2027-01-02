@@ -34,6 +34,51 @@ func AlignPrompt(p *PendingPrompt, calls []ToolCall) *PendingPrompt {
 	}
 	out := *p
 	out.Options = append([]PromptOption(nil), p.Options...)
+	if isCodexQueuedPrompt(p) {
+		for k := len(calls) - 1; k >= 0; k-- {
+			call := calls[k]
+			if call.Name != "AskUserQuestion" && call.Name != "ask_user_question" {
+				continue
+			}
+			qs, firstIdx, remaining := askUnansweredQuestions(call)
+			if len(qs) == 0 {
+				continue
+			}
+			cur := qs[firstIdx]
+			if text, ok := cur["question"].(string); ok && text != "" {
+				out.Question = &text
+			}
+			var header string
+			if h, ok := cur["header"].(string); ok && h != "" {
+				header = h
+			}
+			if len(qs) > 1 {
+				pos := "Question " + chatItoa(firstIdx+1) + "/" + chatItoa(len(qs))
+				if header != "" {
+					header += " · " + pos
+				} else {
+					header = pos
+				}
+			}
+			if header != "" {
+				out.Header = &header
+			}
+			var details []string
+			for _, label := range alignLabels(cur) {
+				if label != "" {
+					details = append(details, "• "+label)
+				}
+			}
+			for _, next := range remaining {
+				details = append(details, "Next: "+next)
+			}
+			if len(details) > 0 {
+				out.Context = &PromptContext{Detail: details, Notes: []string{}}
+			}
+			return &out
+		}
+		return &out
+	}
 	for k := len(calls) - 1; k >= 0; k-- {
 		call := calls[k]
 		// agy's ask_question too (ask_user_question): its long choices wrap
@@ -196,6 +241,38 @@ func alignLabels(q map[string]any) []string {
 	return labels
 }
 
+// askUnansweredQuestions returns the questions of an ask call, the index of
+// the first question not yet recorded in call.Result, and the texts of any
+// subsequent unanswered questions.
+func askUnansweredQuestions(call ToolCall) (qs []map[string]any, first int, remaining []string) {
+	raw, _ := call.Input["questions"].([]any)
+	for _, r := range raw {
+		if q, ok := r.(map[string]any); ok {
+			qs = append(qs, q)
+		}
+	}
+	if len(qs) == 0 {
+		return nil, 0, nil
+	}
+	first = -1
+	for i, q := range qs {
+		text, _ := q["question"].(string)
+		answered := text != "" && call.Result != "" && strings.Contains(call.Result, `"`+text+`"="`)
+		if answered {
+			continue
+		}
+		if first < 0 {
+			first = i
+		} else if text != "" {
+			remaining = append(remaining, text)
+		}
+	}
+	if first < 0 {
+		first = 0
+	}
+	return qs, first, remaining
+}
+
 func alignSqueezed(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // alignBare is s without its whitespace.
@@ -252,7 +329,11 @@ func PromptFromCall(calls []ToolCall, screen string) *PendingPrompt {
 		return nil
 	}
 	seen := alignFlat(screen)
+	qs, firstIdx, _ := askUnansweredQuestions(*call)
 	q, _ := questions[0].(map[string]any)
+	if len(qs) > 0 && firstIdx < len(qs) {
+		q = qs[firstIdx]
+	}
 	for _, raw := range questions {
 		c, _ := raw.(map[string]any)
 		text, _ := c["question"].(string)
