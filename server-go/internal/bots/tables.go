@@ -3,8 +3,12 @@ package bots
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strings"
+	"time"
 )
+
+const legacyRoomLoopCapMigration = "bot_rooms_loop_cap_default_20_v1"
 
 // EnsureTables creates the multi-bot personal agents, collaborative rooms,
 // goal blackboards, and group membership tables and indexes if absent.
@@ -42,7 +46,7 @@ func EnsureTables(ctx context.Context, db *sql.DB) error {
 			description TEXT NOT NULL DEFAULT '',
 			mode TEXT NOT NULL DEFAULT 'lead',
 			lead_bot_id TEXT REFERENCES bots(id) ON DELETE SET NULL,
-			max_consecutive_turns INTEGER NOT NULL DEFAULT 8,
+			max_consecutive_turns INTEGER NOT NULL DEFAULT 20,
 			budget_usd REAL,
 			spent_usd REAL NOT NULL DEFAULT 0,
 			paused INTEGER NOT NULL DEFAULT 0,
@@ -133,5 +137,50 @@ func EnsureTables(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 	}
-	return nil
+	return migrateLegacyRoomLoopCap(ctx, db)
+}
+
+// migrateLegacyRoomLoopCap bumps pre-existing rooms that stored the old
+// unenforced default of 8 up to roomHardLoopCap (20) once, so enforcing
+// per-room loop caps does not drop existing rooms from 20 to 8 on upgrade.
+// Rooms explicitly set to 8 after this migration runs are preserved.
+func migrateLegacyRoomLoopCap(ctx context.Context, db *sql.DB) error {
+	if _, err := db.ExecContext(ctx, `
+		CREATE TABLE IF NOT EXISTS migrations (
+			name TEXT PRIMARY KEY,
+			executed_at TEXT NOT NULL
+		)`); err != nil {
+		return err
+	}
+	var one int
+	err := db.QueryRowContext(ctx, `SELECT 1 FROM migrations WHERE name = ?`, legacyRoomLoopCapMigration).Scan(&one)
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx,
+		`INSERT OR IGNORE INTO migrations (name, executed_at) VALUES (?, ?)`,
+		legacyRoomLoopCapMigration, time.Now().UTC().Format("2006-01-02T15:04:05.000Z"))
+	if err != nil {
+		return err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected > 0 {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE bot_rooms SET max_consecutive_turns = ? WHERE max_consecutive_turns = 8`,
+			roomHardLoopCap); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }

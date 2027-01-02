@@ -182,8 +182,8 @@ func clampTurnCap(n, fallback int) int {
 	if n <= 0 {
 		return fallback
 	}
-	if n > 20 {
-		return 20
+	if n > roomMaxLoopCap {
+		return roomMaxLoopCap
 	}
 	return n
 }
@@ -437,7 +437,7 @@ func (o *Orchestrator) CreateRoom(ctx context.Context, in CreateRoomInput) (*Bot
 	}
 	// Every new room is a group chat; a mode sent by an old client is ignored.
 	mode := "group"
-	maxTurns := clampTurnCap(in.MaxConsecutiveTurns, 8)
+	maxTurns := clampTurnCap(in.MaxConsecutiveTurns, roomHardLoopCap)
 	var budgetVal any
 	if in.BudgetUsd != nil && !math.IsNaN(*in.BudgetUsd) && *in.BudgetUsd >= 0 {
 		budgetVal = *in.BudgetUsd
@@ -610,7 +610,7 @@ func (o *Orchestrator) UpdateRoom(ctx context.Context, threadID string, in Updat
 	}
 	maxTurns := existing.MaxConsecutiveTurns
 	if in.MaxConsecutiveTurns != nil {
-		maxTurns = clampTurnCap(*in.MaxConsecutiveTurns, existing.MaxConsecutiveTurns)
+		maxTurns = clampTurnCap(*in.MaxConsecutiveTurns, roomHardLoopCap)
 	}
 	budget := existing.BudgetUsd
 	if in.ClearBudget {
@@ -865,9 +865,17 @@ func (o *Orchestrator) ResumeRoom(ctx context.Context, threadID, nextBotID strin
 			only = []string{b.ID}
 		}
 	}
+	var resumeSeq int64
+	if host := o.getHost(); host != nil {
+		for _, line := range host.RoomLog(ctx, threadID, roomLogWindow) {
+			resumeSeq = max(resumeSeq, line.Seq)
+		}
+	}
 	o.mu.Lock()
 	st := o.roomStateLocked(threadID)
 	st.botTurns = 0
+	st.resumeSeq = resumeSeq
+	st.loopCapNoticed = false
 	for _, r := range st.runners {
 		r.held = 0
 	}
@@ -949,6 +957,7 @@ func (o *Orchestrator) OnUserMessage(ctx context.Context, threadID, messageID, t
 	st.botTurns = 0
 	st.spoke = nil
 	st.humanAt = time.Now()
+	st.loopCapNoticed = false
 	stopped, kept := o.ownerSpokeLocked(threadID, members, only, stop)
 	if id := msg.ID; id != "" && only != nil {
 		if st.directed == nil {

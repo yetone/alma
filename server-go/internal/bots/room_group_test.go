@@ -95,6 +95,59 @@ func TestGroupRoomTitle(t *testing.T) {
 	}
 }
 
+func TestRoomLoopStateSkipsGoalTaskReportsAndResumeHistory(t *testing.T) {
+	log := []RoomLine{
+		{Kind: "human", Seq: 1},
+		{Kind: "bot", BotID: "designer", Source: "goal-task", Seq: 2},
+		{Kind: "bot", BotID: "developer", Seq: 3},
+		{Kind: "bot", BotID: "designer", Seq: 4},
+	}
+	if got, distinct := roomLoopState(log, 0); got != 2 || distinct != 2 {
+		t.Fatalf("loop state = %d/%d, want 2/2", got, distinct)
+	}
+	if got, distinct := roomLoopState(log, 3); got != 1 || distinct != 1 {
+		t.Fatalf("resumed loop state = %d/%d, want 1/1", got, distinct)
+	}
+}
+
+func TestRoomLoopCapAllowsConfiguredLimit(t *testing.T) {
+	if got := clampTurnCap(40, roomHardLoopCap); got != 40 {
+		t.Fatalf("clampTurnCap(40) = %d, want 40", got)
+	}
+	if got := clampTurnCap(0, roomHardLoopCap); got != roomHardLoopCap {
+		t.Fatalf("clampTurnCap(0) = %d, want %d", got, roomHardLoopCap)
+	}
+	if got := clampTurnCap(roomMaxLoopCap+1, roomHardLoopCap); got != roomMaxLoopCap {
+		t.Fatalf("clampTurnCap above maximum = %d, want %d", got, roomMaxLoopCap)
+	}
+}
+
+func TestRoomTriageLoopCapPostsOneNotice(t *testing.T) {
+	g := newGroupFixture(t)
+	alma, _ := g.orch.Registry.GetBot(g.ctx, DefaultBotID)
+	now := time.Now()
+	log := []RoomLine{{Kind: "human", Seq: 1, At: now}}
+	for i := 0; i < roomHardLoopCap; i++ {
+		log = append(log, RoomLine{Kind: "bot", BotID: g.des.ID, Seq: int64(i + 2), At: now})
+	}
+	for range 2 {
+		if ok, _, why := g.orch.roomTriageGate(g.ctx, g.host, g.room, alma, log, log[len(log)-1:], nil, now, ""); ok || why != "loop-cap" {
+			t.Fatalf("triage result = %v/%q, want false/loop-cap", ok, why)
+		}
+	}
+	g.host.mu.Lock()
+	defer g.host.mu.Unlock()
+	notices := 0
+	for _, post := range g.host.posted {
+		if post.source == "room-system" && strings.HasPrefix(post.text, "Room loop cap reached") {
+			notices++
+		}
+	}
+	if notices != 1 {
+		t.Fatalf("triage loop-cap notices = %d, want one", notices)
+	}
+}
+
 func TestParseRoomTriage(t *testing.T) {
 	if tr := parseRoomTriage(`sure: {"actionable": true, "reason": "asked", "promptNote": "answer the API question"}`); tr == nil || !tr.Actionable || tr.PromptNote != "answer the API question" {
 		t.Fatalf("parse actionable = %+v", tr)
@@ -1146,6 +1199,54 @@ func TestRoomGateTriageFallsBackToTurnModel(t *testing.T) {
 	defer g.host.mu.Unlock()
 	if len(g.host.smallModels) != 1 {
 		t.Fatalf("asked the turn model despite a verdict: %q", g.host.smallModels)
+	}
+}
+
+func TestCommitLanePostsOneLoopCapNotice(t *testing.T) {
+	g := newGroupFixture(t)
+	room := *g.room
+	room.MaxConsecutiveTurns = roomHardLoopCap
+	g.host.human("Start the room")
+	for i := 0; i < roomHardLoopCap; i++ {
+		g.host.say(fmt.Sprintf("bot-%d", i), g.des.ID, g.des.Slug, fmt.Sprintf("unique reply %d", i))
+	}
+	r := &roomRunner{room: room.ThreadID, botID: g.dev.ID, slug: g.dev.Slug, seen: int64(roomHardLoopCap + 1)}
+	if hold := g.orch.commitLane(g.ctx, g.host, r, &room, g.dev, "one more reply", "p:m"); hold != nil {
+		t.Fatal("loop-capped draft was held")
+	}
+	if hold := g.orch.commitLane(g.ctx, g.host, r, &room, g.dev, "another reply", "p:m"); hold != nil {
+		t.Fatal("loop-capped draft was held on the second attempt")
+	}
+	g.host.mu.Lock()
+	defer g.host.mu.Unlock()
+	notices := 0
+	for _, post := range g.host.posted {
+		if post.source == "room-system" && strings.HasPrefix(post.text, "Room loop cap reached") {
+			notices++
+		}
+	}
+	if notices != 1 {
+		t.Fatalf("loop-cap notices = %d, want one", notices)
+	}
+}
+
+func TestResumeRoomResetsLoopWindow(t *testing.T) {
+	g := newGroupFixture(t)
+	g.host.human("Resume this room")
+	for i := 0; i < roomHardLoopCap; i++ {
+		g.host.say(fmt.Sprintf("old-bot-%d", i), g.des.ID, g.des.Slug, fmt.Sprintf("old reply %d", i))
+	}
+	if _, err := g.orch.ResumeRoom(g.ctx, g.room.ThreadID, ""); err != nil {
+		t.Fatal(err)
+	}
+	g.orch.mu.Lock()
+	resetSeq := g.orch.roomStateLocked(g.room.ThreadID).resumeSeq
+	g.orch.mu.Unlock()
+	if resetSeq == 0 {
+		t.Fatal("resume did not record a room watermark")
+	}
+	if got, _ := roomLoopState(g.host.RoomLog(g.ctx, g.room.ThreadID, roomLogWindow), resetSeq); got != 0 {
+		t.Fatalf("resumed loop state = %d, want zero", got)
 	}
 }
 
