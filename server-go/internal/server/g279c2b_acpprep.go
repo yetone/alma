@@ -6,11 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/yetone/alma/server-go/internal/acphost"
 	"github.com/yetone/alma/server-go/internal/acpsession"
+	"github.com/yetone/alma/server-go/internal/agentplugins"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/llmproxy"
+	"github.com/yetone/alma/server-go/internal/mcpclient"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/remotehosts"
@@ -54,26 +58,16 @@ func acpStoredModel(row *jsonx.Object, modelID string) *jsonx.Object {
 }
 
 // acpConfigDeps reads what buildAcpSessionConfig reads besides the
-// provider's row, from db.
+// provider's row, from mcp.json (plus Agent Plugins) and db.
 func (s *Server) acpConfigDeps(db *sql.DB) acphost.ConfigDeps {
+	host := acpPrepHost()
 	return acphost.ConfigDeps{
 		Port: s.cfg.PublicPort,
 		Provider: func(ctx context.Context, id string) (*jsonx.Object, error) {
 			return providers.ByID(ctx, db, id)
 		},
 		MCPServer: func(ctx context.Context, id string) (*acpsession.MCPServer, error) {
-			var name, cfg string
-			var enabled int64
-			err := db.QueryRowContext(ctx, `SELECT "name", "config", "enabled" FROM "mcp_servers" WHERE "id" = ?`, id).Scan(&name, &cfg, &enabled)
-			if errors.Is(err, sql.ErrNoRows) {
-				return nil, nil
-			}
-			if err != nil {
-				return nil, err
-			}
-			out := &acpsession.MCPServer{Name: name, Enabled: enabled != 0}
-			_ = json.Unmarshal([]byte(cfg), &out.Config)
-			return out, nil
+			return s.lookupACPMCPServer(ctx, db, host, id)
 		},
 		Workspace: func(ctx context.Context, path string) (string, []string) {
 			return acpWorkspaceAt(ctx, db, path)
@@ -85,9 +79,68 @@ func (s *Server) acpConfigDeps(db *sql.DB) acphost.ConfigDeps {
 			}
 			return acphost.RemoteSSH{Bin: remotehosts.SSHBin(), Args: h.SSHArgs(), Target: h.Target(), Name: h.Name()}, true
 		},
-		Host:         acpPrepHost(),
+		Host:         host,
 		CopilotToken: s.acpCopilotToken(),
 	}
+}
+
+// lookupACPMCPServer resolves an ACP provider's acpMcpServerIds entry from
+// mcp.json (and installed Agent Plugins), falling back to the legacy
+// mcp_servers table when not present in the config file.
+func (s *Server) lookupACPMCPServer(ctx context.Context, db *sql.DB, host acpsession.Host, id string) (*acpsession.MCPServer, error) {
+	cfgPath := ""
+	if s.MCP != nil && s.MCP.ConfigPath != "" {
+		cfgPath = s.MCP.ConfigPath
+	} else if host.Home != "" {
+		cfgPath = filepath.Join(host.Home, ".config", "alma", "mcp.json")
+	} else {
+		cfgPath = mcpclient.ConfigPath()
+	}
+	if cfg, err := mcpclient.ReadConfig(cfgPath); err == nil && cfg != nil {
+		servers, _ := jsonx.AsObject(cfg.Val("mcpServers"))
+		if s.MCP != nil {
+			if s.MCP.Plugins != nil {
+				servers = s.MCP.Plugins(servers)
+			}
+		} else if host.Home != "" {
+			servers = agentplugins.Merge(servers, host.Home)
+		}
+		if servers != nil {
+			if raw, ok := servers.Get(id); ok {
+				if cfgObj, ok := jsonx.AsObject(raw); ok && cfgObj != nil {
+					cmd, _ := cfgObj.Val("command").(string)
+					u, _ := cfgObj.Val("url").(string)
+					if strings.TrimSpace(cmd) != "" || strings.TrimSpace(u) != "" {
+						enabled := true
+						if b, ok := cfgObj.Val("enabled").(bool); ok && !b {
+							enabled = false
+						}
+						if b, ok := cfgObj.Val("disabled").(bool); ok && b {
+							enabled = false
+						}
+						out := &acpsession.MCPServer{Name: id, Enabled: enabled}
+						_ = json.Unmarshal(jsonx.Marshal(cfgObj), &out.Config)
+						return out, nil
+					}
+				}
+			}
+		}
+	}
+	if db == nil {
+		return nil, nil
+	}
+	var name, cfg string
+	var enabled int64
+	err := db.QueryRowContext(ctx, `SELECT "name", "config", "enabled" FROM "mcp_servers" WHERE "id" = ?`, id).Scan(&name, &cfg, &enabled)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := &acpsession.MCPServer{Name: name, Enabled: enabled != 0}
+	_ = json.Unmarshal([]byte(cfg), &out.Config)
+	return out, nil
 }
 
 // acpCopilotToken is the short-lived token a Codex agent linked to a

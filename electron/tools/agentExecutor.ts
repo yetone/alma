@@ -44,9 +44,10 @@ import { getBashStreamingInfo } from './bashStreamingContext';
 import { rearview } from '../rearview';
 import { repairToolCall } from './toolCallRepair';
 import { skillsManager } from '../skills/skillsManager';
-import { databaseService, type MCPServer, type Provider } from '../database-sqlite';
+import { databaseService, type Provider } from '../database-sqlite';
 import { agentTracingService } from '../services/agentTracingService';
-import { acpSessionManager, type ACPSessionConfig } from '../acp-session-manager';
+import { acpSessionManager, resolveAcpMcpServers, type ACPSessionConfig } from '../acp-session-manager';
+import { mcpClientManager } from '../mcp-client';
 import { resolveAcpSpawn } from '../acp-utils';
 import { acpAgentKeyEnv, acpAgentModelId, acpAuthMethodFor, withAcpUserEnv } from '../acp-launch';
 import { codexEphemeral } from '../codex-ephemeral';
@@ -277,9 +278,10 @@ async function buildACPConfigForProvider(provider: Provider, modelId: string, re
         throw new Error(`ACP provider "${provider.name}" has no command configured.`);
     }
 
-    const mcpServers = provider.acpMcpServerIds?.length
-        ? provider.acpMcpServerIds.map(id => databaseService.getMCPServerById(id)).filter((server): server is MCPServer => server != null)
-        : [];
+    const mcpServers = resolveAcpMcpServers(provider.acpMcpServerIds, {
+        configServers: mcpClientManager.getRuntimeServers(),
+        getLegacyServer: id => databaseService.getMCPServerById(id),
+    });
 
     let apiProviderEnv: ACPSessionConfig['apiProviderEnv'] | undefined;
     let linkedProviderId: string | undefined;

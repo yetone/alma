@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
@@ -11,6 +13,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/mcpclient"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/routetest"
 )
@@ -95,5 +98,19 @@ func TestG397ACPCommandsConfig(t *testing.T) {
 	// No Go ACP host: Node's.
 	if _, ok = s.acpCommandsGo(ctx, db, "plain", "cur", prov("cur")); ok {
 		t.Fatal("nil ACP")
+	}
+
+	// GitHub #1711: acpMcpServerIds also resolves from mcp.json for slash-command sessions.
+	cfgPath := filepath.Join(t.TempDir(), "mcp.json")
+	if err := os.WriteFile(cfgPath, []byte(`{"mcpServers":{"s1":{"url":"http://127.0.0.1:3425/mcp/hub"}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sFile := &Server{cfg: Config{PublicPort: 23001}, MCP: &mcpclient.Manager{ConfigPath: cfgPath}}
+	c, ok = acpCommandsConfig(ctx, db, "plain", prov("cur"), sFile.acpConfigDeps(db).MCPServer, host, wd)
+	if !ok {
+		t.Fatal("mcp.json commands config failed")
+	}
+	if got := jsjson.MarshalString(c.MCPServers); got != `[{"type":"http","name":"s1","url":"http://127.0.0.1:3425/mcp/hub","headers":[]}]` {
+		t.Fatalf("mcp.json commands mcpServers = %s", got)
 	}
 }

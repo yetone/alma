@@ -36,8 +36,8 @@ import { pinAgentSpawnCwd, remoteAcpAgentScript, remoteAcpEnvLine, remoteAcpExit
 import { AcpAgentExitedError, AcpAgentSpawnError, acpStartupFailureText, watchAcpAgentExit } from './acp-startup-error';
 import { buildSshArgs, getRemoteHost, resolveHostIdForPath, sshBin } from './remote/remoteHostService';
 import { claudeCodeExecutableOverrides } from './acp-claude-executable';
-import type { MCPServer } from './database-schema';
-import { isMCPStdioConfig } from './database-schema';
+import type { MCPServer, MCPServerConfigData } from './database-schema';
+import { isMCPRemoteConfig, isMCPStdioConfig } from './database-schema';
 import { requestToolApproval } from './tool-approval';
 import { toolHooksContext } from './tools/toolHooks';
 import { getPersonalAgent } from './personal/personalAgent';
@@ -353,6 +353,13 @@ type ACPMcpStdioServer = {
     env: Array<{ name: string; value: string }>;
 };
 
+type ACPMcpHttpServer = {
+    type: 'http';
+    name: string;
+    url: string;
+    headers: Array<{ name: string; value: string }>;
+};
+
 type ACPMcpSseServer = {
     type: 'sse';
     name: string;
@@ -360,7 +367,66 @@ type ACPMcpSseServer = {
     headers: Array<{ name: string; value: string }>;
 };
 
-export type ACPMcpServer = ACPMcpStdioServer | ACPMcpSseServer;
+export type ACPMcpServer = ACPMcpStdioServer | ACPMcpHttpServer | ACPMcpSseServer;
+
+export interface ResolveAcpMcpServersSources {
+    /** Active MCP server configs (e.g. ~/.config/alma/mcp.json merged with Agent Plugins). */
+    configServers: Record<string, unknown> | null | undefined;
+    /** Legacy SQLite fallback (databaseService.getMCPServerById). */
+    getLegacyServer?: (id: string) => MCPServer | undefined | null;
+}
+
+/**
+ * Resolve ACP provider `acpMcpServerIds` against the current MCP config store
+ * (mcp.json + Agent Plugins), falling back to legacy `mcp_servers` DB rows for
+ * backward compatibility.
+ */
+export function resolveAcpMcpServers(ids: string[] | null | undefined, sources: ResolveAcpMcpServersSources): MCPServer[] {
+    if (!ids?.length) return [];
+    const configServers =
+        sources.configServers && typeof sources.configServers === 'object' && !Array.isArray(sources.configServers) ? sources.configServers : null;
+    const out: MCPServer[] = [];
+    for (const id of ids) {
+        if (typeof id !== 'string' || !id) continue;
+        if (configServers && Object.prototype.hasOwnProperty.call(configServers, id)) {
+            const raw = configServers[id];
+            if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+                const entry = raw as Record<string, unknown>;
+                const hasCommand = typeof entry.command === 'string' && entry.command.trim().length > 0;
+                const hasUrl = typeof entry.url === 'string' && entry.url.trim().length > 0;
+                if (hasCommand || hasUrl) {
+                    const enabled = entry.enabled !== false && entry.disabled !== true;
+                    out.push({
+                        id,
+                        registryId: null,
+                        name: id,
+                        description: null,
+                        config: entry as unknown as MCPServerConfigData,
+                        enabled,
+                        status: 'disconnected',
+                        lastError: null,
+                        installedAt: '',
+                        updatedAt: '',
+                    });
+                    continue;
+                }
+            }
+        }
+        const legacy = sources.getLegacyServer?.(id);
+        if (legacy) {
+            out.push(legacy);
+        }
+    }
+    return out;
+}
+
+function resolveAcpRemoteTransport(config: Record<string, unknown>): 'http' | 'sse' {
+    const explicit =
+        (typeof config.transport === 'string' && config.transport.trim()) ||
+        (typeof config.type === 'string' && config.type.trim()) ||
+        '';
+    return explicit.toLowerCase() === 'sse' ? 'sse' : 'http';
+}
 
 /**
  * A bare command name as this server's PATH finds it, the way Alma's own MCP
@@ -399,30 +465,42 @@ export function resolveMcpCommand(command: string, env: NodeJS.ProcessEnv = proc
  */
 export function convertMcpServersToACPFormat(mcpServers: MCPServer[], opts: { local?: boolean } = {}): ACPMcpServer[] {
     const local = opts.local ?? true;
-    return mcpServers
-        .filter(server => server.enabled)
-        .map((server): ACPMcpServer => {
-            if (isMCPStdioConfig(server.config)) {
-                const stdioConfig = server.config as { command: string; args?: string[]; env?: Record<string, string> };
-                const env: Record<string, string> = { ...(stdioConfig.env || {}) };
-                if (local && process.env.PATH && !Object.keys(env).some(k => k.toUpperCase() === 'PATH')) {
-                    env.PATH = process.env.PATH;
-                }
-                return {
-                    name: server.name,
-                    command: local ? resolveMcpCommand(stdioConfig.command) : stdioConfig.command,
-                    args: stdioConfig.args || [],
-                    env: Object.entries(env).map(([name, value]) => ({ name, value: String(value) })),
-                };
+    const out: ACPMcpServer[] = [];
+    for (const server of mcpServers) {
+        if (!server.enabled || !server.config || typeof server.config !== 'object') {
+            continue;
+        }
+        if (isMCPStdioConfig(server.config) && typeof server.config.command === 'string' && server.config.command.trim().length > 0) {
+            const stdioConfig = server.config as { command: string; args?: string[]; env?: Record<string, string> };
+            const env: Record<string, string> = { ...(stdioConfig.env || {}) };
+            if (local && process.env.PATH && !Object.keys(env).some(k => k.toUpperCase() === 'PATH')) {
+                env.PATH = process.env.PATH;
             }
-            const remoteConfig = server.config as { url: string };
-            return {
-                type: 'sse' as const,
+            out.push({
+                name: server.name,
+                command: local ? resolveMcpCommand(stdioConfig.command) : stdioConfig.command,
+                args: stdioConfig.args || [],
+                env: Object.entries(env).map(([name, value]) => ({ name, value: String(value) })),
+            });
+            continue;
+        }
+        if (isMCPRemoteConfig(server.config) && typeof server.config.url === 'string' && server.config.url.trim().length > 0) {
+            const remoteConfig = server.config as unknown as Record<string, unknown> & { url: string; headers?: Record<string, unknown> };
+            const headers =
+                remoteConfig.headers && typeof remoteConfig.headers === 'object' && !Array.isArray(remoteConfig.headers)
+                    ? Object.entries(remoteConfig.headers)
+                          .filter(([, value]) => value !== undefined && value !== null)
+                          .map(([name, value]) => ({ name, value: String(value) }))
+                    : [];
+            out.push({
+                type: resolveAcpRemoteTransport(remoteConfig),
                 name: server.name,
                 url: remoteConfig.url,
-                headers: [],
-            };
-        });
+                headers,
+            });
+        }
+    }
+    return out;
 }
 
 export interface AgentLaunch {

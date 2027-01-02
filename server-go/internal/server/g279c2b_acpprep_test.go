@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
@@ -156,5 +158,91 @@ func TestG279c2bACPTurnTools(t *testing.T) {
 	}
 	if got, why = acpTurnTools(g279c2Obj(t, `{"acp":true,"noTools":true}`), nil, "x", nil, ""); why != "" || len(got) != 0 {
 		t.Fatalf("noTools: %v %q", got, why)
+	}
+}
+
+// TestG279c2bIdleACPMCPFromConfigFile: GitHub #1711 — acpMcpServerIds resolves
+// from ~/.config/alma/mcp.json (+ Agent Plugins) even when the legacy
+// mcp_servers table is empty, projects Streamable HTTP vs SSE with headers,
+// skips disabled/missing entries, and falls back to legacy DB rows when absent.
+func TestG279c2bIdleACPMCPFromConfigFile(t *testing.T) {
+	acpsession.ClearAcpProbeCaches()
+	t.Cleanup(acpsession.ClearAcpProbeCaches)
+	home, bin, work := t.TempDir(), t.TempDir(), t.TempDir()
+	envs := map[string]string{"PATH": bin}
+	old := acpPrepHost
+	acpPrepHost = func() acpsession.Host {
+		return acpsession.Host{GOOS: runtime.GOOS, Home: home, Getenv: func(k string) string { return envs[k] }}
+	}
+	t.Cleanup(func() { acpPrepHost = old })
+
+	cfgPath := filepath.Join(home, ".config", "alma", "mcp.json")
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mcpJSON := `{
+  "mcpServers": {
+    "magpie": {"url": "http://127.0.0.1:3425/mcp/magpie/hub/alma", "headers": {"Authorization": "Bearer tok"}},
+    "sse-srv": {"url": "https://sse.example.com/sse", "transport": "sse"},
+    "off-srv": {"url": "https://off.example.com/mcp", "disabled": true},
+    "stdio-srv": {"command": "/opt/bin/mcp-local", "args": ["--flag"]}
+  }
+}`
+	if err := os.WriteFile(cfgPath, []byte(mcpJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Agent Plugin MCP server under ~/.agents/plugins/acme/mcp.json.
+	pluginDir := filepath.Join(home, ".agents", "plugins", "acme")
+	if err := os.MkdirAll(pluginDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pluginDir, "plugin.json"), []byte(`{"$schema":"https://agent-plugins.org/schemas/plugin.json","name":"acme"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pluginDir, "mcp.json"), []byte(`{"mcpServers":{"docs":{"type":"streamable-http","url":"https://docs.acme.test/mcp"}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	db := routetest.DB(t, g279c2bSchema)
+	ctx := context.Background()
+	for _, q := range []string{
+		`INSERT INTO providers (id, name, type, models, available_models, api_key, acp_command, acp_mcp_server_ids, enabled, created_at, updated_at)
+		 VALUES ('a', 'Agent', 'acp', '[]', '[{"id":"m1"}]', '', 'cursor-agent',
+		 '["magpie","sse-srv","off-srv","stdio-srv","acme-docs","legacy-only","missing"]', 1, 'x', 'x')`,
+		// Same ID in legacy DB must not shadow mcp.json (including disabled state).
+		`INSERT INTO mcp_servers VALUES ('magpie', 'magpie', '{"command":"legacy-bridge"}', 1)`,
+		`INSERT INTO mcp_servers VALUES ('off-srv', 'off-srv', '{"url":"https://stale.example.com/mcp"}', 1)`,
+		// Legacy-only row still resolves for backward compatibility.
+		`INSERT INTO mcp_servers VALUES ('legacy-only', 'legacy', '{"command":"/opt/legacy-mcp"}', 1)`,
+		`INSERT INTO chat_threads VALUES ('t1', NULL, NULL)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	s := &Server{cfg: Config{PublicPort: 23001}}
+	p := work
+	a, why := s.idleACP(ctx, db, "t1", turnprep.EnteredSend{Model: "a:m1"}, &turnprep.Request{Workspace: &turnprep.WorkspaceInputs{Path: &p}})
+	if why != "" {
+		t.Fatal(why)
+	}
+	got := jsjson.MarshalString(a.Config.MCPServers)
+	for _, want := range []string{
+		`{"type":"http","name":"magpie","url":"http://127.0.0.1:3425/mcp/magpie/hub/alma","headers":[{"name":"Authorization","value":"Bearer tok"}]}`,
+		`{"type":"sse","name":"sse-srv","url":"https://sse.example.com/sse","headers":[]}`,
+		`{"name":"stdio-srv","command":"/opt/bin/mcp-local","args":["--flag"]`,
+		`{"type":"http","name":"acme-docs","url":"https://docs.acme.test/mcp","headers":[]}`,
+		`{"name":"legacy","command":"/opt/legacy-mcp","args":[]`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("mcpServers missing %s\ngot: %s", want, got)
+		}
+	}
+	for _, forbid := range []string{`"off-srv"`, `"stale.example.com"`, `"legacy-bridge"`, `"missing"`} {
+		if strings.Contains(got, forbid) {
+			t.Fatalf("mcpServers must not include %s\ngot: %s", forbid, got)
+		}
 	}
 }

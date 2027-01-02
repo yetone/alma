@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"sort"
+	"strings"
 
 	"github.com/yetone/alma/server-go/ai/acp"
 	"github.com/yetone/alma/server-go/ai/jsjson"
@@ -25,10 +26,10 @@ type MCPServer struct {
 func ConvertMCPServers(servers []MCPServer) []any {
 	out := []any{}
 	for _, s := range servers {
-		if !s.Enabled {
+		if !s.Enabled || s.Config == nil {
 			continue
 		}
-		if _, stdio := s.Config["command"]; stdio {
+		if cmd, ok := s.Config["command"].(string); ok && strings.TrimSpace(cmd) != "" {
 			args, _ := s.Config["args"].([]any)
 			if args == nil {
 				args = []any{}
@@ -42,12 +43,37 @@ func ConvertMCPServers(servers []MCPServer) []any {
 			for _, k := range sortedKeys(env) {
 				vars = append(vars, jsjson.Obj("name", k, "value", fmt.Sprint(env[k])))
 			}
-			out = append(out, jsjson.Obj("name", s.Name, "command", s.Config["command"], "args", args, "env", vars))
+			out = append(out, jsjson.Obj("name", s.Name, "command", cmd, "args", args, "env", vars))
 			continue
 		}
-		out = append(out, jsjson.Obj("type", "sse", "name", s.Name, "url", s.Config["url"], "headers", []any{}))
+		u, ok := s.Config["url"].(string)
+		if !ok || strings.TrimSpace(u) == "" {
+			continue
+		}
+		headers := []any{}
+		if hdr, ok := s.Config["headers"].(map[string]any); ok {
+			for _, k := range sortedKeys(hdr) {
+				if hdr[k] != nil {
+					headers = append(headers, jsjson.Obj("name", k, "value", fmt.Sprint(hdr[k])))
+				}
+			}
+		}
+		out = append(out, jsjson.Obj("type", remoteACPTransport(s.Config), "name", s.Name, "url", u, "headers", headers))
 	}
 	return out
+}
+
+func remoteACPTransport(cfg map[string]any) string {
+	explicit := ""
+	if t, ok := cfg["transport"].(string); ok && strings.TrimSpace(t) != "" {
+		explicit = strings.TrimSpace(t)
+	} else if t, ok := cfg["type"].(string); ok && strings.TrimSpace(t) != "" {
+		explicit = strings.TrimSpace(t)
+	}
+	if strings.EqualFold(explicit, "sse") {
+		return "sse"
+	}
+	return "http"
 }
 
 func sortedKeys(m map[string]any) []string {

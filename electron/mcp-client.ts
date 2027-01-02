@@ -513,7 +513,13 @@ class MCPClientManager extends EventEmitter {
      * Plugins (~/.agents/plugins). Never saved back into mcp.json.
      */
     private runtimeServers(): Record<string, MCPServerConfig> {
-        return withAgentPluginServers(this.readConfig().mcpServers, app.getPath('home'));
+        const raw = this.readConfig()?.mcpServers;
+        const base = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+        return withAgentPluginServers(base, app.getPath('home'));
+    }
+
+    getRuntimeServers(): Record<string, MCPServerConfig> {
+        return this.runtimeServers();
     }
 
     async initialize(): Promise<void> {

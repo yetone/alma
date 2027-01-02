@@ -232,7 +232,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 		if !isStr {
 			return httpx.ErrDefer // `pending:${url}` of a non-string
 		}
-		for _, k := range []string{"url", "headers"} {
+		for _, k := range []string{"url", "headers", "transport"} {
 			if v, has := scObj.Get(k); has {
 				nc.Set(k, v)
 			}
