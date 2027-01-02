@@ -335,8 +335,9 @@ func (s *Server) reviveBotDM(ctx context.Context, id string) {
 	}
 }
 
-func (s *Server) createThreadForBots(ctx context.Context, title, model string, meta *jsonx.Object) (string, error) {
-	if id, ok, err := s.createThreadGo(ctx, title, model, meta); err == nil && ok && id != "" {
+func (s *Server) createThreadForBots(ctx context.Context, title, model string, meta *jsonx.Object, private ...bool) (string, error) {
+	isIncognito := len(private) > 0 && private[0]
+	if id, ok, err := s.createThreadGoWithPrivacy(ctx, title, model, meta, isIncognito); err == nil && ok && id != "" {
 		return id, nil
 	}
 	s.openDB()
@@ -371,15 +372,20 @@ func (s *Server) createThreadForBots(ctx context.Context, title, model string, m
 		if id, err = chanops.CreateThreadTx(ctx, tx, title, m, ws, nil); err != nil {
 			return err
 		}
-		if meta != nil {
-			md := jsonx.NewObject()
-			for _, k := range meta.Keys() {
-				if k != "projectId" {
-					md.Set(k, meta.Val(k))
-				}
-			}
+		if meta != nil || isIncognito {
 			up := jsonx.NewObject()
-			up.Set("metadata", md)
+			if meta != nil {
+				md := jsonx.NewObject()
+				for _, k := range meta.Keys() {
+					if k != "projectId" {
+						md.Set(k, meta.Val(k))
+					}
+				}
+				up.Set("metadata", md)
+			}
+			if isIncognito {
+				up.Set("isIncognito", true)
+			}
 			if row, err = threadshttp.UpdateThread(tx, id, up, false); err != nil {
 				return err
 			}
@@ -1493,13 +1499,21 @@ func (h *serverBotHost) CreateRoomLane(ctx context.Context, roomThreadID, botID,
 	lane.Set("roomThreadId", roomThreadID)
 	meta.Set("botLane", lane)
 	h.s.openDB()
-	if db := h.s.DB(); db != nil {
-		var ws sql.NullString
-		if db.QueryRowContext(ctx, `SELECT "workspace_id" FROM "chat_threads" WHERE "id" = ?`, roomThreadID).Scan(&ws) == nil && ws.String != "" {
-			meta.Set("projectId", ws.String)
-		}
+	db := h.s.DB()
+	if db == nil {
+		return "", errors.New("database unavailable")
 	}
-	return h.s.createThreadForBots(ctx, title, model, meta)
+	var ws sql.NullString
+	var incognito sql.NullInt64
+	if err := db.QueryRowContext(ctx, `SELECT "workspace_id", "is_incognito" FROM "chat_threads" WHERE "id" = ?`, roomThreadID).Scan(&ws, &incognito); err != nil {
+		return "", fmt.Errorf("read room privacy: %w", err)
+	}
+	if ws.String != "" {
+		meta.Set("projectId", ws.String)
+	}
+	// Commit privacy together with the lane, before any observer can see it.
+	// Incognito skips memory extraction while both histories remain stored.
+	return h.s.createThreadForBots(ctx, title, model, meta, incognito.Valid && incognito.Int64 != 0)
 }
 
 func (h *serverBotHost) ThreadMessageCount(ctx context.Context, threadID string) int {

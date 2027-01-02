@@ -35,6 +35,12 @@ var errCreateNode = errors.New("createThread: Node's")
 // createThreadGo is the createThread lambda; ok false leaves it to Node
 // (nothing written then).
 func (s *Server) createThreadGo(ctx context.Context, title, model string, meta *jsonx.Object) (string, bool, error) {
+	return s.createThreadGoWithPrivacy(ctx, title, model, meta, false)
+}
+
+// createThreadGoWithPrivacy commits the privacy policy with the thread and
+// metadata, so no observer can see or reuse an unprotected room lane.
+func (s *Server) createThreadGoWithPrivacy(ctx context.Context, title, model string, meta *jsonx.Object, isIncognito bool) (string, bool, error) {
 	db := s.DB()
 	if db == nil || title == "" {
 		return "", false, nil
@@ -97,6 +103,9 @@ func (s *Server) createThreadGo(ctx context.Context, title, model string, meta *
 	}
 	up := jsonx.NewObject()
 	up.Set("metadata", md)
+	if isIncognito {
+		up.Set("isIncognito", true)
+	}
 	var m any
 	if model != "" {
 		m = model
