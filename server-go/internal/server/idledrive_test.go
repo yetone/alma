@@ -2,11 +2,16 @@ package server
 
 import (
 	"context"
+	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/mcpclient"
 	"github.com/yetone/alma/server-go/internal/routetest"
 	"github.com/yetone/alma/server-go/internal/store"
+	"github.com/yetone/alma/server-go/internal/turnprep"
 )
 
 func TestIdleFrameWhy(t *testing.T) {
@@ -143,5 +148,166 @@ INSERT INTO chat_threads VALUES ('t', 'w', 0, 'a'), ('art', 'w', 1, 'a'), ('noar
 		if got := idleFolder(context.Background(), db, id); got != want {
 			t.Errorf("%s: %q, want %q", id, got, want)
 		}
+	}
+}
+
+func TestIdleSettingsPreserveInteractiveTools(t *testing.T) {
+	db := routetest.DB(t, `CREATE TABLE chat_threads (id TEXT, tools TEXT, workspace_id TEXT, enable_artifacts INTEGER, artifact_workspace_id TEXT);
+CREATE TABLE workspaces (id TEXT, remote_host_id TEXT);
+INSERT INTO chat_threads VALUES ('t', NULL, 'original', 0, NULL);
+INSERT INTO workspaces VALUES ('original', NULL)`)
+	ctx := context.Background()
+	s := &Server{db: db}
+	send := turnprep.EnteredSend{ToolKeys: []any{turnprep.AutoTools}, EnabledMCP: []any{"example"}}
+	if _, why := s.inheritSettings(ctx, db, "t", &send); why != "" {
+		t.Fatal(why)
+	}
+	delegated := turnprep.EnteredSend{ToolKeys: []any{"Read"}}
+	delegated.Facts.HasSource, delegated.Facts.Source = true, "thread-send"
+	if _, why := s.inheritSettings(ctx, db, "t", &delegated); why != "" {
+		t.Fatal(why)
+	}
+	resume := func(t *testing.T, want string) turnprep.EnteredSend {
+		t.Helper()
+		bg := turnprep.EnteredSend{}
+		bg.Facts.HasSource, bg.Facts.Source = true, "background-resume"
+		if _, why := s.inheritSettings(ctx, db, "t", &bg); why != "" {
+			t.Fatal(why)
+		}
+		if got := string(jsonx.Marshal(bg.ToolKeys)); got != want {
+			t.Fatalf("background tools = %s, want %s", got, want)
+		}
+		return bg
+	}
+	t.Run("delegation does not overwrite Auto", func(t *testing.T) {
+		resume(t, `["__auto__"]`)
+	})
+	t.Run("only a matching server-started frame carries the settings", func(t *testing.T) {
+		frame := func(threadID, source, flags string) []byte {
+			return []byte(`{"data":{"threadId":"` + threadID + `","source":"` + source + `"` + flags + `}}`)
+		}
+		out := s.inheritedTurnSettingsForNode("t", frame("t", "background-resume", ""))
+		if out == nil {
+			t.Fatal("missing handoff for the background resume")
+		}
+		settings, _ := jsonx.AsObject(out.Val("settings"))
+		if settings == nil || string(jsonx.Marshal(settings.Val("toolKeys"))) != `["__auto__"]` ||
+			string(jsonx.Marshal(settings.Val("enabledMCPServerIds"))) != `["example"]` {
+			t.Fatalf("handoff settings = %s", jsonx.Marshal(settings))
+		}
+		for _, unauthorized := range [][]byte{
+			frame("other", "background-resume", ""),
+			frame("t", "thread-send", ""),
+			frame("t", "background-resume", `,"readOnly":true`),
+			frame("t", "background-resume", `,"noTools":true`),
+		} {
+			if got := s.inheritedTurnSettingsForNode("t", unauthorized); got != nil {
+				t.Fatalf("unexpected handoff for %s: %s", unauthorized, jsonx.Marshal(got))
+			}
+		}
+	})
+	t.Run("a newer Node restriction wins before the next Go turn", func(t *testing.T) {
+		receive := func(at int64, keys []any) {
+			t.Helper()
+			policy, why := s.readTurnSettingsPolicy(ctx, db, "t")
+			if why != "" {
+				t.Fatal(why)
+			}
+			payload := jsonx.NewObject()
+			payload.Set("policy", policy.object())
+			payload.Set("capturedAt", at)
+			settings := jsonx.NewObject()
+			settings.Set("toolKeys", keys)
+			settings.Set("enabledMCPServerIds", []any{})
+			payload.Set("settings", settings)
+			s.acceptInteractiveTurnSettings("t", jsonx.Marshal(payload))
+		}
+		current, _ := s.interactive.get("t")
+		receive(current.capturedAt+2, []any{})
+		receive(current.capturedAt+1, []any{turnprep.AutoTools})
+		resume(t, `[]`)
+		// Restore the original authenticated interactive choice for later cases.
+		receive(current.capturedAt+3, []any{turnprep.AutoTools})
+	})
+	t.Run("new explicit empty selection outranks remembered tools", func(t *testing.T) {
+		if _, err := db.Exec(`UPDATE chat_threads SET tools = '[]' WHERE id = 't'`); err != nil {
+			t.Fatal(err)
+		}
+		resume(t, `[]`)
+	})
+	t.Run("the foreground Auto selection takes effect before its picker write arrives", func(t *testing.T) {
+		saved := []string{
+			"Bash", "plugin--example--look__up", mcpclient.ToolID("server__a", "read"), mcpclient.ToolID("server__b", "write"),
+			"server__b__write", "ToolSearch", "run_script", "mcp_list_resources", "mcp_read_resource",
+		}
+		if _, err := db.Exec(`UPDATE chat_threads SET tools = ? WHERE id = 't'`, jsonx.MarshalString(saved)); err != nil {
+			t.Fatal(err)
+		}
+		foreground := turnprep.EnteredSend{ToolKeys: []any{turnprep.AutoTools}, EnabledMCP: []any{"server__a"}}
+		if _, why := s.inheritSettings(ctx, db, "t", &foreground); why != "" {
+			t.Fatal(why)
+		}
+		if got := string(jsonx.Marshal(foreground.ToolKeys)); got != `["__auto__"]` {
+			t.Fatalf("foreground tools = %s", got)
+		}
+		if got := string(jsonx.Marshal(foreground.EnabledMCP)); got != `["server__a"]` {
+			t.Fatalf("foreground MCP servers = %s", got)
+		}
+		background := resume(t, `["Bash","plugin--example--look__up"]`)
+		if got := string(jsonx.Marshal(background.EnabledMCP)); got != `[]` {
+			t.Fatalf("background MCP servers = %s", got)
+		}
+	})
+	t.Run("different host cannot recover the remembered MCP scope", func(t *testing.T) {
+		if _, err := db.Exec(`UPDATE chat_threads SET tools = NULL WHERE id = 't'`); err != nil {
+			t.Fatal(err)
+		}
+		resume(t, `[]`) // Returning to the original picker cannot revive the old snapshot.
+		if _, err := db.Exec(`UPDATE workspaces SET remote_host_id = 'other-host' WHERE id = 'original'`); err != nil {
+			t.Fatal(err)
+		}
+		resume(t, `[]`)
+	})
+}
+
+func TestBackgroundSettingsScope(t *testing.T) {
+	db := routetest.DB(t, `CREATE TABLE chat_threads (id TEXT, tools TEXT, workspace_id TEXT, enable_artifacts INTEGER, artifact_workspace_id TEXT);
+CREATE TABLE workspaces (id TEXT, remote_host_id TEXT);
+INSERT INTO chat_threads VALUES ('t', NULL, 'original', 0, NULL);
+INSERT INTO workspaces VALUES ('original', NULL)`)
+	s := &Server{db: db, Secret: "test-secret"}
+	send := turnprep.EnteredSend{ToolKeys: []any{turnprep.AutoTools}, EnabledMCP: []any{"permitted"}}
+	if _, why := s.inheritSettings(context.Background(), db, "t", &send); why != "" {
+		t.Fatal(why)
+	}
+	req := func(method, key, body string, want int) string {
+		t.Helper()
+		r := httptest.NewRequest(method, "http://127.0.0.1"+backgroundSettingsPath, strings.NewReader(body))
+		r.Header.Set("X-Alma-Go-Secret", key)
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("code %d body %q", w.Code, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	const body = `{"threadId":"t"}`
+	req("POST", "", body, 404)
+	req("POST", "wrong", body, 404)
+	req("GET", s.Secret, body, 404)
+	req("POST", s.Secret, body+body, 400)
+	req("POST", s.Secret, `{"threadId":"t","settings":{}}`, 400)
+	req("POST", s.Secret, strings.Repeat(" ", 4200)+body, 400)
+	if got := req("POST", s.Secret, `{"threadId":"absent"}`, 200); got != "null" {
+		t.Fatal(got)
+	}
+	if got := req("POST", s.Secret, body, 200); !strings.Contains(got, `"toolKeys":["__auto__"]`) || !strings.Contains(got, `"enabledMCPServerIds":["permitted"]`) {
+		t.Fatal(got)
+	}
+	if _, err := db.Exec(`UPDATE chat_threads SET tools='[]' WHERE id='t'`); err != nil {
+		t.Fatal(err)
+	}
+	if got := req("POST", s.Secret, body, 200); !strings.Contains(got, `"toolKeys":[]`) || strings.Contains(got, "permitted") {
+		t.Fatal(got)
 	}
 }

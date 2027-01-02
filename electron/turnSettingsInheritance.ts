@@ -37,12 +37,15 @@ export const SETTINGS_INHERITING_SOURCES: ReadonlySet<string> = new Set([
     'personal-followup',
 ]);
 
+type TurnSettingsInput = InheritableTurnSettings & { source?: string; noTools?: boolean; readOnly?: boolean; botId?: string; roomThreadId?: string };
+
+function interactiveSettingsInput(opts: TurnSettingsInput): boolean {
+    return (opts.source == null || opts.source === '' || opts.source === 'app') && !opts.botId && !opts.roomThreadId;
+}
+
 /** The settings worth remembering from an interactive turn, or null when it carried no tool selection. */
-export function captureInteractiveTurnSettings(
-    opts: (InheritableTurnSettings & { source?: string; noTools?: boolean }) | undefined
-): InheritableTurnSettings | null {
-    if (!opts || opts.noTools || !Array.isArray(opts.toolKeys)) return null;
-    if (opts.source && SETTINGS_INHERITING_SOURCES.has(opts.source)) return null;
+export function captureInteractiveTurnSettings(opts: TurnSettingsInput | undefined): InheritableTurnSettings | null {
+    if (!opts || !interactiveSettingsInput(opts) || opts.noTools || opts.readOnly || !Array.isArray(opts.toolKeys)) return null;
     return {
         toolKeys: [...opts.toolKeys],
         enabledMCPServerIds: opts.enabledMCPServerIds ? [...opts.enabledMCPServerIds] : undefined,
@@ -51,16 +54,160 @@ export function captureInteractiveTurnSettings(
     };
 }
 
+/** A real read-only or no-tools send supersedes an older, wider selection. */
+export function interactiveTurnSettingsUpdate(opts: TurnSettingsInput): InheritableTurnSettings | null {
+    if (interactiveSettingsInput(opts) && (opts.noTools || opts.readOnly)) return { toolKeys: [], enabledMCPServerIds: [] };
+    return captureInteractiveTurnSettings(opts);
+}
+
+export type TurnSettingsPolicy = {
+    workspaceId: string;
+    workspaceHostId: string;
+    savedTools: unknown;
+    defaultSelection: string;
+};
+
+export type InteractiveTurnSettings = {
+    policy: TurnSettingsPolicy;
+    settings: InheritableTurnSettings;
+    capturedAt: number;
+};
+
+export type GoInheritedTurnSettings = InteractiveTurnSettings & { threadId: string };
+
+export function sameTurnSettingsPolicy(a: TurnSettingsPolicy, b: TurnSettingsPolicy): boolean {
+    return (
+        a.workspaceId === b.workspaceId &&
+        a.workspaceHostId === b.workspaceHostId &&
+        JSON.stringify(a.savedTools) === JSON.stringify(b.savedTools) &&
+        (b.savedTools != null || a.defaultSelection === b.defaultSelection)
+    );
+}
+
+/** A changed manual picker caps a selection resolved before prepare finished. */
+export function constrainTurnSettings(settings: InheritableTurnSettings, policy: TurnSettingsPolicy): InheritableTurnSettings {
+    const saved = Array.isArray(policy.savedTools)
+        ? policy.savedTools.filter((key): key is string => typeof key === 'string')
+        : policy.savedTools == null && policy.defaultSelection === 'none'
+          ? []
+          : null;
+    if (!saved) return settings;
+    const previous = settings.toolKeys ?? [];
+    const auto = previous.length === 1 && previous[0] === '__auto__';
+    const globalMcpTools = ['ToolSearch', 'run_script', 'mcp_list_resources', 'mcp_read_resource'];
+    // Manual MCP keys bypass the Auto server list. The plugin-- prefix
+    // distinguishes plugin keys even when their names contain double underscores.
+    const toolKeys = auto
+        ? saved.filter(key => !globalMcpTools.includes(key) && (key.startsWith('plugin--') || !key.includes('__')))
+        : previous.filter(key => saved.includes(key));
+    if (!auto && toolKeys.length > 0 && toolKeys.length === previous.length) return settings;
+    return { ...settings, toolKeys, enabledMCPServerIds: [] };
+}
+
+/** Invalidate on observation, even if the picker later returns to its old value. */
+export function rememberedInScope(
+    cache: Map<string, InteractiveTurnSettings>,
+    threadId: string,
+    policy: TurnSettingsPolicy | null
+): InteractiveTurnSettings | undefined {
+    const remembered = cache.get(threadId);
+    if (remembered && (!policy || !sameTurnSettingsPolicy(remembered.policy, policy))) {
+        cache.delete(threadId);
+        return undefined;
+    }
+    return remembered;
+}
+
+/** Verify the execution binding. The tool policy is rechecked separately. */
+export function backgroundWorkspaceMatches(
+    before: TurnSettingsPolicy | null,
+    after: TurnSettingsPolicy | null,
+    executionId: string | undefined | null,
+    executionHost: string | null,
+    executionPath: string | null,
+    currentPath: string | undefined | null
+): boolean {
+    return (
+        !!before &&
+        !!after &&
+        !!executionId &&
+        !!executionPath &&
+        before.workspaceId === executionId &&
+        after.workspaceId === executionId &&
+        before.workspaceHostId === (executionHost ?? '') &&
+        after.workspaceHostId === (executionHost ?? '') &&
+        executionPath === currentPath
+    );
+}
+
+/** A Node-owned completion has no Go claim. Never use a stale local
+ * selection if the shared snapshot could not be verified after the await. */
+export function backgroundTurnSettings(
+    threadId: string,
+    policy: TurnSettingsPolicy | null,
+    incoming: GoInheritedTurnSettings | null,
+    local?: InteractiveTurnSettings,
+    remember?: (snapshot: InteractiveTurnSettings) => void
+): InheritableTurnSettings {
+    const closed = { toolKeys: [], enabledMCPServerIds: [] };
+    if (!policy || incoming?.threadId !== threadId || !incoming.policy || !sameTurnSettingsPolicy(incoming.policy, policy)) return closed;
+    if (local && sameTurnSettingsPolicy(local.policy, policy)) {
+        // A newer local decision may not have reached Go yet. Do not revive its predecessor.
+        if (local.capturedAt > incoming.capturedAt) return closed;
+        if (
+            local.capturedAt === incoming.capturedAt &&
+            (JSON.stringify(local.settings.toolKeys) !== JSON.stringify(incoming.settings?.toolKeys) ||
+                JSON.stringify(local.settings.enabledMCPServerIds) !== JSON.stringify(incoming.settings?.enabledMCPServerIds))
+        )
+            return closed;
+    }
+    if (
+        Number.isSafeInteger(incoming.capturedAt) &&
+        incoming.capturedAt >= 0 &&
+        Array.isArray(incoming.settings?.toolKeys) &&
+        incoming.settings.toolKeys.every(key => typeof key === 'string') &&
+        (incoming.settings.enabledMCPServerIds === undefined ||
+            (Array.isArray(incoming.settings.enabledMCPServerIds) && incoming.settings.enabledMCPServerIds.every(id => typeof id === 'string')))
+    ) {
+        const settings = constrainTurnSettings(incoming.settings, policy);
+        // A verified interactive decision (including []) supersedes an older
+        // Node picker for subsequent goal turns. A DB fallback is not a decision.
+        if (incoming.capturedAt > 0 && (!local || incoming.capturedAt > local.capturedAt)) {
+            remember?.({ policy, capturedAt: incoming.capturedAt, settings });
+        }
+        return settings;
+    }
+    return { toolKeys: [], enabledMCPServerIds: [] };
+}
+
+/** Recheck the scope and picker before using a cached or handed-off setting. */
+export function applicableTurnSettings(
+    threadId: string,
+    policy: TurnSettingsPolicy | null,
+    remembered?: InteractiveTurnSettings | null,
+    incoming?: GoInheritedTurnSettings
+): InheritableTurnSettings | null {
+    if (!policy) return null;
+    const local = remembered && sameTurnSettingsPolicy(remembered.policy, policy) ? remembered : null;
+    const handedOff = incoming?.threadId === threadId && sameTurnSettingsPolicy(incoming.policy, policy) ? incoming : null;
+    if (handedOff && (!local || handedOff.capturedAt > local.capturedAt)) return constrainTurnSettings(handedOff.settings, policy);
+    if (local) return constrainTurnSettings(local.settings, policy);
+    if (policy.savedTools === '__auto__') return { toolKeys: ['__auto__'] };
+    if (Array.isArray(policy.savedTools)) return { toolKeys: policy.savedTools.filter((k): k is string => typeof k === 'string') };
+    if (policy.defaultSelection === 'none') return { toolKeys: [] };
+    return null;
+}
+
 /**
  * Fill the gaps of an automated turn's opts from `fallback`. Only fields the
  * caller left undefined are filled, so an automated caller that does pick its own
  * tools or effort keeps them.
  */
-export function inheritTurnSettings<T extends InheritableTurnSettings & { source?: string; noTools?: boolean }>(
+export function inheritTurnSettings<T extends InheritableTurnSettings & { source?: string; noTools?: boolean; readOnly?: boolean }>(
     opts: T | undefined,
     fallback: InheritableTurnSettings | null | undefined
 ): (T & InheritableTurnSettings) | undefined {
-    if (!opts?.source || !SETTINGS_INHERITING_SOURCES.has(opts.source) || opts.noTools || !fallback) return opts;
+    if (!opts?.source || !SETTINGS_INHERITING_SOURCES.has(opts.source) || opts.noTools || opts.readOnly || !fallback) return opts;
     return {
         ...opts,
         toolKeys: opts.toolKeys ?? fallback.toolKeys,

@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Patch ws.WebSocket for proxy support BEFORE discord.js loads (it captures ws.WebSocket at import time)
-import { gateTurnToolSet, turnCatalogForChosen, turnChosenToolKeys } from './turn-tool-set';
+import { gateTurnToolSet, turnCatalogForChosen, turnChosenToolKeys, restrictShellTools, scopeAutoMcp } from './turn-tool-set';
 import { afterActive, userWaitState } from './user-wait';
 import { messagesSinceAgentCompaction } from './agent-compaction';
 import { eventLoopBlockedMsSince, startEventLoopLagMonitor } from './eventLoopLag';
@@ -917,7 +917,20 @@ import {
     recoveryHolds,
     startRecoveryTurn,
 } from './startupRecovery';
-import { captureInteractiveTurnSettings, inheritTurnSettings, type InheritableTurnSettings } from './turnSettingsInheritance';
+import {
+    applicableTurnSettings,
+    backgroundTurnSettings,
+    backgroundWorkspaceMatches,
+    rememberedInScope,
+    constrainTurnSettings,
+    inheritTurnSettings,
+    interactiveTurnSettingsUpdate,
+    SETTINGS_INHERITING_SOURCES,
+    type GoInheritedTurnSettings,
+    type InheritableTurnSettings,
+    type InteractiveTurnSettings,
+    type TurnSettingsPolicy,
+} from './turnSettingsInheritance';
 import { isPickerlessSend, resolveClientToolSelection } from './clientToolSelection';
 import { resumedRunWakesParent, type SubagentResumeTrigger } from './tools/subagentResumeMode';
 import {
@@ -1146,6 +1159,8 @@ type GoClaim = {
     superseded?: { turnId: string; inflight: string | null };
     gid?: number;
     plugins?: boolean;
+    turnSettings?: GoInheritedTurnSettings;
+    interactiveTurnSettings?: InteractiveTurnSettings;
     // G7 4.3 step 2: the user row Go's entry wrote (server-go threads/entry.go).
     entered?: { saved: { id: string; broadcast: boolean; timeClues?: Promise<TimeClueIndexResult> }; taken: boolean; holdMs?: number; turnStartedAtMs?: number };
 };
@@ -4613,21 +4628,35 @@ export class APIServer {
     // Tool selection / MCP servers / effort of each thread's last interactive turn, so a
     // turn the server starts itself sends the same tool list and keeps the prompt cache
     // (see turnSettingsInheritance.ts).
-    private lastInteractiveTurnSettings = new Map<string, InheritableTurnSettings>();
+    private lastInteractiveTurnSettings = new Map<string, InteractiveTurnSettings>();
     // `alma thread send` / `wait` (threadFanout.ts): how each thread's last turn
     // ended, from the turn-end broadcasts, and the sends whose turn has not
     // ended yet (from the accept to the generation's end, prepare included).
     private turnOutcomes = new TurnOutcomeLog();
     private threadSendsInFlight = new Map<string, number>();
 
-    private interactiveTurnSettingsFor(threadId: string): InheritableTurnSettings | null {
-        const remembered = this.lastInteractiveTurnSettings.get(threadId);
-        if (remembered) return remembered;
-        // After a restart: the thread's saved tool selection is what the renderer would send.
-        const saved = databaseService.getThreadById(threadId)?.tools;
-        if (saved === AUTO_TOOL_SELECTION) return { toolKeys: [AUTO_TOOL_SELECTION] };
-        if (Array.isArray(saved)) return { toolKeys: saved };
-        return null;
+    private turnSettingsPolicyFor(threadId: string): TurnSettingsPolicy | null {
+        const thread = databaseService.getThreadById(threadId);
+        if (!thread) return null;
+        const savedTools = thread.tools ?? null;
+        let defaultSelection = 'auto';
+        if (savedTools === null) {
+            try {
+                const value = JSON.parse(databaseService.getSettings()?.settingsData ?? 'null')?.chat?.defaultToolSelection;
+                if (typeof value === 'string') defaultSelection = value;
+            } catch {
+                return null;
+            }
+        }
+        const workspaceId = (thread.enableArtifacts && thread.artifactWorkspaceId ? thread.artifactWorkspaceId : thread.workspaceId) ?? '';
+        const workspaceHostId = workspaceId ? (databaseService.getWorkspaceById(workspaceId)?.remoteHostId ?? '') : '';
+        return { workspaceId, workspaceHostId, savedTools, defaultSelection };
+    }
+
+    private interactiveTurnSettingsFor(threadId: string, incoming?: GoInheritedTurnSettings): InheritableTurnSettings | null {
+        const policy = this.turnSettingsPolicyFor(threadId);
+        const remembered = rememberedInScope(this.lastInteractiveTurnSettings, threadId, policy);
+        return applicableTurnSettings(threadId, policy, remembered, incoming);
     }
     private acpPermissionDeniedThreads = new Set<string>();
     private deniedAcpToolCallIds = new Map<string, Set<string>>();
@@ -15745,7 +15774,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             }
         }
         const chosenToolKeys = turnChosenToolKeys(req.toolKeys, false);
-        const toolSet = await gateTurnToolSet(await this.turnToolCatalog(req.threadId, chosenToolKeys), {
+        const toolSet = await gateTurnToolSet(restrictShellTools(await this.turnToolCatalog(req.threadId, chosenToolKeys), req.tools), {
             skillGate: { threadSkillIds: thread.skillIds, defaultSkillSelection, effectiveSkillIds: req.effectiveSkillIds },
             chosenToolKeys,
             skillRequiredTools: req.skillRequiredTools,
@@ -22900,6 +22929,11 @@ Write it in the same language as the user's message (or the agent's reply if the
                     ...(goClaim?.superseded && !source ? { goSuperseded: goClaim.superseded } : {}),
                     ...(goClaim?.gid ? { goGid: goClaim.gid } : {}),
                     ...(goClaim?.entered ? { goEntered: goClaim.entered } : {}),
+                    ...(goClaim?.turnSettings ? { goInheritedTurnSettings: goClaim.turnSettings } : {}),
+                    rememberInteractiveTurnSettings: settings => {
+                        this.lastInteractiveTurnSettings.set(threadId, settings);
+                        if (goClaim) goClaim.interactiveTurnSettings = settings;
+                    },
                 };
                 // G6b: Go's plugin gate, checked against Node's plugin registry.
                 if (goClaim?.plugins !== undefined) logPluginGate(threadId, model, goClaim.plugins, pluginsInTurn(model, pluginManager.getEnabledPlugins().map(p => p.id), pluginLiveUsesOf));
@@ -23043,7 +23077,16 @@ Write it in the same language as the user's message (or the agent's reply if the
         if (!goClaimAgrees(claim.decision, outcome)) {
             console.warn(`[GoTurn] thread ${threadId}: Go decided ${claim.decision} but Node did ${outcome} (claim ${claim.id})`);
         }
-        this.sendGoRegFrame(ws, { op: 'claim_end', claimId: claim.id, outcome }, threadId);
+        this.sendGoRegFrame(
+            ws,
+            {
+                op: 'claim_end',
+                claimId: claim.id,
+                outcome,
+                ...(claim.interactiveTurnSettings ? { threadId, interactiveTurnSettings: claim.interactiveTurnSettings } : {}),
+            },
+            threadId
+        );
     }
 
     /**
@@ -24468,6 +24511,9 @@ Write it in the same language as the user's message (or the agent's reply if the
                 // G6b: Go's plugin gate for the send's turn (go-turn-entry.ts).
                 const plugins = (env as { plugins?: unknown }).plugins;
                 if (goClaim && typeof plugins === 'boolean') goClaim.plugins = plugins;
+                // This setting belongs to the bridge's claim, never to the client payload.
+                const turnSettings = (env as { turnSettings?: GoInheritedTurnSettings }).turnSettings;
+                if (goClaim && turnSettings) goClaim.turnSettings = turnSettings;
                 // G7 4.3 step 2: Go's entry wrote the send's user row; S4b's
                 // reading is registered now, before Go's time_clues_read.
                 const entered = (env as { entered?: { id?: unknown; broadcast?: unknown; timeClues?: unknown; holdMs?: unknown; turnStartedAtMs?: unknown } }).entered;
@@ -28197,7 +28243,30 @@ ${memoryList}`;
                 threadId,
                 model,
                 { role: 'user', parts: [{ type: 'text', text }] },
-                { source: 'background-resume', userMessageMetadata: { source: 'background-resume', automated: true } }
+                {
+                    source: 'background-resume',
+                    userMessageMetadata: { source: 'background-resume', automated: true },
+                    // Only attach a local function here. A source string from a client is insufficient.
+                    ...(GO_PLUGIN_SET_URL && process.env.ALMA_GO_TURNS === '1'
+                        ? {
+                              readBackgroundSettings: async () => {
+                                  try {
+                                      const response = await fetch(GO_PLUGIN_SET_URL + '/__alma_go/background-settings', {
+                                          method: 'POST',
+                                          headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': GO_BRIDGE_SECRET },
+                                          body: JSON.stringify({ threadId }),
+                                          signal: AbortSignal.timeout(2200),
+                                          redirect: 'error',
+                                      });
+                                      if (response.ok) return (await response.json()) as GoInheritedTurnSettings | null;
+                                  } catch {
+                                      // No tool discovery when the sibling process is unavailable.
+                                  }
+                                  return null;
+                              },
+                          }
+                        : {}),
+                }
             );
         } catch (err) {
             console.error(`[BGResume] generateChatResponse failed for thread ${threadId}:`, err);
@@ -28244,12 +28313,7 @@ ${memoryList}`;
             console.log(`[PERF] generateChatResponse: ${label} took ${phaseMs}ms (${now - _genStart}ms into the turn)`);
         };
 
-        // A server-started turn (background resume, steering follow-up, loop, goal) carries
-        // no tool selection; give it the last interactive turn's, or its request drops to the
-        // always-on tools and misses the whole prompt cache.
-        const capturedSettings = captureInteractiveTurnSettings(opts);
-        if (capturedSettings) this.lastInteractiveTurnSettings.set(threadId, capturedSettings);
-        else opts = inheritTurnSettings(opts, this.interactiveTurnSettingsFor(threadId));
+        const capturedSettings = opts?.rememberInteractiveTurnSettings ? interactiveTurnSettingsUpdate(opts) : null;
 
         // An edit or retry replaces the turn that is running right now: the user
         // resent an edited message because the reply stalled or went the wrong
@@ -28758,6 +28822,7 @@ ${memoryList}`;
         // Get the thread's workspace for tool execution context
         const thread = databaseService.getThreadById(threadId);
         let workspacePath: string | null = null;
+        let executionWorkspaceId = thread?.enableArtifacts && thread.artifactWorkspaceId ? thread.artifactWorkspaceId : thread?.workspaceId;
         let workspaceHostId: string | null = null;
 
         console.log(
@@ -28811,6 +28876,15 @@ ${memoryList}`;
                     : undefined;
             if (goWorktree) {
                 workspacePath = goWorktree.workspacePath;
+                if (opts?.readBackgroundSettings && workspacePath && workspacePath !== workspace?.path) {
+                    // The Go worktree response contains a path only. Identify its newly bound row.
+                    const bound = databaseService.getThreadById(threadId)?.workspaceId;
+                    const created = bound ? databaseService.getWorkspaceById(bound) : null;
+                    executionWorkspaceId =
+                        created?.isWorktree && created.parentWorkspaceId === workspace?.id && created.path === workspacePath && !created.remoteHostId
+                            ? created.id
+                            : undefined;
+                }
             } else if (workspace && shouldCreateWorktree && isFirstMessage && !workspace.isWorktree && !workspace.remoteHostId) {
                 // Auto-create a worktree for this thread
                 try {
@@ -28863,6 +28937,7 @@ ${memoryList}`;
                         // Update the thread to use the new worktree workspace
                         databaseService.updateThread(threadId, { workspaceId: newWorkspace.id });
                         workspacePath = worktreeResult.path;
+                        executionWorkspaceId = newWorkspace.id;
 
                         // Broadcast the new worktree workspace so clients that
                         // map workspaceId -> isWorktree (sidebar badge) refresh.
@@ -28997,6 +29072,8 @@ ${memoryList}`;
                 const updateResult = databaseService.updateThread(threadId, { workspaceId: provisioned.id });
                 console.log(`[Workspace] Thread update result: workspaceId=${updateResult?.workspaceId}`);
                 workspacePath = provisioned.path;
+                executionWorkspaceId = provisioned.id;
+                workspaceHostId = null;
                 // Broadcast workspace update to clients (thread_workspace_set updates the
                 // thread's mapping; workspace_created lets the sidebar/list learn the row).
                 this.broadcastThreadSync('thread_workspace_set', {
@@ -29017,6 +29094,45 @@ ${memoryList}`;
         }
 
         console.log(`[Workspace] Final workspacePath for thread ${threadId}: ${workspacePath || 'null'}`);
+
+        // A server-started turn (background resume, steering follow-up, loop, goal) carries
+        // no tool selection; give it the last interactive turn's, or its request drops to the
+        // always-on tools and misses the whole prompt cache.
+        if (capturedSettings) {
+            const policy = this.turnSettingsPolicyFor(threadId);
+            if (policy && opts) {
+                // The foreground send carries its own selection. Cap the snapshot
+                // for later automated turns using the persisted picker.
+                const settings = constrainTurnSettings(capturedSettings, policy);
+                opts.rememberInteractiveTurnSettings?.({ settings, policy, capturedAt: Date.now() });
+            }
+        } else if (opts?.source && SETTINGS_INHERITING_SOURCES.has(opts.source) && !opts.noTools && !opts.readOnly) {
+            // A cold thread without a saved choice has no previous authorization
+            // to discover tools. An explicit selection in opts still takes precedence.
+            let fallback: InheritableTurnSettings;
+            if (opts.source === 'background-resume' && typeof opts.readBackgroundSettings === 'function') {
+                const before = this.turnSettingsPolicyFor(threadId);
+                rememberedInScope(this.lastInteractiveTurnSettings, threadId, before);
+                const incoming = await opts.readBackgroundSettings();
+                if (abortController.signal.aborted || this.activeGenerations.get(threadId) !== abortController) {
+                    throw new Error('Background resume superseded');
+                }
+                const after = this.turnSettingsPolicyFor(threadId);
+                const local = rememberedInScope(this.lastInteractiveTurnSettings, threadId, after);
+                const workspace = after?.workspaceId ? databaseService.getWorkspaceById(after.workspaceId) : null;
+                if (!backgroundWorkspaceMatches(before, after, executionWorkspaceId, workspaceHostId, workspacePath, workspace?.path)) {
+                    const text = 'The workspace changed while the background task was resuming. Send another message to continue.';
+                    endWithoutFolder(text);
+                    throw new Error(text);
+                }
+                fallback = backgroundTurnSettings(threadId, after, incoming, local, verified => {
+                    this.lastInteractiveTurnSettings.set(threadId, verified);
+                });
+            } else {
+                fallback = this.interactiveTurnSettingsFor(threadId, opts.goInheritedTurnSettings) ?? { toolKeys: [], enabledMCPServerIds: [] };
+            }
+            opts = inheritTurnSettings(opts, fallback);
+        }
 
         _perfPhase('workspace setup');
 
@@ -29658,6 +29774,18 @@ ${memoryList}`;
 
         // For ACP providers, use acpTools() for MCP tools (it handles merging internally)
         // For other providers (including plugin providers), load ALL tools and use activeTools for filtering
+        const scopedTurnCatalog = (catalog: Record<string, any> | undefined) =>
+            useAutoToolSelection && !isAcpTurn
+                ? scopeAutoMcp(
+                      catalog,
+                      enabledMCPServerIds,
+                      mcpClientManager.getAllTools().map(t => ({ id: buildMCPToolId(t.serverName, t.tool.name), serverName: t.serverName })),
+                      mcpClientManager
+                          .getStatus()
+                          .filter(s => s.initialized)
+                          .map(s => s.name)
+                  )
+                : catalog;
         let selectedTools: Record<string, any> | undefined;
         let initialActiveTools: string[] | undefined;
         if (opts?.noTools || forceNoTools) {
@@ -29700,7 +29828,7 @@ ${memoryList}`;
             // Load ALL available tools (built-in + MCP) to enable ToolSearch dynamic
             // activation; the initial activeTools come with the tool keys, after skills.
             // Tools picked by hand: no ToolSearch to reach the rest (turn-tool-gate.ts).
-            selectedTools = await this.turnToolCatalog(threadId, turnChosenToolKeys(opts?.toolKeys, isAcpTurn));
+            selectedTools = scopedTurnCatalog(await this.turnToolCatalog(threadId, turnChosenToolKeys(opts?.toolKeys, isAcpTurn)));
         }
         const chosenToolKeys = turnChosenToolKeys(opts?.toolKeys, isAcpTurn);
 
@@ -29880,7 +30008,7 @@ ${memoryList}`;
             } else if (goTools) {
                 console.warn('[GoTurnTools] catalog fallback:', goTools.catalog?.fallback);
             }
-            selectedTools = await this.turnToolCatalog(threadId, chosenToolKeys, go ? { mcpSeq, pluginToolSet, go } : undefined);
+            selectedTools = scopedTurnCatalog(await this.turnToolCatalog(threadId, chosenToolKeys, go ? { mcpSeq, pluginToolSet, go } : undefined));
             // R7b3: Go's guide when it read the catalog's ToolSearch as this process did.
             const framedGuide = goTools?.guide;
             const guideAgrees = !!framedGuide && framedGuide.toolSearch === (!!selectedTools && 'ToolSearch' in selectedTools);

@@ -144,3 +144,18 @@ func TestNamedSkillIDs(t *testing.T) {
 		t.Errorf("body without: %s", got)
 	}
 }
+
+func TestBackgroundSkillsBodyReusesPicksWithoutAnalysisFallback(t *testing.T) {
+	for _, noModel := range []bool{false, true} {
+		in := SkillsBodyInputs{
+			ThreadID: "t", RawUserText: "Task completed", SkipNewAnalysis: true,
+			Enabled:     []OfferedSkill{{ID: "allowed", Name: "allowed", Offered: true}},
+			NoToolModel: noModel,
+		}
+		b := SkillsBody(in)
+		o := obj(b.Value)
+		if b.Why != "" || o == nil || o.Val("auto") != true || o.Val("analysisSkillIds") != nil {
+			t.Fatalf("no model %v: background skills = %s (%s)", noModel, jsonx.Marshal(b.Value), b.Why)
+		}
+	}
+}

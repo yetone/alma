@@ -602,7 +602,11 @@ func (s *Service) onClaimEnd(env envelope) {
 		return
 	}
 	s.sends.claimEnded(env.ClaimID, env.Outcome)
-	s.ctl.Gen.Release(env.ClaimID, env.Outcome)
+	s.ctl.Gen.ReleaseBefore(env.ClaimID, env.Outcome, func(threadID string) {
+		if s.OnInteractiveTurnSettings != nil && len(env.InteractiveTurnSettings) != 0 && threadID == env.ThreadID {
+			s.OnInteractiveTurnSettings(threadID, env.InteractiveTurnSettings)
+		}
+	})
 }
 
 // genEnvelope is Node's registry change ({op:"gen"}).
@@ -710,6 +714,7 @@ func (s *Service) SendClaimed(threadID, claimID, clientID string, frame []byte) 
 		}
 	}
 	env := envelope{Type: "__alma_go", Op: "message", ClientID: clientID, Payload: string(frame), ClaimID: claimID, Decision: genreg.DecisionTurn, Gid: s.reserveGen(threadID, claimID)}
+	env.TurnSettings = s.inheritedSettings(threadID, frame)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := s.Channel.SendUpstream(ctx, jsonx.Marshal(env)); err != nil {
@@ -717,6 +722,17 @@ func (s *Service) SendClaimed(threadID, claimID, clientID string, frame []byte) 
 		return false
 	}
 	return true
+}
+
+// inheritedSettings is called only on Go-started sends, never on an
+// envelope or settings field supplied by a client.
+func (s *Service) inheritedSettings(threadID string, frame []byte) json.RawMessage {
+	if s.InheritedTurnSettings != nil {
+		if settings := s.InheritedTurnSettings(threadID, frame); settings != nil {
+			return jsonx.Marshal(settings)
+		}
+	}
+	return nil
 }
 
 // idleClaimed (G27 slice 2) is SendClaimed while Node is idle: the idle
@@ -773,6 +789,7 @@ func (s *Service) idleClaimed(threadID, claimID, clientID string, frame []byte) 
 			defer cancel()
 			err := s.Channel.WaitUpstream(ctx)
 			if err == nil {
+				env.TurnSettings = s.inheritedSettings(threadID, frame)
 				err = s.Channel.SendUpstream(ctx, jsonx.Marshal(env))
 			}
 			if err != nil {

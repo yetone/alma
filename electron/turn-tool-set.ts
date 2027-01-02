@@ -73,6 +73,44 @@ export async function gateTurnToolSet<T>(
         const gated = selectedTools;
         effectiveToolKeys = effectiveToolKeys.filter(name => name in gated);
     }
-    const laterTools = req.chosenToolKeys ? undefined : keys.laterTools;
+    // Always-on names and old discovery records may name tools that
+    // are no longer in a restricted execution catalog.
+    let laterTools = req.chosenToolKeys ? undefined : keys.laterTools;
+    if (!req.chosenToolKeys && selectedTools && !Object.hasOwn(selectedTools, 'ToolSearch')) {
+        const allowed = new Set(Object.keys(selectedTools));
+        effectiveToolKeys = effectiveToolKeys.filter(n => allowed.has(n));
+        initialActiveTools = initialActiveTools?.filter(n => allowed.has(n));
+        laterTools = laterTools?.filter(n => allowed.has(n));
+    }
     return { selectedTools, skillAllow, keys: { effectiveToolKeys, initialActiveTools, ...(laterTools ? { laterTools } : {}) } };
+}
+
+/**
+ * Narrow Auto before history and ToolSearch parts can restore a tool. The
+ * discovery, PTC and resource helpers enumerate live, process-wide MCP tools,
+ * so they cannot run with a partial server view. The catalog has already
+ * passed project checks. Keep its existing order and never add names.
+ */
+export function scopeAutoMcp<T>(
+    catalog: Record<string, T> | undefined,
+    enabled: readonly string[],
+    tools: readonly { id: string; serverName: string }[],
+    connectedServers: readonly string[]
+): Record<string, T> | undefined {
+    if (!catalog) return catalog;
+    const allowed = new Set(enabled);
+    const denied = new Set<string>();
+    for (const { id, serverName } of tools) {
+        if (!allowed.has(serverName) || !Object.hasOwn(catalog, id)) denied.add(id);
+    }
+    if (!denied.size && connectedServers.every(n => allowed.has(n))) return catalog;
+    for (const n of ['ToolSearch', 'run_script', 'mcp_list_resources', 'mcp_read_resource']) denied.add(n);
+    return Object.fromEntries(Object.entries(catalog).filter(([n]) => !denied.has(n)));
+}
+
+/** A Node shell may narrow the original Go execution catalog, never enlarge it. */
+export function restrictShellTools<T>(catalog: Record<string, T> | undefined, names?: readonly string[]): Record<string, T> | undefined {
+    if (!catalog || !names) return catalog;
+    const allowed = new Set(names);
+    return Object.fromEntries(Object.entries(catalog).filter(([name]) => allowed.has(name)));
 }

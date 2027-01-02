@@ -2,6 +2,7 @@ package threads
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"sync"
 	"testing"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/yetone/alma/server-go/internal/genreg"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
@@ -182,7 +184,15 @@ func TestStartTurnFallbackWakesNode(t *testing.T) {
 	r := idleRig(t, func(ctx context.Context, in IdleSend) (string, func(), func(), string) {
 		return "", nil, func() { close(dropped) }, "test fallback"
 	})
-	claim, sent, busy := r.svc.StartTurn("th7", idleSendFrame("th7"))
+	r.svc.InheritedTurnSettings = func(threadID string, frame []byte) *jsonx.Object {
+		settings := jsonx.NewObject()
+		settings.Set("threadId", threadID)
+		settings.Set("toolKeys", []any{"__auto__"})
+		settings.Set("enabledMCPServerIds", []any{})
+		return settings
+	}
+	frame := idleSendFrame("th7")
+	claim, sent, busy := r.svc.StartTurn("th7", frame)
 	if !sent || busy || claim == "" {
 		t.Fatalf("StartTurn = %q, %v, %v", claim, sent, busy)
 	}
@@ -209,6 +219,9 @@ func TestStartTurnFallbackWakesNode(t *testing.T) {
 			if env.Op != "message" {
 				continue
 			}
+			if env.Payload != string(frame) || string(env.TurnSettings) != `{"threadId":"th7","toolKeys":["__auto__"],"enabledMCPServerIds":[]}` {
+				t.Fatalf("original payload and inherited settings must stay separate: %+v", env)
+			}
 			if env.ClaimID != claim || env.Gid == 0 || env.Entered == nil || env.Entered.ID != "th7--user-1" {
 				t.Fatalf("forwarded envelope %+v (entered %+v)", env, env.Entered)
 			}
@@ -216,5 +229,31 @@ func TestStartTurnFallbackWakesNode(t *testing.T) {
 		case <-deadline:
 			t.Fatalf("the send never reached Node: %v", r.log.snapshot())
 		}
+	}
+}
+
+func TestClaimEndAppliesInteractiveSelectionBeforeRelease(t *testing.T) {
+	g := &genreg.Registry{}
+	s := &Service{ctl: &Controls{Gen: g}}
+	var seen []string
+	s.OnInteractiveTurnSettings = func(id string, raw json.RawMessage) {
+		seen = append(seen, id+":"+string(raw))
+	}
+	g.Claim("target", "wrong-thread", genreg.DecisionTurn)
+	s.onUpstream([]byte(`{"type":"__alma_go","op":"claim_end","claimId":"wrong-thread","threadId":"other","interactiveTurnSettings":{"settings":{"toolKeys":[]}}}`))
+	if len(seen) != 0 {
+		t.Fatalf("a mismatched thread updated settings: %v", seen)
+	}
+	g.Claim("target", "active", genreg.DecisionTurn)
+	g.OnChange = func() {
+		if len(seen) != 1 {
+			t.Fatalf("selection was not applied before release: %v", seen)
+		}
+	}
+	done := []byte(`{"type":"__alma_go","op":"claim_end","claimId":"active","threadId":"target","interactiveTurnSettings":{"settings":{"toolKeys":[]}}}`)
+	s.onUpstream(done)
+	s.onUpstream(done) // A repeated end no longer owns the claim.
+	if g.Claimed("target") || len(seen) != 1 || seen[0] != `target:{"settings":{"toolKeys":[]}}` {
+		t.Fatalf("claim or interactive settings not settled exactly once: %v", seen)
 	}
 }

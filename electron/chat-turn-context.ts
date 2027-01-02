@@ -30,6 +30,7 @@
  */
 /* eslint-disable @typescript-eslint/no-explicit-any -- tool sets and provider options are `any`-typed in server.ts */
 import type { AutoSelectionStats } from './auto-selection-stats';
+import type { GoInheritedTurnSettings, InteractiveTurnSettings } from './turnSettingsInheritance';
 import type { LanguageModel, LanguageModelUsage, ModelMessage, SystemModelMessage, UIMessage } from 'ai';
 import type { WebSocket } from 'ws';
 import type { resolveAutoCompactSettings } from '../shared/lib/autoCompactDefaults';
@@ -77,6 +78,12 @@ export type GoEnteredRow = {
 };
 
 export interface GenerateChatResponseOptions {
+    /** The internal Go claim's inherited settings, rechecked in prepareTurn. */
+    goInheritedTurnSettings?: GoInheritedTurnSettings;
+    /** Only flushBgResume may read the sibling Go process's current selection. */
+    readBackgroundSettings?: () => Promise<GoInheritedTurnSettings | null>;
+    /** Set only by the interactive WebSocket entry after admission. */
+    rememberInteractiveTurnSettings?: (settings: InteractiveTurnSettings) => void;
     retryOfMessageId?: string | null;
     replaceMessageId?: string | null;
     /** Regenerate from the end of the conversation (no message named); supersedes a live turn */

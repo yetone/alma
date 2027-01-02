@@ -105,6 +105,14 @@ func substring16(text string, n int) (string, bool) {
 	return string(utf16.Decode(u[:n])), true
 }
 
+// skipNewAutoSelection matches electron/autoSelectionOrder.ts. A background
+// notice carries old picks forward without presenting a new user request.
+func skipNewAutoSelection(source any) bool { return source == "background-resume" }
+
+// SkipsNewAutoSelection reports whether the source intentionally runs no new
+// tool or skill picks (as opposed to timing out, or asking Node to do them).
+func (e EnteredSend) SkipsNewAutoSelection() bool { return skipNewAutoSelection(e.SourceValue()) }
+
 // AnalysesSections builds the frame's sections (tools, memory, skills; an
 // absent one is not set). why != "": Go cannot build them as Node would.
 func AnalysesSections(in AnalysesInputs) (*jsonx.Object, string) {
@@ -178,7 +186,7 @@ func AnalysesSections(in AnalysesInputs) (*jsonx.Object, string) {
 			skills = append(skills, o)
 		}
 	}
-	newPicks := !(in.HasSource && in.Source == "background-resume")
+	newPicks := !in.HasSource || !skipNewAutoSelection(in.Source)
 	analyzesTools := newPicks && autoTool && has
 	analyzesSkills := newPicks && autoSkill && has && len(skills) > 0
 	toolModel := ""

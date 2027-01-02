@@ -195,3 +195,12 @@ describe('turnToolKeys: a long thread names new picks instead of loading them (G
         expect(shortRes.laterTools).toBeUndefined();
     });
 });
+
+it('ACP does not inherit a revoked ToolSearch MCP hit from a non-ACP turn', () => {
+    const messages = [{ parts: [{ type: 'tool-ToolSearch', state: 'output-available', output: { tools: [{ id: 'srv__echo' }] } }] }];
+    const keys = (opts: Partial<TurnToolKeysRequest>) => turnToolKeys(req({ acp: true, messages, ...opts })).effectiveToolKeys;
+    expect(keys({})).not.toContain('srv__echo');
+    expect(keys({ enabledMCPServerIds: ['srv'], mcpToolsForAnalysis: [{ serverName: 'srv', id: 'srv__echo' }] })).toContain('srv__echo');
+    expect(keys({ auto: false, toolKeys: ['Read'] })).not.toContain('srv__echo');
+    expect(keys({ auto: false, toolKeys: ['srv__echo'] })).toContain('srv__echo');
+});
