@@ -21,11 +21,9 @@ import (
 	"os"
 	"strconv"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/egoist/mygo"
 	"golang.org/x/sys/unix"
 
@@ -85,19 +83,9 @@ var slxShm struct {
 	defaultVisual func(dpy uintptr, screen int32) uintptr
 	defaultDepth  func(dpy uintptr, screen int32) int32
 	sync          func(dpy uintptr, discard int32) int32
-	setHandler    func(h uintptr) uintptr
 	malloc        func(n uintptr) uintptr
 	cfree         func(p uintptr)
 }
-
-// slxXErr is the last X error on our own connection (its error_code),
-// which our handler takes instead of Xlib's default, that exits the
-// process.
-var (
-	slxXErr      atomic.Int32
-	slxPrevErr   uintptr
-	slxHandlerOn bool
-)
 
 // slxShmLoad binds libXext's MIT-SHM and the Xlib calls it needs.
 func slxShmLoad() bool {
@@ -123,35 +111,10 @@ func slxShmLoad() bool {
 			slxBind(x11, &slxShm.defaultVisual, "XDefaultVisual") &&
 			slxBind(x11, &slxShm.defaultDepth, "XDefaultDepth") &&
 			slxBind(x11, &slxShm.sync, "XSync") &&
-			slxBind(x11, &slxShm.setHandler, "XSetErrorHandler") &&
 			slxBind(libc, &slxShm.malloc, "malloc") &&
 			slxBind(libc, &slxShm.cfree, "free")
 	})
 	return slxShm.ok
-}
-
-// slxErrorHandler keeps an error on our connection from ending the app;
-// any other display's goes to the handler that was there before.
-func slxErrorHandler(dpy, ev uintptr) uintptr {
-	if dpy != 0 && dpy == slx.dpy {
-		// XErrorEvent: type, display, resourceid, serial, then error_code.
-		slxXErr.Store(int32(*(*uint8)(unsafe.Add(slxPtr(ev), 4*unsafe.Sizeof(uintptr(0))))))
-		return 0
-	}
-	if slxPrevErr != 0 {
-		r, _, _ := purego.SyscallN(slxPrevErr, dpy, ev)
-		return r
-	}
-	return 0
-}
-
-// slxGuard installs slxErrorHandler once (slx.mu held, connected).
-func slxGuard() {
-	if slxHandlerOn || !slxShmLoad() {
-		return
-	}
-	slxHandlerOn = true
-	slxPrevErr = slxShm.setHandler(purego.NewCallback(slxErrorHandler))
 }
 
 // slxSeg is a shared-memory XImage of w×h.

@@ -5,8 +5,9 @@ package app
 // The X11 grab behind the capture host's POST /screen/shot on Linux
 // (sl_x11screen.go): libX11 and libXfixes through purego (no cgo), on a
 // connection of our own to $DISPLAY, so GTK's is never touched off its
-// thread. Requests stay inside the root window, so the X server has no
-// error to report (a foreign connection's errors are not GDK's to trap).
+// thread. A custom XSetErrorHandler traps errors on our connection so a
+// BadMatch (e.g. rootless XWayland or a hotplug race) returns an error
+// instead of letting Xlib's default handler call exit(1).
 
 import (
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"image"
 	"os"
 	"sync"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -73,6 +75,7 @@ var slx struct {
 	getImage     func(dpy, d uintptr, x, y int32, w, h uint32, planes uintptr, format int32) uintptr
 	destroyImage func(img uintptr) int32
 	free         func(p uintptr) int32
+	setHandler   func(h uintptr) uintptr
 
 	// XFixes, for the pointer; nil without libXfixes or the extension.
 	fixesQuery  func(dpy uintptr, event, err *int32) int32
@@ -81,6 +84,41 @@ var slx struct {
 
 	dpy, root uintptr
 	fixes     bool
+}
+
+// slxXErr is the last X error on our own connection (its error_code),
+// which our handler takes instead of Xlib's default, that exits the
+// process. slxDpy mirrors slx.dpy atomically for lock-free checks in
+// slxErrorHandler when another thread triggers an X error on GTK's display.
+var (
+	slxDpy       atomic.Uintptr
+	slxXErr      atomic.Int32
+	slxPrevErr   uintptr
+	slxHandlerOn bool
+)
+
+// slxErrorHandler keeps an error on our connection from ending the app;
+// any other display's goes to the handler that was there before.
+func slxErrorHandler(dpy, ev uintptr) uintptr {
+	if dpy != 0 && dpy == slxDpy.Load() {
+		// XErrorEvent: type, display, resourceid, serial, then error_code.
+		slxXErr.Store(int32(*(*uint8)(unsafe.Add(slxPtr(ev), 4*unsafe.Sizeof(uintptr(0))))))
+		return 0
+	}
+	if slxPrevErr != 0 {
+		r, _, _ := purego.SyscallN(slxPrevErr, dpy, ev)
+		return r
+	}
+	return 0
+}
+
+// slxGuard installs slxErrorHandler once (slx.mu held, loaded).
+func slxGuard() {
+	if slxHandlerOn || slx.setHandler == nil {
+		return
+	}
+	slxHandlerOn = true
+	slxPrevErr = slx.setHandler(purego.NewCallback(slxErrorHandler))
 }
 
 // slxDisplays is the displays as the power feed reports them (their ids
@@ -104,7 +142,8 @@ func slxLoad() error {
 			slxBind(lib, &slx.getGeometry, "XGetGeometry") &&
 			slxBind(lib, &slx.getImage, "XGetImage") &&
 			slxBind(lib, &slx.destroyImage, "XDestroyImage") &&
-			slxBind(lib, &slx.free, "XFree")
+			slxBind(lib, &slx.free, "XFree") &&
+			slxBind(lib, &slx.setHandler, "XSetErrorHandler")
 		if !ok {
 			slx.err = errors.New("this libX11 lacks XGetImage")
 			return
@@ -160,6 +199,8 @@ func slxConnect() error {
 		return fmt.Errorf("can't open the X display %s", os.Getenv("DISPLAY"))
 	}
 	slx.dpy, slx.root = dpy, slx.defaultRoot(dpy)
+	slxDpy.Store(dpy)
+	slxGuard()
 	if slx.fixesCursor != nil {
 		var ev, er, major, minor int32 = 0, 0, 4, 0
 		// The version must be asked for before any other XFixes request.
@@ -169,6 +210,9 @@ func slxConnect() error {
 }
 
 func slxShot(req slwShotRequest) ([]byte, int, int, error) {
+	if os.Getenv("WAYLAND_DISPLAY") != "" {
+		return nil, 0, 0, errors.New("X11 screen capture is unavailable in a Wayland session")
+	}
 	img, err := slxGrab(slxDisplays(), req)
 	if err != nil {
 		return nil, 0, 0, err
@@ -194,8 +238,12 @@ func slxGrab(displays []mygo.Display, req slwShotRequest) (*image.RGBA, error) {
 		return nil, err
 	}
 	const zPixmap = 2
+	slxXErr.Store(0)
 	ximg := slx.getImage(slx.dpy, slx.root, int32(region.X), int32(region.Y), uint32(region.W), uint32(region.H), ^uintptr(0), zPixmap)
-	if ximg == 0 {
+	if ximg == 0 || slxXErr.Swap(0) != 0 {
+		if ximg != 0 {
+			slx.destroyImage(ximg)
+		}
 		return nil, errors.New("the X server gave no picture of the screen")
 	}
 	xi := *(*slxImage)(slxPtr(ximg))

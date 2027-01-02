@@ -26,7 +26,8 @@
 
 import { execFile, spawn, ChildProcess } from 'child_process';
 import { desktopCapturer, nativeImage, powerMonitor, screen as electronScreen } from '../headless/electron-shim';
-import { hasNativeHost, nativeScreenShot } from '../window-capture-native-host';
+import { hasNativeHost, nativeHostSession, nativeScreenShot } from '../window-capture-native-host';
+import { adoptLinuxSession } from '../screen-linux-session';
 import { probeWaylandScreencopy, waylandScreencopy, wlrootsActiveWindow, wlrootsCompositor, wlrootsScreenShot } from '../screen-linux';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -548,7 +549,13 @@ export class ActivityRecorderService {
         this.onSnapshotStored = callbacks.onSnapshotStored ?? null;
     }
 
+    private startSeq = 0;
+
     start(): void {
+        this.startInternal(false);
+    }
+
+    private startInternal(linuxSessionChecked: boolean): void {
         if (this.isRunning) return;
         // G24: the Go server runs the recorder; a second one here would
         // record every session twice.
@@ -557,12 +564,27 @@ export class ActivityRecorderService {
             console.warn(`[ActivityRecorder] Unsupported platform: ${process.platform}`);
             return;
         }
+        // A server started outside the desktop session (systemd service, ssh,
+        // tmux) has no WAYLAND_DISPLAY / HYPRLAND_INSTANCE_SIGNATURE of its
+        // own. Adopt the graphical session first (as openLinuxScreen does) so
+        // wlroots compositors record via grim and non-screencopy Wayland
+        // sessions refuse to start instead of falling through to X11 /screen/shot.
+        if (process.platform === 'linux' && !linuxSessionChecked && !process.env.WAYLAND_DISPLAY && !process.env.DISPLAY) {
+            const seq = ++this.startSeq;
+            void adoptLinuxSession(nativeHostSession()).finally(() => {
+                if (seq === this.startSeq && !this.isRunning) this.startInternal(true);
+            });
+            return;
+        }
         // Linux/Wayland: desktopCapturer.getSources() cannot grab silently —
         // every capture opens the xdg-desktop-portal "Share screen" picker.
         // A timer-driven recorder would spam that dialog, so refuse to run.
         // Ask the compositor whether grim can grab here before deciding.
         if (process.platform === 'linux' && process.env.WAYLAND_DISPLAY && waylandScreencopy() === null) {
-            void probeWaylandScreencopy().then(() => this.start());
+            const seq = ++this.startSeq;
+            void probeWaylandScreencopy().then(() => {
+                if (seq === this.startSeq && !this.isRunning) this.startInternal(true);
+            });
             return;
         }
         if (screenCaptureWouldPrompt(process.platform, process.env, waylandScreencopy() === true)) {
@@ -691,6 +713,7 @@ export class ActivityRecorderService {
     }
 
     stop(): void {
+        this.startSeq++;
         if (!this.isRunning) return;
         console.log('[ActivityRecorder] Stopping…');
         this.isRunning = false;
@@ -1360,6 +1383,17 @@ export class ActivityRecorderService {
                 // session instead of paying the retry/respawn cost every frame.
                 this.useNativeCapture = false;
                 console.warn('[ActivityRecorder] native capture unavailable, falling back to desktopCapturer:', err instanceof Error ? err.message : err);
+            }
+        }
+        if (process.platform === 'linux' && !process.env.WAYLAND_DISPLAY && !process.env.DISPLAY) {
+            await adoptLinuxSession(nativeHostSession());
+            if (process.env.WAYLAND_DISPLAY && waylandScreencopy() === null) {
+                await probeWaylandScreencopy();
+            }
+            if (screenCaptureWouldPrompt(process.platform, process.env, waylandScreencopy() === true)) {
+                console.warn('[ActivityRecorder] Stopping: Wayland session detected — screen capture requires an interactive portal dialog per grab.');
+                this.stop();
+                return { image: nativeImage.createEmpty(), jpegPath: null };
             }
         }
         if (process.platform === 'linux' && wlrootsCompositor()) {
