@@ -8138,6 +8138,8 @@
         "thinking": "{{name}} 正在思考",
         "thinkingTwo": "{{a}} 和 {{b}} 正在思考",
         "thinkingMore": "{{a}} 和其他 {{n}} 位正在思考",
+        "typingThinking": "正在思考…",
+        "typingA11y": "Bot 正在回覆",
         "errOpenDM": "無法開啟機器人私聊：{{error}}",
         "newChat": {
             "command": "和這個機器人開始一段新對話，目前這段封存",

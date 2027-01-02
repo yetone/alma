@@ -8144,6 +8144,8 @@
         "thinking": "{{name}} đang suy nghĩ",
         "thinkingTwo": "{{a}} và {{b}} đang suy nghĩ",
         "thinkingMore": "{{a}} và {{n}} khác đang suy nghĩ",
+        "typingThinking": "Đang suy nghĩ…",
+        "typingA11y": "Bot đang trả lời",
         "errOpenDM": "Không thể mở DM của bot: {{error}}",
         "newChat": {
             "command": "Bắt đầu lại với bot này trong cuộc trò chuyện mới; cuộc trò chuyện này được lưu trữ",

@@ -8190,6 +8190,8 @@
     "thinking": "{{name}} düşünüyor",
     "thinkingTwo": "{{a}} ve {{b}} düşünüyor",
     "thinkingMore": "{{a}} ve {{n}} daha düşünüyor",
+    "typingThinking": "Düşünüyor…",
+    "typingA11y": "Bot yanıt veriyor",
     "errOpenDM": "Bot DM'si açılamadı: {{error}}",
     "newChat": {
       "command": "Bu botla yeni bir sohbet başlayın; bu bir arşivlenmiş",

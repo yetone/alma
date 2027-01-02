@@ -45,6 +45,40 @@ func (a *App) botAuthorBadge(c *ui.Context, p *theme.Palette, m *api.Message, st
 	})
 }
 
+// botActiveThinkers returns who is currently thinking in ts: in a room, every
+// active thinker from room state (even if the room itself is absent from
+// generating_snapshot); in a DM while generating, the speaking botAuthor from
+// thread_generating, falling back to the DM's own BotProfile (so default-bot
+// DMs, whose server thread_generating omits botAuthor, still show thinking
+// feedback).
+func (a *App) botActiveThinkers(ts *threadState) []api.BotAuthorMeta {
+	if ts == nil {
+		return nil
+	}
+	// A room is at work while a member thinks: the members think in threads
+	// of their own, and a server from before postmortem 539 leaves the room
+	// out of generating_snapshot.
+	if room := a.botRoomFor(ts.id); room != nil {
+		var who []api.BotAuthorMeta
+		for _, id := range a.botRoomThinking(room) {
+			if ba, ok := a.botCapsuleAuthor(room, id); ok {
+				who = append(who, ba)
+			}
+		}
+		return who
+	}
+	if !a.generating[ts.id] {
+		return nil
+	}
+	if ba := a.bots.speaking[ts.id]; ba != nil && ba.Name != "" {
+		return []api.BotAuthorMeta{*ba}
+	}
+	if dm := a.botDMFor(ts.id); dm != nil {
+		return []api.BotAuthorMeta{botAuthorMetaOf(dm)}
+	}
+	return nil
+}
+
 // botTypingBanner is the speaking capsule above the composer, in a bot room
 // and in a bot DM alike: the speaker's avatar, who is thinking, the turn's
 // elapsed time and the working spinner, in one pill. It is the turn's only
@@ -54,26 +88,7 @@ func (a *App) botAuthorBadge(c *ui.Context, p *theme.Palette, m *api.Message, st
 // a group chat says who is typing: "A is thinking", "A and B are thinking",
 // "A and 3 more are thinking", with up to three avatars stacked.
 func (a *App) botTypingBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
-	if ts == nil {
-		return
-	}
-	// A room is at work while a member thinks: the members think in threads
-	// of their own, and a server from before postmortem 539 leaves the room
-	// out of generating_snapshot.
-	room := a.botRoomFor(ts.id)
-	if room == nil && !a.generating[ts.id] {
-		return
-	}
-	var who []api.BotAuthorMeta
-	if room != nil {
-		for _, id := range a.botRoomThinking(room) {
-			if ba, ok := a.botCapsuleAuthor(room, id); ok {
-				who = append(who, ba)
-			}
-		}
-	} else if ba := a.bots.speaking[ts.id]; ba != nil && ba.Name != "" {
-		who = []api.BotAuthorMeta{*ba}
-	}
+	who := a.botActiveThinkers(ts)
 	if len(who) == 0 {
 		return
 	}

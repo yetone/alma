@@ -8243,6 +8243,8 @@
         "thinking": "{{name}} 생각 중",
         "thinkingTwo": "{{a}}, {{b}} 생각 중",
         "thinkingMore": "{{a}} 외 {{n}}명 생각 중",
+        "typingThinking": "생각 중…",
+        "typingA11y": "봇이 답변하는 중",
         "errOpenDM": "봇 DM을 열지 못했어요: {{error}}",
         "newChat": {
             "command": "이 봇과 새 채팅으로 다시 시작해요. 지금 채팅은 아카이브돼요",
