@@ -9,9 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/bots"
 	"github.com/yetone/alma/server-go/internal/herdr"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/personal"
+	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/routetest"
 )
 
@@ -154,6 +156,66 @@ func TestG141HerdrFollow(t *testing.T) {
 	// No thread, no messages: no file (null).
 	if f := g.s.herdrContextFile(context.Background(), "gone"); f != "" {
 		t.Fatal(f)
+	}
+}
+
+// A bot asked to review work by a hidden herdr follow-up reports to the
+// conversation that started the follow, even after the main chat changes.
+func TestBotAskFromHerdrFollowUp(t *testing.T) {
+	const follow = `{"personalRun":{"kind":"dispatch","herdrFollowUp":true,"parentThreadId":"chat"}}`
+	const nestedFollow = `{"personalRun":{"kind":"dispatch","herdrFollowUp":true,"parentThreadId":"run-plain"}}`
+	const selfCycle = `{"personalRun":{"kind":"dispatch","herdrFollowUp":true,"parentThreadId":"run-own"}}`
+	const dispatch = `{"personalRun":{"kind":"dispatch","parentThreadId":"main"}}`
+	for _, tc := range []struct {
+		name, title, metadata, parentMeta, extra, want string
+	}{
+		{"marked", "Renamed", follow, "", "", "chat"},
+		{"legacy", "herdr · Alma", dispatch, "", "", "main"},
+		{"nested follow-up", "Renamed", nestedFollow, follow, "", "chat"},
+		{"self cycle", "Renamed", selfCycle, "", "", "run-own"},
+		{"ordinary dispatch", "Review", dispatch, "", "", "run-own"},
+		{"plain chat", "herdr · Alma", `{}`, "", "", "run-own"},
+		{"no parent", "herdr", `{"personalRun":{"kind":"dispatch"}}`, "", "", "run-own"},
+		{"explicit target", "Renamed", follow, "", `,"reportThreadId":"run-plain"`, "run-plain"},
+		{"room", "Renamed", follow, "", `,"roomThreadId":"room","reportThreadId":"chat"`, "main"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newG141Rig(t, true)
+			t.Setenv("ALMA_USER_DATA_DIR", g.data)
+			s := g.s
+			mustExec(t, s.DB(), `CREATE TABLE workspaces (id TEXT PRIMARY KEY)`)
+			mustExec(t, s.DB(), `UPDATE chat_threads SET title = ?, metadata = ? WHERE id = 'run-own'`, tc.title, tc.metadata)
+			if tc.parentMeta != "" {
+				mustExec(t, s.DB(), `UPDATE chat_threads SET metadata = ? WHERE id = 'run-plain'`, tc.parentMeta)
+			}
+			s.Registry = router.New("")
+			s.initBots(nil, nil)
+			ctx := context.Background()
+			if _, err := s.Bots.Registry.CreateBot(ctx, bots.CreateBotInput{Name: "Reviewer", Slug: "reviewer"}); err != nil {
+				t.Fatal(err)
+			}
+			var recipients []string
+			s.Personal.Node.GoPostNotice = func(_ context.Context, thread, text, key string, meta *jsonx.Object, replyTo any) (string, bool) {
+				recipients = append(recipients, thread)
+				return key, true
+			}
+			reply := routetest.Obj(t, s.Registry, "POST", "/api/bots/reviewer/ask", `{"task":"Review the diff","sourceThreadId":"run-own"`+tc.extra+`}`, 200)
+			run, _ := jsonx.AsObject(reply.Val("run"))
+			thread, _ := run.Val("threadId").(string)
+			g.waitFor(t, `"op":"startTurn"`)
+			crThread(t, s.DB(), thread, false, `{"role":"assistant","parts":[{"type":"text","text":"Review complete."}]}`)
+			if _, err := s.Personal.Agent.ReportProgress(ctx, thread, "Tests passed."); err != nil {
+				t.Fatal(err)
+			}
+			done := jsonx.NewObject()
+			done.Set("threadId", thread)
+			done.Set("source", "dispatch")
+			done.Set("assistantMessageId", thread+"-0")
+			s.Personal.Agent.ThreadEvent(ctx, "generation_completed", done)
+			if len(recipients) != 2 || recipients[0] != tc.want || recipients[1] != tc.want {
+				t.Fatalf("progress and result went to %v, want both in %s", recipients, tc.want)
+			}
+		})
 	}
 }
 

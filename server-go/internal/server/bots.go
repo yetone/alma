@@ -435,6 +435,42 @@ func (s *Server) consultBot(ctx context.Context, gen *toolgen.Service, target *b
 	return strings.TrimSpace(text), nil
 }
 
+// A hidden herdr follow-up asks on behalf of its parent. Match
+// hiddenFromThreadList, including dispatches created before herdrFollowUp.
+func (s *Server) botAskReportThread(ctx context.Context, req bots.AskBotRequest) string {
+	if req.RoomThreadID != "" {
+		return ""
+	}
+	if req.ReportThreadID != "" {
+		return req.ReportThreadID
+	}
+	src := req.SourceThreadID
+	if src == "" || s.Personal.Node == nil {
+		return src
+	}
+	seen := make(map[string]bool, 4)
+	cur := src
+	for i := 0; i < 8 && cur != "" && !seen[cur]; i++ {
+		seen[cur] = true
+		meta := s.Personal.Node.ThreadMetadata(ctx, cur)
+		if meta == nil {
+			break
+		}
+		run, _ := jsonx.AsObject(meta.Val("personalRun"))
+		if run == nil {
+			break
+		}
+		parent, _ := run.Val("parentThreadId").(string)
+		title, _ := meta.Val("title").(string)
+		legacy := run.Val("kind") == "dispatch" && (title == "herdr" || strings.HasPrefix(title, "herdr · "))
+		if parent == "" || !(run.Val("herdrFollowUp") == true || legacy) {
+			break
+		}
+		cur = parent
+	}
+	return cur
+}
+
 func (s *Server) askBotDispatch(ctx context.Context, req bots.AskBotRequest) (*bots.DispatchedRunInfo, error) {
 	a := s.ensurePersonalAgentForBots()
 	if a == nil {
@@ -462,7 +498,7 @@ func (s *Server) askBotDispatch(ctx context.Context, req bots.AskBotRequest) (*b
 		SourceMessageID: req.SourceMsgID,
 		BotID:           req.Target.ID,
 		RoomThreadID:    req.RoomThreadID,
-		ReportThreadID:  req.ReportThreadID,
+		ReportThreadID:  s.botAskReportThread(ctx, req),
 		Note:            fmt.Sprintf("Delegated by %s to %s (@%s).", req.CallerLabel, req.Target.Name, req.Target.Slug),
 	})
 	if err != nil {

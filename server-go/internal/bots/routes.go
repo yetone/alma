@@ -627,13 +627,6 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 				roomTh = tokID.RoomThreadID
 			}
 		}
-		repTh := strField(m, "reportThreadId")
-		if repTh == "" {
-			repTh = srcTh
-		}
-		if roomTh != "" {
-			repTh = ""
-		}
 		title := strings.TrimSpace(strField(m, "title"))
 		if title == "" {
 			short := rawTask
@@ -650,7 +643,7 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 			SourceThreadID: srcTh,
 			SourceMsgID:    srcMsg,
 			RoomThreadID:   roomTh,
-			ReportThreadID: repTh,
+			ReportThreadID: strField(m, "reportThreadId"),
 			Model:          strField(m, "model"),
 		})
 		if err != nil {
