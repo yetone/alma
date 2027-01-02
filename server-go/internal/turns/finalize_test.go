@@ -160,6 +160,41 @@ func TestFinalizePostGenACPContextTokens(t *testing.T) {
 	}
 }
 
+func TestFinalizePostGenTurnUsage(t *testing.T) {
+	tr := &turn{}
+	first := ai.Usage{}
+	if err := json.Unmarshal([]byte(`{"inputTokens":100,"outputTokens":20,"inputTokenDetails":{"cacheReadTokens":50,"cacheWriteTokens":10},"outputTokenDetails":{"reasoningTokens":5}}`), &first); err != nil {
+		t.Fatal(err)
+	}
+	last := json.RawMessage(`{"inputTokens":300,"outputTokens":40,"totalTokens":340,"inputTokenDetails":{"cacheReadTokens":90,"cacheWriteTokens":30},"outputTokenDetails":{"reasoningTokens":15}}`)
+	var final ai.Usage
+	if err := json.Unmarshal(last, &final); err != nil {
+		t.Fatal(err)
+	}
+	tr.addSpend(&ai.StepResult{Usage: first})
+	tr.addSpend(&ai.StepResult{Usage: final})
+
+	zero, cacheWrite := 0.0, 30.0
+	o := &nodebridge.TurnOutcome{TotalUsage: last, CacheWriteInputTokens: &cacheWrite, ACPContextTokens: 280}
+	resp := &nodebridge.TurnFinalizeResponse{PerfOffsetMs: &zero, GenerationRequestedAt: &zero}
+	post, err := tr.postGenMetadata(o, resp, finalizeObj(t, `{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	merged, err := mergeMessageMetadata(nil, post)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]string{
+		"usage":     `{"inputTokens":300,"outputTokens":40,"totalTokens":340,"reasoningTokens":15,"cachedInputTokens":90,"cacheWriteInputTokens":30,"contextTokens":280}`,
+		"turnUsage": `{"inputTokens":400,"outputTokens":60,"totalTokens":460,"reasoningTokens":20,"cachedInputTokens":140,"cacheWriteInputTokens":40}`,
+	} {
+		if got := string(jsonx.Marshal(merged.Val(key))); got != want {
+			t.Errorf("%s: got %s, want %s", key, got, want)
+		}
+	}
+}
+
 // Regression (Discord 1582295335018176513): when stream row writes failed
 // mid-turn leaving SQLite frozen at step 1, finalizeGo must adopt the latest
 // in-memory snapshot instead of overwriting the completed multi-step reply with

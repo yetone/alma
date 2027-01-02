@@ -725,6 +725,21 @@ func (t *turn) postGenMetadata(o *nodebridge.TurnOutcome, resp *nodebridge.TurnF
 		}
 		post.Set("usage", usageFields)
 	}
+	// The message details show what the turn spent across all model steps.
+	// The context indicator and auto-compaction still use the last step.
+	t.mu.Lock()
+	spend := t.spend
+	t.mu.Unlock()
+	if spend.steps > 0 {
+		turnUsage := jsonx.NewObject()
+		turnUsage.Set("inputTokens", spend.in)
+		turnUsage.Set("outputTokens", spend.out)
+		turnUsage.Set("totalTokens", spend.total)
+		turnUsage.Set("reasoningTokens", spend.reasoning)
+		turnUsage.Set("cachedInputTokens", spend.cacheRead)
+		turnUsage.Set("cacheWriteInputTokens", spend.cacheWrite)
+		post.Set("turnUsage", turnUsage)
+	}
 	for _, k := range []string{"autoSelectedTools", "autoSelectedSkills", "autoSelectedSkillNames", "usedMemories", "autoSelection"} {
 		if v, ok := selections.Get(k); ok {
 			post.Set(k, v)

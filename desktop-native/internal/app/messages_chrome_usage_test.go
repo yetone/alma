@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -295,6 +296,44 @@ func TestMsgUsageRowsIncludesTotalDuration(t *testing.T) {
 	}
 	if !foundTotal {
 		t.Fatalf("zh rows missing 总耗时=16 秒: %+v", zhRows)
+	}
+}
+
+func TestMsgUsageRowsUseTurnTotals(t *testing.T) {
+	prev := i18n.Language()
+	defer i18n.SetLanguage(prev)
+	i18n.SetLanguage("en")
+
+	var m api.Message
+	if err := json.Unmarshal([]byte(`{"metadata":{
+		"usage":{"inputTokens":300,"outputTokens":40,"totalTokens":340,"cachedInputTokens":90,"cacheWriteInputTokens":30,"timeToFirstTokenMs":850,"streamingDurationMs":15150,"tokensPerSecond":129.9},
+		"turnUsage":{"inputTokens":400,"outputTokens":60,"totalTokens":460,"cachedInputTokens":140,"cacheWriteInputTokens":40}
+	}}`), &m); err != nil {
+		t.Fatal(err)
+	}
+	want := []msgDetailRow{
+		{"Input tokens", "400"},
+		{"Output tokens", "60"},
+		{"Cache read", "140"},
+		{"Cache hit rate", "35.0%"},
+		{"Cache write", "40"},
+		{"Total tokens", "460"},
+		{"Time to first token", "850 ms"},
+		{"Total duration", "16 s"},
+		{"Tokens / second", "129.9"},
+	}
+	if got := msgUsageRows(&m); !slices.Equal(got, want) {
+		t.Errorf("rows: got %v, want %v", got, want)
+	}
+	if got := msgUsageSummary(&m); got != "16 s · 129.9 tok/s" {
+		t.Errorf("timed summary: got %q", got)
+	}
+	var totalsOnly api.Message
+	if err := json.Unmarshal([]byte(`{"metadata":{"turnUsage":{"inputTokens":400,"outputTokens":60,"totalTokens":460}}}`), &totalsOnly); err != nil {
+		t.Fatal(err)
+	}
+	if got := msgUsageSummary(&totalsOnly); got != "460 tokens" {
+		t.Errorf("token summary: got %q, want 460 tokens", got)
 	}
 }
 

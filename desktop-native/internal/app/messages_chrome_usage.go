@@ -22,7 +22,7 @@ const (
 	msgDetailHide     = 80 * time.Millisecond
 )
 
-// msgUsageStats is metadata.usage.
+// msgUsageStats holds the token counts and timing shown in the message footer.
 type msgUsageStats struct {
 	InputTokens           *float64 `json:"inputTokens"`
 	OutputTokens          *float64 `json:"outputTokens"`
@@ -116,17 +116,34 @@ func msgUsageSummaryFromStats(u msgUsageStats) string {
 	return ""
 }
 
+// msgUsageForDisplay takes token counts from the turn totals when recorded,
+// and timing from usage. Older messages use usage for both.
+func msgUsageForDisplay(m *api.Message) msgUsageStats {
+	var u msgUsageStats
+	if !msgMeta(m, "usage", &u) {
+		u = msgUsageStats{}
+	}
+	var turnUsage msgUsageStats
+	if msgMeta(m, "turnUsage", &turnUsage) && msgUsageValidNonNeg(turnUsage.TotalTokens) {
+		u.InputTokens = turnUsage.InputTokens
+		u.OutputTokens = turnUsage.OutputTokens
+		u.CachedInputTokens = turnUsage.CachedInputTokens
+		u.CacheWriteInputTokens = turnUsage.CacheWriteInputTokens
+		u.TotalTokens = turnUsage.TotalTokens
+	}
+	return u
+}
+
 // msgUsageSummary returns the compact inline usage summary for m, or "".
 func msgUsageSummary(m *api.Message) string {
 	if m == nil {
 		return ""
 	}
-	var u msgUsageStats
-	if !msgMeta(m, "usage", &u) {
+	s := msgUsageSummaryFromStats(msgUsageForDisplay(m))
+	if s == "" {
 		return ""
 	}
-	s := msgUsageSummaryFromStats(u)
-	if name := msgFallbackModel(m); name != "" && s != "" {
+	if name := msgFallbackModel(m); name != "" {
 		return name + " · " + s
 	}
 	return s
@@ -148,10 +165,7 @@ func msgFallbackModel(m *api.Message) string {
 
 // msgUsageRows is usageRows: the rows that have a value.
 func msgUsageRows(m *api.Message) []msgDetailRow {
-	var u msgUsageStats
-	if !msgMeta(m, "usage", &u) {
-		return nil
-	}
+	u := msgUsageForDisplay(m)
 	ok := msgUsageValidNonNeg
 	tokens := func(v *float64) string {
 		if !ok(v) {
