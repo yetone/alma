@@ -3,15 +3,20 @@ package server
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/mcpclient"
 	"github.com/yetone/alma/server-go/internal/store"
 )
 
-type g58Node struct{ prepares, tokens, auths int }
+type g58Node struct {
+	prepares, tokens, auths int
+	authErr                 error
+}
 
 func (n *g58Node) Prepare(context.Context, string, string) { n.prepares++ }
 func (n *g58Node) AccessToken(context.Context, string, string) (string, error) {
@@ -20,6 +25,9 @@ func (n *g58Node) AccessToken(context.Context, string, string) (string, error) {
 }
 func (n *g58Node) Auth(context.Context, string, string, *jsonx.Object, string, string) (string, error) {
 	n.auths++
+	if n.authErr != nil {
+		return "", n.authErr
+	}
 	return "AUTHORIZED", nil
 }
 
@@ -53,6 +61,12 @@ func TestG58MCPOAuthRows(t *testing.T) {
 	if n.prepares != 1 || n.auths != 1 {
 		t.Fatalf("refresh / auth not Node's: %+v", *n)
 	}
+
+	n.authErr = errors.New("node: OAuth authorization required - user must click Authorize")
+	if _, err := o.Auth(ctx, "valid", "https://mcp.test/", nil, "", ""); !errors.Is(err, mcpclient.ErrAuthRequired) {
+		t.Fatalf("Node's sign-in error: %v", err)
+	}
+	n.authErr = nil
 
 	migrated := 0
 	mig := o.migrateOAuth(func(context.Context, string, string) error { migrated++; return nil })

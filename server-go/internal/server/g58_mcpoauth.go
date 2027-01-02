@@ -14,6 +14,7 @@ import (
 	"context"
 	"database/sql"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -89,7 +90,11 @@ func (o mcpOAuthRows) Auth(ctx context.Context, name, url string, headers *jsonx
 			return res, err
 		}
 	}
-	return o.node.Auth(ctx, name, url, headers, resourceMetadataURL, scope)
+	res, err := o.node.Auth(ctx, name, url, headers, resourceMetadataURL, scope)
+	if err != nil && strings.Contains(err.Error(), mcpclient.ErrAuthRequired.Error()) {
+		err = mcpclient.ErrAuthRequired // Node's errors arrive as text
+	}
+	return res, err
 }
 
 // migrateOAuth is mcpservers' MigrateOAuth: Node's migrateMCPOAuthToken,

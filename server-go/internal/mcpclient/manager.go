@@ -738,7 +738,8 @@ func (m *Manager) connect(conn *rpc, secs float64) (*jsonx.Object, error) {
 }
 
 // connectRemote is connectRemoteServer: Streamable HTTP first, then SSE
-// (or SSE only when the config says so).
+// (or SSE only when the config says so). A server that waits for the user to
+// sign in is not tried over SSE (GitHub: yetone/alma#1646).
 func (m *Manager) connectRemote(name string, cfg *jsonx.Object, secs float64) (*rpc, *jsonx.Object, error) {
 	raw := jsonx.ToString(cfg.Val("url"))
 	u, err := url.Parse(raw)
@@ -778,6 +779,9 @@ func (m *Manager) connectRemote(name string, cfg *jsonx.Object, secs float64) (*
 		caps, serr := m.connect(conn, secs)
 		if serr == nil {
 			return conn, caps, nil
+		}
+		if errors.Is(serr, ErrAuthRequired) {
+			return nil, nil, serr
 		}
 		log.Printf("[MCP:%s] Streamable HTTP failed: %v; falling back to SSE", name, serr)
 		conn2 := newRPC()

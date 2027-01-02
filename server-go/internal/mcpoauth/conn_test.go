@@ -3,6 +3,7 @@ package mcpoauth
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/mcpclient"
 	appstore "github.com/yetone/alma/server-go/internal/store"
 )
 
@@ -218,7 +220,7 @@ func TestG163ConnAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, ok, err = m.ConnAuth(ctx, "none", f.srv.URL+"/mcp", nil, "", "")
-	if !ok || err == nil || err.Error() != "OAuth authorization required - user must click Authorize" {
+	if !ok || !errors.Is(err, mcpclient.ErrAuthRequired) {
 		t.Fatalf("no token: %v %v", ok, err)
 	}
 	if _, ok, _ := m.ConnAuth(ctx, "s", "ftp://x.invalid/", nil, "", ""); ok {
