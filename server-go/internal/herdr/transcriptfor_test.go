@@ -254,7 +254,7 @@ func TestTranscriptForMirrorsNode(t *testing.T) {
 		"findClaudeTranscript(s.value, p.cwd ?? undefined) ?? findClaudeTranscript(s.value, p.cwd ?? undefined, undefined, this.claudeConfigDirsNow());",
 		"const format = s.agent === 'codex' ? 'codex' : s.agent === 'agy' ? 'agy' : s.agent === 'grok' ? 'grok' : isPiAgent(s.agent) ? 'pi' : undefined;",
 		"const found = this.transcriptFor(paneId);",
-		"at = fs.statSync(found.transcript.path).mtimeMs;",
+		"const st = fs.statSync(found.transcript.path);",
 	} {
 		if !strings.Contains(src, line) {
 			t.Errorf("index.ts no longer has %q", line)

@@ -1621,6 +1621,108 @@ function completeLinesEnd(fd: number, end: number): number {
     return end;
 }
 
+/** claudeMovedAt's first read from the end; each further one doubles, up to the second. */
+const MOVED_CHUNK = 64 * 1024;
+const MOVED_CHUNK_MAX = 4 * MB;
+/** How far back claudeMovedAt looks: a session's file runs to gigabytes. */
+const MOVED_MOST = 64 * MB;
+/** How far past now a line's time may be (another machine's clock); one later still is damaged. */
+const MOVED_AHEAD_MS = 5 * 60_000;
+
+/**
+ * When a Claude Code session last moved (ms): the time of the last message
+ * in its file, the user's or the assistant's. Not the file's last write:
+ * Claude Code sets that to now every hour while the session sits open (so
+ * another's cleanup of old files leaves it be), and adds records of its own
+ * (a recap, what the session cost) with nothing said. A session with no
+ * message is dated by its first record, which none of that moves; 0 when no
+ * record has a time. Throws when the file can't be read, or holds no
+ * message within MOVED_MOST of its end.
+ */
+export function claudeMovedAt(file: string, now: number): number {
+    const fd = fs.openSync(file, 'r');
+    try {
+        const size = fs.fstatSync(fd).size;
+        let pos = size;
+        let rest = Buffer.alloc(0); // the end of the line the last read began in
+        let head = rest;
+        for (let chunk = MOVED_CHUNK; pos > 0; chunk = Math.min(chunk * 2, MOVED_CHUNK_MAX)) {
+            if (size - pos >= MOVED_MOST) throw new Error('no message near the end of the file');
+            const n = Math.min(Math.max(chunk, rest.length), pos);
+            pos -= n;
+            let buf = Buffer.concat([readAt(fd, pos, n), rest]);
+            head = buf;
+            for (;;) {
+                const i = buf.lastIndexOf(NEWLINE);
+                if (i < 0 && pos > 0) break;
+                const at = claudeMessageAt(buf.subarray(i + 1), now);
+                if (at > 0) return at;
+                if (i < 0) break;
+                buf = buf.subarray(0, i);
+            }
+            rest = buf;
+        }
+        // head is the file's beginning now.
+        for (let from = 0; from < head.length; ) {
+            const nl = head.indexOf(NEWLINE, from);
+            const end = nl < 0 ? head.length : nl;
+            const at = movedTime(parseLine(head.toString('utf8', from, end)), now);
+            if (at > 0) return at;
+            from = end + 1;
+        }
+        return 0;
+    } finally {
+        fs.closeSync(fd);
+    }
+}
+
+/** A line's timestamp (ms), 0 for none or an impossible one. */
+function movedTime(e: { timestamp?: unknown } | null, now: number): number {
+    const at = typeof e?.timestamp === 'string' ? Date.parse(e.timestamp) : NaN;
+    return at <= now + MOVED_AHEAD_MS ? at : 0;
+}
+
+/**
+ * When the message a line holds was sent, 0 when it holds none: what Claude
+ * Code writes in the user's or the assistant's name (meta lines, tool
+ * results, commands it runs itself, notifications, its "<synthetic>"
+ * replies) is not one.
+ */
+function claudeMessageAt(line: Buffer, now: number): number {
+    if (line.indexOf('"user"') < 0 && line.indexOf('"assistant"') < 0 && line.indexOf('"queued_command"') < 0) return 0;
+    const e = parseLine(line.toString('utf8'));
+    if (!e || e.isSidechain || e.isMeta) return 0;
+    let said = false;
+    if (e.type === 'assistant') {
+        said = e.message?.model !== '<synthetic>' && (e.message?.content?.length ?? 0) > 0;
+    } else if (e.type === 'user') {
+        said = !e.isCompactSummary && !e.isVisibleInTranscriptOnly && userSaid(e.message?.content);
+    } else if (e.type === 'attachment') {
+        // Sent while Claude was working (queuedItem).
+        const a = e.attachment as QueuedCommand | undefined;
+        said =
+            a?.type === 'queued_command' &&
+            (!a.origin || a.origin.kind === 'human') &&
+            (!a.commandMode || a.commandMode === 'prompt') &&
+            !isMachineMessage(textOf(a.prompt)) &&
+            userSaid(a.prompt);
+    }
+    return said ? movedTime(e, now) : 0;
+}
+
+/** A message's content as text: a string, or its blocks' texts. */
+function textOf(content: unknown): string {
+    if (typeof content === 'string') return content;
+    if (!Array.isArray(content)) return '';
+    return content.map(b => (typeof b?.text === 'string' ? b.text : '')).join('\n');
+}
+
+/** Whether content is shown as a message of the user's. */
+function userSaid(content: unknown): boolean {
+    const images = Array.isArray(content) && content.some(b => b?.type === 'image') ? [{ url: '', media_type: '' }] : [];
+    return userItems('', undefined, textOf(content), images).some(it => it.kind === 'user');
+}
+
 interface QueuedCommand {
     type?: string;
     prompt?: string | ContentBlock[];

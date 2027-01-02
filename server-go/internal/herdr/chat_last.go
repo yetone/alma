@@ -3,6 +3,7 @@ package herdr
 import (
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/httpx"
@@ -19,6 +20,8 @@ const chatLastMax = 200
 // 480 panes, each reading the queue, todos, settings and models too.
 //
 // Body {"panes": [...]}; answer {"last": {pane: {"id", "time"} | null}}.
+// A Claude Code chat's time is its last message's, as its last_active is:
+// its last item may be a recap written while it sat idle.
 // null is what the chat page would have given no item for (a lookup
 // error code, no items). A pane missing from "last" is one this route
 // leaves to GET /api/herdr/chat (Node's, or a read error that route
@@ -97,5 +100,11 @@ func (s *Service) lastItem(r *http.Request, pane string) (it *herdrtranscript.It
 	if len(page.Items) == 0 {
 		return nil, true
 	}
-	return page.Items[len(page.Items)-1], true
+	it = page.Items[len(page.Items)-1]
+	if t.Format == herdrtranscript.Claude {
+		if at, err := herdrtranscript.ClaudeMovedAt(path, float64(s.clock().UnixMilli())); err == nil && at > 0 {
+			it.Time = time.UnixMilli(int64(at)).UTC().Format("2006-01-02T15:04:05.000Z")
+		}
+	}
+	return it, true
 }

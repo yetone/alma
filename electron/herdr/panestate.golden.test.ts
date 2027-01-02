@@ -133,7 +133,7 @@ async function runCase(c: Json, dir: string): Promise<unknown> {
     s.transcriptFor = (id: string) => {
         rec(['transcript', id]);
         const f = env.transcripts?.[id];
-        return typeof f === 'string' ? { transcript: { path: path.join(dir, f) }, sessionId: '' } : { error: 'no_agent_session' };
+        return typeof f === 'string' ? { transcript: { path: path.join(dir, f), format: env.formats?.[id] }, sessionId: '' } : { error: 'no_agent_session' };
     };
     s.lastUsed = { get: (id: string) => env.used?.[id], set: () => undefined };
 
