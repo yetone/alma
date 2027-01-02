@@ -177,3 +177,88 @@ func TestTraditionalChinesePlaceholders(t *testing.T) {
 		}
 	}
 }
+
+// Chinese and Japanese have no singular/plural distinction in CLDR, so their
+// locale files often define only *_other without *_one. Asking for *_one must
+// fall back to *_other in the same catalogue instead of leaking English.
+func TestSinglePluralLocalesFallbackToOther(t *testing.T) {
+	defer SetLanguage("en")
+
+	cases := []struct {
+		lang string
+		key  string
+		want string
+	}{
+		{"zh-CN", "herdr.steps.read_one", "读了 1 个文件"},
+		{"zh-CN", "herdr.chat.queued_one", "1 条排队中"},
+		{"zh-CN", "herdr.subagent.calls_one", "1 次工具调用"},
+		{"zh-CN", "team.messages.usedTools_one", "使用了 1 个工具"},
+		{"zh-CN", "team.settings.posts_one", "1 条消息"},
+		{"zh-CN", "chat.backgroundAgentsRunning_one", "后台 1 个 agent 运行中 · 完成后自动继续"},
+		{"zh-CN", "chat.backgroundAgentsRunning_other", "后台 2 个 agent 运行中 · 完成后自动继续"},
+		{"ja", "herdr.steps.read_one", "ファイルを 1 件読み込み"},
+		{"ja", "herdr.chat.queued_one", "1 件待機中"},
+		{"ja", "team.messages.usedTools_one", "1 個のツールを使用"},
+		{"ja", "chat.backgroundAgentsRunning_one", "バックグラウンドで 1 個のエージェントが実行中 · 完了後に自動で続行"},
+		{"ja", "chat.backgroundAgentsRunning_other", "バックグラウンドで 2 個のエージェントが実行中 · 完了後に自動で続行"},
+	}
+	for _, tc := range cases {
+		SetLanguage(tc.lang)
+		n := 1
+		if strings.HasSuffix(tc.key, "_other") {
+			n = 2
+		}
+		if got := T(tc.key, "", "count", n); got != tc.want {
+			t.Errorf("%s %s = %q, want %q", tc.lang, tc.key, got, tc.want)
+		}
+	}
+
+	// Traditional Chinese prefers its own *_other over Simplified Chinese,
+	// falls back to Simplified *_other when zh-TW lacks both, and keeps
+	// English *_one when neither Chinese catalogue has the key.
+	SetLanguage("zh-TW")
+	load("zh-TW")["test.pluralOwn_other"] = "繁體 {{count}}"
+	load("zh")["test.pluralOwn_one"] = "简体 {{count}}"
+	load("zh")["test.pluralBase_other"] = "简体兜底 {{count}}"
+	load("en")["test.pluralEnOnly_one"] = "{{count}} item"
+	load("en")["test.pluralEnOnly_other"] = "{{count}} items"
+	defer func() {
+		delete(load("zh-TW"), "test.pluralOwn_other")
+		delete(load("zh"), "test.pluralOwn_one")
+		delete(load("zh"), "test.pluralBase_other")
+		delete(load("en"), "test.pluralEnOnly_one")
+		delete(load("en"), "test.pluralEnOnly_other")
+	}()
+	if got := T("test.pluralOwn_one", "", "count", 1); got != "繁體 1" {
+		t.Errorf("zh-TW own _other = %q, want %q", got, "繁體 1")
+	}
+	if got := T("test.pluralBase_one", "", "count", 1); got != "简体兜底 1" {
+		t.Errorf("zh-TW base _other = %q, want %q", got, "简体兜底 1")
+	}
+	if got := T("test.pluralEnOnly_one", "", "count", 1); got != "1 item" {
+		t.Errorf("zh-TW en _one = %q, want %q", got, "1 item")
+	}
+
+	// Every *_one key whose *_other is translated in zh or ja must not fall
+	// back to the English singular string.
+	en := load("en")
+	for _, lang := range []string{"zh-CN", "ja"} {
+		SetLanguage(lang)
+		cat := load(CatalogOf(lang))
+		for k, enVal := range en {
+			stem, ok := strings.CutSuffix(k, "_one")
+			if !ok {
+				continue
+			}
+			otherVal, hasOther := cat[stem+"_other"]
+			if !hasOther || otherVal == enVal {
+				continue
+			}
+			got := T(k, "", "count", 1)
+			enRendered := strings.ReplaceAll(enVal, "{{count}}", "1")
+			if got == enRendered {
+				t.Errorf("%s: %s leaked English %q despite %s_other = %q", lang, k, got, stem, otherVal)
+			}
+		}
+	}
+}

@@ -142,9 +142,9 @@ func T(key string, fallback string, args ...any) string {
 	code := lang
 	mu.Unlock()
 	key = pluralKey(cur, code, key, args)
-	s, ok := cur[key]
+	s, ok := lookup(cur, code, key)
 	if !ok {
-		s, ok = base[key]
+		s, ok = lookup(base, code, key)
 	}
 	if !ok {
 		s, ok = en[key]
@@ -186,6 +186,32 @@ func Has(key string) bool {
 	defer mu.Unlock()
 	_, ok := load("en")[key]
 	return ok
+}
+
+// lookup reads key from one locale table. Languages whose CLDR plural rules
+// have only "other" (Chinese, Japanese, Korean, Vietnamese) often omit *_one
+// keys and define only *_other, so a *_one lookup falls back to *_other in the
+// same table before falling back to a base or English table.
+func lookup(t map[string]string, code, key string) (string, bool) {
+	if s, ok := t[key]; ok {
+		return s, true
+	}
+	if hasNoSingularPlural(code) {
+		if stem, ok := strings.CutSuffix(key, "_one"); ok {
+			if s, ok := t[stem+"_other"]; ok {
+				return s, true
+			}
+		}
+	}
+	return "", false
+}
+
+func hasNoSingularPlural(code string) bool {
+	switch code {
+	case "zh", "ja", "ko", "vi":
+		return true
+	}
+	return false
 }
 
 // pluralKey moves an i18next plural key (key_one, key_other) to the form

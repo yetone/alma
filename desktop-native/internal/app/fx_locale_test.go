@@ -315,3 +315,34 @@ func TestFxSystemClearsCachedLanguage(t *testing.T) {
 		t.Errorf("explicit language not cached: %q", cached)
 	}
 }
+
+// App-level plural helpers (hdcPlural, teamPlural, msgPlural) must render
+// localized Chinese and Japanese text when count == 1 instead of leaking
+// English for keys whose locale files define only *_other.
+func TestPluralHelpersSingleCountLocales(t *testing.T) {
+	fxWithLang(t, "zh-CN")
+	if got := hdcPlural("herdr.steps.read", "read {{count}} file", "read {{count}} files", 1); got != "读了 1 个文件" {
+		t.Errorf("zh hdcPlural(read, 1) = %q", got)
+	}
+	if got := teamPlural("team.messages.usedTools", 1); got != "使用了 1 个工具" {
+		t.Errorf("zh teamPlural(usedTools, 1) = %q", got)
+	}
+	if got := msgPlural("chat.backgroundAgentsRunning",
+		"{{count}} agent still running in the background · continues automatically when it finishes",
+		"{{count}} agents still running in the background · continues automatically when they finish", 1); got != "后台 1 个 agent 运行中 · 完成后自动继续" {
+		t.Errorf("zh msgPlural(backgroundAgentsRunning, 1) = %q", got)
+	}
+
+	i18n.SetLanguage("ja")
+	if got := hdcPlural("herdr.steps.read", "read {{count}} file", "read {{count}} files", 1); got != "ファイルを 1 件読み込み" {
+		t.Errorf("ja hdcPlural(read, 1) = %q", got)
+	}
+	if got := teamPlural("team.messages.usedTools", 1); got != "1 個のツールを使用" {
+		t.Errorf("ja teamPlural(usedTools, 1) = %q", got)
+	}
+	if got := msgPlural("chat.backgroundAgentsRunning",
+		"{{count}} agent still running in the background · continues automatically when it finishes",
+		"{{count}} agents still running in the background · continues automatically when they finish", 1); got != "バックグラウンドで 1 個のエージェントが実行中 · 完了後に自動で続行" {
+		t.Errorf("ja msgPlural(backgroundAgentsRunning, 1) = %q", got)
+	}
+}
