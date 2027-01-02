@@ -63,7 +63,7 @@ var settingsResetPaths = map[string][]string{
 		"general.hideDockIcon", "general.dockIconWithWindows", "general.hideTrayIcon", "general.trayIconStyle", "general.quickChatInjectScreenContext",
 		"general.quickChatClickThroughDefault", "general.chatNotifications", "general.herdrNotifications", "general.notificationSound", "general.notificationsStay", "general.systemNotifications", leadMutePath, leadNeedsYouPath,
 		"general.translateTo", "general.keepAwakeWhileAgentsWork", "general.herdrSkipPermissions", "general.herdrShowPermissionButton", "general.herdrDefaultAgent",
-		"general.installAgentSkills", "general.herdrEnabled", "general.almaEnabled", "general.herdrRecaps", "general.herdrNewWorkspacesOnTui", "general.autoResumeUsageLimit", hiddenFeaturesPath, ibxUnreadPath, ibxDailyPath, persLaunchPath,
+		"general.installAgentSkills", "general.herdrEnabled", "general.almaEnabled", "general.herdrRecaps", "general.herdrNewWorkspacesOnTui", hdsNewWorkspacesOnRexPath, "general.autoResumeUsageLimit", hiddenFeaturesPath, ibxUnreadPath, ibxDailyPath, persLaunchPath,
 	},
 	"ui": {
 		"general.theme", "ui.fontFamily", "ui.codeFontFamily", "ui.fontSize", chatTextPath, "ui.density", "ui.sidebarMode", "ui.projectThreadSort", leadUnreadPath,

@@ -1198,7 +1198,7 @@
             "syncSidebarHost": "關閉後，Alma 與 Herdr 各自獨立切換和記住選中的電腦，不再連動",
             "herdrShowPermissionButton": "在 Herdr 側邊欄列表和對話工具列顯示權限小盾牌按鈕（關閉後仍可透過右鍵選單切換）",
             "herdrDefaultAgent": "點選新增按鈕或按 ⌘N 時直接用所選代理程式新增工作階段（右鍵新增按鈕仍可選擇其他代理程式）",
-            "herdrNewWorkspaces": "所選的沒在執行時，用另一個"
+            "herdrNewWorkspaces": "所選的沒在執行時，改用其他的"
         },
         "language": "語言",
         "languageSystem": "跟隨系統",

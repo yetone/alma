@@ -228,6 +228,9 @@ type Snapshot struct {
 	Workspaces []Workspace
 	Tabs       []Tab
 	Panes      []Pane
+	// Backends are the multiplexers the host's agents run in, "herdr" and
+	// "rex"; nil where there is no Rex.
+	Backends []string
 }
 
 func jstr(m map[string]any, k string) string {
@@ -284,6 +287,11 @@ func ParseSnapshotJSON(raw []byte) Snapshot {
 func ParseSnapshot(v any) Snapshot {
 	j := jobj(v)
 	s := Snapshot{Version: jstr(j, "version")}
+	for _, b := range jsonArr(j["backends"]) {
+		if b, ok := b.(string); ok {
+			s.Backends = append(s.Backends, b)
+		}
+	}
 	for _, w := range jlist(j["workspaces"]) {
 		id := jstr(w, "workspace_id")
 		if id == "" {

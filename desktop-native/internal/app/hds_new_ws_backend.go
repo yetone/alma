@@ -13,6 +13,10 @@ import (
 // it is down (Discord: xy).
 const hdsNewWorkspacesOnTuiPath = "general.herdrNewWorkspacesOnTui"
 
+// hdsNewWorkspacesOnRexPath is the server's NewWorkspacesOnRex: on, a new
+// workspace opens in Rex while it runs (server-go herdr/rexbackend.go).
+const hdsNewWorkspacesOnRexPath = "general.herdrNewWorkspacesOnRex"
+
 // hdsNewWorkspacesRow renders "New workspaces open in" under Settings →
 // General → Behavior.
 func (a *App) hdsNewWorkspacesRow(c *ui.Context, p *theme.Palette) {
@@ -21,17 +25,27 @@ func (a *App) hdsNewWorkspacesRow(c *ui.Context, p *theme.Palette) {
 	if s.get(hdsNewWorkspacesOnTuiPath) == true {
 		cur = "tui"
 	}
+	reset := s.resetFor(hdsNewWorkspacesOnTuiPath)
+	if s.get(hdsNewWorkspacesOnRexPath) == true {
+		cur = "rex"
+		reset = func() {
+			s.resetPath(hdsNewWorkspacesOnRexPath)
+			s.resetPath(hdsNewWorkspacesOnTuiPath)
+		}
+	}
 	opts := []selOpt{
 		{"core", i18n.T("settings.general.herdrNewWorkspacesCore", "Herdr Core")},
 		{"tui", i18n.T("settings.general.herdrNewWorkspacesTui", "herdr TUI")},
+		{"rex", "Rex"},
 	}
 	a2Mark(c, p, "settings-general-herdr-new-workspaces", sRowOf(c.Key("herdr-new-workspaces"), p, sRowSpec{
 		title: i18n.T("settings.general.herdrNewWorkspaces", "New workspaces open in"),
-		desc:  i18n.T("settings.generalShort.herdrNewWorkspaces", "When that one isn't running, the other is used"),
-		reset: s.resetFor(hdsNewWorkspacesOnTuiPath),
+		desc:  i18n.T("settings.generalShort.herdrNewWorkspaces", "When that one isn't running, another is used"),
+		reset: reset,
 		control: func() {
 			if v, ok := s.rowSelect(c, p, "herdr-new-workspaces", cur, opts); ok {
 				s.set(hdsNewWorkspacesOnTuiPath, v == "tui")
+				s.set(hdsNewWorkspacesOnRexPath, v == "rex")
 			}
 		},
 	}))

@@ -84,7 +84,7 @@ func (a *App) ibxFrom(it *api.InboxItem) string {
 	var words []string
 	switch it.Source {
 	case "herdr":
-		words = append(words, "Herdr", leadAgentLabel(it.Agent))
+		words = append(words, hdsPaneName(it.Open.Pane), leadAgentLabel(it.Agent))
 	case "bot":
 		words = append(words, "Personal bot")
 		if bot := a.ibxBot(it); bot != nil {

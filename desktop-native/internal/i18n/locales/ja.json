@@ -1305,7 +1305,7 @@
             "syncSidebarHost": "オフの場合、Alma と Herdr で選択中のコンピュータをそれぞれ独立して保持します",
             "herdrShowPermissionButton": "Herdr サイドバーとチャットツールバーに権限シールドボタンを表示します（オフでも右クリックメニューから切替可能）",
             "herdrDefaultAgent": "新規タブのクリックや ⌘N でこのエージェントを直接起動します（右クリックで他のエージェントを選択可能）",
-            "herdrNewWorkspaces": "選んだ方が動いていないときは、もう一方を使います"
+            "herdrNewWorkspaces": "選んだ方が動いていないときは、ほかのものを使います"
         },
         "language": "言語",
         "languageSystem": "システムに従う",

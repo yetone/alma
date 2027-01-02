@@ -124,7 +124,7 @@ func (a *App) hdsDefaultAgentRow(c *ui.Context, p *theme.Palette) {
 	}
 	opts := a.hdsDefaultAgentOptions(installed, cur)
 	a2Mark(c, p, hdsDefaultAgentAnchor, sRowOf(c.Key("herdr-default-agent"), p, sRowSpec{
-		title: i18n.T("settings.general.herdrDefaultAgent", "Default agent for new Herdr chats"),
+		title: hdsNamed(i18n.T("settings.general.herdrDefaultAgent", "Default agent for new Herdr chats"), a.hdsName()),
 		desc:  i18n.T("settings.generalShort.herdrDefaultAgent", "Click New tab or press ⌘N to start directly with this agent (right-click New tab to pick another)"),
 		reset: s.resetFor(hdsDefaultAgentPath),
 		control: func() {

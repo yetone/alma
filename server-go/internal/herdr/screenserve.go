@@ -28,11 +28,17 @@ func (r *Runtime) parked() *ParkedHolds {
 	return r.parkedHolds
 }
 
-// HoldSize is holdSize: holds a herdr-core pane at the size of a view
-// showing it, a parked hold again if the pane had one; nil for a pane of
+// HoldSize is holdSize: holds a herdr-core pane, or Rex's (rexhold.go), at
+// the size of a view showing it, a parked hold again if the pane had one; nil for a pane of
 // the old herdr, whose own window sizes its panes.
 func (r *Runtime) HoldSize(paneID string, cols, rows int) *TakenHold {
-	if r.coreHold == nil || !isCoreID(paneID) {
+	var hold func() ScreenHold
+	switch {
+	case r.coreHold != nil && isCoreID(paneID):
+		hold = func() ScreenHold { return r.coreHold(fromCoreID(paneID), cols, rows) }
+	case r.rex != nil && isRexID(paneID):
+		hold = func() ScreenHold { return r.rex.rex.hold(fromRexID(paneID), cols, rows) }
+	default:
 		return nil
 	}
 	if l := r.takeLingering(paneID); l != nil && !l.Hold.Ended() {
@@ -49,7 +55,7 @@ func (r *Runtime) HoldSize(paneID string, cols, rows int) *TakenHold {
 		parked.Resize(cols, rows)
 		return &TakenHold{Hold: parked, HasBefore: true, BeforeCols: c, BeforeRows: rw}
 	}
-	return &TakenHold{Hold: r.coreHold(fromCoreID(paneID), cols, rows)}
+	return &TakenHold{Hold: hold()}
 }
 
 // ParkHold is parkHold: a view's hold once the view closed; the pane

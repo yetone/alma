@@ -437,7 +437,7 @@ internal object InboxText {
     fun from(app: AppModel, r: InboxRow): String {
         val i = r.item
         val parts = when (i.source) {
-            InboxItem.Source.Herdr -> mutableListOf("Herdr", LeadL.agent(i.agent))
+            InboxItem.Source.Herdr -> mutableListOf(if (i.open.pane.startsWith("rx:")) "Rex" else "Herdr", LeadL.agent(i.agent))
             InboxItem.Source.Bot -> mutableListOf(app.inboxBot(r)?.name?.takeIf { it != i.name } ?: InboxL.bot)
             InboxItem.Source.Alma -> mutableListOf("Alma").apply { if (i.scheduled) add(L10n.tr("Routine")) }
             InboxItem.Source.Board -> mutableListOf(L10n.tr("Boards"))

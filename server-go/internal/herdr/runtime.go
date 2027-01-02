@@ -108,6 +108,8 @@ type RuntimeOptions struct {
 	// NewWorkspacesOnTui is options.newWorkspacesOnTui, Settings → General
 	// → New workspaces open in the herdr TUI (nil: off).
 	NewWorkspacesOnTui func() bool
+	// NewWorkspacesOnRex is the same row's Rex (rexbackend.go).
+	NewWorkspacesOnRex func() bool
 	// WorktreesDir is options.worktreesDir, Settings → Projects → "Worktree
 	// folder" on this computer ("" or nil: the script's ~/alma/worktrees).
 	WorktreesDir func() string
@@ -271,6 +273,7 @@ type Runtime struct {
 	o             RuntimeOptions
 	sharedDir     string
 	hasCore       bool
+	rex           *RexBackend // Rex beside the old herdr (rexbackend.go), nil without
 	codex         *herdrtranscript.CodexSessionFinder
 	phoneSeenFile string
 	phoneSeen     atomic.Bool
@@ -363,6 +366,9 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 			socks = herdrSocketCandidates(r.o.Getenv, r.o.Home, runtime.GOOS)
 		}
 		old = NewOldClient(func() []string { return socks }, "")
+		if o.Session == "" {
+			old = WithRex(old, r.o.Getenv, r.o.Home, runtime.GOOS)
+		}
 	}
 	if core == nil && o.Session == "" && !o.NoCore {
 		socks := coreSocketCandidates(r.o.Getenv, r.o.Home, runtime.GOOS)
@@ -388,6 +394,9 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 	}
 	r.Accounts = NewAgentAccounts(accountsFile, r.o.Home, r.o.Now)
 	r.hasCore = core != nil
+	if r.rex, _ = old.(*RexBackend); r.rex != nil {
+		r.rex.rex.accounts = r.Accounts
+	}
 	r.Hub = NewHerdrHub(old, core, o.Hub)
 	var route RouteCore
 	if cb, ok := core.(CoreBackend); ok {
@@ -426,6 +435,9 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 	r.Router.WorktreesDir = r.o.WorktreesDir
 	r.Router.GitPrefs = r.o.GitPrefs
 	r.Router.TuiFirst = r.o.NewWorkspacesOnTui
+	if r.rex != nil {
+		r.Router.RexFirst = r.rexFirst
+	}
 
 	r.Use = &PaneUse{Now: r.o.Now}
 	r.ClaudeDirs = &ClaudeDirs{Home: r.o.Home, EnvDir: r.o.Getenv("CLAUDE_CONFIG_DIR"), Processes: o.ClaudeProcesses, Now: r.o.Now}
@@ -979,6 +991,9 @@ func (r *Runtime) Stop() {
 		r.SchedSends.StopAll()
 	}
 	r.Hub.Stop()
+	if r.rex != nil {
+		r.rex.Close()
+	}
 	r.Listener.Wait()
 	r.keptTurns.Save()
 }
@@ -1188,6 +1203,12 @@ func (r *Runtime) SetPanePermHint(paneID, mode string) {
 // panePermissionMode computes a pane's observed per-session permission tier
 // ("ask", "auto", or "bypass") for supported coding agent panes, returning ""
 // for other agents.
+// takesAccounts reports whether a multiplexer here can start an agent on a
+// further login: Herdr Core can, and Rex where it is; the herdr TUI cannot.
+func (r *Runtime) takesAccounts() bool {
+	return r.CoreSource != nil || r.rex != nil && r.rex.rexThere()
+}
+
 // paneAccount is the further login the agent in a pane is on: the one whose
 // folder holds its session, else the one its terminal was started on.
 func (r *Runtime) paneAccount(paneID string, p *jsonx.Object) (AgentAccount, bool) {

@@ -1204,7 +1204,7 @@
             "syncSidebarHost": "关闭后，Alma 与 Herdr 各自独立切换和记住选中的电脑，不再联动",
             "herdrShowPermissionButton": "在 Herdr 侧边栏列表和对话工具栏显示权限小盾牌按钮（关闭后仍可通过右键菜单切换）",
             "herdrDefaultAgent": "点击新建按钮或按 ⌘N 时直接用所选智能体新建会话（右键新建按钮仍可选择其他智能体）",
-            "herdrNewWorkspaces": "所选的没在运行时，用另一个"
+            "herdrNewWorkspaces": "所选的没在运行时，改用其他的"
         },
         "language": "语言",
         "languageSystem": "跟随系统",

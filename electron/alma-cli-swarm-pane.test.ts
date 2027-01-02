@@ -38,6 +38,7 @@ async function run(env: Record<string, string | undefined>) {
     const base = { ...process.env };
     delete base.HERDR_PANE_ID;
     delete base.HC_TERMINAL_ID;
+    delete base.REX_BLOCK;
     try {
         const { stdout, stderr } = await execFileAsync(process.execPath, [cliPath, 'swarm', 'status'], { env: { ...base, ...env } as NodeJS.ProcessEnv });
         return { code: 0, stdout, stderr };
@@ -54,6 +55,13 @@ describe('alma swarm in a herdr chat', () => {
         expect(r.stderr).not.toContain('runs inside a herdr chat');
         expect(r.code).toBe(0);
         expect(alma.panes).toEqual(['hc:t7']);
+    });
+
+    it("takes a Rex terminal (REX_BLOCK) as pane rx:<id>, after herdr's", async () => {
+        const alma = await fakeAlma();
+        expect((await run({ ALMA_API_URL: alma.url, REX_BLOCK: 'block:1' })).code).toBe(0);
+        expect((await run({ ALMA_API_URL: alma.url, HC_TERMINAL_ID: 't7', REX_BLOCK: 'block:1' })).code).toBe(0);
+        expect(alma.panes).toEqual(['rx:block:1', 'hc:t7']);
     });
 
     it('keeps the old herdr pane first', async () => {

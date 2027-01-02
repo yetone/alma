@@ -496,7 +496,7 @@ struct InboxChatRow: View {
     static func from(_ row: InboxRow, _ app: AppModel) -> String {
         var parts: [String]
         switch row.item.source {
-        case .herdr: parts = ["Herdr", Lead.agentTitle(row.item.agent)]
+        case .herdr: parts = [row.item.open.pane.hasPrefix("rx:") ? "Rex" : "Herdr", Lead.agentTitle(row.item.agent)]
         case .bot:
             // Its own chat already has its name for a title.
             let name = app.inboxBot(row)?.name ?? row.item.name

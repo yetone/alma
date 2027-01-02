@@ -124,9 +124,9 @@ func (a *App) hdsModeRow(c *ui.Context, p *theme.Palette) {
 		reset: reset,
 		control: func() {
 			if v, ok := s.rowSelect(c, p, "use-mode", cur, []selOpt{
-				{hdsModeBoth, T("settings.general.use.both", "Alma and Herdr")},
+				{hdsModeBoth, hdsNamed(T("settings.general.use.both", "Alma and Herdr"), a.hdsName())},
 				{hdsModeAlma, T("settings.general.use.almaOnly", "Alma only")},
-				{hdsModeHerdr, T("settings.general.use.herdrOnly", "Herdr only")},
+				{hdsModeHerdr, hdsNamed(T("settings.general.use.herdrOnly", "Herdr only"), a.hdsName())},
 			}); ok && v != cur {
 				almaOn, herdrOn := hdsModeSettings(v)
 				s.set("general.almaEnabled", almaOn)

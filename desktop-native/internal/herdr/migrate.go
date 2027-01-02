@@ -383,7 +383,7 @@ func CanMoveToTui(st State, pane string) bool {
 		return true
 	}
 	for _, w := range st.Snapshot.Workspaces {
-		if !strings.HasPrefix(w.ID, "hc:") {
+		if !strings.HasPrefix(w.ID, "hc:") && !strings.HasPrefix(w.ID, "rx:") {
 			return true
 		}
 	}

@@ -599,9 +599,10 @@ struct AgentFleet {
     }
 
     /// The further logins a new chat of `agent` in the workspace can start
-    /// on: only in Herdr Core's workspaces on the computer itself.
+    /// on: only in Herdr Core's and Rex's workspaces on the computer itself.
     func accounts(_ agent: AgentKind, in ws: HerdrWorkspace) -> [HerdrAccount] {
-        guard ws.machine?.isEmpty != false, HerdrScope.local(ws.id).hasPrefix("hc:") else { return [] }
+        let id = HerdrScope.local(ws.id)
+        guard ws.machine?.isEmpty != false, id.hasPrefix("hc:") || id.hasPrefix("rx:") else { return [] }
         return member(for: ws.id)?.model.accounts.filter { $0.agent == agent.rawValue } ?? []
     }
 

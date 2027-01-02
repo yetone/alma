@@ -1472,7 +1472,7 @@ func (a *App) artHdOutputsTab(c *ui.Context, p *theme.Palette, s *artState) {
 		ops := outOps{
 			attach: func(f outFile) {
 				if sel == nil || ps == nil {
-					a.showError(i18n.T("herdr.dock.chatGone", "That Herdr chat is no longer open, so nothing was added."))
+					a.showError(hdsNamed(i18n.T("herdr.dock.chatGone", "That Herdr chat is no longer open, so nothing was added."), hdsOwnerName(a.artOwner())))
 					return
 				}
 				d := hs.draft(ps.key)

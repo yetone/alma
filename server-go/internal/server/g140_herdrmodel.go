@@ -47,6 +47,11 @@ func (s *Server) herdrToolModel(o *herdr.RuntimeOptions) {
 			return !storedSettingOn(context.Background(), s.DB(), func(v *jsonx.Object) bool { return !herdr.NewWorkspacesOnTui(v) })
 		}
 	}
+	if o.NewWorkspacesOnRex == nil {
+		o.NewWorkspacesOnRex = func() bool {
+			return !storedSettingOn(context.Background(), s.DB(), func(v *jsonx.Object) bool { return !herdr.NewWorkspacesOnRex(v) })
+		}
+	}
 	if o.RepliesOn == nil {
 		o.RepliesOn = func() bool { return storedSettingOn(context.Background(), s.DB(), herdr.RepliesOn) }
 	}

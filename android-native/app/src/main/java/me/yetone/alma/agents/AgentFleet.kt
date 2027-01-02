@@ -491,9 +491,10 @@ class AgentFleet(
     }
 
     /** The further logins a new chat of [agent] in the workspace can start
-     *  on: only in Herdr Core's workspaces on the computer itself. */
+     *  on: only in Herdr Core's and Rex's workspaces on the computer itself. */
     fun accounts(ws: HerdrWorkspace, agent: AgentKind): List<HerdrAccount> {
-        if (!ws.machine.isNullOrEmpty() || !HerdrScope.local(ws.id).startsWith("hc:")) return emptyList()
+        val id = HerdrScope.local(ws.id)
+        if (!ws.machine.isNullOrEmpty() || !(id.startsWith("hc:") || id.startsWith("rx:"))) return emptyList()
         return member(ws.id)?.model?.accounts?.filter { it.agent == agent.raw }.orEmpty()
     }
 

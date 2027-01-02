@@ -164,7 +164,7 @@ func MigrationPlan(snapshot any) []MoveWorkspace { return MigrationPlanOf(snapsh
 func MigrationPlanOf(snapshot any, core bool, only map[string]bool) []MoveWorkspace {
 	var panes []*jsonx.Object
 	for _, p := range objsIn(ccGet(snapshot, "panes")) {
-		if id := strVal(p, "pane_id"); id != "" && isCoreID(id) == core && (only == nil || only[id]) {
+		if id := strVal(p, "pane_id"); id != "" && isCoreID(id) == core && !isRexID(id) && (only == nil || only[id]) {
 			panes = append(panes, p)
 		}
 	}
@@ -193,7 +193,7 @@ func MigrationPlanOf(snapshot any, core bool, only map[string]bool) []MoveWorksp
 	out := []MoveWorkspace{}
 	for _, ws := range objsIn(ccGet(snapshot, "workspaces")) {
 		wsID := strVal(ws, "workspace_id")
-		if wsID == "" || isCoreID(wsID) != core {
+		if wsID == "" || isCoreID(wsID) != core || isRexID(wsID) {
 			continue
 		}
 		// Tabs in their order in the workspace, panes in theirs.
@@ -540,7 +540,7 @@ func MigrateTo(d MigrateDeps, plan []MoveWorkspace, to string) MigrateState {
 				best := -1
 				for _, w := range objsIn(ccGet(snap, "workspaces")) {
 					id := strVal(w, "workspace_id")
-					if isCoreID(id) != intoCore || !jsSame(w.Val("label"), name) {
+					if isCoreID(id) != intoCore || isRexID(id) || !jsSame(w.Val("label"), name) {
 						continue
 					}
 					if n := size(id); n > best {

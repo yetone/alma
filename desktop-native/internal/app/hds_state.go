@@ -447,7 +447,7 @@ func (a *App) hdsAlert(al herdr.Alert) {
 		}
 		a.update(func() {
 			if a.hdsAlertGone(path) {
-				a.showToast(i18n.T("chat.herdrChat.closed", "herdr chat, closed"))
+				a.showToast(hdsNamed(i18n.T("chat.herdrChat.closed", "herdr chat, closed"), hdsAlertName(path)))
 				return
 			}
 			if a.ibxOpenUnread(al.HostID, "herdr:"+al.PaneID) { // ibx_open.go

@@ -32,10 +32,16 @@ var hdsAccountKinds = []herdr.AgentKind{"claude", "codex"}
 
 // ---- the new chat's chip ----
 
+// hdsTakesAccount is whether Alma itself starts the agents in a workspace or
+// pane, and so can start one on another login: Herdr Core's and Rex's.
+func hdsTakesAccount(id string) bool {
+	return strings.HasPrefix(id, "hc:") || strings.HasPrefix(id, "rx:")
+}
+
 // accounts is the logins cr's agent can start on besides the default one.
 func (cr *hdsCreating) accounts() []herdr.AgentAccount {
 	if cr.store == nil || !cr.lazy ||
-		!strings.HasPrefix(cr.ws.ID, "hc:") && !strings.HasPrefix(cr.pane, "hc:") {
+		!hdsTakesAccount(cr.ws.ID) && !hdsTakesAccount(cr.pane) {
 		return nil // the herdr TUI can't start one
 	}
 	if cr.ws.Machine != "" { // it has its own (hd_far_new.go)

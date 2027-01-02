@@ -515,6 +515,7 @@ var settingsDefaults = map[string]any{
 	"general.windowsShell": "auto",
 
 	"general.herdrNewWorkspacesOnTui": false,   // send-skill.ts newWorkspacesOnTui: Herdr Core first
+	hdsNewWorkspacesOnRexPath:         false,   // rexbackend.go NewWorkspacesOnRex
 	hiddenFeaturesPath:                []any{}, // features_shown.go: everything shows
 	ibxDailyPath:                      "",      // ibx_daily.go: no reminder
 

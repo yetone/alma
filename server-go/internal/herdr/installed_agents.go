@@ -485,7 +485,7 @@ func (s *Service) installedAgentsRoute(w http.ResponseWriter, r *http.Request, _
 	if rt.AgentSetup != nil {
 		out.Set("installable", stringsAny(rt.AgentSetup.Installable()))
 	}
-	if list := rt.Accounts.List(); rt.CoreSource != nil && len(list) > 0 {
+	if list := rt.Accounts.List(); rt.takesAccounts() && len(list) > 0 {
 		out.Set("accounts", accountsJSON(list))
 	}
 	httpx.JSON(w, r, http.StatusOK, out)

@@ -325,14 +325,14 @@ func (a *App) hdsMergeSection(c *ui.Context, p *theme.Palette) {
 	s.folding = false
 	c.After(time.Minute - time.Duration(now.UnixNano())%time.Minute) // the times move on
 	ui.Column(c.Key("mg-herdr")).Shrink(0).Children(func() {
-		h := sbHeadRow(ui.ButtonBase(c.Key("mg-herdr-head"))).FillWidth().Margin(0, 0, sbHeadUnder(), 0).Label("Herdr") // sidebar_head.go
+		h := sbHeadRow(ui.ButtonBase(c.Key("mg-herdr-head"))).FillWidth().Margin(0, 0, sbHeadUnder(), 0).Label(hdsNameOf(sel.State.Snapshot)) // sidebar_head.go
 		if h.Hovered() {
 			h.Background(sbHoverFill(p))
 		}
 		h.Transition(colorFade(200 * time.Millisecond))
 		h.Children(func() {
 			sbHeadLead(c, p, !m.folded, func() { sbHeadIcon(c, p, luTerminal) })
-			sbHeadName(c, p, "Herdr").Grow(1)
+			sbHeadName(c, p, hdsNameOf(sel.State.Snapshot)).Grow(1)
 			if m.folded {
 				if blocked {
 					hdsStatusDot(c, p, herdr.StatusBlocked, "mg-herdr-count")

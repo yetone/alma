@@ -1195,7 +1195,7 @@
             "syncSidebarHost": "Khi tắt, Alma và Herdr mỗi bên tự giữ máy tính đã chọn riêng",
             "herdrShowPermissionButton": "Hiện nút khiên quyền trong thanh bên và thanh công cụ trò chuyện của Herdr (menu chuột phải vẫn có)",
             "herdrDefaultAgent": "Bấm Thẻ mới hoặc nhấn ⌘N để bắt đầu trực tiếp với tác nhân này (chuột phải vào Thẻ mới để chọn tác nhân khác)",
-            "herdrNewWorkspaces": "Khi cái kia không chạy, cái còn lại sẽ được dùng"
+            "herdrNewWorkspaces": "Khi cái đã chọn không chạy, một cái khác sẽ được dùng"
         },
         "language": "Ngôn ngữ",
         "languageSystem": "Hệ thống",

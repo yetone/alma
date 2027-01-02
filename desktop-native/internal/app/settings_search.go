@@ -385,7 +385,7 @@ func (a *App) settingsIndex() []settingsHit {
 			it.anchor == "settings-general-daemon" && !a.daemonRowShown() {
 			continue
 		}
-		add(settingsHit{id: "extra:" + it.key, title: i18n.T(it.key, it.fallback), tab: it.tab, anchor: it.anchor}, it.keywords, it.fallback)
+		add(settingsHit{id: "extra:" + it.key, title: hdsNamed(i18n.T(it.key, it.fallback), a.hdsName()), tab: it.tab, anchor: it.anchor}, it.keywords, it.fallback)
 	}
 	for _, k := range kbSConfigs {
 		name, _ := k.name()

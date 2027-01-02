@@ -662,7 +662,7 @@ func ParseCodexCommand(command string) (CodexProcess, bool) {
 	if strings.Contains(command, "app-server") && reAppServer.MatchString(command) {
 		return CodexProcess{}, false
 	}
-	pane, ok := envValue(command, "HERDR_PANE_ID=", "HC_TERMINAL_ID=")
+	pane, ok := paneInEnv(command)
 	if !ok {
 		return CodexProcess{}, false
 	}
@@ -688,7 +688,7 @@ func ParseCodexDaemon(command string) (CodexProcess, bool) {
 	if !strings.Contains(command, "--managed-daemon") || !reDaemon.MatchString(command) {
 		return CodexProcess{}, false
 	}
-	pane, ok := envValue(command, "HERDR_PANE_ID=", "HC_TERMINAL_ID=")
+	pane, ok := paneInEnv(command)
 	if !ok {
 		return CodexProcess{}, false
 	}

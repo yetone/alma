@@ -471,7 +471,7 @@ func (a *App) artHdSend(owner, text string) bool { return a.artHdSendThen(owner,
 func (a *App) artHdSendThen(owner, text string, failed func()) bool {
 	sel := a.hdcSelection()
 	if sel == nil || sel.Backend == nil || artHdOwnerOf(sel) != owner {
-		a.showError(i18n.T("herdr.dock.chatGone", "That Herdr chat is no longer open, so nothing was added."))
+		a.showError(hdsNamed(i18n.T("herdr.dock.chatGone", "That Herdr chat is no longer open, so nothing was added."), hdsOwnerName(owner)))
 		return false
 	}
 	hs := a.hdcSt()

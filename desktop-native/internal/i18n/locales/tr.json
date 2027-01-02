@@ -1196,7 +1196,7 @@
       "syncSidebarHost": "Kapatılıyken, Alma ve Herdr her biri kendi seçtiği bilgisayarı bağımsız tutar",
       "herdrShowPermissionButton": "Herdr kenar çubuğunda ve sohbet çubuğunda izin kalkan butonu göster (sağ tık menüsü yine de kullanılabilir)",
       "herdrDefaultAgent": "Yeni sekmeye tıkla veya ⌘N basarak bu ajanla doğrudan başla (başka bir ajan seçmek için sağ tık yeni sekme)",
-      "herdrNewWorkspaces": "Bu biri çalışmıyorsa diğeri kullanılır"
+      "herdrNewWorkspaces": "Bu biri çalışmıyorsa başka biri kullanılır"
     },
     "language": "Dil",
     "languageSystem": "Sistem",

@@ -236,6 +236,7 @@ func (a *App) kbSRow(c *ui.Context, p *theme.Palette, st *kbSState, k kbSConfig,
 	s := &a.sw
 	T := i18n.T
 	label, desc := k.name()
+	desc = hdsNamed(desc, a.hdsName())
 	if !kbSExplain[k.id] {
 		desc = ""
 	}

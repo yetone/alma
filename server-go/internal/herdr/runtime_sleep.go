@@ -143,6 +143,8 @@ func (r *Runtime) pruneSleep(ids map[string]bool) {
 			r.sleepSeen[id] = true
 		} else if isCoreID(id) && !core || !isCoreID(id) && !old {
 			here[id] = true
+		} else if r.rex != nil && !isCoreID(id) && !r.rex.Answers(id) {
+			here[id] = true
 		} else if unseen(id) {
 			here[id] = true
 		}

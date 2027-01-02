@@ -203,7 +203,8 @@ async function apiRaw(method, path) {
 function herdrChatPane(env = process.env) {
     if (env.HERDR_PANE_ID) return env.HERDR_PANE_ID;
     const t = (env.HC_TERMINAL_ID || '').trim();
-    if (!t) return undefined;
+    // Rex names its terminals in REX_BLOCK (server-go herdr/rexsource.go).
+    if (!t) return env.REX_BLOCK ? `rx:${env.REX_BLOCK}` : undefined;
     return t.startsWith('hc:') ? t : `hc:${t}`;
 }
 

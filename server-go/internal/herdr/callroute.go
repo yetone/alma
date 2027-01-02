@@ -42,6 +42,8 @@ type CallRouter struct {
 	// TuiFirst is tuiFirst: Settings → General → New workspaces open in the
 	// herdr TUI (nil: off, Herdr Core whenever it runs).
 	TuiFirst func() bool
+	// RexFirst: they open in Rex, and it runs (nil: off).
+	RexFirst func() bool
 	Snapshot    func() *jsonx.Object
 	RawSnapshot func() *jsonx.Object
 	Redecorate  func()
@@ -193,9 +195,9 @@ func (r *CallRouter) CallDirect(method string, params any, timeout time.Duration
 		return res, nil
 	}
 	if method == "agent.start" {
-		// Only Herdr Core's agents are started here, by Alma (startAgent).
-		if pane, _ := strAt(p, "pane_id"); paramStr(p, "account") != "" && !isCoreID(pane) {
-			return nil, &RPCError{Code: "invalid_params", Message: "accounts need Herdr Core"}
+		// Only Herdr Core's and Rex's agents are started here, by Alma (startAgent).
+		if pane, _ := strAt(p, "pane_id"); paramStr(p, "account") != "" && !isCoreID(pane) && !isRexID(pane) {
+			return nil, &RPCError{Code: "invalid_params", Message: "accounts need Herdr Core or Rex"}
 		}
 		// OpenCode on a chosen model (opencode_model.go).
 		args, changed, err := r.opencodeStart(p)
@@ -284,6 +286,9 @@ func (r *CallRouter) createOnMachine(p *jsonx.Object, timeout time.Duration) (an
 // for the rest.
 func (r *CallRouter) toBackend(method string, params any, timeout time.Duration) (any, error) {
 	p, backend, _ := splitBackend(params)
+	if r.toRex(method, backend) {
+		return r.Old(method, withBackend(p, "rex", true), timeout)
+	}
 	if r.Core != nil {
 		var onHerdr, onCore bool
 		if r.Backends != nil {

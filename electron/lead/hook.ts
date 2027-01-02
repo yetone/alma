@@ -134,6 +134,7 @@ export function gateScript(dir: string): string {
 # Alma has not put in lead mode.
 p="\${HERDR_PANE_ID:-}"
 if [ -z "$p" ] && [ -n "\${HC_TERMINAL_ID:-}" ]; then p="hc:\${HC_TERMINAL_ID}"; fi
+if [ -z "$p" ] && [ -n "\${REX_BLOCK:-}" ]; then p="rx:\${REX_BLOCK}"; fi
 [ -n "$p" ] || { cat >/dev/null 2>&1; exit 0; }
 f=${shQuote(path.join(dir, 'panes'))}/"$(printf '%s' "$p" | LC_ALL=C tr -c 'A-Za-z0-9._-' '_')"
 [ -f "$f" ] || { cat >/dev/null 2>&1; exit 0; }

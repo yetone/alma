@@ -1197,6 +1197,13 @@ func TestGateScriptRuns(t *testing.T) {
 		t.Fatalf("seen %+v", got)
 	}
 	mu.Unlock()
+	// A Rex terminal, by the name Rex gives it.
+	if err := syncPaneMarkers(dir, map[string]string{"rx:block:1": srv.URL}); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := run([]string{"REX_BLOCK=block:1"}, `{"tool_name":"Edit"}`, "codex"); code != 2 {
+		t.Fatalf("in Rex: %d", code)
+	}
 	srv.Close()
 	// Alma gone: the chat is not stuck.
 	if code, _ := run([]string{"HC_TERMINAL_ID=t7"}, `{"tool_name":"Edit"}`); code != 0 {

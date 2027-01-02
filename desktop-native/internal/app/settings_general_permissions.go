@@ -40,8 +40,8 @@ func (a *App) permissionRows(c *ui.Context, p *theme.Palette) {
 		T("settings.general.herdrSkipPermissions", "Start coding agents without permission prompts"), "", false)
 	// hds_perm.go: show/hide inline permission shield buttons in Herdr sidebar & chat composer (Discord: Ian).
 	s.toggleRow(c, p, "settings-general-herdr-show-perm-button", "general.herdrShowPermissionButton",
-		T("settings.general.herdrShowPermissionButton", "Show Herdr permission mode button"),
-		T("settings.generalShort.herdrShowPermissionButton", "Show the permission shield button in the Herdr sidebar and chat toolbar (right-click menu stays available)"), false)
+		hdsNamed(T("settings.general.herdrShowPermissionButton", "Show Herdr permission mode button"), a.hdsName()),
+		hdsNamed(T("settings.generalShort.herdrShowPermissionButton", "Show the permission shield button in the Herdr sidebar and chat toolbar (right-click menu stays available)"), a.hdsName()), false)
 }
 
 // permDefaultMode is what a chat nobody chose a mode for does: everything,

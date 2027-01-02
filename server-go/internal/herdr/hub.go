@@ -576,7 +576,18 @@ func (h *HerdrHub) refresh() {
 		h.lastRead.core = nil
 	}
 	h.redecorated = h.redecorateAsked.Load()
-	snap, changed, changes := h.state.Apply(MergeSnapshots(oldSnap, coreSnap), h.nowMs())
+	merged := MergeSnapshots(oldSnap, coreSnap)
+	if x, ok := h.old.(interface{ Running() (herdr, rex bool) }); ok {
+		if herdr, rex := x.Running(); rex { // without Rex it is herdr, as ever
+			names := []any{"rex"}
+			if herdr || coreSnap != nil {
+				names = []any{"herdr", "rex"}
+			}
+			merged = merged.Clone()
+			merged.Set("backends", names)
+		}
+	}
+	snap, changed, changes := h.state.Apply(merged, h.nowMs())
 	h.sent(snap, changed, changes)
 	h.schedulePoll(hubPoll)
 }

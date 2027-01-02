@@ -762,7 +762,7 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		return
 	}
 	if !st.HerdrOnline {
-		d := i18n.T("herdr.empty.offlineDetail", "Start herdr on that computer and its agents show up here.")
+		d := hdsNamed(i18n.T("herdr.empty.offlineDetail", "Start herdr on that computer and its agents show up here."), hdsNameOf(st.Snapshot))
 		if st.OfflineReason != "" {
 			d += " " + st.OfflineReason + "."
 		}
@@ -774,7 +774,7 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 				}
 			}
 		}
-		hdsPlaceholder(c, p, i18n.T("herdr.empty.offline", "herdr isn't running"), d, false, retry)
+		hdsPlaceholder(c, p, hdsNamed(i18n.T("herdr.empty.offline", "herdr isn't running"), hdsNameOf(st.Snapshot)), d, false, retry)
 		return
 	}
 	a.hdsNoAgentCard(c, p, sel)

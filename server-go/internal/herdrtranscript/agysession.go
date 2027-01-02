@@ -160,7 +160,8 @@ func AgyPaneOf(command string) string {
 	if v, ok := envValue(command, "HERDR_PANE_ID="); ok {
 		return v
 	}
-	return ""
+	v, _ := rexPaneInEnv(command)
+	return v
 }
 
 // ParseAgyPs is parseAgyPs: `ps -ww -E -o pid=,command=` output as PID →

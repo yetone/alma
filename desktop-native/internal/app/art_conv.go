@@ -90,11 +90,11 @@ func (x artConv) supports(act artAct) (bool, string) {
 	}
 	switch act {
 	case artActAnnotate:
-		return false, i18n.T("herdr.dock.noAnnotate", "Annotate & Edit is for Alma chats: it redraws the image with Alma's model and posts it to the thread. A Herdr agent has no Alma thread to post to.")
+		return false, hdsNamed(i18n.T("herdr.dock.noAnnotate", "Annotate & Edit is for Alma chats: it redraws the image with Alma's model and posts it to the thread. A Herdr agent has no Alma thread to post to."), hdsOwnerName(x.owner))
 	case artActDeleteWorktree:
-		return false, i18n.T("herdr.dock.noDeleteWorktree", "Not in a Herdr chat: the agent is working in this worktree. Remove it from a terminal once the agent is done with it.")
+		return false, hdsNamed(i18n.T("herdr.dock.noDeleteWorktree", "Not in a Herdr chat: the agent is working in this worktree. Remove it from a terminal once the agent is done with it."), hdsOwnerName(x.owner))
 	case artActArchiveThread:
-		return false, i18n.T("herdr.dock.noArchiveThread", "Not in a Herdr chat: it has no Alma conversations to archive, and its worktree is where the agent works.")
+		return false, hdsNamed(i18n.T("herdr.dock.noArchiveThread", "Not in a Herdr chat: it has no Alma conversations to archive, and its worktree is where the agent works."), hdsOwnerName(x.owner))
 	}
 	return true, ""
 }
@@ -102,7 +102,7 @@ func (x artConv) supports(act artAct) (bool, string) {
 // gone tells that the herdr chat the dock was for has no composer any
 // more (its pane closed or another one opened): the action did nothing.
 func (x artConv) gone() {
-	x.a.showError(i18n.T("herdr.dock.chatGone", "That Herdr chat is no longer open, so nothing was added."))
+	x.a.showError(hdsNamed(i18n.T("herdr.dock.chatGone", "That Herdr chat is no longer open, so nothing was added."), hdsOwnerName(x.owner)))
 }
 
 // hdPath is a workspace path as the herdr pane's agent reads it: relative

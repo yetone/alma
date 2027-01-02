@@ -1206,7 +1206,7 @@
             "syncSidebarHost": "When off, Alma and Herdr each keep their own selected computer independently",
             "herdrShowPermissionButton": "Show the permission shield button in the Herdr sidebar and chat toolbar (right-click menu stays available)",
             "herdrDefaultAgent": "Click New tab or press ⌘N to start directly with this agent (right-click New tab to pick another)",
-            "herdrNewWorkspaces": "When that one isn't running, the other is used"
+            "herdrNewWorkspaces": "When that one isn't running, another is used"
         },
         "language": "Language",
         "languageSystem": "System",

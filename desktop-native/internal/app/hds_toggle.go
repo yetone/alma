@@ -214,7 +214,7 @@ func (a *App) hdsTabs(c *ui.Context, p *theme.Palette, r *App, side, waiting, al
 	segs := []hdsSegDef{ // hdsTabsOn counts them too
 		{hdsSideInbox, "Inbox", i18n.T("inbox.title", "Inbox"), sbIInbox, inbox},
 		{hdsSideAlma, "Alma", "Alma", nil, almaUnread},
-		{hdsSideHerdr, "Herdr", "Herdr", nil, waiting},
+		{hdsSideHerdr, "Herdr", r.hdsName(), nil, waiting},
 		{hdsSideScreen, "Desktop", i18n.T("herdr.toggle.desktop", "Desktop"), hdsIMonitor, 0},
 	}
 	// Only this computer: Remote Desktop would show the screen in front of

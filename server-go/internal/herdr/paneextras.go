@@ -254,8 +254,8 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 		kind = "ask"
 	case !isCoreID(id) && !agyBusy && !agyIdle && (asks || status == "blocked"):
 		kind = "approve"
-		if claudeAsks {
-			kind = "ask"
+		if claudeAsks || isRexID(id) && status == "blocked" && p.Val("blocked_kind") == "ask" {
+			kind = "ask" // the transcript says so, or the agent told Rex
 		}
 	}
 	// omp's chat opens as pi's.

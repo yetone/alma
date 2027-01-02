@@ -229,7 +229,7 @@ func (a *App) hdsAllHost(c *ui.Context, p *theme.Palette, hs hdsSel, rows hdsAll
 		note(i18n.T("herdr.empty.tooOld", "Update Alma on that computer to use its agents here."))
 		return
 	case !st.HerdrOnline:
-		note(i18n.T("herdr.empty.offline", "herdr isn't running"))
+		note(hdsNamed(i18n.T("herdr.empty.offline", "herdr isn't running"), hdsNameOf(st.Snapshot)))
 		return
 	case len(st.Snapshot.Workspaces) == 0 && !st.Live:
 		note(i18n.T("herdr.empty.connecting", "Connecting…"))

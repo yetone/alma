@@ -69,6 +69,9 @@ func TestCanMoveToTui(t *testing.T) {
 		{both, "p2", false},
 		{core, "hc:p1", false},
 		{both, "", false},
+		// Rex's workspaces are not the TUI's, and its chats don't move there.
+		{Snapshot{Workspaces: []Workspace{{ID: "hc:w1"}, {ID: "rx:session:1"}}}, "hc:p1", false},
+		{both, "rx:block:1", false},
 	} {
 		if got := CanMoveToTui(State{Snapshot: c.snap}, c.pane); got != c.want {
 			t.Errorf("CanMoveToTui(%v, %q) = %v, want %v", c.snap.Workspaces, c.pane, got, c.want)

@@ -1206,7 +1206,7 @@
             "syncSidebarHost": "끄면 Alma와 Herdr에서 선택한 컴퓨터가 따로 유지돼요",
             "herdrShowPermissionButton": "Herdr 사이드바와 채팅 툴바에 권한 방패 버튼을 표시해요(오른쪽 클릭 메뉴는 계속 쓸 수 있어요)",
             "herdrDefaultAgent": "새 탭을 클릭하거나 ⌘N을 누르면 이 에이전트로 바로 시작해요(다른 에이전트를 고르려면 새 탭을 오른쪽 클릭하세요)",
-            "herdrNewWorkspaces": "선택한 쪽이 실행 중이 아니면 다른 쪽을 사용해요"
+            "herdrNewWorkspaces": "선택한 쪽이 실행 중이 아니면 다른 것을 사용해요"
         },
         "language": "언어",
         "languageSystem": "시스템",

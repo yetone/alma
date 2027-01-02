@@ -32,7 +32,7 @@ func accountJSON(x AgentAccount) *jsonx.Object {
 
 // accountsList is GET /api/herdr/accounts: {accounts, found, off?}. found is
 // the folders in the home folder that already hold another login; off is
-// that nothing here can start on one (only Herdr Core can).
+// that nothing here can start on one (only Herdr Core and Rex can).
 func (s *Service) accountsList(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	accounts, found := []any{}, []any{}
 	for _, x := range s.Runtime.Accounts.List() {
@@ -44,7 +44,7 @@ func (s *Service) accountsList(w http.ResponseWriter, r *http.Request, _ []byte,
 		found = append(found, o)
 	}
 	out := obj("accounts", accounts, "found", found)
-	if s.Runtime.CoreSource == nil {
+	if !s.Runtime.takesAccounts() {
 		out.Set("off", true)
 	}
 	httpx.JSON(w, r, http.StatusOK, out)
