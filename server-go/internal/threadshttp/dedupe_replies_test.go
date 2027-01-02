@@ -310,13 +310,13 @@ func TestG167NoticePostBurstGuard(t *testing.T) {
 	defer func() { noticeBurstNow = origNow }()
 	noticeBurstNow = func() time.Time { return time.Now().UTC() }
 
-	id1, err := svc.NoticePost(context.Background(), "t", "daemon done", "", nil, nil, push)
-	if err != nil || id1 == "" || pushed != 1 {
-		t.Fatalf("first NoticePost: id=%q err=%v pushed=%d", id1, err, pushed)
+	id1, created1, err := svc.NoticePost(context.Background(), "t", "daemon done", "", nil, nil, push)
+	if err != nil || !created1 || id1 == "" || pushed != 1 {
+		t.Fatalf("first NoticePost: id=%q created=%v err=%v pushed=%d", id1, created1, err, pushed)
 	}
-	// Second unkeyed NoticePost with identical text within 60s returns existing id without pushing again.
-	id2, err := svc.NoticePost(context.Background(), "t", "daemon done", "", nil, nil, push)
-	if err != nil || id2 != id1 || pushed != 1 {
-		t.Fatalf("burst NoticePost: id2=%q want %q err=%v pushed=%d", id2, id1, err, pushed)
+	// Second unkeyed NoticePost with identical text within 60s returns existing id with created=false without pushing again.
+	id2, created2, err := svc.NoticePost(context.Background(), "t", "daemon done", "", nil, nil, push)
+	if err != nil || created2 || id2 != id1 || pushed != 1 {
+		t.Fatalf("burst NoticePost: id2=%q want %q created=%v err=%v pushed=%d", id2, id1, created2, err, pushed)
 	}
 }

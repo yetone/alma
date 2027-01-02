@@ -25,15 +25,17 @@ var noticeKeyRe = lazyre.New(`^[A-Za-z0-9_-]{8,64}$`)
 // one assistant message at the end of its active path, indexed and
 // broadcast (message_added). A keyed notice is saved under pn-<key>, so
 // a retry of one already saved answers that message and posts nothing.
+// created is true only when a new message row was inserted; it is false
+// when an existing pn-<key> row or burst duplicate is returned.
 // The id is "" when the thread is gone or busy.
 func (s *Service) NoticePost(ctx context.Context, threadID, text, noticeID string, meta *jsonx.Object, replyTo any,
-	push func(ctx context.Context, typ string, data any) error) (string, error) {
+	push func(ctx context.Context, typ string, data any) error) (string, bool, error) {
 	if s.Busy == nil || s.BeginWrite == nil || s.Reindex == nil || push == nil {
-		return "", ErrCronPostDefer
+		return "", false, ErrCronPostDefer
 	}
 	db, err := s.db()
 	if err != nil {
-		return "", ErrCronPostDefer
+		return "", false, ErrCronPostDefer
 	}
 	uiID := ""
 	if noticeKeyRe.MatchString(noticeID) {
@@ -41,9 +43,9 @@ func (s *Service) NoticePost(ctx context.Context, threadID, text, noticeID strin
 		var id string
 		switch err := db.QueryRowContext(ctx, `SELECT "id" FROM "chat_messages" WHERE "id" = ?`, threadID+"--"+uiID).Scan(&id); {
 		case err == nil:
-			return id, nil
+			return id, false, nil
 		case !errors.Is(err, sql.ErrNoRows):
-			return "", ErrCronPostDefer
+			return "", false, ErrCronPostDefer
 		}
 	}
 	return s.postAtEnd(ctx, db, threadID, text, uiID, push, func(metadata *jsonx.Object) (string, error) {
@@ -88,7 +90,7 @@ func (s *Service) AgentPost(ctx context.Context, threadID, text string, push fun
 	if err != nil {
 		return "", ErrCronPostDefer
 	}
-	return s.postAtEnd(ctx, db, threadID, text, "", push, func(metadata *jsonx.Object) (string, error) {
+	id, _, err := s.postAtEnd(ctx, db, threadID, text, "", push, func(metadata *jsonx.Object) (string, error) {
 		if s.ThreadBotAuthor != nil {
 			if ba := s.ThreadBotAuthor(ctx, threadID); ba != nil {
 				metadata.Set("botAuthor", ba)
@@ -96,32 +98,33 @@ func (s *Service) AgentPost(ctx context.Context, threadID, text string, push fun
 		}
 		return "", nil
 	})
+	return id, err
 }
 
 // postAtEnd writes one assistant message at the end of the thread's active
 // path, indexes and broadcasts it. fill completes its metadata, or names the
-// row that already says this.
+// row that already says this. created is true only when a new row was inserted.
 func (s *Service) postAtEnd(ctx context.Context, db *sql.DB, threadID, text, uiID string,
-	push func(ctx context.Context, typ string, data any) error, fill func(metadata *jsonx.Object) (string, error)) (string, error) {
+	push func(ctx context.Context, typ string, data any) error, fill func(metadata *jsonx.Object) (string, error)) (string, bool, error) {
 	var one int
 	switch err := db.QueryRowContext(ctx, `SELECT 1 FROM "chat_threads" WHERE "id" = ?`, threadID).Scan(&one); {
 	case errors.Is(err, sql.ErrNoRows):
-		return "", nil
+		return "", false, nil
 	case err != nil:
-		return "", ErrCronPostDefer
+		return "", false, ErrCronPostDefer
 	}
 	if s.Busy(threadID) {
-		return "", nil
+		return "", false, nil
 	}
 	end, ok := s.BeginWrite(threadID)
 	if !ok {
-		return "", nil
+		return "", false, nil
 	}
 	defer end()
 
 	metadata := jsonx.NewObject()
 	if same, err := fill(metadata); err != nil || same != "" {
-		return same, err
+		return same, false, err
 	}
 	if uiID == "" {
 		uiID = dbrow.NewID()
@@ -151,7 +154,7 @@ func (s *Service) postAtEnd(ctx context.Context, db *sql.DB, threadID, text, uiI
 		Role:        "assistant",
 	}); err != nil {
 		log.Printf("[personal-go] notice in thread %s: Go deferred the write (%v), Node posts", threadID, err)
-		return "", ErrCronPostDefer
+		return "", false, ErrCronPostDefer
 	}
 	log.Printf("[personal-go] notice in thread %s: Go wrote row %s", threadID, id)
 	if !s.cronPostIndexed(ctx, db, threadID, id, push) {
@@ -159,7 +162,7 @@ func (s *Service) postAtEnd(ctx context.Context, db *sql.DB, threadID, text, uiI
 			log.Printf("[personal-go] notice in thread %s: Node's index and broadcast of %s did not answer: %v", threadID, id, err)
 		}
 	}
-	return id, nil
+	return id, true, nil
 }
 
 // errStampKept: the row has the stamp already, nothing is written.

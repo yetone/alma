@@ -108,8 +108,16 @@ func (s *Server) initBots(ths *threadshttp.Service, gen *toolgen.Service) {
 			s.Bots.OnBackgroundRunFinished(ctx, roomThreadID, goalTaskID, runID, runThreadID, status, summary, errText)
 		}
 		s.Personal.OnRunFinished = onFinished
+		onNoticePosted := func(ctx context.Context, threadID string, meta *jsonx.Object) {
+			if s.Bots == nil {
+				return
+			}
+			s.Bots.OnRoomNoticePosted(ctx, threadID, meta)
+		}
+		s.Personal.OnNoticePosted = onNoticePosted
 		if cur := s.Personal.Current(); cur != nil {
 			cur.OnRunFinished = onFinished
+			cur.SetOnNoticePosted(onNoticePosted)
 		}
 		s.Personal.OnMainSet = s.mainSetForBots
 	}
@@ -227,8 +235,8 @@ func (s *Server) mainSetForBots(ctx context.Context, threadID string) {
 	}
 }
 
-// attachPersonalBotsHook wires personal.Agent.OnRunFinished to cascade Bot Room
-// Goal Blackboard task DAGs whenever a dispatched goal task finishes.
+// attachPersonalBotsHook wires personal.Agent callbacks for Bot Room Goal
+// Blackboard cascades and notice-triggered teammate wakes.
 func (s *Server) attachPersonalBotsHook(a *personal.Agent) {
 	if a == nil || s.Bots == nil {
 		return
@@ -249,6 +257,12 @@ func (s *Server) attachPersonalBotsHook(a *personal.Agent) {
 		errText, _ := run.Val("error").(string)
 		s.Bots.OnBackgroundRunFinished(ctx, roomThreadID, goalTaskID, runID, runThreadID, status, summary, errText)
 	}
+	a.SetOnNoticePosted(func(ctx context.Context, threadID string, meta *jsonx.Object) {
+		if s.Bots == nil {
+			return
+		}
+		s.Bots.OnRoomNoticePosted(ctx, threadID, meta)
+	})
 }
 
 func (s *Server) ensurePersonalAgentForBots() *personal.Agent {

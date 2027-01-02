@@ -70,6 +70,21 @@ type Agent struct {
 	// background run transitions to a terminal status (used by bots.Orchestrator
 	// to cascade Goal Blackboard task DAGs).
 	OnRunFinished func(ctx context.Context, run *jsonx.Object)
+	// OnNoticePosted is invoked asynchronously (outside a.mu) after a newly
+	// inserted, visible notice is posted to a thread (used by bots.Orchestrator
+	// to wake Bot Room teammates when a personal/herdr notice lands).
+	OnNoticePosted func(ctx context.Context, threadID string, meta *jsonx.Object)
+}
+
+// SetOnNoticePosted registers OnNoticePosted under a.mu so it can be attached
+// safely even after the agent is already active.
+func (a *Agent) SetOnNoticePosted(fn func(ctx context.Context, threadID string, meta *jsonx.Object)) {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	a.OnNoticePosted = fn
+	a.mu.Unlock()
 }
 
 // New loads <dir>/state.json.

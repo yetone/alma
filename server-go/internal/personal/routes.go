@@ -34,6 +34,8 @@ type Service struct {
 	Idle func() *Agent
 	// OnRunFinished is attached to any Agent created by start/AttachIdle.
 	OnRunFinished func(ctx context.Context, run *jsonx.Object)
+	// OnNoticePosted is attached to any Agent created by start/AttachIdle.
+	OnNoticePosted func(ctx context.Context, threadID string, meta *jsonx.Object)
 	// OnNodeStartRecovery receives the startup-recovery thread IDs claimed by Node at op start.
 	OnNodeStartRecovery   func(ctx context.Context, threadIDs []string)
 	OnNodeRecoverySettled func(ctx context.Context, threadID string)

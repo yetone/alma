@@ -562,7 +562,7 @@ func (a *Agent) flushLocked(ctx context.Context) {
 			n.Set("noticeId", key)
 			a.save()
 		}
-		id, err := a.host.PostNotice(ctx, to, jsonx.ToString(n.Val("text")), key, meta, replyTo)
+		id, created, err := a.host.PostNotice(ctx, to, jsonx.ToString(n.Val("text")), key, meta, replyTo)
 		if id == "" && err != nil && to != main && main != "" {
 			// The conversation it reports to is gone or refused it: the
 			// main conversation still gets it, and the queue moves on.
@@ -597,6 +597,15 @@ func (a *Agent) flushLocked(ctx context.Context) {
 		hidden := strings.HasPrefix(on, "run:") && a.hideReportIfRepeatLocked(ctx, to, id, meta)
 		if p, ok := jsonx.AsObject(n.Val("push")); ok && !hidden {
 			a.host.PushPhone(ctx, to, sv(p, "title"), sv(p, "body"))
+		}
+		if created && !hidden {
+			if cb := a.OnNoticePosted; cb != nil {
+				threadID := to
+				snap := meta.Clone()
+				go func(bg context.Context) {
+					cb(bg, threadID, snap)
+				}(context.WithoutCancel(ctx))
+			}
 		}
 	}
 	a.save()
