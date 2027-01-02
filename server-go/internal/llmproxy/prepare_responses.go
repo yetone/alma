@@ -162,7 +162,7 @@ type respReq struct {
 	reasoning    any // undefined, nil or {effort, summary}
 	stream       bool
 	temp, topP   float64
-	text         any // undefined or {format}
+	text         any // undefined or {format?, verbosity?}
 	toolChoice   any // undefined, string or {type, name}
 	tools        any // undefined or []any
 }
@@ -318,11 +318,21 @@ func parseResponsesRequest(b *jsonx.Object) (*respReq, bool) {
 		if o == nil {
 			return nil, false
 		}
-		f, ok := parseRespFormat(asObj(o.Val("format")))
-		if !ok {
-			return nil, false
+		textObj := jsonx.NewObject()
+		if fv, has := o.Get("format"); has {
+			f, ok := parseRespFormat(asObj(fv))
+			if !ok {
+				return nil, false
+			}
+			textObj.Set("format", f)
 		}
-		r.text = obj("format", f)
+		if vv, has := o.Get("verbosity"); has {
+			if vv != nil && !respEnum(vv, "low", "medium", "high") {
+				return nil, false
+			}
+			textObj.Set("verbosity", vv)
+		}
+		r.text = textObj
 	}
 	if v, has := b.Get("tool_choice"); has {
 		switch {
@@ -698,11 +708,12 @@ func respChatPayload(r *respReq) (*jsonx.Object, bool) {
 
 	var format, effort, toolChoice, toolsOut any = undefined, undefined, undefined, undefined
 	if t, ok := r.text.(*jsonx.Object); ok {
-		f := t.Val("format").(*jsonx.Object)
-		if f.Val("type") == "json_schema" {
-			format = obj("type", "json_schema", "json_schema", obj("description", get(f, "description"), "name", f.Val("name"), "schema", f.Val("schema"), "strict", false))
-		} else {
-			format = obj("type", f.Val("type"))
+		if f, ok := t.Val("format").(*jsonx.Object); ok {
+			if f.Val("type") == "json_schema" {
+				format = obj("type", "json_schema", "json_schema", obj("description", get(f, "description"), "name", f.Val("name"), "schema", f.Val("schema"), "strict", false))
+			} else {
+				format = obj("type", f.Val("type"))
+			}
 		}
 	}
 	if rs, ok := r.reasoning.(*jsonx.Object); ok {
@@ -735,6 +746,18 @@ func (s *Service) responseObjectOf(r *respReq) *jsonx.Object {
 	if isUndef(tools) {
 		tools = []any{}
 	}
+	roText := r.text
+	if t, ok := r.text.(*jsonx.Object); ok {
+		format := t.Val("format")
+		if format == nil {
+			format = obj("type", "text")
+		}
+		ro := obj("format", format)
+		if t.Has("verbosity") {
+			ro.Set("verbosity", t.Val("verbosity"))
+		}
+		roText = ro
+	}
 	return obj(
 		"created_at", float64(s.now().Unix()),
 		"error", nil,
@@ -746,7 +769,7 @@ func (s *Service) responseObjectOf(r *respReq) *jsonx.Object {
 		"object", "response",
 		"output", []any{},
 		"status", "in_progress",
-		"text", r.text,
+		"text", roText,
 		"tool_choice", toolChoice,
 		"tools", tools,
 		"temperature", r.temp,

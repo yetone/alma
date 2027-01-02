@@ -100,7 +100,7 @@ export interface ResponseObject {
     object: 'response';
     output: ResponseOutputItem[];
     status: 'in_progress' | 'completed' | 'failed' | 'incomplete';
-    text?: { format: { type: string } };
+    text?: { format: { type: string }; verbosity?: 'low' | 'medium' | 'high' | null };
     tool_choice: string | { type: string; name: string };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     tools: any[];
@@ -263,24 +263,27 @@ export const createResponseParamsSchema = z.object({
     temperature: z.number().min(0).max(2).default(1),
     text: z
         .object({
-            format: z.union([
-                z.object({
-                    type: z.literal('text'),
-                }),
-                z.object({
-                    type: z.literal('json_object'),
-                }),
-                z.object({
-                    type: z.literal('json_schema'),
-                    name: z
-                        .string()
-                        .max(64, 'Must be at most 64 characters')
-                        .regex(/^[a-zA-Z0-9_-]+$/, 'Only letters, numbers, underscores, and dashes are allowed'),
-                    description: z.string().optional(),
-                    schema: z.record(z.string(), z.any()),
-                    strict: z.boolean().default(false),
-                }),
-            ]),
+            format: z
+                .union([
+                    z.object({
+                        type: z.literal('text'),
+                    }),
+                    z.object({
+                        type: z.literal('json_object'),
+                    }),
+                    z.object({
+                        type: z.literal('json_schema'),
+                        name: z
+                            .string()
+                            .max(64, 'Must be at most 64 characters')
+                            .regex(/^[a-zA-Z0-9_-]+$/, 'Only letters, numbers, underscores, and dashes are allowed'),
+                        description: z.string().optional(),
+                        schema: z.record(z.string(), z.any()),
+                        strict: z.boolean().default(false),
+                    }),
+                ])
+                .optional(),
+            verbosity: z.enum(['low', 'medium', 'high']).nullable().optional(),
         })
         .optional(),
     tool_choice: z
@@ -536,7 +539,12 @@ export function buildResponseObject(body: CreateResponseParams): ResponseObject 
         object: 'response',
         output: [],
         status: 'in_progress',
-        text: body.text,
+        text: body.text
+            ? {
+                  format: body.text.format ?? { type: 'text' },
+                  ...(body.text.verbosity !== undefined ? { verbosity: body.text.verbosity } : {}),
+              }
+            : undefined,
         tool_choice: body.tool_choice ?? 'auto',
         tools: body.tools ?? [],
         temperature: body.temperature,

@@ -62,6 +62,15 @@ describe('prepareProxyRequest', () => {
         expect(r.stream).toBe(true);
         expect((r.responseObject as any).status).toBe('in_progress');
         expect(JSON.parse(r.chat.body)).toMatchObject({ model: 'm', stream: true, stream_options: { include_usage: true } });
+
+        const rv = await prepareProxyRequest(
+            { route: 'responses', providerId: 'p', body: { model: 'm', input: 'hi', stream: true, text: { verbosity: 'low' } } },
+            proxy()
+        );
+        expect(rv.kind).toBe('go');
+        if (rv.kind !== 'go' || rv.route !== 'responses') return;
+        expect((rv.responseObject as { text?: unknown }).text).toEqual({ format: { type: 'text' }, verbosity: 'low' });
+        expect(JSON.parse(rv.chat.body).response_format).toBeUndefined();
     });
 
     it('describes an Anthropic request: capped chat payload plus the Responses fallback', async () => {

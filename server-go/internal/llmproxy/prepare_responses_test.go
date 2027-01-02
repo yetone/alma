@@ -118,7 +118,9 @@ func TestG272PrepareDefers(t *testing.T) {
 		{name: "no input", body: `{"model":"m"}`},
 		{name: "input item string", body: `{"model":"m","input":["hi"]}`},
 		{name: "effort minimal", body: `{"model":"m","input":"hi","reasoning":{"effort":"minimal"}}`},
-		{name: "text without format", body: `{"model":"m","input":"hi","text":{"verbosity":"low"}}`},
+		{name: "text non-object", body: `{"model":"m","input":"hi","text":"low"}`},
+		{name: "text format null", body: `{"model":"m","input":"hi","text":{"format":null,"verbosity":"low"}}`},
+		{name: "text verbosity invalid", body: `{"model":"m","input":"hi","text":{"verbosity":"verbose"}}`},
 		{name: "tools null", body: `{"model":"m","input":"hi","tools":null}`},
 		{name: "include null", body: `{"model":"m","input":"hi","include":null}`},
 		{name: "store string", body: `{"model":"m","input":"hi","store":"no"}`},
@@ -234,5 +236,79 @@ func TestG272RouteServesWithoutNode(t *testing.T) {
 	}
 	if len(f.sent) != 1 || f.sent[0].URL != "https://up.example.invalid/v1/chat/completions" {
 		t.Fatalf("upstream: %+v", f.sent)
+	}
+}
+
+// TestG272TextVerbosity verifies Codex ACP's text.verbosity payloads without
+// text.format are accepted directly in Go without deferring to Node (#1205).
+func TestG272TextVerbosity(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		body           string
+		wantText       string
+		wantRespFormat string
+	}{
+		{
+			name:     "verbosity only",
+			body:     `{"model":"m","input":"hi","text":{"verbosity":"low","extra":1}}`,
+			wantText: `{"format":{"type":"text"},"verbosity":"low"}`,
+		},
+		{
+			name:     "verbosity null",
+			body:     `{"model":"m","input":"hi","text":{"verbosity":null}}`,
+			wantText: `{"format":{"type":"text"},"verbosity":null}`,
+		},
+		{
+			name:     "empty text object",
+			body:     `{"model":"m","input":"hi","text":{}}`,
+			wantText: `{"format":{"type":"text"}}`,
+		},
+		{
+			name:           "format and verbosity",
+			body:           `{"model":"m","input":"hi","text":{"format":{"type":"json_object"},"verbosity":"high"}}`,
+			wantText:       `{"format":{"type":"json_object"},"verbosity":"high"}`,
+			wantRespFormat: `{"type":"json_object"}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newG271Env(t, "https://up.example.invalid/v1")
+			got := g272Prep(t, g272Svc(e), g271Obj(t, tc.body))
+			if got == nil {
+				t.Fatalf("deferred to Node; logs %q", e.logs)
+			}
+			ro, _ := jsonx.AsObject(got.Val("responseObject"))
+			if gotText := jsonx.MarshalString(ro.Val("text")); gotText != tc.wantText {
+				t.Fatalf("responseObject.text = %s, want %s", gotText, tc.wantText)
+			}
+			chat, _ := jsonx.AsObject(got.Val("chat"))
+			chatBody := g271Obj(t, chat.Val("body").(string))
+			rf, hasRF := chatBody.Get("response_format")
+			if tc.wantRespFormat == "" {
+				if hasRF {
+					t.Fatalf("unexpected response_format in chat body: %s", jsonx.MarshalString(rf))
+				}
+			} else if !hasRF || jsonx.MarshalString(rf) != tc.wantRespFormat {
+				t.Fatalf("response_format = %v, want %s", rf, tc.wantRespFormat)
+			}
+		})
+	}
+
+	// End-to-end route with Codex's text.verbosity runs in Go without asking Node.
+	b := &fakeBridge{}
+	f := &fakeFetch{}
+	f.bare = append(f.bare, sseReply(
+		`{"id":"c1","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":null}]}`,
+		`{"id":"c1","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
+		`[DONE]`,
+	))
+	s, _ := newSvc(b, f)
+	e := newG271Env(t, "https://up.example.invalid/v1")
+	s.Prepare = e.preparer()
+	w, err := serve(t, s, "/proxy/p1/v1/responses", `{"model":"m","input":"hi","stream":true,"text":{"verbosity":"low"}}`)
+	if err != nil || w.Code != 200 || !strings.Contains(w.Body.String(), `"text":{"format":{"type":"text"},"verbosity":"low"}`) || !strings.Contains(w.Body.String(), "response.completed") {
+		t.Fatalf("%v %d %s", err, w.Code, w.Body.String())
+	}
+	if len(b.prepIn) != 0 {
+		t.Fatalf("Node asked: %v", b.prepIn)
 	}
 }
