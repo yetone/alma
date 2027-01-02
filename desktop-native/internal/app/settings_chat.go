@@ -27,6 +27,7 @@ func init() {
 		"chat.codexEphemeralScheduled":        false,
 		"chat.streamResponse":                 true,
 		"chat.showTokenUsage":                 true,
+		"chat.autoSpaceCjk":                   false,
 		"chat.enableMarkdown":                 true,
 		"chat.singleDollarTextMath":           false,
 		"chat.infographicEnabled":             true,
@@ -143,6 +144,9 @@ func (a *App) settingsChat(c *ui.Context, p *theme.Palette) {
 			chatToolCallsRow(c, p, s)
 			chatSwitch(c, p, s, "settings-chat-collapse-reasoning", "chat.autoCollapseReasoning",
 				T("settings.chat.autoCollapseReasoning", "Fold thinking"), "", false, nil)
+			chatSwitch(c, p, s, "settings-chat-auto-space-cjk", "chat.autoSpaceCjk",
+				T("settings.chat.autoSpaceCjk", "Space between Chinese and English"),
+				T("settings.chat.autoSpaceCjkDesc", "Add a space between Chinese characters and Latin letters or numbers while typing"), false, nil)
 			chatSwitch(c, p, s, "settings-chat-suggestions", "chat.autoSuggestions.enabled",
 				T("settings.chat.autoSuggestions.enable", "Enable quick reply suggestions"), "", false, func(v bool) {
 					chatSetIn(s, "chat.autoSuggestions", []string{"enabled"}, "enabled", v)

@@ -290,6 +290,7 @@ var settingsExtra = []struct {
 	{"ui", "settings-ui-switcher-track", "settings.ui.sidebarSwitcherTrack", "Sidebar switcher background", "sidebar switcher toggle capsule pill background track alma herdr 胶囊 背景", ""},
 	{"ui", "settings-ui-reset-layout", "layout.reset", "Reset Layout", "layout reset width panel", ""},
 	{"chat", "settings-chat-collapse-reasoning", "settings.chat.autoCollapseReasoning", "Fold thinking", "reasoning thinking thoughts collapse fold expand default 思考 推理 折叠 收起 展开 默认 思考プロセス 折りたたむ", ""},
+	{"chat", "settings-chat-auto-space-cjk", "settings.chat.autoSpaceCjk", "Space between Chinese and English", "pangu chinese english latin space spelling typing composer cjk 中文 英文 空格 中英文 输入法 スペース", ""},
 	{"chat", "settings-chat-new-chat-suggestions", "settings.chat.showNewChatSuggestions", "Show suggested prompts on new chats", "suggested prompts new chat suggestions pills empty hero 推荐 提示词 新对话 おすすめ プロンプト", ""},
 	{"chat", "settings-chat-incognito-default", "settings.chat.incognitoByDefault", "Start new chats in incognito", "incognito private memory new chat default 无痕 隐身 默认 シークレット", ""},
 	{"chat", "settings-chat-side-chat-run", "settings.chat.newChats.sideChatRun", "Side chats can run commands", "side chat aside btw run commands read only files default 旁聊 侧边 命令 执行 只读 默认 サイドチャット コマンド 実行 사이드 채팅 명령", ""},

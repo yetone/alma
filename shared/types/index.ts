@@ -77,6 +77,7 @@ export interface AppSettings {
         autoSaveHistory: boolean;
         historyRetentionDays: number;
         showTokenUsage: boolean;
+        autoSpaceCjk?: boolean; // Add spaces between Chinese characters and Latin letters/digits while typing in the desktop composer (default: false)
         enableMarkdown: boolean;
         singleDollarTextMath: boolean; // Enable single dollar sign LaTeX rendering (e.g., $x = y$)
         infographicEnabled: boolean; // Enable infographic visualization feature

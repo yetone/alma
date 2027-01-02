@@ -177,6 +177,33 @@ func (e *node) OnTextKey(fn func(k TextKey) bool) *node {
 	return e
 }
 
+// TextCommit is text the user typed or committed from an input method, as
+// OnTextCommit's fn sees it. Text is the input's text before the edit,
+// Start and End are the rune range the edit replaces, and Insert is the
+// text typed or committed.
+type TextCommit struct {
+	Text       string
+	Start, End int
+	Insert     string
+}
+
+// OnTextCommit has fn adjust text the user types or commits from an input
+// method before it enters the input, as a composer's spacing does. fn
+// returns the text to insert in place of Insert and where the caret lies
+// in runes from Start, or a negative caret for after the returned text.
+// The edit stays one undo step with what was typed, so undo takes the
+// inserted text and its spaces together; the composition stays intact
+// until it is committed. fn is not called for a composition's preedit, an
+// intermediate commit while composing, an app's write, paste, or undo and
+// redo. Like OnTextKey, it holds for the input that comes until the next
+// frame. (alma patch)
+func (e *node) OnTextCommit(fn func(TextCommit) (string, int)) *node {
+	if ed := e.st.editor; ed != nil && e.flags&flagEditable != 0 {
+		ed.onTextCommit = fn
+	}
+	return e
+}
+
 // A TextKey is a key pressed in a text input, as OnTextKey's fn sees it.
 // It is valid while fn runs: Text and SetText panic after fn returns.
 type TextKey struct {

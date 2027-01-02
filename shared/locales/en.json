@@ -1814,6 +1814,8 @@
             "imageOffloadAt": "Images kept in a request",
             "imageOffloadDesc": "When a chat's request carries this many images, the oldest half are sent as file paths. 0 = never",
             "showTokenUsage": "Show token usage",
+            "autoSpaceCjk": "Space between Chinese and English",
+            "autoSpaceCjkDesc": "Add a space between Chinese characters and Latin letters or numbers while typing",
             "singleDollarTextMath": "Render single dollar sign math",
             "infographicEnabled": "Enable infographic visualization",
             "companionEnabled": "Companion persona",

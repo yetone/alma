@@ -316,6 +316,7 @@ var paletteDefaults = map[string]any{
 	"general.theme":               "system",
 	"chat.streamResponse":         true,
 	"chat.showTokenUsage":         true,
+	"chat.autoSpaceCjk":           false,
 	"chat.enableMarkdown":         true,
 	"chat.infographicEnabled":     true,
 	"chat.showNewChatSuggestions": true,

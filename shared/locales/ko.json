@@ -1814,6 +1814,8 @@
             "imageOffloadAt": "Request에 유지할 이미지 수",
             "imageOffloadDesc": "채팅의 request에 이미지가 이만큼 쌓이면 오래된 절반은 파일 경로로 보내요. 0 = 안 함",
             "showTokenUsage": "토큰 사용량 표시",
+            "autoSpaceCjk": "중국어와 영어 사이 자동 띄어쓰기",
+            "autoSpaceCjkDesc": "입력할 때 한자와 라틴 문자 또는 숫자 사이에 공백을 추가해요",
             "singleDollarTextMath": "단일 달러 기호 수식 렌더링",
             "infographicEnabled": "인포그래픽 시각화 활성화",
             "companionEnabled": "컴패니언 페르소나",

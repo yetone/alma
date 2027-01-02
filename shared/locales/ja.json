@@ -1792,6 +1792,8 @@
             "imageOffloadAt": "リクエストに残す画像数",
             "imageOffloadDesc": "リクエスト内の画像がこの数に達すると、古い半分をファイルパスとして送ります。0 = しない",
             "showTokenUsage": "トークン使用量を表示",
+            "autoSpaceCjk": "中国語と英語の間にスペースを入れる",
+            "autoSpaceCjkDesc": "入力時に漢字とラテン文字または数字の間にスペースを追加します",
             "singleDollarTextMath": "単一ドル記号の数式をレンダリング",
             "infographicEnabled": "インフォグラフィック可視化を有効にする",
             "companionEnabled": "コンパニオン人格",

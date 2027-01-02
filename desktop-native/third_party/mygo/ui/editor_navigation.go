@@ -387,7 +387,7 @@ func (ed *editor) press(x, y float32, clicks, button int) {
 	if button != 0 || !ed.laidOut() {
 		return
 	}
-	ed.commitCompose()
+	ed.commitComposeText(true)
 	p := ed.hitPosition(x, y)
 	i := p.Index
 	ed.dragging = true

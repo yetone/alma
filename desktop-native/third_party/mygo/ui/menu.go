@@ -418,7 +418,7 @@ func (rt *engine) menuPress(chain []uint64, x, y float32) bool {
 			lx, ly := s.local(x, y)
 			i := ed.hit(lx, ly)
 			if a, b := ed.selection(); a == b || i < a || i > b {
-				ed.commitCompose()
+				ed.commitComposeText(true)
 				ed.move(i, false)
 			}
 		}

@@ -1812,6 +1812,8 @@
             "imageOffloadAt": "请求中保留的图片数",
             "imageOffloadDesc": "一次请求里的图片达到这个数，最早的一半改为以文件路径发送。0 = 从不",
             "showTokenUsage": "显示令牌使用情况",
+            "autoSpaceCjk": "中英文之间自动加空格",
+            "autoSpaceCjkDesc": "输入时在中文字符与拉丁字母或数字之间添加空格",
             "singleDollarTextMath": "渲染单美元符号数学公式",
             "infographicEnabled": "启用信息图可视化",
             "companionEnabled": "拟人陪伴",

@@ -5208,6 +5208,26 @@ func (_handle Element) OnPaste(fn func(text string) bool) Element {
 	return wrapElement(_node.OnPaste(fn))
 }
 
+// OnTextCommit has fn adjust text the user types or commits from an input
+// method before it enters the input, as a composer's spacing does. fn
+// returns the text to insert in place of Insert and where the caret lies
+// in runes from Start, or a negative caret for after the returned text.
+// The edit stays one undo step with what was typed, so undo takes the
+// inserted text and its spaces together; the composition stays intact
+// until it is committed. fn is not called for a composition's preedit, an
+// intermediate commit while composing, an app's write, paste, or undo and
+// redo. Like OnTextKey, it holds for the input that comes until the next
+// frame. (alma patch)
+func (_handle Element) OnTextCommit(fn func(arg0 TextCommit) (string, int)) Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return wrapElement(_node.OnTextCommit(fn))
+}
+
 // OnTextKey has fn see a key pressed in the text input before the input
 // takes it, on the main thread as the key comes, with the text typed
 // before it in place, as AppKit's doCommandBySelector and a web page's

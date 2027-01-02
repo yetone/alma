@@ -182,9 +182,16 @@ func (w *widgetTextInput) ReplaceText(r *TextInputRange, s string) {
 	if r == nil || ed.password {
 		if ed.compose != "" {
 			ed.compose = ""
-			ed.replace(ed.caret, ed.caret, s)
+			start := ed.caret
+			if adjust := !ed.password && ed.onTextCommit != nil; adjust {
+				out, caret := ed.adjustCommit(start, start, s)
+				ed.replace(start, start, out)
+				ed.placeCaret(start, caret)
+			} else {
+				ed.replace(start, start, s)
+			}
 		} else {
-			ed.insert(s)
+			ed.insertText(s, !ed.password)
 		}
 	} else {
 		wanted := platform.NormalizeTextRange(*r)
@@ -194,7 +201,13 @@ func (w *widgetTextInput) ReplaceText(r *TextInputRange, s string) {
 		if !transaction {
 			ed.record(false)
 		}
-		ed.replace(a, z, s)
+		if ed.onTextCommit != nil {
+			out, caret := ed.adjustCommit(a, z, s)
+			ed.replace(a, z, out)
+			ed.placeCaret(a, caret)
+		} else {
+			ed.replace(a, z, s)
+		}
 	}
 	ed.compose, ed.compositionActive = "", false
 	ed.composeCaret, ed.composeSelected = 0, TextInputRange{}

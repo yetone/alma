@@ -313,6 +313,11 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 				}
 				return false
 			})
+		if a.settingAt("chat.autoSpaceCjk") == true {
+			// Auto spacing applies only to typing and IME commits
+			// (cmp_pangu.go), never to paste, app fills or sending.
+			ta.OnTextCommit(a.cmpPanguCommit)
+		}
 		if a.qwQuickChat() {
 			ta.Lines(1, 3).MinHeight(39).Margin(0) // QuickChat: min-h-[3rem] max-h-[4rem]
 		}

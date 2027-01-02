@@ -57,6 +57,8 @@ type editor struct {
 	onPaste func(text string) bool
 	// onTextKey sees a key before the editor takes it (OnTextKey).
 	onTextKey func(k TextKey) bool
+	// onTextCommit adjusts text the user typed or committed (OnTextCommit). (alma patch)
+	onTextCommit func(TextCommit) (string, int)
 	// keying is set while onTextKey runs, as the TextKey numbered keySeq
 	// is valid.
 	keying bool
@@ -139,14 +141,15 @@ type editorOptions struct {
 	readOnly, password bool
 	onPaste            func(text string) bool
 	onTextKey          func(k TextKey) bool
+	onTextCommit       func(TextCommit) (string, int) // alma patch
 }
 
 // rebuild starts a build of the input: what the build before set becomes
 // the options its pending edits apply by, and this build's start from
 // the defaults.
 func (ed *editor) rebuild() {
-	ed.shown = editorOptions{ed.readOnly, ed.password, ed.onPaste, ed.onTextKey}
-	ed.readOnly, ed.password, ed.lines, ed.onPaste, ed.onTextKey = false, false, [2]int{}, nil, nil
+	ed.shown = editorOptions{ed.readOnly, ed.password, ed.onPaste, ed.onTextKey, ed.onTextCommit}
+	ed.readOnly, ed.password, ed.lines, ed.onPaste, ed.onTextKey, ed.onTextCommit = false, false, [2]int{}, nil, nil, nil
 	ed.placeholderColorSet = false
 	ed.caretWidth = 1
 	ed.plainSelection = false
@@ -157,14 +160,18 @@ func (ed *editor) rebuild() {
 // returns, before this build's ReadOnly or OnPaste, and follows what the
 // user saw.
 func (ed *editor) withShown(fn func()) {
-	now := editorOptions{ed.readOnly, ed.password, ed.onPaste, ed.onTextKey}
+	now := editorOptions{ed.readOnly, ed.password, ed.onPaste, ed.onTextKey, ed.onTextCommit}
 	o := ed.shown
-	ed.readOnly, ed.password, ed.onPaste, ed.onTextKey = o.readOnly, o.password, o.onPaste, o.onTextKey
+	ed.readOnly, ed.password, ed.onPaste, ed.onTextKey, ed.onTextCommit = o.readOnly, o.password, o.onPaste, o.onTextKey, o.onTextCommit
 	fn()
-	ed.readOnly, ed.password, ed.onPaste, ed.onTextKey = now.readOnly, now.password, now.onPaste, now.onTextKey
+	ed.readOnly, ed.password, ed.onPaste, ed.onTextKey, ed.onTextCommit = now.readOnly, now.password, now.onPaste, now.onTextKey, now.onTextCommit
 }
 
-func (ed *editor) insert(s string) {
+func (ed *editor) insert(s string) { ed.insertText(s, false) }
+
+// insertText inserts s, as insert; with commit, text the user typed or an
+// input method committed, onTextCommit may adjust it and the caret.
+func (ed *editor) insertText(s string, commit bool) {
 	if ed.readOnly {
 		return
 	}
@@ -172,19 +179,82 @@ func (ed *editor) insert(s string) {
 	a, b := ed.selection()
 	ranges := ed.selectedRanges()
 	ed.record(a == b && utf8.RuneCountInString(s) == 1)
+	adjust := commit && !ed.password && ed.onTextCommit != nil
 	if len(ranges) == 0 {
-		ed.replace(ed.caret, ed.caret, s)
+		start := ed.caret
+		out, caret := s, utf8.RuneCountInString(s)
+		if adjust {
+			out, caret = ed.adjustCommit(start, start, s)
+		}
+		ed.replace(start, start, out)
+		if adjust {
+			ed.placeCaret(start, caret)
+		}
+	} else if len(ranges) == 1 {
+		r := ranges[0]
+		out, caret := s, utf8.RuneCountInString(s)
+		if adjust {
+			out, caret = ed.adjustCommit(r.Start, r.End, s)
+		}
+		ed.replace(r.Start, r.End, out)
+		if adjust {
+			ed.placeCaret(r.Start, caret)
+		}
 	} else {
+		// A visual selection in mixed-direction text can be several
+		// discontiguous ranges. The caret and the hook see the contiguous
+		// cluster the text is inserted into, not the unselected gaps.
+		start, end := ranges[0].Start, ranges[0].End
+		for _, r := range ranges[1:] {
+			if r.Start > end {
+				break
+			}
+			end = max(end, r.End)
+		}
+		out, caret := s, utf8.RuneCountInString(s)
+		if adjust {
+			out, caret = ed.adjustCommit(start, end, s)
+		}
 		for i := len(ranges) - 1; i >= 0; i-- {
 			r := ranges[i]
 			insert := ""
 			if i == 0 {
-				insert = s
+				insert = out
 			}
 			ed.replace(r.Start, r.End, insert)
 		}
+		if adjust {
+			ed.placeCaret(start, caret)
+		}
 	}
 	ed.hasDesired = false
+}
+
+// adjustCommit asks onTextCommit for the text replacing start..end and
+// where the caret goes after it, in runes from start.
+func (ed *editor) adjustCommit(start, end int, s string) (string, int) {
+	n := utf8.RuneCountInString(s)
+	if ed.onTextCommit == nil {
+		return s, n
+	}
+	out, caret := ed.onTextCommit(TextCommit{Text: ed.buf.string(), Start: start, End: end, Insert: s})
+	m := utf8.RuneCountInString(out)
+	if caret < 0 || caret > m {
+		caret = m
+	}
+	return out, caret
+}
+
+// placeCaret puts the caret caret runes after start, where a commit left
+// it, and records that after the undo step so redo puts it there too.
+func (ed *editor) placeCaret(start, caret int) {
+	ed.caret = start + caret
+	ed.anchor = ed.caret
+	ed.visualSelection, ed.selected = false, nil
+	if n := len(ed.undo); n > 0 {
+		ed.undo[n-1].caretAfter, ed.undo[n-1].anchorAfter = ed.caret, ed.anchor
+		ed.undo[n-1].selectionAfter = ed.editorSelection.clone()
+	}
 }
 
 func (ed *editor) deleteRange(a, b int) {
@@ -196,11 +266,25 @@ func (ed *editor) deleteRange(a, b int) {
 	ed.hasDesired = false
 }
 
-func (ed *editor) commitCompose() {
+func (ed *editor) commitCompose() { ed.commitComposeText(false) }
+
+// commitComposeText puts the composition into the text. With commit, it
+// is the user's final commit, which onTextCommit may adjust; an input
+// method's intermediate commit leaves the text as composed.
+func (ed *editor) commitComposeText(commit bool) {
 	if ed.compose != "" {
 		s := ed.compose
 		ed.compose = ""
-		ed.replace(ed.caret, ed.caret, s)
+		start := ed.caret
+		adjust := commit && !ed.readOnly && !ed.password && ed.onTextCommit != nil
+		out, caret := s, utf8.RuneCountInString(s)
+		if adjust {
+			out, caret = ed.adjustCommit(start, start, s)
+		}
+		ed.replace(start, start, out)
+		if adjust {
+			ed.placeCaret(start, caret)
+		}
 		if ed.client != nil {
 			ed.client.publish()
 		}
@@ -227,7 +311,7 @@ func (ed *editor) process(c *context, e *node) {
 			// isComposing Enter does, without submitting the input or
 			// breaking the line.
 			composing := ed.compose != ""
-			ed.commitCompose()
+			ed.commitComposeText(true)
 			if composing && ev.key == KeyEnter && ev.mods == 0 {
 				c.rt.consumed = true
 				break
@@ -252,7 +336,7 @@ func (ed *editor) process(c *context, e *node) {
 				}
 			}
 		case editCommand:
-			ed.commitCompose()
+			ed.commitComposeText(true)
 			ed.command(c, ev.text)
 		}
 	}
