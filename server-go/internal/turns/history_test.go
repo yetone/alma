@@ -140,3 +140,81 @@ func TestProviderToolName(t *testing.T) {
 		t.Errorf("got %q / %q", msgs[0].Parts[0].ToolName, msgs[1].Parts[0].ToolName)
 	}
 }
+
+func TestSanitizeToolCallIDs(t *testing.T) {
+	const guardianID = "guardian_assessment:123e4567-e89b-12d3-a456-426614174000"
+	const wantGuardian = "guardian_assessment_123e4567-e89b-12d3-a456-426614174000"
+	const agyID = "agy-subagent-550e8400~1"
+	const wantAgy = "agy-subagent-550e8400_1"
+
+	// End-to-end ConvertHistory with Codex ACP Guardian Review + Antigravity ACP IDs.
+	raw := `[{"id":"a1","role":"assistant","parts":[` +
+		`{"type":"tool-Guardian Review","toolCallId":"` + guardianID + `","state":"output-available","input":{"command":"ls"},"output":"allow"},` +
+		`{"type":"tool-Task","toolCallId":"` + agyID + `","state":"output-available","input":{},"output":"done"}` +
+		`]}]`
+	converted, err := ConvertHistory(&TurnHistoryRequest{Messages: rawMsgs(t, raw)})
+	if err != nil {
+		t.Fatalf("ConvertHistory: %v", err)
+	}
+	if len(converted) != 2 || len(converted[0].Parts) != 2 || len(converted[1].Parts) != 2 {
+		t.Fatalf("unexpected converted shape: %+v", converted)
+	}
+	if got := converted[0].Parts[0].ToolCallID; got != wantGuardian {
+		t.Errorf("assistant guardian toolCallId = %q, want %q", got, wantGuardian)
+	}
+	if got := converted[1].Parts[0].ToolCallID; got != wantGuardian {
+		t.Errorf("tool guardian toolCallId = %q, want %q", got, wantGuardian)
+	}
+	if got := converted[0].Parts[1].ToolCallID; got != wantAgy {
+		t.Errorf("assistant agy toolCallId = %q, want %q", got, wantAgy)
+	}
+	if got := converted[1].Parts[1].ToolCallID; got != wantAgy {
+		t.Errorf("tool agy toolCallId = %q, want %q", got, wantAgy)
+	}
+	if got := converted[0].Parts[0].ToolName; got != "Guardian_Review" {
+		t.Errorf("guardian toolName = %q, want Guardian_Review", got)
+	}
+
+	// Collisions with distinct invalid IDs, existing valid IDs, empty/non-ASCII IDs, and tool-approval-request.
+	msgs := sanitizeModelMessages([]ai.ModelMessage{
+		{Role: "assistant", Parts: []ai.ModelPart{
+			{Type: "tool-call", ToolCallID: "call:1", ToolName: "Bash", Input: jsjson.NewObject()},
+			{Type: "tool-approval-request", ApprovalID: "appr-1", ToolCallID: "call:1"},
+			{Type: "tool-call", ToolCallID: "call/1", ToolName: "Bash", Input: jsjson.NewObject()},
+			{Type: "tool-call", ToolCallID: ":::", ToolName: "Bash", Input: jsjson.NewObject()},
+			{Type: "tool-call", ToolCallID: "工具", ToolName: "Bash", Input: jsjson.NewObject()},
+			{Type: "tool-call", ToolCallID: "", ToolName: "Bash", Input: jsjson.NewObject()},
+			{Type: "tool-call", ToolCallID: "call_1", ToolName: "Bash", Input: jsjson.NewObject()},
+		}},
+		{Role: "tool", Parts: []ai.ModelPart{
+			{Type: "tool-result", ToolCallID: "call:1", ToolName: "Bash"},
+			{Type: "tool-result", ToolCallID: "call/1", ToolName: "Bash"},
+			{Type: "tool-result", ToolCallID: ":::", ToolName: "Bash"},
+			{Type: "tool-result", ToolCallID: "工具", ToolName: "Bash"},
+			{Type: "tool-result", ToolCallID: "", ToolName: "Bash"},
+			{Type: "tool-result", ToolCallID: "call_1", ToolName: "Bash"},
+		}},
+	})
+	wantAssistant := []string{"call_1_2", "call_1_2", "call_1_3", "call", "call_2", "call_3", "call_1"}
+	for i, want := range wantAssistant {
+		if got := msgs[0].Parts[i].ToolCallID; got != want {
+			t.Errorf("assistant part %d ToolCallID = %q, want %q", i, got, want)
+		}
+	}
+	wantTool := []string{"call_1_2", "call_1_3", "call", "call_2", "call_3", "call_1"}
+	for i, want := range wantTool {
+		if got := msgs[1].Parts[i].ToolCallID; got != want {
+			t.Errorf("tool part %d ToolCallID = %q, want %q", i, got, want)
+		}
+	}
+
+	// Long already-valid IDs pass through unchanged.
+	longValid := "call_" + strings.Repeat("a", 70)
+	clean := sanitizeModelMessages([]ai.ModelMessage{
+		{Role: "assistant", Parts: []ai.ModelPart{{Type: "tool-call", ToolCallID: longValid, ToolName: "Bash", Input: jsjson.NewObject()}}},
+		{Role: "tool", Parts: []ai.ModelPart{{Type: "tool-result", ToolCallID: longValid, ToolName: "Bash"}}},
+	})
+	if clean[0].Parts[0].ToolCallID != longValid || clean[1].Parts[0].ToolCallID != longValid {
+		t.Errorf("valid long ID was altered: %q / %q", clean[0].Parts[0].ToolCallID, clean[1].Parts[0].ToolCallID)
+	}
+}

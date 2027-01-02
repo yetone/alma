@@ -191,3 +191,94 @@ describe('sanitizeModelMessages — tool names a provider rejects (Discord: John
         expect(providerToolName('mcp__srv__tool-1')).toBe('mcp__srv__tool-1');
     });
 });
+
+describe('sanitizeModelMessages — tool call IDs a provider rejects (#789)', () => {
+    it('remaps invalid ACP tool call IDs consistently across calls, approvals and results', () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const guardianId = 'guardian_assessment:123e4567-e89b-12d3-a456-426614174000';
+        const agyId = 'agy-subagent-550e8400~1';
+        const messages = [
+            { role: 'user', content: 'hi' },
+            {
+                role: 'assistant',
+                content: [
+                    { type: 'tool-call', toolCallId: guardianId, toolName: 'Guardian_Review', input: {} },
+                    { type: 'tool-approval-request', approvalId: 'appr-1', toolCallId: guardianId },
+                    { type: 'tool-call', toolCallId: agyId, toolName: 'Task', input: {}, providerExecuted: true },
+                    { type: 'tool-result', toolCallId: agyId, toolName: 'Task', output: { type: 'text', value: 'done' } },
+                ],
+            },
+            {
+                role: 'tool',
+                content: [{ type: 'tool-result', toolCallId: guardianId, toolName: 'Guardian_Review', output: { type: 'text', value: 'allow' } }],
+            },
+        ] as unknown as ModelMessage[];
+
+        const out = sanitizeModelMessages(messages).messages;
+        const aParts = out[1].content as Array<{ toolCallId: string }>;
+        const tParts = out[2].content as Array<{ toolCallId: string }>;
+        const wantGuardian = 'guardian_assessment_123e4567-e89b-12d3-a456-426614174000';
+        const wantAgy = 'agy-subagent-550e8400_1';
+
+        expect(aParts[0].toolCallId).toBe(wantGuardian);
+        expect(aParts[1].toolCallId).toBe(wantGuardian);
+        expect(tParts[0].toolCallId).toBe(wantGuardian);
+        expect(aParts[2].toolCallId).toBe(wantAgy);
+        expect(aParts[3].toolCallId).toBe(wantAgy);
+        // Original input is not mutated.
+        expect((messages[1].content as Array<{ toolCallId: string }>)[0].toolCallId).toBe(guardianId);
+        expect(warn).toHaveBeenCalled();
+        warn.mockRestore();
+    });
+
+    it('leaves valid IDs and the array instance alone', () => {
+        const longValid = `call_${'a'.repeat(70)}`;
+        const messages = [
+            { role: 'user', content: 'hi' },
+            { role: 'assistant', content: [{ type: 'tool-call', toolCallId: longValid, toolName: 'Bash', input: {} }] },
+            { role: 'tool', content: [{ type: 'tool-result', toolCallId: longValid, toolName: 'Bash', output: { type: 'text', value: 'ok' } }] },
+        ] as ModelMessage[];
+        expect(sanitizeModelMessages(messages).messages).toBe(messages);
+    });
+
+    it('avoids collisions between distinct invalid IDs, existing valid IDs, and empty/non-ASCII IDs', () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const messages = [
+            {
+                role: 'assistant',
+                content: [
+                    { type: 'tool-call', toolCallId: 'call:1', toolName: 'Bash', input: {} },
+                    { type: 'tool-call', toolCallId: 'call/1', toolName: 'Bash', input: {} },
+                    { type: 'tool-call', toolCallId: ':::', toolName: 'Bash', input: {} },
+                    { type: 'tool-call', toolCallId: '工具', toolName: 'Bash', input: {} },
+                    { type: 'tool-call', toolCallId: '', toolName: 'Bash', input: {} },
+                    // Existing valid ID appearing later must stay untouched and not collide with remapped 'call:1'.
+                    { type: 'tool-call', toolCallId: 'call_1', toolName: 'Bash', input: {} },
+                ],
+            },
+            {
+                role: 'tool',
+                content: [
+                    { type: 'tool-result', toolCallId: 'call:1', toolName: 'Bash', output: { type: 'text', value: 'r1' } },
+                    { type: 'tool-result', toolCallId: 'call/1', toolName: 'Bash', output: { type: 'text', value: 'r2' } },
+                    { type: 'tool-result', toolCallId: ':::', toolName: 'Bash', output: { type: 'text', value: 'r3' } },
+                    { type: 'tool-result', toolCallId: '工具', toolName: 'Bash', output: { type: 'text', value: 'r4' } },
+                    { type: 'tool-result', toolCallId: '', toolName: 'Bash', output: { type: 'text', value: 'r5' } },
+                    { type: 'tool-result', toolCallId: 'call_1', toolName: 'Bash', output: { type: 'text', value: 'r6' } },
+                ],
+            },
+        ] as unknown as ModelMessage[];
+
+        const out = sanitizeModelMessages(messages).messages;
+        const callIds = (out[0].content as Array<{ toolCallId: string }>).map(p => p.toolCallId);
+        const resultIds = (out[1].content as Array<{ toolCallId: string }>).map(p => p.toolCallId);
+
+        expect(callIds).toEqual(['call_1_2', 'call_1_3', 'call', 'call_2', 'call_3', 'call_1']);
+        expect(resultIds).toEqual(callIds);
+        for (const id of callIds) {
+            expect(id).toMatch(/^[a-zA-Z0-9_-]+$/);
+        }
+        expect(new Set(callIds).size).toBe(callIds.length);
+        warn.mockRestore();
+    });
+});

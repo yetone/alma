@@ -161,7 +161,19 @@ export function sanitizeModelMessages(messages: ModelMessage[]): { messages: Mod
     if (withNames.renamed > 0) {
         console.warn(`[modelMessageSanitizer] renamed ${withNames.renamed} tool call(s) whose name a provider would reject`);
     }
-    return { messages: withNames.messages, stats: { dropped } };
+
+    // ACP agents emit tool call IDs that contain characters strict providers
+    // reject — Codex Guardian Review uses `guardian_assessment:<uuid>`,
+    // Antigravity uses `<uuid>:<n>` and `~1`. Replayed to Anthropic, every
+    // turn fails with HTTP 400 `tool_use.id: String should match pattern
+    // '^[a-zA-Z0-9_-]+$'` (#789). Remap invalid IDs deterministically and
+    // consistently across calls, approvals and results without colliding with
+    // existing valid IDs.
+    const withIds = sanitizeToolCallIds(withNames.messages);
+    if (withIds.remapped > 0) {
+        console.warn(`[modelMessageSanitizer] remapped ${withIds.remapped} tool call ID(s) a provider would reject`);
+    }
+    return { messages: withIds.messages, stats: { dropped } };
 }
 
 /** Convenience wrapper for call sites that only want the messages. */
@@ -253,4 +265,68 @@ function sanitizeToolCallNames(messages: ModelMessage[]): { messages: ModelMessa
         return touched ? ({ ...message, content } as ModelMessage) : message;
     });
     return { messages: changed ? out : messages, renamed };
+}
+
+const VALID_TOOL_CALL_ID = /^[a-zA-Z0-9_-]+$/;
+
+function hasToolCallId(part: unknown): part is { type: string; toolCallId: string } {
+    if (!part || typeof part !== 'object') return false;
+    const p = part as { type?: unknown; toolCallId?: unknown };
+    return (p.type === 'tool-call' || p.type === 'tool-result' || p.type === 'tool-approval-request') && typeof p.toolCallId === 'string';
+}
+
+/** Remap invalid tool call IDs consistently across calls, approvals and results. */
+function sanitizeToolCallIds(messages: ModelMessage[]): { messages: ModelMessage[]; remapped: number } {
+    let hasInvalid = false;
+    for (const message of messages) {
+        if ((message.role !== 'assistant' && message.role !== 'tool') || !Array.isArray(message.content)) continue;
+        for (const part of message.content as unknown[]) {
+            if (hasToolCallId(part) && !VALID_TOOL_CALL_ID.test(part.toolCallId)) {
+                hasInvalid = true;
+                break;
+            }
+        }
+        if (hasInvalid) break;
+    }
+    if (!hasInvalid) return { messages, remapped: 0 };
+
+    const used = new Set<string>();
+    for (const message of messages) {
+        if ((message.role !== 'assistant' && message.role !== 'tool') || !Array.isArray(message.content)) continue;
+        for (const part of message.content as unknown[]) {
+            if (hasToolCallId(part) && VALID_TOOL_CALL_ID.test(part.toolCallId)) {
+                used.add(part.toolCallId);
+            }
+        }
+    }
+
+    const mapping = new Map<string, string>();
+    const mapId = (raw: string): string => {
+        if (VALID_TOOL_CALL_ID.test(raw)) return raw;
+        const existing = mapping.get(raw);
+        if (existing !== undefined) return existing;
+        const base = raw.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'call';
+        let candidate = base;
+        for (let n = 2; used.has(candidate); n++) {
+            candidate = `${base}_${n}`;
+        }
+        used.add(candidate);
+        mapping.set(raw, candidate);
+        return candidate;
+    };
+
+    const out = messages.map(message => {
+        if ((message.role !== 'assistant' && message.role !== 'tool') || !Array.isArray(message.content)) return message;
+        let touched = false;
+        const content = (message.content as unknown[]).map(part => {
+            if (!hasToolCallId(part)) return part;
+            const id = mapId(part.toolCallId);
+            if (id === part.toolCallId) return part;
+            touched = true;
+            return { ...(part as object), toolCallId: id };
+        });
+        return touched ? ({ ...message, content } as ModelMessage) : message;
+    });
+
+    return { messages: out, remapped: mapping.size };
 }

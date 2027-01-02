@@ -565,6 +565,15 @@ func sanitizeModelMessages(msgs []ai.ModelMessage) []ai.ModelMessage {
 	if renamed > 0 {
 		log.Printf("[modelMessageSanitizer] renamed %d tool call(s) whose name a provider would reject", renamed)
 	}
+	// ACP agents emit tool call IDs that contain characters strict providers
+	// reject (e.g. Codex `guardian_assessment:<uuid>`, Antigravity
+	// `<uuid>:<n>` and `~1`). Replayed to Anthropic, every turn fails with
+	// HTTP 400 `tool_use.id: String should match pattern '^[a-zA-Z0-9_-]+$'`
+	// (#789). Remap invalid IDs deterministically and consistently across
+	// calls, approvals and results without colliding with existing valid IDs.
+	if remapped := sanitizeToolCallIDs(msgs); remapped > 0 {
+		log.Printf("[modelMessageSanitizer] remapped %d tool call ID(s) a provider would reject", remapped)
+	}
 	return msgs
 }
 
@@ -597,6 +606,7 @@ func toolCallInputObject(input any) any {
 
 var (
 	validToolName   = lazyre.New(`^[a-zA-Z0-9_-]{1,64}$`)
+	validToolCallID = lazyre.New(`^[a-zA-Z0-9_-]+$`)
 	invalidToolRune = lazyre.New(`[^a-zA-Z0-9_-]+`)
 )
 
@@ -614,6 +624,82 @@ func providerToolName(name string) string {
 		return "tool"
 	}
 	return s
+}
+
+func partHasToolCallID(typ string) bool {
+	return typ == "tool-call" || typ == "tool-result" || typ == "tool-approval-request"
+}
+
+// sanitizeToolCallIDs is modelMessageSanitizer.ts's: remap invalid tool call
+// IDs consistently across calls, approvals and results.
+func sanitizeToolCallIDs(msgs []ai.ModelMessage) int {
+	hasInvalid := false
+	for mi := range msgs {
+		m := &msgs[mi]
+		if m.Role != "assistant" && m.Role != "tool" {
+			continue
+		}
+		for pi := range m.Parts {
+			p := &m.Parts[pi]
+			if partHasToolCallID(p.Type) && !validToolCallID.MatchString(p.ToolCallID) {
+				hasInvalid = true
+				break
+			}
+		}
+		if hasInvalid {
+			break
+		}
+	}
+	if !hasInvalid {
+		return 0
+	}
+	used := map[string]bool{}
+	for mi := range msgs {
+		m := &msgs[mi]
+		if m.Role != "assistant" && m.Role != "tool" {
+			continue
+		}
+		for pi := range m.Parts {
+			p := &m.Parts[pi]
+			if partHasToolCallID(p.Type) && validToolCallID.MatchString(p.ToolCallID) {
+				used[p.ToolCallID] = true
+			}
+		}
+	}
+	mapping := map[string]string{}
+	mapID := func(raw string) string {
+		if validToolCallID.MatchString(raw) {
+			return raw
+		}
+		if existing, ok := mapping[raw]; ok {
+			return existing
+		}
+		base := strings.Trim(invalidToolRune.ReplaceAllString(raw, "_"), "_")
+		if base == "" {
+			base = "call"
+		}
+		candidate := base
+		for n := 2; used[candidate]; n++ {
+			candidate = fmt.Sprintf("%s_%d", base, n)
+		}
+		used[candidate] = true
+		mapping[raw] = candidate
+		return candidate
+	}
+	for mi := range msgs {
+		m := &msgs[mi]
+		if m.Role != "assistant" && m.Role != "tool" {
+			continue
+		}
+		for pi := range m.Parts {
+			p := &m.Parts[pi]
+			if !partHasToolCallID(p.Type) {
+				continue
+			}
+			p.ToolCallID = mapID(p.ToolCallID)
+		}
+	}
+	return len(mapping)
 }
 
 // historyFileURLs collects the file parts' URLs. Node only sends URLs that
