@@ -86,6 +86,10 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 				}
 			}()
 		}
+		if a.emptyPersonalMainHero() { // an empty main conversation shows the new-chat hero (#1428)
+			a.home(c, p)
+			return
+		}
 		a.cvSplitHost(c, p, func(ts *threadState) { // chatview_split.go
 			if a.tdShowing(ts.id) { // td_today.go: Today in the messages' and the composer's place
 				a.tdPage(c, p)
@@ -158,6 +162,24 @@ func (a *App) topBar(c *ui.Context, p *theme.Palette) {
 		// src_resources.go: ThreadResourcesButton
 		a.srcResourcesButton(c, p)
 	})
+}
+
+// emptyPersonalMainHero reports that Alma's own main conversation is open,
+// has loaded, and holds no messages yet: it shows the new-chat hero, as a
+// new chat does, instead of a blank pane over the composer (GitHub: #1428).
+// Today, a split, a reply being written and a failed load keep their own views.
+func (a *App) emptyPersonalMainHero() bool {
+	if !a.tdPersonal() || a.tdShowing(a.current) || a.qwQuickChat() {
+		return false
+	}
+	if cvSplitTreeOf(a.cvs.trees, a.current) != nil {
+		return false
+	}
+	ts := a.states[a.current]
+	if ts == nil || ts.data == nil || len(ts.data.Messages) != 0 || a.generating[a.current] {
+		return false
+	}
+	return !a.chatShowsLoadState(ts)
 }
 
 // home is the new-chat hero: avatar, serif heading, subtitle, composer.
