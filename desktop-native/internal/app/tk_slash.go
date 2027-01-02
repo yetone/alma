@@ -128,7 +128,7 @@ func (a *App) tkSlashPick(it cmpSlashItem, base string) (string, bool) {
 		if base == "" {
 			return "/" + it.name + " ", true
 		}
-		return base + " /" + it.name + " ", true
+		return cmpSlashJoin(base, "/"+it.name+" "), true
 	case cmpSlashPlugin:
 		a.tkRunPluginCommand(it)
 		return base, true

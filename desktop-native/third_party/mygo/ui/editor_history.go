@@ -65,6 +65,30 @@ func (ed *editor) setText(s string) {
 	}
 }
 
+// setTextStep gives the editor a text the app set as an undo step of its
+// own: undoing it takes back only this text and gives back the selection
+// from before it, and what was typed before it stays. start and end are
+// the selection after it, in runes. A text the editor already holds (as
+// Shift+Tab on a line with no indent) sets the selection and records no
+// step, so undo is not spent on a text that did not change.
+func (ed *editor) setTextStep(s string, start, end int) {
+	changed := s != ed.buf.s
+	if changed {
+		ed.record(false)
+		ed.setText(s)
+	}
+	n := ed.buf.n
+	start, end = min(max(start, 0), n), min(max(end, 0), n)
+	ed.anchor, ed.caret = start, end
+	ed.caretAffinity, ed.anchorAffinity = text.Downstream, text.Downstream
+	if changed {
+		if m := len(ed.undo); m > 0 {
+			ed.undo[m-1].caretAfter, ed.undo[m-1].anchorAfter = ed.caret, ed.anchor
+			ed.undo[m-1].selectionAfter = ed.editorSelection.clone()
+		}
+	}
+}
+
 // record starts a step of undo before an edit; typing in a row makes one
 // step.
 func (ed *editor) record(typing bool) {

@@ -34,9 +34,9 @@ var (
 	// punctuation: those languages put no space between words, so one typed
 	// in the middle of a sentence has none before it (X: @zyh6036). What
 	// follows is a name's start, so "和/或" and a path are not one.
-	cmpSlashGlued  = lazyre.New(`[` + cmpCJK + `]/([^\s/` + cmpCJK + `]*)$`)
-	cmpSlashSpaces = lazyre.New(`\s{2,}`)
-	cmpGray500     = ui.Hex("#6a7282")
+	cmpSlashGlued    = lazyre.New(`[` + cmpCJK + `]/([^\s/` + cmpCJK + `]*)$`)
+	cmpSlashBlankRun = lazyre.New(`[ \t]{2,}`)
+	cmpGray500       = ui.Hex("#6a7282")
 )
 
 // cmpCJK are the characters words are written in without spaces, and their
@@ -544,17 +544,8 @@ func cmpSlashJoinTail(head, tail string) string {
 func (a *App) cmpSlashPickHead(key string, it cmpSlashItem, input string, submit func(string) bool) string {
 	s := a.cmpSlashS()
 	s.dismissed = true
-	base := input
-	if at, _, _, ok := cmpSlashFind(input); ok {
-		base = input[:at]
-	}
-	base = strings.TrimSpace(base)
-	join := func(x string) string {
-		if base == "" {
-			return x
-		}
-		return base + " " + x
-	}
+	base := cmpSlashBase(input)
+	join := func(x string) string { return cmpSlashJoin(base, x) }
 	switch it.kind {
 	case cmpSlashPrompt:
 		// A prompt fills the composer, as on iOS and Android, so it can be
@@ -583,7 +574,7 @@ func (a *App) cmpSlashPickHead(key string, it cmpSlashItem, input string, submit
 	if !cmpHasToken(base, tok) {
 		return join(tok) + " "
 	}
-	return strings.TrimSpace(cmpSlashSpaces.ReplaceAllString(cmpDropToken(base, tok), " "))
+	return cmpSlashDropToken(base, tok)
 }
 
 func cmpHasID(ids []string, id string) bool {
@@ -641,6 +632,58 @@ func cmpDropToken(s, tok string) string {
 		b.WriteByte(' ')
 		i = at + len(tok)
 	}
+}
+
+// cmpSlashBase is the text before the trigger's "/": the blanks that only
+// separate it from the trigger on the same line go (the pick joins with a
+// space of its own), while a newline and the indentation of the line the
+// trigger sits on stay, so a pick keeps the lines written before it.
+func cmpSlashBase(input string) string {
+	at, _, _, ok := cmpSlashFind(input)
+	if !ok {
+		return strings.TrimSpace(input)
+	}
+	base := input[:at] // up to the "/"
+	i := strings.LastIndexFunc(base, func(r rune) bool { return !unicode.IsSpace(r) })
+	if i < 0 {
+		return "" // only blanks before the trigger
+	}
+	_, size := utf8.DecodeRuneInString(base[i:])
+	if run := base[i+size:]; strings.ContainsAny(run, "\n\r") {
+		return base // the newline and the indent of the new line
+	}
+	return base[:i+size]
+}
+
+// cmpSlashJoin puts x after base, with one space between them unless the
+// base already ends in whitespace (a newline and its indentation).
+func cmpSlashJoin(base, x string) string {
+	if base == "" {
+		return x
+	}
+	if r, _ := utf8.DecodeLastRuneInString(base); unicode.IsSpace(r) {
+		return base + x
+	}
+	return base + " " + x
+}
+
+// cmpSlashDropToken drops tok and its separator, keeping the lines around
+// it and each line's own indentation: blanks between the words of a line
+// collapse to one space, a newline stays, and a line the token left empty
+// goes empty.
+func cmpSlashDropToken(base, tok string) string {
+	t := cmpDropToken(base, tok)
+	lines, orig := strings.Split(t, "\n"), strings.Split(base, "\n")
+	for i, ln := range lines {
+		body := strings.TrimLeft(ln, " \t")
+		body = strings.TrimRight(cmpSlashBlankRun.ReplaceAllString(body, " "), " \t")
+		indent := ""
+		if body != "" && i < len(orig) {
+			indent = orig[i][:len(orig[i])-len(strings.TrimLeft(orig[i], " \t"))]
+		}
+		lines[i] = indent + body
+	}
+	return strings.TrimRight(strings.Join(lines, "\n"), " \t")
 }
 
 // cmpSlashPicker builds the picker for the form it is in: an anchor at

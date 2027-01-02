@@ -464,3 +464,182 @@ func TestComposerExpandShots(t *testing.T) {
 		expandShot(t, tt, "expand-"+th+"-4home")
 	}
 }
+
+// TestComposerExpandTabPickerOpen: with the "/" picker open, Tab moves the
+// picker's selection and does not write a tab into the draft.
+func TestComposerExpandTabPickerOpen(t *testing.T) {
+	a, tt := expandApp(t, 1200, 800, "")
+	expandOpen(t, tt, alField)
+	tt.Type("/")
+	expandSettle(tt)
+	s := a.cmp.slash
+	if s == nil || !s.p.open || len(s.items) < 2 {
+		t.Fatalf("slash picker not open: %+v", s)
+	}
+	before := s.sel
+	tt.Key(0, ui.KeyTab)
+	tt.Frame()
+	if a.draft["t1"] != "/" {
+		t.Errorf("Tab wrote into the draft: %q", a.draft["t1"])
+	}
+	if s.sel == before {
+		t.Errorf("Tab left the picker selection at %d", s.sel)
+	}
+}
+
+// TestHdcExpandTabTwiceOnBlock: after Tab indents a selection, the
+// selection stays, so a second Tab indents the block again.
+func TestHdcExpandTabTwiceOnBlock(t *testing.T) {
+	_, d, tt := hdcExpandRig(t, theme.Light(), "working", 760, 700)
+	label := "Message " + herdr.ChatPane{Agent: "claude"}.AgentName()
+	d.text = "a\nb"
+	expandSettle(tt)
+	expandOpen(t, tt, label)
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Frame()
+	tt.Key(0, ui.KeyTab)
+	tt.Frame()
+	if d.text != "\ta\n\tb" {
+		t.Fatalf("first Tab: draft %q", d.text)
+	}
+	tt.Key(0, ui.KeyTab)
+	tt.Frame()
+	if d.text != "\t\ta\n\t\tb" {
+		t.Fatalf("second Tab: draft %q", d.text)
+	}
+}
+
+// TestHdcExpandTabGhost: an empty opened agent composer still accepts the
+// ghost suggestion with Tab.
+func TestHdcExpandTabGhost(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
+	a := New()
+	t.Cleanup(a.Close)
+	p := theme.Light()
+	s := &hdcState{panes: map[string]*hdcPaneSt{}, drafts: map[string]*hdcDraft{}}
+	ps := &hdcPaneSt{key: "h:p1", sel: &hdcSel{Pane: herdr.ChatPane{ID: "p1", Agent: "claude", AgentStatus: "idle"}}}
+	ps.suggestion = "Run the tests"
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Background(p.Background).Padding(24).Children(func() {
+			ui.Box(c.Key("above")).Grow(1)
+			a.hdcComposer(c, p, s, ps, herdr.ChatState{})
+		})
+	}, 640, 400)
+	d := s.draft(ps.key)
+	d.focus = true
+	a.cmpSetExpanded(cmpExpandHdc(ps.key), true)
+	for i := 0; i < 4; i++ {
+		tt.Frame()
+	}
+	tt.Key(0, ui.KeyTab)
+	tt.Frame()
+	if d.text != "Run the tests" {
+		t.Fatalf("Tab left the draft %q", d.text)
+	}
+}
+
+// TestHdcExpandTabUndo: undoing an indent takes back only the indent, not
+// the text typed before it.
+func TestHdcExpandTabUndo(t *testing.T) {
+	_, d, tt := hdcExpandRig(t, theme.Light(), "working", 760, 700)
+	label := "Message " + herdr.ChatPane{Agent: "claude"}.AgentName()
+	tt.Type("ab")
+	expandSettle(tt)
+	expandOpen(t, tt, label)
+	tt.Key(0, ui.KeyTab)
+	tt.Frame()
+	if d.text != "ab\t" {
+		t.Fatalf("Tab: draft %q", d.text)
+	}
+	tt.Key(ui.Cmd, ui.KeyZ)
+	tt.Frame()
+	if d.text != "ab" {
+		t.Fatalf("undo took back the typing too: %q", d.text)
+	}
+}
+
+// TestHdcExpandEnterIndentUndo: undo after Enter's auto-indent takes back
+// only the new line, not the text typed before it.
+func TestHdcExpandEnterIndentUndo(t *testing.T) {
+	_, d, tt := hdcExpandRig(t, theme.Light(), "working", 760, 700)
+	label := "Message " + herdr.ChatPane{Agent: "claude"}.AgentName()
+	tt.Type("\tfoo")
+	expandSettle(tt)
+	expandOpen(t, tt, label)
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if d.text != "\tfoo\n\t" {
+		t.Fatalf("Enter: draft %q", d.text)
+	}
+	tt.Key(ui.Cmd, ui.KeyZ)
+	tt.Frame()
+	if d.text != "\tfoo" {
+		t.Fatalf("undo took back more than the new line: %q", d.text)
+	}
+}
+
+// TestComposerExpandEnterIndentUndo: the same in Alma's composer, for both
+// a carried indent and a Markdown list continuation.
+func TestComposerExpandEnterIndentUndo(t *testing.T) {
+	for _, tc := range []struct{ typed, after string }{
+		{"\tfoo", "\tfoo\n\t"},
+		{"- one", "- one\n- "},
+	} {
+		a, tt := expandApp(t, 1200, 800, "")
+		expandOpen(t, tt, alField)
+		tt.Type(tc.typed)
+		expandSettle(tt)
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+		if a.draft["t1"] != tc.after {
+			t.Fatalf("Enter on %q: draft %q", tc.typed, a.draft["t1"])
+		}
+		tt.Key(ui.Cmd, ui.KeyZ)
+		tt.Frame()
+		if a.draft["t1"] != tc.typed {
+			t.Fatalf("undo after Enter on %q: draft %q", tc.typed, a.draft["t1"])
+		}
+	}
+}
+
+// TestComposerExpandShiftTabNoUndoStep: Shift+Tab on a line with no indent
+// leaves the text as it is and records no undo step, so Cmd+Z still takes
+// back the text typed before it.
+func TestComposerExpandShiftTabNoUndoStep(t *testing.T) {
+	a, tt := expandApp(t, 1200, 800, "")
+	expandOpen(t, tt, alField)
+	tt.Type("ab")
+	expandSettle(tt)
+	tt.Key(ui.Shift, ui.KeyTab)
+	tt.Frame()
+	if a.draft["t1"] != "ab" {
+		t.Fatalf("Shift+Tab changed the draft: %q", a.draft["t1"])
+	}
+	tt.Key(ui.Cmd, ui.KeyZ)
+	tt.Frame()
+	if a.draft["t1"] != "" {
+		t.Fatalf("undo after Shift+Tab took back %q, want empty", a.draft["t1"])
+	}
+}
+
+// TestComposerExpandSlashSkillKeepsIndent: after Enter auto-indents a line,
+// a skill picked from the "/" picker lands on that line; the newline and
+// indent before it stay.
+func TestComposerExpandSlashSkillKeepsIndent(t *testing.T) {
+	a, tt := expandApp(t, 1200, 800, "")
+	a.cmp.skillList = []api.SKSkill{{ID: "s1", Name: "plan-mode", Enabled: true}}
+	expandOpen(t, tt, alField)
+	tt.Type("\tfoo")
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	tt.Type("/plan")
+	expandSettle(tt)
+	if a.cmp.slash == nil || !a.cmp.slash.p.open {
+		t.Fatalf("slash picker not open")
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if got := a.draft["t1"]; got != "\tfoo\n\t<plan-mode> " {
+		t.Errorf("draft %q", got)
+	}
+}

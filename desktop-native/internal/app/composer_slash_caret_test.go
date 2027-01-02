@@ -131,6 +131,31 @@ func TestCmpSlashPromptSelectsItsBlank(t *testing.T) {
 	}
 }
 
+// A pick keeps the lines before the trigger: the newline and the
+// indentation of the line it sits on stay, and the skill lands there.
+func TestCmpSlashPickKeepsLines(t *testing.T) {
+	a := New()
+	t.Cleanup(a.Close)
+	a.cmp.skills = map[string]*cmpSel{}
+	no := func(string) bool { t.Fatal("sent"); return true }
+	skill := cmpSlashItem{kind: cmpSlashSkill, id: "s1", name: "plan-mode"}
+	cases := []struct{ in, want string }{
+		{"\tfoo\n\t/", "\tfoo\n\t<plan-mode> "},
+		{"\tfoo\n\t/plan", "\tfoo\n\t<plan-mode> "},
+		{"line one\n/plan", "line one\n<plan-mode> "},
+		{"intro /plan", "intro <plan-mode> "},
+		{"/plan", "<plan-mode> "},
+		{"先看一下 /plan", "先看一下 <plan-mode> "},
+		{"合并，/plan", "合并， <plan-mode> "},
+	}
+	for _, c := range cases {
+		got, at := a.cmpSlashPick("t1", skill, c.in, utf8.RuneCountInString(c.in), no)
+		if got != c.want || at != utf8.RuneCountInString(c.want) {
+			t.Errorf("pick on %q = %q caret %d, want %q caret %d", c.in, got, at, c.want, utf8.RuneCountInString(c.want))
+		}
+	}
+}
+
 // Naming a skill with "/" puts its <name> in the message and leaves the
 // chat's selection alone: it used to leave the chat with that skill only
 // (X: @zyh6036).
@@ -164,6 +189,29 @@ func TestCmpSlashSkillIsTheMessages(t *testing.T) {
 		}
 		if got := a.cmpSkills("t"); got.auto != want.auto || !slices.Equal(got.ids, want.ids) {
 			t.Errorf("the chat's selection became %+v, was %+v", got, want)
+		}
+	}
+}
+
+// Picking the same skill again removes its token and keeps the lines.
+func TestCmpSlashDropSkillKeepsLines(t *testing.T) {
+	a := New()
+	t.Cleanup(a.Close)
+	a.cmp.skills = map[string]*cmpSel{}
+	no := func(string) bool { t.Fatal("sent"); return true }
+	skill := cmpSlashItem{kind: cmpSlashSkill, id: "s1", name: "plan-mode"}
+	for _, c := range []struct{ in, want string }{
+		{"\tfoo\n\t<plan-mode> /plan", "\tfoo\n"},
+		{"foo <plan-mode> /plan", "foo"},
+		{"\tfoo\n\tbar <plan-mode> /plan", "\tfoo\n\tbar"},
+		{"\t\tcode <plan-mode> /plan", "\t\tcode"},
+		{"  spaces <plan-mode> /plan", "  spaces"},
+		{"<plan-mode> after /plan", "after"},
+		{"先看一下 <plan-mode> /plan", "先看一下"},
+	} {
+		got, _ := a.cmpSlashPick("t1", skill, c.in, utf8.RuneCountInString(c.in), no)
+		if got != c.want {
+			t.Errorf("drop on %q = %q, want %q", c.in, got, c.want)
 		}
 	}
 }

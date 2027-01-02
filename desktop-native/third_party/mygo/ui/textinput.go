@@ -232,6 +232,32 @@ func (k TextKey) SetText(s string) {
 	}
 }
 
+// SetTextStep replaces the text of the input, and its bound value, as
+// SetText does, but as a step of undo of its own: undoing it brings back
+// the text and selection from before the key, without taking back what was
+// typed before it, as indenting a block in the composer does. A text the
+// input already holds sets the selection and leaves undo as it was. start
+// and end are the selection after it, in runes. On a TextBuffer (document)
+// input it sets the text as SetText does, without a step of its own.
+func (k TextKey) SetTextStep(s string, start, end int) {
+	ed := k.valid()
+	if ed.document != nil {
+		ed.document.Set(s)
+		ed.loadBuffer(ed.document.Snapshot())
+		ed.bufferDirty = false
+	} else {
+		ed.setTextStep(s, start, end)
+		ed.compose = ""
+		if ed.value != nil {
+			*ed.value = s
+		}
+	}
+	if w := ed.client; w != nil {
+		w.rt.consumed = true
+		w.rt.requestFrame()
+	}
+}
+
 // Lines makes a text area as high as its text, wrapped at its width, from
 // min lines up to max, past which it scrolls, as a message field grows with
 // what is typed: TextArea(c, &draft).Lines(1, 8). Without it, a text area is

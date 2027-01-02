@@ -78,9 +78,10 @@ type hdcDraft struct {
 	closedAt string
 	pop      cmpHover
 
-	marks cmpMarks // links and commands drawn as one piece (cmp_marks.go)
-	caret int      // set the caret here next frame; -1: leave it
-	focus bool
+	marks    cmpMarks // links and commands drawn as one piece (cmp_marks.go)
+	caret    int      // set the caret here next frame; -1: leave it
+	caretEnd int      // with caret: the end of the selection it starts; 0: a caret only
+	focus    bool
 
 	// cites: the passages Quote or Reply put over the text, in order
 	// (hdc_cite.go); citesShown, the last of them, while they fold away.
@@ -804,7 +805,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 						case k.Key == ui.KeyDown || k.Key == ui.KeyTab && k.Mods&ui.Shift == 0 || k.Key == ui.KeyN && k.Mods == ui.Ctrl:
 							d.sel, d.scroll = (d.sel+1)%n, true
 							return true
-						case k.Key == ui.KeyUp || k.Key == ui.KeyTab || k.Key == ui.KeyP && k.Mods == ui.Ctrl:
+						case k.Key == ui.KeyUp || (k.Key == ui.KeyTab && k.Mods&ui.Shift != 0) || k.Key == ui.KeyP && k.Mods == ui.Ctrl:
 							d.sel, d.scroll = (d.sel-1+n)%n, true
 							return true
 						case k.Key == ui.KeyEnter:
@@ -820,6 +821,13 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 						k.SetText(ghost)
 						d.text, d.caret = ghost, utf8.RuneCountInString(ghost)
 						return true
+					}
+					if k.Key == ui.KeyTab && k.Mods&^(ui.Shift) == 0 && expanded && !commandsOpen {
+						if s, ns, ne, ok := cmpIndentText(k.Text(), st, en, k.Mods&ui.Shift != 0); ok {
+							k.SetTextStep(s, ns, ne) // composer_indent.go; its own undo step
+							d.text, d.caret, d.caretEnd = s, ns, ne
+							return true
+						}
 					}
 					if k.Key == ui.KeyEscape && k.Mods == 0 && d.edit != "" && !d.sending { // hdc_resend.go: Esc leaves the edit
 						hdcCancelEdit(d)
@@ -839,8 +847,13 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 					if k.Key == ui.KeyEnter && (k.Mods == ui.Shift || expanded && k.Mods == 0) {
 						st, en := k.Selection()
 						if s, at, ok := cmpMarkdownListEnter(k.Text(), st, en); ok { // composer_mdlist.go (X: @JonahFu)
-							k.SetText(s)
-							d.text, d.caret = s, at
+							k.SetTextStep(s, at, at) // its own undo step
+							d.text, d.caret, d.caretEnd = s, at, 0
+							return true
+						}
+						if s, at, ok := cmpNewlineIndent(k.Text(), st, en); ok { // composer_indent.go: keep the line's indent
+							k.SetTextStep(s, at, at) // its own undo step
+							d.text, d.caret, d.caretEnd = s, at, 0
 							return true
 						}
 					}
@@ -848,8 +861,8 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				})
 			w3Field(ta) // w3_retro.go: the sunken field, as Alma's composer
 			if d.caret >= 0 {
-				ta.SetTextSelection(d.caret, d.caret)
-				d.caret = -1
+				ta.SetTextSelection(d.caret, max(d.caret, d.caretEnd))
+				d.caret, d.caretEnd = -1, 0
 			}
 			d.noteCaret(c, ta)
 			d.hdcMarks(c, ta, p, builtins, mSigil) // cmp_marks.go
