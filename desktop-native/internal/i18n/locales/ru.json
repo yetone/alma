@@ -6844,6 +6844,7 @@
             "accountOf": "Аккаунт: {{name}}",
             "defaultEffort": "По умолчанию",
             "search": "Поиск моделей",
+            "refreshModels": "Обновить модели",
             "noModels": "Модели не найдены",
             "problem": {
                 "missing": "{{name}} там не установлен",

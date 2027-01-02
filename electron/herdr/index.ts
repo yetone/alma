@@ -6862,9 +6862,10 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         const asked = String(req.query.cwd ?? '');
         const cwd = path.isAbsolute(asked) ? asked : null;
         const fast = req.query.fast === '1' || req.query.fast === 'true';
+        const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
         const cacheFile = options.dataDir ? path.join(options.dataDir, 'agent-models-cache.json') : undefined;
         const agent = String(req.query.agent ?? '') || defaultAgentOf(options);
-        const result = await agentLaunch(agent, { cwd, fast, cacheFile });
+        const result = await agentLaunch(agent, { cwd, fast, refresh, cacheFile });
         if (options.skipPermissions && supportsPermissionMode(agent)) {
             res.json({ ...result, defaultPermissionMode: options.skipPermissions() ? 'bypass' : 'ask' });
             return;

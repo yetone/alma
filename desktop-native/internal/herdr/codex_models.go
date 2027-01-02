@@ -226,17 +226,23 @@ func (l AgentLaunch) Args(model, effort string) []string {
 // the host couldn't be asked. cwd ("" = none) is the folder the agent runs
 // in, so its project settings count in what it says the agent starts on.
 func (b *ChatBackend) AgentLaunchOf(ctx context.Context, agent, cwd, account string) (AgentLaunch, bool) {
-	return b.agentLaunchOf(ctx, agent, cwd, account, false)
+	return b.agentLaunchOf(ctx, agent, cwd, account, false, false)
 }
 
 // AgentLaunchOfFast asks GET /api/herdr/models?agent=&fast=1 so a cold CLI
 // model listing returns `current` + Loading=true immediately instead of
 // blocking the composer pickers.
 func (b *ChatBackend) AgentLaunchOfFast(ctx context.Context, agent, cwd, account string) (AgentLaunch, bool) {
-	return b.agentLaunchOf(ctx, agent, cwd, account, true)
+	return b.agentLaunchOf(ctx, agent, cwd, account, true, false)
 }
 
-func (b *ChatBackend) agentLaunchOf(ctx context.Context, agent, cwd, account string, fast bool) (AgentLaunch, bool) {
+// AgentLaunchOfRefresh asks GET /api/herdr/models?agent=&refresh=1 to bypass
+// the server's cached model catalog and re-probe live models synchronously.
+func (b *ChatBackend) AgentLaunchOfRefresh(ctx context.Context, agent, cwd, account string) (AgentLaunch, bool) {
+	return b.agentLaunchOf(ctx, agent, cwd, account, false, true)
+}
+
+func (b *ChatBackend) agentLaunchOf(ctx context.Context, agent, cwd, account string, fast, refresh bool) (AgentLaunch, bool) {
 	path := "/api/herdr/models?agent=" + chatEncodeURI(agent)
 	if cwd != "" {
 		path += "&cwd=" + chatEncodeURI(cwd)
@@ -246,6 +252,9 @@ func (b *ChatBackend) agentLaunchOf(ctx context.Context, agent, cwd, account str
 	}
 	if fast {
 		path += "&fast=1"
+	}
+	if refresh {
+		path += "&refresh=1"
 	}
 	r, err := b.Get(ctx, path)
 	if err != nil || !r.OK {

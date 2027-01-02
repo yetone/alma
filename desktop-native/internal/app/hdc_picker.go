@@ -28,6 +28,9 @@ type hdcPicker struct {
 	opts              herdr.AgentLaunch
 	askFor            string
 	askAt             time.Time
+	refreshing        bool
+	rechecking        bool
+	refreshGen        int
 	continueAfterPick bool
 	pendingModel      string
 	pendingEffort     string
@@ -37,6 +40,46 @@ type hdcPicker struct {
 // hdcSwitchContinueSettle is the brief pause between sending /model and
 // sending "Continue" when triggered from the usage-limit Switch model button.
 var hdcSwitchContinueSettle = 600 * time.Millisecond
+
+func (a *App) hdcApplyModels(k *hdcPicker, hostID, agent, cwd, account string, opts herdr.AgentLaunch, showError bool) {
+	if !opts.Loading && len(opts.Models) == 0 && (opts.Problem != nil || (len(k.opts.Models) > 0 && opts.CanPick())) {
+		if len(k.opts.Models) > 0 {
+			if showError {
+				if why := hdsLaunchProblem(opts); why != "" {
+					a.showError(why)
+				} else {
+					a.showError(i18n.T("herdr.launch.problem.failed", "{{command}} failed", "command", agent))
+				}
+			}
+			return
+		}
+		k.opts = opts
+		k.askAt = time.Now()
+		return
+	}
+	a.hdsLaunchPut(hostID, agent, cwd, account, opts)
+	if !(opts.Loading && !k.opts.Loading && len(k.opts.Models) > 0) {
+		k.opts = opts
+	}
+	if !opts.Loading {
+		k.askAt = time.Now()
+	}
+}
+
+func (a *App) hdcSwitchKey(k *hdcPicker, hostID, agent, cwd, account, key string) {
+	if k.askFor == key {
+		return
+	}
+	k.askFor = key
+	k.refreshing = false
+	k.rechecking = false
+	k.refreshGen++
+	if cached, ok := a.hdsLaunchCached(hostID, agent, cwd, account); ok {
+		k.opts = cached
+	} else {
+		k.opts = herdr.AgentLaunch{} // another agent's list never shows for this one
+	}
+}
 
 // hdcFetchModels asks the computer what the agent takes (GET
 // /api/herdr/models, its catalog and what its config starts it on).
@@ -48,44 +91,170 @@ func (a *App) hdcFetchModels(ps *hdcPaneSt, d *hdcDraft, agent, cwd string) {
 	}
 	key := hdsLaunchCacheKey(b.HostID, agent, cwd, account)
 	k := &d.picker
-	if k.askFor == key && time.Since(k.askAt) < 5*time.Minute {
+	if k.askFor == key && (k.refreshing || k.rechecking || time.Since(k.askAt) < 5*time.Minute) {
 		return
 	}
-	if k.askFor != key {
-		if cached, ok := a.hdsLaunchCached(b.HostID, agent, cwd, account); ok {
-			k.opts = cached
-		} else {
-			k.opts = herdr.AgentLaunch{} // another agent's list never shows for this one
-		}
-	}
-	k.askFor, k.askAt = key, time.Now()
+	a.hdcSwitchKey(k, b.HostID, agent, cwd, account, key)
+	k.askAt = time.Now()
+	gen := k.refreshGen
 	hostID := b.HostID
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 30*time.Second)
 		opts, ok := b.AgentLaunchOfFast(ctx, agent, cwd, account)
 		cancel()
 		a.update(func() {
-			if ok {
-				a.hdsLaunchPut(hostID, agent, cwd, account, opts)
-				if k.askFor == key && !(opts.Loading && len(k.opts.Models) > 0 && len(opts.Models) == 0) {
-					k.opts = opts
-				}
+			if ok && k.askFor == key && k.refreshGen == gen {
+				a.hdcApplyModels(k, hostID, agent, cwd, account, opts, false)
 			}
 		})
 		for n := 0; ok && opts.Loading && n < hdsLaunchAsks; n++ {
-			ctx2, cancel2 := context.WithTimeout(context.Background(), 30*time.Second)
+			ctx2, cancel2 := context.WithTimeout(a.ctxOrBg(), 30*time.Second)
 			full, ok2 := b.AgentLaunchOf(ctx2, agent, cwd, account)
 			cancel2()
 			if ok2 {
 				a.update(func() {
-					a.hdsLaunchPut(hostID, agent, cwd, account, full)
-					if k.askFor == key {
-						k.opts = full
+					if k.askFor == key && k.refreshGen == gen {
+						a.hdcApplyModels(k, hostID, agent, cwd, account, full, false)
 					}
 				})
 			}
 			opts, ok = full, ok2
 		}
+	}()
+}
+
+// hdcRecheckModels runs a lightweight non-refresh check when opening the model
+// picker on an agy chat, bypassing the 5-minute askAt throttle so switching
+// accounts surfaces the new account's per-account cached catalog in ~ms.
+func (a *App) hdcRecheckModels(ps *hdcPaneSt, d *hdcDraft, agent, cwd string) {
+	if ps == nil || ps.sel == nil || ps.sel.Backend == nil || d == nil {
+		return
+	}
+	b := ps.sel.Backend
+	account := ""
+	if agent == "codex" {
+		account = ps.sel.Raw.Account.ID
+	}
+	key := hdsLaunchCacheKey(b.HostID, agent, cwd, account)
+	k := &d.picker
+	if k.askFor == key && (k.refreshing || k.rechecking) {
+		return
+	}
+	a.hdcSwitchKey(k, b.HostID, agent, cwd, account, key)
+	k.rechecking = true
+	gen := k.refreshGen
+	hostID := b.HostID
+	go func() {
+		defer a.update(func() {
+			if k.askFor == key && k.refreshGen == gen {
+				k.rechecking = false
+			}
+		})
+		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 15*time.Second)
+		opts, ok := b.AgentLaunchOfFast(ctx, agent, cwd, account)
+		cancel()
+		if !ok {
+			return
+		}
+		a.update(func() {
+			if k.askFor == key && k.refreshGen == gen {
+				a.hdcApplyModels(k, hostID, agent, cwd, account, opts, false)
+			}
+		})
+		if ok && opts.Loading {
+			a.update(func() {
+				if k.askFor == key && k.refreshGen == gen {
+					k.refreshing = true
+				}
+			})
+			defer a.update(func() {
+				if k.askFor == key && k.refreshGen == gen {
+					k.refreshing = false
+				}
+			})
+		}
+		for n := 0; ok && opts.Loading && n < hdsLaunchAsks; n++ {
+			ctx2, cancel2 := context.WithTimeout(a.ctxOrBg(), 30*time.Second)
+			full, ok2 := b.AgentLaunchOf(ctx2, agent, cwd, account)
+			cancel2()
+			if ok2 {
+				a.update(func() {
+					if k.askFor == key && k.refreshGen == gen {
+						a.hdcApplyModels(k, hostID, agent, cwd, account, full, false)
+					}
+				})
+			}
+			opts, ok = full, ok2
+		}
+	}()
+}
+
+// hdcRefreshModels forces GET /api/herdr/models?refresh=1 for the running
+// chat, bypassing the 5-minute throttle in hdcFetchModels. For agy with a
+// populated catalog, it checks fast=1 first so switching to an already-cached
+// account updates in milliseconds without running `agy models` again.
+func (a *App) hdcRefreshModels(ps *hdcPaneSt, d *hdcDraft, agent, cwd string) {
+	if ps == nil || ps.sel == nil || ps.sel.Backend == nil || d == nil {
+		return
+	}
+	b := ps.sel.Backend
+	account := ""
+	if agent == "codex" {
+		account = ps.sel.Raw.Account.ID
+	}
+	key := hdsLaunchCacheKey(b.HostID, agent, cwd, account)
+	k := &d.picker
+	if k.refreshing && k.askFor == key {
+		return
+	}
+	a.hdcSwitchKey(k, b.HostID, agent, cwd, account, key)
+	k.refreshing = true
+	k.rechecking = false
+	k.refreshGen++
+	gen := k.refreshGen
+	hostID := b.HostID
+	var prevModels []herdr.AgentModelOption
+	if agent == "agy" && len(k.opts.Models) > 0 && !k.opts.Loading {
+		prevModels = append([]herdr.AgentModelOption(nil), k.opts.Models...)
+	}
+	go func() {
+		if len(prevModels) > 0 {
+			fctx, fcancel := context.WithTimeout(a.ctxOrBg(), 10*time.Second)
+			fastOpts, fok := b.AgentLaunchOfFast(fctx, agent, cwd, account)
+			fcancel()
+			if fok && !fastOpts.Loading && len(fastOpts.Models) > 0 && !sameLaunchModelIDs(prevModels, fastOpts.Models) {
+				a.update(func() {
+					if k.askFor != key || k.refreshGen != gen {
+						return
+					}
+					k.refreshing = false
+					a.hdcApplyModels(k, hostID, agent, cwd, account, fastOpts, true)
+				})
+				return
+			}
+		}
+		ctx, cancel := context.WithTimeout(a.ctxOrBg(), hdsRefreshTimeout)
+		opts, ok := b.AgentLaunchOfRefresh(ctx, agent, cwd, account)
+		cancel()
+		a.update(func() {
+			if k.askFor != key || k.refreshGen != gen {
+				return
+			}
+			k.refreshing = false
+			if !ok {
+				a.showError(i18n.T("herdr.launch.problem.failed", "{{command}} failed", "command", agent))
+				if len(k.opts.Models) == 0 && k.opts.Loading {
+					k.askAt = time.Now().Add(-5*time.Minute + hdsLaunchRetryDelay)
+					time.AfterFunc(hdsLaunchRetryDelay, func() { a.update(func() {}) })
+				}
+				return
+			}
+			a.hdcApplyModels(k, hostID, agent, cwd, account, opts, true)
+			if opts.Loading && len(k.opts.Models) == 0 {
+				k.askAt = time.Now().Add(-5*time.Minute + hdsLaunchRetryDelay)
+				time.AfterFunc(hdsLaunchRetryDelay, func() { a.update(func() {}) })
+			}
+		})
 	}()
 }
 
@@ -269,9 +438,20 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 	if cur != "" {
 		title = i18n.T("herdr.info.model", "Model: {{model}}", "model", cur)
 	}
+	var onOpen func()
+	if agent == "agy" {
+		onOpen = func() {
+			a.hdcRecheckModels(ps, d, agent, cwd)
+		}
+	}
 	v := hdsPickerView{
 		agent: herdr.AgentKind(agent), model: cur, effort: effort, busy: hdcPaneBusy(pane), defaultLevel: spec.HostSwitches,
 		modelTitle: title, fallback: i18n.T("herdr.info.modelSection", "Model"),
+		refreshing: d.picker.refreshing,
+		onRefresh: func() {
+			a.hdcRefreshModels(ps, d, agent, cwd)
+		},
+		onOpen: onOpen,
 	}
 	pickEffort := func(lv string) {
 		name := hdsEffortName(lv)

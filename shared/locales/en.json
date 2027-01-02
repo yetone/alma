@@ -6816,6 +6816,7 @@
             "accountOf": "Account: {{name}}",
             "defaultEffort": "Default",
             "search": "Search models",
+            "refreshModels": "Refresh models",
             "noModels": "No models found",
             "problem": {
                 "missing": "{{name}} isn't installed there",

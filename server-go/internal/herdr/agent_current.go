@@ -962,10 +962,7 @@ func agyEntryEffort(m AgentModel) string {
 	return e
 }
 
-// AgyCurrent is agyCurrent: `settings.json`'s `model` (and optional `effort`)
-// under agy's app data dir, matched against `agy models` so a saved label
-// like `"Gemini 4 Neon (XHigh)"` resolves to its id and effort.
-func AgyCurrent(r AgentConfigRoots, models []AgentModel) AgentCurrent {
+func agyAppDataDirs(r AgentConfigRoots) []string {
 	home := rootsHome(r)
 	geminiDir := filepath.Join(home, ".gemini")
 	if raw := jsonx.TrimJS(r.Env["ANTIGRAVITY_GEMINI_DIR"]); raw != "" {
@@ -985,6 +982,14 @@ func AgyCurrent(r AgentConfigRoots, models []AgentModel) AgentCurrent {
 			dirs = append(dirs, d)
 		}
 	}
+	return dirs
+}
+
+// AgyCurrent is agyCurrent: `settings.json`'s `model` (and optional `effort`)
+// under agy's app data dir, matched against `agy models` so a saved label
+// like `"Gemini 4 Neon (XHigh)"` resolves to its id and effort.
+func AgyCurrent(r AgentConfigRoots, models []AgentModel) AgentCurrent {
+	dirs := agyAppDataDirs(r)
 	var settings map[string]any
 	for _, d := range dirs {
 		if obj := readJSONObject(filepath.Join(d, "settings.json")); obj != nil {

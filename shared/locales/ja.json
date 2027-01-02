@@ -6778,6 +6778,7 @@
             "accountOf": "アカウント：{{name}}",
             "defaultEffort": "デフォルト",
             "search": "モデルを検索",
+            "refreshModels": "モデル一覧を更新",
             "noModels": "モデルが見つかりません",
             "problem": {
                 "missing": "そちらには {{name}} がインストールされていません",

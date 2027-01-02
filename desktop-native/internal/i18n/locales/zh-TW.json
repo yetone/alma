@@ -6748,6 +6748,7 @@
             "effortTitle": "思考強度",
             "defaultEffort": "預設",
             "search": "搜尋模型",
+            "refreshModels": "重新整理模型列表",
             "noModels": "沒有找到模型",
             "recent": "最近",
             "other": "其他",

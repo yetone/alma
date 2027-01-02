@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -25,6 +26,7 @@ import (
 // model list's search.
 type hdsPicker struct {
 	mpop, epop cmpHover
+	wasOpen    bool
 	search     string
 	hi         int
 	scroll     bool
@@ -62,6 +64,9 @@ type hdsPickerView struct {
 	// model is known.
 	modelTitle, fallback string
 	setModel, setEffort  func(string)
+	refreshing           bool
+	onRefresh            func()
+	onOpen               func()
 	actions              []hdsPickerAction
 }
 
@@ -216,7 +221,7 @@ func hdsLaunchChip(c *ui.Context, p *theme.Palette, key, label, title string, op
 // their popovers.
 func (a *App) hdsPickers(c *ui.Context, p *theme.Palette, s *hdsPicker, v hdsPickerView) {
 	if v.busy {
-		s.mpop.open, s.epop.open = false, false
+		s.mpop.open, s.epop.open, s.wasOpen = false, false, false
 	}
 	if !v.launch && v.modelID() == "" && v.busy {
 		return // nothing known, and nothing to switch to
@@ -231,8 +236,12 @@ func (a *App) hdsPickers(c *ui.Context, p *theme.Palette, s *hdsPicker, v hdsPic
 				s.search, s.hi, s.focused, s.scroll = "", -1, false, true // -1: on the checked row
 			}
 		}
+		if s.mpop.open && !s.wasOpen && v.onOpen != nil {
+			v.onOpen()
+		}
 		s.mpop.top = true
 		a.cmpCard(c, p, mb, &s.mpop, 340, 6, func(panel ui.Element) { a.hdsPickerModelList(c, p, s, &v) })
+		s.wasOpen = s.mpop.open
 
 		if len(v.levels) == 0 {
 			s.epop.open = false
@@ -413,6 +422,28 @@ func (a *App) hdsPickerModelList(c *ui.Context, p *theme.Palette, s *hdsPicker, 
 			}
 			return true
 		})
+		if v.onRefresh != nil {
+			lbl := T("herdr.launch.refreshModels", "Refresh models")
+			rb := ui.ButtonBase(c.Key("refresh")).Size(22, 22).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).
+				Label(lbl).Shrink(0).Disabled(v.refreshing).KeepFocus()
+			fg := p.MutedForeground
+			if v.refreshing {
+				rb.Cursor(ui.CursorDefault)
+			} else if rb.Hovered() {
+				rb.Background(hoverFill(p))
+				fg = p.Foreground
+			}
+			rb.Transition(colorFade(hoverDuration))
+			z6Title(c, p, rb, lbl).Children(func() {
+				ic := ui.Icon(c, hdsIRefreshCw).Size(12.5, 12.5).TextColor(fg)
+				if v.refreshing {
+					ic.TransformOrigin(0.5, 0.5).Spinning("spin", time.Second)
+				}
+			})
+			if rb.Clicked() && !v.refreshing {
+				v.onRefresh()
+			}
+		}
 	})
 	why := hdsLaunchProblem(v.opts)
 	if len(sel) == 0 {

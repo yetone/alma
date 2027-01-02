@@ -15,6 +15,8 @@ package herdr
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -25,6 +27,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -528,31 +531,97 @@ func grokConfigPath(r AgentConfigRoots) string {
 	return filepath.Join(grokHomeDir(r.Env, rootsHome(r)), "config.toml")
 }
 
-const piModelsTTL = 5 * time.Minute
+const (
+	piModelsTTL             = 5 * time.Minute
+	agyAccountModelsTTL     = time.Hour
+	maxSlottedModelsPerBase = 8
+	agyTokenMaxReadBytes    = 64 * 1024
+)
+
+func isStableAccountFingerprint(fp string) bool {
+	return strings.Contains(fp, ":acct:")
+}
+
+func listCacheKey(fullKey, fingerprint string) string {
+	if isStableAccountFingerprint(fingerprint) {
+		return fullKey + "@" + fingerprint
+	}
+	return fullKey
+}
+
+func pruneSlottedModelsLocked(m *modelsState, baseKey, keepKey string) {
+	prefix := baseKey + "@"
+	type candidate struct {
+		key string
+		at  time.Time
+	}
+	var others []candidate
+	for k, v := range m.cached {
+		if k != keepKey && strings.HasPrefix(k, prefix) {
+			others = append(others, candidate{key: k, at: v.at})
+		}
+	}
+	if len(others) < maxSlottedModelsPerBase {
+		return
+	}
+	slices.SortFunc(others, func(a, b candidate) int {
+		if a.at.Before(b.at) {
+			return -1
+		}
+		if a.at.After(b.at) {
+			return 1
+		}
+		return strings.Compare(a.key, b.key)
+	})
+	drop := len(others) - (maxSlottedModelsPerBase - 1)
+	for i := range drop {
+		k := others[i].key
+		delete(m.cached, k)
+		delete(m.failed, k)
+		delete(m.problems, k)
+	}
+}
 
 type cachedModels struct {
-	at     time.Time
-	models []AgentModel
+	at          time.Time
+	models      []AgentModel
+	fingerprint string
 }
 
 type piModelsRun struct {
-	done   chan struct{}
-	models []AgentModel
+	done        chan struct{}
+	models      []AgentModel
+	gen         uint64
+	fingerprint string
+	forced      bool
+}
+
+type listModelsOpts struct {
+	fast        bool
+	refresh     bool
+	fingerprint string
 }
 
 // How long an agent's own list may take, and how long an answer waits for
 // the first one: the clients give up at 30 s and ask again while it loads.
-const (
-	listTimeout = 45 * time.Second
-	listWait    = 25 * time.Second
+// Explicit refreshes wait past listTimeout so a slow CLI (25-45s) completes
+// in a single round trip without losing its result to a loading fallback.
+const listTimeout = 45 * time.Second
+
+var (
+	listWait        = 25 * time.Second
+	listRefreshWait = listTimeout + 5*time.Second
 )
 
 // modelsState is GET /api/herdr/models' cache of what the agents' own
 // commands list and, for tests, what it runs and reads.
 type modelsState struct {
 	mu         sync.Mutex
+	saveMu     sync.Mutex
 	cached     map[string]cachedModels
 	inflight   map[string]*piModelsRun
+	nextGen    uint64
+	latestGen  map[string]uint64
 	failed     map[string]time.Time    // when a list last came back empty
 	problems   map[string]*listProblem // and why
 	diskLoaded bool
@@ -586,8 +655,9 @@ type modelsDiskModel struct {
 }
 
 type modelsDiskEntry struct {
-	At     int64             `json:"at"`
-	Models []modelsDiskModel `json:"models"`
+	At          int64             `json:"at"`
+	Models      []modelsDiskModel `json:"models"`
+	Fingerprint string            `json:"fingerprint,omitempty"`
 }
 
 type modelsDiskFile struct {
@@ -770,6 +840,80 @@ func (s *Service) modelsCachePathLocked() string {
 	return filepath.Join(s.DataDir, "herdr", "agent-models-cache.json")
 }
 
+var agyTokenFileNames = []string{"antigravity-oauth-token-unified", "antigravity-oauth-token"}
+
+// agyTokenAccountTag extracts a stable, secret-free account identity tag from
+// a JSON OAuth token file (email + refresh_token), so hourly access_token
+// refreshes stay warm and switching back and forth between accounts hits each
+// account's own cached catalog without re-running `agy models`.
+func agyTokenAccountTag(path string, size int64) string {
+	if size <= 0 || size > agyTokenMaxReadBytes {
+		return ""
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || len(b) == 0 {
+		return ""
+	}
+	var obj map[string]any
+	if err := json.Unmarshal(b, &obj); err != nil || obj == nil {
+		return ""
+	}
+	email := strings.ToLower(strings.TrimSpace(strOf(obj["id_token_email"])))
+	if email == "" {
+		email = strings.ToLower(strings.TrimSpace(strOf(obj["email"])))
+	}
+	refresh := ""
+	if tok, ok := obj["token"].(map[string]any); ok && tok != nil {
+		refresh = strings.TrimSpace(strOf(tok["refresh_token"]))
+	}
+	if refresh == "" {
+		refresh = strings.TrimSpace(strOf(obj["refresh_token"]))
+	}
+	if email == "" && refresh == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(email + "\x00" + refresh))
+	return hex.EncodeToString(sum[:8])
+}
+
+// agyTokenFingerprint returns a stable per-account identity fingerprint
+// (`dirHash:acct:acctHash`) for JSON OAuth token files
+// (`antigravity-oauth-token-unified` or `antigravity-oauth-token`, preferring
+// the newest when both exist), falling back to `dirHash:mtimeNs:size` for
+// opaque/non-JSON token files. Neither raw paths nor secrets/emails are
+// persisted. Keyring-only hosts (no token file) return "" without error.
+func agyTokenFingerprint(r AgentConfigRoots) string {
+	for _, d := range agyAppDataDirs(r) {
+		var bestPath string
+		var bestInfo os.FileInfo
+		for _, name := range agyTokenFileNames {
+			p := filepath.Join(d, name)
+			fi, err := os.Stat(p)
+			if err != nil || fi.IsDir() {
+				continue
+			}
+			if bestInfo == nil || fi.ModTime().UnixNano() > bestInfo.ModTime().UnixNano() {
+				bestPath = p
+				bestInfo = fi
+			}
+		}
+		if bestInfo == nil {
+			continue
+		}
+		cleanDir := filepath.Clean(d)
+		if abs, err := filepath.Abs(cleanDir); err == nil {
+			cleanDir = abs
+		}
+		sum := sha256.Sum256([]byte(cleanDir))
+		dirTag := hex.EncodeToString(sum[:6])
+		if acctTag := agyTokenAccountTag(bestPath, bestInfo.Size()); acctTag != "" {
+			return dirTag + ":acct:" + acctTag
+		}
+		return dirTag + ":" + strconv.FormatInt(bestInfo.ModTime().UnixNano(), 10) + ":" + strconv.FormatInt(bestInfo.Size(), 10)
+	}
+	return ""
+}
+
 func (s *Service) loadModelsDiskCacheLocked() {
 	m := &s.models
 	if m.diskLoaded {
@@ -817,7 +961,7 @@ func (s *Service) loadModelsDiskCacheLocked() {
 			list = append(list, am)
 		}
 		if len(list) > 0 {
-			m.cached[k] = cachedModels{at: time.UnixMilli(e.At), models: list}
+			m.cached[k] = cachedModels{at: time.UnixMilli(e.At), models: list, fingerprint: e.Fingerprint}
 		}
 	}
 }
@@ -847,7 +991,7 @@ func saveModelsDiskCache(p string, entries map[string]cachedModels) {
 			}
 			list = append(list, dm)
 		}
-		f.Entries[k] = modelsDiskEntry{At: v.at.UnixMilli(), Models: list}
+		f.Entries[k] = modelsDiskEntry{At: v.at.UnixMilli(), Models: list, Fingerprint: v.fingerprint}
 	}
 	b, err := json.Marshal(f)
 	if err != nil {
@@ -871,22 +1015,68 @@ func saveModelsDiskCache(p string, entries map[string]cachedModels) {
 		_ = os.Remove(tmpPath)
 		return
 	}
-	if err := os.Rename(tmpPath, p); err != nil {
-		_ = os.Remove(tmpPath)
+	for i := range 4 {
+		if err := os.Rename(tmpPath, p); err == nil {
+			return
+		}
+		if runtime.GOOS != "windows" {
+			break
+		}
+		time.Sleep(time.Duration(i+1) * 10 * time.Millisecond)
+	}
+	_ = os.Remove(tmpPath)
+	_ = os.WriteFile(p, b, 0o644)
+}
+
+func (s *Service) saveModelsDiskCacheNow() {
+	m := &s.models
+	m.saveMu.Lock()
+	defer m.saveMu.Unlock()
+	m.mu.Lock()
+	cachePath := s.modelsCachePathLocked()
+	var toSave map[string]cachedModels
+	if cachePath != "" && len(m.cached) > 0 {
+		toSave = make(map[string]cachedModels, len(m.cached))
+		for k, v := range m.cached {
+			if !opencodeProjectList(k) {
+				toSave[k] = v
+			}
+		}
+	}
+	m.mu.Unlock()
+	if len(toSave) > 0 {
+		saveModelsDiskCache(cachePath, toSave)
 	}
 }
 
-func (s *Service) startModelsRefreshLocked(wsl, key string, parse func(string) []AgentModel, name string, args []string) *piModelsRun {
+type listRefreshMode uint8
+
+const (
+	listRefreshSWR       listRefreshMode = iota // ordinary miss/SWR refresh: coalesces onto any same-fingerprint inflight run
+	listRefreshForced                           // explicit user ?refresh=1: supersedes ordinary SWR once, coalesces concurrent forced runs
+	listRefreshSupersede                        // internal unconditional supersession (e.g. opencode again=true): always starts a new run
+)
+
+func (s *Service) startModelsRefreshLocked(wsl, key string, parse func(string) []AgentModel, name string, args []string, fingerprint string, mode listRefreshMode) *piModelsRun {
 	m := &s.models
-	key = wslListKey(wsl, key)
-	if run := m.inflight[key]; run != nil {
-		return run
+	baseKey := wslListKey(wsl, key)
+	slotKey := listCacheKey(baseKey, fingerprint)
+	if mode != listRefreshSupersede {
+		if run := m.inflight[slotKey]; run != nil && run.fingerprint == fingerprint && (mode == listRefreshSWR || run.forced || isStableAccountFingerprint(fingerprint)) {
+			return run
+		}
 	}
-	run := &piModelsRun{done: make(chan struct{})}
+	m.nextGen++
+	gen := m.nextGen
+	if m.latestGen == nil {
+		m.latestGen = map[string]uint64{}
+	}
+	m.latestGen[slotKey] = gen
+	run := &piModelsRun{done: make(chan struct{}), gen: gen, fingerprint: fingerprint, forced: mode != listRefreshSWR}
 	if m.inflight == nil {
 		m.inflight = map[string]*piModelsRun{}
 	}
-	m.inflight[key] = run
+	m.inflight[slotKey] = run
 	listFn := m.list
 	listPiFn := m.listPi
 	listWslFn := m.listWsl
@@ -913,89 +1103,150 @@ func (s *Service) startModelsRefreshLocked(wsl, key string, parse func(string) [
 			parsed = parse(out)
 		}
 		run.models = parsed
-		var toSave map[string]cachedModels
-		cachePath := ""
+		shouldSave := false
 		m.mu.Lock()
-		if m.inflight[key] == run {
-			delete(m.inflight, key)
-		}
-		if len(parsed) > 0 {
-			if m.cached == nil {
-				m.cached = map[string]cachedModels{}
-			}
-			for k, v := range m.cached {
-				if opencodeProjectList(k) && s.clock().Sub(v.at) >= piModelsTTL {
-					delete(m.cached, k)
+		if m.latestGen[slotKey] == run.gen {
+			if len(parsed) > 0 {
+				if m.cached == nil {
+					m.cached = map[string]cachedModels{}
 				}
-			}
-			m.cached[key] = cachedModels{at: s.clock(), models: parsed}
-			delete(m.failed, key)
-			delete(m.problems, key)
-			if cachePath = s.modelsCachePathLocked(); cachePath != "" && !opencodeProjectList(key) {
-				toSave = make(map[string]cachedModels, len(m.cached))
 				for k, v := range m.cached {
-					if !opencodeProjectList(k) {
-						toSave[k] = v
+					if opencodeProjectList(k) && s.clock().Sub(v.at) >= piModelsTTL {
+						delete(m.cached, k)
 					}
 				}
+				m.cached[slotKey] = cachedModels{at: s.clock(), models: parsed, fingerprint: run.fingerprint}
+				if isStableAccountFingerprint(run.fingerprint) {
+					pruneSlottedModelsLocked(m, baseKey, slotKey)
+				}
+				delete(m.failed, slotKey)
+				delete(m.problems, slotKey)
+				if s.modelsCachePathLocked() != "" && !opencodeProjectList(slotKey) {
+					shouldSave = true
+				}
+			} else {
+				if m.failed == nil {
+					m.failed = map[string]time.Time{}
+				}
+				m.failed[slotKey] = s.clock()
+				if m.problems == nil {
+					m.problems = map[string]*listProblem{}
+				}
+				m.problems[slotKey] = listProblemOf(name, argsCopy, out, err)
 			}
-		} else {
-			if m.failed == nil {
-				m.failed = map[string]time.Time{}
-			}
-			m.failed[key] = s.clock()
-			if m.problems == nil {
-				m.problems = map[string]*listProblem{}
-			}
-			m.problems[key] = listProblemOf(name, argsCopy, out, err)
+		}
+		if !shouldSave && m.inflight[slotKey] == run {
+			delete(m.inflight, slotKey)
 		}
 		m.mu.Unlock()
-		close(run.done)
-		if toSave != nil {
-			saveModelsDiskCache(cachePath, toSave)
+		if shouldSave {
+			s.saveModelsDiskCacheNow()
+			m.mu.Lock()
+			if m.inflight[slotKey] == run {
+				delete(m.inflight, slotKey)
+			}
+			m.mu.Unlock()
 		}
+		close(run.done)
 	}()
 	return run
 }
 
 // listedModels is listedModels(): what an agent's own command lists, kept
-// 5 minutes in memory and persisted on disk across restarts. Stale entries
-// return immediately while refreshing in the background (stale-while-revalidate),
-// and failed refreshes keep the last good list. When fast is true on a cold
-// miss (nothing in memory or on disk yet), the fetch starts in the background
-// and loading=true is returned immediately so callers can render `current`
-// without blocking on slow CLIs like `agy models`; one that takes longer than
-// listWait is still loading too. wsl is the distro whose agent is asked, ""
+// 5 minutes in memory (1 hour per account for stable agy account slots) and
+// persisted on disk across restarts. Stale entries return immediately while
+// refreshing in the background (stale-while-revalidate), and failed refreshes
+// keep the last good list. When fast is true on a cold miss (nothing in memory
+// or on disk yet), the fetch starts in the background and loading=true is
+// returned immediately so callers can render `current` without blocking on slow
+// CLIs like `agy models`; one that takes longer than listWait is still loading
+// too. When refresh is true, TTL/SWR and fast are bypassed and a fresh
+// synchronous fetch runs. When a cached entry's token fingerprint no longer
+// matches, it is treated as a cache miss (not SWR); stable per-account
+// fingerprints keep separate slots so switching back to a previously seen
+// account hits cache immediately. wsl is the distro whose agent is asked, ""
 // for this computer's.
-func (s *Service) listedModels(wsl string, parse func(string) []AgentModel, fast bool, name string, args ...string) ([]AgentModel, bool) {
+func (s *Service) listedModels(wsl string, parse func(string) []AgentModel, opts listModelsOpts, name string, args ...string) ([]AgentModel, bool) {
 	m := &s.models
 	key := strings.Join(append([]string{name}, args...), " ")
+	baseKey := wslListKey(wsl, key)
+	slotKey := listCacheKey(baseKey, opts.fingerprint)
+	ttl := piModelsTTL
+	if isStableAccountFingerprint(opts.fingerprint) {
+		ttl = agyAccountModelsTTL
+	}
 	m.mu.Lock()
 	s.loadModelsDiskCacheLocked()
-	if entry, ok := m.cached[wslListKey(wsl, key)]; ok && len(entry.models) > 0 {
-		if s.clock().Sub(entry.at) >= piModelsTTL {
-			s.startModelsRefreshLocked(wsl, key, parse, name, args)
+	if entry, ok := m.cached[slotKey]; ok && entry.fingerprint != opts.fingerprint {
+		delete(m.cached, slotKey)
+	}
+	if !opts.refresh {
+		if entry, ok := m.cached[slotKey]; ok && len(entry.models) > 0 {
+			if s.clock().Sub(entry.at) >= ttl {
+				s.startModelsRefreshLocked(wsl, key, parse, name, args, opts.fingerprint, listRefreshSWR)
+			}
+			models := entry.models
+			m.mu.Unlock()
+			return models, false
 		}
-		models := entry.models
-		m.mu.Unlock()
-		return models, false
 	}
-	run := s.startModelsRefreshLocked(wsl, key, parse, name, args)
+	mode := listRefreshSWR
+	if opts.refresh {
+		mode = listRefreshForced
+	}
+	run := s.startModelsRefreshLocked(wsl, key, parse, name, args, opts.fingerprint, mode)
 	m.mu.Unlock()
-	if fast {
+	if opts.fast && !opts.refresh {
 		return []AgentModel{}, true
 	}
-	select {
-	case <-run.done:
-		return run.models, false
-	case <-time.After(listWait):
+	wait := listWait
+	if opts.refresh {
+		wait = listRefreshWait
+	}
+	models, loading := s.waitListedRun(slotKey, run, opts.fingerprint, wait)
+	if loading {
 		return []AgentModel{}, true
+	}
+	return models, false
+}
+
+// waitListedRun waits up to wait for run to finish. If run was superseded by a
+// newer generation for the same key and fingerprint, it follows the newer
+// in-flight run or returns the newer committed cache entry so an earlier
+// waiter never surfaces stale models (and never crosses fingerprints).
+func (s *Service) waitListedRun(fullKey string, run *piModelsRun, fingerprint string, wait time.Duration) ([]AgentModel, bool) {
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	m := &s.models
+	for {
+		select {
+		case <-run.done:
+			m.mu.Lock()
+			if m.latestGen[fullKey] == run.gen {
+				m.mu.Unlock()
+				return run.models, false
+			}
+			if newer := m.inflight[fullKey]; newer != nil && newer != run && newer.fingerprint == fingerprint {
+				m.mu.Unlock()
+				run = newer
+				continue
+			}
+			if entry, ok := m.cached[fullKey]; ok && len(entry.models) > 0 && entry.fingerprint == fingerprint {
+				models := entry.models
+				m.mu.Unlock()
+				return models, false
+			}
+			m.mu.Unlock()
+			return run.models, false
+		case <-timer.C:
+			return nil, true
+		}
 	}
 }
 
 // piModels is piModels(): pi's list, kept 5 minutes.
 func (s *Service) piModels() []AgentModel {
-	models, _ := s.listedModels("", PiListedModels, false, "pi", "--list-models")
+	models, _ := s.listedModels("", PiListedModels, listModelsOpts{}, "pi", "--list-models")
 	return models
 }
 
@@ -1005,23 +1256,25 @@ func (s *Service) WarmAgentModels(installed []string) {
 	for _, agent := range installed {
 		switch agent {
 		case "claude":
-			_, _ = s.claudeListed("", true)
+			_, _ = s.claudeListed("", true, false)
 		case "agy":
-			_, _ = s.listedModels("", AgyListedModels, true, "agy", "models")
+			_, _ = s.listedModels("", AgyListedModels, listModelsOpts{fast: true, fingerprint: agyTokenFingerprint(s.modelRoots(""))}, "agy", "models")
 		case "omp":
-			_, _ = s.listedModels("", OmpListedModels, true, "omp", "models", "--json")
+			_, _ = s.listedModels("", OmpListedModels, listModelsOpts{fast: true}, "omp", "models", "--json")
 		case "pi":
-			_, _ = s.listedModels("", PiListedModels, true, "pi", "--list-models")
+			_, _ = s.listedModels("", PiListedModels, listModelsOpts{fast: true}, "pi", "--list-models")
 		}
 	}
 }
 
-// agentModels is AgentModels with optional non-blocking cold fast path and
-// config roots (so Codex honors project/user model_catalog_json).
-func (s *Service) agentModels(agent string, roots AgentConfigRoots, fast bool) ([]AgentModel, bool) {
+// agentModels is AgentModels with optional non-blocking cold fast path,
+// forced synchronous refresh, and config roots (so Codex honors project/user
+// model_catalog_json and agy invalidates cache when its OAuth token changes).
+func (s *Service) agentModels(agent string, roots AgentConfigRoots, fast, refresh bool) ([]AgentModel, bool) {
+	opts := listModelsOpts{fast: fast, refresh: refresh}
 	switch agent {
 	case "claude":
-		listed, loading := s.claudeListed(roots.Wsl, fast)
+		listed, loading := s.claudeListed(roots.Wsl, fast, refresh)
 		return ClaudeModels(roots, listed), loading
 	case "codex":
 		if s.models.codexCatalog != nil {
@@ -1038,16 +1291,17 @@ func (s *Service) agentModels(agent string, roots AgentConfigRoots, fast bool) (
 		}
 		return []AgentModel{}, false
 	case "pi":
-		models, loading := s.listedModels(roots.Wsl, PiListedModels, fast, "pi", "--list-models")
+		models, loading := s.listedModels(roots.Wsl, PiListedModels, opts, "pi", "--list-models")
 		return EnrichPiModelEfforts(models, roots), loading
 	case "omp":
-		return s.listedModels(roots.Wsl, OmpListedModels, fast, "omp", "models", "--json")
+		return s.listedModels(roots.Wsl, OmpListedModels, opts, "omp", "models", "--json")
 	case "agy":
-		return s.listedModels(roots.Wsl, AgyListedModels, fast, "agy", "models")
+		opts.fingerprint = agyTokenFingerprint(roots)
+		return s.listedModels(roots.Wsl, AgyListedModels, opts, "agy", "models")
 	case "opencode": // not warmed: asking starts OpenCode's service
-		return s.listedModels(roots.Wsl, OpencodeListedModels, fast, "opencode", opencodeListArgs(roots)...)
+		return s.listedModels(roots.Wsl, OpencodeListedModels, opts, "opencode", opencodeListArgs(roots)...)
 	case "codebuddy": // no list of its own but the one in its help
-		return s.listedModels(roots.Wsl, CodeBuddyListedModels, fast, "codebuddy", "--help")
+		return s.listedModels(roots.Wsl, CodeBuddyListedModels, opts, "codebuddy", "--help")
 	case "dim":
 		return dimModelsOf(roots), false
 	case "grok":
@@ -1082,20 +1336,23 @@ func (s *Service) AgentModels(agent string) []AgentModel {
 	if s.models.roots != nil {
 		roots = s.models.roots("")
 	}
-	models, _ := s.agentModels(agent, roots, false)
+	models, _ := s.agentModels(agent, roots, false, false)
 	return models
 }
 
-func (s *Service) cachedListedModels(wsl, name string, args ...string) []AgentModel {
+func (s *Service) cachedListedModels(wsl, fingerprint, name string, args ...string) []AgentModel {
 	if s == nil {
 		return nil
 	}
-	key := wslListKey(wsl, strings.Join(append([]string{name}, args...), " "))
+	key := listCacheKey(wslListKey(wsl, strings.Join(append([]string{name}, args...), " ")), fingerprint)
 	m := &s.models
 	m.mu.Lock()
 	s.loadModelsDiskCacheLocked()
 	entry := m.cached[key]
 	m.mu.Unlock()
+	if entry.fingerprint != fingerprint {
+		return nil
+	}
 	return entry.models
 }
 
@@ -1117,15 +1374,15 @@ func (s *Service) effortModels(agent string, roots AgentConfigRoots) []AgentMode
 		}
 		return nil
 	case "pi":
-		return EnrichPiModelEfforts(s.cachedListedModels(roots.Wsl, "pi", "--list-models"), roots)
+		return EnrichPiModelEfforts(s.cachedListedModels(roots.Wsl, "", "pi", "--list-models"), roots)
 	case "omp":
-		return s.cachedListedModels(roots.Wsl, "omp", "models", "--json")
+		return s.cachedListedModels(roots.Wsl, "", "omp", "models", "--json")
 	case "agy":
-		return s.cachedListedModels(roots.Wsl, "agy", "models")
+		return s.cachedListedModels(roots.Wsl, agyTokenFingerprint(roots), "agy", "models")
 	case "opencode":
-		return s.cachedListedModels(roots.Wsl, "opencode", opencodeListArgs(roots)...)
+		return s.cachedListedModels(roots.Wsl, "", "opencode", opencodeListArgs(roots)...)
 	case "codebuddy":
-		return s.cachedListedModels(roots.Wsl, "codebuddy", "--help")
+		return s.cachedListedModels(roots.Wsl, "", "codebuddy", "--help")
 	case "dim":
 		return dimModelsOf(roots)
 	case "grok":
@@ -1258,7 +1515,7 @@ func (s *Service) effortLaunchArgs(agent, cwd, effort string, args []string) []s
 // agentLaunchJS is agentLaunch(): the route's answer, the models with the
 // levels the agent takes and the arguments that start it on them; an agent
 // with no launch can't be started on a pick.
-func (s *Service) agentLaunchJS(agent, cwd, account string, fast bool) *jsonx.Object {
+func (s *Service) agentLaunchJS(agent, cwd, account string, fast, refresh bool) *jsonx.Object {
 	roots := s.modelRoots(cwd)
 	// Resolve only registered IDs on this host. A WSL workspace uses the
 	// distro's own configuration, never a host-side account directory.
@@ -1270,7 +1527,7 @@ func (s *Service) agentLaunchJS(agent, cwd, account string, fast bool) *jsonx.Ob
 			roots.Env = env
 		}
 	}
-	list, loading := s.agentModels(agent, roots, fast)
+	list, loading := s.agentModels(agent, roots, fast, refresh)
 	var problem *jsonx.Object
 	if len(list) == 0 && !loading {
 		problem = s.listProblem(agent, roots).JS()
@@ -1337,7 +1594,8 @@ func (s *Service) agentModelsRoute(w http.ResponseWriter, r *http.Request, _ []b
 	// `current` reads the chat's folder (cwd=, absolute) for its project
 	// settings; one inside WSL has the distro's agent.
 	fast := q["fast"] == "1" || q["fast"] == "true"
-	out := s.agentLaunchJS(agent, q["cwd"], q["account"], fast)
+	refresh := q["refresh"] == "1" || q["refresh"] == "true"
+	out := s.agentLaunchJS(agent, q["cwd"], q["account"], fast, refresh)
 	if s.DB != nil && SupportsPermissionMode(agent) {
 		if s.skipPermissions(r.Context()) {
 			out.Set("defaultPermissionMode", PermissionModeBypass)

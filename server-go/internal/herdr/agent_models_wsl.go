@@ -236,5 +236,9 @@ func (s *Service) listProblem(agent string, roots AgentConfigRoots) *listProblem
 	m := &s.models
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.problems[wslListKey(roots.Wsl, key)]
+	fullKey := wslListKey(roots.Wsl, key)
+	if agent == "agy" {
+		fullKey = listCacheKey(fullKey, agyTokenFingerprint(roots))
+	}
+	return m.problems[fullKey]
 }

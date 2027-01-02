@@ -60,7 +60,7 @@ func TestDimModelList(t *testing.T) {
 	home, _ := dimTestHome(t)
 	s := &Service{}
 	roots := AgentConfigRoots{Home: home, Env: map[string]string{}}
-	list, loading := s.agentModels("dim", roots, false)
+	list, loading := s.agentModels("dim", roots, false, false)
 	if loading || len(list) != 4 {
 		t.Fatalf("%v %+v", loading, list)
 	}
@@ -76,7 +76,7 @@ func TestDimModelList(t *testing.T) {
 		t.Errorf("starts on %+v", c)
 	}
 	roots.Wsl = "Ubuntu"
-	if list, _ := s.agentModels("dim", roots, false); len(list) != 0 {
+	if list, _ := s.agentModels("dim", roots, false, false); len(list) != 0 {
 		t.Errorf("the list of another Dim: %+v", list)
 	}
 }

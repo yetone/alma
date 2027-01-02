@@ -13,6 +13,7 @@
 // Any other agent has no list, and the field stays free text.
 
 import { execFile } from 'child_process';
+import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -65,6 +66,8 @@ export interface AgentConfigRoots {
     managed?: string | null;
     /** Non-blocking cold path: return `current` + `loading: true` immediately if CLI listing isn't cached yet. */
     fast?: boolean;
+    /** Force a fresh synchronous CLI listing, bypassing TTL, SWR, and fast=1. */
+    refresh?: boolean;
     /** Optional disk cache file path for CLI-listed model catalogs (shared with Go server). */
     cacheFile?: string;
 }
@@ -577,14 +580,48 @@ export function grokConfigModels(catalog: AgentModel[], configText: string): Age
 }
 
 const LIST_TTL_MS = 5 * 60_000;
+const AGY_ACCOUNT_LIST_TTL_MS = 60 * 60_000;
+const MAX_SLOTTED_MODELS_PER_BASE = 8;
+const AGY_TOKEN_MAX_READ_BYTES = 64 * 1024;
+const AGY_TOKEN_FILENAMES = ['antigravity-oauth-token-unified', 'antigravity-oauth-token'] as const;
+
+function isStableAccountFingerprint(fp: string): boolean {
+    return fp.includes(':acct:');
+}
+
+function listCacheKey(baseKey: string, fingerprint: string): string {
+    return isStableAccountFingerprint(fingerprint) ? `${baseKey}@${fingerprint}` : baseKey;
+}
+
+function pruneSlottedModels(baseKey: string, keepKey: string): void {
+    const prefix = `${baseKey}@`;
+    const others: Array<{ key: string; at: number }> = [];
+    for (const [k, v] of listCached) {
+        if (k !== keepKey && k.startsWith(prefix)) others.push({ key: k, at: v.at });
+    }
+    if (others.length < MAX_SLOTTED_MODELS_PER_BASE) return;
+    others.sort((a, b) => a.at - b.at || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    const drop = others.length - (MAX_SLOTTED_MODELS_PER_BASE - 1);
+    for (let i = 0; i < drop; i++) listCached.delete(others[i].key);
+}
 
 interface CachedListEntry {
     at: number;
     models: AgentModel[];
+    fingerprint?: string;
+}
+
+interface InflightListRun {
+    promise: Promise<AgentModel[]>;
+    gen: number;
+    fingerprint: string;
+    forced: boolean;
 }
 
 const listCached = new Map<string, CachedListEntry>();
-const listInflight = new Map<string, Promise<AgentModel[]>>();
+const listInflight = new Map<string, InflightListRun>();
+const listLatestGen = new Map<string, number>();
+let listNextGen = 0;
 const loadedDiskCacheFiles = new Set<string>();
 
 type ListRunner = (cmd: string, args: string[]) => Promise<string>;
@@ -602,6 +639,8 @@ export function _setAgentModelsTestHooks(opts: { runner?: ListRunner | null; now
     if (opts.reset) {
         listCached.clear();
         listInflight.clear();
+        listLatestGen.clear();
+        listNextGen = 0;
         loadedDiskCacheFiles.clear();
     }
 }
@@ -645,12 +684,15 @@ function loadDiskCache(cacheFile?: string): void {
     if (!cacheFile || loadedDiskCacheFiles.has(cacheFile)) return;
     loadedDiskCacheFiles.add(cacheFile);
     try {
-        const parsed = JSON.parse(fs.readFileSync(cacheFile, 'utf8')) as { entries?: Record<string, { at?: unknown; models?: unknown }> };
+        const parsed = JSON.parse(fs.readFileSync(cacheFile, 'utf8')) as {
+            entries?: Record<string, { at?: unknown; models?: unknown; fingerprint?: unknown }>;
+        };
         if (!parsed?.entries || typeof parsed.entries !== 'object') return;
         for (const [k, e] of Object.entries(parsed.entries)) {
             if (listCached.has(k) || !e || typeof e.at !== 'number' || !Array.isArray(e.models)) continue;
             const models = e.models.filter((m): m is AgentModel => Boolean(m && typeof m === 'object' && typeof (m as AgentModel).id === 'string' && (m as AgentModel).id));
-            if (models.length) listCached.set(k, { at: e.at, models });
+            const fingerprint = typeof e.fingerprint === 'string' && e.fingerprint ? e.fingerprint : undefined;
+            if (models.length) listCached.set(k, { at: e.at, models, ...(fingerprint ? { fingerprint } : {}) });
         }
     } catch {
         /* no disk cache yet */
@@ -662,68 +704,124 @@ function saveDiskCache(cacheFile?: string): void {
     try {
         const entries: Record<string, CachedListEntry> = {};
         for (const [k, v] of listCached) {
-            if (v.models.length) entries[k] = { at: v.at, models: v.models };
+            if (v.models.length) entries[k] = { at: v.at, models: v.models, ...(v.fingerprint ? { fingerprint: v.fingerprint } : {}) };
         }
         const dir = path.dirname(cacheFile);
         fs.mkdirSync(dir, { recursive: true });
+        const payload = JSON.stringify({ version: 1, entries });
         const tmp = path.join(dir, `agent-models-${process.pid}-${Math.random().toString(36).slice(2)}.tmp`);
-        fs.writeFileSync(tmp, JSON.stringify({ version: 1, entries }));
-        fs.renameSync(tmp, cacheFile);
+        fs.writeFileSync(tmp, payload);
+        try {
+            fs.renameSync(tmp, cacheFile);
+        } catch {
+            try {
+                fs.rmSync(tmp, { force: true });
+            } catch {
+                /* ignore */
+            }
+            fs.writeFileSync(cacheFile, payload);
+        }
     } catch {
         /* non-fatal */
     }
 }
 
-function startListedRefresh(key: string, cmd: string, args: string[], parse: (text: string) => AgentModel[], cacheFile?: string): Promise<AgentModel[]> {
-    const existing = listInflight.get(key);
-    if (existing) return existing;
-    const p = runListCli(cmd, args)
+function startListedRefresh(
+    baseKey: string,
+    cmd: string,
+    args: string[],
+    parse: (text: string) => AgentModel[],
+    opts: { cacheFile?: string; fingerprint?: string; force?: boolean } = {}
+): Promise<AgentModel[]> {
+    const fingerprint = opts.fingerprint ?? '';
+    const slotKey = listCacheKey(baseKey, fingerprint);
+    const force = Boolean(opts.force);
+    const existing = listInflight.get(slotKey);
+    if (existing && existing.fingerprint === fingerprint && (!force || existing.forced || isStableAccountFingerprint(fingerprint))) {
+        return existing.promise;
+    }
+    const gen = ++listNextGen;
+    listLatestGen.set(slotKey, gen);
+    let run!: InflightListRun;
+    const promise = runListCli(cmd, args)
         .then(stdout => (stdout ? parse(stdout) : []))
         .catch(() => [] as AgentModel[])
         .then(models => {
-            if (listInflight.get(key) === p) listInflight.delete(key);
-            if (models.length) {
-                listCached.set(key, { at: nowMs(), models });
-                saveDiskCache(cacheFile);
+            if (listInflight.get(slotKey) === run) listInflight.delete(slotKey);
+            if (listLatestGen.get(slotKey) === gen) {
+                if (models.length) {
+                    listCached.set(slotKey, { at: nowMs(), models, ...(fingerprint ? { fingerprint } : {}) });
+                    if (isStableAccountFingerprint(fingerprint)) pruneSlottedModels(baseKey, slotKey);
+                    saveDiskCache(opts.cacheFile);
+                }
+                return models;
+            }
+            const newer = listInflight.get(slotKey);
+            if (newer && newer !== run && newer.fingerprint === fingerprint) {
+                return newer.promise;
+            }
+            const committed = listCached.get(slotKey);
+            if (committed && committed.models.length && (committed.fingerprint ?? '') === fingerprint) {
+                return committed.models;
             }
             return models;
         });
-    listInflight.set(key, p);
-    return p;
+    run = { promise, gen, fingerprint, forced: force };
+    listInflight.set(slotKey, run);
+    return promise;
 }
 
 /**
- * What an agent's own command lists, kept 5 minutes in memory and persisted
- * on disk across restarts. Stale entries return immediately while refreshing
- * in the background (stale-while-revalidate), and failed refreshes keep the
- * last good list. With `fast: true` on a cold miss (nothing cached yet), the
- * refresh starts in the background and `{ models: [], loading: true }` returns
- * immediately so callers can render `current` without waiting on slow CLIs.
+ * What an agent's own command lists, kept 5 minutes in memory (1 hour per
+ * account for stable agy account slots) and persisted on disk across restarts.
+ * Stale entries return immediately while refreshing in the background
+ * (stale-while-revalidate), and failed refreshes keep the last good list. With
+ * `fast: true` on a cold miss (nothing cached yet), the refresh starts in the
+ * background and `{ models: [], loading: true }` returns immediately so
+ * callers can render `current` without waiting on slow CLIs. With
+ * `refresh: true`, TTL/SWR and `fast` are bypassed and a fresh synchronous
+ * fetch runs. If a cached entry's token fingerprint differs from
+ * `opts.fingerprint`, it is invalidated as a miss (not SWR); stable
+ * per-account fingerprints keep separate slots so switching back to a
+ * previously seen account hits cache immediately.
  */
 async function listedModels(
     cmd: string,
     args: string[],
     parse: (text: string) => AgentModel[],
-    opts: { fast?: boolean; cacheFile?: string } = {}
+    opts: { fast?: boolean; refresh?: boolean; cacheFile?: string; fingerprint?: string } = {}
 ): Promise<{ models: AgentModel[]; loading: boolean }> {
-    const key = [cmd, ...args].join(' ');
+    const baseKey = [cmd, ...args].join(' ');
+    const fingerprint = opts.fingerprint ?? '';
+    const slotKey = listCacheKey(baseKey, fingerprint);
+    const ttl = isStableAccountFingerprint(fingerprint) ? AGY_ACCOUNT_LIST_TTL_MS : LIST_TTL_MS;
     loadDiskCache(opts.cacheFile);
-    const cached = listCached.get(key);
-    if (cached && cached.models.length) {
-        if (nowMs() - cached.at >= LIST_TTL_MS) {
-            void startListedRefresh(key, cmd, args, parse, opts.cacheFile);
-        }
-        return { models: cached.models, loading: false };
+    const cached = listCached.get(slotKey);
+    if (cached && (cached.fingerprint ?? '') !== fingerprint) {
+        listCached.delete(slotKey);
     }
-    const inflight = startListedRefresh(key, cmd, args, parse, opts.cacheFile);
-    if (opts.fast) return { models: [], loading: true };
+    if (!opts.refresh) {
+        const valid = listCached.get(slotKey);
+        if (valid && valid.models.length) {
+            if (nowMs() - valid.at >= ttl) {
+                void startListedRefresh(baseKey, cmd, args, parse, { cacheFile: opts.cacheFile, fingerprint });
+            }
+            return { models: valid.models, loading: false };
+        }
+    }
+    const inflight = startListedRefresh(baseKey, cmd, args, parse, {
+        cacheFile: opts.cacheFile,
+        fingerprint,
+        force: opts.refresh,
+    });
+    if (opts.fast && !opts.refresh) return { models: [], loading: true };
     return { models: await inflight, loading: false };
 }
 
 /** Starts non-blocking background refreshes for installed CLI-listed agents whose cache is missing or stale. */
 export function warmAgentModels(installed: readonly string[], cacheFile?: string): void {
     for (const agent of installed) {
-        if (agent === 'agy') void listedModels('agy', ['models'], agyListedModels, { fast: true, cacheFile });
+        if (agent === 'agy') void listedModels('agy', ['models'], agyListedModels, { fast: true, cacheFile, fingerprint: agyTokenFingerprint() });
         else if (agent === 'omp') void listedModels('omp', ['models', '--json'], ompListedModels, { fast: true, cacheFile });
         else if (agent === 'pi') void listedModels('pi', ['--list-models'], piListedModels, { fast: true, cacheFile });
     }
@@ -733,7 +831,7 @@ async function agentModelsWithLoading(agent: string, roots: AgentConfigRoots = {
     const hasRoots = roots.env !== undefined || roots.home !== undefined;
     const env = roots.env ?? process.env;
     const home = roots.home ?? os.homedir();
-    const listOpts = { fast: roots.fast, cacheFile: roots.cacheFile };
+    const listOpts = { fast: roots.fast, refresh: roots.refresh, cacheFile: roots.cacheFile };
     switch (agent) {
         case 'claude':
             return { models: claudeModels(roots), loading: false };
@@ -755,7 +853,7 @@ async function agentModelsWithLoading(agent: string, roots: AgentConfigRoots = {
         case 'omp':
             return listedModels('omp', ['models', '--json'], ompListedModels, listOpts);
         case 'agy':
-            return listedModels('agy', ['models'], agyListedModels, listOpts);
+            return listedModels('agy', ['models'], agyListedModels, { ...listOpts, fingerprint: agyTokenFingerprint(roots) });
         case 'grok': {
             const gHome = hasRoots ? grokHomeDir(env, home) : grokHomeDir();
             let catalog: AgentModel[] = [];
@@ -1188,15 +1286,7 @@ function agySplit(raw: string): { base: string; effort?: string } {
     return { base: raw };
 }
 
-/**
- * What Antigravity (`agy`) starts on with no `--model` / `--effort`:
- * `settings.json`'s `model` (and optional `effort`) under its app data dir
- * (`$ANTIGRAVITY_APP_DATA_DIR`, `$JETSKI_APP_DATA_DIR`, or
- * `${ANTIGRAVITY_GEMINI_DIR:-~/.gemini}/antigravity-cli`), matched against
- * `agy models` so a saved label like `"Gemini 4 Neon (XHigh)"` resolves to
- * its id and effort.
- */
-export function agyCurrent(roots: AgentConfigRoots = {}, models: AgentModel[] = []): AgentCurrent {
+function agyAppDataDirs(roots: AgentConfigRoots = {}): string[] {
     const env = roots.env ?? process.env;
     const home = roots.home ?? os.homedir();
     const geminiDir = env.ANTIGRAVITY_GEMINI_DIR?.trim() ? expandHome(env.ANTIGRAVITY_GEMINI_DIR.trim(), home) : path.join(home, '.gemini');
@@ -1206,6 +1296,66 @@ export function agyCurrent(roots: AgentConfigRoots = {}, models: AgentModel[] = 
         const d = expandHome(raw, home);
         if (!dirs.includes(d)) dirs.push(d);
     }
+    return dirs;
+}
+
+function agyTokenAccountTag(filePath: string, size: bigint): string {
+    if (size <= 0n || size > BigInt(AGY_TOKEN_MAX_READ_BYTES)) return '';
+    try {
+        const raw = fs.readFileSync(filePath, 'utf8');
+        const obj = JSON.parse(raw) as Record<string, unknown> | null;
+        if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return '';
+        const email = (
+            (typeof obj.id_token_email === 'string' ? obj.id_token_email.trim() : '') ||
+            (typeof obj.email === 'string' ? obj.email.trim() : '')
+        ).toLowerCase();
+        const tok = obj.token && typeof obj.token === 'object' && !Array.isArray(obj.token) ? (obj.token as Record<string, unknown>) : null;
+        const refresh =
+            (typeof tok?.refresh_token === 'string' ? tok.refresh_token.trim() : '') ||
+            (typeof obj.refresh_token === 'string' ? obj.refresh_token.trim() : '');
+        if (!email && !refresh) return '';
+        return crypto.createHash('sha256').update(`${email}\0${refresh}`).digest('hex').slice(0, 16);
+    } catch {
+        return '';
+    }
+}
+
+function agyTokenFingerprint(roots: AgentConfigRoots = {}): string {
+    for (const d of agyAppDataDirs(roots)) {
+        let bestPath = '';
+        let bestStat: fs.BigIntStats | null = null;
+        for (const name of AGY_TOKEN_FILENAMES) {
+            const p = path.join(d, name);
+            try {
+                const st = fs.statSync(p, { bigint: true });
+                if (!st.isFile()) continue;
+                if (!bestStat || st.mtimeNs > bestStat.mtimeNs) {
+                    bestPath = p;
+                    bestStat = st;
+                }
+            } catch {
+                /* missing or unreadable */
+            }
+        }
+        if (!bestStat) continue;
+        const dirTag = crypto.createHash('sha256').update(path.resolve(d)).digest('hex').slice(0, 12);
+        const acctTag = agyTokenAccountTag(bestPath, bestStat.size);
+        if (acctTag) return `${dirTag}:acct:${acctTag}`;
+        return `${dirTag}:${bestStat.mtimeNs}:${bestStat.size}`;
+    }
+    return '';
+}
+
+/**
+ * What Antigravity (`agy`) starts on with no `--model` / `--effort`:
+ * `settings.json`'s `model` (and optional `effort`) under its app data dir
+ * (`$ANTIGRAVITY_APP_DATA_DIR`, `$JETSKI_APP_DATA_DIR`, or
+ * `${ANTIGRAVITY_GEMINI_DIR:-~/.gemini}/antigravity-cli`), matched against
+ * `agy models` so a saved label like `"Gemini 4 Neon (XHigh)"` resolves to
+ * its id and effort.
+ */
+export function agyCurrent(roots: AgentConfigRoots = {}, models: AgentModel[] = []): AgentCurrent {
+    const dirs = agyAppDataDirs(roots);
     let settings: Record<string, unknown> | null = null;
     for (const d of dirs) {
         const obj = readJsonObject(path.join(d, 'settings.json'));
@@ -1485,9 +1635,12 @@ function cachedModelsForEffort(agent: string, roots: AgentConfigRoots): AgentMod
         case 'omp':
             loadDiskCache(roots.cacheFile);
             return listCached.get('omp models --json')?.models ?? [];
-        case 'agy':
+        case 'agy': {
             loadDiskCache(roots.cacheFile);
-            return listCached.get('agy models')?.models ?? [];
+            const fp = agyTokenFingerprint(roots);
+            const cached = listCached.get(listCacheKey('agy models', fp));
+            return cached && (cached.fingerprint ?? '') === fp ? cached.models : [];
+        }
         case 'grok': {
             const gHome = hasRoots ? grokHomeDir(env, home) : grokHomeDir();
             const catRaw = readText(path.join(gHome, 'models_cache.json'));

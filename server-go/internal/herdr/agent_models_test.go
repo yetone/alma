@@ -174,7 +174,10 @@ func TestAgentModels(t *testing.T) {
 		"AGY_CLI_DISABLE_AUTO_UPDATE: 'true'",
 		"execFile(bin, args, { timeout: 20_000, maxBuffer: 8 << 20, windowsHide: true, shell: process.platform === 'win32', env }, (err, stdout) =>",
 		"return listedModels('omp', ['models', '--json'], ompListedModels, listOpts);",
-		"return listedModels('agy', ['models'], agyListedModels, listOpts);",
+		"return listedModels('agy', ['models'], agyListedModels, { ...listOpts, fingerprint: agyTokenFingerprint(roots) });",
+		"function agyTokenFingerprint(roots: AgentConfigRoots = {}): string {",
+		"antigravity-oauth-token",
+		"if (opts.fast && !opts.refresh) return { models: [], loading: true };",
 		"codex: { efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'], model: ['-m', '{model}'], effort: ['-c', 'model_reasoning_effort={effort}'] },",
 		"grok: { efforts: ['low', 'medium', 'high', 'xhigh'], model: ['-m', '{model}'], effort: ['--reasoning-effort', '{effort}'] },",
 		"const EFFORT_ORDER = ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];",
@@ -243,7 +246,8 @@ func TestAgentModels(t *testing.T) {
 		}
 	}
 	if idx := readNodeSource(t, "index.ts"); !strings.Contains(idx, "const fast = req.query.fast === '1' || req.query.fast === 'true';") ||
-		!strings.Contains(idx, "const result = await agentLaunch(agent, { cwd, fast, cacheFile });") {
+		!strings.Contains(idx, "const refresh = req.query.refresh === '1' || req.query.refresh === 'true';") ||
+		!strings.Contains(idx, "const result = await agentLaunch(agent, { cwd, fast, refresh, cacheFile });") {
 		t.Error("index.ts /api/herdr/models changed")
 	}
 }

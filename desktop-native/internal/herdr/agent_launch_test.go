@@ -200,6 +200,13 @@ func TestAgentLaunchAccountRequests(t *testing.T) {
 			t.Errorf("wrong catalog request %s", r.URL)
 		}
 		w.Header().Set("Content-Type", "application/json")
+		if q.Get("refresh") == "1" {
+			if q.Has("fast") {
+				t.Errorf("refresh request must not send fast: %s", r.URL)
+			}
+			w.Write([]byte(`{"models":[{"id":"fresh-demo"}]}`))
+			return
+		}
 		if q.Get("fast") == "1" {
 			w.Write([]byte(`{"loading":true}`))
 			return
@@ -213,5 +220,37 @@ func TestAgentLaunchAccountRequests(t *testing.T) {
 	}
 	if l, ok := b.AgentLaunchOf(t.Context(), "codex", "/my project", "work+second"); !ok || l.Model("demo") == nil {
 		t.Fatal("full request failed")
+	}
+	if l, ok := b.AgentLaunchOfRefresh(t.Context(), "codex", "/my project", "work+second"); !ok || l.Model("fresh-demo") == nil || l.Model("demo") != nil {
+		t.Fatalf("refresh request failed: ok=%v opts=%+v", ok, l)
+	}
+}
+
+func TestAgentLaunchRefreshQuery(t *testing.T) {
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.URL.RawQuery)
+		q := r.URL.Query()
+		w.Header().Set("Content-Type", "application/json")
+		if q.Get("refresh") == "1" {
+			if q.Has("fast") {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			w.Write([]byte(`{"models":[{"id":"fresh"}]}`))
+			return
+		}
+		w.Write([]byte(`{"models":[{"id":"cached"}]}`))
+	}))
+	defer srv.Close()
+	b := &ChatBackend{Base: srv.URL, HTTP: srv.Client()}
+	if l, ok := b.AgentLaunchOf(t.Context(), "agy", "/repo", ""); !ok || l.Model("cached") == nil {
+		t.Fatalf("regular request: ok=%v opts=%+v", ok, l)
+	}
+	if l, ok := b.AgentLaunchOfRefresh(t.Context(), "agy", "/repo", ""); !ok || l.Model("fresh") == nil {
+		t.Fatalf("refresh request: ok=%v opts=%+v", ok, l)
+	}
+	if len(seen) != 2 || seen[0] != "agent=agy&cwd=%2Frepo" || seen[1] != "agent=agy&cwd=%2Frepo&refresh=1" {
+		t.Fatalf("unexpected queries: %v", seen)
 	}
 }

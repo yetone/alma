@@ -20,10 +20,11 @@ const (
 	claudeListRequest = `{"type":"control_request","request_id":"alma-models","request":{"subtype":"initialize"}}` + "\n"
 	// Each ask starts Claude Code for a moment, and its list seldom changes.
 	claudeListTTL = 30 * time.Minute
-	// How long an answer waits for the first list; without it, it has the
-	// aliases, as it always had.
-	claudeListWait = 8 * time.Second
 )
+
+// How long an answer waits for the first list; without it, it has the
+// aliases, as it always had.
+var claudeListWait = 8 * time.Second
 
 // claudeListArgs start Claude Code for the handshake alone. Its hooks and
 // the scripts that fetch keys or sign in to a cloud are off: they are the
@@ -131,30 +132,39 @@ func claudeBuiltIns(listed []AgentModel) []AgentModel {
 
 // claudeListed is Claude Code's list, kept claudeListTTL and refreshed
 // behind the last one, as listedModels; loading while there is none yet. A
-// Claude Code that can't answer isn't asked again for piModelsTTL. wsl is the
-// distro whose Claude Code it is, "" for this computer's.
-func (s *Service) claudeListed(wsl string, fast bool) ([]AgentModel, bool) {
+// Claude Code that can't answer isn't asked again for piModelsTTL. When
+// refresh is true, both TTL/cooldown and fast are bypassed for a fresh
+// synchronous handshake. wsl is the distro whose Claude Code it is, "" for
+// this computer's.
+func (s *Service) claudeListed(wsl string, fast, refresh bool) ([]AgentModel, bool) {
 	m, key := &s.models, wslListKey(wsl, claudeListKey)
 	m.mu.Lock()
 	s.loadModelsDiskCacheLocked()
 	entry, now := m.cached[key], s.clock()
 	failed, hasFailed := m.failed[key]
-	if len(entry.models) > 0 && now.Sub(entry.at) < claudeListTTL || hasFailed && now.Sub(failed) < piModelsTTL {
+	if !refresh && (len(entry.models) > 0 && now.Sub(entry.at) < claudeListTTL || hasFailed && now.Sub(failed) < piModelsTTL) {
 		m.mu.Unlock()
 		return entry.models, false
 	}
-	run := s.startModelsRefreshLocked(wsl, claudeListKey, ClaudeListedModels, "claude", claudeListArgs)
+	mode := listRefreshSWR
+	if refresh {
+		mode = listRefreshForced
+	}
+	run := s.startModelsRefreshLocked(wsl, claudeListKey, ClaudeListedModels, "claude", claudeListArgs, "", mode)
 	m.mu.Unlock()
-	if len(entry.models) > 0 {
+	if !refresh && len(entry.models) > 0 {
 		return entry.models, false
 	}
-	if fast {
+	if fast && !refresh {
 		return nil, true
 	}
-	select {
-	case <-run.done:
-		return run.models, false
-	case <-time.After(claudeListWait):
-		return nil, true
+	wait := claudeListWait
+	if refresh {
+		wait = listRefreshWait
 	}
+	models, loading := s.waitListedRun(key, run, "", wait)
+	if !loading && len(models) == 0 && len(entry.models) > 0 {
+		return entry.models, false
+	}
+	return models, loading
 }

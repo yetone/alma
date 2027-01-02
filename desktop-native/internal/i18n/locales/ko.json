@@ -6814,6 +6814,7 @@
             "accountOf": "계정: {{name}}",
             "defaultEffort": "기본값",
             "search": "모델 검색",
+            "refreshModels": "모델 새로 고침",
             "noModels": "모델이 없어요",
             "problem": {
                 "missing": "그곳에는 {{name}} 프로그램이 설치되어 있지 않아요",

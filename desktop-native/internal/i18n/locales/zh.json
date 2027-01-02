@@ -6801,6 +6801,7 @@
             "accountOf": "账号：{{name}}",
             "defaultEffort": "默认",
             "search": "搜索模型",
+            "refreshModels": "刷新模型列表",
             "noModels": "没有找到模型",
             "problem": {
                 "missing": "那边没有安装 {{name}}",

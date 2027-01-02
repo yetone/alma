@@ -228,3 +228,134 @@ func TestClaudeListCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestClaudeListedRefreshBypass(t *testing.T) {
+	dir, none := t.TempDir(), ""
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	var runs atomic.Int32
+	var out atomic.Value
+	out.Store("")
+
+	makeSvc := func() *Service {
+		s := &Service{DataDir: dir, now: func() time.Time { return now }}
+		s.models.roots = func(cwd string) AgentConfigRoots {
+			return AgentConfigRoots{Env: map[string]string{}, Home: filepath.Join(dir, "home"), Cwd: cwd, Managed: &none}
+		}
+		s.models.list = func(name string, args ...string) (string, error) {
+			if name != "claude" || !slices.Equal(args, claudeListArgs) {
+				t.Errorf("asked %s %q", name, args)
+			}
+			runs.Add(1)
+			if a := out.Load().(string); a != "" {
+				return a, nil
+			}
+			return "", errors.New("claude unavailable")
+		}
+		return s
+	}
+	get := func(s *Service, q string) string {
+		w := httptest.NewRecorder()
+		if err := s.agentModelsRoute(w, httptest.NewRequest("GET", "/api/herdr/models?agent=claude"+q, nil), nil, false); err != nil {
+			t.Fatal(err)
+		}
+		return w.Body.String()
+	}
+
+	s := makeSvc()
+	// 1. Trigger a failure so claude enters the 5m failure cooldown.
+	if got := get(s, ""); !strings.Contains(got, `{"id":"sonnet","label":"Sonnet"}`) || runs.Load() != 1 {
+		t.Fatalf("initial failure: runs=%d body=%s", runs.Load(), got)
+	}
+	// Within 5m failure cooldown, non-refresh call does not retry even after claude recovers.
+	out.Store(claudeAnswer)
+	if got := get(s, ""); strings.Contains(got, "Sonnet 5.6") || runs.Load() != 1 {
+		t.Fatalf("cooldown should suppress non-refresh retry: runs=%d body=%s", runs.Load(), got)
+	}
+	// ?refresh=1 bypasses the 5m failure cooldown and synchronously returns the fresh handshake list.
+	if got := get(s, "&refresh=1"); !strings.Contains(got, `{"id":"sonnet","label":"Sonnet 5.6"}`) || strings.Contains(got, `"loading"`) || runs.Load() != 2 {
+		t.Fatalf("refresh=1 must bypass failure cooldown: runs=%d body=%s", runs.Load(), got)
+	}
+
+	// 2. Within 30m TTL, non-refresh call hits cache (0 extra runs).
+	updatedAnswer := `{"type":"control_response","response":{"subtype":"success","request_id":"alma-models","response":{"models":[` +
+		`{"value":"opus","resolvedModel":"claude-opus-5-7","displayName":"Opus"},` +
+		`{"value":"sonnet","resolvedModel":"claude-sonnet-5-7","displayName":"Sonnet"}]}}}` + "\n"
+	out.Store(updatedAnswer)
+	if got := get(s, ""); !strings.Contains(got, `{"id":"sonnet","label":"Sonnet 5.6"}`) || runs.Load() != 2 {
+		t.Fatalf("fresh 30m TTL cache should hit: runs=%d body=%s", runs.Load(), got)
+	}
+
+	// ?refresh=true&fast=1 bypasses 30m TTL, SWR, and fast=1, runs synchronously, and persists updated models.
+	if got := get(s, "&fast=1&refresh=true"); !strings.Contains(got, `{"id":"sonnet","label":"Sonnet 5.7"}`) || strings.Contains(got, `"loading"`) || runs.Load() != 3 {
+		t.Fatalf("refresh=true must bypass 30m TTL and fast=1: runs=%d body=%s", runs.Load(), got)
+	}
+
+	// Fresh Service reloads persisted updated Claude models from disk with zero extra runs.
+	s2 := makeSvc()
+	if got := get(s2, ""); !strings.Contains(got, `{"id":"sonnet","label":"Sonnet 5.7"}`) || runs.Load() != 3 {
+		t.Fatalf("reloaded disk cache should have refreshed Claude models: runs=%d body=%s", runs.Load(), got)
+	}
+
+	// 3. Transient handshake failure on explicit ?refresh=1 preserves the cached enriched list instead of downgrading to bare aliases.
+	out.Store("")
+	if got := get(s2, "&refresh=1"); !strings.Contains(got, `{"id":"sonnet","label":"Sonnet 5.7"}`) || strings.Contains(got, `"loading"`) || runs.Load() != 4 {
+		t.Fatalf("failed refresh=1 must preserve cached enriched Claude models: runs=%d body=%s", runs.Load(), got)
+	}
+}
+
+func TestClaudeListedRefreshWait(t *testing.T) {
+	if claudeListWait != 8*time.Second || listWait != 25*time.Second || listRefreshWait != listTimeout+5*time.Second {
+		t.Fatalf("unexpected default waits: claudeListWait=%v listWait=%v listRefreshWait=%v", claudeListWait, listWait, listRefreshWait)
+	}
+	origClaudeWait, origListWait, origRefreshWait := claudeListWait, listWait, listRefreshWait
+	claudeListWait = 25 * time.Millisecond
+	listWait = 50 * time.Millisecond
+	listRefreshWait = 500 * time.Millisecond
+	t.Cleanup(func() {
+		claudeListWait = origClaudeWait
+		listWait = origListWait
+		listRefreshWait = origRefreshWait
+	})
+
+	newSvc := func(delay time.Duration) *Service {
+		dir, none := t.TempDir(), ""
+		s := &Service{DataDir: dir}
+		s.models.roots = func(cwd string) AgentConfigRoots {
+			return AgentConfigRoots{Env: map[string]string{}, Home: filepath.Join(dir, "home"), Cwd: cwd, Managed: &none}
+		}
+		s.models.list = func(name string, args ...string) (string, error) {
+			time.Sleep(delay)
+			return claudeAnswer, nil
+		}
+		return s
+	}
+	get := func(s *Service, q string) string {
+		w := httptest.NewRecorder()
+		if err := s.agentModelsRoute(w, httptest.NewRequest("GET", "/api/herdr/models?agent=claude"+q, nil), nil, false); err != nil {
+			t.Fatal(err)
+		}
+		return w.Body.String()
+	}
+
+	// Non-refresh cold call times out at claudeListWait (25ms) while handshake takes 120ms.
+	s1 := newSvc(120 * time.Millisecond)
+	if got := get(s1, ""); !strings.Contains(got, `"loading":true`) || strings.Contains(got, "Sonnet 5.6") {
+		t.Fatalf("non-refresh should time out at claudeListWait: %s", got)
+	}
+	// Wait for s1 background goroutine to settle before TempDir cleanup.
+	for range 200 {
+		s1.models.mu.Lock()
+		n := len(s1.models.inflight)
+		s1.models.mu.Unlock()
+		if n == 0 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	// Explicit refresh=1 waits up to listRefreshWait (500ms, past both claudeListWait and listWait) and returns full list.
+	s2 := newSvc(120 * time.Millisecond)
+	if got := get(s2, "&refresh=1"); !strings.Contains(got, `{"id":"sonnet","label":"Sonnet 5.6"}`) || strings.Contains(got, `"loading"`) {
+		t.Fatalf("refresh=1 should wait up to listRefreshWait and return fresh models: %s", got)
+	}
+}

@@ -215,12 +215,12 @@ func (s *Service) OpencodeModels() *OpencodeModels {
 			if again {
 				key := strings.Join(append([]string{"opencode"}, args...), " ")
 				s.models.mu.Lock()
-				run := s.startModelsRefreshLocked("", key, OpencodeListedModels, "opencode", args)
+				run := s.startModelsRefreshLocked("", key, OpencodeListedModels, "opencode", args, "", listRefreshSupersede)
 				s.models.mu.Unlock()
 				<-run.done
 				return run.models
 			}
-			models, _ := s.listedModels("", OpencodeListedModels, false, "opencode", args...)
+			models, _ := s.listedModels("", OpencodeListedModels, listModelsOpts{}, "opencode", args...)
 			return models
 		},
 		Problem: func(dir string) string {
