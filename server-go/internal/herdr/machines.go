@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os/exec"
 	"path"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -21,6 +22,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/fsbrowse"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodepath"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/sshlogin"
 )
@@ -64,10 +66,105 @@ func farFolderScript(dir string) (string, bool) {
 	return "cd -- " + at + " 2>/dev/null || exit 3\npwd\n", true
 }
 
+func isWinDrivePath(p string) bool {
+	return len(p) >= 3 && ((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) && p[1] == ':' && (p[2] == '\\' || p[2] == '/')
+}
+
+func isWinUNCPath(p string) bool {
+	if !strings.HasPrefix(p, `\\`) {
+		return false
+	}
+	server, after, ok := strings.Cut(p[2:], `\`)
+	if !ok || server == "" {
+		return false
+	}
+	share, _, _ := strings.Cut(after, `\`)
+	return share != ""
+}
+
+func isWinAbsPath(p string) bool {
+	return isWinDrivePath(p) || isWinUNCPath(p)
+}
+
+func safeWinCmdPath(p string) bool {
+	return !strings.ContainsAny(p, "\"%\r\n\x00")
+}
+
+// farFolderWinScript prints the folder dir names on a remote Windows machine
+// via cmd.exe (herdr-core's shell_line runs `cmd.exe /d /s /c <line>`).
+// "" and "~" are %USERPROFILE%, "~/x" and "~\x" are under it. Drive paths
+// use `if exist ... (cd /d ... && cd) else (exit /b 3)` so cmd prints the
+// resolved path with no `2>nul` redirection (which POSIX sh would turn into
+// a literal file named "nul"); UNC paths print OK because cmd cannot cd to
+// a UNC directory. Returns ok=false for paths that are not Windows paths or
+// cannot be quoted safely for cmd.exe.
+func farFolderWinScript(dir string) (line, unc string, ok bool) {
+	switch {
+	case dir == "" || dir == "~":
+		return `if exist "%USERPROFILE%\" (cd /d "%USERPROFILE%" && cd) else (exit /b 3)`, "", true
+	case strings.HasPrefix(dir, "~/") || strings.HasPrefix(dir, `~\`):
+		sub := strings.ReplaceAll(dir[2:], "/", `\`)
+		if !safeWinCmdPath(sub) {
+			return "", "", false
+		}
+		target := strings.TrimRight(`%USERPROFILE%\`+sub, `\`)
+		return `if exist "` + target + `\" (cd /d "` + target + `" && cd) else (exit /b 3)`, "", true
+	case isWinDrivePath(dir):
+		win := strings.ReplaceAll(dir, "/", `\`)
+		if !safeWinCmdPath(win) {
+			return "", "", false
+		}
+		check := strings.TrimRight(win, `\`) + `\`
+		return `if exist "` + check + `" (cd /d "` + win + `" && cd) else (exit /b 3)`, "", true
+	case isWinUNCPath(dir):
+		win := strings.ReplaceAll(dir, "/", `\`)
+		if !safeWinCmdPath(win) {
+			return "", "", false
+		}
+		check := strings.TrimRight(win, `\`) + `\`
+		return `if exist "` + check + `" (echo OK) else (exit /b 3)`, win, true
+	default:
+		return "", "", false
+	}
+}
+
+func parseWinFolderOut(res MachineResult, unc string) (string, bool) {
+	if res.Code != 0 {
+		return "", false
+	}
+	out := strings.TrimRight(string(res.Stdout), "\r\n")
+	if unc != "" && out == "OK" {
+		return unc, true
+	}
+	if isWinAbsPath(out) {
+		return strings.ReplaceAll(out, "/", `\`), true
+	}
+	if msysDriveRe.MatchString(out) {
+		return windowsPathOfMsys(out), true
+	}
+	return "", false
+}
+
 // farFolder is dir on machine as an absolute path there. Herdr Core starts a
 // shell in the folder as it is given, so "~/app" was a folder named "~".
+// Remote POSIX machines run farFolderScript; Windows machines (whose
+// herdr-core runs machine.exec through cmd.exe) run farFolderWinScript.
 func (s *CoreSource) farFolder(machine, dir string) (string, error) {
 	none := &RPCError{Code: "no_such_folder", Message: "no folder " + dir + " on " + machine}
+	if isWinAbsPath(dir) || strings.HasPrefix(dir, `~\`) {
+		line, unc, ok := farFolderWinScript(dir)
+		if !ok {
+			return "", none
+		}
+		res, err := s.exec(machine, line, 20)
+		if err != nil {
+			return "", err
+		}
+		if out, ok := parseWinFolderOut(res, unc); ok {
+			return out, nil
+		}
+		return "", none
+	}
 	line, ok := farFolderScript(dir)
 	if !ok {
 		return "", none
@@ -76,11 +173,27 @@ func (s *CoreSource) farFolder(machine, dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	out := strings.TrimSuffix(string(res.Stdout), "\n")
-	if res.Code != 0 || !strings.HasPrefix(out, "/") {
-		return "", none
+	out := strings.TrimRight(string(res.Stdout), "\r\n")
+	if res.Code == 0 {
+		if isWinAbsPath(out) {
+			return strings.ReplaceAll(out, "/", `\`), nil
+		}
+		if strings.HasPrefix(out, "/") {
+			return out, nil
+		}
 	}
-	return out, nil
+	if dir == "" || dir == "~" || strings.HasPrefix(dir, "~/") {
+		if wline, unc, ok := farFolderWinScript(dir); ok {
+			wres, werr := s.exec(machine, wline, 20)
+			if werr != nil {
+				return "", werr
+			}
+			if wout, ok := parseWinFolderOut(wres, unc); ok {
+				return wout, nil
+			}
+		}
+	}
+	return "", none
 }
 
 // createOn is workspace.create with a machine: a workspace in a folder of
@@ -416,6 +529,198 @@ func lastErrLine(out []byte, or string) string {
 	return or
 }
 
+const (
+	winDirsHomeMarker   = "__ALMA_HOME__"
+	winDirsPathMarker   = "__ALMA_PATH__"
+	winDirsDrivesMarker = "__ALMA_DRIVES__"
+	winDirsListMarker   = "__ALMA_DIRS__"
+	machineDirsMaxBytes = 1048576
+)
+
+func isWinDriveLetterOnly(p string) bool {
+	return len(p) == 2 && ((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) && p[1] == ':'
+}
+
+func cleanWinAbsPath(p string) string {
+	win := strings.ReplaceAll(p, "/", `\`)
+	switch {
+	case isWinDrivePath(win):
+		if len(win) == 3 {
+			return win
+		}
+		trimmed := strings.TrimRight(win, `\`)
+		if len(trimmed) == 2 {
+			return trimmed + `\`
+		}
+		return trimmed
+	case isWinUNCPath(win):
+		trimmed := strings.Trim(win, `\`)
+		if strings.Count(trimmed, `\`) == 1 {
+			return `\\` + trimmed + `\`
+		}
+		return `\\` + trimmed
+	default:
+		return win
+	}
+}
+
+// machineDirsWinScript lists home, resolved folder path, drives, and direct
+// subfolders (excluding hidden/system directories) on a remote Windows machine
+// via cmd.exe. Avoids 2>nul redirection so a POSIX fallback leaves no stray nul
+// file. UNC paths list without cd /d and print OK because cmd cannot cd to UNC.
+func machineDirsWinScript(dir string) (line, unc string, ok bool) {
+	head := `chcp 65001 >nul & `
+	tail := `& echo ` + winDirsDrivesMarker + `& fsutil fsinfo drives & echo ` + winDirsListMarker + `& `
+	switch {
+	case dir == "" || dir == "~":
+		return `if exist "%USERPROFILE%\" (` + head + `cd /d "%USERPROFILE%" && echo ` + winDirsHomeMarker + `& echo %USERPROFILE%& echo ` + winDirsPathMarker + `& cd` + tail + `dir /b /a:d-s-h & exit /b 0) else (exit /b 3)`, "", true
+	case strings.HasPrefix(dir, "~/") || strings.HasPrefix(dir, `~\`):
+		sub := strings.ReplaceAll(dir[2:], "/", `\`)
+		if !safeWinCmdPath(sub) {
+			return "", "", false
+		}
+		target := strings.TrimRight(`%USERPROFILE%\`+sub, `\`)
+		return `if exist "` + target + `\" (` + head + `cd /d "` + target + `" && echo ` + winDirsHomeMarker + `& echo %USERPROFILE%& echo ` + winDirsPathMarker + `& cd` + tail + `dir /b /a:d-s-h & exit /b 0) else (exit /b 3)`, "", true
+	case isWinDriveLetterOnly(dir):
+		win := strings.ToUpper(dir) + `\`
+		return `if exist "` + win + `" (` + head + `cd /d "` + win + `" && echo ` + winDirsHomeMarker + `& echo %USERPROFILE%& echo ` + winDirsPathMarker + `& cd` + tail + `dir /b /a:d-s-h & exit /b 0) else (exit /b 3)`, "", true
+	case isWinDrivePath(dir):
+		win := strings.ReplaceAll(dir, "/", `\`)
+		if !safeWinCmdPath(win) {
+			return "", "", false
+		}
+		check := strings.TrimRight(win, `\`) + `\`
+		return `if exist "` + check + `" (` + head + `cd /d "` + win + `" && echo ` + winDirsHomeMarker + `& echo %USERPROFILE%& echo ` + winDirsPathMarker + `& cd` + tail + `dir /b /a:d-s-h & exit /b 0) else (exit /b 3)`, "", true
+	case isWinUNCPath(dir):
+		win := cleanWinAbsPath(dir)
+		if !safeWinCmdPath(win) {
+			return "", "", false
+		}
+		check := strings.TrimRight(win, `\`) + `\`
+		return `if exist "` + check + `" (` + head + `echo ` + winDirsHomeMarker + `& echo %USERPROFILE%& echo ` + winDirsPathMarker + `& echo OK` + tail + `dir /b /a:d-s-h "` + win + `" & exit /b 0) else (exit /b 3)`, win, true
+	default:
+		return "", "", false
+	}
+}
+
+func parseWinDrives(raw string) []string {
+	isDelim := func(c byte) bool {
+		return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\x00'
+	}
+	seen := map[string]bool{}
+	var out []string
+	for i := 0; i+2 < len(raw); i++ {
+		c := raw[i]
+		isAlpha := (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+		if !isAlpha || raw[i+1] != ':' || (raw[i+2] != '\\' && raw[i+2] != '/') {
+			continue
+		}
+		if i > 0 && !isDelim(raw[i-1]) {
+			continue
+		}
+		if i+3 < len(raw) && !isDelim(raw[i+3]) {
+			continue
+		}
+		d := strings.ToUpper(string(c)) + `:\`
+		if !seen[d] {
+			seen[d] = true
+			out = append(out, d)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func parseWinDirsOut(res MachineResult, unc string) (*folderListing, bool) {
+	if res.Code == 3 {
+		return nil, false
+	}
+	const (
+		secNone = iota
+		secHome
+		secPath
+		secDrives
+		secDirs
+	)
+	sec := secNone
+	var homeLine, pathLine string
+	var haveHome, havePath bool
+	var drivesLines []string
+	dirs := []string{}
+	dirBytes := 0
+	for _, raw := range strings.Split(string(res.Stdout), "\n") {
+		line := strings.TrimSuffix(raw, "\r")
+		switch sec {
+		case secNone:
+			if line == winDirsHomeMarker {
+				sec = secHome
+			}
+		case secHome:
+			if line == winDirsPathMarker {
+				sec = secPath
+			} else if !haveHome {
+				homeLine, haveHome = line, true
+			}
+		case secPath:
+			if line == winDirsDrivesMarker {
+				sec = secDrives
+			} else if !havePath {
+				pathLine, havePath = line, true
+			}
+		case secDrives:
+			if line == winDirsListMarker {
+				sec = secDirs
+			} else {
+				drivesLines = append(drivesLines, line)
+			}
+		case secDirs:
+			if line == "" || line == "." || line == ".." {
+				continue
+			}
+			if strings.HasPrefix(line, ".") || windowsHidden.MatchString(line) {
+				continue
+			}
+			if dirBytes+len(line)+1 > machineDirsMaxBytes {
+				continue
+			}
+			dirs = append(dirs, line)
+			dirBytes += len(line) + 1
+		}
+	}
+	if sec != secDirs {
+		return nil, false
+	}
+	var resolved string
+	switch {
+	case unc != "" && pathLine == "OK":
+		resolved = cleanWinAbsPath(unc)
+	case isWinAbsPath(pathLine):
+		resolved = cleanWinAbsPath(pathLine)
+	case msysDriveRe.MatchString(pathLine):
+		resolved = cleanWinAbsPath(windowsPathOfMsys(pathLine))
+	default:
+		return nil, false
+	}
+	home := ""
+	switch {
+	case isWinAbsPath(homeLine):
+		home = cleanWinAbsPath(homeLine)
+	case msysDriveRe.MatchString(homeLine):
+		home = cleanWinAbsPath(windowsPathOfMsys(homeLine))
+	}
+	if !fsbrowse.SortNames(dirs) {
+		fsbrowse.SortNamesLoose(dirs)
+	}
+	l := &folderListing{home: home, path: resolved, dirs: dirs}
+	if up := nodepath.Win32Dirname(resolved); up != resolved {
+		l.parent = up
+	}
+	if drives := parseWinDrives(strings.Join(drivesLines, "\n")); len(drives) > 0 {
+		l.drives = drives
+	}
+	return l, true
+}
+
 // machineDirsScript prints home and the folder's own path there, then its
 // subfolders (hidden ones left out, as here), each ended with a NUL.
 func machineDirsScript(dir string) (string, bool) {
@@ -459,6 +764,21 @@ func (s *Service) farExec(machine, line string) (MachineResult, *dirsErr) {
 
 func (s *Service) farDirs(machine, dir string) (*folderListing, *dirsErr) {
 	dir = jsonx.TrimJS(dir)
+	enoent := &dirsErr{status: http.StatusNotFound, msg: "ENOENT: no such file or directory, scandir '" + dir + "'", code: "ENOENT"}
+	if isWinAbsPath(dir) || isWinDriveLetterOnly(dir) || strings.HasPrefix(dir, `~\`) {
+		wline, unc, ok := machineDirsWinScript(dir)
+		if !ok {
+			return nil, &dirsErr{status: http.StatusBadRequest, msg: "absolute path required"}
+		}
+		res, derr := s.farExec(machine, wline)
+		if derr != nil {
+			return nil, derr
+		}
+		if l, ok := parseWinDirsOut(res, unc); ok {
+			return l, nil
+		}
+		return nil, enoent
+	}
 	line, ok := machineDirsScript(dir)
 	if !ok {
 		return nil, &dirsErr{status: http.StatusBadRequest, msg: "absolute path required"}
@@ -468,18 +788,29 @@ func (s *Service) farDirs(machine, dir string) (*folderListing, *dirsErr) {
 		return nil, derr
 	}
 	recs := strings.Split(string(res.Stdout), "\x00")
-	if res.Code == 3 || len(recs) < 3 || !strings.HasPrefix(recs[1], "/") {
-		return nil, &dirsErr{status: http.StatusNotFound, msg: "ENOENT: no such file or directory, scandir '" + dir + "'", code: "ENOENT"}
+	if res.Code != 3 && len(recs) >= 3 && strings.HasPrefix(recs[1], "/") {
+		// The last one is cut off when there are too many, or empty.
+		l := &folderListing{home: recs[0], path: recs[1], dirs: append([]string{}, recs[2:len(recs)-1]...)}
+		if !fsbrowse.SortNames(l.dirs) {
+			fsbrowse.SortNamesLoose(l.dirs)
+		}
+		if up := path.Dir(l.path); up != l.path {
+			l.parent = up
+		}
+		return l, nil
 	}
-	// The last one is cut off when there are too many, or empty.
-	l := &folderListing{home: recs[0], path: recs[1], dirs: append([]string{}, recs[2:len(recs)-1]...)}
-	if !fsbrowse.SortNames(l.dirs) {
-		fsbrowse.SortNamesLoose(l.dirs)
+	if dir == "" || dir == "~" || strings.HasPrefix(dir, "~/") {
+		if wline, unc, ok := machineDirsWinScript(dir); ok {
+			wres, derr := s.farExec(machine, wline)
+			if derr != nil {
+				return nil, derr
+			}
+			if l, ok := parseWinDirsOut(wres, unc); ok {
+				return l, nil
+			}
+		}
 	}
-	if up := path.Dir(l.path); up != l.path {
-		l.parent = up
-	}
-	return l, nil
+	return nil, enoent
 }
 
 // machineMakeDir is POST /api/herdr/machine/dirs {machine, path, name}.
