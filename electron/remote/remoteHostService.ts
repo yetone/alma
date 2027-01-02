@@ -474,11 +474,14 @@ export function getHostInfo(hostId: string): RemoteHostInfo | undefined {
     return hostInfoCache.get(hostId);
 }
 
+/** Connection probe run inside `sh -c`. Quotes `%s\\n` so it still prints newlines if Windows OpenSSH strips one backslash. */
+export const testProbeScript = 'printf "%s\\\\n" "__alma_ok__" "$HOME" "$(uname -s 2>/dev/null)" "$(hostname 2>/dev/null)"';
+
 /** Test the connection and cache basic host facts (home dir, platform). */
 export async function testConnection(hostId: string): Promise<{ ok: boolean; latencyMs: number; info?: RemoteHostInfo; error?: string }> {
     const start = Date.now();
     try {
-        const result = await execOnHost(hostId, 'printf %s\\\\n "__alma_ok__" "$HOME" "$(uname -s 2>/dev/null)" "$(hostname 2>/dev/null)"', {
+        const result = await execOnHost(hostId, testProbeScript, {
             timeoutMs: 15_000,
         });
         const latencyMs = Date.now() - start;

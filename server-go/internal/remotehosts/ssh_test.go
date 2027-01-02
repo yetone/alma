@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -96,7 +97,7 @@ func TestB57SSH(t *testing.T) {
 	}
 	b = b[strings.IndexByte(string(b), '\n')+1:]
 	if want := "-o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ControlMaster=auto -o ControlPath=" +
-		filepath.Join(dir, "ud", "ssh-cm", "%C") + " -o ControlPersist=600 -p 2222 -i /k/id h-ok sh -c 'printf %s\\\\n "; !strings.HasPrefix(string(b), want) {
+		filepath.Join(dir, "ud", "ssh-cm", "%C") + " -o ControlPersist=600 -p 2222 -i /k/id h-ok sh -c 'printf \"%s\\\\n\" "; !strings.HasPrefix(string(b), want) {
 		t.Fatalf("argv %s", b)
 	}
 	if st, err := os.Stat(filepath.Join(dir, "ud", "ssh-cm")); err != nil || st.Mode().Perm() != 0o700 {
@@ -321,6 +322,32 @@ func TestIndependentSSHTimeoutNeverResetsTheSharedMaster(t *testing.T) {
 			strings.Contains(string(b), "ControlMaster=no -o ControlPath=none -p 2222 -i /key") != alone ||
 			strings.Contains(string(b), "ControlMaster=auto") == alone {
 			t.Fatalf("alone=%v: log=%q read=%v timeout=%v", alone, b, readErr, err)
+		}
+	}
+}
+
+func TestTestProbeScript(t *testing.T) {
+	if !strings.HasPrefix(testProbeScript, `printf "%s\\n" `) {
+		t.Fatalf("probe format string must be quoted: %q", testProbeScript)
+	}
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("sh not in PATH")
+	}
+	for _, tc := range []struct {
+		name   string
+		script string
+	}{
+		{"intact", testProbeScript},
+		{"one backslash stripped", strings.Replace(testProbeScript, `\\n`, `\n`, 1)},
+	} {
+		out, err := exec.Command(sh, "-c", tc.script).Output()
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		lines := strings.Split(string(out), "\n")
+		if len(lines) < 4 || lines[0] != "__alma_ok__" {
+			t.Fatalf("%s: unexpected output %q", tc.name, string(out))
 		}
 	}
 }

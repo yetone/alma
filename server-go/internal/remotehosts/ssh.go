@@ -327,6 +327,11 @@ func isWindowsHost(h host) bool {
 	return err == nil && bytes.Contains(out, []byte("__ALMA_WIN__"))
 }
 
+// testProbeScript is the connection probe run inside `sh -c`. Its format
+// string is quoted so it still prints newlines if Windows OpenSSH strips one
+// backslash before Git Bash runs it.
+const testProbeScript = `printf "%s\\n" "__alma_ok__" "$HOME" "$(uname -s 2>/dev/null)" "$(hostname 2>/dev/null)"`
+
 // testConnection is testConnection(): the answer, the marks and the
 // RemoteHostInfo to cache (nil, none).
 func testConnection(h host, st *marks) (*jsonx.Object, *jsonx.Object) {
@@ -340,7 +345,7 @@ func testConnection(h host, st *marks) (*jsonx.Object, *jsonx.Object) {
 		res.Set("error", msg)
 		return res, nil
 	}
-	r, err := execOnHost(h, `printf %s\\n "__alma_ok__" "$HOME" "$(uname -s 2>/dev/null)" "$(hostname 2>/dev/null)"`, 15*time.Second, st)
+	r, err := execOnHost(h, testProbeScript, 15*time.Second, st)
 	if err != nil {
 		return failed(ms(), err.Error())
 	}

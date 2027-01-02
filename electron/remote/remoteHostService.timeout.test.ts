@@ -1,8 +1,9 @@
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { browseDirectory, browseScript, execOnHost, getHostStatus, sshTimeouts, testConnection, windowsProbe } from './remoteHostService';
+import { browseDirectory, browseScript, execOnHost, getHostStatus, sshTimeouts, testConnection, testProbeScript, windowsProbe } from './remoteHostService';
 
 const hosts = vi.hoisted(
     (): Record<string, { id: string; name: string; sshTarget: string; port: number | null; identityFile: string | null }> => ({
@@ -128,6 +129,21 @@ describe.skipIf(process.platform === 'win32')('remote host ssh timeouts', () => 
             }
         } finally {
             sshTimeouts.signInGraceMs = 1500;
+        }
+    });
+});
+
+describe('testProbeScript', () => {
+    it('quotes the printf format string so a stripped backslash still prints newlines', () => {
+        expect(testProbeScript.startsWith('printf "%s\\\\n" ')).toBe(true);
+        for (const script of [testProbeScript, testProbeScript.replace('\\\\n', '\\n')]) {
+            const run = spawnSync('sh', ['-c', script], { encoding: 'utf8' });
+            if ((run.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') return;
+            expect(run.error).toBeUndefined();
+            expect(run.status).toBe(0);
+            const lines = run.stdout.split('\n');
+            expect(lines[0]).toBe('__alma_ok__');
+            expect(lines.length).toBeGreaterThanOrEqual(4);
         }
     });
 });
