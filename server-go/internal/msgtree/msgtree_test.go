@@ -423,3 +423,74 @@ func TestInsertParentFromPathConcurrent(t *testing.T) {
 		}
 	}
 }
+
+func TestInsertOffBranchParentSkipsActivePath(t *testing.T) {
+	// User sent u1, started generating a1 (parentId=u1), then edited u1 into u1b.
+	db := setup(t, sp(`{"activePath":["u1"]}`), "u1")
+	edit := req("u1b", nil, 0)
+	edit.ReplaceAt = "u1"
+	edit.Row.SlotID = "u1"
+	if err := Insert(context.Background(), db, edit); err != nil {
+		t.Fatal(err)
+	}
+
+	// Old in-flight assistant reply finishes and persists with parentId=u1,
+	// appendToActivePath=true. It must stay on the u1 branch, not enter [u1b].
+	stale := req("a1-old", sp("u1"), 1)
+	stale.Role = "assistant"
+	if err := Insert(context.Background(), db, stale); err != nil {
+		t.Fatal(err)
+	}
+	meta, _ := threadState(t, db)
+	if want := `{"activePath":["u1b"],"savedTails":{"u1":[]}}`; meta != want {
+		t.Fatalf("metadata = %s\nwant %s", meta, want)
+	}
+	if got := rowState(t, db, "a1-old"); !strings.HasPrefix(got, "u1|a1-old|1|") {
+		t.Fatalf("stale row not preserved on old branch: %s", got)
+	}
+
+	// New assistant reply for u1b appends normally because u1b is on activePath.
+	fresh := req("a1-new", sp("u1b"), 1)
+	fresh.Role = "assistant"
+	if err := Insert(context.Background(), db, fresh); err != nil {
+		t.Fatal(err)
+	}
+	meta, _ = threadState(t, db)
+	if want := `{"activePath":["u1b","a1-new"],"savedTails":{"u1":[]}}`; meta != want {
+		t.Fatalf("metadata = %s\nwant %s", meta, want)
+	}
+
+	// Mid-thread edit: u2 edited to u2b while a2-old (parentId=u2) was in flight.
+	db2 := setup(t, sp(`{"activePath":["u1","a1","u2"]}`), "u1", "a1", "u2")
+	edit2 := req("u2b", sp("a1"), 2)
+	edit2.ReplaceAt = "u2"
+	edit2.Row.SlotID = "u2"
+	if err := Insert(context.Background(), db2, edit2); err != nil {
+		t.Fatal(err)
+	}
+	stale2 := req("a2-old", sp("u2"), 3)
+	stale2.Role = "assistant"
+	if err := Insert(context.Background(), db2, stale2); err != nil {
+		t.Fatal(err)
+	}
+	meta2, _ := threadState(t, db2)
+	if want := `{"activePath":["u1","a1","u2b"],"savedTails":{"u2":[]}}`; meta2 != want {
+		t.Fatalf("mid-thread metadata = %s\nwant %s", meta2, want)
+	}
+
+	// A message whose parent is still on activePath (even with a notice after it)
+	// or with nil parent still appends.
+	db3 := setup(t, sp(`{"activePath":["u1","notice"]}`), "u1", "notice")
+	okReply := req("a1", sp("u1"), 1)
+	okReply.Role = "assistant"
+	if err := Insert(context.Background(), db3, okReply); err != nil {
+		t.Fatal(err)
+	}
+	if err := Insert(context.Background(), db3, req("sys", nil, 0)); err != nil {
+		t.Fatal(err)
+	}
+	meta3, _ := threadState(t, db3)
+	if want := `{"activePath":["u1","notice","a1","sys"]}`; meta3 != want {
+		t.Fatalf("in-branch metadata = %s\nwant %s", meta3, want)
+	}
+}

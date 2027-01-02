@@ -5841,14 +5841,20 @@ export class DatabaseService {
             // Update thread's updated_at timestamp
             this.db!.update(chatThreads).set({ updatedAt: new Date().toISOString() }).where(eq(chatThreads.id, threadId)).run();
 
-            // Append to active path if requested (used for normal sends and retries)
+            // Append to active path if requested (used for normal sends and retries).
+            // If a concurrent edit/branch switch replaced the parent out of activePath
+            // before this message persisted, keep the row on its own branch instead of
+            // grafting it onto the new activePath.
             if (options?.appendToActivePath) {
                 const thread = this.getThreadById(threadId)!;
                 const meta = (thread.metadata || {}) as any;
-                const activePath: string[] = Array.isArray(meta.activePath) ? [...meta.activePath] : [];
-                activePath.push(inserted.id);
-                const newMeta = { ...meta, activePath };
-                this.updateThread(threadId, { metadata: newMeta });
+                const hasPath = Array.isArray(meta.activePath);
+                const activePath: string[] = hasPath ? [...meta.activePath] : [];
+                if (!hasPath || !inserted.parentId || activePath.includes(inserted.parentId)) {
+                    activePath.push(inserted.id);
+                    const newMeta = { ...meta, activePath };
+                    this.updateThread(threadId, { metadata: newMeta });
+                }
             }
 
             return inserted;

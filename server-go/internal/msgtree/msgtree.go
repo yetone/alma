@@ -263,16 +263,22 @@ func insertTx(ctx context.Context, tx *sql.Tx, req Request) error {
 	}
 
 	// 5. The activePath append.
+	// When a concurrent edit/switch replaced the parent out of activePath before
+	// this message persisted, keep the row on its own branch instead of grafting
+	// it onto the new activePath.
 	if req.AppendToActivePath {
 		meta, err := t.metadata()
 		if err != nil {
 			return err
 		}
-		path := append(append([]any{}, pathOf(meta)...), req.Row.ID)
-		upd := meta.Clone()
-		upd.Set("activePath", path)
-		if err := t.updateMetadata(upd, true); err != nil {
-			return err
+		cur, hasPath := meta.Val("activePath").([]any)
+		if !hasPath || req.Row.ParentID == nil || *req.Row.ParentID == "" || pathContains(cur, *req.Row.ParentID) {
+			path := append(append([]any{}, cur...), req.Row.ID)
+			upd := meta.Clone()
+			upd.Set("activePath", path)
+			if err := t.updateMetadata(upd, true); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -298,6 +304,15 @@ func pathOf(meta *jsonx.Object) []any {
 		return a
 	}
 	return nil
+}
+
+func pathContains(path []any, id string) bool {
+	for _, v := range path {
+		if s, ok := v.(string); ok && s == id {
+			return true
+		}
+	}
+	return false
 }
 
 // metadata is getThreadById(id).metadata || {} (the thread must exist and

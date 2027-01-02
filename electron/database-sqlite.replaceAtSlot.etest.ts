@@ -232,3 +232,36 @@ describe('rule 9 atomicity: a crash mid-replacement must roll back EVERYTHING', 
         expect(savedTails()[ids[1]]).toEqual([ids[2], ids[3]]);
     });
 });
+
+describe('concurrent edit while old assistant reply is in flight', () => {
+    it('does not append a stale assistant reply whose parentId was replaced out of activePath', () => {
+        // Edit u2 -> u2v2 (truncates u2 and a2 into savedTails[u2]).
+        const [u2v2] = db.addMessage(threadId, uiMsg('u2v2', 'user'), {
+            parentId: ids[1],
+            appendToActivePath: true,
+            replaceAtMessageId: ids[2],
+            slotId: db.getMessageById(ids[2])?.slotId,
+            depth: 2,
+        });
+        expect(activePath()).toEqual([ids[0], ids[1], u2v2.id]);
+
+        // An in-flight reply from the replaced u2 branch persists with appendToActivePath: true.
+        const [staleAssistant] = db.addMessage(threadId, uiMsg('a2-stale', 'assistant'), {
+            parentId: ids[2],
+            appendToActivePath: true,
+            depth: 3,
+        });
+
+        // The row is preserved on the old branch, but must not enter the new activePath.
+        expect(db.getMessageById(staleAssistant.id)?.parentId).toBe(ids[2]);
+        expect(activePath()).toEqual([ids[0], ids[1], u2v2.id]);
+
+        // The new branch's reply (parentId = u2v2) appends normally.
+        const [freshAssistant] = db.addMessage(threadId, uiMsg('a2-fresh', 'assistant'), {
+            parentId: u2v2.id,
+            appendToActivePath: true,
+            depth: 3,
+        });
+        expect(activePath()).toEqual([ids[0], ids[1], u2v2.id, freshAssistant.id]);
+    });
+});
