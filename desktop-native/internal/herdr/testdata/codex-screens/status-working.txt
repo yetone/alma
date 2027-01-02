@@ -1,0 +1,32 @@
+
+  >_ OpenAI Codex (v0.180.0)
+     /Volumes/Example Outer Disk 2TB One/dev/tmp-ux/cxq/work
+  permissions: YOLO mode
+
+
+› run the command please
+
+
+    ▸ Running sleep 12; echo done
+
+
+
+
+
+
+
+
+• Working (4s) · 1 background terminal running · /ps to view · /stop to close
+
+  >_ Session status                                                                       v0.180.0
+
+   Overview   Configuration   Session
+
+  Model:               GPT-6 Sol (reasoning medium, summaries auto)
+  Token usage:         0 total  (0 input + 0 output)
+  Limits:              not available for this account
+
+
+
+  ←/→ tabs · ↑/↓/j/k select · c copy all · esc close
+

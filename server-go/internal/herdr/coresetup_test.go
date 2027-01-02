@@ -252,6 +252,21 @@ func TestCoreSetupDoesNotStartWhatIsNotInstalled(t *testing.T) {
 	}
 }
 
+// A core an administrator started is there but shut to Alma: trying again
+// can't help, so the card says what does (GitHub: alma-releases#1187).
+func TestCoreSetupCoreOfAnAdministrator(t *testing.T) {
+	const why = "the Windows core exists but this process cannot access its pipe: Access is denied. (os error 5)"
+	s, _ := newSetup(setupOpts{files: []string{setupBin}, run: func(string, []string) (string, error) {
+		return "", errors.New(why)
+	}})
+	if s.Start() {
+		t.Fatal("started")
+	}
+	if got := s.State(); got.Code != "admin" || got.Error != why {
+		t.Errorf("state = %+v", got)
+	}
+}
+
 func TestCoreSetupKeepsFailedStart(t *testing.T) {
 	var fail sync.Mutex
 	failing := true

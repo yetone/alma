@@ -14,6 +14,8 @@
         "quit": "Alma 종료"
     },
     "personal": {
+        "topicMoved": "주제가 바뀌어 새 채팅에서 이어갑니다",
+        "topicBack": "이전 채팅",
         "notice": {
             "approved": "승인했어요. 실행을 계속하고 있어요.",
             "denied": "거부했어요.",
@@ -215,6 +217,7 @@
             "loopMeta": "{{mins}}분마다 · {{count}}번째 실행"
         },
         "linkMenu": {
+            "unknownAlma": "이 링크에 해당하는 페이지가 Alma에 없어요",
             "open": "링크 열기",
             "openInApp": "내장 브라우저에서 열기",
             "openExternal": "시스템 브라우저에서 열기",
@@ -224,6 +227,11 @@
         "sendAfterUpload": "업로드가 끝나면 보내요",
         "uploadFailedRetry": "업로드 실패 · 다시 시도",
         "retryUpload": "업로드 다시 시도",
+        "attachFailedToast": "{{name}} 파일을 첨부하지 못했어요. 다시 시도해 주세요.",
+        "attachTooLarge": "{{name}} 파일이 {{size}} 제한을 넘어요.",
+        "attachUpdateOther": "{{name}} 파일이 50MB를 넘어요. {{host}}의 Alma를 업데이트하면 더 큰 파일을 보낼 수 있어요.",
+        "theOtherComputer": "다른 컴퓨터",
+        "pasteImageUnreadable": "클립보드의 이미지를 읽지 못했어요. 파일로 저장한 뒤 첨부해 주세요.",
         "uploadFailedToast": "{{name}} 파일을 업로드하지 못했어요. 클릭하면 다시 시도해요.",
         "uploadFailedBlocks": "업로드하지 못한 이미지가 있어요. 다시 시도하거나 제거한 다음 보내세요.",
         "find": {
@@ -348,6 +356,7 @@
             "cancelQuote": "인용 제거",
             "notePlaceholder": "이 부분에 답장…"
         },
+        "replyInterrupted": "답변이 중단됐어요",
         "responseInterrupted": "응답이 중단됐어요. 위 내용이 완전하지 않을 수 있어요. 계속하려면 메시지를 보내세요.",
         "workedFor": "{{duration}} 동안 작업함",
         "backgroundAgentsRunning_one": "백그라운드에서 에이전트 {{count}}개가 아직 실행 중 · 끝나면 자동으로 계속해요",
@@ -844,6 +853,7 @@
             "title": "Skill",
             "auto": "자동",
             "autoDesc": "메시지에 가장 알맞은 skill을 Alma가 자동으로 선택해요.",
+            "pickedDesc": "이 대화에서는 선택한 Skill만 사용합니다. 한 번만 쓰려면 메시지에 /를 입력하세요.",
             "selectAll": "모두 선택",
             "clearAll": "모두 해제",
             "bundled": "내장 Skill",
@@ -1077,6 +1087,8 @@
             "overBudget": "백그라운드 실행이 내일까지 일시 중지됐어요.",
             "noLimit": "제한 없음",
             "report": "메인 채팅에 결과 보고",
+            "newTopics": "주제가 바뀌면 새 채팅 시작",
+            "newTopicsHint": "이전 채팅은 '지난 채팅'으로 이동합니다.",
             "routeEmail": "새 이메일",
             "autoHandle": "이 메시지로 작업 시작 허용",
             "autoHandleHint": "끄면 기록만 해요",
@@ -1476,6 +1488,7 @@
             "chat": "채팅",
             "panel": "사이드 패널",
             "bots": "봇과 룸",
+            "computers": "컴퓨터",
             "goals": "Goal과 Loop",
             "openInEditor": "편집기에서 열기",
             "simulator": "시뮬레이터",
@@ -1549,7 +1562,11 @@
             "autoResumeUsageLimit": "사용량 제한이 풀리면 재개",
             "unreadOpens": "읽지 않은 메시지를 클릭할 때",
             "unreadOpensChat": "채팅 열기",
-            "unreadOpensInbox": "Inbox에서 보기"
+            "unreadOpensInbox": "Inbox에서 보기",
+            "openAtLaunch": "시작할 때 열기",
+            "openAtLaunchNew": "새 채팅",
+            "openAtLaunchBot": "{{name}}와의 채팅",
+            "inboxReminder": "매일 Inbox 알림"
         },
         "toolModel": {
             "title": "툴 모델",
@@ -1801,6 +1818,7 @@
             "infographicEnabled": "인포그래픽 시각화 활성화",
             "companionEnabled": "컴패니언 페르소나",
             "sidebarAlmaCard": "사이드바 상단의 Alma 카드",
+            "sidebarAlmaSteady": "메인 대화를 열어도 아바타 크기 유지",
             "autoCollapseReasoning": "Thinking 접기",
             "autoSettle": {
                 "title": "활동 없는 채팅을 완료로 표시",
@@ -1902,6 +1920,7 @@
             "codeFontFamily": "코드 글꼴",
             "codeFontDefault": "기본값 (Ioskeley Mono)",
             "fontSize": "글꼴 크기",
+            "chatFontSize": "채팅 글꼴 크기",
             "small": "작게",
             "medium": "보통",
             "large": "크게",
@@ -1929,7 +1948,7 @@
             "useSystemCaretDesc": "입력 영역에서 애니메이션 커서 대신 시스템 기본 커서를 써요",
             "sidebarSwitcherTrack": "사이드바 전환 버튼 배경",
             "sidebarMergeAgents": "Alma 사이드바에 Herdr 에이전트 표시",
-            "foldLeadThreads": "Lead의 채팅을 Lead 아래에 접기",
+            "foldLeadThreads": "하위 채팅을 상위 채팅 아래에 접기",
             "botDMChatView": "봇 DM을 채팅 화면으로 보기",
             "projectRecentLimit": "프로젝트별 최근 채팅 수",
             "largeWindowCorners": "큰 창 모서리 (26px)",
@@ -2101,6 +2120,7 @@
                 "connectedNow": "지금 연결됨",
                 "lastSeen": "마지막 접속: {{when}}",
                 "justNow": "방금",
+                "rename": "휴대폰 이름 변경",
                 "remove": "휴대폰 제거",
                 "removeTitle": "\"{{name}}\" 휴대폰을 제거할까요?",
                 "removeDescription": "이 휴대폰은 더 이상 이 컴퓨터에 접근할 수 없고 알림도 받지 않아요. 다시 사용하려면 이 페이지의 페어링 코드를 스캔하세요.",
@@ -2360,6 +2380,10 @@
             "switchSidebar": {
                 "label": "사이드바 전환",
                 "description": "사이드바를 Alma와 Herdr 사이에서 전환해요"
+            },
+            "openInbox": {
+                "label": "Inbox 열기",
+                "description": "Inbox를 열어요. 다시 누르면 보던 화면으로 돌아가요"
             },
             "toggleWhisper": {
                 "label": "음성 입력 시작/중지",
@@ -3296,14 +3320,14 @@
         },
         "chromeRelay": {
             "title": "브라우저 확장 프로그램",
-            "regenerateConfirm": "새 인증 토큰을 만들까요? 확장 프로그램은 자기 폴더에서 새 토큰을 읽어요. 다른 폴더에서 불러온 확장 프로그램은 다시 추가해야 해요.",
+            "regenerateConfirm": "새 인증 토큰을 만들까요? 확장 프로그램은 Alma에서 새 토큰을 자동으로 받아요. 다른 폴더에서 불러온 확장 프로그램은 다시 추가해야 해요.",
             "connected": "연결됨",
             "disconnected": "연결 안 됨",
             "authToken": "인증 토큰",
             "copied": "복사됨",
             "copy": "복사",
             "regenerate": "다시 생성",
-            "tokenDescription": "확장 프로그램이 자기 폴더에서 토큰을 읽어요. 다른 사람에게 알려 주지 마세요.",
+            "tokenDescription": "확장 프로그램이 Alma에서 토큰을 자동으로 받아요. 다른 사람에게 알려 주지 마세요.",
             "launchChrome": "시작",
             "launchDescription": "Chromium과 Chrome for Testing에서 동작해요.",
             "launchUnsupported": "Google Chrome에서는 허용되지 않아요. 위 단계에 따라 확장 프로그램을 추가하세요.",
@@ -3766,7 +3790,6 @@
             "msgJoinedGroup": "봇이 그룹 채팅에 참여했어요",
             "msgLeftGroup": "봇이 그룹 채팅에서 나갔어요",
             "errPickMember": "봇 멤버를 하나 이상 선택하세요",
-            "msgDeletedRoom": "룸을 삭제했어요",
             "avatar": "아바타",
             "avatarFace": "도형",
             "avatarEmoji": "이모지",
@@ -3841,6 +3864,16 @@
             },
             "newBot": "새 봇",
             "fromTemplate": "템플릿으로",
+            "roleFile": "역할 파일",
+            "roleSearch": "검색하거나 GitHub 링크 붙여넣기…",
+            "roleImport": "{{from}} 가져오기",
+            "roleUpdate": "{{from}} 업데이트",
+            "roleRemove": "{{from}} 제거",
+            "roleNone": "GitHub 링크를 붙여넣어 역할 파일을 가져오세요",
+            "roleErrMissing": "이 링크에 해당하는 공개 저장소나 브랜치가 GitHub에 없습니다",
+            "roleErrMany": "역할 파일이 너무 많습니다. 폴더 하나의 링크를 사용하세요.",
+            "roleErrEmpty": "이 링크에는 역할 파일이 없습니다",
+            "roleErrNet": "GitHub에 연결할 수 없습니다",
             "change": "변경",
             "personality": "성격",
             "chooseAnother": "다른 사진 선택…",
@@ -3882,6 +3915,7 @@
         "recordingElsewhere": "\"{{title}}\" 채팅에 녹음하고 있어요. 클릭해서 중지",
         "processing": "음성 처리 중...",
         "modelNotDownloaded": "음성 모델을 다운로드하지 않았어요. 설정 > 음성에서 다운로드하세요.",
+        "needsCloudHere": "이 컴퓨터에는 음성 모델이 없어요. 연결된 컴퓨터의 설정 > 음성에서 클라우드 제공업체를 선택하세요.",
         "noAudioData": "캡처된 오디오 데이터가 없어요",
         "noSound": "마이크에서 아무 소리도 들어오지 않았어요. 사운드 설정에서 입력 장치를 확인하세요.",
         "noSpeech": "인식된 음성이 없어요",
@@ -4289,6 +4323,8 @@
             "renameCategoryTitle": "카테고리 이름 변경",
             "namePlaceholder": "카테고리 이름",
             "emptyName": "카테고리 이름을 입력해 주세요",
+            "newChat": "카테고리에 새 채팅",
+            "archiveChats": "안의 채팅 아카이브",
             "deleteCategory": "카테고리 삭제",
             "moveToCategory": "스마트 분류",
             "moveToUncategorized": "미분류로 이동"
@@ -4791,15 +4827,20 @@
             "unreadable": "경로를 읽을 수 없어요: {{path}}",
             "failed": "Alma에서 열지 못했어요: {{error}}"
         },
-        "deleteConfirm": "이 프로젝트를 삭제할까요? 채팅은 삭제되지 않고 프로젝트와 함께 숨겨지며, 이 폴더를 다시 프로젝트로 추가하면 돌아와요. 프로젝트 폴더는 건드리지 않아요.",
+        "deleteConfirm": "이 프로젝트를 삭제할까요? 채팅은 삭제되지 않고 프로젝트와 함께 숨겨지며, 보관된 프로젝트에서 복원할 수 있어요. 프로젝트 폴더는 건드리지 않아요.",
         "deleteFailed": "프로젝트를 삭제하지 못했어요",
         "deleteKeepThreads": {
             "menu": "프로젝트 삭제…",
             "title": "\"{{name}}\" 프로젝트를 삭제할까요?",
             "description": "Alma에서 프로젝트만 제거해요. 프로젝트 폴더는 삭제되지 않아요.",
-            "descriptionWithThreads": "Alma에서 프로젝트만 제거해요. 채팅 {{count}}개는 삭제되지 않고 프로젝트와 함께 숨겨지며, 이 폴더를 다시 프로젝트로 추가하면 돌아와요. 프로젝트 폴더는 삭제되지 않아요.",
+            "descriptionWithThreads": "Alma에서 프로젝트만 제거해요. 채팅 {{count}}개는 삭제되지 않고 프로젝트와 함께 숨겨져요. 설정 → 프로젝트에서 프로젝트를 복원하면 돌아와요. 프로젝트 폴더는 삭제되지 않아요.",
             "confirm": "프로젝트 삭제"
         },
+        "deleted": "프로젝트를 삭제했어요",
+        "archivedProjects": "보관된 프로젝트",
+        "archivedChats": "채팅 {{count}}개",
+        "restore": "복원",
+        "alreadyAdded": "“{{name}}”은(는) 이미 프로젝트예요",
         "deleteDefaultForbidden": "기본 프로젝트는 삭제할 수 없어요.",
         "noWorkspaces": "아직 프로젝트가 없어요",
         "searchProjects": "프로젝트 검색…",
@@ -5386,7 +5427,8 @@
         "dockRestore": "복원",
         "hdUnavailable": "여기서는 이 채팅의 폴더를 열 수 없어요.",
         "hdMachineGone": "그 컴퓨터에 더 이상 없어요.",
-        "hdMachineFilesOnly": "{{machine}}에 있는 채팅은 여기서 파일만 볼 수 있어요.",
+        "hdMachineFilesOnly": "{{machine}}에 있는 채팅은 여기서 파일과 변경 사항만 볼 수 있어요.",
+        "hdMachineGitOld": "여기서 커밋을 보려면 {{machine}}에 연결하는 컴퓨터의 Alma를 업데이트하세요.",
         "changeKind": {
             "code": "코드",
             "tests": "테스트",
@@ -5403,8 +5445,6 @@
         },
         "resizeColumn": "드래그해서 크기 조절, 두 번 클릭해서 맞춤",
         "railPin": "툴바 계속 열어 두기",
-        "dockPin": "이 채팅에서 계속 열어 두기",
-        "dockUnpin": "계속 열어 두기 해제",
         "railUnpin": "툴바 자동 숨기기",
         "railShow": "툴바 표시",
         "showExplorer": "탐색기 표시",
@@ -6818,8 +6858,8 @@
         },
         "onboard": {
             "title": "코딩 에이전트 설정",
-            "idleDetail": "Alma가 Herdr Core와 코딩 에이전트를 설치해 드려요. 1~2분 정도 걸려요.",
-            "start": "설정",
+            "idleDetail": "에이전트는 Herdr Core에서 실행되므로 Alma를 닫아도 멈추지 않아요.",
+            "start": "설치",
             "stoppedDetail": "시작하면 여기에서 코딩 에이전트를 보고 실행할 수 있어요.",
             "working": "설정하는 중…",
             "workingDetail": "1~2분 정도 걸려요. 그동안 Alma를 계속 쓸 수 있어요.",
@@ -6854,6 +6894,8 @@
                 "unsupported": "이 컴퓨터는 아직 지원하지 않아요",
                 "needs": "설치에 필요한 항목이 없어요",
                 "needsHint": "자세히를 열어 무엇이 없는지 확인하거나, 신고해 주시면 도와드릴게요.",
+                "admin": "Herdr Core가 관리자 권한으로 실행 중이에요",
+                "adminHint": "관리자 권한으로 터미널을 열고 “hc server stop”을 실행한 뒤 다시 시도하세요.",
                 "failed": "문제가 생겼어요",
                 "failedHint": "다시 시도하거나 세부 정보와 함께 신고해 주시면 도와드릴게요."
             }
@@ -7002,7 +7044,21 @@
             "disconnected": "연결 끊김",
             "connect": "연결",
             "fullScreen": "전체 화면",
-            "exitFullScreen": "전체 화면 종료"
+            "exitFullScreen": "전체 화면 종료",
+            "pip": "PIP",
+            "newWindow": "새 창에서 열기",
+            "bringBack": "되돌리기",
+            "inWindow": "별도 창에서 표시 중",
+            "inPip": "PIP로 표시 중",
+            "filesCount": "파일 {{count}}개",
+            "filesUpdate": "파일을 복사하려면 상대 컴퓨터의 Alma를 업데이트하세요.",
+            "filesReady": "{{name}}: 상대 컴퓨터에 붙여넣을 수 있습니다.",
+            "filesHere": "{{name}}: 이 컴퓨터에 붙여넣을 수 있습니다.",
+            "filesFolders": "폴더는 컴퓨터 간에 복사할 수 없습니다. 먼저 압축하세요.",
+            "filesFailed": "파일을 복사하지 못했습니다. 연결을 확인하고 다시 시도하세요.",
+            "filesSending": "{{name}} 보내는 중 · {{percent}}",
+            "filesGetting": "{{name}} 가져오는 중 · {{percent}}",
+            "filesOffer": "{{name}} 가져오기({{size}})"
         },
         "simulator": {
             "title": "시뮬레이터",
@@ -7163,11 +7219,14 @@
             "loadFailed": "이미지를 불러오지 못했어요."
         },
         "stop": {
-            "failed": "중지하지 못했어요: {{error}}"
+            "failed": "중지하지 못했어요: {{error}}",
+            "doneCount": "에이전트 {{count}}개를 중지했어요"
         },
         "delete": {
             "title": "{{name}} 항목을 삭제할까요?",
             "description": "에이전트가 종료되고, 아카이브와 지난 세션을 포함해 Alma에서 이 채팅이 사라져요.",
+            "titleMany": "채팅 {{count}}개를 삭제할까요?",
+            "descriptionMany": "에이전트가 종료되고, 아카이브와 지난 세션을 포함해 Alma에서 이 채팅들이 사라져요.",
             "sessionRecord": "{{agent}} 세션도 삭제",
             "action": "삭제",
             "failed": "삭제하지 못했어요: {{error}}"
@@ -7393,6 +7452,10 @@
         "lead": "Alma는 전용 탭 그룹에서만 작업하고 사용 중인 탭은 건드리지 않아요.",
         "yourTab": "내 탭",
         "browser": "내 브라우저",
+        "addTo": "{{browser}}에 추가",
+        "storeHint": "열린 페이지에서 Alma Browser를 추가하세요",
+        "byHand": "직접 추가",
+        "store": "웹 스토어",
         "step1": "확장 프로그램 페이지 열기",
         "step1Paste": "주소창에 {{address}} 붙여넣기",
         "step2": "오른쪽 위에서 개발자 모드 켜기",
@@ -7587,7 +7650,12 @@
             "enableDesc": "검증 통과까지 무인 반복",
             "keepOrRevertShort": "개선 유지 · 악화 복원",
             "reviewGateDesc": "독립 리뷰어가 변경 품질 검토",
-            "tracksDesc": "별도 worktree에서 아이디어 병렬 탐색"
+            "tracksDesc": "별도 worktree에서 아이디어 병렬 탐색",
+            "limits": "한도",
+            "limitAttempts": "시도 횟수",
+            "limitMinutes": "시간(분)",
+            "limitCost": "비용(USD)",
+            "limitCostDesc": "API 가격 기준 추정치. 0이면 제한 없음"
         },
         "runs": {
             "emptyTitle": "아직 오토파일럿 실행이 없습니다",
@@ -7780,6 +7848,8 @@
         "handoff": {
             "menu": "다른 에이전트로 넘기기…",
             "title": "다른 에이전트로 넘기기",
+            "to": "넘길 곳",
+            "newChat": "새 채팅",
             "agent": "에이전트",
             "computer": "컴퓨터",
             "thisComputer": "이 컴퓨터",
@@ -8163,6 +8233,11 @@
         "download": "다운로드"
     },
     "bots": {
+        "topics": {
+            "new": "새 주제",
+            "hide": "주제 숨기기",
+            "show": "주제 보기"
+        },
         "responding": "{{name}} 답변 중…",
         "thinking": "{{name}} 생각 중",
         "thinkingTwo": "{{a}}, {{b}} 생각 중",
@@ -8199,6 +8274,9 @@
             "pause": "일시 중지",
             "pausedByUser": "사용자가 일시 중지함",
             "pausedReason": "일시 중지됨: {{reason}}",
+            "rename": "룸 이름 변경",
+            "delete": "룸 삭제",
+            "deleteDesc": "봇이 이 룸에서 더 이상 작업하지 않아요. 채팅과 메시지는 채팅 목록에 남아요.",
             "hideGoal": "Goal 숨기기",
             "showGoal": "Goal 표시"
         },
@@ -8279,27 +8357,46 @@
         "review": "읽을 항목",
         "older": "이전",
         "later": "나중에",
+        "read": "읽음",
         "allRead": "모두 읽음으로 표시",
         "empty": "기다리는 항목이 없어요",
+        "none": "축하해요, 할 일이 없어요",
+        "tea": "느긋하게 차 한잔하세요",
         "about": {
             "approval": "권한을 요청했어요",
             "question": "질문이 있어요",
-            "failed": "오류로 멈췄어요"
+            "failed": "오류로 멈췄어요",
+            "card": "승인을 기다려요"
         },
         "openChat": "채팅 열기",
         "done": "완료",
         "keepUnread": "읽지 않음으로 유지",
+        "putBack": "Inbox로 되돌리기",
         "undo": {
             "read": "“{{title}}” 읽음",
             "readCount_one": "{{count}}개 읽음",
-            "readCount_other": "{{count}}개 읽음"
+            "readCount_other": "{{count}}개 읽음",
+            "away": "“{{title}}” 정리됨"
         },
         "silent": "아무 말 없이 끝났어요.",
         "elsewhere": "더 이상 Inbox에 없어요",
+        "away": "{{name}}에 연결할 수 없어요. 다시 연결되면 답할 수 있어요.",
         "blind": "이 항목은 원래 채팅에서만 답할 수 있어요.",
         "tooLate": "해당 턴이 끝나서 더 이상 답할 수 없어요.",
         "expired": "해당 턴이 끝났어요. 답변은 새 메시지로 전송돼요.",
         "noAnswer": "답하지 않기",
-        "send": "보내기"
+        "send": "보내기",
+        "keepInReview": "리뷰에 남겨 두기",
+        "sendBack": "반려: 아직 부족한 점은?",
+        "openCard": "카드 열기",
+        "pr": {
+            "fail": "검사 실패",
+            "conflict": "충돌 있음",
+            "changes": "변경 요청됨",
+            "review": "검토 대기",
+            "merge": "병합 가능"
+        },
+        "waiting": "결정 필요 {{count}}개",
+        "toRead": "읽을 항목 {{count}}개"
     }
 }

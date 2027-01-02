@@ -805,6 +805,9 @@ func (a *App) updRestoreAgents(snap *updRestoreSnapshot) {
 		}
 		a.updRestoreWithApply(func() {
 			a.hds.reg.Select(host)
+			if id := hdsScreenOf(route); id != "" {
+				host = id // a machine's, of that one's mesh
+			}
 			a.hdsReplace(herdr.ScreenRoute(host))
 		})
 		a.updRestoreFinish("screen")

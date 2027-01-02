@@ -192,6 +192,8 @@ type vtTerm struct {
 	// view draws in: code 10 the foreground, 11 the background, 12 the
 	// cursor, 4 palette color index. nil: the queries go unanswered.
 	colorOf func(code, index int) (r, g, b uint8, ok bool)
+	// copied is what the program last copied (OSC 52), for the app to take.
+	copied string
 	// changed counts every change to what shows, for the view.
 	changed uint32
 	// bell rang since the view last looked.
@@ -526,6 +528,10 @@ func (t *vtTerm) reset() {
 func (t *vtTerm) oscDone(bel bool) {
 	s := string(t.osc)
 	if t.osc1337(s) {
+		return
+	}
+	if text := vtOSC52(s); text != "" {
+		t.copied = text
 		return
 	}
 	if len(s) > 2 && (s[:2] == "0;" || s[:2] == "2;") {

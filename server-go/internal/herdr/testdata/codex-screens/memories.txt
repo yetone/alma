@@ -1,0 +1,32 @@
+› hello there
+
+  Worked for <1s • 10:51 AM
+
+/mcp
+
+🔌  MCP Tools
+
+  • codex_tui: connected (13 tools)
+
+  Use /mcp ver
+                Enable memories?
+/ps             Memories are disabled in this TUI session.
+
+Background ter
+              › 1. Yes, enable  Save on the server for new threads without changing
+  • No backgro                  this thread
+                2. Not now      Keep memories disabled
+• Current work
+                Learn more: https://developers.openai.com/codex/memories
+■ Could not ge  enter select · esc back
+
+• Model changed to gpt-6-sol medium for Plan mode.
+
+• Model changed to gpt-6-sol default for Default mode.
+
+• Service tier set to default
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+› Ask Codex to do anything
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  GPT-6 Sol default · /Volumes/Example Outer Disk 2TB One/dev/tmp-ux/cxq/work · hello there

@@ -8,6 +8,7 @@
 
 import { localEmbeddingService, AVAILABLE_LOCAL_MODELS } from '../local-embedding-service';
 import type { ActivityStore, ActivityOcrFrameRow } from './activityStore';
+import { pickRelevant, RELEVANCE_READ, RELEVANCE_SAMPLE } from './activityRelevance';
 
 export interface EmbedderConfig {
     checkIntervalMs: number;
@@ -231,6 +232,32 @@ export class ActivityEmbedder {
     }
 
     async search(query: string, limit: number, sinceMs: number | null = null): Promise<Array<{ frame: ActivityOcrFrameRow; score: number }>> {
+        return this.scan(query, Math.min(Math.max(limit, 1), 100), sinceMs);
+    }
+
+    /** The frames since sinceMs that the message is about, best first. */
+    async searchAbout(message: string, sinceMs: number): Promise<Array<{ frame: ActivityOcrFrameRow; score: number }>> {
+        const seen = { ids: [] as string[], scores: [] as number[] };
+        const best = await this.scan(message, RELEVANCE_READ, sinceMs, seen);
+        const picked = pickRelevant(
+            message,
+            best.map(m => ({ ...m, text: m.frame.text ?? '' })),
+            seen.scores,
+            () => {
+                const step = Math.max(1, Math.ceil(seen.ids.length / RELEVANCE_SAMPLE));
+                const ids = seen.ids.filter((_, i) => i % step === 0);
+                return [...this.store.getOcrFramesByIds(ids).values()].map(f => f.text ?? '');
+            }
+        );
+        return picked.map(({ frame, score }) => ({ frame, score }));
+    }
+
+    private async scan(
+        query: string,
+        topK: number,
+        sinceMs: number | null,
+        seen?: { ids: string[]; scores: number[] }
+    ): Promise<Array<{ frame: ActivityOcrFrameRow; score: number }>> {
         if (!query.trim()) return [];
         await this.ensureModel();
         const queryVec = await embed(query, this.config.modelId);
@@ -245,12 +272,15 @@ export class ActivityEmbedder {
         const qMag = Math.sqrt(qNorm);
         if (qMag === 0 || !Number.isFinite(qMag)) return [];
 
-        const topK = Math.min(Math.max(limit, 1), 100);
         const topIds = new Array<string>(topK);
         const topScores = new Float64Array(topK);
         let kept = 0;
         const pushTop = (id: string, s: number) => {
             if (!Number.isFinite(s)) return;
+            if (seen) {
+                seen.ids.push(id);
+                seen.scores.push(s);
+            }
             if (kept === topK && s <= topScores[topK - 1]) return;
             let pos = kept < topK ? kept++ : topK - 1;
             while (pos > 0 && s > topScores[pos - 1]) {

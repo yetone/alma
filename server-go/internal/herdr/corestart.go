@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/usershell"
 )
 
 // CoreStartTimeout is startWith's 30 s per command.
@@ -36,7 +38,10 @@ func startCoreVerb(ctx context.Context, bin string, env []string, goos, verb str
 	}
 	shell := lookup(env, "SHELL")
 	if !filepath.IsAbs(shell) {
-		shell = "/bin/zsh"
+		// The core hands its environment to its tabs: one without it runs
+		// /bin/sh in them.
+		shell = usershell.Login("")
+		env = envWith(env, "SHELL", shell)
 	}
 	quoted := "'" + strings.ReplaceAll(bin, "'", `'\''`) + "'"
 	err := run(ctx, shell, []string{"-ilc", "exec " + quoted + " server " + verb}, env, true)

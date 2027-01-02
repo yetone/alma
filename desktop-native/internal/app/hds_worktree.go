@@ -93,8 +93,11 @@ func (a *App) hdsOpenWorktree(ws herdr.Workspace) {
 	d := &a.hds.worktree
 	*d = hdsWorktreeDlg{open: true, pres: d.pres, ws: ws, on: ws.Worktree.On, base: ws.Worktree.Base, seq: d.seq + 1}
 	st, seq := a.hdsSelected().Store, d.seq
-	if st == nil || ws.Machine != "" { // Herdr Core makes no worktree on another machine
+	if st == nil {
 		return
+	}
+	if ws.Machine != "" {
+		a.hdsAskMachineAgents(st, ws.Machine) // for hdsGoWorktree
 	}
 	go func() {
 		list, err := st.Worktrees(a.ctx, ws.ID)
@@ -126,8 +129,8 @@ func (a *App) hdsGoWorktree(sel hdsSel, w *herdr.Worktree) {
 		}
 		return
 	}
-	host, agent, seq := sel.Host.ID, a.hdsFallbackAgent(sel.State.Installed), d.seq
-	folder, base := sel.State.Snapshot.WorkspaceFolder(d.ws), d.base
+	host, agent, seq := sel.Host.ID, a.hdsFallbackAgent(a.hdsInstalledFor(sel, d.ws)), d.seq
+	folder, base, machine := sel.State.Snapshot.WorkspaceFolder(d.ws), d.base, d.ws.Machine
 	label, path := "", ""
 	d.opening, d.err = hdsWtNew, ""
 	if w != nil {
@@ -143,9 +146,9 @@ func (a *App) hdsGoWorktree(sel hdsSel, w *herdr.Worktree) {
 			err  error
 		)
 		if path != "" {
-			pane, err = st.NewWorkspace(a.ctx, label, path, "", nil)
+			pane, err = st.NewWorkspaceOn(a.ctx, machine, label, path, "", nil, "")
 		} else {
-			pane, err = st.NewWorktreeWorkspace(a.ctx, folder, base)
+			pane, err = st.NewWorktreeWorkspace(a.ctx, machine, folder, base)
 		}
 		a.update(func() {
 			here := d.seq == seq && d.open
@@ -377,6 +380,9 @@ type hdsCreating struct {
 	account         string
 	accountRestored bool
 	accountPop      cmpHover
+	// farAccounts: the logins on the machine ws is on (hd_far_new.go).
+	farAccounts []herdr.AgentAccount
+	farAsked    bool
 }
 
 // hdsWtLine is a step in the creating log; shown once it has played its
@@ -954,11 +960,14 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 		matches = herdr.MatchSlashCommands(herdr.MergeSlashCommands(builtins, d.own), query)
 	}
 	mSigil := herdr.MentionSigil(agent)
-	mQuery, mAt, mAsked := "", 0, false
-	if !asked && mSigil != "" {
-		mQuery, mAt, mAsked = herdr.MentionQueryOf(mSigil, d.text)
+	var at hdcAt
+	if !asked && backend != nil && cr.cwd != "" {
+		b, cwd, machine := backend, cr.cwd, cr.ws.Machine
+		at = a.hdcAtCaret(d, agent, func(ctx context.Context, q string) []herdr.SlashCommand {
+			return b.FilesMatching(ctx, "", cwd, machine, q)
+		})
 	}
-	if backend != nil && mSigil != "" && (d.mentionsFor != ownKey || (mAsked && time.Since(d.mentionsAt) >= time.Minute)) {
+	if backend != nil && mSigil != "" && (d.mentionsFor != ownKey || (at.sigil == mSigil && time.Since(d.mentionsAt) >= time.Minute)) {
 		d.mentionsFor, d.mentionsAt = ownKey, time.Now()
 		b, cwd := backend, cr.cwd
 		go func() {
@@ -973,8 +982,8 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 		}()
 	}
 	sigil := "/"
-	if mAsked {
-		sigil, matches = mSigil, herdr.MatchMentions(mSigil, d.mentions, mQuery)
+	if at.sigil != "" {
+		sigil, matches = at.sigil, at.matches
 	}
 	if d.closed && d.closedAt != d.text {
 		d.closed = false
@@ -984,11 +993,11 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 		d.sel = 0
 	}
 	pick := func(cmd herdr.SlashCommand) {
-		if mAsked {
-			d.text = d.text[:mAt] + herdr.MentionText(mSigil, cmd.Name) + " "
-		} else {
-			d.text = "/" + cmd.Name + " "
+		if at.sigil != "" {
+			d.take(at, cmd)
+			return
 		}
+		d.text = "/" + cmd.Name + " "
 		d.caret, d.focus = utf8.RuneCountInString(d.text), true
 	}
 
@@ -1105,6 +1114,7 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 			if cr.typing = ta.Focused(); cr.typing {
 				_, cr.caret = ta.TextSelection()
 			}
+			d.noteCaret(c, ta)
 			d.hdcMarks(c, ta, p, builtins, mSigil) // cmp_marks.go
 			a.cmpExpandHeight(c, ta, exp, 44, false)
 			taBox.Children(func() { a.cmpExpandButton(c, p, taBox, card, ta, exp, 6.5) })

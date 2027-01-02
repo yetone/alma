@@ -5,6 +5,7 @@ import (
 	"log"
 
 	"github.com/yetone/alma/server-go/internal/bots"
+	"github.com/yetone/alma/server-go/internal/threadshttp"
 )
 
 // botModelToChat puts the model and effort a person just chose for a bot on
@@ -42,7 +43,18 @@ func (s *Server) botModelToChat(ctx context.Context, before, after *bots.BotProf
 	if effort == str(before.ReasoningEffort) {
 		effort = ""
 	}
-	if err := s.botThreads.SetModel(ctx, chat, model, effort); err != nil {
-		log.Printf("[bots] %s: its chat stays on its model: %v", after.Slug, err)
+	chats := []string{chat}
+	if !after.IsDefault {
+		// The chats open beside it are the same bot's.
+		open, err := threadshttp.OpenBotChats(ctx, db, after.ID, chat)
+		if err != nil {
+			log.Printf("[bots] %s: its open chats: %v", after.Slug, err)
+		}
+		chats = append(chats, open...)
+	}
+	for _, chat := range chats {
+		if err := s.botThreads.SetModel(ctx, chat, model, effort); err != nil {
+			log.Printf("[bots] %s: its chat %s stays on its model: %v", after.Slug, chat, err)
+		}
 	}
 }

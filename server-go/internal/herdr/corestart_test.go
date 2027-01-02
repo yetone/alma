@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/usershell"
 )
 
 type startCall struct {
@@ -29,9 +31,9 @@ func TestStartCoreMirrorsNode(t *testing.T) {
 		// without ALMA_HERDR_AUTOSTART=0 runs it); the boot start is 'start'.
 		"private async startWith(bin: string, verb: 'start' | 'restart' = 'start'): Promise<void> {",
 		"await this.run(bin, ['server', verb], { timeout: 30_000, env: this.env });",
-		"const shell = this.env.SHELL && path.isAbsolute(this.env.SHELL) ? this.env.SHELL : '/bin/zsh';",
+		"const shell = this.env.SHELL && path.isAbsolute(this.env.SHELL) ? this.env.SHELL : loginShell('');",
 		"const quoted = `'${bin.replace(/'/g, `'\\\\''`)}'`;",
-		"await this.run(shell, ['-ilc', `exec ${quoted} server ${verb}`], { timeout: 30_000, env: this.env, noTerminal: true });",
+		"await this.run(shell, ['-ilc', `exec ${quoted} server ${verb}`], { timeout: 30_000, env, noTerminal: true });",
 		"killSignal: 'SIGKILL',",
 		"...(opts.noTerminal && process.platform !== 'win32' ? { detached: true } : {}),",
 		"if (e && typeof e.message === 'string' && e.message) return e.message;",
@@ -75,19 +77,20 @@ func TestStartCore(t *testing.T) {
 		return startCall{sh, []string{"-ilc", `exec '/Users/o'\''neil/.local/bin/herdr-core' server start`}, true}
 	}
 
+	own := usershell.Login("")
 	calls, run := record(nil)
 	if err := StartCore(ctx, bin, []string{"SHELL=/bin/bash"}, "darwin", run); err != nil || !reflect.DeepEqual(*calls, []startCall{viaShell("/bin/bash")}) {
 		t.Fatalf("login shell: %v %+v", err, *calls)
 	}
 	calls, run = record(nil)
-	if err := StartCore(ctx, bin, []string{"SHELL=bash"}, "linux", run); err != nil || !reflect.DeepEqual(*calls, []startCall{viaShell("/bin/zsh")}) {
+	if err := StartCore(ctx, bin, []string{"SHELL=bash"}, "linux", run); err != nil || !reflect.DeepEqual(*calls, []startCall{viaShell(own)}) {
 		t.Fatalf("relative SHELL: %v %+v", err, *calls)
 	}
-	calls, run = record(map[string]error{"/bin/zsh": errors.New("rc broke")})
-	if err := StartCore(ctx, bin, nil, "darwin", run); err != nil || !reflect.DeepEqual(*calls, []startCall{viaShell("/bin/zsh"), direct}) {
+	calls, run = record(map[string]error{own: errors.New("rc broke")})
+	if err := StartCore(ctx, bin, nil, "darwin", run); err != nil || !reflect.DeepEqual(*calls, []startCall{viaShell(own), direct}) {
 		t.Fatalf("fallback: %v %+v", err, *calls)
 	}
-	calls, run = record(map[string]error{"/bin/zsh": errors.New("rc broke"), bin: errors.New("no")})
+	calls, run = record(map[string]error{own: errors.New("rc broke"), bin: errors.New("no")})
 	if err := StartCore(ctx, bin, nil, "darwin", run); err == nil || err.Error() != "rc broke" || len(*calls) != 2 {
 		t.Fatalf("both fail: %v %+v", err, *calls)
 	}

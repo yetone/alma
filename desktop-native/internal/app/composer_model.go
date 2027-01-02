@@ -448,7 +448,11 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 				return
 			}
 			if len(items) == 0 {
-				ui.Text(c, i18n.T("chat.noModelFound", "No model found.")).FontSize(textSm).LineHeight(lhSm).
+				none := i18n.T("chat.noModelFound", "No model found.")
+				if a.cmp.modelQ == "" && len(a.cmp.models) == 0 {
+					none = i18n.T("common.loading", "Loading…") // not read yet, or being read again
+				}
+				ui.Text(c, none).FontSize(textSm).LineHeight(lhSm).
 					TextColor(p.MutedForeground).TextAlign(ui.Center).Padding(19.5, 0)
 				return
 			}

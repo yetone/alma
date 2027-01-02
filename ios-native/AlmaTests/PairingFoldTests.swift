@@ -60,4 +60,32 @@ final class PairingFoldTests: XCTestCase {
         PairingStore.setIdentity(name: "Box", deviceId: "dev-9", noDisplay: false, for: id)
         XCTAssertEqual(kept()?.noDisplay, false)
     }
+
+    /// alma-releases#1165: a name given on the phone stays through what the
+    /// computer says of itself, a pairing again, and a fold of two rows.
+    func testAnAliasStaysWithItsComputer() throws {
+        let link = PairingLink(target: URL(string: "http://192.0.2.8:23001")!, e2e: false, code: "")
+        let id = try PairingStore.save(link).id
+        defer { PairingStore.remove(id) }
+        func kept(_ i: String) -> Pairing? { PairingStore.loadAll().first { $0.id == i } }
+        PairingStore.setIdentity(name: "MacBook Pro", deviceId: "dev-8", noDisplay: false, for: id)
+        XCTAssertEqual(kept(id)?.title, "MacBook Pro")
+        PairingStore.setAlias("Office", for: id)
+        PairingStore.setIdentity(name: "MacBook Pro (2)", deviceId: "dev-8", noDisplay: false, for: id)
+        XCTAssertEqual(kept(id)?.title, "Office")
+        XCTAssertEqual(kept(id)?.ownName, "MacBook Pro (2)")
+        XCTAssertEqual(try PairingStore.save(link).title, "Office")
+
+        // Paired again at another address: one row, and the name goes along.
+        let again = try PairingStore.save(PairingLink(target: URL(string: "http://192.0.2.9:23001")!, e2e: false, code: "")).id
+        defer { PairingStore.remove(again) }
+        PairingStore.setIdentity(name: "MacBook Pro (2)", deviceId: "dev-8", noDisplay: false, for: again)
+        let all = PairingStore.loadAll()
+        PairingStore.fold(PairingStore.duplicates(in: all, active: again), in: all)
+        XCTAssertNil(kept(id))
+        XCTAssertEqual(kept(again)?.title, "Office")
+
+        PairingStore.setAlias(nil, for: again)
+        XCTAssertEqual(kept(again)?.title, "MacBook Pro (2)")
+    }
 }

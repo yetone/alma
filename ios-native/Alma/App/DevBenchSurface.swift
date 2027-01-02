@@ -8,7 +8,10 @@ import SwiftUI
 /// paragraphs, a few characters at a time), `links` (the same with links in
 /// it), `burst` (a reply with a list, code and a table, in chunks at
 /// uneven gaps), and `ask` and `asklong` (a message sent, then a short
-/// reply or the long one). Each run starts from a new
+/// reply or the long one), and `think`, `thinkup`, `thinkaway` (after a
+/// finished reply of three hundred parts, a run of thinking and commands at
+/// two hundred tokens a second: followed, with the page a little above its
+/// end, and with it out of sight). Each run starts from a new
 /// page with the same forty turns behind it and the same reply, so two runs
 /// differ only in the code. ALMA_DEV_BENCH_ROUNDS runs the list that many
 /// times. Every run adds a line to Documents/bench.txt as it ends; the last
@@ -46,8 +49,9 @@ struct DevBenchSurface: View {
         for round in 1...max(1, rounds) {
             for step in plan {
                 let m = ThreadModel(threadId: "bench", app: app)
+                let history = step.hasPrefix("think") ? DevBenchScript.longRun : DevBenchScript.history
                 m.devSeed(thread: ChatThread(["id": "bench", "title": "Bench", "isGenerating": false])!,
-                          messages: DevBenchScript.history.compactMap(ChatMessage.init), generating: false)
+                          messages: history.compactMap(ChatMessage.init), generating: false)
                 model = m
                 run += 1
                 // The page opens and what it builds ahead is done.
@@ -66,6 +70,10 @@ struct DevBenchSurface: View {
                     while m.isGenerating { try? await Task.sleep(for: .milliseconds(50)) }
                     try? await Task.sleep(for: .seconds(1))
                     DevBenchLog.add(name)
+                case "think", "thinkup", "thinkaway":
+                    // Away from the end before the meter starts, as a finger does it.
+                    await DevBenchScript.think(into: m, up: step == "think" ? 0 : step == "thinkup" ? 260 : 1400, meter: meter)
+                    DevBenchLog.add("\(name): \(meter.end())")
                 default:
                     let burst = step.hasPrefix("burst")
                     let text = burst ? DevBenchScript.mixed : step == "links" ? DevBenchScript.linked : DevBenchScript.prose
@@ -233,6 +241,90 @@ enum DevBenchScript {
         ]]))
         m.handle(.local("thread_generating", ["isGenerating": false]))
         try? await Task.sleep(for: .seconds(1))
+    }
+
+    /// A question and a reply of three hundred parts behind it (ninety
+    /// thoughts, a hundred and ten commands with their output), a question
+    /// and a short reply, and the question the run answers.
+    static let longRun: [JSONValue] = {
+        func user(_ id: String, _ text: String) -> JSONValue {
+            ["id": .string(id), "threadId": "bench", "createdAt": "2026-12-24T09:00:00Z", "message": ["role": "user", "parts": [["type": "text", "text": .string(text)]]]]
+        }
+        func reply(_ id: String, _ parts: [JSONValue]) -> JSONValue {
+            ["id": .string(id), "threadId": "bench", "createdAt": "2026-12-24T09:00:10Z", "message": ["role": "assistant", "parts": .array(parts)]]
+        }
+        var parts: [JSONValue] = []
+        for i in 0..<100 {
+            parts.append(["type": "step-start"])
+            if i % 10 != 9 { parts.append(["type": "reasoning", "state": "done", "text": .string(thought(i % 12 == 0 ? 5000 : 900, from: i))]) }
+            parts.append(command("old\(i)", i, output: true))
+        }
+        parts.append(["type": "text", "state": "done", "text": .string(prose)])
+        return [user("u0", "先看一遍整个流程，再告诉我哪里慢。"), reply("a0", parts),
+                user("u1", "好，接着做。"), reply("a1", [command("mid", 3, output: true), ["type": "text", "state": "done", "text": .string(mixed)]]),
+                user("u2", "你来操作")]
+    }()
+
+    private static func command(_ id: String, _ i: Int, output: Bool) -> JSONValue {
+        var o: [String: JSONValue] = ["type": "tool-Bash", "toolCallId": .string(id), "state": .string(output ? "output-available" : "input-available"),
+                                      "input": ["command": .string("grep -rn \"layout\" Sources/Step\(i) | sort | uniq -c"), "description": .string("看第 \(i + 1) 处排版")]]
+        if output { o["output"] = ["stdout": .string(String(repeating: "Sources/Step\(i)/Row.swift:12: layout(in: bounds)\n", count: 34)), "exitCode": 0] }
+        return .object(o)
+    }
+
+    /// `n` characters of thinking, paragraphs of it.
+    private static func thought(_ n: Int, from i: Int) -> String {
+        var out = ""
+        var k = i
+        while out.count < n { out += paragraphs[k % paragraphs.count] + "\n\n"; k += 1 }
+        return String(out.prefix(n))
+    }
+
+    /// Thinking at two hundred tokens a second between commands, as a fast
+    /// model works: one long thought, then short ones. `up`: how far above
+    /// the end the page stands, put there once the run is under way.
+    @MainActor static func think(into m: ThreadModel, up: Double, meter: DevFrameMeter) async {
+        var rng = Seeded(state: 11)
+        m.handle(.local("thread_generating", ["isGenerating": true]))
+        m.handle(.local("message_added", ["id": "live", "threadId": .string(m.threadId), "createdAt": .string(ISO8601DateFormatter().string(from: Date())),
+                                          "message": ["role": "assistant", "parts": []]]))
+        var seq = 0.0, part = 0
+        func send(_ d: [String: JSONValue]) {
+            seq += 1
+            var d = d
+            d["seq"] = .number(seq)
+            m.handle(.local("message_delta", ["messageId": "live", "threadId": .string(m.threadId), "deltas": [.object(d)]]))
+        }
+        let start = ContinuousClock.now
+        var due = 0
+        var placed = false
+        for (i, size) in [5200, 900, 700, 1400, 600, 2600, 800].enumerated() {
+            send(["type": "part_add", "partIndex": .number(Double(part)), "part": ["type": "reasoning", "text": "", "state": "streaming"]])
+            var rest = Substring(thought(size, from: i))
+            while !rest.isEmpty {
+                let n = Int.random(in: 8...30, using: &rng)
+                send(["type": "text_append", "partIndex": .number(Double(part)), "text": .string(String(rest.prefix(n)))])
+                rest = rest.dropFirst(n)
+                due += Int.random(in: 15...45, using: &rng)
+                try? await Task.sleep(until: start.advanced(by: .milliseconds(due)), tolerance: .zero, clock: .continuous)
+                // Three seconds of it are there: now it is measured.
+                if !placed, due > 3000 {
+                    placed = true
+                    if up > 0 { ScrollStress.longestScrollView().map { $0.delegate?.scrollViewWillBeginDragging?($0); $0.contentOffset.y -= up; $0.delegate?.scrollViewDidEndDragging?($0, willDecelerate: false) } }
+                    meter.begin()
+                }
+            }
+            send(["type": "text_done", "partIndex": .number(Double(part))])
+            part += 1
+            send(["type": "part_add", "partIndex": .number(Double(part)), "part": command("run\(i)", i, output: false)])
+            due += 400
+            try? await Task.sleep(until: start.advanced(by: .milliseconds(due)), tolerance: .zero, clock: .continuous)
+            if case .object(let o) = command("run\(i)", i, output: true), let out = o["output"] {
+                send(["type": "tool_output_set", "partIndex": .number(Double(part)), "toolCallId": .string("run\(i)"), "state": "output-available", "output": out])
+            }
+            part += 1
+        }
+        m.handle(.local("thread_generating", ["isGenerating": false]))
     }
 
     private struct Seeded: RandomNumberGenerator {

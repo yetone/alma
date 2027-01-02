@@ -7,6 +7,9 @@ Alma provides a rich set of features beyond basic chat functionality.
 ### [herdr GUI Client](/features/herdr)
 See every coding agent running in [herdr](https://herdr.dev) as a clean chat, know which ones need you, and answer from macOS, Windows, Linux, iPhone or Android.
 
+### [Lead](/features/lead)
+Tell one chat the goal. It splits the work between Claude Code, Codex, pi and other agents, on this computer or another, follows up and tells you where things stand.
+
 ### [Boards & Legion](/features/legion)
 Write tasks as cards and let agents do them, or send a standing squad on one big task.
 

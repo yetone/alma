@@ -5,14 +5,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
@@ -22,6 +26,7 @@ import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.Theme
 import me.yetone.alma.design.italic
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -70,5 +75,34 @@ class LiveThinkingTest {
         rule.onNodeWithText(first).assertDoesNotExist()
         rule.onNodeWithText(one).assertExists()
         rule.onNodeWithText(two).assertExists()
+    }
+
+    /** Cut in pieces while it is written, it is drawn as one Text draws it. */
+    @Test fun piecesStandWhereTheWholeDoes() {
+        val text = "先把要看的东西列出来：每一帧做了什么。Then the numbers, one at a time, before any guess is made.\n\n1. one\n2. two\n".repeat(16).trimEnd()
+        assertTrue(ThinkingPieces.cut(text).size > 3)
+        var live by mutableStateOf<Boolean?>(null)
+        rule.runOnUiThread { LiveTranslator.mode = LiveMode.Original }
+        rule.setContent {
+            Box(Modifier.width(300.dp).background(Theme.Surface.background).testTag("box")) {
+                when (live) {
+                    null -> androidx.compose.material3.Text(text, color = Theme.Text.secondary, style = IosFont.subheadline)
+                    else -> key(live) { LiveThinking(text, live = live!!, IosFont.subheadline, Theme.Text.secondary) }
+                }
+            }
+        }
+        fun shot(): Bitmap {
+            rule.waitForIdle()
+            return rule.onNodeWithTag("box").captureToImage().asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, false)
+        }
+        val whole = shot()
+        rule.runOnUiThread { live = true }
+        val pieces = shot()
+        rule.onNodeWithText(text).assertDoesNotExist()
+        assertEquals(whole.height, pieces.height)
+        assertTrue("the same picture", whole.sameAs(pieces))
+        rule.runOnUiThread { live = false }
+        rule.waitForIdle()
+        rule.onNodeWithText(text).assertExists()
     }
 }

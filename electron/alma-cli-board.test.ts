@@ -50,6 +50,8 @@ async function fakeAlma(): Promise<{ url: string; paths: string[]; bodies: Recor
         if (p === `/api/boards/cards/${card.id}`) return res.end(JSON.stringify({ card, board }));
         if (p === '/api/boards/overview') return res.end(JSON.stringify({ boards: [board], activeCards: [], needsYouCards: [], runs: [], counts: { doing: 0, needsYou: 0, review: 0, activeRuns: 1 } }));
         if (p === `/api/boards/${board.id}/runs`) return res.end(JSON.stringify({ boardId: board.id, activeRuns: 1, totalAttempts: 3, totalKept: 1, runs: [{ runId: 'run_1', cardId: card.id, cardTitle: card.title, status: 'running', keptCount: 1, totalAttempts: 3, undoneCount: 2 }] }));
+        if (p === `/api/boards/cards/${card.id}/run/start`) return res.end(JSON.stringify({ run: { id: 'run_1', tracks: [{ id: 't1' }] } }));
+        if (p === `/api/boards/cards/${card.id}/run`) return res.end(JSON.stringify({ card }));
         if (p === `/api/boards/cards/${card.id}/run/check`) return res.end(JSON.stringify({ attempt: { id: 'att_0001', seq: 1, status: 'kept', reason: 'All tests passed' } }));
         if (p === `/api/boards/cards/${card.id}/run/queue`) return res.end(JSON.stringify({ run: { id: 'run_1', nextQueue: [{ id: 'q_1', text: 'Try caching' }] } }));
         if (p === `/api/boards/cards/${card.id}/run/land`) return res.end(JSON.stringify({ ok: true, branch: 'alma/c_fa1gcb-t1', strategy: 'merge', result: 'abc1234' }));
@@ -193,5 +195,35 @@ describe('alma board autopilot commands', () => {
         expect(l.code).toBe(0);
         expect(l.stdout).toContain('Landed alma/c_fa1gcb-t1 via merge');
         expect(alma.bodies.at(-1)).toMatchObject({ strategy: 'merge', markDone: true });
+    });
+
+    // `--autopilot` is a switch: bare it means on, and the word after it is
+    // never its value (#1744).
+    it('takes --autopilot bare as on, wherever it stands', async () => {
+        const alma = await fakeAlma();
+        const start = `/api/boards/cards/${card.id}/run/start`;
+        for (const [args, sent] of [
+            [[card.id, '--autopilot'], { autopilot: { enabled: true } }],
+            [['--autopilot', card.id], { autopilot: { enabled: true } }],
+            [[card.id, '--autopilot', 'on'], { autopilot: { enabled: true } }],
+            [[card.id, '--autopilot', '--max-attempts', '5'], { autopilot: { enabled: true, maxAttempts: 5 } }],
+            [[card.id, '--keep-or-revert', '--max-cost', '2'], { autopilot: { enabled: true, keepOrRevert: true, maxCostUsd: 2 } }],
+        ] as [string[], Record<string, unknown>][]) {
+            const r = await run(alma.url, 'run', ...args);
+            expect(r, args.join(' ')).toMatchObject({ code: 0 });
+            expect(r.stdout).toContain('Autopilot started');
+            expect(alma.paths.at(-1)).toBe(start);
+            expect(alma.bodies.at(-1)).toEqual(sent);
+        }
+        expect((await run(alma.url, 'run', card.id)).stdout).not.toContain('Autopilot');
+        expect(alma.paths.at(-1)).toBe(`/api/boards/cards/${card.id}/run`);
+    });
+
+    it('board set takes its switches bare too, and "no" as off', async () => {
+        const alma = await fakeAlma();
+        expect((await run(alma.url, 'set', board.id, '--autopilot', 'no')).code).toBe(0);
+        expect(alma.bodies.at(-1)).toMatchObject({ autopilot: { enabled: false } });
+        expect((await run(alma.url, 'set', '--worktrees', board.id, '--follow')).code).toBe(0);
+        expect(alma.bodies.at(-1)).toMatchObject({ worktrees: true, follow: true });
     });
 });

@@ -71,10 +71,14 @@ type QuestionResult struct {
 
 // UpdateHooks are what the session's notifications and requests reach.
 type UpdateHooks struct {
-	OnCompaction         func(threadID string, s CompactionStatus)
-	OnContextUsage       func(threadID string, totalTokens, contextWindow int)
-	OnToolResult         func(ToolExecutionResult)
+	OnCompaction   func(threadID string, s CompactionStatus)
+	OnContextUsage func(threadID string, totalTokens, contextWindow int)
+	OnToolResult   func(ToolExecutionResult)
+	// OnAside takes what the agent said by itself, between prompts, into the
+	// chat; false when the chat can't take it now (aside.go). nil drops it.
+	OnAside              func(threadID, text string) bool
 	streamsTool          func(toolCallID string) bool // acp.Model.StreamsTool, set by Observe
+	streams              func() bool                  // acp.Model.Streams, set by Observe
 	RequestApproval      func(ctx context.Context, r ApprovalRequest) (Approval, error)
 	RequestUserQuestion  func(ctx context.Context, r QuestionRequest) (QuestionResult, error)
 	RecordReportedWindow func(key string, window int)
@@ -174,7 +178,7 @@ func (m *Manager) Observe(s *Session, model *acp.Model, h UpdateHooks) {
 	if IsAgyCommand(s.Config.Command) {
 		s.agy = newAgySubagents(model.Inject, m.nest)
 	}
-	h.streamsTool = model.StreamsTool
+	h.streamsTool, h.streams = model.StreamsTool, model.Streams
 	model.SetSessionUpdateObserver(func(n *jsjson.Object) *jsjson.Object { return m.observeUpdate(s, h, n) })
 	model.SetElicitationHandler(func(ctx context.Context, _ string, params any) (any, error) {
 		return m.elicitation(ctx, s, h, params)
@@ -228,22 +232,15 @@ func (m *Manager) observeUpdate(s *Session, h UpdateHooks, n *jsjson.Object) *js
 			return nil
 		}
 		if c.Kind == CompactionFailed {
-			nu := make(map[string]any, len(update))
-			for k, v := range update {
-				nu[k] = v
-			}
-			content := map[string]any{}
-			if cm, ok := update["content"].(map[string]any); ok {
-				for k, v := range cm {
-					content[k] = v
-				}
-			}
-			content["text"] = "\n\n" + c.Text
-			nu["content"] = content
-			update = nu
-			plain["update"] = nu
+			update = withText(update, "\n\n"+c.Text)
+			plain["update"] = update
 			changed = true
 		}
+	}
+	if before := m.aside(s, h, plain, update); before != "" {
+		update = withText(update, before+str(dig(update, "content", "text")))
+		plain["update"] = update
+		changed = true
 	}
 	toolCallID := str(dig(update, "toolCallId"))
 	parent := str(dig(update, "_meta", "claudeCode", "parentToolUseId"))
@@ -345,6 +342,23 @@ func (m *Manager) observeUpdate(s *Session, h UpdateHooks, n *jsjson.Object) *js
 		return fromPlain(out)
 	}
 	return n
+}
+
+// withText is update with its content's text replaced.
+func withText(update map[string]any, text string) map[string]any {
+	nu := make(map[string]any, len(update))
+	for k, v := range update {
+		nu[k] = v
+	}
+	content := map[string]any{}
+	if cm, ok := update["content"].(map[string]any); ok {
+		for k, v := range cm {
+			content[k] = v
+		}
+	}
+	content["text"] = text
+	nu["content"] = content
+	return nu
 }
 
 func sameMap(a, b map[string]any) bool {

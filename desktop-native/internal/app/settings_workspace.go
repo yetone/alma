@@ -30,6 +30,7 @@ type wsState struct {
 	loadSeq  int
 	showTemp bool
 	list     []api.WSWorkspace
+	archived []api.WSWorkspace // project_restore.go
 	git      map[string]bool
 
 	hosts      []api.WSRemoteHost
@@ -62,6 +63,7 @@ func (a *App) settingsWorkspace(c *ui.Context, p *theme.Palette) {
 	}
 	sgStack(c, func() {
 		a.n1WsProjectsCard(c, p, st)
+		a.wsArchivedFold(c, p, st) // project_restore.go
 		a.n1WsHostsCard(c, p, st)
 		sAdvanced(c, p, "workspace", wsAdvancedAnchors, func() {
 			a.wsAdvancedRows(c, p)
@@ -87,6 +89,7 @@ func (a *App) wsLoadWorkspaces(st *wsState) {
 	seq, temp := st.loadSeq, st.showTemp
 	go func() {
 		list, err := client.WSWorkspaces(a.ctx, temp)
+		archived, archErr := client.WSArchivedWorkspaces(a.ctx)
 		git := map[string]bool{}
 		if err == nil {
 			type res struct {
@@ -119,6 +122,9 @@ func (a *App) wsLoadWorkspaces(st *wsState) {
 				return
 			}
 			st.list, st.git = list, git
+			if archErr == nil {
+				st.archived = archived
+			}
 		})
 	}()
 }
@@ -183,11 +189,23 @@ func (a *App) wsAddWorkspace(st *wsState) {
 		}
 		w, err := client.WSCreateWorkspace(a.ctx, path, name, "")
 		if err != nil {
+			var we *api.WSError
+			known := errors.As(err, &we) && we.Workspace != nil
+			a.update(func() {
+				if known {
+					a.showSuccess(i18n.T("workspace.alreadyAdded", "“{{name}}” is already a project", "name", we.Workspace.Name), "")
+				} else {
+					a.showError(wsErrMsg(err))
+				}
+			})
 			return
 		}
 		git, _ := client.WSIsGitRepo(a.ctx, w.ID)
 		a.update(func() {
-			st.list = append([]api.WSWorkspace{*w}, st.list...)
+			// One that was archived, or known by another path, comes back as it was.
+			other := func(x api.WSWorkspace) bool { return x.ID != w.ID }
+			st.list = append([]api.WSWorkspace{*w}, wsFilter(st.list, other)...)
+			st.archived = wsFilter(st.archived, other)
 			if st.git == nil {
 				st.git = map[string]bool{}
 			}
@@ -215,6 +233,10 @@ func (a *App) wsDeleteWorkspace(st *wsState, id string) {
 		go func() {
 			err := client.WSDeleteWorkspace(a.ctx, id)
 			if err == nil {
+				a.update(func() {
+					a.projectDeletedToast(client, gone)
+					a.wsLoadWorkspaces(st)
+				})
 				return
 			}
 			a.update(func() {

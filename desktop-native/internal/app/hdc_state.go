@@ -192,7 +192,8 @@ type hdcPaneSt struct {
 
 	echoes          []herdr.LocalCommandEcho
 	echoSeq         int    // counts the composer's sends (hdcEchoIfUnrecorded)
-	panelStop       func() // hdc_agypanel.go: ends the watch on agy's panel
+	panelStop       func() // hdc_agypanel.go: ends the watch on the agent's panel
+	codexRest       string // Codex's screen as the last message went, no panel up
 	suggestion      string
 	replies         []string // hdc_replies.go: what the finished turn suggests sending next
 	statusLine      *herdr.StatusLine

@@ -109,6 +109,8 @@ var ct struct {
 	fontWithAttrs         func(font uintptr, size float64, matrix, desc uintptr) uintptr
 	descriptorWithAttrs   func(attrs uintptr) uintptr
 	descriptorMatching    func(desc, mandatory uintptr) uintptr
+	collectionWithDescs   func(descs, options uintptr) uintptr
+	collectionMatching    func(collection uintptr) uintptr
 	descriptorAttribute   func(desc, name uintptr) uintptr
 	descriptorsFromData   func(data uintptr) uintptr
 	availableFamilyNames  func() uintptr
@@ -254,6 +256,8 @@ func loadCoreText() error {
 	bind(text, &ct.fontWithAttrs, "CTFontCreateCopyWithAttributes")
 	bind(text, &ct.descriptorWithAttrs, "CTFontDescriptorCreateWithAttributes")
 	bind(text, &ct.descriptorMatching, "CTFontDescriptorCreateMatchingFontDescriptor")
+	bind(text, &ct.collectionWithDescs, "CTFontCollectionCreateWithFontDescriptors")
+	bind(text, &ct.collectionMatching, "CTFontCollectionCreateMatchingFontDescriptors")
 	bind(text, &ct.descriptorAttribute, "CTFontDescriptorCopyAttribute")
 	bind(text, &ct.fontGetAscent, "CTFontGetAscent")
 	bind(text, &ct.fontGetDescent, "CTFontGetDescent")
@@ -638,10 +642,45 @@ func descWeight(d uintptr) float64 {
 	return weight
 }
 
+// installedFamily reports whether the system has a family's fonts here. A
+// descriptor's match may not be asked for one it doesn't: macOS can download
+// some (Hiragino Sans CNS), and then the match puts up the system's dialog
+// and returns only once it is answered, the app standing still until then. A
+// collection's match only looks at what is installed. It leaves out the
+// system's hidden families, whose names start with a dot. (alma patch)
+func installedFamily(family string, name uintptr) bool {
+	if strings.HasPrefix(family, ".") {
+		return true
+	}
+	attrs := cfDictionary([]uintptr{ct.familyNameAttribute}, []uintptr{name})
+	defer ct.release(attrs)
+	desc := ct.descriptorWithAttrs(attrs)
+	if desc == 0 {
+		return false
+	}
+	defer ct.release(desc)
+	descs := ct.arrayCreate(0, &desc, 1, ct.arrayCallbacks)
+	defer ct.release(descs)
+	collection := ct.collectionWithDescs(descs, 0)
+	if collection == 0 {
+		return false
+	}
+	defer ct.release(collection)
+	found := ct.collectionMatching(collection)
+	if found == 0 {
+		return false
+	}
+	defer ct.release(found)
+	return ct.arrayGetCount(found) > 0
+}
+
 // namedDescAt is namedDesc's match by Core Text, nearest weight first.
 func namedDescAt(family string, weight int, italic bool) uintptr {
 	name := cfString(family)
 	defer ct.release(name)
+	if !installedFamily(family, name) {
+		return 0
+	}
 	symbolic := int32(0)
 	if italic {
 		symbolic = ctFontItalicTrait
@@ -1028,7 +1067,7 @@ func (e *coreText) shape(text []rune, style Style, spans []Span, width float32, 
 				metrics.release()
 				return nil
 			}
-			kept = &tsEntry{t: t, metrics: metrics, breaks: slices.Clone(e.lineBreaks(text, style.Lang))}
+			kept = &tsEntry{t: t, metrics: metrics, breaks: slices.Clone(e.lineBreaks(text, spans, style.Lang))}
 			e.ts.put(tk, kept)
 		}
 		return e.breakShape(kept.t, kept.breaks, u16, index, style, width, wholeWords)
@@ -1041,7 +1080,7 @@ func (e *coreText) shape(text []rune, style Style, spans []Span, width float32, 
 	defer ct.release(typesetter)
 	var breaks []bool
 	if width > 0 {
-		breaks = e.lineBreaks(text, style.Lang)
+		breaks = e.lineBreaks(text, spans, style.Lang)
 	}
 	return e.breakShape(typesetter, breaks, u16, index, style, width, wholeWords)
 }
@@ -1103,9 +1142,9 @@ func (e *coreText) typesetter(u16 []uint16, font uintptr, style Style, spans []S
 	return ct.typesetterCreate(attributed), metrics
 }
 
-// lineBreaks is where a text may break, in e.breaks.
-func (e *coreText) lineBreaks(text []rune, lang string) []bool {
-	e.breaks = lineBreaks(&e.seg, e.breaks, text, lang)
+// lineBreaks is where a text of spans may break, in e.breaks.
+func (e *coreText) lineBreaks(text []rune, spans []Span, lang string) []bool {
+	e.breaks = lineBreaks(&e.seg, e.breaks, breakText(text, spans), lang)
 	breaks := e.breaks
 	// Chrome breaks after a hyphen-minus that starts a word, as the
 	// "-" of " -> ", which Unicode 15.1's rule LB20a forbids.

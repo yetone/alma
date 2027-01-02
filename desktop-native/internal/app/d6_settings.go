@@ -140,6 +140,10 @@ func (a *App) d6Fetch(st *d6State, mounted bool) {
 // d6OnEvent: the server broadcasts personal_state_changed whenever a run,
 // an approval or the settings change, from any client.
 func (a *App) d6OnEvent(ev api.Event) {
+	if ev.Type == "personal_topic_started" {
+		a.persTopicOnEvent(ev) // pers_topic.go
+		return
+	}
 	if ev.Type != "personal_state_changed" {
 		return
 	}
@@ -448,6 +452,11 @@ func (a *App) d6MainGroup(c *ui.Context, p *theme.Palette, st *d6State, ov *api.
 		on := ov.Settings.ReportResults
 		if sSwitchRow(c.Key("d6-report"), p, T("settings.personal.report", "Report results to the main chat"), "", on, false) {
 			a.d6Save(st, map[string]any{"reportResults": !on})
+		}
+		topics := ov.Settings.NewTopics
+		if sSwitchRow(c.Key("d6-new-topics"), p, T("settings.personal.newTopics", "Start a new chat when the topic changes"),
+			T("settings.personal.newTopicsHint", "The earlier chat goes to Past chats."), topics, false) {
+			a.d6Save(st, map[string]any{"newTopics": !topics})
 		}
 	})
 }

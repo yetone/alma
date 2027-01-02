@@ -54,7 +54,8 @@ func hdsSideOf(route string) int {
 
 // hdsHasOtherComputer says whether a computer other than this one is
 // remembered, whose screen the Remote Desktop side could show: not a
-// server, which has none (hds_nodisplay.go).
+// server, which has none (hds_nodisplay.go). A machine of one's mesh counts
+// as well, once its own Alma has answered (hd_far_screen.go).
 func (a *App) hdsHasOtherComputer() bool {
 	if a.hds.reg == nil {
 		return false
@@ -62,6 +63,11 @@ func (a *App) hdsHasOtherComputer() bool {
 	for _, h := range a.hds.reg.State().Hosts {
 		if h.Remote && !a.hdsNoDisplay(h.ID) {
 			return true
+		}
+		for _, id := range a.hdFarScreens(h.ID) {
+			if !a.hdsNoDisplay(id) {
+				return true
+			}
 		}
 	}
 	return false
@@ -114,8 +120,9 @@ func (a *App) hdsTrackOn() bool {
 	return hdsTrackDefault
 }
 
-// hdsToggle is the toggle under the drag strip; top is the extra top
-// padding (the project sidebar's shorter strip).
+// hdsToggle is the toggle under the drag strip; top is the room over it.
+// Every sidebar passes 0 under a 39pt strip, so the tabs stand still on a
+// switch (sb_tabs_line_test.go).
 func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 	r := a.rcRoot() // a remote chat's toggle is this computer's (rc_host.go)
 	if r.hds.reg == nil {
@@ -126,8 +133,7 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 	waiting := 0
 	if side != hdsSideHerdr {
 		if sel := r.hdsSelected(); sel.Store != nil {
-			act := sel.Activity.State()
-			waiting = herdr.AttentionCount(sel.State.Snapshot, &act)
+			waiting = herdr.AttentionCount(&sel.State)
 		}
 	}
 	almaUnread := 0
@@ -252,6 +258,9 @@ func (a *App) hdsTabs(c *ui.Context, p *theme.Palette, r *App, side, waiting, al
 		tx, tW := hdsThumbSpan(rects, n, thumbAt)
 		thumb := ui.Box(c.Key("thumb")).Absolute().Left(2).Top(2).Bottom(2).Width(tW).Radius(8)
 		switch {
+		case qq2006On(): // a raised page tab
+			thumb.ForceRadius(3).LinearGradient(ui.LinearGradient{Angle: 180, From: w3Re(qqC.white), To: w3Re(ui.Hex("#e8f3ff"))}).
+				BorderWidth(1, 1, 1, 1).BorderColor(w3Re(qqC.drawerBorder))
 		case !track: // a soft fill, flat
 			thumb.Background(hdsThumbFill(p))
 		case p.Dark:

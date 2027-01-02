@@ -20,8 +20,8 @@ type ModelSwitchSpec struct {
 	// MoreInAgentLabel is an optional action key/label to open the agent's own
 	// TUI picker when the user wants options beyond the catalog.
 	MoreInAgent bool
-	// HostSwitches is true for OpenCode, which has no such command: the host
-	// takes it and switches the session, if its answer says it can
+	// HostSwitches is true for OpenCode and Dim, which have no such command:
+	// the host takes it and switches the session, if its answer says it can
 	// (AgentLaunch.Switch).
 	HostSwitches bool
 }
@@ -97,6 +97,13 @@ func AgentModelSwitch(agent string) (ModelSwitchSpec, bool) {
 	case "opencode": // its levels are each model's own variants
 		return ModelSwitchSpec{
 			Agent:         "opencode",
+			ModelCommand:  func(id string) string { return "/model " + id },
+			EffortCommand: func(lv string) string { return "/effort " + lv },
+			HostSwitches:  true,
+		}, true
+	case "dim": // the host starts the session again on them (X: @sngzhu15)
+		return ModelSwitchSpec{
+			Agent:         "dim",
 			ModelCommand:  func(id string) string { return "/model " + id },
 			EffortCommand: func(lv string) string { return "/effort " + lv },
 			HostSwitches:  true,

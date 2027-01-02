@@ -21,6 +21,9 @@ struct BoardsView: View {
     @State private var deleting: BoardCard?
     @State private var problem: Problem?
     @State private var showRuns = false
+    /// The card asked for, until its board has come.
+    @State private var wanted: BoardStore.Wanted?
+    @State private var shown = false
 
     /// Columns side by side from this width up.
     static let wideWidth: CGFloat = 640
@@ -92,6 +95,11 @@ struct BoardsView: View {
             }
         }
         .onChange(of: shownID) { _, id in Task { await store.open(id, api: app.boardsAPI) } }
+        .onAppear { shown = true; takeWanted() }
+        .onDisappear { shown = false }
+        // Not the boards page another tab keeps.
+        .onChange(of: store.wanted) { if shown { takeWanted() } }
+        .onChange(of: store.cards) { openWanted() }
         .apartSheet(isPresented: $adding, size: .half) {
             if let board { BoardCardSheet(board: board) { if !wide { column = .todo } } }
         }
@@ -315,6 +323,22 @@ struct BoardsView: View {
                 problem = Problem(title: String(localized: "Couldn't add to the project"), message: error.localizedDescription)
             }
         }
+    }
+
+    private func takeWanted() {
+        guard let w = store.wanted else { return }
+        store.wanted = nil
+        wanted = w
+        showRuns = false
+        openID = w.board
+        openWanted()
+    }
+
+    private func openWanted() {
+        guard let w = wanted, store.board?.id == w.board, let card = store.card(w.card) else { return }
+        wanted = nil
+        column = card.column
+        detail = CardRef(id: card.id)
     }
 
     private func open(_ card: BoardCard) {

@@ -50,7 +50,7 @@ func (f *remoteFS) writeFile(p string, b []byte) error {
 
 // pathJoin joins with the host's separators: POSIX for a remote workspace.
 func (g *git) pathJoin(elem ...string) string {
-	if g.ssh != nil {
+	if g.remote() {
 		return path.Join(elem...)
 	}
 	return filepath.Join(elem...)

@@ -249,10 +249,22 @@ func (a *agyQueues) askedOf(pane string) []string {
 	return out
 }
 
-// agyQueued is the messages waiting in an agy pane: what its screen said at
-// most maxAge ms ago, else what it says now. A screen that can't say leaves
-// what was known; ok is false when nothing is.
-func (r *Runtime) agyQueued(pane string, maxAge float64) (q []herdrtranscript.QueuedMessage, ok bool) {
+// queueOnScreen reads what waits in a pane of an agent whose transcript
+// says nothing of it from its screen; nil for the others.
+func queueOnScreen(format string) func(screen string, asked []string) ([]herdrtranscript.QueuedMessage, bool) {
+	switch format {
+	case herdrtranscript.Agy:
+		return AgyQueuedOn
+	case herdrtranscript.Codex:
+		return CodexQueuedOn
+	}
+	return nil
+}
+
+// screenQueued is the messages waiting in such a pane: what its screen said
+// at most maxAge ms ago, else what it says now. A screen that can't say
+// leaves what was known; ok is false when nothing is.
+func (r *Runtime) screenQueued(pane, format string, maxAge float64) (q []herdrtranscript.QueuedMessage, ok bool) {
 	a := &r.agyQueue
 	now := r.o.Now()
 	a.mu.Lock()
@@ -272,7 +284,7 @@ func (r *Runtime) agyQueued(pane string, maxAge float64) (q []herdrtranscript.Qu
 	if !is {
 		return seen.q, had
 	}
-	q, ok = AgyQueuedOn(text, a.askedOf(pane))
+	q, ok = queueOnScreen(format)(text, a.askedOf(pane))
 	if !ok {
 		// A question takes the input box's place while the messages wait on.
 		return seen.q, had && r.rewindStatus(pane) != "idle"
@@ -299,15 +311,23 @@ const (
 	agyQueueLookIdle = 6_000
 )
 
-// sendAgyQueue sends agy's queue when it moved. The look at the screen runs
-// off the tick, as the model config's does.
-func (c *ChatStream) sendAgyQueue() {
+// queueMoves is whether something can wait in the pane, or did.
+func (c *ChatStream) queueMoves() bool {
+	status := c.r.rewindStatus(c.pane)
+	return status == "working" || status == "blocked" || (c.queued != "" && c.queued != "[]")
+}
+
+// sendScreenQueue sends the queue on the agent's screen when it moved. The
+// look at the screen runs off the tick, as the model config's does.
+func (c *ChatStream) sendScreenQueue() {
 	if c.agyQueueAsking {
 		return
 	}
 	age := float64(agyQueueLookIdle)
-	if status := c.r.rewindStatus(c.pane); status == "working" || status == "blocked" || (c.queued != "" && c.queued != "[]") {
+	if c.queueMoves() {
 		age = agyQueueLook
+	} else if !c.agy {
+		return // Codex at rest takes a message in at once
 	}
 	now := c.r.o.Now()
 	if c.agyQueueAt != 0 && c.agyQueueAt > now-age {
@@ -317,9 +337,10 @@ func (c *ChatStream) sendAgyQueue() {
 	c.agyQueueAsking = true
 	done := make(chan struct{})
 	c.agyQueueDone = done
+	format := c.t.Format
 	go func() {
 		defer close(done)
-		q, ok := c.r.agyQueued(c.pane, agyQueueLook/2)
+		q, ok := c.r.screenQueued(c.pane, format, agyQueueLook/2)
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		c.agyQueueAsking = false

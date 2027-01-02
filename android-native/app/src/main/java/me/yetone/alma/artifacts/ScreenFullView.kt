@@ -71,10 +71,15 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.combinedClickable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.LocalDark
 import me.yetone.alma.design.Motion
@@ -94,12 +99,72 @@ import me.yetone.alma.support.OrientationLock
 fun ScreenFullView(live: ScreenLiveModel, onClose: () -> Unit) {
     // `.preferredColorScheme(.dark)`
     CompositionLocalProvider(LocalDark provides true) {
-        ScreenFullBody(live, onClose)
+        val key = live.pageKey
+        DisposableEffect(key) {
+            ScreenOut.pageOpened(key)
+            onDispose { ScreenOut.pageClosed(key) }
+        }
+        val out = ScreenOut.of(key)
+        // The picture comes back as it was out there, whichever page it left
+        // from; not one Alma's switch of computers took to another by now.
+        val kept = remember(live, key) { arrayOf(live) }
+        if (out != null) kept[0] = if (out.live.pageKey == key) out.live else live
+        val shown = kept[0]
+        val away = out?.takeIf { it.arrived }
+        var place by remember { mutableStateOf(ScreenPlace.Pip) }
+        if (away != null && place != away.place) place = away.place
+        // Not in the note itself: fading out, it would put the bars back over the picture.
+        if (away != null) SystemBarsHidden(status = true, navigation = false)
+        Box(Modifier.fillMaxSize().background(Color.Black).besideBars()) {
+            if (away == null) androidx.compose.runtime.key(shown) { ScreenFullBody(shown, onClose) }
+            AnimatedVisibility(
+                away != null,
+                enter = fadeIn(androidx.compose.animation.core.tween(200, easing = Motion.enter)),
+                exit = fadeOut(androidx.compose.animation.core.tween(150, easing = Motion.enter)),
+            ) {
+                ScreenAwayNote(place, onBack = { ScreenOut.of(key)?.let { ScreenOut.end(it, later = true) } }, onClose = onClose)
+            }
+        }
     }
 }
 
+/** The page while its picture is out of it: what it shows, and the way back.
+ *  Closing the page leaves the picture where it is. */
 @Composable
-private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
+private fun ScreenAwayNote(place: ScreenPlace, onBack: () -> Unit, onClose: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.displayCutout.union(WindowInsets.navigationBars)).testTag("screen.away")) {
+        Box(
+            Modifier.padding(start = 14.dp, top = 8.dp).size(36.dp).floatingChrome(CircleShape, tint = OverBlackGlass)
+                .clickable(remember { MutableInteractionSource() }, null) { Haptics.selection(); onClose() }
+                .semanticsLabel("Close")
+                .testTag("screen.away.close"),
+            contentAlignment = Alignment.Center,
+        ) { Sym("xmark", IosFont.footnote.semibold, Theme.Text.primary) }
+        Column(Modifier.align(Alignment.Center).padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Sym(if (place == ScreenPlace.Pip) "pip" else "macwindow", IosFont.largeTitle, Theme.Text.secondary)
+            Spacer(Modifier.height(12.dp))
+            T(
+                if (place == ScreenPlace.Pip) "Showing in Picture in Picture" else "Showing in its own window",
+                IosFont.subheadline, Theme.P.fg2.value, align = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            Spacer(Modifier.height(20.dp))
+            Box(
+                Modifier.height(40.dp).floatingChrome(CircleShape, tint = OverBlackGlass)
+                    .clickable(remember { MutableInteractionSource() }, null) { Haptics.selection(); onBack() }
+                    .padding(horizontal = 18.dp)
+                    .testTag("screen.bringBack"),
+                contentAlignment = Alignment.Center,
+            ) { T("Bring Back", IosFont.subheadline.semibold, Theme.Text.primary) }
+        }
+    }
+}
+
+/** The remote desktop itself: in its page, and in a window of its own. */
+@Composable
+internal fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
+    /** A window of its own (ScreenWindowActivity); null in Alma's page. */
+    val own = LocalScreenWindow.current
+    val activity = LocalView.current.context.activity()
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var zoom by remember { mutableStateOf(PageZoom()) }
     /** The lid's picture room, for the laptop deck's zoom. */
@@ -158,13 +223,26 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
         !(ScreenPointerMode.mouse && !landscape && (ScreenPointerMode.pad || (ScreenPointerMode.keysPad && showsKeys)))
     LaunchedEffect(flat) { if (!flat) live.fullBarShown = false }
 
+    val sight = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(live) {
-        live.retain()
-        OrientationLock.allow(OrientationLock.base)
+        // In a window of its own its outing holds the stream (ScreenOut). The
+        // page takes it once it is in sight: the picture closed over another
+        // app gives the page back behind it, and nobody asked to hear that.
+        var held = false
+        val take = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_START && !held) {
+                held = true
+                live.retain()
+            }
+        }
+        // Started already, it is told so right here.
+        if (own == null) sight.addObserver(take)
+        OrientationLock.allow(OrientationLock.base, activity)
         onDispose {
-            live.release()
+            sight.removeObserver(take)
+            if (held) live.release()
             // Fallback for a dismissal that did not come through close().
-            OrientationLock.allow(OrientationLock.base)
+            OrientationLock.allow(OrientationLock.base, activity)
         }
     }
     LaunchedEffect(Unit) {
@@ -215,9 +293,15 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
         Haptics.selection()
         live.fullBarShown = false
         live.setLocalInput(false)
-        OrientationLock.allow(OrientationLock.base)
+        OrientationLock.allow(OrientationLock.base, activity)
         onClose()
     }
+
+    // Out of the page: into Picture in Picture, or a window of its own.
+    val toPip: (() -> Unit)? = if (activity == null || !remember { ScreenOut.hasPip(activity) }) null
+        else { { if (own != null) own.toPip() else ScreenOut.start(activity, live, ScreenPlace.Pip) } }
+    val toWindow: (() -> Unit)? = if (own != null || activity == null || !remember { ScreenOut.hasWindows(activity) }) null
+        else { { ScreenOut.start(activity, live, ScreenPlace.Window) } }
 
     fun setKeys(shown: Boolean) {
         if (tabletop != null) tabletopKeys = shown
@@ -399,7 +483,13 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
                 }
             }
 
-            if (!regular) {
+            // Where the bar has room for it; the Session sheet has it always.
+            if (toPip != null && live.hasPicture && !lidBar && (landscape || regular)) {
+                ChromeCircle("pip.enter", "Picture in Picture", modifier = Modifier.testTag("screen.pip")) { toPip() }
+            }
+
+            // Split with another app, the system turns both or neither.
+            if (!regular && activity?.isInMultiWindowMode != true) {
                 ChromeCircle(
                     if (landscape) "rectangle.portrait.rotate" else "rectangle.landscape.rotate",
                     if (landscape) "Turn upright" else "Turn sideways",
@@ -847,11 +937,12 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
     ) { ScreenGameControllerChip() }
     val controllerOn = game == ScreenGameMode.Controller && live.bound
     DisposableEffect(controllerOn) {
-        if (controllerOn) ScreenGameController.start(live)
-        onDispose { ScreenGameController.stop() }
+        val page = Any()
+        if (controllerOn) ScreenGameController.start(live, page)
+        onDispose { ScreenGameController.stop(page) }
     }
     }
-    if (sessionShown) ScreenSessionSheet(live, onDismiss = { sessionShown = false }, onControl = { picking = true }, onDisconnect = { close() })
+    if (sessionShown) ScreenSessionSheet(live, onDismiss = { sessionShown = false }, onControl = { picking = true }, onDisconnect = { close() }, onPip = toPip, onWindow = toWindow)
     if (picking) ScreenTargetSheet(live) { picking = false }
     if (live.windowWallOn) ScreenTargetSheet(live, wall = true) { live.closeWindowWall() }
 }
@@ -897,13 +988,27 @@ private fun ChromeCircle(
     }
 }
 
+/** In split screen, or in a window on a desktop: the system's bars stay, and
+ *  the page keeps to the room they leave. */
+@Composable
+internal fun Modifier.besideBars(): Modifier = if (sharesTheScreen()) windowInsetsPadding(WindowInsets.systemBars) else this
+
+@Composable
+private fun sharesTheScreen(): Boolean {
+    val activity = LocalView.current.context.activity()
+    return LocalConfiguration.current.let { activity?.run { isInMultiWindowMode && !isInPictureInPictureMode } == true }
+}
+
 /** `.statusBarHidden(_:)` and `.persistentSystemOverlays(.hidden)` for the
  *  cover's own window: hidden bars come back for a moment on a swipe from
- *  their edge. */
+ *  their edge. In split screen and in a window on a desktop they stay
+ *  whatever a page asks, and asking has the system push the page out from
+ *  under them, a strip of the window's own colour over it. */
 @Composable
 private fun SystemBarsHidden(status: Boolean, navigation: Boolean) {
     val view = LocalView.current
-    DisposableEffect(status, navigation, view) {
+    val shared = sharesTheScreen()
+    DisposableEffect(status, navigation, view, shared) {
         val window = (view.parent as? DialogWindowProvider)?.window
             ?: (generateSequence(view as View?) { it.parent as? View }.mapNotNull { (it.parent as? DialogWindowProvider)?.window }.firstOrNull())
             // Not in a dialog of its own (a dev surface): the activity's.
@@ -911,10 +1016,12 @@ private fun SystemBarsHidden(status: Boolean, navigation: Boolean) {
                 .filterIsInstance<android.app.Activity>().firstOrNull()?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
         controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (status) controller?.hide(WindowInsetsCompat.Type.statusBars())
+        if (status && !shared) controller?.hide(WindowInsetsCompat.Type.statusBars())
         else controller?.show(WindowInsetsCompat.Type.statusBars())
-        if (navigation) controller?.hide(WindowInsetsCompat.Type.navigationBars())
+        if (navigation && !shared) controller?.hide(WindowInsetsCompat.Type.navigationBars())
         else controller?.show(WindowInsetsCompat.Type.navigationBars())
+        // Asked for no more, the strip goes only once the insets come again.
+        if (shared) window?.decorView?.run { post { requestApplyInsets() } }
         onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
     }
 }

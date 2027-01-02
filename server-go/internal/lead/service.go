@@ -76,15 +76,16 @@ type herdrEffortSpec struct {
 // forwards each agent's native effort flag instead of silently dropping it (Discord: youngw).
 var herdrAgentEfforts = map[string]herdrEffortSpec{
 	"claude":    {[]string{"low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--effort", e} }},
-	"codex":     {[]string{"low", "medium", "high", "xhigh"}, func(e string) []string { return []string{"-c", "model_reasoning_effort=" + e} }},
+	"codex":     {[]string{"low", "medium", "high", "xhigh", "max", "ultra", "persistent"}, func(e string) []string { return []string{"-c", "model_reasoning_effort=" + e} }},
 	"pi":        {[]string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--thinking", e} }},
 	"omp":       {[]string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--thinking", e} }},
 	"agy":       {[]string{"low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--effort", e} }},
 	"grok":      {[]string{"low", "medium", "high", "xhigh"}, func(e string) []string { return []string{"--reasoning-effort", e} }},
 	"codebuddy": {[]string{"minimal", "low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--effort", e} }},
+	"dim":       {[]string{"none", "low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--effort", e} }},
 }
 
-const herdrEffortSupportedList = "alma, claude, codex, pi, omp, agy, grok, codebuddy"
+const herdrEffortSupportedList = "alma, claude, codex, pi, omp, agy, grok, codebuddy, dim"
 
 func resolveLeadEffort(agent, effort string) ([]string, error) {
 	if effort == "" {
@@ -104,6 +105,34 @@ func resolveLeadEffort(agent, effort string) ([]string, error) {
 		return nil, errf(400, "effort for %s is %s", agent, strings.Join(spec.efforts, ", "))
 	}
 	return spec.args(effort), nil
+}
+
+// modelEffortsHost is a Host that knows the levels one model of an agent
+// takes; model "" is the one the agent starts on in cwd, and nil is not known.
+type modelEffortsHost interface {
+	ModelEfforts(agent, cwd, model string) []string
+}
+
+// checkModelEffort refuses a level Codex takes on some models only (Persistent
+// is GPT-6.3 Astra's) when its catalog says this model has no such level:
+// Codex itself starts on any level and leaves refusing it to the API.
+// Another computer's catalog isn't read here.
+func (s *Service) checkModelEffort(agent, effort, cwd, model string, computer *Computer) error {
+	if agent != "codex" || effort == "" || computer != nil {
+		return nil
+	}
+	h, ok := s.host().(modelEffortsHost)
+	if !ok {
+		return nil
+	}
+	levels := h.ModelEfforts(agent, cwd, model)
+	if len(levels) == 0 || containsStr(levels, effort) {
+		return nil
+	}
+	if model == "" {
+		model = "on its current model"
+	}
+	return errf(400, "effort for %s %s is %s", agent, model, strings.Join(levels, ", "))
 }
 
 func containsStr(list []string, target string) bool {
@@ -1746,7 +1775,7 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 	var agent string
 	if b.Has("agent") {
 		if !IsAgent(b.Val("agent")) {
-			return nil, errf(400, "agent is alma, claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok or codebuddy")
+			return nil, errf(400, "agent is alma, claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok, codebuddy or dim")
 		}
 		agent = b.Val("agent").(string)
 	} else if isolated && cwd == "" && workspace == "" && computer == nil {
@@ -1772,6 +1801,9 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 	}
 	herdrEffortArgs, err := resolveLeadEffort(agent, effort)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.checkModelEffort(agent, effort, cwd, model, computer); err != nil {
 		return nil, err
 	}
 	if agent == "alma" {
@@ -2085,13 +2117,31 @@ func (s *Service) send(ctx context.Context, b *jsonx.Object, asked bool) (*jsonx
 		}
 		return out, nil
 	}
+	if err := s.sendHerdr(ctx, p, text); err != nil {
+		return nil, err
+	}
+	s.lock()
+	defer s.mu.Unlock()
+	s.freshAt[c.Ref] = s.now()
+	working()
+	l.Updated = s.now()
+	s.save()
+	s.changed(l.Ref, c.Ref)
+	out := jsonx.NewObject()
+	out.Set("ok", true)
+	return out, nil
+}
+
+// sendHerdr is a message to a herdr chat, here or on another computer; an
+// error for one that is closed or mid-turn. s.mu must not be held.
+func (s *Service) sendHerdr(ctx context.Context, p *Ref, text string) error {
 	if p.ComputerID != "" {
 		rb := jsonx.NewObject()
 		rb.Set("text", text)
 		rb.Set("pane", p.Pane)
 		status, body, err := s.host().Remote(ctx, p.ComputerID, "POST", "task", rb)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		o, _ := body.(*jsonx.Object)
 		var e any
@@ -2107,37 +2157,28 @@ func (s *Service) send(ctx context.Context, b *jsonx.Object, asked bool) (*jsonx
 			if code < 400 {
 				code = 409
 			}
-			return nil, errf(code, "%s", orHTTP(msg, status))
+			return errf(code, "%s", orHTTP(msg, status))
 		}
 	} else {
 		h := s.host().Herdr()
 		if h == nil || !h.EnsureOnline(ctx) {
-			return nil, errf(503, "herdr is not running")
+			return errf(503, "herdr is not running")
 		}
 		panes := s.snapPanes()
 		if panes != nil && panes[p.Pane] == nil {
-			return nil, errf(404, "that chat is closed")
+			return errf(404, "that chat is closed")
 		}
 		if pn := panes[p.Pane]; pn != nil && pn.AgentStatus == "working" {
-			return nil, errf(409, "that chat is mid-turn; wait for it (alma lead wait) and send again")
+			return errf(409, "that chat is mid-turn; wait for it (alma lead wait) and send again")
 		}
 		sb := jsonx.NewObject()
 		sb.Set("text", text)
 		sb.Set("pane", p.Pane)
 		if _, err := h.Start(ctx, sb); err != nil {
-			return nil, errf(502, "%s", err.Error())
+			return errf(502, "%s", err.Error())
 		}
 	}
-	s.lock()
-	defer s.mu.Unlock()
-	s.freshAt[c.Ref] = s.now()
-	working()
-	l.Updated = s.now()
-	s.save()
-	s.changed(l.Ref, c.Ref)
-	out := jsonx.NewObject()
-	out.Set("ok", true)
-	return out, nil
+	return nil
 }
 
 // hasAncestor walks from the proposed child to the proposed lead. Include

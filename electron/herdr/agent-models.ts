@@ -71,7 +71,7 @@ export interface AgentConfigRoots {
 
 const LAUNCH: Record<string, { efforts: string[]; model?: string[]; effort?: string[] }> = {
     claude: { efforts: ['low', 'medium', 'high', 'xhigh', 'max'], model: ['--model', '{model}'], effort: ['--effort', '{effort}'] },
-    codex: { efforts: ['low', 'medium', 'high', 'xhigh'], model: ['-m', '{model}'], effort: ['-c', 'model_reasoning_effort={effort}'] },
+    codex: { efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'], model: ['-m', '{model}'], effort: ['-c', 'model_reasoning_effort={effort}'] },
     pi: { efforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'], model: ['--model', '{model}'], effort: ['--thinking', '{effort}'] },
     omp: { efforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'], model: ['--model', '{model}'], effort: ['--thinking', '{effort}'] },
     agy: { efforts: ['low', 'medium', 'high', 'xhigh', 'max'], model: ['--model', '{model}'], effort: ['--effort', '{effort}'] },

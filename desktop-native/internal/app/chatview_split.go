@@ -731,11 +731,13 @@ func (a *App) cvSplitDropNew(anchor, workspaceID, side string) {
 	if workspaceID != "" {
 		body["workspaceId"] = workspaceID
 	}
-	if m := a.pickModel(); m != "" {
+	m := a.pickModel()
+	if m != "" {
 		body["model"] = m
 	}
+	level := a.newChatLevel(m) // new_chat_level.go
 	go func() {
-		t, err := c.CreateThread(a.ctx, body)
+		t, err := createChatAt(a.ctx, c, level, body)
 		a.update(func() {
 			if err != nil {
 				return // nothing was split; the pane stays as it was

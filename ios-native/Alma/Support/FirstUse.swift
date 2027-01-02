@@ -42,7 +42,7 @@ enum FirstUse {
     }
 
     static var window: UIWindow? {
-        UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        AppScenes.mains.lazy.compactMap(\.keyWindow).first
     }
 
     /// A step on its own turn of the run loop: not while a list is under a

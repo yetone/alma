@@ -54,7 +54,7 @@ func TestHdsPickInAtMostRecentAndSnooze(t *testing.T) {
 		mk("t2", "p2", herdr.StatusIdle, 5000),
 		mk("t3", "p3", herdr.StatusDone, 3000),
 	}
-	if p, keep := hdsPickInAt(settled, "other", "", nowMs); keep || p != "p2" {
+	if p, keep := hdsPickInAt(settled, "other", "", nowMs, hdsNoneAway); keep || p != "p2" {
 		t.Fatalf("settled newest: got (%q, %v), want (p2, false)", p, keep)
 	}
 
@@ -64,7 +64,7 @@ func TestHdsPickInAtMostRecentAndSnooze(t *testing.T) {
 		{Tab: herdr.Tab{ID: "t1"}, Pane: herdr.Pane{ID: "p1-kid", TabID: "t1", Agent: "claude", AgentStatus: herdr.StatusDone}, Key: "t1/p1-kid", Time: 8000},
 		mk("t2", "p2", herdr.StatusDone, 5000),
 	}
-	if p, _ := hdsPickInAt(withChild, "other", "", nowMs); p != "p1" {
+	if p, _ := hdsPickInAt(withChild, "other", "", nowMs, hdsNoneAway); p != "p1" {
 		t.Fatalf("child elevates lead unit: got %q, want p1", p)
 	}
 
@@ -79,7 +79,7 @@ func TestHdsPickInAtMostRecentAndSnooze(t *testing.T) {
 			Time: 9000,
 		},
 	}
-	if p, _ := hdsPickInAt(blocked, "other", "", nowMs); p != "p2" {
+	if p, _ := hdsPickInAt(blocked, "other", "", nowMs, hdsNoneAway); p != "p2" {
 		t.Fatalf("newest non-snoozed blocked: got %q, want p2", p)
 	}
 
@@ -89,7 +89,7 @@ func TestHdsPickInAtMostRecentAndSnooze(t *testing.T) {
 		mk("t2", "p2", herdr.StatusWorking, 2000),
 		mk("t3", "p3", herdr.StatusWorking, 4000),
 	}
-	if p, _ := hdsPickInAt(working, "other", "", nowMs); p != "p3" {
+	if p, _ := hdsPickInAt(working, "other", "", nowMs, hdsNoneAway); p != "p3" {
 		t.Fatalf("newest active working: got %q, want p3", p)
 	}
 
@@ -103,10 +103,10 @@ func TestHdsPickInAtMostRecentAndSnooze(t *testing.T) {
 		},
 		mk("t2", "p2", herdr.StatusIdle, 2000),
 	}
-	if p, _ := hdsPickInAt(snoozedMix, "other", "", nowMs); p != "p2" {
+	if p, _ := hdsPickInAt(snoozedMix, "other", "", nowMs, hdsNoneAway); p != "p2" {
 		t.Fatalf("non-snoozed settled over snoozed: got %q, want p2", p)
 	}
-	if p, _ := hdsPickInAt(snoozedMix[:1], "other", "", nowMs); p != "p1" {
+	if p, _ := hdsPickInAt(snoozedMix[:1], "other", "", nowMs, hdsNoneAway); p != "p1" {
 		t.Fatalf("all snoozed fallback: got %q, want p1", p)
 	}
 }

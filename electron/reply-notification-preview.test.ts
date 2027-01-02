@@ -24,6 +24,12 @@ describe('buildReplyNotificationPreview', () => {
         expect(buildReplyNotificationPreview(parts)).toBe('Fixed the login crash in 3 files.');
     });
 
+    it('tells it in plain words, the overview too', () => {
+        const parts = [{ type: 'text', text: '**Done**: `a_b.ts` and [the log](file:///x)\n- **one**\n\nMore.' }];
+        expect(buildReplyNotificationPreview(parts)).toBe('Done: a_b.ts and the log · one');
+        expect(buildReplyNotificationPreview(parts, '**Shipped** `1.2`')).toBe('Shipped 1.2');
+    });
+
     it('skips narration emitted before tool calls and only previews the final reply phase', () => {
         const parts = [
             { type: 'step-start' },

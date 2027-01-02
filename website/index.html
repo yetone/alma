@@ -63,7 +63,7 @@
             ],
             "featureList": [
                 "GUI client for herdr on macOS, Windows, Linux, iPhone and Android",
-                "Claude Code, Codex, pi, omp, Antigravity (agy), OpenCode, Grok Build and CodeBuddy Code sessions as readable chat transcripts",
+                "Claude Code, Codex, pi, omp, Antigravity (agy), OpenCode, Grok Build, CodeBuddy Code and Dim sessions as readable chat transcripts",
                 "Needs-you list and push notifications when an agent is waiting",
                 "Answer multiple-choice questions and approve commands in a tap",
                 "Live terminal view of every herdr pane",
@@ -126,7 +126,7 @@
                     "name": "Which coding agents can I follow?",
                     "acceptedAnswer": {
                         "@type": "Answer",
-                        "text": "Anything herdr runs shows up as a live terminal. Claude Code, Codex, pi, omp, Antigravity (agy), OpenCode, Grok Build and CodeBuddy Code also get a full chat transcript, with steps folded and code formatted; most of their questions turn into buttons."
+                        "text": "Anything herdr runs shows up as a live terminal. Claude Code, Codex, pi, omp, Antigravity (agy), OpenCode, Grok Build, CodeBuddy Code and Dim also get a full chat transcript, with steps folded and code formatted; most of their questions turn into buttons."
                     }
                 },
                 {
@@ -143,6 +143,14 @@
                     "acceptedAnswer": {
                         "@type": "Answer",
                         "text": "Yes. Alma for iPhone and Android gets a push when an agent stops, lets you tap an answer, approve a command or type into its terminal, and can show and drive your computer's whole screen. It connects end-to-end encrypted over Alma's relay, or directly on the same Wi-Fi."
+                    }
+                },
+                {
+                    "@type": "Question",
+                    "name": "Can one agent direct the others?",
+                    "acceptedAnswer": {
+                        "@type": "Answer",
+                        "text": "Yes. Switch on Lead mode in a chat and tell it the goal: it splits the work between Claude Code, Codex, pi and other agents, on this computer or another, follows up and tells you where things stand. To pass one chat on instead, Hand off gives the last messages to another agent word for word, and back again."
                     }
                 }
             ]
@@ -639,12 +647,14 @@
                 font-size: 16px;
             }
             .lead a,
+            .point p a,
             .faq-item p a {
                 text-decoration: underline;
                 text-decoration-color: var(--faint);
                 text-underline-offset: 3px;
             }
             .lead a:hover,
+            .point p a:hover,
             .faq-item p a:hover {
                 text-decoration-color: currentColor;
             }
@@ -985,7 +995,8 @@
                 font-family: var(--mono);
                 font-size: 12px;
             }
-            .download-btn[data-loading] {
+            .download-btn[data-loading],
+            .btn[data-loading] {
                 opacity: 0.55;
             }
             .hint {
@@ -1301,6 +1312,8 @@
             <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><path d="m7 11 2-2-2-2" /><path d="M11 13h4" /></symbol>
             <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" /></symbol>
             <symbol id="i-devices" viewBox="0 0 24 24"><path d="M18 8V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h8" /><path d="M10 19v-3.96" /><path d="M7 19h5" /><rect x="16" y="12" width="6" height="10" rx="2" /></symbol>
+            <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></symbol>
+            <symbol id="i-lead" viewBox="0 0 24 24"><rect x="16" y="16" width="6" height="6" rx="1" /><rect x="2" y="16" width="6" height="6" rx="1" /><rect x="9" y="2" width="6" height="6" rx="1" /><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3" /><path d="M12 12V8" /></symbol>
             <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z" /><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65" /><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65" /></symbol>
             <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" /></symbol>
             <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5" /><path d="M9 8V2" /><path d="M15 8V2" /><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" /></symbol>
@@ -1352,14 +1365,14 @@
                     client for herdr on Mac, Windows, Linux, iPhone and Android: every Claude Code, Codex and pi agent as a clean chat, the ones that need you first.
                 </p>
                 <div class="hero-buttons">
-                    <a href="#download" class="btn btn-primary"
+                    <a href="#download" class="btn btn-primary" id="hero-download"
                         ><svg class="ic" aria-hidden="true"><use href="#i-download" /></svg><span id="hero-download-label">Download for macOS</span></a
                     >
                     <span class="hero-phones">
                         <a href="https://testflight.apple.com/join/rSzrhtBH" class="btn btn-outline" id="hero-mobile" target="_blank" rel="noopener"
                             ><span data-i18n="hero.beta">iPhone beta</span><svg class="ic" aria-hidden="true"><use href="#i-arrow-up-right" /></svg
                         ></a>
-                        <a href="https://github.com/yetone/alma-releases/releases/download/android-v11.43/Alma-11.43.apk" class="btn btn-outline" id="hero-android"
+                        <a href="https://github.com/yetone/alma-releases/releases/download/android-v11.73/Alma-11.73.apk" class="btn btn-outline" id="hero-android"
                             ><svg class="ic" aria-hidden="true"><use href="#i-download" /></svg><span data-i18n="hero.android">Android APK</span></a
                         >
                     </span>
@@ -1473,6 +1486,20 @@
                             <p data-i18n="agents.p4.d">Flip to the real terminal any time, and start new agents and workspaces from the + menu.</p>
                         </div>
                     </div>
+                    <div class="point">
+                        <span class="glyph"><svg class="ic" aria-hidden="true"><use href="#i-lead" /></svg></span>
+                        <div>
+                            <h3 data-i18n="agents.p5.t">One chat leads the others</h3>
+                            <p data-i18n="agents.p5.d">Tell it the goal. It splits the work between Claude Code, Codex and the rest, follows up, and reports back. <a href="/docs/features/lead">How Lead works →</a></p>
+                        </div>
+                    </div>
+                    <div class="point">
+                        <span class="glyph"><svg class="ic" aria-hidden="true"><use href="#i-search" /></svg></span>
+                        <div>
+                            <h3 data-i18n="agents.p6.t">Find what was said</h3>
+                            <p data-i18n="agents.p6.d">Search every chat by your words or the agent's, past ones too, on the computer or the phone.</p>
+                        </div>
+                    </div>
                 </div>
             </section>
 
@@ -1493,7 +1520,7 @@
                             <a href="https://testflight.apple.com/join/rSzrhtBH" class="btn btn-primary btn-sm" target="_blank" rel="noopener"
                                 ><span data-i18n="ios.cta">Join on TestFlight</span><svg class="ic" aria-hidden="true"><use href="#i-arrow-up-right" /></svg
                             ></a>
-                            <a href="https://github.com/yetone/alma-releases/releases/download/android-v11.43/Alma-11.43.apk" class="btn btn-outline btn-sm"
+                            <a href="https://github.com/yetone/alma-releases/releases/download/android-v11.73/Alma-11.73.apk" class="btn btn-outline btn-sm"
                                 ><svg class="ic" aria-hidden="true"><use href="#i-download" /></svg><span data-i18n="dl.apk">Download APK</span></a
                             >
                         </div>
@@ -1641,7 +1668,7 @@
                     </details>
                     <details class="faq-item">
                         <summary data-i18n="faq.q3">Which coding agents can I follow?</summary>
-                        <p data-i18n="faq.a3">Anything herdr runs shows up as a live terminal. Claude Code, Codex, pi, omp, Antigravity (agy), OpenCode, Grok Build and CodeBuddy Code also get a full chat transcript, with steps folded and code formatted; most of their questions turn into buttons.</p>
+                        <p data-i18n="faq.a3">Anything herdr runs shows up as a live terminal. Claude Code, Codex, pi, omp, Antigravity (agy), OpenCode, Grok Build, CodeBuddy Code and Dim also get a full chat transcript, with steps folded and code formatted; most of their questions turn into buttons.</p>
                     </details>
                     <details class="faq-item">
                         <summary data-i18n="faq.q4">Do I have to change how I use herdr?</summary>
@@ -1650,6 +1677,10 @@
                     <details class="faq-item">
                         <summary data-i18n="faq.q5">Can I answer my coding agents from my phone?</summary>
                         <p data-i18n="faq.a5">Yes. Alma for iPhone and Android gets a push when an agent stops, lets you tap an answer, approve a command or type into its terminal, and can show and drive your computer's whole screen. It connects end-to-end encrypted over Alma's relay, or directly on the same Wi-Fi.</p>
+                    </details>
+                    <details class="faq-item">
+                        <summary data-i18n="faq.q6">Can one agent direct the others?</summary>
+                        <p data-i18n="faq.a6">Yes. Switch on Lead mode in a chat and tell it the goal: it splits the work between Claude Code, Codex, pi and other agents, on this computer or another, follows up and tells you where things stand. To pass one chat on instead, Hand off gives the last messages to another agent word for word, and back again.</p>
                     </details>
                 </div>
             </section>
@@ -1749,7 +1780,7 @@
                         </div>
                         <div class="dl-links">
                             <span class="hint" data-i18n="dl.pairs">Pairs with Alma on your computer</span>
-                            <a class="download-btn" href="https://github.com/yetone/alma-releases/releases/download/android-v11.43/Alma-11.43.apk">
+                            <a class="download-btn" href="https://github.com/yetone/alma-releases/releases/download/android-v11.73/Alma-11.73.apk">
                                 <span data-i18n="dl.apk">Download APK</span><span class="meta">.apk</span>
                             </a>
                         </div>
@@ -1771,6 +1802,7 @@
                     <a href="https://github.com/yetone/alma-releases/issues/new" target="_blank" rel="noopener" data-i18n="footer.feedback">Feedback</a>
                     <a href="/docs/contributors" data-contributors data-i18n="footer.contributors">Contributors</a>
                     <a href="https://status.alma.now/" data-i18n="footer.status">Status</a>
+                    <a href="/docs/app-privacy" data-app-privacy data-i18n="footer.appPrivacy">App privacy</a>
                     <a href="/docs/privacy" data-privacy data-i18n="footer.privacy">Extension privacy</a>
                     <a href="/zh/" hreflang="zh-CN" lang="zh-CN" data-lang-link>中文</a>
                 </div>
@@ -1831,6 +1863,10 @@
                 'agents.p3.d': '选择题直接点选、批准命令、排队下一条消息，或者发送文件和照片。',
                 'agents.p4.t': '终端一直都在',
                 'agents.p4.d': '随时切回真实终端；用 + 菜单新建 Agent 和工作区。',
+                'agents.p5.t': '一个对话，指挥其他的',
+                'agents.p5.d': '告诉它目标，它把活分给 Claude Code、Codex 等 Agent，跟进后向你汇报。<a href="/docs/zh/features/lead">了解统筹 →</a>',
+                'agents.p6.t': '说过的话，都找得到',
+                'agents.p6.d': '按你或 Agent 说过的内容搜索每段对话，以往的也能搜，电脑和手机上都行。',
                 'ios.eyebrow': 'Alma iPhone 与 Android 版 · 公测中',
                 'ios.title': '把整张书桌，<em>装进口袋。</em>',
                 'ios.lead': '和电脑上的 Alma 配对后，一切都跟着你走：Agent、对话，甚至电脑的屏幕。通过 Alma 中继端到端加密，或在同一 Wi-Fi 下直连。',
@@ -1880,11 +1916,13 @@
                 'faq.q2': "Alma 的 herdr 客户端支持哪些平台？",
                 'faq.a2': "桌面端支持 macOS（Apple Silicon 与 Intel）、Windows 和 Linux，herdr 能跑的地方都行；iPhone 通过 TestFlight、Android 通过 APK 安装，与电脑上的 Alma 配对使用。远程屏幕（在手机上查看并操控桌面）三个系统都支持。",
                 'faq.q3': "可以跟进哪些编程 Agent？",
-                'faq.a3': "herdr 里运行的任何程序都会显示为实时终端。Claude Code、Codex、pi、omp、Antigravity（agy）、OpenCode、Grok Build 和 CodeBuddy Code 还有完整的对话视图：步骤折叠、代码格式化，多数提问直接变成按钮。",
+                'faq.a3': "herdr 里运行的任何程序都会显示为实时终端。Claude Code、Codex、pi、omp、Antigravity（agy）、OpenCode、Grok Build、CodeBuddy Code 和 Dim 还有完整的对话视图：步骤折叠、代码格式化，多数提问直接变成按钮。",
                 'faq.q4': "需要改变我使用 herdr 的方式吗？",
                 'faq.a4': "不需要。照常在 herdr 里启动 Agent，Alma 会自动找到本机的 herdr 服务；你也可以在 Alma 的 + 菜单里新建 Agent 和工作区。",
                 'faq.q5': "能在手机上回复编程 Agent 吗？",
                 'faq.a5': "可以。Agent 停下时 Alma iPhone 与 Android 版会推送通知，你可以点选答案、批准命令、直接在终端里输入，还能查看并操控电脑的整个屏幕。通过 Alma 中继端到端加密连接，同一 Wi-Fi 下则直连。",
+                'faq.q6': "能让一个 Agent 指挥其他的吗？",
+                'faq.a6': "可以。在一个对话里打开统筹模式，告诉它目标，它会把活分给 Claude Code、Codex、pi 等 Agent，可以在这台电脑上，也可以在别的电脑上，再跟进并告诉你进展。如果只是想把一段对话交给别的 Agent，用「交接」，它会把最近几条消息的原文带过去，做完还能再交回来。",
                 'dl.eyebrow': '全平台免费',
                 'dl.title': '下载 Alma。',
                 'dl.version': '版本',
@@ -1897,6 +1935,7 @@
                 'footer.feedback': '反馈',
                 'footer.contributors': '贡献者',
                 'footer.status': '服务状态',
+                'footer.appPrivacy': '应用隐私',
                 'footer.privacy': '扩展隐私',
                 'footer.made': '用心制作 by',
             };
@@ -1919,6 +1958,8 @@
             function detectOS() {
                 const ua = navigator.userAgent || '';
                 if (/iPhone|iPad|Android/i.test(ua)) return 'other';
+                // Safari on an iPad says it is a Mac; no Mac has a touch screen.
+                if (/Mac/i.test(ua) && navigator.maxTouchPoints > 1) return 'other';
                 if (/Mac/i.test(ua)) return 'mac';
                 if (/Win/i.test(ua)) return 'win';
                 if (/Linux|X11/i.test(ua)) return 'linux';
@@ -1941,6 +1982,9 @@
                 });
                 document.querySelectorAll('[data-contributors]').forEach(a => {
                     a.href = lang === 'zh' ? '/docs/zh/contributors' : '/docs/contributors';
+                });
+                document.querySelectorAll('[data-app-privacy]').forEach(a => {
+                    a.href = lang === 'zh' ? '/docs/zh/app-privacy' : '/docs/app-privacy';
                 });
                 document.querySelectorAll('[data-privacy]').forEach(a => {
                     a.href = lang === 'zh' ? '/docs/zh/privacy' : '/docs/privacy';
@@ -2133,7 +2177,51 @@
                 }
             }
 
-            fetchDownloadInfo()
+            // 'arm64' or 'x64', or '' when the browser doesn't say: Chromium has a
+            // name for it, Safari and Firefox only show the graphics chip. ASTC
+            // textures are Apple silicon's; no Intel Mac has them.
+            async function macChip() {
+                const { architecture } = (await navigator.userAgentData?.getHighEntropyValues?.(['architecture'])) ?? {};
+                if (architecture) return architecture === 'arm' ? 'arm64' : 'x64';
+                const gl = document.createElement('canvas').getContext('webgl');
+                if (!gl) return '';
+                const names = gl.getExtension('WEBGL_debug_renderer_info');
+                const gpu = String(gl.getParameter(names ? names.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+                if (/Intel|AMD|Radeon|NVIDIA|GeForce/i.test(gpu)) return 'x64';
+                if (/Apple M\d/.test(gpu) || gl.getExtension('WEBGL_compressed_texture_astc')) return 'arm64';
+                return '';
+            }
+
+            // The hero button downloads the file for this computer. It goes to the
+            // table where there is something to choose (Linux has three packages, a
+            // phone none, a Mac may not say its chip) or the file isn't known.
+            const heroBtn = document.getElementById('hero-download');
+            const heroOS = detectOS();
+            let heroKnown = heroOS !== 'mac' && heroOS !== 'win';
+            async function aimHero(links) {
+                await links;
+                const chip = heroOS === 'mac' ? await macChip() : 'x64';
+                const link = chip && document.getElementById(heroOS === 'mac' ? `mac-${chip}-dmg` : 'win-x64-exe').href;
+                if (link && link.startsWith(BASE_URL)) heroBtn.href = link;
+            }
+            heroBtn.addEventListener('click', e => {
+                if (heroKnown || e.metaKey || e.ctrlKey || e.shiftKey) return;
+                e.preventDefault(); // it goes when the file is known
+                heroBtn.dataset.loading = 'true';
+            });
+
+            const downloadLinks = fetchDownloadInfo();
+            if (!heroKnown) {
+                aimHero(downloadLinks)
+                    .catch(() => {})
+                    .then(() => {
+                        heroKnown = true;
+                        if (!heroBtn.dataset.loading) return;
+                        delete heroBtn.dataset.loading;
+                        location.href = heroBtn.href;
+                    });
+            }
+            downloadLinks
                 .catch(error => console.error('Failed to fetch download info:', error))
                 // Never leave a button dimmed-and-loading: whatever happened,
                 // the links on the page have to end up clickable.

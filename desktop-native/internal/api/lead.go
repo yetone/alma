@@ -200,11 +200,17 @@ type LeadTargets struct {
 	Cwd          *string              `json:"cwd"`
 	ProjectID    *string              `json:"projectId"`
 	DefaultAgent string               `json:"defaultAgent"`
+	// Back is the conversations this one is linked to by a handoff, the
+	// newest first: each can be handed back to. Older servers leave it out.
+	Back []LeadLinkRef `json:"back"`
 }
 
-// LeadTo is where a handoff (or a spawn) goes.
+// LeadTo is where a handoff (or a spawn) goes: an agent to start, or Ref,
+// a linked conversation that goes on (LeadTargets.Back) and then nothing
+// else.
 type LeadTo struct {
-	Agent     string `json:"agent"`
+	Ref       string `json:"ref,omitempty"`
+	Agent     string `json:"agent,omitempty"`
 	Computer  string `json:"computer,omitempty"`
 	Cwd       string `json:"cwd,omitempty"`
 	Workspace string `json:"workspace,omitempty"`

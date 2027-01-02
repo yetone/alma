@@ -15,7 +15,10 @@ struct ChatLine: Equatable, Sendable {
     let place: String
     var tail: Tail = .none
     var unread = false
-    var depth = 0
+    /// Where it hangs under another chat, and the lines that show it.
+    var nest = ChatNest()
+    /// Under a thread group's heading, one step in.
+    var grouped = false
     /// How many chats nest under it (a Lead's, a conversation's routine runs).
     var kids = 0
     var isLead = false

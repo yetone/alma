@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
+	"slices"
 	"sync"
 	"time"
 
@@ -58,11 +59,15 @@ func (s *Service) Links(ctx context.Context, q *jsonx.Object) (*jsonx.Object, er
 			break
 		}
 	}
+	// Work that came back counts once, where it went last: a chat is not
+	// "continued in" the one it is "continued from".
 	var from *handoffRec
-	for i := len(s.handoffs) - 1; i >= 0; i-- {
-		if s.handoffs[i].To == ref {
-			from = s.handoffs[i]
-			break
+	var into []*handoffRec
+	for _, c := range s.linked(ref) {
+		if c.sent {
+			into = append(into, c.handoffRec)
+		} else if from == nil {
+			from = c.handoffRec
 		}
 	}
 	body := jsonx.NewObject()
@@ -90,10 +95,8 @@ func (s *Service) Links(ctx context.Context, q *jsonx.Object) (*jsonx.Object, er
 		body.Set("handoffFrom", nil)
 	}
 	to := []any{}
-	for _, h := range s.handoffs {
-		if h.From == ref {
-			to = append(to, s.linkOf(ctx, h.To, h.Agent, h.Computer, h.Title, h.At))
-		}
+	for _, h := range slices.Backward(into) {
+		to = append(to, s.linkOf(ctx, h.To, h.Agent, h.Computer, h.Title, h.At))
 	}
 	body.Set("handoffTo", to)
 	s.mu.Unlock()
@@ -174,6 +177,8 @@ func (s *Service) Targets(ctx context.Context, q *jsonx.Object) *jsonx.Object {
 	computers := s.computers(ctx)
 	var computer, cwd, projectID any
 	fromComp := ""
+	back := []any{}
+	var wg sync.WaitGroup
 	if r, ok := q.Val("ref").(string); ok {
 		if p := ParseRef(r); p != nil {
 			d := s.describeRef(ctx, p)
@@ -182,11 +187,15 @@ func (s *Service) Targets(ctx context.Context, q *jsonx.Object) *jsonx.Object {
 				fromComp = p.ComputerID
 			}
 			cwd, projectID = nullIfEmpty(d.cwd), nullIfEmpty(d.projectID)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				back = s.backTargets(ctx, jsonx.TrimJS(r))
+			}()
 		}
 	}
 	reqComp := trimmed(q.Val("computer"))
 	perComp := make([]*remoteAgentsCache, len(computers))
-	var wg sync.WaitGroup
 	for i, c := range computers {
 		if c.ID != fromComp && c.ID != reqComp && c.State != "ready" && c.State != "online" && c.State != "" {
 			continue
@@ -247,11 +256,13 @@ func (s *Service) Targets(ctx context.Context, q *jsonx.Object) *jsonx.Object {
 	out.Set("cwd", cwd)
 	out.Set("projectId", projectID)
 	out.Set("defaultAgent", def)
+	out.Set("back", back)
 	return out
 }
 
 // Handoff continues a conversation in a new one (another agent, or
-// another computer) with a brief of where it stands.
+// another computer) with a brief of where it stands, or in one it was handed
+// off from or to (to.ref).
 func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, error) {
 	fromRef, fromP, err := s.ref(b.Val("from"), "from")
 	if err != nil {
@@ -261,8 +272,15 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 	if !ok {
 		to = jsonx.NewObject()
 	}
+	note := ""
+	if n, ok := b.Val("note").(string); ok {
+		note = slice16(jsonx.TrimJS(n), 8000)
+	}
+	if r := to.Val("ref"); jsonx.Truthy(r) {
+		return s.handBack(ctx, fromRef, fromP, r, note)
+	}
 	if !IsAgent(to.Val("agent")) {
-		return nil, errf(400, "to.agent is alma, claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok or codebuddy")
+		return nil, errf(400, "to.agent is alma, claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok, codebuddy or dim")
 	}
 	agent := to.Val("agent").(string)
 	computer, err := s.findComputer(ctx, to.Val("computer"))
@@ -286,46 +304,7 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 	if err != nil {
 		return nil, err
 	}
-	note := ""
-	if n, ok := b.Val("note").(string); ok {
-		note = slice16(jsonx.TrimJS(n), 8000)
-	}
 	d := s.describeRef(ctx, fromP)
-	s.lock()
-	var fromComputer *Computer
-	if fromP.Kind == "herdr" && fromP.ComputerID != "" {
-		fromComputer = s.computerLabel(fromP.ComputerID)
-	}
-	s.mu.Unlock()
-	fromAgent, fromTitle := d.agent, d.title
-	conv, err := s.conversationOf(ctx, fromP, 60)
-	if err != nil {
-		conv = nil
-	}
-	var messages []Message
-	if conv != nil {
-		messages = conv.messages
-	}
-	if len(messages) == 0 && note == "" {
-		return nil, errf(400, "nothing to hand off: the conversation is empty and there is no note")
-	}
-	summary := ""
-	if len(messages) > 0 {
-		clipped := make([]Message, len(messages))
-		for i, m := range messages {
-			clipped[i] = Message{Role: m.Role, Text: clip(m.Text, 4000)}
-		}
-		if sm, err := s.host().Summarize(ctx, clip(transcriptText(clipped), 60_000)); err == nil {
-			summary = sm
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if summary == "" {
-		summary = excerptSummary(messages, 6000)
-	}
-	// The session file is read where it lies: named with its computer when the next agent runs on another.
 	fromCompID, toCompID := "", ""
 	if fromP.Kind == "herdr" {
 		fromCompID = fromP.ComputerID
@@ -334,19 +313,12 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 		toCompID = computer.ID
 	}
 	sameComputer := fromCompID == toCompID
-	sessionFileOn := ""
-	if !sameComputer {
-		sessionFileOn = "the computer it was handed off from"
-		if fromComputer != nil {
-			sessionFileOn = fromComputer.Label
-		}
+	h, err := s.handedFrom(ctx, fromRef, fromP, d, note, toCompID, "")
+	if err != nil {
+		return nil, err
 	}
-	file := ""
-	if conv != nil {
-		file = conv.file
-	}
-	brief := handoffBrief(fromRef, fromTitle, fromAgent, summary, note, "alma lead read "+fromRef+" --limit 40", file, sessionFileOn)
-	title := clip(fromTitle, 120)
+	brief := h.brief()
+	title := clip(d.title, 120)
 	model := trimmed(to.Val("model"))
 	var toRef string
 	if agent == "alma" {
@@ -376,6 +348,9 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 		cwd := trimmed(to.Val("cwd"))
 		if cwd == "" && sameComputer {
 			cwd = d.cwd
+		}
+		if err := s.checkModelEffort(agent, effort, cwd, model, computer); err != nil {
+			return nil, err
 		}
 		workspace := trimmed(to.Val("workspace"))
 		newWorkspace := to.Val("newWorkspace") == true || to.Val("new_workspace") == true || b.Val("newWorkspace") == true || b.Val("new_workspace") == true
@@ -421,69 +396,7 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 		s.live[toRef] = &liveRec{State: "starting", Updated: s.now()}
 		s.mu.Unlock()
 	}
-	s.lock()
-	at := s.now()
-	s.handoffs = append(s.handoffs, &handoffRec{From: fromRef, To: toRef, Agent: agent, FromAgent: fromAgent, Computer: computer,
-		Title: title, FromTitle: fromTitle, Note: clip(note, 500), At: at})
-	if n := len(s.handoffs); n > handoffsMax {
-		s.handoffs = append([]*handoffRec(nil), s.handoffs[n-handoffsMax:]...)
-	}
-	// A thread of a lead hands its work on inside that lead.
-	var child any
-	var lead *leadRec
-	for _, k := range s.order {
-		for _, c := range s.leads[k].Children {
-			if c.Ref == fromRef {
-				lead = s.leads[k]
-				break
-			}
-		}
-		if lead != nil {
-			break
-		}
-	}
-	var linkLeadID, linkChildID string
-	if lead != nil {
-		rec, err := s.addChild(lead, &childRec{Ref: toRef, Agent: agent, Computer: computer, Title: title, Origin: "handoff", Brief: note}, "")
-		if err != nil {
-			s.mu.Unlock()
-			return nil, err
-		}
-		for _, c := range lead.Children {
-			if c.Ref == fromRef {
-				c.Archived = true
-				break
-			}
-		}
-		if lp, tp := ParseRef(lead.Ref), ParseRef(toRef); lp != nil && lp.Kind == "alma" && tp != nil && tp.Kind == "alma" {
-			linkLeadID, linkChildID = lp.ThreadID, tp.ThreadID
-		}
-		child = s.view(ctx, rec)
-	}
-	s.save()
-	s.mu.Unlock()
-	if linkLeadID != "" && linkChildID != "" {
-		if linker, ok := s.host().(ChildLinker); ok {
-			linker.LinkLeadChild(ctx, linkChildID, linkLeadID)
-		}
-	}
-	if fromP.Kind == "alma" {
-		where := "another Alma chat"
-		if agent != "alma" {
-			where = AgentLabel(agent)
-			if computer != nil {
-				where += " on " + computer.Label
-			}
-		}
-		s.host().Notice(ctx, fromP.ThreadID, "Handed off to "+where+" ("+toRef+").")
-	}
-	refs := []string{fromRef, toRef}
-	if lead != nil {
-		refs = append(refs, lead.Ref)
-	}
-	s.changed(refs...)
-	out := jsonx.NewObject()
-	out.Set("target", s.linkOf(ctx, toRef, agent, computer, title, at))
-	out.Set("child", child)
-	return out, nil
+	rec := &handoffRec{From: fromRef, To: toRef, Agent: agent, FromAgent: d.agent, Computer: computer,
+		Title: title, FromTitle: d.title, Note: clip(note, 500)}
+	return s.recordHandoff(ctx, fromP, rec, false)
 }

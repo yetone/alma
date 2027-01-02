@@ -133,7 +133,7 @@ func TestHdsWsStatsAtSnoozed(t *testing.T) {
 			{ID: "p2", WorkspaceID: "w2", TabID: "t2", Agent: "claude", AgentStatus: herdr.StatusBlocked},
 		},
 	}
-	st := hdsWsStatsAt(snap, now)
+	st := hdsWsStatsOf(snap, now, hdsNoneAway)
 	if st["w1"].waiting {
 		t.Fatal("snoozed blocked pane should not mark workspace as waiting")
 	}

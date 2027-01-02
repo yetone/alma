@@ -16,16 +16,22 @@ import type { JSONObject } from '@ai-sdk/provider';
 import { wrapLanguageModel } from 'ai';
 import { snapReasoningLevel } from '../shared/lib/reasoningLevelSnap';
 import { buildDeepSeekProviderOptions, isOpenCodeGoDeepSeek } from './deepseek-language-model';
-import { getForcedResponsesReasoningOptions, parseGeminiVersion, thinkingOffResponses, type ReasoningProviderContext } from './reasoning-provider-options';
+import {
+    getForcedResponsesReasoningOptions,
+    parseGeminiVersion,
+    thinkingOffResponses,
+    typedProviderReasoning,
+    type ReasoningProviderContext,
+} from './reasoning-provider-options';
 import { thinkingOffFields } from './thinking-off';
-import { inferReasoningLevels } from './reasoning-levels';
+import { isMaxEffortModelId } from './reasoning-levels';
 
 /** o1/o3/o4-mini/gpt-5* (not gpt-5-chat), and gpt-5.6+/gpt-6+ whatever the catalog says. */
 export function isOpenAIReasoningModelId(modelId: string): boolean {
     const id = modelId.trim().toLowerCase().replace(/^.*\//, '');
     if (/^(o1|o3|o4-mini)/.test(id)) return true;
     if (id.startsWith('gpt-5') && !id.startsWith('gpt-5-chat')) return true;
-    return inferReasoningLevels(id) !== undefined;
+    return isMaxEffortModelId(id);
 }
 
 /** The lowest OpenAI-style effort the model lists; `low` when it lists none. */
@@ -111,6 +117,19 @@ export function buildAuxReasoningProviderOptions(ctx: ReasoningProviderContext, 
 
     if (isPlugin && ctx.pluginSdkType === 'openai-compatible') {
         options[`plugin-${ctx.providerId}`] = off ?? { reasoningEffort: effort };
+    }
+
+    // The types whose reasoning has one place for every caller. Claude there
+    // doesn't think unless asked, and Gemini has a least of its own.
+    const typed = typedProviderReasoning(ctx, least && ctx.modelSupportsReasoning && (off || ctx.providerType === 'ollama') ? 'off' : effort);
+    for (const [key, fields] of Object.entries(typed ?? {})) {
+        if (key === 'anthropic') continue;
+        if (key === 'google') {
+            const thinkingConfig = least ? auxGoogleThinkingConfig(ctx.modelId) : undefined;
+            if (thinkingConfig) options.google = { thinkingConfig };
+        } else {
+            options[key] = key === 'openai' ? { reasoningSummary: null, ...fields } : fields;
+        }
     }
 
     if (ctx.providerType === 'opencode-go') {

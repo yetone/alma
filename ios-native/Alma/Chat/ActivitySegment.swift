@@ -318,14 +318,12 @@ struct ActivitySegment: View {
                             labelText(l.verb, l.rest, emphasis: 0.85)
                         }
                         if !text.isEmpty, open {
-                            // Flows in at an even pace (Reveal): the model
+                            // Flows in at an even pace: the model
                             // sends thinking in bursts of a few characters at
                             // uneven gaps, and each burst popped in whole.
                             // The same view before and after the edge moves
                             // on, so what is still pending flows in too.
-                            Reveal(text: text, streaming: liveEdge && phase.parts.contains { $0.state == "streaming" }, fromStart: false) { shown, live, tail in
-                                LiveThinking(text: shown, live: live, tail: tail)
-                            }
+                            FlowingThinking(text: text, streaming: liveEdge && phase.parts.contains { $0.state == "streaming" })
                         }
                     }
                 } else {

@@ -179,6 +179,7 @@ type sbNestMark struct {
 	depth, kids int
 	isLgLeaf    bool
 	lgLeaf      lgLeafInfo
+	line        sbNestLine // sb_nest_line.go
 }
 
 // sbNestList nests list's forks (and leads' threads) under their rows, for

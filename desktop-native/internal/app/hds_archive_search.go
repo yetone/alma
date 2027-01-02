@@ -34,10 +34,10 @@ type hdsArchSearch struct {
 	askAt  time.Time
 	cancel context.CancelFunc
 	seq    int
-	busy   bool              // typed and not yet answered
-	said   map[string]string // chat id → the message with the words
-	cut    bool              // not everything was read
-	old    bool              // that computer's Alma can't search messages
+	busy   bool                  // typed and not yet answered
+	said   map[string]herdr.Said // chat id → where its messages have the words
+	cut    bool                  // not everything was read
+	old    bool                  // that computer's Alma can't search messages
 	err    string
 	// openQ is what the preview of openID finds when it opens.
 	openID, openQ string
@@ -117,31 +117,41 @@ func (a *App) hdsArchiveSearch(c *ui.Context, chats []herdr.ArchivedChat) {
 }
 
 // has reports whether a chat is found: by its name, by its workspace where
-// the list shows those, or by what was said in it.
-func (f *hdsArchSearch) has(ch *herdr.ArchivedChat, workspaces bool) bool {
-	if _, ok := f.said[ch.ID]; ok {
-		return true
+// the list shows those, or by what was said in it. apart: only by words that
+// stand in different messages.
+func (f *hdsArchSearch) has(ch *herdr.ArchivedChat, workspaces bool) (ok, apart bool) {
+	said, ok := f.said[ch.ID]
+	if ok && !said.Apart {
+		return true, false
 	}
+	hay := []string{ch.Name()}
 	if workspaces {
-		return hdsSearchMatch(f.typed, ch.Name(), ch.Workspace)
+		hay = append(hay, ch.Workspace)
 	}
-	return hdsSearchMatch(f.typed, ch.Name())
+	if hdsSearchMatch(f.typed, hay...) {
+		return true, false
+	}
+	return ok, ok
 }
 
-// filter is the groups with only the found chats.
+// filter is the groups with only the found chats, those with the words
+// apart last in each.
 func (f *hdsArchSearch) filter(groups []hdsArchGroup, workspaces bool) []hdsArchGroup {
 	if f.typed == "" {
 		return groups
 	}
 	var out []hdsArchGroup
 	for _, g := range groups {
-		var in []herdr.ArchivedChat
+		var in, last []herdr.ArchivedChat
 		for i := range g.chats {
-			if f.has(&g.chats[i], workspaces) {
+			switch ok, apart := f.has(&g.chats[i], workspaces); {
+			case apart:
+				last = append(last, g.chats[i])
+			case ok:
 				in = append(in, g.chats[i])
 			}
 		}
-		if len(in) > 0 {
+		if in = append(in, last...); len(in) > 0 {
 			out = append(out, hdsArchGroup{label: g.label, chats: in})
 		}
 	}
@@ -196,7 +206,7 @@ func (a *App) hdsArchiveNote(c *ui.Context, p *theme.Palette) {
 func (a *App) hdsArchiveOpenHit(ch herdr.ArchivedChat) {
 	f := &a.hds.arch.find
 	f.openID, f.openQ = "", ""
-	if said := f.said[ch.ID]; f.typed != "" && strings.Contains(hdsFold(said), hdsFold(f.typed)) {
+	if said := f.said[ch.ID]; f.typed != "" && strings.Contains(hdsFold(said.Snippet), hdsFold(f.typed)) {
 		f.openID, f.openQ = ch.ID, f.typed
 	}
 	a.hdsArchiveOpenPreview(ch)

@@ -114,6 +114,9 @@ func (a *App) w5CodeBlockOn(c *ui.Context, b *markdown.CodeBlockView, p *theme.P
 		if a.msgClassicProse() {
 			size = textSm // classic: a step under the 13px text, as before
 		}
+		if a.codeScale > 0 { // in a chat's text: msg_textsize.go
+			size *= a.codeScale
+		}
 		body.Children(func() { b.Body(c).FontSize(size) })
 		mcCopySweep(c, body, copiedAt, mcSweepFill(p), sweepPadY, size*msgProseCodeLine)
 		a.w5CodeCopy(c, p, b, key, copied, tall, hov, col, fill.Over(bg), choice)

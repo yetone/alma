@@ -165,6 +165,10 @@ func (a *App) artTermMetrics(st *artTermState) *artTermMetrics {
 	fam, _ := a.artTermSetting("fontFamily").(string)
 	if strings.TrimSpace(fam) == "" {
 		fam = artTermFontDef
+		if qq2006On() {
+			theme.RegisterPixelFonts()
+			fam = theme.FontPixelMono + ", " + artTermFontDef // the pixel face, unless the user chose another
+		}
 	}
 	size := float32(13)
 	if v, ok := a.artTermSetting("fontSize").(float64); ok && v > 0 {
@@ -727,6 +731,7 @@ func (a *App) artTermSend(ss *artTermSession, data string) {
 	if ss.conn == nil || ss.status == artTermDisconnected {
 		return
 	}
+	ss.used = time.Now()
 	_ = ss.conn.Input(data)
 	if ss.vt != nil && ss.vt.scroll != 0 {
 		ss.vt.ScrollBy(-ss.vt.scroll)
@@ -922,6 +927,9 @@ func artTermWord(l *vtLine, col int) (int, int) {
 // artTermMouse sends a mouse report: SGR (1006) or X10's bytes.
 func (a *App) artTermMouse(ss *artTermSession, btn, x, y int, press, motion bool) {
 	vt := ss.vt
+	if !motion {
+		ss.used = time.Now()
+	}
 	if vt.sgrMouse {
 		f := "M"
 		if !press {

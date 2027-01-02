@@ -74,6 +74,7 @@ type farSleepLook struct {
 	asked     bool // at least once
 	fails     int
 	running   bool
+	again     bool // read it once more when that is over
 }
 
 func newFarSleep(exec MachineExec, now func() float64, async func(func())) *FarSleep {
@@ -168,9 +169,7 @@ func (f *FarSleep) Look(terminals []*jsonx.Object, agentOf func(*jsonx.Object) s
 		reads = append(reads, func() {
 			took := f.read(name, l)
 			close(done)
-			if took && f.Changed != nil {
-				f.Changed()
-			}
+			f.told(name, l, took)
 		})
 	}
 	f.mu.Unlock()
@@ -188,6 +187,36 @@ func (f *FarSleep) Look(terminals []*jsonx.Object, agentOf func(*jsonx.Object) s
 		case <-late.C:
 			return
 		}
+	}
+}
+
+// Again reads a computer's list now: its Alma says that it changed.
+func (f *FarSleep) Again(name string) {
+	f.mu.Lock()
+	l := f.machines[name]
+	if l == nil || l.running {
+		if l != nil {
+			l.again = true
+		}
+		f.mu.Unlock()
+		return
+	}
+	l.asked, l.running, l.askedAt = true, true, f.now()
+	f.mu.Unlock()
+	f.async(func() { f.told(name, l, f.read(name, l)) })
+}
+
+// told is what follows a read.
+func (f *FarSleep) told(name string, l *farSleepLook, took bool) {
+	if took && f.Changed != nil {
+		f.Changed()
+	}
+	f.mu.Lock()
+	again := l.again
+	l.again = false
+	f.mu.Unlock()
+	if again {
+		f.Again(name)
 	}
 }
 

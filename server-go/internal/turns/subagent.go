@@ -548,6 +548,7 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 			providerOptions = nil
 		}
 	}
+	providerOptions = withSubagentCacheKey(in, model, providerOptions)
 	statelessKeys := statelessResponseProviderKeys(providerOptions)
 	maxSteps := in.MaxSteps
 	if maxSteps <= 0 {
@@ -560,7 +561,12 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 	live, endLive := beginSubagentLive(in.RunID, in.ThreadID, cancel) // alma subagent send/stop
 	defer endLive()
 
-	instructions := ai.InstructionsText(r.subagentSystemPrompt(ctx, in))
+	instructions := subagentInstructions(in, r.subagentSystemPrompt(ctx, in))
+	// Every step's last messages carry the cache markers, so each step reads
+	// back what the one before it wrote.
+	marked := func(msgs []ai.ModelMessage) []ai.ModelMessage {
+		return refreshCacheMarkers(msgs, subagentProviderType(in))
+	}
 	headers := subagentRunHeaders(in)
 	curMessages := []ai.ModelMessage{ai.UserMessage(in.Prompt)}
 	var (
@@ -604,9 +610,8 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 				globalStep := completedBefore + o.StepNumber
 				oGlobal := o
 				oGlobal.StepNumber = globalStep
-				base, steered := live.apply(o.Messages)
+				base, _ := live.apply(o.Messages)
 				oGlobal.Messages = base
-				compacted := false
 				if in.Compaction && globalStep > 0 {
 					gate := in.CompactGate.toCompactGate()
 					usage, stepTools, handoff := subagentStepUsage(oGlobal)
@@ -629,7 +634,7 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 						if allowed && subagentCompactDue(in.RunID, in.CompactGate, oGlobal) && !subagentNothingToCompact(in.RunID, in.CompactGate, oGlobal) {
 							calledCompact = true
 							if msgs, ok := subagentCompact(ctx, run, oGlobal); ok {
-								base, compacted = msgs, true
+								base = msgs
 								lastCompaction = globalStep
 								compactThrash.noteCompacted()
 							}
@@ -639,14 +644,13 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 						// Forward the first post-compaction measurement once so Node/local
 						// updates its own verify/suspend state in lockstep.
 						if msgs, ok := subagentCompact(ctx, run, oGlobal); ok {
-							base, compacted = msgs, true
+							base = msgs
 							lastCompaction = globalStep
 							compactThrash.noteCompacted()
 						}
 					}
 				}
 				messages := stripImagesForNonVisionModel(base, in.VisionInput)
-				stripped := len(messages) > 0 && len(base) > 0 && &messages[0] != &base[0]
 				stepMessages := messages
 				if len(statelessKeys) > 0 {
 					stepMessages = stripUnpersistedResponseItemIDs(messages, statelessKeys)
@@ -656,17 +660,14 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 				lastStepUsage, lastStepTools, _ = subagentStepUsage(oGlobal)
 				if msgs, ok := finalReportStep(globalStep, maxSteps, stepMessages); ok {
 					lastPreparedMsgs = append([]ai.ModelMessage(nil), msgs...)
-					return &ai.PrepareStepResult{ToolChoice: &ai.ToolChoice{Type: "none"}, Messages: msgs}, nil
+					return &ai.PrepareStepResult{ToolChoice: &ai.ToolChoice{Type: "none"}, Messages: marked(msgs)}, nil
 				}
 				if note := budgetNote(globalStep, maxSteps); note != "" {
 					withNote := append(append([]ai.ModelMessage{}, stepMessages...), ai.UserMessage(note))
 					lastPreparedMsgs = append([]ai.ModelMessage(nil), withNote...)
-					return &ai.PrepareStepResult{Messages: withNote}, nil
+					return &ai.PrepareStepResult{Messages: marked(withNote)}, nil
 				}
-				if len(statelessKeys) > 0 || compacted || stripped || steered {
-					return &ai.PrepareStepResult{Messages: stepMessages}, nil
-				}
-				return nil, nil
+				return &ai.PrepareStepResult{Messages: marked(stepMessages)}, nil
 			},
 			OnError: func(err any) {
 				streamErrMu.Lock()

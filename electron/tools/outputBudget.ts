@@ -49,6 +49,61 @@ export function clipOutputForModel(text: string, budget: number = MODEL_OUTPUT_B
 }
 
 /**
+ * Most of one stream that is kept for the archive: that store holds 100 MB in
+ * all and drops its oldest files past it, so one runaway command must not take
+ * the lot.
+ * go-bridge(turns): native_bash.go archiveOutputLimit
+ */
+export const ARCHIVE_OUTPUT_LIMIT = 4_000_000;
+
+/** What a result's stream was clipped from. `elided` counts what even this copy lacks. */
+export type FullOutput = { shown: string; text: string; elided: number };
+
+const fullOutputs = new WeakMap<object, Partial<Record<string, FullOutput>>>();
+
+/**
+ * Remembers, beside a tool result, what its clipped streams were clipped from.
+ *
+ * The clip has to stay in the tool: it is the only bound on a result nothing
+ * compacts later. But the cleaner that does compact one saves what it cuts to a
+ * file it calls the full output, and it was saving the clipped text, so the
+ * middle of a long log was in neither place (#1629).
+ */
+export function keepFullOutput<T extends { stdout: string; stderr: string }>(result: T, full: { stdout: string; stderr: string }): T {
+    const kept: Partial<Record<string, FullOutput>> = {};
+    for (const stream of ['stdout', 'stderr'] as const) {
+        if (result[stream] === full[stream]) continue;
+        const archived = clipOutputForModel(full[stream], ARCHIVE_OUTPUT_LIMIT);
+        kept[stream] = { shown: result[stream], text: archived.text, elided: archived.elided };
+    }
+    if (kept.stdout || kept.stderr) fullOutputs.set(result, kept);
+    return result;
+}
+
+/**
+ * keepFullOutput for a result a Go turn ran and hands over to be cleaned here,
+ * with what it was clipped from beside it.
+ * go-bridge(turns): nodebridge TurnToolResultRequest.Full
+ */
+export function adoptFullOutput(result: unknown, full: unknown): void {
+    if (!result || typeof result !== 'object' || !full || typeof full !== 'object') return;
+    const kept: Partial<Record<string, FullOutput>> = {};
+    for (const stream of ['stdout', 'stderr'] as const) {
+        const shown = (result as Record<string, unknown>)[stream];
+        const from = (full as Record<string, Partial<FullOutput> | undefined>)[stream];
+        if (typeof shown !== 'string' || typeof from?.text !== 'string') continue;
+        kept[stream] = { shown, text: from.text, elided: from.elided ?? 0 };
+    }
+    if (kept.stdout || kept.stderr) fullOutputs.set(result, kept);
+}
+
+/** What `result[key]` was clipped from; nothing once a plugin has put other text there. */
+export function fullOutputOf(result: object, key: string): FullOutput | undefined {
+    const full = fullOutputs.get(result)?.[key];
+    return full && (result as Record<string, unknown>)[key] === full.shown ? full : undefined;
+}
+
+/**
  * Prefix for a background shell whose own ring buffer overflowed. That loss
  * happens before this module ever sees the text -- the shell keeps the tail and
  * drops the head -- and clipping cannot bring it back, so it is worth naming

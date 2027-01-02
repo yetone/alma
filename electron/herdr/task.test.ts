@@ -763,4 +763,101 @@ describe('Windows -> WSL2 workspace matching, codexNoDaemon, and Herdr Core agen
         expect(fail.calls.map(c => c.method)).not.toContain('agent.prompt');
         expect(fail.calls.filter(c => c.method === 'tab.close').map(c => c.params)).toEqual([{ tab_id: 'hc:tb1' }]);
     });
+
+    // postmortem/883: a loaded computer's slow start closed the tab it was starting in, and the task was lost.
+    describe('an agent not seen in time', () => {
+        const slow = (starts: string[], opts: { up?: boolean; failCreate?: number } = {}) => {
+            const calls: { method: string; params: Record<string, unknown> }[] = [];
+            const s = {
+                workspaces: [{ workspace_id: 'hc:sp1', label: 'proj', folder: '/work/proj' }],
+                tabs: [] as Record<string, unknown>[],
+                panes: [] as Record<string, unknown>[],
+            };
+            let created = 0;
+            let started = 0;
+            const deps: TaskDeps = {
+                snapshot: () => s,
+                sleep: async () => {},
+                call: async (method, params) => {
+                    calls.push({ method, params });
+                    if (method === 'tab.create') {
+                        if (++created === opts.failCreate) throw new HerdrRpcError('internal', 'no more tabs');
+                        s.tabs.push({ tab_id: `hc:tb${created}`, workspace_id: 'hc:sp1' });
+                        s.panes.push({ pane_id: `hc:t${created}`, tab_id: `hc:tb${created}`, workspace_id: 'hc:sp1', cwd: '/work/proj' });
+                        return {
+                            tab: { tab_id: `hc:tb${created}` },
+                            root_pane: { pane_id: `hc:t${created}` },
+                            ...(params.worktree ? { worktree: { path: '/work/wt/one', branch: 'one' } } : {}),
+                        };
+                    }
+                    if (method === 'tab.close') {
+                        s.tabs = s.tabs.filter(t => t.tab_id !== params.tab_id);
+                        s.panes = s.panes.filter(p => p.tab_id !== params.tab_id);
+                    }
+                    if (method === 'agent.start') {
+                        const code = starts[started++];
+                        if (opts.up) s.panes[0].agent = 'claude';
+                        if (code) throw new HerdrRpcError(code, "claude didn't start");
+                        return { agent: { name: params.name, pane_id: params.pane_id } };
+                    }
+                    if (method === 'agent.prompt') return { started: true };
+                    if (method === 'pane.read') return { read: { text: '' } };
+                    return { ok: true };
+                },
+            };
+            const of = (method: string) => calls.filter(c => c.method === method).map(c => c.params);
+            return { deps, of, calls };
+        };
+        const task = { text: 'run the tests', workspace: 'proj', agent: 'claude' as const };
+
+        it('is started once more, in a tab of its own, and leaves no blank tab', async () => {
+            const f = slow(['timeout', '']);
+            await expect(sendTask(f.deps, task)).resolves.toMatchObject({ pane_id: 'hc:t2', cwd: '/work/proj' });
+            expect(f.of('agent.start')).toHaveLength(2);
+            expect(f.of('agent.prompt')).toHaveLength(1);
+            expect(f.of('tab.close')).toEqual([{ tab_id: 'hc:tb1' }]);
+            // The workspace always has a tab: the new one opens first.
+            expect(f.calls.map(c => c.method).filter(m => m.startsWith('tab.') || m === 'agent.start')).toEqual([
+                'tab.create',
+                'agent.start',
+                'tab.create',
+                'tab.close',
+                'agent.start',
+            ]);
+        });
+
+        it('goes back into the worktree already made for it', async () => {
+            const f = slow(['timeout', '']);
+            await expect(sendTask(f.deps, { ...task, worktree: true })).resolves.toMatchObject({ pane_id: 'hc:t2', cwd: '/work/wt/one', branch: 'one' });
+            expect(f.of('tab.create')[1]).toEqual({ workspace_id: 'hc:sp1', focus: false, cwd: '/work/wt/one' });
+        });
+
+        it('is only tried twice', async () => {
+            const f = slow(['timeout', 'timeout', '']);
+            await expect(sendTask(f.deps, task)).rejects.toMatchObject({ code: 'timeout' });
+            expect(f.of('agent.start')).toHaveLength(2);
+            expect(f.of('tab.close')).toEqual([{ tab_id: 'hc:tb1' }, { tab_id: 'hc:tb2' }]);
+        });
+
+        it('is used when it came up right after', async () => {
+            const f = slow(['timeout'], { up: true });
+            await expect(sendTask(f.deps, task)).resolves.toMatchObject({ pane_id: 'hc:t1' });
+            expect(f.of('agent.start')).toHaveLength(1);
+            expect(f.of('agent.prompt')).toHaveLength(1);
+            expect(f.of('tab.close')).toEqual([]);
+        });
+
+        it('fails with its own error when no second tab opens', async () => {
+            const f = slow(['timeout'], { failCreate: 2 });
+            await expect(sendTask(f.deps, task)).rejects.toMatchObject({ code: 'timeout' });
+            expect(f.of('tab.close')).toEqual([{ tab_id: 'hc:tb1' }]);
+        });
+
+        it.each(['agent_not_found', 'invalid_args', 'agent_quit', 'agent_blocked'])('%s fails at once', async code => {
+            const f = slow([code, '']);
+            await expect(sendTask(f.deps, task)).rejects.toMatchObject({ code });
+            expect(f.of('agent.start')).toHaveLength(1);
+            expect(f.of('tab.create')).toHaveLength(1);
+        });
+    });
 });

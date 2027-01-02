@@ -52,7 +52,7 @@ final class DuoRowAfterSwipeUITests: XCTestCase {
         app.launchEnvironment = ["ALMA_DEV_SCREEN": "board", "ALMA_DEV_BOARD_REAL": "1", "ALMA_DEV_BOARD_HOME": "1", "ALMA_DEV_NO_SAFE_MODE": "1"]
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-appearance", "dark"]
         app.launch()
-        let r = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Flaky UI tests'")).firstMatch
+        let r = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Flaky UI tests'")).firstMatch
         XCTAssertTrue(r.waitForExistence(timeout: 10), "no row on the list")
         sleep(1)
         row = CGPoint(x: r.frame.minX + 80, y: r.frame.midY)
@@ -106,7 +106,7 @@ final class DuoRowAfterSwipeUITests: XCTestCase {
     /// by itself. The same row then, and another one.
     func testTheTabOnShowThenRow() throws {
         try launch()
-        let other = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Ship relay'")).firstMatch.frame
+        let other = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Ship relay'")).firstMatch.frame
         for (name, at) in [("same", row), ("other", CGPoint(x: other.minX + 80, y: other.midY)), ("same again", row)] {
             if !pageShown { play([tap(0)]); usleep(1_200_000) }
             XCTAssertTrue(pageShown, "\(name): the row opens at all")

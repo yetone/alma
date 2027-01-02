@@ -97,6 +97,28 @@ describe('tool-model reasoning floor (X: @Xezn_w)', () => {
         });
     });
 
+    // The same table as TestAuxReasoningOptions in server-go/internal/toolgen.
+    it('asks the least of the providers that used to get nothing (GitHub: #1477)', () => {
+        const none = { reasoningEffort: 'none', reasoningSummary: null, forceReasoning: true, systemMessageMode: 'system' };
+        const DISABLED = { thinking: { type: 'disabled' } };
+        for (const [providerType, modelId, want] of [
+            ['moonshot', 'kimi-k2-thinking', undefined],
+            ['moonshot', 'kimi-k2.6', { moonshot: DISABLED }],
+            ['moonshot', 'kimi-k3', { moonshot: { reasoningEffort: 'low' } }],
+            ['zai-coding-plan', 'glm-5.2', { 'zai-coding-plan': DISABLED }],
+            ['zai-coding-plan', 'glm-5.3', { 'zai-coding-plan': { reasoningEffort: 'low' } }],
+            ['volcengine', 'doubao-seed-2-1-pro-260715', { volcengine: DISABLED }],
+            ['ollama', 'qwen3:8b', { ollama: { reasoningEffort: 'none' } }],
+            ['aihubmix', 'gpt-5-mini', { openai: { reasoningEffort: 'low', reasoningSummary: null }, aihubmix: { reasoningEffort: 'low' } }],
+            ['aihubmix', 'deepseek-v4.1-flash', { openai: none, aihubmix: DISABLED }],
+            ['claude-subscription', 'claude-haiku-4-5', undefined],
+        ] as const) {
+            expect(buildAuxReasoningProviderOptions(ctx({ providerType, modelId })), `${providerType} ${modelId}`).toEqual(want);
+        }
+        expect(buildAuxReasoningProviderOptions(ctx({ providerType: 'ollama', modelId: 'qwen3:8b' }), 'high')).toEqual({ ollama: { reasoningEffort: 'high' } });
+        expect(buildAuxReasoningProviderOptions(ctx({ providerType: 'ollama', modelId: 'gemma3:4b', modelSupportsReasoning: false }))).toBeUndefined();
+    });
+
     it("keeps a caller's own reasoning choice and merges under other keys", () => {
         const aux = { openai: { reasoningEffort: 'low', forceReasoning: true } };
         const own = { providerOptions: { openai: { reasoningEffort: 'high' } } };

@@ -292,6 +292,7 @@ export function commandNotFound(screen: string, command: string): string[] {
     const said = [
         new RegExp(`command not found:\\s*${esc}\\b`, 'i'),
         new RegExp(`\\b${esc}:\\s*(command )?not found\\b`, 'i'),
+        new RegExp(`\\bcommand ['"]${esc}['"] not found\\b`, 'i'), // Ubuntu's command-not-found
         new RegExp(`unknown command:?\\s*['"]?${esc}\\b`, 'i'),
         new RegExp(`['"]${esc}['"] is not recognized`, 'i'),
         new RegExp(`\\b${esc}\\b.*\\bis not recognized as (the name|an internal)`, 'i'),

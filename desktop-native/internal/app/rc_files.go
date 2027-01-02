@@ -70,6 +70,23 @@ type rcSide struct {
 	cl     *api.Client
 	host   string // its host id, for the local copy's place
 	name   string // its name, for errors
+
+	// machine is its name in Herdr Core's mesh, and via the client for the
+	// computer whose mesh it is, which reads a file on it whether or not it
+	// has an Alma of its own ("" and nil otherwise).
+	machine string
+	via     *api.Client
+}
+
+// fileURL is where the file p on it is read, and the client to ask.
+func (sd rcSide) fileURL(p string) (*api.Client, string) {
+	if sd.machine != "" && sd.via != nil {
+		return sd.via, hdMachFileURL(sd.via, sd.machine, p)
+	}
+	if sd.cl == nil {
+		return nil, ""
+	}
+	return sd.cl, rcAbsURL(sd.cl, p)
 }
 
 // rcSide is the chat's computer: a remote chat's, else this one.
@@ -77,7 +94,7 @@ func (a *App) rcSide() rcSide {
 	if !a.rcRemote() {
 		return rcSide{}
 	}
-	return rcSide{remote: true, cl: a.client, host: a.rcHostID(), name: a.rcHostName()}
+	return rcSide{remote: true, cl: a.client, host: a.rcComputer(), name: a.rcHostName()}
 }
 
 // rcReadFile reads the file p names on the chat's computer.
@@ -89,11 +106,11 @@ func (a *App) sideReadFile(ctx context.Context, sd rcSide, p string) ([]byte, er
 	if !sd.remote {
 		return os.ReadFile(p)
 	}
-	c := sd.cl
+	c, u := sd.fileURL(p)
 	if c == nil {
 		return nil, os.ErrNotExist
 	}
-	return c.ArtFetchBytes(ctx, rcAbsURL(c, p), rcFileMax)
+	return c.ArtFetchBytes(ctx, u, rcFileMax)
 }
 
 // rcBase is the last element of a path of either kind of computer.
@@ -128,10 +145,11 @@ func (a *App) sideLocalCopy(sd rcSide, p string) (string, error) {
 		}
 		return out, os.WriteFile(out, b, 0o600)
 	}
-	if sd.cl == nil {
+	c, u := sd.fileURL(p)
+	if c == nil {
 		return "", os.ErrNotExist
 	}
-	return out, sd.cl.DownloadFile(a.ctx, rcAbsURL(sd.cl, p), out)
+	return out, c.DownloadFile(a.ctx, u, out)
 }
 
 // rcOpenPath opens the file p in the system's app for it: a remote chat's
@@ -198,7 +216,9 @@ func (a *App) rcAttachFile(key, path, name, mediaType string, size int64) {
 		return
 	}
 	if size > rcUploadMax {
-		a.update(func() { a.showError(fmt.Sprintf("File %q exceeds 8GB limit", name)) })
+		a.update(func() {
+			a.showError(i18n.T("chat.attachTooLarge", "{{name}} is over the {{size}} limit.", "name", name, "size", "8 GB"))
+		})
 		return
 	}
 	at := &cmpAtt{name: name, mediaType: mediaType, size: size, uploading: true}
@@ -212,12 +232,12 @@ func (a *App) rcAttachFile(key, path, name, mediaType string, size int64) {
 				if errors.Is(err, api.ErrCmpNoChunks) {
 					host := a.rcHostName()
 					if host == "" {
-						host = "the other computer"
+						host = i18n.T("chat.theOtherComputer", "the other computer")
 					}
-					a.showError(fmt.Sprintf("File %q exceeds 50MB limit. Update Alma on %s to send bigger files.", name, host))
+					a.showError(i18n.T("chat.attachUpdateOther", "{{name}} is over 50 MB. Update Alma on {{host}} to send larger files.", "name", name, "host", host))
 					return
 				}
-				a.showError(fmt.Sprintf("Failed to attach %q. Please try again.", name))
+				a.cmpAttachFailed(name)
 				return
 			}
 			at.filePath, at.uploading = up.FilePath, false

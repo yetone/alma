@@ -25,6 +25,28 @@ func (a *App) botMoodOf(bot *api.BotProfile) botMood {
 			return botMoodThinking
 		}
 	}
+	folded := false // its topics' news shows on it while they are folded away
+	if topics := a.botTopicIDs(bot); len(topics) > 0 {
+		folded = !a.sbBotTopicsOpen(bot.ID)
+		for _, id := range topics {
+			if a.generating[id] {
+				return botMoodThinking
+			}
+		}
+	}
+	if folded {
+		for _, id := range a.botTopicIDs(bot) {
+			if a.current == id {
+				continue
+			}
+			if a.ux26Failed(id) {
+				return botMoodError
+			}
+			if a.threadUnread(id) {
+				return botMoodNotify
+			}
+		}
+	}
 	if dm != "" && a.current != dm {
 		if a.ux26Failed(dm) {
 			return botMoodError

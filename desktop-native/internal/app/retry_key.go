@@ -49,6 +49,9 @@ func retryTurnOf(ts *threadState, generating bool) retryTurnKind {
 	if strings.HasPrefix(last.Message.ID, "genfail-") {
 		return retryTurnAgain // the row is the error itself
 	}
+	if i := msgCutAt(ts.data.Messages); i >= 0 && i < len(ts.data.Messages)-1 {
+		return retryTurnContinue // Alma's own rows follow it: answering the last one again is not it
+	}
 	switch end := metaString(last, "turnEndReason"); {
 	case ts.lastError != "", end == "error", end == "abort", msgMetaBool(last, "stopped"):
 	default:

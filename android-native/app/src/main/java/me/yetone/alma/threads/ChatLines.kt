@@ -28,7 +28,10 @@ internal sealed interface ChatLine {
         val project: String? = null,
         val waiting: Boolean = false,
         val unread: Boolean = false,
-        val depth: Int = 0,
+        /** Where it hangs under another chat, and the lines that show it. */
+        val nest: ChatNest = ChatNest(),
+        /** Under a thread group's heading, one step in. */
+        val grouped: Boolean = false,
         /** How many chats it has under it (a Lead's, a conversation's routine
          *  runs), open or folded. */
         val kids: Int = 0,
@@ -219,7 +222,7 @@ internal object ChatLines {
             val nested = gatherThreadGroups(leads(shape.nested))
             for (day in ChatDays.days(rows(nested, nested), ChatDays.groupDates(nested), look.zone)) {
                 out += ChatLine.Day(day.date, look.today, first = out.isEmpty())
-                day.rows.mapTo(out) { line(it, "r", if (searching) ChatLine.Tail.Project else ChatLine.Tail.None) }
+                lines(day.rows, "r", if (searching) ChatLine.Tail.Project else ChatLine.Tail.None)
             }
         }
 
@@ -243,9 +246,9 @@ internal object ChatLines {
             val (shown, hidden) = ThreadGrouping.folded(nested.map { it.thread }, searching || let, look.openId, limit, waiting)
             val cut = if (shown.size == nested.size) nested else {
                 val ids = shown.mapTo(HashSet()) { it.id }
-                nested.filter { it.thread.id in ids }
+                releveled(nested.filter { it.thread.id in ids }, nested)
             }
-            rows(nested, cut).mapTo(out) { line(it, key, if (searching) ChatLine.Tail.Project else ChatLine.Tail.Time) }
+            lines(rows(nested, cut), key, if (searching) ChatLine.Tail.Project else ChatLine.Tail.Time)
             if (hidden != null && !searching) out += ChatLine.More(key, hidden, let)
         }
 
@@ -257,15 +260,23 @@ internal object ChatLines {
         private fun rows(all: List<ThreadGrouping.NestedThread>, cut: List<ThreadGrouping.NestedThread>) =
             threadGroupRows(cut, threadGroupCounts(all), { !searching && threadGroupKey(it) in look.collapsed }, look.openId, waiting)
 
-        private fun line(r: GroupedRow, place: String, tail: ChatLine.Tail) = when (r) {
-            is GroupedRow.Header -> ChatLine.Threads(r.group, r.count, r.collapsed, place)
-            is GroupedRow.Thread -> chat(r.item.thread, place, tail, r.item.depth + r.indent, r.item.kids, r.item.isLead)
+        /** Rows as they stand in the list, one right after another. */
+        private fun lines(rows: List<GroupedRow>, place: String, tail: ChatLine.Tail) {
+            val nests = ChatNest.of(rows)
+            rows.forEachIndexed { i, r ->
+                out += when (r) {
+                    is GroupedRow.Header -> ChatLine.Threads(r.group, r.count, r.collapsed, place)
+                    is GroupedRow.Thread -> chat(r.item.thread, place, tail, nests[i], r.indent > 0, r.item.kids, r.item.isLead)
+                }
+            }
         }
 
-        private fun chat(t: ChatThread, place: String, tail: ChatLine.Tail, depth: Int = 0, kids: Int = 0, isLead: Boolean = false) = ChatLine.Chat(
+        private fun chat(
+            t: ChatThread, place: String, tail: ChatLine.Tail, nest: ChatNest = ChatNest(), grouped: Boolean = false, kids: Int = 0, isLead: Boolean = false,
+        ) = ChatLine.Chat(
             t, place, tail,
             project = if (tail == ChatLine.Tail.Project) ThreadGrouping.project(t, shape.live.workspaces)?.displayName else null,
-            waiting = t.id in waiting, unread = t.id in shape.unreadIds, depth = depth, kids = kids, isLead = isLead,
+            waiting = t.id in waiting, unread = t.id in shape.unreadIds, nest = nest, grouped = grouped, kids = kids, isLead = isLead,
         )
 
         /** What a folded group holds for you. */

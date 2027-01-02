@@ -185,7 +185,7 @@ fun ArchivedChatsView(workspaceID: String? = null) {
                 )
                 Column(Modifier.animateItem().fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = if (last) 18.dp else 0.dp)) {
                     Box(Modifier.fillMaxWidth().clip(shape)) {
-                        ArchivedRow(chat, separator = !last, busy = reopening == chat.id, snippet = if (asked.isEmpty()) null else hits.said[chat.id], query = asked, reopen = { reopen(chat) }, forget = { forget(chat) })
+                        ArchivedRow(chat, separator = !last, busy = reopening == chat.id, snippet = if (asked.isEmpty()) null else hits.said[chat.id]?.snippet, query = asked, reopen = { reopen(chat) }, forget = { forget(chat) })
                     }
                 }
                 }

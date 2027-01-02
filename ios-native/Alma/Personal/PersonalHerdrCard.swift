@@ -119,7 +119,7 @@ struct HerdrCardFace: View {
             guard !gone else { return }
             open()
         } label: {
-            ReplyRowLabel(title: headline, place: place, end: gone ? .none : .go, closed: gone) {
+            ReplyRowLabel(title: headline, place: place, end: gone ? .none : .go, voice: true, closed: gone) {
                 if let kind = AgentKind(rawValue: pane?.agent ?? made.agent) {
                     Image(kind.image).renderingMode(.template).resizable().scaledToFit()
                         .foregroundStyle(Theme.Text.primary)

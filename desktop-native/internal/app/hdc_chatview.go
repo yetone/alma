@@ -908,8 +908,9 @@ func hdcSameStatusLine(a, b *herdr.StatusLine) bool {
 }
 
 // hdcEchoIfUnrecorded shows a command that keeps out of the transcript
-// (Claude Code's /status and /cost, agy's /skills…) unless it shows up there
-// in a moment, with what agy drew for it on its screen (hdc_agypanel.go).
+// (Claude Code's /status and /cost, agy's /skills, Codex's /mcp) unless it
+// shows up there in a moment, with what agy or Codex drew for it on its
+// screen (hdc_agypanel.go).
 func (a *App) hdcEchoIfUnrecorded(s *hdcState, ps *hdcPaneSt, message string) {
 	if ps.panelStop != nil {
 		ps.panelStop() // the panel after this is the next command's
@@ -945,14 +946,14 @@ func (a *App) hdcEchoIfUnrecorded(s *hdcState, ps *hdcPaneSt, message string) {
 			if p := ps.sel.Pane; now.Generation != st.Generation || p.ID+"\x00"+p.SessionID != session {
 				return
 			}
-			agy := pane.AgyLocalCommand(message) != ""
-			if agy && hdcAgyTookTurn(pane.AgentStatus, ps.sel.Pane.AgentStatus, st.Items, now.Items) {
+			shown := hdcShownReader(ps, pane, message)
+			if shown != nil && hdcAgyTookTurn(pane.AgentStatus, ps.sel.Pane.AgentStatus, st.Items, now.Items) {
 				return
 			}
 			ps.echoes = append(ps.echoes, echo)
 			// Unless another was sent meanwhile: the panel is that one's.
-			if agy && ps.echoSeq == seq {
-				a.hdcAgyPanelWatch(ps, echo.ID, session)
+			if shown != nil && ps.echoSeq == seq {
+				a.hdcAgyPanelWatch(ps, echo.ID, session, shown)
 			}
 		})
 	})

@@ -141,6 +141,8 @@ class BrowserGuideTest {
         assertEquals("extensions edge", c.asked.last())
         g.pick("chrome")
         assertFalse("another browser's page isn't open", g.opened)
+        assertFalse("a computer that says nothing of the store has the steps by hand", g.viaStore)
+        assertEquals(null, g.otherWay)
 
         c.status = mapOf("connected" to true, "desktop" to true, "browser" to "Microsoft Edge")
         g.refresh()
@@ -153,6 +155,31 @@ class BrowserGuideTest {
         later.refresh()
         assertEquals(BrowserGuide.Need.Ready, later.state)
         assertEquals(0, later.connectedHere)
+    }
+
+    @Test fun theStoreAndByHand() = runBlocking {
+        val c = Computer(look = mapOf("success" to true, "store" to true, "browsers" to listOf(mapOf("id" to "chrome", "name" to "Chrome"), mapOf("id" to "edge", "name" to "Edge"))))
+        val g = guide(c)
+        g.refresh()
+        assertTrue(g.viaStore)
+        assertEquals(BrowserGuideModel.Way.ByHand, g.otherWay)
+        g.pick("edge")
+        assertTrue(g.openStore())
+        assertTrue(g.opened)
+        assertEquals("store edge", c.asked.last())
+
+        g.turn(BrowserGuideModel.Way.ByHand)
+        assertFalse(g.viaStore)
+        assertFalse("the other way's page isn't open", g.opened)
+        assertEquals(BrowserGuideModel.Way.Store, g.otherWay)
+        assertEquals("the browser picked stays", "Edge", g.browserName)
+        assertTrue(g.openExtensions())
+        assertEquals("extensions edge", c.asked.last())
+
+        g.turn(BrowserGuideModel.Way.Store)
+        assertTrue(g.viaStore)
+        g.close()
+        assertEquals("what an earlier press left there goes too", "close", c.asked.last())
     }
 
     @Test fun awayOpensTheBrowserItWasIn() = runBlocking {
@@ -211,6 +238,8 @@ class BrowserGuideTest {
             "Open" to "打开",
             "Open in Chrome" to "在 Chrome 中打开",
             "Copy and Open Edge" to "复制并打开 Edge",
+            "Add to Chrome" to "添加到 Chrome",
+            "Add by Hand" to "手动添加",
             "Paste edge://extensions into the address bar" to "把 edge://extensions 粘贴到地址栏",
             "Open Chrome to go on" to "打开 Chrome 就能继续",
             "Connected to Chrome" to "已连接 Chrome",

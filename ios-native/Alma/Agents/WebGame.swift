@@ -42,7 +42,9 @@ struct GamePage: UIViewRepresentable {
         content.addUserScript(Self.saveScript(game))
         config.userContentController = content
 
+        config.allowsPictureInPictureMediaPlayback = false
         let web = WKWebView(frame: .zero, configuration: config)
+        OffScreenSound.hold(web)
         web.navigationDelegate = context.coordinator
         web.isOpaque = false
         web.backgroundColor = .clear

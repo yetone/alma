@@ -54,6 +54,17 @@ func TestAuxReasoningOptions(t *testing.T) {
 		{"custom", "relay", "qwen3-max", nil, `null`},
 		{"anthropic", "Anthropic", "claude-sonnet-4-5", &modelEntry{reasoning: true}, `null`},
 		{"moonshot", "Moonshot", "kimi-k2-thinking", &modelEntry{reasoning: true}, `null`},
+		// GitHub: #1477, the providers that used to get nothing.
+		{"moonshot", "Moonshot", "kimi-k2.6", &modelEntry{reasoning: true}, `{"moonshot":{"thinking":{"type":"disabled"}}}`},
+		{"moonshot", "Moonshot", "kimi-k3", &modelEntry{reasoning: true}, `{"moonshot":{"reasoningEffort":"low"}}`},
+		{"zai-coding-plan", "Z.ai", "glm-5.2", &modelEntry{reasoning: true}, `{"zai-coding-plan":{"thinking":{"type":"disabled"}}}`},
+		{"zai-coding-plan", "Z.ai", "glm-5.3", &modelEntry{reasoning: true}, `{"zai-coding-plan":{"reasoningEffort":"low"}}`},
+		{"volcengine", "Ark", "doubao-seed-2-1-pro-260715", &modelEntry{reasoning: true}, `{"volcengine":{"thinking":{"type":"disabled"}}}`},
+		{"ollama", "Ollama", "qwen3:8b", &modelEntry{reasoning: true}, `{"ollama":{"reasoningEffort":"none"}}`},
+		{"ollama", "Ollama", "gemma3:4b", &modelEntry{}, `null`},
+		{"aihubmix", "AiHubMix", "gpt-5-mini", &modelEntry{reasoning: true}, `{"aihubmix":{"reasoningEffort":"low"},"openai":{"reasoningEffort":"low","reasoningSummary":null}}`},
+		{"aihubmix", "AiHubMix", "deepseek-v4.1-flash", &modelEntry{reasoning: true}, `{"aihubmix":{"thinking":{"type":"disabled"}},"openai":{"reasoningEffort":"none","reasoningSummary":null,"forceReasoning":true,"systemMessageMode":"system"}}`},
+		{"claude-subscription", "Claude", "claude-haiku-4-5", &modelEntry{reasoning: true}, `null`},
 		{"google", "Google", "gemini-3-flash", &modelEntry{reasoning: true}, `{"google":{"thinkingConfig":{"thinkingLevel":"low","includeThoughts":false}}}`},
 		{"google", "Google", "gemini-2.0-flash", &modelEntry{reasoning: true}, `null`},
 		{"deepseek", "DeepSeek", "deepseek-reasoner", &modelEntry{reasoning: true}, `{"deepseek":{"thinking":{"type":"disabled"}}}`},
@@ -62,7 +73,7 @@ func TestAuxReasoningOptions(t *testing.T) {
 		{"openrouter", "OpenRouter", "anthropic/claude-sonnet-4.5", &modelEntry{reasoning: true}, `null`},
 	}
 	for _, c := range cases {
-		if got := optsJSON(t, auxReasoningOptions(c.typ, c.name, c.model, c.entry, "")); got != c.want {
+		if got := optsJSON(t, auxReasoningOptions(row{typ: c.typ, name: c.name}, c.model, c.entry, "")); got != c.want {
 			t.Errorf("%s %s:\n got %s\nwant %s", c.typ, c.model, got, c.want)
 		}
 	}
@@ -149,7 +160,7 @@ func TestToolModelThinkingSetting(t *testing.T) {
 		{"custom", "deepseek-v4.1-flash", "medium", `{"custom":{"reasoningEffort":"medium"},"openai":{"reasoningEffort":"medium","reasoningSummary":null}}`},
 		{"deepseek", "deepseek-reasoner", "least", `{"deepseek":{"thinking":{"type":"disabled"}}}`},
 	} {
-		if got := optsJSON(t, auxReasoningOptions(c.typ, c.typ, c.model, &modelEntry{reasoning: true}, c.thinking)); got != c.want {
+		if got := optsJSON(t, auxReasoningOptions(row{typ: c.typ, name: c.typ}, c.model, &modelEntry{reasoning: true}, c.thinking)); got != c.want {
 			t.Errorf("%s %s %s: %s", c.typ, c.model, c.thinking, got)
 		}
 	}

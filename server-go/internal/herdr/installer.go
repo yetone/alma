@@ -24,6 +24,7 @@ import (
 	"unicode"
 
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/winpath"
 )
 
 // installer.ts in Go: runs a tool's own official installer (Herdr Core's,
@@ -186,6 +187,27 @@ var failureKinds = []struct {
 	{"permission", lazyre.New(`(?i)permission denied|EACCES|EPERM|operation not permitted|read-only file system`)},
 	{"needs", lazyre.New(`(?i)needs (curl|tar|bash|unzip)|command not found|neither is installed|is required`)},
 }
+
+// runFailure is the kind of a run that ended in message: what message says,
+// else what the rest of its output does. The lines the log opens with are
+// Alma's own ("$ curl …", "# proxy …"): they made every failure behind a
+// proxy a network one, a missing curl too.
+func runFailure(message, log string) string {
+	if k := ClassifyFailure(message); k != "failed" {
+		return k
+	}
+	var said []string
+	for _, l := range strings.Split(log, "\n") {
+		if !strings.HasPrefix(l, "$ ") && !strings.HasPrefix(l, "# ") {
+			said = append(said, l)
+		}
+	}
+	return ClassifyFailure(strings.Join(said, "\n"))
+}
+
+// regionPageRe: the page claude.ai sends, by address or by text, where
+// Claude isn't offered. It answers 200, in place of the script.
+var regionPageRe = lazyre.New(`(?i)unavailable-in-region|supported-countries|(not|n't|n’t|un)[ -]?available in your (country|region)`)
 
 // ClassifyFailure is installer.ts classifyFailure.
 func ClassifyFailure(log string) string {
@@ -354,6 +376,12 @@ func proxyShown(proxy string) string {
 }
 
 func fetchText(ctx context.Context, u string, timeout time.Duration) (string, error) {
+	text, _, err := fetchPage(ctx, u, timeout)
+	return text, err
+}
+
+// fetchPage is u's text and the address it came from, past its redirects.
+func fetchPage(ctx context.Context, u string, timeout time.Duration) (text, from string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	host := fetchHost(u)
@@ -367,6 +395,7 @@ func fetchText(ctx context.Context, u string, timeout time.Duration) (string, er
 			return nil, err
 		}
 		defer res.Body.Close()
+		from = res.Request.URL.String()
 		if res.StatusCode < 200 || res.StatusCode > 299 {
 			return nil, fmt.Errorf("%s answered HTTP %d", host, res.StatusCode)
 		}
@@ -374,11 +403,11 @@ func fetchText(ctx context.Context, u string, timeout time.Duration) (string, er
 	}()
 	if err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
-			return "", fmt.Errorf("cannot reach %s: timed out", host)
+			return "", from, fmt.Errorf("cannot reach %s: timed out", host)
 		}
-		return "", fmt.Errorf("cannot reach %s: %s", host, netWhy(err))
+		return "", from, fmt.Errorf("cannot reach %s: %s", host, netWhy(err))
 	}
-	return string(body), nil
+	return string(body), from, nil
 }
 
 // FetchJSON is installer.ts fetchJson: a JSON document, or nil on any trouble.
@@ -458,7 +487,7 @@ func RunInstaller(ctx context.Context, spec InstallerSpec, onProgress func(Insta
 		log.Push(message)
 		text := log.Text()
 		if code == "" {
-			code = ClassifyFailure(text)
+			code = runFailure(message, text)
 		}
 		return "", &InstallError{Message: message, Code: code, Log: text}
 	}
@@ -472,7 +501,10 @@ func RunInstaller(ctx context.Context, spec InstallerSpec, onProgress func(Insta
 		return fail("could not make a folder for the installer: "+err.Error(), "")
 	}
 
-	script, err := fetchText(ctx, spec.Script, 60*time.Second)
+	script, from, err := fetchPage(ctx, spec.Script, 60*time.Second)
+	if regionPageRe.MatchString(from) || htmlPageRe.MatchString(script) && regionPageRe.MatchString(script) {
+		return fail(spec.Name+" is not available in your region: "+fetchHost(spec.Script)+" sent its page about that instead of the installer", "region")
+	}
 	if err != nil {
 		return fail(err.Error(), "network")
 	}
@@ -517,10 +549,18 @@ func RunInstaller(ctx context.Context, spec InstallerSpec, onProgress func(Insta
 	env = envWith(env, "TERM", "dumb")
 	env = envWith(env, "NONINTERACTIVE", "1")
 	env = withProxyEnv(env, proxy)
+	if win {
+		env = winpath.WithTools(env)
+	} else if with, stands, err := withCurl(env, filepath.Join(stage, "bin")); err != nil {
+		log.Push("# no curl here, and Alma could not stand in for it: " + err.Error())
+	} else if stands {
+		env = with
+		log.Push("# no curl here: Alma stands in for it")
+	}
 	var cmd *exec.Cmd
 	switch {
 	case win:
-		cmd = exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", file)
+		cmd = exec.Command(winpath.PowerShell(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", file)
 	case spec.Shell == "bash":
 		cmd = exec.Command("bash", file)
 	default:

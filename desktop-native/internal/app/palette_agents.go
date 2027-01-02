@@ -34,14 +34,15 @@ type palAgentHit struct {
 	host, pane  string
 	title, sub  string // sub: what matched, when the title doesn't show it
 	said        bool   // sub is a snippet of the chat
+	apart       bool   // its words stand in different messages
 	agent, from string // from: its project, and its computer when not this one
 	at          time.Time
 }
 
-// palAgentAsk is what the computers answered for q: host → pane → snippet.
+// palAgentAsk is what the computers answered for q: host → pane → words.
 type palAgentAsk struct {
 	q    string
-	hits map[string]map[string]string
+	hits map[string]map[string]herdr.Said
 	left int // computers yet to answer
 }
 
@@ -138,7 +139,8 @@ func (a *App) palAgentRows(query string) (named, said []palRow) {
 		all, snips := hdsWithHits(snap, list, by, hits)
 		for _, cv := range all[len(by):] {
 			row := a.palAgentRow(hs, cv)
-			row.agent.sub, row.agent.said = snips[cv.RowID()], true
+			s := snips[cv.RowID()]
+			row.agent.sub, row.agent.said, row.agent.apart = s.Snippet, true, s.Apart
 			said = append(said, row)
 		}
 	}
@@ -146,6 +148,9 @@ func (a *App) palAgentRows(query string) (named, said []palRow) {
 		return func(i, j int) bool {
 			if x, y := inTitle[rows[i].value], inTitle[rows[j].value]; x != y {
 				return x
+			}
+			if x, y := rows[i].agent.apart, rows[j].agent.apart; x != y {
+				return y
 			}
 			return rows[i].agent.at.After(rows[j].agent.at)
 		}
@@ -171,10 +176,10 @@ func palAgentWhy(q string, cv herdr.Conversation) string {
 
 // palHitsStill is an earlier query's hits that hold for q too: they stand
 // while the computers are asked again, so the list doesn't blink.
-func palHitsStill(hits map[string]string, q string) map[string]string {
-	out := map[string]string{}
+func palHitsStill(hits map[string]herdr.Said, q string) map[string]herdr.Said {
+	out := map[string]herdr.Said{}
 	for pane, s := range hits {
-		if hdsSearchMatch(q, s) {
+		if hdsSearchMatch(q, s.Snippet) {
 			out[pane] = s
 		}
 	}
@@ -257,7 +262,7 @@ func (a *App) palAskAgents(ctx context.Context, q string, seq int) {
 	if len(hosts) == 0 {
 		return
 	}
-	fresh := map[string]map[string]string{}
+	fresh := map[string]map[string]herdr.Said{}
 	for _, hs := range hosts {
 		id, be := hs.Host.ID, hs.Store.Backend
 		go func() {

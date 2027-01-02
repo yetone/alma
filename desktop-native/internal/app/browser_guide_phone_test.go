@@ -22,12 +22,15 @@ func TestBrowserGuideForPhone(t *testing.T) {
 	var mu sync.Mutex
 	var did []string
 	note := func(s string) { mu.Lock(); did = append(did, s); mu.Unlock() }
-	page, start, window, clip := bgdOpenPage, bgdStart, bgdNewWindow, bgdClipboard
+	page, store, start, window, clip := bgdOpenPage, bgdOpenStore, bgdStart, bgdNewWindow, bgdClipboard
+	bgdOpenStore = func(b bgdBrowser) { note("store " + b.Name) }
 	bgdOpenPage = func(b bgdBrowser) { note("page " + b.Name) }
 	bgdStart = func(b bgdBrowser) { note("start " + b.Name) }
 	bgdNewWindow = func(mygo.WindowOptions) *mygo.Window { note("panel"); return nil }
 	bgdClipboard = func(s string) error { note("copy " + s); return nil }
-	defer func() { bgdOpenPage, bgdStart, bgdNewWindow, bgdClipboard = page, start, window, clip }()
+	defer func() {
+		bgdOpenPage, bgdOpenStore, bgdStart, bgdNewWindow, bgdClipboard = page, store, start, window, clip
+	}()
 	// ask presses a button and says what came of it: want things done.
 	ask := func(body string, want ...string) string {
 		t.Helper()
@@ -64,13 +67,19 @@ func TestBrowserGuideForPhone(t *testing.T) {
 		b, _ := json.Marshal(out)
 		return string(b)
 	}
-	if got := ask(`{"action":"look"}`); got != `{"browsers":[{"id":"chrome","name":"Chrome"},{"id":"edge","name":"Edge"}],"success":true}` {
+	if got := ask(`{"action":"look"}`); got != `{"browsers":[{"id":"chrome","name":"Chrome"},{"id":"edge","name":"Edge"}],"store":true,"success":true}` {
 		t.Errorf("look: %s", got)
+	}
+	if got := ask(`{"action":"store","browser":"edge"}`, "store Edge", "panel"); got != `{"browser":"Edge","success":true}` {
+		t.Errorf("store: %s", got)
+	}
+	if !a.bgd.opened || a.bgd.byHand || a.bgd.pick != 1 {
+		t.Error("the card on this computer doesn't show the store opened")
 	}
 	if got := ask(`{"action":"extensions","browser":"edge"}`, "page Edge", "panel"); got != `{"browser":"Edge","success":true}` {
 		t.Errorf("extensions: %s", got)
 	}
-	if !a.bgd.opened || a.bgd.pick != 1 {
+	if !a.bgd.opened || !a.bgd.byHand || a.bgd.pick != 1 {
 		t.Error("the card on this computer doesn't show the step done")
 	}
 	ask(`{"action":"extensions"}`, "page Chrome", "panel") // the one used last
@@ -87,10 +96,11 @@ func TestBrowserGuideForPhone(t *testing.T) {
 	// phone says to paste it.
 	status.Store(map[string]any{"connected": false, "extensionPath": "/x/chrome-extension"})
 	bgdOpensPages = func() bool { return false }
-	if got := ask(`{"action":"look"}`); got != `{"browsers":[{"id":"chrome","name":"Chrome","page":"chrome://extensions"},{"id":"edge","name":"Edge","page":"edge://extensions"}],"success":true}` {
+	if got := ask(`{"action":"look"}`); got != `{"browsers":[{"id":"chrome","name":"Chrome","page":"chrome://extensions"},{"id":"edge","name":"Edge","page":"edge://extensions"}],"store":true,"success":true}` {
 		t.Errorf("look, no pages: %s", got)
 	}
 	ask(`{"action":"extensions","browser":"edge"}`, "copy edge://extensions", "page Edge", "panel")
+	ask(`{"action":"store","browser":"edge"}`, "store Edge", "panel") // the store takes no pasting
 
 	bgdFind = func() []bgdBrowser { return nil }
 	if got := ask(`{"action":"look"}`); got != `{"code":"no_browser","error":"No Chrome, or browser built on it, on this computer.","success":false}` {

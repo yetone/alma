@@ -89,6 +89,7 @@ type lgFlatRow struct {
 	session *lgNestSession // lgFlatHerdr
 	isLeaf  bool           // true for Level-2+ Legion leaf sub-sessions (Alma or Herdr)
 	leaf    lgLeafInfo     // placement under parent Level-1 agent when isLeaf
+	line    sbNestLine     // sb_nest_line.go
 }
 
 type lgNestIdx struct {
@@ -769,6 +770,7 @@ func (a *App) sbExpandTreeTo(dst []lgFlatRow, rows []int, keepCurrent bool, reco
 		clear(n.depth)
 		clear(n.kids)
 		clear(n.lgLeaf)
+		clear(n.line)
 		if n.depth == nil {
 			n.depth, n.kids = map[string]int{}, map[string]int{}
 		}
@@ -998,7 +1000,7 @@ func (a *App) lgCmdRow(c *ui.Context, p *theme.Palette, tree *lgNestTree, indent
 
 // lgAgentRow renders a Level-1 Legion member row (e.g. "Bolt · 工兵").
 // Clicking toggles Level-2 sub-sessions open/closed.
-func (a *App) lgAgentRow(c *ui.Context, p *theme.Palette, ag *lgNestAgent, indent float32) {
+func (a *App) lgAgentRow(c *ui.Context, p *theme.Palette, ag *lgNestAgent, at sbNestAt) {
 	if ag == nil {
 		return
 	}
@@ -1012,9 +1014,10 @@ func (a *App) lgAgentRow(c *ui.Context, p *theme.Palette, ag *lgNestAgent, inden
 	if role := lgRoleShort(ag.Role); role != "" {
 		label += " · " + role
 	}
+	in, below := leadNestIndent(at.depth, at.gap), float32(int(denH+3.75))-denH
 	row := ui.ButtonBase(c.Key(ag.Key)).Radius(mgRowRadius).Height(denH).
 		PaddingStart(denPS).PaddingEnd(6).Gap(denGap).AlignItems(ui.Center).
-		Margin(0, 0, float32(int(denH+3.75))-denH, indent).Label(label).Tooltip(tip)
+		Margin(0, 0, below, at.left+in).Label(label).Tooltip(tip)
 	if row.Hovered() {
 		row.Background(sbHoverFill(p))
 	}
@@ -1029,6 +1032,7 @@ func (a *App) lgAgentRow(c *ui.Context, p *theme.Palette, ag *lgNestAgent, inden
 	fg = fadeColor(row, fgKey{}, fg, rowDuration)
 
 	row.Children(func() {
+		sbNestLines(c, p, at.line, at.depth, in, at.gap, below, denH/2, 0)
 		leadAgentMark(c, p, ag.Agent, lgAgentMarkW)
 		ui.Row(c).Grow(1).MinWidth(0).Gap(4).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, ag.Label).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
@@ -1123,7 +1127,7 @@ func lgLeafGuidePad(c *ui.Context, p *theme.Palette, x, extraBottom float32, las
 // lgAgentRow already displays it) and aligns cleanly past Level-1's icon column
 // with a subtle vertical guide rail (Discord: 毛丁). Clicking jumps straight to
 // that Herdr pane.
-func (a *App) lgHerdrSessionRow(c *ui.Context, p *theme.Palette, s *lgNestSession, indent, guideX float32, last bool) {
+func (a *App) lgHerdrSessionRow(c *ui.Context, p *theme.Palette, s *lgNestSession, at sbNestAt, leaf lgLeafInfo) {
 	if s == nil {
 		return
 	}
@@ -1131,12 +1135,10 @@ func (a *App) lgHerdrSessionRow(c *ui.Context, p *theme.Palette, s *lgNestSessio
 	activeHost, activePane := a.lgActiveHerdrTarget()
 	active := a.lgSessionIsActive(*s, activeHost, activePane)
 	ui.Box(c.Key("lgh-wrap:" + s.Ref)).Children(func() {
-		if guideX > 0 {
-			lgLeafGuide(c, p, guideX, last)
-		}
+		sbLeafGuide(c, p, at, leaf, 0)
 		row := ui.ButtonBase(c.Key("lgh:"+s.Ref)).Radius(mgRowRadius).Height(denH).
 			PaddingStart(denPS).PaddingEnd(6).Gap(denGap).AlignItems(ui.Center).
-			Margin(0, 0, float32(int(denH+3.75))-denH, indent).Label(s.Title)
+			Margin(0, 0, float32(int(denH+3.75))-denH, at.left+lgLeafIndent(leaf.baseDepth, leaf.sessDepth, at.gap)).Label(s.Title)
 		switch {
 		case active:
 			sbOnLook(row, p)
@@ -1305,6 +1307,9 @@ func (a *App) hdsLegionAlmaRow(c *ui.Context, p *theme.Palette, s lgNestSession)
 		b.Background(p.Foreground.Alpha(.035))
 	}
 	fg = w3SideRow(c, b, active, fg)
+	if active && w3On() {
+		p = w3SelPalette(p, fg)
+	}
 	b.Transition(colorFade(150 * time.Millisecond))
 	fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)
 	b.Children(func() {

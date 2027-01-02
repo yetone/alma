@@ -63,7 +63,7 @@
 "Allow the camera in Settings, or paste the pairing link instead." = "请在设置中允许使用相机，或改为粘贴配对链接。";
 "Alma can't read %@'s chat on the computer it runs on. Use the screen view instead." = "Alma 无法在运行 %@ 的电脑上读取它的对话，请改用屏幕视图。";
 "Alma decides whether to tell you, and hands real work to a thread." = "Alma 会判断是否告诉你，并把真正要做的事交给一个对话。";
-"Alma didn't finish opening the last two times, so it opened on the chat list without restoring the last page. Updating Alma in TestFlight usually fixes this." = "Alma 最近两次都没能正常打开，所以这次直接打开对话列表，没有恢复上次的页面。在 TestFlight 中更新 Alma 通常可以解决。";
+"Alma didn't finish opening the last two times, so it opened on the chat list without restoring the last page. Updating Alma usually fixes this." = "Alma 最近两次都没能正常打开，所以这次直接打开对话列表，没有恢复上次的页面。更新 Alma 通常可以解决。";
 "Alma couldn’t connect to the desktop D-Bus session bus on your computer." = "Alma 无法连接到电脑上的桌面 D-Bus 会话总线。";
 "Alma on your Mac couldn’t read notifications. It will keep trying." = "Mac 上的 Alma 无法读取通知，会继续尝试。";
 "Alma on your Mac needs Full Disk Access to read notifications. Turn it on in System Settings → Privacy & Security → Full Disk Access." = "Mac 上的 Alma 需要“完全磁盘访问权限”才能读取通知。请在 系统设置 → 隐私与安全性 → 完全磁盘访问权限 中开启。";
@@ -257,6 +257,7 @@
 "Forget" = "忘记";
 "Forget %@?" = "忘记 %@？";
 "Forget this device" = "忘记此设备";
+"Rename Device" = "重命名设备";
 "Frees %@. Voice input switches back to Apple until you download it again." = "可释放 %@。在重新下载之前，语音输入会切回 Apple 的识别。";
 "From the Volcengine console → Doubao Speech → Streaming Speech Recognition (big model). Keys stay in this device's Keychain; audio goes to Volcengine while you dictate." = "在火山引擎控制台 → 豆包语音 → 流式语音识别（大模型）中获取。密钥保存在本机钥匙串中；听写时音频会发送到火山引擎。";
 "Full screen" = "全屏";
@@ -293,6 +294,7 @@
 "Install an iOS runtime in Xcode, or create an emulator in Android Studio on the computer. Other Android emulators don't show here yet." = "请在电脑上的 Xcode 中安装 iOS 运行时，或在 Android Studio 中创建模拟器。其他安卓模拟器暂时不会显示在这里。";
 "Installing Herdr Core…" = "正在安装 Herdr Core…";
 "Interrupted" = "已中断";
+"Reply interrupted" = "回复已中断";
 "It's removed from this chat on your computer too. This can't be undone." = "它也会从电脑上的这个对话中删除，且无法撤销。";
 "Keep Safe Mode" = "保持安全模式";
 "Keep on Main List" = "保留在主列表";
@@ -353,6 +355,7 @@
 "New Terminal" = "新建终端";
 "New Workspace" = "新建工作区";
 "Next" = "下次";
+"Next question" = "下一题";
 "No Simulators" = "没有模拟器";
 "No Subagents" = "没有子 Agent";
 "No Windows" = "没有窗口";
@@ -485,6 +488,10 @@
 "Replying to yourself" = "回复你自己";
 "Report" = "报告";
 "Report results to the chat" = "把结果汇报到对话";
+"Start a new chat when the topic changes" = "换了话题就自动开始新对话";
+"The earlier chat goes to Past Chats." = "之前的对话会放进「过往对话」。";
+"New topic, new chat" = "换了话题，已接着在新对话里聊";
+"Earlier chat" = "之前的对话";
 "Resize list" = "调整列表宽度";
 "Restart %@" = "重启 %@";
 "Restart & Continue" = "重启并继续";
@@ -818,6 +825,7 @@
 "Download the %@ model in Settings → Voice Input." = "请在 设置 → 语音输入 中下载 %@ 模型。";
 "Add your Doubao keys in Settings → Voice Input." = "请在 设置 → 语音输入 中添加豆包密钥。";
 "Dictation didn't start. Try again." = "听写没有启动，请重试。";
+"Dictation stopped when you left Alma." = "你离开 Alma 后，听写已停止。";
 "Speech recognition can't take this audio." = "语音识别无法处理这段音频。";
 "The microphone is busy with a call or another app." = "麦克风正被通话或其他应用占用。";
 "No microphone input." = "没有麦克风输入。";
@@ -825,6 +833,12 @@
 "Finishing…" = "正在完成…";
 "No display" = "没有显示器";
 "Copied from the computer" = "已从电脑复制";
+"Picture in Picture" = "画中画";
+"Showing in Picture in Picture" = "正在画中画中显示";
+"Picture in Picture could not start" = "画中画没能启动";
+"Showing in its own window" = "正在独立窗口中显示";
+"The window could not open" = "窗口没能打开";
+"Alma is open in another window" = "Alma 已在另一个窗口中打开";
 "Unlocking…" = "正在解锁…";
 "Enter its login password to unlock it." = "输入它的登录密码以解锁。";
 "Forward Delete" = "向前删除";
@@ -982,6 +996,8 @@
 "Mon" = "周一";
 "Monthly on the %@" = "每月 %@";
 "New chat" = "新对话";
+"Use all skills again" = "重新使用全部技能";
+"This chat uses only %@" = "这个对话只使用 %@";
 "No matches for /%@" = "没有匹配 /%@ 的命令";
 "No voice from the Mac (HTTP %lld)" = "Mac 未返回语音（HTTP %lld）";
 "Nothing matches “%@”" = "没有匹配“%@”的内容";
@@ -1079,6 +1095,8 @@
 
 "Worked for %@" = "用时 %@";
 "Copied" = "已复制";
+"Wrap lines" = "自动换行";
+"Don't wrap lines" = "不换行";
 "Chat deleted" = "已删除对话";
 "%lld chats deleted" = "已删除 %lld 个对话";
 "Chat archived" = "已归档对话";
@@ -1186,6 +1204,20 @@
 "Logout from OAuth provider" = "退出 OAuth 服务商登录";
 "Show all keyboard shortcuts" = "查看所有快捷键";
 "Show changelog entries" = "查看更新日志";
+"Show the session's configuration and token usage" = "查看会话配置和 token 用量";
+"Answer faster, for more of your usage" = "回复更快，用量也更多";
+"Choose what it may do without asking" = "选择哪些操作无需询问";
+"Plan before making changes" = "先做计划，再动手改";
+"Work until a goal is reached" = "一直做到目标达成";
+"Fork the conversation" = "分叉对话";
+"Rename the conversation" = "重命名对话";
+"Show the git diff, new files included" = "查看 git 改动，包括新文件";
+"List MCP tools" = "列出 MCP 工具";
+"Use a skill" = "使用技能";
+"Show usage and limits" = "查看用量和额度";
+"Set how hard the model thinks" = "设置模型的思考强度";
+"Run a prompt again and again" = "反复运行一条提示词";
+"Find out what goes wrong in this session" = "排查本会话的问题";
 "Select model" = "选择模型";
 "Set thinking level" = "设置思考强度";
 "Create a new fork from a previous user message" = "从之前的一条消息分叉出新会话";
@@ -1208,6 +1240,7 @@
 "Go to Chat…" = "前往对话…";
 "Search Chats" = "搜索对话";
 "New Chat" = "新对话";
+"New Topic" = "新话题";
 "Error ID: %@" = "错误 ID：%@";
 "Inbox" = "收件箱";
 "To Do" = "待办";
@@ -1603,6 +1636,7 @@
 "This agent's folder isn't on the computer." = "这个 Agent 的文件夹不在电脑上。";
 "Not a git repository" = "不是 Git 仓库";
 "Couldn't read git" = "无法读取 Git";
+"Update Alma on the computer that connects to %@ to see its git here." = "请更新连接 %@ 的那台电脑上的 Alma，才能在这里查看它的 Git。";
 "Discard changes to %@?" = "放弃对 %@ 的更改？";
 "Discard Changes" = "放弃更改";
 "The file will be deleted. This can't be undone." = "这个文件会被删除，无法撤销。";
@@ -1756,6 +1790,7 @@
 "lead.handoff.menu" = "交接…";
 "lead.handoff.go" = "交接";
 "lead.handoff.unavailable" = "这里无法交接";
+"lead.handoff.to" = "交给";
 "lead.handoff.agent" = "Agent";
 "lead.handoff.computer" = "电脑";
 "lead.handoff.note" = "给下一个 Agent 的备注";
@@ -2254,6 +2289,15 @@
 "Color (#hex)" = "颜色（#hex）";
 "Accent color (#hex)" = "主题色（#hex）";
 "Role / description" = "角色 / 描述";
+"Role file" = "角色文件";
+"Search, or paste a GitHub link…" = "搜索，或粘贴 GitHub 链接…";
+"Import %@" = "导入 %@";
+"Update %@" = "更新 %@";
+"Paste a GitHub link to import role files" = "粘贴 GitHub 链接，导入角色文件";
+"GitHub has no public repository or branch at this link" = "GitHub 上没有这个公开仓库或分支";
+"Too many role files at once. Link to one of the folders instead." = "角色文件太多，请改用其中一个文件夹的链接";
+"No role files behind this link" = "这个链接里没有角色文件";
+"GitHub can’t be reached" = "连不上 GitHub";
 "Model override (optional)" = "指定模型（可选）";
 "Daily budget USD (empty = inherit)" = "每日预算（美元，留空继承默认）";
 "Group Chat Memberships" = "群聊成员关系";
@@ -2375,6 +2419,7 @@
 "Couldn't start a new chat" = "无法开始新对话";
 "Start over with this bot in a new chat; this one is archived" = "和这个机器人开始一段新对话，当前这段归档";
 "Update Alma on your computer to start a new chat with a bot." = "更新电脑上的 Alma 后才能和机器人开始新对话。";
+"Update Alma on your computer to open several chats with a bot." = "更新电脑上的 Alma 后才能和一个机器人同时开几个对话。";
 "Providers" = "模型提供商";
 "%lld models" = "%lld 个模型";
 "Provider" = "提供商";
@@ -2425,7 +2470,7 @@
 "Daily Notes" = "每日笔记";
 "A few times a day %@ looks around and texts you when something is worth saying." = "%@ 每天会看几次，有值得说的事就给你发消息。";
 "Plays the video" = "播放视频";
-"Fold a Lead's chats under it" = "子会话默认收在主会话下";
+"Fold child chats under their main chat" = "子会话默认收在主会话下";
 "Show its threads" = "展开子会话";
 "Hide its threads" = "收起子会话";
 
@@ -2466,7 +2511,11 @@
 "Add It Again" = "重新安装";
 "Reload the extension once" = "把扩展重新加载一次";
 "Press the reload button on Alma's card. After that it updates by itself." = "点一下 Alma 卡片上的重新加载按钮，以后它会自动更新。";
-"Open this chat in Alma on your computer: the steps and the folder are there." = "在电脑上打开 Alma 里的这个对话，那里有安装步骤和要拖的文件夹。";
+"Open this chat in Alma on your computer and add it there." = "在电脑上打开 Alma 里的这个对话，在那里添加。";
+"Add to %@" = "添加到 %@";
+"Add by Hand" = "手动添加";
+"Web Store" = "应用商店";
+"Add Alma Browser on the page that opened on your computer" = "在电脑上打开的页面里添加 Alma Browser";
 "Coding agents" = "编程智能体";
 "Not installed" = "未安装";
 "Update" = "更新";
@@ -2658,3 +2707,51 @@
 "All caught up" = "都看完了";
 "Show All" = "显示全部";
 "Another workspace needs you" = "其他工作区在等你";
+"inbox.decide" = "等你决定";
+"inbox.review" = "等你看";
+"inbox.read" = "已读";
+"inbox.putBack" = "放回收件箱";
+"inbox.previous" = "上一条";
+"inbox.next" = "下一条";
+"Congrats, you're all done" = "恭喜，没有待办了";
+"Time for a cup of tea" = "可以轻松地喝杯茶了";
+"Mark All Read" = "全部已读";
+"Asks for permission" = "请求你的许可";
+"Asks you something" = "有问题要问你";
+"Stopped with an error" = "出错停下了";
+"It finished without saying anything." = "这一轮没有留下文字。";
+"“%@” read" = "「%@」已读";
+"%lld read" = "%lld 条已读";
+"Keep Unread" = "留作未读";
+"Don't Answer" = "不回答";
+"Send, Then the Next" = "发出，看下一条";
+"Done, Then the Next" = "看完了，下一条";
+"No longer in the inbox" = "已经不在收件箱里了";
+"%@ can't be reached. This is as it was last seen." = "连不上%@，这是上次看到的样子。";
+"Personal bot" = "个人机器人";
+"That turn is over. Your answer goes out as a new message." = "那一轮已经结束，你的回答会作为新消息发过去。";
+"That turn is over, so this can no longer be answered." = "那一轮已经结束，不能再回答了。";
+"This one can only be answered in its chat." = "这一条只能到原对话里回答。";
+"Unsorted" = "未整理";
+"Nothing open" = "没有打开的内容";
+"Tapping an Unread Message" = "点未读消息时";
+"Opens the Chat" = "打开对话";
+"Shows It in the Inbox" = "在收件箱里看";
+"Daily Inbox Reminder" = "每日收件箱提醒";
+"Keep in Review" = "留在待验收";
+"Open Card" = "打开卡片";
+"Open PR #%@" = "打开 PR #%@";
+"Waits for you to accept it" = "等你验收";
+"“%@” put away" = "「%@」已收起";
+"Send back: what’s still missing?" = "退回：还缺什么？";
+"Checks failed" = "CI 未通过";
+"Has conflicts" = "有冲突";
+"Changes requested" = "要求修改";
+"Waits for review" = "等待审查";
+"Ready to merge" = "可以合并";
+
+/* Demo */
+"Try the demo" = "试用演示";
+"Leave the demo" = "退出演示";
+"Demo" = "演示";
+"Not available in the demo." = "演示模式中不可用。";

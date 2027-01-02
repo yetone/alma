@@ -3,15 +3,15 @@ import UIKit
 import XCTest
 @testable import Alma
 
-/// What a chat shows between its words is one row with one look
-/// (ReplyRows.swift): a herdr chat, a file, a page, a background job, a
-/// command. Each used to be a card of its own, with its own radius, shadow
-/// and grey.
+/// What a chat shows between its words is a line of the page
+/// (ReplyRows.swift): a herdr chat, a page, a background job, a command, a
+/// file without a face. A file with one is its own first page
+/// (ReplySheetsTests).
 @MainActor
 final class ReplyRowsTests: XCTestCase {
     private struct Thing: Identifiable { let id: String; var row = true }
 
-    func testNeighboursShareASurfaceAndPicturesStandAlone() {
+    func testNeighboursStandTogetherAndPicturesAlone() {
         let runs = ReplyRow.runs([Thing(id: "a"), Thing(id: "b"), Thing(id: "p", row: false), Thing(id: "q", row: false), Thing(id: "c")], isRow: \.row)
         XCTAssertEqual(runs.map { $0.items.map(\.id) }, [["a", "b"], ["p"], ["q"], ["c"]])
         XCTAssertEqual(runs.map(\.rows), [true, false, false, true])
@@ -58,8 +58,12 @@ final class ReplyRowsTests: XCTestCase {
         EndResourceCards(resources: [
             EndResource(["type": "file", "path": "/Users/me/report.pdf", "description": "Q3 sales by region, with the two outliers explained"]),
             EndResource(["type": "file", "path": "/Users/me/a-very-long-file-name-of-a-spreadsheet-that-does-not-fit-2026-12-31.xlsx"]),
+            EndResource(["type": "file", "path": "/Users/me/logs.zip", "description": "The logs of the last run"]),
             EndResource(["type": "website", "target": "https://alma.now/docs", "title": "Alma docs"]),
         ].compactMap { $0 })
+        ReplyAside(title: "Recap", symbol: "clock.arrow.circlepath") {
+            Text("The card work is on main; the phones are next. Two tests were red before it.").font(.footnote)
+        }
         BackgroundEventCard(event: BackgroundEvent(#"Background command "Run the phone tests" completed (exit code 0)"#)!, time: ended,
                             job: job(["command": "xcodebuild test"], result: "ok", seconds: 272))
         BackgroundEventCard(event: BackgroundEvent(#"Background command "Build the Android release and sign it" failed (exit code 1)"#)!, time: ended,
@@ -97,7 +101,7 @@ final class ReplyRowsTests: XCTestCase {
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         for (width, size, name) in [(393.0, DynamicTypeSize.large, "393"), (320, .large, "320"), (393, .accessibility2, "ax2")] {
             for style in [UIUserInterfaceStyle.dark, .light] {
-                let height: CGFloat = size == .large ? 960 : 2000
+                let height: CGFloat = size == .large ? 1400 : 2600
                 let w = try window(width, height, style, VStack(alignment: .leading, spacing: 14) {
                     Self.everything
                     Spacer(minLength: 0)
@@ -117,8 +121,8 @@ final class ReplyRowsTests: XCTestCase {
 
     private final class Box { var heights: [String: CGFloat] = [:] }
 
-    /// A closed row is a finger tall, whatever its kind and however long its
-    /// words; a second one adds the same again.
+    /// A closed line is as tall whatever its kind and however long its words;
+    /// an agent says how it stands under its name.
     func testAClosedRowIsOneLine() throws {
         let box = Box()
         func measured<V: View>(_ name: String, _ view: V) -> some View {
@@ -128,15 +132,18 @@ final class ReplyRowsTests: XCTestCase {
         let w = try window(320, 900, .light, ScrollView { VStack(alignment: .leading, spacing: 8) {
             measured("herdr", ReplyRows([Face(id: 0, view: Self.herdr("claude", "working", long))]) { $0.view })
             measured("two herdr", ReplyRows([Face(id: 0, view: Self.herdr("claude", "working", long)), Face(id: 1, view: Self.herdr("claude", "idle", "x"))]) { $0.view })
-            measured("file", SentFileCard(name: long + ".pdf", route: "/api/x").replySurface())
+            measured("file", SentFileCard(name: long + ".pdf", route: "/api/x"))
             measured("job", BackgroundEventCard(event: BackgroundEvent("Background command \"\(long)\" failed (exit code 1)")!, time: Self.ended, job: nil))
             measured("command", CommandCard(command: SlashCommand("/loop 5m \(long)")!, time: Self.ended))
             measured("chip", FileChip(name: long + ".pdf", mediaType: ""))
         } })
         defer { w.isHidden = true }
-        for name in ["herdr", "file", "job", "command", "chip"] {
-            XCTAssertEqual(try XCTUnwrap(box.heights[name], name), 44, accuracy: 0.6, name)
+        for name in ["file", "job", "command"] {
+            XCTAssertEqual(try XCTUnwrap(box.heights[name], name), 40, accuracy: 0.6, name)
         }
-        XCTAssertEqual(try XCTUnwrap(box.heights["two herdr"]), 88, accuracy: 0.6)
+        XCTAssertEqual(try XCTUnwrap(box.heights["chip"]), 44, accuracy: 0.6)
+        let herdr = try XCTUnwrap(box.heights["herdr"])
+        XCTAssertEqual(herdr, 54, accuracy: 3)
+        XCTAssertEqual(try XCTUnwrap(box.heights["two herdr"]), herdr * 2, accuracy: 0.6)
     }
 }

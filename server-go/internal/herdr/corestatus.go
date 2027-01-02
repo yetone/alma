@@ -79,6 +79,9 @@ type CoreStatus struct {
 	hermes        map[string]string
 	screenReadAt  map[string]float64
 	screenAskedAt map[string]float64
+	// blockedAt: since when each terminal has waited on the person for what
+	// it asks now, as of the last InferStatus.
+	blockedAt map[string]float64
 	// titles: each terminal's title as last seen.
 	titles    map[string]any
 	startedAt float64
@@ -96,6 +99,7 @@ func NewCoreStatus(deps CoreStatusDeps) *CoreStatus {
 		hermes:        map[string]string{},
 		screenReadAt:  map[string]float64{},
 		screenAskedAt: map[string]float64{},
+		blockedAt:     map[string]float64{},
 		titles:        map[string]any{},
 	}
 	s.startedAt = s.now()
@@ -325,6 +329,16 @@ func statusWith(status *jsonx.Object, app, state, kind string) *jsonx.Object {
 	return o
 }
 
+// BlockedAt is since when a terminal has waited on the person for what it
+// asks now, 0 for one that doesn't. hc moves the time only when the state
+// changes, so a later one is another question, however short the work
+// between the two was.
+func (s *CoreStatus) BlockedAt(address string) float64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.blockedAt[address]
+}
+
 // InferStatus is inferStatus: status for agents hc reports none for, from
 // their transcripts (see core-status.ts): working, done, and blocked when
 // a tool waits and the screen asks to allow it. A turn that ended before
@@ -517,6 +531,16 @@ func (s *CoreStatus) InferStatus(terminals []*jsonx.Object) {
 		if jsonx.Truthy(reported) {
 			if !turn.Asks {
 				entry.state = ""
+				// A dialog Claude Code doesn't report leaves it "working"
+				// for as long as it is up, so a tool that is long in
+				// answering has its screen looked at
+				// (yetone/alma-releases#1125).
+				if reported == "working" && turn.ToolPending && now-entry.written > 1_500 {
+					waits(t, address, status, "")
+				} else {
+					delete(s.asking, address)
+					delete(s.screenAskedAt, address)
+				}
 				continue
 			}
 			if entry.state != "blocked" {
@@ -560,6 +584,14 @@ func (s *CoreStatus) InferStatus(terminals []*jsonx.Object) {
 		}
 		t.Set("status", statusWith(status, agent, state, kindOut))
 		t.Set("status_ms", entry.since)
+	}
+	clear(s.blockedAt)
+	for _, t := range terminals {
+		if state, _ := strAt(objOf(t.Val("status")), "state"); state == "blocked" && isLiveTerminal(t) {
+			if ms, ok := numAt(t, "status_ms"); ok {
+				s.blockedAt[addressOf(t)] = ms
+			}
+		}
 	}
 	for a := range s.turns {
 		if !kept[a] {

@@ -36,7 +36,7 @@ func outCollectTest(cwd string, local bool, items ...herdr.ChatItem) []outFile {
 	col := outCollector{cwd: cwd, home: hdcHome(), far: !local}
 	var memo outMemo
 	var links outLinkMemo
-	hdcCollect(&col, &memo, &links, items, local, nil)
+	hdcCollect(&col, &memo, &links, items, nil)
 	return col.list(cwd, local)
 }
 

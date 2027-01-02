@@ -126,8 +126,8 @@ func TestPtcEdits(t *testing.T) {
 	if b, _ := os.ReadFile(file); !ok || string(b) != "one three\n" || !strings.HasPrefix(ans, `{"result":`) || !strings.Contains(rec, `"args":"{\"file_path\":\"a.txt\"`) {
 		t.Fatalf("Edit: %v %s %s; file %q", ok, ans, rec, b)
 	}
-	// Nothing to replace: the tool's own answer, not a second run in Node.
-	if ans, _, ok := invoke(`{"name":"Edit","args":{"file_path":"a.txt","old_string":"absent","new_string":"x"}}`); !ok || !strings.Contains(ans, `"replacements":0`) {
+	// Nothing to replace: the tool's own error, not a second run in Node.
+	if ans, _, ok := invoke(`{"name":"Edit","args":{"file_path":"a.txt","old_string":"absent","new_string":"x"}}`); !ok || !strings.Contains(ans, `old_string was not found in a.txt`) {
 		t.Fatalf("missing text: %v %s", ok, ans)
 	}
 	// An edit whose result holds a secret is masked, and done once.

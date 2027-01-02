@@ -34,14 +34,14 @@ func (a *App) hdtRemoteLinkItem(link string) (label string, run func(), ok bool)
 		return "", nil, false
 	}
 	sel := a.hdcSelection()
-	if sel == nil || !sel.Remote || sel.Store == nil || sel.Store.Backend == nil || a.hdt().linksHere[sel.HostID] || a.hdsNoDisplay(sel.HostID) {
+	if !sel.far() || sel.Store == nil || sel.Store.Backend == nil {
 		return "", nil, false
 	}
-	host := sel.HostName
-	if host == "" {
-		host = sel.HostID
+	hostID, host := sel.computer(), sel.computerName()
+	if a.hdt().linksHere[hostID] || !a.hdFarShows(sel) {
+		return "", nil, false
 	}
-	hostID, b := sel.HostID, sel.Store.Backend
+	b := a.hdtDevicePaneOf(sel).Backend
 	return i18n.T("chat.linkMenu.openOnRemote", "Open on {{host}}", "host", host), func() {
 		a.hdtOpenOnRemote(hostID, host, b, link)
 	}, true
@@ -315,7 +315,7 @@ func (a *App) hdtRemoteBrowser(c *ui.Context, p *theme.Palette, pane *hdtPane, t
 			a.hdtRemoteBrowserTabs(c, p, st, ls)
 		}
 		area := ui.Box(c).Grow(1).FillWidth().MinHeight(0).Padding(6.5, 18, 18, 18).Justify(ui.Center).AlignItems(ui.Center)
-		ab := area.Bounds()
+		ab := a.hdtRoom(area)
 		ab.W, ab.H = max(ab.W-36, 0), max(ab.H-24.5, 0)
 		area.Children(func() {
 			hasPicture := st.img != nil

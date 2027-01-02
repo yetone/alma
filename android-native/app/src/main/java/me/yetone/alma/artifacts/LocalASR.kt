@@ -48,28 +48,28 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.yetone.alma.support.Platform
 import me.yetone.alma.support.sharedStateMapOf
-import okhttp3.OkHttpClient
-import okhttp3.Request
 
 // MARK: - The model files
 
-/** One model's files on Hugging Face and where they live on the phone. */
+/** One model's files on Hugging Face (and ModelScope, which carries the
+ *  same ones) and where they live on the phone. */
 data class ASRModel(
     val id: String,
     val title: String,
     val repo: String,
+    /** Its name on ModelScope. */
+    val mirror: String,
     val folder: String,
     /** Smallest first: a partial download is resumed file by file, and the
      *  big file arriving last means "done". */
     val files: List<File>,
 ) {
-    data class File(val name: String, val size: Long)
+    data class File(val name: String, val size: Long, val sha256: String)
 
     val downloadSize: Long get() = files.sumOf { it.size }
     /** Kept out of backups (`isExcludedFromBackup` on iOS). */
@@ -83,35 +83,44 @@ data class ASRModel(
         val senseVoice = ASRModel(
             id = "senseVoice", title = "SenseVoice-Small",
             repo = "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17",
+            mirror = "pengzhendong/sherpa-onnx-sense-voice-zh-en-ja-ko-yue",
             folder = "SenseVoice/int8-2024-07-17",
-            files = listOf(File("tokens.txt", 315_894), File("model.int8.onnx", 239_233_841)),
+            files = listOf(
+                File("tokens.txt", 315_894, "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc"),
+                File("model.int8.onnx", 239_233_841, "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51"),
+            ),
         )
 
         val paraformer = ASRModel(
             id = "paraformer", title = "Streaming Paraformer",
             repo = "csukuangfj/sherpa-onnx-streaming-paraformer-bilingual-zh-en",
+            mirror = "pengzhendong/sherpa-onnx-streaming-paraformer-bilingual-zh-en",
             folder = "Paraformer/streaming-bilingual-zh-en-int8",
             files = listOf(
-                File("tokens.txt", 75_756), File("decoder.int8.onnx", 71_664_561),
-                File("encoder.int8.onnx", 165_462_184),
+                File("tokens.txt", 75_756, "59aba8873a2ed1e122c25fee421e25f283b63290efbde85c1f01a853d83cb6e6"),
+                File("decoder.int8.onnx", 71_664_561, "f3cca9f77bb9d93c8fcbfb63ae617b6b1ee96818df3aa3b151c40658fe38594f"),
+                File("encoder.int8.onnx", 165_462_184, "81a70226a8934e6ed92aa1d4fc486b428b5398e2f2619ed4897b7294cab90e9a"),
             ),
         )
 
         val fireRed = ASRModel(
             id = "fireRed", title = "FireRedASR-AED-L",
             repo = "csukuangfj/sherpa-onnx-fire-red-asr-large-zh_en-2025-02-16",
+            mirror = "csukuangfj/sherpa-onnx-fire-red-asr-large-zh_en-2025-02-16",
             folder = "FireRedASR/large-zh_en-int8-2025-02-16",
             files = listOf(
-                File("tokens.txt", 71_448), File("decoder.int8.onnx", 445_469_383),
-                File("encoder.int8.onnx", 1_293_430_814),
+                File("tokens.txt", 71_448, "6907215aeb034f6926b26bf8abfd650f756781622480a2342ec1f29b2072cafe"),
+                File("decoder.int8.onnx", 445_469_383, "c08b9d0297ed17ad84087085e27a4adedcc4e8b3ef14770369f1665681cc507d"),
+                File("encoder.int8.onnx", 1_293_430_814, "e60cfef737a0ea324846a64eca8b9dae35898f353f4e34b62ad7e536e2d86add"),
             ),
         )
 
         val punctuation = ASRModel(
             id = "punctuation", title = "CT-Transformer Punctuation",
             repo = "csukuangfj/sherpa-onnx-punct-ct-transformer-zh-en-vocab272727-2024-04-12",
+            mirror = "csukuangfj/sherpa-onnx-punct-ct-transformer-zh-en-vocab272727-2024-04-12",
             folder = "Punctuation/ct-transformer-zh-en-2024-04-12",
-            files = listOf(File("model.onnx", 294_372_519)),
+            files = listOf(File("model.onnx", 294_372_519, "e93593a6dbd69a07f8734ef269dbe861a379755f8d1c8354719432116f2c44bd")),
         )
     }
 }
@@ -129,10 +138,7 @@ object ASRDownloads {
     private val tasks = mutableMapOf<String, Job>()
     private val main = MainScope()
 
-    /** Hugging Face first, its mirror when that is out of reach. */
-    private val hosts = listOf("https://huggingface.co", "https://hf-mirror.com")
-
-    private val client by lazy { OkHttpClient.Builder().followRedirects(true).build() }
+    private val fetch by lazy { ModelFetch() }
 
     fun status(model: ASRModel): Status =
         states[model.id] ?: (if (model.isInstalled) Status.Ready else Status.Missing)
@@ -149,28 +155,23 @@ object ASRDownloads {
             try {
                 withContext(Dispatchers.IO) {
                     model.directory.mkdirs()
-                    val total = maxOf(model.downloadSize, 1L).toDouble()
-                    var done = 0L
-                    for (file in model.files) {
-                        val destination = java.io.File(model.directory, file.name)
-                        if (!destination.exists()) {
-                            val before = done
-                            fetch(model.repo, file.name, destination) { fraction ->
-                                val overall = (before + fraction * file.size) / total
-                                main.launch {
-                                    if (states[model.id] is Status.Downloading) states[model.id] = Status.Downloading(overall)
-                                }
-                            }
-                        }
-                        done += file.size
+                }
+                fetch.fetch(model, model.directory) { fraction ->
+                    main.launch {
+                        if (states[model.id] is Status.Downloading) states[model.id] = Status.Downloading(fraction)
                     }
                 }
                 states[model.id] = Status.Ready
             } catch (e: CancellationException) {
+                // What came stays for the next try, unless the reader gave it up.
+                model.files.forEach { java.io.File(model.path(it.name + ".part")).delete() }
                 states[model.id] = if (model.isInstalled) Status.Ready else Status.Missing
             } catch (e: Throwable) {
-                states[model.id] = if (quietly) (if (model.isInstalled) Status.Ready else Status.Missing)
-                else Status.Failed(e.message ?: "The download failed.")
+                states[model.id] = when {
+                    quietly -> if (model.isInstalled) Status.Ready else Status.Missing
+                    e is ModelFetch.Unreachable -> Status.Failed("Couldn't reach the download server")
+                    else -> Status.Failed(e.message ?: "The download failed.")
+                }
             }
             tasks.remove(model.id)
         }
@@ -190,65 +191,6 @@ object ASRDownloads {
         LocalRecognizers.unloadAll()
         model.directory.deleteRecursively()
         states[model.id] = Status.Missing
-    }
-
-    private suspend fun fetch(repo: String, name: String, destination: java.io.File, progress: (Double) -> Unit) {
-        var last: Throwable? = null
-        for (host in hosts) {
-            kotlin.coroutines.coroutineContext.ensureActive()
-            try {
-                fetchURL("$host/$repo/resolve/main/$name", destination, progress)
-                return
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                last = e
-            }
-        }
-        throw last ?: java.io.IOException("Couldn't reach the download.")
-    }
-
-    /** Into a partial file, renamed into place once whole. */
-    private suspend fun fetchURL(url: String, destination: java.io.File, progress: (Double) -> Unit) {
-        val call = client.newCall(Request.Builder().url(url).build())
-        val ctx = kotlin.coroutines.coroutineContext
-        val watch = ctx[Job]?.invokeOnCompletion { if (it != null) call.cancel() }
-        try {
-            call.execute().use { response ->
-                if (response.code != 200) throw java.io.IOException("The server answered ${response.code}.")
-                val body = response.body ?: throw java.io.IOException("The server sent nothing.")
-                val total = body.contentLength()
-                val partial = java.io.File(destination.path + ".part")
-                partial.outputStream().use { out ->
-                    body.byteStream().use { input ->
-                        val buf = ByteArray(64 * 1024)
-                        var done = 0L
-                        var reported = -1.0
-                        while (true) {
-                            ctx.ensureActive()
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            out.write(buf, 0, n)
-                            done += n
-                            if (total > 0) {
-                                val f = done.toDouble() / total
-                                if (f - reported >= 0.002) {
-                                    reported = f
-                                    progress(f)
-                                }
-                            }
-                        }
-                    }
-                }
-                destination.delete()
-                if (!partial.renameTo(destination)) throw java.io.IOException("Couldn't save the model.")
-            }
-        } catch (e: java.io.IOException) {
-            ctx.ensureActive()
-            throw e
-        } finally {
-            watch?.dispose()
-        }
     }
 }
 

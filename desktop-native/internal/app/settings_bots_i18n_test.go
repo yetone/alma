@@ -116,7 +116,6 @@ func TestSettingsBotsI18nAllLocalesAndRender(t *testing.T) {
 		"settings.bots.msgJoinedGroup",
 		"settings.bots.msgLeftGroup",
 		"settings.bots.errPickMember",
-		"settings.bots.msgDeletedRoom",
 		"bots.responding",
 		"bots.errOpenDM",
 		"bots.sidebar.title",

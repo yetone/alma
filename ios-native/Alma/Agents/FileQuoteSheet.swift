@@ -1,8 +1,8 @@
 // Picking a passage of a file in an agent's folder for the agent's
 // composer (AgentFileQuote): the file as it is on disk, so the lines a
 // selection covers are the file's own. The menu over a selection opens
-// with Quote and Add as Reference, then the system's own (Copy, Translate,
-// Look Up…), as the desktop's dock opens its popup with them.
+// with Copy, then Quote and Add as Reference, then the rest of the system's
+// own (Translate, Look Up…).
 
 import SwiftUI
 import UIKit
@@ -127,7 +127,7 @@ private struct FileSelectableText: UIViewRepresentable {
                 self?.parent.selection = view.selectedRange
                 self?.parent.onPick(.reference)
             }
-            return UIMenu(children: [quote, reference] + suggestedActions)
+            return .overSelection(own: [quote, reference], system: suggestedActions)
         }
     }
 }

@@ -38,6 +38,11 @@
 "Controlling the entire screen" = "전체 화면 제어 중";
 "Controlling %@: %@" = "%@ 제어 중: %@";
 "held for the next key" = "다음 키까지 눌려 있음";
+"Picture in Picture" = "화면 속 화면";
+"Open in New Window" = "새 창에서 열기";
+"Showing in Picture in Picture" = "화면 속 화면에 표시 중";
+"Showing in its own window" = "별도 창에 표시 중";
+"Picture in Picture could not start" = "화면 속 화면을 시작하지 못했어요";
 "Agents at work" = "작업 중인 에이전트";
 "%@ quit but didn't open again" = "%@ 앱이 종료된 뒤 다시 열리지 않았어요";
 "No longer on the computer" = "이제 컴퓨터에 없음";

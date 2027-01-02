@@ -44,9 +44,9 @@ enum BotNewChat {
         }
     }
 
-    /// The bot's chats before the current one, newest first.
+    /// The bot's chats that were archived, newest first.
     nonisolated static func past(_ bot: BotProfile, in threads: [ChatThread]) -> [ChatThread] {
-        Array(threads.filter { $0.botDmId == bot.id && $0.id != bot.dmThreadId }
+        Array(threads.filter { $0.botDmId == bot.id && $0.isArchived && $0.id != bot.dmThreadId }
             .sorted { $0.updatedAt > $1.updatedAt }
             .prefix(pastMax))
     }

@@ -314,7 +314,7 @@ fun BotIMRowView(row: BotIMRow, group: Boolean, live: Boolean = false) {
                             Modifier.padding(start = 2.dp, bottom = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            T(author.name, IosFont.caption, Theme.Text.secondary, Modifier.alignByBaseline(), maxLines = 1)
+                            T(author.name, IosFont.caption, Theme.Text.secondary, Modifier.alignByBaseline(), maxLines = 1, verbatim = true)
                             // The harness and the model it was written with: a
                             // room said only who (X: @ycyc0421).
                             author.ran?.let {
@@ -406,7 +406,7 @@ private fun IMQuote(reply: ReplyTo, self: Boolean) {
     ) {
         Box(Modifier.padding(vertical = 5.dp).padding(start = 6.dp).width(3.dp).fillMaxHeight().clip(RoundedCornerShape(50)).background(ink.copy(alpha = 0.7f)))
         Column(Modifier.padding(start = 8.dp, end = 10.dp, top = 5.dp, bottom = 5.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            if (name != null) T(name, IosFont.caption.semibold, ink, maxLines = 1)
+            if (name != null) T(name, IosFont.caption.semibold, ink, maxLines = 1, verbatim = true)
             T(reply.excerpt.ifEmpty { "Attachment" }, IosFont.caption, body, maxLines = 2)
         }
     }

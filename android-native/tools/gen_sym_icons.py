@@ -132,6 +132,8 @@ ICONS: dict[str, object] = {
     "RectangleSlash": Compose([Part("rectangle-horizontal"), Part(d="m3 3 18 18")]),
     "Images": "images",
     "Image": "image",
+    "Film": "film",
+    "CircleArrowDown": "circle-arrow-down",
     "Users": "users",
     "CircleUserRound": "circle-user-round",
     "Menu": "menu",

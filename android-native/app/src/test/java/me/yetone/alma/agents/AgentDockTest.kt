@@ -197,6 +197,18 @@ class AgentDockTest {
         override suspend fun shutdown() {}
     }
 
+    // X: flower55277: the folder was looked up on the computer itself.
+    @Test fun aPaneOnAnotherMachineHasItsGitThere() = runBlocking {
+        val mac = Computer()
+        val m = AgentDockModel("hc:lab/t1", "/home/me/项目", mac, machine = "lab")
+        m.resolve()
+        assertEquals("machine~bGFiAC9ob21lL21lL-mhueebrg", m.workspaceId)
+        assertFalse(m.workspaceMissing)
+        m.refreshGit()
+        assertEquals("main", m.status?.branch)
+        assertEquals("/api/workspaces/${m.workspaceId}/git/status", mac.calls.first().second)
+    }
+
     @Test fun everyCallGoesToThePanesComputer() {
         // New shells are named in the UI language, and a JVM has no app
         // assets to translate from.

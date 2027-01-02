@@ -322,20 +322,29 @@ private class ChristmasPhone : ChristmasMusic.World {
     }
 }
 
-/** The tune: the desktop's, five megabytes, kept in the caches. */
-private object ChristmasTune {
-    private const val URL = "https://assets.alma.now/audios/Vienna%20Boys'%20Choir-Jingle%20Bells.m4a"
+/** The tune: the desktop's (see chatview_christmas.go), three megabytes, kept
+ *  in the caches. */
+internal object ChristmasTune {
+    const val URL = "https://assets.alma.now/audios/jingle-bells.m4a"
     private val scope = MainScope()
     private var fetching: Deferred<File?>? = null
 
     /** [asked]: with Data Saver on, too. */
     suspend fun file(asked: Boolean): File? {
-        val file = File(Platform.context.cacheDir, "christmas/jingle-bells.m4a")
+        val file = place(Platform.context.cacheDir)
         if (file.exists()) return file
         val net = Platform.context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         if (!asked && net?.isActiveNetworkMetered == true && net.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED) return null
         val job = fetching?.takeIf { it.isActive } ?: scope.async(Dispatchers.IO) { fetch(file) }.also { fetching = it }
         return job.await()
+    }
+
+    /** Where the tune is kept. Versions before 2027 kept another recording, as
+     *  "jingle-bells.m4a": that one goes. */
+    fun place(caches: File): File {
+        val dir = File(caches, "christmas")
+        File(dir, "jingle-bells.m4a").delete()
+        return File(dir, "music-box.m4a")
     }
 
     private fun fetch(file: File): File? {

@@ -15,6 +15,8 @@ import (
 func init() { settingsPages["bots"] = (*App).settingsBots }
 
 type botsSettingsState struct {
+	roomAsk botRoomAsk // a room's rename and delete (bots_room_menu.go)
+
 	stale bool
 	busy  bool
 	msg   string
@@ -56,6 +58,7 @@ type botsSettingsState struct {
 	newColor      string
 	newDesc       string
 	newModel      string
+	newRole       botRolePick
 	newPickerOpen bool
 	newPicker     botAvatarPickerState
 
@@ -223,6 +226,7 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 	if st.mem != nil {
 		a.botsMemoryNoteDialog(c, p, st.mem)
 	}
+	a.botRoomDialogs(c, p, "set-room", &st.roomAsk)
 	a.botsTell(st)
 	a.dataSToaster(c, p)
 }
@@ -519,6 +523,7 @@ func (a *App) botsCreateCustom(st *botsSettingsState) {
 	if strings.TrimSpace(st.newModel) != "" {
 		body["model"] = strings.TrimSpace(st.newModel)
 	}
+	st.newRole.into(body)
 	st.busy, st.err, st.msg = true, "", ""
 	go func() {
 		b, err := a.client.CreateBot(a.ctx, body)
@@ -529,6 +534,7 @@ func (a *App) botsCreateCustom(st *botsSettingsState) {
 				return
 			}
 			st.newName, st.newAvatar, st.newColor, st.newDesc = "", "", "", ""
+			st.newRole = botRolePick{}
 			st.newPickerOpen = false
 			st.newPicker = botAvatarPickerState{}
 			a.botPut(b)
@@ -729,25 +735,6 @@ func (a *App) botsCreateRoom(st *botsSettingsState) {
 			a.fetchThreads()
 			a.botsChanged()
 			a.d6OpenThread(room.ThreadID)
-		})
-	}()
-}
-
-func (a *App) botsDeleteRoom(st *botsSettingsState, threadID string) {
-	if a.client == nil {
-		return
-	}
-	st.busy, st.err, st.msg = true, "", ""
-	go func() {
-		err := a.client.DeleteRoom(a.ctx, threadID, false)
-		a.update(func() {
-			st.busy = false
-			if err != nil {
-				st.err = d6ErrText(err)
-				return
-			}
-			st.msg = i18n.T("settings.bots.msgDeletedRoom", "Deleted room")
-			a.botsChanged()
 		})
 	}()
 }
@@ -1049,6 +1036,7 @@ func (a *App) botsNewForm(c *ui.Context, p *theme.Palette, st *botsSettingsState
 							a.botsCreateFromTemplate(st, t.ID)
 						}
 					}
+					a.botRoleChip(c, p, &st.newRole, &st.newName, &st.newDesc, st.busy)
 				})
 			})
 		}
@@ -1245,8 +1233,11 @@ func (a *App) botsRoomsSection(c *ui.Context, p *theme.Palette, st *botsSettings
 				if sItemAct(c.Key("open"), p, siPeopleMessageCircle, T("settings.bots.open", "Open"), op) {
 					a.d6OpenThread(r.ThreadID)
 				}
+				if sItemAct(c.Key("rename"), p, luPencil, T("bots.room.rename", "Rename room"), op) {
+					st.roomAsk.askRename(&r)
+				}
 				if sItemDel(c.Key("del"), p, luTrash2, T("settings.bots.delete", "Delete"), op) && !st.busy {
-					a.botsDeleteRoom(st, r.ThreadID)
+					st.roomAsk.askDelete(&r)
 				}
 			}})
 		}

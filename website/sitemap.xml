@@ -57,6 +57,14 @@
         <priority>0.8</priority>
     </url>
     <url>
+        <loc>https://alma.now/docs/features/lead</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/features/lead" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/features/lead" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/features/lead" />
+        <changefreq>weekly</changefreq>
+        <priority>0.7</priority>
+    </url>
+    <url>
         <loc>https://alma.now/docs/features/legion</loc>
         <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/features/legion" />
         <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/features/legion" />
@@ -447,6 +455,14 @@
         <priority>0.8</priority>
     </url>
     <url>
+        <loc>https://alma.now/docs/zh/features/lead</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/features/lead" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/features/lead" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/features/lead" />
+        <changefreq>weekly</changefreq>
+        <priority>0.7</priority>
+    </url>
+    <url>
         <loc>https://alma.now/docs/zh/features/legion</loc>
         <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/features/legion" />
         <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/features/legion" />
@@ -763,6 +779,22 @@
         <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/privacy" />
         <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/privacy" />
         <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/privacy" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/app-privacy</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/app-privacy" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/app-privacy" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/app-privacy" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/app-privacy</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/app-privacy" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/app-privacy" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/app-privacy" />
         <changefreq>weekly</changefreq>
         <priority>0.5</priority>
     </url>

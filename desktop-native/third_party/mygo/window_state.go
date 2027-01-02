@@ -123,7 +123,10 @@ func restoreWindowState(key string, p *platform.WindowOptions) {
 	}
 	r := placeRestored(Rectangle{st.X, st.Y, st.Width, st.Height}, Size{p.Width, p.Height}, backend().Screen().Displays())
 	p.UseContentSize = false
-	p.Maximized, p.FullScreen = st.Maximized, st.FullScreen
+	// Full screen only where the window still has it: one saved before the
+	// app took it away would open filling the screen, with no button to
+	// leave it.
+	p.Maximized, p.FullScreen = st.Maximized, st.FullScreen && p.Fullscreenable
 	p.X, p.Y, p.Width, p.Height = r.X, r.Y, r.Width, r.Height
 	p.Center = false
 }

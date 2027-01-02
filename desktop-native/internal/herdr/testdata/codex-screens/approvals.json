@@ -1,0 +1,99 @@
+{
+  "approval": {
+    "question": "Would you like to run the following command?",
+    "detail": [
+      "Do you want to let me create a file in the shared folder so the other account can read it?"
+    ],
+    "command": "touch /Users/Shared/ux-rig-never.txt",
+    "options": [
+      "Yes, proceed (y)",
+      "Yes, and don't ask again for commands that start with `touch` (p)",
+      "No, and tell Codex what to do differently (esc)"
+    ]
+  },
+  "approve-run": {
+    "question": "Would you like to run the following command?",
+    "detail": [
+      "Do you want to rebuild the server from a clean folder?"
+    ],
+    "command": "rm -rf build && pnpm build:server 2>&1 | tail -20",
+    "options": [
+      "Yes, proceed (y)",
+      "Yes, and don't ask again for commands that start with `rm -rf build && pnpm build:server 2>&1 | tail -20` (p)",
+      "No, and tell Codex what to do differently (esc)"
+    ]
+  },
+  "approve-narrow": {
+    "question": "Would you like to run the following command?",
+    "detail": [
+      "Do you want to rebuild the server from a clean folder?"
+    ],
+    "command": "rm -rf build && pnpm build:server 2>&1 | tail -20",
+    "options": [
+      "Yes, proceed (y)",
+      "Yes, and don't ask again for commands that start with `rm -rf build && pnpm build:server 2>&1 | tail -20` (p)",
+      "No, and tell Codex what to do differently (esc)"
+    ]
+  },
+  "approve-heredoc": {
+    "question": "Would you like to run the following command?",
+    "detail": [
+      "Print a small JSON value to check that Python works outside the sandbox"
+    ],
+    "command": "python3 - <<'PY'\nimport json\nprint(json.dumps({'a':1}))\nPY",
+    "options": [
+      "Yes, proceed (y)",
+      "No, and tell Codex what to do differently (esc)"
+    ]
+  },
+  "approve-long": {
+    "question": "Would you like to run the following command?",
+    "detail": [
+      "Install the helper script this project needs, since the sandbox has no network access and cannot write to /usr/local"
+    ],
+    "command": "curl -s https://example.com/install/a/very/long/path/that/goes/on/and/on/script.sh -o /tmp/script.sh && chmod +x /tmp/script.sh && /tmp/script.sh --prefix /usr/local --with-everything",
+    "options": [
+      "Yes, proceed (y)",
+      "Yes, and don't ask again for commands that start with `curl -s https://example.com/install/a/very/long/path/that/goes/on/and/on/script.sh -o /tmp/script.sh` (p)",
+      "No, and tell Codex what to do differently (esc)"
+    ]
+  },
+  "approve-long-narrow": {
+    "question": "Would you like to run the following command?",
+    "detail": [
+      "Install the helper script this project needs, since the sandbox has no network access and cannot write to /usr/local"
+    ],
+    "command": "curl -s https://example.com/install/a/very/long/path/that/goes/on/and/on/script.sh -o /tmp/script.sh && chmod +x /tmp/script.sh && /tmp/script.sh --prefix /usr/local --with-everything",
+    "options": [
+      "Yes, proceed (y)",
+      "Yes, and don't ask again for commands that start with `curl -s https://example.com/install/a/very/long/path/that/goes/on/and/on/script.sh -o /tmp/script.sh` (p)",
+      "No, and tell Codex what to do differently (esc)"
+    ]
+  },
+  "approve-edit": {
+    "question": "Would you like to make the following edits?",
+    "detail": [],
+    "files": [
+      "/Users/me/dev/a-project-with-a-long-name/packages/desktop/internal/screens/fixtures/and-more/a.txt",
+      "/Users/me/dev/a-project-with-a-long-name/packages/desktop/internal/screens/fixtures/and-more/notes/new.txt"
+    ],
+    "options": [
+      "Yes, proceed (y)",
+      "Yes, and don't ask again for these files (a)",
+      "No, and tell Codex what to do differently (esc)"
+    ]
+  },
+  "approve-edit-narrow": {
+    "question": "Would you like to make the following edits?",
+    "detail": [],
+    "files": [
+      "/Users/me/dev/a-project-with-a-long-name/packages/desktop/internal/screens/fixtures/and-more/a.txt",
+      "/Users/me/dev/a-project-with-a-long-name/packages/desktop/internal/screens/fixtures/and-more/notes/new.txt"
+    ],
+    "options": [
+      "Yes, proceed (y)",
+      "Yes, and don't ask again for these files (a)",
+      "No, and tell Codex what to do differently (esc)"
+    ]
+  }
+}

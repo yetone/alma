@@ -165,7 +165,13 @@ func TestG293WinBashBlock(t *testing.T) {
 	if b, why := s.goBashBlock(ctx, db, "t1"); b != nil || !strings.Contains(why, "ALMA_NODE_WIN_PWSH") {
 		t.Fatalf("pwsh kill switch: %+v %q", b, why)
 	}
+	// A packaged app's alma.exe, in its own folder, goes before the wrappers.
 	t.Setenv("ALMA_NODE_WIN_PWSH", "")
+	bin := filepath.Join(res, "cli", "bin")
+	touch(t, filepath.Join(bin, "alma.exe"))
+	if b, why := s.goBashBlock(ctx, db, "t1"); b == nil || b.CliDir != bin || !strings.HasPrefix(b.Env["PATH"], bin+";") {
+		t.Fatalf("alma.exe: %+v %q", b, why)
+	}
 	if _, err := db.Exec(`UPDATE app_settings SET settings_data = ?`, `{"advanced":{"rtkEnabled":false}}`); err != nil {
 		t.Fatal(err)
 	}

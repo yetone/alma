@@ -5,14 +5,13 @@ OpenAI provides the GPT series of models, including GPT-4o, GPT-4, and GPT-3.5.
 ## Setup
 
 1. Get an API key from [platform.openai.com/api-keys](https://platform.openai.com/api-keys)
-2. In Alma, go to **Settings** → **Providers** → **Add Provider**
-3. Select **OpenAI** as the provider type
-4. Enter your API key
-5. Click **Save**
+2. In Alma, go to **Settings** → **Providers** and choose **OpenAI**
+3. Paste your API key: it is saved by itself, and the provider is switched on
+4. Click **Fetch** beside **Models** and switch on the ones you want
 
 ## Available Models
 
-After setup, Alma fetches available models automatically. Common models include:
+Common models include:
 
 | Model | Description | Context Window |
 |-------|-------------|----------------|

@@ -29,7 +29,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	osuser "os/user"
 	"path"
 	"path/filepath"
@@ -37,10 +36,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/usershell"
 )
 
 func (s *Server) termIdle() bool { return s.idleFor("TERMSPEC") }
@@ -445,51 +444,7 @@ func posixShell(e *orderedEnv) string {
 // for the agent's commands, which gave a fish user macOS's bash 3.2
 // (Discord: littlepoint).
 func userShell(e *orderedEnv) string {
-	if sh := strings.TrimSpace(e.get("SHELL")); sh != "" && path.IsAbs(sh) && isExecFile(sh) {
-		return sh
-	}
-	if sh := accountShell(); sh != "" && isExecFile(sh) {
-		return sh
-	}
-	return posixShell(e)
-}
-
-var accountShellOnce = sync.OnceValue(func() string {
-	u, err := osuser.Current()
-	if err != nil {
-		return ""
-	}
-	if runtime.GOOS == "darwin" { // os.userInfo().shell: the directory's UserShell
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		out, err := exec.CommandContext(ctx, "/usr/bin/dscl", ".", "-read", "/Users/"+u.Username, "UserShell").Output()
-		if err != nil {
-			return ""
-		}
-		if f := strings.Fields(string(out)); len(f) == 2 && f[0] == "UserShell:" && path.IsAbs(f[1]) {
-			return f[1]
-		}
-		return ""
-	}
-	b, err := os.ReadFile("/etc/passwd")
-	if err != nil {
-		return ""
-	}
-	return passwdShell(string(b), u.Uid)
-})
-
-// accountShell is the login shell the account database holds ("" unknown).
-func accountShell() string { return accountShellOnce() }
-
-// passwdShell is the shell field of uid's /etc/passwd line.
-func passwdShell(passwd, uid string) string {
-	for _, line := range strings.Split(passwd, "\n") {
-		f := strings.Split(strings.TrimSpace(line), ":")
-		if len(f) == 7 && f[2] == uid && path.IsAbs(f[6]) {
-			return f[6]
-		}
-	}
-	return ""
+	return usershell.Login(e.get("SHELL"))
 }
 
 var (

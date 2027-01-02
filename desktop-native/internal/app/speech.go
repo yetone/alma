@@ -52,14 +52,32 @@ type spState struct {
 	pcm        []float32
 	tail       [spLevelWindow]float32 // the latest samples, a ring at tailAt
 	at         int
+
+	client *api.Client // the server of the computer that transcribes (spHost)
 }
 
 func init() {
 	palHooks["toggle-whisper"] = func(a *App) { a.spShortcut() }
 }
 
+// spHost is the App whose speech input a dictation uses: this computer's,
+// in another computer's chat too. The microphone, the Whisper helper and its
+// models are here, and so is the Speech Input page (swMineTabs); the other
+// computer's model folder is a path that isn't on this disk (#1729). On a
+// computer with no Alma server of its own it is the chat's.
+func (a *App) spHost() *App {
+	if r := a.rcRoot(); r.client != nil {
+		return r
+	}
+	return a
+}
+
+// spOn reports whether speech input is switched on.
+func (a *App) spOn() bool { return truthy(a.spHost().settingAt("whisper.enabled")) }
+
 // spSettings are settings.whisper's model and language.
 func (a *App) spSettings() (model, lang string) {
+	a = a.spHost()
 	model, _ = a.settingAt("whisper.model").(string)
 	lang, _ = a.settingAt("whisper.language").(string)
 	if model == "" {
@@ -76,6 +94,7 @@ func (a *App) spSettings() (model, lang string) {
 // Compatible: its baseUrl): the server transcribes then (POST
 // /api/speech/transcribe), with no model to load.
 func (a *App) spCloud() bool {
+	a = a.spHost()
 	id, _ := a.settingAt("whisper.provider").(string)
 	if !speechSTTProvider(id) {
 		return false
@@ -93,7 +112,7 @@ func (a *App) spBusy(key string) bool {
 // in this thread or one left behind, stops whatever this thread is doing.
 func (a *App) spShortcut() {
 	st := &a.sp
-	if !truthy(a.settingAt("whisper.enabled")) || st.phase != spRecording && a.spBusy(a.current) || st.phase == spInitializing || st.phase == spProcessing {
+	if !a.spOn() || st.phase != spRecording && a.spBusy(a.current) || st.phase == spInitializing || st.phase == spProcessing {
 		return
 	}
 	a.spToggle(a.current)
@@ -137,7 +156,7 @@ func (a *App) spOwnerTitle() string {
 // a focused editor takes Cmd+Shift+V as paste before window shortcuts see
 // it, while Electron's window keydown listener runs first.
 func (a *App) spTextKey(k ui.TextKey) bool {
-	if !truthy(a.settingAt("whisper.enabled")) {
+	if !a.spOn() {
 		return false
 	}
 	v, ok := a.palBinding("toggleWhisper")
@@ -189,12 +208,20 @@ func (a *App) spStart(key string) {
 	st.pcm, st.at = st.pcm[:0], 0
 	clear(st.tail[:])
 	st.mu.Unlock()
-	client := a.client
+	host := a.spHost()
+	client := host.client
+	// The chat's computer stands in for one with no server: its models
+	// aren't on this disk.
+	far := host.rcRemote()
 	model, _ := a.spSettings()
 	cloud := a.spCloud()
-	st.cloud = cloud
-	if st.tr == nil && !cloud {
-		st.tr = spNewTranscriber(a.ctx)
+	st.cloud, st.client = cloud, client
+	if !cloud && !far {
+		// One helper for every chat of this window, with the model loaded.
+		if host.sp.tr == nil {
+			host.sp.tr = spNewTranscriber(host.ctx)
+		}
+		st.tr = host.sp.tr
 	}
 	tr := st.tr
 	go func() {
@@ -219,6 +246,10 @@ func (a *App) spStart(key string) {
 				a.sp.phase = spInitializing
 			}
 		})
+		if !cloud && far {
+			a.spFail(gen, i18n.T("speech.needsCloudHere", "This computer has no speech model of its own. On the connected computer, pick a cloud provider in Settings > Speech."))
+			return
+		}
 		if !cloud {
 			status, err := client.SpeechStatus(a.ctx)
 			if err != nil {
@@ -299,7 +330,10 @@ func (a *App) spStop() {
 	}
 	pcm := a.spRelease()
 	st.phase = spProcessing
-	gen, key, tr, cloud, client := st.gen, st.key, st.tr, st.cloud, a.client
+	gen, key, tr, cloud, client := st.gen, st.key, st.tr, st.cloud, st.client
+	if client == nil {
+		client = a.spHost().client
+	}
 	_, lang := a.spSettings()
 	go func() {
 		if len(pcm) == 0 {
@@ -391,7 +425,7 @@ type spSpin struct{}
 // input is off.
 func (a *App) spAction(c *ui.Context, p *theme.Palette, key string, busy bool) {
 	st := &a.sp
-	if !truthy(a.settingAt("whisper.enabled")) {
+	if !a.spOn() {
 		a.spCancel()
 		return
 	}

@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -76,21 +77,90 @@ func TestHdsRowHoverActions(t *testing.T) {
 	}
 }
 
-// X: @4swYgvF1v935664: a chat on a computer added over SSH can be deleted
-// but not archived, so its row offers only Delete, and the question has no
-// box for the agent's own record, which is on that computer. Shots go to
-// $HDS_SHOTS.
+// A waiting chat offers Later and Done under the pointer, so one the user
+// has decided against needn't be answered to leave the list (GitHub #1230).
+// A chat under another keeps its mark, and a Done one goes back.
+func TestHdsWaitingRowHoverActions(t *testing.T) {
+	now := time.Now().UnixMilli()
+	tab := herdr.Tab{ID: "t1", WorkspaceID: "w", Number: 1, Label: "提交这个优化"}
+	pane := herdr.Pane{ID: "p1", TabID: "t1", Agent: "agy", SessionID: "s1", AgentStatus: herdr.StatusBlocked}
+	cv := herdr.Conversation{Tab: tab, Pane: pane, Title: tab.Label, Key: "t1", Time: now - 5*60*1000}
+	under := cv
+	under.Under = "t9"
+	for _, tc := range []struct {
+		name string
+		cv   herdr.Conversation
+		done bool // drawn in the Done section
+		want []string
+	}{
+		{"waiting", cv, false, []string{"Later", "Done"}},
+		{"under", under, false, nil},
+		{"put-away", cv, true, []string{"Back to list"}},
+	} {
+		for _, dark := range []bool{false, true} {
+			p, look := theme.Light(), "light"
+			if dark {
+				p, look = theme.Dark(), "dark"
+			}
+			sel := hdsSel{Host: &herdr.Host{ID: "h"}, State: herdr.State{CanArchive: true, DoneTabs: map[string]int64{}, Snapshot: herdr.Snapshot{Tabs: []herdr.Tab{tab}, Panes: []herdr.Pane{pane}}}}
+			if tc.done {
+				sel.State.DoneTabs["t1"] = now
+			}
+			a := &App{ctx: context.Background()}
+			tt := ui.NewTester(func(c *ui.Context) {
+				a.hds.doneRows = tc.done
+				ui.Column(c).FillWidth().FillHeight().Padding(8, 8).Background(p.Background).Children(func() {
+					a.hdsRow(c, p, sel, tc.cv, "", false, false, false, now)
+				})
+			}, 280, 60)
+			tt.SetDark(dark)
+			tt.Frame()
+			tt.Move(120, 24)
+			for i := 0; i < 20; i++ {
+				tt.Frame()
+				tt.Advance(16 * time.Millisecond)
+			}
+			if dir := os.Getenv("HDS_SHOTS"); dir != "" {
+				var buf bytes.Buffer
+				_ = png.Encode(&buf, tt.Image())
+				_ = os.WriteFile(dir+"/waiting-row-"+tc.name+"-"+look+".png", buf.Bytes(), 0o644)
+			}
+			var got []string
+			for _, l := range []string{"Later", "Done", "Back to list", "Archive", "Delete"} {
+				if _, ok := tt.Find(l); ok {
+					got = append(got, l)
+				}
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("%s: buttons %v, want %v", tc.name, got, tc.want)
+			}
+		}
+	}
+}
+
+// A chat on a computer added over SSH is archived and deleted, the agent's
+// own record with it, by that computer's Alma, so its row and the question
+// offer what a chat here does. Without an Alma there it can only be closed
+// (X: @4swYgvF1v935664): Delete alone, and no box for the record. Shots go
+// to $HDS_SHOTS.
 func TestHdsRemoteChatActions(t *testing.T) {
 	p := theme.Light()
 	now := time.Now().UnixMilli()
 	tab := herdr.Tab{ID: "hc:tb1", WorkspaceID: "hc:sp1", Number: 1, Label: "Fix the login"}
 	pane := herdr.Pane{ID: "hc:mini/t1", WorkspaceID: "hc:sp1", TabID: "hc:tb1", Agent: "claude", SessionID: "s1", AgentStatus: herdr.StatusIdle}
 	cv := herdr.Conversation{Tab: tab, Pane: pane, Title: tab.Label, Key: tab.ID, Time: now - 5*60*1000}
-	for _, machine := range []string{"", "mini"} {
-		here := machine == ""
+	for _, tc := range []struct {
+		name, machine string
+		none          bool
+	}{{"here", "", false}, {"mini", "mini", false}, {"mini, no Alma", "mini", true}} {
+		machine, want := tc.name, !tc.none
 		sel := hdsSel{Host: &herdr.Host{ID: "h"}, State: herdr.State{CanArchive: true, Snapshot: herdr.Snapshot{
-			Workspaces: []herdr.Workspace{{ID: "hc:sp1", Label: "api", Machine: machine}}, Tabs: []herdr.Tab{tab}, Panes: []herdr.Pane{pane}}}}
+			Workspaces: []herdr.Workspace{{ID: "hc:sp1", Label: "api", Machine: tc.machine}}, Tabs: []herdr.Tab{tab}, Panes: []herdr.Pane{pane}}}}
 		a := &App{ctx: context.Background()}
+		t.Cleanup(func() { artStatesMu.Lock(); delete(artHdStates, a); artStatesMu.Unlock() })
+		if tc.none {
+			a.artSFor(true).hdAlmas = map[string]*hdFarSeen{"h/mini": {none: true, at: time.Now()}}
+		}
 		tt := ui.NewTester(func(c *ui.Context) {
 			ui.Column(c).FillWidth().FillHeight().Padding(8, 8).Background(p.Background).Children(func() {
 				ui.Column(c).Width(264).Children(func() { a.hdsRow(c, p, sel, cv, "", false, false, false, now) })
@@ -106,18 +176,18 @@ func TestHdsRemoteChatActions(t *testing.T) {
 		frames()
 		tt.Move(120, 24)
 		frames()
-		if got := tt.FindAll("Archive") != nil; got != here {
-			t.Errorf("machine %q: the row offers Archive: %v, want %v", machine, got, here)
+		if got := tt.FindAll("Archive") != nil; got != want {
+			t.Errorf("%s: the row offers Archive: %v, want %v", machine, got, want)
 		}
 		if err := tt.Click("Delete"); err != nil {
 			t.Fatal(err)
 		}
 		frames()
 		if !tt.HasText("Delete Fix the login?") {
-			t.Fatalf("machine %q: Delete asks first; texts=%v", machine, tt.Texts())
+			t.Fatalf("%s: Delete asks first; texts=%v", machine, tt.Texts())
 		}
-		if got := tt.HasText("Also delete"); got != here {
-			t.Errorf("machine %q: the question offers the agent's record: %v, want %v", machine, got, here)
+		if got := tt.HasText("Also delete"); got != want {
+			t.Errorf("%s: the question offers the agent's record: %v, want %v", machine, got, want)
 		}
 		if dir := os.Getenv("HDS_SHOTS"); dir != "" {
 			var buf bytes.Buffer

@@ -142,6 +142,12 @@ func (g *tabRig) done(tab string) {
 	g.settle()
 }
 
+func (g *tabRig) undone(tab string) {
+	g.t.Helper()
+	routetest.Obj(g.t, g.reg, http.MethodPut, "/api/herdr/done", fmt.Sprintf(`{"tab":%q,"done":false}`, tab), 200)
+	g.settle()
+}
+
 // want is what is in Later and Done: "later t1 | done t2".
 func (g *tabRig) want(want string) {
 	g.t.Helper()
@@ -232,6 +238,79 @@ func TestDoneEndsWhenTheChatWorks(t *testing.T) {
 	g.want("later  | done t2")
 	g.set(10*time.Second, "t1:p1 idle", "t2:p2 blocked")
 	g.want("later  | done ")
+}
+
+// GitHub #1230: a chat waiting on the user could not be marked Done, so one
+// they had decided against stayed on top of the list. It can: the question
+// stays Done with it, the next one doesn't.
+func TestDoneKeepsTheQuestionItWasMarkedWith(t *testing.T) {
+	dir := t.TempDir()
+	g := newTabRig(t, dir, "t1:p1 blocked", "t2:p2 idle", "t3:p3 blocked <p2")
+	g.done("t1")
+	g.done("t2") // with its helper's question
+	g.pass(time.Minute)
+	g.want("later  | done t1 t2")
+	if b, err := os.ReadFile(filepath.Join(dir, "herdr", "done-asked.json")); err != nil || string(b) != `{"t1":["p1"],"t2":["p3"]}` {
+		t.Fatalf("%s %v", b, err)
+	}
+	// Alma starts again: the same questions are still done with.
+	g.r.Stop()
+	g = newTabRig(t, dir, "t1:p1 blocked", "t2:p2 idle", "t3:p3 blocked <p2")
+	g.pass(time.Minute)
+	g.want("later  | done t1 t2")
+	// A flicker isn't an answer. A question from the chat itself is a new one.
+	g.set(2*time.Second, "t1:p1 idle", "t2:p2 blocked", "t3:p3 blocked <p2")
+	g.set(time.Minute, "t1:p1 blocked", "t2:p2 blocked", "t3:p3 blocked <p2")
+	g.want("later  | done t1")
+	// Dismissed in the terminal, it stays Done until it asks again.
+	g.set(time.Minute, "t1:p1 idle")
+	g.want("later  | done t1")
+	g.set(10*time.Second, "t1:p1 blocked")
+	g.want("later  | done ")
+	if b, err := os.ReadFile(filepath.Join(dir, "herdr", "done-asked.json")); err != nil || string(b) != `{}` {
+		t.Fatalf("%s %v", b, err)
+	}
+	// Answered, it works, and is back at once.
+	g.done("t1")
+	g.set(10*time.Second, "t1:p1 working")
+	g.want("later  | done ")
+}
+
+// The lock screen leaves out what a chat put away asks, and shows it again
+// once the chat is back.
+func TestPutAwayIsNotOnTheLockScreen(t *testing.T) {
+	// One works on: the activity ends when nobody works or asks.
+	g := newTabRig(t, t.TempDir(), "t1:p1 blocked", "t2:p2 blocked", "t3:p3 blocked <p1", "t4:p4 working")
+	var mu sync.Mutex
+	var last any
+	g.r.Activity.o.Send = func(push *jsonx.Object) {
+		mu.Lock()
+		defer mu.Unlock()
+		last = ccGet(ccGet(ccGet(ccGet(push, "payload"), "aps"), "content-state"), "blocked")
+	}
+	g.r.Activity.Register(obj("token", "abc", "environment", "production"), g.r.snapshot())
+	waits := func(n float64) {
+		t.Helper()
+		for end := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+			g.pass(ActivityUpdateGapMS * time.Millisecond)
+			mu.Lock()
+			got := last
+			mu.Unlock()
+			if got == n {
+				return
+			}
+			if time.Now().After(end) {
+				t.Fatalf("%v wait on the lock screen, want %v", got, n)
+			}
+		}
+	}
+	waits(3)
+	g.done("t1") // and its helper with it
+	waits(1)
+	g.later("t2")
+	waits(0)
+	g.undone("t1")
+	waits(2)
 }
 
 // A sleeping chat opened to be read starts its agent again: no work.

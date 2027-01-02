@@ -58,6 +58,11 @@ describe('push prefs', () => {
         const p = parsePushPrefs({ level: 'off', batch: 60 });
         expect(writePushPrefs(p)).toBe('{"level":"off","sound":true,"batch":60,"mirrors":[],"lang":"en"}');
         expect(readPushPrefs(writePushPrefs(p))).toEqual(p);
+        // The Go server's word for how a phone follows the inbox is kept.
+        const i = parsePushPrefs({ inbox: 'count' });
+        expect(writePushPrefs(i)).toBe('{"level":"all","sound":true,"batch":0,"mirrors":[],"lang":"en","inbox":"count"}');
+        expect(readPushPrefs(writePushPrefs(i))).toEqual(i);
+        expect(parsePushPrefs({ inbox: 'loud' })).not.toHaveProperty('inbox');
         expect(readPushPrefs('{bad')).toMatchObject({ level: 'all' });
     });
 

@@ -68,6 +68,12 @@ private final class DevRoomBackend: Backend, @unchecked Sendable {
     var displayName: String { "Dev" }
     var isEncrypted: Bool { false }
 
+    /// The role files a GitHub link brought in.
+    private var roles: [JSONValue] = []
+    private func roleFiles() -> JSONValue {
+        ["templates": [], "roles": .array(roles), "collections": roles.isEmpty ? [] : [["from": "me/team", "count": .number(Double(roles.count))]]]
+    }
+
     private var room: JSONValue { ["threadId": "r", "title": "Design room", "mode": "group", "members": .array(members)] }
 
     func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
@@ -76,6 +82,18 @@ private final class DevRoomBackend: Backend, @unchecked Sendable {
             switch (method, path.split(separator: "?")[0]) {
             case ("GET", "/api/bots"): return ["bots": .array(bots), "templates": []]
             case ("GET", "/api/rooms"): return ["rooms": [room]]
+            case ("GET", "/api/bots/templates"): return roleFiles()
+            case ("POST", "/api/bots/roles/import"):
+                guard sent?["url"]?.string?.contains("me/team") == true else { return nil }
+                roles = [
+                    ["name": "Backend Architect", "description": "Designs APIs, databases and the services between them", "source": "user"],
+                    ["name": "Frontend Developer", "description": "Builds what people see and touch", "source": "user"],
+                    ["name": "Reality Checker", "description": "Asks for proof before anything is called done", "source": "user"],
+                ]
+                return roleFiles()
+            case ("POST", "/api/bots/roles/remove"):
+                roles = []
+                return roleFiles()
             case ("GET", "/api/groups/targets"): return ["targets": [], "memberships": [], "bindings": []]
             case ("GET", "/api/settings"): return ["chat": ["defaultModel": "p1:claude-opus-5-6"]]
             case ("GET", "/api/models"):

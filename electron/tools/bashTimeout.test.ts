@@ -25,10 +25,15 @@ describe("Bash's time limit", () => {
         [{ timeout: 120_000 }, 120_000],
         [{ timeout: null }, undefined],
         [{ timeout: 5, timeout_ms: 90_000 }, 90_000],
+        // Names that say seconds are seconds, whatever the number (#1629).
+        [{ timeoutSeconds: 90 }, 90_000],
+        [{ timeout_seconds: 1.5 }, 1_500],
+        [{ timeoutSeconds: 1_200 }, 600_000],
+        [{ timeoutSeconds: 90, timeout_ms: 5_000 }, 5_000],
     ])('%j is %s ms', async (input, ms) => {
         const r = await read(input);
         expect(r.success && (r.value as Record<string, unknown>).timeout_ms).toBe(ms);
-        expect(r.success && Object.keys(r.value as object)).not.toContain('timeout');
+        for (const name of ['timeout', 'timeoutSeconds', 'timeout_seconds']) expect(r.success && Object.keys(r.value as object)).not.toContain(name);
     });
 
     it.each([{ timeout_ms: 60 }, { timeout_ms: 999 }, { timeout_ms: 600_001 }, { timeout: 0 }, { timeout: 600_001 }, { timeout: true }])(

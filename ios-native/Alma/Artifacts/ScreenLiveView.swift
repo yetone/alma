@@ -13,22 +13,58 @@ import UIKit
 import WebRTC
 
 struct ScreenLiveView: View {
-    let live: ScreenLiveModel
+    private let live: ScreenLiveModel
     /// Leaves the computer: the full page's close.
-    let onClose: () -> Void
+    private let onClose: () -> Void
+
+    /// A screen that floats already (SystemPiP) is the one its computer's
+    /// page shows, wherever the page is opened from: one stream, and the
+    /// note that brings it back. Kept as it was when the page opened.
+    /// The same for one in a window of its own (ScreenWindow).
+    init(live: ScreenLiveModel, onClose: @escaping () -> Void) {
+        _floating = State(initialValue: SystemPiP.shared.floating(sameAs: live) ?? ScreenWindow.shared.showing(sameAs: live))
+        self.live = live
+        self.onClose = onClose
+    }
+    @State private var floating: ScreenLiveModel?
+    @Environment(\.inScreenWindow) private var ownWindow
+    /// The picture is in its own window: this page shows where. Put in the
+    /// page's place, not over it: one page at a time has the keyboard.
+    private var elsewhere: Bool { !ownWindow && ScreenWindow.shared.shows(shown) }
+    private var shown: ScreenLiveModel {
+        if let floating, floating.computerID == live.computerID { return floating }
+        return live
+    }
 
     var body: some View {
-        ScreenFullView(live: live, onClose: onClose)
-            .background(Color.black.ignoresSafeArea())
-            .onAppear {
-                #if DEBUG
-                devHooks()
-                #endif
+        ZStack {
+            if elsewhere {
+                ScreenAwayCard(live: shown, symbol: "macwindow", text: "Showing in its own window",
+                               onBack: { ScreenWindow.shared.close(shown) }, onClose: onClose)
+                    #if DEBUG
+                    .overlay(alignment: .topLeading) { ScreenAwayProbe(live: shown) }
+                    #endif
+                    .transition(.opacity)
+            } else {
+                ScreenFullView(live: shown, onClose: onClose)
+                    .transition(.opacity)
             }
+        }
+        .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.2), value: elsewhere)
+        .background(Color.black.ignoresSafeArea())
+        // Disconnected in its own window: this page goes with it.
+        .onChange(of: !ownWindow && ScreenWindow.shared.ended === shown) { _, over in if over { onClose() } }
+        .onAppear {
+            #if DEBUG
+            devHooks()
+            #endif
+        }
     }
 
     #if DEBUG
     private func devHooks() {
+        // The page put up again by the floating window: set up already.
+        guard SystemPiP.shared.state.phase == .off, !ownWindow, !elsewhere else { return }
         if DevFlags.screenWindows != "" {
             // "desktop": the stand-in Mac's whole desktop, its windows
             // listed (the window orb's).
@@ -942,6 +978,7 @@ struct ScreenStage: View {
     private func stageCanvas(fit: CGSize, viewport: CGSize) -> some View {
         ZStack(alignment: .topLeading) {
             layers
+                .background { if interactive { PictureAnchor(live: live) } }
                 .frame(width: Self.whole(fit.width * zoom.scale, displayScale),
                        height: Self.whole(fit.height * zoom.scale, displayScale))
                 .offset(x: zoom.offset.width, y: zoom.offset.height)
@@ -1364,7 +1401,9 @@ struct ScreenStage: View {
                     .aspectRatio(contentMode: .fit)
             }
             if let track {
-                RTCVideoSurface(track: track, onSize: { live.noteDrawn($0) }, counter: live.videoCounter, shown: drawn) {
+                RTCVideoSurface(track: track, onSize: { live.noteDrawn($0) },
+                                // Floating, the window's surface is the one seen.
+                                counter: SystemPiP.shared.shows(live) ? nil : live.videoCounter, shown: drawn) {
                     live.videoReady = true
                     drewTrack = key
                 }

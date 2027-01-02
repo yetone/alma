@@ -53,11 +53,16 @@ type ux34Agent struct {
 	// Away: it runs on another computer, whose files are not here.
 	Away bool `json:"away,omitempty"`
 
-	// remote: on a remembered computer, reached through its own Alma;
-	// machine: on one Herdr reaches (hc), which has none. Known of a pane on
-	// screen, not of a saved side chat (ux34_side_home.go).
-	remote, machine bool
+	// remote: on another computer, whose own Alma it is reached through;
+	// machine: the machine of Host's mesh (hc) that is, "" for Host itself.
+	// Known of a pane on screen, not of a saved side chat
+	// (ux34_side_home.go).
+	remote  bool
+	machine string
 }
+
+// home is the computer the session is on, as homes and docks know it.
+func (r *ux34Agent) home() string { return ux34HomeKey(r.Host, r.machine) }
 
 func (r *ux34Agent) parent() string { return ux34AgentPrefix + r.Host + ":" + r.Session }
 
@@ -92,10 +97,10 @@ func (a *App) ux34AgentOf(sel *hdcSel) *ux34Agent {
 		return nil
 	}
 	ref := &ux34Agent{Host: sel.HostID, Pane: sel.Pane.ID, Session: session, Agent: agent,
-		Cwd: sel.Pane.Cwd, Title: sel.Pane.ConversationTitle(), Away: sel.Remote || sel.Machine != "",
-		remote: sel.Remote, machine: sel.Machine != ""}
+		Cwd: sel.Pane.Cwd, Title: sel.Pane.ConversationTitle(), Away: sel.far(),
+		remote: sel.far(), machine: sel.Machine}
 	if a.rc.dock { // the session is on this App's own computer
-		ref.Host, ref.Away, ref.remote = herdr.LocalHostID, ref.machine, false
+		ref.Host, ref.Away, ref.remote, ref.machine = herdr.LocalHostID, false, false, ""
 	}
 	if old := st.last[at]; old != nil && *old == *ref {
 		return old
@@ -139,7 +144,7 @@ func (a *App) ux34SlashCommands(sel *hdcSel, cmds []herdr.SlashCommand) []herdr.
 	if len(cmds) == 0 || a.ux34ParentOf(sel) == "" {
 		return cmds
 	}
-	return append(slices.Clone(cmds), herdr.SlashCommand{Name: "side", Source: "builtin",
+	return append(slices.Clone(cmds), herdr.SlashCommand{Name: "side", Source: herdr.SourceAlma,
 		Description: i18n.T("chat.sideChat.commandDescription", "Ask a side question with this chat's context, apart from it")})
 }
 
@@ -364,7 +369,7 @@ func (a *App) ux34OpenAgentSide(sideID string, side *ux34Side) bool {
 		if h := a.rc.parent.ux34S().homes[a.rc.host]; h == nil || !h.yes {
 			return false
 		}
-		d := a.ux34Dock(a.rc.host)
+		d := a.ux34Dock(a.rc.host, "")
 		return d != nil && d.ux34OpenAgentSide(sideID, side)
 	}
 	_, pane, ok := a.ux34AgentPane(ref)
@@ -516,8 +521,10 @@ func (a *App) ux34SessionMoved(host, from, to string) {
 	if from == "" || to == "" || from == to {
 		return
 	}
-	if d := a.rc.docks[host]; d != nil {
-		d.ux34SessionMoved(herdr.LocalHostID, from, to)
+	for _, d := range a.rc.docks {
+		if d.rc.host == host { // sessions of a machine are listed under its host
+			d.ux34SessionMoved(herdr.LocalHostID, from, to)
+		}
 	}
 	old, next := (&ux34Agent{Host: host, Session: from}).parent(), (&ux34Agent{Host: host, Session: to}).parent()
 	tabs, active := a.ux34OpenTabs(old), a.ux34ActiveKey(old)

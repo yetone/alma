@@ -63,14 +63,23 @@ type hdsWsStat struct {
 }
 
 // hdsWsStats counts each space's tabs and working agents and finds the
-// ones waiting on you; "" is every space together.
-func hdsWsStats(snap herdr.Snapshot) map[string]hdsWsStat {
-	return hdsWsStatsAt(snap, 0)
+// ones waiting on you, without the snoozed ones and the chats put away; ""
+// is every space together.
+func (a *App) hdsWsStats(sel hdsSel, nowMs int64) map[string]hdsWsStat {
+	return hdsWsStatsOf(sel.State.Snapshot, nowMs, a.hdsPutAway(sel, nowMs))
 }
 
-// hdsWsStatsAt is hdsWsStats with snoozed panes excluded from waiting when
-// nowMs > 0.
-func hdsWsStatsAt(snap herdr.Snapshot, nowMs int64) map[string]hdsWsStat {
+// hdsPutAway says whether a chat's tab is in Later or Done. A computer whose
+// Alma keeps no Later has it in this app.
+func (a *App) hdsPutAway(sel hdsSel, nowMs int64) func(tabID string) bool {
+	st := sel.State
+	if sel.Host != nil {
+		st.Later = a.hdsLaterTabs(sel.Host.ID)
+	}
+	return st.PutAway(nowMs)
+}
+
+func hdsWsStatsOf(snap herdr.Snapshot, nowMs int64, away func(tabID string) bool) map[string]hdsWsStat {
 	out := map[string]hdsWsStat{}
 	all := hdsWsStat{}
 	for _, ws := range snap.Workspaces {
@@ -90,12 +99,12 @@ func hdsWsStatsAt(snap herdr.Snapshot, nowMs int64) map[string]hdsWsStat {
 		st := out[w.ID]
 		switch pn.AgentStatus {
 		case herdr.StatusWorking:
-			if nowMs == 0 || !pn.IsSnoozed(nowMs) {
+			if !pn.IsSnoozed(nowMs) {
 				st.working++
 				all.working++
 			}
 		case herdr.StatusBlocked:
-			if nowMs == 0 || !pn.IsSnoozed(nowMs) {
+			if !pn.IsSnoozed(nowMs) && !away(pn.TabID) {
 				st.waiting = true
 				all.waiting = true
 			}
@@ -593,7 +602,7 @@ func hdsWsSteps(p *theme.Palette) (base, mid, top ui.Color) {
 func (a *App) hdsWsCards(c *ui.Context, p *theme.Palette, sel hdsSel, selected string) {
 	s := &a.hds
 	snap := sel.State.Snapshot
-	stats := hdsWsStats(snap)
+	stats := a.hdsWsStats(sel, c.Now().UnixMilli())
 	var pinnedWs []string
 	if sel.Host != nil {
 		pinnedWs = a.hdsPinnedWorkspaces(sel.Host.ID)
@@ -853,7 +862,7 @@ func (a *App) hdsWsDrop(sel hdsSel, ws herdr.Workspace) {
 func (a *App) hdsWsDeck(c *ui.Context, p *theme.Palette, sel hdsSel, selected string) {
 	s := &a.hds
 	snap := sel.State.Snapshot
-	stats := hdsWsStats(snap)
+	stats := a.hdsWsStats(sel, c.Now().UnixMilli())
 	spaces := a.hdsWsSpacesOf(sel)
 	at := 0
 	for i, w := range spaces {
@@ -1007,7 +1016,7 @@ func (a *App) hdsWsDropdownView(c *ui.Context, p *theme.Palette, sel hdsSel, sel
 	s := &a.hds
 	snap := sel.State.Snapshot
 	nowMs := c.Now().UnixMilli()
-	stats := hdsWsStatsAt(snap, nowMs)
+	stats := a.hdsWsStats(sel, nowMs)
 	var cur *herdr.Workspace
 	if selected != "" {
 		cur = snap.FindWorkspace(selected)
@@ -1126,7 +1135,7 @@ func (a *App) hdsSpaceMenuBody(c *ui.Context, p *theme.Palette, sel hdsSel, pid,
 	s := &a.hds
 	snap := sel.State.Snapshot
 	nowMs := c.Now().UnixMilli()
-	stats := hdsWsStatsAt(snap, nowMs)
+	stats := a.hdsWsStats(sel, nowMs)
 	all, marks := i18n.T("herdr.sidebar.all", "All"), look == hdsSpaceMarks
 	if marks {
 		all = i18n.T("herdr.sidebar.wsAll", "All workspaces")

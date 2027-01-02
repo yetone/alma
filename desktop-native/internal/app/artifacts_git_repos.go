@@ -84,9 +84,9 @@ func artGDefaultRepo(repos []api.ArtGitRepo, cur string) string {
 func (a *App) artGShowRepo(s *artState, repo string) {
 	st := &s.gitp
 	repos, at, open, pres := st.repos, st.reposAt, st.repoOpen, st.repoPres
-	s.setGitRepo(s.wsID, repo)
+	s.setGitRepo(s.gitWS(), repo)
 	s.git = nil
-	*st = artGitState{ws: s.wsID, repo: repo, histLimit: 10, repos: repos, reposKnown: true, reposAt: at, repoOpen: open, repoPres: pres}
+	*st = artGitState{ws: s.gitWS(), repo: repo, histLimit: 10, repos: repos, reposKnown: true, reposAt: at, repoOpen: open, repoPres: pres}
 	st.loadWorkspace(a, s)
 	a.artRefreshBadges()
 }
@@ -99,7 +99,7 @@ func (a *App) artGPickRepo(s *artState, repo string) {
 	}
 	kept := map[string]string{}
 	artPrefGet(artGReposKey, &kept)
-	kept[s.wsID] = repo
+	kept[s.gitWS()] = repo
 	artPrefSet(artGReposKey, kept)
 	a.artGShowRepo(s, repo)
 }
@@ -107,7 +107,7 @@ func (a *App) artGPickRepo(s *artState, repo string) {
 // artGRepoName is what a repository is called in the row and the list.
 func (s *artState) artGRepoName(repo string) string {
 	if repo == "" {
-		return filepath.Base(s.wsPath)
+		return filepath.Base(s.gitRoot())
 	}
 	return repo
 }

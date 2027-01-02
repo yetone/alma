@@ -3,8 +3,10 @@
 Alma is an AI agent harness and the GUI client for [herdr](https://herdr.dev)
 on macOS, Windows, Linux, iPhone and Android. It shows every Claude Code, Codex
 and pi agent as a chat, tells you which one needs you, and lets you answer from
-your desk or your phone. It also has its own agent with every major model
-provider, skills, MCP, a built-in browser and local memory.
+your desk or your phone. One chat can lead the others, a chat can be handed to
+another agent word for word, and search finds what was said in any of them. It
+also has its own agent with every major model provider, skills, MCP, a built-in
+browser and local memory.
 
 **Download**: installers for macOS, Windows and Linux, the Android APK and the
 iPhone beta (TestFlight) are at [alma.now](https://alma.now/#download). You

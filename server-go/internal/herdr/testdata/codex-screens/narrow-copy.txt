@@ -1,0 +1,32 @@
+› probe experimental
+
+• reply 7
+
+  Worked for <1s • 11:04 AM
+
+
+› probe permissions
+
+
+• reply 8
+
+  Worked for <1s • 11:04 AM
+
+
+› probe model
+
+
+• reply 9
+
+  Worked for <1s • 11:05 AM
+
+
+
+
+──────────────────────────────────────────────
+› Ask Codex to do anything
+──────────────────────────────────────────────
+  GPT-6 Sol default fast · /Volumes/Exampl
+  PSSD P800 2TB One12/dev/tmp-ux/cxq/work ·…
+  Copy whole response
+  ↑/↓/j/k select · g/G ends · enter copy · esc

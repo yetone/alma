@@ -47,7 +47,6 @@ final class HerdrCardFolderTests: XCTestCase {
                     ForEach(Self.cases, id: \.name) { c in
                         HerdrCardFace(made: HerdrChatMade(paneID: "w1:p1", agent: "claude", workspace: c.workspace, reused: false),
                                       pane: Self.pane(cwd: c.cwd, title: c.title), gone: false)
-                            .replySurface()
                     }
                     Spacer(minLength: 0)
                 }

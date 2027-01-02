@@ -743,7 +743,12 @@ func (c *CoreClaude) agentOf(t *jsonx.Object) string {
 		return known
 	}
 	if IsShellTerminal(t) {
-		if c.Deps.Windows {
+		if c.Deps.Windows || wrapperOf(t) != "" {
+			// The wrapper's own process is the agent once it has `exec`ed it,
+			// whatever command line hc still has for it.
+			if u := c.agentProcess(fgPid(t)); u != nil {
+				return u.agent
+			}
 			if u := c.agentUnderShell(t); u != nil {
 				return u.agent
 			}
@@ -775,38 +780,50 @@ func (c *CoreClaude) agentUnderShell(t *jsonx.Object) *underShell {
 	for depth := 0; len(level) > 0 && depth < 32; depth++ {
 		var next []int
 		for _, pid := range level {
-			proc, ok := c.procs.At(pid)
-			if !ok {
+			if _, ok := c.procs.At(pid); !ok {
 				continue
 			}
-			argv := proc.Argv
-			if argv == nil {
-				argv = jsSpaces.Split(jsonx.TrimJS(proc.Command), -1)
-			}
-			agent := ""
-			if IsClaudeCommand(proc.Command, proc.Argv) {
-				agent = "claude"
-			} else {
-				fg := jsonx.NewRecord(2)
-				fg.Set("pid", float64(pid))
-				list := make([]any, len(argv))
-				for i, a := range argv {
-					list[i] = a
-				}
-				fg.Set("argv", list)
-				t := jsonx.NewRecord(2)
-				t.Set("address", "")
-				t.Set("foreground", fg)
-				agent = CoreAgentOf(t)
-			}
-			if agent != "" {
-				return &underShell{agent: agent, pid: pid, command: proc.Command, argv: argv}
+			if u := c.agentProcess(pid); u != nil {
+				return u
 			}
 			next = append(next, c.children[pid]...)
 		}
 		level = next
 	}
 	return nil
+}
+
+// agentProcess is process pid when it is an agent, from the last process
+// list; nil when it is none.
+func (c *CoreClaude) agentProcess(pid int) *underShell {
+	proc, ok := c.procs.At(pid)
+	if !ok {
+		return nil
+	}
+	argv := proc.Argv
+	if argv == nil {
+		argv = jsSpaces.Split(jsonx.TrimJS(proc.Command), -1)
+	}
+	agent := ""
+	if IsClaudeCommand(proc.Command, proc.Argv) {
+		agent = "claude"
+	} else {
+		fg := jsonx.NewRecord(2)
+		fg.Set("pid", float64(pid))
+		list := make([]any, len(argv))
+		for i, a := range argv {
+			list[i] = a
+		}
+		fg.Set("argv", list)
+		t := jsonx.NewRecord(2)
+		t.Set("address", "")
+		t.Set("foreground", fg)
+		agent = CoreAgentOf(t)
+	}
+	if agent == "" {
+		return nil
+	}
+	return &underShell{agent: agent, pid: pid, command: proc.Command, argv: argv}
 }
 
 type claudeUnder struct {
@@ -940,7 +957,7 @@ func (c *CoreClaude) findClaudeSessions(terminals []*jsonx.Object) {
 		}
 	}
 	for _, t := range liveTerminals {
-		if CoreAgentOf(t) == "" && fgPid(t) != 0 && (!IsShellTerminal(t) || c.Deps.Windows) {
+		if CoreAgentOf(t) == "" && fgPid(t) != 0 && (!IsShellTerminal(t) || c.Deps.Windows || wrapperOf(t) != "") {
 			unknown = true
 		}
 	}

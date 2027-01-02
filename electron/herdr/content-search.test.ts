@@ -28,6 +28,27 @@ describe('chat content search', () => {
         expect(s.length).toBeLessThanOrEqual(62);
     });
 
+    it('finds a chat whose messages hold the words between them', () => {
+        const index = new ChatTextIndex();
+        const items = [item('user', 'Größe  one'), item('assistant', 'two\nWörter'), item('tool', 'four'), item('user', 'three')];
+        const find = (q: string) => index.find('/a', 1, 1, () => items, q);
+        // One message with them all wins, and isn't marked.
+        expect(find('worter two')).toEqual({ snippet: 'two Wörter' });
+        expect(find('one two')).toEqual({ snippet: 'two Wörter … Größe one', apart: true });
+        expect(find('größe one three')).toEqual({ snippet: 'three … Größe one', apart: true });
+        expect(find('one four')).toBeNull();
+        expect(find('  ')).toBeNull();
+    });
+
+    it('shows every word of a match apart, however long the messages', () => {
+        const pad = 'hay '.repeat(100);
+        const items = [item('user', `${pad}the thread`), item('assistant', `${pad}a pin ${pad}`), item('user', `${pad}a needle ${pad}`)];
+        const { snippet, apart } = new ChatTextIndex().find('/a', 1, 1, () => items, 'needle thread pin') ?? { snippet: '' };
+        expect(apart).toBe(true);
+        for (const w of ['needle', 'thread', 'pin']) expect(snippet).toContain(w);
+        expect(snippet.length).toBeLessThanOrEqual(110);
+    });
+
     it('reads a session file again only once it changed', () => {
         const index = new ChatTextIndex();
         let reads = 0;

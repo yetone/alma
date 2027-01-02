@@ -252,6 +252,9 @@ const BROWSER_HELP = `alma browser — work in the user's own Chrome (signed in 
 const BROWSER_VALUE_FLAGS = ['tab', 'ref', 'max', 'gone', 'url', 'seconds', 'timeout', 'size', 'out', 'mod', 'limit'];
 const BROWSER_BOOL_FLAGS = ['front', 'interactive', 'full', 'png', 'mobile', 'double', 'right', 'middle', 'enter', 'append', 'slowly', 'errors', 'network'];
 
+/** The extension in the Chrome Web Store (browser_guide_open.go has it too). */
+const BROWSER_STORE = 'https://chromewebstore.google.com/detail/alma-browser/meaojblmncdbfbkgfefiimiekddebmhd';
+
 /** What an agent does about an extension that isn't there, by its code. */
 function browserMissing(code, extensionPath) {
     const what = {
@@ -270,7 +273,9 @@ function browserMissing(code, extensionPath) {
         lines.push('Ask the user to press the reload button of "Alma" on chrome://extensions, then try again.');
     } else {
         lines.push(
-            'To add it (once): open chrome://extensions in the browser (edge://extensions in Edge), turn on Developer mode, and drag this folder onto the page:',
+            'To add it (once), open this page in the browser and press Add to Chrome:',
+            `  ${BROWSER_STORE}`,
+            'Without the store: open chrome://extensions (edge://extensions in Edge), turn on Developer mode, and drag this folder onto the page:',
             `  ${extensionPath || '(Alma › Settings › Browser Extension shows it)'}`
         );
     }
@@ -1529,8 +1534,83 @@ async function generateImageViaOpenAI(provider, modelId, { sub, prompt, editPath
     process.exit(0);
 }
 
+/**
+ * The chat of a command Dim runs: Dim gives its commands only the variables on
+ * its own list, so neither HERDR_PANE_ID nor HC_TERMINAL_ID is there. Alma's
+ * own messages name the pane (`alma --pane hc:t7 …`); a command Dim wrote by
+ * itself belongs to the Dim chat at work in this folder, when there is one
+ * such chat. With more, none is guessed: the message lists them.
+ */
+async function findDimChatPane() {
+    if (process.platform === 'win32' || !isUnderDim()) return;
+    const answer = await apiTry('/api/herdr/workspaces', 8000);
+    if (!answer.ok) return;
+    const real = p => {
+        try {
+            return _fs.realpathSync(p);
+        } catch {
+            return p;
+        }
+    };
+    const here = real(process.cwd());
+    const inside = dir => !!dir && (here === real(dir) || here.startsWith(real(dir).replace(/\/$/, '') + '/'));
+    const chats = (answer.body?.workspaces || [])
+        .flatMap(w => w.chats || [])
+        .filter(c => c?.agent === 'dim' && c.status === 'working' && inside(c.cwd));
+    if (chats.length === 1) {
+        process.env.HERDR_PANE_ID = chats[0].pane_id;
+    } else if (chats.length > 1) {
+        console.error('Dim does not tell its commands which chat they run in, and several Dim chats are working in this folder:');
+        for (const c of chats) console.error(`  ${c.pane_id}  ${c.title || ''}`);
+        console.error('Name yours: alma --pane <id> <command>');
+        process.exit(1);
+    }
+}
+
+/**
+ * Can this command be one Dim runs? Not when a person types it, nor when its
+ * parents can be read up to the system and Dim is none of them. Dim's sandbox
+ * refuses `ps` (macOS) or hides the parents (Linux): then it can be.
+ */
+function isUnderDim() {
+    if (process.stdin.isTTY || process.stdout.isTTY) return false;
+    // Another agent's command says so itself.
+    if (process.env.CLAUDECODE || process.env.CODEX_SANDBOX || process.env.CODEX_THREAD_ID) return false;
+    let table;
+    try {
+        table = _execFileSync('ps', ['-axo', 'pid=,ppid=,comm='], { encoding: 'utf-8', maxBuffer: 1 << 24, stdio: ['ignore', 'pipe', 'ignore'] });
+    } catch {
+        return true;
+    }
+    const byPid = new Map();
+    for (const line of table.split('\n')) {
+        const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+        if (m) byPid.set(Number(m[1]), { ppid: Number(m[2]), comm: m[3].trim() });
+    }
+    let pid = process.ppid;
+    for (let i = 0; i < 32 && pid > 0; i++) {
+        const p = byPid.get(pid);
+        if (!p) return true;
+        if (/(^|\/)dim(code)?(-server|-app-server)?$/.test(p.comm)) return true;
+        if (pid === 1) return !/(^|\/)(launchd|systemd|init)$/.test(p.comm);
+        pid = p.ppid;
+    }
+    return false;
+}
+
+/** The commands that ask which herdr chat they run in. */
+const CHAT_COMMANDS = ['swarm', 'lead', 'legion', 'board', 'send', 'herdr', 'browser'];
+
 async function main() {
     const args = process.argv.slice(2);
+    // `alma --pane hc:t7 swarm …`: the herdr chat this runs in, for an agent
+    // that hides the terminal's variables from its commands.
+    if (args[0] === '--pane' && args[1]) {
+        process.env.HERDR_PANE_ID = args[1];
+        args.splice(0, 2);
+    } else if (CHAT_COMMANDS.includes(args[0]) && !herdrChatPane() && !process.env.ALMA_THREAD_ID) {
+        await findDimChatPane();
+    }
     const cmd = args[0];
 
     // alma --version: the running Alma's version (Discord: lantian_x),
@@ -1575,6 +1655,7 @@ async function main() {
 Usage:
   alma status                          Check if Alma is running
   alma --version                       Print the running Alma's version
+  alma --pane <id> <command>           Run as that herdr chat, where the terminal's variables are hidden
   alma health                          Detailed health check
   alma daemon status [--json]          Show background daemon status (launchd / systemd)
   alma daemon install [--port <p>] [--data-dir <dir>] [--bundle <dir>] [--dry-run]  Install and start background daemon
@@ -1773,7 +1854,7 @@ Usage:
   alma herdr where <workspace|folder>  Which computer has the project, and why (what --computer auto on herdr new / lead spawn picks)
   alma herdr workspaces                herdr workspaces: id, label, folder, how many chats are free
   alma herdr chats [workspace]         Every chat (pane id, agent, status, what it was doing)
-  alma herdr new --workspace W|--cwd D [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy] [--model M] [--effort E] [--title T] [--group <name|id>|--no-group] [<task>]   Open a new coding chat and send it the task (no task: just open it); pass --new-workspace to create a new workspace when none matches --cwd; --model starts the agent on that model, --effort (or --reasoning-effort) at that effort
+  alma herdr new --workspace W|--cwd D [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy|dim] [--model M] [--effort E] [--title T] [--group <name|id>|--no-group] [<task>]   Open a new coding chat and send it the task (no task: just open it); pass --new-workspace to create a new workspace when none matches --cwd; --model starts the agent on that model, --effort (or --reasoning-effort) at that effort
   alma herdr send --pane P <task>      Continue a free chat with the task
   alma herdr group list|set|ungroup|rename|dissolve   Organize coding chats into collapsible sidebar groups
   alma herdr card --pane P             Print a chat's card line (Alma shows it as a card that opens the chat), busy or not; sends nothing
@@ -1789,10 +1870,12 @@ Usage:
       [--nudge-after MIN] [--max-nudges N]   Check on it after MIN minutes still (default 30, at least 5), at most N times (0: never)
 
   alma lead start|spawn|wait|send    Lead: this conversation directs threads (Alma chats, coding agents, other computers). See: alma lead help
-  alma lead handoff --to AGENT [--model M] [--effort E]   Continue this conversation in another agent or on another computer
+  alma lead handoff --to AGENT [--model M] [--effort E]   Continue this conversation in another agent or on another computer (--to back: where it came from)
   alma legion init|status|deploy|debrief   Legion: a standing roster of agents with ranks, squads per project; deploy one on a task. See: alma legion help
   alma swarm add <name> --brief B      Swarm (inside a herdr chat): add a worker agent in its own chat; the first add makes you the coordinator. See: alma swarm help
   alma swarm post|read|wait|status     Talk on the swarm's board (@name wakes a member), read it, wait for a post, list members
+  alma inbox [--json]                  Inbox: what waits for the user in every chat, to decide and to read (read-only)
+  alma inbox show <key> [--json]       One of them in full: the question with its choices, the reply
   alma board                           Boards: coding tasks as cards, each run in its own herdr chat (counts per column)
   alma board new <name> [--workspace W|--cwd D] [--agent A] [--model M] [--parallel N] [--follow] [--worktrees] [--project] [--issues] [--issue-label L] [--sync-project P]   A new board; it runs its To-do cards by itself, N at a time (default 5, 0 = only by hand); --model: the model its chats' agent starts on; --worktrees: each card in a git worktree and branch of its own; --project: kept in the project's .alma/boards.json too, to share through git; --issues: its folder's GitHub/Gitea issues (only those labelled L) come in as cards
   alma board show <board> [--json]     Its cards by column: To do, In progress, Review, Done (a card id: that card)
@@ -1830,6 +1913,7 @@ Usage:
   alma personal inbound --source S [--from F] [--subject S] <text>   Route an outside message through the main conversation
   alma personal rules                  What background runs may do, the daily budget, routing
   alma personal main <threadId>        Make a thread the main conversation
+  alma personal new-topic              In the main conversation, while answering: this message opens a new topic; once answered, it goes on in a fresh conversation (Settings → Personal agent)
   alma webhook list                     Webhooks: outside events (GitHub, Stripe, Slack, mail…) that start work at once
   alma webhook add <name> [--verify hmac|github|stripe|slack|standard|token] [--prompt ".. {{payload}} .."] [--target run|inbox|thread] [--thread-id ID] [--events push,issues] [--allow-ip CIDR,..] [--rate N]
   alma webhook update <name> [same flags] [--enable|--disable]   Change a webhook
@@ -1843,8 +1927,8 @@ Usage:
   alma cron update <id> [options]       Edit a cron job (--model, --reasoning-effort/--effort <lvl|auto>, --mcp a,b|none, --timeout 30m|0|default)
   alma cron remove <id>                 Remove a cron job (its run history is kept)
   alma cron run <id>                    Run a cron job now
-  alma cron enable <id>                 Enable a cron job
-  alma cron disable <id>                Disable a cron job
+  alma cron pause <id>                  Pause a cron job: kept as it is, not run on its schedule (also: disable)
+  alma cron resume <id>                 Run a paused cron job on its schedule again (also: enable)
   alma cron history <id> [--json] [--limit N]  Show job run history (start, duration, result; ✅ done, ⏭️ nothing to report, ❌ failed, ⏳ running; --json: whole results)
 
   alma secret list                      List stored secrets (names only — values are write-only)
@@ -8382,7 +8466,7 @@ Without --squad: the squad of the project this folder is in.`;
   start [--goal "<text>"]                         this conversation leads threads (Alma chats: lead mode on)
   stop                                            lead mode off (its threads stay listed)
   goal "<text>"                                   set the goal
-  spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--project ID]
+  spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy|dim] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--project ID]
         [--model M] [--effort off|low|medium|high|xhigh|max|ultra|persistent] [--isolated] "<title>" ("<brief>" | --file <path|->)
                                                   start a thread; prints its ref. Pass --new-workspace only to
                                                   create a new herdr workspace when no open one matches --cwd.
@@ -8397,8 +8481,10 @@ Without --squad: the squad of the project this folder is in.`;
   read <thread> [--limit 20]                      a thread's latest messages
   attach <ref>                                    an existing conversation joins this lead
   archive <thread> | unarchive <thread>
-  handoff [--to alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] ["<note>"]
-                                                  continue this conversation in another agent
+  handoff [--to alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy|dim] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] ["<note>"]
+                                                  continue this conversation in another agent: it gets the last messages word for word
+  handoff --to back|<ref> ["<note>"]              hand the work back to the conversation it came from (or last went to),
+                                                  with what was said here since
   all                                             every lead
 <thread> is its number (2, or "#2" in quotes: a shell drops a bare #2), or a ref: alma:<threadId>, herdr:<pane>, herdr:<computerId>/<pane>.
 --lead <ref> names the lead when this is not run in it.`;
@@ -8465,6 +8551,7 @@ Without --squad: the squad of the project this folder is in.`;
                     agy: 'Antigravity',
                     grok: 'Grok Build',
                     codebuddy: 'CodeBuddy Code',
+                    dim: 'Dim',
                 }[c.agent] || c.agent
             }${c.computer ? ` on ${c.computer.label}` : ''}`;
         // Where a stopped thread's work stands: its pull request, or that its
@@ -8624,6 +8711,20 @@ Without --squad: the squad of the project this folder is in.`;
             const model = flag('--model');
             const effort = flag('--effort') ?? flag('--reasoning-effort');
             const note = bodyText() ?? rest.join(' ');
+            if (agent === 'back' || /^(alma|herdr):/.test(agent)) {
+                let ref = agent;
+                if (agent === 'back') {
+                    const { back } = await call('GET', `/api/lead/targets?ref=${encodeURIComponent(from)}`);
+                    if (!back?.length) {
+                        console.error('Error: this conversation was not handed off from or to one that is still open.');
+                        process.exit(1);
+                    }
+                    ref = back[0].ref;
+                }
+                const o = await call('POST', '/api/lead/handoff', { from, to: { ref }, note });
+                console.log(`Handed back to ${label(o.target)}: ${o.target.title} (${o.target.ref})`);
+                return;
+            }
             const placed = await leadAutoComputer(computer, workspace, cwd, 'alma lead handoff');
             const o = await call('POST', '/api/lead/handoff', {
                 from,
@@ -8677,7 +8778,7 @@ Without --squad: the squad of the project this folder is in.`;
         };
         const pane = herdrChatPane();
         const usage = `Usage: alma swarm <command> (run inside a herdr chat)
-  add <name> --brief "<everything it needs>" [--n K | --task "…" …] [--agent claude|codex|pi|codebuddy] [--model M]
+  add <name> --brief "<everything it needs>" [--n K | --task "…" …] [--agent claude|codex|pi|codebuddy|dim] [--model M]
              [--workspace inherit|share|branch] [--channel C …] [--cwd DIR] [--title "…"]
   post "<text with @name>" [--channel C]
   read [--since N] [--mentions]
@@ -8813,6 +8914,103 @@ Without --squad: the squad of the project this folder is in.`;
         process.exit(1);
     }
 
+    // What waits for the user, for an agent to read out. It only reads: what is
+    // asked there is the user's to answer, in Alma (docs/inbox.md).
+    if (cmd === 'inbox') {
+        const usage =
+            'Usage: alma inbox [--json]              What waits for the user, in every chat: what to decide, what to read\n' +
+            "       alma inbox show <key> [--json]   One of them in full: the question and its choices, the user's last words, the reply\n\n" +
+            'It only reads. The user answers in Alma: the Inbox tab, or the chat itself.';
+        const json = args.includes('--json');
+        const words = args.slice(1).filter(w => w !== '--json');
+        const sub = words.shift();
+        if (sub === 'help' || sub === '--help' || sub === '-h') return console.log(usage);
+        if ((sub && sub !== 'list' && sub !== 'show') || (sub === 'show' ? words.length !== 1 : words.length > 0)) {
+            console.error(usage);
+            process.exit(1);
+        }
+        const inbox = await api('GET', '/api/inbox', undefined, 'An older Alma has no inbox: update it.');
+        const items = Array.isArray(inbox?.items) ? inbox.items : null;
+        if (!items) {
+            console.error('Error: this Alma has no inbox yet: update it.');
+            process.exit(1);
+        }
+        const now = Date.now();
+        const ago = at => {
+            const m = Math.max(0, Math.round((now - at) / 60000));
+            return m < 60 ? `${m}m` : m < 48 * 60 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
+        };
+        const needs = { fail: 'its checks failed', conflict: 'it conflicts', changes: 'changes were asked for', review: 'it waits for a review', merge: 'it can be merged' };
+        const kinds = {
+            question: 'asks',
+            approval: 'wants permission',
+            screen: 'stopped at a choice',
+            expired: 'asked, and its turn is over',
+            legion: 'its operation asks',
+            run: "its card's run stopped",
+            reply: 'replied',
+            failed: 'failed',
+            card: 'a card to accept',
+            pr: 'a pull request',
+        };
+        const prLine = pr => `Pull request #${pr.number}: ${needs[pr.need] ?? 'open'}  ${pr.url}`;
+        const cardLine = c => `Card "${c.title}" on the board ${c.board}`;
+        const where = i => [i.project, i.agent].filter(Boolean).join(', ');
+        const head = i => `${i.title || i.key}${where(i) ? ` (${where(i)})` : ''}: ${kinds[i.kind] ?? (i.group === 'decide' ? 'asks' : 'to read')}, ${ago(i.at)}`;
+
+        if (sub === 'show') {
+            const item = items.find(i => i.key === words[0]) ?? items.find(i => i.key.slice(i.key.indexOf(':') + 1) === words[0]);
+            if (!item) {
+                console.error(`Error: nothing in the inbox is "${words[0]}". alma inbox lists what is, with its key.`);
+                process.exit(1);
+            }
+            const full = await api('GET', `/api/inbox/item?key=${encodeURIComponent(item.key)}`);
+            if (json) return console.log(JSON.stringify({ ...item, ...full }, null, 2));
+            console.log(`[${item.key}] ${head(item)}`);
+            for (const a of item.asks ?? []) {
+                console.log(`\n${a.from?.length ? `${a.from.join(' › ')} asks` : 'Asks'}, ${ago(a.at)}${a.expired ? ' (its turn is over; an answer starts a new one)' : ''}:`);
+                if (!a.ask) {
+                    console.log('  (its screen could not be read)');
+                    continue;
+                }
+                for (const t of [a.ask.title, a.ask.detail, a.ask.code]) if (t) console.log(`  ${t.replaceAll('\n', '\n  ')}`);
+                for (const q of a.ask.questions ?? []) {
+                    if (q.question && q.question !== a.ask.title) console.log(`  ${q.question}${q.multi ? ' (several may be chosen)' : ''}`);
+                    (q.options ?? []).forEach((o, n) => console.log(`    ${n + 1}. ${o.label}${o.description ? `: ${o.description}` : ''}`));
+                }
+            }
+            if (item.card) console.log(`\n${cardLine(item.card)}`);
+            const pr = full.pr ?? item.pr;
+            if (item.pr) console.log(`\n${prLine(item.pr)}`);
+            else if (pr?.url) console.log(`\nPull request #${pr.number}  ${pr.url}`);
+            if (full.you) console.log(`\nThe user said:\n  ${full.you.replaceAll('\n', '\n  ')}`);
+            if (full.says) console.log(`\n${item.key.startsWith('card:') ? 'The card says' : 'The reply'}:\n  ${full.says.replaceAll('\n', '\n  ')}`);
+            return;
+        }
+
+        if (json) return console.log(JSON.stringify(inbox, null, 2));
+        const off = items.filter(i => i.later > now);
+        const parts = [
+            ['To decide', items.filter(i => !(i.later > now) && i.group === 'decide')],
+            ['To read', items.filter(i => !(i.later > now) && i.group !== 'decide' && !i.seen)],
+            ['Read, still open', items.filter(i => !(i.later > now) && i.group !== 'decide' && i.seen)],
+            ['Put off', off],
+        ].filter(([, rows]) => rows.length);
+        if (!parts.length) return console.log('The inbox is empty: nothing waits for the user.');
+        for (const [n, [name, rows]] of parts.entries()) {
+            console.log(`${n ? '\n' : ''}${name} (${rows.length})`);
+            for (const i of rows) {
+                console.log(`- [${i.key}] ${head(i)}${i.later > now ? `, until ${new Date(i.later).toLocaleString('sv-SE').slice(0, 16)}` : ''}`);
+                const says = String(i.preview ?? '').replace(/\s+/g, ' ').trim();
+                if (says) console.log(`    ${says.length > 200 ? `${says.slice(0, 199)}…` : says}`);
+                if (i.card && !i.key.startsWith('card:')) console.log(`    ${cardLine(i.card)}`);
+                if (i.pr) console.log(`    ${prLine(i.pr)}`);
+            }
+        }
+        console.log('\nOne in full: alma inbox show <key>. Only the user answers, in Alma.');
+        return;
+    }
+
     if (cmd === 'board' || cmd === 'boards') {
         let sub = args[1];
         const rest = args.slice(2);
@@ -8928,6 +9126,16 @@ Without --squad: the squad of the project this folder is in.`;
             if (o.error) console.log(`It could not start: ${o.error}`);
         };
         const isOn = v => v === 'on' || v === 'true' || v === 'yes';
+        // A switch given bare (--autopilot) or with on/off after it: 'on' when
+        // bare, so the next word is never taken for its value.
+        const onOff = name => {
+            const i = rest.indexOf(name);
+            if (i < 0) return undefined;
+            const v = String(rest[i + 1] ?? '').toLowerCase();
+            const given = ['on', 'true', 'yes', 'off', 'false', 'no', 'none'].includes(v);
+            rest.splice(i, given ? 2 : 1);
+            return given ? v : 'on';
+        };
         // --sync-project off unlinks; a number, owner/number, owner/repo/number or a project URL links. --project-map
         // todo=Backlog,done=Shipped names the options columns stand for (off: the defaults again).
         const projectBody = (ref, field, map) => {
@@ -9027,10 +9235,8 @@ Without --squad: the squad of the project this folder is in.`;
                 }
                 out.verify = v;
             }
-            const apFlag = flag('--autopilot');
-            const apSwitch = apFlag !== undefined ? isOn(apFlag) : has('--autopilot');
-            const keepRev = flag('--keep-or-revert');
-            const keepRevSwitch = keepRev !== undefined ? isOn(keepRev) : has('--keep-or-revert');
+            const apFlag = onOff('--autopilot');
+            const keepRev = onOff('--keep-or-revert');
             const tracksN = flag('--tracks');
             const agentsList = flag('--agents');
             const evolve = has('--evolve');
@@ -9042,12 +9248,12 @@ Without --squad: the squad of the project this folder is in.`;
             const maxFails = flag('--max-fails');
             const rotateAccounts = has('--rotate-accounts');
             const notifyMode = flag('--notify');
-            const anyAp = apFlag !== undefined || apSwitch || keepRev !== undefined || keepRevSwitch || tracksN !== undefined || agentsList !== undefined || syncMode !== undefined || maxTime !== undefined || maxAttempts !== undefined || attemptTimeout !== undefined || maxCost !== undefined || maxFails !== undefined || rotateAccounts || notifyMode !== undefined;
-            if (apFlag === 'off' || apFlag === 'false' || apFlag === 'none') {
+            const anyAp = apFlag !== undefined || keepRev !== undefined || tracksN !== undefined || agentsList !== undefined || syncMode !== undefined || maxTime !== undefined || maxAttempts !== undefined || attemptTimeout !== undefined || maxCost !== undefined || maxFails !== undefined || rotateAccounts || notifyMode !== undefined;
+            if (apFlag !== undefined && !isOn(apFlag)) {
                 out.autopilot = { enabled: false };
             } else if (anyAp) {
                 const pol = { enabled: true };
-                if (keepRev !== undefined || keepRevSwitch) pol.keepOrRevert = keepRev !== undefined ? isOn(keepRev) : true;
+                if (keepRev !== undefined) pol.keepOrRevert = isOn(keepRev);
                 if (syncMode) pol.syncMode = syncMode;
                 if (maxTime !== undefined) pol.maxWallMinutes = Number(maxTime);
                 if (maxAttempts !== undefined) pol.maxAttempts = Number(maxAttempts);
@@ -9341,9 +9547,9 @@ Without --squad: the squad of the project this folder is in.`;
         if (sub === 'set') {
             const name = flag('--name');
             const parallel = flag('--parallel');
-            const follow = flag('--follow');
-            const worktrees = flag('--worktrees');
-            const project = flag('--project');
+            const follow = onOff('--follow');
+            const worktrees = onOff('--worktrees');
+            const project = onOff('--project');
             const pause = flag('--pause');
             const issues = flag('--issues');
             const issueLabel = flag('--issue-label');
@@ -9926,7 +10132,7 @@ Without --squad: the squad of the project this folder is in.`;
                 process.exit(1);
             }
             if (sub === 'new' && (body.pane || (!body.workspace && !body.cwd))) {
-                console.error('Usage: alma herdr new (--workspace <id|label|folder> | --cwd <folder>) [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy] [--model M] [--effort E] [--title T] ["<task>"]');
+                console.error('Usage: alma herdr new (--workspace <id|label|folder> | --cwd <folder>) [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy|dim] [--model M] [--effort E] [--title T] ["<task>"]');
                 process.exit(1);
             }
             if (sub === 'send' && (body.args || body.reasoningEffort)) {
@@ -11326,6 +11532,16 @@ Without --squad: the squad of the project this folder is in.`;
             console.log('Change these in Alma (Settings → Personal agent, or Routines → Rules on the phone).');
             return;
         }
+        if (sub === 'new-topic') {
+            const threadId = process.env.ALMA_THREAD_ID;
+            if (!threadId) {
+                console.error('Error: missing ALMA_THREAD_ID — alma personal new-topic runs inside the main conversation, whose commands carry it (missing_thread)');
+                process.exit(1);
+            }
+            await api('POST', '/api/personal/new-topic', { threadId });
+            console.log('Noted. Answer as usual; when the answer ends, this goes on in a new conversation.');
+            return;
+        }
         if (sub === 'main') {
             const threadId = rest[0] || process.env.ALMA_THREAD_ID;
             if (!threadId) {
@@ -11486,13 +11702,14 @@ Without --squad: the squad of the project this folder is in.`;
             if (Array.isArray(jobs) && jobs.length > 0) {
                 for (const j of jobs) {
                     const status = j.enabled ? '✅' : '⏸️';
+                    const pausedSuffix = j.enabled ? '' : '  paused';
                     const lastRun = j.lastRunAt ? formatDate(j.lastRunAt) : 'never';
                     const timezoneSuffix = j.scheduleType === 'cron' && j.payload?.timezone ? `  tz:${j.payload.timezone}` : '';
                     const modelSuffix = j.payload?.model ? `  model:${j.payload.model}` : '';
                     const effortSuffix = j.payload?.reasoningEffort ? `  effort:${j.payload.reasoningEffort}` : '';
                     const timeoutSuffix = typeof j.payload?.timeoutSeconds === 'number' ? `  timeout:${formatCronTimeout(j.payload.timeoutSeconds)}` : '';
                     console.log(
-                        `${status} ${j.id.slice(0, 8)}  ${j.name}  [${j.scheduleType}:${j.schedule}]${timezoneSuffix}${modelSuffix}${effortSuffix}${timeoutSuffix}  mode:${j.executionMode}  runs:${j.runCount}  last:${lastRun}`
+                        `${status} ${j.id.slice(0, 8)}  ${j.name}${pausedSuffix}  [${j.scheduleType}:${j.schedule}]${timezoneSuffix}${modelSuffix}${effortSuffix}${timeoutSuffix}  mode:${j.executionMode}  runs:${j.runCount}  last:${lastRun}`
                     );
                 }
             } else {
@@ -11527,6 +11744,7 @@ Without --squad: the squad of the project this folder is in.`;
                 console.error('  --timeout DURATION     time limit for one run (90, 45s, 30m, 2h; 30s–24h; 0/none = no limit).');
                 console.error('                         Default: cron.defaultTimeoutSeconds (600 s unless set). A run that hits it is');
                 console.error('                         stopped, recorded as failed, and a failure notice goes to --deliver-to.');
+                console.error('  --paused               create it paused; alma cron resume <id> starts it');
                 console.error('Examples:');
                 console.error('  alma cron add "morning-check" cron "0 9 * * *" --prompt "Check my emails"');
                 console.error('  alma cron add "deep-digest" cron "0 9 * * *" --prompt "Analyze daily news" --reasoning-effort high');
@@ -11545,6 +11763,7 @@ Without --squad: the squad of the project this folder is in.`;
             let explicitBot = false;
             for (let i = 5; i < args.length; i++) {
                 if (args[i] === '--mode' && args[i + 1]) body.executionMode = args[++i];
+                else if (args[i] === '--paused' || args[i] === '--disabled') body.enabled = false;
                 else if (args[i] === '--prompt' && args[i + 1]) body.payload.agentTurn = args[++i];
                 else if (args[i] === '--event' && args[i + 1]) body.payload.systemEvent = args[++i];
                 else if (args[i] === '--thread-id' && args[i + 1]) body.payload.threadId = args[++i];
@@ -11609,7 +11828,7 @@ Without --squad: the squad of the project this folder is in.`;
             const job = await api('POST', '/api/cron/jobs', body);
             const timezoneSuffix = job.scheduleType === 'cron' && job.payload?.timezone ? ` tz:${job.payload.timezone}` : '';
             const effortSuffix = job.payload?.reasoningEffort ? ` effort:${job.payload.reasoningEffort}` : '';
-            console.log(`✅ Job created: ${job.id} "${job.name}" [${job.scheduleType}:${job.schedule}]${timezoneSuffix}${effortSuffix}`);
+            console.log(`✅ Job created: ${job.id} "${job.name}" [${job.scheduleType}:${job.schedule}]${timezoneSuffix}${effortSuffix}${job.enabled === false ? ' paused' : ''}`);
             return;
         }
 
@@ -11708,7 +11927,7 @@ Without --squad: the squad of the project this folder is in.`;
             return;
         }
 
-        if (subcmd === 'enable' || subcmd === 'disable') {
+        if (['enable', 'disable', 'pause', 'resume'].includes(subcmd)) {
             const id = args[2];
             if (!id) {
                 console.error(`Usage: alma cron ${subcmd} <id>`);
@@ -11716,8 +11935,9 @@ Without --squad: the squad of the project this folder is in.`;
             }
             const jobs = await api('GET', '/api/cron/jobs');
             const match = resolveCronJob(jobs, id);
-            await api('POST', `/api/cron/jobs/${match.id}/toggle`, { enabled: subcmd === 'enable' });
-            console.log(`✅ Job ${subcmd}d: ${match.name}`);
+            const enabled = subcmd === 'enable' || subcmd === 'resume';
+            await api('POST', `/api/cron/jobs/${match.id}/toggle`, { enabled });
+            console.log(enabled ? `✅ Resumed: ${match.name}` : `⏸️ Paused: ${match.name} (alma cron resume ${match.id.slice(0, 8)} starts it again)`);
             return;
         }
 

@@ -142,6 +142,7 @@ type bdRunSummary struct {
 	CardTitle      string   `json:"cardTitle"`
 	Status         string   `json:"status"`
 	StatusReason   string   `json:"statusReason,omitempty"`
+	LandedCheck    string   `json:"landedCheck,omitempty"`
 	MetricName     string   `json:"metricName,omitempty"`
 	MetricUnit     string   `json:"metricUnit,omitempty"`
 	Direction      string   `json:"direction,omitempty"`
@@ -260,6 +261,7 @@ type bdRunState struct {
 	NextQueue      []bdNextIdea      `json:"nextQueue"`
 	LandedCommit   string            `json:"landedCommit,omitempty"`
 	LandedPR       string            `json:"landedPr,omitempty"`
+	LandedCheck    string            `json:"landedCheck,omitempty"`
 	StartedAt      string            `json:"startedAt"`
 	UpdatedAt      string            `json:"updatedAt"`
 	FinishedAt     string            `json:"finishedAt,omitempty"`
@@ -415,6 +417,7 @@ type bdState struct {
 	avail           bool           // it answered with boards: the entry shows
 	boards          []bdBoard
 	boardID         string // the board shown
+	wantCard        string // the card to open once the board is here
 	prefRead        bool
 
 	cards    []bdCard
@@ -808,6 +811,11 @@ func (a *App) bdFetchBoardOf(st *bdState) {
 			for i := range st.boards {
 				if st.boards[i].ID == id {
 					st.boards[i] = out.Board
+				}
+			}
+			if want := st.wantCard; want != "" {
+				if st.wantCard = ""; a.bdSt() == st && a.cvRoute() == bdRoute {
+					a.bdOpenCard(want)
 				}
 			}
 		})

@@ -563,3 +563,99 @@ func TestLeadHandoffAllAgentsAndRemoteProbe(t *testing.T) {
 	}
 }
 
+// TestLeadHandoffBackDialog: a conversation linked by a handoff can be
+// chosen itself; the agent, the computer and the folder go then, and only
+// its ref and the note are sent. Without links the dialog has no such
+// choice.
+func TestLeadHandoffBackDialog(t *testing.T) {
+	theme.RegisterFonts()
+	i18n.SetLanguage("en")
+	st := &herdr.Store{}
+	leadHandoffStoreHook = func(string) *herdr.Store { return st }
+	t.Cleanup(func() { leadHandoffStoreHook = nil })
+
+	a, _ := liveApp()
+	cwd := "/Users/me/code/app"
+	h := &a.leadHub().handoff
+	*h = leadHandoff{open: true, from: "herdr:w1:p2"}
+	targets := func(back ...api.LeadLinkRef) *api.LeadTargets {
+		return &api.LeadTargets{
+			Agents:       []api.LeadTargetAgent{{ID: "alma", Installed: true}, {ID: "claude", Installed: true}, {ID: "codex", Installed: true}, {ID: "pi", Installed: true}},
+			Computers:    []api.LeadTargetComputer{{ID: "ab12", Label: "Mac mini"}},
+			Cwd:          &cwd,
+			DefaultAgent: "codex",
+			Back:         back,
+		}
+	}
+	h.applyTargets(targets(), "", "/Users/me")
+
+	dark := false
+	tt := ui.NewTester(func(c *ui.Context) {
+		p := theme.Light()
+		if dark {
+			p = theme.Dark()
+		}
+		ui.Box(c).Fill().Background(p.Background).Children(func() { a.leadHandoffDialog(c, p) })
+	}, 640, 600)
+	tt.SetScale(2)
+	settle := func() {
+		for range 40 {
+			tt.Advance(16 * time.Millisecond)
+			tt.Frame()
+		}
+	}
+	shot := func(name string) {
+		if dir := os.Getenv("ALMA_SHOT_DIR"); dir != "" {
+			var b bytes.Buffer
+			_ = png.Encode(&b, tt.Image())
+			_ = os.WriteFile(filepath.Join(dir, name), b.Bytes(), 0o644)
+		}
+	}
+	settle()
+	if tt.HasText("New chat") || !tt.HasText("Agent") {
+		t.Fatalf("nothing is linked, so there is nothing to go back to: %q", tt.Texts())
+	}
+
+	h.applyTargets(targets(
+		api.LeadLinkRef{Ref: "herdr:w1:p1", Agent: "claude", Title: "Fix the upload test"},
+		api.LeadLinkRef{Ref: "herdr:ab12/w3:p4", Agent: "pi", Title: "Measure how long the first picture takes on a slow line, then write it down", Computer: &api.LeadComputer{ID: "ab12", Label: "Mac mini"}},
+	), "", "/Users/me")
+	for _, dark = range []bool{false, true} {
+		tt.SetDark(dark)
+		h.back = ""
+		settle()
+		shot(map[bool]string{false: "handoff-back-new-light.png", true: "handoff-back-new-dark.png"}[dark])
+		if !tt.HasText("New chat") || !tt.HasText("Agent") || !tt.HasText("Computer") || !tt.HasText("Advanced") {
+			t.Fatalf("a new chat should ask for its agent: %q", tt.Texts())
+		}
+		if got := h.to(); got.Ref != "" || got.Agent != "codex" || got.Cwd != cwd {
+			t.Fatalf("a new chat goes to %+v", got)
+		}
+		if err := tt.Click("Fix the upload test"); err != nil {
+			t.Fatal(err)
+		}
+		settle()
+		shot(map[bool]string{false: "handoff-back-light.png", true: "handoff-back-dark.png"}[dark])
+		if tt.HasText("Agent") || tt.HasText("Computer") || tt.HasText("Advanced") || !tt.HasText("Note") {
+			t.Fatalf("a linked chat keeps its own agent, computer and folder: %q", tt.Texts())
+		}
+		if got := h.to(); got != (api.LeadTo{Ref: "herdr:w1:p1"}) || !h.ready() {
+			t.Fatalf("a linked chat goes to %+v, ready %v", got, h.ready())
+		}
+	}
+	if err := tt.Click("New chat"); err != nil {
+		t.Fatal(err)
+	}
+	settle()
+	if h.back != "" || !tt.HasText("Agent") {
+		t.Fatalf("back to a new chat: %q %q", h.back, tt.Texts())
+	}
+	// A linked chat needs no agent here at all.
+	h.agent = ""
+	if h.ready() {
+		t.Fatal("a new chat without an agent is not ready")
+	}
+	if h.back = "herdr:w1:p1"; !h.ready() {
+		t.Fatal("a linked chat is ready without an agent")
+	}
+}

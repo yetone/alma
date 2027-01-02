@@ -67,7 +67,7 @@ func lzyleoRig(t *testing.T, screen *string) (*PaneExtras, *HerdrSleep, *float64
 			return obj("read", obj("text", *screen)), nil
 		},
 	}
-	x := &PaneExtras{Asleep: sl, PaneHealth: readers.PaneHealth, StaleBlocked: readers.StaleBlocked, AsleepScreen: readers.AsleepScreen}
+	x := &PaneExtras{Asleep: sl, PaneHealth: readers.PaneHealth, StaleBlocked: readers.StaleBlocked, AsleepScreen: readers.AsleepScreen, QuitScreen: readers.QuitScreen}
 	return x, sl, &now
 }
 
@@ -152,5 +152,45 @@ func TestJustWokenChatIsNotAdopted(t *testing.T) {
 	}
 	if sl.Has("hc:w1-4") {
 		t.Fatal("a just-woken chat was filed asleep again")
+	}
+}
+
+// A chat asleep on Windows, where the shell shows no notice: herdr names
+// its agent again for a moment, whose processes go one by one. It stays
+// asleep, with the session it slept with, and is not shown disconnected
+// once the last of them is gone (yetone/alma-releases#1150).
+func TestSleepingOnWindowsStaysAsleep(t *testing.T) {
+	const session = "3f6c1a52-aaaa-4bbb-8ccc-1234567890ab"
+	bye := "Resume with the command below:\n  agy --conversation " + session + "\n\n"
+	for name, c := range map[string]struct{ agent, screen string }{
+		"PowerShell, agy's resume command":       {"agy", bye + "PS C:\\work\\shop> "},
+		"cmd, agy's resume command":              {"agy", bye + "C:\\work\\shop>"},
+		"Git Bash, agy's resume command":         {"agy", bye + "me@pc ~/shop $ "},
+		"PowerShell, an agent that says nothing": {"pi", "PS C:\\work\\shop> "},
+	} {
+		screen := c.screen
+		x, sl, now := lzyleoRig(t, &screen)
+		e := objOf(asleepEntry("hc:w1-1"))
+		e.Set("agent", c.agent)
+		e.Set("agent_session", obj("agent", c.agent, "kind", "id", "value", session))
+		sl.Add(e)
+		stale := obj("pane_id", "hc:w1-1", "agent", c.agent, "agent_status", "idle", "cwd", "C:\\work\\shop")
+		gone := obj("pane_id", "hc:w1-1", "agent_status", "unknown", "cwd", "C:\\work\\shop")
+		for i, raw := range []any{stale, stale, stale, gone, gone, stale, gone} {
+			*now += 5_000
+			out := x.Extras("hc:w1-1", objOf(raw))
+			if out == nil || out.Val("sleeping") != true || out.Val("blocked_kind") != nil || routeField(out, "agent_session", "value") != session || !sl.Has("hc:w1-1") {
+				t.Fatalf("%s: pass %d: want it asleep, got %s (filed %v)", name, i, js(out), sl.Has("hc:w1-1"))
+			}
+		}
+		// It really runs again.
+		screen = bye + "PS C:\\work\\shop> agy --conversation " + session + "\n\n > \n\n  ? for shortcuts"
+		for i := 0; i < 4 && sl.Has("hc:w1-1"); i++ {
+			*now += 5_000
+			x.Extras("hc:w1-1", stale)
+		}
+		if sl.Has("hc:w1-1") {
+			t.Fatalf("%s: a chat whose agent runs again is still filed asleep", name)
+		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -172,6 +173,52 @@ func TestImagenWord(t *testing.T) {
 			t.Errorf("imagenWord(%q) != %v", s, want)
 		}
 	}
+}
+
+// Where models.dev never answers, a list answers within a second, a turn waits
+// 10 seconds from the refresh's start (not from its own), and nobody waits for
+// the refresh after a failed one.
+func TestStalledRefreshHoldsNobody(t *testing.T) {
+	var mu sync.Mutex
+	now := time.Unix(1_800_000_000, 0)
+	pass := func(d time.Duration) { mu.Lock(); now = now.Add(d); mu.Unlock() }
+	stall := make(chan struct{})
+	var calls atomic.Int32
+	c := &Catalog{Now: func() time.Time { mu.Lock(); defer mu.Unlock(); return now }, Fetch: func(context.Context, string, [][2]string) (any, error) {
+		calls.Add(1)
+		<-stall
+		return nil, errors.New("down")
+	}}
+	ctx := context.Background()
+	took := func(f func(context.Context)) time.Duration {
+		from := time.Now()
+		f(ctx)
+		return time.Since(from)
+	}
+	if d := took(c.WarmList); d < shortWait/2 || d > 4*time.Second {
+		t.Fatalf("the first list waited %v", d)
+	}
+	pass(shortWait)
+	if d := took(c.WarmList); d > shortWait/2 {
+		t.Errorf("the second list waited %v", d)
+	}
+	pass(noCacheWait - shortWait)
+	if d := took(c.Ensure); d > shortWait/2 {
+		t.Errorf("a turn 10 seconds into the refresh waited %v", d)
+	}
+	c.mu.Lock()
+	ch := c.inflight
+	c.mu.Unlock()
+	stall <- struct{}{}
+	<-ch
+	pass(fetchRetryBackoff + time.Second)
+	if d := took(c.Ensure); d > 4*time.Second {
+		t.Errorf("a turn waited %v for the refresh after a failed one", d)
+	}
+	if n := calls.Load(); n != 2 {
+		t.Errorf("%d fetches", n)
+	}
+	close(stall)
 }
 
 // A failed refresh is not retried within the backoff; a cold catalog then

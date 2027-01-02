@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -44,6 +45,8 @@ type cmpState struct {
 	// /api/models with capabilities (a.models only has the names).
 	models        []api.CmpModel
 	modelsSig     string
+	modelsTries   int // reads of the list that failed in a row
+	modelsTriedAt time.Time
 	modelsLoading bool
 
 	queue      map[string][]*cmpQueued
@@ -356,18 +359,67 @@ func (a *App) cmpLoadModels() {
 	if sig == s.modelsSig || s.modelsLoading || a.client == nil {
 		return
 	}
+	if s.modelsTries > 0 && time.Since(s.modelsTriedAt) < modelsRetryWait(s.modelsTries, s.modelOpen && len(s.models) == 0) {
+		return
+	}
 	s.modelsLoading = true
 	cl := a.client
 	go func() {
 		ms, err := cl.CmpModels(a.ctx)
 		a.update(func() {
 			s.modelsLoading = false
-			s.modelsSig = sig
-			if err == nil {
-				s.models = ms
+			if a.client != cl {
+				return
 			}
+			// A read that failed is read again. Taken as read, it left the
+			// picker with no model in it until the app was started again
+			// (GitHub: alma-releases#1185). The same goes for an answer with
+			// nothing in it while the app's own list, read from the same
+			// address, has models.
+			if err != nil || len(ms) == 0 && len(a.models) > 0 && s.modelsTries < modelsEmptyTries {
+				if err != nil {
+					log.Printf("composer models: %v", err)
+				}
+				s.modelsTries++
+				s.modelsTriedAt = time.Now()
+				a.modelsRetryWake(modelsRetryWait(s.modelsTries, s.modelOpen && len(s.models) == 0))
+				return
+			}
+			s.modelsTries = 0
+			s.modelsSig = sig
+			s.models = ms
 		})
 	}()
+}
+
+// modelsRetryFirst is the wait after the first failed read.
+var modelsRetryFirst = time.Second
+
+// modelsEmptyTries is how often an empty answer is asked for again.
+const modelsEmptyTries = 4
+
+// modelsRetryWait is how long the nth failed read of the models waits before
+// the next: 1, 2, 4 … 30 seconds, and 2 at most while someone is looking at
+// an empty picker.
+func modelsRetryWait(n int, looking bool) time.Duration {
+	d := 30 * time.Second
+	if n < 6 {
+		d = modelsRetryFirst << max(n-1, 0)
+	}
+	if looking {
+		d = min(d, 2*time.Second)
+	}
+	return d
+}
+
+// modelsRetryWake draws once more after d: a read that waits is asked for by
+// the composer's frame, and a still window draws none.
+func (a *App) modelsRetryWake(d time.Duration) {
+	time.AfterFunc(d+20*time.Millisecond, func() {
+		if a.ctx == nil || a.ctx.Err() == nil {
+			a.onUI(a.redrawAll)
+		}
+	})
 }
 
 func (a *App) cmpModel(key string) *api.CmpModel {
@@ -996,7 +1048,11 @@ func (a *App) cmpSubmit(key, text string) bool {
 	}
 	if rest, ok := cmpNewCommand(text); ok {
 		if bot := a.botDMFor(key); bot != nil {
-			a.botNewChat(bot.ID, rest) // bots_new_chat.go
+			if a.botTopicFor(key) != nil { // a topic's, never the bot's main chat
+				a.botNewTopic(bot.ID, key, rest) // bots_topics.go
+			} else {
+				a.botNewChat(bot.ID, rest) // bots_new_chat.go
+			}
 			return true
 		}
 	}
@@ -1004,15 +1060,8 @@ func (a *App) cmpSubmit(key, text string) bool {
 		a.cmpFork(key) // composer_fork_cmd.go
 		return true
 	}
-	if t, sel, changed, ok := a.cmpSkillCommand(key, text); ok {
+	if t, ok := a.cmpSkillCommand(key, text); ok { // composer_fork_cmd.go
 		text = t
-		if changed && key != "" {
-			a.cmpSkillCommandSend(key, text, sel) // composer_fork_cmd.go
-			return true
-		}
-		if changed {
-			a.cmp.skills[key] = &sel // the new thread is made with it
-		}
 	}
 	atts := a.cmpTakeReadyAtts(key, false)
 	if strings.TrimSpace(strings.ToLower(text)) == "/compact" {

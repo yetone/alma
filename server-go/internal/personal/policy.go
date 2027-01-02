@@ -37,6 +37,9 @@ type Settings struct {
 	DailyBudgetUsd *float64
 	Routing        Routing
 	AckReaction    *string
+	// NewTopics lets the main conversation start over by itself when the
+	// topic clearly changes (newtopic.go). Off unless the person turns it on.
+	NewTopics bool
 }
 
 type Routing struct {
@@ -104,6 +107,9 @@ func (s Settings) JS() *jsonx.Object {
 		o.Set("ackReaction", nil)
 	} else {
 		o.Set("ackReaction", *s.AckReaction)
+	}
+	if s.NewTopics {
+		o.Set("newTopics", true)
 	}
 	return o
 }
@@ -212,6 +218,7 @@ func NormalizeSettings(raw any) Settings {
 	}
 	out.ReportResults = boolField(raw, "reportResults", d.ReportResults)
 	out.Proactive = boolField(raw, "proactive", d.Proactive)
+	out.NewTopics = boolField(raw, "newTopics", d.NewTopics)
 	routing, _ := field(raw, "routing")
 	out.Routing = Routing{
 		Email:         boolField(routing, "email", d.Routing.Email),

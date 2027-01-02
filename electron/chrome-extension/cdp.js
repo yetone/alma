@@ -1,7 +1,10 @@
 // The DevTools protocol over chrome.debugger, one attachment per tab. A
-// tab is attached while a call works in it and let go 20s after the last
-// call ends, as Claude in Chrome does, so a site never sits for minutes
-// under a debugger with its focus emulated.
+// tab is attached while a call works in it and let go once the agent's
+// turn is over, or 20s after the last call ends, so a site never sits for
+// minutes under a debugger with its focus emulated. While any tab is
+// attached Chrome shows its bar ("… started debugging this browser") in
+// every window, above whatever the user reads: no extension can hide it,
+// so it goes as early, and comes as seldom, as the work allows.
 //
 // The page never learns it is driven. Runtime is left off (a page can
 // tell it is on: Chrome then reads what the page logs, and a logged
@@ -10,8 +13,16 @@
 // in an isolated world of its own, which the page's scripts can't see or
 // patch: nothing of Alma's shows in the page's own JavaScript.
 
-// let go this long after the last call in a tab ends
+// let go this long after the last call in a tab ends…
 const IDLE_MS = 20 * 1000;
+// …or this long, for an agent that came back soon after its tabs were let
+// go: each coming and going of Chrome's bar moves the user's page, so
+// slow work keeps the bar rather than have it blink
+const SLOW_MS = 60 * 1000;
+const SOON_MS = 2 * 60 * 1000;
+// a page may still open a window this long after a click, as long as
+// Chrome lets a click speak for the page, and only an attached tab tells
+const ACTED_MS = 5 * 1000;
 // a bound on one call (or a typing that goes on after its call)
 const BUSY_MS = 5 * 60 * 1000;
 const LOG_KEPT = 300;
@@ -41,11 +52,19 @@ export function state(tabId) {
       // a person's own hand in the tab, from Alma's Remote Browser on their
       // phone: person once they act in it, kept while they watch it
       kept: false, person: false,
+      by: "", // the agent's session that last worked in the tab
+      over: false, // that agent's turn is over
+      acting: 0, // actions going on in the page
+      opened: [], // tabs the page opened that no call has told of yet
+      leaving: null, // the debugger on its way out
     };
     tabs.set(tabId, t);
   }
   return t;
 }
+
+// known is what state holds of a tab, if Alma ever worked in it
+export function known(tabId) { return tabs.get(tabId); }
 
 export function forget(tabId) {
   const t = tabs.get(tabId);
@@ -77,10 +96,33 @@ export function dropKept() {
   for (const t of tabs.values()) if (t.kept) keep(t.tabId, false);
 }
 
+// when a tab was last let go with its agent still at work, and how long
+// tabs are held since
+let lapsed = 0;
+let holdMs = IDLE_MS;
+
 // lapse is a tab's clock running out
 function lapse(tabId) {
   const t = tabs.get(tabId);
-  if (t && !t.kept) detach(tabId);
+  if (!t || t.kept) return;
+  if (!t.over) lapsed = Date.now();
+  detach(tabId);
+}
+
+// rest starts the clock of a tab no call works in
+function rest(t) {
+  clearTimeout(t.idle);
+  t.idle = setTimeout(() => lapse(t.tabId), t.over ? Math.max(0, t.lastInput + ACTED_MS - Date.now()) : holdMs);
+}
+
+// finish lets the tabs of an agent whose turn is over go now, rather than
+// when their clocks run out
+export function finish(session) {
+  for (const t of tabs.values()) {
+    if (!session || t.by !== session) continue;
+    t.over = true;
+    if (t.attached && !t.busy && !t.typing && !t.kept) rest(t);
+  }
 }
 
 export async function attach(tabId) {
@@ -88,7 +130,10 @@ export async function attach(tabId) {
   clearTimeout(t.idle);
   t.idle = setTimeout(() => lapse(tabId), BUSY_MS);
   t.busy = true;
+  t.over = false;
+  if (t.leaving) await t.leaving;
   if (t.attached) return t;
+  if (!t.attaching && !attachedTabs().length) holdMs = Date.now() - lapsed < SOON_MS ? SLOW_MS : IDLE_MS;
   if (!t.attaching) {
     t.attaching = (async () => {
       try {
@@ -170,14 +215,13 @@ export function hold(tabId) {
   return true;
 }
 
-// release lets a tab a call used go IDLE_MS from now, unless typing goes
-// on in it. A tab no call used since is left on its clock.
+// release starts the clock of a tab a call used, unless typing goes on in
+// it. A tab no call used since is left on its clock.
 export function release(tabId) {
   const t = tabs.get(tabId);
   if (!t || !t.attached || !t.busy || t.typing || t.kept) return;
   t.busy = false;
-  clearTimeout(t.idle);
-  t.idle = setTimeout(() => lapse(tabId), IDLE_MS);
+  rest(t);
 }
 
 // releaseAll is release for every attached tab, once no call is running
@@ -185,16 +229,20 @@ export function releaseAll() {
   for (const id of tabs.keys()) release(id);
 }
 
-export async function detach(tabId) {
+export function detach(tabId) {
   const t = tabs.get(tabId);
-  if (!t || !t.attached) return;
+  if (!t) return Promise.resolve();
+  if (t.leaving || !t.attached) return t.leaving || Promise.resolve();
   clearTimeout(t.idle);
-  // the page's focus is its own again before the debugger goes
-  await send(tabId, "Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {});
-  t.attached = false;
-  t.kept = t.person = false;
-  try { await chrome.debugger.detach({ tabId }); } catch {}
-  changed();
+  // a call that comes meanwhile waits for this, then attaches anew
+  t.leaving = (async () => {
+    // the page's focus is its own again before the debugger goes
+    await send(tabId, "Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {});
+    t.attached = false;
+    t.kept = t.person = false;
+    try { await chrome.debugger.detach({ tabId }); } catch {}
+  })().finally(() => { t.leaving = null; changed(); });
+  return t.leaving;
 }
 
 // autoAttach asks for the sessions of the frames from other sites that a
@@ -210,6 +258,8 @@ async function child(t, sid) {
   await Promise.all([
     ...(t.console ? [send(t.tabId, "Runtime.enable", {}, sid)] : []),
     send(t.tabId, "Network.enable", {}, sid),
+    // tells of the windows this frame opens (behind.js)
+    send(t.tabId, "Page.enable", {}, sid),
   ]).catch(() => {});
   await autoAttach(t.tabId, sid);
 }

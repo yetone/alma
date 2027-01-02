@@ -249,12 +249,10 @@ class PromptPickTest {
         pick("design")
         field().performTextInput("fix the page")
         assertEquals("the token as it is drawn (ComposerMarks)", "/design fix the page", text())
-        assertEquals(listOf("d"), model.skillIds)
         field().performTextInputSelection(TextRange.Zero)
         field().performTextInput("/des")
         pick("design")
         assertEquals("fix the page", text())
-        assertEquals(emptyList<String>(), model.skillIds)
     }
 
     /** The computer didn't answer for its prompts at the first "/": they are

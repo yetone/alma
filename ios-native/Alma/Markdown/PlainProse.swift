@@ -27,6 +27,7 @@ final class PlainProse {
     struct Row {
         /// One, without a site, unless it has links to the web.
         let pieces: [Piece]
+        var letters: String { pieces.map { String($0.words.characters) }.joined() }
         /// 1–6 for a heading.
         var heading = 0
         var marker: Marker?
@@ -112,6 +113,7 @@ final class PlainProse {
     /// from code, known by their words.
     static func hasMarkInLink(_ markdown: String) -> Bool {
         let s = Array(markdown.utf8), tick = UInt8(ascii: "`"), open = UInt8(ascii: "["), close = UInt8(ascii: "]")
+        let joiner = Array(String(WebLinks.joiner).utf8)
         func isEscaped(_ i: Int) -> Bool {
             var n = 0
             while i - n - 1 >= 0, s[i - n - 1] == UInt8(ascii: "\\") { n += 1 }
@@ -128,7 +130,7 @@ final class PlainProse {
             }
             guard marked else { continue }
             // With an icon before it, it is a link the writer made.
-            guard j == 0 || j > 0 && s[j - 1] != UInt8(ascii: ")"), i - j > 3, s[j + 1] == tick, s[i - 1] == tick else { return true }
+            guard j == 0 || j > 0 && s[j - 1] != UInt8(ascii: ")") && !s[..<j].suffix(joiner.count).elementsEqual(joiner), i - j > 3, s[j + 1] == tick, s[i - 1] == tick else { return true }
             let words = String(decoding: s[(j + 2)..<(i - 1)], as: UTF8.self)
             let address = String(decoding: s[(i + 2)...].prefix { $0 != UInt8(ascii: ")") }, as: UTF8.self)
             guard words == address || "http://" + words == address, let url = URL(string: address), CodeURL.isMade(url) else { return true }
@@ -272,10 +274,11 @@ struct PlainProseView: View {
             words(row)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, row.heading == 1 ? 4 : row.heading == 2 ? 2 : 0)
+                .heldPlace(.whole) { row.letters }
         } else if cite != nil || find != nil {
-            paragraph(row).citeMarkable { row.pieces.map { String($0.words.characters) }.joined() }
+            paragraph(row).citeMarkable { row.letters }
         } else {
-            paragraph(row)
+            paragraph(row).heldPlace(.whole) { row.letters }
         }
     }
 
@@ -440,7 +443,9 @@ struct PlainLook {
                 isAfterIcon = true
                 continue
             }
-            defer { isAfterIcon = false }
+            // What holds the icon to its link is not the link yet.
+            let isHeld = isAfterIcon && run.link == nil && text[run.range].characters.elementsEqual([WebLinks.joiner])
+            defer { isAfterIcon = isHeld }
             var intent = run.inlinePresentationIntent ?? []
             guard intent.isDisjoint(with: [.inlineHTML, .blockHTML]),
                   breaks || intent.isDisjoint(with: [.lineBreak, .softBreak]) else { return false }

@@ -291,7 +291,7 @@ data class BoardAutopilotPolicy(
         if (syncMode.isNotEmpty()) put("syncMode", syncMode)
         if (maxAttempts > 0) put("maxAttempts", maxAttempts)
         if (maxWallMinutes > 0) put("maxWallMinutes", maxWallMinutes)
-        if (maxCostUsd > 0) put("maxCostUsd", maxCostUsd)
+        if (maxCostUsd != 0.0) put("maxCostUsd", maxCostUsd)
     }
 
     companion object {
@@ -1112,6 +1112,10 @@ class BoardStore(private val scope: CoroutineScope, private val memory: KeyValue
     val runsOverviews = mutableStateMapOf<String, BoardRunsOverview>()
     val runDetails = mutableStateMapOf<String, BoardRunDetail>()
     private var listJob: Job? = null
+
+    /** A card to open once its board is on show (from the inbox). */
+    data class Wanted(val board: String, val card: String)
+    var wanted by mutableStateOf<Wanted?>(null)
 
     fun revision(id: String): Int = revisions[id] ?: 0
 

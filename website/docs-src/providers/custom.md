@@ -4,14 +4,14 @@ Alma supports any OpenAI-compatible API, allowing you to use local models, proxi
 
 ## Setup
 
-1. In Alma, go to **Settings** → **Providers** → **Add Provider**
-2. Select **Custom** as the provider type
+1. In Alma, go to **Settings** → **Providers**
+2. Click **+** beside the search field → **Add custom provider**
 3. Configure your settings:
-   - **Name**: A display name
+   - **Provider name**: A display name
    - **Base URL**: Your API endpoint
-   - **API Key**: Authentication key (if required)
-4. Click **Save**
-5. Manually add your model IDs
+   - **API key**: Authentication key (if required)
+4. Click **Add provider**
+5. Click **Fetch** beside **Models**, or **Add** to type a model ID yourself
 
 ## Compatible Services
 

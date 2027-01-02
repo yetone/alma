@@ -91,8 +91,9 @@ func rtcIceServers(v any) []webrtc.ICEServer {
 
 // rtcAnswer answers offer, sending the answer and the candidates with
 // send. It returns once the answer is sent.
-// hevc also answers H.265 4:4:4 (what this side asked the host for).
-func rtcAnswer(offer string, iceServers []webrtc.ICEServer, frames *rtcFrames, send func(any), first, lost, shown func(), hevc, motion bool) (*rtcPeer, error) {
+// hevc also answers H.265 4:4:4 (what this side asked the host for);
+// sound, when not nil, takes the host's sound too.
+func rtcAnswer(offer string, iceServers []webrtc.ICEServer, frames *rtcFrames, send func(any), first, lost, shown func(), hevc, motion bool, sound *liveSound) (*rtcPeer, error) {
 	me := &webrtc.MediaEngine{}
 	fb := []webrtc.RTCPFeedback{{Type: "goog-remb"}, {Type: "transport-cc"}, {Type: "ccm", Parameter: "fir"}, {Type: "nack"}, {Type: "nack", Parameter: "pli"}}
 	if hevc && rtcNewHEVCDecoder != nil {
@@ -111,6 +112,14 @@ func rtcAnswer(offer string, iceServers []webrtc.ICEServer, frames *rtcFrames, s
 			return nil, err
 		}
 	}
+	if sound != nil {
+		if err := me.RegisterCodec(webrtc.RTPCodecParameters{
+			RTPCodecCapability: webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: SlOpusRate, Channels: SlOpusChannels, SDPFmtpLine: "minptime=10;useinbandfec=1"},
+			PayloadType:        z4OpusPT,
+		}, webrtc.RTPCodecTypeAudio); err != nil {
+			return nil, err
+		}
+	}
 	ir := &interceptor.Registry{}
 	// Send transport-wide congestion control RTCP feedback so the host's GCC
 	// bandwidth estimator gets real arrival deltas and ramps cleanly.
@@ -120,7 +129,7 @@ func rtcAnswer(offer string, iceServers []webrtc.ICEServer, frames *rtcFrames, s
 	if err := webrtc.RegisterDefaultInterceptors(me, ir); err != nil {
 		return nil, err
 	}
-	se := webrtc.SettingEngine{}
+	se := rtcSettings(false)
 	rn, cancelNet := newRTCCancelNet()
 	if rn != nil {
 		se.SetNet(rn)
@@ -163,6 +172,8 @@ func rtcAnswer(offer string, iceServers []webrtc.ICEServer, frames *rtcFrames, s
 			p.hevc = true
 			p.mu.Unlock()
 			go p.play(tr, true)
+		case strings.EqualFold(mt, webrtc.MimeTypeOpus) && sound != nil:
+			go p.hear(tr, sound)
 		}
 	})
 	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: offer}); err != nil {

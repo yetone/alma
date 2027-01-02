@@ -132,7 +132,7 @@ func typedModel(pr typedProvider, modelID string, fetch providerutils.FetchFunc,
 		if pr.Type == "ollama" && key == "" {
 			key = "ollama" // apiKey || 'ollama'
 		}
-		return openaicompat.New(openaicompat.Settings{Name: d.name, BaseURL: base, APIKey: key, Fetch: fetch}).ChatModel(modelID), nil
+		return openaicompat.New(openaicompat.Settings{Name: d.name, BaseURL: base, APIKey: key, Fetch: RefusedParams(modelID, fetch)}).ChatModel(modelID), nil
 	}
 	switch pr.Type {
 	case "google":
@@ -172,7 +172,7 @@ func typedModel(pr typedProvider, modelID string, fetch providerutils.FetchFunc,
 			ResourceName:           azureResourceName(pr.BaseURL),
 			APIKey:                 pr.APIKey,
 			UseDeploymentBasedURLs: !pr.IsResponseAPI,
-			Fetch:                  azureTestFetch(fetch),
+			Fetch:                  RefusedParams(modelID, azureTestFetch(fetch)),
 		}
 		if !pr.IsResponseAPI {
 			s.APIVersion = pr.APIVersion
@@ -194,7 +194,7 @@ func typedModel(pr typedProvider, modelID string, fetch providerutils.FetchFunc,
 			return googleModel(), nil
 		default:
 			// createOpenAI(...)(modelId): the Responses API in @ai-sdk/openai 4.
-			return openai.New(openai.Settings{APIKey: pr.APIKey, BaseURL: pr.BaseURL, Fetch: fetch}).Responses(modelID), nil
+			return openai.New(openai.Settings{APIKey: pr.APIKey, BaseURL: pr.BaseURL, Fetch: RefusedParams(modelID, fetch)}).Responses(modelID), nil
 		}
 	}
 	return nil, fmt.Errorf("provider type %s does not stream in Go", pr.Type)

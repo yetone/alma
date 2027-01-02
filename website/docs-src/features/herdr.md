@@ -31,9 +31,9 @@ Alma also reads your login shell's environment, so a herdr started from a termin
 
 Pick a pane in the sidebar and Alma shows the agent's session as a conversation instead of a terminal:
 
-- **Claude Code**, **Codex**, **pi**, **omp**, **Antigravity** (agy), **OpenCode**, **Grok Build** and **CodeBuddy Code** transcripts are read directly, with tool calls, subagents and file changes laid out in order. Any other agent shows as its live terminal.
+- **Claude Code**, **Codex**, **pi**, **omp**, **Antigravity** (agy), **OpenCode**, **Grok Build**, **CodeBuddy Code** and **Dim** (dima) transcripts are read directly, with tool calls, subagents and file changes laid out in order. Any other agent shows as its live terminal.
 - Type in the composer to answer. What you send goes to the agent in its pane, as if you had typed it there.
-- Pick the agent's model and reasoning effort under the composer, for Claude Code, Codex, OpenCode 2 and others that can switch.
+- Pick the agent's model and reasoning effort under the composer, for Claude Code, Codex, OpenCode 2, Dim and others that can switch.
 - Switch to the **screen** view any time to see the real terminal.
 
 ## Who needs you
@@ -81,6 +81,19 @@ Everything herdr has, Alma has too:
 - The computer at the bottom right of the sidebar is the one you see. Click it to switch to another or add one.
 - **Worktree…** in a workspace's menu gives every new chat its own copy of the code, on a branch of its own. If the folder isn't a repository but holds a few side by side, such as `api` and `web`, a chat gets a worktree of each, all on the same new branch, with files like `AGENTS.md` copied along.
 
+## Find what was said
+
+Search looks at what you and the agents said, not just at the names of chats. The words don't have to be in one message: "login cafe" finds the chat where you wrote one and the agent the other.
+
+- **On the computer**: type in search (⌘K, or Ctrl+K). For chats that are closed, choose **Past chats…** in the menu of the filter icon beside the list's tabs.
+- **On the phone**: the search field over the agents list. Closed chats are behind the **Archived** row in that list, with a search of their own.
+
+Past chats are the ones you archived, and the Claude Code, Codex and Antigravity sessions from the last 60 days in the folders of your workspaces, up to 20 a folder. Open one to go on with it. Alma reads the agents' own session files on that computer when you search; it keeps no copy of them and sends nothing out.
+
+## Let one agent go on where another stopped
+
+**Hand off…** in a chat's menu gives the last messages, word for word, to another agent or another computer, and back again. To have one chat direct several agents, switch on **Lead mode** in the same menu. Both are on the [Lead](/features/lead) page.
+
 ## Herdr Core and the herdr TUI
 
 Alma runs agents in Herdr Core. If you already have chats in the herdr TUI, a note above the list offers to move them.
@@ -94,9 +107,11 @@ Alma runs agents in Herdr Core. If you already have chats in the herdr TUI, a no
 
 One Alma can drive the agents of several computers. In **Add computer…**, paste the pairing link from **Settings › Remote Access** in Alma on the other computer. Alma connects straight over the local network when it can, and through the end-to-end encrypted Alma relay otherwise.
 
-A computer without Alma works too, as long as you can `ssh` to it: enter `user@host` (or a name from your `~/.ssh/config`) in the same dialog. If it wants a password, the dialog asks once and uses it to put this computer's SSH key there; Alma doesn't keep it. If Herdr Core isn't there yet, Alma offers to install it. That computer then shows in **New Workspace**, where you pick its folder and an agent installed on it; what runs there goes on when your own computer sleeps. This needs Herdr Core on the computer Alma runs on, and is for macOS and Linux computers at the other end. **Delete** on a chat there ends it on that computer and leaves the agent's own session files in place. New worktrees and model choices aren't offered there yet.
+A computer without Alma works too, as long as you can `ssh` to it: enter `user@host` (or a name from your `~/.ssh/config`) in the same dialog. If it wants a password, the dialog asks once and uses it to put this computer's SSH key there; Alma doesn't keep it. If Herdr Core isn't there yet, Alma offers to install it. That computer then shows in **New Workspace**, where you pick its folder and an agent installed on it; what runs there goes on when your own computer sleeps. This needs Herdr Core on the computer Alma runs on, and is for macOS and Linux computers at the other end. **Delete** on a chat there ends it on that computer and leaves the agent's own session files in place. **Archive** works too: this computer keeps the entry, and opening it again resumes the session over there. Claude Code and Codex chats whose tab was closed on that computer are listed under **Past chats**, for the folders you have open there. **Changes** and **Commit** work for a chat there as well: status, diffs, staging, commits and pushes run on that computer, with its own git and its own sign-ins. New worktrees and model choices aren't offered there yet.
 
 To see the list computer by computer, click the filter icon beside the list's tabs on the desktop and choose **Group and sort › Group by workspace**: each computer you reach over SSH gets a heading with its workspaces under it, and the **+** on the heading starts a workspace there.
+
+**Remote Screen** shows a paired computer's screen in Alma and lets you control it, with its sound when it is a Mac. The buttons at the top right of the picture take it out of Alma: **Picture in Picture** keeps it small and on top of your other windows, **Open in New Window** gives it a window of its own. **Bring Back** returns it to Alma without reconnecting; closing the window ends the connection.
 
 ## On iPhone and Android
 
@@ -104,7 +119,7 @@ The iPhone app (in beta, through [TestFlight](https://testflight.apple.com/join/
 
 - Read and answer every agent, and start new ones.
 - Get a push notification when an agent needs you. For an approval it names the command and what it is for, with Allow and Deny under it.
-- **Remote Screen**: see and control the computer's screen from the phone, on macOS, Windows or Linux. A Mac needs Screen Recording and Accessibility allowed for Alma; GNOME and KDE on Wayland ask once, on the computer, to share the screen (turn on Allow Remote Interaction there).
+- **Remote Screen**: see and control the computer's screen from the phone, on macOS, Windows or Linux. Picture in Picture keeps the screen in view while you use other apps. A Mac needs Screen Recording and Accessibility allowed for Alma; GNOME and KDE on Wayland ask once, on the computer, to share the screen (turn on Allow Remote Interaction there).
 - **Simulator**: watch and drive an iOS Simulator or Android emulator running on that computer.
 
 ## Troubleshooting

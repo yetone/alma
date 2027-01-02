@@ -213,12 +213,23 @@ type hdMachRow struct {
 }
 
 // hdMachFiles is the dock's body for a pane on another machine: its
-// folder's tree beside the file picked, on the Files tab; the other tabs
-// need this computer's workspace and say so.
+// folder's tree beside the file picked, on the Files tab, the chat's own
+// writes on the Changes tab and the folder's git on the Commit tab; the other
+// tabs need this computer's workspace and say so.
 func (a *App) hdMachFiles(c *ui.Context, p *theme.Palette, s *artState) {
 	m := s.hdMach
-	if s.tab != artTabFiles {
-		a.artHdUnavailable(c, p, i18n.T("artifactsUi.hdMachineFilesOnly", "For a chat on {{machine}}, only its files can be shown here.", "machine", m.machine))
+	switch {
+	case s.tab == artTabDiff:
+		a.artChangesTab(c, p, s)
+		return
+	case s.tab == artTabCommit && s.gitp.noRoute && s.gitp.ws == s.gitWS():
+		a.artHdUnavailable(c, p, i18n.T("artifactsUi.hdMachineGitOld", "Update Alma on the computer that connects to {{machine}} to see its commits here.", "machine", m.machine))
+		return
+	case s.tab == artTabCommit:
+		a.artCommitTabSafe(c, p, s)
+		return
+	case s.tab != artTabFiles:
+		a.artHdUnavailable(c, p, i18n.T("artifactsUi.hdMachineFilesOnly", "For a chat on {{machine}}, only its files and changes can be shown here.", "machine", m.machine))
 		return
 	}
 	if s.files.pending != "" {
@@ -315,6 +326,18 @@ func (a *App) hdMachTreeRow(c *ui.Context, p *theme.Palette, m *hdMachSt, r hdMa
 			a.hdMachOpen(m, r.path)
 		}
 	}
+	row.ContextMenu(func(menu *ui.Menu) {
+		if menu.Item(i18n.T("references.actions.referenceFile", "Mention in chat")).Chosen() {
+			a.hdMachMention(m, r)
+		}
+		menu.Separator()
+		if menu.Item(i18n.T("fileExplorer.contextMenu.copyRelativePath", "Copy Relative Path")).Chosen() {
+			c.WriteClipboard(hdcRelPath(r.path, m.root))
+		}
+		if menu.Item(i18n.T("fileExplorer.contextMenu.copyAbsolutePath", "Copy Absolute Path")).Chosen() {
+			c.WriteClipboard(r.path)
+		}
+	})
 	d := m.dirs[r.path]
 	row.Children(func() {
 		if r.dir {
@@ -340,6 +363,23 @@ func (a *App) hdMachTreeRow(c *ui.Context, p *theme.Palette, m *hdMachSt, r hdMa
 		ui.Text(c.Key("err:"+r.path), d.err).FillWidth().PaddingStart(float32(r.level+1)*12 + 8 + 16.25).PaddingEnd(6.5).
 			FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start)
 	}
+}
+
+// hdMachMention puts @path of r into the chat's composer, as the agent on
+// that machine reads it: relative to its folder (GitHub: #1764).
+func (a *App) hdMachMention(m *hdMachSt, r hdMachRow) {
+	sel := a.hdcSelection()
+	if sel == nil || artHdOwnerOf(sel) != m.owner {
+		return
+	}
+	p := hdcRelPath(r.path, m.root)
+	if r.dir {
+		p += "/"
+	}
+	d := a.hdcSt().draft(sel.HostID + ":" + sel.Pane.ID)
+	d.text = outMention(d.text, p)
+	d.caret, d.focus = len([]rune(d.text)), true
+	a.hdQuoteShowChat()
 }
 
 func (a *App) hdMachPreview(c *ui.Context, p *theme.Palette, m *hdMachSt) {

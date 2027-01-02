@@ -130,7 +130,7 @@ func StartWith(ctx context.Context, opts Options) (*Server, error) {
 		opts.EnvLater = nil
 	}
 	s := &Server{BaseURL: base, Port: port, Owned: true}
-	exited, err := s.fa6Spawn(l, opts)
+	exited, err := s.bz1Spawn(ctx, l, opts) // bz1_busy.go
 	if err != nil {
 		return nil, err
 	}

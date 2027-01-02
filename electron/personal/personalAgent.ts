@@ -1974,7 +1974,7 @@ export class PersonalAgent implements PersonalAgentApi {
     }
 
     private changed(): void {
-        this.host?.broadcast('personal_state_changed', {});
+        this.host?.broadcast('personal_state_changed', { mainThreadId: this.settings().threadId });
     }
 
     /** Something it shows beside its runs changed (a herdr chat it follows): clients refetch. */

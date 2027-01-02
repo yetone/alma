@@ -97,6 +97,40 @@ func (h *doneHost) serve(t *testing.T) *Store {
 	return st
 }
 
+// What a chat put away still asks is counted nowhere: marked Done or Later
+// itself, or under one that is.
+func TestPutAwayIsNoAttention(t *testing.T) {
+	ask := func(id, tab, parent string) Pane {
+		return Pane{ID: id, TabID: tab, Agent: "claude", AgentStatus: StatusBlocked, Parent: parent}
+	}
+	now := time.Now().UnixMilli()
+	st := State{
+		Snapshot: Snapshot{
+			Tabs:  []Tab{{ID: "t1"}, {ID: "t2"}, {ID: "t3"}, {ID: "t4"}, {ID: "t5"}, {ID: "t6"}},
+			Panes: []Pane{ask("p1", "t1", ""), ask("p2", "t2", "p1"), ask("p3", "t3", "p2"), ask("p4", "t4", ""), ask("p5", "t5", ""), ask("p6", "t6", "p5")},
+		},
+	}
+	for _, tc := range []struct {
+		name        string
+		done, later map[string]int64
+		want        int
+	}{
+		{"none", nil, nil, 6},
+		{"done with the ones under it", map[string]int64{"t1": 5}, nil, 3},
+		{"a mark on one under another", map[string]int64{"t6": 5}, nil, 6},
+		{"later", nil, map[string]int64{"t4": now + 60_000, "t5": now - 1}, 5},
+		{"both", map[string]int64{"t1": 5}, map[string]int64{"t5": now + 60_000}, 1},
+	} {
+		st.DoneTabs, st.Later = tc.done, tc.later
+		if got := AttentionCount(&st); got != tc.want {
+			t.Errorf("%s: %d, want %d", tc.name, got, tc.want)
+		}
+	}
+	// A ring of parents ends.
+	st.Snapshot.Panes[0].Parent = "p3"
+	AttentionCount(&st)
+}
+
 func doneWait(t *testing.T, st *Store, what string, ok func(State) bool) {
 	t.Helper()
 	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {

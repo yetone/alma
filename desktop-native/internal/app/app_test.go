@@ -24,6 +24,7 @@ func mustMsg(id, role, text string, depth int) api.Message {
 }
 
 func liveApp() (*App, *threadState) {
+	forgetDocks()
 	a := New()
 	a.threadsReady = true
 	a.threads = []api.Thread{{ID: "t1", Title: "Hello", UpdatedAt: time.Now().UTC().Format(time.RFC3339)}}

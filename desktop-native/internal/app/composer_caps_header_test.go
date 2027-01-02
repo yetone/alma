@@ -72,6 +72,17 @@ func TestCmpSkillsHeaderMatchesTools(t *testing.T) {
 	if s := a.cmpSkills("t1"); s.auto || len(s.ids) != 0 {
 		t.Fatalf("Clear all in the skills tab left %+v", s)
 	}
+	// ticked skills are the whole chat's: the line says so, and how to use
+	// one for a message only (X: @zyh6036)
+	tt.Frame()
+	if dir := os.Getenv("ALMA_SHOT_DIR"); dir != "" {
+		var b bytes.Buffer
+		_ = png.Encode(&b, tt.Image())
+		_ = os.WriteFile(filepath.Join(dir, "caps-picked.png"), b.Bytes(), 0o644)
+	}
+	if !tt.HasText("整个对话只用勾选的技能。只想用一次，就在消息里输入 / 点名。") {
+		t.Fatalf("no line about picked skills: %q", tt.Texts())
+	}
 	// the group's select button, as in the tools tab
 	var gb ui.Rect
 	for _, r := range tt.FindAll("全选该分类") {

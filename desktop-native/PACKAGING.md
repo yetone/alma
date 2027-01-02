@@ -704,7 +704,10 @@ and its helpers copied verbatim. Logs are in `z1-out/e2e/`.
   (macOS, Linux; the AppImage guard included) or
   `%LOCALAPPDATA%\Alma\bin\alma.cmd` plus that folder on the user's PATH,
   pointed at the bundle's bun and `resources/cli/alma`, as Electron did. A
-  development build (no bundled CLI) writes none.
+  development build (no bundled CLI) writes none. Windows also gets
+  `alma.exe` (`cmd/almaexe`, packaged as `resources/cli/bin/alma.exe`) with
+  `alma.target` beside it: shells take it before `alma.cmd`, which cuts a
+  message at its first line break.
 - Never run with real credentials: Developer ID signing and notarization
   (`ALMA_MAC_SIGN_IDENTITY` + `APPLE_*`), Authenticode
   (`WIN_CSC_LINK`, `ALMA_WIN_SIGN_COMMAND`, and the updater's same-signer installer check

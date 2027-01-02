@@ -99,6 +99,10 @@ type hubSession struct {
 	s     *Service
 	ctx   context.Context
 	wrote bool
+	// ownWords: what is sent are Alma's words (taskRequest.ownWords).
+	ownWords bool
+	// opensWith are flags a restart adds to the agent's own (DimChats.Reopen).
+	opensWith []string
 }
 
 func (s *Service) session(r *http.Request) *hubSession {
@@ -600,7 +604,7 @@ func followRefusal(thread, follower string) *jsonx.Object {
 // taskAgents are the kinds a herdr tab can start (electron/herdr/installed-agents.ts
 // HERDR_AGENT_KINDS), so `alma herdr new --agent omp` opens what the New Tab
 // menu does (Discord: morosoph).
-var taskAgents = []string{"claude", "codex", "pi", "omp", "amp", "opencode", "devin", "hermes", "agy", "grok", "codebuddy"}
+var taskAgents = []string{"claude", "codex", "pi", "omp", "amp", "opencode", "devin", "hermes", "agy", "grok", "codebuddy", "dim"}
 
 // task is POST /api/herdr/task: a task for a herdr chat.
 func (s *Service) task(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
@@ -610,7 +614,7 @@ func (s *Service) task(w http.ResponseWriter, r *http.Request, body []byte, over
 	}
 	agent := trimmedStr(b.Val("agent"))
 	if agent != "" && !slices.Contains(taskAgents, agent) {
-		rpcError(w, r, 400, "bad_request", "agent is claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok or codebuddy")
+		rpcError(w, r, 400, "bad_request", "agent is claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok, codebuddy or dim")
 		return nil
 	}
 	h := s.session(r)
@@ -733,6 +737,7 @@ func (s *Service) startTask(h *hubSession, b *jsonx.Object, followTask *string) 
 		callerPane:      callerPane,
 		parentPane:      normalizePaneRef(trimmedStr(b.Val("parent_pane"))),
 		leadPane:        normalizePaneRef(trimmedStr(b.Val("lead_pane"))),
+		ownWords:        h.ownWords,
 	})
 	if err != nil {
 		return nil, nil, err
@@ -1118,6 +1123,39 @@ type restartRun struct {
 	err     error
 }
 
+// restartOnce opens a pane's agent again, once at a time: asked while one
+// runs, it is that one's answer that comes (mine=false).
+func (s *Service) restartOnce(h *hubSession, pane string, restart func() (string, error)) (run *restartRun, mine bool) {
+	s.restartMu.Lock()
+	defer s.restartMu.Unlock()
+	if s.restarting == nil {
+		s.restarting = map[string]*restartRun{}
+	}
+	if run = s.restarting[pane]; run != nil {
+		return run, false
+	}
+	run = &restartRun{done: make(chan struct{})}
+	s.restarting[pane] = run
+	go func() {
+		// Node's watcher keeps the agent's exit for the restart, not
+		// for noteAgentExits (svc.restarting).
+		h.markRestarting(pane, true)
+		if s.Runtime != nil && s.Runtime.Sources != nil {
+			s.Runtime.Sources.Readers.ClearPaneHealth(pane)
+		}
+		run.session, run.err = restart()
+		s.restartMu.Lock()
+		delete(s.restarting, pane)
+		s.restartMu.Unlock()
+		h.markRestarting(pane, false)
+		if !errors.Is(run.err, errHubDefer) {
+			h.kick()
+		}
+		close(run.done)
+	}()
+	return run, true
+}
+
 // restartAgentRoute is POST /api/herdr/restart-agent; one restart per
 // pane, and asking again while it runs gets the same answer.
 func (s *Service) restartAgentRoute(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
@@ -1145,42 +1183,17 @@ func (s *Service) restartAgentRoute(w http.ResponseWriter, r *http.Request, body
 		rpcError(w, r, 400, "bad_request", "expected {pane_id, then_prompt?}")
 		return nil
 	}
-	s.restartMu.Lock()
-	if s.restarting == nil {
-		s.restarting = map[string]*restartRun{}
-	}
-	run := s.restarting[pane]
-	if run == nil {
-		run = &restartRun{done: make(chan struct{})}
-		s.restarting[pane] = run
-		h := s.session(r)
-		go func() {
-			// Node's watcher keeps the agent's exit for the restart, not
-			// for noteAgentExits (svc.restarting).
-			h.markRestarting(pane, true)
-			if s.Runtime != nil {
-				if s.Runtime.Sources != nil {
-					s.Runtime.Sources.Readers.ClearPaneHealth(pane)
-				}
-				if s.Runtime.Sleep != nil {
-					s.Runtime.SleepOf(pane).Wake(pane, -1)
-				}
-			}
-			run.session, run.err = h.restartAgentWithOptions(pane, then, fallbackAgent, fallbackSession, permMode)
-			if run.err == nil && permMode != "" && s.Runtime != nil {
-				s.Runtime.SetPanePermHint(pane, permMode)
-			}
-			s.restartMu.Lock()
-			delete(s.restarting, pane)
-			s.restartMu.Unlock()
-			h.markRestarting(pane, false)
-			if !errors.Is(run.err, errHubDefer) {
-				h.kick()
-			}
-			close(run.done)
-		}()
-	}
-	s.restartMu.Unlock()
+	h := s.session(r)
+	run, _ := s.restartOnce(h, pane, func() (string, error) {
+		if s.Runtime != nil && s.Runtime.Sleep != nil {
+			s.Runtime.SleepOf(pane).Wake(pane, -1)
+		}
+		session, err := h.restartAgentWithOptions(pane, then, fallbackAgent, fallbackSession, permMode)
+		if err == nil && permMode != "" && s.Runtime != nil {
+			s.Runtime.SetPanePermHint(pane, permMode)
+		}
+		return session, err
+	})
 	<-run.done
 	if run.err != nil {
 		if !errors.Is(run.err, errHubDefer) {
@@ -1237,35 +1250,14 @@ func (s *Service) permissionModeRoute(w http.ResponseWriter, r *http.Request, bo
 			return nil
 		}
 	}
-	s.restartMu.Lock()
-	if s.restarting == nil {
-		s.restarting = map[string]*restartRun{}
-	}
-	run := s.restarting[pane]
-	if run == nil {
-		run = &restartRun{done: make(chan struct{})}
-		s.restarting[pane] = run
-		h := s.session(r)
-		go func() {
-			h.markRestarting(pane, true)
-			if s.Runtime != nil && s.Runtime.Sources != nil {
-				s.Runtime.Sources.Readers.ClearPaneHealth(pane)
-			}
-			run.session, run.err = h.restartAgentWithOptions(pane, "", fallbackAgent, fallbackSession, mode)
-			if run.err == nil && s.Runtime != nil {
-				s.Runtime.SetPanePermHint(pane, mode)
-			}
-			s.restartMu.Lock()
-			delete(s.restarting, pane)
-			s.restartMu.Unlock()
-			h.markRestarting(pane, false)
-			if !errors.Is(run.err, errHubDefer) {
-				h.kick()
-			}
-			close(run.done)
-		}()
-	}
-	s.restartMu.Unlock()
+	h := s.session(r)
+	run, _ := s.restartOnce(h, pane, func() (string, error) {
+		session, err := h.restartAgentWithOptions(pane, "", fallbackAgent, fallbackSession, mode)
+		if err == nil && s.Runtime != nil {
+			s.Runtime.SetPanePermHint(pane, mode)
+		}
+		return session, err
+	})
 	<-run.done
 	if run.err != nil {
 		if !errors.Is(run.err, errHubDefer) {

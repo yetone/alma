@@ -47,11 +47,11 @@ func mxToastGrid(c *ui.Context, it *toastItem, fg, descFg, bg ui.Color, content 
 			} else if it.kind == f2ToastLoading {
 				f2ToastLoader(c, bg.R < 128) // f2_pl.go; sonner's dark bg is #000
 			}
-			ui.Text(c, it.title).FontSize(toastFontSize).LineHeight(toastTitleLH/toastFontSize).FontWeight(500).TextColor(fg).Grow(1).Shrink(1).Padding(0, c2ToastTitlePad(it), 0, 0) // c2_toast.go
+			ui.Text(c, it.title).FontSize(toastFontSize).LineHeight(toastTitleLH/toastFontSize).FontWeight(500).TextColor(fg).Grow(1).Shrink(1).MinWidth(0).MaxLines(toastMaxLines).Ellipsis("…").Padding(0, c2ToastTitlePad(it), 0, 0) // c2_toast.go
 		})
 		desc := func() ui.Element {
 			// 12px / 1.45 at opacity .72; stacked, two lines at most.
-			return ui.Text(c, it.desc).FontSize(12).LineHeight(1.45).TextColor(descFg).Opacity(0.72)
+			return ui.Text(c, it.desc).MinWidth(0).MaxLines(toastMaxLines).Ellipsis("…").FontSize(12).LineHeight(1.45).TextColor(descFg).Opacity(0.72)
 		}
 		if it.mxStacked {
 			if it.desc != "" {

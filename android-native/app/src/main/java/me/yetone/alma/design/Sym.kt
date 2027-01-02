@@ -35,11 +35,12 @@ fun symbol(name: String): ImageVector = when (name) {
     "checkmark.circle.fill" -> SymIcons.CircleCheckFill
     "folder" -> SymIcons.Folder
     "tray" -> SymIcons.Tray
+    "cup.and.saucer" -> SymIcons.CupAndSaucer
     "folder.fill" -> SymIcons.FolderFill
     "folder.badge.plus" -> SymIcons.FolderPlus
     "folder.badge.questionmark" -> SymIcons.FolderQuestion
     "wifi" -> SymIcons.Wifi
-    "wifi.exclamationmark" -> SymIcons.WifiOff
+    "wifi.exclamationmark", "wifi.slash" -> SymIcons.WifiOff
     "plus" -> SymIcons.Plus
     "number" -> SymIcons.Hash
     "face.smiling" -> SymIcons.Smile
@@ -48,6 +49,7 @@ fun symbol(name: String): ImageVector = when (name) {
     "pencil" -> SymIcons.Pencil
     "bell" -> SymIcons.Bell
     "timer" -> SymIcons.Timer
+    "alarm" -> SymIcons.AlarmClock
     "waveform.path.ecg" -> SymIcons.Ecg
     "point.3.connected.trianglepath.dotted" -> SymIcons.Points3
     "stop.circle.fill" -> SymIcons.CircleStopFill
@@ -84,6 +86,8 @@ fun symbol(name: String): ImageVector = when (name) {
     "rectangle.slash" -> SymIcons.RectangleSlash
     "photo.on.rectangle" -> SymIcons.PhotoOnRectangle
     "photo" -> SymIcons.Image
+    "film" -> SymIcons.Film
+    "arrow.down.circle" -> SymIcons.CircleArrowDown
     "person.2" -> SymIcons.Person2
     "person.circle" -> SymIcons.CircleUserRound
     "line.3.horizontal" -> SymIcons.Menu
@@ -159,6 +163,8 @@ fun symbol(name: String): ImageVector = when (name) {
     "display.menu" -> SymIcons.DisplayOutline
     "desktopcomputer" -> SymIcons.Monitor
     "macwindow" -> SymIcons.MacWindow
+    "pip" -> SymIcons.Pip
+    "pip.enter" -> SymIcons.PipEnter
     "mac" -> SymIcons.Laptop
     "laptopcomputer" -> SymIcons.Laptop
     "lock.fill" -> SymIcons.LockFill
@@ -195,6 +201,7 @@ fun symbol(name: String): ImageVector = when (name) {
     "pin.fill", "pin" -> SymIcons.Pin
     "pin.slash" -> SymIcons.PinOff
     "arrow.triangle.pull" -> SymIcons.GitPullRequest
+    "rectangle.split.3x1" -> SymIcons.RectangleSplit3
     "arrow.triangle.merge" -> SymIcons.GitMerge
     "gauge.with.dots.needle.33percent" -> SymIcons.Gauge
     "pause.fill" -> SymIcons.Pause
@@ -242,7 +249,7 @@ fun symbol(name: String): ImageVector = when (name) {
 /**
  * Layout box of a symbol at point size S (SF's glyph bounds run ~1.1–1.25·S).
  */
-private const val SYM_BOX = 1.25f
+internal const val SYM_BOX = 1.25f
 
 /**
  * Drawn size of the 24-unit Lucide canvas. Lucide's ink fills ~20/24 of it.

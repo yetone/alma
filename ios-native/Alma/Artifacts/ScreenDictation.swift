@@ -46,6 +46,14 @@ final class Dictation {
     /// The last start failed because the microphone (or speech
     /// recognition) is turned off for Alma in Settings.
     private(set) var accessDenied = false
+    /// The last dictation was let go and no words came of it.
+    @ObservationIgnored private(set) var heardNothing = false
+    /// The words failed to come, and what was said is still here to ask
+    /// for them again (`retry`).
+    private(set) var canRetry = false
+    @ObservationIgnored private var unanswered: (any DictationPipe)?
+    /// The loudest it got: whether the microphone heard anything at all.
+    @ObservationIgnored private var loudest: Double = 0
 
     @ObservationIgnored private var pipe: (any DictationPipe)?
     /// Bumped by every start and cancel: a start that awaited the
@@ -62,6 +70,7 @@ final class Dictation {
     @ObservationIgnored var testPipe: (() -> any DictationPipe)?
     /// The road to the computer, for the engine that listens there.
     @ObservationIgnored var computer: () -> (any Backend)? = { AppDelegate.app?.api?.backend }
+    private func road() -> (any Backend)? { computer() }
     @ObservationIgnored var startTimeout: Duration = .seconds(12)
     /// The audio being kept as a voice message (`start(recordingVoice:)`).
     @ObservationIgnored private var recorder: VoiceNoteRecorder?
@@ -94,6 +103,11 @@ final class Dictation {
                 if #available(iOS 26, *) { Task { await AnalyzerCache.shared.reset() } }
                 MainActor.assumeIsolated { self?.lost(String(localized: "The phone's audio restarted. Try again.")) }
             },
+            // Never listening with the app off screen, which the audio
+            // background mode would let it do.
+            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.lost(String(localized: "Dictation stopped when you left Alma.")) }
+            },
         ]
     }
 
@@ -113,8 +127,11 @@ final class Dictation {
         VoiceNotePlayer.shared.stop()
         stopSample()
         discardRecorder()
+        forgetUnanswered()
         transcript = ""
         level = 0
+        loudest = 0
+        heardNothing = false
         accessDenied = false
         wordsAfter = false
         ready = false
@@ -168,8 +185,14 @@ final class Dictation {
             pipe = StreamingPipe()
         } else if engine == .fireRed {
             pipe = OfflinePipe.fireRed()
-        } else if let paired {
-            pipe = ComputerPipe(backend: paired)
+        } else if paired != nil {
+            pipe = ComputerPipe { [weak self] said in
+                // Asked for again, the road there may be a new one.
+                guard let road = await self?.road() else {
+                    throw ComputerSpeech.Failure(message: String(localized: "Not connected to your computer."))
+                }
+                return try await ComputerSpeech.words(in: said, over: road)
+            }
         } else if engine == .doubao {
             guard let keys = DoubaoKeys.load() else {
                 state = .failed(String(localized: "Add your Doubao keys in Settings → Voice Input."))
@@ -196,6 +219,7 @@ final class Dictation {
                     Task { @MainActor in
                         guard let self, self.pipe === pipe else { return }
                         self.level = level
+                        self.loudest = max(self.loudest, level)
                         // The microphone is open: the meter and the clock
                         // answer now.
                         if self.state == .starting { self.state = .listening }
@@ -235,6 +259,8 @@ final class Dictation {
     func finishRecorded() async -> (text: String, voice: VoiceRecording?) {
         // Let go while the recognizer was still loading behind an open
         // microphone: give it a moment to take the audio it has buffered.
+        // Never began: why is on show, and stays so.
+        if case .failed = state { return ("", nil) }
         let mine = attempt
         let rec = recorder
         func dropped() -> (text: String, voice: VoiceRecording?) {
@@ -262,11 +288,11 @@ final class Dictation {
             case .words(let words):
                 if let words { transcript = words }
             case .failed(let message):
-                lost(message)
+                wordless(pipe, message)
                 return ("", nil)
             case .late:
                 if wordsAfter {
-                    lost(String(localized: "The words took too long to come. Try again."))
+                    wordless(pipe, String(localized: "The words took too long to come. Try again."))
                     return ("", nil)
                 }
             }
@@ -276,7 +302,12 @@ final class Dictation {
         let kept = recorder
         recorder = nil
         if let kept { MicTee.shared.detach(kept) }
+        let heard = loudest
         cancel()
+        if text.isEmpty {
+            heardNothing = true
+            Log.dictation.info("Dictation \(mine): no words, loudest \(String(format: "%.2f", heard))")
+        }
         #if DEBUG
         if sampled, !text.isEmpty { return (text, await VoiceNoteRecorder.sample()) }
         #endif
@@ -295,10 +326,56 @@ final class Dictation {
         r.discard()
     }
 
+    /// What was said stays, where the engine keeps it, to ask for its words
+    /// again.
+    private func wordless(_ pipe: any DictationPipe, _ message: String) {
+        if pipe.canAskAgain {
+            unanswered = pipe
+            self.pipe = nil
+        }
+        lost(message)
+        canRetry = unanswered != nil
+    }
+
+    /// Ask once more for the words of what was said. Empty when they fail
+    /// to come again; the reason is then on show as before.
+    func retry() async -> String {
+        guard case .failed = state, let pipe = unanswered else { return "" }
+        unanswered = nil
+        canRetry = false
+        attempt &+= 1
+        self.pipe = pipe
+        ready = true
+        state = .listening
+        return await finish()
+    }
+
+    private func forgetUnanswered() {
+        unanswered?.stop()
+        unanswered = nil
+        canRetry = false
+    }
+
+    /// Where the pill is the only place to say it: nothing was heard, and
+    /// the pill goes again by itself.
+    func sayNothingHeard() {
+        guard heardNothing, state == .idle else { return }
+        let message = String(localized: "No words were heard. Try again.")
+        let mine = attempt
+        state = .failed(message)
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard let self, self.attempt == mine, self.state == .failed(message) else { return }
+            self.dismissFailure()
+        }
+    }
+
     func cancel() {
         attempt &+= 1
+        heardNothing = false
         stopSample()
         discardRecorder()
+        forgetUnanswered()
         pipe?.stop()
         pipe = nil
         state = .idle
@@ -308,6 +385,7 @@ final class Dictation {
 
     func dismissFailure() {
         if case .failed = state { state = .idle }
+        forgetUnanswered()
         accessDenied = false
     }
 
@@ -625,12 +703,16 @@ protocol DictationPipe: AnyObject, Sendable {
     /// For an engine whose words all come from `finish()`: how long that may
     /// take. nil: they come while the reader talks.
     var settleTime: Duration? { get }
+    /// `finish()` failed, and called once more would ask again for the same
+    /// words: until `stop()`.
+    var canAskAgain: Bool { get }
     func stop()
 }
 
 extension DictationPipe {
     func finish() async -> String? { nil }
     var settleTime: Duration? { nil }
+    var canAskAgain: Bool { false }
 }
 
 /// Loudness for the meter, every few buffers: enough for a meter, not a flood.
@@ -1106,10 +1188,9 @@ struct DictationPill: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var canSend: Bool {
-        dictation.state == .listening
-            && (dictation.wordsAfter || !dictation.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-    }
+    /// With no words on show too: the last ones may still be on their way,
+    /// and if none are, the reader is told so.
+    private var canSend: Bool { dictation.state == .listening || dictation.canRetry }
     private var failed: Bool { if case .failed = dictation.state { true } else { false } }
     private var fg: Color { prominent ? .white : Theme.Text.primary }
     private var fgDim: Color { prominent ? .white.opacity(0.55) : Theme.Text.secondary }
@@ -1158,34 +1239,39 @@ struct DictationPill: View {
             .buttonStyle(.pressable)
             .accessibilityLabel("Cancel dictation")
 
-            Button {
-                Task {
-                    let text = await dictation.finish()
-                    guard !text.isEmpty else { return }
-                    Haptics.impact(.light)
-                    onSend(text)
-                }
-            } label: {
-                ZStack {
-                    if dictation.state == .finishing {
-                        ProgressView()
-                            .controlSize(.small)
-                            .tint(prominent ? Color(white: 0.07) : .white)
-                    } else {
-                        Image(systemName: sendSymbol)
-                            .font(.footnote.weight(.bold))
-                            .foregroundStyle(prominent ? Color(white: 0.07) : Theme.Palette.primaryForeground)
+            if !failed || dictation.canRetry {
+                Button {
+                    Task {
+                        let text = dictation.canRetry ? await dictation.retry() : await dictation.finish()
+                        guard !text.isEmpty else {
+                            dictation.sayNothingHeard()
+                            return
+                        }
+                        Haptics.impact(.light)
+                        onSend(text)
                     }
+                } label: {
+                    ZStack {
+                        if dictation.state == .finishing {
+                            ProgressView()
+                                .controlSize(.small)
+                                .tint(prominent ? Color(white: 0.07) : .white)
+                        } else {
+                            Image(systemName: failed ? "arrow.clockwise" : sendSymbol)
+                                .font(.footnote.weight(.bold))
+                                .foregroundStyle(prominent ? Color(white: 0.07) : Theme.Palette.primaryForeground)
+                        }
+                    }
+                    .frame(width: 30, height: 30)
+                    .background(prominent ? Color.white : Theme.accent, in: Circle())
+                    .opacity(canSend || dictation.state == .finishing ? 1 : 0.35)
                 }
-                .frame(width: 30, height: 30)
-                .background(prominent ? Color.white : Theme.accent, in: Circle())
-                .opacity(canSend || dictation.state == .finishing ? 1 : 0.35)
+                .buttonStyle(.pressable)
+                .disabled(!canSend)
+                .animation(Motion.snappy, value: canSend)
+                .accessibilityLabel(failed ? "Try again" : sendLabel)
+                .padding(.trailing, 4)
             }
-            .buttonStyle(.pressable)
-            .disabled(!canSend)
-            .animation(Motion.snappy, value: canSend)
-            .accessibilityLabel(sendLabel)
-            .padding(.trailing, 4)
         }
         .frame(minHeight: 36)
         .padding(.vertical, 2)

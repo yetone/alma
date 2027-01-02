@@ -665,7 +665,11 @@ func (s *Service) getPRs(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 		panes = append(panes, paneCwd{pane, cwd})
 	}
 	res := jsonx.NewObject()
-	res.Set("prs", s.prs.forPanes(h.ctx, panes))
+	prs := s.prs.forPanes(h.ctx, panes)
+	if s.Runtime != nil {
+		s.Runtime.farAddKeyed(r, prs, "/api/herdr/prs", "prs", farPRsGood)
+	}
+	res.Set("prs", prs)
 	httpx.JSON(w, r, http.StatusOK, res)
 	return nil
 }

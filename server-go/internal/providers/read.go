@@ -118,7 +118,10 @@ func (s *Service) List(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 	if s.Bridge == nil {
 		return errDefer
 	}
-	res, err := s.caps(ctx, true, ops)
+	if s.Caps != nil {
+		s.Caps.WarmList(ctx)
+	}
+	res, err := s.caps(ctx, false, ops)
 	if err != nil {
 		return err
 	}

@@ -156,11 +156,13 @@ func (c *Client) doReq(ctx context.Context, method, path string, body, out any, 
 func parseAPIError(data []byte) (msg, code string) {
 	var e struct {
 		Error json.RawMessage `json:"error"`
+		Code  json.RawMessage `json:"code"` // beside a plain error
 	}
 	if json.Unmarshal(data, &e) == nil && len(e.Error) > 0 {
 		var s string
 		if json.Unmarshal(e.Error, &s) == nil && s != "" {
-			return s, ""
+			_ = json.Unmarshal(e.Code, &code)
+			return s, code
 		}
 		var obj struct {
 			Code    string `json:"code"`

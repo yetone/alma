@@ -71,6 +71,7 @@ func CommandNotFound(screen, command string) []string {
 	said := []*regexp.Regexp{
 		regexp.MustCompile(`command not found:` + jsS + `*` + esc + `\b`),
 		regexp.MustCompile(`\b` + esc + `:` + jsS + `*(command )?not found\b`),
+		regexp.MustCompile(`\bcommand ['"]` + esc + `['"] not found\b`), // Ubuntu's command-not-found
 		regexp.MustCompile(`unknown command:?` + jsS + `*['"]?` + esc + `\b`),
 		regexp.MustCompile(`['"]` + esc + `['"] is not recognized`),
 		regexp.MustCompile(`\b` + esc + `\b` + jsDot + `*\bis not recognized as (the name|an internal)`),

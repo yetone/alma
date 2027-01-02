@@ -22,7 +22,7 @@ const frRevealBootGrace = 4 * time.Second
 // 50ms/300ms staged fade from the next frame.
 func (a *App) frRevealStartFast() {
 	st := a.cgReveal()
-	*st = cgRevealState{hidden: true, pending: true, fast: true}
+	*st = cgRevealState{hidden: true, pending: true}
 	if a.win != nil {
 		a.win.Invalidate()
 	}
@@ -46,5 +46,5 @@ func (a *App) frRevealBootCheck(c *ui.Context, st *cgRevealState, now time.Time)
 		c.After(left)
 		return
 	}
-	*st = cgRevealState{hidden: true, pending: true, fast: true}
+	*st = cgRevealState{hidden: true, pending: true}
 }

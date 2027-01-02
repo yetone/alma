@@ -17,23 +17,28 @@ struct KeyRequest: Equatable {
 /// Chat…, Search, and the first nine chats.
 struct AlmaCommands: Commands {
     let app: AppModel
+    /// A computer's own window is in use: these keys are the computer's.
+    @FocusedValue(\.screenWindow) private var screenWindow
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Chat") { app.keyRequest = KeyRequest(command: .newChat) }
                 .keyboardShortcut("n")
-                .disabled(app.pairing == nil)
+                .disabled(app.pairing == nil || screenWindow == true)
         }
         CommandMenu("Go") {
             Button("Go to Chat…") { app.keyRequest = KeyRequest(command: .palette) }
                 .keyboardShortcut("k")
+                .disabled(screenWindow == true)
             Button("Search Chats") { app.keyRequest = KeyRequest(command: .search) }
                 .keyboardShortcut("f")
+                .disabled(screenWindow == true)
             Divider()
             let chats = app.recentChats.prefix(9)
             ForEach(Array(chats.enumerated()), id: \.element.id) { i, t in
                 Button(t.displayTitle) { app.keyRequest = KeyRequest(command: .open(i)) }
                     .keyboardShortcut(KeyEquivalent(Character(String(i + 1))))
+                    .disabled(screenWindow == true)
             }
         }
     }

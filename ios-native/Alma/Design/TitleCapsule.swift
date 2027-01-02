@@ -107,7 +107,10 @@ struct TitleCapsule<Meta: View>: View {
                 words
             }
         }
-        .foregroundStyle(Theme.Text.primary)
+        // The system's own label colour, as the circles' symbols wear: the
+        // glass is the bar's standard one, untinted, and white (black in
+        // light) is what reads on it over a picture (`topVeil`).
+        .foregroundStyle(.primary)
         .padding(.leading, leadingInset)
         .padding(.trailing, Self.inset)
         // As tall as the bar's circle buttons either side, so the three
@@ -148,7 +151,7 @@ struct TitleCapsule<Meta: View>: View {
         VStack(spacing: gap) {
             HStack(spacing: 3) {
                 if marquee {
-                    MarqueeText(text: title, style: titleStyle)
+                    MarqueeText(text: title, style: titleStyle, color: .primary)
                 } else {
                     Text(title)
                         .font(Font.system(titleStyle).weight(.semibold))
@@ -157,18 +160,21 @@ struct TitleCapsule<Meta: View>: View {
                 if chevron {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(Theme.Text.tertiary)
+                        .foregroundStyle(.primary.opacity(Self.metaInk))
                 }
             }
             if showsMeta && !marquee {
                 HStack(spacing: 8) { meta }
                     .font(.caption2.weight(.medium))
-                    .foregroundStyle(Theme.Text.secondary)
+                    // Near the title's ink: a grey went first over a
+                    // picture, and the size already sets it second.
+                    .foregroundStyle(.primary.opacity(Self.metaInk))
                     .lineLimit(1)
             }
         }
     }
 
+    static var metaInk: Double { 0.8 }
     static var inset: CGFloat { 14 }
     static var face: CGFloat { 26 }
     /// The bar's glass circle buttons (iOS 26 toolbar items).

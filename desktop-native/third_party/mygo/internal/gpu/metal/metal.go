@@ -508,6 +508,9 @@ func New(layer uintptr) (r *Renderer, err error) {
 	if layer == 0 {
 		return nil, errors.New("metal: no layer")
 	}
+	if stuck.Load() > 0 {
+		return nil, errStuck
+	}
 	if r, err = newRenderer(); err != nil {
 		return nil, err
 	}
@@ -1074,7 +1077,11 @@ func (r *Renderer) waitSlot(slot int) {
 	if cb == 0 {
 		return
 	}
-	send(cb, "waitUntilCompleted")
+	// Once the GPU hangs, its frames are not waited for again: their command
+	// buffers hold what they use.
+	if !errors.Is(r.err, errStuck) && !await(cb, "waitUntilCompleted") {
+		r.err = errStuck // stuck.go
+	}
 	if int(send(cb, "status")) == statusError && r.err == nil {
 		r.err = fmt.Errorf("metal: a frame failed: %s", describe(send(cb, "error")))
 	}
@@ -1130,6 +1137,9 @@ func (r *Renderer) prepare(s *scene.Scene) (cb id, built *scene.Scene, err error
 	}
 	if err := r.syncAtlas(&r.color, s.ColorAtlas, pixelFormatRGBA8Unorm); err != nil {
 		return 0, nil, err
+	}
+	if r.err != nil {
+		return 0, nil, r.err
 	}
 	r.pipes.fallbacks = 0
 	r.used = 0
@@ -1790,7 +1800,10 @@ func (r *Renderer) render(s *scene.Scene) error {
 	}
 	if sync {
 		send(cb, "commit")
-		send(cb, "waitUntilScheduled")
+		if !await(cb, "waitUntilScheduled") {
+			r.err = errStuck
+			return r.err // the window draws this one on the CPU
+		}
 		if patched {
 			r.presentOverPatches(drawable)
 		} else {
@@ -2105,7 +2118,10 @@ func (r *Renderer) renderOffscreen(s *scene.Scene) (pix []byte, err error) {
 		send(blit, "synchronizeResource:", tex)
 		send(blit, "endEncoding")
 		send(cb, "commit")
-		send(cb, "waitUntilCompleted")
+		if !await(cb, "waitUntilCompleted") {
+			err = errStuck
+			return
+		}
 		if int(send(cb, "status")) == statusError {
 			err = fmt.Errorf("metal: the frame failed: %s", describe(send(cb, "error")))
 			return

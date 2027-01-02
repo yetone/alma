@@ -386,18 +386,22 @@ func (r *StreamTextResult) outputTransform(p StreamPart) {
 
 // process is the event processor.
 func (r *StreamTextResult) process(p StreamPart) {
-	r.out.push(p)
-	if r.opts.OnChunk != nil {
-		r.opts.OnChunk(p)
-	}
-	switch p.Type {
-	case "error":
+	// An error is the caller's before the stream's readers see it: they turn
+	// it into text, and whoever kept that text first would keep it in place
+	// of the error itself (postmortem/882).
+	if p.Type == "error" {
 		if err, ok := p.Error.(error); ok && provider.IsErrorNamed(err, "AI_NoOutputGeneratedError") {
 			r.noOutputErr = err
 		}
 		if r.opts.OnError != nil {
 			r.opts.OnError(p.Error)
 		}
+	}
+	r.out.push(p)
+	if r.opts.OnChunk != nil {
+		r.opts.OnChunk(p)
+	}
+	switch p.Type {
 	case "custom", "source", "tool-call", "tool-approval-request", "tool-approval-response", "tool-error":
 		r.content = append(r.content, p)
 	case "text-start", "reasoning-start":

@@ -7,6 +7,9 @@
 export const PROMPT_OPTIMIZE_MAX_CHARS = 24_000;
 export const PROMPT_OPTIMIZE_TIMEOUT_MS = 45_000;
 export const PROMPT_OPTIMIZE_NO_MODEL = 'No model configured. Please configure a model in settings.';
+/** Every model there is runs in an agent of its own (ACP), which takes turns in a chat and no single requests. */
+export const PROMPT_OPTIMIZE_AGENTS_ONLY =
+    'Optimizing a prompt needs a model from an API provider. Add one in Settings, or pick a tool model.';
 export const PROMPT_OPTIMIZE_TIMEOUT_MESSAGE = 'The operation was aborted due to timeout';
 
 export type PromptOptimizeMode = 'chat' | 'herdr';
@@ -100,24 +103,39 @@ export interface ResolvePromptOptimizeModelDeps<M> {
     getFallbackModel: (threadId: string, preferred?: string) => Promise<string | null | undefined>;
     loadModel: (providerId: string, modelId: string) => Promise<M | null>;
     parseModel: (raw: string) => { providerId: string; modelId: string } | null;
+    /** True for an agent's provider (ACP): its models answer no single request. */
+    isAgentProvider?: (providerId: string) => boolean;
+    /** Every enabled provider:model, asked for when only agents' models came up. */
+    listModels?: () => Promise<string[]>;
 }
+
+/** A model that answers no prompt: listModels has them too. */
+const NOT_CHAT = /embed|rerank|whisper|tts|image|imagen|dall-e|moderation/i;
 
 /**
  * Resolves the model for prompt optimization:
  * 1. Effective tool model (configured or auto-detected)
  * 2. Request's `model` (if valid providerId:modelId)
  * 3. Automated turn fallback chain (preferred / thread model / defaultModel / recent / first enabled)
+ * 4. Only agents' models (ACP) so far: the first other model that answers prompts;
+ *    throws PROMPT_OPTIMIZE_AGENTS_ONLY when there is none
+ *    (a chat with an agent sends its model along, GitHub: alma-releases#1196)
  */
 export async function resolvePromptOptimizeModel<M>(
     deps: ResolvePromptOptimizeModelDeps<M>
 ): Promise<{ model: M; modelString: string } | null> {
     const tried = new Set<string>();
+    let agents = false;
     const tryCandidate = async (raw: string | null | undefined): Promise<{ model: M; modelString: string } | null> => {
         const candidate = typeof raw === 'string' ? raw.trim() : '';
         if (!candidate || tried.has(candidate)) return null;
         tried.add(candidate);
         const parsed = deps.parseModel(candidate);
         if (!parsed) return null;
+        if (deps.isAgentProvider?.(parsed.providerId)) {
+            agents = true;
+            return null;
+        }
         const model = await deps.loadModel(parsed.providerId, parsed.modelId);
         if (!model) return null;
         return { model, modelString: `${parsed.providerId}:${parsed.modelId}` };
@@ -132,5 +150,15 @@ export async function resolvePromptOptimizeModel<M>(
     const fallback = await tryCandidate(await deps.getFallbackModel(deps.threadId ?? '', deps.requestedModel));
     if (fallback) return fallback;
 
-    return null;
+    if (!agents) return null;
+    for (const candidate of (await deps.listModels?.()) ?? []) {
+        if (NOT_CHAT.test(candidate)) continue;
+        try {
+            const other = await tryCandidate(candidate);
+            if (other) return other;
+        } catch {
+            // This one cannot be loaded; the next may.
+        }
+    }
+    throw new Error(PROMPT_OPTIMIZE_AGENTS_ONLY);
 }

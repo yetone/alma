@@ -14,7 +14,7 @@ import path from 'path';
 import { HerdrRpcError } from './client';
 import { parsePrompt } from '../../shared/lib/herdr/prompt';
 import { trustPrompt } from './prompt';
-import { isCoreId, fromCoreId } from './core-snapshot';
+import { AGENT_START_CALL_MS, isCoreId, fromCoreId } from './core-snapshot';
 import { machineOf } from './core-machine';
 import { wslGuestFolder } from './files';
 import { noteCodexPrompt } from './codex-session';
@@ -23,7 +23,7 @@ import { hasExplicitPermissionFlag } from './permission-mode';
 
 // Every kind a herdr tab can start (installed-agents.ts HERDR_AGENT_KINDS), so
 // `alma herdr new --agent omp` opens what the New Tab menu does (Discord: morosoph).
-export type TaskAgent = 'claude' | 'codex' | 'pi' | 'omp' | 'amp' | 'opencode' | 'devin' | 'hermes' | 'agy' | 'grok' | 'codebuddy';
+export type TaskAgent = 'claude' | 'codex' | 'pi' | 'omp' | 'amp' | 'opencode' | 'devin' | 'hermes' | 'agy' | 'grok' | 'codebuddy' | 'dim';
 
 export interface TaskDeps {
     call(method: string, params: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
@@ -608,6 +608,9 @@ export function withSkipPermissions(agent: string, args: string[] | undefined): 
         case 'devin':
             flags = ['--permission-mode', 'dangerous'];
             break;
+        case 'dim':
+            flags = ['--permission', 'full-access'];
+            break;
         case 'amp':
             flags = ['--dangerously-allow-all'];
             break;
@@ -641,7 +644,7 @@ async function startAgent(deps: TaskDeps, pane: string, agent: TaskAgent, args?:
     let lastErr: unknown = null;
     for (let attempt = 0; attempt < 60; attempt++) {
         try {
-            await deps.call('agent.start', { name, kind: agent, pane_id: pane, ...(args?.length ? { args } : {}) }, 40_000);
+            await deps.call('agent.start', { name, kind: agent, pane_id: pane, ...(args?.length ? { args } : {}) }, AGENT_START_CALL_MS);
             return name;
         } catch (err) {
             lastErr = err;
@@ -796,11 +799,11 @@ export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskRe
     let branch: string | undefined;
     // A new tab in the workspace, in the chat's own worktree when asked for: only for this chat (`once`), the workspace's choice for the chats
     // made by hand stays as it is.
-    const openTab = async (workspace: string, folder: string | null) => {
+    const openTab = async (workspace: string, folder: string | null, worktree = req.worktree) => {
         const params: Record<string, unknown> = { workspace_id: workspace, focus: false };
         if (folder) params.cwd = here(folder);
         if (isCoreId(workspace) && isCoreId(req.parentPane)) params.parent_pane = req.parentPane;
-        if (req.worktree) params.worktree = { once: true };
+        if (worktree) params.worktree = { once: true };
         const made = await deps.call('tab.create', params);
         const wt = (made as { worktree?: { path?: string; branch?: string } } | null)?.worktree;
         if (wt?.path) {
@@ -852,7 +855,29 @@ export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskRe
     remember(workspaceId || (snap(deps).panes ?? []).find(p => p.pane_id === pane)?.workspace_id);
 
     try {
-        const name = req.noAgent ? null : await startAgent(deps, pane, agent, req.args);
+        let name: string | null = null;
+        if (!req.noAgent) {
+            try {
+                name = await startAgent(deps, pane, agent, req.args);
+            } catch (err) {
+                if (!startTimedOut(pane, err)) throw err;
+                // Not seen in time, on a computer too busy to start it or to
+                // say it did: once more, in a tab of its own (postmortem/883).
+                // The new tab opens before the old one closes: a workspace
+                // with no tab left closes too.
+                const slow = (snap(deps).panes ?? []).find(p => p.pane_id === pane);
+                if (slow?.agent !== agent) {
+                    if (!slow || slow.agent || !workspaceId) throw err;
+                    // `cwd` is the worktree already made for it, when it has one.
+                    const next = await openTab(workspaceId, cwd, false).catch(() => undefined);
+                    if (!next) throw err;
+                    console.warn(`[herdr] task ${pane}: ${errText(err)}; once more in ${next}`);
+                    await dropBlank(deps, pane);
+                    pane = next;
+                    name = await startAgent(deps, pane, agent, req.args);
+                }
+            }
+        }
         if (text && !req.noAgent) {
             // So the thread it begins is named for this pane, with other Codex panes in the folder.
             if (agent === 'codex') noteCodexPrompt(fromCoreId(pane), text); // Herdr Core's finder knows its terminals by address
@@ -879,6 +904,13 @@ export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskRe
     }
     return { pane_id: pane, tab_id: tabId, workspace_id: workspaceId, workspace: label, agent, reused: false, cwd, ...(branch ? { branch } : {}) };
 }
+
+/**
+ * Whether a new chat's agent was only not seen in time, which a second try
+ * may put right: not one that isn't installed, refused what it was given,
+ * waits on the person, or quit with an error.
+ */
+const startTimedOut = (pane: string, err: unknown): boolean => isCoreId(pane) && err instanceof HerdrRpcError && err.code === 'timeout';
 
 /**
  * Closes the tab a new chat was opened in when its start failed and left

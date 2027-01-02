@@ -5,12 +5,16 @@
 // user is looking at keeps the front, its page and its freedom from the
 // debugger throughout. And one from before 2.0 brings itself up to this one.
 // The Chrome Web Store's copy (build-chrome-store.mjs) does the same work.
+// What the pages an agent works in open by themselves goes behind too, and
+// its tabs make no sound.
 //
 //   NODE_PATH=…/node_modules node scripts/e2e-browser-extension.mjs [shot.jpg]
 //
 // Needs Playwright's Chromium. Exits non-zero on the first thing that is not
 // as it should be. OLD_EXTENSION is a folder with an extension from before 2.0
-// (without it, the one in git's v0.4.3018).
+// (without it, the one in git's v0.4.3018). ONLY=pages,person runs those parts,
+// STORE_EXTENSION is a store copy already built, HEADED=1 shows the browsers
+// (on a Mac, pages then also has another app in front).
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -21,7 +25,7 @@ import http from 'node:http';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const modules = (process.env.NODE_PATH || '').split(':')[0];
+const modules = (process.env.NODE_PATH || '').split(path.delimiter)[0];
 const { chromium } = require(modules ? path.join(modules, 'playwright') : 'playwright');
 const WebSocketServer = (() => {
     try {
@@ -40,15 +44,35 @@ const checked = (ok, what, got) => {
 const check = checked;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// On a Mac a window a page opens brings Chrome over the app the user is in,
+// and the server puts that app back (quiet.go): its own script, here too.
+const onMac = process.platform === 'darwin' && !!process.env.HEADED;
+const jxa = (...args) => execFileSync('/usr/bin/osascript', ['-l', 'JavaScript', ...args], { encoding: 'utf8' }).trim();
+const giveBackFront = () => {
+    const go = readFileSync(path.resolve('server-go/internal/chromerelay/quiet.go'), 'utf8');
+    return jxa('-e', /const frontScript = `([^`]*)`/.exec(go)[1], 'com.google.', 'org.chromium.');
+};
+const inFront = () => jxa('-e', "ObjC.import('AppKit'); ObjC.unwrap($.NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier)");
+
 // ---- pages --------------------------------------------------------------
 
 const pages = {
-    '/mine': `<title>The user's page</title><h1>The user's page</h1><textarea id=draft></textarea>`,
+    '/mine': `<title>The user's page</title><h1>The user's page</h1><textarea id=draft></textarea>
+        <button id=own onclick="window.open('/other?own')">Mine</button>`,
     '/work': `<title>Work</title><h1>Work</h1><a href="/next" target="_blank">Open next</a>
         <form action="/sent"><label>Name <input name="q" id="q"></label><button>Send</button></form>
         <button onclick="alert('Sure?')">Ask</button><button onclick="document.title='Pressed'">Press</button>`,
     '/next': `<title>Next</title><h1>Next page</h1>`,
     '/other': `<title>Other</title><h1>Other</h1>`,
+    '/opens': `<title>Opens</title><h1>Opens</h1><p id=who>nobody</p>
+        <button id=now onclick="window.open('/next?now')">Now</button>
+        <button id=late onclick="setTimeout(() => window.open('/next?late'), 2500)">Late</button>
+        <button id=window onclick="window.open('/signin', 'signin', 'width=420,height=420')">Sign in</button>
+        <script>addEventListener('message', e => (document.getElementById('who').textContent = e.data))</script>`,
+    '/signin': `<title>Sign in</title><h1>Sign in</h1><button onclick="opener.postMessage('Signed in as Ann', '*'); window.close()">Continue</button>`,
+    '/frames': `<title>Frames</title><h1>Frames</h1><iframe width=300 height=120></iframe>
+        <script>document.querySelector('iframe').src = location.href.replace('127.0.0.1', 'localhost').replace('/frames', '/asks')</script>`,
+    '/asks': `<title>Asks</title><button onclick="alert('From the frame')">Ask in the frame</button>`,
 };
 const site = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
@@ -61,18 +85,18 @@ const at = p => `http://127.0.0.1:${site.address().port}${p}`;
 
 const temp = name => realpathSync(mkdtempSync(path.join(tmpdir(), name)));
 const NEW = path.resolve('electron/chrome-extension');
-const STORE = (() => {
+const store = () => {
     const out = temp('alma-store-');
     execFileSync(process.execPath, [path.resolve('scripts/build-chrome-store.mjs'), out], { stdio: 'ignore' });
     return path.join(out, 'extension');
-})();
+};
 const tabIn = text => Number(/\bt(\d+)/.exec(text)[1]);
 
 // rig is a browser of its own with the extension of folder `from` in it, the
 // user looking at a page with half a sentence typed, and a stand-in for
 // Alma's server, as far as the extension sees it.
 async function rig(from, name) {
-    const it = { hello: undefined, events: [], sockets: 0 };
+    const it = { hello: undefined, events: [], sockets: 0, front: 0 };
     let sock;
     let n = 0;
     const waiting = new Map();
@@ -93,6 +117,10 @@ async function rig(from, name) {
             const m = JSON.parse(raw);
             if (m.type === 'hello') it.hello = m;
             if (m.type === 'cdp_event') it.events.push(m);
+            if (m.type === 'front') {
+                it.front++;
+                if (onMac) giveBackFront();
+            }
             if (m.type === 'ping') s.send('{"type":"pong"}');
             if (m.id) waiting.get(m.id)?.(m);
         });
@@ -144,7 +172,7 @@ async function rig(from, name) {
     const mine = it.ctx.pages()[0] ?? (await it.ctx.newPage());
     await mine.goto(at('/mine'));
     await mine.fill('#draft', 'half a sentence');
-    for (let i = 0; !it.sockets && i < 150; i++) await sleep(100);
+    for (let i = 0; !it.sockets && i < 450; i++) await sleep(100);
     check(it.sockets, `the extension connects (${name})`, { workers: it.ctx.serviceWorkers().map(w => w.url()), asked: it.gets });
 
     // Whether the extension holds a tab with its debugger is asked by attaching
@@ -160,7 +188,7 @@ async function rig(from, name) {
                         () => chrome.debugger.detach({ tabId: t.id }).then(() => false),
                         e => /already attached/i.test(e.message) || `can't tell: ${e.message}`
                     );
-                    return { id: t.id, url: t.url, active: t.active, group: titles.get(t.groupId) || '', held };
+                    return { id: t.id, url: t.url, active: t.active, windowId: t.windowId, muted: t.mutedInfo.muted, group: titles.get(t.groupId) || '', held };
                 })
             );
         });
@@ -179,7 +207,7 @@ async function rig(from, name) {
 }
 
 const said = async it => {
-    for (let i = 0; !it.hello && i < 100; i++) await sleep(100);
+    for (let i = 0; !it.hello && i < 300; i++) await sleep(100);
     return it.hello;
 };
 
@@ -277,6 +305,140 @@ async function agents(from, name) {
     await it.ctx.close();
 }
 
+// ---- what an agent's pages do by themselves ---------------------------------
+
+async function pagesOwn() {
+    const it = await rig(NEW, 'pages');
+    const { call, request, tabs, undisturbed, mine } = it;
+    await said(it);
+    await undisturbed('before its pages open any');
+    // how long a tab other than the user's was up in their window, each time
+    await it.ctx
+        .serviceWorkers()
+        .at(-1)
+        .evaluate(user => {
+            self.covered = [];
+            let since = 0;
+            chrome.tabs.onActivated.addListener(({ tabId }) => {
+                if (tabId !== user) since ||= performance.now();
+                else if (since) since = void self.covered.push(Math.round(performance.now() - since)) || 0;
+            });
+        }, it.user);
+    const find = async url => (await tabs()).find(t => t.url === at(url));
+    const until = async (what, ok) => {
+        for (let i = 0; i < 60; i++) {
+            const got = await ok();
+            if (got) return got;
+            await sleep(100);
+        }
+        check(false, what, await tabs());
+    };
+    const sees = id =>
+        it.ctx
+            .serviceWorkers()
+            .at(-1)
+            .evaluate(id => chrome.tabs.update(id, { active: true }).then(() => {}), id);
+
+    let r = await call('chat-a', 'tabs', { action: 'new' });
+    const empty = (await tabs()).find(t => t.id === tabIn(r.text));
+    check(empty && empty.held === false, 'a tab with no page yet isn’t held', empty);
+
+    r = await call('chat-a', 'navigate', { url: at('/opens') });
+    const a = await find('/opens');
+    check(a.muted && !(await find('/mine')).muted, 'an agent’s tab makes no sound, the user’s does', await tabs());
+
+    r = await call('chat-a', 'click', { ref: '#now' });
+    let t = await find('/next?now');
+    check(
+        t && t.group === 'Alma' && !t.active && t.muted && r.text.includes(`t${t.id}`),
+        'a tab a script opens goes behind, silent, and the agent goes on in it',
+        { text: r.text, tabs: await tabs() }
+    );
+    await undisturbed('after a script opened a tab');
+
+    await call('chat-a', 'tabs', { action: 'select', tab: `t${a.id}` });
+    await call('chat-a', 'click', { ref: '#late' });
+    t = await until('a tab that opens late comes', () => find('/next?late'));
+    await until('a tab that opens 2.5s after the click goes behind too', async () => (t = await find('/next?late')).group === 'Alma' && !t.active);
+    await undisturbed('after a script opened one late');
+    r = await call('chat-a', 'snapshot');
+    check(r.text.includes(`opened a tab of its own, t${t.id}`), 'and the agent is told of it', r.text);
+
+    if (onMac) {
+        execFileSync('/usr/bin/open', ['-b', 'com.apple.finder', tmpdir()]);
+        for (let i = 0; inFront() !== 'com.apple.finder' && i < 20; i++) await sleep(200);
+        check(inFront() === 'com.apple.finder', 'another app is in front', inFront());
+        await sleep(500);
+    }
+    r = await call('chat-a', 'click', { ref: '#window' });
+    t = await find('/signin');
+    if (onMac) {
+        for (let i = 0; inFront() !== 'com.apple.finder' && i < 10; i++) await sleep(100);
+        check(it.front === 1 && inFront() === 'com.apple.finder', 'and is again after a page opened a window', { told: it.front, front: inFront() });
+    }
+    check(t && t.group === 'Alma' && !t.active && t.windowId === a.windowId, 'a sign-in window is folded into the group', { text: r.text, tabs: await tabs() });
+    await undisturbed('after a window opened');
+    r = await call('chat-a', 'click', { ref: 'button' });
+    check(
+        /go to t\d+ again/.test(r.text) && r.text.includes(`t${a.id}`) && !(await find('/signin')),
+        'it closes itself, and the agent is back where it was',
+        r.text
+    );
+    r = await call('chat-a', 'evaluate', { script: 'document.getElementById("who").textContent' });
+    check(/Signed in as Ann/.test(r.text), 'with what it told the page that opened it', r.text);
+    await undisturbed('after signing in');
+    const covered = await it.ctx
+        .serviceWorkers()
+        .at(-1)
+        .evaluate(() => self.covered);
+    check(covered.length && Math.max(...covered) < 1000, `the user's tab was covered for ${covered.join(', ')} ms in all of it`, covered);
+
+    // What the user opens is theirs, also while an agent works.
+    await mine.click('#own');
+    t = await until('the user’s own tab comes', () => find('/other?own'));
+    await sleep(300);
+    t = await find('/other?own');
+    check(t.active && !t.group && !t.muted, 'a tab the user’s page opens stays in front', t);
+    await mine.bringToFront();
+
+    // And a tab of an agent's the user looks at is as any tab to them.
+    await sees(a.id);
+    await until('its sound is back once the user looks at it', async () => !(await find('/opens')).muted);
+    step('its sound is back once the user looks at it');
+    await it.ctx
+        .pages()
+        .find(p => p.url() === at('/opens'))
+        .click('#now');
+    await sleep(500);
+    t = (await tabs()).filter(x => x.url === at('/next?now')).at(-1);
+    check(t.active, 'and a tab they open from it comes up', await tabs());
+    await sees(it.user);
+    await call('chat-a', 'snapshot', { tab: `t${a.id}` });
+    await until('silent again once they left it', async () => (await find('/opens')).muted);
+    step('silent again once they left it');
+
+    r = await call('chat-b', 'tabs', { action: 'new', url: at('/frames') });
+    for (let i = 0; i < 30 && !/Ask in the frame/.test(r.text); i++) {
+        await sleep(100);
+        r = await call('chat-b', 'snapshot');
+    }
+    const ref = /Ask in the frame.*?\b(e\d+)|\b(e\d+)\b.*Ask in the frame/.exec(r.text)?.slice(1).find(Boolean);
+    check(!!ref, 'what a frame of another site shows has refs', r.text);
+    r = await call('chat-b', 'click', { ref });
+    check(/alert dialog is open/.test(r.text) && /From the frame/.test(r.text), 'a dialog of that frame is told of', r.text);
+    r = await call('chat-b', 'dialog', { accept: true });
+    check(/Accepted/.test(r.text), 'and answered', r.text);
+
+    // The turn is over: no tab is held, so Chrome's notice goes.
+    await call('chat-a', 'snapshot');
+    await request('session.done', { session: 'chat-a' });
+    await until('a turn that is over lets its tabs go', async () => !(await tabs()).some(x => x.held && x.group === 'Alma'));
+    step('a turn that is over lets its tabs go');
+    r = await call('chat-a', 'snapshot');
+    check(!r.isError && /Opens/.test(r.text), 'and the next one goes on in them', r.text);
+    await it.ctx.close();
+}
+
 // ---- a person's own hand: Remote Browser on their phone ----------------------
 
 // Two tabs, one they go on watching and one they stop, and one wait for all
@@ -364,6 +526,8 @@ async function upgrade() {
     await it.ctx.close();
 }
 
-await Promise.all([agents(NEW, 'folder'), agents(STORE, 'store'), person(), upgrade()]);
+const parts = { folder: () => agents(NEW, 'folder'), store: () => agents(process.env.STORE_EXTENSION || store(), 'store'), pages: pagesOwn, person, upgrade };
+const only = process.env.ONLY?.split(',') ?? Object.keys(parts);
+await Promise.all(only.map(p => parts[p]()));
 console.log('ok');
 process.exit(0);

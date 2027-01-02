@@ -6,7 +6,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
-	"image/png"
+	"fmt"
 	"slices"
 	"strings"
 	"unsafe"
@@ -156,8 +156,12 @@ func clipboardBytes(format uint16) ([]byte, error) {
 		return nil, transfer.ErrFormat
 	}
 	n, _, _ := procGlobalSize.Call(h)
-	if n > 64<<20 {
-		return nil, errors.New("mygo: clipboard representation exceeds 64 MiB")
+	limit := uintptr(64 << 20)
+	if format == cfDIB || format == cfDIBV5 {
+		limit = maxDIB // raw pixels: a shot of two 4K screens is over 64 MiB
+	}
+	if n > limit {
+		return nil, fmt.Errorf("mygo: clipboard representation exceeds %d MiB", limit>>20)
 	}
 	p, _, _ := procGlobalLock.Call(h)
 	if p == 0 {
@@ -300,15 +304,9 @@ func readClipboardRep(f transfer.Format, id uint16) ([]byte, error) {
 			}
 			b = b[start:end]
 		case cfDIB, cfDIBV5:
-			img := dibToImage(b)
-			if img == nil {
-				return nil, errors.New("mygo: cannot convert clipboard bitmap")
-			}
-			var encoded bytes.Buffer
-			if err = png.Encode(&encoded, img); err != nil {
+			if b, err = dibToPNG(b); err != nil {
 				return nil, err
 			}
-			b = encoded.Bytes()
 		default:
 			if oleRegisteredFormatName(id) == "UniformResourceLocatorW" {
 				b = []byte(oleText(b))

@@ -16,9 +16,10 @@ func (h *Hub) desktopHere() bool {
 }
 
 // guide is POST /api/chrome-relay/guide {action, browser?}: "look" lists
-// the browsers here, "extensions" opens one's extensions page with the
-// folder floating over it, "browser" just starts it, "close" puts the
-// folder away. The app's answer goes back as it is.
+// the browsers here, "store" opens the extension's page in the Chrome Web
+// Store in one, "extensions" its own extensions page with the folder
+// floating over it, "browser" just starts it, "close" puts what floats
+// away. The app's answer goes back as it is.
 func (h *Hub) guide(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	b, ok := reqBody(r, body, over)
 	if !ok {
@@ -26,10 +27,10 @@ func (h *Hub) guide(w http.ResponseWriter, r *http.Request, body []byte, over bo
 	}
 	in := jsonx.NewObject()
 	switch a, _ := field(b, "action").(string); a {
-	case "look", "extensions", "browser", "close":
+	case "look", "store", "extensions", "browser", "close":
 		in.Set("action", a)
 	default:
-		httpx.Error(w, r, http.StatusBadRequest, "action must be look, extensions, browser or close")
+		httpx.Error(w, r, http.StatusBadRequest, "action must be look, store, extensions, browser or close")
 		return nil
 	}
 	if id, _ := field(b, "browser").(string); id != "" {

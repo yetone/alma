@@ -53,6 +53,9 @@ type Span struct {
 	// below the baseline, as math's subscripts and fractions go: the line
 	// makes room for it.
 	ObjectWidth, ObjectHeight, ObjectDescent float32
+	// ObjectKeep keeps the objects on the line of what follows them, as
+	// an icon stays with the name it stands before.
+	ObjectKeep bool
 	// BaselineShift raises the span's text, or its objects, that many
 	// DIPs above the baseline, or lowers it when negative, as superscripts
 	// and subscripts with a smaller Size: footnote references, exponents,
@@ -309,7 +312,7 @@ func coalescedStylesEqual(prev []text.Span, spans []Span) bool {
 // layout.
 func spanStyle(s Span, end int) text.Span {
 	return text.Span{End: end, Family: s.Font, Size: s.Size, Weight: s.Weight, Italic: s.Italic, LetterSpacing: s.LetterSpacing, Features: s.Features, Lang: s.Lang,
-		ObjectWidth: s.ObjectWidth, ObjectHeight: s.ObjectHeight, ObjectDescent: s.ObjectDescent, BaselineShift: s.BaselineShift}
+		ObjectWidth: s.ObjectWidth, ObjectHeight: s.ObjectHeight, ObjectDescent: s.ObjectDescent, ObjectKeep: s.ObjectKeep, BaselineShift: s.BaselineShift}
 }
 
 // encodeSpans encodes the styles of spans for a layout.

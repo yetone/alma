@@ -580,6 +580,7 @@ func (a *App) sbEnterSelect(id string, key any) {
 		a.rcShowHost(a.rcHostID())
 	}
 	a.ux21OwnMove()
+	a.hdsPickLeave() // agents are picked apart (hds_select.go)
 	a.selectMode, a.selected = true, map[string]bool{id: true}
 	a.sb.selAnchor, a.sb.selFromAt = key, time.Time{}
 	// Select Mode hides the rows above the projects. One of those can be
@@ -707,6 +708,7 @@ func (a *App) sbConfirms(c *ui.Context, p *theme.Palette) {
 	a.sbGroupDialog(c, p)
 	a.sbSmartOverlays(c, p)
 	a.botsSidebarDeleteDialog(c, p)
+	a.botRoomDialogs(c, p, "sb-room", &a.bots.roomAsk)
 	s := &a.sb
 	if s.delID != "" {
 		s.delShown = s.delID
@@ -780,11 +782,17 @@ func (a *App) sbDeleteWorkspace(id string) {
 	if c == nil {
 		return
 	}
+	gone := api.WSWorkspace{ID: id}
+	if ws := a.sbWorkspace(id); ws != nil {
+		gone.Name, gone.Path, gone.RemoteHostID, gone.IsTemporary = ws.Name, ws.Path, ws.RemoteHostID, ws.IsTemporary
+	}
 	go func() {
 		err := c.DeleteWorkspace(a.ctx, id)
 		a.update(func() {
 			if err != nil {
 				a.pushToast(toastError, i18n.T("workspace.deleteFailed", "Failed to delete project"), err.Error()) // ProjectSidebar
+			} else {
+				a.projectDeletedToast(c, gone) // project_restore.go
 			}
 			a.sbFetchWorkspaces()
 			a.fetchThreads()

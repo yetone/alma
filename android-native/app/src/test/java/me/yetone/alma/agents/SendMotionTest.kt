@@ -6,6 +6,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -108,6 +109,24 @@ class SendMotionTest {
         delay(20)
         model.send("Then the release notes")
         assertEquals(asked, model.turnAsked)
+    }
+
+    /** Codex takes a message in only when the command it runs is over: it
+     *  stays while the agent works, and a command of the agent's own doesn't
+     *  (alma-releases#1168). */
+    @Test fun itStaysWhileTheAgentWorks() = chat { model, _ ->
+        model.sentHoldMs = 60
+        coroutineScope {
+            model.setWorking(true)
+            val kept = model.send("Look at the tests too")
+            model.sent(kept, this)
+            model.sent(model.send("/compact keep the tests"), this)
+            delay(500)
+            assertEquals(listOf(kept), model.sending.map { it.id })
+            model.setWorking(false)
+            wait { model.sending.isEmpty() }
+            assertTrue("the agent rests and nothing has it: it goes", model.sending.isEmpty())
+        }
     }
 
     @Test fun intoTheQueueAndOutOfItAsOne() = chat { model, mac ->

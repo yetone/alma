@@ -230,7 +230,7 @@ func TestHdsWithHits(t *testing.T) {
 		t.Fatalf("no hits: %v %v", out, snips)
 	}
 	// p3 matched by name and said it; t2's shell said it; p1 said it.
-	out, snips := hdsWithHits(snap, scope, byName, map[string]string{"p3": "s3", "sh2": "s2", "p1": "s1"})
+	out, snips := hdsWithHits(snap, scope, byName, map[string]herdr.Said{"p3": {Snippet: "s3"}, "sh2": {Snippet: "s2", Apart: true}, "p1": {Snippet: "s1"}})
 	var ids []string
 	for _, c := range out {
 		ids = append(ids, c.Tab.ID)
@@ -238,8 +238,14 @@ func TestHdsWithHits(t *testing.T) {
 	if !reflect.DeepEqual(ids, []string{"t3", "t1", "t2"}) {
 		t.Fatalf("rows %v", ids)
 	}
-	if !reflect.DeepEqual(snips, map[string]string{"t3": "s3", "t2": "s2", "t1": "s1"}) {
+	if !reflect.DeepEqual(snips, map[string]herdr.Said{"t3": {Snippet: "s3"}, "t2": {Snippet: "s2", Apart: true}, "t1": {Snippet: "s1"}}) {
 		t.Fatalf("snips %v", snips)
+	}
+	// Of a chat's other panes, one with a whole message is the one shown.
+	snap.Panes = append(snap.Panes, herdr.Pane{ID: "sh2b", TabID: "t2"}, herdr.Pane{ID: "sh2c", TabID: "t2"})
+	_, snips = hdsWithHits(snap, scope, nil, map[string]herdr.Said{"sh2": {Snippet: "a … b", Apart: true}, "sh2b": {Snippet: "a b"}, "sh2c": {Snippet: "a b too"}})
+	if !reflect.DeepEqual(snips, map[string]herdr.Said{"t2": {Snippet: "a b"}}) {
+		t.Fatalf("snips of one chat %v", snips)
 	}
 }
 

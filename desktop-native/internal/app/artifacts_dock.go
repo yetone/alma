@@ -231,13 +231,16 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 		}
 	}
 	a.plpDockFrame(c, s) // plp_panel.go
-	snap := s.hdSnap // another chat's dock (hd_dock_keep.go)
+	snap := s.swapped // another chat's dock (artThreadSwitch, artHdSwitch)
 	if snap {
-		s.hdSnap = false
+		s.swapped, s.swapAt = false, now
 		s.contentVisible, s.contentAt = s.open, time.Time{}
 		c.Invalidate() // the title strip was drawn beside the dock before
 	}
 	open := s.open && a.artOwner() != ""
+	if !open && !s.contentVisible {
+		s.term.wasVisible = false // a terminal opened again takes the keyboard again
+	}
 	winW, _ := c.Size()
 	effW := a.artEffectiveWidth(winW)
 	minW := float32(0)
@@ -365,7 +368,7 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 								a.artNoWorkspaceView(c, p)
 								return
 							}
-							a.artPreparing(c, p)
+							a.artPreparing(c, p, s)
 							return
 						}
 						a.artContent(c, p, s)
@@ -398,8 +401,17 @@ func artContentWidth(w, effW float32) float32 {
 	return effW
 }
 
+// artSwapGrace is how long going to a chat may take to find its workspace
+// before the dock says it is being prepared: most take a few milliseconds,
+// and the words only flashed.
+const artSwapGrace = 250 * time.Millisecond
+
 // artPreparing is the "Preparing workspace…" placeholder.
-func (a *App) artPreparing(c *ui.Context, p *theme.Palette) {
+func (a *App) artPreparing(c *ui.Context, p *theme.Palette, s *artState) {
+	if d := artSwapGrace - c.Now().Sub(s.swapAt); d > 0 {
+		c.After(d)
+		return
+	}
 	ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Gap(9.75).Children(func() {
 		ic := ui.Icon(c.Key("art-prep-spin"), artILoader2).Size(16.25, 16.25).TextColor(p.MutedForeground)
 		ic.TransformOrigin(0.5, 0.5).Spinning("spin", time.Second)
@@ -715,7 +727,8 @@ func (a *App) artTabBar(c *ui.Context, p *theme.Palette, s *artState, winW, effW
 	// Its middle is the title strip's line (chromeMid), where the traffic
 	// lights, the chat's title and Herdr's chat header are.
 	bar := ui.Row(c.Key("art-tabbar")).FillWidth().Height(w3Num(2*chromeMid, 39)).Shrink(0).AlignItems(ui.Center).
-		Padding(0, padR, 0, padL).BorderWidth(0, 0, 1, 0).BorderColor(p.Border)
+		Padding(0, padR, 0, padL).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).
+		DragWindow() // as the title strip beside it does (GitHub: alma-releases#1049)
 	if qq2006On() {
 		bar.Height(28).AlignItems(ui.End).Padding(3, padR, 0, padL).
 			LinearGradient(ui.LinearGradient{Angle: 180, From: w3Re(ui.Hex("#dcebfa")), To: w3Re(ui.Hex("#bad4f0"))}).
@@ -740,22 +753,6 @@ func (a *App) artTabBar(c *ui.Context, p *theme.Palette, s *artState, winW, effW
 			a.artTabThumb(c, strip, p, s, on)
 		})
 		a.srcResourcesDockSlot(c, p) // src_resources.go: [data-dock-header-slot]
-		if a.current != "" {
-			pinned := artThreadPinned(a.current)
-			g := ghostIcon{w: 22.75, h: 22.75, radius: radiusMd, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.Muted.Alpha(0.5)}
-			icon, label := artIPin, i18n.T("artifactsUi.dockPin", "Keep open for this chat")
-			if pinned {
-				g.fg, g.hoverBg = p.Foreground, p.Muted
-				icon, label = artIPinOff, i18n.T("artifactsUi.dockUnpin", "Stop keeping open for this chat")
-			}
-			b := g.build(c.Key("art-dock-pin"), p, icon, label)
-			if pinned && !b.Hovered() {
-				b.Background(rowHover(p))
-			}
-			if b.Clicked() {
-				artSetThreadPinned(a.current, !pinned)
-			}
-		}
 		// Fill and restore (bp_focus.go): the dock takes the content area;
 		// filled, the same button gives the chat its room back.
 		// Under QQ 2006, these live in the dock window's own glossy blue titlebar.
@@ -1035,10 +1032,10 @@ func (a *App) artOpenAbsHTML(abs string) bool {
 	s := a.artS()
 	cl := s.client
 	if s.hd && cl == nil {
-		if sel := a.hdcSelection(); sel != nil && sel.Remote {
+		if sel := a.hdcSelection(); sel.far() {
 			var err error
 			cl, err = a.artHdClient(s, sel)
-			if err != nil || cl == nil {
+			if err != nil || cl == nil || s.hdFarNone(sel) {
 				return false
 			}
 		}
@@ -1069,6 +1066,6 @@ func (a *App) artOpenFile(path string) {
 		p = a.c1ArtFilePath(p)
 	}
 	s.files.extClient = nil
-	s.files.pending = p
+	s.files.pending, s.files.pendingKept, s.files.pendingFolded = p, false, false
 	a.artOpen(artTabFiles)
 }

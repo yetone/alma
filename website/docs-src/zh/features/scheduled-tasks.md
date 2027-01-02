@@ -48,7 +48,8 @@ alma cron list
 alma cron add "AI news" cron "0 9 * * *" --prompt "Summarize today's AI news"
 alma cron run <job-id>
 alma cron history <job-id>
-alma cron disable <job-id>
+alma cron pause <job-id>
+alma cron resume <job-id>
 alma cron remove <job-id>
 ```
 

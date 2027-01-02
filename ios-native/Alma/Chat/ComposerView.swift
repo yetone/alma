@@ -501,10 +501,13 @@ struct ComposerView: View {
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
         switch trigger {
-        case .slash(let query, _):
-            SlashMenu(query: query, skills: skills, prompts: prompts, plugins: plugins, selectedSkillIds: Set(model.skillIds), canCompact: model.tail.count > 1, canNew: dmBot != nil,
+        case .slash(let query, let start):
+            SlashMenu(query: query, skills: skills, prompts: prompts, plugins: plugins, 
+                      selectedSkillIds: Set((skills ?? []).filter { ComposerSkills.contains(text, skill: $0) }.map(\.id)),
+                      onlySkills: onlySkills, namesOnly: ComposerTrigger.glued(text, start: start), canCompact: model.tail.count > 1, canNew: dmBot != nil,
                       canSide: sideChatDoor != nil && model.thread != nil && model.tail.count > 0,
-                      onSkill: pickSkill, onPrompt: pickPrompt, onPlugin: pickPlugin, onCompact: runCompact, onNew: runNew, onSide: runSide)
+                      onSkill: pickSkill, onPrompt: pickPrompt, onPlugin: pickPlugin, onCompact: runCompact, onNew: runNew, onSide: runSide,
+                      onAllSkills: { Haptics.selection(); Task { await model.useAllSkills() } })
                 .padding(.top, 6)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         case .at(let query, _):
@@ -1522,7 +1525,7 @@ struct ComposerView: View {
             editHold()
         case .tap, .send:
             // Let go: the words are sent, as in WeChat. Nothing heard,
-            // nothing sent; the composer just settles back.
+            // nothing sent, and the reader is told so.
             hold = .sending
             Task {
                 let (words, recording) = await dictation.finishRecorded()
@@ -1531,7 +1534,7 @@ struct ComposerView: View {
                     return
                 }
                 hold = nil
-                guard !words.isEmpty else { return }
+                guard !words.isEmpty else { return sayNothingHeard() }
                 // Words typed before the hold go with what was said.
                 let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 setText(typed.isEmpty ? words : text + (text.last?.isWhitespace == true ? "" : " ") + words)
@@ -1578,7 +1581,7 @@ struct ComposerView: View {
             let words = await dictation.finish()
             guard hold == .sending else { return }
             hold = nil
-            guard !words.isEmpty else { return }
+            guard !words.isEmpty else { return sayNothingHeard() }
             // Said again just after sending the same: these words are new,
             // not the keyboard putting the sent message back.
             justSent = nil
@@ -1607,7 +1610,7 @@ struct ComposerView: View {
             guard hold == .sending else { return }
             guard !words.isEmpty else {
                 hold = nil
-                return
+                return sayNothingHeard()
             }
             holdSettled = words
             holdPolishing = true
@@ -1756,6 +1759,15 @@ struct ComposerView: View {
         hold = nil
     }
 
+    /// Let go, and no words came: without a word of it the hold looked as if
+    /// it had done nothing (GitHub: alma-releases#1198). When they failed to
+    /// come, the pill is there with the reason.
+    private func sayNothingHeard() {
+        guard dictation.heardNothing else { return }
+        Haptics.notify(.warning)
+        note(String(localized: "No words were heard. Try again."), for: 3)
+    }
+
     private func note(_ message: String, for seconds: Double = 1.6) {
         holdNote = message
         holdNoteTask?.cancel()
@@ -1778,6 +1790,8 @@ struct ComposerView: View {
             return
         }
         tokens = ComposerReferences.prune(tokens, in: new)
+        // A restored draft can name a skill (`<name>`): the list says which.
+        if skills == nil, new.contains("<") { loadCatalog() }
         let head = restoredAfterEdit == new ? nil : fieldCaret.head(of: new, pending: pickSelection)
         restoredAfterEdit = nil
         if let s = pickSelection, s.text != new { pickSelection = nil }
@@ -1832,7 +1846,9 @@ struct ComposerView: View {
             async let s = api.skills(workspacePath: path)
             async let p = api.prompts()
             async let c = api.pluginCommands()
-            skills = (try? await s)?.filter(\.enabled) ?? []
+            let enabled = (try? await s)?.filter(\.enabled) ?? []
+            ComposerSkills.learn(enabled)
+            skills = enabled
             prompts = (try? await p) ?? []
             plugins = (try? await c) ?? []
             catalogTask = nil
@@ -1868,7 +1884,14 @@ struct ComposerView: View {
         let (base, tail) = trigger?.around(text) ?? (text, "")
         let picked = ComposerSkills.toggle(skill, head: base, tail: tail)
         setText(picked.head, before: picked.tail)
-        Task { await model.toggleSkill(skill.id) }
+    }
+
+    /// The names of the skills the chat is limited to, when it is: naming one
+    /// with `/` used to do that, and nothing else on the phone undoes it.
+    private var onlySkills: [String] {
+        guard let skills, !model.onlySkillIds.isEmpty else { return [] }
+        let only = skills.filter { model.onlySkillIds.contains($0.id) }
+        return only.count < skills.count ? only.map(\.name) : []
     }
 
     /// A saved prompt is sent as the message. One with a {{blank}} stays in
@@ -1937,10 +1960,10 @@ struct ComposerView: View {
         sideChatDoor.open(quote: model.takeReply(), question: question)
     }
 
-    /// The bot whose 1:1 chat this is.
+    /// The bot this chat is with, its main chat or a topic.
     private var dmBot: BotProfile? {
         let id = model.threadId
-        return app.bots.bots.first { $0.dmThreadId == id }
+        return app.bots.bots.first { $0.dmThreadId == id } ?? app.bots.topicBot(for: id)
     }
 
     private func runNew() {
@@ -1959,7 +1982,11 @@ struct ComposerView: View {
         Task {
             defer { startingNewChat = false }
             do {
-                try await BotNewChat.start(app, bot: bot, draft: draft)
+                if app.bots.topicBot(for: model.threadId) != nil { // a topic's, never the bot's main chat
+                    try await BotNewChat.topic(app, bot: bot, replacing: model.threadId, draft: draft)
+                } else {
+                    try await BotNewChat.start(app, bot: bot, draft: draft)
+                }
                 setText("")
                 tokens = []
                 if let draftKey {

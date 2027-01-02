@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -25,7 +27,13 @@ import (
 const cvRem = 0.8125
 
 const (
-	cvXmasMusicURL    = "https://assets.alma.now/audios/Vienna%20Boys'%20Choir-Jingle%20Bells.m4a"
+	// Jingle Bells (J. L. Pierpont, 1857, public domain), our own arrangement
+	// for vibraphone, bells, harp and strings, mixed from CC0 samples (VCSL
+	// and VSCO 2 Community Edition): nobody else's recording. The phones play
+	// the same file (ChristmasMusic.swift, ChristmasMusic.kt). It is served as
+	// immutable, so another tune needs another name.
+	cvXmasMusicURL    = "https://assets.alma.now/audios/jingle-bells.m4a"
+	cvXmasOldTune     = "45ce3540f41d2e3d.m4a" // the recording played before 2027, in the media cache
 	cvXmasMusicVolume = 0.7
 	cvXmasEffectKey   = "christmas-effect-enabled"
 	cvXmasMutedKey    = "christmas-music-muted"
@@ -172,6 +180,7 @@ func (a *App) cvXmasMusic() {
 			if err != nil {
 				return
 			}
+			os.Remove(filepath.Join(filepath.Dir(p), cvXmasOldTune))
 			d, err := cvOpenAudio(p)
 			if err != nil {
 				return

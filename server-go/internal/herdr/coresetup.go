@@ -608,7 +608,7 @@ func (s *CoreSetup) trackLocked(phase string, work func(context.Context) error) 
 		if errors.As(err, &ie) {
 			s.errCode, s.errLog = ie.Code, ie.Log
 		} else if phase == "starting" {
-			s.errCode = "failed"
+			s.errCode = startFailure(s.err)
 		}
 		what := "start"
 		if phase == "installing" {
@@ -621,6 +621,16 @@ func (s *CoreSetup) trackLocked(phase string, work func(context.Context) error) 
 	s.onChange()
 	close(call.done)
 	return call.ok
+}
+
+// startFailure is the kind of a failed start. "admin" is Windows' own: a core
+// started from an administrator's terminal is there, but shut to Alma, and
+// trying again can't help (GitHub: alma-releases#1187).
+func startFailure(message string) string {
+	if strings.Contains(message, "cannot access its pipe") {
+		return "admin"
+	}
+	return "failed"
 }
 
 // startWith is HerdrCoreSetup.startWith: `herdr-core server <verb>`, from

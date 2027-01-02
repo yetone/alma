@@ -41,6 +41,9 @@ export interface AppSettings {
         // Download a newly found version in the background, then prompt to
         // restart. Default: false (the user starts downloads).
         autoDownloadUpdates?: boolean;
+        // Native desktop: what the window opens on. Unset = 'new' (a new chat);
+        // 'bot' = the personal agent's chat.
+        openAtLaunch?: 'new' | 'bot';
         // Native desktop (desktop-native upd_schedule.go): when the background
         // update checks run. Unset = 'auto' (every 30 minutes); 'daily' checks
         // once a day at updateTime ('HH:MM' local, default '04:00'); 'manual'
@@ -79,6 +82,7 @@ export interface AppSettings {
         infographicEnabled: boolean; // Enable infographic visualization feature
         companionEnabled?: boolean; // false: plain assistant, no emotion/fatigue/selfie/personality-evolution prompts
         sidebarAlmaCard?: boolean; // desktop: Alma's card at the sidebar's top; unset follows companionEnabled
+        sidebarAlmaSteady?: boolean; // desktop: her avatar keeps its size while her chat is open
         imageOffloadAt?: number; // images in a request that start sending the oldest half as paths (default 16); 0: never
         autoCollapseReasoning: boolean; // Keep reasoning process collapsed by default (even during streaming)
         modelUsageHistory: Record<string, number>; // modelId -> last used timestamp
@@ -133,6 +137,8 @@ export interface AppSettings {
         fontFamily?: string; // Global font family for the application
         codeFontFamily?: string; // Monospace font family for inline code and code blocks
         fontSize: number;
+        /** The text of conversations alone, px; 0 or none follows fontSize. */
+        chatFontSize?: number;
         density: 'compact' | 'comfortable' | 'spacious';
         sidebarWidth: number;
         artifactPanelWidth?: number;
@@ -343,6 +349,10 @@ export interface AppSettings {
     // The name phones and other devices see for this computer (Remote Access
     // settings). Empty or missing: the machine's own name (ComputerName/hostname).
     deviceName?: string;
+
+    // Names given to paired phones in Settings, by the phone's id; "" is the
+    // phone's own name again.
+    phoneNames?: Record<string, string>;
 
     // Mobile Relay settings — phone remote-controls this desktop through a
     // self-hosted reverse tunnel (relay-server/). The connect code is a

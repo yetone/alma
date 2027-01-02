@@ -825,6 +825,8 @@ type CoreHold struct {
 	sent    [2]int
 	stop    chan struct{}
 	onEnd   func(error)
+	scan    copyScan          // corecopy.go
+	copied  func(text string) // nil: nobody takes copies
 }
 
 func (h *CoreHold) resizeFrame() []byte {
@@ -903,8 +905,8 @@ func (h *CoreHold) Size() (cols, rows int) {
 // viewer sets it) and keeps it there while held. With no viewer at all a
 // terminal is 200×120, taller than any view, and a full-screen program
 // draws its bottom rows (Claude Code's input box) out of sight. The
-// stream's bytes are read and dropped (the screen is read elsewhere), with
-// credit so the core keeps sending. onEnd runs once when the hold ends
+// stream's bytes are dropped (the screen is read elsewhere) but for what the
+// program copies (OnCopy), with credit so the core keeps sending. onEnd runs once when the hold ends
 // without Close: the terminal ended, or the core went.
 func (c *CoreClient) Hold(terminal string, cols, rows int, onEnd func(error)) *CoreHold {
 	if onEnd == nil {
@@ -961,6 +963,7 @@ func (c *CoreClient) Hold(terminal string, cols, rows int, onEnd func(error)) *C
 				h.sent = h.want
 				conn.Write(attachFrame(c, terminal, h.want[0], h.want[1], 0, false))
 			}
+			var copies []string
 			for _, f := range frames {
 				if h.stage == "attach" && f.Channel == 0 && f.Type == FrameData {
 					skip, ch, _, err := attachReply(f)
@@ -983,11 +986,18 @@ func (c *CoreClient) Hold(terminal string, cols, rows int, onEnd func(error)) *C
 						return
 					}
 					if f.Type == FrameData && len(f.Payload) > 0 {
+						h.scan.scan(f.Payload, func(text string) { copies = append(copies, text) })
 						conn.Write(creditFrame(h.channel, len(f.Payload)))
 					}
 				}
 			}
+			copied := h.copied
 			h.mu.Unlock()
+			if copied != nil {
+				for _, text := range copies {
+					copied(text)
+				}
+			}
 		}
 	}()
 	return h

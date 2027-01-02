@@ -34,6 +34,7 @@ var kbSConfigs = []kbSConfig{
 	{"openSettings", "openSettings", "Open Settings", "Open the settings window", "Cmd+,", "Ctrl+,"},
 	{"toggleSidebar", "toggleSidebar", "Toggle sidebar", "Show or hide the sidebar", "Cmd+B", "Ctrl+B"},
 	{"switchSidebar", "switchSidebar", "Switch sidebar", "Switch the sidebar between Alma and Herdr", "Cmd+Shift+A", "Ctrl+Shift+A"},
+	{"openInbox", "openInbox", "Open Inbox", "Open the inbox; press again to go back", "Cmd+Shift+I", "Ctrl+Shift+I"},
 	{"toggleArtifacts", "toggleArtifacts", "Toggle workspace panel", "Open or close the panel with the terminal, changes and preview", "Cmd+Alt+B", "Ctrl+Alt+B"},
 	{"toggleDockFill", "toggleDockFill", "Fill with workspace panel", "Let the workspace panel fill the window, or restore it to its width", "Cmd+Alt+F", "Ctrl+Alt+F"},
 	{"toggleTerminal", "toggleTerminal", "Toggle terminal", "Open the panel on Terminal, or close it", "Cmd+J", "Ctrl+J"},
@@ -101,7 +102,7 @@ var kbSGroups = []struct {
 		"toggleWhisper", "previousTurn", "nextTurn", "retryTurn"}},
 	{"project", "Project", []string{"filePicker", "projectSearch", "branchPicker", "previousWorktree", "copyPRNumber", "openInEditor",
 		"runAction"}},
-	{"panels", "Sidebar and panel", []string{"toggleSidebar", "switchSidebar", "toggleArtifacts", "toggleDockFill", "toggleTerminal",
+	{"panels", "Sidebar and panel", []string{"toggleSidebar", "switchSidebar", "openInbox", "toggleArtifacts", "toggleDockFill", "toggleTerminal",
 		"toggleDiff", "togglePreview"}},
 	{"app", "App", []string{"newWindow", "commandPalette", "openSettings", "openUsage", "themePicker", "cycleTheme", "goBack",
 		"goForward"}},
@@ -112,7 +113,7 @@ var kbSGroups = []struct {
 var kbSExplain = map[string]bool{
 	"newLocalChat": true, "sideChat": true, "settleThread": true, "archiveConversation": true, "copyThreadReference": true,
 	"stashPrompt": true, "reasoningEffort": true, "previousTurn": true, "nextTurn": true, "retryTurn": true, "previousWorktree": true,
-	"runAction": true, "switchSidebar": true, "toggleArtifacts": true, "toggleDockFill": true, "cycleTheme": true,
+	"runAction": true, "switchSidebar": true, "openInbox": true, "toggleArtifacts": true, "toggleDockFill": true, "cycleTheme": true,
 }
 
 // kbSState is the section's state: which field records.

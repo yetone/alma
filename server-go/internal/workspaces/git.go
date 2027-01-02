@@ -39,7 +39,17 @@ type git struct {
 	prefs func() gitprefs.Prefs
 	// A push and its remote selection share one time budget.
 	deadline time.Time
+	// far runs git in a folder on one of Herdr Core's machines
+	// (machinegit.go), with no local cwd.
+	far farGit
 }
+
+// farGit runs git in cwd on another computer: what it wrote and its exit
+// code, or an error when it gave none. A timeout of 0 is the runner's own.
+type farGit func(cwd string, timeout time.Duration, args []string) (stdout, stderr []byte, code int, err error)
+
+// remote is whether the repository is on another computer, its paths with it.
+func (g *git) remote() bool { return g.ssh != nil || g.far != nil }
 
 // spawnENOENT is the message of Node's spawn error event for a cwd that does
 // not exist (the same on macOS, Linux and Windows).
@@ -69,6 +79,9 @@ func (g *git) runAllowed(allowed []int, timeout time.Duration, args ...string) (
 	if g.gone {
 		return "", &gitError{spawnENOENT}
 	}
+	if g.far != nil {
+		return g.runFar(allowed, timeout, args)
+	}
 	var cmd *exec.Cmd
 	file := "git"
 	if g.ssh != nil {
@@ -86,33 +99,62 @@ func (g *git) runAllowed(allowed []int, timeout time.Duration, args ...string) (
 	if err := g.waitGit(cmd, file, timeout, args); err != nil {
 		return "", err
 	}
-	code := cmd.ProcessState.ExitCode()
+	return gitOutput(allowed, cmd.ProcessState.ExitCode(), stdout.Bytes(), stderr.Bytes())
+}
+
+// runFar is runAllowed on another computer.
+func (g *git) runFar(allowed []int, timeout time.Duration, args []string) (string, error) {
+	timeout, err := g.budget(timeout)
+	if err != nil {
+		return "", err
+	}
+	stdout, stderr, code, err := g.far(g.cwd, timeout, args)
+	if err != nil {
+		return "", &farError{err}
+	}
+	return gitOutput(allowed, code, stdout, stderr)
+}
+
+// gitOutput is what a git that ended says: its stdout, or an error with its
+// words when code isn't an allowed one.
+func gitOutput(allowed []int, code int, stdout, stderr []byte) (string, error) {
 	for _, a := range allowed {
 		if a == code {
-			return decodeUTF8(stdout.Bytes()), nil
+			return decodeUTF8(stdout), nil
 		}
 	}
-	if msg := jsonx.TrimJS(decodeUTF8(stderr.Bytes())); msg != "" {
+	if msg := jsonx.TrimJS(decodeUTF8(stderr)); msg != "" {
 		return "", &gitError{msg}
 	}
 	// Some failures (`git commit` with nothing staged) explain themselves
 	// on stdout only.
-	if msg := jsonx.TrimJS(decodeUTF8(stdout.Bytes())); msg != "" {
+	if msg := jsonx.TrimJS(decodeUTF8(stdout)); msg != "" {
 		return "", &gitError{msg}
 	}
 	return "", &gitError{"Git command failed with code " + strconv.Itoa(code)}
 }
 
+// budget is the time a call may take, of timeout (0 for no limit) and what
+// is left until the deadline.
+func (g *git) budget(timeout time.Duration) (time.Duration, error) {
+	if g.deadline.IsZero() {
+		return timeout, nil
+	}
+	left := time.Until(g.deadline)
+	if left <= 0 {
+		return 0, &gitError{"Git command timed out"}
+	}
+	if timeout == 0 || left < timeout {
+		timeout = left
+	}
+	return timeout, nil
+}
+
 // waitGit starts and waits for git. The caller interprets the exit code.
 func (g *git) waitGit(cmd *exec.Cmd, file string, timeout time.Duration, args []string) error {
-	if !g.deadline.IsZero() {
-		left := time.Until(g.deadline)
-		if left <= 0 {
-			return &gitError{"Git command timed out"}
-		}
-		if timeout == 0 || left < timeout {
-			timeout = left
-		}
+	timeout, err := g.budget(timeout)
+	if err != nil {
+		return err
 	}
 	if timeout > 0 {
 		// A hook or transport can outlive git and keep its output pipes open.
@@ -164,7 +206,8 @@ func splitLines(s string) []string {
 
 func (g *git) isRepo() (bool, error) {
 	_, err := g.run("rev-parse", "--git-dir")
-	if errors.Is(err, errSpawn) {
+	// A machine that can't be asked says nothing about its folder.
+	if errors.Is(err, errSpawn) || errors.As(err, new(*farError)) {
 		return false, err
 	}
 	return err == nil, nil
@@ -374,7 +417,7 @@ func (g *git) status() (*jsonx.Object, error) {
 		return emptyStatus(false), nil
 	}
 	args := []string{"-c", "core.quotepath=false", "status", "--porcelain=v2", "--branch", "-u"}
-	if g.ssh == nil {
+	if !g.remote() {
 		args = gitargs.Index(g.cwd, args...)
 	}
 	out, err := g.runTimeout(8*time.Second, args...)

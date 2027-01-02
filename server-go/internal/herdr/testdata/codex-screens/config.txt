@@ -1,0 +1,32 @@
+› hello there
+/ps
+
+Background terminals
+
+  • No background terminals running.
+
+• Current working directory: /Volumes/Example Outer Disk 2TB One/dev/tmp-ux/cxq/work
+
+■ Could not generate a recap. Please try again.
+
+• Model changed to gpt-6-sol medium for Plan mode.
+
+• Model changed to gpt-6-sol default for Default mode.
+
+• Service tier set to default
+
+
+  Configuration
+  Changes save automatically
+
+   Appearance   Notifications   Input   Sessions   Text selection
+
+› Theme                    Automatic ›          Choose a syntax color palette with a live preview
+  Effects                  Configure ›          Configure animations and composer effects
+  Tips                     [x] On               Show helpful shortcuts and suggestions
+  Status line colors       [x] On               Use theme colors for the model, branch, and other s…
+  Status line display      Configure ›          Choose and reorder the information below the compos…
+  Terminal title display   Configure ›          Choose and reorder the information in your terminal…
+
+
+  left/right group · / search · enter open · esc clear search/close

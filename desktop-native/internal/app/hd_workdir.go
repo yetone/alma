@@ -286,7 +286,7 @@ func (a *App) artHdFollow(s *artState, sel *hdcSel, st herdr.ChatState) {
 	}
 	if sig != s.hdWantSig {
 		s.hdWantSig = sig
-		s.hdWant = artHdWorkDir(st.Items, sel.Pane.Cwd, sessionCwd, hdcHome(), s.hdTrees)
+		s.hdWant = artHdWorkDir(st.Items, sel.Pane.Cwd, sessionCwd, sel.home(), s.hdTrees)
 	}
 	want := a.artHdDir(s, sel)
 	if s.binding || s.hdCwd == "" || want == s.hdCwd || time.Since(s.bindTried) < artHealEvery {

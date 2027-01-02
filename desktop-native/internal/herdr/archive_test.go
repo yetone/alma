@@ -142,7 +142,7 @@ func TestArchiveOldHost(t *testing.T) {
 
 func TestSearchArchive(t *testing.T) {
 	var got map[string]any
-	answer, status := `{"hits":[{"id":"b","snippet":"the redirect loops"},{"snippet":"no id"}],"cut":true}`, 200
+	answer, status := `{"hits":[{"id":"b","snippet":"the redirect loops"},{"snippet":"no id"},{"id":"a","snippet":"a loop … to redirect","apart":true}],"cut":true}`, 200
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/api/herdr/archive/search" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
@@ -157,7 +157,7 @@ func TestSearchArchive(t *testing.T) {
 	ctx := context.Background()
 
 	said, cut, err := s.SearchArchive(ctx, "redirect", []string{"a", "b"})
-	if err != nil || !cut || len(said) != 1 || said["b"] != "the redirect loops" {
+	if err != nil || !cut || len(said) != 2 || said["b"] != (Said{"the redirect loops", false}) || said["a"] != (Said{"a loop … to redirect", true}) {
 		t.Fatalf("said %v, cut %v, err %v", said, cut, err)
 	}
 	if ids, _ := got["ids"].([]any); got["q"] != "redirect" || len(ids) != 2 || ids[1] != "b" {

@@ -167,6 +167,41 @@ final class OpencodeModelTests: XCTestCase {
         XCTAssertEqual(chat.settings.effort, "auto")
     }
 
+    /// Dim's works the same way: the computer starts it again on its session
+    /// with the model and level picked (X: @sngzhu15).
+    func testDimIsSwitchedByTheComputerToo() throws {
+        let launch = AgentLaunch(json("""
+        {"models":[{"id":"openai/gpt-5.5","label":"GPT-5.5","group":"OpenAI","efforts":["low","high"],"defaultEffort":"high"},
+                   {"id":"2/plain","label":"plain","group":"Mine","efforts":[]}],
+         "efforts":["low","high"],"launch":{"model":["--model","{model}"],"effort":["--effort","{effort}"]},"switch":true}
+        """))
+        let on = settings(#"{"model":"gpt-5.5","modelProvider":"openai","effort":"low"}"#)
+        let s = try XCTUnwrap(AgentPickerState.midChat(on, agent: "dim", launch: launch))
+        XCTAssertEqual(s.model, "openai/gpt-5.5")
+        XCTAssertEqual(s.modelName, "GPT-5.5")
+        XCTAssertEqual(s.effort, "low")
+        XCTAssertEqual(s.offersDefaultEffort, true)
+        XCTAssertNil(AgentPickerState.midChat(on, agent: "dim", launch: AgentLaunch(json(#"{"models":[]}"#))), "an older Alma")
+        XCTAssertEqual(AgentPickerState.modelCommand(agent: "dim", id: "2/plain", custom: false), "/model 2/plain")
+        XCTAssertEqual(AgentPickerState.effortCommand(agent: "dim", level: nil, currentModel: nil), "/effort default")
+        XCTAssertEqual(AgentPickerState.defaultEfforts(for: "dim"), [])
+
+        let name = "OpencodeModelTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let picker = AgentLaunchPicker(agent: .dim, defaults: defaults, launch: launch)
+        picker.choose(model: "openai/gpt-5.5")
+        picker.choose(effort: "low")
+        XCTAssertEqual(picker.args, ["--model", "openai/gpt-5.5", "--effort", "low"])
+
+        let chat = AgentChatModel(paneID: "w1:p1")
+        chat.assume(picked: "2/plain", agent: "dim")
+        XCTAssertEqual(chat.settings.modelProvider, "2")
+        XCTAssertEqual(chat.settings.model, "plain")
+        let pane = try XCTUnwrap(HerdrPane(json(#"{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"dim"}"#)))
+        XCTAssertFalse(pane.commandOpensScreen("/model 2/plain"), "the chat stays")
+    }
+
     /// The computer's reason is said as it is: nothing went "back in the
     /// field" for a pick.
     func testTheRefusalIsTheComputersOwnWords() {

@@ -1,8 +1,10 @@
+import { fullOutputOf } from './outputBudget';
 import { maybeApplyRtk } from './rtkBridge';
 import { redactSecrets, containsSecret } from './secretRedaction';
-import { spillOverflow, type SpillResult } from './overflowStore';
+import { spillOverflow, stripAnsi, type SpillResult } from './overflowStore';
 
-type TruncationStrategy = 'head' | 'tail' | 'head-tail';
+/** `log` is for what a command printed: compactLog. */
+type TruncationStrategy = 'head' | 'head-tail' | 'log';
 export type ToolResultSafetyMode = 'exact' | 'compact' | 'passthrough';
 export const TOOL_RESULT_SAFETY_META_KEY = 'alma/outputSafetyMode';
 
@@ -14,10 +16,6 @@ interface ToolResultCleaningProfile {
     lineLimits?: Record<string, number>;
     strategies?: Record<string, TruncationStrategy>;
 }
-
-const ANSI_REGEX =
-    // eslint-disable-next-line no-control-regex
-    /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
 
 const BINARY_STRING_KEYS = new Set(['image_base64', 'audio_base64', 'file_base64', 'blob', 'binary']);
 
@@ -65,8 +63,8 @@ const COMPACT_TOOLS = new Set([
     // measured 2.6M-char stdout became ~800k context tokens in one turn and
     // could overflow the window outright. Its stdout is model-authored "final
     // result" output, so it gets a generous budget (runScriptProfile), but
-    // past that it head-truncates and spills the full text to the overflow
-    // store like every other compact tool.
+    // past that it is cut in its middle and the full text goes to the overflow
+    // store like every other compact tool's.
     'run_script',
 ]);
 
@@ -144,15 +142,15 @@ const defaultProfile: ToolResultCleaningProfile = {
         formattedContext: 80,
     },
     strategies: {
-        stdout: 'tail',
-        stderr: 'tail',
+        stdout: 'log',
+        stderr: 'log',
         content: 'head-tail',
         markdown: 'head',
         elements: 'head',
         preview: 'head-tail',
         result: 'head-tail',
-        output: 'head-tail',
-        rawOutput: 'tail',
+        output: 'log',
+        rawOutput: 'log',
         formattedContext: 'head',
     },
 };
@@ -162,11 +160,11 @@ const defaultProfile: ToolResultCleaningProfile = {
 // an ordinary successful command — 71 lines, 2,388 bytes — into a tail plus an
 // "INCOMPLETE MODEL-VISIBLE OUTPUT" notice, and the whole-result cap shrank both
 // streams further whenever stdout and stderr were each well under their own
-// limit. The runaway case (a build log, a cat of a binary) is already clipped
-// upstream by outputBudget.ts; this is the per-result ceiling past that, sized
-// so a normal command's output arrives whole and only genuinely large output is
-// compacted and spilled. The serialized cap leaves room for both streams at
-// their limits plus JSON escaping, so it never squeezes outputs that each fit.
+// limit. This is sized so a normal command's output arrives whole and only
+// genuinely large output (a build log, a cat of a binary) is compacted and
+// spilled, from the text outputBudget.ts clipped rather than the clipped one.
+// The serialized cap leaves room for both streams at their limits plus JSON
+// escaping, so it never squeezes outputs that each fit.
 const bashProfile: ToolResultCleaningProfile = {
     ...defaultProfile,
     maxSerializedChars: 24_000,
@@ -286,20 +284,61 @@ function scaleLimit(limit: number, scale: number, minLimit: number): number {
     return Math.max(minLimit, Math.floor(limit * scale));
 }
 
-function stripAnsi(value: string): string {
-    return value.replace(ANSI_REGEX, '');
-}
-
 function normalizeText(value: string): string {
     return stripAnsi(value).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
 }
 
-function buildCompactionMarker(toolName: string, leafKey: string | undefined, removedChars: number, spill?: SpillResult | null): string {
+/** Redraws of one line left as they are; past this only the last one is shown. */
+const MAX_REDRAWS = 3;
+
+/** What stays the same from one redraw of a progress line to the next. */
+function redrawKey(frame: string): string {
+    return frame
+        .replace(/[0-9][0-9.,:]*[A-Za-z/%]*/g, '') // 45%, 450/1000, 00:01, 44.5it/s
+        .replace(/[kKMGT]i?B/g, '')
+        .replace(/[^A-Za-z\u0080-\u1fff\u2c00-\uffff]/g, ''); // bars and spinners are U+2000-U+2BFF
+}
+
+/**
+ * Redraws of a progress line (separated by lone carriage returns) as a terminal
+ * leaves them: the last one, with a note of how many went before. As lines of
+ * their own, one download filled the whole line limit and pushed out what the
+ * command said (#1629). Frames that differ in their words stay, each on its own
+ * line: a file with old Mac line endings is one long "line" too.
+ */
+function foldRedraws(value: string): string {
+    const foldLine = (line: string): string => {
+        const shown: string[] = [];
+        let run: string[] = [];
+        let runKey = '';
+        const flush = () => {
+            if (run.length > MAX_REDRAWS) shown.push(`...[alma compacted ${run.length - 1} earlier redraws of this line]...`, run[run.length - 1]);
+            else shown.push(...run);
+            run = [];
+        };
+        for (const frame of line.split('\r')) {
+            if (frame.trim() === '') continue; // the line wiped before its next redraw
+            const key = redrawKey(frame);
+            if (key !== runKey) flush();
+            runKey = key;
+            run.push(frame);
+        }
+        flush();
+        return shown.join('\n');
+    };
+    return stripAnsi(value)
+        .replace(/\r\n/g, '\n')
+        .split('\n')
+        .map(line => (line.includes('\r') ? foldLine(line) : line))
+        .join('\n');
+}
+
+function buildCompactionMarker(toolName: string, leafKey: string | undefined, removedChars: number, spill?: SpillResult | null, elided = 0): string {
     // When the full pre-compaction content was spilled to disk, point the model
     // straight at it — reading the exact slice it needs beats re-fetching or
     // re-running the tool (the token waste this whole mechanism exists to avoid).
     if (spill) {
-        return `\n...[alma compacted ${removedChars} chars — INCOMPLETE MODEL-VISIBLE OUTPUT; source EOF/page counts are NOT read coverage. Full output (${spill.lines} lines, ${spill.bytes} bytes) saved to ${spill.path}. For full coverage, Read this existing archive with offset/limit through every page; grep/sed only establishes excerpt coverage. Do not re-fetch]...\n`;
+        return `\n...[alma compacted ${removedChars} chars — INCOMPLETE MODEL-VISIBLE OUTPUT; source EOF/page counts are NOT read coverage. ${elided ? `Output without ${elided} characters of its middle` : 'Full output'} (${spill.lines} lines, ${spill.bytes} bytes) saved to ${spill.path}. For full coverage, Read this existing archive with offset/limit through every page; grep/sed only establishes excerpt coverage. Do not re-fetch]...\n`;
     }
 
     let hint = '';
@@ -318,11 +357,6 @@ function buildCompactionMarker(toolName: string, leafKey: string | undefined, re
 function compactByLines(value: string, maxLines: number, strategy: TruncationStrategy, marker: string): string {
     const lines = value.split('\n');
     if (lines.length <= maxLines) return value;
-
-    if (strategy === 'tail') {
-        const keepTail = Math.max(1, maxLines - 1);
-        return [marker.trim(), ...lines.slice(-keepTail)].join('\n');
-    }
 
     if (strategy === 'head') {
         return [...lines.slice(0, maxLines), marker.trim()].join('\n');
@@ -345,11 +379,6 @@ function compactByChars(value: string, maxChars: number, strategy: TruncationStr
         return `${value.slice(0, Math.max(0, maxChars - markerLength))}${marker}`;
     }
 
-    if (strategy === 'tail') {
-        const tailChars = Math.max(1, maxChars - markerLength);
-        return `${marker}${value.slice(-tailChars)}`;
-    }
-
     if (strategy === 'head') {
         const headChars = Math.max(1, maxChars - markerLength);
         return `${value.slice(0, headChars)}${marker}`;
@@ -361,7 +390,48 @@ function compactByChars(value: string, maxChars: number, strategy: TruncationStr
     return `${value.slice(0, headChars)}${marker}${value.slice(-tailChars)}`;
 }
 
-function compactString(toolName: string, leafKey: string | undefined, value: string, profile: ToolResultCleaningProfile, scale: number): string {
+/** Whether a cut at `at` would leave half a character on each side. */
+function splitsPair(value: string, at: number): boolean {
+    return at > 0 && /^[\ud800-\udbff][\udc00-\udfff]$/.test(value.slice(at - 1, at + 1));
+}
+
+/** `value`'s first `count` UTF-16 units, one less where that would split a character. */
+function headOf(value: string, count: number): string {
+    return value.slice(0, splitsPair(value, count) ? count - 1 : count);
+}
+
+/** `value`'s last `count` UTF-16 units, one less where that would split a character. */
+function tailOf(value: string, count: number): string {
+    const start = Math.max(0, value.length - count);
+    return value.slice(splitsPair(value, start) ? start + 1 : start);
+}
+
+/**
+ * A command's output, cut in its middle: the first third of the room carries
+ * what ran and the first error, the last two thirds the verdict. Exactly one
+ * marker, never cut. `total` is what the output was before redraws were folded;
+ * `value` that fits by itself still gets the marker, as something is missing.
+ */
+function compactLog(value: string, total: number, maxLines: number, maxChars: number, marker: (removedChars: number) => string): string {
+    const room = Math.max(0, maxChars - marker(total).length);
+    const lines = value.split('\n');
+    let head = value;
+    let tail = '';
+    if (lines.length > maxLines || value.length > room) {
+        tail = value;
+        if (lines.length > maxLines) {
+            const headLines = Math.max(1, Math.floor(maxLines / 3));
+            head = lines.slice(0, headLines).join('\n');
+            tail = lines.slice(-Math.max(1, maxLines - headLines)).join('\n');
+        }
+        const headChars = Math.min(head.length, Math.max(Math.floor(room / 3), room - tail.length));
+        head = headOf(head, headChars);
+        tail = tailOf(tail, room - headChars);
+    }
+    return `${head}${marker(total - head.length - tail.length)}${tail}`;
+}
+
+function compactString(toolName: string, leafKey: string | undefined, value: string, profile: ToolResultCleaningProfile, scale: number, elided = 0): string {
     if (value.length === 0) return value;
 
     const normalized = normalizeText(value);
@@ -374,16 +444,23 @@ function compactString(toolName: string, leafKey: string | undefined, value: str
         return normalized;
     }
 
-    const removedChars = Math.max(0, normalized.length - maxChars);
     // Spill the full field value so the dropped tail isn't lost. Content-addressed,
     // so the cleaner's scale-down loop (which re-compacts the same source value)
     // writes the file at most once. Returns null for small fields / on failure.
     const spill = spillOverflow({ toolName, fieldKey: leafKey, content: normalized });
-    const marker = buildCompactionMarker(toolName, leafKey, removedChars, spill);
+    const scaledLines = maxLines ? scaleLimit(maxLines, scale, Math.min(12, maxLines)) : 0;
+    if (strategy === 'log') {
+        // The file keeps every redraw; only what the model reads is folded.
+        const folded = value.includes('\r') ? foldRedraws(value) : normalized;
+        return compactLog(folded, normalized.length, scaledLines || Infinity, maxChars, removed =>
+            buildCompactionMarker(toolName, leafKey, removed, spill, elided)
+        );
+    }
+    const marker = buildCompactionMarker(toolName, leafKey, Math.max(0, normalized.length - maxChars), spill);
 
     let compacted = normalized;
-    if (typeof maxLines === 'number' && maxLines > 0) {
-        compacted = compactByLines(compacted, scaleLimit(maxLines, scale, Math.min(12, maxLines)), strategy, marker);
+    if (scaledLines) {
+        compacted = compactByLines(compacted, scaledLines, strategy, marker);
     }
     if (compacted.length > maxChars) {
         compacted = compactByChars(compacted, maxChars, strategy, marker);
@@ -443,7 +520,15 @@ function cleanValue(
         return copy;
     }
 
-    const entries = Object.entries(obj).map(([key, nestedValue]) => [key, cleanValue(toolName, nestedValue, profile, scale, [...path, key], seen)]);
+    const entries = Object.entries(obj).map(([key, nestedValue]) => {
+        const full = fullOutputOf(obj, key);
+        return [
+            key,
+            full
+                ? compactString(toolName, key, full.text, profile, scale, full.elided)
+                : cleanValue(toolName, nestedValue, profile, scale, [...path, key], seen),
+        ];
+    });
 
     const cleaned: Record<string, unknown> = Object.fromEntries(entries);
     // Stream receipts describe the FINAL model-visible output, not just the

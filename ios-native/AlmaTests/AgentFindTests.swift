@@ -15,6 +15,10 @@ final class AgentFindTests: XCTestCase {
         XCTAssertEqual(AgentFind.ranges(of: "cafe", in: "un café").count, 1)
         XCTAssertEqual(AgentFind.ranges(of: "aa", in: "aaaa").count, 2, "matches don't overlap")
         XCTAssertTrue(AgentFind.ranges(of: "", in: "text").isEmpty)
+        // What holds a file's icon to its name is no letter of either.
+        let held = "看 \u{2060}报告.pdf，在 \u{2060}报告.pdf"
+        XCTAssertEqual(AgentFind.ranges(of: "看 报告", in: held), [NSRange(location: 0, length: 5)])
+        XCTAssertEqual(AgentFind.ranges(of: "报告.pdf", in: held), [NSRange(location: 3, length: 6), NSRange(location: 13, length: 6)])
         // UTF-16, as the text renderer counts.
         XCTAssertEqual(AgentFind.ranges(of: "b", in: "😀b"), [NSRange(location: 2, length: 1)])
     }
@@ -42,6 +46,7 @@ final class AgentFindTests: XCTestCase {
         XCTAssertTrue(AgentFind.isLine("One more build.", "One more build.\n"))
         XCTAssertTrue(AgentFind.isLine("• One more build.", "One more build."), "a list item's marker")
         XCTAssertFalse(AgentFind.isLine("One more build.", "Another build."))
+        XCTAssertTrue(AgentFind.isLine("See alma.now today.", "See \u{2060}alma.now today."), "a link drawn with its icon")
     }
 
     /// The current match pops once (X: @JonahFu): up 8% fast, back to rest,

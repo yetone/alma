@@ -426,6 +426,15 @@ func (a *App) sbGtdFlatten(labels []api.UISThreadLabel) {
 			items[i].last = i+1 == len(items) || items[i+1].kind != sbGKRow && items[i+1].kind != sbGKMore && items[i+1].kind != sbGKLgRow
 		}
 	}
+	a.sbNestLink(len(items), func(i int) (sbNestRow, bool) {
+		switch it := &items[i]; it.kind {
+		case sbGKRow:
+			return sbNestRow{id: a.threads[it.ti].ID, depth: &it.nest.depth, leaf: it.nest.isLgLeaf, line: &it.nest.line}, true
+		case sbGKLgRow:
+			return it.lgRow.nestRow(), true
+		}
+		return sbNestRow{}, false
+	})
 	s.gtdItems, s.gtdFlat = items, flat
 }
 
@@ -584,7 +593,7 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 		case a.selectMode && len(a.sbSelectedIDs()) > 0:
 			a.sbGtdBatchBar(c, p)
 		case !a.selectMode:
-			a.sbFooterPad(c, p, ui.Color{}, 6.5, 6.5, 6.5, 6.5)
+			a.sbFooterPad(c, p, 6.5, 6.5, 6.5, 6.5)
 		}
 		a.sbResizeHandle(c, p)
 	})
@@ -737,16 +746,14 @@ func (a *App) sbGtdItemView(c *ui.Context, p *theme.Palette, it *sbGtdItem) {
 	case sbGKLgRow:
 		sbGtdRule(c, p, it)
 		_, _, _, denGap := p1DenRow()
-		ind := sbGtdRowX() + leadNestIndent(it.lgRow.depth, denGap)
+		at := sbNestAt{line: it.lgRow.line, depth: it.lgRow.depth, left: sbGtdRowX(), gap: denGap}
 		switch it.lgRow.kind {
 		case lgFlatCmd:
-			a.lgCmdRow(c, p, it.lgRow.tree, ind)
+			a.lgCmdRow(c, p, it.lgRow.tree, sbGtdRowX()+leadNestIndent(it.lgRow.depth, denGap))
 		case lgFlatAgent:
-			a.lgAgentRow(c, p, it.lgRow.agent, ind)
+			a.lgAgentRow(c, p, it.lgRow.agent, at)
 		case lgFlatHerdr:
-			ind = sbGtdRowX() + lgLeafIndent(it.lgRow.leaf.baseDepth, it.lgRow.leaf.sessDepth, denGap)
-			lgLeafGuide(c, p, sbGtdRowX()+lgLeafGuideX(it.lgRow.leaf.baseDepth, denGap), it.lgRow.leaf.last)
-			a.lgHerdrSessionRow(c, p, it.lgRow.session, ind, 0, it.lgRow.leaf.last)
+			a.lgHerdrSessionRow(c, p, it.lgRow.session, at, it.lgRow.leaf)
 		}
 	case sbGKMore:
 		label := i18n.T("sidebar.gtd.showMore", "Show {{count}} more", "count", it.more)
@@ -896,7 +903,7 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 	denH, denPS, denPY, denGap := p1DenRow() // p1: ui.density (p1_density.go)
 	sbGtdRule(c, p, it)
 	if it.nest.isLgLeaf {
-		lgLeafGuide(c, p, sbGtdRowX()+lgLeafGuideX(it.nest.lgLeaf.baseDepth, denGap), it.nest.lgLeaf.last)
+		sbLeafGuide(c, p, sbNestAt{line: it.nest.line, left: sbGtdRowX(), gap: denGap}, it.nest.lgLeaf, 0)
 	}
 	ui.Box(c.Key(it.key)).Padding(0, sbGtdInset, 0, sbGtdRowX()).Children(func() {
 		row := ui.ButtonBase(c.Key("row")).MinHeight(denH).Radius(mgRowRadius).PaddingStart(denPS).PaddingEnd(8).PaddingY(denPY).Gap(denGap)
@@ -941,7 +948,7 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 		}
 		row.Children(func() {
 			if !it.nest.isLgLeaf && it.nest.depth > 0 {
-				leadNestConnector(c, p, denH)
+				sbNestLines(c, p, it.nest.line, it.nest.depth, leadNestIndent(it.nest.depth, denGap), denGap, sbGtdItemH(it)-denH, denH/2, 0)
 			}
 			m := sbThreadMeta(t)
 			auto := !sel && m.AutoTodo != nil && m.GtdStatus == "todo"
@@ -981,7 +988,7 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 			if it.nest.kids > 0 { // fork_nest.go: a source folds its forks
 				arrow = func() {
 					var over bool
-					fold, over = a.sbNestFold(c, id, tfg)
+					fold, over = a.sbNestFold(c, id, it.nest.kids, tfg)
 					canArchive = a.sbFoldStill(it.key, over, canArchive)
 				}
 			}

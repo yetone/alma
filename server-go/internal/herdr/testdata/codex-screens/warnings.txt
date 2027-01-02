@@ -1,0 +1,32 @@
+› hello there
+  Worked for <1s • 10:51 AM
+
+/mcp
+
+🔌  MCP Tools
+
+  • codex_tui: connected (13 tools)
+
+  Use /mcp verbose for tools and resources.
+
+/ps
+
+Background terminals
+
+  • No background terminals running.
+
+• Current working directory: /Volumes/Example Outer Disk 2TB One/dev/tmp-ux/cxq/work
+
+
+  Warnings
+
+  No warnings
+
+
+
+
+
+
+
+
+  k keep & next · esc dismiss & close · ⌃o copy

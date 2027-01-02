@@ -215,7 +215,7 @@ func TestLoginShell(t *testing.T) {
 	if !strings.Contains(string(b), names) {
 		t.Fatalf("index.ts lost %s", names)
 	}
-	for _, want := range []string{"['-ilc', `echo __ALMA_ENV__; ${script}`]", "timeout: 15_000, killSignal: 'SIGKILL', detached: true", "process.env.SHELL || '/bin/zsh'"} {
+	for _, want := range []string{"['-ilc', `echo __ALMA_ENV__; ${script}`]", "timeout: 15_000, killSignal: 'SIGKILL', detached: true", "process.env.SHELL || loginShell()"} {
 		if !strings.Contains(string(b), want) {
 			t.Fatalf("readLoginShellEnv changed: %q gone", want)
 		}

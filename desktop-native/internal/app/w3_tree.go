@@ -51,11 +51,7 @@ var (
 // QQ 2006 accordion drawer button.
 func w3Expander(c *ui.Context, closed bool) {
 	if qq2006On() {
-		bmp := qqSprites().drawerOpen
-		if closed {
-			bmp = qqSprites().drawerClosed
-		}
-		ui.Image(c.Key("qq-drawer-ic"), bmp).Size(12, 12).Shrink(0)
+		qq2006DrawerBall(c, "qq-drawer-ic", !closed)
 		return
 	}
 	t := w3Cur.t

@@ -5,10 +5,9 @@ Anthropic 提供 Claude 系列模型，以乐于助人、无害和诚实的行�
 ## 设置
 
 1. 从 [console.anthropic.com](https://console.anthropic.com) 获取 API 密钥
-2. 在 Alma 中，前往 **设置** → **服务商** → **添加服务商**
-3. 选择 **Anthropic** 作为服务商类型
-4. 输入你的 API 密钥
-5. 点击 **保存**
+2. 在 Alma 中，前往 **设置** → **提供商**，选择 **Anthropic**
+3. 粘贴 API 密钥，会自动保存并启用
+4. 点击 **模型** 旁的 **获取**，打开你要用的模型
 
 ## 可用模型
 

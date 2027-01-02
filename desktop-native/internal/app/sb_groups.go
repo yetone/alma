@@ -61,6 +61,7 @@ type sbSimpleItem struct {
 	lgSess     *lgNestSession
 	lgIsLeaf   bool
 	lgLeafInfo lgLeafInfo
+	line       sbNestLine // sb_nest_line.go
 	fold       sbFoldRef // sidebar_fold.go
 }
 
@@ -247,6 +248,7 @@ func (a *App) sbNewThreadInGroup(g sbThreadGroup, wsID string) {
 	if c == nil {
 		return
 	}
+	level := a.newChatLevel(a.pickModelFor("")) // new_chat_level.go
 	go func() {
 		body := map[string]any{
 			"title":       api.NewThreadTitle,
@@ -255,7 +257,7 @@ func (a *App) sbNewThreadInGroup(g sbThreadGroup, wsID string) {
 		if wsID != "" {
 			body["workspaceId"] = wsID
 		}
-		t, err := c.CreateThread(a.ctx, body)
+		t, err := createChatAt(a.ctx, c, level, body)
 		a.update(func() {
 			if err != nil {
 				a.showError(i18n.T("errors.createChat", "Couldn't create chat: {{error}}", "error", err.Error()))

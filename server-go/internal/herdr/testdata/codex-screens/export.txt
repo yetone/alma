@@ -1,0 +1,32 @@
+
+  >_ OpenAI Codex (v0.180.0)
+     ~
+  permissions: YOLO mode
+
+• Thread forked from hello there (01a2d44e-d6a0-7870-bd53-f542b084a485)
+
+
+› hello there
+
+
+• reply 1
+
+  Worked for <1s • 10:51 AM
+
+• Working directory changed to: /Users/person/xdev/tmp-ux/cxq/home
+
+
+
+
+
+
+
+
+  Export conversation
+  Save the complete conversation as Markdown
+
+
+› 1. Copy to clipboard  Copy the complete Markdown transcript
+  2. Save to file       Choose a Markdown filename
+
+  enter select · esc back

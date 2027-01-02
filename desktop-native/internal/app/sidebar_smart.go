@@ -10,6 +10,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -498,6 +499,15 @@ func (a *App) sbSmartFlatten() {
 		}, true, uncat)
 	}
 
+	a.sbNestLink(len(items), func(i int) (sbNestRow, bool) {
+		switch it := &items[i]; it.kind {
+		case sbSMRow:
+			return sbNestRow{id: a.threads[it.ti].ID, depth: &it.nest.depth, leaf: it.nest.isLgLeaf, line: &it.nest.line}, true
+		case sbSMLgRow:
+			return it.lgRow.nestRow(), true
+		}
+		return sbNestRow{}, false
+	})
 	sm.items = items
 	sm.flat = flat
 }
@@ -512,11 +522,6 @@ func (a *App) sbSmartCard(c *ui.Context, p *theme.Palette, op float32) {
 		a.sbSmartMaybeAutoClassify()
 	}
 	a.sbSmartBuild()
-
-	foot := p.Border.Alpha(0.2)
-	if p.Dark {
-		foot = ui.RGBA(255, 255, 255, 0.06)
-	}
 
 	card := ui.Column(c.Key("sbCard")).Absolute().Left(sidebarMargin).Top(sidebarMargin).Bottom(sidebarMargin).Width(s.width).
 		Background(p.Card).Border(1, p.CardEdge).Radius(n1WindowCardRadius()).
@@ -548,7 +553,7 @@ func (a *App) sbSmartCard(c *ui.Context, p *theme.Palette, op float32) {
 					ui.Spinner(c).FontSize(textSm).LineHeight(lhSm)
 				}
 			})
-			a.sbFooterPad(c, p, foot, 9.75, 8.125, 6.5, 6.5)
+			a.sbFooterPad(c, p, 9.75, 8.125, 6.5, 6.5)
 			a.sbResizeHandle(c, p)
 			return
 		}
@@ -615,7 +620,7 @@ func (a *App) sbSmartCard(c *ui.Context, p *theme.Palette, op float32) {
 			sbScrollFades(c, p, &s.mo.smartScroll, sbSimpleFadeH, 1, sbSimpleFadeDur)
 			a.sbFlushFreshGone(c)
 		})
-		a.sbFooterPad(c, p, foot, 9.75, 8.125, 6.5, 6.5)
+		a.sbFooterPad(c, p, 9.75, 8.125, 6.5, 6.5)
 		a.sbResizeHandle(c, p)
 	})
 }
@@ -638,17 +643,15 @@ func (a *App) sbSmartItemView(c *ui.Context, p *theme.Palette, it *sbSmartItem) 
 		a.sbSmartHeaderRow(c, p, it)
 	case sbSMLgRow:
 		_, _, _, denGap := p1DenRow()
-		ind := leadNestIndent(it.lgRow.depth, denGap)
+		at := sbNestAt{line: it.lgRow.line, depth: it.lgRow.depth, gap: denGap}
 		sbHeadUnderRow(c, p, "sm-sub-"+it.key, it.last, func() {
 			switch it.lgRow.kind {
 			case lgFlatCmd:
-				a.lgCmdRow(c, p, it.lgRow.tree, ind)
+				a.lgCmdRow(c, p, it.lgRow.tree, leadNestIndent(it.lgRow.depth, denGap))
 			case lgFlatAgent:
-				a.lgAgentRow(c, p, it.lgRow.agent, ind)
+				a.lgAgentRow(c, p, it.lgRow.agent, at)
 			case lgFlatHerdr:
-				ind = lgLeafIndent(it.lgRow.leaf.baseDepth, it.lgRow.leaf.sessDepth, denGap)
-				guideX := lgLeafGuideX(it.lgRow.leaf.baseDepth, denGap)
-				a.lgHerdrSessionRow(c, p, it.lgRow.session, ind, guideX, it.lgRow.leaf.last)
+				a.lgHerdrSessionRow(c, p, it.lgRow.session, at, it.lgRow.leaf)
 			}
 		})
 	case sbSMRow:
@@ -661,9 +664,18 @@ func (a *App) sbSmartItemView(c *ui.Context, p *theme.Palette, it *sbSmartItem) 
 				a.sbSelectRow(c, p, t)
 				return
 			}
+			a.leadHub().nest.put(t.ID, it.nest) // threadRow's: this list is kept over the frames, those notes are not
 			s.rowUnder = true
-			a.threadRow(c, p, t, false)
-			s.rowUnder = false
+			defer func() { s.rowUnder = false }()
+			if !it.nest.isLgLeaf {
+				a.threadRow(c, p, t, false)
+				return
+			}
+			_, _, _, denGap := p1DenRow()
+			ui.Box(c.Key("lgw:" + t.ID)).Children(func() {
+				sbLeafGuide(c, p, sbNestAt{line: it.nest.line, gap: denGap}, it.nest.lgLeaf, 0)
+				a.threadRow(c, p, t, false)
+			})
 		})
 	}
 }
@@ -834,6 +846,62 @@ func (a *App) sbSmartOverlays(c *ui.Context, p *theme.Palette) {
 	a.sbSmartCatDialog(c, p)
 }
 
+// sbSmartIDs are the chats of a category that the sidebar lists.
+func (a *App) sbSmartIDs(categoryID string) []string {
+	var ids []string
+	for i := range a.threads {
+		t := &a.threads[i]
+		if hiddenFromThreadList(*t) || ux38Archived(t) {
+			continue
+		}
+		if as, ok := a.sb.smart.state.Assignments[t.ID]; ok && as.CategoryID == categoryID {
+			ids = append(ids, t.ID)
+		}
+	}
+	return ids
+}
+
+// sbSmartNewChat creates a chat already in a category, as New chat in group
+// does for a group.
+func (a *App) sbSmartNewChat(categoryID string) {
+	cl := a.client
+	if cl == nil {
+		return
+	}
+	if a.sbSmartCollapsed(categoryID) {
+		a.sbSmartToggleCollapsed(categoryID)
+	}
+	level := a.newChatLevel(a.pickModelFor("")) // new_chat_level.go
+	go func() {
+		t, err := createChatAt(a.ctx, cl, level, map[string]any{"title": api.NewThreadTitle})
+		a.update(func() {
+			if err != nil {
+				a.showError(i18n.T("errors.createChat", "Couldn't create chat: {{error}}", "error", err.Error()))
+				return
+			}
+			a.mergeThreadMeta(*t)
+			a.sbTouch()
+			a.sbSmartAssign(t.ID, categoryID)
+			a.navigate(t.ID)
+		})
+	}()
+}
+
+// sbSmartToProject asks for a folder, makes it a project with the
+// category's name and moves the category's chats there.
+func (a *App) sbSmartToProject(cat api.SmartCategory) {
+	if a.client == nil {
+		return
+	}
+	ux41Pick(a, "", func(path string) {
+		go a.update(func() {
+			if ids := a.sbSmartIDs(cat.ID); len(ids) > 0 {
+				go a.mvCreateAndMove(ids, path, cat.Name, func(string) {})
+			}
+		})
+	}, nil)
+}
+
 func (a *App) sbSmartCatMenuView(c *ui.Context, p *theme.Palette) {
 	sm := &a.sb.smart
 	open := sm.catMenu != nil
@@ -852,6 +920,10 @@ func (a *App) sbSmartCatMenuView(c *ui.Context, p *theme.Palette) {
 		sm.catMenuPres.radix(panel, open, dx, 0, .5, .5)
 		panel.Children(func() {
 			closeMenu := func() { sm.catMenu = nil }
+			if sbMenuItem(c, p, "sm-new", luFolderPlus, p.Foreground, i18n.T("sidebar.smart.newChat", "New chat in category"), p.Foreground, nil).Clicked() && open {
+				a.sbSmartNewChat(m.cat.ID)
+				closeMenu()
+			}
 			if sbMenuItem(c, p, "sm-rename", luPencil, p.Foreground, i18n.T("sidebar.smart.renameCategory", "Rename category…"), p.Foreground, nil).Clicked() && open {
 				sm.catDlg = &sbSmartCatDialogState{cat: m.cat, text: m.cat.Name}
 				closeMenu()
@@ -859,6 +931,22 @@ func (a *App) sbSmartCatMenuView(c *ui.Context, p *theme.Palette) {
 			if sbMenuItem(c, p, "sm-reclassify", hdsIRefreshCw, p.Foreground, i18n.T("sidebar.smart.reclassify", "Reclassify"), p.Foreground, nil).Clicked() && open {
 				a.sbSmartClassify("recluster")
 				closeMenu()
+			}
+			if ids := a.sbSmartIDs(m.cat.ID); len(ids) > 0 {
+				toProj := i18n.T("sidebar.contextMenu.turnIntoProject", "Turn into project")
+				if slices.ContainsFunc(ids, func(id string) bool { return a.generating[id] }) { // as a group's
+					if sbMenuItem(c, p, "sm-toproj", luFolderInput, p.MutedForeground, toProj, p.MutedForeground, nil).Opacity(.6).Cursor(ui.CursorNotAllowed).Clicked() && open {
+						a.showToast(mvBusyLabel())
+						closeMenu()
+					}
+				} else if sbMenuItem(c, p, "sm-toproj", luFolderInput, p.Foreground, toProj, p.Foreground, nil).Clicked() && open {
+					a.sbSmartToProject(m.cat)
+					closeMenu()
+				}
+				if sbMenuItem(c, p, "sm-archive", sbIArchive, p.Foreground, i18n.T("sidebar.smart.archiveChats", "Archive its chats"), p.Foreground, nil).Clicked() && open {
+					a.ux38ArchiveMany(ids)
+					closeMenu()
+				}
 			}
 			menuSeparator(c, p)
 			if sbMenuItem(c, p, "sm-delete", luTrash2, p.Destructive, i18n.T("sidebar.smart.deleteCategory", "Delete category"), p.Destructive, nil).Margin(0).Clicked() && open {

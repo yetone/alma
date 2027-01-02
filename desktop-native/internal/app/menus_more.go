@@ -271,6 +271,7 @@ func (a *App) pmContent(c *ui.Context, p *theme.Palette, open, retro bool) {
 			a.palRun(it.hook, label)
 		}
 	}
+	a.qq2006MenuPlaces(item, done) // qq2006_panel.go
 	// Settings: its Cog turns 90° (transition-transform duration-300
 	// ease-out) for the 300ms after the click.
 	now := c.Now()

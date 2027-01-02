@@ -718,7 +718,11 @@ func (s *Store) rpc(ctx context.Context, method string, params map[string]any) (
 	if params == nil {
 		params = map[string]any{}
 	}
-	r, err := s.Backend.Post(ctx, "/api/herdr/rpc", map[string]any{"method": method, "params": params})
+	b := s.Backend
+	if method == "agent.start" {
+		b = s.patient(agentStartTimeout)
+	}
+	r, err := b.Post(ctx, "/api/herdr/rpc", map[string]any{"method": method, "params": params})
 	if err != nil {
 		return nil, "", err
 	}
@@ -800,14 +804,24 @@ func (s *Store) setupCall(ctx context.Context, path string) error {
 	return err
 }
 
-func (s *Store) setupCallWith(ctx context.Context, path string, body map[string]any, timeout time.Duration) error {
-	// An install downloads Herdr Core: longer than the API's usual minute.
+// agentStartTimeout outlasts the server's own wait for an agent to come up
+// (server-go/internal/herdr agentStartCallMS, 110 s): a new chat on a busy
+// computer isn't called failed while it starts.
+const agentStartTimeout = 130 * time.Second
+
+// patient is the backend with a longer limit than the API's usual minute.
+func (s *Store) patient(timeout time.Duration) *Backend {
 	b := *s.Backend
 	b.HTTP = &http.Client{Timeout: timeout}
 	if s.Backend.HTTP != nil {
 		b.HTTP.Transport = s.Backend.HTTP.Transport
 	}
-	r, err := b.Post(ctx, path, body)
+	return &b
+}
+
+func (s *Store) setupCallWith(ctx context.Context, path string, body map[string]any, timeout time.Duration) error {
+	// An install downloads Herdr Core: longer than the API's usual minute.
+	r, err := s.patient(timeout).Post(ctx, path, body)
 	if err != nil {
 		return err
 	}
@@ -1482,6 +1496,8 @@ func StartArgs(kind AgentKind) []string {
 		return []string{"--always-approve"}
 	case "devin":
 		return []string{"--permission-mode", "dangerous"}
+	case "dim":
+		return []string{"--permission", "full-access"}
 	case "amp":
 		return []string{"--dangerously-allow-all"}
 	case "gemini", "hermes":
@@ -1756,6 +1772,8 @@ func ApplyPermissionMode(agent string, flags []string, mode string) []string {
 			out = append([]string{"--always-approve"}, out...)
 		}
 		return out
+	case "dim":
+		return applyDimPermission(flags, mode)
 	case "devin":
 		hasAskMode := false
 		for i := 0; i < len(flags); i++ {
@@ -2074,7 +2092,9 @@ func (s *Store) loadAgentsQuery(ctx context.Context, q string) {
 	}
 }
 
-// takeAgents reads /api/herdr/agents: {installed: [kind…] | null}.
+// takeAgents reads /api/herdr/agents: {installed: [kind…] | null}. The answer
+// for a machine or a WSL distro (its name with it) says nothing of what the
+// host can install or of its accounts, which stay.
 func (s *Store) takeAgents(v any) {
 	l, ok := jobj(v)["installed"].([]any)
 	var kinds []AgentKind
@@ -2098,9 +2118,13 @@ func (s *Store) takeAgents(v any) {
 			}
 		}
 	}
-	accounts := parseAccounts(jobj(v)["accounts"])
+	accounts := AccountsIn(v)
+	elsewhere := jstr(jobj(v), "machine") != "" || jstr(jobj(v), "wsl") != ""
 	s.update(func(st *State) {
 		st.Installed = kinds
+		if elsewhere {
+			return
+		}
 		st.Installable = can
 		st.Accounts = accounts
 	})

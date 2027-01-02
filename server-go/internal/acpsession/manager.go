@@ -128,6 +128,7 @@ type Session struct {
 	ctxUsedOK bool
 	// liveCtxUsed is the latest matching main-session usage_update.used (never a child's).
 	liveCtxUsed int
+	said        asideWords // said between prompts, not in the chat yet
 }
 
 // LiveContextUsed returns the latest matching main-session usage_update.used.

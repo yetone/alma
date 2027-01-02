@@ -125,6 +125,20 @@ data class AgentCommand(val name: String, val description: String, val hint: Str
             "Export the session" to "导出会话",
             "Reload extensions, skills, prompts and themes" to "重新加载扩展、技能、提示词和主题",
             "Quit pi" to "退出 pi",
+            "Show the session's configuration and token usage" to "查看会话配置和 token 用量",
+            "Answer faster, for more of your usage" to "回复更快，用量也更多",
+            "Choose what it may do without asking" to "选择哪些操作无需询问",
+            "Plan before making changes" to "先做计划，再动手改",
+            "Work until a goal is reached" to "一直做到目标达成",
+            "Fork the conversation" to "分叉对话",
+            "Rename the conversation" to "重命名对话",
+            "Show the git diff, new files included" to "查看 git 改动，包括新文件",
+            "List MCP tools" to "列出 MCP 工具",
+            "Use a skill" to "使用技能",
+            "Show usage and limits" to "查看用量和额度",
+            "Set how hard the model thinks" to "设置模型的思考强度",
+            "Run a prompt again and again" to "反复运行一条提示词",
+            "Find out what goes wrong in this session" to "排查本会话的问题",
         )
 
         private fun w(en: String): String =
@@ -137,15 +151,30 @@ data class AgentCommand(val name: String, val description: String, val hint: Str
                 AgentCommand("compact", w("Summarize the conversation to free up context")),
                 AgentCommand("clear", w("Start a new conversation")),
                 AgentCommand("model", w("Choose the model")),
-                AgentCommand("review", w("Review a pull request")),
+                AgentCommand("effort", w("Set how hard the model thinks"), "<level>"),
                 AgentCommand("context", w("Show how much context is used")),
+                AgentCommand("usage", w("Show usage and limits")),
+                AgentCommand("code-review", w("Review the current changes")),
+                AgentCommand("loop", w("Run a prompt again and again"), "[interval] <prompt>"),
+                AgentCommand("debug", w("Find out what goes wrong in this session")),
                 AgentCommand("resume", w("Resume an earlier conversation")),
             )
             "codex" -> listOf(
                 AgentCommand("compact", w("Summarize the conversation to free up context")),
                 AgentCommand("new", w("Start a new conversation")),
                 AgentCommand("model", w("Choose the model")),
+                AgentCommand("fast", w("Answer faster, for more of your usage")),
+                AgentCommand("permissions", w("Choose what it may do without asking")),
+                AgentCommand("status", w("Show the session's configuration and token usage")),
                 AgentCommand("review", w("Review the current changes")),
+                AgentCommand("diff", w("Show the git diff, new files included")),
+                AgentCommand("plan", w("Plan before making changes")),
+                AgentCommand("goal", w("Work until a goal is reached"), "<goal>"),
+                AgentCommand("resume", w("Resume an earlier conversation")),
+                AgentCommand("fork", w("Fork the conversation")),
+                AgentCommand("rename", w("Rename the conversation"), "<name>"),
+                AgentCommand("skills", w("Use a skill")),
+                AgentCommand("mcp", w("List MCP tools")),
             )
             // pi's own (Discord: -。-); those that open a full-screen view in its TUI are left out.
             "pi" -> listOf(

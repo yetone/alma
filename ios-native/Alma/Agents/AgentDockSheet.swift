@@ -55,7 +55,10 @@ struct AgentDockSheet: View {
 
     /// Without the hidden ones (Settings/Features.swift), the one open kept.
     private var tabs: [Tab] {
-        Tab.allCases.filter { $0 == tab || ($0.feature.map(app.settings.shows) ?? true) }
+        Tab.allCases.filter { t in
+            // No shell on a machine the computer only reaches through Herdr.
+            (t != .terminal || model.machine == nil) && (t == tab || (t.feature.map(app.settings.shows) ?? true))
+        }
     }
 
     var body: some View {

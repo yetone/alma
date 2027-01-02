@@ -48,12 +48,16 @@ struct DuoState: Equatable {
 }
 
 struct DuoHome<Sidebar: View, Detail: View>: UIViewControllerRepresentable {
-    let list: Sidebar
+    /// Nil leaves the list as it was drawn last (a home whose tab is away).
+    let list: Sidebar?
     let detail: Detail
     /// A page is open (the detail column has something to show).
     let open: Bool
     /// The page has pages stacked over it: the edge swipe is theirs.
     let deep: Bool
+    /// Its tab is on show. Away, it is drawn once more with what it is handed
+    /// (its page closed), when it is out of sight, and then left alone.
+    var live = true
     let onPop: () -> Void
     let onState: (DuoState) -> Void
     @AppEnvironment private var app
@@ -61,16 +65,22 @@ struct DuoHome<Sidebar: View, Detail: View>: UIViewControllerRepresentable {
     private func hosted<V: View>(_ v: V) -> AnyView { AnyView(v.environment(app).tint(Theme.accent)) }
 
     func makeUIViewController(context: Context) -> DuoHomeController {
-        let c = DuoHomeController(list: hosted(list), detail: hosted(detail))
+        let c = DuoHomeController(list: list.map { hosted($0) } ?? AnyView(EmptyView()), detail: hosted(detail))
         c.onPop = onPop
         c.onState = onState
         c.deep = deep
         c.update(open: open)
+        if !live { c.goAway(list: nil, detail: hosted(detail)) }
         return c
     }
 
     func updateUIViewController(_ c: DuoHomeController, context: Context) {
-        c.listHost.rootView = hosted(list)
+        guard live else {
+            if c.live { c.goAway(list: list.map { hosted($0) }, detail: hosted(detail)) }
+            return
+        }
+        c.comeBack()
+        if let list { c.listHost.rootView = hosted(list) }
         c.draw(hosted(detail), open: open)
         c.onPop = onPop
         c.onState = onState
@@ -81,6 +91,7 @@ struct DuoHome<Sidebar: View, Detail: View>: UIViewControllerRepresentable {
 
 @MainActor
 final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, UINavigationControllerDelegate, UIGestureRecognizerDelegate {
+    /// The one on show: each of the rail's tabs has a home of its own.
     static weak var current: DuoHomeController?
     let listHost: UIHostingController<AnyView>
     let detailHost: UIHostingController<AnyView>
@@ -91,6 +102,10 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
     private let primary = UINavigationController()
     private let secondary = UINavigationController()
     private var open = false
+    /// Its tab is on show (DuoHome.live).
+    private(set) var live = true
+    /// What it shows once its tab is out of sight.
+    private var away: (list: AnyView?, detail: AnyView)?
     /// The page slides away after `onPop`: it keeps what it showed until it
     /// is gone, and what it shows next waits here.
     private var leaving = false
@@ -173,6 +188,46 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         invalidateLayout()
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if !live { putAway() }
+    }
+
+    /// Another tab was picked. Until it has taken the screen this one is
+    /// still in sight, its page too: closing it waits (viewDidDisappear).
+    func goAway(list: AnyView?, detail: AnyView) {
+        live = false
+        away = (list, detail)
+        if viewIfLoaded?.window == nil { putAway() }
+    }
+
+    /// Back on show: what the bar and the page ask of a home they ask this one.
+    func comeBack() {
+        Self.current = self
+        guard !live else { return }
+        live = true
+        away = nil
+        reported = nil
+        if viewIfLoaded?.window != nil { askBarAgain() }
+    }
+
+    /// Out of sight, its page is let go of and the list is on top, so it
+    /// comes back as the list it is left for.
+    private func putAway() {
+        guard let away else { return }
+        self.away = nil
+        leaving = false
+        nextDetail = nil
+        if let list = away.list { listHost.rootView = list }
+        detailHost.rootView = away.detail
+        guard open else { return }
+        open = false
+        guard isViewLoaded, !folded, split.isCollapsed else { return }
+        // Popped here: out of a window `split.show` does nothing until it is
+        // back in one, and the tab would come back on the page, then slide.
+        primary.popToRootViewController(animated: false)
     }
 
     override func viewDidLayoutSubviews() {
@@ -330,7 +385,7 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
     }
 
     private func report(sidebarShown: Bool? = nil) {
-        guard isViewLoaded else { return }
+        guard isViewLoaded, live else { return }
         syncTabBar()
         let state = DuoState(layout: layout, tabs: hasTabs, collapsed: !folded && split.isCollapsed,
                              sidebarShown: sidebarShown ?? (split.displayMode != .secondaryOnly))

@@ -423,6 +423,7 @@ func (h Host) acpExtraPathDirs() []string {
 		filepath.Join(home, ".local", "bin"), filepath.Join(home, "bin"), filepath.Join(home, ".claude", "local"),
 		"/usr/local/bin", "/opt/homebrew/bin", "/opt/homebrew/sbin",
 		filepath.Join(home, ".bun", "bin"), filepath.Join(home, ".cargo", "bin"), filepath.Join(home, ".npm-global", "bin"),
+		filepath.Join(home, ".opencode", "bin"), // its installer's; the PATH line goes to one shell's file only
 	}
 }
 

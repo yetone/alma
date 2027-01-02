@@ -1,6 +1,7 @@
 // Hand off…: a conversation goes on with another agent, on this computer
 // or another (docs/lead.md, Clients 4). The server starts the target with
-// a brief made from this chat and the note, and the new conversation opens.
+// this chat's last messages and the note, and the new conversation opens.
+// A conversation this one was handed to or from can go on itself.
 
 import SwiftUI
 
@@ -12,6 +13,8 @@ struct LeadHandOffSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var targets: LeadTargets?
     @State private var loadError: String?
+    /// The linked conversation it goes back to; nil: a new one.
+    @State private var back: String?
     @State private var agent = ""
     /// Nil: the computer the chat is on.
     @State private var computer: String?
@@ -49,7 +52,7 @@ struct LeadHandOffSheet: View {
                     } else {
                         Button(String(localized: "lead.handoff.go", defaultValue: "Hand Off")) { Task { await send() } }
                             .fontWeight(.semibold)
-                            .disabled(targets == nil || agent.isEmpty)
+                            .disabled(targets == nil || (back == nil && agent.isEmpty))
                             .accessibilityIdentifier("leadHandOffGo")
                     }
                 }
@@ -69,53 +72,31 @@ struct LeadHandOffSheet: View {
 
     private func form(_ t: LeadTargets) -> some View {
         Form {
-            Section {
-                ForEach(t.installedAgents(for: computer)) { a in
-                    Button {
-                        Haptics.selection()
-                        agent = a.id
-                    } label: {
-                        HStack(spacing: 12) {
-                            LeadAgentMark(agent: a.id, size: 16)
-                            Text(a.label).foregroundStyle(Theme.Text.primary)
-                            Spacer(minLength: 0)
-                            if agent == a.id {
-                                Image(systemName: "checkmark")
-                                    .font(.footnote.weight(.semibold))
-                                    .foregroundStyle(Theme.Text.primary)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(agent == a.id ? .isSelected : [])
-                }
-            } header: {
-                Text(String(localized: "lead.handoff.agent", defaultValue: "Agent"))
-            }
-            let shownAgents = t.installedAgents(for: computer)
-            let hasCoding = shownAgents.contains { $0.id != "alma" }
-            let others = otherComputers(t)
-            // Another computer runs coding agents; an Alma chat runs on the
-            // chat's own (Discord: jym). Keep Computer visible when no coding
-            // agent is installed on the chosen computer so the user can switch.
-            if !others.isEmpty && (agent != "alma" || !hasCoding) {
-
+            if !t.back.isEmpty {
                 Section {
-                    Picker(String(localized: "lead.handoff.computer", defaultValue: "Computer"), selection: $computer) {
-                        Text(hereTitle).tag(String?.none)
-                        ForEach(others) { c in
-                            Text(c.isOffline ? "\(c.label) · " + String(localized: "lead.offline", defaultValue: "offline") : c.label)
-                                .tag(Optional(c.id))
+                    choice(String(localized: "New chat"), on: back == nil) {
+                        withAnimation(.snappy(duration: 0.25)) { back = nil }
+                    } mark: {
+                        Image(systemName: "square.and.pencil").font(.system(size: 14)).frame(width: 16, height: 16).accessibilityHidden(true)
+                    }
+                    ForEach(t.back, id: \.ref) { link in
+                        choice(Lead.untitled(link.title), place: link.computer?.label, on: back == link.ref) {
+                            withAnimation(.snappy(duration: 0.25)) { back = link.ref }
+                        } mark: {
+                            LeadAgentMark(agent: link.agent, size: 16)
                         }
                     }
+                } header: {
+                    Text(String(localized: "lead.handoff.to", defaultValue: "To"))
                 }
             }
+            // A linked conversation has its own agent, computer and folder.
+            if back == nil { newChat(t) }
             Section {
                 TextField(String(localized: "lead.handoff.note", defaultValue: "Note for the next agent"), text: $note, axis: .vertical)
                     .lineLimit(3...8)
             }
-            if agent != "alma" {
+            if back == nil, agent != "alma" {
                 Section {
                     FoldRow("Advanced", isExpanded: $advanced) {
                         TextField(String(localized: "lead.handoff.folder", defaultValue: "Folder"), text: $folder)
@@ -133,6 +114,60 @@ struct LeadHandOffSheet: View {
             }
         }
         .scrollContentBackground(.hidden)
+    }
+
+    /// One row of a list one thing is chosen from.
+    private func choice(_ title: String, place: String? = nil, on: Bool, pick: @escaping () -> Void,
+                        @ViewBuilder mark: () -> some View) -> some View {
+        let mark = mark()
+        return Button {
+            Haptics.selection()
+            pick()
+        } label: {
+            HStack(spacing: 12) {
+                mark
+                Text(title).lineLimit(1)
+                Spacer(minLength: 0)
+                if let place {
+                    Text(place).font(.subheadline).foregroundStyle(Theme.Text.secondary).lineLimit(1)
+                }
+                if on {
+                    Image(systemName: "checkmark").font(.footnote.weight(.semibold))
+                }
+            }
+            .foregroundStyle(Theme.Text.primary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    /// Where a new conversation runs: its agent, and the computer.
+    @ViewBuilder private func newChat(_ t: LeadTargets) -> some View {
+        Section {
+            ForEach(t.installedAgents(for: computer)) { a in
+                choice(a.label, on: agent == a.id) { agent = a.id } mark: { LeadAgentMark(agent: a.id, size: 16) }
+            }
+        } header: {
+            Text(String(localized: "lead.handoff.agent", defaultValue: "Agent"))
+        }
+        let shownAgents = t.installedAgents(for: computer)
+        let hasCoding = shownAgents.contains { $0.id != "alma" }
+        let others = otherComputers(t)
+        // Another computer runs coding agents; an Alma chat runs on the
+        // chat's own (Discord: jym). Keep Computer visible when no coding
+        // agent is installed on the chosen computer so the user can switch.
+        if !others.isEmpty && (agent != "alma" || !hasCoding) {
+            Section {
+                Picker(String(localized: "lead.handoff.computer", defaultValue: "Computer"), selection: $computer) {
+                    Text(hereTitle).tag(String?.none)
+                    ForEach(others) { c in
+                        Text(c.isOffline ? "\(c.label) · " + String(localized: "lead.offline", defaultValue: "offline") : c.label)
+                            .tag(Optional(c.id))
+                    }
+                }
+            }
+        }
     }
 
     /// The computer the chat is on, by name.
@@ -183,7 +218,8 @@ struct LeadHandOffSheet: View {
         defer { sending = false }
         let coding = agent != "alma"
         let cwd = folder.trimmingCharacters(in: .whitespacesAndNewlines)
-        let to = LeadHandoffTarget(agent: agent, computer: agent == "alma" ? nil : computer, cwd: coding && !cwd.isEmpty ? cwd : nil,
+        let to = back.map { LeadHandoffTarget(ref: $0) }
+            ?? LeadHandoffTarget(agent: agent, computer: agent == "alma" ? nil : computer, cwd: coding && !cwd.isEmpty ? cwd : nil,
                                    projectId: coding ? nil : t.projectId)
         do {
             let out = try await LeadAPI(backend: backend).handoff(from: context.ref, to: to,

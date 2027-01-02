@@ -443,17 +443,26 @@ func (s *CoreSource) terminal(id string) (*jsonx.Object, error) {
 // told it is still there, waited, and was then refused its shell: "is not an
 // available shell: agy is running" (X: @JingDi21, GitHub: #242). On Windows
 // that is the process list's to say; fresh asks for a new one now rather than
-// every few seconds.
+// every few seconds, and also while something runs in front that hc has no
+// agent's name for: a list from before it was started would have it unknown
+// until the next one is due (postmortem/883).
 func (s *CoreSource) shellNow(id string, fresh bool) (*jsonx.Object, error) {
 	t, err := s.terminal(id)
 	if err != nil {
 		return nil, err
 	}
-	if statusAtShell(t) && liveLocal(t) && shellMayHoldAgent(s.opts.Windows, t) {
+	if liveLocal(t) && (statusAtShell(t) && shellMayHoldAgent(s.opts.Windows, t) || fresh && s.unnamedInFront(t)) {
 		s.awaitProcessList(fresh)
 	}
 	s.Status.DropLeftStatus([]*jsonx.Object{t})
 	return t, nil
+}
+
+// unnamedInFront is core-source.ts unnamedInFront: whether something runs in
+// front of a terminal's shell that may be an agent, or a wrapper on its way to
+// one, and neither hc nor the last process list names it.
+func (s *CoreSource) unnamedInFront(t *jsonx.Object) bool {
+	return fgPid(t) != 0 && (!IsShellTerminal(t) || wrapperOf(t) != "") && s.Claude.AgentOf(t) == ""
 }
 
 // tabCreateTarget resolves a space's remote ssh machine (if any) and effective

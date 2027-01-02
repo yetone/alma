@@ -82,9 +82,9 @@ data class AgentsActivityState(
     companion object {
         const val LISTED = 3
 
-        fun of(snap: HerdrSnapshot): AgentsActivityState {
+        /** [blocked]: what asks and wasn't put away (AgentsModel.asking). */
+        fun of(snap: HerdrSnapshot, blocked: List<HerdrPane> = snap.asking()): AgentsActivityState {
             val agents = snap.panes.filter { it.agent != null }
-            val blocked = agents.filter { it.agentStatus == AgentStatus.Blocked }
             val working = agents.filter { it.agentStatus == AgentStatus.Working }
             val top = blocked.firstOrNull() ?: working.firstOrNull()
             fun row(p: HerdrPane) = Row(title(p, snap), snap.workspace(p.workspaceID)?.label ?: "", cap(p.agent), p.agentStatus.raw)
@@ -156,7 +156,7 @@ class AgentsOngoing : Service() {
             watching = true
             val c = context.applicationContext
             app.scope.launch {
-                snapshotFlow { app.agents?.let { if (it.connected) AgentsActivityState.of(it.snapshot) else null } }
+                snapshotFlow { app.agents?.let { if (it.connected) it.snapshot.let { s -> AgentsActivityState.of(s, it.asking(s)) } else null } }
                     .distinctUntilChanged()
                     .collect { s -> if (s != null) sync(c, s) else if (app.agents == null) end(c) }
             }

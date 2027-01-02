@@ -21,6 +21,7 @@ import path from 'path';
 
 import { resumableAgentOf, type ArchivePane } from './archive';
 import { HerdrRpcError } from './client';
+import type { DisconnectedInfo } from './pane-health';
 import {
     applyPermissionMode,
     defaultPermissionModeForAgent,
@@ -65,7 +66,7 @@ export interface SleepOverlay {
 export const WOKEN_CARRY_MS = 60_000;
 
 /** A terminal title that names only the agent, the shell or a path (desktop herdr genericTitle). */
-const AGENT_ONLY_TITLE = /^(claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|hermes|grok|codebuddy( code)?|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|\/.*|[a-z]:\\.*|.*\.exe( .*)?)$/i;
+const AGENT_ONLY_TITLE = /^(claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|hermes|grok|codebuddy( code)?|dim|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|\/.*|[a-z]:\\.*|.*\.exe( .*)?)$/i;
 
 export class HerdrSleep {
     private panes = new Map<string, SleepingPane>();
@@ -621,6 +622,8 @@ interface SeenPane {
     cwd?: string | null;
     terminal_title_stripped?: string | null;
     sleeping?: boolean;
+    blocked_kind?: string | null;
+    disconnected?: DisconnectedInfo | null;
 }
 
 /** How long a pane's agent must stay gone before its chat counts as asleep: a restart starts it again sooner. */

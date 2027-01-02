@@ -5,10 +5,9 @@ DeepSeek offers powerful AI models with competitive pricing, especially strong f
 ## Setup
 
 1. Get an API key from [platform.deepseek.com](https://platform.deepseek.com)
-2. In Alma, go to **Settings** → **Providers** → **Add Provider**
-3. Select **DeepSeek** as the provider type
-4. Enter your API key
-5. Click **Save**
+2. In Alma, go to **Settings** → **Providers** and choose **DeepSeek**
+3. Paste your API key: it is saved by itself, and the provider is switched on
+4. Click **Fetch** beside **Models** and switch on the ones you want
 
 ## Available Models
 

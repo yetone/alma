@@ -6,6 +6,7 @@ package herdr
 // keeps it current through the relay. Ending it gives the token up.
 
 import (
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -45,7 +46,9 @@ func jsUpperFirst(s string) string {
 // ActivityState is activityState: the activity's content-state for a
 // snapshot, the same rule the phone draws its first state with
 // (AgentsActivity.swift). turns names each pane's latest turn (may be nil).
-func ActivityState(snapshot any, turns map[string]string) *jsonx.Object {
+// away is the panes whose chat the user marked Done or put off: what they ask
+// does not wait on the user (may be nil; Go's alone).
+func ActivityState(snapshot any, turns map[string]string, away map[string]bool) *jsonx.Object {
 	var agents, blocked, working []*jsonx.Object
 	for _, pv := range asAnyList(ccGet(snapshot, "panes")) {
 		p := objOf(pv)
@@ -55,6 +58,9 @@ func ActivityState(snapshot any, turns map[string]string) *jsonx.Object {
 		agents = append(agents, p)
 		switch p.Val("agent_status") {
 		case "blocked":
+			if id, ok := p.Val("pane_id").(string); ok && away[id] {
+				continue
+			}
 			// A pane auto-snoozed on a usage limit or manually snoozed does not
 			// wait on the user on the lock screen.
 			if sr := objOf(p.Val("scheduled_resume")); sr != nil {
@@ -160,6 +166,7 @@ type LiveActivity struct {
 	latest      any
 	hasLatest   bool
 	turns       map[string]string
+	away        map[string]bool
 }
 
 // NewLiveActivity reads the token kept in o.File (none when it can't be read).
@@ -215,7 +222,7 @@ func (a *LiveActivity) Register(token *jsonx.Object, snapshot any) {
 	a.mu.Lock()
 	a.token = token.Clone()
 	a.hasLast = false
-	a.lastBlocked = jsonx.ToNumber(ActivityState(snapshot, nil).Val("blocked"))
+	a.lastBlocked = jsonx.ToNumber(ActivityState(snapshot, nil, a.away).Val("blocked"))
 	a.save()
 	push := a.updateLocked(snapshot)
 	a.mu.Unlock()
@@ -231,6 +238,23 @@ func (a *LiveActivity) SetTurnTitle(paneID, title string) {
 		return
 	}
 	a.turns[paneID] = title
+	var push *jsonx.Object
+	if a.hasLatest && a.latest != nil {
+		push = a.updateLocked(a.latest)
+	}
+	a.mu.Unlock()
+	a.send(push)
+}
+
+// SetPutAway tells the activity the panes whose chat was marked Done or put
+// off (tabwatch.go), and shows the change.
+func (a *LiveActivity) SetPutAway(panes map[string]bool) {
+	a.mu.Lock()
+	if maps.Equal(a.away, panes) {
+		a.mu.Unlock()
+		return
+	}
+	a.away = panes
 	var push *jsonx.Object
 	if a.hasLatest && a.latest != nil {
 		push = a.updateLocked(a.latest)
@@ -291,7 +315,7 @@ func (a *LiveActivity) updateLocked(snapshot any) *jsonx.Object {
 			}
 		}
 	}
-	state := ActivityState(snapshot, a.turns)
+	state := ActivityState(snapshot, a.turns, a.away)
 	json := jsonx.MarshalString(state)
 	if a.hasLast && json == a.last {
 		return nil

@@ -145,7 +145,7 @@ func TestHdsShowPermissionButtonToggle(t *testing.T) {
 	renderAll := func() *ui.Tester {
 		tt := ui.NewTester(func(c *ui.Context) {
 			ui.Column(c).Width(600).Height(300).Children(func() {
-				a.hdsPermRowMark(c, p, sel, cv, nil)
+				a.hdsPermRowMark(c, p, p, sel, cv, nil)
 				a.hdcPermChip(c, p, ps, nil, nil)
 				a.hdsLazyPermChip(c, p, cr, nil)
 			})
@@ -259,7 +259,7 @@ func TestHdsClaudeAutoModeAndDeduplication(t *testing.T) {
 	autoSel := hdsSel{Host: &herdr.Host{ID: "local"}, Store: herdr.NewStore(herdr.BackendFor(herdr.LocalHostID, "http://127.0.0.1:1", ""))}
 	ttSide := ui.NewTester(func(c *ui.Context) {
 		ui.Box(c).Width(400).Height(260).Children(func() {
-			a.hdsPermRowMark(c, p, autoSel, herdr.Conversation{Pane: autoPane}, nil)
+			a.hdsPermRowMark(c, p, p, autoSel, herdr.Conversation{Pane: autoPane}, nil)
 			a.hdsPermSubmenu(c, p, autoSel, hdsCtxMenu{permPane: &autoPane}, 0, 0, true)
 		})
 	}, 400, 260)

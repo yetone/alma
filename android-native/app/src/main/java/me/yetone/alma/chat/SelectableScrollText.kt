@@ -1,6 +1,7 @@
 package me.yetone.alma.chat
 
 import android.content.Context
+import android.os.Bundle
 import android.text.Selection
 import android.text.Spannable
 import android.text.method.LinkMovementMethod
@@ -9,8 +10,10 @@ import android.text.style.ClickableSpan
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.OverScroller
 import android.widget.TextView
+import androidx.core.view.doOnLayout
 import kotlin.math.abs
 
 /**
@@ -30,6 +33,30 @@ import kotlin.math.abs
  * scroll, and hands a pull down at the top back to the sheet.
  */
 open class SelectableScrollText(context: Context) : TextView(context) {
+    /** Opens with [from] until [until] selected and in sight. */
+    fun openAt(from: Int, until: Int) {
+        doOnLayout {
+            post {
+                val words = text as? Spannable ?: return@post
+                if (!isAttachedToWindow || until > words.length) return@post
+                // A third of the way down, so what comes before it is in
+                // sight too; a passage near the top stays where it is.
+                val top = layout?.let { it.getLineTop(it.getLineForOffset(from)) } ?: return@post
+                if (top > height * 0.6f) scrollTo(0, (top - height / 3).coerceIn(0, maxScroll))
+                // As a screen reader selects: this brings the handles and the
+                // menu too, which a bare Selection.setSelection doesn't.
+                val range = Bundle().apply {
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, from)
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, until)
+                }
+                if (!performAccessibilityAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, range)) {
+                    requestFocus()
+                    Selection.setSelection(words, from, until)
+                }
+            }
+        }
+    }
+
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private val minFling = ViewConfiguration.get(context).scaledMinimumFlingVelocity
     private val maxFling = ViewConfiguration.get(context).scaledMaximumFlingVelocity

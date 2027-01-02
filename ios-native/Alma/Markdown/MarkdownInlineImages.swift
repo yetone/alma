@@ -1113,6 +1113,8 @@ enum MarkdownInlineImages {
 
     /// Move leading horizontal spaces / softBreaks out of a formatting slice
     /// right after a hoisted image so `renderMarkdown()` round-trips cleanly.
+    /// What holds an icon to its link (WebLinks.joiner) stays in: a letter
+    /// before `**[` would keep the bold from opening.
     private static func peelLeadingWhitespace(_ nodes: inout [Inline], into out: inout [Inline]) {
         while let first = nodes.first {
             switch first {
@@ -1282,7 +1284,9 @@ enum MarkdownInlineImages {
                 }
                 start = cut + 1
             } else {
-                // Avoid stranding an inline favicon/math glyph at the end of a chunk.
+                // Avoid stranding an inline favicon/math glyph at the end of a chunk,
+                // with or without what holds it to its link.
+                if cut > start + 1, case .text(String(WebLinks.joiner)) = inlines[cut - 1] { cut -= 1 }
                 if cut > start + 1, case .image(let src, _) = inlines[cut - 1], isInlineGlyph(src) {
                     cut -= 1
                 }

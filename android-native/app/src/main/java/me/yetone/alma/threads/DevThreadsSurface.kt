@@ -20,17 +20,20 @@ import java.time.Instant
 internal fun DevThreadsSurface(app: AppModel) {
     remember {
         val now = Instant.now()
-        fun chat(id: String, title: String, minutes: Long, project: String? = null, status: String? = null, generating: Boolean = false) =
+        fun chat(id: String, title: String, minutes: Long, project: String? = null, status: String? = null, generating: Boolean = false, bot: String? = null) =
             ChatThread.from(JsonValue.of(
                 "id" to id, "title" to title, "workspaceId" to project, "isGenerating" to generating,
                 "createdAt" to now.minusSeconds(minutes * 60 + 600).toString(),
                 "updatedAt" to now.minusSeconds(minutes * 60).toString(),
-                "metadata" to JsonValue.of("gtdStatus" to status),
+                "metadata" to JsonValue.of("gtdStatus" to status, "botDm" to bot?.let { mapOf("botId" to it, "slug" to it) }),
             ))
         val day = 24 * 60L
         app.devSeedThreads(
             listOfNotNull(
                 chat("t-writer", "Writer", 4), chat("r1", "Release room", 9), chat("t-pm", "Product manager", 40),
+                // Two topics open with Designer: in its menus, not in the list.
+                chat("t-designer", "Designer", 50, bot = "designer"),
+                chat("topic1", "Icon for the spring release", 3, bot = "designer"), chat("topic2", "Colours of the charts", 23, bot = "designer"),
                 chat("c1", "Fix the archive on CI", 2, "w1", generating = true),
                 chat("c2", "Weekend trip to Hakone", 30),
                 chat("c3", "Settings redesign review", 160, "w1"),

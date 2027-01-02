@@ -49,6 +49,7 @@ import me.yetone.alma.app.PushCenter
 import me.yetone.alma.artifacts.TerminalFont
 import me.yetone.alma.artifacts.TerminalScheme
 import me.yetone.alma.design.*
+import me.yetone.alma.inbox.InboxL
 import me.yetone.alma.design.rememberSheetState
 import me.yetone.alma.pairing.Pairing
 import androidx.compose.runtime.LaunchedEffect
@@ -106,6 +107,9 @@ fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
     }
     // The Mac a Forget is waiting to be confirmed for.
     var forgetting by remember { mutableStateOf<Pairing?>(null) }
+    // The computer being named on this phone, and what is typed for it.
+    var renaming by remember { mutableStateOf<Pairing?>(null) }
+    var newName by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(DevFlags.env("ALMA_DEV_SCREEN") == "addmac") }
     val path = rememberNavPath()
 
@@ -127,6 +131,7 @@ fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
             "toolmodel" -> path.push(SettingsPage.MODEL + BackgroundModel.Tool.name)
             "translationmodel" -> path.push(SettingsPage.MODEL + BackgroundModel.Translation.name)
         }
+        if (DevFlags.env("ALMA_DEV_CONFIRM") == "rename") renaming = app.pairing
         if (DevFlags.env("ALMA_DEV_CONFIRM") == "forget") forgetting = app.pairing ?: app.pairings.firstOrNull()
     }
     // Coming back from the system's notification settings or launcher.
@@ -146,6 +151,7 @@ fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
                         app,
                         dismiss = ::dismiss,
                         forget = { forgetting = it },
+                        rename = { newName = it.alias ?: ""; renaming = it },
                         add = { adding = true },
                         push = { path.push(it) },
                     )
@@ -196,6 +202,19 @@ fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
         )
     }
 
+    renaming?.let { p ->
+        IosAlert(
+            title = "Rename Device",
+            buttons = listOfNotNull(
+                AlertButton("Cancel", AlertButton.Role.Cancel),
+                if (p.alias != null) AlertButton(me.yetone.alma.support.L10n.tr("Use “%@”").replace("%@", p.ownName)) { app.rename(p.id, "") } else null,
+                AlertButton("Rename") { app.rename(p.id, newName) },
+            ),
+            onDismiss = { renaming = null },
+            field = AlertField(p.ownName, newName, { newName = it }),
+        )
+    }
+
     if (adding) {
         IosSheet(onDismiss = { adding = false }, grabber = false) {
             Box(Modifier.fillMaxSize()) {
@@ -210,6 +229,7 @@ private fun SettingsRoot(
     app: AppModel,
     dismiss: () -> Unit,
     forget: (Pairing) -> Unit,
+    rename: (Pairing) -> Unit,
     add: () -> Unit,
     push: (String) -> Unit,
 ) {
@@ -250,7 +270,7 @@ private fun SettingsRoot(
             ) {
                 pairings.forEach { p ->
                     val active = p.id == current?.id
-                    SwipeRow(trailing = listOf(SwipeAction("Forget", "trash", Sys.red) { forget(p) }), fullSwipe = false, always = true) {
+                    SwipeRow(trailing = listOf(SwipeAction("Forget", "trash", Sys.red) { forget(p) }, SwipeAction("Rename", "pencil", Theme.Swipe.neutral, stays = true) { rename(p) }), fullSwipe = false, always = true) {
                         IosRow(
                             Modifier.background(LocalSectionFill.current ?: Theme.Surface.cell),
                                 onClick = {
@@ -296,6 +316,7 @@ private fun SettingsRoot(
             if (current != null) {
                 IosSection(header = if (pairings.size > 1) current.title else "Connection") {
                     RelaySignInRow(app)
+                    Labeled("Name", current.title, disclosure = true) { rename(current) }
                     Labeled("Host", current.link.host)
                     Labeled("Encryption", if (current.link.e2e) "End-to-end" else "Transport only")
                     Labeled("Paired", dateTime(current.pairedAt))
@@ -379,6 +400,14 @@ private fun SettingsRoot(
             }
 
             IosSection {
+                if (app.inboxShown) {
+                    val inInbox = app.settings.unreadOpensInbox
+                    MenuRow(InboxL.unreadOpens, if (inInbox) InboxL.opensInbox else InboxL.opensChat, listOf(
+                        MenuItem(InboxL.opensChat, checked = !inInbox) { app.setUnreadOpens(inbox = false) },
+                        MenuItem(InboxL.opensInbox, checked = inInbox) { app.setUnreadOpens(inbox = true) },
+                    ))
+                    if (app.pairing?.id in app.inbox.daily) InboxReminderRow(app)
+                }
                 if (app.api != null) Labeled("Features to show", Feature.summary(app.settings.hiddenFeatures), disclosure = true) { push(SettingsPage.FEATURES) }
                 Labeled("Providers", "${app.models.size} models", separator = app.api != null || app.bots.supported, disclosure = true) { push(ProvidersStore.PAGE) }
                 if (app.api != null) Labeled("Coding agents", "", disclosure = true) { push(SettingsPage.AGENTS) }
@@ -771,7 +800,7 @@ private fun AdvancedRows(app: AppModel, paired: Boolean, push: (String) -> Unit)
 @Composable
 private fun LeadRows(app: AppModel) {
     IosRow(contentPadding = SettingsGrid.controlRowPadding) {
-        T("Fold a Lead's chats under it", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 2)
+        T("Fold child chats under their main chat", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 2)
         IosToggle(app.foldLeadThreads, { Haptics.selection(); app.setFoldLeadThreads(it) })
     }
     IosRow(contentPadding = SettingsGrid.controlRowPadding) {
@@ -810,6 +839,19 @@ internal fun MenuRow(title: String, value: String, items: List<MenuItem>, separa
             width = SettingsGrid.rowMenuW,
         )
     }
+}
+
+/** When the computer says once a day what waits in the inbox: the hours, and
+ *  what was picked on the computer if it is none of them. */
+@Composable
+private fun InboxReminderRow(app: AppModel) {
+    val at = app.settings.inboxReminder
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val clock = remember(context) { android.text.format.DateFormat.getTimeFormat(context) }
+    fun shown(t: String) = me.yetone.alma.inbox.InboxReminder.at(t)?.let(clock::format) ?: t
+    MenuRow(InboxL.daily, if (at.isEmpty()) "Off" else shown(at),
+        listOf(MenuItem("Off", checked = at.isEmpty()) { app.setInboxReminder("") }) +
+            me.yetone.alma.inbox.InboxReminder.times(at).map { t -> MenuItem(shown(t), checked = t == at) { app.setInboxReminder(t) } })
 }
 
 /** Put idle agents to sleep: the computer's setting, once it answered. */

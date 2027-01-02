@@ -96,3 +96,60 @@ func TestFa6CLIWrapperRuns(t *testing.T) {
 		t.Fatalf("output %q", got)
 	}
 }
+
+// alma.exe is put beside alma.cmd, replaced while it runs, and left alone
+// when it is the same.
+func TestFa6InstallExe(t *testing.T) {
+	bundle, dir := t.TempDir(), t.TempDir()
+	if err := fa6InstallExe(bundle, dir); err != nil {
+		t.Fatal(err) // a bundle without one
+	}
+	src := filepath.Join(bundle, "resources", "cli", "bin", "alma.exe")
+	if err := os.MkdirAll(filepath.Dir(src), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Any program that stays for a moment stands in for the first alma.exe.
+	ping, err := os.ReadFile(filepath.Join(os.Getenv("SystemRoot"), "System32", "PING.EXE"))
+	if err != nil {
+		t.Skip(err)
+	}
+	if err := os.WriteFile(src, ping, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := fa6InstallExe(bundle, dir); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(dir, "alma.exe")
+	want := filepath.Join(bundle, "resources", "bun", "bun.exe") + "\r\n" + filepath.Join(bundle, "resources", "cli", "alma") + "\r\n"
+	if b, _ := os.ReadFile(filepath.Join(dir, "alma.target")); string(b) != want {
+		t.Fatalf("alma.target %q", b)
+	}
+	running := exec.Command(exe, "-n", "30", "127.0.0.1")
+	if err := running.Start(); err != nil {
+		t.Skip(err)
+	}
+	defer running.Wait()
+	defer running.Process.Kill()
+	if err := os.WriteFile(src, []byte("newer"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := fa6InstallExe(bundle, dir); err != nil {
+		t.Fatalf("over a running one: %v", err)
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "newer" {
+		t.Fatal("the old alma.exe stayed")
+	}
+	_ = running.Process.Kill()
+	_ = running.Wait()
+	before, _ := os.Stat(exe)
+	if err := fa6InstallExe(bundle, dir); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := os.Stat(exe); !after.ModTime().Equal(before.ModTime()) {
+		t.Error("the same alma.exe was written again")
+	}
+	left, _ := filepath.Glob(filepath.Join(dir, "*.???.*"))
+	if len(left) != 0 {
+		t.Errorf("left behind: %v", left)
+	}
+}

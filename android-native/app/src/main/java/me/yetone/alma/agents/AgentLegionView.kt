@@ -191,7 +191,7 @@ internal fun LegionDeploySheet(api: () -> LegionApi?, squad: LegionSquadRow, onD
 
     IosSheet({ if (!busy) onDismiss() }, rememberSheetState(skipPartiallyExpanded = false), twoDetents = true, background = Theme.Surface.grouped) {
         NavBar(
-            title = { NavTitle(squad.name) },
+            title = { NavTitle(squad.name, verbatim = true) },
             leading = { NavTextButton("Cancel", enabled = !busy) { onDismiss() } },
             trailing = {
                 if (busy) Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { Spinner() }

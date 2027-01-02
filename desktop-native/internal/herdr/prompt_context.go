@@ -67,7 +67,7 @@ func stripPromptQueueFromRaw(raw, queue string) string {
 
 // promptContext reads what the question at row q is about from the rows
 // above it, by their shape rather than their count: up to the rule that
-// opens the panel (─ or ╭), or to the top of the screen when the panel is
+// opens the panel (─, ▔ or ╭), or to the top of the screen when the panel is
 // taller than it (Clipped). In it, blocks part at blank and dashed (╌) rows,
 // and a block's rows are either quoted (│) or not. Claude Code's panel:
 //
@@ -85,7 +85,7 @@ func promptContext(raw []string, q int) *PromptContext {
 	i := q - 1
 	for i >= 0 {
 		t := strings.TrimSpace(raw[i])
-		if t != "" && allIn(t, "─━═╭╮") {
+		if t != "" && allIn(t, "─━═╭╮▔▁") {
 			break
 		}
 		i--
@@ -114,7 +114,7 @@ func promptContext(raw []string, q int) *PromptContext {
 	// with none, the screen's).
 	width := 0
 	for _, l := range raw[max(i, 0):q] {
-		if t := strings.TrimSpace(l); t != "" && allIn(t, "─━═╭╮╌┄┈╍") {
+		if t := strings.TrimSpace(l); t != "" && allIn(t, "─━═╭╮╌┄┈╍▔▁") {
 			width = max(width, cellsOf(strings.TrimRight(l, " ")))
 		}
 	}
@@ -123,13 +123,9 @@ func promptContext(raw []string, q int) *PromptContext {
 	}
 	width--
 
-	type row struct {
-		text  string // the row's words, frame and quote bar gone
-		cells int    // where its words end on screen, in cells
-	}
 	type block struct {
 		quoted, indented bool
-		rows             []row
+		rows             []promptRow
 	}
 	var blocks []*block
 	open := false
@@ -160,38 +156,16 @@ func promptContext(raw []string, q int) *PromptContext {
 			// own indent (a heredoc's, a script's).
 			text = strings.TrimPrefix(strings.TrimPrefix(t, "│"), " ")
 		}
-		r := row{text: text, cells: cellsOf(line) + (width - edge)}
+		r := promptRow{text: text, cells: cellsOf(line) + (width - edge)}
 		if open && len(blocks) > 0 && blocks[len(blocks)-1].quoted == quoted {
 			last := blocks[len(blocks)-1]
 			last.rows = append(last.rows, r)
 		} else {
-			blocks = append(blocks, &block{quoted, indented, []row{r}})
+			blocks = append(blocks, &block{quoted, indented, []promptRow{r}})
 			open = true
 		}
 	}
-	// unwrap joins rows the terminal wrapped and keeps the line breaks the
-	// text has: a row ends where the text did when the next row's first word
-	// would have fit after it. A word too long for a row is cut at the edge
-	// (a path, a run of CJK): it goes back together without a space.
-	unwrap := func(rows []row) []string {
-		var out []string
-		for k, r := range rows {
-			if k > 0 {
-				prev := rows[k-1]
-				if prev.cells+1+firstWordCells(r.text) > width {
-					sep := " "
-					full := prev.cells+cellsOf(firstGrapheme(r.text)) > width
-					if full && lastWordCells(prev.text)+firstWordCells(r.text) > width-4 {
-						sep = ""
-					}
-					out[len(out)-1] += sep + r.text
-					continue
-				}
-			}
-			out = append(out, r.text)
-		}
-		return out
-	}
+	unwrap := func(rows []promptRow) []string { return unwrapRows(rows, width) }
 	lines := func(b *block) string { return strings.Join(unwrap(b.rows), "\n") }
 	prose := func(b *block) string {
 		parts := make([]string, len(b.rows))
@@ -277,6 +251,36 @@ func promptContext(raw []string, q int) *PromptContext {
 		return rawText()
 	}
 	return ctx
+}
+
+// promptRow is a row of a panel.
+type promptRow struct {
+	text  string // the row's words, frame and quote bar gone
+	cells int    // where its words end on screen, in cells
+}
+
+// unwrapRows joins rows the terminal wrapped and keeps the line breaks the
+// text has: a row ends where the text did when the next row's first word
+// would have fit after it. A word too long for a row is cut at the edge (a
+// path, a run of CJK): it goes back together without a space.
+func unwrapRows(rows []promptRow, width int) []string {
+	var out []string
+	for k, r := range rows {
+		if k > 0 {
+			prev := rows[k-1]
+			if r.text != "" && prev.cells+1+firstWordCells(r.text) > width {
+				sep := " "
+				full := prev.cells+cellsOf(firstGrapheme(r.text)) > width
+				if full && lastWordCells(prev.text)+firstWordCells(r.text) > width-4 {
+					sep = ""
+				}
+				out[len(out)-1] += sep + r.text
+				continue
+			}
+		}
+		out = append(out, r.text)
+	}
+	return out
 }
 
 // screenWidth is the screen's width in cells: its widest row.

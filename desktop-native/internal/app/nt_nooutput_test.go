@@ -25,6 +25,7 @@ func TestQwNtReplyBodySkipsNoOutput(t *testing.T) {
 	silent := ntTestMessage(t, `{"id":"m","message":{"id":"m","role":"assistant","parts":[{"type":"step-start"},{"type":"text","text":"(no output)"}]}}`)
 	zh := ntTestMessage(t, `{"id":"m","message":{"id":"m","role":"assistant","parts":[{"type":"text","text":"（无输出）"}]}}`)
 	real := ntTestMessage(t, `{"id":"m","message":{"id":"m","role":"assistant","parts":[{"type":"text","text":"Deployed.\n\nDetails follow."}]}}`)
+	marks := ntTestMessage(t, `{"id":"m","message":{"id":"m","role":"assistant","parts":[{"type":"text","text":"**Done**: `+"`a_b.ts`"+`\n- **one**\n\nMore."}]}}`)
 	endsIn := ntTestMessage(t, `{"id":"m","message":{"id":"m","role":"assistant","parts":[{"type":"text","text":"Ran the linter twice, the second time (no output)"}]}}`)
 	for _, c := range []struct {
 		name     string
@@ -38,6 +39,7 @@ func TestQwNtReplyBodySkipsNoOutput(t *testing.T) {
 		{"overview is the sentinel", real, "(no output)", ""},
 		{"overview, reply not found", nil, "  **(no output)** ", ""},
 		{"real reply", real, "", "Deployed."},
+		{"in plain words", marks, "", "Done: a_b.ts · one"},
 		{"real reply, overview", real, "Shipped 0.4.1", "Shipped 0.4.1"},
 		{"a reply ending in it still reads", endsIn, "", "Ran the linter twice, the second time (no output)"},
 		{"nothing", nil, "", ""},
@@ -67,7 +69,7 @@ func TestQwNtReplyBodyFinalPhaseAndThinkTags(t *testing.T) {
 		{"the sentinel before a last tool", silentPre, "", ""},
 		{"AttemptCompletion result", completion, "", "All done."},
 		{"inline think stripped", inlineThink, "", "Shipped v1.2."},
-		{"inline prose mention preserved", fencedThink, "", "Use `<think>` tags carefully."},
+		{"inline prose mention preserved", fencedThink, "", "Use <think> tags carefully."},
 	} {
 		if got := qwNtReplyBody(c.msg, c.overview); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)

@@ -5,6 +5,7 @@ import {
     promptOptimizeInstructions,
     promptOptimizeOutput,
     resolvePromptOptimizeModel,
+    PROMPT_OPTIMIZE_AGENTS_ONLY,
 } from './prompt-optimize';
 
 describe('promptOptimizeInput', () => {
@@ -119,6 +120,34 @@ describe('resolvePromptOptimizeModel', () => {
             parseModel,
         });
         expect(res).toEqual({ model: 'deepseek/deepseek-chat', modelString: 'deepseek:deepseek-chat' });
+    });
+
+    it("passes over an agent's model for the first one that answers prompts", async () => {
+        const loaded: string[] = [];
+        const deps = {
+            requestedModel: 'codebuddy-acp:deepseek-v4',
+            threadId: 'th-1',
+            getToolModel: async () => null,
+            getFallbackModel: async () => 'codebuddy-acp:deepseek-v4',
+            loadModel: async (p: string, m: string) => {
+                loaded.push(`${p}:${m}`);
+                if (p === 'codebuddy-acp') throw new Error('Unsupported provider type: acp');
+                if (p === 'broken') throw new Error('no key');
+                return `${p}/${m}`;
+            },
+            parseModel,
+            isAgentProvider: (p: string) => p.endsWith('-acp'),
+        };
+        const res = await resolvePromptOptimizeModel({
+            ...deps,
+            listModels: async () => ['kimi-acp:k2', 'openai:text-embedding-3', 'broken:m', 'openai:gpt-5'],
+        });
+        expect(res).toEqual({ model: 'openai/gpt-5', modelString: 'openai:gpt-5' });
+        expect(loaded).toEqual(['broken:m', 'openai:gpt-5']);
+
+        await expect(resolvePromptOptimizeModel({ ...deps, listModels: async () => ['kimi-acp:k2'] })).rejects.toThrow(
+            PROMPT_OPTIMIZE_AGENTS_ONLY
+        );
     });
 
     it('falls back to automated turn model when tool and requested models fail to load', async () => {

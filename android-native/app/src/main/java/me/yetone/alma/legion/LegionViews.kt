@@ -151,6 +151,8 @@ fun LegionBar(
     modifier: Modifier = Modifier,
     /** Folded away for now (a phone's keyboard is up); the sheet stays. */
     hidden: Boolean = false,
+    /** Whether its panel is open, held here when something else opens it too (the folded pill). */
+    sheet: androidx.compose.runtime.MutableState<Boolean> = remember { mutableStateOf(false) },
 ) {
     backend ?: return
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
@@ -162,7 +164,7 @@ fun LegionBar(
             }
         }
     }
-    var open by remember { mutableStateOf(false) }
+    var open by sheet
     // A tapped question for this operation: its sheet opens once the
     // operation has loaded here.
     LaunchedEffect(model) {
@@ -247,7 +249,7 @@ private fun Count(state: String, n: Int, words: String, tint: Color) {
 
 /** A small pointy-top hexagon: the bar's mark, a member's swatch. */
 @Composable
-private fun HexMark(color: Color, size: Dp, filled: Boolean = false) {
+internal fun HexMark(color: Color, size: Dp, filled: Boolean = false) {
     Canvas(Modifier.size(size)) {
         val r = this.size.minDimension / 2f
         val p = hexPath(center, r * 0.98f)

@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -202,8 +204,19 @@ func TestG324Files(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	dotted, err := jsonx.Parse([]byte(`[
+		{"name":".github","path":".github","type":"directory","children":[
+			{"name":"ci.yml","path":".github/ci.yml","type":"file","size":1}]},
+		{"name":".env","path":".env","type":"file","size":1},
+		{"name":"README.md","path":"README.md","type":"file","size":1}]`))
+	if err != nil {
+		t.Fatal(err)
+	}
 	calls, remote := 0, false
-	s.FileTree = func(_ context.Context, p string) ([]any, bool, error) {
+	s.FileTree = func(_ context.Context, p string, hidden bool) ([]any, bool, error) {
+		if hidden {
+			return dotted.([]any), false, nil
+		}
 		calls++
 		if remote {
 			return nil, true, nil
@@ -228,6 +241,26 @@ func TestG324Files(t *testing.T) {
 	}
 	if calls != 1 {
 		t.Errorf("tree read %d times; the 8s cache keeps one", calls)
+	}
+	// A hidden file is found by its name with the dot (alma-releases#1148),
+	// and the plain list, kept beside it, still leaves it out.
+	for q, want := range map[string]string{
+		".env":                  "file|w1/.env|.env|Proj|100",
+		".github/ci":            "file|w1/.github/ci.yml|ci.yml|.github|72",
+		url.QueryEscape("."):    "file|w1/.env|.env|Proj|80",
+		url.QueryEscape("env"):  "",
+		url.QueryEscape("../x"): "",
+	} {
+		body, err := get("/api/refs/search?kinds=file&workspaceId=w1&q=" + q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch got := g324Brief(t, body); {
+		case want == "" && slices.ContainsFunc(got, func(s string) bool { return strings.Contains(s, "/.") }):
+			t.Errorf("q=%s lists hidden files: %v", q, got)
+		case want != "" && !slices.Contains(got, want):
+			t.Errorf("q=%s: %v; want %s", q, got, want)
+		}
 	}
 	now = now.Add(9 * time.Second)
 	remote = true

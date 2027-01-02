@@ -113,7 +113,10 @@ func (r *Runtime) archivePane(paneID, reason string) (*jsonx.Object, error) {
 	if !jsonx.Truthy(session) {
 		return nil, &RPCError{Code: "no_agent_session", Message: "the agent has no session to open again"}
 	}
-	if r.Router.elsewhere(paneID) != "" {
+	// A chat on another computer comes here when that one has no Alma
+	// (farroutes.go's alone). Archiving it frees no terminal here.
+	machine := MachineOf(r.Router.elsewhere(paneID))
+	if machine != "" && reason != "manual" {
 		return nil, &RPCError{Code: "unsupported", Message: "chats on another computer stay open"}
 	}
 	snap := r.snapshot()
@@ -169,10 +172,13 @@ func (r *Runtime) archivePane(paneID, reason string) (*jsonx.Object, error) {
 		last = at
 	}
 	chat.Set("last_active_at", last)
+	if machine != "" {
+		chat.Set("machine", machine)
+	}
 	entry := r.Archive.Add(chat)
 	defer r.o.After(30_000, func() { r.Use.SetClosing(paneID, false) })
 	tabID := jsonx.ToString(p.Val("tab_id"))
-	err := r.keepWorkspace(tabID, false)
+	err := r.keepWorkspace(tabID, machine != "")
 	if err == nil {
 		_, err = r.Calls.Call("tab.close", obj("tab_id", p.Val("tab_id")), archiveCallTimeout)
 	}
@@ -200,6 +206,9 @@ func (r *Runtime) ForgetArchived(id string) bool {
 				past = c
 				break
 			}
+		}
+		if past == nil {
+			past = r.farPastOf(id)
 		}
 	}
 	if past != nil {

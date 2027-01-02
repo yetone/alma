@@ -40,7 +40,8 @@ func (a *App) hdsPickProject(sel hdsSel, id string) {
 	if sp := sel.State.Snapshot.SpaceOf(id); sp != nil {
 		spaceID = sp.ID
 	}
-	pane, keep := hdsPickInAt(list, shown, a.hds.lastIn[hdsLastKey(host, spaceID)], time.Now().UnixMilli())
+	nowMs := time.Now().UnixMilli()
+	pane, keep := hdsPickInAt(list, shown, a.hds.lastIn[hdsLastKey(host, spaceID)], nowMs, a.hdsPutAway(sel, nowMs))
 	switch {
 	case keep:
 	case pane != "":
@@ -52,16 +53,16 @@ func (a *App) hdsPickProject(sel hdsSel, id string) {
 
 // hdsPickIn is hdsPickInAt with nowMs == 0 (for tests without snooze timestamps).
 func hdsPickIn(list []herdr.Conversation, shown, last string) (pane string, keep bool) {
-	return hdsPickInAt(list, shown, last, 0)
+	return hdsPickInAt(list, shown, last, 0, func(string) bool { return false })
 }
 
 // hdsPickInAt is the conversation of a project to show: keep is true when
 // the shown one is already in it; else the pane to open, "" for none.
-// Priority: non-snoozed blocked (most recent) -> active working (most recent)
+// Priority: blocked, neither snoozed nor put away (most recent) -> active working (most recent)
 // -> last open in this project -> most recent non-snoozed unit by Time
 // (falling back to slice order when timestamps are absent, and to snoozed
 // units only if every unit is snoozed).
-func hdsPickInAt(list []herdr.Conversation, shown, last string, nowMs int64) (pane string, keep bool) {
+func hdsPickInAt(list []herdr.Conversation, shown, last string, nowMs int64, away func(tabID string) bool) (pane string, keep bool) {
 	for _, cv := range list {
 		if shown != "" && cv.Pane.ID == shown {
 			return "", true
@@ -81,7 +82,7 @@ func hdsPickInAt(list []herdr.Conversation, shown, last string, nowMs int64) (pa
 		return bestID
 	}
 	if id := pickStatus(func(cv herdr.Conversation) bool {
-		return cv.Pane.Agent != "" && cv.Pane.AgentStatus == herdr.StatusBlocked && !cv.Pane.IsSnoozed(nowMs)
+		return cv.Pane.Agent != "" && cv.Pane.AgentStatus == herdr.StatusBlocked && !cv.Pane.IsSnoozed(nowMs) && !away(cv.Tab.ID)
 	}); id != "" {
 		return id, false
 	}

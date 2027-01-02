@@ -104,7 +104,7 @@ func TestSnapshotHelpers(t *testing.T) {
 		t.Fatal(n)
 	}
 	a := ActivityState{Times: map[string]int64{"p1": 200}, Seen: map[string]int64{}, Baseline: 100}
-	if !IsUnread(&a, s.Panes[0]) || AttentionCount(s, &a) != 1 {
+	if !IsUnread(&a, s.Panes[0]) || AttentionCount(&State{Snapshot: s}) != 1 {
 		t.Fatal("unread")
 	}
 	if FirstString("pane_id", map[string]any{"tab": map[string]any{"panes": []any{map[string]any{"pane_id": "x"}}}}) != "x" {
@@ -331,7 +331,7 @@ func TestSnoozedExcludedFromAttentionAndAlerts(t *testing.T) {
 	if got := NeedsYou(s); len(got) != 2 || got[0].ID == "p1" || got[1].ID == "p1" {
 		t.Fatalf("NeedsYou should exclude snoozed p1, got %+v", got)
 	}
-	if got := AttentionCount(s, nil); got != 2 {
+	if got := AttentionCount(&State{Snapshot: s}); got != 2 {
 		t.Fatalf("AttentionCount = %d, want 2 (excluding snoozed p1)", got)
 	}
 	before := map[string]AgentStatus{"p1": StatusWorking, "p2": StatusWorking, "p3": StatusWorking}

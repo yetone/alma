@@ -3,8 +3,9 @@ package app
 // The artifact dock's life cycle around its own state (c1):
 //
 //   - lib/dockSession.ts: per-thread work state (tab, file, browser page)
-//     kept across a relaunch, restored on the FIRST visit to the thread in
-//     a new process, dropped when the person closes the dock there.
+//     kept while the dock is open there, across a relaunch too, and back
+//     on every visit to the thread (artThreadSwitch); dropped when the
+//     person closes the dock there.
 //   - window-ensure-width / window-restore-auto-width: opening the dock in
 //     a window too narrow for it grows the window; an explicit close hands
 //     the width back while the window is still exactly as it was left.
@@ -45,6 +46,7 @@ type c1ArtDockSession struct {
 	WorkspaceID      string            `json:"workspaceId"`
 	ActiveTab        string            `json:"activeTab"`
 	SelectedFilePath *string           `json:"selectedFilePath"`
+	Folded           bool              `json:"explorerFolded,omitempty"` // the file had the tab to itself
 	BrowserTabs      []c1ArtBrowserTab `json:"browserTabs"`
 	ActiveBrowserTab int               `json:"activeBrowserTab"`
 	SavedAt          int64             `json:"savedAt"`
@@ -141,7 +143,20 @@ func (cs *c1ArtState) remove(threadID string) {
 	artPrefSet(c1ArtSessionsKey, m)
 }
 
-// takeForResume is the record of a thread not yet touched in this process.
+// left is the record of the dock left open in a thread, nil when there is
+// none; its file and page are back once the workspace is bound. A thread
+// with no workspace has neither, and its dock is kept all the same.
+func (cs *c1ArtState) left(threadID string) *c1ArtDockSession {
+	rec, ok := c1ArtReadSessions()[threadID]
+	if threadID == "" || !ok {
+		return nil
+	}
+	delete(cs.touched, threadID)
+	return &rec
+}
+
+// takeForResume is the record of a thread whose dock is still to be put
+// back: on its first visit in this process, and after a switch to it.
 func (cs *c1ArtState) takeForResume(threadID string) *c1ArtDockSession {
 	if cs.touched[threadID] {
 		return nil
@@ -154,9 +169,9 @@ func (cs *c1ArtState) takeForResume(threadID string) *c1ArtDockSession {
 	return &rec
 }
 
-// c1ArtResume is initWorkspace's resume: the first visit to a thread since
-// launch with a dock left open there brings back the tab, the file and the
-// page. It only ever opens. artBind calls it once the workspace is bound.
+// c1ArtResume is initWorkspace's resume: a visit to a thread with a dock
+// left open there brings back the tab, the file and the page. It only ever
+// opens. artBind calls it once the workspace is bound.
 func (a *App) c1ArtResume(threadID, wsID string) {
 	if threadID == "" || threadID != a.current {
 		return
@@ -172,7 +187,7 @@ func (a *App) c1ArtResume(threadID, wsID string) {
 	if !s.open {
 		a.artSetOpen(true)
 	}
-	if artKnownTab(rec.ActiveTab) {
+	if artKnownTab(rec.ActiveTab) && !s.featTabHidden(rec.ActiveTab) {
 		if plug {
 			a.plp.last, a.plp.opened = rec.ActiveTab, "" // what closing it goes back to
 		} else {
@@ -187,18 +202,65 @@ func (a *App) c1ArtResume(threadID, wsID string) {
 			s.brw.url, s.brw.address = u, u
 		}
 	}
-	if rec.SelectedFilePath != nil && *rec.SelectedFilePath != "" {
-		// pendingResumeFile: selectFile + revealPath once the tree is in.
-		s.files.pending = *rec.SelectedFilePath
-	}
+	a.c1ArtResumePage(rec)
+	a.c1ArtResumeFile(s, rec)
 	// What was just restored is also what is saved: no write until it changes.
 	cs.saveSig = a.c1ArtSessionSig(s)
 }
 
+// c1ArtResumePage puts the page the thread had in front: the threads of one
+// project share its browser tabs.
+func (a *App) c1ArtResumePage(rec *c1ArtDockSession) {
+	w, i := a.bpS().ws[bpWsKey(rec.WorkspaceID)], rec.ActiveBrowserTab
+	if w == nil || i < 0 || i >= len(rec.BrowserTabs) {
+		return
+	}
+	want := rec.BrowserTabs[i]
+	if t := w.activeTab(); t != nil && t.url == want.URL && t.envID == want.EnvID {
+		return
+	}
+	for _, t := range w.tabs {
+		if t.url != "" && t.url == want.URL && t.envID == want.EnvID {
+			w.active = t.id
+			return
+		}
+	}
+}
+
+// c1ArtResumeFile opens the file the thread had once the tree is in
+// (pendingResumeFile: selectFile + revealPath). The threads of one project
+// share the Files tab, so the one before may have left another file there.
+// An edit under way stays, and so does a file asked for on the way here.
+func (a *App) c1ArtResumeFile(s *artState, rec *c1ArtDockSession) {
+	st := &s.files
+	if st.pending != "" || st.editing {
+		return
+	}
+	file := ""
+	if rec.SelectedFilePath != nil {
+		file = *rec.SelectedFilePath
+	}
+	switch {
+	case file == "":
+		if st.selected != "" {
+			a.artCloseFile(s)
+		}
+		a.artUnfoldOnFiles(s, artTabFiles)
+	case file == st.selected:
+		s.explorerCollapsed = rec.Folded
+	default:
+		st.pending, st.pendingKept, st.pendingFolded = file, true, rec.Folded
+	}
+}
+
 // c1ArtSessionRecord is what the dock shows now.
 func (a *App) c1ArtSessionRecord(s *artState) c1ArtDockSession {
-	rec := c1ArtDockSession{WorkspaceID: s.wsID, ActiveTab: s.tab, ActiveBrowserTab: -1, BrowserTabs: []c1ArtBrowserTab{}}
-	if sel := s.files.selected; sel != "" {
+	rec := c1ArtDockSession{WorkspaceID: s.wsID, ActiveTab: s.tab, ActiveBrowserTab: -1, BrowserTabs: []c1ArtBrowserTab{}, Folded: s.explorerCollapsed}
+	sel := s.files.selected
+	if s.files.pending != "" { // put back, and not yet shown: another tab is in front
+		sel, rec.Folded = s.files.pending, s.files.pendingFolded
+	}
+	if sel != "" {
 		rec.SelectedFilePath = &sel
 	}
 	rec.BrowserTabs, rec.ActiveBrowserTab = a.e1DockBrowserTabs(s) // e1_session.go
@@ -206,7 +268,24 @@ func (a *App) c1ArtSessionRecord(s *artState) c1ArtDockSession {
 }
 
 func (a *App) c1ArtSessionSig(s *artState) string {
-	return s.wsID + "\x00" + s.tab + "\x00" + s.files.selected + "\x00" + s.brw.url
+	fold := ""
+	if s.explorerCollapsed {
+		fold = "folded"
+	}
+	return s.threadID + "\x00" + s.wsID + "\x00" + s.tab + "\x00" + s.files.selected + "\x00" + fold + "\x00" + s.brw.url
+}
+
+// c1ArtSessionFlush saves what the thread being left shows, when its last
+// change is still waiting its 300ms.
+func (a *App) c1ArtSessionFlush(s *artState) {
+	cs := a.c1Art()
+	if cs.saveAt.IsZero() || cs.saveID != s.lastCurrent {
+		return
+	}
+	cs.saveAt = time.Time{}
+	if s.open && s.threadID == cs.saveID {
+		cs.save(cs.saveID, a.c1ArtSessionRecord(s))
+	}
 }
 
 // c1ArtSessionFrame keeps the record current while the dock is open on a
@@ -214,7 +293,7 @@ func (a *App) c1ArtSessionSig(s *artState) string {
 func (a *App) c1ArtSessionFrame(c *ui.Context) {
 	s := a.artS()
 	cs := a.c1Art()
-	if !s.open || a.current == "" || s.wsID == "" || s.threadID != a.current {
+	if !s.open || a.current == "" || s.threadID != a.current {
 		cs.saveAt = time.Time{}
 		return
 	}
@@ -242,10 +321,9 @@ func (a *App) c1ArtSessionFrame(c *ui.Context) {
 
 // ---- open / close (artSetOpen) ----
 
-// c1ArtOpenChanged runs after artSetOpen flips the dock. A close of the
-// dock on the thread it is bound for is the person's decision: it drops the
-// thread's session and hands back the width the open took. A thread
-// switch closes without either (s.threadID is still the previous thread).
+// c1ArtOpenChanged runs after artSetOpen flips the dock. A close drops the
+// thread's session, also before its workspace is known, and hands back the
+// width the open took. A thread switch goes another way (artThreadSwitch).
 func (a *App) c1ArtOpenChanged(open bool) {
 	s := a.artS()
 	cs := a.c1Art()
@@ -255,17 +333,19 @@ func (a *App) c1ArtOpenChanged(open bool) {
 		}
 		return
 	}
-	// The person closing the dock ends focus mode; a thread switch's close
-	// keeps it for the next dock.
-	if a.bpFocusPref() && !s.switchClose {
+	// Closing the dock ends focus mode; a thread switch keeps it for the
+	// next dock.
+	if a.bpFocusPref() {
 		a.bpSetFocus(false)
 	}
 	cs.saveAt = time.Time{}
-	if a.current != "" && s.threadID == a.current {
-		if s.wsID != "" {
-			cs.remove(a.current)
-		}
-		cs.saveSig = ""
+	id := a.artThread()
+	if s.hd || id == "" {
+		return
+	}
+	cs.remove(id)
+	cs.saveSig = ""
+	if s.threadID == id {
 		a.c1ArtRestoreWidth()
 	}
 }

@@ -98,11 +98,38 @@ func runsScript(t *jsonx.Object) bool {
 }
 
 // shellMayHoldAgent says the agent of a terminal at a shell is to be looked
-// for below it: on Windows, where hc names the shell whatever runs in it, and
-// where the shell runs a command of its own. (Another machine's pids are its
-// own: they name nothing in this one's list.)
+// for below it: on Windows, where hc names the shell whatever runs in it,
+// where the shell runs a command of its own, and where what runs in front is
+// an agent's shell wrapper. (Another machine's pids are its own: they name
+// nothing in this one's list.)
 func shellMayHoldAgent(windows bool, t *jsonx.Object) bool {
-	return IsShellTerminal(t) && MachineOf(addressOf(t)) == "" && (windows || runsScript(t))
+	return IsShellTerminal(t) && MachineOf(addressOf(t)) == "" && (windows || runsScript(t) || wrapperOf(t) != "")
+}
+
+// wrapperOf is core-source.ts wrapperOf: the agent the shell script in front
+// of a terminal is named for (`sh ~/bin/claude --resume …`), "" for none. A
+// script of one's own on the PATH may prepare things and only then run the
+// agent: hc then names a shell, as it does for an idle one, while the agent
+// is still on its way, and for as long as the script stays its parent
+// (postmortem/883). It is not the agent yet: that is the process list's to
+// say.
+func wrapperOf(t *jsonx.Object) string {
+	if !IsShellTerminal(t) {
+		return ""
+	}
+	argv := fgArgv(t)
+	if len(argv) < 2 || !shells[programName(argv[0])] {
+		return ""
+	}
+	for _, a := range argv[1:] {
+		if a == "-c" {
+			return ""
+		}
+		if !strings.HasPrefix(a, "-") {
+			return agentNamed(strings.ToLower(trimScriptExt(programName(a))))
+		}
+	}
+	return ""
 }
 
 var piAssignRe = lazyre.New(`^([A-Za-z_][A-Za-z0-9_]*)=`)

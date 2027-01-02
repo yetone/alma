@@ -34,14 +34,23 @@ var Columns = []string{"todo", "doing", "review", "done"}
 
 var agents = []string{
 	"claude", "codex", "pi", "omp", "amp", "opencode",
-	"devin", "hermes", "agy", "grok", "codebuddy", "alma",
+	"devin", "hermes", "agy", "grok", "codebuddy", "dim",
 }
 
-func isValidAgent(s string) bool {
-	if contains(agents, s) {
-		return true
+func isValidAgent(s string) bool { return contains(agents, s) }
+
+// agentRefusal is why no card can run on an agent, nil when one can (or none
+// is named). Cards run in Herdr, which starts an agent by running its program
+// in a pane: "alma" there is Alma's command line, not an agent, and an ACP
+// provider has no program of its own name.
+func agentRefusal(s string) error {
+	switch {
+	case s == "" || isValidAgent(s):
+		return nil
+	case s == "alma" || strings.HasPrefix(s, "acp:"):
+		return bad("A board's cards run in Herdr, and " + s + " isn't a Herdr agent. Pick one of: " + strings.Join(agents, ", "))
 	}
-	return strings.HasPrefix(s, "acp:") && len(s) > 4 && !hasSpace(s)
+	return bad("agent is one of: " + strings.Join(agents, ", "))
 }
 
 const (
@@ -316,8 +325,8 @@ func optional(in *jsonx.Object, field string) (opt, error) {
 
 func agentOf(in *jsonx.Object) (opt, error) {
 	a, err := optional(in, "agent")
-	if err == nil && a.set && !isValidAgent(a.v) {
-		err = bad("agent is claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok, codebuddy, alma or acp:<name>")
+	if err == nil && a.set {
+		err = agentRefusal(a.v)
 	}
 	return a, err
 }
@@ -412,8 +421,8 @@ func parseAutopilot(v any) (*autopilot.Policy, error) {
 		return nil, bad("autopilot.maxAttempts must be between 0 and 500")
 	}
 	for i := range pol.Tracks {
-		if ag := trim(pol.Tracks[i].Agent); ag != "" && !isValidAgent(ag) {
-			return nil, bad("autopilot.tracks[" + strconv.Itoa(i) + "].agent is not supported")
+		if err := agentRefusal(trim(pol.Tracks[i].Agent)); err != nil {
+			return nil, err
 		}
 	}
 	return &pol, nil

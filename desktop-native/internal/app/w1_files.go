@@ -147,7 +147,9 @@ func (a *App) w1ArtMdExtras(p *theme.Palette, s *artState, o *markdown.Options) 
 	o.OnLink = func(u string) {
 		if strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://") {
 			openExternal(u)
+			return
 		}
+		a.almaLinkOpen(u)
 	}
 	client, ctx := s.cl(a), a.ctx // a remote herdr pane's images are on its computer
 	o.LoadImage = func(u string) (ui.ImageSource, error) {

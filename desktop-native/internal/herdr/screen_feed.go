@@ -51,6 +51,15 @@ type ScreenFeed struct {
 	wake   chan struct{} // n3b: Wake
 	size   screenSize    // the view's grid, for the host (screen_size.go)
 	lines  AnsiScreen    // measures the widest line; under mu
+	copied func(text string)
+}
+
+// OnCopy has fn told (from any goroutine) what the pane's program copies
+// with the terminal's clipboard sequence, where the pane's Alma says.
+func (f *ScreenFeed) OnCopy(fn func(text string)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.copied = fn
 }
 
 // Timing knobs; tests shorten them.
@@ -194,7 +203,7 @@ const (
 )
 
 func (f *ScreenFeed) follow(ctx context.Context) followEnd {
-	ws, err := f.b.Dial(ctx, "/ws/herdr/screen?patch=1&pane="+Escape(f.paneID))
+	ws, err := f.b.Dial(ctx, "/ws/herdr/screen?patch=1&copy=1&pane="+Escape(f.paneID))
 	if err != nil {
 		if ctx.Err() != nil {
 			return followGone
@@ -271,6 +280,14 @@ func (f *ScreenFeed) follow(ctx context.Context) followEnd {
 				rows = int(v)
 			}
 			f.apply(&text, cols, rows, n3bPushCursor(j), pushMouse(j), pushAlt(j))
+		case "clipboard":
+			text, _ := j["text"].(string)
+			f.mu.Lock()
+			fn := f.copied
+			f.mu.Unlock()
+			if text != "" && fn != nil {
+				fn(text)
+			}
 		case "closed":
 			return followGone
 		}

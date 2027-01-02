@@ -46,14 +46,18 @@ final class ArchiveGroupsTests: XCTestCase {
             HerdrArchivedChat(JSONValue.parse(#"{"id":"\#(id)","archived_at":1,"workspace_id":"\#(wsID)","title":"\#(title)","agent":"claude"}"#)!)!
         }
         let all = ArchivedChatsView.groups([named("a", "w1", "Fix the Café page"), named("b", "w1", "Relay"), named("c", "w2", "Footer")], in: nil, snapshot: snap)
-        func ids(_ q: String, said: [String: String] = [:], workspaces: Bool = true) -> [String] {
+        func ids(_ q: String, said: [String: AgentSearch.Said] = [:], workspaces: Bool = true) -> [String] {
             ArchivedChatsView.found(all, query: q, said: said, workspaces: workspaces).flatMap(\.chats).map(\.id)
         }
         XCTAssertEqual(ids(""), ["a", "b", "c"])
         XCTAssertEqual(ids("cafe fix"), ["a"])
         XCTAssertEqual(ids("site"), ["c"])
         XCTAssertEqual(ids("site", workspaces: false), [])
-        XCTAssertEqual(ids("timeout", said: ["b": "…a timeout of 8 s…"]), ["b"])
+        XCTAssertEqual(ids("timeout", said: ["b": .init("…a timeout of 8 s…")]), ["b"])
+        // Words in different messages: after the others of the workspace,
+        // unless the name has them too.
+        XCTAssertEqual(ids("the retry", said: ["a": .init("the … retry", apart: true), "b": .init("the retry")]), ["b", "a"])
+        XCTAssertEqual(ids("fix page", said: ["a": .init("fix … page", apart: true), "b": .init("fix the page")]), ["a", "b"])
         // A workspace with nothing found leaves no heading.
         XCTAssertEqual(ArchivedChatsView.found(all, query: "footer", said: [:], workspaces: true).map(\.label), ["site"])
     }
@@ -63,15 +67,16 @@ final class ArchiveGroupsTests: XCTestCase {
         func hits(_ status: Int, _ body: String) -> HerdrArchiveHits {
             HerdrArchiveHits(HTTPResponse(status: status, headers: [:], body: Data(body.utf8)))
         }
-        let found = hits(200, #"{"hits":[{"id":"a","snippet":"the relay retries"},{"id":"b"}],"cut":true}"#)
-        XCTAssertEqual(found.said, ["a": "the relay retries"])
+        let found = hits(200, #"{"hits":[{"id":"a","snippet":"the relay retries"},{"id":"b"},{"id":"c","snippet":"a relay … it retries","apart":true}],"cut":true}"#)
+        XCTAssertEqual(found.said, ["a": .init("the relay retries"), "c": .init("a relay … it retries", apart: true)])
         XCTAssertEqual(found.unread, .cut)
         XCTAssertNil(hits(200, #"{"hits":[],"cut":false}"#).unread)
         // An Alma from before the search.
         XCTAssertEqual(hits(404, "Cannot POST /api/herdr/archive/search").unread, .outdated)
         XCTAssertEqual(hits(502, "").unread, .failed)
         // Typing on keeps only the hits the longer query still matches.
-        XCTAssertEqual(found.still(matching: "relay re").said.count, 1)
+        XCTAssertEqual(found.still(matching: "relay re").said.count, 2)
+        XCTAssertEqual(found.still(matching: "the relay").said.keys.sorted(), ["a"])
         XCTAssertEqual(found.still(matching: "relay stops").said.count, 0)
     }
 

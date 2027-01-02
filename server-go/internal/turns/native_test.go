@@ -2,6 +2,7 @@ package turns
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,34 +48,25 @@ func TestStrReplace(t *testing.T) {
 	type c struct {
 		name, orig, old, new string
 		all                  bool
-		updated, preview     string
+		updated              string
 		repl, start          int
-		write                bool
 	}
-	cases := []c{
-		{name: "exact", orig: "one\ntwo\nthree", old: "two", new: "2", updated: "one\n2\nthree", preview: "one\n2\nthree", repl: 1, start: 2, write: true},
-		{name: "replace_all", orig: "a-a-a", old: "a", new: "b", all: true, updated: "b-b-b", preview: "b-b-b", repl: 3, start: 1, write: true},
-		{name: "crlf normalized", orig: "x\r\ny\r\nz", old: "x\ny", new: "p\nq", updated: "p\r\nq\r\nz", preview: "p\r\nq\r\nz", repl: 1, start: 1, write: true},
-		{name: "crlf new string", orig: "x\r\ny", old: "y", new: "1\n2", updated: "x\r\n1\r\n2", preview: "x\r\n1\r\n2", repl: 1, start: 2, write: true},
-		{name: "fuzzy trailing space", orig: "a  \nb\nc", old: "a\nb", new: "A  \nB", updated: "A\nB\nc", preview: "A\nB\nc", repl: 1, start: 1, write: true},
-		{name: "fuzzy escapes", orig: "say \"hi\"\nend", old: `say \"hi\"`, new: "x", updated: "x\nend", preview: "x\nend", repl: 1, start: 1, write: true},
-		{name: "no match", orig: "abc", old: "zzz", new: "y", preview: "abc"},
-		{name: "delete", orig: "keep\ndrop\n", old: "drop\n", new: "", updated: "keep\n", preview: "keep\n", repl: 1, start: 2, write: true},
-	}
-	for _, tc := range cases {
-		r, err := strReplace(tc.orig, tc.old, tc.new, tc.all)
-		if err != nil {
-			t.Fatalf("%s: %v", tc.name, err)
-		}
-		if r.updated != tc.updated || r.preview != tc.preview || r.replacements != tc.repl || r.startLine != tc.start || r.write != tc.write {
-			t.Errorf("%s: got %+v", tc.name, r)
+	for _, tc := range []c{
+		{name: "exact", orig: "one\ntwo\nthree", old: "two", new: "2", updated: "one\n2\nthree", repl: 1, start: 2},
+		{name: "replace_all", orig: "a-a-a", old: "a", new: "b", all: true, updated: "b-b-b", repl: 3, start: 1},
+		{name: "crlf normalized", orig: "x\r\ny\r\nz", old: "x\ny", new: "p\nq", updated: "p\r\nq\r\nz", repl: 1, start: 1},
+		{name: "crlf new string", orig: "x\r\ny", old: "y", new: "1\n2", updated: "x\r\n1\r\n2", repl: 1, start: 2},
+		{name: "fuzzy trailing space", orig: "a  \nb\nc", old: "a\nb", new: "A  \nB", updated: "A\nB\nc", repl: 1, start: 1},
+		{name: "fuzzy escapes", orig: "say \"hi\"\nend", old: `say \"hi\"`, new: "x", updated: "x\nend", repl: 1, start: 1},
+		{name: "delete", orig: "keep\ndrop\n", old: "drop\n", new: "", updated: "keep\n", repl: 1, start: 2},
+	} {
+		r, ok := strReplace(tc.orig, tc.old, tc.new, tc.all)
+		if !ok || r.updated != tc.updated || r.replacements != tc.repl || r.startLine != tc.start {
+			t.Errorf("%s: got %v %+v", tc.name, ok, r)
 		}
 	}
-	// The preview window is counted in UTF-16 units, like String.slice.
-	orig := strings.Repeat("😀", 300) + "MARK" + strings.Repeat("é", 300)
-	r, _ := strReplace(orig, "MARK", "NEW", false)
-	if want := strings.Repeat("😀", 100) + "NEW" + strings.Repeat("é", 197); r.preview != want {
-		t.Errorf("utf16 preview: got %d runes", len([]rune(r.preview)))
+	if r, ok := strReplace("abc", "zzz", "y", false); ok {
+		t.Errorf("no match: got %+v", r)
 	}
 }
 
@@ -127,8 +119,22 @@ func TestNativeWorkspaceFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := jsjson.MarshalString(ed); s != osPaths(`{"file_path":"sub/f.txt","replacements":1,"changed":true,"preview":"héllo\nthere","start_line":2}`, "sub/f.txt") {
+	if s := jsjson.MarshalString(ed); s != osPaths(`{"file_path":"sub/f.txt","replacements":1,"changed":true,"diff":" 1:héllo\n-2:world\n+2:there","start_line":2}`, "sub/f.txt") {
 		t.Errorf("edit: %s", s)
+	}
+	rel := filepath.Join("sub", "f.txt")
+	for old, want := range map[string]string{
+		"nobody": "old_string was not found in " + rel + ", so nothing was changed. Nothing close to it is there either: Read the file again, its text may have changed or be in another file.",
+		"there":  "The edit leaves " + rel + " exactly as it was, so nothing was changed: new_string gives the text that is already there.",
+	} {
+		_, err := w.edit(jsjson.Obj("file_path", "sub/f.txt", "old_string", old, "new_string", "there", "replace_all", false), p)
+		var te *nativeToolError
+		if !errors.As(err, &te) || te.Msg != want {
+			t.Errorf("edit %q: %v, want %q", old, err, want)
+		}
+	}
+	if b, _ := os.ReadFile(p); string(b) != "héllo\nthere" {
+		t.Errorf("a refused edit wrote %q", b)
 	}
 	if _, err := w.read(jsjson.Obj("file_path", "missing.txt"), nil); err == nil || err.Error() != "File does not exist." {
 		t.Errorf("missing file: %v", err)

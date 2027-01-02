@@ -8,6 +8,7 @@
 // Store's build has input.js in human.js's place (scripts/build-chrome-store.mjs).
 
 import { attach, attachedTabs, capture, fault, forget, hold, read, release, releaseAll, send, settle, sized, sleep, state, viewport, waitLoad, watch, watchConsole } from "./cdp.js";
+import { gone, hush, onOpened, pageOpened, seeFront } from "./behind.js";
 import { find, take } from "./snapshot.js";
 import { press as keyPress } from "./keys.js";
 import * as human from "./human.js";
@@ -43,9 +44,16 @@ function heldByOther(session, tabId) {
   return false;
 }
 
+// an agent whose tab closed goes back to the one whose page had opened it
+// (a sign-in window closes itself when done), else has none
 chrome.tabs.onRemoved.addListener((tabId) => {
+  const back = gone(tabId);
   forget(tabId);
-  for (const [k, v] of sessions) if (v === tabId) sessions.delete(k);
+  for (const [k, v] of sessions) {
+    if (v !== tabId) continue;
+    if (back === undefined) sessions.delete(k);
+    else sessions.set(k, back);
+  }
   saveSessions();
 });
 
@@ -60,10 +68,11 @@ function tabArg(v) {
 const GROUP = "Alma";
 const OURS = /^Alma( \d+)?$/;
 
-// ours is whether a tab is an agent's: one a session works in, or one in
-// an Alma tab group
+// ours is whether a tab is an agent's: one a session works in, one its
+// page opened, or one in an Alma tab group
 export async function ours(tab) {
   await loadSessions();
+  if (pageOpened(tab.id)) return true;
   for (const v of sessions.values()) if (v === tab.id) return true;
   if (tab.groupId === undefined || tab.groupId < 0) return false;
   const g = await chrome.tabGroups.get(tab.groupId).catch(() => null);
@@ -118,8 +127,8 @@ export async function tabFor(session, args) {
 }
 
 // open is a new tab of the session's, in its tab group, behind the tab the
-// user is looking at unless front: in the window they used last, or a
-// window of its own, not brought forward, when none is open.
+// user is looking at, and silent, unless front: in the window they used
+// last, or a window of its own, not brought forward, when none is open.
 export async function open(session, url, front) {
   let w = await chrome.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => null);
   let tab;
@@ -128,6 +137,7 @@ export async function open(session, url, front) {
     w = await chrome.windows.create({ url, focused: !!front });
     tab = w.tabs[0];
   }
+  if (!front) chrome.tabs.update(tab.id, { muted: true }).catch(() => {});
   await group(session, tab.id, tab.windowId);
   sessions.set(session, tab.id);
   saveSessions();
@@ -137,13 +147,16 @@ export async function open(session, url, front) {
 // group puts a tab the session opened in the session's tab group in that
 // window: "Alma" for the first session, "Alma 2", "Alma 3" for the
 // ones working beside it. A group no live session has (one an earlier run
-// left) is taken over by its title.
+// left) is taken over by its title. It is whether the tab is in it now.
 async function group(session, tabId, windowId) {
   try {
     const had = groups.get(session);
     if (had !== undefined) {
       const g = await chrome.tabGroups.get(had).catch(() => null);
-      if (g && g.windowId === windowId) return await chrome.tabs.group({ tabIds: [tabId], groupId: g.id });
+      if (g && g.windowId === windowId) {
+        await chrome.tabs.group({ tabIds: [tabId], groupId: g.id });
+        return true;
+      }
     }
     const others = new Set([...groups].filter(([k]) => k !== session).map(([, v]) => v));
     const inWindow = await chrome.tabGroups.query({ windowId });
@@ -159,10 +172,12 @@ async function group(session, tabId, windowId) {
       }
       groups.set(session, id);
       saveSessions();
-      return;
+      return true;
     }
   } catch {}
+  return false;
 }
+onOpened(group);
 
 // ---- running a call ------------------------------------------------------
 
@@ -249,6 +264,7 @@ async function ready(session, args) {
     throw fault("TYPING_FAILED", `the typing the last alma browser type went on with stopped: ${why}. Take a snapshot to see what went in.`);
   }
   t.by = session; // whose call this is: act moves that session on to a tab it opens
+  hush(tabId);
   await attach(tabId);
   return t;
 }
@@ -263,8 +279,13 @@ async function page(t, max = ACT_SNAPSHOT_MAX, opts = {}) {
   return `${await head(t)}\n${s.count} refs\n\n${s.text || "(the page shows nothing)"}`;
 }
 
-function notices(t) {
+async function notices(t) {
   const out = [];
+  for (const o of t.opened.splice(0)) {
+    await o.put;
+    const tab = await chrome.tabs.get(o.id).catch(() => null);
+    if (tab) out.push(`The page opened a tab of its own, t${o.id} (${(tab.pendingUrl || tab.url || "about:blank").slice(0, 200)}): alma browser use t${o.id} to go on there.`);
+  }
   if (t.answered) {
     out.push(`A ${t.answered.type} dialog ("${t.answered.message}") was ${t.answered.accept ? "accepted" : "dismissed"} as asked.`);
     t.answered = null;
@@ -273,7 +294,7 @@ function notices(t) {
   return out;
 }
 
-const dialogOpen = (t) => fail("DIALOG_OPEN: " + notices(t).join("\n"));
+const dialogOpen = async (t) => fail("DIALOG_OPEN: " + (await notices(t)).join("\n"));
 
 // roles a click is for: one that changes nothing on the page did nothing
 // a reader can see (a checkbox's tick is no change to the document)
@@ -326,60 +347,66 @@ export async function raceWithDialog(t, fn, pollMs = 100) {
   }
 }
 
+const closed = (t) => chrome.tabs.get(t.tabId).then(() => false, () => true);
+
+// wentBack answers for an action that closed its own tab, as the last click
+// in a sign-in window does: the agent is back in the tab that had opened it
+async function wentBack(t, out) {
+  await sleep(50);
+  const id = sessions.get(t.by);
+  if (id === undefined || id === t.tabId) return { content: [text([...out, "Its tab closed after it."].join("\n"))] };
+  const back = state(id);
+  back.by = t.by;
+  await attach(id);
+  await settle(back);
+  out.push(`Its tab closed after it; calls now go to t${id} again.`, ...await notices(back), "", await page(back));
+  return { content: [text(out.join("\n"))] };
+}
+
 // act runs an action, waits for the page to settle and answers with what
 // happened and the page after it. A dialog the action opens stops the
 // page; it is reported rather than waited on.
 async function act(t, what, fn, el = null, press = false) {
   if (t.dialog) return dialogOpen(t);
-  const all = await chrome.tabs.query({});
-  const before = new Set(all.map((x) => x.id));
-  // the tab the user has in front in this tab's window: a tab a link opens
-  // from a tab behind it is shown, with that one named as its opener
-  const mine = all.find((x) => x.id === t.tabId);
-  const shown = mine && all.find((x) => x.active && x.windowId === mine.windowId);
-  const behind = shown && shown.id !== t.tabId ? shown : null;
   const was = press ? await look(t, el) : null;
-  // the window the user works in: a page that opens a window of its own
-  // (window.open with a size) doesn't take it from them
-  const focused = await chrome.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => null);
   await human.pace(t);
   t.sentInput = false;
-  let opened = null;
-  // a tab the link opens comes up in front of the user's: their tab is
-  // given back at once, not after the new page has loaded
-  const onCreated = (tab) => {
-    if (before.has(tab.id) || !(tab.openerTabId === t.tabId || (behind && tab.openerTabId === behind.id) || !opened)) return;
-    opened = tab;
-    if (behind && (tab.openerTabId === t.tabId || tab.openerTabId === behind.id)) chrome.tabs.update(behind.id, { active: true }).catch(() => {});
-    if (focused && tab.windowId !== focused.id && focused.focused) chrome.windows.update(focused.id, { focused: true }).catch(() => {});
-  };
-  chrome.tabs.onCreated.addListener(onCreated);
-  let said;
-  try {
-    said = await raceWithDialog(t, fn);
-  } catch (e) {
-    // the page went away under an action already under way: what it did
-    // isn't known
-    if (t.sentInput && !e.code) throw fault("OUTCOME_UNKNOWN", `${what.replace(/\.$/, "")} was under way when the page changed (${String(e.message || e).slice(0, 200)})`);
-    throw e;
-  } finally {
-    human.done(t);
-    setTimeout(() => chrome.tabs.onCreated.removeListener(onCreated), 1500);
-  }
-  if (!t.dialog) await settle(t, 2500, 400, el ? [el] : []);
+  const had = new Set(t.opened);
   const out = [];
-  if (said) out.push(said);
-  else out.push(what);
-  out.push(...notices(t));
+  let left = false; // the tab closed under the action
+  await seeFront();
+  t.acting++;
+  try {
+    try {
+      out.push(await raceWithDialog(t, fn) || what);
+    } catch (e) {
+      if (!t.sentInput || e.code) throw e;
+      await sleep(100);
+      left = await closed(t);
+      // the page went away under an action already under way: what it did
+      // isn't known
+      if (!left) throw fault("OUTCOME_UNKNOWN", `${what.replace(/\.$/, "")} was under way when the page changed (${String(e.message || e).slice(0, 200)})`);
+      out.push(what);
+    } finally {
+      human.done(t);
+    }
+    if (!t.dialog && !left) await settle(t, 2500, 400, el ? [el] : []);
+  } finally {
+    t.acting--;
+    seeFront(); // for a window that comes later
+  }
+  if (!t.dialog && (left || await closed(t))) return wentBack(t, out);
+  // a tab the page opened for it, which went behind as it came (behind.js):
+  // the agent goes on in it
+  const opened = t.dialog ? null : t.opened.find((o) => !had.has(o));
+  if (opened) t.opened.splice(t.opened.indexOf(opened), 1);
+  out.push(...await notices(t));
   if (t.dialog) return { content: [text(out.join("\n"))] };
-  if (opened && (opened.openerTabId === t.tabId || (behind && opened.openerTabId === behind.id))) {
-    // a link that opens a new tab: the agent goes on in it, in its group,
-    // and the user keeps the tab they had in front
-    if (behind) await chrome.tabs.update(behind.id, { active: true }).catch(() => {});
-    if (t.by) await group(t.by, opened.id, opened.windowId).catch(() => {});
-    if (t.by) { sessions.set(t.by, opened.id); saveSessions(); }
-    const nt = state(opened.id);
-    await attach(opened.id);
+  if (opened) await opened.put;
+  if (opened && t.by && await chrome.tabs.get(opened.id).then(() => true, () => false)) {
+    sessions.set(t.by, opened.id);
+    saveSessions();
+    const nt = await attach(opened.id);
     await waitLoad(nt, 15000);
     await settle(nt);
     out.push(`It opened a new tab, t${opened.id}; calls now go to it (alma browser use t${t.tabId} to go back).`);
@@ -546,8 +573,8 @@ const TOOLS = {
       // behind the user's tab; front shows it, when the user asked to see it
       const tab = await open(session, args.url ? withScheme(args.url) : "about:blank", args.front === true);
       const t = state(tab.id);
-      await attach(tab.id);
-      if (args.url) { await waitLoad(t); await settle(t); }
+      t.by = session;
+      if (args.url) { await attach(tab.id); await waitLoad(t); await settle(t); }
       return { content: [text(`Opened t${tab.id}; calls now go to it.\n\n` + (args.url ? await page(t) : await head(t)))] };
     }
     if (action === "select") {
@@ -593,7 +620,7 @@ const TOOLS = {
     const loaded = await waitLoad(t);
     await settle(t);
     if (!loaded) said += " (It is still loading after 30s.)";
-    const out = [said, ...notices(t), "", await page(t)].join("\n");
+    const out = [said, ...await notices(t), "", await page(t)].join("\n");
     // a sign-in wall, a bot check or a rate limit: the page shown is the
     // site's refusal, not what was asked for
     if (go !== "back" && go !== "forward" && [401, 403, 429, 999].includes(t.docStatus)) {
@@ -606,7 +633,8 @@ const TOOLS = {
     const t = await ready(session, args);
     if (t.dialog) return dialogOpen(t);
     const s = await take(t, { interactive: !!args.interactive, ref: args.ref, maxChars: Math.min(Number(args.maxChars) || 60000, 200000) });
-    return { content: [text(`${await head(t)}\n${s.count} refs, ${s.interactive} to act on\n\n${s.text || "(the page shows nothing)"}`)] };
+    const told = await notices(t);
+    return { content: [text(`${told.length ? told.join("\n") + "\n\n" : ""}${await head(t)}\n${s.count} refs, ${s.interactive} to act on\n\n${s.text || "(the page shows nothing)"}`)] };
   },
 
   async click(session, args) {
@@ -819,7 +847,7 @@ const TOOLS = {
     const bound = Math.min(Number(args.timeout) || 10, 60) * 1000;
     if (args.seconds) {
       await sleep(Math.min(Number(args.seconds), 60) * 1000);
-      return { content: [text([`Waited ${args.seconds}s.`, ...notices(t), "", await page(t)].join("\n"))] };
+      return { content: [text([`Waited ${args.seconds}s.`, ...await notices(t), "", await page(t)].join("\n"))] };
     }
     if (!args.text && !args.textGone && !args.url) throw fault("BAD_ARGS", "text, textGone, url or seconds is needed");
     const end = Date.now() + bound;
@@ -835,7 +863,7 @@ const TOOLS = {
       await sleep(250);
     }
     await settle(t);
-    return { content: [text(["Done waiting.", "", await page(t)].join("\n"))] };
+    return { content: [text(["Done waiting.", ...await notices(t), "", await page(t)].join("\n"))] };
   },
 
   async screenshot(session, args) {
@@ -880,7 +908,7 @@ const TOOLS = {
     }
     let out = r.result.value === undefined ? (r.result.description || r.result.type) : JSON.stringify(r.result.value, null, 1);
     if (out && out.length > 20000) out = out.slice(0, 20000) + "\n… (cut at 20000 characters)";
-    return { content: [text([out === undefined ? "undefined" : out, ...notices(t)].join("\n"))] };
+    return { content: [text([out === undefined ? "undefined" : out, ...await notices(t)].join("\n"))] };
   },
 
   async text(session, args) {
@@ -914,6 +942,7 @@ const TOOLS = {
     const tabId = await tabFor(session, args);
     const t = state(tabId);
     stopped(t);
+    t.by = session;
     await attach(tabId);
     const accept = args.accept !== false;
     if (t.dialog) {

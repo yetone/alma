@@ -127,8 +127,11 @@ export async function take(t, opts = {}) {
   if (doc !== t.doc) {
     t.doc = doc;
     t.keys = new Map();
+    t.refs = new Map();
     t.next = 1;
   }
+  const rawRef = opts.ref === undefined || opts.ref === null ? "" : String(opts.ref).trim();
+  const scoped = Boolean(rawRef);
   const refs = new Map();
   const seen = new Map(); // role|name → how many so far, for the nth
   const lines = [];
@@ -143,14 +146,33 @@ export async function take(t, opts = {}) {
   // where a ref's element is: the session (a frame from another site)
   // and the frame its document is
   let sid, frame;
+  // existing refs by node location ("sid|frame|backend"): scoped snapshots
+  // reuse them directly so outer refs stay intact; full snapshots claim
+  // scoped-only refs (!key) so newly seen elements keep their ref
+  const byNode = new Map();
+  const pickNode = (loc, role, scopedOnly) => {
+    const entries = byNode.get(loc);
+    if (!entries) return null;
+    const ok = (x) => !refs.has(x.ref) && (!scopedOnly || !x.key);
+    return entries.find((x) => x.role === role && ok(x)) || entries.find(ok) || null;
+  };
   const refFor = (role, name, backend) => {
+    const loc = (sid || "") + "|" + (frame || "") + "|" + backend;
+    if (scoped) {
+      const prev = pickNode(loc, role, false);
+      const ref = prev ? prev.ref : "e" + t.next++;
+      const key = prev ? prev.key : "";
+      refs.set(ref, { backend, role, name, key, ...(sid ? { sid } : {}), ...(frame ? { frame } : {}) });
+      return ref;
+    }
     const k = role + "|" + name;
     const nth = seen.get(k) || 0;
     seen.set(k, nth + 1);
     const key = k + "|" + nth;
     let ref = t.keys.get(key);
     if (!ref || refs.has(ref)) {
-      ref = "e" + t.next++;
+      const prev = pickNode(loc, role, true);
+      ref = prev ? prev.ref : "e" + t.next++;
       t.keys.set(key, ref);
     }
     refs.set(ref, { backend, role, name, key, ...(sid ? { sid } : {}), ...(frame ? { frame } : {}) });
@@ -250,20 +272,34 @@ export async function take(t, opts = {}) {
 
   let list = nodes;
   let root = nodes.find((n) => !n.parentId) || nodes[0];
-  if (opts.ref) {
-    const r = t.refs.get(opts.ref);
+  if (scoped) {
+    const m = /^(?:ref=)?(e\d+)$/i.exec(rawRef);
+    const refId = m ? m[1].toLowerCase() : rawRef;
+    const r = t.refs.get(refId);
+    if (!r) throw fault("STALE_REF", `ref ${refId} isn't on the page now: take a snapshot without ref`);
     // the ref's own document: the main one, or the frame it is in
-    const f = r && (r.sid || r.frame) ? [...inner.values()].find((x) => x && x.sid === r.sid && x.frame === r.frame) : null;
-    if (f) { list = f.nodes; [sid, frame] = [f.sid, f.frame]; }
-    const n = r && list.find((x) => x.backendDOMNodeId === r.backend);
-    if (!n) throw fault("STALE_REF", `ref ${opts.ref} isn't on the page now: take a snapshot without ref`);
+    if (r.sid || r.frame) {
+      const f = [...inner.values()].find((x) => x && x.sid === r.sid && x.frame === r.frame);
+      if (!f) throw fault("STALE_REF", `ref ${refId} isn't on the page now: take a snapshot without ref`);
+      list = f.nodes;
+      [sid, frame] = [f.sid, f.frame];
+    }
+    const n = list.find((x) => x.backendDOMNodeId === r.backend);
+    if (!n) throw fault("STALE_REF", `ref ${refId} isn't on the page now: take a snapshot without ref`);
     root = n;
+  }
+  for (const [k, v] of t.refs) {
+    if (!scoped && v.key) continue;
+    const loc = (v.sid || "") + "|" + (v.frame || "") + "|" + v.backend;
+    let entries = byNode.get(loc);
+    if (!entries) byNode.set(loc, (entries = []));
+    entries.push({ ref: k, key: v.key || "", role: v.role });
   }
   walk(index(list), root, 0, "");
   [sid, frame] = [undefined, undefined];
   // the old refs stay good for elements still on the page that this
   // snapshot didn't show (a scoped one)
-  if (opts.ref) for (const [k, v] of refs) t.refs.set(k, v);
+  if (scoped) for (const [k, v] of refs) t.refs.set(k, v);
   else t.refs = refs;
 
   const max = opts.maxChars || 40000;

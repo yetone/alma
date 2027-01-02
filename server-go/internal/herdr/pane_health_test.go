@@ -458,7 +458,7 @@ func TestAlertAndLiveActivitySuppressSnoozedPanes(t *testing.T) {
 			{"pane_id":"p2","workspace_id":"w1","tab_id":"t2","agent":"claude","agent_status":"working"}
 		]
 	}`)
-	st := ActivityState(snap, nil)
+	st := ActivityState(snap, nil, nil)
 	if st.Val("blocked") != float64(0) || st.Val("working") != float64(1) {
 		t.Fatalf("expected snoozed pane excluded from Live Activity blocked count, got %v", st)
 	}

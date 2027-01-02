@@ -537,6 +537,26 @@ func pruneOpenedFile(file string, gone func(id string) bool) ([]string, error) {
 	return left, nil
 }
 
+// quitToShell is whether a chat shown as disconnected is one whose agent
+// quit. An agent that quits leaves its resume command on the screen, and
+// PaneExtras then names the agent on the pane again for the clients to offer
+// it: read as an agent that runs, its chat was never put asleep. A Codex
+// that lost its connection still works on its task, so it stays as it is.
+func (w *SleepSweep) quitToShell(id string, p *jsonx.Object) bool {
+	if p.Val("blocked_kind") != "disconnected" {
+		return false
+	}
+	reason, _ := routeField(p, "disconnected", "reason").(string)
+	if reCodexDisconnected.MatchString(reason) {
+		return false
+	}
+	if w.Exits.Get(id) == nil {
+		return true // quit at its terminal and forgotten: not remembered anew
+	}
+	_, left := agentStands(w.Calls.agentDeps(), id)
+	return left
+}
+
 // NoteExits is noteAgentExits: a chat whose agent quit by itself (it
 // exited or crashed, or was told to quit in its terminal) is put asleep as
 // if a sweep had done it, so the clients go on showing its chat and the
@@ -565,19 +585,26 @@ func (w *SleepSweep) NoteExits() int {
 	}
 	defer w.end(&w.checking)
 	c := w.Calls
-	var panes []*jsonx.Object
+	// watched is panes with no agent on a chat whose agent quit.
+	var panes, watched []*jsonx.Object
 	for _, v := range c.Router.currentPanes() {
 		p := objOf(v)
 		if p == nil {
 			continue
 		}
 		id, _ := p.Val("pane_id").(string)
-		if c.Router.remoteAddress(id) == "" {
-			panes = append(panes, p)
+		if c.Router.remoteAddress(id) != "" {
+			continue
 		}
+		panes = append(panes, p)
+		if w.quitToShell(id, p) {
+			p = p.Clone()
+			p.Delete("agent")
+		}
+		watched = append(watched, p)
 	}
 	str := func(v any) string { s, _ := v.(string); return s }
-	exited, needLaunch := w.Exits.Observe(panes, c.now(),
+	exited, needLaunch := w.Exits.Observe(watched, c.now(),
 		func(v any) bool {
 			id := str(v)
 			return c.Asleep.Has(id) || c.SleepOp(id) || c.Waking(id) || has(w.Closing, id) || has(w.Restarting, id)

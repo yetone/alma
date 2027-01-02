@@ -10595,6 +10595,348 @@
     }
    ],
    "ps": "  100     1  02:00:00 -zsh\n  200   100  01:00:00 claude --model opus\n  201   200  59:58 node /x/mcp-server.js\n"
+  },
+  {
+   "old": {
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "foreground_cwd": "/w"
+       }
+      },
+      {
+       "$throw": {
+        "message": "terminal.get timed out"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": null,
+        "foreground_cwd": "/w"
+       }
+      }
+     ]
+    },
+    "pane.process_info": {
+     "$seq": [
+      {
+       "process_info": {
+        "shell_pid": 100,
+        "foreground_process_group_id": 200,
+        "foreground_processes": [
+         {
+          "pid": 200,
+          "argv": [
+           "claude",
+           "--model",
+           "opus",
+           "--resume",
+           "s1",
+           "--dangerously-skip-permissions"
+          ],
+          "cwd": "/w/app"
+         },
+         {
+          "pid": 201,
+          "argv": [
+           "node",
+           "mcp"
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "process_info": {
+        "shell_pid": 100,
+        "foreground_process_group_id": 200,
+        "foreground_processes": [
+         {
+          "pid": 200,
+          "argv": [
+           "claude",
+           "--model",
+           "opus",
+           "--resume",
+           "s1",
+           "--dangerously-skip-permissions"
+          ],
+          "cwd": "/w/app"
+         },
+         {
+          "pid": 201,
+          "argv": [
+           "node",
+           "mcp"
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "process_info": {
+        "shell_pid": 100,
+        "foreground_process_group_id": 100,
+        "foreground_processes": [
+         {
+          "pid": 100,
+          "argv": [
+           "zsh"
+          ]
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "sleep": "p1"
+    },
+    {
+     "list": true
+    }
+   ],
+   "name": "one pane.get fails after the quit",
+   "snaps": [
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s1",
+        "source": "herdr"
+       },
+       "terminal_title_stripped": "Fix the bug"
+      }
+     ]
+    }
+   ],
+   "ps": "  100     1  02:00:00 -zsh\n  200   100  01:00:00 claude --model opus\n  201   200  59:58 node /x/mcp-server.js\n"
+  },
+  {
+   "old": {
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "foreground_cwd": "/w"
+       }
+      },
+      {
+       "$throw": {
+        "message": "terminal.get timed out"
+       }
+      }
+     ]
+    },
+    "pane.process_info": {
+     "$seq": [
+      {
+       "process_info": {
+        "shell_pid": 100,
+        "foreground_process_group_id": 200,
+        "foreground_processes": [
+         {
+          "pid": 200,
+          "argv": [
+           "claude",
+           "--model",
+           "opus",
+           "--resume",
+           "s1",
+           "--dangerously-skip-permissions"
+          ],
+          "cwd": "/w/app"
+         },
+         {
+          "pid": 201,
+          "argv": [
+           "node",
+           "mcp"
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "process_info": {
+        "shell_pid": 100,
+        "foreground_process_group_id": 200,
+        "foreground_processes": [
+         {
+          "pid": 200,
+          "argv": [
+           "claude",
+           "--model",
+           "opus",
+           "--resume",
+           "s1",
+           "--dangerously-skip-permissions"
+          ],
+          "cwd": "/w/app"
+         },
+         {
+          "pid": 201,
+          "argv": [
+           "node",
+           "mcp"
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "process_info": {
+        "shell_pid": 100,
+        "foreground_process_group_id": 100,
+        "foreground_processes": [
+         {
+          "pid": 100,
+          "argv": [
+           "zsh"
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "$throw": {
+        "message": "terminal.get timed out"
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "sleep": "p1"
+    },
+    {
+     "list": true
+    }
+   ],
+   "name": "herdr answers nothing after the quit",
+   "snaps": [
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s1",
+        "source": "herdr"
+       },
+       "terminal_title_stripped": "Fix the bug"
+      }
+     ]
+    }
+   ],
+   "ps": "  100     1  02:00:00 -zsh\n  200   100  01:00:00 claude --model opus\n  201   200  59:58 node /x/mcp-server.js\n"
+  },
+  {
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s1"
+      },
+      "foreground_cwd": "/w"
+     }
+    },
+    "pane.process_info": {
+     "process_info": {
+      "shell_pid": 100,
+      "foreground_process_group_id": 200,
+      "foreground_processes": [
+       {
+        "pid": 200,
+        "argv": [
+         "claude",
+         "--model",
+         "opus",
+         "--resume",
+         "s1",
+         "--dangerously-skip-permissions"
+        ],
+        "cwd": "/w/app"
+       },
+       {
+        "pid": 201,
+        "argv": [
+         "node",
+         "mcp"
+        ]
+       }
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "sleep": "p1"
+    },
+    {
+     "list": true
+    }
+   ],
+   "name": "an agent that runs on is not filed",
+   "snaps": [
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s1",
+        "source": "herdr"
+       },
+       "terminal_title_stripped": "Fix the bug"
+      }
+     ]
+    }
+   ],
+   "ps": "  100     1  02:00:00 -zsh\n  200   100  01:00:00 claude --model opus\n  201   200  59:58 node /x/mcp-server.js\n"
   }
  ]
 }

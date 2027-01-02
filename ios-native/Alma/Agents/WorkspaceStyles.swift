@@ -62,6 +62,7 @@ struct WorkspaceFace: Identifiable, Equatable {
     /// All, then each workspace in the bar's order (pinned first).
     static func all(
         _ snapshot: HerdrSnapshot,
+        away: Set<String> = [],
         muted: Set<String>,
         sort: AgentSort,
         pinned: [String] = [],
@@ -69,11 +70,12 @@ struct WorkspaceFace: Identifiable, Equatable {
         machine: (HerdrWorkspace) -> String? = { $0.machine }
     ) -> [WorkspaceFace] {
         let agents = snapshot.panes.filter { $0.agent != nil }
+        let waiting = Set(snapshot.asking(away: away).map(\.workspaceID))
         let pinnedSet = Set(pinned)
         var faces = [WorkspaceFace(
             id: "", label: String(localized: "All"), ws: nil, tabs: snapshot.tabs.count,
             working: agents.filter { $0.agentStatus == .working }.count,
-            waiting: agents.contains { $0.agentStatus == .blocked }, muted: false
+            waiting: !waiting.isEmpty, muted: false
         )]
         for ws in snapshot.workspaces(sortedBy: sort, pinned: pinned) {
             let ids = Set(ws.ids)
@@ -82,7 +84,7 @@ struct WorkspaceFace: Identifiable, Equatable {
                 id: ws.id, label: ws.label, machine: machine(ws), ws: ws,
                 tabs: snapshot.tabs.filter { ids.contains($0.workspaceID) }.count,
                 working: mine.filter { $0.agentStatus == .working }.count,
-                waiting: mine.contains { $0.agentStatus == .blocked },
+                waiting: !waiting.isDisjoint(with: ids),
                 muted: ws.ids.contains(where: muted.contains),
                 pinned: ws.ids.contains(where: pinnedSet.contains),
                 icon: ws.ids.lazy.compactMap { icons[$0] }.first

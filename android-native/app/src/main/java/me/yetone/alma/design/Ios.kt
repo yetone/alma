@@ -103,7 +103,10 @@ import me.yetone.alma.support.sharedStateListOf
 
 // MARK: - Text helpers
 
-/** `Text` with an iOS text style and colour, in the UI language (`L10n`). */
+/** `Text` with an iOS text style and colour, in the UI language (`L10n`).
+ *  [verbatim]: somebody's own words (a chat's title, a bot's name, a file's),
+ *  drawn as they are. `L10n` also matches its "Remove %@" patterns, so a chat
+ *  called "Remove duplicates" was half translated (postmortem 841). */
 @Composable
 fun T(
     text: String,
@@ -113,6 +116,7 @@ fun T(
     maxLines: Int = Int.MAX_VALUE,
     align: TextAlign? = null,
     overflow: TextOverflow = TextOverflow.Ellipsis,
+    verbatim: Boolean = false,
 ) {
     // Android grows a line to fit a fallback font's extents (CJK runs come
     // out ~3.7dp taller than the fixed lineHeight); SwiftUI keeps SF's line
@@ -123,7 +127,7 @@ fun T(
         modifier.heightIn(max = dp).wrapContentHeight(Alignment.CenterVertically, unbounded = true)
     } else modifier
     Text(
-        me.yetone.alma.support.L10n.tr(text), m, color = if (color == Color.Unspecified) LocalContentColor.current else color,
+        if (verbatim) text else me.yetone.alma.support.L10n.tr(text), m, color = if (color == Color.Unspecified) LocalContentColor.current else color,
         style = style, maxLines = maxLines, overflow = overflow, textAlign = align,
     )
 }
@@ -641,7 +645,7 @@ private fun NavBarLayout(leading: @Composable () -> Unit, title: @Composable () 
 val LocalSheetToolbarInset = staticCompositionLocalOf { 0.dp }
 
 @Composable
-fun NavTitle(text: String) = T(text, IosFont.headline, Sys.label, maxLines = 1)
+fun NavTitle(text: String, verbatim: Boolean = false) = T(text, IosFont.headline, Sys.label, maxLines = 1, verbatim = verbatim)
 
 /** A toolbar button on iOS 26: a 44pt glass circle holding a 17pt symbol. */
 @Composable
@@ -1372,9 +1376,27 @@ internal fun SheetGrabber() {
     }
 }
 
+/** How much of a `[.medium, .large]` sheet's page is cut off below its lower
+ *  edge, px: such a sheet is laid out at its full height. */
+internal val LocalSheetCut = staticCompositionLocalOf<androidx.compose.ui.unit.Density.() -> Float> { { 0f } }
+
+/** What the sheet is filled with: a shade darker while it floats at medium. */
+internal val LocalSheetFill = compositionLocalOf { Color.Transparent }
+
+/** What stays at the foot of a sheet (a search field) stays in sight at
+ *  medium height too. */
+@Composable
+internal fun Modifier.sheetFoot(): Modifier {
+    val cut = LocalSheetCut.current
+    return offset { IntOffset(0, -cut().roundToInt()) }
+}
+
 /** What a sheet's content finds around it, in either kind of sheet. */
 @Composable
-internal fun SheetInside(grabber: Boolean, medium: Boolean, floating: Boolean, floatingFill: Color, background: Color, content: @Composable () -> Unit) {
+internal fun SheetInside(
+    grabber: Boolean, medium: Boolean, floating: Boolean, floatingFill: Color, background: Color,
+    cut: androidx.compose.ui.unit.Density.() -> Float = { 0f }, content: @Composable () -> Unit,
+) {
     val dark = LocalDark.current
     // Glass here must not sample the page under the sheet (dark buttons came
     // out lifted to (55,61,72) against iOS's (42,47,57) from the chat behind
@@ -1383,8 +1405,10 @@ internal fun SheetInside(grabber: Boolean, medium: Boolean, floating: Boolean, f
     CompositionLocalProvider(
         androidx.compose.material3.LocalContentColor provides Sys.label,
         LocalSheetToolbarInset provides if (grabber) 0.dp else 11.dp,
+        LocalSheetCut provides cut,
+        LocalSheetFill provides if (floating) floatingFill else background,
         LocalHaze provides null,
-        LocalSheetGlass provides if (floating) SheetGlass(true, floatingFill, lightChrome = Color(0xFFE7E7E7)) else SheetGlass(medium, background),
+        LocalSheetGlass provides if (floating) SheetGlass(true, floatingFill, lightChrome = Color(0xFFE7E7E7), darkChrome = androidx.compose.ui.graphics.lerp(floatingFill, Color.White, 0.06f)) else SheetGlass(medium, background),
         // On the floating glass card, inset-grouped rows are a grey film
         // rather than white cells: measured (207–217) light, (50,51,53) dark.
         LocalSectionFill provides if (floating) (if (dark) Color(0xFF323335) else Color(0xFFD6D6D6)) else LocalSectionFill.current,
@@ -1431,18 +1455,31 @@ private fun WindowSheet(
     // sheet's height puts it.
     val sheetTop = remember { mutableFloatStateOf(Float.NaN) }
     val sheetHeight = remember { mutableFloatStateOf(0f) }
-    val lift: () -> Float = lift@{
+    // The keyboard of the sheet's own window: M3 lays the sheet out above it,
+    // and the page's window is not told of it.
+    val ownKeyboard = remember { mutableStateOf<WindowInsets?>(null) }
+    val keys: () -> Int = { ownKeyboard.value?.getBottom(density) ?: 0 }
+    val liftAt: (Float) -> Float = lift@{ off ->
         val t = sheetTop.floatValue
         if (t.isNaN()) return@lift 0f
-        val off = runCatching { state.requireOffset() }.getOrNull() ?: return@lift 0f
-        val hidden = window.height - t
+        val hidden = window.height - keys() - t
         val partial = hidden / 2f
         val expanded = (hidden - sheetHeight.floatValue).coerceAtLeast(0f)
-        val want = window.height * (1f - 0.516f) - with(density) { 8.dp.toPx() }
+        // With the keyboard up the whole card moves up by it, as far as there is room.
+        val want = maxOf(window.height * (1f - 0.516f) - with(density) { 8.dp.toPx() } - keys(), t)
         val most = (t + partial - want).coerceAtLeast(0f)
         val opening = if (hidden > partial) ((hidden - off) / (hidden - partial)).coerceIn(0f, 1f) else 1f
         val docking = if (partial > expanded) ((off - expanded) / (partial - expanded)).coerceIn(0f, 1f) else 1f
         most * opening * docking
+    }
+    val lift: () -> Float = { runCatching { state.requireOffset() }.getOrNull()?.let(liftAt) ?: 0f }
+    val cut: androidx.compose.ui.unit.Density.() -> Float = cut@{
+        val t = sheetTop.floatValue
+        val off = runCatching { state.requireOffset() }.getOrNull()
+        if (!twoDetent || t.isNaN() || off == null) return@cut 0f
+        val room = window.height - keys()
+        val at = minOf(off, (room - t) / 2f)
+        (t + at - liftAt(at) + sheetHeight.floatValue - (room - inset.toPx())).coerceAtLeast(0f)
     }
     val nestTop = if (nested) 10.dp else 0.dp
     ModalBottomSheet(
@@ -1473,7 +1510,9 @@ private fun WindowSheet(
         }
         DialogBarGlyphs(dark)
         KeyboardAsLeft()
-        SheetInside(grabber, medium, floating, floatingFill, background) {
+        val ime = WindowInsets.ime
+        SideEffect { ownKeyboard.value = ime }
+        SheetInside(grabber, medium, floating, floatingFill, background, cut = cut) {
             // The fixed height goes on the content: on the sheet itself it
             // broke the anchors and the sheet sat at the top of the screen.
             if (medium) Column(Modifier.height(mediumHeight - if (grabber) 14.dp else 0.dp)) { content() }
@@ -1504,7 +1543,7 @@ private fun WindowSheet(
                         // Reading the offset subscribes this draw to the drag.
                         runCatching { state.requireOffset() }.getOrNull()
                         val top = placed[0]?.takeIf { it.isAttached }?.positionInWindow()?.y ?: 0f
-                        val shown = (windowHeight - top - inset.toPx()).coerceAtLeast(0f)
+                        val shown = (windowHeight - keys() - top - inset.toPx()).coerceAtLeast(0f)
                         val cardH = minOf(size.height, shown)
                         val topR = 38.dp.toPx()
                         val botR = bottomCornerState.value.toPx()

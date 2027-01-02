@@ -7,7 +7,8 @@
 // their phone, a link opened for them) carry none, and act in the tab they
 // picked.
 
-import { attach, attachedTabs, capture, detach, dropKept, forget, keep, onAttached, release, send, state } from "./cdp.js";
+import { attach, attachedTabs, capture, detach, dropKept, finish, forget, keep, onAttached, release, send, state } from "./cdp.js";
+import { onTook } from "./behind.js";
 import { closeOwn, listed, open, ours, run, said, tabFor } from "./agent.js";
 import { STORE } from "./build.js";
 
@@ -143,6 +144,9 @@ function setStatus(s) {
 }
 
 onAttached(() => say({ type: "status", attachedTabs: attachedTabs() }));
+// an agent's page opened a window over the app the user is in: no extension
+// can give that app the front back, but Alma can
+onTook(() => say({ type: "front" }));
 
 // a message every 20s keeps the service worker alive while connected; a
 // server that went silent is let go for a new socket. The alarm brings the
@@ -199,6 +203,12 @@ async function command(method, p) {
       said.delete(session || "default");
       return { tabId, ...(note ? { note } : {}) };
     }
+
+    // the agent's turn is over: its tabs needn't be held any longer
+    case "session.done":
+      need(p, "session");
+      finish(session);
+      return {};
 
     case "ext.reload":
       // an unpacked extension is read from its folder again; the answer goes
@@ -258,7 +268,8 @@ async function command(method, p) {
       // an agent's never goes to a tab of the user's, whatever Alma asks
       if (session && !(await ours(await chrome.tabs.get(p.tabId)))) throw new Error("That tab is the user's own: an agent works in tabs of its own.");
       const t = await attach(p.tabId);
-      if (!session) t.person = true;
+      if (session) t.by = session;
+      else t.person = true;
       try {
         return (await send(p.tabId, p.method, p.params || {})) || {};
       } finally {

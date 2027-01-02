@@ -49,3 +49,8 @@ left out, and rules wider than 80 columns are cut to 80.
   screenshot (X: @_Orion0o), not captured: agy's `/skills` panel under the
   input box, no footer. The transcript has nothing of it, and the chat
   showed nothing at all.
+- `idle-artifact`: modelled on the 0.4.3188 report (GitHub: #1230), not
+  captured: agy 1.6.5 idle after an answer ending in a list of what is left,
+  with "1 artifact · /artifact to review" for a footer in the place of "? for
+  shortcuts" (the words are agy 1.6.7's own, `%d %s · /artifact to review`).
+  The chat stayed "waiting on you".

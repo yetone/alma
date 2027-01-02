@@ -1,6 +1,7 @@
 package sidecar
 
 import (
+	"bytes"
 	"log"
 	"os"
 	"path/filepath"
@@ -12,7 +13,8 @@ import (
 // on every start the packaged app writes a wrapper that runs the bundled
 // bun with resources/cli/alma, ~/.local/bin/alma on macOS and Linux,
 // %LOCALAPPDATA%\Alma\bin\alma.cmd (and that folder on the user's PATH) on
-// Windows. After the switch from Electron it is rewritten to point at the
+// Windows, with alma.exe beside it (fa6InstallExe), which shells take first.
+// After the switch from Electron it is rewritten to point at the
 // native bundle; Electron's pointed into the removed app.
 
 // Fa6InstallCLI writes the wrapper when it differs; a development build
@@ -40,6 +42,9 @@ func Fa6InstallCLI() {
 	}
 	if runtime.GOOS == "windows" {
 		fa6EnsureUserPath(filepath.Dir(path))
+		if err := fa6InstallExe(BundleDir(exe), filepath.Dir(path)); err != nil {
+			log.Printf("cli: alma.exe: %v", err)
+		}
 	}
 	if b, err := os.ReadFile(path); err == nil && string(b) == content {
 		return
@@ -78,6 +83,49 @@ func fa6CLIWrapper(bundle, home, localAppData, goos, appImage string) (path, con
 	}
 	bun := filepath.Join(res, "bun", "bun")
 	return filepath.Join(home, ".local", "bin", "alma"), fa6PosixWrapper(bun, cli, appImage), true
+}
+
+// fa6InstallExe puts the bundle's alma.exe (cmd/almaexe) into dir, with
+// alma.target naming what it runs. A batch file loses a message's second
+// line and splits it at an & (GitHub: alma-releases#1171), and cmd.exe reads
+// its text in the system's code page, so a bundle under C:\Users\张三 was not
+// found either. A bundle without alma.exe leaves alma.cmd alone there.
+func fa6InstallExe(bundle, dir string) error {
+	res := filepath.Join(bundle, "resources")
+	exe, err := os.ReadFile(filepath.Join(res, "cli", "bin", "alma.exe"))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	target := filepath.Join(res, "bun", "bun.exe") + "\r\n" + filepath.Join(res, "cli", "alma") + "\r\n"
+	if err := fa6Replace(filepath.Join(dir, "alma.target"), []byte(target)); err != nil {
+		return err
+	}
+	return fa6Replace(filepath.Join(dir, "alma.exe"), exe)
+}
+
+// fa6Replace writes data to path unless it is there already. Windows lets
+// no one write over a running alma.exe, but it can be renamed: it moves
+// aside, and a later start deletes it.
+func fa6Replace(path string, data []byte) error {
+	_ = os.Remove(path + ".old")
+	if b, err := os.ReadFile(path); err == nil && bytes.Equal(b, data) {
+		return nil
+	}
+	if err := os.WriteFile(path+".new", data, 0o755); err != nil {
+		return err
+	}
+	if os.Rename(path+".new", path) == nil {
+		return nil
+	}
+	_ = os.Rename(path, path+".old")
+	err := os.Rename(path+".new", path)
+	if err != nil {
+		_ = os.Remove(path + ".new")
+	}
+	return err
 }
 
 // fa6PosixWrapper is cli-wrapper.ts posixCliWrapperContent: an AppImage

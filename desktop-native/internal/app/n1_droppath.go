@@ -1,9 +1,6 @@
 package app
 
-import (
-	"fmt"
-	"strings"
-)
+import "strings"
 
 // n1DropPathOK is localFilePath.ts isAbsolutePath (f38cc2d2): only an
 // absolute path counts. A file dragged out of an archive window (WinRAR)
@@ -16,7 +13,7 @@ func (a *App) n1DropPathOK(path string) bool {
 		return true
 	}
 	a.update(func() {
-		a.showError(fmt.Sprintf("Failed to attach %q. Please try again.", path))
+		a.cmpAttachFailed(path)
 	})
 	return false
 }

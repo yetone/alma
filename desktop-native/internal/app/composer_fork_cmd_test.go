@@ -24,23 +24,13 @@ func TestCmpSkillCommand(t *testing.T) {
 		{"hello /pdf-tools", "hello /pdf-tools", false},
 	}
 	for _, c := range cases {
-		out, sel, changed, ok := a.cmpSkillCommand("t", c.in)
+		out, ok := a.cmpSkillCommand("t", c.in)
 		if out != c.out || ok != c.ok {
 			t.Errorf("%q = %q %v, want %q %v", c.in, out, ok, c.out, c.ok)
 		}
-		if ok && (!changed || sel.auto || len(sel.ids) != 1 || sel.ids[0] != "s1") {
-			t.Errorf("%q: sel %+v changed %v", c.in, sel, changed)
-		}
 	}
-	// An explicit selection keeps its other skills and needs no save when
-	// the skill is in it already.
-	a.cmp.skills["t"] = &cmpSel{ids: []string{"x"}}
-	if _, sel, changed, _ := a.cmpSkillCommand("t", "/pdf-tools go"); !changed || len(sel.ids) != 2 {
-		t.Fatalf("explicit: %+v %v", sel, changed)
-	}
-	a.cmp.skills["t"] = &cmpSel{ids: []string{"x", "s1"}}
-	if _, _, changed, _ := a.cmpSkillCommand("t", "/pdf-tools go"); changed {
-		t.Fatal("already picked: changed")
+	if !a.cmp.skills["t"].auto {
+		t.Error("naming a skill changed the chat's selection")
 	}
 	if !cmpForkCommand(" /FORK ") || cmpForkCommand("/fork this") {
 		t.Fatal("fork command")

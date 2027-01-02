@@ -10,6 +10,9 @@ import (
 // sends it, E is done, H puts off, U keeps unread. ⌘Z is the sidebar's undo
 // (ux15_keys.go). A key held down moves, and does nothing else twice.
 func (a *App) ibxShortcuts(c *ui.Context) {
+	if !a.rc.dock && a.palKey(c, "openInbox") && a.ibxOn() {
+		a.ibxToggle()
+	}
 	if a.rc.parent != nil || a.rc.dock || !a.ibxShown() {
 		return
 	}
@@ -48,14 +51,20 @@ func (a *App) ibxShortcuts(c *ui.Context) {
 	case once(ui.KeyE):
 		a.ibxDone()
 	case once(ui.KeyU):
-		a.ibxKeep(s.sel)
+		if s.cur.Group == ibxPast {
+			a.ibxPutBack(s.cur)
+		} else {
+			a.ibxKeep(s.sel)
+		}
 	case once(ui.KeyH):
-		if s.sel != "" && !s.elsewhere && s.cur.Later == 0 {
+		if s.sel != "" && !s.elsewhere && s.cur.Later == 0 && s.cur.Group != ibxPast && !a.ibxAway(s.cur.Host) {
 			s.later = true
 		}
 	case once(ui.KeyEnter):
 		if s.elsewhere {
 			a.ibxAdvance()
+		} else if pr := a.ibxPR(); pr != nil && a.ibxAsk() == nil {
+			openExternalWeb(pr.URL)
 		} else {
 			a.ibxSubmit()
 		}
@@ -86,7 +95,7 @@ func (a *App) ibxEscape() bool {
 func (a *App) ibxDigit(n int) {
 	s := &a.ibx
 	k := a.ibxAsk()
-	if k == nil || k.Ask == nil || k.ReadOnly || s.elsewhere || len(k.Ask.Questions) == 0 {
+	if k == nil || k.Ask == nil || k.ReadOnly || s.elsewhere || a.ibxAway(k.Host) || len(k.Ask.Questions) == 0 {
 		return
 	}
 	st := a.ibxDraft(k)
@@ -98,5 +107,21 @@ func (a *App) ibxDigit(n int) {
 		s.own = true
 	case n <= len(q.Options):
 		ibxTick(st, q, i, n)
+		s.see = n
+	}
+}
+
+// ibxToggle is Open Inbox's key (GitHub: #1668, zzong12): the inbox from
+// anywhere, and from it back to what was on screen.
+func (a *App) ibxToggle() {
+	r := a.rcRoot()
+	switch {
+	case !a.ibxShown():
+		r.hds.sideHold = hdsHoldNone
+		r.navigate(ibxRoute)
+	case r.canGoBack():
+		r.goBack()
+	default: // opened on the inbox, with nothing before it
+		r.hdsReplace(r.hdsSidePath(!r.hdsShownAlmaOn()))
 	}
 }

@@ -21,6 +21,7 @@ import {
     seenTerminals,
     windowsArgv,
     type ProcessInfo,
+    wrapperOf,
 } from './core-source';
 
 const home = os.homedir();
@@ -783,6 +784,43 @@ describe('HerdrCoreSource', () => {
                 claudeConfigDirs: () => [],
                 processes: async () => new Map(procs),
             });
+        });
+
+        // postmortem/883: a script of the person's own named claude. hc names its shell, as for an idle one, and a list from before it was
+        // started said nothing: "claude didn't start (timeout)" with Claude Code on the screen.
+        it('is seen to have started behind a shell script, from a process list asked for while waiting', async () => {
+            let lists = 0;
+            source = new HerdrCoreSource(new HerdrCoreClient(() => [core.socket]), {
+                home: dir,
+                appSocket: path.join(dir, 'app.sock'),
+                claudeConfigDirs: () => [],
+                processes: async () => {
+                    lists++;
+                    return new Map(procs);
+                },
+            });
+            proc(10, 1, '-zsh');
+            core.terminals.set('t1', term('t1', { labels: { 'herdr.space': 'sp1' } }));
+            core.readText = 'me@mac app % ';
+            core.onTyped = () => {
+                core.terminals.set('t1', wrapper('t1', 100, ['sh', '/Users/me/bin/claude']));
+                proc(100, 10, 'sh /Users/me/bin/claude');
+                setTimeout(() => proc(101, 100, '/Users/me/.local/share/claude/versions/2.1.312'), 1_000);
+            };
+            await expect(source.call('agent.start', { kind: 'claude', pane_id: 'hc:t1' }, 30_000)).resolves.toMatchObject({
+                agent: { pane_id: 'hc:t1' },
+            });
+            expect(lists).toBeGreaterThan(1);
+        }, 20_000);
+
+        it('only looks below a shell for a script named for an agent', () => {
+            const front = (...argv: string[]) => wrapperOf(wrapper('t1', 100, argv));
+            expect(front('sh', '/Users/me/bin/claude')).toBe('claude');
+            expect(front('/bin/bash', '-e', '/Users/me/bin/codex', '--resume', 'x')).toBe('codex');
+            expect(front('zsh', '-c', 'claude')).toBeNull();
+            expect(front('bash', 'deploy.sh', 'claude')).toBeNull();
+            expect(front('-zsh')).toBeNull();
+            expect(front('node', '/x/claude')).toBeNull();
         });
 
         it("is Claude, in the session it was started in, under a wrapper hc doesn't know", async () => {

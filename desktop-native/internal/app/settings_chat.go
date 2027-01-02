@@ -339,6 +339,10 @@ func (a *App) chatAdvanced(c *ui.Context, p *theme.Palette) {
 				}
 			})
 		}}))
+	if sidebarAlmaCardOn(s.get("chat.sidebarAlmaCard"), s.get("chat.companionEnabled")) {
+		chatSwitch(c, p, s, "settings-chat-alma-steady", sbMascotSteadyPath,
+			T("settings.chat.sidebarAlmaSteady", "Keep her avatar the same size when her chat opens"), "", false, nil)
+	}
 	// bp_pip_level.go: follows computerUsePipEnabled when unset, so turning
 	// off Picture-in-picture disables browser auto-PiP consistently (Discord: cheng).
 	a2Mark(c, p, "settings-chat-browser-pip", sRowOf(c.Key("chat.browserAutoPip"), p, sRowSpec{

@@ -60,3 +60,28 @@ func WidenEnv(env []string, now string) []string {
 	}
 	return env
 }
+
+// toolDirs are the folders of Windows' own programs (powershell, curl,
+// tasklist, ssh…), which every PATH starts with. Some lack them: a program
+// that wrote PATH back to the registry as plain text leaves
+// "%SystemRoot%\system32" in it unread, or cut a long one short. Alma then
+// found no powershell.exe to install anything with (GitHub:
+// alma-releases#1159, #1182, #1183).
+func toolDirs(root string) string {
+	sys := root + `\System32`
+	return strings.Join([]string{sys, root, sys + `\Wbem`, sys + `\WindowsPowerShell\v1.0`, sys + `\OpenSSH`}, ";")
+}
+
+// withTools is env with those folders of the Windows in root on its PATH,
+// behind what it has.
+func withTools(env []string, root string) []string {
+	if root = strings.TrimRight(root, `\/`); root == "" {
+		return env
+	}
+	for _, kv := range env {
+		if k, _, _ := strings.Cut(kv, "="); strings.EqualFold(k, "path") {
+			return WidenEnv(env, toolDirs(root))
+		}
+	}
+	return append(env[:len(env):len(env)], "Path="+toolDirs(root))
+}

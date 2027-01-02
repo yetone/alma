@@ -9,6 +9,8 @@ export interface ChatContentHit {
     pane: string;
     /** The message around the first word of the query, on one line. */
     snippet: string;
+    /** No one message holds every word, the chat's messages do between them. */
+    apart?: true;
 }
 
 const MESSAGE_CAP = 4000;
@@ -55,6 +57,41 @@ export function findInMessages(messages: string[], query: string, width = 90): s
     return null;
 }
 
+/**
+ * A query's words gathered from messages that don't hold them all. Each is
+ * taken from the first message given that has it, with the text around it.
+ */
+class WordsApart {
+    private readonly seen: boolean[];
+    private readonly pieces: string[] = [];
+    left: number;
+
+    constructor(
+        private readonly terms: string[],
+        private readonly width: number
+    ) {
+        this.seen = terms.map(() => false);
+        this.left = terms.length;
+    }
+
+    add(text: string, folded: string): void {
+        this.terms.forEach((t, i) => {
+            if (this.seen[i] || !folded.includes(t)) return;
+            this.seen[i] = true;
+            this.left--;
+            // Shown already beside another word.
+            if (this.pieces.some(p => fold(p).includes(t))) return;
+            this.pieces.push(snippetFromMatch(text, folded, t, Math.max(Math.floor(this.width / this.terms.length), 2 * t.length, 24)));
+        });
+    }
+
+    /** The pieces as one snippet, which shows every word; null while one is missing. */
+    snippet(): string | null {
+        if (this.left > 0 || this.pieces.length === 0) return null;
+        return this.pieces.reduce((out, p) => out.replace(/…$/, '') + ' … ' + p.replace(/^…/, ''));
+    }
+}
+
 interface IndexedChat {
     mtime: number;
     size: number;
@@ -82,8 +119,11 @@ export class ChatTextIndex {
         return this.entry(path, mtime, size, read).messages;
     }
 
-    /** Fast pre-folded search (~100x faster per keystroke: zero NFD normalization on hits or misses). */
-    find(path: string, mtime: number, size: number, read: () => HerdrChatItem[], query: string, width = 90): string | null {
+    /**
+     * Fast pre-folded search (~100x faster per keystroke: zero NFD normalization on hits or misses).
+     * When no message has every word but the chat does, it is found by them apart.
+     */
+    find(path: string, mtime: number, size: number, read: () => HerdrChatItem[], query: string, width = 90): Omit<ChatContentHit, 'pane'> | null {
         const terms = fold(query).split(/\s+/).filter(Boolean);
         if (terms.length === 0) return null;
         const e = this.entry(path, mtime, size, read);
@@ -99,9 +139,12 @@ export class ChatTextIndex {
                     break;
                 }
             }
-            if (ok) return snippetFromMatch(e.messages[i], f, terms[0], width);
+            if (ok) return { snippet: snippetFromMatch(e.messages[i], f, terms[0], width) };
         }
-        return null;
+        const apart = new WordsApart(terms, width);
+        for (let i = e.messages.length - 1; i >= 0 && apart.left > 0; i--) apart.add(e.messages[i], e.folded[i]);
+        const snippet = apart.snippet();
+        return snippet === null ? null : { snippet, apart: true };
     }
 
     /** Forgets the files not among `paths`: chats closed since. */

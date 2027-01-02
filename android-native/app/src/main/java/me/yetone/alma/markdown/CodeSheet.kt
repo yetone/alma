@@ -72,6 +72,9 @@ private const val AHEAD = 4
 /** Characters of one row laid out together; a longer row (a file in one line) is cut into such parts. */
 private const val PART = 256
 
+/** Characters of one line broken into rows together. */
+private const val PIECE = 4096
+
 /** The most characters that get colours. */
 private const val COLOURED = 200_000
 
@@ -86,9 +89,12 @@ private const val MOST_PX = 16_000_000
  *
  * Every row is as high as a plain one, as on iOS: Chinese no longer pushes the
  * rows below it down.
+ *
+ * With [wrap] a line wider than the box goes on in the next row; without it the
+ * sheet is as wide as its longest line.
  */
 @Composable
-internal fun CodeSheet(code: String, language: String, streaming: Boolean, modifier: Modifier = Modifier) {
+internal fun CodeSheet(code: String, language: String, streaming: Boolean, modifier: Modifier = Modifier, wrap: Boolean = false) {
     val dark = LocalDark.current
     val pages = remember { CodePages() }
     val page = pages.of(code)
@@ -96,7 +102,7 @@ internal fun CodeSheet(code: String, language: String, streaming: Boolean, modif
     val clock = if (streaming) LocalWritingClock.current else null
     val growth = remember(clock) { clock?.let { Growth() } }
     growth?.grew(page.text.length, clock!!.peek)
-    val drawn = CodeSheetElement(page, paint, codeLook(), LocalContentColor.current, growth, clock)
+    val drawn = CodeSheetElement(page, paint, codeLook(), LocalContentColor.current, growth, clock, wrap)
     Spacer(modifier.semantics { text = AnnotatedString(code) }.then(drawn))
 }
 
@@ -117,12 +123,17 @@ private fun codePaint(page: CodePage, code: String, language: String, dark: Bool
 
 // MARK: - The rows
 
-/** A code cut into its lines, tabs spelled out. */
-internal class CodePage(val text: String, private val starts: IntArray, val count: Int, val columns: Int, val mixed: IntRange) {
+/** A code cut into its lines, tabs spelled out; or into the rows its lines take in a box ([CodeFold]), which have their own [ends]. */
+internal class CodePage(
+    val text: String, private val starts: IntArray, val count: Int, val columns: Int, val mixed: IntRange, private val ends: IntArray? = null,
+) {
     fun start(row: Int) = starts[row]
 
     /** Where [row] ends, without its line break. */
-    fun end(row: Int) = if (row + 1 < count) starts[row + 1] - 1 else text.length
+    fun end(row: Int) = if (ends != null) ends[row] else if (row + 1 < count) starts[row + 1] - 1 else text.length
+
+    /** Whether the row after [row] is another line, not more of the same. */
+    fun breaks(row: Int) = ends == null || row + 1 >= count || starts[row + 1] > ends[row]
 
     /** The row that holds the character at [offset]. */
     fun row(offset: Int): Int {
@@ -185,6 +196,62 @@ internal class CodePages {
         if (last != null && last.count > 0 && (code === this.code || code == this.code)) return last
         val goesOn = last != null && code.length > this.code.length && code.startsWith(this.code)
         return CodePage.of(code, last.takeIf { goesOn }, this.code).also { page = it; this.code = code }
+    }
+}
+
+/**
+ * The rows [flat]'s lines take in a box [width] wide: a line breaks after the
+ * last space that fits, or between two letters if a word is wider than the box.
+ */
+internal class CodeFold private constructor(val flat: CodePage, val width: Int, private val columns: Int, val page: CodePage, private val firsts: IntArray, val same: Int) {
+    companion object {
+        /**
+         * [columns] letters of the code's font go in a row. [others] says where the rows end of a line with letters
+         * from other fonts. [before] is an earlier state of it that [flat] may go on from: only its last line is cut
+         * again, and its first [same] rows are these.
+         */
+        fun of(flat: CodePage, width: Int, columns: Int, before: CodeFold? = null, others: (from: Int, to: Int) -> IntArray): CodeFold {
+            val goesOn = before != null && before.width == width && before.columns == columns && flat.text.startsWith(before.flat.text)
+            val kept = if (goesOn) before!!.flat.count - 1 else 0
+            val same = if (goesOn) before!!.firsts[kept] else 0
+            var starts = IntArray(max(8, flat.count + flat.count / 4))
+            var ends = IntArray(starts.size)
+            val firsts = IntArray(flat.count)
+            var n = 0
+            fun row(from: Int, to: Int) {
+                if (n == starts.size) { starts = starts.copyOf(n * 2); ends = ends.copyOf(n * 2) }
+                starts[n] = from
+                ends[n++] = to
+            }
+            if (goesOn) {
+                for (r in 0 until same) row(before!!.page.start(r), before.page.end(r))
+                before!!.firsts.copyInto(firsts, 0, 0, kept)
+            }
+            for (line in kept until flat.count) {
+                firsts[line] = n
+                var a = flat.start(line)
+                val end = flat.end(line)
+                var plain = true
+                for (i in a until end) if (flat.text[i].code >= 0x300) { plain = false; break }
+                if (plain) {
+                    while (end - a > columns) rowEnd(flat.text, a, end, columns).let { row(a, it); a = it }
+                    if (a < end || end == flat.start(line)) row(a, end)
+                } else for (b in others(a, end)) { row(a, b); a = b }
+            }
+            return CodeFold(flat, width, columns, CodePage(flat.text, starts, n, columns, IntRange.EMPTY, ends), firsts, same)
+        }
+
+        /** The spaces a row ends with may stand beyond the box. */
+        private fun rowEnd(text: String, from: Int, end: Int, columns: Int): Int {
+            var word = from
+            while (word < end && text[word] == ' ') word++
+            for (i in from + columns downTo word + 1) if (text[i] == ' ' || text[i - 1] == ' ') {
+                var b = i
+                while (b < end && text[b] == ' ') b++
+                return b
+            }
+            return from + columns
+        }
     }
 }
 
@@ -267,6 +334,22 @@ internal class CodeLook(
 ) {
     fun of(text: AnnotatedString): TextLayoutResult = measurer.measure(text, font, softWrap = false)
 
+    /** Where the rows end that the line from [from] until [to] takes in a box [width] wide. */
+    fun rows(text: String, from: Int, to: Int, width: Int): IntArray {
+        val ends = ArrayList<Int>()
+        var a = from
+        while (a < to) {
+            // A file in one line, a piece at a time; the last row of a piece is where the next begins.
+            var b = min(to, a + PIECE)
+            if (b < to && text[b].isLowSurrogate()) b--
+            val l = measurer.measure(AnnotatedString(text.substring(a, b)), font, softWrap = true, constraints = Constraints(maxWidth = width))
+            val rows = if (b == to || l.lineCount == 1) l.lineCount else l.lineCount - 1
+            for (i in 0 until rows) ends.add(if (b == to && i == rows - 1) to else a + l.getLineEnd(i))
+            a = ends.last()
+        }
+        return ends.toIntArray()
+    }
+
     companion object {
         private var last: CodeLook? = null
 
@@ -294,9 +377,10 @@ private fun codeLook(): CodeLook {
 
 private data class CodeSheetElement(
     val page: CodePage, val paint: CodePaint?, val look: CodeLook, val color: Color, val growth: Growth?, val clock: WritingClock?,
+    val wrap: Boolean,
 ) : ModifierNodeElement<CodeSheetNode>() {
-    override fun create() = CodeSheetNode(page, paint, look, color, growth, clock)
-    override fun update(node: CodeSheetNode) = node.set(this.page, paint, look, color, growth, clock)
+    override fun create() = CodeSheetNode(page, paint, look, color, growth, clock, wrap)
+    override fun update(node: CodeSheetNode) = node.set(this.page, paint, look, color, growth, clock, wrap)
 }
 
 /** A few rows in a layer of their own: a list that scrolls records only the rows that come in. */
@@ -309,9 +393,12 @@ private class CodeRows(val parts: List<CodePart>, val y: Int) {
 private class CodePart(val from: Int, val to: Int, val x: Float, val y: Float, val width: Float, var layout: TextLayoutResult?)
 
 private class CodeSheetNode(
-    private var page: CodePage, private var paint: CodePaint?, private var look: CodeLook,
-    private var color: Color, private var growth: Growth?, private var clock: WritingClock?,
+    private var flat: CodePage, private var paint: CodePaint?, private var look: CodeLook,
+    private var color: Color, private var growth: Growth?, private var clock: WritingClock?, private var wrap: Boolean,
 ) : Modifier.Node(), LayoutModifierNode, DrawModifierNode, GlobalPositionAwareModifierNode {
+    /** The rows drawn: [flat]'s lines, or what they are broken into once the box's width is known. */
+    private var page = flat
+    private var fold: CodeFold? = null
     /** What is laid out, by its place in the rows. */
     private val made = HashMap<Int, CodeRows>()
     private var blocks = IntRange.EMPTY
@@ -326,22 +413,44 @@ private class CodeSheetNode(
 
     override val shouldAutoInvalidate get() = false
 
-    fun set(page: CodePage, paint: CodePaint?, look: CodeLook, color: Color, growth: Growth?, clock: WritingClock?) {
-        val old = this.page
-        val step = stepOf(page, growth)
-        if (look !== this.look || paint !== this.paint || step != this.step) drop { true }
-        else if (page !== old) {
-            // What was there before stands; from the first letter that changed on it is laid out again.
-            val same = if (page.text.startsWith(old.text)) old.count - 1 else 0
-            if (same == 0) drop { true } else drop { (it + 1) * step > same }
-        }
-        val redraw = page !== old || look !== this.look || paint !== this.paint || color != this.color || growth !== this.growth
+    fun set(flat: CodePage, paint: CodePaint?, look: CodeLook, color: Color, growth: Growth?, clock: WritingClock?, wrap: Boolean) {
+        val other = look !== this.look || wrap != this.wrap
+        if (other || paint !== this.paint) drop { true }
+        val redraw = flat !== this.flat || other || paint !== this.paint || color != this.color || growth !== this.growth
         if (color != this.color) made.values.forEach { it.stale = true }
-        this.step = step
-        this.page = page; this.paint = paint; this.look = look; this.color = color; this.growth = growth; this.clock = clock
-        val now = sizeOf(page, look)
-        if (now != size) { size = now; invalidateMeasurement() }
+        if (other) fold = null
+        val broken = wrap && (other || flat !== this.flat)
+        this.flat = flat; this.paint = paint; this.look = look; this.color = color; this.growth = growth; this.clock = clock; this.wrap = wrap
+        if (broken) invalidateMeasurement() // The rows are broken there.
+        else if (wrap) show(page, 0)
+        else {
+            // What was there before stands; from the first letter that changed on it is laid out again.
+            val old = page
+            show(flat, if (!other && flat.text.startsWith(old.text)) old.count - 1 else 0)
+            val now = sizeOf(flat, look)
+            if (now != size || other) { size = now; invalidateMeasurement() }
+        }
         if (redraw) { cover(); invalidateDraw() }
+    }
+
+    /** Draws [next], of which the first [same] rows are as they were. */
+    private fun show(next: CodePage, same: Int) {
+        val step = stepOf(next, growth)
+        if (step != this.step) drop { true }
+        else if (next !== page) { if (same == 0) drop { true } else drop { (it + 1) * step > same } }
+        this.step = step
+        page = next
+    }
+
+    /** Breaks the lines for a box [width] wide. */
+    private fun fold(width: Int) {
+        val last = fold
+        if (last != null && last.flat === flat && last.width == width) return
+        val next = CodeFold.of(flat, width, max(4, (width / look.cell + 0.001f).toInt()), last) { from, to -> look.rows(flat.text, from, to, width) }
+        fold = next
+        show(next.page, next.same)
+        cover()
+        invalidateDraw()
     }
 
     private fun sizeOf(page: CodePage, look: CodeLook): Long {
@@ -388,6 +497,11 @@ private class CodeSheetNode(
 
     override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
         val p = measurable.measure(Constraints.fixed(0, 0))
+        if (wrap && constraints.hasBoundedWidth) {
+            fold(constraints.maxWidth)
+            val high = min(page.count.toLong() * look.pitch, MOST_PX.toLong()).toInt()
+            return layout(constraints.maxWidth, constraints.constrainHeight(high)) { p.place(0, 0) }
+        }
         return layout(constraints.constrainWidth((size shr 32).toInt()), constraints.constrainHeight((size and 0xffffffffL).toInt())) { p.place(0, 0) }
     }
 
@@ -484,7 +598,7 @@ private class CodeSheetNode(
         var r = first
         while (r < end) {
             var next = r
-            while (next < end && plain(next)) next++
+            while (next < end && plain(next) && (next == r || page.breaks(next - 1))) next++
             val l = if (next > r) together(r, next) else null
             if (l != null) {
                 parts.add(CodePart(page.start(r), page.end(next - 1), 0f, (r - first) * look.pitch.toFloat(), l.size.width.toFloat(), l))

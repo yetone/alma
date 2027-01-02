@@ -24,10 +24,11 @@ async function mockCronServer(initialJobs: Array<Record<string, unknown>> = []) 
             };
             if (req.method === 'GET' && req.url === '/api/cron/jobs') return json(200, jobs);
             if (req.method === 'POST' && req.url === '/api/cron/jobs') {
-                const created = { id: 'job-12345678', ...body, enabled: true, runCount: 0, lastRunAt: null };
+                const created = { id: 'job-12345678', enabled: true, ...body, runCount: 0, lastRunAt: null };
                 jobs.push(created);
                 return json(200, created);
             }
+            if (req.method === 'POST' && req.url?.endsWith('/toggle')) return json(200, { ...jobs[0], ...body });
             if (req.method === 'PUT' && req.url?.startsWith('/api/cron/jobs/')) {
                 const id = req.url.slice('/api/cron/jobs/'.length);
                 const existing = jobs.find(j => j.id === id);
@@ -87,14 +88,67 @@ describe('alma cron --reasoning-effort', () => {
     it('passes --mcp on add and clears it with --mcp none on update (Discord: dcca233)', async () => {
         const srv = await mockCronServer();
         try {
-            await execFileAsync(process.execPath, [cliPath, 'cron', 'add', 'inbox', 'every', '1h', '--mcp', 'magpie, computer-use,magpie', '--prompt', 'Check'], {
-                env: { ...process.env, ALMA_API_URL: srv.url },
-            });
+            await execFileAsync(
+                process.execPath,
+                [cliPath, 'cron', 'add', 'inbox', 'every', '1h', '--mcp', 'magpie, computer-use,magpie', '--prompt', 'Check'],
+                {
+                    env: { ...process.env, ALMA_API_URL: srv.url },
+                }
+            );
             expect(srv.calls[0].body).toMatchObject({ payload: { agentTurn: 'Check', mcpServerIds: ['magpie', 'computer-use'] } });
             await execFileAsync(process.execPath, [cliPath, 'cron', 'update', 'job-1234', '--mcp', 'none'], {
                 env: { ...process.env, ALMA_API_URL: srv.url },
             });
             expect(srv.calls.at(-1)?.body).toEqual({ payload: { mcpServerIds: [] } });
+        } finally {
+            await srv.close();
+        }
+    });
+
+    it('pauses and resumes a job, creates one paused, and the list says which are paused (GitHub: #1751)', async () => {
+        const srv = await mockCronServer([
+            {
+                id: 'job-aaaa1111',
+                name: 'night-backup',
+                scheduleType: 'every',
+                schedule: '1h',
+                enabled: false,
+                runCount: 0,
+                lastRunAt: null,
+                executionMode: 'isolated',
+            },
+            {
+                id: 'job-bbbb2222',
+                name: 'digest',
+                scheduleType: 'every',
+                schedule: '1h',
+                enabled: true,
+                runCount: 0,
+                lastRunAt: null,
+                executionMode: 'isolated',
+            },
+        ]);
+        const env = { ...process.env, ALMA_API_URL: srv.url };
+        const cron = (...a: string[]) => execFileAsync(process.execPath, [cliPath, 'cron', ...a], { env });
+        try {
+            const lines = (await cron('list')).stdout.split('\n');
+            expect(lines.find(l => l.includes('night-backup'))).toContain('paused');
+            expect(lines.find(l => l.includes('digest'))).not.toContain('paused');
+
+            for (const [word, enabled] of [
+                ['pause', false],
+                ['disable', false],
+                ['resume', true],
+                ['enable', true],
+            ] as const) {
+                const out = (await cron(word, 'job-b')).stdout;
+                expect(out).toContain(enabled ? 'Resumed: digest' : 'Paused: digest');
+                expect(srv.calls.at(-1)).toEqual({ method: 'POST', url: '/api/cron/jobs/job-bbbb2222/toggle', body: { enabled } });
+            }
+
+            const added = (await cron('add', 'standby', 'every', '1h', '--paused', '--prompt', 'Check')).stdout;
+            expect(added).toContain('paused');
+            expect(srv.calls.at(-1)?.body).toMatchObject({ name: 'standby', enabled: false, payload: { agentTurn: 'Check' } });
         } finally {
             await srv.close();
         }

@@ -1,0 +1,175 @@
+{
+ "words": [
+  {
+   "text": "继续",
+   "want": []
+  },
+  {
+   "text": "好的，提交并推送",
+   "want": []
+  },
+  {
+   "text": "fix the failing tests and push",
+   "want": [
+    "failing"
+   ]
+  },
+  {
+   "text": "5432 端口被占用了怎么办",
+   "want": [
+    "5432",
+    "端口",
+    "占用"
+   ]
+  },
+  {
+   "text": "useEffect 什么时候不需要用，USEEFFECT",
+   "want": [
+    "useeffect"
+   ]
+  },
+  {
+   "text": "docker-compose.yml. v3",
+   "want": [
+    "docker-compose.yml"
+   ]
+  }
+ ],
+ "picks": [
+  {
+   "why": "nothing but a word every request has",
+   "message": "继续",
+   "usual": 0.84,
+   "frames": [
+    [
+     "mq",
+     0.868,
+     "飞书 后端组群聊 谁本地起服务把测试环境的 MQ 消息抢走了 改一下 consumerGroup 就行"
+    ],
+    [
+     "show",
+     0.866,
+     "正在播放 综艺 第 8 期 选手 投票 弹幕 会员"
+    ]
+   ],
+   "want": []
+  },
+  {
+   "why": "high enough for the old 0.75, no word of it on the screen",
+   "message": "帮我翻译一下今天天气不错",
+   "usual": 0.846,
+   "frames": [
+    [
+     "mq",
+     0.879,
+     "飞书 后端组群聊 谁本地起服务把测试环境的 MQ 消息抢走了 改一下 consumerGroup 就行"
+    ],
+    [
+     "show",
+     0.88,
+     "正在播放 综艺 第 8 期 选手 投票 弹幕 会员"
+    ]
+   ],
+   "want": []
+  },
+  {
+   "why": "the words are there and the score stands out",
+   "message": "之前那个 MQ 消息被抢走的问题最后怎么处理的",
+   "usual": 0.841,
+   "frames": [
+    [
+     "mq",
+     0.892,
+     "飞书 后端组群聊 谁本地起服务把测试环境的 MQ 消息抢走了 改一下 consumerGroup 就行"
+    ],
+    [
+     "show",
+     0.87,
+     "正在播放 综艺 第 8 期 选手 投票 弹幕 会员"
+    ]
+   ],
+   "want": [
+    "mq"
+   ]
+  },
+  {
+   "why": "the words are there, the score is the usual one",
+   "message": "消息推送怎么关掉",
+   "usual": 0.86,
+   "frames": [
+    [
+     "mq",
+     0.87,
+     "飞书 后端组群聊 谁本地起服务把测试环境的 MQ 消息抢走了 改一下 consumerGroup 就行"
+    ]
+   ],
+   "want": []
+  },
+  {
+   "why": "a very high score needs no words",
+   "message": "上周那道菜",
+   "usual": 0.85,
+   "frames": [
+    [
+     "mq",
+     0.905,
+     "飞书 后端组群聊 谁本地起服务把测试环境的 MQ 消息抢走了 改一下 consumerGroup 就行"
+    ],
+    [
+     "show",
+     0.89,
+     "正在播放 综艺 第 8 期 选手 投票 弹幕 会员"
+    ]
+   ],
+   "want": [
+    "mq"
+   ]
+  },
+  {
+   "why": "one word of many: only when the score is well above",
+   "message": "那个 borrow 报错原因找到了吗",
+   "usual": 0.84,
+   "frames": [
+    [
+     "rust",
+     0.892,
+     "Zed main.rs error[E0502]: cannot borrow `self.items` as mutable"
+    ],
+    [
+     "rust2",
+     0.872,
+     "Zed main.rs error[E0502]: cannot borrow `self.items` as mutable"
+    ]
+   ],
+   "want": [
+    "rust"
+   ]
+  },
+  {
+   "why": "part of a longer word is another word",
+   "message": "borr 是谁",
+   "usual": 0.84,
+   "frames": [
+    [
+     "rust",
+     0.89,
+     "Zed main.rs error[E0502]: cannot borrow `self.items` as mutable"
+    ]
+   ],
+   "want": []
+  },
+  {
+   "why": "another language: everything scores low",
+   "message": "write a poem about borrow",
+   "usual": 0.78,
+   "frames": [
+    [
+     "rust",
+     0.83,
+     "Zed main.rs error[E0502]: cannot borrow `self.items` as mutable"
+    ]
+   ],
+   "want": []
+  }
+ ]
+}

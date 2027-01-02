@@ -222,7 +222,7 @@ func TestG159LeadHostReads(t *testing.T) {
 	}
 
 	got := h.AlmaMessages(ctx, "t1", 10)
-	if len(got) != 2 || got[0] != (lead.Message{Role: "user", Text: "Fix the login bug"}) || got[1] != (lead.Message{Role: "assistant", Text: "Looking.  \nDone"}) {
+	if len(got) != 2 || got[0] != (lead.Message{Role: "user", Text: "Fix the login bug"}) || got[1] != (lead.Message{Role: "assistant", Text: "Looking.  \n\nDone"}) {
 		t.Fatalf("%+v", got)
 	}
 	if got := h.AlmaMessages(ctx, "t1", 1); len(got) != 1 || got[0].Role != "assistant" {
@@ -230,6 +230,16 @@ func TestG159LeadHostReads(t *testing.T) {
 	}
 	if h.AlmaMessages(ctx, "gone", 10) != nil {
 		t.Fatal("a missing thread")
+	}
+	// The limit counts what was said, not the rows the chat hides.
+	crThread(t, db, "t4", false,
+		user("Go on"),
+		`{"role":"assistant","parts":[{"type":"text","text":"On it."},{"type":"tool-bash"},{"type":"tool-AttemptCompletion","input":{"result":" All green. "}}]}`,
+		`{"role":"assistant","parts":[{"type":"text","text":"Context Compacted"}]}`,
+	)
+	mustExec(t, db, `UPDATE chat_messages SET metadata = '{"isCompactionIndicator":true}' WHERE id = 't4-2'`)
+	if got := h.AlmaMessages(ctx, "t4", 1); len(got) != 1 || got[0] != (lead.Message{Role: "assistant", Text: "On it.\n\nAll green."}) {
+		t.Fatalf("%+v", got)
 	}
 
 	// Without the desktop app, no other computers.

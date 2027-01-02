@@ -84,6 +84,7 @@ import {
     type Service,
 } from './battle';
 import { noSquadHere, squadAt } from './place';
+import { loginShell } from '../user-shell';
 
 export class LegionError extends Error {
     constructor(
@@ -1755,7 +1756,7 @@ export class LegionService {
                 out = (out + d.toString()).slice(-TAIL * 2);
             };
             const isWin = process.platform === 'win32';
-            const child = spawnProc(isWin ? 'cmd.exe' : process.env.SHELL || '/bin/sh', isWin ? ['/d', '/s', '/c', o.cmd] : ['-lc', o.cmd], {
+            const child = spawnProc(isWin ? 'cmd.exe' : loginShell(), isWin ? ['/d', '/s', '/c', o.cmd] : ['-lc', o.cmd], {
                 cwd: dir,
                 env: { ...process.env, CI: '1' },
                 stdio: ['ignore', 'pipe', 'pipe'],

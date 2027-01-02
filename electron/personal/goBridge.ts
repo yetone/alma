@@ -413,7 +413,8 @@ export async function personalHostOp(agent: GoPersonalAgent, extras: PersonalHos
             return null;
         case 'stateChanged':
             agent.setSnapshot(b.snapshot);
-            h.broadcast('personal_state_changed', {});
+            // Which conversation is the main one now: a phone on another follows.
+            h.broadcast('personal_state_changed', { mainThreadId: agent.settings().threadId });
             return null;
         case 'recentUserText':
             return h.recentUserText?.(str(b.threadId)) ?? null;

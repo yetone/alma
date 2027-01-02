@@ -116,6 +116,9 @@ final class MascotStage: UIView {
     private(set) var page: MascotPage?
     private let shared: Bool
     private let picture = CALayer()
+    /// She as she left the screen. Her page comes back to it empty for a few
+    /// frames (`MascotPage.awake`): this stands there meanwhile.
+    private var kept: UIView?
     private var waiting: Task<Void, Never>?
     var look: MascotView.Look? {
         didSet { if look != oldValue, holdsPage { act() } }
@@ -134,6 +137,14 @@ final class MascotStage: UIView {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    override func willMove(toWindow next: UIWindow?) {
+        super.willMove(toWindow: next)
+        guard next == nil, window != nil, holdsPage, let page, page.shown else { return }
+        kept?.removeFromSuperview()
+        kept = page.web.snapshotView(afterScreenUpdates: false)
+        kept?.isUserInteractionEnabled = false
+    }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -209,12 +220,22 @@ final class MascotStage: UIView {
     /// over the picture, so until then it is there but not seen: whatever it
     /// paints while it loads would stand in her place (postmortem/620).
     fileprivate func settle() {
-        let drawn = page?.drawn == true
+        let shown = holdsPage && page?.shown == true
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        // How she left is only good for the same page, drawn and on its way
+        // back: a new one starts from her picture.
+        if let kept {
+            if !holdsPage || page?.drawn != true || kept.bounds.size != bounds.size || (shown && window != nil) {
+                kept.removeFromSuperview()
+                self.kept = nil
+            } else if window != nil, kept.superview == nil {
+                insertSubview(kept, at: 0)
+            }
+        }
         picture.frame = bounds
-        picture.isHidden = holdsPage && drawn
-        if holdsPage { page?.web.alpha = drawn ? 1 : 0 }
+        picture.isHidden = shown || kept != nil
+        if holdsPage { page?.web.alpha = shown ? 1 : 0 }
         CATransaction.commit()
     }
 
@@ -243,6 +264,13 @@ enum MascotPicture {
     let stages = NSHashTable<MascotStage>.weakObjects()
     /// She is on the page's canvas, and that frame is on screen.
     private(set) var drawn = false
+    /// Its frames reach the screen. WebKit gives a view's layers up when it
+    /// leaves the window, and back in one it is empty until the page has
+    /// painted again: a few frames of no face each time a tab, or the page
+    /// under a chat, came back (postmortem/884).
+    private(set) var awake = true
+    private var wakes = 0
+    var shown: Bool { drawn && awake }
     private var title: NSKeyValueObservation?
     private var leaving: Task<Void, Never>?
     /// How long her page outlives the last look at her.
@@ -269,6 +297,7 @@ enum MascotPicture {
         web.isAccessibilityElement = true
         web.accessibilityLabel = "Alma"
         web.navigationDelegate = self
+        web.cameBack = { [weak self] in self?.wake() }
         // The page names itself "drawn" two frames after its first. It loads
         // itself again when it loses its canvas, and has its old name until
         // she is back.
@@ -307,6 +336,23 @@ enum MascotPicture {
         drawn = false
         stages.allObjects.forEach { $0.settle() }
         webView.reload()
+    }
+
+    /// Back in a window: seen again once the page has painted two frames in
+    /// it, and after half a second whatever it says.
+    private func wake() {
+        guard drawn else { return }
+        awake = false
+        wakes += 1
+        let turn = wakes
+        stages.allObjects.forEach { $0.settle() }
+        let done = { [weak self] in
+            guard let self, self.wakes == turn, !self.awake else { return }
+            self.awake = true
+            self.stages.allObjects.forEach { $0.settle() }
+        }
+        web.callAsyncJavaScript("await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))", in: nil, in: .defaultClient) { _ in done() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: done)
     }
 
     private var onScreen: Bool { stages.allObjects.contains { $0.window != nil } }
@@ -366,9 +412,24 @@ enum MascotPicture {
 /// back), make sure her frame loop is running: WebKit can leave
 /// requestAnimationFrame stopped after a view leaves and rejoins a window.
 final class MascotWebView: WKWebView {
+    /// In a window again after a while in none. Handed from one row to the
+    /// next it is out of one for no frame, and keeps its picture.
+    var cameBack: () -> Void = {}
+    private var gone = false
+
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window != nil { evaluateJavaScript("window.alma&&window.alma.kick&&window.alma.kick()", completionHandler: nil) }
+        guard window != nil else {
+            DispatchQueue.main.async { [weak self] in
+                if let self, window == nil { gone = true }
+            }
+            return
+        }
+        if gone {
+            gone = false
+            cameBack()
+        }
+        evaluateJavaScript("window.alma&&window.alma.kick&&window.alma.kick()", completionHandler: nil)
     }
 }
 

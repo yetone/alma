@@ -56,6 +56,13 @@ alma config set cron.defaultTimeoutSeconds 1800
 # Run a job immediately
 alma cron run <job-id>
 
+# Pause a job and start it again later: it stays as it is, only its schedule stops (`alma cron list` says "paused")
+alma cron pause <job-id>
+alma cron resume <job-id>
+
+# Create a job that doesn't run until it is resumed
+alma cron add "Backup check" every "1h" --prompt "..." --paused
+
 # View run history
 alma cron history <job-id>
 
@@ -63,10 +70,6 @@ alma cron history <job-id>
 # each run's status: ok, skipped, failed or running)
 alma cron list --json
 alma cron history <job-id> --json --limit 20
-
-# Enable/disable
-alma cron enable <job-id>
-alma cron disable <job-id>
 
 # Remove
 alma cron remove <job-id>
@@ -92,7 +95,7 @@ alma cron remove <job-id>
 When the user asks you to check several times until something happens ("check at 4pm today and 10am tomorrow; if there's still no reply, tell me"), the later checks are a fallback for the earlier ones, not separate routines:
 
 1. Create the jobs in reverse order (the latest first), so each earlier job knows the ids of the ones after it.
-2. Every job's prompt states the goal, what counts as reached, and what to do then: tell the user, and run `alma cron disable <id>` for each later job of the chain (name the ids in the prompt). Only when the goal is not reached does the next check stay on.
+2. Every job's prompt states the goal, what counts as reached, and what to do then: tell the user, and run `alma cron pause <id>` for each later job of the chain (name the ids in the prompt). Only when the goal is not reached does the next check stay on.
 3. Tell the user the chain: which job checks when, and that a check which finds the goal reached turns the rest off.
 4. If the request reads both ways (would the user want tomorrow's check even after today's finds a reply?) and it changes what you create, ask one short question first. "Even if you hear back today, check again tomorrow" means keep both.
 
@@ -163,6 +166,7 @@ alma webhook rotate github | alma webhook remove github
 | "Check emails every hour" | `alma cron add "Check emails" every "1h" --mode isolated --prompt "Check emails" --deliver-to CHAT_ID` |
 | "Stop sending me heartbeats" | `alma heartbeat disable` |
 | "Also check the weather during heartbeats" | Edit HEARTBEAT.md, add weather check item |
+| "Pause the daily news for now" / "stop it for this week" | `alma cron list` → `alma cron pause <id>`; later `alma cron resume <id>`. Never remove a job to pause it. |
 | "Cancel that daily news task" | `alma cron list` → `alma cron remove <id>` |
 | "Also @ me for update reminders" | `alma cron list` → `alma cron update <id> --prompt "new prompt with @user"` |
 | "Change the reminder to once per hour" | `alma cron update <id> --schedule "1h"` |

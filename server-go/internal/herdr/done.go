@@ -7,7 +7,7 @@ package herdr
 // {"type":"done","tabs":{...}} and to each socket that connects.
 //
 // Only a person marks a chat Done; time never does. It comes back to the list
-// by itself as soon as anything happens in it (tabwatch.go). Not to be
+// by itself as soon as anything new happens in it (tabwatch.go). Not to be
 // confused with StatusDone, an agent that finished and wasn't looked at yet.
 //
 // Go's alone: a Node herdr service has no such route, and clients hide Done
@@ -38,6 +38,9 @@ type doneState struct {
 	mu     sync.Mutex
 	loaded bool
 	byTab  map[string]int64
+	// asked is the panes that were already asking when their tab was marked
+	// Done (tabwatch.go).
+	asked map[string][]string
 }
 
 func (s *Service) doneFile() string { return filepath.Join(s.dir(), "done-tabs.json") }
@@ -47,7 +50,7 @@ func (s *Service) loadDoneLocked() {
 	if d.loaded {
 		return
 	}
-	d.loaded, d.byTab = true, map[string]int64{}
+	d.loaded, d.byTab, d.asked = true, map[string]int64{}, readAsked(s.doneAskedFile())
 	b, err := os.ReadFile(s.doneFile())
 	if err != nil {
 		return
@@ -59,10 +62,11 @@ func (s *Service) loadDoneLocked() {
 	}
 }
 
-// saveDoneLocked keeps next and tells the clients.
-func (s *Service) saveDoneLocked(next map[string]int64) {
+// saveDoneLocked keeps next, and what its chats asked, and tells the clients.
+func (s *Service) saveDoneLocked(next map[string]int64, asked map[string][]string) {
 	s.done.byTab = next
 	s.writeTabFile(s.doneFile(), laterToJSON(next))
+	s.done.asked = s.keepAsked(s.doneAskedFile(), s.done.asked, asked, next)
 	if s.DoneChanged != nil {
 		_ = s.DoneChanged(context.Background(), cloneLaterMap(next))
 	}
@@ -73,10 +77,16 @@ func (s *Service) DoneTabs() *jsonx.Object { return laterToJSON(s.doneNow()) }
 
 // doneNow is a copy of the chats marked Done.
 func (s *Service) doneNow() map[string]int64 {
+	done, _ := s.doneAskedNow()
+	return done
+}
+
+// doneAskedNow is doneNow with the questions its chats were marked with.
+func (s *Service) doneAskedNow() (map[string]int64, map[string][]string) {
 	s.done.mu.Lock()
 	defer s.done.mu.Unlock()
 	s.loadDoneLocked()
-	return cloneLaterMap(s.done.byTab)
+	return cloneLaterMap(s.done.byTab), cloneAsked(s.done.asked)
 }
 
 // undone takes tabs out of Done.
@@ -89,7 +99,7 @@ func (s *Service) undone(tabs ...string) {
 		delete(next, t)
 	}
 	if len(next) != len(s.done.byTab) {
-		s.saveDoneLocked(next)
+		s.saveDoneLocked(next, cloneAsked(s.done.asked))
 	}
 }
 
@@ -100,8 +110,9 @@ func (s *Service) getDone(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 
 // putDone is PUT /api/herdr/done {"tab","done"}: true marks the chat Done
 // now, a unix ms puts an earlier mark back, false, null or 0 takes it out.
-// A chat still at work, or waiting for an answer, can't be Done. Marking one
-// Done ends its Later.
+// A chat still at work can't be Done. One that asks something can: the user
+// has read the question and lets it be, and only the next one brings the chat
+// back. Marking one Done ends its Later.
 func (s *Service) putDone(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	o, ok := httpx.JSONBody(r, body, over)
 	if !ok || !utf8.Valid(body) {
@@ -132,17 +143,19 @@ func (s *Service) putDone(w http.ResponseWriter, r *http.Request, body []byte, o
 	}
 	if at == 0 {
 		s.undone(tab)
+		s.TabsSeen()
 		return s.getDone(w, r, nil, false)
 	}
-	if s.unitBusy(tab) {
+	if s.unitWorks(tab) {
 		rpcError(w, r, http.StatusConflict, "busy", "This chat isn't finished yet.")
 		return nil
 	}
+	asking := s.asking()
 	s.done.mu.Lock()
 	s.loadDoneLocked()
-	next := cloneLaterMap(s.done.byTab)
-	next[tab] = at
-	s.saveDoneLocked(next)
+	next, asked := cloneLaterMap(s.done.byTab), cloneAsked(s.done.asked)
+	next[tab], asked[tab] = at, asking[tab]
+	s.saveDoneLocked(next, asked)
 	s.done.mu.Unlock()
 	s.unlater(tab)
 	s.TabsSeen()

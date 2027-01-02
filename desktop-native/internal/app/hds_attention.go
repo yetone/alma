@@ -191,6 +191,9 @@ func (a *App) hdsSectionUnits(hostID string, shown, urgent []herdr.Conversation,
 
 func (a *App) hdsAttention(c *ui.Context, p *theme.Palette, sel hdsSel, project *herdr.Workspace, shown, urgent, snoozed []herdr.Conversation, activeTab string, now int64) {
 	s := &a.hds
+	if qq2006On() {
+		a.qq2006St().friends = len(shown) // the ones waiting are among them
+	}
 	hostID := ""
 	if sel.Host != nil {
 		hostID = sel.Host.ID
@@ -281,7 +284,7 @@ func (a *App) hdsFoldSectionWithAction(c *ui.Context, p *theme.Palette, key, lab
 	s := &a.hds
 	t := a.hdsGroupMotion()
 	t.Enter, t.Exit = &ui.Motion{Collapse: true}, &ui.Motion{}
-	ui.Column(c.Key("sec:"+key)).Shrink(0).Clip().Padding(w3Num(10, 7), 0, 0, 0).Margin(0, 0, 2, 0).Transition(t).Children(func() {
+	ui.Column(c.Key("sec:"+key)).Shrink(0).Clip().Padding(qq2006Num(w3Num(10, 7), 0), 0, 0, 0).Margin(0, 0, qq2006Num(2, 0), 0).Transition(t).Children(func() {
 		if a.hdsFoldHeadWithAction(c, p, key, label, count, blocked, *folded, action) {
 			*folded = !*folded
 			hdsPrefFlag(pref, *folded)
@@ -304,24 +307,7 @@ func (a *App) hdsFoldHeadWithAction(c *ui.Context, p *theme.Palette, key, label 
 	h := ui.ButtonBase(c.Key(key+"-head")).FillWidth().Gap(6).Radius(6).Padding(w3Num(4, 3), 8).AlignItems(ui.Center).Label(label)
 	hov := h.Hovered()
 	if qq2006On() {
-		alert := key == "ny" || blocked
-		qq2006DrawerStyle(h, alert)
-		fg := w3Re(qqC.text)
-		cntFg := w3Re(qqC.sub)
-		if alert {
-			fg, cntFg = qqC.flashText, qqC.flashText
-		}
-		h.Children(func() {
-			bmp := qqSprites().drawerOpen
-			if folded {
-				bmp = qqSprites().drawerClosed
-			}
-			ui.Image(c.Key(key+"-qq-ic"), bmp).Size(13, 13).Shrink(0)
-			ui.Text(c, label).FontSize(11.5).FontWeight(700).LineHeight(17.0 / 11.5).TextColor(fg)
-			ui.Box(c).Grow(1)
-			ui.Text(c, "["+strconv.Itoa(count)+"]").FontSize(11).LineHeight(17.0 / 11.0).FontFeatures("tnum").TextColor(cntFg)
-		})
-		return h.Clicked()
+		return a.qq2006Drawer(c, h, key, label, count, blocked, folded, hov, action)
 	}
 	fg := p.Foreground.Alpha(0.45)
 	if !retro {

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"maps"
 	"slices"
 	"strings"
 
@@ -46,6 +47,17 @@ func (a *App) provPredefCard(c *ui.Context, p *theme.Palette, st *provState, d *
 	if d.id == "magpie" {
 		// the gateway is Magpie's: someone without it gets it from here
 		h.link, h.linkText = magpieDownloadURL, provT("settings.providersUi.getMagpie")
+	}
+	fresh := prov == nil
+	if fresh && d.byKey() {
+		if !st.loaded {
+			h.acts = func() {}
+			a.provFrame(c, p, st, h, nil)
+			return
+		}
+		// Its page is there before it is set up; what is filled in first
+		// makes its record (provMake).
+		prov = provUnsaved(d)
 	}
 	if prov == nil {
 		h.acts = func() {
@@ -96,7 +108,9 @@ func (a *App) provPredefCard(c *ui.Context, p *theme.Palette, st *provState, d *
 		} else if d.typ != "copilot" && d.typ != "claude-subscription" && d.typ != "ollama" && prov.APIKey != "" {
 			more = append(more, func() { a.provKeyRoutesRow(c, p, st, prov) }) // settings_providers_keyroutes.go
 		}
-		more = append(more, a.provProxyRows(c, p, st, prov.ID, d.typ, prov.Models, "")...)
+		if !fresh {
+			more = append(more, a.provProxyRows(c, p, st, prov.ID, d.typ, prov.Models, "")...)
+		}
 		a.provQuotas(c, p, st, prov)
 		provMore(c, p, prov.ID, more)
 		if prov.APIKey == "" {
@@ -124,6 +138,60 @@ func (a *App) provEnableSwitch(c *ui.Context, p *theme.Palette, st *provState, p
 			}
 		})
 	}
+}
+
+// byKey says a provider is set up by pasting a key: nothing to run or sign
+// in to, and no key Alma knows by itself.
+func (d *provDef) byKey() bool {
+	return !d.isACP && !d.isOAuth && !d.noAPIKey && d.id != "magpie"
+}
+
+// provUnsaved is a built-in provider nobody has set up yet, as its page
+// shows it.
+func provUnsaved(d *provDef) *api.ProvConfig {
+	return &api.ProvConfig{ID: d.id, Name: d.name, Type: d.typ, BaseURL: d.baseURL, Models: []string{}}
+}
+
+// provMake makes a built-in provider's record from the first thing changed
+// on its page, switched on. It stands in the list at once; what is changed
+// while the server makes it waits in st.making and is sent after, since a
+// second record of the same id is refused.
+func (a *App) provMake(st *provState, d *provDef, patch map[string]any, local func(*api.ProvConfig)) {
+	if a.client == nil {
+		return
+	}
+	body := provPredefBody(d, "")
+	maps.Copy(body, patch)
+	rec := provUnsaved(d)
+	rec.Enabled = true
+	if local != nil {
+		local(rec)
+	}
+	st.list = append(st.list, *rec)
+	st.making[d.id] = map[string]any{}
+	client := a.client
+	go func() {
+		_, err := client.ProvCreate(a.ctx, body)
+		a.update(func() {
+			later := st.making[d.id]
+			delete(st.making, d.id)
+			if err != nil {
+				st.list = slices.DeleteFunc(st.list, func(x api.ProvConfig) bool { return x.ID == d.id })
+				if k := st.drafts["key-"+d.id]; k != nil {
+					k.ext = "" // what was typed stays in the field
+				}
+				a.showError(d6ErrText(err))
+			} else {
+				a.gb1ProvPatched(st, d.id, patch)
+				if len(later) > 0 {
+					a.provPatch(st, d.id, later, func(*api.ProvConfig) {}, nil)
+					return
+				}
+			}
+			a.provLoad(st)
+			a.provModelsChanged()
+		})
+	}()
 }
 
 // provCreatePredefined is createPredefinedProvider.
@@ -516,24 +584,27 @@ func (a *App) provTypeRows(c *ui.Context, p *theme.Palette, st *provState, prov 
 		}})
 	case "cloudflare-ai-gateway":
 		base := prov.BaseURL
+		// The address needs both ids: each field takes the other from what is
+		// typed there, as an address with only one of them says neither.
+		typed := func(key string) string {
+			if d := st.drafts[key+id]; d != nil {
+				return d.val
+			}
+			return ""
+		}
+		join := func(acc, gw string) {
+			if acc != "" && gw != "" {
+				a.provSetBaseURL(st, id, "https://gateway.ai.cloudflare.com/v1/"+acc+"/"+gw)
+			}
+		}
 		provFieldRow(c, p, "cf-acc", sRowSpec{title: provT("settings.providersUi.accountId"), desc: provT("settings.providersUi.findInDashboardHint")}, func() {
 			a.provDebounced(c, p, st, "cf-acc-"+id, provMatch(provCFAccount, base), "your-account-id", false, func(v string) {
-				gw := provMatch(provCFGateway, base)
-				u := base
-				if v != "" && gw != "" {
-					u = "https://gateway.ai.cloudflare.com/v1/" + v + "/" + gw
-				}
-				a.provSetBaseURL(st, id, u)
+				join(v, typed("cf-gw-"))
 			}).Grow(1).MinWidth(0)
 		})
 		provFieldRow(c, p, "cf-gw", sRowSpec{title: provT("settings.providersUi.gatewayId")}, func() {
 			a.provDebounced(c, p, st, "cf-gw-"+id, provMatch(provCFGateway, base), "my-gateway", false, func(v string) {
-				acc := provMatch(provCFAccount, base)
-				u := base
-				if acc != "" && v != "" {
-					u = "https://gateway.ai.cloudflare.com/v1/" + acc + "/" + v
-				}
-				a.provSetBaseURL(st, id, u)
+				join(typed("cf-acc-"), v)
 			}).Grow(1).MinWidth(0)
 		})
 		a.provBaseURLRow(c, p, st, prov, provT("settings.providersUi.gatewayUrlAuto"), provT("settings.providersUi.gatewayUrlHint"), "https://gateway.ai.cloudflare.com/v1/{account_id}/{gateway_id}")

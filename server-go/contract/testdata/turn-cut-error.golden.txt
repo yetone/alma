@@ -1,6 +1,6 @@
-chat cut: generation_error {"details":{"code":"UND_ERR_SOCKET","message":"other side closed"},"error":"Generation failed after 1 retries: terminated","model":"<provider>:mock-custom","threadId":"<thread>"}
-chat cut ops x24 status=completed error_name=null error_message=null
-chat cut ops=24
-responses cut: generation_error {"details":{"code":"UND_ERR_SOCKET","message":"other side closed"},"error":"Generation failed after 1 retries: terminated","model":"<provider>:mock-custom","threadId":"<thread>"}
-responses cut ops x24 status=completed error_name=null error_message=null
-responses cut ops=24
+chat cut: generation_error {"details":{"code":"UND_ERR_SOCKET","message":"other side closed"},"error":"Generation failed after 6 retries: terminated","model":"<provider>:mock-custom","threadId":"<thread>"}
+chat cut ops x6 status=completed error_name=null error_message=null
+chat cut ops=6
+responses cut: generation_error {"details":{"code":"UND_ERR_SOCKET","message":"other side closed"},"error":"Generation failed after 6 retries: terminated","model":"<provider>:mock-custom","threadId":"<thread>"}
+responses cut ops x6 status=completed error_name=null error_message=null
+responses cut ops=6

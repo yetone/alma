@@ -161,6 +161,8 @@ type Font struct {
 	// too thin for antialiasing (GlyphImage.Thin). The engine draws the
 	// glyphs of fonts that thicken thicker for Thick.
 	shaded, thin, thickens bool
+	// pixel fonts draw on whole pixels (SetPixelFamilies).
+	pixel bool
 	// The tops of the font's underline and strikethrough, in DIPs above
 	// the baseline, and their thickness, for engines that decorate with
 	// them (DirectWrite and Pango).

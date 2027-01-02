@@ -28,8 +28,7 @@ struct OpenOnComputer: Equatable {
 /// (WebBrowserView).
 enum InAppBrowser {
     @MainActor static func open(_ url: URL) {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        let scene = AppScenes.main
         guard var top = scene?.keyWindow?.rootViewController ?? scene?.windows.first?.rootViewController else {
             UIApplication.shared.open(url)
             return

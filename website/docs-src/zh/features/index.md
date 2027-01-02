@@ -7,6 +7,9 @@ Alma 提供丰富的功能，超越基础聊天能力。
 ### [herdr 图形客户端](/zh/features/herdr)
 把 [herdr](https://herdr.dev) 里运行的每个编程 Agent 显示为干净的对话，谁在等你一目了然，在 macOS、Windows、Linux、iPhone 或 Android 上直接回复。
 
+### [统筹（Lead）](/zh/features/lead)
+把目标告诉一个对话，由它分给 Claude Code、Codex、pi 等 Agent，可以在这台电脑上，也可以在别的电脑上。它会跟进，并告诉你进展。
+
 ### [看板与军团](/zh/features/legion)
 把任务写成卡片交给 Agent，或者派一支固定的小队分工去做一个大任务。
 

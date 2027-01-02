@@ -318,6 +318,7 @@ struct PageHeaderBack: View {
 /// back stays (EdgeSwipeBack).
 struct HeaderInPage<Header: View>: ViewModifier {
     let on: Bool
+    let page: Color
     @ViewBuilder let header: () -> Header
 
     func body(content: Content) -> some View {
@@ -330,14 +331,15 @@ struct HeaderInPage<Header: View>: ViewModifier {
                         .padding(.horizontal, Theme.Spacing.gutter)
                         .padding(.top, 2)
                         .padding(.bottom, 8)
+                        .headerFade(page)
                 }
             }
     }
 }
 
 extension View {
-    func headerInPage<Header: View>(_ on: Bool, @ViewBuilder header: @escaping () -> Header) -> some View {
-        modifier(HeaderInPage(on: on, header: header))
+    func headerInPage<Header: View>(_ on: Bool, page: Color = Theme.Surface.background, @ViewBuilder header: @escaping () -> Header) -> some View {
+        modifier(HeaderInPage(on: on, page: page, header: header))
     }
 }
 

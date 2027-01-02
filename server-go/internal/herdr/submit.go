@@ -31,6 +31,10 @@ const (
 	// enterWatchMS is how long each Enter is given to send the message.
 	enterWatchMS = 1_200
 	enterPollMS  = 150
+	// goneMS is how long the box of an agent at work must be seen without
+	// the message before it counts as sent, when it was never seen with it:
+	// it may not be drawn there yet.
+	goneMS = 600
 )
 
 var (
@@ -74,6 +78,24 @@ func u16Contains(hay, needle []uint16) bool {
 	return false
 }
 
+// composerShown reports whether screen shows an input box ComposerHolds can
+// read.
+func composerShown(screen string) bool {
+	_, ok := ClaudeComposer(screen)
+	if !ok {
+		_, ok = CodexComposer(screen)
+	}
+	if !ok {
+		_, ok = GrokComposer(screen)
+	}
+	return ok
+}
+
+// boxKnown reports whether ComposerHolds can read the input box of agent.
+func boxKnown(agent string) bool {
+	return agent == "claude" || agent == "codex" || agent == "grok"
+}
+
 // ComposerHolds is composerHolds: whether the agent's input box (Claude's
 // ❯ box at the bottom of its screen, Codex's › row over its footer, or Grok
 // Build's rounded ❯ box) still holds text, or the placeholder it turned the
@@ -91,6 +113,13 @@ func ComposerHolds(screen, text string) bool {
 	}
 	if pastedRe.MatchString(box) || codexPasted.MatchString(box) {
 		return true
+	}
+	// The hint in an empty box is no message: "Codex" is in "Ask Codex to do
+	// anything".
+	for _, hint := range []*lazyre.Regexp{claudePlaceholder, codexPlaceholder} {
+		if hint.MatchString(box) && !hint.MatchString(strings.TrimSpace(text)) {
+			return false
+		}
 	}
 	held := submitCompact(box)
 	sent := submitCompact(text)
@@ -116,6 +145,9 @@ type SubmitIO struct {
 	// Holds is whether the agent's input box still holds the message; nil:
 	// ComposerHolds. PiComposerHolds for pi and omp, whose box it can't read.
 	Holds func(screen, text string) bool
+	// Busy is whether the agent was at work already: that it works says
+	// nothing of the message, only its input box does.
+	Busy bool
 }
 
 // isSlashCommand: `/model`, `/compact keep the tests`; not a path like
@@ -269,6 +301,61 @@ func ConsolePastes(data string) string {
 	})
 }
 
+// Dim keeps a paste as the text it is only while it is short: one of 201
+// characters or of four lines becomes a file, and its model is told
+// "[Pasted text: …/paste.txt (N lines)]" in place of the words.
+const (
+	dimPasteChars = 200
+	dimPasteLines = 3
+	// Past this a file is the better way, and what Dim does is left alone.
+	dimPasteMost = 20000
+)
+
+// dimKeepsPaste is whether Dim takes text as it is in one paste.
+func dimKeepsPaste(text string) bool {
+	n := utf8.RuneCountInString(text)
+	return n > dimPasteMost || n <= dimPasteChars && strings.Count(text, "\n") < dimPasteLines
+}
+
+// DimPaste is submit.ts dimPaste: text for Dim's input, in as many pastes as
+// it takes for each to stay text; they join up in the box.
+func DimPaste(text string) string {
+	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+	text = strings.ReplaceAll(text, "\x1b", "")
+	if dimKeepsPaste(text) {
+		return "\x1b[200~" + text + "\x1b[201~"
+	}
+	var b strings.Builder
+	put := func(part string) {
+		b.WriteString("\x1b[200~" + part + "\x1b[201~")
+	}
+	from, chars, breaks := 0, 0, 0
+	for i, r := range text {
+		if chars == dimPasteChars || r == '\n' && breaks == dimPasteLines-1 {
+			put(text[from:i])
+			from, chars, breaks = i, 0, 0
+		}
+		chars++
+		if r == '\n' {
+			breaks++
+		}
+	}
+	put(text[from:])
+	return b.String()
+}
+
+// DimPastes is submit.ts dimPastes: data for Dim's terminal, each bracketed
+// paste in it that Dim would make a file sent as DimPaste instead.
+func DimPastes(data string) string {
+	return bracketedPaste.ReplaceAllStringFunc(data, func(whole string) string {
+		inner := whole[len("\x1b[200~") : len(whole)-len("\x1b[201~")]
+		if dimKeepsPaste(strings.ReplaceAll(strings.ReplaceAll(inner, "\r\n", "\n"), "\r", "\n")) {
+			return whole
+		}
+		return DimPaste(inner)
+	})
+}
+
 // NotSubmittedMessage is the not_submitted error's message.
 const NotSubmittedMessage = "The message reached the agent's input box, but Enter didn't send it. It is still there: press Enter in the agent's terminal to send it."
 
@@ -278,6 +365,10 @@ const NotSubmittedMessage = "The message reached the agent's input box, but Ente
 // when Enter was pressed again and the message went; a not_submitted
 // RPCError when it never did. A slash command is left alone: its Enter may
 // have opened a menu, which another Enter would answer.
+//
+// While the agent is at work, a read that shows no input box says nothing:
+// it is read again, and only a screen that never shows one counts as one
+// without the message.
 func EnsureSubmitted(io SubmitIO, text string, settleMS int) (bool, error) {
 	if jsonx.TrimJS(text) == "" || isSlashCommand(text) {
 		return false, nil
@@ -286,18 +377,30 @@ func EnsureSubmitted(io SubmitIO, text string, settleMS int) (bool, error) {
 	if held == nil {
 		held = ComposerHolds
 	}
-	holds := func() bool {
-		screen, ok := io.Read()
-		return ok && held(screen, text)
+	sure := 0
+	if io.Busy {
+		sure = goneMS
 	}
+	seen := false // the box was seen with the message in it
 	// Whether the box let go of the message within ms.
 	goes := func(ms int) bool {
+		free := -1 // since when the box is without it
 		for waited := 0; ; waited += enterPollMS {
-			if !holds() {
-				return true
+			screen, ok := io.Read()
+			holds := ok && held(screen, text)
+			switch {
+			case holds:
+				seen, free = true, -1
+			case !io.Busy || ok && composerShown(screen):
+				if free < 0 {
+					free = waited
+				}
+				if seen || waited-free >= sure {
+					return true
+				}
 			}
-			if waited >= ms {
-				return false
+			if waited >= max(ms, goneMS) || holds && waited >= ms {
+				return !holds
 			}
 			io.Sleep(enterPollMS)
 		}

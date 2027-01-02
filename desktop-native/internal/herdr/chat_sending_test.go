@@ -201,6 +201,32 @@ func TestChatSendingUnsendAndLinger(t *testing.T) {
 	}
 }
 
+// Codex takes a message in only when the command it runs is over: it stays
+// while the agent works, and a command of the agent's own doesn't
+// (alma-releases#1168).
+func TestChatSendingStaysWhileTheAgentWorks(t *testing.T) {
+	old := ChatSentLinger
+	ChatSentLinger = 30 * time.Millisecond
+	t.Cleanup(func() { ChatSentLinger = old })
+	s, _ := sendingMac(t)
+	s.SetWorking(true)
+	kept := s.Send("look at the tests too")
+	s.Sent(kept)
+	s.Sent(s.Send("/compact keep the tests"))
+	time.Sleep(300 * time.Millisecond)
+	if got := sendingIDs(s.State()); len(got) != 1 || got[0] != kept {
+		t.Fatalf("while it works: %v", got)
+	}
+	s.SetWorking(false)
+	deadline := time.Now().Add(2 * time.Second)
+	for len(s.State().Sending) > 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := s.State().Sending; len(got) != 0 {
+		t.Fatalf("still shown at rest: %+v", got)
+	}
+}
+
 func TestChatStoreWorkingUnavailableRetriesPromptly(t *testing.T) {
 	oldIdle, oldWorking := chatUnavailableIdleWait, chatUnavailableWorkingWait
 	chatUnavailableIdleWait = 5 * time.Second

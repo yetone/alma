@@ -71,7 +71,7 @@ class UXPrinciplesTest {
     }
 
     @Test fun asrModelEmptyFilesIsNotVacuouslyInstalled() {
-        val empty = ASRModel(id = "empty", title = "Empty", repo = "test/empty", folder = "Empty", files = emptyList())
+        val empty = ASRModel(id = "empty", title = "Empty", repo = "test/empty", mirror = "", folder = "Empty", files = emptyList())
         assertFalse("model with zero files must not be vacuously installed", empty.isInstalled)
     }
 

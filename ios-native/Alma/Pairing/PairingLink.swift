@@ -59,9 +59,13 @@ struct Pairing: Equatable, Sendable, Identifiable {
     /// It has no desktop to show, as a server hasn't: Remote Desktop is
     /// left out for it (Discord: Kayphoon). Also from /api/health.
     var noDisplay = false
+    /// The name given to it on this phone, if any (alma-releases#1165).
+    var alias: String?
 
-    /// What the phone calls this Mac: its name, else the host it dials.
-    var title: String { name ?? link.host }
+    /// What the phone calls this Mac: the name given to it here, else its own.
+    var title: String { alias ?? ownName }
+    /// The computer's own name, else the host the phone dials.
+    var ownName: String { name ?? link.host }
 
     /// Matches the `mac` field of a push notification: the desktop hashes
     /// its connect code the same way (electron/mobile-identity.ts).
@@ -96,6 +100,7 @@ enum PairingStore {
         var name: String?
         var deviceId: String?
         var noDisplay: Bool?
+        var alias: String?
     }
 
     private static let listKey = "pairings.v2"
@@ -119,7 +124,7 @@ enum PairingStore {
             guard let target = URL(string: row.target) else { return nil }
             let code = row.e2e ? (Keychain.get(codeKey(row.id)) ?? "") : ""
             if row.e2e && code.isEmpty { return nil }
-            return Pairing(id: row.id, link: PairingLink(target: target, e2e: row.e2e, code: code), pairedAt: row.pairedAt, name: row.name, deviceId: row.deviceId, noDisplay: row.noDisplay ?? false)
+            return Pairing(id: row.id, link: PairingLink(target: target, e2e: row.e2e, code: code), pairedAt: row.pairedAt, name: row.name, deviceId: row.deviceId, noDisplay: row.noDisplay ?? false, alias: row.alias)
         }
     }
 
@@ -139,10 +144,10 @@ enum PairingStore {
             Keychain.remove(codeKey(id))
         }
         let now = Date()
-        let row = Row(id: id, target: link.target.absoluteString, e2e: link.e2e, pairedAt: now, name: existing?.name, deviceId: existing?.deviceId, noDisplay: existing?.noDisplay ?? false)
+        let row = Row(id: id, target: link.target.absoluteString, e2e: link.e2e, pairedAt: now, name: existing?.name, deviceId: existing?.deviceId, noDisplay: existing?.noDisplay ?? false, alias: existing?.alias)
         if let i = all.firstIndex(where: { $0.id == id }) { all[i] = row } else { all.append(row) }
         write(all)
-        return Pairing(id: id, link: link, pairedAt: now, name: existing?.name, deviceId: existing?.deviceId, noDisplay: existing?.noDisplay ?? false)
+        return Pairing(id: id, link: link, pairedAt: now, name: existing?.name, deviceId: existing?.deviceId, noDisplay: existing?.noDisplay ?? false, alias: existing?.alias)
     }
 
     static func setIdentity(name: String?, deviceId: String?, noDisplay: Bool, for id: String) {
@@ -153,6 +158,27 @@ enum PairingStore {
         all[i].deviceId = deviceId
         all[i].noDisplay = noDisplay
         write(all)
+    }
+
+    /// Names a computer on this phone; nil gives it its own name back.
+    static func setAlias(_ alias: String?, for id: String) {
+        var all = rows()
+        guard let i = all.firstIndex(where: { $0.id == id }), all[i].alias != alias else { return }
+        all[i].alias = alias
+        write(all)
+    }
+
+    /// Drops the pairings `duplicates` found. A name given to one of them
+    /// goes to the row that stays: it is the same computer.
+    static func fold(_ ids: [String], in pairings: [Pairing]) {
+        for p in pairings where ids.contains(p.id) {
+            if let alias = p.alias,
+               let kept = pairings.first(where: { !ids.contains($0.id) && $0.isSameComputer(as: p) }),
+               rows().first(where: { $0.id == kept.id })?.alias == nil {
+                setAlias(alias, for: kept.id)
+            }
+            remove(p.id)
+        }
     }
 
     /// The pairings to drop so each computer has one row (Discord: Been: one

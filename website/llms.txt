@@ -11,6 +11,7 @@
 ## herdr GUI client
 
 - [herdr GUI client](https://alma.now/docs/features/herdr): connecting to herdr, agents as chats, who needs you, workspaces and tabs, other computers, iPhone, Remote Screen
+- [Lead](https://alma.now/docs/features/lead): one chat directs several agents, on one computer or more; handing a chat to another agent word for word, and back
 - [Installation](https://alma.now/docs/guide/installation): install Alma on macOS, Windows and Linux
 
 ## Docs

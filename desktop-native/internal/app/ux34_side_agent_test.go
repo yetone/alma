@@ -44,10 +44,26 @@ type ux34AgentRig struct {
 	far   *ux34AgentRig
 	ids   string
 	sides []any
+	// machine: it is one of this computer's mesh (hc), whose agents are in
+	// this one's list and whose Alma, unless it has none, answers under
+	// hdFarPath.
+	machine   string
+	noAlma    bool
+	noDisplay bool // what its /api/health says (hd_far_screen_test.go)
 }
 
 func (r *ux34AgentRig) serve(w http.ResponseWriter, q *http.Request) {
-	if at, ok := strings.CutPrefix(q.URL.Path, ux34FarPath); ok && r.far != nil {
+	farPath := ux34FarPath
+	if r.far != nil && r.far.machine != "" {
+		farPath = hdFarPath + r.far.machine
+	}
+	if at, ok := strings.CutPrefix(q.URL.Path, farPath); ok && r.far != nil {
+		if r.far.noAlma {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = w.Write([]byte(`{"error":"There is no Alma running there","code":"no_alma"}`))
+			return
+		}
 		q.URL.Path = at
 		r.far.serve(w, q)
 		return
@@ -86,7 +102,11 @@ func (r *ux34AgentRig) serve(w http.ResponseWriter, q *http.Request) {
 	pane := q.URL.Query().Get("pane")
 	switch p := q.URL.Path; {
 	case p == "/ws/herdr":
-		socket([]any{map[string]any{"type": "herdr", "online": true}, map[string]any{"type": "snapshot", "snapshot": ux34AgentSnapshot()}}, nil)
+		snap := ux34AgentSnapshot()
+		if r.far != nil && r.far.machine != "" {
+			snap["workspaces"].([]any)[0].(map[string]any)["machine"] = r.far.machine
+		}
+		socket([]any{map[string]any{"type": "herdr", "online": true}, map[string]any{"type": "snapshot", "snapshot": snap}}, nil)
 	case strings.HasPrefix(p, "/ws/herdr"):
 		socket(nil, nil)
 	case p == "/ws/threads":
@@ -101,6 +121,12 @@ func (r *ux34AgentRig) serve(w http.ResponseWriter, q *http.Request) {
 				reply(map[string]any{"type": "message_added", "data": r.keep(id, d["userMessage"], d["userMessageMetadata"])})
 			}
 		})
+	case p == "/api/health" && r.ids != "":
+		js(map[string]any{"status": "ok", "display": !r.noDisplay})
+	case p == "/api/simulators" && r.ids != "":
+		js(map[string]any{"devices": []any{map[string]any{"udid": "SIM1", "name": "iPhone 17", "state": "Booted", "runtime": "iOS 26"}}})
+	case p == "/api/herdr/open-url" && r.ids != "":
+		js(map[string]any{"window": map[string]any{"id": 7}})
 	case p == "/api/side-chats" && r.sides != nil:
 		js(r.sides)
 	case p == "/api/models" && r.ids != "":
@@ -247,7 +273,7 @@ func newUx34RigWith(t *testing.T, dark bool, far *ux34AgentRig) *ux34AgentRig {
 	a.themeSetting = mode
 	var remote herdr.Remote = noDisplayRemote(nil)
 	host := herdr.LocalHostID
-	if far != nil {
+	if far != nil && far.machine == "" {
 		remote, host = rcFakeRemote{[]herdr.RemoteHost{{ID: "pc", Label: "mac-mini"}}}, "pc"
 		base := bdRemoteBase
 		bdRemoteBase = func(id string) string { return srv.URL + strings.TrimSuffix(ux34FarPath, "pc") + id }
@@ -269,11 +295,15 @@ func newUx34RigWith(t *testing.T, dark bool, far *ux34AgentRig) *ux34AgentRig {
 // until draws frames and runs posted work until ok holds.
 func (r *ux34AgentRig) until(what string, ok func() bool) {
 	r.t.Helper()
-	for end := time.Now().Add(6 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+	r.tt.Frame() // what the test did just now draws, as a click's does
+	// A frame takes many times longer on a busy machine: some are always drawn.
+	end := time.Now().Add(6 * time.Second)
+	for n := 0; n < 40 || time.Now().Before(end); n++ {
 		r.frame()
 		if ok() {
 			return
 		}
+		time.Sleep(2 * time.Millisecond)
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -281,14 +311,12 @@ func (r *ux34AgentRig) until(what string, ok func() bool) {
 }
 
 func (r *ux34AgentRig) frame() {
-	for {
-		select {
-		case fn := <-r.ch:
-			fn()
-			continue
-		default:
-		}
-		break
+	posted := len(r.ch)
+	for range posted {
+		(<-r.ch)()
+	}
+	if posted > 0 {
+		r.tt.Frame() // as the window's Update has it draw again, once for all
 	}
 	r.tt.Advance(16 * time.Millisecond)
 	if r.a.sideHd != "" || r.a.current != "" || !r.a.artHdMode() {

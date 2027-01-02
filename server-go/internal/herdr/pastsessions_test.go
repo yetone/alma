@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -302,9 +303,24 @@ func TestRuntimeArchivedCount(t *testing.T) {
 		}
 	})
 	defer leave()
+	turn := r.archiveTurn(0)
+	// Nor is it one from before a restart, when the archive may have changed.
+	if n, err := strconv.ParseInt(turn, 10, 64); err != nil || time.Since(time.UnixMilli(n)).Abs() > time.Hour {
+		t.Errorf("starts at %s", turn)
+	}
 	r.ArchiveChanged()
 	if strings.Join(told, " ") != `{"type":"archived","count":2}` {
 		t.Fatalf("told %v", told)
+	}
+	if was := turn; r.archiveTurn(0) == was {
+		t.Error("the other computers aren't told")
+	}
+	// Their archives are no news to them: two computers that have each other
+	// would read in circles.
+	turn = r.archiveTurn(0)
+	r.farMerges().counted()
+	if len(told) != 2 || r.archiveTurn(0) != turn {
+		t.Errorf("another computer's archive changed: told %v, turn %s after %s", told, r.archiveTurn(0), turn)
 	}
 	// A session on the list is not a past one too.
 	r.Archive.Hide("codex", "x1")

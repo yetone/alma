@@ -1,5 +1,6 @@
 package me.yetone.alma.threads
 
+import me.yetone.alma.inbox.InboxRoute
 import me.yetone.alma.support.KeyValue
 import me.yetone.alma.support.PairingScoped
 import org.junit.After
@@ -114,5 +115,14 @@ class NavRestoreTest {
         assertTrue(NavRestore.subagentMatchesRoute(NavRestore.threadRoute("t1"), listOf("alma-route:threads", "t1"), "p0"))
         assertTrue(NavRestore.subagentMatchesRoute(NavRestore.paneRoute(null, "pane-1"), listOf("herdr:pane-1"), "p0"))
         assertFalse(NavRestore.subagentMatchesRoute(NavRestore.paneRoute(null, "pane-1"), listOf("herdr:pane-2"), "p0"))
+    }
+
+    @Test
+    fun theInboxComesBackAsItsListNotAsACard() {
+        val now = 1_700_000_000_000L
+        assertEquals(listOf(InboxRoute.HOME, "t1"), NavRestore.persistableIds(listOf(InboxRoute.HOME, InboxRoute.CARD, "t1")) { null })
+        assertEquals(emptyList<String>(), NavRestore.sanitizeIds(listOf(InboxRoute.CARD), safeMode = false) { true })
+        NavRestore.save("mac-1", emptyList(), SidebarSide.Inbox, nowMs = now)
+        assertEquals(SidebarSide.Inbox, NavRestore.load("mac-1", nowMs = now)?.side)
     }
 }

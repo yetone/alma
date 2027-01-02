@@ -30,6 +30,8 @@ class DiskCache(val directory: File, val capacity: Long) {
         data
     }
 
+    fun has(key: String): Boolean = File(directory, key).isFile
+
     fun store(data: ByteArray, key: String) {
         if (data.isEmpty() || data.size > capacity) return
         synchronized(lock) {

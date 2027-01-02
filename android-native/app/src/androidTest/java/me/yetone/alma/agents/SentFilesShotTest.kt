@@ -117,7 +117,7 @@ class SentFilesShotTest {
         dark = true
         save("sent-dark")
         // No computer in this test: the tap fails, and the card says so.
-        rule.onNodeWithContentDescription("Q3 report.pdf").performClick()
+        rule.onNodeWithContentDescription("Q3 report.pdf", substring = true).performClick()
         save("sent-failed-dark")
     }
 }

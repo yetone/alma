@@ -226,15 +226,11 @@ func (c clipboard) ReadImage() []byte {
 	if data := clipboardData(cfPNG); len(data) > 0 {
 		return data
 	}
-	img := dibToImage(clipboardData(cfDIB))
-	if img == nil {
+	data, err := dibToPNG(clipboardData(cfDIB))
+	if err != nil {
 		return nil
 	}
-	var buf bytes.Buffer
-	if png.Encode(&buf, img) != nil {
-		return nil
-	}
-	return buf.Bytes()
+	return data
 }
 
 func (c clipboard) WriteImage(data []byte) error {
@@ -242,59 +238,6 @@ func (c clipboard) WriteImage(data []byte) error {
 		return err
 	}
 	return c.WriteData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, data))), nil)
-}
-
-// dibToImage decodes an uncompressed 24 or 32-bit device independent
-// bitmap.
-func dibToImage(dib []byte) image.Image {
-	if len(dib) < 40 {
-		return nil
-	}
-	le := binary.LittleEndian
-	headerSize := le.Uint32(dib)
-	width, height := int(int32(le.Uint32(dib[4:]))), int(int32(le.Uint32(dib[8:])))
-	bits, compression := le.Uint16(dib[14:]), le.Uint32(dib[16:])
-	if width <= 0 || height == 0 || (bits != 24 && bits != 32) || (compression != 0 && compression != 3) {
-		return nil
-	}
-	offset := int(headerSize)
-	if offset < 40 || offset > len(dib) {
-		return nil
-	}
-	if compression == 3 && headerSize == 40 {
-		offset += 12 // BI_BITFIELDS masks
-	}
-	bottomUp := height > 0
-	if !bottomUp {
-		height = -height
-	}
-	// Clipboard bitmap dimensions are untrusted. Bound output and check
-	// division before multiplication, including the INT_MIN height case.
-	if width > (64<<20)/4 || height > (64<<20)/(4*width) {
-		return nil
-	}
-	stride := ((width*int(bits) + 31) / 32) * 4
-	if offset > len(dib) || height > (len(dib)-offset)/stride {
-		return nil
-	}
-	img := image.NewNRGBA(image.Rect(0, 0, width, height))
-	px := int(bits / 8)
-	for y := 0; y < height; y++ {
-		row := y
-		if bottomUp {
-			row = height - 1 - y
-		}
-		line := dib[offset+row*stride:]
-		for x := 0; x < width; x++ {
-			p := line[x*px:]
-			a := uint8(255)
-			if bits == 32 && headerSize > 40 {
-				a = p[3]
-			}
-			img.SetNRGBA(x, y, color.NRGBA{R: p[2], G: p[1], B: p[0], A: a})
-		}
-	}
-	return img
 }
 
 // imageToDIB encodes a top-down 32-bit BITMAPINFOHEADER bitmap.

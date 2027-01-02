@@ -89,9 +89,8 @@ type PaneSources struct {
 	Attach  *herdrtranscript.ClaudeAttached
 	Active  *LastActive
 	Agy     *herdrtranscript.AgySessions
-	opencode, grok *herdrtranscript.OpencodeTabStarts
-	ocClaimsMu     sync.Mutex
-	ocClaims       map[string]opencodeClaim
+	opencode, dim  *titledSessions
+	grok           *herdrtranscript.OpencodeTabStarts
 	grokClaimsMu   sync.Mutex
 	grokClaims     map[string]opencodeClaim
 	extras         *PaneExtras
@@ -101,6 +100,23 @@ type opencodeClaim struct {
 	cwdKey    string
 	sessionID string
 	away      bool // a session of another folder than the pane's
+}
+
+// titledSessions is an agent that tells herdr no session, and names the one
+// it shows in its terminal's title: OpenCode and Dim.
+type titledSessions struct {
+	agent   string
+	prefix  string // of the title, before the session's name
+	starts  *herdrtranscript.OpencodeTabStarts
+	matches func(paneTitle, sessionTitle string) bool
+	in      func(cwd string) []herdrtranscript.OpencodeSessionCandidate
+	named   func(paneTitle string) []herdrtranscript.OpencodeSessionCandidate
+	// fresh is the whole title while nothing was said yet ("": it can't be
+	// told): a session is in the title by its name.
+	fresh string
+
+	mu     sync.Mutex
+	claims map[string]opencodeClaim
 }
 
 // NewPaneSources builds the readers as the service's constructor does.
@@ -167,7 +183,35 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 		},
 	})
 	born := o.Now()
-	s.opencode = herdrtranscript.NewOpencodeTabStarts(born, 15_000, 2_000, "opencode")
+	opencodeDb := func() string {
+		return herdrtranscript.OpencodeDb(herdrtranscript.OpencodeDataDir(o.Getenv("XDG_DATA_HOME"), o.Home))
+	}
+	s.opencode = &titledSessions{
+		agent:   "opencode",
+		prefix:  "OC | ",
+		starts:  herdrtranscript.NewOpencodeTabStarts(born, 15_000, 2_000, "opencode"),
+		matches: herdrtranscript.OpencodeTitleMatches,
+		in: func(cwd string) []herdrtranscript.OpencodeSessionCandidate {
+			return herdrtranscript.OpencodeSessionsFor(cwd, 0, opencodeDb())
+		},
+		named: func(title string) []herdrtranscript.OpencodeSessionCandidate {
+			return herdrtranscript.OpencodeSessionsNamed(title, opencodeDb())
+		},
+	}
+	dimDb := func() string { return herdrtranscript.DimDb(o.Getenv("DIMCODE_HOME"), o.Home) }
+	s.dim = &titledSessions{
+		agent:   "dim",
+		prefix:  "DIM | ",
+		starts:  herdrtranscript.NewOpencodeTabStarts(born, 15_000, 2_000, "dim"),
+		matches: herdrtranscript.DimTitleMatches,
+		fresh:   dimFreshTitle,
+		in: func(cwd string) []herdrtranscript.OpencodeSessionCandidate {
+			return herdrtranscript.DimSessionsFor(cwd, 0, dimDb())
+		},
+		named: func(title string) []herdrtranscript.OpencodeSessionCandidate {
+			return herdrtranscript.DimSessionsNamed(title, dimDb())
+		},
+	}
 	s.grok = herdrtranscript.NewOpencodeTabStarts(born, 15_000, 2_000, "grok")
 	s.Attach = &herdrtranscript.ClaudeAttached{Home: o.Home, EnvDir: o.Getenv("CLAUDE_CONFIG_DIR")}
 	s.extras = &PaneExtras{
@@ -192,14 +236,23 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 		SubagentsRunning:   s.Readers.SubagentsRunning,
 		OpencodeSince: func(id string, agent any) float64 {
 			a, _ := agent.(string)
-			return s.opencode.Since(id, a, o.Now())
+			return s.opencode.starts.Since(id, a, o.Now())
 		},
 		OpencodeSession: func(cwd string, since float64) string {
-			db := herdrtranscript.OpencodeDb(herdrtranscript.OpencodeDataDir(o.Getenv("XDG_DATA_HOME"), o.Home))
-			id, _ := herdrtranscript.OpencodeSessionFor(cwd, since, db)
+			id, _ := herdrtranscript.OpencodeSessionFor(cwd, since, opencodeDb())
 			return id
 		},
-		OpencodeResolve: s.resolveOpencodeSession,
+		OpencodeResolve: func(id, cwd, title string, since float64) string {
+			return s.resolveTitled(s.opencode, id, cwd, title, since)
+		},
+		DimResolve: func(id string, agent any, cwd, title string) string {
+			a, _ := agent.(string)
+			since := s.dim.starts.Since(id, a, o.Now())
+			if a != "dim" {
+				return ""
+			}
+			return s.resolveTitled(s.dim, id, cwd, title, since)
+		},
 		GrokSince: func(id string, agent any) float64 {
 			a, _ := agent.(string)
 			return s.grok.Since(id, a, o.Now())
@@ -220,6 +273,7 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 		PaneAccountError:  s.Readers.PaneAccountError,
 		StaleBlocked:      s.Readers.StaleBlocked,
 		AsleepScreen:      s.Readers.AsleepScreen,
+		QuitScreen:        s.Readers.QuitScreen,
 		ObserveUsageLimit: o.ObserveUsageLimit,
 		ScheduledResume:   o.ScheduledResume,
 		PermissionMode:    o.PermissionMode,
@@ -275,19 +329,18 @@ func (s *PaneSources) hasSharedFolderAgent(paneID, agent, cwd string) bool {
 	return false
 }
 
-// resolveOpencodeSession matches an OpenCode pane to its session without
-// cross-talk when multiple local OpenCode panes share a folder:
+// resolveTitled matches a pane of an OpenCode or Dim (k) to its session without
+// cross-talk when multiple local panes of it share a folder:
 // 1. Match `OC | <title>` uniquely against unclaimed sessions when present, of
 //    this folder first, then of any other.
 // 2. Solo pane in a folder picks the newest unclaimed session >= since and claims it.
-// 3. A pane with an existing claim keeps it even after another OpenCode tab opens in the same folder.
+// 3. A pane with an existing claim keeps it even after another such tab opens in the same folder.
 // 4. An unsettled pane in a shared folder claims the newest unclaimed session >= since
 //    when no other unsettled peer in the same folder could also match it.
-func (s *PaneSources) resolveOpencodeSession(paneID, cwd, title string, since float64) string {
+func (s *PaneSources) resolveTitled(k *titledSessions, paneID, cwd, title string, since float64) string {
 	if cwd == "" {
 		return ""
 	}
-	db := herdrtranscript.OpencodeDb(herdrtranscript.OpencodeDataDir(s.o.Getenv("XDG_DATA_HOME"), s.o.Home))
 	wantKey := herdrtranscript.SamePath(cwd)
 	snap := s.rawOrCurrentSnapshot()
 	type ocPeer struct {
@@ -314,7 +367,7 @@ func (s *PaneSources) resolveOpencodeSession(paneID, cwd, title string, since fl
 			if pid != paneID && rawSess != "" {
 				authTaken[rawSess] = true
 			}
-			if a != "opencode" {
+			if a != k.agent {
 				continue
 			}
 			f, _ := paneFolderOf(p).(string)
@@ -322,20 +375,23 @@ func (s *PaneSources) resolveOpencodeSession(paneID, cwd, title string, since fl
 			liveSameAgent[pid] = fk
 			if pid != paneID && f != "" && fk == wantKey {
 				pt, _ := p.Val("terminal_title_stripped").(string)
+				if a == "dim" {
+					pt = dimPaneTitle(p)
+				}
 				peers = append(peers, ocPeer{id: pid, title: pt, rawSess: rawSess, hasRawSes: rawSess != ""})
 			}
 		}
 	}
 
-	s.ocClaimsMu.Lock()
-	defer s.ocClaimsMu.Unlock()
-	if s.ocClaims == nil {
-		s.ocClaims = map[string]opencodeClaim{}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.claims == nil {
+		k.claims = map[string]opencodeClaim{}
 	}
 	if snap != nil {
-		for pid, cl := range s.ocClaims {
+		for pid, cl := range k.claims {
 			if fk, alive := liveSameAgent[pid]; !alive || fk != cl.cwdKey {
-				delete(s.ocClaims, pid)
+				delete(k.claims, pid)
 			}
 		}
 	}
@@ -343,28 +399,35 @@ func (s *PaneSources) resolveOpencodeSession(paneID, cwd, title string, since fl
 	for sid := range authTaken {
 		taken[sid] = true
 	}
-	for pid, cl := range s.ocClaims {
+	for pid, cl := range k.claims {
 		if pid != paneID && cl.sessionID != "" {
 			taken[cl.sessionID] = true
 		}
 	}
-	prev := s.ocClaims[paneID]
+	prev := k.claims[paneID]
 	if prev.cwdKey != wantKey {
 		prev = opencodeClaim{}
 	}
-	cands := herdrtranscript.OpencodeSessionsFor(cwd, 0, db)
+	cands := k.in(cwd)
 	prevExists := prev.away || len(cands) == 0 || slices.ContainsFunc(cands, func(c herdrtranscript.OpencodeSessionCandidate) bool {
 		return c.ID == prev.sessionID
 	})
 
-	// 1. Disambiguate by OpenCode's terminal title (`OC | <title>`): a session
+	// A conversation not begun, in a new window or after /new: the folder's
+	// newest session is an earlier one, and stays what it is.
+	if k.fresh != "" && strings.TrimSpace(title) == k.fresh {
+		delete(k.claims, paneID)
+		return ""
+	}
+
+	// 1. Disambiguate by the terminal's title (`OC | <title>`): a session
 	//    of this folder, else of any other (`opencode -s`, /open and the
-	//    session list show those too; X: @elespitter). Several in other
+	//    session list show those too, and Dim's --resume; X: @elespitter). Several in other
 	//    folders and none to tell by: no session rather than a wrong one.
 	named := func(list []herdrtranscript.OpencodeSessionCandidate, away bool) (id string, hits int) {
 		only, recent, recents, kept := "", "", 0, false
 		for _, c := range list {
-			if taken[c.ID] && c.ID != prev.sessionID || !herdrtranscript.OpencodeTitleMatches(title, c.Title) {
+			if taken[c.ID] && c.ID != prev.sessionID || !k.matches(title, c.Title) {
 				continue
 			}
 			hits++
@@ -384,14 +447,14 @@ func (s *PaneSources) resolveOpencodeSession(paneID, cwd, title string, since fl
 			id = recent
 		}
 		if id != "" {
-			s.ocClaims[paneID] = opencodeClaim{cwdKey: wantKey, sessionID: id, away: away}
+			k.claims[paneID] = opencodeClaim{cwdKey: wantKey, sessionID: id, away: away}
 		}
 		return id, hits
 	}
 	if id, hits := named(cands, false); id != "" {
 		return id
 	} else if hits == 0 {
-		if id, hits := named(herdrtranscript.OpencodeSessionsNamed(title, db), true); hits > 0 {
+		if id, hits := named(k.named(title), true); hits > 0 {
 			return id
 		}
 	}
@@ -400,7 +463,7 @@ func (s *PaneSources) resolveOpencodeSession(paneID, cwd, title string, since fl
 	if len(peers) == 0 {
 		for _, c := range cands {
 			if !taken[c.ID] && c.TimeUpdated >= since {
-				s.ocClaims[paneID] = opencodeClaim{cwdKey: wantKey, sessionID: c.ID}
+				k.claims[paneID] = opencodeClaim{cwdKey: wantKey, sessionID: c.ID}
 				return c.ID
 			}
 		}
@@ -433,22 +496,22 @@ func (s *PaneSources) resolveOpencodeSession(paneID, cwd, title string, since fl
 		if peer.hasRawSes {
 			continue
 		}
-		if cl, ok := s.ocClaims[peer.id]; ok && cl.cwdKey == wantKey && cl.sessionID != "" {
+		if cl, ok := k.claims[peer.id]; ok && cl.cwdKey == wantKey && cl.sessionID != "" {
 			continue
 		}
 		// A peer whose own `OC | <title>` explicitly names a different session isn't a rival for `best`.
-		if strings.HasPrefix(strings.TrimSpace(peer.title), "OC | ") && !herdrtranscript.OpencodeTitleMatches(peer.title, best.Title) {
+		if strings.HasPrefix(strings.TrimSpace(peer.title), k.prefix) && !k.matches(peer.title, best.Title) {
 			continue
 		}
-		if best.TimeUpdated >= s.opencode.Since(peer.id, "opencode", now) {
+		if best.TimeUpdated >= k.starts.Since(peer.id, k.agent, now) {
 			return ""
 		}
 	}
-	s.ocClaims[paneID] = opencodeClaim{cwdKey: wantKey, sessionID: best.ID}
+	k.claims[paneID] = opencodeClaim{cwdKey: wantKey, sessionID: best.ID}
 	return best.ID
 }
 // resolveGrokSession matches a local Grok Build pane (whose Grok reports no
-// session to herdr) to its session in its folder, as resolveOpencodeSession
+// session to herdr) to its session in its folder, as resolveTitled
 // does OpenCode's. A lead and the Grok thread it starts work in one folder
 // (its worktree), and two Grok panes in a folder used to give neither a
 // session: the lead's chat said Alma can't tell which Grok session it is

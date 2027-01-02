@@ -93,7 +93,7 @@ internal class FullTable(val rows: List<List<TableCell>>, val cols: Int, private
     /** Sites whose icon was not there when the words were made. */
     val waits: Set<String> = words.flatMapTo(HashSet()) { it?.waits.orEmpty() }
     val late get() = waits.any { Favicons.cached(it) != null }
-    val needGlobe = words.any { it?.icons?.needGlobe == true }
+    val symbols = words.flatMapTo(HashSet()) { it?.icons?.symbols.orEmpty() }
 
     fun plain(at: Int) = words[at] != null
 
@@ -170,12 +170,12 @@ internal class FullTable(val rows: List<List<TableCell>>, val cols: Int, private
             for (c in 1 until cols) drawLine(line.copy(alpha = 0.35f), Offset(starts[c].toFloat(), y.toFloat()), Offset(starts[c].toFloat(), (y + h).toFloat()), 0.5.dp.toPx())
         }
 
-        fun drawWords(scope: DrawScope, r: Int, y: Int, color: Color, globe: Globe?) = with(scope) {
+        fun drawWords(scope: DrawScope, r: Int, y: Int, color: Color, marks: Marks?) = with(scope) {
             for (at in r * cols until (r + 1) * cols) texts[at]?.let {
                 val left = starts[at % cols] + padX + sides[at]
                 val top = top(at, y) + padY
                 drawText(it, color, Offset(left.toFloat(), top.toFloat()))
-                drawIcons(it, words[at]?.icons.orEmpty(), globe, left, top)
+                drawIcons(it, words[at]?.icons.orEmpty(), marks, left, top)
             }
         }
     }
@@ -242,7 +242,7 @@ internal fun FullTableGrid(
     val other = head.copy(alpha = 0.45f)
     val page = Theme.Surface.background
     val color = LocalContentColor.current
-    val globe = globe(table.needGlobe)
+    val marks = marks(table.symbols)
     val sticky = Modifier.graphicsLayer { translationY = down.value.toFloat() }
     // The cells that are texts: those of their own, and the ones that can be selected now.
     // The first row stays on the page, so it always can.
@@ -260,10 +260,10 @@ internal fun FullTableGrid(
                 })
                 Spacer(Modifier.drawBehind {
                     val l = laid ?: measured.value ?: return@drawBehind
-                    for (r in near.value) l.drawWords(this, r, l.top(r), color, globe)
+                    for (r in near.value) l.drawWords(this, r, l.top(r), color, marks)
                 })
                 Spacer(sticky.drawBehind { (laid ?: measured.value)?.drawGround(this, 0, 0, head, sep) })
-                Spacer(sticky.drawBehind { (laid ?: measured.value)?.drawWords(this, 0, 0, color, globe) })
+                Spacer(sticky.drawBehind { (laid ?: measured.value)?.drawWords(this, 0, 0, color, marks) })
                 for (at in texts) key(at) {
                     val cell = rows[at / cols][at % cols]
                     Box((if (at < cols) sticky else Modifier).padding(horizontal = WIDE, vertical = HIGH)) {

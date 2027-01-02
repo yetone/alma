@@ -25,7 +25,8 @@ var turnTimeout = 8 * time.Second
 type turnCache struct {
 	mu        sync.Mutex
 	servers   []any
-	expiresAt float64 // ms
+	expiresAt float64 // ms: asked for again after this
+	validTo   float64 // ms: still good until then
 	inflight  chan struct{}
 	last      []any
 }
@@ -53,6 +54,17 @@ func (h *Hub) iceServers() []any {
 		t.mu.Unlock()
 		return s
 	}
+	if t.servers != nil && t.validTo > now {
+		// Old enough to renew, good enough to start with: the video doesn't
+		// wait for the request.
+		s := t.servers
+		if t.inflight == nil {
+			t.inflight = make(chan struct{})
+			go h.renewIceServers(t.inflight)
+		}
+		t.mu.Unlock()
+		return s
+	}
 	if ch := t.inflight; ch != nil {
 		t.mu.Unlock()
 		<-ch
@@ -64,13 +76,19 @@ func (h *Hub) iceServers() []any {
 	ch := make(chan struct{})
 	t.inflight = ch
 	t.mu.Unlock()
+	return h.renewIceServers(ch)
+}
 
+// renewIceServers asks the relay and closes ch, the request in flight.
+func (h *Hub) renewIceServers(ch chan struct{}) []any {
+	t := &h.turn
+	now := nowMS()
 	servers, ttlMS := h.fetchTurn()
 	t.mu.Lock()
 	if servers == nil {
 		servers = []any{}
 	} else {
-		t.servers, t.expiresAt = servers, now+ttlMS*0.8
+		t.servers, t.expiresAt, t.validTo = servers, now+ttlMS*0.8, now+ttlMS*0.95
 	}
 	t.last = servers
 	t.inflight = nil

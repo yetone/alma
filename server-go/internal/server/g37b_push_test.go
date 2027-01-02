@@ -78,9 +78,10 @@ func TestG37bReplyNotifyGo(t *testing.T) {
 		}
 	}
 	exec(`INSERT INTO chat_threads (id, title) VALUES ('t1', '  Trip plan '), ('t2', '   ')`)
-	exec(`INSERT INTO chat_messages (id, message) VALUES ('m1', ?), ('m2', ?), ('m3', 'not json')`,
+	exec(`INSERT INTO chat_messages (id, message) VALUES ('m1', ?), ('m2', ?), ('m3', 'not json'), ('m4', ?)`,
 		`{"parts":[{"type":"reasoning","text":"hm"},{"type":"text","text":"  Booked the\ttrain.\n \nDetails:\n- 9:00"},{"type":"text","text":"more"}]}`,
-		`{"parts":[{"type":"tool-x","input":{}}]}`)
+		`{"parts":[{"type":"tool-x","input":{}}]}`,
+		`{"parts":[{"type":"text","text":"**Done**: `+"`a_b.ts`"+`\n- **one**\n\nMore."}]}`)
 	run := func(thread, msg, overview string) error {
 		t.Helper()
 		return s.replyNotifyGo(ctx, db, thread, msg, overview)
@@ -97,6 +98,7 @@ func TestG37bReplyNotifyGo(t *testing.T) {
 		{"t1", "m2", ""},                        // tool calls only: nothing
 		{"t1", "nope", ""},                      // no message: nothing
 		{"t1", "m1", strings.Repeat("ab ", 50)}, // clamped to 110 + …
+		{"t1", "m4", ""},                        // in plain words
 	} {
 		if err := run(c.thread, c.msg, c.overview); err != nil {
 			t.Fatal(err)
@@ -106,6 +108,7 @@ func TestG37bReplyNotifyGo(t *testing.T) {
 		"reply|Trip plan|Booked the train.",
 		"reply|Alma|Overview of the turn",
 		"reply|Trip plan|" + strings.TrimRight(strings.Repeat("ab ", 37)[:110], " ") + "…",
+		"reply|Trip plan|Done: a_b.ts · one",
 	}
 	if strings.Join(*sent, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("sent\n%s\nwant\n%s", strings.Join(*sent, "\n"), strings.Join(want, "\n"))

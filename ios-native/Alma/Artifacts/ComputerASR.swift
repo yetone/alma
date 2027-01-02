@@ -42,7 +42,13 @@ enum ComputerSpeech {
         } catch {
             try Task.checkCancellation()
             Log.dictation.info("Computer speech: \(String(describing: type(of: error))), once more")
-            response = try await backend.request("POST", "/api/speech/transcribe", headers: headers, body: wav)
+            do {
+                response = try await backend.request("POST", "/api/speech/transcribe", headers: headers, body: wav)
+            } catch {
+                try Task.checkCancellation()
+                Log.dictation.error("Computer speech: \(error.localizedDescription)")
+                throw Failure(message: String(localized: "Couldn't reach the computer"))
+            }
         }
         guard response.isOK, let text = response.json?["text"]?.string else { throw failure(response) }
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -151,18 +157,18 @@ final class ComputerPipe: DictationPipe, @unchecked Sendable {
     // Under `lock`.
     private var audio = Data()
     private var closed = false
+    /// What was said, kept until its words are here.
+    private var recorded: Data?
     private var asking: Task<String, any Error>?
 
     init(transcribe: @escaping @Sendable (Data) async throws -> String) { self.transcribe = transcribe }
 
-    convenience init(backend: any Backend) {
-        self.init { try await ComputerSpeech.words(in: $0, over: backend) }
-    }
-
     /// The upload and the provider's work, both longer with the recording.
     var settleTime: Duration? {
-        .seconds(60 + lock.withLock { audio.count } / (2 * ComputerSpeech.bytesPerSecond))
+        .seconds(60 + lock.withLock { recorded?.count ?? audio.count } / (2 * ComputerSpeech.bytesPerSecond))
     }
+
+    var canAskAgain: Bool { lock.withLock { recorded != nil } }
 
     func start(onText: @escaping @Sendable (String) -> Void,
                onLevel: @escaping @Sendable (Double) -> Void,
@@ -184,11 +190,13 @@ final class ComputerPipe: DictationPipe, @unchecked Sendable {
         mic.stop()
         let nothing = ComputerSpeech.Failure(message: String(localized: "No words were heard. Try again."))
         let task: Task<String, any Error>? = lock.withLock {
-            guard !closed else { return nil }
-            closed = true
-            let recorded = audio
-            audio = Data()
-            guard recorded.count >= ComputerSpeech.minimumBytes else { return nil }
+            if !closed {
+                closed = true
+                if audio.count >= ComputerSpeech.minimumBytes { recorded = audio }
+                audio = Data()
+            }
+            guard let recorded else { return nil }
+            asking?.cancel()
             let transcribe = self.transcribe
             let task = Task { try await transcribe(recorded) }
             asking = task
@@ -196,6 +204,7 @@ final class ComputerPipe: DictationPipe, @unchecked Sendable {
         }
         guard let task else { throw nothing }
         let words = try await task.value
+        lock.withLock { recorded = nil }
         guard !words.isEmpty else { throw nothing }
         return words
     }
@@ -205,6 +214,7 @@ final class ComputerPipe: DictationPipe, @unchecked Sendable {
         lock.withLock {
             closed = true
             audio = Data()
+            recorded = nil
             asking?.cancel()
             asking = nil
         }

@@ -85,7 +85,7 @@ fun HerdrPane.commandOpensScreen(message: String, switchesModel: Boolean = false
 val HerdrPane.canRestart: Boolean get() = hasChat && agent != null && agent != "opencode" && agent != "grok"
 
 private val PERMISSION_MODE_AGENTS = setOf(
-    "claude", "codex", "agy", "pi", "omp", "opencode", "gemini", "grok", "devin", "amp", "codebuddy",
+    "claude", "codex", "agy", "pi", "omp", "opencode", "gemini", "grok", "devin", "amp", "codebuddy", "dim",
 )
 
 /** The supported agent kind whose remembered permission mode applies to this pane.
@@ -124,6 +124,7 @@ val HerdrPane.agentName: String
         "opencode" -> "OpenCode"
         "grok" -> "Grok"
         "codebuddy" -> "CodeBuddy"
+        "dim" -> "Dim"
         "devin" -> "Devin"
         "hermes" -> "Hermes"
         "agy" -> "Antigravity"

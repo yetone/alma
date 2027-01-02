@@ -57,6 +57,14 @@ struct DevThreadsSurface: View {
                     }
                 }
             }
+            // ALMA_DEV_THREADS_TOPICS=1: two topics open with Designer (with
+            // ALMA_DEV_THREADS_BOTS).
+            if ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_TOPICS"] == "1" {
+                for (i, title) in ["Icon for the spring release", "Colours of the charts"].enumerated() {
+                    threads.append(["id": .string("topic\(i)"), "title": .string(title), "metadata": ["botDm": ["botId": "designer", "slug": "designer"]],
+                                    "updatedAt": Self.iso(Double(3 + i * 20)), "createdAt": Self.iso(Double(60 + i))])
+                }
+            }
             app.devSeedThreads(threads.compactMap(ChatThread.init), workspaces: workspaces.compactMap(Workspace.init),
                                labels: Self.labels.compactMap(ThreadLabel.init))
             if longMeta {
@@ -136,7 +144,16 @@ struct DevThreadsSurface: View {
             }
             // ALMA_DEV_THREADS_FILES=1: a stand-in Mac serving the files a reply sent.
             if DevChatFilesFixture.enabled {
+                // A copy an earlier run left would open at once, with nothing
+                // on its way to look at.
+                try? FileManager.default.removeItem(at: SentStore.shared.root)
                 app.useBackendForTesting(FakeChatFilesBackend())
+                if let link = DevChatFilesFixture.link {
+                    Task {
+                        try? await Task.sleep(for: .seconds(2))
+                        FileLink.open(link, in: app)
+                    }
+                }
             }
             // ALMA_DEV_THREADS_BROWSER_GUIDE: the last turn needed the browser.
             if DevBrowserGuideFixture.enabled {
@@ -247,6 +264,12 @@ struct DevThreadsSurface: View {
         // fences with `<id>` in them, typed on Windows (CRLF line ends) and
         // on a Mac (Discord: Taichi94).
         let crlf = ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_CODE"] == "crlf"
+        // ALMA_DEV_THREADS_CODE=wide: the last reply is three Swift blocks:
+        // one that fits, one wider than the phone, and a long one.
+        let wide = ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_CODE"] == "wide"
+        let wideCode = "```swift\nlet retries = 3\n```\n\nThe loader:\n\n```swift\n"
+            + "func load(_ url: URL, retries: Int = 3, timeout: TimeInterval = 30) async throws -> Data {\n    // 网络不好时最多重试三次，每次等待的时间翻倍，最后一次失败就把错误抛给调用者\n    try await session.data(from: url).0\n}\n```\n\nAnd its table:\n\n```swift\n"
+            + (1...60).map { "table[\($0)] = Row(id: \($0), title: \"Row number \($0)\", detail: \"wider than a phone\")" }.joined(separator: "\n") + "\n```\n"
         // ALMA_DEV_THREADS_TALL=<lines>: the last message sent is that many
         // numbered lines (a terminal's output pasted in), one tall bubble;
         // ALMA_DEV_THREADS_TALL_REPLY=1: the last reply is that paragraph.
@@ -267,6 +290,7 @@ struct DevThreadsSurface: View {
                 ]]],
                 ["id": .string("a\(i)"), "threadId": .string(threadId), "createdAt": at, "message": ["role": "assistant", "parts": [
                     ["type": "text", "text": .string(i == 7 && tallLines > 0 && tallReply ? tall
+                        : i == 7 && wide ? wideCode
                         : i == 7 && crlf
                         ? "```\r\nDELETE /api/runs/<id>\r\n```\r\n\r\n| Run | State |\r\n| --- | --- |\r\n| <id> | finished |\r\n\r\nThe reply, CRLF:\r\n\r\n```\r\nPUT /api/threads/<id>\r\n```\r\n\r\nThe reply, LF:\n\n```\nPATCH /api/threads/<id>\n```"
                         : i == 7 && typed
@@ -325,10 +349,13 @@ struct DevThreadsSurface: View {
                let g = ["c2": "Release 1.70", "c6": "Release 1.70", "c4": "Travel", "c9": "Travel"][id] {
                 meta["threadGroup"] = ["id": .string(g), "name": .string(g)]
             }
-            // ALMA_DEV_THREADS_LED="c2,c6": chats that c1 leads.
+            // ALMA_DEV_THREADS_LED="c2,c6:c2": chats that c1 leads, and one
+            // that c2 does.
             // ALMA_DEV_THREADS_WORKING="c4": more chats at work.
             let env = ProcessInfo.processInfo.environment
-            if (env["ALMA_DEV_THREADS_LED"] ?? "").split(separator: ",").contains(Substring(id)) { meta["leadParentId"] = "c1" }
+            for led in (env["ALMA_DEV_THREADS_LED"] ?? "").split(separator: ",").map({ $0.split(separator: ":") }) where led.first.map(String.init) == id {
+                meta["leadParentId"] = .string(led.count > 1 ? String(led[1]) : "c1")
+            }
             if (env["ALMA_DEV_THREADS_WORKING"] ?? "").split(separator: ",").contains(Substring(id)) { o["isGenerating"] = true }
             if !meta.isEmpty { o["metadata"] = .object(meta) }
             return .object(o)

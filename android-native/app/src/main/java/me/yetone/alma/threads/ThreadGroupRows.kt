@@ -81,7 +81,8 @@ fun threadGroupRows(
         }
         val folded = isCollapsed(g.id)
         if (headed.add(g.id)) out.add(GroupedRow.Header(g, counts[g.id] ?: 1, folded))
-        for (it in b) if (!folded || it.thread.id == openId || it.thread.id in keep) out.add(GroupedRow.Thread(it, 1))
+        val shown = if (folded) releveled(b.filter { it.thread.id == openId || it.thread.id in keep }, b) else b
+        shown.mapTo(out) { GroupedRow.Thread(it, 1) }
     }
     return out
 }

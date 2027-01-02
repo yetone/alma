@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { HerdrService } from './index';
 import { grokComposer } from './core-status';
-import { SUBMIT_TRIES, breaksLine, clearDraftBytes, composerDraft, composerHolds, consoleLines, consolePastes, ensureSubmitted } from './submit';
+import { SUBMIT_TRIES, breaksLine, clearDraftBytes, composerDraft, composerHolds, consoleLines, consolePastes, dimPaste, dimPastes, ensureSubmitted } from './submit';
 
 // X: @Lemo369 — "in Alma's Herdr window a message sometimes fails with no
 // reaction, as if it was never sent, and has to be sent again". The Enter
@@ -104,6 +104,17 @@ describe('Grok Build (X: @lingran7031)', () => {
         expect(consolePastes('\x1b[200~one line\x1b[201~x')).toBe('\x1b[200~one line\x1b[201~x');
         expect(consolePastes('a\nb')).toBe('a\nb');
     });
+
+    it('pastes a long text into Dim in parts short enough to stay text', () => {
+        expect(dimPaste('hi')).toBe('\x1b[200~hi\x1b[201~');
+        expect(dimPaste('a\nb\nc\nd')).toBe('\x1b[200~a\nb\nc\x1b[201~\x1b[200~\nd\x1b[201~');
+        const long = `${'字'.repeat(450)}\n- one\n- two\n\n${'x y '.repeat(120)}\nend`;
+        const parts = [...dimPaste(long).matchAll(/\x1b\[200~([\s\S]*?)\x1b\[201~/g)].map((m) => m[1]);
+        expect(parts.join('')).toBe(long);
+        expect(parts.every((p) => [...p].length <= 200 && p.split('\n').length <= 3)).toBe(true);
+        expect(dimPastes('\x1b[200~a\nb\nc\nd\x1b[201~\r')).toBe('\x1b[200~a\nb\nc\x1b[201~\x1b[200~\nd\x1b[201~\r');
+        expect(dimPastes('\x1b[200~one line\x1b[201~x')).toBe('\x1b[200~one line\x1b[201~x');
+    });
 });
 
 /** An agent screen whose input box empties after the nth Enter (never, for Infinity). */
@@ -122,6 +133,41 @@ function agent(text: string, goesAfter: number) {
     };
     return { io, enters: () => enters, reads: () => reads };
 }
+
+/** The end of a Codex 0.180 screen: its box between two rules, its footer right under it. */
+const ruled = (held: string, over = '') => {
+    const rule = '─'.repeat(100);
+    return `• Working (5s • esc to interrupt)\n\n${over}${rule}\n› ${held}\n${rule}\n  GPT-6 Sol default fast · /w · first task\n  ← for agents · ? for shortcuts\n`;
+};
+
+describe('a Codex at work (alma-releases#1168)', () => {
+    it('reads its box between the rules, not the footer under it', () => {
+        expect(composerHolds(ruled('Ask Codex to do anything'), 'first task')).toBe(false);
+        expect(composerHolds(ruled('Ask Codex to do anything'), 'Codex')).toBe(false);
+        expect(composerHolds(ruled('second task'), 'second task')).toBe(true);
+    });
+
+    it('presses Enter when its box keeps the message, drawn a moment late', async () => {
+        let enters = 0;
+        let n = 0;
+        const screens = ['', ruled('Ask Codex to do anything'), ruled('second task')];
+        const io = {
+            busy: true,
+            read: async () => (enters ? ruled('Ask Codex to do anything') : screens[Math.min(n++, 2)]),
+            enter: async () => {
+                enters++;
+            },
+            sleep: async () => {},
+        };
+        expect(await ensureSubmitted(io, 'second task', 1_500)).toBe(true);
+        expect(enters).toBe(1);
+        n = 1;
+        enters = 0;
+        screens[2] = screens[1];
+        expect(await ensureSubmitted(io, 'second task', 1_500)).toBe(false);
+        expect(enters).toBe(0);
+    });
+});
 
 describe('ensureSubmitted', () => {
     it('leaves a message that went alone', async () => {

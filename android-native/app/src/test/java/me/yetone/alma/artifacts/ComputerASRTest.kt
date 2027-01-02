@@ -15,6 +15,7 @@ import me.yetone.alma.relay.TunnelBody
 import me.yetone.alma.support.JsonValue
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -154,6 +155,30 @@ class ComputerASRTest {
         quiet.take(tone(1.0))
         assertEquals("No words were heard. Try again.", said { quiet.finish() })
         assertEquals(1, asked)
+    }
+
+    /** The recording stays until its words are here. */
+    @Test fun theSameRecordingIsSentAgain() = runBlocking {
+        val heard = mutableListOf<Int>()
+        val pipe = ComputerPipe {
+            heard += it.size
+            if (heard.size == 1) throw ComputerSpeech.Failure("HTTP 500")
+            "好的"
+        }
+        assertFalse("nothing was said yet", pipe.canAskAgain)
+        pipe.take(tone(2.0))
+        assertEquals("HTTP 500", said { pipe.finish() })
+        assertTrue(pipe.canAskAgain)
+        assertEquals("好的", pipe.finish())
+        assertEquals(listOf(64_000, 64_000), heard)
+        assertFalse(pipe.canAskAgain)
+    }
+
+    /** A link that is down is named, not the system's own words for it. */
+    @Test fun aComputerOutOfReachIsSaid() {
+        val down = Computer(null, null)
+        assertEquals("Couldn't reach the computer", said { ComputerSpeech.words(tone(1.0), down) })
+        assertEquals(2, down.calls.size)
     }
 
     @Test fun stopEndsTheRequest() = runBlocking {

@@ -256,4 +256,9 @@ class ScreenVideoCounter {
     val surfacesUp: Int get() = up.size
     fun shown() { n.incrementAndGet() }
     fun surface(id: Any, isUp: Boolean) { if (isUp) up.add(id) else up.remove(id) }
+    /** What a surface shows right now, for the one that takes over from it. */
+    fun still(): android.graphics.Bitmap? = up.firstNotNullOfOrNull { (it as? ScreenStill)?.still() }
 }
+
+/** A surface whose picture can be read back. Main thread. */
+interface ScreenStill { fun still(): android.graphics.Bitmap? }

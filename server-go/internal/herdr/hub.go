@@ -253,6 +253,14 @@ func (h *HerdrHub) Join(l Listener) (initial []*jsonx.Object, leave func()) {
 	}
 }
 
+// SetAskedAt is where the hub learns since when a pane asks what it asks
+// now (HubState.AskedAt).
+func (h *HerdrHub) SetAskedAt(f func(paneID string) float64) {
+	h.mu.Lock()
+	h.state.AskedAt = f
+	h.mu.Unlock()
+}
+
 // SetPaneExtras is setPaneExtras.
 func (h *HerdrHub) SetPaneExtras(f func(paneID string, pane *jsonx.Object) *jsonx.Object) {
 	h.mu.Lock()
@@ -264,6 +272,13 @@ func (h *HerdrHub) SetPaneExtras(f func(paneID string, pane *jsonx.Object) *json
 func (h *HerdrHub) SetWorkspaceExtras(f func(workspaceID string, panes []any) *jsonx.Object) {
 	h.mu.Lock()
 	h.state.WorkspaceExtras = f
+	h.mu.Unlock()
+}
+
+// SetTabExtras gives the hub what lays Alma's own fields on the tabs.
+func (h *HerdrHub) SetTabExtras(f func(tabs, panes []any) []any) {
+	h.mu.Lock()
+	h.state.TabExtras = f
 	h.mu.Unlock()
 }
 

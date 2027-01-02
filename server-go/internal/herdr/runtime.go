@@ -151,6 +151,21 @@ type Runtime struct {
 
 	panes paneIndex // PaneSession's lookup
 
+	farAlmaOnce sync.Once
+	farAlma     *FarAlma // the other computers' Almas (faralma.go)
+
+	farMergeOnce sync.Once
+	farMerge     *farMerges // their parts of the lists that hold every chat (farmerge.go)
+
+	farStateOnce sync.Once
+	farStateKept *farStates // how they list their chats (farstate.go)
+	farNotes     farNotes   // what is being made here, for them (farcall.go)
+
+	archiveTurns atomic.Int64 // archiveTurn
+
+	farSocketOnce  sync.Once
+	farSocketLines *farSocketLines // this one's sockets there (farsockets.go)
+
 	// Accounts are the further logins of Claude Code and Codex.
 	Accounts *AgentAccounts
 
@@ -193,7 +208,8 @@ type Runtime struct {
 	// is what agy's task panels last said (ongoing.go).
 	Ongoing  *herdrtranscript.OngoingScan
 	agyCrons agyCronScreens
-	// agyQueue is the messages waiting in agy's panes (agy_queue.go).
+	// agyQueue is the messages waiting in the panes of agents that tell of
+	// them on their screens (agy_queue.go, codex_queue.go).
 	agyQueue agyQueues
 	// gate: no message goes into a pane whose queue is being taken back
 	// (queue_take.go).
@@ -407,7 +423,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 	}
 	r.Router = NewCallRouter(o.DataDir, oldCall, route, r.Hub.Backends, r.Hub.CurrentSnapshot, r.Hub.Redecorate)
 	r.Router.RawSnapshot = r.Hub.RawSnapshot
-	r.Router.Notify = r.Hub.Notify
+	r.Router.Notify = r.notify // farcall.go
 	r.Router.WorktreesDir = r.o.WorktreesDir
 	r.Router.GitPrefs = r.o.GitPrefs
 	r.Router.TuiFirst = r.o.NewWorkspacesOnTui
@@ -453,7 +469,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		}
 	}
 	r.Calls.Prompted = func(pane, text string) {
-		if p := r.PaneSession(pane); p != nil && (p.Val("agent") == "agy" || p.Val("agent") == "claude") {
+		if p := r.PaneSession(pane); p != nil && (p.Val("agent") == "agy" || p.Val("agent") == "claude" || p.Val("agent") == "codex") {
 			r.agyQueue.prompted(pane, text, r.o.Now())
 		}
 		if o.TabPrompted != nil {
@@ -537,7 +553,12 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 			}
 			r.Hub.Kick()
 		},
-		ObserveUsageLimit: r.Resume.ObserveUsageLimit,
+		ObserveUsageLimit: func(id string, info *UsageLimitInfo) *ScheduledResume {
+			if r.farKnown(id) {
+				return nil // its own Alma goes on with it (farstate.go)
+			}
+			return r.Resume.ObserveUsageLimit(id, info)
+		},
 		ScheduledResume:   r.Resume.Get,
 		ScheduledSend:     r.SchedSends.Get,
 		PermissionMode:    r.panePermissionMode,
@@ -560,6 +581,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		},
 	})
 	r.Resume.ClearHealth = r.Sources.Readers.ClearHealth
+	r.Calls.ForgetScreen = r.Sources.Readers.ClearHealth
 	r.Resume.Load()
 	r.SchedSends.Load()
 	namers := SessionNamersOptions{Call: oldCall, Now: r.o.Now, After: r.o.After}
@@ -569,8 +591,19 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		namers = r.sessionFinders(namers)
 	}
 	r.Namers = NewSessionNamers(namers)
-	r.Hub.SetPaneExtras(r.Sources.Extras)
-	r.Hub.SetWorkspaceExtras(r.Router.WorkspaceExtras)
+	r.Hub.SetPaneExtras(func(id string, pane *jsonx.Object) *jsonx.Object {
+		return r.farExtras(id, pane, r.Sources.Extras(id, pane))
+	})
+	r.Hub.SetAskedAt(func(id string) float64 {
+		if r.CoreSource == nil || !isCoreID(id) {
+			return 0
+		}
+		return r.CoreSource.Status.BlockedAt(fromCoreID(id))
+	})
+	r.Hub.SetTabExtras(r.farLabelTabs)
+	r.Hub.SetWorkspaceExtras(func(id string, panes []any) *jsonx.Object {
+		return r.farSpaceExtras(id, panes, r.Router.WorkspaceExtras(id, panes))
+	})
 	r.PhoneAlerts = &PhoneAlertGate{}
 	r.phoneSeenFile = filepath.Join(o.DataDir, "phone-seen")
 	r.phoneSeen.Store(fileExists(r.phoneSeenFile))
@@ -678,7 +711,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		IsSnoozed:           r.waitsForLimit,
 		ObserveUsageLimitScreen: func(id, screen string) bool {
 			ul := ParseScreenUsageLimit(screen, time.UnixMilli(int64(r.o.Now())))
-			if ul == nil {
+			if ul == nil || r.farKnown(id) {
 				return false
 			}
 			if sr := r.Resume.ObserveUsageLimit(id, ul); sr != nil {

@@ -54,6 +54,20 @@ func (k *hdtPicture) paintNew(said any) bool {
 	return true
 }
 
+// hdtRoom is the room e had for its picture when it was last laid out, and
+// has the view built again once e is laid out in another: the picture alone
+// being painted anew, a window gone full screen would go on showing it
+// fitted to the old one.
+func (a *App) hdtRoom(e ui.Element) ui.Rect {
+	was := e.LayoutBounds()
+	e.Draw(func(_ *ui.Painter, r ui.Rect) {
+		if r.W != was.W || r.H != was.H {
+			a.hdtRedraw()
+		}
+	})
+	return e.Bounds()
+}
+
 // hdtPaintPicture draws *img in r. take takes the newest picture into it as
 // it is painted, so one no frame came for is never decoded, and says
 // whether the view has to be built with it: its size is another.

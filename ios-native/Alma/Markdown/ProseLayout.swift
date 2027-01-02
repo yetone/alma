@@ -120,6 +120,8 @@ final class ProseLayout {
         self.doc = doc
         self.width = width
         self.metrics = metrics
+        // As tall at every line as the Text that will stand there.
+        let under = doc.font.map { ThinkingLook.leading($0, scale: scale) } ?? 0
         var y: CGFloat = 0
         for (i, l) in doc.leaves.enumerated() {
             let w = max(1, width - l.inset)
@@ -144,7 +146,7 @@ final class ProseLayout {
                 let bottom = k == leaf.lines.count - 1 ? y + leaf.height : y + (line.box.maxY * scale).rounded(.up) / scale
                 lines.append(Line(fragment: line.fragment, start: l.start + line.base + line.range.location,
                                   end: l.start + line.base + NSMaxRange(line.range), base: l.start + line.base,
-                                  box: line.box.offsetBy(dx: l.inset, dy: y), bottom: bottom, baseline: y + line.baseline, text: line.text))
+                                  box: line.box.offsetBy(dx: l.inset, dy: y), bottom: bottom - under, baseline: y + line.baseline, text: line.text))
             }
             y += leaf.height
         }

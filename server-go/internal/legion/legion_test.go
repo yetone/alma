@@ -992,6 +992,9 @@ func TestBattle(t *testing.T) {
 	if at(ask, "from") != "charlie" || at(ask, "text") != q || r.pushes[len(r.pushes)-1][1] != q {
 		t.Fatal(ask, r.pushes)
 	}
+	if w := r.svc.Waiting(); len(w) != 0 {
+		t.Fatalf("its own chat asks: %+v", w)
+	}
 	if _, err := r.svc.Answer(ctx, obj("op", opID, "ask", at(ask, "id"), "answer", "Bearer")); err != nil {
 		t.Fatal(err)
 	}
@@ -1220,6 +1223,9 @@ func TestOverBudget(t *testing.T) {
 	}
 	if at(ask, "text") != "Over budget: $2.00 of $1." {
 		t.Fatal(at(ask, "text"))
+	}
+	if w := r.svc.Waiting(); len(w) != 1 || w[0].Op != opID || w[0].Lead != "herdr:p1" && w[0].Lead != "alma:T1" || w[0].From != "" || w[0].Words || w[0].Ask.Text != at(ask, "text") {
+		t.Fatalf("%+v", w)
 	}
 	if _, err := r.svc.Answer(ctx, obj("op", opID, "ask", at(ask, "id"), "answer", "raise")); err != nil {
 		t.Fatal(err)

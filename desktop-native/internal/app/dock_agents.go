@@ -111,7 +111,7 @@ func (a *App) artAgentPanes(s *artState) []artAgentPane {
 		if tree == nil {
 			var tasks []outTask
 			if ts := a.states[cur]; ts != nil && ts.data != nil {
-				_, tasks = a.artOutputs(s, cur, ts.data.Messages)
+				_, tasks = a.artOutputs(s, cur, ts.data.Messages, false)
 			}
 			return []artAgentPane{{
 				id:      cur,
@@ -126,7 +126,7 @@ func (a *App) artAgentPanes(s *artState) []artAgentPane {
 		for i, id := range leaves {
 			var tasks []outTask
 			if ts := a.states[id]; ts != nil && ts.data != nil {
-				_, tasks = a.artOutputs(s, id, ts.data.Messages)
+				_, tasks = a.artOutputs(s, id, ts.data.Messages, false)
 			}
 			out = append(out, artAgentPane{
 				id:      id,
@@ -152,7 +152,7 @@ func (a *App) artAgentPanes(s *artState) []artAgentPane {
 		if hs.store != nil && hs.key == sel.HostID+":"+sel.Pane.ID {
 			ps := hs.pane(sel)
 			st := hs.store.State()
-			_, tasks = a.hdcOutputs(ps, herdr.WithCommandEchoes(st.Items, st.Queued, ps.echoes))
+			_, tasks = a.hdcOutputs(ps, herdr.WithCommandEchoes(st.Items, st.Queued, ps.echoes), false)
 		}
 		return []artAgentPane{{
 			id:      cur,
@@ -176,7 +176,7 @@ func (a *App) artAgentPanes(s *artState) []artAgentPane {
 		var tasks []outTask
 		if spSt != nil && spSt.store != nil && spPs != nil {
 			st := spSt.store.State()
-			_, tasks = a.hdcOutputs(spPs, herdr.WithCommandEchoes(st.Items, st.Queued, spPs.echoes))
+			_, tasks = a.hdcOutputs(spPs, herdr.WithCommandEchoes(st.Items, st.Queued, spPs.echoes), false)
 		}
 		out = append(out, artAgentPane{
 			id:      id,

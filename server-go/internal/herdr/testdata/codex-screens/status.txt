@@ -1,0 +1,32 @@
+
+  >_ OpenAI Codex (v0.180.0)
+     /Volumes/Example Outer Disk 2TB One/dev/tmp-ux/cxq/work
+  permissions: YOLO mode
+
+
+› hello there
+
+
+• reply 1
+
+  Worked for <1s • 10:51 AM
+
+
+
+
+
+
+
+
+  >_ Session status                                                                       v0.180.0
+
+   Overview   Configuration   Session
+
+  Model:               GPT-6 Sol (reasoning medium, summaries auto)
+  Token usage:         12 total  (10 input + 2 output)
+  Context window:      [████████████████████] 100% left (12 used / 258K)
+  Limits:              not available for this account
+
+
+  ←/→ tabs · ↑/↓/j/k select · c copy all · esc close
+

@@ -112,7 +112,7 @@ enum OrientationLock {
     /// before the turn (or an orientation, which an iPhone Duo's inner
     /// display, landscape by nature, does not report as the shape).
     static var isSideways: Bool {
-        guard let b = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.windows.first?.bounds }).first else { return false }
+        guard let b = AppScenes.mains.compactMap({ $0.windows.first?.bounds }).first else { return false }
         return b.width > b.height
     }
 
@@ -136,7 +136,7 @@ enum OrientationLock {
 @MainActor
 enum AppWindow {
     static var current: UIWindow? {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scenes = AppScenes.mains
         return scenes.lazy.compactMap(\.keyWindow).first ?? scenes.lazy.compactMap(\.windows.first).first
     }
     static var size: CGSize { current?.bounds.size ?? CGSize(width: 393, height: 852) }

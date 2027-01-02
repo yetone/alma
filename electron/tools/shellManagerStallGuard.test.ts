@@ -12,6 +12,23 @@ import { runForegroundCommand } from './shellManager';
 // deadline and gets to block for it), the guard becomes reachable -- so a
 // caller that named a deadline must be able to turn it off.
 
+describe('foreground time limit', () => {
+    // Without the number the model ran the command again with the same limit (#1629).
+    it('says which limit ended the command and what to do instead', async () => {
+        const run = (await runForegroundCommand('echo started; sleep 20', 1_000, undefined, {})) as { timedOut: boolean; stdout: string; stderr: string };
+        expect(run.timedOut).toBe(true);
+        expect(run.stdout).toContain('started');
+        expect(run.stderr).toBe(
+            '\n[alma] Process killed: it ran past its limit of 1000ms (timeout_ms, at most 600000); work that needs longer than that belongs in run_in_background'
+        );
+    }, 20_000);
+
+    it('says nothing of a limit when the command ended by itself', async () => {
+        const run = (await runForegroundCommand('echo done >&2; exit 3', 10_000, undefined, {})) as { timedOut: boolean; stderr: string };
+        expect(run).toMatchObject({ timedOut: false, stderr: 'done\n' });
+    }, 20_000);
+});
+
 describe('foreground stall guard', () => {
     it('kills a silent command at 90s by default', async () => {
         const result = await runForegroundCommand('sleep 200', 300_000, undefined, {});

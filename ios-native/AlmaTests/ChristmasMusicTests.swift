@@ -267,6 +267,24 @@ final class ChristmasMusicTests: XCTestCase {
         music.toggle()
         UserDefaults.standard.removeObject(forKey: ChristmasMusic.mutedKey)
     }
+
+    /// A phone that played last Christmas holds another recording, under the
+    /// name the tune's file had then: never that one again.
+    func testLastYearsRecordingIsNotPlayed() throws {
+        let caches = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
+        let dir = caches.appendingPathComponent("christmas", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: caches) }
+        let old = dir.appendingPathComponent("jingle-bells.m4a")
+        try Data("old".utf8).write(to: old)
+        let file = ChristmasTune.place(in: caches)
+        XCTAssertNotEqual(file.lastPathComponent, old.lastPathComponent)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: old.path), "it goes")
+        try Data("new".utf8).write(to: file)
+        XCTAssertEqual(ChristmasTune.place(in: caches), file)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "the tune stays")
+    }
 }
 
 private final class SilentPipe: DictationPipe, @unchecked Sendable {

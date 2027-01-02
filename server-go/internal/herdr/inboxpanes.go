@@ -20,16 +20,34 @@ type InboxPane struct {
 	Title, Project string
 	Cwd            string
 	Tab, Workspace string
-	Muted          bool
+	// Mesh names its terminal the same on every computer whose hc lists it
+	// (MeshOf), "" while that isn't known.
+	Mesh string
 	// Quota is one that stopped for its limit: every client says so already.
 	Quota bool
 	// Later is when it comes back by itself, 0 for not put off; LaterAsked is
 	// the panes of its chat that asked something when it was.
 	Later      int64
 	LaterAsked []string
+	// DoneAsked is the panes of its chat that asked something when it was
+	// marked Done: the user lets those questions be.
+	DoneAsked []string
+	// Asleep is one put to sleep: idle, whether it was read or not.
+	Asleep bool
+	// Cut is one whose agent is connecting again: blocked, though it asks
+	// nothing and began nothing.
+	Cut bool
+	// Away is one that isn't in the snapshot now, as it last was: the inbox's
+	// own, never InboxPanes'.
+	Away bool
 }
 
+// Computer is the name of the other computer the pane is on, "" for this one.
+func (p *InboxPane) Computer() string { return MachineOf(strings.TrimPrefix(p.ID, "hc:")) }
+
 // InboxPanes reads the agents' panes of the hub's snapshot; false without one.
+// The muted ones too: muting stops notifications, and the inbox is where what
+// they would have said is found.
 func (s *Service) InboxPanes() ([]InboxPane, bool) {
 	snap := s.snapshotNow()
 	if snap == nil {
@@ -43,6 +61,7 @@ func (s *Service) InboxPanes() ([]InboxPane, bool) {
 		}
 	}
 	later, asked := s.laterAskedNow()
+	_, doneAsked := s.doneAskedNow()
 	tabs := tabNames(snap)
 	var out []InboxPane
 	for _, v := range list {
@@ -52,6 +71,9 @@ func (s *Service) InboxPanes() ([]InboxPane, bool) {
 		}
 		x := InboxPane{ID: jsonx.ToString(p.Val("pane_id")), Agent: strVal(p, "agent"), Status: strVal(p, "agent_status"),
 			Tab: strVal(p, "tab_id"), Workspace: strVal(p, "workspace_id"), Cwd: strVal(p, "cwd")}
+		if isCoreID(x.ID) {
+			x.Mesh, _, _ = MeshOf(fromCoreID(x.ID), strVal(p, "machine_id"))
+		}
 		x.Up = up[x.ID]
 		if x.Up == "" {
 			x.Up = strVal(p, "parent_pane_id")
@@ -59,12 +81,14 @@ func (s *Service) InboxPanes() ([]InboxPane, bool) {
 		if x.Up == x.ID {
 			x.Up = ""
 		}
-		x.Muted = s.Muted(x.Workspace, x.Tab)
+		x.Asleep = jsonx.Truthy(p.Val("sleeping"))
+		x.Cut = p.Val("disconnected") != nil
 		x.Quota = p.Val("usage_limit") != nil || s.Runtime != nil && s.Runtime.waitsForLimit(x.ID)
 		x.Later = later[x.Tab]
 		if x.Later > 0 {
 			x.LaterAsked = asked[x.Tab]
 		}
+		x.DoneAsked = doneAsked[x.Tab]
 		for _, w := range asAnyList(ccGet(snap, "workspaces")) {
 			if ccGet(w, "workspace_id") == p.Val("workspace_id") {
 				x.Project = strVal(objOf(w), "label")
@@ -86,6 +110,7 @@ func (s *Service) InboxMark() string {
 	}
 	var b strings.Builder
 	later, _ := s.laterAskedNow()
+	_, doneAsked := s.doneAskedNow()
 	tabs := tabNames(snap)
 	for _, v := range asAnyList(ccGet(snap, "panes")) {
 		p := objOf(v)
@@ -93,8 +118,8 @@ func (s *Service) InboxMark() string {
 			continue
 		}
 		status, tab, ws := strVal(p, "agent_status"), strVal(p, "tab_id"), strVal(p, "workspace_id")
-		fmt.Fprintf(&b, "%s %s %s %s %s %t %t %d", jsonx.ToString(p.Val("pane_id")), status, tab, ws, strVal(p, "parent_pane_id"),
-			p.Val("usage_limit") != nil, s.Muted(ws, tab), later[tab])
+		fmt.Fprintf(&b, "%s %s %s %s %s %s %t %d %q", jsonx.ToString(p.Val("pane_id")), strVal(p, "machine_id"), status, tab, ws, strVal(p, "parent_pane_id"),
+			p.Val("usage_limit") != nil, later[tab], doneAsked[tab])
 		for _, name := range []string{tabs[tab], strVal(p, "label"), strVal(p, "turn_title")} {
 			fmt.Fprintf(&b, " %q", name)
 		}
@@ -104,6 +129,33 @@ func (s *Service) InboxMark() string {
 		b.WriteByte('\n')
 	}
 	return b.String()
+}
+
+// CoreID is the permanent id of this computer's own herdr-core: what the Mesh
+// of a terminal that lives here begins with. "" while unknown.
+func (s *Service) CoreID() string {
+	if s.Runtime == nil || s.Runtime.CoreIds == nil {
+		return ""
+	}
+	return s.Runtime.CoreIds.Of("self") // an address with no machine in it
+}
+
+// Listed is whether the snapshot has the pane, an agent in it or not.
+func (s *Service) Listed(pane string) bool {
+	return s.Runtime != nil && s.Runtime.Hub != nil && s.Runtime.PaneSession(pane) != nil
+}
+
+// LookedAt is whether Herdr.app showed the user the pane's terminal after at.
+func (s *Service) LookedAt(pane string, at int64) bool {
+	return s.Runtime != nil && s.Runtime.lookedAt(pane, at)
+}
+
+func (rt *Runtime) lookedAt(pane string, at int64) bool {
+	if rt.CoreSource == nil {
+		return false
+	}
+	seenAt, terms := rt.CoreSource.seen()
+	return terms[strings.TrimPrefix(pane, "hc:")] && int64(seenAt) >= at
 }
 
 func tabNames(snap any) map[string]string {
@@ -120,7 +172,7 @@ var (
 	unnamedTab = lazyre.New(`(?i)^(\d+|tab \d+)$`)
 	// unnamedTitle is a terminal title that names only the agent, the shell or
 	// a path (the desktop's genericTitle, internal/herdr/types.go).
-	unnamedTitle = lazyre.New(`(?i)^(lead mode is (on|off) for this conversation.*|<?lead-report>.*|claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|hermes|codebuddy( code)?|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\.*|.*\.exe( .*)?)$`)
+	unnamedTitle = lazyre.New(`(?i)^(lead mode is (on|off) for this conversation.*|<?lead-report>.*|claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|hermes|codebuddy( code)?|dim|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\.*|.*\.exe( .*)?)$`)
 )
 
 // chatName is what the clients' lists call an agent's chat: the name someone

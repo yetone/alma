@@ -182,6 +182,7 @@ func (a *App) w6SkillResult(c *ui.Context, p *theme.Palette, md string) {
 	s := a.msgMarkdown(p)
 	if w6Skill.of != s.prose.Theme {
 		msgCopyOptions(&w6Skill.opts, &s.prose)
+		w6Skill.opts.OnLinkClick = a.almaLinkClick(s.prose.OnLinkClick)
 		th := *s.prose.Theme
 		th.FontSize = textSm
 		th.LineHeight = lhSm

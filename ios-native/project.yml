@@ -141,12 +141,23 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         # herdr's agents on the lock screen and in the Dynamic Island (AlmaWidgets).
         NSSupportsLiveActivities: true
-        NSCameraUsageDescription: Alma uses the camera to scan the pairing QR code shown on your Mac.
-        NSPhotoLibraryUsageDescription: Alma attaches images from your photo library to chat messages.
+        # A computer's silent push: the number on the icon and the
+        # notifications already answered follow its inbox (InboxPush).
+        # audio: a computer's screen in Picture in Picture, its picture and
+        # sound going on over other apps (SystemPiP). Everything else stops
+        # as the app leaves the screen (OffScreenSound).
+        UIBackgroundModes: [remote-notification, audio]
+        # Windows on an iPad: Alma in one, a computer's screen in its own
+        # beside it (ScreenWindow). A second Alma is turned away (MainWindow).
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+        NSCameraUsageDescription: Alma uses the camera to scan the pairing code on your computer and to take photos you add to a message.
+        NSPhotoLibraryUsageDescription: Alma adds the photos and videos you choose to your messages.
         NSPhotoLibraryAddUsageDescription: Alma saves images from chats to your photo library when you ask it to.
-        NSMicrophoneUsageDescription: Alma listens so you can dictate text onto your Mac.
-        NSSpeechRecognitionUsageDescription: Alma turns your voice into text to type on your Mac.
-        NSLocalNetworkUsageDescription: Alma connects to your Mac on the local network to sync chats and stream responses.
+        NSMicrophoneUsageDescription: Alma uses the microphone while you dictate text or record a voice message.
+        NSSpeechRecognitionUsageDescription: Alma turns what you dictate into text for your messages and your computer.
+        NSLocalNetworkUsageDescription: Alma connects straight to your computer on the local network to show your chats and agents and stream replies.
+        # These, in Chinese and Korean: Resources/*.lproj/InfoPlist.strings.
         # The direct road is ws:// to the Mac's LAN or tailnet address, end-to-end
         # encrypted with keys from the pairing code. Tailscale's 100.64/10 is not
         # local to ATS, and NSAllowsLocalNetworking would switch this one off.

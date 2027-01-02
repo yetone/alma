@@ -41,6 +41,25 @@ final class Lightbox {
     }
 }
 
+extension View {
+    /// A sheet's own full-screen viewer. The page under a sheet can't open
+    /// its viewer over it: a tap on a picture in there did nothing.
+    func opensPictures() -> some View { modifier(OwnLightbox()) }
+}
+
+private struct OwnLightbox: ViewModifier {
+    @State private var lightbox = Lightbox()
+
+    func body(content: Content) -> some View {
+        content
+            .environment(lightbox)
+            .fullScreenCover(item: $lightbox.item) { item in
+                ImageLightboxView(item: item, dismiss: { lightbox.item = nil })
+                    .presentationBackground(.clear)
+            }
+    }
+}
+
 struct ImageLightboxView: View {
     let item: Lightbox.Item
     let dismiss: () -> Void

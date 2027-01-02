@@ -25,6 +25,9 @@ import (
 type artFilesState struct {
 	// pending is a path artOpenFile asked to show, opened once the tree is in.
 	pending string
+	// pendingKept: the chat's own file from before, not one asked for now;
+	// pendingFolded: with the file tree folded away, as it was left.
+	pendingKept, pendingFolded bool
 	// extClient overrides s.cl(a) when previewing an external absolute path
 	// clicked in a split-screen pane from another host.
 	extClient *api.Client
@@ -591,7 +594,7 @@ func (a *App) artOpenPending(s *artState) {
 		return
 	}
 	raw := st.pending
-	st.pending = ""
+	st.pending, st.pendingKept = "", false
 	// may climb out of it ("../../x.md"), which the workspace route refuses.
 	p := c1ArtDockPath(raw, s.wsPath)
 	if st.gotoLine > 0 && st.gotoPath == raw {
@@ -603,9 +606,10 @@ func (a *App) artOpenPending(s *artState) {
 		return
 	}
 	a.w5ArtAfterReveal(s, raw) // w5_resources.go: an end card's preview folds the explorer
-	if extNoWS {
+	if extNoWS || st.pendingFolded {
 		a.artSetExplorerCollapsed(s, true)
 	}
+	st.pendingFolded = false
 	if st.view.path == p && !st.view.missing && !st.editing {
 		// A link opens what the file holds now. The open one was kept: a
 		// file outside the workspace (~/.config/alma/MEMORY.md) has no
@@ -702,8 +706,9 @@ func (a *App) artSetExplorerCollapsed(s *artState, v bool) {
 // artUnfoldOnFiles unfolds the explorer when the user brings up the Files
 // tab: a tab, the rail, the tab menu, or ⌘⌥B onto Files.
 func (a *App) artUnfoldOnFiles(s *artState, tab string) {
-	if tab == artTabFiles && s.explorerCollapsed {
+	if tab == artTabFiles {
 		a.artSetExplorerCollapsed(s, false)
+		s.files.pendingFolded = false
 	}
 }
 

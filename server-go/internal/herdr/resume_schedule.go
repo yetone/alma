@@ -551,6 +551,27 @@ func (rs *ResumeScheduler) Cancel(paneID string) bool {
 	return ok
 }
 
+// leave drops the resume this computer armed by itself for a chat another
+// one's Alma looks after, one set by hand stays. It is called by the hub, so
+// it asks for no redecorate.
+func (rs *ResumeScheduler) leave(paneID string) {
+	if rs == nil {
+		return
+	}
+	rs.mu.Lock()
+	e := rs.items[paneID]
+	if e == nil || !e.info.Auto {
+		rs.mu.Unlock()
+		return
+	}
+	if e.timer != nil {
+		e.timer.Stop()
+	}
+	delete(rs.items, paneID)
+	rs.mu.Unlock()
+	rs.saveAsync()
+}
+
 // CancelBecauseWorking cancels any pending resume when the pane starts working
 // and resets incident dismissal/run counters once work is sustained (retaining
 // fired/autoRuns on a rapid working->blocked bounce within 60s of auto-fire).

@@ -594,6 +594,9 @@ func (a *App) srcAlmaElement(dest string, l ui.Element) {
 	}
 	card := s.cards[dest]
 	if card == nil {
+		if l.Clicked() {
+			a.almaLinkOpen(dest) // alma_links.go: a page, or a word that there is none
+		}
 		return
 	}
 	v := float32(0)
@@ -607,22 +610,12 @@ func (a *App) srcAlmaElement(dest string, l ui.Element) {
 }
 
 // srcPlainElement is a plain alma:// link's click: the deep link it is
-// (a reference reads in the dock's Mentions, a card navigates).
+// (alma_links.go).
 func (a *App) srcPlainElement(uri string, l ui.Element) {
 	// wrap-anywhere font-medium text-primary underline
 	l.Cursor(ui.CursorPointer).Tooltip(uri).Underline().FontWeight(500)
-	if !l.Clicked() {
-		return
-	}
-	if a.sessionLinkOpen(uri) { // a conversation's link goes to it
-		return
-	}
-	if ref, ok := srcParseRef(uri); ok {
-		a.artMentionOpenEphemeral(&artMentionToken{URI: uri, Kind: ref.kind})
-		return
-	}
-	if card := a.srcAlmaCard(uri, ""); card != nil {
-		card.open()
+	if l.Clicked() {
+		a.almaLinkOpen(uri)
 	}
 }
 

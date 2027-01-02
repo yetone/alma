@@ -122,7 +122,7 @@ alma board overview                                              # cross-project
 
 - When verifying a continuous metric (latency, bundle size, `val_bpb`, error count), Alma keeps every improvement (with Simplicity Bias against bloated noise gains) and cleanly resets regressions to the last kept commit while archiving the undone diff under `refs/alma/attempts/<cardId>/<seq>` so the user can still inspect it later.
 - Never modify `frozenPaths` declared by the verification contract; Alma rejects out-of-scope edits before running verification.
-- Boards accept all Herdr coding agents (`claude`, `codex`, `pi`, `omp`, `amp`, `opencode`, `devin`, `hermes`, `agy`, `grok`, `codebuddy`), `alma`, and `acp:<name>`, plus `--worktree-base <ref>` and per-card `--worktree new|reuse|none`.
+- Boards accept all Herdr coding agents (`claude`, `codex`, `pi`, `omp`, `amp`, `opencode`, `devin`, `hermes`, `agy`, `grok`, `codebuddy`, `dim`), plus `--worktree-base <ref>` and per-card `--worktree new|reuse|none`.
 
 ## Telling the user
 

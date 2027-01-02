@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -29,7 +30,10 @@ import (
 // PromptInputTextarea's image paste, and PromptInputAttachments' chips
 // (src/components/ai-elements/prompt-input.tsx).
 
-const cmpMaxBytes = 10 << 20 // DEFAULT_MAX_SIZE_MB
+// cmpMaxBytes is the largest picture file that is read and drawn smaller to
+// be sent. It was 10 MB and a larger one was refused, though the same
+// picture pasted went in; a larger one now goes as a file, by its path.
+const cmpMaxBytes = 40 << 20
 
 // cmpMediaType is getFileMediaType: the type by extension.
 func cmpMediaType(name string) string {
@@ -128,6 +132,9 @@ func (a *App) cmpAddPath(key, path string) {
 		return
 	}
 	mt := cmpMediaType(name)
+	if cmpBitmap(mt) && st.Size() > cmpMaxBytes {
+		mt = "application/octet-stream"
+	}
 	if !cmpBitmap(mt) && (a.rcRemote() || webFileUI) {
 		a.rcAttachFile(key, path, name, mt, st.Size()) // remote chat or browser tab (rc_files.go)
 		return
@@ -138,16 +145,17 @@ func (a *App) cmpAddPath(key, path string) {
 		})
 		return
 	}
-	if st.Size() > cmpMaxBytes {
-		a.update(func() { a.showError(fmt.Sprintf("File %q exceeds 10MB limit", name)) })
-		return
-	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		a.update(func() { a.showError(fmt.Sprintf("Failed to attach %q. Please try again.", name)) })
+		a.update(func() { a.cmpAttachFailed(name) })
 		return
 	}
 	a.cmpAddImageOr(key, name, data, "image/jpeg", st.Size(), path)
+}
+
+// cmpAttachFailed says that the file of this name was not attached.
+func (a *App) cmpAttachFailed(name string) {
+	a.showError(i18n.T("chat.attachFailedToast", "Couldn't attach {{name}}. Please try again.", "name", name))
 }
 
 // cmpAddImage is compressAndUploadImage: down to 2000×2000 at most (a
@@ -171,7 +179,7 @@ func (a *App) cmpAddImageOr(key, name string, data []byte, mediaType string, siz
 	a.update(func() { ph = a.ux24Placeholder(key, name, mediaType, size) })
 	fail := func() {
 		a.update(func() {
-			a.showError(fmt.Sprintf("Failed to attach %q. Please try again.", name))
+			a.cmpAttachFailed(name)
 			a.ux24Failed(key) // before the removal could send without it
 			if ph != nil {
 				a.cmpRemoveAtt(key, ph.id)
@@ -366,7 +374,8 @@ func (a *App) cmpPaste(svc ui.Services, key, text string) bool {
 		return a.sessionLinkPaste(key, text)
 	}
 	// w4_composer.go: any image/* the clipboard holds, else its PNG.
-	mt, data, ok := w4ClipImage(svc.ClipboardFormats(), func(f transfer.Format) ([]byte, error) {
+	formats := svc.ClipboardFormats()
+	mt, data, ok := w4ClipImage(formats, func(f transfer.Format) ([]byte, error) {
 		return svc.ReadClipboardData(f).Read(f)
 	})
 	name := "image.png"
@@ -375,6 +384,13 @@ func (a *App) cmpPaste(svc ui.Services, key, text string) bool {
 	} else {
 		var err error
 		if data, err = svc.ReadClipboardData(transfer.PNG).Read(transfer.PNG); err != nil || len(data) == 0 {
+			// A picture is there and can't be had: said, where the key seemed
+			// to do nothing (GitHub: #1351).
+			if slices.ContainsFunc(formats, func(f transfer.Format) bool { return strings.HasPrefix(string(f), "image/") }) {
+				log.Printf("paste: the clipboard's picture %q: %v", formats, err)
+				a.showError(i18n.T("chat.pasteImageUnreadable", "Couldn't read the picture on the clipboard. Save it as a file and attach that."))
+				return true
+			}
 			return false
 		}
 		mt = "image/png"

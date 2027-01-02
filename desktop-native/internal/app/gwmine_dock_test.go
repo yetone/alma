@@ -10,8 +10,6 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
-
-	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
 // The Windows report (0.4.501, 1280/1362/2560 wide): with the dock open,
@@ -33,7 +31,7 @@ func TestDockTabBarClearsWindowControls(t *testing.T) {
 						tt.Frame()
 					}
 					dockShot(t, tt, name)
-					pin := narrowFind(t, tt, i18n.T("artifactsUi.dockPin", "Keep open for this chat"))
+					fill := narrowFind(t, tt, a.artFillLabel(false))
 					closes := tt.FindAll("Close")
 					if goos == "darwin" {
 						// No controls there: the bar keeps its 9.75 px-3 end.
@@ -51,7 +49,7 @@ func TestDockTabBarClearsWindowControls(t *testing.T) {
 						t.Fatalf("want the dock's and the window's Close, got %+v", closes)
 					}
 					dockClose := closes[0]
-					for _, r := range []ui.Rect{pin, dockClose} {
+					for _, r := range []ui.Rect{fill, dockClose} {
 						if r.X+r.W > min.X {
 							t.Errorf("dock header button %+v runs under the window controls from x=%.1f", r, min.X)
 						}

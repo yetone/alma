@@ -1,11 +1,22 @@
 package me.yetone.alma.agents
 
 import java.text.Normalizer
+import me.yetone.alma.support.JsonValue
 
 /** The agents list's search: a chat matches when every word typed is in
  *  what its row says (the title, the line under it, the agent) or in its
  *  workspace's name, ignoring case and accents. */
 object AgentSearch {
+    /** What a search found in a chat's own words: the words around the
+     *  match. `apart`: no one message holds every word, the chat's messages
+     *  do between them; such a chat comes after the others. */
+    data class Said(val snippet: String, val apart: Boolean = false) {
+        companion object {
+            /** One of an answer's `hits`; null without words. */
+            fun from(hit: JsonValue): Said? = hit["snippet"]?.string?.let { Said(it, hit["apart"]?.bool == true) }
+        }
+    }
+
     private val marks = Regex("\\p{M}+")
     private val space = Regex("\\s+")
 

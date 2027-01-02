@@ -632,9 +632,10 @@ func (a *App) cardPublishShare(key string, in *bpgInput, meta bpgCardMeta, dark 
 				if err == nil {
 					err = fmt.Errorf("share failed")
 				}
-				msg := st.setErr(skey, err)
+				// Said in the panel it opens, under the button that was
+				// pressed; a toast over it said the same twice.
+				st.setErr(skey, err)
 				st.openKey = skey
-				a.showToast(msg)
 				return
 			}
 			if res.SourceKey == "" {
@@ -894,6 +895,10 @@ func (a *App) bpCardFrame(c *ui.Context, p *theme.Palette, key string, in *bpgIn
 		title = T("cards.untitled", "Interactive Card")
 	}
 
+	closeErr := func() {
+		st.openKey = ""
+		st.clearErr(skey)
+	}
 	toggleBar := func() {
 		if expanded {
 			st.openKey = ""
@@ -1007,9 +1012,12 @@ func (a *App) bpCardFrame(c *ui.Context, p *theme.Palette, key string, in *bpgIn
 							}
 						})
 						if shareBtn.Clicked() && !busy {
-							if share == nil {
+							switch {
+							case share == nil && expanded && errText != "":
+								closeErr() // the button that opened it closes it (GitHub: alma-releases#1149)
+							case share == nil:
 								a.cardPublishShare(key, in, meta, p.Dark, 0)
-							} else {
+							default:
 								toggleBar()
 							}
 						}
@@ -1041,6 +1049,18 @@ func (a *App) bpCardFrame(c *ui.Context, p *theme.Palette, key string, in *bpgIn
 							}
 							if bpCardMiniBtn(c.Key("offline-err"), p, bpgIcDownload, T("cards.saveHtml", "Save HTML"), false).Clicked() {
 								a.cardExportOffline(in, meta, p.Dark)
+							}
+							x := ui.ButtonBase(c.Key("err-close")).Size(chatToolbar, chatToolbar).Radius(6).
+								AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
+								Label(T("common.close", "Close"))
+							xfg := p.MutedForeground
+							if x.Hovered() {
+								x.Background(p.Accent.Alpha(0.8))
+								xfg = p.Foreground
+							}
+							x.Children(func() { ui.Icon(c, hdsIX).Size(13, 13).TextColor(xfg) })
+							if x.Clicked() {
+								closeErr()
 							}
 						})
 					})

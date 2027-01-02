@@ -400,6 +400,10 @@ const REFRESH_TIMEOUT_MS = 30_000;
 // refresh, but never longer than this; past it they get the heuristics and the
 // refresh keeps going in the background.
 const NO_CACHE_WAIT_MS = 10_000;
+// The same for a route that only lists what is stored, and for every caller
+// when the last refresh failed: where models.dev is out of reach, nobody waits
+// 10 seconds for it again and again.
+const SHORT_WAIT_MS = 800;
 
 // Backoff after a failed models.dev fetch. Without this, a failure leaves
 // `capabilitiesCache` null, so `ensureCacheLoaded()` takes its "no cache at all,
@@ -415,6 +419,7 @@ const FETCH_RETRY_BACKOFF_MS = 5 * 60 * 1000; // 5 minutes between failed attemp
 
 let capabilitiesCache: CapabilitiesCache | null = null;
 let fetchPromise: Promise<void> | null = null;
+let refreshStartedAt = 0;
 let dbCacheLoaded = false;
 let lastFetchFailureAt = 0;
 
@@ -667,6 +672,7 @@ async function fetchCapabilitiesFromApi(): Promise<void> {
  */
 function startRefresh(): Promise<void> {
     if (!fetchPromise) {
+        refreshStartedAt = Date.now();
         const refresh = fetchCapabilitiesFromApi().finally(() => {
             if (fetchPromise === refresh) fetchPromise = null;
         });
@@ -684,7 +690,7 @@ function startRefresh(): Promise<void> {
  * the refresh runs purely in the background — no caller awaits it, not even
  * one that arrives while it is inflight.
  */
-async function ensureCacheLoaded(): Promise<void> {
+async function ensureCacheLoaded(maxWaitMs = NO_CACHE_WAIT_MS): Promise<void> {
     // First, try to load from database if not loaded yet
     if (!dbCacheLoaded) {
         loadCapabilitiesFromDatabase();
@@ -709,12 +715,16 @@ async function ensureCacheLoaded(): Promise<void> {
 
     if (!fetchPromise && inBackoff) return;
 
-    // No cache at all: wait for the (bounded) first refresh, but only up to
-    // NO_CACHE_WAIT_MS — past that the heuristics answer and the refresh keeps
-    // going in the background.
+    // No cache at all: wait for the (bounded) first refresh, but only until
+    // maxWaitMs after it BEGAN — past that the heuristics answer and the refresh
+    // keeps going in the background. Counted from each call instead, every
+    // caller of a stalled refresh's 30 seconds waited its own 10.
+    const refresh = startRefresh();
+    const limit = lastFetchFailureAt === 0 ? maxWaitMs : Math.min(maxWaitMs, SHORT_WAIT_MS);
+    const left = Math.max(0, limit - (now - refreshStartedAt));
     let waitTimer: ReturnType<typeof setTimeout> | undefined;
     try {
-        await Promise.race([startRefresh(), new Promise<void>(resolve => (waitTimer = setTimeout(resolve, NO_CACHE_WAIT_MS)))]);
+        await Promise.race([refresh, new Promise<void>(resolve => (waitTimer = setTimeout(resolve, left)))]);
     } finally {
         if (waitTimer) clearTimeout(waitTimer);
     }
@@ -725,6 +735,14 @@ async function ensureCacheLoaded(): Promise<void> {
  */
 export async function initializeCapabilitiesCache(): Promise<void> {
     await ensureCacheLoaded();
+}
+
+/**
+ * The same for a route that only lists what is stored: it must answer while
+ * models.dev does not.
+ */
+export async function warmCapabilitiesForList(): Promise<void> {
+    await ensureCacheLoaded(SHORT_WAIT_MS);
 }
 
 /**

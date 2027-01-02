@@ -28,19 +28,18 @@ Add any OpenAI-compatible API endpoint as a custom provider.
 
 ### Built-in Providers
 
-1. Click the **Add Provider** button
-2. Select a provider from the list
-3. Enter your API key
-4. Click **Save**
+1. Choose the provider in the list
+2. Paste your API key: it is saved by itself, and the provider is switched on
+3. Click **Fetch** beside **Models** and switch on the ones you want
 
 ### Custom Providers
 
-1. Click **Add Provider** → **Custom**
+1. Click **+** beside the search field → **Add custom provider**
 2. Enter:
-   - **Name**: Display name for the provider
+   - **Provider name**: Display name for the provider
    - **Base URL**: API endpoint (e.g., `https://api.example.com/v1`)
-   - **API Key**: Your authentication key
-3. Click **Save**
+   - **API key**: Your authentication key
+3. Click **Add provider**
 
 ## Managing Providers
 
@@ -50,24 +49,21 @@ Toggle the switch on any provider to enable or disable it. Disabled providers wo
 
 ### Editing
 
-1. Click the **Settings** icon on a provider
-2. Modify configuration
-3. Click **Save**
+Choose the provider in the list and change what you need. Changes are saved by themselves.
 
 ### Deleting
 
-1. Click the **Delete** icon
-2. Confirm deletion
+Providers you added yourself have a **Delete** icon at the top of their page.
 
 ## Model Management
 
 ### Viewing Models
 
-Click on a provider to expand and see available models.
+Choose a provider in the list to see its models.
 
 ### Refreshing Models
 
-Click the **Refresh** button to fetch the latest model list from the provider.
+Click **Fetch** beside **Models** to get the latest model list from the provider.
 
 ### Model Capabilities
 

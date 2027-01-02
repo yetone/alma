@@ -18,15 +18,15 @@ final class BrowserGuideUITests: XCTestCase {
 
     func testFromTheButtonToGoingOn() throws {
         let app = launch("install")
-        let open = app.buttons["browserGuideOpen"]
-        XCTAssertTrue(open.waitForExistence(timeout: 30), "no guide under the turn")
-        XCTAssertTrue(open.isHittable, "the chat didn't follow the card down")
-        XCTAssertEqual(open.label, "Open in Chrome")
+        let add = app.buttons["browserGuideAdd"]
+        XCTAssertTrue(add.waitForExistence(timeout: 30), "no guide under the turn")
+        XCTAssertTrue(add.isHittable, "the chat didn't follow the card down")
+        XCTAssertEqual(add.label, "Add to Chrome")
         app.buttons["Edge"].tap()
-        XCTAssertTrue(app.buttons["Open in Edge"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Add to Edge"].waitForExistence(timeout: 5))
         shot("browser-guide-picked")
         XCTAssertFalse(app.buttons["browserGuideScreen"].exists)
-        open.tap()
+        add.tap()
         let screen = app.buttons["browserGuideScreen"]
         XCTAssertTrue(screen.waitForExistence(timeout: 5), "no way to the computer's screen")
         usleep(600_000)
@@ -44,11 +44,42 @@ final class BrowserGuideUITests: XCTestCase {
         shot("browser-guide-went-on")
     }
 
+    /// Where the store doesn't open: the steps by hand, and back.
+    func testAddingByHand() throws {
+        let app = launch("stay")
+        let other = app.buttons["browserGuideOtherWay"]
+        XCTAssertTrue(other.waitForExistence(timeout: 30))
+        XCTAssertEqual(other.label, "Add by Hand")
+        other.tap()
+        let open = app.buttons["browserGuideOpen"]
+        XCTAssertTrue(open.waitForExistence(timeout: 5), "no steps by hand")
+        XCTAssertFalse(app.buttons["browserGuideAdd"].exists)
+        usleep(600_000)
+        shot("browser-guide-by-hand")
+        open.tap()
+        XCTAssertTrue(app.buttons["browserGuideScreen"].waitForExistence(timeout: 5))
+        usleep(600_000)
+        XCTAssertTrue(app.buttons["browserGuideNotNow"].isHittable, "the card grew under the composer")
+        shot("browser-guide-by-hand-opened")
+        XCTAssertEqual(other.label, "Web Store")
+        other.tap()
+        XCTAssertTrue(app.buttons["browserGuideAdd"].waitForExistence(timeout: 5), "no way back to the store")
+    }
+
+    /// An Alma from before the store has the steps only.
+    func testAnOlderComputer() throws {
+        let app = launch("nostore")
+        XCTAssertTrue(app.buttons["browserGuideOpen"].waitForExistence(timeout: 30))
+        XCTAssertFalse(app.buttons["browserGuideOtherWay"].exists)
+        XCTAssertFalse(app.buttons["browserGuideAdd"].exists)
+        shot("browser-guide-older")
+    }
+
     func testTheComputersScreenIsATapAway() throws {
         let app = launch("stay")
-        let open = app.buttons["browserGuideOpen"]
-        XCTAssertTrue(open.waitForExistence(timeout: 30))
-        open.tap()
+        let add = app.buttons["browserGuideAdd"]
+        XCTAssertTrue(add.waitForExistence(timeout: 30))
+        add.tap()
         let screen = app.buttons["browserGuideScreen"]
         XCTAssertTrue(screen.waitForExistence(timeout: 5))
         usleep(600_000)
@@ -64,7 +95,7 @@ final class BrowserGuideUITests: XCTestCase {
         XCTAssertTrue(not.waitForExistence(timeout: 30))
         XCTAssertTrue(app.buttons["browserGuideStart"].exists)
         app.buttons["browserGuideAgain"].tap()
-        XCTAssertTrue(app.buttons["browserGuideOpen"].waitForExistence(timeout: 5), "Add It Again shows the steps")
+        XCTAssertTrue(app.buttons["browserGuideAdd"].waitForExistence(timeout: 5), "Add It Again offers the store")
         not.tap()
         XCTAssertTrue(not.waitForNonExistence(timeout: 5))
         shot("browser-guide-put-away")

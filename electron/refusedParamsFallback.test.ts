@@ -96,6 +96,23 @@ describe('wrapFetchWithRefusedParams (X: @rawfruitsugar, LiteLLM)', () => {
         }
     });
 
+    it.each([
+        ['none', '{"error":{"message":"\\"gemma3:4b\\" does not support thinking"}}'],
+        ['high', '{"error":{"message":"think value \\"high\\" is not supported for this model"}}'],
+        ['none', '{"error":{"message":"think value must be one of low, medium, high"}}'],
+    ])('leaves the effort %s out for an Ollama model that does not take it (GitHub: #1477)', async (effort, text) => {
+        resetRefusedParams();
+        const bodies: string[] = [];
+        const send = wrapFetchWithRefusedParams('gemma3:4b', async (_url, init) => {
+            bodies.push(String(init?.body));
+            return String(init?.body).includes('reasoning_effort') ? new Response(text, { status: 400 }) : new Response('ok');
+        });
+        const body = JSON.stringify({ model: 'gemma3:4b', reasoning_effort: effort });
+        expect((await send('http://localhost:11434/v1/chat/completions', { method: 'POST', body })).status).toBe(200);
+        expect((await send('http://localhost:11434/v1/chat/completions', { method: 'POST', body })).status).toBe(200);
+        expect(bodies.map(b => 'reasoning_effort' in JSON.parse(b))).toEqual([true, false, false]);
+    });
+
     it('keeps the off switch when the error is about something else', async () => {
         const { f, sent } = upstream(() => [400, 'context length exceeded']);
         const res = await wrapFetchWithRefusedParams('deepseek-v4', f)(URL_, { method: 'POST', body: '{"thinking":{"type":"disabled"}}' });

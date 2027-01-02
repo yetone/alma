@@ -66,7 +66,7 @@ final class HerdrChatDesignTests: XCTestCase {
 
     func testSlashListNarrowsPrefixFirst() {
         let all = AgentCommand.builtIn("claude") + [AgentCommand("pr-review", "")]
-        XCTAssertEqual(AgentCommand.matching("re", in: all).map(\.name), ["review", "resume", "pr-review"])
+        XCTAssertEqual(AgentCommand.matching("re", in: all).map(\.name), ["resume", "code-review", "pr-review"])
         XCTAssertEqual(AgentCommand.matching("", in: all).count, all.count)
         XCTAssertTrue(AgentCommand.matching("zzz", in: all).isEmpty)
     }

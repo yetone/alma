@@ -87,11 +87,12 @@ function fakeChrome(tabs: Tab[], brands: string[]) {
         },
         action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
         alarms: { create: () => {}, onAlarm: on.alarm },
-        windows: { getLastFocused: async () => ({ id: 1, focused: true }), update: async () => {} },
+        windows: { getLastFocused: async () => ({ id: 1, focused: true }), update: async () => {}, onFocusChanged: event(), onRemoved: event() },
         tabGroups: { get: async () => ({ title: '', windowId: 1 }), query: async () => [], update: async () => {} },
         tabs: {
             onRemoved: on.removed,
             onCreated: event(),
+            onActivated: event(),
             query: async () => tabs.map(t => ({ ...t })),
             get,
             create: async ({ url }: { url: string }) => {
@@ -99,7 +100,7 @@ function fakeChrome(tabs: Tab[], brands: string[]) {
                 tabs.push(t);
                 return { ...t };
             },
-            update: async (id: number, o: { url?: string }) => Object.assign(tabs.find(t => t.id === id)!, o),
+            update: async (id: number, o: { url?: string; muted?: boolean }) => Object.assign(tabs.find(t => t.id === id)!, o),
             group: async () => 7,
             remove: async (id: number) => {
                 await get(id);

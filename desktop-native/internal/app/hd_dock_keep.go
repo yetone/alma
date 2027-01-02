@@ -121,7 +121,7 @@ func (a *App) artHdAhead() string {
 }
 
 // artHdSwitch is artThreadSwitch for the herdr page: the chat on screen has
-// its dock as it was left there. It is put in place at once (hdSnap), not
+// its dock as it was left there. It is put in place at once (swapped), not
 // slid: the person went to a chat, and opened or closed nothing. For the same
 // reason neither focus mode nor the window's width change here.
 func (a *App) artHdSwitch() {
@@ -144,7 +144,7 @@ func (a *App) artHdSwitch() {
 	}
 	s.tabMenuOpen = false
 	s.contentVisible, s.contentAt, s.contentFlip = s.open, time.Time{}, false
-	s.hdSnap = true
+	s.swapped, s.termQuiet = true, true
 	if s.open {
 		s.pollAt = time.Time{}
 		a.artBind(owner)

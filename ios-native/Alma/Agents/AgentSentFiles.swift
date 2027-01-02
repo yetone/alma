@@ -338,18 +338,20 @@ struct SentCaption: View {
     }
 }
 
-/// Under a group of steps, the files its calls sent: pictures as
-/// pictures, videos as video cards, widgets drawn, other files as rows,
-/// neighbours on one surface, each with what the agent said it is.
+/// Under a group of steps, the files its calls sent, each as what it is:
+/// pictures, videos, widgets drawn, and other files as their own first page
+/// (ReplySheets.swift), with what the agent said they are.
 struct AgentSentFiles: View {
     let tools: [HerdrToolCall]
     @Environment(\.herdrPaneID) private var paneID
+    /// Set for an agent on a machine its computer only reaches.
+    @Environment(\.herdrMachine) private var machine
 
     private struct Item: Identifiable {
         let sent: HerdrSent.Sent
         var id: String { sent.path }
         var name: String { HerdrSent.name(sent.path) }
-        /// Shown as what it is, not as a row.
+        /// Shown whole, not as a file.
         var drawn: Bool { sent.widget || FileKind.isImage(name) || ChatFilePart.isVideoName(name) }
     }
 
@@ -359,9 +361,10 @@ struct AgentSentFiles: View {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(ReplyRow.runs(files) { !$0.drawn }) { run in
                     if run.rows {
-                        ReplyRows(run.items) { f in
-                            SentFileCard(name: f.name, route: HerdrSent.url(pane: paneID, path: f.sent.path), caption: f.sent.caption)
-                        }
+                        ReplyFiles(files: run.items.map { f in
+                            ReplyFile(name: f.name, route: HerdrSent.url(pane: paneID, path: f.sent.path),
+                                      path: machine == nil ? f.sent.path : nil, caption: f.sent.caption)
+                        })
                     } else if let f = run.items.first {
                         drawn(f, pane: paneID)
                     }
@@ -381,7 +384,7 @@ struct AgentSentFiles: View {
                 if FileKind.isImage(f.name) {
                     RemoteImage(url: route)
                 } else {
-                    ChatVideoCard(url: route, name: f.name)
+                    ChatVideoCard(url: route, name: f.name, place: machine == nil ? f.sent.path : nil)
                 }
                 SentCaption(f.sent.caption)
             }
@@ -391,7 +394,7 @@ struct AgentSentFiles: View {
 
 /// A page the agent sent with `alma send widget`, brought over from the Mac
 /// and drawn as Alma's chat draws a widgetRenderer call. Its sendPrompt goes
-/// to the pane's agent. A page that can't be had or drawn stays a file's row.
+/// to the pane's agent. A page that can't be had or drawn stays a file.
 struct AgentSentWidget: View {
     let paneID: String
     let path: String
@@ -399,6 +402,7 @@ struct AgentSentWidget: View {
     @Environment(AppModel.self) private var app: AppModel?
     /// The pane's computer: a second paired one serves its own files.
     @Environment(\.herdrComputer) private var computer
+    @Environment(\.herdrMachine) private var machine
     @Environment(\.herdrSendPrompt) private var sendPrompt
     @State private var html: String?
     @State private var asFile = false
@@ -411,7 +415,7 @@ struct AgentSentWidget: View {
     var body: some View {
         Group {
             if asFile {
-                SentFileCard(name: HerdrSent.name(path), route: route, caption: title).replySurface()
+                ReplyFiles(files: [ReplyFile(name: HerdrSent.name(path), route: route, path: machine == nil ? path : nil, caption: title)])
             } else if let html {
                 WidgetView(
                     html: html,
@@ -451,18 +455,22 @@ struct AgentSentWidget: View {
     }
 }
 
-/// A row of a reply fills under the finger; what stands by itself shrinks.
+/// A line of a reply fills under the finger, a sheet gives way to it, and
+/// what stands by itself shrinks.
 private struct SentFilePress: ViewModifier {
-    let row: Bool
+    let look: SentFileCard.Look
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if row { content.buttonStyle(ReplyRowStyle()) } else { content.buttonStyle(.pressable) }
+        switch look {
+        case .reply: content.buttonStyle(ReplyRowStyle())
+        case .sheet: content.buttonStyle(SheetStyle())
+        default: content.buttonStyle(.pressable)
+        }
     }
 }
 
-/// A sent file's row (its surface is the caller's: ReplyRows, or
-/// `.replySurface()` for one alone): a tap brings it over from `route` (a backend path, or
+/// A sent file: a tap brings it over from `route` (a backend path, or
 /// a chat file part's url) and opens it in the file preview, or the share
 /// sheet for what the phone can't show itself. A tap meanwhile holds it, and
 /// the next goes on from there; the file comes whether or not the card is
@@ -474,10 +482,18 @@ struct SentFileCard: View {
     /// What the sender said the file is, in full under its name.
     var caption: String? = nil
     var look = Look.reply
+    /// What it was called, when that isn't its name.
+    var title: String? = nil
+    /// Where it is on the paired computer, which draws its first page.
+    var place: String? = nil
+    /// How large it is, when that is known.
+    var bytes: Int64 = 0
 
     enum Look {
-        /// A row in a reply.
+        /// A line in a reply.
         case reply
+        /// Its first page, its name under it.
+        case sheet
         /// On the user's side of the chat, as wide as its name.
         case chip
         /// In a bot chat's bubble, which is its surface, in the colour of
@@ -489,6 +505,7 @@ struct SentFileCard: View {
         case list
 
         var isRow: Bool { if case .reply = self { true } else { false } }
+        var isSheet: Bool { if case .sheet = self { true } else { false } }
     }
 
     @Environment(AppModel.self) private var app: AppModel?
@@ -500,6 +517,7 @@ struct SentFileCard: View {
     @State private var shared: ExportedFiles?
     @State private var failure: String?
     @State private var onScreen = false
+    @Namespace private var zoom
 
     /// The computer's own path of the file: a chat's file part has the Mac's
     /// URL (localhost) or a file on it.
@@ -553,17 +571,20 @@ struct SentFileCard: View {
                 FileWords(name: name, mediaType: "", loading: loading, note: item?.note, ink: ink, muted: ink.opacity(0.6))
                     .frame(minHeight: 28)
                     .contentShape(Rectangle())
+            case .sheet:
+                SheetLabel(file: ReplyFile(name: name, route: route, path: place, title: title, caption: caption ?? ""),
+                           loading: loading, note: item?.note, zoom: zoom)
             case .reply:
-                ReplyRowLabel(title: name, caption: caption ?? "", end: .go, isFile: true) {
+                ReplyRowLabel(title: title ?? name, place: bytes > 0 && item?.note == nil ? SheetLabel.size(bytes) : "", caption: caption ?? "", end: .go, isFile: true) {
                     SentFileMark(name: name, loading: loading)
                 } standing: {
                     if let note = item?.note { ReplyWord(note) }
                 }
             }
         }
-        .modifier(SentFilePress(row: look.isRow))
+        .modifier(SentFilePress(look: look))
         .disabled(reading)
-        .accessibilityLabel(Text(name))
+        .accessibilityLabel(Text(title ?? name))
         .accessibilityValue(Text(item?.note ?? caption ?? ""))
         .accessibilityHint(Text("Open file"))
         .sheet(item: $preview) { source in
@@ -576,7 +597,9 @@ struct SentFileCard: View {
                     }
             }
             .tint(Theme.accent)
+            .opensPictures()
             .presentationDragIndicator(.visible)
+            .modifier(ZoomedSheet(id: look.isSheet ? route : nil, zoom: zoom))
         }
         .sheet(item: $shared) { ActivitySheet(urls: $0.urls) }
         .onAppear { onScreen = true }
@@ -635,6 +658,23 @@ struct SentFileCard: View {
         } else {
             do { shared = ExportedFiles(urls: [try source.copy()]) } catch { failure = error.localizedDescription }
         }
+    }
+}
+
+extension SentFileCard {
+    init(file: ReplyFile, look: Look = .reply, bytes: Int64 = 0) {
+        self.init(name: file.name, route: file.route, caption: file.caption, look: look, title: file.title, place: file.path, bytes: bytes)
+    }
+}
+
+/// The preview grows out of the sheet that was tapped and goes back into it.
+private struct ZoomedSheet: ViewModifier {
+    let id: String?
+    let zoom: Namespace.ID
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let id { content.zoomedIn(from: id, in: zoom) } else { content }
     }
 }
 

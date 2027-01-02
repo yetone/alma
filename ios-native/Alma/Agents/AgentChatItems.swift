@@ -435,7 +435,7 @@ private struct StepThought: View {
                 // sibling intercepts taps aimed at a compact button directly above it.
                 .zIndex(1)
                 if open {
-                    LiveThinking(text: trimmed, live: live, look: .init(font: .footnote, italic: true))
+                    LiveThinking(text: trimmed, live: live, look: .init(small: true))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -457,7 +457,7 @@ extension HerdrChatItem {
         let paths: [String]
         switch kind {
         case .user: paths = images.map(\.url) + HerdrMedia.imagePaths(in: text ?? "")
-        case .assistant: paths = HerdrMedia.imagePaths(in: text ?? "")
+        case .assistant: paths = AssistantText.pictures(text ?? "")
         case .tool, .notice: paths = tool?.resultImages.map(\.url) ?? []
         case .thinking, .recap, .teammate: paths = []
         }
@@ -485,23 +485,48 @@ private struct AssistantText: View {
     @Environment(\.herdrRewind) private var rewind
     @Environment(\.herdrBranch) private var branch
     @Environment(\.herdrBranching) private var branching
+    @Environment(\.herdrFolder) private var folder
+    @Environment(\.herdrSentPaths) private var sentPaths
+    @Environment(\.herdrMachine) private var machine
+
+    /// The pictures the words name, in the order they stand under them.
+    static func pictures(_ text: String, _ read: ReplyPaths? = nil) -> [String] {
+        let plain = HerdrMedia.imagePaths(in: text)
+        return plain + (read ?? ReplyPaths.read(text, cwd: nil)).pictures.filter { !plain.contains($0) }
+    }
+
+    /// The files the words name and nothing gave yet. On a machine the
+    /// computer only reaches, a file is fetched when it is opened.
+    private func files(_ read: ReplyPaths) -> [ReplyFile] {
+        guard machine == nil else { return [] }
+        return read.files.filter { !sentPaths.contains($0) }
+            .map { ReplyFile(name: HerdrSent.name($0), route: AlmaAPI.fileRoute($0), path: $0, guessed: true) }
+    }
 
     var body: some View {
         #if DEBUG
         let _ = DevPerf.row(1)
         #endif
-        VStack(alignment: .leading, spacing: 8) {
-            // A reply that just came in flows in, as Alma's own do; history
-            // (and a row rebuilt later) is there at once.
-            SwiftUI.Group {
-                if !id.isEmpty, arrivals?.isNew(id) == true {
-                    RevealMarkdown(text: text)
-                } else {
-                    MarkdownText(text: text)
+        // The words say a file's name, not its path (ReplyPaths.swift); what
+        // is copied, quoted and read aloud is what the agent wrote.
+        let read = ReplyPaths.read(text, cwd: folder)
+        let files = files(read)
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                // A reply that just came in flows in, as Alma's own do; history
+                // (and a row rebuilt later) is there at once.
+                SwiftUI.Group {
+                    if !id.isEmpty, arrivals?.isNew(id) == true {
+                        RevealMarkdown(text: read.text)
+                    } else {
+                        MarkdownText(text: read.text)
+                    }
                 }
+                .environment(\.liveTranslatable, true) // Chat/LiveTranslate.swift
+                .environment(\.longTextSource, read.text == text ? nil : text)
+                ForEach(Self.pictures(text, read), id: \.self) { HerdrPicture(ref: $0) }
             }
-            .environment(\.liveTranslatable, true) // Chat/LiveTranslate.swift
-            ForEach(HerdrMedia.imagePaths(in: text), id: \.self) { HerdrPicture(ref: $0) }
+            if !files.isEmpty { ReplyFiles(files: files, above: 8) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         // Markdown only copies a whole block; the sheet picks any part.
@@ -518,7 +543,7 @@ private struct AssistantText: View {
                     } label: { Label("Reply", systemImage: "arrowshape.turn.up.left") }
                 }
                 if !text.isEmpty {
-                    Button { selecting = true } label: { Label("Quote…", systemImage: "text.quote") }
+                    QuoteMenuItem { selecting = true }
                 }
             }
             if SpeechText.hasContent(text) {
@@ -610,7 +635,7 @@ private struct UserBubble: View {
                     let rest = cite.isEmpty ? text : HerdrQuote.splitAll(text)?.rest ?? text
                     let bodyText = rest.isEmpty ? text : rest
                     LinkedText(text: rest)
-                        .citeMarkable { rest }
+                        .citeMarkable(held: .lines) { rest }
                         .font(.message)
                         .foregroundStyle(Theme.Bubble.userText)
                         // Links in the bubble's own colour, underlined, as
@@ -634,7 +659,7 @@ private struct UserBubble: View {
                                         quote(reply)
                                     } label: { Label("Reply", systemImage: "arrowshape.turn.up.left") }
                                 }
-                                Button { selecting = true } label: { Label("Quote…", systemImage: "text.quote") }
+                                QuoteMenuItem { selecting = true }
                             }
                             // Not one still on its way: the Mac has no id for it yet.
                             if !item.id.hasPrefix("sending-") {
@@ -870,7 +895,7 @@ private struct ThinkingView: View {
             .buttonStyle(.plain)
             .zIndex(1)
             if open {
-                LiveThinking(text: text, look: .init(font: .footnote, italic: true))
+                LiveThinking(text: text, look: .init(small: true))
                     .padding(.leading, 10)
                     .overlay(alignment: .leading) { Rectangle().fill(Theme.Surface.separator).frame(width: 2) }
                     .contentShape(Rectangle())
@@ -908,7 +933,7 @@ private struct NoticeView: View {
 }
 
 /// A notice in its own words: a line in the middle of the chat, or, when it
-/// is longer, a text on a reply's surface.
+/// is longer, a text along a hairline, set apart from the agent's own.
 private struct NoticeText: View {
     let text: String
     @KeptFold("notice") private var open = false
@@ -925,19 +950,18 @@ private struct NoticeText: View {
             Button {
                 withAnimation(Motion.snappy) { open.toggle() }
             } label: {
-                Text(text)
-                    .font(.footnote)
-                    .foregroundStyle(Theme.Text.secondary)
-                    .lineLimit(open ? nil : 4)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, ReplyRow.pad)
-                    .padding(.vertical, 12)
-                    .contentShape(Rectangle())
+                ReplyAside {
+                    Text(text)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.Text.secondary)
+                        .lineLimit(open ? nil : 4)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .contentShape(Rectangle())
             }
-            .buttonStyle(ReplyRowStyle(still: !long))
+            .buttonStyle(.pressableRow)
             .allowsHitTesting(long)
-            .replySurface()
         }
     }
 }
@@ -1115,7 +1139,7 @@ struct BackgroundEventCard: View {
         // How long it took, else when it ended.
         let when = ran ?? time?.formatted(date: .omitted, time: .shortened)
         ReplyFold(open: open && hasDetail, toggle: long ? { withAnimation(Motion.snappy) { open.toggle() } } : nil) {
-            ReplyRowLabel(title: event.title, place: place, fault: event.outcome == .failed ? said : "", end: long ? .fold(open) : .none) {
+            ReplyRowLabel(title: event.title, place: place, fault: event.outcome == .failed ? said : "", end: long ? .fold(open) : .none, quiet: true) {
                 ReplySymbol(event.symbol)
             } standing: {
                 Image(systemName: sign.symbol).font(.caption2.weight(.bold)).foregroundStyle(sign.tint)
@@ -1228,7 +1252,7 @@ struct CommandCard: View {
     var body: some View {
         let folds = !command.args.isEmpty
         ReplyFold(open: open && folds, toggle: folds ? { withAnimation(Motion.snappy) { open.toggle() } } : nil) {
-            ReplyRowLabel(title: command.name, place: open ? "" : command.args, end: folds ? .fold(open) : .none, code: true) {
+            ReplyRowLabel(title: command.name, place: open ? "" : command.args, end: folds ? .fold(open) : .none, quiet: true, code: true) {
                 ReplySymbol(command.symbol)
             } standing: {
                 if let time { ReplyWord(time.formatted(date: .omitted, time: .shortened)) }
@@ -1312,23 +1336,18 @@ private struct RecapView: View {
     var ask: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Label("Recap", systemImage: "clock.arrow.circlepath")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(Theme.Text.secondary)
-            if let ask {
-                Text("Original request: \(ask)")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.Text.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.bottom, 2)
+        ReplyAside(title: String(localized: "Recap"), symbol: "clock.arrow.circlepath") {
+            VStack(alignment: .leading, spacing: 6) {
+                if let ask {
+                    Text("Original request: \(ask)")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.Text.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                MarkdownText(text: text.trimmingCharacters(in: .whitespacesAndNewlines))
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            MarkdownText(text: text.trimmingCharacters(in: .whitespacesAndNewlines))
-                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, ReplyRow.pad)
-        .padding(.vertical, 12)
-        .replySurface()
     }
 }
 
@@ -1346,7 +1365,7 @@ private struct TeammateView: View {
 
     var body: some View {
         ReplyFold(open: open, toggle: { withAnimation(Motion.snappy) { open.toggle() } }) {
-            ReplyRowLabel(title: String(localized: "Message from @\(item.from ?? "?")"), place: open ? "" : preview, end: .fold(open)) {
+            ReplyRowLabel(title: String(localized: "Message from @\(item.from ?? "?")"), place: open ? "" : preview, end: .fold(open), quiet: true) {
                 ReplySymbol("bubble.left")
             }
             .accessibilityElement(children: .combine)

@@ -146,7 +146,18 @@ fun ScreenLiveView(live: ScreenLiveModel, onClose: () -> Unit) {
 internal fun screenNotice(live: ScreenLiveModel): String? = when {
     live.windowClosedNotice -> "The window was closed"
     live.clipboardNotice -> "Copied from the computer"
+    live.pipFailedNotice -> "Picture in Picture could not start"
     else -> null
+}
+
+/** The shape (width over height) the picture is laid out in. Outside a hold,
+ *  the display's unless the picture drawn is plainly another
+ *  (ScreenPhoneFit.pictureAspect). */
+internal val ScreenLiveModel.pictureAspect: Float get() {
+    val hold = shapeHold
+    if (hold != null && hold.width > 0 && hold.height > 0) return hold.width / hold.height
+    val drawn = drawnPixels.takeIf { it.width > 0 } ?: frame?.let { androidx.compose.ui.unit.IntSize(it.width, it.height) }
+    return ScreenPhoneFit.pictureAspect(displaySize, drawn?.width ?: 0, drawn?.height ?: 0)
 }
 
 /** What the status line says: the link, its trouble, or a notice. */
@@ -703,12 +714,7 @@ fun ScreenStage(
 ) {
     // The old shape while the picture moves to a display of another
     // (ScreenLiveModel.shapeHold), then eased into the new one.
-    // Outside a hold, the display's shape unless the picture drawn is
-    // plainly another (ScreenPhoneFit.pictureAspect).
-    val hold = live.shapeHold
-    val drawn = live.drawnPixels.takeIf { it.width > 0 } ?: live.frame?.let { androidx.compose.ui.unit.IntSize(it.width, it.height) }
-    val target = if (hold != null && hold.width > 0 && hold.height > 0) hold.width / hold.height
-    else ScreenPhoneFit.pictureAspect(live.displaySize, drawn?.width ?: 0, drawn?.height ?: 0)
+    val target = live.pictureAspect
     val shape = remember { androidx.compose.animation.core.Animatable(target) }
     val morphs = live.shapeMorphs
     val seenMorphs = remember { intArrayOf(morphs) }
@@ -820,8 +826,12 @@ fun ScreenStage(
             }
             // Out of sight, the Mac sends a few frames a second.
             val lifecycle = LocalLifecycleOwner.current.lifecycle
-            DisposableEffect(lifecycle) {
+            val window = LocalScreenWindow.current?.out
+            DisposableEffect(lifecycle, live, window) {
                 val o = LifecycleEventObserver { _, e ->
+                    // The picture is another window's by now (ScreenOut):
+                    // this one going out of sight says nothing about it.
+                    if (ScreenOut.of(live) !== window) return@LifecycleEventObserver
                     if (e == Lifecycle.Event.ON_STOP) live.noteBackground(true)
                     if (e == Lifecycle.Event.ON_START) live.noteBackground(false)
                 }
@@ -986,7 +996,7 @@ private fun Modifier.placedLayer(width: Float, height: Float, offset: Offset): M
 }
 
 @Composable
-private fun ScreenLayers(live: ScreenLiveModel) {
+internal fun ScreenLayers(live: ScreenLiveModel) {
     // The video this stage's own surface has drawn a frame of. A stage that
     // comes up on a link already playing (the conversation picked in the
     // sidebar, the picture-in-picture opened full) gets a new surface, which
@@ -997,6 +1007,15 @@ private fun ScreenLayers(live: ScreenLiveModel) {
     val track = live.videoTrack
     val key = live.videoKey
     val drawn = live.rtcActive && track != null && key == drewTrack
+    // A still screen sends nothing by itself: a surface new to a picture
+    // already playing asks for a frame, once it can draw one.
+    LaunchedEffect(live, key) {
+        if (!live.rtcActive) return@LaunchedEffect
+        for (wait in longArrayOf(120, 500)) {
+            kotlinx.coroutines.delay(wait)
+            if (drewTrack != key) live.requestVideoRefresh()
+        }
+    }
     Box(Modifier.fillMaxSize()) {
         val frame = live.frame
         if (frame != null && !drawn) {

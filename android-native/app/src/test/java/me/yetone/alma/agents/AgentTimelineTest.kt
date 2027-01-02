@@ -184,14 +184,14 @@ class AgentTimelineTest {
                     JsonValue.of("pane" to "p1", "snippet" to "…the login redirect…"),
                     JsonValue.of("pane" to "p1", "snippet" to "later"),
                     JsonValue.of("pane" to "p2"),
-                    JsonValue.of("pane" to "p3", "snippet" to "redirect loop"),
+                    JsonValue.of("pane" to "p3", "snippet" to "redirect loop", "apart" to true),
                 ),
             ),
         )
-        assertEquals(mapOf("p1" to "…the login redirect…", "p3" to "redirect loop"), AgentsModel.searchHits(json))
+        assertEquals(mapOf("p1" to AgentSearch.Said("…the login redirect…"), "p3" to AgentSearch.Said("redirect loop", apart = true)), AgentsModel.searchHits(json))
         assertEquals(listOf("p1", "p3"), AgentsModel.searchHits(json).keys.toList())
         // An older Mac: 404, no body.
-        assertEquals(emptyMap<String, String>(), AgentsModel.searchHits(null))
+        assertEquals(emptyMap<String, AgentSearch.Said>(), AgentsModel.searchHits(null))
     }
 
     @Test fun snippetMarksEveryQueryWord() {

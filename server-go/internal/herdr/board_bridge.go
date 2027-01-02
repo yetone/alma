@@ -36,7 +36,7 @@ func (s *Service) BoardOp(ctx context.Context, b *jsonx.Object) *jsonx.Object {
 		if t, ok := b.Val("followTask").(string); ok {
 			followTask = &t
 		}
-		h := &hubSession{s: s, ctx: context.WithoutCancel(ctx)}
+		h := &hubSession{s: s, ctx: context.WithoutCancel(ctx), ownWords: true}
 		out, _, err := s.startTask(h, body, followTask)
 		if err != nil {
 			return boardFailed(err)

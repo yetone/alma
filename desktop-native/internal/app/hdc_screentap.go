@@ -25,6 +25,7 @@ type hdcScreenTap struct {
 	reading bool       // a read is in flight
 	done    time.Time  // when the last read came back
 	now     bool       // read without waiting (a watch just joined)
+	last    string     // what the last good read showed
 }
 
 // hdcTapRun is the tap's reading loop, from its first watch to its last.
@@ -111,6 +112,13 @@ func (s *hdcTapSub) leave() {
 	t.mu.Unlock()
 }
 
+// shown is the screen as last read, "" before the first read.
+func (t *hdcScreenTap) shown() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.last
+}
+
 // next waits for the watch's next read; false once ctx is done.
 func (s *hdcTapSub) next(ctx context.Context) (hdcTapRead, bool) {
 	select {
@@ -166,6 +174,9 @@ func (t *hdcScreenTap) loop(ctx context.Context, run *hdcTapRun) {
 		}
 		t.reading = false
 		t.done = time.Now()
+		if err == nil {
+			t.last = screen
+		}
 		r := hdcTapRead{screen, err}
 		for s := range t.subs {
 			select { // the newest read only: one not taken yet is stale

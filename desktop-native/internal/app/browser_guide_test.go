@@ -6,9 +6,12 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -144,13 +147,23 @@ func TestBrowserGuideCard(t *testing.T) {
 	status.Store(map[string]any{"connected": false, "attachedTabs": []int{}, "extensionPath": dir})
 	a, tt := bgdApp(t, 1280, &status)
 	var opened []string
-	page, reveal, window := bgdOpenPage, fileReveal, bgdNewWindow
-	bgdOpenPage = func(b bgdBrowser) { opened = append(opened, b.Name) }
+	page, store, reveal, window := bgdOpenPage, bgdOpenStore, fileReveal, bgdNewWindow
+	var mu sync.Mutex
+	note := func(s string) { mu.Lock(); opened = append(opened, s); mu.Unlock() }
+	did := func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		out := strings.Join(opened, ", ")
+		opened = nil
+		return out
+	}
+	bgdOpenPage = func(b bgdBrowser) { note("page " + b.Name) }
+	bgdOpenStore = func(b bgdBrowser) { note("store " + b.Name) }
 	revealed := ""
 	fileReveal = func(p string) { revealed = p }
 	panels := 0
 	bgdNewWindow = func(o mygo.WindowOptions) *mygo.Window { panels++; return nil }
-	defer func() { bgdOpenPage, fileReveal, bgdNewWindow = page, reveal, window }()
+	defer func() { bgdOpenPage, bgdOpenStore, fileReveal, bgdNewWindow = page, store, reveal, window }()
 	click := func(label string) {
 		t.Helper()
 		r, ok := tt.Find(label)
@@ -162,16 +175,42 @@ func TestBrowserGuideCard(t *testing.T) {
 	}
 	has := func(label string) bool { _, ok := tt.Find(label); return ok }
 	bgdSettle(tt)
-	for _, s := range []string{"Let Alma use your browser", "Open the extensions page", "Turn on Developer mode, top right", "Drag this folder onto that page",
-		"Alma's extension folder", "Waiting for the extension…", "Not Now"} {
+	const drag, hint = "Drag this folder onto that page", "Add Alma Browser on the page that opened"
+	for _, s := range []string{"Let Alma use your browser", "Add to Chrome", "Add by Hand", "Not Now"} {
 		if !has(s) {
 			t.Errorf("no %q on the card", s)
 		}
 	}
+	if has(drag) || has(hint) {
+		t.Error("the steps show before they are asked for")
+	}
 	click("Edge")
+	click("Add to Edge")
+	if got := did(); got != "store Edge" || panels != 1 {
+		t.Errorf("did %q, %d panels", got, panels)
+	}
+	if !has(hint) {
+		t.Error("the card doesn't say what is left to do in the store")
+	}
+
+	// The other way, and back.
+	click("Add by Hand")
+	for _, s := range []string{"Open the extensions page", "Turn on Developer mode, top right", drag, "Alma's extension folder", "Not Now"} {
+		if !has(s) {
+			t.Errorf("no %q among the steps by hand", s)
+		}
+	}
+	click("Web Store")
+	if !has("Add to Edge") || has(drag) || has(hint) {
+		t.Error("Web Store doesn't bring the store back")
+	}
+	click("Add by Hand")
 	click("Open Edge")
-	if strings.Join(opened, " ") != "Edge" || panels != 1 {
-		t.Errorf("opened %v, %d panels", opened, panels)
+	if got := did(); got != "page Edge" || panels != 2 {
+		t.Errorf("did %q, %d panels", got, panels)
+	}
+	if !has("Waiting for the extension…") || has(hint) {
+		t.Error("by hand, the page open: the card doesn't say that it waits")
 	}
 	click(fileRevealLabel())
 	if revealed != dir {
@@ -182,13 +221,15 @@ func TestBrowserGuideCard(t *testing.T) {
 	status.Store(map[string]any{"connected": false, "seen": true, "browser": "Google Chrome", "extensionPath": dir})
 	a.bgd.poll.kick()
 	bgdSettle(tt)
-	if !has("Open Chrome to go on") || has("Drag this folder onto that page") {
+	if !has("Open Chrome to go on") || has(drag) {
 		t.Error("away: not the card for a closed browser")
 	}
 	click("Add It Again")
-	if !has("Drag this folder onto that page") {
+	if !has(drag) {
 		t.Error("Add It Again doesn't bring the steps")
 	}
+	click("Web Store")
+	click("Add to Edge")
 
 	// It connects while the card is on screen.
 	status.Store(map[string]any{"connected": true, "version": "2.0.0", "browser": "Google Chrome", "extensionPath": dir})
@@ -204,6 +245,26 @@ func TestBrowserGuideCard(t *testing.T) {
 	}
 	if has("Connected to Chrome") {
 		t.Error("the card stays after the chat went on")
+	}
+	if a.bgd.opened || a.bgd.again {
+		t.Error("the next card wouldn't start over")
+	}
+}
+
+// With no browser here the card offers one.
+func TestBrowserGuideNoBrowser(t *testing.T) {
+	prev := i18n.Language()
+	i18n.SetLanguage("en")
+	defer i18n.SetLanguage(prev)
+	var status atomic.Value
+	status.Store(map[string]any{"connected": false, "extensionPath": "/x/chrome-extension"})
+	_, tt := bgdApp(t, 1280, &status)
+	bgdFind = func() []bgdBrowser { return nil }
+	bgdSettle(tt)
+	for _, s := range []string{"Get Chrome, or another browser built on it", "Get Chrome", "Add by Hand"} {
+		if _, ok := tt.Find(s); !ok {
+			t.Errorf("no %q on the card", s)
+		}
 	}
 }
 
@@ -241,6 +302,8 @@ func TestBrowserGuideShots(t *testing.T) {
 		st   map[string]any
 	}{
 		{"install", map[string]any{"connected": false, "extensionPath": path}},
+		{"opened", map[string]any{"connected": false, "extensionPath": path}},
+		{"byhand", map[string]any{"connected": false, "extensionPath": path}},
 		{"away", map[string]any{"connected": false, "seen": true, "browser": "Google Chrome", "extensionPath": path}},
 		{"outdated", map[string]any{"connected": true, "outdated": true, "browser": "Google Chrome", "extensionPath": path}},
 		{"ready", map[string]any{"connected": true, "version": "2.0.0", "browser": "Google Chrome", "extensionPath": path}},
@@ -265,9 +328,10 @@ func TestBrowserGuideShots(t *testing.T) {
 			a, tt := bgdApp(t, v.w, &status)
 			tt.SetScale(2)
 			tt.SetDark(v.dark)
+			a.bgd.opened, a.bgd.byHand = s.name == "opened", s.name == "byhand"
 			bgdSettle(tt)
 			write(tt, s.name+"-"+v.lang+"-"+mode)
-			if s.name == "install" || s.name == "ready" {
+			if s.name == "opened" || s.name == "byhand" || s.name == "ready" {
 				pt := ui.NewTester(a.bgdPanelView, bgdPanelW, bgdPanelH)
 				pt.SetScale(2)
 				pt.SetDark(v.dark)
@@ -331,14 +395,14 @@ func TestBrowserExtensionSettings(t *testing.T) {
 		}
 		settle()
 		has := func(s string) bool { _, ok := sh.tt.Find(s); return ok }
-		if !has(i18n.T("browserGuide.step3", "")) || has(i18n.T("browserGuide.notNow", "")) {
+		if !has(i18n.T("browserGuide.addTo", "", "browser", "Chrome")) || has(i18n.T("browserGuide.notNow", "")) {
 			t.Errorf("%s: not the guide without its Not Now", v.lang)
 		}
 		shot("install")
 		status.Store(map[string]any{"connected": true, "version": "2.0.0", "browser": "Google Chrome", "extensionPath": "/Users/me/alma/chrome-extension"})
 		sh.a.bgd.poll.kick()
 		settle()
-		if has(i18n.T("browserGuide.step3", "")) || !has(i18n.T("browserGuide.connected", "", "browser", "Chrome")) {
+		if has(i18n.T("browserGuide.addTo", "", "browser", "Chrome")) || !has(i18n.T("browserGuide.connected", "", "browser", "Chrome")) {
 			t.Errorf("%s: the page doesn't show the connection", v.lang)
 		}
 		shot("ready")
@@ -362,5 +426,36 @@ func TestBgdNeedReadsAReplyOnce(t *testing.T) {
 	}
 	if n := testing.AllocsPerRun(20, func() { bgdNeed(msgs, kept) }); n > 0 {
 		t.Errorf("a frame with nothing new allocates %v times", n)
+	}
+}
+
+// Off macOS the browser is run with the address, and macOS's open is asked
+// for that browser by name.
+func TestBrowserGuideStoreAddress(t *testing.T) {
+	u, err := url.Parse(bgdStore)
+	if err != nil || u.Scheme != "https" || u.Host != "chromewebstore.google.com" || !strings.HasSuffix(u.Path, "/meaojblmncdbfbkgfefiimiekddebmhd") {
+		t.Errorf("the store's page: %q %v", bgdStore, err)
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in browser is a shell script")
+	}
+	dir := t.TempDir()
+	out, run := filepath.Join(dir, "args"), filepath.Join(dir, "browser")
+	if err := os.WriteFile(run, []byte("#!/bin/sh\nprintf '%s' \"$*\" > '"+out+".new' && mv '"+out+".new' '"+out+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b := bgdBrowser{ID: "chrome", Name: "Chrome", run: run}
+	for page, want := range map[string]string{bgdStore: bgdStore, "": ""} {
+		os.Remove(out)
+		cmd := bgdCommand("linux", b, page)
+		if err := cmd.Run(); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := os.ReadFile(out); string(got) != want {
+			t.Errorf("ran with %q, want %q", got, want)
+		}
+	}
+	if got := strings.Join(bgdCommand("darwin", b, bgdStore).Args, " "); got != "/usr/bin/open -a "+run+" "+bgdStore {
+		t.Errorf("macOS: %s", got)
 	}
 }

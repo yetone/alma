@@ -213,13 +213,13 @@ object ThreadGrouping {
             out.add(it)
             if (foldedAt < 0 && it.kids > 0 && isFolded(it)) foldedAt = it.depth
         }
-        return out
+        return releveled(out, items)
     }
 
     /** The desktop GTD sidebar's statuses, in its order (sidebar_gtd.go). */
     data class GtdStatus(val id: String, val title: String, val symbol: String)
     val GTD_STATUSES = listOf(
-        GtdStatus("inbox", "Inbox", "tray"),
+        GtdStatus("inbox", "Unsorted", "circle.dotted"),
         GtdStatus("todo", "To Do", "list.bullet"),
         GtdStatus("in_progress", "In Progress", "clock"),
         GtdStatus("done", "Done", "checkmark.circle"),
@@ -269,7 +269,7 @@ object ThreadGrouping {
 
     /** The GTD layout, as the desktop's GTD sidebar builds it (sbGtdBuild):
      *  Favorites (pinned ones by their order, then the rest newest first),
-     *  each status that holds a chat (unset is Inbox), then every label in
+     *  each status that holds a chat (unset is Unsorted), then every label in
      *  its order, empty or not. Chats in a section are newest first. */
     fun gtdSections(
         threads: List<ChatThread>,

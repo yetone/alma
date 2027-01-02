@@ -153,7 +153,7 @@ enum ThreadGrouping {
 
     struct NestedThread: Identifiable, Equatable {
         let thread: ChatThread
-        let depth: Int
+        var depth: Int
         /// How many chats nest right under it in the same list.
         var kids: Int = 0
         /// One of them is a Lead's, which "fold a Lead's chats" folds: a
@@ -223,14 +223,14 @@ enum ThreadGrouping {
             out.append(it)
             if foldedAt < 0 && it.kids > 0 && isFolded(it) { foldedAt = it.depth }
         }
-        return out
+        return releveled(out, in: items)
     }
 
     // MARK: GTD
 
     /// The desktop GTD sidebar's statuses, in its order (GTDSidebar.tsx).
     static let gtdStatuses: [(id: String, title: String, symbol: String)] = [
-        ("inbox", String(localized: "Inbox"), "tray"),
+        ("inbox", String(localized: "Unsorted"), "circle.dashed"),
         ("todo", String(localized: "To Do"), "list.bullet"),
         ("in_progress", String(localized: "In Progress"), "clock"),
         ("done", String(localized: "gtd.done", defaultValue: "Done"), "checkmark.circle"),

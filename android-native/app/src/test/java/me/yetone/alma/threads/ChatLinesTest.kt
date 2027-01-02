@@ -49,7 +49,7 @@ class ChatLinesTest {
     /** A line in a word: a chat's id, a label in brackets, the foot after "/". */
     private fun words(l: List<ChatLine>) = l.map {
         when (it) {
-            is ChatLine.Chat -> "  ".repeat(it.depth) + it.thread.id
+            is ChatLine.Chat -> "  ".repeat(it.nest.depth + if (it.grouped) 1 else 0) + it.thread.id
             is ChatLine.Threads -> "<${it.group.name} ${it.count}${if (it.collapsed) " folded" else ""}>"
             is ChatLine.Day -> "[${it.date.dayOfMonth}]"
             is ChatLine.Pinned -> "[pinned]"

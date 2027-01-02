@@ -9,6 +9,8 @@ import SwiftUI
 
 struct ScreenSessionSheet: View {
     let live: ScreenLiveModel
+    /// The page is in a window of its own already.
+    let ownWindow: Bool
     let onDisconnect: () -> Void
     @Environment(\.dismiss) private var dismiss
     @AppStorage(ScreenLiveModel.fitSizeKey) private var fitSize = ScreenFitSize.balanced.rawValue
@@ -51,7 +53,8 @@ struct ScreenSessionSheet: View {
             }
             .navigationDestination(for: String.self) { _ in ScreenSessionSettings(live: live) }
         }
-        .frame(idealWidth: 340, idealHeight: 620)
+        // One more round button where there are windows.
+        .frame(idealWidth: ScreenWindow.supported ? 380 : 340, idealHeight: 620)
         .presentationCompactAdaptation(.popover)
         .preferredColorScheme(.dark)
         .presentationBackground {
@@ -139,7 +142,7 @@ struct ScreenSessionSheet: View {
     // MARK: Microphone, settings, disconnect
 
     private var actions: some View {
-        HStack(spacing: 0) {
+        HStack(alignment: .top, spacing: 0) {
             round("mic", "Microphone", enabled: live.bound && !live.dictation.isActive) {
                 dismiss()
                 #if DEBUG
@@ -152,6 +155,26 @@ struct ScreenSessionSheet: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("screen.session.settings")
+            if ownWindow {
+                round("arrow.uturn.backward", "Bring Back", enabled: true) {
+                    dismiss()
+                    ScreenWindow.shared.bringBack(live)
+                }
+                .accessibilityIdentifier("screen.session.bringBack")
+            } else if ScreenWindow.supported {
+                round("macwindow.badge.plus", "New Window", enabled: live.hasPicture) {
+                    dismiss()
+                    ScreenWindow.shared.open(live)
+                }
+                .accessibilityIdentifier("screen.session.window")
+            }
+            if SystemPiP.supported, !ownWindow {
+                round("pip.enter", "Picture in Picture", enabled: live.hasPicture) {
+                    dismiss()
+                    SystemPiP.shared.start(live)
+                }
+                .accessibilityIdentifier("screen.session.pip")
+            }
             round("xmark", "Disconnect", tint: true) {
                 dismiss()
                 onDisconnect()
@@ -183,6 +206,10 @@ struct ScreenSessionSheet: View {
             Text(title)
                 .font(.caption)
                 .foregroundStyle(Self.secondaryInk)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())

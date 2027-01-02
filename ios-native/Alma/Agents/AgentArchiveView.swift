@@ -62,11 +62,11 @@ struct HerdrArchiveHits: Equatable {
     /// Why a chat may be missing from the hits.
     enum Unread { case cut, outdated, failed }
 
-    /// Chat id → the words around the match, from its newest such message.
-    var said: [String: String] = [:]
+    /// What was found, by chat id.
+    var said: [String: AgentSearch.Said] = [:]
     var unread: Unread?
 
-    init(said: [String: String] = [:], unread: Unread? = nil) {
+    init(said: [String: AgentSearch.Said] = [:], unread: Unread? = nil) {
         self.said = said
         self.unread = unread
     }
@@ -78,14 +78,14 @@ struct HerdrArchiveHits: Equatable {
             return
         }
         for hit in hits {
-            if let id = hit["id"]?.string, let snippet = hit["snippet"]?.string { said[id] = snippet }
+            if let id = hit["id"]?.string, let words = AgentSearch.Said(hit) { said[id] = words }
         }
         if r.json?["cut"]?.bool == true { unread = .cut }
     }
 
     /// The hits that a changed query still matches, kept until its own come.
     func still(matching query: String) -> HerdrArchiveHits {
-        HerdrArchiveHits(said: said.filter { AgentSearch.matches(query: query, haystack: [$0.value]) })
+        HerdrArchiveHits(said: said.filter { AgentSearch.matches(query: query, haystack: [$0.value.snippet]) })
     }
 
     var note: String? {
@@ -141,7 +141,7 @@ struct ArchivedChatsView: View {
                 Section {
                     ForEach(group.chats) { chat in
                         Button { reopen(chat) } label: {
-                            ArchivedChatRow(chat: chat, reopening: reopening == chat.id, snippet: asked.isEmpty ? nil : hits.said[chat.id], query: asked)
+                            ArchivedChatRow(chat: chat, reopening: reopening == chat.id, snippet: asked.isEmpty ? nil : hits.said[chat.id]?.snippet, query: asked)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -280,14 +280,21 @@ struct ArchivedChatsView: View {
     }
 
     /// The groups with only the chats a search found: by name, by workspace
-    /// where the list shows those, or by what was said in them.
-    static func found(_ groups: [Group], query: String, said: [String: String], workspaces: Bool) -> [Group] {
+    /// where the list shows those, or by what was said in them. Last in
+    /// each group are those whose words stand in different messages.
+    static func found(_ groups: [Group], query: String, said: [String: AgentSearch.Said], workspaces: Bool) -> [Group] {
         guard !query.isEmpty else { return groups }
         return groups.compactMap { group in
-            var group = group
-            group.chats.removeAll { chat in
-                said[chat.id] == nil && !AgentSearch.matches(query: query, haystack: workspaces ? [chat.displayTitle, group.label] : [chat.displayTitle])
+            var first: [HerdrArchivedChat] = [], last: [HerdrArchivedChat] = []
+            for chat in group.chats {
+                if said[chat.id]?.apart == false || AgentSearch.matches(query: query, haystack: workspaces ? [chat.displayTitle, group.label] : [chat.displayTitle]) {
+                    first.append(chat)
+                } else if said[chat.id] != nil {
+                    last.append(chat)
+                }
             }
+            var group = group
+            group.chats = first + last
             return group.chats.isEmpty ? nil : group
         }
     }

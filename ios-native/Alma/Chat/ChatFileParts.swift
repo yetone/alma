@@ -23,11 +23,11 @@ struct ChatFilePart: View {
                 FileChip(name: name, mediaType: part.mediaType ?? "")
             }
         } else if Self.isVideo(part) {
-            ChatVideoCard(url: part.url ?? "", name: name)
+            ChatVideoCard(url: part.url ?? "", name: name, place: AlmaAPI.macFilePath(of: part.url ?? ""))
         } else {
             Group {
                 if look.isRow {
-                    SentFileCard(name: name, route: part.url ?? "").replySurface()
+                    ReplyFiles(files: [ReplyFile(name: name, route: part.url ?? "", path: AlmaAPI.macFilePath(of: part.url ?? ""))])
                 } else {
                     SentFileCard(name: name, route: part.url ?? "", look: look)
                 }
@@ -83,20 +83,23 @@ struct ChatFilePart: View {
     }
 }
 
-/// A video in the chat: a quiet card with a play button; a tap brings the
+/// A video in the chat: its first frame with a play button; a tap brings the
 /// clip over and plays it on a page of its own, full screen, with the
 /// system's controls (FullScreenVideo). It played inside the bubble, where
 /// SwiftUI's player has no full-screen button (Discord: TheSiren).
 struct ChatVideoCard: View {
     let url: String
     let name: String
+    /// Where it is on the paired computer, which draws its first frame.
+    var place: String? = nil
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.herdrComputer) private var computer
-    @State private var aspect: CGFloat = 16 / 9
     /// Bringing over what isn't a file of the computer's (a data: URL).
     @State private var reading = false
     @State private var failure: String?
     @State private var onScreen = false
+    /// Its shape, once it has been played.
+    @State private var aspect: CGFloat?
 
     /// Clips written out this session, by url: scrolled back to, one plays
     /// again at once. A computer's are SentDownloads' to keep.
@@ -107,6 +110,9 @@ struct ChatVideoCard: View {
     private var path: String? { AlmaAPI.backendImagePath(for: url) }
 
     var body: some View {
+        let api = app?.api(on: computer)
+        let scope = FileFaces.scope(app, on: computer)
+        let face = place.map { FileFaces.shared.face($0, scope: scope) }
         let item = path.flatMap { SentDownloads.shared[SentDownloads.key(computer, $0, in: app)] }
         let loading = reading || item?.phase == .running
         // One that goes on by itself after a failure has moved past it.
@@ -116,6 +122,9 @@ struct ChatVideoCard: View {
             Button(action: play) {
                 ZStack {
                     Theme.Surface.code
+                    if let image = face?.image {
+                        Image(uiImage: image).resizable().scaledToFill().transition(.opacity)
+                    }
                     Circle()
                         .fill(.regularMaterial)
                         .frame(width: 52, height: 52)
@@ -131,14 +140,24 @@ struct ChatVideoCard: View {
                         }
                 }
                 .overlay(alignment: .bottomLeading) {
-                    Text(note ?? name)
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(Theme.Text.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .padding(.horizontal, 10)
-                        .padding(.bottom, 8)
+                    // Its frame says what it is; words over it only when
+                    // there is something to say.
+                    if note != nil || face?.image == nil {
+                        Text(note ?? name)
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(face?.image == nil ? Theme.Text.secondary : Theme.Text.primary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .padding(.horizontal, face?.image == nil ? 0 : 7)
+                            .padding(.vertical, face?.image == nil ? 0 : 3)
+                            .background {
+                                if face?.image != nil { Capsule().fill(.regularMaterial) }
+                            }
+                            .padding(.horizontal, face?.image == nil ? 10 : 8)
+                            .padding(.bottom, 8)
+                    }
                 }
+                .animation(Motion.enter, value: face?.image == nil)
                 .contentShape(shape)
             }
             .buttonStyle(.pressable)
@@ -150,9 +169,13 @@ struct ChatVideoCard: View {
             .accessibilityHint(Text("Plays the video"))
             .accessibilityIdentifier("chat.video")
         }
-        .aspectRatio(aspect, contentMode: .fit)
+        .aspectRatio(min(max(aspect ?? face?.ratio ?? 16 / 9, 0.4), 2.6), contentMode: .fit)
         .frame(maxWidth: 300, maxHeight: 380)
         .clipShape(shape)
+        .task(id: "\(place ?? "")\n\(scope ?? "")\n\(app?.connectionGeneration ?? 0)") {
+            guard let api, let place else { return }
+            await FileFaces.shared.load(place, kind: (name as NSString).pathExtension.lowercased(), scope: scope, api: api)
+        }
         .onAppear { onScreen = true }
         .onDisappear { onScreen = false }
     }

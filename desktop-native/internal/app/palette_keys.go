@@ -79,7 +79,7 @@ func (a *App) palShortcuts(c *ui.Context) {
 	}
 	// Only while speech input is on: Ctrl+Shift+V is otherwise the
 	// system's paste as plain text.
-	if truthy(a.settingAt("whisper.enabled")) && a.palKey(c, "toggleWhisper") {
+	if a.spOn() && a.palKey(c, "toggleWhisper") {
 		if fn := palHooks["toggle-whisper"]; fn != nil {
 			fn(a)
 		}

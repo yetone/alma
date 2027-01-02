@@ -79,6 +79,26 @@ final class AgentChatSendingTests: XCTestCase {
         XCTAssertTrue(model.sending.isEmpty, "the transcript's own message takes its place")
     }
 
+    /// Codex takes a message in only when the command it runs is over: it
+    /// stays while the agent works, and a command of the agent's own
+    /// doesn't (alma-releases#1168).
+    func testAMessageStaysWhileTheAgentWorks() async {
+        let backend = NewChatBackend(code: "no_agent_session")
+        backend.written = "first"
+        let model = AgentChatModel(paneID: "p1")
+        runs.append(Task { await model.run(backend) })
+        await wait { model.phase == .ready }
+        model.setWorking(true)
+        let id = model.send("look at the tests too")
+        model.sent(id)
+        model.sent(model.send("/compact keep the tests"))
+        try? await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(model.sending.map(\.id), [id])
+        model.setWorking(false)
+        await wait(2) { model.sending.isEmpty }
+        XCTAssertTrue(model.sending.isEmpty, "the agent rests and nothing has it: it goes")
+    }
+
     func testALinkDropIsAskedAgainSoon() async {
         let backend = NewChatBackend(code: "transcript_not_found")
         let model = AgentChatModel(paneID: "p1")

@@ -7,7 +7,7 @@ import SwiftUI
 
 /// A feature the phone can leave out, by its id on the desktop.
 enum Feature: String, CaseIterable, Identifiable {
-    case bots, boards, legion, quota
+    case inbox, bots, boards, legion, quota
     case goals, permissionMode, scheduledSend, promptOptimize, sideChat
     /// Ship and its menu over an agent chat's composer; the desktop has none.
     case ship
@@ -17,7 +17,7 @@ enum Feature: String, CaseIterable, Identifiable {
 
     static var groups: [(title: LocalizedStringKey, items: [Feature])] {
         [
-            ("Lists", [.bots, .boards, .legion, .quota]),
+            ("Lists", [.inbox, .bots, .boards, .legion, .quota]),
             ("Chat", [.goals, .permissionMode, .scheduledSend, .promptOptimize, .sideChat, .ship]),
             ("Tools", [.git, .terminal, .browser, .outputs, .simulator]),
         ]
@@ -25,6 +25,7 @@ enum Feature: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
+        case .inbox: String(localized: "Inbox")
         case .bots: String(localized: "Bots & Rooms")
         case .boards: String(localized: "Boards")
         case .legion: String(localized: "legion.home.title", defaultValue: "Legion")
@@ -63,6 +64,16 @@ extension AppSettings {
 extension AlmaAPI {
     func setHiddenFeatures(_ ids: [String]) async throws -> AppSettings {
         let r = try check(await backend.put("/api/settings", json: .object(["general": .object(["hiddenFeatures": .array(ids.map { .string($0) })])])))
+        return AppSettings(r.json)
+    }
+
+    func setUnreadOpens(inbox: Bool) async throws -> AppSettings {
+        let r = try check(await backend.put("/api/settings", json: .object(["general": .object(["unreadOpens": .string(inbox ? "inbox" : "chat")])])))
+        return AppSettings(r.json)
+    }
+
+    func setInboxReminder(_ at: String) async throws -> AppSettings {
+        let r = try check(await backend.put("/api/settings", json: .object(["general": .object(["inboxReminder": .string(at)])])))
         return AppSettings(r.json)
     }
 }

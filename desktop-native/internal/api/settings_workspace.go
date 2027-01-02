@@ -30,6 +30,8 @@ type WSWorkspace struct {
 	AutoWorktree           bool    `json:"autoWorktree,omitempty"`
 	AutoWorktreeBaseBranch *string `json:"autoWorktreeBaseBranch,omitempty"`
 	IsDefault              bool    `json:"isDefault,omitempty"`
+	ArchivedAt             *string `json:"archivedAt,omitempty"`
+	ThreadCount            int     `json:"threadCount,omitempty"`
 }
 
 // WSRemoteHostStatus is a host's last connection check.
@@ -162,6 +164,19 @@ func (c *Client) WSWorkspaces(ctx context.Context, includeHiddenTemporary bool) 
 	}
 	var out []WSWorkspace
 	return out, c.wsDo(ctx, http.MethodGet, p, nil, &out)
+}
+
+// WSArchivedWorkspaces lists the archived projects: deleted ones that had
+// chats, which are kept with them.
+func (c *Client) WSArchivedWorkspaces(ctx context.Context) ([]WSWorkspace, error) {
+	var all, out []WSWorkspace
+	err := c.wsDo(ctx, http.MethodGet, "/api/workspaces?includeArchived=true", nil, &all)
+	for _, w := range all {
+		if w.ArchivedAt != nil && *w.ArchivedAt != "" {
+			out = append(out, w)
+		}
+	}
+	return out, err
 }
 
 // WSCreateWorkspace adds a project; remoteHostID is "" for a local one.

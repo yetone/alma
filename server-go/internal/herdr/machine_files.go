@@ -324,6 +324,19 @@ func (s *Service) machineArgs(w http.ResponseWriter, r *http.Request, key string
 	return exec, machine, p, true
 }
 
+// MachineRun runs a shell line on one of hc's machines, for what other
+// packages ask of a folder there.
+func (s *Service) MachineRun(machine, line string, timeoutS int) (MachineResult, error) {
+	if s == nil || s.Runtime == nil || s.Runtime.Router == nil {
+		return MachineResult{}, errors.New("herdr-core is not running")
+	}
+	exec := s.Runtime.Router.machineExec()
+	if exec == nil {
+		return MachineResult{}, errors.New("herdr-core is not running")
+	}
+	return exec(machine, line, timeoutS)
+}
+
 func (s *Service) machineList(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	exec, machine, dir, ok := s.machineArgs(w, r, "dir")
 	if !ok {

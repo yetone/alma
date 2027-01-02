@@ -514,6 +514,15 @@ func (m *Model) StreamsTool(id string) bool {
 	return m.stream.toolCalls[id] != nil
 }
 
+// Streams reports whether a prompt's answer is streaming to the caller now,
+// not only collected (doGenerate) and not a session's replay.
+func (m *Model) Streams() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, ok := m.emitter.(*partQueue)
+	return ok && !m.loading
+}
+
 func (m *Model) setEmitter(e emitter) {
 	m.mu.Lock()
 	m.emitter = e

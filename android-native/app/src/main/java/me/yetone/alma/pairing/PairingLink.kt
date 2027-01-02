@@ -8,8 +8,10 @@ package me.yetone.alma.pairing
 
 import me.yetone.alma.relay.RelayCrypto
 import me.yetone.alma.support.Defaults
+import me.yetone.alma.support.DefaultsKeyValue
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.Keychain
+import me.yetone.alma.support.KeyValue
 import me.yetone.alma.support.Iso
 import java.net.URI
 import java.net.URLDecoder
@@ -61,8 +63,14 @@ data class Pairing(
     val deviceId: String? = null,
     /** It has no desktop to show, as a server hasn't: Remote Desktop is left out for it (Discord: Kayphoon). */
     val noDisplay: Boolean = false,
+    /** The name given to it on this phone, if any (alma-releases#1165). */
+    val alias: String? = null,
 ) {
-    val title: String get() = name ?: link.host
+    /** What the phone calls it: the name given to it here, else its own. */
+    val title: String get() = alias ?: ownName
+
+    /** The computer's own name, else the host the phone dials. */
+    val ownName: String get() = name ?: link.host
 
     /** Matches the `mac` field of a push notification (electron/mobile-identity.ts). */
     val pushKey: String?
@@ -102,19 +110,22 @@ data class Pairing(
 
 /** The saved pairings and which one is on screen. */
 object PairingStore {
-    private data class Row(val id: String, val target: String, val e2e: Boolean, val pairedAt: Instant, val name: String?, val deviceId: String? = null, val noDisplay: Boolean = false) {
-        fun json() = JsonValue.of("id" to id, "target" to target, "e2e" to e2e, "pairedAt" to Iso.format(pairedAt), "name" to name, "deviceId" to deviceId, "noDisplay" to noDisplay)
+    private data class Row(val id: String, val target: String, val e2e: Boolean, val pairedAt: Instant, val name: String?, val deviceId: String? = null, val noDisplay: Boolean = false, val alias: String? = null) {
+        fun json() = JsonValue.of("id" to id, "target" to target, "e2e" to e2e, "pairedAt" to Iso.format(pairedAt), "name" to name, "deviceId" to deviceId, "noDisplay" to noDisplay, "alias" to alias)
 
         companion object {
             fun from(j: JsonValue): Row? {
                 val id = j["id"]?.string ?: return null
                 val t = j["target"]?.string ?: return null
-                return Row(id, t, j["e2e"]?.bool ?: false, Iso.parse(j["pairedAt"]?.string) ?: Instant.now(), j["name"]?.string, j["deviceId"]?.string, j["noDisplay"]?.bool ?: false)
+                return Row(id, t, j["e2e"]?.bool ?: false, Iso.parse(j["pairedAt"]?.string) ?: Instant.now(), j["name"]?.string, j["deviceId"]?.string, j["noDisplay"]?.bool ?: false, j["alias"]?.string)
             }
         }
     }
 
     private const val LIST_KEY = "pairings.v2"
+
+    /** Where the rows are kept; a test swaps it. */
+    internal var store: KeyValue = DefaultsKeyValue
     private const val ACTIVE_KEY = "pairings.active"
     private const val LEGACY_TARGET = "pairing.target"
     private const val LEGACY_E2E = "pairing.e2e"
@@ -131,7 +142,7 @@ object PairingStore {
         val target = try { URI(r.target) } catch (_: Throwable) { return@mapNotNull null }
         val code = if (r.e2e) Keychain.get(codeKey(r.id)) ?: "" else ""
         if (r.e2e && code.isEmpty()) return@mapNotNull null
-        Pairing(r.id, PairingLink(target, r.e2e, code), r.pairedAt, r.name, r.deviceId, r.noDisplay)
+        Pairing(r.id, PairingLink(target, r.e2e, code), r.pairedAt, r.name, r.deviceId, r.noDisplay, r.alias)
     }
 
     var activeId: String?
@@ -144,11 +155,11 @@ object PairingStore {
         val id = existing?.id ?: UUID.randomUUID().toString().uppercase()
         if (link.e2e) Keychain.set(link.code, codeKey(id)) else Keychain.remove(codeKey(id))
         val now = Instant.now()
-        val row = Row(id, link.target.toString(), link.e2e, now, existing?.name, existing?.deviceId, existing?.noDisplay ?: false)
+        val row = Row(id, link.target.toString(), link.e2e, now, existing?.name, existing?.deviceId, existing?.noDisplay ?: false, existing?.alias)
         val i = all.indexOfFirst { it.id == id }
         if (i >= 0) all[i] = row else all.add(row)
         write(all)
-        return Pairing(id, link, now, existing?.name, existing?.deviceId, existing?.noDisplay ?: false)
+        return Pairing(id, link, now, existing?.name, existing?.deviceId, existing?.noDisplay ?: false, existing?.alias)
     }
 
     fun setIdentity(name: String?, deviceId: String?, noDisplay: Boolean, id: String) {
@@ -157,6 +168,21 @@ object PairingStore {
         if (i < 0 || (all[i].name == name && all[i].deviceId == deviceId && all[i].noDisplay == noDisplay)) return
         all[i] = all[i].copy(name = name, deviceId = deviceId, noDisplay = noDisplay)
         write(all)
+    }
+
+    /** Names a computer on this phone; null gives it its own name back. */
+    fun setAlias(alias: String?, id: String) {
+        val all = rows().toMutableList()
+        val i = all.indexOfFirst { it.id == id }
+        if (i < 0 || all[i].alias == alias) return
+        all[i] = all[i].copy(alias = alias)
+        write(all)
+    }
+
+    /** [old] makes way for [into], the same computer: a name given to it goes along. */
+    fun handAlias(old: Pairing, into: String) {
+        val alias = old.alias ?: return
+        if (rows().firstOrNull { it.id == into }?.alias == null) setAlias(alias, into)
     }
 
     /**
@@ -188,12 +214,12 @@ object PairingStore {
         if (activeId == id) activeId = null
     }
 
-    private fun rows(): List<Row> = Defaults.json(LIST_KEY)?.array?.mapNotNull { Row.from(it) } ?: emptyList()
+    private fun rows(): List<Row> = store.get(LIST_KEY)?.let { JsonValue.parse(it) }?.array?.mapNotNull { Row.from(it) } ?: emptyList()
 
-    private fun write(rows: List<Row>) = Defaults.setJson(LIST_KEY, JsonValue.Arr(rows.map { it.json() }))
+    private fun write(rows: List<Row>) = store.set(LIST_KEY, JsonValue.Arr(rows.map { it.json() }).text)
 
     private fun migrateLegacy() {
-        val raw = Defaults.string(LEGACY_TARGET) ?: return
+        val raw = store.get(LEGACY_TARGET) ?: return
         val e2e = Defaults.bool(LEGACY_E2E)
         val code = Keychain.get(LEGACY_CODE) ?: ""
         val target = try { URI(raw) } catch (_: Throwable) { null }

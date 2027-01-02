@@ -1,0 +1,40 @@
+
+  >_ OpenAI Codex (v0.180.0)
+     /Volumes/Example Outer Disk 2TB One/dev/tmp-ux/cxq/work
+  permissions: YOLO mode
+
+
+› hello again
+
+
+• reply 42
+
+  Worked for <1s • 10:55 AM
+
+
+
+
+
+
+
+
+
+
+
+
+  Configure Status Line
+  Select which items to display in the status line.
+
+  Type to search
+
+› Choose a status line provider
+  Create a custom status line
+  ───────────────────────
+  [x] Use theme colors           Apply colors from the active /theme
+  ───────────────────────
+  [x] model-with-reasoning       Current model name with reasoning level
+  [x] current-dir                Current working directory
+  [x] thread-name                Current thread name (omitted when unnamed)
+↓
+  GPT-6 Sol default fast · /Volumes/Example Outer Disk 2TB One/dev/tmp-ux/cxq/work · hello again
+  enter select · esc back

@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -94,6 +95,9 @@ func (a *App) artSide(s *artState) rcSide {
 	if s == nil || !s.hd || s.client == nil {
 		return a.rcSide()
 	}
+	if s.hdSide.cl == s.client {
+		return s.hdSide
+	}
 	host := artHdHost(s.threadID)
 	name := host
 	if sel := a.hdcSelection(); sel != nil && sel.HostID == host && sel.HostName != "" {
@@ -102,82 +106,75 @@ func (a *App) artSide(s *artState) rcSide {
 	return rcSide{remote: true, cl: s.client, host: host, name: name}
 }
 
-// hdcSide is the computer the selected herdr chat's paths are on: a
-// remote pane's, else this one. Without a way there, reads fail and say so
-// (sideFileError) rather than open this computer's file of the same name.
+// hdcSide is the computer the selected herdr chat's paths are on: another
+// one's (hdcSel.far), else this one. Without a way there, reads fail and say
+// so (sideFileError) rather than open this computer's file of the same name.
 func (a *App) hdcSide() rcSide {
 	sel := a.hdcSelection()
-	if sel != nil && sel.Machine != "" {
-		// Another machine's pane: no way there, rather than this
-		// computer's file of the same path.
-		return rcSide{remote: true, host: sel.HostID + "/" + sel.Machine, name: sel.Machine}
-	}
-	if sel == nil || !sel.Remote {
+	if !sel.far() {
 		return a.rcSide()
 	}
-	sd := rcSide{remote: true, host: sel.HostID, name: sel.HostName}
-	if s := a.artS(); s.hd {
-		sd.cl, _ = a.artHdClient(s, sel)
-	}
-	return sd
+	s := a.artSFor(true)
+	cl, _ := a.artHdClient(s, sel)
+	return a.hdcSideOf(s, sel, cl)
 }
 
 // apClientFor is the client whose server u is on (ap_server.go): this
 // computer's, or a remote herdr pane's (dock client or herdr chat backend).
-// Else this computer's, which the preview server then refuses, as it did any
-// other URL.
+// A machine's is behind the server that has it, on a path below its own
+// (hd_far.go), so the longest base is the one. Else this computer's, which
+// the preview server then refuses, as it did any other URL.
 func (a *App) apClientFor(u string) *api.Client {
-	if c := a.client; c != nil && strings.HasPrefix(u, c.Base+"/") {
-		return c
+	var best *api.Client
+	on := func(c *api.Client) {
+		if c != nil && c.Base != "" && strings.HasPrefix(u, c.Base+"/") && (best == nil || len(c.Base) > len(best.Base)) {
+			best = c
+		}
 	}
+	on(a.client)
 	artStatesMu.Lock()
 	s := artHdStates[a.artHost()]
 	artStatesMu.Unlock()
 	if s != nil {
-		if s.hdMach != nil && s.hdMach.cl != nil && strings.HasPrefix(u, s.hdMach.cl.Base+"/") {
-			return s.hdMach.cl
+		if s.hdMach != nil {
+			on(s.hdMach.cl)
 		}
 		for _, c := range s.hdClients {
-			if c != nil && strings.HasPrefix(u, c.Base+"/") {
-				return c
-			}
+			on(c)
 		}
 	}
-	chatClient := func(cb *herdr.ChatBackend) *api.Client {
-		if cb == nil || cb.Base == "" || !strings.HasPrefix(u, cb.Base+"/") {
-			return nil
+	chat := func(cb *herdr.ChatBackend) {
+		if cb == nil {
+			return
 		}
 		hc := cb.HTTP
 		if hc == nil {
 			hc = http.DefaultClient
 		}
-		return &api.Client{Base: cb.Base, HTTP: hc}
+		on(&api.Client{Base: cb.Base, HTTP: hc})
 	}
 	if sel := a.hdcSelection(); sel != nil {
-		if c := chatClient(sel.Backend); c != nil {
-			return c
-		}
+		chat(sel.Backend)
 	}
 	hdGlueMu.Lock()
 	g := hdGlues[a]
 	hdGlueMu.Unlock()
 	if g != nil {
 		for _, cb := range g.chat {
-			if c := chatClient(cb); c != nil {
-				return c
-			}
+			chat(cb)
 		}
 	}
-	return a.client
+	if best == nil {
+		return a.client
+	}
+	return best
 }
 
-// artHdHost is the host of a herdr dock owner "hd:<host>:<pane>".
+// artHdHost is the host of a herdr dock owner "hd:<host>:<pane>" (a pane's
+// id can have ":" in it, a host's has none).
 func artHdHost(owner string) string {
-	rest := strings.TrimPrefix(owner, "hd:")
-	if i := strings.LastIndex(rest, ":"); i >= 0 {
-		return rest[:i]
-	}
-	return rest
+	host, _, _ := strings.Cut(strings.TrimPrefix(owner, "hd:"), ":")
+	return host
 }
 
 // artHdNew is the herdr page's dock state. The chat on screen brings its own
@@ -189,30 +186,6 @@ func artHdNew() *artState {
 	artPrefDel("herdr.artifactDock")
 	artPrefDel("herdr.outputsPanel")
 	return s
-}
-
-// artHdClient is the client for a pane's computer, made once per host.
-func (a *App) artHdClient(s *artState, sel *hdcSel) (*api.Client, error) {
-	if !sel.Remote {
-		if a.client == nil {
-			return nil, errors.New("not connected")
-		}
-		return nil, nil // a.client, looked up when used: it changes on reconnect
-	}
-	if c := s.hdClients[sel.HostID]; c != nil {
-		return c, nil
-	}
-	base := bdRemoteBase(sel.HostID)
-	if base == "" {
-		return nil, errors.New("remote unavailable")
-	}
-	c := api.NewClient(base)
-	c.Remote = true
-	if s.hdClients == nil {
-		s.hdClients = map[string]*api.Client{}
-	}
-	s.hdClients[sel.HostID] = c
-	return c, nil
 }
 
 // artHdBind is artBind for a herdr pane: the pane's folder's workspace.
@@ -227,28 +200,26 @@ func (a *App) artHdBind(owner string) {
 		s.hdErr = i18n.T("artifactsUi.hdUnavailable", "This chat's folder can't be opened from here.")
 		return
 	}
-	if sel.Machine != "" {
-		// Another machine's pane: its folder is not on the host, whose
-		// folder of the same path is another one's files. Read there,
+	if s.hdFarNone(sel) {
+		// No Alma on that machine: its folder is only listed and read,
 		// through the host's hc (hd_machine_files.go).
-		s.hdErr = i18n.T("artifactsUi.hdUnavailable", "This chat's folder can't be opened from here.")
-		a.hdMachBind(s, owner, sel, cl)
+		s.bindSeq++
+		s.binding, s.bindTried = false, time.Now()
+		a.artHdReadOnly(s, owner, sel, cl)
 		return
 	}
-	s.hdMach = nil
+	if m := s.hdMach; m == nil || m.owner != owner || sel.Machine == "" {
+		s.hdMach, s.hdErr = nil, ""
+	} // else the folder stays on screen to read while the whole dock is asked for
 	c := cl
 	if c == nil {
 		c = a.client
 	}
 	s.bindSeq++
 	seq := s.bindSeq
-	s.binding, s.hdErr = true, ""
-	s.bindTried = time.Now()
+	s.binding, s.bindTried = true, time.Now()
 	cwd := a.artHdDir(s, sel) // hd_workdir.go: the worktree the agent went on in
-	host := ""
-	if cl != nil {
-		host = sel.HostID // a remote pane: its browser tabs go through it
-	}
+	host := sel.computer()    // a remote pane: its browser tabs go through it
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
 		defer cancel()
@@ -266,7 +237,9 @@ func (a *App) artHdBind(owner string) {
 			}
 			if err != nil || ws == nil || ws.ID == "" {
 				var he *api.Error
-				if cwd != sel.Pane.Cwd && errors.As(err, &he) && (he.Status == 404 || he.Status == 400) {
+				noAlma := sel.Machine != "" && hdFarNoAlma(err)
+				gone := !noAlma && errors.As(err, &he) && (he.Status == 404 || he.Status == 400)
+				if cwd != sel.Pane.Cwd && gone {
 					// The worktree is gone (removed when the work was done): the pane's folder.
 					if s.hdBad == nil {
 						s.hdBad = map[string]bool{}
@@ -275,19 +248,32 @@ func (a *App) artHdBind(owner string) {
 					a.artHdBind(owner)
 					return
 				}
-				if errors.As(err, &he) && (he.Status == 404 || he.Status == 400) {
+				if gone {
 					// The folder is gone, or the computer's Alma predates the route.
 					// Still keep the pane's client and owner so absolute file links
 					// on this computer can preview in the Files tab (artifacts_dock.go).
 					a.artWorkspaceLeft()
-					s.threadID, s.client = owner, cl
+					s.hdMach = nil
+					s.threadID, s.client, s.hdSide = owner, cl, a.hdcSideOf(s, sel, cl)
 					s.wsID, s.wsPath, s.wsRemoteHostID = "", "", ""
 					s.hdErr = i18n.T("artifactsUi.hdUnavailable", "This chat's folder can't be opened from here.")
+					return
+				}
+				if sel.Machine != "" {
+					// Its Alma isn't there or didn't answer: read-only until
+					// it does (artHealBinding).
+					s.hdFarSaw(sel, err)
+					a.artHdReadOnly(s, owner, sel, cl)
 					return
 				}
 				a.artA3BindRetry(owner, seq)
 				return
 			}
+			s.hdFarSaw(sel, nil)
+			if m := s.hdMach; m != nil && m.owner == owner && m.view.path != "" && s.files.pending == "" {
+				s.files.pending = m.view.path // the file being read stays open
+			}
+			s.hdMach, s.hdErr = nil, ""
 			same := s.wsID == ws.ID && s.client == cl
 			s.threadID, s.hdCwd = owner, cwd
 			a.bpSetHost(ws.ID, host)
@@ -299,7 +285,7 @@ func (a *App) artHdBind(owner string) {
 				return
 			}
 			a.artWorkspaceLeft()
-			s.client = cl
+			s.client, s.hdSide = cl, a.hdcSideOf(s, sel, cl)
 			s.wsID, s.wsPath = ws.ID, ws.Path
 			if ws.RemoteHostID != nil {
 				s.wsRemoteHostID = *ws.RemoteHostID
@@ -336,6 +322,12 @@ func (a *App) artHdFrame() {
 	if sel == nil || hs.store == nil || hs.key != sel.HostID+":"+sel.Pane.ID {
 		return
 	}
+	if sel.Machine != "" && !s.binding && time.Since(s.bindTried) >= artHealEvery {
+		// This computer's server moved, and the way to the machine with it.
+		if cl, err := a.artHdClient(s, sel); err == nil && cl != s.client {
+			a.artHdBind(s.threadID)
+		}
+	}
 	cs := hs.store.State()
 	a.artHdFollow(s, sel, cs) // hd_workdir.go
 	items := cs.Items
@@ -356,7 +348,7 @@ func (a *App) artHdFrame() {
 		return
 	}
 	s.hdWritesSig = sig
-	s.fileWrites = artHdWrites(items, sel.Pane.Cwd, hdcHome())
+	s.fileWrites = artHdWrites(items, sel.Pane.Cwd, sel.home())
 	s.diff.loaded = true
 }
 
@@ -452,7 +444,7 @@ func (a *App) artHdMention(s *artState, rel string) bool {
 	if sel == nil || artHdOwnerOf(sel) != s.threadID {
 		return true
 	}
-	p := hdcRelPath(rcJoin(s.wsPath, rel), sel.Pane.Cwd)
+	p := hdcRelPath(rcJoin(s.gitRoot(), rel), sel.Pane.Cwd)
 	d := a.hdcSt().draft(sel.HostID + ":" + sel.Pane.ID)
 	d.text = outMention(d.text, p)
 	d.caret, d.focus = len([]rune(d.text)), true
@@ -511,8 +503,8 @@ func (a *App) artGenerating(owner string) bool {
 
 // artHdTerm is a herdr chat that has had terminals in its dock.
 type artHdTerm struct {
-	host, pane string
-	client     *api.Client // nil: a.client
+	host, machine, pane string
+	client              *api.Client // nil: a.client
 }
 
 // artHdTermUsed notes that the chat s is bound to has terminals, so they
@@ -528,7 +520,7 @@ func (a *App) artHdTermUsed(s *artState) {
 	if s.hdTerms == nil {
 		s.hdTerms = map[string]artHdTerm{}
 	}
-	s.hdTerms[s.threadID] = artHdTerm{host: sel.HostID, pane: sel.Pane.ID, client: s.client}
+	s.hdTerms[s.threadID] = artHdTerm{host: sel.HostID, machine: sel.Machine, pane: sel.Pane.ID, client: s.client}
 }
 
 // artHdOwnRows is a herdr chat's terminals in its folder's workspace: a
@@ -563,6 +555,9 @@ func (a *App) artHdReap() {
 		st := run.State()
 		if !st.Live || st.Snapshot.FindPane(t.pane) != nil {
 			continue
+		}
+		if t.machine != "" && !slices.ContainsFunc(st.Snapshot.Workspaces, func(w herdr.Workspace) bool { return w.Machine == t.machine }) {
+			continue // the machine is away and its chats with it: they aren't closed
 		}
 		delete(s.hdTerms, owner)
 		c := t.client

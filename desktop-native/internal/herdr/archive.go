@@ -112,10 +112,34 @@ func (s *Store) Archive(ctx context.Context) ([]ArchivedChat, error) {
 // be searched by what was said in them.
 var ErrNoArchiveSearch = errors.New("herdr: that computer can't search past chats")
 
+// Said is what a search found in a chat: the words around the match.
+type Said struct {
+	Snippet string
+	// Apart: no one message holds every word, the chat's messages do
+	// between them. These come after the others.
+	Apart bool
+}
+
+// ParseSaid reads a search's hits by key ("pane" or "id"), the first of each.
+func ParseSaid(answer any, key string) map[string]Said {
+	hits, _ := jobj(answer)["hits"].([]any)
+	said := make(map[string]Said, len(hits))
+	for _, h := range hits {
+		m := jobj(h)
+		id, snippet := jstr(m, key), jstr(m, "snippet")
+		if _, had := said[id]; had || id == "" || snippet == "" {
+			continue
+		}
+		apart, _ := m["apart"].(bool)
+		said[id] = Said{Snippet: snippet, Apart: apart}
+	}
+	return said
+}
+
 // SearchArchive looks for the words of q in what was said in the past chats
-// with these ids: each found chat's id with its newest message that holds
-// them all. cut says that not everything was read.
-func (s *Store) SearchArchive(ctx context.Context, q string, ids []string) (said map[string]string, cut bool, err error) {
+// with these ids: what was found, by chat id. cut says that not everything
+// was read.
+func (s *Store) SearchArchive(ctx context.Context, q string, ids []string) (said map[string]Said, cut bool, err error) {
 	r, err := s.Backend.Post(ctx, "/api/herdr/archive/search", map[string]any{"q": q, "ids": ids})
 	if err != nil {
 		return nil, false, err
@@ -126,15 +150,8 @@ func (s *Store) SearchArchive(ctx context.Context, q string, ids []string) (said
 	if err := archiveErr(r); err != nil {
 		return nil, false, err
 	}
-	hits, _ := jobj(r.JSON)["hits"].([]any)
-	said = make(map[string]string, len(hits))
-	for _, h := range hits {
-		if m := jobj(h); jstr(m, "id") != "" {
-			said[jstr(m, "id")] = jstr(m, "snippet")
-		}
-	}
 	cut, _ = jobj(r.JSON)["cut"].(bool)
-	return said, cut, nil
+	return ParseSaid(r.JSON, "id"), cut, nil
 }
 
 // ArchivePane archives the chat in a pane: its tab closes, and it goes on

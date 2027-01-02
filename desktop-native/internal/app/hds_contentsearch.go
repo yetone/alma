@@ -15,42 +15,29 @@ import (
 
 // hdsAskHits is GET /api/herdr/search: empty when the computer is too old
 // to search the chats, or doesn't answer.
-func hdsAskHits(ctx context.Context, be *herdr.Backend, q string) map[string]string {
+func hdsAskHits(ctx context.Context, be *herdr.Backend, q string) map[string]herdr.Said {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	out := map[string]string{}
 	r, err := be.Get(ctx, "/api/herdr/search?"+url.Values{"q": {q}}.Encode())
 	if err != nil || !r.OK {
-		return out
+		return map[string]herdr.Said{}
 	}
-	m, _ := r.JSON.(map[string]any)
-	hits, _ := m["hits"].([]any)
-	for _, x := range hits {
-		hm, _ := x.(map[string]any)
-		pane, _ := hm["pane"].(string)
-		snip, _ := hm["snippet"].(string)
-		if pane != "" && snip != "" {
-			if _, ok := out[pane]; !ok {
-				out[pane] = snip
-			}
-		}
-	}
-	return out
+	return herdr.ParseSaid(r.JSON, "pane")
 }
 
 // hdsWithHits is the search's rows: those found by name, each with its
 // snippet when its chat said the words too, then the chats found only by
 // what they said, in the list's order. snips is by row id.
-func hdsWithHits(snap herdr.Snapshot, scope, byName []herdr.Conversation, hits map[string]string) ([]herdr.Conversation, map[string]string) {
+func hdsWithHits(snap herdr.Snapshot, scope, byName []herdr.Conversation, hits map[string]herdr.Said) ([]herdr.Conversation, map[string]herdr.Said) {
 	if len(hits) == 0 {
 		return byName, nil
 	}
 	// A hit on a pane the list has as a row is that row's; one on another
 	// pane (a shell beside the agent) is its tab's first row's.
-	snips := map[string]string{}
+	snips := map[string]herdr.Said{}
 	rowOfPane := map[string]bool{}
 	for _, cv := range scope {
 		rowOfPane[cv.Pane.ID] = true
@@ -58,10 +45,10 @@ func hdsWithHits(snap herdr.Snapshot, scope, byName []herdr.Conversation, hits m
 			snips[cv.RowID()] = s
 		}
 	}
-	tabSnip := map[string]string{}
+	tabSnip := map[string]herdr.Said{}
 	for _, p := range snap.Panes { // the snapshot's order, not the map's
 		if s, ok := hits[p.ID]; ok && !rowOfPane[p.ID] {
-			if _, had := tabSnip[p.TabID]; !had {
+			if was, had := tabSnip[p.TabID]; !had || was.Apart && !s.Apart {
 				tabSnip[p.TabID] = s
 			}
 		}

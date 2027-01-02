@@ -413,11 +413,11 @@ func (sb *spanBuilder) inlines(from, to int, s spanStyle) {
 			// a link has none (alma patch).
 			pad := (plain || cs.codeLink) && sb.th.CodePadding[0] > 0
 			if pad {
-				sb.codePad(n.Start, cs, cl)
+				sb.codePad(n.Start, cs, cl, true)
 			}
 			sb.add(n.Text, a, min(a+len(n.Text), z), z-a == len(n.Text), cs, cl)
 			if pad {
-				sb.codePad(n.End, cs, cl)
+				sb.codePad(n.End, cs, cl, false)
 			}
 		case parser.Emphasis:
 			cs := s
@@ -504,8 +504,9 @@ func (sb *spanBuilder) inlines(from, to int, s spanStyle) {
 
 // codePad adds the room Theme.CodePadding makes at an end, at src, of
 // a code span of style s, in the piece of link: an object of its
-// background that copies as nothing.
-func (sb *spanBuilder) codePad(src int, s spanStyle, link int) {
+// background that copies as nothing. The one that opens the span stays
+// on the line of its first word.
+func (sb *spanBuilder) codePad(src int, s spanStyle, link int, opens bool) {
 	th := sb.th
 	size := th.em(th.CodeSize)
 	if s.size != 0 {
@@ -520,7 +521,7 @@ func (sb *spanBuilder) codePad(src int, s spanStyle, link int) {
 	p := sb.p
 	p.objects = append(p.objects, mathObject{rune: p.runes, src: src, end: src})
 	pc := sb.piece(link)
-	pc.spans = append(pc.spans, ui.Span{Text: "\uFFFC", Size: size, ObjectWidth: size * th.CodePadding[0], ObjectHeight: 1,
+	pc.spans = append(pc.spans, ui.Span{Text: "\uFFFC", Size: size, ObjectWidth: size * th.CodePadding[0], ObjectHeight: 1, ObjectKeep: opens,
 		Background: bg, Radius: th.CodeRadius, BackgroundPadding: max(size*th.CodePadding[1], 0.01)})
 	p.marks = append(p.marks, runMark{rune: p.runes, src: src, end: src})
 	p.runes++
@@ -558,7 +559,7 @@ func (sb *spanBuilder) mathObject(n *parser.Inline, s spanStyle, link int) bool 
 
 // linkIcon adds the object Options.LinkIcon makes for link n, the
 // inline k, within text of style s: one of no source, which copies as
-// nothing.
+// nothing, and which stays on the line of the link's first word.
 func (sb *spanBuilder) linkIcon(n *parser.Inline, s spanStyle, k int) {
 	size := sb.th.FontSize
 	if s.size != 0 {
@@ -571,7 +572,7 @@ func (sb *spanBuilder) linkIcon(n *parser.Inline, s spanStyle, k int) {
 	p := sb.p
 	p.objects = append(p.objects, mathObject{rune: p.runes, src: n.Start, end: n.Start, draw: o.Draw})
 	pc := sb.piece(k)
-	pc.spans = append(pc.spans, ui.Span{Text: "\uFFFC", Size: size, ObjectWidth: o.Width, ObjectHeight: max(o.Height, 0), ObjectDescent: max(o.Depth, 0)})
+	pc.spans = append(pc.spans, ui.Span{Text: "\uFFFC", Size: size, ObjectWidth: o.Width, ObjectHeight: max(o.Height, 0), ObjectDescent: max(o.Depth, 0), ObjectKeep: true})
 	p.marks = append(p.marks, runMark{rune: p.runes, src: n.Start, end: n.Start})
 	p.runes++
 }

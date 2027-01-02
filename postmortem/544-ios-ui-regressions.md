@@ -307,4 +307,4 @@ Button("Delete", systemImage: "trash", role: .destructive) { deleting = card }
 - `ios-native/Alma/Settings/SettingsView.swift` - 已配对电脑 Forget 按钮着色。
 - `ios-native/Alma/Threads/BackgroundSessionsView.swift` - 后台会话删除按钮着色。
 - `postmortem/542-the-picked-chat-could-not-be-read-on-an-ipad.md` - iPad 选中行可读性与左滑按钮颜色的专项记录。
-- `postmortem/543-the-browsers-close-let-the-tap-through.md` - iOS 26 内置浏览器 × 点击穿透的专项记录。
+- `postmortem/859-the-browsers-close-let-the-tap-through.md` - iOS 26 内置浏览器 × 点击穿透的专项记录。

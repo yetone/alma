@@ -423,12 +423,20 @@ interface FlatFile {
 const fileTreeCache = new Map<string, { at: number; files: FlatFile[] }>();
 const FILE_TREE_TTL_MS = 8000;
 
-async function flatWorkspaceFiles(ws: Workspace): Promise<FlatFile[]> {
-    const cached = fileTreeCache.get(ws.id);
+/** A search that names a hidden file or folder (".env", ".github/workflows"):
+ *  the list leaves those out unless they are asked for (alma-releases#1148).
+ *  Go: refs.asksHidden. */
+export function asksHiddenFiles(query: string): boolean {
+    return query.split(/[\\/]/).some(seg => seg.startsWith('.') && seg !== '..');
+}
+
+async function flatWorkspaceFiles(ws: Workspace, hidden = false): Promise<FlatFile[]> {
+    const key = hidden ? `${ws.id}\0hidden` : ws.id;
+    const cached = fileTreeCache.get(key);
     if (cached && Date.now() - cached.at < FILE_TREE_TTL_MS) return cached.files;
     let tree: FileTreeNode[] = [];
     try {
-        tree = await buildFileTreeShared(ws.path, { showHiddenFiles: false });
+        tree = await buildFileTreeShared(ws.path, { showHiddenFiles: hidden });
     } catch {
         tree = [];
     }
@@ -441,13 +449,15 @@ async function flatWorkspaceFiles(ws: Workspace): Promise<FlatFile[]> {
         }
     };
     walk(tree);
-    fileTreeCache.set(ws.id, { at: Date.now(), files: out });
+    fileTreeCache.set(key, { at: Date.now(), files: out });
     return out;
 }
 
 export function invalidateFileTreeCache(workspaceId?: string): void {
-    if (workspaceId) fileTreeCache.delete(workspaceId);
-    else fileTreeCache.clear();
+    if (workspaceId) {
+        fileTreeCache.delete(workspaceId);
+        fileTreeCache.delete(`${workspaceId}\0hidden`);
+    } else fileTreeCache.clear();
 }
 
 const fileProvider: ReferenceProvider = {
@@ -455,7 +465,7 @@ const fileProvider: ReferenceProvider = {
     async search({ query, limit = 8 }, ctx) {
         const ws = contextWorkspace(ctx);
         if (!ws) return [];
-        const files = await flatWorkspaceFiles(ws);
+        const files = await flatWorkspaceFiles(ws, asksHiddenFiles(query));
         const toCandidate = (f: FlatFile, score: number): ReferenceCandidate => ({
             uri: formatFileUri(ws.id, f.path),
             kind: 'file',

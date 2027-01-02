@@ -1,7 +1,7 @@
 {
     "manifest_version": 3,
     "name": "Alma Browser",
-    "version": "2.1.0",
+    "version": "2.1.2",
     "description": "Lets Alma use this browser in a tab group of its own, signed in to the sites you use. Your tabs stay yours.",
     "minimum_chrome_version": "116",
     "permissions": ["debugger", "tabs", "tabGroups", "storage", "alarms"],

@@ -89,7 +89,7 @@ final class UXPrinciplesTests: XCTestCase {
     }
 
     func testASRModelEmptyFilesIsNotVacuouslyInstalled() {
-        let empty = ASRModel(id: "empty", title: "Empty", repo: "test/empty", folder: "Empty", files: [])
+        let empty = ASRModel(id: "empty", title: "Empty", repo: "test/empty", mirror: "", folder: "Empty", files: [])
         XCTAssertFalse(empty.isInstalled, "model with zero files must not be vacuously installed")
     }
 

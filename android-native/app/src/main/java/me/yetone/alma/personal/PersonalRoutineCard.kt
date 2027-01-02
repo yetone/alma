@@ -134,7 +134,7 @@ fun PersonalRoutineCard(made: RoutineMade) {
     }
 
     open?.let { r ->
-        IosSheet(onDismiss = { open = null }, background = Theme.Personal.page) {
+        IosSheet({ open = null }, rememberSheetState(skipPartiallyExpanded = false), twoDetents = true, background = Theme.Personal.page) {
             RoutineDetailView(app, r, model) { open = null }
         }
     }

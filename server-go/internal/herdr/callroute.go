@@ -49,6 +49,8 @@ type CallRouter struct {
 	// Opencode lists and switches OpenCode's models (opencode_model.go;
 	// nil: its arguments and messages go as they came).
 	Opencode *OpencodeModels
+	// Dim switches Dim's model (dim_model.go; nil: the same).
+	Dim *DimChats
 
 	Dirs      *WorkspaceDirs
 	Worktrees *WorktreeSettings
@@ -200,16 +202,23 @@ func (r *CallRouter) CallDirect(method string, params any, timeout time.Duration
 		if err != nil {
 			return nil, err
 		}
+		if !changed { // nor Dim (dim_model.go)
+			if args, changed, err = r.dimStart(p); err != nil {
+				return nil, err
+			}
+		}
 		if changed {
 			p.Set("args", strs(args))
 			params = withBackend(p, backend, hasBackend)
 		}
 	}
 	if method == "agent.prompt" {
-		if done, err := r.opencodePrompt(p); err != nil {
-			return nil, err
-		} else if done {
-			return obj("typed", true), nil
+		for _, takes := range []func(*jsonx.Object) (bool, error){r.opencodePrompt, r.dimPrompt} {
+			if done, err := takes(p); err != nil {
+				return nil, err
+			} else if done {
+				return obj("typed", true), nil
+			}
 		}
 	}
 	if method == "agent.start" && r.Dirs.Any() {
@@ -352,7 +361,9 @@ func (r *CallRouter) closeGoalPrompt(p *jsonx.Object, timeout time.Duration) err
 	}
 	if GoalPromptOpen(screen) && press("esc") == nil {
 		sleep(400)
+		return nil
 	}
+	shutCodexPanel(screen, func() error { return press("esc") }, read, sleep)
 	return nil
 }
 

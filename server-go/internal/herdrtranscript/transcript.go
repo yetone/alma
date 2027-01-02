@@ -44,6 +44,9 @@ const (
 	OpenCode  = "opencode"
 	Grok      = "grok"
 	CodeBuddy = "codebuddy"
+	// Dim is the copy of a Dim Alpha session, in Claude Code's lines too
+	// (dimhistory.go).
+	Dim = "dim"
 )
 
 // Transcript is HerdrTranscript: one session file.
@@ -520,7 +523,7 @@ var settingsBufs = sync.Pool{New: func() any { return new(struct{ tail, head []b
 func (t *Transcript) AgentSettings() (s *Settings, err error) {
 	defer guard(&err)
 	f := t.format()
-	if f != Claude && f != Pi && f != Codex && f != OpenCode && f != Grok && f != CodeBuddy && f != Agy {
+	if f != Claude && f != Pi && f != Codex && f != OpenCode && f != Grok && f != CodeBuddy && f != Dim && f != Agy {
 		return &Settings{}, nil
 	}
 	// Nothing in the settings points into what was read.
@@ -537,7 +540,7 @@ func (t *Transcript) AgentSettings() (s *Settings, err error) {
 	if f == Agy {
 		return withAgyLive(readAgySettings(buf), AgyLiveSettings(t.Path)), nil
 	}
-	if f == OpenCode || f == Grok || f == CodeBuddy {
+	if f == OpenCode || f == Grok || f == CodeBuddy || f == Dim {
 		s = readAgentSettings(buf)
 	} else if head, err := t.head(&scratch.head); err != nil {
 		return nil, err

@@ -82,6 +82,32 @@ final class OldSystemUITests: XCTestCase {
         try scrolls(["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_HERDR_OPEN": "p4", "ALMA_DEV_HERDR_LONG": "20"], list: "agentChatList")
     }
 
+    /// With the header drawn in the page there is no bar to stand behind the
+    /// clock, and rows ran on through it (postmortem/829). The strip between
+    /// the clock and the header is the page's, wherever the rows are; the
+    /// newest systems blur them there instead, so a little shade is allowed.
+    @MainActor func testNoWordsRunThroughTheClock() throws {
+        for look in ["dark", "light"] {
+            let app = launch(["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_THREADS_PERSONAL": "1", "ALMA_DEV_THREADS_OPEN": "c1"], ["-appearance", look])
+            let list = app.collectionViews.firstMatch
+            XCTAssertTrue(list.waitForExistence(timeout: 30))
+            let back = app.buttons["Back"].firstMatch
+            XCTAssertTrue(back.waitForExistence(timeout: 10))
+            sleep(2)
+            for pull in 1...4 {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.4))
+                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.47)), withVelocity: 300, thenHoldForDuration: 0.2)
+                let screen = try XCTUnwrap(Pixels(XCUIScreen.main.screenshot().image, points: app.frame.size))
+                let strip = screen.colors(in: CGRect(x: 24, y: back.frame.minY - 11, width: app.frame.width - 48, height: 8)).map(Pixels.luminance)
+                let (low, high) = (strip.min() ?? 0, strip.max() ?? 1)
+                let contrast = (high + 0.05) / (low + 0.05)
+                print("clock strip \(look) \(pull): \(String(format: "%.2f", contrast)):1")
+                XCTAssertLessThan(contrast, 1.6, "words show under the clock (\(look), pull \(pull))")
+            }
+            app.terminate()
+        }
+    }
+
     /// Anchors lie under the composer too, and leave its touches alone.
     @MainActor func testATapOnTheComposerWrites() throws {
         let app = launch(["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_THREADS_PERSONAL": "1", "ALMA_DEV_THREADS_OPEN": "c1"])

@@ -5,10 +5,9 @@ Google 的 Gemini 模型提供强大的多模态能力和有竞争力的定价�
 ## 设置
 
 1. 从 [aistudio.google.com/apikey](https://aistudio.google.com/apikey) 获取 API 密钥
-2. 在 Alma 中，前往 **设置** → **服务商** → **添加服务商**
-3. 选择 **Google** 作为服务商类型
-4. 输入你的 API 密钥
-5. 点击 **保存**
+2. 在 Alma 中，前往 **设置** → **提供商**，选择 **Google Gemini**
+3. 粘贴 API 密钥，会自动保存并启用
+4. 点击 **模型** 旁的 **获取**，打开你要用的模型
 
 ## 可用模型
 

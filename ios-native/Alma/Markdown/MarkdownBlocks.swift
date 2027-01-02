@@ -672,12 +672,12 @@ struct MarkdownBlockRow: View, Equatable {
         switch block.kind {
         case .code:
             if !live, CodeBlockView.language(of: block.text) == "mermaid" {
-                MermaidBlockView(source: block.text)
+                MermaidBlockView(source: block.text).heldPlace(.whole, standing: true) { block.text }
             } else {
-                CodeBlockView(source: block.text, streaming: live)
+                CodeBlockView(source: block.text, streaming: live).heldPlace(.whole, standing: true) { block.text }
             }
         case .math:
-            MathBlockView(latex: block.text, streaming: live)
+            MathBlockView(latex: block.text, streaming: live).heldPlace(.whole, standing: true) { block.text }
         case .alert(let kind):
             AlertBlockView(kind: kind, text: block.text, streaming: live)
         case .details(let summary):
@@ -690,11 +690,13 @@ struct MarkdownBlockRow: View, Equatable {
             let linked = MarkdownCache.hasLink(block.text)
             LiveProse(text: block.text, live: live) {
                 if let prose {
-                    ProseBlockView(live: prose)
+                    ProseBlockView(live: prose).heldPlace(.markdown, standing: true) { block.text }
                 } else {
                     SwiftUI.Group {
                         if !live, tail == 0, let table = PlainTable.block(block.text, typeSize: typeSize) {
-                            MarkdownTableBlockView(content: table.content, block: table, rows: block.rows).transition(.identity)
+                            MarkdownTableBlockView(content: table.content, block: table, rows: block.rows)
+                                .heldPlace(.table, standing: true) { block.text }
+                                .transition(.identity)
                         } else if !live, tail == 0, let prose = PlainProse.read(block.text, typeSize: typeSize) {
                             if linked {
                                 PlainProseView(prose: prose).transition(.identity)
@@ -707,6 +709,7 @@ struct MarkdownBlockRow: View, Equatable {
                                 .markdownImageProvider(AlmaImageProvider(fontSize: typeSize.markdownBody))
                                 .markdownInlineImageProvider(AlmaInlineImageProvider(fontSize: typeSize.markdownBody))
                                 .modifier(StreamTail(tail: tail))
+                                .heldPlace(.markdown, standing: true) { block.text }
                                 .transition(.identity)
                         }
                     }
@@ -862,6 +865,9 @@ struct CodeBlockView: View {
     @State private var copied = false
     @State private var copiedAt: Date?
     @State private var copyTask: Task<Void, Never>?
+    /// Counts the presses of the wrap button.
+    @State private var turned = 0
+    @State private var isWide = false
 
     /// The language after the fence, and the code between the fences. Read
     /// off the bytes: it runs on every pass of a reply that is being written.
@@ -888,12 +894,36 @@ struct CodeBlockView: View {
 
     var body: some View {
         let p = Self.parse(source)
+        let longest = Self.longestLine(p.code)
+        // A line too long to scroll to always wraps.
+        let tooLong = longest.columns > Self.maxColumns
+        let _ = turned
+        let chosen = LineWraps.chosen(p.code, language: p.lang)
+        let wraps = tooLong || (chosen ?? Self.isProse(p.lang))
+        let width = wraps ? 0 : WideBound.block(longest.width, typeSize: typeSize)
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
+            HStack(spacing: 0) {
                 Text(p.lang.isEmpty ? "code" : p.lang)
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
-                Spacer()
+                Spacer(minLength: 8)
+                if !tooLong, wraps || isWide || chosen != nil {
+                    Button {
+                        LineWraps.choose(!wraps, for: p.code, language: p.lang)
+                        turned += 1
+                        Haptics.impact(.light)
+                    } label: {
+                        WrapLinesGlyph()
+                            .stroke(style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+                            .frame(width: 15, height: 15)
+                            .foregroundStyle(wraps ? Color.primary : Color.secondary)
+                            .frame(width: 30, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressableStyle(scale: 0.92, dim: 0.75))
+                    .accessibilityLabel(wraps ? "Don't wrap lines" : "Wrap lines")
+                    .accessibilityIdentifier("codeWrap")
+                }
                 Button {
                     UIPasteboard.general.string = p.code
                     Haptics.impact(.light)
@@ -926,11 +956,12 @@ struct CodeBlockView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             Theme.Surface.codeEdge.frame(height: 0.5)
+                .onGeometryChange(for: Bool.self) { width > $0.size.width + 0.5 } action: { isWide = $0 }
             if LongCode.takes(p.code) {
-                LongCode(code: p.code, language: p.lang, wraps: Self.wraps(p.code, language: p.lang), streaming: streaming, copiedAt: copiedAt)
+                LongCode(code: p.code, language: p.lang, wraps: wraps, streaming: streaming, copiedAt: copiedAt)
             } else {
                 Group {
-                    if Self.wraps(p.code, language: p.lang) {
+                    if wraps {
                         HighlightedCode(code: p.code, language: p.lang, streaming: streaming)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(12)
@@ -952,6 +983,36 @@ struct CodeBlockView: View {
         .background(Theme.Surface.codeBlock)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous).strokeBorder(Theme.Surface.codeEdge, lineWidth: 1))
+    }
+}
+
+/// The blocks whose lines the reader chose to wrap, or not to, while the app
+/// runs: a row that comes back on screen is a new view. A block is known by
+/// how it began when the button was pressed, so it may still be growing.
+@MainActor enum LineWraps {
+    private static var choices: [(language: String, start: String, wraps: Bool)] = []
+
+    static func chosen(_ code: String, language: String) -> Bool? {
+        choices.last { $0.language == language && code.hasPrefix($0.start) }?.wraps
+    }
+
+    static func choose(_ wraps: Bool, for code: String, language: String) {
+        choices.removeAll { $0.language == language && code.hasPrefix($0.start) }
+        choices.append((language, String(code.prefix(200)), wraps))
+    }
+}
+
+/// Lucide's wrap-text.
+struct WrapLinesGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: 3, y: 6)); p.addLine(to: CGPoint(x: 21, y: 6))
+        p.move(to: CGPoint(x: 3, y: 12)); p.addLine(to: CGPoint(x: 18, y: 12))
+        p.addArc(center: CGPoint(x: 18, y: 15), radius: 3, startAngle: .degrees(-90), endAngle: .degrees(90), clockwise: false)
+        p.addLine(to: CGPoint(x: 14, y: 18))
+        p.move(to: CGPoint(x: 16, y: 16)); p.addLine(to: CGPoint(x: 14, y: 18)); p.addLine(to: CGPoint(x: 16, y: 20))
+        p.move(to: CGPoint(x: 3, y: 18)); p.addLine(to: CGPoint(x: 10, y: 18))
+        return p.applying(CGAffineTransform(scaleX: rect.width / 24, y: rect.height / 24))
     }
 }
 
@@ -1016,6 +1077,12 @@ struct ScrollsIfWide<Content: View>: View {
         return CGFloat(longest) * monoAdvance(size) * 0.97 + 24
     }
 
+    /// About how wide a code block is drawn whose longest line is this wide.
+    static func block(_ columns: CGFloat, typeSize: DynamicTypeSize) -> CGFloat {
+        let size = UIFont.preferredFont(forTextStyle: .callout, compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(typeSize))).pointSize
+        return columns * monoAdvance(size) + 24
+    }
+
     /// A table (as Markdown): each column at least its 72 pt cell, or its
     /// widest cell's text and the 12 pt padding either side. A cell with a
     /// link, an image, math or HTML counts as empty; a table with an escape
@@ -1065,18 +1132,33 @@ extension CodeBlockView {
     /// draws nothing: the box kept its height and showed blank (Discord:
     /// Been).
     static func wraps(_ code: String, language: String) -> Bool {
+        isProse(language) || longestLine(code).columns > maxColumns
+    }
+
+    static func isProse(_ language: String) -> Bool {
         switch language.lowercased() {
         case "text", "txt", "plain", "plaintext", "markdown", "md", "mdx": return true
-        default: break
+        default: return false
         }
-        var columns = 0
-        for u in code.unicodeScalars {
-            if u == "\n" { columns = 0; continue }
-            // East Asian characters take two columns of a monospaced font.
-            columns += u.value >= 0x1100 ? 2 : 1
-            if columns > maxColumns { return true }
+    }
+
+    /// The longest line in columns of the code font: as counted for the
+    /// limit, East Asian letters and symbols as two, and about as drawn.
+    nonisolated static func longestLine(_ code: String) -> (columns: Int, width: CGFloat) {
+        var columns = 0, most = 0, width: CGFloat = 0, widest: CGFloat = 0
+        for u in code.utf8 {
+            switch u {
+            case 0x0A:
+                most = max(most, columns); widest = max(widest, width)
+                columns = 0; width = 0
+            case 0x09: columns += 1; width += 3
+            case 0x20..<0x80, 0xC2..<0xE1: columns += 1; width += 1
+            case 0xE1, 0xE2: columns += 2; width += 1
+            case 0xE3...: columns += 2; width += 1.62
+            default: break // The rest of a letter.
+            }
         }
-        return false
+        return (max(most, columns), max(widest, width))
     }
 
     /// ~2300 pt in the code font, well short of a texture's side.

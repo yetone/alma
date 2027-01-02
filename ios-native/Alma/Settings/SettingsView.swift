@@ -38,6 +38,9 @@ struct SettingsView: View {
     @State private var showsAdvanced = false
     /// The Mac a Forget is waiting to be confirmed for.
     @State private var forgetting: Pairing?
+    /// The computer being named on this phone, and what is typed for it.
+    @State private var renaming: Pairing?
+    @State private var newName = ""
     @State private var adding = false
 
     /// The current device's dot: green connected, amber connecting,
@@ -52,6 +55,11 @@ struct SettingsView: View {
 
     private func presenceDot(_ color: Color) -> some View {
         Circle().fill(color).frame(width: 7, height: 7).accessibilityHidden(true)
+    }
+
+    private func rename(_ p: Pairing) {
+        newName = p.alias ?? ""
+        renaming = p
     }
 
     /// Asks the relay about the devices not on screen, now and every 20 s
@@ -95,7 +103,7 @@ struct SettingsView: View {
 
     /// How a Lead's child chats show in the list, and whether they notify.
     @ViewBuilder private var leadRows: some View {
-        Toggle("Fold a Lead's chats under it", isOn: Binding(
+        Toggle("Fold child chats under their main chat", isOn: Binding(
             get: { app.foldLeadThreads },
             set: { Haptics.selection(); app.setFoldLeadThreads($0) }
         ))
@@ -146,6 +154,41 @@ struct SettingsView: View {
         }
     }
 
+    private var notificationsSection: some View {
+        Section {
+            switch notificationStatus {
+            case .authorized, .provisional, .ephemeral:
+                // Each computer reads these from the push
+                // registration (NotifyPrefs).
+                Picker("Notify", selection: $notifyLevel) {
+                    ForEach(NotifyLevel.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .accessibilityIdentifier("settings.notifyLevel")
+                Toggle("Sound", isOn: $notifySound)
+                    .toggleStyle(.almaSwitch)
+                    .disabled(notifyLevel == .off)
+                    .accessibilityIdentifier("settings.notifySound")
+                if app.pushCapable == false {
+                    LabeledContent("Delivery") {
+                        Text(app.pushBlocked == "relay" ? "Not supported by this relay" : "Needs Remote Access").foregroundStyle(Theme.Status.waiting)
+                    }
+                }
+            case .denied:
+                LabeledContent("Notifications", value: String(localized: "Off"))
+                Button("Turn on in iOS Settings") { PushCenter.shared.openSystemSettings() }
+            default:
+                Button("Enable notifications") { Task { await app.requestNotifications() } }
+            }
+        } header: {
+            Text("Notifications")
+        } footer: {
+            Text(notificationsFooter)
+        }
+        .onChange(of: notifyLevel) { app.notifyPrefsChanged() }
+        .onChange(of: notifySound) { app.notifyPrefsChanged() }
+        .onChange(of: notifyBatch) { app.notifyPrefsChanged() }
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -174,7 +217,9 @@ struct SettingsView: View {
                                     .frame(width: SettingsGrid.iconWidth)
                                 VStack(alignment: .leading, spacing: SettingsGrid.subtitleGapY) {
                                     Text(p.title).foregroundStyle(Theme.Text.primary).lineLimit(1)
-                                    if p.id == app.pairing?.id {
+                                    if p.isDemo {
+                                        Text("Demo").font(.footnote).foregroundStyle(.secondary)
+                                    } else if p.id == app.pairing?.id {
                                         HStack(spacing: 5) {
                                             presenceDot(statusDot)
                                             statusText.font(.footnote).lineLimit(1)
@@ -202,8 +247,18 @@ struct SettingsView: View {
                         .accessibilityIdentifier("settings.device")
                         .accessibilityAddTraits(p.id == app.pairing?.id ? .isSelected : [])
                         .swipeActions {
-                            Button("Forget", role: .destructive) { forgetting = p }
-                                .tint(Theme.Swipe.destructive)
+                            if !p.isDemo {
+                                Button("Forget", role: .destructive) { forgetting = p }
+                                    .tint(Theme.Swipe.destructive)
+                                Button("Rename") { rename(p) }
+                                    .tint(Theme.Swipe.neutral)
+                            }
+                        }
+                        .contextMenu {
+                            if !p.isDemo {
+                                Button { rename(p) } label: { Label("Rename…", systemImage: "pencil") }
+                                Button(role: .destructive) { forgetting = p } label: { Label("Forget", systemImage: "trash") }
+                            }
                         }
                     }
                     Button {
@@ -221,9 +276,31 @@ struct SettingsView: View {
                         Text("Notifications arrive from all of them; tapping one opens its device.")
                     }
                 }
-                if let p = app.pairing {
+                if app.inDemo {
+                    Section {
+                        Button("Leave the demo") {
+                            dismiss()
+                            app.leaveDemo()
+                        }
+                        .accessibilityIdentifier("settings.leaveDemo")
+                    }
+                } else if let p = app.pairing {
                     Section(app.pairings.count > 1 ? p.title : String(localized: "Connection")) {
                         RelaySignInRow()
+                        Button { rename(p) } label: {
+                            LabeledContent {
+                                HStack(spacing: SettingsGrid.trailingMinX) {
+                                    Text(p.title).lineLimit(1)
+                                    Image(systemName: "chevron.right")
+                                        .font(.footnote.weight(.semibold))
+                                        .foregroundStyle(.tertiary)
+                                }
+                            } label: {
+                                Text("Name").foregroundStyle(Theme.Text.primary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .accessibilityIdentifier("settings.device.name")
                         LabeledContent("Host", value: p.link.host)
                         LabeledContent("Encryption", value: p.link.e2e ? String(localized: "End-to-end") : String(localized: "Transport only"))
                         LabeledContent("Paired", value: p.pairedAt.formatted(date: .abbreviated, time: .shortened))
@@ -232,38 +309,8 @@ struct SettingsView: View {
                             .foregroundStyle(.red)
                     }
                 }
-                Section {
-                    switch notificationStatus {
-                    case .authorized, .provisional, .ephemeral:
-                        // Each computer reads these from the push
-                        // registration (NotifyPrefs).
-                        Picker("Notify", selection: $notifyLevel) {
-                            ForEach(NotifyLevel.allCases, id: \.self) { Text($0.title).tag($0) }
-                        }
-                        .accessibilityIdentifier("settings.notifyLevel")
-                        Toggle("Sound", isOn: $notifySound)
-                            .toggleStyle(.almaSwitch)
-                            .disabled(notifyLevel == .off)
-                            .accessibilityIdentifier("settings.notifySound")
-                        if app.pushCapable == false {
-                            LabeledContent("Delivery") {
-                                Text(app.pushBlocked == "relay" ? "Not supported by this relay" : "Needs Remote Access").foregroundStyle(Theme.Status.waiting)
-                            }
-                        }
-                    case .denied:
-                        LabeledContent("Notifications", value: String(localized: "Off"))
-                        Button("Turn on in iOS Settings") { PushCenter.shared.openSystemSettings() }
-                    default:
-                        Button("Enable notifications") { Task { await app.requestNotifications() } }
-                    }
-                } header: {
-                    Text("Notifications")
-                } footer: {
-                    Text(notificationsFooter)
-                }
-                .onChange(of: notifyLevel) { app.notifyPrefsChanged() }
-                .onChange(of: notifySound) { app.notifyPrefsChanged() }
-                .onChange(of: notifyBatch) { app.notifyPrefsChanged() }
+                // The demo has nothing to notify of.
+                if !app.inDemo { notificationsSection }
                 Section {
                     Picker("Use", selection: $phoneUse) {
                         ForEach(PhoneUse.allCases, id: \.self) { Text($0.label).tag($0) }
@@ -281,51 +328,75 @@ struct SettingsView: View {
                             if shownNow == .both { Text("herdr").tag(LaunchPage.herdr) }
                         }
                     }
+                    if app.inbox.available, app.settings.shows(.inbox) {
+                        Picker("Tapping an Unread Message", selection: Binding(
+                            get: { app.unreadOpensInbox },
+                            set: { app.setUnreadOpens(inbox: $0) }
+                        )) {
+                            Text("Opens the Chat").tag(false)
+                            Text("Shows It in the Inbox").tag(true)
+                        }
+                        .accessibilityIdentifier("settings.unreadOpens")
+                        if let mac = app.pairing?.id, app.inbox.daily.contains(mac) {
+                            Picker("Daily Inbox Reminder", selection: Binding(
+                                get: { app.settings.inboxReminder },
+                                set: { app.setInboxReminder($0) }
+                            )) {
+                                Text("Off").tag("")
+                                ForEach(InboxReminder.times(with: app.settings.inboxReminder), id: \.self) { at in
+                                    Text(verbatim: InboxReminder.shown(at)).tag(at)
+                                }
+                            }
+                            .accessibilityIdentifier("settings.inboxReminder")
+                        }
+                    }
                 } footer: {
                     if shownNow == .both { Text("herdr opens on the agent you had open last.") }
                 }
                 if app.pairing != nil {
-                    // The computer's providers and models, as its Settings →
-                    // Providers; it used to be a count under About (X: @iamforu_).
-                    Section {
-                        NavigationLink {
-                            FeaturesSettings()
-                        } label: {
-                            let hidden = Feature.hiddenCount(app.settings.hiddenFeatures)
-                            LabeledContent("Features to show", value: hidden == 0 ? String(localized: "All") : String(localized: "\(hidden) hidden"))
-                        }
-                        .accessibilityIdentifier("settings.features")
-                        NavigationLink {
-                            ProvidersSettings()
-                        } label: {
-                            LabeledContent("Providers", value: String(localized: "\(app.models.count) models"))
-                        }
-                        .accessibilityIdentifier("settings.providers")
-                        NavigationLink("Coding agents") { CodingAgentsSettings() }
-                            .accessibilityIdentifier("settings.codingAgents")
-                        if app.bots.supported {
+                    if !app.inDemo {
+                        // The computer's providers and models, as its Settings →
+                        // Providers; it used to be a count under About (X: @iamforu_).
+                        Section {
                             NavigationLink {
-                                BotsDirectoryView(onOpenThread: { dismiss() })
+                                FeaturesSettings()
                             } label: {
-                                let pending = app.bots.pendingProposals.count
-                                LabeledContent("Bots & Rooms", value: pending > 0
-                                    ? String(localized: "\(pending) new")
-                                    : String(localized: "\(app.bots.bots.count) bots · \(app.bots.rooms.count) rooms"))
+                                let hidden = Feature.hiddenCount(app.settings.hiddenFeatures)
+                                LabeledContent("Features to show", value: hidden == 0 ? String(localized: "All") : String(localized: "\(hidden) hidden"))
                             }
-                        }
-                        NavigationLink {
-                            SharedPagesSettings()
-                        } label: {
-                            let count = CardShareStore.shared.shares(for: app.pairing?.id).count
-                            if count > 0 {
-                                LabeledContent("Shared web pages", value: "\(count)")
-                            } else {
-                                Text("Shared web pages")
+                            .accessibilityIdentifier("settings.features")
+                            NavigationLink {
+                                ProvidersSettings()
+                            } label: {
+                                LabeledContent("Providers", value: String(localized: "\(app.models.count) models"))
                             }
+                            .accessibilityIdentifier("settings.providers")
+                            NavigationLink("Coding agents") { CodingAgentsSettings() }
+                                .accessibilityIdentifier("settings.codingAgents")
+                            if app.bots.supported {
+                                NavigationLink {
+                                    BotsDirectoryView(onOpenThread: { dismiss() })
+                                } label: {
+                                    let pending = app.bots.pendingProposals.count
+                                    LabeledContent("Bots & Rooms", value: pending > 0
+                                        ? String(localized: "\(pending) new")
+                                        : String(localized: "\(app.bots.bots.count) bots · \(app.bots.rooms.count) rooms"))
+                                }
+                            }
+                            NavigationLink {
+                                SharedPagesSettings()
+                            } label: {
+                                let count = CardShareStore.shared.shares(for: app.pairing?.id).count
+                                if count > 0 {
+                                    LabeledContent("Shared web pages", value: "\(count)")
+                                } else {
+                                    Text("Shared web pages")
+                                }
+                            }
+                            .accessibilityIdentifier("settings.sharedPages")
+                            BackgroundModelRow(kind: .tool)
+                            DefaultToolModeRow()
                         }
-                        .accessibilityIdentifier("settings.sharedPages")
-                        BackgroundModelRow(kind: .tool)
-                        DefaultToolModeRow()
                     }
                     Section {
                         ChatSortPicker(layout: .projects, title: String(localized: "Projects"))
@@ -374,24 +445,26 @@ struct SettingsView: View {
                             .accessibilityIdentifier("settings.chatWaterOnly")
                     }
                 }
-                Section {
-                    // Chat/LiveTranslate.swift: agents' English replies, in
-                    // Chinese as they stream.
-                    Picker("Agent replies", selection: Bindable(LiveTranslator.shared).mode) {
-                        ForEach(LiveMode.allCases, id: \.self) { Text($0.label).tag($0) }
+                if !app.inDemo {
+                    Section {
+                        // Chat/LiveTranslate.swift: agents' English replies, in
+                        // Chinese as they stream.
+                        Picker("Agent replies", selection: Bindable(LiveTranslator.shared).mode) {
+                            ForEach(LiveMode.allCases, id: \.self) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .accessibilityIdentifier("settings.liveTranslate")
+                        .onAppear { LiveTranslator.shared.refreshModel() }
+                        LiveEmphasisRow()
+                        LiveLanguageRows()
+                        if app.pairing != nil { BackgroundModelRow(kind: .translation) }
+                    } header: {
+                        Text("Live translation")
+                    } footer: {
+                        // Only with something to say: an empty one still takes
+                        // its room.
+                        if LiveTranslateFooter.speaks { LiveTranslateFooter() }
                     }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("settings.liveTranslate")
-                    .onAppear { LiveTranslator.shared.refreshModel() }
-                    LiveEmphasisRow()
-                    LiveLanguageRows()
-                    if app.pairing != nil { BackgroundModelRow(kind: .translation) }
-                } header: {
-                    Text("Live translation")
-                } footer: {
-                    // Only with something to say: an empty one still takes
-                    // its room.
-                    if LiveTranslateFooter.speaks { LiveTranslateFooter() }
                 }
                 Section {
                     NavigationLink {
@@ -470,12 +543,14 @@ struct SettingsView: View {
                             }
                             .accessibilityIdentifier("settings.fitPhoneSize")
                         }
-                        // Non-urgent ones wait and arrive as one summary.
-                        Picker("Notification frequency", selection: $notifyBatch) {
-                            ForEach(NotifyPrefs.batches, id: \.self) { Text(NotifyPrefs.batchTitle($0)).tag($0) }
+                        if !app.inDemo {
+                            // Non-urgent ones wait and arrive as one summary.
+                            Picker("Notification frequency", selection: $notifyBatch) {
+                                ForEach(NotifyPrefs.batches, id: \.self) { Text(NotifyPrefs.batchTitle($0)).tag($0) }
+                            }
+                            .disabled(notifyLevel == .off)
+                            .accessibilityIdentifier("settings.notifyBatch")
                         }
-                        .disabled(notifyLevel == .off)
-                        .accessibilityIdentifier("settings.notifyBatch")
                         // The Mac's own setting (Agents/HerdrSleepSetting.swift).
                         if let agents = app.agents { AgentSleepRow(agents: agents) }
                         Toggle("Games hint", isOn: Binding(get: { !gamesHintOff }, set: { gamesHintOff = !$0 }))
@@ -528,6 +603,15 @@ struct SettingsView: View {
             } message: { _ in
                 Text("You'll need to scan the QR code again to reconnect.")
             }
+            .alert("Rename Device", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { p in
+                TextField(p.ownName, text: $newName)
+                    .accessibilityIdentifier("settings.device.rename")
+                Button("Cancel", role: .cancel) {}
+                if p.alias != nil {
+                    Button("Use “\(p.ownName)”") { app.rename(p.id, to: "") }
+                }
+                Button("Rename") { app.rename(p.id, to: newName) }
+            }
             .sheet(isPresented: $adding) {
                 PairingView(onDone: { adding = false; dismiss() })
             }
@@ -537,6 +621,7 @@ struct SettingsView: View {
             AppIconStore.shared.refresh()
             #if DEBUG
             if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "addmac" { adding = true }
+            if ProcessInfo.processInfo.environment["ALMA_DEV_CONFIRM"] == "rename", let p = app.pairing { rename(p) }
             #endif
             async let update: Void = app.refreshDesktopUpdate()
             let agents = app.agents

@@ -12,9 +12,10 @@ extension AgentsActivityAttributes.ContentState {
     static let listed = 3
 
     /// The Mac's rule (`activityState` in electron/herdr/live-activity.ts).
-    init(_ snap: HerdrSnapshot) {
+    /// What a chat put `away` (marked Done or put off) asks waits on nobody.
+    init(_ snap: HerdrSnapshot, away: Set<String> = []) {
         let agents = snap.panes.filter { $0.agent != nil }
-        let blocked = agents.filter { $0.agentStatus == .blocked }
+        let blocked = snap.asking(away: away)
         let working = agents.filter { $0.agentStatus == .working }
         let top = blocked.first ?? working.first
         func row(_ p: HerdrPane) -> Agent {
@@ -66,8 +67,8 @@ final class AgentsActivity {
         }
     }
 
-    func sync(_ snap: HerdrSnapshot) {
-        let state = AgentsActivityAttributes.ContentState(snap)
+    func sync(_ snap: HerdrSnapshot, away: Set<String> = []) {
+        let state = AgentsActivityAttributes.ContentState(snap, away: away)
         // The same state again still starts one the background couldn't.
         guard state != last || (activity == nil && state.active) else { return }
         last = state

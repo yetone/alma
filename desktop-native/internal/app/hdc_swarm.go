@@ -169,7 +169,7 @@ type hdcSwarmSt struct {
 // is one, every five while there is none (a /swarm may start one any time).
 // On this computer a swarm's every write is broadcast (swarm_changed), so
 // with none the chat asks again on that, and only once a minute besides,
-// in case the socket missed one; a remote computer's broadcasts don't
+// in case the socket missed one; another computer's broadcasts don't
 // come here, so its chats keep asking every five seconds.
 func (a *App) hdcSwarmEffect(ps *hdcPaneSt) {
 	sel := ps.sel
@@ -210,10 +210,7 @@ func (a *App) hdcSwarmEffect(ps *hdcPaneSt) {
 				wait = 10 * time.Second // an older Alma, or the computer away
 			case snap.Unchanged:
 			case snap.Swarm == nil:
-				etag, wait = "", 5*time.Second
-				if !sel.Remote {
-					wait = hdcSwarmQuietPoll
-				}
+				etag, wait = "", hdcSwarmNonePoll(sel)
 				a.update(func() {
 					if ps.swarm.pane == dep {
 						ps.swarm.snap = nil
@@ -237,6 +234,16 @@ func (a *App) hdcSwarmEffect(ps *hdcPaneSt) {
 			}
 		}
 	})
+}
+
+// hdcSwarmNonePoll is how long after "in no swarm" the chat asks again: a
+// paired computer's chat, and one on a machine hc is connected to, hear of
+// no write, for that computer's own Alma keeps the swarm.
+func hdcSwarmNonePoll(sel *hdcSel) time.Duration {
+	if sel.Remote || sel.Machine != "" {
+		return 5 * time.Second
+	}
+	return hdcSwarmQuietPoll
 }
 
 // hdcSwarmQuietPoll is how often a chat on this computer with no swarm

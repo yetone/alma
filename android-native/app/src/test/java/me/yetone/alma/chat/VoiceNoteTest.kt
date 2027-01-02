@@ -206,7 +206,8 @@ class VoiceNoteTest {
         val src = java.io.File("src/main/java/me/yetone/alma/chat/ComposerView.kt").readText()
         val tooShort = src.substringAfter("HoldToTalk.Outcome.TooShort ->").substringBefore("}")
         assertTrue(tooShort, "offerPaste()" in tooShort)
-        assertTrue("if (heldMs < HoldToTalk.PASTE_HOLD_MS) offerPaste()" in src)
+        // A longer hold, or one with nothing to paste, says no words came.
+        assertTrue("if (heldMs >= HoldToTalk.PASTE_HOLD_MS || !offerPaste()) sayNothingHeard()" in src)
         val offer = src.substringAfter("fun offerPaste()").substringBefore("fun endHold()")
         assertTrue("clipboardHasText(clip)" in offer)
         assertTrue("text.isNotEmpty()" in offer)

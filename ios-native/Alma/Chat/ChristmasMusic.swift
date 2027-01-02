@@ -249,22 +249,30 @@ final class ChristmasMusic {
     }
 }
 
-/// The tune: the desktop's, five megabytes, kept in the caches.
+/// The tune: the desktop's (see chatview_christmas.go), three megabytes, kept
+/// in the caches.
 @MainActor
 enum ChristmasTune {
-    nonisolated private static let url = URL(string: "https://assets.alma.now/audios/Vienna%20Boys'%20Choir-Jingle%20Bells.m4a")!
+    nonisolated static let url = URL(string: "https://assets.alma.now/audios/jingle-bells.m4a")!
     private static var fetching: Task<URL?, Never>?
 
     /// `constrained`: in Low Data Mode, too.
     static func file(constrained: Bool) async -> URL? {
-        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("christmas", isDirectory: true)
-        let file = dir.appendingPathComponent("jingle-bells.m4a")
+        let file = place(in: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0])
         if FileManager.default.fileExists(atPath: file.path) { return file }
         if let fetching { return await fetching.value }
         let task = Task { await fetch(to: file, constrained: constrained) }
         fetching = task
         defer { fetching = nil }
         return await task.value
+    }
+
+    /// Where the tune is kept. Builds before 2027 kept another recording, as
+    /// "jingle-bells.m4a": that one goes.
+    nonisolated static func place(in caches: URL) -> URL {
+        let dir = caches.appendingPathComponent("christmas", isDirectory: true)
+        try? FileManager.default.removeItem(at: dir.appendingPathComponent("jingle-bells.m4a"))
+        return dir.appendingPathComponent("music-box.m4a")
     }
 
     nonisolated private static func fetch(to file: URL, constrained: Bool) async -> URL? {

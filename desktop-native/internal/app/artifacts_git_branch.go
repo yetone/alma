@@ -140,7 +140,7 @@ func (st *artGitState) branchBusy() bool {
 // the last status poll stale, so check the branch again before retrying.
 func (a *App) artGPush(s *artState) {
 	st := &s.gitp
-	if st.branchBusy() || st.ws != s.wsID {
+	if st.branchBusy() || st.ws != s.gitWS() {
 		return
 	}
 	st.pushBusy = true
@@ -180,7 +180,7 @@ func (a *App) artGPush(s *artState) {
 
 func (a *App) artGPushNotice(c *ui.Context, p *theme.Palette, s *artState) {
 	st := &s.gitp
-	if st.ws != s.wsID || st.unpushed.branch != artGStr(st.status.Branch) || st.creating || st.checkingOut != "" {
+	if st.ws != s.gitWS() || st.unpushed.branch != artGStr(st.status.Branch) || st.creating || st.checkingOut != "" {
 		return
 	}
 	ui.Column(c.Key("art-git-unpushed")).FillWidth().Gap(6.5).Children(func() {

@@ -77,6 +77,39 @@ func TestInstalledAgentsInWorkspace(t *testing.T) {
 	}
 }
 
+// What a machine or a WSL distro has replaces the agents to pick from, not
+// what the computer itself can install or is signed in to: asked for the
+// new-tab menu of a workspace there, it once took the account's name off
+// every chat here.
+func TestAgentsElsewhereKeepTheComputersAccounts(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("workspace") {
+		case "box":
+			_, _ = w.Write([]byte(`{"installed":["pi"],"machine":"box"}`))
+		case "wsl":
+			_, _ = w.Write([]byte(`{"installed":["codex"],"wsl":"Ubuntu"}`))
+		case "signed-out":
+			_, _ = w.Write([]byte(`{"installed":["claude"],"installable":["claude"],"accounts":[]}`))
+		default:
+			_, _ = w.Write([]byte(`{"installed":["claude"],"installable":["claude","codex"],"accounts":[{"id":"a1","name":"Work","agent":"claude"}]}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	s := NewStore(BackendFor(LocalHostID, srv.URL, ""))
+	s.loadAgentsIn(context.Background(), "")
+	for ws, want := range map[string]AgentKind{"box": "pi", "wsl": "codex"} {
+		s.loadAgentsIn(context.Background(), ws)
+		st := s.State()
+		if !slices.Equal(st.Installed, []AgentKind{want}) || len(st.Installable) != 2 || len(st.AccountsOf("claude")) != 1 {
+			t.Fatalf("in %s: %v, installable %v, accounts %v", ws, st.Installed, st.Installable, st.Accounts)
+		}
+	}
+	s.loadAgentsIn(context.Background(), "signed-out")
+	if st := s.State(); len(st.Accounts) != 0 || len(st.Installable) != 1 {
+		t.Fatalf("the computer's own answer: %v, %v", st.Installable, st.Accounts)
+	}
+}
+
 func (s *Store) askCount() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()

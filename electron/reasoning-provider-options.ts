@@ -14,6 +14,8 @@
 import type { JSONObject } from '@ai-sdk/provider';
 import { buildDeepSeekProviderOptions, isOpenCodeGoDeepSeek } from './deepseek-language-model';
 import type { ReasoningEffort } from './database-schema';
+import { snapReasoningLevel } from '../shared/lib/reasoningLevelSnap';
+import { vendorReasoningLevels } from './reasoning-levels';
 import { thinkingOffFields } from './thinking-off';
 
 export const REASONING_EFFORT_VALUES: readonly ReasoningEffort[] = ['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
@@ -226,6 +228,67 @@ export function thinkingOffResponses(modelId: string): JSONObject | undefined {
     return { reasoningEffort: 'none', reasoningSummary: null, ...getForcedResponsesReasoningOptions(modelId) };
 }
 
+const UP_TO_HIGH = ['low', 'medium', 'high'];
+/** Ultra and persistent are a client's presets, not values an API takes. */
+const UP_TO_MAX = [...UP_TO_HIGH, 'xhigh', 'max'];
+
+/**
+ * The reasoning options of the provider types that used to send none, so that
+ * the level picked in the composer did nothing: Moonshot, Z.ai, Volcengine,
+ * Ollama, Azure, AiHubMix, a Claude subscription and Cloudflare's gateway
+ * (GitHub: #1477). One place for the chat turn, subagents and the tool model.
+ *
+ * `effort` is a level or `off`; the answer is keyed by what each type's SDK
+ * reads, undefined when there is nothing to send. The level is fitted to what
+ * the vendor documents: these APIs refuse a request over one they don't take.
+ *
+ * Mirrors server-go/internal/turns/typedreasoning.go.
+ */
+export function typedProviderReasoning(
+    provider: { providerType: string | null; modelId: string; isResponseAPI?: boolean; baseURL?: string | null },
+    effort: string
+): Record<string, JSONObject> | undefined {
+    const { providerType: type, modelId } = provider;
+    const on = getOpenAIReasoningEffort(effort);
+    if (!on && effort !== 'off') return undefined;
+    const at = (levels: string[]): JSONObject => ({ reasoningEffort: snapReasoningLevel(on!, levels) });
+    const under = (key: string, fields: JSONObject | undefined): Record<string, JSONObject> | undefined => (fields ? { [key]: fields } : undefined);
+    const responses = (): JSONObject | undefined => (on ? { ...at(UP_TO_MAX), ...getForcedResponsesReasoningOptions(modelId) } : thinkingOffResponses(modelId));
+
+    switch (type) {
+        case 'moonshot':
+        case 'zai-coding-plan': {
+            // Only Kimi K3 and GLM-5.2 and later take a level.
+            const levels = vendorReasoningLevels(modelId);
+            return under(type, on ? levels && at(levels) : thinkingOffFields(modelId));
+        }
+        case 'volcengine':
+            return under(type, on ? at(UP_TO_HIGH) : thinkingOffFields(modelId));
+        case 'ollama':
+            return under(type, on ? at(UP_TO_HIGH) : { reasoningEffort: 'none' });
+        case 'azure': {
+            const fields = provider.isResponseAPI ? responses() : on ? at(UP_TO_MAX) : undefined;
+            return fields ? { openai: fields, azure: fields } : undefined;
+        }
+        case 'aihubmix': {
+            // Chat or Responses is chosen per model, further down.
+            const openai = responses();
+            const chat = on ? at(UP_TO_MAX) : thinkingOffFields(modelId);
+            return openai || chat ? { ...under('openai', openai), ...under('aihubmix', chat) } : undefined;
+        }
+        case 'claude-subscription':
+            return on ? { anthropic: getAnthropicThinkingOptions(modelId, on) } : undefined;
+        case 'cloudflare-ai-gateway': {
+            const url = (provider.baseURL ?? '').toLowerCase();
+            if (url.includes('/anthropic')) return on ? { anthropic: getAnthropicThinkingOptions(modelId, on) } : undefined;
+            if (url.includes('/google')) return on ? { google: { thinkingConfig: getGoogleThinkingConfig(modelId, on) } } : undefined;
+            return under('openai', responses());
+        }
+        default:
+            return undefined;
+    }
+}
+
 /**
  * Whether the `openai` options may carry `promptCacheKey` (sent as
  * `prompt_cache_key`). OpenAI only reuses a cached prefix on the machine the
@@ -262,6 +325,10 @@ export type ReasoningProviderContext = {
     customOptionsKey: string | null;
     /** OpenCode Go per-model transport; null for other providers. */
     openCodeGoFormat: string | null;
+    /** Azure: the deployment is served over Responses, not Chat Completions. */
+    isResponseAPI?: boolean;
+    /** Cloudflare's gateway: its path says whose API is behind it. */
+    baseURL?: string | null;
     modelSupportsReasoning: boolean;
     /** Thinking levels the model lists, when known (the tool model's least effort snaps to them). */
     reasoningLevels?: string[];
@@ -357,6 +424,8 @@ export function buildReasoningProviderOptions(ctx: ReasoningProviderContext, eff
         if (deepseek) options['opencode-go'] = deepseek as unknown as JSONObject;
     }
 
+    Object.assign(options, typedProviderReasoning(ctx, effort));
+
     return Object.keys(options).length > 0 ? options : undefined;
 }
 
@@ -411,6 +480,8 @@ export async function resolveReasoningProviderContext(modelString: string | null
         customApiFormat: provider.type === 'custom' ? resolveCustomApiFormat(db ?? {}, modelId) : null,
         customOptionsKey: provider.type === 'custom' ? getOpenAICompatibleOptionsKey(db?.name) : null,
         openCodeGoFormat: provider.type === 'opencode-go' ? getOpenCodeGoModelApiFormat(modelId, db?.availableModels) : null,
+        isResponseAPI: !!db?.isResponseAPI,
+        baseURL: db?.baseURL ?? null,
         modelSupportsReasoning,
         ...(reasoningLevels ? { reasoningLevels } : {}),
     };

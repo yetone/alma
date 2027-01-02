@@ -83,6 +83,9 @@ func (a *App) pjOpenReference(uri, threadID string) {
 				if a.c2OpenRoute(nav.Route) { // c2_refs.go: nav.route before the toast
 					return
 				}
+				if r.Exists && a.almaRefFile(r.Payload) { // alma_links.go: no workspace open here
+					return
+				}
 				var pl struct {
 					AbsolutePath string `json:"absolutePath"`
 				}

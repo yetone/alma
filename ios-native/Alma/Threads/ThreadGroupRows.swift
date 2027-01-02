@@ -79,7 +79,7 @@ extension ThreadGrouping {
             if headed.insert(g.id).inserted {
                 out.append(.header(g, count: counts[g.id] ?? 1, collapsed: folded))
             }
-            out += b.filter { !folded || $0.id == openId }.map { .thread($0, indent: 1) }
+            out += releveled(b.filter { !folded || $0.id == openId }, in: b).map { .thread($0, indent: 1) }
         }
         return out
     }

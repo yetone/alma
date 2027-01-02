@@ -18,10 +18,9 @@ Alma supports multiple AI providers, giving you flexibility in choosing models a
 
 1. Open **Settings** (`Cmd+,` / `Ctrl+,`)
 2. Navigate to **Providers**
-3. Click **Add Provider**
-4. Select the provider type
-5. Enter your API key and configuration
-6. Click **Save**
+3. Choose your provider in the list, or click **+** beside the search field to add a custom one
+4. Paste your API key: it is saved by itself, and the provider is switched on
+5. Click **Fetch** beside **Models** and switch on the ones you want
 
 ## Provider Configuration
 
@@ -34,11 +33,11 @@ Each provider has these common settings:
 
 ## Managing Models
 
-After adding a provider, Alma automatically fetches available models. You can:
+On a provider's page, under **Models**, you can:
 
-- **Fetch Models** - Click to refresh the model list from the provider
+- **Fetch** - Get the latest model list from the provider
 - **Enable/Disable Models** - Toggle which models appear in the model selector
-- **Add Custom Models** - Manually add model IDs not in the fetched list
+- **Add** - Manually add model IDs not in the fetched list
 
 ## Multiple Providers
 

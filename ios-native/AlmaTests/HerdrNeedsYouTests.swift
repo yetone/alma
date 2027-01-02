@@ -103,7 +103,7 @@ final class HerdrNeedsYouTests: XCTestCase {
         XCTAssertTrue(can("t1", [pane("a", "t1", "idle")]))
         XCTAssertTrue(can("t1", [pane("a", "t1", "done")]))
         XCTAssertFalse(can("t1", [pane("a", "t1", "working")]))
-        XCTAssertFalse(can("t1", [pane("a", "t1", "blocked")]))
+        XCTAssertTrue(can("t1", [pane("a", "t1", "blocked")]), "its question is read and let be")
         XCTAssertFalse(can("t1", [pane("a", "t1", "idle"), pane("b", "t1", "working")]), "another agent of the tab works")
         XCTAssertFalse(can("t1", [pane("a", "t1", "idle"), pane("b", "t2", "working")], under: ["t2": "t1"]), "one listed under it works")
         XCTAssertFalse(can("t2", [pane("a", "t1", "idle"), pane("b", "t2", "idle")], under: ["t2": "t1"]), "it goes with its lead")
@@ -212,5 +212,6 @@ final class HerdrNeedsYouTests: XCTestCase {
         XCTAssertTrue(AgentPickerState.supportsMidChatSwitch("codex"))
         XCTAssertTrue(AgentPickerState.supportsMidChatSwitch("grok"))
         XCTAssertTrue(AgentPickerState.supportsMidChatSwitch("codebuddy"))
+        XCTAssertFalse(AgentPickerState.supportsMidChatSwitch("dim"))
     }
 }

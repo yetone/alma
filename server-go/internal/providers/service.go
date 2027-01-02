@@ -89,6 +89,7 @@ var errDefer = httpx.ErrDefer
 // Capabilities runs model-capabilities calls (modelcaps.Catalog.Run).
 type Capabilities interface {
 	Run(ctx context.Context, warm bool, ops []modelcaps.Op) ([]any, error)
+	WarmList(ctx context.Context)
 }
 
 // Register adds the group's routes, in Express registration order.

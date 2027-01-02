@@ -56,6 +56,19 @@ struct ProseDoc {
     private(set) var links = false
     /// Whose icons are in it.
     private(set) var sites: Set<String> = []
+    /// The font of plain words, which has leading of its own: a Text leaves
+    /// it out under its last line.
+    private(set) var font: UIFont?
+
+    init() {}
+
+    /// Text with no blocks in it: one leaf, laid out as it is (ThinkingFlow).
+    init(words: NSAttributedString, font: UIFont) {
+        self.font = font
+        leaves = [Leaf(text: words, inset: 0, gap: 0, pad: 0, marks: [], start: 0)]
+        units = words.length
+        string = words.string
+    }
 
     /// `markdown` as MarkdownUI is handed it (MarkdownCache.rewritten), its
     /// body `size` points; nil when it has something this does not draw.

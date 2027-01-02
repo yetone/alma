@@ -124,6 +124,9 @@ type ViewHold struct {
 	// linger keeps a phone's hold a moment after its socket closed
 	// (Leave); nil: it lets go at once.
 	linger func(*Lingering)
+	// copied hears what the pane's program copies while the view holds it;
+	// nil: the view takes no copies.
+	copied func(text string)
 }
 
 // LeaveGrace is how long a phone's hold outlives its socket. A phone on
@@ -157,6 +160,7 @@ func (v *ViewHold) Ask(cols, rows int, typing bool) bool {
 		v.hold, v.before = nil, nil
 		if taken := v.take(cols, rows); taken != nil {
 			v.hold = taken.Hold
+			hearCopies(v.hold, v.copied)
 			if taken.HasBefore {
 				v.before = taken
 			}
@@ -175,6 +179,7 @@ func (v *ViewHold) Release() {
 	if hold == nil {
 		return
 	}
+	hearCopies(hold, nil)
 	if v.typing {
 		giveBack(hold, v.before, v.park)
 	} else {
@@ -189,6 +194,7 @@ func (v *ViewHold) Release() {
 func (v *ViewHold) Leave() {
 	v.mu.Lock()
 	if v.typing && v.linger != nil && v.hold != nil && !v.hold.Ended() {
+		hearCopies(v.hold, nil)
 		l := &Lingering{Hold: v.hold, Before: v.before}
 		v.hold, v.before, v.typing = nil, nil, false
 		v.mu.Unlock()

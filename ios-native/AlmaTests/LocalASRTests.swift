@@ -142,7 +142,7 @@ final class LocalASRTests: XCTestCase {
     // MARK: Letting the model go
 
     func testAHeldModelGoesWithTheLastRelease() throws {
-        let m = ASRModel(id: "test.release", title: "", repo: "", folder: "", files: [])
+        let m = ASRModel(id: "test.release", title: "", repo: "", mirror: "", folder: "", files: [])
         _ = try LocalRecognizers.get(m, recognizer: false) { NSObject() }
         LocalRecognizers.hold(m)
         LocalRecognizers.hold(m)

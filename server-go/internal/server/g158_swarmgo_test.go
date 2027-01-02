@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -42,6 +43,29 @@ func TestG158SwarmGoRegister(t *testing.T) {
 		rt := reg.Lookup(httptest.NewRequest(method, path, nil))
 		if rt == nil || rt.Group != herdr.Group || rt.Handler == nil {
 			t.Fatal("route", p, rt)
+		}
+	}
+}
+
+// A chat on another computer is asked of that computer's Alma: "in no
+// swarm" from this one's files left its composer without the strip.
+func TestG158SwarmElsewhere(t *testing.T) {
+	data := t.TempDir()
+	rt := &herdr.Runtime{Hub: herdr.NewHerdrHub(nil, nil, herdr.HerdrHubOptions{}), Router: &herdr.CallRouter{Core: &herdr.CoreSource{}}}
+	s := &Server{cfg: Config{DataDir: data}, herdrRT: rt, herdrSvc: &herdr.Service{DataDir: data}}
+	reg := router.New("")
+	s.swarmGoRegister(reg)
+	for pane, want := range map[string]string{
+		"hc:t1":     `200 {"swarm":null}`,
+		"hc:box/t1": `503 {"error":{"code":"unavailable","message":"herdr-core is not running"}}`,
+	} {
+		req := httptest.NewRequest("GET", "/api/herdr/swarm?pane="+pane, nil)
+		w := httptest.NewRecorder()
+		if err := reg.Lookup(req).Handler(w, req, nil, false); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.TrimSpace(strconv.Itoa(w.Code) + " " + w.Body.String()); got != want {
+			t.Errorf("%s: got %s, want %s", pane, got, want)
 		}
 	}
 }

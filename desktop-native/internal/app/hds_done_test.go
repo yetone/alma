@@ -11,6 +11,8 @@ func hdsDoneRow(tab, pane string, st herdr.AgentStatus) herdr.Conversation {
 	return herdr.Conversation{Tab: herdr.Tab{ID: tab}, Pane: herdr.Pane{ID: pane, TabID: tab, Agent: "claude", AgentStatus: st}}
 }
 
+func hdsNoneAway(string) bool { return false }
+
 func hdsDoneIDs(list []herdr.Conversation) (out []string) {
 	for _, cv := range list {
 		out = append(out, cv.Pane.ID)
@@ -98,7 +100,8 @@ func TestHdsCanDone(t *testing.T) {
 		{"another agent of the tab works", sel(keeps, idle.Pane, worker.Pane), idle, false},
 		{"a pane beside the main one", sel(keeps, idle.Pane), worker, false},
 		{"a chat under another", sel(keeps, idle.Pane), under, false},
-		{"asks", sel(keeps, hdsDoneRow("t1", "p1", herdr.StatusBlocked).Pane), idle, false},
+		{"works", sel(keeps, hdsDoneRow("t1", "p1", herdr.StatusWorking).Pane), idle, false},
+		{"asks", sel(keeps, hdsDoneRow("t1", "p1", herdr.StatusBlocked).Pane), idle, true},
 		{"out of quota", sel(keeps, limited.Pane), limited, true},
 	} {
 		if got := hdsCanDone(tc.sel, tc.cv); got != tc.want {

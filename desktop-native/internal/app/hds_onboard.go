@@ -1,15 +1,13 @@
 package app
 
 // The agents' first run for someone who has never heard of herdr: opening
-// the agents on this computer with Herdr Core not installed sets it all up
-// at once — Herdr Core installed and started, and Claude Code installed
-// beside it when the computer has no coding agent — with each step's
-// progress in a quiet card. A failure says in plain words what went wrong,
-// and hands over everything a report needs: Try again, Copy details, and
-// Report, which opens a prefilled issue.
-//
-// Another computer's agents get the same card behind a button: installing
-// software on a machine the user isn't sitting at waits for their click.
+// the agents of a computer without Herdr Core shows a card that lists what
+// it takes — Herdr Core, and Claude Code beside it when the computer has no
+// coding agent — and one button installs that and nothing else. Until it is
+// pressed nothing is downloaded, on this computer or another (postmortem
+// 865). The same list then shows each step's progress. A failure says in
+// plain words what went wrong, and hands over everything a report needs:
+// Try again, Copy details, and Report, which opens a prefilled issue.
 
 import (
 	"context"
@@ -32,10 +30,10 @@ import (
 
 // hdsOnboardState is the setup card's own state, per host.
 type hdsOnboardState struct {
-	// auto: hosts whose setup started by itself this run (once each).
-	auto map[string]bool
-	// busy: hosts with a setup request under way (before /ws/herdr says).
-	busy map[string]bool
+	// busy: hosts with a setup request under way (before /ws/herdr says);
+	// asked: the coding agents it asked for.
+	busy  map[string]bool
+	asked map[string][]herdr.AgentKind
 	// err: a request that failed before the host's Alma could say why
 	// (it couldn't be reached).
 	err map[string]string
@@ -49,8 +47,9 @@ type hdsOnboardState struct {
 }
 
 func (o *hdsOnboardState) init() {
-	if o.auto == nil {
-		o.auto, o.busy, o.err, o.open, o.copied = map[string]bool{}, map[string]bool{}, map[string]string{}, map[string]bool{}, map[string]time.Time{}
+	if o.busy == nil {
+		o.busy, o.asked = map[string]bool{}, map[string][]herdr.AgentKind{}
+		o.err, o.open, o.copied = map[string]string{}, map[string]bool{}, map[string]time.Time{}
 	}
 }
 
@@ -81,6 +80,7 @@ func (a *App) hdsOnboardRun(hostID string, call func(context.Context) error) {
 		}
 		a.update(func() {
 			delete(o.busy, hostID)
+			delete(o.asked, hostID)
 			if err != nil && strings.Contains(err.Error(), "dial") {
 				o.err[hostID] = err.Error()
 			}
@@ -88,25 +88,25 @@ func (a *App) hdsOnboardRun(hostID string, call func(context.Context) error) {
 	}()
 }
 
-// hdsOnboardAuto starts this computer's setup the first time its agents
-// are opened with nothing installed. Another computer's waits for a click,
-// and a setup that failed waits for Try again.
-func (a *App) hdsOnboardAuto(sel hdsSel) {
-	if sel.Host == nil || sel.Host.Remote || sel.Store == nil {
-		return
+// hdsOnboardAgents is the coding agents a host's setup installs beside
+// Herdr Core: Claude Code when Herdr Core isn't installed and the host has
+// no coding agent. Empty, never nil: Onboard(nil) leaves the choice to the
+// host's Alma, which could install what the card never named.
+func hdsOnboardAgents(st herdr.State) []herdr.AgentKind {
+	if st.Setup.Phase == herdr.SetupMissing && st.Installed == nil && slices.Contains(st.Installable, "claude") {
+		return []herdr.AgentKind{"claude"}
 	}
-	st := sel.State
-	if st.HerdrOnline || st.Setup.Phase != herdr.SetupMissing || st.Setup.Error != "" {
-		return
-	}
-	o := &a.hds.ob
+	return []herdr.AgentKind{}
+}
+
+// hdsOnboardStart installs what the card lists.
+func (a *App) hdsOnboardStart(sel hdsSel) {
+	o, store, agents := &a.hds.ob, sel.Store, hdsOnboardAgents(sel.State)
 	o.init()
-	if o.auto[sel.Host.ID] {
-		return
+	if !o.busy[sel.Host.ID] {
+		o.asked[sel.Host.ID] = agents
 	}
-	o.auto[sel.Host.ID] = true
-	store := sel.Store
-	a.hdsOnboardRun(sel.Host.ID, func(ctx context.Context) error { return store.Onboard(ctx, nil) })
+	a.hdsOnboardRun(sel.Host.ID, func(ctx context.Context) error { return store.Onboard(ctx, agents) })
 }
 
 // hdsOnboardCard stands in for the agents while herdr is offline and the
@@ -128,9 +128,6 @@ func (a *App) hdsOnboardCard(c *ui.Context, p *theme.Palette, sel hdsSel) bool {
 	if !core && !setup.AgentsBusy() && !failedAgent {
 		return false
 	}
-	if core {
-		a.hdsOnboardAuto(sel)
-	}
 	busy := o.busy[hostID] || setup.Phase == herdr.SetupInstalling || setup.Phase == herdr.SetupStarting || setup.AgentsBusy()
 	coreFailed := core && !busy && (setup.Error != "" || o.err[hostID] != "")
 	idle := core && !busy && !coreFailed // waiting for the user's click
@@ -148,7 +145,7 @@ func (a *App) hdsOnboardCard(c *ui.Context, p *theme.Palette, sel hdsSel) bool {
 				detail = i18n.T("herdr.onboard.stoppedDetail", "Start it to see and run your coding agents here.")
 			case idle:
 				title = i18n.T("herdr.onboard.title", "Set up coding agents")
-				detail = i18n.T("herdr.onboard.idleDetail", "Alma installs Herdr Core and a coding agent for you. It takes a minute or two.")
+				detail = i18n.T("herdr.onboard.idleDetail", "Agents run in Herdr Core, so they keep going when you close Alma.")
 			case core:
 				title = i18n.T("herdr.onboard.working", "Setting things up…")
 				detail = i18n.T("herdr.onboard.workingDetail", "This takes a minute or two. You can keep using Alma.")
@@ -159,28 +156,40 @@ func (a *App) hdsOnboardCard(c *ui.Context, p *theme.Palette, sel hdsSel) bool {
 			if detail != "" {
 				ui.Text(c, detail).Margin(3.25, 0, 0, 0).FontSize(textXs).LineHeight(1.625).TextColor(p.MutedForeground).TextAlign(ui.Center)
 			}
+			// What the button installs, then how each of it goes.
+			agents := slices.Clone(setup.Agents)
+			if core {
+				next, phase := o.asked[hostID], "queued"
+				if !busy {
+					next, phase = hdsOnboardAgents(st), ""
+				}
+				for _, k := range next {
+					if !slices.ContainsFunc(agents, func(j herdr.AgentInstall) bool { return j.Kind == k }) {
+						agents = append(agents, herdr.AgentInstall{Kind: k, Phase: phase})
+					}
+				}
+			}
+			if !idle || setup.Phase != herdr.SetupStopped {
+				ui.Column(c.Key("hds-ob-steps")).Margin(16.25, 0, 0, 0).Padding(3.25, 0).Radius(9.75).Border(1, p.Border).Children(func() {
+					if core || len(agents) > 0 {
+						a.hdsOnboardCoreRow(c, p, sel, core, busy)
+					}
+					for _, j := range agents {
+						a.hdsOnboardAgentRow(c, p, sel, j)
+					}
+				})
+			}
 			if idle {
-				label := i18n.T("herdr.onboard.start", "Set up")
+				label := i18n.T("herdr.onboard.start", "Install")
 				if setup.Phase == herdr.SetupStopped {
 					label = i18n.T("herdr.setup.start", "Start herdr")
 				}
 				ui.Row(c).Justify(ui.Center).Margin(13, 0, 0, 0).Children(func() {
 					if g4Btn(c, p, g4B{v: g4Primary, sm: true, label: label}).Clicked() {
-						store := sel.Store
-						a.hdsOnboardRun(hostID, func(ctx context.Context) error { return store.Onboard(ctx, nil) })
+						a.hdsOnboardStart(sel)
 					}
 				})
-				return
 			}
-			// The steps.
-			ui.Column(c).Margin(16.25, 0, 0, 0).Padding(3.25, 0).Radius(9.75).Border(1, p.Border).Children(func() {
-				if core || len(setup.Agents) > 0 {
-					a.hdsOnboardCoreRow(c, p, sel, core, busy)
-				}
-				for _, j := range setup.Agents {
-					a.hdsOnboardAgentRow(c, p, sel, j)
-				}
-			})
 		})
 	}
 	if core {
@@ -226,12 +235,9 @@ func (a *App) hdsOnboardCoreRow(c *ui.Context, p *theme.Palette, sel hdsSel, cor
 			row.step = "start"
 		}
 	default:
-		row.state = hdsObWait
+		row.state = hdsObNext
 	}
-	store := sel.Store
-	a.hdsOnboardRowView(c, p, sel, row, func() {
-		a.hdsOnboardRun(hostID, func(ctx context.Context) error { return store.Onboard(ctx, nil) })
-	}, nil)
+	a.hdsOnboardRowView(c, p, sel, row, func() { a.hdsOnboardStart(sel) }, nil)
 }
 
 func (a *App) hdsOnboardAgentRow(c *ui.Context, p *theme.Palette, sel hdsSel, j herdr.AgentInstall) {
@@ -241,6 +247,8 @@ func (a *App) hdsOnboardAgentRow(c *ui.Context, p *theme.Palette, sel hdsSel, j 
 	}
 	row := hdsObRow{key: "agent-" + string(j.Kind), name: name, progress: -1}
 	switch j.Phase {
+	case "":
+		row.state = hdsObNext
 	case "queued":
 		row.state = hdsObWait
 	case "installing":
@@ -266,7 +274,8 @@ func (a *App) hdsOnboardAgentRow(c *ui.Context, p *theme.Palette, sel hdsSel, j 
 type hdsObState int
 
 const (
-	hdsObWait hdsObState = iota
+	hdsObNext hdsObState = iota // what the button installs
+	hdsObWait
 	hdsObWork
 	hdsObDone
 	hdsObFailed
@@ -435,6 +444,9 @@ func hdsOnboardFailure(code, name string) (string, string) {
 	case "needs":
 		return i18n.T("herdr.onboard.err.needs", "Something the installer needs is missing"),
 			i18n.T("herdr.onboard.err.needsHint", "Open Details to see what, or report it and we'll help.")
+	case "admin":
+		return i18n.T("herdr.onboard.err.admin", "Herdr Core is running as administrator"),
+			i18n.T("herdr.onboard.err.adminHint", "Open a terminal as administrator, run “hc server stop”, then try again.")
 	}
 	return i18n.T("herdr.onboard.err.failed", "Something went wrong"),
 		i18n.T("herdr.onboard.err.failedHint", "Try again, or report it with the details and we'll help.")

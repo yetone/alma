@@ -789,6 +789,19 @@ func ComputeProviderOptions(req *TurnProviderOptionsRequest) (*jsjson.Object, er
 		}
 	}
 
+	// The provider types the branches above know nothing of (GitHub: #1477).
+	if p != nil && (off || reasoning && enabled) {
+		e := effort
+		if off {
+			e = "off"
+		}
+		for _, o := range typedProviderReasoning(ptype, p.BaseURL, p.IsResponseAPI, modelID, e) {
+			if err := poMerge(po, o.key, o.fields); err != nil {
+				return nil, err
+			}
+		}
+	}
+
 	// Off over the Responses API is effort "none" (thinkingoff.go).
 	if off && (ptype == "openai" || ptype == "custom" && customFormat == "openai-responses") {
 		if o := thinkingOffResponses(modelID); o != nil {

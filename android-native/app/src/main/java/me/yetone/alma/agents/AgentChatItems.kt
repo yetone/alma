@@ -56,8 +56,12 @@ import me.yetone.alma.chat.MessageContextMenu
 import me.yetone.alma.chat.MessageMenu
 import me.yetone.alma.chat.MessagePreview
 import me.yetone.alma.chat.MessageRole
+import me.yetone.alma.chat.ReplyAside
 import me.yetone.alma.chat.ReplyEnd
+import me.yetone.alma.chat.ReplyFile
+import me.yetone.alma.chat.ReplyFiles
 import me.yetone.alma.chat.ReplyFold
+import me.yetone.alma.chat.ReplyPaths
 import me.yetone.alma.chat.ReplyRow
 import me.yetone.alma.chat.ReplyRowLabel
 import me.yetone.alma.chat.ReplySymbol
@@ -68,12 +72,12 @@ import kotlinx.coroutines.launch
 import me.yetone.alma.chat.VoiceOut
 import me.yetone.alma.chat.copyToClipboard
 import me.yetone.alma.chat.longPressMenu
-import me.yetone.alma.chat.replySurface
-import me.yetone.alma.chat.rowPress
+import me.yetone.alma.chat.quoteMenuItem
 import me.yetone.alma.markdown.CodeBlockView
 import me.yetone.alma.markdown.LinkedText
 import me.yetone.alma.markdown.LocalMarkdownSelectable
 import me.yetone.alma.markdown.MarkdownText
+import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.L10n
@@ -535,12 +539,18 @@ val HerdrChatItem.isStepOrThinking: Boolean
 fun HerdrChatItem.imageURLs(machine: String?): List<String> {
     val paths: List<String> = when (kind) {
         HerdrChatItem.Kind.User -> images.map { it.url } + HerdrMedia.imagePaths(text ?: "")
-        HerdrChatItem.Kind.Assistant -> HerdrMedia.imagePaths(text ?: "")
+        HerdrChatItem.Kind.Assistant -> namedPictures(text ?: "")
         HerdrChatItem.Kind.Tool, HerdrChatItem.Kind.Notice -> tool?.resultImages?.map { it.url } ?: emptyList()
         HerdrChatItem.Kind.Thinking,
         HerdrChatItem.Kind.Recap, HerdrChatItem.Kind.Teammate -> emptyList()
     }
     return paths.map { HerdrMedia.url(it, machine) }
+}
+
+/** The pictures a reply's words name, in the order they stand under them. */
+private fun namedPictures(text: String, read: ReplyPaths = ReplyPaths.read(text, null)): List<String> {
+    val plain = HerdrMedia.imagePaths(text)
+    return plain + read.pictures.filter { it !in plain }
 }
 
 /** A picture an agent chat names, read from the computer the chat runs on. */
@@ -568,10 +578,29 @@ private fun AssistantText(text: String, id: String = "") {
     // Branch, Copy, Select Text, Share), so the markdown hosts no selection
     // of its own; Select Text picks any part.
     // chat/LiveTranslate.kt: an agent's reply may show its translation.
-    CompositionLocalProvider(LocalMarkdownSelectable provides false, me.yetone.alma.chat.LocalLiveTranslatable provides true) {
-        Column(Modifier.fillMaxWidth().contextMenuAnchor(anchor).longPressMenu { menu = true }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            MarkdownText(text)
-            HerdrMedia.imagePaths(text).forEach { key(it) { HerdrPicture(it) } }
+    // The words say a file's name, not its path (chat/ReplyPaths.kt); what is
+    // copied, quoted and read aloud is what the agent wrote.
+    val folder = LocalHerdrFolder.current
+    val read = remember(text, folder) { ReplyPaths.read(text, folder) }
+    val pictures = remember(text, read) { namedPictures(text, read) }
+    // The files the words name and nothing gave yet. On a machine the
+    // computer only reaches, a file is fetched when it is opened.
+    val sentPaths = LocalHerdrSentPaths.current
+    val here = LocalHerdrMachine.current == null
+    val files = remember(read, sentPaths, here) {
+        if (!here) emptyList()
+        else read.files.filter { it !in sentPaths }.map { ReplyFile(HerdrSent.name(it), AlmaApi.fileRoute(it), it, guessed = true) }
+    }
+    CompositionLocalProvider(
+        LocalMarkdownSelectable provides false, me.yetone.alma.chat.LocalLiveTranslatable provides true,
+        me.yetone.alma.markdown.LocalLongTextSource provides text.takeIf { read.text != text },
+    ) {
+        Column(Modifier.fillMaxWidth().contextMenuAnchor(anchor).longPressMenu { menu = true }) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MarkdownText(read.text)
+                pictures.forEach { key(it) { HerdrPicture(it) } }
+            }
+            if (files.isNotEmpty()) ReplyFiles(files, above = 8.dp)
         }
     }
     if (anchor.nearing || menu) {
@@ -587,7 +616,7 @@ private fun AssistantText(text: String, id: String = "") {
                     })
                 }
                 if (text.isNotEmpty()) {
-                    add(MenuItem("Quote…", "text.quote") { selecting = true })
+                    add(quoteMenuItem { selecting = true })
                 }
             }
             if (SpeechText.hasContent(text)) {
@@ -705,7 +734,7 @@ private fun UserBubble(item: HerdrChatItem) {
                                     quote(reply)
                                 })
                             }
-                            add(MenuItem("Quote…", "text.quote") { selecting = true })
+                            add(quoteMenuItem { selecting = true })
                         }
                         if (resend != null || branch != null || rewind != null) {
                             if (isNotEmpty()) add(MenuItem.Divider)
@@ -887,7 +916,7 @@ private fun NoticeView(item: HerdrChatItem, run: Int) {
 }
 
 /** A notice in its own words: a line in the middle of the chat, or, when it
- *  is longer, a text on a reply's surface. */
+ *  is longer, an aside. */
 @Composable
 private fun NoticeText(text: String) {
     if (text.length <= 60 && '\n' !in text) {
@@ -896,10 +925,10 @@ private fun NoticeText(text: String) {
     }
     var open by rememberSaveable { mutableStateOf(false) }
     val long = text.length > 240 || text.count { it == '\n' } >= 4
-    Box(Modifier.replySurface().animateContentSize(Motion.settleSize)) {
+    ReplyAside {
         T(
             text, IosFont.footnote, Theme.Text.secondary,
-            Modifier.fillMaxWidth().rowPress(long) { open = !open }.padding(horizontal = ReplyRow.pad, vertical = 12.dp),
+            Modifier.fillMaxWidth().animateContentSize(Motion.settleSize).clickable(remember { MutableInteractionSource() }, null, long) { open = !open },
             maxLines = if (open) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis,
         )
     }
@@ -969,6 +998,7 @@ internal fun CommandCard(command: SlashCommand, time: java.time.Instant?, initia
                 place = if (open) "" else command.args,
                 end = if (folds) ReplyEnd.Fold(open) else ReplyEnd.None,
                 code = true,
+                quiet = true,
                 standing = time?.let { { ReplyWord(it.shortTime()) } },
             ) { ReplySymbol(command.symbol) }
         }) {
@@ -1159,6 +1189,7 @@ internal fun BackgroundEventCard(event: BackgroundEvent, time: java.time.Instant
                 place = event.place(if (isAgentDetail) job else null),
                 fault = if (event.outcome == BackgroundEvent.Outcome.Failed) said else "",
                 end = if (long) ReplyEnd.Fold(open) else ReplyEnd.None,
+                quiet = true,
                 standing = {
                     Sym(sign, IosFont.caption2.bold, tint)
                     whenSaid?.let { ReplyWord(it) }
@@ -1255,16 +1286,11 @@ private fun CommandRerunLine(command: SlashCommand, run: Int, time: java.time.In
  *  someone back after days may not remember), where things stand and what's next. */
 @Composable
 private fun RecapView(text: String, ask: String?) {
-    Column(
-        Modifier.replySurface().padding(horizontal = ReplyRow.pad, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Sym("clock.arrow.circlepath", IosFont.caption.medium, Theme.Text.secondary)
-            T("Recap", IosFont.caption.medium, Theme.Text.secondary)
+    ReplyAside(L10n.tr("Recap"), "clock.arrow.circlepath") {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (ask != null) T("Original request: $ask", IosFont.subheadline, Theme.Text.secondary)
+            MarkdownText(text.trim())
         }
-        if (ask != null) T("Original request: $ask", IosFont.subheadline, Theme.Text.secondary, Modifier.padding(bottom = 2.dp))
-        MarkdownText(text.trim())
     }
 }
 
@@ -1278,7 +1304,7 @@ private fun TeammateView(item: HerdrChatItem) {
     ReplyFold(open, { open = !open }, label = {
         ReplyRowLabel(
             L10n.tr("Message from @${item.from ?: "?"}"), Modifier.semantics(mergeDescendants = true) {},
-            place = if (open) "" else preview, end = ReplyEnd.Fold(open),
+            place = if (open) "" else preview, end = ReplyEnd.Fold(open), quiet = true,
         ) { ReplySymbol("bubble.left") }
     }) { MarkdownText(text) }
 }

@@ -1,8 +1,8 @@
 // The guide under a turn that needed the user's browser: what will happen,
-// in a picture, then the steps, with the buttons pressed on the computer and
-// its screen a tap away for the two that take a hand there. It sees by
-// itself when the extension connects, and lets the chat go on. Mirrors iOS's
-// BrowserGuideCard.swift.
+// in a picture, then the button that opens the extension in the Chrome Web
+// Store on the computer, or the steps by hand, with the computer's screen a
+// tap away for what takes a hand there. It sees by itself when the extension
+// connects, and lets the chat go on. Mirrors iOS's BrowserGuideCard.swift.
 
 package me.yetone.alma.chat
 
@@ -106,14 +106,17 @@ fun BrowserGuideCard(guide: BrowserGuideModel, model: ThreadModel, openScreen: (
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp).then(if (reduce) Modifier else Modifier.animateContentSize(Motion.snappySize))) {
             Heading(guide, state)
             if (state == BrowserGuide.Need.Install) {
-                if (guide.canHelp) Steps(guide)
-                else T("Open this chat in Alma on your computer: the steps and the folder are there.", IosFont.subheadline, Theme.Text.primary, Modifier.padding(top = 12.dp))
+                if (guide.canHelp && guide.viaStore) Store(guide)
+                else if (guide.canHelp) Steps(guide)
+                else T("Open this chat in Alma on your computer and add it there.", IosFont.subheadline, Theme.Text.primary, Modifier.padding(top = 12.dp))
             }
             if (guide.opened && guide.canHelp && state != BrowserGuide.Need.Ready) {
-                // The two steps left take a hand on the computer; this is one.
+                val inset = if (state == BrowserGuide.Need.Install && !guide.viaStore) stepInset else 0.dp
+                if (state == BrowserGuide.Need.Install && guide.otherWay != null) Waiting(guide, Modifier.padding(top = 14.dp, start = inset))
+                // What is left takes a hand on the computer; this is one.
                 GuideButton(
                     "Control the computer from here", filled = false, icon = "display", tag = "browserGuideScreen",
-                    modifier = Modifier.padding(top = 14.dp, start = if (state == BrowserGuide.Need.Install) stepInset else 0.dp),
+                    modifier = Modifier.padding(top = 14.dp, start = inset),
                     onClick = openScreen,
                 )
             }
@@ -152,6 +155,26 @@ private fun Heading(guide: BrowserGuideModel, state: BrowserGuide.Need) {
     if (text != null) T(text, IosFont.footnote, Theme.Text.secondary, Modifier.padding(top = 3.dp))
 }
 
+// MARK: the store
+
+@Composable
+private fun Store(guide: BrowserGuideModel) {
+    if (guide.noBrowser) {
+        T("Get Chrome on your computer, or another browser built on it", IosFont.subheadline, Theme.Text.primary, Modifier.padding(top = 12.dp))
+    } else if (guide.browsers.size > 1) {
+        Picker(guide, Modifier.padding(top = 12.dp))
+    }
+}
+
+/** What is left once the page is open there. */
+@Composable
+private fun Waiting(guide: BrowserGuideModel, modifier: Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Spinner(SpinnerSize.mini, Theme.Text.secondary)
+        T(if (guide.viaStore) "Add Alma Browser on the page that opened on your computer" else "Waiting for the extension…", IosFont.subheadline, Theme.Text.primary)
+    }
+}
+
 // MARK: steps
 
 @Composable
@@ -168,7 +191,7 @@ private fun Steps(guide: BrowserGuideModel) {
             } else {
                 Step(1, "Open the extensions page", done = guide.opened) { OpenButton(guide, filled = !guide.opened) }
             }
-            if (guide.browsers.size > 1) Picker(guide)
+            if (guide.browsers.size > 1) Picker(guide, Modifier.padding(start = stepInset))
         }
         Step(2, "Turn on Developer mode, top right") { SwitchPicture() }
         Step(3, "Drag the floating folder onto that page") {
@@ -187,9 +210,9 @@ private fun Step(n: Int, label: String, done: Boolean = false, right: @Composabl
 }
 
 @Composable
-private fun Picker(guide: BrowserGuideModel) {
+private fun Picker(guide: BrowserGuideModel, modifier: Modifier = Modifier) {
     Row(
-        Modifier.padding(start = stepInset).horizontalScroll(rememberScrollState()),
+        modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         for (b in guide.browsers) {
@@ -230,6 +253,15 @@ private fun OpenButton(guide: BrowserGuideModel, filled: Boolean) {
 }
 
 @Composable
+private fun AddButton(guide: BrowserGuideModel) {
+    val app = LocalApp.current
+    val b = guide.browser ?: return
+    GuideButton("Add to ${b.name}", filled = !guide.opened, tag = "browserGuideAdd", busy = guide.pressing) {
+        app?.scope?.launch { if (!guide.openStore()) Haptics.notify(Haptics.Notify.Error) }
+    }
+}
+
+@Composable
 private fun GuideButton(title: String, filled: Boolean, modifier: Modifier = Modifier, icon: String? = null, tag: String, busy: Boolean = false, onClick: () -> Unit) {
     val ink = if (filled) Theme.Palette.background else Theme.Text.primary
     Row(
@@ -262,8 +294,11 @@ private fun Footer(guide: BrowserGuideModel, model: ThreadModel, state: BrowserG
     Ends(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 6.dp),
         left = {
+            val other = guide.otherWay
             if (state == BrowserGuide.Need.Away && guide.canHelp) {
                 QuietButton("Add It Again", "browserGuideAgain") { guide.addAgain() }
+            } else if (state == BrowserGuide.Need.Install && guide.canHelp && other != null) {
+                QuietButton(if (other == BrowserGuideModel.Way.Store) "Web Store" else "Add by Hand", "browserGuideOtherWay") { guide.turn(other) }
             } else if (state != BrowserGuide.Need.Ready && (state != BrowserGuide.Need.Outdated || guide.opened || !guide.canHelp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     Spinner(SpinnerSize.mini, Theme.Text.secondary)
@@ -283,6 +318,8 @@ private fun Footer(guide: BrowserGuideModel, model: ThreadModel, state: BrowserG
                 }
             } else if (state == BrowserGuide.Need.Outdated && guide.canHelp) {
                 OpenButton(guide, filled = !guide.opened)
+            } else if (state == BrowserGuide.Need.Install && guide.canHelp && guide.viaStore) {
+                AddButton(guide)
             }
         },
     )

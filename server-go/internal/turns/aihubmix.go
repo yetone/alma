@@ -71,7 +71,7 @@ var aihubmixImageURLRE = lazyre.New(`^https?://.*$`)
 // createAihubmixResponsesLanguageModel.
 func aihubmixModel(pr typedProvider, modelID string, fetch providerutils.FetchFunc) provider.LanguageModel {
 	base := aihubmixBase(pr.BaseURL)
-	f := aihubmixFetch(fetch, modelID, pr.AihubmixNoOutput128K)
+	f := RefusedParams(modelID, aihubmixFetch(fetch, modelID, pr.AihubmixNoOutput128K))
 	headers := map[string]string{"APP-Code": aihubmixAppCode}
 	if pr.IsResponseAPI || pr.AihubmixResponses {
 		return openai.New(openai.Settings{Name: "aihubmix", APIKey: pr.APIKey, BaseURL: base, Headers: headers, Fetch: f}).Responses(modelID)

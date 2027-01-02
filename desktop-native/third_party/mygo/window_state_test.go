@@ -157,3 +157,23 @@ func TestFitInWorkAreaKeepsNewWindowOnScreen(t *testing.T) {
 		t.Fatalf("a window that fits moved: %+v", p)
 	}
 }
+
+// A window saved in full screen by a version that had it there, and that
+// can't be since: it opens as a window, not as a screen with no button to
+// leave it.
+func TestRestoreFullScreenOnlyWhereItCanBe(t *testing.T) {
+	prev := windowStates
+	defer func() { windowStates = prev }()
+	windowStates.loaded = true
+	windowStates.byKey = map[string]WindowState{"s": {X: 100, Y: 80, Width: 900, Height: 700, FullScreen: true}}
+	for _, can := range []bool{true, false} {
+		p := platform.WindowOptions{Width: 980, Height: 680, Fullscreenable: can}
+		restoreWindowState("s", &p)
+		if p.FullScreen != can {
+			t.Errorf("fullscreenable %v: opens full screen %v", can, p.FullScreen)
+		}
+		if p.Width <= 0 || p.Height <= 0 {
+			t.Errorf("fullscreenable %v: %dx%d", can, p.Width, p.Height)
+		}
+	}
+}

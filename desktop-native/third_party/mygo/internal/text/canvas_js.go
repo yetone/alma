@@ -291,7 +291,7 @@ func (e *canvasEngine) shape(text []rune, style Style, spans []Span, width float
 	}
 
 	// Where lines may break, and the clusters between.
-	e.seg.Init(keepHangulWords(text, style.Lang))
+	e.seg.Init(keepHangulWords(breakText(text, spans), style.Lang))
 	var breaks []int
 	for it := e.seg.LineIterator(); it.Next(); {
 		l := it.Line()

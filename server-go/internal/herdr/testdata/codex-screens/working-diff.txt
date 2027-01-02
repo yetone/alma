@@ -1,0 +1,32 @@
+                                                               │ Diff       ×                 +  ›
+  >_ OpenAI Codex (v0.180.0)                                   │ `/diff` — _not inside a git
+     /Volumes/Example Outer Disk 2TB One/dev/tmp-ux/cxq/work   │ repository_
+  permissions: YOLO mode                                       │
+                                                               │
+                                                               │
+› go diff                                                      │
+                                                               │
+                                                               │
+                                                               │
+                                                               │
+                                                               │
+                                                               │
+                                                               │
+                                                               │
+                                                               │
+                                                               │
+                                                               │
+                                                               │
+                                                               │
+                                                               │
+                                                               │
+                                                               │
+                                                               │
+• Working (3s • esc to interrupt)                              │
+                                                               │
+───────────────────────────────────────────────────────────────│
+›                                                              │
+───────────────────────────────────────────────────────────────│
+  GPT-6 Sol default fast · /Volumes/Example Outer Disk 2TB One/│
+  dev/tmp-ux/cxq/work · go diff                                │
+                                                               │ esc close · ↑/↓ read · f3 find …

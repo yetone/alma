@@ -79,7 +79,8 @@ func (a *App) hdsPage(c *ui.Context, p *theme.Palette) {
 		if spaceID != "" {
 			last = a.hds.lastIn[hdsLastKey(sel.Host.ID, spaceID)]
 		}
-		if id, _ := hdsPickInAt(list, "", last, c.Now().UnixMilli()); id != "" {
+		nowMs := c.Now().UnixMilli()
+		if id, _ := hdsPickInAt(list, "", last, nowMs, a.hdsPutAway(sel, nowMs)); id != "" {
 			topPane = id
 			hostID := sel.Host.ID
 			a.update(func() {
@@ -98,7 +99,8 @@ func (a *App) hdsPage(c *ui.Context, p *theme.Palette) {
 		a.hdcLeave()
 		// This computer's screen too, from its own server.
 		if sel.Host != nil && sel.Store != nil && sel.Store.Backend != nil {
-			a.hdsRemoteScreen(c, p, sel)
+			_, machine := hdFarSplit(hdsScreenOf(route))
+			a.hdsRemoteScreen(c, p, sel, machine)
 			return
 		}
 		connecting()

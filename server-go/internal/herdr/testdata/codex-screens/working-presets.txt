@@ -1,0 +1,32 @@
+
+  >_ OpenAI Codex (v0.180.0)
+     /Volumes/Example Outer Disk 2TB One/dev/tmp-ux/cxq/work
+  permissions: YOLO mode
+
+
+› go presets
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+• Working (3s • esc to interrupt)               ─ Presets ────────────────────────────────────────
+
+────────────────────────────────────────────────  No presets saved. Press n to create one.        ──
+› Ask Codex to do anything
+────────────────────────────────────────────────  n · new   s · from settings   e · edit          ──
+  GPT-6 Sol default fast · /Volumes/Example Out   d · delete   esc · close
+  ← for agents · ? for shortcuts

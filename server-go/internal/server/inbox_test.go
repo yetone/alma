@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -39,6 +40,7 @@ type inboxRig struct {
 
 	mu     sync.Mutex
 	screen string
+	down   string // why nothing can be sent
 	calls  []string
 }
 
@@ -100,6 +102,13 @@ func newInboxRig(t *testing.T) *inboxRig {
 	})
 	g.reg.Handle("POST", "/api/threads/:id/send", "", true, func(w http.ResponseWriter, r *http.Request, body []byte, _ bool) error {
 		call(r, body)
+		g.mu.Lock()
+		down := g.down
+		g.mu.Unlock()
+		if down != "" {
+			httpx.JSON(w, r, 500, leadAskObj(t, `{"error":"`+down+`"}`))
+			return nil
+		}
 		return ok(w, r, jsonx.NewObject())
 	})
 	g.reg.Handle("POST", "/api/herdr/rpc", "", true, func(w http.ResponseWriter, r *http.Request, body []byte, _ bool) error {
@@ -190,6 +199,15 @@ func (g *inboxRig) want(rows string) {
 		}
 	}
 	g.t.Fatalf("got\n%s\nwant\n%s", got, rows)
+}
+
+// later is after the moment a terminal that can't be seen keeps its rows.
+func (g *inboxRig) later() {
+	g.b.looking.Lock()
+	defer g.b.looking.Unlock()
+	for id := range g.b.missed {
+		g.b.missed[id] -= inboxMissing.Milliseconds()
+	}
 }
 
 func (g *inboxRig) first() *jsonx.Object {
@@ -387,6 +405,33 @@ func TestInboxReplies(t *testing.T) {
 	g.want("")
 }
 
+// A routine that runs for a chat is one row, the chat's: its answer is posted
+// there, and the hidden chat it ran in says the same. One with no chat of its
+// own, and one that failed, have nowhere else to be read.
+func TestInboxRoutineOnce(t *testing.T) {
+	g := newInboxRig(t)
+	g.thread("chat", "Daily digest", "")
+	g.thread("run", "⏰ Cron: Daily digest", `{"isCron":true,"cronFor":"chat"}`)
+	g.thread("alone", "⏰ Cron: Backup", `{"isCron":true}`)
+	g.thread("broke", "⏰ Cron: Prices", `{"isCron":true,"cronFor":"chat"}`)
+	for _, id := range []string{"run", "chat", "alone"} {
+		g.says(id, id+"-a", "assistant", "26 versions today.", 0)
+		g.event(`{"type":"generation_completed","data":{"threadId":"` + id + `","assistantMessageId":"` + id + `-a"}}`)
+	}
+	g.event(`{"type":"generation_error","data":{"threadId":"broke","error":{"message":"No credit left"}}}`)
+	g.until("three rows", func() bool { return strings.Count(g.rows(), "\n") == 2 })
+	rows := g.rows()
+	for _, want := range []string{"alma:chat reply", "alma:alone reply", "alma:broke failed"} {
+		if !strings.Contains(rows, want) {
+			t.Fatalf("no %q in\n%s", want, rows)
+		}
+	}
+	time.Sleep(50 * time.Millisecond)
+	if rows := g.rows(); strings.Contains(rows, "alma:run ") {
+		t.Fatalf("the run has a row of its own:\n%s", rows)
+	}
+}
+
 // Later is the chat's own; news since brings it back.
 func TestInboxLater(t *testing.T) {
 	g := newInboxRig(t)
@@ -535,6 +580,204 @@ func TestInboxHerdrRounds(t *testing.T) {
 	g.want("")
 }
 
+// A terminal two computers list has one name in the inbox of both.
+func TestInboxHerdrMesh(t *testing.T) {
+	g := newInboxRig(t)
+	on := func(id, core, status string) string {
+		return strings.Replace(inboxPane(id, status), `{`, `{"machine_id":"`+core+`",`, 1)
+	}
+	g.herdr(on("hc:t7", "c1", "working") + "," + on("hc:box/t9", "c2", "working") + "," + on("p1", "", "working"))
+	g.want("")
+	g.now(on("hc:t7", "", "done") + "," + on("hc:box/t9", "c2", "done") + "," + on("p1", "", "done"))
+	mesh := func() string {
+		g.b.look(context.Background())
+		var out []string
+		list, _ := routetest.Obj(t, g.reg, "GET", "/api/inbox", "", 200).Val("items").([]any)
+		for _, v := range list {
+			it := v.(*jsonx.Object)
+			m, _ := it.Val("open").(*jsonx.Object).Val("mesh").(string)
+			out = append(out, it.Val("key").(string)+"="+m)
+		}
+		slices.Sort(out)
+		return strings.Join(out, " ")
+	}
+	want := func(rows string) {
+		t.Helper()
+		got := ""
+		for end := time.Now().Add(8 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			if got = mesh(); got == rows {
+				return
+			}
+		}
+		t.Fatalf("got\n%s\nwant\n%s", got, rows)
+	}
+	// One is of a computer that isn't known yet.
+	want("herdr:hc:box/t9=c2|t9 herdr:hc:t7= herdr:p1=")
+	// Its computer is told: the clients hear of it.
+	g.now(on("hc:t7", "c1", "done") + "," + on("hc:box/t9", "c2", "done") + "," + on("p1", "", "done"))
+	want("herdr:hc:box/t9=c2|t9 herdr:hc:t7=c1|t7 herdr:p1=")
+}
+
+// Muting stops the notifications of a chat. What it finished and what it asks
+// are in the inbox like any other's.
+func TestInboxHerdrMuted(t *testing.T) {
+	g := newInboxRig(t)
+	dir := filepath.Join(g.s.cfg.DataDir, "herdr")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "muted-workspaces.json"), []byte(`{"workspaces":["w1"],"tabs":["t-p2"]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g.show("Bash command\n\n  rm -rf build\n\nDo you want to proceed?\n❯ 1. Yes\n  2. No, and tell Claude what to do differently (esc)")
+	g.herdr(inboxPane("p1", "working") + "," + inboxPane("p2", "working"))
+	if !g.s.herdrSvc.Muted("w1", "t-p1") || !g.s.herdrSvc.Muted("", "t-p2") {
+		t.Fatal("not muted")
+	}
+	g.want("")
+	g.now(inboxPane("p1", "done") + "," + inboxPane("p2", "working"))
+	g.want("review herdr:p1 reply")
+	routetest.Obj(t, g.reg, "POST", "/api/inbox/read", `{"key":"herdr:p1"}`, 200)
+	g.want("")
+	g.now(inboxPane("p1", "done") + "," + inboxPane("p2", "blocked"))
+	if err := g.b.store.SetEvent(context.Background(), inbox.Event{Key: "herdr:p2", State: "blocked", At: time.Now().Add(-inboxSettle).UnixMilli()}); err != nil {
+		t.Fatal(err)
+	}
+	g.want("decide herdr:p2 screen x1")
+}
+
+// Marked Done while it was asking: the question is done with too (GitHub
+// #1230).
+func TestInboxHerdrDoneWithItsQuestion(t *testing.T) {
+	g := newInboxRig(t)
+	dir := filepath.Join(g.s.cfg.DataDir, "herdr")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"done-tabs.json":  `{"t-p1":1800000000000,"t-p2":1800000000000}`,
+		"done-asked.json": `{"t-p1":["p1"]}`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g.show("Bash command\n\n  rm -rf build\n\nDo you want to proceed?\n❯ 1. Yes\n  2. No, and tell Claude what to do differently (esc)")
+	g.herdr(inboxPane("p1", "working") + "," + inboxPane("p2", "working"))
+	g.want("")
+	g.now(inboxPane("p1", "blocked") + "," + inboxPane("p2", "blocked"))
+	for _, p := range []string{"p1", "p2"} {
+		if err := g.b.store.SetEvent(context.Background(), inbox.Event{Key: "herdr:" + p, State: "blocked", At: time.Now().Add(-inboxSettle).UnixMilli()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g.want("decide herdr:p2 screen x1")
+}
+
+// An agent is woken by what it left running many times an hour: what it said
+// before stays to be read, and its next words take that place.
+func TestInboxHerdrWokenKeepsItsReply(t *testing.T) {
+	g := newInboxRig(t)
+	g.herdr(inboxPane("p1", "working"))
+	g.want("")
+	g.now(inboxPane("p1", "done"))
+	g.want("review herdr:p1 reply")
+	at := g.first().Val("at")
+	g.now(inboxPane("p1", "working"))
+	g.want("review herdr:p1 reply")
+	if g.first().Val("at") != at {
+		t.Fatal(jsonx.MarshalString(g.first()))
+	}
+	// Read while it works, it is done with.
+	routetest.Obj(t, g.reg, "POST", "/api/inbox/read", `{"key":"herdr:p1"}`, 200)
+	g.want("")
+	g.now(inboxPane("p1", "done"))
+	g.want("review herdr:p1 reply")
+	g.now(inboxPane("p1", "working"))
+	g.want("review herdr:p1 reply")
+	// Looked at in its terminal.
+	g.now(inboxPane("p1", "idle"))
+	g.want("")
+}
+
+// A computer that comes and goes must not empty the list and fill it again.
+func TestInboxHerdrAway(t *testing.T) {
+	g := newInboxRig(t)
+	up, known := true, true
+	g.b.computers = func() ([]herdr.Computer, bool) {
+		if !known {
+			return nil, false
+		}
+		return []herdr.Computer{{Name: "hq", Up: up}}, true
+	}
+	far, near := "hc:hq/t1", "p1"
+	g.herdr(inboxPane(near, "working") + "," + inboxPane(far, "working"))
+	g.want("")
+	g.now(inboxPane(near, "done") + "," + inboxPane(far, "done"))
+	g.until("both", func() bool { return strings.Count(g.rows(), "review") == 2 })
+	both := g.rows()
+	for _, down := range []func(){func() { up = false }, func() { known = false }} {
+		down()
+		g.now(inboxPane(near, "done"))
+		g.want(both)
+		g.later()
+		g.later()
+		g.want(both)
+		up, known = true, true
+		g.now(inboxPane(near, "done") + "," + inboxPane(far, "done"))
+		g.want(both)
+	}
+	// Connected, with nothing of it listed: for a moment it may only be late.
+	g.now(inboxPane(near, "done"))
+	g.want(both)
+	g.later()
+	g.want("review herdr:p1 reply")
+	// An agent that isn't recognised for a moment.
+	g.now(strings.Replace(inboxPane(near, "idle"), `"agent":"claude",`, "", 1) + "," + inboxPane("p2", "idle"))
+	g.want("review herdr:p1 reply")
+	g.now(inboxPane(near, "done") + "," + inboxPane("p2", "idle"))
+	g.want("review herdr:p1 reply")
+	// Closed.
+	g.now(inboxPane("p2", "idle"))
+	g.want("")
+}
+
+// What was unread before a restart is so after it: every chat is idle then,
+// though nobody looked. One connecting again has begun nothing.
+func TestInboxHerdrNotLookedAt(t *testing.T) {
+	g := newInboxRig(t)
+	g.herdr(inboxPane("p1", "working"))
+	g.want("")
+	g.now(inboxPane("p1", "done"))
+	g.want("review herdr:p1 reply")
+	at := g.first().Val("at")
+	cut := strings.Replace(inboxPane("p1", "blocked"), `"agent":"claude",`, `"agent":"claude","blocked_kind":"disconnected","disconnected":{"text":"x"},`, 1)
+	g.now(cut)
+	g.want("review herdr:p1 reply")
+	g.now(inboxPane("p1", "done"))
+	g.want("review herdr:p1 reply")
+	if g.first().Val("at") != at {
+		t.Fatal(jsonx.MarshalString(g.first()))
+	}
+
+	// The next start.
+	seen := false
+	g.b.stop()
+	g.b = g.s.newInbox()
+	t.Cleanup(g.b.stop)
+	g.reg = router.New("")
+	g.b.register(g.reg)
+	g.b.lookedAt = func(string, int64) bool { return seen }
+	*g.old.snap = *leadAskObj(t, inboxSnap(inboxPane("p1", "idle")))
+	mark := g.s.herdrSvc.InboxMark()
+	g.s.herdrRT.Hub.Kick()
+	g.until("idle", func() bool { return g.s.herdrSvc.InboxMark() != mark })
+	g.want("review herdr:p1 reply")
+	g.want("review herdr:p1 reply")
+	seen = true
+	g.want("")
+}
+
 func TestInboxHerdrScreen(t *testing.T) {
 	g := newInboxRig(t)
 	screen := func(cmd string) string {
@@ -587,9 +830,86 @@ func TestInboxDetail(t *testing.T) {
 	if o.Val("you") != "Book it" || o.Val("says") != "Booked." {
 		t.Fatal(jsonx.MarshalString(o))
 	}
+	// What it said before its tools and after them are paragraphs, as far
+	// apart as the reply's own; an empty text in between adds nothing.
+	crThread(t, g.db, "t2", false, user("Sum up the day"), `{"role":"assistant","parts":[{"type":"step-start"},{"type":"text","text":"Let me look."},{"type":"tool-Bash","state":"output-available"},{"type":"text","text":"\n"},{"type":"tool-Bash","state":"output-available"},{"type":"text","text":"Happy new year!\n\nNothing is open."}]}`)
+	if o := routetest.Obj(t, g.reg, "GET", "/api/inbox/item?key=alma:t2", "", 200); o.Val("says") != "Let me look.\n\nHappy new year!\n\nNothing is open." {
+		t.Fatal(jsonx.MarshalString(o))
+	}
 	routetest.Want(t, g.reg, "GET", "/api/inbox/item?key=", "", 400)
 	if you, says := lastExchange([]lead.Message{{Role: "user", Text: "a"}, {Role: "assistant", Text: "b"}, {Role: "user", Text: "c"}}); you != "c" || says != "" {
 		t.Fatal(you, says)
+	}
+}
+
+// The rows a chat hides or draws as a notice are nobody's words (PM-842): a
+// compaction's stood in for the reply, which was only in AttemptCompletion.
+func TestInboxDetailHiddenRows(t *testing.T) {
+	const (
+		done    = `{"role":"assistant","parts":[{"type":"step-start"},{"type":"tool-Bash","state":"output-available"},{"type":"tool-AttemptCompletion","state":"output-available","input":{"result":"Draft"},"output":{"result":"Both are under way."}}]}`
+		compact = `{"role":"assistant","parts":[{"type":"text","text":"---\n\n🗜️ **Context Compacted**\n\n12 earlier messages were summarized"}]}`
+		summary = `{"role":"user","parts":[{"type":"text","text":"<context_summary>What was said</context_summary>"}]}`
+		silent  = `{"role":"assistant","parts":[{"type":"text","text":"(no output)"}]}`
+		again   = `{"role":"assistant","parts":[{"type":"text","text":"Both are under way, as I said."}]}`
+	)
+	row := func(message, meta string) [2]string { return [2]string{message, meta} }
+	ask, reply := row(user("Ship it"), `{}`), row(done, `{"isCompacted":true}`)
+	mark := row(compact, `{"isCompactionIndicator":true,"compactedMessageCount":12}`)
+	for name, rows := range map[string][][2]string{
+		"after the reply":  {ask, reply, mark},
+		"before the reply": {ask, mark, reply},
+		"a summary":        {ask, reply, row(summary, `{"isCompactionSummary":true}`), row(compact, `{"isCompactionSummary":true}`)},
+		"a silent reply":   {ask, reply, row(silent, `{}`)},
+		"a silent finish":  {ask, reply, row(strings.ReplaceAll(done, "Both are under way.", "(no output)"), `{}`)},
+		"a silent notice":  {ask, reply, row(silent, `{"personal":{"kind":"routine"}}`)},
+		"a marked repeat":  {ask, reply, row(again, `{"personalDuplicateOf":"t1-1"}`)},
+		"Alma's own words": {ask, reply, row(user("[System: Your last message promised more]"), `{"personalNudge":true}`), row(user("[System: The app was restarted mid-task]"), `{}`)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newInboxRig(t)
+			var msgs []string
+			for _, r := range rows {
+				msgs = append(msgs, r[0])
+			}
+			crThread(t, g.db, "t1", false, msgs...)
+			for i, r := range rows {
+				mustExec(t, g.db, `UPDATE chat_messages SET metadata = ? WHERE id = ?`, r[1], fmt.Sprint("t1-", i))
+			}
+			o := routetest.Obj(t, g.reg, "GET", "/api/inbox/item?key=alma:t1", "", 200)
+			if o.Val("you") != "Ship it" || o.Val("says") != "Both are under way." {
+				t.Fatal(jsonx.MarshalString(o))
+			}
+		})
+	}
+	// Nothing was said yet: no notice in its place.
+	g := newInboxRig(t)
+	crThread(t, g.db, "t1", false, user("Ship it"), compact)
+	mustExec(t, g.db, `UPDATE chat_messages SET metadata = '{"isCompactionIndicator":true}' WHERE id = 't1-1'`)
+	if o := routetest.Obj(t, g.reg, "GET", "/api/inbox/item?key=alma:t1", "", 200); o.Val("you") != "Ship it" || o.Val("says") != "" {
+		t.Fatal(jsonx.MarshalString(o))
+	}
+}
+
+// A compaction after the reply is not what a client's old list was unread for,
+// and never makes a row of its own.
+func TestInboxCompactionIsNoReply(t *testing.T) {
+	g := newInboxRig(t)
+	g.thread("t1", "t1", "")
+	g.says("t1", "a", "assistant", "All set.", time.Hour)
+	mustExec(t, g.db, `UPDATE chat_messages SET metadata = NULL WHERE id = 'a'`)
+	g.says("t1", "b", "assistant", "Context Compacted", time.Minute)
+	mustExec(t, g.db, `UPDATE chat_messages SET metadata = '{"isCompactionIndicator":true}' WHERE id = 'b'`)
+	if err := g.b.replied(context.Background(), g.db, "t1", "b", "", time.Now().UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	g.want("")
+	out := routetest.Obj(t, g.reg, "POST", "/api/inbox/adopt", `{"keys":["alma:t1"]}`, 200)
+	list, _ := out.Val("items").([]any)
+	if len(list) != 1 {
+		t.Fatal(jsonx.MarshalString(out))
+	}
+	if it, _ := jsonx.AsObject(list[0]); it.Val("preview") != "All set." {
+		t.Fatal(jsonx.MarshalString(out))
 	}
 }
 
@@ -628,5 +948,20 @@ func TestInboxSocket(t *testing.T) {
 	g.ask(asking, "t1")
 	if d := next(); d.Val("decide") != 1.0 {
 		t.Fatal(jsonx.MarshalString(d))
+	}
+}
+
+// A row has room for a line and draws no Markdown: a reply is told in plain
+// words.
+func TestInboxReplyInPlainWords(t *testing.T) {
+	g := newInboxRig(t)
+	g.thread("t1", "Trip", "{}")
+	g.says("t1", "m1", "assistant", "**In short**:\n- **Booked** the `a_b` train\n- see [the plan](file:///x)\n\nMore.", 0)
+	if err := g.b.replied(context.Background(), g.db, "t1", "m1", "", time.Now().UnixMilli()-5); err != nil {
+		t.Fatal(err)
+	}
+	g.want("review alma:t1 reply")
+	if got := g.first().Val("preview"); got != "In short: Booked the a_b train · see the plan" {
+		t.Fatalf("%q", got)
 	}
 }

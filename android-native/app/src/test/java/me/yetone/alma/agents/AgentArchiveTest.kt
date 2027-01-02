@@ -113,13 +113,17 @@ class AgentArchiveTest {
             {"id":"b","archived_at":2,"workspace":"alma","title":"Relay","agent":"claude"},
             {"id":"c","archived_at":1,"workspace":"site","title":"Footer","agent":"codex"}]}"""))!!
         val all = archiveGroups(a.chats, null, HerdrSnapshot.empty)
-        fun ids(q: String, said: Map<String, String> = emptyMap(), workspaces: Boolean = true) =
+        fun ids(q: String, said: Map<String, AgentSearch.Said> = emptyMap(), workspaces: Boolean = true) =
             foundInArchive(all, q, said, workspaces).flatMap { it.chats }.map { it.id }
         assertEquals(listOf("a", "b", "c"), ids(""))
         assertEquals(listOf("a"), ids("cafe fix"))
         assertEquals(listOf("c"), ids("site"))
         assertEquals(emptyList<String>(), ids("site", workspaces = false))
-        assertEquals(listOf("b"), ids("timeout", mapOf("b" to "…a timeout of 8 s…")))
+        assertEquals(listOf("b"), ids("timeout", mapOf("b" to AgentSearch.Said("…a timeout of 8 s…"))))
+        // Words in different messages: after the others of the workspace,
+        // unless the name has them too.
+        assertEquals(listOf("b", "a"), ids("the retry", mapOf("a" to AgentSearch.Said("the … retry", apart = true), "b" to AgentSearch.Said("the retry"))))
+        assertEquals(listOf("a", "b"), ids("fix page", mapOf("a" to AgentSearch.Said("fix … page", apart = true), "b" to AgentSearch.Said("fix the page"))))
         // A workspace with nothing found leaves no heading.
         assertEquals(listOf("site"), foundInArchive(all, "footer", emptyMap(), true).map { it.label })
     }
@@ -127,15 +131,16 @@ class AgentArchiveTest {
     /** The search's answer, and why it may lack a chat. */
     @Test fun theSearchsAnswer() {
         fun hits(status: Int, body: String) = ArchiveHits.from(HttpResponse(status, emptyMap(), body.toByteArray()))
-        val found = hits(200, """{"hits":[{"id":"a","snippet":"the relay retries"},{"id":"b"}],"cut":true}""")
-        assertEquals(mapOf("a" to "the relay retries"), found.said)
+        val found = hits(200, """{"hits":[{"id":"a","snippet":"the relay retries"},{"id":"b"},{"id":"c","snippet":"a relay … it retries","apart":true}],"cut":true}""")
+        assertEquals(mapOf("a" to AgentSearch.Said("the relay retries"), "c" to AgentSearch.Said("a relay … it retries", apart = true)), found.said)
         assertEquals(ArchiveHits.Unread.Cut, found.unread)
         assertNull(hits(200, """{"hits":[],"cut":false}""").unread)
         // An Alma from before the search.
         assertEquals(ArchiveHits.Unread.Outdated, hits(404, "Cannot POST /api/herdr/archive/search").unread)
         assertEquals(ArchiveHits.Unread.Failed, hits(502, "").unread)
         // Typing on keeps only the hits the longer query still matches.
-        assertEquals(1, found.still("relay re").said.size)
+        assertEquals(2, found.still("relay re").said.size)
+        assertEquals(setOf("a"), found.still("the relay").said.keys)
         assertEquals(0, found.still("relay stops").said.size)
     }
 }

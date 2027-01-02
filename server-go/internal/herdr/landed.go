@@ -511,7 +511,11 @@ func (s *Service) getLanded(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 	}
 	res := jsonx.NewObject()
 	s.landed.keepIn(s.landedFile())
-	res.Set("landed", s.landed.forLandedPanes(h.ctx, panes))
+	landed := s.landed.forLandedPanes(h.ctx, panes)
+	if s.Runtime != nil {
+		s.Runtime.farAddKeyed(r, landed, "/api/herdr/landed", "landed", farLandedGood)
+	}
+	res.Set("landed", landed)
 	httpx.JSON(w, r, http.StatusOK, res)
 	return nil
 }

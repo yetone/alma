@@ -40,9 +40,9 @@ const ThreadSearchEnv = "ALMA_NODE_REFS_THREADSEARCH"
 
 func threadSearchInGo() bool { return os.Getenv(ThreadSearchEnv) != "1" }
 
-// FileTreeFunc is buildFileTreeShared(wsPath, {showHiddenFiles: false}) for
+// FileTreeFunc is buildFileTreeShared(wsPath, {showHiddenFiles: hidden}) for
 // a local workspace: remote=true when the path is a remote host's (Node's).
-type FileTreeFunc func(ctx context.Context, wsPath string) (tree []any, remote bool, err error)
+type FileTreeFunc func(ctx context.Context, wsPath string, hidden bool) (tree []any, remote bool, err error)
 
 // threadRead is the search's one getThreadWithMessages(threadId).
 type threadRead struct {
@@ -832,17 +832,21 @@ func (t *fileTreeCache) expire(id string, at time.Time) {
 }
 
 // workspaceFiles is flatWorkspaceFiles(ws): the tree flattened depth-first,
-// kept 8s per workspace id.
-func (c *searchCtx) workspaceFiles(id, wsPath string) ([]flatFile, error) {
+// kept 8s per workspace id, the tree with hidden files apart from the one
+// without.
+func (c *searchCtx) workspaceFiles(id, wsPath string, hidden bool) ([]flatFile, error) {
 	s := c.s
 	now := s.now()
+	if hidden {
+		id += "\x00hidden"
+	}
 	s.trees.mu.Lock()
 	e, ok := s.trees.m[id]
 	s.trees.mu.Unlock()
 	if ok && now.Sub(e.at) < fileTreeTTL {
 		return e.files, nil
 	}
-	tree, remote, err := s.FileTree(c.ctx, wsPath)
+	tree, remote, err := s.FileTree(c.ctx, wsPath, hidden)
 	if err != nil || remote {
 		return nil, errDefer
 	}
@@ -886,6 +890,18 @@ func flattenTree(nodes []any, out *[]flatFile) bool {
 	return true
 }
 
+// asksHidden tells that a search names a hidden file or folder: ".env",
+// ".github/workflows", "app/.eslintrc". The list leaves those out unless
+// they are asked for (alma-releases#1148).
+func asksHidden(query string) bool {
+	for _, seg := range strings.FieldsFunc(query, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if seg[0] == '.' && seg != ".." {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *searchCtx) file() ([]candidate, error) {
 	ws, err := c.contextWorkspace()
 	if err != nil {
@@ -902,7 +918,7 @@ func (c *searchCtx) file() ([]candidate, error) {
 	if err1 != nil || err2 != nil || id == "" {
 		return nil, errDefer
 	}
-	files, err := c.workspaceFiles(id, wsPath)
+	files, err := c.workspaceFiles(id, wsPath, asksHidden(c.query))
 	if err != nil {
 		return nil, err
 	}

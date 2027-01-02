@@ -188,15 +188,15 @@ func TestDockFillSurvivesRestart(t *testing.T) {
 	t.Logf("after restart: filled, restored to %v", s2.renderedW)
 }
 
-// A thread switch closes and reopens the dock by the thread's pin: the
-// fill stays. The person closing the dock ends it.
+// A thread switch goes to the thread's own dock: the fill stays. The person
+// closing the dock ends it.
 func TestDockFillThreadSwitchKeepsIt(t *testing.T) {
 	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
 	a, tt := dockFillApp(t, 300, 420)
 	a.artSetFill(true)
 	dockFillSettle(tt)
 	s := a.artS()
-	// To an unpinned thread: the switch closes the dock; and back.
+	// To a thread whose dock nobody opened, and back.
 	a.threads = append(a.threads, a.threads[0])
 	a.threads[1].ID = "t2"
 	a.current = "t2"

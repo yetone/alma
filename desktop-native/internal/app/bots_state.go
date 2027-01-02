@@ -19,7 +19,9 @@ type botsState struct {
 	bots             []api.BotProfile
 	proposals        []api.BotProposal
 	templates        []api.BotTemplate
+	roles            api.BotRoleFiles // role files a new bot can start from
 	rooms            []api.BotRoom
+	roomAsk          botRoomAsk // the sidebar's rename and delete (bots_room_menu.go)
 	groupTargets     []api.GroupTarget
 	groupMemberships []api.BotGroupMembership
 	channelBindings  []api.BotChannelBinding
@@ -57,6 +59,8 @@ type botsState struct {
 
 	// del is the sidebar rows' "Delete Bot…" confirmation (sbConfirms).
 	del botDeleteConfirm
+	// topics is which bot's each chat is (bots_topics.go).
+	topics botTopics
 	// newRoom is the sidebar's "New room" popover (bots_newroom.go).
 	newRoom botsNewRoom
 	// roomCreate is a room's "Create bot…" dialog (bots_room_create.go).
@@ -95,7 +99,7 @@ func (a *App) botsRefresh() {
 	go func() {
 		botsRes, botsErr := client.ListBots(a.ctx, true)
 		rooms, roomsErr := client.ListRooms(a.ctx)
-		templates, _ := client.ListBotTemplates(a.ctx)
+		templates, roles, _ := client.ListBotTemplates(a.ctx)
 		groupsRes, _ := client.ListGroupTargets(a.ctx)
 		a.update(func() {
 			a.bots.loading = false
@@ -131,7 +135,7 @@ func (a *App) botsRefresh() {
 				}
 			}
 			if templates != nil {
-				a.bots.templates = templates
+				a.bots.templates, a.bots.roles = templates, roles
 			}
 			if groupsRes != nil {
 				a.bots.groupTargets = groupsRes.Targets
@@ -225,7 +229,8 @@ func (a *App) botRoomFor(threadID string) *api.BotRoom {
 // sbBotCardThread reports whether threadID is already represented in the
 // sidebar's Bots or Rooms groups (every room's thread and each enabled
 // non-default bot's 1:1 DM), so the chat list below doesn't list it twice
-// (aligned with iOS BotsSidebar.cardThreadIds). Search still finds them.
+// (aligned with iOS BotsSidebar.cardThreadIds). A bot's topics are under
+// its row there. Search still finds them.
 func (a *App) sbBotCardThread(threadID string) bool {
 	if threadID == "" {
 		return false
@@ -241,7 +246,7 @@ func (a *App) sbBotCardThread(threadID string) bool {
 			return true
 		}
 	}
-	return false
+	return a.botTopicFor(threadID) != nil
 }
 
 // botsChanged reads the bots again after a change made here. A list already

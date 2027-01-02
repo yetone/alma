@@ -40,6 +40,14 @@ func brLinkMenu() {
 		if menusApp != nil {
 			a = menusApp.rcFront()
 		}
+		if u := almaLinkOf(url); u != "" { // alma_links.go: opens here, not through the system
+			items := []ui.LinkMenuItem{{Label: i18n.T("chat.linkMenu.copy", "Copy Link"), Run: func() { brLinkCopy(u) }}}
+			if a == nil {
+				return items
+			}
+			open := ui.LinkMenuItem{Label: i18n.T("chat.linkMenu.open", "Open Link"), Run: func() { a.update(func() { a.almaLinkOpen(u) }) }}
+			return append([]ui.LinkMenuItem{open}, items...)
+		}
 		if a != nil {
 			if items, ok := a.hdcFileLinkMenu(url); ok { // hdc_linkmenu.go: a file an agent's chat names
 				return items

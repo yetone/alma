@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { HerdrRpcError } from './client';
-import { keptFlags, restartAgent, resumeArgs, sleepAgent, startSession, type RestartDeps } from './restart';
+import { agentStands, keptFlags, restartAgent, resumeArgs, sleepAgent, startSession, type RestartDeps } from './restart';
 
 describe('keptFlags', () => {
     it('keeps Claude flags and drops the session and the first prompt', () => {
@@ -192,6 +192,54 @@ describe('sleepAgent / startSession', () => {
     it('refuses a pane without a session', async () => {
         const { deps } = fakePane({ session: '' });
         await expect(sleepAgent(deps, 'p1')).rejects.toMatchObject({ code: 'no_agent_session' });
+    });
+
+    it('takes the word of pane.get that the agent left while process_info still names its group', async () => {
+        const { deps } = fakePane({ quitAfter: Infinity, dieOn: 'SIGHUP' });
+        const call = deps.call;
+        let asked = 0;
+        // Named when it is told to quit, gone when asked again.
+        deps.call = async (m, p) => (m === 'pane.get' && asked++ > 0 ? { pane: { pane_id: 'p1', agent: null } } : call(m, p));
+        expect(await sleepAgent(deps, 'p1')).toMatchObject({ agent: 'claude', session: 's1' });
+    });
+
+    it('fails on an agent that runs on', async () => {
+        const { deps } = fakePane({ quitAfter: Infinity, dieOn: 'SIGHUP' });
+        await expect(sleepAgent(deps, 'p1')).rejects.toMatchObject({ code: 'quit_timeout' });
+    });
+});
+
+describe('agentStands', () => {
+    const stands = (pane: unknown, proc: unknown) =>
+        agentStands(
+            {
+                call: async m => {
+                    const a = m === 'pane.get' ? pane : proc;
+                    if (a instanceof Error) throw a;
+                    return a;
+                },
+            },
+            'p1'
+        );
+    const named = { pane: { pane_id: 'p1', agent: 'claude' } };
+    const none = { pane: { pane_id: 'p1', agent: null } };
+    const at = (group: number) => ({ process_info: { foreground_process_group_id: group, shell_pid: 10 } });
+    const late = new HerdrRpcError('timeout', 'timed out');
+
+    it('has left when either answer of herdr says so', async () => {
+        expect(await stands(none, at(20))).toBe('left');
+        expect(await stands(named, at(10))).toBe('left');
+        expect(await stands(late, at(10))).toBe('left');
+    });
+
+    it('runs when nothing says it left', async () => {
+        expect(await stands(named, at(20))).toBe('runs');
+        expect(await stands(named, late)).toBe('runs');
+        expect(await stands(late, at(20))).toBe('runs');
+    });
+
+    it('is unknown when herdr answers nothing', async () => {
+        expect(await stands(late, late)).toBe(null);
     });
 });
 

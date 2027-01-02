@@ -329,7 +329,7 @@ func (a *App) hdsSwarmFolders(host, pane string) []string {
 // looked for: its folder, those of the threads it leads and of its
 // swarm's workers, their git checkouts; none for a chat on another one.
 func (a *App) hdcLinkDirs(sel *hdcSel) []string {
-	if sel == nil || sel.Remote {
+	if sel == nil || sel.far() {
 		return nil
 	}
 	more := a.leadChildFolders(leadSelRef(sel))

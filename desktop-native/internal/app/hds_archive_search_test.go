@@ -188,7 +188,7 @@ func TestHdsArchiveSearch(t *testing.T) {
 	// Found by what was said: the words show under the name, and the chat
 	// opens at them, two pages back.
 	f.q = "clock skew"
-	waitFor("the hit", func() bool { return has("Weekly cleanup") && f.said["deep"] != "" })
+	waitFor("the hit", func() bool { return has("Weekly cleanup") && f.said["deep"].Snippet != "" })
 	settle()
 	if has("Release notes") || !strings.Contains(strings.Join(tt.Texts(), " "), "clock skew") {
 		t.Errorf("the hit's row: %v", tt.Texts())
@@ -224,5 +224,30 @@ func TestHdsArchiveSearch(t *testing.T) {
 	settle()
 	if f.q != "" || !has("Release notes") {
 		t.Errorf("opened anew: q %q, %v", f.q, tt.Texts())
+	}
+}
+
+// In each group the chats with the words in different messages come last,
+// unless their name has the words too.
+func TestHdsArchiveApartLast(t *testing.T) {
+	chat := func(id, title string) herdr.ArchivedChat {
+		return herdr.ArchivedChat{ID: id, Title: title, Workspace: "alma"}
+	}
+	f := &hdsArchSearch{typed: "token skew", said: map[string]herdr.Said{
+		"a": {Snippet: "a token … the skew", Apart: true},
+		"b": {Snippet: "the token skew"},
+		"d": {Snippet: "a token … the skew", Apart: true},
+	}}
+	got := f.filter([]hdsArchGroup{{label: "alma", chats: []herdr.ArchivedChat{
+		chat("a", "Weekly cleanup"), chat("b", "Notes"), chat("c", "Other"), chat("d", "Skew of a token"),
+	}}}, true)
+	var ids []string
+	for _, g := range got {
+		for _, ch := range g.chats {
+			ids = append(ids, ch.ID)
+		}
+	}
+	if strings.Join(ids, " ") != "b d a" {
+		t.Fatalf("order %v", ids)
 	}
 }

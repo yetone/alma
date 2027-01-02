@@ -635,11 +635,11 @@ func healToolInput(schema any, rawInput string, toolName string) (*jsjson.Object
 	healed := jsjson.NewObject()
 	changed := reparsed
 
-	// Bash's limit under its old name, seconds and all.
-	if toolName == "Bash" && parsed.Has("timeout") && properties.Has("timeout_ms") {
+	// Bash's limit under its old name or another harness's, seconds and all.
+	if toolName == "Bash" && hasBashTimeoutAlias(parsed) && properties.Has("timeout_ms") {
 		parsed = bashInput(parsed).(*jsjson.Object)
 		changed = true
-		notes = append(notes, "read 'timeout' as 'timeout_ms'")
+		notes = append(notes, "read the time limit as 'timeout_ms'")
 	}
 
 	// Pass 1: rename misnamed keys onto schema properties.

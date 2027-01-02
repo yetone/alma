@@ -8,6 +8,7 @@ package herdr
 import (
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -133,6 +134,67 @@ func FindInMessages(messages []string, query string, width int) (string, bool) {
 	return "", false
 }
 
+// Said is what a query found in a chat.
+type Said struct {
+	Snippet string
+	// Apart: no one message holds every word, the chat's messages do
+	// between them.
+	Apart bool
+}
+
+// saidObj is a hit as the routes answer it.
+func saidObj(key string, id any, snippet any, apart bool) *jsonx.Object {
+	o := obj(key, id, "snippet", snippet)
+	if apart {
+		o.Set("apart", true)
+	}
+	return o
+}
+
+// wordsApart is WordsApart: a query's words gathered from messages that
+// don't hold them all. Each is taken from the first message given that has
+// it, with the text around it.
+type wordsApart struct {
+	ts     []string
+	width  int
+	seen   []bool
+	left   int
+	pieces []string
+}
+
+func newWordsApart(ts []string, width int) *wordsApart {
+	return &wordsApart{ts: ts, width: width, seen: make([]bool, len(ts)), left: len(ts)}
+}
+
+// add takes the words still missing that text has; folded is its Fold.
+func (a *wordsApart) add(text, folded string) {
+	for i, t := range a.ts {
+		if a.seen[i] || !strings.Contains(folded, t) {
+			continue
+		}
+		a.seen[i] = true
+		a.left--
+		// Shown already beside another word.
+		if slices.ContainsFunc(a.pieces, func(p string) bool { return strings.Contains(Fold(p), t) }) {
+			continue
+		}
+		a.pieces = append(a.pieces, snippetFromMatch(text, folded, t, max(a.width/len(a.ts), 2*len(u16(t)), 24)))
+	}
+}
+
+// said is the pieces as one snippet, which shows every word; ok false while
+// one is missing.
+func (a *wordsApart) said() (Said, bool) {
+	if a.left > 0 || len(a.pieces) == 0 {
+		return Said{}, false
+	}
+	out := a.pieces[0]
+	for _, p := range a.pieces[1:] {
+		out = strings.TrimSuffix(out, "…") + " … " + strings.TrimPrefix(p, "…")
+	}
+	return Said{Snippet: out, Apart: true}, true
+}
+
 const maxChatTextFiles = 256
 
 type indexedChat struct {
@@ -248,25 +310,31 @@ func (x *ChatTextIndex) Messages(path string, mtime, size int64, read func() ([]
 	return e.messages, nil
 }
 
-// Find is find(): FindInMessages on the folded text kept.
-func (x *ChatTextIndex) Find(path string, mtime, size int64, read func() ([]*herdrtranscript.Item, error), query string, width int) (string, bool, error) {
+// Find is find(): FindInMessages on the folded text kept. When no message
+// has every word but the chat does, it is found by them apart.
+func (x *ChatTextIndex) Find(path string, mtime, size int64, read func() ([]*herdrtranscript.Item, error), query string, width int) (Said, bool, error) {
 	ts := terms(query)
 	if len(ts) == 0 {
-		return "", false, nil
+		return Said{}, false, nil
 	}
 	e, err := x.entry(path, mtime, size, read)
 	if err != nil {
-		return "", false, err
+		return Said{}, false, err
 	}
 	if !hasAll(e.joined, ts) {
-		return "", false, nil
+		return Said{}, false, nil
 	}
 	for i := len(e.messages) - 1; i >= 0; i-- {
 		if folded := e.folded(i); hasAll(folded, ts) {
-			return snippetFromMatch(e.messages[i], folded, ts[0], width), true, nil
+			return Said{Snippet: snippetFromMatch(e.messages[i], folded, ts[0], width)}, true, nil
 		}
 	}
-	return "", false, nil
+	apart := newWordsApart(ts, width)
+	for i := len(e.messages) - 1; i >= 0 && apart.left > 0; i-- {
+		apart.add(e.messages[i], e.folded(i))
+	}
+	said, ok := apart.said()
+	return said, ok, nil
 }
 
 // Keep is keep(): forgets the files not among paths, chats closed since.
@@ -282,15 +350,16 @@ func (x *ChatTextIndex) Keep(paths map[string]bool) {
 
 // ChatHit is ChatContentHit: a chat a query finds by what was said in it.
 type ChatHit struct {
-	Pane    string
-	Snippet string
+	Pane string
+	Said
 }
 
 // SearchChats is searchChats: this computer's agent chats whose messages
-// hold every word of query, at most limit. An agy chat, whose format Go
+// hold every word of query, at most limit: those with a message that holds
+// them all, then those with the words apart. An agy chat, whose format Go
 // doesn't read yet, is left out.
 func (r *Runtime) SearchChats(query string, limit int) ([]ChatHit, error) {
-	hits := []ChatHit{}
+	hits, apart := []ChatHit{}, []ChatHit{}
 	paths := map[string]bool{}
 	for _, v := range asAnyList(ccGet(r.snapshot(), "panes")) {
 		p := objOf(v)
@@ -314,7 +383,7 @@ func (r *Runtime) SearchChats(query string, limit int) ([]ChatHit, error) {
 		if t == nil {
 			continue
 		}
-		snippet, ok, err := r.chatText.Find(found.Path, st.ModTime().UnixNano(), st.Size(), func() ([]*herdrtranscript.Item, error) {
+		said, ok, err := r.chatText.Find(found.Path, st.ModTime().UnixNano(), st.Size(), func() ([]*herdrtranscript.Item, error) {
 			page, err := t.ReadBefore(-1, 300)
 			if err != nil {
 				return nil, err
@@ -324,8 +393,11 @@ func (r *Runtime) SearchChats(query string, limit int) ([]ChatHit, error) {
 		if err != nil {
 			return nil, err
 		}
-		if ok {
-			hits = append(hits, ChatHit{Pane: pane, Snippet: snippet})
+		switch {
+		case ok && said.Apart:
+			apart = append(apart, ChatHit{pane, said})
+		case ok:
+			hits = append(hits, ChatHit{pane, said})
 		}
 		if len(hits) >= limit {
 			break
@@ -334,10 +406,10 @@ func (r *Runtime) SearchChats(query string, limit int) ([]ChatHit, error) {
 	if len(hits) < limit {
 		r.chatText.Keep(paths)
 	}
-	return hits, nil
+	return append(hits, apart[:min(len(apart), limit-len(hits))]...), nil
 }
 
-// searchChats is GET /api/herdr/search: { hits: [{ pane, snippet }] }.
+// searchChats is GET /api/herdr/search: { hits: [{ pane, snippet, apart? }] }.
 func (s *Service) searchChats(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	q, ok := paneQuery(r)
 	if !ok {
@@ -359,8 +431,9 @@ func (s *Service) searchChats(w http.ResponseWriter, r *http.Request, _ []byte, 
 	}
 	out := make([]any, 0, len(hits))
 	for _, h := range hits {
-		out = append(out, obj("pane", h.Pane, "snippet", h.Snippet))
+		out = append(out, saidObj("pane", h.Pane, h.Snippet, h.Apart))
 	}
+	out = append(out, s.Runtime.farHits(r, query)...)
 	httpx.JSON(w, r, http.StatusOK, obj("hits", out))
 	return nil
 }

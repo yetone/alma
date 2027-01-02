@@ -973,16 +973,19 @@ private fun QuoteCard(quote: MessageText.Quote) {
     }
 }
 
+private val chipShape = RoundedCornerShape(16.dp)
+
 /** A document the user sent along, on their side of the chat: icon and name,
- *  as wide as they are, in the look of a reply's rows (ReplyRows.kt). The
+ *  as wide as they are, on a surface of its own: it is said to the agent,
+ *  as a bubble is. The
  *  icon is a spinner while the file comes over ([busy]); [note] says how
  *  that goes. */
 @Composable
 internal fun FileChip(name: String, mediaType: String, modifier: Modifier = Modifier, note: String? = null, busy: Boolean = false) {
     FileWords(
         name, mediaType,
-        Modifier.widthIn(max = 300.dp).then(modifier).clip(ReplyRow.shape).background(Theme.Surface.card)
-            .heightIn(min = ReplyRow.height).padding(horizontal = ReplyRow.pad),
+        Modifier.widthIn(max = 300.dp).then(modifier).clip(chipShape).background(Theme.Surface.card)
+            .heightIn(min = 44.dp).padding(horizontal = 14.dp),
         note, busy, Theme.Text.primary, Theme.Text.secondary,
     )
 }
@@ -992,7 +995,7 @@ internal fun FileChip(name: String, mediaType: String, modifier: Modifier = Modi
 internal fun FileWords(name: String, mediaType: String, modifier: Modifier, note: String?, busy: Boolean, ink: Color, muted: Color) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         FileMark(name, busy, muted)
-        val title = @Composable { m: Modifier -> T(name, IosFont.subheadline.medium, ink, m, maxLines = 1, overflow = TextOverflow.MiddleEllipsis) }
+        val title = @Composable { m: Modifier -> T(name, IosFont.subheadline.medium, ink, m, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, verbatim = true) }
         val more = @Composable { (note ?: fileKind(name, mediaType))?.let { T(it, IosFont.footnote.tabular, muted, maxLines = 1) } }
         // At the largest text sizes the note left no room for the name.
         if (LocalDensity.current.fontScale > 1.5f) {
@@ -1921,7 +1924,7 @@ fun MessageMenu(text: String, onSelect: (() -> Unit)? = null): List<MenuItem> {
             Haptics.impact(Haptics.Impact.Light)
         })
         if (onSelect != null && text.isNotEmpty()) {
-            add(MenuItem("Select Text", "character.cursor.ibeam") { onSelect() })
+            add(MenuItem("Select Text", "character.cursor.ibeam") { HeldPassage.find(); onSelect() })
         }
         add(MenuItem("Share", "square.and.arrow.up") {
             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
@@ -1941,7 +1944,7 @@ internal fun copyToClipboard(context: Context, text: String) {
 
 /** "Quote…": pick a passage of the message to reply with (the Select Text
  *  sheet, whose Quote action fills the composer's reply). */
-internal fun quoteMenuItem(open: () -> Unit) = MenuItem("Quote…", "text.quote") { open() }
+internal fun quoteMenuItem(open: () -> Unit) = MenuItem("Quote…", "text.quote") { HeldPassage.find(); open() }
 
 /** "Delete" at the bottom of a message's long-press menu, as on the Mac. */
 private fun deleteMenuItems(ask: () -> Unit) = listOf(MenuItem.Divider, MenuItem("Delete", "trash", destructive = true) { ask() })
@@ -2030,6 +2033,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.longPres
         }
         if (ended) return@awaitEachGesture
         Haptics.impact(Haptics.Impact.Medium)
+        HeldPassage.hold()
         onLongPress()
         // Swallow the rest of this finger's touch before the children see
         // it — this finger's only, and only while it is down. Swallowing
@@ -2084,6 +2088,7 @@ fun MessagePreview(text: String, user: Boolean) {
     var tall by remember { mutableStateOf(false) }
     Box(
         Modifier
+            .testTag(HeldPassage.LIFTED)
             // Outside `.layout`, so it sees the capped height: inside, it drew the
             // fade at the bottom of the full message, where the clip hid it.
             .drawWithContent {
@@ -2142,8 +2147,13 @@ internal object PreviewHead {
 private const val QUOTE_ACTION_ID = 0x51A0
 private const val ASK_SIDE_ACTION_ID = 0x51A1
 
-/** The message as plain selectable text: drag the handles to copy any part,
- *  or quote it: [onQuote] replies to the message with just that passage
+/** Where our own actions stand in the menu over a selection: right after
+ *  the system's Copy (5) and before its Share and Select All (7, 8). In
+ *  front of it they pushed Copy behind the menu's "⋮". */
+internal const val AFTER_COPY = 6
+
+/** The message as plain selectable text: drag the handles, then Copy the
+ *  passage under the text, or quote it: [onQuote] replies to the message with just that passage
  *  (null where the message can't be replied to: still streaming, not saved).
  *  [onQuoteSelection] is the same with where the passage was picked, so a
  *  passage that shows more than once is quoted from that place.
@@ -2174,14 +2184,22 @@ fun SelectTextSheet(
             trailing = { NavTextButton("Done") { onDismiss() } },
         )
         SelectableText(text, Modifier.fillMaxWidth().weight(1f), onSelection = { selection = it }, onQuote = quote, onAskSide = askSide)
-        if (quote != null || askSide != null) {
-            val enabled = selection.text.isNotEmpty()
+        val enabled = selection.text.isNotEmpty()
+        if (enabled || quote != null || askSide != null) {
             // One under the other where the two don't fit on a line.
             FlowRow(
                 Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Theme.Spacing.gutter, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                // First, as the most common thing to do with a passage.
+                if (enabled) {
+                    SelectionPill("doc.on.doc", "Copy", true, Modifier.testTag("copySelection")) {
+                        copyToClipboard(context, selection.exact(SelectableTextStyle.plain(text)))
+                        Haptics.impact(Haptics.Impact.Light)
+                        onDismiss()
+                    }
+                }
                 if (quote != null) SelectionPill("text.quote", if (enabled) "Quote Selection" else "Select a passage to quote", enabled) { quote(selection) }
                 // Until something is selected there is one hint, not two.
                 if (askSide != null && (enabled || quote == null)) {
@@ -2213,7 +2231,12 @@ private fun SelectionPill(icon: String, title: String, enabled: Boolean, modifie
 /** What the reader selected to quote, and where (UTF-16, in the sheet's
  *  text, [SelectableTextStyle.plain]): [start] until [end], or -1 with no
  *  selection. */
-data class QuotedSelection(val text: String = "", val start: Int = -1, val end: Int = -1)
+data class QuotedSelection(val text: String = "", val start: Int = -1, val end: Int = -1) {
+    /** The passage letter for letter, out of the text [shown]: [text] is
+     *  trimmed for a quote, and a copied line of code keeps its indent. */
+    fun exact(shown: String): String =
+        if (start in 0..end && end <= shown.length) shown.substring(start, end) else text
+}
 
 @Composable
 private fun SelectableText(text: String, modifier: Modifier, onSelection: (QuotedSelection) -> Unit = {}, onQuote: ((QuotedSelection) -> Unit)? = null, onAskSide: ((QuotedSelection) -> Unit)? = null) {
@@ -2241,11 +2264,11 @@ private fun SelectableText(text: String, modifier: Modifier, onSelection: (Quote
                     currentSelection(selected())
                 }
             }.apply {
-                // "Quote" first in the menu over a selection, next to Copy.
+                // "Quote" in the menu over a selection, next to Copy.
                 customSelectionActionModeCallback = object : android.view.ActionMode.Callback {
                     override fun onCreateActionMode(mode: android.view.ActionMode, menu: android.view.Menu): Boolean {
-                        if (currentQuote != null) menu.add(android.view.Menu.NONE, QUOTE_ACTION_ID, 0, "Quote")
-                        if (currentAskSide != null) menu.add(android.view.Menu.NONE, ASK_SIDE_ACTION_ID, 1, L10n.tr("Ask in Side Chat"))
+                        if (currentQuote != null) menu.add(android.view.Menu.NONE, QUOTE_ACTION_ID, AFTER_COPY, L10n.tr("Quote"))
+                        if (currentAskSide != null) menu.add(android.view.Menu.NONE, ASK_SIDE_ACTION_ID, AFTER_COPY, L10n.tr("Ask in Side Chat"))
                         return true
                     }
                     override fun onPrepareActionMode(mode: android.view.ActionMode, menu: android.view.Menu) = false
@@ -2279,8 +2302,10 @@ private fun SelectableText(text: String, modifier: Modifier, onSelection: (Quote
             if (view.tag != text) {
                 view.tag = text
                 val styled = SelectableTextStyle.styled(text, view.context)
+                val first = view.text.isEmpty()
                 Linkify.addLinks(styled, Linkify.WEB_URLS)
                 view.setText(styled, TextView.BufferType.SPANNABLE)
+                if (first) HeldPassage.take(styled.toString())?.let { view.openAt(it.first, it.last + 1) }
             }
         },
         modifier = modifier,

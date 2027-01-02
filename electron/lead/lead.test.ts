@@ -406,10 +406,16 @@ describe('LeadService', () => {
         await svc.spawn({ lead: 'alma:lead1', agent: 'grok', effort: 'high', title: 'G', brief: 'g' });
         expect(f.herdrStarts.at(-1)?.args).toEqual(['--reasoning-effort', 'high']);
 
+        // Codex's levels above xhigh pass (X: @Gordo_Cheung).
+        for (const effort of ['max', 'ultra', 'persistent']) {
+            await svc.spawn({ lead: 'alma:lead1', agent: 'codex', effort, title: effort, brief: 'x' });
+            expect(f.herdrStarts.at(-1)?.args).toEqual(['-c', `model_reasoning_effort=${effort}`]);
+        }
+
         // Unsupported agent rejects explicitly instead of silently dropping --effort.
         await expect(svc.spawn({ lead: 'alma:lead1', agent: 'opencode', effort: 'high', title: 'Bad1', brief: 'b' })).rejects.toThrow(/--effort is not supported for --agent opencode/);
         // Unsupported effort level for an agent rejects explicitly.
-        await expect(svc.spawn({ lead: 'alma:lead1', agent: 'codex', effort: 'max', title: 'Bad2', brief: 'b' })).rejects.toThrow(/effort for codex is/);
+        await expect(svc.spawn({ lead: 'alma:lead1', agent: 'codex', effort: 'minimal', title: 'Bad2', brief: 'b' })).rejects.toThrow(/effort for codex is/);
     });
 
     it('supports --effort / reasoningEffort on lead send and lead handoff (Discord: youngw)', async () => {
@@ -454,7 +460,7 @@ describe('LeadService', () => {
         await expect(svc.handoff({ from: 'alma:lead1', to: { agent: 'opencode', effort: 'high' }, note: 'go' })).rejects.toThrow(
             /--effort is not supported for --agent opencode/
         );
-        await expect(svc.handoff({ from: 'alma:lead1', to: { agent: 'codex', effort: 'max' }, note: 'go' })).rejects.toThrow(/effort for codex is/);
+        await expect(svc.handoff({ from: 'alma:lead1', to: { agent: 'codex', effort: 'minimal' }, note: 'go' })).rejects.toThrow(/effort for codex is/);
     });
 
     it('spawns coding agents here and on another computer', async () => {
@@ -653,7 +659,7 @@ describe('LeadService', () => {
             cwd: string;
             defaultAgent: string;
         };
-        expect(t.agents.map(a => a.id)).toEqual(['alma', 'claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'hermes', 'agy', 'grok', 'codebuddy']);
+        expect(t.agents.map(a => a.id)).toEqual(['alma', 'claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'hermes', 'agy', 'grok', 'codebuddy', 'dim']);
         expect(t.agents.find(a => a.id === 'agy')!.label).toBe('Antigravity');
         expect(t.agents.find(a => a.id === 'opencode')!.label).toBe('OpenCode');
         expect(t.agents.find(a => a.id === 'grok')!.label).toBe('Grok Build');
@@ -664,7 +670,7 @@ describe('LeadService', () => {
         expect(t.cwd).toBe('/code/app');
         expect(t.defaultAgent).toBe('claude');
 
-        for (const ag of ['omp', 'amp', 'opencode', 'devin', 'hermes', 'grok', 'codebuddy'] as const) {
+        for (const ag of ['omp', 'amp', 'opencode', 'devin', 'hermes', 'grok', 'codebuddy', 'dim'] as const) {
             const spawned = await svc.spawn({ lead: 'alma:lead1', agent: ag, title: `Task ${ag}`, brief: 'do it' });
             expect(spawned.agent).toBe(ag);
             const handed = await svc.handoff({ from: 'alma:lead1', to: { agent: ag }, note: 'go' });

@@ -44,12 +44,29 @@ func TestMessageFinder(t *testing.T) {
 			t.Fatal(items, err)
 		}
 		f := newMessageFinder(c.query)
-		if _, ok := f.newest(items); ok != c.match {
-			t.Errorf("%q in %q: %v", c.query, c.text, ok)
+		apart := newWordsApart(f.ts, 90)
+		if got := f.newest(items, apart); (got != "") != c.match {
+			t.Errorf("%q in %q: %q", c.query, c.text, got)
 		}
-		if may := f.mayMatch(line); may != c.match {
+		// Once each word was seen, only a message with them all counts.
+		for i := range apart.seen {
+			apart.seen[i] = true
+		}
+		apart.left = 0
+		if may := f.mayMatch(line, apart); may != c.match {
 			t.Errorf("%q in the line of %q: %v", c.query, c.text, may)
 		}
+	}
+	// A line is looked into for a word not seen yet, not for one that was.
+	f := newMessageFinder("relay timeout")
+	apart := newWordsApart(f.ts, 90)
+	line := []byte(js(obj("type", "user", "uuid", "u", "message", obj("role", "user", "content", "the relay"))))
+	if !f.mayMatch(line, apart) {
+		t.Error("a line with a new word passed over")
+	}
+	apart.add("the relay", "the relay")
+	if f.mayMatch(line, apart) {
+		t.Error("a line with a word seen before read again")
 	}
 	if newMessageFinder("  ") != nil {
 		t.Fatal("a finder of nothing")
@@ -83,8 +100,21 @@ func TestSearchArchive(t *testing.T) {
 		chat('5', say("user", "deploy")+"\nnot json, deploy", `{"type":"user","isMeta":true,"message":{"role":"user","content":"deploy"}}`),
 	}
 	hits, cut := r.SearchArchive(context.Background(), chats, "deploy")
-	if cut || len(hits) != 3 || hits[0] != (ArchiveHit{"1", "Deploy done the new way"}) || hits[1].ID != "3" || !strings.HasSuffix(hits[1].Snippet, "then deploy it") || hits[2] != (ArchiveHit{"5", "deploy"}) {
+	if cut || len(hits) != 3 || hits[0] != (ArchiveHit{"1", Said{Snippet: "Deploy done the new way"}}) || hits[1].ID != "3" || !strings.HasSuffix(hits[1].Snippet, "then deploy it") || hits[2] != (ArchiveHit{"5", Said{Snippet: "deploy"}}) {
 		t.Fatalf("%+v %v", hits, cut)
+	}
+	// The words in different messages find a chat too; those of a tool's
+	// output don't.
+	hits, cut = r.SearchArchive(context.Background(), chats, "thanks deploy")
+	if cut || len(hits) != 1 || hits[0] != (ArchiveHit{"1", Said{Snippet: "thanks … Deploy done the new way", Apart: true}}) {
+		t.Fatalf("%+v %v", hits, cut)
+	}
+	if hits, _ = r.SearchArchive(context.Background(), chats, "nothing deploy"); len(hits) != 0 {
+		t.Fatalf("%+v", hits)
+	}
+	// One message with both, further back, is still the one shown.
+	if hits, _ = r.SearchArchive(context.Background(), chats, "way deploy old"); len(hits) != 1 || hits[0] != (ArchiveHit{"1", Said{Snippet: "deploy the old way"}}) {
+		t.Fatalf("%+v", hits)
 	}
 	// Told to stop, it says what it has isn't all.
 	ctx, stop := context.WithCancel(context.Background())
@@ -119,10 +149,17 @@ func BenchmarkSearchArchive(b *testing.B) {
 	}
 	r := &Runtime{Transcripts: NewPaneTranscripts(PaneTranscriptsOptions{Home: home, Getenv: func(string) string { return "" }})}
 	chats := []*jsonx.Object{obj("id", "1", "agent", "claude", "session", id, "cwd", code)}
-	b.SetBytes(int64(len(text)))
-	for b.Loop() {
-		if hits, cut := r.SearchArchive(context.Background(), chats, "zebra"); len(hits) != 1 || cut {
-			b.Fatal(hits, cut)
-		}
+	for _, c := range []struct {
+		query string
+		hits  int
+	}{{"zebra", 1}, {"sidebar zebra", 1}, {"sidebar giraffe", 0}, {"message giraffe", 0}} {
+		b.Run(strings.ReplaceAll(c.query, " ", "+"), func(b *testing.B) {
+			b.SetBytes(int64(len(text)))
+			for b.Loop() {
+				if hits, cut := r.SearchArchive(context.Background(), chats, c.query); len(hits) != c.hits || cut {
+					b.Fatal(hits, cut)
+				}
+			}
+		})
 	}
 }

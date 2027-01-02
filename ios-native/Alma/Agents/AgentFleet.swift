@@ -664,10 +664,10 @@ struct AgentFleet {
     }
 
     /// The chats' own words, asked of every computer listed.
-    func searchChats(_ query: String) async -> [String: String] {
+    func searchChats(_ query: String) async -> [String: AgentSearch.Said] {
         // Every computer asked at once, the answers read in order.
         let asks = members.map { m in (m.scope, Task { await m.model.searchChats(query) }) }
-        var out: [String: String] = [:]
+        var out: [String: AgentSearch.Said] = [:]
         for (scope, ask) in asks {
             for (k, v) in await ask.value where out[HerdrScope.scoped(k, scope)] == nil { out[HerdrScope.scoped(k, scope)] = v }
         }

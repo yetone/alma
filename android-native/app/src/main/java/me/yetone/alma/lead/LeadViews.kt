@@ -160,7 +160,7 @@ private fun leadExit(): ExitTransition {
 /** The agent's mark: herdr's agents their own, Alma a speech bubble. */
 @Composable
 fun LeadAgentMark(agent: String, tint: Color, size: Dp = 14.dp) {
-    if (agent == "alma") Sym("bubble.left", size - 2.dp, tint)
+    if (agent == "alma") Sym("sparkle", size, tint)
     else AgentGlyph(agent, tint, size)
 }
 
@@ -200,8 +200,10 @@ fun LeadBar(
     modifier: Modifier = Modifier,
     /** The strip folds away for now (a phone's keyboard is up); the panel stays. */
     hidden: Boolean = false,
+    /** Whether its panel is open, held here when something else opens it too (the folded pill). */
+    sheet: androidx.compose.runtime.MutableState<Boolean> = remember { mutableStateOf(false) },
 ) {
-    var open by remember { mutableStateOf(false) }
+    var open by sheet
     val shows = Lead.showsStrip(model.links) && !hidden
     // The last links shown, so the strip leaves as it was.
     var last by remember { mutableStateOf(model.links) }
@@ -554,6 +556,8 @@ fun HandOffSheet(backend: Backend, from: String, onDismiss: () -> Unit, onDone: 
     val scope = rememberCoroutineScope()
     var targets by remember { mutableStateOf<LeadTargets?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    /** The linked conversation it goes back to; null: a new one. */
+    var back by remember { mutableStateOf<String?>(null) }
     var agent by remember { mutableStateOf<String?>(null) }
     var computer by remember { mutableStateOf<String?>(null) }
     var folder by remember { mutableStateOf("") }
@@ -568,7 +572,7 @@ fun HandOffSheet(backend: Backend, from: String, onDismiss: () -> Unit, onDone: 
             val installed = HandOff.installed(t, computer)
             agent = HandOff.defaultAgent(t, computer)
             folder = t.cwd ?: ""
-            if (installed.isEmpty()) error = LeadL.noAgents
+            if (installed.isEmpty() && t.back.isEmpty()) error = LeadL.noAgents
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -599,13 +603,12 @@ fun HandOffSheet(backend: Backend, from: String, onDismiss: () -> Unit, onDone: 
     val chosen = agent
     fun submit() {
         val t = targets ?: return
-        val a = agent ?: return
+        val to = back?.let { LeadHandoffTo(ref = it) } ?: HandOff.to(t, agent ?: return, computer, folder)
         if (sending) return
         sending = true
         error = null
         scope.launch {
             try {
-                val to = HandOff.to(t, a, computer, folder)
                 val r = api.handoff(from, to, note)
                 Haptics.notify(Haptics.Notify.Success)
                 onDone(r.target)
@@ -622,7 +625,7 @@ fun HandOffSheet(backend: Backend, from: String, onDismiss: () -> Unit, onDone: 
             Box(Modifier.align(Alignment.CenterStart)) { NavTextButton(LeadL.cancel) { onDismiss() } }
             Box(Modifier.align(Alignment.CenterEnd)) {
                 if (sending) Box(Modifier.width(64.dp), contentAlignment = Alignment.Center) { Spinner(18.dp) }
-                else NavTextButton(LeadL.handOffAction, prominent = true, enabled = t != null && chosen != null, weight = FontWeight.SemiBold) { submit() }
+                else NavTextButton(LeadL.handOffAction, prominent = true, enabled = t != null && (back != null || chosen != null), weight = FontWeight.SemiBold) { submit() }
             }
         }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(top = 12.dp)) {
@@ -632,25 +635,49 @@ fun HandOffSheet(backend: Backend, from: String, onDismiss: () -> Unit, onDone: 
                 }
                 return@Column
             }
-            val installed = HandOff.installed(t, computer)
-            if (installed.isNotEmpty()) IosSection(header = LeadL.agentHeader) {
-                installed.forEachIndexed { i, a ->
-                    IosRow(onClick = { agent = a.id }, separator = i < installed.lastIndex) {
-                        Box(Modifier.width(28.dp)) { LeadAgentMark(a.id, Sys.label, 16.dp) }
-                        T(a.label, IosFont.body, Sys.label, maxLines = 1, modifier = Modifier.weight(1f))
-                        if (chosen == a.id) Sym("checkmark", 15.dp, Sys.label)
+            if (t.back.isNotEmpty()) IosSection(header = LeadL.to) {
+                IosRow(onClick = { back = null }) {
+                    Box(Modifier.width(28.dp)) { Sym("square.and.pencil", 16.dp, Sys.label) }
+                    T(LeadL.newChat, IosFont.body, Sys.label, maxLines = 1, modifier = Modifier.weight(1f))
+                    if (back == null) Sym("checkmark", 15.dp, Sys.label)
+                }
+                t.back.forEachIndexed { i, link ->
+                    IosRow(onClick = { back = link.ref }, separator = i < t.back.lastIndex) {
+                        Box(Modifier.width(28.dp)) { LeadAgentMark(link.agent, Sys.label, 16.dp) }
+                        T(Lead.titleOf(link.title), IosFont.body, Sys.label, maxLines = 1, modifier = Modifier.weight(1f))
+                        link.computer?.let { T(it.label, IosFont.subheadline, Sys.secondaryLabel, maxLines = 1, modifier = Modifier.padding(start = 12.dp)) }
+                        if (back == link.ref) Box(Modifier.padding(start = 12.dp)) { Sym("checkmark", 15.dp, Sys.label) }
                     }
                 }
             }
-            val hasCoding = installed.any { Lead.takesFolder(it.id) }
-            // The paired computers (targets lists only the others); null is the one that answered.
-            // Another computer runs coding agents; an Alma chat runs on the chat's own (Discord: jym).
-            if (t.computers.isNotEmpty() && (chosen != "alma" || !hasCoding)) IosSection(header = LeadL.computerHeader) {
-                val choices = listOf<Pair<String?, String>>(null to LeadL.thisComputer) + t.computers.map { it.id to it.label }
-                choices.forEachIndexed { i, (id, label) ->
-                    IosRow(onClick = { selectComputer(id) }, separator = i < choices.lastIndex) {
-                        T(label, IosFont.body, Sys.label, maxLines = 1, modifier = Modifier.weight(1f))
-                        if (computer == id) Sym("checkmark", 15.dp, Sys.label)
+            // A linked conversation has its own agent, computer and folder.
+            AnimatedVisibility(
+                back == null,
+                enter = expandVertically(tween(220, easing = Motion.enter)) + fadeIn(tween(220, easing = Motion.enter)),
+                exit = shrinkVertically(tween(160, easing = Motion.enter)) + fadeOut(tween(160, easing = Motion.enter)),
+            ) {
+                Column(Modifier.fillMaxWidth()) {
+                    val installed = HandOff.installed(t, computer)
+                    if (installed.isNotEmpty()) IosSection(header = LeadL.agentHeader) {
+                        installed.forEachIndexed { i, a ->
+                            IosRow(onClick = { agent = a.id }, separator = i < installed.lastIndex) {
+                                Box(Modifier.width(28.dp)) { LeadAgentMark(a.id, Sys.label, 16.dp) }
+                                T(a.label, IosFont.body, Sys.label, maxLines = 1, modifier = Modifier.weight(1f))
+                                if (chosen == a.id) Sym("checkmark", 15.dp, Sys.label)
+                            }
+                        }
+                    }
+                    val hasCoding = installed.any { Lead.takesFolder(it.id) }
+                    // The paired computers (targets lists only the others); null is the one that answered.
+                    // Another computer runs coding agents; an Alma chat runs on the chat's own (Discord: jym).
+                    if (t.computers.isNotEmpty() && (chosen != "alma" || !hasCoding)) IosSection(header = LeadL.computerHeader) {
+                        val choices = listOf<Pair<String?, String>>(null to LeadL.thisComputer) + t.computers.map { it.id to it.label }
+                        choices.forEachIndexed { i, (id, label) ->
+                            IosRow(onClick = { selectComputer(id) }, separator = i < choices.lastIndex) {
+                                T(label, IosFont.body, Sys.label, maxLines = 1, modifier = Modifier.weight(1f))
+                                if (computer == id) Sym("checkmark", 15.dp, Sys.label)
+                            }
+                        }
                     }
                 }
             }
@@ -668,7 +695,7 @@ fun HandOffSheet(backend: Backend, from: String, onDismiss: () -> Unit, onDone: 
                     }
                 }
             }
-            if (chosen != null && Lead.takesFolder(chosen)) {
+            if (back == null && chosen != null && Lead.takesFolder(chosen)) {
                 val turn by animateFloatAsState(if (advanced) 90f else 0f, tween(200, easing = Motion.enter), label = "handoff-adv")
                 Row(
                     Modifier.fillMaxWidth().pressableRow { advanced = !advanced }.padding(horizontal = 36.dp, vertical = 8.dp),

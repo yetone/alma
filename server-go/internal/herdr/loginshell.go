@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/usershell"
 )
 
 // loginShellNames are readLoginShellEnv's variables.
@@ -68,7 +69,7 @@ type RunShell func(ctx context.Context, shell string, args []string, timeout tim
 // ReadLoginShell starts the read.
 func ReadLoginShell(ctx context.Context, shell string, run RunShell) *LoginShell {
 	if shell == "" {
-		shell = "/bin/zsh"
+		shell = usershell.Login("")
 	}
 	if run == nil {
 		run = loginShellRun

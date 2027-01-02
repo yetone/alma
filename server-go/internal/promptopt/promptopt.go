@@ -161,6 +161,18 @@ type Service struct {
 	DB            func() *sql.DB
 	Gen           *toolgen.Service
 	FallbackModel func(ctx context.Context, threadID, preferred string) (model string, deferWhy string)
+	// ListModels is every enabled provider:model of this computer's database.
+	ListModels func(ctx context.Context) []string
+}
+
+// notChat is a model that answers no prompt: the last resort tries a list
+// that has them too.
+var notChat = lazyre.New(`(?i)embed|rerank|whisper|tts|image|imagen|dall-e|moderation`)
+
+// agentProvider reports whether id is an agent's provider (ACP).
+func agentProvider(ctx context.Context, db *sql.DB, id string) bool {
+	var kind string
+	return db.QueryRowContext(ctx, `SELECT "type" FROM "providers" WHERE "id" = ?`, id).Scan(&kind) == nil && kind == "acp"
 }
 
 // Register adds POST /api/prompt/optimize.
@@ -170,6 +182,7 @@ func (s *Service) Register(r *router.Registry) {
 
 func (s *Service) resolveModel(ctx context.Context, db *sql.DB, in Input) (providerID, modelID string, deferNode bool) {
 	tried := map[string]bool{}
+	agents := false // an agent's model was passed over
 	tryCandidate := func(raw string) (string, string, bool, bool) {
 		cand := jsonx.TrimJS(raw)
 		if cand == "" || tried[cand] {
@@ -180,9 +193,16 @@ func (s *Service) resolveModel(ctx context.Context, db *sql.DB, in Input) (provi
 		if !ok {
 			return "", "", false, false
 		}
+		if agentProvider(ctx, db, pid) {
+			// A chat with an agent sends its model along; asked for, it
+			// answered "Unsupported provider type: acp" (GitHub:
+			// alma-releases#1196).
+			agents = true
+			return "", "", false, false
+		}
 		m, err := s.Gen.Model(ctx, pid, mid, toolgen.Usage{Off: true})
 		if err != nil {
-			// Provider type handled in Node (e.g. plugin provider or ACP).
+			// Provider type handled in Node (e.g. plugin provider).
 			return "", "", false, true
 		}
 		if m == nil {
@@ -232,6 +252,23 @@ func (s *Service) resolveModel(ctx context.Context, db *sql.DB, in Input) (provi
 		}
 	}
 
+	// 4. Only agents so far: the first other model that answers prompts. Node
+	// has the plugins' models, and the words for none at all.
+	if agents {
+		if s.ListModels != nil {
+			for _, m := range s.ListModels(ctx) {
+				if notChat.MatchString(m) {
+					continue
+				}
+				if pid, mid, ok, deferIt := tryCandidate(m); deferIt {
+					break
+				} else if ok {
+					return pid, mid, false
+				}
+			}
+		}
+		return "", "", true
+	}
 	return "", "", false
 }
 

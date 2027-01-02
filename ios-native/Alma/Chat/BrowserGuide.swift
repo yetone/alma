@@ -159,11 +159,15 @@ final class BrowserGuideModel {
     private(set) var settled = false
     private(set) var browsers: [GuideBrowser] = []
     private(set) var noBrowser = false
+    /// The computer can open the extension's page in the Chrome Web Store;
+    /// one from before only has the steps by hand.
+    private var store = false
+    private var byHand = false
     /// The computer can't press the buttons: an older Alma, or a server
     /// without the app.
     private(set) var helpless = false
     private(set) var picked: String?
-    /// The extensions page is open there.
+    /// The page for it, the store's or the browser's own, is open there.
     private(set) var opened = false
     private(set) var again = false
     /// A button is on its way to the computer.
@@ -173,6 +177,8 @@ final class BrowserGuideModel {
     private(set) var connectedHere = 0
     @ObservationIgnored var entered = false
     @ObservationIgnored private var looks = 0
+    /// Something of ours floats on the computer's screen.
+    @ObservationIgnored private var floating = false
     private let api: @MainActor () -> AlmaAPI?
 
     init(_ want: BrowserGuide.Want, api: @escaping @MainActor () -> AlmaAPI?) {
@@ -183,6 +189,11 @@ final class BrowserGuideModel {
 
     var state: BrowserGuide.Need { BrowserGuide.now(need, status, again: again) }
     var canHelp: Bool { status?.desktop == true && !helpless }
+    var viaStore: Bool { store && !byHand }
+    /// The way of adding it that isn't on the card, where there are two.
+    var otherWay: Way? { store ? (byHand ? .store : .byHand) : nil }
+
+    enum Way { case store, byHand }
 
     /// The browser the buttons are about: the one picked, the one the
     /// extension was last in, or the one used last.
@@ -232,6 +243,7 @@ final class BrowserGuideModel {
             return
         }
         browsers = answer.browsers
+        store = store || answer.store
         noBrowser = answer.code == "no_browser"
         // Busy is asked again; anything else won't get better.
         if !answer.ok, !noBrowser, answer.code != "busy" { helpless = true }
@@ -245,10 +257,20 @@ final class BrowserGuideModel {
 
     func addAgain() { again = true }
 
-    /// Opens the extensions page on the computer, the folder over it.
-    func openExtensions() async -> Bool {
-        let done = await press("extensions")
-        if done { opened = true }
+    func turn(to way: Way) {
+        byHand = way == .byHand
+        opened = false
+        failure = nil
+    }
+
+    /// Opens the page on the computer: the extension's in the store, or the
+    /// browser's own for extensions with the folder over it.
+    func openStore() async -> Bool { await openPage("store") }
+    func openExtensions() async -> Bool { await openPage("extensions") }
+
+    private func openPage(_ action: String) async -> Bool {
+        let done = await press(action)
+        if done { (opened, floating) = (true, true) }
         return done
     }
 
@@ -273,10 +295,10 @@ final class BrowserGuideModel {
         return false
     }
 
-    /// Not Now: the card goes, and the folder on the computer with it.
+    /// Not Now: the card goes, and what floats on the computer with it.
     func close() {
         BrowserGuide.Closed.shared.add(messageId)
-        guard opened, let api = api() else { return }
+        guard floating, let api = api() else { return }
         Task { _ = try? await api.pressBrowserGuide("close") }
     }
 }
@@ -286,11 +308,13 @@ struct BrowserGuideAnswer: Sendable {
     let code: String
     let error: String
     let browsers: [GuideBrowser]
+    let store: Bool
 
     init(_ json: JSONValue?) {
         ok = json?["success"]?.bool ?? false
         code = json?["code"]?.string ?? ""
         error = json?["error"]?.string ?? ""
+        store = json?["store"]?.bool ?? false
         browsers = (json?["browsers"]?.array ?? []).compactMap { b in
             guard let id = b["id"]?.string, let name = b["name"]?.string else { return nil }
             return GuideBrowser(id: id, name: name, page: b["page"]?.string)
@@ -304,8 +328,9 @@ extension AlmaAPI {
     }
 
     /// A button of the guide, pressed on the computer: "look" for its
-    /// browsers, "extensions" to open the page with the folder over it,
-    /// "browser" to start one, "close" to put the folder away.
+    /// browsers, "store" to open the extension's page in the store,
+    /// "extensions" to open the browser's own with the folder over it,
+    /// "browser" to start one, "close" to put away what floats there.
     func pressBrowserGuide(_ action: String, browser: String? = nil) async throws -> BrowserGuideAnswer {
         var body: [String: JSONValue] = ["action": .string(action)]
         if let browser { body["browser"] = .string(browser) }

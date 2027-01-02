@@ -219,6 +219,7 @@ struct ChatFooterPayload: Equatable {
     let retryStatus: RetryStatus?
     let compacting: Bool
     let lastError: String?
+    let cut: CutReply?
     let unsent: Bool
     let stoppedSteerCount: Int
     let personalChat: Bool
@@ -418,7 +419,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     private var messageIdToSendKey: [String: String] = [:]
     private var isGenerating = false
     private var highlights = ChatListHighlights(flashedRow: nil, impactRow: nil, impactToken: 0, markedRow: nil, citeMark: nil, sendRipple: SendRipple())
-    private var footer = ChatFooterPayload(loadingEarlier: false, personalPatTailCount: 0, retryStatus: nil, compacting: false, lastError: nil, unsent: false, stoppedSteerCount: 0, personalChat: false, botIM: nil, browserGuide: nil)
+    private var footer = ChatFooterPayload(loadingEarlier: false, personalPatTailCount: 0, retryStatus: nil, compacting: false, lastError: nil, cut: nil, unsent: false, stoppedSteerCount: 0, personalChat: false, botIM: nil, browserGuide: nil)
 
     // Cached per-conversation walks
     private var walkSignature: (threadId: String, count: Int, firstId: String?, lastId: String?, generating: Bool, personalChat: Bool, patDates: [Date])?
@@ -928,6 +929,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         retryStatus: RetryStatus?,
         compacting: Bool,
         lastError: String?,
+        cut: CutReply?,
         stoppedSteerCount: Int,
         browserGuide: Bool
     ) -> [ChatListItem] {
@@ -951,7 +953,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             && (retryStatus != nil || messages.last?.role != .assistant || messages.last?.isPostedWhole == true) {
             out.append(.thinking)
         }
-        if lastError != nil {
+        if lastError != nil || cut != nil {
             out.append(.error)
         }
         if stoppedSteerCount > 0 && !generating {
@@ -1039,12 +1041,15 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         let guide = guideWant.flatMap { view.closedGuides.contains($0.messageId) ? nil : $0 }
         if let guide { view.env.model.follow(guide) }
 
+        let cut = CutReply.of(view.messages, generating: view.isGenerating, lastError: view.lastError, room: view.env.botIM == .room)
+
         self.footer = ChatFooterPayload(
             loadingEarlier: view.loadingEarlier,
             personalPatTailCount: pats.tail.count,
             retryStatus: view.retryStatus,
             compacting: view.compacting && view.env.botIM == nil,
             lastError: view.lastError,
+            cut: cut,
             unsent: view.unsent,
             stoppedSteerCount: view.stoppedSteerCount,
             personalChat: view.env.personalChat,
@@ -1059,6 +1064,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             retryStatus: view.retryStatus,
             compacting: view.compacting && view.env.botIM == nil,
             lastError: view.lastError,
+            cut: cut,
             stoppedSteerCount: view.stoppedSteerCount,
             browserGuide: guide != nil
         )
@@ -1362,6 +1368,8 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
                         ) {
                             Task { await env.model.retryLast() }
                         }
+                    } else if let cut = footer.cut {
+                        CutReplyRow(cut: cut, model: env.model)
                     }
                 case .stoppedSteers:
                     StoppedSteersRow(

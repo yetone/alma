@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"maps"
 	"net/url"
 	"slices"
 	"sort"
@@ -109,6 +110,9 @@ type provState struct {
 	manual      map[string]*[2]string // id, name
 	drafts      map[string]*provDraft
 	updating    map[string]time.Time // optimistic writes in flight
+	// making is each built-in provider whose record the server is making
+	// (provMake), with what was changed since.
+	making map[string]map[string]any
 
 	// sortAt is each provider's models as they stood when it was opened:
 	// the list sorts enabled-first by that, not by each tick, so a model
@@ -176,6 +180,7 @@ func (a *App) provState() *provState {
 		st.manual = map[string]*[2]string{}
 		st.drafts = map[string]*provDraft{}
 		st.updating = map[string]time.Time{}
+		st.making = map[string]map[string]any{}
 		st.autoACP = map[string]bool{}
 		st.acpAsked = map[string]bool{}
 	}
@@ -497,6 +502,9 @@ func (st *provState) mergeList(ps []api.ProvConfig) {
 	now := time.Now()
 	out := make([]api.ProvConfig, 0, len(ps))
 	for _, p := range ps {
+		if _, ok := st.making[p.ID]; ok {
+			continue // ours is kept, below
+		}
 		if t, ok := st.updating[p.ID]; ok && now.Before(t) {
 			if old := st.byID(p.ID); old != nil {
 				out = append(out, *old)
@@ -525,6 +533,11 @@ func (st *provState) mergeList(ps []api.ProvConfig) {
 		}
 		out = append(out, p)
 	}
+	for _, p := range st.list {
+		if _, ok := st.making[p.ID]; ok {
+			out = append(out, p)
+		}
+	}
 	st.list = out
 }
 
@@ -537,7 +550,19 @@ func (st *provState) availFetched(id string) bool {
 
 // provPatch is apiClient.updateProvider: optimistic local edit, then the
 // PATCH, then a reload. onErr runs (on the UI goroutine) when it fails.
+// A built-in provider without a record gets one.
 func (a *App) provPatch(st *provState, id string, patch map[string]any, local func(*api.ProvConfig), onErr func()) {
+	if later, ok := st.making[id]; ok {
+		maps.Copy(later, patch)
+		if p := st.byID(id); p != nil && local != nil {
+			local(p)
+		}
+		return
+	}
+	if d := provPredefByID(id); d != nil && d.byKey() && st.loaded && st.byID(id) == nil {
+		a.provMake(st, d, patch, local)
+		return
+	}
 	if local != nil {
 		if p := st.byID(id); p != nil {
 			local(p)

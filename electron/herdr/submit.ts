@@ -23,6 +23,12 @@ export const SUBMIT_TRIES = 3;
 /** How long each Enter is given to send the message. */
 const SUBMIT_WATCH_MS = 1_200;
 const POLL_MS = 150;
+/**
+ * How long the box of an agent at work must be seen without the message
+ * before it counts as sent, when it was never seen with it: it may not be
+ * drawn there yet.
+ */
+const GONE_MS = 600;
 
 // Claude's `[Pasted text #1 …]` and `[Image #1]`; Codex's
 // `[Pasted Content 1288 chars]`.
@@ -36,6 +42,11 @@ function compact(s: string): string {
     return s.replace(/<\/?pasted_content[^>]*>/g, '').replace(/\s+/g, '');
 }
 
+/** Whether `screen` shows an input box composerHolds can read. */
+function composerShown(screen: string): boolean {
+    return (claudeComposer(screen) ?? codexComposer(screen) ?? grokComposer(screen)) !== null;
+}
+
 /**
  * Whether the agent's input box (Claude's `❯` box at the bottom of its
  * screen, Codex's `›` row over its footer, or Grok Build's rounded `❯`
@@ -45,6 +56,9 @@ export function composerHolds(screen: string, text: string): boolean {
     const box = claudeComposer(screen) ?? codexComposer(screen) ?? grokComposer(screen);
     if (!box) return false;
     if (PASTE_PLACEHOLDER.test(box)) return true;
+    // The hint in an empty box is no message: "Codex" is in "Ask Codex to do
+    // anything".
+    if ([CLAUDE_PLACEHOLDER, CODEX_PLACEHOLDER].some(hint => hint.test(box) && !hint.test(text.trim()))) return false;
     const held = compact(box);
     const sent = compact(text);
     if (!held || !sent) return false;
@@ -58,6 +72,11 @@ export interface SubmitIo {
     /** Presses Enter in the agent's terminal. */
     enter(): Promise<void>;
     sleep(ms: number): Promise<void>;
+    /**
+     * Whether the agent was at work already: that it works says nothing of
+     * the message, only its input box does.
+     */
+    busy?: boolean;
 }
 
 /**
@@ -144,6 +163,50 @@ export function consolePastes(data: string): string {
 }
 
 /**
+ * Dim keeps a paste as the text it is only while it is short: one of 201
+ * characters or of four lines becomes a file, and its model is told
+ * "[Pasted text: …/paste.txt (N lines)]" in place of the words.
+ */
+const DIM_PASTE_CHARS = 200;
+const DIM_PASTE_LINES = 3;
+/** Past this a file is the better way, and what Dim does is left alone. */
+const DIM_PASTE_MOST = 20000;
+
+/** Whether Dim takes `text` as it is in one paste. */
+export function dimKeepsPaste(text: string): boolean {
+    const n = [...text].length;
+    return n > DIM_PASTE_MOST || (n <= DIM_PASTE_CHARS && text.split('\n').length <= DIM_PASTE_LINES);
+}
+
+/** `text` for Dim's input, in as many pastes as it takes for each to stay text; they join up in the box. */
+export function dimPaste(text: string): string {
+    const plain = text.replace(/\r\n?/g, '\n').replace(/\x1b/g, '');
+    const put = (part: string): string => `\x1b[200~${part}\x1b[201~`;
+    if (dimKeepsPaste(plain)) return put(plain);
+    let out = '';
+    let part = '';
+    let chars = 0;
+    let breaks = 0;
+    for (const c of plain) {
+        if (chars === DIM_PASTE_CHARS || (c === '\n' && breaks === DIM_PASTE_LINES - 1)) {
+            out += put(part);
+            part = '';
+            chars = 0;
+            breaks = 0;
+        }
+        part += c;
+        chars++;
+        if (c === '\n') breaks++;
+    }
+    return out + put(part);
+}
+
+/** `data` for Dim's terminal: each bracketed paste in it that Dim would make a file sent as dimPaste instead. */
+export function dimPastes(data: string): string {
+    return data.replace(/\x1b\[200~([\s\S]*?)\x1b\[201~/g, (whole, inner: string) => (dimKeepsPaste(inner.replace(/\r\n?/g, '\n')) ? whole : dimPaste(inner)));
+}
+
+/**
  * Whether `text` is a one-line slash command carrying a non-empty argument
  * (e.g. `/model foo`, `/thinking high`), as opposed to a bare `/model` that
  * opens an interactive selector.
@@ -166,19 +229,30 @@ export function typedSlashCommand(text: string): boolean {
  * and the message went. Throws `not_submitted` when it never did. A
  * slash command is left alone: its Enter may have opened a menu, which
  * another Enter would answer.
+ *
+ * While the agent is at work, a read that shows no input box says nothing:
+ * it is read again, and only a screen that never shows one counts as one
+ * without the message.
  */
 export async function ensureSubmitted(io: SubmitIo, text: string, settleMs = 0): Promise<boolean> {
     // `/model`, `/compact keep the tests`; not a path like `/u/a.png`.
     if (!text.trim() || /^\/[\w:-]+(?:\s|$)/.test(text.trimStart())) return false;
-    const holds = async () => {
-        const screen = await io.read().catch(() => null);
-        return screen !== null && composerHolds(screen, text);
-    };
+    const sure = io.busy ? GONE_MS : 0;
+    let seen = false; // the box was seen with the message in it
     /** Whether the box let go of the message within ms. */
     const goes = async (ms: number) => {
+        let free = -1; // since when the box is without it
         for (let waited = 0; ; waited += POLL_MS) {
-            if (!(await holds())) return true;
-            if (waited >= ms) return false;
+            const screen = (await io.read().catch(() => null)) ?? '';
+            const holds = composerHolds(screen, text);
+            if (holds) {
+                seen = true;
+                free = -1;
+            } else if (!io.busy || composerShown(screen)) {
+                if (free < 0) free = waited;
+                if (seen || waited - free >= sure) return true;
+            }
+            if (waited >= Math.max(ms, GONE_MS) || (holds && waited >= ms)) return !holds;
             await io.sleep(POLL_MS);
         }
     };

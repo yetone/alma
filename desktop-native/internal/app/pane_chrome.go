@@ -184,7 +184,7 @@ func (a *App) artDockChrome(winW, leadTarget, apTarget float32, reduceMotion boo
 		minW = min(effW, artMinWidth)
 	}
 	resizing = s.resizing && !s.snapping
-	if resizing || reduceMotion || s.hdSnap {
+	if resizing || reduceMotion || s.swapped {
 		return target, target, false, resizing
 	}
 	cur = s.curW

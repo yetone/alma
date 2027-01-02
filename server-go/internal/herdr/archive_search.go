@@ -2,14 +2,15 @@ package herdr
 
 // POST /api/herdr/archive/search {q, ids?}: the archived chats and past
 // sessions whose messages hold every word of q, each with a snippet of the
-// newest such message (X: @nomad223001). The files are read when asked and
-// nothing of them is kept: there are hundreds, some of gigabytes, and a
-// search among them is rare.
+// newest message with them all (X: @nomad223001), or of the words where they
+// stand apart. The files are read when asked and nothing of them is kept:
+// there are hundreds, some of gigabytes, and a search among them is rare.
 
 import (
 	"bytes"
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -28,16 +29,18 @@ const (
 	archiveSearchTime = 8 * time.Second
 	// archiveSearchBytes is the most read of one session, from its end.
 	archiveSearchBytes = 1 << 30
+	// archiveSnippet is how much of the messages a hit shows.
+	archiveSnippet = 90
 )
 
 // archiveSearchSlots is how many sessions are read at a time, over all
 // searches.
 var archiveSearchSlots = make(chan struct{}, 4)
 
-// ArchiveHit is a found chat's id and its newest message with the words.
+// ArchiveHit is a found chat's id and what was found in it.
 type ArchiveHit struct {
-	ID      string
-	Snippet string
+	ID string
+	Said
 }
 
 // SearchArchive looks for the words of query in the chats' messages. The
@@ -63,9 +66,9 @@ loop:
 		go func() {
 			defer wg.Done()
 			defer func() { <-archiveSearchSlots }()
-			snippet, ok, cut := r.searchArchived(ctx, chat, find)
+			said, ok, cut := r.searchArchived(ctx, chat, find)
 			if ok {
-				found[i] = &ArchiveHit{ID: jsonx.ToString(chat.Val("id")), Snippet: snippet}
+				found[i] = &ArchiveHit{jsonx.ToString(chat.Val("id")), said}
 			} else if cut {
 				unread.Store(true)
 			}
@@ -80,69 +83,100 @@ loop:
 	return hits, unread.Load()
 }
 
-// searchArchived reads one chat from its end to the first message found. A
-// chat whose session is gone or can't be read is one without a hit.
-func (r *Runtime) searchArchived(ctx context.Context, chat *jsonx.Object, find *messageFinder) (snippet string, ok, cut bool) {
-	session, _ := chat.Val("session").(string)
-	where, _ := firstTruthy(chat.Val("cwd"), chat.Val("folder"), "").(string)
-	file := r.Transcripts.ForSession(jsonx.ToString(chat.Val("agent")), session, where)
+// searchArchived reads one chat from its end to the first message with every
+// word. Without one, the chat is found if its messages have them between
+// them. A chat whose session is gone or can't be read is one without a hit.
+func (r *Runtime) searchArchived(ctx context.Context, chat *jsonx.Object, find *messageFinder) (said Said, ok, cut bool) {
+	apart := newWordsApart(find.ts, archiveSnippet)
+	whole, cut := r.searchArchivedWhole(ctx, chat, find, apart)
+	if whole != "" {
+		return Said{Snippet: whole}, true, false
+	}
+	if said, ok = apart.said(); ok {
+		return said, true, false
+	}
+	return Said{}, false, cut
+}
+
+// searchArchivedWhole is the chat's newest message with every word, as a
+// snippet, "" when none has them; the words of those passed go to apart.
+func (r *Runtime) searchArchivedWhole(ctx context.Context, chat *jsonx.Object, find *messageFinder, apart *wordsApart) (snippet string, cut bool) {
+	var file PaneTranscript
+	if jsonx.Truthy(chat.Val("machine")) {
+		// Its copy is brought up to date first, which may take longer than
+		// a search does.
+		got := make(chan PaneTranscript, 1)
+		go func() {
+			f, _ := r.archivedTranscript(chat)
+			got <- f
+		}()
+		select {
+		case file = <-got:
+		case <-ctx.Done():
+			return "", true
+		}
+	} else {
+		file, _ = r.archivedTranscript(chat)
+	}
 	if file.Code != "" || !chatFormat(file.Format) {
-		return "", false, false
+		return "", false
 	}
 	t := (&herdrtranscript.Transcript{Path: file.Path, Format: file.Format}).Words()
 	if t.Format == herdrtranscript.Agy {
 		// What a line of agy's shows depends on the lines around it.
 		if _, err := t.AgyIndexed(herdrtranscript.AgyIndexEntry(t.Path), nil); err != nil {
-			return "", false, false
+			return "", false
 		}
 		for end := int64(-1); ; {
 			if ctx.Err() != nil {
-				return "", false, true
+				return "", true
 			}
 			page, err := t.ReadBefore(end, 300)
 			if err != nil {
-				return "", false, false
+				return "", false
 			}
-			if snippet, ok = find.newest(page.Items); ok || page.Start <= 0 || page.Start == end {
-				return snippet, ok, false
+			if snippet = find.newest(page.Items, apart); snippet != "" || page.Start <= 0 || page.Start == end {
+				return snippet, false
 			}
 			end = page.Start
 		}
 	}
 	if file.Packed {
 		// Unpacked from its start on: the last message found is the newest.
+		// The words apart are the oldest ones, so that few lines are parsed.
 		cut, err := herdrtranscript.PackedLines(ctx, t.Path, archiveSearchBytes, func(line []byte) {
-			if !t.MayHoldMessage(line) || !find.mayMatch(line) {
+			if !t.MayHoldMessage(line) || !find.mayMatch(line, apart) {
 				return
 			}
 			if items, err := t.Parse(line, nil); err == nil {
-				if s, hit := find.newest(items); hit {
-					snippet, ok = s, true
+				if s := find.newest(items, apart); s != "" {
+					snippet = s
 				}
 			}
 		})
-		return snippet, ok, cut && err == nil
+		return snippet, cut && err == nil
 	}
 	cut, err := t.LinesBack(ctx, archiveSearchBytes, func(line []byte) bool {
-		if !t.MayHoldMessage(line) || !find.mayMatch(line) {
+		if !t.MayHoldMessage(line) || !find.mayMatch(line, apart) {
 			return true
 		}
 		items, err := t.Parse(line, nil)
 		if err != nil {
 			return true
 		}
-		snippet, ok = find.newest(items)
-		return !ok
+		snippet = find.newest(items, apart)
+		return snippet == ""
 	})
-	return snippet, ok, cut && err == nil
+	return snippet, cut && err == nil
 }
 
 // messageFinder looks for one query's words.
 type messageFinder struct {
 	query string
-	// runs are the stretches of the words a line of JSON holds as they
+	ts    []string
+	// runs are the stretches of each word a line of JSON holds as they
 	// are, once its ASCII letters are lower case.
-	runs [][]byte
+	runs [][][]byte
 	pool sync.Pool
 }
 
@@ -152,10 +186,10 @@ func newMessageFinder(query string) *messageFinder {
 	if len(ts) == 0 {
 		return nil
 	}
-	f := &messageFinder{query: query}
-	for _, t := range ts {
+	f := &messageFinder{query: query, ts: ts, runs: make([][][]byte, len(ts))}
+	for i, t := range ts {
 		for _, run := range strings.FieldsFunc(t, func(r rune) bool { return !plainInJSON(r) }) {
-			f.runs = append(f.runs, []byte(run))
+			f.runs[i] = append(f.runs[i], []byte(run))
 		}
 	}
 	return f
@@ -171,12 +205,10 @@ func plainInJSON(r rune) bool {
 	return unicode.Is(unicode.Han, r)
 }
 
-// mayMatch reports whether a line could hold every word, told from its
-// bytes: false is certain. Most lines are passed over here, unparsed.
-func (f *messageFinder) mayMatch(line []byte) bool {
-	if len(f.runs) == 0 {
-		return true
-	}
+// mayMatch reports whether a line could hold every word, or one that apart
+// is still without, told from its bytes: false is certain. Most lines are
+// passed over here, unparsed.
+func (f *messageFinder) mayMatch(line []byte, apart *wordsApart) bool {
 	buf, _ := f.pool.Get().(*[]byte)
 	if buf == nil {
 		buf = new([]byte)
@@ -198,27 +230,36 @@ func (f *messageFinder) mayMatch(line []byte) bool {
 	if accents {
 		return true
 	}
-	for _, run := range f.runs {
-		if !bytes.Contains(low, run) {
+	all := true
+	for i, runs := range f.runs {
+		holds := !slices.ContainsFunc(runs, func(run []byte) bool { return !bytes.Contains(low, run) })
+		if holds && !apart.seen[i] {
+			return true
+		}
+		if all = all && holds; !all && apart.left == 0 {
 			return false
 		}
 	}
-	return true
+	return all
 }
 
-// newest is the last of the items' messages with every word, as a snippet.
-func (f *messageFinder) newest(items []*herdrtranscript.Item) (string, bool) {
+// newest is the last of the items' messages with every word, as a snippet;
+// "" when none has them. The words of those passed go to apart.
+func (f *messageFinder) newest(items []*herdrtranscript.Item, apart *wordsApart) string {
 	for i := len(items) - 1; i >= 0; i-- {
 		item := items[i]
 		if item == nil || (item.Kind != "user" && item.Kind != "assistant") || item.Text == "" {
 			continue
 		}
 		line := strings.Join(strings.FieldsFunc(item.Text, jsonx.IsJSSpace), " ")
-		if snippet, ok := FindInMessages([]string{line}, f.query, 90); ok {
-			return snippet, true
+		if snippet, ok := FindInMessages([]string{line}, f.query, archiveSnippet); ok {
+			return snippet
+		}
+		if apart.left > 0 {
+			apart.add(line, Fold(line))
 		}
 	}
-	return "", false
+	return ""
 }
 
 func (s *Service) archiveSearch(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
@@ -237,7 +278,8 @@ func (s *Service) archiveSearch(w http.ResponseWriter, r *http.Request, body []b
 	}
 	rt := s.Runtime
 	chats := append(append([]*jsonx.Object{}, rt.Archive.List()...), rt.PastChats()...)
-	if ids, given := b.Val("ids").([]any); given {
+	ids, given := b.Val("ids").([]any)
+	if given {
 		want := make(map[any]bool, len(ids))
 		for _, id := range ids {
 			if id, ok := id.(string); ok {
@@ -254,11 +296,19 @@ func (s *Service) archiveSearch(w http.ResponseWriter, r *http.Request, body []b
 	}
 	ctx, done := context.WithTimeout(r.Context(), archiveSearchTime)
 	defer done()
-	hits, cut := rt.SearchArchive(ctx, chats, query)
-	out := make([]any, 0, len(hits))
-	for _, h := range hits {
-		out = append(out, obj("id", h.ID, "snippet", h.Snippet))
+	var farHits []any
+	var farCut bool
+	var far sync.WaitGroup
+	if r.Header.Get(farAsker) == "" {
+		far.Go(func() { farHits, farCut = rt.farArchiveSearch(r.Context(), query, ids, given) })
 	}
+	hits, cut := rt.SearchArchive(ctx, chats, query)
+	far.Wait()
+	out := make([]any, 0, len(hits)+len(farHits))
+	for _, h := range hits {
+		out = append(out, saidObj("id", h.ID, h.Snippet, h.Apart))
+	}
+	out, cut = append(out, farHits...), cut || farCut
 	httpx.JSON(w, r, http.StatusOK, obj("hits", out, "cut", cut))
 	return nil
 }

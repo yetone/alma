@@ -191,18 +191,22 @@ func TestDropUnboundThinking(t *testing.T) {
 
 func TestPromoteToolResultImages(t *testing.T) {
 	img := provider.ToolResultContent{Type: "file", MediaType: "image/png", Data: provider.DataFromBase64("AAA")}
+	named := img
+	named.Filename = "a\nb.png"
 	prompt := provider.Prompt{
 		{Role: "user", Content: []provider.Part{{Type: "text", Text: "look"}}},
 		{Role: "assistant", Content: []provider.Part{{Type: "tool-call", ToolCallID: "c1", ToolName: "shot", Input: map[string]any{}}}},
 		{Role: "tool", Content: []provider.Part{{Type: "tool-result", ToolCallID: "c1", ToolName: "shot",
-			Output: &provider.ToolResultOutput{Type: "content", Content: []provider.ToolResultContent{img}}}}},
+			Output: &provider.ToolResultOutput{Type: "content", Content: []provider.ToolResultContent{img, named}}}}},
 		{Role: "user", Content: []provider.Part{{Type: "text", Text: "and?"}}},
 	}
 	out := promoteToolResultImages(prompt)
-	if len(out) != 5 || out[3].Role != "user" || len(out[3].Content) != 2 || out[3].Content[0].Text != "Images returned by the preceding tool call:" || out[3].Content[1].Type != "file" {
+	if len(out) != 5 || out[3].Role != "user" || len(out[3].Content) != 5 || out[3].Content[0].Text != "Images returned by the preceding tool call:" ||
+		out[3].Content[1].Text != "Image 1 of 2, from shot:" || out[3].Content[2].Type != "file" ||
+		out[3].Content[3].Text != "Image 2 of 2, from shot (a b.png):" || out[3].Content[4].Type != "file" {
 		t.Fatalf("out = %+v", out)
 	}
-	if o := out[2].Content[0].Output; len(o.Content) != 1 || o.Content[0].Text != "[1 image attached below]" {
+	if o := out[2].Content[0].Output; len(o.Content) != 1 || o.Content[0].Text != "[2 images attached below]" {
 		t.Fatalf("tool output = %+v", o)
 	}
 	if prompt[2].Content[0].Output.Content[0].Type != "file" {

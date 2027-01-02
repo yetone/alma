@@ -5,6 +5,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 
@@ -54,8 +55,15 @@ func RefusedParams(modelID string, next providerutils.FetchFunc) providerutils.F
 				return res, nil
 			}
 			less, dropped := dropParams(raw, unsupportedParams(string(text)))
-			if len(dropped) == 0 && refusedOffRe.Match(text) && thinkingOffFields(modelID) != nil {
+			if len(dropped) == 0 && noThinkingRe.Match(text) {
+				less, dropped = dropParams(raw, []string{"reasoning_effort"})
+			}
+			if len(dropped) == 0 && refusedOffRe.Match(text) {
+				// "reasoning_effort=none" is Ollama's, for any model.
 				less, dropped = dropParams(raw, thinkingOffParams)
+				if thinkingOffFields(modelID) == nil && !slices.Contains(dropped, "reasoning_effort=none") {
+					dropped = nil
+				}
 			}
 			if len(dropped) == 0 {
 				return res, nil
@@ -83,9 +91,14 @@ var droppableParams = map[string]bool{
 // cannot stop thinking refuses the switch in words of its own ("only supports
 // thinking mode"), so an error that speaks of thinking is enough: it thinks,
 // as it did when Off sent nothing, and the message gets through.
-var thinkingOffParams = []string{"thinking", "enable_thinking", "reasoning.effort=none"}
+var thinkingOffParams = []string{"thinking", "enable_thinking", "reasoning.effort=none", "reasoning_effort=none"}
 
 var refusedOffRe = lazyre.New(`(?i)think|reasoning|effort|\bnone\b`)
+
+// noThinkingRe is Ollama, of a model that cannot think, or that takes no
+// level: "gemma3:4b" does not support thinking; think value "high" is not
+// supported for this model.
+var noThinkingRe = lazyre.New(`(?i)does not support (?:thinking|reasoning)\b|\bthink value\b.{0,40} not supported`)
 
 var (
 	// LiteLLM: does not support parameters: ['a', 'b'] (a dict in old versions).

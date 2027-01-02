@@ -7,6 +7,7 @@ package app
 
 import (
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -23,13 +24,49 @@ var outMdLinkRe = lazyre.New(`\]\(\s*(?:<([^<>\n]+)>|([^()<>\s]+))(?:\s+"[^"]*")
 // they come; code blocks are left out, as in the reply's own file links
 // (hdcLinkFilePaths).
 func outReplyLinks(text, cwd, home string) []string {
+	return outLinkWays{
+		drives: runtime.GOOS == "windows",
+		path:   func(p string) string { return hdcResolvePath(p, cwd, home) },
+		link:   func(target string) string { abs, _, _ := hdcFileLinkPath(target, cwd, home); return abs },
+		keep:   hdcIsFile,
+	}.read(text)
+}
+
+// outFarLinks is the files a reply of a chat in cwd on another computer
+// links, there or not: only that computer can tell (out_there.go).
+func outFarLinks(text, cwd string) []string {
+	path := func(p string) string { return outFarClean(outFarPath(p, cwd)) }
+	return outLinkWays{
+		drives: true, // a path with a drive is one on no other kind of computer
+		path:   path,
+		link: func(target string) string {
+			p, _, _, ok := hdcLinkLoc(target)
+			if !ok || p == "" {
+				return ""
+			}
+			return path(p)
+		},
+		keep: func(string) bool { return true },
+	}.read(text)
+}
+
+// outLinkWays is how a reply's links are read on the computer its chat runs
+// on.
+type outLinkWays struct {
+	drives bool                       // it may have drives
+	path   func(p string) string      // where a path in the text is
+	link   func(target string) string // where a link goes, "" for no file
+	keep   func(abs string) bool
+}
+
+func (w outLinkWays) read(text string) []string {
 	if !strings.Contains(text, "`") && !strings.Contains(text, "](") && !strings.Contains(text, "/") {
 		return nil
 	}
 	var out []string
 	seen := map[string]bool{}
 	take := func(abs string) {
-		if abs != "" && !seen[abs] && hdcIsFile(abs) {
+		if abs != "" && !seen[abs] && w.keep(abs) {
 			seen[abs] = true
 			out = append(out, abs)
 		}
@@ -42,8 +79,8 @@ func outReplyLinks(text, cwd, home string) []string {
 			if mdFenceCloses(t, fence) {
 				fence = ""
 				// A block that is one path hands that file over.
-				if len(block) == 1 && hdcLoosePath(block[0]) {
-					take(hdcResolvePath(block[0], cwd, home))
+				if len(block) == 1 && hdcLoosePathOn(block[0], w.drives) {
+					take(w.path(block[0]))
 				}
 			} else if b := strings.TrimSpace(line); b != "" {
 				block = append(block, b)
@@ -55,8 +92,8 @@ func outReplyLinks(text, cwd, home string) []string {
 			continue
 		}
 		// So does a line that is one path.
-		if bare := hdcBarePath(t); bare != "" {
-			take(hdcResolvePath(bare, cwd, home))
+		if bare := hdcBarePathOn(t, w.drives); bare != "" {
+			take(w.path(bare))
 			continue
 		}
 		type hit struct {
@@ -67,11 +104,11 @@ func outReplyLinks(text, cwd, home string) []string {
 		if strings.Contains(line, "`") {
 			for _, m := range hdcInlineCodeRe.FindAllStringSubmatchIndex(line, -1) {
 				code := line[m[2]:m[3]]
-				if !hdcCodePathRe.MatchString(code) && !hdcLoosePath(code) {
+				if !hdcCodePathRe.MatchString(code) && !hdcLoosePathOn(code, w.drives) {
 					continue
 				}
 				p, _, _ := hdcSplitLoc(code)
-				hits = append(hits, hit{m[0], hdcResolvePath(p, cwd, home)})
+				hits = append(hits, hit{m[0], w.path(p)})
 			}
 		}
 		if strings.Contains(line, "](") {
@@ -82,7 +119,7 @@ func outReplyLinks(text, cwd, home string) []string {
 				} else {
 					target = line[m[4]:m[5]]
 				}
-				if abs, _, _ := hdcFileLinkPath(target, cwd, home); abs != "" {
+				if abs := w.link(target); abs != "" {
 					hits = append(hits, hit{m[0], abs})
 				}
 			}
@@ -115,6 +152,15 @@ type outLinkE struct {
 }
 
 func (o *outLinkMemo) links(key, text, cwd, home string) []string {
+	return o.read(key, text, func() []string { return outReplyLinks(text, cwd, home) })
+}
+
+// far is links for a chat in cwd on another computer.
+func (o *outLinkMemo) far(key, text, cwd string) []string {
+	return o.read(key, text, func() []string { return outFarLinks(text, cwd) })
+}
+
+func (o *outLinkMemo) read(key, text string, links func() []string) []string {
 	if o.m == nil {
 		o.m, o.seen = map[string]outLinkE{}, map[string]bool{}
 	}
@@ -123,7 +169,7 @@ func (o *outLinkMemo) links(key, text, cwd, home string) []string {
 	if e, ok := o.m[key]; ok && e.n == len(text) && e.finds == finds {
 		return e.links
 	}
-	l := outReplyLinks(text, cwd, home)
+	l := links()
 	o.m[key] = outLinkE{len(text), finds, l}
 	return l
 }
@@ -139,16 +185,24 @@ func (o *outLinkMemo) sweep() {
 
 // ---- icons ----
 
-// outIcon is f's icon at size: a picture's own thumbnail, else its file
+// outIcon is f's icon at size: a picture's own thumbnail (far gives one of
+// another computer's), else its file
 // type's icon from the Material Icon Theme set (fileicon), the one VS Code
 // shows. Not the system's: it knows only the types some app here claimed,
 // and draws every other file as the same blank page.
-func (a *App) outIcon(c *ui.Context, p *theme.Palette, f outFile, size float32) {
+func (a *App) outIcon(c *ui.Context, p *theme.Palette, f outFile, size float32, far func(f outFile) ui.ImageSource) {
 	name := filepath.Base(f.path)
-	if _, kind := outKind(name); kind == 1 && f.abs != "" && !strings.HasSuffix(strings.ToLower(name), ".svg") {
-		if img := a.outImage(f.abs); img != nil {
+	if _, kind := outKind(name); kind == 1 && !strings.HasSuffix(strings.ToLower(name), ".svg") {
+		var img ui.ImageSource
+		switch {
+		case f.abs != "":
+			img = a.outImage(f.abs)
+		case f.far != "" && far != nil:
+			img = far(f)
+		}
+		if img != nil {
 			ui.Box(c.Key("thumb")).Size(size, size).Shrink(0).Radius(6).Clip().Background(p.Muted.Alpha(.5)).Children(func() {
-				ui.Image(c.Key(f.abs), img).Size(size, size).Fit(ui.Cover)
+				ui.Image(c.Key(f.place()), img).Size(size, size).Fit(ui.Cover)
 			})
 			return
 		}

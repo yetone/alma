@@ -357,6 +357,7 @@ data class AgentLaunchCatalog(
         /** Applies an explicit permission mode to raw CLI args (fallback for older hosts). */
         fun applyPermissionMode(mode: String?, args: List<String>, agent: AgentKind): List<String> {
             if (mode != "ask" && mode != "bypass") return args
+            if (agent == AgentKind.Dim) return dimPermission(mode == "bypass", args)
             val cleaned = if (agent == AgentKind.Claude || agent == AgentKind.CodeBuddy) {
                 buildList {
                     var i = 0
@@ -427,7 +428,31 @@ data class AgentLaunchCatalog(
                     if ("--dangerously-allow-all" in cleaned) cleaned else cleaned + "--dangerously-allow-all"
                 AgentKind.Hermes ->
                     if ("--yolo" in cleaned) cleaned else cleaned + "--yolo"
+                AgentKind.Dim -> cleaned // dimPermission
             }
+        }
+
+        /** Dim's preset is one flag with a value, as the server writes it
+         *  (server-go/internal/herdr/dimpermission.go). A read-only chat asked
+         *  to ask stays read-only. */
+        private fun dimPermission(bypass: Boolean, args: List<String>): List<String> {
+            var had: String? = null
+            val rest = buildList {
+                var i = 0
+                while (i < args.size) {
+                    val a = args[i]
+                    if (a == "--") {
+                        addAll(args.subList(i, args.size))
+                        break
+                    }
+                    if (a == "--permission" && i + 1 < args.size) had = args[++i]
+                    else if (a.startsWith("--permission=")) had = a.removePrefix("--permission=")
+                    else add(a)
+                    i++
+                }
+            }
+            if (!bypass && had == "read-only") return args
+            return listOf("--permission", if (bypass) "full-access" else "workspace-write") + rest
         }
     }
 }
@@ -546,7 +571,7 @@ class AgentLaunchChoice(
     }
     override val checkedEffort: String? get() = effortLevel?.takeIf { it in efforts }
     override val offersDefault: Boolean get() = currentModel == null
-    override val offersDefaultEffort: Boolean get() = agent == AgentKind.OpenCode && defaultEffort == null
+    override val offersDefaultEffort: Boolean get() = AgentSessionPick.hostSwitches(agent.raw) && defaultEffort == null
     /** The pick's name, else the model the agent starts on by itself. */
     override val modelLabel: String? get() = pick.model?.let { catalog?.name(it) ?: it } ?: defaultModelName
     override val effortLevel: String? get() = pick.effort ?: defaultEffort
@@ -852,7 +877,7 @@ class AgentUnifiedModels(
 
     companion object {
         val PI_EFFORTS = listOf("off", "minimal", "low", "medium", "high", "xhigh", "max")
-        val CODEX_EFFORTS = listOf("low", "medium", "high", "xhigh")
+        val CODEX_EFFORTS = listOf("low", "medium", "high", "xhigh", "max", "ultra", "persistent")
         val GROK_EFFORTS = listOf("low", "medium", "high", "xhigh")
 
         /** Matches a running model ID against [l]: exact match, else unique
@@ -884,7 +909,7 @@ class AgentUnifiedModels(
     }
 }
 
-/** A running OpenCode chat's model and level. Its ids are "provider/model",
+/** A running OpenCode or Dim chat's model and level. Its ids are "provider/model",
  *  and the session names the two apart (`modelProvider`, `model`): one model
  *  is listed by several providers. A model's levels are its own variants,
  *  with none of them a level of its own ("Default"). */
@@ -948,16 +973,16 @@ class AgentSessionPick(
         get() = when (resolvedAgent) {
             "agy" -> AgentAgyModels(server, chat.settings)
             "claude" -> AgentSessionModels(server, chat.settings)
-            "opencode" -> AgentOpenCodeModels(server, chat.settings)
+            "opencode", "dim" -> AgentOpenCodeModels(server, chat.settings)
             else -> AgentUnifiedModels(server, chat.settings, defaultEfforts(resolvedAgent))
         }
 
     override val catalog: AgentLaunchCatalog get() = now.catalog
-    /** OpenCode takes no model from its own command line: only a computer
-     *  that switches it itself has the picker. */
-    override val canPickModel: Boolean get() = resolvedAgent != "opencode" || server?.switch == true
+    /** OpenCode and Dim take no model from their own command line: only a
+     *  computer that switches it itself has the picker. */
+    override val canPickModel: Boolean get() = !hostSwitches(resolvedAgent) || server?.switch == true
     override val canPickEffort: Boolean get() = canPickModel && now.efforts.isNotEmpty()
-    override val offersDefaultEffort: Boolean get() = resolvedAgent == "opencode"
+    override val offersDefaultEffort: Boolean get() = hostSwitches(resolvedAgent)
     override val efforts: List<String> get() = now.efforts
     override val checkedModel: String? get() = now.checkedModel
     override val checkedEffort: String? get() = now.checkedEffort
@@ -965,7 +990,7 @@ class AgentSessionPick(
     override val effortLevel: String? get() = now.effortLevel
     override val defaultModelName: String? get() = now.catalog.currentModelName
     override val defaultEffort: String? get() = now.defaultEffort
-    override val outdated: Boolean get() = !chat.settings.known && resolvedAgent != "opencode"
+    override val outdated: Boolean get() = !chat.settings.known && !hostSwitches(resolvedAgent)
     override val customNote: String? get() = if (resolvedAgent == "claude") "A model ID your provider takes, such as glm-4.6. Claude Code checks it before switching." else null
 
     /** Asks the computer once (again after a failure). */
@@ -993,7 +1018,7 @@ class AgentSessionPick(
             // A typed id Claude Code checks with the provider before it
             // switches: nothing is assumed.
             if (custom) return@sendAssuming
-            if (resolvedAgent == "opencode" && id != null) {
+            if (hostSwitches(resolvedAgent) && id != null) {
                 // The level stays where the new model has it.
                 val level = now.effortLevel
                 val stays = level == null || level in catalog.model(id)?.efforts.orEmpty()
@@ -1005,7 +1030,7 @@ class AgentSessionPick(
     override fun chooseEffort(level: String?) {
         val cur = now.checkedModel ?: chat.settings.model
         val command = effortCommand(resolvedAgent, level, cur) ?: return
-        sendAssuming(command) { chat.assume(effort = level ?: if (resolvedAgent == "opencode") AgentOpenCodeModels.DEFAULT else "auto") }
+        sendAssuming(command) { chat.assume(effort = level ?: if (hostSwitches(resolvedAgent)) AgentOpenCodeModels.DEFAULT else "auto") }
     }
 
     private fun sendAssuming(command: String, assume: () -> Unit) {
@@ -1035,8 +1060,16 @@ class AgentSessionPick(
             "grok" -> AgentKind.Grok
             "opencode" -> AgentKind.OpenCode
             "codebuddy" -> AgentKind.CodeBuddy
+            "dim" -> AgentKind.Dim
             else -> null
         }
+
+        /** The agents with no command of their own for it: the computer takes
+         *  `/model <provider>/<model>` and `/effort <level>` and switches the
+         *  session itself. OpenCode through its service, Dim by starting it
+         *  again on its session (X: @sngzhu15). */
+        fun hostSwitches(agent: String?): Boolean =
+            agent?.trim()?.lowercase().let { it == "opencode" || it == "dim" }
 
         /** Whether `/model` by itself opens Alma's list: Codex and agy show
          *  theirs on the terminal only, and Alma's own holds the same models. */
@@ -1050,7 +1083,7 @@ class AgentSessionPick(
             "codex" -> AgentUnifiedModels.CODEX_EFFORTS
             "grok" -> AgentUnifiedModels.GROK_EFFORTS
             "agy" -> AgentAgyModels.LEVELS
-            "opencode" -> emptyList()
+            "opencode", "dim" -> emptyList()
             else -> AgentLaunchCatalog.claudeFallback.efforts
         }
 
@@ -1066,7 +1099,7 @@ class AgentSessionPick(
             val a = agent.lowercase()
             if (a == "claude") return AgentSessionModels.effortCommand(level)
             val lv = level?.trim()?.takeIf { it.isNotEmpty() }
-                ?: (if (a == "opencode") AgentOpenCodeModels.DEFAULT else return null)
+                ?: (if (hostSwitches(a)) AgentOpenCodeModels.DEFAULT else return null)
             return when (a) {
                 "pi" -> "/thinking $lv"
                 "codex" -> {

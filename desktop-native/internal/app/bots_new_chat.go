@@ -66,7 +66,7 @@ func (a *App) botNewChat(botID, draft string) {
 	}()
 }
 
-// botPastChats is the bot's chats before the current one, newest first.
+// botPastChats is the bot's chats that were archived, newest first.
 // The default bot's are Alma's past conversations.
 func (a *App) botPastChats(bot *api.BotProfile) []api.D6PastThread {
 	if bot.IsDefault {
@@ -76,7 +76,7 @@ func (a *App) botPastChats(bot *api.BotProfile) []api.D6PastThread {
 	var out []api.D6PastThread
 	for i := range a.threads {
 		t := &a.threads[i]
-		if sbThreadMeta(t).BotDm != bot.ID || bot.DmThreadID != nil && *bot.DmThreadID == t.ID {
+		if sbThreadMeta(t).BotDm != bot.ID || !ux38Archived(t) || botMainIs(bot, t.ID) {
 			continue
 		}
 		out = append(out, api.D6PastThread{ThreadID: t.ID, Until: t.UpdatedAt, Title: t.Title})
@@ -85,8 +85,11 @@ func (a *App) botPastChats(bot *api.BotProfile) []api.D6PastThread {
 	return out
 }
 
-// botChatsMenu is New chat and Past chats in the bot's menu.
+// botChatsMenu is New topic, New chat and Past chats in the bot's menu.
 func (a *App) botChatsMenu(m *ui.Menu, bot *api.BotProfile) {
+	if botHasTopics(bot) && m.Item(botNewTopicLabel()).Chosen() { // bots_topics.go
+		a.botNewTopic(bot.ID, "", "")
+	}
 	if m.Item(i18n.T("settings.personal.newMain", "New chat")).Chosen() {
 		a.botNewChat(bot.ID, "")
 	}

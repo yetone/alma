@@ -13,8 +13,8 @@ import (
 
 // The browser extension: whether it is connected and in which browser, the
 // chat's guide to adding it while it isn't (browser_guide.go), and under
-// Advanced what hardly anyone needs: the token (the extension reads it from
-// its folder), the folder, and a Chromium started with the extension in it.
+// Advanced what hardly anyone needs: the token (the extension gets it by
+// itself), the folder, and a Chromium started with the extension in it.
 
 func init() {
 	settingsPages["chromeRelay"] = (*App).settingsChromeRelay
@@ -102,7 +102,7 @@ func (a *App) chromeRelayAdvanced(c *ui.Context, p *theme.Palette) {
 			}
 		})
 	}
-	sRow(c.Key("cr-token"), p, T("settings.chromeRelay.authToken", "Auth token"), T("settings.chromeRelay.tokenDescription", "The extension reads it from its folder. Keep it secret."), func() {
+	sRow(c.Key("cr-token"), p, T("settings.chromeRelay.authToken", "Auth token"), T("settings.chromeRelay.tokenDescription", "The extension gets it from Alma by itself. Keep it secret."), func() {
 		if sButton(c.Key("cr-regen"), p, btnGhost, T("settings.chromeRelay.regenerate", "Regenerate"), st.regenerating).Clicked() && !st.regenerating && client != nil {
 			a.g5Confirm(T("settings.chromeRelay.regenerateConfirm", ""), func() {
 				st.regenerating = true

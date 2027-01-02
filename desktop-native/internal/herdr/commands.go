@@ -15,9 +15,17 @@ type SlashCommand struct {
 	Name        string
 	Description string
 	Hint        string
-	// Source: builtin | command | skill | prompt.
+	// Source: builtin | command | skill | prompt, SourceAlma for one Alma
+	// answers itself, or SourceFile and SourceFolder for what FilesMatching
+	// found (Name is its path).
 	Source string
 }
+
+const (
+	SourceAlma   = "alma"
+	SourceFile   = "file"
+	SourceFolder = "folder"
+)
 
 func builtin(name, desc string, hint ...string) SlashCommand {
 	c := SlashCommand{Name: name, Description: desc, Source: "builtin"}
@@ -27,33 +35,64 @@ func builtin(name, desc string, hint ...string) SlashCommand {
 	return c
 }
 
+// claudeCommands are Claude Code's own and the skills it comes with, which
+// are in no folder of commands. One that opens a settings screen of its
+// terminal (/config, /hooks, /mcp) is left to the terminal.
 var claudeCommands = []SlashCommand{
 	builtin("compact", "Clear the conversation but keep a summary in context", "<instructions>"),
 	builtin("clear", "Clear the conversation and free up context"),
 	builtin("context", "Show how the context is used"),
-	builtin("cost", "Show the cost and duration of this session"),
-	builtin("init", "Write a CLAUDE.md with notes on the codebase"),
-	builtin("review", "Review a pull request", "<pr>"),
-	builtin("security-review", "Review the changes on this branch for security issues"),
-	builtin("pr-comments", "Get the comments on a GitHub pull request", "<pr>"),
-	builtin("add-dir", "Add a working directory", "<path>"),
+	builtin("usage", "Show the cost of this session and your usage limits"),
 	builtin("model", "Switch to another model", "<model>"),
+	builtin("effort", "Set how hard the model thinks", "<level>"),
+	builtin("init", "Write a CLAUDE.md with notes on the codebase"),
+	builtin("code-review", "Review the current changes for bugs", "[pr]"),
+	builtin("security-review", "Review the changes on this branch for security issues"),
+	builtin("simplify", "Clean up the code that changed"),
+	builtin("loop", "Run a prompt or command again and again", "[interval] <prompt>"),
+	builtin("batch", "Make one large change all over the codebase, in parallel", "<instruction>"),
+	builtin("debug", "Find out what goes wrong in this session", "[description]"),
+	builtin("add-dir", "Add a working directory", "<path>"),
 }
 
+// codexCommands are Codex's own (codex-cli 0.180.0's "/" list), without the
+// ones that change how its terminal looks (/theme, /vim), manage its
+// background server, or end the session's sign-in.
 var codexCommands = []SlashCommand{
 	builtin("model", "Choose what model and reasoning effort to use"),
+	builtin("fast", "Answer faster, for more of your usage"),
 	builtin("permissions", "Choose what Codex is allowed to do"),
+	builtin("status", "Show current session configuration and token usage"),
 	builtin("review", "Review any changes and find issues"),
+	builtin("plan", "Switch to Plan mode"),
+	builtin("goal", "Use persistent mode for a long-running task", "<goal>"),
 	builtin("new", "Start a new chat during a conversation"),
+	builtin("clear", "Clear the terminal and start a new chat"),
 	builtin("resume", "Resume a saved chat"),
 	builtin("fork", "Fork the current chat"),
+	builtin("worktree", "Start or continue a conversation in a new worktree"),
+	builtin("rename", "Rename the current chat", "<name>"),
 	builtin("init", "Create an AGENTS.md file with instructions for Codex"),
 	builtin("compact", "Summarize the conversation to prevent hitting the context limit"),
+	builtin("recap", "Summarize the current conversation now"),
 	builtin("diff", "Show git diff (including untracked files)"),
 	builtin("mention", "Mention a file"),
-	builtin("status", "Show current session configuration and token usage"),
+	builtin("skills", "Use skills to improve how Codex performs specific tasks"),
 	builtin("mcp", "List configured MCP tools"),
-	builtin("quit", "Exit Codex"),
+	builtin("plugins", "Browse plugins"),
+	builtin("hooks", "View and manage lifecycle hooks"),
+	builtin("memories", "Configure memory use and generation"),
+	builtin("config", "Configure Codex"),
+	builtin("presets", "Run or save reusable prompts and commands"),
+	builtin("agents", "Open the agent command center"),
+	builtin("subagents", "Switch between this session's subagents"),
+	builtin("ps", "List background terminals"),
+	builtin("stop", "Stop all background terminals"),
+	builtin("warnings", "View warnings and their details"),
+	builtin("cd", "Change the working directory", "<path>"),
+	builtin("pwd", "Show the working directory"),
+	builtin("export", "Export the conversation as Markdown"),
+	builtin("exit", "Exit Codex"),
 }
 
 var piCommands = []SlashCommand{
@@ -239,7 +278,7 @@ func SlashAgent(agent, sessionAgent string) string {
 
 // RewindCommand is Alma's own /rewind (rewind.go): every agent's chat
 // has it, and Alma answers it rather than the agent's terminal.
-var RewindCommand = builtin("rewind", "Rewind the chat and its code to before a message")
+var RewindCommand = SlashCommand{Name: "rewind", Description: "Rewind the chat and its code to before a message", Source: SourceAlma}
 
 // IsRewindCommand tells a message that is just /rewind.
 func IsRewindCommand(message string) bool {
@@ -359,6 +398,26 @@ func MentionQueryOf(sigil, text string) (query string, at int, ok bool) {
 		return "", 0, false
 	}
 	return text[m[4]:m[5]], m[4] - 1, true
+}
+
+// FileQuery is the "@path" being typed at the end of text: what follows the
+// "@", and where the "@" is (in bytes). It may stand right after a word of a
+// script without spaces (看看@src), not after a mail address's.
+func FileQuery(text string) (query string, at int, ok bool) {
+	at = strings.LastIndexByte(text, '@')
+	if at < 0 || len(text)-at > 300 {
+		return "", 0, false
+	}
+	query = text[at+1:]
+	if strings.ContainsAny(query, " \t\r\n\"'`<>|*?:;,!()") || strings.ContainsAny(query, "，。；：！？、（）「」《》“”\u3000") {
+		return "", 0, false
+	}
+	if at > 0 {
+		if b := text[at-1]; b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || strings.IndexByte("._-+/@\\", b) >= 0 {
+			return "", 0, false
+		}
+	}
+	return query, at, true
 }
 
 // MatchMentions is the mention list narrowed to query. Claude Code's

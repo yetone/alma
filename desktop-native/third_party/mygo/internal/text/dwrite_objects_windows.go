@@ -22,6 +22,7 @@ var iidIDWriteInlineObject = guid{0x8339fde3, 0x106f, 0x47ab, [8]byte{0x83, 0x73
 type dwObject struct {
 	vtbl    *[7]uintptr
 	w, h, d float32
+	keep    bool // with what follows it, on its line
 }
 
 var (
@@ -76,10 +77,14 @@ func objectGetOverhangMetrics(this, out uintptr) uintptr {
 }
 
 // objectGetBreakConditions lets lines break around the object as around
-// what is next to it (DWRITE_BREAK_CONDITION_NEUTRAL).
+// what is next to it (DWRITE_BREAK_CONDITION_NEUTRAL), or not after it
+// (DWRITE_BREAK_CONDITION_MAY_NOT_BREAK) when it stays with what follows.
 func objectGetBreakConditions(this, before, after uintptr) uintptr {
 	*(*int32)(ptr(before)) = 0
 	*(*int32)(ptr(after)) = 0
+	if (*dwObject)(ptr(this)).keep {
+		*(*int32)(ptr(after)) = 2
+	}
 	return 0
 }
 
@@ -118,7 +123,7 @@ func setObjects(layout uintptr, spans []Span, units []uint32) {
 		if sp.ObjectWidth > 0 {
 			for i := from; i < to; i++ {
 				o := &lo.objects[k]
-				*o = dwObject{vtbl: vtbl, w: sp.ObjectWidth, h: sp.ObjectHeight, d: sp.ObjectDescent}
+				*o = dwObject{vtbl: vtbl, w: sp.ObjectWidth, h: sp.ObjectHeight, d: sp.ObjectDescent, keep: sp.ObjectKeep}
 				k++
 				r := uintptr(units[i]) | uintptr(units[i+1]-units[i])<<32
 				call(layout, layoutSetInlineObject, uintptr(unsafe.Pointer(o)), r)

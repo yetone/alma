@@ -109,17 +109,23 @@ class SubPath(private val parent: NavPath, private val keep: Int) : NavPath() {
 
 /** A split view's list: a pick opens the page beside it, alone after
  *  `prefix`; Back leaves the list (the agents' list back to the chats). */
-class SidebarPath(private val parent: NavPath, private val prefix: List<String>, private val leave: () -> Unit) : NavPath() {
+class SidebarPath(
+    private val parent: NavPath,
+    private val prefix: List<String>,
+    /** A row was picked, the one already open too. */
+    private val picked: () -> Unit = {},
+    private val leave: () -> Unit,
+) : NavPath() {
     override var ids: List<String>
         get() = emptyList()
-        set(v) { if (v.isNotEmpty()) parent.ids = prefix + v }
-    override fun push(id: String) { parent.ids = prefix + id }
+        set(v) { if (v.isNotEmpty()) { parent.ids = prefix + v; picked() } }
+    override fun push(id: String) { parent.ids = prefix + id; picked() }
     override fun pop() = leave()
     /** The page beside the list, for whoever draws it. */
     override var handOver: HandOver?
         get() = parent.handOver
         set(v) { parent.handOver = v }
-    override fun set(list: List<String>) { parent.ids = prefix + list }
+    override fun set(list: List<String>) { parent.ids = prefix + list; picked() }
     override val canPop: Boolean get() = true
     /** The page open beside the list, picked from it. */
     val shown: String? get() = if (parent.ids.take(prefix.size) == prefix) parent.ids.getOrNull(prefix.size) else null

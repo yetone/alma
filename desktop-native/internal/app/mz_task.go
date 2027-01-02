@@ -72,7 +72,7 @@ func (a *App) mzResultMD(md *msgUIState) *markdown.Options {
 		o.LinkIcon, o.LinkLabel, o.CodeLink = src.LinkIcon, src.LinkLabel, src.CodeLink
 		o.CodeLinkRev = src.CodeLinkRev
 		th := *src.Theme
-		th.FontSize = textSm
+		th.FontSize = textSm * md.mdScale // msg_textsize.go
 		o.Theme = &th
 		s.result, s.resultOf = o, src.Theme
 	}

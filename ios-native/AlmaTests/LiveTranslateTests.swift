@@ -77,7 +77,7 @@ final class LiveTranslateTests: XCTestCase {
         XCTAssertEqual(backend.segments, [first], "the one being written waits")
         window.isHidden = true
 
-        window = shown(LiveThinking(text: text, look: .init(font: .footnote, italic: true)))
+        window = shown(LiveThinking(text: text, look: .init(small: true)))
         try await until("the last one went out too") { backend.segments.contains(second) }
         lt.take([first, second], translations: ["点按发生在菜单打开之前，所以没有东西响应它。", "只要等按钮本身出现，测试应该就稳定了。"], skipped: [false, false])
         for (name, m) in [("bilingual", LiveMode.bilingual), ("translation", .translation)] {

@@ -568,6 +568,8 @@ type hdtScreenState struct {
 	mouseHeld            bool
 	mouseBtn             int
 	mouseAt              [2]int
+	// used is when the last key, paste or click went to the program.
+	used time.Time
 }
 
 // paintColors are the view's painted background (ok false: none) and the
@@ -614,6 +616,7 @@ func (a *App) hdtScreenFor(pane *hdtPane) *hdtScreenState {
 		st.cancelHistories = cancel
 		w := &st.working
 		st.feed = herdr.NewScreenFeed(pane.Backend, pane.ID, w.Load, func() { a.hdtScreenCame(st) })
+		st.feed.OnCopy(func(text string) { a.onUI(func() { termCopied(text, st.used) }) })
 		s.screens[key] = st
 	}
 	st.seen = s.gen
@@ -628,6 +631,7 @@ func (a *App) hdtSend(st *hdtScreenState, next herdr.TerminalInput) {
 	st.history = nil
 	st.pinned = true
 	st.ga1Input() // ga1
+	st.used = time.Now()
 	st.sel = hdtSel{}
 	st.qmu.Lock()
 	if n := len(st.queue); n > 0 {
@@ -1416,7 +1420,9 @@ func (a *App) hdtMouseMove(st *hdtScreenState, ev ui.InputEvent) bool {
 		return true
 	}
 	if ev.Button < 0 && !st.sel.dragging && st.appMouse != nil && st.appMouse.Tracking == "any" && st.takesMouse(ev.Mods) {
+		used := st.used
 		a.hdtMouseReport(st, herdr.MouseMove, -1, ev, true)
+		st.used = used // a pointer passing over is not use
 	}
 	return false
 }

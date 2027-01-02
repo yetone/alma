@@ -3,28 +3,14 @@ package me.yetone.alma.app
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Intent
-import android.graphics.Color as AColor
 import android.os.Build
 import android.os.Bundle
 import kotlinx.coroutines.launch
-import android.provider.Settings
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.toArgb
-import me.yetone.alma.design.Inter
-import me.yetone.alma.design.LocalDark
-import me.yetone.alma.design.LocalReduceMotion
 import me.yetone.alma.design.ProvideGlass
 import me.yetone.alma.design.Theme
 import me.yetone.alma.design.ambientKeyboardOf
@@ -49,6 +35,14 @@ object Appearance {
     fun pin(v: String) { raw = v }
 }
 
+/** Alma's own window is on show. Its process can be in front without it: a
+ *  computer's screen floats in Picture in Picture over another app, and a
+ *  reply that lands then is worth its notification. */
+object AlmaFront {
+    @Volatile var shown = false
+        internal set
+}
+
 class AlmaActivity : ComponentActivity() {
     private val app get() = AlmaApplication.app
 
@@ -63,9 +57,29 @@ class AlmaActivity : ComponentActivity() {
         if (hasFocus) ambientTouched() else me.yetone.alma.support.HighRefresh.focusLost(this)
     }
 
+    override fun onStart() {
+        super.onStart()
+        AlmaFront.shown = true
+    }
+
+    /** In front again, maybe from behind a computer's screen in a window of
+     *  its own: what follows the window in use follows this one. */
+    override fun onResume() {
+        super.onResume()
+        OrientationLock.front(this)
+        me.yetone.alma.support.HighRefresh.attach(this)
+        ambientKeyboardOf(window.decorView)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        AlmaFront.shown = false
+    }
+
     // Any use of the phone has the small marks at full pace again.
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         ambientTouched()
+        me.yetone.alma.chat.HeldPassage.touched(ev, window.decorView)
         return super.dispatchTouchEvent(ev)
     }
 
@@ -103,92 +117,14 @@ class AlmaActivity : ComponentActivity() {
         // A dev launch without it follows the system, not whatever an
         // earlier run pinned.
         if (DevFlags.isDevLaunch) Appearance.pin(DevFlags.env("ALMA_DEV_APPEARANCE") ?: "system")
-        val reduce = runCatching {
-            Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-        }.getOrDefault(false)
         setContent {
             val system = isSystemInDarkTheme()
             val dark = when (Appearance.raw) { "light" -> false; "dark" -> true; else -> system }
-            DisposableEffect(dark) {
-                val bar = if (dark) SystemBarStyle.dark(AColor.TRANSPARENT)
-                else SystemBarStyle.light(AColor.TRANSPARENT, AColor.TRANSPARENT)
-                enableEdgeToEdge(bar, bar)
-                me.yetone.alma.design.PageBars.page(window, dark)
-                window.decorView.setBackgroundColor(Theme.P.background.resolve(dark).toArgb())
-                onDispose {}
+            AlmaLook(this, app, dark, Theme.P.background.resolve(dark)) {
+                // ALMA_DEV_INK: stills of the working indicator, for comparing with iOS.
+                if (DevFlags.env("ALMA_DEV_INK") != null) me.yetone.alma.agents.InkStills()
+                else ProvideGlass { RootView(app) }
             }
-            // A computer's screen in view: the phone doesn't dim and lock
-            // under it while a build or a log runs with no hand on it.
-            val awake = me.yetone.alma.artifacts.ScreenAwake.held
-            DisposableEffect(awake) {
-                if (awake) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                onDispose {}
-            }
-            val scheme = remember(dark) {
-                val base = if (dark) darkColorScheme() else lightColorScheme()
-                // Magpie's tokens in every Material role, so no stock M3 tint
-                // (lavender containers, tonal elevation) shows through.
-                val pop = Theme.P.popover.resolve(dark)
-                val pill = Theme.P.muted.resolve(dark)
-                base.copy(
-                    primary = Theme.P.primary.resolve(dark),
-                    onPrimary = Theme.P.primaryForeground.resolve(dark),
-                    primaryContainer = pill,
-                    onPrimaryContainer = Theme.P.foreground.resolve(dark),
-                    secondary = Theme.P.primary.resolve(dark),
-                    onSecondary = Theme.P.primaryForeground.resolve(dark),
-                    secondaryContainer = pill,
-                    onSecondaryContainer = Theme.P.foreground.resolve(dark),
-                    tertiary = Theme.P.primary.resolve(dark),
-                    background = Theme.P.background.resolve(dark),
-                    surface = Theme.P.background.resolve(dark),
-                    onBackground = Theme.P.foreground.resolve(dark),
-                    onSurface = Theme.P.foreground.resolve(dark),
-                    surfaceVariant = pill,
-                    onSurfaceVariant = Theme.P.mutedForeground.resolve(dark),
-                    surfaceTint = Theme.P.background.resolve(dark),
-                    surfaceBright = pop,
-                    surfaceDim = Theme.P.grouped.resolve(dark),
-                    surfaceContainerLowest = pop,
-                    surfaceContainerLow = pop,
-                    surfaceContainer = pop,
-                    surfaceContainerHigh = pop,
-                    surfaceContainerHighest = pill,
-                    inverseSurface = Theme.P.foreground.resolve(dark),
-                    inverseOnSurface = Theme.P.background.resolve(dark),
-                    outline = Theme.P.border.resolve(dark),
-                    outlineVariant = Theme.P.line2.resolve(dark),
-                    error = Theme.P.destructive.resolve(dark),
-                    scrim = androidx.compose.ui.graphics.Color.Black,
-                )
-            }
-            val typography = remember {
-                androidx.compose.material3.Typography().let { t ->
-                    t.copy(
-                        bodyLarge = t.bodyLarge.copy(fontFamily = Inter),
-                        bodyMedium = t.bodyMedium.copy(fontFamily = Inter),
-                        labelLarge = t.labelLarge.copy(fontFamily = Inter),
-                    )
-                }
-            }
-            val fold = me.yetone.alma.support.rememberFold(this)
-            val uris = remember { appLinks(this, app) }
-            CompositionLocalProvider(
-                LocalDark provides dark, LocalReduceMotion provides reduce, me.yetone.alma.support.LocalFold provides fold,
-                androidx.compose.ui.platform.LocalUriHandler provides uris,
-            ) { me.yetone.alma.design.AtTextSize {
-                me.yetone.alma.markdown.MarkdownAhead.KeepLook()
-                MaterialTheme(colorScheme = scheme, typography = typography) {
-                    // A tap dims what was tapped, as on iOS, instead of
-                    // MaterialTheme's ripple flashing over the hit area.
-                    CompositionLocalProvider(androidx.compose.foundation.LocalIndication provides me.yetone.alma.design.IosIndication) {
-                        // ALMA_DEV_INK: stills of the working indicator, for comparing with iOS.
-                        if (DevFlags.env("ALMA_DEV_INK") != null) me.yetone.alma.agents.InkStills()
-                        else ProvideGlass { RootView(app) }
-                    }
-                }
-            } }
         }
     }
 

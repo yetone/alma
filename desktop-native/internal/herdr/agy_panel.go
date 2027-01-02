@@ -45,7 +45,10 @@ func (p ChatPane) LocalCommand(message string) string {
 	if name := p.ClaudeLocalCommand(message); name != "" {
 		return name
 	}
-	return p.AgyLocalCommand(message)
+	if name := p.AgyLocalCommand(message); name != "" {
+		return name
+	}
+	return p.CodexLocalCommand(message)
 }
 
 var (

@@ -146,6 +146,9 @@ struct AgentRowEnvironment {
     var runs: CommandRuns
     var cites: [String: [Cite]]
     var turnUsers: [String: String]
+    /// The agent's folder, and the files its calls sent (ReplyPaths.swift).
+    var folder: String? = nil
+    var sentPaths: Set<String> = []
     var quote: (AgentQuote) -> Void
     var rewind: ((String) -> Void)?
     var edit: ((String) -> Void)?
@@ -173,6 +176,8 @@ struct AgentRowEnvironment {
             || runs != other.runs
             || cites != other.cites
             || turnUsers != other.turnUsers
+            || folder != other.folder
+            || sentPaths != other.sentPaths
             || (rewind == nil) != (other.rewind == nil)
             || (edit == nil) != (other.edit == nil)
             || (retry == nil) != (other.retry == nil)
@@ -255,6 +260,8 @@ private struct AgentRowEnvironmentReader: ViewModifier {
             .environment(\.herdrBranch, env.branch)
             .environment(\.herdrBranching, env.branching)
             .environment(\.citeJumper, env.jumper)
+            .environment(\.herdrFolder, env.folder)
+            .environment(\.herdrSentPaths, env.sentPaths)
             .environment(\.herdrPaneID, env.paneID)
             .environment(\.activityFolding, env.app.folding)
             .environment(\.herdrArrivals, env.arrivals)

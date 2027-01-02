@@ -244,6 +244,11 @@ func sItemLine(c *ui.Context, p *theme.Palette, it sItem, op float32) {
 			// Past an icon, it is the icon that stands on the text edge.
 			words = sgMark(sgProbeRowText, words)
 		}
+		if it.body != nil && it.sub != "" {
+			// As tall as the two lines it stands in for, or the rows under
+			// it jump when a name is being edited.
+			words.MinHeight(textSm*lhSm + sgTextY + textXs*lhXs).Justify(ui.Center)
+		}
 		words.Children(func() {
 			if it.body != nil {
 				it.body()

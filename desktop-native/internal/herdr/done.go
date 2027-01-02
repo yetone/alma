@@ -7,8 +7,36 @@ import (
 )
 
 // The chats the user is done with (GET/PUT /api/herdr/done), beside Later.
-// The host decides when one comes back: as soon as anything happens in it.
+// The host decides when one comes back: as soon as it works, or asks
+// something else than it did when it was marked.
 // Not StatusDone, an agent that finished and wasn't looked at yet.
+
+// PutAway says whether a tab is in Later or Done, by its own mark or, for a
+// chat under another, by that one's. What such a chat still asks is counted
+// nowhere (GitHub #1230).
+func (s *State) PutAway(nowMs int64) func(tabID string) bool {
+	return func(tabID string) bool {
+		if len(s.DoneTabs) == 0 && len(s.Later) == 0 {
+			return false
+		}
+		for range 8 { // more than agents nest; a ring ends too
+			t := s.Snapshot.FindTab(tabID)
+			if t == nil {
+				break
+			}
+			lead := PrimaryPane(s.Snapshot, *t)
+			if lead == nil || lead.Parent == "" {
+				break
+			}
+			par := s.Snapshot.FindPane(lead.Parent)
+			if par == nil || par.TabID == tabID || s.Snapshot.FindTab(par.TabID) == nil {
+				break
+			}
+			tabID = par.TabID
+		}
+		return s.DoneTabs[tabID] > 0 || s.Later[tabID] > nowMs
+	}
+}
 
 func (s *Store) loadDone(ctx context.Context) {
 	r, err := s.Backend.Get(ctx, "/api/herdr/done")

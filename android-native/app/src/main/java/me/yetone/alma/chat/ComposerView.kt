@@ -78,6 +78,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.preferKeepClear
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -154,6 +155,8 @@ import me.yetone.alma.design.Motion
 import me.yetone.alma.design.LocalReduceMotion
 import me.yetone.alma.personal.BotNewChat
 import me.yetone.alma.personal.BotProfile
+import me.yetone.alma.personal.BotTopics
+import me.yetone.alma.personal.topicBot
 import me.yetone.alma.personal.LocalPersonalChat
 import me.yetone.alma.design.Sym
 import me.yetone.alma.design.Sys
@@ -453,9 +456,10 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
         }
     }
     // Hands-free listening ends with the dictation: sent, dropped (×), or
-    // failed (said why, briefly).
+    // failed (said why, briefly; the pill stays for the words that can
+    // still be asked for again).
     LaunchedEffect(dictation.state) {
-        if (!handsFree || hold != null) return@LaunchedEffect
+        if (!handsFree || hold != null || dictation.canRetry) return@LaunchedEffect
         when (val st = dictation.state) {
             is me.yetone.alma.artifacts.Dictation.State.Failed -> {
                 handsFree = false
@@ -468,7 +472,7 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
     }
     // A tapped dictation ends the same way: its words used, dropped, or failed.
     LaunchedEffect(dictation.state) {
-        if (!tapped || hold != null) return@LaunchedEffect
+        if (!tapped || hold != null || dictation.canRetry) return@LaunchedEffect
         when (val st = dictation.state) {
             is me.yetone.alma.artifacts.Dictation.State.Failed -> {
                 tapped = false
@@ -724,7 +728,9 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
         Haptics.impact(Haptics.Impact.Light)
         app.scope.launch {
             try {
-                val tid = BotNewChat.start(app, bot, draft)
+                // In a topic the new one takes the topic's place, never the bot's main chat's.
+                val topic = app.bots.topicBot(model.threadId) != null
+                val tid = if (topic) BotTopics.start(app, bot, replacing = model.threadId, draft = draft) else BotNewChat.start(app, bot, draft)
                 text = ""
                 tokens = emptyList()
                 if (draftKey != null) {
@@ -1028,10 +1034,24 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
     fun sayWhyFailed(): Boolean {
         val failed = dictation.state as? me.yetone.alma.artifacts.Dictation.State.Failed ?: return false
         hold = null
-        holdNote = failed.message
-        dictation.dismissFailure()
+        if (dictation.canRetry) {
+            // What was said is still here: the pill takes the field's place
+            // with the reason and a way to ask for the words again.
+            tapped = true
+        } else {
+            holdNote = failed.message
+            dictation.dismissFailure()
+        }
         Haptics.notify(Haptics.Notify.Error)
         return true
+    }
+
+    /** Let go, and no words came: without a word of it the hold looked as
+     *  if it had done nothing (GitHub: alma-releases#1198). */
+    fun sayNothingHeard() {
+        if (!dictation.heardNothing) return
+        Haptics.notify(Haptics.Notify.Warning)
+        holdNote = me.yetone.alma.artifacts.Dictation.NOTHING_HEARD
     }
 
     /** Let go on Polish: the computer's model cleans the words up
@@ -1044,7 +1064,7 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
             val words = dictation.finish()
             dictation.takeRecording()?.file?.delete()
             if (hold != HoldPhase.Sending || sayWhyFailed()) return@launch
-            if (words.isEmpty()) { hold = null; return@launch }
+            if (words.isEmpty()) { hold = null; sayNothingHeard(); return@launch }
             holdSettled = words
             holdPolishing = true
             val api = app.api
@@ -1059,10 +1079,10 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
     // own long press was meant, so its Paste comes up over the field.
     // Holding the empty field only ever talked, and with the keyboard down
     // nothing could be pasted there (Discord: Blues).
-    fun offerPaste() {
-        if (text.isNotEmpty() || fieldInRoot[0].isEmpty) return
+    fun offerPaste(): Boolean {
+        if (text.isNotEmpty() || fieldInRoot[0].isEmpty) return false
         val clip = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-        if (!clipboardHasText(clip)) return
+        if (!clipboardHasText(clip)) return false
         systemToolbar.showMenu(fieldInRoot[0], null, {
             val pasted = runCatching { clip?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString() }.getOrNull()
             if (!pasted.isNullOrEmpty()) {
@@ -1071,6 +1091,7 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
             }
         }, null, null)
         pasteOffered += 1
+        return true
     }
     // Not taken, it goes by itself: the field has no selection to drop it.
     LaunchedEffect(pasteOffered) {
@@ -1101,7 +1122,7 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
                     // been after Paste.
                     if (words.isEmpty()) {
                         rec?.file?.delete()
-                        if (heldMs < HoldToTalk.PASTE_HOLD_MS) offerPaste()
+                        if (heldMs >= HoldToTalk.PASTE_HOLD_MS || !offerPaste()) sayNothingHeard()
                         return@launch
                     }
                     // A voice message is the words alone; said after typed
@@ -1121,7 +1142,7 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
                     dictation.takeRecording()?.file?.delete()
                     if (hold != HoldPhase.Sending || sayWhyFailed()) return@launch
                     hold = null
-                    if (words.isEmpty()) return@launch
+                    if (words.isEmpty()) { sayNothingHeard(); return@launch }
                     text = withHeard(words)
                     heldWords = true
                     runCatching { focusRequester.requestFocus() }
@@ -1160,7 +1181,7 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
             val s = async { runCatching { api.skills(path) }.getOrNull() }
             val p = async { runCatching { api.prompts() }.getOrNull() }
             val c = async { runCatching { api.pluginCommands() }.getOrNull() }
-            skills = s.await()?.filter { it.enabled } ?: emptyList()
+            skills = (s.await()?.filter { it.enabled } ?: emptyList()).also(ComposerSkills::learn)
             prompts = p.await() ?: emptyList()
             plugins = c.await() ?: emptyList()
             catalogTask = null
@@ -1206,6 +1227,8 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
             return
         }
         tokens = ComposerReferences.prune(tokens, new)
+        // A restored draft can name a skill (`<name>`): the list says which.
+        if (skills == null && '<' in new) loadCatalog()
         // Only what is before the caret: a blank being filled in has the rest
         // of its prompt after it. A selected blank is no place to look, and
         // text the field doesn't hold yet ends with the caret.
@@ -1275,7 +1298,6 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
         val (base, tail) = trigger?.around(text) ?: (text to "")
         val (head, rest) = ComposerSkills.toggle(skill, base, tail)
         putBefore(rest, head)
-        app.scope.launch { model.toggleSkill(skill.id) }
     }
 
     // A saved prompt is sent as the message. One with a {{blank}} stays in
@@ -1582,7 +1604,12 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
             val q = (tr as? ComposerTrigger.Slash)?.query ?: ""
             Box(Modifier.padding(top = 6.dp)) {
                 SlashMenu(
-                    q, skills, prompts, plugins, model.skillIds.toSet(), model.messages.size > 1,
+                    q, skills, prompts, plugins,
+                    (skills ?: emptyList()).filter { ComposerSkills.contains(text, it) }.map { it.id }.toSet(),
+                    model.messages.size > 1,
+                    onlySkills = onlySkills(skills, model.onlySkillIds),
+                    namesOnly = tr is ComposerTrigger.Slash && ComposerTrigger.glued(text, tr.start),
+                    onAllSkills = { Haptics.selection(); app.scope.launch { model.useAllSkills() } },
                     canNew = app.bots.dmBot(model.threadId) != null,
                     onSkill = ::pickSkill, onPrompt = ::pickPrompt, onPlugin = ::pickPlugin, onCompact = ::runCompact,
                     onNew = ::runNew,
@@ -1663,6 +1690,8 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
                 .padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, bottom = 8.dp,
                     top = if (attachments.isEmpty() && model.editing == null && model.replying == null) 6.dp else 0.dp)
                 .heightIn(min = 52.dp)
+                // Android moves a computer's Picture in Picture off it.
+                .preferKeepClear()
                 .christmasPile(barRadius) { model.hasStocking }
                 .personalGlass(capsule)
                 .border(1.5.dp, Theme.accent.copy(alpha = strokeAlpha), capsule)
@@ -1681,7 +1710,7 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
                         text = if (typed.isEmpty()) words else "$typed $words"
                         refocus += 1
                     },
-                    modifier = Modifier.fillMaxWidth().height(36.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     sendSymbol = "checkmark",
                     sendLabel = "Use these words",
                     plain = true,
@@ -2270,7 +2299,7 @@ private fun AttachmentThumb(attachment: ComposerAttachment, lightbox: Lightbox?,
             ) {
                 Sym(FileKind.of(attachment.filename, false).symbol, IosFont.title3, Theme.accent)
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    T(attachment.filename, IosFont.caption.medium, Theme.Text.primary, maxLines = 1)
+                    T(attachment.filename, IosFont.caption.medium, Theme.Text.primary, maxLines = 1, verbatim = true)
                     T(me.yetone.alma.support.ByteCount.file(k.bytes.toLong()), IosFont.caption2, Sys.secondaryLabel)
                 }
             }

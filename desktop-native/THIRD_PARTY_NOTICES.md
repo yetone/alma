@@ -55,6 +55,15 @@ Copyright (c) 2012 Robert Krimen, MIT License. It links in:
 - pprof's profile package (https://github.com/google/pprof), Copyright Google
   Inc., Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0.
 
+## pion/opus (sound of a remote screen)
+
+The app decodes a remote computer's sound with pion/opus
+(https://github.com/pion/opus), Copyright (c) The Pion community, MIT License.
+Parts of it come from the Opus reference code, Copyright (c) 2007-2008 CSIRO,
+2007-2010 Xiph.Org Foundation, 2008 Gregory Maxwell, 2006-2011 Skype Limited,
+2003-2004 Mark Borgerding, BSD-2-Clause and BSD-3-Clause Licenses; the texts are
+in the module's `LICENSES/` folder.
+
 ## ICU cjdict (terminal word selection)
 
 `internal/app/z6w_cjdict.bin` is ICU's `cjdict.txt` word list

@@ -4,6 +4,7 @@ package app
 // workspace. Adding and managing computers are in hdm_dialogs.go.
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -23,10 +24,10 @@ func (a *App) hdsAsk(pd *hdsPending) {
 	}
 	s.pending = pd
 	s.renameErr, s.renameBusy, s.renameSelected, s.closeSkip, s.deleteRecord = "", false, false, false, false
+	s.renameSeeded, s.renameWas = false, ""
 	switch pd.kind {
 	case "renameTab":
-		// origin prefills the raw label: an unnamed tab opens empty.
-		s.renameText = pd.tab.Label
+		s.renameText = pd.tab.Label // hdsRenameSeed puts the name it shows
 	case "renameWorkspace":
 		s.renameText = pd.ws.Label
 	case "newGroup":
@@ -107,6 +108,9 @@ func (a *App) hdsChatDialogs(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	if pd != nil && strings.HasPrefix(pd.kind, "moveAll") {
 		a.hdsMoveAllDialog(c, p, sel, *pd, s.pending != nil && strings.HasPrefix(s.pending.kind, "moveAll"))
 	}
+	if pd != nil && pd.kind == "deletePicked" {
+		a.hdsDeletePickedDialog(c, p, *pd, s.pending != nil && s.pending.kind == "deletePicked")
+	}
 	if pd != nil && pd.kind == "archiveAllDone" {
 		a.hdsArchiveAllDoneDialog(c, p, sel, *pd, s.pending != nil && s.pending.kind == "archiveAllDone")
 	}
@@ -136,6 +140,11 @@ func (a *App) hdsRenameDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hd
 		title = i18n.T("sidebar.smart.renameCategoryTitle", "Rename category")
 		placeholder = i18n.T("sidebar.smart.namePlaceholder", "Category name")
 	}
+	if open && pd.kind == "renameTab" && !s.renameSeeded {
+		s.renameSeeded = true
+		s.renameWas = hdsShownTitle(sel.State.Snapshot, pd.tab)
+		s.renameText = s.renameWas
+	}
 	cancel := func() {
 		if !s.renameBusy {
 			s.pending = nil
@@ -146,6 +155,10 @@ func (a *App) hdsRenameDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hd
 			return
 		}
 		label := strings.TrimSpace(s.renameText)
+		if pd.kind == "renameTab" && label != "" && (label == strings.TrimSpace(pd.tab.Label) || label == herdr.TabDisplayName(pd.tab)) {
+			s.pending = nil // it is called that already
+			return
+		}
 		if pd.kind == "renameSmartCat" {
 			if label == "" {
 				s.renameErr = i18n.T("sidebar.smart.emptyName", "Enter a category name")
@@ -206,19 +219,25 @@ func (a *App) hdsRenameDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hd
 			in := g3Input(c.Key("rename-in"), p, &s.renameText, placeholder)
 			if s.renamePres.entering {
 				in.Focus()
-				if !s.renameSelected {
-					// HerdrDialogs' onFocus select(): typing replaces the name.
-					s.renameSelected = true
-					in.SetTextSelection(0, len([]rune(s.renameText)))
-				}
+			}
+			if !s.renameSelected && open {
+				// Typing replaces the name, and ⌘C copies it.
+				s.renameSelected = true
+				in.Focus()
+				in.SetTextSelection(0, len([]rune(s.renameText)))
 			}
 			if in.Submitted() {
 				submit()
 			}
 			if pd.kind == "renameTab" {
-				a.hdsSessionTitles(c, p, herdr.SessionTitles(sel.State.Snapshot, pd.tab), func(t string) {
-					s.renameText = t
-					submit()
+				// Into the field, to change or copy; Rename takes it
+				// (GitHub: #1531, alma-releases#1109).
+				titles := slices.DeleteFunc(herdr.SessionTitles(sel.State.Snapshot, pd.tab), func(t string) bool {
+					return t == s.renameWas // in the field since it opened
+				})
+				a.hdsSessionTitles(c, p, titles, func(t string) {
+					s.renameText, s.renameSelected = t, false // selected once the field has it
+					c.Invalidate()
 				})
 			}
 			if s.renameErr != "" {
@@ -243,6 +262,15 @@ func (a *App) hdsRenameDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hd
 			}
 		})
 	})
+}
+
+// hdsShownTitle is the name a tab goes by in the list: the one someone gave
+// it, else its agent's.
+func hdsShownTitle(s herdr.Snapshot, t herdr.Tab) string {
+	if lead := herdr.PrimaryPane(s, t); lead != nil {
+		return herdr.ConversationTitle(s, *lead)
+	}
+	return herdr.TabDisplayName(t)
 }
 
 // hdsCloseDialog is CloseConfirm. Closing what the main area shows goes

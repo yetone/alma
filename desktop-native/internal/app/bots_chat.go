@@ -230,9 +230,11 @@ func (a *App) botCapsuleAuthor(room *api.BotRoom, botID string) (api.BotAuthorMe
 
 // sbBotsUnderCard reports whether Bots and Rooms go under Alma's card in
 // the list (sbBotsGroups at each card), so her conversation stays on top
-// (Discord: 一个喷嚏是思念): whenever the list draws her card.
+// (Discord: 一个喷嚏是思念): whenever the list draws her card. All computers
+// draws none (rc_allhosts.go): there her row is listed (GitHub: #1717,
+// GwenMaxineStacy).
 func (a *App) sbBotsUnderCard() bool {
-	if !a.persCardShown() {
+	if !a.persCardShown() || a.rcAllShown() {
 		return false
 	}
 	switch a.sidebarMode {
@@ -291,9 +293,8 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 				active := bot.DmThreadID != nil && *bot.DmThreadID != "" && a.current == *bot.DmThreadID
 				row := a.sbBotsRow(c, p, "sb-bot-"+bot.ID, bot.Name, active)
 				a.sbBotRowDrag(row, &bot, bots)
-				if row.Clicked() {
-					a.openBotDM(bot.ID)
-				}
+				topics := a.botTopicIDs(&bot) // bots_topics.go
+				took := false
 				row.ContextMenu(func(m *ui.Menu) {
 					if m.Item(T("settings.bots.openDM", "Open 1:1 DM")).Chosen() {
 						a.openBotDM(bot.ID)
@@ -318,11 +319,15 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 				})
 				row.Children(func() {
 					botAvatarLive(c.Key("av"), p, bot.Avatar, bot.Color, bot.Slug, 16, a.botMoodOf(&bot), "sb", true)
-					sbBotsRowText(c, p, bot.Name, active)
+					took = a.sbBotRowBody(c, p, row, &bot, len(topics), active)
 					if bot.IsDefault {
 						ui.Text(c, T("bots.sidebar.main", "main")).FontSize(mgTextSub).LineHeight(1.4).TextColor(p.MutedForeground).Shrink(0)
 					}
 				})
+				if row.Clicked() && !took {
+					a.openBotDM(bot.ID)
+				}
+				a.sbBotTopicRows(c, p, &bot, topics)
 			}
 		})
 		if len(a.bots.rooms) == 0 {
@@ -337,6 +342,7 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 				if row.Clicked() {
 					a.navigate(room.ThreadID)
 				}
+				row.ContextMenu(func(m *ui.Menu) { a.botRoomMenu(m, &room) }) // bots_room_menu.go
 				row.Children(func() {
 					ui.Box(c).Size(16, 16).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 						ui.Icon(c, luHash).Size(13, 13).TextColor(p.MutedForeground.Alpha(0.75))
@@ -432,12 +438,12 @@ func (a *App) sbBotsRow(c *ui.Context, p *theme.Palette, key, label string, acti
 }
 
 // sbBotsRowText is a bot's or room's name at a chat title's size.
-func sbBotsRowText(c *ui.Context, p *theme.Palette, s string, active bool) {
+func sbBotsRowText(c *ui.Context, p *theme.Palette, s string, active bool) ui.Element {
 	fg := p.SidebarForeground
 	if active {
 		fg = p.SidebarAccFg
 	}
-	ui.Text(c, s).FontSize(mgText).LineHeight(1.4).FontWeight(sbRowWeight(active)).TextColor(fg).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0)
+	return ui.Text(c, s).FontSize(mgText).LineHeight(1.4).FontWeight(sbRowWeight(active)).TextColor(fg).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0)
 }
 
 // sbBotsUIKey is settings.ui's {bots, rooms} → open, this computer's.
@@ -447,17 +453,21 @@ const sbBotsUIKey = "botsSidebarSections"
 // when it holds something of the user's (a bot of their own or a
 // proposal; any room).
 func (a *App) sbBotsOpen(key string) bool {
-	if u, _ := a.rcRoot().settingsTree["ui"].(map[string]any); u != nil {
-		if m, _ := u[sbBotsUIKey].(map[string]any); m != nil {
-			if v, ok := m[key].(bool); ok {
-				return v
-			}
-		}
+	if open, ok := a.sbBotsKept(key); ok {
+		return open
 	}
 	if key == "rooms" {
 		return len(a.bots.rooms) > 0
 	}
 	return a.botsHasExtras()
+}
+
+// sbBotsKept is how the group key was last left, if it ever was.
+func (a *App) sbBotsKept(key string) (open, ok bool) {
+	u, _ := a.rcRoot().settingsTree["ui"].(map[string]any)
+	m, _ := u[sbBotsUIKey].(map[string]any)
+	open, ok = m[key].(bool)
+	return open, ok
 }
 
 // sbBotsSetOpen keeps group key open or folded across launches.

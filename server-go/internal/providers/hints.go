@@ -17,14 +17,61 @@ var maxEffortModel = lazyre.New(`(?i)(?:^|/)gpt-(?:5\.(?:[6-9]|\d{2,})|[6-9]|\d{
 
 // inferReasoningLevels is inferReasoningLevels: nil when none.
 func inferReasoningLevels(modelID string) []any {
-	if modelID == "" || !maxEffortModel.MatchString(jsonx.TrimJS(modelID)) {
-		return nil
+	levels := VendorReasoningLevels(modelID)
+	if IsMaxEffortModelID(modelID) {
+		levels = []string{"low", "medium", "high", "xhigh", "max"}
 	}
-	return []any{"low", "medium", "high", "xhigh", "max"}
+	var out []any
+	for _, l := range levels {
+		out = append(out, l)
+	}
+	return out
 }
 
-// HasInferredReasoningLevels reports MAX_EFFORT_MODEL_PATTERN (gpt-5.6+, gpt-6+).
-func HasInferredReasoningLevels(modelID string) bool { return inferReasoningLevels(modelID) != nil }
+// IsMaxEffortModelID is isMaxEffortModelId (gpt-5.6+, gpt-6+).
+func IsMaxEffortModelID(modelID string) bool {
+	return maxEffortModel.MatchString(jsonx.TrimJS(modelID))
+}
+
+var (
+	kimiVersionRE = lazyre.New(`(?i)(?:^|[^a-z0-9])kimi-?k(\d+)(?:[.\-_p](\d{1,2}))?(?:$|[^\d.])`)
+	glmVersionRE  = lazyre.New(`(?i)(?:^|[^a-z0-9])glm[-_]?(\d+)(?:[.\-_p](\d{1,2}))?(?:$|[^\d.b])`)
+)
+
+// idVersion is the version re finds in modelID as major*100+minor (glm-5.2,
+// glm-5-2-260617 → 502), 0 when it finds none.
+func idVersion(re *lazyre.Regexp, modelID string) int {
+	m := re.FindStringSubmatch(modelID)
+	if m == nil {
+		return 0
+	}
+	major, _ := strconv.Atoi(m[1])
+	minor, _ := strconv.Atoi(m[2])
+	return major*100 + minor
+}
+
+// GLMVersion is a GLM id's version as major*100+minor, 0 for other ids.
+func GLMVersion(modelID string) int { return idVersion(glmVersionRE, modelID) }
+
+// VendorReasoningLevels is vendorReasoningLevels: the levels Kimi K3 and
+// GLM-5.2 and later document for reasoning_effort, nil for the others. Older
+// ones take no level at all, and the standard scale offered levels these
+// refuse ("use low, high or max").
+func VendorReasoningLevels(modelID string) []string {
+	if v := idVersion(kimiVersionRE, modelID); v >= 300 {
+		if v >= 302 && strings.Contains(strings.ToLower(modelID), "flash") {
+			return []string{"low", "medium", "high", "xhigh", "max"}
+		}
+		return []string{"low", "high", "max"}
+	}
+	switch v := GLMVersion(modelID); {
+	case v >= 503:
+		return []string{"low", "high", "max"}
+	case v == 502:
+		return []string{"high", "max"}
+	}
+	return nil
+}
 
 // deepseekLevels is [...DEEPSEEK_REASONING_LEVELS].
 func deepseekLevels() []any { return []any{"low", "high", "max"} }

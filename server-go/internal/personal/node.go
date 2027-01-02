@@ -55,6 +55,10 @@ type NodeHost struct {
 	// AutoResumeOn reads Settings → General → "Resume after usage limits"
 	// (general.autoResumeUsageLimit, nil: on).
 	AutoResumeOn func(ctx context.Context) bool
+	// LastSaid and NewTopicChat, when set, are LastUserMessage and
+	// StartTopic (newtopic.go).
+	LastSaid     func(ctx context.Context, threadID string) string
+	NewTopicChat func(ctx context.Context, threadID, fromMessageID string) (string, error)
 
 	// G38: the agent Go attached itself at a lazy boot, before Node's
 	// start op. Pending reports that state (Service.Pending). Meanwhile,
@@ -468,6 +472,19 @@ func (h *NodeHost) feed(name string, kv ...any) {
 	}
 }
 
+// stateChangedData is what the clients are told with personal_state_changed:
+// which conversation is the main one now. A phone that shows it follows when
+// it was changed on another device (New Chat on the computer).
+func stateChangedData(snapshot *jsonx.Object) *jsonx.Object {
+	o := jsonx.NewObject()
+	if s, ok := jsonx.AsObject(snapshot.Val("settings")); ok {
+		if id := sv(s, "threadId"); id != "" {
+			o.Set("mainThreadId", id)
+		}
+	}
+	return o
+}
+
 func (h *NodeHost) StateChanged(snapshot *jsonx.Object) {
 	h.last.Store(snapshot)
 	if h.OnStateChanged != nil {
@@ -479,7 +496,7 @@ func (h *NodeHost) StateChanged(snapshot *jsonx.Object) {
 			go h.OnPendingState(snapshot)
 		}
 		if h.LocalSync != nil {
-			go h.LocalSync("personal_state_changed", jsonx.NewObject())
+			go h.LocalSync("personal_state_changed", stateChangedData(snapshot))
 		}
 		return
 	}

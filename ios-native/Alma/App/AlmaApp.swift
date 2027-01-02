@@ -42,60 +42,73 @@ struct AlmaApp: App {
         #endif
     }
 
+    /// Alma in a window: the one there is (MainWindow).
+    private var alma: some View {
+        MainWindow()
+            .modifier(AppSurroundings(app: app))
+            // The window's override is the one place light/dark is
+            // decided (see Appearance); set as the window first holds
+            // the root, so a saved Light or Dark is there from frame one.
+            .background(WindowAppearanceAnchor())
+            .onAppear {
+                HoldWatch.watch()
+                #if DEBUG
+                // Pair a simulator run without the confirm alert: ALMA_DEV_PAIR=<alma://connect link>.
+                if let raw = ProcessInfo.processInfo.environment["ALMA_DEV_PAIR"], let link = PairingLink.parse(raw) { try? app.pair(with: link) }
+                if let url = URL(string: DevFlags.openURL), !DevFlags.openURL.isEmpty {
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(2))
+                        InAppBrowser.open(url)
+                    }
+                }
+                // ALMA_DEV_ORIENTATION=landscape|landscape-left: held
+                // sideways (a Duo's rail, a phone on its side), on a
+                // simulator nobody can rotate headless.
+                if let side = ProcessInfo.processInfo.environment["ALMA_DEV_ORIENTATION"],
+                   side.hasPrefix("landscape") {
+                    let mask: UIInterfaceOrientationMask = side == "landscape-left" ? .landscapeLeft : .landscapeRight
+                    // Once the scene is up: asked as it connects, UIKit
+                    // leaves a phone upright.
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(800))
+                        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+                            scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask))
+                        }
+                    }
+                }
+                #endif
+            }
+            .onChange(of: appearance) { _, raw in Appearance.apply(raw) }
+            .onOpenURL { open($0) }
+    }
+
+    private func open(_ url: URL) {
+        if DemoMode.isLink(url.absoluteString) {
+            // Only where no computer is: a link must not take
+            // anyone away from theirs.
+            if app.pairing == nil { app.startDemo() }
+        } else if let link = PairingLink.parse(url.absoluteString) {
+            app.pendingPairingLink = link
+        } else if url.scheme == "alma", url.host == "share" {
+            app.takeShares()
+        } else if let action = AlmaWidgetAction.parse(url) {
+            app.pendingIntent = PendingIntent(action: action.intentAction)
+        } else if let compose = ComposeLink.parse(url) {
+            app.composeLink = compose
+        } else if let id = ThreadLink.id(url) {
+            // An `alma://thread/<id>` link from outside the app.
+            app.requestedThreadId = id
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .modifier(AppSurroundings(app: app))
-                // The window's override is the one place light/dark is
-                // decided (see Appearance); set as the window first holds
-                // the root, so a saved Light or Dark is there from frame one.
-                .background(WindowAppearanceAnchor())
-                .onAppear {
-                    #if DEBUG
-                    // Pair a simulator run without the confirm alert: ALMA_DEV_PAIR=<alma://connect link>.
-                    if let raw = ProcessInfo.processInfo.environment["ALMA_DEV_PAIR"], let link = PairingLink.parse(raw) { try? app.pair(with: link) }
-                    if let url = URL(string: DevFlags.openURL), !DevFlags.openURL.isEmpty {
-                        Task { @MainActor in
-                            try? await Task.sleep(for: .seconds(2))
-                            InAppBrowser.open(url)
-                        }
-                    }
-                    // ALMA_DEV_ORIENTATION=landscape|landscape-left: held
-                    // sideways (a Duo's rail, a phone on its side), on a
-                    // simulator nobody can rotate headless.
-                    if let side = ProcessInfo.processInfo.environment["ALMA_DEV_ORIENTATION"],
-                       side.hasPrefix("landscape") {
-                        let mask: UIInterfaceOrientationMask = side == "landscape-left" ? .landscapeLeft : .landscapeRight
-                        // Once the scene is up: asked as it connects, UIKit
-                        // leaves a phone upright.
-                        Task { @MainActor in
-                            try? await Task.sleep(for: .milliseconds(800))
-                            for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
-                                scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask))
-                            }
-                        }
-                    }
-                    #endif
-                }
-                .onChange(of: appearance) { _, raw in Appearance.apply(raw) }
-                .onOpenURL { url in
-                    if let link = PairingLink.parse(url.absoluteString) {
-                        app.pendingPairingLink = link
-                    } else if url.scheme == "alma", url.host == "share" {
-                        app.takeShares()
-                    } else if let action = AlmaWidgetAction.parse(url) {
-                        app.pendingIntent = PendingIntent(action: action.intentAction)
-                    } else if let compose = ComposeLink.parse(url) {
-                        app.composeLink = compose
-                    } else if let id = ThreadLink.id(url) {
-                        // An `alma://thread/<id>` link from outside the app.
-                        app.requestedThreadId = id
-                    }
-                }
+            alma
         }
         .commands { AlmaCommands(app: app) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
+                HoldWatch.watch()
                 AppPresence.becameActive()
                 AppIconStore.shared.refresh()
                 app.resume()
@@ -112,6 +125,11 @@ struct AlmaApp: App {
             default: LaunchGuard.shared.sceneLeft(toBackground: false)
             }
         }
+        // A computer's screen in a window of its own (ScreenWindow).
+        WindowGroup(id: ScreenWindow.id, for: String.self) { $token in
+            ScreenWindowPage(token: token, app: app, onOpen: open) { alma }
+        }
+        .handlesExternalEvents(matching: [])
     }
 }
 
@@ -127,6 +145,20 @@ struct AppSurroundings: ViewModifier {
             // Settings → Appearance → Text Size.
             .modifier(TextSizeOverride())
             .modifier(PhoneWidth())
+            .modifier(AccentInBars())
+    }
+}
+
+/// Before iOS 26 a navigation stack with no tint of its own gives its bar
+/// the app's accent as one fixed colour, in the OS's look and not the
+/// window's: with Dark picked here and the phone in light, Back was dark
+/// grey on a dark bar, and white on white the other way round
+/// (postmortem/829). Told the accent by name, it follows the window. From
+/// iOS 26 on the bar's buttons are plain ink on glass, which a tint would
+/// colour.
+private struct AccentInBars: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) { content } else { content.tint(Theme.accent) }
     }
 }
 

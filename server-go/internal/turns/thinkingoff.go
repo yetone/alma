@@ -1,11 +1,11 @@
 package turns
 
 import (
-	"strconv"
 	"strings"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/providers"
 )
 
 // electron/thinking-off.ts: how a model behind an OpenAI-style endpoint is
@@ -14,13 +14,13 @@ import (
 // at the vendor's default (X: @wonderfulvvorld, DeepSeek behind a gateway).
 //
 // Only families whose vendor documents an off switch are here. A model that
-// always reasons (GLM-5.3 and later, Kimi K3, DeepSeek R1, a "-thinking" id)
-// refuses the switch, and is sent nothing, as before.
+// always reasons (GLM-5.3 and later, Kimi K2.7 and K3, DeepSeek R1, a
+// "-thinking" id) // refuses the switch, and is sent nothing, as before.
 
 var (
 	thinkingOnlyRE = lazyre.New(`(?i)thinking|reasoner|distill|(?:^|[^a-z0-9])(?:r1|qwq)(?:$|[^a-z0-9])`)
-	glmVersionRE   = lazyre.New(`(?i)(?:^|[^a-z0-9])glm[-_]?(\d+)(?:[.\-_p](\d{1,2}))?(?:$|[^\d.b])`)
 	doubaoSeedRE   = lazyre.New(`(?i)doubao-seed`)
+	kimiK26RE      = lazyre.New(`(?i)(?:^|[^a-z0-9])kimi-?k2[.\-_p]6(?:$|[^\d.])`)
 	qwenHybridRE   = lazyre.New(`(?i)(?:^|[^a-z0-9])qwen-?(?:[3-9]|plus|flash|turbo)`)
 )
 
@@ -34,27 +34,15 @@ func thinkingOffFields(modelID string) *jsjson.Object {
 	switch {
 	case strings.Contains(strings.ToLower(modelID), "deepseek"):
 		return disabled()
-	case doubaoSeedRE.MatchString(modelID):
+	case doubaoSeedRE.MatchString(modelID), kimiK26RE.MatchString(modelID):
 		return disabled()
 	case qwenHybridRE.MatchString(modelID):
 		return jsjson.Obj("enable_thinking", false)
 	}
-	if v, ok := glmVersion(modelID); ok && v >= 405 && v <= 502 {
+	if v := providers.GLMVersion(modelID); v >= 405 && v <= 502 {
 		return disabled()
 	}
 	return nil
-}
-
-// glmVersion is a GLM id's version as major*100+minor (glm-5.2, glm-5-2-260617
-// → 502).
-func glmVersion(modelID string) (int, bool) {
-	m := glmVersionRE.FindStringSubmatch(modelID)
-	if m == nil {
-		return 0, false
-	}
-	major, _ := strconv.Atoi(m[1])
-	minor, _ := strconv.Atoi(m[2])
-	return major*100 + minor, true
 }
 
 // thinkingOffResponses is thinkingOffResponses: the same over the Responses

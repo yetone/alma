@@ -45,6 +45,9 @@ final class DiskCache: @unchecked Sendable {
         return data
     }
 
+    /// Whether something is kept, without reading it.
+    func has(_ key: String) -> Bool { FileManager.default.fileExists(atPath: file(key).path) }
+
     func store(_ data: Data, for key: String) {
         guard !data.isEmpty, data.count <= capacity else { return }
         lock.lock(); defer { lock.unlock() }

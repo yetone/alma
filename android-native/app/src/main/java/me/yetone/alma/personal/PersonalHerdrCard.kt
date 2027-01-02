@@ -88,13 +88,13 @@ data class HerdrChatMade(val paneID: String, val agent: String, val workspace: S
     }
 }
 
-/** The chats a turn handed work to (or showed), rows of one surface. */
+/** The chats a turn handed work to (or showed), one under the other. */
 @Composable
 fun HerdrChatRows(chats: List<HerdrChatMade>, modifier: Modifier = Modifier) {
     ReplyRows(chats, { it.paneID }, modifier) { PersonalHerdrCard(it) }
 }
 
-/** One chat's row, with no surface of its own ([HerdrChatRows]). */
+/** One chat's line. */
 @Composable
 internal fun PersonalHerdrCard(made: HerdrChatMade) {
     val app = LocalApp.current ?: return
@@ -140,6 +140,7 @@ internal fun HerdrCardFace(made: HerdrChatMade, pane: HerdrPane?, gone: Boolean,
         },
         place = place,
         end = if (gone) ReplyEnd.None else ReplyEnd.Go,
+        voice = true,
         closed = gone,
         standing = { HerdrStanding(status, pane?.lastActive, gone) },
     ) {

@@ -156,12 +156,17 @@ func (a *App) menusDeliverLink(raw string) {
 	if a.sessionLinkOpen(raw) { // session_link.go: alma://thread/<id>
 		return
 	}
-	route := strings.TrimRight(u.Host+u.Path, "/")
-	switch route {
+	a.almaRoute(u)
+}
+
+// almaRoute opens the page an alma:// link names that is no reference,
+// reporting whether there is one.
+func (a *App) almaRoute(u *url.URL) bool {
+	switch strings.TrimRight(u.Host+u.Path, "/") {
 	case "team/join":
 		if palTeamJoin != nil {
 			palTeamJoin(a, u.Query().Get("link"))
-			return
+			return true
 		}
 		a.palRun("open-team", i18n.T("team.title", "Team"))
 	case "team":
@@ -170,7 +175,10 @@ func (a *App) menusDeliverLink(raw string) {
 		a.menusNewChatLink(u.Query().Get("prompt"))
 	case "open":
 		a.openPathLink(u.Query().Get("path"))
+	default:
+		return false
 	}
+	return true
 }
 
 // menusNewChatLink opens a new chat with prompt staged in its composer,

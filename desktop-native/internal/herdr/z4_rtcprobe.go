@@ -15,7 +15,8 @@ package herdr
 // what a page has to send anyway (libwebrtc fills clusters with media
 // first, and pads only past that; padding would need RTX, which the
 // phone's answer may not have). z4BWE wraps GCC: the estimate is the larger
-// of GCC's and the last probe result, until GCC sees congestion or loss.
+// of GCC's and the last probe result, until the link is full or loses a lot
+// (z4Link, z4_rtclink.go).
 //
 // A remote screen mostly sends far less than the link carries (a still
 // picture costs next to nothing), and GCC then cannot climb: it backs off
@@ -70,6 +71,8 @@ const (
 	// z4ProbeMinBytes is a picture big enough to make a cluster (about
 	// z4ProbeMinPackets packets); a key frame always may.
 	z4ProbeMinBytes = z4ProbeMinPackets * 1100
+	z4LossHeavy     = 0.1  // libwebrtc's high loss threshold
+	z4LossSome      = 0.02 // and its low one, under which a link is clean
 )
 
 type z4Paced struct {
@@ -98,12 +101,13 @@ type z4ProbePkt struct {
 type z4Pacer struct {
 	mu      sync.Mutex
 	rate    int // GCC's estimate
-	floor   int // the probe result while it stands
+	floor   int // the estimate z4BWE holds, whatever GCC's is
 	queue   []z4Paced
 	qbytes  int
 	writers map[uint32]interceptor.RTPWriter
 	twccID  uint8
 	probe   *z4Probe
+	link    z4Link
 	next    time.Time
 	wake    chan struct{}
 	done    chan struct{}
@@ -195,6 +199,13 @@ func (p *z4Pacer) effective() int {
 	return max(p.rate, p.floor)
 }
 
+// gcc is GCC's own estimate.
+func (p *z4Pacer) gcc() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.rate
+}
+
 func (p *z4Pacer) run() {
 	t := time.NewTimer(time.Hour)
 	defer t.Stop()
@@ -228,11 +239,12 @@ func (p *z4Pacer) run() {
 		rate := p.drainRate(now)
 		var seq uint16
 		var hasSeq bool
+		if b := q.hdr.GetExtension(p.twccID); p.twccID != 0 && len(b) >= 2 {
+			seq, hasSeq = binary.BigEndian.Uint16(b), true
+		}
+		inProbe := false
 		if pr := p.probe; pr != nil && pr.open {
-			rate = max(rate, float64(pr.rate))
-			if b := q.hdr.GetExtension(p.twccID); p.twccID != 0 && len(b) >= 2 {
-				seq, hasSeq = binary.BigEndian.Uint16(b), true
-			}
+			rate, inProbe = max(rate, float64(pr.rate)), hasSeq
 			if q.hdr.Marker {
 				pr.open, pr.closed = false, now
 			}
@@ -241,12 +253,15 @@ func (p *z4Pacer) run() {
 		pr := p.probe
 		p.mu.Unlock()
 		size := q.hdr.MarshalSize() + len(q.pay)
+		if hasSeq {
+			p.link.note(seq, size, time.Now())
+		}
 		if w != nil {
 			_, _ = w.Write(&q.hdr, q.pay, q.attr)
 		}
 		at := time.Now()
 		p.mu.Lock()
-		if hasSeq && pr == p.probe {
+		if inProbe && pr == p.probe {
 			if _, dup := pr.sent[seq]; !dup {
 				pr.sent[seq] = z4ProbePkt{at: at, size: size}
 				pr.order = append(pr.order, seq)
@@ -391,10 +406,13 @@ type z4BWE struct {
 	// only a key frame (a probe again, or one that follows on from it);
 	// lastAny is the same for the probe in flight.
 	nextAny, lastAny bool
-	// congested tells whether GCC now sees congestion or heavy loss
+	// congested tells whether the link is full (z4Link) or loses a lot
 	// (read afresh: at its floor, GCC's target stops changing).
 	congested func() bool
-	probeAt   time.Time // the last probe armed
+	loss      func() float64 // GCC's average loss, 0-1
+	linkRate  func() int     // what a full link can take (z4Link.carries), 0 for one that is not
+	backAt    time.Time      // the last step down for a full link or loss
+	probeAt   time.Time      // the last probe armed
 	// The estimate before the last large drop, and when it dropped.
 	dropFrom int
 	dropAt   time.Time
@@ -417,7 +435,10 @@ func newZ4BWE(start, minRate, maxRate int) (*z4BWE, error) {
 	}
 	b := &z4BWE{SendSideBWE: inner, pacer: pacer, now: time.Now, last: start, nextProbe: start * z4ProbeFirst}
 	b.max.Store(int64(maxRate))
-	b.congested = func() bool { return z4Congested(inner.GetStats()) }
+	pacer.floor = start
+	b.congested = func() bool { return z4Loss(inner.GetStats()) > z4LossHeavy || pacer.link.full() }
+	b.loss = func() float64 { return z4Loss(inner.GetStats()) }
+	b.linkRate = pacer.link.carries
 	inner.OnTargetBitrateChange(b.gccChanged)
 	return b, nil
 }
@@ -438,6 +459,8 @@ func (b *z4BWE) AddStream(info *interceptor.StreamInfo, w interceptor.RTPWriter)
 func (b *z4BWE) WriteRTCP(pkts []rtcp.Packet, a interceptor.Attributes) error {
 	for _, pk := range pkts {
 		if fb, ok := pk.(*rtcp.TransportLayerCC); ok {
+			b.pacer.link.feedback(fb)
+			b.checkLink()
 			switch r := b.pacer.feedback(fb); {
 			case r > 0:
 				b.probeResult(r)
@@ -469,29 +492,58 @@ func (b *z4BWE) OnTargetBitrateChange(f func(int)) {
 	b.mu.Unlock()
 }
 
-// gccChanged: congestion or loss ends a probe result's hold.
+// gccChanged takes GCC's new estimate. GCC may raise the estimate; a lower
+// one counts only from a link that is full or loses packets, and is jitter
+// from any other (z4Link).
 func (b *z4BWE) gccChanged(int) { b.gccSays(b.congested()) }
 
-// z4Congested: GCC's stats say it backs off for delay or heavy loss.
-func z4Congested(st map[string]any) bool {
+// checkLink steps down while a queue stands, whatever GCC makes of it: its
+// overuse can be over before the queue is long enough to tell.
+func (b *z4BWE) checkLink() {
+	if b.linkRate() > 0 {
+		b.gccSays(true)
+	}
+}
+
+// z4Loss is GCC's average loss.
+func z4Loss(st map[string]any) float64 {
 	loss, _ := st["averageLoss"].(float64)
-	return st["state"] == "decrease" || loss > 0.1
+	return loss
 }
 
 func (b *z4BWE) gccSays(congested bool) {
-	if congested {
-		b.pacer.mu.Lock()
-		b.pacer.floor = 0
-		b.pacer.mu.Unlock()
-		b.mu.Lock()
-		// The start's probe still goes (libwebrtc's initial probes are
-		// not called off by loss); later ones wait for a clean estimate.
-		if b.probed {
-			b.nextProbe = 0
-		}
-		b.mu.Unlock()
+	b.mu.Lock()
+	// The start's probe still goes (libwebrtc's initial probes are not
+	// called off by loss); later ones wait for a clean estimate.
+	if congested && b.probed {
+		b.nextProbe = 0
 	}
+	hold := b.held(congested)
+	b.mu.Unlock()
+	b.pacer.mu.Lock()
+	b.pacer.floor = hold
+	b.pacer.mu.Unlock()
 	b.report()
+}
+
+// held is the estimate that stands whatever GCC's own is (mu held): the
+// last one, or a step under it, at most every z4LinkEvery: to what a full
+// link delivers, or by half the share that is lost.
+func (b *z4BWE) held(congested bool) int {
+	now := b.now()
+	if now.Sub(b.backAt) < z4LinkEvery {
+		return b.last
+	}
+	to, loss := b.last, b.loss()
+	if rate := b.linkRate(); rate > 0 {
+		to = min(to, rate)
+	} else if congested && loss > z4LossHeavy || loss > z4LossSome && b.pacer.gcc() < b.last {
+		to = int(float64(to) * (1 - 0.5*loss))
+	}
+	if to < b.last {
+		b.backAt = now
+	}
+	return to
 }
 
 func (b *z4BWE) probeResult(r int) {
@@ -525,6 +577,11 @@ func (b *z4BWE) report() {
 	}
 	b.last = eff
 	b.mu.Unlock()
+	// Held from here on: GCC hands the pacer its next estimate before
+	// gccChanged hears of it.
+	b.pacer.mu.Lock()
+	b.pacer.floor = eff
+	b.pacer.mu.Unlock()
 	if changed && f != nil {
 		f(eff)
 	}

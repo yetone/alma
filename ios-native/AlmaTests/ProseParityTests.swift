@@ -148,6 +148,97 @@ final class ProseParityTests: XCTestCase {
         XCTAssert(off.isEmpty, "\(off.count) apart:\n" + off.joined(separator: "\n"))
     }
 
+    // MARK: thinking
+
+    static let thoughts: [(String, String)] = [
+        ("zh", "先看看这个页面每一帧做了什么。把一行字排好以后就不再动它，新的文字到达时只处理最后一两行。\n\n然后再想滚动：它只移动已经画好的图层，所以不该有任何排版。\n那么问题出在别处。"),
+        ("en", "The user wants the numbers first. Let me check what the command printed before guessing at it.\n\nActually, wait: the second column is bytes, not pages, so the sum is off by a factor of four thousand.\n"),
+        ("marks", "1. **不解析** Markdown，原样显示 `let x = 1`\n2. # not a heading\n- - -\n\n\nThree line ends above, 还有 emoji ✅ 👩‍👩‍👧‍👦。"),
+        ("opens", "\nAn empty line above this one, which is long enough that it has to wrap onto another line at any of the widths."),
+        ("ko", "한국어 문장은 단어 사이에서 줄이 바뀌어야 합니다. 긴 문장을 써서 두 줄 이상이 되도록 합니다.\n\n그리고 다음 단락."),
+        ("code", "func layout(in bounds: CGRect) {\n    let w = bounds.width\n\tlet h = bounds.height\n}\n\n看起来没问题。"),
+        ("long", String(repeating: "一段很长的想法，用来看很多行以后位置会不会慢慢错开。Many lines, no drift.\n", count: 12)),
+    ]
+
+    /// A piece of thinking being written and the Text it becomes: the same
+    /// letters in the same places.
+    func testAThoughtStandsWhereItWasWritten() throws {
+        var off: [String] = []
+        let root = try XCTUnwrap(window.rootViewController?.view)
+        for (size, name) in [(DynamicTypeSize.large, "L"), (.small, "S"), (.xxLarge, "XXL")] {
+            for width: CGFloat in [338, 300.5] {
+                for dark in [false, true] where !(dark && width != 338) {
+                    window.overrideUserInterfaceStyle = dark ? .dark : .light
+                    for (key, thought) in Self.thoughts {
+                        let pieces = ThinkingPieces.cut(thought)
+                        XCTAssertEqual(pieces.count, key == "long" ? 2 : 1, key)
+                        let id = "thought-\(key)-\(name)-\(Int(width))\(dark ? "-dark" : "")", piece = pieces[0]
+                        let doc = ProseDoc.words(piece, font: ThinkingLook().font(size), colour: ThinkingLook.colour)
+                        let layout = ProseLayout(doc, width: width, metrics: .of(size.markdownBody, size), scale: 3)
+                        let host = UIHostingController(rootView: ThinkingWords(text: piece, look: ThinkingLook()).fixedSize(horizontal: false, vertical: true).frame(width: width, alignment: .leading)
+                            .frame(maxHeight: .infinity, alignment: .top).environment(\.dynamicTypeSize, size))
+                        host.safeAreaRegions = []
+                        host.view.backgroundColor = .systemBackground
+                        let theirs = host.sizeThatFits(in: CGSize(width: width, height: 0))
+                        if abs(theirs.height - layout.height) > 0.34 { off.append("\(id): height \(layout.height), written \(theirs.height)") }
+                        // And while it is written: as tall as a Text of the
+                        // lines that are out.
+                        if let second = layout.lines.dropFirst().first {
+                            let one = UIHostingController(rootView: ThinkingWords(text: "一", look: ThinkingLook()).fixedSize().environment(\.dynamicTypeSize, size))
+                            one.safeAreaRegions = []
+                            let first = one.sizeThatFits(in: CGSize(width: width, height: 0)).height
+                            if abs(first - layout.height(at: 1)) > 0.34 { off.append("\(id): first line \(layout.height(at: 1)), written \(first)") }
+                            XCTAssertGreaterThan(layout.height(at: Double(second.start) + 1), layout.height(at: 1), id)
+                        }
+                        let box = CGSize(width: width, height: max(theirs.height, layout.height).rounded(.up))
+                        host.view.frame = CGRect(origin: .zero, size: box)
+                        host.view.accessibilityIdentifier = id + "-a"
+                        root.addSubview(host.view)
+                        let ours = UIView(frame: CGRect(origin: .zero, size: box))
+                        ours.backgroundColor = .systemBackground
+                        ours.accessibilityIdentifier = id + "-b"
+                        let view = ProseUIView(frame: ours.bounds)
+                        ours.addSubview(view)
+                        root.addSubview(ours)
+                        view.show(layout, ProseInk(front: Double(doc.units)))
+                        window.layoutIfNeeded()
+                        let a = bitmap(host.view, box), b = bitmap(ours, box)
+                        host.view.removeFromSuperview()
+                        ours.removeFromSuperview()
+                        var ink = 0, apart = 0
+                        let ground = dark ? 0 : 255
+                        for i in a.indices {
+                            if abs(Int(a[i]) - ground) > 60 { ink += 1 }
+                            if abs(Int(a[i]) - Int(b[i])) > 60 { apart += 1 }
+                        }
+                        XCTAssertGreaterThan(ink, 1000, id)
+                        let share = Double(apart) / Double(max(1, ink))
+                        if share > 0.01 { off.append("\(id): \(String(format: "%.1f", share * 100))% of the ink is elsewhere") }
+                    }
+                }
+            }
+        }
+        XCTAssert(off.isEmpty, "\(off.count) apart:\n" + off.joined(separator: "\n"))
+    }
+
+    /// In pieces it is as tall as in one: every line of it where it was.
+    func testPiecesStandWhereTheWholeDoes() {
+        let thought = String(repeating: "一段很长的想法，用来看很多行以后位置会不会慢慢错开。Many lines, no drift.\n\n1. one\n2. two\n", count: 30)
+            .trimmingCharacters(in: .newlines)
+        XCTAssertGreaterThan(ThinkingPieces.cut(thought).count, 4)
+        func height(_ view: some View, _ size: DynamicTypeSize) -> CGFloat {
+            let host = UIHostingController(rootView: view.fixedSize(horizontal: false, vertical: true).frame(width: 338, alignment: .leading).environment(\.dynamicTypeSize, size))
+            host.safeAreaRegions = []
+            return host.sizeThatFits(in: CGSize(width: 338, height: 0)).height
+        }
+        for look in [ThinkingLook(), ThinkingLook(small: true)] {
+            for size in [DynamicTypeSize.small, .large, .xxLarge, .accessibility2] {
+                let whole = height(ThinkingWords(text: thought, look: look), size)
+                XCTAssertEqual(height(LiveThinking(text: thought, live: true, look: look), size), whole, accuracy: 0.5, "\(size) \(look)")
+            }
+        }
+    }
+
     // MARK: links with their sites' icons
 
     static let linked: [(String, String)] = [

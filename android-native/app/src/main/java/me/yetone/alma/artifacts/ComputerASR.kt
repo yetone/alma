@@ -46,7 +46,13 @@ object ComputerSpeech {
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            backend.request("POST", "/api/speech/transcribe", headers, wav)
+            try {
+                backend.request("POST", "/api/speech/transcribe", headers, wav)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                throw Failure("Couldn't reach the computer")
+            }
         }
         val text = if (r.isOK) r.json?.get("text")?.string else null
         return (text ?: throw failure(r)).trim()
@@ -149,19 +155,21 @@ object ComputerSpeech {
 }
 
 class ComputerPipe(private val transcribe: suspend (ByteArray) -> String) : DictationPipe {
-    constructor(backend: Backend) : this({ ComputerSpeech.words(it, backend) })
-
     private val mic = MicTap()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = ReentrantLock()
     // Under `lock`.
     private var audio = ByteArrayOutputStream()
     private var closed = false
+    /** What was said, kept until its words are here. */
+    private var recorded: ByteArray? = null
     private var asking: Deferred<String>? = null
 
     /** The upload and the provider's work, both longer with the recording. */
     override val settleMs: Long
-        get() = 60_000 + lock.withLock { audio.size() }.toLong() * 1000 / (2 * ComputerSpeech.bytesPerSecond)
+        get() = 60_000 + lock.withLock { recorded?.size ?: audio.size() }.toLong() * 1000 / (2 * ComputerSpeech.bytesPerSecond)
+
+    override val canAskAgain: Boolean get() = lock.withLock { recorded != null }
 
     override suspend fun start(onText: (String) -> Unit, onLevel: (Double) -> Unit, onError: (String) -> Unit) {
         mic.start(onLevel) { buf, n -> take(bytes(buf, n)) }
@@ -187,14 +195,17 @@ class ComputerPipe(private val transcribe: suspend (ByteArray) -> String) : Dict
         // Stopping joins the recording thread: not on the main one.
         withContext(Dispatchers.IO) { mic.stop() }
         val job = lock.withLock {
-            if (closed) return@withLock null
-            closed = true
-            val recorded = audio.toByteArray()
-            audio = ByteArrayOutputStream()
-            if (recorded.size < ComputerSpeech.minimumBytes) return@withLock null
-            scope.async { transcribe(recorded) }.also { asking = it }
+            if (!closed) {
+                closed = true
+                if (audio.size() >= ComputerSpeech.minimumBytes) recorded = audio.toByteArray()
+                audio = ByteArrayOutputStream()
+            }
+            val said = recorded ?: return@withLock null
+            asking?.cancel()
+            scope.async { transcribe(said) }.also { asking = it }
         }
         val words = job?.await().orEmpty()
+        lock.withLock { recorded = null }
         if (words.isEmpty()) throw ComputerSpeech.Failure("No words were heard. Try again.")
         return words
     }
@@ -204,6 +215,7 @@ class ComputerPipe(private val transcribe: suspend (ByteArray) -> String) : Dict
         lock.withLock {
             closed = true
             audio = ByteArrayOutputStream()
+            recorded = null
             asking?.cancel()
             asking = null
         }

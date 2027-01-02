@@ -11,8 +11,13 @@
 // WebRTC starts playout only when a remote audio track arrives, so the
 // live browser and the simulator view, which never get one, leave the
 // audio session alone.
+//
+// The app may play in the background (UIBackgroundModes audio), for the
+// screen floating in Picture in Picture alone (`keep`): with no such window
+// the sound stops as the app leaves the screen, and comes back with it.
 
 import AVFoundation
+import UIKit
 import WebRTC
 
 final class ScreenAudioOut: NSObject, RTCAudioDevice, @unchecked Sendable {
@@ -32,8 +37,60 @@ final class ScreenAudioOut: NSObject, RTCAudioDevice, @unchecked Sendable {
     private var playoutInitialized = false
     private var playing = false
     private var changes: NSObjectProtocol?
+    /// On `queue`. The floating window wants the session, and the sound on
+    /// in the background (`keep`).
+    private var kept = false
+    private var inBackground = false
+    /// The session was made active for the floating window.
+    private var sessionOpened = false
     /// WebRTC's interleaved Int16 samples, before they become the engine's floats.
     private let scratch = UnsafeMutablePointer<Int16>.allocate(capacity: maxFrames * channels)
+
+    private override init() {
+        super.init()
+        let center = NotificationCenter.default
+        center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { [weak self] _ in
+            guard let self else { return }
+            queue.async { [self] in
+                inBackground = true
+                if !kept { silence() }
+            }
+        }
+        center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { [weak self] _ in
+            guard let self else { return }
+            queue.async { [self] in inBackground = false }
+            resume()
+        }
+        // A call ended: nothing else starts the sound again in the background.
+        center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: nil) { [weak self] note in
+            let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            guard raw.flatMap(AVAudioSession.InterruptionType.init(rawValue:)) == .ended else { return }
+            self?.resume()
+        }
+    }
+
+    /// The floating window (SystemPiP) is up, or about to be: the system
+    /// wants a .playback session for it, sound or no sound, and what the
+    /// computer plays goes on with the app in the background.
+    func keep(_ on: Bool) {
+        queue.async { [self] in
+            guard kept != on else { return }
+            kept = on
+            if on {
+                if !dictating, engine == nil { sessionOpened = openSession() }
+            } else if inBackground {
+                silence()
+            }
+        }
+    }
+
+    /// In the background with nothing of the computer's on screen.
+    private func silence() {
+        guard engine != nil || sessionOpened else { return }
+        stopEngine()
+        sessionOpened = false
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
 
     // MARK: RTCAudioDevice — the input side is never used.
 
@@ -106,7 +163,9 @@ final class ScreenAudioOut: NSObject, RTCAudioDevice, @unchecked Sendable {
         }
         queue.sync {
             stopEngine()
-            if wasPlaying {
+            if kept {
+                sessionOpened = true
+            } else if wasPlaying {
                 try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             }
         }
@@ -117,9 +176,10 @@ final class ScreenAudioOut: NSObject, RTCAudioDevice, @unchecked Sendable {
     /// (dictation's .record, a voice reply), if WebRTC still wants to play.
     func resume() {
         queue.async { [self] in
-            guard isPlaying else { return }
+            guard isPlaying || kept else { return }
             // Dictation is listening right now: leave its session alone.
             if dictating { return }
+            guard isPlaying else { sessionOpened = openSession(); return }
             if engine?.isRunning == true, AVAudioSession.sharedInstance().category == .playback { return }
             stopEngine()
             _ = startEngine()
@@ -134,8 +194,7 @@ final class ScreenAudioOut: NSObject, RTCAudioDevice, @unchecked Sendable {
     }
     private var dictating = false
 
-    private func startEngine() -> Bool {
-        guard let getPlayoutData = lock.withLock({ delegate?.getPlayoutData }) else { return false }
+    private func openSession() -> Bool {
         let session = AVAudioSession.sharedInstance()
         do {
             if session.category != .playback || !session.categoryOptions.contains(.mixWithOthers) {
@@ -146,6 +205,13 @@ final class ScreenAudioOut: NSObject, RTCAudioDevice, @unchecked Sendable {
             NSLog("[ScreenAudio] session: %@", error.localizedDescription)
             return false
         }
+        return true
+    }
+
+    private func startEngine() -> Bool {
+        // Off screen, with no floating window: it starts with the app's return.
+        if inBackground, !kept { return true }
+        guard let getPlayoutData = lock.withLock({ delegate?.getPlayoutData }), openSession() else { return false }
         guard let format = AVAudioFormat(
             standardFormatWithSampleRate: Self.sampleRate, channels: AVAudioChannelCount(Self.channels)
         ) else { return false }

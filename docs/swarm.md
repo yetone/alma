@@ -14,9 +14,9 @@ installs the `swarm` skill (`alma-swarm` in each agent's skills folder,
 `electron/swarm/skill.ts`); it tells the agent how to run the swarm with
 `alma swarm …`. The first `alma swarm add` makes that chat the coordinator.
 
-Members run Claude Code, Codex, pi or CodeBuddy Code: the coordinator's own
+Members run Claude Code, Codex, pi, CodeBuddy Code or Dim: the coordinator's own
 agent unless `alma swarm add … --agent <name>` says another. A CodeBuddy Code
-chat can be a member but has no `/swarm` of its own yet.
+or Dim chat can be a member but has no `/swarm` of its own yet.
 
 The skill stays out of `~/.agents/skills` (`skillStaysOut`): Antigravity CLI
 reads that folder too, and with Alma's `swarm` there beside its own `/swarm`
@@ -70,6 +70,23 @@ in — `{swarm:null}`, `{unchanged:true}`, or the snapshot (swarm, members,
 the last 600 posts, edges, channels, plan). Clients poll it every 2 s while
 the chat is open. The person acts with POST `/swarm/post {as:"you"}`,
 `/swarm/kill {as:"you"}`, `/swarm/end`.
+
+A swarm is kept by the Alma of the computer its chats run on. For a chat on
+another computer herdr is connected to (`hc:<machine>/t1`), these four routes
+ask that computer's Alma, through hc with curl on its own loopback
+(`server-go/internal/herdr/farswarm.go`). That Alma needs no update.
+
+- The answer comes back with the ids used here: panes and the swarm's own id
+  get `hc:<machine>/`, so a client sends them back as they are.
+- A computer that can't be asked is an error (502, 503), never
+  `{swarm:null}`: the client keeps what it shows. It is asked again after 5
+  seconds, then less often, up to 30.
+- "In no swarm" is good for 30 seconds, except in the 20 seconds after the
+  chat's relations to other chats changed.
+- No `swarm_changed` comes from there, so the desktop asks every 5 seconds
+  while there is none.
+- Not covered: a Windows computer (hc runs cmd there, not sh) and swarms left
+  to Node (`ALMA_NODE_SWARMS=1`).
 
 - **Strip** over the composer: a dot per member (working ones breathe), the
   title, who is at work, "Needs you", done/workers.

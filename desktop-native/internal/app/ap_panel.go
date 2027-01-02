@@ -471,9 +471,7 @@ func (a *App) apHeader(c *ui.Context, p *theme.Palette, s *apState, art *apArtif
 	if !gwmBareCorner() {
 		row.PaddingEnd(84.5) // windowChromeRightPadding: 6.5rem for the window controls
 	}
-	if full {
-		row.DragWindow()
-	}
+	row.DragWindow() // beside the chat too: it is the top of the window there
 	row.Children(func() {
 		ui.Row(c).Gap(9.75).AlignItems(ui.Center).Grow(1).Shrink(1).MinWidth(52).Clip().Children(func() {
 			if full && mac {

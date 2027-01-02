@@ -133,6 +133,14 @@ func inRepo(w http.ResponseWriter, r *http.Request, ws *workspace, g *git) error
 		httpx.Error(w, r, 400, "Choosing a repository isn't supported on a remote workspace")
 		return errRepoAnswered
 	}
+	if g.far != nil {
+		if !path.IsAbs(g.cwd) || !filepath.IsLocal(filepath.FromSlash(repo)) {
+			httpx.Error(w, r, 403, "Access denied: path traversal detected")
+			return errRepoAnswered
+		}
+		g.cwd = path.Join(g.cwd, repo)
+		return nil
+	}
 	rel := filepath.FromSlash(repo)
 	full, inside, unsure := containedPath(ws.Path(), rel, false, followAll)
 	if unsure || !inside || !filepath.IsLocal(rel) {
@@ -176,13 +184,25 @@ func (s *Service) gitRepos(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	if db == nil {
 		return errDefer
 	}
-	ws, err := s.lookup(w, r, db)
-	if err != nil || ws == nil {
-		return err
-	}
 	repos := []string{}
-	root := ws.Path()
-	if ws.RemoteHostID() == "" && filepath.IsAbs(root) {
+	at := func(string) *git { return nil }
+	var root string
+	if machine, dir, far := machineFolder(router.Param(r, "id")); far {
+		if s.Machine == nil {
+			httpx.Error(w, r, http.StatusServiceUnavailable, "herdr-core is not running")
+			return nil
+		}
+		there, err := machineRepos(s.Machine, machine, dir)
+		if err != nil {
+			httpx.Error(w, r, http.StatusBadGateway, err.Error())
+			return nil
+		}
+		repos = append(repos, there...)
+		at = func(p string) *git { return &git{cwd: path.Join(dir, p), far: machineRunner(s.Machine, machine)} }
+	} else if ws, err := s.lookup(w, r, db); err != nil || ws == nil {
+		return err
+	} else if root = ws.Path(); ws.RemoteHostID() == "" && filepath.IsAbs(root) {
+		at = func(p string) *git { return &git{cwd: filepath.Join(root, filepath.FromSlash(p))} }
 		if hasGit(root) {
 			repos = append(repos, "")
 		}
@@ -208,7 +228,7 @@ func (s *Service) gitRepos(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 			defer wg.Done()
 			four <- struct{}{}
 			defer func() { <-four }()
-			st, err := (&git{cwd: filepath.Join(root, filepath.FromSlash(p))}).status()
+			st, err := at(p).status()
 			if err != nil {
 				return
 			}

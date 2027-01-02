@@ -14,6 +14,8 @@
         "quit": "Alma を終了"
     },
     "personal": {
+        "topicMoved": "話題が変わったので、新しいチャットで続けます",
+        "topicBack": "前のチャット",
         "notice": {
             "approved": "許可しました。実行を続けています。",
             "denied": "断りました。",
@@ -215,6 +217,7 @@
             "loopMeta": "{{mins}} 分ごと · {{count}} 回目"
         },
         "linkMenu": {
+            "unknownAlma": "このリンクに対応するページは Alma にありません",
             "open": "リンクを開く",
             "openInApp": "内蔵ブラウザで開く",
             "openExternal": "システムのブラウザで開く",
@@ -224,6 +227,11 @@
         "sendAfterUpload": "アップロード完了後に送信",
         "uploadFailedRetry": "アップロード失敗 · 再試行",
         "retryUpload": "もう一度アップロード",
+        "attachFailedToast": "{{name}} を添付できませんでした。もう一度お試しください。",
+        "attachTooLarge": "{{name}} は上限の {{size}} を超えています。",
+        "attachUpdateOther": "{{name}} は 50 MB を超えています。{{host}} の Alma を更新すると、より大きなファイルを送れます。",
+        "theOtherComputer": "もう一台のコンピュータ",
+        "pasteImageUnreadable": "クリップボードの画像を読み取れませんでした。ファイルに保存してから添付してください。",
         "uploadFailedToast": "{{name}} をアップロードできませんでした。クリックして再試行します。",
         "uploadFailedBlocks": "アップロードできなかった画像があります。再試行するか削除してから送信してください。",
         "find": {
@@ -348,6 +356,7 @@
             "cancelQuote": "引用を外す",
             "notePlaceholder": "この部分への返信…"
         },
+        "replyInterrupted": "返信が中断されました",
         "responseInterrupted": "応答が中断されました。上の内容は不完全な可能性があります。続けるにはメッセージを送信してください。",
         "workedFor": "作業時間 {{duration}}",
         "backgroundAgentsRunning": "バックグラウンドで {{count}} 個のエージェントが実行中 · 完了後に自動で続行",
@@ -799,6 +808,7 @@
             "title": "スキル",
             "auto": "自動",
             "autoDesc": "メッセージに基づいて、最も適切なスキルを Alma が自動的に選択します。",
+            "pickedDesc": "このチャットではチェックしたスキルだけを使います。一度だけ使うには、メッセージで / を入力してください。",
             "selectAll": "すべて選択",
             "clearAll": "すべて解除",
             "bundled": "内蔵スキル",
@@ -1176,6 +1186,8 @@
             "overBudget": "明日までバックグラウンド実行を停止しています。",
             "noLimit": "上限なし",
             "report": "結果をメインのチャットに報告",
+            "newTopics": "話題が変わったら新しいチャットを始める",
+            "newTopicsHint": "前のチャットは「過去のチャット」に移ります。",
             "routeEmail": "新着メール",
             "autoHandle": "これらのメッセージで作業を始める",
             "autoHandleHint": "オフの場合は記録のみ",
@@ -1571,6 +1583,7 @@
             "chat": "チャット",
             "panel": "サイドパネル",
             "bots": "ボットとルーム",
+            "computers": "コンピュータ",
             "goals": "目標とループ",
             "openInEditor": "エディターで開く",
             "simulator": "シミュレーター",
@@ -1644,7 +1657,11 @@
             "autoResumeUsageLimit": "利用上限後に自動再開",
             "unreadOpens": "未読メッセージをクリックしたとき",
             "unreadOpensChat": "チャットを開く",
-            "unreadOpensInbox": "受信箱で表示する"
+            "unreadOpensInbox": "受信箱で表示する",
+            "openAtLaunch": "起動時に開く",
+            "openAtLaunchNew": "新しいチャット",
+            "openAtLaunchBot": "{{name}} とのチャット",
+            "inboxReminder": "受信箱の毎日のリマインダー"
         },
         "toolModel": {
             "title": "ツールモデル",
@@ -1779,6 +1796,7 @@
             "infographicEnabled": "インフォグラフィック可視化を有効にする",
             "companionEnabled": "コンパニオン人格",
             "sidebarAlmaCard": "サイドバー上部の Alma カード",
+            "sidebarAlmaSteady": "メインの会話を開いてもアバターの大きさを変えない",
             "autoSettle": {
                 "title": "非アクティブなスレッドを完了にする",
                 "description": "しばらく動きのない受信箱のスレッドを「完了」に移します。",
@@ -1880,6 +1898,7 @@
             "codeFontFamily": "コードフォント",
             "codeFontDefault": "デフォルト（Ioskeley Mono）",
             "fontSize": "フォントサイズ",
+            "chatFontSize": "チャットのフォントサイズ",
             "small": "小",
             "medium": "中",
             "large": "大",
@@ -1907,7 +1926,7 @@
             "useSystemCaretDesc": "入力エリアでカスタムアニメーションカーソルの代わりにネイティブのシステムカーソルを使用",
             "sidebarSwitcherTrack": "サイドバー切り替えの背景",
             "sidebarMergeAgents": "Alma のサイドバーに Herdr のエージェントを表示",
-            "foldLeadThreads": "リードのチャットを折りたたんでおく",
+            "foldLeadThreads": "子チャットを親チャットの下に折りたたんでおく",
             "botDMChatView": "ボットの DM を通常のチャット表示にする",
             "projectRecentLimit": "プロジェクトごとの最近のチャット数",
             "largeWindowCorners": "大きな角丸ウィンドウ（26px）",
@@ -2079,6 +2098,7 @@
                 "connectedNow": "接続中",
                 "lastSeen": "最終接続 {{when}}",
                 "justNow": "たった今",
+                "rename": "スマートフォンの名前を変更",
                 "remove": "スマートフォンを削除",
                 "removeTitle": "「{{name}}」を削除しますか？",
                 "removeDescription": "このスマートフォンはこのコンピュータにアクセスできなくなり、通知も届かなくなります。再び使うには、このページのペアリングコードをスキャンしてください。",
@@ -2338,6 +2358,10 @@
             "switchSidebar": {
                 "label": "サイドバーを切り替え",
                 "description": "Alma と Herdr のサイドバーを切り替えます"
+            },
+            "openInbox": {
+                "label": "受信箱を開く",
+                "description": "受信箱を開きます。もう一度押すと元の画面に戻ります"
             },
             "toggleWhisper": {
                 "label": "音声入力切替",
@@ -3276,14 +3300,14 @@
         },
         "chromeRelay": {
             "title": "ブラウザ拡張機能",
-            "regenerateConfirm": "認証トークンを作り直しますか？拡張機能は自分のフォルダから新しいトークンを読み込みます。別のフォルダから読み込んだ拡張機能は追加し直しが必要です。",
+            "regenerateConfirm": "認証トークンを作り直しますか？拡張機能は新しいトークンを Alma から自動で受け取ります。別のフォルダから読み込んだ拡張機能は追加し直しが必要です。",
             "connected": "接続済み",
             "disconnected": "未接続",
             "authToken": "認証トークン",
             "copied": "コピー済み",
             "copy": "コピー",
             "regenerate": "再生成",
-            "tokenDescription": "拡張機能が自分のフォルダから読み込みます。他人に教えないでください。",
+            "tokenDescription": "拡張機能が Alma から自動で受け取ります。他人に教えないでください。",
             "launchChrome": "起動",
             "launchDescription": "Chromium と Chrome for Testing で使えます。",
             "launchUnsupported": "Google Chrome ではこの方法は使えません。上の手順で追加してください。",
@@ -3750,7 +3774,6 @@
             "msgJoinedGroup": "ボットがグループチャットに参加しました",
             "msgLeftGroup": "ボットがグループチャットから退出しました",
             "errPickMember": "ボットメンバーを 1 人以上選択してください",
-            "msgDeletedRoom": "ルームを削除しました",
             "avatar": "アバター",
             "avatarFace": "ジオメトリ",
             "avatarEmoji": "絵文字",
@@ -3825,6 +3848,16 @@
             },
             "newBot": "新しいボット",
             "fromTemplate": "テンプレートから",
+            "roleFile": "ロールファイル",
+            "roleSearch": "検索、または GitHub のリンクを貼り付け…",
+            "roleImport": "{{from}} を読み込む",
+            "roleUpdate": "{{from}} を更新",
+            "roleRemove": "{{from}} を削除",
+            "roleNone": "GitHub のリンクを貼り付けるとロールファイルを読み込めます",
+            "roleErrMissing": "このリンクの公開リポジトリやブランチは GitHub にありません",
+            "roleErrMany": "ロールファイルが多すぎます。フォルダのリンクを使ってください。",
+            "roleErrEmpty": "このリンクにロールファイルはありません",
+            "roleErrNet": "GitHub に接続できません",
             "change": "変更",
             "personality": "性格",
             "chooseAnother": "別の画像を選ぶ…",
@@ -3866,6 +3899,7 @@
         "recordingElsewhere": "「{{title}}」に録音中。クリックで停止",
         "processing": "音声を処理中...",
         "modelNotDownloaded": "音声モデルがダウンロードされていません。設定 > 音声 でダウンロードしてください。",
+        "needsCloudHere": "このコンピュータには音声モデルがありません。接続先のコンピュータの 設定 > 音声 でクラウドプロバイダーを選んでください。",
         "noAudioData": "音声データがキャプチャされませんでした",
         "noSound": "マイクから無音しか届きませんでした。サウンド設定で入力デバイスを確認してください。",
         "noSpeech": "音声を認識できませんでした",
@@ -4273,6 +4307,8 @@
             "renameCategoryTitle": "カテゴリー名を変更",
             "namePlaceholder": "カテゴリー名",
             "emptyName": "カテゴリー名を入力してください",
+            "newChat": "カテゴリー内で新しいチャット",
+            "archiveChats": "中のチャットをアーカイブ",
             "deleteCategory": "カテゴリーを削除",
             "moveToCategory": "スマート分類",
             "moveToUncategorized": "未分類に移動"
@@ -4775,15 +4811,20 @@
             "unreadable": "パスを読み取れません：{{path}}",
             "failed": "Alma で開けませんでした：{{error}}"
         },
-        "deleteConfirm": "このプロジェクトを削除しますか？会話は削除されずプロジェクトと一緒に非表示になり、このフォルダを再びプロジェクトとして追加すると元に戻ります。プロジェクトフォルダもそのままです。",
+        "deleteConfirm": "このプロジェクトを削除しますか？会話は削除されずプロジェクトと一緒に非表示になり、「アーカイブしたプロジェクト」から復元できます。プロジェクトフォルダもそのままです。",
         "deleteFailed": "プロジェクトの削除に失敗しました",
         "deleteKeepThreads": {
             "menu": "プロジェクトを削除…",
             "title": "プロジェクト「{{name}}」を削除しますか？",
             "description": "Alma からプロジェクトを外すだけで、プロジェクトフォルダは削除されません。",
-            "descriptionWithThreads": "Alma からプロジェクトを外すだけです。{{count}} 件の会話は残りますがプロジェクトと一緒に非表示になり、このフォルダを再びプロジェクトとして追加すると元に戻ります。プロジェクトフォルダも削除されません。",
+            "descriptionWithThreads": "Alma からプロジェクトを外すだけです。{{count}} 件の会話は残りますが、プロジェクトと一緒に非表示になります。「設定 → プロジェクト」でプロジェクトを復元すると元に戻ります。プロジェクトフォルダも削除されません。",
             "confirm": "プロジェクトを削除"
         },
+        "deleted": "プロジェクトを削除しました",
+        "archivedProjects": "アーカイブしたプロジェクト",
+        "archivedChats": "{{count}} 件の会話",
+        "restore": "復元",
+        "alreadyAdded": "「{{name}}」はすでにプロジェクトです",
         "deleteDefaultForbidden": "デフォルトのプロジェクトは削除できません。",
         "noWorkspaces": "プロジェクトがありません",
         "searchProjects": "プロジェクトを検索…",
@@ -5328,7 +5369,8 @@
         "dockRestore": "元に戻す",
         "hdUnavailable": "このチャットのフォルダはここから開けません。",
         "hdMachineGone": "そのマシン上にはもうありません。",
-        "hdMachineFilesOnly": "{{machine}} で動いている会話は、ここではファイルのみ表示できます。",
+        "hdMachineFilesOnly": "{{machine}} で動いている会話は、ここではファイルと変更のみ表示できます。",
+        "hdMachineGitOld": "ここでコミットを見るには、{{machine}} に接続しているコンピューターの Alma を更新してください。",
         "changeKind": {
             "code": "コード",
             "tests": "テスト",
@@ -5345,8 +5387,6 @@
         },
         "resizeColumn": "ドラッグで幅を調整、ダブルクリックで自動幅に戻す",
         "railPin": "ツールバーを固定",
-        "dockPin": "このチャットで開いたままにする",
-        "dockUnpin": "固定を解除",
         "railUnpin": "ツールバーを自動的に隠す",
         "railShow": "ツールバーを表示",
         "showExplorer": "エクスプローラーを表示",
@@ -6782,8 +6822,8 @@
         },
         "onboard": {
             "title": "コーディングエージェントを設定",
-            "idleDetail": "Alma が Herdr Core とコーディングエージェントをインストールします。1〜2 分ほどかかります。",
-            "start": "設定する",
+            "idleDetail": "エージェントは Herdr Core の中で動くので、Alma を閉じても止まりません。",
+            "start": "インストール",
             "stoppedDetail": "起動すると、ここでコーディングエージェントを表示・実行できます。",
             "working": "設定しています…",
             "workingDetail": "1〜2 分ほどかかります。その間も Alma を使えます。",
@@ -6818,6 +6858,8 @@
                 "unsupported": "このコンピュータにはまだ対応していません",
                 "needs": "インストールに必要なものが不足しています",
                 "needsHint": "詳細を開いて確認するか、報告していただければサポートします。",
+                "admin": "Herdr Core が管理者として実行されています",
+                "adminHint": "管理者としてターミナルを開き、「hc server stop」を実行してから、もう一度お試しください。",
                 "failed": "問題が発生しました",
                 "failedHint": "もう一度お試しいただくか、詳細を添えて報告してください。"
             }
@@ -6966,7 +7008,21 @@
             "disconnected": "切断しました",
             "connect": "接続",
             "fullScreen": "フルスクリーン",
-            "exitFullScreen": "フルスクリーンを終了"
+            "exitFullScreen": "フルスクリーンを終了",
+            "pip": "ピクチャーインピクチャー",
+            "newWindow": "新しいウインドウで開く",
+            "bringBack": "元に戻す",
+            "inWindow": "別のウインドウで表示中",
+            "inPip": "ピクチャーインピクチャーで表示中",
+            "filesCount": "{{count}} 個のファイル",
+            "filesUpdate": "ファイルをコピーするには、相手のコンピュータの Alma を更新してください。",
+            "filesReady": "{{name}} を相手のコンピュータで貼り付けられます。",
+            "filesHere": "{{name}} をこのコンピュータで貼り付けられます。",
+            "filesFolders": "フォルダはコンピュータ間でコピーできません。先に圧縮してください。",
+            "filesFailed": "ファイルをコピーできませんでした。接続を確認してもう一度お試しください。",
+            "filesSending": "{{name}} を送信中 · {{percent}}",
+            "filesGetting": "{{name}} を取得中 · {{percent}}",
+            "filesOffer": "{{name}} を取得（{{size}}）"
         },
         "simulator": {
             "title": "シミュレータ",
@@ -7126,11 +7182,14 @@
             "loadFailed": "画像を読み込めませんでした。"
         },
         "stop": {
-            "failed": "停止できませんでした: {{error}}"
+            "failed": "停止できませんでした: {{error}}",
+            "doneCount": "{{count}} 件のエージェントを停止しました"
         },
         "delete": {
             "title": "「{{name}}」を削除しますか？",
             "description": "エージェントが終了し、このチャットはアーカイブや過去のセッションを含めて Alma から消えます。",
+            "titleMany": "{{count}} 件のチャットを削除しますか？",
+            "descriptionMany": "エージェントが終了し、これらのチャットはアーカイブや過去のセッションを含めて Alma から消えます。",
             "sessionRecord": "{{agent}} のセッション記録も削除",
             "action": "削除",
             "failed": "削除できませんでした：{{error}}"
@@ -7348,6 +7407,10 @@
         "lead": "Alma は専用のタブグループの中だけで動き、使用中のタブには触れません。",
         "yourTab": "あなたのタブ",
         "browser": "ブラウザ",
+        "addTo": "{{browser}} に追加",
+        "storeHint": "開いたページで Alma Browser を追加してください",
+        "byHand": "手動で追加",
+        "store": "ウェブストア",
         "step1": "拡張機能ページを開く",
         "step1Paste": "{{address}} をアドレスバーに貼り付ける",
         "step2": "右上の「デベロッパー モード」をオンにする",
@@ -7542,7 +7605,12 @@
             "enableDesc": "検証に通るまで自動で反復",
             "keepOrRevertShort": "改善を保持・悪化を戻す",
             "reviewGateDesc": "独立レビュアーが差分を検査",
-            "tracksDesc": "別々の worktree で並行探索"
+            "tracksDesc": "別々の worktree で並行探索",
+            "limits": "上限",
+            "limitAttempts": "試行回数",
+            "limitMinutes": "時間（分）",
+            "limitCost": "費用（USD）",
+            "limitCostDesc": "API 価格での見積もり。0 で無制限"
         },
         "runs": {
             "emptyTitle": "オートパイロットの実行はまだありません",
@@ -7735,6 +7803,8 @@
         "handoff": {
             "menu": "引き継ぐ…",
             "title": "引き継ぎ",
+            "to": "引き継ぎ先",
+            "newChat": "新しいチャット",
             "agent": "エージェント",
             "computer": "コンピュータ",
             "thisComputer": "このコンピュータ",
@@ -8118,6 +8188,11 @@
         "download": "ダウンロード"
     },
     "bots": {
+        "topics": {
+            "new": "新しいトピック",
+            "hide": "トピックを隠す",
+            "show": "トピックを表示"
+        },
         "responding": "{{name}} が応答中…",
         "errOpenDM": "ボット DM を開けませんでした：{{error}}",
         "newChat": {
@@ -8151,6 +8226,9 @@
             "pause": "一時停止",
             "pausedByUser": "ユーザーにより一時停止",
             "pausedReason": "一時停止：{{reason}}",
+            "rename": "ルーム名を変更",
+            "delete": "ルームを削除",
+            "deleteDesc": "ボットはこのルームでの作業をやめます。チャットとメッセージはチャット一覧に残ります。",
             "hideGoal": "目標を隠す",
             "showGoal": "目標を表示"
         },
@@ -8222,6 +8300,34 @@
         "openShareSettings": "共有設定"
     },
     "qq2006": {
+        "sfxCall": "呼び出し",
+        "sfxGlobal": "放送",
+        "sfxNudge": "ウィンドウを揺らす",
+        "preset": "エージェントが終わったら",
+        "presetClassic": "ピピッ",
+        "presetKnock": "ノック",
+        "presetQuiet": "鳴らさない",
+        "hornTip": "返信待ちの友だちへ",
+        "newChat": "新しいチャット",
+        "show": "QQショー",
+        "showTip": "この友だちの見た目を変える",
+        "showNone": "先に友だちのチャットを開いてください",
+        "tabClose": "タブを閉じる",
+        "toolFiles": "共有ファイル",
+        "toolChanges": "変更",
+        "toolSplitR": "横にもう一つチャットを開く",
+        "toolSplitD": "下にもう一つチャットを開く",
+        "toolMore": "その他のツール",
+        "statusWaiting": "{{count}}人が返信待ち！",
+        "statusGroup": "グループ: {{name}}",
+        "statusPlace": "グループ: {{name}}  ·  フォルダ: {{path}}",
+        "groupWaiting": "返信待ち",
+        "groupTyping": "入力中",
+        "groupFriends": "マイフレンド (Agents)",
+        "newsCount": "[新着{{count}}件]",
+        "tagWaiting": "[返信待ち]",
+        "tagNew": "[新着!]",
+        "tagTyping": "[入力中…]",
         "tagline": "今日もコードを書こう",
         "groupPrefix": "グループ: {{name}}",
         "online": "オンライン",
@@ -8248,7 +8354,7 @@
         "folderPrefix": "フォルダ: {{path}}",
         "statusOnline": "オンライン · 未読なし",
         "statusUnread": "未読 {{count}} 件",
-        "statusTyping": "{{count}} 件入力中…",
+        "statusTyping": "{{count}}人が入力中…",
         "statusWelcome": "QQ 2006 for Alma",
         "muteTip": "QQ 2006 効果音をミュート",
         "unmuteTip": "QQ 2006 効果音をオン",
@@ -8265,7 +8371,7 @@
         "switchSkin": "スキン",
         "sfxMsg": "ビープ",
         "sfxKnock": "ノック",
-        "sfxCough": "アラート"
+        "sfxCough": "せきばらい"
     },
     "lightbox": {
         "hintSingle": "スクロールで拡大縮小 · Esc で閉じる",
@@ -8277,27 +8383,46 @@
         "review": "未読",
         "older": "以前",
         "later": "後で",
+        "read": "既読",
         "allRead": "すべて既読にする",
         "empty": "対応待ちのものはありません",
+        "none": "すべて片付きました",
+        "tea": "お茶でも飲んでひと息どうぞ",
         "about": {
             "approval": "許可を求めています",
             "question": "質問があります",
-            "failed": "エラーで停止しました"
+            "failed": "エラーで停止しました",
+            "card": "承認待ちです"
         },
         "openChat": "チャットを開く",
         "done": "完了",
         "keepUnread": "未読のままにする",
+        "putBack": "受信箱に戻す",
         "undo": {
             "read": "「{{title}}」を既読にしました",
             "readCount_one": "{{count}} 件を既読にしました",
-            "readCount_other": "{{count}} 件を既読にしました"
+            "readCount_other": "{{count}} 件を既読にしました",
+            "away": "「{{title}}」を片付けました"
         },
         "silent": "何も書かずに終了しました。",
         "elsewhere": "もう受信箱にありません",
+        "away": "{{name}} に接続できません。つながったら回答できます。",
         "blind": "これは元のチャットでのみ回答できます。",
         "tooLate": "そのターンは終了したため、回答できません。",
         "expired": "そのターンは終了しました。回答は新しいメッセージとして送信されます。",
         "noAnswer": "回答しない",
-        "send": "送信"
+        "send": "送信",
+        "keepInReview": "レビューに残す",
+        "sendBack": "差し戻し：まだ足りないものは？",
+        "openCard": "カードを開く",
+        "pr": {
+            "fail": "チェック失敗",
+            "conflict": "コンフリクトあり",
+            "changes": "変更依頼あり",
+            "review": "レビュー待ち",
+            "merge": "マージ可能"
+        },
+        "waiting": "あなたの判断待ち {{count}} 件",
+        "toRead": "未読 {{count}} 件"
     }
 }

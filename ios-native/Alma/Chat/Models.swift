@@ -45,7 +45,7 @@ private struct ChatThreadFields: Sendable, Equatable {
     /// The bot this is (or was) the 1:1 chat of (metadata.botDm).
     var botDmId: String?
     /// The desktop GTD sidebar's status (`metadata.gtdStatus`): inbox,
-    /// todo, in_progress, done or archived. Inbox when unset.
+    /// todo, in_progress, done or archived. Unsorted when unset.
     var gtdStatus: String
     /// Thread labels it carries (`metadata.labelIds`).
     var labelIds: [String]
@@ -330,6 +330,16 @@ struct Workspace: Identifiable, Sendable, Equatable {
         remoteHostId = json["remoteHostId"]?.string.flatMap { $0.isEmpty ? nil : $0 }
     }
 
+    /// A folder on another of Herdr's machines (`hc machine`), which the
+    /// computer runs git in: no row of its own, the id names both
+    /// (server-go/internal/workspaces/machinegit.go).
+    static func onMachine(_ machine: String, folder: String) -> Workspace? {
+        let id = Data("\(machine)\u{0}\(folder)".utf8).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        return Workspace(["id": .string("machine~" + id), "path": .string(folder),
+                          "name": .string(folder.split(separator: "/").last.map(String.init) ?? folder)])
+    }
+
     /// `additionalPaths` as a list: a JSON-encoded string (or, should a
     /// server ever send it so, an array), repeats and blanks dropped.
     static func folders(_ raw: JSONValue?) -> [String] {
@@ -514,7 +524,7 @@ struct MessageMetadata: Sendable, Equatable {
     var reactions: [MessageReaction]
     var raw: JSONValue
 
-    /// The skills picked with `/` in the desktop composer
+    /// The skills picked with `/` in the composer
     /// (`metadata.slashSelectedSkills`): their `<name>` tokens in the text
     /// show as skill chips, as desktop's segmentUserText does.
     var slashSelectedSkills: Set<String> {
@@ -568,7 +578,7 @@ struct ChatMessage: Identifiable, Sendable, Equatable {
         createdAt = Date.fromISO(json["createdAt"]?.string) ?? Date.fromISO(json["timestamp"]?.string) ?? Date()
     }
 
-    init(optimisticId: String, threadId: String, text: String, files: [(mediaType: String, dataURL: String, filename: String)], replyTo: ReplyTo? = nil, voice: VoiceNote? = nil) {
+    init(optimisticId: String, threadId: String, text: String, files: [(mediaType: String, dataURL: String, filename: String)], replyTo: ReplyTo? = nil, voice: VoiceNote? = nil, skills: [NamedSkill] = []) {
         id = optimisticId
         self.threadId = threadId
         role = .user
@@ -582,6 +592,7 @@ struct ChatMessage: Identifiable, Sendable, Equatable {
         if let replyTo { meta["replyTo"] = replyTo.json }
         if let cite = replyTo?.cite { meta["cite"] = cite.json }
         if let voice { meta["voice"] = voice.json }
+        if !skills.isEmpty { meta["slashSelectedSkills"] = .array(skills.map(\.json)) }
         metadata = MessageMetadata(.object(meta))
         createdAt = Date()
     }

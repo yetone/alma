@@ -32,8 +32,6 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ProcessLifecycleOwner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +47,7 @@ import me.yetone.alma.app.NotifySettings
 import me.yetone.alma.app.PushCenter
 import me.yetone.alma.app.PushInfo
 import me.yetone.alma.app.Ring
+import me.yetone.alma.inbox.NoteOf
 import me.yetone.alma.support.Log
 import me.yetone.alma.support.Platform
 
@@ -116,6 +115,9 @@ object AgentNotifications {
         for (t in tags) if (posted.remove(t) != null) nm.cancel(t, id(t))
     }
 
+    /** Taken off the shade without this list. */
+    fun forget(tag: String?) { posted.remove(tag) }
+
     /** The panes of [model] another listed computer serves as its own. */
     private fun mirroredOf(model: AgentsModel): Set<String> {
         val fleet = AlmaApplication.app.agentFleet() ?: return emptySet()
@@ -141,7 +143,7 @@ object AgentNotifications {
             val tab = snap.tab(pane.tabID)
             if (snap.workspace(pane.workspaceID)?.let { model.isMuted(it) } == true) continue
             if (tab != null && model.isMuted(tab)) continue
-            val foreground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            val foreground = me.yetone.alma.app.AlmaFront.shown
             if (foreground && model.visiblePane == pane.id) continue
             val ring = NotifyGate.shared.local(NotifySettings.prefs, urgent = pane.agentStatus == AgentStatus.Blocked)
             if (ring == Ring.None) continue
@@ -200,7 +202,7 @@ object AgentNotifications {
     fun postRemote(paneId: String, title: String, body: String, category: String?, screen: String?, mac: String?, mesh: String? = null, quiet: Boolean = false) {
         val ring = NotifyGate.shared.remote(NotifySettings.prefs, NotifyGate.urgent("agent", category, null), quiet)
         if (ring == Ring.None) return
-        val foreground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        val foreground = me.yetone.alma.app.AlmaFront.shown
         val app = AlmaApplication.app
         val peer = app.peerPairing(mac)
         val model = peer?.let { app.peerAgents[it.id] } ?: app.agents
@@ -233,6 +235,7 @@ object AgentNotifications {
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
+            .addExtras(NoteOf(NoteOf.ref("", paneId), mac).bundle())
             .setContentIntent(PendingIntent.getActivity(context, nid, tap, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
         fun action(name: String, n: Int): Intent =
             Intent(context, AgentNotificationReceiver::class.java).setAction(name)
@@ -252,7 +255,7 @@ object AgentNotifications {
         // With the app open, a pane that finished is already on the agents
         // list: it goes to the shade without a sound or a banner. A pane that
         // needs you still rings (Discord: xiangri1124).
-        if (ring == Ring.Quiet || (actions == "done" && ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))) {
+        if (ring == Ring.Quiet || (actions == "done" && me.yetone.alma.app.AlmaFront.shown)) {
             b.setSilent(true).setPriority(NotificationCompat.PRIORITY_LOW)
         }
         try {

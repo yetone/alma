@@ -15,8 +15,7 @@ import UIKit
 enum TopPresenter {
     /// The page on top, to present over.
     static func top() -> UIViewController? {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        let scene = AppScenes.main
         guard var top = scene?.keyWindow?.rootViewController ?? scene?.windows.first?.rootViewController else { return nil }
         while let p = top.presentedViewController, !p.isBeingDismissed { top = p }
         return top
@@ -34,6 +33,8 @@ enum FullScreenVideo {
         let vc = PausingPlayerController()
         let player = AVPlayer(url: file)
         vc.player = player
+        vc.allowsPictureInPicturePlayback = false
+        OffScreenSound.hold(player)
         vc.modalPresentationStyle = .fullScreen
         vc.view.accessibilityIdentifier = "chat.video.fullscreen"
         top.present(vc, animated: true) { player.play() }
@@ -64,13 +65,14 @@ enum FileLink {
     }
 
     /// Opens the file over the page on top.
-    /// `app`: whose computer it is on, when not the one on screen.
-    @MainActor static func open(_ path: String, in app: AppModel? = nil) {
+    /// `app`: whose computer it is on, when not the one on screen;
+    /// `computer`, `machine`: an agent's, as its pane has them.
+    @MainActor static func open(_ path: String, in app: AppModel? = nil, on computer: String? = nil, machine: String? = nil) {
         guard let app = app ?? AppDelegate.app, let top = TopPresenter.top() else { return }
         Haptics.impact(.light)
         let host = UIHostingController(rootView: AnyView(EmptyView()))
         host.rootView = AnyView(
-            FileLinkSheet(path: path, close: { [weak host] in host?.dismiss(animated: true) })
+            FileLinkSheet(path: path, computer: computer, machine: machine, close: { [weak host] in host?.dismiss(animated: true) })
                 .environment(app)
         )
         top.present(host, animated: true)
@@ -81,6 +83,8 @@ enum FileLink {
 /// to the full-screen player instead.
 private struct FileLinkSheet: View {
     let path: String
+    let computer: String?
+    let machine: String?
     let close: () -> Void
     @Environment(AppModel.self) private var app: AppModel?
     @State private var source: SentFileSource?
@@ -132,18 +136,20 @@ private struct FileLinkSheet: View {
             }
         }
         .tint(Theme.accent)
+        .opensPictures()
         .sheet(item: $shared) { ActivitySheet(urls: $0.urls) }
         .task { await load() }
     }
 
     private func load() async {
         guard source == nil else { return }
-        guard let app, let route = AlmaAPI.backendImagePath(for: path) else {
+        guard let app else {
             failure = String(localized: "Not connected to your computer.")
             return
         }
+        let route = machine == nil ? AlmaAPI.fileRoute(path) : HerdrMedia.url(for: path, machine: machine)
         let downloads = SentDownloads.shared
-        let item = downloads.start(name: name, route: route, on: nil, in: app)
+        let item = downloads.start(name: name, route: route, on: computer, in: app)
         self.item = item
         let run = item.run
         // Closed before it is here: held, and the link goes on with it next time.

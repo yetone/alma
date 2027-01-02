@@ -194,12 +194,12 @@ func hdcCheckedModel(l herdr.AgentLaunch, st *herdr.AgentSettings, cur string, c
 }
 
 // hdcDefaultEffort is what the host takes for no level: the model's own
-// default (OpenCode's session without a variant).
+// default (OpenCode's session without a variant, Dim's without a level).
 const hdcDefaultEffort = "default"
 
 // hdcModelPickers draws the running chat's pickers for any agent with an
 // in-session model-switch capability (Claude Code, Codex, agy, pi, omp, grok;
-// Discord: Taichi94; OpenCode where the host switches it, X: @elespitter);
+// Discord: Taichi94; OpenCode and Dim where the host switches it, X: @elespitter);
 // false for any other, whose chip stays hdcComposerInfo's. While the agent
 // works the chips still name its model, and take no click. onModel is the
 // agent's own model screen, nil for one that has none in its "/" list.
@@ -220,7 +220,7 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 	a.hdcFetchModels(ps, d, agent, cwd)
 	opts := d.picker.opts
 	if spec.HostSwitches && !opts.Switch {
-		return false // the host can't switch it (OpenCode 1, an older Alma)
+		return false // the host can't switch it (OpenCode 1, no model set up in Dim, an older Alma)
 	}
 	// The transcript's model and effort (before a reply, what the session
 	// was started with), else what the agent's config starts it on. Apply
@@ -235,7 +235,7 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 		cur = st.ModelProvider + "/" + cur // two providers may have the same model
 	}
 	effort := st.CurrentEffort()
-	// OpenCode's session says when it is on no level: its model's default.
+	// OpenCode's and Dim's session says when it is on no level: its model's default.
 	if effort == "" && !(spec.HostSwitches && known) {
 		effort = opts.StartEffort(cur, "")
 	}

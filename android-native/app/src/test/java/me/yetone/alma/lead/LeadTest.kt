@@ -135,6 +135,7 @@ class LeadTest {
         assertEquals("Antigravity", LeadL.agent("agy"))
         assertEquals("Grok Build", LeadL.agent("grok"))
         assertEquals("CodeBuddy Code", LeadL.agent("codebuddy"))
+        assertEquals("Dim", LeadL.agent("dim"))
     }
 
     @Test fun handoffRequest() {
@@ -149,6 +150,21 @@ class LeadTest {
         assertNull(body["to"]?.get("computer"))
         assertEquals("keep going", body["note"]?.string)
         assertNull(LeadJson.handoffBody("alma:t", LeadHandoffTo("alma"), " ")["note"])
+    }
+
+    /** A linked conversation goes on: all that is said is which. */
+    @Test fun handsBack() {
+        val t = LeadJson.targets(JsonValue.parse("""{"agents":[],"computers":[{"id":"bbbb","label":"Mini","state":"online"}],"cwd":null,"projectId":null,"defaultAgent":"alma",
+            "back":[{"ref":"herdr:bbbb/p4","agent":"codex","kind":"herdr","computer":{"id":"bbbb","label":"Mini"},"title":"Fix CI","at":2,"open":{"pane":"p4"}},
+                    {"ref":"alma:t1","agent":"alma","kind":"alma","computer":null,"title":"","at":1,"open":{"threadId":"t1"}},{"title":"no ref"}]}"""))
+        assertEquals(listOf("herdr:bbbb/p4", "alma:t1"), t.back.map { it.ref })
+        assertEquals("Mini", t.back[0].computer?.label)
+        assertEquals(2, HandOff.mergeComputerAgents(t, t, "bbbb").back.size)
+        val body = LeadJson.handoffBody("alma:c1", LeadHandoffTo(ref = "alma:t1"), " ")
+        assertEquals("alma:t1", body["to"]?.get("ref")?.string)
+        assertNull(body["to"]?.get("agent"))
+        assertNull(body["note"])
+        assertTrue("an older computer says none", LeadJson.targets(JsonValue.parse("""{"agents":[]}""")).back.isEmpty())
     }
 
     @Test fun states() {

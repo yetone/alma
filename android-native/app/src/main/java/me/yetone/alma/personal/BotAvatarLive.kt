@@ -406,8 +406,13 @@ fun me.yetone.alma.app.AppModel.botMood(bot: BotProfile): BotMood {
     val dm = bot.dmThreadId
     if (dm != null && dm in generatingIds) return BotMood.THINKING
     if (bots.speakingByThread.any { (tid, a) -> a.botId == bot.id && tid in generatingIds }) return BotMood.THINKING
-    if (dm == null || visibleThread?.threadId == dm || dm !in newReplies.unseen || shouldSuppressLeadChildUnread(dm)) return BotMood.IDLE
-    return if (dm in failedReplies) BotMood.ERROR else BotMood.NOTIFY
+    val topics = bots.topicIds(bot)
+    if (topics.any { it in generatingIds }) return BotMood.THINKING
+    val news = (listOfNotNull(dm) + topics).filter {
+        visibleThread?.threadId != it && it in newReplies.unseen && !shouldSuppressLeadChildUnread(it)
+    }
+    if (news.isEmpty()) return BotMood.IDLE
+    return if (news.any { it in failedReplies }) BotMood.ERROR else BotMood.NOTIFY
 }
 
 /** A room member's: thinking while it has the floor, asleep while the room is paused. */

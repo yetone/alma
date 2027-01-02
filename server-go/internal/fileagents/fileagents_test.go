@@ -3,6 +3,7 @@ package fileagents
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -97,5 +98,38 @@ func TestMentionPrefixAndAliases(t *testing.T) {
 		if IsAliasQuery(no) {
 			t.Errorf("IsAliasQuery(%q) = true, want false", no)
 		}
+	}
+}
+
+// Role collections name their files as people write them.
+func TestNamesAsPeopleWriteThem(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, ".claude", "agents")
+	for file, name := range map[string]string{
+		"engineering/a.md": "Frontend Developer",
+		"engineering/b.md": "macOS Spatial/Metal Engineer",
+		"design/c.md":      "Agentic Identity & Trust Architect",
+		"design/d.md":      "小红书运营",
+		"bad/e.md":         "two  spaces",
+		"bad/f.md":         `quoted "name"`,
+		"bad/g.md":         "tick `rm`",
+		"bad/h.md":         "a [link](x)",
+		"bad/i.md":         strings.Repeat("long ", 17) + "name",
+	} {
+		writeTestFile(t, filepath.Join(dir, filepath.FromSlash(file)), "---\nname: "+name+"\ndescription: Does it.\n---\nYou are "+name+".\n")
+	}
+	empty := ""
+	roots := Roots{Home: home, ClaudeConfigDir: &empty}
+	var got []string
+	for _, f := range Discover(roots) {
+		got = append(got, f.Name)
+	}
+	slices.Sort(got)
+	want := []string{"Agentic Identity & Trust Architect", "Frontend Developer", "macOS Spatial/Metal Engineer", "小红书运营"}
+	if !slices.Equal(got, want) {
+		t.Errorf("found %q, want %q", got, want)
+	}
+	if f := Find("frontend developer", roots); f == nil || f.Body != "You are Frontend Developer." {
+		t.Errorf("Find = %+v", f)
 	}
 }

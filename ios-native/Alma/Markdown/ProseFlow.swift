@@ -157,6 +157,9 @@ final class ProseFlow {
     /// All of it is out and nothing more comes.
     private(set) var settled = false
 
+    /// The model's thinking: plain words in pieces (ThinkingFlow), not the
+    /// blocks of a Markdown reply.
+    @ObservationIgnored private let words: Bool
     @ObservationIgnored private var text: String?
     @ObservationIgnored private var streaming = false
     @ObservationIgnored private var native = true
@@ -179,6 +182,23 @@ final class ProseFlow {
     @ObservationIgnored private var link: CADisplayLink?
     @ObservationIgnored private var visible = false
     @ObservationIgnored private var ticked = 0.0
+    /// The front is under the window, where nobody reads: the text is put
+    /// down whole once a second, and not at every line, each of which has the
+    /// list lay out its rows again.
+    @ObservationIgnored private(set) var resting = false
+    /// The text that came since.
+    @ObservationIgnored private var waiting: String?
+    @ObservationIgnored private var caught = 0.0
+    @ObservationIgnored private var looked = 0.0
+    @ObservationIgnored private var timer: Timer?
+    /// Tests have no window.
+    @ObservationIgnored var below: (() -> Bool?)?
+
+    /// This far under the window's edge, so that a reader on the way back
+    /// finds it written.
+    static let margin: CGFloat = 240
+    static let restBeat = 1.0
+    static let lookBeat = 0.1
 
     /// iOS versions whose SwiftUI text was checked line by line against
     /// ProseLayout (ProseParityTests).
@@ -190,6 +210,8 @@ final class ProseFlow {
         return false
     }()
 
+    init(words: Bool = false) { self.words = words }
+
     private static func now() -> Double { CACurrentMediaTime() }
 
     // MARK: text
@@ -198,14 +220,21 @@ final class ProseFlow {
     /// stands at once, and only what comes after flows.
     func set(_ new: String, streaming: Bool, whole: Bool, native: Bool, typeSize: DynamicTypeSize, now: Double = ProseFlow.now()) {
         let first = text == nil
-        guard first || new != text || streaming != self.streaming || native != self.native || typeSize != self.typeSize else { return }
+        guard first || new != (waiting ?? text) || streaming != self.streaming || native != self.native || typeSize != self.typeSize else { return }
         let look = native != self.native || typeSize != self.typeSize
+        let unseen = resting && isBelow
+        if unseen, streaming, self.streaming, !look {
+            waiting = new
+            return run()
+        }
+        resting = false
+        waiting = nil
         self.native = native
         self.typeSize = typeSize
         if self.streaming, !streaming { pace.finish(at: now) }
         self.streaming = streaming
         if first || new != text || look || (held && !streaming) { take(new, now: now) }
-        if first, whole {
+        if (first && whole) || unseen {
             jump()
         } else if !streaming {
             pace.finish(at: now)
@@ -220,7 +249,8 @@ final class ProseFlow {
         let old = blocks, oldSizes = sizes
         // Where the front is, in characters of the block's source.
         let done = fraction * (sizes.indices.contains(at) ? sizes[at] : 0)
-        blocks = MarkdownCache.blocks(new, streaming: true)
+        blocks = words ? ThinkingPieces.cut(new).enumerated().map { MarkdownBlock(id: $0, text: $1, kind: .prose) }
+            : MarkdownCache.blocks(new, streaming: true)
         sizes = blocks.enumerated().map { i, b in i < old.count && old[i].text.utf8.count == b.text.utf8.count && old[i].text == b.text ? oldSizes[i] : Double(b.text.count) }
         guard !blocks.isEmpty else {
             at = 0
@@ -267,6 +297,7 @@ final class ProseFlow {
     private func doc(_ i: Int) -> (ProseDoc, growing: String?)? {
         held = false
         guard native, blocks[i].kind == .prose else { return nil }
+        if words { return (.words(blocks[i].text, font: ThinkingLook().font(typeSize), colour: ThinkingLook.colour), nil) }
         let all = blocks[i].text, metrics = metrics
         guard streaming, i == blocks.count - 1 else {
             return ProseDoc.make(MarkdownCache.rewritten(all), size: metrics.size, metrics: metrics).map { ($0, nil) }
@@ -396,6 +427,55 @@ final class ProseFlow {
     func appear(_ on: Bool) {
         visible = on
         ticked = Self.now()
+        if on, resting { wake(ticked) }
+        run()
+    }
+
+    /// Whether the block the front is in is out of sight under the window.
+    /// One whose view is not made yet is where the last was; where code or a
+    /// table stands is not known here, so they are written as ever.
+    private var isBelow: Bool {
+        guard let live = lives[at] else { return false }
+        if let below { return below() ?? resting }
+        guard let view = live.view, let window = view.window else { return resting }
+        let box = view.convert(view.bounds, to: nil), edge = window.bounds.maxY
+        return box.minY > edge && box.maxY > edge + Self.margin
+    }
+
+    /// Stops the clock while the front is below; true when it has.
+    func rest(_ now: Double) -> Bool {
+        guard streaming, !resting, now - looked >= Self.lookBeat else { return false }
+        looked = now
+        guard isBelow else { return false }
+        resting = true
+        caught = now
+        jump()
+        publish(now)
+        run()
+        return true
+    }
+
+    /// While it rests: is the reader back, and is it time for what came?
+    func beat(_ now: Double) {
+        guard resting, let new = waiting else { return run() }
+        guard isBelow else { return wake(now) }
+        guard now - caught >= Self.restBeat else { return run() }
+        caught = now
+        waiting = nil
+        take(new, now: now)
+        jump()
+        publish(now)
+        run()
+    }
+
+    /// The reader is back: what came since flows in as ever.
+    private func wake(_ now: Double) {
+        resting = false
+        if let new = waiting {
+            waiting = nil
+            take(new, now: now)
+            publish(now)
+        }
         run()
     }
 
@@ -406,7 +486,21 @@ final class ProseFlow {
     }
 
     private func run() {
-        let on = visible && busy
+        let beats = visible && resting && waiting != nil
+        if beats, timer == nil {
+            let t = Timer(timeInterval: Self.lookBeat, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.timer = nil
+                    self?.beat(Self.now())
+                }
+            }
+            RunLoop.main.add(t, forMode: .common)
+            timer = t
+        } else if !beats, let t = timer {
+            t.invalidate()
+            timer = nil
+        }
+        let on = visible && busy && !resting
         if on, link == nil {
             let l = CADisplayLink(target: Ticker(self), selector: #selector(Ticker.tick))
             // The gradient's sweep, not motion: 60 is smooth.
@@ -430,6 +524,7 @@ final class ProseFlow {
             let now = CACurrentMediaTime()
             let dt = now - flow.ticked
             flow.ticked = now
+            if flow.rest(now) { return }
             flow.tick(dt, now: now)
         }
     }

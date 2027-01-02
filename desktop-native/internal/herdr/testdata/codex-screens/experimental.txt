@@ -1,0 +1,32 @@
+› hello there
+/ps
+
+Background terminals
+
+  • No background terminals running.
+
+• Current working directory: /Volumes/Example Outer Disk 2TB One/dev/tmp-ux/cxq/work
+
+■ Could not generate a recap. Please try again.
+
+• Model changed to gpt-6-sol medium for Plan mode.
+
+• Model changed to gpt-6-sol default for Default mode.
+
+• Service tier set to default
+
+
+  Experimental features
+  Checked features are configured on. Some experimental features take effect only in new tasks or
+  after restarting the Codex server.
+
+
+› [ ] Bundled tools in login shells  Keep bundled tools such as ripgrep available when login shell
+                                     startup resets PATH.
+  [ ] Network proxy                  Apply network proxy restrictions to sandboxed sessions that
+                                     already have network access.
+  [ ] System proxy                   Use macOS or Windows system proxy settings for Codex requests.
+  [ ] Prevent sleep while running    Keep your computer awake while Codex is running a thread.
+
+
+  space toggle · enter save · esc cancel

@@ -3,6 +3,7 @@ package me.yetone.alma.personal
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import me.yetone.alma.networking.ApiError
 import me.yetone.alma.support.JsonValue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -413,5 +414,45 @@ class BotsApiTest {
     @Test fun decodesBotProactive() {
         assertTrue(BotProfile.from(json("""{"id": "writer", "name": "Writer", "proactive": true}"""))!!.proactive)
         assertFalse(BotProfile.from(json("""{"id": "writer", "name": "Writer"}"""))!!.proactive)
+    }
+
+    @Test
+    fun roleFilesAreReadAndSearched() {
+        val roles = listOf(
+            """{"name":"Backend Architect","description":"Designs APIs","source":"user"}""",
+            """{"name":"studio:Reality Checker","description":"Asks for proof","source":"plugin"}""",
+            """{"name":"小红书运营","description":"选题 for a backend team"}""",
+            """{"description":"no name"}""",
+        ).mapNotNull { BotRole.from(JsonValue.parse(it)!!) }
+        assertEquals(listOf("Backend Architect", "Reality Checker", "小红书运营"), roles.map { it.name })
+        assertEquals("studio:Reality Checker", roles[1].file)
+        // Names first, then what the files say.
+        assertEquals(listOf(roles[0], roles[2]), BotRole.matching(" backend ", roles))
+        assertEquals(listOf(roles[2]), BotRole.matching("选题", roles))
+        assertEquals(roles, BotRole.matching("", roles))
+    }
+
+    /** A GitHub link in the search is for a repository; an older computer
+     *  says nothing of the ones it has, and is offered no link. */
+    @Test
+    fun roleFilesFromAGitHubLink() {
+        mapOf(
+            "https://github.com/me/team" to "me/team",
+            " github.com/me/team/tree/main/design " to "me/team",
+            "https://www.github.com/me/team.git?tab=readme" to "me/team",
+            "https://raw.githubusercontent.com/me/team/main/a/b.md" to "me/team",
+            "https://github.com/me" to null,
+            "https://gitlab.com/me/team" to null,
+            "me/team" to null,
+            "前端 github" to null,
+            "" to null,
+        ).forEach { (text, want) -> assertEquals(text, want, BotRole.repository(text)) }
+        assertEquals(null, BotRoleFiles.from(json("""{"roles":[]}""")).repositories)
+        val files = BotRoleFiles.from(json("""{"roles":[{"name":"A"}],"collections":[{"from":"me/team","count":1}]}"""))
+        assertEquals(listOf("A"), files.roles.map { it.name })
+        assertTrue(files.has("Me/Team"))
+        assertFalse(files.has("me/other"))
+        assertEquals("why", BotRoleFiles.reason(ApiError(500, "why")))
+        assertEquals("No role files behind this link", BotRoleFiles.reason(ApiError(422, "why")))
     }
 }

@@ -537,6 +537,9 @@ func (a *App) bpHostName(w *bpWs) string {
 	if sel := a.hdcSelection(); sel != nil && sel.HostID == w.host && sel.HostName != "" {
 		return sel.HostName
 	}
+	if _, machine, ok := strings.Cut(w.host, "/"); ok {
+		return machine
+	}
 	return w.host
 }
 
@@ -578,7 +581,7 @@ func (a *App) bpSession(envID string) *mygo.Session {
 		name = "alma-browser-env-" + envID
 	}
 	if a.rcRemote() {
-		name = rcNetSessionName(a.rc.host, envID) // rc_net.go: through that computer
+		name = rcNetSessionName(a.rcComputer(), envID) // rc_net.go: through that computer
 	}
 	sess := mygo.NewSession(name)
 	s.sessions[envID] = sess
@@ -608,7 +611,7 @@ func (a *App) bpEnsureView(w *bpWs, t *bpTab) {
 	sess := a.bpSessionOn(w.host, env)
 	remote := ""
 	if a.rcRemote() {
-		remote = a.rc.host
+		remote = a.rcComputer()
 	} else if w.host != "" {
 		remote = w.host // a remote herdr pane's workspace (bpSetHost)
 	}

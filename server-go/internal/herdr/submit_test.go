@@ -6,6 +6,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // submit.test.ts in Go. X: @Lemo369: a message sometimes failed with no
@@ -56,7 +57,7 @@ func TestComposerHolds(t *testing.T) {
 // Codex's input box until Send was pressed in its terminal: Codex folded
 // the paste into [Pasted Content 1288 chars] and the Enter after it was
 // lost (seen in codex-cli 0.172 under tmux).
-func codexBox(held string) string {
+func codexHolding(held string) string {
 	return strings.Join([]string{"› fix the build", "", "• On it.", "", "  Worked for 1s • 3:08 PM", "", "", "› " + held, "", "  GPT-5.6-Luna high · ~/project", "  ← for agents · ? for shortcuts"}, "\n")
 }
 
@@ -65,9 +66,9 @@ func TestComposerHoldsCodex(t *testing.T) {
 		screen, text string
 		want         bool
 	}{
-		{codexBox("[Pasted Content 1288 chars]"), strings.Repeat("第1行\n", 40), true},
-		{codexBox("看一下这个函数为什么\n  会失败"), "看一下这个函数为什么会失败", true},
-		{codexBox("Ask Codex to do anything"), "fix the build", false},
+		{codexHolding("[Pasted Content 1288 chars]"), strings.Repeat("第1行\n", 40), true},
+		{codexHolding("看一下这个函数为什么\n  会失败"), "看一下这个函数为什么会失败", true},
+		{codexHolding("Ask Codex to do anything"), "fix the build", false},
 		// The talk above repeats it after a ›, with Codex's answer under it.
 		{strings.Join([]string{"› fix the build", "", "• On it."}, "\n"), "fix the build", false},
 	} {
@@ -217,6 +218,52 @@ func TestEnsureSubmitted(t *testing.T) {
 			t.Fatal(got, err)
 		}
 	})
+	// What the screens of an agent already at work say, one a read, the
+	// last of them over and over; each Enter goes on to the next list.
+	busy := func(text string, lists ...[]string) (pressed bool, enters int, err error) {
+		n := 0
+		io := SubmitIO{
+			Busy: true,
+			Read: func() (string, bool) {
+				l := lists[min(enters, len(lists)-1)]
+				s := l[min(n, len(l)-1)]
+				n++
+				return s, s != "-"
+			},
+			Enter: func() error { enters++; n = 0; return nil },
+			Sleep: func(int) {},
+		}
+		pressed, err = EnsureSubmitted(io, text, SubmitSettleMS)
+		return pressed, enters, err
+	}
+	held, free := codexRuled("", "› second task"), codexRuled("", codexEmptyBox)
+	waits := codexRuled("• Messages to be submitted after next tool call (press esc to interrupt and send immediately)\n  ↳ second task", codexEmptyBox)
+	t.Run("an agent at work took it: its box is empty and stays so", func(t *testing.T) {
+		if p, n, err := busy("second task", []string{free, waits}); p || n != 0 || err != nil {
+			t.Fatal(p, n, err)
+		}
+	})
+	t.Run("an agent at work kept it in its box (alma-releases#1168)", func(t *testing.T) {
+		if p, n, err := busy("second task", []string{held}, []string{waits}); !p || n != 1 || err != nil {
+			t.Fatal(p, n, err)
+		}
+		// Drawn a moment late, or the screen can't be read at first.
+		if p, n, err := busy("second task", []string{"-", "", free, free, held}, []string{waits}); !p || n != 1 || err != nil {
+			t.Fatal(p, n, err)
+		}
+	})
+	t.Run("an agent at work whose screen shows no box is left alone", func(t *testing.T) {
+		if p, n, err := busy("second task", []string{"• Working\n\n› 1. Yes\n  2. No\nx"}); p || n != 0 || err != nil {
+			t.Fatal(p, n, err)
+		}
+	})
+	t.Run("an agent at work that never takes it: said so", func(t *testing.T) {
+		_, n, err := busy("second task", []string{held})
+		var re *RPCError
+		if !errors.As(err, &re) || re.Code != "not_submitted" || n != SubmitTries {
+			t.Fatal(n, err)
+		}
+	})
 	t.Run("an empty message is not looked at", func(t *testing.T) {
 		a := newSubmitAgent("", math.Inf(1))
 		if got, err := EnsureSubmitted(a.io, " \n", 0); got || err != nil || a.reads != 0 {
@@ -315,5 +362,41 @@ func TestSubmitComposerDraftAndClear(t *testing.T) {
 	}
 	if got := ClearDraftBytes("line1\nline2", false); got != "\x15\x0b\x7f\x0b\x15\x0b" {
 		t.Fatalf("multi-line clear = %q", got)
+	}
+}
+
+// Dim makes a file of a paste of 201 characters or of four lines, and its
+// model reads the file's name: a brief goes in as several short pastes.
+func TestDimPaste(t *testing.T) {
+	for in, want := range map[string]string{
+		"hi":            "\x1b[200~hi\x1b[201~",
+		"a\r\nb\nc":     "\x1b[200~a\nb\nc\x1b[201~",
+		"a\nb\nc\nd":    "\x1b[200~a\nb\nc\x1b[201~\x1b[200~\nd\x1b[201~",
+		"\n\n\n\n":      "\x1b[200~\n\n\x1b[201~\x1b[200~\n\n\x1b[201~",
+		"a\x1b[201~\nb": "\x1b[200~a[201~\nb\x1b[201~",
+	} {
+		if got := DimPaste(in); got != want {
+			t.Errorf("DimPaste(%q) = %q, want %q", in, got, want)
+		}
+	}
+	long := strings.Repeat("字", 450) + "\n- one\n- two\n\n" + strings.Repeat("x y ", 120) + "\nend"
+	parts := bracketedPaste.FindAllStringSubmatch(DimPaste(long), -1)
+	joined := ""
+	for _, p := range parts {
+		joined += p[1]
+		if n := utf8.RuneCountInString(p[1]); n == 0 || n > 200 || strings.Count(p[1], "\n") > 2 {
+			t.Errorf("a part of %d characters, %d breaks", n, strings.Count(p[1], "\n"))
+		}
+	}
+	if joined != long || len(parts) < 5 {
+		t.Errorf("%d parts, joined %q", len(parts), joined)
+	}
+	if got := DimPastes("\x1b[200~a\nb\nc\nd\x1b[201~\r"); got != "\x1b[200~a\nb\nc\x1b[201~\x1b[200~\nd\x1b[201~\r" {
+		t.Errorf("DimPastes %q", got)
+	}
+	for _, same := range []string{"\x1b[200~one line\x1b[201~x", "a\nb\nc\nd", "\x1b[200~" + strings.Repeat("x\n", 15000) + "\x1b[201~"} {
+		if got := DimPastes(same); got != same {
+			t.Errorf("changed %.40q to %.40q", same, got)
+		}
 	}
 }

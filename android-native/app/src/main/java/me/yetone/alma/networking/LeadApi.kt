@@ -72,10 +72,14 @@ data class LeadAsk(
     val questions: List<Question>,
 ) {
     /** AskUserQuestion, a tool's approval, or the choice on an agent's screen. */
-    enum class Source(val raw: String) { Question("question"), Approval("approval"), Screen("screen") }
+    enum class Source(val raw: String) { Question("question"), Approval("approval"), Screen("screen"), Legion("legion"), Run("run") }
 
     /** What an option does, where Alma knows. */
-    enum class Kind(val raw: String) { AllowOnce("allow_once"), AllowAlways("allow_always"), Deny("deny"), Text("text") }
+    enum class Kind(val raw: String) {
+        AllowOnce("allow_once"), AllowAlways("allow_always"), Deny("deny"), Text("text"),
+        // What a squad on hold waits for, and a board's stopped run.
+        Raise("raise"), End("end"), OnceMore("once_more"), Withdraw("withdraw"), Resume("resume"), Stop("stop"),
+    }
 
     data class Option(val label: String, val detail: String = "", val kind: Kind? = null, val checked: Boolean = false)
 
@@ -96,7 +100,7 @@ data class LeadAsk(
     val line: String
         get() {
             fun one(s: String) = s.split(spaces).filter { it.isNotEmpty() }.joinToString(" ")
-            if (source == Source.Question) questions.firstOrNull { it.text.isNotEmpty() }?.let { return one(it.text) }
+            if (source == Source.Question || source == Source.Legion || source == Source.Run) questions.firstOrNull { it.text.isNotEmpty() }?.let { return one(it.text) }
             val parts = listOf(title, code).map(::one).filter { it.isNotEmpty() }
             return if (parts.isEmpty()) one(questions[0].text) else parts.joinToString(" · ")
         }
@@ -166,18 +170,23 @@ data class LeadTargets(
     val projectId: String?,
     val defaultAgent: String,
     val computer: String? = null,
+    /** The conversations this one is linked to by a handoff, the newest
+     *  first: each can go on itself. Older computers say none. */
+    val back: List<LeadLinkRef> = emptyList(),
 )
 
 data class LeadHandoffResult(val target: LeadLinkRef, val child: LeadChild?)
 
-/** Where a handoff goes: POST /api/lead/handoff's `to`. */
+/** Where a handoff goes: POST /api/lead/handoff's `to`. With [ref], a linked
+ *  conversation ([LeadTargets.back]) goes on and nothing else is said. */
 data class LeadHandoffTo(
-    val agent: String,
+    val agent: String = "",
     val computer: String? = null,
     val cwd: String? = null,
     val workspace: String? = null,
     val projectId: String? = null,
     val model: String? = null,
+    val ref: String? = null,
 )
 
 object LeadJson {
@@ -315,10 +324,11 @@ object LeadJson {
         projectId = j?.get("projectId").str(),
         defaultAgent = j?.get("defaultAgent").str() ?: "alma",
         computer = j?.get("computer").str(),
+        back = j?.get("back")?.array.orEmpty().mapNotNull(::linkRef),
     )
 
     fun handoffBody(from: String, to: LeadHandoffTo, note: String?): JsonValue {
-        val target = buildList<Pair<String, Any?>> {
+        val target = if (to.ref != null) listOf<Pair<String, Any?>>("ref" to to.ref) else buildList<Pair<String, Any?>> {
             add("agent" to to.agent)
             to.computer?.let { add("computer" to it) }
             to.cwd?.takeIf { it.isNotBlank() }?.let { add("cwd" to it.trim()) }

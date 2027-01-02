@@ -66,6 +66,8 @@ class LeadShotTest {
         /** The thread's row now, and the last answer sent. */
         var asking = "{}"
         var answered = ""
+        /** The linked conversations Hand off offers. */
+        var back = "[]"
         override val displayName = "test"
         override val isEncrypted = false
         override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse {
@@ -74,7 +76,7 @@ class LeadShotTest {
                     {"agents":[{"id":"alma","label":"Alma","installed":true},{"id":"claude","label":"Claude Code","installed":true},
                       {"id":"codex","label":"Codex","installed":true},{"id":"pi","label":"pi","installed":false},{"id":"agy","label":"agy","installed":false}],
                      "computers":[{"id":"a1b2c3d4e5f60718","label":"MacBook Pro","state":"online"},{"id":"ffff000011112222","label":"Mac mini","state":"online"}],
-                     "cwd":"/Users/me/src/site","projectId":null,"defaultAgent":"claude"}
+                     "cwd":"/Users/me/src/site","projectId":null,"defaultAgent":"claude","back":$back}
                 """
                 path.startsWith("/api/lead/detail") -> """{"child":$asking,"says":${JsonValue.Str(SAYS).text},"pr":${JsonValue.parse(asking)?.get("pr")?.text ?: PR}}"""
                 path == "/api/lead/answer" -> {
@@ -242,6 +244,35 @@ class LeadShotTest {
             dark = scheme == "dark"
             save("lead-handoff-$scheme")
         }
+    }
+
+    /** A conversation handed off before: it can go back to the other one. */
+    @Test fun handBack() {
+        Computer.back = """[{"ref":"herdr:p6","agent":"claude","kind":"herdr","computer":null,"title":"Fix the upload test","at":2,"open":{"pane":"p6"}},
+            {"ref":"herdr:ffff000011112222/p2","agent":"codex","kind":"herdr","computer":{"id":"ffff000011112222","label":"Mac mini"},
+             "title":"Measure how long the first picture takes on a slow line","at":1,"open":{"pane":"p2"}}]"""
+        val app = AppModel()
+        var dark by mutableStateOf(false)
+        rule.setContent {
+            CompositionLocalProvider(LocalDark provides dark, LocalApp provides app) {
+                ProvideGlass {
+                    Box(Modifier.fillMaxSize().background(Theme.Surface.background))
+                    HandOffSheet(Computer, "herdr:p1", onDismiss = {}, onDone = {})
+                }
+            }
+        }
+        rule.waitUntil(10_000) { rule.onAllNodes(hasText("Fix the upload test")).fetchSemanticsNodes().isNotEmpty() }
+        for (scheme in listOf("light", "dark")) {
+            dark = scheme == "dark"
+            save("lead-handback-new-$scheme")
+        }
+        rule.onNodeWithText("Fix the upload test").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodes(hasText("Claude Code")).fetchSemanticsNodes().isEmpty() }
+        for (scheme in listOf("light", "dark")) {
+            dark = scheme == "dark"
+            save("lead-handback-$scheme")
+        }
+        Computer.back = "[]"
     }
 }
 

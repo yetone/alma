@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MODEL_OUTPUT_BUDGET, bufferOverflowNotice, clipOutputForModel } from './outputBudget';
+import { ARCHIVE_OUTPUT_LIMIT, MODEL_OUTPUT_BUDGET, adoptFullOutput, bufferOverflowNotice, clipOutputForModel, fullOutputOf, keepFullOutput } from './outputBudget';
 
 describe('clipOutputForModel', () => {
     it('hands output that fits through untouched and calls it complete', () => {
@@ -46,6 +46,53 @@ describe('clipOutputForModel', () => {
         const result = clipOutputForModel('q'.repeat(5_000), 1_000);
         expect(result.elided).toBe(4_000);
         expect(result.text).toContain('q'.repeat(300));
+    });
+});
+
+describe('keepFullOutput', () => {
+    const clipped = (stdout: string, stderr = '') =>
+        keepFullOutput({ stdout: clipOutputForModel(stdout).text, stderr: clipOutputForModel(stderr).text }, { stdout, stderr });
+
+    it('remembers what a clipped stream was clipped from, outside the result', () => {
+        const log = 'a line of the log\n'.repeat(5_000);
+        const result = clipped(log, 'short');
+        expect(fullOutputOf(result, 'stdout')).toMatchObject({ text: log, elided: 0 });
+        expect(fullOutputOf(result, 'stderr')).toBeUndefined();
+        // The result is what the UI stores and a plugin sees.
+        expect(Object.keys(result)).toEqual(['stdout', 'stderr']);
+        expect(JSON.stringify(result).length).toBeLessThan(40_000);
+    });
+
+    it('drops it once a plugin has put other text there', () => {
+        const result = clipped('b\n'.repeat(40_000));
+        result.stdout = 'what a plugin made of it';
+        expect(fullOutputOf(result, 'stdout')).toBeUndefined();
+    });
+
+    it('keeps no more of one stream than the archive should hold, and says how much is gone', () => {
+        const full = fullOutputOf(clipped('c'.repeat(ARCHIVE_OUTPUT_LIMIT + 1_000)), 'stdout');
+        expect(full?.elided).toBe(1_000);
+        expect(full?.text.length).toBeLessThan(ARCHIVE_OUTPUT_LIMIT + 1_000);
+    });
+});
+
+describe('adoptFullOutput', () => {
+    it('takes what a Go turn clipped its streams from, as it was sent', () => {
+        const result = { stdout: 'head … tail', stderr: 'short' };
+        adoptFullOutput(result, { stdout: { text: 'head middle tail', elided: 7 }, exitCode: { text: 'x' } });
+        expect(fullOutputOf(result, 'stdout')).toEqual({ shown: 'head … tail', text: 'head middle tail', elided: 7 });
+        expect(fullOutputOf(result, 'stderr')).toBeUndefined();
+        expect(fullOutputOf(result, 'exitCode')).toBeUndefined();
+    });
+
+    it('takes nothing from a request without it, or one it cannot read', () => {
+        for (const full of [undefined, null, 'x', [], {}, { stdout: null }, { stdout: { text: 3 } }]) {
+            const result = { stdout: 'x' };
+            adoptFullOutput(result, full);
+            expect(fullOutputOf(result, 'stdout')).toBeUndefined();
+        }
+        expect(() => adoptFullOutput('text', { stdout: { text: 'x' } })).not.toThrow();
+        expect(() => adoptFullOutput(undefined, undefined)).not.toThrow();
     });
 });
 

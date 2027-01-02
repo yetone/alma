@@ -148,7 +148,12 @@ func isRetryableTurnErrorMatch(e *nodebridge.TurnError, msg string) bool {
 // stream-termination.ts.
 var (
 	streamTerminationMessages = []string{"terminated", "other side closed", "socket hang up", "premature close"}
-	streamTerminationCodes    = map[string]bool{"UND_ERR_SOCKET": true, "ECONNRESET": true, "EPIPE": true, "ERR_STREAM_PREMATURE_CLOSE": true}
+	// io.ErrUnexpectedEOF's text, where its type was lost on the way (a UI
+	// stream's error chunk, a relay that passes its own error on), and
+	// OpenSSL's. A parser's words about a document that stops short are not.
+	unexpectedEOFRE        = lazyre.New(`\bunexpected eof\b`)
+	parserErrorRE          = lazyre.New(`syntax ?error|json|xml|yaml|pars(?:e|ing)`)
+	streamTerminationCodes = map[string]bool{"UND_ERR_SOCKET": true, "ECONNRESET": true, "EPIPE": true, "ERR_STREAM_PREMATURE_CLOSE": true}
 )
 
 func isStreamTermination(e *nodebridge.TurnError, depth int) bool {
@@ -160,6 +165,9 @@ func isStreamTermination(e *nodebridge.TurnError, depth int) bool {
 		if strings.Contains(lower, m) {
 			return true
 		}
+	}
+	if unexpectedEOFRE.MatchString(lower) && !parserErrorRE.MatchString(lower) {
+		return true
 	}
 	if streamTerminationCodes[e.Code] {
 		return true

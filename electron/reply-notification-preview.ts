@@ -10,9 +10,11 @@
  *    never pushed, and tool-calls-only turns produce no fallback preview.
  *  - Inline line-leading `<think>` / `<thinking>` / `<thought>` blocks (outside
  *    fenced code blocks) and Christmas markers are stripped before taking the
- *    first paragraph.
+ *    first paragraph, and that is told in plain words (plain-line.ts).
  *  - Clamped to 110 UTF-16 code units without splitting surrogate pairs.
  */
+
+import { plainLine, plainOpening } from './plain-line';
 
 export const REPLY_PREVIEW_MAX_UTF16 = 110;
 
@@ -217,13 +219,11 @@ export function clampReplyPreview(s: string): string {
  * whitespace, and clamp to 110 UTF-16 code units.
  */
 export function buildReplyNotificationPreview(parts: unknown, overview?: string): string {
-    const overviewText = overview?.replace(/\s+/g, ' ').trim();
+    const overviewText = plainLine(overview ?? '');
     if (overviewText) return clampReplyPreview(overviewText);
 
     const finalText = extractFinalReplyNotificationText(parts);
     if (!finalText) return '';
 
-    const firstParagraph = (finalText.split(/\n\s*\n/, 1)[0] ?? '').replace(/\s+/g, ' ').trim();
-    if (!firstParagraph) return '';
-    return clampReplyPreview(firstParagraph);
+    return clampReplyPreview(plainOpening(finalText));
 }

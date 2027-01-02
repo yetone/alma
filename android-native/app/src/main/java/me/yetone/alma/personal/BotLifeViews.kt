@@ -105,7 +105,7 @@ internal fun BotRoutinesSection(app: AppModel, bot: BotProfile, channels: List<B
             key(r.id) {
                 IosRow(onClick = { onOpen(BotLifePage.routine(bot.id, r.id)) }, separator = true) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        T(r.name, IosFont.body, if (r.enabled) Theme.Text.primary else Sys.secondaryLabel, maxLines = 1)
+                        T(r.name, IosFont.body, if (r.enabled) Theme.Text.primary else Sys.secondaryLabel, maxLines = 1, verbatim = true)
                         T(botRoutineSummary(r, channels), IosFont.caption, Sys.secondaryLabel, maxLines = 1)
                     }
                     Spacer(Modifier.width(12.dp))
@@ -465,7 +465,7 @@ private fun BotRoutineEditorPage(app: AppModel, botId: String, routineId: String
                         val on = draft.deliverTo == ch.chatId && (draft.deliveryPlatform == null || draft.deliveryPlatform == ch.platform)
                         IosRow(onClick = { draft = draft.copy(deliverTo = ch.chatId, deliveryPlatform = ch.platform) }, separator = i < channels.lastIndex) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                T(ch.displayName, IosFont.body, Theme.Text.primary, maxLines = 1)
+                                T(ch.displayName, IosFont.body, Theme.Text.primary, maxLines = 1, verbatim = true)
                                 T(botPlatformLabel(ch.platform), IosFont.caption, Sys.secondaryLabel, maxLines = 1)
                             }
                             if (on) Sym("checkmark", 15.dp, Theme.accent)
@@ -524,7 +524,7 @@ private fun BotRoutineEditorPage(app: AppModel, botId: String, routineId: String
         }
 
         NavBar(
-            title = { NavTitle(if (existing == null) L10n.tr("New Routine") else existing.name) },
+            title = { NavTitle(existing?.name ?: L10n.tr("New Routine"), verbatim = true) },
             modifier = Modifier.consumeWindowInsets(WindowInsets.statusBars),
             scrollEdge = Theme.Surface.grouped,
             inSheet = true,

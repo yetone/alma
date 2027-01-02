@@ -23,6 +23,16 @@ type HubState struct {
 	// WorkspaceExtras adds Alma's own fields to a workspace
 	// (setWorkspaceExtras); panes are the decorated snapshot's.
 	WorkspaceExtras func(workspaceID string, panes []any) *jsonx.Object
+	// TabExtras is the tabs with Alma's own fields on them, the same list
+	// when there are none; panes are the decorated snapshot's.
+	TabExtras func(tabs, panes []any) []any
+
+	// AskedAt is since when a pane has waited on the person for what it asks
+	// now (0: not known). Two approvals with hardly any work between them
+	// leave its status "blocked" in every snapshot: the later time is what
+	// tells the second one.
+	AskedAt func(paneID string) float64
+	asked   map[string]float64
 
 	// enc is the last snapshot's JSON (nil: none sent since online);
 	// scratch is a buffer a snapshot like the last one was written into,
@@ -317,6 +327,9 @@ func (h *HubState) Decorate(raw *jsonx.Object, now float64) *jsonx.Object {
 	h.agentsSpare, h.idsSpare = h.agents, ids
 	h.agents = agents
 	out := RollUp(raw, panes)
+	if tabs, ok := out.Val("tabs").([]any); ok && h.TabExtras != nil && len(tabs) > 0 {
+		out.Set("tabs", h.TabExtras(tabs, panes)) // RollUp's own copy
+	}
 	ws, ok := out.Val("workspaces").([]any)
 	if h.WorkspaceExtras == nil || !ok {
 		return out
@@ -362,6 +375,7 @@ func (h *HubState) Apply(raw *jsonx.Object, now float64) (snap *jsonx.Object, ch
 
 	panes, _ := snap.Val("panes").([]any)
 	next := map[string]string{}
+	asked, nextAsked := h.asked, map[string]float64{}
 	for _, v := range panes {
 		p := objOf(v)
 		if p == nil || !jsonx.Truthy(p.Val("agent")) {
@@ -371,6 +385,14 @@ func (h *HubState) Apply(raw *jsonx.Object, now float64) (snap *jsonx.Object, ch
 		id := key(p.Val("pane_id"))
 		next[id] = to
 		prev, had := h.status[id]
+		if to == "blocked" && h.AskedAt != nil {
+			if at := h.AskedAt(id); at > 0 {
+				if was := asked[id]; prev == to && was > 0 && at > was {
+					prev = "working" // as it was, too short to be seen
+				}
+				nextAsked[id] = at
+			}
+		}
 		if !first && had && prev != to {
 			c := jsonx.NewRecord(8)
 			setDefined(c, "pane_id", p)
@@ -384,7 +406,7 @@ func (h *HubState) Apply(raw *jsonx.Object, now float64) (snap *jsonx.Object, ch
 			changes = append(changes, c)
 		}
 	}
-	h.status = next
+	h.status, h.asked = next, nextAsked
 	if len(h.titles) > 0 {
 		live := map[string]bool{}
 		for _, v := range panes {

@@ -293,6 +293,40 @@ function cases(): Case[] {
         }
     }
 
+    // The provider types whose SDK keys have one place of their own (GitHub: #1477).
+    const typed: Record<string, Prov> = {
+        moonshot: db('moonshot'),
+        'zai-coding-plan': db('zai-coding-plan'),
+        volcengine: P.volcengine,
+        ollama: db('ollama'),
+        azure: db('azure', { baseURL: 'https://r.openai.azure.com' }),
+        'azure-responses': db('azure', { baseURL: 'https://r.openai.azure.com', isResponseAPI: true }),
+        aihubmix: db('aihubmix'),
+        'claude-subscription': db('claude-subscription'),
+        'cloudflare-openai': db('cloudflare-ai-gateway', { baseURL: 'https://gateway.ai.cloudflare.com/v1/a/g/openai' }),
+        'cloudflare-anthropic': db('cloudflare-ai-gateway', { baseURL: 'https://gateway.ai.cloudflare.com/v1/a/g/Anthropic' }),
+        'cloudflare-google': db('cloudflare-ai-gateway', { baseURL: 'https://gateway.ai.cloudflare.com/v1/a/g/google-ai-studio' }),
+    };
+    for (const [p, prov] of Object.entries(typed)) {
+        for (const model of [
+            'kimi-k3',
+            'kimi-k2.6',
+            'kimi-k3.2-flash',
+            'glm-5.2',
+            'glm-5.4',
+            'doubao-seed-2-1-pro-260715',
+            'qwen3:8b',
+            'gpt-5.2',
+            'deepseek-v4.1-flash',
+            'claude-opus-4-6',
+            'gemini-3-pro-preview',
+        ]) {
+            for (const effort of effortNames) add(`typed-${p}/${model}/${effort}`, req(prov, model, effort));
+        }
+        const own = { reasoningEffort: 'low' };
+        add(`typed-user-${p}`, req(prov, 'kimi-k3', 'xhigh', { userProviderOptions: { [prov.provider!.type]: own, openai: own } }));
+    }
+
     // What Go hands back to Node.
     add('fallback-nonascii-model', req(P.openai, 'gpt-5.2-ü', 'default'), true);
     add('fallback-user-string', req(P.openai, 'gpt-5.2', 'default', { userProviderOptions: 'abc' }), true);

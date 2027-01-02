@@ -11,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -44,7 +45,6 @@ const (
 	artExplorerMin      = 216
 	artExplorerMax      = 400
 	artPollInterval     = 10 * time.Second // the git-status / file-writes badge SWR refresh
-	artMaxPinnedThreads = 500
 )
 
 // artState is the dock's whole state. It hangs off the App through
@@ -88,7 +88,6 @@ type artState struct {
 
 	// thread / workspace binding
 	lastCurrent string // a.current last frame
-	switchClose bool   // the close is a thread switch's, not the person's
 	// fillTipHold keeps the fill button's tip down from a toggle until the
 	// pointer leaves it; widthSettled: the dock's width is at its target.
 	fillTipHold    bool
@@ -178,9 +177,11 @@ type artState struct {
 	// a remote pane's computer (nil: a.client), hdClients those made.
 	hd          bool
 	client      *api.Client
-	hdClients   map[string]*api.Client
-	hdErr       string    // the pane's folder could not be resolved
-	hdMach      *hdMachSt // a pane on another of hc's machines: its folder there (hd_machine_files.go)
+	hdClients   map[string]*api.Client // by hdcSel.computer (hd_far.go)
+	hdSide      rcSide                 // the computer client is on (artSide)
+	hdAlmas     map[string]*hdFarSeen  // what is known of the machines' own Almas, the same way
+	hdErr       string                 // the pane's folder could not be resolved
+	hdMach      *hdMachSt              // a pane on a machine whose Alma can't be asked: its folder there, to read (hd_machine_files.go)
 	hdCwd       string
 	hdWritesSig uint64
 	// The folder the chat's agent works in now (hd_workdir.go), for
@@ -196,8 +197,13 @@ type artState struct {
 
 	// hd_dock_keep.go. hdTab: tab is the chat's own, picked in it or its
 	// project's last when the dock opened. hdPick: picked before the project
-	// was known. hdSnap: the dock is another chat's now, and does not slide.
-	hdTab, hdPick, hdSnap bool
+	// was known.
+	hdTab, hdPick bool
+	swapped       bool      // the dock is another chat's now, and does not slide
+	swapAt        time.Time // when it became so (artPreparing)
+	// termQuiet: the Terminal tab is on screen because the chat is, not
+	// because it was opened, and leaves the keyboard in the composer.
+	termQuiet bool
 }
 
 var (
@@ -341,43 +347,6 @@ func artPrefBool(key string, def bool) bool {
 	return def
 }
 
-// artPinnedThreads is alma:artifact-sidebar-pinned-threads.
-func artPinnedThreads() []string {
-	var ids []string
-	artPrefGet("alma:artifact-sidebar-pinned-threads", &ids)
-	return ids
-}
-
-func artThreadPinned(id string) bool {
-	if id == "" {
-		return false
-	}
-	for _, x := range artPinnedThreads() {
-		if x == id {
-			return true
-		}
-	}
-	return false
-}
-
-// artSetThreadPinned is setSidebarPinned.
-func artSetThreadPinned(id string, pinned bool) {
-	ids := artPinnedThreads()
-	out := ids[:0:0]
-	for _, x := range ids {
-		if x != id {
-			out = append(out, x)
-		}
-	}
-	if pinned {
-		out = append(out, id)
-	}
-	if len(out) > artMaxPinnedThreads {
-		out = out[len(out)-artMaxPinnedThreads:]
-	}
-	artPrefSet("alma:artifact-sidebar-pinned-threads", out)
-}
-
 // artSavedTab is the workspace's tab in alma:workspace-sidebar-states.
 func artSavedTab(wsID string) string {
 	var states map[string]struct {
@@ -428,6 +397,7 @@ func (a *App) artOpen(tab string) {
 func (a *App) artSetTab(tab string) {
 	a = a.artHost()
 	s := a.artS()
+	s.termQuiet = false
 	if s.hd {
 		a.artHdSetTab(s, tab) // hd_dock_keep.go
 		return
@@ -441,6 +411,7 @@ func (a *App) artSetTab(tab string) {
 func (a *App) artSetOpen(open bool) {
 	a = a.artHost()
 	s := a.artS()
+	s.termQuiet = false
 	if s.hd {
 		if o := a.artHdAhead(); o != "" {
 			d := artHdDocks()[o]
@@ -489,9 +460,12 @@ func (a *App) artToggle() {
 
 // ---- thread switch and workspace binding ----
 
-// artThreadSwitch runs once a frame: a thread switch closes the dock unless
-// the new thread is pinned (and opens it when it is), then binds the new
-// thread's workspace.
+// artThreadSwitch runs once a frame: the chat on screen has its dock as it
+// was left there, and a chat nobody has opened it in has it closed
+// (c1_art_session.go keeps them). It is in place at once, not slid: the
+// person went to a chat, and opened or closed nothing. For the same reason
+// neither focus mode nor the window's width change here. Then the chat's
+// workspace is bound, and with it the file and the page it had.
 func (a *App) artThreadSwitch() {
 	s := a.artS()
 	if s.hd {
@@ -501,21 +475,42 @@ func (a *App) artThreadSwitch() {
 	if a.current == s.lastCurrent {
 		return
 	}
+	a.c1ArtSessionFlush(s)
+	if s.files.pendingKept { // the last chat's, and never shown there
+		s.files.pending, s.files.pendingKept = "", false
+	}
 	s.lastCurrent = a.current
+	rec := a.c1Art().left(a.current)
+	s.open = rec != nil
+	s.contentVisible, s.contentAt, s.contentFlip = s.open, time.Time{}, false
+	s.swapped, s.termQuiet = true, true
+	s.tabMenuOpen = false
+	// dock: a new chat has none yet to open it on.
 	if a.current == "" {
-		s.open, s.contentVisible, s.contentAt, s.contentFlip = false, false, time.Time{}, false
 		return
 	}
-	if artThreadPinned(a.current) {
-		if !s.open {
-			a.artSetOpen(true)
+	if rec != nil {
+		if a.artHasTab(rec.ActiveTab) {
+			s.tab, s.keepTab = rec.ActiveTab, true
 		}
-	} else if s.open {
-		s.switchClose = true
-		a.artSetOpen(false)
-		s.switchClose = false
+		s.pollAt = time.Time{}
+		if s.wsID != "" && rec.WorkspaceID == s.wsID {
+			// The same project: its files and pages are here already, and
+			// the dock need not wait for the bind to say so.
+			s.threadID = a.current
+			a.c1ArtResume(a.current, s.wsID)
+		}
 	}
 	a.artBind(a.current)
+}
+
+// artHasTab is whether a remembered tab is still there to show: a plugin's
+// panel is while it is open.
+func (a *App) artHasTab(tab string) bool {
+	if id, plug := plpTabPanel(tab); plug {
+		return slices.Contains(a.plp.tabs, id)
+	}
+	return artKnownTab(tab) && !a.artS().featTabHidden(tab)
 }
 
 // artTargetWorkspace is the workspace a thread's dock shows.
@@ -587,6 +582,7 @@ func (a *App) artBind(id string) {
 			same := s.wsID == ws.ID
 			s.threadID = id
 			if same {
+				s.keepTab = false
 				a.c1ArtResume(id, ws.ID) // c1_art_session.go
 				return
 			}
@@ -638,7 +634,7 @@ func (a *App) artThread() string {
 func (a *App) artHealBinding() {
 	s := a.artS()
 	owner := a.artOwner()
-	if !s.open || s.binding || owner == "" || (s.wsID != "" && s.threadID == owner) || (s.hd && s.hdErr != "") {
+	if !s.open || s.binding || owner == "" || (s.wsID != "" && s.threadID == owner) || (s.hd && s.hdErr != "" && !s.artHdAskAgain(owner)) {
 		return
 	}
 	if time.Since(s.bindTried) < artHealEvery {

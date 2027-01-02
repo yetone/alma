@@ -74,3 +74,26 @@ func (p *packer) gs1Stage(res string) error {
 	}
 	return p.fa6SignServer(out) // fa6_win.go: as the bundled Node
 }
+
+// almaExeRel is the `alma` command of Windows (cmd/almaexe), relative to
+// alma-server's resources.
+const almaExeRel = "cli/bin/alma.exe"
+
+// almaExeStage builds it into rs and signs it. It has a folder to itself,
+// which the server puts on its shells' PATH as it is (bashCliDir); the app
+// copies it to the user's (internal/sidecar fa6InstallExe). No revision is
+// stamped in: the copy is written again only when the program changed.
+func (p *packer) almaExeStage(rs string) error {
+	if p.goos != "windows" {
+		return nil
+	}
+	out := filepath.Join(rs, filepath.FromSlash(almaExeRel))
+	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+		return err
+	}
+	logf("Building alma.exe for %s/%s", p.goos, p.goarch)
+	if err := command(p.wt, []string{"GOOS=windows", "GOARCH=" + p.goarch, "CGO_ENABLED=0"}, "go", "build", "-trimpath", "-buildvcs=false", "-ldflags=-s -w", "-o", out, "./cmd/almaexe"); err != nil {
+		return err
+	}
+	return p.fa6SignServer(out)
+}

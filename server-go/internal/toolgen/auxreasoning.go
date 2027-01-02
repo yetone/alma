@@ -19,8 +19,7 @@ import (
 // slug, branch name) asks for the least reasoning the model allows. A
 // reasoning model left at its default (OpenAI thinks at medium) blew the 2 s
 // head start on every send (X: @Xezn_w, gpt-6-luna as the tool model).
-// Anthropic and Kimi don't think unless asked; moonshot, zai, volcengine and
-// ollama get no reasoning control in Node either.
+// Anthropic and Kimi's coding plan don't think unless asked.
 
 var openAIReasoningPrefix = lazyre.New(`^(o1|o3|o4-mini)`)
 
@@ -36,7 +35,7 @@ func isOpenAIReasoningModelID(modelID string) bool {
 	if strings.HasPrefix(id, "gpt-5") && !strings.HasPrefix(id, "gpt-5-chat") {
 		return true
 	}
-	return providers.HasInferredReasoningLevels(id)
+	return providers.IsMaxEffortModelID(id)
 }
 
 // settings.toolModel.thinking (normalizeAuxThinking), how much a tool-model
@@ -84,9 +83,9 @@ func auxEffort(thinking string, levels []string) string {
 	return turns.SnapReasoningLevel(thinking, levels)
 }
 
-// auxReasoningOptions is buildAuxReasoningProviderOptions for typ: nil when
-// nothing applies. entry is the stored model (nil when not listed).
-func auxReasoningOptions(typ, providerName, modelID string, entry *modelEntry, thinking string) provider.ProviderOptions {
+// auxReasoningOptions is buildAuxReasoningProviderOptions for r's type: nil
+// when nothing applies. entry is the stored model (nil when not listed).
+func auxReasoningOptions(r row, modelID string, entry *modelEntry, thinking string) provider.ProviderOptions {
 	thinking = normalizeAuxThinking(thinking)
 	if thinking == thinkModel {
 		return nil
@@ -102,7 +101,7 @@ func auxReasoningOptions(typ, providerName, modelID string, entry *modelEntry, t
 	}
 	least := thinking == thinkLeast
 	effort := auxEffort(thinking, levels)
-	switch typ {
+	switch r.typ {
 	case "openai":
 		if off := turns.ThinkingOffResponses(modelID); least && stored && off != nil {
 			return provider.ProviderOptions{"openai": off}
@@ -135,10 +134,35 @@ func auxReasoningOptions(typ, providerName, modelID string, entry *modelEntry, t
 		if off := turns.ThinkingOffFields(modelID); least && stored && off != nil {
 			po["openai"], own = turns.ThinkingOffResponses(modelID), off
 		}
-		if key := strings.TrimSpace(strings.Split(providerName, ".")[0]); key != "" {
+		if key := strings.TrimSpace(strings.Split(r.name, ".")[0]); key != "" {
 			po[key] = own
 		}
 		return po
+	default:
+		// The types whose reasoning has one place for every caller. Claude
+		// there doesn't think unless asked, and Gemini has a least of its own.
+		if least && stored && (turns.ThinkingOffFields(modelID) != nil || r.typ == "ollama") {
+			effort = "off"
+		}
+		po := provider.ProviderOptions{}
+		for key, fields := range turns.TypedProviderReasoning(r.typ, r.baseURL.String, r.isResponseAPI.Bool, modelID, effort) {
+			switch key {
+			case "anthropic":
+			case "google":
+				if tc := auxGoogleThinkingConfig(modelID); tc != nil && least {
+					po[key] = jsjson.Obj("thinkingConfig", tc)
+				}
+			case "openai":
+				o := fields.Clone()
+				o.Set("reasoningSummary", nil)
+				po[key] = o
+			default:
+				po[key] = fields
+			}
+		}
+		if len(po) > 0 {
+			return po
+		}
 	}
 	return nil
 }

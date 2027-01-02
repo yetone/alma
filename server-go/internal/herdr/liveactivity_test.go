@@ -19,7 +19,7 @@ func runLiveActivityCase(t *testing.T, c *jsonx.Object, dir string) any {
 				turns[k] = jsonx.ToString(o.Val(k))
 			}
 		}
-		return ActivityState(c.Val("state"), turns)
+		return ActivityState(c.Val("state"), turns, nil)
 	}
 	file := filepath.Join(dir, "data", "live-activity.json")
 	if s, ok := c.Val("file").(string); ok {

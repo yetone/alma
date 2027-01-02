@@ -174,6 +174,12 @@ func (s *Server) bashCliDir(resources, dirname, scratch string) string {
 		}
 		rt = p
 	} else {
+		// On Windows a packaged app has alma.exe in a folder of its own:
+		// a batch file cuts a message at its first line break
+		// (GitHub: alma-releases#1171).
+		if bin := filepath.Join(resources, "cli", "bin"); runtime.GOOS == "windows" && fileExists(filepath.Join(bin, "alma.exe")) {
+			return bin
+		}
 		source = bundledSource
 	}
 	if !fileExists(source) {

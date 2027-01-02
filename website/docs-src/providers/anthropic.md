@@ -5,10 +5,9 @@ Anthropic provides the Claude series of models, known for their helpful, harmles
 ## Setup
 
 1. Get an API key from [console.anthropic.com](https://console.anthropic.com)
-2. In Alma, go to **Settings** → **Providers** → **Add Provider**
-3. Select **Anthropic** as the provider type
-4. Enter your API key
-5. Click **Save**
+2. In Alma, go to **Settings** → **Providers** and choose **Anthropic**
+3. Paste your API key: it is saved by itself, and the provider is switched on
+4. Click **Fetch** beside **Models** and switch on the ones you want
 
 ## Available Models
 

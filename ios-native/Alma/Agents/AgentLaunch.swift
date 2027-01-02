@@ -147,6 +147,7 @@ struct AgentLaunch: Equatable, Sendable {
     /// Applies an explicit permission mode to raw CLI args (fallback when talking to an older host).
     static func applyPermissionMode(_ mode: String?, to args: [String], agent: AgentKind) -> [String] {
         guard mode == "ask" || mode == "bypass" else { return args }
+        if agent == .dim { return dimPermission(mode == "bypass", args) }
         var cleaned = args
         if agent == .claude || agent == .codebuddy {
             cleaned = []
@@ -215,7 +216,35 @@ struct AgentLaunch: Equatable, Sendable {
             return cleaned.contains("--dangerously-allow-all") ? cleaned : cleaned + ["--dangerously-allow-all"]
         case .hermes:
             return cleaned.contains("--yolo") ? cleaned : cleaned + ["--yolo"]
+        case .dim:
+            return cleaned // dimPermission
         }
+    }
+
+    /// Dim's preset is one flag with a value, as the server writes it
+    /// (server-go/internal/herdr/dimpermission.go). A read-only chat asked to
+    /// ask stays read-only.
+    private static func dimPermission(_ bypass: Bool, _ args: [String]) -> [String] {
+        var rest: [String] = []
+        var had: String?
+        var i = 0
+        while i < args.count {
+            if args[i] == "--" {
+                rest += args[i...]
+                break
+            }
+            if args[i] == "--permission", i + 1 < args.count {
+                i += 1
+                had = args[i]
+            } else if args[i].hasPrefix("--permission=") {
+                had = String(args[i].dropFirst("--permission=".count))
+            } else {
+                rest.append(args[i])
+            }
+            i += 1
+        }
+        if !bypass, had == "read-only" { return args }
+        return ["--permission", bypass ? "full-access" : "workspace-write"] + rest
     }
 
     /// Claude Code's own aliases and levels, for a running chat on a Mac
@@ -586,7 +615,7 @@ final class AgentLaunchPicker {
         let listed = l.model(pick.model) != nil
         let runs = pick.model ?? current
         let level = pick.effort ?? defaultEffort(for: pick.model)
-        let name = agent == .opencode ? l.opencodeName(of:) : l.name(of:)
+        let name = AgentPickerState.hostSwitches(agent.rawValue) ? l.opencodeName(of:) : l.name(of:)
         return AgentPickerState(
             launch: l,
             model: pick.model == nil ? defaultID : (listed ? pick.model : nil),
@@ -601,7 +630,7 @@ final class AgentLaunchPicker {
             defaultEffort: defaultEffort(for: pick.model).map(AgentLaunch.effortName),
             showsModel: showsModel,
             offersDefault: current == nil,
-            offersDefaultEffort: agent == .opencode && defaultEffort(for: pick.model) == nil)
+            offersDefaultEffort: AgentPickerState.hostSwitches(agent.rawValue) && defaultEffort(for: pick.model) == nil)
     }
 
     /// The level a chat on `model` (nil: the agent's default) starts on
@@ -789,16 +818,25 @@ struct AgentPickerState: Equatable {
     static let agyEfforts = ["low", "medium", "high", "xhigh", "max"]
     /// The levels pi's `/thinking` and omp's `/effort` take.
     static let piEfforts = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
-    /// The levels Codex's `/model --reasoning=` takes.
-    static let codexEfforts = ["low", "medium", "high", "xhigh"]
+    /// The levels Codex takes: what a model its catalog doesn't list is offered.
+    static let codexEfforts = ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
     /// The levels Grok Build's `/effort` takes.
     static let grokEfforts = ["low", "medium", "high", "xhigh"]
 
     /// Whether a running chat of `agent` switches its model and level with a
-    /// command: OpenCode's only where the computer does it (`canSwitch`).
+    /// command: OpenCode's and Dim's only where the computer does it (`canSwitch`).
     static func supportsMidChatSwitch(_ agent: String?, launch: AgentLaunch? = nil) -> Bool {
         guard let kind = switchKind(agent) else { return false }
-        return kind != .opencode || launch?.canSwitch == true && launch?.models.isEmpty == false
+        return !hostSwitches(kind.rawValue) || launch?.canSwitch == true && launch?.models.isEmpty == false
+    }
+
+    /// The agents with no command of their own for it: the computer takes
+    /// `/model <provider>/<model>` and `/effort <level>` and switches the
+    /// session itself. OpenCode through its service, Dim by starting it
+    /// again on its session (X: @sngzhu15).
+    static func hostSwitches(_ agent: String?) -> Bool {
+        let a = agent?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return a == "opencode" || a == "dim"
     }
 
     /// A running chat's model and level buttons; nil where it can't switch.
@@ -807,7 +845,7 @@ struct AgentPickerState: Equatable {
         switch kind {
         case .claude: return .running(s, launch: launch)
         case .agy: return .agyRunning(s, launch: launch)
-        case .opencode: return launch.map { .opencodeRunning(s, launch: $0) }
+        case .opencode, .dim: return launch.map { .opencodeRunning(s, launch: $0) }
         default: return .unifiedRunning(s, agent: agent, launch: launch)
         }
     }
@@ -823,6 +861,7 @@ struct AgentPickerState: Equatable {
         case "grok": return .grok
         case "opencode": return .opencode
         case "codebuddy": return .codebuddy
+        case "dim": return .dim
         default: return nil
         }
     }
@@ -833,7 +872,7 @@ struct AgentPickerState: Equatable {
         case "codex": return codexEfforts
         case "grok": return grokEfforts
         case "agy": return agyEfforts
-        case "opencode": return [] // each model's own
+        case "opencode", "dim": return [] // each model's own
         default: return AgentLaunch.claude.efforts
         }
     }
@@ -861,7 +900,7 @@ struct AgentPickerState: Equatable {
     static func effortCommand(agent: String, level: String?, currentModel: String?) -> String? {
         let a = agent.lowercased()
         if a == "claude" { return "/effort \(level ?? "auto")" }
-        if a == "opencode" { return "/effort \(level ?? "default")" }
+        if hostSwitches(a) { return "/effort \(level ?? "default")" }
         guard let level, !level.isEmpty else { return nil }
         switch a {
         case "pi":
@@ -938,7 +977,7 @@ struct AgentPickerState: Equatable {
             customNote: nil)
     }
 
-    /// A running OpenCode chat: the computer reads what the session is on,
+    /// A running OpenCode or Dim chat: the computer reads what the session is on,
     /// and switches it. Two providers may have the same model, so the
     /// provider the session names counts first. The levels are the model's
     /// own variants, none for one without; a session that names its model

@@ -32,8 +32,8 @@ func replyRowsTest(t *testing.T, w float32, items func(c *ui.Context) []replyIte
 	return tt, clicked
 }
 
-// The right side of a row gives way to "Open" with the pointer on it: the
-// title keeps its place and its width, and the row its height.
+// A line is as wide as what it says, up to the reply's width, its mark on
+// the text's own edge; the pointer on it moves nothing.
 func TestReplyRowHoverKeepsTitle(t *testing.T) {
 	const title = "Find what the desktop app keeps in memory after a long chat and bring it down"
 	tt, clicked := replyRowsTest(t, 420, func(c *ui.Context) []replyItem {
@@ -45,7 +45,7 @@ func TestReplyRowHoverKeepsTitle(t *testing.T) {
 	})
 	was, _ := tt.Find(title)
 	row, ok := tt.Find("Row one")
-	if !ok || row.H != replyRowH || row.W != 380 {
+	if !ok || row.H != replyRowH || row.X != 20-replyRowOut || row.X+row.W > 400+replyRowOut {
 		t.Fatalf("the row is %+v", row)
 	}
 	tt.Move(row.X+row.W/2, row.Y+row.H/2)
@@ -56,8 +56,8 @@ func TestReplyRowHoverKeepsTitle(t *testing.T) {
 	if now, _ := tt.Find("Row one"); now != row {
 		t.Errorf("the row changed with the pointer on it: %+v, was %+v", now, row)
 	}
-	if two, _ := tt.Find("Row two"); two.X != row.X || two.Y != row.Y+row.H+1 {
-		t.Errorf("rows %+v and %+v, want a hairline between them", row, two)
+	if two, _ := tt.Find("Row two"); two.X != row.X || two.Y < row.Y+row.H || two.Y > row.Y+row.H+4 || two.W >= row.W {
+		t.Errorf("rows %+v and %+v, want one under the other, each as wide as its words", row, two)
 	}
 	tt.ClickAt(row.X+row.W-30, row.Y+row.H/2)
 	tt.Frame()
@@ -116,7 +116,7 @@ func TestReplyRowFoldsAndStill(t *testing.T) {
 		}
 	})
 	job, _ := tt.Find("Job")
-	if job.H != replyRowH {
+	if job.H != replyRowH || job.X+job.W > 400+replyRowOut {
 		t.Fatalf("a closed row is %+v", job)
 	}
 	tt.Move(job.X+job.W/2, job.Y+job.H/2)

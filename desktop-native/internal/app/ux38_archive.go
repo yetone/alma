@@ -344,11 +344,8 @@ func (a *App) ux38Pill(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	label := i18n.T("sidebar.archive.shelf", "Archived") + " " + itoa(len(list))
-	ui.Box(c).Width(4.875).Shrink(0)
-	b := ui.ButtonBase(c.Key("ux38-pill")).Shrink(0).Gap(4.875).AlignItems(ui.Center).Label(label)
-	if a.sbmoPillLook(c, p, b, sbIArchive, label) {
-		b.Tooltip(label)
-	}
+	a.sbFootGap(c)
+	b := footIcon(c, p, "ux38-pill", sbIArchive, label, sh.open, nil)
 	if b.Clicked() {
 		sh.open = !sh.open
 		sh.focusQ = sh.open

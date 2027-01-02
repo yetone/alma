@@ -85,7 +85,7 @@ func TestReplyNotifyFinalPhaseAndThinkTags(t *testing.T) {
 		"reply|Build|Fixed in 3 files.",
 		"reply|Build|Deployed v1.2.",
 		"reply|Build|Actual conclusion.",
-		"reply|Build|Use `<think>` tags or <thought> blocks carefully.",
+		"reply|Build|Use <think> tags or <thought> blocks carefully.",
 		"reply|Build|" + strings.Repeat("a", 109) + "…",
 		"reply|Build|Custom overview wins",
 	}

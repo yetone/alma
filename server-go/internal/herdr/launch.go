@@ -69,7 +69,9 @@ type launchReq struct {
 	args                                         []string
 	permissionMode                               string
 	group                                        *ThreadGroup
+	body                                         *jsonx.Object // as it was asked
 }
+
 // launchCall is one call as POST /api/herdr/rpc makes it: its result, or
 // herdr's error (code, message), or the bridge's.
 func (s *Service) launchCall(method string, params *jsonx.Object) (any, *RPCError) {
@@ -104,7 +106,7 @@ func (s *Service) launchNotify(msg *jsonx.Object) {
 		return
 	}
 	if s.Runtime != nil && s.Runtime.Hub != nil {
-		s.Runtime.Hub.Notify(msg)
+		s.Runtime.notify(msg) // farcall.go
 	}
 }
 
@@ -141,13 +143,14 @@ func (s *Service) launchRoute(w http.ResponseWriter, r *http.Request, body []byt
 	if g, ok := parseThreadGroupObj(b.Val("group")); ok {
 		req.group = &g
 	}
+	req.body = b
 	req.prompt, _ = b.Val("prompt").(string)
 	if req.id == "" || utf8.RuneCountInString(req.id) > 64 || req.workspace == "" {
 		rpcError(w, r, 400, "bad_request", "expected {id, workspace_id, prompt}")
 		return nil
 	}
 	if req.agent != "" && !slices.Contains(taskAgents, req.agent) {
-		rpcError(w, r, 400, "bad_request", "agent is claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok or codebuddy")
+		rpcError(w, r, 400, "bad_request", "agent is claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok, codebuddy or dim")
 		return nil
 	}
 	if req.agentName == "" {
@@ -164,6 +167,13 @@ func (s *Service) launchRoute(w http.ResponseWriter, r *http.Request, body []byt
 		}
 	}
 	run := s.launches.runs[req.id]
+	if run == nil && b.Val("again") == true {
+		// Another computer's Alma asks how a run is going (farcall.go) that
+		// this one doesn't know: it was started anew meanwhile.
+		s.launches.mu.Unlock()
+		httpx.JSON(w, r, 200, obj("state", "failed", "error", obj("code", "lost", "message", "Alma was restarted there while the chat was being started.")))
+		return nil
+	}
 	if run == nil {
 		run = &launchRun{done: make(chan struct{})}
 		s.launches.runs[req.id] = run
@@ -217,6 +227,11 @@ func (s *Service) runLaunch(run *launchRun, req launchReq) {
 }
 
 func (s *Service) launchSteps(req launchReq) (pane, promptError string, typed bool, failure *jsonx.Object) {
+	if s.Runtime != nil {
+		if pane, promptError, typed, failure, done := s.farLaunch(req); done { // farcall.go
+			return pane, promptError, typed, failure
+		}
+	}
 	say := func(step, detail string) {
 		s.launchNotify(obj("type", "worktree_progress", "id", req.id, "step", step, "detail", detail))
 	}

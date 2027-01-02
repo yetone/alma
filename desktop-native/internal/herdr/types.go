@@ -443,7 +443,7 @@ func TabDisplayName(t Tab) string {
 
 // PaneHasChat is whether the pane can be shown as a chat rather than a screen.
 func PaneHasChat(p Pane) bool {
-	return ((p.SessionAgent == "claude" || p.SessionAgent == "codex" || p.SessionAgent == "agy" || p.SessionAgent == "opencode" || p.SessionAgent == "grok" || p.SessionAgent == "codebuddy") && p.SessionKind == "id") ||
+	return ((p.SessionAgent == "claude" || p.SessionAgent == "codex" || p.SessionAgent == "agy" || p.SessionAgent == "opencode" || p.SessionAgent == "grok" || p.SessionAgent == "codebuddy" || p.SessionAgent == "dim") && p.SessionKind == "id") ||
 		(p.SessionAgent == "pi" && p.SessionKind != "")
 }
 
@@ -465,9 +465,11 @@ func PaneOpensAsChat(p Pane) bool {
 // where a new tab has no session until its first message, so it opened as
 // a terminal and stayed one (Discord: treeMan); Grok Build's is its
 // chat_history.jsonl (electron/herdr/grok-history.ts, Discord: KazeM);
-// CodeBuddy Code's is under ~/.codebuddy/projects (X: @0xKafki).
+// CodeBuddy Code's is under ~/.codebuddy/projects (X: @0xKafki); Dim's is in
+// its own database, and a new chat has no session there until its first
+// message (X: @T_t__biu).
 func AgentHasChat(agent string) bool {
-	return agent == "claude" || agent == "codex" || agent == "pi" || agent == "omp" || agent == "agy" || agent == "opencode" || agent == "grok" || agent == "codebuddy"
+	return agent == "claude" || agent == "codex" || agent == "pi" || agent == "omp" || agent == "agy" || agent == "opencode" || agent == "grok" || agent == "codebuddy" || agent == "dim"
 }
 
 // PaneCanRestart is whether the computer can quit the agent and reopen its
@@ -492,7 +494,7 @@ const (
 // SupportsPermissionMode reports whether agent has an ask/bypass permission tier.
 func SupportsPermissionMode(agent string) bool {
 	switch agent {
-	case "claude", "codex", "agy", "pi", "omp", "opencode", "gemini", "grok", "devin", "amp", "codebuddy":
+	case "claude", "codex", "agy", "pi", "omp", "opencode", "gemini", "grok", "devin", "amp", "codebuddy", "dim":
 		return true
 	default:
 		return false
@@ -558,6 +560,8 @@ func PaneAgentName(p Pane) string {
 		return "Grok"
 	case "codebuddy":
 		return "CodeBuddy"
+	case "dim":
+		return "Dim"
 	case "":
 		return "the agent"
 	}
@@ -807,7 +811,7 @@ var (
 	// A title that names only the agent, the shell or a path. On Windows a
 	// pi run from PowerShell leaves the shell's own title up: the path to
 	// powershell.exe, or a bare "powershell".
-	genericTitle = lazyre.New(`(?i)^(lead mode is (on|off) for this conversation.*|<?lead-report>.*|claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|hermes|codebuddy( code)?|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\.*|.*\.exe( .*)?)$`)
+	genericTitle = lazyre.New(`(?i)^(lead mode is (on|off) for this conversation.*|<?lead-report>.*|claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|hermes|codebuddy( code)?|dim|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\.*|.*\.exe( .*)?)$`)
 )
 
 // ConversationTitle is the tab's name when someone gave it one, else the
@@ -1101,7 +1105,7 @@ type AgentKindInfo struct {
 
 // AgentKinds is the agents a new tab can start, in menu order. omp
 // (oh-my-pi) keeps pi's session files, so its chat is read as pi's.
-var AgentKinds = []AgentKindInfo{{"claude", "Claude Code"}, {"codex", "Codex"}, {"pi", "pi"}, {"omp", "omp"}, {"amp", "Amp"}, {"opencode", "OpenCode"}, {"devin", "Devin"}, {"hermes", "Hermes"}, {"agy", "Antigravity"}, {"grok", "Grok Build"}, {"codebuddy", "CodeBuddy Code"}}
+var AgentKinds = []AgentKindInfo{{"claude", "Claude Code"}, {"codex", "Codex"}, {"pi", "pi"}, {"omp", "omp"}, {"amp", "Amp"}, {"opencode", "OpenCode"}, {"devin", "Devin"}, {"hermes", "Hermes"}, {"agy", "Antigravity"}, {"grok", "Grok Build"}, {"codebuddy", "CodeBuddy Code"}, {"dim", "Dim"}}
 
 // InstalledKinds is AgentKinds narrowed to the ones installed (State.Installed);
 // every kind when installed is nil (unknown) or names none of them.

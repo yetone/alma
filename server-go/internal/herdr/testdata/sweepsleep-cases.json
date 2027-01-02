@@ -3880,6 +3880,639 @@
     }
    ],
    "name": "sweep then exits leave the sleeper alone"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    },
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "blocked",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1",
+       "blocked_kind": "disconnected",
+       "disconnected": {
+        "agent": "claude",
+        "session_id": "s-p1",
+        "command": "claude --resume s-p1",
+        "reason": "Session exited"
+       }
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    }
+   },
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "agent": null
+     }
+    },
+    "pane.process_info": {
+     "process_info": {
+      "foreground_process_group_id": 200,
+      "shell_pid": 100,
+      "foreground_processes": [
+       {
+        "pid": 200,
+        "argv": [
+         "claude",
+         "--model",
+         "opus",
+         "--dangerously-skip-permissions",
+         "--resume",
+         "x"
+        ],
+        "cwd": "/w/real"
+       }
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "exits": true
+    },
+    {
+     "snap": 1
+    },
+    {
+     "exits": true
+    },
+    {
+     "now": 1000000010000
+    },
+    {
+     "exits": true
+    },
+    {
+     "now": 1000000030001
+    },
+    {
+     "exits": true
+    },
+    {
+     "exits": true
+    }
+   ],
+   "name": "an agent that left its resume command is put asleep"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    },
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "blocked",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1",
+       "blocked_kind": "disconnected",
+       "disconnected": {
+        "agent": "claude",
+        "session_id": "s-p1",
+        "command": "claude --resume s-p1",
+        "reason": "Session exited"
+       }
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    }
+   },
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "claude"
+     }
+    },
+    "pane.process_info": {
+     "$seq": [
+      {
+       "process_info": {
+        "foreground_process_group_id": 200,
+        "shell_pid": 100,
+        "foreground_processes": [
+         {
+          "pid": 200,
+          "argv": [
+           "claude",
+           "--model",
+           "opus",
+           "--dangerously-skip-permissions",
+           "--resume",
+           "x"
+          ],
+          "cwd": "/w/real"
+         }
+        ]
+       }
+      },
+      {
+       "process_info": {
+        "foreground_process_group_id": 100,
+        "shell_pid": 100,
+        "foreground_processes": [
+         {
+          "pid": 100,
+          "argv": [
+           "zsh"
+          ],
+          "cwd": "/w/real"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "exits": true
+    },
+    {
+     "snap": 1
+    },
+    {
+     "exits": true
+    },
+    {
+     "now": 1000000010000
+    },
+    {
+     "exits": true
+    },
+    {
+     "now": 1000000030001
+    },
+    {
+     "exits": true
+    },
+    {
+     "exits": true
+    }
+   ],
+   "name": "its agent still named, the shell in front: put asleep"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    },
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "blocked",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1",
+       "blocked_kind": "disconnected",
+       "disconnected": {
+        "agent": "claude",
+        "session_id": "s-p1",
+        "command": "claude --resume s-p1",
+        "reason": "Session exited"
+       }
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    }
+   },
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "claude"
+     }
+    },
+    "pane.process_info": {
+     "process_info": {
+      "foreground_process_group_id": 200,
+      "shell_pid": 100,
+      "foreground_processes": [
+       {
+        "pid": 200,
+        "argv": [
+         "claude",
+         "--model",
+         "opus",
+         "--dangerously-skip-permissions",
+         "--resume",
+         "x"
+        ],
+        "cwd": "/w/real"
+       }
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "exits": true
+    },
+    {
+     "snap": 1
+    },
+    {
+     "exits": true
+    },
+    {
+     "now": 1000000010000
+    },
+    {
+     "exits": true
+    },
+    {
+     "now": 1000000030001
+    },
+    {
+     "exits": true
+    },
+    {
+     "exits": true
+    }
+   ],
+   "name": "a running agent whose screen looks quit is left alone"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    },
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "blocked",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1",
+       "blocked_kind": "disconnected",
+       "disconnected": {
+        "agent": "claude",
+        "session_id": "s-p1",
+        "command": "claude --resume s-p1",
+        "reason": "Session exited"
+       }
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "atTerminal": [
+     "p1"
+    ]
+   },
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "agent": null
+     }
+    },
+    "pane.process_info": {
+     "$seq": [
+      {
+       "process_info": {
+        "foreground_process_group_id": 200,
+        "shell_pid": 100,
+        "foreground_processes": [
+         {
+          "pid": 200,
+          "argv": [
+           "claude",
+           "--model",
+           "opus",
+           "--dangerously-skip-permissions",
+           "--resume",
+           "x"
+          ],
+          "cwd": "/w/real"
+         }
+        ]
+       }
+      },
+      {
+       "process_info": {
+        "foreground_process_group_id": 100,
+        "shell_pid": 100,
+        "foreground_processes": [
+         {
+          "pid": 100,
+          "argv": [
+           "zsh"
+          ],
+          "cwd": "/w/real"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "exits": true
+    },
+    {
+     "snap": 1
+    },
+    {
+     "exits": true
+    },
+    {
+     "set": {
+      "atTerminal": []
+     }
+    },
+    {
+     "now": 1000000010000
+    },
+    {
+     "exits": true
+    },
+    {
+     "now": 1000000050001
+    },
+    {
+     "exits": true
+    }
+   ],
+   "name": "quit at the terminal and shown as disconnected stays forgotten"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "codex",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "codex",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    },
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "codex",
+       "agent_status": "blocked",
+       "agent_session": {
+        "agent": "codex",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1",
+       "blocked_kind": "disconnected",
+       "disconnected": {
+        "agent": "codex",
+        "session_id": "s-p1",
+        "command": "codex resume s-p1",
+        "reason": "Disconnected from this task. Any running work continues."
+       }
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    }
+   },
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "agent": null
+     }
+    },
+    "pane.process_info": {
+     "process_info": {
+      "foreground_process_group_id": 200,
+      "shell_pid": 100,
+      "foreground_processes": [
+       {
+        "pid": 200,
+        "argv": [
+         "claude",
+         "--model",
+         "opus",
+         "--dangerously-skip-permissions",
+         "--resume",
+         "x"
+        ],
+        "cwd": "/w/real"
+       }
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "exits": true
+    },
+    {
+     "snap": 1
+    },
+    {
+     "exits": true
+    },
+    {
+     "now": 1000000010000
+    },
+    {
+     "exits": true
+    },
+    {
+     "now": 1000000030001
+    },
+    {
+     "exits": true
+    },
+    {
+     "exits": true
+    }
+   ],
+   "name": "a Codex that lost its connection stays disconnected"
   }
  ]
 }

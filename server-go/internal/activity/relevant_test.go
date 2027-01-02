@@ -21,8 +21,8 @@ func relBlob(v ...float32) []byte {
 }
 
 // G264: getRelevantActivityContext in Go: best frame per session over the
-// 0.75 bar, the top three sessions (an untitled one keeps its slot but is
-// not rendered), frames older than 24h and other dims left out.
+// bar (here by score alone; the words are in relevantwords_test.go), the top
+// three sessions (an untitled one keeps its slot but is not rendered), frames older than 24h and other dims left out.
 func TestRelevantContext(t *testing.T) {
 	db := routetest.DB(t, schema)
 	ctx := context.Background()

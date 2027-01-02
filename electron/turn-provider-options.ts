@@ -24,6 +24,7 @@ import {
     getThinkingBudget,
     shouldSendOpenAIPromptCacheKey,
     thinkingOffResponses,
+    typedProviderReasoning,
 } from './reasoning-provider-options';
 import { thinkingOffFields } from './thinking-off';
 
@@ -494,6 +495,15 @@ export function computeTurnProviderOptions(req: TurnProviderOptionsRequest): Tur
     // gateway serving deepseek/qwen/… under it hit the same SDK gate.
     if (provider?.type === 'openai' && modelSupportsReasoning && getOpenAIReasoningEffort(effectiveReasoningEffort)) {
         providerOptions.openai = { ...(providerOptions.openai || {}), ...getForcedResponsesReasoningOptions(modelId) };
+    }
+
+    // The provider types the branches above know nothing of (GitHub: #1477).
+    if (provider && (thinkingOff || (modelSupportsReasoning && reasoningEnabled))) {
+        const typed = typedProviderReasoning(
+            { providerType: provider.type, modelId, isResponseAPI: !!provider.isResponseAPI, baseURL: provider.baseURL },
+            thinkingOff ? 'off' : effectiveReasoningEffort
+        );
+        for (const [key, fields] of Object.entries(typed ?? {})) providerOptions[key] = { ...(providerOptions[key] || {}), ...fields };
     }
 
     // Off over the Responses API is effort "none" (thinking-off.ts).

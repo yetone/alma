@@ -384,6 +384,7 @@ extension Cite {
         var u = 0, space = false
         for c in paragraph {
             let n = c.utf16.count
+            if c == WebLinks.joiner { u += n; continue }
             if c.isWhitespace {
                 if space { ends[ends.count - 1] = u + n } else { flat.append(" "); starts.append(u); ends.append(u + n) }
                 space = true
@@ -522,6 +523,9 @@ private extension CiteMarkable {
 }
 
 extension View {
-    /// This text marks a cite's passage while its row is the jump's target.
-    func citeMarkable(_ text: @escaping () -> String) -> some View { modifier(CiteMarkable(text: text)) }
+    /// This text marks a cite's passage while its row is the jump's target,
+    /// and may be what a hold landed on (HeldPassage).
+    func citeMarkable(held cut: HeldPassage.Cut = .whole, _ text: @escaping () -> String) -> some View {
+        modifier(CiteMarkable(text: text)).heldPlace(cut, text)
+    }
 }

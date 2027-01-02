@@ -46,8 +46,10 @@ const DROPPABLE = new Set([
  * that speaks of thinking is enough: it thinks, as it did when Off sent
  * nothing, and the message gets through.
  */
-const THINKING_OFF_PARAMS = ['thinking', 'enable_thinking', 'reasoning.effort=none'];
+const THINKING_OFF_PARAMS = ['thinking', 'enable_thinking', 'reasoning.effort=none', 'reasoning_effort=none'];
 const REFUSED_OFF_RE = /think|reasoning|effort|\bnone\b/i;
+/** Ollama, of a model that cannot think, or that takes no level: `"gemma3:4b" does not support thinking`, `think value "high" is not supported for this model`. */
+const NO_THINKING_RE = /does not support (?:thinking|reasoning)\b|\bthink value\b.{0,40} not supported/i;
 
 /** LiteLLM: does not support parameters: ['a', 'b'] (a dict in old versions). */
 const LIST_RE = /not support param(?:eter)?s?:?\s*[[{]([^\]}]*)[\]}]/gi;
@@ -141,7 +143,9 @@ export function wrapFetchWithRefusedParams(modelId: string, baseFetch: typeof fe
                 .text()
                 .catch(() => '');
             let dropped = dropParams(body, unsupportedParams(text));
-            if (!dropped.length && REFUSED_OFF_RE.test(text) && thinkingOffFields(modelId)) dropped = dropParams(body, THINKING_OFF_PARAMS);
+            if (!dropped.length && NO_THINKING_RE.test(text)) dropped = dropParams(body, ['reasoning_effort']);
+            if (!dropped.length && REFUSED_OFF_RE.test(text) && (thinkingOffFields(modelId) || body.reasoning_effort === 'none'))
+                dropped = dropParams(body, THINKING_OFF_PARAMS);
             if (!dropped.length) return res;
             console.log(`[RefusedParams] ${new URL(url).host} does not take ${dropped.join(', ')} for ${modelId}: sent again without`);
             refused.set(key, [...(refused.get(key) ?? []), ...dropped]);

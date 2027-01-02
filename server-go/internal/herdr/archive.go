@@ -142,7 +142,7 @@ func cleanArchivedChat(v any) *jsonx.Object {
 			args = append(args, s)
 		}
 	}
-	return obj(
+	kept := obj(
 		"id", str("id"),
 		"archived_at", numOr("archived_at", 0.0),
 		"reason", reason,
@@ -157,6 +157,11 @@ func cleanArchivedChat(v any) *jsonx.Object {
 		"args", args,
 		"last_active_at", numOr("last_active_at", nil),
 	)
+	// The computer it ran on, when that has no Alma to keep it (farpast.go).
+	if machine := str("machine"); machine != "" {
+		kept.Set("machine", machine)
+	}
+	return kept
 }
 
 func archiveKey(agent, session any) string {

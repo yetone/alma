@@ -187,14 +187,20 @@ func (a *App) hdcPane(c *ui.Context, p *theme.Palette) {
 				st := s.store.State()
 				info, home = st.Settings, st.Home
 			}
-			a.hdcHeader(c, p, sel, ps, restart, chatCapable, current, info, home)
+			// Under QQ 2006 the header is in the chat's window, under "…"
+			// (qq2006_chrome.go), but for what it alone can say.
+			header := func() { a.hdcHeader(c, p, sel, ps, restart, chatCapable, current, info, home) }
+			if !qq2006On() {
+				header()
+			}
 			renderAgentBody := func() {
 				if qq2006On() {
-					lead := hdcSubtitle(pane)
-					if lead == "" {
-						lead = pane.ConversationTitle()
+					a.qq2006ChatBanner(c, p, a.qq2006PaneBand(c, p, sel, ps, chatCapable, current, info))
+					if a.qq2006St().toolbar || restart.Running() || pane.Disconnected != nil {
+						header()
+					} else {
+						a.hdcBoardEffect(ps) // which the header does itself
 					}
-					a.qq2006ChatBanner(c, p, pane.ID, lead, "", pane.AgentStatus == string(herdr.StatusBlocked))
 				}
 				// Other chats opened beside this one share the area under the
 				// header (hdc_split.go), as Alma's threads do.
@@ -231,7 +237,11 @@ func (a *App) hdcPane(c *ui.Context, p *theme.Palette) {
 				})
 			}
 			if qq2006On() {
-				badge := hdcSubtitle(pane)
+				badge := herdr.ChatShortCwd(pane.Cwd)
+				title := pane.ConversationTitle()
+				if pane.Agent != "" {
+					title += " (" + pane.Agent + ")"
+				}
 				alert := pane.AgentStatus == string(herdr.StatusBlocked)
 				if alert {
 					badge = i18n.T("qq2006.badgeWaiting", "Waiting for reply!")
@@ -241,7 +251,7 @@ func (a *App) hdcPane(c *ui.Context, p *theme.Palette) {
 				a.qq2006ChatWindow(c, p, qq2006WinOpts{
 					key:        "hd-" + pane.ID,
 					seed:       pane.ID,
-					title:      pane.ConversationTitle(),
+					title:      title,
 					badge:      badge,
 					badgeAlert: alert,
 					focused:    true,
@@ -254,7 +264,7 @@ func (a *App) hdcPane(c *ui.Context, p *theme.Palette) {
 			}
 		})
 		// The docked simulator sits right of the pane column (PaneView).
-		a.hdtSimulatorDock(c.Key("hdc-dock"), p, tp)
+		a.hdtSimulatorDock(c.Key("hdc-dock"), p, a.hdtDevicePaneOf(sel))
 	})
 }
 
@@ -470,9 +480,12 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 				a.hdcSetPaneMode(sel, ps, []string{"chat", "screen"}[i], true)
 			}
 		}
-		addFixed(a.hdtSimulatorButton(c.Key("hdc-sim"), p, a.hdtPaneOf(sel)), -4.875)
-		if sel.Remote && !a.hdsNoDisplay(sel.HostID) {
-			tip := i18n.T("herdr.remoteScreen.open", "See and control {{name}}'s screen", "name", sel.HostName)
+		dev, there := a.hdtDevicePaneOf(sel), a.hdFarOn(sel)
+		if there || !sel.far() { // a machine without an Alma has none to show
+			addFixed(a.hdtSimulatorButton(c.Key("hdc-sim"), p, dev), -4.875)
+		}
+		if a.hdFarShows(sel) {
+			tip := i18n.T("herdr.remoteScreen.open", "See and control {{name}}'s screen", "name", sel.computerName())
 			b := ghostIcon{w: 26, radius: radiusMd, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground}.build(c.Key("hdc-remote"), p, hdciMonitor, tip)
 			b.Margin(0, -4.875, 0, 0)
 			addFixed(b, -4.875)
@@ -482,7 +495,7 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 		}
 
 		winW, _ := c.Size()
-		simDock := a.hdt().dock != nil && a.hdt().dock.Host == sel.HostID
+		simDock := a.hdt().dock != nil && a.hdt().dock.Host == dev.HostID
 		hst := ui.Local(head, hdcHeadStKey{}, func() hdcHeadSt {
 			return hdcHeadSt{winW: winW, mainNow: a.pc.mainNow, simDock: simDock}
 		})

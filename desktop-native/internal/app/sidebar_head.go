@@ -120,6 +120,11 @@ func sbHeadButton(c *ui.Context, p *theme.Palette, key string, icon *ui.SVG, lab
 // sbHeadAction is a header's button in words (Manage, Reclassify): the words
 // end on the line, the wash under the pointer reaches past it.
 func sbHeadAction(c *ui.Context, p *theme.Palette, key, label string, icon *ui.SVG) ui.Element {
+	return sbHeadWord(c, p, key, label, icon, 12)
+}
+
+// sbHeadWord is the same in the size its line is set in.
+func sbHeadWord(c *ui.Context, p *theme.Palette, key, label string, icon *ui.SVG, fs float32) ui.Element {
 	b := ui.ButtonBase(c.Key(key)).Height(sbHeadBtn).PaddingX(sbHeadBtnOut).MarginEnd(-sbHeadBtnOut).Gap(4).Radius(5).
 		Shrink(0).AlignItems(ui.Center).Label(label)
 	fg := p.MutedForeground
@@ -131,7 +136,7 @@ func sbHeadAction(c *ui.Context, p *theme.Palette, key, label string, icon *ui.S
 		if icon != nil {
 			ui.Icon(c, icon).Size(11, 11).Shrink(0).TextColor(fg)
 		}
-		ui.Text(c, label).FontSize(12).LineHeight(1.4).TextColor(fg).NoWrap().Unselectable()
+		ui.Text(c, label).FontSize(fs).LineHeight(1.4).TextColor(fg).NoWrap().Unselectable()
 	})
 	return b
 }
@@ -156,11 +161,11 @@ func sbHeadRule(c *ui.Context, p *theme.Palette, bottom float32) {
 // sbHeadKidIn and sbHeadKidLine stand the rows of a group with no icon of its
 // own (a chat group) under its header: on the same rule and inset, or on the
 // tree's branches in a retro theme.
-func sbHeadKidIn() float32 { return w3Num(sbNavSubInset, hdsKidIndent) }
+func sbHeadKidIn() float32 { return w3Num(sbNavSubInset, hdsKidIn()) }
 
 func sbHeadKidLine(c *ui.Context, p *theme.Palette, above float32, last bool) {
 	if w3On() {
-		hdsKidLink(c, p, above, last)
+		hdsKidLinkAt(c, p, above, hdsPlainMid(), last)
 		return
 	}
 	sbHeadRule(c, p, 0)

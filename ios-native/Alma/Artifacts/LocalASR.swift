@@ -24,16 +24,20 @@ import UIKit
 
 // MARK: - The model files
 
-/// One model's files on Hugging Face and where they live on the phone.
+/// One model's files on Hugging Face (and ModelScope, which carries the
+/// same ones) and where they live on the phone.
 struct ASRModel: Sendable, Hashable, Identifiable {
     struct File: Sendable, Hashable {
         let name: String
         let size: Int64
+        let sha256: String
     }
 
     let id: String
     let title: String
     let repo: String
+    /// Its name on ModelScope.
+    let mirror: String
     let folder: String
     /// Smallest first: a partial download is resumed file by file, and the
     /// big file arriving last means "done".
@@ -49,28 +53,32 @@ struct ASRModel: Sendable, Hashable, Identifiable {
     static let senseVoice = ASRModel(
         id: "senseVoice", title: "SenseVoice-Small",
         repo: "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17",
+        mirror: "pengzhendong/sherpa-onnx-sense-voice-zh-en-ja-ko-yue",
         folder: "SenseVoice/int8-2024-07-17",
-        files: [File(name: "tokens.txt", size: 315_894), File(name: "model.int8.onnx", size: 239_233_841)])
+        files: [File(name: "tokens.txt", size: 315_894, sha256: "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc"), File(name: "model.int8.onnx", size: 239_233_841, sha256: "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51")])
 
     static let paraformer = ASRModel(
         id: "paraformer", title: String(localized: "Streaming Paraformer"),
         repo: "csukuangfj/sherpa-onnx-streaming-paraformer-bilingual-zh-en",
+        mirror: "pengzhendong/sherpa-onnx-streaming-paraformer-bilingual-zh-en",
         folder: "Paraformer/streaming-bilingual-zh-en-int8",
-        files: [File(name: "tokens.txt", size: 75_756), File(name: "decoder.int8.onnx", size: 71_664_561),
-                File(name: "encoder.int8.onnx", size: 165_462_184)])
+        files: [File(name: "tokens.txt", size: 75_756, sha256: "59aba8873a2ed1e122c25fee421e25f283b63290efbde85c1f01a853d83cb6e6"), File(name: "decoder.int8.onnx", size: 71_664_561, sha256: "f3cca9f77bb9d93c8fcbfb63ae617b6b1ee96818df3aa3b151c40658fe38594f"),
+                File(name: "encoder.int8.onnx", size: 165_462_184, sha256: "81a70226a8934e6ed92aa1d4fc486b428b5398e2f2619ed4897b7294cab90e9a")])
 
     static let fireRed = ASRModel(
         id: "fireRed", title: "FireRedASR-AED-L",
         repo: "csukuangfj/sherpa-onnx-fire-red-asr-large-zh_en-2025-02-16",
+        mirror: "csukuangfj/sherpa-onnx-fire-red-asr-large-zh_en-2025-02-16",
         folder: "FireRedASR/large-zh_en-int8-2025-02-16",
-        files: [File(name: "tokens.txt", size: 71_448), File(name: "decoder.int8.onnx", size: 445_469_383),
-                File(name: "encoder.int8.onnx", size: 1_293_430_814)])
+        files: [File(name: "tokens.txt", size: 71_448, sha256: "6907215aeb034f6926b26bf8abfd650f756781622480a2342ec1f29b2072cafe"), File(name: "decoder.int8.onnx", size: 445_469_383, sha256: "c08b9d0297ed17ad84087085e27a4adedcc4e8b3ef14770369f1665681cc507d"),
+                File(name: "encoder.int8.onnx", size: 1_293_430_814, sha256: "e60cfef737a0ea324846a64eca8b9dae35898f353f4e34b62ad7e536e2d86add")])
 
     static let punctuation = ASRModel(
         id: "punctuation", title: String(localized: "CT-Transformer Punctuation"),
         repo: "csukuangfj/sherpa-onnx-punct-ct-transformer-zh-en-vocab272727-2024-04-12",
+        mirror: "csukuangfj/sherpa-onnx-punct-ct-transformer-zh-en-vocab272727-2024-04-12",
         folder: "Punctuation/ct-transformer-zh-en-2024-04-12",
-        files: [File(name: "model.onnx", size: 294_372_519)])
+        files: [File(name: "model.onnx", size: 294_372_519, sha256: "e93593a6dbd69a07f8734ef269dbe861a379755f8d1c8354719432116f2c44bd")])
 }
 
 /// Downloads of the model files, and what each model's state is.
@@ -88,9 +96,6 @@ final class ASRDownloads {
     private var states: [String: Status] = [:]
     @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
 
-    /// Hugging Face first, its mirror when that is out of reach.
-    nonisolated private static let hosts = ["https://huggingface.co", "https://hf-mirror.com"]
-
     func status(_ model: ASRModel) -> Status {
         states[model.id] ?? (model.isInstalled ? .ready : .missing)
     }
@@ -101,7 +106,7 @@ final class ASRDownloads {
     /// than showing an error in Settings.
     func start(_ model: ASRModel, quietly: Bool = false) {
         guard tasks[model.id] == nil, status(model) != .ready else { return }
-        let session = quietly ? Self.unmetered : URLSession.shared
+        let fetch = ModelFetch(configuration: quietly ? Self.unmetered : .default)
         states[model.id] = .downloading(0)
         tasks[model.id] = Task { [weak self] in
             do {
@@ -110,26 +115,18 @@ final class ASRDownloads {
                 var values = URLResourceValues()
                 values.isExcludedFromBackup = true
                 try? dir.setResourceValues(values)
-                let total = Double(max(model.downloadSize, 1))
-                var done: Int64 = 0
-                for file in model.files {
-                    let destination = model.directory.appendingPathComponent(file.name)
-                    if !FileManager.default.fileExists(atPath: destination.path) {
-                        let before = done
-                        try await Self.fetch(model.repo, file.name, to: destination, session: session) { fraction in
-                            let overall = (Double(before) + fraction * Double(file.size)) / total
-                            Task { @MainActor in
-                                if case .downloading = self?.states[model.id] { self?.states[model.id] = .downloading(overall) }
-                            }
-                        }
+                try await fetch.fetch(model, into: model.directory) { fraction in
+                    Task { @MainActor in
+                        if case .downloading = self?.states[model.id] { self?.states[model.id] = .downloading(fraction) }
                     }
-                    done += file.size
                 }
                 self?.states[model.id] = .ready
-            } catch is CancellationError {
-                self?.states[model.id] = model.isInstalled ? .ready : .missing
             } catch {
-                self?.states[model.id] = quietly ? (model.isInstalled ? .ready : .missing) : .failed(error.localizedDescription)
+                // What came stays for the next try, unless the reader gave it up.
+                if Task.isCancelled { Self.discardParts(model) }
+                self?.states[model.id] = quietly || Task.isCancelled
+                    ? (model.isInstalled ? .ready : .missing)
+                    : .failed(error is URLError ? String(localized: "Couldn't reach the download server") : error.localizedDescription)
             }
             self?.tasks[model.id] = nil
         }
@@ -146,68 +143,16 @@ final class ASRDownloads {
         states[model.id] = .missing
     }
 
+    nonisolated private static func discardParts(_ model: ASRModel) {
+        for file in model.files { try? FileManager.default.removeItem(atPath: model.path(file.name + ".part")) }
+    }
+
     /// Never over cellular or Low Data Mode.
-    nonisolated private static let unmetered: URLSession = {
+    nonisolated private static var unmetered: URLSessionConfiguration {
         let config = URLSessionConfiguration.default
         config.allowsExpensiveNetworkAccess = false
         config.allowsConstrainedNetworkAccess = false
-        return URLSession(configuration: config)
-    }()
-
-    nonisolated private static func fetch(_ repo: String, _ name: String, to destination: URL, session: URLSession,
-                                          progress: @escaping @Sendable (Double) -> Void) async throws {
-        var lastError: Error?
-        for host in hosts {
-            try Task.checkCancellation()
-            let url = URL(string: "\(host)/\(repo)/resolve/main/\(name)")!
-            do {
-                try await fetch(url, to: destination, session: session, progress: progress)
-                return
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                lastError = error
-            }
-        }
-        throw lastError ?? URLError(.cannotLoadFromNetwork)
-    }
-
-    /// A download task rather than `URLSession.download(from:)`, for its
-    /// progress; the file is moved into place inside the completion
-    /// handler, before the system deletes it.
-    nonisolated private static func fetch(_ url: URL, to destination: URL, session: URLSession, progress: @escaping @Sendable (Double) -> Void) async throws {
-        let box = TaskBox()
-        try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
-                let task = session.downloadTask(with: url) { file, response, error in
-                    if let error {
-                        c.resume(throwing: (error as? URLError)?.code == .cancelled ? CancellationError() : error)
-                        return
-                    }
-                    guard let file, let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-                        c.resume(throwing: URLError(.badServerResponse))
-                        return
-                    }
-                    do {
-                        try? FileManager.default.removeItem(at: destination)
-                        try FileManager.default.moveItem(at: file, to: destination)
-                        c.resume()
-                    } catch {
-                        c.resume(throwing: error)
-                    }
-                }
-                box.task = task
-                box.watch = task.progress.observe(\.fractionCompleted) { p, _ in progress(p.fractionCompleted) }
-                task.resume()
-            }
-        } onCancel: {
-            box.task?.cancel()
-        }
-    }
-
-    private final class TaskBox: @unchecked Sendable {
-        var task: URLSessionDownloadTask?
-        var watch: NSKeyValueObservation?
+        return config
     }
 }
 

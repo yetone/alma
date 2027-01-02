@@ -1,6 +1,7 @@
 package me.yetone.alma.pairing
 
 import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.KeyValue
 import org.junit.Assert.*
 import org.junit.Test
 import java.net.URI
@@ -42,6 +43,40 @@ class PairingFoldTest {
         val a = relayPairing("A", "code", 1, target = URI("https://relay.example.com"))
         val b = relayPairing("B", "code", 2)
         assertEquals(listOf("A" to "B"), PairingStore.duplicates(listOf(a, b), active = "B"))
+    }
+
+    /**
+     * alma-releases#1165: a name given on the phone stays through what the
+     * computer says of itself, and through a fold of its two rows.
+     */
+    @Test fun aNameGivenOnThePhoneStaysWithItsComputer() {
+        val map = HashMap<String, String>()
+        val saved = PairingStore.store
+        PairingStore.store = object : KeyValue {
+            override fun get(key: String) = map[key]
+            override fun set(key: String, value: String?) { if (value == null) map.remove(key) else map[key] = value }
+            override fun contains(key: String) = map.containsKey(key)
+        }
+        try {
+            fun row(id: String) = """{"id":"$id","target":"http://192.0.2.8:23001","e2e":false,"pairedAt":"2027-01-01T00:00:00Z","name":"MacBook Pro","deviceId":"dev-8"}"""
+            map["pairings.v2"] = "[${row("A")},${row("B")}]"
+            fun kept(id: String) = PairingStore.loadAll().first { it.id == id }
+            assertEquals("MacBook Pro", kept("A").title)
+            PairingStore.setAlias("Office", "A")
+            PairingStore.setIdentity("MacBook Pro (2)", "dev-8", false, "A")
+            assertEquals("Office", kept("A").title)
+            assertEquals("MacBook Pro (2)", kept("A").ownName)
+            // The row that stays takes the name, unless it has one of its own.
+            PairingStore.handAlias(kept("A"), "B")
+            assertEquals("Office", kept("B").title)
+            PairingStore.setAlias("Home", "A")
+            PairingStore.handAlias(kept("A"), "B")
+            assertEquals("Office", kept("B").title)
+            PairingStore.setAlias(null, "B")
+            assertEquals("MacBook Pro", kept("B").title)
+        } finally {
+            PairingStore.store = saved
+        }
     }
 
     @Test fun healthAnswersAreRead() {

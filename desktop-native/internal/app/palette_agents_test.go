@@ -10,8 +10,8 @@ import (
 // The hits of the query before stand for the next while it is asked, but
 // only where they still hold.
 func TestPalHitsStill(t *testing.T) {
-	got := palHitsStill(map[string]string{"p1": "the schema migration ran", "p2": "a migrating bird"}, "migration")
-	if len(got) != 1 || got["p1"] == "" {
+	got := palHitsStill(map[string]herdr.Said{"p1": {Snippet: "the schema migration ran"}, "p2": {Snippet: "a migrating bird"}}, "migration")
+	if len(got) != 1 || got["p1"].Snippet == "" {
 		t.Fatalf("got %v", got)
 	}
 }

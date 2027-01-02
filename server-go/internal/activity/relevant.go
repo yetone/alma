@@ -16,9 +16,7 @@ import (
 // RELEVANCE_DEFAULTS and ActivityEmbedder's OCR_SEARCH_MAX_CANDIDATES.
 const (
 	relTopK       = 3
-	relThreshold  = 0.75
 	relLookbackMs = 24 * 60 * 60 * 1000
-	relOverFetch  = 5
 	relMaxChars   = 800
 	relCandidates = 5000
 )
@@ -32,8 +30,8 @@ var errRelBlob = errors.New("activity: embedding blob is not float32s")
 var errArrayLen = errors.New("Invalid array length")
 
 // RelevantContext is getRelevantActivityContext(store, embedder, userMessage)
-// with the query embedded by embed (G264): "" when no session passes the
-// threshold. An error other than ErrDefer is a search Node's caller would
+// with the query embedded by embed (G264): "" when no session is about the
+// message (relevantwords.go). An error other than ErrDefer is a search Node's caller would
 // catch (the turn gets nothing); ErrDefer is a row or text this port does
 // not reproduce.
 func RelevantContext(ctx context.Context, db *sql.DB, now time.Time, userMessage string,
@@ -51,8 +49,12 @@ func RelevantContext(ctx context.Context, db *sql.DB, now time.Time, userMessage
 	if none, err := noFramesSince(ctx, db, since); err != nil || none {
 		return "", err // nothing to find: the message is not embedded
 	}
-	matches, err := relSearch(ctx, db, text, float64(max(relTopK*relOverFetch, 20)), since, embed)
+	var seen relSeen
+	matches, err := relSearch(ctx, db, text, relRead, since, embed, &seen)
 	if err != nil || len(matches) == 0 {
+		return "", err
+	}
+	if matches, err = relAbout(ctx, db, text, matches, seen); err != nil {
 		return "", err
 	}
 	type best struct {
@@ -62,7 +64,7 @@ func RelevantContext(ctx context.Context, db *sql.DB, now time.Time, userMessage
 	var order []best
 	at := map[string]int{}
 	for _, m := range matches {
-		if math.IsNaN(m.score) || math.IsInf(m.score, 0) || m.score < relThreshold || m.createdAt < since {
+		if math.IsNaN(m.score) || math.IsInf(m.score, 0) || m.createdAt < since {
 			continue
 		}
 		if i, ok := at[m.sessionID]; ok {
@@ -149,6 +151,60 @@ type relMatch struct {
 	snapshotID, text any
 }
 
+// relSeen is every frame a search scored, newest first.
+type relSeen struct {
+	ids    []string
+	scores []float64
+}
+
+// relAbout keeps the matches the message is about.
+func relAbout(ctx context.Context, db *sql.DB, message string, matches []relMatch, seen relSeen) ([]relMatch, error) {
+	words, ok := relWords(message)
+	if !ok {
+		return nil, errDefer
+	}
+	usual := relUsualScore(seen.scores)
+	var weights []float64
+	if len(words) > 0 && matches[0].score-usual >= relAbove {
+		sample, err := relTexts(ctx, db, seen.ids)
+		if err != nil {
+			return nil, err
+		}
+		weights = relWeights(words, sample)
+	}
+	var out []relMatch
+	for _, m := range matches {
+		t, _ := m.text.(string)
+		if m.score >= relSure || weights != nil && relAboutWords(strings.ToLower(t), m.score-usual, words, weights) {
+			out = append(out, m)
+		}
+	}
+	return out, nil
+}
+
+// relTexts are the texts of frames spread evenly over ids, lower case.
+func relTexts(ctx context.Context, db *sql.DB, ids []string) ([]string, error) {
+	step := max(1, (len(ids)+relSample-1)/relSample)
+	var args []any
+	for i := 0; i < len(ids); i += step {
+		args = append(args, ids[i])
+	}
+	rows, err := db.QueryContext(ctx, `SELECT text FROM activity_ocr_frames WHERE id IN (?`+strings.Repeat(",?", len(args)-1)+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var t sql.NullString
+		if err := rows.Scan(&t); err != nil {
+			return nil, err
+		}
+		out = append(out, strings.ToLower(t.String))
+	}
+	return out, rows.Err()
+}
+
 // noFramesSince says that the search has nothing to look through: no frame
 // with a vector, or none as young as since.
 func noFramesSince(ctx context.Context, db *sql.DB, since float64) (bool, error) {
@@ -168,9 +224,10 @@ func noFramesSince(ctx context.Context, db *sql.DB, since float64) (bool, error)
 // normalized vector index: the newest 5000 embedded frames, each scaled to
 // unit length in float32, scored by a four-lane dot product with the
 // unit-length float32 query, until a frame older than since; the best limit,
-// ties kept in index order.
+// ties kept in index order. With seen, every score is noted there and limit
+// is not held to 100.
 func relSearch(ctx context.Context, db *sql.DB, query string, limit, since float64,
-	embed func(ctx context.Context, text string) ([]float32, error)) ([]relMatch, error) {
+	embed func(ctx context.Context, text string) ([]float32, error), seen *relSeen) ([]relMatch, error) {
 	qv, err := embed(ctx, query)
 	if err != nil {
 		return nil, err
@@ -198,6 +255,9 @@ func relSearch(ctx context.Context, db *sql.DB, query string, limit, since float
 	}
 	defer rows.Close()
 	topK := int(math.Min(math.Max(limit, 1), 100))
+	if seen != nil {
+		topK = int(limit)
+	}
 	var topIDs []string
 	var topScores []float64
 	push := func(id string, sc float64) {
@@ -271,6 +331,9 @@ func relSearch(ctx context.Context, db *sql.DB, query string, limit, since float
 			dot += float64(q[j]) * float64(vec[j])
 		}
 		push(id, dot)
+		if seen != nil {
+			seen.ids, seen.scores = append(seen.ids, id), append(seen.scores, dot)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

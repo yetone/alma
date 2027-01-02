@@ -118,6 +118,8 @@ type paneHealthSeen struct {
 	// resume command its agent printed above it (nil for none).
 	asleep     bool
 	asleepInfo *DisconnectedInfo
+	// winShell: the screen ends at PowerShell's or cmd's prompt.
+	winShell bool
 }
 
 // piGoalSeen is an omp or pi pane's goal mode as its transcript last said,
@@ -965,7 +967,7 @@ func (r *PaneReaders) PaneHealth(id string, p *jsonx.Object) (*UsageLimitInfo, *
 		if h := r.health[id]; h != nil && (h.limit != nil || h.disc != nil || h.acctErr != nil || h.trAcctErr != nil || h.bareShell || h.hasScreen) {
 			h.limit, h.disc, h.acctErr, h.trLimit, h.trAcctErr, h.bareShell = nil, nil, nil, nil, nil, false
 			h.hasScreen, h.screenText, h.screenAgent, h.screenSess = false, "", "", ""
-			h.asleep, h.asleepInfo = false, nil
+			h.asleep, h.asleepInfo, h.winShell = false, nil, false
 		}
 		r.mu.Unlock()
 		return nil, nil
@@ -1076,9 +1078,11 @@ func (r *PaneReaders) PaneHealth(id string, p *jsonx.Object) (*UsageLimitInfo, *
 				cur = &paneHealthSeen{}
 				r.health[id] = cur
 			}
-			changed := !cur.limit.Equal(lim) || !cur.disc.Equal(disc) || !cur.acctErr.Equal(acctErr) || cur.bareShell != bareShell || cur.asleep != asleep || !cur.asleepInfo.Equal(asleepInfo)
+			winShell := EndsAtWinShell(text)
+			changed := !cur.limit.Equal(lim) || !cur.disc.Equal(disc) || !cur.acctErr.Equal(acctErr) || cur.bareShell != bareShell || cur.asleep != asleep || !cur.asleepInfo.Equal(asleepInfo) || cur.winShell != winShell
 			cur.limit, cur.disc, cur.acctErr, cur.bareShell = lim, disc, acctErr, bareShell
 			cur.asleep, cur.asleepInfo = asleep, asleepInfo
+			cur.winShell = winShell
 			cur.hasScreen, cur.screenText, cur.screenAgent, cur.screenSess = true, text, agent, sessVal
 			notifyCodexNew := false
 			if codexNew {
@@ -1147,6 +1151,19 @@ func (r *PaneReaders) AsleepScreen(id string) (info *DisconnectedInfo, asleep, k
 		return nil, false, false
 	}
 	return h.asleepInfo, h.asleep, true
+}
+
+// QuitScreen is whether the pane's last screen read ends at a shell, with
+// the agent that held session gone from it: the command its agent leaves to
+// resume that session is right above the prompt, or the prompt is one of
+// Windows' own, which no agent's input box looks like. A Windows shell
+// shows no sleep notice, so this is what tells a stale report of its agent,
+// whose processes go one by one, from a wake (yetone/alma-releases#1150).
+func (r *PaneReaders) QuitScreen(id, session string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	h := r.health[id]
+	return h != nil && h.hasScreen && (h.winShell || h.disc != nil && session != "" && h.disc.SessionID == session)
 }
 
 // StaleBlocked reports whether a pane herdr/hc still marks "blocked" is

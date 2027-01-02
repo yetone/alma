@@ -202,7 +202,7 @@ func TestArtOutputsTracksBackgroundAndAsyncSubagents(t *testing.T) {
 	ts.data.Messages = []api.Message{m}
 	s := a.artSFor(false)
 
-	_, tasks := a.artOutputs(s, "t1", ts.data.Messages)
+	_, tasks := a.artOutputs(s, "t1", ts.data.Messages, false)
 	byID := func(list []outTask) map[string]outTask {
 		out := map[string]outTask{}
 		for _, tk := range list {
@@ -228,7 +228,7 @@ func TestArtOutputsTracksBackgroundAndAsyncSubagents(t *testing.T) {
 	a.tk.subRuns = map[string]*tkSubRun{
 		"bg-acp": {run: &api.TkSubagentRun{Found: true, Finished: false}},
 	}
-	_, tasks = a.artOutputs(s, "t1", ts.data.Messages)
+	_, tasks = a.artOutputs(s, "t1", ts.data.Messages, false)
 	got = byID(tasks)
 	if got["bg-native"].running || got["bg-native"].failed {
 		t.Fatalf("completed native bg task should flip to done, got %+v", got["bg-native"])
@@ -240,7 +240,7 @@ func TestArtOutputsTracksBackgroundAndAsyncSubagents(t *testing.T) {
 	// When native task fails and ACP subagent finishes, dock updates accordingly.
 	a.tk.live["task-bg-1"].task = &api.TkTask{ID: "task-bg-1", Status: "failed"}
 	a.tk.subRuns["bg-acp"].run = &api.TkSubagentRun{Found: true, Finished: true}
-	_, tasks = a.artOutputs(s, "t1", ts.data.Messages)
+	_, tasks = a.artOutputs(s, "t1", ts.data.Messages, false)
 	got = byID(tasks)
 	if got["bg-native"].running || !got["bg-native"].failed {
 		t.Fatalf("failed native bg task should mark failed, got %+v", got["bg-native"])

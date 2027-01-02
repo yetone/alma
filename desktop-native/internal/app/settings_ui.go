@@ -148,6 +148,7 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 			})
 		}
 	}
+	s.unsetNum = map[string]float64{chatTextPath: a.chatTextShown()}
 	sgStack(c, func() {
 		sGroup(c.Key("appearance"), p, T("settings.groups.appearance", "Appearance"), func() {
 			// The theme applies at once, as setTheme does.
@@ -199,6 +200,9 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 			a2Mark(c, p, "settings-ui-font-size", sRowOf(c.Key("font-size"), p, sRowSpec{
 				title: T("settings.ui.fontSize", "Font size"), reset: s.resetFor("ui.fontSize"),
 				control: px("ui.fontSize", T("settings.ui.fontSize", "Font size"), 10, 32)}))
+			a2Mark(c, p, "settings-ui-chat-font-size", sRowOf(c.Key("chat-font-size"), p, sRowSpec{ // msg_textsize.go
+				title: T("settings.ui.chatFontSize", "Chat font size"), reset: s.resetFor(chatTextPath),
+				control: px(chatTextPath, T("settings.ui.chatFontSize", "Chat font size"), chatTextMin, chatTextMax)}))
 			seg("settings-ui-density", "ui.density", T("settings.ui.interfaceDensity", "Interface density"), "", []selOpt{
 				{"compact", T("settings.ui.compact", "Compact")},
 				{"comfortable", T("settings.ui.comfortable", "Comfortable")},
@@ -364,7 +368,7 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 			if a.hdsHerdrOn() && a.hdsAlmaOn() { // both sides in use (hds_merge.go)
 				switchRow("settings-ui-merge-agents", hdsMergePath, T("settings.ui.sidebarMergeAgents", "Herdr agents in Alma's sidebar"), "")
 			}
-			switchRow("settings-ui-fold-lead", leadFoldPath, T("settings.ui.foldLeadThreads", "Fold a lead's chats under it"), "")
+			switchRow("settings-ui-fold-lead", leadFoldPath, T("settings.ui.foldLeadThreads", "Fold child chats under their main chat"), "")
 			switchRow("settings-ui-bot-dm-view", botDMChatViewPath, T("settings.ui.botDMChatView", "Bot DMs in the chat view"), "")
 			if n1LargeCornersOffered() { // n1_wincorners.go
 				switchRow("settings-ui-large-corners", "ui.largeWindowCorners", T("settings.ui.largeWindowCorners", "Large window corners (26px)"), "")

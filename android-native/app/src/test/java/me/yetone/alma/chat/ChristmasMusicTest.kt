@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import java.io.File
+import kotlin.io.path.createTempDirectory
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
@@ -239,5 +240,23 @@ class ChristmasMusicTest {
         settle(62_000)
         assertTrue("tried again", phone.playing)
         assertEquals(listOf(false, false), phone.fetches)
+    }
+
+    /** A phone that played last Christmas holds another recording, under the
+     *  name the tune's file had then: never that one again. */
+    @Test fun lastYearsRecordingIsNotPlayed() {
+        val caches = createTempDirectory("xmas").toFile()
+        try {
+            val old = File(caches, "christmas/jingle-bells.m4a").apply { parentFile!!.mkdirs(); writeText("old") }
+            val file = ChristmasTune.place(caches)
+            assertFalse(file.name == old.name)
+            assertFalse(file.exists())
+            assertFalse("it goes", old.exists())
+            file.writeText("new")
+            assertEquals(file, ChristmasTune.place(caches))
+            assertTrue("the tune stays", file.exists())
+        } finally {
+            caches.deleteRecursively()
+        }
     }
 }

@@ -53,6 +53,7 @@ const (
 	featOutputs    = "outputs"
 	featSideChat   = "sideChat"
 	featQuota      = "quota"
+	featComputers  = "computers"
 )
 
 type featItem struct{ id, key, label string }
@@ -71,6 +72,7 @@ var featGroups = []featGroup{
 		{featLegion, "legion.title", "Legion"},
 		{featCrystal, "crystal.dockTitle", "Crystallization"},
 		{featQuota, "sidebar.quota.title", "Quota left"},
+		{featComputers, "settings.features.computers", "Computers"},
 	}},
 	{"settings.features.more", "More menu", []featItem{
 		{featPromptApps, "promptApps.title", "Prompt Apps"},

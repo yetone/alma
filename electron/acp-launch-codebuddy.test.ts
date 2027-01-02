@@ -38,6 +38,8 @@ describe('CodeBuddy ACP launch', () => {
         expect(acpAgentKeyEnv('codebuddy', ' ck-1 ')).toEqual({ CODEBUDDY_API_KEY: 'ck-1' });
         expect(buildAcpEnv('/usr/local/bin/codebuddy', acpAgentKeyEnv('codebuddy', 'ck-1'), ['--acp']).CODEBUDDY_API_KEY).toBe('ck-1');
         expect(acpAgentKeyEnv('codebuddy', '')).toBeUndefined();
+        // What the app stores when no key was typed (GitHub: mindydora8023-prog).
+        for (const cmd of ['codebuddy', 'commandcode', 'dsh', 'cursor-agent', 'agent']) expect(acpAgentKeyEnv(cmd, 'acp-provider')).toBeUndefined();
     });
 });
 

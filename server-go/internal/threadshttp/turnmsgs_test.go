@@ -349,3 +349,23 @@ func TestTurnMessagesKeepClearedOutputs(t *testing.T) {
 		t.Errorf("%d outputs sent whole, want 1", n)
 	}
 }
+
+// The last user row's metadata comes with the messages, on a retry too: a
+// skill named with "/" has to reach the turn again (X: @zyh6036).
+func TestTurnMessagesUserMeta(t *testing.T) {
+	db, _, _ := setupB26(t)
+	settled(t, db)
+	ctx := context.Background()
+	if _, err := db.Exec(`UPDATE chat_messages SET metadata = '{"slashSelectedSkills":[{"id":"s1","name":"pdf"}]}' WHERE id = 'u'`); err != nil {
+		t.Fatal(err)
+	}
+	for _, retry := range []string{"", "a"} {
+		got, err := TurnMessages(ctx, db, "t", TurnHistoryInput{HostZone: "UTC", RetryOf: retry})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.UserMeta == nil || string(jsonx.Marshal(got.UserMeta.Val("slashSelectedSkills"))) != `[{"id":"s1","name":"pdf"}]` {
+			t.Errorf("retry %q: %s", retry, jsonx.Marshal(got.UserMeta))
+		}
+	}
+}

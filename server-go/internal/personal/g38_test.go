@@ -78,6 +78,20 @@ func g38Wait(t *testing.T, what string, ok func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
+// The clients are told which conversation is the main one now, so a phone on
+// another goes along (GitHub: alma-releases#1160).
+func TestStateChangedNamesTheMainConversation(t *testing.T) {
+	for snapshot, want := range map[*jsonx.Object]string{
+		obj("settings", obj("threadId", "new")): `{"mainThreadId":"new"}`,
+		obj("settings", obj()):                  `{}`,
+		obj():                                   `{}`,
+	} {
+		if got := jsonx.MarshalString(stateChangedData(snapshot)); got != want {
+			t.Errorf("told %s, want %s", got, want)
+		}
+	}
+}
+
 func TestG38AttachIdle(t *testing.T) {
 	now := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 	svc, h, rec, dir, _ := g38Setup(t, `{"settings":{"threadId":"main"},"runs":[

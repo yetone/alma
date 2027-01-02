@@ -21,6 +21,11 @@ import (
 // transcript). A var for tests.
 var ChatSentLinger = 20 * time.Second
 
+// chatSentMost is how many of them one stays at most while the agent works:
+// Codex takes a message in only when the command it runs is over, and the
+// message was gone from the chat long before (alma-releases#1168).
+const chatSentMost = 90
+
 var chatSendSeq atomic.Int64
 
 // Send shows text as sent; the id is for Sent or Unsend.
@@ -40,9 +45,29 @@ func (s *ChatStore) Send(text string) string {
 }
 
 // Sent: the Mac took it. It stays until the transcript or the queue shows
-// it, or ChatSentLinger in case neither ever does.
-func (s *ChatStore) Sent(id string) {
-	time.AfterFunc(ChatSentLinger, func() { s.Unsend(id) })
+// it, or ChatSentLinger in case neither ever does, once the agent has
+// stopped working.
+func (s *ChatStore) Sent(id string) { s.sentFor(id, 1) }
+
+func (s *ChatStore) sentFor(id string, n int) {
+	time.AfterFunc(ChatSentLinger, func() {
+		s.mu.Lock()
+		i := slices.IndexFunc(s.state.Sending, func(it ChatItem) bool { return it.ID == id })
+		waits := s.working && n < chatSentMost && i >= 0 && !chatCommand(s.state.Sending[i].Text)
+		s.mu.Unlock()
+		if waits {
+			s.sentFor(id, n+1)
+			return
+		}
+		s.Unsend(id)
+	})
+}
+
+// chatCommand is whether text is a command of the agent's own (/compact):
+// no transcript need ever have it.
+func chatCommand(text string) bool {
+	first, _, _ := strings.Cut(strings.TrimSpace(text), " ")
+	return strings.HasPrefix(first, "/") && !strings.Contains(first[1:], "/")
 }
 
 // Unsend: the Mac didn't take it.

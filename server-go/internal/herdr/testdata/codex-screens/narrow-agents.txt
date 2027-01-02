@@ -1,0 +1,32 @@
+  Agent command center  Group: Project  ⌃g
+   All 1   Needs you 0   Working 0         ›
+  ──────────────────────────────────────────
+      Tasks
+  /Volumes/…/dev/tmp-ux/cxq/work  1
+  › ○ hello there
+      Ready
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ? help · esc back · ↑/↓ move …

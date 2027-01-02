@@ -5,6 +5,26 @@
 import SwiftUI
 
 enum AgentSearch {
+    /// What a search found in a chat's own words.
+    struct Said: Hashable {
+        /// The words around the match.
+        var snippet: String
+        /// No one message holds every word, the chat's messages do between
+        /// them: such a chat comes after the others.
+        var apart = false
+
+        init(_ snippet: String, apart: Bool = false) {
+            self.snippet = snippet
+            self.apart = apart
+        }
+
+        /// One of an answer's `hits`; nil without words.
+        init?(_ hit: JSONValue) {
+            guard let snippet = hit["snippet"]?.string else { return nil }
+            self.init(snippet, apart: hit["apart"]?.bool == true)
+        }
+    }
+
     /// The query's words; none for a blank query.
     static func terms(_ query: String) -> [String] {
         query.split(whereSeparator: \.isWhitespace).map(String.init)

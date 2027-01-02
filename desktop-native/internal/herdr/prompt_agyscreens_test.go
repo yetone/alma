@@ -25,7 +25,7 @@ func agyScreen(t *testing.T, name string) string {
 // called the pane blocked, and the phone showed the two items as choices to
 // pick.
 func TestParsePromptAgyIdleNumberedList(t *testing.T) {
-	for _, name := range []string{"report-2026-12-08-idle-list.txt", "idle-list.txt"} {
+	for _, name := range []string{"report-2026-12-08-idle-list.txt", "idle-list.txt", "idle-artifact.txt"} {
 		s := agyScreen(t, name)
 		if p := ParsePrompt(s); p != nil {
 			t.Errorf("%s: read a prompt %q %+v, want none", name, derefStr(p.Question), p.Options)

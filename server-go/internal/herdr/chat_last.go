@@ -36,8 +36,13 @@ func (s *Service) chatLast(w http.ResponseWriter, r *http.Request, body []byte, 
 		return nil
 	}
 	last := obj()
+	far := s.farLasts(r.Context(), in.Panes)
 	for _, pane := range in.Panes {
 		if pane == "" || last.Has(pane) {
+			continue
+		}
+		if it, ok := far[pane]; ok {
+			last.Set(pane, it)
 			continue
 		}
 		it, ok := s.lastItem(r, pane)

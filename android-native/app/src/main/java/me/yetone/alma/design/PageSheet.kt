@@ -150,6 +150,10 @@ internal class SheetMotion(val skipPartial: Boolean, private val mayClose: () ->
     /** Pulled off its top place by the finger. */
     val pulled get() = held && top > large
     val expanded get() = at == At.Large
+    /** How much of its full height is below the screen as it rests at medium,
+     *  px: less as it is pulled up, and no more on its way off, where what
+     *  sits at the bottom of the card goes with it. */
+    val cut: Float get() = if (top.isNaN() || !hasMedium) 0f else (minOf(top, medium) - large).coerceAtLeast(0f)
 
     /** How much of the sheet is up, 0…1: the page dims by it. */
     val risen: Float get() {
@@ -452,7 +456,7 @@ private fun SheetCard(
                 .then(if (look.twoDetent) Modifier.heightIn(min = look.mediumHeight + 16.dp) else Modifier),
         ) {
             if (look.grabber) SheetGrabber()
-            SheetInside(look.grabber, look.medium, look.floating, look.floatingFill, look.background) {
+            SheetInside(look.grabber, look.medium, look.floating, look.floatingFill, look.background, cut = { if (motion.hasMedium) motion.cut + look.inset.value.toPx() else 0f }) {
                 if (look.medium) Column(Modifier.height(look.mediumHeight - if (look.grabber) 14.dp else 0.dp)) { content() }
                 else content()
             }

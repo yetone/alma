@@ -1,0 +1,32 @@
+                                                               │ Side chat  ×                 +  ›
+  >_ OpenAI Codex (v0.180.0)                                   │
+     /Volumes/Example Outer Disk 2TB One/dev/tmp-ux/cxq/work   │
+  permissions: YOLO mode                                       │
+                                                               │
+                                                               │
+› hello there                                                  │
+                                                               │
+                                                               │
+• reply 1                                                      │
+                                                               │
+  Worked for <1s • 10:53 AM                                    │
+                                                               │
+                                                               │
+                                                               │
+                                                               │
+                                                               │
+                                                               │
+                                                               │
+                                                               │
+                                                               │
+                                                               │
+                                                               │
+                                                               │
+                                                               │
+                                                               │────────────────────────────────────
+                                                               │› Ask a follow-up question
+›                                                              │────────────────────────────────────
+                                                               │  GPT-6 Sol default fast · /Volumes/
+  GPT-6 Sol default fast · /Volumes/Example Outer Disk 2TB One/│  Example Outer Disk 2TB One/dev/
+  dev/tmp-ux/cxq/work · hello there                            │  tmp-ux/cxq/work · Agent
+                                                               │  ← for agents · ? for shortcuts

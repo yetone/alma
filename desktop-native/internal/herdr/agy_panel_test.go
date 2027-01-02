@@ -88,12 +88,9 @@ func TestAgyLocalCommand(t *testing.T) {
 	if got := (ChatPane{SessionAgent: "agy"}).LocalCommand("/skills"); got != "skills" {
 		t.Errorf("by its session: %q", got)
 	}
-	// Claude Code records its own /skills; codex isn't agy.
+	// Claude Code records its own /skills.
 	if got := (ChatPane{Agent: "claude"}).LocalCommand("/status"); got != "status" {
 		t.Errorf("claude /status: %q", got)
-	}
-	if got := (ChatPane{Agent: "codex"}).LocalCommand("/status"); got != "" {
-		t.Errorf("codex /status: %q", got)
 	}
 	for name := range agyPrompted {
 		found := false

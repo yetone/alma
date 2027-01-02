@@ -256,7 +256,7 @@ export function renderRichDigest(store: ActivityStore, opts: DigestOptions = {})
 //
 // Unlike renderDigestMarkdown (which dumps a fixed time-window summary),
 // these helpers rank past sessions by embedding similarity to the user's
-// current message and only inject sessions that pass a similarity threshold.
+// current message and only inject sessions the message is about (activityRelevance.ts).
 // Output is meant to be appended to the *dynamic* context block (i.e. prefixed
 // to the last user message), NOT into the static system prompt — the content
 // changes every turn and would otherwise bust prompt caches.
@@ -264,21 +264,15 @@ export function renderRichDigest(store: ActivityStore, opts: DigestOptions = {})
 export interface RelevanceOptions {
     /** How many sessions to keep after aggregation. Default 3. */
     topK?: number;
-    /** Minimum cosine score to consider relevant. Default 0.75 (tuned for multilingual-e5-small). */
-    threshold?: number;
     /** Only consider OCR frames captured within this window. Default 24h. */
     lookbackMs?: number;
-    /** OCR frames to fetch from the embedder before grouping. Default 5x topK. */
-    overFetch?: number;
     /** Cap rendered output. Default 800. */
     maxChars?: number;
 }
 
 const RELEVANCE_DEFAULTS: Required<RelevanceOptions> = {
     topK: 3,
-    threshold: 0.75,
     lookbackMs: 24 * 60 * 60 * 1000,
-    overFetch: 5,
     maxChars: 800,
 };
 
@@ -298,15 +292,13 @@ export async function selectRelevantSessions(
     if (!text) return [];
 
     // Ask the embedder for OCR frame matches within the lookback window.
-    // Over-fetch because many top hits collapse into the same session.
     const since = Date.now() - o.lookbackMs;
-    const frameLimit = Math.max(o.topK * o.overFetch, 20);
-    const frameMatches = await embedder.search(text, frameLimit, since);
+    const frameMatches = await embedder.searchAbout(text, since);
     if (frameMatches.length === 0) return [];
 
     const bestPerSession = new Map<string, number>();
     for (const { frame, score } of frameMatches) {
-        if (!Number.isFinite(score) || score < o.threshold) continue;
+        if (!Number.isFinite(score)) continue;
         if (frame.createdAt < since) continue;
         const cur = bestPerSession.get(frame.sessionId);
         if (cur === undefined || score > cur) bestPerSession.set(frame.sessionId, score);
@@ -352,7 +344,7 @@ export function renderRelevantActivityContext(items: RelevantSession[], opts: { 
 
 /**
  * Convenience: relevance-rank + render in one call. Returns null when no
- * session passes the threshold so callers can cheaply skip injection.
+ * session is about the message so callers can cheaply skip injection.
  */
 export async function getRelevantActivityContext(
     store: ActivityStore,

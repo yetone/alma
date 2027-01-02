@@ -415,6 +415,40 @@ func (b *ChatBackend) MentionsAt(ctx context.Context, paneID, cwd, agent string)
 	return ParseSlashCommands(chatJmap(r.JSON)["commands"])
 }
 
+// FilesMatching is GET /api/herdr/files/search: the files and folders of a
+// chat's folder for what is typed after an "@", best first. A chat that has
+// no pane yet names its folder, and the computer that is on.
+func (b *ChatBackend) FilesMatching(ctx context.Context, paneID, cwd, machine, query string) []SlashCommand {
+	q := "/api/herdr/files/search?q=" + chatEncodeURI(query)
+	if paneID != "" {
+		q += "&pane=" + chatEncodeURI(paneID)
+	}
+	if cwd != "" {
+		q += "&cwd=" + chatEncodeURI(cwd)
+	}
+	if machine != "" {
+		q += "&machine=" + chatEncodeURI(machine)
+	}
+	r, err := b.Get(ctx, q)
+	if err != nil || !r.OK {
+		return nil
+	}
+	l, _ := chatJmap(r.JSON)["files"].([]any)
+	out := make([]SlashCommand, 0, len(l))
+	for _, v := range l {
+		f := chatJmap(v)
+		c := SlashCommand{Source: SourceFile}
+		if c.Name, _ = f["path"].(string); c.Name == "" {
+			continue
+		}
+		if f["dir"] == true {
+			c.Source = SourceFolder
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
 // SubagentResult is what GET /api/herdr/subagent says.
 type SubagentResult struct {
 	// Phase: ready | missing | outdated | failed.

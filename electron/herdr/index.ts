@@ -44,6 +44,7 @@ import type { GitPrefs } from '../gitPrefs';
 import { GitRepoCache, HerdrWorktreeSettings, makeWorktree, normalizeBase, WorktreeError } from './worktree';
 import { macDisplayName } from '../mobile-identity';
 import { sysInfo } from '../legion/sysinfo';
+import { loginShell } from '../user-shell';
 import { listAgentCommands, listClaudeAgents, listCodexSkills, wslCommandRoots } from './commands';
 import { agentLaunch, effortLaunchArgs, warmAgentModels } from './agent-models';
 import { HERDR_AGENT_KINDS, forgetInstalledAgents, installedAgentKinds, installedAgentKindsInWsl, wslDistroOfWorkspace } from './installed-agents';
@@ -77,7 +78,7 @@ import {
     parseMachineStatOut,
     resolveMachineByteRange,
 } from './machine-files';
-import { isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSession, type RestartDeps, type RestartResult, type ResumableAgent } from './restart';
+import { agentStands, isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSession, type RestartDeps, type RestartResult, type ResumableAgent } from './restart';
 import {
     claudePermissionModeFromRaw,
     defaultPermissionModeForAgent,
@@ -89,6 +90,7 @@ import {
 } from './permission-mode';
 import {
     codexScreenShowsNewSession,
+    CODEX_DISCONNECTED,
     isBareShellScreen,
     isBillingQuotaWithoutReset,
     parseScreenDisconnected,
@@ -536,7 +538,7 @@ function readLoginShellEnv(): void {
     const script = names.map(n => `printf '%s=%s\\n' ${n} "$${n}"`).join('; ');
     // detached: no controlling terminal, so an interactive shell isn't stopped (SIGTTOU) when Alma was started in one.
     execFile(
-        process.env.SHELL || '/bin/zsh',
+        process.env.SHELL || loginShell(),
         ['-ilc', `echo __ALMA_ENV__; ${script}`],
         { timeout: 15_000, killSignal: 'SIGKILL', detached: true },
         (err, stdout) => {
@@ -3739,7 +3741,9 @@ export class HerdrService {
      */
     async searchChats(query: string, limit = 60): Promise<ChatContentHit[]> {
         const panes = ((this.hub.currentSnapshot() as { panes?: PaneSession[] } | null)?.panes ?? []).filter(p => p.agent && !this.remoteAddress(p.pane_id));
+        // Those with a message that holds every word, then those with the words apart.
         const hits: ChatContentHit[] = [];
+        const apart: ChatContentHit[] = [];
         const paths = new Set<string>();
         for (const p of panes) {
             const found = this.transcriptFor(p.pane_id);
@@ -3751,13 +3755,13 @@ export class HerdrService {
                 continue;
             }
             paths.add(found.transcript.path);
-            const snippet = this.chatText.find(found.transcript.path, stat.mtimeMs, stat.size, () => found.transcript.readBefore(-1, 300).items, query);
-            if (snippet) hits.push({ pane: p.pane_id, snippet });
+            const said = this.chatText.find(found.transcript.path, stat.mtimeMs, stat.size, () => found.transcript.readBefore(-1, 300).items, query);
+            if (said) (said.apart ? apart : hits).push({ pane: p.pane_id, ...said });
             if (hits.length >= limit) break;
             await new Promise(resolve => setImmediate(resolve));
         }
         if (hits.length < limit) this.chatText.keep(paths);
-        return hits;
+        return [...hits, ...apart].slice(0, limit);
     }
 
     /** Tells every client how many chats are archived. */
@@ -4177,6 +4181,20 @@ export class HerdrService {
     }
 
     /**
+     * Whether a chat shown as disconnected is one whose agent quit. An agent
+     * that quits leaves its resume command on the screen, and the pane then
+     * names the agent again for the clients to offer it: read as an agent
+     * that runs, its chat was never put asleep. A Codex that lost its
+     * connection still works on its task, so it stays as it is.
+     */
+    private async quitToShell(p: { pane_id: string; blocked_kind?: string | null; disconnected?: DisconnectedInfo | null }): Promise<boolean> {
+        if (p.blocked_kind !== 'disconnected' || CODEX_DISCONNECTED.test(p.disconnected?.reason ?? '')) return false;
+        // Quit at its terminal and forgotten: not remembered anew.
+        if (!this.exits.get(p.pane_id)) return true;
+        return (await agentStands(this.directDeps(), p.pane_id)) === 'left';
+    }
+
+    /**
      * A chat whose agent quit by itself (it exited or crashed, or was told
      * to quit in its terminal) is put asleep as if a sweep had done it:
      * the clients go on showing its chat, not the shell left in its pane,
@@ -4196,8 +4214,10 @@ export class HerdrService {
             const panes = ((this.hub.currentSnapshot() as { panes?: Parameters<AgentExits['observe']>[0] } | null)?.panes ?? []).filter(
                 p => !this.remoteAddress(p.pane_id)
             );
+            // No agent on a chat whose agent quit.
+            const watched = await Promise.all(panes.map(async p => ((await this.quitToShell(p)) ? { ...p, agent: undefined } : p)));
             const { exited, needLaunch } = this.exits.observe(
-                panes,
+                watched,
                 Date.now(),
                 id => this.sleep.has(id) || this.sleepOps.has(id) || this.waking.has(id) || this.closing.has(id) || this.restarting.has(id),
                 id => this.atTerminal(id)
@@ -4416,8 +4436,9 @@ export class HerdrService {
         const left = await this.backgroundOf(paneId);
         if (left.length) throw new HerdrRpcError('busy', `the agent still runs ${left.map(p => p.command.slice(0, 60)).join('; ')}`);
         const deps = this.directDeps();
-        const op = (async () => {
-            await sleepAgent(deps, paneId, launch =>
+        let told = false;
+        const quit = async () => {
+            await sleepAgent(deps, paneId, launch => {
                 this.sleep.add({
                     pane_id: paneId,
                     tab_id: shown.tab_id,
@@ -4429,14 +4450,30 @@ export class HerdrService {
                     terminal_title: shown.terminal_title_stripped || null,
                     slept_at: Date.now(),
                     asleep: false,
-                })
-            );
+                });
+                told = true;
+            });
             // herdr sees the shell a moment after the agent exits.
             for (let waited = 0; ; waited += 250) {
                 const now = ((await this.callDirect('pane.get', { pane_id: paneId })) as { pane?: { agent?: string | null } })?.pane;
                 if (!now?.agent) break;
                 if (waited >= 8_000) throw new HerdrRpcError('quit_timeout', "the agent didn't quit");
                 await deps.sleep(250);
+            }
+        };
+        const op = (async () => {
+            try {
+                await quit();
+            } catch (err) {
+                // Once the agent was told to quit, a call that fails or an
+                // answer of herdr's that is late doesn't drop the chat:
+                // without its entry, one whose agent is gone is left showing
+                // as disconnected. It is dropped only while its agent runs.
+                if (!told || (err instanceof HerdrRpcError && err.code === 'pane_not_found')) throw err;
+                const stands = await agentStands(deps, paneId);
+                if (stands === 'runs') throw err;
+                const why = stands === 'left' ? 'but its agent no longer runs' : "and herdr doesn't say whether its agent runs";
+                console.log(`[herdr] sleep ${paneId}: ${err instanceof Error ? err.message : String(err)}, ${why}`);
             }
             this.sleep.markAsleep(paneId);
             console.log(`[herdr] ${paneId} is asleep`);
@@ -6251,7 +6288,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
         const agent = str(b.agent);
         if (agent && !(HERDR_AGENT_KINDS as readonly string[]).includes(agent)) {
-            return res.status(400).json({ error: { code: 'bad_request', message: 'agent is claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok or codebuddy' } });
+            return res.status(400).json({ error: { code: 'bad_request', message: 'agent is claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok, codebuddy or dim' } });
         }
         await svc.ensureOnline();
         if (!svc.hub.isOnline()) return res.status(502).json({ error: { code: 'herdr_unavailable', message: svc.hub.whyOffline() || 'herdr is not running' } });

@@ -280,6 +280,10 @@ data class SheetGlass(
     /** Light, medium detent: the flat glass chrome. (238,240,242) over a
      *  grouped sheet; (231,231,231) over a floating [.medium, .large] card. */
     val lightChrome: Color = Color(0xFFF1F1F4), // --pill
+    /** Dark, flat: the fill. On a floating card it's lifted off the card's own
+     *  colour, which the usual (35,35,39) is one step from: a search field
+     *  there had no edge at all. */
+    val darkChrome: Color = Color(0xFF232327), // --card
     /** Large detent over a page with nothing scrolling under the bar (the
      *  file error page): iOS draws plain content glass there, measured
      *  (30,33,38) over (39,43,51) with a full 1pt (59,66,77) rim. */
@@ -307,7 +311,7 @@ fun Modifier.floatingChrome(shape: Shape, tint: Color? = null): Modifier = compo
         return@composed this.clip(shape).background(Color(0xFF232327)).border(1.dp, Color(0xFF333339), shape) // --card, --line
     }
     if (sheet != null) {
-        val fill = if (sheet.flat) Color(0xFF232327) else androidx.compose.ui.graphics.lerp(sheet.background, Color(0xFF36363D), 0.28f)
+        val fill = if (sheet.flat) sheet.darkChrome else androidx.compose.ui.graphics.lerp(sheet.background, Color(0xFF36363D), 0.28f)
         return@composed this.clip(shape).background(fill).then(
             // A full 1pt rim: measured on the Settings sheet's Done, peaking
             // (69,81,100) top, (65,78,94) bottom, (64,75,93) at the sides.

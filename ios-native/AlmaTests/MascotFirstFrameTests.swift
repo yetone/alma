@@ -164,6 +164,31 @@ final class MascotFirstFrameTests: XCTestCase {
         XCTAssertFalse(pictureShown(old))
     }
 
+    /// A tab left and come back to: her page is empty until it has painted
+    /// again, so she stands there as she left, and only until then
+    /// (postmortem/884).
+    func testComingBackShowsHerAsSheLeft() async throws {
+        let s = stage()
+        window.rootViewController!.view.addSubview(s)
+        try await wait("her page to draw her") { s.page?.drawn == true }
+        try await Task.sleep(for: .milliseconds(200))
+        let page = try XCTUnwrap(s.page)
+        for round in 0..<3 {
+            s.removeFromSuperview()
+            try await Task.sleep(for: .milliseconds(300))
+            window.rootViewController!.view.addSubview(s)
+            window.layoutIfNeeded()
+            XCTAssertFalse(page.awake, "round \(round)")
+            XCTAssertEqual(page.web.alpha, 0, "her empty page is over her (round \(round))")
+            XCTAssertTrue(s.subviews.contains { $0 !== page.web && !$0.isHidden && $0.frame == s.bounds } || pictureShown(s),
+                          "nothing of her on the way back (round \(round))")
+            try await wait("her page to paint again", 3) { page.awake }
+            XCTAssertEqual(page.web.alpha, 1)
+            XCTAssertEqual(s.subviews, [page.web], "how she left still lies under her page (round \(round))")
+            XCTAssertFalse(pictureShown(s))
+        }
+    }
+
     /// Under a chat her page is a web process nobody sees: it goes after a
     /// while, and her picture and then a new page are there on the way back
     /// (postmortem/534).

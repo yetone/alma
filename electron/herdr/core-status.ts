@@ -526,16 +526,29 @@ export function grokComposer(screen: string): string | null {
  * screen with the rows wrapped under it, down to the blank row over its
  * footer; null when the screen shows none. A `›` in the talk above, a sent
  * message, has Codex's answer (`•`) under it, which the footer never has.
+ *
+ * Codex 0.180 draws the box between two rules, its footer right under the
+ * second one: the folder and the chat's title, its first message, which
+ * were read as the box's own words.
  */
 export function codexComposer(screen: string): string | null {
-    const rows = screen.split(/\r?\n/).map(l => l.replace(/\s+$/, ''));
+    return codexBox(screen.split(/\r?\n/).map(l => l.replace(/\s+$/, '')))?.text ?? null;
+}
+
+/** A rule over or under Codex's composer, as wide as the screen. */
+const CODEX_EDGE = /^─{10,}$/;
+
+/** What waits in Codex's composer, and the first row it stands on, its rule with it. */
+export function codexBox(rows: string[]): { text: string; from: number } | null {
     for (let i = rows.length - 1; i >= 0; i--) {
-        const first = rows[i].match(/^›\s?(.*)$/);
+        const ruled = i > 0 && CODEX_EDGE.test(rows[i - 1]);
+        const first = rows[i].match(ruled ? /^\s{0,3}›\s?(.*)$/ : /^›\s?(.*)$/);
         if (!first) continue;
         let end = i + 1;
-        while (end < rows.length && rows[end] !== '') end++;
-        if (rows.slice(end).some(l => l !== '' && !/^\s/.test(l))) return null;
-        return [first[1], ...rows.slice(i + 1, end).map(l => l.trim())].join('\n').trim();
+        while (end < rows.length && rows[end] !== '' && !CODEX_EDGE.test(rows[end])) end++;
+        const closed = end < rows.length && rows[end] !== '';
+        if (!(ruled && closed) && rows.slice(closed ? end + 1 : end).some(l => l !== '' && !/^\s/.test(l))) return null;
+        return { text: [first[1], ...rows.slice(i + 1, end).map(l => l.trim())].join('\n').trim(), from: ruled ? i - 1 : i };
     }
     return null;
 }

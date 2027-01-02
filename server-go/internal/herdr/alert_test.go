@@ -206,24 +206,27 @@ func TestAgentStatusAlert(t *testing.T) {
 	if got := alertOf(&statusRig{pane: agy, agy: AgyTurnState{Busy: true}}, "blocked"); len(got) != 0 {
 		t.Errorf("busy agy: %s", js(got))
 	}
-	// A real idle agy screen, shared with every client.
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "desktop-native", "internal", "herdr", "testdata", "agy-screens", "idle-list.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	box := string(raw)
-	if !InputBoxShows(box) {
-		t.Fatal("idle-list.txt no longer reads as agy at its input box")
-	}
-	if got := js(alertOf(&statusRig{pane: agy, screen: box}, "blocked")); got != `{"paneId":"p1","title":"api · Fix the bug","body":"Finished · alma","actions":"done"}` {
-		t.Errorf("agy at its box: %s", got)
+	// Idle agy screens, shared with every client; its footer names what it
+	// left to look at in the first (GitHub #1230).
+	box := ""
+	for _, name := range []string{"idle-artifact.txt", "idle-list.txt"} {
+		raw, err := os.ReadFile(filepath.Join("..", "..", "..", "desktop-native", "internal", "herdr", "testdata", "agy-screens", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if box = string(raw); !InputBoxShows(box) {
+			t.Fatalf("%s doesn't read as agy at its input box", name)
+		}
+		if got := js(alertOf(&statusRig{pane: agy, screen: box}, "blocked")); got != `{"paneId":"p1","title":"api · Fix the bug","body":"Finished · alma","actions":"done"}` {
+			t.Errorf("agy at its box, %s: %s", name, got)
+		}
 	}
 	if got := js(alertOf(&statusRig{pane: agy, screen: box, agy: AgyTurnState{Pending: true}}, "blocked")); got != `{"paneId":"p1","title":"api · Fix the bug","body":"Needs your input · alma"}` {
 		t.Errorf("agy pending: %s", got)
 	}
 	// X: @_Orion0o: a subagent's call waits in agy's approval panel over
 	// the input box, which is no finished turn.
-	raw, err = os.ReadFile(filepath.Join("..", "..", "..", "desktop-native", "internal", "herdr", "testdata", "agy-screens", "subagent-approval.txt"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "desktop-native", "internal", "herdr", "testdata", "agy-screens", "subagent-approval.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}

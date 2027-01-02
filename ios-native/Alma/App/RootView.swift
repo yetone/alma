@@ -117,7 +117,7 @@ struct RootView: View {
             Button("Keep Safe Mode", role: .cancel) {}
             Button("Open Normally") { LaunchGuard.shared.openNormally() }
         } message: {
-            Text("Alma didn't finish opening the last two times, so it opened on the chat list without restoring the last page. Updating Alma in TestFlight usually fixes this.")
+            Text("Alma didn't finish opening the last two times, so it opened on the chat list without restoring the last page. Updating Alma usually fixes this.")
         }
         // A shortcut with no Mac to talk to: say so rather than open on
         // the pairing page with nothing happening.
@@ -322,7 +322,7 @@ private struct DevComputerSurface: View {
                 // As the system keeps a bar: the window's safe area, below SwiftUI.
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(200))
-                    let root = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }.first
+                    let root = AppScenes.mains.compactMap { $0.keyWindow?.rootViewController }.first
                     root?.additionalSafeAreaInsets.right = Self.sideBar
                 }
             }

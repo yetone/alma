@@ -769,6 +769,9 @@ type taskRequest struct {
 	// leadPane is parentPane for a chat Herdr Core is to keep no parent of,
 	// only the label its row is listed by (LeadLabel): a swarm's worker.
 	leadPane string
+	// ownWords says the text is Alma's (a swarm's brief, a thread's report),
+	// not a person's: its `alma` commands may name the chat (namePane).
+	ownWords bool
 	// asleep is openAsleep's noAgent: a tab with only a shell, no folder
 	// check and nothing remembered as opened (its deps have no isDir or
 	// opened).
@@ -782,6 +785,10 @@ type taskRequest struct {
 	account string
 	// env injects sanitized custom env vars (e.g. PORT, CUDA_VISIBLE_DEVICES).
 	env map[string]string
+	// machine is the computer cwd is on, when it is another one: a chat of a
+	// computer without an Alma opened again (archive_routes.go). A workspace
+	// is then given by its id, or is made there.
+	machine string
 }
 
 // under says on a tab.create or workspace.create which chat the new one is
@@ -1071,6 +1078,8 @@ func withSkipPermissions(agent string, args []string) []string {
 		flags = []string{"--always-approve"}
 	case "devin":
 		flags = []string{"--permission-mode", "dangerous"}
+	case "dim":
+		flags = []string{"--permission", "full-access"}
 	case "amp":
 		flags = []string{"--dangerously-allow-all"}
 	case "gemini", "hermes":
@@ -1114,7 +1123,7 @@ func (h *hubSession) startAgent(pane, agent string, args []string, account strin
 		if eo := envObj(env); eo != nil {
 			p.Set("env", eo)
 		}
-		_, _, err := h.call("agent.start", p, 40_000)
+		_, _, err := h.call("agent.start", p, agentStartCallMS)
 		if err == nil {
 			return name, nil
 		}
@@ -1207,7 +1216,7 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 		if chat.status == "blocked" {
 			return nil, rpcErr("agent_blocked", blockedText(req.pane))
 		}
-		if err := h.prompt(chat.pane, chat.pane, text, false); err != nil {
+		if err := h.prompt(chat.pane, chat.pane, req.words(text, chat.agent, chat.pane), false); err != nil {
 			return nil, err
 		}
 		tab := chat.tabID
@@ -1221,7 +1230,7 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 
 	// `~/code` from a caller on another computer (alma herdr --computer)
 	// is this computer's home; herdr takes no ~.
-	if tildeRe.MatchString(req.cwd) {
+	if req.machine == "" && tildeRe.MatchString(req.cwd) {
 		home, _ := lookupHome()
 		if home == "" {
 			home = os.Getenv("USERPROFILE")
@@ -1239,13 +1248,22 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 	// another computer, with that computer's folder).
 	// A folder in WSL on Windows is named the Linux way, from a pane there
 	// or from a Mac handing a chat over to it (Discord: -。-).
-	if req.cwd != "" && !req.asleep && !isDir(hereDir(req.cwd)) {
+	if req.cwd != "" && req.machine == "" && !req.asleep && !isDir(hereDir(req.cwd)) {
 		return nil, rpcErr("not_found", "there is no folder "+trimSlash(req.cwd)+" here")
 	}
 
 	var ws *workspaceSummary
+	// A folder of another computer: as it is there.
+	dir := hereDir
+	if req.machine != "" {
+		dir = func(f string) string { return f }
+	}
 	if req.workspace != "" {
-		ws, ok = findWorkspace(all, req.workspace)
+		if req.machine == "" {
+			ws, ok = findWorkspace(all, req.workspace)
+		} else if i := slices.IndexFunc(all, func(w workspaceSummary) bool { return w.id == req.workspace }); i >= 0 {
+			ws = &all[i] // a label may be one of this computer's
+		}
 		if !ok {
 			return nil, errHubDefer
 		}
@@ -1327,7 +1345,7 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 		p.Set("workspace_id", ws.id)
 		p.Set("focus", false)
 		if cwd != nil && *cwd != "" {
-			p.Set("cwd", hereDir(*cwd))
+			p.Set("cwd", dir(*cwd))
 		}
 		if isCoreID(ws.id) {
 			req.under(p)
@@ -1351,8 +1369,11 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 		}
 		p := jsonx.NewObject()
 		p.Set("label", label)
-		p.Set("cwd", hereDir(c))
+		p.Set("cwd", dir(c))
 		p.Set("focus", false)
+		if req.machine != "" {
+			p.Set(MachineParam, req.machine)
+		}
 		req.under(p) // the old herdr never sees it (toBackend)
 		made, _, err := h.call("workspace.create", p, 0)
 		if err != nil {
@@ -1419,7 +1440,35 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 	name := ""
 	if !req.asleep {
 		var err error
-		if name, err = h.startAgent(pane, agent, req.args, req.account, req.env); err != nil {
+		name, err = h.startAgent(pane, agent, req.args, req.account, req.env)
+		if startTimedOut(pane, err) {
+			// Not seen in time, on a computer too busy to start it or to say
+			// it did: once more, in a tab of its own (postmortem/883). The new
+			// tab opens before the old one closes: a workspace with no tab
+			// left closes too.
+			switch up, known := h.agentIn(pane); {
+			case up == agent:
+				err = nil // it came up right after
+			case known && up == "" && workspaceID != "":
+				p := obj("workspace_id", workspaceID, "focus", false)
+				if cwd != nil && *cwd != "" {
+					p.Set("cwd", dir(*cwd)) // the worktree already made for it, when it has one
+				}
+				if isCoreID(workspaceID) {
+					req.under(p)
+				}
+				made, _, e := h.call("tab.create", p, 0)
+				next, _ := firstPaneID(made)
+				if e != nil || next == "" {
+					break
+				}
+				log.Printf("[herdr] task %s: %v; once more in %s", pane, err, next)
+				h.dropBlank(pane, nil)
+				pane = next
+				name, err = h.startAgent(pane, agent, req.args, req.account, req.env)
+			}
+		}
+		if err != nil {
 			h.dropBlank(pane, err)
 			return nil, err
 		}
@@ -1437,7 +1486,7 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 		if agent == "codex" {
 			herdrtranscript.NoteCodexPrompt(fromCoreID(pane), text, float64(time.Now().UnixMilli()))
 		}
-		if err := h.prompt(target, pane, text, true); err != nil {
+		if err := h.prompt(target, pane, req.words(text, agent, pane), true); err != nil {
 			h.dropBlank(pane, err)
 			return nil, err
 		}
@@ -1491,6 +1540,33 @@ func madeWorktree(made any, cwd *string) (*string, string) {
 		return cwd, ""
 	}
 	return &path, branch
+}
+
+// startTimedOut says a new chat's agent was only not seen in time, which a
+// second try may put right: not one that isn't installed, refused what it was
+// given, waits on the person, or quit with an error.
+func startTimedOut(pane string, err error) bool {
+	e, ok := err.(*hubError)
+	return ok && isCoreID(pane) && e.isCode("timeout")
+}
+
+// agentIn is the agent the newest list has in a pane, "" for none; known is
+// false when the list can't be read or lacks the pane.
+func (h *hubSession) agentIn(pane string) (agent string, known bool) {
+	raw, err := h.snapshot()
+	if err != nil {
+		return "", false
+	}
+	s, ok := parseSnap(raw)
+	if !ok {
+		return "", false
+	}
+	for _, p := range s.panes {
+		if p.id == pane {
+			return p.agent, true
+		}
+	}
+	return "", false
 }
 
 // dropBlank closes the tab a new chat was opened in when its start failed
@@ -1772,7 +1848,7 @@ var plainArg = lazyre.New(`^[\w./:=@-]+$`)
 // commandLine is the agent's command as startAgent types it: each argument
 // a shell word, quoted unless plain.
 func commandLine(agent string, args []string) string {
-	words := []string{agent}
+	words := []string{AgentProgram(agent)}
 	for _, a := range args {
 		if plainArg.MatchString(a) {
 			words = append(words, a)

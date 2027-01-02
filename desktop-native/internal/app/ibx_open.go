@@ -25,16 +25,17 @@ func init() { settingsDefaults[ibxUnreadPath] = ibxUnreadChat }
 // ibxFind is the row ref is in, by itself or as one of a lead's asks, and
 // which ask it is.
 func (a *App) ibxFind(ref string) (*api.InboxItem, int) {
-	if it := a.ibxItem(ref); it != nil {
+	if it := a.ibxNamed(ref); it != nil && !it.Twin {
 		return it, 0
 	}
-	if a.ibx.data == nil {
+	v := a.ibxAll()
+	if v == nil {
 		return nil, 0
 	}
-	for i := range a.ibx.data.Items {
-		it := &a.ibx.data.Items[i]
+	for i := range v.Items {
+		it := &v.Items[i]
 		for j := range it.Asks {
-			if it.Asks[j].Ref == ref {
+			if ibxKeyOn(it.Host, it.Asks[j].Ref) == ref {
 				return it, j
 			}
 		}
@@ -44,25 +45,26 @@ func (a *App) ibxFind(ref string) (*api.InboxItem, int) {
 
 // ibxOpenUnread shows ref in the inbox when that is where unread messages
 // open, and reports whether it did. One that is not in the inbox (read
-// meanwhile, or another computer's) opens its chat as before.
-func (a *App) ibxOpenUnread(ref string) bool {
-	if a.rc.parent != nil || !a.ibxOn() || a.settingAt(ibxUnreadPath) != ibxUnreadInbox {
+// meanwhile) opens its chat as before. ref is its row's key on host.
+func (a *App) ibxOpenUnread(host, ref string) bool {
+	r := a.rcRoot()
+	if a.rc.dock || !r.ibxOn() || r.settingAt(ibxUnreadPath) != ibxUnreadInbox {
 		return false
 	}
-	it, ask := a.ibxFind(ref)
-	if it == nil || a.ibx.gone[it.Key] > 0 {
+	it, ask := r.ibxFind(ibxKeyOn(host, ref))
+	if it == nil || r.ibx.gone[it.Key] > 0 {
 		return false
 	}
 	key := it.Key
-	a.navigate(ibxRoute)
-	a.ibxReveal(key)
-	a.ibx.ask = ask
+	r.navigate(ibxRoute)
+	r.ibxReveal(key)
+	r.ibx.ask = ask
 	return true
 }
 
 // ibxReveal opens key's row, and the part of the list it is in.
 func (a *App) ibxReveal(key string) {
-	it := a.ibxItem(key)
+	it := a.ibxAny(key)
 	if it == nil {
 		return
 	}

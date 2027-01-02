@@ -8,6 +8,7 @@ package me.yetone.alma.chat
 import me.yetone.alma.agents.bottomInset
 import me.yetone.alma.support.L10n
 import me.yetone.alma.threads.NewReplies
+import me.yetone.alma.personal.BotTopics
 import me.yetone.alma.personal.LocalPersonalChat
 import me.yetone.alma.personal.PersonalStamp
 import androidx.compose.animation.AnimatedVisibility
@@ -299,6 +300,8 @@ fun ChatView(
     LaunchedEffect(lead?.links) { lead?.links?.let { model.leading = it.lead?.active == true } }
     var handOff by remember { mutableStateOf(false) }
     var scheduleShown by remember { mutableStateOf(false) }
+    // Why a bot's new topic couldn't be started.
+    var topicError by remember { mutableStateOf<String?>(null) }
     val export = remember(model) { ThreadExportDoor() }
     val exportContext = androidx.compose.ui.platform.LocalContext.current
     // The side chat over this one (SideChatPage.kt): a quick question beside
@@ -311,8 +314,10 @@ fun ChatView(
     // The chat's own actions: held on the title, and in the composer's More
     // (which has the model beside it, so not Change Model).
     fun chatMenu(showsModel: Boolean): List<MenuItem> = buildList {
-        // A bot's chat goes by the bot's name, changed on the bot's page.
-        if (app.bots.dmBot(model.threadId)?.isDefault != false) add(MenuItem("Rename", "pencil", enabled = app.status.isOnline && model.thread != null) {
+        val withBot = app.bots.dmBot(model.threadId)
+        if (withBot != null) addAll(BotTopics.menu(app, withBot, model.threadId) { topicError = it })
+        // A bot's main chat goes by the bot's name, changed on the bot's page.
+        if (withBot?.isDefault != false || withBot.dmThreadId != model.threadId) add(MenuItem("Rename", "pencil", enabled = app.status.isOnline && model.thread != null) {
             rename = RenameDraft.begin(model.threadId, model.title)
         })
         if (showsModel) add(MenuItem("Change Model", "cpu") { showModelPicker = true })
@@ -524,7 +529,9 @@ fun ChatView(
         val cmd = lastTool.input["command"]?.string
         if (lastTool.toolName == "Bash" && cmd != null) cmd.contains("alma cu ") || cmd.contains("alma computer-use ") else false
     }
-    val showsScreenPIP = DevFlags.screenPIP || (agentOnScreen && !screenPIPDismissed && !showWorkspace)
+    // Not while the picture floats, or has a window, outside the page (ScreenOut).
+    val showsScreenPIP = (DevFlags.screenPIP || (agentOnScreen && !screenPIPDismissed && !showWorkspace)) &&
+        me.yetone.alma.artifacts.ScreenOut.of(ws.screen) == null
     // The agent is in the Mac's sidebar browser right now (the Browser
     // tools, or `alma iab` from the CLI). Chrome Relay (`alma browser`) is
     // the user's own Chrome and never shows here.
@@ -583,7 +590,8 @@ fun ChatView(
         if (awaiting) TextPace.await(awaitId)
         onDispose { if (awaiting) TextPace.stopAwaiting(awaitId) }
     }
-    val hasError = model.lastError != null
+    val cut = CutReply.of(messages, model.isGenerating, model.lastError, room = botRoom != null)
+    val hasError = model.lastError != null || cut != null
     val hasStoppedSteers = model.stoppedUnprocessedSteerCount > 0 && !model.isGenerating
     // The last turn needed the user's browser, and Alma's extension isn't in it.
     val guideWant = remember(messages) { BrowserGuide.want(messages) }?.takeIf { it.messageId !in BrowserGuide.Closed.ids }
@@ -952,14 +960,21 @@ fun ChatView(
     }
 
     // The browser guide comes in under a finished reply, and grows by a step
-    // as it is used: a reader at the end keeps all of it in sight.
-    val guideHeight = remember(browserGuide?.messageId) { IntArray(1) }
-    fun followGuide(height: Int) {
-        val old = guideHeight[0]
-        guideHeight[0] = height
-        if (height <= old || !follow || memo.dragging) return
-        if (old == 0 || memo.pinJob?.isActive == true) pin(animated = true)
-        else listState.requestScrollToItem(pinIndex())
+    // as it is used: a reader at the end keeps all of it in sight. Asked for
+    // after the layout: from inside it the list wrote the place it had just
+    // measured over the one asked for, and the card's foot stayed under the
+    // composer.
+    val guideHeight = remember(browserGuide?.messageId) { mutableIntStateOf(0) }
+    LaunchedEffect(guideHeight) {
+        var old = 0
+        snapshotFlow { guideHeight.intValue }.collect { height ->
+            val grew = height > old
+            val first = old == 0
+            old = height
+            if (!grew || !follow || memo.dragging) return@collect
+            if (first || memo.pinJob?.isActive == true) pin(animated = true)
+            else listState.requestScrollToItem(pinIndex())
+        }
     }
 
     // A reader who scrolled away during the reply and comes back to the end
@@ -1037,6 +1052,13 @@ fun ChatView(
         }
         // A reading that made no sound says why, rather than a speaker that
         // just goes back to idle (Discord: tangcuyu).
+        topicError?.let { why ->
+            me.yetone.alma.design.IosAlert(
+                "Couldn't start a new chat", why,
+                listOf(me.yetone.alma.design.AlertButton("OK", me.yetone.alma.design.AlertButton.Role.Cancel)),
+                onDismiss = { topicError = null },
+            )
+        }
         VoiceOut.failure?.let { why ->
             me.yetone.alma.design.IosAlert(
                 "Couldn't Read Aloud", why,
@@ -1256,6 +1278,7 @@ fun ChatView(
                                     delete = if (unsent) ({ model.discardUnsent() }) else null,
                                 ) { app.scope.launch { model.retryLast() } }
                             }
+                            cut?.let { CutReplyRow(it, model, app) }
                             if (hasStoppedSteers) {
                                 StoppedSteersRow(
                                     count = model.stoppedUnprocessedSteerCount,
@@ -1266,7 +1289,7 @@ fun ChatView(
                             browserGuide?.let {
                                 BrowserGuideCard(
                                     it, model, { showScreenFull = true },
-                                    Modifier.onSizeChanged { size -> followGuide(size.height) }.padding(horizontal = Theme.Spacing.gutter),
+                                    Modifier.onSizeChanged { size -> guideHeight.intValue = size.height }.padding(horizontal = Theme.Spacing.gutter),
                                 )
                             }
                         }
@@ -1557,7 +1580,7 @@ fun ChatView(
                         // lives, what answers, and whether it is pinned.
                         val maxW = if (paneWidth > 0) max(140f, paneWidth - 176f).dp else 240.dp
                         TitleCapsule(
-                            titleBot?.name ?: ChatThread.displayTitle(model.title), maxW,
+                            titleBot?.takeIf { it.dmThreadId == model.threadId }?.name ?: ChatThread.displayTitle(model.title), maxW,
                             Modifier.pointerInput(Unit) {
                                 detectTapGestures(onLongPress = {
                                     Haptics.impact(Haptics.Impact.Medium)
@@ -1807,7 +1830,7 @@ fun StoppedSteersRow(count: Int, send: () -> Unit, dismiss: () -> Unit) {
 }
 
 @Composable
-fun ErrorRow(text: String, edit: (() -> Unit)? = null, delete: (() -> Unit)? = null, retry: () -> Unit) {
+fun ErrorRow(text: String, edit: (() -> Unit)? = null, delete: (() -> Unit)? = null, action: String = "Retry", retry: (() -> Unit)?) {
     var confirmingDelete by remember { mutableStateOf(false) }
     var detailsOpen by remember(text) { mutableStateOf(false) }
     var copied by remember(text) { mutableStateOf(false) }
@@ -1867,7 +1890,7 @@ fun ErrorRow(text: String, edit: (() -> Unit)? = null, delete: (() -> Unit)? = n
                     Sym("trash", tint = Theme.Text.destructive, contentDescription = "Delete",
                         modifier = Modifier.pressable { confirmingDelete = true })
                 }
-                T("Retry", IosFont.subheadline.semibold, Theme.accent, Modifier.pressable { retry() })
+                if (retry != null) T(action, IosFont.subheadline.semibold, Theme.accent, Modifier.pressable { retry() })
             }
         }
         if (detailsOpen && split.detail != null) {

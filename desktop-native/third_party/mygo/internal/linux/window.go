@@ -87,6 +87,8 @@ type window struct {
 	// hiding tells that the window hides once the frame that asked for
 	// that returns (Hide), unless it shows again first.
 	hiding bool
+	// hidMinimized: it was minimized when it was last hidden.
+	hidMinimized bool
 	// tlsRetry is the page to load again once WebKit finished its load
 	// that failed with a certificate the app allowed (auth.go).
 	tlsRetry string
@@ -757,7 +759,15 @@ func (w *window) Hide() {
 		return
 	}
 	w.hiding = false
+	minimized := w.IsMinimized()
 	gtkWidgetHide(w.win)
+	if w.hidMinimized = minimized; minimized {
+		// GTK remembers that a window was minimized as it went, and shows it
+		// minimized again: one that hides itself when minimized (to the tray)
+		// then never came back. The state GTK reports is cleared by the
+		// hide, so who shows it can't tell.
+		gtkWindowDeiconify(w.win)
+	}
 }
 
 func (w *window) IsVisible() bool { return gtkWidgetGetVisible(w.win) && !w.hiding }
@@ -782,9 +792,12 @@ func (w *window) Focus() {
 	w.present()
 }
 
-func (w *window) Blur()             {}
-func (w *window) IsFocused() bool   { return gtkWindowIsActive(w.win) }
-func (w *window) Minimize()         { gtkWindowIconify(w.win) }
+func (w *window) Blur()           {}
+func (w *window) IsFocused() bool { return gtkWindowIsActive(w.win) }
+func (w *window) Minimize() {
+	w.hidMinimized = false
+	gtkWindowIconify(w.win)
+}
 func (w *window) IsMinimized() bool { return w.state&stateIconified != 0 }
 func (w *window) Maximize()         { gtkWindowMaximize(w.win) }
 func (w *window) Unmaximize()       { gtkWindowUnmaximize(w.win) }
@@ -1768,6 +1781,13 @@ func initWindowCallbacks() {
 		}
 		// GdkEventWindowState: changed_mask at 20, new_window_state at 24.
 		changed, state := field[uint32](event, 20), field[uint32](event, 24)
+		if state&stateIconified != 0 && w.hidMinimized && !gtkWidgetGetVisible(w.win) {
+			// The X server's word of the minimizing the window hid itself
+			// at, come after the hide: old news, which would minimize it
+			// again as it is shown.
+			changed, state = changed&^stateIconified, state&^stateIconified
+			gtkWindowDeiconify(w.win)
+		}
 		w.state = state
 		if changed&stateFocused != 0 && state&stateFocused != 0 && w.activationResize != nil && w.resizeIdle == 0 {
 			// G_PRIORITY_DEFAULT_IDLE: after GTK took the configure event

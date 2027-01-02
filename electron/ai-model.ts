@@ -104,7 +104,7 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
                 apiKey: provider.apiKey,
                 baseURL: provider.baseURL,
                 modelId,
-                fetch: aihubmixFetch,
+                fetch: wrapFetchWithRefusedParams(modelId, aihubmixFetch),
             });
         }
         case 'azure': {
@@ -147,7 +147,7 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
                 name: 'moonshot',
                 apiKey: provider.apiKey,
                 baseURL: moonshotBaseURL,
-                fetch: openaiNetworkFetch,
+                fetch: wrapFetchWithRefusedParams(modelId, openaiNetworkFetch),
             });
             return moonshot(modelId);
         }
@@ -214,7 +214,7 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
                 name: 'zai-coding-plan',
                 apiKey: provider.apiKey,
                 baseURL: zaiBaseURL,
-                fetch: openaiNetworkFetch,
+                fetch: wrapFetchWithRefusedParams(modelId, openaiNetworkFetch),
             });
             return zai(modelId);
         }
@@ -247,7 +247,7 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
                 name: 'ollama',
                 apiKey: provider.apiKey || 'ollama',
                 baseURL: ollamaBaseURL,
-                fetch: openaiNetworkFetch,
+                fetch: wrapFetchWithRefusedParams(modelId, openaiNetworkFetch),
             });
             return ollama(modelId);
         }
@@ -257,7 +257,7 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
                 name: 'volcengine',
                 apiKey: provider.apiKey,
                 baseURL: volcengineBaseURL,
-                fetch: openaiNetworkFetch,
+                fetch: wrapFetchWithRefusedParams(modelId, openaiNetworkFetch),
             });
             return volcengine(modelId);
         }

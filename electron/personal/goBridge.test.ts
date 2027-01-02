@@ -114,7 +114,7 @@ describe('personalHostOp', () => {
         ]);
         await personalHostOp(a, {}, { op: 'stateChanged', snapshot: { settings: { threadId: 'other' }, overBudget: true, budgetText: 'b' } });
         expect(a.settings().threadId).toBe('other');
-        expect(broadcast).toHaveBeenCalledWith('personal_state_changed', {});
+        expect(broadcast).toHaveBeenCalledWith('personal_state_changed', { mainThreadId: 'other' });
         await expect(personalHostOp(a, {}, { op: 'openAccess' })).rejects.toThrow('Only on macOS');
         await expect(personalHostOp(a, {}, { op: 'nope' })).rejects.toThrow('unknown op nope');
     });

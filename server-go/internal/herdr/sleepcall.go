@@ -70,6 +70,9 @@ type SleepCalls struct {
 	// so the shell it is left with reads as sleep, not a crash (Discord:
 	// ylorn); nil: none.
 	Notice func(paneID string)
+	// ForgetScreen drops what was last read of a pane's screen; nil: nothing
+	// is kept.
+	ForgetScreen func(paneID string)
 	// Forgotten hears each chat PruneSleep took off the list; nil: nobody.
 	Forgotten func(entry *jsonx.Object)
 

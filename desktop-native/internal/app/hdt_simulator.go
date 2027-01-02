@@ -319,7 +319,7 @@ func (a *App) hdtSimScreen(c *ui.Context, p *theme.Palette, st *hdtSimState, hos
 		muted = ui.RGBA(255, 255, 255, 0.6)
 	}
 	area := ui.Box(c).Grow(1).FillWidth().MinHeight(0).Justify(ui.Center).AlignItems(ui.Center)
-	ab := area.Bounds()
+	ab := a.hdtRoom(area)
 	return area.Children(func() {
 		if !hasPicture {
 			placeholder := ""

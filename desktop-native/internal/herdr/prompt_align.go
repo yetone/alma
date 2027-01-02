@@ -148,7 +148,7 @@ func AlignPrompt(p *PendingPrompt, calls []ToolCall) *PendingPrompt {
 			cmd := matchedCmd
 			ctx.Command = &cmd
 			ctx.FromCall = true
-			if ctx.Title == "" {
+			if ctx.Title == "" && !ctx.Untitled {
 				ctx.Title = "Bash command"
 			}
 			if d, _ := matched.Input["description"].(string); d != "" {

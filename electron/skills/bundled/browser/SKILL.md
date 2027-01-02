@@ -362,7 +362,7 @@ pinchtab action --batch '[{"kind":"fill","ref":"e1","value":"user@example.com"},
 
 Their everyday browser (Chrome, Edge or another Chromium browser with Alma's extension), signed in to the sites they are signed in to.
 
-**You work in tabs of your own.** They open behind the tab the user is looking at, in your own tab group ("Alma", or "Alma 2" and on beside other agents), so the user goes on using their browser undisturbed. Naming one of the user's own tabs opens its page in a tab of yours, signed in the same; theirs is left alone. Leave the tabs that `tabs` marks `~` to the agents working in them. `--front` shows a tab to the user: only when they asked to see it.
+**You work in tabs of your own.** They open behind the tab the user is looking at, in your own tab group ("Alma", or "Alma 2" and on beside other agents), so the user goes on using their browser undisturbed. Naming one of the user's own tabs opens its page in a tab of yours, signed in the same; theirs is left alone. Leave the tabs that `tabs` marks `~` to the agents working in them. `--front` shows a tab to the user: only when they asked to see it. Your tabs are silent until the user looks at them, so open what they want to hear or watch with `--front`. A tab or window a page opens by itself goes into your group, and the answer names it: `use` it to go on there.
 
 ```bash
 alma browser open example.com/orders     # a tab of yours; answers with the page and its refs

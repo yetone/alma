@@ -19,10 +19,13 @@ import (
 // tkSlashLoad starts the lazy loads the picker needs for composer key
 // when its text matches the slash-command trigger: the ACP list for an ACP
 // thread's provider and the plugin commands (again after f2PlCommandsTTL).
-// Checking cmpSlashTrigger instead of strings.Contains avoids eagerly
+// Checking cmpSlashFind instead of strings.Contains avoids eagerly
 // spawning an ACP agent when the user pastes a URL or file path (Discord: xiaoyumuxi).
 func (a *App) tkSlashLoad(key, text string) {
-	if a.client == nil || !cmpSlashTrigger.MatchString(cmpSlashTail(text)) {
+	if a.client == nil {
+		return
+	}
+	if _, _, _, ok := cmpSlashFind(text); !ok {
 		return
 	}
 	a.tkPluginsLoad()
@@ -169,9 +172,13 @@ func (a *App) tkSlashLabel(c *ui.Context, p *theme.Palette, it cmpSlashItem) {
 		label()
 		return
 	}
+	hint := it.hint
+	if !strings.ContainsAny(hint[:1], "<[") {
+		hint = "<" + hint + ">"
+	}
 	ui.Row(c).Gap(6.5).AlignItems(ui.Center).MinWidth(0).Children(func() {
 		label()
-		ui.Text(c, "<"+it.hint+">").FontSize(textXs).LineHeight(lhXs).Italic().TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+		ui.Text(c, hint).FontSize(textXs).LineHeight(lhXs).Italic().TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
 	})
 }
 

@@ -150,7 +150,7 @@ func TestChatStreamAgyQueue(t *testing.T) {
 	if got = tick(1000); len(got) != 0 || reads != 3 {
 		t.Fatal(got, reads)
 	}
-	if q, ok := g.r.agyQueued("w1:p1", 0); !ok || len(q) != 1 {
+	if q, ok := g.r.screenQueued("w1:p1", herdrtranscript.Agy, 0); !ok || len(q) != 1 {
 		t.Fatal(q, ok)
 	}
 	// Taken in.

@@ -50,7 +50,7 @@ func (a *App) hdsFilterButton(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	b := a.hdsIconButton(c, p, "hds-filter", luListFilter, label, false, false, s.moreMenu || s.unreadOnly)
 	b.Tooltip(label)
 	if one := a.hdsOneSpace(sel); one != nil {
-		for id, st := range hdsWsStatsAt(sel.State.Snapshot, c.Now().UnixMilli()) {
+		for id, st := range a.hdsWsStats(sel, c.Now().UnixMilli()) {
 			if id != "" && id != one.ID && st.waiting {
 				b.Children(func() {
 					ui.Box(c.Key("dot")).Absolute().Top(3).Right(3).Size(5, 5).Radius(999).Background(hdsOrange500).PassThrough()

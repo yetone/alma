@@ -196,3 +196,38 @@ func TestOutputSanitization(t *testing.T) {
 		t.Fatalf("failed fallback: %q", got)
 	}
 }
+
+// A chat with an agent sends the agent's model along: the optimizer passes
+// it over for a model that answers single requests, where it used to say
+// "Unsupported provider type: acp" (GitHub: alma-releases#1196).
+func TestPromptOptimizePassesOverAgents(t *testing.T) {
+	agent := "cb-acp:deepseek-v4"
+	f := setup(t, "", func(context.Context, string, string) (string, string) { return agent, "" })
+	if _, err := f.db.Exec(`INSERT INTO providers (id, name, type, api_key, created_at, updated_at) VALUES ('cb-acp', 'CodeBuddy', 'acp', '', 'd', 'u')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Exec(`DELETE FROM providers WHERE id = 'p2'`); err != nil {
+		t.Fatal(err)
+	}
+	toolmodelOff(t, f)
+	in := Input{Prompt: "x", Model: agent}
+
+	f.svc.ListModels = func(context.Context) []string { return []string{agent, "p1:text-embedding-3", "p1:m1"} }
+	if pid, mid, deferNode := f.svc.resolveModel(context.Background(), f.db, in); deferNode || pid != "p1" || mid != "m1" {
+		t.Errorf("with another provider: %s:%s, to Node %v", pid, mid, deferNode)
+	}
+	// None here: Node knows the plugins' models and says so if there is none.
+	f.svc.ListModels = func(context.Context) []string { return []string{agent} }
+	if pid, _, deferNode := f.svc.resolveModel(context.Background(), f.db, in); !deferNode || pid != "" {
+		t.Errorf("with agents only: %q, to Node %v", pid, deferNode)
+	}
+}
+
+// toolmodelOff names an agent's model as the tool model, so none is found
+// by itself.
+func toolmodelOff(t *testing.T, f *fixture) {
+	t.Helper()
+	if _, err := f.db.Exec(`INSERT INTO app_settings (id, settings_data) VALUES ('default', '{"toolModel":{"model":"cb-acp:deepseek-v4"}}')`); err != nil {
+		t.Fatal(err)
+	}
+}

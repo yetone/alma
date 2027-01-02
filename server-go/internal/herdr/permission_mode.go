@@ -28,7 +28,7 @@ const (
 // permission tier controllable per pane.
 func SupportsPermissionMode(agent string) bool {
 	switch agent {
-	case "claude", "codex", "agy", "pi", "omp", "opencode", "gemini", "grok", "devin", "amp", "codebuddy":
+	case "claude", "codex", "agy", "pi", "omp", "opencode", "gemini", "grok", "devin", "amp", "codebuddy", "dim":
 		return true
 	default:
 		return false
@@ -186,6 +186,8 @@ func HasExplicitPermissionFlag(agent string, args []string) bool {
 		flags = []string{"-y", "--yolo", "--approval-mode"}
 	case "hermes":
 		flags = []string{"--yolo"}
+	case "dim":
+		flags = []string{"--permission"}
 	default:
 		return false
 	}
@@ -219,6 +221,8 @@ func PermissionModeFromArgs(agent string, args []string) string {
 		return ""
 	}
 	switch agent {
+	case "dim":
+		return dimPermissionMode(dimPreset(args))
 	case "claude", "codebuddy": // CodeBuddy Code's flags are Claude Code's, and -y
 		mode := PermissionModeAsk
 		for i := 0; i < len(args); i++ {
@@ -484,6 +488,8 @@ func ApplyPermissionMode(agent string, flags []string, mode string) []string {
 	}
 	out := make([]string, 0, len(flags)+2)
 	switch agent {
+	case "dim":
+		return applyDimPermission(flags, mode)
 	case "claude", "codebuddy":
 		for i := 0; i < len(flags); i++ {
 			a := flags[i]

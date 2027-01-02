@@ -19,9 +19,11 @@ import (
 // The guide in the chat for Alma's browser extension: when a turn needed
 // the user's own browser and the extension wasn't there, a card under the
 // answer takes them through adding it, sees by itself when it connects, and
-// lets the chat go on. `alma browser` (bin/alma) prints a line starting
-// with one of the codes below; the card shows on that line, under the last
-// turn only, and goes with the next message.
+// lets the chat go on. It comes from the Chrome Web Store, or by hand from
+// the folder Alma keeps, where the store can't be reached. `alma browser`
+// (bin/alma) prints a line starting with one of the codes below; the card
+// shows on that line, under the last turn only, and goes with the next
+// message.
 
 const (
 	bgdInstall  = "EXTENSION_NOT_INSTALLED"
@@ -37,7 +39,8 @@ type bgdState struct {
 	looked   bool
 	pick     int
 
-	opened  bool            // the extensions page was opened (or its address copied)
+	byHand  bool            // the steps with the folder, not the store
+	opened  bool            // the page was opened (or its address copied)
 	again   bool            // "Add it again" on a card that thought it installed
 	closed  map[string]bool // message ids whose card was put away
 	entered map[string]bool // cards that have come in
@@ -213,6 +216,10 @@ func (a *App) bgdSync() {
 			}
 			if err == nil {
 				s.status = r
+				if r.Connected && !r.Outdated {
+					// Done: should it go away later, the card starts over.
+					s.opened, s.again = false, false
+				}
 				a.bgdPanelSync()
 			}
 		}
@@ -365,20 +372,44 @@ func (a *App) bgdBody(c *ui.Context, p *theme.Palette, ts *threadState, id, stat
 		if text != "" {
 			ui.Text(c.Key("text"), text).FontSize(textSm).LineHeight(1.5).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
 		}
-		if state == bgdInstall && local {
+		switch {
+		case state != bgdInstall || !local:
+			return
+		case s.byHand:
 			a.bgdSteps(c, p, b, here)
+		default:
+			a.bgdStoreBody(c, p, here)
+		}
+		if s.opened {
+			label := T("browserGuide.storeHint", "Add Alma Browser on the page that opened")
+			if s.byHand {
+				label = T("browserGuide.waiting", "Waiting for the extension…")
+			}
+			ui.Row(c.Key("hint")).Margin(10, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
+				bgdSpinner(c, p)
+				ui.Text(c.Key("label"), label).FontSize(13).LineHeight(1.4).TextColor(p.Foreground).Shrink(1).MinWidth(0)
+			})
 		}
 	})
 	ui.Row(c.Key("foot")).BorderWidth(1, 0, 0, 0).BorderColor(lineSoft(p)).Padding(9, 12, 9, 16).Gap(8).AlignItems(ui.Center).Children(func() {
 		// Away has Add It Again on the left, and says above that it connects
-		// by itself.
+		// by itself. Adding it has the other way there: the store doesn't
+		// open everywhere.
+		install := state == bgdInstall && local
 		if state == bgdAway && local {
 			if g4Btn(c.Key("again"), p, g4B{v: g4Ghost, sm: true, label: T("browserGuide.addAgain", "Add It Again")}).Margin(0, 0, 0, -10).Clicked() {
 				s.again = true
 			}
+		} else if install {
+			label := T("browserGuide.byHand", "Add by Hand")
+			if s.byHand {
+				label = T("browserGuide.store", "Web Store")
+			}
+			if g4Btn(c.Key("way"), p, g4B{v: g4Ghost, sm: true, label: label}).Margin(0, 0, 0, -10).Clicked() {
+				a.bgdWay(!s.byHand)
+			}
 		} else if state != bgdReady {
-			ic := ui.Icon(c.Key("wait"), siChromeRelayLoaderCircle).Size(12, 12).TextColor(p.MutedForeground).Shrink(0)
-			ic.Spinning(hdcSpinKey{}, 900*time.Millisecond)
+			bgdSpinner(c, p)
 			ui.Text(c.Key("waiting"), T("browserGuide.waiting", "Waiting for the extension…")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
 				MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
 		}
@@ -402,8 +433,50 @@ func (a *App) bgdBody(c *ui.Context, p *theme.Palette, ts *threadState, id, stat
 			}
 		case state == bgdOutdated && here && local:
 			a.bgdOpenButton(c, p, b, g4Primary)
+		case !install || s.byHand:
+		case here:
+			v := g4Primary
+			if s.opened {
+				v = g4Outline
+			}
+			if g4Btn(c.Key("add"), p, g4B{v: v, sm: true, label: T("browserGuide.addTo", "Add to {{browser}}", "browser", b.Name)}).Clicked() {
+				s.opened = true
+				go bgdOpenStore(b)
+				a.bgdPanelOpen()
+			}
+		case s.looked:
+			a.bgdGetChrome(c, p)
 		}
 	})
+}
+
+// bgdWay turns the card to the steps by hand, or back to the store.
+func (a *App) bgdWay(byHand bool) {
+	a.bgd.byHand, a.bgd.opened = byHand, false
+	a.bgdPanelClose()
+}
+
+// bgdStoreBody is what the card shows between its words and the button to
+// the store: which browser.
+func (a *App) bgdStoreBody(c *ui.Context, p *theme.Palette, here bool) {
+	s, T := &a.bgd, i18n.T
+	switch {
+	case !here && s.looked:
+		ui.Text(c.Key("no-browser"), T("browserGuide.noBrowser", "Get Chrome, or another browser built on it")).FontSize(13).LineHeight(1.4).TextColor(p.Foreground).Margin(10, 0, 0, 0)
+	case len(s.browsers) > 1:
+		a.bgdPicker(c, p).Margin(10, 0, 0, 0)
+	}
+}
+
+func (a *App) bgdGetChrome(c *ui.Context, p *theme.Palette) {
+	if g4Btn(c.Key("get"), p, g4B{v: g4Primary, sm: true, label: i18n.T("browserGuide.getChrome", "Get Chrome")}).Clicked() {
+		go openExternal("https://www.google.com/chrome/")
+	}
+}
+
+func bgdSpinner(c *ui.Context, p *theme.Palette) {
+	ic := ui.Icon(c.Key("wait"), siChromeRelayLoaderCircle).Size(12, 12).TextColor(p.MutedForeground).Shrink(0)
+	ic.Spinning(hdcSpinKey{}, 900*time.Millisecond)
 }
 
 // bgdOpenButton opens the browser's extensions page, or, where a browser
@@ -426,6 +499,8 @@ func (a *App) bgdOpenButton(c *ui.Context, p *theme.Palette, b bgdBrowser, v g4B
 	}
 }
 
+// bgdSteps are the three by hand: Alma's folder goes onto the browser's
+// extensions page.
 func (a *App) bgdSteps(c *ui.Context, p *theme.Palette, b bgdBrowser, here bool) {
 	s, T := &a.bgd, i18n.T
 	path, pathErr := "", ""
@@ -455,9 +530,7 @@ func (a *App) bgdSteps(c *ui.Context, p *theme.Palette, b bgdBrowser, here bool)
 		switch {
 		case !here && s.looked:
 			step(1, false, T("browserGuide.noBrowser", "Get Chrome, or another browser built on it"), func() {
-				if g4Btn(c.Key("get"), p, g4B{v: g4Primary, sm: true, label: T("browserGuide.getChrome", "Get Chrome")}).Clicked() {
-					go openExternal("https://www.google.com/chrome/")
-				}
+				a.bgdGetChrome(c, p)
 			})
 		default:
 			label := T("browserGuide.step1", "Open the extensions page")
@@ -474,7 +547,7 @@ func (a *App) bgdSteps(c *ui.Context, p *theme.Palette, b bgdBrowser, here bool)
 				}
 			})
 			if len(s.browsers) > 1 {
-				a.bgdPicker(c, p)
+				a.bgdPicker(c, p).Padding(0, 0, 0, 30)
 			}
 		}
 		step(2, false, T("browserGuide.step2", "Turn on Developer mode, top right"), func() {
@@ -500,9 +573,9 @@ func (a *App) bgdSteps(c *ui.Context, p *theme.Palette, b bgdBrowser, here bool)
 }
 
 // bgdPicker chooses between the browsers found, when there are several.
-func (a *App) bgdPicker(c *ui.Context, p *theme.Palette) {
+func (a *App) bgdPicker(c *ui.Context, p *theme.Palette) ui.Element {
 	s := &a.bgd
-	ui.Row(c.Key("browsers")).Padding(0, 0, 0, 30).Gap(5).Wrap().Children(func() {
+	return ui.Row(c.Key("browsers")).Gap(5).Wrap().Children(func() {
 		for i, b := range s.browsers {
 			on := i == s.pick
 			chip := ui.ButtonBase(c.Key(b.ID)).Height(22).Padding(0, 8).Radius(radiusSm).AlignItems(ui.Center).Label(b.Name).Selected(on)
@@ -556,9 +629,9 @@ func (a *App) bgdFolder(c *ui.Context, p *theme.Palette, path string) ui.Element
 
 // ---- the panel ----
 
-// The browser comes to the front with its extensions page and covers the
-// chat, and the folder with it: a small panel keeps the folder over the
-// page, and says so when the extension connects.
+// The browser comes to the front and covers the chat, and the folder with
+// it: a small panel stays over the page with what is left to do there, and
+// says so when the extension connects.
 
 const (
 	bgdPanelW = 480
@@ -666,10 +739,16 @@ func (a *App) bgdPanelView(c *ui.Context) {
 				}
 				return
 			}
-			if path != "" {
+			if !s.byHand {
+				ui.Row(c.Key("spin")).Padding(0, 0, 0, 4).Children(func() { bgdSpinner(c, p) })
+			} else if path != "" {
 				a.bgdFolder(c, p, path)
 			}
 			ui.Column(c.Key("texts")).Grow(1).Basis(0).MinWidth(0).Gap(1).Children(func() {
+				if !s.byHand {
+					ui.Text(c, T("browserGuide.storeHint", "Add Alma Browser on the page that opened")).FontSize(13).FontWeight(600).LineHeight(1.35).TextColor(p.Foreground).MaxLines(2).Ellipsis("…")
+					return
+				}
 				ui.Text(c, T("browserGuide.panelDrag", "Drag this folder onto the page")).FontSize(13).FontWeight(600).LineHeight(1.35).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
 				ui.Text(c, T("browserGuide.panelMode", "Turn on Developer mode first, top right")).FontSize(textXs).LineHeight(1.4).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 			})

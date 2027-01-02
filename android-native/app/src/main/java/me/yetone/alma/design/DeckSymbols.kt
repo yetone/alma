@@ -40,6 +40,8 @@ internal object DeckSymbols {
     private val HalfCircle by lazy { icon("circle-half", listOf(circle(12f, 12f, 10f)), listOf("M12 2a10 10 0 0 0 0 20z")) }
     private val ZoomIn by lazy { icon("zoom-in", listOf(circle(11f, 11f, 8f), "M21 21l-4.35-4.35", "M11 8v6", "M8 11h6")) }
     private val Touchpad by lazy { icon("touchpad", listOf(rect(2f, 4f, 20f, 16f, 2f), "M2 14h20", "M12 20v-6")) }
+    /** Lucide's wrap-text. */
+    private val WrapLines by lazy { icon("wrap-lines", listOf("M3 6h18", "M3 12h15a3 3 0 1 1 0 6h-4", "M16 16l-2 2l2 2", "M3 18h7")) }
     private val Portrait by lazy { icon("rectangle-portrait", listOf(rect(6f, 2f, 12f, 20f, 2f))) }
     /** Mission Control: a window over two, as rectangle.3.group. */
     private val Mission by lazy {
@@ -90,6 +92,7 @@ internal object DeckSymbols {
     operator fun get(name: String): ImageVector? = when (name) {
         "aspectratio" -> AspectRatio
         "square.grid.2x2" -> Grid
+        "wrap.lines" -> WrapLines
         "plus.forwardslash.minus" -> Diff
         "eye" -> Eye
         "arrow.up.to.line" -> ArrowUpToLine

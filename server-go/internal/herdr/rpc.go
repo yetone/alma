@@ -98,6 +98,12 @@ func (s *Service) rpc(w http.ResponseWriter, r *http.Request, body []byte, over 
 		rpcError(w, r, 403, "forbidden", method+" is not available from the phone")
 		return nil
 	}
+	if status, a, ok := s.farCall(r.Context(), method, params); ok { // farcall.go
+		if r.Context().Err() == nil {
+			httpx.JSON(w, r, status, a)
+		}
+		return nil
+	}
 	a, found, err := s.RPC(r.Context(), method, params, hasParams)
 	if err != nil {
 		var op *net.OpError

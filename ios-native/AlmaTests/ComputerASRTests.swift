@@ -150,6 +150,35 @@ final class ComputerASRTests: XCTestCase {
         XCTAssertEqual(sent.sizes, [64000])
     }
 
+    /// The recording stays until its words are here.
+    func testTheSameRecordingIsSentAgain() async throws {
+        let sent = Sent()
+        let pipe = ComputerPipe {
+            sent.add($0)
+            if sent.sizes.count == 1 { throw ComputerSpeech.Failure(message: "HTTP 500") }
+            return "好"
+        }
+        XCTAssertFalse(pipe.canAskAgain, "nothing was said yet")
+        pipe.take(pcm(2))
+        do {
+            _ = try await pipe.finish()
+            XCTFail("no failure")
+        } catch { XCTAssertEqual(error.localizedDescription, "HTTP 500") }
+        XCTAssertTrue(pipe.canAskAgain)
+        let words = try await pipe.finish()
+        XCTAssertEqual(words, "好")
+        XCTAssertEqual(sent.sizes, [64000, 64000])
+        XCTAssertFalse(pipe.canAskAgain)
+    }
+
+    /// A link that is down is named, not the system's own words for it.
+    func testAComputerOutOfReachIsSaid() async {
+        let down = SpeechBackend([.failure(URLError(.timedOut)), .failure(URLError(.networkConnectionLost))])
+        let words = await said(down, pcm(1))
+        XCTAssertEqual(words, "! " + String(localized: "Couldn't reach the computer"))
+        XCTAssertEqual(down.calls.count, 2)
+    }
+
     func testStopEndsTheRequest() async throws {
         let ended = expectation(description: "cancelled")
         let pipe = ComputerPipe { _ in

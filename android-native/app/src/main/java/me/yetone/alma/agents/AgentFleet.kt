@@ -619,9 +619,9 @@ class AgentFleet(
     }
 
     /** The chats' own words, asked of every computer listed at once. */
-    suspend fun searchChats(query: String): Map<String, String> = coroutineScope {
+    suspend fun searchChats(query: String): Map<String, AgentSearch.Said> = coroutineScope {
         val asks = members.map { m -> m.scope to async { m.model.searchChats(query) } }
-        val out = LinkedHashMap<String, String>()
+        val out = LinkedHashMap<String, AgentSearch.Said>()
         for ((scope, ask) in asks) for ((k, v) in ask.await()) out.putIfAbsent(HerdrScope.scoped(k, scope), v)
         out
     }

@@ -47,9 +47,9 @@ object BotNewChat {
         return tid
     }
 
-    /** The bot's chats before the current one, newest first. */
+    /** The bot's chats that were archived, newest first. */
     fun past(bot: BotProfile, threads: List<ChatThread>): List<ChatThread> =
-        threads.filter { it.botDmId == bot.id && it.id != bot.dmThreadId }.sortedByDescending { it.updatedAt }.take(PAST_MAX)
+        threads.filter { it.botDmId == bot.id && it.isArchived && it.id != bot.dmThreadId }.sortedByDescending { it.updatedAt }.take(PAST_MAX)
 
     /** An archived chat is named after its bot, so the menu leaves the name
      *  off ("Mia · Trip to Kyoto"). */

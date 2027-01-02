@@ -17,6 +17,7 @@ import (
 func (a *App) hdcScreenAskEffect(sel *hdcSel, ps *hdcPaneSt) {
 	pane := sel.Pane
 	dep := pane.ID + "|" + pane.Agent + "|" + pane.AgentStatus
+	kind := herdr.SlashAgent(pane.Agent, pane.SessionAgent)
 	tap := ps.screenTap(sel.Backend, pane.ID)
 	if pane.AgentStatus != "blocked" {
 		ps.refused = false
@@ -44,7 +45,7 @@ func (a *App) hdcScreenAskEffect(sel *hdcSel, ps *hdcPaneSt) {
 					// mentions (the quota limit's "Add AI credits / Switch
 					// model / Not now"): the question is up, though the
 					// chat ends in the person's message and reads as at work.
-					ask = !box && hdcScreenAsks(screen)
+					ask = !box && hdcScreenAsks(kind, screen)
 				} else if ctx.Err() != nil {
 					return
 				}
@@ -83,7 +84,7 @@ func (a *App) hdcScreenAskEffect(sel *hdcSel, ps *hdcPaneSt) {
 				return
 			}
 			if screen, err := read.screen, read.err; err == nil {
-				ask = hdcScreenAsks(screen)
+				ask = hdcScreenAsks(kind, screen)
 			} else if ctx.Err() != nil {
 				return
 			}
@@ -102,9 +103,18 @@ func (a *App) hdcScreenAskEffect(sel *hdcSel, ps *hdcPaneSt) {
 // least: the status line's reads, when more often, come too).
 var hdcScreenAskPoll = 1500 * time.Millisecond
 
-// hdcScreenAsks: the screen ends in a choice the banner can answer.
-func hdcScreenAsks(screen string) bool {
-	return herdr.ScreenDialog(screen) && herdr.ParsePrompt(herdr.PromptStripAnsi(screen)) != nil
+// hdcScreenAsks: agent's screen ends in a choice the banner can answer.
+func hdcScreenAsks(agent, screen string) bool {
+	return herdr.ScreenDialog(screen) && hdcPromptOn(agent, screen) != nil
+}
+
+// hdcPromptOn is the question agent's screen ends in, nil without one.
+func hdcPromptOn(agent, screen string) *herdr.PendingPrompt {
+	p := herdr.ParsePrompt(herdr.PromptStripAnsi(screen))
+	if agent == "codex" && !herdr.CodexPanelAsks(screen, p) {
+		return nil
+	}
+	return p
 }
 
 var hdcaChevronLeft = lucide(`<path d="m15 18-6-6 6-6"></path>`)

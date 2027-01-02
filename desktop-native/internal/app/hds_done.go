@@ -2,10 +2,11 @@ package app
 
 // Done herdr chats: one the user is finished with goes to a folded "Done"
 // section under everything else, newest first. Only the user puts a chat
-// there, never the clock, and only once it has stopped; the computer brings
-// it back by itself as soon as it works or asks again, or a message is sent
-// to it. It counts nowhere as unread meanwhile. The word is the one Alma's
-// own chats use (⌘⇧S, ux17_settle.go).
+// there, never the clock, and not while it works. One that asks goes there
+// with its question, which is then counted nowhere (GitHub #1230); the
+// computer brings a chat back by itself as soon as it works or asks
+// something new, or a message is sent to it. It counts nowhere as unread
+// meanwhile. The word is the one Alma's own chats use (⌘⇧S, ux17_settle.go).
 //
 // Synced across desktop, iOS and Android via GET/PUT /api/herdr/done and
 // /ws/herdr {"type":"done","tabs":{...}}. A computer whose Alma keeps none
@@ -38,14 +39,14 @@ func (a *App) hdsDoneTabs(host string) map[string]int64 {
 	return nil
 }
 
-// hdsCanDone is whether cv's chat can be put away: a row of its own that
-// neither works nor waits, nor does any agent beside it in its tab.
+// hdsCanDone is whether cv's chat can be put away: a row of its own where
+// neither it nor an agent beside it in its tab works.
 func hdsCanDone(sel hdsSel, cv herdr.Conversation) bool {
 	if sel.State.DoneTabs == nil || cv.Tab.ID == "" || !hdsIsLead(cv) || cv.Under != "" {
 		return false
 	}
 	for _, pn := range sel.State.Snapshot.PanesOf(cv.Tab.ID) {
-		if pn.Agent != "" && pn.UsageLimit == nil && (pn.AgentStatus == herdr.StatusWorking || pn.AgentStatus == herdr.StatusBlocked) {
+		if pn.Agent != "" && pn.UsageLimit == nil && pn.AgentStatus == herdr.StatusWorking {
 			return false
 		}
 	}
@@ -178,7 +179,7 @@ func (a *App) hdsDoneSection(c *ui.Context, p *theme.Palette, sel hdsSel, rows [
 	var archPanes []string
 	if sel.State.CanArchive && sel.Host != nil {
 		for _, u := range units {
-			if pane := hdsArchivablePane(sel.State.Snapshot, u.Lead.Tab.ID); pane != "" {
+			if pane := a.hdsArchivable(sel, u.Lead.Tab.ID); pane != "" {
 				archPanes = append(archPanes, pane)
 			}
 		}

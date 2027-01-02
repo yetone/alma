@@ -1,0 +1,40 @@
+
+  >_ OpenAI Codex (v0.180.0)
+     /Volumes/Example Outer Disk 2TB One/dev/tmp-ux/cxq/work
+  permissions: YOLO mode
+
+
+› hello again
+
+
+• reply 3
+
+  Worked for <1s • 10:54 AM
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  Select a Model for Persistent Mode
+
+
+› 1. GPT-6.3 Astra
+
+  enter select · esc back

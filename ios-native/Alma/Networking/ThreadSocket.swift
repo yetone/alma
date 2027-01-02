@@ -218,6 +218,8 @@ actor ThreadSocket {
         var replyTo: ReplyTo?
         /// The voice message this text was spoken as (`userMessageMetadata.voice`).
         var voice: VoiceNote?
+        /// The skills the text names with `/` (`userMessageMetadata.slashSelectedSkills`).
+        var skills: [NamedSkill] = []
         /// What a side chat's turn may do, and what it is told for this
         /// turn alone (SideChat.swift).
         var side = SideTurn()
@@ -245,6 +247,7 @@ actor ThreadSocket {
         if let reply = r.replyTo { meta["replyTo"] = reply.json }
         if let cite = r.replyTo?.cite { meta["cite"] = cite.json }
         if let voice = r.voice { meta["voice"] = voice.json }
+        if !r.skills.isEmpty { meta["slashSelectedSkills"] = .array(r.skills.map(\.json)) }
         data["userMessageMetadata"] = .object(meta)
         data["fromQuickChat"] = false
         r.side.apply(to: &data)

@@ -64,7 +64,7 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 					onMax:   func() { a.sidebarShown = !a.sidebarShown },
 					onClose: func() { a.sidebarShown = true },
 				}, func() {
-					a.qq2006ChatBanner(c, p, "home", i18n.T("qq2006.chattingWith", "Chatting with Alma"), "", false)
+					a.qq2006ChatBanner(c, p, qq2006Band{seed: "home"})
 					a.home(c, p)
 				})
 				return
@@ -94,8 +94,8 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 			split := cvSplitTreeOf(a.cvs.trees, a.current) != nil
 			a.qq2006ChatWindow(c, p, a.qq2006ThreadWinOpts(ts, split), func() {
 				if qq2006On() {
-					lead, detail, waiting := a.qq2006ThreadBannerLead(ts)
-					a.qq2006ChatBanner(c, p, ts.id, lead, detail, waiting)
+					a.qq2006ChatBanner(c, p, a.qq2006ThreadBand(c, p, ts))
+					a.qq2006ThreadTools(c, p, ts)
 				}
 				a.botRoomBanner(c, p, ts)                                 // bots_chat.go: multi-bot room header & Goal Board
 				a.chatOrBotIM(c, p, ts)                                   // bots_im.go: a bot room's or a bot DM's bubble stream
@@ -131,23 +131,10 @@ func (a *App) topBar(c *ui.Context, p *theme.Palette) {
 	a.cv.barStart = start
 	if qq2006On() {
 		p = qq2006LightBarP(p)
-		row := ui.Row(c).Height(30).Shrink(0).Padding(0, 0, 0, max(start, 6)).AlignItems(ui.End).DragWindow()
+		row := ui.Row(c).Height(qq2006StripH).Shrink(0).Padding(0, 0, 0, max(start, 6)).AlignItems(ui.End).DragWindow()
 		qq2006TopStripStyle(row)
 		row.Children(func() {
-			nav := !sbNavInCluster()
-			if nav {
-				ui.Row(c).Shrink(0).Padding(0, 0, 2, 0).AlignItems(ui.Center).Children(func() {
-					if a.cvNavButton(c, p, luChevronLeft, true).Clicked() {
-						a.goBack()
-					}
-					if a.cvNavButton(c, p, luChevronRight, false).Clicked() {
-						a.goForward()
-					}
-				})
-			}
-			a.tbStrip(c, p, nav)
-			a.qq2006TopHomeBar(c, p)
-			a.cvTitleCenter(c, p)
+			a.qq2006Tabs(c, p)
 			a.cvCrewPill(c, p)
 			a.srcResourcesButton(c, p)
 		})

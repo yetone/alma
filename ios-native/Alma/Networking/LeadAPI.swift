@@ -158,11 +158,16 @@ struct LeadChild: Identifiable, Equatable, Sendable {
 /// on a coding agent's screen (docs/lead.md, The thread's ask). Answers name
 /// options by number, from 1.
 struct LeadAsk: Equatable, Sendable, Identifiable {
-    enum Source: String, Sendable { case question, approval, screen }
+    /// The last two only in the inbox: a Legion's commander, a board's run.
+    enum Source: String, Sendable { case question, approval, screen, legion, run }
 
     struct Option: Equatable, Sendable {
         /// What an option does, where Alma knows.
-        enum Kind: String, Sendable { case allowOnce = "allow_once", allowAlways = "allow_always", deny, text }
+        enum Kind: String, Sendable {
+            case allowOnce = "allow_once", allowAlways = "allow_always", deny, text
+            case raise, end, onceMore = "once_more", withdraw // a Legion's
+            case resume, stop // a run's
+        }
         let label: String
         let detail: String
         let kind: Kind?
@@ -214,7 +219,7 @@ struct LeadAsk: Equatable, Sendable, Identifiable {
     /// The ask in one line, for the thread's card.
     var line: String {
         func one(_ s: String) -> String { s.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
-        if source == .question, let q = questions.first(where: { !$0.text.isEmpty }) { return one(q.text) }
+        if source == .question || source == .legion || source == .run, let q = questions.first(where: { !$0.text.isEmpty }) { return one(q.text) }
         let parts = [title, code].map(one).filter { !$0.isEmpty }
         return parts.isEmpty ? one(questions[0].text) : parts.joined(separator: " · ")
     }
@@ -384,6 +389,9 @@ struct LeadTargets: Equatable, Sendable {
     let cwd: String?
     let projectId: String?
     let defaultAgent: String
+    /// The conversations this one is linked to by a handoff, the newest
+    /// first: each can go on itself. Older computers say none.
+    let back: [LeadLinkRef]
 
     init(_ j: JSONValue) {
         let decodeAgents: ([JSONValue]) -> [Agent] = { list in
@@ -404,6 +412,7 @@ struct LeadTargets: Equatable, Sendable {
         self.cwd = cwd?.isEmpty == false ? cwd : nil
         projectId = j["projectId"]?.string
         defaultAgent = j["defaultAgent"]?.string ?? "alma"
+        back = (j["back"]?.array ?? []).compactMap(LeadLinkRef.init)
     }
 
     var installedAgents: [Agent] { agents.filter(\.installed) }
@@ -443,16 +452,17 @@ struct LeadTargets: Equatable, Sendable {
         let merged = computers.map { c in
             c.id == computerId ? Computer(id: c.id, label: c.label, state: c.state, agents: probed) : c
         }
-        return LeadTargets(agents: agents, computers: merged, computer: computer, cwd: cwd, projectId: projectId, defaultAgent: defaultAgent)
+        return LeadTargets(agents: agents, computers: merged, computer: computer, cwd: cwd, projectId: projectId, defaultAgent: defaultAgent, back: back)
     }
 
-    init(agents: [Agent], computers: [Computer], computer: String? = nil, cwd: String?, projectId: String?, defaultAgent: String) {
+    init(agents: [Agent], computers: [Computer], computer: String? = nil, cwd: String?, projectId: String?, defaultAgent: String, back: [LeadLinkRef] = []) {
         self.agents = agents
         self.computers = computers
         self.computer = computer
         self.cwd = cwd
         self.projectId = projectId
         self.defaultAgent = defaultAgent
+        self.back = back
     }
 }
 
@@ -469,7 +479,10 @@ struct LeadHandoffResult: Equatable, Sendable {
 
 /// Where a handoff goes.
 struct LeadHandoffTarget: Equatable, Sendable {
-    var agent: String
+    /// A linked conversation that goes on (`LeadTargets.back`); then
+    /// nothing else is said. Nil: a new one with `agent`.
+    var ref: String?
+    var agent: String = ""
     var computer: String?
     var cwd: String?
     var workspace: String?
@@ -477,6 +490,7 @@ struct LeadHandoffTarget: Equatable, Sendable {
     var model: String?
 
     var json: JSONValue {
+        if let ref { return ["ref": .string(ref)] }
         var o: [String: JSONValue] = ["agent": .string(agent)]
         if let computer { o["computer"] = .string(computer) }
         if let cwd, !cwd.isEmpty { o["cwd"] = .string(cwd) }

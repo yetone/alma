@@ -87,6 +87,7 @@ const AGENTS = new Set([
     'letta',
     'goose',
     'crush',
+    'dim',
 ]);
 /**
  * Herdr.app's names for them (its status `app`) and their programs' names,
@@ -110,8 +111,29 @@ const ALIASES: Record<string, string> = {
     'kimi-cli': 'kimi',
     'grok-cli': 'grok',
     'grok-build': 'grok',
+    dima: 'dim',
+    dimcode: 'dim',
 };
-const agentNamed = (name: string): string | null => {
+/** The command that starts a kind, where it isn't the kind's own name: Dim Alpha is run as `dima`. */
+/**
+ * How long a typed agent has to come up when the caller names no time. On a
+ * loaded computer Claude Code alone took past the 30 s it was (postmortem/883).
+ */
+export const AGENT_START_WAIT_MS = 45_000;
+/**
+ * How much longer one has whose command still runs when that is over: it is
+ * starting, and closing its tab would only begin the same slow start again.
+ */
+export const AGENT_START_GRACE_MS = 30_000;
+/**
+ * The time for the whole agent.start call: the shell's prompt (2 s), the
+ * handoff to a fresh shell (12 s) and its prompt (8 s), then the wait above,
+ * and some to spare.
+ */
+export const AGENT_START_CALL_MS = 2_000 + 12_000 + 8_000 + AGENT_START_WAIT_MS + AGENT_START_GRACE_MS + 13_000;
+
+export const agentProgram = (kind: string): string => (kind === 'dim' ? 'dima' : kind);
+export const agentNamed = (name: string): string | null => {
     const n = ALIASES[name] ?? name;
     return AGENTS.has(n) ? n : null;
 };
@@ -129,6 +151,7 @@ const PACKAGES: Record<string, string> = {
     '@sourcegraph/amp': 'amp',
     'happy-coder': 'happy',
     '@musistudio/claude-code-router': 'ccr',
+    'dimcode-alpha': 'dim',
 };
 /**
  * Programs that run an agent as a child, by what their first word asks
@@ -216,6 +239,12 @@ export function coreStatusOf(t: CoreTerminal, agent: string | null, seen = false
 
 /** Spinners and status marks agents put before their titles. */
 const TITLE_MARKS = /^[\s\u2800-\u28ff·✢✳✶✻✽*•⏺◐◓◑◒○●✦✧]+/u;
+
+/** A pane's title without its marks, and a Dim's without the "DIM | " before its topic. */
+function shownTitle(agent: string | null, title: string): string {
+    const shown = title.replace(TITLE_MARKS, '').trim();
+    return agent === 'dim' ? shown.replace(/^DIM \| /, '') : shown;
+}
 
 const rank = (s: string) => ['blocked', 'done', 'working', 'idle', 'unknown'].indexOf(s);
 const mostUrgent = (list: string[]) => list.reduce((a, b) => (rank(b) >= 0 && (rank(a) < 0 || rank(b) < rank(a)) ? b : a), 'unknown');
@@ -475,7 +504,7 @@ export function coreSnapshot(
                 const agent = agentOf(t);
                 const status = coreStatusOf(t, agent, seen.has(address));
                 const cwd = t.foreground?.cwd || t.cwd || null;
-                const title = (t.title ?? '').replace(TITLE_MARKS, '').trim();
+                const title = shownTitle(agent, t.title ?? '');
                 const paneId = coreId(address);
                 const parent = parentIn(t, live, allByAddr);
                 const paneObj: Record<string, unknown> = {

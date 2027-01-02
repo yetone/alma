@@ -86,6 +86,7 @@ type row struct {
 	baseURL, customHeaders    sql.NullString
 	availableModels           sql.NullString
 	useMaxCompletion, enabled sql.NullBool
+	isResponseAPI             sql.NullBool
 	aihubmixResponses         *bool // G370: nil, Node's
 }
 
@@ -100,8 +101,8 @@ func (s *Service) Model(ctx context.Context, providerID, modelID string, u Usage
 		return nil, nodeBecause("no DB")
 	}
 	var r row
-	err := db.QueryRowContext(ctx, `SELECT name, type, api_key, base_url, custom_headers, available_models, use_max_completion_tokens, enabled FROM providers WHERE id = ?`, providerID).
-		Scan(&r.name, &r.typ, &r.apiKey, &r.baseURL, &r.customHeaders, &r.availableModels, &r.useMaxCompletion, &r.enabled)
+	err := db.QueryRowContext(ctx, `SELECT name, type, api_key, base_url, custom_headers, available_models, use_max_completion_tokens, enabled, is_response_api FROM providers WHERE id = ?`, providerID).
+		Scan(&r.name, &r.typ, &r.apiKey, &r.baseURL, &r.customHeaders, &r.availableModels, &r.useMaxCompletion, &r.enabled, &r.isResponseAPI)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -142,7 +143,7 @@ func (s *Service) Model(ctx context.Context, providerID, modelID string, u Usage
 				break
 			}
 		}
-		aux := auxReasoningOptions(r.typ, r.name, modelID, entry, thinking)
+		aux := auxReasoningOptions(r, modelID, entry, thinking)
 		if r.typ == "opencode-go" {
 			aux = openCodeGoAuxReasoning(modelID, r.availableModels.String, entry, thinking)
 		}
@@ -374,7 +375,7 @@ func (s *Service) raw(r row, modelID string, models []modelEntry) (provider.Lang
 		if b == "" {
 			b = def
 		}
-		return openaicompat.New(openaicompat.Settings{Name: name, BaseURL: b, APIKey: key, Fetch: net}).ChatModel(modelID)
+		return openaicompat.New(openaicompat.Settings{Name: name, BaseURL: b, APIKey: key, Fetch: turns.RefusedParams(modelID, net)}).ChatModel(modelID)
 	}
 	switch r.typ {
 	case "openai":

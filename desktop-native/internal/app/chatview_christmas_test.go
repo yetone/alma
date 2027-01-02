@@ -2,6 +2,8 @@ package app
 
 import (
 	"encoding/json"
+	"os"
+	"regexp"
 	"slices"
 	"testing"
 	"time"
@@ -103,5 +105,27 @@ func TestSnowfallBuildsNothing(t *testing.T) {
 	tt.Advance(time.Second)
 	if x.nflakes != 0 || paints != 0 {
 		t.Errorf("%d flakes and %d paints after the snow", x.nflakes, paints)
+	}
+}
+
+// One tune on the three clients, the one we may play: a phone left on another
+// file would play somebody's recording.
+func TestChristmasTuneIsOneFile(t *testing.T) {
+	tunes := regexp.MustCompile(`https://assets\.alma\.now/audios/[^"]+`)
+	for _, p := range []string{
+		"chatview_christmas.go",
+		"../../../ios-native/Alma/Chat/ChristmasMusic.swift",
+		"../../../android-native/app/src/main/java/me/yetone/alma/chat/ChristmasMusic.kt",
+	} {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := tunes.FindAllString(string(b), -1); !slices.Equal(got, []string{cvXmasMusicURL}) {
+			t.Errorf("%s plays %q, want %q", p, got, cvXmasMusicURL)
+		}
+	}
+	if mediaSum(cvXmasMusicURL)+".m4a" == cvXmasOldTune {
+		t.Error("the new tune is kept under the old one's name")
 	}
 }

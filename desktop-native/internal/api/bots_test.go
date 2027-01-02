@@ -96,7 +96,7 @@ func TestBotsAndRoomsWireContracts(t *testing.T) {
 		t.Fatalf("unexpected proposals payload: %+v", list.Proposals)
 	}
 
-	tpls, err := c.ListBotTemplates(ctx)
+	tpls, _, err := c.ListBotTemplates(ctx)
 	if err != nil || len(tpls) != 1 || tpls[0].ID != "designer" {
 		t.Fatalf("ListBotTemplates: %v %+v", err, tpls)
 	}

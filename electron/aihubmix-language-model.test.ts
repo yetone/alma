@@ -148,6 +148,7 @@ describe('AIHubMix V4 transport', () => {
             role: 'user',
             content: [
                 { type: 'text', text: 'Images returned by the preceding tool call:' },
+                { type: 'text', text: 'Image 1 of 1, from Read:' },
                 { type: 'image_url', image_url: { url: 'data:image/png;base64,QUJDRA==' } },
             ],
         });
@@ -203,7 +204,9 @@ describe('AIHubMix V4 transport', () => {
             role: 'user',
             content: [
                 { type: 'text', text: 'Images returned by the preceding tool call:' },
+                { type: 'text', text: 'Image 1 of 2, from Read:' },
                 { type: 'image_url', image_url: { url: 'data:image/png;base64,QUJDRA==' } },
+                { type: 'text', text: 'Image 2 of 2, from Read:' },
                 { type: 'image_url', image_url: { url: 'data:image/png;base64,RUZHSA==' } },
             ],
         });

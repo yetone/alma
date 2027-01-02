@@ -129,3 +129,62 @@ describe('turnSkills: prompt cache stability', () => {
         expect(off.requiredTools).toEqual([]);
     });
 });
+
+// Same cases as server-go/internal/skills/turn_test.go TestTurnSkillsNamed.
+describe('turnSkills: a skill named with /', () => {
+    const how = ' Load each with the Skill tool before anything else and follow it.';
+    const text = `<available_skills>\n- "beta": Does beta\n</available_skills>\n\nThe user named with / in this message: "beta".${how}`;
+    beforeEach(() => {
+        mockMessages = [];
+        mockMapping = null;
+        mockSkills = [
+            makeSkill({ id: 's-always', name: 'always', alwaysInject: true }),
+            makeSkill({ id: 's-alpha', name: 'alpha' }),
+            makeSkill({ id: 's-beta', name: 'beta', allowedTools: ['WebFetch'] }),
+        ];
+    });
+    const run = (over: Partial<TurnSkillsRequest>) => {
+        const plain = turnSkills(baseReq(over));
+        const named = turnSkills(baseReq({ ...over, namedSkillIds: ['s-beta', 'gone', 's-beta'] }));
+        expect(named.prompt).toBe(plain.prompt);
+        return { plain, named };
+    };
+
+    it('joins auto mode for the turn', () => {
+        const { named } = run({});
+        expect(named.picked).toBe(text);
+        expect(named.skillIds).toEqual(['s-always', 's-beta']);
+        expect(named.requiredTools).toContain('WebFetch');
+        expect(named.autoRequiredTools).toBeUndefined();
+    });
+
+    it('joins the chat’s own selection without changing it', () => {
+        const { named } = run({ auto: false, threadSkillIds: ['s-alpha'] });
+        expect(named.picked).toBe(text);
+        expect(named.skillIds).toEqual(['s-alpha', 's-always', 's-beta']);
+        expect(named.names).toContain('beta');
+    });
+
+    it('is not listed twice when the chat has it', () => {
+        const { plain, named } = run({ auto: false, threadSkillIds: ['s-beta'] });
+        expect(named.picked).toBe(`The user named with / in this message: "beta".${how}`);
+        expect(named.skillIds).toEqual(plain.skillIds);
+    });
+
+    it('works in a chat whose skills are off', () => {
+        const { plain, named } = run({ auto: false, threadSkillIds: [], defaultSkillSelection: 'none' });
+        expect(plain.skillIds).toEqual([]);
+        expect(named).toMatchObject({ prompt: '', picked: text, skillIds: ['s-beta'] });
+    });
+
+    it('gives an ACP agent the path', () => {
+        const { named } = run({ acp: true, auto: false, threadSkillIds: ['s-alpha'] });
+        expect(named.picked).toContain('- "beta": Does beta (read: /skills/beta/SKILL.md)');
+        expect(named.picked).toContain("Read each one's SKILL.md at the path listed for it");
+    });
+
+    it('keeps to the project’s list and to no tools', () => {
+        expect(run({ allow: new Set(['alpha']) }).named.picked).toBe('');
+        expect(run({ forceNoTools: true }).named.skillIds).toEqual([]);
+    });
+});

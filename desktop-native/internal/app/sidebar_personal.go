@@ -46,6 +46,10 @@ type sbPersonal struct {
 	// group has rows, and the room she would grow into is theirs
 	// (Discord: ndemonctur).
 	small bool
+
+	// fresh: the server said which conversation is hers; launched: what
+	// Open at launch asks for was looked at (pers_topic.go).
+	fresh, launched bool
 }
 
 // persCardShown is whether her card is in the sidebar: over her main
@@ -148,6 +152,8 @@ func (a *App) sbPersonalFetch() {
 				a.sb.pers.id = id
 				a.sbTouch()
 			}
+			a.sb.pers.fresh = true
+			a.persLaunchStep() // pers_topic.go
 		})
 	}()
 }
@@ -243,8 +249,9 @@ func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 	// room as she grows rather than jumping. She grows under the Windows
 	// themes too (Discord: Alex); under POI's chrome she keeps her size:
 	// the ring alone says her conversation is open, and Pinned stays where
-	// it was (Discord: pseudoyu).
-	size := sbMascotSize * (1 + sbMascotGrow*card.AnimateWith(sbMascotGrowKey{}, boolf(active && w3Cur.poi == nil && !a.sb.pers.small), sbMascotGrowDur, sbMascotGrowEase))
+	// it was (Discord: pseudoyu). So it does with Keep her avatar the same
+	// size on (sbMascotSteady).
+	size := sbMascotSize * (1 + sbMascotGrow*card.AnimateWith(sbMascotGrowKey{}, boolf(active && w3Cur.poi == nil && !a.sb.pers.small && !a.sbMascotSteady()), sbMascotGrowDur, sbMascotGrowEase))
 	still := c.Preferences().ReduceMotion
 	if working && !still {
 		// The ring is the arc's track while she works.
@@ -459,3 +466,10 @@ func mascotDisc(p *theme.Palette) ui.Color {
 	}
 	return ui.Hex("#e9e9ee")
 }
+
+// sbMascotSteadyPath is Settings → Chat's Keep her avatar the same size: the
+// list under her card stays where it is as her conversation opens, and the
+// ring alone says it is open (GitHub: #1734, AndreiKopylov).
+const sbMascotSteadyPath = "chat.sidebarAlmaSteady"
+
+func (a *App) sbMascotSteady() bool { return a.settingAt(sbMascotSteadyPath) == true }

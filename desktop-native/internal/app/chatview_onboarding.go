@@ -251,7 +251,7 @@ func (a *App) cvOnbComplete() {
 	st.onb.visible = false
 	cvLocalSet(cvLaunchedKey, "true")
 	st.mainShown = true
-	a.cgRevealStart() // cg_reveal.go: startReveal()
+	a.frRevealStartFast() // fr_reveal.go: the slow one left the right side empty for 4s
 	if a.settingsTree == nil {
 		return
 	}

@@ -1763,6 +1763,113 @@ private struct JoinGroupSheet: View {
 
 // MARK: - Create Bot & Create Room Sheets
 
+/// The computer's role files, to search and take one for a new bot. A GitHub
+/// link in the search brings the role files behind it to the computer.
+struct BotRolePicker: View {
+    @Binding var files: BotRoleFiles
+    let picked: BotRole?
+    var onPick: (BotRole) -> Void
+    @AppEnvironment private var app
+    @Environment(\.dismiss) private var dismiss
+    @State private var search = ""
+    /// What is under way for a link.
+    @State private var busy: Change?
+    @State private var failure: String?
+
+    private enum Change { case bringIn, remove }
+
+    var body: some View {
+        let link = files.repositories == nil ? nil : BotRole.repository(in: search)
+        let rows = link == nil ? BotRole.matching(search, in: files.roles) : []
+        List {
+            if let link { linkRows(link) }
+            ForEach(rows) { r in
+                Button {
+                    onPick(r)
+                    dismiss()
+                } label: {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(r.file).foregroundStyle(Theme.Text.primary)
+                            if !r.summary.isEmpty {
+                                Text(r.summary).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                        if r == picked {
+                            Image(systemName: "checkmark").foregroundStyle(Theme.accent)
+                        }
+                    }
+                }
+                .accessibilityAddTraits(r == picked ? .isSelected : [])
+            }
+        }
+        .overlay {
+            if link == nil, rows.isEmpty {
+                if files.roles.isEmpty, search.isEmpty {
+                    Text("Paste a GitHub link to import role files")
+                        .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(32)
+                } else {
+                    ContentUnavailableView.search(text: search)
+                }
+            }
+        }
+        .searchable(
+            text: $search, placement: .navigationBarDrawer(displayMode: .always),
+            prompt: files.repositories == nil ? Text("Search") : Text("Search, or paste a GitHub link…")
+        )
+        .autocorrectionDisabled()
+        .textInputAutocapitalization(.never)
+        .onChange(of: search) { failure = nil }
+        .onSubmit(of: .search) {
+            if let link { change(.bringIn, link) }
+        }
+        .navigationTitle("Role file")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder private func linkRows(_ link: String) -> some View {
+        let here = files.has(link)
+        Section {
+            linkRow(.bringIn, link, here ? "Update \(link)" : "Import \(link)", icon: here ? "arrow.clockwise" : "arrow.down.circle")
+            if here { linkRow(.remove, link, "Remove \(link)", icon: "trash") }
+        } footer: {
+            if let failure { Text(failure).foregroundStyle(Theme.Text.destructive) }
+        }
+    }
+
+    private func linkRow(_ what: Change, _ link: String, _ title: LocalizedStringKey, icon: String) -> some View {
+        Button {
+            change(what, link)
+        } label: {
+            HStack(spacing: 10) {
+                ZStack {
+                    if busy == what { ProgressView() } else { Image(systemName: icon).foregroundStyle(.secondary) }
+                }
+                .frame(width: 24)
+                Text(title).foregroundStyle(Theme.Text.primary).lineLimit(1).truncationMode(.middle)
+            }
+        }
+        .disabled(busy != nil)
+    }
+
+    private func change(_ what: Change, _ link: String) {
+        guard busy == nil, let api = app.api else { return }
+        let asked = search
+        busy = what
+        failure = nil
+        Task {
+            defer { busy = nil }
+            do {
+                files = try await what == .remove ? api.removeBotRoles(link) : api.importBotRoles(asked)
+                if search == asked { search = "" }
+            } catch {
+                if search == asked { failure = BotRoleFiles.reason(error) }
+            }
+        }
+    }
+}
+
 struct CreateBotSheet: View {
     @AppEnvironment private var app
     @Environment(\.dismiss) private var dismiss
@@ -1774,6 +1881,8 @@ struct CreateBotSheet: View {
     @State private var avatar = "f:orb:calm"
     @State private var color = BotAvatarColor.defaultHex
     @State private var description = ""
+    @State private var files = BotRoleFiles()
+    @State private var role: BotRole?
     @State private var busy = false
     @State private var error: String?
 
@@ -1787,6 +1896,13 @@ struct CreateBotSheet: View {
                     BotAvatarPickerView(avatar: $avatar, color: $color, seed: "new")
                 }
                 Section("Custom Bot") {
+                    if !files.roles.isEmpty || files.repositories != nil {
+                        NavigationLink {
+                            BotRolePicker(files: $files, picked: role) { pick($0) }
+                        } label: {
+                            LabeledContent("Role file", value: role?.name ?? "")
+                        }
+                    }
                     TextField("Name (e.g. Research Bot)", text: $name)
                     TextField("Handle / slug (optional)", text: $slug)
                         .textInputAutocapitalization(.never)
@@ -1822,6 +1938,26 @@ struct CreateBotSheet: View {
             }
         }
         .presentationDetents([.large])
+        .task {
+            guard let api = app.api, let found = try? await api.botRoles() else { return }
+            files = found
+        }
+        // The one picked may have gone with its repository.
+        .onChange(of: files) { if let r = role, !files.roles.contains(r) { role = nil } }
+    }
+
+    /// A role file gives the form its name and role; its text becomes the
+    /// bot's personality on the computer. Picked again, it is let go.
+    private func pick(_ r: BotRole) {
+        if role == r {
+            role = nil
+            if name == r.name { name = "" }
+            if description == r.summary { description = "" }
+        } else {
+            role = r
+            name = r.name
+            description = r.summary
+        }
     }
 
     private func createCustom() {
@@ -1832,6 +1968,7 @@ struct CreateBotSheet: View {
             "name": .string(name.trimmingCharacters(in: .whitespacesAndNewlines)),
             "description": .string(description.trimmingCharacters(in: .whitespacesAndNewlines)),
         ]
+        if let role { body["role"] = .string(role.file) }
         let s = slug.trimmingCharacters(in: .whitespacesAndNewlines)
         if !s.isEmpty { body["slug"] = .string(s) }
         let a = avatar.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -1,0 +1,26 @@
+ │ ██╔══██╗██║████╗ ████║  Welcome to DIM 0.1.0-alpha.46!                                                                                                                                            │
+ │ ██║  ██║██║██╔████╔██║  Type / for commands · Ctrl+P for the palette                                                                                                                              │
+ │ ██████╔╝██║██║╚██╔╝██║                                                                                                                                                                            │
+ │ ╚═════╝ ╚═╝╚═╝ ╚═╝ ╚═╝                                                                                                                                                                            │
+ │                                                                                                                                                                                                   │
+ │ Workspace   /Users/me/dev/work                                                                                                                                                      │
+ │ Git branch  Not available                                                                                                                                                                         │
+ ╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ ┃ please approve it
+
+ I need to write outside.
+
+ ✗ Write outside the folder · echo
+
+ · Changing /Users/me/dev/outside2.txt
+
+ ╭─ Permission required [local] ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │                                                                                                                                                                                                   │
+ │ # Writing outside the session workspace requires approval: /Users/me/dev/outside2.txt                                                                                               │
+ │ $ write {"path":"/Users/me/dev/outside2.txt","content":"x\n","env":"local"}                                                                                                         │
+ │                                                                                                                                                                                                   │
+ │   Allow once   › Allow for this session     Reject     Permissions                                                                                                                                │
+ │                                                                                                                                                                                                   │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── y allow · n reject · ←→/Tab move · Enter confirm ─╯
+ ⏵⏵ Workspace write

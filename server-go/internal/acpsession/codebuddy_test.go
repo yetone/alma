@@ -26,6 +26,20 @@ func TestCodeBuddyLaunch(t *testing.T) {
 	}
 }
 
+// TestNoAcpKeyIsNoKey: the app stores a placeholder for an ACP provider with
+// no key typed; an agent that got it as its key stopped using its own
+// sign-in (GitHub: mindydora8023-prog).
+func TestNoAcpKeyIsNoKey(t *testing.T) {
+	for _, cmd := range []string{"codebuddy", "commandcode", "dsh", "cursor-agent", "agent"} {
+		if env := AcpAgentKeyEnv(cmd, " acp-provider "); env != nil {
+			t.Errorf("%s got the placeholder as its key: %v", cmd, env)
+		}
+		if AcpAgentKeyEnv(cmd, "k") == nil {
+			t.Errorf("%s lost a real key", cmd)
+		}
+	}
+}
+
 // TestPermissionToolName: CodeBuddy's request has no title and no kind, only
 // its own name for the tool.
 func TestPermissionToolName(t *testing.T) {

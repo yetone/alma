@@ -2,6 +2,7 @@ package herdr
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -22,4 +23,32 @@ func TestReadChoice(t *testing.T) {
 		t.Fatalf("%+v", c)
 	}
 	t.Logf("title %q detail %q code %q options %+v", c.Title, c.Detail, c.Code, c.Options)
+}
+
+// The user, 2027-01-01: Claude Code opens its usage-limit menu with a row of
+// ▔ now, which was no rule to the reader: all the screen over the menu came
+// along as what it was about, and the inbox's card hid the choices under it.
+func TestReadChoiceUnderATopEdge(t *testing.T) {
+	c := ReadChoice(strings.Join([]string{
+		"⏺ The three releases are out and checked.",
+		"",
+		"> Continue",
+		"  ⎿  You've hit your weekly limit · resets Jan 7 at 2pm",
+		"",
+		"✻ Cogitated for 3s · done 6:56 PM",
+		strings.Repeat("▔", 60),
+		"  What do you want to do?",
+		"",
+		"  ❯ 1. Stop and wait for limit to reset",
+		"    2. Wait here, then continue automatically at Jan 7 at 2pm",
+		"    3. Switch to usage credits",
+		"",
+		"  enter to confirm · esc to cancel",
+	}, "\n"))
+	if c == nil || c.Question != "What do you want to do?" || len(c.Options) != 3 || c.Options[0].Label != "Stop and wait for limit to reset" {
+		t.Fatalf("%+v", c)
+	}
+	if c.Title != "" || c.Detail != "" || c.Code != "" {
+		t.Fatalf("the chat over the menu came along: %q, %q, %q", c.Title, c.Detail, c.Code)
+	}
 }

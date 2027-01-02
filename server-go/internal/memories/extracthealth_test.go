@@ -122,6 +122,67 @@ CREATE TABLE channel_mappings (thread_id TEXT, platform TEXT, external_user_id T
 	}
 }
 
+// The after-turn calls think as little as settings.toolModel.thinking asks
+// for: they run on every turn, mostly with the chat's own big model
+// (X: @Yuelan_Zhong).
+func TestExtractionThinksAsLittleAsTheSettingSays(t *testing.T) {
+	t.Setenv("ALMA_USER_DATA_DIR", t.TempDir())
+	t.Setenv("ALMA_PLUGINS_DIR", t.TempDir())
+	toolmodel.SetPluginsEmpty(func() bool { return true })
+	t.Cleanup(func() { toolmodel.SetPluginsEmpty(nil) })
+	db := routetest.DB(t, g322Schema+`
+ALTER TABLE chat_threads ADD COLUMN is_incognito INTEGER;
+ALTER TABLE chat_threads ADD COLUMN model TEXT;
+ALTER TABLE chat_threads ADD COLUMN updated_at TEXT;
+CREATE TABLE chat_messages (id TEXT PRIMARY KEY, thread_id TEXT, metadata TEXT);
+CREATE TABLE channel_mappings (thread_id TEXT, platform TEXT, external_user_id TEXT, external_chat_id TEXT, is_active INTEGER, attached INTEGER);`)
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	llm := mockllm.New()
+	t.Cleanup(llm.Close)
+	exec(`INSERT INTO providers (id, name, type, api_key, base_url, created_at, updated_at) VALUES ('p1', 'P', 'openai', 'k', ?, 'c', 'u')`, llm.URL+"/v1")
+	exec(`INSERT OR REPLACE INTO chat_threads (id, model) VALUES ('t1', 'p1:gpt-6-luna')`)
+	exec(`INSERT INTO app_settings (id, settings_data) VALUES ('default', '{}')`)
+	dbf := func() *sql.DB { return db }
+	s := wordsService(db, &fakeEmbed{noProvider: true})
+	s.Gen = &toolgen.Service{DB: dbf, Net: &providers.Streamer{DB: dbf}}
+	part := func(text string) []any {
+		o := jsonx.NewObject()
+		o.Set("type", "text")
+		o.Set("text", text)
+		return []any{o}
+	}
+	for _, c := range []struct{ thinking, want string }{{"least", "low"}, {"high", "high"}, {"model", ""}} {
+		exec(`UPDATE app_settings SET settings_data = ?`, `{"memory":{"toolModel":"p1:gpt-6-luna"},"toolModel":{"thinking":"`+c.thinking+`"}}`)
+		llm.Reset()
+		var asked []string
+		llm.On(func(r *mockllm.Request) bool {
+			o, _ := r.JSON["reasoning"].(map[string]any)
+			effort, _ := o["effort"].(string)
+			asked = append(asked, effort)
+			return true
+		}, mockllm.Reply{Text: "NO_MEMORY"})
+		if _, err := s.AfterTurn(context.Background(), TurnMemory{ThreadID: "t1", MessageID: "a1", HostZone: "UTC", TimeSamples: []string{"4:05:06 AM", "3:04:05 PM"},
+			Messages: func(context.Context, string) ([]TurnMessage, error) {
+				return []TurnMessage{{Role: "user", Parts: part("I keep bees")}, {Role: "assistant", Parts: part("Nice")}}, nil
+			}}); err != nil {
+			t.Fatal(err)
+		}
+		if len(asked) == 0 {
+			t.Fatalf("%s: nothing was asked", c.thinking)
+		}
+		for _, e := range asked {
+			if e != c.want {
+				t.Errorf("%s: the call asked for effort %q, want %q", c.thinking, e, c.want)
+			}
+		}
+	}
+}
+
 func TestExtractFailedTellsPassingOnesLater(t *testing.T) {
 	n := 0
 	s := &Service{Failing: func(*jsonx.Object) { n++ }}

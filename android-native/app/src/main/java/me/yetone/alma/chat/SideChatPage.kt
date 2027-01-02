@@ -381,7 +381,7 @@ private fun SideChatPage(
     val sideChat = L10n.tr("Side Chat")
     Column(Modifier.fillMaxSize().background(Theme.Personal.page).testTag("sideChatPage")) {
         NavBar(
-            title = { NavTitle(if (model.isSideDraft || model.title.isEmpty()) sideChat else model.title) },
+            title = { NavTitle(if (model.isSideDraft || model.title.isEmpty()) sideChat else model.title, verbatim = true) },
             inSheet = true,
             leading = {
                 if (!model.isSideDraft || others.isNotEmpty()) Box(Modifier.testTag("sideChatMenu")) {
@@ -496,7 +496,8 @@ private fun SideChatReading(
         onDispose { if (hasThinking) TextPace.stopAwaiting(awaitId) }
     }
     val hasStoppedSteers = model.stoppedUnprocessedSteerCount > 0 && !model.isGenerating
-    val hasFooter = hasThinking || model.lastError != null || hasStoppedSteers
+    val cut = CutReply.of(messages, model.isGenerating, model.lastError, room = false)
+    val hasFooter = hasThinking || model.lastError != null || cut != null || hasStoppedSteers
 
     val gapPx = with(density) { Theme.Spacing.messageGap.toPx() }
     val eightPx = with(density) { 8.dp.toPx() }
@@ -899,6 +900,7 @@ private fun SideChatReading(
                                 delete = if (unsent) ({ model.discardUnsent() }) else null,
                             ) { app.scope.launch { model.retryLast() } }
                         }
+                        cut?.let { CutReplyRow(it, model, app) }
                         if (hasStoppedSteers) StoppedSteersRow(
                             count = model.stoppedUnprocessedSteerCount,
                             send = { app.scope.launch { model.regenerateFromEnd() } },

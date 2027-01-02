@@ -120,6 +120,35 @@ describe('models.dev refresh never blocks the chat path', () => {
         expect(net.fetch).toHaveBeenCalledTimes(1);
     });
 
+    it('lists without waiting for a models.dev that never answers', async () => {
+        db.rows = [];
+        net.fetch = stallingBodyFetch();
+        const mc = await loadModule();
+        const took = async (call: () => Promise<unknown>) => {
+            const from = Date.now();
+            let done = 0;
+            void call().then(() => (done = Date.now()));
+            for (let i = 0; i < 400 && !done; i++) await vi.advanceTimersByTimeAsync(50);
+            return done - from;
+        };
+
+        // A list gives the first refresh under a second, the next one what is
+        // left of it: nothing.
+        expect(await took(() => mc.warmCapabilitiesForList())).toBeLessThanOrEqual(850);
+        expect(await took(() => mc.warmCapabilitiesForList())).toBeLessThanOrEqual(50);
+        // A turn gets 10 seconds from the refresh's start, not from its own.
+        const turn = await took(() => mc.getModelCapabilities('gpt-test'));
+        expect(turn).toBeGreaterThan(8_000);
+        expect(turn).toBeLessThan(9_500);
+        expect(await took(() => mc.getModelCapabilities('gpt-test'))).toBeLessThanOrEqual(50);
+        expect(net.fetch).toHaveBeenCalledTimes(1);
+
+        // The refresh fails; the one after the backoff is not waited for either.
+        await vi.advanceTimersByTimeAsync(25_000 + 5 * 60 * 1000);
+        expect(await took(() => mc.getModelCapabilities('gpt-test'))).toBeLessThanOrEqual(850);
+        expect(net.fetch).toHaveBeenCalledTimes(2);
+    });
+
     it('dates the DB cache by its newest row, so leftover rows do not make it stale forever', async () => {
         db.rows = [
             { id: 'gpt-test', capabilities: { contextWindow: 200_000 }, fetchedAt: new Date(Date.now() - 60_000).toISOString() },

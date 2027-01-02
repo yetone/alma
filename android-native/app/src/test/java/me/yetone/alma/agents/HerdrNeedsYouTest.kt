@@ -86,7 +86,7 @@ class HerdrNeedsYouTest {
         assertTrue(can("t1", pane("a", "t1", "idle")))
         assertTrue(can("t1", pane("a", "t1", "done")))
         assertFalse(can("t1", pane("a", "t1", "working")))
-        assertFalse(can("t1", pane("a", "t1", "blocked")))
+        assertTrue("its question is read and let be", can("t1", pane("a", "t1", "blocked")))
         assertFalse("another agent of the tab works", can("t1", pane("a", "t1", "idle"), pane("b", "t1", "working")))
         assertFalse("one listed under it works", can("t1", pane("a", "t1", "idle"), pane("b", "t2", "working"), under = mapOf("t2" to "t1")))
         assertFalse("it goes with its lead", can("t2", pane("a", "t1", "idle"), pane("b", "t2", "idle"), under = mapOf("t2" to "t1")))
@@ -219,5 +219,7 @@ class HerdrNeedsYouTest {
         assertTrue(AgentSessionPick.supportsMidChatSwitch("codex"))
         assertTrue(AgentSessionPick.supportsMidChatSwitch("grok"))
         assertTrue(AgentSessionPick.supportsMidChatSwitch("codebuddy"))
+        assertTrue(AgentSessionPick.supportsMidChatSwitch("dim"))
+        assertFalse(AgentSessionPick.supportsMidChatSwitch("hermes"))
     }
 }

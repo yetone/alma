@@ -318,6 +318,7 @@ type Server struct {
 
 	// G162: boards on Go (with herdr).
 	boards             *board.Service
+	paneMeters         paneMeters                // what cards' agents have spent (autopilot's cost limit)
 	cuDriver           *computeruse.Driver       // G147: herdr open-url's windows, from the screen helper
 	pipStack           *pip.Service              // G164: the PiP stack (nil: Node's)
 	pipCU              *recorder.CUDaemon        // G164: the PiP pump's daemon client
@@ -655,7 +656,10 @@ func New(cfg Config) *Server {
 	if !nodebridge.SyncHubsOwned() { // G8 kill switch: Node's frames come through the upstream
 		s.SettingsW.Upstream = func() string { return "ws://" + s.Child.Addr() + "/ws/settings" }
 	}
-	s.Settings = &settings.Service{DB: s.DB, Bridge: s.Bridge, Channel: s.SettingsW, OnWrite: s.Health.Invalidate}
+	s.Settings = &settings.Service{DB: s.DB, Bridge: s.Bridge, Channel: s.SettingsW, OnWrite: func() {
+		s.Health.Invalidate()
+		s.inboxSettingsWritten()
+	}}
 	s.SettingsW.OnClientMessage = s.Settings.OnClientMessage
 	s.SettingsW.OnUpstreamMessage = func(msg []byte) bool {
 		s.onNodeSettingsSync(msg)
@@ -708,6 +712,7 @@ func New(cfg Config) *Server {
 			s.Archive.Observe(frame) // a deleted or incognito chat keeps no archive
 		}
 		s.inbox.threadEvent(frame)
+		s.chromeTurnOver(frame)
 	}
 	s.Threads.HiddenThread = s.lanes.Has    // after OnBroadcast: the orchestrator above hears a lane, no client does
 	s.Threads.LiveRooms = func() []string { // a room's members think in their lanes: it has no turn of its own
@@ -901,7 +906,7 @@ func New(cfg Config) *Server {
 		if r.Enabled(acphost.Group) {
 			s.ACP = acphost.New(acphost.Deps{Hooks: acpHooks{s}, Threads: s.Threads, DB: s.DB,
 				APIPort: strconv.Itoa(cfg.PublicPort), Stderr: os.Stderr, Questions: s.Questions, Approvals: s.Approvals, Secrets: s.acpSecrets,
-				LiveTurn: tr.StreamingTurn})
+				LiveTurn: tr.StreamingTurn, Say: s.acpSay})
 		}
 		tr.ACP = func() turns.ACPHost {
 			if s.ACP == nil {
@@ -1432,7 +1437,7 @@ func New(cfg Config) *Server {
 			}
 			return turnrefs.ResolveWith(ctx, db, uri, full, s.Settings.ManagedAgents)
 		},
-		FileTree: func(ctx context.Context, p string) ([]any, bool, error) { // G324
+		FileTree: func(ctx context.Context, p string, hidden bool) ([]any, bool, error) { // G324
 			db := s.DB()
 			if db == nil {
 				return nil, false, httpx.ErrDefer
@@ -1442,7 +1447,7 @@ func New(cfg Config) *Server {
 			} else if h != "" {
 				return nil, true, nil
 			}
-			t, ok := workspaces.Tree(p, false)
+			t, ok := workspaces.Tree(p, hidden)
 			if !ok {
 				return []any{}, false, nil
 			}
@@ -1475,6 +1480,14 @@ func New(cfg Config) *Server {
 			}
 			return s.automatedTurnModel(ctx, db, threadID, "PromptOptimize", preferred, threadModel)
 		},
+		ListModels: func(ctx context.Context) []string {
+			db := s.DB()
+			if db == nil {
+				return nil
+			}
+			ms, _ := enabledModelStrings(ctx, db)
+			return ms
+		},
 	}).Register(r)
 	(&livetranslate.Service{DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}}).Register(r) // G192
 	(&cloudstt.Service{DB: s.DB, Resolve: s.systemProxy}).Register(r)                                                                                      // G193
@@ -1495,6 +1508,10 @@ func New(cfg Config) *Server {
 		wss.RemoteGit = s.remoteFS.GitSpawner // G378: remote workspaces' git over ssh
 		wss.RemoteTree = s.herdrRemoteTree    // G379: their file tree from the host's daemon
 		wss.RemoteCall = s.remoteFS.Call      // G380: their file reads (stat, readFile)
+	}
+	wss.Machine = func(machine, line string, timeoutS int) (int, []byte, error) { // the git of a folder on one of hc's machines
+		res, err := s.herdrSvc.MachineRun(machine, line, timeoutS)
+		return res.Code, res.Stdout, err
 	}
 	wss.Register(r)
 	s.Workspaces = wss
@@ -1553,6 +1570,11 @@ func New(cfg Config) *Server {
 		return s.Bridge.HerdrLater(ctx, o)
 	}, Transcript: s.Bridge.HerdrTranscript, Hub: s.Bridge.HerdrB88, DB: s.DB, Idle: s.herdrIdle, SysInfo: s.herdrSysInfo(), StepSummaries: s.toolGroupSummaries} // G22: Idle; G120: SysInfo
 	s.herdrSvc.RemoteTree = s.herdrRemoteTree // G312
+	s.herdrSvc.FromPhone = func(r *http.Request) bool {
+		// Not mobilerelay.FromPhone: a paired desktop comes through the same
+		// tunnels as a phone, and shows this computer's chats.
+		return isPhoneRequest(r.Header) || s.revoked(r.Context(), r.Header)
+	}
 	// G136: the runtime first, so Register adds the routes it answers
 	// (G150: they were left to Node before).
 	s.herdrRT = s.herdrGoRuntime(herdr.RuntimeOptions{})
@@ -1605,6 +1627,11 @@ func New(cfg Config) *Server {
 			Questions: s.Questions,
 			Approvals: s.Approvals,
 			Pushed:    pushed,
+			Sent: func(f *jsonx.Object) {
+				if s.inbox != nil {
+					s.inbox.phones.pushed(f)
+				}
+			},
 		})
 		if relaySyncOn(r) {
 			s.RelaySync = s.newRelaySyncer(cfg.PublicPort) // G37: relay.go
@@ -2252,7 +2279,8 @@ func New(cfg Config) *Server {
 			return s.memories.Related(ctx, query)
 		},
 		GoHerdrAvailable: s.herdrGoCoding, GoHerdrChats: s.herdrGoChats, // G143
-		AutoResumeOn: func(ctx context.Context) bool { return autoResumeUsageLimitStored(ctx, s.DB()) }}
+		AutoResumeOn: func(ctx context.Context) bool { return autoResumeUsageLimitStored(ctx, s.DB()) },
+		LastSaid:     s.lastSaid, NewTopicChat: s.newTopicChat}
 	s.Personal = &personal.Service{Node: personalHost, Idle: s.personalIdle} // G22
 	// G38a: the agent Go attaches at a lazy boot (g38_personal.go).
 	personalHost.Pending, personalHost.Idle = s.Personal.Pending, s.nodeIdle

@@ -33,6 +33,7 @@ func (a *App) ux31ApprovalShown(s *msgPendState, r api.ApprovalRequest) {
 			return
 		}
 	}
+	a.qq2006Asked(r.ThreadID) // qq2006_events.go
 	if !a.qwNtClaim() || c2FocusedShowsThread(a, r.ThreadID) || a.leadMutesThread(r.ThreadID, true) {
 		return
 	}
@@ -76,6 +77,7 @@ func (a *App) ux31QuestionShown(s *msgPendState, q api.QuestionRequest) {
 			return
 		}
 	}
+	a.qq2006Asked(q.ThreadID) // qq2006_events.go
 	if !a.qwNtClaim() || c2FocusedShowsThread(a, q.ThreadID) || a.leadMutesThread(q.ThreadID, true) {
 		return
 	}

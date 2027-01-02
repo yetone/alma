@@ -8,6 +8,7 @@
 package me.yetone.alma.chat
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -129,7 +130,7 @@ fun ModelSheet(
 
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val searchBottom = maxOf(28.dp, navBottom + 4.dp)
-    IosSheet(onDismiss = onDismiss, background = Theme.Surface.background) {
+    IosSheet(onDismiss, rememberSheetState(skipPartiallyExpanded = false), twoDetents = true, background = Theme.Surface.background) {
         // The sheet's inline bar: × (or ‹ on the level page), the title.
         Box(Modifier.fillMaxWidth().padding(top = 2.dp).height(44.dp).padding(horizontal = 16.dp)) {
             Box(Modifier.align(Alignment.Center).padding(horizontal = 48.dp)) { NavTitle(if (onEffortPage) selected?.name ?: "Thinking" else "Model") }
@@ -150,14 +151,16 @@ fun ModelSheet(
                     .togetherWith(slideOutHorizontally(tween(240, easing = easing)) { -it * dir / 3 } + fadeOut(tween(160, easing = me.yetone.alma.design.Motion.enter)))
             },
             label = "model-page",
-            modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+            // The whole of the sheet's height, few models or many: the field
+            // belongs at its foot.
+            modifier = Modifier.fillMaxWidth().weight(1f),
         ) { effortPage ->
             if (effortPage && selected != null) {
                 EffortPage(modelLevels(selected), effort, setEffort, if (selected.fast) speed else null, selected.ultrafast) { to ->
                     if (to != speed) { Haptics.selection(); onSpeed(to) }
                 }
-            } else Box(Modifier.fillMaxWidth()) {
-                LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(top = 4.dp, bottom = searchBottom + 48.dp + 12.dp)) {
+            } else Box(Modifier.fillMaxSize()) {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 4.dp, bottom = searchBottom + 48.dp + 12.dp)) {
                     grouped.forEach { group ->
                         item("h:" + group.key) {
                             T(group.title, IosFont.footnote.weight(FontWeight.Medium), Theme.Text.secondary,
@@ -200,14 +203,14 @@ fun ModelSheet(
                     }
                 }
                 // The soft scroll edge under the field.
-                val edge = Theme.Surface.background
+                val edge by animateColorAsState(LocalSheetFill.current, label = "foot-edge")
                 Box(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(105.dp)
+                    Modifier.align(Alignment.BottomCenter).sheetFoot().fillMaxWidth().height(105.dp)
                         .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(edge.copy(alpha = 0f), edge.copy(alpha = 0.9f)))),
                 )
                 SearchField(
                     query, { query = it }, "Search models",
-                    Modifier.align(Alignment.BottomCenter).padding(horizontal = 28.dp).padding(bottom = searchBottom),
+                    Modifier.align(Alignment.BottomCenter).sheetFoot().padding(horizontal = 28.dp).padding(bottom = searchBottom),
                     height = 48.dp,
                 )
             }

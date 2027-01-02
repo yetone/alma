@@ -2,6 +2,7 @@ import { execFile } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { loginShell } from '../user-shell';
 import type { AgentInstallState } from './agent-setup';
 import { contentLength, fetchJson, InstallError, runInstaller, type InstallErrorCode, type Installer, type InstallStep } from './installer';
 
@@ -421,13 +422,15 @@ export class HerdrCoreSetup {
             await this.run(bin, ['server', verb], { timeout: 30_000, env: this.env });
             return;
         }
-        const shell = this.env.SHELL && path.isAbsolute(this.env.SHELL) ? this.env.SHELL : '/bin/zsh';
+        // The core hands its environment to its tabs: one without SHELL runs /bin/sh in them.
+        const shell = this.env.SHELL && path.isAbsolute(this.env.SHELL) ? this.env.SHELL : loginShell('');
+        const env = { ...this.env, SHELL: shell };
         const quoted = `'${bin.replace(/'/g, `'\\''`)}'`;
         try {
-            await this.run(shell, ['-ilc', `exec ${quoted} server ${verb}`], { timeout: 30_000, env: this.env, noTerminal: true });
+            await this.run(shell, ['-ilc', `exec ${quoted} server ${verb}`], { timeout: 30_000, env, noTerminal: true });
         } catch (err) {
             // A login shell that fails (a broken rc file, no such shell) shouldn't keep herdr down.
-            await this.run(bin, ['server', verb], { timeout: 30_000, env: this.env }).catch(() => {
+            await this.run(bin, ['server', verb], { timeout: 30_000, env }).catch(() => {
                 throw err;
             });
         }

@@ -198,3 +198,35 @@ func TestRuntimePackagesHaveResolvedFiles(t *testing.T) {
 		return nil
 	})
 }
+
+// TestPruneNodeModulesSecondCopies: onnxruntime's Linux library and
+// jieba-wasm are kept once.
+func TestPruneNodeModulesSecondCopies(t *testing.T) {
+	const ort = "onnxruntime-node/bin/napi-v3/linux/x64/"
+	files := map[string]bool{
+		ort + "libonnxruntime.so.1":                 true,
+		ort + "libonnxruntime.so.1.21.0":            false,
+		ort + "libonnxruntime_providers_shared.so":  true,
+		ort + "onnxruntime_binding.node":            true,
+		"jieba-wasm/pkg/nodejs/jieba_rs_wasm.js":    true,
+		"jieba-wasm/pkg/web/jieba_rs_wasm.js":       false,
+		"jieba-wasm/pkg/bundler/jieba_rs_wasm.js":   false,
+		"jieba-wasm/pkg/deno/jieba_rs_wasm_bg.wasm": false,
+	}
+	nm := t.TempDir()
+	for rel := range files {
+		f := filepath.Join(nm, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pruneNodeModules(nm, "linux", "amd64")
+	for rel, keep := range files {
+		if _, err := os.Stat(filepath.Join(nm, filepath.FromSlash(rel))); (err == nil) != keep {
+			t.Errorf("%s: kept %v, want %v", rel, err == nil, keep)
+		}
+	}
+}

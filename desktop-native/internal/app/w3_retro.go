@@ -102,7 +102,7 @@ var w3Skins = map[string]*w3Skin{
 		h: 28, angle: 180,
 		stops: w3Stops("#6ab5ff", 0.0, "#318be8", 0.45, "#1e6dd0", 0.55, "#0f4da3", 1.0),
 		blur:  w3Stops("#9ab7d9", 0.0, "#7c9fc7", 0.5, "#6b8db8", 1.0),
-		fg:    colorWhite, font: gwmTahoma, shadow: ui.Hex("#0d356b"), sx: 1, sy: 1,
+		fg:    colorWhite, font: theme.FontPixel, shadow: ui.Hex("#0d356b"), sx: 1, sy: 1,
 		frame:       w3Hexes("#1c4a82", "#1c4a82", "#4d82be", "#4d82be", "#cde0f5", "#cde0f5"),
 		frameBlur:   w3Hexes("#5c7fa6", "#5c7fa6", "#89a9cc", "#89a9cc", "#d5e4f5", "#d5e4f5"),
 		ring:        ui.Hex("#1c4a82"),
@@ -314,18 +314,6 @@ func w3Card(card ui.Element) {
 	card.Left(0).Top(-9+z6rStripDrop()).Bottom(0).Background(ui.Transparent).Border(0, ui.Transparent).NoShadow()
 }
 
-// w3ProjCard is w3Card for the project sidebar, whose switcher sits 9.3
-// lower under the retro themes (40.3 against simple mode's 31).
-func w3ProjCard(card ui.Element) {
-	if qq2006On() {
-		w3Card(card)
-		return
-	}
-	if w3Card(card); w3On() {
-		card.Top(0.3 + z6rStripDrop())
-	}
-}
-
 // w3Field is a text field's well: win98's sunken white field, a 1px
 // hairline on a white (or graphite) ground elsewhere.
 func w3Field(e ui.Element) {
@@ -472,9 +460,17 @@ func w3SideRow(c *ui.Context, row ui.Element, active bool, fg ui.Color) ui.Color
 				Border(1, t.frame).BorderStyle(ui.BorderDotted).PassThrough()
 		})
 	} else {
-		row.Border(1, sk.selBorder)
+		row.Border(w3SideEdge(active), sk.selBorder)
 	}
 	return sk.selFg
+}
+
+// w3SideEdge is the width of the border w3SideRow puts on a row.
+func w3SideEdge(active bool) float32 {
+	if !w3On() || !active || w3Cur.poi != nil || w3Cur.name == "win98" {
+		return 0
+	}
+	return 1
 }
 
 // w3Button restyles a settings button (primary and outline) under retro
@@ -517,13 +513,17 @@ func w3Button(b ui.Element, v btnVariant, hovered, down bool, fg ui.Color) ui.Co
 }
 
 // w3ThemeUI is the retro family's fonts and scrollbars on the window
-// theme: Tahoma (Segoe UI falls back to it on macOS), and the theme's
-// scroll bars (z6r_scroll.go).
+// theme: Tahoma (Segoe UI falls back to it on macOS; QQ 2006's own is the
+// 12px pixel face), and the theme's scroll bars (z6r_scroll.go).
 func w3ThemeUI(name string, t *ui.Theme) {
 	if t == nil || w3Skins[name] == nil {
 		return
 	}
 	t.Font = gwmTahoma
+	if name == "qq2006" {
+		theme.RegisterPixelFonts()
+		t.Font = theme.FontPixel
+	}
 	z6rScrollUI(name, t) // z6: origin's --scrollbar-thumb/track, classic bars off macOS
 }
 

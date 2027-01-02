@@ -2,6 +2,7 @@ package app
 
 import (
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
@@ -38,6 +39,9 @@ type n1MRState struct {
 	removeRev  bool
 	removeBusy bool
 	removeErr  string
+
+	// The phone being named in its row, and what is typed for it.
+	editID, editName string
 }
 
 // n1DeviceNameField is what phones and other devices call this computer;
@@ -114,10 +118,10 @@ func (a *App) n1PairedPhones(c *ui.Context, p *theme.Palette, phones *api.Mobile
 	justNow := T("settings.mobileRelay.phones.justNow", "just now")
 	unnamed := T("settings.mobileRelay.phones.unnamed", "Your phone")
 	type row struct {
-		id, name, detail string
-		revocable        bool
-		connected        bool
-		lastSeenAt       *int64
+		id, name, own, detail string
+		revocable             bool
+		connected             bool
+		lastSeenAt            *int64
 	}
 	var rows []row
 	if len(phones.Devices) > 0 {
@@ -132,8 +136,13 @@ func (a *App) n1PairedPhones(c *ui.Context, p *theme.Palette, phones *api.Mobile
 			if r.name == "" {
 				r.name = unnamed
 			}
+			r.own = r.name
 			if v := mobileRelayStr(d.AppVersion); v != "" {
 				r.detail = "Alma " + v
+			}
+			if given := a.n1PhoneName(d.ID); given != "" {
+				r.name = given
+				r.detail = strings.TrimSuffix(r.own+" · "+r.detail, " · ")
 			}
 			if r.lastSeenAt == nil {
 				r.lastSeenAt = phones.LastSeenAt
@@ -159,8 +168,28 @@ func (a *App) n1PairedPhones(c *ui.Context, p *theme.Palette, phones *api.Mobile
 				sValue(c, p, T("settings.mobileRelay.phones.lastSeen", "Last seen {{when}}", "when", mobileRelayLastSeen(*r.lastSeenAt, justNow)))
 			}
 		}}
-		if r.id != "" {
+		if r.id != "" && st.editID == r.id {
+			it.tail, it.body = nil, func() {
+				ui.Row(c).Gap(sgTight).AlignItems(ui.Center).Children(func() {
+					in := g2Input(c.Key("name"), p, &st.editName, r.own, 0).Grow(1).AutoFocus()
+					done := in.Submitted()
+					if in.Focused() && c.Shortcut(0, ui.KeyEscape) {
+						st.editID = ""
+					}
+					if sItemAct(c, p, siWsCheck, T("common.save", "Save"), 1) || done {
+						a.n1SavePhoneName(r.id, st.editName, r.own)
+						st.editID = ""
+					}
+					if sItemAct(c, p, siWsX, T("common.cancel", "Cancel"), 1) {
+						st.editID = ""
+					}
+				})
+			}
+		} else if r.id != "" {
 			it.acts = func(op float32) {
+				if sItemAct(c.Key("name"), p, siWsPencil, T("settings.mobileRelay.phones.rename", "Rename phone"), op) {
+					st.editID, st.editName = r.id, r.name
+				}
 				if sItemDel(c.Key("rm"), p, siWsTrash2, T("settings.mobileRelay.phones.remove", "Remove phone"), op) {
 					st.removeErr = ""
 					st.removeID, st.removeName, st.removeRev = r.id, r.name, r.revocable
@@ -200,6 +229,54 @@ func (a *App) n1PairedPhones(c *ui.Context, p *theme.Palette, phones *api.Mobile
 	if !st.remove.open && st.removeBusy {
 		st.remove.open = true // onOpenChange ignores a close while busy
 	}
+}
+
+// n1PhoneName is the name given to a paired phone here; "" when it goes by
+// its own (GitHub: alma-releases#1165).
+func (a *App) n1PhoneName(id string) string {
+	names, _ := a.sw.saved["phoneNames"].(map[string]any)
+	name, _ := names[id].(string)
+	return name
+}
+
+// n1SavePhoneName names a paired phone at once, not with the window's Save.
+// No name, or its own, gives it its own back: settings are merged, so that
+// is "", never a key left out.
+func (a *App) n1SavePhoneName(id, name, own string) {
+	name = strings.TrimSpace(name)
+	if name == own {
+		name = ""
+	}
+	if r := []rune(name); len(r) > n1MaxDeviceNameLength {
+		name = string(r[:n1MaxDeviceNameLength])
+	}
+	if name == a.n1PhoneName(id) || a.client == nil {
+		return
+	}
+	client, s := a.client, &a.sw
+	go func() {
+		err := client.UpdateSettings(a.ctx, map[string]any{"phoneNames": map[string]any{id: name}})
+		a.update(func() {
+			if err != nil {
+				a.showError(err.Error())
+				return
+			}
+			for _, m := range []map[string]any{s.saved, s.local, a.settingsTree} {
+				if m == nil {
+					continue
+				}
+				// A new map: the old one may be shared with a copy being read.
+				names := map[string]any{}
+				if old, ok := m["phoneNames"].(map[string]any); ok {
+					for k, v := range old {
+						names[k] = v
+					}
+				}
+				names[id] = name
+				m["phoneNames"] = names
+			}
+		})
+	}()
 }
 
 func (a *App) n1RemovePhone(refresh func()) {

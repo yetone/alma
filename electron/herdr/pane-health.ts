@@ -9,7 +9,7 @@
  *     To reconnect, run: codex resume <id>" above "PS ...>", Claude
  *     "claude --resume <id>", etc.) so the pane is NOT reported as "idle".
  */
-import { claudeComposer, codexComposer, piComposer, pickerOpen, waitsOnPerson } from './core-status';
+import { claudeComposer, codexBox, codexComposer, piComposer, pickerOpen, waitsOnPerson } from './core-status';
 import { inputBoxShows } from '../../shared/lib/herdr/prompt';
 import { looksLikeShellPrompt, permissionPrompt } from './prompt';
 
@@ -66,7 +66,7 @@ const AGENT_FOOTER_NOTICE =
 const CODEX_BANNER = /^[\s│|╭╰>_]*(?:openai codex\b|(?:started )?new session\b)/i;
 const CODEX_FULL_CONTEXT = /\b100%\s+(?:context\s+)?left\b/i;
 const CODEX_TURN_ROW = /^(?:[•●⏺]\s|›\s+\S|Worked for\b)/;
-const CODEX_DISCONNECTED = /disconnected from this task\b[^\n]*/i;
+export const CODEX_DISCONNECTED = /disconnected from this task\b[^\n]*/i;
 const CODEX_RESUME_CMD = /\b(?:to reconnect,\s*run:|to continue this session,\s*run:?)\s*(codex(?:\.exe)?\s+resume\s+([A-Za-z0-9._-]+))/i;
 const CLAUDE_RESUME_CMD = /\b(?:resume this session with:?|to continue,\s*run:?)\s*(claude(?:\.exe)?\s+(?:--resume|-r)\s+([A-Za-z0-9._-]+))/i;
 const PI_RESUME_CMD = /\b((?:pi|omp)(?:\.exe)?\s+(?:--session|--resume)\s+([A-Za-z0-9._:/\\-]+))/i;
@@ -546,16 +546,7 @@ export function codexScreenShowsNewSession(screen: string): boolean {
     const clean = stripAnsi(screen);
     if (waitsOnPerson(clean) || pickerOpen(clean)) return false;
     const rows = clean.split(/\r?\n/).map(l => l.replace(/\s+$/, ''));
-    let composerIdx = -1;
-    for (let i = rows.length - 1; i >= 0; i--) {
-        if (!/^›(?:\s|$)/.test(rows[i])) continue;
-        let end = i + 1;
-        while (end < rows.length && rows[end] !== '') end++;
-        if (!rows.slice(end).some(l => l !== '' && !/^\s/.test(l))) {
-            composerIdx = i;
-            break;
-        }
-    }
+    const composerIdx = codexBox(rows)?.from ?? -1;
     if (composerIdx < 0) return false;
     // The banner is a row of its own: "new session" inside an answer whose
     // first row has scrolled away is not one. With no banner, only an empty

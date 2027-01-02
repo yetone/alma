@@ -6,6 +6,7 @@ package herdr
 
 import (
 	"context"
+	"errors"
 	"math"
 	"os/exec"
 	"runtime"
@@ -198,7 +199,38 @@ func quitAgent(d AgentDeps, paneID string, group float64, shell any) error {
 	if waitGone(killGraceMS) {
 		return nil
 	}
+	// process_info can go on naming a group that is gone.
+	if _, left := agentStands(d, paneID); left {
+		return nil
+	}
 	return &RPCError{Code: "quit_timeout", Message: "the agent didn't quit"}
+}
+
+// agentStands asks herdr about the agent in paneID. left: herdr names none,
+// or the shell is in front. runs: herdr names one, or a program other than
+// the shell is in front, and nothing says it left. Either answer of herdr's
+// can be late, so the one that says it left counts; neither is set when
+// herdr answers nothing.
+func agentStands(d AgentDeps, paneID string) (runs, left bool) {
+	got, err := d.Call("pane.get", obj("pane_id", paneID), 10*time.Second)
+	if err == nil {
+		if !jsonx.Truthy(routeField(got, "pane", "agent")) {
+			return false, true
+		}
+		runs = true
+	}
+	proc, err := d.processInfo(paneID)
+	if err != nil || proc == nil {
+		return runs, false
+	}
+	fg := proc.Val("foreground_process_group_id")
+	if !jsonx.Truthy(fg) {
+		return runs, false
+	}
+	if sameJS(fg, proc.Val("shell_pid")) {
+		return false, true
+	}
+	return true, false
 }
 
 // agentDeps is directDeps.
@@ -267,7 +299,12 @@ func (c *SleepCalls) SleepPane(paneID string) error {
 	return err
 }
 
+// sleepOp quits the agent and marks the chat asleep. Once the agent was told
+// to quit, a call that fails or an answer of herdr's that is late doesn't
+// drop the chat: without its entry, one whose agent is gone is left showing
+// as disconnected. It is dropped only while its agent runs.
 func (c *SleepCalls) sleepOp(d AgentDeps, paneID string, shown *jsonx.Object) error {
+	told := false
 	_, err := SleepAgent(d, paneID, func(launch PaneLaunch, session *jsonx.Object) {
 		e := jsonx.NewObject()
 		e.Set("pane_id", paneID)
@@ -291,30 +328,57 @@ func (c *SleepCalls) sleepOp(d AgentDeps, paneID string, shown *jsonx.Object) er
 		e.Set("slept_at", c.now())
 		e.Set("asleep", false)
 		c.Asleep.Add(e)
+		told = true
 	})
-	if err != nil {
-		return err
+	if err == nil {
+		err = c.waitNoAgent(d, paneID)
 	}
-	// herdr sees the shell a moment after the agent exits.
+	sure := true
+	if err != nil {
+		var re *RPCError
+		if !told || errors.As(err, &re) && re.Code == "pane_not_found" {
+			return err
+		}
+		runs, left := agentStands(d, paneID)
+		if runs {
+			return err
+		}
+		sure = left
+		stands := "but its agent no longer runs"
+		if !left {
+			stands = "and herdr doesn't say whether its agent runs"
+		}
+		c.logf("[herdr] sleep %s: %v, %s", paneID, err, stands)
+	}
+	// A screen read while the agent was there would pass for a wake.
+	if c.ForgetScreen != nil {
+		c.ForgetScreen(paneID)
+	}
+	c.Asleep.MarkAsleep(paneID)
+	c.logf("[herdr] %s is asleep", paneID)
+	// Typed into the pane, so only where the agent is known to be gone.
+	if c.Notice != nil && sure {
+		c.Notice(paneID)
+	}
+	return nil
+}
+
+// waitNoAgent waits for herdr to see the shell, a moment after the agent
+// exits.
+func (c *SleepCalls) waitNoAgent(d AgentDeps, paneID string) error {
 	for waited := 0; ; waited += 250 {
 		got, err := c.Router.CallDirect("pane.get", obj("pane_id", paneID), 10*time.Second)
 		if err != nil {
 			return err
 		}
 		if now := objOf(routeField(got, "pane")); now == nil || !jsonx.Truthy(now.Val("agent")) {
-			break
+			return nil
 		}
 		if waited >= 8_000 {
 			return &RPCError{Code: "quit_timeout", Message: "the agent didn't quit"}
 		}
 		d.Pause(250)
 	}
-	c.Asleep.MarkAsleep(paneID)
-	c.logf("[herdr] %s is asleep", paneID)
-	if c.Notice != nil {
-		c.Notice(paneID)
-	}
-	return nil
 }
 
 // backgroundOf is what the pane's agent left running in the background

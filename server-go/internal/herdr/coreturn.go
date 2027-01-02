@@ -728,6 +728,10 @@ var (
 	pastedRe    = lazyre.New(`\[(?:Image|Pasted text) #\d+`)
 	codexRow    = lazyre.New(`^›[` + jsSpace + `]?([^\n\r\x{2028}\x{2029}]*)$`)
 	codexLead   = lazyre.New(`^[` + jsSpace + `]`)
+	// codexEdge is a rule over or under Codex's composer, as wide as the
+	// screen: nothing it says starts at the screen's edge with one.
+	codexEdge  = lazyre.New(`^─{10,}$`)
+	codexBoxed = lazyre.New(`^[` + jsSpace + `]{0,3}›[` + jsSpace + `]?([^\n\r\x{2028}\x{2029}]*)$`)
 )
 
 // ClaudeComposer is core-status.ts claudeComposer: what waits in Claude's
@@ -822,33 +826,58 @@ func GrokComposer(screen string) (string, bool) {
 // wrapped under it, down to the blank row over its footer; ok false when
 // the screen shows none. A › in the talk above, a sent message, has
 // Codex's answer (•) under it, which the footer never has.
+//
+// Codex 0.180 draws the box between two rules, its footer right under the
+// second one: the folder and the chat's title, its first message, which
+// were read as the box's own words.
 func CodexComposer(screen string) (string, bool) {
+	box, _, _, ok := codexBox(codexRows(screen))
+	return box, ok
+}
+
+// codexRows is a screen's rows, each without its blank end.
+func codexRows(screen string) []string {
 	split := crlf.Split(screen, -1)
 	rows := make([]string, len(split))
 	for i, l := range split {
 		rows[i] = trimEndJS(l)
 	}
+	return rows
+}
+
+// codexBox is what waits in Codex's composer, and the rows it stands on,
+// its rules with it: [from, to).
+func codexBox(rows []string) (box string, from, to int, ok bool) {
 	for i := len(rows) - 1; i >= 0; i-- {
-		first := codexRow.FindStringSubmatch(rows[i])
+		first, top := codexRow.FindStringSubmatch(rows[i]), i
+		if i > 0 && codexEdge.MatchString(rows[i-1]) {
+			first, top = codexBoxed.FindStringSubmatch(rows[i]), i-1
+		}
 		if first == nil {
 			continue
 		}
 		end := i + 1
-		for end < len(rows) && rows[end] != "" {
+		for end < len(rows) && rows[end] != "" && !codexEdge.MatchString(rows[end]) {
 			end++
 		}
-		for _, l := range rows[end:] {
-			if l != "" && !codexLead.MatchString(l) {
-				return "", false
+		under := end
+		if end < len(rows) && rows[end] != "" {
+			under++
+		}
+		if top == i || under == end {
+			for _, l := range rows[under:] {
+				if l != "" && !codexLead.MatchString(l) {
+					return "", 0, 0, false
+				}
 			}
 		}
 		parts := []string{first[1]}
 		for _, l := range rows[i+1 : end] {
 			parts = append(parts, jsonx.TrimJS(l))
 		}
-		return jsonx.TrimJS(strings.Join(parts, "\n")), true
+		return jsonx.TrimJS(strings.Join(parts, "\n")), top, under, true
 	}
-	return "", false
+	return "", 0, 0, false
 }
 
 // PiComposer is core-status.ts piComposer: what waits in pi/omp's input box,

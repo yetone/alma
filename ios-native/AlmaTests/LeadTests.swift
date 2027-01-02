@@ -303,6 +303,16 @@ final class LeadTests: XCTestCase {
         XCTAssertEqual(t.cwd, "/Users/me/alma")
         XCTAssertNil(t.projectId)
         XCTAssertEqual(LeadHandoffTarget(agent: "claude", computer: "a1", cwd: "").json, ["agent": "claude", "computer": "a1"])
+        XCTAssertTrue(t.back.isEmpty, "an older computer says none")
+        let linked = LeadTargets(try XCTUnwrap(JSONValue.parse(Data("""
+        {"agents":[],"computers":[{"id":"bbbb000011112222","label":"Mini","state":"ready"}],"cwd":null,"projectId":null,"defaultAgent":"alma",
+         "back":[{"ref":"herdr:bbbb000011112222/p4","agent":"codex","kind":"herdr","computer":{"id":"bbbb000011112222","label":"Mini"},"title":"Fix CI","at":2,"open":{"pane":"p4"}},
+                 {"ref":"alma:t1","agent":"alma","kind":"alma","computer":null,"title":"","at":1,"open":{"threadId":"t1"}}]}
+        """.utf8))))
+        XCTAssertEqual(linked.back.map(\.ref), ["herdr:bbbb000011112222/p4", "alma:t1"])
+        XCTAssertEqual(linked.back.first?.computer?.label, "Mini")
+        XCTAssertEqual(linked.mergingAgents(from: fresh, for: "bbbb000011112222").back.count, 2, "kept when a computer's agents come in")
+        XCTAssertEqual(LeadHandoffTarget(ref: "alma:t1").json, ["ref": "alma:t1"], "a linked chat is all that is said")
         XCTAssertEqual(Lead.agentTitle("omp"), "omp")
         XCTAssertEqual(Lead.agentTitle("amp"), "Amp")
         XCTAssertEqual(Lead.agentTitle("opencode"), "OpenCode")
@@ -311,6 +321,7 @@ final class LeadTests: XCTestCase {
         XCTAssertEqual(Lead.agentTitle("agy"), "Antigravity")
         XCTAssertEqual(Lead.agentTitle("grok"), "Grok Build")
         XCTAssertEqual(Lead.agentTitle("codebuddy"), "CodeBuddy Code")
+        XCTAssertEqual(Lead.agentTitle("dim"), "Dim")
     }
 
     func testClientRequests() async throws {

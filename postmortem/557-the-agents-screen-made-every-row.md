@@ -107,5 +107,5 @@ iPhone 17 Pro 模拟器（iOS 27.2），同一套手指动作（往回翻 12 次
 
 ## 相关
 
-- [517](517-the-file-viewer-drew-every-line.md)
+- [517](517-a-long-diff-stopped-the-iphone.md)
 - [550](550-the-terminal-moved-a-row-at-a-time.md)

@@ -33,8 +33,9 @@ var (
 	// ("● [22:47:17] sleep 40 running"), subagents ("● Agent(...)"),
 	// swarm status ("● Swarm(...)"), and overflow ("↓ 1 more").
 	reAgyTask = lazyre.New(`^(?:[●○◉◌•](?:\s|\[\d{1,2}:\d{2}(:\d{2})?\]\s)|[↑↓]\s+\d+\s+more\b)`)
-	// agy's footer when it gives no keys.
-	reAgyFooter = lazyre.New(`^(\? for shortcuts|Press up to edit queued messages)\b`)
+	// agy's footer when it gives no keys: "1 artifact · /artifact to review"
+	// is what waits for a look and the command that opens it.
+	reAgyFooter = lazyre.New(`^(\? for shortcuts|[Pp]ress \S+ to edit queued messages|[0-9]+ \S+ · /[a-z]+)\b`)
 	// agy's keys row under a dialog of its own: "Keyboard: ↑/↓ Navigate  enter Select  esc Close".
 	reAgyKeys = lazyre.New(`^Keyboard:\s`)
 	// agy's title over a dialog of its own: "Antigravity CLI  quota limit reached".
@@ -76,7 +77,7 @@ func agyDetailPairs(labels []string, cur int, hint string) bool {
 // 2026-11-25).
 func ScreenDialog(screen string) bool {
 	lines := blankHcNotes(strings.Split(PromptStripAnsi(screen), "\n"))
-	if agyApprovalRow(lines) >= 0 || ompApprovalRow(lines) >= 0 || ompSwitchSheet(lines) != nil {
+	if agyApprovalRow(lines) >= 0 || ompApprovalRow(lines) >= 0 || ompSwitchSheet(lines) != nil || dimPrompt(lines) != nil {
 		return true
 	}
 	h := hintRow(lines)
@@ -95,7 +96,7 @@ func ScreenDialog(screen string) bool {
 func InputBoxShows(screen string) bool {
 	lines := blankHcNotes(strings.Split(PromptStripAnsi(screen), "\n"))
 	// agy's and omp's approval panels stand over their input boxes.
-	if agyApprovalRow(lines) >= 0 || ompApprovalRow(lines) >= 0 {
+	if agyApprovalRow(lines) >= 0 || ompApprovalRow(lines) >= 0 || dimPrompt(lines) != nil {
 		return false
 	}
 	h := hintRow(lines)

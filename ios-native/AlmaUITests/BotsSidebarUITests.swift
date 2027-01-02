@@ -16,9 +16,9 @@ final class BotsSidebarUITests: XCTestCase {
         add(a)
     }
 
-    private func launch(layout: String = "recents", almaFace: Bool = false, bots: String = "1") -> XCUIApplication {
+    private func launch(layout: String = "recents", almaFace: Bool = false, bots: String = "1", topics: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_THREADS_BOTS": bots,
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_THREADS_BOTS": bots, "ALMA_DEV_THREADS_TOPICS": topics ? "1" : "0",
                                  "ALMA_DEV_THREADS_LAYOUT": layout, "ALMA_DEV_THREADS_PERSONAL": almaFace ? "1" : "0",
                                  // The computer, by a name nobody else on the page has.
                                  "ALMA_DEV_SWITCHER_TITLE": "Mac mini"]
@@ -48,6 +48,32 @@ final class BotsSidebarUITests: XCTestCase {
         }
     }
 
+    /// A bot's open topics are in the menu held on its face and in its
+    /// chats' title menu, and not in the chat list (X: @huangqiqiqiqiqi).
+    func testABotsTopicsAreInItsMenus() {
+        let app = launch(topics: true)
+        let designer = face(app, "Designer"), icon = "Icon for the spring release", charts = "Colours of the charts"
+        XCTAssertTrue(designer.waitForExistence(timeout: 30), "no Designer")
+        for t in [icon, charts] { XCTAssertFalse(isTheListOf(app, t), "\(t) is in the chat list") }
+        designer.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["New Topic"].waitForExistence(timeout: 5), "no New Topic in the bot's menu")
+        XCTAssertTrue(app.buttons[charts].exists, "an open topic isn't in the bot's menu")
+        XCTAssertLessThan(app.buttons[icon].frame.minY, app.buttons[charts].frame.minY, "the newest topic isn't first")
+        shot("topics-face-menu")
+        app.buttons[icon].tap()
+        // The title is one element, no button: its menu is held open.
+        func over(_ t: String) -> XCUIElement { app.otherElements.matching(NSPredicate(format: "label CONTAINS %@", t)).firstMatch }
+        let title = over(icon)
+        XCTAssertTrue(title.waitForExistence(timeout: 10), "the topic's title isn't over its chat")
+        shot("topics-chat")
+        title.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["New Topic"].waitForExistence(timeout: 5), "no New Topic in the chat's title menu")
+        XCTAssertTrue(app.buttons[charts].exists, "the other topic isn't in the title menu")
+        shot("topics-title-menu")
+        app.buttons[charts].tap()
+        XCTAssertTrue(over(charts).waitForExistence(timeout: 10), "the title menu didn't turn to the other topic")
+    }
+
     /// The bots used most go to the front: arranged from a bot's menu by
     /// dragging, and put back from the same page (X: @ycyc0421).
     func testArrangesTheBots() {
@@ -68,7 +94,9 @@ final class BotsSidebarUITests: XCTestCase {
         }
         XCTAssertTrue(grip("Writer").waitForExistence(timeout: 5), "nothing to drag Writer by")
         grip("Writer").press(forDuration: 0.6, thenDragTo: grip("Designer"))
-        XCTAssertLessThan(grip("Writer").frame.midY, grip("Designer").frame.midY, "Writer didn't go up")
+        // The rows are still on their way when the finger lets go.
+        let up = expectation(for: NSPredicate { _, _ in grip("Writer").frame.midY < grip("Designer").frame.midY }, evaluatedWith: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [up], timeout: 5), .completed, "Writer didn't go up")
         XCTAssertTrue(restore.isEnabled, "no way back to the default order")
         shot("ios-bots-order")
         app.buttons["Done"].tap()
@@ -138,8 +166,9 @@ final class BotsSidebarUITests: XCTestCase {
         // A tap opens its 1:1 chat.
         XCTAssertTrue(designer.waitForExistence(timeout: 5))
         designer.tap()
-        let title = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Why is Friday's TestFlight build missing")).firstMatch
-        XCTAssertTrue(title.waitForExistence(timeout: 8), "Designer's face didn't open its chat")
+        // Over its chat stands the bot, not what the chat was first called.
+        XCTAssertTrue(app.textViews["composerField"].waitForExistence(timeout: 8), "Designer's face didn't open its chat")
+        XCTAssertTrue(app.otherElements["Designer"].exists, "Designer isn't over its chat")
         shot("ios-faces-dm")
     }
 

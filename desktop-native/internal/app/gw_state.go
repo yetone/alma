@@ -166,7 +166,13 @@ func gwFetchBytes(a *App, client *api.Client, u string) ([]byte, error) {
 // thread. A client-only window has no local client, even with a live pane.
 func (a *App) gwImageClient(u string) *api.Client {
 	if key := hdcLbChats[u]; key != "" {
-		if ps := a.hdcSt().panes[key]; ps != nil && ps.sel != nil && ps.sel.Remote {
+		ps := a.hdcSt().panes[key]
+		if ps != nil && ps.sel.far() {
+			if c, err := a.artHdClient(a.artSFor(true), ps.sel); err == nil && c != nil && strings.HasPrefix(u, c.Base+"/") {
+				return c // hdcOwnerURL's
+			}
+		}
+		if ps != nil && ps.sel != nil && ps.sel.Remote {
 			b := ps.sel.Backend
 			if b == nil {
 				return nil
@@ -254,7 +260,11 @@ func (a *App) gwThumbLoad(u string, maxW, maxH int, lazy bool) *gwPic {
 		pic.want.Store(now)
 		return pic
 	}
-	if a.client == nil { // m2: not connected yet: loading, asked again once connected (no cached failure)
+	client := a.client
+	if hdcLbChats[u] != "" {
+		client = a.gwImageClient(u) // a page of a file on a herdr chat's own computer (reply_sheets.go)
+	}
+	if client == nil { // m2: not connected yet: loading, asked again once connected (no cached failure)
 		return &gwPic{}
 	}
 	pic := &gwPic{}
@@ -265,11 +275,6 @@ func (a *App) gwThumbLoad(u string, maxW, maxH int, lazy bool) *gwPic {
 		drop := s.thumbLRU[0]
 		s.thumbLRU = s.thumbLRU[1:]
 		delete(s.thumbs, drop)
-	}
-	client := a.client
-	if client == nil {
-		pic.failed = true
-		return pic
 	}
 	sem := s.thumbSem
 	go func() {

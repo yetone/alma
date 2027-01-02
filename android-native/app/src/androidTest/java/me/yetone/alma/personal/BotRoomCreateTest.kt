@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -73,6 +74,9 @@ class BotRoomCreateTest {
         )
         override val displayName = "test"
         override val isEncrypted = false
+        private var roles = ""
+        private fun roleFiles() =
+            """{"templates":[],"roles":[$roles],"collections":[${if (roles.isEmpty()) "" else """{"from":"me/team","count":3}"""}]}"""
         private fun room() = """{"threadId":"r","title":"Design room","mode":"group","members":[${members.joinToString(",")}]}"""
 
         override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse {
@@ -81,6 +85,18 @@ class BotRoomCreateTest {
             val a = when ("$method ${path.substringBefore('?')}") {
                 "GET /api/bots" -> """{"bots":[${bots.joinToString(",")}],"templates":[]}"""
                 "GET /api/rooms" -> """{"rooms":[${room()}]}"""
+                "GET /api/bots/templates" -> roleFiles()
+                "POST /api/bots/roles/import" -> {
+                    if ("me/team" !in sent!!["url"]!!.string!!) return HttpResponse(404, emptyMap(), "{}".toByteArray())
+                    roles = """{"name":"Backend Architect","description":"Designs APIs, databases and the services between them"},""" +
+                        """{"name":"Frontend Developer","description":"Builds what people see and touch"},""" +
+                        """{"name":"Reality Checker","description":"Asks for proof before anything is called done"}"""
+                    roleFiles()
+                }
+                "POST /api/bots/roles/remove" -> {
+                    roles = ""
+                    roleFiles()
+                }
                 "GET /api/groups/targets" -> """{"targets":[],"memberships":[],"bindings":[]}"""
                 "GET /api/settings" -> """{"chat":{"defaultModel":"p1:claude-opus-5-6"}}"""
                 "GET /api/models" -> """{"data":[{"providerId":"p1","id":"claude-opus-5-6","name":"Claude Opus 5.6"},{"providerId":"p2","id":"gpt-5.6","name":"GPT-5.6"}]}"""
@@ -122,19 +138,59 @@ class BotRoomCreateTest {
         }
         rule.waitForIdle()
         rule.onNodeWithContentDescription(L10n.tr("Manage room members")).performClick()
-        shows("@ann · GPT-5.6")
-        rule.onNodeWithText("@ben · Claude Opus 5.6").assertExists()
+        shows("@ann · Alma · GPT-5.6")
+        rule.onNodeWithText("@ben · Alma · Claude Opus 5.6").assertExists()
         save("room-members-$tag")
         rule.onNodeWithText(L10n.tr("Create Bot")).performScrollTo().performClick()
         rule.waitUntil(8_000) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
         save("room-create-$tag")
         rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("Zoe")
         rule.onAllNodesWithText(L10n.tr("Create Bot")).onLast().performScrollTo().performClick()
-        shows("@zoe · Claude Opus 5.6")
+        shows("@zoe · Alma · Claude Opus 5.6")
         assertEquals(listOf("/api/bots Zoe", "/api/rooms/r/members new"), c.asked.filter { it.startsWith("/api/bots") || it.contains("/members") })
         rule.waitUntil(8_000) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty() }
         save("room-joined-$tag")
     }
+
+    /** Role files come to the computer from a GitHub link in the picker's
+     *  search (X: @Hexguu), and go again the same way. */
+    private fun roles(lang: String, dark: Boolean, tag: String) {
+        rule.runOnUiThread { L10n.set(lang); app.useBackendForTesting(Computer()) }
+        rule.setContent {
+            CompositionLocalProvider(LocalDark provides dark, LocalApp provides app) {
+                var files by androidx.compose.runtime.remember { mutableStateOf(BotRoleFiles(repositories = emptyList())) }
+                ProvideGlass {
+                    Box(Modifier.fillMaxSize().background(Theme.Surface.background)) {
+                        BotRoleSheet(app.api, files, { files = it }, picked = null, onDismiss = {}) {}
+                    }
+                }
+            }
+        }
+        shows(L10n.tr("Paste a GitHub link to import role files"))
+        save("role-empty-$tag")
+        val search = rule.onAllNodes(hasSetTextAction()).onFirst()
+        search.performTextInput("https://github.com/me/other")
+        shows(L10n.tr("Import me/other"))
+        rule.onNodeWithText(L10n.tr("Import me/other")).performClick()
+        shows(L10n.tr("GitHub has no public repository or branch at this link"))
+        save("role-failed-$tag")
+        search.performTextClearance()
+        search.performTextInput("https://github.com/me/team")
+        shows(L10n.tr("Import me/team"))
+        rule.onNodeWithText(L10n.tr("Import me/team")).performClick()
+        shows("Reality Checker")
+        // Somebody's words stay theirs in every UI language (postmortem 841).
+        shows("Asks for proof before anything is called done")
+        save("role-imported-$tag")
+        search.performTextInput("github.com/me/team")
+        shows(L10n.tr("Update me/team"))
+        save("role-again-$tag")
+        rule.onNodeWithText(L10n.tr("Remove me/team")).performClick()
+        shows(L10n.tr("Paste a GitHub link to import role files"))
+    }
+
+    @Test fun roleFilesComeFromAGitHubLink() = roles(L10n.EN, dark = false, tag = "en")
+    @Test fun roleFilesComeFromAGitHubLinkInTheDark() = roles(L10n.ZH, dark = true, tag = "zh-dark")
 
     @Test fun aNewBotJoinsTheRoom() = run(L10n.EN, dark = false, tag = "en")
     @Test fun aNewBotJoinsTheRoomInTheDark() = run(L10n.ZH, dark = true, tag = "zh-dark")

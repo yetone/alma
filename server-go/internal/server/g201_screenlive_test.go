@@ -169,3 +169,15 @@ func TestG201e2DiagDefersWithoutGo(t *testing.T) {
 		t.Fatal("served without Go's screen")
 	}
 }
+
+// A file copied here is fetched only by the id it was offered with.
+func TestScreenClipFileNeedsAnOffer(t *testing.T) {
+	s := &Server{}
+	s.ScreenLive = &screenlive.Sockets{Hub: screenlive.NewHub(screenlive.Deps{})}
+	for _, q := range []string{"", "?id=", "?id=/etc/hosts", "?id=..%2F..%2Fetc%2Fhosts&offset=0"} {
+		rec := httptest.NewRecorder()
+		if err := s.screenClipFile(rec, httptest.NewRequest(http.MethodGet, "/api/herdr/screen-file"+q, nil), nil, false); err != nil || rec.Code != http.StatusNotFound {
+			t.Fatalf("%q: %d %v", q, rec.Code, err)
+		}
+	}
+}

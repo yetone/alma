@@ -23,14 +23,15 @@ in Alma, `$HERDR_PANE_ID` / `$HC_TERMINAL_ID` in herdr).
 | Command | What it is for |
 |---|---|
 | `alma lead start [--goal "…"]` | This conversation leads. |
-| `alma lead spawn [--agent alma\|claude\|codex\|pi\|omp\|amp\|opencode\|devin\|hermes\|agy\|grok\|codebuddy] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] [--isolated] "<title>" --file -` | Start a thread; the brief comes on stdin. Prints `#n` and its ref. |
+| `alma lead spawn [--agent alma\|claude\|codex\|pi\|omp\|amp\|opencode\|devin\|hermes\|agy\|grok\|codebuddy\|dim] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] [--isolated] "<title>" --file -` | Start a thread; the brief comes on stdin. Prints `#n` and its ref. |
 | `alma lead wait [<n> …] [--any] [--timeout 9m]` | Block until the threads stop; prints their last replies. |
 | `alma lead send <n> [--effort E] "<text>"` | A follow-up or a correction (`--effort` applies to idle Alma threads). |
 | `alma lead read <n> [--limit 40]` | The thread's conversation, when its last reply is not enough. |
 | `alma lead status` | Every thread and its state. |
 | `alma lead archive <n>` | Hide a thread that is finished with. |
 | `alma lead attach <ref>` | An existing conversation (`alma:<id>`, `herdr:<pane>`) joins this lead. |
-| `alma lead handoff --to claude [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] "<what to do next>"` | Continue this conversation in another agent: it starts with a summary of this one. |
+| `alma lead handoff --to claude [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] "<what to do next>"` | Continue this conversation in another agent: it starts with the last messages of this one, word for word. |
+| `alma lead handoff --to back "<what to do next>"` | Hand the work back to the conversation it came from, with what was said here since. |
 | `alma herdr computers --workspaces` | Every computer, this one too: online or not, and its workspaces — for `--computer` (or `--computer auto`). |
 
 ## How to lead
@@ -104,7 +105,13 @@ piece one is already doing.
 ## Handing off
 
 `alma lead handoff --to <agent>` ends this conversation's work here and
-continues it elsewhere: the new conversation starts with a summary of this
-one and your note, and can read more with `alma lead read <ref>`. Use it when
-the user asks, or when the rest of the work belongs in another agent or on
-another computer. Tell the user where it continues.
+continues it elsewhere: the new conversation starts with the last messages of
+this one word for word, a summary of what came before them, and your note, and
+can read more with `alma lead read <ref>`. Use it when the user asks, or when the
+rest of the work belongs in another agent or on another computer. Tell the
+user where it continues.
+
+A conversation that was handed off takes its work back the same way: in the
+one it went to, `alma lead handoff --to back "<note>"` tells the first one what was
+said since and goes on there. Use it when the user asks for the work back, or
+when your note asked for a part of it only.

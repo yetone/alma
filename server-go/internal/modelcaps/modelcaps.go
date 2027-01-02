@@ -89,6 +89,7 @@ const (
 	modelsDevURL      = "https://models.dev/api.json"
 	refreshTimeout    = 30 * time.Second
 	noCacheWait       = 10 * time.Second
+	shortWait         = 800 * time.Millisecond
 	fetchRetryBackoff = 5 * time.Minute
 	persistSlice      = 300
 
@@ -136,6 +137,7 @@ type Catalog struct {
 	dbLoaded  bool
 	lastFail  time.Time
 	inflight  chan struct{}
+	startedAt time.Time // when inflight began
 
 	ahm         map[string]*object   // AIHubMix capabilities by lowered model_id; nil: no cache
 	ahmNames    map[string][2]string // G356: the same entries' name and description
@@ -648,7 +650,7 @@ func isoString(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.
 func (c *Catalog) startRefresh() chan struct{} {
 	if c.inflight == nil {
 		ch := make(chan struct{})
-		c.inflight = ch
+		c.inflight, c.startedAt = ch, c.now()
 		go func() {
 			c.refresh()
 			c.mu.Lock()
@@ -665,7 +667,16 @@ func (c *Catalog) startRefresh() chan struct{} {
 // Ensure is ensureCacheLoaded: with a cache, a stale one is served and
 // refreshed in the background; with none, the first refresh is waited for,
 // up to noCacheWait (or ctx).
-func (c *Catalog) Ensure(ctx context.Context) {
+func (c *Catalog) Ensure(ctx context.Context) { c.ensure(ctx, noCacheWait) }
+
+// WarmList is Ensure for a route that only lists what is stored: it must
+// answer while models.dev does not, so it gives a first refresh shortWait.
+func (c *Catalog) WarmList(ctx context.Context) { c.ensure(ctx, shortWait) }
+
+// ensure waits for a refresh until limit after the refresh began, not after
+// the call: where models.dev never answers, every caller of those 30 seconds
+// used to wait its own 10. A refresh after a failed one gets shortWait.
+func (c *Catalog) ensure(ctx context.Context, limit time.Duration) {
 	c.mu.Lock()
 	c.loadDB()
 	now := c.now()
@@ -686,8 +697,12 @@ func (c *Catalog) Ensure(ctx context.Context) {
 		return
 	}
 	ch := c.startRefresh()
+	if !c.lastFail.IsZero() {
+		limit = min(limit, shortWait)
+	}
+	limit -= now.Sub(c.startedAt)
 	c.mu.Unlock()
-	t := time.NewTimer(noCacheWait)
+	t := time.NewTimer(limit)
 	defer t.Stop()
 	select {
 	case <-ch:

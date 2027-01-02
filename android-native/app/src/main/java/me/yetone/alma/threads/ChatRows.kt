@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -76,7 +77,7 @@ internal fun ChatLineView(line: ChatLine, clock: ListClock, a: RowActions, l: Li
 @Composable
 private fun ChatLineRow(line: ChatLine.Chat, clock: ListClock, a: RowActions) {
     val t = line.thread
-    val start = ChatHome.margin + (line.depth.coerceAtMost(3) * 16).dp
+    val start = ChatHome.margin + ChatNestMetrics.indent(line.nest, line.grouped)
     val waiting = if (line.waiting) a.app.waitingKind(t.id) else null
     ChatRowFrame(t, line.unread, a, LocalChatHomeLook.current?.page ?: Theme.Surface.background, preview = {
         Box(Modifier.fillMaxSize().padding(start = start, end = ChatHome.margin), contentAlignment = Alignment.CenterStart) {
@@ -85,8 +86,11 @@ private fun ChatLineRow(line: ChatLine.Chat, clock: ListClock, a: RowActions) {
     }) { menu ->
         val picked = a.picking?.contains(t.id)
         val open = LocalSidebarSelection.current == t.id
+        // In select mode the line drops from the middle of the check's circle.
+        val trunk = if (picked == null) ChatNestMetrics.trunk else with(LocalDensity.current) { IosFont.title3.fontSize.toDp() } * SYM_BOX / 2
         Row(
             Modifier.fillMaxWidth()
+                .chatNestLines(line.nest, ChatHome.margin + if (line.grouped) ChatNestMetrics.group else 0.dp, Theme.Text.primary.copy(alpha = 0.16f), trunk)
                 .then(if (open) Modifier.padding(horizontal = 10.dp).clip(RoundedCornerShape(12.dp)).background(Sys.fill) else Modifier)
                 .then(if (picked == null) Modifier.beforeTap { a.app.ready(t.id) } else Modifier)
                 .pressableRow(onLongClick = menu) { if (picked != null) a.pick?.invoke(t.id) else a.open(t) }
@@ -102,7 +106,7 @@ private fun ChatLineRow(line: ChatLine.Chat, clock: ListClock, a: RowActions) {
                 ChatLineText(line, waiting, clock, a) {
                     val fold = a.leadFold
                     if (line.kids > 0 && fold != null && picked == null) {
-                        LeadFoldToggle(line.kids, fold.folded(t.id, line.isLead)) { fold.flip(t.id, line.isLead) }
+                        LeadFoldToggle(line.kids, fold.folded(t.id)) { fold.flip(t.id) }
                     }
                 }
             }
@@ -126,7 +130,7 @@ private fun ChatLineText(line: ChatLine.Chat, waiting: ThreadWaitingKind?, clock
             if (pending == true || pending == null && t.isFavorited) {
                 Sym(if (pending == null) "star.fill" else "star", 10.5.dp, Theme.Text.tertiary, contentDescription = "Favorite")
             }
-            T(t.displayTitle, if (waiting != null || line.unread) rowTitle.semibold else rowTitle, Theme.Text.primary, maxLines = 1)
+            T(t.displayTitle, if (waiting != null || line.unread) rowTitle.semibold else rowTitle, Theme.Text.primary, maxLines = 1, verbatim = true)
         }
         fold()
         when {

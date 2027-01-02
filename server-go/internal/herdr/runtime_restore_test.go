@@ -201,7 +201,9 @@ func TestRuntimeRestoreNodeSource(t *testing.T) {
 	}
 	task := readNodeSource(t, "task.ts")
 	for _, line := range []string{
-		"const name = req.noAgent ? null : await startAgent(deps, pane, agent, req.args);",
+		"if (!req.noAgent) {",
+		"name = await startAgent(deps, pane, agent, req.args);",
+		"if (!startTimedOut(pane, err)) throw err;",
 		"if (text && !req.noAgent) {",
 		"if (req.cwd && deps.isDir && !deps.isDir(here(req.cwd))) throw",
 	} {

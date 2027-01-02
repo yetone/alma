@@ -16,8 +16,8 @@ import (
 
 // Agents is AGENTS; CodingAgents is CODING_AGENTS.
 var (
-	Agents       = []string{"alma", "claude", "codex", "pi", "omp", "amp", "opencode", "devin", "hermes", "agy", "grok", "codebuddy"}
-	CodingAgents = []string{"claude", "codex", "pi", "omp", "amp", "opencode", "devin", "hermes", "agy", "grok", "codebuddy"}
+	Agents       = []string{"alma", "claude", "codex", "pi", "omp", "amp", "opencode", "devin", "hermes", "agy", "grok", "codebuddy", "dim"}
+	CodingAgents = []string{"claude", "codex", "pi", "omp", "amp", "opencode", "devin", "hermes", "agy", "grok", "codebuddy", "dim"}
 )
 
 var agentLabels = map[string]string{
@@ -33,6 +33,7 @@ var agentLabels = map[string]string{
 	"agy":       "Antigravity",
 	"grok":      "Grok Build",
 	"codebuddy": "CodeBuddy Code",
+	"dim":       "Dim",
 }
 
 // AgentLabel is AGENT_LABELS[agent] as a template prints it.
@@ -715,54 +716,174 @@ type Message struct {
 	Text string
 }
 
-// handoffBrief is the first message of a conversation handed off.
-func handoffBrief(fromRef, fromTitle, fromAgent, summary, note, readCommand, sessionFile, sessionFileOn string) string {
-	from := "an Alma chat"
-	if fromAgent != "alma" {
-		from = AgentLabel(fromAgent)
+// What a handoff passes on word for word, in UTF-16 units: all of it, and of
+// one message. A pasted log fills either by itself; the rest is read with
+// `alma lead read`.
+const (
+	wordsMax     = 24_000
+	wordsEachMax = 6_000
+)
+
+// saidLine is a message a handoff passes on word for word; skipped is how
+// many of its turn were left out before it, cut whether its middle was.
+type saidLine struct {
+	Message
+	skipped int
+	cut     bool
+}
+
+// lastWords splits a conversation into its last turns, which a handoff passes
+// on word for word, and what came before them. A turn is a message of the
+// user's and all that was said after it. One that does not fit is its first
+// message and its end.
+func lastWords(ms []Message) (before []Message, recent []saidLine) {
+	size := make([]int, len(ms))
+	for i, m := range ms {
+		size[i] = min(len16(jsonx.TrimJS(m.Text)), wordsEachMax)
 	}
-	out := []string{"This conversation continues one handed off from " + from + ": \"" + fromTitle + "\" (" + fromRef + ")."}
-	if sessionFile != "" {
-		line := "Its full session file: `" + sessionFile + "`"
-		if sessionFileOn != "" {
-			line += " (on " + sessionFileOn + ")"
+	line := func(i, skipped int) saidLine {
+		return saidLine{
+			Message: Message{Role: ms[i].Role, Text: clipEnds(ms[i].Text, wordsEachMax)},
+			skipped: skipped,
+			cut:     len16(jsonx.TrimJS(ms[i].Text)) > wordsEachMax,
+		}
+	}
+	end, room := len(ms), wordsMax
+	for end > 0 {
+		ask := end - 1
+		for ask > 0 && ms[ask].Role != "user" {
+			ask--
+		}
+		left := room - size[ask]
+		from := end
+		for from > ask+1 && size[from-1] <= left {
+			from--
+			left -= size[from]
+		}
+		if left < 0 || (from == end && end > ask+1) {
+			break // not even its end fits
+		}
+		skipped := from - ask - 1
+		turn := []saidLine{line(ask, 0)}
+		for i := from; i < end; i++ {
+			turn = append(turn, line(i, 0))
+		}
+		if skipped > 0 {
+			turn[1].skipped = skipped
+		}
+		recent = append(turn, recent...)
+		end, room = ask, left
+		if skipped > 0 {
+			return append(append([]Message(nil), ms[:ask]...), ms[ask+1:from]...), recent
+		}
+	}
+	return ms[:end], recent
+}
+
+// handed is what the next agent is told of a conversation handed to it.
+type handed struct {
+	ref, title, agent string
+	earlier           bool   // whether something came before recent
+	summary           string // of that ("" = none could be written)
+	recent            []saidLine
+	note              string
+	file, fileOn      string // the session file, and the computer it is on ("" = the next agent's own)
+}
+
+const (
+	handoffMark  = "This conversation continues one handed off from "
+	handBackMark = "Handed over from "
+)
+
+// handoffSource is the conversation a message hands over ("" for any other
+// message): the ref its first line ends with.
+func handoffSource(text string) string {
+	first, _, _ := strings.Cut(jsonx.TrimJS(text), "\n")
+	if !strings.HasPrefix(first, handoffMark) && !strings.HasPrefix(first, handBackMark) {
+		return ""
+	}
+	i, j := strings.LastIndex(first, "("), strings.LastIndex(first, ")")
+	if i < 0 || j < i {
+		return ""
+	}
+	return canonicalRef(first[i+1 : j])
+}
+
+// name is the conversation in the message's first line.
+func (h *handed) name() string {
+	from := "an Alma chat"
+	if h.agent != "alma" {
+		from = AgentLabel(h.agent)
+	}
+	return from + ": \"" + strings.Join(strings.Fields(h.title), " ") + "\" (" + h.ref + ")"
+}
+
+// text is the message under its first lines; going is what to do when there
+// is no note ("" = nothing is said of it).
+func (h *handed) text(out []string, going string) string {
+	if h.file != "" {
+		line := "Its full session file: `" + h.file + "`"
+		if h.fileOn != "" {
+			line += " (on " + h.fileOn + ")"
 		}
 		out = append(out, line)
 	}
-	out = append(out, "", "## Where it stands", jsonx.TrimJS(summary))
-	if n := jsonx.TrimJS(note); n != "" {
-		out = append(out, "", "## What to do now", n)
+	if sum := jsonx.TrimJS(h.summary); sum != "" {
+		out = append(out, "", "## Earlier in it, in short", sum)
 	}
-	more := "with `" + readCommand + "`"
-	if sessionFile != "" && sessionFileOn == "" {
-		more = "in that session file, or with `" + readCommand + "`,"
+	if len(h.recent) > 0 {
+		head := "Go on from where these end."
+		if h.earlier && h.summary == "" {
+			head += " There is more before them."
+		}
+		for _, l := range h.recent {
+			if l.cut {
+				head += " A long one is cut in the middle, at […]."
+				break
+			}
+		}
+		out = append(out, "", "## Its last messages, word for word", head)
+		for _, l := range h.recent {
+			if l.skipped > 0 {
+				s := "s"
+				if l.skipped == 1 {
+					s = ""
+				}
+				out = append(out, "", "("+itoa(l.skipped)+" message"+s+" left out here)")
+			}
+			by := AgentLabel(h.agent)
+			if l.Role == "user" {
+				by = "User"
+			}
+			out = append(out, "", "**"+by+":**", l.Text)
+		}
 	}
-	out = append(out, "", "Read more of the earlier conversation "+more+" when you need a detail it does not give here.")
+	todo := jsonx.TrimJS(h.note)
+	if todo == "" {
+		todo = going
+	}
+	if todo != "" {
+		out = append(out, "", "## What to do now", todo)
+	}
+	read := "`alma lead read " + h.ref + " --limit 40`"
+	more := "with " + read
+	if h.file != "" && h.fileOn == "" {
+		more = "in that session file, or with " + read + ","
+	}
+	out = append(out, "", "Read more of that conversation "+more+" when you need a detail it does not give here.")
 	return strings.Join(out, "\n")
 }
 
-// excerptSummary is the handoff's summary without a model: the
-// conversation's last messages, clipped.
-func excerptSummary(messages []Message, limit int) string {
-	var out []string
-	used := 0
-	for i := len(messages) - 1; i >= 0; i-- {
-		m := messages[i]
-		who := "Assistant"
-		if m.Role == "user" {
-			who = "User"
-		}
-		line := "**" + who + ":** " + clip(m.Text, 1500)
-		if used+len16(line) > limit && len(out) > 0 {
-			break
-		}
-		out = append([]string{line}, out...)
-		used += len16(line)
-	}
-	if len(out) == 0 {
-		return "(the earlier conversation had no messages)"
-	}
-	return strings.Join(out, "\n\n")
+// brief is the first message of a conversation handed off.
+func (h *handed) brief() string {
+	return h.text([]string{handoffMark + h.name() + "."}, "")
+}
+
+// back is the message a conversation gets when its work comes back to it
+// from one it was handed off to, or from.
+func (h *handed) back() string {
+	return h.text([]string{handBackMark + h.name() + ".", "It shares this conversation's work; what was said there since is below."},
+		"Take this in and go on with the work from here.")
 }
 
 func transcriptText(messages []Message) string {
@@ -832,7 +953,7 @@ func leadContext(ref, goal, more string, children []contextChild) string {
 		list + "\n" +
 		"\n" +
 		"How:\n" +
-		"- `alma lead spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] [--isolated] \"<title>\" --file - <<'EOF'` … `EOF`: a thread with its own context. Give it everything it needs: the goal, the files and constraints, what done looks like, how to check it. A coding agent (claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok) works in an existing project workspace (`--workspace <name|id>`, plus optional `--cwd` for a subfolder or git worktree; default `--cwd` is this chat's project folder, and git worktrees of an open workspace auto-fold into the main repo workspace; pass `--new-workspace` only when intentionally opening a brand-new workspace); `--computer <name>` runs it on another of the user's computers, the one that has the project (`alma herdr computers --workspaces` lists each computer's workspaces; `--computer auto` picks it and says why, or refuses with the reason — tell the user). `alma` is an Alma chat (research, writing, tools). Pass `--isolated` (Alma chats) for blind review, adversarial/red-team critique, independent valuation, or competing proposals: it starts in a clean context with no personal memory, user profile, project background, activity context, cross-session time clues, or parent thread title — only your brief and system safety rules.\n" +
+		"- `alma lead spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy|dim] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] [--isolated] \"<title>\" --file - <<'EOF'` … `EOF`: a thread with its own context. Give it everything it needs: the goal, the files and constraints, what done looks like, how to check it. A coding agent (claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok) works in an existing project workspace (`--workspace <name|id>`, plus optional `--cwd` for a subfolder or git worktree; default `--cwd` is this chat's project folder, and git worktrees of an open workspace auto-fold into the main repo workspace; pass `--new-workspace` only when intentionally opening a brand-new workspace); `--computer <name>` runs it on another of the user's computers, the one that has the project (`alma herdr computers --workspaces` lists each computer's workspaces; `--computer auto` picks it and says why, or refuses with the reason — tell the user). `alma` is an Alma chat (research, writing, tools). Pass `--isolated` (Alma chats) for blind review, adversarial/red-team critique, independent valuation, or competing proposals: it starts in a clean context with no personal memory, user profile, project background, activity context, cross-session time clues, or parent thread title — only your brief and system safety rules.\n" +
 		"- `alma lead wait [<n> …] [--any] [--timeout 9m]`: block until threads stop; prints each one's last reply. Run it with Bash's `timeout_ms` set to 600000. You do not have to wait: end your turn once the threads are running, and the ones that stop are reported to you in a <lead-report> message.\n" +
 		"- `alma lead send <n> \"<text>\"`: a follow-up or correction to a thread.\n" +
 		"- `alma lead read <n> [--limit 40]`: a thread's conversation, when its last reply is not enough.\n" +

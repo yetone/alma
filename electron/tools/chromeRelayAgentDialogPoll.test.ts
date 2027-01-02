@@ -11,7 +11,8 @@ describe('chrome-extension agent raceWithDialog', () => {
         const noopEvent = () => ({ addListener: () => {}, removeListener: () => {} });
         (globalThis as { chrome?: unknown }).chrome = {
             debugger: { onEvent: noopEvent(), onDetach: noopEvent() },
-            tabs: { onRemoved: noopEvent() },
+            tabs: { onRemoved: noopEvent(), onCreated: noopEvent(), onActivated: noopEvent(), query: async () => [] },
+            windows: { onFocusChanged: noopEvent(), onRemoved: noopEvent(), getLastFocused: async () => ({ id: 1, focused: true }) },
         };
     });
 

@@ -237,6 +237,13 @@ func (s *Service) OpencodeModels() *OpencodeModels {
 	}
 }
 
+// opencodeNoModel says which list a model is missing from: a name from
+// somewhere else (a gateway's, another app's) is no use until OpenCode has
+// that provider itself.
+func opencodeNoModel(who, id string) string {
+	return who + " has no model " + id + ": it isn't in the list of `opencode models`. Pick one from that list, or add its provider to OpenCode first."
+}
+
 func opencodeRefused(message string) error {
 	return &RPCError{Code: "opencode_model", Message: message}
 }
@@ -263,7 +270,7 @@ func (o *OpencodeModels) find(dir, id string) (*AgentModel, []AgentModel, error)
 		return nil, nil, opencodeRefused("OpenCode didn't list its models" + why)
 	}
 	if m == nil {
-		return nil, models, opencodeRefused("OpenCode has no model " + id)
+		return nil, models, opencodeRefused(opencodeNoModel("OpenCode", id))
 	}
 	return m, models, nil
 }
@@ -483,7 +490,7 @@ func (r *CallRouter) opencodeStartOn(machine, dir, model, variant string, rest [
 	case strings.HasSuffix(out, "alma:none"):
 		return nil, false, opencodeRefused("OpenCode isn't installed on " + machine)
 	case strings.HasSuffix(out, "alma:model"):
-		return nil, false, opencodeRefused("OpenCode on " + machine + " has no model " + model)
+		return nil, false, opencodeRefused(opencodeNoModel("OpenCode on "+machine, model))
 	case strings.HasSuffix(out, "alma:one"):
 		return append([]string{"--model", model}, rest...), true, nil
 	}

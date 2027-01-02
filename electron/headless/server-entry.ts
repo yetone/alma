@@ -22,6 +22,7 @@ import { HELP_TEXT, parseArgs, runPair, runStatus, runUnpair, runUpdate, type Cl
 import { dropStrayGoGates } from './go-gates';
 import { hardExit } from './hard-exit';
 import { RELAUNCH_EXIT_CODE, setRelaunchHandler } from './self-update';
+import { repairShell } from '../user-shell';
 
 // Mark as headless BEFORE any other imports
 process.env.ALMA_HEADLESS = '1';
@@ -39,6 +40,7 @@ if (process.env.ALMA_STDIN_WATCHDOG === '1') {
 }
 
 dropStrayGoGates(process.env);
+repairShell();
 
 declare const __ALMA_VERSION__: string | undefined;
 const version = typeof __ALMA_VERSION__ === 'string' ? __ALMA_VERSION__ : process.env.ALMA_VERSION || '0.0.0-dev';

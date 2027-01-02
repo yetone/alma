@@ -304,7 +304,7 @@ func (a *App) gwmChrome(c *ui.Context, p *theme.Palette) {
 		// .win98-controls-host: fixed top 2, right 6, 26 high.
 		top, h := float32(2), float32(26)
 		if name == "qq2006" {
-			top, h = 7, 16 // vertically centered in QQ 2006's 30px top metallic strip
+			top, h = 11, 16 // on the line of the strip's own buttons (qq2006_tabs.go)
 		}
 		ui.Row(c).Absolute().Top(top).Right(6).Height(h).AlignItems(ui.Center).Children(func() {
 			gwmWin98Controls(c, name, a.win)

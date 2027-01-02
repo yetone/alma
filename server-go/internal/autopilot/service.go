@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -71,8 +72,14 @@ type Manager struct {
 	runs      map[string]*RunState // keyed by cardID
 	byPane    map[string]paneRef   // paneID -> {cardID, trackID}
 	verifying map[string]bool      // cardID:trackID currently inside verify cycle
-	wg        sync.WaitGroup
+	// measuredAt is when the watchdog last asked what a run's agents spent.
+	measuredAt map[string]time.Time
+	landing    landChecks
+	wg         sync.WaitGroup
 }
+
+// costEvery is how often the watchdog asks what a running card has spent.
+const costEvery = 45 * time.Second
 
 type paneRef struct {
 	cardID  string
@@ -94,6 +101,8 @@ func NewManager(baseDir string, runner Runner, now func() time.Time) *Manager {
 		runs:      map[string]*RunState{},
 		byPane:    map[string]paneRef{},
 		verifying: map[string]bool{},
+
+		measuredAt: map[string]time.Time{},
 	}
 	if baseDir != "" {
 		m.loadAll()
@@ -104,8 +113,8 @@ func NewManager(baseDir string, runner Runner, now func() time.Time) *Manager {
 // Wait waits for all in-flight background verify/provision goroutines (tests).
 func (m *Manager) Wait() { m.wg.Wait() }
 
-func (m *Manager) now() time.Time  { return m.nowFn() }
-func (m *Manager) nowISO() string  { return m.now().UTC().Format(time.RFC3339) }
+func (m *Manager) now() time.Time { return m.nowFn() }
+func (m *Manager) nowISO() string { return m.now().UTC().Format(time.RFC3339) }
 
 func (m *Manager) runDir(boardID, cardID string) string {
 	if m.baseDir == "" {
@@ -152,6 +161,20 @@ func (m *Manager) HasPane(paneID string) bool {
 	defer m.mu.Unlock()
 	_, ok := m.byPane[paneID]
 	return ok
+}
+
+// PanesOf is the panes of a card's run.
+func (m *Manager) PanesOf(cardID string) (panes []string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if r := m.runs[cardID]; r != nil {
+		for _, tr := range r.Tracks {
+			if tr.PaneID != "" {
+				panes = append(panes, tr.PaneID)
+			}
+		}
+	}
+	return panes
 }
 
 // SummaryOf returns the compact RunSummary for cardID, or nil if none.
@@ -339,6 +362,7 @@ func (m *Manager) StartRun(ctx context.Context, in StartInput) (*RunState, error
 		BoardID:   in.BoardID,
 		CardID:    in.CardID,
 		CardTitle: in.CardTitle,
+		CardBody:  clipRunText(in.CardBody, 3000),
 		RepoRoot:  in.RepoRoot,
 		Status:    "running",
 		Verify:    in.Verify,
@@ -347,6 +371,8 @@ func (m *Manager) StartRun(ctx context.Context, in StartInput) (*RunState, error
 		NextQueue: []NextIdea{},
 		StartedAt: now,
 		UpdatedAt: now,
+
+		CostTracked: true,
 	}
 	bumpETag(run)
 
@@ -361,15 +387,16 @@ func (m *Manager) StartRun(ctx context.Context, in StartInput) (*RunState, error
 	}
 	m.runs[in.CardID] = run
 	m.saveRunLocked(run)
+	out := cloneRun(run) // provisionRun writes run from here on
 	m.mu.Unlock()
 
-	m.emitChanged(run.BoardID, run.CardID, "track", run.ETag)
+	m.emitChanged(out.BoardID, out.CardID, "track", out.ETag)
 
 	// Provision baseline + tracks asynchronously so HTTP responds promptly.
 	m.goAsync(func() {
-		m.provisionRun(context.WithoutCancel(ctx), run.CardID, in, wtCfg)
+		m.provisionRun(context.WithoutCancel(ctx), out.CardID, in, wtCfg)
 	})
-	return cloneRun(run), nil
+	return out, nil
 }
 
 func defaultTrackLabel(agent, model string, n int) string {
@@ -440,11 +467,11 @@ func (m *Manager) provisionRun(ctx context.Context, cardID string, in StartInput
 		r.BestAttemptID = att.ID
 		r.UpdatedAt = m.nowISO()
 		bumpETag(r)
-		dir := m.runDir(r.BoardID, r.CardID)
+		dir, etag := m.runDir(r.BoardID, r.CardID), r.ETag
 		m.saveRunLocked(r)
 		m.mu.Unlock()
 		appendAttempt(dir, att)
-		m.emitChanged(in.BoardID, cardID, "attempt", r.ETag)
+		m.emitChanged(in.BoardID, cardID, "attempt", etag)
 	} else {
 		m.mu.Lock()
 		if r := m.runs[cardID]; r != nil {
@@ -562,6 +589,7 @@ func (m *Manager) startSingleTrack(
 	if res.Agent != "" {
 		tr.Agent = res.Agent
 	}
+	tr.StartCommit = head
 	tr.LastKeptCommit = head
 	if baseMetric != nil {
 		v := *baseMetric
@@ -593,7 +621,8 @@ func buildInitialTrackPrompt(title, body string, verify VerifySpec, ledger strin
 		fmt.Fprintf(&b, "Goal: optimize **%s** (%s is better). Changes that do not improve or break verification are automatically archived and reverted so you can try the next idea cleanly.\n",
 			verify.Metric.Name, verify.Metric.Direction)
 	} else {
-		b.WriteString("Goal: make the verification command pass cleanly (exit 0).\n")
+		b.WriteString("Goal: do the task above, and have the verification command pass cleanly (exit 0).\n")
+		b.WriteString("A pass alone does not finish the task. Alma then takes your change away, keeps the tests you wrote, and runs the command again: it has to fail. So add or extend a test that the command runs and that fails without your change. Where no test can cover the task, an independent reviewer decides from your diff.\n")
 	}
 	if len(verify.FrozenPaths) > 0 {
 		fmt.Fprintf(&b, "DO NOT modify frozen files: %s\n", strings.Join(verify.FrozenPaths, ", "))
@@ -758,6 +787,10 @@ func (m *Manager) runVerifyCycle(ctx context.Context, cardID, trackID string) *A
 	if baseCommit == "" {
 		baseCommit = r.BaselineCommit
 	}
+	startCommit := tr.StartCommit
+	if startCommit == "" {
+		startCommit = baseCommit
+	}
 	hypo := tr.PendingHypo
 	tag := tr.PendingTag
 	tr.PendingHypo, tr.PendingTag = "", ""
@@ -768,7 +801,7 @@ func (m *Manager) runVerifyCycle(ctx context.Context, cardID, trackID string) *A
 	seq := r.TotalAttempts + 1
 	attID := fmt.Sprintf("att_%04d", seq)
 	runDir := m.runDir(r.BoardID, r.CardID)
-	cardTitle, cardBody := r.CardTitle, ""
+	cardTitle, cardBody := r.CardTitle, r.CardBody
 	repoRoot := r.RepoRoot
 	var trackBest *float64
 	if tr.BestMetric != nil {
@@ -865,9 +898,88 @@ func (m *Manager) runVerifyCycle(ctx context.Context, cardID, trackID string) *A
 	// Step 5: Deterministic evaluation.
 	status, metric, delta, reason := EvaluateAttempt(verify, policy, trackBest, vout.ExitCode, vout.FullOutput, vout.TimedOut, diffStat)
 
-	// Step 6: Optional Zero-Context Review Gate (only when deterministic check passed!).
+	// Step 6: In pass/fail mode, see that the command fails without the change.
+	passFail := verify.Metric == nil && status == "kept"
+	proof := ""
+	gate := verify.ReviewGate
+	reviewFrom := baseCommit
+	if passFail {
+		proofLog := ""
+		if runDir != "" {
+			proofLog = filepath.Join(runDir, "logs", attID+"_without.log")
+		}
+		var perr error
+		proof, perr = m.prove(ctx, cardID, trackID, wtDir, repoRoot, startCommit, oid, verify, envCopy, proofLog)
+		if perr != nil {
+			att := AttemptRecord{
+				ID:           attID,
+				Seq:          seq,
+				TrackID:      trackID,
+				Agent:        agent,
+				Model:        model,
+				Status:       "crash",
+				Tag:          tag,
+				Hypothesis:   hypo,
+				Commit:       shortOID(oid),
+				ParentCommit: shortOID(baseCommit),
+				ArchiveRef:   archiveRef,
+				DiffStat:     diffStat,
+				Proof:        proof,
+				Reason:       "The command passed, but the change could not be put back after running it without the change: " + perr.Error(),
+				StartedAt:    startedAt,
+				FinishedAt:   m.nowISO(),
+			}
+			m.finishAttempt(ctx, cardID, trackID, att, wtDir, repoRoot, false, nil)
+			return &att
+		}
+		if proof == proofShown {
+			reason += ", and it fails without this change"
+		} else {
+			// The command can't tell, so somebody has to look at the change.
+			reason += ", but " + unprovenWhy(proof)
+			spec := ReviewSpec{}
+			if gate != nil {
+				spec = *gate
+			}
+			spec.Enabled = true
+			spec.Criteria = strings.TrimSpace(spec.Criteria + "\n\n" + unprovenReview(proof))
+			gate, reviewFrom = &spec, startCommit
+		}
+	}
+
+	// Step 7: In pass/fail mode, see that it passes with what has landed in
+	// the repository meanwhile too, as long as the agent is there to act on it.
+	var merged mergedCheck
+	hold, advice := "", ""
+	if passFail {
+		mergedLog := ""
+		if runDir != "" {
+			mergedLog = filepath.Join(runDir, "logs", attID+"_merged.log")
+		}
+		var merr error
+		merged, merr = m.withLanded(ctx, cardID, trackID, wtDir, repoRoot, startCommit, oid, verify, envCopy, mergedLog)
+		if merr != nil {
+			log.Printf("[autopilot] put %s back after merging: %v", wtDir, merr)
+			status, reason = "crash", "The command passed, but the change could not be put back after trying it with what landed meanwhile: "+merr.Error()
+		}
+		if merged.State != "" {
+			fails := m.noteMerged(cardID, trackID, merged)
+			switch {
+			case merged.State == mergedPassed:
+				reason += ", together with what landed meanwhile too"
+			case merged.State == mergedFailed && fails <= maxMergedFails:
+				status, reason = "rework", "It passes alone, but "+merged.fault(verify)
+				vout, advice = merged.Out, merged.advice(startCommit)
+			default:
+				hold = "Verification passed, but " + merged.fault(verify) + ". Look at the two before you land it"
+				reason += ", but " + merged.fault(verify)
+			}
+		}
+	}
+
+	// Step 8: Zero-Context Review Gate (only when deterministic check passed!).
 	var rev *ReviewVerdict
-	if status == "kept" && verify.ReviewGate != nil && verify.ReviewGate.Enabled && m.runner != nil {
+	if status == "kept" && gate != nil && gate.Enabled && m.runner != nil {
 		m.mu.Lock()
 		if r2 := m.runs[cardID]; r2 != nil {
 			if tr2 := findTrack(r2, trackID); tr2 != nil {
@@ -880,8 +992,12 @@ func (m *Manager) runVerifyCycle(ctx context.Context, cardID, trackID string) *A
 		m.mu.Unlock()
 		m.emitChanged(bid, cardID, "track", etag)
 
-		diffText, _ := AttemptDiff(ctx, wtDir, baseCommit, oid, 24000)
-		verdict, rerr := RunReviewGate(ctx, verify.ReviewGate, cardTitle, cardBody, diffText, reason+"\n"+vout.LogTail, m.runner.Review)
+		ask := m.runner.Review
+		if passFail {
+			ask = m.reviewOnce
+		}
+		diffText, _ := AttemptDiff(ctx, wtDir, reviewFrom, oid, 24000)
+		verdict, rerr := RunReviewGate(ctx, gate, cardTitle, cardBody, diffText, reason+"\n"+vout.LogTail, ask)
 		if rerr != nil {
 			log.Printf("[autopilot] review gate error on %s: %v", cardID, rerr)
 		} else if verdict != nil {
@@ -893,7 +1009,20 @@ func (m *Manager) runVerifyCycle(ctx context.Context, cardID, trackID string) *A
 					status = "rework"
 				}
 				reason = "Review gate rejected: " + verdict.Summary
+				if passFail && proof != proofShown {
+					reason += " (the command passed, but " + unprovenWhy(proof) + ")"
+				}
 			}
+		}
+	}
+	// Whatever had to be looked at and was not is the user's to look at.
+	if status != "kept" {
+		hold = "" // it goes back to the agent first
+	}
+	if hold == "" && passFail && status == "kept" && rev == nil && (proof != proofShown || gate != nil && gate.Enabled) {
+		hold = "Verification passed, but no independent review answered: look at the change before you land it"
+		if proof != proofShown {
+			hold = "Verification passed, but " + unprovenWhy(proof) + " and no independent review answered: look at the change before you land it"
 		}
 	}
 
@@ -914,7 +1043,11 @@ func (m *Manager) runVerifyCycle(ctx context.Context, cardID, trackID string) *A
 		ExitCode:     vout.ExitCode,
 		TimedOut:     vout.TimedOut,
 		DiffStat:     diffStat,
+		Proof:        proof,
 		Review:       rev,
+		Merged:       merged.State,
+		hold:         hold,
+		advice:       advice,
 		Reason:       reason,
 		LogTail:      vout.LogTail,
 		LogPath:      vout.LogPath,
@@ -924,6 +1057,9 @@ func (m *Manager) runVerifyCycle(ctx context.Context, cardID, trackID string) *A
 	}
 
 	shouldReset := status != "kept" && (policy.ShouldKeepOrRevert(verify) || status == "undone")
+	if merged.State == mergedFailed && status == "rework" {
+		shouldReset = false // the work is right, it has to fit what landed
+	}
 	m.finishAttempt(ctx, cardID, trackID, att, wtDir, repoRoot, shouldReset, &oid)
 	return &att
 }
@@ -941,6 +1077,7 @@ func (m *Manager) finishAttempt(
 	if wtCfg != nil {
 		preserve = append(preserve, wtCfg.Symlinks...)
 	}
+	m.measureCost(ctx, cardID)
 
 	m.mu.Lock()
 	r := m.runs[cardID]
@@ -954,6 +1091,8 @@ func (m *Manager) finishAttempt(
 		return
 	}
 
+	att.CostUSD = math.Max(0, tr.CostUSD-tr.CostCounted)
+	tr.CostCounted = tr.CostUSD
 	r.TotalAttempts++
 	tr.Attempts++
 	tr.ConsecutiveNoOps = 0
@@ -1035,21 +1174,20 @@ func (m *Manager) finishAttempt(
 
 	// Check review maxRework escalation.
 	reviewEscalated := false
-	if r.Verify.ReviewGate != nil && r.Verify.ReviewGate.Enabled {
-		maxRev := r.Verify.ReviewGate.MaxRework
-		if maxRev <= 0 {
-			maxRev = DefaultMaxReviewRework
-		}
-		if tr.ReviewReworks > maxRev {
-			reviewEscalated = true
-		}
+	maxRev := DefaultMaxReviewRework
+	if g := r.Verify.ReviewGate; g != nil && g.Enabled && g.MaxRework > 0 {
+		maxRev = g.MaxRework
+	}
+	if tr.ReviewReworks > maxRev {
+		reviewEscalated = true
 	}
 
 	// Pass/Fail mode finishes cleanly on first Kept attempt.
-	passFailDone := r.Verify.Metric == nil && att.Status == "kept"
+	passFailDone := r.Verify.Metric == nil && att.Status == "kept" && att.hold == ""
 	stopBudget, escalateBudget, stopReason := CheckStopReason(r, m.now())
 
 	var nextPrompt, paneID string
+	var toInterrupt []string
 	var notifyTitle, notifyBody string
 	notifyUrgent := false
 	var finishedStatus, finishedSummary string
@@ -1062,6 +1200,9 @@ func (m *Manager) finishAttempt(
 	case passFailDone:
 		r.Status = "completed"
 		r.StatusReason = "Verification passed"
+		if att.Proof != proofShown {
+			r.StatusReason = "Accepted by independent review: the command passed, but " + unprovenWhy(att.Proof)
+		}
 		r.FinishedAt = m.nowISO()
 		for _, x := range r.Tracks {
 			x.State = "done"
@@ -1071,6 +1212,13 @@ func (m *Manager) finishAttempt(
 		notifyTitle = r.CardTitle + " passed verification"
 		notifyBody = finishedSummary
 
+	case att.hold != "":
+		toInterrupt = escalateRun(r, tr.ID)
+		r.StatusReason = att.hold
+		notifyTitle = r.CardTitle + " needs review"
+		notifyBody = att.hold
+		notifyUrgent = true
+
 	case reviewEscalated:
 		tr.State = "escalated"
 		r.Status = "needs_you"
@@ -1079,10 +1227,13 @@ func (m *Manager) finishAttempt(
 		notifyBody = r.StatusReason
 		notifyUrgent = true
 
+	case stopBudget && escalateBudget && r.Status == "needs_you":
+		// Another track met the limit first, and the user has been told.
+		tr.State = "escalated"
+
 	case stopBudget:
 		if escalateBudget {
-			r.Status = "needs_you"
-			tr.State = "escalated"
+			toInterrupt = escalateRun(r, tr.ID)
 			notifyUrgent = true
 			notifyTitle = r.CardTitle + " paused (needs you)"
 		} else {
@@ -1142,6 +1293,7 @@ func (m *Manager) finishAttempt(
 
 	m.emitChanged(bid, cardID, "attempt", etag)
 
+	m.interruptPanes(ctx, toInterrupt)
 	if nextPrompt != "" && paneID != "" && m.runner != nil {
 		if err := m.runner.SendPrompt(ctx, paneID, nextPrompt); err != nil {
 			log.Printf("[autopilot] nudge %s failed: %v", paneID, err)
@@ -1155,7 +1307,119 @@ func (m *Manager) finishAttempt(
 	}
 }
 
+// costRunner is a Runner that can tell what an agent has spent.
+type costRunner interface {
+	// TrackCost is what the session in a pane has spent since a time, in USD
+	// at API prices, and which session that is; ok false when it can't be told.
+	TrackCost(ctx context.Context, paneID, computerID string, since time.Time) (usd float64, session string, ok bool)
+}
+
+// measureCost brings the run's cost up to date. The agents' session files
+// are read outside the lock.
+func (m *Manager) measureCost(ctx context.Context, cardID string) {
+	cr, ok := m.runner.(costRunner)
+	if !ok {
+		return
+	}
+	type ask struct{ trackID, pane, computer string }
+	var asks []ask
+	m.mu.Lock()
+	r := m.runs[cardID]
+	if r == nil {
+		m.mu.Unlock()
+		return
+	}
+	runID := r.ID
+	since, err := time.Parse(time.RFC3339, r.StartedAt)
+	for _, tr := range r.Tracks {
+		if tr.PaneID != "" {
+			asks = append(asks, ask{tr.ID, tr.PaneID, tr.ComputerID})
+		}
+	}
+	m.mu.Unlock()
+	if err != nil {
+		return
+	}
+	type spent struct {
+		trackID, session string
+		usd              float64
+	}
+	var got []spent
+	for _, q := range asks {
+		if usd, session, ok := cr.TrackCost(ctx, q.pane, q.computer, since); ok && usd > 0 {
+			got = append(got, spent{q.trackID, session, usd})
+		}
+	}
+	if len(got) == 0 {
+		return
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if r = m.runs[cardID]; r == nil || r.ID != runID {
+		return
+	}
+	for _, g := range got {
+		tr := findTrack(r, g.trackID)
+		if tr == nil || tr.Spend[g.session] >= g.usd {
+			continue
+		}
+		if tr.Spend == nil {
+			tr.Spend = map[string]float64{}
+		}
+		tr.Spend[g.session] = g.usd
+	}
+	total := 0.0
+	for _, tr := range r.Tracks {
+		tr.CostUSD = 0
+		for _, v := range tr.Spend {
+			tr.CostUSD += v
+		}
+		total += tr.CostUSD
+	}
+	if total == r.CostUSD {
+		return
+	}
+	if !r.CostTracked {
+		// Begun before this was measured: what it had spent by then is not
+		// held against it.
+		r.CostTracked = true
+		r.CostBase = total
+	}
+	r.CostUSD = total
+	r.UpdatedAt = m.nowISO()
+	bumpETag(r)
+	m.saveRunLocked(r)
+	m.emitChanged(r.BoardID, r.CardID, "progress", r.ETag)
+}
+
+// escalateRun leaves the whole run to the user: every track stops where it
+// is. It returns the panes whose agents are still at work; except is the
+// track whose agent has just ended its turn.
+func escalateRun(r *RunState, except string) (panes []string) {
+	r.Status = "needs_you"
+	for _, tr := range r.Tracks {
+		if tr.State == "editing" && tr.ID != except && tr.PaneID != "" {
+			panes = append(panes, tr.PaneID)
+		}
+		tr.State = "escalated"
+	}
+	return panes
+}
+
+func (m *Manager) interruptPanes(ctx context.Context, panes []string) {
+	if m.runner == nil {
+		return
+	}
+	for _, p := range panes {
+		if err := m.runner.Interrupt(ctx, p); err != nil {
+			log.Printf("[autopilot] interrupt %s failed: %v", p, err)
+		}
+	}
+}
+
 func (m *Manager) handleNoOp(ctx context.Context, cardID, trackID, paneID string) {
+	m.measureCost(ctx, cardID)
 	m.mu.Lock()
 	r := m.runs[cardID]
 	if r == nil {
@@ -1169,8 +1433,15 @@ func (m *Manager) handleNoOp(ctx context.Context, cardID, trackID, paneID string
 	}
 	tr.ConsecutiveNoOps++
 	var nudge string
+	var toInterrupt []string
 	escalate := false
-	if tr.ConsecutiveNoOps >= 3 {
+	title := r.CardTitle + " needs attention"
+	if r.Status == "running" && r.CostLimitReached() {
+		_, _, r.StatusReason = CheckStopReason(r, m.now())
+		toInterrupt = escalateRun(r, tr.ID)
+		title = r.CardTitle + " paused (needs you)"
+		escalate = true
+	} else if tr.ConsecutiveNoOps >= 3 {
 		tr.State = "escalated"
 		tr.Error = "Stopped 3 times without code changes"
 		r.Status = "needs_you"
@@ -1194,12 +1465,13 @@ func (m *Manager) handleNoOp(ctx context.Context, cardID, trackID, paneID string
 	r.UpdatedAt = m.nowISO()
 	bumpETag(r)
 	m.saveRunLocked(r)
-	bid, title, reason, etag := r.BoardID, r.CardTitle, r.StatusReason, r.ETag
+	bid, reason, etag := r.BoardID, r.StatusReason, r.ETag
 	m.mu.Unlock()
 
 	m.emitChanged(bid, cardID, "track", etag)
+	m.interruptPanes(ctx, toInterrupt)
 	if escalate && m.runner != nil {
-		m.runner.Notify(ctx, bid, cardID, title+" needs attention", reason, true)
+		m.runner.Notify(ctx, bid, cardID, title, reason, true)
 		return
 	}
 	if nudge != "" && paneID != "" && m.runner != nil {
@@ -1237,8 +1509,12 @@ func (m *Manager) ResumeRun(ctx context.Context, cardID string) (*RunState, erro
 		m.mu.Unlock()
 		return nil, errors.New("no run for card " + cardID)
 	}
+	if r.CostLimitReached() {
+		// Going on after the limit grants the same amount again.
+		r.CostBase = r.CostUSD
+	}
 	r.Status = "running"
-	r.StatusReason = ""
+	r.StatusReason, r.LandedCheck = "", ""
 	var toWake []struct{ pane, text string }
 	ledger := RenderSharedLedger(r, readAttempts(m.runDir(r.BoardID, r.CardID), 40), "", m.now())
 	for _, tr := range r.Tracks {
@@ -1442,7 +1718,7 @@ func (m *Manager) LandRun(ctx context.Context, cardID, trackID, strategy string,
 		m.mu.Unlock()
 		return nil, errors.New("selected track has no branch to land")
 	}
-	repoRoot, branch, baseCommit := r.RepoRoot, tr.Branch, r.BaselineCommit
+	repoRoot, branch, baseCommit, mergedTree := r.RepoRoot, tr.Branch, r.BaselineCommit, tr.MergedTree
 	var others []string
 	if cleanOthers {
 		for _, x := range r.Tracks {
@@ -1460,13 +1736,19 @@ func (m *Manager) LandRun(ctx context.Context, cardID, trackID, strategy string,
 	for _, wt := range others {
 		_ = RemoveTrackWorktree(ctx, repoRoot, wt)
 	}
+	isPR := strings.EqualFold(strategy, "pr")
+	recheck := !isPR && !landedAsVerified(ctx, repoRoot, branch, mergedTree)
 
 	m.mu.Lock()
 	if r2 := m.runs[cardID]; r2 != nil {
-		if strings.EqualFold(strategy, "pr") {
+		recheck = recheck && strings.TrimSpace(r2.Verify.Command) != ""
+		if isPR {
 			r2.LandedPR = res
 		} else {
-			r2.LandedCommit = res
+			r2.LandedCommit, r2.LandedCheck = res, ""
+		}
+		if recheck {
+			r2.LandedCheck, r2.StatusReason = landedRunning, "Verifying what was landed"
 		}
 		r2.Status = "completed"
 		if r2.FinishedAt == "" {
@@ -1478,6 +1760,9 @@ func (m *Manager) LandRun(ctx context.Context, cardID, trackID, strategy string,
 		m.emitChanged(r2.BoardID, cardID, "done", r2.ETag)
 	}
 	m.mu.Unlock()
+	if recheck {
+		m.checkLanded(cardID, res)
+	}
 
 	return map[string]any{"ok": true, "branch": branch, "strategy": strategy, "result": res}, nil
 }
@@ -1517,7 +1802,13 @@ func (m *Manager) WatchdogTick(ctx context.Context) {
 	}
 	now := m.now()
 	var toInterrupt []struct{ cardID, trackID, paneID string }
-	var toFinish []struct{ bid, cid, title, reason, summary, etag string }
+	type ended struct {
+		bid, cid, title, reason, summary, etag string
+		escalate                               bool
+		panes                                  []string
+	}
+	var toFinish []ended
+	var toMeasure []string
 
 	m.mu.Lock()
 	for _, r := range m.runs {
@@ -1525,27 +1816,28 @@ func (m *Manager) WatchdogTick(ctx context.Context) {
 			continue
 		}
 		if stop, escalate, reason := CheckStopReason(r, now); stop {
+			var panes []string
 			if escalate {
-				r.Status = "needs_you"
+				panes = escalateRun(r, "")
 			} else {
 				r.Status = "completed"
 				r.FinishedAt = m.nowISO()
-			}
-			r.StatusReason = reason
-			for _, tr := range r.Tracks {
-				if escalate {
-					tr.State = "escalated"
-				} else {
+				for _, tr := range r.Tracks {
 					tr.State = "done"
 				}
 			}
+			r.StatusReason = reason
 			r.UpdatedAt = m.nowISO()
 			bumpETag(r)
 			m.saveRunLocked(r)
-			toFinish = append(toFinish, struct{ bid, cid, title, reason, summary, etag string }{
-				r.BoardID, r.CardID, r.CardTitle, reason, m.morningDigestLine(r), r.ETag,
+			toFinish = append(toFinish, ended{
+				r.BoardID, r.CardID, r.CardTitle, reason, m.morningDigestLine(r), r.ETag, escalate, panes,
 			})
 			continue
+		}
+		if now.Sub(m.measuredAt[r.CardID]) >= costEvery {
+			m.measuredAt[r.CardID] = now
+			toMeasure = append(toMeasure, r.CardID)
 		}
 
 		timeout := r.Policy.EffectiveAttemptTimeout()
@@ -1585,7 +1877,22 @@ func (m *Manager) WatchdogTick(ctx context.Context) {
 			_ = m.runner.Interrupt(ctx, it.paneID)
 		}
 	}
+	// What the agents spend while they work: the next tick stops a run that
+	// has reached its limit.
+	if _, ok := m.runner.(costRunner); ok {
+		for _, id := range toMeasure {
+			m.goAsync(func() { m.measureCost(context.WithoutCancel(ctx), id) })
+		}
+	}
 	for _, fin := range toFinish {
+		if fin.escalate {
+			m.emitChanged(fin.bid, fin.cid, "needs_you", fin.etag)
+			m.interruptPanes(ctx, fin.panes)
+			if m.runner != nil {
+				m.runner.Notify(ctx, fin.bid, fin.cid, fin.title+" paused (needs you)", fin.reason+" · "+fin.summary, true)
+			}
+			continue
+		}
 		m.emitChanged(fin.bid, fin.cid, "done", fin.etag)
 		if m.runner != nil {
 			m.runner.OnRunFinished(fin.bid, fin.cid, "completed", fin.summary)
@@ -1659,7 +1966,13 @@ func (m *Manager) loadAll() {
 			if json.Unmarshal(raw, &r) != nil || r.CardID == "" {
 				continue
 			}
+			if r.LandedCheck == landedRunning { // its check went with the last process
+				r.LandedCheck, r.StatusReason = "", ""
+			}
 			m.runs[r.CardID] = &r
+			if putBackProven(&r) {
+				m.saveRunLocked(&r)
+			}
 			if r.Status == "running" {
 				for _, tr := range r.Tracks {
 					if tr.PaneID != "" {

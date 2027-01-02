@@ -132,16 +132,54 @@ func TestUx34FarOldAlmaStaysHere(t *testing.T) {
 	r.until("the answer", func() bool { return r.tt.HasText("Two windows would collide.") })
 }
 
-// A machine Herdr reaches (hc) has no Alma, whatever it is reached through.
-func TestUx34MachineStaysHere(t *testing.T) {
-	r := newUx34FarRig(t, []any{})
-	ref := *r.a.ux34AgentOf(r.a.hdcSelection())
-	if !r.a.ux34Remote(&ref) {
-		t.Fatalf("%+v is not another computer's", ref)
+// newUx34MachineRig is the herdr page on an agent of box, a machine of this
+// computer's mesh, listed with this computer's own.
+func newUx34MachineRig(t *testing.T, noAlma bool) *ux34AgentRig {
+	t.Helper()
+	far := &ux34AgentRig{t: t, ids: "far-", sides: []any{}, machine: "box", noAlma: noAlma}
+	return newUx34RigWith(t, false, far)
+}
+
+// A machine's side chat is its own Alma's too, as when the window is
+// switched to that computer.
+func TestUx34MachineSideChatRunsThere(t *testing.T) {
+	r := newUx34MachineRig(t, false)
+	a, far := r.a, r.far
+	if p := a.ux34Parent(); p != ux34HereParent {
+		t.Fatalf("parent = %q", p)
 	}
-	ref.machine = true
-	if r.a.ux34Remote(&ref) {
-		t.Error("a machine's side chat would leave this computer")
+	a.ux34Open(ux34HereParent, "Why is there a lock?")
+	r.until("the question", func() bool { return len(far.sent("generate_response", "far-side-1")) == 1 })
+	d := a.rc.docks["local/box"]
+	if d == nil || d.rcComputer() != "local/box" || a.rcComputer() != "" {
+		t.Fatalf("docks: %v", a.rc.docks)
+	}
+	about, _ := far.made()[0]["sideChat"].(map[string]any)
+	if about["host"] != herdr.LocalHostID || about["session"] != "s-p1" || about["pane"] != "p1" || about["away"] != nil {
+		t.Fatalf("created about %v", about)
+	}
+	// The session is read through the list it is in, whose server asks the box.
+	if f := far.sent("generate_response", "far-side-1")[0]; f["ephemeralContext"] != "The drafts moved. [p1 files=1]" || f["model"] != "q:far" || f["readOnly"] != true {
+		t.Fatalf("sent %v", f)
+	}
+	if n := len(r.made()); n != 0 {
+		t.Fatalf("%d threads made on this computer", n)
+	}
+	r.answerIn(d, "far-side-1", "", "So two windows can't write the same draft at once.")
+	r.until("the answer", func() bool { return r.tt.HasText("So two windows can't write the same draft at once.") })
+}
+
+// A machine with no Alma has nobody to run one: it stays on this computer.
+func TestUx34MachineWithoutAlmaStaysHere(t *testing.T) {
+	r := newUx34MachineRig(t, true)
+	r.a.ux34Open(ux34HereParent, "Why is there a lock?")
+	r.until("the question, asked here", func() bool { return len(r.sent("generate_response", "side-1")) == 1 })
+	about, _ := r.made()[0]["sideChat"].(map[string]any)
+	if about["host"] != herdr.LocalHostID || about["away"] != true {
+		t.Fatalf("created about %v", about)
+	}
+	if len(r.far.made()) != 0 || len(r.a.rc.docks) != 0 {
+		t.Error("the machine was used")
 	}
 }
 
@@ -151,9 +189,13 @@ func TestUx34FarKeepsTheOlderOnes(t *testing.T) {
 	a := r.a
 	ux34Sides["old-1"] = &ux34Side{Parent: ux34FarParent, Title: "Asked last week", Shown: 1, At: 5,
 		Agent: &ux34Agent{Host: "pc", Pane: "p1", Session: "s-p1", Agent: "Claude", Cwd: "/code/alma", Away: true}}
+	r.mu.Lock()
+	r.chats = map[string][]any{"old-1": {}} // it is on this computer's Alma: one that isn't is taken away
+	r.mu.Unlock()
 	a.ux34Open(ux34FarParent, "")
 	r.until("the blank one", func() bool {
-		return a.rc.docks["pc"] != nil && r.tt.HasText("Ask about this session without interrupting Claude")
+		// What was opened before that computer was ready is done by then.
+		return a.rc.docks["pc"] != nil && len(a.ux34S().homes["pc"].then) == 0 && r.tt.HasText("Ask about this session without interrupting Claude")
 	})
 	d := a.rc.docks["pc"]
 	if got := d.ux34OlderTabs(ux34HereParent); !slices.Equal(got, []string{"old-1"}) {
@@ -212,12 +254,13 @@ func TestUx34FarWaitsForTheAnswer(t *testing.T) {
 	a.ux34S().homes = map[string]*ux34Home{"pc": h}
 	a.ux34Open(ux34FarParent, "Why is there a lock?")
 	for range 20 {
+		h.since = time.Now() // however long a frame takes here
 		r.frame()
 	}
 	if len(r.made())+len(r.far.made()) != 0 || !a.artS().open || a.artS().tab != artTabSideChat {
 		t.Fatalf("made %d here and %d there; tab %q", len(r.made()), len(r.far.made()), a.artS().tab)
 	}
-	h.yes, h.asking = true, false
+	a.update(func() { h.yes, h.asking = true, false })
 	r.until("the question", func() bool { return len(r.far.sent("generate_response", "far-side-1")) == 1 })
 
 	// One that never says is answered here.

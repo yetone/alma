@@ -210,7 +210,7 @@ fun PersonalActivitySection(app: AppModel, model: PersonalActivityModel) {
                             verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                T(run.title, sysFont(15, FontWeight.Medium), Theme.Personal.ink, Modifier.weight(1f), maxLines = 1)
+                                T(run.title, sysFont(15, FontWeight.Medium), Theme.Personal.ink, Modifier.weight(1f), maxLines = 1, verbatim = true)
                                 T(
                                     run.statusLabel, sysFont(13),
                                     when (run.status) {
@@ -402,6 +402,10 @@ fun PersonalRulesView(app: AppModel, model: PersonalActivityModel) {
             Hairline0()
             Toggle("Report results to the chat", "What came of work Alma did on the side, as a message from her.", rules.reportResults) {
                 JsonValue.of("reportResults" to it)
+            }
+            Hairline0()
+            Toggle("Start a new chat when the topic changes", "The earlier chat goes to Past Chats.", rules.newTopics) {
+                JsonValue.of("newTopics" to it)
             }
             Hairline0()
             Toggle("Route new email through the chat", "Alma decides whether to tell you, and hands real work to a thread.", rules.routeEmail) {

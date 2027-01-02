@@ -29,6 +29,7 @@ type leadHandoff struct {
 	targets      *api.LeadTargets
 	loading      bool
 	err          string
+	back         string // the linked conversation it goes back to; "" = a new one
 	agent        string
 	computer     string // "" = this computer
 	fromComputer string // "" = this computer (where the source conversation lives)
@@ -567,10 +568,33 @@ func (a *App) leadHandoffOpen(ref string) {
 	}()
 }
 
+// ready reports whether the dialog can be sent as it stands.
+func (h *leadHandoff) ready() bool {
+	return h.targets != nil && !h.busy && (h.back != "" || h.agent != "")
+}
+
+// to is where the dialog's choices send the conversation.
+func (h *leadHandoff) to() api.LeadTo {
+	if h.back != "" {
+		return api.LeadTo{Ref: h.back}
+	}
+	return leadHandoffTo(h.agent, h.computer, h.cwd)
+}
+
+// leadBackLabel names a linked conversation: its title, and its computer
+// when it is on another one.
+func leadBackLabel(r api.LeadLinkRef) string {
+	s := leadTitle(r.Title)
+	if r.Computer != nil && r.Computer.Label != "" {
+		s += " · " + r.Computer.Label
+	}
+	return s
+}
+
 func (a *App) leadHandoffSubmit() {
 	h := &a.leadHub().handoff
 	c := a.client
-	if c == nil || h.busy || h.agent == "" {
+	if c == nil || !h.ready() {
 		return
 	}
 	if h.cancel != nil {
@@ -580,7 +604,7 @@ func (a *App) leadHandoffSubmit() {
 	ctx, cancel := context.WithCancel(a.ctx)
 	h.seq, h.cancel = seq, cancel
 	h.busy, h.err = true, ""
-	from, to, note := h.from, leadHandoffTo(h.agent, h.computer, h.cwd), strings.TrimSpace(h.note)
+	from, to, note := h.from, h.to(), strings.TrimSpace(h.note)
 	go func() {
 		defer cancel()
 		res, err := c.LeadHandoff(ctx, from, to, note)
@@ -680,43 +704,17 @@ func (a *App) leadHandoffDialog(c *ui.Context, p *theme.Palette) {
 			}
 			t := h.targets
 			ags := leadHandoffAgentsFor(t, h.computer, a.leadHandoffInstalled(h.computer))
-			leadField(c.Key("agent"), p, i18n.T("lead.handoff.agent", "Agent"), func() {
-				if len(ags) == 0 {
-					ui.Text(c, i18n.T("lead.handoff.noAgents", "No agents installed")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-					return
-				}
-				ui.Row(c.Key("chips")).Wrap().Gap(6.5).Children(func() {
-					for _, ag := range ags {
-						label := ag.Label
-						if label == "" {
-							label = leadAgentLabel(ag.ID)
+			// A conversation this one was handed to or from can go on
+			// itself: its agent, computer and folder are its own.
+			if len(t.Back) > 0 {
+				leadField(c.Key("to"), p, i18n.T("lead.handoff.to", "To"), func() {
+					ui.Row(c.Key("chips")).FillWidth().Wrap().Gap(6.5).Children(func() {
+						if leadChip(c.Key("to-new"), p, i18n.T("lead.handoff.newChat", "New chat"), h.back == "", nil).Clicked() {
+							h.back = ""
 						}
-						if leadChip(c.Key("a-"+ag.ID), p, label, h.agent == ag.ID, func() { leadAgentMark(c, p, ag.ID, 14) }).Clicked() {
-							h.agent = ag.ID
-						}
-					}
-				})
-			})
-			hasCoding := false
-			for _, ag := range ags {
-				if leadCoding(ag.ID) {
-					hasCoding = true
-					break
-				}
-			}
-			// Another computer runs coding agents; an Alma chat runs here. Keep
-			// Computer visible when the selected computer has no coding agents
-			// installed so the user can still pick another computer.
-			if pcs := leadHandoffComputers(t); len(pcs) > 0 && (leadCoding(h.agent) || !hasCoding) {
-
-				leadField(c.Key("computer"), p, i18n.T("lead.handoff.computer", "Computer"), func() {
-					ui.Row(c.Key("chips")).Wrap().Gap(6.5).Children(func() {
-						if leadChip(c.Key("pc-here"), p, i18n.T("lead.handoff.thisComputer", "This computer"), h.computer == "", nil).Clicked() {
-							a.leadHandoffSelectComputer("")
-						}
-						for _, pc := range pcs {
-							if leadChip(c.Key("pc-"+pc.ID), p, pc.Label, h.computer == pc.ID, nil).Clicked() {
-								a.leadHandoffSelectComputer(pc.ID)
+						for _, r := range t.Back {
+							if leadChip(c.Key("to-"+r.Ref), p, leadBackLabel(r), h.back == r.Ref, func() { leadAgentMark(c, p, r.Agent, 14) }).MaxWidth(300).Clicked() {
+								h.back = r.Ref
 							}
 						}
 					})
@@ -725,40 +723,87 @@ func (a *App) leadHandoffDialog(c *ui.Context, p *theme.Palette) {
 			// Show the folder up front (with Choose…) on a remote computer or
 			// when handing off to a different computer from the source.
 			showFolder := leadCoding(h.agent) && (h.computer != "" || h.computer != h.fromComputer)
-			if showFolder {
-				leadField(c.Key("folder"), p, i18n.T("lead.handoff.folder", "Folder"), func() {
-					ui.Row(c.Key("folder-row")).FillWidth().Gap(6.5).AlignItems(ui.Center).Children(func() {
-						g3Input(c, p, &h.cwd, "~/src/project").Grow(1).Font(theme.FontMono)
-						if a.leadHandoffStore(h.computer) != nil {
-							if g4Btn(c, p, g4B{v: g4Outline, icon: cmpFolderOpen, iconSize: 11.375, label: i18n.T("herdr.newWorkspace.browse", "Choose…")}).Clicked() {
-								a.leadHandoffBrowse()
-							}
+			hdcRevealGap(c, "new", h.back == "", 13, func() {
+				ui.Column(c.Key("fields")).FillWidth().Gap(13).Children(func() {
+					leadField(c.Key("agent"), p, i18n.T("lead.handoff.agent", "Agent"), func() {
+						if len(ags) == 0 {
+							ui.Text(c, i18n.T("lead.handoff.noAgents", "No agents installed")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+							return
 						}
+						ui.Row(c.Key("chips")).Wrap().Gap(6.5).Children(func() {
+							for _, ag := range ags {
+								label := ag.Label
+								if label == "" {
+									label = leadAgentLabel(ag.ID)
+								}
+								if leadChip(c.Key("a-"+ag.ID), p, label, h.agent == ag.ID, func() { leadAgentMark(c, p, ag.ID, 14) }).Clicked() {
+									h.agent = ag.ID
+								}
+							}
+						})
 					})
+					hasCoding := false
+					for _, ag := range ags {
+						if leadCoding(ag.ID) {
+							hasCoding = true
+							break
+						}
+					}
+					// Another computer runs coding agents; an Alma chat runs here. Keep
+					// Computer visible when the selected computer has no coding agents
+					// installed so the user can still pick another computer.
+					if pcs := leadHandoffComputers(t); len(pcs) > 0 && (leadCoding(h.agent) || !hasCoding) {
+						leadField(c.Key("computer"), p, i18n.T("lead.handoff.computer", "Computer"), func() {
+							ui.Row(c.Key("chips")).Wrap().Gap(6.5).Children(func() {
+								if leadChip(c.Key("pc-here"), p, i18n.T("lead.handoff.thisComputer", "This computer"), h.computer == "", nil).Clicked() {
+									a.leadHandoffSelectComputer("")
+								}
+								for _, pc := range pcs {
+									if leadChip(c.Key("pc-"+pc.ID), p, pc.Label, h.computer == pc.ID, nil).Clicked() {
+										a.leadHandoffSelectComputer(pc.ID)
+									}
+								}
+							})
+						})
+					}
+					if showFolder {
+						leadField(c.Key("folder"), p, i18n.T("lead.handoff.folder", "Folder"), func() {
+							ui.Row(c.Key("folder-row")).FillWidth().Gap(6.5).AlignItems(ui.Center).Children(func() {
+								g3Input(c, p, &h.cwd, "~/src/project").Grow(1).Font(theme.FontMono)
+								if a.leadHandoffStore(h.computer) != nil {
+									if g4Btn(c, p, g4B{v: g4Outline, icon: cmpFolderOpen, iconSize: 11.375, label: i18n.T("herdr.newWorkspace.browse", "Choose…")}).Clicked() {
+										a.leadHandoffBrowse()
+									}
+								}
+							})
+						})
+					}
 				})
-			}
+			})
 			leadField(c.Key("note"), p, i18n.T("lead.handoff.note", "Note"), func() {
 				g3Textarea(c, p, &h.note, i18n.T("lead.handoff.notePlaceholder", "Anything the next agent should know"), 6).FillWidth()
 			})
-			if leadCoding(h.agent) && !showFolder {
-				b := ui.ButtonBase(c.Key("adv")).AlignSelf(ui.Start).Justify(ui.Start).AlignItems(ui.Center).Gap(4.875).Height(22).Label(i18n.T("lead.handoff.advanced", "Advanced"))
-				fg := p.MutedForeground
-				if b.Hovered() {
-					fg = p.Foreground
-				}
-				b.Children(func() {
-					foldTurn(c, ui.Icon(c.Key("chev"), leadIcChevronR).Size(12, 12).TextColor(fg).Shrink(0), h.advanced, 0, 90)
-					ui.Text(c, i18n.T("lead.handoff.advanced", "Advanced")).FontSize(textSm).LineHeight(lhSm).TextColor(fg)
-				})
-				if b.Clicked() {
-					h.advanced = !h.advanced
-				}
-				hdcReveal(c, "adv-body", h.advanced, func() {
-					leadField(c.Key("folder"), p, i18n.T("lead.handoff.folder", "Folder"), func() {
-						g3Input(c, p, &h.cwd, "~/src/project").FillWidth().Font(theme.FontMono)
+			hdcRevealGap(c, "more", h.back == "" && leadCoding(h.agent) && !showFolder, 13, func() {
+				ui.Column(c.Key("fields")).FillWidth().Gap(13).Children(func() {
+					b := ui.ButtonBase(c.Key("adv")).AlignSelf(ui.Start).Justify(ui.Start).AlignItems(ui.Center).Gap(4.875).Height(22).Label(i18n.T("lead.handoff.advanced", "Advanced"))
+					fg := p.MutedForeground
+					if b.Hovered() {
+						fg = p.Foreground
+					}
+					b.Children(func() {
+						foldTurn(c, ui.Icon(c.Key("chev"), leadIcChevronR).Size(12, 12).TextColor(fg).Shrink(0), h.advanced, 0, 90)
+						ui.Text(c, i18n.T("lead.handoff.advanced", "Advanced")).FontSize(textSm).LineHeight(lhSm).TextColor(fg)
+					})
+					if b.Clicked() {
+						h.advanced = !h.advanced
+					}
+					hdcRevealGap(c, "adv-body", h.advanced, 13, func() {
+						leadField(c.Key("folder"), p, i18n.T("lead.handoff.folder", "Folder"), func() {
+							g3Input(c, p, &h.cwd, "~/src/project").FillWidth().Font(theme.FontMono)
+						})
 					})
 				})
-			}
+			})
 			if h.err != "" {
 				ui.Text(c.Key("err"), h.err).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive).TextAlign(ui.Start)
 			}
@@ -767,7 +812,7 @@ func (a *App) leadHandoffDialog(c *ui.Context, p *theme.Palette) {
 			if g3Button(c, p, false, i18n.T("common.cancel", "Cancel"), false).Clicked() {
 				a.leadHandoffClose()
 			}
-			ok := h.targets != nil && h.agent != "" && !h.busy
+			ok := h.ready()
 			submitLabel := i18n.T("lead.handoff.submit", "Hand off")
 			if h.busy {
 				submitLabel = i18n.T("lead.handoff.submitting", "Handing off…")
@@ -806,7 +851,7 @@ func leadChip(c *ui.Context, p *theme.Palette, label string, on bool, lead func(
 		if lead != nil {
 			lead()
 		}
-		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).SingleLine()
+		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 	})
 	return b
 }

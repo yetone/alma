@@ -134,7 +134,7 @@ func (a *App) szPaEffort(c *ui.Context, p *theme.Palette, ed *qwPaEditor) {
 			})
 			ui.Scroll(c).Grow(1).Shrink(1).Children(func() {
 				ui.Column(c).Padding(6.5, 13).Gap(6.5).Children(func() {
-					for _, o := range []string{"off", "low", "medium", "high", "xhigh"} {
+					for _, o := range []string{"off", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"} {
 						if szPaEffortRow(c.Key("eff-"+o), p, o, o == effort) {
 							ed.effort = o
 						}

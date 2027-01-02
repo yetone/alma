@@ -1337,6 +1337,11 @@ func (s *Service) runStart(c *Card, pane string, from From, h Host) (msg string)
 	if agent == "" && b != nil {
 		agent = b.Agent
 	}
+	if pane == "" {
+		if err := agentRefusal(agent); err != nil {
+			return s.fail(c, err.Error())
+		}
+	}
 	task := TaskText(c)
 	// A chat that is already open (--pane) keeps the model it runs on.
 	model := ""

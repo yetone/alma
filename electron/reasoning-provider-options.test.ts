@@ -59,6 +59,30 @@ describe('buildReasoningProviderOptions', () => {
         expect(buildReasoningProviderOptions({ ...responses, modelId: 'kimi-k3' }, 'off')).toBeUndefined();
     });
 
+    it('sends the level to the provider types that used to drop it (GitHub: #1477)', () => {
+        const at = (providerType: string, modelId: string, effort: string, over = {}) =>
+            buildReasoningProviderOptions({ ...base, providerType, modelId, ...over }, effort);
+        expect(at('moonshot', 'kimi-k3', 'medium')).toEqual({ moonshot: { reasoningEffort: 'high' } });
+        expect(at('moonshot', 'kimi-k2.6', 'high')).toBeUndefined();
+        expect(at('moonshot', 'kimi-k2.6', 'off')).toEqual({ moonshot: { thinking: { type: 'disabled' } } });
+        expect(at('zai-coding-plan', 'glm-5.2', 'low')).toEqual({ 'zai-coding-plan': { reasoningEffort: 'high' } });
+        expect(at('volcengine', 'doubao-seed-2-1-pro-260715', 'max')).toEqual({ volcengine: { reasoningEffort: 'high' } });
+        expect(at('ollama', 'qwen3:8b', 'low')).toEqual({ ollama: { reasoningEffort: 'low' } });
+        expect(at('ollama', 'qwen3:8b', 'off')).toEqual({ ollama: { reasoningEffort: 'none' } });
+        expect(at('azure', 'gpt-5.2', 'ultra')).toEqual({ openai: { reasoningEffort: 'max' }, azure: { reasoningEffort: 'max' } });
+        expect(at('azure', 'gpt-5.2', 'off')).toBeUndefined();
+        expect(at('azure', 'my-deployment', 'high', { isResponseAPI: true })?.openai).toEqual({
+            reasoningEffort: 'high',
+            forceReasoning: true,
+            systemMessageMode: 'system',
+        });
+        expect(at('claude-subscription', 'claude-opus-5-6', 'high')).toHaveProperty('anthropic.thinking');
+        const cf = (path: string) => ({ baseURL: `https://gateway.ai.cloudflare.com/v1/a/g/${path}` });
+        expect(at('cloudflare-ai-gateway', 'claude-opus-5-6', 'high', cf('anthropic'))).toHaveProperty('anthropic.thinking');
+        expect(at('cloudflare-ai-gateway', 'gemini-3-pro-preview', 'low', cf('google-ai-studio'))).toHaveProperty('google.thinkingConfig.thinkingLevel', 'low');
+        expect(at('cloudflare-ai-gateway', 'gpt-5.2', 'low', cf('openai'))).toEqual({ openai: { reasoningEffort: 'low' } });
+    });
+
     it('says Off to a model that thinks unless told not to (X: @wonderfulvvorld)', () => {
         const none = { openai: { reasoningEffort: 'none', reasoningSummary: null, forceReasoning: true, systemMessageMode: 'system' } };
         const ds = { ...base, modelId: 'deepseek-v4.1-flash' };

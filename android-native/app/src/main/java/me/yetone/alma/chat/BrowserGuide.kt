@@ -144,7 +144,7 @@ data class BrowserExtensionStatus(
  *  macOS opens it. */
 data class GuideBrowser(val id: String, val name: String, val page: String? = null)
 
-data class BrowserGuideAnswer(val ok: Boolean, val code: String, val error: String, val browsers: List<GuideBrowser>) {
+data class BrowserGuideAnswer(val ok: Boolean, val code: String, val error: String, val browsers: List<GuideBrowser>, val store: Boolean) {
     companion object {
         fun from(j: JsonValue?) = BrowserGuideAnswer(
             ok = j?.get("success")?.bool ?: false,
@@ -153,6 +153,7 @@ data class BrowserGuideAnswer(val ok: Boolean, val code: String, val error: Stri
             browsers = j?.get("browsers")?.array.orEmpty().mapNotNull { b ->
                 GuideBrowser(b["id"]?.string ?: return@mapNotNull null, b["name"]?.string ?: return@mapNotNull null, b["page"]?.string)
             },
+            store = j?.get("store")?.bool ?: false,
         )
     }
 }
@@ -172,12 +173,17 @@ class BrowserGuideModel(want: BrowserGuide.Want, private val api: () -> AlmaApi?
     var browsers by mutableStateOf<List<GuideBrowser>>(emptyList()); private set
     var noBrowser by mutableStateOf(false); private set
 
+    /** The computer can open the extension's page in the Chrome Web Store;
+     *  one from before only has the steps by hand. */
+    private var store by mutableStateOf(false)
+    private var byHand by mutableStateOf(false)
+
     /** The computer can't press the buttons: an older Alma, or a server
      *  without the app. */
     private var helpless by mutableStateOf(false)
     private var picked by mutableStateOf<String?>(null)
 
-    /** The extensions page is open there. */
+    /** The page for it, the store's or the browser's own, is open there. */
     var opened by mutableStateOf(false); private set
     private var again by mutableStateOf(false)
 
@@ -190,8 +196,17 @@ class BrowserGuideModel(want: BrowserGuide.Want, private val api: () -> AlmaApi?
     internal var entered = false
     private var looks = 0
 
+    /** Something of ours floats on the computer's screen. */
+    private var floating = false
+
     val state: BrowserGuide.Need get() = BrowserGuide.now(need, status, again)
     val canHelp: Boolean get() = status?.desktop == true && !helpless
+    val viaStore: Boolean get() = store && !byHand
+
+    enum class Way { Store, ByHand }
+
+    /** The way of adding it that isn't on the card, where there are two. */
+    val otherWay: Way? get() = if (!store) null else if (byHand) Way.Store else Way.ByHand
 
     /** The browser the buttons are about: the one picked, the one the
      *  extension was last in, or the one used last. */
@@ -241,6 +256,7 @@ class BrowserGuideModel(want: BrowserGuide.Want, private val api: () -> AlmaApi?
             return
         }
         browsers = answer.browsers
+        store = store || answer.store
         noBrowser = answer.code == "no_browser"
         // Busy is asked again; anything else won't get better.
         if (!answer.ok && !noBrowser && answer.code != "busy") helpless = true
@@ -254,8 +270,23 @@ class BrowserGuideModel(want: BrowserGuide.Want, private val api: () -> AlmaApi?
 
     fun addAgain() { again = true }
 
-    /** Opens the extensions page on the computer, the folder over it. */
-    suspend fun openExtensions(): Boolean = press("extensions").also { if (it) opened = true }
+    fun turn(to: Way) {
+        byHand = to == Way.ByHand
+        opened = false
+        failure = null
+    }
+
+    /** Opens the page on the computer: the extension's in the store, or the
+     *  browser's own for extensions with the folder over it. */
+    suspend fun openStore(): Boolean = openPage("store")
+    suspend fun openExtensions(): Boolean = openPage("extensions")
+
+    private suspend fun openPage(action: String): Boolean = press(action).also {
+        if (it) {
+            opened = true
+            floating = true
+        }
+    }
 
     suspend fun openBrowser(): Boolean = press("browser")
 
@@ -282,16 +313,16 @@ class BrowserGuideModel(want: BrowserGuide.Want, private val api: () -> AlmaApi?
         return false
     }
 
-    /** Not Now: the card goes, and the folder on the computer with it. */
+    /** Not Now: the card goes, and what floats on the computer with it. */
     suspend fun close() {
         BrowserGuide.Closed.add(messageId)
-        if (!opened) return
+        if (!floating) return
         try {
             api()?.pressBrowserGuide("close")
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
-            // The folder goes by itself once the extension connects.
+            // It goes by itself once the extension connects.
         }
     }
 }

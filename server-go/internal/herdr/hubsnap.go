@@ -31,7 +31,7 @@ const (
 var coreAgents = map[string]bool{}
 
 func init() {
-	for _, a := range []string{"claude", "codex", "pi", "opencode", "gemini", "amp", "droid", "cursor", "copilot", "kiro", "agy", "qodercli", "qwen", "kimi", "grok", "hermes", "mastracode", "devin", "cline", "kilo", "omp", "letta", "goose", "crush", "codebuddy"} {
+	for _, a := range []string{"claude", "codex", "pi", "opencode", "gemini", "amp", "droid", "cursor", "copilot", "kiro", "agy", "qodercli", "qwen", "kimi", "grok", "hermes", "mastracode", "devin", "cline", "kilo", "omp", "letta", "goose", "crush", "codebuddy", "dim"} {
 		coreAgents[a] = true
 	}
 }
@@ -56,6 +56,20 @@ var coreAliases = map[string]string{
 	"grok-build":      "grok",
 	"codebuddy-code":  "codebuddy",
 	"cbc":             "codebuddy",
+	"dima":            "dim",
+	"dimcode":         "dim",
+}
+
+// agentPrograms are the commands that start the kinds whose command isn't
+// the kind's own name: herdr calls Dim Alpha "dim", and it is run as `dima`.
+var agentPrograms = map[string]string{"dim": "dima"}
+
+// AgentProgram is the command that starts an agent of kind.
+func AgentProgram(kind string) string {
+	if p, ok := agentPrograms[kind]; ok {
+		return p
+	}
+	return kind
 }
 
 func agentNamed(name string) string {
@@ -76,6 +90,7 @@ var (
 		"@anthropic-ai/claude-code":       "claude",
 		"@openai/codex":                   "codex",
 		"@tencent-ai/codebuddy-code":      "codebuddy",
+		"dimcode-alpha":                   "dim",
 		"@mariozechner/pi-coding-agent":   "pi",
 		"@earendil-works/pi-coding-agent": "pi",
 		"@oh-my-pi/pi-coding-agent":       "omp",
@@ -319,6 +334,23 @@ func titleMark(r rune) bool {
 func stripTitleMarks(title string) string {
 	s := strings.TrimLeftFunc(title, func(r rune) bool { return jsonx.IsJSSpace(r) || titleMark(r) })
 	return jsonx.TrimJS(s)
+}
+
+// shownTitle is a pane's title without its marks, and a Dim's without the
+// "DIM | " before its topic.
+func shownTitle(agent, title string) string {
+	s := stripTitleMarks(title)
+	if agent == "dim" {
+		return strings.TrimPrefix(s, "DIM | ")
+	}
+	return s
+}
+
+// dimPaneTitle is a Dim pane's whole title ("DIM | <topic>"), by which its
+// session is found.
+func dimPaneTitle(pane *jsonx.Object) string {
+	title, _ := pane.Val("terminal_title").(string)
+	return stripTitleMarks(title)
 }
 
 // Spinnerless is hub.ts spinnerless: a title without its spinner frames.
@@ -866,7 +898,7 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 				} else {
 					p.Set("terminal_title", "")
 				}
-				p.Set("terminal_title_stripped", stripTitleMarks(title))
+				p.Set("terminal_title_stripped", shownTitle(agent, title))
 				if name, ok := paneNames[address]; ok {
 					p.Set("label", name)
 				}
