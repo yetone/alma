@@ -81,6 +81,17 @@ func (s *Service) addJob(t *task, opts any) (*jsonx.Object, error) {
 	if err := s.tagRoutineBot(nextPayload); err != nil {
 		return nil, err
 	}
+	// A main-session job targeting Alma's current main conversation keeps no
+	// fixed threadId so it follows future main-chat rotations (New Chat /
+	// automatic topic switches), matching Move → Main chat. Check-in manages
+	// its own threadId in syncCheckIn.
+	if mode == "main" && !truthy(nextPayload.Val("personalCheckIn")) && !truthy(nextPayload.Val("botId")) && s.MainThread != nil {
+		if tid, _ := nextPayload.Val("threadId").(string); tid != "" {
+			if main := s.MainThread(context.Background()); main != "" && tid == main {
+				nextPayload.Delete("threadId")
+			}
+		}
+	}
 	job.Set("payload", nextPayload)
 	job.Set("enabled", get(opts, "enabled") != false)
 	job.Set("createdAt", now)

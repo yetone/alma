@@ -2354,8 +2354,14 @@ func (a *Agent) SyncCheckIn(ctx context.Context) {
 	}
 	s := a.settingsLocked()
 	main := a.mainThreadIDLocked(ctx)
+	var past []string
+	for _, p := range a.st.pastMain {
+		if id := sv(p, "threadId"); id != "" && id != main {
+			past = append(past, id)
+		}
+	}
 	a.mu.Unlock()
-	if err := a.syncCheckIn(ctx, s, main); err != nil {
+	if err := a.syncCheckIn(ctx, s, main, past); err != nil {
 		log.Printf("[Personal] check-in routine sync failed: %v", err)
 	}
 }
@@ -2364,13 +2370,43 @@ func (a *Agent) cron(ctx context.Context, kv ...any) (any, error) {
 	return a.host.Cron(ctx, obj(kv...))
 }
 
-func (a *Agent) syncCheckIn(ctx context.Context, s Settings, main string) error {
+func (a *Agent) syncCheckIn(ctx context.Context, s Settings, main string, past []string) error {
 	all, err := a.cron(ctx, "op", "listJobs")
 	if err != nil {
 		return err
 	}
+	jobs := objects(all)
+	// Main-session jobs still pinned to a replaced main conversation (for
+	// example created before a topic switch or New Chat) clear their fixed
+	// threadId so they follow whichever conversation is main, even when
+	// proactive check-ins are off.
+	if main != "" && len(past) > 0 {
+		pastSet := make(map[string]bool, len(past))
+		for _, id := range past {
+			pastSet[id] = true
+		}
+		for _, j := range jobs {
+			if sv(j, "executionMode") != "main" {
+				continue
+			}
+			p, ok := jsonx.AsObject(j.Val("payload"))
+			if !ok || jsonx.Truthy(p.Val("personalCheckIn")) {
+				continue
+			}
+			if bid := sv(p, "botId"); bid != "" && bid != "alma" {
+				continue
+			}
+			if tid := sv(p, "threadId"); tid != "" && pastSet[tid] {
+				clearThread := jsonx.NewObject()
+				clearThread.Set("threadId", nil)
+				if _, err := a.cron(ctx, "op", "updateJob", "id", j.Val("id"), "patch", obj("payload", clearThread)); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	var ours []*jsonx.Object
-	for _, j := range objects(all) {
+	for _, j := range jobs {
 		if p, ok := jsonx.AsObject(j.Val("payload")); ok && jsonx.Truthy(p.Val("personalCheckIn")) {
 			ours = append(ours, j)
 		}

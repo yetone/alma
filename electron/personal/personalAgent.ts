@@ -317,11 +317,16 @@ export interface PersonalHost {
     voiceReply?(threadId: string, assistantMessageId: string): void;
 }
 
-type CheckInPatch = { threadId?: string; systemEvent?: string };
+type CheckInPatch = { threadId?: string | null; systemEvent?: string };
 
 /** What the agent needs of the cron service to keep its check-in routine. */
 export interface CheckInCron {
-    listJobs(): { id: string; enabled: boolean; payload?: { personalCheckIn?: boolean; threadId?: string; systemEvent?: string } }[];
+    listJobs(): {
+        id: string;
+        enabled: boolean;
+        executionMode?: string;
+        payload?: { personalCheckIn?: boolean; threadId?: string | null; systemEvent?: string; botId?: string };
+    }[];
     addJob(opts: {
         name: string;
         scheduleType: 'cron';
@@ -921,6 +926,22 @@ export class PersonalAgent implements PersonalAgentApi {
         const s = this.settings();
         const main = this.mainThreadId();
         const all: ReturnType<CheckInCron['listJobs']> = yield { op: 'listJobs' };
+        // Main-session jobs still pinned to a replaced main conversation (for
+        // example created before a topic switch or New Chat) clear their fixed
+        // threadId so they follow whichever conversation is main, even when
+        // proactive check-ins are off.
+        if (main) {
+            const past = new Set((this.state.pastMain ?? []).map(p => p.threadId).filter(id => id && id !== main));
+            if (past.size > 0) {
+                for (const j of all) {
+                    if (j.executionMode !== 'main' || j.payload?.personalCheckIn) continue;
+                    if (j.payload?.botId && j.payload.botId !== 'alma') continue;
+                    if (j.payload?.threadId && past.has(j.payload.threadId)) {
+                        yield { op: 'updateJob', id: j.id, patch: { payload: { threadId: null } } };
+                    }
+                }
+            }
+        }
         const ours = all.filter(j => j.payload?.personalCheckIn);
         if (!s.proactive || !main) {
             for (const j of ours) yield { op: 'removeJob', id: j.id };
@@ -2060,7 +2081,7 @@ const REPLYING_SOURCES = new Set(['steering-followup', FOLLOWUP_SOURCE]);
 export interface RoutineJob {
     id: string;
     name: string;
-    payload?: { threadId?: string; personalCheckIn?: boolean; replyTo?: ChatMessageReplyTo; agentTurn?: string; viaAgent?: boolean };
+    payload?: { threadId?: string | null; personalCheckIn?: boolean; replyTo?: ChatMessageReplyTo; agentTurn?: string; viaAgent?: boolean };
 }
 
 let current: PersonalAgentApi | null = null;

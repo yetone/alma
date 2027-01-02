@@ -1710,3 +1710,38 @@ func TestCronMCPServersReachTheRun(t *testing.T) {
 		t.Fatalf("a job without MCP servers sent some: %s", jsonx.MarshalString(h.sent()[1]))
 	}
 }
+
+// A main-session job created while in Alma's main conversation omits the fixed
+// threadId so it follows future main-chat rotations (New Chat / topic switches).
+// Jobs targeting ordinary chats and the internal check-in keep their threadId.
+func TestMainJobCreatedInMainChatFollowsFutureMainChat(t *testing.T) {
+	h := newHarness(t)
+	currentMain := "main-1"
+	h.s.MainThread = func(context.Context) string { return currentMain }
+
+	mainJob := h.mustAdd(`{"name":"fish oil","scheduleType":"cron","schedule":"0 22 * * *","executionMode":"main","payload":{"systemEvent":"take fish oil","threadId":"main-1","sourceThreadId":"main-1"}}`)
+	if get(mainJob, "payload").(*jsonx.Object).Has("threadId") {
+		t.Fatalf("main-chat job kept fixed threadId: %s", jsonx.MarshalString(mainJob))
+	}
+	if got := get(get(mainJob, "payload"), "sourceThreadId"); got != "main-1" {
+		t.Fatalf("sourceThreadId = %v, want main-1", got)
+	}
+
+	otherJob := h.mustAdd(`{"name":"project reminder","scheduleType":"cron","schedule":"0 9 * * *","executionMode":"main","payload":{"systemEvent":"standup","threadId":"project-chat"}}`)
+	if got := get(get(otherJob, "payload"), "threadId"); got != "project-chat" {
+		t.Fatalf("ordinary-chat job threadId = %v, want project-chat", got)
+	}
+
+	checkIn := h.mustAdd(`{"name":"Check in","scheduleType":"cron","schedule":"30 9 * * *","executionMode":"main","payload":{"systemEvent":"check in","threadId":"main-1","personalCheckIn":true}}`)
+	if got := get(get(checkIn, "payload"), "threadId"); got != "main-1" {
+		t.Fatalf("check-in job threadId = %v, want main-1", got)
+	}
+
+	// After the main conversation rotates, the main-chat job runs in the new main chat.
+	currentMain = "main-2"
+	h.runNow(mainJob)
+	h.eventually("main-2 prepare", func() bool { return len(h.opsOf("main-prepare")) == 1 })
+	if tid := h.opsOf("main-prepare")[0].Val("threadId"); tid != "main-2" {
+		t.Fatalf("ran in %v, want main-2", tid)
+	}
+}

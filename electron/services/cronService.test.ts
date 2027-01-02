@@ -1232,4 +1232,54 @@ describe('cron reasoningEffort', () => {
         expect(overrideFrame.data.reasoningEffort).toBe('low');
         expect(mocks.threadEffort.get('parent-thread')).toBe('xhigh');
     });
+
+    it('omits fixed threadId for main-chat jobs on create and deletes threadId on null update', () => {
+        let currentMain = 'main-1';
+        service.setObserver({
+            beforeRun: () => null,
+            onRunStart: () => {},
+            onRunEnd: () => {},
+            mainThreadId: () => currentMain,
+        });
+
+        const mainJob = service.addJob({
+            name: 'fish-oil',
+            scheduleType: 'cron',
+            schedule: '0 22 * * *',
+            executionMode: 'main',
+            enabled: false,
+            payload: { threadId: 'main-1', sourceThreadId: 'main-1', systemEvent: 'take fish oil' },
+        });
+        expect(mainJob.payload.threadId).toBeUndefined();
+        expect('threadId' in mainJob.payload).toBe(false);
+        expect(mainJob.payload.sourceThreadId).toBe('main-1');
+
+        const otherJob = service.addJob({
+            name: 'project-ping',
+            scheduleType: 'cron',
+            schedule: '0 9 * * *',
+            executionMode: 'main',
+            enabled: false,
+            payload: { threadId: 'project-chat', systemEvent: 'standup' },
+        });
+        expect(otherJob.payload.threadId).toBe('project-chat');
+
+        const checkIn = service.addJob({
+            name: 'Check in',
+            scheduleType: 'cron',
+            schedule: '30 9 * * *',
+            executionMode: 'main',
+            enabled: false,
+            payload: { threadId: 'main-1', systemEvent: 'check in', personalCheckIn: true },
+        });
+        expect(checkIn.payload.threadId).toBe('main-1');
+
+        const cleared = service.updateJob(otherJob.id, { payload: { threadId: null } });
+        expect(cleared?.payload.threadId).toBeUndefined();
+        expect('threadId' in (cleared?.payload ?? {})).toBe(false);
+
+        currentMain = 'main-2';
+        expect(service.getJob(mainJob.id)?.payload.threadId).toBeUndefined();
+        expect(currentMain).toBe('main-2');
+    });
 });

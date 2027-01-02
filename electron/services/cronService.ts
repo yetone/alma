@@ -39,8 +39,8 @@ export interface CronJobPayload {
     model?: string;
     /** Reasoning effort override for this job's runs */
     reasoningEffort?: ReasoningEffort | null;
-    /** Thread ID for main session mode */
-    threadId?: string;
+    /** Thread ID for main session mode (null clears back to following the main conversation) */
+    threadId?: string | null;
     /** Conversation the job was created from (stamped by `alma cron add` from
      * ALMA_THREAD_ID). A link back for the time clues dialog, never a dispatch
      * target. */
@@ -105,7 +105,7 @@ export interface CronRunObserver {
     beforeRun(job: { id: string; name: string }): string | null;
     onRunStart(job: { id: string; name: string }, runId: string, threadId: string): void;
     onRunEnd(
-        job: { id: string; name: string; payload?: { threadId?: string } },
+        job: { id: string; name: string; payload?: { threadId?: string | null } },
         runId: string,
         result: string | null,
         error: string | null,
@@ -1983,10 +1983,24 @@ export class CronService {
         const id = randomUUID();
         const now = new Date().toISOString();
 
+        const mode = opts.executionMode || 'isolated';
         const nextPayload = applyDefaultCronTimezone(opts.scheduleType, opts.payload);
         if (opts.payload && typeof opts.payload === 'object' && 'reasoningEffort' in opts.payload) {
             if (normalizedEffort) nextPayload.reasoningEffort = normalizedEffort;
             else delete nextPayload.reasoningEffort;
+        }
+        // A main-session job targeting Alma's current main conversation keeps no
+        // fixed threadId so it follows future main-chat rotations (New Chat /
+        // automatic topic switches), matching Move → Main chat. Check-in manages
+        // its own threadId in syncCheckIn.
+        const botId = (nextPayload as { botId?: string }).botId;
+        if (mode === 'main' && nextPayload.threadId && !nextPayload.personalCheckIn && (!botId || botId === 'alma')) {
+            try {
+                const main = this.observer?.mainThreadId?.();
+                if (main && nextPayload.threadId === main) delete nextPayload.threadId;
+            } catch {
+                /* ignore */
+            }
         }
 
         const job: CronJobRecord = {
@@ -1997,7 +2011,7 @@ export class CronService {
                 opts.scheduleType === 'at' && /^\d+(s|m|h|d)$/.test(opts.schedule)
                     ? new Date(Date.now() + parseInterval(opts.schedule)).toISOString()
                     : opts.schedule,
-            executionMode: opts.executionMode || 'isolated',
+            executionMode: mode,
             payload: nextPayload,
             enabled: opts.enabled !== false,
             createdAt: now,
@@ -2085,9 +2099,10 @@ export class CronService {
         if (patch.executionMode !== undefined) job.executionMode = patch.executionMode;
         if (patch.enabled !== undefined) job.enabled = patch.enabled;
         if (patch.payload !== undefined) {
-            // Deep merge payload; timeoutSeconds: null and reasoningEffort: null/"" clear back to automatic.
+            // Deep merge payload; timeoutSeconds: null, threadId: null, and reasoningEffort: null/"" clear back to automatic.
             job.payload = { ...job.payload, ...patch.payload };
             if (job.payload.timeoutSeconds === null) delete job.payload.timeoutSeconds;
+            if (job.payload.threadId === null) delete job.payload.threadId;
             if (hasEffortPatch) {
                 if (normalizedEffort) job.payload.reasoningEffort = normalizedEffort;
                 else delete job.payload.reasoningEffort;

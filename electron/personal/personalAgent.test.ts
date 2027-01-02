@@ -964,7 +964,7 @@ describe('PersonalAgent', () => {
                     return j;
                 });
             },
-            updateJob: (id: string, patch: { payload: { threadId?: string; systemEvent?: string } }) => {
+            updateJob: (id: string, patch: { payload: { threadId?: string | null; systemEvent?: string } }) => {
                 calls.push('update');
                 return later(() => {
                     const j = jobs.find(x => x.id === id)!;
@@ -1003,6 +1003,37 @@ describe('PersonalAgent', () => {
         jobs.length = 0;
         await agent.attachCronAsync(cron);
         expect(agent.settings().proactive).toBe(false);
+    });
+
+    it('clears fixed threadId on main-session jobs pinned to a replaced main conversation', () => {
+        const { agent } = setup({ threadExists: id => id === 'main' || id === 'next' });
+        agent.updateSettings({ proactive: false });
+        const jobs: { id: string; enabled: boolean; executionMode: string; payload: Record<string, unknown> }[] = [
+            { id: 'pinned-main', enabled: true, executionMode: 'main', payload: { threadId: 'main', systemEvent: 'take fish oil' } },
+            { id: 'ordinary', enabled: true, executionMode: 'main', payload: { threadId: 'project-1', systemEvent: 'standup' } },
+            { id: 'isolated', enabled: true, executionMode: 'isolated', payload: { threadId: 'main', agentTurn: 'digest' } },
+            { id: 'custom-bot', enabled: true, executionMode: 'main', payload: { threadId: 'main', botId: 'bot-1', systemEvent: 'bot ping' } },
+        ];
+        const updates: { id: string; patch: { payload: Record<string, unknown> } }[] = [];
+        agent.attachCron({
+            listJobs: () => jobs.map(j => ({ ...j, payload: { ...j.payload } })),
+            addJob: () => ({ id: 'unused' }),
+            updateJob: (id, patch) => {
+                updates.push({ id, patch });
+                const j = jobs.find(x => x.id === id)!;
+                j.payload = { ...j.payload, ...patch.payload };
+                if (j.payload.threadId === null) delete j.payload.threadId;
+            },
+            removeJob: () => false,
+        });
+        expect(updates).toEqual([]);
+
+        agent.setMainThread('next');
+        expect(updates).toEqual([{ id: 'pinned-main', patch: { payload: { threadId: null } } }]);
+        expect('threadId' in jobs[0].payload).toBe(false);
+        expect(jobs[1].payload.threadId).toBe('project-1');
+        expect(jobs[2].payload.threadId).toBe('main');
+        expect(jobs[3].payload.threadId).toBe('main');
     });
 
     it('routes Mac notifications only when switched on, and drops the ignored ones from the list', async () => {

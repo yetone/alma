@@ -471,6 +471,42 @@ func TestCheckInPromptBroughtUpToDate(t *testing.T) {
 	}
 }
 
+// Rotating Alma's main conversation (New Chat or automatic topic switch) clears
+// fixed threadIds on user main-session cron jobs pinned to past main chats so
+// they follow the new main conversation, even when proactive check-ins are off.
+func TestSetMainThreadClearsPinnedMainJobsOnPastMain(t *testing.T) {
+	a, h, _ := newTurnAgent(t, `{"settings":{"threadId":"main","proactive":false}}`)
+	h.threads["next"] = true
+	h.jobs = `[
+		{"id":"pinned-main","executionMode":"main","enabled":true,"payload":{"threadId":"main","systemEvent":"take fish oil"}},
+		{"id":"ordinary","executionMode":"main","enabled":true,"payload":{"threadId":"project-1","systemEvent":"standup"}},
+		{"id":"isolated","executionMode":"isolated","enabled":true,"payload":{"threadId":"main","agentTurn":"digest"}},
+		{"id":"custom-bot","executionMode":"main","enabled":true,"payload":{"threadId":"main","botId":"bot-1","systemEvent":"bot ping"}}
+	]`
+	a.AttachCron(context.Background())
+	// Before rotation, nothing is in pastMain so nothing is updated.
+	for _, s := range h.cronSteps {
+		if sv(s, "op") == "updateJob" {
+			t.Fatalf("unexpected updateJob before rotation: %s", jsonx.MarshalString(s))
+		}
+	}
+
+	if err := a.SetMainThread(context.Background(), "next"); err != nil {
+		t.Fatal(err)
+	}
+	var updated []string
+	for _, s := range h.cronSteps {
+		if sv(s, "op") == "updateJob" {
+			p, _ := jsonx.AsObject(s.Val("patch"))
+			updated = append(updated, sv(s, "id")+"="+jsonx.MarshalString(p.Val("payload")))
+		}
+	}
+	want := `pinned-main={"threadId":null}`
+	if strings.Join(updated, ",") != want {
+		t.Fatalf("updates = %v, want [%s]", updated, want)
+	}
+}
+
 func TestServeNode(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "state.json"), []byte(`{"settings":{"threadId":"main","dailyBudgetUsd":2}}`), 0o644); err != nil {
