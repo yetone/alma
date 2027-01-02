@@ -87,6 +87,8 @@ type headless struct {
 	// timer runs: the Tester's time may stop or leap.
 	afterAt, afterFrom, repaintAt time.Time
 	clock                         func() time.Time
+	// windowDrags counts the presses that began moving the window (alma patch).
+	windowDrags int
 	// noRender keeps present from drawing the scene in memory
 	// (Tester.SetRendering).
 	noRender bool
@@ -116,7 +118,7 @@ func (h *headless) setCursor(c Cursor)                         { h.cursor = c }
 func (h *headless) setTextInput(t platform.TextInputState)     { h.ime = t }
 func (h *headless) updateAccessibility(t *platform.AccessTree) { h.keepAccess(t) }
 func (h *headless) writeClipboard(s string)                    { h.clipboard, h.clipboardData = s, transfer.Data{} }
-func (h *headless) startDrag()                                 {}
+func (h *headless) startDrag()                                 { h.windowDrags++ }
 func (h *headless) setDropFormats([]transfer.Format)           {}
 func (h *headless) readClipboard() string {
 	if r := h.reading; r != nil {
@@ -725,6 +727,10 @@ func (t *Tester) Press(x, y float32) {
 func (t *Tester) Release(x, y float32) {
 	t.send(platform.SurfaceEvent{Kind: platform.PointerUp, X: float64(x), Y: float64(y)})
 }
+
+// WindowDrags is how many presses began moving the window (DragWindow).
+// (alma patch)
+func (t *Tester) WindowDrags() int { return t.h.windowDrags }
 
 // WebViewAt returns the web view (WebView) that takes the pointer at
 // (x, y), as the window shows it: where the last frame showed it and

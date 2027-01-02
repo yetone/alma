@@ -211,7 +211,8 @@ func (a *App) azIgOverlay(c *ui.Context, _ *theme.Palette) {
 	ui.Column(c.Key("az-ig-fs")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Background(p.Background.Alpha(0.95)).BackdropBlur(24).
 		AlignItems(ui.Stretch).Children(func() {
 		// px-4 py-3 border-b border-border/50, the controls at the end
-		ui.Row(c).Padding(9.75, 13).Justify(ui.End).AlignItems(ui.Center).Gap(3.25).BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.5)).Children(func() {
+		// It covers the title bar, so it moves the window in its place.
+		ui.Row(c).Padding(9.75, 13).Justify(ui.End).AlignItems(ui.Center).Gap(3.25).BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.5)).DragWindow().Children(func() {
 			if azIgFSBtn(c, p, mdIcZoomOut, i18n.T("infographic.zoomOut", "Zoom out")) {
 				fs.zoom = max(0.2, fs.zoom/1.2)
 			}

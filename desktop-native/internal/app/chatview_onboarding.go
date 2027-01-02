@@ -429,7 +429,10 @@ func (a *App) cvOnboardingOverlay(c *ui.Context) {
 	ui.Overlay(c, func() {
 		root := ui.Box(c.Key("cv-onboarding")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Background(ui.RGBA(0, 0, 0, 1)).Clip()
 		if !o.exiting {
-			root.Modal()
+			// It covers the title bar, so it moves the window itself: a press
+			// anywhere but on its buttons. The press leaves the focus, or
+			// Space would go to the mute toggle from then on.
+			root.Modal().DragWindow().KeepFocus()
 		}
 		if o.m2Refocus && o.check != 0 { // m2
 			root.Focusable().FocusRing(false).Focus()
