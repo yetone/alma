@@ -1146,6 +1146,7 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 					a.hdsLaunchPickers(c, p, l, cr.busy)
 					a.hdsAccountChip(c, p, cr)
 				}
+				a.qwPlStatusBarHdc(c, p) // PluginStatusBarInline (qw_pl_statusbar.go)
 				ui.Box(c.Key("spacer")).Grow(1)
 				a.hdcPromptOptAction(c, p, ps.key, d)
 				a.hdcSendButton(c, p, d, false, expanded, submit)

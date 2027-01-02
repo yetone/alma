@@ -895,6 +895,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				hdcModeChip(c, p, st.Settings, suppressAuto) // the session's own modes (plan, accept edits)
 				hdcContextMeter(c, p, st.Settings, onCompact)
 				hdcAccountName(c, p, pane.Account) // hds_accounts.go
+				a.qwPlStatusBarHdc(c, p)           // PluginStatusBarInline (qw_pl_statusbar.go)
 				ui.Box(c.Key("spacer")).Grow(1)
 				a.hdcPromptOptAction(c, p, ps.key, d)
 				a.hdcSendButton(c, p, d, pane.AgentStatus == "working", expanded, func() {
