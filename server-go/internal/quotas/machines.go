@@ -147,7 +147,7 @@ func (s *machineSeen) told(out []byte, now time.Time) {
 		case "codex-login":
 			login = strings.TrimSpace(rest)
 		case "codex":
-			if r, ok := codexLimits(strings.NewReader(rest), int64(len(rest))); ok && r.at.After(codex.at) {
+			if r, ok := codexLimits(strings.NewReader(rest), int64(len(rest)), nil); ok && r.at.After(codex.at) {
 				codex = r
 			}
 		case "codex-now":

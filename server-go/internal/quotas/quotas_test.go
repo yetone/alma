@@ -608,3 +608,87 @@ func TestClaudeRefusalIsNotRepeated(t *testing.T) {
 		t.Errorf("answered again, it is asked as before: %d", asked)
 	}
 }
+
+func TestCodexCustomOpenAIProviderReadsLimits(t *testing.T) {
+	now := time.Now()
+	reset := now.Add(2 * time.Hour).Truncate(time.Second)
+
+	t.Run("accepts custom HTTPS-only OpenAI provider and ignores third-party providers", func(t *testing.T) {
+		home := t.TempDir()
+		cfg := strings.Join([]string{
+			`model_provider = "oaihttps"`,
+			``,
+			`[model_providers.oaihttps]`,
+			`name = "OpenAI (HTTPS only)"`,
+			`requires_openai_auth = true # ChatGPT login`,
+			`wire_api = "responses"`,
+			`supports_websockets = false`,
+			``,
+			`[model_providers.oaihttps.http_headers]`,
+			`base_url = "https://not-a-provider-base.example"`,
+			``,
+			`[model_providers.proxy]`,
+			`name = "Third-party proxy"`,
+			`base_url = "https://proxy.example.com/v1"`,
+			`requires_openai_auth = true`,
+			``,
+			`[model_providers.spoof]`,
+			`base_url = "https://api.openai.com.evil.example/v1"`,
+			`requires_openai_auth = true`,
+			``,
+			`[model_providers.insecure]`,
+			`base_url = "http://api.openai.com/v1"`,
+			`requires_openai_auth = true`,
+			``,
+			`[model_providers.envkey]`,
+			`requires_openai_auth = true`,
+			`env_key = "OPENAI_API_KEY"`,
+			``,
+			`[model_providers.noauth]`,
+			`name = "Missing auth flag"`,
+			`supports_websockets = false`,
+		}, "\n") + "\n"
+		write(t, filepath.Join(home, "config.toml"), cfg, now)
+
+		at := now.Add(-2 * time.Minute)
+		write(t, session(home, at, "oaihttps"), meta("oaihttps")+limits(at, "codex", 18, 42, reset), at)
+		// Newer sessions on third-party / non-ChatGPT providers must all be skipped.
+		write(t, session(home, now.Add(-50*time.Second), "proxy"), meta("proxy")+limits(now.Add(-50*time.Second), "codex", 91, 91, reset), now.Add(-50*time.Second))
+		write(t, session(home, now.Add(-40*time.Second), "spoof"), meta("spoof")+limits(now.Add(-40*time.Second), "codex", 92, 92, reset), now.Add(-40*time.Second))
+		write(t, session(home, now.Add(-30*time.Second), "insecure"), meta("insecure")+limits(now.Add(-30*time.Second), "codex", 93, 93, reset), now.Add(-30*time.Second))
+		write(t, session(home, now.Add(-20*time.Second), "envkey"), meta("envkey")+limits(now.Add(-20*time.Second), "codex", 94, 94, reset), now.Add(-20*time.Second))
+		write(t, session(home, now.Add(-10*time.Second), "noauth"), meta("noauth")+limits(now.Add(-10*time.Second), "codex", 95, 95, reset), now.Add(-10*time.Second))
+		write(t, session(home, now, "linked"), meta("alma_linked")+limits(now, "codex", 96, 96, reset), now)
+
+		got, ok := Codex(func() []string { return []string{home} }, nil).Read(context.Background(), false)
+		if !ok || len(got) != 1 {
+			t.Fatalf("ok=%v got=%+v", ok, got)
+		}
+		if len(got[0].Windows) != 2 || got[0].Windows[0].Used != 18 || got[0].Windows[1].Used != 42 {
+			t.Fatalf("windows = %+v, want 18 / 42 from oaihttps", got[0].Windows)
+		}
+	})
+
+	t.Run("accepts quoted provider key with official OpenAI base_url and inline table", func(t *testing.T) {
+		home := t.TempDir()
+		cfg := strings.Join([]string{
+			`[model_providers."oai-chatgpt"]`,
+			`requires_openai_auth = true`,
+			`base_url = "https://chatgpt.com/backend-api/codex"`,
+			``,
+			`[model_providers]`,
+			`oai_inline = { name = "Inline", requires_openai_auth = true, base_url = "https://api.openai.com/v1" }`,
+		}, "\n") + "\n"
+		write(t, filepath.Join(home, "config.toml"), cfg, now)
+
+		older := now.Add(-2 * time.Minute)
+		newer := now.Add(-time.Minute)
+		write(t, session(home, older, "quoted"), meta("oai-chatgpt")+limits(older, "codex", 11, 22, reset), older)
+		write(t, session(home, newer, "inline"), meta("oai_inline")+limits(newer, "codex", 33, 44, reset), newer)
+
+		got, ok := Codex(func() []string { return []string{home} }, nil).Read(context.Background(), false)
+		if !ok || len(got) != 1 || got[0].Windows[0].Used != 33 || got[0].Windows[1].Used != 44 {
+			t.Fatalf("ok=%v got=%+v", ok, got)
+		}
+	})
+}

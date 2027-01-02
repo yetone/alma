@@ -197,3 +197,47 @@ func TestMachinesSameLoginOnce(t *testing.T) {
 		t.Errorf("the newer numbers: %+v", got)
 	}
 }
+
+func TestMachinesCodexCustomOpenAIProvider(t *testing.T) {
+	home, now := t.TempDir(), time.Now()
+	codex := filepath.Join(home, ".codex")
+	write(t, filepath.Join(codex, "auth.json"), `{"tokens":{"account_id":"acct-custom"}}`, now)
+	cfg := strings.Join([]string{
+		`model_provider = "oaihttps"`,
+		``,
+		`[model_providers.oaihttps]`,
+		`name = "OpenAI (HTTPS only)"`,
+		`requires_openai_auth = true`,
+		`supports_websockets = false`,
+		``,
+		`[model_providers.oaihttps.http_headers]`,
+		`Authorization = "Bearer cfg-secret-never-leaves"`,
+		``,
+		`[model_providers.proxy]`,
+		`requires_openai_auth = true`,
+		`base_url = "https://proxy.example.com/v1"`,
+	}, "\n") + "\n"
+	write(t, filepath.Join(codex, "config.toml"), cfg, now)
+	write(t, session(codex, now, "a"), meta("oaihttps")+limits(now.Add(-time.Minute), "codex", 15, 35, now.Add(time.Hour)), now.Add(-time.Minute))
+	write(t, session(codex, now, "b"), meta("proxy")+limits(now, "codex", 99, 99, now.Add(time.Hour)), now)
+
+	box := []Machine{{Name: "remote-1", Label: "Remote", Up: true}}
+	var said []byte
+	far := farHost(t, home)
+	src := Machines(func() ([]Machine, bool) { return box, true }, func(m, line string, s int) ([]byte, error) {
+		out, err := far(m, line, s)
+		said = append(said, out...)
+		return out, err
+	})
+	all, ok := src.Read(context.Background(), false)
+	if !ok || len(all) != 1 {
+		t.Fatalf("ok=%v all=%+v\n%s", ok, all, said)
+	}
+	cx := one(t, all, "codex")
+	if len(cx.Windows) != 2 || cx.Windows[0].Used != 15 || cx.Windows[1].Used != 35 {
+		t.Fatalf("codex = %+v, want 15 / 35 from oaihttps", cx)
+	}
+	if strings.Contains(string(said), "cfg-secret-never-leaves") {
+		t.Error("config.toml secret left the remote machine")
+	}
+}

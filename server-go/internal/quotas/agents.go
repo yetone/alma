@@ -186,6 +186,7 @@ func codexRecords(home string) []record {
 // codexNoted is home's login as its records last tell it. A record touched
 // later may still hold older numbers, so the time beside them decides.
 func codexNoted(home string) (best codexRead, ok bool) {
+	ownProviders := codexOwnProviders(home)
 	for _, rec := range codexRecords(home) {
 		if ok && !rec.at.After(best.at) {
 			break // nothing in it can be newer
@@ -194,7 +195,7 @@ func codexNoted(home string) (best codexRead, ok bool) {
 		if err != nil {
 			continue
 		}
-		r, found := codexLimits(f, rec.size)
+		r, found := codexLimits(f, rec.size, ownProviders)
 		f.Close()
 		if !found {
 			continue
@@ -209,12 +210,15 @@ func codexNoted(home string) (best codexRead, ok bool) {
 	return best, ok
 }
 
-func codexLimits(f io.ReaderAt, size int64) (codexRead, bool) {
+func codexLimits(f io.ReaderAt, size int64, ownProviders map[string]bool) (codexRead, bool) {
 	head := make([]byte, min(size, codexHead))
 	n, _ := f.ReadAt(head, 0)
 	// Another provider's limits are not the ChatGPT login's.
-	if m := codexProviderRe.FindSubmatch(head[:n]); m != nil && string(m[1]) != "openai" {
-		return codexRead{}, false
+	if m := codexProviderRe.FindSubmatch(head[:n]); m != nil {
+		provider := string(m[1])
+		if provider != "" && provider != "openai" && !ownProviders[provider] {
+			return codexRead{}, false
+		}
 	}
 	tail := make([]byte, min(size, codexTail))
 	n, _ = f.ReadAt(tail, size-int64(len(tail)))
