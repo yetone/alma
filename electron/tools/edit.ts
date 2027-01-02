@@ -1,7 +1,7 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { resolveWorkspacePath, relativeToWorkspace, isHashlineEnabled } from './utils';
-import { wfsReadTextFile, wfsWriteFile, assertWorkspaceFileExists as assertFileExists } from '../remote/workspaceFs';
+import { wfsReadTextFileForEdit, wfsWriteFile, assertWorkspaceFileExists as assertFileExists } from '../remote/workspaceFs';
 import { applyHashlineEdits, computeLineHash, HashlineMismatchError, type HashlineEdit, parseTag } from './hashline';
 import { editDiff, editNoMatchMessage, trimAllSpace } from './editDiff';
 import { withFileLock } from './fileLock';
@@ -128,7 +128,7 @@ const strReplaceTool = tool({
         return withFileLock(resolved, async () => {
             await assertFileExists(resolved);
 
-            const original = await wfsReadTextFile(resolved);
+            const original = await wfsReadTextFileForEdit(resolved);
 
             let occurrences = original.split(old_string).length - 1;
             let normalizedOldString = old_string;
@@ -242,7 +242,7 @@ Tags MUST match the most recent read output. Stale tags are rejected with update
         return withFileLock(resolved, async () => {
             await assertFileExists(resolved);
 
-            const original = await wfsReadTextFile(resolved);
+            const original = await wfsReadTextFileForEdit(resolved);
             const normalizedOriginal = original.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
 
             const edits: HashlineEdit[] = rawEdits.map(rawEdit => {
