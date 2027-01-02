@@ -641,6 +641,7 @@ export async function commit(
 
 // Get commit log
 export async function getLog(workspacePath: string, limit: number = 50, skip: number = 0, ref?: string): Promise<GitCommit[]> {
+    checkGitArgs(ref);
     const format = '%H%x00%h%x00%s%x00%an%x00%ae%x00%aI%x00%P';
     const output = await runGit(workspacePath, ['log', `--format=${format}`, `-${limit}`, `--skip=${skip}`, ...(ref ? [ref] : [])]);
 
@@ -775,11 +776,13 @@ export async function getBranches(workspacePath: string): Promise<GitBranch[]> {
 
 // Checkout branch
 export async function checkout(workspacePath: string, branch: string): Promise<void> {
+    checkGitArgs(branch);
     await runGit(workspacePath, ['checkout', branch]);
 }
 
 // Create and optionally checkout a new branch
 export async function createBranch(workspacePath: string, name: string, checkoutAfter: boolean = true): Promise<void> {
+    checkGitArgs(name);
     if (checkoutAfter) {
         await runGit(workspacePath, ['checkout', '-b', name]);
     } else {
@@ -789,6 +792,7 @@ export async function createBranch(workspacePath: string, name: string, checkout
 
 // Delete a branch
 export async function deleteBranch(workspacePath: string, name: string, force: boolean = false): Promise<void> {
+    checkGitArgs(name);
     await runGit(workspacePath, ['branch', force ? '-D' : '-d', name]);
 }
 
@@ -1052,6 +1056,9 @@ export interface GitWorktree {
 
 // Get detailed commit information including diff
 export async function getCommitDetail(workspacePath: string, hash: string): Promise<GitCommitDetail> {
+    if (!hash || typeof hash !== 'string' || hash.startsWith('-')) {
+        throw new Error('Invalid commit hash');
+    }
     // Get commit metadata
     const format = '%H%x00%h%x00%s%x00%b%x00%an%x00%ae%x00%aI%x00%P';
     const commitOutput = await runGit(workspacePath, ['log', '-1', `--format=${format}`, hash]);
@@ -1207,12 +1214,14 @@ export async function createWorktree(
 // Create a worktree at HEAD with no branch of its own (a PR checkout
 // then puts its branch there).
 export async function createDetachedWorktree(workspacePath: string, targetPath: string): Promise<string> {
+    checkGitArgs(targetPath);
     await runGit(workspacePath, ['worktree', 'add', '--detach', targetPath]);
     return targetPath;
 }
 
 // Delete a worktree
 export async function deleteWorktree(workspacePath: string, worktreePath: string, force: boolean = false): Promise<void> {
+    checkGitArgs(worktreePath);
     const args = ['worktree', 'remove'];
 
     if (force) {
@@ -1270,6 +1279,7 @@ export async function getMainRepoPath(workspacePath: string): Promise<string | n
 
 // Lock a worktree to prevent it from being pruned
 export async function lockWorktree(workspacePath: string, worktreePath: string, reason?: string): Promise<void> {
+    checkGitArgs(worktreePath);
     const args = ['worktree', 'lock'];
     if (reason) {
         args.push('--reason', reason);
@@ -1280,6 +1290,7 @@ export async function lockWorktree(workspacePath: string, worktreePath: string, 
 
 // Unlock a worktree
 export async function unlockWorktree(workspacePath: string, worktreePath: string): Promise<void> {
+    checkGitArgs(worktreePath);
     await runGit(workspacePath, ['worktree', 'unlock', worktreePath]);
 }
 

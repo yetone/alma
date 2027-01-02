@@ -3,7 +3,20 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { commit, getBranches, resolveConflict } from './gitService';
+import {
+    checkout,
+    commit,
+    createBranch,
+    createDetachedWorktree,
+    deleteBranch,
+    deleteWorktree,
+    getBranches,
+    getCommitDetail,
+    getLog,
+    lockWorktree,
+    resolveConflict,
+    unlockWorktree,
+} from './gitService';
 
 let tmp: string;
 let repo: string;
@@ -79,5 +92,34 @@ describe('commit error message', () => {
     it("keeps git's own explanation when nothing is staged", async () => {
         git(repo, 'commit', '-q', '-m', 'flush staged');
         await expect(commit(repo, 'nothing')).rejects.toThrow(/nothing (added )?to commit|working tree clean/);
+    });
+});
+
+describe('git option injection guards', () => {
+    it('refuses option-like commit hashes in getCommitDetail and still loads valid commits', async () => {
+        const outFile = path.join(tmp, 'git-log-injected.txt');
+        await expect(getCommitDetail(repo, `--output=${outFile}`)).rejects.toThrow('Invalid commit hash');
+        await expect(getCommitDetail(repo, '--all')).rejects.toThrow('Invalid commit hash');
+        await expect(getCommitDetail(repo, '')).rejects.toThrow('Invalid commit hash');
+        expect(fs.existsSync(outFile)).toBe(false);
+
+        const head = git(repo, 'rev-parse', 'HEAD').trim();
+        const detail = await getCommitDetail(repo, head);
+        expect(detail.hash).toBe(head);
+    });
+
+    it('refuses option-like arguments in getLog, branch, and worktree operations', async () => {
+        const outFile = path.join(tmp, 'git-log-ref-injected.txt');
+        await expect(getLog(repo, 10, 0, `--output=${outFile}`)).rejects.toThrow('Invalid git argument');
+        expect(fs.existsSync(outFile)).toBe(false);
+
+        await expect(checkout(repo, '--detach')).rejects.toThrow('Invalid git argument');
+        await expect(createBranch(repo, '--orphan')).rejects.toThrow('Invalid git argument');
+        await expect(createBranch(repo, '-f', false)).rejects.toThrow('Invalid git argument');
+        await expect(deleteBranch(repo, '--all')).rejects.toThrow('Invalid git argument');
+        await expect(createDetachedWorktree(repo, '--force')).rejects.toThrow('Invalid git argument');
+        await expect(deleteWorktree(repo, '--force')).rejects.toThrow('Invalid git argument');
+        await expect(lockWorktree(repo, '--reason')).rejects.toThrow('Invalid git argument');
+        await expect(unlockWorktree(repo, '--help')).rejects.toThrow('Invalid git argument');
     });
 });
