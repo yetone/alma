@@ -344,4 +344,121 @@ describe('repairToolCall', () => {
         expect(resolveToolName('view_file', ['Edit', 'Read'])).toBe('Read');
         expect(resolveToolName('execute_command', ['Bash'])).toBe('Bash');
     });
+
+    it('unwraps leaked envelope keys like arguments/parameters/input when inner keys match the schema', async () => {
+        const bashSchema = {
+            type: 'object',
+            properties: {
+                command: { type: 'string' },
+                description: { type: 'string' },
+                timeout_ms: { type: 'integer' },
+                run_in_background: { type: 'boolean' },
+            },
+            required: ['command', 'description'],
+        };
+
+        // #802 primary shape: JSON-stringified arguments wrapped under "arguments", plus Bash description fallback
+        const wrappedStr = healToolInput(bashSchema, JSON.stringify({ arguments: '{"command": "git status"}' }), 'Bash');
+        expect(wrappedStr.changed).toBe(true);
+        expect(wrappedStr.input).toEqual({ command: 'git status', description: 'git status' });
+        expect(wrappedStr.notes.some(n => n.includes("unwrapped 'arguments'"))).toBe(true);
+
+        // Wrapped object with alias + old timeout + fallback
+        const wrappedObj = healToolInput(bashSchema, { arguments: { cmd: 'npm test', timeout: '60' } }, 'Bash');
+        expect(wrappedObj.changed).toBe(true);
+        expect(wrappedObj.input).toEqual({ command: 'npm test', description: 'npm test', timeout_ms: 60_000 });
+
+        // Other envelope keys (parameters, params, args, input, kwargs) + relaxed/fenced/double-encoded string payloads
+        const paramsFenced = healToolInput(schemaOf(readTool), JSON.stringify({ parameters: '```json\n{"path": "/tmp/a.ts", "limit": "20"}\n```' }), 'Read');
+        expect(paramsFenced.changed).toBe(true);
+        expect(paramsFenced.input).toEqual({ file_path: '/tmp/a.ts', limit: 20 });
+
+        const doubleEncodedInner = healToolInput(bashSchema, JSON.stringify({ params: JSON.stringify('{"command":"ls","description":"list"}') }), 'Bash');
+        expect(doubleEncodedInner.changed).toBe(true);
+        expect(doubleEncodedInner.input).toEqual({ command: 'ls', description: 'list' });
+
+        const nestedDoubleWrap = healToolInput(bashSchema, JSON.stringify({ parameters: { arguments: '{"command":"pwd","description":"cwd"}' } }), 'Bash');
+        expect(nestedDoubleWrap.changed).toBe(true);
+        expect(nestedDoubleWrap.input).toEqual({ command: 'pwd', description: 'cwd' });
+
+        const inputEnvelope = healToolInput(schemaOf(readTool), { input: '{"filePath": "/tmp/b.ts"}' }, 'Read');
+        expect(inputEnvelope.changed).toBe(true);
+        expect(inputEnvelope.input).toEqual({ file_path: '/tmp/b.ts' });
+
+        // Enveloped Bash timeout aliases (#1629) recognized by keyMatchesSchema and normalized to timeout_ms
+        const timeoutSecondsOnly = healToolInput(bashSchema, { arguments: { timeoutSeconds: 90 } }, 'Bash');
+        expect(timeoutSecondsOnly.changed).toBe(true);
+        expect(timeoutSecondsOnly.input).toEqual({ timeout_ms: 90_000 });
+
+        const timeoutSecondsCmd = healToolInput(bashSchema, JSON.stringify({ arguments: '{"command":"npm test","timeout_seconds":45}' }), 'Bash');
+        expect(timeoutSecondsCmd.changed).toBe(true);
+        expect(timeoutSecondsCmd.input).toEqual({ command: 'npm test', description: 'npm test', timeout_ms: 45_000 });
+
+        // Guard: tool that legitimately declares `arguments` or `input` must NOT unwrap
+        const toolWithArgsSchema = {
+            type: 'object',
+            properties: {
+                arguments: { type: 'string' },
+                command: { type: 'string' },
+            },
+            required: ['arguments'],
+        };
+        const legitArgs = healToolInput(toolWithArgsSchema, { arguments: '{"command": "ls"}' }, 'CustomExec');
+        expect(legitArgs.changed).toBe(false);
+        expect(legitArgs.input).toEqual({ arguments: '{"command": "ls"}' });
+
+        // Guard: outer wrapper peels down to a real `input` property and stops there
+        const toolWithInputSchema = {
+            type: 'object',
+            properties: {
+                input: { type: 'string' },
+            },
+            required: ['input'],
+        };
+        const peelToRealInput = healToolInput(toolWithInputSchema, { arguments: '{"input": "hello"}' }, 'CustomTool');
+        expect(peelToRealInput.changed).toBe(true);
+        expect(peelToRealInput.input).toEqual({ input: 'hello' });
+
+        // Guard: multi-key objects must NOT unwrap and drop sibling keys
+        const multiKey = healToolInput(bashSchema, { arguments: '{"command": "ls"}', extra: 1 }, 'Bash');
+        expect(multiKey.changed).toBe(false);
+        expect(multiKey.input).toEqual({ arguments: '{"command": "ls"}', extra: 1 });
+
+        // Guard: inner object with no schema-matching keys (or Object.prototype names) must NOT unwrap
+        const unrelated = healToolInput(bashSchema, { arguments: '{"unrelated": 1}' }, 'Bash');
+        expect(unrelated.changed).toBe(false);
+        expect(unrelated.input).toEqual({ arguments: '{"unrelated": 1}' });
+
+        const protoName = healToolInput(bashSchema, { arguments: '{"toString": "x"}' }, 'Bash');
+        expect(protoName.changed).toBe(false);
+
+        const emptyInner = healToolInput(bashSchema, { arguments: '{}' }, 'Bash');
+        expect(emptyInner.changed).toBe(false);
+
+        // Guard: prototype-sensitive keys inside wrapped string or object must NOT unwrap
+        const protoWrappedStr = healToolInput(bashSchema, JSON.stringify({ arguments: '{"command": "ls", "__proto__": {"polluted": true}}' }), 'Bash');
+        expect(protoWrappedStr.changed).toBe(false);
+
+        const protoWrappedObj = healToolInput(bashSchema, JSON.parse('{"arguments": {"command": "ls", "nested": {"constructor": {}}}}'), 'Bash');
+        expect(protoWrappedObj.changed).toBe(false);
+
+        // End-to-end repairToolCall with #802 Bash payload
+        const bashTools = { Bash: { inputSchema: { jsonSchema: bashSchema } } } as never;
+        const repaired = await repairToolCall({
+            instructions: undefined,
+            system: undefined,
+            messages: [],
+            toolCall: {
+                type: 'tool-call',
+                toolCallId: 'call_802',
+                toolName: 'Bash',
+                input: JSON.stringify({ arguments: '{"command": "echo hi"}' }),
+            },
+            tools: bashTools,
+            inputSchema: async () => bashSchema as never,
+            error: invalidInputError,
+        });
+        expect(repaired).not.toBeNull();
+        expect(JSON.parse(repaired!.input)).toEqual({ command: 'echo hi', description: 'echo hi' });
+    });
 });

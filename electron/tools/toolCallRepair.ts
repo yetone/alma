@@ -312,6 +312,34 @@ const maybeFixEnumCase = (value: unknown, prop: JsonSchemaLike): unknown => {
 
 const isProtoKey = (key: string): boolean => key === '__proto__' || key === 'constructor' || key === 'prototype';
 
+const isPlainObject = (value: unknown): value is Record<string, unknown> => {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+};
+
+const hasProtoKeyDeep = (value: unknown, seen = new Set<unknown>()): boolean => {
+    if (typeof value !== 'object' || value === null) return false;
+    if (seen.has(value)) return false;
+    seen.add(value);
+    if (Array.isArray(value)) return value.some(item => hasProtoKeyDeep(item, seen));
+    for (const key of Object.keys(value)) {
+        if (isProtoKey(key) || hasProtoKeyDeep((value as Record<string, unknown>)[key], seen)) {
+            return true;
+        }
+    }
+    return false;
+};
+
+/**
+ * Wrapper keys models leak when they embed an OpenAI/Anthropic/MCP envelope
+ * inside a tool call's arguments (e.g. `{"arguments": "{\"command\": ...}"}`).
+ * Only unwrapped when the key is not a property (or alias) of the tool's own
+ * schema and the unwrapped object contains at least one schema-matching key.
+ */
+const WRAPPER_KEYS = new Set(['arguments', 'args', 'parameters', 'params', 'input', 'kwargs']);
+const MAX_UNWRAP_DEPTH = 2;
+
 const stripMarkdownFence = (s: string): string => {
     const m = /^```(?:json|jsonc|json5)?[ \t]*\r?\n([\s\S]*?)\r?\n?```$/i.exec(s);
     return m ? m[1].trim() : s;
@@ -498,11 +526,72 @@ const parseRawInput = (rawInput: unknown): { parsed: Record<string, unknown> | n
     return { parsed: null, reparsed: false };
 };
 
+const parseWrappedObject = (value: unknown): Record<string, unknown> | null => {
+    if (isPlainObject(value)) {
+        return hasProtoKeyDeep(value) ? null : { ...value };
+    }
+    if (typeof value === 'string') {
+        const trimmed = value.trim();
+        if (!trimmed) return null;
+        const direct = tryParseRelaxedObject(trimmed);
+        if (direct) return direct;
+        try {
+            const parsed = JSON.parse(trimmed);
+            if (typeof parsed === 'string') {
+                return tryParseRelaxedObject(parsed);
+            }
+        } catch {
+            // ignore
+        }
+    }
+    return null;
+};
+
+const keyMatchesSchema = (key: string, properties: Record<string, JsonSchemaLike>, normalizedToCanonical: Map<string, string>, toolName?: string): boolean => {
+    if (Object.prototype.hasOwnProperty.call(properties, key)) return true;
+    if (toolName === 'Bash' && hasBashTimeoutAlias({ [key]: true }) && Object.prototype.hasOwnProperty.call(properties, 'timeout_ms')) return true;
+    const norm = normalizeKey(key);
+    if (normalizedToCanonical.has(norm)) return true;
+    if (Object.prototype.hasOwnProperty.call(KEY_ALIASES, norm)) {
+        for (const candidate of KEY_ALIASES[norm]) {
+            if (normalizedToCanonical.has(normalizeKey(candidate))) return true;
+        }
+    }
+    return false;
+};
+
+const unwrapEnvelope = (
+    parsed: Record<string, unknown>,
+    properties: Record<string, JsonSchemaLike>,
+    normalizedToCanonical: Map<string, string>,
+    toolName?: string
+): { unwrapped: Record<string, unknown>; keys: string[] } | null => {
+    let cur = parsed;
+    const unwrappedKeys: string[] = [];
+    for (let depth = 0; depth < MAX_UNWRAP_DEPTH; depth++) {
+        const keys = Object.keys(cur);
+        if (keys.length !== 1) break;
+        const outerKey = keys[0];
+        if (!WRAPPER_KEYS.has(normalizeKey(outerKey))) break;
+        if (keyMatchesSchema(outerKey, properties, normalizedToCanonical, toolName)) break;
+        const inner = parseWrappedObject(cur[outerKey]);
+        if (!inner) break;
+        cur = inner;
+        unwrappedKeys.push(outerKey);
+    }
+    if (unwrappedKeys.length === 0) return null;
+    if (!Object.keys(cur).some(key => keyMatchesSchema(key, properties, normalizedToCanonical, toolName))) {
+        return null;
+    }
+    return { unwrapped: cur, keys: unwrappedKeys };
+};
+
 /**
  * Deterministically repair a tool input against its JSON Schema:
- * recover malformed/relaxed JSON, rename obviously-misnamed keys, strip null
- * optional fields, coerce scalar types, fix enum casing, and fill curated
- * fallbacks for missing required fields.
+ * recover malformed/relaxed JSON, unwrap leaked envelope keys (e.g.
+ * `{"arguments": "{\"command\": ...}"}`), rename obviously-misnamed keys,
+ * strip null optional fields, coerce scalar types, fix enum casing, and fill
+ * curated fallbacks for missing required fields.
  */
 export function healToolInput(schema: JsonSchemaLike | undefined, rawInput: unknown, toolName?: string): HealResult {
     const notes: string[] = [];
@@ -526,6 +615,15 @@ export function healToolInput(schema: JsonSchemaLike | undefined, rawInput: unkn
 
     const healed: Record<string, unknown> = {};
     let changed = reparsed;
+
+    const envelope = unwrapEnvelope(parsed, properties, normalizedToCanonical, toolName);
+    if (envelope) {
+        parsed = envelope.unwrapped;
+        changed = true;
+        for (const k of envelope.keys) {
+            notes.push(`unwrapped '${k}'`);
+        }
+    }
 
     // Bash's limit under its old name or another harness's, seconds and all (a
     // script's call has no schema to read it).

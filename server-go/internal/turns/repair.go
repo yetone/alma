@@ -610,6 +610,103 @@ func parseRawInput(raw string) (*jsjson.Object, bool, string) {
 	return nil, false, ""
 }
 
+// wrapperKeys are envelope names models leak when they embed an
+// OpenAI/Anthropic/MCP wrapper inside a tool call's arguments (e.g.
+// `{"arguments": "{\"command\": ...}"}`). Only unwrapped when the key is not a
+// property (or alias) of the tool's own schema and the unwrapped object
+// contains at least one schema-matching key.
+var wrapperKeys = map[string]bool{
+	"arguments":  true,
+	"args":       true,
+	"parameters": true,
+	"params":     true,
+	"input":      true,
+	"kwargs":     true,
+}
+
+const maxUnwrapDepth = 2
+
+func parseWrappedObject(value any) *jsjson.Object {
+	if o, ok := value.(*jsjson.Object); ok && o != nil {
+		if hasProtoKeyDeep(o) {
+			return nil
+		}
+		return o
+	}
+	if s, ok := value.(string); ok {
+		trimmed := jsTrim(s)
+		if trimmed == "" {
+			return nil
+		}
+		if direct := tryParseRelaxedObject(trimmed); direct != nil {
+			return direct
+		}
+		if v, err := jsjson.DecodeString(trimmed); err == nil {
+			if inner, ok := v.(string); ok {
+				return tryParseRelaxedObject(inner)
+			}
+		}
+	}
+	return nil
+}
+
+func keyMatchesSchema(key string, properties *jsjson.Object, normalizedToCanonical map[string]string, toolName string) bool {
+	if properties.Has(key) {
+		return true
+	}
+	if toolName == "Bash" && slices.Contains(bashTimeoutNames, key) && properties.Has("timeout_ms") {
+		return true
+	}
+	norm := normalizeKey(key)
+	if _, ok := normalizedToCanonical[norm]; ok {
+		return true
+	}
+	for _, candidate := range keyAliases[norm] {
+		if _, ok := normalizedToCanonical[normalizeKey(candidate)]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+func unwrapEnvelope(parsed *jsjson.Object, properties *jsjson.Object, normalizedToCanonical map[string]string, toolName string) (*jsjson.Object, []string) {
+	cur := parsed
+	var unwrappedKeys []string
+	for depth := 0; depth < maxUnwrapDepth; depth++ {
+		keys := cur.Keys()
+		if len(keys) != 1 {
+			break
+		}
+		outerKey := keys[0]
+		if !wrapperKeys[normalizeKey(outerKey)] {
+			break
+		}
+		if keyMatchesSchema(outerKey, properties, normalizedToCanonical, toolName) {
+			break
+		}
+		inner := parseWrappedObject(mustGet(cur, outerKey))
+		if inner == nil {
+			break
+		}
+		cur = inner
+		unwrappedKeys = append(unwrappedKeys, outerKey)
+	}
+	if len(unwrappedKeys) == 0 {
+		return nil, nil
+	}
+	matched := false
+	for _, key := range cur.Keys() {
+		if keyMatchesSchema(key, properties, normalizedToCanonical, toolName) {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		return nil, nil
+	}
+	return cur, unwrappedKeys
+}
+
 // healToolInput is healToolInput (the raw input is the call's JSON text).
 func healToolInput(schema any, rawInput string, toolName string) (*jsjson.Object, bool, []string, error) {
 	var notes []string
@@ -634,6 +731,14 @@ func healToolInput(schema any, rawInput string, toolName string) (*jsjson.Object
 	}
 	healed := jsjson.NewObject()
 	changed := reparsed
+
+	if unwrapped, unwrappedKeys := unwrapEnvelope(parsed, properties, normalizedToCanonical, toolName); unwrapped != nil {
+		parsed = unwrapped
+		changed = true
+		for _, k := range unwrappedKeys {
+			notes = append(notes, "unwrapped '"+k+"'")
+		}
+	}
 
 	// Bash's limit under its old name or another harness's, seconds and all.
 	if toolName == "Bash" && hasBashTimeoutAlias(parsed) && properties.Has("timeout_ms") {

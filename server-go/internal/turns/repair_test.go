@@ -168,3 +168,144 @@ func TestHealToolInputDeepSeekQwenCases(t *testing.T) {
 		}
 	}
 }
+
+func TestHealToolInputUnwrapEnvelope(t *testing.T) {
+	const (
+		bashSchema          = `{"type":"object","properties":{"command":{"type":"string"},"description":{"type":"string"},"timeout_ms":{"type":"integer"},"run_in_background":{"type":"boolean"}},"required":["command","description"]}`
+		toolWithArgsSchema  = `{"type":"object","properties":{"arguments":{"type":"string"},"command":{"type":"string"}},"required":["arguments"]}`
+		toolWithInputSchema = `{"type":"object","properties":{"input":{"type":"string"}},"required":["input"]}`
+	)
+	cases := []struct {
+		name, schema, tool, raw, want string
+		changed                       bool
+	}{
+		{
+			"arguments string with bash fallback",
+			bashSchema, "Bash",
+			`{"arguments":"{\"command\":\"git status\"}"}`,
+			`{"command":"git status","description":"git status"}`,
+			true,
+		},
+		{
+			"arguments object with alias and timeout",
+			bashSchema, "Bash",
+			`{"arguments":{"cmd":"npm test","timeout":"60"}}`,
+			`{"command":"npm test","description":"npm test","timeout_ms":60000}`,
+			true,
+		},
+		{
+			"parameters fenced relaxed json",
+			readSchema, "Read",
+			`{"parameters":"` + "```json\\n{\\\"path\\\":\\\"/tmp/a.ts\\\",\\\"limit\\\":\\\"20\\\"}\\n```" + `"}`,
+			`{"file_path":"/tmp/a.ts","limit":20}`,
+			true,
+		},
+		{
+			"params double encoded inner string",
+			bashSchema, "Bash",
+			`{"params":"\"{\\\"command\\\":\\\"ls\\\",\\\"description\\\":\\\"list\\\"}\""}`,
+			`{"command":"ls","description":"list"}`,
+			true,
+		},
+		{
+			"nested double wrap",
+			bashSchema, "Bash",
+			`{"parameters":{"arguments":"{\"command\":\"pwd\",\"description\":\"cwd\"}"}}`,
+			`{"command":"pwd","description":"cwd"}`,
+			true,
+		},
+		{
+			"input envelope",
+			readSchema, "Read",
+			`{"input":"{\"filePath\":\"/tmp/b.ts\"}"}`,
+			`{"file_path":"/tmp/b.ts"}`,
+			true,
+		},
+		{
+			"legit arguments property not unwrapped",
+			toolWithArgsSchema, "CustomExec",
+			`{"arguments":"{\"command\":\"ls\"}"}`,
+			`{"arguments":"{\"command\":\"ls\"}"}`,
+			false,
+		},
+		{
+			"peels outer arguments and stops at real input property",
+			toolWithInputSchema, "CustomTool",
+			`{"arguments":"{\"input\":\"hello\"}"}`,
+			`{"input":"hello"}`,
+			true,
+		},
+		{
+			"multi-key object not unwrapped",
+			bashSchema, "Bash",
+			`{"arguments":"{\"command\":\"ls\"}","extra":1}`,
+			`{"arguments":"{\"command\":\"ls\"}","extra":1}`,
+			false,
+		},
+		{
+			"unrelated inner keys not unwrapped",
+			bashSchema, "Bash",
+			`{"arguments":"{\"unrelated\":1}"}`,
+			`{"arguments":"{\"unrelated\":1}"}`,
+			false,
+		},
+		{
+			"prototype property name not treated as schema match",
+			bashSchema, "Bash",
+			`{"arguments":"{\"toString\":\"x\"}"}`,
+			`{"arguments":"{\"toString\":\"x\"}"}`,
+			false,
+		},
+		{
+			"empty inner object not unwrapped",
+			bashSchema, "Bash",
+			`{"arguments":"{}"}`,
+			`{"arguments":"{}"}`,
+			false,
+		},
+		{
+			"proto key in wrapped string rejected",
+			bashSchema, "Bash",
+			`{"arguments":"{\"command\":\"ls\",\"__proto__\":{\"polluted\":true}}"}`,
+			`{"arguments":"{\"command\":\"ls\",\"__proto__\":{\"polluted\":true}}"}`,
+			false,
+		},
+		{
+			"proto key in wrapped object rejected",
+			bashSchema, "Bash",
+			`{"arguments":{"command":"ls","nested":{"constructor":{}}}}`,
+			`{"arguments":{"command":"ls","nested":{"constructor":{}}}}`,
+			false,
+		},
+		{
+			"enveloped bash timeoutSeconds only",
+			bashSchema, "Bash",
+			`{"arguments":{"timeoutSeconds":90}}`,
+			`{"timeout_ms":90000}`,
+			true,
+		},
+		{
+			"enveloped bash command with timeout_seconds",
+			bashSchema, "Bash",
+			`{"arguments":"{\"command\":\"npm test\",\"timeout_seconds\":45}"}`,
+			`{"command":"npm test","description":"npm test","timeout_ms":45000}`,
+			true,
+		},
+	}
+	for _, c := range cases {
+		got, changed, _ := healed(t, c.schema, c.tool, c.raw)
+		if changed != c.changed || !sameObject(t, got, c.want) {
+			t.Errorf("%s: got %s changed=%v, want %s changed=%v", c.name, got, changed, c.want, c.changed)
+		}
+	}
+
+	// End-to-end repairToolCall with #802 Bash payload.
+	got, err := repairToolCall(ai.RepairToolCallOptions{
+		ToolCall:    provider.StreamPart{Type: "tool-call", ToolCallID: "call_802", ToolName: "Bash", Input: `{"arguments":"{\"command\":\"echo hi\"}"}`},
+		InputSchema: func(string) any { return schemaOf(t, bashSchema) },
+		Error:       &ai.InvalidToolInputError{ToolName: "Bash"},
+	})
+	if err != nil || got == nil || !sameObject(t, got.Input, `{"command":"echo hi","description":"echo hi"}`) {
+		t.Fatalf("repairToolCall #802 = %+v, %v", got, err)
+	}
+}
