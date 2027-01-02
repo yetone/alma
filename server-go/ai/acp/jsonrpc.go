@@ -22,6 +22,9 @@ import (
 var (
 	logMu sync.RWMutex
 	logFn = log.Printf
+	// unknownNotes is the notification methods without a handler that the
+	// log has already, for every connection: an agent process makes one each.
+	unknownNotes = map[string]bool{}
 )
 
 // SetLogf replaces the logger (log.Printf by default); nil restores it.
@@ -32,6 +35,18 @@ func SetLogf(f func(format string, args ...any)) {
 		f = log.Printf
 	}
 	logFn = f
+	unknownNotes = map[string]bool{}
+}
+
+// firstUnknownNote reports whether method is not in the log yet, and notes it.
+func firstUnknownNote(method string) bool {
+	logMu.Lock()
+	defer logMu.Unlock()
+	if unknownNotes[method] {
+		return false
+	}
+	unknownNotes[method] = true
+	return true
 }
 
 func logf(format string, args ...any) {
@@ -103,9 +118,11 @@ func InvalidRequest(data any, additional string) *RequestError {
 	return &RequestError{-32600, "Invalid request" + suffix(additional), data}
 }
 
+const codeMethodNotFound = -32601
+
 // MethodNotFound is RequestError.methodNotFound (-32601).
 func MethodNotFound(method string) *RequestError {
-	return &RequestError{-32601, `"Method not found": ` + method, jsjson.Obj("method", method)}
+	return &RequestError{codeMethodNotFound, `"Method not found": ` + method, jsjson.Obj("method", method)}
 }
 
 // InvalidParams is RequestError.invalidParams (-32602).
@@ -258,7 +275,10 @@ func (c *Connection) process(msg *jsjson.Object, size int) {
 		}()
 	case hasMethod:
 		m, _ := method.(string)
-		if err := c.callNotification(m, params); err != nil {
+		// A notification is not answered, and agents send ones of their own
+		// that Alma has no use for (a quota, a sign-in status) all through a
+		// turn: one line says so, not one per message.
+		if err := c.callNotification(m, params); err != nil && (err.Code != codeMethodNotFound || firstUnknownNote(m)) {
 			logf("Error handling notification %.80q (%d bytes): %d", m, size, err.Code)
 		}
 	case hasID:
