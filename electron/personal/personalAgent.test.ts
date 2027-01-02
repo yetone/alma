@@ -181,6 +181,16 @@ describe('triage', () => {
         expect(fallbackTriage({ source: 'email', from: 'news@shop.com', subject: 'Weekly deals', text: 'unsubscribe' }).action).toBe('ignore');
         expect(fallbackTriage({ source: 'email', from: 'amy@x.com', subject: 'Dinner?', text: 'Free tonight?' }).action).toBe('notify');
     });
+    it('keeps the body in a subject summary without a model', () => {
+        const d = fallbackTriage({ source: 'email', from: 'amy@x.com', subject: 'Dinner?', text: 'Pizza place on Fulton at 7, booked already.' });
+        expect(d.action).toBe('notify');
+        expect(d.summary).toContain('Dinner?');
+        expect(d.summary).toContain('Pizza place');
+        expect(fallbackTriage({ source: 'email', from: 'amy@x.com', subject: 'Dinner?', text: '' }).summary).toBe('Dinner?');
+        expect(fallbackTriage({ source: 'email', from: 'amy@x.com', subject: 'Pizza place on Fulton at 7, booked already.', text: 'Pizza place on Fulton at 7, booked already.' }).summary).toBe(
+            'Pizza place on Fulton at 7, booked already.'
+        );
+    });
     it('keeps an email conversation together', () => {
         expect(inboundKey({ source: 'email', from: 'A@x.com', subject: 'Re: Plans', text: '' })).toBe(
             inboundKey({ source: 'email', from: 'a@x.com', subject: 'Plans', text: '' })

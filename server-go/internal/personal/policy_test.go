@@ -157,6 +157,20 @@ func TestTriage(t *testing.T) {
 	if d := FallbackTriage(InboundMessage{Source: "email", From: "bob@x", Text: ""}); d.Action != "notify" || d.Summary != "New message" {
 		t.Fatalf("%+v", d)
 	}
+	d = FallbackTriage(InboundMessage{Source: "email", From: "amy@x.com", Subject: "Dinner?", Text: "Pizza place on Fulton at 7, booked already."})
+	if d.Action != "notify" || !strings.Contains(d.Summary, "Dinner?") || !strings.Contains(d.Summary, "Pizza place") {
+		t.Fatalf("subject and body should both be summarized: %+v", d)
+	}
+	if got := FallbackTriage(InboundMessage{Source: "email", From: "amy@x.com", Text: "Pizza place on Fulton at 7, booked already."}); !strings.Contains(got.Summary, "Pizza place") {
+		t.Fatalf("body should be summarized without a subject: %+v", got)
+	}
+	if got := FallbackTriage(InboundMessage{Source: "email", From: "amy@x.com", Subject: "Pizza place on Fulton at 7, booked already.", Text: "Pizza place on Fulton at 7, booked already."}); got.Summary != "Pizza place on Fulton at 7, booked already." {
+		t.Fatalf("duplicate subject and body conclusion: %+v", got)
+	}
+	long := FallbackTriage(InboundMessage{Source: "email", From: "amy@x.com", Subject: "Dinner?", Text: strings.Repeat("Pizza place plans. ", 30)})
+	if len(utf16.Encode([]rune(long.Summary))) > 200 {
+		t.Fatalf("summary exceeds 200 UTF-16 units: %d", len(utf16.Encode([]rune(long.Summary))))
+	}
 }
 
 // reportOf (electron/personal/personalAgent.test.ts).

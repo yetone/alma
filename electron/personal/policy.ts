@@ -850,10 +850,17 @@ export function fallbackTriage(m: InboundMessage): TriageDecision {
         return { action: 'ignore', interrupt: false, summary: clip(m.subject || conclusionOf(m.text, 160), 200), reason: 'already shown on the Mac' };
     }
     const bulk = /(no-?reply|newsletter|notifications?@|mailer-daemon|marketing|digest|unsubscribe)/i.test(`${m.from ?? ''} ${m.text.slice(-600)}`);
+    const body = conclusionOf(m.text, 160);
+    const subject = m.subject ?? '';
+    const summary = !subject
+        ? body
+        : !body || subject.includes(body) || body.includes(subject)
+          ? subject
+          : `${subject} — ${body}`;
     return {
         action: bulk ? 'ignore' : 'notify',
         interrupt: false,
-        summary: clip(m.subject || conclusionOf(m.text, 160) || 'New message', 200),
+        summary: clip(summary || 'New message', 200),
         reason: bulk ? 'looks automated' : 'no triage model',
     };
 }

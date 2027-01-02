@@ -914,23 +914,28 @@ func FallbackTriage(m InboundMessage) TriageDecision {
 		return TriageDecision{Action: "ignore", Summary: Clip(s, 200), Reason: "already shown on the Mac"}
 	}
 	if bulkRE.MatchString(m.From + " " + sliceTailUTF16(m.Text, 600)) {
-		s := m.Subject
-		if s == "" {
-			s = ConclusionOf(m.Text, 160)
-		}
+		s := fallbackTriageSummary(m.Subject, m.Text)
 		if s == "" {
 			s = "New message"
 		}
 		return TriageDecision{Action: "ignore", Summary: Clip(s, 200), Reason: "looks automated"}
 	}
-	s := m.Subject
-	if s == "" {
-		s = ConclusionOf(m.Text, 160)
-	}
+	s := fallbackTriageSummary(m.Subject, m.Text)
 	if s == "" {
 		s = "New message"
 	}
 	return TriageDecision{Action: "notify", Summary: Clip(s, 200), Reason: "no triage model"}
+}
+
+func fallbackTriageSummary(subject, text string) string {
+	body := ConclusionOf(text, 160)
+	if subject == "" {
+		return body
+	}
+	if body == "" || strings.Contains(subject, body) || strings.Contains(body, subject) {
+		return subject
+	}
+	return subject + " — " + body
 }
 
 // ── Budget ──────────────────────────────────────────────────────────────
