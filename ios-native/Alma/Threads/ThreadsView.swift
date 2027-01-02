@@ -2607,6 +2607,15 @@ struct ThreadsView: View {
                     let t = chat.thread
                     Button(role: .destructive) { page.it.delete(t) } label: { Label("Delete", systemImage: "trash") }
                         .tint(Theme.Swipe.destructive)
+                    // GTD lists Archive under Set Status, as the long-press menu does.
+                    if look.layout != .gtd && app.canArchive(t) {
+                        Button {
+                            Haptics.selection()
+                            Task { await page.it.app.archiveThread(t.id) }
+                        } label: { Label("Archive", systemImage: "archivebox") }
+                        .tint(Theme.Swipe.quiet)
+                        .disabled(!app.status.isOnline)
+                    }
                     if !look.later {
                         Button {
                             Haptics.selection()
