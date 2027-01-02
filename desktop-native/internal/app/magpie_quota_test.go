@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -134,6 +135,63 @@ func TestGwQuotaBox(t *testing.T) {
 		t.Error("a provider that isn't Magpie was asked for its quotas")
 	}
 	has(false, "Usage quota")
+}
+
+// The detail card is 124pt wide at the smallest Settings width, 324pt
+// at 800pt and 504pt at the default width. Leave room outside it in the
+// tester so the window doesn't clip the very overflow we're looking for.
+func TestGwQuotaCardFitsItsColumn(t *testing.T) {
+	defer i18n.SetLanguage(i18n.Tag())
+	p := theme.Light()
+	now := time.Now()
+	reset := now.AddDate(0, 0, 7).Format(time.RFC3339)
+	q := api.GatewayQuotaCard{Name: "Demo", Windows: []api.GatewayQuotaWindow{
+		{Name: "7 days", Used: 24, ResetsAt: reset},
+		{Name: "Credits", Display: "625 / 10000", Used: 6.25},
+		{Name: "Requests", Text: "4 / 20"},
+		{Name: "Tab", Unlimited: true},
+	}}
+	for _, lang := range []string{"en", "zh-CN"} {
+		i18n.SetLanguage(lang)
+		for _, width := range []float32{124, 295, 296, 308, 324, 344, 504} {
+			t.Run(fmt.Sprintf("%s/%.0f", lang, width), func(t *testing.T) {
+				tt := ui.NewTester(func(c *ui.Context) {
+					ui.Column(c).AlignItems(ui.Start).Children(func() {
+						sGroup(c, p, "", func() { gwQuotaCard(c, p, 0, &q) }).Width(width)
+					})
+				}, 600, 500)
+				tt.SetRendering(false)
+				tt.Frame()
+				const inset = sgCardPadX + sgRule
+				check := func(label string) ui.Rect {
+					t.Helper()
+					r, ok := tt.Find(label)
+					if !ok || r.W <= 0 || r.H <= 0 || r.X < inset-1 || r.X+r.W > width-inset+1 {
+						t.Errorf("%q outside the card's content [%d, %.0f]: %+v", label, inset, width-inset, r)
+					}
+					return r
+				}
+				for _, w := range q.Windows {
+					name, left := check(gwQuotaWindowName(w)), check(gwQuotaWindowLeft(w))
+					if width <= 295 && left.Y < name.Y+name.H {
+						t.Errorf("%q: expected the figure below the name, got %+v and %+v", w.Name, name, left)
+					}
+					if width >= 296 && w.ResetsAt == "" && name.Y != left.Y {
+						t.Errorf("%q wrapped with room to spare", w.Name)
+					}
+					if w.ResetsAt != "" {
+						at := check(brOaClT("resetsAt", "resets {{time}}", "time", brOaResetTime(reset, now)))
+						if at.Y < left.Y+left.H && at.X < left.X+left.W {
+							t.Errorf("reset overlaps the figure: %+v and %+v", at, left)
+						}
+						if width == 504 && (name.Y != left.Y || left.Y != at.Y) {
+							t.Error("name, figure and reset should share a line in a wide card")
+						}
+					}
+				}
+			})
+		}
+	}
 }
 
 func TestGwQuotaWhyIsTranslated(t *testing.T) {
