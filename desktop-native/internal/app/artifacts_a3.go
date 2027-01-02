@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
@@ -174,31 +175,89 @@ func artIsLoopbackURL(u string) bool {
 	return h == "localhost" || strings.HasSuffix(h, ".localhost") || h == "0.0.0.0" || h == "::1" || strings.HasPrefix(h, "127.")
 }
 
-// artA3TermURLAt is the http(s) URL under col, or "": the run of
-// non-space cells around col from its scheme, less trailing punctuation
-// (xterm's web-links regex stops at spaces and quotes).
-func artA3TermURLAt(l *vtLine, col int) string {
+func vtCellIsWideCont(l *vtLine, x int) bool {
+	return x > 0 && x < len(l.Cells) && l.Cells[x].W == 0 && l.Cells[x].R == 0 && l.Cells[x-1].W == 2
+}
+
+// artTermURLStopRune reports whether r ends a URL run in the terminal grid:
+// blank/placeholder cells, whitespace, ASCII delimiters, and CJK punctuation
+// (matching iOS/Android WebLinks).
+func artTermURLStopRune(r rune) bool {
+	return r == 0 || r == vtPlaceholder || unicode.IsSpace(r) ||
+		strings.ContainsRune("\"'<>`，。！？；：、（）【】《》「」『』“”‘’〔〕〈〉［］｛｝", r)
+}
+
+type termURLSpan struct {
+	byteStart, byteEnd int
+	cellStart, cellEnd int
+}
+
+// artA3TermURLRange returns the cell range [c0, c1) and text of the http(s)
+// URL under col, or (0, 0, "") if col is not inside one.
+func artA3TermURLRange(l *vtLine, col int) (int, int, string) {
 	if l == nil || col < 0 || col >= len(l.Cells) {
-		return ""
+		return 0, 0, ""
 	}
-	stop := func(r rune) bool { return r == 0 || r == ' ' || strings.ContainsRune("\"'<>`", r) }
-	if stop(l.Cells[col].R) {
-		return ""
+	if vtCellIsWideCont(l, col) {
+		col--
 	}
-	c0, c1 := col, col+1
-	for c0 > 0 && !stop(l.Cells[c0-1].R) {
-		c0--
+	if artTermURLStopRune(l.Cells[col].R) {
+		return 0, 0, ""
 	}
-	for c1 < len(l.Cells) && !stop(l.Cells[c1].R) {
+	c0 := col
+	for c0 > 0 {
+		prev := c0 - 1
+		if vtCellIsWideCont(l, prev) {
+			if artTermURLStopRune(l.Cells[prev-1].R) {
+				break
+			}
+			c0 = prev - 1
+			continue
+		}
+		if artTermURLStopRune(l.Cells[prev].R) {
+			break
+		}
+		c0 = prev
+	}
+	c1 := col
+	for c1 < len(l.Cells) {
+		if vtCellIsWideCont(l, c1) {
+			c1++
+			continue
+		}
+		if artTermURLStopRune(l.Cells[c1].R) {
+			break
+		}
 		c1++
 	}
 	var b strings.Builder
-	at := 0 // byte offset of col in the run
+	spans := make([]termURLSpan, 0, c1-c0)
+	at := -1
 	for x := c0; x < c1; x++ {
+		if vtCellIsWideCont(l, x) {
+			continue
+		}
+		bs := b.Len()
 		if x == col {
-			at = b.Len()
+			at = bs
 		}
 		b.WriteRune(l.Cells[x].R)
+		if l.Cells[x].Comb != "" {
+			b.WriteString(l.Cells[x].Comb)
+		}
+		ce := x + 1
+		if x+1 < c1 && vtCellIsWideCont(l, x+1) {
+			ce = x + 2
+		}
+		spans = append(spans, termURLSpan{
+			byteStart: bs,
+			byteEnd:   b.Len(),
+			cellStart: x,
+			cellEnd:   ce,
+		})
+	}
+	if at < 0 {
+		return 0, 0, ""
 	}
 	run := b.String()
 	start := -1
@@ -215,11 +274,32 @@ func artA3TermURLAt(l *vtLine, col int) string {
 		}
 	}
 	if start < 0 {
-		return ""
+		return 0, 0, ""
 	}
 	u := strings.TrimRight(run[start:], ".,;:!?)]}")
-	if at >= start+len(u) || strings.HasSuffix(u, "://") {
-		return ""
+	end := start + len(u)
+	if at >= end || strings.HasSuffix(u, "://") {
+		return 0, 0, ""
 	}
+	linkC0, linkC1 := -1, -1
+	for _, sp := range spans {
+		if linkC0 < 0 && sp.byteEnd > start {
+			linkC0 = sp.cellStart
+		}
+		if sp.byteStart < end {
+			linkC1 = sp.cellEnd
+		}
+	}
+	if linkC0 < 0 || linkC1 <= linkC0 {
+		return 0, 0, ""
+	}
+	return linkC0, linkC1, u
+}
+
+// artA3TermURLAt is the http(s) URL under col, or "": the run of
+// non-space cells around col from its scheme, less trailing punctuation
+// (xterm's web-links regex stops at spaces and quotes).
+func artA3TermURLAt(l *vtLine, col int) string {
+	_, _, u := artA3TermURLRange(l, col)
 	return u
 }

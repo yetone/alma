@@ -36,6 +36,185 @@ func TestA3TermURLAt(t *testing.T) {
 	}
 }
 
+func TestA3TermURLAtCJKAndWideCells(t *testing.T) {
+	vtLineOf := func(cols int, text string) *vtLine {
+		vt := newVT(cols, 2)
+		vt.Write([]byte(text))
+		return vt.AbsLine(0)
+	}
+
+	t.Run("trailing and surrounding CJK punctuation excluded", func(t *testing.T) {
+		cases := []struct {
+			name        string
+			line        string
+			wantURL     string
+			wantC0      int
+			wantC1      int
+			outsideCols []int
+		}{
+			{
+				name:        "colon and ideographic period",
+				line:        "服务已启动：http://localhost:5173。",
+				wantURL:     "http://localhost:5173",
+				wantC0:      12,
+				wantC1:      33,
+				outsideCols: []int{0, 1, 10, 11, 33, 34, 35},
+			},
+			{
+				name:        "fullwidth parentheses",
+				line:        "预览（http://127.0.0.1:8080/）已就绪",
+				wantURL:     "http://127.0.0.1:8080/",
+				wantC0:      6,
+				wantC1:      28,
+				outsideCols: []int{0, 4, 5, 28, 29, 30, 31},
+			},
+			{
+				name:        "fullwidth comma",
+				line:        "http://localhost:3000/app，继续",
+				wantURL:     "http://localhost:3000/app",
+				wantC0:      0,
+				wantC1:      25,
+				outsideCols: []int{25, 26, 27, 28},
+			},
+			{
+				name:        "corner brackets",
+				line:        "「https://example.com/a」",
+				wantURL:     "https://example.com/a",
+				wantC0:      2,
+				wantC1:      23,
+				outsideCols: []int{0, 1, 23, 24},
+			},
+			{
+				name:        "lenticular brackets",
+				line:        "【https://example.com/b】",
+				wantURL:     "https://example.com/b",
+				wantC0:      2,
+				wantC1:      23,
+				outsideCols: []int{0, 1, 23, 24},
+			},
+			{
+				name:        "book title marks",
+				line:        "《https://example.com/c》",
+				wantURL:     "https://example.com/c",
+				wantC0:      2,
+				wantC1:      23,
+				outsideCols: []int{0, 1, 23, 24},
+			},
+			{
+				name:        "smart quotes and fullwidth question",
+				line:        "“https://example.com/d”？",
+				wantURL:     "https://example.com/d",
+				wantC0:      1,
+				wantC1:      22,
+				outsideCols: []int{0, 22, 23, 24},
+			},
+			{
+				name:        "ideographic space",
+				line:        "http://localhost:5173　下一个",
+				wantURL:     "http://localhost:5173",
+				wantC0:      0,
+				wantC1:      21,
+				outsideCols: []int{21, 22, 23},
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				l := vtLineOf(80, tc.line)
+				for col := tc.wantC0; col < tc.wantC1; col++ {
+					if got := artA3TermURLAt(l, col); got != tc.wantURL {
+						t.Fatalf("col %d: artA3TermURLAt = %q, want %q", col, got, tc.wantURL)
+					}
+					c0, c1, u := w1TermLinkRange(l, col)
+					if c0 != tc.wantC0 || c1 != tc.wantC1 || u != tc.wantURL {
+						t.Fatalf("col %d: w1TermLinkRange = (%d, %d, %q), want (%d, %d, %q)", col, c0, c1, u, tc.wantC0, tc.wantC1, tc.wantURL)
+					}
+				}
+				for _, col := range tc.outsideCols {
+					if got := artA3TermURLAt(l, col); got != "" {
+						t.Fatalf("outside col %d: artA3TermURLAt = %q, want empty", col, got)
+					}
+					if c0, c1, u := w1TermLinkRange(l, col); u != "" || c0 != 0 || c1 != 0 {
+						t.Fatalf("outside col %d: w1TermLinkRange = (%d, %d, %q), want empty", col, c0, c1, u)
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("Chinese URL path spans all wide cells", func(t *testing.T) {
+		const want = "https://zh.wikipedia.org/wiki/北京大学"
+		// 30 ASCII cells + 4 wide chars (8 cells) = 38 cells [0, 38).
+		l := vtLineOf(80, want)
+		for col := 0; col < 38; col++ {
+			if got := artA3TermURLAt(l, col); got != want {
+				t.Fatalf("col %d: artA3TermURLAt = %q, want %q", col, got, want)
+			}
+			c0, c1, u := w1TermLinkRange(l, col)
+			if c0 != 0 || c1 != 38 || u != want {
+				t.Fatalf("col %d: w1TermLinkRange = (%d, %d, %q), want (0, 38, %q)", col, c0, c1, u, want)
+			}
+		}
+		if got := artA3TermURLAt(l, 38); got != "" {
+			t.Fatalf("trailing blank col 38: got %q, want empty", got)
+		}
+	})
+
+	t.Run("glued CJK prefix and trailing ASCII plus CJK punctuation", func(t *testing.T) {
+		const want = "https://zh.wikipedia.org/wiki/北京大学"
+		// "请访问" = 6 cells [0,6); URL = 38 cells [6,44); ").。" follows.
+		l := vtLineOf(80, "请访问"+want+").。")
+		for col := 0; col < 6; col++ {
+			if got := artA3TermURLAt(l, col); got != "" {
+				t.Fatalf("prefix col %d: got %q, want empty", col, got)
+			}
+		}
+		for col := 6; col < 44; col++ {
+			c0, c1, u := w1TermLinkRange(l, col)
+			if c0 != 6 || c1 != 44 || u != want {
+				t.Fatalf("col %d: w1TermLinkRange = (%d, %d, %q), want (6, 44, %q)", col, c0, c1, u, want)
+			}
+		}
+		for col := 44; col < 48; col++ {
+			if got := artA3TermURLAt(l, col); got != "" {
+				t.Fatalf("trailing col %d: got %q, want empty", col, got)
+			}
+		}
+	})
+
+	t.Run("wide character at exact right edge of line", func(t *testing.T) {
+		const want = "https://zh.wikipedia.org/wiki/北京大学"
+		l := vtLineOf(38, want)
+		c0, c1, u := w1TermLinkRange(l, 37) // right half of "学" at last column
+		if c0 != 0 || c1 != 38 || u != want {
+			t.Fatalf("last col 37: got (%d, %d, %q), want (0, 38, %q)", c0, c1, u, want)
+		}
+	})
+
+	t.Run("middle dot and combining mark in URL preserved", func(t *testing.T) {
+		const wiki = "https://zh.wikipedia.org/wiki/阿尔伯特·爱因斯坦"
+		l := vtLineOf(80, wiki+"。")
+		if got := artA3TermURLAt(l, 35); got != wiki {
+			t.Fatalf("middle dot URL: got %q, want %q", got, wiki)
+		}
+
+		const comb = "https://example.com/cafe\u0301"
+		lc := vtLineOf(80, comb+"。")
+		c0, c1, u := w1TermLinkRange(lc, 23)
+		if c0 != 0 || c1 != 24 || u != comb {
+			t.Fatalf("combining mark URL: got (%d, %d, %q), want (0, 24, %q)", c0, c1, u, comb)
+		}
+	})
+
+	t.Run("bare scheme before CJK punctuation ignored", func(t *testing.T) {
+		l := vtLineOf(40, "http://。")
+		for col := 0; col < 9; col++ {
+			if got := artA3TermURLAt(l, col); got != "" {
+				t.Fatalf("col %d: got %q, want empty", col, got)
+			}
+		}
+	})
+}
+
 func TestA3PopupURLOK(t *testing.T) {
 	for u, want := range map[string]bool{
 		"https://a.b": true, "HTTP://a.b": true, "file:///tmp/x.html": true,

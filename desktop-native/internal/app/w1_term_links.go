@@ -5,7 +5,6 @@ package app
 // artA3TermLinkClick (artifacts_a3.go).
 
 import (
-	"strings"
 	"sync"
 
 	"github.com/egoist/mygo/ui"
@@ -41,31 +40,7 @@ func w1TermSetLink(ss *artTermSession, l w1TermLink, ok bool) {
 
 // w1TermLinkRange is artA3TermURLAt with the URL's cells.
 func w1TermLinkRange(l *vtLine, col int) (int, int, string) {
-	u := artA3TermURLAt(l, col)
-	if u == "" {
-		return 0, 0, ""
-	}
-	stop := func(r rune) bool { return r == 0 || r == ' ' || strings.ContainsRune("\"'<>`", r) }
-	c0 := col
-	for c0 > 0 && !stop(l.Cells[c0-1].R) {
-		c0--
-	}
-	// the run's cells from c0, one rune each; the URL starts where its
-	// text does at or before col
-	var b strings.Builder
-	idx := []int{}
-	for x := c0; x < len(l.Cells) && !stop(l.Cells[x].R); x++ {
-		idx = append(idx, x)
-		b.WriteRune(l.Cells[x].R)
-	}
-	runes := []rune(b.String())
-	ur := []rune(u)
-	for s := col - c0; s >= 0; s-- {
-		if s+len(ur) <= len(runes) && string(runes[s:s+len(ur)]) == u && s+len(ur) > col-c0 {
-			return idx[s], idx[s+len(ur)-1] + 1, u
-		}
-	}
-	return 0, 0, ""
+	return artA3TermURLRange(l, col)
 }
 
 // w1TermHover tracks the link under the pointer (no button held, the
