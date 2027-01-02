@@ -252,7 +252,8 @@ func (a *App) botRoomPut(threadID string, room *api.BotRoom) {
 // room for all of them. The faces stand in for the names here, so they keep
 // their looks: one that thinks has the pulsing dot on it and its name in full
 // ink, and those that won't answer (the room is paused, the bot is off) are
-// dim. A click opens the bot in Settings.
+// dim. A click opens the bot's room lane when it has one, else the bot in
+// Settings.
 func (a *App) botRoomMemberChip(c *ui.Context, p *theme.Palette, room *api.BotRoom, m *api.BotRoomMember, thinks, named bool) {
 	label := m.Name + botRoomRoleSuffix(room.Mode, m.Role)
 	chip := ui.ButtonBase(c.Key("rm-mem-" + m.BotID)).Height(roomBarCell).Radius(radiusMd).AlignItems(ui.Center).Shrink(0).Label(label)
@@ -273,7 +274,11 @@ func (a *App) botRoomMemberChip(c *ui.Context, p *theme.Palette, room *api.BotRo
 	fg = fadeColor(chip, fgKey{}, fg, hoverDuration)
 	mgPress(chip, .97, chip.Pressed())
 	if chip.Clicked() {
-		a.botsOpenEditor(m.BotID) // its model and the rest
+		if m.LaneThreadID != "" {
+			a.openBotLane(m.LaneThreadID, room.ThreadID, m.BotID, m.Name, room.Title)
+		} else {
+			a.botsOpenEditor(m.BotID) // its model and the rest
+		}
 	}
 	tipName := ""
 	if !named {
@@ -431,7 +436,11 @@ func (a *App) botRoomMembersPopover(c *ui.Context, p *theme.Palette, room *api.B
 							a.botRoomCall(tid, func(cl *api.Client) (*api.BotRoom, error) { return cl.RemoveRoomMember(a.ctx, tid, id) })
 						case row:
 							a.bots.roomMemberAddOpen = ""
-							a.botsOpenEditor(m.BotID)
+							if m.LaneThreadID != "" {
+								a.openBotLane(m.LaneThreadID, tid, m.BotID, m.Name, room.Title)
+							} else {
+								a.botsOpenEditor(m.BotID)
+							}
 						}
 					}
 					if len(others) > 0 {

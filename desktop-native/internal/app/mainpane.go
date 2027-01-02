@@ -98,6 +98,7 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 					a.qq2006ThreadTools(c, p, ts)
 				}
 				a.botRoomBanner(c, p, ts)                                 // bots_chat.go: multi-bot room header & Goal Board
+				a.botLaneBanner(c, p, ts)                                 // bots_lane.go: a room member's hidden lane header
 				a.chatOrBotIM(c, p, ts)                                   // bots_im.go: a bot room's or a bot DM's bubble stream
 				col := ui.Column(c).Shrink(0).Padding(0, 9.1, 9.75, 9.75) // p1: pb-3 is 9.75 (was 9.8)
 				if !a.qwQuickChat() {
@@ -116,7 +117,9 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 					if !a.lgSquadBar(c, p, leadAlmaRef(ts.id), 0) { // lg_battle.go
 						a.leadStrip(c, p, leadAlmaRef(ts.id), 0) // lead_ui.go
 					}
-					a.composer(c, p, false)
+					if !a.isBotLane(ts.id) { // a lane is read-only: no composer
+						a.composer(c, p, false)
+					}
 				})
 			})
 		})
@@ -197,7 +200,7 @@ func (a *App) chatShowsLoadState(ts *threadState) bool {
 	if ts.data == nil {
 		return true
 	}
-	return len(ts.data.Messages) == 0 && !a.generating[ts.id] && (ts.gaveUp || (ts.err != "" && ts.fetching == 0))
+	return len(ts.data.Messages) == 0 && !a.threadGenerating(ts) && (ts.gaveUp || (ts.err != "" && ts.fetching == 0))
 }
 
 func (a *App) chat(c *ui.Context, p *theme.Palette, ts *threadState) {
@@ -220,7 +223,7 @@ func (a *App) chat(c *ui.Context, p *theme.Palette, ts *threadState) {
 	if skip := ux34SkipCount(ts, len(msgs)); skip > 0 {
 		msgs = msgs[skip:]
 	}
-	generating := a.generating[ts.id]
+	generating := a.threadGenerating(ts)
 	a.fa7RetroListGap(c, ts) // fa7_retro.go
 	// lead_ui.go: Led by, Continued from / in
 	a.leadBannersView(c, p, leadAlmaRef(ts.id), 9.75, 9.75)
@@ -660,7 +663,7 @@ func (a *App) versionNav(c *ui.Context, p *theme.Palette, ts *threadState, m *ap
 		return
 	}
 	btn := ghostIcon{w: 19.5, radius: radiusMd, icon: 11.4, fg: p.MutedForeground}
-	busy := a.generating[ts.id]
+	busy := a.threadGenerating(ts)
 	ui.Row(c.Key("msg-versions")).AlignItems(ui.Center).Shrink(0).Children(func() {
 		b := btn
 		b.disabled = *vi <= 0 || busy

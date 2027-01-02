@@ -8299,6 +8299,10 @@
             "hideGoal": "Hide Goal",
             "showGoal": "Show Goal"
         },
+        "lane": {
+            "title": "Room lane · {{bot}} · {{room}}",
+            "backToRoom": "← Back to room"
+        },
         "goal": {
             "title": "Goal: {{title}}",
             "start": "Start Goal",

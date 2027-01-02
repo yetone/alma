@@ -66,6 +66,12 @@ type botsState struct {
 	// roomCreate is a room's "Create bot…" dialog (bots_room_create.go).
 	roomCreate botRoomCreate
 	order      botsOrder // bots_order.go
+	// lanes is each opened room lane's room and bot, by lane thread id
+	// (bots_lane.go).
+	lanes map[string]botLaneRef
+	// laneReload is each lane's pending debounced reread, by lane thread id
+	// (bots_lane.go).
+	laneReload map[string]*time.Timer
 }
 
 func (a *App) botsEnsureMaps() {
@@ -84,6 +90,12 @@ func (a *App) botsEnsureMaps() {
 	}
 	if a.bots.imW == nil {
 		a.bots.imW = map[string]float32{}
+	}
+	if a.bots.lanes == nil {
+		a.bots.lanes = map[string]botLaneRef{}
+	}
+	if a.bots.laneReload == nil {
+		a.bots.laneReload = map[string]*time.Timer{}
 	}
 }
 
@@ -183,14 +195,21 @@ func (a *App) botsOnEvent(ev api.Event) {
 			ThreadID       string    `json:"threadId"`
 			ThinkingBotIDs *[]string `json:"thinkingBotIds"`
 		}
-		if ev.Type == "room_state_changed" && json.Unmarshal(ev.Data, &d) == nil && d.ThreadID != "" && d.ThinkingBotIDs != nil {
-			a.bots.thinking[d.ThreadID] = *d.ThinkingBotIDs
-			a.bots.thinkingAt[d.ThreadID] = time.Now()
+		if json.Unmarshal(ev.Data, &d) == nil && d.ThreadID != "" && ev.Type == "room_state_changed" {
+			if d.ThinkingBotIDs != nil {
+				a.bots.thinking[d.ThreadID] = *d.ThinkingBotIDs
+				a.bots.thinkingAt[d.ThreadID] = time.Now()
+			}
+			a.botLaneRoomActivity(d.ThreadID)
 		}
 		a.bots.dirty = true
 		a.botsRefresh()
 		if st, ok := a.sw.pages["bots"].(*botsSettingsState); ok {
 			st.stale = true
+		}
+	case "message_added":
+		if id := ev.ThreadID(); id != "" {
+			a.botLaneRoomActivity(id)
 		}
 	case "thread_generating":
 		var d struct {
@@ -210,6 +229,7 @@ func (a *App) botsOnEvent(ev api.Event) {
 					a.bots.thinkingAt[d.ID] = time.Now()
 				}
 			}
+			a.botLaneRoomActivity(d.ID)
 		}
 	}
 }

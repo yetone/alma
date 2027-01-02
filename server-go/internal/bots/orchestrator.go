@@ -19,15 +19,16 @@ import (
 
 // BotRoomMemberView is a bot participating in a collaborative Room.
 type BotRoomMemberView struct {
-	BotID       string  `json:"botId"`
-	Slug        string  `json:"slug"`
-	Name        string  `json:"name"`
-	Avatar      *string `json:"avatar,omitempty"`
-	Color       string  `json:"color"`
-	Description string  `json:"description"`
-	Role        string  `json:"role"` // lead | member | reviewer
-	Enabled     bool    `json:"enabled"`
-	JoinedAt    string  `json:"joinedAt"`
+	BotID        string  `json:"botId"`
+	Slug         string  `json:"slug"`
+	Name         string  `json:"name"`
+	Avatar       *string `json:"avatar,omitempty"`
+	Color        string  `json:"color"`
+	Description  string  `json:"description"`
+	Role         string  `json:"role"` // lead | member | reviewer
+	Enabled      bool    `json:"enabled"`
+	JoinedAt     string  `json:"joinedAt"`
+	LaneThreadID string  `json:"laneThreadId,omitempty"`
 }
 
 // BotRoomRuntime is a Room's live state. Every member thinks on its own,
@@ -390,6 +391,12 @@ func (o *Orchestrator) GetRoom(ctx context.Context, threadID string) (*BotRoomSu
 	if err != nil {
 		return nil, err
 	}
+	// Each member's hidden lane thread (postmortem 415: no cursor is open
+	// here, so RoomLanes can read on a pool of one).
+	var lanes map[string]string
+	if host := o.getHost(); host != nil {
+		lanes = host.RoomLanes(ctx, threadID)
+	}
 	r.Members = []BotRoomMemberView{}
 	for _, m := range roster {
 		bot, _ := o.Registry.GetBot(ctx, m.botID)
@@ -403,7 +410,7 @@ func (o *Orchestrator) GetRoom(ctx context.Context, threadID string) (*BotRoomSu
 		r.Members = append(r.Members, BotRoomMemberView{
 			BotID: bot.ID, Slug: bot.Slug, Name: bot.Name, Avatar: bot.Avatar,
 			Color: bot.Color, Description: bot.Description, Role: role,
-			Enabled: bot.Enabled, JoinedAt: m.joinedAt,
+			Enabled: bot.Enabled, JoinedAt: m.joinedAt, LaneThreadID: lanes[bot.ID],
 		})
 	}
 	r.Goal, _ = o.Goals.GetActiveGoal(ctx, threadID)

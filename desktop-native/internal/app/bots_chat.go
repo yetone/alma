@@ -13,7 +13,8 @@ import (
 )
 
 // botAuthorBadge renders the bot identity header above an assistant message
-// whenever metadata.botAuthor is set (Bot Rooms, custom Bot DMs, Team).
+// whenever metadata.botAuthor is set (Bot Rooms, custom Bot DMs, Team). In a
+// room, clicking it opens that bot's lane thread.
 func (a *App) botAuthorBadge(c *ui.Context, p *theme.Palette, m *api.Message, streaming, last bool) {
 	if m.Role() != "assistant" {
 		return
@@ -31,7 +32,8 @@ func (a *App) botAuthorBadge(c *ui.Context, p *theme.Palette, m *api.Message, st
 		seed = ba.Name
 	}
 	a.botPicNeed(ba.Avatar)
-	ui.Row(c.Key("bot-author-"+m.ID)).Padding(0, 13, 0, 13).Margin(0, 0, 3.25, 0).Gap(6).AlignItems(ui.Center).Children(func() {
+	laneID, room, canOpenLane := a.botAuthorLane(ba)
+	body := func() {
 		botAvatarLive(c.Key("av"), p, ba.Avatar, colorHex, seed, 18, a.botMessageMood(m, streaming, last), "msg-"+m.ID, false)
 		ui.Text(c, ba.Name).FontSize(textXs).FontWeight(600).LineHeight(lhXs).TextColor(p.Foreground).Unselectable()
 		// What wrote it, once the server says; the handle before that.
@@ -42,7 +44,21 @@ func (a *App) botAuthorBadge(c *ui.Context, p *theme.Palette, m *api.Message, st
 		if by != "" {
 			ui.Text(c, by).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0).Unselectable()
 		}
-	})
+	}
+	if canOpenLane {
+		b := ui.ButtonBase(c.Key("bot-author-"+m.ID)).Padding(0, 13, 0, 13).Margin(0, 0, 3.25, 0).Gap(6).AlignItems(ui.Center).Radius(radiusMd).Label(ba.Name)
+		if b.Hovered() {
+			b.Background(rowHover(p))
+		}
+		b.Transition(colorFade(hoverDuration))
+		mgPress(b, .97, b.Pressed())
+		if b.Clicked() {
+			a.openBotLane(laneID, room.ThreadID, ba.BotID, ba.Name, room.Title)
+		}
+		b.Children(body)
+		return
+	}
+	ui.Row(c.Key("bot-author-"+m.ID)).Padding(0, 13, 0, 13).Margin(0, 0, 3.25, 0).Gap(6).AlignItems(ui.Center).Children(body)
 }
 
 // botTypingBanner is the speaking capsule above the composer, in a bot room
@@ -59,20 +75,44 @@ func (a *App) botTypingBanner(c *ui.Context, p *theme.Palette, ts *threadState) 
 	}
 	// A room is at work while a member thinks: the members think in threads
 	// of their own, and a server from before postmortem 539 leaves the room
-	// out of generating_snapshot.
+	// out of generating_snapshot. A lane page follows its own bot's thinking.
 	room := a.botRoomFor(ts.id)
-	if room == nil && !a.generating[ts.id] {
+	var lane botLaneRef
+	isLane := false
+	if room == nil {
+		lane, isLane = a.botLaneFor(ts.id)
+		if isLane {
+			room = a.botRoomFor(lane.RoomID)
+		}
+	}
+	if room == nil && !a.generating[ts.id] && !isLane {
 		return
 	}
 	var who []api.BotAuthorMeta
-	if room != nil {
+	switch {
+	case isLane:
+		if !a.threadGenerating(ts) {
+			return
+		}
+		if room != nil {
+			if ba, ok := a.botCapsuleAuthor(room, lane.BotID); ok {
+				who = append(who, ba)
+			}
+		} else if b := a.botByID(lane.BotID); b != nil {
+			who = append(who, botAuthorMetaOf(b))
+		} else if lane.BotName != "" {
+			who = append(who, api.BotAuthorMeta{BotID: lane.BotID, Name: lane.BotName})
+		}
+	case room != nil:
 		for _, id := range a.botRoomThinking(room) {
 			if ba, ok := a.botCapsuleAuthor(room, id); ok {
 				who = append(who, ba)
 			}
 		}
-	} else if ba := a.bots.speaking[ts.id]; ba != nil && ba.Name != "" {
-		who = []api.BotAuthorMeta{*ba}
+	default:
+		if ba := a.bots.speaking[ts.id]; ba != nil && ba.Name != "" {
+			who = []api.BotAuthorMeta{*ba}
+		}
 	}
 	if len(who) == 0 {
 		return
