@@ -12,7 +12,7 @@ import { localOverflowArchivePath } from './overflowStore';
 import { localCompactionArchivePath } from '../compaction-archive';
 import { imageNotLoadedNotice, modelCanSeeImages } from './toolHooks';
 import { tagNativeTool } from './nativeTool';
-import { MAX_TEXT_READ_LINES as MAX_LINES, MAX_TEXT_READ_BYTES as MAX_BYTES, readTextPage } from './readTextPage';
+import { MAX_TEXT_READ_LINES as MAX_LINES, MAX_TEXT_READ_BYTES as MAX_BYTES, readTextPage, readTextPageFromFile } from './readTextPage';
 
 const execFileAsync = promisify(execFile);
 
@@ -99,13 +99,14 @@ export const readTool = tool({
             return await readImageForModel(resolved, imageMime);
         }
 
-        const buffer = archive ? await fs.readFile(archive) : await wfsReadFile(resolved);
-        return readTextPage(
-            buffer.toString('utf8'),
-            offset,
-            limit,
-            isHashlineEnabled() ? (line, number) => `${number}#${computeLineHash(number, line)}:${line}` : undefined
-        );
+        const formatLine = isHashlineEnabled() ? (line: string, number: number) => `${number}#${computeLineHash(number, line)}:${line}` : undefined;
+        // Remote workspaces still fetch through the daemon in one call; a local
+        // file is read in pieces so one page of a huge log never holds the log.
+        if (!archive && getWorkspaceHostId()) {
+            const buffer = await wfsReadFile(resolved);
+            return readTextPage(buffer.toString('utf8'), offset, limit, formatLine);
+        }
+        return readTextPageFromFile(archive ?? resolved, offset, limit, formatLine);
     },
     // Multimodal models "see" tool results as a list of content blocks.
     // AI SDK v6 routes this through `toModelOutput`, which produces a
