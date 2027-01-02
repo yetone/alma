@@ -143,7 +143,15 @@ func expectChat(t *testing.T, file string, page *herdrtranscript.Page, models bo
 	if err != nil {
 		t.Fatal(err)
 	}
-	return jsonx.MarshalString(obj("session_id", "sess-1", "page", page.JS(), "queued", herdrtranscript.QueueJS(q), "todos", herdrtranscript.TodosJS(todos), "settings", st.JS(m), "home", home(), "file", file))
+	turnStartedAt, err := tr.LatestTurnStart(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp := obj("session_id", "sess-1", "page", page.JS(), "queued", herdrtranscript.QueueJS(q), "todos", herdrtranscript.TodosJS(todos), "settings", st.JS(m), "home", home(), "file", file)
+	if turnStartedAt != "" {
+		resp.Set("turn_started_at", turnStartedAt)
+	}
+	return jsonx.MarshalString(resp)
 }
 
 func TestB83Chat(t *testing.T) {
@@ -191,8 +199,29 @@ func TestB83Chat(t *testing.T) {
 	st, _ := piTr.AgentSettings()
 	todos, _ := piTr.LatestTodos()
 	want := jsonx.MarshalString(obj("session_id", "sess-1", "page", piPage.JS(), "queued", herdrtranscript.QueueJS(q), "todos", herdrtranscript.TodosJS(todos), "settings", st.JS(nil), "home", home(), "file", pi))
-	if got := b83Get(t, reg, "/api/herdr/chat?pane=p1"); got != want || strings.Contains(got, `"models"`) {
+	if got := b83Get(t, reg, "/api/herdr/chat?pane=p1"); got != want || strings.Contains(got, `"models"`) || strings.Contains(got, `"turn_started_at"`) {
 		t.Fatalf("pi: %s\nwant %s", got, want)
+	}
+}
+
+func TestB83ChatTurnStartedAtPastTail(t *testing.T) {
+	reg, _, answer, _ := b83Setup(t)
+	pad := strings.Repeat("x", 1200)
+	var b strings.Builder
+	b.WriteString(`{"step_index":0,"type":"USER_INPUT","created_at":"2026-11-12T05:00:00Z","content":"<USER_REQUEST>\nlong agy task\n</USER_REQUEST>"}` + "\n")
+	for i := 1; i <= 80; i++ {
+		b.WriteString(`{"step_index":` + strconv.Itoa(i) + `,"type":"PLANNER_RESPONSE","created_at":"2026-11-12T05:01:00Z","content":"` + pad + `"}` + "\n")
+	}
+	agyFile := filepath.Join(t.TempDir(), "transcript.jsonl")
+	write(t, agyFile, b.String())
+	answer[0], answer[1] = agyFile, "agy"
+
+	got := b83Get(t, reg, "/api/herdr/chat?pane=p1&limit=5")
+	if !strings.Contains(got, `"turn_started_at":"2026-11-12T05:00:00Z"`) {
+		t.Fatalf("expected turn_started_at in response, got: %s", got)
+	}
+	if strings.Contains(got, `"kind":"user"`) {
+		t.Fatalf("expected user item to be outside the 5-item tail page, got: %s", got)
 	}
 }
 

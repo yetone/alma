@@ -152,7 +152,8 @@ func (s *Service) chatPage(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 			return readFailed(w, r, err)
 		}
 	}
-	if _, hasBefore := q["before"]; !hasBefore {
+	_, hasBefore := q["before"]
+	if !hasBefore {
 		if since, ok := queryInt(q, "since"); ok && !math.IsInf(since, 0) {
 			if page, err = t.ReadSince(offsetOf(since), 2000, 32<<20); err != nil {
 				return readFailed(w, r, err)
@@ -168,6 +169,14 @@ func (s *Service) chatPage(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 		if _, err := herdrtranscript.SettleBackgroundSubagents(t.Path, page.Items, s.clock()); err != nil {
 			return readFailed(w, r, err)
 		}
+	}
+	var turnHint *herdrtranscript.Page
+	if !hasBefore {
+		turnHint = page
+	}
+	turnStartedAt, err := t.LatestTurnStart(turnHint)
+	if err != nil {
+		return readFailed(w, r, err)
 	}
 	queued, err := t.PendingQueue()
 	if err != nil {
@@ -206,7 +215,7 @@ func (s *Service) chatPage(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	if sessionID, err = branchSession(t, sessionID); err != nil {
 		return readFailed(w, r, err)
 	}
-	httpx.JSON(w, r, http.StatusOK, obj(
+	resp := obj(
 		"session_id", sessionID,
 		"page", page.JS(),
 		"queued", herdrtranscript.QueueJS(queued),
@@ -214,7 +223,11 @@ func (s *Service) chatPage(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 		"settings", settings.JS(models),
 		"home", h,
 		"file", t.Path,
-	))
+	)
+	if turnStartedAt != "" {
+		resp.Set("turn_started_at", turnStartedAt)
+	}
+	httpx.JSON(w, r, http.StatusOK, resp)
 	return nil
 }
 

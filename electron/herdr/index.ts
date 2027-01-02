@@ -6665,6 +6665,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
                 (req.query.before === undefined && Number.isFinite(since) ? found.transcript.readSince(since, 2000) : null) ??
                 found.transcript.readBefore(Number.isFinite(before) ? before : -1, clampInt(req.query.limit, 60, 1, 400));
             if (found.transcript.format === 'claude') settleBackgroundSubagents(found.transcript.path, page.items);
+            const turnStartedAt = found.transcript.latestTurnStart(req.query.before === undefined ? page : null);
             // Messages the user sent while Claude was working that it has not taken in yet.
             const queued = found.transcript.pendingQueue();
             const todos = found.transcript.latestTodos();
@@ -6680,6 +6681,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
                 settings,
                 home: svc.homeFor(pane),
                 file: found.transcript.path,
+                ...(turnStartedAt ? { turn_started_at: turnStartedAt } : {}),
             });
         } catch (err) {
             res.json({ error: { code: 'read_failed', message: err instanceof Error ? err.message : String(err) } });

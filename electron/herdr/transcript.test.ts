@@ -1137,3 +1137,78 @@ describe('latestTodos and extractTodosFromItems', () => {
         }
     });
 });
+
+describe('latestTurnStart', () => {
+    it('finds the turn start before the loaded tail page across Claude, Codex, Pi, and Agy (respecting queued items and rewinds)', () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-turnstart-'));
+        const pad = 'x'.repeat(1600);
+        try {
+            const claudeFile = path.join(root, 'claude.jsonl');
+            fs.writeFileSync(
+                claudeFile,
+                [
+                    JSON.stringify({ type: 'user', uuid: 'u1', timestamp: '2026-11-12T01:00:00.000Z', message: { role: 'user', content: 'long task' } }),
+                    ...Array.from({ length: 80 }, (_, i) =>
+                        JSON.stringify({ type: 'assistant', uuid: `a${i}`, timestamp: '2026-11-12T01:01:00.000Z', message: { role: 'assistant', content: [{ type: 'text', text: pad }] } }),
+                    ),
+                    JSON.stringify({ type: 'attachment', uuid: 'q1', timestamp: '2026-11-12T01:15:00.000Z', attachment: { type: 'queued_command', prompt: 'later' } }),
+                ].join('\n') + '\n',
+            );
+            const claudeTr = new HerdrTranscript(claudeFile, null, false, 'claude');
+            const claudePage = claudeTr.readBefore(-1, 5);
+            expect(claudePage.start).toBeGreaterThan(0);
+            expect(claudePage.items.some(i => i.kind === 'user' && !i.queued)).toBe(false);
+            expect(claudeTr.latestTurnStart(claudePage)).toBe('2026-11-12T01:00:00.000Z');
+
+            const codexFile = path.join(root, 'codex.jsonl');
+            fs.writeFileSync(
+                codexFile,
+                [
+                    JSON.stringify({ timestamp: '2026-11-12T02:00:00.000Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'go' }] } }),
+                    ...Array.from({ length: 80 }, () =>
+                        JSON.stringify({ timestamp: '2026-11-12T02:01:00.000Z', type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: pad }] } }),
+                    ),
+                ].join('\n') + '\n',
+            );
+            const codexTr = new HerdrTranscript(codexFile, null, false, 'codex');
+            const codexPage = codexTr.readBefore(-1, 5);
+            expect(codexPage.start).toBeGreaterThan(0);
+            expect(codexTr.latestTurnStart(codexPage)).toBe('2026-11-12T02:00:00.000Z');
+
+            const piFile = path.join(root, 'pi.jsonl');
+            fs.writeFileSync(
+                piFile,
+                [
+                    JSON.stringify({ type: 'session', id: 's1', cwd: '/work', timestamp: '2026-11-12T03:00:00.000Z' }),
+                    JSON.stringify({ type: 'message', id: 'u1', timestamp: '2026-11-12T03:00:05.000Z', message: { role: 'user', content: [{ type: 'text', text: 'check' }] } }),
+                    ...Array.from({ length: 80 }, (_, i) =>
+                        JSON.stringify({ type: 'message', id: `a${i}`, timestamp: '2026-11-12T03:01:00.000Z', message: { role: 'assistant', content: [{ type: 'text', text: pad }] } }),
+                    ),
+                ].join('\n') + '\n',
+            );
+            const piTr = new HerdrTranscript(piFile, null, false, 'pi');
+            const piPage = piTr.readBefore(-1, 5);
+            expect(piPage.start).toBeGreaterThan(0);
+            expect(piTr.latestTurnStart(piPage)).toBe('2026-11-12T03:00:05.000Z');
+
+            const agyFile = path.join(root, 'agy.jsonl');
+            fs.writeFileSync(
+                agyFile,
+                [
+                    JSON.stringify({ step_index: 0, type: 'USER_INPUT', created_at: '2026-11-12T04:00:00Z', content: '<USER_REQUEST>\ninitial\n</USER_REQUEST>' }),
+                    JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', created_at: '2026-11-12T04:00:01Z', content: 'step 1' }),
+                    JSON.stringify({ step_index: 2, type: 'USER_INPUT', created_at: '2026-11-12T04:05:00Z', content: '<USER_REQUEST>\nabandoned\n</USER_REQUEST>' }),
+                    ...Array.from({ length: 80 }, (_, i) =>
+                        JSON.stringify({ step_index: i + 1, type: 'PLANNER_RESPONSE', created_at: '2026-11-12T04:10:00Z', content: pad }),
+                    ),
+                ].join('\n') + '\n',
+            );
+            const agyTr = new HerdrTranscript(agyFile, null, false, 'agy');
+            const agyPage = agyTr.readBefore(-1, 5);
+            expect(agyPage.start).toBeGreaterThan(0);
+            expect(agyTr.latestTurnStart(agyPage)).toBe('2026-11-12T04:00:00Z');
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
+});

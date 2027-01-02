@@ -449,6 +449,110 @@ export class HerdrTranscript {
     }
 
     /**
+     * Timestamp of the most recent non-queued user message in the transcript.
+     * When `page` reaches the end of the transcript (not a historical `before=`
+     * slice), checks `page.items` first and only scans backwards before
+     * `page.start` when the turn's opening prompt has scrolled past the page.
+     */
+    latestTurnStart(page?: HerdrChatPage | null, maxBytes = 64 * MB): string | undefined {
+        const fromItems = (items: HerdrChatItem[]): string | undefined => {
+            for (let i = items.length - 1; i >= 0; i--) {
+                const it = items[i];
+                if (it.kind === 'user' && !it.queued && it.time) return it.time;
+            }
+            return undefined;
+        };
+        let end = -1;
+        if (page) {
+            const hit = fromItems(page.items);
+            if (hit) return hit;
+            if (page.start <= 0) return undefined;
+            end = page.start;
+        }
+        const fd = fs.openSync(this.path, 'r');
+        try {
+            const size = fs.fstatSync(fd).size;
+            if (end < 0 || end > size) end = completeLinesEnd(fd, size);
+            if (end <= 0) {
+                return this.format === 'agy' ? fromItems(this.agyHead()) : undefined;
+            }
+            const isAgy = this.format === 'agy';
+            const cutAt = isAgy ? this.agyCut(0) : undefined;
+            const words = isAgy ? null : new HerdrTranscript(this.path, null, this.sidechain, this.format);
+            const floor = Math.max(0, end - maxBytes);
+            const maxLine = 32 * MB;
+            let stretch = 64 * 1024;
+            let chunk = stretch;
+            let over = false;
+            while (end > 0 && end > floor) {
+                const lo = Math.max(0, end - chunk);
+                const b = readAt(fd, lo, end - lo);
+                if (over) {
+                    const i = b.lastIndexOf(NEWLINE);
+                    over = i < 0;
+                    end = lo + i + 1;
+                    continue;
+                }
+                let first = 0;
+                if (lo > 0) {
+                    const i = b.subarray(0, Math.max(0, b.length - 1)).indexOf(NEWLINE);
+                    if (i < 0) {
+                        chunk *= 4;
+                        if (chunk > maxLine) {
+                            over = true;
+                            chunk = stretch;
+                            end = lo;
+                        }
+                        continue;
+                    }
+                    first = i + 1;
+                }
+                let hi = b.length > 0 && b[b.length - 1] === NEWLINE ? b.length - 1 : b.length;
+                while (hi >= first) {
+                    const nl = b.subarray(0, hi).lastIndexOf(NEWLINE);
+                    const from = Math.max(first, nl + 1);
+                    if (from < hi) {
+                        const raw = b[hi - 1] === 0x0d ? b.subarray(from, hi - 1) : b.subarray(from, hi);
+                        if (isAgy) {
+                            if (raw.includes('"USER_INPUT"')) {
+                                const step = agyStepOf(raw);
+                                if (step >= 0 && (!cutAt || !cutAt(lo + from, step))) {
+                                    let e: AgyStep | null = null;
+                                    try {
+                                        e = JSON.parse(raw.toString('utf8')) as AgyStep;
+                                    } catch {
+                                        e = null;
+                                    }
+                                    if (e && typeof e === 'object' && e.type === 'USER_INPUT') {
+                                        if (agyTruncated(e)) e = agyFullStep(this.path, e) ?? e;
+                                        const when = typeof e.created_at === 'string' && e.created_at ? e.created_at : undefined;
+                                        if (when && agyUserText(typeof e.content === 'string' ? e.content : '')) return when;
+                                    }
+                                }
+                            }
+                        } else if (raw.includes('"user"') || raw.includes('local_command')) {
+                            try {
+                                const hit = fromItems(words!.parse(raw, null));
+                                if (hit) return hit;
+                            } catch {
+                                // ignore malformed line
+                            }
+                        }
+                    }
+                    hi = from - 1;
+                }
+                end = lo + first;
+                if (stretch < 2 * MB) stretch = Math.min(2 * MB, stretch * 4);
+                chunk = stretch;
+            }
+            if (end === 0 && isAgy) return fromItems(this.agyHead());
+            return undefined;
+        } finally {
+            fs.closeSync(fd);
+        }
+    }
+
+    /**
      * Which branch of an agy conversation the file is on: '' until it was
      * rewound, then a tag that changes with each rewind, so a client holding
      * the abandoned branch starts over (see `parseAgy`).

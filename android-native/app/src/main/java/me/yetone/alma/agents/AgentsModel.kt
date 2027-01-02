@@ -2582,6 +2582,9 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
     /** The session's latest todo list (from `/api/herdr/chat` and `/ws/herdr/chat` `todos`). */
     var todos by mutableStateOf<List<AgentPlan.Step>>(emptyList()); private set
     var hasServerTodos by mutableStateOf(false); private set
+    /** Server-reported timestamp of the latest non-queued user turn, for when
+     *  the turn's opening message has scrolled past the loaded tail page. */
+    private var serverTurnStartedAt by mutableStateOf<java.time.Instant?>(null)
     /** Sent from the phone and shown at once, before the transcript or the
      *  queue has it: a slow tunnel must not make a sent message look lost. */
     var sending by mutableStateOf<List<HerdrChatItem>>(emptyList()); private set
@@ -2901,6 +2904,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                     session = null
                     hasServerTodos = false
                     todos = emptyList()
+                    serverTurnStartedAt = null
                     listed = null
                     // The next session's first message shows on its own,
                     // not under the last session's talk.
@@ -2996,6 +3000,12 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                 } else if (replaced) {
                     todos = emptyList()
                 }
+            }
+            val turnStartedAt = json?.get("turn_started_at")?.string?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() }
+            if (replaced) {
+                serverTurnStartedAt = turnStartedAt
+            } else if (turnStartedAt != null) {
+                serverTurnStartedAt = turnStartedAt
             }
             settings = HerdrAgentSettings.from(json?.get("settings"))
             phase = Phase.Ready
@@ -3550,7 +3560,11 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
      *  the last one there started the turn before: its age stood in the bar
      *  for that moment (5:10, then 0:01). */
     val turnAsked: java.time.Instant?
-        get() = listOfNotNull(items.lastOrNull { it.kind == HerdrChatItem.Kind.User && !it.queued }?.time, asked).maxOrNull()
+        get() {
+            val lastUser = items.lastOrNull { it.kind == HerdrChatItem.Kind.User && !it.queued }
+            val transcriptStart = if (lastUser != null) lastUser.time else serverTurnStartedAt
+            return listOfNotNull(transcriptStart, asked).maxOrNull()
+        }
 
     /** The real message is here, as [id]: the one shown for it goes, and
      *  [sentAs] says it is the same. The transcript may have reworded it (a

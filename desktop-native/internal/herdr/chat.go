@@ -70,6 +70,10 @@ type ChatState struct {
 	Todos       []TodoItem
 	Settings    *AgentSettings
 	Home        string
+	// TurnStartedAt is the server-reported timestamp of the latest non-queued
+	// user message in the session, used when that prompt has scrolled past the
+	// loaded tail page.
+	TurnStartedAt time.Time
 	// Generation is bumped when the history starts over (another session):
 	// the view drops its anchors rather than replay.
 	Generation int
@@ -540,6 +544,7 @@ func (s *ChatStore) loadLatestPage(ctx context.Context, allowSince bool) bool {
 				return
 			}
 			st.Settings = nil
+			st.TurnStartedAt = time.Time{}
 			s.mustReplace, s.sessionID, s.hasServerTodos = true, "", false
 			s.generation++
 			s.startIndex, s.end = 0, 0
@@ -564,6 +569,12 @@ func (s *ChatStore) loadLatestPage(ctx context.Context, allowSince bool) bool {
 		serverTodos = ParseTodos(rawTodos)
 	}
 	settings := ParseAgentSettings(j["settings"])
+	var turnStartedAt time.Time
+	if ts, ok := j["turn_started_at"].(string); ok && ts != "" {
+		if tm, err := time.Parse(time.RFC3339Nano, ts); err == nil {
+			turnStartedAt = tm
+		}
+	}
 	session, _ := j["session_id"].(string)
 	if ctx.Err() != nil {
 		return false
@@ -626,6 +637,11 @@ func (s *ChatStore) loadLatestPage(ctx context.Context, allowSince bool) bool {
 			st.Todos = extracted
 		} else if replaced {
 			st.Todos = nil
+		}
+		if replaced {
+			st.TurnStartedAt = turnStartedAt
+		} else if !turnStartedAt.IsZero() {
+			st.TurnStartedAt = turnStartedAt
 		}
 		st.Settings = settings
 		st.Home = home

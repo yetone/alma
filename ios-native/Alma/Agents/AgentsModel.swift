@@ -2668,6 +2668,9 @@ final class AgentChatModel {
     /// The session's latest todo list (from `/api/herdr/chat` and `/ws/herdr/chat` `todos`).
     private(set) var todos: [AgentPlan.Step] = []
     private(set) var hasServerTodos = false
+    /// Server-reported timestamp of the latest non-queued user turn, for when
+    /// the turn's opening message has scrolled past the loaded tail page.
+    private(set) var serverTurnStartedAt: Date?
     /// The model and effort the session runs on; empty for other agents.
     private(set) var settings = HerdrAgentSettings()
     /// Sent from the phone and shown at once, before the transcript or the
@@ -2916,6 +2919,7 @@ final class AgentChatModel {
         let hasServerTodos: Bool
         let todos: [AgentPlan.Step]
         let settings: HerdrAgentSettings
+        let turnStartedAt: Date?
     }
 
     /// Parses `/api/herdr/chat` JSON and constructs `HerdrChatItem` models off
@@ -2931,6 +2935,9 @@ final class AgentChatModel {
             let queued = HerdrQueuedMessage.list(json?["queued"])
             let parsedTodos = AgentPlan.parse(json?["todos"])
             let settings = HerdrAgentSettings(json?["settings"])
+            let turnStartedAt = json?["turn_started_at"]?.string.flatMap {
+                (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse($0)) ?? (try? Date.ISO8601FormatStyle().parse($0))
+            }
             return DecodedLatest(
                 errorCode: errorCode,
                 miss: miss,
@@ -2940,7 +2947,8 @@ final class AgentChatModel {
                 queued: queued,
                 hasServerTodos: parsedTodos != nil,
                 todos: parsedTodos ?? [],
-                settings: settings
+                settings: settings,
+                turnStartedAt: turnStartedAt
             )
         }.value
     }
@@ -3119,6 +3127,7 @@ final class AgentChatModel {
                     session = nil
                     hasServerTodos = false
                     todos = []
+                    serverTurnStartedAt = nil
                     dropRecaps(unless: nil)
                     // The next session's first message shows on its own,
                     // not under the last session's talk.
@@ -3216,6 +3225,11 @@ final class AgentChatModel {
                 } else if replaced {
                     todos = []
                 }
+            }
+            if replaced {
+                serverTurnStartedAt = decoded.turnStartedAt
+            } else if let t = decoded.turnStartedAt {
+                serverTurnStartedAt = t
             }
             settings = decoded.settings
             phase = .ready
@@ -3758,7 +3772,9 @@ final class AgentChatModel {
     /// the last one there started the turn before: its age stood in the bar
     /// for that moment (5:10, then 0:01).
     var turnAsked: Date? {
-        [items.last { $0.kind == .user && !$0.queued }?.time, asked].compactMap { $0 }.max()
+        let lastUser = items.last { $0.kind == .user && !$0.queued }
+        let transcriptStart = lastUser != nil ? lastUser?.time : serverTurnStartedAt
+        return [transcriptStart, asked].compactMap { $0 }.max()
     }
 
     /// The Mac didn't take it. `back`: its words are about to be the

@@ -133,13 +133,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			}
 		}
 	}
-	var lastUser time.Time
-	for i := len(items) - 1; i >= 0; i-- {
-		if items[i].Kind == herdr.KindUser && !items[i].Queued {
-			lastUser = items[i].Time
-			break
-		}
-	}
+	lastUser := hdcLastUserTime(items, st.TurnStartedAt)
 	ps.send.note(&st, showsWorking, c.Now()) // hdc_sendmotion.go
 	turnStart := ps.send.asked(&st, lastUser)
 	if ps.statusLine != nil && ps.statusLine.ElapsedMs >= 0 && !ps.elapsedFrom.IsZero() {
@@ -976,4 +970,17 @@ func (a *App) hdcColumn(w float32) (rowsL, rowsR, botL, botR float32) {
 	// The column's edges, from hdc-chat's left: the composer's box spans it.
 	left, right := chatPadL+rowsL, w-rowsR
 	return rowsL, rowsR, left - chatPadL, w - right
+}
+
+// hdcLastUserTime returns the timestamp of the newest non-queued user item in
+// items, falling back to serverTurnStartedAt only when no such user item is
+// present in the loaded tail (e.g. a long turn whose prompt scrolled past the
+// latest 60 items).
+func hdcLastUserTime(items []herdr.ChatItem, serverTurnStartedAt time.Time) time.Time {
+	for i := len(items) - 1; i >= 0; i-- {
+		if items[i].Kind == herdr.KindUser && !items[i].Queued {
+			return items[i].Time
+		}
+	}
+	return serverTurnStartedAt
 }
