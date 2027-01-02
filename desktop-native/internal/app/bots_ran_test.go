@@ -147,6 +147,43 @@ func TestRoomSaysWhatEachReplyRanOn(t *testing.T) {
 	}
 }
 
+// Hiding the labels leaves the senders and the members' current models
+// alone. Switching them back on restores even the earlier replies' labels.
+func TestRoomReplyModelLabels(t *testing.T) {
+	a, ts := ranRoom(t)
+	tt := botIMTester(t, a, ts, false, true, 700)
+	botIMPump(tt)
+	a.settingsTree = map[string]any{"chat": map[string]any{"showRoomReplyModel": false}}
+	botIMPump(tt)
+	for _, name := range []string{"Developer", "Designer", "Researcher", "Alma"} {
+		if !tt.HasText(name) {
+			t.Errorf("missing sender %q: %q", name, tt.Texts())
+		}
+	}
+	labels := []string{"Claude Code · Opus 5.6", "Alma · Claude Opus 5.6", "Claude Opus 5.6"}
+	for _, label := range labels {
+		if tt.HasText(label) {
+			t.Errorf("label %q still visible", label)
+		}
+	}
+	botIMShot(t, tt, "bots-ran-hidden.png")
+	tt.Click("Members")
+	botIMPump(tt)
+	for _, label := range labels {
+		if n := len(tt.FindAll(label)); n != 1 {
+			t.Errorf("with Members open, %q shown %d times, want 1", label, n)
+		}
+	}
+	tt.Click("Members")
+	a.settingsTree = map[string]any{"chat": map[string]any{"showRoomReplyModel": true}}
+	botIMPump(tt)
+	for _, label := range labels {
+		if n := len(tt.FindAll(label)); n != 1 {
+			t.Errorf("after restoring, %q shown %d times, want 1", label, n)
+		}
+	}
+}
+
 // The chat view's author line names what wrote the reply, and keeps the
 // handle on one from before the server said.
 func TestAuthorBadgeSaysWhatWroteIt(t *testing.T) {

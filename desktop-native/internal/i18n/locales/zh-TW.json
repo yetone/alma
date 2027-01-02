@@ -1806,6 +1806,7 @@
             "imageOffloadAt": "請求中保留的圖片數",
             "imageOffloadDesc": "一次請求裡的圖片達到這個數，最早的一半改為以檔案路徑傳送。0 = 從不",
             "showTokenUsage": "顯示 token 使用情況",
+            "showRoomReplyModel": "在房間回覆中顯示執行框架和模型",
             "singleDollarTextMath": "渲染單美元符號數學公式",
             "infographicEnabled": "啟用資訊圖視覺化",
             "companionEnabled": "擬人陪伴",

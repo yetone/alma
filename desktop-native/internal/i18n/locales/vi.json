@@ -1803,6 +1803,7 @@
             "imageOffloadAt": "Số ảnh giữ lại trong một yêu cầu",
             "imageOffloadDesc": "Khi yêu cầu trò chuyện chứa nhiều ảnh đến mức này, một nửa số ảnh cũ nhất sẽ được gửi dưới dạng đường dẫn tệp. 0 = không bao giờ",
             "showTokenUsage": "Hiển thị mức dùng token",
+            "showRoomReplyModel": "Hiển thị môi trường chạy và mô hình trong câu trả lời ở phòng",
             "singleDollarTextMath": "Hiển thị công thức toán dùng một dấu đô la",
             "infographicEnabled": "Bật trực quan hoá infographic",
             "companionEnabled": "Nhân vật đồng hành",

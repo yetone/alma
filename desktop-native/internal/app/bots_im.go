@@ -530,7 +530,8 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 				widgets = botIMWidgets(r.msg)
 			}
 			named := r.head && !r.s.self && !r.dm && r.s.name != ""
-			if herdrChats || len(widgets) > 0 || named && r.s.ran != "" {
+			showRan := named && r.s.ran != "" && a.settingAt("chat.showRoomReplyModel") != false
+			if herdrChats || len(widgets) > 0 || showRan {
 				col.AlignItems(ui.Start) // the cards' or the name's width doesn't stretch a short bubble
 			}
 			col.Children(func() {
@@ -538,7 +539,7 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 					ui.Row(c.Key("im-name")).Gap(6).MaxWidthPercent(100).Margin(0, 0, 3, 0).Children(func() {
 						ui.Text(c, r.s.name).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
 							MaxLines(1).Ellipsis("…").MinWidth(0).Unselectable()
-						if r.s.ran != "" {
+						if showRan {
 							ui.Text(c, r.s.ran).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(.6)).
 								MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0).Unselectable()
 						}

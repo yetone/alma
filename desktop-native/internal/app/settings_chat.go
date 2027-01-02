@@ -27,6 +27,7 @@ func init() {
 		"chat.codexEphemeralScheduled":        false,
 		"chat.streamResponse":                 true,
 		"chat.showTokenUsage":                 true,
+		"chat.showRoomReplyModel":             true,
 		"chat.enableMarkdown":                 true,
 		"chat.singleDollarTextMath":           false,
 		"chat.infographicEnabled":             true,
@@ -140,6 +141,8 @@ func (a *App) settingsChat(c *ui.Context, p *theme.Palette) {
 			chatSwitch(c, p, s, "settings-chat-streaming", "chat.streamResponse", T("settings.enableStreamingResponse", "Enable streaming response"), "", false, nil)
 			chatSwitch(c, p, s, "settings-chat-markdown", "chat.enableMarkdown", T("settings.enableMarkdownRendering", "Enable Markdown rendering"), "", false, nil)
 			chatSwitch(c, p, s, "settings-chat-token-usage", "chat.showTokenUsage", T("settings.chat.showTokenUsage", "Show token usage"), "", false, nil)
+			chatSwitch(c, p, s, "settings-chat-room-reply-model", "chat.showRoomReplyModel",
+				T("settings.chat.showRoomReplyModel", "Show harness and model in room replies"), "", false, nil)
 			chatToolCallsRow(c, p, s)
 			chatSwitch(c, p, s, "settings-chat-collapse-reasoning", "chat.autoCollapseReasoning",
 				T("settings.chat.autoCollapseReasoning", "Fold thinking"), "", false, nil)

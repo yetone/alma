@@ -75,6 +75,27 @@ func TestSettingsRowResetShowsAndRestores(t *testing.T) {
 	}
 }
 
+func TestRoomReplyModelSetting(t *testing.T) {
+	sh := newSettingsHarness(t, "chat", 860)
+	sh.frames(3)
+	const path = "chat.showRoomReplyModel"
+	if !sh.a.sw.on(path) {
+		t.Fatal("room model labels should start visible")
+	}
+	sh.clickSwitch(t, "Show harness and model in room replies")
+	sh.waitPut(t, 1)
+	sh.mu.Lock()
+	chat, _ := sh.puts[0]["chat"].(map[string]any)
+	sh.mu.Unlock()
+	if chat["showRoomReplyModel"] != false {
+		t.Fatalf("switch did not save false: %v", chat)
+	}
+	sh.a.restoreDefaults("chat")
+	if !sh.a.sw.on(path) {
+		t.Fatal("Restore defaults left room model labels hidden")
+	}
+}
+
 // Restore defaults asks first; a no leaves the page, a yes puts every
 // setting the page owns back and leaves lists alone.
 func TestSettingsRestoreDefaults(t *testing.T) {
@@ -240,6 +261,7 @@ var movedSearchCases = []searchCase{
 	{"streaming", "chat", "settings-chat-streaming", ""},
 	{"markdown", "chat", "settings-chat-markdown", ""},
 	{"token usage", "chat", "settings-chat-token-usage", ""},
+	{"room replies", "chat", "settings-chat-room-reply-model", ""},
 	{"reasoning", "chat", "settings-chat-collapse-reasoning", ""},
 	{"suggestions", "chat", "settings-chat-suggestions", ""},
 	{"suggested prompts", "chat", "settings-chat-new-chat-suggestions", ""},

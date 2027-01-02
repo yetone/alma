@@ -1812,6 +1812,7 @@
             "imageOffloadAt": "请求中保留的图片数",
             "imageOffloadDesc": "一次请求里的图片达到这个数，最早的一半改为以文件路径发送。0 = 从不",
             "showTokenUsage": "显示令牌使用情况",
+            "showRoomReplyModel": "在房间回复中显示运行框架和模型",
             "singleDollarTextMath": "渲染单美元符号数学公式",
             "infographicEnabled": "启用信息图可视化",
             "companionEnabled": "拟人陪伴",

@@ -77,6 +77,7 @@ export interface AppSettings {
         autoSaveHistory: boolean;
         historyRetentionDays: number;
         showTokenUsage: boolean;
+        showRoomReplyModel?: boolean; // desktop: show the harness and model beside bot names in rooms (default true)
         enableMarkdown: boolean;
         singleDollarTextMath: boolean; // Enable single dollar sign LaTeX rendering (e.g., $x = y$)
         infographicEnabled: boolean; // Enable infographic visualization feature

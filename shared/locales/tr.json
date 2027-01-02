@@ -1804,6 +1804,7 @@
       "imageOffloadAt": "İstekte tutulan görsel sayısı",
       "imageOffloadDesc": "Bir sohbetin isteği bu kadar görsel taşıdığında en eski yarısı dosya yolu olarak gönderilir. 0 = asla",
       "showTokenUsage": "Token Kullanımını Göster",
+      "showRoomReplyModel": "Oda yanıtlarında çalışma ortamını ve modeli göster",
       "singleDollarTextMath": "Tek Dolar İşaretli Matematiği İşle",
       "infographicEnabled": "İnfografik Görselleştirmeyi Etkinleştir",
       "companionEnabled": "Yardımcı persona",

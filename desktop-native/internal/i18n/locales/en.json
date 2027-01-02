@@ -1814,6 +1814,7 @@
             "imageOffloadAt": "Images kept in a request",
             "imageOffloadDesc": "When a chat's request carries this many images, the oldest half are sent as file paths. 0 = never",
             "showTokenUsage": "Show token usage",
+            "showRoomReplyModel": "Show harness and model in room replies",
             "singleDollarTextMath": "Render single dollar sign math",
             "infographicEnabled": "Enable infographic visualization",
             "companionEnabled": "Companion persona",

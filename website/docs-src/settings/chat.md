@@ -33,6 +33,10 @@ Display token count for each message:
 
 Useful for monitoring API costs.
 
+### Show harness and model in room replies
+
+By default, a label beside each bot’s name shows the harness and model it used for that reply, for example **Claude Code · Opus 5.6**. Turn this off to keep just the name and avatar. Open **Members** to see each bot’s current setup.
+
 ### Enable Markdown Rendering
 Render markdown formatting in messages:
 - Headers
