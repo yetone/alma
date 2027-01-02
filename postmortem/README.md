@@ -270,6 +270,6 @@ ANTHROPIC_API_KEY=xxx npx tsx scripts/postmortem-generate.ts v0.0.200 v0.0.205
 
 ---
 
-*最后更新: 2027-01-01*
-*报告总数: 366*
+*最后更新: 2027-01-02*
+*报告总数: 367*
 *覆盖 commits: ~400+*
