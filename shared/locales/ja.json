@@ -6982,6 +6982,8 @@
             "qBalanced": "バランス",
             "qSmooth": "なめらか",
             "qHD": "HD",
+            "qHD30": "HD 30fps",
+            "qNative30": "ネイティブ 30fps",
             "qNative": "ネイティブ",
             "display": "ディスプレイ",
             "resolution": "解像度",

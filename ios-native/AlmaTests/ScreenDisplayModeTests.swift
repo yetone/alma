@@ -201,13 +201,26 @@ final class ScreenDisplayModeTests: XCTestCase {
 
     // MARK: - Quality
 
-    /// HD and Native ask the Mac to stay sharp on a slow link, whichever
-    /// menu they were picked in; the others follow the link.
+    /// HD and Native (and their 30 fps variants) ask the Mac to stay sharp on
+    /// a slow link, whichever menu they were picked in; the others follow the link.
     func testHDAndNativeAreHeld() {
+        let heldPresets: Set<ScreenQuality> = [.hd30, .hd, .native30, .native]
         for q in ScreenQuality.allCases {
-            let held = q == .hd || q == .native
+            let held = heldPresets.contains(q)
+            XCTAssertEqual(q.holds, held, q.rawValue)
             XCTAssertEqual(q.json["hold"]?.bool ?? false, held, q.rawValue)
             XCTAssertEqual(q.json["maxShort"]?.int, q.maxShort, q.rawValue)
         }
+    }
+
+    func testHD30AndNative30KeepResolutionAt30FPS() {
+        XCTAssertEqual(ScreenQuality.hd30.maxShort, 1440)
+        XCTAssertEqual(ScreenQuality.hd30.fps, 30)
+        XCTAssertEqual(ScreenQuality.hd30.kbps, 8000)
+        XCTAssertEqual(ScreenQuality.native30.maxShort, 0)
+        XCTAssertEqual(ScreenQuality.native30.fps, 30)
+        XCTAssertEqual(ScreenQuality.native30.kbps, 16000)
+        XCTAssertEqual(ScreenQuality.hd30.rawValue, "hd30")
+        XCTAssertEqual(ScreenQuality.native30.rawValue, "native30")
     }
 }

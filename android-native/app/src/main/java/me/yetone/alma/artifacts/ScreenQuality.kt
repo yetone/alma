@@ -30,7 +30,9 @@ enum class ScreenQuality(val title: String, private val shape: String, val maxSh
     Saver("Data Saver", "720p · 24 fps", 720, 24, 1200),
     Balanced("Balanced", "1080p · 30 fps", 1080, 30, 4000),
     Smooth("Smooth", "1080p · 60 fps", 1080, 60, 8000),
+    Hd30("HD 30", "1440p · 30 fps", 1440, 30, 8000),
     Hd("HD", "1440p · 60 fps", 1440, 60, 16000),
+    Native30("Native 30", "Full · 30 fps", 0, 30, 16000),
     Native("Native", "Full · 60 fps", 0, 60, 30000);
 
     /** Its pixels, frames and bits per second, the bits shown too so a
@@ -43,7 +45,7 @@ enum class ScreenQuality(val title: String, private val shape: String, val maxSh
     /** HD and Native are picked to stay sharp: on a slow link the Mac keeps
      *  their size and sends fewer pictures (Discord: Axel Burks). It goes
      *  with the preset, whichever menu it was picked in (X: @eddieInCodding). */
-    val holds: Boolean get() = this == Hd || this == Native
+    val holds: Boolean get() = this == Hd30 || this == Hd || this == Native30 || this == Native
 
     val json: JsonValue get() =
         if (holds) JsonValue.of("fps" to fps, "kbps" to kbps, "maxShort" to maxShort, "hold" to true)

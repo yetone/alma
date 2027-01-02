@@ -6936,6 +6936,8 @@
             "qBalanced": "均衡",
             "qSmooth": "流暢",
             "qHD": "高畫質",
+            "qHD30": "高清 30幀",
+            "qNative30": "原始 30幀",
             "qNative": "原始",
             "display": "顯示器",
             "resolution": "解析度",
