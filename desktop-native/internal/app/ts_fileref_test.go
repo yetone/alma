@@ -1,6 +1,7 @@
 package app
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
@@ -29,6 +30,40 @@ func TestTsLooksLikeFilePathDomain(t *testing.T) {
 	} {
 		if got := tsLooksLikeFilePath(c.in); got != c.want {
 			t.Errorf("tsLooksLikeFilePath(%q) = %v, want %v", c.in, got, c.want)
+		}
+	}
+}
+
+// TestTsCodeLinkDottedName: a dotted name in inline code (a setting, a
+// method) is no file link by shape, its click said it was not in the
+// workspace (#463); a file of a known type is one before it is written,
+// and any file that is there, in the tree or on the disk, still is.
+func TestTsCodeLinkDottedName(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	ws := t.TempDir()
+	leadLinksWrite(t, filepath.Join(ws, "server.log"))
+	a := New()
+	s := a.artS()
+	s.wsPath, s.wsID = ws, "ws1"
+	s.files.tree = []*api.ArtFileNode{{Name: "theme.debug", Path: "conf/theme.debug", Type: "file"}}
+	var st msgUIState
+	a.tsMdOptions(paletteLight, &st)
+	for code, want := range map[string]bool{
+		"csharpAutoBrackets.debug": false,
+		"editor.fontSize":          false,
+		"console.log":              false,
+		"process.env":              false,
+		"android.util.Log":         false,
+		"theme.debug":              true, // in the tree
+		"server.log":               true, // on the disk, not in the tree
+		"server.log:12":            true,
+		"plan.md":                  true, // not written yet
+		"main.go:42":               true,
+		"src/theme.dark":           true, // a folder says it is a path
+		`src\theme.dark`:           true,
+	} {
+		if dest, _ := st.prose.CodeLink(code); (dest != "") != want {
+			t.Errorf("CodeLink(%q) = %q, want a link: %v", code, dest, want)
 		}
 	}
 }

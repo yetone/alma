@@ -36,6 +36,15 @@ var (
 	// not also a common file extension (course.educg.net, www.example.com):
 	// its "extension" is the domain's, so its shape alone names no file.
 	tsBareDomain = lazyre.New(`(?i)^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|net|org|cn|edu|gov|io|dev|app|ai|co|me|xyz|top|uk|jp|de|fr|ru|tech|site|tv|now|cloud|online|biz|us|hk|tw|kr|eu|gg|fm|page|link|work|space|shop|store|blog|news|wiki|email|tools)$`)
+	// tsFileExt is an extension that says file on its own. The ones code
+	// writes as often (console.log, process.env, ctx.db) are left out: a
+	// name with one of those is a file when it is there.
+	tsFileExt = lazyre.New(`\.(?:md|mdx|txt|rst|adoc|tex|rtf|pdf|docx?|xlsx?|pptx?|epub|csv|tsv` +
+		`|jsonl?|jsonc|json5|ndjson|ya?ml|toml|xml|plist|ini|conf|lock|sql|proto|graphql|ipynb` +
+		`|[cm]?[jt]s|[jt]sx|vue|svelte|html?|css|scss|sass|less|py|rb|go|rs|java|kts?|swift|dart|scala|zig` +
+		`|c|h|cc|cpp|cxx|hpp|mm|cs|csproj|sln|gradle|php|lua|sh|bash|zsh|fish|ps1|bat|tf|wasm` +
+		`|png|jpe?g|gif|webp|svg|ico|icns|bmp|tiff?|heic|psd|mp3|wav|ogg|flac|m4a|mp4|mov|webm|mkv` +
+		`|ttf|otf|woff2?|zip|tar|gz|tgz|rar|dmg|exe|msi|apk|ipa|deb|rpm|jar)$`)
 )
 
 // tsLooksLikeFilePath is looksLikeFilePath: a path-shaped string whose
@@ -53,6 +62,18 @@ func tsLooksLikeFilePath(raw string) bool {
 		base = s[i+1:]
 	}
 	return tsExt.MatchString(base)
+}
+
+// tsCodeNamesFile reports whether inline code is a file by its writing
+// alone, there or not: a path with a folder in it, or a name of a known
+// type. Any other dotted name is as likely a setting or a method, and its
+// click said "csharpAutoBrackets.debug is not in this workspace" (#463).
+func tsCodeNamesFile(raw string) bool {
+	if !tsLooksLikeFilePath(raw) {
+		return false
+	}
+	s := tsLineSuffix.ReplaceAllString(strings.TrimSpace(raw), "")
+	return strings.ContainsAny(s, `/\`) || tsFileExt.MatchString(s)
 }
 
 func tsLooksLikeAbsoluteFilePath(p string) bool {
@@ -170,8 +191,9 @@ func tsTreeIndexOf(tree []*api.ArtFileNode) *tsTreeIndex {
 
 // tsMdOptions makes inline code naming a file a link in the reply's
 // prose and its thinking (and so the Task result, which copies the
-// prose's), as AsyncCode does: shape alone, or a match in the workspace's
-// tree, makes it one; the click resolves it against the tree then.
+// prose's), as AsyncCode does: its writing alone (tsCodeNamesFile), a
+// match in the workspace's tree, or a file there on the disk makes it
+// one; the click resolves it against the tree then.
 func (a *App) tsMdOptions(p *theme.Palette, s *msgUIState) {
 	codeLink := func(code string) (string, string) {
 		if dest := a.tsCodeAddress(code); dest != "" {
@@ -186,8 +208,13 @@ func (a *App) tsMdOptions(p *theme.Palette, s *msgUIState) {
 		if dir {
 			return tsFileRefScheme + code, mxDirActionLabel(abs)
 		}
-		if abs == "" && !tsLooksLikeFilePath(t) && !hdcRemoteLooksLikeAbsFile(t) && tsResolveFileRef(t, st.files.tree, st.wsPath) == "" {
-			return "", ""
+		if abs == "" && !tsCodeNamesFile(t) && !hdcRemoteLooksLikeAbsFile(t) && tsResolveFileRef(t, st.files.tree, st.wsPath) == "" {
+			if !tsLooksLikeFilePath(t) {
+				return "", ""
+			}
+			if abs, _ = a.tsLeadFileRef(st, t); abs == "" { // where the click looks: the tree lags, and leaves files out
+				return "", ""
+			}
 		}
 		return tsFileRefScheme + code, i18n.T("chat.endResource.reviewInSidebar", "Preview in sidebar")
 	}
