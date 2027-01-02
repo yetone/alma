@@ -107,7 +107,7 @@ export async function generateSuggestionsWithToolModel(assistantMessage: UIMessa
     const { providerId, modelId } = parsedModel;
 
     // Get AI model
-    const aiModel = await getAIModelByProviderId(providerId, modelId);
+    const aiModel = await getAIModelByProviderId(providerId, modelId, { minimalReasoning: true });
     if (!aiModel) {
         console.log('[Suggestions] Tool model provider not available, skipping suggestions');
         return [];

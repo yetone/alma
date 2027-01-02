@@ -293,7 +293,8 @@ func genToolText(ctx context.Context, gen *toolgen.Service, dbf func() *sql.DB, 
 	if !ok {
 		return "", true, nil
 	}
-	lm, err := gen.Model(ctx, pid, mid, toolgen.Usage{})
+	usage := toolgen.Usage{MinReasoning: true}
+	lm, err := gen.Model(ctx, pid, mid, usage)
 	if err != nil {
 		return "", false, nil
 	}
@@ -302,7 +303,7 @@ func genToolText(ctx context.Context, gen *toolgen.Service, dbf func() *sql.DB, 
 	}
 	tctx, cancel := context.WithTimeout(ctx, toolmodel.CallTimeout(db, timeout))
 	defer cancel()
-	raw, ok, err := gen.Text(tctx, pid, mid, system, prompt, toolgen.Usage{})
+	raw, ok, err := gen.Text(tctx, pid, mid, system, prompt, usage)
 	if errors.Is(err, toolgen.ErrNode) {
 		return "", false, nil
 	}

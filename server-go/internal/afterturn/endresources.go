@@ -324,7 +324,7 @@ func (s *Service) extractEndResources(ctx context.Context, msg *jsonx.Object, wo
 	if workspacePath != "" {
 		workspaceLine = "\nWorkspace root (use to resolve relative paths): " + workspacePath
 	}
-	out, ok, err := s.Gen.Text(ctx, pid, mid, endResourcesSystemPrompt, endResourcesPrompt(lastText, hintsBlock, workspaceLine), toolgen.Usage{})
+	out, ok, err := s.Gen.Text(ctx, pid, mid, endResourcesSystemPrompt, endResourcesPrompt(lastText, hintsBlock, workspaceLine), afterTurnUsage)
 	if err != nil {
 		if errors.Is(err, toolgen.ErrNode) {
 			return nil, errNode

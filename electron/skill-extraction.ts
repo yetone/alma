@@ -173,7 +173,7 @@ export async function analyzeConversationForSkill(
         return null;
     }
 
-    const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
+    const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId, { minimalReasoning: true });
     if (!aiModel) {
         console.log('[SkillExtraction] Tool model provider not available');
         return null;
@@ -236,7 +236,7 @@ export async function generateSkillContent(
     const parsed = parseModelString(toolModelResult.model);
     if (!parsed) return null;
 
-    const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
+    const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId, { minimalReasoning: true });
     if (!aiModel) return null;
 
     onProgress?.({

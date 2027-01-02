@@ -12,9 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/mockllm"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/routetest"
 	"github.com/yetone/alma/server-go/internal/toolgen"
+	"github.com/yetone/alma/server-go/internal/toolmodel"
 )
 
 const crystalReadsSchema = `
@@ -199,5 +202,63 @@ CREATE TABLE providers (id TEXT PRIMARY KEY, name TEXT, type TEXT, api_key TEXT,
 	set("gone:m")
 	if text, _, _ := c.CrystalSmallText(ctx, "s", "p"); text != "from node" || asked != 2 {
 		t.Fatalf("kill switch: %q asked %d", text, asked)
+	}
+}
+
+func TestGenSmallTextRespectsToolModelThinking(t *testing.T) {
+	t.Setenv("ALMA_USER_DATA_DIR", t.TempDir())
+	t.Setenv("ALMA_PLUGINS_DIR", t.TempDir())
+	toolmodel.SetPluginsEmpty(func() bool { return true })
+	t.Cleanup(func() { toolmodel.SetPluginsEmpty(nil) })
+
+	db := routetest.DB(t, `
+CREATE TABLE app_settings (id TEXT PRIMARY KEY, settings_data TEXT NOT NULL, created_at TEXT, updated_at TEXT);
+CREATE TABLE providers (id TEXT PRIMARY KEY, name TEXT, type TEXT, api_key TEXT, base_url TEXT, custom_headers TEXT, models TEXT,
+ available_models TEXT, use_max_completion_tokens INTEGER, enabled INTEGER, created_at TEXT, updated_at TEXT);
+`)
+	llm := mockllm.New()
+	t.Cleanup(llm.Close)
+	mustExec(t, db, `INSERT INTO providers (id, name, type, api_key, base_url, available_models, enabled, created_at, updated_at) VALUES
+		('p1', 'P', 'openai', 'k', ?, '[]', 1, 'c', 'u'),
+		('c1', 'Custom', 'custom', 'k', ?, '[{"id":"qwen-3.5-plus","capabilities":{"reasoning":true}}]', 1, 'c', 'u')`,
+		llm.URL+"/v1", llm.URL+"/v1")
+
+	dbf := func() *sql.DB { return db }
+	gen := &toolgen.Service{DB: dbf, Net: &providers.Streamer{DB: dbf}}
+
+	for _, tc := range []struct{ thinking, want string }{{"least", "low"}, {"high", "high"}, {"model", ""}} {
+		mustExec(t, db, `INSERT OR REPLACE INTO app_settings (id, settings_data) VALUES ('default', ?)`,
+			`{"toolModel":{"model":"p1:gpt-6-luna","thinking":"`+tc.thinking+`"}}`)
+		llm.Reset()
+		var got string
+		llm.On(func(r *mockllm.Request) bool {
+			o, _ := r.JSON["reasoning"].(map[string]any)
+			got, _ = o["effort"].(string)
+			return true
+		}, mockllm.Reply{Text: "ok"})
+		text, ok, inGo := genSmallText(context.Background(), gen, dbf, "sys", "prompt", "", "[test]")
+		if !inGo || !ok || text != "ok" {
+			t.Fatalf("%s: text=%q ok=%v inGo=%v", tc.thinking, text, ok, inGo)
+		}
+		if got != tc.want {
+			t.Errorf("%s: reasoning effort = %q, want %q", tc.thinking, got, tc.want)
+		}
+	}
+
+	// Custom OpenAI-compatible Qwen reasoning model disables thinking under default "least".
+	mustExec(t, db, `INSERT OR REPLACE INTO app_settings (id, settings_data) VALUES ('default', ?)`,
+		`{"toolModel":{"model":"c1:qwen-3.5-plus"}}`)
+	llm.Reset()
+	var enableThinking any
+	llm.On(func(r *mockllm.Request) bool {
+		enableThinking = r.JSON["enable_thinking"]
+		return true
+	}, mockllm.Reply{Text: "ok"})
+	text, ok, inGo := genSmallText(context.Background(), gen, dbf, "sys", "prompt", "", "[test]")
+	if !inGo || !ok || text != "ok" {
+		t.Fatalf("custom qwen: text=%q ok=%v inGo=%v", text, ok, inGo)
+	}
+	if enableThinking != false {
+		t.Errorf("custom qwen enable_thinking = %#v, want false", enableThinking)
 	}
 }

@@ -106,7 +106,7 @@ export async function extractEndResources(message: UIMessage, workspacePath: str
         return [];
     }
 
-    const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
+    const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId, { minimalReasoning: true });
     if (!aiModel) {
         console.log('[EndResources] Tool model provider unavailable, skipping');
         return [];

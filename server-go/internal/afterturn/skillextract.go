@@ -457,7 +457,7 @@ func (s *Service) analyzeForSkill(ctx context.Context, db *sql.DB, summary strin
 	}
 	system := jsReplaceFirst(skillAnalysisPrompt, "{existingSkills}", list)
 	user := fmt.Sprintf("The following conversation involved %d tool calls. Analyze whether it contains a reusable workflow worth extracting as a skill.\n\n## Conversation:\n\n%s\n\nRespond with JSON only.", toolCalls, summary)
-	text, ok, err := s.Gen.Text(ctx, pid, mid, system, user, toolgen.Usage{})
+	text, ok, err := s.Gen.Text(ctx, pid, mid, system, user, afterTurnUsage)
 	if errors.Is(err, toolgen.ErrNode) || (err == nil && !ok) {
 		return nil, errSkillNode
 	}
@@ -529,7 +529,7 @@ func (s *Service) generateSkillContent(ctx context.Context, db *sql.DB, summary 
 			"\n\n## Skill Details:\n- Name: " + tmpl(analysis, "skillName") + "\n- Description: " + tmpl(analysis, "skillDescription") +
 			"\n\nGenerate the complete SKILL.md content."
 	}
-	text, ok, err := s.Gen.Text(ctx, pid, mid, skillGenerationPrompt, user, toolgen.Usage{})
+	text, ok, err := s.Gen.Text(ctx, pid, mid, skillGenerationPrompt, user, afterTurnUsage)
 	if err != nil || !ok {
 		log.Printf("[SkillExtraction] Content generation failed: %v", errOr(err, "the tool model went away"))
 		return ""

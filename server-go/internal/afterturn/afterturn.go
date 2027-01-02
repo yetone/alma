@@ -263,6 +263,10 @@ func settingEnabled(db *sql.DB, a, b string) (bool, error) {
 // toolModelSkips are a pipeline's log lines for the three ways it skips.
 type toolModelSkips struct{ none, invalid, unavailable string }
 
+// afterTurnUsage follows settings.toolModel.thinking (Least unless changed)
+// for after-turn tool-model calls (suggestions, end resources, skill extraction).
+var afterTurnUsage = toolgen.Usage{MinReasoning: true}
+
 // toolModel is getEffectiveToolModel → parseModelString →
 // getAIModelByProviderId: ok false (and no error) where Node skips with a
 // log line.
@@ -288,7 +292,7 @@ func (s *Service) toolModel(ctx context.Context, db *sql.DB, skip toolModelSkips
 		logSkip(skip.invalid)
 		return "", "", false, nil
 	}
-	lm, err := s.Gen.Model(ctx, pid, mid, toolgen.Usage{})
+	lm, err := s.Gen.Model(ctx, pid, mid, afterTurnUsage)
 	if err != nil {
 		return "", "", false, errNode
 	}

@@ -172,7 +172,7 @@ func (s *Service) generateSuggestions(ctx context.Context, msg *jsonx.Object) ([
 	if !ok {
 		return nil, errNode // the slice splits a surrogate pair
 	}
-	out, ok, err := s.Gen.Text(ctx, pid, mid, suggestionsSystemPrompt, suggestionsPrompt(lastPart), toolgen.Usage{})
+	out, ok, err := s.Gen.Text(ctx, pid, mid, suggestionsSystemPrompt, suggestionsPrompt(lastPart), afterTurnUsage)
 	if err != nil {
 		if errors.Is(err, toolgen.ErrNode) {
 			return nil, errNode
