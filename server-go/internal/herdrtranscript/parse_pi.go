@@ -26,7 +26,45 @@ func piMessageID(lineID string, m any) string {
 // tool-result message, tool calls inside the assistant's content, with pi's
 // tools given the names and inputs of Claude Code's matching tools.
 func (t *Transcript) parsePi(src *span, tools map[string]*Item) []*Item {
+	return t.parsePiAt(src, tools, 0)
+}
+
+func (t *Transcript) parsePiAt(src *span, tools map[string]*Item, base int64) []*Item {
 	p := t.newParser(tools)
+	// A receipt or notification can land just beyond the window holding
+	// its launch. Reuse that launch's Pi block id and all parallel children.
+	var earlier []*Item
+	restore := func(call, run string) {
+		if base <= 0 || t.noJobs {
+			return
+		}
+		if earlier == nil {
+			rows, _ := piParentRows(t.Path, base, "")
+			earlier = (&Transcript{Path: t.Path, Format: Pi}).parsePi(memSpan(rows), nil)
+		}
+		for _, it := range earlier {
+			ch := it.piChild
+			if ch == nil || p.find(it.Tool.ID()) != nil {
+				continue
+			}
+			if call != "" && ch.call == call || run != "" && (ch.run == run || ch.childRun == run) {
+				p.local[it.Tool.ID()] = it
+				p.push(it)
+			}
+		}
+	}
+	notify := func(msg any, at string) {
+		if !is(msg, "customType", "subagent-notify") {
+			return
+		}
+		runs, _ := isArr(get(get(msg, "details"), "runs"))
+		for _, notice := range runs {
+			if run := piField(notice, "runId"); run != "" && len(p.piMatches(run)) == 0 {
+				restore("", run)
+			}
+		}
+		p.piNotify(msg, at)
+	}
 	src.each(func(line []byte, _ int) {
 		e, ok := parseJSON(line)
 		if !ok {
@@ -39,6 +77,7 @@ func (t *Transcript) parsePi(src *span, tools map[string]*Item) []*Item {
 			return
 		}
 		if get(e, "type") == "custom_message" {
+			notify(e, time())
 			if truthy(get(e, "display")) {
 				var out []string
 				var images []Image
@@ -114,6 +153,9 @@ func (t *Transcript) parsePi(src *span, tools map[string]*Item) []*Item {
 				case "toolCall":
 					name, input := PiTool(nz(get(b, "name"), ""), get(b, "arguments"))
 					callID := nz(get(b, "id"), "")
+					if name == "subagent" && p.piLaunch(callID, id(), time(), input) {
+						continue
+					}
 					item := &Item{ID: id(), Kind: "tool", Time: time(), Tool: newTool(
 						"id", callID, "name", name, "summary", summaryOrUndef(name, input),
 						"input", trimInput(input), "done", false)}
@@ -132,7 +174,19 @@ func (t *Transcript) parsePi(src *span, tools map[string]*Item) []*Item {
 				p.push(&Item{ID: base + ":aborted", Kind: "notice", Time: time(), Text: "Interrupted"})
 			}
 		case "toolResult":
-			item := p.call(nz(get(m, "toolCallId"), ""))
+			call := nz(get(m, "toolCallId"), "")
+			item := p.call(call)
+			if item == nil && call != "" && is(m, "toolName", "subagent") {
+				restore(call, "")
+				item = p.find(call)
+			}
+			if is(m, "toolName", "codemode") {
+				p.piCodemode(get(m, "details"), time(), item)
+			}
+			if item != nil && item.piChild != nil || item == nil && call != "" && is(m, "toolName", "subagent") {
+				p.piResult(call, "pi-subagent:"+call, time(), nil, get(m, "details"), join(texts(nil), "\n"), truthy(get(m, "isError")), false)
+				return
+			}
 			if item == nil || item.Tool == nil {
 				return
 			}
@@ -156,6 +210,7 @@ func (t *Transcript) parsePi(src *span, tools map[string]*Item) []*Item {
 				}
 			}
 			setResult(item.Tool, piResultText(item.Tool.name(), text, details, input, isErr), images, orFalsy(get(m, "isError")))
+			p.piReplayEarly(item)
 		case "bashExecution":
 			// A command the user ran with `!`.
 			command := orDefault(getU(m, "command"), "")
@@ -183,6 +238,7 @@ func (t *Transcript) parsePi(src *span, tools map[string]*Item) []*Item {
 				"result", orUndef(truncateResult(stripANSI(output), 6000)),
 				"is_error", isError, "done", true)})
 		case "custom":
+			notify(m, time())
 			if truthy(get(m, "display")) {
 				var images []Image
 				text := join(texts(func(img *Image) { images = append(images, *img) }), "\n")

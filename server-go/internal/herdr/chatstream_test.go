@@ -270,6 +270,276 @@ func TestChatStreamClaude(t *testing.T) {
 	g.want(`{"type":"session_changed","session_id":"9a8b7c6d-0000-4000-8000-000000000001"}`)
 }
 
+func TestChatStreamPiBackgroundWithoutAppend(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("PI_SUBAGENTS_TEMP_ROOT", home)
+	const sid = "0b1c2d3e-4f50-4617-8899-aabbccddeeff"
+	file := filepath.Join(home, ".pi", "agent", "sessions", "--w--", "2026-12-01T10-00-00-000Z_"+sid+".jsonl")
+	writeRows(t, file,
+		`{"type":"session","version":3,"id":"`+sid+`","cwd":"/w"}`,
+		`{"type":"message","id":"a","message":{"role":"assistant","content":[{"type":"toolCall","id":"bg","name":"subagent","arguments":{"agent":"worker","task":"look"}}]}}`,
+		`{"type":"message","id":"r","message":{"role":"toolResult","toolName":"subagent","toolCallId":"bg","details":{"mode":"single","results":[],"asyncId":"run"}}}`)
+	st, err := os.Stat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := filepath.Join(home, "async-subagent-runs", "run", "status.json")
+	writeRows(t, status, `{"sessionId":"`+sid+`","runId":"run","state":"running"}`)
+	g := newChatRig(t, home, nil, jobj(t, `{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"pi","agent_status":"working","cwd":"/w","agent_session":{"agent":"pi","kind":"id","value":"`+sid+`"}}]}`))
+	c := g.open("w1:p1", strconv.FormatInt(st.Size(), 10))
+	g.take()
+	writeRows(t, status, `{"sessionId":"`+sid+`","runId":"run","state":"failed"}`)
+	for range 2 * agentCheckTicks {
+		if close := c.Tick(); close != nil {
+			t.Fatal(close)
+		}
+	}
+	got := strings.Join(g.take(), "\n")
+	if strings.Count(got, `"id":"bg"`) != 1 || !strings.Contains(got, `"is_error":true`) || !strings.Contains(got, `"done":true`) || c.offset != st.Size() {
+		t.Fatalf("expected one update without a new parent line: %s", got)
+	}
+}
+
+func TestChatStreamPiLateNoticeAndSteps(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("PI_SUBAGENTS_TEMP_ROOT", home)
+	const sid = "0b1c2d3e-4f50-4617-8899-aabbccddeeff"
+	file := filepath.Join(home, ".pi", "agent", "sessions", "--w--", "2026-12-01T10-00-00-000Z_"+sid+".jsonl")
+	rows := []string{
+		`{"type":"session","version":3,"id":"` + sid + `","cwd":"/w"}`,
+		`{"type":"message","id":"a","message":{"role":"assistant","content":[{"type":"toolCall","id":"bg","name":"subagent","arguments":{"agent":"worker","task":"look"}},{"type":"toolCall","id":"cm","name":"codemode","arguments":{}}]}}`,
+		`{"type":"message","id":"r","message":{"role":"toolResult","toolName":"subagent","toolCallId":"bg","details":{"asyncId":"done","results":[]}}}`,
+		`{"type":"message","id":"s","message":{"role":"toolResult","toolName":"codemode","toolCallId":"cm","details":{"calls":[{"id":"cm/1","name":"subagent","status":"ok","args":"{…"}]}}}`,
+	}
+	writeRows(t, file, rows...)
+	st, err := os.Stat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(home, "async-subagent-runs")
+	writeRows(t, filepath.Join(root, "done", "status.json"), `{"sessionId":"`+sid+`","runId":"done","state":"complete"}`)
+	writeRows(t, filepath.Join(root, ".active-runs", "tool-calls", "cm%2F1", "pending"))
+	status := filepath.Join(root, "pending", "status.json")
+	const prefix = `{"sessionId":"` + sid + `","runId":"pending","toolCallId":"cm/1",`
+	writeRows(t, status, prefix+`"state":"running","steps":[]}`)
+	g := newChatRig(t, home, nil, jobj(t, `{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"pi","agent_status":"working","cwd":"/w","agent_session":{"agent":"pi","kind":"id","value":"`+sid+`"}}]}`))
+	c := g.open("w1:p1", strconv.FormatInt(st.Size(), 10))
+	g.take()
+	tick := func() string {
+		t.Helper()
+		for range 2 * agentCheckTicks {
+			if close := c.Tick(); close != nil {
+				t.Fatal(close)
+			}
+		}
+		return strings.Join(g.take(), "\n")
+	}
+	writeRows(t, file, append(rows, `{"type":"custom_message","customType":"subagent-notify","display":false,"details":{"runs":[{"runId":"done","agent":"worker","status":"completed"}]}}`)...)
+	if got := tick(); strings.Contains(got, `"name":"Agent"`) || len(c.agents) != 1 {
+		t.Errorf("late notice created another card after reconnect: %s", got)
+	}
+	writeRows(t, status, prefix+`"state":"running","steps":[{"agent":"scout","description":"first","status":"complete"},{"agent":"scout","description":"second","status":"running"}]}`)
+	if got := tick(); strings.Count(got, `"name":"Agent"`) != 2 || !strings.Contains(got, `"summary":"first"`) || !strings.Contains(got, `"summary":"second"`) || len(c.agents) != 1 || c.agents["cm/1:pi:1"] == nil {
+		t.Errorf("late steps were lost or repeated: %s", got)
+	}
+	writeRows(t, status, prefix+`"state":"complete","steps":[{"status":"complete"},{"status":"complete"}]}`)
+	if got := tick(); strings.Count(got, `"name":"Agent"`) != 1 || len(c.agents) != 0 || !strings.Contains(got, `"id":"cm/1:pi:1"`) {
+		t.Fatalf("completed steps must leave the watch list: %s", got)
+	}
+}
+
+func TestChatPiReceiptAcrossPages(t *testing.T) {
+	reg, _, answer, _ := b83Setup(t)
+	dir := t.TempDir()
+	t.Setenv("PI_SUBAGENTS_TEMP_ROOT", dir)
+	file := filepath.Join(dir, "parent.jsonl")
+	answer[0], answer[1] = file, "pi"
+	const launch = `{"type":"message","id":"launch","message":{"role":"assistant","timestamp":123456,"content":[{"type":"text","text":"delegating"},{"type":"toolCall","id":"call","name":"subagent","arguments":{"tasks":[{"agent":"worker","task":"one"},{"agent":"worker","task":"two"}]}}]}}`
+	const receipt = `{"type":"message","id":"receipt","message":{"role":"toolResult","toolName":"subagent","toolCallId":"call","details":{"mode":"parallel","asyncId":"run","results":[]}}}`
+	writeRows(t, file, `{"type":"session","id":"parent","cwd":"/w"}`, launch)
+	cut := sizeOf(t, file)
+	// Put the 64 KiB page boundary inside the launch, immediately before
+	// its receipt. Neither a count nor an approximate size proves the split.
+	const pad = `{"type":"message","id":"pad","message":{"role":"user","content":"` + `"}}`
+	padding := strings.Replace(pad, `"content":""`, `"content":"`+strings.Repeat("x", (64<<10)-len(receipt)-len(pad)-20)+`"`, 1)
+	appendRows(t, file, receipt, padding)
+	const route = "/api/herdr/chat?pane=p1&limit=1"
+	latest := b83Get(t, reg, route)
+	if !strings.Contains(latest, `"start":`+cut+`,`) {
+		t.Fatal("fixture did not separate the launch and result")
+	}
+	older := b83Get(t, reg, route+"&before="+cut)
+	since := b83Get(t, reg, route+"&since="+cut)
+	for _, body := range []string{older, latest, since} {
+		if strings.Count(body, `"name":"Agent"`) != 2 || !strings.Contains(body, `"summary":"one"`) || !strings.Contains(body, `"summary":"two"`) || strings.Contains(body, `"id":"pi-subagent:call`) {
+			t.Fatalf("lost the original parallel cards: %.480s", body)
+		}
+	}
+	for _, raw := range asAnyList(objOf(jobj(t, older).Val("page")).Val("items")) {
+		it := objOf(raw)
+		if it.Val("kind") == "tool" {
+			id := jsonx.MarshalString(it.Val("id"))
+			if strings.Count(latest, `"id":`+id) != 1 || strings.Count(since, `"id":`+id) != 1 {
+				t.Fatalf("launch id %s did not survive paging", id)
+			}
+		}
+	}
+}
+
+func TestChatStreamPiLongReconnect(t *testing.T) {
+	t.Run("notice", func(t *testing.T) { testPiLongReconnect(t, false) })
+	t.Run("status only", func(t *testing.T) { testPiLongReconnect(t, true) })
+}
+
+func testPiLongReconnect(t *testing.T, statusOnly bool) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("PI_SUBAGENTS_TEMP_ROOT", home)
+	const sid = "0b1c2d3e-4f50-4617-8899-aabbccddeeff"
+	file := filepath.Join(home, ".pi", "agent", "sessions", "--w--", "2026-12-01T10-00-00-000Z_"+sid+".jsonl")
+	rows := []string{
+		`{"type":"session","version":3,"id":"` + sid + `","cwd":"/w"}`,
+		`{"type":"message","id":"original","message":{"role":"assistant","content":[{"type":"toolCall","id":"bg","name":"subagent","arguments":{"agent":"worker","task":"look"}}]}}`,
+		`{"type":"message","id":"r","message":{"role":"toolResult","toolName":"subagent","toolCallId":"bg","details":{"asyncId":"run","results":[]}}}`,
+	}
+	for i := range 48 {
+		rows = append(rows, `{"type":"message","id":"p`+strconv.Itoa(i)+`","message":{"role":"user","content":"`+strings.Repeat("x", 8000)+`"}}`)
+	}
+	writeRows(t, file, rows...)
+	if page, err := (&herdrtranscript.Transcript{Path: file, Format: herdrtranscript.Pi}).ReadBefore(-1, 40); err != nil || page.Start == 0 || len(page.Items) < 40 {
+		t.Fatalf("fixture must push the launch outside the 40-item window: %v", err)
+	}
+	status := filepath.Join(home, "async-subagent-runs", "run", "status.json")
+	if statusOnly {
+		writeRows(t, status, `{"sessionId":"`+sid+`","runId":"run","state":"running"}`)
+		page, err := (&herdrtranscript.Transcript{Path: file, Format: herdrtranscript.Pi}).ReadBefore(-1, 60)
+		if err != nil || len(page.Items) == 0 || page.Items[0].ID != "original" || page.Items[0].Tool.Done() {
+			t.Fatalf("desktop first page should show a running card: %v", err)
+		}
+	}
+	g := newChatRig(t, home, nil, jobj(t, `{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"pi","agent_status":"working","cwd":"/w","agent_session":{"agent":"pi","kind":"id","value":"`+sid+`"}}]}`))
+	c := g.open("w1:p1", sizeOf(t, file))
+	g.take()
+	if statusOnly {
+		writeRows(t, status, `{"sessionId":"`+sid+`","runId":"run","state":"failed"}`)
+	} else {
+		appendRows(t, file, `{"type":"custom_message","customType":"subagent-notify","display":false,"details":{"runs":[{"runId":"run","agent":"worker","status":"completed"}]}}`)
+	}
+	for range 2 * agentCheckTicks {
+		if close := c.Tick(); close != nil {
+			t.Fatal(close)
+		}
+	}
+	got := strings.Join(g.take(), "\n")
+	if statusOnly && (!strings.Contains(got, `"is_error":true`) || len(c.agents) != 0) {
+		t.Errorf("background status was missed without a parent append: %s", got)
+	}
+	if strings.Contains(got, "pi-run:") || strings.Count(got, `"id":"original"`) != 1 || !strings.Contains(got, `"id":"bg"`) || !strings.Contains(got, `"done":true`) {
+		t.Fatalf("lost launch identity beyond the reconnect window: %s", got)
+	}
+}
+
+func TestChatStreamPiChildOutcomeOverridesDispatch(t *testing.T) {
+	for _, state := range []string{"complete", "failed"} {
+		t.Run(state, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("PI_SUBAGENTS_TEMP_ROOT", home)
+			const sid = "0b1c2d3e-4f50-4617-8899-aabbccddeeff"
+			file := filepath.Join(home, ".pi", "agent", "sessions", "--w--", "2026-12-01T10-00-00-000Z_"+sid+".jsonl")
+			writeRows(t, file, `{"type":"session","version":3,"id":"`+sid+`","cwd":"/w"}`,
+				`{"type":"message","id":"a","message":{"role":"assistant","content":[{"type":"toolCall","id":"bg","name":"subagent","arguments":{"tasks":[{"agent":"worker","task":"one"},{"agent":"worker","task":"two"}]}}]}}`,
+				`{"type":"message","id":"s","message":{"role":"toolResult","toolName":"subagent","toolCallId":"bg","details":{"mode":"workflow","asyncId":"run","results":[]}}}`)
+			writeRows(t, filepath.Join(home, "async-subagent-runs", "run", "status.json"), `{"sessionId":"`+sid+`","runId":"run","state":"`+state+`"}`)
+			g := newChatRig(t, home, nil, jobj(t, `{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"pi","agent_status":"working","cwd":"/w","agent_session":{"agent":"pi","kind":"id","value":"`+sid+`"}}]}`))
+			c := g.open("w1:p1", sizeOf(t, file))
+			g.take()
+			const notice = `{"type":"custom_message","customType":"subagent-notify","display":false,"details":{"runs":[{"runId":"run","status":"completed","childRuns":[{"workflowKey":"task-2","runId":"b","agent":"worker","status":"failed"},{"workflowKey":"task-1","runId":"a","agent":"worker","status":"completed"}]}]}}`
+			for i := range 2 {
+				appendRows(t, file, notice)
+				if close := c.Tick(); close != nil {
+					t.Fatal(close)
+				}
+				got := strings.Join(g.take(), "\n")
+				one, two := c.tools["bg"], c.tools["bg:pi:1"]
+				if one == nil || two == nil || one.Tool.IsError() || !two.Tool.IsError() || !one.Tool.Done() || !two.Tool.Done() || strings.Count(got, `"name":"Agent"`) != 1-i {
+					t.Fatalf("notice %d should only emit the corrected child once: %s", i, got)
+				}
+			}
+		})
+	}
+}
+
+func TestChatStreamPiNotifyBeforeFirstPoll(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("PI_SUBAGENTS_TEMP_ROOT", home)
+	const sid = "0b1c2d3e-4f50-4617-8899-aabbccddeeff"
+	file := filepath.Join(home, ".pi", "agent", "sessions", "--w--", "2026-12-01T10-00-00-000Z_"+sid+".jsonl")
+	writeRows(t, file, `{"type":"session","version":3,"id":"`+sid+`","cwd":"/w"}`,
+		`{"type":"message","id":"a","message":{"role":"assistant","content":[{"type":"toolCall","id":"cm","name":"codemode","arguments":{}}]}}`,
+		`{"type":"message","id":"s","message":{"role":"toolResult","toolName":"codemode","toolCallId":"cm","details":{"calls":[{"id":"cm/1","name":"subagent","status":"ok","args":"{…"}]}}}`)
+	root := filepath.Join(home, "async-subagent-runs")
+	writeRows(t, filepath.Join(root, ".active-runs", "tool-calls", "cm%2F1", "fast"))
+	writeRows(t, filepath.Join(root, "fast", "status.json"), `{"sessionId":"`+sid+`","runId":"fast","toolCallId":"cm/1","state":"running","steps":[]}`)
+	g := newChatRig(t, home, nil, jobj(t, `{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"pi","agent_status":"working","cwd":"/w","agent_session":{"agent":"pi","kind":"id","value":"`+sid+`"}}]}`))
+	c := g.open("w1:p1", sizeOf(t, file))
+	g.take()
+	const notice = `{"type":"custom_message","customType":"subagent-notify","display":false,"details":{"runs":[{"runId":"fast","status":"failed","childRuns":[{"workflowKey":"task-2","runId":"b","agent":"worker","status":"failed"},{"workflowKey":"task-1","runId":"a","agent":"scout","status":"completed"}]}]}}`
+	appendRows(t, file, notice)
+	if close := c.Tick(); close != nil {
+		t.Fatal(close)
+	}
+	got := strings.Join(g.take(), "\n")
+	one, two := c.tools["cm/1"], c.tools["cm/1:pi:1"]
+	if strings.Count(got, `"name":"Agent"`) != 2 || one == nil || two == nil || one.Tool.IsError() || !two.Tool.IsError() || !one.Tool.Done() || !two.Tool.Done() || len(c.agents) != 0 {
+		t.Fatalf("first tick failed to deliver both outcomes: %s", got)
+	}
+	appendRows(t, file, notice)
+	if close := c.Tick(); close != nil {
+		t.Fatal(close)
+	}
+	if got := strings.Join(g.take(), "\n"); strings.Contains(got, `"name":"Agent"`) {
+		t.Fatalf("replayed notification emitted extra cards: %s", got)
+	}
+}
+
+func TestChatStreamPiLateCodemodeIndex(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("PI_SUBAGENTS_TEMP_ROOT", home)
+	const sid = "0b1c2d3e-4f50-4617-8899-aabbccddeeff"
+	file := filepath.Join(home, ".pi", "agent", "sessions", "--w--", "2026-12-01T10-00-00-000Z_"+sid+".jsonl")
+	writeRows(t, file, `{"type":"session","version":3,"id":"`+sid+`","cwd":"/w"}`,
+		`{"type":"message","id":"a","message":{"role":"assistant","content":[{"type":"toolCall","id":"cm","name":"codemode","arguments":{}}]}}`,
+		`{"type":"message","id":"s","message":{"role":"toolResult","toolName":"codemode","toolCallId":"cm","details":{"calls":[{"id":"cm/1","name":"subagent","status":"ok","args":"{…"},{"id":"cm/2","name":"subagent","status":"ok","args":"{…"}]}}}`)
+	g := newChatRig(t, home, nil, jobj(t, `{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"pi","agent_status":"working","cwd":"/w","agent_session":{"agent":"pi","kind":"id","value":"`+sid+`"}}]}`))
+	c := g.open("w1:p1", sizeOf(t, file))
+	g.take()
+	tick := func(n int) string {
+		t.Helper()
+		for range n * agentCheckTicks {
+			if close := c.Tick(); close != nil {
+				t.Fatal(close)
+			}
+		}
+		return strings.Join(g.take(), "\n")
+	}
+	if got := tick(1); strings.Contains(got, `"name":"Agent"`) {
+		t.Fatalf("unresolved index should not emit running cards: %s", got)
+	}
+	root := filepath.Join(home, "async-subagent-runs")
+	writeIndex := func(id, run string) {
+		writeRows(t, filepath.Join(root, ".active-runs", "tool-calls", "cm%2F"+id, run))
+		writeRows(t, filepath.Join(root, run, "status.json"), `{"sessionId":"`+sid+`","runId":"`+run+`","toolCallId":"cm/`+id+`","state":"complete","steps":[{"agent":"scout","description":"first","status":"complete"},{"agent":"scout","description":"second","status":"complete"}]}`)
+	}
+	writeIndex("1", "found")
+	if got := tick(10); strings.Count(got, `"name":"Agent"`) != 2 || !strings.Contains(got, `"summary":"second"`) || len(c.agents) != 0 {
+		t.Errorf("missing or repeated late Codemode steps: %s", got)
+	}
+	writeIndex("2", "expired")
+	if got := tick(2); strings.Contains(got, `"name":"Agent"`) {
+		t.Fatalf("a missing index was retried forever: %s", got)
+	}
+}
+
 func TestChatStreamPi(t *testing.T) {
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

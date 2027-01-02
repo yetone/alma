@@ -72,6 +72,12 @@ type Item struct {
 	// Streaming marks pi's message while it is written (parsePiLive's
 	// `{...item, streaming: true}`, so its key comes last).
 	Streaming bool
+	// Pi's run identity survives incremental reads but is not part of the wire format.
+	piChild *piChild
+	// A fast child can notify Pi before the launch result supplies its run id.
+	piEarly []any
+	// Nested launches awaiting the extension's per-call index.
+	piMissing []piIndexCall
 }
 
 // undef is a key the TypeScript assigned `undefined`: it holds its place

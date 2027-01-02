@@ -69,6 +69,7 @@ type ChatStream struct {
 	agents   map[string]*herdrtranscript.Item
 	order    []string // agents' keys in the order they were first set (a Map's)
 	piLive   *herdrtranscript.PiLiveFollow
+	piIndex  herdrtranscript.PiIndexWatch
 	lastSent float64
 
 	queued, todos, settings string
@@ -146,9 +147,17 @@ func (s *Service) OpenChatStream(pane, from string, send func(*jsonx.Object)) (*
 	// and mark finished pi messages so a stale pi-live file never replays
 	// them.
 	if c.offset > 0 {
-		if page, err := t.ReadBefore(c.offset, 40); err == nil {
+		seed := 40
+		if t.Format == herdrtranscript.Pi {
+			// Watch every Pi card on the default /chat page, including
+			// children whose status changes without a new parent line.
+			seed = 60
+		}
+		if page, err := t.ReadBefore(c.offset, seed); err == nil {
 			for _, it := range page.Items {
-				if it.Tool != nil && !it.Tool.Done() {
+				// A Pi status file can finish before its notification arrives.
+				// Keep the run identity for deduplication, without polling it.
+				if it.Tool != nil && (!it.Tool.Done() || t.Format == herdrtranscript.Pi && it.Tool.Background()) {
 					c.tools[it.Tool.ID()] = it
 				}
 			}
@@ -257,12 +266,19 @@ func (c *ChatStream) nextLive() []*herdrtranscript.Item {
 // watchAgents keeps the background subagents still running, watched until
 // their meta file says they finished.
 func (c *ChatStream) watchAgents(items []*herdrtranscript.Item) {
-	if c.t.Format != herdrtranscript.Claude {
+	if c.t.Format != herdrtranscript.Claude && c.t.Format != herdrtranscript.Pi {
 		return
 	}
 	for _, it := range items {
-		if it.Tool != nil && it.Tool.Background() && !it.Tool.Done() {
+		if c.t.Format == herdrtranscript.Pi {
+			c.piIndex.Add(it)
+		}
+		if it.Tool != nil && it.Tool.Background() {
 			id := it.Tool.ID()
+			if it.Tool.Done() {
+				c.forgetAgent(id)
+				continue
+			}
 			if _, has := c.agents[id]; !has {
 				c.order = append(c.order, id)
 			}
@@ -547,22 +563,34 @@ func (c *ChatStream) read() bool {
 	if c.modelTicks%modelCheckTicks == 0 {
 		c.checkModels()
 	}
-	if len(c.agents) > 0 {
+	if len(c.agents) > 0 || len(c.piIndex) > 0 {
 		c.agentTicks++
 		if c.agentTicks%agentCheckTicks == 0 {
-			settled, err := herdrtranscript.SettleBackgroundSubagents(c.t.Path, c.agentList(), time.UnixMilli(int64(c.r.o.Now())))
+			var updates []*herdrtranscript.Item
+			if c.t.Format == herdrtranscript.Pi {
+				updates, err = herdrtranscript.RefreshPiSubagents(c.t.Path, c.agentList())
+				if err == nil && len(c.piIndex) > 0 {
+					var found []*herdrtranscript.Item
+					found, err = c.piIndex.Retry(c.t, c.tools)
+					updates = append(updates, found...)
+				}
+			} else {
+				updates, err = herdrtranscript.SettleBackgroundSubagents(c.t.Path, c.agentList(), time.UnixMilli(int64(c.r.o.Now())))
+			}
 			if err != nil {
 				return false
 			}
-			for _, it := range settled {
+			for _, it := range updates {
 				id := it.Tool.ID()
-				c.forgetAgent(id)
-				if call := c.tools[id]; call != nil && call.Tool != nil {
+				if c.t.Format == herdrtranscript.Pi {
+					c.tools[id] = it
+				} else if call := c.tools[id]; call != nil && call.Tool != nil {
 					call.Tool.MarkDone()
 				}
 			}
-			if len(settled) > 0 {
-				c.out(obj("type", "items", "items", herdrtranscript.ItemsJS(settled), "end", c.offset))
+			if len(updates) > 0 {
+				c.watchAgents(updates)
+				c.out(obj("type", "items", "items", herdrtranscript.ItemsJS(updates), "end", c.offset))
 			}
 		}
 	}

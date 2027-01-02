@@ -48,17 +48,23 @@ func FindPiSubagent(sessionFile, toolCallID string) (sub *Subagent, err error) {
 	if toolCallID == "" || len(utf16.Encode([]rune(toolCallID))) > 200 {
 		return nil, nil
 	}
-	b, err := os.ReadFile(sessionFile)
+	call, _, _ := strings.Cut(toolCallID, ":pi:")
+	b, err := piParentRows(sessionFile, -1, call)
 	if err != nil {
 		return nil, nil
 	}
+	// Replay only this launch and its completions, with the same child IDs
+	// and state transitions as the chat (including Codemode's nested ids).
 	quoted := jsQuote(toolCallID)
+	launch := jsQuote(call)
+	fleet := (&Transcript{Format: Pi, Path: sessionFile}).newParser(nil)
+	var notices []any
 	var sessionID, agentID string
 	var args, record any
 	answered, background := false, false
 	records := map[string]any{}
 	for i, line := range strings.Split(jsonx.DecodeUTF8(b), "\n") {
-		if i > 0 && !strings.Contains(line, quoted) && !strings.Contains(line, `"subagents:record"`) {
+		if i > 0 && !strings.Contains(line, quoted) && !strings.Contains(line, launch) && !strings.Contains(line, `"subagents:record"`) && !strings.Contains(line, `"subagent-notify"`) {
 			continue
 		}
 		e, ok := parseJSONString(line)
@@ -78,9 +84,29 @@ func FindPiSubagent(sessionFile, toolCallID string) (sub *Subagent, err error) {
 			continue
 		}
 		m := get(e, "message")
+		if is(e, "type", "custom_message") || is(m, "role", "custom") {
+			if is(m, "role", "custom") {
+				e = m
+			}
+			if is(e, "customType", "subagent-notify") {
+				runs, _ := isArr(get(get(e, "details"), "runs"))
+				notices = append(notices, runs...)
+			}
+			continue
+		}
+		if is(m, "role", "toolResult") {
+			if is(m, "toolName", "codemode") {
+				fleet.piCodemode(get(m, "details"), "", nil)
+			} else if is(m, "toolCallId", call) && (fleet.local[call] != nil || is(m, "toolName", "subagent")) {
+				fleet.piResult(call, call, "", nil, get(m, "details"), "", truthy(get(m, "isError")), false)
+			}
+		}
 		if is(m, "role", "assistant") {
 			if blocks, ok := isArr(get(m, "content")); ok {
 				for _, c := range blocks {
+					if is(c, "type", "toolCall") && is(c, "id", call) && is(c, "name", "subagent") {
+						fleet.piLaunch(call, call, "", get(c, "arguments"))
+					}
 					if is(c, "type", "toolCall") && is(c, "id", toolCallID) && isObj(get(c, "arguments")) {
 						args = get(c, "arguments")
 					}
@@ -93,6 +119,15 @@ func FindPiSubagent(sessionFile, toolCallID string) (sub *Subagent, err error) {
 			}
 			background = is(get(m, "details"), "status", "background")
 		}
+	}
+	for _, notice := range notices {
+		run := piField(notice, "runId")
+		if run != "" && (call == "pi-run:"+run || len(fleet.piMatches(run)) > 0) {
+			fleet.piNotify(obj("customType", "subagent-notify", "details", obj("runs", []any{notice})), "")
+		}
+	}
+	if it := fleet.local[toolCallID]; it != nil {
+		return it.piSubagent(sessionFile), nil
 	}
 	if args == nil && !answered {
 		return nil, nil
