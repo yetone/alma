@@ -14571,6 +14571,7 @@ Write it in the same language as the user's message (or the agent's reply if the
 
                 const acpModel = acpProvider.languageModel();
                 const rawModel = acpModel as unknown as AcpLanguageModelLike;
+                let modelSelected = true;
                 if (isAgyAcp && !usesModelConfigOption(rawModel)) {
                     // Older agy-acp builds have no session/set_model and omit configOptions from
                     // session/new; apply the model via session/set_config_option directly. Don't
@@ -14581,6 +14582,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                             await setAcpSessionConfigOption(acpProvider, 'model', normalizedModelId);
                             console.log(`[ACP] Applied agy-acp model config option: ${normalizedModelId}`);
                         } catch (setOptionError) {
+                            modelSelected = false;
                             console.warn(`[ACP] Could not set agy-acp model "${normalizedModelId}":`, setOptionError);
                         }
                     }
@@ -14600,6 +14602,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                             `[ACP] Session model: requested "${normalizedModelId}" via ${method}; agent reports "${getAcpCurrentModel(rawModel) ?? 'unknown'}"`
                         );
                     } catch (setModelError) {
+                        modelSelected = false;
                         console.warn(`[ACP] Could not set session model "${normalizedModelId}":`, setModelError);
                     }
                 }
@@ -14622,7 +14625,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     } catch (fastError) {
                         console.warn(`[ACP] Could not set session Fast ${options?.fastMode}:`, fastError);
                     }
-                    if (rawModel.sessionResponse) {
+                    if (modelSelected && rawModel.sessionResponse) {
                         this.recordAcpEffortLevels(
                             provider.id,
                             modelId,

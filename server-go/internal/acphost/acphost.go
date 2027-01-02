@@ -290,9 +290,11 @@ func (h *Host) Model(ctx context.Context, p *nodebridge.TurnPrepareResponse, too
 		})
 	}
 	h.mu.Unlock()
+	modelSelected := true
 	if p.ACP.AcpCommand == "agy-acp" && !acpsession.UsesModelConfigOption(target) {
 		if normalized != "default" {
 			if err := acpsession.SetConfigOption(ctx, target, "model", normalized); err != nil {
+				modelSelected = false
 				h.d.Log("[ACP] Could not set agy-acp model %q: %v", normalized, err)
 			} else {
 				h.d.Log("[ACP] Applied agy-acp model config option: %s", normalized)
@@ -300,6 +302,7 @@ func (h *Host) Model(ctx context.Context, p *nodebridge.TurnPrepareResponse, too
 		}
 	} else {
 		if method, err := pin.Sync(ctx, target, normalized); err != nil {
+			modelSelected = false
 			h.d.Log("[ACP] Could not set session model %q: %v", normalized, err)
 		} else {
 			cur := m.CurrentModelID()
@@ -323,8 +326,10 @@ func (h *Host) Model(ctx context.Context, p *nodebridge.TurnPrepareResponse, too
 	} else if res == acpsession.EffortApplied {
 		h.d.Log("[ACP] Session Fast: applied %v (Ultrafast: %v)", *p.ACP.FastMode, p.ACP.Ultrafast)
 	}
-	if r := target.SessionResponse(); r != nil {
-		h.reportEffortLevels(ctx, p.ProviderID, p.ModelID, acpsession.EffortValues(r), acpsession.SupportsFast(r), acpsession.SupportsUltrafast(r))
+	if modelSelected {
+		if r := target.SessionResponse(); r != nil {
+			h.reportEffortLevels(ctx, p.ProviderID, p.ModelID, acpsession.EffortValues(r), acpsession.SupportsFast(r), acpsession.SupportsUltrafast(r))
+		}
 	}
 	if db := h.d.DB(); db != nil {
 		m.SetPendingNotices(trailingNoticesForACP(ctx, db, p.ThreadID, p.ProviderID))

@@ -790,3 +790,119 @@ func TestLiveContextUsageUpdatesAcrossCompactionOnlyForActiveSession(t *testing.
 		t.Fatalf("compact-window events:\ngot:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want2, "\n"))
 	}
 }
+
+// A failed model switch must not report capabilities from the fallback/empty
+// session response under the requested modelId and wipe stored reasoning levels
+// (GitHub: GwenMaxineStacy, #1566).
+func TestModelFailureDoesNotOverwriteEffortLevels(t *testing.T) {
+	var mu sync.Mutex
+	sessionSeq := 0
+	spawn := func(command string, args []string, cwd string, env []string, stderr io.Writer) (*acp.AgentProcess, error) {
+		toR, toW := io.Pipe()
+		fromR, fromW := io.Pipe()
+		ready := make(chan struct{})
+		mu.Lock()
+		sessionSeq++
+		seq := sessionSeq
+		mu.Unlock()
+		conn := acp.NewConnection(toR, fromW, func(ctx context.Context, method string, params any) (any, error) {
+			<-ready
+			switch method {
+			case acp.MethodInitialize:
+				return jsjson.Obj("protocolVersion", 1, "agentCapabilities", jsjson.NewObject(), "authMethods", []any{}), nil
+			case acp.MethodSessionNew:
+				if seq == 1 {
+					return jsjson.Obj("sessionId", "sess-ok", "configOptions", []any{
+						jsjson.Obj("id", "model", "name", "Model", "category", "model", "type", "select", "currentValue", "default",
+							"options", []any{jsjson.Obj("value", "default"), jsjson.Obj("value", "gemini-4-neon")}),
+						jsjson.Obj("id", "thought_level", "name", "Thought", "category", "thought_level", "type", "select", "currentValue", "high",
+							"options", []any{
+								jsjson.Obj("value", "low"), jsjson.Obj("value", "medium"),
+								jsjson.Obj("value", "high"), jsjson.Obj("value", "xhigh"),
+							}),
+					}), nil
+				}
+				// Session 2 (config fetch failure): advertises model selector, no thought_level.
+				return jsjson.Obj("sessionId", "sess-fail", "configOptions", []any{
+					jsjson.Obj("id", "model", "name", "Model", "category", "model", "type", "select", "currentValue", "default",
+						"options", []any{jsjson.Obj("value", "default")}),
+				}), nil
+			case acp.MethodSessionSetConfigOption:
+				b, _ := jsjson.Marshal(params)
+				var req struct{ SessionID, ConfigID, Value string }
+				_ = json.Unmarshal(b, &req)
+				if req.SessionID == "sess-fail" && req.ConfigID == "model" {
+					return nil, io.ErrUnexpectedEOF
+				}
+				if req.SessionID == "sess-ok" {
+					return jsjson.Obj("configOptions", []any{
+						jsjson.Obj("id", "model", "name", "Model", "category", "model", "type", "select", "currentValue", req.Value,
+							"options", []any{jsjson.Obj("value", "default"), jsjson.Obj("value", "gemini-4-neon")}),
+						jsjson.Obj("id", "thought_level", "name", "Thought", "category", "thought_level", "type", "select", "currentValue", "high",
+							"options", []any{
+								jsjson.Obj("value", "low"), jsjson.Obj("value", "medium"),
+								jsjson.Obj("value", "high"), jsjson.Obj("value", "xhigh"),
+							}),
+					}), nil
+				}
+			}
+			return jsjson.NewObject(), nil
+		}, func(context.Context, string, any) error { return nil })
+		_ = conn
+		close(ready)
+		var once sync.Once
+		return &acp.AgentProcess{Stdout: fromR, Stdin: toW, Kill: func() error {
+			once.Do(func() { toR.Close(); fromW.Close() })
+			return nil
+		}}, nil
+	}
+
+	hooks := &fakeHooks{}
+	h := New(Deps{
+		Hooks:   hooks,
+		DB:      func() *sql.DB { return nil },
+		APIPort: "23001",
+		Spawn:   spawn,
+		Stderr:  io.Discard,
+		Log:     func(string, ...any) {},
+		Manager: acpsession.ManagerDeps{
+			Dispose:             func(*acpsession.Session, bool) {},
+			ClaudeExecutableEnv: func(string, []string, map[string]*string) map[string]string { return nil },
+			ListProcesses:       func() []acpsession.ProcessInfo { return nil },
+			KillTurnCommands:    func(acpsession.TurnCommandPlan) int { return 0 },
+			WriteTurnState:      func(string, acpsession.TurnState) {},
+			RemoveTurnFile:      func(string) {},
+			TurnDir:             filepath.Join(t.TempDir(), "turns"),
+			CancelGrace:         10 * time.Millisecond,
+			DisableAutoReaper:   true,
+		},
+	})
+	t.Cleanup(h.CleanupAll)
+
+	ctx := context.Background()
+	pOK := &nodebridge.TurnPrepareResponse{
+		ThreadID: "th-ok", ProviderID: "antigravity-acp", ModelID: "gemini-4-neon",
+		ACP: &nodebridge.TurnACP{Config: cfg, AcpCommand: "agy-acp", ReasoningEffort: "high"},
+	}
+	if _, err := h.Model(ctx, pOK, nil); err != nil {
+		t.Fatal(err)
+	}
+	pFail := &nodebridge.TurnPrepareResponse{
+		ThreadID: "th-fail", ProviderID: "antigravity-acp", ModelID: "gemini-4-neon",
+		ACP: &nodebridge.TurnACP{Config: cfg, AcpCommand: "agy-acp", ReasoningEffort: "high"},
+	}
+	if _, err := h.Model(ctx, pFail, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	var reports []string
+	for _, c := range hooks.ops() {
+		if c.op == "effort-levels" {
+			reports = append(reports, c.body)
+		}
+	}
+	want := `{"fast":false,"levels":["low","medium","high","xhigh"],"modelId":"gemini-4-neon","providerId":"antigravity-acp","ultrafast":false}`
+	if len(reports) != 1 || reports[0] != want {
+		t.Fatalf("expected only the initial successful effort-levels report, got %v", reports)
+	}
+}
