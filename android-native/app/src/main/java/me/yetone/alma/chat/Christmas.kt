@@ -185,7 +185,7 @@ object Christmas {
 @Composable
 internal fun ChristmasText(text: String, words: @Composable (String) -> Unit) {
     val place = remember(text) { Christmas.place(text) }
-    val said = remember(text) { Christmas.words(text) }
+    val said = remember(text) { ReplySuggestions.stripInline(Christmas.words(text)) }
     if (place == null) {
         words(said)
         return
