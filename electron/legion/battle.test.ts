@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { hexDist, isConflictChoice, layoutBoard, mvpFrom, parsePlan, PlanError, pickBase, regionFor, slotsFor, stepMember, minutesIn, type Base, type Member } from './battle';
+import { hexDist, isConflictChoice, keepChoices, layoutBoard, mvpFrom, parsePlan, PlanError, pickBase, regionFor, replanned, slotsFor, stepMember, minutesIn, type Base, type Conflict, type Member, type Round } from './battle';
 
 const member = (callsign: string, extra: Partial<Member> = {}): Member => ({ callsign, unitId: `u_${callsign}`, role: 'eng', agent: 'claude', state: 'pending', segments: [], cost: 0, ...extra });
 
@@ -48,6 +48,46 @@ describe('the plan', () => {
     it('refuses strangers and empty plans', () => {
         expect(() => parsePlan({ rounds: [{ tasks: [{ callsign: 'zulu', what: 'x' }] }] }, ['bravo'])).toThrow(PlanError);
         expect(() => parsePlan({}, ['bravo'])).toThrow(/rounds/);
+    });
+    it('replanned keeps started rounds, matches named or identical ones, and ignores unnamed round numbers', () => {
+        const round = (title: string, who: string, what: string, extra: Partial<Round> = {}): Round => ({ title, tasks: [{ callsign: who, what }], ...extra });
+        const titles = (rs: Round[]) => rs.map(r => `${r.title}:${r.tasks[0].what}`).join(' ');
+        const old = [round('Round 1', 'bravo', 'a', { startedAt: 10, endedAt: 20 }), round('Round 2', 'bravo', 'b', { startedAt: 30 }), round('Round 3', 'bravo', 'c')];
+        const cases: { started: number; plan: Round[]; want: string }[] = [
+            { started: 0, plan: [round('X', 'bravo', 'x')], want: 'X:x' },
+            // Rounds without a title are named by their place, which says nothing.
+            { started: 2, plan: [round('Round 1', 'bravo', 'c2')], want: 'Round 1:a Round 2:b Round 1:c2' },
+            { started: 2, plan: [round('Round 1', 'bravo', 'a'), round('Round 2', 'bravo', 'b'), round('Round 3', 'bravo', 'c2')], want: 'Round 1:a Round 2:b Round 3:c2' },
+            { started: 2, plan: [round('Round 1', 'bravo', 'b'), round('Round 2', 'bravo', 'd')], want: 'Round 1:a Round 1:b Round 2:d' },
+            { started: 9, plan: [], want: 'Round 1:a Round 2:b Round 3:c' },
+        ];
+        for (const c of cases) {
+            expect(titles(replanned(old, c.started, c.plan))).toBe(c.want);
+        }
+        // Matched named round keeps started/ended timestamps.
+        const namedOld = [round('Interfaces', 'bravo', 'a', { startedAt: 100, endedAt: 200 }), round('Build', 'bravo', 'b', { startedAt: 300 })];
+        const merged = replanned(namedOld, 2, [round('interfaces', 'bravo', 'a v2'), round('Polish', 'bravo', 'p')]);
+        expect(merged[0]).toMatchObject({ title: 'interfaces', tasks: [{ callsign: 'bravo', what: 'a v2' }], startedAt: 100, endedAt: 200 });
+        expect(merged[1]).toMatchObject({ title: 'Build', startedAt: 300 });
+        expect(merged[2]).toEqual({ title: 'Polish', tasks: [{ callsign: 'bravo', what: 'p' }] });
+        expect(titles(old)).toBe('Round 1:a Round 2:b Round 3:c');
+    });
+    it('keepChoices preserves a choice only for the same path when the member stays in the conflict', () => {
+        const old: Conflict[] = [
+            { id: 'c1', path: 'shared/types.ts', callsigns: ['charlie', 'delta'], choice: 'owner:charlie' },
+            { id: 'c2', path: 'web/a.ts', callsigns: ['charlie', 'delta'], choice: 'owner:delta' },
+            { id: 'c3', path: 'go.mod', callsigns: ['charlie', 'delta'], choice: 'ignore' },
+        ];
+        const next: Conflict[] = [
+            { id: 'c1', path: 'web/a.ts', callsigns: ['charlie', 'echo'] },
+            { id: 'c2', path: 'shared/types.ts', callsigns: ['delta', 'charlie'] },
+            { id: 'c3', path: 'go.mod', callsigns: ['echo', 'bravo'] },
+        ];
+        expect(keepChoices(old, next)).toEqual([
+            { id: 'c1', path: 'web/a.ts', callsigns: ['charlie', 'echo'] },
+            { id: 'c2', path: 'shared/types.ts', callsigns: ['delta', 'charlie'], choice: 'owner:charlie' },
+            { id: 'c3', path: 'go.mod', callsigns: ['echo', 'bravo'], choice: 'ignore' },
+        ]);
     });
 });
 

@@ -847,4 +847,82 @@ describe('LegionService: the battle', () => {
         expect(() => carried(legacyNull)).not.toThrow();
         expect(commanderBrief({ op: baseOp, squad: baseSquad, members: [{ slot: { unitId: 'c1' }, unit: legacyNull }] })).not.toContain('Your role for this operation:');
     });
+
+    it('a plan changed after the go carries on without asking for a second one', async () => {
+        const s = await svc.scaffold({ projectId: 'p1' });
+        const d = await svc.deploy({ squad: s.id, task: 'Ship it' });
+        const file = (raw: unknown) => svc.plan({ op: d.op.id, plan: typeof raw === 'string' ? raw : JSON.stringify(raw) });
+
+        // Before the go a new plan still waits for it.
+        for (let i = 0; i < 2; i++) {
+            const p = file(plan);
+            expect(p.wait).toBe(true);
+            expect(p.changed).toBeUndefined();
+            expect(p.next).toBeUndefined();
+        }
+
+        svc.confirm({ op: d.op.id, choices: { c1: 'owner:charlie' } });
+        const pushed = pushes.length;
+
+        // `alma legion go --plan` files the plan it waited with once more.
+        let p = file(plan);
+        expect(p.wait).toBe(false);
+        expect(p.changed).toBe(true);
+        expect(p.next).toBe('Interfaces');
+        expect(p.op.phase).toBe('battle');
+        expect(p.op.conflicts?.[0]?.choice).toBe('owner:charlie');
+
+        const r1 = svc.round({ op: d.op.id });
+        expect(r1.title).toBe('Interfaces');
+        const started = svc.op({ op: d.op.id }).op.rounds?.[0]?.startedAt;
+        expect(started).toBeDefined();
+
+        // Only what is left, with a round more; the started one stays.
+        p = file({
+            rounds: [
+                { title: 'Build', tasks: [{ callsign: 'delta', what: 'pages, dark too', area: 'web' }] },
+                { title: 'Polish', tasks: [{ callsign: 'charlie', what: 'errors' }] },
+            ],
+            conflicts: [
+                { path: 'web/theme.css', callsigns: ['charlie', 'delta'] },
+                { path: 'shared/types.ts', callsigns: ['delta', 'charlie'] },
+            ],
+        });
+        expect(p.wait).toBe(false);
+        expect(p.changed).toBe(true);
+        expect(p.next).toBe('Build');
+        expect(p.op.rounds).toHaveLength(3);
+        expect(p.op.round).toBe(1);
+        expect(p.op.rounds?.[0]?.startedAt).toBe(started);
+        expect(p.op.conflicts?.[0]?.choice).toBeUndefined();
+        expect(p.op.conflicts?.[1]?.choice).toBe('owner:charlie');
+        expect(p.op.members?.find(m => m.callsign === 'charlie')?.round).toBe(1);
+        expect(p.op.members?.find(m => m.callsign === 'delta')?.round).toBe(2);
+
+        const r2 = svc.round({ op: d.op.id });
+        expect(r2).toMatchObject({ round: 2, title: 'Build', tasks: [{ callsign: 'delta', what: 'pages, dark too' }] });
+
+        // The whole plan again, started rounds and all.
+        p = file({
+            rounds: [
+                { title: 'interfaces', tasks: [{ callsign: 'charlie', what: 'API types' }] },
+                { title: 'Build', tasks: [{ callsign: 'delta', what: 'pages' }] },
+                { title: 'Release', tasks: [{ callsign: 'charlie', what: 'notes' }] },
+            ],
+        });
+        expect(p.wait).toBe(false);
+        expect(p.changed).toBe(true);
+        expect(p.next).toBe('Release');
+        expect(p.op.rounds).toHaveLength(3);
+        expect(p.op.rounds?.[0]?.endedAt).toBeDefined();
+        expect(p.op.members?.find(m => m.callsign === 'charlie')?.round).toBe(3);
+        expect(p.op.members?.find(m => m.callsign === 'delta')?.round).toBe(2);
+
+        // Nothing new in it: the commander is told so, not sent into an error.
+        p = file({ rounds: [{ title: 'Build', tasks: [{ callsign: 'delta', what: 'pages' }] }] });
+        expect(p.wait).toBe(false);
+        expect(p.changed).toBe(true);
+        expect(p.next).toBeUndefined();
+        expect(pushes).toHaveLength(pushed);
+    });
 });

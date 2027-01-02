@@ -63,6 +63,7 @@ import {
     estimate,
     isConflictChoice,
     isLink,
+    keepChoices,
     layoutBoard,
     median,
     minutesIn,
@@ -73,6 +74,7 @@ import {
     PlanError,
     progressOf,
     regionFor,
+    replanned,
     slotsFor,
     squadRecord,
     stepMember,
@@ -1258,7 +1260,7 @@ export class LegionService {
     }
 
     /** The commander's plan: rounds, conflicts, estimate. Waits for the user's go when the squad confirms briefings. */
-    plan(b: Record<string, unknown>): OpView & { wait: boolean } {
+    plan(b: Record<string, unknown>): OpView & { wait: boolean; changed?: boolean; next?: string } {
         const op = this.commanding(b);
         let raw = b.plan;
         if (typeof raw === 'string') {
@@ -1276,12 +1278,19 @@ export class LegionService {
             throw err;
         }
         const s = this.store.squads.find(x => x.id === op.squadId);
-        op.rounds = parsed.rounds;
-        op.conflicts = parsed.conflicts;
+        // A plan filed again after the go changes what comes next without asking for a second one.
+        const fighting = op.phase === 'battle' && !op.scoutOnly;
+        const changed = fighting && (op.rounds ?? []).length > 0;
+        op.rounds = replanned(op.rounds ?? [], op.round ?? 0, parsed.rounds);
+        op.conflicts = keepChoices(op.conflicts ?? [], parsed.conflicts);
         const units = op.members!.map(m => this.unit(m.unitId)).filter((u): u is Unit => !!u);
-        op.estimate = estimate(parsed.rounds, units, parsed.estimate);
+        op.estimate = estimate(op.rounds, units, parsed.estimate);
+        // A member's round is the one it is in or the next it has work in.
         const first = new Map<string, number>();
-        parsed.rounds.forEach((r, i) => r.tasks.forEach(t => first.has(t.callsign) || first.set(t.callsign, i + 1)));
+        op.rounds.forEach((r, i) => {
+            if (i + 1 < (op.round ?? 0)) return;
+            r.tasks.forEach(t => first.has(t.callsign) || first.set(t.callsign, i + 1));
+        });
         for (const r of parsed.rounds)
             for (const t of r.tasks) {
                 const m = op.members!.find(x => x.callsign === t.callsign)!;
@@ -1296,9 +1305,9 @@ export class LegionService {
                 }
             }
         for (const m of op.members!) if (first.has(m.callsign)) m.round = first.get(m.callsign);
-        const wait = !!op.scoutOnly || (s?.orders.confirmBrief ?? DEFAULT_ORDERS.confirmBrief) !== false;
+        const wait = (!!op.scoutOnly || (s?.orders.confirmBrief ?? DEFAULT_ORDERS.confirmBrief) !== false) && !fighting;
         if (!wait) op.phase = 'battle';
-        this.feed(op, 'plan', this.commanderOf(op), '', { rounds: parsed.rounds.length, conflicts: parsed.conflicts.length });
+        this.feed(op, 'plan', this.commanderOf(op), '', { rounds: op.rounds.length, conflicts: op.conflicts.length });
         if (wait)
             try {
                 this.host.notify?.({ ref: op.lead, title: s?.name ?? 'Legion', body: op.task.split('\n')[0].slice(0, 120), data: { legionOp: op.id, legionBrief: '1' } });
@@ -1306,7 +1315,8 @@ export class LegionService {
                 /* best effort */
             }
         this.save();
-        return { ...this.opView(op), wait };
+        const next = changed && (op.round ?? 0) < op.rounds.length ? op.rounds[op.round ?? 0].title : '';
+        return { ...this.opView(op), wait, ...(changed ? { changed: true } : {}), ...(next ? { next } : {}) };
     }
 
     /** The next round. */

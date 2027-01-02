@@ -268,6 +268,58 @@ export function parsePlan(raw: unknown, callsigns: string[]): { rounds: Round[];
     return { rounds, conflicts, ...(estimate ? { estimate } : {}) };
 }
 
+const UNNAMED_ROUND_RE = /^round \d+$/i;
+
+/**
+ * Whether a round of a new plan is one that has started: it has its title,
+ * or the very same work. "Round 2" is no title: parsePlan gives it to a round
+ * without one, by its place.
+ */
+function sameRound(a: Round, b: Round): boolean {
+    if (a.title.toLowerCase() === b.title.toLowerCase() && !UNNAMED_ROUND_RE.test(a.title)) return true;
+    return (
+        a.tasks.length > 0 &&
+        a.tasks.length === b.tasks.length &&
+        a.tasks.every((x, i) => x.callsign === b.tasks[i].callsign && x.what === b.tasks[i].what)
+    );
+}
+
+/**
+ * The rounds of an operation whose plan is filed again after its first
+ * started rounds: those stay as they are, with the new words for them, and
+ * the rest of the new plan comes next. A plan may name the started rounds
+ * again, or only what is left.
+ */
+export function replanned(old: Round[], started: number, plan: Round[]): Round[] {
+    const kept = Math.min(Math.max(0, started), old.length);
+    const out = old.slice(0, kept);
+    let rest = plan;
+    for (let i = 0; i < kept && rest.length > 0; i++) {
+        if (!sameRound(out[i], rest[0])) continue;
+        const prev = out[i];
+        out[i] = {
+            ...rest[0],
+            ...(prev.startedAt !== undefined ? { startedAt: prev.startedAt } : {}),
+            ...(prev.endedAt !== undefined ? { endedAt: prev.endedAt } : {}),
+        };
+        rest = rest.slice(1);
+    }
+    return [...out, ...rest];
+}
+
+/** A new plan's conflicts with what the user already chose for the same files. */
+export function keepChoices(old: Conflict[], plan: Conflict[]): Conflict[] {
+    return plan.map(c => {
+        let choice = c.choice;
+        for (const o of old) {
+            if (o.path === c.path && o.choice && isConflictChoice(o.choice, c)) {
+                choice = o.choice;
+            }
+        }
+        return choice ? { ...c, choice } : c;
+    });
+}
+
 export function isConflictChoice(v: unknown, c: Conflict): v is string {
     if (v === 'ignore') return true;
     const m = typeof v === 'string' ? /^(owner|first):([\p{L}\p{M}\p{N}-]+)$/u.exec(v) : null;
