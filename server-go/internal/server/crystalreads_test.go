@@ -182,13 +182,20 @@ CREATE TABLE providers (id TEXT PRIMARY KEY, name TEXT, type TEXT, api_key TEXT,
 		mustExec(t, db, `INSERT OR REPLACE INTO app_settings (id, settings_data) VALUES ('default', ?)`, `{"toolModel":{"model":"`+model+`"}}`)
 	}
 	// Node's null, answered here: an unparsable model string, a provider
-	// that does not exist, a disabled one.
+	// that does not exist, a disabled one, or an ACP agent provider.
 	mustExec(t, db, `INSERT INTO providers (id, name, type, api_key, available_models, enabled) VALUES ('off', 'Off', 'openai', 'k', '[]', 0)`)
-	for _, m := range []string{"nocolon", "gone:m", "off:m"} {
+	mustExec(t, db, `INSERT INTO providers (id, name, type, api_key, available_models, enabled) VALUES ('agent', 'Agent', 'acp', '', '[]', 1)`)
+	for _, m := range []string{"nocolon", "gone:m", "off:m", "agent:m"} {
 		set(m)
 		if text, ok, err := c.CrystalSmallText(ctx, "s", "p"); err != nil || ok || text != "" || asked != 0 {
 			t.Fatalf("%s: %q %v %v asked %d", m, text, ok, err, asked)
 		}
+	}
+	// Explicit model fallback (e.g. Personal SideReply falling back to an ACP
+	// main conversation model) stays in Go as an empty result instead of
+	// forwarding to Node's getAIModelByProviderId.
+	if text, ok, inGo := genSmallText(ctx, c.Gen, c.DB, "s", "p", "agent:m", "[Personal] triage model failed"); text != "" || ok || !inGo || asked != 0 {
+		t.Fatalf("explicit acp fallback: %q ok=%v inGo=%v asked=%d", text, ok, inGo, asked)
 	}
 	// A plugin provider's model is Node's to build.
 	set("plugin:p:x:m")

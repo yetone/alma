@@ -293,6 +293,9 @@ func genToolText(ctx context.Context, gen *toolgen.Service, dbf func() *sql.DB, 
 	if !ok {
 		return "", true, nil
 	}
+	if turnModelIsACP(ctx, db, model) {
+		return "", true, nil
+	}
 	lm, err := gen.Model(ctx, pid, mid, toolgen.Usage{})
 	if err != nil {
 		return "", false, nil

@@ -45085,6 +45085,10 @@ ${result.logs}
                     if (!chosen) return null;
                     const parsed = parseModelString(chosen);
                     if (!parsed) return null;
+                    const provider = providerRegistry.isPluginProvider(parsed.providerId)
+                        ? null
+                        : databaseService.getProviderByIdFromDatabaseOnly(parsed.providerId);
+                    if (provider?.type === 'acp') return null;
                     const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
                     if (!aiModel) return null;
                     const result = await generateText({ model: aiModel, system, prompt, abortSignal: AbortSignal.timeout(toolModelTimeoutMs(30000)) });
