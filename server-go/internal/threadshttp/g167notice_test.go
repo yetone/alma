@@ -31,9 +31,9 @@ func TestG167NoticePost(t *testing.T) {
 	reply := parseAny(t, `{"messageId":"m0","threadId":"t","role":"user","excerpt":"hi"}`)
 	ctx := context.Background()
 
-	id, err := svc.NoticePost(ctx, "t", "New mail", "abcdef0123456789", meta, reply, push)
-	if err != nil || id != "t--pn-abcdef0123456789" {
-		t.Fatalf("keyed: %q %v", id, err)
+	id, created, err := svc.NoticePost(ctx, "t", "New mail", "abcdef0123456789", meta, reply, push)
+	if err != nil || !created || id != "t--pn-abcdef0123456789" {
+		t.Fatalf("keyed: %q created=%v %v", id, created, err)
 	}
 	var msg, md, parent string
 	if err := db.QueryRow(`SELECT message, metadata, parent_id FROM chat_messages WHERE id = ?`, id).Scan(&msg, &md, &parent); err != nil {
@@ -53,15 +53,15 @@ func TestG167NoticePost(t *testing.T) {
 		t.Fatalf("reindexed %v log %q", reindexed, log)
 	}
 
-	// The same key again: the saved message, nothing posted.
+	// The same key again: the saved message, nothing posted, created=false.
 	log = nil
-	if again, err := svc.NoticePost(ctx, "t", "New mail", "abcdef0123456789", meta, nil, push); err != nil || again != id || len(log) != 0 {
-		t.Fatalf("again: %q %v %q", again, err, log)
+	if again, created, err := svc.NoticePost(ctx, "t", "New mail", "abcdef0123456789", meta, nil, push); err != nil || created || again != id || len(log) != 0 {
+		t.Fatalf("again: %q created=%v %v %q", again, created, err, log)
 	}
-	// A key noticeMessageId refuses: a fresh id under the last one.
-	id2, err := svc.NoticePost(ctx, "t", "x", "short", nil, nil, push)
-	if err != nil || !strings.HasPrefix(id2, "t--") || strings.HasPrefix(id2, "t--pn-") {
-		t.Fatalf("unkeyed: %q %v", id2, err)
+	// A key noticeMessageId refuses: a fresh id under the last one, created=true.
+	id2, created2, err := svc.NoticePost(ctx, "t", "x", "short", nil, nil, push)
+	if err != nil || !created2 || !strings.HasPrefix(id2, "t--") || strings.HasPrefix(id2, "t--pn-") {
+		t.Fatalf("unkeyed: %q created=%v %v", id2, created2, err)
 	}
 	db.QueryRow(`SELECT metadata, parent_id FROM chat_messages WHERE id = ?`, id2).Scan(&md, &parent)
 	if md != `{"personal":{}}` || parent != id {
@@ -74,21 +74,21 @@ func TestG167NoticePost(t *testing.T) {
 	}
 	before := count()
 	busy["t"] = true
-	if id, err := svc.NoticePost(ctx, "t", "x", "", meta, nil, push); id != "" || err != nil {
-		t.Fatalf("busy: %q %v", id, err)
+	if id, created, err := svc.NoticePost(ctx, "t", "x", "", meta, nil, push); id != "" || created || err != nil {
+		t.Fatalf("busy: %q created=%v %v", id, created, err)
 	}
 	busy["t"] = false
-	if id, err := svc.NoticePost(ctx, "gone", "x", "", meta, nil, push); id != "" || err != nil {
-		t.Fatalf("gone: %q %v", id, err)
+	if id, created, err := svc.NoticePost(ctx, "gone", "x", "", meta, nil, push); id != "" || created || err != nil {
+		t.Fatalf("gone: %q created=%v %v", id, created, err)
 	}
 	// The column says generating while no Go turn runs: Node's registry decides.
 	exec(t, db, `UPDATE chat_threads SET is_generating = 1 WHERE id = 't'`)
-	if _, err := svc.NoticePost(ctx, "t", "x", "", meta, nil, push); !errors.Is(err, ErrCronPostDefer) {
-		t.Fatalf("generating: %v", err)
+	if _, created, err := svc.NoticePost(ctx, "t", "x", "", meta, nil, push); created || !errors.Is(err, ErrCronPostDefer) {
+		t.Fatalf("generating: created=%v %v", created, err)
 	}
 	exec(t, db, `UPDATE chat_threads SET is_generating = 0 WHERE id = 't'`)
-	if _, err := svc.NoticePost(ctx, "t", "x", "", meta, parseAny(t, `{"messageId":"m","excerpt":"a\ufffd"}`), push); !errors.Is(err, ErrCronPostDefer) {
-		t.Fatalf("excerpt: %v", err)
+	if _, created, err := svc.NoticePost(ctx, "t", "x", "", meta, parseAny(t, `{"messageId":"m","excerpt":"a\ufffd"}`), push); created || !errors.Is(err, ErrCronPostDefer) {
+		t.Fatalf("excerpt: created=%v %v", created, err)
 	}
 	if n := count(); n != before {
 		t.Fatalf("rows %d, want %d", n, before)

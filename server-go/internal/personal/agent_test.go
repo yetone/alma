@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -41,6 +42,7 @@ type fakeHost struct {
 	created    []string
 	noticeKeys []string // every PostNotice call's noticeID, retries included
 	postErr    error    // PostNotice fails (no answer from the host)
+	postDedup  bool     // PostNotice answers created=false (idempotent/burst dedup)
 	refuse     string   // PostNotice into this thread fails (it is gone)
 	reportOf   string   // ReportRepeatOf's answer
 	reportAsks []string // every ReportRepeatOf call
@@ -104,21 +106,21 @@ func (h *fakeHost) CreateThread(_ context.Context, title, model string, meta *js
 	h.created = append(h.created, id+"|"+jsonx.MarshalString(meta))
 	return id, nil
 }
-func (h *fakeHost) PostNotice(_ context.Context, th, text, noticeID string, meta *jsonx.Object, _ any) (string, error) {
+func (h *fakeHost) PostNotice(_ context.Context, th, text, noticeID string, meta *jsonx.Object, _ any) (string, bool, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.noticeKeys = append(h.noticeKeys, noticeID)
 	if h.postErr != nil {
-		return "", h.postErr
+		return "", false, h.postErr
 	}
 	if h.refuse != "" && th == h.refuse {
-		return "", errors.New("no such thread")
+		return "", false, errors.New("no such thread")
 	}
 	if h.busy {
-		return "", nil
+		return "", false, nil
 	}
 	h.notices = append(h.notices, th+"|"+text+"|"+jsonx.MarshalString(meta))
-	return "n" + string(rune('0'+len(h.notices))), nil
+	return "n" + strconv.Itoa(len(h.notices)), !h.postDedup, nil
 }
 func (h *fakeHost) UpdateNoticeMeta(_ context.Context, id string, meta *jsonx.Object) {
 	h.mu.Lock()

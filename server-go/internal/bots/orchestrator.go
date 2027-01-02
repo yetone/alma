@@ -1032,6 +1032,49 @@ func (o *Orchestrator) OnBotPost(ctx context.Context, roomThreadID, fromBotID, t
 	return msgID, nil
 }
 
+// OnRoomNoticePosted wakes Bot Room teammates after a newly inserted, visible
+// personal/herdr notice lands in threadID, mirroring afterRoomPost's pause and
+// budget checks. Non-room threads, non-message notices, and progress updates
+// are silently ignored.
+func (o *Orchestrator) OnRoomNoticePosted(ctx context.Context, threadID string, meta *jsonx.Object) {
+	if o == nil || threadID == "" || meta == nil {
+		return
+	}
+	typ, _ := meta.Val("type").(string)
+	if typ != "message" {
+		return
+	}
+	if status, _ := meta.Val("status").(string); status == "progress" {
+		return
+	}
+	host := o.getHost()
+	if host == nil {
+		return
+	}
+	room, err := o.GetRoom(ctx, threadID)
+	if err != nil || room == nil || room.Paused {
+		return
+	}
+	fresh, stop := o.roomBudgetSpent(ctx, host, threadID)
+	if fresh == nil || stop {
+		return
+	}
+	exceptBotID, _ := meta.Val("botId").(string)
+	exceptBotID = strings.TrimSpace(exceptBotID)
+	if exceptBotID == "" {
+		// Unattributed notices in a room belong to the default Alma agent
+		// (matching roomAuthor in server/bots.go), so exclude it to prevent
+		// @alma from self-waking.
+		exceptBotID = DefaultBotID
+	} else if o.Registry != nil {
+		if b, _ := o.Registry.GetBot(ctx, exceptBotID); b != nil {
+			exceptBotID = b.ID
+		}
+	}
+	o.wakeRoomBots(ctx, fresh, exceptBotID, nil)
+	o.emitRoomChanged(ctx, threadID)
+}
+
 // TeamChannelPostOpts describes an incoming Team channel post.
 type TeamChannelPostOpts struct {
 	ThreadID   string

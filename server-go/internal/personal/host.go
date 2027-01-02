@@ -31,7 +31,8 @@ type Host interface {
 	// noticeID is the queued notice's key, the same on every retry: a
 	// notice already posted under it answers its message id again instead
 	// of posting a second copy (a timed-out call may still have landed).
-	PostNotice(ctx context.Context, threadID, text, noticeID string, meta *jsonx.Object, replyTo any) (string, error)
+	// created is true only when a new message row was inserted.
+	PostNotice(ctx context.Context, threadID, text, noticeID string, meta *jsonx.Object, replyTo any) (id string, created bool, err error)
 	UpdateNoticeMeta(ctx context.Context, messageID string, meta *jsonx.Object)
 	CreateThread(ctx context.Context, title, model string, meta *jsonx.Object) (string, error)
 	MessageText(ctx context.Context, messageID string) string
@@ -109,8 +110,8 @@ func (nopHost) AttachTask(_ context.Context, task, _, _ string) string   { retur
 func (nopHost) PollNotifications(context.Context) *jsonx.Object          { return nil }
 func (nopHost) OpenAccess(context.Context) error                         { return nil }
 func (nopHost) StopGeneration(context.Context, string)                   {}
-func (nopHost) PostNotice(context.Context, string, string, string, *jsonx.Object, any) (string, error) {
-	return "", nil
+func (nopHost) PostNotice(context.Context, string, string, string, *jsonx.Object, any) (string, bool, error) {
+	return "", false, nil
 }
 func (nopHost) StartTurn(context.Context, string, string, string, string, *jsonx.Object, string) error {
 	return nil

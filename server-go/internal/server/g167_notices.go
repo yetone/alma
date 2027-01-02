@@ -59,9 +59,9 @@ func (s *Server) personalNoticesGo(h *personal.NodeHost, ths *threadshttp.Servic
 		}
 		return false
 	}
-	h.GoPostNotice = func(ctx context.Context, threadID, text, noticeID string, meta *jsonx.Object, replyTo any) (string, bool) {
-		id, err := ths.NoticePost(ctx, threadID, text, noticeID, meta, replyTo, push)
-		return id, done("postNotice", err)
+	h.GoPostNotice = func(ctx context.Context, threadID, text, noticeID string, meta *jsonx.Object, replyTo any) (string, bool, bool) {
+		id, created, err := ths.NoticePost(ctx, threadID, text, noticeID, meta, replyTo, push)
+		return id, created, done("postNotice", err)
 	}
 	h.GoNoticeMeta = func(ctx context.Context, messageID string, meta *jsonx.Object) bool {
 		return done("updateNoticeMeta", ths.NoticeMeta(ctx, messageID, meta))

@@ -86,7 +86,7 @@ type NodeHost struct {
 	// G167: the agent's notices and the stamps on its rows, written in Go
 	// (threadshttp.NoticePost and friends); ok false, nothing written,
 	// asks Node.
-	GoPostNotice func(ctx context.Context, threadID, text, noticeID string, meta *jsonx.Object, replyTo any) (id string, ok bool)
+	GoPostNotice func(ctx context.Context, threadID, text, noticeID string, meta *jsonx.Object, replyTo any) (id string, created, ok bool)
 	GoNoticeMeta func(ctx context.Context, messageID string, meta *jsonx.Object) bool
 	GoSetReplyTo func(ctx context.Context, messageID string, replyTo any) bool
 	GoHideRepeat func(ctx context.Context, messageID, ofID string) bool
@@ -287,15 +287,18 @@ func (h *NodeHost) StopGeneration(ctx context.Context, threadID string) {
 	h.quick(ctx, "stopGeneration", "threadId", threadID)
 }
 
-func (h *NodeHost) PostNotice(ctx context.Context, threadID, text, noticeID string, meta *jsonx.Object, replyTo any) (string, error) {
+func (h *NodeHost) PostNotice(ctx context.Context, threadID, text, noticeID string, meta *jsonx.Object, replyTo any) (string, bool, error) {
 	if h.GoPostNotice != nil {
-		if id, ok := h.GoPostNotice(ctx, threadID, text, noticeID, meta, replyTo); ok {
-			return id, nil
+		if id, created, ok := h.GoPostNotice(ctx, threadID, text, noticeID, meta, replyTo); ok {
+			return id, created, nil
 		}
 	}
 	v, err := h.op(ctx, "postNotice", false, "threadId", threadID, "noticeId", noticeID, "text", text, "meta", meta, "replyTo", replyTo)
 	s, _ := v.(string)
-	return s, err
+	// Node's postPersonalNotice (electron/personal/notice.ts) returns only
+	// string|null with no deduplication signal, so conservatively report
+	// created=false on the fallback path to avoid re-waking on retries.
+	return s, false, err
 }
 
 func (h *NodeHost) UpdateNoticeMeta(ctx context.Context, messageID string, meta *jsonx.Object) {
@@ -729,11 +732,22 @@ func (s *Service) start(ctx context.Context, dir string) *Agent {
 	if a == nil {
 		a = New(dir, s.Node)
 		a.OnRunFinished = s.OnRunFinished
+		a.OnNoticePosted = s.OnNoticePosted
 		s.Agent = a
-	} else if a.OnRunFinished == nil && s.OnRunFinished != nil {
-		a.OnRunFinished = s.OnRunFinished
+		s.mu.Unlock()
+	} else {
+		onFin := s.OnRunFinished
+		onNot := s.OnNoticePosted
+		s.mu.Unlock()
+		a.mu.Lock()
+		if a.OnRunFinished == nil && onFin != nil {
+			a.OnRunFinished = onFin
+		}
+		if a.OnNoticePosted == nil && onNot != nil {
+			a.OnNoticePosted = onNot
+		}
+		a.mu.Unlock()
 	}
-	s.mu.Unlock()
 	a.Attach(ctx)
 	return a
 }
@@ -749,6 +763,7 @@ func (s *Service) AttachIdle(ctx context.Context, dir string) *Agent {
 	}
 	a := New(dir, s.Node)
 	a.OnRunFinished = s.OnRunFinished
+	a.OnNoticePosted = s.OnNoticePosted
 	s.Agent = a
 	s.goBoot.Store(true)
 	s.mu.Unlock()
