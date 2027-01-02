@@ -84,3 +84,41 @@ func TestAuthMethodIDs(t *testing.T) {
 		t.Errorf("got %s", got)
 	}
 }
+
+// Agents push status notifications Alma has no use for, several a turn: each
+// method is logged once, not once per message (GitHub: yetone/alma#1648).
+// A handled notification that fails is still logged every time.
+func TestUnknownNotificationIsLoggedOnce(t *testing.T) {
+	var mu sync.Mutex
+	var lines []string
+	SetLogf(func(format string, args ...any) {
+		mu.Lock()
+		defer mu.Unlock()
+		lines = append(lines, fmt.Sprintf(format, args...))
+	})
+	defer SetLogf(nil)
+
+	// Every agent process is a connection of its own.
+	for range 2 {
+		conn := NewConnection(strings.NewReader(strings.Repeat(
+			`{"jsonrpc":"2.0","method":"quota/status_update","params":{}}`+"\n"+
+				`{"jsonrpc":"2.0","method":"_auth/status_update","params":{}}`+"\n"+
+				`{"jsonrpc":"2.0","method":"session/update","params":{}}`+"\n", 3)),
+			io.Discard, nil, func(ctx context.Context, method string, params any) error {
+				if method == MethodSessionUpdate {
+					return errors.New("bad update")
+				}
+				return MethodNotFound(method)
+			})
+		<-conn.Done()
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	all := strings.Join(lines, "\n")
+	for method, want := range map[string]int{"quota/status_update": 1, "_auth/status_update": 1, "session/update": 6} {
+		if got := strings.Count(all, `"`+method+`"`); got != want {
+			t.Errorf("%s is in the log %d times, want %d:\n%s", method, got, want, all)
+		}
+	}
+}
