@@ -530,11 +530,13 @@ func (sp *spanPaint) boxes(p *Painter, line *text.Line, x, y float32, moves bool
 		size, shift  float32
 		cl           int
 		metrics      bool
+		text         bool
 	}
 	var cur box
 	cur.k = -1
 	flush := func() {
-		if cur.k < 0 {
+		if cur.k < 0 || !cur.text {
+			cur.k = -1
 			return
 		}
 		s := &sp.spans[cur.k]
@@ -570,7 +572,11 @@ func (sp *spanPaint) boxes(p *Painter, line *text.Line, x, y float32, moves bool
 		cur.k = k
 		cur.x0, cur.x1 = min(cur.x0, x0), max(cur.x1, x1)
 		for _, g := range line.Glyphs[i:j] {
-			if g.Object || g.Font == nil {
+			if g.Object {
+				continue
+			}
+			cur.text = true
+			if g.Font == nil {
 				continue
 			}
 			cur.t, cur.b = max(cur.t, g.Font.Ascent), max(cur.b, g.Font.Descent)
