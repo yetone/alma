@@ -584,3 +584,106 @@ func TestManagerReapWindowsDefersAndFormatsLogs(t *testing.T) {
 	}
 }
 
+func TestManagerReapReclaimsSeparatePgidHelperSessionsAndBoundsCronRuns(t *testing.T) {
+	r := newRig(t)
+	r.m.d.Host.GOOS = "darwin"
+	nextPid := 200
+	r.m.d.Spawn = func(req SpawnRequest) (Agent, error) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.spawns = append(r.spawns, req)
+		a := &mgrAgent{pid: nextPid}
+		nextPid += 100
+		r.agents = append(r.agents, a)
+		return a, nil
+	}
+	table := []ProcessInfo{pi(alma, 1, "Alma")}
+	r.table = table
+
+	runShortTurn := func(id string, spawnExtra func(pid int) []ProcessInfo) *Session {
+		s := r.session(id)
+		pid := s.Agent.Pid()
+		r.mu.Lock()
+		r.table = append(r.table, pi(pid, alma, "codex-acp", pid), pi(pid+1, pid, "codex", pid+1))
+		r.mu.Unlock()
+		r.m.Prompt(context.Background(), s, "sid-"+id, func() (any, error) {
+			time.Sleep(15 * time.Millisecond)
+			if spawnExtra != nil {
+				r.mu.Lock()
+				r.table = append(r.table, spawnExtra(pid)...)
+				r.mu.Unlock()
+			}
+			return nil, nil
+		})
+		return s
+	}
+
+	// 1. Helper-only idle session with separate-pgid codex-code-mode-host is reclaimed under TTL.
+	runShortTurn("helper-ttl", func(pid int) []ProcessInfo {
+		return []ProcessInfo{pi(pid+2, pid+1, "codex-code-mode-host", pid+2)}
+	})
+	r.advance(AcpIdleTTL + time.Second)
+	if got := r.m.ReapIdle(r.m.d.Now()); !reflect.DeepEqual(got, []string{"helper-ttl:p"}) || r.m.Has("helper-ttl", "p") {
+		t.Fatalf("helper-only session not reclaimed under TTL: got %v", got)
+	}
+
+	// 2. Session whose helper spawns a real background job descendant survives both cap and TTL.
+	runShortTurn("helper-with-job", func(pid int) []ProcessInfo {
+		return []ProcessInfo{
+			pi(pid+2, pid+1, "codex-code-mode-host", pid+2),
+			pi(pid+3, pid+2, "python3", pid+2),
+		}
+	})
+
+	// 3. Active turn survives cap and TTL.
+	sActive := r.session("active-turn")
+	activePid := sActive.Agent.Pid()
+	r.mu.Lock()
+	r.table = append(r.table, pi(activePid, alma, "codex-acp", activePid), pi(activePid+1, activePid, "codex", activePid+1))
+	r.mu.Unlock()
+	activeStarted := make(chan struct{})
+	activeRelease := make(chan struct{})
+	activeDone := make(chan struct{})
+	go func() {
+		r.m.Prompt(context.Background(), sActive, "sid-active", func() (any, error) {
+			close(activeStarted)
+			<-activeRelease
+			return nil, nil
+		})
+		close(activeDone)
+	}()
+	<-activeStarted
+
+	// 4. Repeated short isolated runs each leaving separate-pgid codex-code-mode-host stay bounded at <= AcpMaxIdleSessions.
+	var cronIDs []string
+	for i := 0; i < AcpMaxIdleSessions+5; i++ {
+		id := fmt.Sprintf("cron-%d", i)
+		cronIDs = append(cronIDs, id)
+		runShortTurn(id, func(pid int) []ProcessInfo {
+			return []ProcessInfo{pi(pid+2, pid+1, "codex-code-mode-host", pid+2)}
+		})
+		r.advance(time.Minute)
+		r.m.ReapIdle(r.m.d.Now())
+	}
+	r.advance(AcpMinIdleForCap)
+	r.m.ReapIdle(r.m.d.Now())
+
+	liveCron := 0
+	for _, id := range cronIDs {
+		if r.m.Has(id, "p") {
+			liveCron++
+		}
+	}
+	if liveCron > AcpMaxIdleSessions {
+		t.Fatalf("helper-only cron sessions unbounded: %d live > cap %d", liveCron, AcpMaxIdleSessions)
+	}
+	if !r.m.Has("helper-with-job", "p") {
+		t.Fatal("session with background job under helper was unexpectedly reaped")
+	}
+	if !r.m.Has("active-turn", "p") {
+		t.Fatal("active turn was unexpectedly reaped")
+	}
+
+	close(activeRelease)
+	<-activeDone
+}

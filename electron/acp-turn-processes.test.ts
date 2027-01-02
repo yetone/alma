@@ -141,6 +141,44 @@ describe('backgroundProcesses', () => {
         expect(bg.map(r => r.pid)).toEqual([320, 330, 340]);
     });
 
+    it('POSIX: ignores dedicated agent helpers even in their own process group, while keeping their non-infra descendants and detached node/python jobs', () => {
+        // Exact #805 minimal reproduction: codex-code-mode-host leading its own pgid.
+        const minimal: ProcessInfo[] = [
+            { pid: 100, ppid: 99, pgid: 90, comm: 'codex' },
+            { pid: 101, ppid: 100, pgid: 101, comm: 'codex-code-mode-host' },
+        ];
+        expect(backgroundProcesses(100, new Set([100]), minimal, 'darwin')).toEqual([]);
+
+        // All dedicated agent helpers (including full paths and Linux 15-char comm truncations) in separate pgids.
+        const baseline = agentTree(200, before);
+        const dedicatedOnly: ProcessInfo[] = [
+            ...before,
+            p(350, 203, '/opt/codex/codex-code-mode-host', 350),
+            p(351, 203, '/opt/agy/language_server_macos_arm64', 351),
+            p(352, 203, '/opt/local/bin/antigravity', 352),
+            p(353, 203, '/opt/local/bin/magpie', 353),
+            p(354, 203, 'codex-code-mode', 354),
+            p(355, 203, 'claude-agent-ac', 355),
+            p(356, 203, 'language_server', 356),
+            p(357, 203, 'claude-code-acp', 357),
+        ];
+        expect(backgroundProcesses(200, baseline, dedicatedOnly, 'darwin')).toEqual([]);
+        expect(backgroundProcesses(200, baseline, dedicatedOnly, 'linux')).toEqual([]);
+
+        // Actual background jobs spawned under a dedicated helper still survive, and generic node/npm/python in separate pgids are never blanket-exempted.
+        const helperWithJobs: ProcessInfo[] = [
+            ...before,
+            p(360, 203, 'codex-code-mode-host', 360),
+            p(361, 360, 'python3', 360), // user job under helper (same pgid as helper)
+            p(362, 360, '/bin/zsh', 362), // shell under helper
+            p(363, 362, 'sleep', 362), // collapsed under 362
+            p(364, 360, 'node', 364), // detached node worker under helper
+            p(370, 203, 'npm', 370), // detached npm job (not exempted)
+            p(371, 203, 'node', 371), // detached node job (not exempted)
+        ];
+        expect(backgroundProcesses(200, baseline, helperWithJobs, 'darwin').map(r => r.pid)).toEqual([370, 371, 361, 362, 364]);
+    });
+
     it('formats cross-platform process names with a 3-entry cap', () => {
         expect(baseNameCrossPlatform('C:\\Windows\\System32\\powershell.exe')).toBe('powershell.exe');
         expect(baseNameCrossPlatform('/bin/-zsh')).toBe('zsh');

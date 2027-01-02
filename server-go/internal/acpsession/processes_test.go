@@ -277,6 +277,51 @@ func TestBackgroundProcessesIgnoresAgyAndCodexInfra(t *testing.T) {
 		t.Fatalf("POSIX agent infra should not defer reap: %+v", got)
 	}
 
+	// Exact #805 minimal repro: dedicated helper leading its own process group.
+	minimal := []ProcessInfo{
+		{Pid: 100, Ppid: 99, Pgid: 90, Comm: "codex"},
+		{Pid: 101, Ppid: 100, Pgid: 101, Comm: "codex-code-mode-host"},
+	}
+	if got := BackgroundProcesses("darwin", 100, map[int]bool{100: true}, minimal); len(got) != 0 {
+		t.Fatalf("#805 separate-pgid codex-code-mode-host should not defer reap: %+v", got)
+	}
+
+	// Dedicated helpers (including Linux 15-char comm truncations) in separate pgids never block reaping.
+	separatePgidInfra := append(slices.Clone(before),
+		pi(360, 203, "/opt/codex/codex-code-mode-host", 360),
+		pi(361, 203, "/opt/agy/language_server_macos_arm64", 361),
+		pi(362, 203, "/opt/local/bin/antigravity", 362),
+		pi(363, 203, "/opt/local/bin/magpie", 363),
+		pi(364, 203, "codex-code-mode", 364),
+		pi(365, 203, "claude-agent-ac", 365),
+		pi(366, 203, "language_server", 366),
+		pi(367, 203, "claude-code-acp", 367),
+	)
+	for _, goos := range []string{"darwin", "linux"} {
+		if got := BackgroundProcesses(goos, 200, base, separatePgidInfra); len(got) != 0 {
+			t.Fatalf("%s separate-pgid dedicated infra should not defer reap: %+v", goos, got)
+		}
+	}
+
+	// Real background jobs under a dedicated helper still survive, and generic node/npm in separate pgids are never blanket-exempted.
+	helperWithJobs := append(slices.Clone(before),
+		pi(370, 203, "codex-code-mode-host", 370),
+		pi(371, 370, "python3", 370),
+		pi(372, 370, "/bin/zsh", 372),
+		pi(373, 372, "sleep", 372),
+		pi(374, 370, "node", 374),
+		pi(380, 203, "npm", 380),
+		pi(381, 203, "node", 381),
+	)
+	got := BackgroundProcesses("darwin", 200, base, helperWithJobs)
+	var pids []int
+	for _, p := range got {
+		pids = append(pids, p.Pid)
+	}
+	if !reflect.DeepEqual(pids, []int{380, 381, 371, 372, 374}) {
+		t.Fatalf("helper descendants and detached generic workers: got %+v", got)
+	}
+
 	winBefore := []ProcessInfo{
 		{Pid: 100, Ppid: 1, Comm: "Alma.exe"},
 		{Pid: 200, Ppid: 100, Comm: "agy.exe"},

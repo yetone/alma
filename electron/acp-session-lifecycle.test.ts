@@ -399,6 +399,81 @@ describe('idle reaping', () => {
             vi.mocked(createACPProvider).mockImplementation(() => fakeProvider() as never);
         }
     });
+
+    it('reclaims helper-only idle sessions with separate-pgid codex-code-mode-host under TTL and cap while sparing helper descendants and active turns (#805)', async () => {
+        const ALMA = process.pid;
+        const row = (pid: number, ppid: number, comm: string, pgid = ALMA) => ({ pid, ppid, pgid, comm });
+        let nextPid = 200;
+        vi.mocked(createACPProvider).mockImplementation(() => {
+            const fp = Object.assign(fakeProvider(), { pid: nextPid });
+            nextPid += 100;
+            return fp as never;
+        });
+        const table: Array<{ pid: number; ppid: number; pgid: number; comm: string }> = [row(ALMA, 1, 'Alma')];
+        procs.listProcessesDetailed.mockImplementation(async () => [...table]);
+        try {
+            // Helper-only session: codex-code-mode-host spawns in its own process group during Turn 1.
+            const ttlProvider = await acpSessionManager.getOrCreateSession('helper-ttl', 'codex', config());
+            const ttlPid = (ttlProvider as unknown as { pid: number }).pid;
+            table.push(row(ttlPid, ALMA, 'codex-acp', ttlPid), row(ttlPid + 1, ttlPid, 'codex', ttlPid + 1));
+            await (ttlProvider.languageModel() as unknown as Streamable).doStream({});
+            await flush();
+            table.push(row(ttlPid + 2, ttlPid + 1, 'codex-code-mode-host', ttlPid + 2));
+            prompts[prompts.length - 1].resolve({ stopReason: 'end_turn' });
+            await flush();
+
+            // Reclaimed under TTL despite helper leading its own pgid.
+            expect(await acpSessionManager.reapIdleSessions(Date.now() + ACP_IDLE_TTL_MS + 1000)).toEqual(['helper-ttl:codex']);
+            expect(acpSessionManager.hasSession('helper-ttl', 'codex')).toBe(false);
+
+            // Session whose helper spawns a real background job descendant must survive both cap and TTL.
+            const bgProvider = await acpSessionManager.getOrCreateSession('helper-with-job', 'codex', config());
+            const bgPid = (bgProvider as unknown as { pid: number }).pid;
+            table.push(row(bgPid, ALMA, 'codex-acp', bgPid), row(bgPid + 1, bgPid, 'codex', bgPid + 1));
+            await (bgProvider.languageModel() as unknown as Streamable).doStream({});
+            await flush();
+            table.push(row(bgPid + 2, bgPid + 1, 'codex-code-mode-host', bgPid + 2), row(bgPid + 3, bgPid + 2, 'python3', bgPid + 2));
+            prompts[prompts.length - 1].resolve({ stopReason: 'end_turn' });
+            await flush();
+
+            // Active in-flight turn must also survive cap and TTL.
+            const activeProvider = await acpSessionManager.getOrCreateSession('active-turn', 'codex', config());
+            const activePid = (activeProvider as unknown as { pid: number }).pid;
+            table.push(row(activePid, ALMA, 'codex-acp', activePid), row(activePid + 1, activePid, 'codex', activePid + 1));
+            await (activeProvider.languageModel() as unknown as Streamable).doStream({});
+            await flush();
+            const activePrompt = prompts[prompts.length - 1];
+
+            // Repeated short isolated runs (cron pattern) each spawning codex-code-mode-host in its own pgid stay bounded at <= ACP_MAX_IDLE_SESSIONS.
+            const cronIds = Array.from({ length: ACP_MAX_IDLE_SESSIONS + 5 }, (_, i) => `cron-${i}`);
+            for (const id of cronIds) {
+                const prov = await acpSessionManager.getOrCreateSession(id, 'codex', config());
+                const pid = (prov as unknown as { pid: number }).pid;
+                table.push(row(pid, ALMA, 'codex-acp', pid), row(pid + 1, pid, 'codex', pid + 1));
+                await (prov.languageModel() as unknown as Streamable).doStream({});
+                await flush();
+                table.push(row(pid + 2, pid + 1, 'codex-code-mode-host', pid + 2));
+                prompts[prompts.length - 1].resolve({ stopReason: 'end_turn' });
+                await flush();
+                vi.advanceTimersByTime(60_000);
+                await acpSessionManager.reapIdleSessions();
+            }
+            vi.advanceTimersByTime(ACP_MIN_IDLE_FOR_CAP_MS);
+            await acpSessionManager.reapIdleSessions();
+
+            const liveCron = cronIds.filter(id => acpSessionManager.hasSession(id, 'codex'));
+            expect(liveCron.length).toBeLessThanOrEqual(ACP_MAX_IDLE_SESSIONS);
+            expect(acpSessionManager.hasSession('helper-with-job', 'codex')).toBe(true);
+            expect(acpSessionManager.hasSession('active-turn', 'codex')).toBe(true);
+
+            // Clean up active turn and bg session so afterEach stays tidy.
+            activePrompt.resolve({ stopReason: 'end_turn' });
+            await flush();
+            await acpSessionManager.cleanupSession('helper-with-job');
+        } finally {
+            vi.mocked(createACPProvider).mockImplementation(() => fakeProvider() as never);
+        }
+    });
 });
 
 describe('stop', () => {

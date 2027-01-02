@@ -131,22 +131,34 @@ var windowsConsolePlumbing = map[string]bool{
 	"werfault.exe": true, "dllhost.exe": true, "fontdrvhost.exe": true,
 }
 
-var agentInfraComms = map[string]bool{
-	"node": true, "node.exe": true,
+// dedicatedAgentInfraComms are unambiguous agent-owned helper binaries and OS
+// console plumbing that are never user background workloads, even when spawned
+// in a separate process group. Generic runtimes (node, npm, npx) stay in
+// genericAgentInfraComms so detached user scripts still defer idle reaping.
+var dedicatedAgentInfraComms = map[string]bool{
 	"codex": true, "codex.exe": true, "codex-acp": true, "codex-acp.exe": true,
 	"codex-code-mode-host": true, "codex-code-mode-host.exe": true,
-	"claude": true, "claude.exe": true, "claude-code": true, "claude-code.exe": true,
+	"codex-code-mode": true, // Linux 15-char TASK_COMM_LEN truncation of codex-code-mode-host
+	"claude":          true, "claude.exe": true, "claude-code": true, "claude-code.exe": true,
 	"claude-agent-acp": true, "claude-agent-acp.exe": true,
+	"claude-agent-ac": true, // Linux 15-char TASK_COMM_LEN truncation of claude-agent-acp
 	"claude-code-acp": true, "claude-code-acp.exe": true,
 	"agy": true, "agy.exe": true, "agy-acp": true, "agy-acp.exe": true,
 	"antigravity": true, "antigravity.exe": true,
 	"magpie": true, "magpie.exe": true,
-	"npm": true, "npx": true,
 	"conhost": true, "conhost.exe": true, "openconsole": true, "openconsole.exe": true,
 }
 
+var genericAgentInfraComms = map[string]bool{
+	"node": true, "node.exe": true, "npm": true, "npx": true,
+}
+
+func isDedicatedAgentInfraComm(baseLower string) bool {
+	return dedicatedAgentInfraComms[baseLower] || baseLower == "language_server" || strings.HasPrefix(baseLower, "language_server_")
+}
+
 func isAgentInfraComm(baseLower string) bool {
-	return agentInfraComms[baseLower] || strings.HasPrefix(baseLower, "language_server_")
+	return isDedicatedAgentInfraComm(baseLower) || genericAgentInfraComms[baseLower]
 }
 
 var windowsNodeInfraMarkers = []string{
@@ -251,11 +263,13 @@ func backgroundProcessesWithCmdLine(goos string, agentPid int, baseline map[int]
 				isBg = true
 			}
 		} else {
-			base := baseNameCrossPlatform(p.Comm)
+			baseLower := strings.ToLower(baseNameCrossPlatform(p.Comm))
 			switch {
+			case baseLower == "" || isDedicatedAgentInfraComm(baseLower):
+				isBg = false
 			case IsCommandRoot(p.Comm) || leadsOwnGroup(p) || inDifferentGroup(p):
 				isBg = true
-			case base == "" || isAgentInfraComm(strings.ToLower(base)):
+			case isAgentInfraComm(baseLower):
 				isBg = false
 			default:
 				isBg = true

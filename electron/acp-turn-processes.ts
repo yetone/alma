@@ -110,19 +110,27 @@ const WINDOWS_COMMAND_ROOTS = new Set([
 
 const WINDOWS_CONSOLE_PLUMBING = new Set(['conhost.exe', 'openconsole.exe', 'csrss.exe', 'werfault.exe', 'dllhost.exe', 'fontdrvhost.exe']);
 
-const AGENT_INFRA_COMMS = new Set([
-    'node',
-    'node.exe',
+/**
+ * Dedicated agent-owned helper binaries and OS console plumbing that are never
+ * user background workloads, even when spawned in a separate process group.
+ * Generic runtimes (`node`, `npm`, `npx`) stay in {@link GENERIC_AGENT_INFRA_COMMS}
+ * so detached user scripts still defer idle reaping.
+ */
+const DEDICATED_AGENT_INFRA_COMMS = new Set([
     'codex',
     'codex.exe',
     'codex-acp',
     'codex-acp.exe',
+    'codex-code-mode-host',
+    'codex-code-mode-host.exe',
+    'codex-code-mode', // Linux 15-char TASK_COMM_LEN truncation of codex-code-mode-host
     'claude',
     'claude.exe',
     'claude-code',
     'claude-code.exe',
     'claude-agent-acp',
     'claude-agent-acp.exe',
+    'claude-agent-ac', // Linux 15-char TASK_COMM_LEN truncation of claude-agent-acp
     'claude-code-acp',
     'claude-code-acp.exe',
     'agy',
@@ -133,15 +141,13 @@ const AGENT_INFRA_COMMS = new Set([
     'antigravity.exe',
     'magpie',
     'magpie.exe',
-    'codex-code-mode-host',
-    'codex-code-mode-host.exe',
-    'npm',
-    'npx',
     'conhost',
     'conhost.exe',
     'openconsole',
     'openconsole.exe',
 ]);
+
+const GENERIC_AGENT_INFRA_COMMS = new Set(['node', 'node.exe', 'npm', 'npx']);
 
 const WINDOWS_NODE_INFRA_MARKERS = [
     'node_repl',
@@ -173,8 +179,12 @@ export function formatBackgroundProcesses(procs: ProcessInfo[]): string {
     return shown.join(', ');
 }
 
+function isDedicatedAgentInfraComm(baseLower: string): boolean {
+    return DEDICATED_AGENT_INFRA_COMMS.has(baseLower) || baseLower === 'language_server' || baseLower.startsWith('language_server_');
+}
+
 function isAgentInfraComm(baseLower: string): boolean {
-    return AGENT_INFRA_COMMS.has(baseLower) || baseLower.startsWith('language_server_');
+    return isDedicatedAgentInfraComm(baseLower) || GENERIC_AGENT_INFRA_COMMS.has(baseLower);
 }
 
 function isWindowsAgentInfra(baseLower: string, p: ProcessInfo): boolean {
@@ -238,10 +248,12 @@ export function backgroundProcesses(
                 isBg = true;
             }
         } else {
-            const base = baseNameCrossPlatform(p.comm);
-            if (isCommandRoot(p.comm) || leadsOwnGroup(p) || inDifferentGroup(p)) {
+            const baseLower = baseNameCrossPlatform(p.comm).toLowerCase();
+            if (!baseLower || isDedicatedAgentInfraComm(baseLower)) {
+                isBg = false;
+            } else if (isCommandRoot(p.comm) || leadsOwnGroup(p) || inDifferentGroup(p)) {
                 isBg = true;
-            } else if (!base || isAgentInfraComm(base.toLowerCase())) {
+            } else if (isAgentInfraComm(baseLower)) {
                 isBg = false;
             } else {
                 isBg = true;
