@@ -50,6 +50,17 @@ describe('parseClaudeSessionHead', () => {
         expect(parseClaudeSessionHead(full.slice(0, 200))?.ask).toBe('why is "this" ugly');
     });
 
+    it('takes the ask after the notes the desktop app puts in front', () => {
+        const note = '<system-reminder>\nnote <b>\n</system-reminder>';
+        const ask = (content: unknown) => parseClaudeSessionHead(line({ type: 'user', message: { content } }))?.ask;
+        expect(ask(`${note}\n${note}\nfix it`)).toBe('fix it');
+        expect(ask([{ type: 'text', text: note }, { type: 'text', text: 'fix it' }])).toBe('fix it');
+        expect(ask(note)).toBeUndefined();
+        expect(ask(`${note}<command-name>/clear</command-name>`)).toBeUndefined();
+        const cut = line({ type: 'user', message: { content: [{ type: 'text', text: `${note}look` }, { type: 'image', source: { data: 'A'.repeat(500) } }] } });
+        expect(parseClaudeSessionHead(cut.slice(0, 250))?.ask).toBe('look');
+    });
+
     it('is null for a session with no ask', () => {
         expect(parseClaudeSessionHead(line({ type: 'mode' }))).toBeNull();
     });

@@ -45,6 +45,15 @@ function oneLine(s: string, max = 120): string {
     return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 }
 
+/** What the person wrote in a user message, without image marks and the notes the Claude desktop app puts in front; '' for a command or another note. */
+function askText(s: string): string {
+    const t = s
+        .replace(/\[Image #\d+\]/g, '')
+        .replace(/^(?:\s*<system-reminder>[\s\S]*?<\/system-reminder>)+/, '')
+        .trim();
+    return t.startsWith('<') ? '' : t;
+}
+
 /** The text of a user line of a Claude session, or null for a tool result, a command or a note meant for the model. */
 function claudeUserText(o: Record<string, unknown>): string | null {
     if (o.type !== 'user' || o.isMeta || o.isSidechain) return null;
@@ -58,9 +67,7 @@ function claudeUserText(o: Record<string, unknown>): string | null {
             if (p?.type === 'text' && typeof p.text === 'string') text += `${p.text} `;
         }
     }
-    text = text.replace(/\[Image #\d+\]/g, '').trim();
-    if (!text || text.startsWith('<')) return null;
-    return text;
+    return askText(text) || null;
 }
 
 /**
@@ -86,8 +93,7 @@ export function parseClaudeSessionHead(text: string): { title: string; ask: stri
             if (!ask && /"type":"user"/.test(line) && !/"isMeta":true|"tool_result"/.test(line)) {
                 const m = /"text":("(?:[^"\\]|\\.)*")/.exec(line);
                 try {
-                    const t = m ? (JSON.parse(m[1]) as string).replace(/\[Image #\d+\]/g, '').trim() : '';
-                    if (t && !t.startsWith('<')) ask = t;
+                    if (m) ask = askText(JSON.parse(m[1]) as string);
                 } catch {
                     /* not even that */
                 }

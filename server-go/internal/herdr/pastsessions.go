@@ -42,6 +42,8 @@ func IsPastID(id string) bool { return strings.HasPrefix(id, pastPrefix) }
 var (
 	pastSpaces = lazyre.New(`[\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}]+`)
 	pastImage  = lazyre.New(`\[Image #\d+\]`)
+	// Notes for the model the Claude desktop app puts in front of the ask.
+	pastReminder = lazyre.New(`^(?:[\t\n\v\f\r ]*<system-reminder>(?s:.*?)</system-reminder>)+`)
 	// A line cut off by the read: the first "text" string in it.
 	pastCutText = lazyre.New(`"text":("(?:[^"\\]|\\[^\n\r\x{2028}\x{2029}])*")`)
 	// Who began a Claude session: "cli" for a person, "sdk-…" for a program.
@@ -59,6 +61,16 @@ func pastOneLine(s string) string {
 	}
 	// A cut through a pair leaves half of it, which JSON carries as U+FFFD here.
 	return string(utf16.Decode(u[:max-1])) + "…"
+}
+
+// pastAsk is what the person wrote in a user message, without image marks
+// and leading notes for the model; "" for a command or another note.
+func pastAsk(s string) string {
+	t := jsonx.TrimJS(pastReminder.ReplaceAllString(pastImage.ReplaceAllString(s, ""), ""))
+	if strings.HasPrefix(t, "<") {
+		return ""
+	}
+	return t
 }
 
 // claudeUserText is the text of a user line of a Claude session; ok false
@@ -89,11 +101,8 @@ func claudeUserText(o *jsonx.Object) (string, bool) {
 			}
 		}
 	}
-	text = jsonx.TrimJS(pastImage.ReplaceAllString(text, ""))
-	if text == "" || strings.HasPrefix(text, "<") {
-		return "", false
-	}
-	return text, true
+	text = pastAsk(text)
+	return text, text != ""
 }
 
 // ClaudeSessionHead is what a Claude session was about.
@@ -120,9 +129,7 @@ func ParseClaudeSessionHead(text string) (ClaudeSessionHead, bool) {
 			if err != nil && ask == "" && strings.Contains(line, `"type":"user"`) && !strings.Contains(line, `"isMeta":true`) && !strings.Contains(line, `"tool_result"`) {
 				if m := pastCutText.FindStringSubmatch(line); m != nil {
 					if s, err := jsonx.Parse([]byte(m[1])); err == nil {
-						if t := jsonx.TrimJS(pastImage.ReplaceAllString(jsonx.ToString(s), "")); t != "" && !strings.HasPrefix(t, "<") {
-							ask = t
-						}
+						ask = pastAsk(jsonx.ToString(s))
 					}
 				}
 			}
