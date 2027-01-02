@@ -71,6 +71,35 @@ func TestSteerParticipation(t *testing.T) {
 	}
 }
 
+func TestSteerForModelMatchesReplay(t *testing.T) {
+	db, _, svc := setupB26(t)
+	ctx := context.Background()
+	thread(t, db, "t", "T", `{"activePath":["t--u"],"_activePathRebuilt":true,"chronology":`+chron0+`}`)
+	row(t, db, "t--u", "t", "", t0, userHello)
+	body := json.RawMessage(userHello)
+	for _, zone := range []string{"Asia/Shanghai", "unknown"} {
+		exec(t, db, `UPDATE chat_messages SET metadata = ? WHERE id = 't--u'`, `{"steering":true,"sentAtTimeZone":"`+zone+`"}`)
+		replay, err := TurnMessages(ctx, db, "t", TurnHistoryInput{HostZone: "UTC"})
+		if err != nil || len(replay.Messages) != 1 {
+			t.Fatalf("replay: %v %v", replay, err)
+		}
+		got := svc.SteerForModel(ctx, "t", body, "UTC")
+		if want := jsonx.Marshal(replay.Messages[0]); string(got) != string(want) {
+			t.Errorf("zone %s: got %s, want %s", zone, got, want)
+		}
+	}
+
+	// A steer may carry its original attachment instead of the stored gallery URL.
+	original := json.RawMessage(`{"id":"t--u","role":"user","parts":[{"type":"file","url":"data:image/png;base64,YQ==","mediaType":"image/png"}]}`)
+	got := svc.SteerForModel(ctx, "t", original, "UTC")
+	if !strings.Contains(string(got), "data:image/png;base64,YQ==") || !strings.Contains(string(got), "[Message sent-at:") {
+		t.Fatalf("queued file: %s", got)
+	}
+	if string(body) != userHello || string(svc.SteerForModel(ctx, "other", original, "UTC")) != string(original) {
+		t.Fatal("changed the queue or annotated a missing row")
+	}
+}
+
 func TestMarkSteeringState(t *testing.T) {
 	db, _, svc := setupB26(t)
 	thread(t, db, "t1", "T1", `{"activePath":["t1--user-steer-1","t1--user-steer-2"]}`)

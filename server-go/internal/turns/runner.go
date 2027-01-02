@@ -177,6 +177,8 @@ type Runner struct {
 	// from one read (genreg.SteerSnapshot): the take carries both, and Node
 	// folds Go's bodies.
 	SteerBodies func(threadID string) ([]string, []json.RawMessage)
+	// SteerForModel adds the stored row's context only to the provider copy.
+	SteerForModel func(ctx context.Context, threadID string, body json.RawMessage) json.RawMessage
 	// RememberOverhead (G4c), when set, writes the thread's remembered
 	// fixed overhead (threadshttp.RememberFixedOverhead): with the Threads
 	// socket, a step's remember is Go's (compact_overhead.go).
