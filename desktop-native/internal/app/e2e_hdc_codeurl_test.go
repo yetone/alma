@@ -9,8 +9,15 @@ package app
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
 const hdcCodeURLReply = "已切换到局域网监听（`0.0.0.0:8788`），现在同一局域网下的电脑或手机直接打开即可查看：\n\n" +
@@ -38,9 +45,9 @@ func TestE2EHdcCodeURL(t *testing.T) {
 		scheme := map[bool]string{false: "light", true: "dark"}[dark]
 		t.Run(scheme, func(t *testing.T) {
 			var opened []string
-			prev := openCodeURL
-			openCodeURL = func(u string) { opened = append(opened, u) }
-			t.Cleanup(func() { openCodeURL = prev })
+			prev := brLinkOpen
+			brLinkOpen = func(u string) { opened = append(opened, u) }
+			t.Cleanup(func() { brLinkOpen = prev })
 			hdcE2EFixture = hdcCodeURLFixture
 			t.Cleanup(func() { hdcE2EFixture = nil })
 			e := hdcE2ESetup(t, dark)
@@ -112,5 +119,76 @@ func TestE2EHdcCodeURL(t *testing.T) {
 				t.Errorf("output click opened %q", opened)
 			}
 		})
+	}
+}
+
+// With chat.openLinksInApp on, a click in a herdr chat opens the page in the
+// dock's browser; Cmd/Ctrl+click still opens the system browser, and the
+// output's addresses go the same ways.
+func TestE2EHdcLinkInDock(t *testing.T) {
+	t.Setenv("ALMA_E2E_URL", "") // its own server says which workspace the folder is
+	var opened []string
+	prev := brLinkOpen
+	brLinkOpen = func(u string) { opened = append(opened, u) }
+	t.Cleanup(func() { brLinkOpen = prev })
+	hdcE2EFixture, hdcE2EDock = hdcCodeURLFixture, true
+	t.Cleanup(func() { hdcE2EFixture, hdcE2EDock = nil, false })
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/workspaces/resolve-path" {
+			_, _ = w.Write([]byte(`{"id":"ws-link","path":"/repo/link"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(srv.Close)
+	e := hdcE2ESetup(t, false)
+	a, tt := e.a, e.tt
+	a.client = api.NewClient(srv.URL)
+	a.settingsTree = map[string]any{"chat": map[string]any{"openLinksInApp": true}}
+	e.cur = "p2"
+	tt.Frame()
+	e.until(t, "the reply", func() bool { return tt.HasText("保持原样") })
+	click := func(mods ui.Modifiers, s string) {
+		t.Helper()
+		r := e.find(t, s)
+		tt.ClickAtWith(mods, r.X+r.W/2, r.Y+r.H/2)
+		e.idle(200 * time.Millisecond)
+	}
+	s := a.artS()
+	click(ui.Super, "localhost:3000")
+	if s.open || !slices.Equal(opened, []string{"http://localhost:3000"}) {
+		t.Fatalf("Cmd+click: dock %v, system browser %q", s.open, opened)
+	}
+	opened = nil
+	a.artOpen(artTabFiles)
+	e.until(t, "the dock's workspace", a.artReady)
+	click(0, "localhost:3000")
+	urls := func() (out []string) {
+		if w := a.bpS().ws["ws-link"]; w != nil {
+			for _, x := range w.tabs {
+				out = append(out, x.url)
+			}
+		}
+		return out
+	}
+	e.until(t, "the page in the dock", func() bool { return slices.Equal(urls(), []string{"http://localhost:3000"}) })
+	tt.Move(640, 5)
+	e.idle(600 * time.Millisecond)
+	shot(t, tt, "hdc-link-in-dock")
+	if !s.open || s.tab != artTabPreview || len(a.bpS().ws) != 1 || !tt.HasText("localhost") {
+		t.Fatalf("dock open=%v on %q, %d strips; texts %q", s.open, s.tab, len(a.bpS().ws), tt.Texts())
+	}
+	// The Bash call's output, the dock open now.
+	click(0, "Ran 1 command")
+	e.idle(400 * time.Millisecond)
+	if !tt.HasText("Serving on") {
+		click(0, "python3 yield-observability-server.py --host 0.0.0.0")
+		e.idle(400 * time.Millisecond)
+	}
+	e.until(t, "the output", func() bool { return tt.HasText("Serving on") })
+	click(0, "http://localhost:8788/") // only the output has it
+	if got, want := urls(), []string{"http://localhost:3000", "http://localhost:8788/"}; !slices.Equal(got, want) || len(opened) != 0 {
+		t.Fatalf("tabs %q, want %q; system browser %q", got, want, opened)
 	}
 }

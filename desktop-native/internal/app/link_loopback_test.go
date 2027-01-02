@@ -20,13 +20,13 @@ import (
 // a command's output, the right-click menu (X: @Hikamous_desu). On this
 // computer, and for any other address, it opens as it is.
 func TestLoopbackLinkGoesThroughItsComputer(t *testing.T) {
-	was, dial, base := openCodeURL, rcLoopDial, bdRemoteBase
+	was, dial, base := brLinkOpen, rcLoopDial, bdRemoteBase
 	bdRemoteBase = func(id string) string { return "http://127.0.0.1:1/api/herdr-remote/t/" + id }
 	var opened []string
-	openCodeURL = func(u string) { opened = append(opened, u) }
+	brLinkOpen = func(u string) { opened = append(opened, u) }
 	rcLoopDial = func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("not in this test") }
 	t.Cleanup(func() {
-		openCodeURL, rcLoopDial, bdRemoteBase, hdcTestSelect = was, dial, base, nil
+		brLinkOpen, rcLoopDial, bdRemoteBase, hdcTestSelect = was, dial, base, nil
 		rcLoopForwards.Lock()
 		rcLoopForwards.m = map[string]int{}
 		rcLoopForwards.Unlock()

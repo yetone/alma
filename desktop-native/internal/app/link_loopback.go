@@ -59,7 +59,8 @@ func linkFrom(host, u string) string {
 	return rcLoopbackURL(host, u)
 }
 
-// linkOpener opens the links of a conversation on the computer host.
+// linkOpener opens the links of a conversation on the computer host, in
+// the system browser.
 func linkOpener(host string) func(u string) {
-	return func(u string) { openCodeURL(linkFrom(host, u)) }
+	return func(u string) { brLinkOpen(linkFrom(host, u)) }
 }

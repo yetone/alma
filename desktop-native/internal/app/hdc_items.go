@@ -79,10 +79,12 @@ func (a *App) hdcMarkdown(p *theme.Palette) *hdcMd {
 		return m
 	}
 	m.ready, m.dark, m.retro, m.gen, m.base = true, p.Dark, w3Cur.name, gen, s.prose.Theme
-	// A link opens in the system browser, as WebLink does, in a
-	// conversation on another computer too, where its localhost is
-	// reached through that computer (link_loopback.go): its right-click
-	// menu opens it in that computer's browser (brLinkMenu,
+	// A web link opens as in an Alma chat (mxOpenHTTP): in the system
+	// browser, or the dock's with chat.openLinksInApp on, which for a
+	// conversation on another computer browses through it; the system
+	// browser reaches another computer's localhost through it
+	// (link_loopback.go). Its right-click menu has that computer's own
+	// browser too (brLinkMenu,
 	// hdtRemoteLinkItem).
 	click := func(url string, mods ui.Modifiers) bool {
 		if a.almaLinkOpen(url) { // alma_links.go: alma://thread/…, a file of a project
@@ -91,7 +93,11 @@ func (a *App) hdcMarkdown(p *theme.Palette) *hdcMd {
 		if a.hdcOpenFileLink(url, mods) { // hdc_filelinks.go: a picture or a note previews in the dock, code opens in the editor
 			return true
 		}
-		linkOpener(a.hdcLinkHost())(url)
+		if brWebLink(url) {
+			a.mxOpenHTTPFrom(a.hdcLinkHost(), strings.TrimSpace(url), mods)
+		} else {
+			brLinkOpen(url) // mailto: and the like are the system's
+		}
 		return true
 	}
 	// codeurl.go: code that is wholly an address (`http://10.0.0.111:8788/`,
@@ -1695,7 +1701,7 @@ func (a *App) hdcToolDetail(c *ui.Context, p *theme.Palette, t *herdr.ToolCall) 
 				fg = p.Destructive
 			}
 			ui.Scroll(c.Key("result")).MaxHeight(260).Children(func() {
-				monoLinked(c, p, t.Result, 12, 1.625, fg, a.hdcLinkHost()) // codeurl.go
+				a.monoLinked(c, p, t.Result, 12, 1.625, fg, a.hdcLinkHost()) // codeurl.go
 			})
 		}
 	})
@@ -1802,7 +1808,7 @@ func (a *App) hdcToolFields(c *ui.Context, p *theme.Palette, in map[string]any, 
 			ui.Row(c.Key(k)).FillWidth().MinWidth(0).Gap(9.75).AlignItems(ui.Start).Children(func() {
 				ui.Text(c, k).FontSize(12).LineHeight(1.625).TextColor(p.MutedForeground.Alpha(.8)).Shrink(0).MinWidth(65)
 				ui.Column(c).MinWidth(0).Grow(1).Shrink(1).Children(func() {
-					monoLinked(c, p, hdcClip(s, 2000), 12, 1.625, p.Foreground.Alpha(.85), a.hdcLinkHost())
+					a.monoLinked(c, p, hdcClip(s, 2000), 12, 1.625, p.Foreground.Alpha(.85), a.hdcLinkHost())
 				})
 			})
 		}

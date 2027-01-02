@@ -146,15 +146,12 @@ func codeURLWordsOf(text string) []codeURLWord {
 	return w
 }
 
-// openCodeURL opens an address from code or output in this computer's
-// browser (a var for tests).
-var openCodeURL = openExternal
-
 // monoLinked is a command's output in mono, as ui.Text draws it, with the
 // words that are addresses links: still the output's color and face,
-// underlined under the pointer, opening in the browser. host is the other
-// computer the command ran on, "" for this one (link_loopback.go).
-func monoLinked(c *ui.Context, p *theme.Palette, s string, size, lh float32, fg ui.Color, host string) ui.Element {
+// underlined under the pointer, opening as a link in the chat does
+// (mxOpenHTTP). host is the other computer the command ran on, "" for this
+// one (link_loopback.go).
+func (a *App) monoLinked(c *ui.Context, p *theme.Palette, s string, size, lh float32, fg ui.Color, host string) ui.Element {
 	words := codeURLWordsOf(s)
 	if len(words) == 0 {
 		return ui.Text(c, s).Font(theme.FontMono).FontSize(size).LineHeight(lh).TextColor(fg).Selectable()
@@ -168,7 +165,7 @@ func monoLinked(c *ui.Context, p *theme.Palette, s string, size, lh float32, fg 
 			l.LinkTarget(w.url)
 			l.Children(func() { ui.RichText(c, sp(s[w.start:w.end])) })
 			if l.Clicked() {
-				linkOpener(host)(w.url)
+				a.mxOpenHTTPFrom(host, w.url, l.ClickModifiers())
 			}
 			end := len(s)
 			if k+1 < len(words) {

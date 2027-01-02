@@ -117,10 +117,10 @@ func TestCopyOnSelectOwnChat(t *testing.T) {
 func TestClickCodeAgentChat(t *testing.T) {
 	a := New()
 	t.Cleanup(a.Close)
-	was := openCodeURL
-	t.Cleanup(func() { openCodeURL = was })
+	was := brLinkOpen
+	t.Cleanup(func() { brLinkOpen = was })
 	var opened []string
-	openCodeURL = func(u string) { opened = append(opened, u) }
+	brLinkOpen = func(u string) { opened = append(opened, u) }
 	src := "It runs at `http://127.0.0.1:8788/` with `--watch`, see [`docs`](https://example.com/guide)."
 	tt := ui.NewTester(func(c *ui.Context) {
 		md := a.hdcMarkdown(a.palette(c))

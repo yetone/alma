@@ -6,7 +6,8 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
 
-// A click on a link in a conversation on another computer opens it here;
+// A click on a link in a conversation on another computer opens it here, in
+// the system browser or the dock's (mxOpenHTTP);
 // its right-click menu offers that computer's browser, by its name. On
 // this computer, or for a computer whose Alma can't open links, there is
 // no such item.

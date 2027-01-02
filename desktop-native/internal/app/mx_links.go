@@ -15,15 +15,22 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// mxOpenHTTP: an http(s) link in chat content opens in the system
-// browser. With chat.openLinksInApp turned on it opens in the dock's
-// browser instead (a tab of the workspace's strip, origin "user"; the
-// dock opens on its Browser tab), Cmd/Ctrl still giving the system's.
+// mxOpenHTTP: an http(s) link in chat content, an Alma chat's or a herdr
+// one's, or in a command's output, opens in the system browser. With
+// chat.openLinksInApp turned on it opens in the dock's browser instead (a
+// tab of the workspace's strip, origin "user"; the dock opens on its
+// Browser tab), Cmd/Ctrl still giving the system's.
 // Either way the right-click menu offers both (brLinkMenu), and a chat on
 // another computer reaches its localhost through it (link_loopback.go).
 func (a *App) mxOpenHTTP(u string, mods ui.Modifiers) {
-	if a.settingAt("chat.openLinksInApp") != true || mods&(ui.Super|ui.Ctrl) != 0 || a.win == nil {
-		linkOpener(a.mxLinkHost())(u)
+	a.mxOpenHTTPFrom(a.mxLinkHost(), u, mods)
+}
+
+// mxOpenHTTPFrom opens an http(s) link of a conversation on the computer
+// host ("" for this one), as mxOpenHTTP does.
+func (a *App) mxOpenHTTPFrom(host, u string, mods ui.Modifiers) {
+	if a.artHost().settingAt("chat.openLinksInApp") != true || mods&(ui.Super|ui.Ctrl) != 0 {
+		linkOpener(host)(u)
 		return
 	}
 	a.brOpenInDock(u)

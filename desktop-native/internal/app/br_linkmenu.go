@@ -31,9 +31,9 @@ var (
 )
 
 // brLinkMenu sets ui.LinkMenu (menusContextMenu calls it). A click opens
-// a web link in the system browser; its menu offers that, the dock's
-// built-in browser, and, in a conversation on another computer, that
-// computer's browser.
+// a web link in the system browser, or in the dock's built-in one with
+// chat.openLinksInApp on (mxOpenHTTP); its menu offers both, and, in a
+// conversation on another computer, that computer's browser.
 func brLinkMenu() {
 	ui.LinkMenu = func(url string) []ui.LinkMenuItem {
 		var a *App
