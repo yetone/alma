@@ -418,3 +418,124 @@ func TestSpGuardedCloseStopsWatch(t *testing.T) {
 	src.Close()
 	o.none(t)
 }
+
+func TestSpDefaultStallAfter(t *testing.T) {
+	if got := spDefaultStallAfter("windows"); got != 300*time.Millisecond {
+		t.Fatalf("windows stall timeout = %v, want 300ms", got)
+	}
+	for _, goos := range []string{"darwin", "linux"} {
+		if got := spDefaultStallAfter(goos); got != 1500*time.Millisecond {
+			t.Fatalf("%s stall timeout = %v, want 1500ms", goos, got)
+		}
+	}
+}
+
+// #932: when the Windows Voice Capture DSP delivers zero frames (e.g. an idle
+// Bluetooth A2DP playback device), the first dictation falls back to a plain
+// input and subsequent dictations during the cooldown open plain immediately
+// instead of stalling again. Once the cooldown expires, voice processing is
+// probed again.
+func TestSpVoiceGuardRemembersFallbackAndReprobes(t *testing.T) {
+	old := spStallAfter
+	spStallAfter = 20 * time.Millisecond
+	t.Cleanup(func() { spStallAfter = old })
+
+	now := time.Date(2026, 12, 28, 19, 24, 7, 0, time.UTC)
+	guard := &spVoiceGuard{
+		now:      func() time.Time { return now },
+		cooldown: 5 * time.Minute,
+	}
+	o := newSpFakeOpener()
+	rec := &spRecorder{}
+
+	// 1. First dictation: voice input delivers no frames and switches to plain.
+	src1, err := guard.open(o.open, rec.onFrames)
+	if err != nil {
+		t.Fatal(err)
+	}
+	voice1 := o.next(t)
+	if !voice1.voice {
+		t.Fatal("first dictation should try voice processing")
+	}
+	plain1 := o.next(t)
+	if plain1.voice {
+		t.Fatal("fallback input should be plain")
+	}
+	spWaitFor(t, "first voice input closed", voice1.isClosed)
+	src1.Close()
+
+	// 2. Second dictation within cooldown: opens plain immediately without
+	// probing voice processing or waiting for spStallAfter.
+	now = now.Add(15 * time.Second)
+	src2, err := guard.open(o.open, rec.onFrames)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain2 := o.next(t)
+	if plain2.voice {
+		t.Fatal("dictation during cooldown should open plain directly")
+	}
+	frame := spRate / 100
+	plain2.feed(spTone(frame, 0.1))
+	if rec.len() != frame {
+		t.Fatalf("recorded %d samples, want %d", rec.len(), frame)
+	}
+	src2.Close()
+
+	// 3. After cooldown expires: voice processing is probed again and stays
+	// active when it delivers sound.
+	now = now.Add(5 * time.Minute)
+	src3, err := guard.open(o.open, rec.onFrames)
+	if err != nil {
+		t.Fatal(err)
+	}
+	voice3 := o.next(t)
+	if !voice3.voice {
+		t.Fatal("dictation after cooldown should re-probe voice processing")
+	}
+	voice3.feed(spTone(frame, 0.1))
+	src3.Close()
+}
+
+func TestSpVoiceGuardResetsCooldownWhenPlainFails(t *testing.T) {
+	old := spStallAfter
+	spStallAfter = 20 * time.Millisecond
+	t.Cleanup(func() { spStallAfter = old })
+
+	now := time.Date(2026, 12, 28, 19, 24, 7, 0, time.UTC)
+	guard := &spVoiceGuard{
+		now:      func() time.Time { return now },
+		cooldown: 5 * time.Minute,
+	}
+	o := newSpFakeOpener()
+
+	// Trigger fallback to enter cooldown.
+	src1, err := guard.open(o.open, (&spRecorder{}).onFrames)
+	if err != nil {
+		t.Fatal(err)
+	}
+	voice1 := o.next(t)
+	_ = o.next(t)
+	spWaitFor(t, "voice input closed", voice1.isClosed)
+	src1.Close()
+
+	// Direct plain open fails -> cooldown is cleared.
+	now = now.Add(10 * time.Second)
+	o.plainErr = errors.New("device unplugged")
+	if _, err := guard.open(o.open, (&spRecorder{}).onFrames); err == nil {
+		t.Fatal("expected plain open error")
+	}
+	_ = o.next(t) // nil from failed plain open
+
+	// Next open re-probes voice processing instead of staying pinned to plain.
+	o.plainErr = nil
+	src2, err := guard.open(o.open, (&spRecorder{}).onFrames)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer src2.Close()
+	voice2 := o.next(t)
+	if !voice2.voice {
+		t.Fatal("expected voice processing to be probed after plain open failed")
+	}
+}

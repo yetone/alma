@@ -28,10 +28,14 @@ const spWhisperRate = 16000
 // spSource is a recording in progress.
 type spSource interface{ Close() }
 
+// spGuard remembers a recent fallback to a plain input so an idle render
+// device does not make every dictation stall before switching (#932).
+var spGuard = &spVoiceGuard{}
+
 // spOpenSource starts recording mono float32 at spRate; onFrames runs on
 // the source's own goroutine. Tests replace it.
 var spOpenSource = func(onFrames func([]float32)) (spSource, error) {
-	return spOpenGuarded(spOpenInput, onFrames)
+	return spGuard.open(spOpenInput, onFrames)
 }
 
 // spOpenInput opens the microphone, through the system's voice processing
@@ -52,10 +56,81 @@ const spSilence = 2e-4
 // before it is reopened as a plain input: 1.5 s.
 const spSilentProbe = spRate * 3 / 2
 
+// spPlainCooldown is how long dictation opens a plain input directly
+// after the voice-processed input had to fall back, so an idle render
+// device (such as a Windows Bluetooth A2DP speaker with no active
+// playback) does not stall every recording before switching (#932).
+const spPlainCooldown = 5 * time.Minute
+
+// spDefaultStallAfter returns how long watch waits for frames before
+// falling back to a plain input. On Windows the Voice Capture DSP finishes
+// setup before returning, so an idle render device produces zero frames
+// right away; waiting 1.5 s clips the beginning of speech (#932).
+func spDefaultStallAfter(goos string) time.Duration {
+	if goos == "windows" {
+		return 300 * time.Millisecond
+	}
+	return 1500 * time.Millisecond
+}
+
 // spStallAfter is how long a voice-processed input may go without
 // delivering anything before it is reopened as a plain input. Tests
 // shorten it.
-var spStallAfter = 1500 * time.Millisecond
+var spStallAfter = spDefaultStallAfter(runtime.GOOS)
+
+// spVoiceGuard skips voice processing for a cooldown window after a
+// guarded recording had to fall back to a plain input, then re-probes
+// voice processing once the window expires.
+type spVoiceGuard struct {
+	mu         sync.Mutex
+	plainUntil time.Time
+	now        func() time.Time
+	cooldown   time.Duration
+}
+
+func (g *spVoiceGuard) timeNow() time.Time {
+	if g.now != nil {
+		return g.now()
+	}
+	return time.Now()
+}
+
+func (g *spVoiceGuard) ttl() time.Duration {
+	if g.cooldown > 0 {
+		return g.cooldown
+	}
+	return spPlainCooldown
+}
+
+func (g *spVoiceGuard) skipVoice() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return !g.plainUntil.IsZero() && g.timeNow().Before(g.plainUntil)
+}
+
+func (g *spVoiceGuard) noteFallback() {
+	g.mu.Lock()
+	g.plainUntil = g.timeNow().Add(g.ttl())
+	g.mu.Unlock()
+}
+
+func (g *spVoiceGuard) reset() {
+	g.mu.Lock()
+	g.plainUntil = time.Time{}
+	g.mu.Unlock()
+}
+
+func (g *spVoiceGuard) open(open func(voice bool, onFrames func([]float32)) (spSource, error), onFrames func([]float32)) (spSource, error) {
+	if g.skipVoice() {
+		src, err := open(false, onFrames)
+		if err != nil {
+			g.reset()
+			return nil, err
+		}
+		return src, nil
+	}
+	return spOpenGuardedWith(open, onFrames, g.noteFallback)
+}
 
 // spSilent reports whether every sample is under spSilence.
 func spSilent(samples []float32) bool {
@@ -74,18 +149,23 @@ func spSilent(samples []float32) bool {
 // delivers zeros, so dictation sent an empty recording and got no text
 // back (X: @gpt666666).
 type spGuarded struct {
-	mu       sync.Mutex
-	cur      spSource
-	closed   bool
-	switched atomic.Bool
-	done     chan struct{} // closed when a switch finished, nil before one
-	seen     int           // samples of the voice input; its goroutine only
-	fed      atomic.Int64  // the voice input's callbacks so far
-	stop     chan struct{} // closed by Close
+	mu         sync.Mutex
+	cur        spSource
+	closed     bool
+	switched   atomic.Bool
+	done       chan struct{} // closed when a switch finished, nil before one
+	seen       int           // samples of the voice input; its goroutine only
+	fed        atomic.Int64  // the voice input's callbacks so far
+	stop       chan struct{} // closed by Close
+	onFallback func()        // called once a switch to plain input succeeds
 }
 
 func spOpenGuarded(open func(voice bool, onFrames func([]float32)) (spSource, error), onFrames func([]float32)) (spSource, error) {
-	g := &spGuarded{stop: make(chan struct{})}
+	return spOpenGuardedWith(open, onFrames, nil)
+}
+
+func spOpenGuardedWith(open func(voice bool, onFrames func([]float32)) (spSource, error), onFrames func([]float32), onFallback func()) (spSource, error) {
+	g := &spGuarded{stop: make(chan struct{}), onFallback: onFallback}
 	src, err := open(true, func(s []float32) {
 		if g.switched.Load() {
 			return // a plain input records from here on
@@ -172,6 +252,9 @@ func (g *spGuarded) switchPlain(open func(bool, func([]float32)) (spSource, erro
 		old := g.cur
 		g.cur = plain
 		g.mu.Unlock()
+		if g.onFallback != nil {
+			g.onFallback()
+		}
 		if old != nil {
 			old.Close()
 		}

@@ -13,6 +13,25 @@ import (
 	"unsafe"
 )
 
+func TestPackAECDeviceIndexes(t *testing.T) {
+	cases := []struct {
+		name     string
+		mic, spk int
+		want     int64
+	}{
+		{name: "capture0_render1", mic: 0, spk: 1, want: 0x00010000},
+		{name: "capture1_render0", mic: 1, spk: 0, want: 0x00000001},
+		{name: "both_zero", mic: 0, spk: 0, want: 0x00000000},
+		{name: "both_nonzero", mic: 2, spk: 3, want: 0x00030002},
+		{name: "default_sentinels", mic: -1, spk: -1, want: 0xffffffff},
+	}
+	for _, tc := range cases {
+		if got := packAECDeviceIndexes(tc.mic, tc.spk); got != tc.want {
+			t.Errorf("%s: packAECDeviceIndexes(mic=%d, spk=%d) = %#08x, want %#08x", tc.name, tc.mic, tc.spk, got, tc.want)
+		}
+	}
+}
+
 func TestLinResampler(t *testing.T) {
 	// 16 kHz in 160-sample chunks to 48 kHz: three times the samples, and
 	// a sine stays a sine across the chunks.

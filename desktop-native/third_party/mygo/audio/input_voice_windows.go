@@ -287,6 +287,13 @@ func deviceID(dev uintptr) string {
 	return syscall.UTF16ToString(unsafe.Slice(p, n))
 }
 
+// packAECDeviceIndexes packs capture (mic) and render (spk) device indexes
+// for MFPKEY_WMAAECMA_DEVICE_INDEXES: high 16 bits = render (speaker),
+// low 16 bits = capture (microphone).
+func packAECDeviceIndexes(mic, spk int) int64 {
+	return int64(uint32(uint16(spk))<<16 | uint32(uint16(mic)))
+}
+
 // openVoiceDSP records through the Voice Capture DSP.
 func openVoiceDSP(rate int, onFrames func([]float32)) (func(), Processing, error) {
 	opened := make(chan error, 1)
@@ -321,7 +328,7 @@ func openVoiceDSP(rate int, onFrames func([]float32)) (func(), Processing, error
 			// apps down.
 			if mic, spk, ok := consoleDeviceIndexes(); ok {
 				key = propertyKey{fmtid: mfpkeyWMAAECMA, pid: aecDeviceIndexesKey}
-				v = propVariant{vt: vtI4, val: int64(uint32(mic)<<16 | uint32(uint16(spk)))}
+				v = propVariant{vt: vtI4, val: packAECDeviceIndexes(mic, spk)}
 				hr = comCall(props, 6, uintptr(unsafe.Pointer(&key)), uintptr(unsafe.Pointer(&v)))
 			}
 		}
