@@ -90,8 +90,8 @@ func ux58Ends(items []herdr.ChatItem, working bool) map[string]ux58End {
 }
 
 // ux58Copy is the copy button: a check and green for a moment once it has.
-func (a *App) ux58Copy(c *ui.Context, p *theme.Palette, key, text string) {
-	btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5), dur: 200 * time.Millisecond}
+func (a *App) ux58Copy(c *ui.Context, p *theme.Palette, key, text string, fade *float32) {
+	btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5), dur: 200 * time.Millisecond, barFade: fade}
 	icon := luCopy
 	if a.ux21Copied(c, key) {
 		btn.fg, btn.scale, icon = ui.Hex("#709476"), 1.1, luCheck
@@ -105,12 +105,19 @@ func (a *App) ux58Copy(c *ui.Context, p *theme.Palette, key, text string) {
 }
 
 // ux58Time is a message's time, the full date on hover.
-func ux58Time(c *ui.Context, p *theme.Palette, t time.Time) {
+func ux58Time(c *ui.Context, p *theme.Palette, t time.Time, fade *float32) {
 	if t.IsZero() {
 		return
 	}
+	if fade != nil && *fade < 0.01 {
+		return
+	}
 	at := t.UTC().Format(time.RFC3339Nano)
-	ui.MarkBlock(ui.Text(c, clockTime(at)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Tooltip(fxSentAtFull(at)), true)
+	fg := p.MutedForeground
+	if fade != nil && *fade < 1 {
+		fg = fg.Alpha(*fade)
+	}
+	ui.MarkBlock(ui.Text(c, clockTime(at)).FontSize(textXs).LineHeight(lhXs).TextColor(fg).Tooltip(fxSentAtFull(at)), true)
 }
 
 // ux58ReplyActions builds the shared assistant-reply hover action cluster
@@ -126,29 +133,29 @@ func (a *App) ux58ReplyActions(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, i
 	mm := &a.hdcSt().msgMenu
 	acts := ui.Row(c.Key("acts")).Gap(3.25).AlignItems(ui.Center)
 	if ps != nil && ps.readOnly {
-		toolbarFade(acts, hovered || a.ux21Copied(c, copyKey) || a.hdcTTSActive(ttsKey) || a.ltMenuOpen(ltKey))
+		fade := ghostToolbarFade(toolbarAlpha(acts, hovered || a.ux21Copied(c, copyKey) || a.hdcTTSActive(ttsKey) || a.ltMenuOpen(ltKey)))
 		acts.Children(func() {
-			btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
-			a.ux58Copy(c, p, copyKey, text)
+			btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5), barFade: fade}
+			a.ux58Copy(c, p, copyKey, text, fade)
 			a.hdcReadAloud(c, p, btn, ttsKey, text)
 			a.ltButton(c, p, btn, ltKey) // lt_menu.go
 			if !at.IsZero() {
 				ui.Row(c).MarginStart(3.25).AlignItems(ui.Center).Children(func() {
-					ux58Time(c, p, at)
+					ux58Time(c, p, at, fade)
 				})
 			}
 		})
 		return
 	}
-	toolbarFade(acts, hovered || a.ux21Copied(c, copyKey) || a.hdcTTSActive(ttsKey) || mm.open == menuKey || a.ltMenuOpen(ltKey))
+	fade := ghostToolbarFade(toolbarAlpha(acts, hovered || a.ux21Copied(c, copyKey) || a.hdcTTSActive(ttsKey) || mm.open == menuKey || a.ltMenuOpen(ltKey)))
 	acts.Children(func() {
-		btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
+		btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5), barFade: fade}
 		if reply != nil {
 			if btn.build(c.Key("ux58-reply"), p, n3aIcReply, i18n.T("chat.reply.action", "Reply")).Clicked() {
 				reply()
 			}
 		}
-		a.ux58Copy(c, p, copyKey, text)
+		a.ux58Copy(c, p, copyKey, text, fade)
 		a.hdcReadAloud(c, p, btn, ttsKey, text)
 		a.ltButton(c, p, btn, ltKey) // lt_menu.go
 		canRewind := ps != nil && hdcRewindable(ps.sel) && turnUser != nil
@@ -183,7 +190,7 @@ func (a *App) ux58ReplyActions(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, i
 		})
 		if !at.IsZero() {
 			ui.Row(c).MarginStart(3.25).AlignItems(ui.Center).Children(func() {
-				ux58Time(c, p, at)
+				ux58Time(c, p, at, fade)
 			})
 		}
 	})
@@ -267,17 +274,17 @@ func (a *App) ux58UserActs(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *h
 	mm := &a.hdcSt().msgMenu
 	row := ui.Row(c.Key("ux58-user")).Height(chatToolbar).Gap(3.25).AlignItems(ui.Center).Margin(0, -3.25, 0, 0)
 	if ps != nil && ps.readOnly {
-		toolbarFade(row, hovered || a.ux21Copied(c, key))
+		fade := ghostToolbarFade(toolbarAlpha(row, hovered || a.ux21Copied(c, key)))
 		row.Children(func() {
-			ux58Time(c, p, it.Time)
-			a.ux58Copy(c, p, key, hdcUserText(it.Text))
+			ux58Time(c, p, it.Time, fade)
+			a.ux58Copy(c, p, key, hdcUserText(it.Text), fade)
 		})
 		return
 	}
-	toolbarFade(row, hovered || a.ux21Copied(c, key) || mm.open == key)
+	fade := ghostToolbarFade(toolbarAlpha(row, hovered || a.ux21Copied(c, key) || mm.open == key))
 	row.Children(func() {
-		ux58Time(c, p, it.Time)
-		btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
+		ux58Time(c, p, it.Time, fade)
+		btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5), barFade: fade}
 		var reply func()
 		if ps != nil && hdcCiteItemText(it) != "" {
 			reply = func() { a.hdcCiteReply(a.hdcSt(), ps, it) }
@@ -286,7 +293,7 @@ func (a *App) ux58UserActs(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *h
 			}
 		}
 		text := hdcUserText(it.Text)
-		a.ux58Copy(c, p, key, text)
+		a.ux58Copy(c, p, key, text, fade)
 		sent := !strings.HasPrefix(it.ID, "sending:") && !it.Queued
 		canRewind := ps != nil && hdcRewindable(ps.sel) && sent
 		if canRewind {

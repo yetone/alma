@@ -34,9 +34,9 @@ func (a *App) botIMActions(c *ui.Context, p *theme.Palette, ts *threadState, r *
 			a.versionNav(c, p, ts, m)
 		}
 		row := ui.Row(c.Key("im-hover")).Height(botIMActionBtn).Gap(1).AlignItems(ui.Center).Shrink(0)
-		toolbarFade(row, hovered || a.n3aPickerOpen(m.ID) || a.msgMenu == m.ID)
+		fade := ghostToolbarFade(toolbarAlpha(row, hovered || a.n3aPickerOpen(m.ID) || a.msgMenu == m.ID))
 		row.Children(func() {
-			btn := ghostIcon{w: botIMActionBtn, radius: radiusMd, icon: 9.8, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.Muted.Alpha(.5)}
+			btn := ghostIcon{w: botIMActionBtn, radius: radiusMd, icon: 9.8, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.Muted.Alpha(.5), barFade: fade}
 			a.n3aReactButton(c, p, m, btn)      // n3a_reactions.go
 			a.ux24ReplyButton(c, p, ts, m, btn) // ux24_reply.go
 			a.botIMCopy(c, p, btn, m)

@@ -599,9 +599,9 @@ func msgWorkedDivider(c *ui.Context, p *theme.Palette, dur string) {
 // msgHoverActions is assistantActions without its own margin: copy, read
 // aloud, regenerate, more and the time, fading in on row hover.
 func (a *App) msgHoverActions(c *ui.Context, p *theme.Palette, ts *threadState, m *api.Message, d *msgDerived, hovered bool) {
-	btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
 	row := ui.Row(c).Height(iconBtn).Gap(3.25).AlignItems(ui.Center)
-	toolbarFade(row, hovered || a.msgMenu == m.ID || a.mxMemOpen(m) || a.n3aPickerOpen(m.ID) || a.ltMenuOpen(m.ID))
+	fade := ghostToolbarFade(toolbarAlpha(row, hovered || a.msgMenu == m.ID || a.mxMemOpen(m) || a.n3aPickerOpen(m.ID) || a.ltMenuOpen(m.ID)))
+	btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5), barFade: fade}
 	row.Children(func() {
 		a.msgMemoryButton(c, p, m, btn) // messages_chrome_ext.go; first, as in Electron
 		// n3a_reactions.go
@@ -626,7 +626,11 @@ func (a *App) msgHoverActions(c *ui.Context, p *theme.Palette, ts *threadState, 
 			at = m.Timestamp
 		}
 		if s := clockTime(at); s != "" {
-			ui.MarkBlock(ui.Text(c, s).FontSize(11).LineHeight(1.4).TextColor(p.MutedForeground).MarginStart(3.25).Tooltip(fxSentAtFull(at)), true) // fx_locale.go; z6: a <span>, no capture candidate
+			fg := p.MutedForeground
+			if fade != nil && *fade < 1 {
+				fg = fg.Alpha(*fade)
+			}
+			ui.MarkBlock(ui.Text(c, s).FontSize(11).LineHeight(1.4).TextColor(fg).MarginStart(3.25).Tooltip(fxSentAtFull(at)), true) // fx_locale.go; z6: a <span>, no capture candidate
 		}
 	})
 }

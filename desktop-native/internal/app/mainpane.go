@@ -389,10 +389,10 @@ func (a *App) message(c *ui.Context, p *theme.Palette, ts *threadState, m *api.M
 					Background(p.ChatUserBg).TextColor(p.ChatUserFg).MaxWidthPercent(80)
 			}
 			row := ui.Row(c).Height(iconBtn).Margin(9.75, 0, 0, 0).Gap(3.25).AlignItems(ui.Center)
-			toolbarFade(row, hovered || a.msgMenu == m.ID)
+			fade := ghostToolbarFade(toolbarAlpha(row, hovered || a.msgMenu == m.ID))
 			row.Children(func() {
 				a.versionNav(c, p, ts, m)
-				if (ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}).build(c, p, luCopy, i18n.T("chat.messageMenu.copy", "Copy")).Clicked() {
+				if (ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5), barFade: fade}).build(c, p, luCopy, i18n.T("chat.messageMenu.copy", "Copy")).Clicked() {
 					c.WriteClipboard(messageText(m))
 				}
 			})
@@ -429,14 +429,16 @@ func (a *App) message(c *ui.Context, p *theme.Palette, ts *threadState, m *api.M
 
 type toolbarKey struct{}
 
-// toolbarFade is the message footer's [transition:opacity_150ms]: it
+// toolbarAlpha is the message footer's [transition:opacity_150ms]: it
 // fades in on hover, and out (the visibility held 150ms) after, along
-// CSS's ease; the menu it opened keeps it shown.
-func toolbarFade(row ui.Element, shown bool) {
-	if o := row.AnimateWith(toolbarKey{}, boolf(shown), hoverDuration, cssEase); o < 1 {
-		row.Opacity(o)
-	}
+// CSS's ease; the menu it opened keeps it shown. Apply it with
+// ghostIcon.barFade on each control — not row.Opacity, which composites
+// the row into a layer and breaks Element.Tooltip placement in a scroll.
+func toolbarAlpha(row ui.Element, shown bool) float32 {
+	return row.AnimateWith(toolbarKey{}, boolf(shown), hoverDuration, cssEase)
 }
+
+func ghostToolbarFade(alpha float32) *float32 { a := alpha; return &a }
 
 func boolf(b bool) float32 {
 	if b {
@@ -606,9 +608,9 @@ func toolACPDiffsOf(out json.RawMessage) []toolACPDiff {
 // more, version switcher, then the time.
 func (a *App) assistantActions(c *ui.Context, p *theme.Palette, ts *threadState, m *api.Message, hovered bool) {
 	// variant="ghost" as is: hover:bg-muted/50.
-	btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
 	row := ui.Row(c).Height(iconBtn).Margin(16.25, 0, 6.5, -6.5).Gap(3.25).AlignItems(ui.Center)
-	toolbarFade(row, hovered || a.msgMenu == m.ID)
+	fade := ghostToolbarFade(toolbarAlpha(row, hovered || a.msgMenu == m.ID))
+	btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5), barFade: fade}
 	row.Children(func() {
 		// Copy turns into a green check at scale-110 for 1.5s, the
 		// button's transition-all duration-200 easing it in and out.
@@ -645,7 +647,11 @@ func (a *App) assistantActions(c *ui.Context, p *theme.Palette, ts *threadState,
 			at = m.Timestamp
 		}
 		if s := clockTime(at); s != "" {
-			ui.MarkBlock(ui.Text(c, s).FontSize(11).LineHeight(1.4).TextColor(p.MutedForeground).MarginStart(3.25), true) // z6: a <span>, no capture candidate
+			fg := p.MutedForeground
+			if fade != nil && *fade < 1 {
+				fg = fg.Alpha(*fade)
+			}
+			ui.MarkBlock(ui.Text(c, s).FontSize(11).LineHeight(1.4).TextColor(fg).MarginStart(3.25), true) // z6: a <span>, no capture candidate
 		}
 	})
 }

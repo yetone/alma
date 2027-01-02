@@ -14,7 +14,7 @@ func init() { theme.Tooltip = themeTip }
 
 func themeTip(c *ui.Context, p *theme.Palette, anchor ui.Element, label string) {
 	mrTipBase(c, anchor, "tip:"+label, 0.5, 1, 0, slide, func(tip ui.Element) { // mr_tips.go: enter and exit
-		tipShadow(tip.AttachTo(anchor, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, 6, 0).MaxWidth(320).
+		tipShadow(tip.AttachTo(tipAnchorProxy(c, anchor), ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, 6, 0).MaxWidth(320).
 			Padding(4.875, 9.75).Radius(radiusMd).Background(p.Popover).Border(1, p.Border), p)
 		tip.Children(func() {
 			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.PopoverForeground)

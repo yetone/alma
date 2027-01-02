@@ -273,6 +273,7 @@ type ghostIcon struct {
 	dur                time.Duration // transition duration; 0 = Button's 150ms
 	scale              float32       // transform scale; 0 = 1
 	noTip              bool          // the label names it, with no tooltip
+	barFade            *float32      // message-toolbar fade (toolbarAlpha); nil = full
 }
 
 func (g ghostIcon) build(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string) ui.Element {
@@ -281,7 +282,14 @@ func (g ghostIcon) build(c *ui.Context, p *theme.Palette, icon *ui.SVG, label st
 		h = g.w
 	}
 	b := ui.ButtonBase(c).Size(g.w, h).Radius(g.radius).Label(label).Disabled(g.disabled).Justify(ui.Center).AlignItems(ui.Center)
-	if !g.noTip {
+	fade := float32(1)
+	if g.barFade != nil {
+		fade = *g.barFade
+		if fade < 0.01 {
+			b.Invisible()
+		}
+	}
+	if !g.noTip && fade >= 0.01 {
 		b.Tooltip(label)
 	}
 	fg := g.fg
@@ -290,6 +298,9 @@ func (g ghostIcon) build(c *ui.Context, p *theme.Palette, icon *ui.SVG, label st
 		bg := p.Muted
 		if g.hoverBg != (ui.Color{}) {
 			bg = g.hoverBg
+		}
+		if g.barFade != nil && fade < 1 {
+			bg = bg.Alpha(fade)
 		}
 		b.Background(bg)
 		if g.hoverFg != (ui.Color{}) {
@@ -304,6 +315,9 @@ func (g ghostIcon) build(c *ui.Context, p *theme.Palette, icon *ui.SVG, label st
 	}
 	b.Transition(colorFade(d))
 	fg = fadeColor(b, fgKey{}, fg, d)
+	if g.barFade != nil && fade < 1 && fade >= 0.01 {
+		fg = fg.Alpha(fade)
+	}
 	if g.dim > 0 {
 		o := float32(1)
 		if !hovered {

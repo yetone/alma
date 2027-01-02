@@ -139,11 +139,12 @@ func (a *App) mrTooltip(c *ui.Context, p *theme.Palette, anchor ui.Element, key 
 		if maxW > 0 {
 			tip.MaxWidth(maxW)
 		}
+		at := tipAnchorProxy(c, anchor)
 		if side == mrBottom {
-			tip.AttachTo(anchor, ui.AnchorBottom, ui.AnchorTop).Margin(6, 0, 0, 0)
+			tip.AttachTo(at, ui.AnchorBottom, ui.AnchorTop).Margin(6, 0, 0, 0)
 			st.t.pres.radix(tip, st.t.open, 0, -slide, 0.5, 0)
 		} else {
-			tip.AttachTo(anchor, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, 6, 0)
+			tip.AttachTo(at, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, 6, 0)
 			st.t.pres.radix(tip, st.t.open, 0, slide, 0.5, 1)
 		}
 		tip.Children(fn)

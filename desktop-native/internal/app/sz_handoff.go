@@ -44,7 +44,7 @@ func szTitleTip(c *ui.Context, p *theme.Palette, anchor ui.Element, s string) {
 	}
 	anchor.Description(s)
 	ui.TooltipBase(c, anchor, func(tip ui.Element) {
-		tip.AttachTo(anchor, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(4, 0, 0, 6)
+		tip.AttachTo(tipAnchorProxy(c, anchor), ui.AnchorTopStart, ui.AnchorBottomStart).Margin(4, 0, 0, 6)
 		tip.Padding(2, 6).Radius(4).Background(bg).Border(0.5, edge).Font("system-ui").
 			Shadow(0, 2, 6, 0, ui.RGBA(0, 0, 0, 0.18))
 		tip.Children(func() { ui.Text(c, s).FontSize(11).LineHeight(14.0 / 11).TextColor(fg) })

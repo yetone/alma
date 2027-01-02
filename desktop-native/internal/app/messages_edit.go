@@ -31,18 +31,22 @@ func (a *App) msgUser(c *ui.Context, p *theme.Palette, ts *threadState, msgs []a
 		bar := a.w5ActRoot(c, turnFoldKey(m), ui.Row(c).Height(chatToolbar).Margin(chatTight, -6.5, 0, 0).Gap(3.25).AlignItems(ui.Center))
 		bar.Children(func() {
 			row := ui.Row(c).Height(iconBtn).Gap(3.25).AlignItems(ui.Center)
-			toolbarFade(row, hovered || a.msgMenu == m.ID || a.mxMemOpen(m) || a.n3aPickerOpen(m.ID))
+			fade := ghostToolbarFade(toolbarAlpha(row, hovered || a.msgMenu == m.ID || a.mxMemOpen(m) || a.n3aPickerOpen(m.ID)))
 			row.Children(func() {
 				at := m.CreatedAt
 				if at == "" {
 					at = m.Timestamp
 				}
-				if s := clockTime(at); s != "" {
+				if s := clockTime(at); s != "" && (fade == nil || *fade >= 0.01) {
+					fg := p.MutedForeground
+					if fade != nil && *fade < 1 {
+						fg = fg.Alpha(*fade)
+					}
 					ui.Row(c).Height(iconBtn).Padding(0, 3.25).AlignItems(ui.Center).Tooltip(fxSentAtFull(at)).Children(func() { // fx_locale.go
-						ui.MarkBlock(ui.Text(c, s).FontSize(11).LineHeight(1.4).FontFeatures("tnum").TextColor(p.MutedForeground).Unselectable(), true) // z6: a <span>, no capture candidate
+						ui.MarkBlock(ui.Text(c, s).FontSize(11).LineHeight(1.4).FontFeatures("tnum").TextColor(fg).Unselectable(), true) // z6: a <span>, no capture candidate
 					})
 				}
-				btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
+				btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5), barFade: fade}
 				a.msgMemoryButton(c, p, m, btn) // after the time, as in Electron
 				// n3a_reactions.go
 				a.n3aReactButton(c, p, m, btn)

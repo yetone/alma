@@ -4,7 +4,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 func TestHdcRewindableAndBranchable(t *testing.T) {
@@ -96,6 +100,59 @@ func TestUx58TurnHover(t *testing.T) {
 		if end, _ := build(id); end {
 			t.Fatalf("hover %q: end footer shown", id)
 		}
+	}
+}
+
+func TestUx58ReplyActionsHoverTips(t *testing.T) {
+	theme.RegisterFonts()
+	a := &App{}
+	ps := &hdcPaneSt{
+		key: "pane-1",
+		sel: &hdcSel{Backend: &herdr.ChatBackend{}, Pane: herdr.ChatPane{Agent: "claude"}},
+	}
+	p := theme.Light()
+	at := time.Date(2026, 12, 29, 13, 43, 0, 0, time.UTC)
+	copyLabel := i18n.T("chat.messageMenu.copy", "Copy")
+	replyLabel := i18n.T("chat.reply.action", "Reply")
+	readLabel := i18n.T("chat.messageMenu.readAloud", "Read aloud")
+	timeTip := fxSentAtFull(at.UTC().Format(time.RFC3339Nano))
+
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(p.UI())
+		ui.Column(c).Width(420).Height(200).Padding(80).Children(func() {
+			reply := func() {}
+			a.ux58ReplyActions(c, p, ps, "a1", "你好！长文已经整理好。", at, &herdr.ChatItem{ID: "u1"}, true, reply)
+		})
+	}, 420, 200)
+	tt.Frame()
+
+	hoverTip := func(t *testing.T, buttonLabel, tip string) {
+		t.Helper()
+		btn, ok := tt.Find(buttonLabel)
+		if !ok {
+			t.Fatalf("%q button not found; texts=%q", buttonLabel, tt.Texts())
+		}
+		tt.Move(btn.X+btn.W/2, btn.Y+btn.H/2)
+		tt.Frame()
+		tt.Advance(250 * time.Millisecond)
+		tt.Frame()
+		found := false
+		for _, r := range tt.FindAll(tip) {
+			if r.H < btn.H || tip == timeTip {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("no %q tooltip over %q; texts=%q", tip, buttonLabel, tt.Texts())
+		}
+	}
+
+	hoverTip(t, copyLabel, copyLabel)
+	hoverTip(t, replyLabel, replyLabel)
+	hoverTip(t, readLabel, readLabel)
+	if clock := clockTime(at.UTC().Format(time.RFC3339Nano)); clock != "" {
+		hoverTip(t, clock, timeTip)
 	}
 }
 
