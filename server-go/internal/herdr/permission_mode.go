@@ -137,7 +137,7 @@ func parseCodexConfigOverride(kv string) (key, val string, ok bool) {
 }
 
 func isCodexPermissionConfigKey(key string) bool {
-	return key == "approval_policy" || key == "sandbox_mode" || key == "features.guardian_approval"
+	return key == "approval_policy" || key == "sandbox_mode" || key == "features.guardian_approval" || key == "approvals_reviewer"
 }
 
 func codexConfigOverride(args []string, i int) (key, val string, consume int, ok bool) {
@@ -260,6 +260,7 @@ func PermissionModeFromArgs(agent string, args []string) string {
 		}
 		return mode
 	case "codex":
+		mode := PermissionModeAsk
 		for i := 0; i < len(args); i++ {
 			a := args[i]
 			if a == "--" {
@@ -268,9 +269,16 @@ func PermissionModeFromArgs(agent string, args []string) string {
 			if a == "--dangerously-bypass-approvals-and-sandbox" || a == "--yolo" {
 				return PermissionModeBypass
 			}
+			if a == "--approve-for-me" {
+				mode = PermissionModeAuto
+				continue
+			}
 			if k, v, consume, ok := codexConfigOverride(args, i); ok {
 				if k == "approval_policy" && strings.EqualFold(v, "never") {
 					return PermissionModeBypass
+				}
+				if k == "approvals_reviewer" && strings.EqualFold(v, "auto_review") {
+					mode = PermissionModeAuto
 				}
 				i += consume - 1
 				continue
@@ -293,7 +301,7 @@ func PermissionModeFromArgs(agent string, args []string) string {
 				}
 			}
 		}
-		return PermissionModeAsk
+		return mode
 	case "agy":
 		for i := 0; i < len(args); i++ {
 			a := args[i]
@@ -529,12 +537,13 @@ func ApplyPermissionMode(agent string, flags []string, mode string) []string {
 				out = append(out, flags[i:]...)
 				break
 			}
-			if a == "--dangerously-bypass-approvals-and-sandbox" || a == "--yolo" {
+			if a == "--dangerously-bypass-approvals-and-sandbox" || a == "--yolo" || a == "--approve-for-me" {
 				continue
 			}
 			if k, v, consume, ok := codexConfigOverride(flags, i); ok {
 				if (mode == PermissionModeBypass && isCodexPermissionConfigKey(k)) ||
-					(mode != PermissionModeBypass && k == "approval_policy" && strings.EqualFold(v, "never")) {
+					(mode != PermissionModeBypass && ((k == "approval_policy" && strings.EqualFold(v, "never")) ||
+						(k == "approvals_reviewer" && strings.EqualFold(v, "auto_review")))) {
 					i += consume - 1
 					continue
 				}
@@ -543,7 +552,7 @@ func ApplyPermissionMode(agent string, flags []string, mode string) []string {
 				continue
 			}
 			if mode == PermissionModeBypass {
-				if a == "--full-auto" || a == "--approve-for-me" {
+				if a == "--full-auto" {
 					continue
 				}
 				if (a == "-a" || a == "--ask-for-approval" || a == "-s" || a == "--sandbox") && i+1 < len(flags) {

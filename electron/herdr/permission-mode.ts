@@ -109,7 +109,7 @@ function parseCodexConfigOverride(kv: string): { key: string; val: string } | un
 }
 
 function isCodexPermissionConfigKey(key: string): boolean {
-    return key === 'approval_policy' || key === 'sandbox_mode' || key === 'features.guardian_approval';
+    return key === 'approval_policy' || key === 'sandbox_mode' || key === 'features.guardian_approval' || key === 'approvals_reviewer';
 }
 
 function codexConfigOverride(args: readonly string[], i: number): { key: string; val: string; consume: number } | undefined {
@@ -253,14 +253,20 @@ export function permissionModeFromArgs(agent: string | null | undefined, args: r
             }
             return mode;
         }
-        case 'codex':
+        case 'codex': {
+            let mode: HerdrObservedPermissionMode = 'ask';
             for (let i = 0; i < list.length; i++) {
                 const a = list[i];
                 if (a === '--') break;
                 if (a === '--dangerously-bypass-approvals-and-sandbox' || a === '--yolo') return 'bypass';
+                if (a === '--approve-for-me') {
+                    mode = 'auto';
+                    continue;
+                }
                 const cfg = codexConfigOverride(list, i);
                 if (cfg) {
                     if (cfg.key === 'approval_policy' && cfg.val.toLowerCase() === 'never') return 'bypass';
+                    if (cfg.key === 'approvals_reviewer' && cfg.val.toLowerCase() === 'auto_review') mode = 'auto';
                     i += cfg.consume - 1;
                     continue;
                 }
@@ -272,7 +278,8 @@ export function permissionModeFromArgs(agent: string | null | undefined, args: r
                 if (a.startsWith('-a=') && a.slice('-a='.length).toLowerCase() === 'never') return 'bypass';
                 if (a.startsWith('--ask-for-approval=') && a.slice('--ask-for-approval='.length).toLowerCase() === 'never') return 'bypass';
             }
-            return 'ask';
+            return mode;
+        }
         case 'agy':
             for (let i = 0; i < list.length; i++) {
                 const a = list[i];
@@ -419,12 +426,14 @@ export function applyPermissionMode(agent: string, flags: readonly string[], mod
                     out.push(...flags.slice(i));
                     break;
                 }
-                if (a === '--dangerously-bypass-approvals-and-sandbox' || a === '--yolo') continue;
+                if (a === '--dangerously-bypass-approvals-and-sandbox' || a === '--yolo' || a === '--approve-for-me') continue;
                 const cfg = codexConfigOverride(flags, i);
                 if (cfg) {
                     if (
                         (mode === 'bypass' && isCodexPermissionConfigKey(cfg.key)) ||
-                        (mode !== 'bypass' && cfg.key === 'approval_policy' && cfg.val.toLowerCase() === 'never')
+                        (mode !== 'bypass' &&
+                            ((cfg.key === 'approval_policy' && cfg.val.toLowerCase() === 'never') ||
+                                (cfg.key === 'approvals_reviewer' && cfg.val.toLowerCase() === 'auto_review')))
                     ) {
                         i += cfg.consume - 1;
                         continue;
@@ -434,7 +443,7 @@ export function applyPermissionMode(agent: string, flags: readonly string[], mod
                     continue;
                 }
                 if (mode === 'bypass') {
-                    if (a === '--full-auto' || a === '--approve-for-me') continue;
+                    if (a === '--full-auto') continue;
                     if ((a === '-a' || a === '--ask-for-approval' || a === '-s' || a === '--sandbox') && i + 1 < flags.length) {
                         i++;
                         continue;

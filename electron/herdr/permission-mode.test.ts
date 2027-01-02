@@ -51,7 +51,9 @@ describe('permission-mode', () => {
         expect(permissionModeFromArgv('codex', ['codex', '-c', 'approval_policy="never"'])).toBe('bypass');
         expect(permissionModeFromArgv('codex', ['codex', '--config=approval_policy=never'])).toBe('bypass');
         expect(permissionModeFromArgv('codex', ['codex', '-c', 'approval_policy=auto'])).toBe('ask');
-        expect(permissionModeFromArgv('codex', ['codex', '--approve-for-me'])).toBe('ask');
+        expect(permissionModeFromArgv('codex', ['codex', '--approve-for-me'])).toBe('auto');
+        expect(permissionModeFromArgv('codex', ['codex', '-c', 'approvals_reviewer="auto_review"'])).toBe('auto');
+        expect(permissionModeFromArgv('codex', ['codex', '--approve-for-me', '--yolo'])).toBe('bypass');
 
         expect(permissionModeFromArgv('agy', ['agy', '--model', 'gemini-4-neon'])).toBe('ask');
         expect(permissionModeFromArgv('agy', ['agy', '--dangerously-skip-permissions'])).toBe('bypass');
@@ -99,6 +101,7 @@ describe('permission-mode', () => {
             '--model',
             'opus',
         ]);
+        expect(applyPermissionMode('codex', ['-m', 'gpt-5', '--approve-for-me', '-c', 'approvals_reviewer="auto_review"'], 'ask')).toEqual(['-m', 'gpt-5']);
         expect(applyPermissionMode('codex', ['-m', 'gpt-5', '--full-auto', '--approve-for-me', '-a', 'on-request', '-s', 'workspace-write'], 'bypass')).toEqual([
             '--dangerously-bypass-approvals-and-sandbox',
             '-m',
