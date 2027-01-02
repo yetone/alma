@@ -535,8 +535,8 @@ func (a *App) artMdCodeBlock(c *ui.Context, b *markdown.CodeBlockView, s *artSta
 				c.After(2 * time.Second)
 			}
 		})
-		ui.Scroll(c).FillWidth().BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
-			ui.Column(c).Padding(13).Children(func() {
+		ui.ScrollHorizontal(c).FillWidth().BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
+			ui.Column(c).Shrink(0).Padding(13).Children(func() {
 				for i, runs := range lines {
 					spans := make([]ui.Span, 0, len(runs))
 					for _, r := range runs {
