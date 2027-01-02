@@ -42,16 +42,22 @@ func (a *App) tsFileRefMenu(url string) ([]ui.LinkMenuItem, bool) {
 	if !ok {
 		return nil, false
 	}
-	if d, dir := a.tsLocalPath(a.artS(), raw); dir { // a folder: open it, copy its path
-		return mxDirLinkMenu(d), true
-	}
 	if webFileUI {
+		_, ws, tree := a.tsEffectiveWS(a.artS(), false)
+		if rel, ok := c1ArtRelPath(raw, ws); ok {
+			if n := artFindNode(tree, rel); rel == "" || n != nil && n.Type == "directory" {
+				return mxDirLinkMenu(raw), true
+			}
+		}
 		return []ui.LinkMenuItem{
-			{Label: i18n.T("chat.endResource.reviewInSidebar", "Preview in sidebar"), Run: func() { a.update(func() { a.tsOpenFileRef(raw) }) }},
+			{Label: i18n.T("chat.endResource.reviewInSidebar", "Preview in sidebar"), Run: func() { a.update(func() { a.mxOpenFileLink(url, raw) }) }},
 			{Label: webDownloadLabel(), Run: func() { a.update(func() { a.webDownloadArtFile(a.artS(), a.tsFileRefAbs(raw)) }) }},
 			{},
 			{Label: i18n.T("chat.endResource.copyPath", "Copy path"), Run: func() { brLinkCopy(a.tsFileRefAbs(raw)) }},
 		}, true
+	}
+	if d, dir := a.tsLocalPath(a.artS(), raw); dir { // a folder: open it, copy its path
+		return mxDirLinkMenu(d), true
 	}
 	return []ui.LinkMenuItem{
 		{Label: i18n.T("chat.endResource.reviewInSidebar", "Preview in sidebar"), Run: func() { a.update(func() { a.tsOpenFileRef(raw) }) }},

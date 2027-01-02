@@ -74,14 +74,8 @@ func msgFetchImage(ctx context.Context, client *api.Client, u, ws string) ([]byt
 	}
 	if msgLocalImage(u) {
 		path := u
-		if rest, ok := strings.CutPrefix(path, "file://"); ok {
-			path = rest
-			if len(path) > 3 && path[0] == '/' && path[2] == ':' {
-				path = path[1:]
-			}
-			if p, err := url.PathUnescape(path); err == nil {
-				path = p
-			}
+		if rest, ok := strings.CutPrefix(u, "file://"); ok {
+			path = mxDecodeFilePath(rest)
 		} else if plain := msgPathPlain(path); plain != "" {
 			b, err := msgReadImageFile(ctx, client, path, ws)
 			if !msgPicMissing(err) {
