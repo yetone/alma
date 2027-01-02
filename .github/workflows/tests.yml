@@ -63,8 +63,11 @@ jobs:
     # Native-runtime suite (vitest.native.config.ts, *.etest.ts): runs vitest
     # under plain Node 22 so tests exercise the REAL better-sqlite3 native
     # binding (e.g. rule-9 replaceAtSlot atomicity tests).
+    # On ubuntu: the suite is platform-portable — 192/192 tests pass on
+    # linux (node:22 container, better-sqlite3 rebuilt for linux) — while
+    # macOS runners bill 10x linux minutes and queued ~16 min median.
     name: Native-runtime tests
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
