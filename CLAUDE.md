@@ -32,7 +32,7 @@ handoff opens in the native chat. The React renderer (`src/`, `web/`,
 
 ## Core Architecture Principle
 
-**Alma must be skill-first architecture! Never depend on or add any built-in tools — this is how it evolves itself.** Skills are self-contained and use CLI commands (e.g. `alma browser`) via `Bash`, never depend on AI tool selection or add new built-in tools.
+**Alma must be skill-first architecture! Never depend on or add any built-in tools — this is how it evolves itself.** Skills are self-contained and use CLI commands (e.g. `alma browser`) via `Bash`, never depend on AI tool selection or add new built-in tools. Bundled skills live in `electron/skills/bundled/<name>/SKILL.md` — extend or add a skill there instead of adding a built-in tool.
 
 ## Important: Check Postmortem Reports First
 
