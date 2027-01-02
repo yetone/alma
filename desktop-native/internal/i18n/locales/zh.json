@@ -421,7 +421,7 @@
             "reasonRetrying": "{{reason}}，正在第 {{attempt}}/{{max}} 次重试…",
             "switching": "{{reason}}，换用 {{model}}…"
         },
-        "followBottom": "跟随底部",
+        "followBottom": "回到最新消息",
         "followLiveReply": "跟随实时回复",
         "followNewMessages": "查看 {{count}} 条新消息",
         "historyBack": "后退",

@@ -38,9 +38,11 @@ type cvScaleKey struct{}
 // list does not follow its end: a 40px frosted circle (widening into a quiet
 // monochrome pill when unseen messages arrived below), hover:scale-110 over
 // 200ms, ArrowDown (or the loading orb while generating).
-func (a *App) cvScrollButtonInner(c *ui.Context, p *theme.Palette, ts *threadState) {
+func (a *App) cvScrollButtonInner(c *ui.Context, p *theme.Palette, ts *threadState, ls *ui.ListState) {
 	label := i18n.T("chat.followBottom", "Follow bottom")
-	gen := a.generating[ts.id]
+	// Bot IM already shows activity above the composer. Keep its arrow
+	// and new-message count available during generation.
+	gen := a.generating[ts.id] && ls != a.bots.imLists[ts.id]
 	unseen := ts.unseenBelow
 	if gen {
 		label = i18n.T("chat.followLiveReply", "Follow live reply")
@@ -99,7 +101,6 @@ func (a *App) cvScrollButtonInner(c *ui.Context, p *theme.Palette, ts *threadSta
 	})
 	if b.Clicked() {
 		ts.unseenBelow = 0
-		ls := a.chatListState(ts)
 		ls.FollowEnd = true
 		ls.ScrollToEnd()
 	}
@@ -119,7 +120,7 @@ func (a *App) cvScrollButton(c *ui.Context, p *theme.Palette, ts *threadState) {
 		return
 	}
 	ui.Row(c.Key("cv-scroll-row")).Absolute().Left(0).Right(0).Bottom(cvBtnBottom).Justify(ui.Center).PassThrough().Children(func() {
-		a.cvScrollButtonInner(c, p, ts)
+		a.cvScrollButtonInner(c, p, ts, a.chatListState(ts))
 	})
 }
 

@@ -162,7 +162,7 @@ func TestScrollOverlaysEmitNoBackdropBlur(t *testing.T) {
 	tt2 := ui.NewTester(func(c *ui.Context) {
 		p := a.palette(c)
 		ui.Box(c).Fill().Background(p.Background).Children(func() {
-			a.cvScrollButtonInner(c, p, ts)
+			a.cvScrollButtonInner(c, p, ts, a.chatListState(ts))
 			hdcCapsule(c, p, "cap-test").Width(200)
 			cvBanner(c, p, "ban-test", cviiX, func() { ui.Text(c, "banner") })
 		})

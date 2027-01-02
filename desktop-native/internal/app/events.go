@@ -414,7 +414,11 @@ func (a *App) onMessage(m api.Message, added bool) {
 	a.uxNoteStreamActivity(m.ThreadID)
 	if added {
 		a.mpNoteArrival(&acc.Msg) // mp_messages.go: another device's message floats in
-		if acc.Msg.Role() != "user" && !ts.list.AtEnd() {
+		ls := &ts.list
+		if im := a.bots.imLists[ts.id]; im != nil && a.botIMThread(ts.id) {
+			ls = im
+		}
+		if acc.Msg.Role() != "user" && !ls.AtEnd() && (ls == &ts.list || botIMVisible(&acc.Msg)) {
 			ts.unseenBelow++
 		}
 	}

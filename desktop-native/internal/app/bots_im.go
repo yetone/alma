@@ -366,7 +366,17 @@ func (a *App) botIMChat(c *ui.Context, p *theme.Palette, ts *threadState) {
 	a.cmpNoteFree(pane)            // composer_expand.go
 	a.mpThreadFade(c, pane, ts.id) // mp_messages.go
 	pane.Children(func() {
-		a.botIMList(c, p, ts, msgs)
+		// Keep the jump button within the list, above interruption and approval rows.
+		ui.Box(c.Key("im-list-pane")).Grow(1).MinHeight(0).Children(func() {
+			a.botIMList(c, p, ts, msgs)
+			ls := a.botIMListState(ts.id)
+			if len(msgs) > 0 && !ls.AtEnd() {
+				_, right := a.botIMExtra(ts.id)
+				ui.Row(c.Key("im-latest")).Absolute().Right(botIMPadX + right).Bottom(cvBtnBottom).Children(func() {
+					a.cvScrollButtonInner(c, p, ts, ls)
+				})
+			}
+		})
 		a.botIMInterrupted(c, p, ts) // msg_interrupted.go
 		a.botIMApprovals(c, p, ts)
 		a.botIMBrowserGuide(c, p, ts, msgs)
