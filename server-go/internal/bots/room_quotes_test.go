@@ -126,7 +126,7 @@ func TestRoomLineForms(t *testing.T) {
 		{"message gone", line("hi", gone), "[Owner (User), replying to an earlier message]:\n> old\nhi", `Owner (User), replying to an earlier message "old"`},
 		{"the owner's own", line("hi", own), "[Owner (User), replying to Owner (User)]:\n> mine\nhi", `Owner (User), replying to Owner (User) "mine"`},
 	} {
-		if got := roomLineFull(c.line, DefaultBotID, 2000); got != c.full {
+		if got := roomLineFull(c.line, DefaultBotID); got != c.full {
 			t.Errorf("%s: full = %q, want %q", c.name, got, c.full)
 		}
 		if got := roomLineBrief(c.line, DefaultBotID); got != c.brief {
