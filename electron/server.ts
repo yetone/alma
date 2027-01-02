@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Patch ws.WebSocket for proxy support BEFORE discord.js loads (it captures ws.WebSocket at import time)
 import { gateTurnToolSet, turnCatalogForChosen, turnChosenToolKeys } from './turn-tool-set';
+import { turnUsageForRecord } from './acp-usage';
 import { afterActive, userWaitState } from './user-wait';
 import { messagesSinceAgentCompaction } from './agent-compaction';
 import { eventLoopBlockedMsSince, startEventLoopLagMonitor } from './eventLoopLag';
@@ -31714,20 +31715,16 @@ ${memoryList}`;
         if (hasMetadataChange && postGenMetadata.usage && totalUsage && messageStorageId && !usageRecordByGo) {
             const usageTimestamp = updatedMessage?.timestamp || new Date().toISOString();
             const usageMessageId: string = messageStorageId;
+            // An ACP turn's totalUsage was scaled down to usage_update.used for the
+            // context gauge (withContextUsed); unwrap raw.acpSpent for the ledger.
+            const recordUsage = turnUsageForRecord(allSteps, totalUsage, cacheWriteInputTokens);
             setImmediate(() => {
                 try {
                     databaseService.saveUsageRecord({
                         messageId: usageMessageId,
                         threadId,
                         model: modelId ? `${providerId}:${modelId}` : null,
-                        usage: {
-                            inputTokens: totalUsage.inputTokens,
-                            outputTokens: totalUsage.outputTokens,
-                            cachedInputTokens: totalUsage.inputTokenDetails.cacheReadTokens,
-                            cacheWriteInputTokens,
-                            reasoningTokens: totalUsage.outputTokenDetails.reasoningTokens,
-                            totalTokens: totalUsage.totalTokens,
-                        },
+                        usage: recordUsage,
                         timestamp: usageTimestamp,
                     });
                 } catch (err) {

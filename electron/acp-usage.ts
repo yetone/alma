@@ -130,6 +130,46 @@ export function acpSpentUsage(
     return scaled ? sum : undefined;
 }
 
+/** Usage counts for a turn's `usage_records` row (Node `finalizeTurn`).
+ *  Unwraps `raw.acpSpent` when `withContextUsed` scaled an ACP step down for
+ *  the context gauge; falls back to `totalUsage` when no step was scaled
+ *  (and checks `totalUsage` itself if `steps` timed out and is empty). */
+export function turnUsageForRecord(
+    steps: Parameters<typeof acpSpentUsage>[0],
+    totalUsage: {
+        inputTokens?: number;
+        outputTokens?: number;
+        totalTokens?: number;
+        inputTokenDetails?: { cacheReadTokens?: number; cacheWriteTokens?: number };
+        outputTokenDetails?: { reasoningTokens?: number };
+        raw?: unknown;
+    },
+    cacheWriteInputTokens?: number
+): {
+    inputTokens?: number;
+    outputTokens?: number;
+    cachedInputTokens?: number;
+    cacheWriteInputTokens?: number;
+    reasoningTokens?: number;
+    totalTokens?: number;
+} {
+    const spent = acpSpentUsage(steps.length > 0 ? steps : [{ usage: totalUsage }]);
+    if (spent) {
+        return {
+            ...spent,
+            cacheWriteInputTokens: spent.cacheWriteInputTokens || cacheWriteInputTokens || 0,
+        };
+    }
+    return {
+        inputTokens: totalUsage.inputTokens,
+        outputTokens: totalUsage.outputTokens,
+        cachedInputTokens: totalUsage.inputTokenDetails?.cacheReadTokens,
+        cacheWriteInputTokens,
+        reasoningTokens: totalUsage.outputTokenDetails?.reasoningTokens,
+        totalTokens: totalUsage.totalTokens,
+    };
+}
+
 /** True when a finish part's usage has no counts (what the provider sends). */
 export function acpUsageIsEmpty(usage: unknown): boolean {
     const u = usage as { inputTokens?: { total?: unknown }; outputTokens?: { total?: unknown } } | null | undefined;
