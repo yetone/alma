@@ -586,7 +586,20 @@ func (s *Server) turnSkillsBody(ctx context.Context, db *sql.DB, threadID, prepa
 		}
 		in.Enabled = append(in.Enabled, o)
 	}
-	return turnprep.SkillsBody(in)
+	body := turnprep.SkillsBody(in)
+	// The bridge compares the Node snapshot to the rendered discovery
+	// catalog. Carry the snapshot digest through when Go rebuilds this body.
+	if obj, ok := jsonx.AsObject(body.Value); ok {
+		if host := bi.Workspace.HostID; host != nil && *host != "" {
+			obj.Set("workspaceHostId", *host)
+		}
+		if nb != nil {
+			if sig, ok := nb.Val("catalogSignature").(string); ok && sig != "" {
+				obj.Set("catalogSignature", sig)
+			}
+		}
+	}
+	return body
 }
 
 // noSkillToolModel: getSkillToolModel's chat.skillModel is unset and

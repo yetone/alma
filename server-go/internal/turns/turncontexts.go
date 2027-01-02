@@ -18,12 +18,14 @@ import (
 	"database/sql"
 	"log"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/turnprep"
 	"github.com/yetone/alma/server-go/internal/turnprompt"
 )
 
@@ -52,6 +54,51 @@ func TurnContextsChildEnv(env []string, goTurns bool) []string {
 
 // turnContext is turnContext.ts's TurnContext.
 type turnContext struct{ memory, dynamic string }
+
+// The scope marker is internal to the saved context (turnContext.ts).
+var scopedCatalogTag = regexp.MustCompile(`^<other_skills:((?:acp:)?[a-f0-9]{64})>
+`)
+var savedCatalog = regexp.MustCompile(`
+
+<other_skills:((?:acp:)?[a-f0-9]{64})>
+([\s\S]*?)
+</other_skills>`)
+
+var catalogName = regexp.MustCompile(`^- "([^"]+)"`)
+
+func catalogKeys(block string) []string {
+	var keys []string
+	for line := range strings.SplitSeq(block, "\n") {
+		if !strings.HasPrefix(line, "- ") {
+			continue
+		}
+		if m := catalogName.FindStringSubmatch(line); m != nil {
+			keys = append(keys, strings.ToLower(m[1]))
+		} else {
+			keys = append(keys, "")
+		}
+	}
+	return keys
+}
+
+func scopeCatalogContext(c turnContext, scope string, visibleKeys map[string]bool) turnContext {
+	c.dynamic = savedCatalog.ReplaceAllStringFunc(c.dynamic, func(block string) string {
+		match := savedCatalog.FindStringSubmatch(block)
+		if match[1] != scope {
+			return ""
+		}
+		if visibleKeys == nil {
+			return block
+		}
+		body := match[2]
+		if body != "(empty)" && (len(visibleKeys) == 0 ||
+			slices.ContainsFunc(catalogKeys(body), func(key string) bool { return !visibleKeys[key] })) {
+			return ""
+		}
+		return "\n\n<other_skills>\n" + body + "\n</other_skills>"
+	})
+	return c
+}
 
 // applyTurnContext is turnContext.ts's: the memory as a text part (or a
 // prefix) of its own, then the `[Context: …]` block on the first text part.
@@ -91,6 +138,9 @@ func newOnceBlocks(once []string, earlier []turnContext) []string {
 next:
 	for _, block := range once {
 		tag := block[:strings.IndexByte(block, '>')+1]
+		if scopedCatalogTag.MatchString(block) {
+			tag = "<other_skills:"
+		}
 		for i := len(earlier) - 1; i >= 0; i-- {
 			if !strings.Contains(earlier[i].dynamic, "\n\n"+tag) {
 				continue
@@ -99,6 +149,9 @@ next:
 				out = append(out, block)
 			}
 			continue next
+		}
+		if scopedCatalogTag.ReplaceAllString(block, "<other_skills>\n") == turnprep.EmptyOtherSkillsBlock {
+			continue
 		}
 		if block != turnprompt.NoTasksBlock ||
 			slices.ContainsFunc(earlier, func(c turnContext) bool { return strings.Contains(c.dynamic, inlineTasksHead) }) {
@@ -157,6 +210,26 @@ func placeTurnContexts(msgs []ai.ModelMessage, userIDs []string, saved map[strin
 		return turnContext{}, false, false
 	}
 	currentID := userIDs[len(userIDs)-1]
+	var catalog, scope string
+	for _, block := range once {
+		if m := scopedCatalogTag.FindStringSubmatch(block); m != nil {
+			catalog, scope = block, m[1]
+			break
+		}
+	}
+	visibleKeys := map[string]bool{}
+	for _, key := range catalogKeys(catalog) {
+		if key != "" {
+			visibleKeys[key] = true
+		}
+	}
+	// ACP receives the last user message even when the replay drops the
+	// previous catalog. Render one copy there and keep stored history sparse.
+	earlierScope := scope
+	acp := strings.HasPrefix(scope, "acp:")
+	if acp {
+		earlierScope = ""
+	}
 	var earlier []turnContext
 	if len(users) == len(userIDs) {
 		for i := 0; i < len(users)-1; i++ {
@@ -164,12 +237,17 @@ func placeTurnContexts(msgs []ai.ModelMessage, userIDs []string, saved map[strin
 			if !has {
 				continue
 			}
-			applyTurnContext(&msgs[users[i]], c)
+			// A block omitted from the model still counts for the once
+			// comparison when a revoked skill makes the snapshot ineligible.
+			applyTurnContext(&msgs[users[i]], scopeCatalogContext(c, earlierScope, visibleKeys))
 			earlier = append(earlier, c)
 		}
 	}
 	if kept, has := saved[currentID]; has {
-		ctx = kept
+		ctx = scopeCatalogContext(kept, scope, nil)
+		if catalog != "" && len(newOnceBlocks([]string{catalog}, append(earlier, kept))) > 0 {
+			ctx.dynamic = savedCatalog.ReplaceAllString(ctx.dynamic, "") + "\n\n" + catalog
+		}
 	} else {
 		memory, dynamic := fresh.memory, fresh.dynamic
 		if fileMemoryStands(fileMemory, earlier) {
@@ -189,7 +267,11 @@ func placeTurnContexts(msgs []ai.ModelMessage, userIDs []string, saved map[strin
 		ctx = turnContext{memory: memory, dynamic: dynamic}
 		isNew = true
 	}
-	applyTurnContext(&msgs[users[len(users)-1]], ctx)
+	current := ctx
+	if acp && !strings.Contains(current.dynamic, catalog) {
+		current.dynamic += "\n\n" + catalog
+	}
+	applyTurnContext(&msgs[users[len(users)-1]], scopeCatalogContext(current, scope, visibleKeys))
 	return ctx, isNew, true
 }
 

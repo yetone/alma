@@ -10,6 +10,16 @@ const home = await vi.hoisted(async () => {
 });
 vi.mock('../headless/electron-shim', () => ({ app: { getPath: () => home, getAppPath: () => home, isPackaged: false } }));
 
+vi.mock('../remote/remoteHostService', () => ({ resolveHostIdForPath: () => null }));
+vi.mock('../remote/daemonManager', () => ({
+    getRemoteDaemon: (host: string) => ({
+        call: async (method: string) =>
+            method === 'readdir'
+                ? [{ name: 'demo', type: 'directory' }]
+                : { b64: Buffer.from(`---\nname: demo\ndescription: From ${host}\n---\nbody\n`).toString('base64') },
+    }),
+}));
+
 import { skillsManager, type ExternalSkillFolder } from './skillsManager';
 
 function writeSkill(dir: string, name: string) {
@@ -53,6 +63,15 @@ describe('external skill folders', () => {
         expect(herdr?.source).toBe('bundled');
         expect(herdr?.description).toContain('alma herdr');
         fs.rmSync(path.join(home, '.codex/skills/herdr'), { recursive: true });
+    });
+
+    it('keeps catalog snapshots separate when two hosts use the same workspace path', async () => {
+        const first = await skillsManager.loadSkills('/project', 'east');
+        const second = await skillsManager.loadSkills('/project', 'west');
+        const description = (snapshot: typeof first) => skillsManager.getEnabledSkills(snapshot).find(s => s.name === 'demo')?.description;
+        expect(description(second)).toBe('From west');
+        expect(description(first)).toBe('From east');
+        expect(description(await skillsManager.loadSkills('/project', null))).toBeUndefined();
     });
 
     it('stops reading a folder that is turned off, without waiting for the cache', async () => {

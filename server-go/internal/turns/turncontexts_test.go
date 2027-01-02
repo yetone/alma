@@ -2,6 +2,7 @@ package turns
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/yetone/alma/server-go/ai"
@@ -117,6 +118,162 @@ func TestPlaceTurnContextsOnce(t *testing.T) {
 // What was said once stands until something else of its kind was said after
 // it: a note or a list that changed and changed back is said again, while an
 // unchanged one is not (X: @ycyc0421).
+func TestPlaceTurnContextsScopedCatalog(t *testing.T) {
+	oldScope, newScope := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	oldBlock := "<other_skills:" + oldScope + ">\n- \"Private\"\n</other_skills>"
+	newBlock := "<other_skills:" + newScope + ">\n- \"Public\"\n</other_skills>"
+	empty := "<other_skills:" + newScope + ">\n(empty)\n</other_skills>"
+	saved := map[string]turnContext{"u1": {dynamic: "day1\n\n" + oldBlock}}
+	fresh := turnContext{dynamic: "day2"}
+
+	messages := []ai.ModelMessage{ai.UserMessage("first"), ai.UserMessage("second")}
+	c, isNew, _ := placeTurnContexts(messages, []string{"u1", "u2"}, saved, fresh, "", []string{newBlock})
+	if !isNew || strings.Contains(messages[0].Content, "Private") ||
+		!strings.Contains(messages[1].Content, "<other_skills>\n- \"Public\"") || strings.Contains(messages[1].Content, newScope) {
+		t.Fatalf("scoped replay: %#v", messages)
+	}
+	saved["u2"] = c
+	messages = []ai.ModelMessage{ai.UserMessage("first")}
+	_, isNew, _ = placeTurnContexts(messages, []string{"u1"}, saved, fresh, "", []string{newBlock})
+	if isNew || strings.Contains(messages[0].Content, "Private") || !strings.Contains(messages[0].Content, "Public") {
+		t.Fatalf("retry after scope change: %#v", messages)
+	}
+	messages = []ai.ModelMessage{ai.UserMessage("second"), ai.UserMessage("third")}
+	c, _, _ = placeTurnContexts(messages, []string{"u2", "u3"}, saved, fresh, "", []string{empty})
+	if !strings.Contains(c.dynamic, empty) || !strings.Contains(messages[1].Content, "<other_skills>\n(empty)") {
+		t.Fatalf("cleared catalog: %#v", messages)
+	}
+	messages = []ai.ModelMessage{ai.UserMessage("new")}
+	c, _, _ = placeTurnContexts(messages, []string{"new"}, saved, fresh, "", []string{empty})
+	if c != fresh {
+		t.Fatalf("empty catalog on a fresh thread: %+v", c)
+	}
+}
+
+func TestPlaceTurnContextsACPClearOnScopeChange(t *testing.T) {
+	old := "<other_skills:acp:" + strings.Repeat("a", 64) + ">\n- \"old\"\n</other_skills>"
+	empty := "<other_skills:acp:" + strings.Repeat("b", 64) + ">\n(empty)\n</other_skills>"
+	saved := map[string]turnContext{"u1": {dynamic: "first\n\n" + old}}
+	for _, ids := range [][]string{{"u1", "u2"}, {"u1"}} {
+		var msgs []ai.ModelMessage
+		for _, id := range ids {
+			msgs = append(msgs, ai.UserMessage(id))
+		}
+		placeTurnContexts(msgs, ids, saved, turnContext{}, "", []string{empty})
+		if !strings.Contains(msgs[len(msgs)-1].Content, "<other_skills>\n(empty)") || strings.Contains(msgs[0].Content, "\"old\"") {
+			t.Fatalf("scope change: %#v", msgs)
+		}
+	}
+}
+
+func TestPlaceTurnContextsACPTransientEmpty(t *testing.T) {
+	empty := "<other_skills:acp:" + strings.Repeat("a", 64) + ">\n(empty)\n</other_skills>"
+	saved := map[string]turnContext{"u1": {dynamic: "first\n\n" + empty}}
+	for _, ids := range [][]string{{"u1", "u2"}, {"u2"}} {
+		msgs := []ai.ModelMessage{ai.UserMessage("first"), ai.UserMessage("second")}
+		c, _, _ := placeTurnContexts(msgs, ids, saved, turnContext{dynamic: "now"}, "", []string{empty})
+		if !strings.Contains(msgs[1].Content, "<other_skills>\n(empty)") || c.dynamic != "now" {
+			t.Fatalf("ACP needs the latest state even when history is unavailable: %#v", msgs)
+		}
+	}
+}
+
+func TestPlaceTurnContextsRetryRefreshesCatalog(t *testing.T) {
+	scope := strings.Repeat("a", 64)
+	block := func(rows string) string {
+		return "<other_skills:" + scope + ">\n" + rows + "\n</other_skills>"
+	}
+	a, b := `- "alpha": first description`, `- "beta": private description`
+	original := block(a + "\n" + b)
+	saved := map[string]turnContext{
+		"u1": {memory: "past memory", dynamic: "day1\n\n" + original + "\n\n<facts>earlier facts</facts>"},
+		"u2": {memory: "current memory", dynamic: "day2\n\n<facts>current facts</facts>"},
+	}
+	fresh := turnContext{memory: "fresh", dynamic: "day3"}
+	replay := func(catalog, last string) (string, string, bool) {
+		msgs := []ai.ModelMessage{ai.UserMessage("first"), ai.UserMessage("second")}
+		_, isNew, _ := placeTurnContexts(msgs, []string{"u1", last}, saved, fresh, "", []string{catalog})
+		return msgs[0].Content, msgs[1].Content, isNew
+	}
+	before, current, isNew := replay(original, "u2")
+	if isNew || strings.Contains(current, "<other_skills>") {
+		t.Fatalf("unchanged retry: %q, %q, isNew=%v", before, current, isNew)
+	}
+	after, update, isNew := replay(original, "u2")
+	if isNew || after != before || update != current {
+		t.Fatalf("unchanged retry differed: %q, %q", after, update)
+	}
+	added := block(a + "\n" + b + "\n" + `- "gamma": new skill`)
+	for _, id := range []string{"u2", "new"} {
+		after, update, _ = replay(added, id)
+		if after != before || !strings.Contains(update, "new skill") {
+			t.Errorf("added skill for %s: %q, %q", id, after, update)
+		}
+	}
+	after, update, _ = replay(block(`- "Alpha": updated description`+"\n"+b), "u2")
+	if after != before || !strings.Contains(update, "updated description") {
+		t.Errorf("updated description: %q, %q", after, update)
+	}
+	kept := saved["u2"]
+	kept.dynamic += "\n\n" + original
+	saved["u2"] = kept
+	for _, replacement := range []string{a, "(empty)"} {
+		after, update, _ = replay(block(replacement), "u2")
+		if strings.Contains(after+update, "private description") || !strings.Contains(after, "earlier facts") ||
+			!strings.Contains(update, replacement) || !strings.Contains(update, "current facts") ||
+			!strings.Contains(update, "current memory") {
+			t.Errorf("restricted catalog: %q, %q", after, update)
+		}
+		after, update, _ = replay(block(replacement), "new")
+		if strings.Contains(after+update, "private description") {
+			t.Errorf("restricted catalog on a new turn: %q, %q", after, update)
+		}
+	}
+}
+
+func TestPlaceTurnContextsACPRevokedPath(t *testing.T) {
+	scope := "acp:" + strings.Repeat("a", 64)
+	block := func(rows string) string {
+		return "<other_skills:" + scope + ">\n" + rows + "\n</other_skills>"
+	}
+	oldLine := `- "alpha": Description mentions (read: "decoy")` + "\t" + `(read: "/skills/old (read: &quot;literal&quot;)/SKILL.md")`
+	newLine := strings.Replace(oldLine, "/skills/old", "/skills/replacement", 1)
+	saved := map[string]turnContext{"u1": {dynamic: "day1\n\n" + block(oldLine)}}
+	fresh := turnContext{dynamic: "day2"}
+	replay := func(catalog string, ids ...string) []ai.ModelMessage {
+		msgs := make([]ai.ModelMessage, len(ids))
+		for i, id := range ids {
+			msgs[i] = ai.UserMessage(id)
+		}
+		placeTurnContexts(msgs, ids, saved, fresh, "", []string{catalog})
+		return msgs
+	}
+	initial := replay(block(oldLine), "u1")
+	if !strings.Contains(initial[0].Content, "/skills/old") || strings.Contains(initial[0].Content, scope) {
+		t.Errorf("initial ACP: %q", initial[0].Content)
+	}
+	again := replay(block(oldLine), "u1", "u2")
+	if !strings.Contains(again[1].Content, "/skills/old") || strings.Contains(again[0].Content, "/skills/old") {
+		t.Fatalf("bounded replay needs the current catalog on the last user message: %#v", again)
+	}
+	added := replay(block(oldLine+"\n"+`- "beta"`+"\t"+`(read: "/beta/SKILL.md")`), "u1", "u2")
+	if strings.Contains(added[0].Content, "/skills/old") || !strings.Contains(added[1].Content, "/skills/old") || !strings.Contains(added[1].Content, "/beta/SKILL.md") {
+		t.Errorf("bounded ACP replay has the wrong paths: %#v", added)
+	}
+	for _, ids := range [][]string{{"u1", "u2"}, {"u1"}} {
+		replaced := replay(block(newLine), ids...)
+		if strings.Contains(replaced[0].Content, "/skills/old") ||
+			!strings.Contains(replaced[len(replaced)-1].Content, "/skills/replacement") {
+			t.Errorf("replaced ACP path: %#v", replaced)
+		}
+	}
+	saved["u1"] = turnContext{dynamic: "day1\n\n" + block(`- "alpha": /skills/old (read: missing quote)`)}
+	unparseable := replay(block(newLine), "u1", "u2")
+	if strings.Contains(unparseable[0].Content, "/skills/old") {
+		t.Errorf("unverifiable ACP path was replayed: %q", unparseable[0].Content)
+	}
+}
+
 func TestPlaceTurnContextsFileMemoryStands(t *testing.T) {
 	mem := func(day, notes string) string {
 		return "\n\nFILE-BASED MEMORY — Today is " + day + ".\n\n" + notes

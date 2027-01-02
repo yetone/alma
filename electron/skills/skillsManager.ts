@@ -4,6 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { app } from '../headless/electron-shim';
 import { createHash } from 'crypto';
+import { briefSkillDescription } from './briefDescription';
 import { parseFrontmatter } from './frontmatter-repair';
 import { agentPluginSkillDirs, agentPluginsDir } from '../agentPlugins';
 import { fileAnswers, folderAnswers } from '../folder-answers';
@@ -186,6 +187,7 @@ class SkillsManager {
     // Cache management: avoid re-scanning filesystem on every message
     private lastLoadTime = 0;
     private lastWorkspacePath: string | undefined = undefined;
+    private lastWorkspaceHostId: string | null = null;
     private lastDisabledFolders = '';
     private static readonly CACHE_TTL_MS = 30_000; // 30 seconds
 
@@ -361,6 +363,7 @@ class SkillsManager {
             } catch {
                 return skills; // no such skills directory on the host
             }
+            entries.sort((a, b) => Buffer.compare(Buffer.from(a.name), Buffer.from(b.name)));
             for (const entry of entries) {
                 if (entry.type !== 'directory' && entry.type !== 'symlink') continue;
                 const skillDir = path.posix.join(skillsRoot, entry.name);
@@ -419,6 +422,9 @@ class SkillsManager {
 
         try {
             const entries = await fsp.readdir(dirPath, { withFileTypes: true });
+            // Within a single root later same-name entries win, as in Go's
+            // os.ReadDir. Source and project root precedence are set separately.
+            entries.sort((a, b) => Buffer.compare(Buffer.from(a.name), Buffer.from(b.name)));
 
             for (const entry of entries) {
                 const skillDir = path.join(dirPath, entry.name);
@@ -546,7 +552,13 @@ class SkillsManager {
         this.lastLoadTime = 0;
     }
 
-    async loadSkills(workspacePath?: string): Promise<Skill[]> {
+    async loadSkills(workspacePath?: string, workspaceHostId?: string | null): Promise<Skill[]> {
+        // The turn already knows its host. Other callers only have a path.
+        const remoteHostId = workspacePath
+            ? workspaceHostId === undefined
+                ? (await import('../remote/remoteHostService')).resolveHostIdForPath(workspacePath)
+                : workspaceHostId
+            : null;
         const disabled = new Set(this.getDisabledFolders());
         const disabledKey = [...disabled].sort().join(',');
         // Return cached skills if still valid (same workspace and folders, within TTL)
@@ -554,6 +566,7 @@ class SkillsManager {
             this.skills.size > 0 &&
             Date.now() - this.lastLoadTime < SkillsManager.CACHE_TTL_MS &&
             workspacePath === this.lastWorkspacePath &&
+            remoteHostId === this.lastWorkspaceHostId &&
             disabledKey === this.lastDisabledFolders
         ) {
             return Array.from(this.skills.values());
@@ -601,8 +614,6 @@ class SkillsManager {
         // the daemon)
         let projectSkills: FileSystemSkill[] = [];
         if (workspacePath) {
-            const { resolveHostIdForPath } = await import('../remote/remoteHostService');
-            const remoteHostId = resolveHostIdForPath(workspacePath);
             if (remoteHostId) {
                 projectSkills = await this.scanRemoteProjectSkills(remoteHostId, workspacePath);
             } else {
@@ -707,6 +718,7 @@ class SkillsManager {
         // Update cache metadata
         this.lastLoadTime = Date.now();
         this.lastWorkspacePath = workspacePath;
+        this.lastWorkspaceHostId = remoteHostId;
         this.lastDisabledFolders = disabledKey;
 
         console.log(`[Skills] Loaded ${this.skills.size} total skills`);
@@ -732,8 +744,8 @@ class SkillsManager {
     /**
      * Get enabled skills only
      */
-    getEnabledSkills(): Skill[] {
-        return this.getAllSkills().filter(s => s.enabled && this.offered(s));
+    getEnabledSkills(snapshot: readonly Skill[] = this.getAllSkills()): Skill[] {
+        return snapshot.filter(s => s.enabled && this.offered(s)).sort((a, b) => a.sortOrder - b.sortOrder);
     }
 
     /**
@@ -1272,15 +1284,3 @@ class SkillsManager {
 }
 // Singleton instance
 export const skillsManager = new SkillsManager();
-
-/**
- * A skill's description cut for <other_skills>: its first non-empty line,
- * whitespace collapsed, at most 90 characters (code points) with an ellipsis.
- * server-go/internal/skills/turn.go briefDescription is the twin.
- */
-export function briefSkillDescription(description: unknown): string {
-    if (typeof description !== 'string') return '';
-    const line = description.split('\n').map(l => l.replace(/\s+/g, ' ').trim()).find(l => l !== '') ?? '';
-    const chars = Array.from(line);
-    return chars.length > 90 ? `${chars.slice(0, 89).join('').trimEnd()}…` : line;
-}

@@ -8,15 +8,19 @@
  * failed request) this file's own reading runs. Go only answers when its
  * enabled skills are this process's (enabledIds + unofferedIds).
  */
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
 import { mergeAutoSelection } from './autoSelectionOrder';
 import { channelMappingService } from './channels/channel-mapping';
 import { databaseService } from './database-sqlite';
+import { briefSkillDescription } from './skills/briefDescription';
 import { skillsManager, type Skill } from './skills/skillsManager';
 import { skillsChosenOff } from './turn-skill-gate';
 
 export interface TurnSkillsRequest {
     threadId: string;
     workspacePath?: string | null;
+    workspaceHostId?: string | null;
     hasThread: boolean;
     /** useAutoSkillSelection */
     auto: boolean;
@@ -51,6 +55,9 @@ export interface TurnSkills {
      * none.
      */
     picked: string;
+    /** The current brief discovery catalog, independently placed in turn context. */
+    otherSkills: string;
+    otherSkillsScope: string;
     names: string[];
     alwaysInject: string[];
     requiredTools: string[];
@@ -86,13 +93,16 @@ export function turnSkillsGoBody(req: TurnSkillsRequest): Record<string, unknown
         enabledIds: split.enabled,
         unofferedIds: split.unoffered,
         ...(req.namedSkillIds?.length ? { namedSkillIds: [...req.namedSkillIds] } : {}),
+        ...(req.workspaceHostId ? { workspaceHostId: req.workspaceHostId } : {}),
+        ...(req.auto && !req.forceNoTools && !req.hideOtherSkills ? { catalogSignature: catalogSignature(otherSkillRows(req)) } : {}),
     };
 }
 
 /** framed: Go's answer in a turn_prompt frame (R7b3), in place of the route. */
 export async function buildTurnSkills(req: TurnSkillsRequest, framed?: { result?: TurnSkills; fallback?: string }): Promise<TurnSkills> {
+    const scope = catalogScope(req);
     if (framed) {
-        if (framed.result) {
+        if (framed.result?.otherSkillsScope === scope) {
             logTurnSkills(req, framed.result);
             return framed.result;
         }
@@ -112,7 +122,7 @@ export async function buildTurnSkills(req: TurnSkillsRequest, framed?: { result?
             });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const out = (await res.json()) as { result?: TurnSkills; fallback?: string };
-            if (out.result) {
+            if (out.result?.otherSkillsScope === scope) {
                 logTurnSkills(req, out.result);
                 return out.result;
             }
@@ -137,30 +147,62 @@ const GROUP_CHAT_SKILLS = ['telegram', 'send-file', 'web-search', 'web-fetch', '
 
 const ACP_SKILLS_TEXT = `\n\nThere is no Skill tool here. To use a skill from <available_skills>, read the SKILL.md file at the path listed for it and follow its instructions. Use exactly that file: do not search the disk for a skill by name, since other skills with the same name (e.g. under ~/.agents/skills) are different and do not apply.`;
 
-/**
- * Auto selection lists the tool model's picks in <available_skills> in the
- * turn's context. The system prompt lists the always-inject ones and, the same
- * whatever is picked, every other enabled skill with the first line of their description cut to
- * 90 characters (the full ones are what the router keeps out of the prompt), so
- * a skill the tool model missed can still be loaded through Skill (which runs any enabled skill in auto mode). Without
- * them a message that plainly called for a skill got only the three
- * always-inject ones, and the model never knew the skill was there (Discord:
- * Appl). Names alone did not say what a skill was for, so a task that needed
- * one halfway through never reached for it until the user named it (Discord:
- * fan).
- */
+// Discovery lists the offered candidates beside the accumulated picks. It
+// stays independent of those picks, so the catalog changes only when the
+// available material changes, including when a missed skill can be found.
 export const OTHER_SKILLS_INTRO =
     'Also installed and enabled: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), load it with the Skill tool by name.';
 export const OTHER_SKILLS_INTRO_ACP =
-    'Also installed and enabled: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), read the SKILL.md at the path listed for it.';
+    'Also installed and enabled: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), read the SKILL.md at the JSON-quoted path listed for it.';
+const CURRENT_CATALOG = 'This catalog replaces all earlier <other_skills> catalogs.';
 
-function otherSkillsText(req: TurnSkillsRequest, ids: readonly string[]): string {
+function safeCatalogText(value: string): string {
+    return value.replace(/[<>&\r\n]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '\r': '&#13;', '\n': '&#10;' })[c]!);
+}
+
+/** The manager already chooses one source per name. Keep the winning
+ * snapshot's metadata and use byte order rather than scan or locale order. */
+function otherSkillRows(req: TurnSkillsRequest): { skill: Skill; line: string }[] {
+    return req.enabledSkills
+        .filter(s => s.enabled && !s.manualOnly && !s.alwaysInject && (!req.allow || req.allow.has(s.name.toLowerCase())))
+        .sort((a, b) => Buffer.compare(Buffer.from(a.name), Buffer.from(b.name)))
+        .map(skill => {
+            const description = briefSkillDescription(skill.description);
+            const label = `- "${safeCatalogText(skill.name).replaceAll('"', '&quot;')}"`;
+            const brief = description ? `${label}: ${safeCatalogText(description)}` : label;
+            if (!req.acp) return { skill, line: brief };
+            const file = JSON.stringify(join(skill.path, 'SKILL.md')).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e');
+            return { skill, line: `${brief}\t(read: ${file})` };
+        });
+}
+
+function hashCatalogFields(fields: Iterable<string>): string {
+    const hash = createHash('sha256');
+    for (const field of fields) hash.update(`${Buffer.byteLength(field)}:${field}`);
+    return hash.digest('hex');
+}
+
+function catalogSignature(rows: ReturnType<typeof otherSkillRows>): string {
+    return hashCatalogFields(rows.flatMap(({ skill, line }) => [skill.id, skill.source, skill.path, line]));
+}
+
+function catalogScope(req: TurnSkillsRequest): string {
+    const allow = req.allow ? [...req.allow].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))) : [];
+    const digest = hashCatalogFields([
+        req.workspacePath || '',
+        req.workspaceHostId || '',
+        req.acp ? 'acp' : 'skill',
+        req.allow ? 'restricted' : 'all',
+        ...allow,
+    ]);
+    return req.acp ? `acp:${digest}` : digest;
+}
+
+function otherSkillsText(req: TurnSkillsRequest): string {
     if (!req.auto || req.forceNoTools || req.hideOtherSkills) return '';
-    const listed = new Set(ids);
-    const rest = req.enabledSkills.filter(s => !listed.has(s.id)).map(s => s.id);
-    if (rest.length === 0) return '';
-    const text = skillsManager.buildSkillsContext(rest, { withPaths: req.acp, brief: true });
-    return text ? `\n\n<other_skills>\n${req.acp ? OTHER_SKILLS_INTRO_ACP : OTHER_SKILLS_INTRO}\n${text}\n</other_skills>` : '';
+    const lines = otherSkillRows(req).map(row => row.line);
+    if (lines.length === 0) return '';
+    return `<other_skills>\n${req.acp ? OTHER_SKILLS_INTRO_ACP : OTHER_SKILLS_INTRO}\n${CURRENT_CATALOG}\n${lines.join('\n')}\n</other_skills>`;
 }
 
 /**
@@ -260,15 +302,23 @@ export function turnSkills(req: TurnSkillsRequest): TurnSkills {
         named = [];
     }
 
-    const out: TurnSkills = { skillIds: ids, prompt: '', picked: '', names: [], alwaysInject: alwaysInjectSkills.map(s => s.name), requiredTools: [] };
+    const out: TurnSkills = {
+        skillIds: ids,
+        prompt: '',
+        picked: '',
+        otherSkills: otherSkillsText(req),
+        otherSkillsScope: catalogScope(req),
+        names: [],
+        alwaysInject: alwaysInjectSkills.map(s => s.name),
+        requiredTools: [],
+    };
     if (ids.length === 0) {
         // Auto mode with no always-inject skills enabled and no picks yet:
         // still emit <other_skills> and the baseline Bash/Skill tools on turn 1
         // so the first auto-picked skill on a later turn does not mutate the
         // system prompt or tool list and drop the prompt cache.
         if (req.auto && !req.forceNoTools && enabledSkills.length > 0) {
-            const other = otherSkillsText(req, []);
-            if (other || req.acp) out.prompt = `${other}${req.acp ? ACP_SKILLS_TEXT : ''}`;
+            if (req.acp) out.prompt = ACP_SKILLS_TEXT;
             out.requiredTools = ['Bash', 'Skill'];
         }
         return out;
@@ -283,9 +333,8 @@ export function turnSkills(req: TurnSkillsRequest): TurnSkills {
     out.picked = listed(ids.filter(id => !inPrompt.includes(id)));
     if (named.length > 0) out.picked += `${out.picked && '\n\n'}${namedSkillsText(named, req.acp)}`;
     const head = listed(inPrompt);
-    const other = otherSkillsText(req, inPrompt);
-    if (head || other || (req.auto && out.picked)) {
-        out.prompt = `${head && `\n\n${head}`}${other}${req.acp ? ACP_SKILLS_TEXT : ''}`;
+    if (head || out.otherSkills || (req.auto && out.picked)) {
+        out.prompt = `${head && `\n\n${head}`}${req.acp ? ACP_SKILLS_TEXT : ''}`;
     } else if (req.auto && !req.forceNoTools && req.acp && enabledSkills.length > 0) {
         out.prompt = ACP_SKILLS_TEXT;
     }

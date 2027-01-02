@@ -2,6 +2,7 @@ package skills
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -9,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
 const turnSchema = `CREATE TABLE chat_messages (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, timestamp INTEGER, metadata TEXT);
@@ -77,9 +80,9 @@ func TestTurnSkillsAuto(t *testing.T) {
 		t.Fatalf("ids %v want %v", r.SkillIDs, want)
 	}
 	// herdr is held back: picked (the analysis said so) but not listed.
-	wantPrompt := "\n\n<available_skills>\n- \"always\": Does always\n</available_skills>\n\n<other_skills>\n"
+	wantPrompt := "\n\n<available_skills>\n- \"always\": Does always\n</available_skills>"
 	wantPicked := "<available_skills>\n- \"beta\": Does beta\n- \"alpha\": Does alpha\n- \"telegram\": Does telegram\n- \"Presentations\": Does Presentations\n</available_skills>"
-	if !strings.HasPrefix(r.Prompt, wantPrompt) || r.Picked != wantPicked || strings.Join(r.RequiredTools, ",") != "Bash,Skill,WebFetch" ||
+	if r.Prompt != wantPrompt || r.Picked != wantPicked || strings.Join(r.RequiredTools, ",") != "Bash,Skill,WebFetch" ||
 		strings.Join(r.AutoRequiredTools, ",") != "WebFetch" || strings.Join(r.PickedRequiredTools, ",") != "WebFetch" || strings.Join(r.AlwaysInject, ",") != "always" {
 		t.Fatalf("%q %q %v auto=%v picked=%v %v", r.Prompt, r.Picked, r.RequiredTools, r.AutoRequiredTools, r.PickedRequiredTools, r.AlwaysInject)
 	}
@@ -102,7 +105,7 @@ func TestTurnSkillsAuto(t *testing.T) {
 	req.ACP = true
 	r, _ = runTurn(t, e, req)
 	if strings.Join(r.SkillIDs, ",") != ids["alpha"]+","+ids["Presentations"]+","+ids["always"] ||
-		!strings.Contains(r.Picked, `- "alpha": Does alpha (read: `+filepath.Join(e.personal(), "alpha", "SKILL.md")+")") || strings.Contains(strings.SplitN(r.Prompt, "<other_skills>", 2)[0], `"alpha"`) || !strings.HasSuffix(r.Prompt, acpSkillsText) {
+		!strings.Contains(r.Picked, `- "alpha": Does alpha (read: `+filepath.Join(e.personal(), "alpha", "SKILL.md")+")") || strings.Contains(r.Prompt, `"alpha"`) || !strings.HasSuffix(r.Prompt, acpSkillsText) {
 		t.Fatalf("%v %q, picked %q", r.SkillIDs, r.Prompt, r.Picked)
 	}
 
@@ -159,6 +162,39 @@ func TestTurnSkillsCacheMismatch(t *testing.T) {
 	req.EnabledIDs = append(req.EnabledIDs, "only-node")
 	if _, err := runTurn(t, e, req); err != errTurnNode {
 		t.Fatalf("mismatch: %v", err)
+	}
+}
+
+func TestCatalogACPFilePath(t *testing.T) {
+	sk := jsonx.NewObject()
+	sk.Set("name", "demo")
+	dir := filepath.Join("R&D", "a \"quote\" <tag>")
+	sk.Set("path", dir)
+	line := otherSkillRows([]*jsonx.Object{sk}, true)[0].line
+	_, encoded, ok := strings.Cut(line, "\t(read: ")
+	var file string
+	if !ok || json.Unmarshal([]byte(strings.TrimSuffix(encoded, ")")), &file) != nil || file != filepath.Join(dir, "SKILL.md") || strings.Contains(line, "<tag>") {
+		t.Fatalf("path is not reversible: %s", line)
+	}
+}
+
+func TestTurnSkillsCatalogChecksSnapshot(t *testing.T) {
+	e, ids := turnSetup(t)
+	req := e.turnReq(ids)
+	req.Auto = true
+	req.Allow = []string{"beta"}
+	req.CatalogSignature = catalogSignature(otherSkillRows([]*jsonx.Object{e.svc.byID[ids["beta"]]}, false))
+	if r, err := runTurn(t, e, req); err != nil || !strings.Contains(r.OtherSkills, "Does beta") {
+		t.Fatalf("same snapshot: %+v, %v", r, err)
+	}
+	write(t, e.personal(), "beta", md("beta", "Updated beta", "", ""))
+	e.svc.loadedAt = time.Time{}
+	if _, err := runTurn(t, e, req); err != errTurnNode {
+		t.Fatalf("same ID, changed description: %v", err)
+	}
+	req.CatalogSignature = ""
+	if r, err := runTurn(t, e, req); err != nil || !strings.Contains(r.OtherSkills, "Updated beta") {
+		t.Fatalf("native snapshot: %+v, %v", r, err)
 	}
 }
 
@@ -279,11 +315,15 @@ func TestTurnSkillsAutoListsTheOthers(t *testing.T) {
 	if r.Picked != "<available_skills>\n- \"beta\": Does beta\n</available_skills>" {
 		t.Fatalf("picked %q", r.Picked)
 	}
-	head := "\n\n<available_skills>\n- \"always\": Does always\n</available_skills>\n\n<other_skills>\n" + otherSkillsIntro + "\n"
-	if !strings.HasPrefix(r.Prompt, head) || !strings.HasSuffix(r.Prompt, "\n</other_skills>") {
-		t.Fatalf("%q", r.Prompt)
+	head := "\n\n<available_skills>\n- \"always\": Does always\n</available_skills>"
+	if r.Prompt != head {
+		t.Fatalf("system prompt: %q", r.Prompt)
 	}
-	other := strings.TrimPrefix(r.Prompt, head)
+	other := r.OtherSkills
+	want := "<other_skills>\n" + otherSkillsIntro + "\nThis catalog replaces all earlier <other_skills> catalogs.\n- \"Presentations\": Does Presentations\n- \"alpha\": Does alpha\n- \"beta\": Does beta\n- \"off\": Does off\n- \"telegram\": Does telegram\n</other_skills>"
+	if other != want {
+		t.Fatalf("other skills: %q, want %q", other, want)
+	}
 	for _, n := range []string{"alpha", "beta", "telegram", "Presentations", "off"} {
 		if !strings.Contains(other, `- "`+n+`"`) {
 			t.Fatalf("%s missing from %q", n, other)
@@ -314,7 +354,7 @@ func TestTurnSkillsAutoListsTheOthers(t *testing.T) {
 	req.Auto = false
 	req.ThreadSkillIDs = []any{ids["alpha"]}
 	r, _ = runTurn(t, e, req)
-	if strings.Contains(r.Prompt, "<other_skills>") {
+	if r.OtherSkills != "" {
 		t.Fatalf("explicit selection: %q", r.Prompt)
 	}
 	if !strings.Contains(r.Prompt, `"alpha": Does alpha`) || r.Picked != "" {
@@ -324,15 +364,18 @@ func TestTurnSkillsAutoListsTheOthers(t *testing.T) {
 	// ACP has no Skill tool: it reads the listed path.
 	req.Auto, req.ThreadSkillIDs, req.ACP = true, nil, true
 	r, _ = runTurn(t, e, req)
-	if !strings.Contains(r.Prompt, otherSkillsIntroACP) || !strings.Contains(r.Picked, `"beta": Does beta (read: `) || !strings.HasSuffix(r.Prompt, acpSkillsText) {
-		t.Fatalf("acp: %q", r.Prompt)
+	wantPath := "\t(read: \"" + filepath.Join(e.personal(), "beta", "SKILL.md") + "\")"
+	if !strings.HasPrefix(r.OtherSkillsScope, "acp:") || !strings.Contains(r.OtherSkills, otherSkillsIntroACP) ||
+		!strings.Contains(r.OtherSkills, wantPath) || !strings.Contains(r.Picked, `"beta": Does beta (read: `) ||
+		!strings.HasSuffix(r.Prompt, acpSkillsText) {
+		t.Fatalf("acp: %+v", r)
 	}
 
 	// Settings → Chat → "List unpicked skills" off: only the picks
 	// (Discord: Lifesign — 100+ skills, even their names cost context).
 	req.ACP, req.HideOtherSkills = false, true
 	r, _ = runTurn(t, e, req)
-	if strings.Contains(r.Prompt, "<other_skills>") || !strings.Contains(r.Picked, `"beta": Does beta`) {
+	if r.OtherSkills != "" || !strings.Contains(r.Picked, `"beta": Does beta`) {
 		t.Fatalf("hidden others: %q, picked %q", r.Prompt, r.Picked)
 	}
 }
@@ -350,7 +393,7 @@ func TestTurnSkillsAutoWithoutAlwaysInjectKeepsPrefixStable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(r0.SkillIDs) != 0 || !strings.Contains(r0.Prompt, "<other_skills>\n"+otherSkillsIntro) || strings.Join(r0.RequiredTools, ",") != "Bash,Skill" || len(r0.AutoRequiredTools) != 0 {
+	if len(r0.SkillIDs) != 0 || r0.Prompt != "" || !strings.Contains(r0.OtherSkills, "<other_skills>\n"+otherSkillsIntro) || strings.Join(r0.RequiredTools, ",") != "Bash,Skill" || len(r0.AutoRequiredTools) != 0 {
 		t.Fatalf("turn1: ids=%v prompt=%q req=%v auto=%v", r0.SkillIDs, r0.Prompt, r0.RequiredTools, r0.AutoRequiredTools)
 	}
 	for _, picks := range [][]any{{ids["herdr"]}, {ids["beta"]}, {ids["beta"], ids["alpha"]}} {
@@ -392,6 +435,7 @@ func TestBriefDescription(t *testing.T) {
 		"":                              "",
 		"\n  Listen to audio  \n more":  "Listen to audio",
 		"a\tb   c":                      "a b c",
+		"\ufeffsummary\u0085word":       "summary\u0085word",
 		long:                            strings.Repeat("音", 89) + "…",
 		strings.Repeat("x", 88) + " yz": strings.Repeat("x", 88) + "…",
 	} {

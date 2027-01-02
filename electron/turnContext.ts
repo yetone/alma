@@ -19,6 +19,35 @@
 import type { ModelMessage, UserModelMessage } from 'ai';
 import { NO_TASKS_BLOCK } from './active-tasks';
 
+/** A disappearing catalog is news only after a visible one. */
+const EMPTY_OTHER_SKILLS_BLOCK = '<other_skills>\n(empty)\n</other_skills>';
+
+// The scope stays in the persisted once block and is never shown to the
+// model. Scope changes may cut the prefix to withhold the old catalog.
+const SCOPED_CATALOG_TAG = /^<other_skills:((?:acp:)?[a-f0-9]{64})>\n/;
+const SAVED_CATALOG = /\n\n<other_skills:((?:acp:)?[a-f0-9]{64})>\n([\s\S]*?)\n<\/other_skills>/g;
+
+export function otherSkillsOnceBlock(catalog: string, scope: string): string {
+    return (catalog || EMPTY_OTHER_SKILLS_BLOCK).replace('<other_skills>', `<other_skills:${scope}>`);
+}
+
+function catalogKeys(block: string): string[] {
+    return block
+        .split('\n')
+        .filter(line => line.startsWith('- '))
+        .map(line => /^- "([^"]+)"/.exec(line)?.[1].toLowerCase() ?? '');
+}
+
+function scopeCatalogContext(context: TurnContext, scope: string, visibleKeys?: ReadonlySet<string>): TurnContext {
+    const dynamic = context.dynamic.replace(SAVED_CATALOG, (block, blockScope: string, body: string) => {
+        if (blockScope !== scope) return '';
+        if (!visibleKeys) return block;
+        if (body !== '(empty)' && (visibleKeys.size === 0 || catalogKeys(body).some(key => !visibleKeys.has(key)))) return '';
+        return `\n\n<other_skills>\n${body}\n</other_skills>`;
+    });
+    return dynamic === context.dynamic ? context : { ...context, dynamic };
+}
+
 export interface TurnContext {
     /** Retrieved memories, a text part of its own. */
     memory: string;
@@ -63,10 +92,11 @@ export function applyTurnContext(message: UserModelMessage, context: TurnContext
  */
 export function newOnceBlocks(once: readonly string[], earlier: readonly TurnContext[]): string[] {
     return once.filter(block => {
-        const tag = block.slice(0, block.indexOf('>') + 1);
+        const tag = SCOPED_CATALOG_TAG.test(block) ? '<other_skills:' : block.slice(0, block.indexOf('>') + 1);
         for (let i = earlier.length - 1; i >= 0; i--) {
             if (earlier[i].dynamic.includes(`\n\n${tag}`)) return !earlier[i].dynamic.includes(`\n\n${block}`);
         }
+        if (block.replace(SCOPED_CATALOG_TAG, '<other_skills>\n') === EMPTY_OTHER_SKILLS_BLOCK) return false;
         return block !== NO_TASKS_BLOCK || earlier.some(c => c.dynamic.includes(INLINE_TASKS_HEAD));
     });
 }
@@ -129,20 +159,33 @@ export function placeTurnContexts(
     const currentId = userMessageIds.at(-1);
     if (!last || !currentId) return null;
 
+    const catalog = fresh.once.find(block => SCOPED_CATALOG_TAG.test(block));
+    const scope = catalog?.match(SCOPED_CATALOG_TAG)?.[1] ?? '';
+    // An ACP session can receive just the last user message. A fresh
+    // session can also drop older messages when bounding its replay.
+    const acp = scope.startsWith('acp:');
+    const visibleKeys = new Set(catalogKeys(catalog ?? '').filter(Boolean));
     const earlier: TurnContext[] = [];
     if (userModelMessages.length === userMessageIds.length) {
         for (let i = 0; i < userModelMessages.length - 1; i++) {
-            const context = saved.get(userMessageIds[i]);
-            if (!context) continue;
-            applyTurnContext(userModelMessages[i], context);
-            earlier.push(context);
+            const stored = saved.get(userMessageIds[i]);
+            if (!stored) continue;
+            // Keep the saved block for the once comparison even when a
+            // revoked skill makes that snapshot ineligible for the model.
+            applyTurnContext(userModelMessages[i], scopeCatalogContext(stored, acp ? '' : scope, visibleKeys));
+            earlier.push(stored);
         }
     }
 
     const kept = saved.get(currentId);
     let context: TurnContext;
     if (kept) {
-        context = kept;
+        context = scopeCatalogContext(kept, scope);
+        // A retry keeps the original context except when the discovery
+        // catalog changed or its earlier carrier was compacted away.
+        if (catalog && newOnceBlocks([catalog], [...earlier, kept]).length > 0) {
+            context = { ...context, dynamic: context.dynamic.replace(SAVED_CATALOG, '') + `\n\n${catalog}` };
+        }
     } else {
         let { memory, dynamic } = fresh;
         if (fileMemoryStands(fresh.fileMemory, earlier)) dynamic = dynamic.replace(fresh.fileMemory, '');
@@ -150,6 +193,9 @@ export function placeTurnContexts(
         for (const block of newOnceBlocks(fresh.once, earlier)) dynamic += `\n\n${block}`;
         context = { memory, dynamic };
     }
-    applyTurnContext(last, context);
+    // Keep the saved once history small. Only ACP needs a transient copy
+    // on the newest message when the current catalog was already announced.
+    const current = acp && catalog && !context.dynamic.includes(catalog) ? { ...context, dynamic: context.dynamic + `\n\n${catalog}` } : context;
+    applyTurnContext(last, scopeCatalogContext(current, scope, visibleKeys));
     return { context, isNew: !kept };
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ModelMessage } from 'ai';
 import { NO_TASKS_BLOCK } from './active-tasks';
-import { applyTurnContext, placeTurnContexts, type TurnContext } from './turnContext';
+import { applyTurnContext, otherSkillsOnceBlock, placeTurnContexts, type TurnContext } from './turnContext';
 
 const user = (text: string): ModelMessage => ({ role: 'user', content: [{ type: 'text', text }] });
 const assistant = (text: string): ModelMessage => ({ role: 'assistant', content: [{ type: 'text', text }] });
@@ -67,6 +67,124 @@ describe('placeTurnContexts', () => {
         expect(ask('u4', ['u1', 'u2', 'u3'], [a, r])).toBe(`date\n\n${a}`);
         // Compacted away: u1, which carried the rules, is gone.
         expect(ask('u5', ['u4'], [a, r])).toBe(`date\n\n${r}`);
+    });
+
+    it('replaces the other skills catalog, including empty, and restores it after compaction', () => {
+        const a = '<other_skills>\n- "alpha"\n</other_skills>';
+        const b = '<other_skills>\n- "beta"\n</other_skills>';
+        const empty = '<other_skills>\n(empty)\n</other_skills>';
+        const saved = new Map<string, TurnContext>();
+        const ask = (ids: string[], catalog: string) => {
+            const messages = ids.map(id => user(id));
+            const result = placeTurnContexts(messages, ids, saved, { ...fresh, once: [catalog] })!;
+            if (result.isNew) saved.set(ids.at(-1)!, result.context);
+            return { ...result, messages };
+        };
+
+        expect(ask(['empty'], empty).context.dynamic).not.toContain(empty);
+        const first = ask(['a'], a);
+        expect(first.context.dynamic).toContain(a);
+        expect(ask(['a', 'same'], a).context.dynamic).not.toContain(a);
+        const changed = ask(['a', 'b'], b);
+        expect(changed.messages[0]).toEqual(first.messages[0]);
+        expect(changed.context.dynamic).toContain(b);
+        expect(ask(['a', 'b', 'back'], a).context.dynamic).toContain(a);
+        const cleared = ask(['a', 'off'], empty);
+        expect(cleared.context.dynamic).toContain(empty);
+        expect(ask(['a', 'off', 'still-off'], empty).context.dynamic).not.toContain(empty);
+        expect(ask(['a', 'off'], b)).toEqual({ ...cleared, isNew: false });
+        expect(ask(['same', 'after-compaction'], a).context.dynamic).toContain(a);
+    });
+
+    it('does not replay an old workspace or authorized scope into fresh or retried messages', () => {
+        const oldScope = 'a'.repeat(64);
+        const newScope = 'b'.repeat(64);
+        const oldBlock = `<other_skills:${oldScope}>\n- "private"\n</other_skills>`;
+        const newBlock = `<other_skills:${newScope}>\n- "public"\n</other_skills>`;
+        const saved = new Map<string, TurnContext>([['u1', { memory: '', dynamic: `day1\n\n${oldBlock}` }]]);
+        const replay = (ids: string[], catalog: string) => {
+            const messages = ids.map(id => ({ role: 'user' as const, content: id }));
+            placeTurnContexts(messages, ids, saved, { memory: '', dynamic: 'day2', fileMemory: '', once: [catalog] });
+            return messages.map(message => message.content).join('\n');
+        };
+        expect(replay(['u1', 'u2'], oldBlock)).toContain('private');
+        expect(replay(['u1', 'u2'], oldBlock)).not.toContain(oldScope);
+        expect(replay(['u1', 'u2'], newBlock)).toContain('<other_skills>\n- "public"');
+        expect(replay(['u1', 'u2'], newBlock)).not.toContain('private');
+        expect(replay(['u1'], newBlock)).toContain('public');
+        expect(replay(['u1'], newBlock)).not.toContain('private');
+    });
+
+    it('clears a persistent ACP catalog on a scope change, including a retry', () => {
+        const old = otherSkillsOnceBlock('<other_skills>\n- "old"\n</other_skills>', 'acp:' + 'a'.repeat(64));
+        const empty = otherSkillsOnceBlock('', 'acp:' + 'b'.repeat(64));
+        const saved = new Map([['u1', { memory: '', dynamic: 'first\n\n' + old }]]);
+        for (const ids of [['u1', 'u2'], ['u1']]) {
+            const messages = ids.map(id => ({ role: 'user' as const, content: id }));
+            placeTurnContexts(messages, ids, saved, { memory: '', dynamic: 'now', fileMemory: '', once: [empty] });
+            expect(messages.at(-1)?.content).toContain('<other_skills>\n(empty)');
+            expect(messages[0].content).not.toContain('"old"');
+        }
+    });
+
+    it('sends an empty ACP catalog even if the earlier notice never reached the session', () => {
+        const empty = otherSkillsOnceBlock('', 'acp:' + 'a'.repeat(64));
+        const saved = new Map([['u1', { memory: '', dynamic: 'first\n\n' + empty }]]);
+        for (const ids of [['u1', 'u2'], ['u2']]) {
+            const messages = [user('first'), user('second')];
+            const result = placeTurnContexts(messages, ids, saved, { memory: '', dynamic: 'now', fileMemory: '', once: [empty] });
+            expect(JSON.stringify(messages.at(-1))).toContain('(empty)');
+            expect(result?.context.dynamic).toBe('now');
+        }
+    });
+
+    it('refreshes a saved catalog on retry and removes entries the current turn cannot see', () => {
+        const scope = 'a'.repeat(64);
+        const block = (rows: string) => `<other_skills:${scope}>\n${rows}\n</other_skills>`;
+        const a = '- "alpha": first description';
+        const b = '- "beta": private description';
+        const original = block(`${a}\n${b}`);
+        const saved = new Map<string, TurnContext>([
+            ['u1', { memory: 'past memory', dynamic: `day1\n\n${original}\n\n<facts>earlier facts</facts>` }],
+            ['u2', { memory: 'current memory', dynamic: 'day2\n\n<facts>current facts</facts>' }],
+        ]);
+        const replay = (catalog: string, last = 'u2') => {
+            const ids = ['u1', last];
+            const messages = ids.map(id => ({ role: 'user' as const, content: id }));
+            const result = placeTurnContexts(messages, ids, saved, { memory: 'fresh', dynamic: 'day3', fileMemory: '', once: [catalog] })!;
+            return { ...result, shown: messages.map(message => message.content) };
+        };
+
+        const unchanged = replay(original);
+        expect(unchanged.isNew).toBe(false);
+        expect(unchanged.shown[1]).not.toContain('<other_skills>');
+        expect(replay(original)).toEqual(unchanged);
+
+        const addition = block(`${a}\n${b}\n- "gamma": new skill`);
+        const retryAdded = replay(addition);
+        expect(retryAdded.shown[0]).toBe(unchanged.shown[0]);
+        expect(retryAdded.shown[1]).toContain('new skill');
+        expect(replay(addition, 'new').shown[0]).toBe(unchanged.shown[0]);
+        const updated = replay(block(`- "Alpha": updated description\n${b}`));
+        expect(updated.shown[0]).toBe(unchanged.shown[0]);
+        expect(updated.shown[1]).toContain('updated description');
+
+        // The now-forbidden name must be removed from the retried current
+        // message as well as from older model messages.
+        const current = saved.get('u2')!;
+        saved.set('u2', { ...current, dynamic: `${current.dynamic}\n\n${original}` });
+        for (const [catalog, replacement] of [
+            [block(a), a],
+            [block('(empty)'), '(empty)'],
+        ]) {
+            const restricted = replay(catalog);
+            expect(restricted.shown.join('')).not.toContain('private description');
+            expect(restricted.shown[0]).toContain('earlier facts');
+            expect(restricted.shown[1]).toContain(replacement);
+            expect(restricted.shown[1]).toContain('current facts');
+            expect(restricted.shown[1]).toContain('current memory');
+            expect(replay(catalog, 'new').shown.join('')).not.toContain('private description');
+        }
     });
 
     /** The context of a new turn after turns that carried `earlier`. */
