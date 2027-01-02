@@ -32,8 +32,9 @@ var steerNow = func() int64 { return time.Now().UnixMilli() }
 
 // SaveSteerUser writes the steering row. ok: written; out is SaveTurnUser's
 // answer ({ok, id, broadcast}), msg the queue's copy of the message (the
-// client's parts, as Node queues them), participation isUserParticipation of
-// the row. !ok: nothing was written, why says what Node must do.
+// client's parts, led by the note of what they reply to or quote, as Node
+// queues them: steerQueueEntry), participation isUserParticipation of the
+// row. !ok: nothing was written, why says what Node must do.
 func (s *Service) SaveSteerUser(ctx context.Context, threadID string, userMessage, metadata json.RawMessage,
 	push func(ctx context.Context, typ string, data any) error, committed func(threadID, rowID, message string),
 ) (out, msg *jsonx.Object, participation bool, why string) {
@@ -75,6 +76,10 @@ func (s *Service) saveSteerUser(ctx context.Context, threadID string, userMessag
 		}
 		meta.Set("personalBusy", true)
 	}
+	note, err := replyOrCitesNote(meta)
+	if err != nil {
+		return nil, nil, false, err.Error()
+	}
 	id := fmt.Sprintf("user-steer-%d", steerNow())
 	msg = jsonx.NewObject()
 	msg.Set("id", id)
@@ -95,6 +100,11 @@ func (s *Service) saveSteerUser(ctx context.Context, threadID string, userMessag
 	}
 	if participation {
 		s.listSteeredRun(ctx, threadID)
+	}
+	// After the row's write: a later turn's history adds the note from the
+	// row's metadata (pushRow), so in the row it would be read twice.
+	if note != "" {
+		msg.Set("parts", append([]any{textPart(note)}, parts...))
 	}
 	return out, msg, participation, ""
 }

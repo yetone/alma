@@ -2,6 +2,7 @@ package threadshttp
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -68,6 +69,58 @@ func TestSteerParticipation(t *testing.T) {
 		if got := steerParticipation(parts(c.parts), meta(c.meta)); got != c.want {
 			t.Errorf("%s %s: %v, want %v", c.parts, c.meta, got, c.want)
 		}
+	}
+}
+
+// TestSaveSteerUserReplyNote: the turn in progress reads what a steer replies
+// to or quotes, word for word as a later turn's history does; the saved row
+// holds only the message, so the history reads the note once.
+func TestSaveSteerUserReplyNote(t *testing.T) {
+	const typed = `{"type":"text","text":"why this?"}`
+	for name, c := range map[string]struct{ meta, note string }{
+		"reply":            {`{"replyTo":{"messageId":"a1","threadId":"t","role":"assistant","excerpt":"Use Go"}}`, "> Use Go"},
+		"cites":            {`{"cites":[{"messageId":"a1","role":"assistant","text":"First"},{"messageId":"a2","role":"assistant","text":"Second"}]}`, "quoting 2 passages"},
+		"cite with a note": {`{"cites":[{"messageId":"a1","role":"assistant","text":"Which language?","note":"Go"}]}`, "The user's reply to this passage: Go"},
+		"plain":            {`{}`, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, _, svc := setupB26(t)
+			svc.PersistImages = func(b []byte) ([]byte, bool) { return b, true }
+			svc.Reindex = func(context.Context, *sql.DB, string) (bool, error) { return true, nil }
+			ctx := context.Background()
+			thread(t, db, "t", "T", `{"activePath":["t--u"],"_activePathRebuilt":true,"chronology":`+chron0+`}`)
+			row(t, db, "t--u", "t", "", t0, userHello)
+			out, msg, _, why := svc.SaveSteerUser(ctx, "t", json.RawMessage(`{"role":"user","parts":[`+typed+`]}`), json.RawMessage(c.meta),
+				func(context.Context, string, any) error { return nil }, func(string, string, string) {})
+			if why != "" {
+				t.Fatal(why)
+			}
+			var saved string
+			if err := db.QueryRow(`SELECT message FROM chat_messages WHERE id = ?`, out.Val("id")).Scan(&saved); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(saved, `"parts":[`+typed+`]`) {
+				t.Errorf("saved row %s", saved)
+			}
+			hist, err := TurnMessages(ctx, db, "t", TurnHistoryInput{HostZone: "UTC"})
+			if err != nil || len(hist.Messages) != 2 {
+				t.Fatalf("history %+v, %v", hist, err)
+			}
+			v, _ := jsonx.Parse(jsonx.Marshal(hist.Messages[1]))
+			o, _ := jsonx.AsObject(v)
+			later := o.Val("parts").([]any)[1:] // after the sent-at line
+			got := jsonx.MarshalString(msg.Val("parts"))
+			if want := jsonx.MarshalString(later); got != want {
+				t.Errorf("queued %s, history %s", got, want)
+			}
+			if c.note == "" {
+				if got != `[`+typed+`]` {
+					t.Errorf("queued %s", got)
+				}
+			} else if strings.Count(got, c.note) != 1 || !strings.HasSuffix(got, `,`+typed+`]`) {
+				t.Errorf("queued %s, want the note %q then the message", got, c.note)
+			}
+		})
 	}
 }
 

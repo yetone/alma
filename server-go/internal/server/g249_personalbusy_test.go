@@ -205,8 +205,13 @@ func TestG249PersonalBusyFork(t *testing.T) {
 	if msg, meta := row(sayID); !strings.Contains(msg, `"text":"我看下"`) || !strings.HasPrefix(meta, `{"personal":{"type":"message"},`) {
 		t.Errorf("work say %s %s", msg, meta)
 	}
-	if len(requeued) != 1 || requeued[0] != userID+` [{"type":"text","text":"查下天气"}]` {
+	// The turn in progress reads what the message replies to; the row does not hold it.
+	note := `[The user is replying to your (the assistant’s) earlier message (message id main--a0). Quoted excerpt:\n> on it\n\"This\"/\"that\" in their message refers to the quoted message.]`
+	if len(requeued) != 1 || requeued[0] != userID+` [{"type":"text","text":"`+note+`"},{"type":"text","text":"查下天气"}]` {
 		t.Errorf("work requeued %q", requeued)
+	}
+	if msg, _ := row(userID); !strings.Contains(msg, `"parts":[{"type":"text","text":"查下天气"}]`) {
+		t.Errorf("work row %s", msg)
 	}
 
 	// The same request as the turn in progress: said, then the turn takes it.

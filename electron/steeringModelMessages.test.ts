@@ -1,6 +1,7 @@
 import { convertToModelMessages, type ModelMessage, type UIMessage } from 'ai';
 import { describe, expect, it, vi } from 'vitest';
-import { steeringModelMessages } from './steeringModelMessages';
+import { buildEffectiveMessages } from './compaction-view';
+import { steeringModelMessages, steerQueueEntry } from './steeringModelMessages';
 
 const LOCAL_URL = 'http://localhost:23001/api/gallery/cache/upload-abc.jpg';
 
@@ -69,5 +70,29 @@ describe('steeringModelMessages', () => {
         const out = await steeringModelMessages([steerWithImage()], true, deps(true, record));
         expect(record).toHaveBeenCalledTimes(1);
         expect(out).toHaveLength(1);
+    });
+});
+
+describe('steerQueueEntry', () => {
+    const typed = { type: 'text' as const, text: 'why this?' };
+    const cite = (messageId: string, text: string, note?: string) => ({ messageId, role: 'assistant', text, ...(note ? { note } : {}) });
+
+    it.each([
+        ['a reply', { replyTo: { messageId: 'a1', threadId: 't', role: 'assistant', excerpt: 'Use Go' } }, '> Use Go'],
+        ['several quotes', { cites: [cite('a1', 'First'), cite('a2', 'Second')] }, 'quoting 2 passages'],
+        ['a quote answered on its own', { cites: [cite('a1', 'Which language?', 'Go')] }, "The user's reply to this passage: Go"],
+    ])('tells the running turn about %s, as a later turn reads it, and leaves the message to save alone', async (_, metadata, note) => {
+        const message: UIMessage = { id: 's1', role: 'user', parts: [typed] };
+        const entry = steerQueueEntry('s1', message, metadata);
+        expect(message.parts).toEqual([typed]);
+        expect(entry.parts).toEqual(buildEffectiveMessages([{ id: 't--s1', message, metadata }])[0].parts);
+
+        const [out] = await steeringModelMessages([entry], true, deps(true));
+        expect(out).toMatchObject({ role: 'user', content: [{ type: 'text', text: expect.stringContaining(note) }, typed] });
+    });
+
+    it('queues a message that quotes nothing as it was sent', () => {
+        expect(steerQueueEntry('s1', { role: 'user', parts: [typed] }, undefined)).toEqual({ id: 's1', role: 'user', parts: [typed] });
+        expect(steerQueueEntry('s1', { role: 'user', parts: [typed] }, { steering: true }).parts).toEqual([typed]);
     });
 });
