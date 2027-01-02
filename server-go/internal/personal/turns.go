@@ -1349,8 +1349,22 @@ func (a *Agent) HerdrStopped(ctx context.Context, brief string, w HerdrWatch, co
 		}
 		targetThread = w.ThreadID
 	} else {
-		if main == "" || w.ThreadID != main {
+		if main == "" {
 			return nil
+		}
+		// A chat followed from an earlier main conversation is still the personal
+		// agent's: its follow-up reports to the main conversation of now (#1769).
+		if w.ThreadID != main {
+			previous := false
+			for _, p := range a.st.pastMain {
+				if w.ThreadID != "" && sv(p, "threadId") == w.ThreadID {
+					previous = true
+					break
+				}
+			}
+			if !previous {
+				return nil
+			}
 		}
 	}
 	lines := []string{brief}

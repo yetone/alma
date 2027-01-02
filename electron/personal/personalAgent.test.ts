@@ -467,6 +467,25 @@ describe('PersonalAgent', () => {
         expect(await agent.herdrStopped({ ...stop, watch: { ...stop.watch, threadId: 'other' } })).toBeNull();
     });
 
+    it('follows up on a herdr chat after its main conversation changes, and reports to the current one (#1769)', async () => {
+        const { agent, threads, posted, turns } = setup({ messageText: () => 'The login timeout is fixed.' });
+        threads.set('second', { title: 'Second' });
+        threads.set('other', { title: 'Other' });
+        const watch = { paneId: 'w1:p2', threadId: 'main', task: 'Fix it', workspace: 'alma', workspaceId: 'w1', agent: 'claude', stops: 1, startedAt: 0 };
+        const stop = { watch, status: 'done', lastReply: 'Fixed.', question: null, prompt: null };
+        agent.setMainThread('second');
+        expect(await agent.herdrStopped({ ...stop, watch: { ...watch, threadId: 'other' } })).toBeNull();
+        const run = await agent.herdrStopped(stop, '/tmp/snap/main.md');
+        expect(run).not.toBeNull();
+        expect(turns).toHaveLength(1);
+        expect(turns[0].text).toContain('/tmp/snap/main.md');
+        agent.onThreadEvent('generation_completed', { threadId: run!.threadId!, source: 'dispatch', assistantMessageId: 'a1' });
+        expect(agent.getRun(run!.id)).toMatchObject({ status: 'done', reportStatus: 'delivered' });
+        expect(posted.at(-1)?.text).toContain('The login timeout is fixed.');
+        const again = await agent.herdrStopped({ ...stop, watch: { ...watch, stops: 2 }, lastReply: 'Merged.' });
+        expect(again?.id).toBe(run!.id);
+    });
+
     it('fails a run whose turn a content filter cut, or that stopped on a tool call, and says why (Discord: 南京最清纯)', async () => {
         const { agent, posted } = setup();
         const watch = { paneId: 'w1:p2', threadId: 'main', task: 'Fix it', workspace: 'alma', workspaceId: 'w1', agent: 'claude', stops: 1, startedAt: 0 };

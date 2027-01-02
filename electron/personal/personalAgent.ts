@@ -1023,7 +1023,9 @@ export class PersonalAgent implements PersonalAgentApi {
      */
     async herdrStopped(stop: HerdrTaskStop, contextFile?: string | null): Promise<BackgroundRun | null> {
         const main = this.mainThreadId();
-        if (!main || stop.watch.threadId !== main) return null;
+        // A chat followed from an earlier main conversation is still the personal
+        // agent's: its follow-up reports to the main conversation of now (#1769).
+        if (!main || (stop.watch.threadId !== main && !(this.state.pastMain ?? []).some(p => p.threadId === stop.watch.threadId))) return null;
         // All of it is Alma's own brief: the thread shows it as a system note.
         const task = systemReminder(stopBrief(stop), ...(contextFile ? ['', conversationFileNote(contextFile, 'The main conversation so far')] : []));
         const herdr: HerdrChatRef = { paneId: stop.watch.paneId, ...(stop.watch.workspaceId ? { workspaceId: stop.watch.workspaceId } : {}) };
