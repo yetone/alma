@@ -56,6 +56,62 @@ func TestSlxStructLayout(t *testing.T) {
 	}
 }
 
+// In a Wayland session, /screen/shot must not attempt X11 XGetImage on XWayland's root.
+func TestSlxShotRejectsWayland(t *testing.T) {
+	t.Setenv("WAYLAND_DISPLAY", "wayland-1")
+	_, _, _, err := slxShot(slwShotRequest{})
+	if err == nil || !strings.Contains(err.Error(), "Wayland") {
+		t.Fatalf("slxShot under Wayland: err=%v, want Wayland error", err)
+	}
+}
+
+// slxErrorHandler captures error_code for our display without terminating the process,
+// and ignores errors on other displays.
+func TestSlxErrorHandler(t *testing.T) {
+	prevDpy := slxDpy.Swap(0x1234)
+	prevErr := slxPrevErr
+	slxPrevErr = 0
+	slxXErr.Store(0)
+	defer func() {
+		slxDpy.Store(prevDpy)
+		slxPrevErr = prevErr
+		slxXErr.Store(0)
+	}()
+
+	// Layout of XErrorEvent: type, display, resourceid, serial (4 pointers), then error_code byte.
+	var ev [6]uintptr
+	*(*uint8)(unsafe.Add(unsafe.Pointer(&ev[0]), 4*unsafe.Sizeof(uintptr(0)))) = 8 // BadMatch
+
+	if r := slxErrorHandler(0x9999, uintptr(unsafe.Pointer(&ev[0]))); r != 0 {
+		t.Fatalf("other display returned %d, want 0", r)
+	}
+	if got := slxXErr.Load(); got != 0 {
+		t.Fatalf("other display set slxXErr=%d, want 0", got)
+	}
+
+	if r := slxErrorHandler(0x1234, uintptr(unsafe.Pointer(&ev[0]))); r != 0 {
+		t.Fatalf("our display returned %d, want 0", r)
+	}
+	if got := slxXErr.Load(); got != 8 {
+		t.Fatalf("our display set slxXErr=%d, want 8 (BadMatch)", got)
+	}
+}
+
+// When DISPLAY points to XWayland (or any X server where XGetImage raises BadMatch),
+// slxGrab must return an error cleanly instead of letting Xlib's default error handler exit(1).
+func TestSlxGrabTrapsXError(t *testing.T) {
+	if os.Getenv("DISPLAY") == "" {
+		t.Skip("DISPLAY not set")
+	}
+	// Calling slxGrab directly bypasses the WAYLAND_DISPLAY guard in slxShot,
+	// exercising slxConnect's XSetErrorHandler on a real X/XWayland server.
+	img, err := slxGrab(nil, slwShotRequest{})
+	if err == nil && img == nil {
+		t.Fatal("slxGrab returned nil image with nil error")
+	}
+	t.Logf("slxGrab completed without exiting (img=%v, err=%v)", img != nil, err)
+}
+
 // TestSlxLive grabs the X display ($DISPLAY) through the route, as
 // screen-linux.ts does. Set ALMA_SLX_LIVE to a folder for the shots.
 func TestSlxLive(t *testing.T) {
