@@ -1656,15 +1656,24 @@ func (p *Painter) Shadow(r Rect, radius, x, y, blur, spread float32, c Color) {
 // shadow paints the shadow sh of box, rounded by rad, outside box, as
 // CSS's box-shadow does.
 func (p *Painter) shadow(box Rect, rad [4]float32, sh shadow) {
-	r := Rect{box.X + sh.x - sh.spread, box.Y + sh.y - sh.spread, box.W + 2*sh.spread, box.H + 2*sh.spread}
-	grown := rad
-	for i := range grown {
-		if grown[i] > 0 {
-			grown[i] = max(grown[i]+sh.spread, 0)
+	cast := p.snap(box)
+	scale := p.scale
+	spread := round(sh.spread * scale)
+	rect := scene.Rect{
+		X: cast.X + round(sh.x*scale) - spread,
+		Y: cast.Y + round(sh.y*scale) - spread,
+		W: max(cast.W+2*spread, 0),
+		H: max(cast.H+2*spread, 0),
+	}
+	castRadii := p.radii(rad)
+	grown := castRadii
+	for idx := range grown {
+		if grown[idx] > 0 {
+			grown[idx] = max(grown[idx]+spread, 0)
 		}
 	}
-	p.add(scene.Op{Kind: scene.OpShadow, Rect: p.snap(r), Radii: p.radii(grown), Continuous: continuousCorners, Color: sh.color.scene(),
-		Wide: p.wide(sh.color, Color{}, Color{}), Blur: sh.blur * p.scale, Cast: p.snap(box), CastRadii: p.radii(rad), Opacity: p.opacity})
+	p.add(scene.Op{Kind: scene.OpShadow, Rect: rect, Radii: grown, Continuous: continuousCorners, Color: sh.color.scene(),
+		Wide: p.wide(sh.color, Color{}, Color{}), Blur: sh.blur * scale, Cast: cast, CastRadii: castRadii, Opacity: p.opacity})
 }
 
 // insetShadow paints the inner shadow sh of box, rounded by rad, inside
