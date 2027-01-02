@@ -48,15 +48,16 @@ const PATTERNS: PiiPattern[] = [
         regex: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
     },
     // Generic API keys
-    { kind: 'API_KEY', regex: /sk-[A-Za-z0-9]{20,}/g },
-    { kind: 'API_KEY', regex: /ghp_[A-Za-z0-9]{20,}/g },
-    { kind: 'API_KEY', regex: /xoxb-[A-Za-z0-9-]+/g },
+    { kind: 'API_KEY', regex: /sk-[A-Za-z0-9_-]{20,}/g },
+    { kind: 'API_KEY', regex: /github_pat_[A-Za-z0-9_]{20,}/g },
+    { kind: 'API_KEY', regex: /gh[pousr]_[A-Za-z0-9]{20,}/g },
+    { kind: 'API_KEY', regex: /xox[baprs]-[A-Za-z0-9-]+/g },
     { kind: 'API_KEY', regex: /AIza[0-9A-Za-z_-]{35}/g },
     { kind: 'API_KEY', regex: /AKIA[0-9A-Z]{16}/g },
+    // Bearer tokens (must come before JWT so `Bearer eyJ...` is redacted whole)
+    { kind: 'BEARER_TOKEN', regex: /Bearer\s+[A-Za-z0-9._~+/=-]{20,}/g },
     // JWT
     { kind: 'JWT', regex: /eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g },
-    // Bearer tokens
-    { kind: 'BEARER_TOKEN', regex: /Bearer\s+[A-Za-z0-9._~+/=-]{20,}/g },
     // Credit card numbers (13-19 digits, possibly separated by spaces or dashes)
     {
         kind: 'CREDIT_CARD',
