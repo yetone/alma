@@ -34,7 +34,7 @@ describe('pluginEntryPath', () => {
 describe('a plugin id', () => {
     it('is no folder above the plugins', () => {
         const ok = (id: string) => PluginManifestSchema.shape.id.safeParse(id).success;
-        expect(['.', '..', '...'].filter(ok)).toEqual([]);
-        expect(['a', 'a.b', '@s/p', '.hidden'].every(ok)).toBe(true);
+        expect(['.', '..', '...', 'a/../../evil', '@s/../evil', '/etc/p', 'a/', 'a//b', 'a/./b', 'a/...'].filter(ok)).toEqual([]);
+        expect(['a', 'a.b', '@s/p', '.hidden', '@org/my.plugin'].every(ok)).toBe(true);
     });
 });

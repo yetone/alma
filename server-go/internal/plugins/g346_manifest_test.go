@@ -77,3 +77,16 @@ func TestG346ManifestEmailURL(t *testing.T) {
 		t.Fatalf("string author: %v", vd)
 	}
 }
+
+func TestPluginIDRejectsTraversalSegments(t *testing.T) {
+	for _, bad := range []string{".", "..", "...", "a/../../evil", "@s/../evil", "/etc/p", "a/", "a//b", "a/./b", "a/..."} {
+		if _, vd := zPluginID(bad); vd != invalid {
+			t.Errorf("zPluginID(%q) = %v, want invalid", bad, vd)
+		}
+	}
+	for _, good := range []string{"a", "a.b", "@s/p", ".hidden", "@org/my.plugin"} {
+		if got, vd := zPluginID(good); vd != valid || got != good {
+			t.Errorf("zPluginID(%q) = %q, %v, want valid", good, got, vd)
+		}
+	}
+}

@@ -989,8 +989,8 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 	if m == nil {
 		return abandon("Invalid manifest.json in update")
 	}
-	if str0(m, "id") != id {
-		return httpx.ErrDefer // Node keeps the old object under id: not ported
+	if gotID := str0(m, "id"); gotID != id {
+		return abandon("Plugin update manifest ID mismatch: expected " + id + ", got " + gotID)
 	}
 	san := sanitize(id)
 	if san == "." || san == ".." {
