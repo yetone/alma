@@ -113,14 +113,15 @@ type BotProposal struct {
 
 // BotRoomMember is a bot participating in a collaborative Bot Room.
 type BotRoomMember struct {
-	BotID       string  `json:"botId"`
-	Slug        string  `json:"slug"`
-	Name        string  `json:"name"`
-	Avatar      *string `json:"avatar,omitempty"`
-	Color       string  `json:"color"`
-	Description string  `json:"description"`
-	Role        string  `json:"role"` // lead | member | reviewer
-	Enabled     bool    `json:"enabled"`
+	BotID        string  `json:"botId"`
+	Slug         string  `json:"slug"`
+	Name         string  `json:"name"`
+	Avatar       *string `json:"avatar,omitempty"`
+	Color        string  `json:"color"`
+	Description  string  `json:"description"`
+	Role         string  `json:"role"` // lead | member | reviewer
+	Enabled      bool    `json:"enabled"`
+	LaneThreadID string  `json:"laneThreadId,omitempty"`
 }
 
 // BotGoalDecision is one key decision logged on the room's Goal Blackboard.

@@ -1467,7 +1467,8 @@ func (h *serverBotHost) RoomLanes(ctx context.Context, roomThreadID string) map[
 	}
 	rows, err := db.QueryContext(ctx, `
 		SELECT "id", json_extract("metadata", '$.botLane.botId') FROM "chat_threads"
-		WHERE json_valid("metadata") AND json_extract("metadata", '$.botLane.roomThreadId') = ?
+		WHERE instr("metadata", '"botLane"') > 0 AND json_valid("metadata")
+		  AND json_extract("metadata", '$.botLane.roomThreadId') = ?
 		ORDER BY "created_at" ASC`, roomThreadID)
 	if err != nil {
 		return out

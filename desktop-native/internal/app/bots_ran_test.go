@@ -66,7 +66,7 @@ func ranRoom(t *testing.T) (*App, *threadState) {
 	}
 	room := api.BotRoom{ThreadID: thread, Title: "Launch", Mode: "group"}
 	for i, b := range a.bots.bots {
-		room.Members = append(room.Members, api.BotRoomMember{BotID: b.ID, Slug: b.Slug, Name: b.Name, Color: []string{"#d97757", "#60a5fa", "#c084fc", "#4b7f6b"}[i], Role: "member", Enabled: true})
+		room.Members = append(room.Members, api.BotRoomMember{BotID: b.ID, Slug: b.Slug, Name: b.Name, Color: []string{"#d97757", "#60a5fa", "#c084fc", "#4b7f6b"}[i], Role: "member", Enabled: true, LaneThreadID: "lane-" + b.ID})
 	}
 	a.bots.rooms = []api.BotRoom{room}
 	at := time.Now().Add(-10 * time.Minute)
@@ -148,9 +148,11 @@ func TestRoomSaysWhatEachReplyRanOn(t *testing.T) {
 }
 
 // The chat view's author line names what wrote the reply, and keeps the
-// handle on one from before the server said.
+// handle on one from before the server said. In a room it opens the bot's
+// lane thread.
 func TestAuthorBadgeSaysWhatWroteIt(t *testing.T) {
 	a, ts := ranRoom(t)
+	a.current = "th_ran"
 	p := theme.Light()
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Width(360).Background(p.Background).Children(func() {
@@ -163,6 +165,21 @@ func TestAuthorBadgeSaysWhatWroteIt(t *testing.T) {
 	botIMPump(tt)
 	if !tt.HasText("Claude Code · Opus 5.6") || !tt.HasText("@designer") || tt.HasText("@dev") {
 		t.Errorf("author lines: %q", tt.Texts())
+	}
+	var badge ui.Rect
+	for _, r := range tt.FindAll("Developer") {
+		if r.W > 0 {
+			badge = r
+			break
+		}
+	}
+	if badge.W == 0 {
+		t.Fatalf("no Developer badge: %q", tt.Texts())
+	}
+	tt.ClickAt(badge.X+badge.W/2, badge.Y+badge.H/2)
+	tt.Frame()
+	if a.current != "lane-dev" {
+		t.Errorf("a click on Developer's badge opened %q, want lane-dev", a.current)
 	}
 	botIMShot(t, tt, "bots-ran-badge.png")
 }

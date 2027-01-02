@@ -1275,6 +1275,7 @@ func isTeamChannel(t api.Thread) bool {
 }
 
 func (a *App) removeThread(id string) {
+	laneRef, wasLane := a.botLaneFor(id)
 	a.goneThreads[id] = true
 	for i := range a.threads {
 		if a.threads[i].ID == id {
@@ -1286,9 +1287,24 @@ func (a *App) removeThread(id string) {
 	delete(a.states, id)
 	a.pruneThreadCaches(id, ts)
 	delete(a.generating, id)
+	delete(a.bots.lanes, id)
+	if t := a.bots.laneReload[id]; t != nil {
+		t.Stop()
+		delete(a.bots.laneReload, id)
+	}
+	for i := range a.bots.rooms {
+		for j := range a.bots.rooms[i].Members {
+			if a.bots.rooms[i].Members[j].LaneThreadID == id {
+				a.bots.rooms[i].Members[j].LaneThreadID = ""
+			}
+		}
+	}
 	a.ux34OnRemoveThread(id)
 	if a.current == id {
 		a.current = ""
+		if wasLane && laneRef.RoomID != "" && laneRef.RoomID != id {
+			a.leaveBotLane(id, laneRef.RoomID)
+		}
 	}
 	if id != "" && a.sb.pers.id == id {
 		// Her main conversation went: her card stays, as the way to start

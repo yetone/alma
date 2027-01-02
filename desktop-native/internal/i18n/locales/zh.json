@@ -8275,6 +8275,10 @@
             "hideGoal": "隐藏目标",
             "showGoal": "显示目标"
         },
+        "lane": {
+            "title": "房间内线程 · {{bot}} · {{room}}",
+            "backToRoom": "← 返回房间"
+        },
         "goal": {
             "title": "目标：{{title}}",
             "start": "启动目标",

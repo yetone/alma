@@ -31,6 +31,7 @@ type roomHeadScene struct {
 	split    bool   // beside another chat
 	members  bool   // the members popover is open
 	tip      string // the pointer rests on this member
+	noLanes  bool   // members have no lane thread yet
 }
 
 var roomHeadBots = []struct{ id, name, color, avatar string }{
@@ -68,6 +69,12 @@ func (s roomHeadScene) build(t *testing.T) (*App, *ui.Tester) {
 			_, _ = w.Write([]byte(`{"id":"t-other","title":"发布说明","workspaceId":"w1","model":"ds:flash","messages":[]}`))
 			return
 		}
+		if i := strings.Index(r.URL.Path, "/threads/lane-"); i >= 0 {
+			id := r.URL.Path[i+len("/threads/"):]
+			bot := strings.TrimPrefix(id, "lane-")
+			_, _ = w.Write([]byte(`{"id":"` + id + `","title":"Room lane","metadata":{"teamChannel":true,"botLane":{"botId":"` + bot + `","roomThreadId":"t1"}},"messages":[]}`))
+			return
+		}
 		_, _ = w.Write([]byte(`{}`))
 	}))
 	t.Cleanup(srv.Close)
@@ -103,6 +110,9 @@ func (s roomHeadScene) build(t *testing.T) (*App, *ui.Tester) {
 		bot := api.BotProfile{ID: b.id, Slug: b.id, Name: b.name, Color: b.color, Enabled: true, IsDefault: b.id == "alma"}
 		m := api.BotRoomMember{BotID: b.id, Slug: b.id, Name: b.name, Color: b.color, Role: "member", Enabled: true,
 			Description: "Looks after " + b.name + "'s part of the work"}
+		if !s.noLanes {
+			m.LaneThreadID = "lane-" + b.id
+		}
 		if b.avatar != "" {
 			av := b.avatar
 			bot.Avatar, m.Avatar = &av, &av
@@ -385,7 +395,7 @@ func TestRoomBarFit(t *testing.T) {
 }
 
 // The members popover says what every bot runs on, those in the room and
-// those that could join; a member's row opens it in Settings.
+// those that could join; a member's row opens its room lane.
 func TestRoomMembersPopover(t *testing.T) {
 	a, tt := roomHeadScene{n: 3, w: 1440, h: 860, members: true}.build(t)
 	if a.bots.roomMemberAddOpen == "" {
@@ -436,13 +446,13 @@ func TestRoomMembersPopover(t *testing.T) {
 	}
 	tt.ClickAt(row.X+row.W/2, row.Y+row.H/2)
 	tt.Frame()
-	if st := pageState[botsSettingsState](&a.sw, "bots"); st.selectedBotID != "product-manager" || a.bots.roomMemberAddOpen != "" {
-		t.Errorf("a member's row selected %q, popover %q", st.selectedBotID, a.bots.roomMemberAddOpen)
+	if a.current != "lane-product-manager" || a.bots.roomMemberAddOpen != "" {
+		t.Errorf("a member's row opened %q, popover %q", a.current, a.bots.roomMemberAddOpen)
 	}
 }
 
 // A face in the row says under the pointer whose it is and what it runs on,
-// and opens the bot.
+// and opens the bot's room lane.
 func TestRoomHeaderMemberTip(t *testing.T) {
 	a, tt := roomHeadScene{n: 8, w: 1440, h: 860, lang: "en", tip: "Designer"}.build(t)
 	for _, want := range []string{"Looks after Designer's part of the work", "Claude Code · Opus 5.6 · set on this bot"} {
@@ -452,7 +462,24 @@ func TestRoomHeaderMemberTip(t *testing.T) {
 	}
 	roomHeadPress(t, tt, "Designer")
 	tt.Frame()
-	if st := pageState[botsSettingsState](&a.sw, "bots"); st.selectedBotID != "designer" {
-		t.Errorf("a click on the face selected %q", st.selectedBotID)
+	if a.current != "lane-designer" {
+		t.Errorf("a click on the face opened %q, want its room lane", a.current)
+	}
+}
+
+// A member's face opens its room lane when it has one, and the bot's editor
+// when it has not thought in a lane yet.
+func TestRoomMemberChipOpensLaneOrEditor(t *testing.T) {
+	a, tt := roomHeadScene{n: 3, w: 1440, h: 860}.build(t)
+	roomHeadPress(t, tt, "Designer")
+	tt.Frame()
+	if a.current != "lane-designer" {
+		t.Errorf("a click on a member with a lane opened %q, want lane-designer", a.current)
+	}
+	b, bt := roomHeadScene{n: 3, w: 1440, h: 860, noLanes: true}.build(t)
+	roomHeadPress(t, bt, "Designer")
+	bt.Frame()
+	if st := pageState[botsSettingsState](&b.sw, "bots"); st.selectedBotID != "designer" {
+		t.Errorf("a click on a member without a lane selected %q, want designer", st.selectedBotID)
 	}
 }
