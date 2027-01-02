@@ -471,7 +471,12 @@ describe('PersonalAgent', () => {
         const { agent, posted } = setup();
         const watch = { paneId: 'w1:p2', threadId: 'main', task: 'Fix it', workspace: 'alma', workspaceId: 'w1', agent: 'claude', stops: 1, startedAt: 0 };
         const run = await agent.herdrStopped({ watch, status: 'done', lastReply: 'Done.', question: null, prompt: null });
-        agent.onThreadEvent('generation_completed', { threadId: run!.threadId!, source: 'dispatch', assistantMessageId: 'a1', turnEndReason: 'content_filter' });
+        agent.onThreadEvent('generation_completed', {
+            threadId: run!.threadId!,
+            source: 'dispatch',
+            assistantMessageId: 'a1',
+            turnEndReason: 'content_filter',
+        });
         expect(agent.getRun(run!.id)).toMatchObject({ status: 'failed', error: expect.stringContaining('content filter') });
         expect(posted.at(-1)?.text).toMatch(/content filter/);
         const other = await agent.herdrStopped({ watch: { ...watch, paneId: 'w1:p3' }, status: 'done', lastReply: 'Done.', question: null, prompt: null });
@@ -483,7 +488,12 @@ describe('PersonalAgent', () => {
         const parts = [
             { type: 'text', text: 'Looking.' },
             { type: 'tool-Bash', state: 'output-available', input: {}, output: 'ok' },
-            { type: 'tool-AttemptCompletion', state: 'output-available', input: { result: 'Found 3 flights under $400.' }, output: { result: 'Found 3 flights under $400.' } },
+            {
+                type: 'tool-AttemptCompletion',
+                state: 'output-available',
+                input: { result: 'Found 3 flights under $400.' },
+                output: { result: 'Found 3 flights under $400.' },
+            },
         ];
         expect(endedOnCompletion(parts)).toBe(true);
         expect(endedOnCompletion(parts.slice(0, 2))).toBe(false);
@@ -1363,6 +1373,101 @@ describe('PersonalAgent', () => {
         expect(again.settings().threadId).toBe('main');
     });
 
+    it('keeps a resumed or still-running job in listRuns after 50 newer records (GitHub: sunheyi6)', async () => {
+        const filler = (n: number, kind: 'dispatch' | 'routine' = 'dispatch') =>
+            Array.from({ length: n }, (_, i) => ({
+                id: `n${String(i).padStart(2, '0')}xxxxxx`,
+                kind,
+                title: `N${i}`,
+                status: 'done' as const,
+                source: kind,
+                startedAt: `2026-11-12T09:${String(i % 60).padStart(2, '0')}:00.000Z`,
+                completedAt: `2026-11-12T09:${String(i % 60).padStart(2, '0')}:30.000Z`,
+                costUsd: 0,
+            }));
+        const writeRuns = (runs: unknown[]) => {
+            fs.writeFileSync(
+                path.join(dir, 'state.json'),
+                JSON.stringify({ settings: { threadId: 'main', reportResults: true }, runs, approvals: [], spend: {}, routes: {}, grants: [], queue: [] })
+            );
+        };
+
+        writeRuns([
+            {
+                id: 'oldrun0001',
+                kind: 'dispatch',
+                title: 'Old job',
+                status: 'done',
+                threadId: 'work',
+                source: 'dispatch',
+                startedAt: '2026-11-12T08:00:00.000Z',
+                completedAt: '2026-11-12T08:01:00.000Z',
+                costUsd: 0,
+            },
+            ...filler(50),
+        ]);
+        const resumed = setup();
+        resumed.threads.set('work', { title: 'Work' });
+        expect(resumed.agent.listRuns(50).map(r => r.id)).not.toContain('oldrun0001');
+        await resumed.agent.send({ runId: 'oldrun0001', text: '继续处理' });
+        const after = resumed.agent.listRuns(50);
+        expect(after[0]).toMatchObject({ id: 'oldrun0001', status: 'running' });
+        resumed.agent.onThreadEvent('generation_completed', { threadId: 'work', source: 'dispatch', assistantMessageId: 'a1' });
+        expect(resumed.agent.listRuns(50)[0]).toMatchObject({ id: 'oldrun0001', status: 'done' });
+
+        for (const status of ['running', 'waiting'] as const) {
+            writeRuns([
+                {
+                    id: 'live000001',
+                    kind: 'dispatch',
+                    title: 'Long job',
+                    status,
+                    threadId: 'work',
+                    source: 'dispatch',
+                    startedAt: '2026-11-12T08:00:00.000Z',
+                    costUsd: 0,
+                },
+                ...filler(50),
+            ]);
+            const live = makeHost({ isGenerating: id => id === 'work' });
+            live.threads.set('work', { title: 'Work' });
+            const agent = new PersonalAgent(dir);
+            agent.attach(live.host);
+            const ids = agent.listRuns(50).map(r => r.id);
+            expect(ids).toContain('live000001');
+            expect(ids[0]).toBe('live000001');
+        }
+
+        writeRuns([
+            {
+                id: 'oldrun0001',
+                kind: 'dispatch',
+                title: 'Old job',
+                status: 'done',
+                threadId: 'work',
+                source: 'dispatch',
+                startedAt: '2026-11-12T08:00:00.000Z',
+                completedAt: '2026-11-12T08:01:00.000Z',
+                costUsd: 0,
+            },
+            {
+                id: 'rout000001',
+                kind: 'routine',
+                title: 'Brief',
+                status: 'done',
+                source: 'cron',
+                startedAt: '2026-11-12T09:10:00.000Z',
+                completedAt: '2026-11-12T09:11:00.000Z',
+                costUsd: 0,
+            },
+            ...filler(3),
+        ]);
+        const ordered = new PersonalAgent(dir);
+        ordered.attach(makeHost().host);
+        expect(ordered.listRuns(50, 'dispatch').map(r => r.id)).toEqual(['n02xxxxxx', 'n01xxxxxx', 'n00xxxxxx', 'oldrun0001']);
+        expect(ordered.listRuns(50).map(r => r.id)).toEqual(['rout000001', 'n02xxxxxx', 'n01xxxxxx', 'n00xxxxxx', 'oldrun0001']);
+    });
+
     // ── replies quote what the user asked (replyTarget.ts) ──────────────
 
     it('asks the host to read out replies to the user in the main conversation only', async () => {
@@ -1593,7 +1698,16 @@ describe('PersonalAgent', () => {
             });
             agent.updateSettings({ reportResults: false });
             const run = await agent.herdrStopped({
-                watch: { paneId: 'hc:t6', threadId: 'main', task: 'push git', workspace: 'alma', workspaceId: 'ws1', agent: 'codex', stops: 1, startedAt: Date.now() },
+                watch: {
+                    paneId: 'hc:t6',
+                    threadId: 'main',
+                    task: 'push git',
+                    workspace: 'alma',
+                    workspaceId: 'ws1',
+                    agent: 'codex',
+                    stops: 1,
+                    startedAt: Date.now(),
+                },
                 status: 'done',
                 lastReply: 'pushed',
                 question: null,

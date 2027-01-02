@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -465,16 +466,29 @@ func (a *Agent) SetNotificationInfo(info *jsonx.Object) {
 	a.changed()
 }
 
-// ListRuns is listRuns: the newest limit runs (of kind), newest first.
+func runIsActive(r *jsonx.Object) bool {
+	s := sv(r, "status")
+	return s == "running" || s == "waiting"
+}
+
+// runActivityAt is the run's latest activity: this turn's startedAt while
+// it is live, else completedAt (or startedAt when it never finished).
+func runActivityAt(r *jsonx.Object) time.Time {
+	if !runIsActive(r) {
+		if t, err := parseISO(sv(r, "completedAt")); err == nil {
+			return t
+		}
+	}
+	t, _ := parseISO(sv(r, "startedAt"))
+	return t
+}
+
+// ListRuns is listRuns: active runs of kind first (newest startedAt), then
+// the newest limit finished runs by activity time. A resumed or long-running
+// job stays visible even when 50 newer records sit after it in state.runs.
 func (a *Agent) ListRuns(limit float64, kind string) []any {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	var rs []*jsonx.Object
-	for _, r := range a.st.runs {
-		if kind == "" || r.Val("kind") == kind {
-			rs = append(rs, r)
-		}
-	}
 	n := limit
 	if n > maxRuns {
 		n = maxRuns
@@ -483,12 +497,42 @@ func (a *Agent) ListRuns(limit float64, kind string) []any {
 		n = 1
 	}
 	k := int(n)
-	if k < len(rs) {
-		rs = rs[len(rs)-k:]
+	type item struct {
+		r   *jsonx.Object
+		at  time.Time
+		idx int
 	}
-	out := make([]any, len(rs))
-	for i, r := range rs {
-		out[len(rs)-1-i] = r.Clone()
+	var active, rest []item
+	for i, r := range a.st.runs {
+		if kind != "" && r.Val("kind") != kind {
+			continue
+		}
+		it := item{r: r, at: runActivityAt(r), idx: i}
+		if runIsActive(r) {
+			active = append(active, it)
+		} else {
+			rest = append(rest, it)
+		}
+	}
+	newer := func(xs []item) {
+		sort.SliceStable(xs, func(i, j int) bool {
+			if !xs[i].at.Equal(xs[j].at) {
+				return xs[i].at.After(xs[j].at)
+			}
+			return xs[i].idx > xs[j].idx
+		})
+	}
+	newer(active)
+	newer(rest)
+	if k < len(rest) {
+		rest = rest[:k]
+	}
+	out := make([]any, 0, len(active)+len(rest))
+	for _, it := range active {
+		out = append(out, it.r.Clone())
+	}
+	for _, it := range rest {
+		out = append(out, it.r.Clone())
 	}
 	return out
 }

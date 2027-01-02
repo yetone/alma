@@ -258,14 +258,7 @@ export interface PersonalHost {
     updateNoticeMeta(messageId: string, meta: PersonalNoticeMeta): void;
     createThread(title: string, model: string, metadata: Record<string, unknown>): string;
     /** Start a turn (or fold into the running one). */
-    startTurn(
-        threadId: string,
-        model: string,
-        text: string,
-        source: string,
-        metadata?: Record<string, unknown>,
-        reasoningEffort?: string
-    ): Promise<void>;
+    startTurn(threadId: string, model: string, text: string, source: string, metadata?: Record<string, unknown>, reasoningEffort?: string): Promise<void>;
     messageText(messageId: string): string | null;
     /** Whether the stored reply ended through AttemptCompletion with a result. */
     endedOnCompletion?(messageId: string): boolean;
@@ -567,10 +560,22 @@ export class PersonalAgent implements PersonalAgentApi {
     }
 
     listRuns(limit = 50, kind?: RunKind): BackgroundRun[] {
-        return this.state.runs
-            .filter(r => !kind || r.kind === kind)
-            .slice(-Math.max(1, Math.min(limit, MAX_RUNS)))
-            .reverse();
+        const raw = Number(limit);
+        const n = Math.max(1, Math.min(Number.isFinite(raw) ? raw : 1, MAX_RUNS));
+        const active: { r: BackgroundRun; i: number }[] = [];
+        const rest: { r: BackgroundRun; i: number }[] = [];
+        this.state.runs.forEach((r, i) => {
+            if (kind && r.kind !== kind) return;
+            (r.status === 'running' || r.status === 'waiting' ? active : rest).push({ r, i });
+        });
+        const activityAt = (r: BackgroundRun) => {
+            const iso = r.status === 'running' || r.status === 'waiting' ? r.startedAt : r.completedAt || r.startedAt;
+            return Date.parse(iso) || 0;
+        };
+        const newest = (a: { r: BackgroundRun; i: number }, b: { r: BackgroundRun; i: number }) => activityAt(b.r) - activityAt(a.r) || b.i - a.i;
+        active.sort(newest);
+        rest.sort(newest);
+        return [...active, ...rest.slice(0, n)].map(x => x.r);
     }
 
     getRun(id: string): BackgroundRun | null {

@@ -1,8 +1,9 @@
 package personal
 
 import (
-	"errors"
 	"context"
+	"errors"
+	"fmt"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -421,4 +422,84 @@ func (h *fakeHost) PushPhone(_ context.Context, threadID, _, _ string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.pushes = append(h.pushes, threadID)
+}
+
+func listRunIDs(runs []any) []string {
+	ids := make([]string, 0, len(runs))
+	for _, r := range runs {
+		ids = append(ids, sv(r.(*jsonx.Object), "id"))
+	}
+	return ids
+}
+
+func fillerRunsJSON(n int, kind string) string {
+	var b strings.Builder
+	for i := 0; i < n; i++ {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		fmt.Fprintf(&b, `{"id":"n%02dxxxxxx","kind":"%s","title":"N%d","status":"done","source":"%s","startedAt":"2026-11-12T09:%02d:00.000Z","completedAt":"2026-11-12T09:%02d:30.000Z","costUsd":0}`, i, kind, i, kind, i%60, i%60)
+	}
+	return b.String()
+}
+
+func containsID(ids []string, id string) bool {
+	for _, x := range ids {
+		if x == id {
+			return true
+		}
+	}
+	return false
+}
+
+// A resumed or still-running job stays in ListRuns even after 50 newer
+// records, ordered by this turn's activity rather than the insertion slot.
+func TestListRunsKeepsActiveAndResumedPastLimit(t *testing.T) {
+	old := `{"id":"oldrun0001","kind":"dispatch","title":"Old job","status":"done","threadId":"work","source":"dispatch","startedAt":"2026-11-12T08:00:00.000Z","completedAt":"2026-11-12T08:01:00.000Z","costUsd":0}`
+	a, h, _ := newTurnAgent(t, `{"settings":{"threadId":"main","reportResults":true},"runs":[`+old+`,`+fillerRunsJSON(50, "dispatch")+`]}`)
+	h.threads["work"] = true
+	if ids := listRunIDs(a.ListRuns(50, "")); containsID(ids, "oldrun0001") {
+		t.Fatal("the finished old run should sit outside the 50-run window before resume")
+	}
+	if _, _, err := a.Send(context.Background(), SendInput{RunID: "oldrun0001", Text: "继续处理"}); err != nil {
+		t.Fatal(err)
+	}
+	got := a.ListRuns(50, "")
+	if len(got) == 0 || sv(got[0].(*jsonx.Object), "id") != "oldrun0001" || sv(got[0].(*jsonx.Object), "status") != "running" {
+		t.Fatalf("resumed run missing from the top of ListRuns(50): %v", listRunIDs(got))
+	}
+	a.ThreadEvent(context.Background(), "generation_completed", obj("threadId", "work", "source", "dispatch", "assistantMessageId", "m9"))
+	got = a.ListRuns(50, "")
+	if len(got) == 0 || sv(got[0].(*jsonx.Object), "id") != "oldrun0001" || sv(got[0].(*jsonx.Object), "status") != "done" {
+		t.Fatalf("finished resumed run should rank by latest activity: %v", listRunIDs(got))
+	}
+
+	for _, status := range []string{"running", "waiting"} {
+		live := fmt.Sprintf(`{"id":"live000001","kind":"dispatch","title":"Long job","status":"%s","threadId":"work","source":"dispatch","startedAt":"2026-11-12T08:00:00.000Z","costUsd":0}`, status)
+		b, hh, _ := newTurnAgent(t, `{"settings":{"threadId":"main"},"runs":[`+live+`,`+fillerRunsJSON(50, "dispatch")+`]}`)
+		hh.threads["work"] = true
+		ids := listRunIDs(b.ListRuns(50, ""))
+		if !containsID(ids, "live000001") {
+			t.Fatalf("%s run dropped after 50 newer runs: %v", status, ids)
+		}
+		if ids[0] != "live000001" {
+			t.Fatalf("%s run should lead ListRuns: %v", status, ids)
+		}
+	}
+
+	mixed := `{"id":"oldrun0001","kind":"dispatch","title":"Old job","status":"done","threadId":"work","source":"dispatch","startedAt":"2026-11-12T08:00:00.000Z","completedAt":"2026-11-12T08:01:00.000Z","costUsd":0},` +
+		`{"id":"rout000001","kind":"routine","title":"Brief","status":"done","source":"cron","startedAt":"2026-11-12T09:10:00.000Z","completedAt":"2026-11-12T09:11:00.000Z","costUsd":0},` +
+		fillerRunsJSON(3, "dispatch")
+	c, _, _ := newTurnAgent(t, `{"settings":{"threadId":"main"},"runs":[`+mixed+`]}`)
+	disp := listRunIDs(c.ListRuns(50, "dispatch"))
+	if containsID(disp, "rout000001") {
+		t.Fatalf("kind=dispatch leaked a routine: %v", disp)
+	}
+	if len(disp) != 4 || disp[0] != "n02xxxxxx" || disp[3] != "oldrun0001" {
+		t.Fatalf("dispatch runs not newest-first by activity: %v", disp)
+	}
+	all := listRunIDs(c.ListRuns(50, ""))
+	if len(all) != 5 || all[0] != "rout000001" || all[len(all)-1] != "oldrun0001" {
+		t.Fatalf("all kinds not newest-first by activity: %v", all)
+	}
 }
