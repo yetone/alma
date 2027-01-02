@@ -61,6 +61,8 @@ type row struct {
 	clientID, clientSecret, accessToken, refreshToken, scope, codeVerifier, lastError string
 	expiresAt                                                                         float64
 	hasExpires                                                                        bool
+	issuedAt                                                                          float64
+	hasIssued                                                                         bool
 }
 
 type store struct{ db func() *sql.DB }
@@ -77,9 +79,9 @@ func text(v any) string {
 
 // get is getMCPOAuthTokenByServerId: nil when there is none.
 func (s store) get(serverID string) (*row, error) {
-	var cid, cs, at, rt, sc, cv, le, exp any
-	err := s.db().QueryRow(`SELECT client_id, client_secret, access_token, refresh_token, scope, code_verifier, last_error, expires_at FROM mcp_oauth_tokens WHERE server_id = ? LIMIT 1`, serverID).
-		Scan(&cid, &cs, &at, &rt, &sc, &cv, &le, &exp)
+	var cid, cs, at, rt, sc, cv, le, exp, last, upd, cre any
+	err := s.db().QueryRow(`SELECT client_id, client_secret, access_token, refresh_token, scope, code_verifier, last_error, expires_at, last_refresh_at, updated_at, created_at FROM mcp_oauth_tokens WHERE server_id = ? LIMIT 1`, serverID).
+		Scan(&cid, &cs, &at, &rt, &sc, &cv, &le, &exp, &last, &upd, &cre)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -93,6 +95,7 @@ func (s store) get(serverID string) (*row, error) {
 	case float64:
 		r.expiresAt, r.hasExpires = e, e != 0
 	}
+	r.issuedAt, r.hasIssued = issuedUnix(last, upd, cre)
 	return r, nil
 }
 

@@ -23,6 +23,31 @@ import { databaseService as db } from './database-sqlite';
 const ALMA_CLIENT_NAME = 'Alma Desktop';
 const ALMA_CLIENT_URI = 'https://github.com/user/alma';
 const REDIRECT_PATH = '/mcp/oauth/callback';
+// Seconds before expiry at which a long-lived token is refreshed. A token
+// whose whole lifetime is <= this (IBKR issues ~288s access tokens) would
+// otherwise look "expiring soon" the moment it is issued, so its lead is
+// half its lifetime instead.
+const OAUTH_REFRESH_LEAD_S = 300;
+
+function parseIssuedAtSec(stamp: string | null | undefined): number | null {
+    if (!stamp) return null;
+    const ms = Date.parse(stamp);
+    return Number.isNaN(ms) ? null : Math.floor(ms / 1000);
+}
+
+function tokenIssuedAtSec(tokenData: { lastRefreshAt?: string | null; updatedAt?: string | null; createdAt?: string | null }): number | null {
+    return parseIssuedAtSec(tokenData.lastRefreshAt) ?? parseIssuedAtSec(tokenData.updatedAt) ?? parseIssuedAtSec(tokenData.createdAt);
+}
+
+/** Seconds before expiry at which this token is treated as expiring soon. */
+export function oauthRefreshLeadSeconds(expiresAt: number, issuedAtSec: number | null): number {
+    if (issuedAtSec != null) {
+        const ttl = expiresAt - issuedAtSec;
+        if (ttl > 0 && ttl <= OAUTH_REFRESH_LEAD_S) return ttl / 2;
+    }
+    return OAUTH_REFRESH_LEAD_S;
+}
+
 const AUTH_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutes: signing in to the provider first (an emailed code, a workspace to pick) took longer than 5 (Discord: Kotori0629)
 // How long a finished sign-in's callback page is remembered: a callback that
 // comes late, twice, or to an older tab says what happened instead of
@@ -122,7 +147,6 @@ export class MCPServerOAuthProvider implements OAuthClientProvider {
     private pendingState: string | null = null;
     private interactiveMode: boolean = false;
 
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     constructor(serverId: string, _serverUrl: string) {
         this.serverId = serverId;
         // serverUrl is passed for future use (e.g., server-specific metadata)
@@ -442,12 +466,7 @@ class MCPOAuthManager {
         // Clear timeout
         clearTimeout(callback.timeout);
         this.pendingCallbacks.delete(state);
-        this.markEnded(
-            state,
-            200,
-            !error,
-            error ? `Authorization failed: ${error}` : 'Authorization successful! You can close this window.',
-        );
+        this.markEnded(state, 200, !error, error ? `Authorization failed: ${error}` : 'Authorization successful! You can close this window.');
 
         // Resolve the callback - startOAuth will handle the rest including IPC notification
         callback.resolve({ code, error });
@@ -684,7 +703,8 @@ class MCPOAuthManager {
 
         const now = Math.floor(Date.now() / 1000);
         const hasValidToken = !!tokenData.accessToken && (!tokenData.expiresAt || tokenData.expiresAt > now);
-        const isExpiringSoon = tokenData.expiresAt && tokenData.expiresAt - now < 300; // 5 minutes
+        const lead = tokenData.expiresAt ? oauthRefreshLeadSeconds(tokenData.expiresAt, tokenIssuedAtSec(tokenData)) : OAUTH_REFRESH_LEAD_S;
+        const isExpiringSoon = tokenData.expiresAt && tokenData.expiresAt - now < lead;
 
         return {
             isAuthorized: hasValidToken,
@@ -793,8 +813,9 @@ class MCPOAuthManager {
             return 'valid';
         }
 
-        // Token is still valid and not expiring soon (more than 5 minutes left)
-        if (expiresAt - now > 300) {
+        // Token is still valid and not expiring soon (outside the lead window)
+        const lead = oauthRefreshLeadSeconds(expiresAt, tokenIssuedAtSec(tokenData));
+        if (expiresAt - now > lead) {
             console.log(`[MCP OAuth:${serverId}] Token valid, expires in ${expiresAt - now}s`);
             return 'valid';
         }

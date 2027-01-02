@@ -16,6 +16,63 @@ import (
 	"time"
 )
 
+// oauthRefreshLead is the seconds-before-expiry window used for tokens
+// whose lifetime is longer than this. A shorter-lived token (IBKR's ~288s
+// access token) would otherwise look "expiring soon" the moment it is
+// issued, so its lead is half its lifetime instead.
+const oauthRefreshLead = 300.0
+
+func parseIssuedUnix(v any) (float64, bool) {
+	s := text(v)
+	if s == "" {
+		return 0, false
+	}
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return float64(t.Unix()), true
+	}
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return float64(t.Unix()), true
+	}
+	return 0, false
+}
+
+func issuedUnix(vals ...any) (float64, bool) {
+	for _, v := range vals {
+		if u, ok := parseIssuedUnix(v); ok {
+			return u, true
+		}
+	}
+	return 0, false
+}
+
+// refreshLead is how many seconds before expiry a token is treated as
+// expiring soon. Long-lived tokens keep the historical 300s window.
+func refreshLead(expiresAt, issuedAt float64, hasIssued bool) float64 {
+	if hasIssued {
+		if ttl := expiresAt - issuedAt; ttl > 0 && ttl <= oauthRefreshLead {
+			return ttl / 2
+		}
+	}
+	return oauthRefreshLead
+}
+
+func tokenIssuedAt(db *sql.DB, serverID string) (float64, bool) {
+	var last, upd, cre any
+	err := db.QueryRow(`SELECT last_refresh_at, updated_at, created_at FROM mcp_oauth_tokens WHERE server_id = ? LIMIT 1`, serverID).Scan(&last, &upd, &cre)
+	if err != nil {
+		if err := db.QueryRow(`SELECT updated_at, created_at FROM mcp_oauth_tokens WHERE server_id = ? LIMIT 1`, serverID).Scan(&upd, &cre); err != nil {
+			return 0, false
+		}
+		last = nil
+	}
+	return issuedUnix(last, upd, cre)
+}
+
+func tokenRefreshLead(db *sql.DB, serverID string, expiresAt float64) float64 {
+	issued, ok := tokenIssuedAt(db, serverID)
+	return refreshLead(expiresAt, issued, ok)
+}
+
 // tokenRow is the part of getMCPOAuthTokenByServerId refreshTokenIfNeeded
 // reads; ok=false for a column type the drizzle row would carry that Go
 // does not reproduce (a number for a token, text for expires_at).
@@ -71,7 +128,7 @@ func PrepareState(db *sql.DB, serverID string, now time.Time) (string, bool) {
 		return "valid", true
 	}
 	left := exp - float64(now.Unix())
-	if left > 300 {
+	if left > tokenRefreshLead(db, serverID, exp) {
 		log.Printf("[MCP OAuth:%s] Token valid, expires in %ss", serverID, strconv.FormatFloat(left, 'f', -1, 64))
 		return "valid", true
 	}

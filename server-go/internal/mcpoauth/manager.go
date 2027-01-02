@@ -256,7 +256,7 @@ func (m *Manager) status(serverID string) (*jsonx.Object, error) {
 	}
 	now := math.Floor(float64(time.Now().UnixMilli()) / 1000)
 	valid := r.accessToken != "" && (!r.hasExpires || r.expiresAt > now)
-	soon := r.hasExpires && r.expiresAt-now < 300
+	soon := r.hasExpires && r.expiresAt-now < refreshLead(r.expiresAt, r.issuedAt, r.hasIssued)
 	o.Set("isAuthorized", valid)
 	o.Set("needsReauth", !valid || soon)
 	if r.hasExpires {
