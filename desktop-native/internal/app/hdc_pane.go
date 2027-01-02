@@ -358,8 +358,12 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 	// h-12 pr-[18px] pl-[22px] gap-3. The title is leading-5 (16.25; m2).
 	a.hdcBoardEffect(ps) // bd_chatlink.go
 	padStart, padEnd := float32(22), float32(18)
-	head := ui.Row(c.Key("hdc-head")).Height(39).Shrink(0).AlignItems(ui.Center).Gap(hdcHeadGap)
-	if a.cv.barStart > 0 && sbNavInCluster() {
+	ww, _ := c.Size()
+	headH := touchDim(39, 48)
+	head := ui.Row(c.Key("hdc-head")).Height(headH).Shrink(0).AlignItems(ui.Center).Gap(hdcHeadGap)
+	// In a narrow split the traffic lights and five navigation buttons
+	// take most of the strip. Give the session controls their own line.
+	if a.cv.barStart > 0 && sbNavInCluster() && !(touchMode() && ww-a.cv.barStart < 360) {
 		// Up in the window's top strip, past back and forward, on the line
 		// of the dock's tabs (art-tabbar: 39 high from the window's top),
 		// rather than on a row of its own under the strip: the
@@ -367,7 +371,7 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 		// line (chromeMid), level with the traffic lights and the cluster.
 		padStart = max(a.cv.barStart, 22)
 		padEnd = a.hdcHeadEnd(p.Dark)
-		head.Margin(-topBarH+chromeMid-39/2, 0, 0, 0).DragWindow()
+		head.Margin(touchDim(-topBarH+chromeMid-39/2, -topBarH), 0, 0, 0).DragWindow()
 	}
 	head.PaddingStart(padStart).PaddingEnd(padEnd)
 	head.Children(func() {
@@ -418,6 +422,9 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 			// Restarting lives here too, for an agent that is idle but stuck.
 			b := ui.ButtonBase(c.Key("hdc-title")).MinWidth(0).Shrink(1).ClipX().Margin(0, 0, 0, -6.5).Padding(3.25, 6.5).Radius(radiusMd).
 				AlignItems(ui.Center).Label(pane.ConversationTitle())
+			if touchMode() {
+				b.MinHeight(44)
+			}
 			szTitleTip(c, p, b, hdcSubtitle(pane)) // z6: title=, the system tooltip
 			if b.Hovered() || ps.menuOpen {
 				b.Background(rowHover(p))
@@ -548,6 +555,10 @@ func hdcSegments(c *ui.Context, p *theme.Palette, key, radio string, labels, tip
 
 func hdcSegmentsOpts(c *ui.Context, p *theme.Palette, key, radio string, labels, tips []string, disabled []bool, on int, tabular bool) (int, ui.Element) {
 	clicked := -1
+	h, px, minW, fs := float32(22), float32(8.125), float32(0), float32(12)
+	if touchMode() && (key == "hdc-mode" || key == "hdc-siblings") {
+		h, px, minW, fs = 44, 11, 44, 14
+	}
 	row := ui.Row(c.Key(key)).Shrink(0).AlignItems(ui.Center).Radius(7).Background(p.Foreground.Alpha(.045)).Padding(1.625)
 	if radio != "" { // fa4
 		row.Role(ui.RoleRadioGroup).Label(radio)
@@ -555,7 +566,7 @@ func hdcSegmentsOpts(c *ui.Context, p *theme.Palette, key, radio string, labels,
 	st := ui.Local(row, hdcSegStKey{}, func() hdcSegSt { return hdcSegSt{} })
 	segs := make([]ui.Element, len(labels))
 	row.Children(func() {
-		thumb := ui.Box(c.Key("thumb")).Absolute().Top(1.625).Height(22).Radius(5).PassThrough()
+		thumb := ui.Box(c.Key("thumb")).Absolute().Top(1.625).Height(h).Radius(5).PassThrough()
 		if p.Dark {
 			thumb.Background(p.Foreground.Alpha(.1))
 		} else {
@@ -565,8 +576,8 @@ func hdcSegmentsOpts(c *ui.Context, p *theme.Palette, key, radio string, labels,
 		// sit in an absolute row over the thumb; clear copies in the flow
 		// give the group its size.
 		for i, label := range labels {
-			ui.Box(c.Key("size"+strconv.Itoa(i))).Height(22).Padding(0, 8.125).AlignItems(ui.Center).PassThrough().Children(func() {
-				t := ui.Text(c, label).FontSize(12).LineHeight(1.4).TextColor(ui.RGBA(0, 0, 0, 0))
+			ui.Box(c.Key("size"+strconv.Itoa(i))).Height(h).Padding(0, px).MinWidth(minW).Justify(ui.Center).AlignItems(ui.Center).PassThrough().Children(func() {
+				t := ui.Text(c, label).FontSize(fs).LineHeight(1.4).TextColor(ui.RGBA(0, 0, 0, 0))
 				if tabular {
 					t.FontFeatures("tnum")
 				}
@@ -575,7 +586,7 @@ func hdcSegmentsOpts(c *ui.Context, p *theme.Palette, key, radio string, labels,
 		ui.Row(c.Key("segs")).Absolute().Left(1.625).Top(1.625).Bottom(1.625).Right(1.625).AlignItems(ui.Center).Children(func() {
 			for i, label := range labels {
 				dis := disabled != nil && i < len(disabled) && disabled[i]
-				b := ui.ButtonBase(c.Key(i)).Height(22).Radius(5).Padding(0, 8.125).AlignItems(ui.Center).Label(label).Disabled(dis)
+				b := ui.ButtonBase(c.Key(i)).Height(h).Radius(5).Padding(0, px).MinWidth(minW).Justify(ui.Center).AlignItems(ui.Center).Label(label).Disabled(dis)
 				if radio != "" { // fa4
 					b.Role(ui.RoleRadio).Checked(i == on)
 				}
@@ -583,12 +594,12 @@ func hdcSegmentsOpts(c *ui.Context, p *theme.Palette, key, radio string, labels,
 					szTitleTip(c, p, b, tips[i]) // z6: title=, the system tooltip
 				}
 				fg := p.MutedForeground
-				if i == on || (!dis && b.Hovered()) {
+				if i == on || (!dis && (b.Hovered() || b.TouchHighlighted())) {
 					fg = p.Foreground
 				}
 				fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 				b.Children(func() {
-					t := ui.Text(c, label).FontSize(12).LineHeight(1.4).TextColor(fg) // m2: the reference's 16.8
+					t := ui.Text(c, label).FontSize(fs).LineHeight(1.4).TextColor(fg) // m2: the reference's 16.8
 					if tabular {
 						t.FontFeatures("tnum")
 					}
@@ -637,6 +648,9 @@ func (a *App) hdcRestartMenu(c *ui.Context, p *theme.Palette, anchor ui.Element,
 			item := func(key, title, detail, then string) {
 				b := ui.ButtonBase(c.Key(key)).FillWidth().Column().AlignItems(ui.Start).Gap(1.625).Radius(radiusMd).
 					Padding(4.875, 8.125).Label(title).Disabled(busy)
+				if touchMode() {
+					b.MinHeight(58).Padding(10, 12)
+				}
 				// While busy, Disabled is the opacity-50 (mygo's ownAlpha).
 				if !busy && b.Hovered() {
 					b.Background(p.Muted)
@@ -658,6 +672,7 @@ func (a *App) hdcRestartMenu(c *ui.Context, p *theme.Palette, anchor ui.Element,
 			item("continue", i18n.T("herdr.restart.continue", "Restart & Continue"),
 				i18n.T("herdr.restart.continueDetail", "Then send “{{prompt}}”", "prompt", hdcContinuePrompt()), hdcContinuePrompt())
 		})
+		touchMenuCapture(panel, open, anchor)
 		if open && (panel.PressedOutside() || panel.OverlayShortcut(0, ui.KeyEscape)) {
 			ps.menuOpen = false
 		}

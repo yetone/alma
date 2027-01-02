@@ -118,15 +118,16 @@ func (a *App) bgRunPill(c *ui.Context, p *theme.Palette) {
 	})
 	if b.Clicked() {
 		sh.open = !sh.open
-		sh.focusQ = sh.open
+		sh.focusQ = sh.open && !touchMode()
 	}
 	if !sh.pres.shown(sh.open) {
 		return
 	}
 	keep := true
 	ui.PopoverBase(c, b, &keep, func(panel ui.Element) {
-		menuPanel(panel, p, 300).MaxHeight(480)
+		menuPanel(panel, p, 300).MaxHeight(sbShelfRoom(b, 480))
 		panel.AttachTo(b, ui.AnchorTopLeft, ui.AnchorBottomLeft).Margin(0, 0, 6.5, 0)
+		touchMenuCapture(panel, sh.open)
 		v := sh.pres.progress(panel, sh.open, radixDuration, ui.CubicBezier(.23, 1, .32, 1))
 		sc := .95 + .05*v
 		panel.TransformOrigin(0, 1).Opacity(v).Scale(sc, sc)
@@ -145,7 +146,7 @@ func (a *App) bgRunPill(c *ui.Context, p *theme.Palette) {
 			})
 			if len(list) > ux38FilterFrom {
 				ui.Box(c.Key("bgrun-q")).Shrink(0).Padding(1.625, 1.625, 4.875, 1.625).Children(func() {
-					in := ui.TextInputBase(c.Key("in"), &sh.q).FillWidth().Height(26).Radius(radiusSm).
+					in := ui.TextInputBase(c.Key("in"), &sh.q).FillWidth().Height(sbTouchTarget(26)).Radius(radiusSm).
 						Background(p.Muted.Alpha(0.6)).Padding(0, 8.125).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
 						Placeholder(i18n.T("common.searchThreads", "Search threads")).PlaceholderColor(p.MutedForeground).
 						Label(i18n.T("common.searchThreads", "Search threads"))
@@ -188,9 +189,9 @@ func (a *App) bgRunRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 	title := sbTitle(t)
 	// Fixed height with zero vertical padding so mounting 22px Archive/Delete
 	// icons or the armed Delete on hover never grows the row.
-	r := ui.ButtonBase(c.Key("bg-"+id)).Height(30).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Label(title)
+	r := ui.ButtonBase(c.Key("bg-"+id)).Height(sbTouchHeight(30)).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Label(title)
 	hov := r.Hovered()
-	if hov || r.FocusVisible() {
+	if hov || r.FocusVisible() || touchMode() && touchPressed(r) {
 		r.Background(p.Muted)
 	}
 	promote, arch, del := false, false, false
@@ -199,7 +200,7 @@ func (a *App) bgRunRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 			g5Spin(ui.Icon(c, luLoaderCircle).Size(12, 12).TextColor(p.MutedForeground).Shrink(0))
 		}
 		ui.Text(c, title).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").TextAlign(ui.Start).Grow(1).MinWidth(0)
-		if !hov && a.armedDelete != id {
+		if !touchMode() && !hov && a.armedDelete != id {
 			if pj := a.threadProject(id); pj != "" {
 				ui.Text(c, pj).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0).MaxWidth(96)
 			}
@@ -212,7 +213,8 @@ func (a *App) bgRunRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 				lbl := i18n.T("sidebar.background.keep", "Keep")
 				w := ui.ButtonBase(c.Key("keep")).Shrink(0).Padding(1.625, 6.5).Radius(999).Label(lbl).
 					Tooltip(i18n.T("sidebar.background.keepInSidebar", "Keep in sidebar"))
-				if w.Hovered() {
+				sbShelfAction(w)
+				if w.Hovered() || touchMode() && touchPressed(w) {
 					w.Background(p.Foreground.Alpha(0.08))
 				}
 				w.Children(func() {

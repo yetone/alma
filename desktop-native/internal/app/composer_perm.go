@@ -85,7 +85,7 @@ func (a *App) cmpPermAction(c *ui.Context, p *theme.Palette, key string) {
 		return
 	}
 	mine := h.open && h.owner == key
-	b := ui.ButtonBase(c.Key("cmp-perm")).Size(29.3, iconBtn).Radius(radiusMd).Shrink(0).
+	b := ui.ButtonBase(c.Key("cmp-perm")).Size(touchDim(29.3, touchTarget), touchDim(iconBtn, touchTarget)).Radius(touchDim(radiusMd, 12)).Shrink(0).
 		Justify(ui.Center).AlignItems(ui.Center).Label(hdsPermTip(mode))
 	if b.Hovered() || mine {
 		b.Background(p.Muted)
@@ -93,7 +93,9 @@ func (a *App) cmpPermAction(c *ui.Context, p *theme.Palette, key string) {
 	b.Transition(colorFade(hoverDuration))
 	a.mrTooltip(c, p, b, "perm|"+key, mrTop, 0, !mine, func() { mrTipText(c, p, hdsPermTip(mode)) })
 	fg := fadeColor(b, cmpPermFg{}, hdsPermInk(p, mode, false), hoverDuration)
-	b.Children(func() { ui.Icon(c, hdsPermIcon(mode)).Size(iconSize, iconSize).TextColor(fg).Shrink(0) })
+	b.Children(func() {
+		ui.Icon(c, hdsPermIcon(mode)).Size(touchDim(iconSize, 18), touchDim(iconSize, 18)).TextColor(fg).Shrink(0)
+	})
 	if b.Clicked() {
 		if a.cmp.permSkipClick {
 			a.cmp.permSkipClick = false
@@ -134,7 +136,7 @@ func cmpPermBody(c *ui.Context, p *theme.Palette, current string, onPick func(mo
 		hdsSection(c, p, i18n.T("herdr.permission.title", "Permission mode"), 3.25)
 		for _, mode := range cmpPermModes {
 			b := ui.ButtonBase(c.Key("opt-"+mode)).FillWidth().Column().AlignItems(ui.Start).Gap(1.5).Radius(radiusMd).
-				Padding(5, 7.5).Label(hdsPermLabel(mode))
+				Padding(touchDim(5, 10), 7.5).Label(hdsPermLabel(mode))
 			if b.Hovered() {
 				b.Background(p.Muted)
 			}

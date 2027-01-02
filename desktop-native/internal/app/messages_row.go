@@ -301,7 +301,7 @@ func (a *App) msgRow(c *ui.Context, p *theme.Palette, ts *threadState, msgs []ap
 		return
 	}
 	a.botAuthorBadge(c, p, m, streaming, i == len(msgs)-1) // bots_chat.go: custom bot identity badge
-	if end := ryChainEnd(msgs, i); end > i { // ry_retrychain.go: the attempts a retry resumed, as one reply
+	if end := ryChainEnd(msgs, i); end > i {               // ry_retrychain.go: the attempts a retry resumed, as one reply
 		a.msgAssistant(c, p, ts, ryMerged(msgs, i, end), cpInlineFor(msgs, i), streaming, hovered)
 		return
 	}
@@ -357,7 +357,7 @@ func (a *App) msgCompaction(c *ui.Context, p *theme.Palette, m *api.Message) {
 	msgMeta(m, "compactedTokens", &comp)
 	msgMeta(m, "compactionSummary", &summary)
 	open := s.compact[m.ID]
-	ui.Column(c.Key("msg-cmp-" + m.ID)).Padding(0, 0, 0, chatInset).AlignItems(ui.Center).Children(func() {
+	ui.Column(c.Key("msg-cmp-"+m.ID)).Padding(0, 0, 0, chatInset).AlignItems(ui.Center).Children(func() {
 		b := ui.ButtonBase(c).Height(28).Padding(0, 13).Gap(9.75).AlignItems(ui.Center).Radius(999).
 			Border(1, p.Border.Alpha(.5)).Label(i18n.T("chat.autoCompact.indicatorTitle", "Context Compacted"))
 		bg := p.Muted.Alpha(.5)
@@ -485,7 +485,7 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 					if pieces := cvChristmasSplit(pt.Text); len(pieces) > 1 && m.Role() == "assistant" {
 						// chatview_christmas.go: the marker is the stocking, never text
 						// (ChatMessageCard's renderTextWithChristmasControl).
-						ui.Column(c.Key(groupKey+"-xmas")).Children(func() {
+						ui.Column(c.Key(groupKey + "-xmas")).Children(func() {
 							for i, piece := range pieces {
 								if strings.TrimSpace(piece) != "" {
 									key := "t" + strconv.Itoa(g.start) + "-" + strconv.Itoa(i)
@@ -542,7 +542,7 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 			}
 			// n3a_herdrcards.go: 43f548c6
 			a.n3aHerdrCards(c, p, m)
-			a.d6NoticeActions(c, p, m, streaming) // d6_notice.go: personal-agent approval
+			a.d6NoticeActions(c, p, m, streaming)  // d6_notice.go: personal-agent approval
 			a.d6RoutineChip(c, p, m, streaming, 0) // d6_notice.go: a routine's reply opens its run
 			if wfAt == len(d.groups) {
 				msgWorkedDivider(c, p, d.workedFor)
@@ -561,7 +561,7 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 // chat.showTokenUsage is enabled), then the hover actions. Worked for is
 // the divider above (msgWorkedDivider).
 func (a *App) msgFooter(c *ui.Context, p *theme.Palette, ts *threadState, m *api.Message, d *msgDerived, hovered bool) {
-	row := ui.Row(c).Margin(chatTight, 0, 0, 0).Padding(0, 6.5).GapX(9.75).GapY(2).Wrap().AlignItems(ui.Center).MinHeight(chatToolbar)
+	row := ui.Row(c).Margin(chatTight, 0, 0, 0).Padding(0, 6.5).GapX(9.75).GapY(2).Wrap().AlignItems(ui.Center).MinHeight(touchDim(chatToolbar, 44))
 	row.Children(func() {
 		a.versionNav(c, p, ts, m) // outside the hover actions: it is what says there are other versions
 		a.mzBgAgents(c, p, m)     // mz_tools.go: in place of Worked for
@@ -599,22 +599,27 @@ func msgWorkedDivider(c *ui.Context, p *theme.Palette, dur string) {
 // msgHoverActions is assistantActions without its own margin: copy, read
 // aloud, regenerate, more and the time, fading in on row hover.
 func (a *App) msgHoverActions(c *ui.Context, p *theme.Palette, ts *threadState, m *api.Message, d *msgDerived, hovered bool) {
-	btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
-	row := ui.Row(c).Height(iconBtn).Gap(3.25).AlignItems(ui.Center)
-	toolbarFade(row, hovered || a.msgMenu == m.ID || a.mxMemOpen(m) || a.n3aPickerOpen(m.ID) || a.ltMenuOpen(m.ID))
+	btn := ghostIcon{w: touchDim(iconBtn, 44), radius: radiusXl, icon: touchDim(9.8, 17), fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
+	row := ui.Row(c).Gap(3.25).AlignItems(ui.Center)
+	if touchMode() {
+		row.MinHeight(44).Wrap().Shrink(1)
+	} else {
+		row.Height(iconBtn)
+	}
+	toolbarFade(row, touchMode() || hovered || a.msgMenu == m.ID || a.mxMemOpen(m) || a.n3aPickerOpen(m.ID) || a.ltMenuOpen(m.ID))
 	row.Children(func() {
 		a.msgMemoryButton(c, p, m, btn) // messages_chrome_ext.go; first, as in Electron
 		// n3a_reactions.go
 		a.n3aReactButton(c, p, m, btn)
-		a.ux24ReplyButton(c, p, ts, m, btn) // ux24_reply.go
+		a.ux24ReplyButton(c, p, ts, m, btn)    // ux24_reply.go
 		a.cronPostBackButton(c, p, ts, m, btn) // cron_postback.go
-		a.w4CopyButton(c, p, btn, m)        // w4_text.go: completion text; hidden when empty
+		a.w4CopyButton(c, p, btn, m)           // w4_text.go: completion text; hidden when empty
 		a.msgReadAloud(c, p, btn, m)
 		a.ltButton(c, p, btn, m.ID) // lt_menu.go
 		rb := btn
 		rb.disabled = a.pickModel() == ""
 		if rb.build(c, p, luRotateCcw, a1RegenLabel(rb.disabled)).Clicked() && !rb.disabled {
-			a.regenerate(ts.id, m.ID)
+			a.touchVerify(a1RegenLabel(false), messageText(m), false, func() { a.regenerate(ts.id, m.ID) })
 		}
 		more := btn.build(c, p, luEllipsis, i18n.T("chat.messageMenu.more", "More"))
 		if more.Clicked() {

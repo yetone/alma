@@ -187,7 +187,7 @@ func (a *App) poAction(c *ui.Context, p *theme.Palette, key, model string, text 
 
 	if canUndo {
 		undoLabel := i18n.T("chat.undoOptimizePrompt", "Undo optimization")
-		ub := cmpAction(c.Key("po-undo-"+key), p, undoLabel, false).Width(29.3)
+		ub := cmpAction(c.Key("po-undo-"+key), p, undoLabel, false).Width(touchDim(29.3, touchTarget))
 		if !ub.Hovered() {
 			a.po.undoTipShut = false
 		}
@@ -201,7 +201,7 @@ func (a *App) poAction(c *ui.Context, p *theme.Palette, key, model string, text 
 		}
 		ufg = fadeColor(ub, poUndoFg{}, ufg, hoverDuration)
 		ub.Children(func() {
-			ui.Icon(c, luUndo2).Size(13, 13).TextColor(ufg)
+			cmpActionGlyph(c, luUndo2).TextColor(ufg)
 		})
 		if ub.Clicked() {
 			a.po.undoTipShut = true
@@ -226,7 +226,7 @@ func (a *App) poAction(c *ui.Context, p *theme.Palette, key, model string, text 
 	if loading {
 		tip = i18n.T("chat.optimizePromptCancel", "Optimizing prompt… Click to cancel")
 	}
-	b := cmpAction(c.Key("po-btn-"+key), p, label, disabled).Width(29.3)
+	b := cmpAction(c.Key("po-btn-"+key), p, label, disabled).Width(touchDim(29.3, touchTarget))
 	if !b.Hovered() && !disabled {
 		a.po.tipShut = false
 	}
@@ -242,10 +242,10 @@ func (a *App) poAction(c *ui.Context, p *theme.Palette, key, model string, text 
 	fg = fadeColor(b, poFg{}, fg, hoverDuration)
 	b.Children(func() {
 		if loading {
-			ic := ui.Icon(c, cmpLoader2).Size(13, 13).TextColor(fg)
+			ic := cmpActionGlyph(c, cmpLoader2).TextColor(fg)
 			ic.Spinning(poSpin{}, time.Second)
 		} else {
-			ui.Icon(c, cmpSparkles).Size(13, 13).TextColor(fg)
+			cmpActionGlyph(c, cmpSparkles).TextColor(fg)
 		}
 	})
 	if b.Clicked() && !disabled {
@@ -353,7 +353,7 @@ func (a *App) hdcPromptOptAction(c *ui.Context, p *theme.Palette, paneKey string
 
 	if canUndo {
 		undoLabel := i18n.T("chat.undoOptimizePrompt", "Undo optimization")
-		ub := ghostIcon{w: 22.75, radius: 11.375, icon: 13, fg: p.MutedForeground}.
+		ub := ghostIcon{w: touchDim(22.75, touchTarget), radius: touchDim(11.375, 12), icon: touchDim(13, 18), fg: p.MutedForeground}.
 			build(c.Key("hdc-po-undo"), p, luUndo2, undoLabel)
 		ub.Tooltip(undoLabel)
 		if ub.Clicked() {
@@ -369,7 +369,7 @@ func (a *App) hdcPromptOptAction(c *ui.Context, p *theme.Palette, paneKey string
 	if loading {
 		tip = i18n.T("chat.optimizePromptCancel", "Optimizing prompt… Click to cancel")
 	}
-	b := ui.ButtonBase(c.Key("hdc-po-btn")).Size(22.75, 22.75).Radius(11.375).
+	b := ui.ButtonBase(c.Key("hdc-po-btn")).Size(touchDim(22.75, touchTarget), touchDim(22.75, touchTarget)).Radius(touchDim(11.375, 12)).
 		Justify(ui.Center).AlignItems(ui.Center).Label(label).Disabled(disabled)
 	if !disabled {
 		b.Tooltip(tip)

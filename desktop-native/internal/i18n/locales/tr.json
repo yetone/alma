@@ -378,6 +378,8 @@
     "askAnything": "Her şeyi sorun — dosyalar için @, komutlar için /",
     "expandComposer": "Mesaj kutusunu genişlet",
     "collapseComposer": "Mesaj kutusunu daralt",
+    "touchHideKeyboard": "Klavyeyi gizle",
+    "touchShowKeyboard": "Klavyeyi göster",
     "addMenu": "Dosya ekle ve daha fazlası",
     "scheduledSend": {
       "menu": "Gönderi planla…",

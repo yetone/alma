@@ -162,15 +162,17 @@ func (f *hdsArchSearch) filter(groups []hdsArchGroup, workspaces bool) []hdsArch
 func (a *App) hdsArchiveField(c *ui.Context, p *theme.Palette) {
 	f := &a.hds.arch.find
 	ph := i18n.T("herdr.archive.search", "Search past chats")
-	ui.Row(c.Key("arch-q")).FillWidth().Shrink(0).Height(28).Padding(0, 8.125).Gap(6.5).Radius(radiusMd).
+	ui.Row(c.Key("arch-q")).FillWidth().Shrink(0).Height(sbTouchTarget(28)).Padding(0, 8.125).Gap(6.5).Radius(radiusMd).
 		AlignItems(ui.Center).Background(p.Foreground.Alpha(.04)).Children(func() {
 		ui.Icon(c, luSearch).Size(12, 12).Shrink(0).TextColor(p.MutedForeground)
 		in := ui.TextInputBase(c.Key("q"), &f.q).PlainSelection().Placeholder(ph).PlaceholderColor(p.MutedForeground).Label(ph).
 			TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
-			Grow(1).MinWidth(0).Height(26).Padding(0).Background(ui.Transparent).BorderWidth(0)
+			Grow(1).MinWidth(0).Height(sbTouchTarget(26)).Padding(0).Background(ui.Transparent).BorderWidth(0)
 		if f.focus {
 			f.focus = false
-			in.Focus()
+			if !touchMode() {
+				in.Focus()
+			}
 		}
 		in.OnTextKey(func(k ui.TextKey) bool {
 			if k.Key == ui.KeyEscape && f.q != "" && !k.Composing() {

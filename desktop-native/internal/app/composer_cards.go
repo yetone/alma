@@ -107,6 +107,22 @@ func (h *cmpHover) track(a *App, c *ui.Context, trig ui.Element, in, click bool)
 	g := &a.cmp.cards
 	g.join(h)
 	h.hover = true
+	if touchMode() {
+		// A finger has no stable hover position. Do not let a previous
+		// trigger or a moving pointer open a card under an incoming tap.
+		if a.cmpHeld() {
+			if h.open || h.pres.leaving {
+				cmpCardCut(h)
+			}
+		} else if click {
+			if h.open {
+				cmpCardCut(h)
+			} else {
+				g.take(c, h)
+			}
+		}
+		return
+	}
 	now := c.Now()
 	if in != h.want {
 		h.want = in

@@ -74,7 +74,7 @@ func hdsSmallSwitch(c *ui.Context, p *theme.Palette, on bool) {
 func (a *App) hdsWorktreeRow(c *ui.Context, p *theme.Palette, sel hdsSel, ws herdr.Workspace, open bool) {
 	on := ws.Worktree.On
 	label := i18n.T("herdr.worktree.toggle", "Worktree")
-	b := ui.ButtonBase(c.Key("worktree")).FillWidth().Height(26).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Label(label)
+	b := ui.ButtonBase(c.Key("worktree")).FillWidth().Height(sbTouchTarget(26)).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Label(label)
 	if b.Hovered() {
 		b.Background(p.Muted)
 	}
@@ -1064,10 +1064,10 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 			var ta ui.Element
 			taBox := ui.Box(c.Key("ta-box")).FillWidth()
 			taBox.Children(func() { ta = ui.TextAreaBase(c.Key("ta"), &d.text) })
-			ta.Lines(1, 9).MinHeight(44).FillWidth().
+			ta.Lines(1, 9).MinHeight(touchDim(44, 56)).FillWidth().
 				Placeholder(ph).Label(ph).
 				PlaceholderColor(p.MutedForeground.Alpha(.6)).TextColor(p.Foreground).FontSize(textBody).LineHeight(1.5).
-				Padding(9.75, cmpExpandPad, 3.25, 13).Background(ui.Transparent).BorderWidth(0).
+				Padding(touchDim(9.75, 14), touchDim(cmpExpandPad, 104), 3.25, 13).Background(ui.Transparent).BorderWidth(0).
 				OnPaste(func(t string) bool { return a.hdcPaste(ps, d, t) }).
 				OnTextKey(func(k ui.TextKey) bool {
 					if k.Composing() {
@@ -1091,12 +1091,12 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 							return true
 						}
 					}
-					if k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0 && (!expanded || k.Mods&ui.Cmd != 0) {
+					if k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0 && (!composerMultiline(expanded) || k.Mods&ui.Cmd != 0) {
 						d.text = k.Text()
 						submit()
 						return true
 					}
-					if k.Key == ui.KeyEnter && expanded && k.Mods&^ui.Shift == 0 {
+					if k.Key == ui.KeyEnter && composerMultiline(expanded) && k.Mods&^ui.Shift == 0 {
 						st, en := k.Selection()
 						if s, at, ok := cmpMarkdownListEnter(k.Text(), st, en); ok { // composer_mdlist.go
 							k.SetText(s)
@@ -1116,38 +1116,42 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 			}
 			d.noteCaret(c, ta)
 			d.hdcMarks(c, ta, p, builtins, mSigil) // cmp_marks.go
-			a.cmpExpandHeight(c, ta, exp, 44, false)
+			a.cmpExpandHeight(c, ta, exp, touchDim(44, 56), false)
 			taBox.Children(func() { a.cmpExpandButton(c, p, taBox, card, ta, exp, 6.5) })
 			if d.focus {
 				ta.Focus()
 				d.focus = false
 			}
-			ui.Row(c.Key("tools")).FillWidth().AlignItems(ui.Center).Gap(3.25).Padding(0, 6.5, 6.5, 6.5).Children(func() {
-				attach := ghostIcon{w: 22.75, radius: 11.375, icon: 13, fg: p.Foreground, disabled: len(d.atts) >= hdcMaxAtts}.
-					build(c.Key("attach"), p, hdciPaperclip, i18n.T("herdr.composer.attach", "Attach files"))
-				if attach.Clicked() && len(d.atts) < hdcMaxAtts && a.win != nil {
-					win := a.win
-					go func() {
-						paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Multiple: true})
-						if err != nil {
-							log.Printf("herdr attach files: %v", err)
-							a.update(func() { d.err = err.Error() })
-							return
-						}
-						if len(paths) == 0 {
-							return
-						}
-						a.update(func() { a.hdcAttachPaths(ps, d, paths) })
-					}()
-				}
-				if cr.pending == "" {
-					l := a.hdsLaunchOf(cr, ps.sel.Backend)
-					a.hdsLazyPermChip(c, p, cr, l) // the shield first, as in a running chat's row
-					a.hdsLaunchPickers(c, p, l, cr.busy)
-					a.hdsAccountChip(c, p, cr)
-				}
-				ui.Box(c.Key("spacer")).Grow(1)
-				a.hdcPromptOptAction(c, p, ps.key, d)
+			ui.Row(c.Key("tools")).FillWidth().AlignItems(ui.Center).Gap(touchDim(3.25, 10)).Padding(0, 6.5, 6.5, 6.5).Children(func() {
+				touchToolStrip(c, func() {
+					attach := ghostIcon{w: touchDim(22.75, touchTarget), radius: touchDim(11.375, 12), icon: touchDim(13, 19), fg: p.Foreground, disabled: len(d.atts) >= hdcMaxAtts}.
+						build(c.Key("attach"), p, hdciPaperclip, i18n.T("herdr.composer.attach", "Attach files"))
+					if attach.Clicked() && len(d.atts) < hdcMaxAtts && a.win != nil {
+						win := a.win
+						go func() {
+							paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Multiple: true})
+							if err != nil {
+								log.Printf("herdr attach files: %v", err)
+								a.update(func() { d.err = err.Error() })
+								return
+							}
+							if len(paths) == 0 {
+								return
+							}
+							a.update(func() { a.hdcAttachPaths(ps, d, paths) })
+						}()
+					}
+					if cr.pending == "" {
+						l := a.hdsLaunchOf(cr, ps.sel.Backend)
+						a.hdsLazyPermChip(c, p, cr, l) // the shield first, as in a running chat's row
+						a.hdsLaunchPickers(c, p, l, cr.busy)
+						a.hdsAccountChip(c, p, cr)
+					}
+					if !touchMode() {
+						ui.Box(c.Key("spacer")).Grow(1)
+					}
+					a.hdcPromptOptAction(c, p, ps.key, d)
+				})
 				a.hdcSendButton(c, p, d, false, expanded, submit)
 			})
 		})

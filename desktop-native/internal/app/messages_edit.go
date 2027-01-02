@@ -28,10 +28,20 @@ func (a *App) msgUser(c *ui.Context, p *theme.Palette, ts *threadState, msgs []a
 		// hover; the toolbar holds its place while the turn below folds.
 		// Its last button's own padding hangs over, so that what it shows
 		// ends where the bubble does.
-		bar := a.w5ActRoot(c, turnFoldKey(m), ui.Row(c).Height(chatToolbar).Margin(chatTight, -6.5, 0, 0).Gap(3.25).AlignItems(ui.Center))
+		bar := a.w5ActRoot(c, turnFoldKey(m), ui.Row(c).Margin(chatTight, -6.5, 0, 0).Gap(3.25).AlignItems(ui.Center))
+		if touchMode() {
+			bar.MinHeight(44).Wrap().Justify(ui.End)
+		} else {
+			bar.Height(chatToolbar)
+		}
 		bar.Children(func() {
-			row := ui.Row(c).Height(iconBtn).Gap(3.25).AlignItems(ui.Center)
-			toolbarFade(row, hovered || a.msgMenu == m.ID || a.mxMemOpen(m) || a.n3aPickerOpen(m.ID))
+			row := ui.Row(c).Gap(3.25).AlignItems(ui.Center)
+			if touchMode() {
+				row.MinHeight(44).Wrap().Justify(ui.End).Shrink(1)
+			} else {
+				row.Height(iconBtn)
+			}
+			toolbarFade(row, touchMode() || hovered || a.msgMenu == m.ID || a.mxMemOpen(m) || a.n3aPickerOpen(m.ID))
 			row.Children(func() {
 				at := m.CreatedAt
 				if at == "" {
@@ -42,7 +52,7 @@ func (a *App) msgUser(c *ui.Context, p *theme.Palette, ts *threadState, msgs []a
 						ui.MarkBlock(ui.Text(c, s).FontSize(11).LineHeight(1.4).FontFeatures("tnum").TextColor(p.MutedForeground).Unselectable(), true) // z6: a <span>, no capture candidate
 					})
 				}
-				btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
+				btn := ghostIcon{w: touchDim(iconBtn, 44), radius: radiusXl, icon: touchDim(9.8, 17), fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
 				a.msgMemoryButton(c, p, m, btn) // after the time, as in Electron
 				// n3a_reactions.go
 				a.n3aReactButton(c, p, m, btn)
@@ -75,15 +85,21 @@ func (a *App) msgUser(c *ui.Context, p *theme.Palette, ts *threadState, msgs []a
 					rb := btn
 					rb.disabled = a.pickModel() == ""
 					if rb.build(c, p, luRotateCcw, a1RegenLabel(rb.disabled)).Clicked() && !rb.disabled {
-						if next != nil {
-							a.regenerate(ts.id, next.ID)
-						} else {
-							a.msgRegenerateEnd(ts.id)
-						}
+						a.touchVerify(a1RegenLabel(false), txt, false, func() {
+							if next != nil {
+								a.regenerate(ts.id, next.ID)
+							} else {
+								a.msgRegenerateEnd(ts.id)
+							}
+						})
 					}
 				}
 				if btn.build(c, p, msgIcPencil, i18n.T("common.edit", "Edit")).Clicked() {
-					a.msgStartEdit(ts.id, m)
+					if touchMode() && (a.draft[ts.id] != "" || len(a.cmp.atts[ts.id]) > 0 || a.msgEditing(ts.id) != "") {
+						a.touchVerify(i18n.T("sidebar.contextMenu.discardDraft", "Discard draft"), a.draft[ts.id], true, func() { a.msgStartEdit(ts.id, m) })
+					} else {
+						a.msgStartEdit(ts.id, m)
+					}
 				}
 				more := btn.build(c, p, luEllipsis, i18n.T("chat.messageMenu.more", "More"))
 				if more.Clicked() {
@@ -93,7 +109,7 @@ func (a *App) msgUser(c *ui.Context, p *theme.Palette, ts *threadState, msgs []a
 			})
 			a.versionNav(c, p, ts, m) // outside the hover row, as under a reply (msgFooter)
 			a.n1SteerStatusBadge(c, p, n1SteerDeliveryState(msgs, i, a.generating[ts.id]))
-			a.turnFoldButton(c, p, ts, msgs, i, ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)})
+			a.turnFoldButton(c, p, ts, msgs, i, ghostIcon{w: touchDim(iconBtn, 44), radius: radiusXl, icon: touchDim(9.8, 17), fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)})
 		})
 	})
 }
@@ -243,7 +259,7 @@ func (a *App) msgResendEdit(text string) bool {
 	copy(send, parts)
 	// fa1_edit.go: the composer's selections
 	payload := a.fa1EditPayload(threadID, id, text, send)
-	n3aReplyPut(payload, rt) // n3a_state.go
+	n3aReplyPut(payload, rt)                                                 // n3a_state.go
 	resend := a.ux34Sender(threadID, a.socket, "generate_response", payload) // ux34_side_agent.go
 	go func() {
 		err := resend()
@@ -275,9 +291,14 @@ func (a *App) msgEditBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 			ui.Icon(c, msgIcPencil).Size(13, 13).TextColor(p.Foreground)
 			ui.Text(c, i18n.T("chat.editMode", "Edit")).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
 		})
-		x := ghostIcon{w: 19.5, radius: 9.75, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.Muted}
+		x := ghostIcon{w: touchDim(19.5, 44), radius: touchDim(9.75, 12), icon: touchDim(13, 18), fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.Muted}
 		if x.build(c, p, luX, i18n.T("common.cancel", "Cancel")).Clicked() {
-			a.msgCancelEdit()
+			id := a.msgEditing(ts.id)
+			a.touchVerify(i18n.T("sidebar.contextMenu.discardDraft", "Discard draft"), a.draft[ts.id], true, func() {
+				if id != "" && a.msgEditing(ts.id) == id {
+					a.msgCancelEdit()
+				}
+			})
 		}
 	})
 }
@@ -312,7 +333,7 @@ func (a *App) msgSuggestions(c *ui.Context, p *theme.Palette, ts *threadState) {
 		return
 	}
 	list := a.msgSuggestionList(ts)
-	if a.sgFirst(ts.id) != "" {
+	if !touchMode() && a.sgFirst(ts.id) != "" {
 		list = list[1:] // the empty box shows it (ux_sg_ghost.go)
 	}
 	if len(list) == 0 {
@@ -334,7 +355,10 @@ func (a *App) msgSuggestions(c *ui.Context, p *theme.Palette, ts *threadState) {
 // ease-out; its text is Markdown limited to strong, em and code.
 func (a *App) msgSuggestionChip(c *ui.Context, p *theme.Palette, text string) {
 	b := ui.ButtonBase(c).Label(msgPlainInline(text)).Padding(4.875, 13).Radius(999).AlignItems(ui.Center).Justify(ui.Center)
-	hov := b.Hovered()
+	if touchMode() {
+		b.MinHeight(touchTarget).Padding(8, 16)
+	}
+	hov := b.Hovered() || b.TouchHighlighted()
 	d := 200 * time.Millisecond
 	bg, border, fg := p.Muted.Alpha(.5), p.Border.Alpha(.4), p.Foreground.Alpha(.8)
 	if hov {
@@ -345,7 +369,11 @@ func (a *App) msgSuggestionChip(c *ui.Context, p *theme.Palette, text string) {
 	fg = fadeColor(b, fgKey{}, fg, d)
 	b.Background(bg).Border(1, border)
 	if b.Clicked() && !a.generating[a.current] {
-		a.send(text) // w4: the raw suggestion, Markdown included (suggestion.tsx)
+		if touchMode() {
+			a.touchDraft(a.current, text)
+		} else {
+			a.send(text)
+		} // w4: the raw suggestion, Markdown included (suggestion.tsx)
 	}
 	b.Children(func() {
 		var spans []ui.Span

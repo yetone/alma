@@ -175,7 +175,7 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 			} else if _, herdrOn := a.hdsShownUse(); herdrOn {
 				// Its room is kept on the other sides: the tabs must not
 				// move on a switch (Discord: sukkk).
-				ui.Box(c.Key("filter-room")).Size(mgIconBtn, mgIconBtn).Shrink(0)
+				ui.Box(c.Key("filter-room")).Size(sbTouchTarget(mgIconBtn), sbTouchTarget(mgIconBtn)).Shrink(0)
 			}
 		})
 	})
@@ -255,7 +255,7 @@ func (a *App) hdsTabs(c *ui.Context, p *theme.Palette, r *App, side, waiting, al
 		// The segments sit over the thumb: absolute children paint
 		// above the ones in flow, so they are a layer of their own
 		// over a spacer that gives the group its height.
-		ui.Box(c.Key("room")).FillWidth().Height(22.75)
+		ui.Box(c.Key("room")).FillWidth().Height(sbTouchTarget(22.75))
 		tx, tW := hdsThumbSpan(rects, n, thumbAt)
 		thumb := ui.Box(c.Key("thumb")).Absolute().Left(2).Top(2).Bottom(2).Width(tW).Radius(8)
 		switch {
@@ -276,7 +276,7 @@ func (a *App) hdsTabs(c *ui.Context, p *theme.Palette, r *App, side, waiting, al
 		}
 		thumb.Translate(tx, 0)
 		row := ui.Row(c.Key("segs")).Absolute().Left(2).Top(2).Right(2).Bottom(2)
-		if !track {
+		if !track && !touchMode() {
 			// Closer together, the words still start on the rows' line.
 			row.Gap(hdsSegGap).PaddingStart(hdsSegPad - fit.pad)
 		}
@@ -288,6 +288,9 @@ func (a *App) hdsTabs(c *ui.Context, p *theme.Palette, r *App, side, waiting, al
 				}
 				b := a.hdsSegment(c, p, side, d, fit.pad, fit.bare[i])
 				switch {
+				case touchMode():
+					// Keep equal tap areas even with long translated labels.
+					b.Grow(1).Shrink(1).Basis(0).PaddingX(2)
 				case track && fit.even:
 					b.Grow(1).Basis(0)
 				case track:
@@ -426,7 +429,7 @@ func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, cur int, d hdsSegDef, 
 	if a.hdsTrackOn() {
 		over = 0
 	}
-	b := ui.ButtonBase(c.Key(d.key)).Height(22.75).MinWidth(0).Shrink(0).Padding(0, pad+over, 0, pad).Justify(ui.Center).AlignItems(ui.Center).
+	b := ui.ButtonBase(c.Key(d.key)).Height(sbTouchTarget(22.75)).MinWidth(0).Shrink(0).Padding(0, pad+over, 0, pad).Justify(ui.Center).AlignItems(ui.Center).
 		Radius(8).Label(d.label)
 	if bare {
 		szTitleTip(c, p, b, d.label) // z6: title=, the system tooltip

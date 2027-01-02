@@ -91,7 +91,7 @@ func ux58Ends(items []herdr.ChatItem, working bool) map[string]ux58End {
 
 // ux58Copy is the copy button: a check and green for a moment once it has.
 func (a *App) ux58Copy(c *ui.Context, p *theme.Palette, key, text string) {
-	btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5), dur: 200 * time.Millisecond}
+	btn := ghostIcon{w: touchDim(iconBtn, 44), radius: radiusXl, icon: touchDim(9.8, 17), fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5), dur: 200 * time.Millisecond}
 	icon := luCopy
 	if a.ux21Copied(c, key) {
 		btn.fg, btn.scale, icon = ui.Hex("#709476"), 1.1, luCheck
@@ -125,10 +125,13 @@ func (a *App) ux58ReplyActions(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, i
 	}
 	mm := &a.hdcSt().msgMenu
 	acts := ui.Row(c.Key("acts")).Gap(3.25).AlignItems(ui.Center)
+	if touchMode() {
+		acts.Wrap().Shrink(1)
+	}
 	if ps != nil && ps.readOnly {
-		toolbarFade(acts, hovered || a.ux21Copied(c, copyKey) || a.hdcTTSActive(ttsKey) || a.ltMenuOpen(ltKey))
+		toolbarFade(acts, touchMode() || hovered || a.ux21Copied(c, copyKey) || a.hdcTTSActive(ttsKey) || a.ltMenuOpen(ltKey))
 		acts.Children(func() {
-			btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
+			btn := ghostIcon{w: touchDim(iconBtn, 44), radius: radiusXl, icon: touchDim(9.8, 17), fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
 			a.ux58Copy(c, p, copyKey, text)
 			a.hdcReadAloud(c, p, btn, ttsKey, text)
 			a.ltButton(c, p, btn, ltKey) // lt_menu.go
@@ -140,9 +143,9 @@ func (a *App) ux58ReplyActions(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, i
 		})
 		return
 	}
-	toolbarFade(acts, hovered || a.ux21Copied(c, copyKey) || a.hdcTTSActive(ttsKey) || mm.open == menuKey || a.ltMenuOpen(ltKey))
+	toolbarFade(acts, touchMode() || hovered || a.ux21Copied(c, copyKey) || a.hdcTTSActive(ttsKey) || mm.open == menuKey || a.ltMenuOpen(ltKey))
 	acts.Children(func() {
-		btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
+		btn := ghostIcon{w: touchDim(iconBtn, 44), radius: radiusXl, icon: touchDim(9.8, 17), fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
 		if reply != nil {
 			if btn.build(c.Key("ux58-reply"), p, n3aIcReply, i18n.T("chat.reply.action", "Reply")).Clicked() {
 				reply()
@@ -152,7 +155,7 @@ func (a *App) ux58ReplyActions(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, i
 		a.hdcReadAloud(c, p, btn, ttsKey, text)
 		a.ltButton(c, p, btn, ltKey) // lt_menu.go
 		canRewind := ps != nil && hdcRewindable(ps.sel) && turnUser != nil
-		if canRewind {
+		if canRewind && !touchMode() {
 			busy := a.hdcSt().draft(ps.key).sending
 			rb := btn
 			rb.disabled = busy
@@ -207,7 +210,13 @@ func (a *App) ux58Footer(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id stri
 			ux58WorkedDivider(c, p, e.worked)
 		}
 		// The changes stat lasts; actions fade in after it on hover, so nothing moves.
-		ui.Row(c.Key("ux58-foot")).Height(chatToolbar).Gap(3.25).AlignItems(ui.Center).Children(func() {
+		foot := ui.Row(c.Key("ux58-foot")).Gap(3.25).AlignItems(ui.Center)
+		if touchMode() {
+			foot.MinHeight(44).Wrap()
+		} else {
+			foot.Height(chatToolbar)
+		}
+		foot.Children(func() {
 			if changes != nil {
 				changes()
 			}
@@ -265,19 +274,19 @@ func ux58WorkedDivider(c *ui.Context, p *theme.Palette, d time.Duration) {
 func (a *App) ux58UserActs(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem, hovered bool) {
 	key := "ux58u:" + it.ID
 	mm := &a.hdcSt().msgMenu
-	row := ui.Row(c.Key("ux58-user")).Height(chatToolbar).Gap(3.25).AlignItems(ui.Center).Margin(0, -3.25, 0, 0)
+	row := ui.Row(c.Key("ux58-user")).Height(touchDim(chatToolbar, 44)).Gap(3.25).AlignItems(ui.Center).Margin(0, -3.25, 0, 0)
 	if ps != nil && ps.readOnly {
-		toolbarFade(row, hovered || a.ux21Copied(c, key))
+		toolbarFade(row, touchMode() || hovered || a.ux21Copied(c, key))
 		row.Children(func() {
 			ux58Time(c, p, it.Time)
 			a.ux58Copy(c, p, key, hdcUserText(it.Text))
 		})
 		return
 	}
-	toolbarFade(row, hovered || a.ux21Copied(c, key) || mm.open == key)
+	toolbarFade(row, touchMode() || hovered || a.ux21Copied(c, key) || mm.open == key)
 	row.Children(func() {
 		ux58Time(c, p, it.Time)
-		btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
+		btn := ghostIcon{w: touchDim(iconBtn, 44), radius: radiusXl, icon: touchDim(9.8, 17), fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
 		var reply func()
 		if ps != nil && hdcCiteItemText(it) != "" {
 			reply = func() { a.hdcCiteReply(a.hdcSt(), ps, it) }
@@ -289,7 +298,7 @@ func (a *App) ux58UserActs(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *h
 		a.ux58Copy(c, p, key, text)
 		sent := !strings.HasPrefix(it.ID, "sending:") && !it.Queued
 		canRewind := ps != nil && hdcRewindable(ps.sel) && sent
-		if canRewind {
+		if canRewind && !touchMode() {
 			busy := a.hdcSt().draft(ps.key).sending
 			rb := btn
 			rb.disabled = busy

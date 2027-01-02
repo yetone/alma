@@ -8,6 +8,7 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
+
 // The collapse motion is magpie's sidebar morph (--morph-t .32s,
 // --morph-ease cubic-bezier(.42,0,.58,1)): the layer, the main pane's
 // margin and the card's opacity move as one.
@@ -72,7 +73,7 @@ func (a *App) sbClusterRest(open bool) float32 {
 		// traffic lights hold the left end anyway; on Windows and Linux
 		// nothing does, and a cluster pushed right left the corner empty,
 		// as if kept for traffic lights (Discord: WuSix).
-		return max(rest, a.sb.width-sbClusterEndPad-sbClusterW)
+		return max(rest, a.sb.width-sbClusterEndPad-sbClusterWidth())
 	}
 	return rest
 }
@@ -157,7 +158,7 @@ func (a *App) sbTopBarStart() float32 {
 		return max(8+2*(iconBtn+sbClusterGap)+2-a.sb.fv.mainLeft, 3)
 	}
 	if sbNavInCluster() {
-		return max(a.sb.fv.clusterX+sbClusterW+10-a.sb.fv.mainLeft, 12)
+		return max(a.sb.fv.clusterX+sbClusterWidth()+10-a.sb.fv.mainLeft, 12)
 	}
 	return max(a.sb.fv.clusterX+91-a.sb.fv.mainLeft, 3)
 }
@@ -174,13 +175,20 @@ const (
 	sbClusterW = 5*iconBtn + 4*sbClusterGap
 )
 
+// Five square hit areas also determine the header inset and minimum
+// sidebar width. Leave the compact themed title bands alone.
+func sbClusterButtonSize() float32 {
+	return touchTitleSize(iconBtn)
+}
+func sbClusterWidth() float32 { return 5*sbClusterButtonSize() + 4*sbClusterGap }
+
 // sbChrome is the toggle, search and new-chat cluster over the window,
 // moving with the layer: the toggle's PanelLeftDashed turns 180° as the
 // sidebar closes, and carries a sky dot while chats are unread.
 func (a *App) sbChrome(c *ui.Context, p *theme.Palette) {
 	s := &a.sb
 	menuP := p // a menu opened from the band is drawn on its own paper, not on the band
-	top := w3Num(chromeTop, 3.625)
+	top := touchTitleTop(w3Num(chromeTop, 3.625))
 	op := float32(1)
 	if qq2006On() {
 		// The open panel's title has its own controls (qq2006_panel.go);
@@ -347,17 +355,17 @@ var sbIconBinding = map[string]string{
 // sbIconButton is headerButton with a turnable icon.
 func (a *App) sbIconButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, rot float32) ui.Element {
 	aria, tip := a.a1SbTip(label) // a1_main.go
-	b := ui.ButtonBase(c.Key(label)).Size(iconBtn, iconBtn).Radius(radiusXl).Label(aria).Justify(ui.Center).AlignItems(ui.Center)
+	b := ui.ButtonBase(c.Key(label)).Size(sbClusterButtonSize(), sbClusterButtonSize()).Radius(radiusXl).Label(aria).Justify(ui.Center).AlignItems(ui.Center)
 	if k, ok := a.palBinding(sbIconBinding[label]); ok {
 		a1KbdTip(c, p, b, tip, k) // a1_main.go
 	} else {
 		b.Tooltip(tip)
 	}
-	hovered := b.Hovered()
+	hovered := b.Hovered() || b.TouchHighlighted()
 	if hovered {
 		b.Background(p.Muted)
 	}
-	mgPress(b, .9, b.Pressed())
+	mgPress(b, .9, touchPressed(b))
 	o := float32(0.6)
 	if hovered {
 		o = 1
@@ -368,7 +376,7 @@ func (a *App) sbIconButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, label 
 		b.Opacity(o)
 	}
 	b.Children(func() {
-		ic := ui.Icon(c, icon).Size(iconSize, iconSize).TextColor(p.Foreground)
+		ic := ui.Icon(c, icon).Size(touchDim(iconSize, 18), touchDim(iconSize, 18)).TextColor(p.Foreground)
 		if rot != 0 {
 			ic.Rotate(rot)
 		}

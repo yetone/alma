@@ -446,6 +446,7 @@ func (a *App) ux28RowButton(c *ui.Context, p, menuP *theme.Palette, t *api.Threa
 	ui.PopoverBase(c, b, &keep, func(panel ui.Element) {
 		menuPanel(panel, menuP, 200)
 		panel.AttachTo(b, ui.AnchorTopRight, ui.AnchorBottomRight).Margin(4, 0, 0, 0)
+		touchMenuCapture(panel, sz.rowOpen)
 		v := sz.rowPres.progress(panel, sz.rowOpen, radixDuration, ui.CubicBezier(.23, 1, .32, 1))
 		sc := .95 + .05*v
 		panel.TransformOrigin(1, 0).Opacity(v).Scale(sc, sc)
@@ -490,9 +491,10 @@ func (a *App) ux28Pill(c *ui.Context, p *theme.Palette) {
 	}
 	c.After(minTick)
 	ui.PopoverBase(c, b, &keep, func(panel ui.Element) {
-		menuPanel(panel, p, 280).MaxHeight(360)
+		menuPanel(panel, p, 280).MaxHeight(sbShelfRoom(b, 360))
 		panel.AttachTo(b, ui.AnchorTopLeft, ui.AnchorBottomLeft).Margin(0, 0, 6.5, 0)
 		// Grows up out of the pill: ease-out in, the same out, 150ms.
+		touchMenuCapture(panel, sz.open)
 		v := sz.pres.progress(panel, sz.open, radixDuration, ui.CubicBezier(.23, 1, .32, 1))
 		sc := .95 + .05*v
 		panel.TransformOrigin(0, 1).Opacity(v).Scale(sc, sc)
@@ -526,7 +528,7 @@ func (a *App) ux28Row(c *ui.Context, p *theme.Palette, t *api.Thread, now time.T
 	} else {
 		sub = i18n.T("herdr.snooze.wakesIn", "Snoozed · wakes in {{in}}", "in", snoozeCountdown(until, now))
 	}
-	r := ui.ButtonBase(c.Key("sz-"+id)).MinHeight(34).Radius(radiusSm).Padding(4.875, 6.5).Gap(6.5).AlignItems(ui.Center).Label(title)
+	r := ui.ButtonBase(c.Key("sz-"+id)).MinHeight(sbTouchHeight(34)).Radius(radiusSm).Padding(4.875, 6.5).Gap(6.5).AlignItems(ui.Center).Label(title)
 	hov := r.Hovered()
 	if hov || r.FocusVisible() {
 		r.Background(p.Muted)
@@ -540,20 +542,21 @@ func (a *App) ux28Row(c *ui.Context, p *theme.Palette, t *api.Thread, now time.T
 		if limitSnooze {
 			lbl := i18n.T("herdr.snooze.resumeNow", "Resume now")
 			w := ui.ButtonBase(c.Key("resume")).Shrink(0).Padding(1.625, 6.5).Radius(999).Label(lbl)
-			if w.Hovered() {
+			sbShelfAction(w)
+			if w.Hovered() || touchMode() && touchPressed(w) {
 				w.Background(p.Foreground.Alpha(0.08))
 			}
-			w.Opacity(boolf(hov || w.FocusVisible()))
+			w.Opacity(boolf(touchMode() || hov || w.FocusVisible()))
 			w.Children(func() {
 				ui.Text(c, lbl).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
 			})
 			wake = w.Clicked()
 			xLbl := i18n.T("herdr.snooze.cancel", "Cancel snooze")
-			xb := ui.ButtonBase(c.Key("cancel")).Size(20, 20).Radius(999).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(xLbl).Tooltip(xLbl)
+			xb := ui.ButtonBase(c.Key("cancel")).Size(sbTouchTarget(20), sbTouchTarget(20)).Radius(999).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(xLbl).Tooltip(xLbl)
 			if xb.Hovered() {
 				xb.Background(p.Foreground.Alpha(0.08))
 			}
-			xb.Opacity(boolf(hov || xb.FocusVisible()))
+			xb.Opacity(boolf(touchMode() || hov || xb.FocusVisible()))
 			xb.Children(func() {
 				ui.Icon(c, hdsIX).Size(11, 11).TextColor(p.MutedForeground)
 			})
@@ -561,10 +564,11 @@ func (a *App) ux28Row(c *ui.Context, p *theme.Palette, t *api.Thread, now time.T
 		} else {
 			lbl := i18n.T("sidebar.snooze.wake", "Wake now")
 			w := ui.ButtonBase(c.Key("wake")).Shrink(0).Padding(1.625, 6.5).Radius(999).Label(lbl)
-			if w.Hovered() {
+			sbShelfAction(w)
+			if w.Hovered() || touchMode() && touchPressed(w) {
 				w.Background(p.Foreground.Alpha(0.08))
 			}
-			w.Opacity(boolf(hov || w.FocusVisible()))
+			w.Opacity(boolf(touchMode() || hov || w.FocusVisible()))
 			w.Children(func() {
 				ui.Text(c, lbl).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
 			})

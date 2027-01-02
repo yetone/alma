@@ -209,8 +209,9 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 	}
 	unread := a.ux42Unread()
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
+		touchMenuCapture(panel, open, trig)
 		panel.Margin(0, 0, 4, 0)
-		popShadow(panel.Width(234).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border), p)
+		popShadow(panel.Width(touchDim(234, 300)).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border), p)
 		st.pres.radix(panel, open, 0, slide, 0, 1)
 		panel.Children(func() {
 			ui.Row(c).Padding(0, 9.75).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
@@ -218,8 +219,8 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 				ph := i18n.T("workspace.searchProjects", "Search projects…")
 				in := ui.TextInputBase(c.Key("ux42-search"), &st.q).PlainSelection().Placeholder(ph).Label(ph).
 					PlaceholderColor(p.MutedForeground).TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
-					Grow(1).Height(32.5).Padding(0, 6.5).Background(ui.Transparent).BorderWidth(0)
-				if !st.focused {
+					Grow(1).Height(sbTouchTarget(32.5)).Padding(0, 6.5).Background(ui.Transparent).BorderWidth(0)
+				if !st.focused && !touchMode() {
 					in.Focus()
 					st.focused = true
 				}
@@ -249,7 +250,15 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 					FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 				return
 			}
-			ui.Scroll(c.Key("ux42-list")).MaxHeight(360).Padding(3.25).Children(func() {
+			listH := float32(360)
+			if touchMode() {
+				room := sbShelfRoom(trig, 480) - sbTouchButton - 4
+				if len(unread) > 0 {
+					room -= sbTouchButton + 8
+				}
+				listH = max(sbTouchRow, min(room, listH))
+			}
+			ui.Scroll(c.Key("ux42-list")).MaxHeight(listH).Padding(3.25).Children(func() {
 				projects := false
 				for i, id := range ids {
 					spID, isSpace := strings.CutPrefix(id, "space:")
@@ -279,7 +288,10 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 						}
 					}
 					it := ui.ButtonBase(c.Key("ux42-"+id)).Padding(4.875, 6.5).Gap(6.5).Radius(radiusSm).AlignItems(ui.Center).Label(name)
-					if i == st.hi {
+					if touchMode() {
+						it.MinHeight(sbTouchRow).PaddingY(sbTouchPadY).Shrink(0)
+					}
+					if i == st.hi || touchMode() && touchPressed(it) {
 						it.Background(p.Muted)
 					}
 					hov := it.Hovered()
@@ -293,7 +305,7 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 						if id == "" && len(unread) > 0 || isSpace && ux42SpaceUnread(names[spID], unread) || isProject && unread[id] {
 							ui.Box(c).Size(6, 6).Radius(3).Background(sbNewsInk(p)).Shrink(0)
 						}
-						if isSpace && (hov || st.armed == spID) {
+						if isSpace && (touchMode() || hov || st.armed == spID) {
 							acted = a.ux42SpaceActions(c, p, names[spID])
 							return
 						}
@@ -308,8 +320,11 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 								ui.Text(c, tag).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Shrink(0)
 							}
 						}
+						if touchMode() && isProject && (id != sbUncat || len(names) > 0) {
+							acted = sbTouchMore(c, p, name, func(_, _ float32) { st.menu = id })
+						}
 						if isProject && cur == nil {
-							acted = a.ux42Check(c, p, id, name, on, hov || i == st.hi || !all)
+							acted = a.ux42Check(c, p, id, name, on, touchMode() || hov || i == st.hi || !all) || acted
 							return
 						}
 						op := float32(0)
@@ -324,7 +339,7 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 					if isProject && st.menu == id {
 						a.ux42SpaceMenu(c, p, it, id)
 					}
-					if isSpace && !hov && st.armed == spID && !acted {
+					if isSpace && !touchMode() && !hov && st.armed == spID && !acted {
 						st.armed = ""
 					}
 					if it.Clicked() && open && !acted {
@@ -336,7 +351,8 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 				ft := ui.Row(c).Padding(3.25).BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
 				ft.Children(func() {
 					mb := ui.ButtonBase(c.Key("ux42-markread")).Grow(1).Padding(4.875, 6.5).Gap(6.5).Radius(radiusSm).AlignItems(ui.Center).Label(ux42MarkAllLabel())
-					if mb.Hovered() {
+					sbShelfAction(mb)
+					if mb.Hovered() || touchMode() && touchPressed(mb) {
 						mb.Background(p.Muted)
 					}
 					mb.Children(func() {
@@ -366,7 +382,7 @@ func (a *App) ux42Check(c *ui.Context, p *theme.Palette, id, name string, on, sh
 	if on {
 		label = i18n.T("sidebar.contextMenu.filterDrop", "Take {{name}} out of the filter", "name", name)
 	}
-	b := ui.ButtonBase(c.Key("ux42-chk-"+id)).Size(19.5, 19.5).Radius(radiusSm).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Label(label).Tooltip(label)
+	b := ui.ButtonBase(c.Key("ux42-chk-"+id)).Size(sbTouchTarget(19.5), sbTouchTarget(19.5)).Radius(radiusSm).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Label(label).Tooltip(label)
 	hov := b.Hovered()
 	b.Children(func() {
 		box := ui.Box(c).Size(13, 13).Radius(3.25).Justify(ui.Center).AlignItems(ui.Center)
@@ -400,8 +416,9 @@ func (a *App) ux42SpaceMenu(c *ui.Context, p *theme.Palette, row ui.Element, pro
 	in := a.ux72SpaceOf(project)
 	ui.PopoverBase(c, row, &shown, func(panel ui.Element) {
 		panel.AttachTo(row, ui.AnchorEnd, ui.AnchorStart).MarginStart(6)
-		popShadow(panel.Width(176).Padding(3.25).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border), p)
-		panel.Children(func() {
+		touchMenuCapture(panel, st.menu == project)
+		popShadow(panel.Width(touchDim(176, 208)).Padding(3.25).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border), p)
+		body := func() {
 			if project != sbUncat && sbMenuItem(c, p, "ux73-rename", luPencil, p.MutedForeground, i18n.T("sidebar.contextMenu.rename", "Rename"), p.Foreground, nil).Clicked() && st.menu == project {
 				st.editing, st.edit, st.editFocused, st.armed = "proj:"+project, a.ux42Name(project), false, ""
 				st.menu = ""
@@ -428,7 +445,14 @@ func (a *App) ux42SpaceMenu(c *ui.Context, p *theme.Palette, row ui.Element, pro
 					st.menu = ""
 				}
 			}
-		})
+		}
+		if touchMode() {
+			panel.Children(func() {
+				ui.Scroll(c.Key("workspaces")).FillWidth().MaxHeight(max(sbTouchButton, mrCtxMaxH(c)-10)).Children(body)
+			})
+		} else {
+			panel.Children(body)
+		}
 	})
 	if !shown {
 		st.menu = ""
@@ -440,7 +464,7 @@ func (a *App) ux42SpaceMenu(c *ui.Context, p *theme.Palette, row ui.Element, pro
 func (a *App) ux42SpaceActions(c *ui.Context, p *theme.Palette, sp ux72Space) bool {
 	st := &ux42
 	btn := func(key string, icon *ui.SVG, label string, fg, bg ui.Color) bool {
-		b := ui.ButtonBase(c.Key(key)).Size(19.5, 19.5).Radius(radiusSm).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Label(label).Tooltip(label)
+		b := ui.ButtonBase(c.Key(key)).Size(sbTouchTarget(19.5), sbTouchTarget(19.5)).Radius(radiusSm).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Label(label).Tooltip(label)
 		if b.Hovered() && bg == (ui.Color{}) {
 			bg = p.Foreground.Alpha(0.08)
 		}
@@ -479,7 +503,7 @@ func (a *App) ux42EditRow(c *ui.Context, p *theme.Palette) {
 	ui.Row(c.Key("ux42-edit-row")).Padding(1.625, 3.25).Gap(6.5).AlignItems(ui.Center).Children(func() {
 		in := ui.TextInputBase(c.Key("ux42-edit"), &st.edit).Placeholder(ph).Label(ph).
 			PlaceholderColor(p.MutedForeground).TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
-			Grow(1).Height(26).Padding(0, 6.5).Radius(radiusSm).Background(p.Background).Border(1, p.Ring)
+			Grow(1).Height(sbTouchTarget(26)).Padding(0, 6.5).Radius(radiusSm).Background(p.Background).Border(1, p.Ring)
 		if !st.editFocused {
 			in.Focus()
 			st.editFocused = true

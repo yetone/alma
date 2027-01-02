@@ -44,7 +44,7 @@ func (a *App) sgFirst(key string) string {
 
 // sgPlaceholder shows the suggestion, with the key that takes it.
 func (a *App) sgPlaceholder(ph, key string) string {
-	if g := a.sgGhost(key, a.draft[key]); g != "" {
+	if g := a.sgGhost(key, a.draft[key]); !touchMode() && g != "" {
 		return g + "   Tab ⇥"
 	}
 	return ph

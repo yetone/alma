@@ -26,6 +26,13 @@ func LastInput() time.Time {
 // event handles a surface event on the main thread. It reports whether
 // an element takes files dragged over or dropped at the event's position.
 func (rt *engine) event(ev platform.SurfaceEvent) (taken bool) {
+	if ev.Kind == platform.TouchHitTest {
+		// The finger has not committed to a tap. A hover could reveal a
+		// different control, and a press could already open a menu.
+		rt.fromWindow(&ev)
+		*ev.Touch = rt.touchTarget(float32(ev.X), float32(ev.Y))
+		return true
+	}
 	if ev.Kind == platform.SurfaceCommandEnabled {
 		// A menu asking about its item changes nothing.
 		return rt.commandEnabled(ev.Text)
@@ -71,13 +78,35 @@ func (rt *engine) event(ev platform.SurfaceEvent) (taken bool) {
 	case platform.PointerMove:
 		rt.endStrayDataDrag() // alma patch
 		rt.pointerMove(x, y)
+	case platform.TouchHighlight:
+		rt.touchHighlight = ev.ID
+		if ev.ID != 0 {
+			rt.pointerIn = false
+			rt.setHover(nil)
+		}
+		rt.requestFrame()
+	case platform.TouchDismiss:
+		// Only PressedOutside needs the press. In particular leave focus
+		// and the actions of the control under the finger untouched.
+		rt.fingerAt(x, y)
+		var id uint64
+		if chain := rt.hitChain(x, y); len(chain) > 0 {
+			id = chain[0]
+		}
+		rt.downs = append(rt.downs, id)
+		rt.requestFrame()
 	case platform.PointerDown:
 		rt.endStrayDataDrag() // alma patch
 		rt.pointerMove(x, y)
-		rt.pointerDown(x, y, ev.Button, Modifiers(ev.Mods), ev.Clicks)
+		rt.pointerDown(x, y, ev.Button, Modifiers(ev.Mods), ev.Clicks, ev.Touch != nil)
 	case platform.PointerUp:
 		rt.pointerMove(x, y)
 		rt.pointerUp(ev.Button, ev.Clicks)
+	case platform.TouchDragEnd:
+		rt.pointerMove(x, y)
+		rt.releasePointer(ev.Button, ev.Clicks, false)
+	case platform.TouchDragCancel:
+		rt.cancelTouchDrag()
 	case platform.WebViewPress:
 		rt.webViewPress(x, y, ev.Button)
 	case platform.PointerLeave:
@@ -90,14 +119,20 @@ func (rt *engine) event(ev platform.SurfaceEvent) (taken bool) {
 			rt.requestFrame()
 		}
 	case platform.PointerScroll:
-		if rt.pressed != nil || !rt.pointerIn || x != rt.pointerX || y != rt.pointerY || !rt.scrolling(rt.now()) {
+		if ev.Touch != nil {
+			rt.fingerAt(x, y)
+		} else if rt.pressed != nil || !rt.pointerIn || x != rt.pointerX || y != rt.pointerY || !rt.scrolling(rt.now()) {
 			// alma patch: the pointer resting in a gesture leaves the
 			// hover where it was (rehover).
 			rt.pointerMove(x, y)
 		}
 		rt.scroll(float32(ev.DX), float32(ev.DY), Modifiers(ev.Mods), ev.Precise, ev.Momentum, ev.Phase)
 	case platform.PointerZoom:
-		rt.pointerMove(x, y)
+		if ev.Touch != nil {
+			rt.fingerAt(x, y)
+		} else {
+			rt.pointerMove(x, y)
+		}
 		rt.zoom(float32(ev.Scale), Modifiers(ev.Mods))
 	case platform.KeyPressed:
 		rt.modsChanged(Modifiers(ev.Mods))
@@ -125,6 +160,7 @@ func (rt *engine) event(ev platform.SurfaceEvent) (taken bool) {
 		rt.blinkStart = rt.now()
 		rt.focusChanged()
 	case platform.SurfaceBlur:
+		rt.touchHighlight = 0
 		rt.windowFocused = false
 		if rt.buttonHeld { // alma patch
 			rt.buttonHeld = false
@@ -388,7 +424,7 @@ func (rt *engine) pointerMove(x, y float32) {
 
 const interactive = flagClickable | flagFocusable | flagEditable | flagSelectable | flagDragWindow | flagDraggable | flagTrackPointer
 
-func (rt *engine) pointerDown(x, y float32, button int, mods Modifiers, clicks int) {
+func (rt *engine) pointerDown(x, y float32, button int, mods Modifiers, clicks int, direct bool) {
 	if rt.auto.id != 0 {
 		// alma patch: a press stops middle-button autoscroll, and does
 		// nothing else, as in browsers.
@@ -475,7 +511,7 @@ func (rt *engine) pointerDown(x, y float32, button int, mods Modifiers, clicks i
 	if button == 0 && target.flags&flagDragWindow != 0 && target.flags&(interactive&^flagDragWindow) == 0 {
 		if clicks == 2 {
 			rt.host.titleBarDoubleClicked()
-		} else {
+		} else if !direct {
 			rt.host.startDrag()
 		}
 		return
@@ -507,7 +543,7 @@ func (rt *engine) endDown() {
 	for len(rt.ups) > 0 {
 		up := rt.ups[0]
 		rt.ups = rt.ups[1:]
-		rt.pointerUp(up[0], up[1])
+		rt.releasePointer(up.button, up.clicks, up.allowClick)
 	}
 }
 
@@ -532,8 +568,17 @@ func (rt *engine) countPress(chain []uint64, target, h *state, n int) int {
 }
 
 func (rt *engine) pointerUp(button, clicks int) {
+	rt.releasePointer(button, clicks, true)
+}
+
+type deferredPointerUp struct {
+	button, clicks int
+	allowClick     bool
+}
+
+func (rt *engine) releasePointer(button, clicks int, allowClick bool) {
 	if rt.downing > 0 {
-		rt.ups = append(rt.ups, [2]int{button, clicks})
+		rt.ups = append(rt.ups, deferredPointerUp{button, clicks, allowClick})
 		return
 	}
 	if button == 0 {
@@ -591,7 +636,11 @@ func (rt *engine) pointerUp(button, clicks int) {
 	if rt.selection.dragging {
 		rt.moveTextSelection(rt.pointerX, rt.pointerY)
 		rt.selection.dragging = false
-		rt.releaseThrough()
+		if allowClick {
+			rt.releaseThrough()
+		} else {
+			rt.through = 0
+		}
 		if rt.copyOnSelect {
 			rt.textSelectionCommand(s, "copy") // nothing when nothing is selected
 		}
@@ -606,7 +655,7 @@ func (rt *engine) pointerUp(button, clicks int) {
 		s.editor.release()
 	}
 	inside := rt.contains(s, Rect{s.x, s.y, s.w, s.h}, rt.pointerX, rt.pointerY)
-	if inside && s.flags&flagDisabled == 0 {
+	if allowClick && inside && s.flags&flagDisabled == 0 {
 		switch button {
 		case 0:
 			if s.dragRec.dragged(rt, s) {

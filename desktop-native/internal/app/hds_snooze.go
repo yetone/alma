@@ -265,6 +265,19 @@ func (a *App) hdsSnoozedRow(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUn
 	b := ui.ButtonBase(c.Key("sz-btn-"+cv.RowID())).FillWidth().Shrink(0).MinHeight(36).Padding(5, 8).Gap(w3Num(9, 8)).
 		Radius(mgRowRadius).AlignItems(ui.Start).Label(cv.Title + " " + sub)
 
+	if touchMode() {
+		b.MinHeight(sbTouchRow).PaddingY(sbTouchPadY).PaddingEnd(2).Gap(5).AlignItems(ui.Center)
+	}
+	openCtx := func(x, y float32) {
+		m := a.hdsTabCtxMenu(sel, cv, nil, x, y, nowMs)
+		pn := *targetPane
+		m.snoozedPane = &pn
+		m.laterTabID, m.laterUntil, m.doneTabID, m.isDone = "", 0, "", false
+		if m.handoff == "" && sel.Host != nil && pn.ID != "" && (pn.Agent != "" || pn.SessionAgent != "") && a.client != nil {
+			m.handoff, m.handoffHost, m.handoffRemote = pn.ID, sel.Host.ID, sel.Host.Remote
+		}
+		a.hdsOpenCtx(m)
+	}
 	var tip []string
 	windowKind := sr.WindowKind
 	if windowKind == "" && targetPane.UsageLimit != nil {
@@ -281,7 +294,7 @@ func (a *App) hdsSnoozedRow(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUn
 	tip = append(tip, atLabel)
 	szTitleTip(c, p, b, joinMiddleDot(tip))
 
-	hov := b.Hovered() && s.ctxMenu == nil
+	hov := (b.Hovered() || touchMode() && touchPressed(b)) && s.ctxMenu == nil
 	fg := mgCtlFg(p)
 	if active || hov {
 		fg = p.Foreground
@@ -319,6 +332,10 @@ func (a *App) hdsSnoozedRow(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUn
 			a.hdsTitleFont(ui.Text(c, cv.Title), cv.Title).FontSize(textSm).LineHeight(lhSm).TextColor(fg).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
 			ui.Text(c, sub).FontSize(11).LineHeight(15.0 / 11.0).FontFeatures("tnum").TextColor(p.MutedForeground).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
 		})
+		if touchMode() {
+			actClicked = sbTouchMore(c, p, cv.Title, openCtx)
+			return
+		}
 		if hov && s.drag == nil {
 			ui.Row(c.Key("sz-acts")).Shrink(0).Height(textSm * lhSm).Gap(2).AlignItems(ui.Center).Children(func() {
 				resumeLbl := i18n.T("herdr.snooze.resumeNow", "Resume now")
@@ -362,14 +379,7 @@ func (a *App) hdsSnoozedRow(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUn
 	if b.RightClicked() {
 		bb := b.Bounds()
 		x, y, _ := b.PointerPosition()
-		m := a.hdsTabCtxMenu(sel, cv, nil, bb.X+x, bb.Y+y, nowMs)
-		pn := *targetPane
-		m.snoozedPane = &pn
-		m.laterTabID, m.laterUntil, m.doneTabID, m.isDone = "", 0, "", false
-		if m.handoff == "" && sel.Host != nil && pn.ID != "" && (pn.Agent != "" || pn.SessionAgent != "") && a.client != nil {
-			m.handoff, m.handoffHost, m.handoffRemote = pn.ID, sel.Host.ID, sel.Host.Remote
-		}
-		a.hdsOpenCtx(m)
+		openCtx(bb.X+x, bb.Y+y)
 	}
 }
 

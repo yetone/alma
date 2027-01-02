@@ -24,11 +24,12 @@ import (
 // hdsPicker is the pickers' drawing state: the two popovers and the
 // model list's search.
 type hdsPicker struct {
-	mpop, epop cmpHover
-	search     string
-	hi         int
-	scroll     bool
-	focused    bool
+	mpop, epop   cmpHover
+	search       string
+	hi           int
+	scroll       bool
+	focused      bool
+	scrollEffort bool
 }
 
 // hdsPickerAction is a row under the model list for something else the
@@ -63,6 +64,8 @@ type hdsPickerView struct {
 	modelTitle, fallback string
 	setModel, setEffort  func(string)
 	actions              []hdsPickerAction
+
+	modelRoom float32 // available height of a touch menu, including search
 }
 
 // hdsLaunchPref is what's remembered of an agent's last pick.
@@ -193,11 +196,17 @@ func hdsEffortMeter(c *ui.Context, p *theme.Palette, filled int, fg ui.Color) {
 func hdsLaunchChip(c *ui.Context, p *theme.Palette, key, label, title string, open, set, busy bool, lead func()) ui.Element {
 	b := ui.ButtonBase(c.Key(key)).Height(22.75).Padding(0, 6.5).Gap(4.875).Radius(radiusMd).AlignItems(ui.Center).MinWidth(0).Shrink(1).Label(label)
 	fg := p.MutedForeground
+	if touchMode() {
+		b.Height(touchTarget).MinWidth(touchTarget).Padding(0, 6).Gap(3).Expanded(open).Disabled(busy)
+	}
 	if set {
 		fg = p.Foreground.Alpha(.85)
 	}
 	if busy {
 		b.Cursor(ui.CursorDefault)
+	} else if touchMode() && touchPressed(b) {
+		pickerHighlight(b, p, false)
+		fg = p.Foreground
 	} else if b.Hovered() || open {
 		b.Background(p.Muted)
 		fg = p.Foreground
@@ -206,7 +215,7 @@ func hdsLaunchChip(c *ui.Context, p *theme.Palette, key, label, title string, op
 		if lead != nil {
 			lead()
 		}
-		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(fg).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).MaxWidth(180)
+		ui.Text(c, label).FontSize(touchDim(textXs, textSm)).LineHeight(lhXs).TextColor(fg).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).MaxWidth(180)
 		ui.Icon(c, siChevronDown).Size(10.5, 10.5).Shrink(0).TextColor(fg).Opacity(.55)
 	})
 	return b
@@ -215,6 +224,7 @@ func hdsLaunchChip(c *ui.Context, p *theme.Palette, key, label, title string, op
 // hdsPickers are the model and level chips of a composer's tool row and
 // their popovers.
 func (a *App) hdsPickers(c *ui.Context, p *theme.Palette, s *hdsPicker, v hdsPickerView) {
+
 	if v.busy {
 		s.mpop.open, s.epop.open = false, false
 	}
@@ -222,17 +232,27 @@ func (a *App) hdsPickers(c *ui.Context, p *theme.Palette, s *hdsPicker, v hdsPic
 		return // nothing known, and nothing to switch to
 	}
 	T := i18n.T
-	ui.Row(c.Key("hds-pickers")).AlignItems(ui.Center).Gap(1.625).MinWidth(0).Shrink(1).Children(func() {
+	bar := ui.Row(c.Key("hds-pickers")).AlignItems(ui.Center).Gap(1.625).MinWidth(0).Shrink(1)
+	if touchMode() {
+		bar.Gap(touchGap).MinWidth(touchTarget)
+		if len(v.levels) > 0 {
+			bar.MinWidth(2*touchTarget + touchGap)
+		}
+	}
+	bar.Children(func() {
 		mb := hdsLaunchChip(c, p, "model", v.modelName(), v.modelTitle, s.mpop.open, v.launch && v.model != "", v.busy, nil)
 		if mb.Clicked() && !v.busy {
 			s.mpop.open = !s.mpop.open
 			s.epop.open = false
 			if s.mpop.open {
-				s.search, s.hi, s.focused, s.scroll = "", -1, false, true // -1: on the checked row
+				// Let a finger browse without raising the software keyboard.
+				s.search, s.hi, s.focused, s.scroll = "", -1, touchMode() && !mb.FocusVisible(), true
 			}
 		}
 		s.mpop.top = true
-		a.cmpCard(c, p, mb, &s.mpop, 340, 6, func(panel ui.Element) { a.hdsPickerModelList(c, p, s, &v) })
+		mw, mh := pickerSize(c, mb, 340, 364)
+		v.modelRoom = mh
+		a.cmpCard(c, p, mb, &s.mpop, mw, 6, func(panel ui.Element) { a.hdsPickerModelList(c, p, s, &v) })
 
 		if len(v.levels) == 0 {
 			s.epop.open = false
@@ -254,9 +274,11 @@ func (a *App) hdsPickers(c *ui.Context, p *theme.Palette, s *hdsPicker, v hdsPic
 		if eb.Clicked() && !v.busy {
 			s.epop.open = !s.epop.open
 			s.mpop.open = false
+			s.scrollEffort = touchMode() && s.epop.open
 		}
 		s.epop.top = true
-		a.cmpCard(c, p, eb, &s.epop, 220, 6, func(panel ui.Element) { a.hdsPickerEffortList(c, p, s, &v) })
+		ew, eh := pickerSize(c, eb, 220, 260)
+		a.cmpCard(c, p, eb, &s.epop, ew, 6, func(panel ui.Element) { a.hdsPickerEffortList(c, p, s, &v, eh) })
 	})
 }
 
@@ -378,6 +400,10 @@ func (a *App) hdsPickerModelList(c *ui.Context, p *theme.Palette, s *hdsPicker, 
 		s.hi = max(len(sel)-1, 0)
 	}
 	pick := func(r hdsLaunchRow) {
+		// An open picker can start fading while the agent becomes busy.
+		if v.busy || s.mpop.pres.leaving {
+			return
+		}
 		s.mpop.open = false
 		if v.launch || r.id != v.checked {
 			v.setModel(r.id)
@@ -387,7 +413,7 @@ func (a *App) hdsPickerModelList(c *ui.Context, p *theme.Palette, s *hdsPicker, 
 		ui.Icon(c, siSearch).Size(13, 13).Shrink(0).TextColor(p.Foreground).Opacity(.45)
 		in := ui.TextInputBase(c.Key("q"), &s.search).PlainSelection().Placeholder(T("herdr.launch.search", "Search models")).
 			PlaceholderColor(p.MutedForeground.Alpha(.8)).TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
-			Grow(1).Height(34).Padding(0, 6.5).Background(ui.Transparent).BorderWidth(0)
+			Grow(1).Height(touchDim(34, touchTarget)).Padding(0, 6.5).Background(ui.Transparent).BorderWidth(0)
 		if !s.focused {
 			in.Focus()
 			s.focused = true
@@ -398,11 +424,11 @@ func (a *App) hdsPickerModelList(c *ui.Context, p *theme.Palette, s *hdsPicker, 
 			}
 			switch k.Key {
 			case ui.KeyDown:
-				s.hi, s.scroll = min(s.hi+1, len(sel)-1), true
+				s.hi, s.scroll = max(0, min(s.hi+1, len(sel)-1)), true
 			case ui.KeyUp:
 				s.hi, s.scroll = max(s.hi-1, 0), true
 			case ui.KeyEnter:
-				if s.hi < len(sel) {
+				if s.hi >= 0 && s.hi < len(sel) {
 					pick(rows[sel[s.hi]])
 				}
 			case ui.KeyEscape:
@@ -413,15 +439,39 @@ func (a *App) hdsPickerModelList(c *ui.Context, p *theme.Palette, s *hdsPicker, 
 			}
 			return true
 		})
+		if pickerClear(c, p, in, &s.search) {
+			s.hi, s.scroll = -1, true
+		}
 	})
+	// Keep search in reach. Include the secondary actions in the same
+	// scroll area on touch screens so they don't crowd out the actual list.
+	if room := v.modelRoom; room > 0 {
+		ui.Scroll(c.Key("choices")).MaxHeight(min(450, max(touchTarget, room-touchTarget-5))).Children(func() {
+			a.hdsPickerResults(c, p, s, v, rows, len(sel), more, pick)
+		})
+	} else {
+		a.hdsPickerResults(c, p, s, v, rows, len(sel), more, pick)
+	}
+}
+
+func (a *App) hdsPickerResults(c *ui.Context, p *theme.Palette, s *hdsPicker, v *hdsPickerView, rows []hdsLaunchRow, count, more int, pick func(hdsLaunchRow)) {
+	T := i18n.T
+	width, _ := c.Size()
+	stackID := touchMode() && width < 340
 	why := hdsLaunchProblem(v.opts)
-	if len(sel) == 0 {
+	if count == 0 {
 		if why == "" {
 			ui.Text(c.Key("empty"), T("herdr.launch.noModels", "No models found")).Padding(16.25, 0).TextAlign(ui.Center).
 				FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 		}
 	} else {
-		ui.Scroll(c.Key("list")).MaxHeight(340).Padding(4).Children(func() {
+		var list ui.Element
+		if touchMode() {
+			list = ui.Column(c.Key("list")).Shrink(0)
+		} else {
+			list = ui.Scroll(c.Key("list")).MaxHeight(340)
+		}
+		list.Padding(4).Children(func() {
 			si := 0
 			for i, r := range rows {
 				if r.header != "" {
@@ -433,24 +483,37 @@ func (a *App) hdsPickerModelList(c *ui.Context, p *theme.Palette, s *hdsPicker, 
 				si++
 				name := hdsRowName(v, r)
 				it := ui.ButtonBase(c.Key(fmt.Sprint("r", i, r.id))).FillWidth().Padding(5.5, 8).Gap(7).Radius(7).AlignItems(ui.Start).Label(name)
-				if idx == s.hi {
-					it.Background(hoverFill(p))
-				}
-				if it.Hovered() && s.hi != idx {
+				pickerHighlight(it, p, idx == s.hi)
+				if it.Hovered() && !touchMode() && s.hi != idx {
 					s.hi = idx
+				}
+				checked := r.id == v.checked && (r.def || r.id != "")
+				if touchMode() {
+					pickerTouchChoice(it, p, checked)
 				}
 				it.Children(func() {
 					op := float32(0)
-					if r.id == v.checked && (r.def || r.id != "") {
+					if checked {
 						op = 1
 					}
 					ui.Icon(c, siChCheck).Size(13, 13).Shrink(0).Margin(1.5, 0, 0, 0).TextColor(p.Foreground).Opacity(op)
 					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1.625).Children(func() {
-						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+						var title ui.Element
+						if stackID {
+							title = ui.Column(c).Gap(1)
+						} else {
+							title = ui.Row(c).AlignItems(ui.Center).Gap(8)
+						}
+						title.FillWidth().Children(func() {
 							ui.Text(c, name).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 							if r.model != nil && r.model.Label != "" {
-								ui.Text(c, r.model.ID).Font(theme.FontMono).FontSize(10).LineHeight(1.4).TextColor(p.MutedForeground.Alpha(.6)).
-									SingleLine().Ellipsis("…").Grow(1).Shrink(2).MinWidth(0).TextAlign(ui.End)
+								id := ui.Text(c, r.model.ID).Font(theme.FontMono).FontSize(touchDim(10, 11)).LineHeight(1.4).
+									TextColor(p.MutedForeground.Alpha(touchDim(.6, .9))).SingleLine().Ellipsis("…").MinWidth(0)
+								if stackID {
+									id.TextAlign(ui.Start)
+								} else {
+									id.Grow(1).Shrink(2).TextAlign(ui.End)
+								}
 							}
 						})
 						if r.model != nil && r.model.Description != "" {
@@ -480,15 +543,13 @@ func (a *App) hdsPickerModelList(c *ui.Context, p *theme.Palette, s *hdsPicker, 
 	}
 	ui.Column(c.Key("actions")).FillWidth().Padding(4).Gap(1).BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(.7)).Children(func() {
 		for _, act := range v.actions {
-			it := ui.ButtonBase(c.Key("act-"+act.key)).FillWidth().Height(30).Padding(0, 8).Gap(7).Radius(7).AlignItems(ui.Center).Label(act.label)
-			if it.Hovered() {
-				it.Background(hoverFill(p))
-			}
+			it := ui.ButtonBase(c.Key("act-"+act.key)).FillWidth().Height(touchDim(30, touchTarget)).Padding(0, 8).Gap(7).Radius(7).AlignItems(ui.Center).Label(act.label)
+			pickerHighlight(it, p, it.Hovered())
 			it.Children(func() {
 				ui.Icon(c, act.icon).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
 				ui.Text(c, act.label).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
 			})
-			if it.Clicked() {
+			if it.Clicked() && !s.mpop.pres.leaving && !v.busy {
 				s.mpop.open = false
 				act.do()
 			}
@@ -496,14 +557,25 @@ func (a *App) hdsPickerModelList(c *ui.Context, p *theme.Palette, s *hdsPicker, 
 	})
 }
 
-func (a *App) hdsPickerEffortList(c *ui.Context, p *theme.Palette, s *hdsPicker, v *hdsPickerView) {
+func (a *App) hdsPickerEffortList(c *ui.Context, p *theme.Palette, s *hdsPicker, v *hdsPickerView, room float32) {
 	T := i18n.T
-	ui.Column(c.Key("efforts")).Padding(4).Gap(1).Children(func() {
+	var list ui.Element
+	if room > 0 {
+		list = ui.Scroll(c.Key("efforts")).MaxHeight(room - 2)
+	} else {
+		list = ui.Column(c.Key("efforts"))
+	}
+	list.Padding(4).Gap(1).Children(func() {
 		row := func(key, level, label, hint string) {
-			it := ui.ButtonBase(c.Key(key)).FillWidth().Height(30).Padding(0, 8).Gap(8).Radius(7).AlignItems(ui.Center).Label(label)
+			it := ui.ButtonBase(c.Key(key)).FillWidth().Height(touchDim(30, touchTarget)).Padding(0, 8).Gap(8).Radius(7).AlignItems(ui.Center).Label(label)
 			fg := p.Foreground
-			if it.Hovered() {
-				it.Background(hoverFill(p))
+			pickerHighlight(it, p, it.Hovered())
+			if touchMode() {
+				pickerTouchChoice(it, p, v.effort == level)
+				if s.scrollEffort && v.effort == level {
+					it.ScrollIntoView()
+					s.scrollEffort = false
+				}
 			}
 			it.Children(func() {
 				shown := level
@@ -524,7 +596,7 @@ func (a *App) hdsPickerEffortList(c *ui.Context, p *theme.Palette, s *hdsPicker,
 				}
 				ui.Icon(c, siChCheck).Size(13, 13).Shrink(0).TextColor(p.Foreground).Opacity(op)
 			})
-			if it.Clicked() {
+			if it.Clicked() && !s.epop.pres.leaving && !v.busy {
 				s.epop.open = false
 				if v.launch || level != v.effort {
 					v.setEffort(level)

@@ -314,7 +314,7 @@ func cmpWsChip(ws *api.CmpWorkspace, icon *ui.SVG) (string, *ui.SVG, float32) {
 // worktree folder no longer crushes the model and the context gauge
 // (Discord: WSFcloud).
 func cmpWsChipShrink(b ui.Element) {
-	b.MinWidth(26).Shrink(8).Clip()
+	b.MinWidth(touchDim(26, touchTarget)).Shrink(8).Clip()
 }
 
 // cmpWorkspace is the project's button, a folder until one is picked and
@@ -412,14 +412,15 @@ func (a *App) cmpWsButton(c *ui.Context, p *theme.Palette, cur *api.CmpWorkspace
 	}
 	fg = fadeColor(b, cmpWsFgKey{}, fg, hoverDuration)
 	if bare {
-		return b.Children(func() { ui.Icon(c, icon).Size(iconSize, iconSize).Shrink(0).TextColor(fg) })
+		size := touchDim(iconSize, 17)
+		return b.Children(func() { ui.Icon(c, icon).Size(size, size).Shrink(0).TextColor(fg) })
 	}
 	name, chipIcon, maxW := cmpWsChip(cur, icon)
 	cmpWsChipShrink(b)
 	return b.Children(func() {
-		ui.Icon(c, chipIcon).Size(13, 13).Shrink(0).TextColor(fg)
+		cmpActionGlyph(c, chipIcon).Shrink(0).TextColor(fg)
 		if !isDefault {
-			ui.Text(c, name).FontSize(11).FontWeight(500).LineHeight(1.3).MaxWidth(maxW).MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…").TextColor(fg)
+			ui.Text(c, name).FontSize(touchDim(11, 14)).FontWeight(500).LineHeight(1.3).MaxWidth(maxW).MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…").TextColor(fg)
 		}
 		if hostDown {
 			ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(cmpAmber500).Shrink(0)
@@ -473,9 +474,9 @@ func (a *App) cmpWsLocked(c *ui.Context, p *theme.Palette, cur *api.CmpWorkspace
 	name, chipIcon, maxW := cmpWsChip(cur, icon)
 	cmpWsChipShrink(b)
 	b.Opacity(0.6).Children(func() {
-		ui.Icon(c, chipIcon).Size(13, 13).Shrink(0).TextColor(fg)
+		cmpActionGlyph(c, chipIcon).Shrink(0).TextColor(fg)
 		if !isDefault {
-			ui.Text(c, name).FontSize(11).FontWeight(500).LineHeight(1.3).MaxWidth(maxW).MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…").TextColor(fg)
+			ui.Text(c, name).FontSize(touchDim(11, 14)).FontWeight(500).LineHeight(1.3).MaxWidth(maxW).MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…").TextColor(fg)
 		}
 		if hostDown {
 			ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(cmpAmber500).Shrink(0)
@@ -489,7 +490,8 @@ func (a *App) cmpWsLocked(c *ui.Context, p *theme.Palette, cur *api.CmpWorkspace
 		rb := cmpAction(c, p, label, w.reconnect)
 		spin := w.reconnect
 		rb.Children(func() {
-			ic := ui.Icon(c, cmpRefreshCw).Size(11.375, 11.375).TextColor(cmpAmber500)
+			size := touchDim(11.375, 17)
+			ic := ui.Icon(c, cmpRefreshCw).Size(size, size).TextColor(cmpAmber500)
 			if spin {
 				ic.Spinning(cmpWsSpinKey{}, time.Second)
 			}

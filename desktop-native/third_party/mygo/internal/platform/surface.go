@@ -318,6 +318,21 @@ const (
 	// the surface has the keyboard again, and the content moves the focus
 	// on from the web view's element.
 	WebViewTabOut
+	// TouchHitTest asks what is under a finger without moving the mouse,
+	// focusing a control or starting a press. Touch receives the answer.
+	TouchHitTest
+	// TouchHighlight marks a candidate button for visual feedback
+	// without delivering a press. Zero ID clears the highlight.
+	TouchHighlight
+	// TouchDismiss reports a confirmed outside tap to a popover without
+	// sending a press or release to the control behind it.
+	TouchDismiss
+	// TouchDragEnd releases an explicit handle without clicking it.
+	// TouchDragCancel abandons one taken away by the system.
+	TouchDragEnd
+	TouchDragCancel
+	// TouchWindowMove moves a title bar with the finger by DX, DY.
+	TouchWindowMove
 )
 
 // EditCommands are the menu roles of edit commands, which native UI takes as
@@ -352,6 +367,8 @@ type SurfaceEvent struct {
 	Kind SurfaceEventKind
 	// X and Y locate the pointer in DIPs relative to the surface.
 	X, Y float64
+	// Touch marks a direct finger event rather than a hovering pointer.
+	Touch *TouchTarget
 	// Button is 0 for the primary button, 1 the secondary, 2 the middle.
 	Button int
 	Clicks int

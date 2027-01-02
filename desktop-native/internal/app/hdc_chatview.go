@@ -680,14 +680,15 @@ func (a *App) hdcToBottom(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, workin
 		} else if working {
 			label = i18n.T("chat.followLiveReply", "Follow live reply")
 		}
-		b := ui.ButtonBase(c.Key("btn")).Height(26).Radius(13).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label).
+		size := touchDim(26, touchTarget)
+		b := ui.ButtonBase(c.Key("btn")).Height(size).MinWidth(size).Radius(size/2).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label).
 			TransformOrigin(.5, .5)
 		if unseen > 0 {
 			b.Padding(0, 9, 0, 7).Gap(4)
 		} else if working {
 			b.Padding(0, 8, 0, 7).Gap(4)
 		} else {
-			b.Width(26)
+			b.Width(size)
 		}
 		// Translucent tinted pill without BackdropBlur so scrolling under this
 		// floating button never splits the Metal render pass or runs 3 offscreen
@@ -702,11 +703,11 @@ func (a *App) hdcToBottom(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, workin
 			bg, fg = hbg, hfg
 		}
 		b.Background(bg).Border(1, ring).Shadow(0, 2, 10, 0, shadow).Transition(colorFade(150 * time.Millisecond))
-		k := b.AnimateWith(scaleKey{}, 1-.08*boolf(b.Pressed()), 150*time.Millisecond, twEaseOut)
+		k := b.AnimateWith(scaleKey{}, 1-.08*boolf(touchPressed(b)), 150*time.Millisecond, twEaseOut)
 		b.Scale(k, k)
 		fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)
 		b.Children(func() {
-			ui.Icon(c, hdcsArrowDown).Size(15, 15).TextColor(fg)
+			ui.Icon(c, hdcsArrowDown).Size(touchDim(15, 20), touchDim(15, 20)).TextColor(fg)
 			if unseen > 0 {
 				badge := strconv.Itoa(unseen)
 				if unseen > 99 {

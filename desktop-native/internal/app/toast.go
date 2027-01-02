@@ -263,7 +263,7 @@ func (a *App) toaster(c *ui.Context, p *theme.Palette) {
 					if w4ToastBody(c, p, it, fg, descFg, content) { // w4_tts.go
 						return
 					}
-					row := ui.Row(c).Width(z2ToastW(it) - 2*toastPadding - 2).Gap(6).AlignItems(ui.Center).Opacity(content)
+					row := ui.Row(c).Width(z2ToastW(it) - 2*toastPadding - 2 - touchToastInset(it)).Gap(6).AlignItems(ui.Center).Opacity(content)
 					row.Children(func() {
 						if icon := toastIcon(it.kind); icon != nil {
 							// [data-icon]: 16×16, margins -3 / 4; the 20px svg
@@ -291,7 +291,7 @@ func (a *App) toaster(c *ui.Context, p *theme.Palette) {
 						if action != "" {
 							// [data-button]: h-24 px-8 12px/500, radius 4, the
 							// --normal-text background with --normal-bg text.
-							ab := ui.ButtonBase(c).Height(24).Padding(0, 8).Radius(4).Background(fg).Shrink(0).
+							ab := ui.ButtonBase(c).Height(touchDim(24, 44)).Padding(0, 8).Radius(4).Background(fg).Shrink(0).
 								Justify(ui.Center).AlignItems(ui.Center).Label(action)
 							ab.Children(func() {
 								ui.Text(c, action).FontSize(12).FontWeight(500).TextColor(bg).MaxLines(1)
@@ -308,6 +308,9 @@ func (a *App) toaster(c *ui.Context, p *theme.Palette) {
 						}
 						if b := col.Bounds(); b.H > 0 {
 							it.h = max(b.H, toastIconWidth) + toastPadding*2 + 2
+							if touchMode() && action != "" {
+								it.h = max(it.h, 44+toastPadding*2+2)
+							}
 						}
 					})
 				})

@@ -70,6 +70,13 @@ func (a *App) sbExtraOf(id string) sbExtra {
 // 16.25 title, the partner line (mt-px) and the waiting lines (mt-0.5),
 // each 14.29 tall.
 func (x sbExtra) simpleRowH() float32 {
+	h, _ := x.simpleRowMetrics()
+	return h
+}
+
+// Keep the virtual list's height and the tree connector's title midpoint
+// together. Touch rows center the whole text column in any spare height.
+func (x sbExtra) simpleRowMetrics() (float32, float32) {
 	const line = 10 * 1.4286
 	_, _, py, _ := p1DenRow() // p1: ui.density
 	h := py*2 + 16.25
@@ -82,32 +89,30 @@ func (x sbExtra) simpleRowH() float32 {
 	if x.questions > 0 {
 		h += 1.625 + line
 	}
+	height := sbTouchHeight(h)
+	return height, py + 16.25/2 + (height-h)/2
+}
+
+func (x sbExtra) projRowH(sub bool) float32 {
+	h, _ := x.projRowMetrics(sub)
 	return h
 }
 
-// projRowH is the project row's height: the 1px border and py 5.2, the
-// title, the sub line, partner and waiting lines (mt-px each), at least
-// the 43.9 minimum.
-func (x sbExtra) projRowH(sub bool) float32 {
+// Magpie has a single title with the time at its end. Retro themes keep
+// the activity line below and include a one-point border in the row.
+func (x sbExtra) projRowMetrics(sub bool) (float32, float32) {
 	const line = 1 + 10*1.4286
-	if w3On() { // the retro trees keep the two-line row
-		h := float32(2*(1+5.2) + 16.25)
-		if sub {
-			h += line
-		}
-		if x.partner != "" {
-			h += line
-		}
-		if x.approvals > 0 {
-			h += line
-		}
-		if x.questions > 0 {
-			h += line
-		}
-		return max(h, 43.9)
-	}
-	// Magpie's .nav-sub: one line, the time at its end.
+	retro, touch := w3On(), touchMode()
 	h := float32(mgNavSubH)
+	if touch {
+		h = 2*sbTouchPadY + 16.25
+	} else if retro {
+		h = 2*(1+5.2) + 16.25
+	}
+	mid := h / 2
+	if retro && sub {
+		h += line
+	}
 	if x.partner != "" {
 		h += line
 	}
@@ -117,7 +122,14 @@ func (x sbExtra) projRowH(sub bool) float32 {
 	if x.questions > 0 {
 		h += line
 	}
-	return h
+	if touch {
+		height := max(h, sbTouchRow)
+		return height, mid + (height-h)/2
+	}
+	if retro && h <= 43.9 {
+		return 43.9, 43.9 / 2
+	}
+	return h, mid
 }
 
 // sbPartnerLine is ThreadSplitPartnerLine: mt-px, text-[10px]

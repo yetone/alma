@@ -25,8 +25,8 @@ type hdsArchive struct {
 	host         string
 	loading      bool
 	loaded       bool
-	count   int // State.Archived when the list was read
-	tried   int // State.Archived when the row last read the list itself
+	count        int // State.Archived when the list was read
+	tried        int // State.Archived when the row last read the list itself
 	// ws is the workspace the list was opened from: only its chats show.
 	// "" is every workspace's, under a heading each.
 	ws   string
@@ -340,6 +340,9 @@ func (a *App) hdsArchivedRow(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	}
 	label := i18n.T("herdr.archive.title", "Past chats")
 	h := ui.ButtonBase(c.Key("hds-archived")).FillWidth().Gap(6).Radius(6).Padding(3, 8).Margin(7, 0, 0, 0).AlignItems(ui.Center).Label(label)
+	if touchMode() {
+		h.MinHeight(sbTouchButton).Shrink(0)
+	}
 	fg := hdsPick(p.MutedForeground, p.Foreground.Alpha(0.45))
 	if h.Hovered() {
 		fg = hdsPick(mgCtlFg(p), p.Foreground.Alpha(0.7))
@@ -392,7 +395,7 @@ func (a *App) hdsArchiveDialog(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			}
 		})
 		g4DlgFooter(c, func() {
-			if g4Btn(c, p, g4B{v: g4Outline, label: i18n.T("common.close", "Close")}).Clicked() && open {
+			if sbShelfAction(g4Btn(c, p, g4B{v: g4Outline, label: i18n.T("common.close", "Close")})).Clicked() && open {
 				closeIt()
 			}
 		})
@@ -431,11 +434,16 @@ func (a *App) hdsArchiveList(c *ui.Context, p *theme.Palette, open bool, w *herd
 		f.reset() // too few chats are left for a field
 	}
 	now := time.Now().UnixMilli()
-	list := ui.Scroll(c.Key("arch-list")).FillWidth().MaxHeight(340).Margin(3.25, -6.5, 0, -6.5)
+	room := float32(340)
+	if touchMode() {
+		_, wh := c.Size()
+		room = min(room, max(2*sbTouchRow, wh-250))
+	}
+	list := ui.Scroll(c.Key("arch-list")).FillWidth().MaxHeight(room).Margin(3.25, -6.5, 0, -6.5)
 	if f.typed == "" {
 		f.listH = list.LayoutBounds().H
 	} else if f.listH > 0 {
-		list.Height(f.listH) // the dialog keeps its size while its list narrows
+		list.Height(min(f.listH, room)) // the dialog keeps its size while its list narrows
 	}
 	list.Children(func() {
 		if len(groups) == 0 {
@@ -528,6 +536,9 @@ func (a *App) hdsArchiveItem(c *ui.Context, p *theme.Palette, ch herdr.ArchivedC
 	row.Children(func() {
 		preview := ui.ButtonBase(c.Key("preview")).Column().Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Start).Gap(1.625).
 			Label(ch.Name()).Tooltip(i18n.T("herdr.archive.previewTip", "Preview read-only history"))
+		if touchMode() {
+			preview.MinHeight(sbTouchButton).Justify(ui.Center)
+		}
 		preview.Children(func() {
 			ui.Text(c, ch.Name()).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
 			// The workspace is the heading above it, or the dialog's.
@@ -545,12 +556,12 @@ func (a *App) hdsArchiveItem(c *ui.Context, p *theme.Palette, ch herdr.ArchivedC
 		if preview.Clicked() && open {
 			a.hdsArchiveOpenHit(ch)
 		}
-		if g4Btn(c.Key("reopen"), p, g4B{v: g4Outline, sm: true, icon: artGIArchiveRestore,
-			label: i18n.T("herdr.archive.reopen", "Reopen"), disabled: busy}).Clicked() && open {
+		if sbShelfAction(g4Btn(c.Key("reopen"), p, g4B{v: g4Outline, sm: true, icon: artGIArchiveRestore,
+			label: i18n.T("herdr.archive.reopen", "Reopen"), disabled: busy})).Clicked() && open {
 			a.hdsArchiveReopen(ch)
 		}
-		if g4Btn(c.Key("forget"), p, g4B{v: g4Ghost, sm: true, icon: hdsIX, iconOnly: true,
-			tip: i18n.T("herdr.archive.forget", "Remove from list"), disabled: busy, fg: p.MutedForeground}).Clicked() && open {
+		if sbShelfAction(g4Btn(c.Key("forget"), p, g4B{v: g4Ghost, sm: true, icon: hdsIX, iconOnly: true,
+			tip: i18n.T("herdr.archive.forget", "Remove from list"), disabled: busy, fg: p.MutedForeground})).Clicked() && open {
 			a.hdsArchiveForget(ch)
 		}
 	})

@@ -81,6 +81,7 @@ func (a *App) cmpCard(c *ui.Context, p *theme.Palette, anchor ui.Element, h *cmp
 		default:
 			panel.Margin(off, 0, 0, 0)
 		}
+		touchMenuCapture(panel, open, anchor)
 		menuPanel(panel, p, w).Padding(0)
 		_, wh := c.Size()
 		ab := anchor.Bounds()
@@ -130,13 +131,29 @@ func (a *App) cmpCard(c *ui.Context, p *theme.Palette, anchor ui.Element, h *cmp
 // hover bg-muted/50, opacity 50% disabled.
 // m3: Gap 4.875 — gap-1.5 beats .composer-action's 0.3125rem (ref: icon→label 4.9).
 func cmpAction(c *ui.Context, p *theme.Palette, label string, disabled bool) ui.Element {
-	b := ui.ButtonBase(c).Height(26).MinWidth(26).PaddingX(4.875).Gap(4.875).Radius(radiusMd).
+	b := ui.ButtonBase(c).Height(touchDim(26, touchTarget)).MinWidth(touchDim(26, touchTarget)).PaddingX(touchDim(4.875, 8)).Gap(4.875).Radius(touchDim(radiusMd, 12)).
 		Justify(ui.Center).AlignItems(ui.Center).Label(label).Disabled(disabled)
-	if b.Hovered() && !disabled {
+	if touchMode() && !disabled && touchPressed(b) {
+		b.Background(p.Primary.Alpha(.22))
+	} else if b.Hovered() && !disabled {
 		b.Background(rowHover(p))
 	}
 	b.Transition(colorFade(hoverDuration))
 	return b
+}
+
+func cmpActionGlyph(c *ui.Context, glyph *ui.SVG) ui.Element {
+	size := touchDim(13, 17)
+	return ui.Icon(c, glyph).Size(size, size)
+}
+
+// The card belongs to the pane the user tapped. A hover can still claim it
+// in the ordinary pointer layout.
+func cmpActionClaim(b ui.Element) bool {
+	if touchMode() {
+		return b.Clicked()
+	}
+	return b.Hovered()
 }
 
 var cmpEffortLabel = map[string]string{"off": "Off", "low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra High", "max": "Max", "ultra": "Ultra", "persistent": "Persistent"}
@@ -163,46 +180,69 @@ func (a *App) cmpReasoning(c *ui.Context, p *theme.Palette, key string, m *api.C
 	}
 	fg = fadeColor(b, cmpEffortFg{}, fg, hoverDuration)
 	b.Children(func() {
-		ui.Icon(c, cmpLightbulb).Size(13, 13).TextColor(fg)
+		cmpActionGlyph(c, cmpLightbulb).TextColor(fg)
 		if active {
-			ui.Text(c, cmpEffortShort[effort]).FontSize(11).FontWeight(500).LineHeight(1).TextColor(fg)
+			level := cmpEffortShort[effort]
+			if touchMode() {
+				level = hdsEffortName(effort)
+			}
+			ui.Text(c, level).FontSize(touchDim(11, 14)).FontWeight(500).LineHeight(1).TextColor(fg)
 		}
+		bolt := touchDim(9.75, 13)
 		switch {
 		case ultraOn: // twice the mark of Fast
 			ui.Row(c).Children(func() {
-				ui.Icon(c, cmpZapFill).Size(9.75, 9.75).TextColor(fg).Label(i18n.T("reasoning.ultrafast", "Ultrafast"))
-				ui.Icon(c, cmpZapFill).Size(9.75, 9.75).TextColor(fg).Margin(0, 0, 0, -1)
+				ui.Icon(c, cmpZapFill).Size(bolt, bolt).TextColor(fg).Label(i18n.T("reasoning.ultrafast", "Ultrafast"))
+				ui.Icon(c, cmpZapFill).Size(bolt, bolt).TextColor(fg).Margin(0, 0, 0, -1)
 			})
 		case fastOn:
-			ui.Icon(c, cmpZapFill).Size(9.75, 9.75).TextColor(fg).Label(i18n.T("reasoning.fast", "Fast"))
+			ui.Icon(c, cmpZapFill).Size(bolt, bolt).TextColor(fg).Label(i18n.T("reasoning.fast", "Fast"))
 		}
 	})
 	h := &a.cmp.effortP
-	if !h.claim(key, b.Hovered() && !disabled) {
+	if !h.claim(key, cmpActionClaim(b) && !disabled) {
 		return
 	}
 	in := (b.Hovered() && !disabled) || (h.open && a.cmp.effortIn)
 	h.track(a, c, b, in, b.Clicked() && !disabled)
+	if touchMode() {
+		b.Expanded(h.open)
+	}
 	width := float32(208)
 	if showFast && cmpSupportsUltra(m) {
 		width = 224 // the three speeds on one line
 	}
+	width, room := pickerSize(c, b, width, 324)
 	panel := a.cmpCard(c, p, b, h, width, 10, func(panel ui.Element) {
-		panel.Children(func() {
+		body := panel
+		if room > 0 {
+			body = ui.Scroll(c.Key("reasoning-options")).MaxHeight(room - 2)
+		}
+		body.Children(func() {
 			ui.Column(c).Padding(9.75, 13).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 				ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(1.25).TextColor(p.Foreground)
 				ui.Text(c, i18n.T("reasoning.description", "Adjust the reasoning effort for models that support extended thinking.")).
 					FontSize(textXs).LineHeight(1.375).TextColor(p.MutedForeground).Margin(3.25, 0, 0, 0)
 			})
 			opts := append([]string{"off"}, cmpAllowedEfforts(m)...)
-			ui.Scroll(c).Grow(1).Shrink(1).Children(func() {
+			var options ui.Element
+			if room > 0 {
+				options = ui.Column(c).Shrink(0)
+			} else {
+				options = ui.Scroll(c).Grow(1).Shrink(1)
+			}
+			options.Children(func() {
 				ui.Column(c).Padding(6.5, 13).Gap(6.5).Children(func() {
 					for _, o := range opts {
-						a.cmpEffortRow(c.Key("eff-"+o), p, key, o, o == effort, disabled)
+						if cmpEffortChoice(c.Key("eff-"+o), p, o, o == effort, disabled, h.pres.entering) {
+							a.cmpSetEffort(key, o)
+						}
 					}
 				})
 			})
 			switch {
+			case showFast && touchMode():
+				a.cmpTouchSpeed(c, p, key, m, disabled, fastOn, ultraOn)
 			case showFast && cmpSupportsUltra(m):
 				a.cmpSpeedRow(c, p, key, m, disabled)
 			case showFast:
@@ -239,11 +279,22 @@ func (a *App) cmpReasoning(c *ui.Context, p *theme.Palette, key string, m *api.C
 	a.cmp.effortIn = panel.Hovered()
 }
 
-func (a *App) cmpEffortRow(c *ui.Context, p *theme.Palette, key, o string, sel, disabled bool) {
+// Both the composer and the assistant editor use the same picker rows.
+func cmpEffortChoice(c *ui.Context, p *theme.Palette, o string, sel, disabled, entering bool) bool {
+	label := cmpEffortLabel[o]
+	if touchMode() {
+		label = hdsEffortName(o)
+	}
 	row := ui.ButtonBase(c).Margin(0, -6.5).Padding(4.875, 6.5).Gap(9.75).Radius(radiusMd).AlignItems(ui.Start).
-		Label(cmpEffortLabel[o]).Disabled(disabled)
+		Label(label).Disabled(disabled)
 	if row.Hovered() {
 		row.Background(rowHover(p))
+	}
+	if touchMode() {
+		pickerTouchChoice(row, p, sel)
+		if sel && entering {
+			row.ScrollIntoView()
+		}
 	}
 	row.Transition(colorFade(hoverDuration)).Children(func() {
 		cmpCheckBox(c, p, sel)
@@ -261,14 +312,12 @@ func (a *App) cmpEffortRow(c *ui.Context, p *theme.Palette, key, o string, sel, 
 					}
 					ui.Icon(c, cmpLightbulb).Size(13, 13).TextColor(p.Foreground.Alpha(op)).Shrink(0)
 				}
-				ui.Text(c, cmpEffortLabel[o]).FontSize(textSm).FontWeight(500).LineHeight(1.25).TextColor(p.Foreground)
+				ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(1.25).TextColor(p.Foreground)
 			})
 			ui.Text(c, i18n.T("reasoning.effortDesc."+o, "")).FontSize(textXs).LineHeight(1.375).TextColor(p.MutedForeground)
 		})
 	})
-	if row.Clicked() && !disabled && !sel {
-		a.cmpSetEffort(key, o)
-	}
+	return row.Clicked() && !disabled && !sel
 }
 
 // cmpCheckBox is the Radix Checkbox box (size-4, rounded 4px).

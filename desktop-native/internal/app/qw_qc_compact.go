@@ -70,7 +70,8 @@ func (a *App) qwQcFloater(c *ui.Context, p *theme.Palette, ts *threadState) {
 	}
 	ui.Row(c.Key("qc-scroll-row")).Absolute().Left(0).Right(0).Bottom(qwQcFloatBottom).Justify(ui.Center).PassThrough().Children(func() {
 		label := i18n.T("quickChat.scrollToBottom", "Scroll to bottom")
-		b := ui.ButtonBase(c.Key("qc-scroll-bottom")).Size(cvBtnSize, cvBtnSize).Radius(cvBtnSize / 2).Label(label).Tooltip(label).Justify(ui.Center).AlignItems(ui.Center)
+		size := touchDim(cvBtnSize, touchTarget)
+		b := ui.ButtonBase(c.Key("qc-scroll-bottom")).Size(size, size).Radius(size / 2).Label(label).Tooltip(label).Justify(ui.Center).AlignItems(ui.Center)
 		hovered := b.Hovered()
 		fg := p.Foreground.Alpha(0.8)
 		border := p.Border.Alpha(0.6)
@@ -89,11 +90,14 @@ func (a *App) qwQcFloater(c *ui.Context, p *theme.Palette, ts *threadState) {
 		if hovered {
 			sc = 1.1
 		}
+		if b.TouchHighlighted() {
+			sc = .94
+		}
 		if sc = fadeValue(b, qwQcScaleKey{}, sc, cvBtnDur); sc != 1 {
 			b.TransformOrigin(0.5, 0.5).Scale(sc, sc)
 		}
 		b.Children(func() {
-			ui.Icon(c, cviArrowDown).Size(13, 13).TextColor(fg)
+			ui.Icon(c, cviArrowDown).Size(touchDim(13, 20), touchDim(13, 20)).TextColor(fg)
 		})
 		if b.Clicked() {
 			ts.list.FollowEnd = true
@@ -124,16 +128,16 @@ func (a *App) qwQcTools(c *ui.Context, p *theme.Palette, key string, disabled bo
 	}
 	fg = fadeColor(b, qwQcToolsFgKey{}, fg, hoverDuration)
 	b.Children(func() {
-		ui.Icon(c, luWrench).Size(13, 13).TextColor(fg)
+		cmpActionGlyph(c, luWrench).TextColor(fg)
 		if !tools.auto && count > 0 {
-			ui.Text(c, itoa(count)).FontSize(11).FontWeight(500).LineHeight(1).TextColor(fg)
+			ui.Text(c, itoa(count)).FontSize(touchDim(11, 14)).FontWeight(500).LineHeight(1).TextColor(fg)
 		}
 	})
 
 	// The same hover state as the main composer's popover, so the panel's
 	// blur-to-hide check (qwQcBlur: capsIn) keeps working.
 	h := &a.cmp.capsP
-	if !h.claim(key, b.Hovered() && !disabled) {
+	if !h.claim(key, cmpActionClaim(b) && !disabled) {
 		return
 	}
 	in := (b.Hovered() && !disabled) || (h.open && a.cmp.capsIn)

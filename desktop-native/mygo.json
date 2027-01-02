@@ -5,6 +5,7 @@
   "out": "build",
   "macos": {
     "infoPlist": {
+      "NSIsTouchNative": true,
       "NSMicrophoneUsageDescription": "Alma needs access to the microphone for speech-to-text transcription using Whisper.",
       "CFBundleDocumentTypes": [
         {

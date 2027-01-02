@@ -205,6 +205,9 @@ func (a *App) View(c *ui.Context) {
 	a.rcAllOverlays(c, p)    // rc_allhosts.go
 	a.ux34DockOverlays(c, p) // ux34_side_home.go
 	a.rcOverlays(c, p)       // this computer's dialogs over the Alma side (rc_host.go)
+	if touchMode() {
+		a.touchCheckPanel(c, p)
+	}
 	if !a.gwcHideChrome() {
 		// Sonner toasts paint last, above every modal dialog (Crystal, Settings, Capture, etc.).
 		a.toaster(c, p)
@@ -285,7 +288,7 @@ func (g ghostIcon) build(c *ui.Context, p *theme.Palette, icon *ui.SVG, label st
 		b.Tooltip(label)
 	}
 	fg := g.fg
-	hovered := b.Hovered() && !g.disabled
+	hovered := (b.Hovered() || b.TouchHighlighted()) && !g.disabled
 	if hovered {
 		bg := p.Muted
 		if g.hoverBg != (ui.Color{}) {

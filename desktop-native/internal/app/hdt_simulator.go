@@ -784,7 +784,7 @@ func (a *App) hdtSimulatorButton(c *ui.Context, p *theme.Palette, pane *hdtPane)
 		if runtime.GOOS != "darwin" {
 			return ui.Element{}
 		}
-		b := hdtGhost(c, hdtIconSmartphone, 26, 13, radiusMd, p.MutedForeground, p.Foreground, p.Muted, i18n.T("herdr.simulator.openLocal", "Open Simulator"), false).
+		b := hdtGhost(c, hdtIconSmartphone, touchDim(26, 44), touchDim(13, 18), radiusMd, p.MutedForeground, p.Foreground, p.Muted, i18n.T("herdr.simulator.openLocal", "Open Simulator"), false).
 			Margin(0, -4.875, 0, 0)
 		if b.Clicked() {
 			go func() { _ = exec.Command("open", "-a", "Simulator").Run() }()
@@ -796,7 +796,7 @@ func (a *App) hdtSimulatorButton(c *ui.Context, p *theme.Palette, pane *hdtPane)
 	if open {
 		fg = p.Foreground
 	}
-	trig := hdtGhost(c, hdtIconSmartphone, 26, 13, radiusMd, fg, p.Foreground, p.Muted, i18n.T("herdr.simulator.open", "Open a simulator or Android emulator on this computer"), false).
+	trig := hdtGhost(c, hdtIconSmartphone, touchDim(26, 44), touchDim(13, 18), radiusMd, fg, p.Foreground, p.Muted, i18n.T("herdr.simulator.open", "Open a simulator or Android emulator on this computer"), false).
 		Margin(0, -4.875, 0, 0)
 	if trig.Clicked() {
 		s.pickOpen = !s.pickOpen

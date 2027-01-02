@@ -38,6 +38,7 @@ type hdsCull struct {
 	seq, last []uint64
 	same      bool
 	retro     bool
+	touch     bool
 	// shape is what set each unit's height when it was last built.
 	shape map[uint64]uint64
 	stubs int // the units this frame left empty
@@ -69,11 +70,11 @@ func (a *App) hdsCullBegin(c *ui.Context, in ui.Element) {
 		cu.shape = map[uint64]uint64{}
 	}
 	h := sc.Bounds(c).H
-	retro := w3On()
+	retro, touch := w3On(), touchMode()
 	// A search's rows, a row being dragged and a jump on its way build all,
 	// and so does a screen reader's list.
-	cu.on = h > 0 && !sc.Scrolling() && s.drag == nil && retro == cu.retro && !c.Accessible()
-	cu.retro, cu.y0 = retro, in.LayoutBounds().Y
+	cu.on = h > 0 && !sc.Scrolling() && s.drag == nil && retro == cu.retro && touch == cu.touch && !c.Accessible()
+	cu.retro, cu.touch, cu.y0 = retro, touch, in.LayoutBounds().Y
 	top := min(sc.Y, sc.MaxY)
 	cu.lo, cu.hi = top-hdsCullMargin, top+h+hdsCullMargin
 }

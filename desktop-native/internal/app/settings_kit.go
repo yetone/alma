@@ -160,7 +160,7 @@ func mgBtn(c *ui.Context, p *theme.Palette, o btnOpt) ui.Element {
 		v = btnGhost // retro skins leave it a text button
 	}
 	fg = w3Button(b, v, hovered, b.Pressed() && !o.Disabled, fg) // w3_retro.go
-	mgPress(b, .96, b.Pressed() && !o.Disabled)
+	mgPress(b, .96, touchPressed(b) && !o.Disabled)
 	b.Transition(colorFade(hoverDuration))
 	return b.Children(func() {
 		icon := o.Icon

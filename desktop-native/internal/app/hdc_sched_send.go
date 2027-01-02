@@ -180,7 +180,7 @@ func (a *App) hdcSsButton(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d *hdc
 		return
 	}
 	can := d.edit == "" && (cur != nil || d.canSend() && hdcDraftMessage(d) != "")
-	b := ghostIcon{w: 22.75, radius: 11.375, icon: 13, fg: p.Foreground, disabled: !can}.
+	b := ghostIcon{w: touchDim(22.75, touchTarget), radius: touchDim(11.375, 12), icon: touchDim(13, 18), fg: p.Foreground, disabled: !can}.
 		build(c.Key("sched-send"), p, sbIClock, i18n.T("chat.scheduledSend.menu", "Schedule a send…"))
 	if ssDlg.open && ssDlg.hd == ps {
 		b.Background(p.Muted)

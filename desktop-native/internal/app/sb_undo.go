@@ -108,10 +108,13 @@ func (a *App) sbFooterUndoCue(c *ui.Context, p *theme.Palette, herdrSide bool) b
 		c.After(rem + 25*time.Millisecond)
 	}
 	text := i18n.T("sidebar.undo.inline", "{{label}}, {{key}} to undo", "label", u.label, "key", sbUndoShortcut())
-	b := ui.ButtonBase(c.Key("sb-undo-cue")).Height(iconBtn).Padding(0, 6.5).Radius(radiusMd).
-		AlignItems(ui.Center).Shrink(1).MinWidth(0).Label(text).Tooltip(i18n.T("common.undo", "Undo"))
+	if touchMode() {
+		text = i18n.T("common.undo", "Undo") + " · " + u.label
+	}
+	b := ui.ButtonBase(c.Key("sb-undo-cue")).Height(sbTouchTarget(iconBtn)).Padding(0, 6.5).Radius(radiusMd).
+		AlignItems(ui.Center).Shrink(1).MinWidth(touchDim(0, 72)).Label(text).Tooltip(i18n.T("common.undo", "Undo"))
 	fg := p.MutedForeground
-	if b.Hovered() {
+	if b.Hovered() || touchMode() && touchPressed(b) {
 		fg = p.Foreground
 		b.Background(p.Muted.Alpha(0.55))
 	}

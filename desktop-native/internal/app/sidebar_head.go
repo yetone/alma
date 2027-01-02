@@ -37,7 +37,7 @@ const (
 )
 
 // sbHeadH is a header's height; sbHeadUnder the air to the next header.
-func sbHeadH() float32     { return w3Num(mgRowH, 23.5) }
+func sbHeadH() float32     { return sbTouchTarget(w3Num(mgRowH, 23.5)) }
 func sbHeadUnder() float32 { return w3Num(2, 3.25) }
 
 // sbHeadPad is the arrow column's start: its middle, X 10.5, is where the
@@ -106,10 +106,10 @@ func sbHeadCount(c *ui.Context, p *theme.Palette, n int) ui.Element {
 // box stands sbHeadBtnOut past the line so the icon in it ends on the line;
 // a second one before it takes MarginEnd(0).
 func sbHeadButton(c *ui.Context, p *theme.Palette, key string, icon *ui.SVG, label string) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Size(sbHeadBtn, sbHeadBtn).Radius(5).Shrink(0).MarginEnd(-sbHeadBtnOut).
+	b := ui.ButtonBase(c.Key(key)).Size(sbTouchTarget(sbHeadBtn), sbTouchTarget(sbHeadBtn)).Radius(5).Shrink(0).MarginEnd(-sbHeadBtnOut).
 		Justify(ui.Center).AlignItems(ui.Center).Label(label)
 	fg := p.MutedForeground.Alpha(0.8)
-	if b.Hovered() {
+	if b.Hovered() || touchMode() && touchPressed(b) {
 		b.Background(p.Foreground.Alpha(0.07))
 		fg = p.Foreground
 	}
@@ -125,10 +125,10 @@ func sbHeadAction(c *ui.Context, p *theme.Palette, key, label string, icon *ui.S
 
 // sbHeadWord is the same in the size its line is set in.
 func sbHeadWord(c *ui.Context, p *theme.Palette, key, label string, icon *ui.SVG, fs float32) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Height(sbHeadBtn).PaddingX(sbHeadBtnOut).MarginEnd(-sbHeadBtnOut).Gap(4).Radius(5).
+	b := ui.ButtonBase(c.Key(key)).Height(sbTouchTarget(sbHeadBtn)).PaddingX(sbHeadBtnOut).MarginEnd(-sbHeadBtnOut).Gap(4).Radius(5).
 		Shrink(0).AlignItems(ui.Center).Label(label)
 	fg := p.MutedForeground
-	if b.Hovered() {
+	if b.Hovered() || touchMode() && touchPressed(b) {
 		b.Background(p.Foreground.Alpha(0.07))
 		fg = p.Foreground
 	}

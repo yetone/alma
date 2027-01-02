@@ -394,7 +394,7 @@ func (a *App) toolModelReminder(c *ui.Context, p *theme.Palette) {
 	if v := card.AnimateWith(presenceKey{}, 1, 250*time.Millisecond, ui.CubicBezier(.23, 1, .32, 1)); v < 1 {
 		card.Opacity(v).Translate(0, -slide*(1-v))
 	}
-	card.Absolute().Right(13).Top(ux9ReminderTop).Width(312).Padding(13).Gap(9.75).AlignItems(ui.Start).
+	card.Absolute().Right(13).Top(ux9ReminderTop).Width(touchDim(312, 364)).Padding(13).Gap(9.75).AlignItems(ui.Start).
 		Radius(radiusXl).Background(p.Card.Alpha(0.95)).Border(1, p.Primary.Alpha(0.2)). // border-primary/20, no shadow
 		BackdropBlur(12).
 		Children(func() {
@@ -407,11 +407,14 @@ func (a *App) toolModelReminder(c *ui.Context, p *theme.Palette) {
 					FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(3.25, 0, 0, 0)
 				b := mgBtn(c, p, btnOpt{V: btnOutline, Sm: true, Label: i18n.T("settings.toolModel.configure", "Configure")}).
 					Margin(9.75, 0, 0, 0).AlignSelf(ui.Start)
+				if touchMode() {
+					b.Height(44).MinWidth(80)
+				}
 				if b.Clicked() {
 					a.showSettings("general", "settings-general-tool-model")
 				}
 			})
-			if (ghostIcon{w: 19.5, h: 26, radius: radiusXl, icon: 13, fg: p.MutedForeground}).build(c, p, luX, "Dismiss").Clicked() {
+			if (ghostIcon{w: touchDim(19.5, 44), h: touchDim(26, 44), radius: radiusXl, icon: touchDim(13, 18), fg: p.MutedForeground}).build(c, p, luX, "Dismiss").Clicked() {
 				a.toolModelDismissed = true
 				artPrefSet(ux9ReminderKey, true)
 			}

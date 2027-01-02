@@ -39,7 +39,7 @@ func (a *App) cmpGoalAction(c *ui.Context, p *theme.Palette, key, model string, 
 	b := more
 	if pend != nil {
 		title := strings.ReplaceAll(i18n.T("goalLoop.pendingTitle", "Set, applies when the new chat is created: {{text}}"), "{{text}}", pend.text)
-		b = ui.ButtonBase(c).Height(iconBtn).MinWidth(29.3).PaddingX(6.5).Gap(3.25).Radius(radiusMd).
+		b = ui.ButtonBase(c).Height(touchDim(iconBtn, touchTarget)).MinWidth(touchDim(29.3, touchTarget)).PaddingX(6.5).Gap(3.25).Radius(radiusMd).
 			Justify(ui.Center).AlignItems(ui.Center).Label(title).Tooltip(title).Disabled(disabled)
 		if (b.Hovered() || h.open) && !disabled {
 			b.Background(p.Muted)

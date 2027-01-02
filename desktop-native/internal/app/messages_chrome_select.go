@@ -410,6 +410,9 @@ func (a *App) msgSelPill(c *ui.Context, p *theme.Palette, st *msgSelToolbar, ts 
 		first := true
 		button := func(key string, icon *ui.SVG, label string) bool {
 			b := ui.ButtonBase(c.Key(key)).Padding(3.25, 6.5).Gap(4.875).AlignItems(ui.Center).Label(label).Transition(colorFade(hoverDuration))
+			if touchMode() {
+				b.MinHeight(44).Padding(5, 10)
+			}
 			if !first {
 				b.BorderWidth(0, 0, 0, 1).BorderColor(p.Border)
 			}
@@ -482,6 +485,10 @@ func (a *App) msgSelPill(c *ui.Context, p *theme.Palette, st *msgSelToolbar, ts 
 func (a *App) msgQuickSend(threadID, text string) {
 	if hd := a.hdQuoteDraft(); threadID == "" && hd != nil {
 		a.hdQuoteAsk(hd, text) // a herdr chat: its pane's agent (hd_quote.go)
+		return
+	}
+	if touchMode() {
+		a.touchDraft(threadID, text)
 		return
 	}
 	if d := a.draft[threadID]; strings.TrimSpace(d) != "" {

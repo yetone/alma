@@ -178,6 +178,17 @@ func (h *subHover) trigger(key string, b ui.Element, open bool) {
 	if !open {
 		return
 	}
+	if touchMode() {
+		if b.Clicked() {
+			if *h.open == key {
+				*h.open = ""
+			} else {
+				*h.open = key
+			}
+			h.s.reset()
+		}
+		return
+	}
 	if b.Clicked() {
 		*h.open = key
 		h.s.noteTrigger(key, h.px, h.py, h.over)
@@ -195,7 +206,7 @@ func (h *subHover) trigger(key string, b ui.Element, open bool) {
 // rest closes the open submenu once the pointer has settled on an item
 // without one; call it after the items.
 func (h *subHover) rest(open bool) {
-	if open && h.over && !h.onSub && *h.open != "" && !h.holds() {
+	if !touchMode() && open && h.over && !h.onSub && *h.open != "" && !h.holds() {
 		*h.open = ""
 		h.s.reset()
 	}

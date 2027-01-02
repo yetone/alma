@@ -785,7 +785,7 @@ func (a *App) sbSmartHeaderRow(c *ui.Context, p *theme.Palette, it *sbSmartItem)
 		b.Children(func() {
 			sbHeadLead(c, p, !collapsed, func() { sbHeadIcon(c, p, smartCategoryIcon(it.cat.Icon)) })
 			sbHeadName(c, p, it.cat.Name).Grow(1)
-			if !hov || it.uncat {
+			if !touchMode() && !hov || it.uncat {
 				sbHeadCount(c, p, it.count).MarginStart(6)
 				return
 			}
@@ -954,6 +954,7 @@ func (a *App) sbSmartCatMenuView(c *ui.Context, p *theme.Palette) {
 				closeMenu()
 			}
 		})
+		touchMenuCapture(panel, open)
 		if open && (panel.PressedOutside() || panel.OverlayShortcut(0, ui.KeyEscape)) {
 			sm.catMenu = nil
 		}

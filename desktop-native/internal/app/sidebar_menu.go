@@ -77,7 +77,10 @@ func sbMenuItemSized(c *ui.Context, p *theme.Palette, key string, icon *ui.SVG, 
 func sbMenuItemBuild(c *ui.Context, p *theme.Palette, key string, icon *ui.SVG, iconSize float32, iconFg ui.Color, label string, fg ui.Color, trailing func(), singleLine bool) ui.Element {
 	b := ui.ButtonBase(c.Key(key)).MinHeight(26).Radius(radiusSm).Padding(4.875, sbMenuItemPadX).Gap(sbMenuItemGap).AlignItems(ui.Center).Label(label).Margin(0, 0, 1.625, 0).
 		FocusRing(false) // the keyboard's item is highlighted as the pointer's is
-	if b.Hovered() || b.FocusVisible() {
+	if touchMode() {
+		b.MinHeight(sbTouchButton).Shrink(0)
+	}
+	if b.Hovered() || b.FocusVisible() || touchMode() && touchPressed(b) {
 		b.Background(p.Muted)
 		if fg = w3MenuHover(b, fg); w3On() { // w3_retro.go
 			iconFg = fg
@@ -147,6 +150,9 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 	if t.ID == a.sb.pers.id && !a.selectMode {
 		w = 196 // Alma's card: New conversation, Past conversations (d6_persona.go)
 	}
+	if touchMode() {
+		w = max(w, 208)
+	}
 	var newInLbl string
 	if !batch {
 		if lbl, ok := a.ux40NewLabelFit(c, t); ok {
@@ -174,7 +180,7 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 			now := c.Now()
 			itemEl := func(b ui.Element, key string) bool {
 				a.ux20MenuItemFocus(b, key, &first)
-				if b.Hovered() && s.subOpen != "" {
+				if !touchMode() && b.Hovered() && s.subOpen != "" {
 					// Coyote time: hold the open submenu while the pointer
 					// glides diagonally through the safe triangle toward it.
 					if a.sbSubCoyote.shouldHold(now, px, py, ptrOK) {
@@ -202,9 +208,14 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 					subAt = b.Bounds()
 				}
 				if b.Clicked() && open {
-					s.subOpen = key
-					a.sbSubCoyote.noteTrigger(key, px, py, ptrOK)
-				} else if b.Hovered() && open {
+					if touchMode() && s.subOpen == key {
+						s.subOpen = ""
+						a.sbSubCoyote.reset()
+					} else {
+						s.subOpen = key
+						a.sbSubCoyote.noteTrigger(key, px, py, ptrOK)
+					}
+				} else if !touchMode() && b.Hovered() && open {
 					if s.subOpen == "" || s.subOpen == key || !a.sbSubCoyote.shouldHold(now, px, py, ptrOK) {
 						s.subOpen = key
 						a.sbSubCoyote.noteTrigger(key, px, py, ptrOK)
@@ -271,6 +282,12 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 			if a.nwCan() && item("window", nwIAppWindow, p.Foreground, i18n.T("sidebar.contextMenu.openInNewWindow", "Open in New Window"), p.Foreground) {
 				a.nwOpen(t.ID) // nw_window.go
 				close()
+			}
+			if touchMode() {
+				if label, ok := a.cvSplitUngroupLabel(t.ID); ok && item("ungroup", cvsiUngroup, p.Foreground, label, p.Foreground) {
+					a.cvSplitClose(t.ID)
+					close()
+				}
 			}
 			// Split view, as dragging the row to the chat's edge or ⌘↵ in
 			// the palette does (chatview_split.go): beside the open thread.
@@ -400,6 +417,7 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 			a.ux20MenuClosed()
 			s.menu, s.subOpen = nil, ""
 		}
+		touchMenuCapture(panel, open, subPanel)
 		if open && panel.PressedOutside() && (subPanel == ui.Element{} || subPanel.PressedOutside()) {
 			s.menu, s.subOpen = nil, ""
 		}
@@ -539,7 +557,7 @@ func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y flo
 				if has[lb.ID] {
 					tr = check
 				}
-				b := ui.ButtonBase(c.Key(lb.ID)).MinHeight(26).Radius(radiusSm).Padding(4.875, 6.5).Gap(6.5).AlignItems(ui.Center).Label(lb.Name).Margin(0, 0, 1.625, 0).FocusRing(false)
+				b := ui.ButtonBase(c.Key(lb.ID)).MinHeight(sbTouchTarget(26)).Radius(radiusSm).Padding(4.875, 6.5).Gap(6.5).AlignItems(ui.Center).Label(lb.Name).Margin(0, 0, 1.625, 0).FocusRing(false)
 				fs(b)
 				if b.Hovered() || b.FocusVisible() {
 					b.Background(p.Muted)
@@ -829,7 +847,7 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 	}
 	sps := a.ux72Spaces()
 	in := a.ux72SpaceOf(ws.ID)
-	w := float32(156)
+	w := touchDim(156, 208)
 	if openLabel != "" {
 		w = ux40MenuWidth(c, w, openLabel)
 	}
@@ -860,6 +878,12 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 		panel.Absolute().Left(x).Top(y)
 		s.wsMenuPres.radix(panel, open, dx, 0, .5, .5)
 		panel.Children(func() {
+			if touchMode() && ws.ID != sbUncat {
+				if sbMenuItem(c, p, "card", sbIIdCard, p.Foreground, i18n.T("projectCard.open", "Project card"), p.Foreground, nil).Clicked() && open {
+					s.wsMenu = nil
+					a.pjOpenProjectCard(ws.ID)
+				}
+			}
 			if a.sidebarMode == "project" { // pa_projall.go
 				icon, label := tfChevronsDownUp, i18n.T("sidebar.collapseAllProjects", "Collapse All Projects")
 				all := a.paAllCollapsed()
@@ -963,6 +987,7 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 				}
 			}
 		})
+		touchMenuCapture(panel, open)
 		if open && (panel.PressedOutside() || panel.OverlayShortcut(0, ui.KeyEscape)) {
 			s.wsMenu = nil
 		}

@@ -239,7 +239,10 @@ func (a *App) artRailIconIn(c *ui.Context, p *theme.Palette, icon *ui.SVG, size 
 func (a *App) artRailIconKeys(c *ui.Context, p *theme.Palette, icon *ui.SVG, size float32, fg ui.Color, label, keys string, strip bool, extra func()) ui.Element {
 	w := size + 9.75
 	if strip {
-		w = tbToolW
+		w = touchTitleSize(tbToolW)
+		if w > tbToolW {
+			size = max(size, 18)
+		}
 	}
 	b := ui.ButtonBase(c).Size(w, w).Radius(radiusMd).Label(label).Description(label).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
 	if strip {
@@ -248,14 +251,14 @@ func (a *App) artRailIconKeys(c *ui.Context, p *theme.Palette, icon *ui.SVG, siz
 		artTip(c.Key("tip"), p, b, label, keys)
 	}
 	d := 200 * time.Millisecond
-	if b.Hovered() {
+	if b.Hovered() || b.TouchHighlighted() {
 		fg = p.Foreground
 		b.Background(p.Muted.Alpha(0.7))
 	}
 	b.Transition(colorFade(d))
 	fg = fadeColor(b, fgKey{}, fg, d)
 	sc := float32(1)
-	if b.Pressed() {
+	if touchPressed(b) {
 		sc = 0.95
 	}
 	if sc = fadeValue(b, scaleKey{}, sc, d); sc != 1 {

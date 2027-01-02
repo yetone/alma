@@ -186,7 +186,7 @@ func styleButton(c *context, b *node, primary bool) {
 		if b.bg != base || b.IsDisabled() {
 			return
 		}
-		if b.Pressed() {
+		if b.Pressed() || b.touchHighlighted() {
 			b.bg = pressed
 		} else if b.Hovered() {
 			b.bg = hover

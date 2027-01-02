@@ -276,6 +276,9 @@ type engine struct {
 	// in a browser, wherever the pointer went since.
 	keyAt uint64
 	hover []uint64
+	// A direct touch candidate only changes how a control looks.
+	touchHighlight uint64
+	touchPanels    []touchPanel
 	// chain is a buffer for the elements under the pointer.
 	chain       []uint64
 	pressed     *state
@@ -287,7 +290,7 @@ type engine struct {
 	// releases (button, clicks) that came meanwhile, through a main loop
 	// a handler ran nested, for it to apply once the press is recorded.
 	downing int
-	ups     [][2]int
+	ups     []deferredPointerUp
 	// listMenu and listDrag are the parts of lists a right-click and a
 	// drag reach, set as the first list builds, and cellClick and
 	// cellInBlock the parts of tables choosing cells a click and a press
@@ -671,6 +674,8 @@ func (rt *engine) runFrame() {
 			rt.painted = [3]float32{w, h, scale}
 		}
 		rt.nextRegs = rt.nextRegs[:0]
+		clear(rt.touchPanels)
+		rt.touchPanels = rt.touchPanels[:0]
 		clear(rt.kept)
 		rt.c.reset(now, appW, h)
 		rt.view(&rt.c)

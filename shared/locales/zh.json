@@ -379,6 +379,8 @@
         "askAnything": "随便问 — @ 引用文件，/ 使用命令",
         "expandComposer": "展开输入框",
         "collapseComposer": "收起输入框",
+        "touchHideKeyboard": "收起键盘",
+        "touchShowKeyboard": "显示键盘",
         "addMenu": "添加文件和更多",
         "scheduledSend": {
             "menu": "定时发送…",

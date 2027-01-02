@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"structs"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf16"
 	"unsafe"
@@ -135,6 +136,16 @@ func armPass() {
 	caPassArmed = true
 }
 
+// The optional touch adapter is linked only for apps opting into direct
+// input. Each surface, including one in a popover, owns its own gesture.
+type surfaceTouch interface {
+	frame(time.Time)
+	cancel()
+	close()
+}
+
+var attachTouch atomic.Pointer[func(*surface) surfaceTouch]
+
 type surface struct {
 	w        *window
 	view     id
@@ -162,6 +173,7 @@ type surface struct {
 	cursor    platform.Cursor
 	inside    bool
 	ctrlClick bool // the primary button is down for a Control-click
+	touch     surfaceTouch
 
 	// input is the state of the text input with the keyboard; marked is
 	// the input method's composition and markedSel its selection in it.
@@ -215,9 +227,16 @@ func (w *window) createSurface(content NSRect) {
 	send(s.view, "registerForDraggedTypes:", uintptr(nsArray(append([]id{nsString("public.file-url")}, promiseTypeIDs()...)...)))
 	w.surface = s
 	w.b.bySurface[s.view] = s
+	if attach := attachTouch.Load(); attach != nil {
+		s.touch = (*attach)(s)
+	}
 }
 
 func (s *surface) destroy() {
+	if s.touch != nil {
+		s.touch.close()
+		s.touch = nil
+	}
 	s.CancelDataDrag()
 	if s.link != 0 {
 		send(s.link, "invalidate")
@@ -376,6 +395,9 @@ func (s *surface) frameNow(paced bool) {
 	s.framePass = caPass
 	armPass()
 	s.lastFrame = time.Now()
+	if s.touch != nil {
+		s.touch.frame(s.lastFrame)
+	}
 	s.deferred = s.send(platform.SurfaceEvent{Kind: platform.SurfaceFrame, Paced: paced}) && paced
 }
 
@@ -585,6 +607,9 @@ func (s *surface) SetTextInput(t platform.TextInputState) {
 // the first responder changes.
 func (w *window) surfaceKeyChanged(key bool) {
 	s := w.surface
+	if !key && s != nil && s.touch != nil {
+		s.touch.cancel()
+	}
 	if s == nil || send(w.win, "firstResponder") != s.view {
 		return
 	}
@@ -603,6 +628,9 @@ func (s *surface) send(ev platform.SurfaceEvent) bool {
 }
 
 func scrollWheel(s *surface, ev id) {
+	if s.touch != nil {
+		s.touch.cancel()
+	}
 	x, y := s.location(ev)
 	dx, dy := msgFloat(ev, sel("scrollingDeltaX")), msgFloat(ev, sel("scrollingDeltaY"))
 	precise := sendBool(ev, "hasPreciseScrollingDeltas")
@@ -862,6 +890,9 @@ func registerSurfaceClass() {
 				btn = 1
 			}
 			if kind == platform.PointerDown {
+				if s.touch != nil {
+					s.touch.cancel()
+				}
 				if btn == 0 {
 					// Native UI's drag regions drag the window
 					// (StartDrag), and its data drags start with the
@@ -999,6 +1030,9 @@ func registerSurfaceClass() {
 		}),
 		method("resignFirstResponder", func(self id, _ objc.SEL) bool {
 			if s := b().surfaceOf(self); s != nil {
+				if s.touch != nil {
+					s.touch.cancel()
+				}
 				s.send(platform.SurfaceEvent{Kind: platform.SurfaceBlur})
 			}
 			return true
@@ -1154,6 +1188,17 @@ func registerSurfaceClass() {
 		}),
 
 		// NSTextInputClient
+		method("inputContext", func(self id, cmd objc.SEL) id {
+			// This view owns every control in the window. A touch keyboard
+			// follows the active text client, so expose the context only
+			// while an editable field has focus. AppKit still owns it.
+			if backend := b(); backend != nil {
+				if s := backend.surfaceOf(self); s != nil && s.touch != nil && !s.input.Active {
+					return 0
+				}
+			}
+			return sendSuper(self, "MyGoSurfaceView", cmd)
+		}),
 		method("hasMarkedText", func(self id, _ objc.SEL) bool {
 			s := b().surfaceOf(self)
 			return s != nil && s.hasMarkedText()
@@ -1205,7 +1250,10 @@ func registerSurfaceClass() {
 		}),
 		method("firstRectForCharacterRange:actualRange:", func(self id, _ objc.SEL, r nsRange, actual *nsRange) cgRect {
 			s := b().surfaceOf(self)
-			if s == nil {
+			if s == nil || s.touch != nil && !s.input.Active {
+				if actual != nil {
+					*actual = nsRange{Location: nsNotFound}
+				}
 				return cgRect{}
 			}
 			c := s.input.Caret

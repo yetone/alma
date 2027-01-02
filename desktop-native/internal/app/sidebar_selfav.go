@@ -48,8 +48,20 @@ func sbSelFavLabel(allFavorited bool) string {
 func (a *App) sbSelFavButton(c *ui.Context, p *theme.Palette) {
 	ids := a.sbSelectedIDs()
 	n := len(ids)
-	label := sbSelFavLabel(a.sbAllFavorited(ids))
-	if mgBtn(c.Key("sbSelFav"), p, btnOpt{V: btnGhost, Sm: true, Label: label, Disabled: n == 0}).Shrink(0).Clicked() && n > 0 {
+	all := a.sbAllFavorited(ids)
+	label := sbSelFavLabel(all)
+	opt := btnOpt{V: btnGhost, Sm: true, Label: label, Disabled: n == 0}
+	if touchMode() {
+		opt.IconOnly, opt.Icon = true, luStar
+		if all {
+			opt.Icon = sbIStarFill
+		}
+	}
+	b := mgBtn(c.Key("sbSelFav"), p, opt).Shrink(0)
+	if touchMode() {
+		b.Size(sbTouchButton, sbTouchButton)
+	}
+	if b.Clicked() && n > 0 {
 		a.sbFavoriteSelected(ids)
 	}
 }
@@ -58,5 +70,13 @@ func (a *App) sbSelFavButton(c *ui.Context, p *theme.Palette) {
 // click with something selected.
 func (a *App) sbSelDelButton(c *ui.Context, p *theme.Palette, n int) bool {
 	label := i18n.T("common.delete", "Delete")
-	return mgBtn(c.Key("sbSelDel"), p, btnOpt{V: btnDanger, Sm: true, Label: label, Disabled: n == 0}).Shrink(0).Clicked() && n > 0
+	opt := btnOpt{V: btnDanger, Sm: true, Label: label, Disabled: n == 0}
+	if touchMode() {
+		opt.IconOnly, opt.Icon = true, luTrash2
+	}
+	b := mgBtn(c.Key("sbSelDel"), p, opt).Shrink(0)
+	if touchMode() {
+		b.Size(sbTouchButton, sbTouchButton)
+	}
+	return b.Clicked() && n > 0
 }

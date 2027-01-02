@@ -35,7 +35,7 @@ func (a *App) cmpMore(c *ui.Context, p *theme.Palette, key string, f cmpMoreFor)
 	// thread's composer and the side chat's both build a More, and the
 	// shared state opened both menus at once (Discord: Blues).
 	mine := h.owner == key
-	g := ghostIcon{w: 29.3, radius: radiusMd, icon: iconSize, fg: p.MutedForeground}
+	g := ghostIcon{w: touchDim(29.3, touchTarget), radius: touchDim(radiusMd, 12), icon: touchDim(iconSize, 20), fg: p.MutedForeground}
 	if h.open && mine {
 		g.fg, g.hoverBg = p.Foreground, p.Muted
 	}
@@ -61,6 +61,17 @@ func (a *App) cmpMore(c *ui.Context, p *theme.Palette, key string, f cmpMoreFor)
 	}
 	wasOpen := h.open
 	a.cmpCard(c, p, b, h, cmpMoreW, 6, func(panel ui.Element) {
+		if touchMode() {
+			_, height := c.Size()
+			ab := b.Bounds()
+			capH := max(touchTarget, max(ab.Y, height-ab.Y-ab.H)-20)
+			panel.Children(func() {
+				ui.Scroll(c.Key("touch-more")).MaxHeight(capH).FillWidth().Padding(4).Gap(1).Children(func() {
+					a.cmpMoreBody(c, p, key, f)
+				})
+			})
+			return
+		}
 		panel.Padding(4).Gap(1).Children(func() {
 			a.cmpMoreBody(c, p, key, f)
 		})
@@ -143,7 +154,7 @@ func (a *App) cmpMoreBody(c *ui.Context, p *theme.Palette, key string, f cmpMore
 // cmpMoreItem is menuItem with what trails the label: a muted count, or
 // a check when the item is on.
 func cmpMoreItem(c *ui.Context, p *theme.Palette, icon *ui.SVG, label, count string, on, disabled bool) ui.Element {
-	b := ui.ButtonBase(c).Height(mgRowH).Radius(mgRowRadius).PaddingStart(8).PaddingEnd(8).Gap(9).AlignItems(ui.Center).
+	b := ui.ButtonBase(c).Height(touchDim(mgRowH, touchTarget)).Radius(mgRowRadius).PaddingStart(8).PaddingEnd(8).Gap(9).AlignItems(ui.Center).
 		Label(label).Disabled(disabled)
 	fg := p.Foreground
 	if disabled {

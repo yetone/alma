@@ -262,7 +262,7 @@ func hdsPermPopoverBody(c *ui.Context, p *theme.Palette, current, agentName stri
 			mode := mode
 			on := current == mode
 			b := ui.ButtonBase(c.Key("opt-"+mode)).FillWidth().Column().AlignItems(ui.Start).Gap(1.5).Radius(radiusMd).
-				Padding(5, 7.5).Label(hdsPermLabel(mode)).Disabled(busy)
+				Padding(touchDim(5, 10), 7.5).Label(hdsPermLabel(mode)).Disabled(busy)
 			if !busy && b.Hovered() {
 				b.Background(p.Muted)
 			}
@@ -498,7 +498,7 @@ func (a *App) hdcResolvePermMode(ps *hdcPaneSt, st *herdr.AgentSettings) (string
 // shield alone as in Alma's own (cmpPermAction): its tooltip says the mode, a
 // click opens the card that picks one.
 func (a *App) hdcPermShield(c *ui.Context, p *theme.Palette, key, mode, tip string, open, busy bool) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Size(22.75, 22.75).Radius(11.375).Shrink(0).
+	b := ui.ButtonBase(c.Key(key)).Size(touchDim(22.75, touchTarget), touchDim(22.75, touchTarget)).Radius(touchDim(11.375, 12)).Shrink(0).
 		Justify(ui.Center).AlignItems(ui.Center).Label(hdsPermShortLabel(mode)).Disabled(busy)
 	on := open || (b.Hovered() && !busy)
 	if on {
@@ -515,7 +515,7 @@ func (a *App) hdcPermShield(c *ui.Context, p *theme.Palette, key, mode, tip stri
 			hdcSpin(c, 11, p.MutedForeground)
 			return
 		}
-		ui.Icon(c, hdsPermIcon(mode)).Size(13, 13).TextColor(fg).Shrink(0)
+		ui.Icon(c, hdsPermIcon(mode)).Size(touchDim(13, 18), touchDim(13, 18)).TextColor(fg).Shrink(0)
 	})
 	return b
 }

@@ -55,14 +55,18 @@ const (
 
 // The same places in QQ 2006's list, whose rows are taller and start with a
 // face (qq2006_buddy.go).
-func hdsKidIn() float32    { return qq2006Num(hdsKidIndent, 22) }
-func hdsLinkAtX() float32  { return qq2006Num(hdsLinkX, 8+qq2006FaceSize/2) }
-func hdsMarkEnd() float32  { return qq2006Num(hdsLinkMark, qq2006RowPadY+qq2006FaceSize) }
-func hdsAgentMid() float32 { return qq2006Num(w3Num(mgRowH, 32)/2, qq2006RowPadY+qq2006FaceSize/2) }
+func hdsKidIn() float32   { return qq2006Num(hdsKidIndent, 22) }
+func hdsLinkAtX() float32 { return qq2006Num(hdsLinkX, 8+qq2006FaceSize/2) }
+func hdsMarkEnd() float32 {
+	return qq2006Num(hdsLinkMark+(sbTouchHeight(mgRowH)-mgRowH)/2, qq2006RowPadY+qq2006FaceSize)
+}
+func hdsAgentMid() float32 {
+	return qq2006Num(sbTouchHeight(w3Num(mgRowH, 32))/2, qq2006RowPadY+qq2006FaceSize/2)
+}
 
 // hdsPlainMid is the middle of a row with no face in any theme: the finished
 // ones' fold, a Legion's member, an Alma chat.
-func hdsPlainMid() float32 { return w3Num(mgRowH, 32) / 2 }
+func hdsPlainMid() float32 { return sbTouchHeight(w3Num(mgRowH, 32)) / 2 }
 
 // hdsTreeLink draws one child's tree connector at linkX bending into a row
 // indented by indent (with 8px inner padding).
@@ -107,7 +111,7 @@ func hdsLinkAbove(lead ui.Element) float32 {
 		h = lead.LayoutBounds().H // last frame's
 	}
 	if h <= 0 {
-		h = w3Num(mgRowH, 32)
+		h = sbTouchHeight(w3Num(mgRowH, 32))
 	}
 	return max(0, h-hdsMarkEnd()-hdsLinkGap)
 }
@@ -732,7 +736,7 @@ func (a *App) hdsRenderLegionGroups(c *ui.Context, p *theme.Palette, leadEl ui.E
 func (a *App) hdsKidFold(c *ui.Context, p *theme.Palette, n int, open bool) bool {
 	label := i18n.T("herdr.kids.finished", "{{count}} finished", "count", strconv.Itoa(n))
 	b := ui.ButtonBase(c.Key("btn")).FillWidth().Shrink(0).Gap(w3Num(9, 8)).Radius(mgRowRadius).Padding(0, 8).
-		Height(w3Num(mgRowH, 32)).AlignItems(ui.Center).Label(label)
+		Height(sbTouchHeight(w3Num(mgRowH, 32))).AlignItems(ui.Center).Label(label)
 	hov := b.Hovered() && a.hds.ctxMenu == nil
 	fg := hdsPick(p.MutedForeground, p.Foreground.Alpha(0.45))
 	if hov {

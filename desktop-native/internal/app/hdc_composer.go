@@ -70,13 +70,14 @@ type hdcDraft struct {
 	atQuery string
 	pos     hdcCaret
 	// picker: the model and thinking pickers (hdc_picker.go).
-	picker   hdcPicker
-	sel      int
-	hov      int
-	scroll   bool
-	closed   bool
-	closedAt string
-	pop      cmpHover
+	picker         hdcPicker
+	compactConfirm touchCompactConfirm
+	sel            int
+	hov            int
+	scroll         bool
+	closed         bool
+	closedAt       string
+	pop            cmpHover
 
 	marks cmpMarks // links and commands drawn as one piece (cmp_marks.go)
 	caret int      // set the caret here next frame; -1: leave it
@@ -642,7 +643,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			sugs = herdr.ReplyChips(suggestion, ps.replies)
 		}
 		ghost := hdcGhost(d, sugs)
-		if ghost != "" {
+		if ghost != "" && !touchMode() {
 			sugs = sugs[1:] // the box shows it (X: @eiyuuzaki2333)
 		}
 		kept := hdcKeepOn(c, col, sugs, func(s string) string { return s }, hdcLeaveD)
@@ -653,7 +654,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				return
 			}
 			fill := len(kept) == 1
-			ui.Row(c.Key("sugs")).FillWidth().Wrap().Gap(6.5).Children(func() {
+			chips := func() {
 				for _, k := range kept {
 					r := hdcRise(c, "sug-"+k.Key, 6, hdcEnterD, true, func() {
 						a.hdcSuggestion(c, p, ps, d, k.V, fill, onSent)
@@ -667,7 +668,14 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 						r.Opacity(o).IgnoreInput(true)
 					}
 				}
-			})
+			}
+			if touchMode() && !fill {
+				ui.ScrollHorizontal(c.Key("touch-suggestions")).FillWidth().Height(56).Children(func() {
+					ui.Row(c.Key("sugs")).Gap(8).Height(56).AlignItems(ui.Center).Shrink(0).Children(chips)
+				})
+			} else {
+				ui.Row(c.Key("sugs")).FillWidth().Wrap().Gap(6.5).Children(chips)
+			}
 		})
 		d.clearAsk(ps.sel.Pane.AgentStatus)
 		if d.err != "" {
@@ -761,7 +769,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			})
 			ph := a.leadHerdrPlaceholder(i18n.T("herdr.composer.placeholder", "Message {{name}}", "name", pane.AgentName()), sel) // lead_ui.go
 			shown := ph
-			if ghost != "" {
+			if ghost != "" && !touchMode() {
 				shown = ghost + "   Tab ⇥" // as in Alma's composer (ux_sg_ghost.go)
 			}
 			// composer_expand.go: opened, Enter breaks the line
@@ -777,10 +785,10 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			var ta ui.Element
 			taBox := ui.Box(c.Key("ta-box")).FillWidth()
 			taBox.Children(func() { ta = ui.TextAreaBase(c.Key("ta"), &d.text) })
-			ta.Lines(1, 9).MinHeight(44).FillWidth().
+			ta.Lines(1, 9).MinHeight(touchDim(44, 56)).FillWidth().
 				Placeholder(shown).Label(ph).
 				PlaceholderColor(p.MutedForeground.Alpha(.6)).TextColor(p.Foreground).FontSize(textBody).LineHeight(1.5). // Alma's message size; Font Size zooms both
-				Padding(9.75, cmpExpandPad, 3.25, 13).Background(ui.Transparent).BorderWidth(0).
+				Padding(touchDim(9.75, 14), touchDim(cmpExpandPad, 104), 3.25, 13).Background(ui.Transparent).BorderWidth(0).
 				OnPaste(func(t string) bool { return a.hdcPaste(ps, d, t) }).
 				OnTextKey(func(k ui.TextKey) bool {
 					if k.Composing() {
@@ -829,13 +837,13 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 						a.update(func() { a.cmpSetExpanded(exp, false) })
 						return true
 					}
-					if k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0 && (!expanded || k.Mods&ui.Cmd != 0) {
+					if k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0 && (!composerMultiline(expanded) || k.Mods&ui.Cmd != 0) {
 						d.text = k.Text()
-						d.interrupt = a.hdcInterrupts(!expanded && k.Mods&ui.Cmd != 0, pane.AgentStatus == "working")
+						d.interrupt = a.hdcInterrupts(!composerMultiline(expanded) && k.Mods&ui.Cmd != 0, pane.AgentStatus == "working")
 						submit()
 						return true
 					}
-					if k.Key == ui.KeyEnter && (k.Mods == ui.Shift || expanded && k.Mods == 0) {
+					if k.Key == ui.KeyEnter && (k.Mods == ui.Shift || composerMultiline(expanded) && k.Mods == 0) {
 						st, en := k.Selection()
 						if s, at, ok := cmpMarkdownListEnter(k.Text(), st, en); ok { // composer_mdlist.go (X: @JonahFu)
 							k.SetText(s)
@@ -855,48 +863,61 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			if ta.Focused() && d.edit != "" {
 				a.cmp.hdcEdit = d // Esc leaves the edit (hdcEditEscape)
 			}
-			a.cmpExpandHeight(c, ta, exp, 44, false)
-			hdcSentShrink(taBox, ta, d, 44)
+			a.cmpExpandHeight(c, ta, exp, touchDim(44, 56), false)
+			hdcSentShrink(taBox, ta, d, touchDim(44, 56))
 			taBox.Children(func() { a.cmpExpandButton(c, p, taBox, card, ta, exp, 6.5) })
 			if d.focus {
 				ta.Focus()
 				d.focus = false
 			}
-			ui.Row(c.Key("tools")).FillWidth().AlignItems(ui.Center).Gap(3.25).Padding(0, 6.5, 6.5, 6.5).Children(func() {
-				attach := ghostIcon{w: 22.75, radius: 11.375, icon: 13, fg: p.Foreground, disabled: len(d.atts) >= hdcMaxAtts}.
-					build(c.Key("attach"), p, hdciPaperclip, i18n.T("herdr.composer.attach", "Attach files"))
-				if attach.Clicked() && len(d.atts) < hdcMaxAtts && a.win != nil {
-					win := a.win
-					go func() {
-						paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Multiple: true})
-						if err != nil {
-							log.Printf("herdr attach files: %v", err)
-							a.update(func() { d.err = err.Error() })
-							return
+			onModel, onCompact := a.hdcQuickCommands(ps, pane, builtins, onSent)
+			onCompact = d.compactConfirm.guard(c, p, onCompact)
+			ui.Row(c.Key("tools")).FillWidth().AlignItems(ui.Center).Gap(touchDim(3.25, 10)).Padding(0, 6.5, 6.5, 6.5).Children(func() {
+				touchToolStrip(c, func() {
+					attach := ghostIcon{w: touchDim(22.75, touchTarget), radius: touchDim(11.375, 12), icon: touchDim(13, 19), fg: p.Foreground, disabled: len(d.atts) >= hdcMaxAtts}.
+						build(c.Key("attach"), p, hdciPaperclip, i18n.T("herdr.composer.attach", "Attach files"))
+					if attach.Clicked() && len(d.atts) < hdcMaxAtts && a.win != nil {
+						win := a.win
+						go func() {
+							paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Multiple: true})
+							if err != nil {
+								log.Printf("herdr attach files: %v", err)
+								a.update(func() { d.err = err.Error() })
+								return
+							}
+							if len(paths) == 0 {
+								return
+							}
+							a.update(func() { a.hdcAttachPaths(ps, d, paths) })
+						}()
+					}
+					modelAndEffort := func() {
+						// hdc_picker.go: the same model and thinking pickers as a new
+						// chat's; hdc_sessioninfo.go: model · effort for an agent that
+						// can't switch them from here.
+						if !a.hdcModelPickers(c, p, ps, d, pane, st.Settings, onModel, onCompact, onSent) {
+							hdcComposerInfo(c, p, st.Settings, onModel)
 						}
-						if len(paths) == 0 {
-							return
-						}
-						a.update(func() { a.hdcAttachPaths(ps, d, paths) })
-					}()
-				}
-				a.hdcOngoingButton(c, p, ps.sel, ps) // hd_ongoing.go: set a goal or a loop
-				a.hdcSsButton(c, p, ps, d)           // hdc_sched_send.go: schedule a send
-				// The order of Alma's own composer (composer.go): the shield,
-				// the model and its thinking, then how full the context is.
-				suppressAuto := a.hdcPermChip(c, p, ps, a.hdcRestartOf(sel), st.Settings)
-				onModel, onCompact := a.hdcQuickCommands(ps, pane, builtins, onSent)
-				// hdc_picker.go: the same model and thinking pickers as a new
-				// chat's; hdc_sessioninfo.go: model · effort for an agent that
-				// can't switch them from here.
-				if !a.hdcModelPickers(c, p, ps, d, pane, st.Settings, onModel, onCompact, onSent) {
-					hdcComposerInfo(c, p, st.Settings, onModel)
-				}
-				hdcModeChip(c, p, st.Settings, suppressAuto) // the session's own modes (plan, accept edits)
-				hdcContextMeter(c, p, st.Settings, onCompact)
-				hdcAccountName(c, p, pane.Account) // hds_accounts.go
-				ui.Box(c.Key("spacer")).Grow(1)
-				a.hdcPromptOptAction(c, p, ps.key, d)
+					}
+					if touchMode() {
+						modelAndEffort()
+					}
+					a.hdcOngoingButton(c, p, ps.sel, ps) // hd_ongoing.go: set a goal or a loop
+					a.hdcSsButton(c, p, ps, d)           // hdc_sched_send.go: schedule a send
+					// The order of Alma's own composer (composer.go): the shield,
+					// the model and its thinking, then how full the context is.
+					suppressAuto := a.hdcPermChip(c, p, ps, a.hdcRestartOf(sel), st.Settings)
+					if !touchMode() {
+						modelAndEffort()
+					}
+					hdcModeChip(c, p, st.Settings, suppressAuto) // the session's own modes (plan, accept edits)
+					hdcContextMeter(c, p, st.Settings, onCompact)
+					hdcAccountName(c, p, pane.Account) // hds_accounts.go
+					if !touchMode() {
+						ui.Box(c.Key("spacer")).Grow(1)
+					}
+					a.hdcPromptOptAction(c, p, ps.key, d)
+				})
 				a.hdcSendButton(c, p, d, pane.AgentStatus == "working", expanded, func() {
 					d.interrupt = a.hdcInterrupts(false, pane.AgentStatus == "working")
 					submit()
@@ -951,9 +972,11 @@ func (a *App) hdcStopDefault() bool {
 // An opened composer's names the chord that sends (composer_expand.go).
 func (a *App) hdcSendButton(c *ui.Context, p *theme.Palette, d *hdcDraft, working, expanded bool, submit func()) {
 	can := d.canSend()
-	b := ui.ButtonBase(c.Key("send")).Size(22.75, 22.75).Radius(9999).Justify(ui.Center).AlignItems(ui.Center).
+	side := touchDim(22.75, touchTarget)
+	glyph := touchDim(11.375, 21)
+	b := ui.ButtonBase(c.Key("send")).Size(side, side).Radius(9999).Justify(ui.Center).AlignItems(ui.Center).
 		Label(i18n.T("herdr.composer.send", "Send"))
-	if expanded {
+	if composerMultiline(expanded) {
 		b.Tooltip(i18n.T("herdr.composer.send", "Send") + " (" + kbLabel(cmpExpandSendKey("Enter")) + ")")
 	} else if working && !a.hdcStopDefault() {
 		b.Tooltip(i18n.T("herdr.composer.interruptHint", "{{keys}} stops the agent and sends", "keys", kbLabel("Cmd+Enter")))
@@ -971,7 +994,7 @@ func (a *App) hdcSendButton(c *ui.Context, p *theme.Palette, d *hdcDraft, workin
 		bg = p.Foreground.Alpha(.85)
 	}
 	b.Background(bg).Transition(colorFade(150 * time.Millisecond))
-	sc := b.AnimateWith(dimKey{}, 1-.1*boolf(can && b.Pressed()), 150*time.Millisecond, hdcEaseOut)
+	sc := b.AnimateWith(dimKey{}, 1-.1*boolf(can && touchPressed(b)), 150*time.Millisecond, hdcEaseOut)
 	if sc != 1 {
 		b.Scale(sc, sc)
 	}
@@ -979,10 +1002,10 @@ func (a *App) hdcSendButton(c *ui.Context, p *theme.Palette, d *hdcDraft, workin
 		// The arrow gives way to the spinner in place, and back.
 		v := b.AnimateWith(hdcSpinKey{}, boolf(d.sending), hdcLeaveD, hdcEaseOut)
 		if v < 1 {
-			ui.Icon(c.Key("arrow"), hdciArrowUpBold).Size(11.375, 11.375).TextColor(fg).Opacity(1-v).Scale(1-.1*v, 1-.1*v)
+			ui.Icon(c.Key("arrow"), hdciArrowUpBold).Size(glyph, glyph).TextColor(fg).Opacity(1-v).Scale(1-.1*v, 1-.1*v)
 		}
 		if v > 0 {
-			ui.Box(c.Key("spin")).Absolute().Left(5.6875).Top(5.6875).Opacity(v).Children(func() { hdcSpin(c, 11.375, fg) })
+			ui.Box(c.Key("spin")).Absolute().Left((side - glyph) / 2).Top((side - glyph) / 2).Opacity(v).Children(func() { hdcSpin(c, glyph, fg) })
 		}
 	})
 	if b.Clicked() && can {
@@ -996,6 +1019,12 @@ func (a *App) hdcSendButton(c *ui.Context, p *theme.Palette, d *hdcDraft, workin
 func (a *App) hdcSuggestion(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d *hdcDraft, suggestion string, fill bool, onSent func(string)) {
 	b := ui.ButtonBase(c.Key("chip")).AlignItems(ui.Center).Gap(6.5).Radius(12).Padding(6.5, 11.375).
 		Tooltip(i18n.T("herdr.composer.suggestionHint", "Click to send. Right-click to edit first.")).Label(suggestion) // a plain <button disabled>: no dimming; clicks check sending
+	if touchMode() {
+		b.MinHeight(touchTarget).Tooltip(i18n.T("herdr.composer.edit", "Edit"))
+		if !fill {
+			b.MaxWidth(260)
+		}
+	}
 	bg := p.Background
 	if p.Dark {
 		bg = p.Foreground.Alpha(.04)
@@ -1011,15 +1040,20 @@ func (a *App) hdcSuggestion(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d *h
 		fg = p.Foreground
 	}
 	fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)
-	sc := b.AnimateWith(dimKey{}, 1-.01*boolf(b.Pressed()), 150*time.Millisecond, hdcEaseOut)
+	sc := b.AnimateWith(dimKey{}, 1-.01*boolf(touchPressed(b)), 150*time.Millisecond, hdcEaseOut)
 	if sc != 1 {
 		b.Scale(sc, sc)
 	}
 	b.ContextMenu(func(m *ui.Menu) {
-		if m.Item(i18n.T("herdr.composer.send", "Send")).Chosen() {
+		// A suggestion can be fading out while a draft has already appeared.
+		// Recheck on selection; the native menu can outlive the chip.
+		ready := func() bool {
+			return !touchMode() || (!d.sending && d.text == "" && len(d.atts) == 0 && len(d.cites) == 0 && d.quote == nil)
+		}
+		if m.Item(i18n.T("herdr.composer.send", "Send")).Chosen() && ready() {
 			a.hdcSend(ps, d, suggestion, onSent)
 		}
-		if m.Item(i18n.T("herdr.composer.edit", "Edit")).Chosen() {
+		if m.Item(i18n.T("herdr.composer.edit", "Edit")).Chosen() && ready() {
 			d.text = suggestion
 			d.caret, d.focus = utf8.RuneCountInString(suggestion), true
 		}
@@ -1032,12 +1066,25 @@ func (a *App) hdcSuggestion(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d *h
 		} else {
 			t.MaxLines(1)
 		}
-		ui.Box(c.Key("go")).Size(13, 13).Radius(9999).Background(p.Foreground.Alpha(.07)).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
+		ui.Box(c.Key("go")).Size(touchDim(13, 20), touchDim(13, 20)).Radius(9999).Background(p.Foreground.Alpha(.07)).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
 			Children(func() {
-				ui.Icon(c, hdciArrowUpBold).Size(9.75, 9.75).TextColor(p.MutedForeground)
+				glyph := hdciArrowUpBold
+				if touchMode() {
+					glyph = luPencil
+				}
+				ui.Icon(c, glyph).Size(touchDim(9.75, 13), touchDim(9.75, 13)).TextColor(p.MutedForeground)
 			})
 	})
 	if b.Clicked() && !d.sending {
+		if touchMode() {
+			// A suggestion can move between turns. A tap drafts it; only
+			// Send or the explicit context action starts an agent.
+			if d.text == "" {
+				d.text = suggestion
+				d.caret, d.focus = utf8.RuneCountInString(suggestion), true
+			}
+			return
+		}
 		a.hdcSend(ps, d, suggestion, onSent)
 	}
 }
@@ -1055,6 +1102,9 @@ func (a *App) hdcAttTile(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d *hdcD
 		flip.Item(tile, x.id, true, 6.5)
 	}
 	hovered := tile.Hovered()
+	if touchMode() {
+		tile.PaddingEnd(49)
+	}
 	tile.Children(func() {
 		if x.thumb != nil {
 			b := ui.ButtonBase(c.Key("thumb")).Size(45.5, 45.5).Radius(radiusXl).Border(1, p.Border.Alpha(.6)).Clip().
@@ -1088,13 +1138,20 @@ func (a *App) hdcAttTile(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d *hdcD
 		}
 		rm := ui.ButtonBase(c.Key("rm")).Absolute().Top(-4.875).Right(-4.875).Size(18, 18).Radius(9999).
 			Background(p.Foreground.Alpha(.75)).Justify(ui.Center).AlignItems(ui.Center).Label(i18n.T("herdr.composer.remove", "Remove"))
-		o := rm.AnimateWith(dimKey{}, boolf(hovered), hoverDuration, twDefault)
+		if touchMode() {
+			rm.Size(44, 44).Top(0).Right(0).Radius(12).Background(p.Muted)
+		}
+		o := rm.AnimateWith(dimKey{}, boolf(touchMode() || hovered), hoverDuration, twDefault)
 		rm.Opacity(o)
 		if o <= 0 {
 			rm.PassThrough()
 		}
 		rm.Children(func() {
-			ui.Icon(c, hdciXBold).Size(9.75, 9.75).TextColor(p.Background)
+			fg := p.Background
+			if touchMode() {
+				fg = p.Foreground
+			}
+			ui.Icon(c, hdciXBold).Size(touchDim(9.75, 15), touchDim(9.75, 15)).TextColor(fg)
 		})
 		if rm.Clicked() {
 			d.atts = hdcDropAtt(d.atts, x.id)
@@ -1159,6 +1216,9 @@ func (a *App) hdcSlashPicker(c *ui.Context, p *theme.Palette, d *hdcDraft, ancho
 					it := cmpSlashItem{kind: cmpSlashACP, id: cmd.Name, name: cmd.Name, label: sigil + cmd.Name,
 						desc: strings.Join(strings.Fields(cmd.Description), " "), hint: strings.TrimSuffix(strings.TrimPrefix(cmd.Hint, "<"), ">")}
 					row := ui.ButtonBase(c.Key("c-"+cmd.Source+"-"+cmd.Name)).Gap(6.5).Padding(4.875, 6.5).Radius(radiusSm).AlignItems(ui.Center).Label(it.label)
+					if touchMode() {
+						row.MinHeight(touchTarget)
+					}
 					if row.Hovered() {
 						hov = i
 					}

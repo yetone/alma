@@ -465,7 +465,7 @@ func (a *App) spAction(c *ui.Context, p *theme.Palette, key string, busy bool) {
 		if k, ok := a.palBinding("toggleWhisper"); ok && st.err == "" {
 			tip += " (" + spKeyLabel(k) + ")"
 		}
-		b := cmpAction(c, p, i18n.T("speech.button", "Voice Input"), disabled).Width(29.3)
+		b := cmpAction(c, p, i18n.T("speech.button", "Voice Input"), disabled).Width(touchDim(29.3, touchTarget))
 		if !b.Hovered() && !disabled { // a disabled button only loses pointer events; Radix needs a real leave to re-arm
 			st.tipShut = false
 		}
@@ -488,12 +488,12 @@ func (a *App) spAction(c *ui.Context, p *theme.Palette, key string, busy bool) {
 		b.Children(func() {
 			switch {
 			case loading:
-				ic := ui.Icon(c, cmpLoader2).Size(13, 13).TextColor(fg)
+				ic := cmpActionGlyph(c, cmpLoader2).TextColor(fg)
 				ic.Spinning(spSpin{}, time.Second)
 			case rec, elsewhere:
-				ui.Icon(c, spMicOff).Size(13, 13).TextColor(fg)
+				cmpActionGlyph(c, spMicOff).TextColor(fg)
 			default:
-				ui.Icon(c, cmpMic).Size(13, 13).TextColor(fg)
+				cmpActionGlyph(c, cmpMic).TextColor(fg)
 			}
 		})
 		if b.Clicked() && !disabled {

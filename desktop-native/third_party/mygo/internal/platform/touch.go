@@ -181,7 +181,9 @@ func (g *TouchGesture) End(id uint64, x, y float64, now time.Time, canceled bool
 func (g *TouchGesture) Cancel() []SurfaceEvent {
 	var out []SurfaceEvent
 	if g.coasting {
-		out = g.stopCoasting(out)
+		// A fling has no fingers left to report the final leave. An
+		// interruption ends it just as its last natural frame would.
+		return append(g.stopCoasting(out), SurfaceEvent{Kind: PointerLeave})
 	}
 	if len(g.fingers) == 0 {
 		return out

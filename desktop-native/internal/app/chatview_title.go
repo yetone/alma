@@ -70,13 +70,13 @@ func (a *App) cvNavButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, back bo
 		enabled = a.canGoBack()
 	}
 	label := a.cvNavLabel(back)
-	b := ui.ButtonBase(c).Size(iconBtn, iconBtn).Radius(radiusXl).Label(label).Disabled(!enabled).Justify(ui.Center).AlignItems(ui.Center)
+	b := ui.ButtonBase(c).Size(sbClusterButtonSize(), sbClusterButtonSize()).Radius(radiusXl).Label(label).Disabled(!enabled).Justify(ui.Center).AlignItems(ui.Center)
 	hovered := b.Hovered() && enabled
 	if hovered {
 		b.Background(rowHover(p))
 	}
 	b.Transition(colorFade(cvNavDur))
-	mgPress(b, .9, b.Pressed() && enabled)
+	mgPress(b, .9, touchPressed(b) && enabled)
 	o := float32(0.6)
 	switch {
 	case !enabled:
@@ -88,7 +88,7 @@ func (a *App) cvNavButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, back bo
 		b.Opacity(o)
 	}
 	b.Children(func() {
-		ui.Icon(c, icon).Size(iconSize, iconSize).TextColor(p.Foreground)
+		ui.Icon(c, icon).Size(touchDim(iconSize, 18), touchDim(iconSize, 18)).TextColor(p.Foreground)
 	})
 	// The tooltip shows only while there is an entry to go to.
 	tip := &a.cv.fwdTip
@@ -243,7 +243,7 @@ type cvMetaLook struct {
 
 func (a *App) cvMetaLook() cvMetaLook {
 	if a.tbStripOn() {
-		return cvMetaLook{strip: true, fs: textSm, lh: cvCrumbFs * cvCrumbLH / textSm, icon: tbToolIcon}
+		return cvMetaLook{strip: true, fs: textSm, lh: cvCrumbFs * cvCrumbLH / textSm, icon: touchDim(tbToolIcon, 18)}
 	}
 	return cvMetaLook{fs: textXs, lh: lhXs, icon: 10, iconTop: 1.5}
 }
@@ -263,11 +263,11 @@ func (l cvMetaLook) button(b ui.Element, p *theme.Palette, words bool) ui.Color 
 
 // box gives b a tool's box, padded when it holds words, and its hover fill.
 func (l cvMetaLook) box(b ui.Element, p *theme.Palette, words bool) {
-	b.Height(tbToolW).Radius(radiusMd).Justify(ui.Center)
+	b.Height(touchTitleSize(tbToolW)).Radius(radiusMd).Justify(ui.Center)
 	if words {
 		b.Padding(0, 6)
 	} else {
-		b.Width(tbToolW)
+		b.Width(touchTitleSize(tbToolW))
 	}
 	if b.Hovered() {
 		b.Background(p.Muted.Alpha(0.7))
@@ -319,7 +319,7 @@ func (a *App) cvMeta(c *ui.Context, p *theme.Palette, incognito bool, ts *thread
 	row := ui.Row(c.Key("cv-meta")).Height(cvMetaH).AlignItems(ui.Center).Gap(4.875)
 	if l.strip {
 		// The buttons' boxes hold their own room, as the tools' do.
-		row.Height(tbToolW).Gap(tbToolGap)
+		row.Height(touchTitleSize(tbToolW)).Gap(tbToolGap)
 	} else {
 		row.Width(cvMetaW).Clip().Justify(ui.Center) // centred in the title band
 	}

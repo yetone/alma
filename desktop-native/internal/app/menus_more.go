@@ -75,11 +75,11 @@ func (a *App) palMoreButton(c *ui.Context, p *theme.Palette) ui.Element {
 	}
 	m := &a.menus
 	label := "More"
-	b := ui.ButtonBase(c).Size(iconBtn, iconBtn).Radius(8.125).Label(label).Justify(ui.Center).AlignItems(ui.Center)
-	hovered := b.Hovered()
+	b := ui.ButtonBase(c).Size(sbTouchTarget(iconBtn), sbTouchTarget(iconBtn)).Radius(8.125).Label(label).Justify(ui.Center).AlignItems(ui.Center)
+	hovered := !touchMode() && b.Hovered()
 	var bg ui.Color
 	switch {
-	case m.open:
+	case m.open || touchMode() && touchPressed(b):
 		bg = p.Foreground.Alpha(0.065)
 	case hovered:
 		bg = p.Muted.Alpha(0.5)
@@ -96,7 +96,11 @@ func (a *App) palMoreButton(c *ui.Context, p *theme.Palette) ui.Element {
 	}
 	m.btnHover = hovered
 	if b.Clicked() {
-		a.pmOpen() // onClick={openMoreMenu}
+		if touchMode() && m.open {
+			a.pmClose()
+		} else {
+			a.pmOpen()
+		}
 	}
 	// Muted at rest like the footer's other icons (the scope picker, the
 	// gem); the full foreground only under the pointer or while open — a
@@ -138,7 +142,8 @@ func (a *App) palMoreMenu(c *ui.Context, p *theme.Palette, anchor ui.Element) {
 	m := &a.menus
 	a.palExternal()
 	a.pmwTick(c)
-	if a.pmwHost() != nil {
+	// Keep the touch popover in the same window and on the same gesture path.
+	if !touchMode() && a.pmwHost() != nil {
 		a.pmwMain(c, p, anchor) // macOS: its own window (pmw_popup.go)
 		return
 	}
@@ -162,6 +167,7 @@ func (a *App) palMoreMenu(c *ui.Context, p *theme.Palette, anchor ui.Element) {
 		// transition-all duration-150 ease-out between opacity-0
 		// -translate-y-1 and opacity-100 translate-y-0. The first show
 		// mounts the host already visible, so it does not fade.
+		touchMenuCapture(panel, open)
 		v := m.pres.progress(panel, open, radixDuration, twEaseOut)
 		if first && open {
 			panel.Jump(presenceKey{}, 1)
@@ -173,7 +179,7 @@ func (a *App) palMoreMenu(c *ui.Context, p *theme.Palette, anchor ui.Element) {
 		if !open {
 			panel.IgnoreInput(true) // pointer-events-none while it hides
 		}
-		hovered := panel.Hovered()
+		hovered := !touchMode() && panel.Hovered()
 		switch {
 		case hovered && !m.bubHover && open:
 			m.closeAt = time.Time{} // onMouseEnter: cancelClose
@@ -189,12 +195,16 @@ func (a *App) palMoreMenu(c *ui.Context, p *theme.Palette, anchor ui.Element) {
 		panel.Width(w).Padding(pmPad, pmPad, 6.5, pmPad).Gap(pmPad).Radius(mgPopRadius).
 			Background(p.Popover.Alpha(popAlpha(p))).BackdropBlur(24).Border(1, p.Border)
 		if qq2006On() {
-			panel.Width(w + 22).Padding(0).Gap(0).Background(w3Re(ui.Hex("#f2f8ff"))).Border(1, w3Re(qqC.frameOuter))
+			panel.Width(w+22).Padding(0).Gap(0).Background(w3Re(ui.Hex("#f2f8ff"))).Border(1, w3Re(qqC.frameOuter))
 		}
 		panel.Children(func() {
-			qq2006MoreMenuWrap(c, func() {
-				a.pmContent(c, p, open, retro)
-			})
+			content := func() { a.pmContent(c, p, open, retro) }
+			if touchMode() {
+				room := ab.Y - pmGap - pmArrowH - pmEdge - 2 - pmPad - 6.5
+				ui.Scroll(c.Key("more-list")).FillWidth().Gap(pmPad).MaxHeight(max(room, sbTouchButton)).Children(content)
+			} else {
+				qq2006MoreMenuWrap(c, content)
+			}
 			// The arrow: left clamped EDGE_PAD inside the bubble, bottom
 			// -(ARROW_HEIGHT-1), drop-shadow(0 1px 0 var(--border)).
 			al := max(pmEdge, min(ab.X+ab.W/2-left-pmArrowW/2, w-pmArrowW-pmEdge))
@@ -229,7 +239,12 @@ func (a *App) pmContent(c *ui.Context, p *theme.Palette, open, retro bool) {
 			ui.Column(c).Gap(pmPad).Children(func() {
 				ui.Text(c, i18n.T("promptApps.title", "Prompt Apps")).FontSize(textXs).LineHeight(lhXs).FontWeight(500).
 					TextColor(p.MutedForeground).Padding(3.25, 6.5).MaxLines(1)
-				list := ui.Scroll(c).MaxHeight(pmAppsMaxH)
+				var list ui.Element
+				if touchMode() {
+					list = ui.Column(c) // the popover itself scrolls
+				} else {
+					list = ui.Scroll(c).MaxHeight(pmAppsMaxH)
+				}
 				list.Children(func() {
 					for i := range apps {
 						app := apps[i]
@@ -348,7 +363,10 @@ func (a *App) palSetExternal(on bool) {
 // pmItemLook is a menu row: Magpie's .row-menu .rm-item, whose hover is the
 // neutral --pill (--sel's accent wash is a picker's chosen row), fading in.
 func pmItemLook(b ui.Element, p *theme.Palette) {
-	if b.Hovered() {
+	if touchMode() {
+		b.MinHeight(sbTouchButton).Shrink(0)
+	}
+	if b.Hovered() || touchMode() && touchPressed(b) {
 		b.Background(rowMenuHover(p))
 	}
 	b.Transition(colorFade(hoverDuration))
@@ -401,6 +419,9 @@ func (a *App) pmModeSwitch(c *ui.Context, p *theme.Palette) {
 				b := ui.ButtonBase(c).Grow(1).Basis(0).MinWidth(0).Padding(3.25, 4.875).Radius(4).Gap(3.25).
 					Justify(ui.Center).AlignItems(ui.Center).Label(label).
 					Tooltip(label + " — " + i18n.T(md.descKey, md.desc))
+				if touchMode() {
+					b.MinHeight(sbTouchButton)
+				}
 				fg := p.MutedForeground
 				switch {
 				case on:

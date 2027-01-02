@@ -120,15 +120,28 @@ func (a *App) hdcPromptField(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, pro
 	if at {
 		fg, bg = p.Foreground, p.Foreground.Alpha(.045)
 	}
-	line := ui.Row(c).FillWidth().MinHeight(34).AlignItems(ui.Center).Gap(6.5).Radius(6.5).Padding(0, 4.875, 0, 0)
+	line := ui.Row(c).FillWidth().MinHeight(touchDim(34, 52)).AlignItems(ui.Center).Gap(6.5).Radius(6.5).Padding(0, 4.875, 0, 0)
 	if at && pr.kbScroll {
 		line.ScrollIntoView()
 		pr.kbScroll = false
 	}
 	line.Background(bg).Transition(colorFade(hoverDuration)).Children(func() {
 		row := ui.ButtonBase(c.Key("name")).Grow(1).MinWidth(0).AlignSelf(ui.Stretch).AlignItems(ui.Center).Padding(4.875, 9.75).Label(o.Label)
+		if touchMode() {
+			row.MinWidth(touchTarget).MinHeight(touchTarget).Radius(radiusMd)
+			pickerHighlight(row, p, row.Hovered())
+		}
 		row.Children(func() {
-			ui.Text(c, o.Label).FontSize(13.5).TextColor(fg).Grow(1).MinWidth(0).TextAlign(ui.Start)
+			if touchMode() {
+				// Stack the value with its name so it cannot push either
+				// arrow out of a narrow pane.
+				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+					ui.Text(c, o.Label).FontSize(15).TextColor(fg).FillWidth().TextAlign(ui.Start)
+					ui.Text(c, o.Value).FontSize(13).TextColor(p.MutedForeground).FillWidth().TextAlign(ui.Start)
+				})
+			} else {
+				ui.Text(c, o.Label).FontSize(13.5).TextColor(fg).Grow(1).MinWidth(0).TextAlign(ui.Start)
+			}
 		})
 		if row.Clicked() {
 			a.hdcPromptCycle(ps, index, prompt, "right")
@@ -137,13 +150,14 @@ func (a *App) hdcPromptField(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, pro
 			if !o.Cycles {
 				return
 			}
-			if (ghostIcon{w: 19.5, radius: radiusMd, icon: 11.375, fg: p.MutedForeground.Alpha(.7), hoverFg: p.Foreground}).
-				build(c.Key(key), p, icon, dir).Clicked() {
+			if hdcPromptIcon(c.Key(key), p, icon, dir).Clicked() {
 				a.hdcPromptCycle(ps, index, prompt, dir)
 			}
 		}
 		arrow("left", hdcaChevronLeft, "left")
-		ui.Text(c, o.Value).FontSize(12.5).TextColor(p.MutedForeground).Shrink(0)
+		if !touchMode() {
+			ui.Text(c, o.Value).FontSize(12.5).TextColor(p.MutedForeground).Shrink(0)
+		}
 		arrow("right", hdciChevronRight, "right")
 	})
 }

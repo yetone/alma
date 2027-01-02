@@ -96,7 +96,7 @@ func (a *App) ux38Groups(list []*api.Thread) []ux38Group {
 func (a *App) ux38GroupHeader(c *ui.Context, p *theme.Palette, g *ux38Group) {
 	sh := &ux38Shelf
 	closed := sh.closed[g.id]
-	h := ui.ButtonBase(c.Key("arg-"+g.id)).MinHeight(26).Radius(radiusSm).Padding(3.25, 6.5).Gap(4.875).AlignItems(ui.Center).Label(g.name)
+	h := ui.ButtonBase(c.Key("arg-"+g.id)).MinHeight(sbTouchTarget(26)).Radius(radiusSm).Padding(3.25, 6.5).Gap(4.875).AlignItems(ui.Center).Label(g.name)
 	if h.Hovered() || h.FocusVisible() {
 		h.Background(p.Muted)
 	}
@@ -348,7 +348,7 @@ func (a *App) ux38Pill(c *ui.Context, p *theme.Palette) {
 	b := footIcon(c, p, "ux38-pill", sbIArchive, label, sh.open, nil)
 	if b.Clicked() {
 		sh.open = !sh.open
-		sh.focusQ = sh.open
+		sh.focusQ = sh.open && !touchMode()
 	}
 	if !sh.pres.shown(sh.open) {
 		return
@@ -357,8 +357,9 @@ func (a *App) ux38Pill(c *ui.Context, p *theme.Palette) {
 	ui.PopoverBase(c, b, &keep, func(panel ui.Element) {
 		// Wider and taller than a menu: it holds every archived thread,
 		// and they only pile up (Discord: WuSix).
-		menuPanel(panel, p, 300).MaxHeight(480)
+		menuPanel(panel, p, 300).MaxHeight(sbShelfRoom(b, 480))
 		panel.AttachTo(b, ui.AnchorTopLeft, ui.AnchorBottomLeft).Margin(0, 0, 6.5, 0)
+		touchMenuCapture(panel, sh.open)
 		v := sh.pres.progress(panel, sh.open, radixDuration, ui.CubicBezier(.23, 1, .32, 1))
 		sc := .95 + .05*v
 		panel.TransformOrigin(0, 1).Opacity(v).Scale(sc, sc)
@@ -368,7 +369,7 @@ func (a *App) ux38Pill(c *ui.Context, p *theme.Palette) {
 		panel.Children(func() {
 			if len(list) > ux38FilterFrom {
 				ui.Box(c.Key("ux38-q")).Shrink(0).Padding(1.625, 1.625, 4.875, 1.625).Children(func() {
-					in := ui.TextInputBase(c.Key("in"), &sh.q).FillWidth().Height(26).Radius(radiusSm).
+					in := ui.TextInputBase(c.Key("in"), &sh.q).FillWidth().Height(sbTouchTarget(26)).Radius(radiusSm).
 						Background(p.Muted.Alpha(0.6)).Padding(0, 8.125).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
 						Placeholder(i18n.T("common.searchThreads", "Search threads")).PlaceholderColor(p.MutedForeground).
 						Label(i18n.T("common.searchThreads", "Search threads"))
@@ -425,12 +426,12 @@ func (a *App) ux38Row(c *ui.Context, p *theme.Palette, t *api.Thread, grouped bo
 	title := sbTitle(t)
 	// Fixed height with zero vertical padding so mounting Delete on hover
 	// (22px icon, 26px armed pill) never grows the row.
-	r := ui.ButtonBase(c.Key("ar-"+id)).Height(30).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Label(title)
+	r := ui.ButtonBase(c.Key("ar-"+id)).Height(sbTouchHeight(30)).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Label(title)
 	if grouped {
 		r.Padding(0, 6.5, 0, 22.75)
 	}
 	hov := r.Hovered()
-	if hov || r.FocusVisible() {
+	if hov || r.FocusVisible() || touchMode() && touchPressed(r) {
 		r.Background(p.Muted)
 	}
 	back, del := false, false
@@ -442,17 +443,18 @@ func (a *App) ux38Row(c *ui.Context, p *theme.Palette, t *api.Thread, grouped bo
 		}
 		lbl := i18n.T("sidebar.archive.unarchive", "Unarchive")
 		w := ui.ButtonBase(c.Key("unarchive")).Shrink(0).Padding(1.625, 6.5).Radius(999).Label(lbl)
-		if w.Hovered() {
+		sbShelfAction(w)
+		if w.Hovered() || touchMode() && touchPressed(w) {
 			w.Background(p.Foreground.Alpha(0.08))
 		}
-		w.Opacity(boolf(hov || w.FocusVisible()))
+		w.Opacity(boolf(touchMode() || hov || w.FocusVisible()))
 		w.Children(func() {
 			ui.Text(c, lbl).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
 		})
 		back = w.Clicked()
 		// ux56: Delete beside Unarchive, as T3Code's archive deletes its
 		// threads: the sidebar's two-click delete, with Undo.
-		if hov || a.armedDelete == id {
+		if touchMode() || hov || a.armedDelete == id {
 			del = a.deleteButton(c, p, id)
 		}
 	})
@@ -475,7 +477,7 @@ func (a *App) sbArchiveButton(c *ui.Context, p *theme.Palette, t *api.Thread) bo
 		return false
 	}
 	lbl := i18n.T("sidebar.contextMenu.archive", "Archive")
-	b := ui.ButtonBase(c.Key("sbArchive")).Size(22, 22).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(lbl).Tooltip(lbl)
+	b := ui.ButtonBase(c.Key("sbArchive")).Size(sbTouchTarget(22), sbTouchTarget(22)).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(lbl).Tooltip(lbl)
 	mpFadePresence(b, rowDuration)
 	col := p.MutedForeground.Alpha(0.4)
 	if b.Hovered() {

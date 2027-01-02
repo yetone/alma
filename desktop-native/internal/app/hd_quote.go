@@ -131,7 +131,7 @@ func (a *App) hdQuoteAttach(d *hdcDraft, where, name string) {
 // hdQuoteAsk is a selection action: sent as is when nothing is typed,
 // else put under the draft (msgQuickSend's pendingComposerSend).
 func (a *App) hdQuoteAsk(d *hdcDraft, msg string) {
-	if strings.TrimSpace(d.text) != "" || len(d.atts) > 0 || d.quote != nil || len(d.cites) > 0 {
+	if touchMode() || strings.TrimSpace(d.text) != "" || len(d.atts) > 0 || d.quote != nil || len(d.cites) > 0 {
 		d.text = strings.TrimRight(d.text, " \t\r\n")
 		if d.text != "" {
 			d.text += "\n"

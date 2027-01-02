@@ -191,9 +191,9 @@ func (a *App) sbFootBegin(c *ui.Context, row ui.Element, k sbFootKey) *sbFootFit
 	if w := row.LayoutBounds().W; w > 0 && f.last > 0 {
 		f.compact = f.last > w
 	}
-	f.need = sbFootPad + k.right + 6.5
+	f.need = sbFootPad + (sbTouchTarget(iconBtn) - iconBtn) + k.right + 6.5
 	if a.featOn(featCrystal) {
-		f.need += iconBtn
+		f.need += sbTouchTarget(iconBtn)
 	}
 	f.icons = f.need
 	a.sb.footIn = f
@@ -209,7 +209,7 @@ func (a *App) sbFootPill(c *ui.Context, label string) bool {
 	}
 	tw, _ := c.MeasureText(0, ui.Span{Text: label, Size: 11, Weight: 500})
 	f.need += 4.875 + 2*8.125 + 12 + 4.875 + tw + 0.11*float32(len([]rune(label)))
-	f.icons += 4.875 + 2*5.6875 + 12
+	f.icons += 4.875 + sbTouchTarget(2*5.6875+12)
 	return f.compact
 }
 
@@ -218,8 +218,8 @@ func (a *App) sbFootPill(c *ui.Context, label string) bool {
 func (a *App) sbFootGap(c *ui.Context) {
 	ui.Box(c).Width(footGap).Shrink(0)
 	if f := a.sb.footIn; f != nil {
-		f.need += footGap + iconBtn
-		f.icons += footGap + iconBtn
+		f.need += footGap + sbTouchTarget(iconBtn)
+		f.icons += footGap + sbTouchTarget(iconBtn)
 	}
 }
 

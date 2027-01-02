@@ -58,6 +58,7 @@ func (a *App) hdsMergeHeld() bool {
 	_, archID, isArch := herdr.ArchivePreviewRoute(route)
 	return ((pane != "" && !screen) || (isArch && archID != "")) && a.hdsMergeOn()
 }
+
 const (
 	hdsHoldNone = iota
 	hdsHoldAlma
@@ -442,7 +443,7 @@ func (a *App) hdsMergeOverlays(c *ui.Context, p *theme.Palette) {
 
 // hdsMoreRow is the "N more" / "Show less" row under a short list.
 func hdsMoreRow(c *ui.Context, p *theme.Palette, key, label string) bool {
-	b := ui.ButtonBase(c.Key(key)).FillWidth().Shrink(0).Height(w3Num(26, 28)).Radius(mgRowRadius).Padding(0, 8).AlignItems(ui.Center).Label(label)
+	b := ui.ButtonBase(c.Key(key)).FillWidth().Shrink(0).Height(sbTouchTarget(w3Num(26, 28))).Radius(mgRowRadius).Padding(0, 8).AlignItems(ui.Center).Label(label)
 	fg := hdsPick(p.MutedForeground, p.Foreground.Alpha(0.45))
 	if b.Hovered() {
 		fg = hdsPick(p.Foreground, p.Foreground.Alpha(0.7))

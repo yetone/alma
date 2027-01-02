@@ -53,9 +53,9 @@ func (a *App) szPaTools(c *ui.Context, p *theme.Palette, ed *qwPaEditor) {
 	}
 	fg = fadeColor(b, szPaToolsFg{}, fg, hoverDuration)
 	b.Children(func() {
-		ui.Icon(c, luWrench).Size(13, 13).TextColor(fg)
+		cmpActionGlyph(c, luWrench).TextColor(fg)
 		if !sel.auto && count > 0 {
-			ui.Text(c, itoa(count)).FontSize(11).FontWeight(500).LineHeight(1).TextColor(fg)
+			ui.Text(c, itoa(count)).FontSize(touchDim(11, 14)).FontWeight(500).LineHeight(1).TextColor(fg)
 		}
 	})
 
@@ -117,15 +117,23 @@ func (a *App) szPaEffort(c *ui.Context, p *theme.Palette, ed *qwPaEditor) {
 	}
 	fg = fadeColor(b, szPaEffortFg{}, fg, hoverDuration)
 	b.Children(func() {
-		ui.Icon(c, cmpLightbulb).Size(13, 13).TextColor(fg)
+		cmpActionGlyph(c, cmpLightbulb).TextColor(fg)
 		if active {
-			ui.Text(c, cmpEffortShort[effort]).FontSize(11).FontWeight(500).LineHeight(1).TextColor(fg)
+			level := cmpEffortShort[effort]
+			if touchMode() {
+				level = hdsEffortName(effort)
+			}
+			ui.Text(c, level).FontSize(touchDim(11, 14)).FontWeight(500).LineHeight(1).TextColor(fg)
 		}
 	})
 	h := &x.effortP
 	in := b.Hovered() || (h.open && x.effortIn)
 	h.track(a, c, b, in, b.Clicked())
-	panel := a.cmpCard(c, p, b, h, 208, 10, func(panel ui.Element) {
+	width, room := pickerSize(c, b, 208, 324)
+	panel := a.cmpCard(c, p, b, h, width, 10, func(panel ui.Element) {
+		if room > 0 {
+			panel.MaxHeight(room)
+		}
 		panel.Children(func() {
 			ui.Column(c).Padding(9.75, 13).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 				ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(1.25).TextColor(p.Foreground)
@@ -135,7 +143,7 @@ func (a *App) szPaEffort(c *ui.Context, p *theme.Palette, ed *qwPaEditor) {
 			ui.Scroll(c).Grow(1).Shrink(1).Children(func() {
 				ui.Column(c).Padding(6.5, 13).Gap(6.5).Children(func() {
 					for _, o := range []string{"off", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"} {
-						if szPaEffortRow(c.Key("eff-"+o), p, o, o == effort) {
+						if cmpEffortChoice(c.Key("eff-"+o), p, o, o == effort, false, h.pres.entering) {
 							ed.effort = o
 						}
 					}
@@ -144,36 +152,4 @@ func (a *App) szPaEffort(c *ui.Context, p *theme.Palette, ed *qwPaEditor) {
 		})
 	})
 	x.effortIn = panel.Hovered()
-}
-
-// szPaEffortRow is cmpEffortRow reporting the pick instead of writing the
-// composer's effort.
-func szPaEffortRow(c *ui.Context, p *theme.Palette, o string, sel bool) bool {
-	row := ui.ButtonBase(c).Margin(0, -6.5).Padding(4.875, 6.5).Gap(9.75).Radius(radiusMd).AlignItems(ui.Start).
-		Label(cmpEffortLabel[o])
-	if row.Hovered() {
-		row.Background(rowHover(p))
-	}
-	row.Transition(colorFade(hoverDuration)).Children(func() {
-		cmpCheckBox(c, p, sel)
-		ui.Column(c).Grow(1).Shrink(1).Children(func() {
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
-				if o == "off" {
-					ui.Icon(c, cmpBan).Size(13, 13).TextColor(p.MutedForeground).Shrink(0)
-				} else {
-					op := float32(1)
-					switch o {
-					case "low":
-						op = 0.4
-					case "medium":
-						op = 0.7
-					}
-					ui.Icon(c, cmpLightbulb).Size(13, 13).TextColor(p.Foreground.Alpha(op)).Shrink(0)
-				}
-				ui.Text(c, cmpEffortLabel[o]).FontSize(textSm).FontWeight(500).LineHeight(1.25).TextColor(p.Foreground)
-			})
-			ui.Text(c, i18n.T("reasoning.effortDesc."+o, "")).FontSize(textXs).LineHeight(1.375).TextColor(p.MutedForeground)
-		})
-	})
-	return row.Clicked() && !sel
 }

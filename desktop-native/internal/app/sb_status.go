@@ -319,13 +319,13 @@ func sbStatusHeight(rows []sbStatusRow, folds [sbStKinds]bool) float32 {
 	for i, r := range rows {
 		if i == 0 || rows[i-1].kind != r.kind {
 			if i == 0 {
-				h += sbStHdrH
+				h += sbTouchTarget(sbStHdrH)
 			} else {
-				h += sbStHdrUnder
+				h += sbTouchTarget(sbStHdrUnder)
 			}
 		}
 		if !folds[r.kind] {
-			h += mgNavSubH
+			h += sbTouchHeight(mgNavSubH)
 		}
 	}
 	return h
@@ -366,9 +366,9 @@ func (a *App) sbStatusFoldToggle(kind int) {
 // how many chats it holds; the chevron shows then and under the pointer, as
 // on Herdr's Working (hdsFoldHead).
 func (a *App) sbStatusHead(c *ui.Context, p *theme.Palette, kind int, title string, n int, under, folded bool) bool {
-	hdr := ui.ButtonBase(c.Key("hdr" + title)).FillWidth().Height(sbStHdrH).PaddingX(8).Gap(6).AlignItems(ui.Center).Label(title)
+	hdr := ui.ButtonBase(c.Key("hdr" + title)).FillWidth().Height(sbTouchTarget(sbStHdrH)).PaddingX(8).Gap(6).AlignItems(ui.Center).Label(title)
 	if under {
-		hdr.Height(sbStHdrUnder).Padding(6, 8, 0, 8) // a part under another: a breath between the two
+		hdr.Height(sbTouchTarget(sbStHdrUnder)).Padding(6, 8, 0, 8) // a part under another: a breath between the two
 	}
 	hov := hdr.Hovered()
 	hdr.Children(func() {
@@ -378,7 +378,7 @@ func (a *App) sbStatusHead(c *ui.Context, p *theme.Palette, kind int, title stri
 		}
 		ui.Box(c).Grow(1)
 		o := float32(0)
-		if hov || folded || hdr.FocusVisible() {
+		if touchMode() || hov || folded || hdr.FocusVisible() {
 			o = 1
 		}
 		ic := ui.Icon(c.Key("chev"), hdsIChevronDown).Size(11, 11).Shrink(0).TextColor(p.MutedForeground)
@@ -395,7 +395,10 @@ func (a *App) sbStatusHead(c *ui.Context, p *theme.Palette, kind int, title stri
 func (a *App) sbStatusRow(c *ui.Context, p *theme.Palette, r sbStatusRow) {
 	t := &r.t
 	id := t.ID
-	row := ui.ButtonBase(c.Key("st" + id)).Height(mgNavSubH).Radius(mgNavSubRadius).PaddingX(8).Gap(8).AlignItems(ui.Center).Label(a.threadName(t))
+	row := ui.ButtonBase(c.Key("st" + id)).Height(sbTouchHeight(mgNavSubH)).Radius(mgNavSubRadius).PaddingX(8).Gap(8).AlignItems(ui.Center).Label(a.threadName(t))
+	if touchMode() {
+		row.PaddingEnd(2).Gap(5)
+	}
 	if r.under {
 		row.MarginStart(leadNestIndent(1, 8))
 	}
@@ -403,6 +406,8 @@ func (a *App) sbStatusRow(c *ui.Context, p *theme.Palette, r sbStatusRow) {
 	active := a.current == id
 	sideActive := !active && a.ux34IsOpenSide(id)
 	switch {
+	case touchMode() && touchPressed(row):
+		row.Background(p.Primary.Alpha(.15))
 	case active:
 		row.Background(mgNavHl(p))
 	case sideActive:
@@ -416,7 +421,7 @@ func (a *App) sbStatusRow(c *ui.Context, p *theme.Palette, r sbStatusRow) {
 		fg = p.Foreground
 	}
 	fg = fadeColor(row, fgKey{}, fg, hoverDuration)
-	foldClicked := false
+	foldClicked, more := false, false
 	row.Children(func() {
 		ui.Box(c).Size(16, 16).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 			switch r.kind {
@@ -433,7 +438,7 @@ func (a *App) sbStatusRow(c *ui.Context, p *theme.Palette, r sbStatusRow) {
 			}
 		})
 		var fold func()
-		acts := hovered && a.ux38CanArchive(t)
+		acts := !touchMode() && hovered && a.ux38CanArchive(t)
 		if r.kids > 0 { // lead_nest.go: its rows fold under it
 			fold = func() {
 				var over bool
@@ -449,10 +454,17 @@ func (a *App) sbStatusRow(c *ui.Context, p *theme.Palette, r sbStatusRow) {
 			a.sbArchiveButton(c, p, t) // ux38_archive.go
 			return
 		}
+		if touchMode() {
+			if row.LayoutBounds().W >= 260 && r.kids == 0 {
+				a.sbProjectTag(c, p, t)
+			}
+			more = sbTouchMore(c, p, a.threadName(t), func(x, y float32) { a.sbOpenMenu(id, x, y) })
+			return
+		}
 		a.gwcRedact(ui.Text(c, a.sbWsDisplayName(t.WorkspaceID)).MaxLines(1).Ellipsis("…").Shrink(2).MinWidth(0).MaxWidth(90).
 			FontSize(mgTextLabel).LineHeight(1.43).TextColor(p.MutedForeground), p.MutedForeground, gwcBar)
 	})
-	if row.Clicked() && !foldClicked && !a.sbClickSelects(c, row, id, id) && !active && !(r.kind == sbStUnread && a.ibxOpenUnread(a.rcHostID(), "alma:"+id)) { // ibx_open.go
+	if row.Clicked() && !more && !foldClicked && !a.sbClickSelects(c, row, id, id) && !active && !(r.kind == sbStUnread && a.ibxOpenUnread(a.rcHostID(), "alma:"+id)) { // ibx_open.go
 		a.ux21OpenRow(id)
 		// The group lists chats of every workspace: the footer's workspace
 		// follows to the one the chat is in, and the tree below opens on

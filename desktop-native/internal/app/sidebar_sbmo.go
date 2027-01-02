@@ -478,7 +478,7 @@ func (a *App) sbmoPillLook(c *ui.Context, p *theme.Palette, b ui.Element, icon *
 	} else {
 		b.Padding(3.25, 8.125)
 	}
-	b.Radius(999).Background(bg).Transition(colorFade(200 * time.Millisecond))
+	sbShelfAction(b).Radius(999).Background(bg).Transition(colorFade(200 * time.Millisecond))
 	fg = fadeColor(b, fgKey{}, fg, 200*time.Millisecond)
 	b.Children(func() {
 		ui.Icon(c, icon).Size(12, 12).TextColor(fg).Shrink(0)

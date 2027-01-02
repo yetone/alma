@@ -88,7 +88,7 @@ func hdcComposerInfo(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings, o
 				title += "\n"
 			}
 			title += i18n.T("herdr.info.switchModel", "Click to switch model")
-			b := ui.ButtonBase(c.Key("hdc-info-model")).AlignItems(ui.Center).Height(22.75).Padding(0, 4.875).MinWidth(39).Shrink(1).
+			b := ui.ButtonBase(c.Key("hdc-info-model")).AlignItems(ui.Center).Height(touchDim(22.75, touchTarget)).Padding(0, 4.875).MinWidth(touchDim(39, touchTarget)).Shrink(1).
 				Radius(radiusMd).Label(name)
 			if b.Hovered() {
 				b.Background(p.Muted)
@@ -168,7 +168,7 @@ func hdcContextMeter(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings, o
 			title += "\n"
 		}
 		title += i18n.T("herdr.info.compact", "Click to compact the context")
-		b := ui.ButtonBase(c.Key("hdc-info-context")).AlignItems(ui.Center).Justify(ui.Center).Gap(3.25).Height(22.75).MinWidth(22.75).Padding(0, 4.875).Shrink(0).
+		b := ui.ButtonBase(c.Key("hdc-info-context")).AlignItems(ui.Center).Justify(ui.Center).Gap(3.25).Height(touchDim(22.75, touchTarget)).MinWidth(touchDim(22.75, touchTarget)).Padding(0, 4.875).Shrink(0).
 			Radius(radiusMd).Label(i18n.T("herdr.info.compactLabel", "Compact context"))
 		if b.Hovered() {
 			b.Background(p.Muted)
@@ -182,7 +182,7 @@ func hdcContextMeter(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings, o
 		item = z6Title(c, p, ui.Row(c.Key("hdc-info-context")).AlignItems(ui.Center).Gap(3.25).Height(22.75).Padding(0, 4.875).Shrink(0), title)
 	}
 	item.Children(func() {
-		ui.Icon(c, hdciLayers).Size(9.75, 9.75).TextColor(fg).Shrink(0)
+		ui.Icon(c, hdciLayers).Size(touchDim(9.75, 17), touchDim(9.75, 17)).TextColor(fg).Shrink(0)
 		if tokens > 0 {
 			ui.Text(c, herdr.CompactTokens(tokens)).FontSize(textXs).LineHeight(lhXs).FontFeatures("tnum").TextColor(fg).NoWrap()
 		}

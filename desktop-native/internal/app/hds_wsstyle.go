@@ -279,7 +279,7 @@ func (a *App) hdsSpaceSortItems(c *ui.Context, p *theme.Palette) {
 // hdsPopTick is a menu item that is one of a choice: a tick where the
 // other items' icons sit, so the words line up.
 func hdsPopTick(c *ui.Context, p *theme.Palette, key, label string, on bool) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).FillWidth().Height(hdsPopRowH).Shrink(0).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Label(label).
+	b := ui.ButtonBase(c.Key(key)).FillWidth().Height(sbTouchTarget(hdsPopRowH)).Shrink(0).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Label(label).
 		Role(ui.RoleMenuItemRadio).Checked(on)
 	if b.Hovered() {
 		b.Background(p.Muted)
@@ -429,7 +429,7 @@ func (a *App) hdsWsMenu(sel hdsSel, b ui.Element, ws *herdr.Workspace) {
 // hdsWsPress is a card's press: a little smaller while held.
 func hdsWsPress(b ui.Element) {
 	sc := float32(1)
-	if b.Pressed() {
+	if touchPressed(b) {
 		sc = .97
 	}
 	if sc = fadeValue(b, scaleKey{}, sc, 140*time.Millisecond); sc != 1 {
@@ -639,7 +639,7 @@ func (a *App) hdsWsCards(c *ui.Context, p *theme.Palette, sel hdsSel, selected s
 			if !s.wsCardsOpen {
 				label = i18n.T("herdr.sidebar.wsMore", "{{count}} more", "count", strconv.Itoa(more))
 			}
-			b := ui.ButtonBase(c.Key("wsmore")).AlignSelf(ui.Center).Height(22).Padding(0, 8).Radius(radiusSm).Label(label)
+			b := ui.ButtonBase(c.Key("wsmore")).AlignSelf(ui.Center).Height(sbTouchTarget(22)).Padding(0, 8).Radius(radiusSm).Label(label)
 			fg := p.Foreground.Alpha(0.42)
 			if b.Hovered() {
 				fg = p.Foreground.Alpha(0.75)
@@ -966,12 +966,16 @@ func (a *App) hdsWsDeck(c *ui.Context, p *theme.Palette, sel hdsSel, selected st
 			a.hdsWsMenu(sel, b, ws)
 		})
 		// The pips: one per space, the open one long, the waiting ones warm.
-		pipStart, pipEnd := hdsDeckPipRange(len(spaces), at, hdsWsDeckMaxPips)
+		limit := hdsWsDeckMaxPips
+		if touchMode() {
+			limit = min(limit, max(3, int((col.LayoutBounds().W+2)/(sbTouchButton+2))))
+		}
+		pipStart, pipEnd := hdsDeckPipRange(len(spaces), at, limit)
 		ui.Row(c.Key("pips")).AlignSelf(ui.Center).Gap(2).AlignItems(ui.Center).Children(func() {
 			for i := pipStart; i < pipEnd; i++ {
 				w := spaces[i]
 				wid := hdsWsID(w)
-				pb := ui.ButtonBase(c.Key("pip:"+wid)).Size(10, 12).Justify(ui.Center).AlignItems(ui.Center).Label(hdsWsPipLabel(snap, sel.Host, w))
+				pb := ui.ButtonBase(c.Key("pip:"+wid)).Size(sbTouchTarget(10), sbTouchTarget(12)).Justify(ui.Center).AlignItems(ui.Center).Label(hdsWsPipLabel(snap, sel.Host, w))
 				col := p.Foreground.Alpha(0.16)
 				wdt := float32(4)
 				switch {
@@ -983,7 +987,7 @@ func (a *App) hdsWsDeck(c *ui.Context, p *theme.Palette, sel hdsSel, selected st
 					col = p.Foreground.Alpha(0.35)
 				}
 				if i == at {
-					pb.Width(16)
+					pb.Width(sbTouchTarget(16))
 				}
 				wdt = pb.AnimateWith("w", wdt, 200*time.Millisecond, ui.CubicBezier(.77, 0, .175, 1))
 				col = fadeColor(pb, fgKey{}, col, 200*time.Millisecond)
@@ -1028,9 +1032,9 @@ func (a *App) hdsWsDropdownView(c *ui.Context, p *theme.Palette, sel hdsSel, sel
 	col := ui.Column(c.Key("hds-chips")).Shrink(0).Padding(2, 0)
 	a.hdsWsRecordBottom(col)
 	col.Children(func() {
-		b := ui.ButtonBase(c.Key("hds-ws-dropdown")).FillWidth().Height(30).MinWidth(0).
+		b := ui.ButtonBase(c.Key("hds-ws-dropdown")).FillWidth().Height(sbTouchTarget(30)).MinWidth(0).
 			Radius(w3Num(mgRowRadius, 8)).Padding(0, 8, 0, 9).Gap(6).AlignItems(ui.Center).Label(title)
-		hov := b.Hovered() || s.wsDropMenu
+		hov := b.Hovered() || touchMode() && touchPressed(b) || s.wsDropMenu
 		if retro {
 			if hov {
 				b.Background(p.Foreground.Alpha(0.1)).Border(1, p.Border)
@@ -1149,7 +1153,7 @@ func (a *App) hdsSpaceMenuBody(c *ui.Context, p *theme.Palette, sel hdsSel, pid,
 		s.navScroll.Y = 0
 	}
 	if showSearch {
-		ui.Row(c.Key(keyPrefix+"-filter")).Shrink(0).FillWidth().Height(26).Padding(0, 6.5).Gap(6).Radius(radiusSm).
+		ui.Row(c.Key(keyPrefix+"-filter")).Shrink(0).FillWidth().Height(sbTouchTarget(26)).Padding(0, 6.5).Gap(6).Radius(radiusSm).
 			AlignItems(ui.Center).Background(p.Foreground.Alpha(0.04)).Margin(0, 0, 3, 0).Children(func() {
 			ui.Icon(c, luSearch).Size(12, 12).Shrink(0).TextColor(p.MutedForeground)
 			ph := i18n.T("herdr.sidebar.filterWorkspaces", "Filter workspaces…")
@@ -1157,9 +1161,11 @@ func (a *App) hdsSpaceMenuBody(c *ui.Context, p *theme.Palette, sel hdsSel, pid,
 			in := ui.TextInputBase(c.Key(keyPrefix+"-q"), q).PlainSelection().
 				Placeholder(ph).PlaceholderColor(p.MutedForeground).Label(ph).
 				TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
-				Grow(1).MinWidth(0).Height(24).Padding(0).Background(ui.Transparent).BorderWidth(0)
+				Grow(1).MinWidth(0).Height(sbTouchTarget(24)).Padding(0).Background(ui.Transparent).BorderWidth(0)
 			if *focus {
-				in.Focus()
+				if !touchMode() {
+					in.Focus()
+				}
 				*focus = false
 			}
 			if *q != prev {
@@ -1221,7 +1227,7 @@ func (a *App) hdsSpaceMenuBody(c *ui.Context, p *theme.Palette, sel hdsSel, pid,
 				return true
 			})
 			if *q != "" {
-				x := ui.ButtonBase(c.Key(keyPrefix+"-clear")).Size(18, 18).Shrink(0).Radius(4).Justify(ui.Center).AlignItems(ui.Center).
+				x := ui.ButtonBase(c.Key(keyPrefix+"-clear")).Size(sbTouchTarget(18), sbTouchTarget(18)).Shrink(0).Radius(4).Justify(ui.Center).AlignItems(ui.Center).
 					Label(i18n.T("common.clear", "Clear"))
 				if x.Hovered() {
 					x.Background(p.Foreground.Alpha(0.06))
@@ -1260,13 +1266,13 @@ func (a *App) hdsSpaceMenuBody(c *ui.Context, p *theme.Palette, sel hdsSel, pid,
 				}
 				on := id == pid
 				st := stats[id]
-				it := ui.ButtonBase(c.Key("space-"+id)).FillWidth().Height(hdsPopRowH).Shrink(0).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).
+				it := ui.ButtonBase(c.Key("space-"+id)).FillWidth().Height(sbTouchTarget(hdsPopRowH)).Shrink(0).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).
 					AlignItems(ui.Center).Label(title).Role(ui.RoleMenuItemRadio).Checked(on)
 				hov := it.Hovered()
 				if hov && showSearch && *hi != idx {
 					*hi = idx
 				}
-				if hov || (showSearch && idx == *hi) {
+				if hov || touchMode() && touchPressed(it) || (showSearch && idx == *hi) {
 					it.Background(p.Muted)
 				}
 				it.Children(func() {

@@ -378,6 +378,8 @@
         "askAnything": "Hỏi bất cứ điều gì — @ để chọn tệp, / để dùng lệnh",
         "expandComposer": "Mở rộng ô tin nhắn",
         "collapseComposer": "Thu gọn ô tin nhắn",
+        "touchHideKeyboard": "Ẩn bàn phím",
+        "touchShowKeyboard": "Hiện bàn phím",
         "addMenu": "Thêm tệp và hơn nữa",
         "scheduledSend": {
             "menu": "Hẹn giờ gửi…",

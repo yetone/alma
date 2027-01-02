@@ -243,6 +243,14 @@ func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 	}
 	card := ui.ButtonBase(c.Key("sbPersonal")).Shrink(0).Radius(radiusXl).Padding(4, 8.125).AlignItems(ui.Center).Justify(ui.Center).
 		Margin(0, 0, 6.5, 0).Label(name).Tooltip(tip)
+	more := false
+	end := float32(9.75)
+	if touchMode() {
+		card.MinHeight(sbTouchRow)
+		if !empty {
+			end += sbTouchButton
+		}
+	}
 	ring := sbMascotRing(p, active, menuOpen || card.Hovered())
 	working := a.sbThreadWorking(id)
 	// The layout itself grows, frame by frame, so the rows under her make
@@ -271,15 +279,20 @@ func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 				pt.AnimationFrameRate(mascotFPS)
 			})
 		}
+		if touchMode() && !empty {
+			ui.Row(c.Key("personal-actions")).Absolute().Right(2).Top(0).Bottom(0).AlignItems(ui.Center).Children(func() {
+				more = sbTouchMore(c, p, name, func(x, y float32) { a.sbOpenMenu(id, x, y) })
+			})
+		}
 		switch {
 		case working && still:
 			// With less motion asked for, the spinner's steps say it.
-			ui.Row(c).Absolute().Right(9.75).Top(0).Bottom(0).AlignItems(ui.Center).PassThrough().Children(func() {
+			ui.Row(c).Absolute().Right(end).Top(0).Bottom(0).AlignItems(ui.Center).PassThrough().Children(func() {
 				p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs)
 			})
 		case working:
 		case a.threadUnread(id) && !active:
-			ui.Row(c).Absolute().Right(9.75).Top(0).Bottom(0).AlignItems(ui.Center).PassThrough().Children(func() {
+			ui.Row(c).Absolute().Right(end).Top(0).Bottom(0).AlignItems(ui.Center).PassThrough().Children(func() {
 				ui.Box(c).Size(6, 6).Radius(3).Background(a.ux26DotColor(p, id)).Tooltip(a.ux26DotTip(id))
 			})
 		}
@@ -288,6 +301,9 @@ func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 		if card.Clicked() {
 			a.persNewMain(false) // d6_persona.go
 		}
+		return
+	}
+	if more {
 		return
 	}
 	if card.RightClicked() {

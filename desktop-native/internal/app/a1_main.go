@@ -273,7 +273,10 @@ func (a *App) a1SuggPill(c *ui.Context, p *theme.Palette, text string, delay tim
 	busy := a.cmp.submitting
 	b := ui.ButtonBase(c).Padding(3.25, 9.75).Radius(999).MaxWidthPercent(100).
 		AlignItems(ui.Center).Justify(ui.Center).Label(text).Tooltip(text).Disabled(busy)
-	hov := b.Hovered() && !busy
+	if touchMode() {
+		b.MinHeight(touchTarget).Padding(8, 15)
+	}
+	hov := (b.Hovered() || b.TouchHighlighted()) && !busy
 	lift := b.AnimateWith(a1LiftKey{}, map[bool]float32{true: 1, false: 0}[hov], 200*time.Millisecond, ui.EaseOut)
 	bg, bd, fg := p.Muted.Alpha(.4), p.Border.Alpha(.4), p.Foreground.Alpha(.8)
 	if hov {
@@ -298,6 +301,10 @@ func (a *App) a1SuggPill(c *ui.Context, p *theme.Palette, text string, delay tim
 
 // a1SubmitSuggestion is handlePillClick: submit(text, {attachments: []}).
 func (a *App) a1SubmitSuggestion(text string) {
+	if touchMode() {
+		a.touchDraft("", text)
+		return
+	}
 	if a.client == nil || a.socket == nil {
 		a.showToast("Not connected to the Alma server yet")
 		return

@@ -305,6 +305,9 @@ func (a *App) hdsFoldHead(c *ui.Context, p *theme.Palette, key, label string, co
 func (a *App) hdsFoldHeadWithAction(c *ui.Context, p *theme.Palette, key, label string, count int, blocked, folded bool, action func(hov bool) bool) bool {
 	retro := w3On()
 	h := ui.ButtonBase(c.Key(key+"-head")).FillWidth().Gap(6).Radius(6).Padding(w3Num(4, 3), 8).AlignItems(ui.Center).Label(label)
+	if touchMode() {
+		h.MinHeight(sbTouchButton).Shrink(0)
+	}
 	hov := h.Hovered()
 	if qq2006On() {
 		return a.qq2006Drawer(c, h, key, label, count, blocked, folded, hov, action)
@@ -347,7 +350,7 @@ func (a *App) hdsFoldHeadWithAction(c *ui.Context, p *theme.Palette, key, label 
 		foldTurn(c, ic, !folded, -90, 0)
 		if !retro { // an action shows on hover only; folded, it says so
 			o := float32(0)
-			if hov || folded {
+			if touchMode() || hov || folded {
 				o = 1
 			}
 			if o = ic.AnimateWith(hdsDimKey{}, o, 150*time.Millisecond, twEaseOut); o < 1 {

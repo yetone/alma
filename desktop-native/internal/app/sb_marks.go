@@ -29,6 +29,12 @@ func sbMarkButton(c *ui.Context, key string, icon *ui.SVG, size float32, ink, ho
 
 // sbStarMark is a favourite row's star: a click unfavourites it.
 func (a *App) sbStarMark(c *ui.Context, id string, size float32) (sbInk, bool) {
+	if touchMode() {
+		// A tap near the start of the row selects it. The menu already
+		// offers Remove from Favorites with a full-size target.
+		ink := sbAmber.Alpha(0.5)
+		return sbInk{ui.Icon(c, sbIStarFill).Size(size, size).TextColor(ink).Shrink(0), ink}, false
+	}
 	m, clicked := sbMarkButton(c, "sb-star", sbIStarFill, size, sbAmber.Alpha(0.5), sbAmber,
 		i18n.T("sidebar.contextMenu.unfavorite", "Remove from Favorites"))
 	if clicked {

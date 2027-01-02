@@ -1,3 +1,33 @@
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/README.md third_party/mygo/README.md
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/README.md	2026-11-02 03:31:10
++++ third_party/mygo/README.md	2027-01-01 19:55:04
+@@ -101,6 +101,26 @@
+ }
+ ```
+ 
++### Touchscreens on macOS
++
++On macOS 27 or later, a native UI app can opt into direct finger input.
++Set `NSIsTouchNative` to true in the app's `Info.plist` and call
++`mygo.SetTouchScrolling(true)` before opening windows. After `WhenReady`,
++`mygo.HasTouchScreen()` reports a connected multi-touch display. Mouse clicks,
++trackpad gestures and embedded web views keep their usual input paths.
++
++A tap activates on release. Moving eight points scrolls the content and
++cancels the tap. Tap during a flick to stop it without activating a control.
++Hold for half a second and lift to open a context menu, or hold and drag
++to select text. Resize handles and sliders drag without a long press.
++Use `Element.TouchHighlighted()` for visual feedback and `Clicked()` for
++the action. On an open popover, call `panel.ConsumeOutsideTouch()` to
++let the first outside tap only dismiss it through `PressedOutside()`.
++Pass a separate sibling menu to `ConsumeOutsideTouch` as an argument.
++Keep checking `PressedOutside()` on both panels when deciding to close.
++In tests, `Tester.TouchBegin`, `TouchMove`, `TouchEnd`,
++`TouchCancel` and `Advance` exercise the same gesture logic.
++
+ ## Getting started
+ 
+ With [Go](https://go.dev/dl/) 1.27.3+ and [Bun](https://bun.sh), create an app
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/app.go third_party/mygo/app.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/app.go	2026-11-02 03:31:10
 +++ third_party/mygo/app.go	2026-11-05 04:53:50
@@ -4699,8 +4729,65 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/surface_drop
 +}
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/surface.go third_party/mygo/internal/darwin/surface.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/surface.go	2026-11-02 03:31:10
-+++ third_party/mygo/internal/darwin/surface.go	2026-11-06 01:43:13
-@@ -203,7 +203,7 @@
++++ third_party/mygo/internal/darwin/surface.go	2027-01-01 19:55:04
+@@ -9,6 +9,7 @@
+ 	"runtime"
+ 	"structs"
+ 	"sync"
++	"sync/atomic"
+ 	"time"
+ 	"unicode/utf16"
+ 	"unsafe"
+@@ -135,6 +136,16 @@
+ 	caPassArmed = true
+ }
+ 
++// The optional touch adapter is linked only for apps opting into direct
++// input. Each surface, including one in a popover, owns its own gesture.
++type surfaceTouch interface {
++	frame(time.Time)
++	cancel()
++	close()
++}
++
++var attachTouch atomic.Pointer[func(*surface) surfaceTouch]
++
+ type surface struct {
+ 	w        *window
+ 	view     id
+@@ -162,17 +173,27 @@
+ 	cursor    platform.Cursor
+ 	inside    bool
+ 	ctrlClick bool // the primary button is down for a Control-click
++	touch     surfaceTouch
+ 
+ 	// input is the state of the text input with the keyboard; marked is
+ 	// the input method's composition and markedSel its selection in it.
+-	input     platform.TextInputState
+-	marked    string
+-	markedSel nsRange
+-	keyDown   bool // in interpretKeyEvents: text typed with the key
++	// typed is the syllable the Korean input method composes without marked
++	// text, which ends at typedEnd.
++	input       platform.TextInputState
++	marked      string
++	markedSel   nsRange
++	typed       string
++	typedEnd    int
++	keyDown     bool // in interpretKeys: text typed with the key
++	keyDownCtrl bool // in interpretKeys with ModCtrl held
++	// withheld is the key keyDown: keeps from the content while the input
++	// method has it, for passKey.
++	withheld *platform.SurfaceEvent
+ 
+ 	// Accessibility: whether the content describes its frames, the last
+ 	// tree, the elements of its nodes and those at the top (an NSArray).
+ 	accessOn      bool
++	accessLast    time.Time
+ 	access        platform.AccessTree
+ 	elements      map[uint64]*accessElement
+ 	topLevel      id
+@@ -203,12 +224,19 @@
  		send(s.link, "addToRunLoop:forMode:", uintptr(send(class("NSRunLoop"), "mainRunLoop")), kCFRunLoopCommonModes)
  	}
  	// Files dragged from other apps.
@@ -4708,8 +4795,30 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/surface.go t
 +	send(s.view, "registerForDraggedTypes:", uintptr(nsArray(append([]id{nsString("public.file-url")}, promiseTypeIDs()...)...)))
  	w.surface = s
  	w.b.bySurface[s.view] = s
++	if attach := attachTouch.Load(); attach != nil {
++		s.touch = (*attach)(s)
++	}
  }
-@@ -460,12 +460,19 @@
+ 
+ func (s *surface) destroy() {
++	if s.touch != nil {
++		s.touch.close()
++		s.touch = nil
++	}
+ 	s.CancelDataDrag()
+ 	if s.link != 0 {
+ 		send(s.link, "invalidate")
+@@ -367,6 +395,9 @@
+ 	s.framePass = caPass
+ 	armPass()
+ 	s.lastFrame = time.Now()
++	if s.touch != nil {
++		s.touch.frame(s.lastFrame)
++	}
+ 	s.deferred = s.send(platform.SurfaceEvent{Kind: platform.SurfaceFrame, Paced: paced}) && paced
+ }
+ 
+@@ -460,12 +491,19 @@
  	platform.CursorCopy:         "dragCopyCursor",
  	platform.CursorAlias:        "dragLinkCursor",
  	platform.CursorContextMenu:  "contextualMenuCursor",
@@ -4729,6 +4838,788 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/surface.go t
  }
  
  // applyCursor sets the content's cursor, unless the pointer is over a
+@@ -548,19 +586,14 @@
+ }
+ 
+ func (s *surface) SetTextInput(t platform.TextInputState) {
+-	if s.input.Client != t.Client && s.input.Active {
+-		s.marked = ""
+-		send(send(s.view, "inputContext"), "discardMarkedText")
+-	}
+-	if s.input.Active && t.Active && t.NoInputMethod && !s.input.NoInputMethod {
+-		// Input methods turned off give up what they composed.
+-		s.marked = ""
+-		send(send(s.view, "inputContext"), "discardMarkedText")
++	// The input method gives up what it composes in a text input that lost
++	// the keyboard, that turned input methods off, or whose content ended
++	// the composition itself, as for a click or a paste: it would insert
++	// the text once more with its next key.
++	if s.input.Active && (s.input.Client != t.Client || t.NoInputMethod && !s.input.NoInputMethod || s.marked != "" && !t.Composing || s.leftTyped()) {
++		s.marked, s.typed = "", ""
++		discardMarkedText(s.view)
+ 	}
+-	if s.input.Active && !t.Active && s.marked != "" {
+-		s.marked = ""
+-		send(send(s.view, "inputContext"), "discardMarkedText")
+-	}
+ 	moved := t.Active != s.input.Active || t.Caret != s.input.Caret
+ 	s.input = t
+ 	if t.Active && moved {
+@@ -574,6 +607,9 @@
+ // the first responder changes.
+ func (w *window) surfaceKeyChanged(key bool) {
+ 	s := w.surface
++	if !key && s != nil && s.touch != nil {
++		s.touch.cancel()
++	}
+ 	if s == nil || send(w.win, "firstResponder") != s.view {
+ 		return
+ 	}
+@@ -592,17 +628,43 @@
+ }
+ 
+ func scrollWheel(s *surface, ev id) {
++	if s.touch != nil {
++		s.touch.cancel()
++	}
+ 	x, y := s.location(ev)
+ 	dx, dy := msgFloat(ev, sel("scrollingDeltaX")), msgFloat(ev, sel("scrollingDeltaY"))
+ 	precise := sendBool(ev, "hasPreciseScrollingDeltas")
+-	momentum := sendInt(ev, "momentumPhase") != 0
++	momentumPhase := sendInt(ev, "momentumPhase")
++	momentum := momentumPhase != 0
+ 	if !precise {
+ 		// A mouse wheel scrolls by lines: 40 DIPs, as in browsers.
+ 		dx, dy = dx*40, dy*40
+ 	}
+-	s.send(platform.SurfaceEvent{Kind: platform.PointerScroll, X: x, Y: y, DX: -dx, DY: -dy, Precise: precise, Momentum: momentum, Mods: eventMods(ev)})
++	phase := scrollPhase(sendInt(ev, "phase"), momentumPhase)
++	s.send(platform.SurfaceEvent{Kind: platform.PointerScroll, X: x, Y: y, DX: -dx, DY: -dy, Precise: precise, Momentum: momentum, Phase: phase, Mods: eventMods(ev)})
+ }
+ 
++// scrollPhase reads an NSEvent's phase and momentumPhase (NSEventPhase:
++// began 1, stationary 2, changed 4, ended 8, cancelled 16, may begin 32)
++// as where the event stands in its gesture (alma patch: scroll latching).
++// Fingers touching down (may begin) begin a gesture too: they stop the
++// coasting of the last one, as NSScrollView has it.
++func scrollPhase(phase, momentum int) platform.ScrollPhase {
++	switch {
++	case momentum&(8|16) != 0:
++		return platform.ScrollPhaseMomentumEnded
++	case momentum != 0:
++		return platform.ScrollPhaseMomentum
++	case phase&(1|32) != 0:
++		return platform.ScrollPhaseBegan
++	case phase&(2|4) != 0:
++		return platform.ScrollPhaseChanged
++	case phase&(8|16) != 0:
++		return platform.ScrollPhaseEnded
++	}
++	return platform.ScrollPhaseNone
++}
++
+ func eventMods(ev id) platform.Modifiers {
+ 	flags := uint(send(ev, "modifierFlags"))
+ 	var m platform.Modifiers
+@@ -624,7 +686,21 @@
+ // location returns where a mouse event happened, in the view's flipped
+ // coordinates.
+ func (s *surface) location(ev id) (float64, float64) {
+-	p := msgPointFromView(s.view, sel("convertPoint:fromView:"), msgPoint(ev, sel("locationInWindow")), 0)
++	p := msgPoint(ev, sel("locationInWindow"))
++	// alma patch: locationInWindow is in the event's window, which need
++	// not be this view's: a mouse-moved event AppKit hands the tracking
++	// areas of every window under or near the pointer keeps the window
++	// the window server gave it (the key window, a popup over it), and
++	// one with no window is in screen coordinates. Read as this window's,
++	// a move over the More menu's popup put the main window's pointer on
++	// the ··· button below it, whose leave then closed the menu.
++	if ew := send(ev, "window"); ew != s.w.win {
++		if ew != 0 {
++			p = msgRectToRect(ew, sel("convertRectToScreen:"), NSRect{Origin: p}).Origin
++		}
++		p = msgRectToRect(s.w.win, sel("convertRectFromScreen:"), NSRect{Origin: p}).Origin
++	}
++	p = msgPointFromView(s.view, sel("convertPoint:fromView:"), p, 0)
+ 	return p.X, p.Y
+ }
+ 
+@@ -814,6 +890,9 @@
+ 				btn = 1
+ 			}
+ 			if kind == platform.PointerDown {
++				if s.touch != nil {
++					s.touch.cancel()
++				}
+ 				if btn == 0 {
+ 					// Native UI's drag regions drag the window
+ 					// (StartDrag), and its data drags start with the
+@@ -951,6 +1030,9 @@
+ 		}),
+ 		method("resignFirstResponder", func(self id, _ objc.SEL) bool {
+ 			if s := b().surfaceOf(self); s != nil {
++				if s.touch != nil {
++					s.touch.cancel()
++				}
+ 				s.send(platform.SurfaceEvent{Kind: platform.SurfaceBlur})
+ 			}
+ 			return true
+@@ -1022,26 +1104,60 @@
+ 			}
+ 			mods := eventMods(ev)
+ 			text := s.input.Active && mods&(platform.ModSuper|platform.ModCtrl) == 0
+-			ime := text && !s.input.NoInputMethod
++			// acts: the key types nothing, as Enter and the arrows do. Dead
++			// keys have no characters.
++			chars := stringOf(send(ev, "characters"))
++			acts := mods&platform.ModCtrl == 0 && chars != "" && typedChars(chars) == ""
++			// Forward Ctrl chords (without Cmd) to the input method so IMEs
++			// like Squirrel/Rime (Ctrl+` / Ctrl+Shift+`) receive their hotkeys.
++			// Cmd with a letter is a shortcut, which the Chinese and Japanese
++			// ones would take while they compose.
++			ime := s.input.Active && !s.input.NoInputMethod && (mods&platform.ModSuper == 0 || acts)
+ 			// A key typed while the input method composes is the input
+-			// method's alone, as Enter choosing a candidate or Escape
+-			// giving the composition up, as GTK's and IMM32's filtering
+-			// keeps them on Linux and Windows.
+-			if !ime || !s.hasMarkedText() {
+-				s.send(platform.SurfaceEvent{Kind: platform.KeyPressed, Key: eventKey(ev), PhysicalKey: physicalKey(ev), Mods: mods, Repeat: sendBool(ev, "isARepeat")})
++			// method's, as Enter choosing a candidate or Escape giving the
++			// composition up, as GTK's and IMM32's filtering keeps them on
++			// Linux and Windows, unless the input method passes it on
++			// (doCommandBySelector:). So is a key that types nothing, with
++			// Cmd too, while an input method is on: it moves in what the
++			// Chinese and Japanese ones compose, or has the Korean one
++			// commit the syllable, which must be in the text before the key
++			// acts on it. The Korean one also composes without marked text,
++			// replacing the syllable before the caret, and takes a jamo
++			// back with Backspace the same way (한 → 하). A key with Ctrl is
++			// a shortcut, which the content gets at once.
++			// (egoist/mygo#1404, egoist/mygo#2100)
++			key := platform.SurfaceEvent{Kind: platform.KeyPressed, Key: eventKey(ev), PhysicalKey: physicalKey(ev), Mods: mods, Repeat: sendBool(ev, "isARepeat")}
++			withheld := ime && (s.hasMarkedText() || acts)
++			if !withheld {
++				s.send(key)
+ 			}
+ 			// Input methods see the key while a text input has the focus;
+ 			// they answer with insertText: or setMarkedText:.
+ 			if ime {
+ 				s.keyDown = true
+-				send(self, "interpretKeyEvents:", uintptr(nsArray(ev)))
++				s.keyDownCtrl = mods&platform.ModCtrl != 0
++				if withheld {
++					s.withheld = &key
++				}
++				if !interpretKeys(self, ev) {
++					s.passKey()
++				}
++				s.withheld = nil
++				s.keyDownCtrl = false
+ 				s.keyDown = false
+ 			} else if text {
+ 				// Input methods off: the key types the characters of the
+ 				// layout, as winit's keys do without them.
+-				if t := typedChars(stringOf(send(ev, "characters"))); t != "" {
++				if t := typedChars(chars); t != "" {
+ 					s.insertText(t, nsRange{Location: nsNotFound})
+ 				}
++			} else if !s.input.Active && mods&(platform.ModSuper|platform.ModCtrl) == 0 {
++				// No text input has the focus: the key's characters still
++				// come as text, as WM_CHAR's do on Windows, for a view
++				// that sends them on (StrayText).
++				if t := typedChars(chars); t != "" {
++					s.send(platform.SurfaceEvent{Kind: platform.TextInput, Text: t})
++				}
+ 			}
+ 		}),
+ 		method("keyUp:", func(self id, _ objc.SEL, ev id) {
+@@ -1072,6 +1188,17 @@
+ 		}),
+ 
+ 		// NSTextInputClient
++		method("inputContext", func(self id, cmd objc.SEL) id {
++			// This view owns every control in the window. A touch keyboard
++			// follows the active text client, so expose the context only
++			// while an editable field has focus. AppKit still owns it.
++			if backend := b(); backend != nil {
++				if s := backend.surfaceOf(self); s != nil && s.touch != nil && !s.input.Active {
++					return 0
++				}
++			}
++			return sendSuper(self, "MyGoSurfaceView", cmd)
++		}),
+ 		method("hasMarkedText", func(self id, _ objc.SEL) bool {
+ 			s := b().surfaceOf(self)
+ 			return s != nil && s.hasMarkedText()
+@@ -1123,7 +1250,10 @@
+ 		}),
+ 		method("firstRectForCharacterRange:actualRange:", func(self id, _ objc.SEL, r nsRange, actual *nsRange) cgRect {
+ 			s := b().surfaceOf(self)
+-			if s == nil {
++			if s == nil || s.touch != nil && !s.input.Active {
++				if actual != nil {
++					*actual = nsRange{Location: nsNotFound}
++				}
+ 				return cgRect{}
+ 			}
+ 			c := s.input.Caret
+@@ -1145,7 +1275,21 @@
+ 			screen := msgRectToRect(s.w.win, sel("convertRectToScreen:"), inWindow)
+ 			return cgRect{X: screen.Origin.X, Y: screen.Origin.Y, W: screen.Size.Width, H: screen.Size.Height}
+ 		}),
+-		method("doCommandBySelector:", func(self id, _ objc.SEL, cmd objc.SEL) {}),
++		// The input method passes on the key it was given (insertNewline:
++		// for Return, moveLeft: for the left arrow…), as the Korean one
++		// does once Return or an arrow committed the syllable it composed,
++		// and Backspace (deleteBackward:) once it has no jamo to take back:
++		// the content gets the key it held back, as a text view acts on
++		// the command. Input methods that keep the key, as Return choosing
++		// a candidate in Japanese or Chinese, do not ask for its command,
++		// or still compose; a key the content got already, or a command
++		// outside keyDown:, sends nothing.
++		method("doCommandBySelector:", func(self id, _ objc.SEL, cmd objc.SEL) {
++			if s := b().surfaceOf(self); s != nil {
++				s.typed = ""
++				s.passKey()
++			}
++		}),
+ 	}...))
+ }
+ 
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/surface_touch.go third_party/mygo/internal/darwin/surface_touch.go
+--- /dev/null	1970-01-01 00:00:00
++++ third_party/mygo/internal/darwin/surface_touch.go	2027-01-01 20:00:01
+@@ -0,0 +1,312 @@
++//go:build darwin
++
++package darwin
++
++import (
++	"slices"
++	"sync"
++	"time"
++
++	"github.com/ebitengine/purego"
++	"github.com/ebitengine/purego/objc"
++	"github.com/egoist/mygo/internal/platform"
++)
++
++// SetTouchScrolling opts new surfaces into AppKit's direct finger events.
++// Keeping the constructor behind this hook lets the linker omit the
++// recognizer from apps which don't use it.
++func SetTouchScrolling(enabled bool) {
++	if enabled {
++		attach := newMacTouch
++		attachTouch.Store(&attach)
++	} else {
++		attachTouch.Store(nil)
++	}
++}
++
++const touchClass = "MyGoDirectTouchRecognizer"
++
++// NSGestureRecognizerState
++const (
++	gesturePossible = iota
++	gestureBegan
++	gestureChanged
++	gestureEnded
++	gestureCancelled
++	gestureFailed
++)
++
++var (
++	registerTouchOnce sync.Once
++	msgTouchPoint     func(id, objc.SEL, id) NSPoint
++)
++
++// macTouch is private to a surface. The NSView hit test already passes
++// through to embedded web views, so WebKit keeps its own gestures.
++type macTouch struct {
++	s       *surface
++	rec     id
++	ids     []id // retained NSTouch.identity objects, until lifted
++	pending []platform.TouchSample
++	epoch   time.Time
++	input   platform.DirectTouch
++}
++
++func newMacTouch(s *surface) surfaceTouch {
++	// Direct finger input on a Mac display arrived with macOS 27.
++	// Check the API rather than a version string or the main screen:
++	// a window can move to a touch display after it was created.
++	if !sendBool(class("NSScreen"), "instancesRespondToSelector:", uintptr(sel("touchCapabilities"))) {
++		return nil
++	}
++	registerTouchOnce.Do(registerDirectTouch)
++	t := &macTouch{s: s}
++	t.input.DoubleClick = time.Duration(msgFloat(class("NSEvent"), sel("doubleClickInterval")) * float64(time.Second))
++	t.rec = send(send(class(touchClass), "alloc"), "initWithTarget:action:", 0, 0)
++	if t.rec == 0 {
++		return nil
++	}
++	send(t.rec, "setAllowedTouchTypes:", 1) // NSTouchTypeMaskDirect
++	send(t.rec, "setDelegate:", uintptr(t.rec))
++	send(t.rec, "setTarget:", uintptr(t.rec))
++	send(t.rec, "setAction:", uintptr(sel("mygoDeliverTouch:")))
++	send(s.view, "addGestureRecognizer:", uintptr(t.rec))
++	return t
++}
++
++// registerDirectTouch registers a single set of callbacks for all windows.
++// Only the action delivers input into the application. The recognizer's
++// overrides record contacts and advance its state, as AppKit requires.
++func registerDirectTouch() {
++	purego.RegisterFunc(&msgTouchPoint, msgSendAddr)
++	lookup := func(rec id) *macTouch {
++		if theBackend != nil {
++			if s := theBackend.surfaceOf(send(rec, "view")); s != nil {
++				if t, ok := s.touch.(*macTouch); ok && t.rec == rec {
++					return t
++				}
++			}
++		}
++		return nil
++	}
++	touches := func(phase platform.TouchPhase, mask uintptr) func(id, objc.SEL, id) {
++		return func(rec id, cmd objc.SEL, ev id) {
++			sendSuper(rec, touchClass, cmd, uintptr(ev))
++			if t := lookup(rec); t != nil {
++				t.gather(phase, mask, ev)
++			}
++		}
++	}
++	classDef(touchClass, "NSGestureRecognizer", []string{"NSGestureRecognizerDelegate"}, []objc.MethodDef{
++		// Pointer streams are still handled by mouseDown:, scrollWheel:,
++		// etc. Never infer touch from the speed or shape of a mouse drag.
++		method("gestureRecognizer:shouldAttemptToRecognizeWithEvent:", func(self id, _ objc.SEL, rec, ev id) bool {
++			return sendInt(ev, "type") == 37 // NSEventTypeDirectTouch
++		}),
++		method("gestureRecognizer:shouldReceiveTouch:", func(self id, _ objc.SEL, rec, touch id) bool {
++			return sendInt(touch, "type") == 0 // NSTouchTypeDirect
++		}),
++		method("touchesBeganWithEvent:", touches(platform.TouchBegan, 1)),
++		method("touchesMovedWithEvent:", touches(platform.TouchMoved, 2)),
++		method("touchesEndedWithEvent:", touches(platform.TouchEnded, 8)),
++		method("touchesCancelledWithEvent:", touches(platform.TouchCancelled, 16)),
++		method("mygoDeliverTouch:", func(rec id, _ objc.SEL, sender id) {
++			if t := lookup(rec); t != nil {
++				t.perform(sendInt(rec, "state"))
++			}
++		}),
++		method("reset", func(rec id, cmd objc.SEL) {
++			// Cancellation or failure can lead straight to reset without
++			// an action. A normal end has no live contacts and may coast.
++			if t := lookup(rec); t != nil && (len(t.ids) != 0 || len(t.pending) != 0) {
++				t.cancel()
++			}
++			sendSuper(rec, touchClass, cmd)
++		}),
++	})
++}
++
++// identity follows one contact across events. NSTouch itself is replaced
++// from sample to sample, and its identities compare with isEqual:.
++func (t *macTouch) identity(key id, phase platform.TouchPhase) id {
++	for i, stored := range t.ids {
++		if key == stored || sendBool(stored, "isEqual:", uintptr(key)) {
++			if phase == platform.TouchEnded {
++				t.ids = slices.Delete(t.ids, i, i+1)
++				release(stored)
++			}
++			return stored
++		}
++	}
++	if phase == platform.TouchBegan && key != 0 {
++		t.ids = append(t.ids, retain(key))
++		return key
++	}
++	return 0
++}
++
++func (t *macTouch) gather(phase platform.TouchPhase, mask uintptr, ev id) {
++	state := sendInt(t.rec, "state")
++	if state >= gestureEnded {
++		return
++	}
++	if phase != platform.TouchCancelled {
++		if !t.collect(phase, mask, ev) && phase == platform.TouchEnded {
++			// Don't leave a candidate pressed if AppKit lost its identity.
++			phase = platform.TouchCancelled
++		}
++	}
++	switch {
++	case state == gesturePossible && (phase == platform.TouchCancelled || len(t.ids) == 0 && phase != platform.TouchEnded):
++		send(t.rec, "setState:", gestureFailed)
++	case phase == platform.TouchCancelled:
++		send(t.rec, "setState:", gestureCancelled)
++	case len(t.ids) == 0:
++		send(t.rec, "setState:", gestureEnded)
++	case state == gesturePossible:
++		send(t.rec, "setState:", gestureBegan)
++	default:
++		send(t.rec, "setState:", gestureChanged)
++	}
++}
++
++func (t *macTouch) collect(phase platform.TouchPhase, mask uintptr, ev id) bool {
++	count := len(t.pending)
++	touches := send(send(ev, "touchesMatchingPhase:inView:", mask, uintptr(t.s.view)), "allObjects")
++	// NSEvent timestamps measure uptime. Anchor them once for this
++	// stream, so queued samples keep their spacing and the display
++	// link's monotonic clock can take over after the lift.
++	stamp := time.Duration(msgFloat(ev, sel("timestamp")) * float64(time.Second))
++	// State may still be Possible until AppKit resolves contenders.
++	// Re-anchoring on each queued event would lose the hold duration.
++	if phase == platform.TouchBegan && len(t.ids) == 0 {
++		t.epoch = time.Now().Add(-stamp)
++	}
++	for i := range sendInt(touches, "count") {
++		touch := send(touches, "objectAtIndex:", uintptr(i))
++		if sendInt(touch, "type") != 0 {
++			continue
++		}
++		token := t.identity(send(touch, "identity"), phase)
++		if token == 0 {
++			continue
++		}
++		// MyGoSurfaceView is flipped. AppKit already returns its
++		// logical points, including on a Retina display.
++		p := msgTouchPoint(touch, sel("locationInView:"), t.s.view)
++		t.pending = append(t.pending, platform.TouchSample{
++			ID: uint64(token), X: p.X, Y: p.Y, Phase: phase, At: t.epoch.Add(stamp), Mods: eventMods(ev),
++		})
++	}
++	return len(t.pending) > count
++}
++
++func (t *macTouch) perform(state int) {
++	if state == gestureCancelled || state == gestureFailed {
++		t.cancel()
++		return
++	}
++	// A menu may spin a nested event loop. Don't let callbacks there
++	// replay this batch or address a surface the action just closed.
++	batch := t.pending
++	t.pending = nil
++	for current := batch; len(current) != 0; {
++		if t.rec == 0 {
++			return
++		}
++		// The action can run after more than one event. Only contacts
++		// from the same event share a position update.
++		n := 1
++		for n < len(current) && current[n].Phase == current[0].Phase && current[n].At == current[0].At {
++			n++
++		}
++		t.input.InputBatch(current[:n], t.send)
++		current = current[n:]
++	}
++	if t.pending == nil {
++		t.pending = batch[:0]
++	}
++	if t.input.Coasting() && t.rec != 0 {
++		if sendBool(send(class("NSWorkspace"), "sharedWorkspace"), "accessibilityDisplayShouldReduceMotion") {
++			t.cancel()
++		} else {
++			t.s.RequestFrame()
++		}
++	}
++}
++
++func (t *macTouch) send(ev platform.SurfaceEvent) bool {
++	s := t.s
++	if t.rec == 0 || s.w.closed {
++		return false
++	}
++	switch ev.Kind {
++	case platform.PointerDown:
++		send(s.w.win, "makeFirstResponder:", uintptr(s.view))
++	case platform.TouchWindowMove:
++		if s.w.IsMovable() && !s.w.IsFullScreen() {
++			f := msgRect(s.w.win, sel("frame"))
++			p := NSPoint{f.Origin.X + ev.DX, f.Origin.Y - ev.DY}
++			if screen := send(s.w.win, "screen"); screen != 0 {
++				v := msgRect(screen, sel("visibleFrame"))
++				p = belowMenuBar(p, f.Size.Height, v.Origin.Y+v.Size.Height)
++			}
++			msgSetPoint(s.w.win, sel("setFrameOrigin:"), p)
++		}
++		return true
++	}
++	return s.send(ev)
++}
++
++func (t *macTouch) frame(now time.Time) {
++	if !t.input.Coasting() {
++		return
++	}
++	if !t.s.visible() {
++		t.cancel()
++		return
++	}
++	t.input.Coast(now, t.send)
++	if t.input.Coasting() {
++		t.s.RequestFrame()
++	}
++}
++
++func (t *macTouch) cancel() {
++	for _, token := range t.ids {
++		release(token)
++	}
++	t.ids = t.ids[:0]
++	t.pending = t.pending[:0]
++	t.input.Cancel(t.send)
++}
++
++func (t *macTouch) close() {
++	rec := t.rec
++	t.rec = 0
++	t.cancel()
++	send(rec, "setDelegate:", 0)
++	send(rec, "setTarget:", 0)
++	send(t.s.view, "removeGestureRecognizer:", uintptr(rec))
++	release(rec)
++}
++
++// HasTouchScreen reports direct input, not a trackpad. AppKit added the
++// capability on macOS 27. Older systems have no such selector.
++func HasTouchScreen() bool {
++	var found bool
++	withPool(func() {
++		for _, screen := range arrayItems(send(class("NSScreen"), "screens")) {
++			if supportsDirectTouch(screen) {
++				found = true
++				break
++			}
++		}
++	})
++	return found
++}
++
++func supportsDirectTouch(screen id) bool {
++	const multiTouch = 1 << 0 // NSScreenTouchCapabilitiesMultiTouch
++	return respondsTo(screen, "touchCapabilities") && uintptr(send(screen, "touchCapabilities"))&multiTouch != 0
++}
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/surface_touch_real_test.go third_party/mygo/internal/darwin/surface_touch_real_test.go
+--- /dev/null	1970-01-01 00:00:00
++++ third_party/mygo/internal/darwin/surface_touch_real_test.go	2027-01-01 20:00:01
+@@ -0,0 +1,214 @@
++//go:build darwin && bkreal
++
++package darwin
++
++// Run with the main-thread AppKit host from bk_real_test.go:
++//   go test -tags bkreal -count=1 -run 'Real(DirectTouch|Touch)' -v ./internal/darwin
++// The recognizers and views are real. Private in-memory test objects
++// supply touch samples. Nothing is posted to the system or another app.
++
++import (
++	"slices"
++	"sync"
++	"testing"
++
++	"github.com/ebitengine/purego/objc"
++	"github.com/egoist/mygo/internal/platform"
++)
++
++var (
++	testTouchOnce  sync.Once
++	testTouchEvent struct {
++		event, finger, view     id
++		kind, fingerType, phase uintptr
++		caps                    uintptr
++		point                   NSPoint
++		stamp                   float64
++	}
++)
++
++func newTouchFixture(view id) id {
++	f := &testTouchEvent
++	testTouchOnce.Do(func() {
++		classDef("MyGoTestContact", "NSObject", nil, []objc.MethodDef{
++			method("touchCapabilities", func(self id, _ objc.SEL) uintptr { return f.caps }),
++			method("type", func(self id, _ objc.SEL) uintptr {
++				if self == f.event {
++					return f.kind
++				}
++				return f.fingerType
++			}),
++			method("identity", func(self id, _ objc.SEL) id {
++				// Equivalent but not pointer-identical on later samples.
++				return send(class("NSMutableString"), "stringWithString:", uintptr(nsString("finger")))
++			}),
++			// purego allows a one-double struct (returned in the same
++			// register as a double) but no scalar float callbacks.
++			method("timestamp", func(self id, _ objc.SEL) struct{ S float64 } {
++				return struct{ S float64 }{f.stamp}
++			}),
++			method("modifierFlags", func(self id, _ objc.SEL) uintptr { return 0 }),
++			method("locationInView:", func(self id, _ objc.SEL, view id) NSPoint {
++				if view != f.view {
++					return NSPoint{}
++				}
++				return f.point
++			}),
++			method("touchesMatchingPhase:inView:", func(self id, _ objc.SEL, mask uintptr, view id) id {
++				if view != f.view || mask != f.phase {
++					return 0
++				}
++				return send(class("NSSet"), "setWithObject:", uintptr(f.finger))
++			}),
++		})
++	})
++	f.view = view
++	f.event = send(send(class("MyGoTestContact"), "new"), "autorelease")
++	f.finger = send(send(class("MyGoTestContact"), "new"), "autorelease")
++	return f.event
++}
++
++func TestRealTouchCapabilities(t *testing.T) {
++	done := make(chan struct{})
++	bkMain <- func() {
++		defer close(done)
++		t.Logf("connected direct-touch display: %v", HasTouchScreen())
++		withPool(func() {
++			if supportsDirectTouch(nsString("no capability selector")) {
++				t.Error("old systems must keep the desktop layout")
++			}
++			screen := newTouchFixture(0)
++			for _, tc := range []struct {
++				flags uintptr
++				want  bool
++			}{{0, false}, {1, true}, {2, false}, {3, true}} {
++				testTouchEvent.caps = tc.flags
++				if got := supportsDirectTouch(screen); got != tc.want {
++					t.Errorf("touchCapabilities %#x: got %v, want %v", tc.flags, got, tc.want)
++				}
++			}
++		})
++	}
++	<-done
++}
++
++func TestRealDirectTouch(t *testing.T) {
++	done := make(chan struct{})
++	supported := false
++	bkMain <- func() {
++		defer close(done)
++		supported = sendBool(class("NSScreen"), "instancesRespondToSelector:", uintptr(sel("touchCapabilities")))
++		if !supported {
++			return
++		}
++		withPool(func() { checkRealDirectTouch(t) })
++	}
++	<-done
++	if !supported {
++		t.Skip("requires macOS 27")
++	}
++}
++
++func checkRealDirectTouch(t *testing.T) {
++	b := theBackend
++	theBackend = New()
++	defer func() { theBackend = b }()
++	saved := attachTouch.Load()
++	defer attachTouch.Store(saved)
++	SetTouchScrolling(false)
++	if attachTouch.Load() != nil {
++		t.Error("disabled touch attached a recognizer")
++	}
++	SetTouchScrolling(true)
++	view := send(send(class("MyGoSurfaceView"), "alloc"), "init")
++	defer release(view)
++	h := &bkHandler{}
++	s := &surface{view: view, w: &window{h: h, b: theBackend}}
++	theBackend.bySurface[view] = s
++	s.touch = (*attachTouch.Load())(s)
++	m, ok := s.touch.(*macTouch)
++	if !ok {
++		t.Error("the recognizer did not initialize")
++		return
++	}
++	defer m.close()
++	r := m.rec
++	if send(r, "view") != view || send(r, "delegate") != r || sendInt(r, "allowedTouchTypes") != 1 ||
++		!sendBool(r, "isEnabled") || sendBool(r, "delaysPrimaryMouseButtonEvents") || sendBool(r, "delaysKeyEvents") {
++		t.Error("unexpected recognizer configuration")
++	}
++	event := newTouchFixture(view)
++	f := &testTouchEvent
++	for _, k := range []uintptr{1, 5, 6, 22, 30, 37} {
++		f.kind = k
++		if sendBool(r, "gestureRecognizer:shouldAttemptToRecognizeWithEvent:", uintptr(r), uintptr(event)) != (k == 37) {
++			t.Errorf("wrong eligibility for event type %d", k)
++		}
++	}
++	for _, k := range []uintptr{1, 0} {
++		f.fingerType = k
++		if sendBool(r, "gestureRecognizer:shouldReceiveTouch:", uintptr(r), uintptr(f.finger)) != (k == 0) {
++			t.Errorf("wrong eligibility for touch type %d", k)
++		}
++	}
++	action := func() {
++		sendSel(send(r, "target"), objc.SEL(send(r, "action")), uintptr(r))
++	}
++	f.phase, f.point, f.stamp = 1, NSPoint{35.5, 18.75}, 1000
++	send(r, "touchesBeganWithEvent:", uintptr(event))
++	if len(m.ids) != 1 {
++		t.Error("direct contact rejected")
++		return
++	}
++	action()
++	f.phase, f.stamp = 8, 1000.5
++	send(r, "touchesEndedWithEvent:", uintptr(event))
++	if len(m.ids) != 0 {
++		t.Error("lost contact identity")
++		return
++	}
++	action()
++	action() // a queued action must not replay the tap
++	var got []platform.SurfaceEventKind
++	for _, ev := range h.got {
++		if ev.Kind == platform.TouchHitTest {
++			continue
++		}
++		got = append(got, ev.Kind)
++		if ev.Kind == platform.PointerDown && (ev.X != 35.5 || ev.Y != 18.75 || ev.Button != 1) {
++			t.Errorf("bad view coordinates or hold duration: %+v", ev)
++		}
++	}
++	if !slices.Equal(got, []platform.SurfaceEventKind{platform.PointerDown, platform.PointerUp, platform.PointerLeave}) ||
++		len(m.ids) != 0 || len(m.pending) != 0 {
++		t.Errorf("tap emitted %v, kept %d contacts and %d samples", got, len(m.ids), len(m.pending))
++	}
++
++	// The same view receives another gesture. Let the action drain both
++	// queued samples, then interrupt it via the system's reset path.
++	send(r, "reset")
++	h.got = nil
++	f.phase, f.point, f.stamp = 1, NSPoint{35.5, 100}, 1001
++	send(r, "touchesBeganWithEvent:", uintptr(event))
++	f.phase, f.point.Y, f.stamp = 2, 92, 1001.01
++	send(r, "touchesMovedWithEvent:", uintptr(event))
++	action()
++	f.phase = 16
++	send(r, "touchesCancelledWithEvent:", uintptr(event))
++	send(r, "reset")
++	action()
++	got = nil
++	for _, ev := range h.got {
++		if ev.Kind == platform.TouchHitTest {
++			continue
++		}
++		if ev.Phase == platform.ScrollPhaseBegan && (ev.DY != 8 || !ev.Precise || ev.Y != 100) {
++			t.Errorf("wrong scroll delta or position: %+v", ev)
++		}
++		got = append(got, ev.Kind)
++	}
++	if !slices.Equal(got, []platform.SurfaceEventKind{platform.PointerScroll, platform.PointerScroll, platform.PointerLeave}) ||
++		len(m.ids) != 0 || len(m.pending) != 0 || m.input.Coasting() {
++		t.Errorf("cancelled swipe emitted %v, kept %d contacts and %d samples", got, len(m.ids), len(m.pending))
++	}
++}
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/tl_real_test.go third_party/mygo/internal/darwin/tl_real_test.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/tl_real_test.go	1970-01-01 08:00:00
 +++ third_party/mygo/internal/darwin/tl_real_test.go	2026-11-09 15:17:26
@@ -4826,6 +5717,115 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/tl_real_test
 +	sqOn(func() { send(w.win, "deminiaturize:", 0) })
 +	time.Sleep(1000 * time.Millisecond)
 +	check("minimized and back")
++}
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/touch_text_real_test.go third_party/mygo/internal/darwin/touch_text_real_test.go
+--- /dev/null	1970-01-01 00:00:00
++++ third_party/mygo/internal/darwin/touch_text_real_test.go	2027-01-01 19:55:04
+@@ -0,0 +1,105 @@
++//go:build darwin && bkreal
++
++package darwin
++
++import (
++	"testing"
++
++	"github.com/ebitengine/purego"
++	"github.com/ebitengine/purego/objc"
++	"github.com/egoist/mygo/internal/platform"
++)
++
++// A real but unordered window is enough for screen-coordinate conversion.
++// It never becomes key. Read only the input context owned by this view.
++func TestRealTouchText(t *testing.T) {
++	done := make(chan struct{})
++	supported := false
++	bkMain <- func() {
++		defer close(done)
++		supported = sendBool(class("NSScreen"), "instancesRespondToSelector:", uintptr(sel("touchCapabilities")))
++		if !supported {
++			return
++		}
++		withPool(func() { checkTouchText(t) })
++	}
++	<-done
++	if !supported {
++		t.Skip("requires macOS 27")
++	}
++}
++
++func checkTouchText(t *testing.T) {
++	b := theBackend
++	theBackend = New()
++	defer func() { theBackend = b }()
++	frame := NSRect{Origin: NSPoint{120, 280}, Size: NSSize{320, 250}}
++	win := msgInitWindow(send(class("NSWindow"), "alloc"), sel("initWithContentRect:styleMask:backing:defer:"), frame, 0, nsBackingStoreBuffered, false)
++	send(win, "setReleasedWhenClosed:", 0)
++	defer release(win)
++	view := send(send(class("MyGoSurfaceView"), "alloc"), "init")
++	defer release(view)
++	h := &bkHandler{}
++	s := &surface{view: view, w: &window{h: h, b: theBackend, win: win}}
++	theBackend.bySurface[view] = s
++	send(win, "setContentView:", uintptr(view))
++	if sendBool(win, "isVisible") {
++		t.Error("window unexpectedly visible")
++		return
++	}
++	if send(view, "inputContext") == 0 {
++		t.Error("desktop view lost its default input context")
++	}
++	s.touch = newMacTouch(s)
++	if s.touch == nil {
++		t.Error("missing recognizer")
++		return
++	}
++	defer s.touch.close()
++	var firstRect func(id, objc.SEL, nsRange, *nsRange) cgRect
++	var selected func(id, objc.SEL) nsRange
++	purego.RegisterFunc(&firstRect, msgSendAddr)
++	purego.RegisterFunc(&selected, msgSendAddr)
++	rect := func() cgRect { return firstRect(view, sel("firstRectForCharacterRange:actualRange:"), nsRange{}, nil) }
++	checkIdle := func() {
++		if send(view, "inputContext") != 0 {
++			t.Error("view advertises a text input context with no editable field")
++		}
++		if got := rect(); got != (cgRect{}) {
++			t.Errorf("idle view advertises a screen caret: %+v", got)
++		}
++		if r := selected(view, sel("selectedRange")); r.Location != nsNotFound {
++			t.Errorf("selection without a field: %+v", r)
++		}
++	}
++	checkIdle()
++	st := platform.TextInputState{Active: true, Text: "😀中", Start: 2, End: 2, Caret: platform.RectF{X: 48, Y: 187, W: 1, H: 24}}
++	s.SetTextInput(st)
++	if ctx := send(view, "inputContext"); ctx == 0 || send(ctx, "client") != view {
++		t.Error("focused field has no active text input client")
++	}
++	if r := selected(view, sel("selectedRange")); r.Location != 3 || r.Length != 0 {
++		t.Errorf("bad UTF-16 selection: %+v", r)
++	}
++	p := msgRect(win, sel("frame")).Origin
++	want := cgRect{X: p.X + 48, Y: p.Y + 250 - 187 - 24, W: 1, H: 24}
++	if got := rect(); got != want {
++		t.Errorf("wrong screen caret: %+v, want %+v", got, want)
++	}
++	// A composition that follows a surrogate pair is measured in UTF-16
++	// by AppKit, including when a finger placed the insertion point.
++	s.setMarkedText("ni", nsRange{Location: 2}, nsRange{Location: nsNotFound})
++	if r := selected(view, sel("markedRange")); r.Location != 3 || r.Length != 2 {
++		t.Errorf("wrong marked range: %+v", r)
++	}
++	if r := selected(view, sel("selectedRange")); r.Location != 5 || r.Length != 0 {
++		t.Errorf("wrong preedit selection: %+v", r)
++	}
++	send(view, "unmarkText")
++	s.SetTextInput(platform.TextInputState{})
++	checkIdle()
++	s.SetTextInput(st)
++	if send(view, "inputContext") == 0 || rect() != want || sendBool(view, "hasMarkedText") {
++		t.Error("refocus lost the caret or carried over preedit")
++	}
 +}
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/darwin/vibrancy_region.go third_party/mygo/internal/darwin/vibrancy_region.go
 --- /dev/null	2026-11-06 04:35:54
@@ -34868,6 +35868,475 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/linux/window.go thi
 +	}
 +	return webkitNavigationActionGetModifiers(action)&(1<<2) != 0 || webkitNavigationActionGetMouseButton(action) == 2
 +}
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/platform/direct_touch.go third_party/mygo/internal/platform/direct_touch.go
+--- /dev/null	1970-01-01 00:00:00
++++ third_party/mygo/internal/platform/direct_touch.go	2027-01-01 19:55:04
+@@ -0,0 +1,227 @@
++package platform
++
++import (
++	"math"
++	"time"
++)
++
++// TouchTarget is what a finger landed on. Only explicit controls drag
++// immediately. A conversation row can itself support mouse reordering
++// without a swipe on it starting a drag.
++type TouchTarget struct {
++	ID       uint64
++	Dismiss  uint64 // an open panel owns this outside tap
++	Disabled bool
++	Busy     bool // a mouse press or drag already owns the pointer
++	Handle   bool // a slider, splitter, or other dedicated grip
++	Text     bool // a hold followed by a drag selects text
++	Window   bool // a title bar
++}
++
++// TouchPhase corresponds to a finger's lifetime, not the scroll's.
++type TouchPhase uint8
++
++const (
++	TouchBegan TouchPhase = iota
++	TouchMoved
++	TouchEnded
++	TouchCancelled
++)
++
++// TouchSample is one contact in the surface's coordinate space, in DIPs.
++type TouchSample struct {
++	Phase TouchPhase
++	ID    uint64
++	X, Y  float64
++	At    time.Time
++	Mods  Modifiers
++}
++
++// DirectTouch adapts TouchGesture to controls drawn by MyGo. The driver
++// and Tester both use this path. In particular a button never gets a
++// speculative PointerDown that would have to be undone when scrolling.
++type DirectTouch struct {
++	gesture   TouchGesture
++	target    TouchTarget
++	drag      bool
++	highlight uint64
++	clicks    ClickCounter
++	// DoubleClick is the system interval, or zero for the default.
++	DoubleClick time.Duration
++}
++
++func touchHit(send func(SurfaceEvent) bool, x, y float64) TouchTarget {
++	var hit TouchTarget
++	send(SurfaceEvent{Kind: TouchHitTest, Touch: &hit, X: x, Y: y})
++	return hit
++}
++
++// InputBatch delivers the contacts AppKit reported in one event. Publish
++// their coordinates together before measuring the midpoint and distance.
++// Otherwise moving two fingers in parallel is interpreted as two pinches,
++// one against each finger's previous position. Move sees the same final
++// distance on the next contact and sends no second scroll or zoom.
++func (t *DirectTouch) InputBatch(samples []TouchSample, send func(SurfaceEvent) bool) {
++	g := &t.gesture
++	if len(samples) > 1 && g.Fingers() > 1 {
++		for _, s := range samples {
++			if s.Phase == TouchMoved || s.Phase == TouchEnded {
++				if i := g.find(s.ID); i >= 0 {
++					g.fingers[i].x, g.fingers[i].y = s.X, s.Y
++				}
++			}
++		}
++	}
++	for _, s := range samples {
++		t.Input(s, send)
++	}
++}
++
++// Input delivers a change to a surface. Once a press turns into a drag
++// only the finger which started it controls the handle.
++func (t *DirectTouch) Input(s TouchSample, send func(SurfaceEvent) bool) {
++	g := &t.gesture
++	if s.Phase == TouchCancelled {
++		t.Cancel(send)
++		return
++	}
++	if s.Phase == TouchBegan {
++		if t.drag || g.Has(s.ID) {
++			return
++		}
++		if g.Fingers() == 0 {
++			t.target = touchHit(send, s.X, s.Y)
++			if t.target.Busy {
++				return
++			}
++		} else {
++			t.clicks = ClickCounter{}
++		}
++		t.deliver(g.Begin(s.ID, s.X, s.Y, s.At), s, send)
++		if g.tap && !t.target.Disabled && t.target.ID != 0 {
++			t.highlight = t.target.ID
++			send(SurfaceEvent{Kind: TouchHighlight, ID: t.highlight})
++		} else {
++			t.clearHighlight(send)
++		}
++		return
++	}
++	if !g.Has(s.ID) {
++		return
++	}
++	if t.target.Dismiss != 0 {
++		// Don't even press the button under a dismissing finger. Menus
++		// that disappear or change while it is down invalidate the tap.
++		if !g.tap || math.Hypot(s.X-g.startX, s.Y-g.startY) >= TouchSlop {
++			t.Cancel(send)
++		} else if s.Phase == TouchEnded {
++			if touchHit(send, g.startX, g.startY) == t.target && touchHit(send, s.X, s.Y) == t.target {
++				send(SurfaceEvent{Kind: TouchDismiss, X: g.startX, Y: g.startY, Touch: &t.target})
++			}
++			t.Cancel(send)
++		}
++		return
++	}
++	// Do not let a held finger press a new control which has taken
++	// the place of the original one, e.g. a transient approval card.
++	if g.tap && !t.drag {
++		d := math.Hypot(s.X-g.startX, s.Y-g.startY)
++		canDrag := t.target.Handle || t.target.Window ||
++			t.target.Text && s.At.Sub(g.start) >= TouchLongPress
++		startDrag := canDrag && d >= TouchSlop && s.Phase == TouchMoved
++		tapping := s.Phase == TouchEnded && d < TouchSlop
++		if startDrag || tapping {
++			if t.target.Disabled || touchHit(send, g.startX, g.startY) != t.target ||
++				tapping && touchHit(send, s.X, s.Y) != t.target {
++				t.Cancel(send)
++				return
++			}
++		}
++		if startDrag {
++			t.clicks = ClickCounter{}
++			t.clearHighlight(send)
++			t.drag = true
++			if !t.target.Window {
++				send(SurfaceEvent{Kind: PointerDown, X: g.startX, Y: g.startY, Clicks: 1, Mods: s.Mods, Touch: &t.target})
++			}
++		}
++	}
++	if t.drag {
++		if t.target.Window {
++			// The next location is relative to the window's new origin.
++			send(SurfaceEvent{Kind: TouchWindowMove, DX: s.X - g.startX, DY: s.Y - g.startY, Touch: &t.target})
++		} else {
++			kind := PointerMove
++			if s.Phase == TouchEnded {
++				kind = TouchDragEnd
++			}
++			send(SurfaceEvent{Kind: kind, X: s.X, Y: s.Y, Clicks: 1, Mods: s.Mods, Touch: &t.target})
++		}
++		if s.Phase == TouchEnded {
++			t.drag = false
++			t.deliver(g.Cancel(), s, send)
++		}
++		return
++	}
++	switch s.Phase {
++	case TouchMoved:
++		t.deliver(g.Move(s.ID, s.X, s.Y, s.At), s, send)
++	case TouchEnded:
++		// End includes the last movement, even when the system
++		// coalesced every movement between landing and lifting.
++		t.deliver(g.End(s.ID, s.X, s.Y, s.At, false), s, send)
++	}
++}
++
++func (t *DirectTouch) deliver(events []SurfaceEvent, s TouchSample, send func(SurfaceEvent) bool) {
++	if len(events) > 0 {
++		t.clearHighlight(send)
++	}
++	clicks := 0
++	for _, ev := range events {
++		ev.Touch, ev.Mods = &t.target, s.Mods
++		switch ev.Kind {
++		case PointerDown, PointerUp:
++			if s.Mods&ModCtrl != 0 {
++				ev.Button = 1
++			}
++			if ev.Kind == PointerDown {
++				d := DefaultDoubleClick
++				if t.DoubleClick > 0 {
++					d.Time = t.DoubleClick
++				}
++				clicks = t.clicks.Press(ev.Button, ev.X, ev.Y, uint32(s.At.UnixMilli()), d)
++			}
++			ev.Clicks = clicks
++		case PointerScroll, PointerZoom:
++			t.clicks = ClickCounter{}
++		}
++		send(ev)
++	}
++}
++
++func (t *DirectTouch) clearHighlight(send func(SurfaceEvent) bool) {
++	if t.highlight != 0 {
++		t.highlight = 0
++		send(SurfaceEvent{Kind: TouchHighlight})
++	}
++}
++
++// Cancel releases any grip and stops a fling. It is safe to call again
++// when both the recognizer and the window report the same interruption.
++func (t *DirectTouch) Cancel(send func(SurfaceEvent) bool) {
++	t.clicks = ClickCounter{}
++	if t.drag && !t.target.Window {
++		send(SurfaceEvent{Kind: TouchDragCancel, Touch: &t.target})
++	}
++	t.drag = false
++	t.deliver(t.gesture.Cancel(), TouchSample{}, send)
++}
++
++// Coasting reports whether another display refresh is needed.
++func (t *DirectTouch) Coasting() bool { return t.gesture.Coasting() }
++
++// Coast advances a fling on the same clock as Input.
++func (t *DirectTouch) Coast(now time.Time, send func(SurfaceEvent) bool) {
++	t.deliver(t.gesture.Coast(now), TouchSample{}, send)
++}
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/platform/direct_touch_test.go third_party/mygo/internal/platform/direct_touch_test.go
+--- /dev/null	1970-01-01 00:00:00
++++ third_party/mygo/internal/platform/direct_touch_test.go	2027-01-01 19:55:04
+@@ -0,0 +1,234 @@
++package platform
++
++import (
++	"math"
++	"testing"
++	"time"
++)
++
++type directFixture struct {
++	input     DirectTouch
++	target    TouchTarget
++	events    []SurfaceEvent
++	highlight uint64
++}
++
++func (f *directFixture) send(ev SurfaceEvent) bool {
++	switch ev.Kind {
++	case TouchHitTest:
++		*ev.Touch = f.target
++	case TouchHighlight:
++		f.highlight = ev.ID
++	default:
++		f.events = append(f.events, ev)
++	}
++	return true
++}
++
++func (f *directFixture) finger(phase TouchPhase, ms int, y float64) {
++	f.input.Input(TouchSample{ID: 7, X: 20, Y: y, At: at(ms), Phase: phase}, f.send)
++}
++
++func (f *directFixture) want(t *testing.T, want ...SurfaceEventKind) {
++	t.Helper()
++	if got := kinds(f.events); !equalKinds(got, want) {
++		t.Fatalf("got %v, want %v", got, want)
++	}
++	for _, ev := range f.events {
++		if ev.Touch == nil {
++			t.Fatalf("missing source on %+v", ev)
++		}
++	}
++	f.events = nil
++}
++
++func TestDirectTouchTapAndHold(t *testing.T) {
++	for _, ms := range []int{0, 499, 500, 700} {
++		f := directFixture{target: TouchTarget{ID: 10}}
++		f.finger(TouchBegan, 0, 40)
++		f.finger(TouchMoved, ms/2, 44)
++		f.want(t)
++		if f.highlight != 10 {
++			t.Error("no visual feedback before lift")
++		}
++		f.finger(TouchEnded, ms, 47.999)
++		want := 0
++		if time.Duration(ms)*time.Millisecond >= TouchLongPress {
++			want = 1
++		}
++		if f.highlight != 0 || len(f.events) != 3 {
++			t.Fatalf("at %dms: highlight=%d events=%v", ms, f.highlight, kinds(f.events))
++		}
++		for _, ev := range f.events[:2] {
++			if ev.Button != want || ev.Clicks != 1 || ev.X != 20 || ev.Y != 40 {
++				t.Fatalf("at %dms: %+v", ms, ev)
++			}
++		}
++		f.want(t, PointerDown, PointerUp, PointerLeave)
++		f.finger(TouchEnded, ms+1, 40)
++		f.want(t)
++	}
++}
++
++func TestDirectTouchLastSample(t *testing.T) {
++	// An exact eight-point movement on lift, including after a hold,
++	// must never press the button the swipe began on.
++	for _, ms := range []int{20, 500} {
++		f := directFixture{target: TouchTarget{ID: 10}}
++		f.finger(TouchBegan, 0, 100)
++		f.finger(TouchEnded, ms, 92)
++		if len(f.events) != 3 || f.events[0].Phase != ScrollPhaseBegan || f.events[0].DY != 8 ||
++			f.events[1].Phase != ScrollPhaseEnded || f.highlight != 0 || f.input.Coasting() {
++			t.Fatalf("lift emitted %+v", f.events)
++		}
++		f.want(t, PointerScroll, PointerScroll, PointerLeave)
++	}
++	f := directFixture{}
++	f.finger(TouchBegan, 0, 100)
++	f.finger(TouchMoved, 10, 84)
++	f.finger(TouchMoved, 20, 100)
++	f.finger(TouchEnded, 300, 100)
++	f.want(t, PointerScroll, PointerScroll, PointerScroll, PointerLeave)
++}
++
++func TestDirectTouchDisarm(t *testing.T) {
++	for _, why := range []string{"cancel", "replacement", "two fingers"} {
++		t.Run(why, func(t *testing.T) {
++			f := directFixture{target: TouchTarget{ID: 7}}
++			f.finger(TouchBegan, 0, 100)
++			switch why {
++			case "cancel":
++				f.finger(TouchCancelled, 50, 0)
++				f.input.Cancel(f.send)
++			case "replacement":
++				f.target.ID++
++			case "two fingers":
++				for _, phase := range []TouchPhase{TouchBegan, TouchEnded} {
++					f.input.Input(TouchSample{Phase: phase, ID: 9, X: 40, Y: 100, At: at(50)}, f.send)
++				}
++			}
++			f.finger(TouchEnded, 700, 100)
++			if f.highlight != 0 || f.input.Coasting() {
++				t.Error("disarmed tap kept active")
++			}
++			f.want(t, PointerLeave)
++		})
++	}
++}
++
++func TestDirectTouchCatchFling(t *testing.T) {
++	var total float64
++	for _, hz := range []int{60, 120} {
++		f := directFixture{target: TouchTarget{ID: 17}}
++		f.finger(TouchBegan, 0, 100)
++		f.finger(TouchMoved, 10, 80)
++		f.finger(TouchEnded, 30, 60)
++		if !f.input.Coasting() {
++			t.Fatal("final velocity ignored")
++		}
++		f.want(t, PointerScroll, PointerScroll, PointerScroll)
++		for step := 1; step <= hz/2; step++ {
++			f.input.Coast(at(30).Add(time.Duration(step)*time.Second/time.Duration(hz)), f.send)
++		}
++		_, dy := scrolled(f.events)
++		if dy <= 0 || total != 0 && math.Abs(dy-total) > 1e-6 {
++			t.Fatalf("coasting at %d Hz: %g, previous %g", hz, dy, total)
++		}
++		total = dy
++		f.events = nil
++		f.finger(TouchBegan, 550, 40)
++		if len(f.events) != 1 || f.events[0].Phase != ScrollPhaseMomentumEnded ||
++			!f.events[0].Momentum || f.highlight != 0 || f.input.Coasting() {
++			t.Fatalf("touch failed to catch inertia: %+v", f.events)
++		}
++		f.finger(TouchEnded, 1200, 40)
++		f.input.Coast(at(1300), f.send)
++		f.want(t, PointerScroll, PointerLeave)
++		f.finger(TouchBegan, 1400, 40)
++		f.finger(TouchEnded, 1450, 40)
++		f.want(t, PointerDown, PointerUp, PointerLeave)
++	}
++}
++
++func TestDirectTouchHandlesAndSelection(t *testing.T) {
++	for _, target := range []TouchTarget{{Handle: true}, {Text: true}, {Window: true}} {
++		f := directFixture{target: target}
++		f.finger(TouchBegan, 0, 100)
++		f.finger(TouchMoved, 500, 85)
++		f.finger(TouchEnded, 520, 70)
++		if target.Window {
++			f.want(t, TouchWindowMove, TouchWindowMove, PointerLeave)
++		} else {
++			f.want(t, PointerDown, PointerMove, TouchDragEnd, PointerLeave)
++		}
++		if f.input.Coasting() {
++			t.Error("a drag started a fling")
++		}
++	}
++	f := directFixture{target: TouchTarget{Text: true}}
++	f.finger(TouchBegan, 0, 100)
++	f.finger(TouchMoved, 499, 85)
++	f.finger(TouchCancelled, 520, 70)
++	f.want(t, PointerScroll, PointerScroll, PointerLeave)
++}
++
++func TestDirectTouchInterruptFling(t *testing.T) {
++	f := directFixture{}
++	f.finger(TouchBegan, 0, 100)
++	f.finger(TouchMoved, 10, 80)
++	f.finger(TouchEnded, 30, 60)
++	f.events = nil
++	f.input.Cancel(f.send)
++	f.input.Cancel(f.send)
++	f.input.Coast(at(100), f.send)
++	if len(f.events) == 0 || f.events[0].Phase != ScrollPhaseMomentumEnded {
++		t.Fatal("missing end of inertia")
++	}
++	f.want(t, PointerScroll, PointerLeave)
++}
++
++func TestDirectTouchCancelledDoubleTap(t *testing.T) {
++	f := directFixture{}
++	f.finger(TouchBegan, 0, 10)
++	f.finger(TouchEnded, 30, 10)
++	f.finger(TouchBegan, 60, 10)
++	f.finger(TouchCancelled, 80, 10)
++	f.events = nil
++	for i := range 2 {
++		f.finger(TouchBegan, 110+i*70, 10)
++		f.finger(TouchEnded, 140+i*70, 10)
++		if len(f.events) != 3 || f.events[0].Clicks != i+1 || f.events[1].Clicks != i+1 {
++			t.Fatalf("tap %d after cancellation: %+v", i+1, f.events)
++		}
++		f.events = nil
++	}
++}
++
++func TestDirectTouchTwoFingerTranslation(t *testing.T) {
++	for _, reverse := range []bool{false, true} {
++		f := directFixture{}
++		both := func(phase TouchPhase, ms int, left, right float64) {
++			samples := []TouchSample{
++				{ID: 1, X: left, Y: 12, At: at(ms), Phase: phase},
++				{ID: 2, X: right, Y: 12, At: at(ms), Phase: phase},
++			}
++			if reverse {
++				samples[0], samples[1] = samples[1], samples[0]
++			}
++			f.input.InputBatch(samples, f.send)
++		}
++		both(TouchBegan, 0, 0, 100)
++		both(TouchMoved, 10, 20, 120)
++		if dx, dy := scrolled(f.events); dx != -20 || dy != 0 {
++			t.Fatalf("two-finger pan: %g, %g", dx, dy)
++		}
++		f.want(t, PointerScroll)
++		both(TouchMoved, 20, 0, 140)
++		if len(f.events) != 1 || f.events[0].Scale != 1.4 || f.events[0].X != 70 {
++			t.Fatalf("pinch: %+v", f.events)
++		}
++		f.want(t, PointerZoom)
++		both(TouchEnded, 30, 5, 145)
++		f.want(t, PointerScroll, PointerScroll, PointerLeave)
++	}
++}
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/platform/pageinput.go third_party/mygo/internal/platform/pageinput.go
 --- /dev/null	2026-11-06 04:35:54
 +++ third_party/mygo/internal/platform/pageinput.go	2026-11-06 01:43:13
@@ -35118,8 +36587,98 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/platform/scriptdial
 +}
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/platform/surface.go third_party/mygo/internal/platform/surface.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/platform/surface.go	2026-11-02 03:31:10
-+++ third_party/mygo/internal/platform/surface.go	2026-11-06 01:43:00
-@@ -558,4 +558,7 @@
++++ third_party/mygo/internal/platform/surface.go	2027-01-01 19:55:04
+@@ -192,6 +192,10 @@
+ 	// composed, as winit's set_ime_allowed(false). Browsers cannot turn
+ 	// input methods off, and ignore it.
+ 	NoInputMethod bool
++	// Composing is whether the input holds an input method's composition.
++	// The content ends one itself as a click, a paste or an edit of its own
++	// comes, and the input method must then give it up.
++	Composing bool
+ }
+ 
+ // SurfaceNative holds the native objects of a Surface.
+@@ -284,6 +288,11 @@
+ 	// surface: the content calls UpdateAccessibility at once and after
+ 	// every frame from then on.
+ 	AccessibilityOn
++	// AccessibilityOff reports that no assistive technology has queried
++	// the surface recently (and VoiceOver is off), so the content may stop
++	// rebuilding and pushing accessibility trees every frame until asked
++	// again (AccessibilityOn).
++	AccessibilityOff
+ 	// AccessAction performs Action on the element ID of the accessibility
+ 	// tree, with Text the value of AccessSetValue.
+ 	AccessAction
+@@ -309,6 +318,21 @@
+ 	// the surface has the keyboard again, and the content moves the focus
+ 	// on from the web view's element.
+ 	WebViewTabOut
++	// TouchHitTest asks what is under a finger without moving the mouse,
++	// focusing a control or starting a press. Touch receives the answer.
++	TouchHitTest
++	// TouchHighlight marks a candidate button for visual feedback
++	// without delivering a press. Zero ID clears the highlight.
++	TouchHighlight
++	// TouchDismiss reports a confirmed outside tap to a popover without
++	// sending a press or release to the control behind it.
++	TouchDismiss
++	// TouchDragEnd releases an explicit handle without clicking it.
++	// TouchDragCancel abandons one taken away by the system.
++	TouchDragEnd
++	TouchDragCancel
++	// TouchWindowMove moves a title bar with the finger by DX, DY.
++	TouchWindowMove
+ )
+ 
+ // EditCommands are the menu roles of edit commands, which native UI takes as
+@@ -317,12 +341,34 @@
+ 	"undo": true, "redo": true, "cut": true, "copy": true, "paste": true, "pasteAndMatchStyle": true,
+ 	"delete": true, "selectAll": true,
+ }
++
++// ScrollPhase is where a scroll event stands in a touchpad gesture, as
++// macOS reports it with an NSEvent's phase and momentumPhase (alma patch:
++// scroll latching). ScrollPhaseNone is a platform that doesn't say, and a
++// mouse wheel.
++type ScrollPhase uint8
+ 
++const (
++	ScrollPhaseNone ScrollPhase = iota
++	// ScrollPhaseBegan: the fingers touch down, or begin to move.
++	ScrollPhaseBegan
++	// ScrollPhaseChanged: they move, or rest on the touchpad.
++	ScrollPhaseChanged
++	// ScrollPhaseEnded: they lift, or the system cancels the gesture.
++	ScrollPhaseEnded
++	// ScrollPhaseMomentum: the gesture coasts on after the fingers lift.
++	ScrollPhaseMomentum
++	// ScrollPhaseMomentumEnded: the coasting stops.
++	ScrollPhaseMomentumEnded
++)
++
+ // SurfaceEvent is input on a Surface, or a change of it.
+ type SurfaceEvent struct {
+ 	Kind SurfaceEventKind
+ 	// X and Y locate the pointer in DIPs relative to the surface.
+ 	X, Y float64
++	// Touch marks a direct finger event rather than a hovering pointer.
++	Touch *TouchTarget
+ 	// Button is 0 for the primary button, 1 the secondary, 2 the middle.
+ 	Button int
+ 	Clicks int
+@@ -332,6 +378,9 @@
+ 	DX, DY   float64
+ 	Precise  bool
+ 	Momentum bool
++	// Phase is where a PointerScroll stands in a touchpad gesture, where
++	// the platform reports it (alma patch: scroll latching).
++	Phase ScrollPhase
+ 	// Scale is PointerZoom's.
+ 	Scale float64
+ 	Key   Key
+@@ -558,4 +607,7 @@
  	CursorAlias
  	CursorContextMenu
  	CursorNone
@@ -35129,8 +36688,8 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/platform/surface.go
  )
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/platform/touch.go third_party/mygo/internal/platform/touch.go
 --- /dev/null	2026-12-15 03:59:46
-+++ third_party/mygo/internal/platform/touch.go	2026-12-15 03:56:20
-@@ -0,0 +1,302 @@
++++ third_party/mygo/internal/platform/touch.go	2027-01-01 19:55:04
+@@ -0,0 +1,304 @@
 +package platform
 +
 +import (
@@ -35314,7 +36873,9 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/platform/touch.go t
 +func (g *TouchGesture) Cancel() []SurfaceEvent {
 +	var out []SurfaceEvent
 +	if g.coasting {
-+		out = g.stopCoasting(out)
++		// A fling has no fingers left to report the final leave. An
++		// interruption ends it just as its last natural frame would.
++		return append(g.stopCoasting(out), SurfaceEvent{Kind: PointerLeave})
 +	}
 +	if len(g.fingers) == 0 {
 +		return out
@@ -39968,6 +41529,43 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/session.go third_party/mygo/
  	if !s.ephemeral {
  		opts.ID = sessionID(s.name)
  		if runtime.GOOS == "linux" {
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/touch_darwin.go third_party/mygo/touch_darwin.go
+--- /dev/null	1970-01-01 00:00:00
++++ third_party/mygo/touch_darwin.go	2027-01-01 19:55:04
+@@ -0,0 +1,18 @@
++//go:build darwin
++
++package mygo
++
++import "github.com/egoist/mygo/internal/darwin"
++
++// SetTouchScrolling enables direct touchscreen input for subsequently
++// created native UI windows on macOS 27 and later. Call before opening
++// windows and set NSIsTouchNative in the application's Info.plist.
++// By default MyGo leaves touch emulation to the system.
++func SetTouchScrolling(enabled bool) { darwin.SetTouchScrolling(enabled) }
++
++// HasTouchScreen reports whether a connected macOS display accepts direct
++// multi-touch input. Trackpads and mice do not count. Call after WhenReady.
++func HasTouchScreen() bool {
++	needsApp("HasTouchScreen")
++	return onMainValue(darwin.HasTouchScreen)
++}
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/touch_other.go third_party/mygo/touch_other.go
+--- /dev/null	1970-01-01 00:00:00
++++ third_party/mygo/touch_other.go	2027-01-01 19:55:04
+@@ -0,0 +1,11 @@
++//go:build !darwin
++
++package mygo
++
++// SetTouchScrolling selects the macOS direct-touch adapter. Other
++// platforms keep their own input handling.
++func SetTouchScrolling(enabled bool) {}
++
++// HasTouchScreen reports macOS direct-touch support. It returns false
++// on other platforms.
++func HasTouchScreen() bool { return false }
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/transfer/data.go third_party/mygo/transfer/data.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/transfer/data.go	2026-11-02 03:31:10
 +++ third_party/mygo/transfer/data.go	2026-11-06 01:43:13
@@ -42737,16 +44335,43 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/group_anim_test.go third_
 +}
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/headless.go third_party/mygo/ui/headless.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/headless.go	2026-12-07 22:18:48
-+++ third_party/mygo/ui/headless.go	2026-12-15 21:26:24
-@@ -235,6 +235,7 @@
++++ third_party/mygo/ui/headless.go	2027-01-01 19:55:04
+@@ -87,6 +87,9 @@
+ 	// timer runs: the Tester's time may stop or leap.
+ 	afterAt, afterFrom, repaintAt time.Time
+ 	clock                         func() time.Time
++	// noRender keeps present from drawing the scene in memory
++	// (Tester.SetRendering).
++	noRender bool
+ }
+ 
+ func (h *headless) size() (float32, float32, float32) { return h.w, h.h, h.scale }
+@@ -96,7 +99,9 @@
+ func (h *headless) occluded() bool                    { return h.hidden }
+ func (h *headless) present(s *scene.Scene) {
+ 	h.last = s
+-	h.img.Render(s)
++	if !h.noRender {
++		h.img.Render(s)
++	}
+ }
+ func (h *headless) afterTimer(at time.Time) {
+ 	h.afterAt = at
+@@ -231,10 +236,13 @@
+ 	rt     *engine
+ 	h      *headless
+ 	clicks platform.ClickCounter
++	touch  platform.DirectTouch
+ 	// now is the Tester's time, which only Advance moves, and frameAt
  	// that of the last frame.
  	now     time.Time
  	frameAt time.Time
 +	onFrame func(*image.RGBA) // OnFrame
++	paced   bool              // SetPaced
  }
  
  // NewTester starts testing view in a window of width×height DIPs. Two
-@@ -261,6 +262,9 @@
+@@ -261,6 +269,9 @@
  		t.h.invalidated.Store(false)
  		t.runLater()
  		t.rt.runFrame()
@@ -42756,13 +44381,108 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/headless.go third_party/m
  		if !t.asked() {
  			return
  		}
-@@ -444,9 +448,19 @@
+@@ -296,8 +307,13 @@
+ 			break
+ 		}
+ 		t.now = at
++		if t.touch.Coasting() {
++			t.touch.Coast(at, t.rt.event)
++			t.h.requested.Store(true)
++		}
+ 		if h := t.h; !h.afterAt.IsZero() && !at.Before(h.afterAt) {
+ 			h.afterAt = time.Time{}
++			t.rt.traceTimer.Store(true) // alma patch: MYGO_ANIM_TRACE
+ 			h.invalidate()
+ 		}
+ 		if h := t.h; !h.repaintAt.IsZero() && !at.Before(h.repaintAt) {
+@@ -307,7 +323,7 @@
+ 		if t.asked() {
+ 			// Built anew after invalidate, as a window's.
+ 			if t.h.invalidated.Swap(false) {
+-				t.rt.redraw = false
++				t.rt.redraw, t.rt.pacedBuild = false, false
+ 			}
+ 			t.h.requested.Store(false)
+ 			t.runLater()
+@@ -331,7 +347,7 @@
+ 			at = due
+ 		}
+ 	}
+-	if t.asked() {
++	if t.asked() || t.touch.Coasting() {
+ 		hz := t.h.hz
+ 		if hz <= 0 {
+ 			hz = 60
+@@ -360,12 +376,45 @@
+ }
+ 
+ func (t *Tester) send(ev platform.SurfaceEvent) {
++	if ev.Kind == platform.SurfaceBlur || ev.Kind == platform.PointerDown || ev.Kind == platform.PointerScroll {
++		t.touch.Cancel(t.rt.event)
++	}
+ 	if ev.Kind == platform.PointerDown && ev.Clicks == 0 {
+ 		// Counted as a backend counts.
+ 		ev.Clicks = t.clicks.Press(ev.Button, ev.X, ev.Y, uint32(t.now.UnixMilli()), platform.DefaultDoubleClick)
+ 	}
+ 	t.rt.event(ev)
++	if t.paced {
++		// The frame it asks for comes at the next refresh, in Advance.
++		return
++	}
+ 	t.settle()
++}
++
++// TouchBegin puts one finger down. It does not press a button until a
++// tap is complete. Use Advance to move the finger's clock.
++func (t *Tester) TouchBegin(x, y float32) { t.touchAt(platform.TouchBegan, x, y) }
++
++// TouchMove moves the finger. A swipe scrolls instead of clicking.
++func (t *Tester) TouchMove(x, y float32) { t.touchAt(platform.TouchMoved, x, y) }
++
++// TouchEnd lifts the finger, starting inertia if the finger was flicked.
++func (t *Tester) TouchEnd(x, y float32) { t.touchAt(platform.TouchEnded, x, y) }
++
++// TouchCancel interrupts the touch or stops the coasting it started.
++func (t *Tester) TouchCancel() { t.touchAt(platform.TouchCancelled, 0, 0) }
++
++func (t *Tester) touchAt(phase platform.TouchPhase, x, y float32) {
++	t.touch.Input(platform.TouchSample{
++		Phase: phase, ID: 1, X: float64(x), Y: float64(y), At: t.now,
++		Mods: platform.Modifiers(t.rt.mods),
++	}, t.rt.event)
++	if t.touch.Coasting() && t.rt.preferences().ReduceMotion {
++		t.touch.Cancel(t.rt.event)
++	}
++	if !t.paced {
++		t.settle()
++	}
+ }
+ 
+ // SetSize resizes the window.
+@@ -444,9 +493,36 @@
  	t.Frame()
  }
  
 +// SetRefreshRate sets the display's refresh rate, the pace of the frames
 +// Advance runs while something moves; 60 by default (alma patch).
 +func (t *Tester) SetRefreshRate(hz float32) { t.h.hz = hz }
++
++// SetPaced has input wait for the display, as a window's does: the frame
++// an event asks for comes at the next refresh, which Advance runs, rather
++// than at once with those it asks for after it. Benchmarks timing frames
++// use it to draw the frames a window would, one a refresh.
++func (t *Tester) SetPaced(paced bool) { t.paced = paced }
++
++// Invalidate asks for a frame built anew at the next refresh, as
++// Window.Invalidate does, for what changed outside the view's input.
++func (t *Tester) Invalidate() { t.h.invalidate() }
++
++// SetRendering turns drawing frames in memory on (the default) or off:
++// off, frames are built, laid out and painted into their scene as a
++// window's are, and Image shows the last frame drawn while it was on.
++// Benchmarks timing what a frame costs the CPU turn it off, as a GPU
++// draws a window's.
++func (t *Tester) SetRendering(on bool) { t.h.noRender = !on }
 +
  // Frame renders another frame, as when the view's state changed.
  func (t *Tester) Frame() { t.h.requested.Store(true); t.settle() }
@@ -42776,10 +44496,11 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/headless.go third_party/m
  // FramePending reports whether the view still asks for a frame, as one
  // that animates or never settles does after an input or Frame. The
  // frames of After and Painter.After wait for Advance to reach their
-@@ -456,6 +470,23 @@
+@@ -455,6 +531,23 @@
+ 
  // Image returns the last frame.
  func (t *Tester) Image() *image.RGBA { return t.h.image() }
- 
++
 +// SceneBackdropEffects returns how many backdrop-reading effect operations the
 +// last frame emitted into its scene.
 +func (t *Tester) SceneBackdropEffects() int {
@@ -42796,11 +44517,10 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/headless.go third_party/m
 +	}
 +	return n
 +}
-+
+ 
  // Find returns the box of the first element showing text s, or labeled s,
  // in the window's DIPs: zoomed (SetZoom), z times the content's.
- func (t *Tester) Find(s string) (Rect, bool) {
-@@ -468,6 +499,20 @@
+@@ -468,6 +561,20 @@
  	return Rect{}, false
  }
  
@@ -42821,7 +44541,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/headless.go third_party/m
  // Texts returns the texts of the last frame, in order.
  func (t *Tester) Texts() []string {
  	var out []string
-@@ -562,6 +607,12 @@
+@@ -562,6 +669,23 @@
  	t.send(platform.SurfaceEvent{Kind: platform.PointerUp, X: float64(x), Y: float64(y), Button: 1})
  }
  
@@ -42831,10 +44551,21 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/headless.go third_party/m
 +	t.send(platform.SurfaceEvent{Kind: platform.PointerUp, X: float64(x), Y: float64(y), Button: 2})
 +}
 +
++// MiddlePress presses (x, y) with the middle button without releasing
++// it; MiddleRelease releases it.
++func (t *Tester) MiddlePress(x, y float32) {
++	t.send(platform.SurfaceEvent{Kind: platform.PointerDown, X: float64(x), Y: float64(y), Button: 2})
++}
++
++// MiddleRelease releases the middle button at (x, y).
++func (t *Tester) MiddleRelease(x, y float32) {
++	t.send(platform.SurfaceEvent{Kind: platform.PointerUp, X: float64(x), Y: float64(y), Button: 2})
++}
++
  // Menu returns the labels of the items of the context menu shown, "-" for
  // separators, or nil when none is.
  func (t *Tester) Menu() []string {
-@@ -680,6 +731,18 @@
+@@ -680,6 +804,18 @@
  	return taken
  }
  
@@ -42853,7 +44584,28 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/headless.go third_party/m
  // Wheel scrolls by dx, dy DIPs with the pointer at (x, y), as a notch of
  // a mouse wheel does: a scroll container glides there over a moment,
  // which advancing the clock (Advance) shows.
-@@ -765,6 +828,12 @@
+@@ -747,6 +883,20 @@
+ 	t.send(platform.SurfaceEvent{Kind: kind})
+ }
+ 
++// SetOccluded has nothing of the window show on screen, as when others
++// cover it, or some of it again (alma patch).
++func (t *Tester) SetOccluded(occluded bool) { t.h.hidden = occluded }
++
++// SetAccessibility tells the window assistive technology started or
++// stopped reading it, as the desktop does (alma patch).
++func (t *Tester) SetAccessibility(on bool) {
++	kind := platform.AccessibilityOff
++	if on {
++		kind = platform.AccessibilityOn
++	}
++	t.send(platform.SurfaceEvent{Kind: kind})
++}
++
+ // Compose shows text as an input method's composition, with its caret at
+ // rune caret, as while typing in Chinese or Japanese; an empty text ends
+ // it. Type commits the text. Nothing is composed while the focused element
+@@ -765,6 +915,12 @@
  	t.send(platform.SurfaceEvent{Kind: platform.SurfaceCommand, Text: name})
  }
  
@@ -42866,7 +44618,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/headless.go third_party/m
  // TextCaret returns where input methods compose, and whether one would:
  // the caret of the focused text input, or of an element's TextCaret, and
  // not while it turned them off (InputMethod).
-@@ -837,3 +906,13 @@
+@@ -837,3 +993,13 @@
  	}
  	return false
  }
@@ -42894,8 +44646,233 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/inline.go third_party/myg
  	if e.opacitySet {
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/input.go third_party/mygo/ui/input.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/input.go	2026-11-02 03:31:10
-+++ third_party/mygo/ui/input.go	2026-11-06 04:32:45
-@@ -235,16 +235,18 @@
++++ third_party/mygo/ui/input.go	2027-01-01 19:55:04
+@@ -3,14 +3,36 @@
+ import (
+ 	"runtime"
+ 	"slices"
++	"sync/atomic"
+ 	"time"
+ 
+ 	"github.com/egoist/mygo/internal/platform"
+ )
+ 
++// lastInput is when any window last had input: a key, typing, the
++// pointer moving, pressing or scrolling.
++var lastInput atomic.Int64
++
++// LastInput is when the user last did anything in any of the app's
++// windows (zero before the first input). Unlike the system's idle time
++// it is known on every platform, and only counts this app.
++func LastInput() time.Time {
++	if n := lastInput.Load(); n != 0 {
++		return time.Unix(0, n)
++	}
++	return time.Time{}
++}
++
+ // event handles a surface event on the main thread. It reports whether
+ // an element takes files dragged over or dropped at the event's position.
+ func (rt *engine) event(ev platform.SurfaceEvent) (taken bool) {
++	if ev.Kind == platform.TouchHitTest {
++		// The finger has not committed to a tap. A hover could reveal a
++		// different control, and a press could already open a menu.
++		rt.fromWindow(&ev)
++		*ev.Touch = rt.touchTarget(float32(ev.X), float32(ev.Y))
++		return true
++	}
+ 	if ev.Kind == platform.SurfaceCommandEnabled {
+ 		// A menu asking about its item changes nothing.
+ 		return rt.commandEnabled(ev.Text)
+@@ -24,6 +46,7 @@
+ 	default:
+ 		// Input, which the next frame builds even out of sight.
+ 		rt.input = true
++		lastInput.Store(time.Now().UnixNano())
+ 	}
+ 	// The window's DIPs, zoomed, are the content's.
+ 	rt.fromWindow(&ev)
+@@ -53,17 +76,42 @@
+ 			rt.requestFrame()
+ 		}
+ 	case platform.PointerMove:
++		rt.endStrayDataDrag() // alma patch
+ 		rt.pointerMove(x, y)
++	case platform.TouchHighlight:
++		rt.touchHighlight = ev.ID
++		if ev.ID != 0 {
++			rt.pointerIn = false
++			rt.setHover(nil)
++		}
++		rt.requestFrame()
++	case platform.TouchDismiss:
++		// Only PressedOutside needs the press. In particular leave focus
++		// and the actions of the control under the finger untouched.
++		rt.fingerAt(x, y)
++		var id uint64
++		if chain := rt.hitChain(x, y); len(chain) > 0 {
++			id = chain[0]
++		}
++		rt.downs = append(rt.downs, id)
++		rt.requestFrame()
+ 	case platform.PointerDown:
++		rt.endStrayDataDrag() // alma patch
+ 		rt.pointerMove(x, y)
+-		rt.pointerDown(x, y, ev.Button, Modifiers(ev.Mods), ev.Clicks)
++		rt.pointerDown(x, y, ev.Button, Modifiers(ev.Mods), ev.Clicks, ev.Touch != nil)
+ 	case platform.PointerUp:
+ 		rt.pointerMove(x, y)
+ 		rt.pointerUp(ev.Button, ev.Clicks)
++	case platform.TouchDragEnd:
++		rt.pointerMove(x, y)
++		rt.releasePointer(ev.Button, ev.Clicks, false)
++	case platform.TouchDragCancel:
++		rt.cancelTouchDrag()
+ 	case platform.WebViewPress:
+ 		rt.webViewPress(x, y, ev.Button)
+ 	case platform.PointerLeave:
+ 		rt.pointerIn = false
++		rt.followMoved() // alma patch
+ 		if rt.pressed == nil {
+ 			rt.setHover(nil)
+ 		} else {
+@@ -71,10 +119,20 @@
+ 			rt.requestFrame()
+ 		}
+ 	case platform.PointerScroll:
+-		rt.pointerMove(x, y)
+-		rt.scroll(float32(ev.DX), float32(ev.DY), Modifiers(ev.Mods), ev.Precise, ev.Momentum)
++		if ev.Touch != nil {
++			rt.fingerAt(x, y)
++		} else if rt.pressed != nil || !rt.pointerIn || x != rt.pointerX || y != rt.pointerY || !rt.scrolling(rt.now()) {
++			// alma patch: the pointer resting in a gesture leaves the
++			// hover where it was (rehover).
++			rt.pointerMove(x, y)
++		}
++		rt.scroll(float32(ev.DX), float32(ev.DY), Modifiers(ev.Mods), ev.Precise, ev.Momentum, ev.Phase)
+ 	case platform.PointerZoom:
+-		rt.pointerMove(x, y)
++		if ev.Touch != nil {
++			rt.fingerAt(x, y)
++		} else {
++			rt.pointerMove(x, y)
++		}
+ 		rt.zoom(float32(ev.Scale), Modifiers(ev.Mods))
+ 	case platform.KeyPressed:
+ 		rt.modsChanged(Modifiers(ev.Mods))
+@@ -102,8 +160,14 @@
+ 		rt.blinkStart = rt.now()
+ 		rt.focusChanged()
+ 	case platform.SurfaceBlur:
++		rt.touchHighlight = 0
+ 		rt.windowFocused = false
++		if rt.buttonHeld { // alma patch
++			rt.buttonHeld = false
++			rt.requestFrame()
++		}
+ 		rt.selection.dragging = false
++		rt.endAutoscroll() // alma patch
+ 		// Keys let go of elsewhere never come back up here.
+ 		rt.modsChanged(0)
+ 		clear(rt.byPosition)
+@@ -113,6 +177,9 @@
+ 			if p.input != nil {
+ 				rt.deliver(p, InputEvent{Kind: InputPointerUp, Button: rt.pressButton, Mods: rt.mods, Clicks: rt.pressClicks})
+ 			}
++			if p.editor != nil {
++				p.editor.release() // alma patch
++			}
+ 			p.pressed = false
+ 			rt.pressed = nil
+ 			rt.requestFrame()
+@@ -132,6 +199,8 @@
+ 		taken = rt.dataDrop(x, y, ev.Drag)
+ 	case platform.AccessibilityOn:
+ 		rt.accessibilityOn()
++	case platform.AccessibilityOff:
++		rt.accessibilityOff()
+ 	case platform.AccessAction:
+ 		rt.accessAction(ev)
+ 	}
+@@ -162,10 +231,49 @@
+ 			}
+ 		}
+ 		return chain
++	}
++	return chain
++}
++
++// barOnTop drops from chain what lies under the overlay scroll bar the
++// pointer is on: the bar shows over the content and takes its presses
++// (scrollbarPress), so a row's × under it neither lights up nor shows its
++// tooltip, as if a click there would press it. (alma patch)
++func (rt *engine) barOnTop(chain []uint64) []uint64 {
++	for i, id := range chain {
++		s := rt.states[id]
++		if s == nil || s.flags&(flagScrollX|flagScrollY) == 0 || s.hideScrollbars || s.barGutter != 0 {
++			continue
++		}
++		x, y := s.local(rt.pointerX, rt.pointerY)
++		x += s.x
++		y += s.y
++		g := scrollBars(Rect{s.x, s.y, s.w, s.h}, s.barInset, float32(s.contentW), float32(s.contentH), float32(s.scrollX), float32(s.scrollY), s.flags, s.barWidth, s.rtl, s.barStart, s.barGutter)
++		if onBarLane(g, s.rtl, x, y) {
++			return chain[:copy(chain, chain[i:])]
++		}
+ 	}
+ 	return chain
+ }
+ 
++// onBarLane reports whether (x, y), on an overlay bar's track, is on the
++// bar as it shows, or past it to the box's edge, a DIP of slop around it:
++// the bar takes a click there off its thumb, while the rest of its track
++// (12 DIPs, twice the bar) goes to what is under it — a row's × half under
++// the bar is pressed where it shows (Discord: Been). (alma patch)
++func onBarLane(g scrollGeometry, rtl bool, x, y float32) bool {
++	switch {
++	case g.vertical && g.vTrack.Contains(x, y):
++		if rtl {
++			return x < g.v.X+g.v.W+1
++		}
++		return x >= g.v.X-1
++	case g.horizontal && g.hTrack.Contains(x, y):
++		return y >= g.h.Y-1
++	}
++	return false
++}
++
+ // setHover makes chain the elements under the pointer, and reports
+ // whether it took chain, which then must not change.
+ func (rt *engine) setHover(chain []uint64) bool {
+@@ -211,9 +319,18 @@
+ 		// began (Hovered).
+ 		return
+ 	}
++	if now := rt.now(); rt.scrolling(now) {
++		// alma patch: while a gesture scrolls the content under the
++		// resting pointer, what passes under it doesn't hover, as in a
++		// browser: no image fading in its buttons, no card lighting up,
++		// no tooltip, a frame at a time. The hover catches up as the
++		// scrolling stops.
++		rt.scheduleAt(rt.latch.at.Add(scrollLatchGap))
++		return
++	}
+ 	chain := rt.chain[:0]
+ 	if rt.pointerIn {
+-		chain = rt.appendHitChain(chain, rt.pointerX, rt.pointerY)
++		chain = rt.barOnTop(rt.appendHitChain(chain, rt.pointerX, rt.pointerY))
+ 	}
+ 	old := rt.hover
+ 	if !rt.setHover(chain) {
+@@ -222,6 +339,7 @@
+ 	}
+ 	rt.chain = old[:0]
+ 	if rt.watchHover(chain) {
++		rt.follow.quiet = false // alma patch
+ 		rt.redraw, rt.repaintDue = false, time.Time{}
+ 		rt.host.requestFrame()
+ 	}
+@@ -235,16 +353,18 @@
  		lx += s.x
  		ly += s.y
  		if d.horizontal {
@@ -42916,20 +44893,197 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/input.go third_party/mygo
  		}
  		rt.pointerX, rt.pointerY = x, y
  		rt.requestFrame()
-@@ -434,6 +436,12 @@
+@@ -254,7 +374,7 @@
+ 		dx, dy := rt.pressed.vector(rt.pointerX, rt.pointerY, x-rt.pointerX, y-rt.pointerY)
+ 		rt.pressed.dragX += dx
+ 		rt.pressed.dragY += dy
+-		rt.pressed.drag.move(rt.now(), dx, dy, x-rt.pointerX, y-rt.pointerY)
++		rt.pressed.dragged().move(rt.now(), dx, dy, x-rt.pointerX, y-rt.pointerY)
+ 		if rt.pressed.flags&(flagTrackPointer|flagDraggable|flagEditable|flagSelectable) != 0 {
+ 			rt.requestFrame()
+ 		} else {
+@@ -270,7 +390,7 @@
+ 	if rt.pressed == nil {
+ 		// The chain goes in a buffer, which the hover's last chain
+ 		// becomes when the hover takes it.
+-		old, chain := rt.hover, rt.appendHitChain(rt.chain[:0], x, y)
++		old, chain := rt.hover, rt.barOnTop(rt.appendHitChain(rt.chain[:0], x, y))
+ 		if rt.setHover(chain) {
+ 			rt.chain = old[:0]
+ 		} else {
+@@ -297,12 +417,20 @@
+ 				break
+ 			}
+ 		}
++		rt.autoscrollMove(x, y) // alma patch
++		rt.followMoved()        // alma patch
  	}
+ }
+ 
+ const interactive = flagClickable | flagFocusable | flagEditable | flagSelectable | flagDragWindow | flagDraggable | flagTrackPointer
+ 
+-func (rt *engine) pointerDown(x, y float32, button int, mods Modifiers, clicks int) {
++func (rt *engine) pointerDown(x, y float32, button int, mods Modifiers, clicks int, direct bool) {
++	if rt.auto.id != 0 {
++		// alma patch: a press stops middle-button autoscroll, and does
++		// nothing else, as in browsers.
++		rt.endAutoscroll()
++		return
++	}
+ 	rt.downing++
+ 	defer rt.endDown()
+ 	chain := rt.hitChain(x, y)
+@@ -313,6 +441,14 @@
+ 	} else {
+ 		rt.downs = append(rt.downs, 0)
+ 	}
++	rt.pressLost = false
++	if button == 0 {
++		rt.buttonHeld = true
++		rt.keyAt = 0
++		if len(chain) > 0 {
++			rt.keyAt = chain[0]
++		}
++	}
+ 	if button == 0 && rt.scrollbarPress(chain, x, y) {
+ 		return
+ 	}
+@@ -352,9 +488,13 @@
+ 		h.pressed = true
+ 		h.pressPending = true
+ 		h.pressX, h.pressY = h.local(x, y)
+-		h.drag.reset(rt.now(), x, y)
++		h.pressAt(rt.now(), x, y)
+ 		return
+ 	}
++	if button == 2 && rt.autoscrollPress(chain, x, y) {
++		// alma patch: the middle button scrolls what it went down on.
++		return
++	}
+ 	if button == 1 && rt.menuPress(chain, x, y) {
+ 		return
+ 	}
+@@ -371,7 +511,7 @@
+ 	if button == 0 && target.flags&flagDragWindow != 0 && target.flags&(interactive&^flagDragWindow) == 0 {
+ 		if clicks == 2 {
+ 			rt.host.titleBarDoubleClicked()
+-		} else {
++		} else if !direct {
+ 			rt.host.startDrag()
+ 		}
+ 		return
+@@ -381,8 +521,8 @@
+ 	target.pressed, target.pressMods = true, mods
+ 	target.pressPending = true
+ 	target.pressX, target.pressY = target.local(x, y)
+-	target.drag.reset(rt.now(), x, y)
+-	if button == 0 && rt.pressTextSelection(target, x, y, mods, clicks) {
++	target.pressAt(rt.now(), x, y)
++	if button == 0 && (rt.pressThrough(target, x, y, mods, clicks) || rt.pressTextSelection(target, x, y, mods, clicks)) {
+ 		return
+ 	}
+ 	if target.editor != nil {
+@@ -403,7 +543,7 @@
+ 	for len(rt.ups) > 0 {
+ 		up := rt.ups[0]
+ 		rt.ups = rt.ups[1:]
+-		rt.pointerUp(up[0], up[1])
++		rt.releasePointer(up.button, up.clicks, up.allowClick)
+ 	}
+ }
+ 
+@@ -428,13 +568,41 @@
+ }
+ 
+ func (rt *engine) pointerUp(button, clicks int) {
++	rt.releasePointer(button, clicks, true)
++}
++
++type deferredPointerUp struct {
++	button, clicks int
++	allowClick     bool
++}
++
++func (rt *engine) releasePointer(button, clicks int, allowClick bool) {
+ 	if rt.downing > 0 {
+-		rt.ups = append(rt.ups, [2]int{button, clicks})
++		rt.ups = append(rt.ups, deferredPointerUp{button, clicks, allowClick})
+ 		return
+ 	}
++	if button == 0 {
++		rt.buttonHeld = false
++	}
++	if rt.pressLost && rt.pressed == nil {
++		// alma patch: nothing below asks for the frame that tells
++		// PointerHeld's callers.
++		rt.pressLost = false
++		rt.requestFrame()
++	}
++	if button == 2 && rt.auto.id != 0 {
++		rt.autoscrollRelease() // alma patch
++		return
++	}
  	if button == rt.pressButton {
  		clicks = rt.pressClicks // the engine's, which may have started over
-+	}
+ 	}
 +	if rt.barHold.st != nil {
 +		// alma patch: a classic bar's arrow or track let go.
 +		rt.barHold = barHold{}
 +		rt.requestFrame()
 +		return
- 	}
++	}
  	if rt.scrollDrag.st != nil {
  		rt.scrollDrag.st = nil
-@@ -484,6 +492,8 @@
+ 		// The pointer may have left the bar, over what the hover missed.
+@@ -443,10 +611,15 @@
+ 		rt.requestFrame()
+ 		return
+ 	}
+-	if s := rt.pressed; s != nil && button == rt.pressButton && rt.dragEnd() {
++	// alma patch: a drag whose source the frame stopped building (prune
++	// dropped the press) still ends on release; it used to follow the
++	// pointer until Escape.
++	if s := rt.pressed; (s != nil || rt.drag != nil) && button == rt.pressButton && rt.dragEnd() {
+ 		// A drag ended, dropping its value: no click.
+ 		rt.pressed = nil
+-		s.pressed = false
++		if s != nil {
++			s.pressed = false
++		}
+ 		rt.setHover(rt.hitChain(rt.pointerX, rt.pointerY))
+ 		return
+ 	}
+@@ -463,18 +636,26 @@
+ 	if rt.selection.dragging {
+ 		rt.moveTextSelection(rt.pointerX, rt.pointerY)
+ 		rt.selection.dragging = false
++		if allowClick {
++			rt.releaseThrough()
++		} else {
++			rt.through = 0
++		}
++		if rt.copyOnSelect {
++			rt.textSelectionCommand(s, "copy") // nothing when nothing is selected
++		}
+ 	}
+ 	rt.pressed = nil
+ 	s.pressed = false
+ 	// A press that moved ends a drag; a click does not.
+-	s.released = s.drag.n > 1
+-	v := s.drag.velocities(rt.now())
++	s.released = s.dragged().n > 1
++	v := s.dragged().velocities(rt.now())
+ 	s.releaseVX, s.releaseVY, s.releaseWX, s.releaseWY = v[0], v[1], v[2], v[3]
+ 	if s.editor != nil {
+ 		s.editor.release()
+ 	}
+ 	inside := rt.contains(s, Rect{s.x, s.y, s.w, s.h}, rt.pointerX, rt.pointerY)
+-	if inside && s.flags&flagDisabled == 0 {
++	if allowClick && inside && s.flags&flagDisabled == 0 {
+ 		switch button {
+ 		case 0:
+ 			if s.dragRec.dragged(rt, s) {
+@@ -484,15 +665,111 @@
  			s.clickMods = s.pressMods
  		case 1:
  			s.rightClicks++
@@ -42938,16 +45092,224 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/input.go third_party/mygo
  		}
  	}
  	rt.setHover(rt.hitChain(rt.pointerX, rt.pointerY))
-@@ -567,7 +577,7 @@
+ 	rt.requestFrame()
+ }
+ 
+-func (rt *engine) scroll(dx, dy float32, mods Modifiers, precise, momentum bool) {
++// scrollLatch is the element that took a gesture's last scroll event
++// (alma patch). A browser latches a scroll gesture, its momentum
++// included, to the container it began in: a card or a code block that
++// scrolls of its own and comes under the resting pointer while the
++// conversation moves doesn't take the rest of the swipe, stopping the
++// conversation under the fingers.
++//
++// Where the platform reports a touchpad gesture's phases (macOS), the
++// gesture holds to its element from the fingers touching down to the end
++// of its momentum wherever the pointer goes meanwhile, as NSScrollView
++// latches it: the coasting of a swipe through the conversation doesn't
++// go on in the sidebar the pointer moves over. Elsewhere a gesture holds
++// only while the pointer rests.
++type scrollLatch struct {
++	id   uint64
++	at   time.Time
++	x, y float32
++	// phased marks a gesture whose phases the platform reports, begun
++	// and not yet done coasting.
++	phased bool
++}
++
++// scrollGestureStale is how long a phased gesture's events may pause and
++// still hold to its element: fingers resting on the touchpad send
++// nothing, and a busy main thread takes the momentum's events late. A
++// gesture whose end went missing (the window lost them) holds no longer.
++const scrollGestureStale = time.Second
++
++// scrollLatchGap is how long after the last scroll event the next one
++// still belongs to the same gesture: a touchpad and its momentum send one
++// a frame, a wheel's notches come closer together while it turns.
++const scrollLatchGap = 150 * time.Millisecond
++
++// scrolling reports whether a scroll gesture is going on now, the
++// pointer resting where its last event found it.
++func (rt *engine) scrolling(now time.Time) bool {
++	l := &rt.latch
++	return !l.at.IsZero() && now.Sub(l.at) < scrollLatchGap && abs32(rt.pointerX-l.x) < 4 && abs32(rt.pointerY-l.y) < 4
++}
++
++// latched reports whether a scroll event now goes on with the gesture of
++// the last one, which an element took.
++func (rt *engine) latched(now time.Time) bool { return rt.latch.id != 0 && rt.scrolling(now) }
++
++// holds reports whether a scroll event of phase now goes on with a
++// phased gesture an element took, wherever the pointer is, and starts or
++// ends the phased gesture as phase does.
++func (l *scrollLatch) holds(phase platform.ScrollPhase, now time.Time) bool {
++	switch phase {
++	case platform.ScrollPhaseNone:
++		l.phased = false
++		return false
++	case platform.ScrollPhaseBegan:
++		l.id, l.phased = 0, true // a new gesture: what takes it latches it
++		return false
++	}
++	if !l.phased {
++		// Its beginning went elsewhere: from here on it is one, whatever
++		// takes it first latching it.
++		l.id, l.phased = 0, true
++		return false
++	}
++	return l.id != 0 && !l.at.IsZero() && now.Sub(l.at) < scrollGestureStale
++}
++
++func (rt *engine) scroll(dx, dy float32, mods Modifiers, precise, momentum bool, phase platform.ScrollPhase) {
++	// alma patch: the wheel takes over from middle-button autoscroll.
++	rt.endAutoscroll()
+ 	chain := rt.appendHitChain(rt.chain[:0], rt.pointerX, rt.pointerY)
+ 	rt.chain = chain[:0]
++	now := rt.now()
++	switch {
++	case rt.latch.holds(phase, now):
++		// A phased gesture goes on: only the element that took it, and
++		// the ones around it, take the rest of it, however far the
++		// pointer has moved from it. Gone, it takes nothing.
++		chain = rt.latchChain(chain)
++	case rt.latch.phased && phase != platform.ScrollPhaseBegan:
++		// The gesture went stale: what takes it now latches it.
++		rt.latch.id = 0
++	case rt.latched(now):
++		// The gesture goes on: what is inside the element that took it,
++		// moved under the pointer since, doesn't take it.
++		for i, id := range chain {
++			if id == rt.latch.id {
++				chain = chain[i:]
++				break
++			}
++		}
++	default:
++		rt.latch.id = 0 // a new gesture: what takes it latches it
++	}
++	rt.latch.at, rt.latch.x, rt.latch.y = now, rt.pointerX, rt.pointerY
++	if phase == platform.ScrollPhaseMomentumEnded {
++		// The coasting stops: the gesture is done.
++		rt.latch.phased = false
++	}
+ 	// From the innermost element out, the first handling its input to
+ 	// take it: one whose handler leaves it passes it on, as it would
+ 	// without the handler, to the handlers around it, as an editor
+@@ -500,9 +777,29 @@
+ 	// only when no handler takes it, so a handler around one, as a canvas
+ 	// that zooms with Ctrl and the wheel, still sees it first.
+ 	ev := InputEvent{Kind: InputScroll, DX: dx, DY: dy, Mods: mods, Precise: precise, Momentum: momentum}
++	if dx != 0 {
++		for _, id := range chain {
++			if s := rt.states[id]; s != nil && canScrollX(s, rt.pointerX, rt.pointerY, dx) {
++				ev.ScrollsX = true
++				break
++			}
++		}
++	}
+ 	for _, id := range chain {
+ 		if s := rt.states[id]; s != nil && s.input != nil && s.flags&flagDisabled == 0 && rt.deliver(s, ev) {
++			rt.latch.id = id
+ 			return
++		}
++	}
++	// A touchpad swipe goes along its main axis, as NSScrollView's
++	// predominant-axis scrolling has it: fingers drifting while they
++	// swipe across a wide table don't scroll the chat around it, which
++	// would stop it following its end.
++	if precise && dx != 0 && dy != 0 {
++		if abs32(dx) > abs32(dy) {
++			dy = 0
++		} else {
++			dx = 0
+ 		}
+ 	}
+ 	// Shift turns the wheel sideways: down is toward the end, which is
+@@ -525,6 +822,7 @@
+ 		}
+ 		if glide {
+ 			if wheelMoves(s, sx, sy) {
++				rt.latch.id = id
+ 				rt.wheelScroll(s, sx, sy)
+ 				return
+ 			}
+@@ -532,12 +830,65 @@
+ 		}
+ 		s.wheel = nil
+ 		if scrollBy(s, sx, sy) {
++			rt.latch.id = id
+ 			rt.requestFrame()
+ 			return
+ 		}
+ 	}
++	if rt.latch.phased && rt.latch.id == 0 && (dx != 0 || dy != 0) {
++		// Nothing moved, a list at its end: the phased gesture holds to
++		// the scroll container it began over all the same, as
++		// NSScrollView holds one that rubber-bands, and the rest of it
++		// moves nothing the pointer passes over.
++		for _, id := range chain {
++			if s := rt.states[id]; s != nil && s.flags&(flagScrollX|flagScrollY) != 0 {
++				rt.latch.id = id
++				break
++			}
++		}
++	}
+ }
+ 
++// latchChain returns the element a phased gesture latched and the ones
++// around it, innermost first, as a hit chain lists them, reusing chain:
++// the part of chain from the latched element out where the pointer is
++// still over it, its ancestors where it moved away, and nothing where the
++// element is gone.
++func (rt *engine) latchChain(chain []uint64) []uint64 {
++	for i, id := range chain {
++		if id == rt.latch.id {
++			return chain[i:]
++		}
++	}
++	chain = chain[:0]
++	for s := rt.states[rt.latch.id]; s != nil; s = rt.states[s.parent] {
++		chain = append(chain, s.id)
++		if s.parent == 0 {
++			break
++		}
++	}
++	return chain
++}
++
++// canScrollX reports whether container s can move sideways by dx, a
++// window's DX at the pointer.
++func canScrollX(s *state, px, py, dx float32) bool {
++	if s.flags&flagScrollX == 0 {
++		return false
++	}
++	sx, _ := s.vector(px, py, dx, 0)
++	if s.rtl {
++		sx = -sx
++	}
++	switch {
++	case sx < 0:
++		return s.scrollX > 0
++	case sx > 0:
++		return s.scrollX < s.contentW-float64(s.w)-0.5
++	}
++	return false
++}
++
+ // zoom gives a pinch to the element under the pointer that handles its
+ // input; no element zooms of its own.
+ func (rt *engine) zoom(scale float32, mods Modifiers) {
+@@ -567,7 +918,7 @@
  // content's size as the drag started.
  func (d *scrollDrag) bars(width float32) scrollGeometry {
  	s := d.st
 -	return scrollBars(Rect{s.x, s.y, s.w, s.h}, s.barInset, float32(d.contentW), float32(d.contentH), float32(s.scrollX), float32(s.scrollY), s.flags, width, s.rtl)
-+	return scrollBars(Rect{s.x, s.y, s.w, s.h}, s.barInset, float32(d.contentW), float32(d.contentH), float32(s.scrollX), float32(s.scrollY), s.flags, width, s.rtl, s.barGutter)
++	return scrollBars(Rect{s.x, s.y, s.w, s.h}, s.barInset, float32(d.contentW), float32(d.contentH), float32(s.scrollX), float32(s.scrollY), s.flags, width, s.rtl, s.barStart, s.barGutter)
  }
  
  // scrollBy scrolls a container by dx, dy within its content, and reports
-@@ -591,6 +601,7 @@
+@@ -591,12 +942,14 @@
  		s.track.glide = nil // the user takes over from ScrollTo
  	}
  	s.scrollTo(x, y)
@@ -42955,37 +45317,235 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/input.go third_party/mygo
  	return true
  }
  
-@@ -1194,8 +1205,22 @@
+ // scrollKey scrolls with the keys that scroll pages in browsers the
+-// innermost container around the focus that can go that way, or under the
+-// pointer without a focus, and reports whether one moved.
++// innermost container around the focus that can go that way, or around
++// where the last press landed, or under the pointer, and reports whether
++// one moved.
+ func (rt *engine) scrollKey(mods Modifiers, key Key) bool {
+ 	const line, far = 40, 1e9
+ 	var dx, dy, page float32
+@@ -625,6 +978,9 @@
+ 		return s != nil && s.flags&(flagScrollX|flagScrollY) != 0
  	}
- 	e.flags |= flagClickable
- 	if e.disabled() || e.st.doubleClicks == 0 {
+ 	chain := rt.focusChain()
++	if !slices.ContainsFunc(chain, scroller) {
++		chain = rt.chainOf(rt.keyAt)
++	}
+ 	if !slices.ContainsFunc(chain, scroller) && rt.pointerIn {
+ 		chain = rt.hitChain(rt.pointerX, rt.pointerY)
+ 	}
+@@ -647,9 +1003,12 @@
+ 
+ // focusChain returns the focused element and its ancestors, innermost
+ // first.
+-func (rt *engine) focusChain() []uint64 {
++func (rt *engine) focusChain() []uint64 { return rt.chainOf(rt.focused) }
++
++// chainOf returns id and its ancestors, innermost first.
++func (rt *engine) chainOf(id uint64) []uint64 {
+ 	var chain []uint64
+-	for s := rt.states[rt.focused]; s != nil; s = rt.states[s.parent] {
++	for s := rt.states[id]; s != nil; s = rt.states[s.parent] {
+ 		chain = append(chain, s.id)
+ 		if s.parent == 0 {
+ 			break
+@@ -707,6 +1066,14 @@
+ 	}
+ 	if rt.inspectKey(mods, key) {
+ 		return true
++	}
++	if rt.auto.id != 0 {
++		// alma patch: a key stops middle-button autoscroll; Escape does
++		// nothing else.
++		rt.endAutoscroll()
++		if key == KeyEscape {
++			return true
++		}
+ 	}
+ 	k := keyEvent{mods, key}
+ 	if key == KeyEscape && mods == 0 && rt.dragCancel() {
+@@ -786,6 +1153,7 @@
+ 		return false
+ 	}
+ 	rt.keys = append(rt.keys, k)
++	rt.keyHeld = repeat // alma patch: Context.KeyHeld
+ 	rt.requestFrame()
+ 	return false
+ }
+@@ -1002,6 +1370,14 @@
+ 	}
+ 	if h := rt.focusHandler(); h != nil && h.editor == nil {
+ 		kind := map[editKind]InputKind{editInsert: InputText, editCompose: InputCompose, editCommand: InputCommand}[ev.kind]
++		switch kind {
++		case InputText:
++			rt.ime.preedit = ""
++		case InputCompose:
++			rt.ime.preedit, rt.ime.in = ev.text, h.id
++		case InputCommand:
++			rt.endCompose()
++		}
+ 		handled := kind != 0 && rt.deliver(h, InputEvent{Kind: kind, Text: ev.text, Caret: ev.caret})
+ 		if !handled && kind == InputCommand && ev.text == "pasteAndMatchStyle" {
+ 			// A handler of text without styles pastes it as Paste does.
+@@ -1017,11 +1393,13 @@
+ 	s := rt.states[rt.focused]
+ 	if s == nil || s.editor == nil {
+ 		rt.commandKey(ev, nil)
++		rt.strayText(ev)
+ 		return
+ 	}
+ 	// Selectable text takes the menus' commands, as Copy, not text.
+ 	if s.flags&flagEditable == 0 && (s.flags&flagSelectable == 0 || ev.kind != editCommand) {
+ 		rt.commandKey(ev, nil)
++		rt.strayText(ev)
+ 		return
+ 	}
+ 	if s.editor.readOnly && rt.commandKey(ev, s.editor) {
+@@ -1034,6 +1412,16 @@
+ 	s.editor.queue = append(s.editor.queue, ev)
+ 	rt.blinkStart = rt.now()
+ 	rt.requestFrame()
++}
++
++// endCompose types what an input method composes in an element without a
++// client, as a composition in a text input is committed: before a command,
++// and as the element loses the keyboard.
++func (rt *engine) endCompose() {
++	if text := rt.ime.preedit; text != "" {
++		rt.ime.preedit = ""
++		rt.deliver(rt.states[rt.ime.in], InputEvent{Kind: InputText, Text: text})
++	}
+ }
+ 
+ // commandKeys are the keys of the Edit menu's commands.
+@@ -1053,6 +1441,7 @@
+ 		return false
+ 	}
+ 	rt.keys = append(rt.keys, k)
++	rt.keyHeld = false
+ 	rt.requestFrame()
+ 	return true
+ }
+@@ -1094,10 +1483,14 @@
+ // updateTextInput tells the host where text input goes, and the text
+ // around the caret.
+ func (rt *engine) updateTextInput() {
++	if rt.ime.in != rt.focused || !rt.windowFocused {
++		rt.endCompose()
++	}
+ 	var t platform.TextInputState
+ 	base := 0
+ 	if s := rt.states[rt.focused]; s != nil && s.textClient != nil && rt.windowFocus() && s.flags&flagDisabled == 0 && (s.editor == nil || !s.editor.readOnly) {
+ 		t.Active, t.Client, t.NoInputMethod = true, s.textAdapter, s.noIME
++		_, t.Composing = s.textAdapter.MarkedRange()
+ 		sel := s.textAdapter.Selection()
+ 		caret := sel.Caret()
+ 		if bounds, _, ok := s.textAdapter.BoundsForRange(TextInputRange{Start: caret, End: caret}); ok {
+@@ -1108,7 +1501,7 @@
+ 		}
+ 	} else if s != nil && s.editor == nil && s.input != nil && s.takesText && rt.windowFocus() {
+ 		// An element taking text itself: no text around the caret.
+-		t.Active, t.NoInputMethod = true, s.noIME
++		t.Active, t.NoInputMethod, t.Composing = true, s.noIME, rt.ime.preedit != ""
+ 		r := transformRect(s.world, Rect{s.x + s.caret.X, s.y + s.caret.Y, s.caret.W, s.caret.H})
+ 		t.Caret = rt.toWindow(platform.RectF{X: float64(r.X), Y: float64(r.Y), W: float64(r.W), H: float64(r.H)})
+ 	}
+@@ -1200,6 +1593,21 @@
+ 	return true
+ }
+ 
++// MiddleClicked reports a click with the middle button (the wheel), as
++// for an auxclick with button 1 in a browser.
++func (e *node) MiddleClicked() bool {
++	if !e.hasState() {
++		return false
++	}
++	e.flags |= flagClickable
++	e.st.middleAt = e.c.rt.frame // alma patch: it takes the middle button over autoscroll
++	if e.disabled() || e.st.middleClicks == 0 {
 +		return false
 +	}
 +	e.c.rt.consumed = true
 +	return true
 +}
 +
-+// MiddleClicked reports a click with the middle button (the wheel), as
-+// for an auxclick with button 1 in a browser.
-+func (e *node) MiddleClicked() bool {
-+	if !e.hasState() {
- 		return false
- 	}
-+	e.flags |= flagClickable
-+	if e.disabled() || e.st.middleClicks == 0 {
-+		return false
-+	}
- 	e.c.rt.consumed = true
- 	return true
+ // RightClicked reports a click with the secondary button, as for a
+ // context menu.
+ func (e *node) RightClicked() bool {
+@@ -1329,6 +1737,17 @@
+ 	return e
  }
-@@ -1543,10 +1568,15 @@
+ 
++// FocusFromKeyboard gives the element the keyboard focus as Tab would,
++// its focus ring showing: for a key that moves the focus between parts
++// of the window, as F6.
++func (e *node) FocusFromKeyboard() *node {
++	e.Focus()
++	if e.hasState() {
++		e.c.rt.focusVisible = true
++	}
++	return e
++}
++
+ // AutoFocus gives the element the keyboard focus in the frame it appears,
+ // as the first field of a dialog.
+ func (e *node) AutoFocus() *node {
+@@ -1391,7 +1810,7 @@
+ 	if !s.pressed {
+ 		return 0, 0
+ 	}
+-	return s.drag.velocity(e.c.rt.now())
++	return s.dragged().velocity(e.c.rt.now())
+ }
+ 
+ // DragEnded reports whether the pointer pressing the element, and moving,
+@@ -1427,8 +1846,25 @@
+ type dragSample struct {
+ 	at           time.Time
+ 	x, y, wx, wy float32
++}
++
++// dragged returns the element's track, one of its own once it was pressed:
++// few of a window's elements ever are. (alma patch)
++func (s *state) dragged() *dragTrack {
++	if s.drag == nil {
++		return &dragTrack{}
++	}
++	return s.drag
+ }
+ 
++// pressAt starts tracking a press at the window's point (x, y).
++func (s *state) pressAt(now time.Time, x, y float32) {
++	if s.drag == nil {
++		s.drag = new(dragTrack)
++	}
++	s.drag.reset(now, x, y)
++}
++
+ // reset starts tracking a press at the window's point (x, y).
+ func (d *dragTrack) reset(now time.Time, x, y float32) {
+ 	*d = dragTrack{ox: x, oy: y}
+@@ -1528,8 +1964,8 @@
+ func (e *node) Dismissed() bool { return e.dismissed }
+ 
+ // scrollbarPress starts dragging the thumb of the scroll container under
+-// the pointer when the press is on its scroll bar, or pages toward the
+-// press on the bar's track. Hidden bars take no press, as AppKit's
++// the pointer when the press is on its scroll bar's thumb; a classic
++// bar's arrows and track scroll too (classicPress). Hidden bars take no press, as AppKit's
+ // overlay scrollers: it goes through to the content under them, as a
+ // click on a table's last row under its horizontal bar. The hover this
+ // press set does not show them yet, so they are those the last frame
+@@ -1543,10 +1979,14 @@
  		lx, ly := s.local(x, y)
  		lx += s.x
  		ly += s.y
 -		g := scrollBars(Rect{s.x, s.y, s.w, s.h}, s.barInset, float32(s.contentW), float32(s.contentH), float32(s.scrollX), float32(s.scrollY), s.flags, s.barWidth, s.rtl)
-+		g := scrollBars(Rect{s.x, s.y, s.w, s.h}, s.barInset, float32(s.contentW), float32(s.contentH), float32(s.scrollX), float32(s.scrollY), s.flags, s.barWidth, s.rtl, s.barGutter)
++		g := scrollBars(Rect{s.x, s.y, s.w, s.h}, s.barInset, float32(s.contentW), float32(s.contentH), float32(s.scrollX), float32(s.scrollY), s.flags, s.barWidth, s.rtl, s.barStart, s.barGutter)
  		d := &rt.scrollDrag
- 		w, h := float64(s.w), float64(s.h)
+-		w, h := float64(s.w), float64(s.h)
  		s.wheel = nil
 +		if s.barGutter > 0 && rt.classicPress(s, g, lx, ly) {
 +			// alma patch: a classic bar's arrow or track.
@@ -42995,7 +45555,70 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/input.go third_party/mygo
  		switch {
  		case g.vertical && g.vTrack.Contains(lx, ly):
  			switch {
-@@ -1584,6 +1614,115 @@
+@@ -1556,10 +1996,27 @@
+ 					s.track.glide = nil
+ 				}
+ 				d.contentW, d.contentH = s.contentW, s.contentH
+-			case ly < g.v.Y:
+-				s.scrollTo(s.scrollX, max(0, s.scrollY-h*0.9))
+ 			default:
+-				s.scrollTo(s.scrollX, min(s.contentH-h, s.scrollY+h*0.9))
++				// alma patch: a click on an overlay bar brings the thumb
++				// there, its middle under the pointer, and drags it on from
++				// there ("桌面端这地方的交互不应该是长按，而是点击" — the
++				// thumb had to be pressed and dragged). It never pages, and
++				// off the bar as it shows the track takes no press: a row's
++				// × half under it is pressed there (onBarLane).
++				if !onBarLane(g, s.rtl, lx, ly) {
++					continue
++				}
++				d.st, d.horizontal = s, false
++				if s.track != nil {
++					s.track.glide = nil
++				}
++				d.contentW, d.contentH = s.contentW, s.contentH
++				if reach := s.contentH - float64(s.h); g.vTravel > 0 && reach > 0 {
++					at := max(0, min(ly-g.v.H/2-(g.vTrack.Y+2), g.vTravel))
++					s.scrollTo(s.scrollX, float64(at/g.vTravel)*reach)
++					s.userScrolled = true
++				}
++				d.start, d.from = ly, s.scrollY
+ 			}
+ 		case g.horizontal && g.hTrack.Contains(lx, ly):
+ 			switch {
+@@ -1569,11 +2026,27 @@
+ 					s.track.glide = nil
+ 				}
+ 				d.contentW, d.contentH = s.contentW, s.contentH
+-			case (lx < g.h.X) != s.rtl:
+-				// Toward the start.
+-				s.scrollTo(max(0, s.scrollX-w*0.9), s.scrollY)
+ 			default:
+-				s.scrollTo(min(s.contentW-w, s.scrollX+w*0.9), s.scrollY)
++				// As the vertical track (alma patch).
++				if !onBarLane(g, s.rtl, lx, ly) {
++					continue
++				}
++				d.st, d.horizontal = s, true
++				if s.track != nil {
++					s.track.glide = nil
++				}
++				d.contentW, d.contentH = s.contentW, s.contentH
++				if reach := s.contentW - float64(s.w); g.hTravel > 0 && reach > 0 {
++					at := lx - g.h.W/2 - (g.hTrack.X + 2)
++					if s.rtl {
++						// The offset counts from the right.
++						at = g.hTrack.X + g.hTrack.W - 2 - (lx + g.h.W/2)
++					}
++					at = max(0, min(at, g.hTravel))
++					s.scrollTo(float64(at/g.hTravel)*reach, s.scrollY)
++					s.userScrolled = true
++				}
++				d.start, d.from = lx, s.scrollX
+ 			}
+ 		default:
+ 			continue
+@@ -1584,6 +2057,115 @@
  	return false
  }
  
@@ -43087,7 +45710,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/input.go third_party/mygo
 +	}
 +	s := h.st
 +	if !h.arrow {
-+		g := scrollBars(Rect{s.x, s.y, s.w, s.h}, s.barInset, float32(s.contentW), float32(s.contentH), float32(s.scrollX), float32(s.scrollY), s.flags, s.barWidth, s.rtl, s.barGutter)
++		g := scrollBars(Rect{s.x, s.y, s.w, s.h}, s.barInset, float32(s.contentW), float32(s.contentH), float32(s.scrollX), float32(s.scrollY), s.flags, s.barWidth, s.rtl, s.barStart, s.barGutter)
 +		lx, ly := s.local(rt.pointerX, rt.pointerY)
 +		lx += s.x
 +		ly += s.y
@@ -47555,8 +50178,21 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/richtext.go third_party/m
  }
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/mygo/ui/runtime.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go	2026-12-07 22:18:48
-+++ third_party/mygo/ui/runtime.go	2026-12-16 16:30:15
-@@ -92,6 +92,9 @@
++++ third_party/mygo/ui/runtime.go	2027-01-01 19:55:04
+@@ -3,10 +3,12 @@
+ import (
+ 	"slices"
+ 	"sync"
++	"sync/atomic"
+ 	"time"
+ 	"weak"
+ 
+ 	"github.com/egoist/mygo/i18n"
++	"github.com/egoist/mygo/internal/animtrace"
+ 	"github.com/egoist/mygo/internal/platform"
+ 	"github.com/egoist/mygo/internal/scene"
+ 	"github.com/egoist/mygo/internal/text"
+@@ -92,6 +94,9 @@
  // the view function, lays them out, paints them and routes input to the
  // elements of the last frame. Main thread only, except where noted.
  type engine struct {
@@ -47566,7 +50202,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  	// inlineRects is placeInline's scratch, kept from frame to frame.
  	inlineRects []text.Rect
  	// byPosition holds the keys whose press stood for its physical key
-@@ -146,6 +149,10 @@
+@@ -146,6 +151,10 @@
  	// holes it painted, kept from one frame to the next.
  	under []opaqueBox
  	holes []Rect
@@ -47577,7 +50213,22 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  	// culled counts the elements painting skipped (Painter.paintable),
  	// unless noCull, which paints them all, as TestPaintCullMatches
  	// compares.
-@@ -210,6 +217,8 @@
+@@ -172,6 +181,14 @@
+ 	// pass is the pass of the view building the frame: the last one
+ 	// builds the elements that stay.
+ 	pass int
++	// built are the states the pass looked up (lookState), the elements
++	// it built, for what visits those alone at every pass (forgetInput,
++	// syncDropFormats) instead of every state; builtFrame and builtPass
++	// are the pass they are of. One may be there twice, or no longer be
++	// built (unlook): check seen and pass.
++	built      []*state
++	builtFrame uint64
++	builtPass  int
+ 
+ 	// What the last frame laid out, for input until the next one: the
+ 	// focus order, with the scope of each element, and the dialog on top.
+@@ -210,6 +227,8 @@
  	regs      []shortcutReg
  	nextRegs  []shortcutReg
  	delivered []shortcutReg
@@ -47586,7 +50237,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  
  	// trans are the transitions of the elements given one, by ID
  	// (transition.go): exitsBuilt tells that the last frame built elements
-@@ -252,7 +261,11 @@
+@@ -252,7 +271,14 @@
  
  	pointerX, pointerY float32
  	pointerIn          bool
@@ -47596,10 +50247,91 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
 +	// in a browser, wherever the pointer went since.
 +	keyAt uint64
 +	hover []uint64
++	// A direct touch candidate only changes how a control looks.
++	touchHighlight uint64
++	touchPanels    []touchPanel
  	// chain is a buffer for the elements under the pointer.
  	chain       []uint64
  	pressed     *state
-@@ -433,8 +446,17 @@
+@@ -264,7 +290,7 @@
+ 	// releases (button, clicks) that came meanwhile, through a main loop
+ 	// a handler ran nested, for it to apply once the press is recorded.
+ 	downing int
+-	ups     [][2]int
++	ups     []deferredPointerUp
+ 	// listMenu and listDrag are the parts of lists a right-click and a
+ 	// drag reach, set as the first list builds, and cellClick and
+ 	// cellInBlock the parts of tables choosing cells a click and a press
+@@ -278,17 +304,30 @@
+ 	// value, which takes the press as it moves (dragMove), or 0.
+ 	pressDragger uint64
+ 	focused      uint64
++
++	// alma patch: buttonHeld is whether the primary button is down since a
++	// press in the window (PointerHeld), and pressLost, whether the frames
++	// since stopped building what it pressed.
++	buttonHeld, pressLost bool
++
+ 	// texts are selectable paragraphs in build order; selection spans those
+ 	// of one Selectable container (textselection.go).
+ 	texts        []*state
+ 	selection    textSelection
+ 	focusVisible bool
++	// alma patch: copyOnSelect copies a selection as the pointer that made
++	// it lets go (Context.CopyOnSelect); through is the element of a
++	// paragraph a press went down on that lets selections start on it
++	// (Element.SelectThrough), 0 for none.
++	copyOnSelect bool
++	through      uint64
+ 	// keys are the keys pressed since the last frame, for its shortcuts;
+ 	// retried, keys no shortcut of the frame they came to took, which the
+ 	// shortcuts that frame built take in the next one; unrouted, those
+ 	// the frame being built gave no shortcut, or gave one the view no
+ 	// longer asks for (routeKeys, settleKeys).
+ 	keys, retried []keyEvent
++	keyHeld       bool // alma patch: the last of keys was a repeat
+ 	unrouted      []shortcutReg
+ 	menu          menuState
+ 	// windowFocused tells that the window has the keyboard focus, which
+@@ -339,6 +378,12 @@
+ 	// when the repaint timer asked for the next (framesAtOnce).
+ 	repaintRate float32
+ 	repaintFull bool
++	// animRate is the most frames a second the view asks for with
++	// Context.AnimationFrameRate, for a frame built anew; pacedBuild tells
++	// that the next frame is one of those, which comes at that pace
++	// (paceSkips) unless something else asks for one first.
++	animRate   float32
++	pacedBuild bool
+ 	// drawn are the Draw and DrawOver callbacks of the last frame painted
+ 	// that asked to be painted again (paintPart), and untracked tells that
+ 	// something else asked, or that painting the parts alone would not do:
+@@ -375,12 +420,23 @@
+ 	revealIDs []uint64
+ 	wakeMu    sync.Mutex
+ 	wakeAt    time.Time
+-	cursor    Cursor
++	// alma patch (MYGO_ANIM_TRACE): what asked for the frames a build
++	// runs for, to count builds by it: the earliest After (traceWake, then
++	// traceArmed once its timer is armed, traceTimer once it fired) and
++	// the last AnimationFrame (traceFrame).
++	traceWake, traceArmed, traceFrame string
++	traceTimer                        atomic.Bool
++
++	cursor Cursor
+ 	// ime is the text input state the host has, and base the rune of the
+ 	// focused editor its text starts at.
+ 	ime struct {
+ 		state platform.TextInputState
+ 		base  int
++		// preedit is what an input method composes in the element in, which
++		// takes text without a client.
++		preedit string
++		in      uint64
+ 	}
+ 	// drag is the value being dragged within the window.
+ 	drag        *valueDrag
+@@ -433,8 +489,21 @@
  	passTheme  Theme
  	collect    bool
  	labels     []labelNode
@@ -47611,13 +50343,17 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  	tips       tooltips
  	scrollDrag scrollDrag
 +	barHold    barHold // alma patch: a classic bar's arrow or track held
++	// auto is the container the middle button scrolls (alma patch).
++	auto autoscroll
++	// follow is the state of drawings following the pointer (alma patch).
++	follow pointerFollow
 +	// latch is the element that took the last scroll, which the events of
 +	// the same gesture keep going to (alma patch: scroll latching).
 +	latch scrollLatch
  	// wheeling are the elements of the scroll containers that the notches
  	// of a mouse wheel scroll smoothly (glideWheels).
  	wheeling []uint64
-@@ -445,6 +467,10 @@
+@@ -445,6 +514,10 @@
  		id, prev uint64
  		base     int
  	}
@@ -47628,7 +50364,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  }
  
  // scrollDrag is the scroll bar thumb being dragged: where the pointer
-@@ -465,6 +491,8 @@
+@@ -465,6 +538,8 @@
  	id   uint64
  	text string
  	r    Rect
@@ -47637,15 +50373,148 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  }
  
  type hit struct {
-@@ -564,6 +592,7 @@
+@@ -528,6 +603,7 @@
+ // desktop's preferences.
+ func (rt *engine) themeChanged() {
+ 	rt.darkKnown, rt.prefsKnown = false, false
++	rt.follow.quiet = false // alma patch
+ 	rt.redraw, rt.repaintDue = false, time.Time{}
+ 	rt.host.requestFrame()
+ }
+@@ -539,8 +615,10 @@
+ 	}
+ 	rt.inFrame = true
+ 	defer rt.endFrame()
++	rt.follow.quiet = false // alma patch
+ 
+ 	rt.frame++
++	rt.traceBuild()
+ 	rt.input = false
+ 	rt.focusRead = false
+ 	rt.stats.begin(rt)
+@@ -557,6 +635,7 @@
+ 	rt.painted = [3]float32{w, h, scale}
+ 	rt.animating, rt.repainting, rt.repaintAt = false, false, time.Time{}
+ 	rt.repaintRate, rt.repaintFull, rt.untracked = 0, false, false
++	rt.animRate = 0
+ 	rt.routeKeys()
+ 	rt.glideWheels(now)
+ 	if rt.drag != nil {
+@@ -564,7 +643,10 @@
  		rt.drag.elem = nil
  	}
  	rt.dragScroll()
-+	rt.repeatBarHold(now) // alma patch
++	rt.repeatBarHold(now)  // alma patch
++	rt.stepAutoscroll(now) // alma patch
  	rt.scrollTextSelection()
++	rt.scrollEditorDrag(now) // alma patch
  	if rt.listDrag != nil {
  		rt.listDrag(rt)
-@@ -889,15 +918,26 @@
+ 	}
+@@ -592,6 +674,8 @@
+ 			rt.painted = [3]float32{w, h, scale}
+ 		}
+ 		rt.nextRegs = rt.nextRegs[:0]
++		clear(rt.touchPanels)
++		rt.touchPanels = rt.touchPanels[:0]
+ 		clear(rt.kept)
+ 		rt.c.reset(now, appW, h)
+ 		rt.view(&rt.c)
+@@ -624,6 +708,7 @@
+ 			break
+ 		}
+ 	}
++	zoomed := false // alma patch
+ 	if rt.zoomChanged {
+ 		// Zoomed in the last pass: laid out at the new size, and built
+ 		// at it in the next frame.
+@@ -633,6 +718,7 @@
+ 		rt.c.titleBar = rt.titleBar()
+ 		rt.painted = [3]float32{w, h, scale}
+ 		rt.host.requestFrame()
++		zoomed = true // alma patch
+ 	}
+ 	if rt.stats != nil {
+ 		rt.stats.passes = rt.pass + 1
+@@ -698,9 +784,13 @@
+ 	}
+ 	rt.announcements = rt.announcements[:0]
+ 	rt.next()
++	if zoomed { // alma patch: the frame asked for above is built anew
++		rt.follow.quiet = false
++	}
+ 	if len(rt.retried) > 0 || len(rt.keys) > 0 {
+ 		// The keys retried, and those waiting for an element that took
+ 		// one (routeKeys), route in a frame built anew, at once.
++		rt.follow.quiet = false // alma patch
+ 		rt.redraw, rt.repaintDue = false, time.Time{}
+ 		rt.host.requestFrame()
+ 	}
+@@ -742,14 +832,29 @@
+ // (SurfaceShown) rather than draw frames nobody sees, as browsers pause
+ // the animation frames of windows out of sight.
+ func (rt *engine) next() {
+-	rt.redraw, rt.repaintDue, rt.held = false, time.Time{}, false
+-	moving := rt.animating || rt.repainting || !rt.repaintAt.IsZero()
++	rt.redraw, rt.repaintDue, rt.held, rt.pacedBuild = false, time.Time{}, false, false
++	rt.follow.quiet, rt.follow.due = false, time.Time{} // alma patch
++	moving := rt.animating || rt.animRate > 0 || rt.repainting || !rt.repaintAt.IsZero()
+ 	switch {
+ 	case moving && rt.host.occluded():
+ 		rt.held = true
+ 	case rt.animating:
+ 		rt.pace(0)
+ 		rt.host.requestFrame()
++	case rt.animRate > 0:
++		// Built anew at the pace the view asked for, or at the faster one
++		// a drawing that moves asks for meanwhile.
++		fps := rt.animRate
++		if rt.repainting {
++			if rt.repaintFull {
++				fps = 0
++			} else {
++				fps = max(fps, rt.repaintRate)
++			}
++		}
++		rt.pace(fps)
++		rt.pacedBuild = rt.paceEvery > 1
++		rt.host.requestFrame()
+ 	case rt.repainting:
+ 		rt.redraw = true
+ 		fps := rt.repaintRate
+@@ -763,6 +868,7 @@
+ 		rt.redraw, rt.repaintDue = true, rt.repaintAt
+ 	default:
+ 		rt.pace(0)
++		rt.follow.quiet = true // alma patch
+ 	}
+ 	rt.host.repaintTimer(rt.repaintDue)
+ }
+@@ -776,6 +882,14 @@
+ // until it does, the refreshes between draw nothing (surfaceFrame). With
+ // the display's rate unknown, as in browsers, frames come at each.
+ func (rt *engine) pace(fps float32) {
++	// alma patch: while a scroll gesture goes on, the display refreshes at
++	// its own rate, as the scrolled view moves with each of its events: a
++	// slower pace something else asked for meanwhile (a 25 fps thinking
++	// orb, a caret's fade) held the display link, and so the scroll, at
++	// 30 frames a second on a 120 Hz display (Discord: tangcuyu).
++	if fps > 0 && !rt.latch.at.IsZero() && rt.now().Sub(rt.latch.at) < scrollLatchGap {
++		fps = 0
++	}
+ 	every, rate := 1, float32(0)
+ 	if hz := rt.host.refreshRate(); fps > 0 && hz > 0 {
+ 		// A display of 59.94 Hz draws 30 frames a second every 2.
+@@ -796,7 +910,7 @@
+ // early at most, as refreshes come a little late or early.
+ func (rt *engine) paceSkips() bool {
+ 	hz := rt.host.refreshRate()
+-	if !rt.redraw || rt.paceEvery <= 1 || hz <= 0 || rt.pacedAt.IsZero() {
++	if !rt.redraw && !rt.pacedBuild || rt.paceEvery <= 1 || hz <= 0 || rt.pacedAt.IsZero() {
+ 		return false
+ 	}
+ 	due := time.Duration((float32(rt.paceEvery) - 0.5) * float32(time.Second) / hz)
+@@ -889,15 +1003,26 @@
  	start := time.Now()
  	rt.c.now = rt.frameTime()
  	rt.text.BeginFrame()
@@ -47657,7 +50526,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
 -	if !rt.repaintParts() {
 +	reposed := rt.repose()
 +	if untracked || reposed || !rt.repaintParts() {
-+		rt.paint(root, w, h, scale)
+ 		rt.paint(root, w, h, scale)
 +	} else if rt.text.Full() {
 +		// repaintParts only ran Draw callbacks, so glyphs and icons outside
 +		// those callbacks were not marked used this frame: paint the whole
@@ -47665,7 +50534,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
 +		// for the full scene instead of evicting everything and looping.
 +		rt.repainting, rt.repaintAt = false, time.Time{}
 +		rt.repaintRate, rt.repaintFull, rt.untracked = 0, false, false
- 		rt.paint(root, w, h, scale)
++		rt.paint(root, w, h, scale)
  	}
  	for try := 0; try < 2 && rt.text.Full(); try++ {
  		rt.text.MakeRoom()
@@ -47674,7 +50543,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  		rt.paint(root, w, h, scale)
  	}
  	rt.stats.lap(phasePaint)
-@@ -932,6 +972,7 @@
+@@ -932,6 +1057,7 @@
  	rt.unrouted = append(rt.unrouted, rt.delivered...)
  	rt.delivered = rt.delivered[:0]
  	rt.downs = rt.downs[:0]
@@ -47682,7 +50551,12 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  	// The next pass may not ask again, as when the view cleared what asked.
  	for _, e := range rt.c.reveal {
  		if !slices.Contains(rt.revealIDs, e.id) {
-@@ -947,7 +988,7 @@
+@@ -943,11 +1069,11 @@
+ // forgetInput forgets the input of the elements the pass built, which
+ // they handled.
+ func (rt *engine) forgetInput() {
+-	for _, s := range rt.states {
++	for _, s := range rt.builtStates() {
  		if s.seen != rt.frame || s.pass != rt.pass {
  			continue
  		}
@@ -47691,28 +50565,138 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  		s.pressPending = false
  		s.dragX, s.dragY = 0, 0
  		s.released = false
-@@ -977,6 +1018,9 @@
- 				delete(rt.states, id)
+@@ -957,6 +1083,15 @@
+ 	}
+ }
+ 
++// builtStates is the states the current pass built, maybe some twice,
++// and some it no longer does.
++func (rt *engine) builtStates() []*state {
++	if rt.builtFrame != rt.frame || rt.builtPass != rt.pass {
++		return nil
++	}
++	return rt.built
++}
++
+ // prune forgets the elements the frame did not build, but those of the
+ // pages Routers keep.
+ func (rt *engine) prune() {
+@@ -969,6 +1104,7 @@
+ 		if s.seen != rt.frame || s.pass != rt.pass {
+ 			if rt.pressed == s {
+ 				rt.pressed = nil
++				rt.pressLost = true
+ 			}
+ 			if !rt.keptAlive(s) {
+ 				if s.textAdapter != nil {
+@@ -978,6 +1114,9 @@
  				if rt.scrollDrag.st == s {
  					rt.scrollDrag.st = nil
-+				}
+ 				}
 +				if rt.barHold.st == s {
 +					rt.barHold = barHold{} // alma patch
- 				}
++				}
  				// Recycle the state itself, without keeping the editor,
  				// local resources or callbacks of the element that went.
-@@ -1121,6 +1165,10 @@
+ 				*s = state{text: s.text.emptied()}
+@@ -1021,14 +1160,16 @@
+ 	if rt.inFrame {
+ 		return
+ 	}
+-	rt.redraw, rt.repaintDue = false, time.Time{}
++	rt.redraw, rt.repaintDue, rt.pacedBuild = false, time.Time{}, false
++	rt.follow.quiet = false // alma patch
+ 	rt.host.requestFrame()
+ }
+ 
+ // changed asks the host for a frame built anew after the app changed what
+ // the view shows, from outside the view (surface.Conn.Changed).
+ func (rt *engine) changed() {
+-	rt.redraw, rt.repaintDue = false, time.Time{}
++	rt.redraw, rt.repaintDue, rt.pacedBuild = false, time.Time{}, false
++	rt.follow.quiet = false // alma patch
+ 	rt.host.requestFrame()
+ }
+ 
+@@ -1037,15 +1178,49 @@
+ 	rt.wakeMu.Lock()
+ 	if rt.wakeAt.IsZero() || t.Before(rt.wakeAt) {
+ 		rt.wakeAt = t
++		if animtrace.On() {
++			rt.traceWake = animtrace.Where()
++		}
+ 	}
+ 	rt.wakeMu.Unlock()
+ }
+ 
++// traceBuild counts the frame being built by what asked for it, while
++// MYGO_ANIM_TRACE counts frame requests: an animation frame (by the last
++// AnimationFrame of the view, or mygo's own), an After whose timer fired
++// (by the earliest one asked for), else the rest (input, Invalidate). It
++// runs before the frame forgets what the last one asked for. (alma patch)
++func (rt *engine) traceBuild() {
++	if !animtrace.On() {
++		return
++	}
++	fired := rt.traceTimer.Swap(false)
++	switch {
++	case rt.animating || rt.animRate > 0:
++		who := rt.traceFrame
++		if who == "" {
++			who = "(mygo)"
++		}
++		animtrace.Count("build: frame " + who)
++	case fired:
++		rt.wakeMu.Lock()
++		who := rt.traceArmed
++		rt.wakeMu.Unlock()
++		animtrace.Count("build: after " + who)
++	case rt.input:
++		animtrace.Count("build: input")
++	default:
++		animtrace.Count("build: invalidate")
++	}
++	rt.traceFrame = ""
++}
++
+ // armTimer arms the host's timer for the earliest frame After asked for.
+ func (rt *engine) armTimer() {
+ 	rt.wakeMu.Lock()
+ 	at := rt.wakeAt
+ 	rt.wakeAt = time.Time{}
++	rt.traceArmed, rt.traceWake = rt.traceWake, ""
+ 	rt.wakeMu.Unlock()
+ 	rt.host.afterTimer(at)
+ }
+@@ -1107,7 +1282,13 @@
+ 
+ // commit records the laid out frame in the elements' states: their
+ // boxes, the hit list in paint order, the focus order.
++//
++// The lists are cleared as they empty (alma patch): what is past the end of
++// a shorter one still counts as in use, and the states of the one frame that
++// had the most elements stayed for as long as the window, 4366 of them after
++// a launch.
+ func (rt *engine) commit(root *node, w, h float32) {
++	clear(rt.hits)
+ 	rt.hits = rt.hits[:0]
+ 	clear(rt.posed)
+ 	rt.posed = rt.posed[:0]
+@@ -1120,7 +1301,13 @@
+ 		rt.groups = map[uint64]groupInfo{}
  	}
  	clear(rt.groups)
++	clear(rt.labels)
  	rt.labels = rt.labels[:0]
 +	rt.capCtl = 0
++	clear(rt.capFields)
 +	rt.capFields = rt.capFields[:0]
 +	rt.imageBoxes = rt.imageBoxes[:0]
 +	rt.blockBoxes, rt.skipBoxes = rt.blockBoxes[:0], rt.skipBoxes[:0]
  	// The window, which the inspector shares with the root.
  	full := Rect{0, 0, w, h}
  	rt.commitElement(root, full, false)
-@@ -1174,10 +1222,12 @@
+@@ -1174,10 +1361,13 @@
  	}
  	s.ignoreInput = e.ignoreInput || e.parent != nil && e.parent.st.ignoreInput
  	s.cursor, s.tip = e.cursor, e.tip
@@ -47721,11 +50705,12 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  	s.role = e.role
  	s.input, s.caret, s.takesText, s.noIME = e.inputFn, e.caret, e.takesText, e.noIME
  	s.copyData = e.copyData
++	s.selectThrough = e.selectThrough
 +	s.linkURL = e.linkURL
  	if s.textClient != e.textClient {
  		if s.textAdapter != nil {
  			s.textAdapter.release()
-@@ -1198,7 +1248,9 @@
+@@ -1198,7 +1388,9 @@
  	if e.flags&(flagScrollX|flagScrollY) != 0 {
  		s.contentW, s.contentH = e.contentW, e.contentH
  		s.barInset = e.barInset
@@ -47735,7 +50720,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  	}
  	s.hideScrollbars = e.hideScrollbars
  	// What is invisible keeps its box but takes neither the pointer nor
-@@ -1211,12 +1263,16 @@
+@@ -1211,12 +1403,16 @@
  	// What ignores input shows, has its text and reads to assistive
  	// technology, but takes neither the pointer nor the focus either.
  	noInput := invisible || s.ignoreInput
@@ -47755,10 +50740,11 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  	if e.maximizeButton && !noInput && rt.maxButton == (Rect{}) && v.W > 0 && v.H > 0 {
  		rt.maxButton = v
  	}
-@@ -1230,20 +1286,38 @@
+@@ -1229,21 +1425,39 @@
+ 		}
  	default:
  		rt.hits = append(rt.hits, hit{s, Rect{e.x, e.y, e.w, e.h}, e.flags})
- 	}
++	}
 +	if e.kind == kindImage && !invisible && v.W > 0 && v.H > 0 {
 +		rt.imageBoxes = append(rt.imageBoxes, v) // ImageBoxes (alma patch)
 +	}
@@ -47768,7 +50754,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
 +		} else {
 +			rt.skipBoxes = append(rt.skipBoxes, v)
 +		}
-+	}
+ 	}
  	label := e.label
  	if f := e.nameFrom; label == "" && f != nil {
  		label = f.nameOf() // an input, named by its field
@@ -47796,7 +50782,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  		}
  	}
  	if e.flags&flagFocusable != 0 && !e.IsDisabled() && !noInput {
-@@ -1262,6 +1336,9 @@
+@@ -1262,6 +1476,9 @@
  		r, _ := e.clipRect()
  		clip = intersect(clip, e.visualRect(r))
  	}
@@ -47806,7 +50792,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  	// Children in flow first, absolute ones above them: the paint order.
  	for ch := e.first; ch != nil; ch = ch.next {
  		if ch.flags&flagAbsolute == 0 {
-@@ -1273,6 +1350,9 @@
+@@ -1273,6 +1490,9 @@
  			rt.commitElement(ch, clip, invisible)
  		}
  	}
@@ -47816,7 +50802,23 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  	e.setInk(vis)
  	if e.hidden {
  		// It paints nothing, wherever it is.
-@@ -1343,7 +1423,7 @@
+@@ -1305,6 +1525,15 @@
+ 		rt.cursor = cursorUnknown
+ 		return
+ 	}
++	if rt.auto.id != 0 {
++		// alma patch: middle-button autoscroll shows its arrows wherever
++		// the pointer is.
++		if c := rt.autoscrollCursor(); c != rt.cursor {
++			rt.cursor = c
++			rt.host.setCursor(c)
++		}
++		return
++	}
+ 	c := CursorDefault
+ 	switch {
+ 	case rt.scrollDrag.st != nil:
+@@ -1343,7 +1572,7 @@
  	x, y := s.local(rt.pointerX, rt.pointerY)
  	x += s.x
  	y += s.y
@@ -49437,6 +52439,633 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/tooltipnow.go third_party
 +	_ctx.rt.endBuild()
 +	return wrapElement(_e)
 +}
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/touch.go third_party/mygo/ui/touch.go
+--- /dev/null	1970-01-01 00:00:00
++++ third_party/mygo/ui/touch.go	2027-01-01 19:55:04
+@@ -0,0 +1,154 @@
++package ui
++
++import "github.com/egoist/mygo/internal/platform"
++
++// TouchHighlighted is for visual feedback while a finger may still tap
++// this element. It neither presses the control nor captures the pointer.
++// Use Clicked to perform the action once the finger has lifted.
++func (e Element) TouchHighlighted() bool {
++	return e.node().touchHighlighted()
++}
++
++func (n *node) touchHighlighted() bool {
++	return n.hasState() && n.id != 0 && n.c.rt.touchHighlight == n.id && !n.disabled()
++}
++
++// ConsumeOutsideTouch makes an outside tap dismiss this overlay via
++// PressedOutside without also activating whatever is behind the panel.
++// Call it while the menu is open. Its anchor and attached popovers are
++// already inside. Pass any separate panels, e.g. a sibling submenu, as
++// alsoInside. Mouse presses and keyboard events are unchanged.
++func (e Element) ConsumeOutsideTouch(alsoInside ...Element) Element {
++	n := e.node()
++	if !n.hasState() || n.c.inert {
++		return e
++	}
++	for parent := n.parent; parent != nil; parent = parent.parent {
++		if parent != n.c.overlay {
++			continue
++		}
++		rt := n.c.rt
++		p := touchPanel{panel: n}
++		for _, extra := range alsoInside {
++			if x := extra.node(); x.hasState() && x.c.rt == rt {
++				p.inside = append(p.inside, x)
++			}
++		}
++		rt.touchPanels = append(rt.touchPanels, p)
++		break
++	}
++	return e
++}
++
++// Like the view's hit list, these refer only to the current frame. Drop
++// them before the next build reuses the view's element arena.
++type touchPanel struct {
++	panel  *node
++	inside []*node
++}
++
++func (rt *engine) outsideTouch(chain []uint64) uint64 {
++	if len(rt.touchPanels) == 0 {
++		return 0
++	}
++	var id uint64
++	if len(chain) > 0 {
++		id = chain[0]
++	}
++	// Walk the actual paint order. Hidden, inert, ignored and unbuilt
++	// panels have no hit. A dialog above a menu still takes its taps.
++	for i := len(rt.hits) - 1; i >= 0; i-- {
++		s := rt.hits[i].st
++		if s.id == id {
++			return 0
++		}
++		for _, p := range rt.touchPanels {
++			if p.panel.st != s || s.vw <= 0 || s.vh <= 0 || p.panel.fadedOut() {
++				continue
++			}
++			if rt.pressedWithin(id, p.panel) {
++				return 0
++			}
++			for _, other := range p.inside {
++				if rt.pressedWithin(id, other) {
++					return 0
++				}
++			}
++			return s.id
++		}
++	}
++	return 0
++}
++
++// A finger has no hover. Scrolling and zooming should not reveal an
++// accessory or call a row's pointer-move handler.
++func (rt *engine) fingerAt(x, y float32) {
++	rt.pointerX, rt.pointerY, rt.pointerIn = x, y, false
++	rt.setHover(nil)
++}
++
++// touchTarget follows pointerDown's hit order without changing keyboard
++// focus, opening menus or starting the mouse drag a row may support.
++func (rt *engine) touchTarget(x, y float32) platform.TouchTarget {
++	if rt.buttonHeld || rt.pressed != nil || rt.drag != nil || rt.downing != 0 {
++		return platform.TouchTarget{Busy: true}
++	}
++	chain := rt.hitChain(x, y)
++	if panel := rt.outsideTouch(chain); panel != 0 {
++		return platform.TouchTarget{Dismiss: panel}
++	}
++	for _, id := range chain {
++		s := rt.states[id]
++		if s == nil || !s.barsShown || s.hideScrollbars || s.flags&(flagScrollX|flagScrollY) == 0 {
++			continue
++		}
++		lx, ly := s.local(x, y)
++		g := scrollBars(Rect{s.x, s.y, s.w, s.h}, s.barInset, float32(s.contentW), float32(s.contentH), float32(s.scrollX), float32(s.scrollY), s.flags, s.barWidth, s.rtl, s.barStart, s.barGutter)
++		if g.vertical && g.v.Contains(lx+s.x, ly+s.y) || g.horizontal && g.h.Contains(lx+s.x, ly+s.y) {
++			return platform.TouchTarget{ID: id, Handle: true}
++		}
++	}
++	for _, id := range chain {
++		s := rt.states[id]
++		if s == nil || s.flags&interactive == 0 && s.input == nil {
++			continue
++		}
++		t := platform.TouchTarget{ID: id, Disabled: s.flags&flagDisabled != 0}
++		if !t.Disabled {
++			t.Text = s.flags&(flagEditable|flagSelectable) != 0 || s.selectThrough
++			t.Window = s.flags&interactive == flagDragWindow
++			t.Handle = s.role == RoleSlider || s.dragRec != nil
++			switch s.cursor - 1 {
++			case CursorResizeEW, CursorResizeNS, CursorResizeNWSE, CursorResizeNESW,
++				CursorResizeN, CursorResizeE, CursorResizeS, CursorResizeW,
++				CursorResizeColumn, CursorResizeRow, CursorGrabbing, CursorGrab:
++				t.Handle = true
++			}
++		}
++		return t
++	}
++	return platform.TouchTarget{}
++}
++
++// cancelTouchDrag clears capture without sending a click or dropping a
++// value. In particular the originating control may no longer be visible.
++func (rt *engine) cancelTouchDrag() {
++	rt.buttonHeld = false
++	rt.scrollDrag = scrollDrag{}
++	rt.barHold = barHold{}
++	rt.selection.dragging = false
++	rt.through = 0
++	rt.dragCancel()
++	rt.dragEnd()
++	if p := rt.pressed; p != nil {
++		if p.editor != nil {
++			p.editor.release()
++		}
++		if p.input != nil {
++			rt.deliver(p, InputEvent{Kind: InputPointerUp, Button: rt.pressButton, Mods: rt.mods, Clicks: rt.pressClicks})
++		}
++		p.pressed = false
++		rt.pressed = nil
++	}
++	rt.requestFrame()
++}
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/touch_overlay_test.go third_party/mygo/ui/touch_overlay_test.go
+--- /dev/null	1970-01-01 00:00:00
++++ third_party/mygo/ui/touch_overlay_test.go	2027-01-01 19:55:04
+@@ -0,0 +1,211 @@
++package ui
++
++import (
++	"testing"
++	"time"
++)
++
++func tapTouchLabel(t *testing.T, tt *Tester, label string) {
++	t.Helper()
++	x, y, err := tt.targetCenter(label)
++	if err != nil {
++		t.Fatal(err)
++	}
++	tt.TouchBegin(x, y)
++	tt.TouchEnd(x, y)
++}
++
++func TestTouchDismissPopover(t *testing.T) {
++	var open bool
++	var clicked, picks, right int
++	var preview, pressed, focused bool
++	var query string
++	tt := NewTester(func(c *Context) {
++		Row(c).Size(360, 56).Children(func() {
++			toggle := ButtonBase(c.Key("toggle")).Size(120, 56).Label("toggle")
++			if toggle.Clicked() {
++				open = !open
++			}
++			send := ButtonBase(c.Key("send")).Size(120, 56).Label("send")
++			if send.Clicked() {
++				clicked++
++			}
++			if send.RightClicked() {
++				right++
++			}
++			if send.TouchHighlighted() {
++				preview = true
++			}
++			if send.Pressed() {
++				pressed = true
++			}
++			if send.Focused() {
++				focused = true
++			}
++			PopoverBase(c.Key("menu"), toggle, &open, func(panel Element) {
++				panel.Size(180, 120).ConsumeOutsideTouch()
++				TextInput(c.Key("query"), &query).Size(150, 48).Label("query")
++				if ButtonBase(c.Key("pick")).Size(150, 48).Label("pick").Clicked() {
++					picks++
++				}
++			})
++		})
++	}, 360, 300)
++	tapTouchLabel(t, tt, "toggle")
++	if !open {
++		t.Fatal("menu did not open")
++	}
++	tapTouchLabel(t, tt, "query")
++	tt.Type("model")
++	if query != "model" || !open {
++		t.Fatalf("input inside menu failed: %q open=%t", query, open)
++	}
++	tapTouchLabel(t, tt, "pick")
++	if picks != 1 || !open {
++		t.Fatal("menu item was blocked")
++	}
++	tapTouchLabel(t, tt, "toggle")
++	if open {
++		t.Fatal("second tap on the trigger did not close the menu")
++	}
++	tapTouchLabel(t, tt, "toggle")
++	tapTouchLabel(t, tt, "send")
++	if open || clicked != 0 || right != 0 || preview || pressed || focused {
++		t.Fatalf("outside tap: open=%t clicks=%d right=%d preview=%t pressed=%t focused=%t", open, clicked, right, preview, pressed, focused)
++	}
++	tapTouchLabel(t, tt, "send")
++	if clicked != 1 {
++		t.Fatal("menu kept taking taps after dismissal")
++	}
++	tapTouchLabel(t, tt, "toggle")
++	tt.TouchBegin(180, 30)
++	tt.Advance(time.Second)
++	tt.TouchEnd(180, 30)
++	if open || clicked != 1 || right != 0 {
++		t.Error("hold outside leaked a context click")
++	}
++	tapTouchLabel(t, tt, "toggle")
++	tt.ClickAt(180, 30)
++	if open || clicked != 2 {
++		t.Error("the ordinary desktop mouse lost click-through dismissal")
++	}
++}
++
++func TestTouchDismissOnlyVisiblePanel(t *testing.T) {
++	for _, mode := range []string{"hidden", "invisible", "ignored", "transparent", "offscreen", "unmarked", "inline"} {
++		t.Run(mode, func(t *testing.T) {
++			var clicks int
++			tt := NewTester(func(c *Context) {
++				if ButtonBase(c.Key("under")).Size(100, 60).Clicked() {
++					clicks++
++				}
++				build := func() {
++					panel := Box(c.Key("panel")).Absolute().Top(90).Left(0).Size(90, 90)
++					switch mode {
++					case "hidden":
++						panel.Hidden(true)
++					case "invisible":
++						panel.Invisible()
++					case "ignored":
++						panel.IgnoreInput(true)
++					case "transparent":
++						panel.Opacity(0)
++					case "offscreen":
++						panel.Top(300)
++					case "unmarked":
++						return
++					}
++					panel.ConsumeOutsideTouch()
++				}
++				if mode == "inline" {
++					build()
++				} else {
++					Overlay(c, build)
++				}
++			}, 300, 200)
++			tt.TouchBegin(40, 30)
++			tt.TouchEnd(40, 30)
++			if clicks != 1 {
++				t.Errorf("%s panel blocked a valid tap", mode)
++			}
++		})
++	}
++}
++
++func TestTouchDismissSiblingAndNewDialog(t *testing.T) {
++	var sibling, above, below int
++	open := true
++	tt := NewTester(func(c *Context) {
++		if ButtonBase(c.Key("below")).Size(100, 60).Clicked() {
++			below++
++		}
++		if !open {
++			return
++		}
++		Overlay(c, func() {
++			sub := ButtonBase(c.Key("sub")).Absolute().Top(0).Left(130).Size(100, 60)
++			if sub.Clicked() {
++				sibling++
++			}
++			panel := Box(c.Key("panel")).Absolute().Top(80).Left(0).Size(100, 100)
++			panel.ConsumeOutsideTouch(sub, Element{})
++			front := ButtonBase(c.Key("front")).Absolute().Top(0).Left(240).Size(100, 60)
++			if front.Clicked() {
++				above++
++			}
++			if panel.PressedOutside() && sub.PressedOutside() && front.PressedOutside() {
++				open = false
++			}
++		})
++	}, 360, 250)
++	for _, x := range []float32{170, 290} {
++		tt.TouchBegin(x, 20)
++		tt.TouchEnd(x, 20)
++	}
++	if !open || sibling != 1 || above != 1 {
++		t.Fatalf("blocked sibling or front dialog: open=%t sibling=%d above=%d", open, sibling, above)
++	}
++	tt.TouchBegin(20, 20)
++	tt.TouchMove(20, 28)
++	tt.TouchEnd(20, 20)
++	if !open || below != 0 {
++		t.Fatal("a swipe dismissed the panel or clicked through")
++	}
++	tt.TouchBegin(20, 20)
++	open = false
++	tt.Frame()
++	tt.TouchEnd(20, 20)
++	if below != 0 {
++		t.Fatal("a closing panel passed a held finger to the underlying button")
++	}
++}
++
++func TestTouchDismissAttachedMenu(t *testing.T) {
++	open, child := true, true
++	var picks, clicks int
++	tt := NewTester(func(c *Context) {
++		anchor := ButtonBase(c.Key("anchor")).Absolute().Left(0).Top(0).Size(100, 50)
++		if ButtonBase(c.Key("under")).Absolute().Left(340).Top(0).Size(100, 50).Clicked() {
++			clicks++
++		}
++		PopoverBase(c.Key("root"), anchor, &open, func(panel Element) {
++			panel.Size(130, 100).ConsumeOutsideTouch()
++			trigger := ButtonBase(c.Key("more")).Size(100, 46).Label("more")
++			PopoverBase(c.Key("child"), trigger, &child, func(sub Element) {
++				sub.AttachTo(trigger, AnchorTopEnd, AnchorTopStart).Size(130, 100)
++				if ButtonBase(c.Key("item")).Size(100, 46).Label("child item").Clicked() {
++					picks++
++				}
++			})
++		})
++	}, 480, 300)
++	tapTouchLabel(t, tt, "child item")
++	if !open || !child || picks != 1 {
++		t.Fatal("attached submenu was treated as an outside tap")
++	}
++	tt.TouchBegin(360, 20)
++	tt.TouchEnd(360, 20)
++	if open || child || clicks != 0 {
++		t.Fatalf("nested dismissal leaked: parent=%t child=%t clicked=%d", open, child, clicks)
++	}
++}
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/touch_test.go third_party/mygo/ui/touch_test.go
+--- /dev/null	1970-01-01 00:00:00
++++ third_party/mygo/ui/touch_test.go	2027-01-01 19:55:04
+@@ -0,0 +1,250 @@
++package ui
++
++import (
++	"testing"
++	"time"
++)
++
++func TestTouchButtonFeedback(t *testing.T) {
++	var highlight, pressed, hovered bool
++	var clicks, right int
++	tt := NewTester(func(c *Context) {
++		button := ButtonBase(c.Key("approve")).Size(120, 80)
++		highlight = button.TouchHighlighted()
++		pressed = button.Pressed()
++		hovered = button.Hovered()
++		if button.Clicked() {
++			clicks++
++		}
++		if button.RightClicked() {
++			right++
++		}
++	}, 200, 160)
++	tt.TouchBegin(30, 40)
++	tt.TouchMove(32, 42)
++	if !highlight || pressed || hovered || clicks+right != 0 {
++		t.Fatalf("pending tap: highlight=%t pressed=%t hovered=%t actions=%d", highlight, pressed, hovered, clicks+right)
++	}
++	tt.TouchMove(30, 32)
++	if highlight || pressed || hovered {
++		t.Fatal("swipe kept the button highlighted, pressed or hovered")
++	}
++	tt.TouchEnd(30, 32)
++	tt.TouchBegin(30, 40)
++	tt.TouchCancel()
++	if highlight || clicks+right != 0 {
++		t.Fatal("swipe or cancellation activated the button")
++	}
++	tt.TouchBegin(30, 40)
++	tt.TouchEnd(30, 40)
++	if clicks != 1 || right != 0 || pressed || hovered || highlight {
++		t.Fatalf("tap: %d clicks, %d context actions, pressed=%t hovered=%t highlight=%t", clicks, right, pressed, hovered, highlight)
++	}
++	tt.TouchBegin(30, 40)
++	tt.Advance(500 * time.Millisecond)
++	tt.TouchEnd(30, 40)
++	if clicks != 1 || right != 1 {
++		t.Fatal("hold did not trigger exactly one context action")
++	}
++	tt.Press(30, 40)
++	if !pressed || !hovered || highlight {
++		t.Error("mouse press did not retain normal feedback")
++	}
++	tt.Release(30, 40)
++	if clicks != 2 || !hovered {
++		t.Fatal("mouse click or hover broken after touch")
++	}
++	tt.Key(0, KeySpace)
++	if clicks != 3 {
++		t.Fatal("keyboard activation broken after touch")
++	}
++}
++
++func TestTouchReplacedAndAdjacentButton(t *testing.T) {
++	var clicks, version int
++	tt := NewTester(func(c *Context) {
++		Row(c).Size(200, 60).Children(func() {
++			for i := range 2 {
++				if ButtonBase(c.Key(2*version+i)).Size(100, 60).Clicked() {
++					clicks++
++				}
++			}
++		})
++	}, 420, 200)
++	tt.SetZoom(2)
++	tt.TouchBegin(198, 40)
++	tt.TouchEnd(201, 40) // small jitter into the nearby button
++	tt.TouchBegin(80, 40)
++	version++
++	tt.Frame()
++	tt.TouchEnd(80, 40)
++	if clicks != 0 {
++		t.Fatal("a different button took a stale press")
++	}
++	tt.TouchBegin(198, 40)
++	tt.TouchEnd(196, 40)
++	if clicks != 1 {
++		t.Fatal("zoomed target missed the tap")
++	}
++}
++
++func TestTouchResizeHandle(t *testing.T) {
++	var dragged float32
++	var clicked, held bool
++	tt := NewTester(func(c *Context) {
++		handle := Box(c.Key("splitter")).Size(100, 80).Cursor(CursorResizeColumn)
++		if dx, _, ok := handle.Dragged(); ok {
++			dragged += dx
++		}
++		if handle.Clicked() {
++			clicked = true
++		}
++		held = handle.Pressed()
++	}, 200, 100)
++	tt.TouchBegin(10, 40)
++	tt.TouchMove(25, 40)
++	if dragged != 15 || !held {
++		t.Fatalf("grip moved %g, held=%t", dragged, held)
++	}
++	tt.TouchCancel()
++	tt.TouchEnd(25, 40)
++	if held || clicked || tt.rt.buttonHeld || tt.rt.pressed != nil {
++		t.Fatal("capture or click survived cancellation")
++	}
++	tt.TouchBegin(10, 40)
++	tt.TouchMove(40, 40)
++	tt.TouchEnd(10, 40)
++	if held || clicked {
++		t.Fatal("drag back onto a splitter caused a click")
++	}
++}
++
++func TestTouchListFling(t *testing.T) {
++	for _, reduce := range []bool{false, true} {
++		tt, side, chat := gestureFixture(t)
++		tt.SetPreferences(Preferences{ReduceMotion: reduce})
++		start, other := chat.Offset(), side.Offset()
++		tt.TouchBegin(210, 220)
++		tt.Advance(10 * time.Millisecond)
++		tt.TouchMove(210, 200)
++		tt.Advance(10 * time.Millisecond)
++		tt.TouchMove(199, 180)
++		tt.Advance(10 * time.Millisecond)
++		tt.TouchEnd(199, 160)
++		lifted := chat.Offset()
++		if lifted != start+60 || side.Offset() != other {
++			t.Fatalf("gesture crossed lists: chat %.1f -> %.1f, sidebar %.1f -> %.1f", start, lifted, other, side.Offset())
++		}
++		tt.Advance(100 * time.Millisecond)
++		stopped := chat.Offset()
++		if (reduce && stopped != lifted) || (!reduce && stopped <= lifted) || side.Offset() != other {
++			t.Fatalf("reduce motion=%t: chat %.1f -> %.1f, sidebar %.1f -> %.1f", reduce, lifted, stopped, other, side.Offset())
++		}
++		tt.TouchBegin(100, 120)
++		tt.TouchEnd(100, 120)
++		tt.Advance(time.Second)
++		if chat.Offset() != stopped || side.Offset() != other {
++			t.Error("touch did not brake coasting")
++		}
++		tt.TouchBegin(100, 120)
++		tt.TouchEnd(100, 100)
++		if side.Offset() != other+20 || chat.Offset() != stopped {
++			t.Error("new gesture stayed latched to the old list")
++		}
++	}
++}
++
++func TestTouchCannotStealMouseCapture(t *testing.T) {
++	var clicks [2]int
++	tt := NewTester(func(c *Context) {
++		Row(c).Size(200, 60).Children(func() {
++			for i := range 2 {
++				if ButtonBase(c.Key(i)).Size(100, 60).Clicked() {
++					clicks[i]++
++				}
++			}
++		})
++	}, 200, 60)
++	tt.Press(50, 20)
++	tt.TouchBegin(150, 20)
++	tt.TouchEnd(150, 20)
++	tt.Release(50, 20)
++	if clicks != [2]int{1, 0} {
++		t.Fatalf("touch stole the mouse press: %v", clicks)
++	}
++	tt.TouchBegin(150, 20)
++	tt.Press(50, 20)
++	tt.TouchEnd(150, 20)
++	tt.Release(50, 20)
++	if clicks != [2]int{2, 0} {
++		t.Fatalf("mouse did not cancel the tap: %v", clicks)
++	}
++}
++
++func TestTouchScrollingFromDraggableRows(t *testing.T) {
++	var list ListState
++	var clicked, pressed, dragged bool
++	tt := NewTester(func(c *Context) {
++		List(c.Key("threads"), &list, 50, func(i int) {
++			row := ButtonBase(c.Key(i)).Drag(i).Height(48).FillWidth()
++			if row.Pressed() {
++				pressed = true
++			}
++			if row.Clicked() {
++				clicked = true
++			}
++			if _, _, ok := row.Dragged(); ok {
++				dragged = true
++			}
++		}).Size(200, 240)
++	}, 200, 240)
++	tt.TouchBegin(40, 155)
++	tt.TouchMove(40, 100)
++	tt.TouchEnd(40, 95)
++	if tt.rt.drag != nil || dragged || pressed || clicked || list.Offset() != 60 {
++		t.Fatalf("row swipe: offset %.1f, pressed %v dragged %v clicked %v", list.Offset(), pressed, dragged, clicked)
++	}
++}
++
++func TestTouchTextFocusAndComposition(t *testing.T) {
++	var text string
++	tt := NewTester(func(c *Context) {
++		Column(c).Size(300, 200).Children(func() {
++			TextArea(c.Key("composer"), &text).Size(300, 100)
++			ButtonBase(c.Key("outside")).Size(300, 80)
++		})
++	}, 300, 200)
++	tt.TouchBegin(40, 40)
++	tt.TouchMove(40, 20)
++	tt.TouchEnd(40, 20)
++	if active, _ := tt.TextInputActive(); active {
++		t.Fatal("a swipe activated the keyboard")
++	}
++	tt.TouchBegin(40, 40)
++	if active, _ := tt.TextInputActive(); active {
++		t.Fatal("a pending tap activated the keyboard")
++	}
++	tt.TouchEnd(40, 40)
++	caret, ok := tt.TextCaret()
++	if !ok || caret.H <= 0 || caret.Y < 0 || caret.Y+caret.H > 100 {
++		t.Fatalf("missing composer caret: %+v active=%t", caret, ok)
++	}
++	tt.Compose("nihao", 5)
++	if text != "" {
++		t.Fatalf("committed preedit %q", text)
++	}
++	tt.Type("你好😀")
++	if text != "你好😀" {
++		t.Fatalf("committed %q", text)
++	}
++	tt.TouchBegin(40, 145)
++	tt.TouchEnd(40, 145)
++	if active, _ := tt.TextInputActive(); active {
++		t.Fatal("focus outside the composer left a text client active")
++	}
++	tt.TouchBegin(40, 40)
++	tt.TouchEnd(40, 40)
++	if active, noIME := tt.TextInputActive(); !active || noIME {
++		t.Fatal("the composer lost its IME after refocus")
++	}
++}
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/transform.go third_party/mygo/ui/transform.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/transform.go	2026-12-07 22:18:48
 +++ third_party/mygo/ui/transform.go	2026-12-15 21:26:24
@@ -50207,8 +53836,45 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/webview_fade_test.go thir
 +}
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/widgets.go third_party/mygo/ui/widgets.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/widgets.go	2026-11-02 03:31:10
-+++ third_party/mygo/ui/widgets.go	2026-11-05 04:53:50
-@@ -189,6 +189,7 @@
++++ third_party/mygo/ui/widgets.go	2027-01-01 19:55:04
+@@ -77,12 +77,26 @@
+ 		a = &anim{start: now}
+ 		st.anims[key] = a
+ 	}
+-	e.c.AnimationFrame()
++	e.c.loopFrame()
+ 	p := max(period, time.Millisecond)
+ 	t := float32(now.Sub(a.start)%p) / float32(p)
+ 	return ease(t)
+ }
+ 
++// Spin returns the angle of a loading spinner that turns once every
++// period, for Rotate; key tells its turn apart as Loop's does. While the
++// desktop asks for less motion (Preferences.ReduceMotion), the spinner
++// stands still at 0 and asks for no frames, as CSS's
++// motion-safe:animate-spin. Read at build, it builds the view on every
++// frame of the turn: an Icon turns as it paints with Spinning, a Draw
++// callback with PaintSpin.
++func (e *node) Spin(key any, period time.Duration) float32 {
++	if e.c.rt.preferences().ReduceMotion {
++		return 0
++	}
++	return e.Loop(key, period, Linear) * 360
++}
++
+ // Easing maps the time an animation has run, from 0 to 1 of its duration,
+ // to how far its value has gone, as CSS's timing functions do. Linear,
+ // EaseIn, EaseOut and EaseInOut are easings, and Bounce makes more.
+@@ -172,7 +186,7 @@
+ 		if b.bg != base || b.IsDisabled() {
+ 			return
+ 		}
+-		if b.Pressed() {
++		if b.Pressed() || b.touchHighlighted() {
+ 			b.bg = pressed
+ 		} else if b.Hovered() {
+ 			b.bg = hover
+@@ -189,6 +203,7 @@
  	t := c.theme
  	e := coreText(c, label).TextColor(t.Accent).Cursor(CursorPointer).Focusable()
  	e.widget, e.role = "Link", RoleLink
@@ -50216,6 +53882,17 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/widgets.go third_party/my
  	router := c.router
  	e.afterInput(func() {
  		if e.Clicked() && url != "" {
+@@ -574,8 +589,8 @@
+ 		return e.svg.imageSize()
+ 	case kindIcon:
+ 		em := e.resolvedText().size
+-		if s := e.svg; s != nil && s.h > 0 {
+-			return em * s.w / s.h, em
++		if w, h := e.svg.imageSize(); h > 0 {
++			return em * w / h, em
+ 		}
+ 		return em, em
+ 	}
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/window.go third_party/mygo/ui/window.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/window.go	2026-12-07 22:18:48
 +++ third_party/mygo/ui/window.go	2026-12-15 15:29:32

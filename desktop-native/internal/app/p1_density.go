@@ -17,6 +17,9 @@ package app
 // the list keeps its left edge under the sidebar's headers (Discord: WuSix).
 func p1DenRow() (h, padStart, padY, gap float32) {
 	h, padStart, padY, gap = mgRowH, 8, 5.2, 4.875 // Magpie's sidebar row: 30 high, 8 in
+	if touchMode() {
+		return sbTouchRow, padStart, sbTouchPadY, gap
+	}
 	d, _ := polDensity.Load().(string)
 	t, ok := polDenTable[d]
 	if !ok || d == "compact" {

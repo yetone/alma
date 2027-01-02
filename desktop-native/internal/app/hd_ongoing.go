@@ -693,7 +693,7 @@ func (a *App) hdcOngoingButton(c *ui.Context, p *theme.Palette, sel *hdcSel, ps 
 	if agent == "claude" {
 		label = i18n.T("herdr.ongoing.setGoalOrLoop", "Goal or loop…")
 	}
-	b := ghostIcon{w: 22.75, radius: 11.375, icon: 13, fg: p.Foreground}.build(c.Key("ongoing"), p, luTarget, label)
+	b := ghostIcon{w: touchDim(22.75, touchTarget), radius: touchDim(11.375, 12), icon: touchDim(13, 18), fg: p.Foreground}.build(c.Key("ongoing"), p, luTarget, label)
 	if st.edit && st.editFrom == "composer" {
 		b.Background(p.Muted)
 	}

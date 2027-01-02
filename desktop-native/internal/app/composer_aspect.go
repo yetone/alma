@@ -67,18 +67,19 @@ func (a *App) cmpImageAspect(c *ui.Context, p *theme.Palette, key string, m *api
 	}
 	fg = fadeColor(b, cmpAspectFg{}, fg, hoverDuration)
 	b.Children(func() {
-		ui.Icon(c, cmpProportions).Size(13, 13).TextColor(fg)
+		cmpActionGlyph(c, cmpProportions).TextColor(fg)
 		if active {
-			ui.Text(c, cur).FontSize(11).FontWeight(500).LineHeight(1).TextColor(fg)
+			ui.Text(c, cur).FontSize(touchDim(11, 14)).FontWeight(500).LineHeight(1).TextColor(fg)
 		}
 	})
 	h := &a.cmp.aspectP
-	if !h.claim(key, b.Hovered() && !disabled) {
+	if !h.claim(key, cmpActionClaim(b) && !disabled) {
 		return
 	}
 	in := (b.Hovered() && !disabled) || (h.open && a.cmp.aspectIn)
 	h.track(a, c, b, in, b.Clicked() && !disabled)
-	panel := a.cmpCard(c, p, b, h, 182, 10, func(panel ui.Element) {
+	width, room := pickerSize(c, b, 182, 278)
+	panel := a.cmpCard(c, p, b, h, width, 10, func(panel ui.Element) {
 		panel.Children(func() {
 			ui.Column(c).Padding(9.75, 13).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Shrink(0).Children(func() {
 				ui.Text(c, title).FontSize(textSm).FontWeight(500).LineHeight(1.25).TextColor(p.Foreground)
@@ -89,7 +90,11 @@ func (a *App) cmpImageAspect(c *ui.Context, p *theme.Palette, key string, m *api
 			// (rows are py-1.5 + text-sm: 26 high; a Scroll's MaxHeight
 			// does not bound its natural height, so the height is explicit)
 			n := float32(len(opts))
-			ui.Scroll(c).Height(min(n*26+(n-1)*1.625+13, 234)).Shrink(0).Children(func() {
+			height := min(n*26+(n-1)*1.625+13, 234)
+			if room > 0 {
+				height = min(n*touchTarget+(n-1)*1.625+13, 320, max(touchTarget, room-88))
+			}
+			ui.Scroll(c).Height(height).Shrink(0).Children(func() {
 				ui.Column(c).Padding(6.5).Gap(1.625).Children(func() {
 					for _, o := range opts {
 						a.cmpAspectRow(c.Key("asp-"+o), p, o, o == cur, disabled)
@@ -109,6 +114,12 @@ func (a *App) cmpAspectRow(c *ui.Context, p *theme.Palette, o string, sel, disab
 	row := ui.ButtonBase(c).Padding(4.875, 6.5).Gap(6.5).Radius(radiusMd).AlignItems(ui.Center).Label(label).Disabled(disabled)
 	if row.Hovered() && !disabled {
 		row.Background(rowHover(p))
+	}
+	if touchMode() {
+		pickerTouchChoice(row, p, sel)
+		if sel && a.cmp.aspectP.pres.entering {
+			row.ScrollIntoView()
+		}
 	}
 	fg := p.Foreground
 	if sel {

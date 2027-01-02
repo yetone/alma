@@ -36,7 +36,7 @@ func mxToastEstimate(it *toastItem) float32 {
 
 // mxToastGrid draws an action toast's content and records its height.
 func mxToastGrid(c *ui.Context, it *toastItem, fg, descFg, bg ui.Color, content float32, removed bool) {
-	w := float32(toastWidth - 2*toastPadding - 2)
+	w := float32(toastWidth-2*toastPadding-2) - touchToastInset(it)
 	col := ui.Column(c).Width(w).Gap(mxToastRowGap).Opacity(content)
 	col.Children(func() {
 		ui.Row(c).Gap(mxToastColGap).AlignItems(ui.Center).Children(func() {
@@ -79,14 +79,17 @@ func mxToastGrid(c *ui.Context, it *toastItem, fg, descFg, bg ui.Color, content 
 // --normal-text background with --normal-bg text, which no palette
 // variant has.
 func mxToastButton(c *ui.Context, it *toastItem, fg, bg ui.Color, removed bool) {
-	ab := ui.ButtonBase(c).Height(mxToastBtnH).Padding(0, sgButtonSmX).Radius(radiusSm).Shrink(0).
+	ab := ui.ButtonBase(c).Height(touchDim(mxToastBtnH, 44)).Padding(0, sgButtonSmX).Radius(radiusSm).Shrink(0).
 		Justify(ui.Center).AlignItems(ui.Center).Label(it.action)
 	abg := fg
 	if ab.Hovered() && !removed {
 		abg = fg.Mix(bg, 0.12)
 	}
 	ab.Background(abg).Transition(colorFade(hoverDuration))
-	mgPress(ab, .96, ab.Pressed() && !removed)
+	if touchMode() {
+		ab.MinWidth(48)
+	}
+	mgPress(ab, .96, touchPressed(ab) && !removed)
 	ab.Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, it.action).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(bg).MaxLines(1)

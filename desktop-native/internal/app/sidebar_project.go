@@ -1396,7 +1396,7 @@ func (a *App) sbPinnedRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 		return
 	}
 	sideActive := !active && a.ux34IsOpenSide(id)
-	row := ui.ButtonBase(c.Key("pin"+id)).MinHeight(44.8).Radius(8.125).Border(1, ui.Color{}).PaddingStart(sbNavSubPad - 1).PaddingEnd(sbHeadEnd - 1).AlignItems(ui.Center).Gap(6.5).Label(sbTitle(t))
+	row := ui.ButtonBase(c.Key("pin"+id)).MinHeight(sbTouchHeight(44.8)).Radius(8.125).Border(1, ui.Color{}).PaddingStart(sbNavSubPad - 1).PaddingEnd(sbHeadEnd - 1).AlignItems(ui.Center).Gap(6.5).Label(sbTitle(t))
 	a.w8ThreadDrag(row, id, sbTitle(t)) // w8_dnd.go: threadDragProps
 	hovered := row.Hovered()
 	switch {
@@ -1412,19 +1412,29 @@ func (a *App) sbPinnedRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 	if active || sideActive {
 		fg = p.Foreground
 	}
+	more := false
 	row.Children(func() {
-		ui.Column(c).Grow(1).Children(func() {
+		titles := ui.Column(c).Grow(1)
+		if touchMode() {
+			titles.MinWidth(0)
+		}
+		titles.Children(func() {
 			a.gwcRedact(ui.Text(c, sbTitle(t)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjHeaderFs).LineHeight(1.375).FontWeight(500).TextColor(fg), fg, gwcBar)
 			a.gwcRedact(ui.Text(c, a.sbWsDisplayName(t.WorkspaceID)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").Margin(1, 0, 0, 0).
 				FontSize(sbProjSubFs).LineHeight(1.429).FontWeight(500).TextColor(p.MutedForeground.Alpha(0.6)), p.MutedForeground.Alpha(0.6), gwcBar)
 		})
 		a.sbDraftPen(c, p, id, 12)
-		if a.sbBusy(id) {
+		if touchMode() {
+			more = a.sbTouchThreadEnd(c, p, id, sbTitle(t), a.threadUnread(id), nil)
+		} else if a.sbBusy(id) {
 			p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs).Shrink(0)
 		} else if hovered {
 			a.sbArchiveButton(c, p, t) // ux38_archive.go
 		}
 	})
+	if more {
+		return
+	}
 	slid := a.ux21Shifted(c, row, nil, "pin:"+id) // ux21_shift.go
 	if row.Clicked() && !slid && !a.sbClickSelects(c, row, id, id) && !active {
 		a.ux21OpenRow(id)
@@ -1442,7 +1452,7 @@ func (a *App) sbPinnedNavRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 	id := t.ID
 	active := a.current == id
 	sideActive := !active && a.ux34IsOpenSide(id)
-	row := ui.ButtonBase(c.Key("pin" + id)).Height(mgNavSubH).Radius(mgNavSubRadius).PaddingStart(sbNavSubPad).PaddingEnd(sbHeadEnd).Gap(7).AlignItems(ui.Center).Label(sbTitle(t))
+	row := ui.ButtonBase(c.Key("pin" + id)).Height(sbTouchHeight(mgNavSubH)).Radius(mgNavSubRadius).PaddingStart(sbNavSubPad).PaddingEnd(sbHeadEnd).Gap(7).AlignItems(ui.Center).Label(sbTitle(t))
 	a.w8ThreadDrag(row, id, sbTitle(t)) // w8_dnd.go: threadDragProps
 	hovered := row.Hovered()
 	switch {
@@ -1457,10 +1467,15 @@ func (a *App) sbPinnedNavRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 		fg = p.Foreground
 	}
 	fg = fadeColor(row, fgKey{}, fg, hoverDuration)
-	unpinned := false
+	unpinned, more := false, false
 	row.Children(func() {
 		var pin sbInk // sb_marks.go: a click unpins
 		ui.Box(c).Size(sbHeadIconW(), sbHeadIconW()).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+			if touchMode() {
+				ink := p.MutedForeground.Alpha(.8)
+				pin = sbInk{ui.Icon(c, sbIPin).Size(12, 12).TextColor(ink), ink}
+				return
+			}
 			pin, unpinned = sbMarkButton(c, "sb-unpin", sbIPin, 12, p.MutedForeground.Alpha(0.8), p.Foreground, i18n.T("sidebar.pinned.unpin", "Unpin from sidebar"))
 		})
 		tt := ui.Text(c, sbTitle(t)).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(1.3).
@@ -1469,7 +1484,9 @@ func (a *App) sbPinnedNavRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 		lit.lightAll(pin)
 		a.gwcRedact(tt, fg, gwcBar)
 		lit.lightAll(a.sbDraftPen(c, p, id, 12))
-		if a.sbBusy(id) {
+		if touchMode() {
+			more = a.sbTouchThreadEnd(c, p, id, sbTitle(t), a.threadUnread(id), nil)
+		} else if a.sbBusy(id) {
 			p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs).Shrink(0)
 		} else if hovered && a.ux38CanArchive(t) {
 			a.sbArchiveButton(c, p, t) // ux38_archive.go
@@ -1478,6 +1495,9 @@ func (a *App) sbPinnedNavRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 				FontSize(mgTextLabel).LineHeight(1.43).TextColor(p.MutedForeground), p.MutedForeground, gwcBar)
 		}
 	})
+	if more {
+		return
+	}
 	if unpinned {
 		a.sbSetPin(id, 0)
 		return
@@ -1514,6 +1534,7 @@ func (a *App) sbPinMenu(c *ui.Context, p *theme.Palette) {
 				ps.pinMenu = nil
 			}
 		})
+		touchMenuCapture(panel, open)
 		if open && (panel.PressedOutside() || panel.OverlayShortcut(0, ui.KeyEscape)) {
 			ps.pinMenu = nil
 		}
@@ -1660,7 +1681,7 @@ func (a *App) sbProjSelectBand(c *ui.Context, p *theme.Palette) {
 			a.sb.batch = true
 		}
 		ui.Spacer(c)
-		x := ghostIcon{w: 19.5, radius: radiusMd, icon: 14, fg: p.Foreground}.build(c, p, sbIX, i18n.T("common.cancel", "Cancel"))
+		x := ghostIcon{w: sbTouchTarget(19.5), radius: radiusMd, icon: 14, fg: p.Foreground}.build(c, p, sbIX, i18n.T("common.cancel", "Cancel"))
 		if x.Clicked() {
 			a.sbLeaveSelect()
 		}
@@ -1758,14 +1779,14 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 		})
 		w3TreeRail(c, box, it.idx == len(g.threads)-1) // w3_tree.go
 	case sbPKFold:
-		box := ui.Box(c.Key(it.key)).Height(24+sbLastGap(it)).Shrink(0).Padding(0, 0, sbLastGap(it), sbHeadInset())
+		box := ui.Box(c.Key(it.key)).Height(sbTouchTarget(24)+sbLastGap(it)).Shrink(0).Padding(0, 0, sbLastGap(it), sbHeadInset())
 		box.Children(func() {
 			revealed := it.hidden < 0
 			label := i18n.T("sidebar.project.showRecent", "Show recent only")
 			if !revealed {
 				label = i18n.T("sidebar.project.showAll", "Show all · {{count}} more", "count", it.hidden)
 			}
-			b := ui.ButtonBase(c.Key("fold")).MinHeight(21.9).Radius(radiusMd).Padding(3.25, sbNavSubPad).Gap(4.875).AlignItems(ui.Center).Label(label)
+			b := ui.ButtonBase(c.Key("fold")).MinHeight(sbTouchTarget(21.9)).Radius(radiusMd).Padding(3.25, sbNavSubPad).Gap(4.875).AlignItems(ui.Center).Label(label)
 			sbNavSubRule(c, p, it)
 			fg := p.MutedForeground.Alpha(0.8)
 			if b.Hovered() {
@@ -1882,7 +1903,7 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 			ho = 1
 		}
 		ho = fadeValue(h, sbHoverKey{}, ho, 200*time.Millisecond)
-		newClicked, cardClicked := false, false
+		newClicked, cardClicked, moreClicked := false, false, false
 		drawUnreadDot := func() {
 			dot := sbNewsInk(p)
 			if failed {
@@ -1928,7 +1949,7 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 			// count and New chat past the sidebar's edge (Discord: Sloan).
 			left := ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center)
 			var restW float32
-			if !w3On() {
+			if !w3On() && !touchMode() {
 				addRest := func(w float32) {
 					if restW > 0 {
 						restW += 6
@@ -1986,7 +2007,7 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 					}
 				})
 				sbHeadName(c, p, g.name) // a heading over its chats, not one more of them
-				if w3On() {
+				if w3On() && !touchMode() {
 					ui.Spacer(c)
 					ui.Row(c.Key("marks")).Shrink(0).MarginStart(6.5).Gap(6.5).AlignItems(ui.Center).Children(func() {
 						if g.remote {
@@ -2004,6 +2025,29 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 					})
 				}
 			})
+			if touchMode() {
+				// Place both actions in flow so even a long project name
+				// gives them room. The card is in the project menu.
+				if working {
+					p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs).Shrink(0)
+				} else if unread {
+					drawUnreadDot()
+				}
+				if g.filtered {
+					ui.Icon(c, luListFilter).Size(11, 11).TextColor(p.Primary).Shrink(0)
+				}
+				if g.proposal {
+					ui.Box(c).Size(6, 6).Radius(3).Background(sbAmber).Shrink(0)
+				}
+				newClicked = sbHeadButton(c, p, "new", sbIPlus, i18n.T("chat.newChat", "New Chat")).MarginEnd(0).Clicked()
+				if g.ws != nil || g.id == sbUncat {
+					moreClicked = sbTouchMore(c, p, g.name, func(x, y float32) {
+						s.wsMenu = &sbWsMenuState{wsID: g.id, x: x, y: y}
+						a.pjSideIconClose(g.id)
+					})
+				}
+				return
+			}
 			if w3On() {
 				slot := ui.Row(c).Width(sbProjCountW).Height(sbHeadBtn).Shrink(0).Justify(ui.End).AlignItems(ui.Center)
 				slot.Children(func() {
@@ -2060,6 +2104,7 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 			}
 		})
 		switch {
+		case moreClicked:
 		case newClicked:
 			id := ""
 			if g.ws != nil {
@@ -2101,6 +2146,9 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 	} else { // Magpie's .nav-sub > button: 26 high, 0 10 in, 6 round
 		row.MinHeight(mgNavSubH).Radius(mgNavSubRadius).PaddingY((mgNavSubH - 16.25) / 2).PaddingStart(sbNavSubPad).PaddingEnd(sbHeadEnd).AlignItems(ui.Center)
 	}
+	if touchMode() {
+		row.MinHeight(sbTouchRow).PaddingY(w3Num(sbTouchPadY, sbTouchPadY-1)).PaddingEnd(2)
+	}
 	rowGap := w3Num(6, 4.875)
 	if it.nest.isLgLeaf {
 		row.MarginStart(lgLeafIndent(it.nest.lgLeaf.baseDepth, it.nest.lgLeaf.sessDepth, rowGap)) // legion_nest.go
@@ -2115,6 +2163,8 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 	hovered := row.Hovered()
 	glide, under := a.sbGlideRow(row, active)
 	switch { // Magpie: .nav-hl is the only shape; a row hovered has no ground of its own
+	case touchMode() && touchPressed(row):
+		row.Background(p.Primary.Alpha(.15))
 	case under: // the list's sliding selection (mg_glide.go)
 	case active && !glide:
 		row.Background(mgNavHl(p))
@@ -2146,24 +2196,21 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 	delClicked, starClicked, foldClicked := false, false, false
 	x := a.sbExtraOf(id)
 	show := hovered || menuOpen || a.armedDelete == id
+	if touchMode() {
+		show = row.LayoutBounds().W < 230 // keep a narrow title clear of the time
+	}
 	split := !a.sbBusy(id) && a.sbInSplit(id)
 	row.Children(func() {
 		if !it.nest.isLgLeaf && it.nest.depth > 0 {
-			h := x.projRowH(it.sub != "")
-			mid, edge := float32(mgNavSubH)/2, float32(0)
-			if w3On() {
-				if mid, edge = 1+5.2+16.25/2, 1; h <= 43.9 { // a lone title stands in the middle
-					mid = h / 2
-				}
-			}
-			sbNestLines(c, pageP, it.nest.line, it.nest.depth, leadNestIndent(it.nest.depth, rowGap), rowGap, float32(math.Round(float64(h+w3Num(1, 3.25))))-h, mid, edge)
+			h, mid := x.projRowMetrics(it.sub != "")
+			sbNestLines(c, pageP, it.nest.line, it.nest.depth, leadNestIndent(it.nest.depth, rowGap), rowGap, float32(math.Round(float64(h+w3Num(1, 3.25))))-h, mid, w3Num(0, 1))
 		}
 		col := ui.Column(c).Grow(1).MinWidth(0)
 		over := false
 		col.Children(func() {
 			ui.Row(c).Gap(rowGap).AlignItems(ui.Center).Children(func() {
 				var arrow func()
-				if it.nest.kids > 0 { // fork_nest.go: a source folds its forks
+				if it.nest.kids > 0 && !touchMode() { // fork_nest.go: a source folds its forks
 					arrow = func() {
 						var on bool
 						foldClicked, on = a.sbNestFold(c, id, it.nest.kids, fg)
@@ -2223,6 +2270,16 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 			a.sbPartnerLine(c, p, id, x, 13)
 			sbWaitingLines(c, p, x, 1, 0.1)
 		})
+		if touchMode() {
+			if renaming {
+				return
+			}
+			if it.nest.kids > 0 {
+				foldClicked, _ = a.sbNestFold(c, id, it.nest.kids, fg)
+			}
+			delClicked = a.sbTouchThreadEnd(c, p, id, title, a.threadUnread(id), nil)
+			return
+		}
 		// The hover × and the armed Delete stand in the row's flow, at its
 		// end: laid over it they covered the title's end (the armed Delete
 		// half of it), and the title, no shorter for them, ran on under them.
@@ -2284,7 +2341,7 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 func (a *App) sbProjSelectRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 	id := t.ID
 	on := a.selected[id]
-	row := ui.ButtonBase(c.Key("sel")).MinHeight(29.3).Radius(radiusMd).Border(1, ui.Color{}).Padding(1.625, sbNavSubPad-1).Gap(6.5).AlignItems(ui.Center).Label(sbTitle(t))
+	row := ui.ButtonBase(c.Key("sel")).MinHeight(sbTouchHeight(29.3)).Radius(radiusMd).Border(1, ui.Color{}).Padding(1.625, sbNavSubPad-1).Gap(6.5).AlignItems(ui.Center).Label(sbTitle(t))
 	switch {
 	case on:
 		row.Border(1, p.Border.Alpha(0.35)).Background(p.Foreground.Alpha(0.05))

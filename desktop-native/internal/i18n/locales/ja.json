@@ -379,6 +379,8 @@
         "askAnything": "何でも聞いてください — @ でファイル、/ でコマンド",
         "expandComposer": "入力欄を広げる",
         "collapseComposer": "入力欄を元に戻す",
+        "touchHideKeyboard": "キーボードを閉じる",
+        "touchShowKeyboard": "キーボードを表示",
         "addMenu": "ファイルの追加など",
         "scheduledSend": {
             "menu": "予約送信…",

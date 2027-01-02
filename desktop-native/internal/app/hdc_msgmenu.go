@@ -136,17 +136,17 @@ func (a *App) hdcBranch(ps *hdcPaneSt, messageID, mode string) {
 
 // hdcMsgMenuOpts describes the items shown in a herdr message's "More" menu.
 type hdcMsgMenuOpts struct {
-	key        string           // unique menu id (e.g. "ux58:a1" or "ux58u:u1")
-	text       string           // raw markdown text to copy / read aloud
-	at         time.Time        // message timestamp (optional)
-	isUser     bool             // user bubble vs assistant reply
-	ttsKey     string           // non-empty on assistant replies to offer Read Aloud
-	reply      func()           // Reply/Quote callback
-	retryUser  *herdr.ChatItem  // turn user item to retry (nil if unavailable)
-	editUser   *herdr.ChatItem  // user item to edit (nil on assistant replies / unrewindable)
-	rewindID   string           // user message ID for Rewind to here (empty if unavailable)
-	branchID   string           // message ID to branch at (empty if unavailable)
-	branchMode string           // "after" or "before"
+	key        string          // unique menu id (e.g. "ux58:a1" or "ux58u:u1")
+	text       string          // raw markdown text to copy / read aloud
+	at         time.Time       // message timestamp (optional)
+	isUser     bool            // user bubble vs assistant reply
+	ttsKey     string          // non-empty on assistant replies to offer Read Aloud
+	reply      func()          // Reply/Quote callback
+	retryUser  *herdr.ChatItem // turn user item to retry (nil if unavailable)
+	editUser   *herdr.ChatItem // user item to edit (nil on assistant replies / unrewindable)
+	rewindID   string          // user message ID for Rewind to here (empty if unavailable)
+	branchID   string          // message ID to branch at (empty if unavailable)
+	branchMode string          // "after" or "before"
 }
 
 // hdcMessageMenu is Alma's .message-menu portal (msgmenu.go) for a herdr chat
@@ -230,7 +230,7 @@ func (a *App) hdcMessageMenu(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, anc
 			mh = min(mh, max(1, wh-2*msgMenuGap))
 		}
 		top, left, offset, up := place(mh)
-		popShadow(panel.Absolute().Left(left).Top(top).MinWidth(msgMenuMinW).
+		popShadow(panel.Absolute().Left(left).Top(top).MinWidth(touchDim(msgMenuMinW, 248)).
 			Radius(radiusXl).Border(1, p.Border).Background(p.Popover.Alpha(.95)).Clip(), p)
 		if wh > 0 {
 			panel.MaxHeight(max(1, wh-2*msgMenuGap)).ScrollbarInsets(mrCtxPad, 1, mrCtxPad, 0)
@@ -303,7 +303,7 @@ func (a *App) hdcMessageMenu(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, anc
 					it.Opacity(.5)
 				}
 				if it.Clicked() && !busy {
-					a.hdcRetry(ps, opts.retryUser)
+					a.touchVerify(i18n.T("common.retry", "Retry"), hdcDisplayQueued(opts.retryUser.Text), false, func() { a.hdcRetry(ps, opts.retryUser) })
 					close()
 				}
 			}
@@ -336,6 +336,7 @@ func (a *App) hdcMessageMenu(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, anc
 				}
 			}
 		})
+		touchMenuCapture(panel, true, anchor)
 		if panel.PressedOutside() {
 			close()
 		}

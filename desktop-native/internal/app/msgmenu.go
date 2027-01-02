@@ -135,17 +135,17 @@ type msgRowKey struct{}
 // transition-all duration-200 (hoverBg false for the destructive row,
 // whose hover is bg-destructive/10 without a transition).
 func (a *App) msgMenuItem(c *ui.Context, p *theme.Palette, key string, icon *ui.SVG, label string, fg ui.Color, hoverBg ui.Color, fade bool, trailing func()) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Height(msgMenuRow).PaddingStart(9.75).PaddingEnd(9.75).Gap(6.5).AlignItems(ui.Center).Justify(ui.Start).Label(label)
+	b := ui.ButtonBase(c.Key(key)).Height(touchDim(msgMenuRow, touchTarget)).PaddingStart(9.75).PaddingEnd(9.75).Gap(6.5).AlignItems(ui.Center).Justify(ui.Start).Label(label)
 	if fade {
 		b.Transition(colorFade(rowDuration))
 		fg = fadeColor(b, fgKey{}, fg, rowDuration)
 	}
-	if b.Hovered() {
+	if b.Hovered() || b.TouchHighlighted() {
 		b.Background(hoverBg)
 	}
 	return b.Children(func() {
-		ui.Icon(c, icon).Size(11.375, 11.375).Shrink(0).TextColor(fg)
-		t := ui.Text(c, label).FontSize(msgMenuFont).LineHeight(msgMenuRow / msgMenuFont).TextColor(fg).MaxLines(1)
+		ui.Icon(c, icon).Size(touchDim(11.375, 17), touchDim(11.375, 17)).Shrink(0).TextColor(fg)
+		t := ui.Text(c, label).FontSize(touchDim(msgMenuFont, 14)).LineHeight(msgMenuRow / msgMenuFont).TextColor(fg).MaxLines(1)
 		if trailing != nil {
 			t.Grow(1).TextAlign(ui.Start)
 			trailing()
@@ -241,7 +241,7 @@ func (a *App) messageMenu(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 			mh = min(mh, max(1, wh-2*msgMenuGap))
 		}
 		top, left, offset, up := place(mh)
-		popShadow(panel.Absolute().Left(left).Top(top).MinWidth(msgMenuMinW).
+		popShadow(panel.Absolute().Left(left).Top(top).MinWidth(touchDim(msgMenuMinW, 248)).
 			Radius(radiusXl).Border(1, p.Border).Background(p.Popover.Alpha(.95)).Clip(), p)
 		if wh > 0 {
 			panel.MaxHeight(max(1, wh-2*msgMenuGap)).ScrollbarInsets(mrCtxPad, 1, mrCtxPad, 0)
@@ -334,19 +334,22 @@ func (a *App) messageMenu(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 			// several bots' answers.
 			if m.Role() == "assistant" && !a.generating[ts.id] && a.botRoomFor(ts.id) == nil {
 				if a.msgMenuItem(c, p, "dedupe-replies", luLayers, i18n.T("chat.dedupeReplies.menu", "Remove duplicate replies"), fg, hover, true, nil).Clicked() {
-					a.dedupeReplies(ts.id, m.ID)
+					a.touchVerify(i18n.T("chat.dedupeReplies.menu", "Remove duplicate replies"), messageText(m), true, func() { a.dedupeReplies(ts.id, m.ID) })
 					close()
 				}
 			}
 			if a.msgMenuItem(c, p, "delete", luTrash2, i18n.T("chat.messageMenu.deleteMessage", "Delete Message"), p.Destructive, p.Destructive.Alpha(.1), false, nil).Clicked() {
-				if a.generating[ts.id] && a.w4InLiveTurn(ts, m.ID) { // w4_text.go: only the running turn
-					a.stop(ts.id)
-				}
-				a.deleteMessage(ts.id, m.ID)
+				a.touchVerify(i18n.T("chat.messageMenu.deleteMessage", "Delete Message"), messageText(m), true, func() {
+					if a.generating[ts.id] && a.w4InLiveTurn(ts, m.ID) { // w4_text.go: only the running turn
+						a.stop(ts.id)
+					}
+					a.deleteMessage(ts.id, m.ID)
+				})
 				close()
 			}
 		})
 		// A mousedown outside closes it, the "more" button included.
+		touchMenuCapture(panel, true, anchor)
 		if panel.PressedOutside() {
 			close()
 		}

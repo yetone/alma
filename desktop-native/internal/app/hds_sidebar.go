@@ -195,17 +195,19 @@ func (a *App) hdsSettingsFooter(c *ui.Context, p *theme.Palette, sel hdsSel) {
 				a.showSettings("", a.settingsAnchor)
 			}
 		}
-		taken := float32(8+6.5) + iconBtn + 2*footGap // the padding, the gear, the spacer's gaps
+		taken := float32(8+6.5) + sbTouchTarget(iconBtn) + 2*footGap // the padding, the gear, the spacer's gaps
 		icon := func(shown bool) {
 			if shown {
-				taken += iconBtn + footGap
+				taken += sbTouchTarget(iconBtn) + footGap
 			}
 		}
-		if sel.Reg != nil && hdsSideOf(a.cvRoute()) != hdsSideScreen {
-			icon(a.bdEntry(c, p, sel))
-			icon(a.lgEntry(c, p, sel))
-		}
-		icon(a.cvUpdateBadgeButton(c, p))
+		sbFooterActions(c, footGap, func() {
+			if sel.Reg != nil && hdsSideOf(a.cvRoute()) != hdsSideScreen {
+				icon(a.bdEntry(c, p, sel))
+				icon(a.lgEntry(c, p, sel))
+			}
+			icon(a.cvUpdateBadgeButton(c, p))
+		})
 		ui.Spacer(c)
 		if a.sbFooterUndoCue(c, p, true) {
 			return
@@ -271,7 +273,10 @@ func (a *App) hdsIconButton(c *ui.Context, p *theme.Palette, key string, icon *u
 	// z6: no shadcn tip (More has none; New tab its title=)
 	b := ui.ButtonBase(c.Key(key)).Size(mgIconBtn, mgIconBtn).Shrink(0).Radius(w3Num(mgRowRadius, 8.125)).Label(label).Disabled(disabled).
 		Justify(ui.Center).AlignItems(ui.Center)
-	hov := b.Hovered() && !disabled
+	if touchMode() && (key == "hds-filter" || key == "hds-space-all") {
+		b.Size(sbTouchButton, sbTouchButton)
+	}
+	hov := (b.Hovered() || touchMode() && touchPressed(b)) && !disabled
 	fg := hdsPick(p.MutedForeground, p.Foreground.Alpha(0.45))
 	if hov || open {
 		b.Background(p.Muted)
@@ -406,6 +411,7 @@ func hdsPopover(c *ui.Context, p *theme.Palette, anchor ui.Element, open *bool, 
 		} else {
 			panel.AttachTo(anchor, ui.AnchorBottomStart, ui.AnchorTopStart)
 		}
+		touchMenuCapture(panel, o)
 		panel.Margin(3.25, 0, 0, 0)
 		pres.radix(panel, o, 0, -slide, ox, 0)
 		menuPanel(panel, p, w)
@@ -423,9 +429,9 @@ func hdsPopItem(c *ui.Context, p *theme.Palette, key string, icon *ui.SVG, label
 
 // hdsPopItemWith is hdsPopItem with more at its end.
 func hdsPopItemWith(c *ui.Context, p *theme.Palette, key string, icon *ui.SVG, label string, fg ui.Color, disabled bool, end func()) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).FillWidth().Height(hdsPopRowH).Shrink(0).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).
+	b := ui.ButtonBase(c.Key(key)).FillWidth().Height(sbTouchTarget(hdsPopRowH)).Shrink(0).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).
 		Label(label).Disabled(disabled)
-	if b.Hovered() && !disabled {
+	if (b.Hovered() || touchMode() && touchPressed(b)) && !disabled {
 		b.Background(p.Muted)
 	}
 	if disabled {
@@ -468,7 +474,7 @@ func hdsPopSep(c *ui.Context, p *theme.Palette) {
 func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, sel hdsSel, end bool) {
 	s := &a.hds
 	snap := sel.State.Snapshot
-	hdsPopover(c, p, anchor, &s.newTabMenu, &s.newTabPres, 195, end, func() {
+	body := func() {
 		if len(snap.Workspaces) == 0 {
 			if hdsPopItem(c, p, "newws", hdsIPlus, i18n.T("herdr.newWorkspace.menu", "New workspace…"), p.Foreground, false).Clicked() && s.newTabMenu {
 				s.newTabMenu = false
@@ -493,7 +499,7 @@ func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 		defKind, hasDef := a.hdsDefaultAgent()
 		kinds := append([]herdr.AgentKindInfo{{Kind: "", Title: i18n.T("herdr.newTab.terminal", "Terminal")}}, herdr.InstalledKinds(sel.State.Installed)...)
 		for _, k := range kinds {
-			b := ui.ButtonBase(c.Key("agent-"+string(k.Kind))).FillWidth().Height(26).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Label(k.Title)
+			b := ui.ButtonBase(c.Key("agent-"+string(k.Kind))).FillWidth().Height(sbTouchTarget(26)).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Label(k.Title)
 			if b.Hovered() {
 				b.Background(p.Muted)
 			}
@@ -530,7 +536,14 @@ func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 			if hasDef && hdsAgentUsable(sel.State.Installed, defKind) {
 				elseTitle = hdsDefaultAgentTitle(defKind)
 			}
-			ui.Scroll(c.Key("elsewhere")).FillWidth().MaxHeight(156).Children(func() {
+			var other ui.Element
+			if touchMode() {
+				// One scroll from agents through projects to New workspace.
+				other = ui.Column(c.Key("elsewhere"))
+			} else {
+				other = ui.Scroll(c.Key("elsewhere")).MaxHeight(156)
+			}
+			other.FillWidth().Children(func() {
 				parent := false // as in hdsSpaces
 				for _, w := range a.hdsSortedSpaces(sel) {
 					if !w.Nested {
@@ -541,7 +554,7 @@ func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 					}
 					w := w
 					wTitle := hdsWsTitle(snap, sel.Host, &w)
-					b := ui.ButtonBase(c.Key("ws-"+w.ID)).FillWidth().Height(26).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Label(wTitle)
+					b := ui.ButtonBase(c.Key("ws-"+w.ID)).FillWidth().Height(sbTouchTarget(26)).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Label(wTitle)
 					if w.Nested && parent {
 						b.PaddingStart(6.5 + hdsNestIn)
 					}
@@ -565,6 +578,16 @@ func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 		if hdsPopItem(c, p, "newws", hdsIPlus, i18n.T("herdr.newWorkspace.menu", "New workspace…"), p.Foreground, false).Clicked() && s.newTabMenu {
 			s.newTabMenu = false
 			a.hdsOpenNewWorkspace(sel)
+		}
+	}
+	hdsPopover(c, p, anchor, &s.newTabMenu, &s.newTabPres, touchDim(195, 220), end, func() {
+		if touchMode() {
+			_, wh := c.Size()
+			at := anchor.Bounds()
+			room := max(at.Y, wh-at.Y-at.H) - 2*mrCtxPad
+			ui.Scroll(c.Key("agent-menu")).FillWidth().MaxHeight(max(sbTouchButton, room)).Children(body)
+		} else {
+			body()
 		}
 	})
 }
@@ -1109,8 +1132,17 @@ func (a *App) hdsWorkspaceBar(c *ui.Context, p *theme.Palette, sel hdsSel, selec
 	}
 	spaces := a.hdsWsSpacesOf(sel)
 	shown, hidden := spaces, []*herdr.Workspace(nil)
-	if len(spaces) > hdsWsChipsFolded+1 {
-		shown, hidden = hdsFoldedSpaces(spaces, selected, hdsWsChipsFolded)
+	limit := hdsWsChipsFolded
+	if touchMode() {
+		// Keep All and the current space in reach without displacing
+		// the conversation list on a short screen.
+		limit = 3
+		if _, h := c.Size(); h < 520 {
+			limit = 2
+		}
+	}
+	if len(spaces) > limit+1 {
+		shown, hidden = hdsFoldedSpaces(spaces, selected, limit)
 	}
 	hiddenWaiting := false
 	for _, ws := range hidden {
@@ -1137,10 +1169,10 @@ func (a *App) hdsWorkspaceBar(c *ui.Context, p *theme.Palette, sel hdsSel, selec
 			retro := w3On()
 			radius := w3Num(mgRowRadius, 999)
 			tip := i18n.T("herdr.sidebar.wsMore", "{{count}} more", "count", strconv.Itoa(len(hidden)))
-			b := ui.ButtonBase(c.Key("chip-more")).Height(26).MinWidth(0).Shrink(0).Radius(radius).
+			b := ui.ButtonBase(c.Key("chip-more")).Height(sbTouchTarget(26)).MinWidth(sbTouchTarget(0)).Shrink(0).Radius(radius).
 				Padding(0, w3Num(8, 10)).Gap(4).AlignItems(ui.Center).Label(tip)
 			szTitleTip(c, p, b, tip)
-			hov := b.Hovered() || s.wsDropMenu
+			hov := b.Hovered() || touchMode() && touchPressed(b) || s.wsDropMenu
 			fg := p.Foreground.Alpha(0.65)
 			switch {
 			case !retro:
@@ -1193,7 +1225,7 @@ func (a *App) hdsChip(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Wor
 	// Magpie: words in --ctl-fg on nothing, --fg on --pill hovered; the
 	// chosen one is the open page's card. Retro keeps the filled pills.
 	radius := w3Num(mgRowRadius, 999)
-	b := ui.ButtonBase(c.Key("chip:" + id)).Height(26).MinWidth(0).Shrink(1).Radius(radius).Label(title)
+	b := ui.ButtonBase(c.Key("chip:" + id)).Height(sbTouchTarget(26)).MinWidth(sbTouchTarget(0)).Shrink(1).Radius(radius).Label(title)
 	hov := b.Hovered()
 	fg := p.Foreground.Alpha(0.75)
 	switch {
@@ -1215,7 +1247,7 @@ func (a *App) hdsChip(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Wor
 	b.Transition(colorFade(150 * time.Millisecond))
 	fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)
 	sc := float32(1)
-	if b.Pressed() {
+	if touchPressed(b) {
 		sc = .96
 	}
 	if sc = fadeValue(b, scaleKey{}, sc, 150*time.Millisecond); sc != 1 {
@@ -1258,7 +1290,7 @@ func (a *App) hdsChip(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Wor
 		// Absolute children paint over the ones in flow: the label is a
 		// layer over the pill, sized by an invisible copy in flow.
 		pad := w3Num(9, 11)
-		ui.Row(c.Key("room")).MinWidth(0).Shrink(1).Height(26).Gap(5).Padding(0, pad).AlignItems(ui.Center).Invisible().Children(content)
+		ui.Row(c.Key("room")).MinWidth(0).Shrink(1).Height(sbTouchTarget(26)).Gap(5).Padding(0, pad).AlignItems(ui.Center).Invisible().Children(content)
 		if on {
 			pill := ui.Box(c.Key("pill")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(radius).PassThrough().
 				Transition(ui.ElementTransition{Animation: &hdsSpring, Match: hdsChipMatch{}})
@@ -1616,13 +1648,20 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 	if splitID != "" {
 		partners, partnerColumn, inSplit = a.hdsSplitPartners(splitID)
 	}
+	touch := touchMode()
 	twoLine := task != "" || inSplit || qq
 	if qq {
 		qq2006RowStyle(b, p, active, b.Hovered() && s.ctxMenu == nil, status)
 	} else if twoLine {
 		b.MinHeight(32).Padding(5, 8).AlignItems(ui.Start)
 	} else {
-		b.Height(w3Num(mgRowH, 32)).AlignItems(ui.Center)
+		b.Height(sbTouchHeight(w3Num(mgRowH, 32))).AlignItems(ui.Center)
+	}
+	if touch {
+		b.MinHeight(sbTouchRow).PaddingEnd(2).Gap(5)
+		if !qq {
+			b.PaddingY(sbTouchPadY).AlignItems(ui.Center)
+		}
 	}
 	if showProject && space != "" {
 		tip = append(tip, space)
@@ -1719,6 +1758,9 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 	if agent == "" {
 		agent = cv.Pane.Agent
 	}
+	if touch && touchPressed(b) {
+		b.Background(p.Primary.Alpha(.15))
+	}
 	actClicked := false // hds_rowactions.go: a hover button, not the row
 	b.Children(func() {
 		if active && !retroActive {
@@ -1728,7 +1770,9 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 		var lit *sbLit // the torch lights the row's icons with its title
 		if fold != nil && fold.onClick != nil && !fold.trailing {
 			cb := dimEl(ui.ButtonBase(c.Key("row-fold")).Size(13, 18).Radius(radiusSm).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(fold.tip).Tooltip(fold.tip))
-			if twoLine {
+			if touch {
+				cb.Size(sbTouchButton, sbTouchButton)
+			} else if twoLine {
 				cb.Margin(w3Num(2.5, qq2006Num(2.5, 6)), 0, 0, 0)
 			}
 			cb.Children(func() {
@@ -1756,7 +1800,7 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 				hdsRowSpaceMark(c, p, look, bright, dimOp, twoLine, on) // whose chat it is, when the list holds every space's
 			} else {
 				m = dimEl(hdsAgentMark(c, p, agent, true, !active))
-				if twoLine {
+				if twoLine && !touch {
 					m.Margin(4.5, 0, 0, 0)
 				}
 			}
@@ -1817,7 +1861,7 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 				}
 			}
 			if fold != nil && fold.onClick != nil && !fold.trailing {
-				in += 13 + 8
+				in += sbTouchTarget(13) + touchDim(8, 5)
 			}
 			ink := w3Re(qqC.sub)
 			if active {
@@ -1827,7 +1871,7 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 			if sel.Host != nil && (sel.Host.Remote || len(sel.Hosts.Hosts) > 1) {
 				host = hdsHostName(sel.Host)
 			}
-			ui.Box(c.Key("qq-sub-at")).Absolute().Left(in).Right(8).Top(qq2006RowPadY + 16).PassThrough().Children(func() {
+			ui.Box(c.Key("qq-sub-at")).Absolute().Left(in).Right(touchDim(8, sbTouchButton+8)).Top(qq2006RowPadY + 16).PassThrough().Children(func() {
 				qq2006RowSub(c, friendSub, host, ink, dimOp)
 			})
 		}
@@ -1835,10 +1879,10 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 		// box its height, each mark centred in it (fixed top margins left
 		// the badge and the time ~2pt under the title).
 		line := func(el ui.Element) ui.Element {
-			if twoLine {
+			if twoLine && !touch {
 				el.Height(textSm * lhSm)
 			}
-			if qq {
+			if qq && !touch {
 				el.Height(16)
 			}
 			return el
@@ -1849,7 +1893,14 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 		// a hovered row's title still. A mark before it would float in the
 		// middle of that width, so a row with one has no column.
 		accW := s.accW
-		looked := hov && s.drag == nil || s.permPop.open && sel.Host != nil && s.permPopID == sel.Host.ID+":"+cv.Pane.ID
+		// Keep the actions in one predictable place. A hovering pointer
+		// must never swap an innocuous time for Archive or Delete.
+		narrow := touch && b.LayoutBounds().W < 220
+		tight := narrow || touch && fold != nil
+		if touch {
+			accW = 0
+		}
+		looked := !touch && hov && s.drag == nil || s.permPop.open && sel.Host != nil && s.permPopID == sel.Host.ID+":"+cv.Pane.ID
 		pr, _, hasPR := a.hdsPRFor(sel, cv.Tab.ID)
 		if l, ok := a.hdsLandedFor(sel, cv); looked && ok && hdsLandedShown(l, hasPR) {
 			accW = 0
@@ -1897,7 +1948,7 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 			s.permPop.open = false
 			s.permPopID = ""
 		}
-		if fold != nil && fold.trailing {
+		if fold != nil && fold.trailing && !narrow {
 			accW = 0
 			dimEl(line(ui.Row(c.Key("parent-fold-line")).Shrink(0).AlignItems(ui.Center))).Children(func() {
 				showCount := !fold.open && fold.count > 0
@@ -1906,6 +1957,9 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 					cb.Padding(0, 5).Gap(2).Background(p.Foreground.Alpha(0.06))
 				} else {
 					cb.MinWidth(18).Padding(0, 3)
+				}
+				if touch {
+					cb.MinWidth(sbTouchButton).Height(sbTouchButton)
 				}
 				foldHov := cb.Hovered() && s.ctxMenu == nil
 				ink := fg.Alpha(0.5)
@@ -1941,7 +1995,7 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 		case status == herdr.StatusBlocked, status == herdr.StatusWorking, status == herdr.StatusDone:
 			acc = string(status)
 		}
-		if (acc == "later" || isDone && acc == "time") && hov && !inSplit && s.drag == nil && sel.Host != nil {
+		if !touch && (acc == "later" || isDone && acc == "time") && hov && !inSplit && s.drag == nil && sel.Host != nil {
 			dimEl(line(ui.Row(c.Key("lt-acts")).Shrink(0).AlignItems(ui.Center).Justify(ui.End).MinWidth(accW))).Children(func() {
 				lbl := i18n.T("herdr.later.backToList", "Back to list")
 				ub := ui.ButtonBase(c.Key("lt-back")).Size(22, 22).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(lbl).Tooltip(lbl)
@@ -1962,7 +2016,7 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 			})
 			return
 		}
-		if a.hdsRowActsShown(sel, cv, hov || a.hdsLaterMenuOf(cv), inSplit, acc) {
+		if !touch && a.hdsRowActsShown(sel, cv, hov || a.hdsLaterMenuOf(cv), inSplit, acc) {
 			dimEl(line(ui.Row(c.Key("acts")).Shrink(0).AlignItems(ui.Center).Justify(ui.End).MinWidth(accW))).Children(func() {
 				if a.hdsRowActions(c, p, sel, cv) { // hds_rowactions.go
 					actClicked = true
@@ -1973,7 +2027,7 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 		box := ui.Row(c.Key("acc-" + acc)).Shrink(0).AlignItems(ui.Center).Justify(ui.End).MinWidth(accW).Transition(hdsPop(.8))
 		line(box)
 		boxOp := dimOp
-		if inSplit {
+		if inSplit && !touch {
 			// Hovered, the row's end offers Ungroup in the accessory's place.
 			op := float32(1)
 			if hov {
@@ -2029,7 +2083,11 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 					}
 					ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
 						hdsStatusDot(c, p, herdr.StatusBlocked, "row:"+cv.RowID())
-						ui.Text(c, lbl).FontSize(hdsSubFs()).LineHeight(1.5).TextColor(hdsPick(mgCtlFg(p), p.Foreground.Alpha(0.55))).NoWrap()
+						if tight {
+							b.Tooltip(lbl)
+						} else {
+							ui.Text(c, lbl).FontSize(hdsSubFs()).LineHeight(1.5).TextColor(hdsPick(mgCtlFg(p), p.Foreground.Alpha(0.55))).NoWrap()
+						}
 					})
 				}
 			case string(herdr.StatusWorking):
@@ -2042,12 +2100,23 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 				}
 				if loopTime {
 					hdsOngoingMark(c, p, goal, loop) // hd_ongoing.go
-				} else if cv.Time != 0 {
+				} else if cv.Time != 0 && !tight {
 					// .nav-sub em: 11px --muted, tabular.
-					ui.Text(c, hdsShortTime(cv.Time, now)).FontSize(hdsSubFs()).LineHeight(1.5).FontFeatures("tnum").TextColor(qq2006RowInk(active, hdsPick(p.MutedForeground, p.Foreground.Alpha(0.28)))).NoWrap()
+					stamp := hdsShortTime(cv.Time, now)
+					if touch && len(stamp) > 6 && b.LayoutBounds().W < 320 {
+						stamp = sbShortAgo(time.UnixMilli(cv.Time), time.UnixMilli(now))
+					}
+					ui.Text(c, stamp).FontSize(hdsSubFs()).LineHeight(1.5).FontFeatures("tnum").TextColor(qq2006RowInk(active, hdsPick(p.MutedForeground, p.Foreground.Alpha(0.28)))).NoWrap()
 				}
 			}
 		})
+		if touch && !picking && sel.Host != nil && !s.deleting[cv.Pane.ID] {
+			if sbTouchMore(c, p, cv.Title, func(x, y float32) {
+				a.hdsOpenCtx(a.hdsTabCtxMenu(sel, cv, fold, x, y, now))
+			}) {
+				actClicked = true
+			}
+		}
 	})
 	if sel.Host != nil {
 		a.hdsSplitDragRow(c, b, p, sel.Host.ID, cv, agent) // hdc_split_drag.go: drag it beside a chat
@@ -2234,6 +2303,9 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	s.askHost = m.host
 	defer func() { s.askHost = "" }()
 	w := float32(169)
+	if touchMode() {
+		w = 208
+	}
 	if m.laterOnly {
 		w = hdsLaterMenuW
 	}
@@ -2275,7 +2347,25 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 				}
 				return &hdsPending{kind: kind + "Tab", tab: *m.tab}
 			}
-			a.hdsSplitMenuItems(c, p, sel, m, open) // hdc_split.go
+			var split *cvSplitBranch
+			var id string
+			if touchMode() && m.pick.pane != "" {
+				id = hdcSplitID(m.host, m.pick.pane)
+				split = cvSplitTreeOf(a.hdcSplit().trees, id)
+			}
+			if split != nil {
+				label := i18n.T("chat.splitPane.ungroup", "Ungroup split")
+				if cvSplitCount(cvSplitNode{br: split}) > 2 {
+					label = i18n.T("chat.splitPane.leaveGroup", "Leave split group")
+				}
+				if sbMenuItem(c, p, "ungroup", cvsiUngroup, p.Foreground, label, p.Foreground, nil).Clicked() && open {
+					s.ctxMenu = nil
+					a.hdcSplitClose(id)
+				}
+				menuSeparator(c, p)
+			} else {
+				a.hdsSplitMenuItems(c, p, sel, m, open) // hdc_split.go
+			}
 			if m.ws != nil && sel.Host != nil {
 				icon, iconFg, label := sbIPin, p.Foreground, i18n.T("herdr.menu.pin", "Pin")
 				if m.pinned {
@@ -2508,6 +2598,7 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		if open && panel.OverlayShortcut(0, ui.KeyEscape) {
 			s.ctxMenu, s.ctxSubOpen = nil, ""
 		}
+		touchMenuCapture(panel, open, subPanel)
 		if open && panel.PressedOutside() && (subPanel == ui.Element{} || subPanel.PressedOutside()) {
 			s.ctxMenu, s.ctxSubOpen = nil, ""
 		}

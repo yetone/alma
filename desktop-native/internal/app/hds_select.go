@@ -212,6 +212,9 @@ func (a *App) hdsPickBar(c *ui.Context, p *theme.Palette) {
 					label = i18n.T("sidebar.gtd.deselectAll", "Deselect All")
 				}
 				b := ui.ButtonBase(c.Key("all")).Shrink(0).Label(label)
+				if touchMode() {
+					b.MinHeight(sbTouchButton).MinWidth(sbTouchButton).AlignItems(ui.Center).Justify(ui.Center)
+				}
 				fg := p.MutedForeground
 				if b.Hovered() {
 					fg = p.Foreground
@@ -229,7 +232,7 @@ func (a *App) hdsPickBar(c *ui.Context, p *theme.Palette) {
 					}
 				}
 				ui.Spacer(c)
-				x := ghostIcon{w: 22, radius: radiusSm, icon: 14, fg: p.MutedForeground}.build(c, p, sbIX, i18n.T("common.cancel", "Cancel"))
+				x := ghostIcon{w: sbTouchTarget(22), radius: radiusSm, icon: 14, fg: p.MutedForeground}.build(c, p, sbIX, i18n.T("common.cancel", "Cancel"))
 				if x.Clicked() && s.on {
 					a.hdsPickLeave()
 				}
@@ -238,6 +241,9 @@ func (a *App) hdsPickBar(c *ui.Context, p *theme.Palette) {
 				btn := func(key string, v btnVariant, label string, off bool) bool {
 					b := mgBtn(c.Key(key), p, btnOpt{V: v, Sm: true, Label: label, Disabled: off})
 					b.Grow(1).Basis(0).MinWidth(0)
+					if touchMode() {
+						b.MinHeight(sbTouchButton).PaddingX(2)
+					}
 					return b.Clicked() && !off && s.on
 				}
 				if btn("stop", btnOutline, i18n.T("common.stop", "Stop"), len(runs) == 0 || s.busy) {

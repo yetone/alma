@@ -380,6 +380,8 @@
         "askAnything": "Спросите что угодно — @ для файлов, / для команд",
         "expandComposer": "Развернуть поле ввода",
         "collapseComposer": "Свернуть поле ввода",
+        "touchHideKeyboard": "Скрыть клавиатуру",
+        "touchShowKeyboard": "Показать клавиатуру",
         "addMenu": "Добавить файлы и другое",
         "scheduledSend": {
             "menu": "Отложенная отправка…",

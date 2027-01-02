@@ -644,7 +644,7 @@ func (a *App) hdsGroupHeader(c *ui.Context, p *theme.Palette, sel hdsSel, key st
 				hdsStatusDot(c, p, herdr.StatusDone)
 			}
 		}
-		if !hov {
+		if !touchMode() && !hov {
 			sbHeadCount(c, p, len(units)).MarginStart(6)
 			return
 		}

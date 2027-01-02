@@ -28,13 +28,13 @@ const (
 
 // footIcon is one of the foot's icons, quiet until hovered.
 func footIcon(c *ui.Context, p *theme.Palette, key string, icon *ui.SVG, label string, on bool, more func()) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Shrink(0).Size(iconBtn, iconBtn).Radius(8.125).Label(label).Tooltip(label).Justify(ui.Center).AlignItems(ui.Center)
+	b := ui.ButtonBase(c.Key(key)).Shrink(0).Size(sbTouchTarget(iconBtn), sbTouchTarget(iconBtn)).Radius(8.125).Label(label).Tooltip(label).Justify(ui.Center).AlignItems(ui.Center)
 	fg := p.MutedForeground
 	switch {
 	case on:
 		b.Background(p.Foreground.Alpha(0.065))
 		fg = p.Foreground
-	case b.Hovered():
+	case b.Hovered() || touchMode() && touchPressed(b):
 		b.Background(p.Muted.Alpha(0.5))
 		fg = p.Foreground
 	}
@@ -120,14 +120,14 @@ func (f *footHost) width(c *ui.Context) float32 {
 		return 0
 	}
 	if f.bare() != nil {
-		return 2*footBarePad + 14 + 3 + 11
+		return sbTouchTarget(2*footBarePad + 14 + 3 + 11)
 	}
 	tw, _ := c.MeasureText(0, ui.Span{Text: f.label(), Size: w3Num(mgText, 13.5), Weight: 500})
 	w := 2*7 + tw + 1 + 4 + 12
 	if l := hdsLookOf(f.cur); !f.all && l != nil && l.icon != nil {
 		w += 12 + 4
 	}
-	return min(w, f.maxW())
+	return sbTouchTarget(min(w, f.maxW()))
 }
 
 func (f *footHost) maxW() float32 {
@@ -151,7 +151,7 @@ func (a *App) footComputer(c *ui.Context, p *theme.Palette, f footHost) {
 		return
 	}
 	label := f.label()
-	b := ui.ButtonBase(c.Key(f.key)).Height(iconBtn).MinWidth(0).MaxWidth(f.maxW()).Shrink(1).Gap(4).Radius(mgRowRadius).Padding(0, 7).
+	b := ui.ButtonBase(c.Key(f.key)).Height(sbTouchTarget(iconBtn)).MinWidth(sbTouchTarget(0)).MaxWidth(f.maxW()).Shrink(1).Gap(4).Radius(mgRowRadius).Padding(0, 7).
 		AlignItems(ui.Center).Label(label)
 	bare := f.bare()
 	if l := hdsLookOf(f.cur); !f.all && l != nil && l.text != "" {
@@ -250,7 +250,7 @@ func (a *App) footHostItems(c *ui.Context, p *theme.Palette, f footHost) {
 // why under its name.
 func hdsHostItem(c *ui.Context, p *theme.Palette, key string, h *herdr.Host, on, pending bool, n int) bool {
 	name := hdsHostName(h)
-	b := ui.ButtonBase(c.Key(key)).FillWidth().MinHeight(hdsPopRowH).Padding(3.25, 6.5).Gap(6.5).Radius(radiusSm).AlignItems(ui.Center).
+	b := ui.ButtonBase(c.Key(key)).FillWidth().MinHeight(sbTouchTarget(hdsPopRowH)).Padding(3.25, 6.5).Gap(6.5).Radius(radiusSm).AlignItems(ui.Center).
 		Label(name).Role(ui.RoleMenuItemRadio).Checked(on)
 	if b.Hovered() {
 		b.Background(p.Muted)
@@ -298,10 +298,17 @@ func hdsPopoverUp(c *ui.Context, p *theme.Palette, anchor ui.Element, open *bool
 	}
 	ui.PopoverBase(c, anchor, &shown, func(panel ui.Element) {
 		panel.AttachTo(anchor, ui.AnchorTopEnd, ui.AnchorBottomEnd)
+		touchMenuCapture(panel, o)
 		panel.Margin(0, 0, 3.25, 0)
 		pres.radix(panel, o, 0, slide, 1, 1)
 		menuPanel(panel, p, w)
-		panel.Children(fn)
+		if touchMode() {
+			panel.Children(func() {
+				ui.Scroll(c.Key("host-actions")).FillWidth().MaxHeight(sbShelfRoom(anchor, 480)).Children(fn)
+			})
+		} else {
+			panel.Children(fn)
+		}
 	})
 	if o && !shown {
 		*open = false

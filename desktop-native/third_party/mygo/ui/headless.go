@@ -236,6 +236,7 @@ type Tester struct {
 	rt     *engine
 	h      *headless
 	clicks platform.ClickCounter
+	touch  platform.DirectTouch
 	// now is the Tester's time, which only Advance moves, and frameAt
 	// that of the last frame.
 	now     time.Time
@@ -306,6 +307,10 @@ func (t *Tester) Advance(d time.Duration) {
 			break
 		}
 		t.now = at
+		if t.touch.Coasting() {
+			t.touch.Coast(at, t.rt.event)
+			t.h.requested.Store(true)
+		}
 		if h := t.h; !h.afterAt.IsZero() && !at.Before(h.afterAt) {
 			h.afterAt = time.Time{}
 			t.rt.traceTimer.Store(true) // alma patch: MYGO_ANIM_TRACE
@@ -342,7 +347,7 @@ func (t *Tester) due() (time.Time, bool) {
 			at = due
 		}
 	}
-	if t.asked() {
+	if t.asked() || t.touch.Coasting() {
 		hz := t.h.hz
 		if hz <= 0 {
 			hz = 60
@@ -371,6 +376,9 @@ func (t *Tester) timerDue(at, armed time.Time) (time.Time, bool) {
 }
 
 func (t *Tester) send(ev platform.SurfaceEvent) {
+	if ev.Kind == platform.SurfaceBlur || ev.Kind == platform.PointerDown || ev.Kind == platform.PointerScroll {
+		t.touch.Cancel(t.rt.event)
+	}
 	if ev.Kind == platform.PointerDown && ev.Clicks == 0 {
 		// Counted as a backend counts.
 		ev.Clicks = t.clicks.Press(ev.Button, ev.X, ev.Y, uint32(t.now.UnixMilli()), platform.DefaultDoubleClick)
@@ -381,6 +389,32 @@ func (t *Tester) send(ev platform.SurfaceEvent) {
 		return
 	}
 	t.settle()
+}
+
+// TouchBegin puts one finger down. It does not press a button until a
+// tap is complete. Use Advance to move the finger's clock.
+func (t *Tester) TouchBegin(x, y float32) { t.touchAt(platform.TouchBegan, x, y) }
+
+// TouchMove moves the finger. A swipe scrolls instead of clicking.
+func (t *Tester) TouchMove(x, y float32) { t.touchAt(platform.TouchMoved, x, y) }
+
+// TouchEnd lifts the finger, starting inertia if the finger was flicked.
+func (t *Tester) TouchEnd(x, y float32) { t.touchAt(platform.TouchEnded, x, y) }
+
+// TouchCancel interrupts the touch or stops the coasting it started.
+func (t *Tester) TouchCancel() { t.touchAt(platform.TouchCancelled, 0, 0) }
+
+func (t *Tester) touchAt(phase platform.TouchPhase, x, y float32) {
+	t.touch.Input(platform.TouchSample{
+		Phase: phase, ID: 1, X: float64(x), Y: float64(y), At: t.now,
+		Mods: platform.Modifiers(t.rt.mods),
+	}, t.rt.event)
+	if t.touch.Coasting() && t.rt.preferences().ReduceMotion {
+		t.touch.Cancel(t.rt.event)
+	}
+	if !t.paced {
+		t.settle()
+	}
 }
 
 // SetSize resizes the window.

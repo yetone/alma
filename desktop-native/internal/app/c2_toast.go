@@ -53,7 +53,7 @@ func (a *App) c2KeyedToastHere(key string, k toastKind, title, desc string) *toa
 // clear of the close button.
 func c2ToastTitlePad(it *toastItem) float32 {
 	if it.c2Close {
-		return 20
+		return touchDim(20, 0)
 	}
 	return 0
 }
@@ -65,13 +65,24 @@ func (a *App) c2ToastClose(c *ui.Context, p *theme.Palette, it *toastItem, fg ui
 	if !it.c2Close {
 		return
 	}
-	b := ui.ButtonBase(c.Key("c2-close")).Absolute().Right(8).Top(8).Size(20, 20).Radius(6).
+	size := touchDim(20, 44)
+	offset := touchDim(8, 4)
+	b := ui.ButtonBase(c.Key("c2-close")).Absolute().Right(offset).Top(offset).Size(size, size).Radius(touchDim(6, 10)).
 		Justify(ui.Center).AlignItems(ui.Center).Label("Close toast").Opacity(content)
-	op := mpToastCloseHover(b, p, b.Hovered() && !removed) // mp_tips.go: sonner fades it
+	op := mpToastCloseHover(b, p, (b.Hovered() || b.TouchHighlighted()) && !removed) // mp_tips.go: sonner fades it
 	b.Children(func() {
-		ui.Icon(c, siX).Size(12, 12).TextColor(fg).Opacity(op)
+		ui.Icon(c, siX).Size(touchDim(12, 18), touchDim(12, 18)).TextColor(fg).Opacity(op)
 	})
 	if b.Clicked() && !removed {
 		it.removed = c.Now()
 	}
+}
+
+// Unlike the small desktop close icon, the touch button can span two
+// lines. Keep the title, description and action clear of its whole column.
+func touchToastInset(it *toastItem) float32 {
+	if touchMode() && it.c2Close {
+		return 40
+	}
+	return 0
 }

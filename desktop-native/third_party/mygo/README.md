@@ -101,6 +101,26 @@ func main() {
 }
 ```
 
+### Touchscreens on macOS
+
+On macOS 27 or later, a native UI app can opt into direct finger input.
+Set `NSIsTouchNative` to true in the app's `Info.plist` and call
+`mygo.SetTouchScrolling(true)` before opening windows. After `WhenReady`,
+`mygo.HasTouchScreen()` reports a connected multi-touch display. Mouse clicks,
+trackpad gestures and embedded web views keep their usual input paths.
+
+A tap activates on release. Moving eight points scrolls the content and
+cancels the tap. Tap during a flick to stop it without activating a control.
+Hold for half a second and lift to open a context menu, or hold and drag
+to select text. Resize handles and sliders drag without a long press.
+Use `Element.TouchHighlighted()` for visual feedback and `Clicked()` for
+the action. On an open popover, call `panel.ConsumeOutsideTouch()` to
+let the first outside tap only dismiss it through `PressedOutside()`.
+Pass a separate sibling menu to `ConsumeOutsideTouch` as an argument.
+Keep checking `PressedOutside()` on both panels when deciding to close.
+In tests, `Tester.TouchBegin`, `TouchMove`, `TouchEnd`,
+`TouchCancel` and `Advance` exercise the same gesture logic.
+
 ## Getting started
 
 With [Go](https://go.dev/dl/) 1.27.3+ and [Bun](https://bun.sh), create an app

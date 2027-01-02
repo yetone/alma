@@ -640,7 +640,7 @@ func (a *App) sbGtdSelectHeader(c *ui.Context, p *theme.Palette) {
 			if all {
 				label = i18n.T("sidebar.gtd.deselectAll", "Deselect All")
 			}
-			b := ui.ButtonBase(c.Key("sbGtdAll")).Label(label)
+			b := sbShelfAction(ui.ButtonBase(c.Key("sbGtdAll")).Label(label))
 			hov := b.Hovered()
 			b.Children(func() {
 				t := ui.Text(c.Key("lbl"), label).FontSize(textXs).LineHeight(lhXs).TextColor(p.Primary).NoWrap()
@@ -660,7 +660,7 @@ func (a *App) sbGtdSelectHeader(c *ui.Context, p *theme.Palette) {
 			}
 		})
 		ui.Spacer(c)
-		x := ghostIcon{w: 19.5, radius: radiusXl, icon: 14, fg: p.Foreground}.build(c, p, sbIX, i18n.T("common.cancel", "Cancel"))
+		x := ghostIcon{w: sbTouchTarget(19.5), radius: radiusXl, icon: 14, fg: p.Foreground}.build(c, p, sbIX, i18n.T("common.cancel", "Cancel"))
 		if x.Clicked() {
 			a.sbLeaveSelect()
 		}
@@ -672,8 +672,11 @@ func (a *App) sbGtdBatchBar(c *ui.Context, p *theme.Palette) {
 	ui.Box(c.Key("sbGtdBatch")).Shrink(0).Padding(6.5).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Background(p.Muted.Alpha(0.5)).Children(func() {
 		label := i18n.T("sidebar.gtd.batchActions", "Batch Actions")
 		b := mgBtn(c.Key("btn"), p, btnOpt{V: btnOutline, Sm: true, Icon: luEllipsis, Label: label})
-		// A ContextMenuTrigger: only a right-click (or Ctrl-click) opens it.
-		if b.RightClicked() && len(a.sbSelectedIDs()) > 0 {
+		// This is a context menu trigger. Touch exposes it on a normal tap.
+		if touchMode() {
+			b.MinHeight(sbTouchButton)
+		}
+		if (b.RightClicked() || touchMode() && b.Clicked()) && len(a.sbSelectedIDs()) > 0 {
 			bb := b.Bounds()
 			x, y, _ := b.PointerPosition()
 			a.sb.menu = &sbMenuState{threadID: a.sbSelectedIDs()[0], x: bb.X + x, y: bb.Y + y, footer: true}
@@ -692,6 +695,9 @@ const sbGtdInset = 6.5
 func sbGtdItemH(it *sbGtdItem) float32 {
 	switch it.kind {
 	case sbGKSection:
+		if it.sec == "labels" {
+			return sbTouchTarget(30)
+		}
 		return 30
 	case sbGKHeader:
 		h := sbHeadH() + sbHeadUnder()
@@ -699,6 +705,8 @@ func sbGtdItemH(it *sbGtdItem) float32 {
 			h += sbNavSubGap
 		}
 		return h
+	case sbGKMore:
+		return touchDim(28, sbTouchButton+4)
 	case sbGKRow:
 		h, _, _, _ := p1DenRow()
 		return float32(math.Round(float64(h + 3.25)))
@@ -729,7 +737,18 @@ func (a *App) sbGtdItemView(c *ui.Context, p *theme.Palette, it *sbGtdItem) {
 		// Projects sits over the project tiles.
 		_, ps, _, _ := p1DenRow()
 		box := ui.Box(c.Key(it.key)).Grow(1).Justify(ui.End).Padding(0, sbGtdInset+ps, 4, sbGtdInset+ps)
+		if touchMode() && it.sec == "labels" {
+			box.PaddingY(0)
+		}
 		box.Children(func() {
+			if touchMode() && it.sec == "labels" {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+					sbSectionTitle(c, p, it.title)
+					ui.Spacer(c)
+					sbTouchMore(c, p, it.title, func(x, y float32) { a.sb.gtdMenu = &sbGtdMenuState{x: x, y: y} })
+				})
+				return
+			}
 			sbSectionTitle(c, p, it.title) // Magpie's .nav-gl
 		})
 		if it.sec == "labels" && box.RightClicked() {
@@ -763,7 +782,7 @@ func (a *App) sbGtdItemView(c *ui.Context, p *theme.Palette, it *sbGtdItem) {
 		// Under the titles, where the next one would start.
 		sbGtdRule(c, p, it)
 		_, ps, _, _ := p1DenRow()
-		b := ui.ButtonBase(c.Key(it.key)).Margin(0, sbGtdInset, 0, sbGtdRowX()).Height(24).PaddingX(ps).
+		b := ui.ButtonBase(c.Key(it.key)).Margin(0, sbGtdInset, 0, sbGtdRowX()).Height(sbTouchTarget(24)).PaddingX(ps).
 			Radius(mgRowRadius).AlignItems(ui.Center).Label(label)
 		fg := p.MutedForeground
 		if b.Hovered() {
@@ -849,7 +868,7 @@ func (a *App) sbGtdHeader(c *ui.Context, p *theme.Palette, it *sbGtdItem) {
 			}
 			if len(archIDs) > 0 {
 				lbl := i18n.T("sidebar.done.archiveAll", "Archive all")
-				ab := ui.ButtonBase(c.Key("gtd-arch-all")).Size(20, 20).Radius(radiusSm).
+				ab := ui.ButtonBase(c.Key("gtd-arch-all")).Size(sbTouchTarget(20), sbTouchTarget(20)).Radius(radiusSm).
 					AlignItems(ui.Center).Justify(ui.Center).Shrink(0).MarginStart(4).Label(lbl).Tooltip(lbl)
 				fg := p.MutedForeground
 				if ab.Hovered() {
@@ -857,7 +876,7 @@ func (a *App) sbGtdHeader(c *ui.Context, p *theme.Palette, it *sbGtdItem) {
 					fg = p.Foreground
 				}
 				o := float32(0)
-				if b.Hovered() || ab.Hovered() || it.open {
+				if touchMode() || b.Hovered() || ab.Hovered() || it.open {
 					o = 1
 				}
 				if o = ab.AnimateWith(hdsDimKey{}, o, 150*time.Millisecond, twEaseOut); o < 1 {
@@ -873,6 +892,11 @@ func (a *App) sbGtdHeader(c *ui.Context, p *theme.Palette, it *sbGtdItem) {
 		}
 		if it.count > 0 {
 			sbHeadCount(c, p, it.count).MarginStart(6)
+		}
+		if touchMode() && strings.HasPrefix(it.sec, "label-") {
+			archClicked = sbTouchMore(c, p, it.title, func(x, y float32) {
+				a.sb.gtdMenu = &sbGtdMenuState{labelID: it.sec[len("label-"):], x: x, y: y}
+			})
 		}
 	})
 	if b.Clicked() && !archClicked {
@@ -913,12 +937,12 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 		} else if it.nest.depth > 0 {
 			row.MarginStart(leadNestIndent(it.nest.depth, denGap)) // fork_nest.go
 		}
-		fold := false
+		fold, more := false, false
 		if !renaming && !sel {
 			a.w8ThreadDrag(row, id, title) // w8_dnd.go: threadDragProps
 		}
 		hovered := row.Hovered()
-		canArchive := (hovered || menuOpen) && !sel && !renaming && a.ux38CanArchive(t)
+		canArchive := !touchMode() && (hovered || menuOpen) && !sel && !renaming && a.ux38CanArchive(t)
 		unread := a.threadUnread(id) && !ux38Archived(t) // as the counts have it (lead_unread.go)
 		if !sel && a.sbGtdDropOn(row, it.sec) {
 			row.Shadow(0, 0, 0, 1.5, p.Primary.Alpha(0.5))
@@ -928,6 +952,8 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 		}
 		glide, under := a.sbGlideRow(row, active && !on)
 		switch {
+		case touchMode() && touchPressed(row):
+			row.Background(p.Primary.Alpha(.15))
 		case on:
 			row.Background(p.Primary.Alpha(0.2))
 		case under: // the list's sliding selection (mg_glide.go)
@@ -985,7 +1011,7 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 				autoMark()
 			}
 			var arrow func()
-			if it.nest.kids > 0 { // fork_nest.go: a source folds its forks
+			if it.nest.kids > 0 && !touchMode() { // fork_nest.go: a source folds its forks
 				arrow = func() {
 					var over bool
 					fold, over = a.sbNestFold(c, id, it.nest.kids, tfg)
@@ -1012,7 +1038,12 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 				}
 				lit.lightAll(a.sbDraftPen(c, p, id, 12))
 			}
-			if canArchive {
+			if touchMode() && !sel && !renaming {
+				if it.nest.kids > 0 {
+					fold, _ = a.sbNestFold(c, id, it.nest.kids, tfg)
+				}
+				more = a.sbTouchThreadEnd(c, p, id, title, unread, it.key)
+			} else if canArchive {
 				// The title's line height: the 22px button must not grow the row under the pointer.
 				ui.Row(c.Key("end")).Shrink(0).Height(16.25).AlignItems(ui.Center).Children(func() {
 					a.sbArchiveButton(c, p, t) // ux38_archive.go
@@ -1020,6 +1051,7 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 			}
 		})
 		switch {
+		case touchMode() && !sel && !renaming: // drawn in the row
 		case a.sbBusy(id):
 			ui.Row(c).Absolute().Right(sbHeadEnd).Top(0).Bottom(0).AlignItems(ui.Center).PassThrough().Children(func() {
 				p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs)
@@ -1029,7 +1061,7 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 				ui.Box(c).Size(6, 6).Radius(3).Background(a.ux26DotColor(p, id)).Tooltip(a.ux26DotTip(id))
 			})
 		}
-		if renaming || fold {
+		if renaming || fold || more {
 			return
 		}
 		if row.RightClicked() {
@@ -1173,7 +1205,7 @@ func (a *App) sbToggleLabel(ids []string, labelID string) {
 
 // sbLabelItem is a label menu item: the color dot and the name.
 func (a *App) sbLabelItem(c *ui.Context, p *theme.Palette, lb api.UISThreadLabel, trailing func()) ui.Element {
-	b := ui.ButtonBase(c.Key(lb.ID)).MinHeight(26).Radius(radiusSm).Padding(4.875, 6.5).Gap(6.5).AlignItems(ui.Center).Label(lb.Name).Margin(0, 0, 1.625, 0).FocusRing(false)
+	b := ui.ButtonBase(c.Key(lb.ID)).MinHeight(sbTouchTarget(26)).Radius(radiusSm).Padding(4.875, 6.5).Gap(6.5).AlignItems(ui.Center).Label(lb.Name).Margin(0, 0, 1.625, 0).FocusRing(false)
 	if b.Hovered() || b.FocusVisible() {
 		b.Background(p.Muted)
 	}
@@ -1277,6 +1309,7 @@ func (a *App) sbGtdMenu(c *ui.Context, p *theme.Palette) {
 				s.gtdMenu = nil
 			}
 		})
+		touchMenuCapture(panel, open)
 		if open && (panel.PressedOutside() || panel.OverlayShortcut(0, ui.KeyEscape)) {
 			s.gtdMenu = nil
 		}

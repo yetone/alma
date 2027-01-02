@@ -47,11 +47,12 @@ func (a *App) cvScrollButtonInner(c *ui.Context, p *theme.Palette, ts *threadSta
 	} else if unseen > 0 {
 		label = i18n.T("chat.followNewMessages", "Jump to {{count}} new", "count", unseen)
 	}
-	b := ui.ButtonBase(c.Key("cv-scroll-bottom")).Height(cvBtnSize).MinWidth(cvBtnSize).Radius(cvBtnSize / 2).Label(label).Tooltip(label).Justify(ui.Center).AlignItems(ui.Center)
+	size := touchDim(cvBtnSize, touchTarget)
+	b := ui.ButtonBase(c.Key("cv-scroll-bottom")).Height(size).MinWidth(size).Radius(size / 2).Label(label).Tooltip(label).Justify(ui.Center).AlignItems(ui.Center)
 	if !gen && unseen > 0 {
 		b.Padding(0, 12).Gap(5)
 	} else {
-		b.Width(cvBtnSize)
+		b.Width(size)
 	}
 	hovered := b.Hovered()
 	fg := p.Foreground.Alpha(0.8)
@@ -83,6 +84,9 @@ func (a *App) cvScrollButtonInner(c *ui.Context, p *theme.Palette, ts *threadSta
 	} else {
 		b.Background(bg).Border(1, border).Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25))
 	}
+	if b.TouchHighlighted() {
+		sc = .94
+	}
 	if sc = fadeValue(b, cvScaleKey{}, sc, cvBtnDur); sc != 1 {
 		b.TransformOrigin(0.5, 0.5).Scale(sc, sc)
 	}
@@ -91,7 +95,7 @@ func (a *App) cvScrollButtonInner(c *ui.Context, p *theme.Palette, ts *threadSta
 			// LoadingOrb: the native spinner stands in for the orb.
 			ui.Spinner(c).FontSize(textBody).TextColor(fg)
 		} else {
-			ui.Icon(c, cviArrowDown).Size(iconSize, iconSize).TextColor(fg)
+			ui.Icon(c, cviArrowDown).Size(touchDim(iconSize, 20), touchDim(iconSize, 20)).TextColor(fg)
 			if unseen > 0 {
 				ui.Text(c, itoa(unseen)).FontSize(textXs).LineHeight(lhXs).FontWeight(500).FontFeatures("tnum").TextColor(fg)
 			}

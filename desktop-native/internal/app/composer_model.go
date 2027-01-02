@@ -195,7 +195,9 @@ func (a *App) cmpModelItems(cur string) []cmpModelItem {
 	// Many providers or models: each provider (a router: each of its
 	// vendors) is one row whose models open beside it. A search lists every
 	// match as before (X: @Xezn_w).
-	cascade := q == "" && cmpCascade(len(order), len(list))
+	// Touch uses the existing foldable provider sections. A sideways
+	// submenu would obscure their rows and relies on pointer hover.
+	cascade := q == "" && !touchMode() && cmpCascade(len(order), len(list))
 	has := func(ms []*api.CmpModel) bool {
 		for _, m := range ms {
 			if m.Key() == cur {
@@ -305,8 +307,10 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 	}
 	const off = 4.0 // sideOffset 4
 	ui.PopoverBase(c, anchor, &shown, func(panel ui.Element) {
+		touchMenuCapture(panel, open)
 		panel.Margin(off, 0, 0, 0)
-		menuPanel(panel, p, 300).Padding(0)
+		width, room := pickerSize(c, anchor, 300, 364)
+		menuPanel(panel, p, width).Padding(0)
 		_, wh := c.Size()
 		ab := anchor.Bounds()
 		if h := panel.Bounds().H; h > 0 {
@@ -346,6 +350,17 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 		if a.cmp.modelHi >= len(sel) {
 			a.cmp.modelHi = max(len(sel)-1, 0)
 		}
+		// A tap opens at the selected model, even near the bottom of a
+		// long provider list. Reveal it once, never while the user scrolls.
+		tapped := touchMode() && anchor.Clicked() && !anchor.FocusVisible()
+		if tapped && cur != "" {
+			for j, i := range sel {
+				if m := items[i].m; m != nil && m.Key() == cur {
+					a.cmp.modelHi, a.cmp.modelKbd = j, true
+					break
+				}
+			}
+		}
 		// The pointer in the window, for the way to an open group's models.
 		px, py, ptrOK := panel.PointerPosition()
 		if ptrOK {
@@ -376,8 +391,8 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 			ui.Row(c).Padding(0, 9.75).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 				ui.Icon(c, luSearch).Size(13, 13).TextColor(p.Foreground).Opacity(0.5).Margin(0, 6.5, 0, 0).Shrink(0)
 				prev := a.cmp.modelQ
-				ui.TextInputBase(c, &a.cmp.modelQ).PlainSelection().TextColor(p.Foreground).AutoFocus().
-					Placeholder(i18n.T("chat.searchModels", "Search models…")).Grow(1).Height(32.5).
+				search := ui.TextInputBase(c, &a.cmp.modelQ).PlainSelection().TextColor(p.Foreground).
+					Placeholder(i18n.T("chat.searchModels", "Search models…")).Grow(1).Height(touchDim(32.5, touchTarget)).
 					Padding(9.75, 0).Background(ui.Transparent).BorderWidth(0).FontSize(textSm).LineHeight(lhSm).
 					OnTextKey(func(k ui.TextKey) bool {
 						if len(sel) == 0 && k.Key != ui.KeyEscape {
@@ -437,6 +452,12 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 						}
 						return true
 					})
+				// The shortcut still opens straight into search. A tap keeps
+				// the keyboard out of the way until search itself is tapped.
+				if !touchMode() || a.cmp.modelPres.entering && !tapped {
+					search.AutoFocus()
+				}
+				pickerClear(c, p, search, &a.cmp.modelQ)
 				if a.cmp.modelQ != prev {
 					a.cmp.modelHi = 0
 					a.cmpCloseSub()
@@ -463,6 +484,9 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 			kbd := a.cmp.modelKbd
 			a.cmp.modelKbd = false
 			listH := cmpModelListH(items)
+			if room > 0 {
+				listH = min(listH, max(touchTarget, room-touchTarget-5))
+			}
 			// A List, not a Scroll of every row: with a few hundred models
 			// (OpenRouter) building them all each frame made the picker lag.
 			a.cmp.modelRows = items
@@ -553,8 +577,8 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 				}
 				rc := c.Key(sec + it.m.Key())
 				ui.Column(rc).FillWidth().Padding(top, 3.25, bottom, 3.25).Children(func() {
-					row := a.cmpModelRow(rc, p, key, it, it.m.Key() == cur, i == hi && !a.cmp.modelInSub)
-					if row.Hovered() && !kbd {
+					row := a.cmpModelMenuRow(rc, p, key, it, it.m.Key() == cur, i == hi && !a.cmp.modelInSub)
+					if row.Hovered() && !kbd && !touchMode() {
 						leave()
 						for j, s := range sel {
 							if s == i && a.cmp.modelHi != j {
@@ -615,7 +639,7 @@ func cmpModelRowH(m *api.CmpModel) float32 {
 	if d, ok := m.Description.(string); ok && d != "" {
 		return 64
 	}
-	return 46
+	return touchDim(46, 52)
 }
 
 func cmpModelListH(items []cmpModelItem) float32 {
@@ -637,6 +661,8 @@ func cmpItemH(it *cmpModelItem) float32 {
 		return cmpModelRowH(it.m)
 	case it.group != "":
 		return 29
+	case touchMode() && it.pid != "":
+		return touchTarget
 	}
 	return 27
 }
@@ -731,6 +757,12 @@ func (a *App) cmpModelHeader(c *ui.Context, p *theme.Palette, it cmpModelItem) {
 		if b.Hovered() {
 			b.Background(p.Muted.Alpha(0.5))
 		}
+		if touchMode() {
+			b.Expanded(!it.collapsed)
+			if touchPressed(b) {
+				b.Background(p.Primary.Alpha(.22))
+			}
+		}
 		hdr = b
 	} else {
 		hdr = ui.Row(c).Padding(4.875, 6.5)
@@ -738,6 +770,9 @@ func (a *App) cmpModelHeader(c *ui.Context, p *theme.Palette, it cmpModelItem) {
 	if it.vsub {
 		// A vendor inside its router's models: under the provider, quieter.
 		hdr.Padding(4.875, 6.5, 1.625, 6.5+19.5)
+	}
+	if touchMode() && it.pid != "" {
+		hdr.Height(touchTarget).AlignItems(ui.Center)
 	}
 	hdr.Children(func() {
 		ui.Row(c).Height(16.5).Gap(6.5).Grow(1).AlignItems(ui.Center).Children(func() {
@@ -766,6 +801,23 @@ func (a *App) cmpModelHeader(c *ui.Context, p *theme.Palette, it cmpModelItem) {
 	})
 }
 
+func (a *App) cmpModelMenuRow(c *ui.Context, p *theme.Palette, key string, it cmpModelItem, selected, highlighted bool) ui.Element {
+	if touchMode() {
+		// Give the star its own, disjoint target. A tap on the star must
+		// never choose a model or dismiss the menu, even as favorites move.
+		var choice ui.Element
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
+			choice = a.cmpModelRow(c, p, key, it, selected, highlighted && !selected)
+			choice.Grow(1).Shrink(1).MinWidth(0).Radius(radiusMd)
+			pickerTouchChoice(choice, p, selected)
+			choice.MinHeight(cmpModelRowH(it.m))
+			a.cmpModelStar(c, p, it, true)
+		})
+		return choice
+	}
+	return a.cmpModelRow(c, p, key, it, selected, highlighted)
+}
+
 // cmpModelRow is one model: check, label with the star, then the
 // capability icons and the model id.
 func (a *App) cmpModelRow(c *ui.Context, p *theme.Palette, key string, it cmpModelItem, selected, highlighted bool) ui.Element {
@@ -777,9 +829,9 @@ func (a *App) cmpModelRow(c *ui.Context, p *theme.Palette, key string, it cmpMod
 	outer.Children(func() {
 		inner := ui.Row(c).Grow(1).Gap(6.5).Padding(4.875, 6.5).Radius(radiusSm).AlignItems(ui.Start)
 		switch {
-		case highlighted:
+		case highlighted && (!touchMode() || !touchPressed(outer)):
 			inner.Background(p.Muted.Alpha(0.5))
-		case selected:
+		case selected && !touchMode():
 			inner.Background(p.Muted.Alpha(0.6))
 		}
 		inner.Children(func() {
@@ -791,32 +843,8 @@ func (a *App) cmpModelRow(c *ui.Context, p *theme.Palette, key string, it cmpMod
 				ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).TextColor(p.PopoverForeground).
 						TextAlign(ui.Start).MaxLines(1).Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
-					tip := i18n.T("chat.modelPicker.favorite", "Add to favorites")
-					if it.starred {
-						tip = i18n.T("chat.modelPicker.unfavorite", "Remove from favorites")
-					}
-					sb := ui.ButtonBase(c).Padding(1.625).Radius(radiusXs).Shrink(0).Label(tip)
-					fg := p.MutedForeground.Alpha(0.7)
-					if it.starred {
-						fg = p.MutedForeground
-					}
-					if sb.Hovered() {
-						fg = p.Foreground
-					}
-					o := float32(0)
-					if it.starred || hovered {
-						o = 1
-					}
-					sb.Opacity(fadeValue(sb, cmpStarKey{}, o, hoverDuration)).Children(func() {
-						ic := luStar
-						if it.starred {
-							ic = provStarFilled
-						}
-						ui.Icon(c, ic).Size(11.375, 11.375).TextColor(fg)
-					})
-					if sb.Clicked() {
-						starClicked = true
-						a.provToggleFavorite(m.Key())
+					if !touchMode() {
+						starClicked = a.cmpModelStar(c, p, it, hovered)
 					}
 				})
 				if d, ok := m.Description.(string); ok && d != "" {
@@ -834,6 +862,47 @@ func (a *App) cmpModelRow(c *ui.Context, p *theme.Palette, key string, it cmpMod
 		a.cmpPickModel(key, m.Key())
 	}
 	return outer
+}
+
+func (a *App) cmpModelStar(c *ui.Context, p *theme.Palette, it cmpModelItem, hovered bool) bool {
+	tip := i18n.T("chat.modelPicker.favorite", "Add to favorites")
+	if it.starred {
+		tip = i18n.T("chat.modelPicker.unfavorite", "Remove from favorites")
+	}
+	sb := ui.ButtonBase(c).Padding(1.625).Radius(radiusXs).Shrink(0).Label(tip)
+	fg := p.MutedForeground.Alpha(0.7)
+	if it.starred {
+		fg = p.MutedForeground
+	}
+	if sb.Hovered() {
+		fg = p.Foreground
+	}
+	size := float32(11.375)
+	if touchMode() {
+		size = 18
+		sb.Size(touchTarget, touchTarget).Radius(radiusMd).Role(ui.RoleToggleButton).Checked(it.starred)
+		if touchPressed(sb) {
+			sb.Background(p.Primary.Alpha(.22))
+		}
+	} else {
+		o := float32(0)
+		if it.starred || hovered {
+			o = 1
+		}
+		sb.Opacity(fadeValue(sb, cmpStarKey{}, o, hoverDuration))
+	}
+	sb.Children(func() {
+		ic := luStar
+		if it.starred {
+			ic = provStarFilled
+		}
+		ui.Icon(c, ic).Size(size, size).TextColor(fg)
+	})
+	if sb.Clicked() {
+		a.provToggleFavorite(it.m.Key())
+		return true
+	}
+	return false
 }
 
 // cmpCapIcons is the model's capabilities: h-3 icons and its context

@@ -380,6 +380,8 @@
         "askAnything": "무엇이든 물어보세요 — @로 파일, /로 명령",
         "expandComposer": "Composer 펼치기",
         "collapseComposer": "Composer 접기",
+        "touchHideKeyboard": "키보드 숨기기",
+        "touchShowKeyboard": "키보드 표시",
         "addMenu": "파일 추가 및 기타",
         "scheduledSend": {
             "menu": "보내기 예약…",

@@ -380,6 +380,8 @@
         "askAnything": "Ask anything — @ for files, / for commands",
         "expandComposer": "Expand the message box",
         "collapseComposer": "Collapse the message box",
+        "touchHideKeyboard": "Hide keyboard",
+        "touchShowKeyboard": "Show keyboard",
         "addMenu": "Add files and more",
         "scheduledSend": {
             "menu": "Schedule a send…",

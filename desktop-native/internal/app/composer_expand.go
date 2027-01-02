@@ -152,7 +152,7 @@ func (a *App) cmpExpandHeight(c *ui.Context, ta ui.Element, key string, base flo
 // it is opened. top is the text area's own inside box, which c builds.
 func (a *App) cmpExpandButton(c *ui.Context, p *theme.Palette, box, card, ta ui.Element, key string, top float32) {
 	open := a.cmpExpanded(key)
-	o := box.AnimateWith(cmpExpandShowKey{}, boolf(open || card.Hovered() || ta.LayoutBounds().H >= cmpExpandTall), cmpExpandShowD, hdcEaseOut)
+	o := box.AnimateWith(cmpExpandShowKey{}, boolf(touchMode() || open || card.Hovered() || ta.LayoutBounds().H >= cmpExpandTall), cmpExpandShowD, hdcEaseOut)
 	if o == 0 {
 		return
 	}
@@ -160,7 +160,33 @@ func (a *App) cmpExpandButton(c *ui.Context, p *theme.Palette, box, card, ta ui.
 	if open {
 		icon, label = apIMinimize2, i18n.T("chat.collapseComposer", "Collapse the message box")+" (Esc)"
 	}
-	b := ghostIcon{w: cmpExpandBtn, radius: radiusSm, icon: 11.4, fg: p.MutedForeground.Alpha(.8), hoverFg: p.Foreground}.build(c.Key("cmp-expand"), p, icon, label)
+	if touchMode() {
+		top = 0
+		// KeepFocus lets the click observe the editor's original focus. Moving
+		// focus to a non-editor dismisses the input context without sending Return
+		// or changing the selection, the edited draft, or the system's preferences.
+		focused := ta.Focused()
+		tip := i18n.T("chat.touchShowKeyboard", "Show keyboard")
+		if focused {
+			tip = i18n.T("chat.touchHideKeyboard", "Hide keyboard")
+		}
+		kb := ghostIcon{w: 44, radius: 12, icon: 19, fg: p.MutedForeground.Alpha(.82), hoverFg: p.Foreground}.build(c.Key("touch-keyboard"), p, piKeyboard, tip)
+		kb.Absolute().Top(0).Right(53).KeepFocus()
+		if focused {
+			kb.Children(func() {
+				ui.Icon(c.Key("down"), luChevronDown).Size(12, 12).Absolute().Bottom(3).Left(16).TextColor(p.MutedForeground).PassThrough()
+			})
+		}
+		if kb.Clicked() {
+			if focused {
+				kb.Focus()
+			} else {
+				ta.Focus()
+			}
+			c.Invalidate()
+		}
+	}
+	b := ghostIcon{w: touchDim(cmpExpandBtn, 44), radius: touchDim(radiusSm, 12), icon: touchDim(11.4, 17), fg: p.MutedForeground.Alpha(.8), hoverFg: p.Foreground}.build(c.Key("cmp-expand"), p, icon, label)
 	b.Absolute().Top(top).Right(4.9).Opacity(o)
 	if b.Clicked() {
 		a.cmpSetExpanded(key, !open)

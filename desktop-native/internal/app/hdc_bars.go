@@ -51,6 +51,10 @@ type hdcPromptSt struct {
 	// cursor. kbScroll brings that row into the list's view once.
 	kb       int
 	kbScroll bool
+	// A new question needs fresh touch targets even when its option
+	// numbers and labels match the last one.
+	touchAsk *herdr.PendingPrompt
+	touchSeq uint64
 }
 
 // hdcPromptKbRow is the row the keyboard is on: the one ↑/↓ moved to, else
@@ -998,7 +1002,26 @@ func (a *App) hdcPromptBanner(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, on
 	if p.Dark {
 		bg = p.Foreground.Alpha(.04)
 	}
-	banner := ui.Column(c.Key("hdc-prompt")).FillWidth().Gap(6.5).Radius(14).Background(bg).
+	var banner ui.Element
+	if touchMode() {
+		// One scroll area for the question, command, notes and answers.
+		// Keep room for the composer even in a split or short pane.
+		_, height := c.Size()
+		if ps.chatH > 0 {
+			height = min(height, ps.chatH)
+		}
+		if pr.touchAsk != prompt {
+			if !herdr.IsSameAsk(pr.touchAsk, prompt) {
+				pr.touchSeq++
+			}
+			pr.touchAsk = prompt
+		}
+		banner = ui.Scroll(c.Key(hdcTouchAskKey{pr.gen, pr.touchSeq})).
+			MaxHeight(max(126, min(620, .67*height, height-168)))
+	} else {
+		banner = ui.Column(c.Key("hdc-prompt"))
+	}
+	banner.FillWidth().Gap(6.5).Radius(14).Background(bg).
 		Shadow(0, 0, 0, .5, p.Border).Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, .04)).Padding(9.75, 4.875, 4.875, 4.875)
 	// ↑/↓ walk the choices from a focused one too (Tab); from an empty
 	// composer they come through ux1HerdrPromptKey.
@@ -1021,17 +1044,15 @@ func (a *App) hdcPromptBanner(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, on
 					ui.Text(c.Key("header"), *prompt.Header).FontSize(12).FontWeight(600).LineHeight(1.4).
 						TextColor(p.MutedForeground).SingleLine().Ellipsis("…").TextAlign(ui.Start)
 				}
-				ui.Text(c.Key("text"), q).FontSize(13.5).LineHeight(1.4).TextColor(p.Foreground).FillWidth().TextAlign(ui.Start)
+				ui.Text(c.Key("text"), q).FontSize(touchDim(13.5, 15)).LineHeight(1.4).TextColor(p.Foreground).FillWidth().TextAlign(ui.Start)
 			})
 			if prompt != nil && prompt.Cancel {
-				if (ghostIcon{w: 19.5, radius: radiusMd, icon: 11.375, fg: p.MutedForeground.Alpha(.7), hoverFg: p.Foreground}).
-					build(c.Key("cancel"), p, hdciX, i18n.T("herdr.prompt.cancel", "Cancel (Esc)")).Clicked() {
+				if hdcPromptIcon(c.Key("cancel"), p, hdciX, i18n.T("herdr.prompt.cancel", "Cancel (Esc)")).Clicked() {
 					a.hdcPromptEsc(ps, prompt)
 				}
 			}
 			label := i18n.T("herdr.pane.showScreen", "Show terminal")
-			if (ghostIcon{w: 19.5, radius: radiusMd, icon: 11.375, fg: p.MutedForeground.Alpha(.7), hoverFg: p.Foreground}).
-				build(c.Key("screen"), p, hdciScanText, label).Clicked() {
+			if hdcPromptIcon(c.Key("screen"), p, hdciScanText, label).Clicked() {
 				pr.showScreen = true
 			}
 		})
@@ -1059,12 +1080,24 @@ func (a *App) hdcPromptBanner(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, on
 			}
 			maxH = min(maxH, 34*8.5)
 			ui.Column(c.Key("opts")).FillWidth().Children(func() {
-				ui.Scroll(c.Key("opts-scroll")).FillWidth().MaxHeight(maxH).Children(func() {
+				var list ui.Element
+				if touchMode() {
+					// Leave a non-interactive gap between adjacent decisions.
+					list = ui.Column(c.Key("choices")).Gap(8).Padding(3, 4)
+				} else {
+					list = ui.Scroll(c.Key("opts-scroll")).MaxHeight(maxH)
+				}
+				list.FillWidth().Children(func() {
 					if prompt.MoreAbove > 0 {
 						a.hdcPromptMore(c.Key("more-above"), p, ps, prompt, -prompt.MoreAbove)
 					}
 					for i := range prompt.Options {
-						a.hdcPromptOption(c.Key("o-"+prompt.Options[i].Number), p, ps, prompt, i, onChat)
+						o := prompt.Options[i]
+						key := "o-" + o.Number
+						if touchMode() {
+							key += "\x00" + o.Label
+						}
+						a.hdcPromptOption(c.Key(key), p, ps, prompt, i, onChat)
 					}
 					if prompt.MoreBelow > 0 {
 						a.hdcPromptMore(c.Key("more-below"), p, ps, prompt, prompt.MoreBelow)
@@ -1079,6 +1112,9 @@ func (a *App) hdcPromptBanner(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, on
 					}
 					b := hdcPrimaryBtn(c.Key("submit"), p, label, pr.submitting, !ready || pr.submitting)
 					b.Margin(4.875, 4.875, 1.625, 4.875)
+					if touchMode() {
+						b.Height(touchTarget).MinWidth(touchTarget).Margin(10, 4, 3, 4)
+					}
 					if b.Clicked() && ready && !pr.submitting {
 						a.hdcPromptSubmit(ps, prompt)
 					}
@@ -1099,15 +1135,17 @@ func (a *App) hdcPromptBanner(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, on
 		})
 }
 
-func (a *App) hdcPromptOption(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, prompt *herdr.PendingPrompt, index int, onChat func()) {
-	pr := &ps.prompt
-	o := prompt.Options[index]
-	if o.Value != "" {
-		a.hdcPromptField(c, p, ps, prompt, index)
-		return
-	}
-	editing := pr.editing == o.Number
-	row := ui.ButtonBase(c).FillWidth().MinHeight(34).AlignItems(ui.Center).Gap(9.75).Radius(6.5).Padding(4.875, 9.75).Label(o.Label)
+type hdcTouchAskKey struct {
+	gen int
+	seq uint64
+}
+
+func hdcPromptIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string) ui.Element {
+	return (ghostIcon{w: touchDim(19.5, touchTarget), radius: radiusMd, icon: touchDim(11.375, 18),
+		fg: p.MutedForeground.Alpha(touchDim(.7, 1)), hoverFg: p.Foreground}).build(c, p, icon, label)
+}
+
+func (pr *hdcPromptSt) styleOption(row ui.Element, p *theme.Palette, o herdr.PromptOption, index int) ui.Color {
 	fg, bg := p.Foreground.Alpha(.8), ui.Transparent
 	at := hdcPromptKbRow(pr) == index
 	if at && pr.kbScroll {
@@ -1120,16 +1158,43 @@ func (a *App) hdcPromptOption(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, pr
 	case row.Hovered() || row.Focused():
 		bg = p.Foreground.Alpha(.03)
 	}
+	if touchMode() {
+		row.MinHeight(52).Padding(8, 10).Radius(10)
+		bg = p.Foreground.Alpha(.04)
+		if at || row.Focused() {
+			bg = p.Foreground.Alpha(.09)
+		}
+		if o.Checked != nil {
+			row.Role(ui.RoleCheckBox).Checked(pr.effectiveChecked(o))
+		}
+		if touchPressed(row) {
+			bg = p.Foreground.Alpha(.18)
+		}
+	}
 	row.Background(bg).Transition(colorFade(hoverDuration))
+	return fg
+}
+
+func (a *App) hdcPromptOption(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, prompt *herdr.PendingPrompt, index int, onChat func()) {
+	pr := &ps.prompt
+	o := prompt.Options[index]
+	if o.Value != "" {
+		a.hdcPromptField(c, p, ps, prompt, index)
+		return
+	}
+	editing := pr.editing == o.Number
+	row := ui.ButtonBase(c).FillWidth().MinHeight(34).AlignItems(ui.Center).Gap(9.75).Radius(6.5).Padding(4.875, 9.75).Label(o.Label)
+	fg := pr.styleOption(row, p, o, index)
 	row.Children(func() {
 		if !prompt.Bare {
 			ui.Text(c, o.Number).FontSize(12).FontFeatures("tnum").TextColor(p.MutedForeground.Alpha(.6)).Width(hdcPromptNumW(prompt)).Shrink(0)
 		}
 		if o.Checked != nil {
+			size := touchDim(11.375, 18)
 			if pr.effectiveChecked(o) {
-				ui.Icon(c, hdciSquareCheck).Size(11.375, 11.375).TextColor(p.Primary).Shrink(0)
+				ui.Icon(c, hdciSquareCheck).Size(size, size).TextColor(p.Primary).Shrink(0)
 			} else {
-				ui.Icon(c, hdciSquare).Size(11.375, 11.375).TextColor(p.MutedForeground).Shrink(0)
+				ui.Icon(c, hdciSquare).Size(size, size).TextColor(p.MutedForeground).Shrink(0)
 			}
 		}
 		if editing {
@@ -1139,6 +1204,9 @@ func (a *App) hdcPromptOption(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, pr
 			}
 			in := ui.TextInputBase(c.Key("edit"), &pr.draft).AutoFocus().Grow(1).MinWidth(0).FontSize(13.5).
 				TextColor(p.Foreground).Placeholder(ph).PlaceholderColor(p.MutedForeground.Alpha(.7))
+			if touchMode() {
+				in.MinHeight(touchTarget).FontSize(15)
+			}
 			focused := in.Focused()
 			switch {
 			case in.Submitted():
@@ -1152,7 +1220,7 @@ func (a *App) hdcPromptOption(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, pr
 		} else {
 			// What the choice means, under it, from the transcript.
 			ui.Column(c.Key("label")).Grow(1).MinWidth(0).Gap(1.625).Children(func() {
-				ui.Text(c.Key("l"), o.Label).FontSize(13.5).TextColor(fg).FillWidth().TextAlign(ui.Start)
+				ui.Text(c.Key("l"), o.Label).FontSize(touchDim(13.5, 15)).TextColor(fg).FillWidth().TextAlign(ui.Start)
 				if o.Detail != "" {
 					ui.Text(c.Key("d"), o.Detail).FontSize(12).LineHeight(1.4).MaxLines(4).Ellipsis("…").
 						TextColor(p.MutedForeground).FillWidth().TextAlign(ui.Start)
@@ -1187,8 +1255,13 @@ func (a *App) hdcPromptMore(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, prom
 	row := ui.ButtonBase(c).FillWidth().MinHeight(34).AlignItems(ui.Center).Gap(9.75).Radius(6.5).Padding(4.875, 9.75)
 	label := i18n.T("herdr.prompt.more", "{{count}} more", "count", itoa(max(by, -by)))
 	row.Label(label)
+	if touchMode() {
+		row.MinHeight(52)
+	}
 	bg := ui.Transparent
-	if row.Hovered() || row.Focused() {
+	if touchMode() && touchPressed(row) {
+		bg = p.Foreground.Alpha(.18)
+	} else if row.Hovered() || row.Focused() {
 		bg = p.Foreground.Alpha(.03)
 	}
 	row.Background(bg).Transition(colorFade(hoverDuration))
@@ -1266,14 +1339,17 @@ func hdcPromptContext(c *ui.Context, p *theme.Palette, pr *hdcPromptSt, ctx *her
 			fold := hdcCmdRows(shown) > hdcCmdFold
 			open := fold && pr.cmdOpen == cmd
 			wrap := ui.Box(c.Key("cmd")).FillWidth()
+			if touchMode() {
+				wrap.MinHeight(touchTarget)
+			}
 			hover := wrap.Hovered()
 			wrap.Children(func() {
 				foldPart(c, "cmd-fold", open, hdcCmdFold*12.5*1.5, func(whole, _ bool) {
 					box := ui.Box(c.Key("cmd-box"))
-					if whole {
+					if whole && !touchMode() {
 						box = ui.Scroll(c.Key("cmd-scroll")).MaxHeight(maxH)
 					}
-					box.FillWidth().Padding(0, 22.75, 0, 0).Children(func() {
+					box.FillWidth().Padding(0, touchDim(22.75, touchTarget+touchGap), 0, 0).Children(func() {
 						t := ui.Text(c.Key("t"), shown).Font(theme.FontMono).FontSize(12.5).LineHeight(1.5).
 							TextColor(p.Foreground.Alpha(.8)).TextAlign(ui.Start).FillWidth().Selectable()
 						if fold && !whole {
@@ -1281,9 +1357,12 @@ func hdcPromptContext(c *ui.Context, p *theme.Palette, pr *hdcPromptSt, ctx *her
 						}
 					})
 				})
-				cp := ghostIcon{w: 19.5, radius: radiusMd, icon: 9.75, fg: p.Foreground, hoverFg: p.Foreground}.
+				cp := ghostIcon{w: touchDim(19.5, touchTarget), radius: radiusMd, icon: touchDim(9.75, 17), fg: p.Foreground, hoverFg: p.Foreground}.
 					build(c.Key("copy"), p, hdciCopy, i18n.T("common.copy", "Copy"))
-				cp.Absolute().Top(-1.625).Right(0).Opacity(fadeValue(cp, dimKey{}, boolf(hover), hoverDuration))
+				cp.Absolute().Top(touchDim(-1.625, 0)).Right(0)
+				if !touchMode() {
+					cp.Opacity(fadeValue(cp, dimKey{}, boolf(hover), hoverDuration))
+				}
 				if cp.Clicked() {
 					c.WriteClipboard(cmd)
 				}
@@ -1294,6 +1373,10 @@ func hdcPromptContext(c *ui.Context, p *theme.Palette, pr *hdcPromptSt, ctx *her
 					label = strings.ReplaceAll(i18n.T("herdr.prompt.showAll", "Show all {{count}} lines"), "{{count}}", itoa(strings.Count(shown, "\n")+1))
 				}
 				b := ui.ButtonBase(c.Key("fold")).AlignSelf(ui.Start).AlignItems(ui.Center).Gap(3.25).Radius(radiusMd).Padding(1.625, 0).Label(label)
+				if touchMode() {
+					b.MinHeight(touchTarget).MinWidth(touchTarget).PaddingX(6)
+					pickerHighlight(b, p, b.Hovered())
+				}
 				fg := p.MutedForeground
 				if b.Hovered() || b.Focused() {
 					fg = p.Foreground
@@ -1312,7 +1395,13 @@ func hdcPromptContext(c *ui.Context, p *theme.Palette, pr *hdcPromptSt, ctx *her
 			}
 		}
 		if ctx.Raw != nil {
-			ui.Scroll(c.Key("raw")).FillWidth().MaxHeight(min(maxH, 12*12*1.5)).Children(func() {
+			var raw ui.Element
+			if touchMode() {
+				raw = ui.Column(c.Key("raw"))
+			} else {
+				raw = ui.Scroll(c.Key("raw")).MaxHeight(min(maxH, 12*12*1.5))
+			}
+			raw.FillWidth().Children(func() {
 				ui.Text(c, strings.ReplaceAll(*ctx.Raw, "\t", "    ")).Font(theme.FontMono).FontSize(12).LineHeight(1.5).
 					TextColor(p.MutedForeground).TextAlign(ui.Start).FillWidth().Selectable()
 			})

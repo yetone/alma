@@ -72,7 +72,7 @@ func (a *App) tbStrip(c *ui.Context, p *theme.Palette, navShown bool) {
 	}
 	t := a.threadByID(a.current)
 	ts := a.states[a.current]
-	row := ui.Row(c.Key("tb-strip")).Grow(1).MinWidth(0).Height(iconBtn).AlignItems(ui.Center).Gap(8).
+	row := ui.Row(c.Key("tb-strip")).Grow(1).MinWidth(0).Height(touchTitleSize(iconBtn)).AlignItems(ui.Center).Gap(8).
 		MarginEnd(a.tbStripEnd())
 	if qq2006On() {
 		row.Height(28).AlignItems(ui.End)
@@ -83,8 +83,8 @@ func (a *App) tbStrip(c *ui.Context, p *theme.Palette, navShown bool) {
 	rowR := row.Bounds()
 	rowW, laid := rowR.W, rowR.H > 0 // a pane dragged over the row leaves it no width at all
 	row.Children(func() {
-		sliver := laid && rowW < cvCrumbTitle+8+tbToolW // beside a panel dragged this wide: the title alone
-		a.cvCrumb(c, p, t, !laid || rowW >= cvCrumbTitle+8+tbToolW+48, sliver)
+		sliver := laid && rowW < cvCrumbTitle+8+touchTitleSize(tbToolW) // beside a panel dragged this wide: the title alone
+		a.cvCrumb(c, p, t, !laid || rowW >= cvCrumbTitle+8+touchTitleSize(tbToolW)+48, sliver)
 		ui.Box(c).Grow(1).MinWidth(0)
 		// Alma's own conversation has Chat | Today in the middle
 		// (cvTitleCenter): its meta and tools stay right of it, the meta
@@ -101,12 +101,12 @@ func (a *App) tbStrip(c *ui.Context, p *theme.Palette, navShown bool) {
 			if laid {
 				fit = rowW - cvCrumbMinW - 2*8
 				if !a.artS().open {
-					fit -= 8 + tbToolW // "…"
+					fit -= 8 + touchTitleSize(tbToolW) // "…"
 				}
 				fit = max(0, fit)
 			}
 			metaW = a.tbMeta(c, p, t, ts, fit)
-		} else if a.td.metaW+8+13+2*tbToolW <= avail {
+		} else if a.td.metaW+8+13+2*touchTitleSize(tbToolW) <= avail {
 			meta := ui.Row(c.Key("tb-meta")).Shrink(0).AlignItems(ui.Center)
 			meta.Children(func() { a.cvMeta(c, p, t != nil && t.IsIncognito, ts) })
 			metaW = meta.Bounds().W
@@ -355,8 +355,13 @@ func (a *App) tbTools(c *ui.Context, p *theme.Palette, room float32) {
 	fit := len(tabs)
 	if room >= 0 {
 		// the divider, then each button; "…" is always there
-		n := int((room - 13 - tbToolW) / (tbToolW + tbToolGap))
+		n := int((room - 13 - touchTitleSize(tbToolW)) / (touchTitleSize(tbToolW) + tbToolGap))
 		fit = max(0, min(fit, n))
+	}
+	if touchMode() && !s.railPinned {
+		// Unpinned tools live in More. A touch has no hover phase to
+		// reveal otherwise invisible buttons.
+		fit = 0
 	}
 	if s.stripFit != fit+1 {
 		s.stripFit = fit + 1
@@ -375,7 +380,7 @@ func (a *App) tbTools(c *ui.Context, p *theme.Palette, room float32) {
 	if qq2006On() {
 		grp.Margin(0, 0, 2, 0)
 	}
-	if !s.railPinned {
+	if !touchMode() && !s.railPinned {
 		a.artPeekHover(c, s, grp.Hovered() || s.stripMenuOpen, "strip")
 	}
 	var rects []ui.Rect
@@ -427,8 +432,11 @@ func (a *App) tbMore(c *ui.Context, p *theme.Palette, s *artState, folded []artT
 		item := func(key string, label string, body func(fg ui.Color)) bool {
 			row := ui.ButtonBase(c.Key(key)).FillWidth().Padding(4.875, 6.5).Gap(6.5).
 				Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Start).Label(label)
+			if touchMode() {
+				row.MinHeight(touchTarget).Padding(7, 12).Radius(10)
+			}
 			fg := p.MutedForeground
-			if row.Hovered() {
+			if row.Hovered() || row.TouchHighlighted() {
 				fg = p.Foreground
 				row.Background(rowHover(p))
 			}
@@ -437,7 +445,7 @@ func (a *App) tbMore(c *ui.Context, p *theme.Palette, s *artState, folded []artT
 			row.Children(func() { body(fg) })
 			return row.Clicked() && open
 		}
-		panel.Children(func() {
+		items := func() {
 			for _, t := range folded {
 				if item("tb-fold-"+t.id, t.title(), func(fg ui.Color) { a.artTabBody(c, p, s, t, false, fg) }) {
 					if _, plug := plpTabPanel(t.id); plug {
@@ -464,7 +472,17 @@ func (a *App) tbMore(c *ui.Context, p *theme.Palette, s *artState, folded []artT
 				artPrefSet("alma:artifact-rail-pinned", s.railPinned)
 				s.stripMenuOpen = false
 			}
-		})
+		}
+		if touchMode() {
+			ww, wh := c.Size()
+			panel.Width(min(float32(270), ww-24)).MinWidth(0).Radius(15).Padding(5)
+			panel.Children(func() {
+				ui.Scroll(c.Key("tb-more-scroll")).FillWidth().MaxHeight(max(100, wh-b.Bounds().Y-b.Bounds().H-36)).Children(items)
+			})
+		} else {
+			panel.Children(items)
+		}
+		touchMenuCapture(panel, open, b)
 		if open && (panel.PressedOutside() || panel.OverlayShortcut(0, ui.KeyEscape)) {
 			s.stripMenuOpen = false
 		}

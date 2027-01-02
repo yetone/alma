@@ -223,6 +223,7 @@ type App struct {
 	modelMenuOpen bool
 	cmp           cmpState // the composer (composer_state.go)
 	modelFilter   string
+	touchCheck    touchAction
 	msgMenu       string
 	// Presences keep each menu built through its exit animation.
 	menuShown          threadMenuState

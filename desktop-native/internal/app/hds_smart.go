@@ -378,7 +378,7 @@ func (a *App) hdsSmartCatHeader(c *ui.Context, p *theme.Palette, sel hdsSel, hos
 				hdsStatusDot(c, p, herdr.StatusDone)
 			}
 		}
-		if !hov || isUncat {
+		if !touchMode() && !hov || isUncat {
 			sbHeadCount(c, p, len(units)).MarginStart(6)
 			return
 		}

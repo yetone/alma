@@ -433,6 +433,9 @@ func (a *App) cmpAttachments(c *ui.Context, p *theme.Palette, key string) {
 func (a *App) cmpAttChip(c *ui.Context, p *theme.Palette, key string, at *cmpAtt) {
 	chip := ui.ButtonBase(c).Radius(radiusXl).Background(p.Muted.Alpha(0.6)).Border(1, p.Border.Alpha(0.5)).
 		Padding(4.875, 26, 4.875, 6.5).Gap(6.5).AlignItems(ui.Center).MaxWidth(162.5).Label(at.name)
+	if touchMode() {
+		chip.MinHeight(50).PaddingEnd(50).MaxWidth(214)
+	}
 	preview := at.filePath != "" && !cmpBitmap(at.mediaType) // previewPath: documents only (an appshot is an image with a path)
 	if preview {
 		chip.Tooltip(i18n.T("chat.endResource.reviewInSidebar", "Review in sidebar"))
@@ -481,6 +484,9 @@ func (a *App) cmpAttChip(c *ui.Context, p *theme.Palette, key string, at *cmpAtt
 		})
 		x := ui.ButtonBase(c).Absolute().Right(4.875).Top(0).Bottom(0).Width(19.5).Height(19.5).Margin(0).Radius(9.75).
 			Justify(ui.Center).AlignItems(ui.Center).Label(i18n.T("common.remove", "Remove"))
+		if touchMode() {
+			x.Size(44, 44).Top(2).Right(1).Radius(12)
+		}
 		if x.Hovered() {
 			x.Background(p.MutedForeground.Alpha(0.2))
 		}

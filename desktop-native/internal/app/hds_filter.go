@@ -140,7 +140,7 @@ func (a *App) hdsHeader(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	if ws == nil {
 		return
 	}
-	ui.Row(c.Key("hds-space")).Shrink(0).Height(28).Margin(0, 8, 4, 8).AlignItems(ui.Center).Children(func() {
+	ui.Row(c.Key("hds-space")).Shrink(0).Height(sbTouchTarget(28)).Margin(0, 8, 4, 8).AlignItems(ui.Center).Children(func() {
 		a.hdsHeaderName(c, p, sel, ws)
 	})
 }
@@ -151,7 +151,7 @@ func (a *App) hdsHeaderName(c *ui.Context, p *theme.Palette, sel hdsSel, ws *her
 	// The icon stands in the rows' icon column and the name on their text.
 	const over = (hdsRowMarkW - hdsRowAgentW) / 2.0
 	hdsWsMark(c, p, a.hdsWsLookOf(sel, ws.ID), hdsRowMarkW, 1).Margin(0, w3Num(9, 8)-over-6, 0, hdsRowMarkX-over)
-	b := ui.ButtonBase(c.Key("hds-space-btn")).Height(26).MinWidth(0).Shrink(1).Gap(4).Radius(mgRowRadius).Padding(0, 6).AlignItems(ui.Center).
+	b := ui.ButtonBase(c.Key("hds-space-btn")).Height(sbTouchTarget(26)).MinWidth(0).Shrink(1).Gap(4).Radius(mgRowRadius).Padding(0, 6).AlignItems(ui.Center).
 		Label(label)
 	if b.Hovered() || s.spaceMenu {
 		b.Background(sbHoverFill(p))
@@ -294,7 +294,13 @@ func (a *App) hdsMenuWithSubs(c *ui.Context, p *theme.Palette, id string, anchor
 	at := anchor.Bounds()
 	ui.Overlay(c, func() {
 		ww, wh := c.Size()
-		panel := menuPanel(ui.Column(c.Key(id)), p, hdsFilterMenuW).Absolute().Role(ui.RoleMenu)
+		var panel ui.Element
+		if touchMode() {
+			panel = ctxMenuPanel(c, id, p, hdsFilterMenuW)
+		} else {
+			panel = menuPanel(ui.Column(c.Key(id)), p, hdsFilterMenuW)
+		}
+		panel.Absolute().Role(ui.RoleMenu)
 		x, ox := at.X, float32(0)
 		if end {
 			x, ox = at.X+at.W-hdsFilterMenuW, 1
@@ -326,6 +332,7 @@ func (a *App) hdsMenuWithSubs(c *ui.Context, p *theme.Palette, id string, anchor
 			m1SubGone(id)
 		}
 		hover.panel(sub)
+		touchMenuCapture(panel, o, anchor, sub)
 		if o && panel.OverlayShortcut(0, ui.KeyEscape) {
 			*open = false
 		}

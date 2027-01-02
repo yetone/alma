@@ -96,15 +96,15 @@ func (a *App) cmpCaps(c *ui.Context, p *theme.Palette, key string, disabled bool
 		}
 		fg = fadeColor(b, cmpCapsFgKey{}, fg, hoverDuration)
 		b.Children(func() {
-			ui.Icon(c, luSlidersHorizontal).Size(13, 13).TextColor(fg)
-			ui.Text(c, itoa(total)).FontSize(11).FontWeight(500).LineHeight(1).TextColor(fg)
+			cmpActionGlyph(c, luSlidersHorizontal).TextColor(fg)
+			ui.Text(c, itoa(total)).FontSize(touchDim(11, 14)).FontWeight(500).LineHeight(1).TextColor(fg)
 		})
 		if a.cmp.capsPinned {
 			b = more
 		}
 	}
 	trigger := total > 0 && !a.cmp.capsPinned
-	if !h.claim(key, trigger && b.Hovered() && !disabled) {
+	if !h.claim(key, trigger && cmpActionClaim(b) && !disabled) {
 		return
 	}
 

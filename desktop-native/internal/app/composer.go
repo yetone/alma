@@ -176,7 +176,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 	}
 	expanded := a.cmpExpanded(key) // composer_expand.go: a page to write in, where Enter breaks the line
 	keyTip := func(s string) string { return s }
-	if expanded {
+	if composerMultiline(expanded) {
 		submitKey = cmpExpandSendKey(submitKey)
 		keyTip = func(s string) string { return s + " (" + kbLabel(submitKey) + ")" }
 	}
@@ -198,13 +198,13 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 		var ta ui.Element
 		cmpSvc := c.Services() // the paste's clipboard (z5)
 		taBox := ui.Box(c.Key("cmp-ta")).FillWidth()
-		taPadR := float32(cmpExpandPad) // the expand button's room
+		taPadR := touchDim(cmpExpandPad, 104) // the expand button's room
 		if a.qwQuickChat() {
 			taPadR = 9.8
 		}
 		taBox.Children(func() { ta = ui.TextAreaBase(c, &text) })
 		ta.Lines(2, 10).Placeholder(placeholder).Label(cmpFieldName(home)).AutoFocus().TextColor(p.Foreground).
-			Margin(4.875, 0, 0, 0).Padding(9.75, taPadR, 9.75, 9.8).FontSize(textSm).LineHeight(lhSm). // textarea top = form top + 5.875 with the 1px border (h-1.5 grip); p1: py 9.75 (was 4.9 / 9.7)
+			Margin(4.875, 0, 0, 0).Padding(9.75, taPadR, 9.75, 9.8).FontSize(touchDim(textSm, 15)).LineHeight(lhSm). // textarea top = form top + 5.875 with the 1px border (h-1.5 grip); p1: py 9.75 (was 4.9 / 9.7)
 			Background(ui.Transparent).BorderWidth(0).Disabled(locked).
 			OnPaste(func(s string) bool { return a.cmpPaste(cmpSvc, key, s) }).
 			OnTextKey(func(k ui.TextKey) bool {
@@ -358,7 +358,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 		if strings.HasPrefix(text, "/") {
 			cmds = a.tkSlashToken(key)
 		}
-		a.cmp.marks.apply(c, ta, text, p, textSm, key+"\x00"+itoa(a.tk.slashGen)+"\x00"+itoa(len(a.tk.plugins)), cmds) // links and a leading command (cmp_marks.go)
+		a.cmp.marks.apply(c, ta, text, p, touchDim(textSm, 15), key+"\x00"+itoa(a.tk.slashGen)+"\x00"+itoa(len(a.tk.plugins)), cmds) // links and a leading command (cmp_marks.go)
 		if !home && a.tkQuoteFocus() {
 			ta.Focus() // a new file quote focuses the textarea (tk_quote.go)
 		}
@@ -376,75 +376,97 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 			ta.Focus().SetTextSelection(0, len(text)) // Quick Chat shown: focus + select (qw_a3.go)
 		}
 		// PromptInputTextarea's custom caret (cz_caret.go)
-		a.czCaret(c, p, ta, key, text, textSm)
+		a.czCaret(c, p, ta, key, text, touchDim(textSm, 15))
 		// p1: prompt-toolbar is 35.75 (p-1 around 29.25); 3.4 / 2.95 left the form
 		// 0.175 short, the scroller 0.15 tall and bottom-anchored chats 1px low.
 		bar := ui.Row(c.Key("cmp-toolbar")).Height(29.3).Margin(3.225, 0, 3.225, 0).Padding(0, 4.9, 0, a.cgToolbarPadL(3.3)).Gap(3.2).AlignItems(ui.Center) // cg_align.go
 		// @container/toolbar: the model's label shows from @xl up, told by
 		// the toolbar's width in the frame before (0 on the first frame).
+		if touchMode() {
+			bar.Height(touchTarget+8).Gap(10).Padding(0, 8)
+		}
 		barW := bar.Bounds().W
-		showLabel := barW == 0 || barW >= cmpToolbarLabelMin
+		showLabel := barW == 0 || barW >= cmpToolbarLabelMin || touchMode() && barW >= 380
 		bar.Children(func() {
 			qc := a.qwQuickChat() // QuickChat's toolbar: attach, tools, model
-			// PromptInputTools: min-w-0 overflow-hidden, so a narrow composer
-			// gives up the tools' room and keeps the buttons on the right.
-			ui.Row(c.Key("cmp-tools")).MinWidth(0).Clip().Padding(cmpRingRoom).Margin(-cmpRingRoom).Gap(3.2).AlignItems(ui.Center).Children(func() {
-				attDisabled := noModel || busy
-				tools := (m != nil || cur != "") && a.cmpSupportsTools(m) // m2: no model, no tools (ChatComposer supportsTools)
-				// The row reads left to right: + with all that can be added
-				// or set (composer_more.go: files, goal, Tools & Skills, …),
-				// the project and whether tools ask, then the model, how hard
-				// it thinks and how full the context is. (X: @LockUrLep: the
-				// paperclip and … were two buttons, and the project and the
-				// permission mode were rows of the menu.)
-				var more ui.Element
-				if qc {
-					clip := ghostIcon{w: 29.3, radius: radiusMd, icon: iconSize, fg: p.MutedForeground, disabled: attDisabled}.build(c, p, luPaperclip, i18n.T("chat.attachFiles", "Attach files"))
-					if clip.Clicked() && !attDisabled {
-						a.cmpPickFiles(key)
+			touchToolStrip(c, func() {
+				// PromptInputTools: min-w-0 overflow-hidden, so a narrow composer
+				// gives up the tools' room and keeps the buttons on the right.
+				group := ui.Row(c.Key("cmp-tools")).MinWidth(0).Clip().Padding(cmpRingRoom).Margin(-cmpRingRoom).Gap(3.2).AlignItems(ui.Center)
+				if touchMode() {
+					group.Shrink(0).Gap(touchGap)
+				}
+				group.Children(func() {
+					attDisabled := noModel || busy
+					tools := (m != nil || cur != "") && a.cmpSupportsTools(m) // m2: no model, no tools (ChatComposer supportsTools)
+					// The row reads left to right: + with all that can be added
+					// or set (composer_more.go: files, goal, Tools & Skills, …),
+					// the project and whether tools ask, then the model, how hard
+					// it thinks and how full the context is. (X: @LockUrLep: the
+					// paperclip and … were two buttons, and the project and the
+					// permission mode were rows of the menu.)
+					modelAndEffort := func() {
+						a.cmpModelChip(c, p, key, cur, showLabel)
+						// Like the model chip, it stays open while a reply streams:
+						// a level picked then is the next turn's (Discord: jym).
+						if m != nil && a.cmpSupportsReasoning(m) && !qc {
+							a.cmpReasoning(c, p, key, m, false)
+						}
 					}
-				} else {
-					more = a.cmpMore(c, p, key, cmpMoreFor{home: home, tools: tools, noFiles: attDisabled, disabled: busy})
-					if tools && !sideDock {
-						a.cmpWorkspace(c, p, key, busy)
+					var more ui.Element
+					if qc {
+						clip := ghostIcon{w: touchDim(29.3, touchTarget), radius: radiusMd, icon: touchDim(iconSize, 19), fg: p.MutedForeground, disabled: attDisabled}.build(c, p, luPaperclip, i18n.T("chat.attachFiles", "Attach files"))
+						if clip.Clicked() && !attDisabled {
+							a.cmpPickFiles(key)
+						}
+					} else {
+						more = a.cmpMore(c, p, key, cmpMoreFor{home: home, tools: tools, noFiles: attDisabled, disabled: busy})
+						if touchMode() {
+							modelAndEffort()
+						}
+						if tools && !sideDock {
+							a.cmpWorkspace(c, p, key, busy)
+						}
+						a.cmpGoalAction(c, p, key, cur, false, more) // held by the server until the turn ends
+						if tools {
+							a.cmpPermAction(c, p, key) // composer_perm.go
+						}
 					}
-					a.cmpGoalAction(c, p, key, cur, false, more) // held by the server until the turn ends
-					if tools {
-						a.cmpPermAction(c, p, key) // composer_perm.go
+					if touchMode() && qc {
+						modelAndEffort()
+					}
+					if tools && qc {
+						a.qwQcTools(c, p, key, busy) // ToolSelectorAction (qw_qc_compact.go)
+					} else if tools {
+						a.cmpCaps(c, p, key, busy, more)
+					}
+					if !touchMode() {
+						modelAndEffort()
+					}
+					if m != nil && m.Capabilities.ImageOutput && !qc {
+						a.cmpImageAspect(c, p, key, m, busy)
+					}
+					if !home && !qc {
+						a.contextGauge(c, p) // a side chat has it too (Discord: Kayphoon)
+					}
+					if !home && !qc && !sideDock {
+						a.qwPlStatusBar(c, p) // PluginStatusBarInline (qw_pl_statusbar.go)
+					}
+				})
+				if !touchMode() {
+					ui.Spacer(c)
+				}
+				if !qc {
+					if cvDbg.visible {
+						a.cvDebugToggle(c, p, home) // chatview_debug.go: to close it again; opened from More
+					}
+					if a.cmpIncognito(key) {
+						a.cmpIncognitoAction(c, p, key, busy) // on: the eye-off says so, and turns it off
 					}
 				}
-				if tools && qc {
-					a.qwQcTools(c, p, key, busy) // ToolSelectorAction (qw_qc_compact.go)
-				} else if tools {
-					a.cmpCaps(c, p, key, busy, more)
-				}
-				a.cmpModelChip(c, p, key, cur, showLabel)
-				// Like the model chip, it stays open while a reply streams:
-				// a level picked then is the next turn's (Discord: jym).
-				if m != nil && a.cmpSupportsReasoning(m) && !qc {
-					a.cmpReasoning(c, p, key, m, false)
-				}
-				if m != nil && m.Capabilities.ImageOutput && !qc {
-					a.cmpImageAspect(c, p, key, m, busy)
-				}
-				if !home && !qc {
-					a.contextGauge(c, p) // a side chat has it too (Discord: Kayphoon)
-				}
-				if !home && !qc && !sideDock {
-					a.qwPlStatusBar(c, p) // PluginStatusBarInline (qw_pl_statusbar.go)
-				}
+				a.poAction(c, p, key, cur, &text, busy) // PromptOptimizeAction (prompt_optimize.go)
+				a.spAction(c, p, key, busy)             // SpeechInputAction (speech.go)
 			})
-			ui.Spacer(c)
-			if !qc {
-				if cvDbg.visible {
-					a.cvDebugToggle(c, p, home) // chatview_debug.go: to close it again; opened from More
-				}
-				if a.cmpIncognito(key) {
-					a.cmpIncognitoAction(c, p, key, busy) // on: the eye-off says so, and turns it off
-				}
-			}
-			a.poAction(c, p, key, cur, &text, busy) // PromptOptimizeAction (prompt_optimize.go)
-			a.spAction(c, p, key, busy)             // SpeechInputAction (speech.go)
 			// QuickChat stops like the main window (its one steer-only button
 			// drew the stop square but was dead with an empty composer —
 			// Discord: foam); typed text still steers (cmpFollowUpSteers).
@@ -482,7 +504,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 				if a.cmpCompacting(key) {
 					label = i18n.T("chat.queueMessage", "Queue message")
 					tip = []string{keyTip(i18n.T("chat.queueMessageHint", "Queue message"))}
-				} else if expanded {
+				} else if composerMultiline(expanded) {
 					tip = []string{keyTip(label)}
 				}
 				a.cmpSubmitButton(c, p, status, !a.cmpCanSubmit(key, text) && !wantsModel(text) || a.ux1Guard(key) || a.ux1PointerGuard(key), label, func() {
@@ -611,7 +633,8 @@ func (a *App) cmpIncognitoAction(c *ui.Context, p *theme.Palette, key string, di
 // streaming, a spinner while submitted.
 // tip, when given, is the tooltip where it differs from the aria label.
 func (a *App) cmpSubmitButton(c *ui.Context, p *theme.Palette, status string, disabled bool, label string, fn func(), tip ...string) {
-	b := ui.ButtonBase(c).Size(26, 26).Radius(13).Justify(ui.Center).AlignItems(ui.Center).Label(label).Disabled(disabled)
+	side := touchDim(26, touchTarget)
+	b := ui.ButtonBase(c).Size(side, side).Radius(side / 2).Justify(ui.Center).AlignItems(ui.Center).Label(label).Disabled(disabled)
 	// m3: PromptInputSubmit has no disabled:opacity-50; bg-muted + /60 icon is the whole look
 	b.M3DisabledUndimmed()
 	if len(tip) > 0 { // mr_tips.go: only stop and queue have a Tooltip
@@ -633,7 +656,7 @@ func (a *App) cmpSubmitButton(c *ui.Context, p *theme.Palette, status string, di
 		bg = p.Primary.Alpha(0.85)
 	}
 	bg, fg = fa7RetroSubmit(b, status, disabled, hovered, bg, fg) // fa7_retro.go
-	mgPress(b, .9, b.Pressed() && !disabled)
+	mgPress(b, .9, touchPressed(b) && !disabled)
 	b.Background(bg).Transition(colorFade(150 * time.Millisecond)).Children(func() {
 		icon, sz, dx, dy, spin := luSend, float32(iconSize), float32(-1), float32(1), time.Duration(0)
 		switch status {
@@ -644,7 +667,7 @@ func (a *App) cmpSubmitButton(c *ui.Context, p *theme.Palette, status string, di
 		case "submitted":
 			icon, sz, dx, dy, spin = cmpLoader2, iconSize, 0, 0, time.Second
 		}
-		mcIconSwap(c, "submit-ic", icon, sz, fg, dx, dy, spin)
+		mcIconSwap(c, "submit-ic", icon, touchDim(sz, 20), fg, dx, dy, spin)
 	})
 	if b.Clicked() && !disabled {
 		fn()
@@ -732,13 +755,16 @@ func (a *App) cmpModelChip(c *ui.Context, p *theme.Palette, key, cur string, sho
 	// ButtonBase does not shrink by itself; this one gives up room (its label
 	// truncates) when the toolbar is narrow.
 	b := ui.ButtonBase(c).Height(29.3).Radius(radiusMd).PaddingStart(9.7).PaddingEnd(9.8).AlignItems(ui.Center).Label("Model: " + label).MinWidth(0).Shrink(1)
+	if touchMode() {
+		b.Height(touchTarget).MinWidth(touchTarget).Radius(12).Shrink(0).Justify(ui.Center)
+	}
 	fg := p.Foreground.Alpha(0.8)
 	open := a.cmp.modelOpen && a.cmp.modelFor == key
 	if b.Hovered() || open {
 		b.Background(rowHover(p))
 		fg = p.Foreground
 	}
-	mgPress(b, .97, b.Pressed())
+	mgPress(b, .97, touchPressed(b))
 	b.Transition(colorFade(150 * time.Millisecond)).Children(func() {
 		if ptype == "" {
 			// m2: ProviderLogo draws nothing without a provider type.
@@ -750,7 +776,7 @@ func (a *App) cmpModelChip(c *ui.Context, p *theme.Palette, key, cur string, sho
 		// what gives up room in a narrow toolbar (truncate): it ends in an
 		// ellipsis instead of being cut off at the toolbar's edge.
 		if showLabel || ptype == "" {
-			lbl := ui.Text(c.Key("lbl"), label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg).MarginStart(m2If(ptype != "", float32(5), 0)).MaxLines(1).Ellipsis("…").MaxWidth(200).MinWidth(0)
+			lbl := ui.Text(c.Key("lbl"), label).FontSize(touchDim(textXs, 14)).LineHeight(lhXs).FontWeight(500).TextColor(fg).MarginStart(m2If(ptype != "", float32(5), 0)).MaxLines(1).Ellipsis("…").MaxWidth(200).MinWidth(0)
 			mcBlurSettle(c, lbl, label, false)
 		}
 		if showLabel {
@@ -810,6 +836,9 @@ func (a *App) contextGauge(c *ui.Context, p *theme.Palette) {
 	shown := int(math.Floor(pct + 0.5))
 	tip := fmt.Sprintf("Context: %s / %s tokens (%d%%)", fmtTokens(u.TotalTokens), fmtTokens(u.ContextWindow), shown)
 	b := ui.ButtonBase(c).Height(17.3).Radius(radiusXs).PaddingX(4.9).Gap(3.2).AlignItems(ui.Center).Label(tip)
+	if touchMode() {
+		b.MinWidth(touchTarget).Height(touchTarget).Justify(ui.Center).Radius(12)
+	}
 	if b.Hovered() {
 		b.Background(p.Muted)
 	}
@@ -831,7 +860,7 @@ func (a *App) contextGauge(c *ui.Context, p *theme.Palette) {
 		})
 		// The ring alone says how full it is; the figure joins it only as
 		// the window nears its end, and the card on hover has the rest.
-		if shown >= cmpGaugeShowPct {
+		if touchMode() || shown >= cmpGaugeShowPct {
 			mgRoll(c, "ctx-pct", fmt.Sprintf("%d%%", shown), textXs, lhXs, col)
 		}
 	})

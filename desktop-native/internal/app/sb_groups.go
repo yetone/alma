@@ -45,15 +45,15 @@ type sbGroupDialogState struct {
 
 // sbSimpleItem is one virtualized entry in Simple sidebar's threadList.
 type sbSimpleItem struct {
-	key     string
-	isGroup bool
-	group   sbThreadGroup
-	members []int // indices into a.sb.mo.shown (same index space as a.sbThread)
-	wsID    string
-	rowIdx  int  // when !isGroup && lgKind == lgFlatThread: index into a.sbThread
-	inGroup bool // indented under a group header
-	tgFirst bool
-	tgLast  bool
+	key        string
+	isGroup    bool
+	group      sbThreadGroup
+	members    []int // indices into a.sb.mo.shown (same index space as a.sbThread)
+	wsID       string
+	rowIdx     int  // when !isGroup && lgKind == lgFlatThread: index into a.sbThread
+	inGroup    bool // indented under a group header
+	tgFirst    bool
+	tgLast     bool
 	lgKind     lgFlatKind // lgFlatCmd / lgFlatAgent / lgFlatHerdr for 2-level Legion rows
 	lgDepth    int
 	lgTree     *lgNestTree
@@ -704,7 +704,7 @@ func (a *App) sbThreadGroupHeader(c *ui.Context, p *theme.Palette, key string, g
 				ui.Box(c.Key("dot")).Size(6, 6).Radius(3).Background(p.Primary).Shrink(0)
 			}
 		}
-		if !hov {
+		if !touchMode() && !hov {
 			sbHeadCount(c, p, len(memberIdxs)).MarginStart(6)
 			return
 		}
@@ -828,6 +828,7 @@ func (a *App) sbGroupMenuView(c *ui.Context, p *theme.Palette) {
 				closeMenu()
 			}
 		})
+		touchMenuCapture(panel, open)
 		if open && (panel.PressedOutside() || panel.OverlayShortcut(0, ui.KeyEscape)) {
 			s.groupMenu = nil
 		}
