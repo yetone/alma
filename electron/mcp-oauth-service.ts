@@ -206,16 +206,20 @@ export class MCPServerOAuthProvider implements OAuthClientProvider {
 
     async saveTokens(tokens: OAuthTokens): Promise<void> {
         const now = Math.floor(Date.now() / 1000);
-        db.saveMCPOAuthToken(this.serverId, {
+        const data: Parameters<typeof db.saveMCPOAuthToken>[1] = {
             accessToken: encryptString(tokens.access_token),
-            refreshToken: tokens.refresh_token ? encryptString(tokens.refresh_token) : null,
             tokenType: tokens.token_type || 'Bearer',
             expiresAt: tokens.expires_in ? now + tokens.expires_in : null,
             scope: tokens.scope || null,
             lastRefreshAt: new Date().toISOString(),
             lastError: null,
             lastErrorAt: null,
-        });
+        };
+        // RFC 6749 §6: a refresh response may omit refresh_token, meaning the existing one is still valid.
+        if (tokens.refresh_token) {
+            data.refreshToken = encryptString(tokens.refresh_token);
+        }
+        db.saveMCPOAuthToken(this.serverId, data);
     }
 
     async redirectToAuthorization(authorizationUrl: URL): Promise<void> {
@@ -379,8 +383,9 @@ class MCPOAuthManager {
             // Token is expiring soon, try to refresh
             console.log(`[MCP OAuth] Token for ${tokenData.serverId} expires in ${timeUntilExpiry}s, attempting refresh...`);
 
-            // We need the server URL to refresh, get it from the MCP server config
-            const server = db.getMCPServerById(tokenData.serverId);
+            // We need the server URL to refresh, get it from the MCP server config.
+            // Tokens are keyed by server name (some older rows use a UUID), so try both.
+            const server = db.getMCPServerById(tokenData.serverId) ?? db.getMCPServerByName(tokenData.serverId);
             if (!server) {
                 console.warn(`[MCP OAuth] Cannot refresh token: server ${tokenData.serverId} not found`);
                 continue;
@@ -398,7 +403,10 @@ class MCPOAuthManager {
             }
 
             const result = await this.refreshTokenIfNeeded(tokenData.serverId, serverUrl);
-            if (result === 'needs_reauth') {
+            if (result === 'refreshed') {
+                // Active connections still hold the old Bearer header; reconnect with the new token.
+                await this.reconnectMCPServer(tokenData.serverId);
+            } else if (result === 'needs_reauth') {
                 // Notify UI that this server needs re-authorization
                 this.notifyNeedsReauth(tokenData.serverId, server.name);
             }
@@ -685,10 +693,11 @@ class MCPOAuthManager {
         const now = Math.floor(Date.now() / 1000);
         const hasValidToken = !!tokenData.accessToken && (!tokenData.expiresAt || tokenData.expiresAt > now);
         const isExpiringSoon = tokenData.expiresAt && tokenData.expiresAt - now < 300; // 5 minutes
+        const hasRefreshToken = !!tokenData.refreshToken;
 
         return {
             isAuthorized: hasValidToken,
-            needsReauth: !hasValidToken || !!isExpiringSoon,
+            needsReauth: !hasValidToken || (!!isExpiringSoon && !hasRefreshToken),
             expiresAt: tokenData.expiresAt ? tokenData.expiresAt * 1000 : undefined,
             scope: tokenData.scope || undefined,
             error: tokenData.lastError || undefined,
@@ -738,12 +747,13 @@ class MCPOAuthManager {
 
     /**
      * Reconnect an MCP server after OAuth authorization
-     * Looks up the server by ID and reconnects it using the mcpClientManager
+     * Looks up the server by ID or name and reconnects it using the mcpClientManager
      * Uses lazy import to avoid circular dependency with mcp-client.ts
      */
     private async reconnectMCPServer(serverId: string): Promise<void> {
         try {
-            const server = db.getMCPServerById(serverId);
+            // Tokens are keyed by server name (some older rows use a UUID), so try both.
+            const server = db.getMCPServerById(serverId) ?? db.getMCPServerByName(serverId);
             if (!server) {
                 console.warn(`[MCP OAuth] Cannot reconnect: server ${serverId} not found in database`);
                 return;

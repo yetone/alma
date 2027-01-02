@@ -21,7 +21,17 @@ import (
 // does not reproduce (a number for a token, text for expires_at).
 func tokenRow(db *sql.DB, serverID string) (at, rt string, exp float64, ok bool, err error) {
 	var a, r, e any
-	err = db.QueryRow(`SELECT access_token, refresh_token, expires_at FROM mcp_oauth_tokens WHERE server_id = ? LIMIT 1`, serverID).Scan(&a, &r, &e)
+	const query = `SELECT access_token, refresh_token, expires_at FROM mcp_oauth_tokens WHERE server_id = ? LIMIT 1`
+	err = db.QueryRow(query, serverID).Scan(&a, &r, &e)
+	if err == sql.ErrNoRows {
+		// Older UI-started flows wrote the row under the server's UUID; the
+		// connection passes its name. Fall back without migrating the row.
+		// A missing mcp_servers table (unit tests) just means no legacy row.
+		if db.QueryRow(`SELECT access_token, refresh_token, expires_at FROM mcp_oauth_tokens WHERE server_id = (SELECT id FROM mcp_servers WHERE name = ? LIMIT 1) LIMIT 1`, serverID).Scan(&a, &r, &e) != nil {
+			return "", "", 0, true, nil
+		}
+		err = nil
+	}
 	if err == sql.ErrNoRows {
 		return "", "", 0, true, nil
 	}

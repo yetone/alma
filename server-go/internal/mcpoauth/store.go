@@ -75,10 +75,28 @@ func text(v any) string {
 	return ""
 }
 
+// tokenKey maps a server UUID to its name: token rows are keyed by name (as
+// connection-time OAuth uses), while the native UI calls
+// /api/mcp-servers/:id/oauth/* with the server's UUID. Unknown keys (names,
+// pending:<url>, test ids) stay unchanged.
+func (s store) tokenKey(key string) string {
+	if s.db == nil || s.db() == nil {
+		return key
+	}
+	var name any
+	if err := s.db().QueryRow(`SELECT name FROM mcp_servers WHERE id = ? LIMIT 1`, key).Scan(&name); err != nil {
+		return key
+	}
+	if n := text(name); n != "" {
+		return n
+	}
+	return key
+}
+
 // get is getMCPOAuthTokenByServerId: nil when there is none.
 func (s store) get(serverID string) (*row, error) {
 	var cid, cs, at, rt, sc, cv, le, exp any
-	err := s.db().QueryRow(`SELECT client_id, client_secret, access_token, refresh_token, scope, code_verifier, last_error, expires_at FROM mcp_oauth_tokens WHERE server_id = ? LIMIT 1`, serverID).
+	err := s.db().QueryRow(`SELECT client_id, client_secret, access_token, refresh_token, scope, code_verifier, last_error, expires_at FROM mcp_oauth_tokens WHERE server_id = ? LIMIT 1`, s.tokenKey(serverID)).
 		Scan(&cid, &cs, &at, &rt, &sc, &cv, &le, &exp)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -125,11 +143,12 @@ func setClause(cols []col) (string, []any) {
 // save is saveMCPOAuthToken: an update of the server's rows, or a new row.
 func (s store) save(serverID string, cols []col) error {
 	db := s.db()
+	key := s.tokenKey(serverID)
 	var one int
-	err := db.QueryRow(`SELECT 1 FROM mcp_oauth_tokens WHERE server_id = ? LIMIT 1`, serverID).Scan(&one)
+	err := db.QueryRow(`SELECT 1 FROM mcp_oauth_tokens WHERE server_id = ? LIMIT 1`, key).Scan(&one)
 	if err == nil {
 		set, args := setClause(cols)
-		_, err = db.Exec(`UPDATE mcp_oauth_tokens SET `+set+` WHERE server_id = ?`, append(args, serverID)...)
+		_, err = db.Exec(`UPDATE mcp_oauth_tokens SET `+set+` WHERE server_id = ?`, append(args, key)...)
 		return err
 	}
 	if err != sql.ErrNoRows {
@@ -137,7 +156,7 @@ func (s store) save(serverID string, cols []col) error {
 	}
 	now := dbrow.Now()
 	names := []string{"id", "server_id"}
-	args := []any{dbrow.NewID(), serverID}
+	args := []any{dbrow.NewID(), key}
 	for _, c := range cols {
 		names = append(names, c.name)
 		args = append(args, c.v)
@@ -145,26 +164,30 @@ func (s store) save(serverID string, cols []col) error {
 	names = append(names, "created_at", "updated_at")
 	args = append(args, now, now)
 	_, err = db.Exec(`INSERT INTO mcp_oauth_tokens (`+strings.Join(names, ", ")+`) VALUES (?`+strings.Repeat(", ?", len(names)-1)+`)`, args...)
+	if err == nil && key != serverID {
+		// Drop a legacy UUID row so a later revoke cannot resurrect it via g58's fallback.
+		_, err = db.Exec(`DELETE FROM mcp_oauth_tokens WHERE server_id = ?`, serverID)
+	}
 	return err
 }
 
 // update is updateMCPOAuthToken: nothing when there is no row.
 func (s store) update(serverID string, cols []col) error {
 	set, args := setClause(cols)
-	_, err := s.db().Exec(`UPDATE mcp_oauth_tokens SET `+set+` WHERE server_id = ?`, append(args, serverID)...)
+	_, err := s.db().Exec(`UPDATE mcp_oauth_tokens SET `+set+` WHERE server_id = ?`, append(args, s.tokenKey(serverID))...)
 	return err
 }
 
-// remove is deleteMCPOAuthToken.
+// remove is deleteMCPOAuthToken: drop both the name row and any legacy UUID row.
 func (s store) remove(serverID string) error {
-	_, err := s.db().Exec(`DELETE FROM mcp_oauth_tokens WHERE server_id = ?`, serverID)
+	_, err := s.db().Exec(`DELETE FROM mcp_oauth_tokens WHERE server_id IN (?, ?)`, s.tokenKey(serverID), serverID)
 	return err
 }
 
-// serverName is getMCPServerById(id)?.name.
+// serverName is getMCPServerById(id)?.name ?? getMCPServerByName(id)?.name.
 func (s store) serverName(id string) (string, bool) {
 	var name any
-	if err := s.db().QueryRow(`SELECT name FROM mcp_servers WHERE id = ?`, id).Scan(&name); err != nil {
+	if err := s.db().QueryRow(`SELECT name FROM mcp_servers WHERE id = ? OR name = ? LIMIT 1`, id, id).Scan(&name); err != nil {
 		return "", false
 	}
 	return text(name), true
