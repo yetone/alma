@@ -292,7 +292,13 @@ func (a *App) cmpIsFavorite(k string) bool {
 // cmpModelMenu is PromptInputModelCombobox's PopoverContent: w-[300px],
 // the search row, then the list (min(n*45, 300) high, p-1).
 func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, key, cur string) {
-	if a.cmp.modelFor != key { // another pane's composer has it
+	a.cmpModelPicker(c,p,anchor,key,cur,func(model string){a.cmpPickModel(key,model)},nil)
+}
+
+// cmpModelPicker shares the composer's model list and navigation with draft editors.
+// The caller owns selection side effects. Only the composer updates a thread.
+func (a *App) cmpModelPicker(c *ui.Context,p *theme.Palette,anchor ui.Element,key,cur string,pick func(string),footer func()){
+ if a.cmp.modelFor != key { // another pane's composer has it
 		return
 	}
 	open := a.cmp.modelOpen
@@ -396,7 +402,7 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 								return true
 							case ui.KeyEnter:
 								if a.cmp.modelSubHi >= 0 && a.cmp.modelSubHi < len(subMs) {
-									a.cmpPickModel(key, subMs[a.cmp.modelSubHi].Key())
+									pick(subMs[a.cmp.modelSubHi].Key())
 								}
 								return true
 							case ui.KeyLeft, ui.KeyEscape:
@@ -428,7 +434,7 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 							openSub(sel[a.cmp.modelHi], true)
 						case k.Key == ui.KeyEnter:
 							if a.cmp.modelHi < len(sel) {
-								a.cmpPickModel(key, items[sel[a.cmp.modelHi]].m.Key())
+								pick(items[sel[a.cmp.modelHi]].m.Key())
 							}
 						case k.Key == ui.KeyEscape:
 							a.cmp.modelOpen = false
@@ -442,6 +448,9 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 					a.cmpCloseSub()
 				}
 			})
+			if footer != nil {
+				defer footer()
+			}
 			if len(items) == 0 && a.cmp.modelQ == "" && a.cvNoModel() && a.client != nil {
 				// Nothing to find yet: say what is missing, and where it is.
 				ui.Row(c).Padding(19.5, 13, 13, 13).Justify(ui.Center).Children(func() { a.cmpNoModelHint(c, p) })
@@ -463,6 +472,7 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 			kbd := a.cmp.modelKbd
 			a.cmp.modelKbd = false
 			listH := cmpModelListH(items)
+ if footer!=nil{listH=min(listH,240)}
 			// A List, not a Scroll of every row: with a few hundred models
 			// (OpenRouter) building them all each frame made the picker lag.
 			a.cmp.modelRows = items
@@ -553,7 +563,7 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 				}
 				rc := c.Key(sec + it.m.Key())
 				ui.Column(rc).FillWidth().Padding(top, 3.25, bottom, 3.25).Children(func() {
-					row := a.cmpModelRow(rc, p, key, it, it.m.Key() == cur, i == hi && !a.cmp.modelInSub)
+					row := a.cmpModelRow(rc, p, pick, it, it.m.Key() == cur, i == hi && !a.cmp.modelInSub)
 					if row.Hovered() && !kbd {
 						leave()
 						for j, s := range sel {
@@ -574,7 +584,7 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 			subOn := subItem.group != "" && subItem.group == a.cmp.modelSub && subAnchor.Valid()
 			a.cmp.modelSubPres.shown(subOn)
 			if subOn {
-				a.cmpModelSub(c, p, subAnchor, key, cur, subItem)
+				a.cmpModelSub(c, p, subAnchor, pick, cur, subItem)
 			}
 		})
 	})
@@ -664,7 +674,7 @@ func cmpGroupLogo(c *ui.Context, p *theme.Palette, it cmpModelItem, size float32
 // cmpModelSub is the open group's models, beside its row: the picker's
 // rows, star and all, in a menu of their own that opens as the picker
 // does (menuPop) and goes at once when another group takes its place.
-func (a *App) cmpModelSub(c *ui.Context, p *theme.Palette, anchor ui.Element, key, cur string, it cmpModelItem) {
+func (a *App) cmpModelSub(c *ui.Context, p *theme.Palette, anchor ui.Element, pick func(string), cur string, it cmpModelItem) {
 	ms := it.gms
 	open := true
 	panel := ui.PopoverBase(c.Key("model-sub"), anchor, &open, func(panel ui.Element) {
@@ -700,7 +710,7 @@ func (a *App) cmpModelSub(c *ui.Context, p *theme.Palette, anchor ui.Element, ke
 				}
 				rc := c.Key("s:" + m.Key())
 				ui.Column(rc).FillWidth().Padding(top, 3.25, bottom, 3.25).Children(func() {
-					row := a.cmpModelRow(rc, p, key, cmpModelItem{m: m, starred: a.cmpIsFavorite(m.Key())}, m.Key() == cur, i == a.cmp.modelSubHi)
+					row := a.cmpModelRow(rc, p, pick, cmpModelItem{m: m, starred: a.cmpIsFavorite(m.Key())}, m.Key() == cur, i == a.cmp.modelSubHi)
 					if row.Hovered() && !kbd && a.cmp.modelSubHi != i {
 						a.cmp.modelSubHi = i
 					}
@@ -768,7 +778,7 @@ func (a *App) cmpModelHeader(c *ui.Context, p *theme.Palette, it cmpModelItem) {
 
 // cmpModelRow is one model: check, label with the star, then the
 // capability icons and the model id.
-func (a *App) cmpModelRow(c *ui.Context, p *theme.Palette, key string, it cmpModelItem, selected, highlighted bool) ui.Element {
+func (a *App) cmpModelRow(c *ui.Context, p *theme.Palette, pick func(string), it cmpModelItem, selected, highlighted bool) ui.Element {
 	m := it.m
 	label := cmpModelLabel(m)
 	outer := ui.ButtonBase(c).Padding(1, 0).Label(label).Justify(ui.Start).AlignItems(ui.Stretch)
@@ -831,7 +841,7 @@ func (a *App) cmpModelRow(c *ui.Context, p *theme.Palette, key string, it cmpMod
 		})
 	})
 	if outer.Clicked() && !starClicked {
-		a.cmpPickModel(key, m.Key())
+		pick(m.Key())
 	}
 	return outer
 }

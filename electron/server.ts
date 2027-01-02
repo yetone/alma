@@ -58,6 +58,7 @@ import { prepareVoiceAudio } from './personal/voiceAudio';
 import { isHerdrFollowUpThread } from './personal/herdrFollowUp';
 import { askedSideChat, isAgentSideChat } from './agent-side-chat';
 import { isBotLaneThread, notBotLaneSql } from './bot-lane';
+import { activateModelPreset, apiModelPresets, ModelPresetsError, readModelPresets, saveModelPresets, validateModelPresets } from './model-presets';
 import { stripMarkdownForSpeech } from './tts/sherpa/text-clean';
 import { forgetAllTeamClues, forgetTeamMessageClues, indexTeamMentionClues, teamPostCluesCurrent, type TeamPostForClues } from './references/teamTimeClues';
 import { matchesCronGenerationStop, type CronGenerationIdentity } from './cronGenerationOwnership';
@@ -6392,6 +6393,7 @@ export class APIServer {
 
         this.app.get('/api/settings', this.getSettings.bind(this));
         this.app.put('/api/settings', this.updateSettings.bind(this));
+        this.registerModelPresetRoutes();
         // desktop-native: main.ts writes remoteLaunch's lastHostId/lastWindow
         // in-process (patchRemoteLaunch); the native shell asks for it here,
         // since a PUT /api/settings keeps the stored ones.
@@ -21967,6 +21969,45 @@ Write it in the same language as the user's message (or the agent's reply if the
         } catch {
             /* keep current preference */
         }
+    }
+
+    /**
+     * 模型方案: one click in the sidebar footer switches the sub-agents' and
+     * the bots' models (electron/model-presets.ts). The file is
+     * ~/.config/alma/model-presets.json; activating writes through this
+     * server's own settings / bots / threads routes, so the routes Go owns
+     * stay the only place those models are set.
+     */
+    private registerModelPresetRoutes(): void {
+        this.app.get('/api/model-presets', (_req: express.Request, res: express.Response) => {
+            try {
+                res.json(readModelPresets());
+            } catch (error) {
+                res.status(500).json({ error: `Failed to read model presets: ${error instanceof Error ? error.message : String(error)}` });
+            }
+        });
+        this.app.put('/api/model-presets', (req: express.Request, res: express.Response) => {
+            try {
+                res.json(saveModelPresets(validateModelPresets(req.body)));
+            } catch (error) {
+                const status = error instanceof ModelPresetsError ? error.status : 500;
+                res.status(status).json({ error: error instanceof Error ? error.message : String(error) });
+            }
+        });
+        this.app.post('/api/model-presets/activate', async (req: express.Request, res: express.Response) => {
+            const body = (req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {}) as Record<string, unknown>;
+            const id = typeof body.id === 'string' ? body.id.trim() : '';
+            const threadId = typeof body.threadId === 'string' ? body.threadId.trim() : '';
+            if (!id) return res.status(400).json({ error: 'id is required' });
+            try {
+                // this.port is the public one, the Go server's when it fronts us.
+                const result = await activateModelPreset(id, threadId, apiModelPresets(`http://127.0.0.1:${this.port}`));
+                res.json(result);
+            } catch (error) {
+                const status = error instanceof ModelPresetsError ? error.status : 500;
+                res.status(status).json({ error: error instanceof Error ? error.message : String(error) });
+            }
+        });
     }
 
     private async updateSettings(req: express.Request, res: express.Response) {
