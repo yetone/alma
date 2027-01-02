@@ -709,6 +709,23 @@ func TestMainThreadTextCardsEveryHerdrChat(t *testing.T) {
 	}
 }
 
+func TestHerdrStoppedPastMain(t *testing.T) {
+	a, h, _ := newTurnAgent(t, `{"settings":{"threadId":"main"},"pastMain":[{"threadId":"old","until":"2026-12-01T00:00:00Z"}]}`)
+	ctx := context.Background()
+	w := HerdrWatch{ThreadID: "other", PaneID: "p", Workspace: "alma"}
+	if a.HerdrStopped(ctx, "unrelated", w, "") != nil {
+		t.Fatal("followed an unrelated conversation")
+	}
+	w.ThreadID = "old"
+	if a.HerdrStopped(ctx, "done", w, "/old.md") == nil {
+		t.Fatal("lost past main stop")
+	}
+	waitFor(t, h, func() bool { return len(h.turns) == 1 })
+	if !strings.Contains(h.created[0], `"parentThreadId":"main"`) || strings.Contains(h.turns[0], "/old.md") {
+		t.Fatal(h.created, h.turns)
+	}
+}
+
 // Every stop of one herdr follow is looked at in one thread, in the project the
 // follow named; another pane, or a later follow, gets its own (Discord: lioders).
 func TestHerdrStoppedKeepsOneThreadPerFollow(t *testing.T) {
@@ -772,6 +789,14 @@ func TestHerdrStoppedForBotAndRoomReportsBackToBotThread(t *testing.T) {
 		t.Fatalf("expected push to bot-dm, got %v", h.pushes)
 	}
 
+	h.threads["bot-next"] = true
+	w.ThreadID = "bot-next"
+	again := a.HerdrStopped(ctx, "next stop", w, "")
+	if again == nil || sv(again, "id") != sv(run, "id") || sv(again, "reportThreadId") != "bot-next" {
+		t.Fatalf("reused follow-up did not move to the new DM: %v", again)
+	}
+	waitFor(t, h, func() bool { return len(h.turns) == 2 })
+
 	// 2. Bot Room Herdr watch reports back to room-1 with botId + herdrPaneId (not skipped as goal task).
 	rw := HerdrWatch{
 		ThreadID: "room-1", PaneID: "w1:p8", WorkspaceID: "w1", Workspace: "alma",
@@ -782,7 +807,7 @@ func TestHerdrStoppedForBotAndRoomReportsBackToBotThread(t *testing.T) {
 	if rrun == nil || sv(rrun, "roomThreadId") != "room-1" || sv(rrun, "reportThreadId") != "room-1" {
 		t.Fatalf("unexpected room run: %s", jsonx.MarshalString(rrun))
 	}
-	waitFor(t, h, func() bool { return len(h.turns) == 2 })
+	waitFor(t, h, func() bool { return len(h.turns) == 3 })
 	a.ThreadEvent(ctx, "generation_completed", obj("threadId", sv(rrun, "threadId"), "assistantMessageId", "m2"))
 	if len(h.notices) != 2 || !strings.HasPrefix(h.notices[1], "room-1|All done: the report is shipped.|") || !strings.Contains(h.notices[1], `"botId":"bot_dev"`) || !strings.Contains(h.notices[1], `"herdrPaneId":"w1:p8"`) {
 		t.Fatalf("expected notice to room-1 with botId and herdr card, got %v", h.notices)

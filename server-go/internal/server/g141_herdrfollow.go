@@ -230,7 +230,6 @@ func (s *Server) herdrTaskStopped(stop herdr.TaskStop) {
 	ctx, cancel := context.WithTimeout(context.Background(), herdrStopTimeout)
 	defer cancel()
 	thread := str("threadId")
-	file := s.herdrContextFile(ctx, thread)
 	started, _ := w.Val("startedAt").(float64)
 
 	botName := ""
@@ -244,6 +243,7 @@ func (s *Server) herdrTaskStopped(stop herdr.TaskStop) {
 		}
 	}
 
+	// The agent resolves past main threads before taking the snapshot.
 	a.HerdrStopped(ctx, herdr.StopBrief(stop), personal.HerdrWatch{
 		ThreadID:     thread,
 		PaneID:       str("paneId"),
@@ -256,7 +256,7 @@ func (s *Server) herdrTaskStopped(stop herdr.TaskStop) {
 		BotName:      botName,
 		RoomThreadID: roomThreadID,
 		Model:        botModel,
-	}, file)
+	}, "")
 }
 
 // herdrAutoFailover executes an automatic Herdr-to-Herdr handoff when a
@@ -453,21 +453,7 @@ func (s *Server) herdrPaneHandedOff(ctx context.Context, oldPane, newPane string
 	}
 }
 
-// herdrContextFile is writeConversationFile(conversationSnapshotDir(),
-// threadId, getActivePathMessages(threadId)): written here, or by Node
-// where its masking is wanted (a credential in the text) or the thread is
-// not read as Node would. "" is null.
-func (s *Server) herdrContextFile(ctx context.Context, thread string) string {
-	if file, ok := s.herdrContextFileGo(ctx, thread, ""); ok {
-		return file
-	}
-	if s.Personal != nil && s.Personal.Node != nil {
-		return s.Personal.Node.ConversationFile(ctx, thread, "")
-	}
-	return ""
-}
-
-// herdrContextFileGo writes it under name (conversationFile's), "" for
+// herdrContextFileGo writes the resolved conversation under name, "" for
 // <thread>-<now>; ok false leaves it to Node.
 func (s *Server) herdrContextFileGo(ctx context.Context, thread, name string) (string, bool) {
 	db := s.DB()

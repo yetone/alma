@@ -160,6 +160,33 @@ func runWatchCase(t *testing.T, c *jsonx.Object) any {
 	return nil
 }
 
+func TestRetargetWatches(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "task-watches.json")
+	now := func() float64 { return 1000 }
+	changes := 0
+	ws := NewTaskWatches(file, now, func() { changes++ })
+	for _, id := range []string{"a", "b", "c"} {
+		w := jsonx.NewObject()
+		w.Set("paneId", id)
+		w.Set("threadId", "old")
+		if id == "c" {
+			w.Set("threadId", "other")
+		}
+		w.Set("task", "fix")
+		ws.Watch(w)
+	}
+	ws.Stopped("a")
+	changes = 0
+	ws.Retarget("old", "")
+	ws.Retarget("old", "old")
+	ws.Retarget("old", "new")
+	ws.Retarget("old", "new")
+	saved := NewTaskWatches(file, now, nil)
+	if changes != 1 || saved.Get("a").Val("stops") != 1.0 || saved.Get("a").Val("threadId") != "new" || saved.Get("b").Val("threadId") != "new" || saved.Get("c").Val("threadId") != "other" {
+		t.Fatalf("changes=%d watches=%v", changes, saved.All())
+	}
+}
+
 // TestWatchGolden: watch.go answers as watch.ts does
 // (electron/herdr/watch.golden.test.ts).
 func TestWatchGolden(t *testing.T) {

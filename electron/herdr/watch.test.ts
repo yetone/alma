@@ -40,6 +40,25 @@ describe('herdr task watches', () => {
         expect(isStop('blocked', 'blocked')).toBe(false);
     });
 
+    it('moves matching watches once and preserves progress across restart', () => {
+        const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'watch-')), 'task-watches.json');
+        let changes = 0;
+        const ws = new HerdrTaskWatches(file, () => 1000, () => changes++);
+        for (const paneId of ['a', 'b', 'c']) {
+            ws.watch({ paneId, threadId: paneId === 'c' ? 'other' : 'old', task: 'fix', workspace: 'alma', agent: 'claude' });
+        }
+        ws.stopped('a');
+        changes = 0;
+        ws.retarget('old', '');
+        ws.retarget('old', 'old');
+        ws.retarget('old', 'new');
+        ws.retarget('old', 'new');
+        const saved = new HerdrTaskWatches(file, () => 1000);
+        expect(changes).toBe(1);
+        expect(saved.all().map(w => w.threadId)).toEqual(['new', 'new', 'other']);
+        expect(saved.get('a')?.stops).toBe(1);
+    });
+
     it('persists watches, adds what is sent later to the task, and gives up after enough stops or days idle', () => {
         const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'watch-')), 'w.json');
         let now = 1_000;

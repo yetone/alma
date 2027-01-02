@@ -43,6 +43,26 @@ func (g *g141Rig) waitFor(t *testing.T, want string) string {
 	return ""
 }
 
+func (g *g141Rig) followHost() *personal.NodeHost {
+	h := &personal.NodeHost{DB: g.s.DB, Call: func(_ context.Context, body any, _ bool) (any, error) {
+		b := body.(*jsonx.Object)
+		g.mu.Lock()
+		g.ops = append(g.ops, b.String())
+		g.mu.Unlock()
+		switch b.Val("op") {
+		case "createThread":
+			return "run-new", nil
+		case "conversationFile":
+			return "/node/masked.md", nil
+		case "threadModel", "defaultModel":
+			return "p:m", nil
+		}
+		return nil, nil
+	}}
+	h.GoConversationFile = g.s.herdrContextFileGo
+	return h
+}
+
 func newG141Rig(t *testing.T, started bool) *g141Rig {
 	t.Helper()
 	db := routetest.DB(t, crystalReadsSchema)
@@ -59,21 +79,7 @@ func newG141Rig(t *testing.T, started bool) *g141Rig {
 	} {
 		mustExec(t, db, `INSERT INTO chat_threads (id, title, metadata, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`, id, id, meta, crTS, crTS)
 	}
-	h := &personal.NodeHost{DB: g.s.DB, Call: func(_ context.Context, body any, _ bool) (any, error) {
-		b := body.(*jsonx.Object)
-		g.mu.Lock()
-		g.ops = append(g.ops, b.String())
-		g.mu.Unlock()
-		switch b.Val("op") {
-		case "createThread":
-			return "run-new", nil
-		case "conversationFile":
-			return "/node/masked.md", nil
-		case "threadModel", "defaultModel":
-			return "p:m", nil
-		}
-		return nil, nil
-	}}
+	h := g.followHost()
 	g.s.Personal = &personal.Service{Node: h}
 	if started {
 		dir := t.TempDir()
@@ -143,7 +149,7 @@ func TestG141HerdrFollow(t *testing.T) {
 
 	// A conversation with a credential in it is written here, masked (G260).
 	mustExec(t, g.s.DB(), `UPDATE chat_messages SET message = ? WHERE id = 'main-0'`, user("my key is sk-ant-"+"abcdefghijklmnopqrstu"))
-	f := g.s.herdrContextFile(context.Background(), "main")
+	f := g.s.Personal.Node.ConversationFile(context.Background(), "main", "")
 	masked, _ := os.ReadFile(f)
 	if !strings.Contains(string(masked), "my key is sk-ant-…[redacted 28 chars; write {{alma-secret:59adfb9fc3}} in a tool argument to use the real value]") || strings.Contains(string(masked), "mnopqrstu") {
 		t.Fatalf("%s: %s", f, masked)
@@ -152,8 +158,37 @@ func TestG141HerdrFollow(t *testing.T) {
 		t.Fatal(g.sent())
 	}
 	// No thread, no messages: no file (null).
-	if f := g.s.herdrContextFile(context.Background(), "gone"); f != "" {
+	if f := g.s.Personal.Node.ConversationFile(context.Background(), "gone", ""); f != "" {
 		t.Fatal(f)
+	}
+}
+
+func TestHerdrFollowAcrossMainRotation(t *testing.T) {
+	g := newG141Rig(t, true)
+	ctx := context.Background()
+	a := g.s.Personal.Agent
+	ws := herdr.NewTaskWatches("", func() float64 { return 1000 }, a.NotifyChanged)
+	g.s.Personal.Node.GoRetargetHerdr = ws.Retarget
+	crThread(t, g.s.DB(), "next", false, user("Only in the new main"))
+	w, _ := jsonx.Parse([]byte(`{"paneId":"p","threadId":"main","task":"fix","workspace":"Alma","agent":"claude"}`))
+	ws.Watch(w.(*jsonx.Object))
+	queued := ws.Stopped("p")
+	if err := a.SetMainThread(ctx, "next"); err != nil {
+		t.Fatal(err)
+	}
+	if got := ws.Get("p").Val("threadId"); got != "next" {
+		t.Fatal(got)
+	}
+	// The stop was captured before SetMainThread and can arrive after it.
+	g.s.herdrTaskStopped(herdr.TaskStop{Watch: queued, Status: "done"})
+	turn := g.waitFor(t, `"op":"startTurn"`)
+	files, _ := filepath.Glob(filepath.Join(g.data, "conversation-snapshots", "*.md"))
+	if len(files) != 1 || !strings.Contains(turn, filepath.Base(files[0])) {
+		t.Fatal(files, turn)
+	}
+	body, err := os.ReadFile(files[0])
+	if err != nil || !strings.Contains(string(body), "Only in the new main") || strings.Contains(string(body), "login bug") {
+		t.Fatal(err, string(body))
 	}
 }
 
@@ -195,7 +230,9 @@ func TestG141HerdrFollowNodeSource(t *testing.T) {
 	}
 	for _, want := range []string{
 		"return run && (run.parentThreadId ?? main) === main ? main : null;",
-		"const contextFile = writeConversationFile(\n                    conversationSnapshotDir(),\n                    stop.watch.threadId,\n                    databaseService.getActivePathMessages(stop.watch.threadId)\n                );\n                void agent.herdrStopped(stop, contextFile);",
+		"void agent.herdrStopped(stop);",
+		"retargetHerdr: retargetHerdrWatches,",
+		"writeConversationFile(conversationSnapshotDir(), threadId, databaseService.getActivePathMessages(threadId), Date.now(), name)",
 		"onFollowedChange: () => this.personalAgent?.notifyChanged(),",
 	} {
 		if !strings.Contains(string(src), want) {

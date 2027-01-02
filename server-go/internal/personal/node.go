@@ -47,6 +47,8 @@ type NodeHost struct {
 	// IdleHerdrChats (G22), when set, answers followedHerdrChats() while
 	// the lazy Node child is idle; ok=false asks Node.
 	IdleHerdrChats func(ctx context.Context) (chats []any, ok bool)
+	// GoRetargetHerdr moves watches locally when Go owns Herdr.
+	GoRetargetHerdr func(from, to string)
 	// GoHerdrAvailable and GoHerdrChats (G143), when set, answer
 	// herdrAvailable() and followedHerdrChats() where herdr runs on Go
 	// (ok); Node's herdr service does not run then, so it says no and none.
@@ -578,6 +580,14 @@ func (h *NodeHost) ConversationFile(ctx context.Context, threadID, name string) 
 		}
 	}
 	return h.str(ctx, "conversationFile", "threadId", threadID, "name", name)
+}
+
+func (h *NodeHost) RetargetHerdr(ctx context.Context, from, to string) {
+	if h.GoRetargetHerdr != nil {
+		h.GoRetargetHerdr(from, to)
+	} else if h.Call != nil {
+		h.quick(ctx, "retargetHerdr", "from", from, "to", to)
+	}
 }
 
 func (h *NodeHost) HerdrAvailable(ctx context.Context) bool {

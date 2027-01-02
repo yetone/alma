@@ -60,6 +60,7 @@ type Host interface {
 	HideRepeat(ctx context.Context, messageID, ofID string)
 	// ConversationFile exports a conversation to <snapshots>/<name>.md; "".
 	ConversationFile(ctx context.Context, threadID, name string) string
+	RetargetHerdr(ctx context.Context, from, to string)
 	HerdrAvailable(ctx context.Context) bool
 	AckMessage(ctx context.Context, messageID, emoji string) bool
 	// HerdrChats is followedHerdrChats(): the herdr chats it follows.
@@ -101,6 +102,7 @@ func (nopHost) VoiceReply(context.Context, string, string)               {}
 func (nopHost) RepeatOf(context.Context, string, string) string          { return "" }
 func (nopHost) HideRepeat(context.Context, string, string)               {}
 func (nopHost) ConversationFile(context.Context, string, string) string  { return "" }
+func (nopHost) RetargetHerdr(context.Context, string, string)            {}
 func (nopHost) HerdrAvailable(context.Context) bool                      { return true }
 func (nopHost) AckMessage(context.Context, string, string) bool          { return false }
 func (nopHost) HerdrChats(context.Context) ([]any, error)                { return nil, nil }

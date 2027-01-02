@@ -184,6 +184,7 @@ import {
     herdrAvailable,
     herdrWorkingAgents,
     registerHerdrRoutes,
+    retargetHerdrWatches,
     setGoHerdrBoard,
     setGoHerdrState,
     syncAgentSkills,
@@ -9705,12 +9706,8 @@ export class APIServer {
             onTaskStopped: stop => {
                 const agent = this.personalAgent;
                 if (!agent) return;
-                const contextFile = writeConversationFile(
-                    conversationSnapshotDir(),
-                    stop.watch.threadId,
-                    databaseService.getActivePathMessages(stop.watch.threadId)
-                );
-                void agent.herdrStopped(stop, contextFile);
+                // Resolve the destination before the host writes the conversation snapshot.
+                void agent.herdrStopped(stop);
             },
             // `alma herdr follow --project`: a project by id, else by name (case aside).
             projectOf: idOrName => {
@@ -44956,6 +44953,7 @@ ${result.logs}
             }
         };
         const host: PersonalHost = {
+            retargetHerdr: retargetHerdrWatches,
             // Coding goes to herdr only while it answers and its skill is on.
             herdrAvailable: () =>
                 codingGoesToHerdr(

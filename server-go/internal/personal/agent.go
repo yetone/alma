@@ -54,6 +54,8 @@ type state struct {
 
 // Agent is PersonalAgent: the one owner of state.json.
 type Agent struct {
+	mainMu sync.Mutex // orders main changes through the watch update, which runs outside mu
+
 	mu    sync.Mutex
 	file  string
 	st    state
@@ -315,6 +317,8 @@ func (a *Agent) settingsChanged() {
 
 // SetMainThread is setMainThread.
 func (a *Agent) SetMainThread(ctx context.Context, threadID string) error {
+	a.mainMu.Lock()
+	defer a.mainMu.Unlock()
 	a.mu.Lock()
 	host, err := a.need()
 	if err != nil {
@@ -326,7 +330,8 @@ func (a *Agent) SetMainThread(ctx context.Context, threadID string) error {
 		return perr(404, "Thread not found")
 	}
 	s := a.settingsLocked()
-	if prev := s.ThreadID; prev != threadID {
+	prev := s.ThreadID
+	if prev != threadID {
 		// The one it replaces stays reachable (Settings → Personal agent
 		// → Past conversations).
 		past := make([]*jsonx.Object, 0, len(a.st.pastMain)+1)
@@ -350,6 +355,10 @@ func (a *Agent) SetMainThread(ctx context.Context, threadID string) error {
 	a.st.settings = s.JS()
 	a.save()
 	a.mu.Unlock()
+	// Watch changes notify this agent synchronously and take mu again.
+	if prev != "" && prev != threadID {
+		host.RetargetHerdr(ctx, prev, threadID)
+	}
 	a.settingsChanged()
 	a.changed()
 	return nil

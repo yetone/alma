@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { HerdrTaskWatches } from '../herdr/watch';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     CHECK_IN_PROMPT,
@@ -440,6 +441,27 @@ describe('PersonalAgent', () => {
         expect(turns[0].text).toContain('/tmp/snap/main-1.md');
         await agent.dispatchWhileBusy('main', '还有这个', null);
         expect(turns[1].text).not.toMatch(/main conversation so far/i);
+    });
+
+    it('moves follows with main and resolves a queued stop against persisted pastMain', async () => {
+        const ws = new HerdrTaskWatches(path.join(dir, 'task-watches.json'));
+        const { agent, threads } = setup({ retargetHerdr: (from, to) => ws.retarget(from, to) });
+        threads.set('next', {});
+        ws.watch({ paneId: 'p', threadId: 'main', task: 'fix', workspace: 'alma', agent: 'claude' });
+        const watch = { ...ws.stopped('p')! };
+        agent.setMainThread('next');
+        expect(ws.get('p')?.threadId).toBe('next');
+
+        const h = makeHost({ conversationFile: id => `/snap/${id}.md` });
+        h.threads.set('next', {});
+        const restored = new PersonalAgent(dir);
+        restored.attach(h.host);
+        const stop = { watch, status: 'done', lastReply: 'fixed', question: null, prompt: null };
+        expect(await restored.herdrStopped(stop, '/snap/main.md')).not.toBeNull();
+        expect(h.turns[0].text).toContain('/snap/next.md');
+        expect(h.turns[0].text).not.toContain('/snap/main.md');
+        expect(await restored.herdrStopped({ ...stop, watch: { ...watch, threadId: 'unrelated' } })).toBeNull();
+        expect(h.turns).toHaveLength(1);
     });
 
     it('follows up on a stopped herdr chat with its own run, and stays quiet when it answered for the user', async () => {

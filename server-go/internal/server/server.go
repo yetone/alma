@@ -2281,6 +2281,9 @@ func New(cfg Config) *Server {
 		GoHerdrAvailable: s.herdrGoCoding, GoHerdrChats: s.herdrGoChats, // G143
 		AutoResumeOn: func(ctx context.Context) bool { return autoResumeUsageLimitStored(ctx, s.DB()) },
 		LastSaid:     s.lastSaid, NewTopicChat: s.newTopicChat}
+	if s.herdrRT != nil {
+		personalHost.GoRetargetHerdr = s.herdrRT.Watches.Retarget
+	}
 	s.Personal = &personal.Service{Node: personalHost, Idle: s.personalIdle} // G22
 	// G38a: the agent Go attaches at a lazy boot (g38_personal.go).
 	personalHost.Pending, personalHost.Idle = s.Personal.Pending, s.nodeIdle

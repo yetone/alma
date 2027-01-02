@@ -459,6 +459,25 @@ func cloneWatch(w *jsonx.Object) *jsonx.Object {
 	return w.Clone()
 }
 
+// Retarget moves follows with their conversation, preserving stop and nudge history.
+func (ws *TaskWatches) Retarget(from, to string) {
+	if from == "" || to == "" || from == to {
+		return
+	}
+	ws.mu.Lock()
+	defer ws.unlock()
+	changed := false
+	for _, w := range ws.byKey {
+		if w.Val("threadId") == from {
+			w.Set("threadId", to)
+			changed = true
+		}
+	}
+	if changed {
+		ws.save()
+	}
+}
+
 // Watch is watch: watches a chat for a task just sent to it. w has
 // paneId, threadId, task, workspace, workspaceId, agent and the options
 // (nudgeMs, maxNudges, projectId). More sent to a chat already followed
