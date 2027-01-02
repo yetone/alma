@@ -96,6 +96,12 @@ function optionalBoolean(value: unknown): boolean | undefined {
     return typeof value === 'boolean' ? value : undefined;
 }
 
+function optionalSupportedBoolean(value: unknown): boolean | undefined {
+    const direct = optionalBoolean(value);
+    if (direct !== undefined) return direct;
+    return optionalBoolean(asRecord(value)?.supported);
+}
+
 function transportHint(model: UnknownRecord): string {
     const provider = asRecord(model.provider);
     const api = asRecord(model.api);
@@ -173,10 +179,14 @@ export function parseOpenCodeGoModels(payload: unknown): OpenCodeGoCatalogModel[
             maxOutputTokens: optionalNumber(limit?.output) ?? optionalNumber(model.max_output_tokens) ?? optionalNumber(model.maxOutputTokens),
             vision:
                 optionalBoolean(model.attachment) ??
-                optionalBoolean(capabilities?.vision) ??
+                optionalSupportedBoolean(capabilities?.vision) ??
                 (inputModalities.some(modality => modality === 'image') ? true : undefined),
-            reasoning: optionalBoolean(model.reasoning) ?? optionalBoolean(capabilities?.reasoning),
-            functionCalling: optionalBoolean(model.tool_call) ?? optionalBoolean(model.toolCall) ?? optionalBoolean(capabilities?.functionCalling),
+            reasoning: optionalSupportedBoolean(model.reasoning) ?? optionalSupportedBoolean(capabilities?.reasoning),
+            functionCalling:
+                optionalBoolean(model.tool_call) ??
+                optionalBoolean(model.toolCall) ??
+                optionalSupportedBoolean(capabilities?.functionCalling) ??
+                optionalSupportedBoolean(capabilities?.tools),
         });
     }
 

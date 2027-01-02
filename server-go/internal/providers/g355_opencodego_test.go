@@ -153,3 +153,24 @@ func TestG355OpenCodeGoCreateUpdate(t *testing.T) {
 		t.Fatalf("update false: %v", err)
 	}
 }
+
+func TestG355OpenCodeGoNestedCapabilitiesSupported(t *testing.T) {
+	r := newRig(t)
+	r.up.handle = func(w http.ResponseWriter, req *http.Request) {
+		w.Write([]byte(`{"data":[{"id":"deepseek-v4.1-flash","name":"DeepSeek V4.1 Flash 1214","capabilities":{"tools":{"supported":true},"reasoning":{"supported":true,"effort":["low","high","max"]},"vision":{"supported":true}}},{"id":"plain-chat","name":"Plain Chat","capabilities":{"reasoning":{"supported":false},"tools":{"supported":false}}}]}`))
+	}
+	r.insert(t, map[string]any{"id": "ocg", "type": "opencode-go", "apiKey": "ocg-k", "baseURL": r.url + "/go/v1"})
+	code, o := r.fetchModels(t, "ocg")
+	if code != 200 {
+		t.Fatalf("fetch: %d %s", code, jsonx.MarshalString(o))
+	}
+	stored := r.stored(t, "ocg")
+	for _, want := range []string{
+		`{"id":"deepseek-v4.1-flash","name":"DeepSeek V4.1 Flash 1214","capabilities":{"auto":"custom:deepseek-v4.1-flash","streaming":true,"vision":true,"reasoning":true,"functionCalling":true},"apiFormat":"openai-chat"}`,
+		`{"id":"plain-chat","name":"Plain Chat","capabilities":{"auto":"custom:plain-chat","streaming":true,"reasoning":false,"functionCalling":false},"apiFormat":"openai-chat"}`,
+	} {
+		if !strings.Contains(stored, want) {
+			t.Errorf("stored lacks %s in %s", want, stored)
+		}
+	}
+}

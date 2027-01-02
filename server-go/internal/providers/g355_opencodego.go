@@ -142,6 +142,16 @@ func optBool(v any) any {
 	return nil
 }
 
+func optSupportedBool(v any) any {
+	if b := optBool(v); b != nil {
+		return b
+	}
+	if o, ok := jsonx.AsObject(v); ok {
+		return optBool(o.Val("supported"))
+	}
+	return nil
+}
+
 // firstOf is a ?? chain over the optional* results (nil = undefined).
 func firstOf(vs ...any) any {
 	for _, v := range vs {
@@ -215,9 +225,9 @@ func parseOpenCodeGoModels(payload any) []ocgModel {
 			apiFormat:       openCodeGoCatalogFormat(id, m),
 			contextWindow:   firstOf(optNumber(val(limit, "context")), optNumber(m.Val("context_length")), optNumber(m.Val("contextWindow"))),
 			maxOutputTokens: firstOf(optNumber(val(limit, "output")), optNumber(m.Val("max_output_tokens")), optNumber(m.Val("maxOutputTokens"))),
-			vision:          firstOf(optBool(m.Val("attachment")), optBool(val(caps, "vision")), vision),
-			reasoning:       firstOf(optBool(m.Val("reasoning")), optBool(val(caps, "reasoning"))),
-			functionCalling: firstOf(optBool(m.Val("tool_call")), optBool(m.Val("toolCall")), optBool(val(caps, "functionCalling"))),
+			vision:          firstOf(optBool(m.Val("attachment")), optSupportedBool(val(caps, "vision")), vision),
+			reasoning:       firstOf(optSupportedBool(m.Val("reasoning")), optSupportedBool(val(caps, "reasoning"))),
+			functionCalling: firstOf(optBool(m.Val("tool_call")), optBool(m.Val("toolCall")), optSupportedBool(val(caps, "functionCalling")), optSupportedBool(val(caps, "tools"))),
 		})
 	}
 	return out

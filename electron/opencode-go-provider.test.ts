@@ -247,4 +247,53 @@ describe('parseOpenCodeGoModels', () => {
             },
         ]);
     });
+
+    it('reads nested capabilities.{reasoning,tools,vision}.supported objects (alma-releases#1180)', () => {
+        expect(
+            parseOpenCodeGoModels({
+                data: [
+                    {
+                        id: 'deepseek-v4.1-flash',
+                        name: 'DeepSeek V4.1 Flash 1214',
+                        capabilities: {
+                            tools: { supported: true },
+                            reasoning: { supported: true, effort: ['low', 'high', 'max'] },
+                            vision: { supported: true },
+                        },
+                    },
+                    {
+                        id: 'non-reasoning-model',
+                        name: 'Non-reasoning',
+                        capabilities: {
+                            reasoning: { supported: false },
+                            tools: { supported: false },
+                        },
+                    },
+                ],
+            })
+        ).toEqual([
+            {
+                id: 'deepseek-v4.1-flash',
+                name: 'DeepSeek V4.1 Flash 1214',
+                description: undefined,
+                apiFormat: 'openai-chat',
+                contextWindow: undefined,
+                maxOutputTokens: undefined,
+                vision: true,
+                reasoning: true,
+                functionCalling: true,
+            },
+            {
+                id: 'non-reasoning-model',
+                name: 'Non-reasoning',
+                description: undefined,
+                apiFormat: 'openai-chat',
+                contextWindow: undefined,
+                maxOutputTokens: undefined,
+                vision: undefined,
+                reasoning: false,
+                functionCalling: false,
+            },
+        ]);
+    });
 });
