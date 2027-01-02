@@ -459,6 +459,7 @@ type Service struct {
 	// pendingNotes is the lead mode notes waiting for a herdr chat to be
 	// idle (ref → text).
 	pendingNotes    orderedStrings
+	inFlight        map[string]int // concurrent Spawn calls reserving a child slot per lead
 	hooksInstalled  bool
 	hooksRepaired   bool
 	markersSynced   bool
@@ -1671,6 +1672,62 @@ func nextN(l *leadRec) int {
 
 // addChild puts a thread under a lead (or brings an archived one back);
 // s.mu held.
+func liveChildCount(l *leadRec) int {
+	live := 0
+	for _, x := range l.Children {
+		if !x.Archived {
+			live++
+		}
+	}
+	return live
+}
+
+type spawnSlot struct {
+	s        *Service
+	leadRef  string
+	released bool
+}
+
+// releaseLocked releases the reservation while s.mu is already held.
+func (r *spawnSlot) releaseLocked() {
+	if r == nil || r.released {
+		return
+	}
+	r.released = true
+	if r.s.inFlight[r.leadRef] > 1 {
+		r.s.inFlight[r.leadRef]--
+	} else {
+		delete(r.s.inFlight, r.leadRef)
+	}
+}
+
+// release acquires s.mu and releases the reservation if not already released.
+func (r *spawnSlot) release() {
+	if r == nil {
+		return
+	}
+	r.s.lock()
+	r.releaseLocked()
+	r.s.mu.Unlock()
+}
+
+// reserveSpawnSlot checks capacity and reserves an in-flight slot for l before
+// Spawn creates an Alma thread or Herdr pane, so hitting childrenMax never
+// leaves an orphaned thread behind.
+func (s *Service) reserveSpawnSlot(l *leadRec) (*spawnSlot, error) {
+	s.lock()
+	defer s.mu.Unlock()
+	if liveChildCount(l)+s.inFlight[l.Ref] >= childrenMax {
+		return nil, errf(409, "a lead holds at most %d threads; archive finished ones", childrenMax)
+	}
+	if s.inFlight == nil {
+		s.inFlight = map[string]int{}
+	}
+	s.inFlight[l.Ref]++
+	return &spawnSlot{s: s, leadRef: l.Ref}, nil
+}
+
+// s.mu held.
 func (s *Service) addChild(l *leadRec, c *childRec, reported string) (*childRec, error) {
 	for _, x := range l.Children {
 		if x.Ref == c.Ref {
@@ -1678,13 +1735,7 @@ func (s *Service) addChild(l *leadRec, c *childRec, reported string) (*childRec,
 			return x, nil
 		}
 	}
-	live := 0
-	for _, x := range l.Children {
-		if !x.Archived {
-			live++
-		}
-	}
-	if live >= childrenMax {
+	if liveChildCount(l) >= childrenMax {
 		return nil, errf(409, "a lead holds at most %d threads; archive finished ones", childrenMax)
 	}
 	// A thread joins one lead at a time.
@@ -1806,6 +1857,11 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 	if err := s.checkModelEffort(agent, effort, cwd, model, computer); err != nil {
 		return nil, err
 	}
+	slot, err := s.reserveSpawnSlot(l)
+	if err != nil {
+		return nil, err
+	}
+	defer slot.release()
 	if agent == "alma" {
 		explicitProject := trimmed(b.Val("projectId"))
 		projectID := explicitProject
@@ -1845,6 +1901,7 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 		}
 		ref := AlmaRef(threadID)
 		s.lock()
+		slot.releaseLocked()
 		child, err := s.addChild(l, &childRec{Ref: ref, Agent: agent, Title: title, Origin: "spawn", Brief: brief, Isolated: isolated}, "")
 		if err != nil {
 			s.mu.Unlock()
@@ -1923,6 +1980,7 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 	ref := HerdrRef(pane, toCompID)
 	s.lock()
 	defer s.mu.Unlock()
+	slot.releaseLocked()
 	child, err := s.addChild(l, &childRec{Ref: ref, Agent: agent, Computer: computer, Title: title, Origin: "spawn", Brief: brief}, "")
 	if err != nil {
 		return nil, err

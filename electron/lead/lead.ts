@@ -267,6 +267,7 @@ export class LeadService {
     private ticking = false;
     private computersCache: { at: number; list: (LeadComputer & { state: string })[] } | null = null;
     private remoteAgentsCache = new Map<string, { at: number; all: boolean; agents: LeadAgent[] }>();
+    private inFlight = new Map<string, number>();
 
     constructor(private readonly options: LeadServiceOptions) {
         this.startedAt = this.now();
@@ -806,6 +807,22 @@ export class LeadService {
         throw new LeadError(400, 'lead required');
     }
 
+    private reserveSpawnSlot(l: LeadRec): () => void {
+        const live = l.children.filter(x => !x.archived).length;
+        const pending = this.inFlight.get(l.ref) ?? 0;
+        if (live + pending >= CHILDREN_MAX)
+            throw new LeadError(409, `a lead holds at most ${CHILDREN_MAX} threads; archive finished ones`);
+        this.inFlight.set(l.ref, pending + 1);
+        let released = false;
+        return () => {
+            if (released) return;
+            released = true;
+            const cur = this.inFlight.get(l.ref) ?? 0;
+            if (cur > 1) this.inFlight.set(l.ref, cur - 1);
+            else this.inFlight.delete(l.ref);
+        };
+    }
+
     private addChild(l: LeadRec, c: Omit<ChildRec, 'n' | 'createdAt' | 'archived' | 'lastState' | 'reportedState'>, reported = ''): ChildRec {
         const existing = l.children.find(x => x.ref === c.ref);
         if (existing) {
@@ -855,6 +872,8 @@ export class LeadService {
         const text = childBrief({ leadTitle: this.info(l).title, leadRef, title, brief, n, isolated });
         const model = str(b.model);
         const { effort, herdrArgs: herdrEffortArgs } = resolveLeadEffort(agent, str(b.effort) ?? str(b.reasoningEffort));
+        const releaseSlot = this.reserveSpawnSlot(l);
+        try {
         let ref: string;
         if (agent === 'alma') {
             const explicitProject = str(b.projectId);
@@ -872,6 +891,7 @@ export class LeadService {
                 ...(isolated ? { isolated: true } : {}),
             });
             ref = almaRef(threadId);
+            releaseSlot();
             const child = this.addChild(l, { ref, agent, computer: null, title, origin: 'spawn', brief, ...(isolated ? { isolated: true } : {}) });
             this.save();
             const r = await this.host.sendAlma(threadId, text, {
@@ -913,12 +933,16 @@ export class LeadService {
             !sameComputer
         );
         ref = herdrRef(pane, computer?.id);
+        releaseSlot();
         const child = this.addChild(l, { ref, agent, computer, title, origin: 'spawn', brief });
         this.freshAt.set(ref, this.now());
         this.live.set(ref, { state: 'starting', lastReply: null, updatedAt: this.now() });
         this.save();
         this.changed(leadRef, ref);
         return this.view(child);
+        } finally {
+            releaseSlot();
+        }
     }
 
     /** Opens a herdr chat with `text` here or on `computer`; its pane id. */

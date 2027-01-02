@@ -1618,4 +1618,37 @@ describe('lead mode hook', () => {
             fs.rmSync(dir, { recursive: true, force: true });
         }
     });
+
+    it('rejects spawn at the 60-child limit before creating an orphaned thread or herdr pane', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-lead-cap-'));
+        try {
+            const f = fakeHost();
+            const svc = new LeadService({ file: path.join(dir, 'leads.json'), host: f.host, hookHome: null });
+            for (let i = 1; i <= 60; i++) {
+                const id = `c${i}`;
+                f.threads.set(id, { title: id, projectId: null, cwd: null, state: 'idle', reply: null, messages: [] });
+                await svc.attach({ lead: 'alma:lead1', child: `alma:${id}` });
+            }
+            const threadsBefore = f.threads.size;
+            const herdrBefore = f.herdrStarts.length;
+
+            await expect(
+                svc.spawn({ lead: 'alma:lead1', agent: 'alma', title: 'Overflow', brief: 'do work' })
+            ).rejects.toMatchObject({ status: 409 });
+            expect(f.threads.size).toBe(threadsBefore);
+
+            await expect(
+                svc.spawn({ lead: 'alma:lead1', agent: 'claude', title: 'Overflow Herdr', brief: 'do work' })
+            ).rejects.toMatchObject({ status: 409 });
+            expect(f.herdrStarts.length).toBe(herdrBefore);
+
+            // Archiving one child frees a slot for the next spawn.
+            await svc.archive({ lead: 'alma:lead1', child: '#1' });
+            const spawned = await svc.spawn({ lead: 'alma:lead1', agent: 'alma', title: 'After archive', brief: 'do work' });
+            expect(spawned.title).toBe('After archive');
+            expect(f.threads.size).toBe(threadsBefore + 1);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
 });
