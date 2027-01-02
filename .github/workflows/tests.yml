@@ -19,9 +19,24 @@ concurrency:
 
 jobs:
   unit:
-    name: Unit tests
-    runs-on: macos-15
+    name: Unit tests (${{ matrix.shard }}/4)
+    # On ubuntu: 9,352 of 9,354 tests pass on linux (node:22 container,
+    # 4 vCPU, whole suite 491s). The six files whose expectations are
+    # macOS OS semantics run in unit-macos-shard below instead; that keeps
+    # every test running on every PR while the bulk leaves the 10x-billing,
+    # ~20-min-queue macOS runners.
+    #
+    # Four shards: vitest splits the ~857 test files by hash into four
+    # independent jobs (~214 files each), so the suite's wall time is the
+    # slowest shard instead of the sum. Four is the runner's vCPU count, so
+    # each shard still gets a full runner. Coverage is unchanged: every file
+    # runs in exactly one shard.
+    runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
 
@@ -48,16 +63,70 @@ jobs:
 
       - name: Build better-sqlite3 for Node
         # The herdr history readers (agy, OpenCode, keep-going) open real
-        # SQLite files in their tests; --ignore-scripts left the binding unbuilt.
+        # SQLite files in their tests; --ignore-scripts left the binding
+        # unbuilt.
         run: npm rebuild better-sqlite3
 
       - name: Fetch pinned RTK vendor binaries
-        # The real Mac arm64 shell fixture must execute the bundled binary.
-        # A clean checkout has no vendor/; absence must fail, not skip the test.
+        # download-rtk fetches the runner's platform binary (the RTK bridge
+        # suite passes on linux with it). A clean checkout has no vendor/;
+        # absence must fail, not skip the test.
         run: pnpm download-rtk
 
-      - name: Run unit tests
-        run: pnpm exec vitest run
+      - name: Run unit tests (shard ${{ matrix.shard }}/4)
+        # The six --exclude files encode macOS-only OS semantics (verified
+        # failing on linux, passing on macOS today): herdr goldens over
+        # FSEvents-vs-inotify follow tails, dir-copy results, presence
+        # locks; and two process-group kill tests. They run, unmodified,
+        # in unit-macos-shard — no coverage is lost on any PR.
+        run: >-
+          pnpm exec vitest run
+          --shard=${{ matrix.shard }}/4
+          --exclude electron/herdr/agyhistory.golden.test.ts
+          --exclude electron/herdr/agysession.golden.test.ts
+          --exclude electron/herdr/grokhistory.golden.test.ts
+          --exclude electron/herdr/pilive.golden.test.ts
+          --exclude electron/acp-turn-processes.test.ts
+          --exclude electron/gitWorkflow.test.ts
+
+  unit-macos-shard:
+    # The six unit-test files excluded from the ubuntu `unit` job (list and
+    # reasons in that job's run step). Same setup steps as `unit`, so this
+    # shard runs exactly what the macOS unit job runs today for these files.
+    name: Unit tests (macOS shard)
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Apply dependency patches
+        run: node scripts/patch-ai-clone.mjs && node scripts/fix-node-pty.mjs
+
+      - name: Build better-sqlite3 for Node
+        run: npm rebuild better-sqlite3
+
+      - name: Fetch pinned RTK vendor binaries
+        run: pnpm download-rtk
+
+      - name: Run the macOS-semantics files
+        run: >-
+          pnpm exec vitest run
+          electron/herdr/agyhistory.golden.test.ts
+          electron/herdr/agysession.golden.test.ts
+          electron/herdr/grokhistory.golden.test.ts
+          electron/herdr/pilive.golden.test.ts
+          electron/acp-turn-processes.test.ts
+          electron/gitWorkflow.test.ts
 
   native:
     # Native-runtime suite (vitest.native.config.ts, *.etest.ts): runs vitest
