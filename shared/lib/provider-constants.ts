@@ -41,6 +41,7 @@ export type ProviderType = (typeof PROVIDER_TYPES)[number];
  */
 export const EMBEDDING_CAPABLE_PROVIDER_TYPES = [
     'openai',
+    'opencode-go',
     'google',
     'aihubmix',
     'openrouter',

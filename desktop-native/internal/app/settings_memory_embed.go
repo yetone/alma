@@ -19,10 +19,11 @@ import (
 const memDefaultEmbed = "text-embedding-3-small"
 
 var (
-	memOpenAIEmbeds = []string{"text-embedding-3-small", "text-embedding-3-large", "text-embedding-ada-002"}
-	memGoogleEmbeds = []string{"text-embedding-004", "embedding-001"}
-	memEmbedTypes   = map[string]bool{"openai": true, "google": true, "aihubmix": true, "openrouter": true, "deepseek": true,
-		"azure": true, "moonshot": true, "volcengine": true, "custom": true, "ollama": true}
+	memOpenAIEmbeds     = []string{"text-embedding-3-small", "text-embedding-3-large", "text-embedding-ada-002"}
+	memGoogleEmbeds     = []string{"text-embedding-004", "embedding-001"}
+	memOpenCodeGoEmbeds = []string{"text-embedding-3-small", "qwen3-embedding-8b", "gemini-embedding-2"}
+	memEmbedTypes       = map[string]bool{"openai": true, "google": true, "aihubmix": true, "openrouter": true, "deepseek": true,
+		"azure": true, "moonshot": true, "volcengine": true, "custom": true, "ollama": true, "opencode-go": true}
 	memEmbedNames = []string{"embed", "bge-", "e5-", "gte-", "instructor", "minilm", "nomic-embed", "mxbai-embed"}
 )
 
@@ -147,6 +148,8 @@ func (e *memEmbed) options() []memEmbedOpt {
 			fallback = memOpenAIEmbeds
 		case "google":
 			fallback = memGoogleEmbeds
+		case "opencode-go":
+			fallback = memOpenCodeGoEmbeds
 		}
 		// Magpie says which models embed, and runs no other: OpenAI's names
 		// picked here failed every time (X: @OoopsHh).

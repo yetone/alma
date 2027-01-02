@@ -601,6 +601,7 @@ import {
     getOpenCodeGoModelApiFormat,
     parseOpenCodeGoModels,
     resolveOpenCodeGoBaseURL,
+    resolveOpenCodeGoEmbeddingBaseURL,
     type OpenCodeGoApiFormat,
 } from './opencode-go-provider';
 import {
@@ -36335,7 +36336,7 @@ ${memoryList}`;
                 return {
                     type: getEmbeddingSdkType(configuredProvider.type),
                     apiKey: configuredProvider.apiKey || undefined,
-                    baseURL,
+                    baseURL: configuredProvider.type === 'opencode-go' ? resolveOpenCodeGoEmbeddingBaseURL(baseURL) : baseURL,
                     model: embedderOf(configuredProvider.availableModels, embeddingModel),
                 };
             }

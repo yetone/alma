@@ -5,6 +5,7 @@ import { databaseService } from '../database-sqlite';
 import { parseModelString } from '../model-utils';
 import { getEmbeddingSdkType } from '../database-schema';
 import { embedderOf } from '../magpie-embedders';
+import { resolveOpenCodeGoEmbeddingBaseURL } from '../opencode-go-provider';
 
 // Input schema for recall tool
 const recallInputSchema = z.object({
@@ -98,7 +99,7 @@ export function getEmbeddingProvider(): EmbeddingProvider | null {
             return {
                 type: getEmbeddingSdkType(configuredProvider.type),
                 apiKey: configuredProvider.apiKey || undefined,
-                baseURL,
+                baseURL: configuredProvider.type === 'opencode-go' ? resolveOpenCodeGoEmbeddingBaseURL(baseURL) : baseURL,
                 model: embedderOf(configuredProvider.availableModels, embeddingModel),
             };
         }

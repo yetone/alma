@@ -119,6 +119,11 @@ export function resolveOpenCodeGoBaseURL(baseURL?: string | null): string {
     return normalized;
 }
 
+export function resolveOpenCodeGoEmbeddingBaseURL(baseURL?: string | null): string {
+    const base = resolveOpenCodeGoBaseURL(baseURL);
+    return base === OPENCODE_GO_BASE_URL ? 'https://opencode.ai/inference/go/openai/v1' : base;
+}
+
 /**
  * Resolve the protocol used by an OpenCode Go model.
  *

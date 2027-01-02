@@ -65,6 +65,7 @@ export type ProviderType = (typeof PROVIDER_TYPES)[number];
  */
 export const EMBEDDING_CAPABLE_PROVIDER_TYPES = [
     'openai',
+    'opencode-go',
     'google',
     'aihubmix',
     'openrouter',
@@ -105,6 +106,7 @@ export function isPluginEmbeddingCapable(sdkType: string | null | undefined): bo
 export function getEmbeddingSdkType(type: string): 'openai' | 'google' | 'custom' {
     if (
         type === 'openai' ||
+        type === 'opencode-go' ||
         type === 'aihubmix' ||
         type === 'openrouter' ||
         type === 'deepseek' ||

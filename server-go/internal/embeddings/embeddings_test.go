@@ -118,6 +118,23 @@ func TestResolve(t *testing.T) {
 	}
 }
 
+func TestResolveOpenCodeGo(t *testing.T) {
+	const endpoint = "https://opencode.ai/inference/go/openai/v1"
+	for _, tc := range []struct{ base, want string }{
+		{"", endpoint},
+		{"https://opencode.ai/inference/go/v1/", endpoint},
+		{"https://opencode.ai/zen/go/v1", endpoint},
+		{"https://proxy.example/v1/", "https://proxy.example/v1"},
+	} {
+		db := routetest.DB(t, schema)
+		addProvider(t, db, "go1", "opencode-go", "test", tc.base, 1, "2026-01-01")
+		setModel(t, db, `{"memory":{"embeddingModel":"go1:qwen3-embedding-8b"}}`)
+		if got := resolve(t, db); got != "openai|test|"+tc.want+"|qwen3-embedding-8b" {
+			t.Errorf("base %q: %s", tc.base, got)
+		}
+	}
+}
+
 func TestEmbedOpenAI(t *testing.T) {
 	var gotAuth, gotBody, gotPath string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

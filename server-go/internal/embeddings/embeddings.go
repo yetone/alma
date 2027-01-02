@@ -96,7 +96,7 @@ func validURL(s string) (valid, ok bool) {
 // sdkType is database-schema.ts getEmbeddingSdkType.
 func sdkType(t string) string {
 	switch t {
-	case "openai", "aihubmix", "openrouter", "deepseek", "azure", "moonshot", "ollama":
+	case "openai", "opencode-go", "aihubmix", "openrouter", "deepseek", "azure", "moonshot", "ollama":
 		return "openai"
 	case "google":
 		return "google"
@@ -224,10 +224,17 @@ func Resolve(ctx context.Context, db *sql.DB) (*Provider, error) {
 		return &Provider{Type: "local", Model: model}, nil
 	}
 	base := func(p row) string {
+		var b string
 		if p.hasBase && valid(p.baseURL) {
-			return p.baseURL
+			b = p.baseURL
 		}
-		return ""
+		if p.typ == "opencode-go" {
+			b = providers.OpenCodeGoBase(b)
+			if b == providers.OpenCodeGoBaseURL {
+				return "https://opencode.ai/inference/go/openai/v1"
+			}
+		}
+		return b
 	}
 	done := func(p *Provider) (*Provider, error) {
 		if vErr != nil {
