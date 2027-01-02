@@ -377,6 +377,26 @@ tools.register('readRepoFile', {
 
 Prefer the explicit `outputSafetyMode` field for new plugins.
 
+### Reading chat data: never open `chat_threads.db` yourself {#reading-chat-data}
+
+Alma's chat history lives in `<userData>/chat_threads.db`, an SQLite database in WAL mode written by the Go backend (`server-go/internal/store/store.go` sets `PRAGMA journal_mode = WAL`). A plugin must **never** open that file directly from inside the Alma host process — not from `activate`, not from a hook or tool callback, and not from a `worker_threads` worker (a worker shares the host's PID, so it has the same problem).
+
+**What you see.** New chats, messages, or turns the user starts after your plugin has opened the database begin failing to save. The backend reports `FOREIGN KEY constraint failed` on a fresh thread's writes, or a thread that was just created appears empty / loses rows. It can take a while to show up, and once it does it affects the whole app, not just your plugin.
+
+**Why it happens.** SQLite coordinates WAL access through POSIX `fcntl` advisory locks, and those locks belong to the whole process, not to a single connection. The Alma host process already holds a SQLite connection to `chat_threads.db` (Node's `better-sqlite3` handle in `electron/database-sqlite.ts`), while the Go backend (`alma-server`, a separate process; `server-go/internal/store/store.go` opens it with `PRAGMA journal_mode = WAL`) writes the same file in WAL mode. When a plugin opens the file from inside the host process, that second connection shares the host PID; when it is closed, the kernel releases the locks the host's own connection still believes it holds. The Go backend's WAL index (`chat_threads.db-shm`) and log (`chat_threads.db-wal`) then fall out of sync with what the host sees — a WAL/SHM split — and the backend's writes land on a stale snapshot where parent rows are missing, which SQLite reports as `FOREIGN KEY constraint failed`. It happens even if your plugin only runs a `SELECT` and even if the connection is opened read-only: the damage is done by the lock release on close.
+
+**Do this instead.**
+
+- Use the host's APIs: `context.chat.listThreads()`, `getThread(id)`, `getActiveThread()`, `getMessages(threadId)` (see [Chat API](#chat-api)), or the HTTP endpoints `GET /api/threads` and `GET /api/threads/:id` on the local server.
+- If the `chat` API is not enough, ask the user which data they need instead of reading the database file yourself.
+- If you truly need SQL that those don't cover, run it in a **separate OS process** — spawn a short-lived child with `node:child_process` (or a bundled helper binary) that opens `<userData>/chat_threads.db` read-only and prints JSON. A different PID gets its own `fcntl` locks and cannot disturb the host's.
+
+**Do not do this.**
+
+- Do not `require('better-sqlite3')`, `node:sqlite`, `sqlite3`, or `bun:sqlite` and open `<userData>/chat_threads.db` in your plugin's own process.
+- Do not move that open into `worker_threads` — workers live in the same process and share its locks.
+- Do not try to dodge the problem with `?immutable=1` or `?mode=ro&nolock=1`: `immutable=1` makes SQLite ignore the WAL entirely, so you read stale data and the host still holds locks it should not; it does not fix the split.
+
 ---
 
 ## Channels API
