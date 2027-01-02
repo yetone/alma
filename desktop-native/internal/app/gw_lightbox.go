@@ -107,8 +107,7 @@ func (a *App) gwOpenLightboxFull(images []api.GwImage, index, total int, hasMore
 	lb.opening = true
 	go a.win.Update(func() {
 		lb.opening = false
-		opts := wxRoundedGw(gwWindowOpts("Image Viewer", 1000, 700, 600, 400, "#0a0a0c", a.gwLightboxView))
-		w := mygo.NewWindow(opts)
+		w := mygo.NewWindow(a.gwLightboxOpts())
 		lb.win = w
 		w.OnClosed(func() {
 			a.update(func() {
@@ -122,6 +121,11 @@ func (a *App) gwOpenLightboxFull(images []api.GwImage, index, total int, hasMore
 			})
 		})
 	})
+}
+
+// gwLightboxOpts are the Lightbox window's options.
+func (a *App) gwLightboxOpts() mygo.WindowOptions {
+	return wxRoundedGw(gwWindowOpts("Image Viewer", "image-viewer", 1000, 700, 600, 400, "#0a0a0c", a.gwLightboxView))
 }
 
 // gwLbClose closes the viewer from its own controls (×, the backdrop,

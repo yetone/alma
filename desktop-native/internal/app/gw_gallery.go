@@ -63,7 +63,7 @@ func (a *App) gwOpenGallery() {
 	go a.win.Update(func() {
 		g.opening = false
 		*g = gwGal{loading: true, hasMore: true, gen: g.gen + 1}
-		w := mygo.NewWindow(wxRoundedGw(gwWindowOpts("Gallery", 1200, 800, 800, 600, "light-dark(#ffffff, #282c34)", a.gwGalleryView)))
+		w := mygo.NewWindow(a.gwGalleryOpts())
 		g.win = w
 		w.OnClosed(func() {
 			a.update(func() {
@@ -76,6 +76,11 @@ func (a *App) gwOpenGallery() {
 		})
 		a.gwGalleryFetch(0, false)
 	})
+}
+
+// gwGalleryOpts are the Gallery window's options.
+func (a *App) gwGalleryOpts() mygo.WindowOptions {
+	return wxRoundedGw(gwWindowOpts("Gallery", "gallery", 1200, 800, 800, 600, "light-dark(#ffffff, #282c34)", a.gwGalleryView))
 }
 
 // gwCloseGallery is galleryWindow.close.

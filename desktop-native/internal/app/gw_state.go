@@ -368,10 +368,11 @@ func gwShrink(b []byte, maxW, maxH int) (ui.ImageSource, float32, float32, error
 
 // gwWindowOpts is the shell of the area's windows: a hidden title bar
 // with the window buttons hidden on macOS (trafficLightPosition -100,-100),
-// the page drawing its own close.
-func gwWindowOpts(title string, w, h, minW, minH int, bg string, content func(c *ui.Context)) mygo.WindowOptions {
+// the page drawing its own close. stateKey keeps the window's size and
+// place for the next time it opens; w and h are its first ones.
+func gwWindowOpts(title, stateKey string, w, h, minW, minH int, bg string, content func(c *ui.Context)) mygo.WindowOptions {
 	return mygo.WindowOptions{
-		Title: title, Width: w, Height: h, MinWidth: minW, MinHeight: minH,
+		Title: title, StateKey: stateKey, Width: w, Height: h, MinWidth: minW, MinHeight: minH,
 		TitleBarStyle:     mygo.TitleBarHidden,
 		HideWindowButtons: true,
 		BackgroundColor:   bg,

@@ -112,17 +112,7 @@ func (a *App) gwlOpenLiveCoding(code string) {
 	s.opening = true
 	go a.win.Update(func() {
 		s.opening = false
-		opts := mygo.WindowOptions{
-			Title: "Live Coding - Alma", Width: 900, Height: 700, MinWidth: 600, MinHeight: 500,
-			TitleBarStyle:   mygo.TitleBarHidden,
-			BackgroundColor: "light-dark(#ffffff, #1d1e21)",
-			Content:         ui.View(a.GwlView),
-		}
-		if runtime.GOOS == "darwin" {
-			// The traffic lights centered on the 30px title bar, at px-4.
-			opts.TrafficLightPosition = &mygo.Point{X: 13, Y: 9}
-		}
-		w := mygo.NewWindow(opts)
+		w := mygo.NewWindow(a.gwlOpts())
 		s.win = w
 		a.gb1Pageview("/livecoding") // gb1_analytics.go
 		s.focusAt = time.Now().Add(100 * time.Millisecond)
@@ -144,6 +134,22 @@ func (a *App) gwlOpenLiveCoding(code string) {
 			})
 		})
 	})
+}
+
+// gwlOpts are the Live Coding window's options.
+func (a *App) gwlOpts() mygo.WindowOptions {
+	opts := mygo.WindowOptions{
+		Title: "Live Coding - Alma", Width: 900, Height: 700, MinWidth: 600, MinHeight: 500,
+		StateKey:        "live-coding",
+		TitleBarStyle:   mygo.TitleBarHidden,
+		BackgroundColor: "light-dark(#ffffff, #1d1e21)",
+		Content:         ui.View(a.GwlView),
+	}
+	if runtime.GOOS == "darwin" {
+		// The traffic lights centered on the 30px title bar, at px-4.
+		opts.TrafficLightPosition = &mygo.Point{X: 13, Y: 9}
+	}
+	return opts
 }
 
 // gwlStartEngine makes the engine's web view and worker.

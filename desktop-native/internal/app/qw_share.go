@@ -133,16 +133,7 @@ func (a *App) qwShareOpen(id string) {
 	s.opening = true
 	go a.win.Update(func() {
 		s.opening = false
-		opts := mygo.WindowOptions{
-			Title: i18n.T("share.title", "Share Conversation"), Width: 900, Height: 700, MinWidth: 600, MinHeight: 500,
-			TitleBarStyle:   mygo.TitleBarHidden,
-			BackgroundColor: "light-dark(#ffffff, #282c34)",
-			Content:         ui.View(a.qwShareView),
-		}
-		if runtime.GOOS == "darwin" {
-			opts.TrafficLightPosition = &mygo.Point{X: 20, Y: 18}
-		}
-		w := mygo.NewWindow(opts)
+		w := mygo.NewWindow(a.qwShareOpts())
 		s.win = w
 		w.OnClosed(func() {
 			a.update(func() {
@@ -154,6 +145,21 @@ func (a *App) qwShareOpen(id string) {
 		w.Show()
 		w.Focus()
 	})
+}
+
+// qwShareOpts are the Share Conversation window's options.
+func (a *App) qwShareOpts() mygo.WindowOptions {
+	opts := mygo.WindowOptions{
+		Title: i18n.T("share.title", "Share Conversation"), Width: 900, Height: 700, MinWidth: 600, MinHeight: 500,
+		StateKey:        "share",
+		TitleBarStyle:   mygo.TitleBarHidden,
+		BackgroundColor: "light-dark(#ffffff, #282c34)",
+		Content:         ui.View(a.qwShareView),
+	}
+	if runtime.GOOS == "darwin" {
+		opts.TrafficLightPosition = &mygo.Point{X: 20, Y: 18}
+	}
+	return opts
 }
 
 func (s *qwShare) close() {
