@@ -58,6 +58,7 @@ type bpgState struct {
 	sweep      bool
 	heights    map[string]float32 // ux_genuiheight.go: each page's last height, outliving its widget
 	heightUsed map[string]uint64
+	framesOK   bool // web main window: widgets may show their frames this frame
 }
 
 var bpgStates = map[*App]*bpgState{}

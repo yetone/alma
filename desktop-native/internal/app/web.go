@@ -2,6 +2,21 @@
 
 package app
 
+import (
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// The browser uses sandboxed frames in place of native WebViews.
+type bpgFrame struct{}
+
+func (*bpgFrame) destroy()             {}
+func (*App) bpgHideFrames()            {}
+func (*App) bpgShowFrames(*ui.Context) {}
+func (*App) bpgWebPage(*ui.Context, *theme.Palette, string, string, string, string, bpgThemeSnap) {
+}
+
 // webBuild: this is the desktop app (web_js.go is the browser's).
 const webBuild = false
 

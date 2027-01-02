@@ -204,6 +204,7 @@
         "noModelsEnabled": "Please enable at least one model before testing the connection"
     },
     "chat": {
+        "widgetBlocked": "Widget blocked: it tried to open another page.",
         "outputLarge": "⚠ Large output: {{size}}",
         "outputShowAll": "Show full output (may be slow)",
         "diffPreviewOff": "lines — diff preview disabled in Settings",

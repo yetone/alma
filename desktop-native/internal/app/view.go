@@ -107,6 +107,9 @@ func (a *App) palette(c *ui.Context) *theme.Palette {
 
 // View builds the main window.
 func (a *App) View(c *ui.Context) {
+	if webBuild && a.bpgMainFrameApp() {
+		a.bpgHideFrames()
+	}
 	a.looksBuilt(c) // idle_looks.go
 	c.CopyOnSelect(a.copiesOnSelect())
 	// The portrait theme.AlmaIcon draws follows Settings → App Icon however
@@ -217,6 +220,9 @@ func (a *App) View(c *ui.Context) {
 	a.ux22SyncTitle()  // the window title: the open thread's state and name (ux22_title.go)
 	a.w8DragLayer(c)   // a dragged reference chip's copy (w8_dnd.go)
 	a.hdsSplitGhost(c) // a herdr row dragged out to split (hdc_split_drag.go)
+	if webBuild && a.bpgMainFrameApp() {
+		a.bpgShowFrames(c)
+	}
 }
 
 func (a *App) shortcuts(c *ui.Context) {

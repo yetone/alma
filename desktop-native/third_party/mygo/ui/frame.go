@@ -198,3 +198,58 @@ func (c *Context) DeviceScale() float32 {
 	}
 	return s
 }
+
+// OverlayVisible reports whether the view being built has content in the
+// window's overlay layer above its content: a dialog, menu, popover, toast
+// or other overlay (not a pointer-through tooltip). A host embedding DOM
+// content under the canvas uses it to keep that content beneath overlays.
+func (c *Context) OverlayVisible() bool {
+	if c == nil {
+		return false
+	}
+	ctx := c.build()
+	if ctx == nil || ctx.overlay == nil {
+		return false
+	}
+	for e := ctx.overlay.first; e != nil; e = e.next {
+		if overlayOccludes(e) {
+			return true
+		}
+	}
+	return false
+}
+
+// overlayOccludes reports whether overlay element e takes input or paints a
+// surface that hides content beneath the canvas. A pointer-through tooltip
+// or decorative pointer-through layer (with no painted surface or
+// interactive descendant) passes events through and does not occlude it.
+func overlayOccludes(e *node) bool {
+	if e.hidden || e.flags&flagInvisible != 0 {
+		return false
+	}
+	if e.flags&flagPassThrough == 0 {
+		return true
+	}
+	if e.role == RoleTooltip && e.ignoreInput {
+		return false
+	}
+	if overlayInteractive(e) || e.first != nil {
+		return true
+	}
+	return e.bg.A > 0 || e.hasBorder() || len(e.shadows) > 0 || e.effect != nil || e.blur > 0 || e.backdrop > 0
+}
+
+func overlayInteractive(e *node) bool {
+	if e == nil {
+		return false
+	}
+	if e.flags&(flagClickable|flagFocusable|flagEditable|flagSelectable) != 0 || e.inputFn != nil || e.takesText {
+		return true
+	}
+	for ch := e.first; ch != nil; ch = ch.next {
+		if overlayInteractive(ch) {
+			return true
+		}
+	}
+	return false
+}

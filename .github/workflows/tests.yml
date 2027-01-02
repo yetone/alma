@@ -154,7 +154,14 @@ jobs:
         working-directory: desktop-native
         run: |
           go test -count=1 ./internal/ledger
-          go test -count=1 ./internal/app -run 'TestMp|TestSentMessageFloatsInOnce|TestArrivedMessageFloatsInOnce|TestEntryMotionIsEarnedNotDrawn|TestSendKey'
+          go test -count=1 ./internal/app -run 'TestMp|TestSentMessageFloatsInOnce|TestArrivedMessageFloatsInOnce|TestEntryMotionIsEarnedNotDrawn|TestSendKey|TestBpg'
+
+      - name: Web UI compiles for js/wasm
+        working-directory: desktop-native
+        env:
+          GOOS: js
+          GOARCH: wasm
+        run: go build ./internal/app
 
   android-chat-fences:
     # The Android chat list's row identity (postmortem/364): rows keyed by

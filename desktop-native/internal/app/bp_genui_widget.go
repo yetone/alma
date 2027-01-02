@@ -48,10 +48,12 @@ window.postMessage = function(d, o) {
 
 // bpgWidget is one widgetRenderer's web view and WidgetRenderer's refs.
 type bpgWidget struct {
-	a      *App
-	key    string
-	thread string // what it belongs to: a thread id, or hdcWidgetOwner's "hdc:" pane
-	built  time.Time
+	a       *App
+	key     string
+	thread  string // what it belongs to: a thread id, or hdcWidgetOwner's "hdc:" pane
+	built   time.Time
+	frame   *bpgFrame
+	blocked bool
 	// prompt takes the page's send-prompt (a herdr pane's agent); nil, the thread's composer.
 	prompt func(string)
 
@@ -89,6 +91,10 @@ var bpgPhrases = func() []string {
 
 // bpWidget is WidgetRenderer.
 func (a *App) bpWidget(c *ui.Context, p *theme.Palette, key string, in *bpgInput, streaming bool) {
+	a.bpWidgetWithMeta(c, p, key, in, streaming, a.current, nil, bpgWidgetMeta(key, in))
+}
+
+func bpgWidgetMeta(key string, in *bpgInput) bpgCardMeta {
 	meta := bpgCardMeta{
 		cardID:   in.cardID,
 		version:  in.version,
@@ -99,22 +105,16 @@ func (a *App) bpWidget(c *ui.Context, p *theme.Palette, key string, in *bpgInput
 	} else {
 		meta.sourceKey = "widget:" + key
 	}
-	a.bpWidgetWithMeta(c, p, key, in, streaming, a.current, nil, meta)
+	return meta
 }
 
 // bpWidgetFor is WidgetRenderer for owner (kept while it is on screen),
 // its send-prompt going to prompt when that is not nil.
 func (a *App) bpWidgetFor(c *ui.Context, p *theme.Palette, key string, in *bpgInput, streaming bool, owner string, prompt func(string)) {
-	a.bpWidgetWithMeta(c, p, key, in, streaming, owner, prompt, bpgCardMeta{
-		cardID:   in.cardID,
-		version:  in.version,
-		seamless: in.seamless,
-	})
+	a.bpWidgetWithMeta(c, p, key, in, streaming, owner, prompt, bpgWidgetMeta(key, in))
 }
 
-// bpWidgetWithMeta renders a sandboxed widget under its title, with Open in
-// Browser and one-click Share (bpCardFrame).
-func (a *App) bpWidgetWithMeta(c *ui.Context, p *theme.Palette, key string, in *bpgInput, streaming bool, owner string, prompt func(string), meta bpgCardMeta) {
+func (a *App) bpgWidget(key, owner string) *bpgWidget {
 	st := a.bpg()
 	w := st.widgets[key]
 	if w == nil {
@@ -123,7 +123,21 @@ func (a *App) bpWidgetWithMeta(c *ui.Context, p *theme.Palette, key string, in *
 		a.bpgStartSweep()
 	}
 	w.built = time.Now()
-	w.thread, w.prompt = owner, prompt
+	w.thread = owner
+	return w
+}
+
+// bpWidgetWithMeta renders a sandboxed widget under its title, with Open in
+// Browser and one-click Share (bpCardFrame).
+func (a *App) bpWidgetWithMeta(c *ui.Context, p *theme.Palette, key string, in *bpgInput, streaming bool, owner string, prompt func(string), meta bpgCardMeta) {
+	if webBuild && a.bpgMainFrameApp() && !streaming && in.html != "" {
+		a.bpCardFrame(c, p, key, in, meta, streaming, func() {
+			a.bpgWebPage(c, p, key, owner, in.title, in.html, a.bpgTheme(p))
+		})
+		return
+	}
+	w := a.bpgWidget(key, owner)
+	w.prompt = prompt
 	w.html = a.bpgRewriteCardAssets(in.html, meta.cardID)
 	w.sync(p, streaming)
 
@@ -462,6 +476,10 @@ func (w *bpgWidget) destroy() {
 		return
 	}
 	w.gone = true
+	if w.frame != nil {
+		w.frame.destroy()
+		w.frame = nil
+	}
 	if w.view != nil {
 		v := w.view
 		w.view = nil
