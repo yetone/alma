@@ -24,6 +24,10 @@ That's it: no port forwarding. The computer keeps an outbound connection to the 
 On the same network the phone connects to the computer directly and only falls back to the relay when it can't. If a firewall blocks the port, Remote Access says so and shows how to allow it.
 :::
 
+::: info Direct connection from outside
+You don't have to set up port forwarding, but Alma asks your router over UPnP to forward one TCP port (23019, or another one if that is taken) to the computer, so the phone can also connect directly when you are away. Only a phone with the pairing code gets in. To stop Alma from asking, set the environment variable `ALMA_NO_UPNP=1` before it starts. The phone then uses the relay when there is no other direct route.
+:::
+
 ## Security
 
 - **End-to-end encryption** (on by default) means the relay only ever sees ciphertext. The key travels in the QR code, so show the code only to your own phone.

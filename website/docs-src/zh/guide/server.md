@@ -101,6 +101,8 @@ ssh -N -L 23001:127.0.0.1:23001 you@your-server
 | `alma-server status` | 查看连接状态 |
 | `alma-server chat` | 在终端里聊天 |
 
+配对后，服务器还会通过 UPnP 请路由器把一个 TCP 端口转发过来，让手机在外面也能直连。启动时设置 `ALMA_NO_UPNP=1` 可以关闭，详见[手机指南](/zh/guide/mobile#和电脑配对)。
+
 ## 服务器上的浏览器
 
 智能体用服务器自己的 Chrome 或 Chromium 打开和操作网页，不需要窗口。装一个就行。Debian：

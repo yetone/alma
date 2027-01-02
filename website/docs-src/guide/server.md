@@ -101,6 +101,8 @@ Subscription providers (Codex, Cursor) sign in through a browser. On a server, *
 | `alma-server status` | Show what is connected |
 | `alma-server chat` | Chat in the terminal |
 
+A paired server also asks the router over UPnP to forward a TCP port to it, so the phone can connect directly from outside. Start it with `ALMA_NO_UPNP=1` to turn that off; [the phone guide](/guide/mobile#pair-with-your-computer) has the details.
+
 ## A browser on the server
 
 Agents open and use web pages in Chrome or Chromium on the server itself, without a window. Install one of them. On Debian:
