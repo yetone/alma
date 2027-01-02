@@ -23,34 +23,67 @@ import (
 // spawning an ACP agent when the user pastes a URL or file path (Discord: xiaoyumuxi).
 func (a *App) tkSlashLoad(key, text string) {
 	if a.client == nil {
+		a.tk.acpOpen = ""
 		return
 	}
 	if _, _, _, ok := cmpSlashFind(text); !ok {
+		a.tk.acpOpen = ""
 		return
 	}
 	a.tkPluginsLoad()
 	pid := a.tkACPProvider(key)
 	if pid == "" {
+		a.tk.acpOpen = ""
 		return
 	}
 	k := key + "\x00" + pid
 	if a.tk.acp == nil {
 		a.tk.acp = map[string]*tkACPList{}
 	}
-	if a.tk.acp[k] != nil {
+	same := a.tk.acpOpen == k
+	a.tk.acpOpen = k
+	prev := a.tk.acp[k]
+	if prev != nil && (same || prev.loading) {
 		return
 	}
-	l := &tkACPList{loading: true}
+	l := &tkACPList{}
+	if prev != nil {
+		l.cmds = prev.cmds
+	}
 	a.tk.acp[k] = l
+	a.tkLoadCommands(key, pid, l, true)
+}
+
+// CodeBuddy advertises built-ins first and skills about two seconds later.
+// Show the first list immediately and check once more if the picker stays open.
+func (a *App) tkLoadCommands(key, pid string, l *tkACPList, follow bool) {
+	k := key + "\x00" + pid
+	l.loading = true
 	cl, ctx := a.client, a.ctx
 	go func() {
 		cmds, err := cl.TkACPCommands(ctx, key, pid)
 		a.update(func() {
+			if a.tk.acp[k] != l {
+				return
+			}
 			l.loading = false
 			if err == nil {
 				l.cmds = cmds
 				a.tk.slashGen++
 			}
+			if !follow || a.tk.acpOpen != k {
+				return
+			}
+			time.AfterFunc(2500*time.Millisecond, func() {
+				if ctx.Err() != nil {
+					return
+				}
+				a.update(func() {
+					if a.tk.acpOpen == k && a.tk.acp[k] == l && a.client == cl && !a.cmpSlashS().dismissed {
+						a.tkLoadCommands(key, pid, l, false)
+					}
+				})
+			})
 		})
 	}()
 }

@@ -28,6 +28,7 @@ type tkState struct {
 	tsSnap    map[string]bool       // cards closing instantly from a pinned header (ts_task.go)
 
 	// slash commands (tk_slash.go)
+	acpOpen  string                // thread and provider of the open slash picker
 	acp      map[string]*tkACPList // by thread id + "\x00" + provider id
 	plugins  []api.TkPluginCommand
 	plugAt   time.Time

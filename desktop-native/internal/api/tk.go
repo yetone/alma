@@ -62,6 +62,7 @@ type TkACPCommand struct {
 	Input       *struct {
 		Hint string `json:"hint"`
 	} `json:"input,omitempty"`
+	Meta json.RawMessage `json:"_meta,omitempty"`
 }
 
 // TkACPCommands is GET /api/threads/:threadId/providers/:providerId/acp-commands.

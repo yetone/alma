@@ -224,7 +224,8 @@ func TestCommandsStopsTheThreadsOtherAgents(t *testing.T) {
 }
 
 func TestServeNodeOps(t *testing.T) {
-	a := &fakeAgent{commands: []any{jsjson.Obj("name", "init", "description", "")}}
+	a := &fakeAgent{commands: []any{jsjson.Obj("name", "init", "description", "",
+		"_meta", jsjson.Obj("type", "skill", "source", "workspace", "isBuiltIn", false))}}
 	h, _ := newHost(t, a, nil)
 	call := func(body string) map[string]any {
 		t.Helper()
@@ -240,6 +241,10 @@ func TestServeNodeOps(t *testing.T) {
 	cmds, _ := out["value"].([]any)
 	if len(cmds) != 1 || cmds[0].(map[string]any)["name"] != "init" {
 		t.Fatalf("commands %v", out)
+	}
+	meta, _ := cmds[0].(map[string]any)["_meta"].(map[string]any)
+	if meta["type"] != "skill" || meta["source"] != "workspace" || meta["isBuiltIn"] != false {
+		t.Fatalf("lost ACP command metadata: %v", cmds)
 	}
 	h.mu.Lock()
 	h.deniedThreads["th"] = true

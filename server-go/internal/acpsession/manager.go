@@ -81,9 +81,10 @@ type SessionConfig struct {
 
 // AvailableCommand is an ACP slash command the agent advertises.
 type AvailableCommand struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Input       any    `json:"input,omitempty"`
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Input       any             `json:"input,omitempty"`
+	Meta        json.RawMessage `json:"_meta,omitempty"`
 }
 
 // baselineRead captures an agent's process tree once asynchronously and lets
