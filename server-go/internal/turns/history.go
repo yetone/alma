@@ -100,7 +100,11 @@ func ConvertHistory(req *TurnHistoryRequest) ([]ai.ModelMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	msgs, err = normalizeMessagesForConversion(msgs)
+	return convertHistoryMessages(req, msgs)
+}
+
+func convertHistoryMessages(req *TurnHistoryRequest, input []ai.UIMessage) ([]ai.ModelMessage, error) {
+	msgs, err := normalizeMessagesForConversion(input)
 	if err != nil {
 		return nil, err
 	}

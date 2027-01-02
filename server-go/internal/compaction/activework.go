@@ -779,6 +779,13 @@ func EnsureActiveWork(summary string, src ActiveWorkSources) string {
 	return block
 }
 
+// UsablePrefixCheckpoint rejects ordinary conversational replies, bare
+// headings and refusals before any missing fields can be filled by defaults.
+func UsablePrefixCheckpoint(text string) bool {
+	p := parseActiveWork(text)
+	return p != nil && p.fields.set[awRequest] && p.fields.set[awNext] && IsCheckpoint(text)
+}
+
 // ActiveWorkBlockOf is activeWorkBlockOf: the rendered block, or "".
 func ActiveWorkBlockOf(summary string) string {
 	p := parseActiveWork(summary)

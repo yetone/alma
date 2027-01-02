@@ -6,8 +6,10 @@
  * concise summary of older messages while preserving recent ones.
  */
 
+import { isDeepStrictEqual } from 'node:util';
 import type { UIMessage, LanguageModel, ModelMessage } from 'ai';
 import { streamText } from 'ai';
+import { streamPrefix, type SummaryPrefix } from './compaction-prefix';
 import {
     estimateTokensFromText,
     estimateMessagesTokens,
@@ -20,6 +22,7 @@ import { ALMA_RETRY_ATTEMPTS_HEADER, ALMA_TIMEOUT_HEADER } from './network-hints
 import { hasAssistantContentParts } from './assistant-content';
 import {
     activeWorkBlockOf,
+    parseActiveWork,
     ensureActiveWork,
     loadActiveWorkState,
     persistedActiveWorkPrompt,
@@ -812,6 +815,11 @@ export interface CompactionResult {
  * Options for context compaction
  */
 export interface CompactionOptions {
+    signal?: AbortSignal;
+    /** Only automatic, compatible turns supply a prepared prefix. */
+    prefix?: SummaryPrefix;
+    preparePrefix?: (folded: UIMessage[]) => Promise<SummaryPrefix | undefined>;
+    wireRatio?: number;
     /** Target token limit after compaction (should be less than context window) */
     targetTokenLimit: number;
     /** Number of recent conversational turns to always keep uncompacted (a turn = user message + all subsequent assistant/tool responses) */
@@ -835,7 +843,7 @@ export interface CompactionOptions {
      * (generateSummaryText's result), or null to have this function make the
      * call itself; a rejection is the summary call's failure.
      */
-    summarize?: (formattedMessages: string, previousSummary: string | null, source?: string) => Promise<string | null>;
+    summarize?: (formattedMessages: string, previousSummary: string | null, source?: string, prefix?: PrefixCut) => Promise<string | null>;
 }
 
 /**
@@ -1035,9 +1043,49 @@ export function extractSummaryBody(raw: string): { summary: string; truncatedInA
     return { summary: text, truncatedInAnalysis: false };
 }
 
-async function streamSummary(model: LanguageModel, instructions: string, prompt: string): Promise<{ text: string; finishReason: string | undefined }> {
+export interface PrefixCut {
+    prefixCount: number;
+    persistedWork: string;
+    wireRatio: number;
+}
+
+async function prefixBody(
+    options: CompactionOptions, old: UIMessage[] | { folded: ModelMessage[] }, previous: string | null, transcript: string, source: string, persisted: string
+): Promise<string | undefined> {
+    if (!options.prefix && !options.preparePrefix) return;
+    const { model, signal } = options;
+    signal?.throwIfAborted();
+    try {
+        let prefix: SummaryPrefix | undefined;
+        if ('folded' in old) {
+            if (!options.prefix) return;
+            const sent = options.prefix.messages.slice(0, old.folded.length);
+            if (!isDeepStrictEqual(sent, old.folded)) return;
+            prefix = { ...options.prefix, messages: sent };
+        } else {
+            prefix = await options.preparePrefix?.(old);
+        }
+        if (!prefix) return;
+        let instruction = (previous ? COMPACTION_UPDATE_SYSTEM_PROMPT : COMPACTION_SYSTEM_PROMPT) +
+            '\n\nUse only the preceding messages as the conversation. Do not continue the task or call tools.';
+        if (previous) instruction += ' The leading context summary is the previous note. Merge the subsequent messages into it and ignore archive metadata.';
+        const text = await streamPrefix(model, prefix, instruction + '\n' + persisted + identifierChecklist(transcript), signal);
+        signal?.throwIfAborted();
+        const body = extractSummaryBody(text ?? '').summary;
+        const fields = parseActiveWork(body)?.fields;
+        if (!isCheckpoint(body) || !fields?.request || !fields.next) return;
+        return await closeGaps(model, body, source, previous, signal);
+    } catch {
+        signal?.throwIfAborted();
+        return; // Ordinary rejection: let the existing transcript path handle it once.
+    }
+}
+
+async function streamSummary(model: LanguageModel, instructions: string, prompt: string, signal?: AbortSignal): Promise<{ text: string; finishReason: string | undefined }> {
+    signal?.throwIfAborted();
     const result = streamText({
         model,
+        abortSignal: signal,
         instructions,
         prompt,
         maxRetries: 0,
@@ -1078,9 +1126,10 @@ export interface SummaryRequest {
 }
 
 /** The summary of a request, its gaps closed (compaction-gaps.ts). */
-export async function generateSummaryText(model: LanguageModel, request: SummaryRequest): Promise<string> {
-    const summary = await generateSummaryBody(model, request);
-    return request.transcript ? closeGaps(model, summary, request.source || request.transcript, request.previousSummary ?? null) : summary;
+export async function generateSummaryText(model: LanguageModel, request: SummaryRequest, signal?: AbortSignal): Promise<string> {
+    const summary = await generateSummaryBody(model, request, signal);
+    signal?.throwIfAborted();
+    return request.transcript ? closeGaps(model, summary, request.source || request.transcript, request.previousSummary ?? null, signal) : summary;
 }
 
 /**
@@ -1090,7 +1139,7 @@ export async function generateSummaryText(model: LanguageModel, request: Summary
  * audited; a failed or unusable gap call keeps the summary plus the hard
  * facts found by pattern (gapBackstop).
  */
-async function closeGaps(model: LanguageModel, written: string, transcript: string, previousSummary: string | null): Promise<string> {
+async function closeGaps(model: LanguageModel, written: string, transcript: string, previousSummary: string | null, signal?: AbortSignal): Promise<string> {
     if (!written.trim() || !isCheckpoint(written)) return written;
     // Identifiers written bare go in code spans first: the next merge only sees code spans and URLs.
     const summary = markIdentifiers(written, transcript, previousSummary);
@@ -1101,7 +1150,7 @@ async function closeGaps(model: LanguageModel, written: string, transcript: stri
         return facts.length ? finalizeSummary(summary, null, { facts, rules: [] }).summary : summary;
     };
     try {
-        const { text } = await streamSummary(model, GAP_SYSTEM, gapRequest(summary, items));
+        const { text } = await streamSummary(model, GAP_SYSTEM, gapRequest(summary, items), signal);
         const kept = gapVerdict(items, text, summary, `${previousSummary ?? ''}\n${transcript}`);
         if (!kept) {
             console.warn(`[ContextCompactor] Gap pass answer unusable (${items.length} items); keeping the summary and the pattern-found facts`);
@@ -1111,6 +1160,7 @@ async function closeGaps(model: LanguageModel, written: string, transcript: stri
         console.log(`[ContextCompactor] Gap pass: ${items.length} items left out, kept ${kept.facts.length} fact(s) and ${kept.rules.length} rule(s)`);
         return finalizeSummary(summary, null, kept).summary;
     } catch (error) {
+        signal?.throwIfAborted();
         console.warn(
             `[ContextCompactor] Gap pass failed (${error instanceof Error ? error.message : String(error)}); keeping the summary and the pattern-found facts`
         );
@@ -1118,8 +1168,9 @@ async function closeGaps(model: LanguageModel, written: string, transcript: stri
     }
 }
 
-async function generateSummaryBody(model: LanguageModel, request: SummaryRequest): Promise<string> {
-    const first = await streamSummary(model, request.instructions, request.prompt);
+async function generateSummaryBody(model: LanguageModel, request: SummaryRequest, signal?: AbortSignal): Promise<string> {
+    const first = await streamSummary(model, request.instructions, request.prompt, signal);
+    signal?.throwIfAborted();
     const extracted = extractSummaryBody(first.text);
     if (extracted.summary && first.finishReason !== 'length') {
         return extracted.summary;
@@ -1136,7 +1187,8 @@ async function generateSummaryBody(model: LanguageModel, request: SummaryRequest
     const retry = await streamSummary(
         model,
         `${request.instructions}\n\nIMPORTANT: Your previous attempt exceeded the output limit. Skip the <analysis> block entirely this time and write ONLY the structured summary. HARD LIMIT: 1,500 words in total — condense, and drop finished history and Context before anything in Active work or Constraints; never drop a field of Active work.`,
-        request.prompt.replace(/Produce the <analysis>, then the/, 'Skip the <analysis> block and produce only the')
+        request.prompt.replace(/Produce the <analysis>, then the/, 'Skip the <analysis> block and produce only the'),
+        signal
     );
     const second = extractSummaryBody(retry.text);
     if (second.summary && retry.finishReason !== 'length') return second.summary;
@@ -1205,7 +1257,7 @@ interface SummaryShrinkConfig {
  * budget down to 2,000 tokens and then halve previousSummary down to 2,000
  * chars until the prompt fits or cannot shrink further.
  */
-async function summarizeWithOneRetry(model: LanguageModel, cfg: SummaryShrinkConfig): Promise<string> {
+async function summarizeWithOneRetry(model: LanguageModel, cfg: SummaryShrinkConfig, signal?: AbortSignal): Promise<string> {
     let budget = cfg.initialBudget;
     let prevChars = cfg.previousSummary ? Math.min(cfg.previousSummary.length, MAX_SUMMARY_INPUT_TEXT_LENGTH) : 0;
     let currentPrev = cfg.previousSummary;
@@ -1214,10 +1266,11 @@ async function summarizeWithOneRetry(model: LanguageModel, cfg: SummaryShrinkCon
 
     for (let attempt = 1; attempt <= MAX_TOKEN_LIMIT_SUMMARY_ATTEMPTS; attempt++) {
         try {
-            const summary = await generateSummaryText(model, req);
+            const summary = await generateSummaryText(model, req, signal);
             if (summary && summary.trim()) return summary;
             lastError = new Error('Generated summary is empty');
         } catch (error) {
+            signal?.throwIfAborted();
             lastError = error;
         }
 
@@ -1744,7 +1797,11 @@ export async function compactContext(messages: UIMessage[], systemPrompt: string
             // Nothing new beyond the previous summary — reuse it, no LLM call needed.
             summary = previousSummary;
         } else {
-            summary = await summarizeWithOneRetry(model, {
+            const body = split || foldEntireTail ? undefined : await prefixBody(
+                options, messagesToCompact, previousSummary, withPersistedActiveWork(formattedMessages, activeState), source,
+                persistedActiveWorkPrompt(activeState.persisted, activeState.todos)
+            );
+            summary = body ?? await summarizeWithOneRetry(model, {
                 initialBudget: inputBudget,
                 previousSummary,
                 buildRequest: (budget, prevForPrompt) => {
@@ -1752,9 +1809,10 @@ export async function compactContext(messages: UIMessage[], systemPrompt: string
                     const req = buildSummarizationRequest(withPersistedActiveWork(transcript, activeState), prevForPrompt);
                     return { ...req, previousSummary, source };
                 },
-            });
+            }, options.signal);
         }
 
+        options.signal?.throwIfAborted();
         if (!summary || summary.trim().length === 0) {
             throw new Error('Generated summary is empty');
         }
@@ -1797,6 +1855,7 @@ export async function compactContext(messages: UIMessage[], systemPrompt: string
         };
     } catch (error) {
         const errorMessage = error instanceof Error ? error.message : 'Unknown error during compaction';
+        options.signal?.throwIfAborted();
         console.error('[ContextCompactor] Compaction failed:', errorMessage);
 
         onProgress?.('error', `Compaction failed: ${errorMessage}`);
@@ -2072,8 +2131,14 @@ export async function compactModelMessages(
         if (previousSummary && !formattedMessages.trim()) {
             summary = previousSummary;
         } else {
-            const viaHost = options.summarize ? await options.summarize(summaryInput, previousSummary, source) : null;
-            summary = viaHost ?? (await generateSummaryText(model, { ...buildSummarizationRequest(summaryInput, previousSummary), source }));
+            const persistedWork = persistedActiveWorkPrompt(activeState.persisted, activeState.todos);
+            options.signal?.throwIfAborted();
+            const viaHost = await options.summarize?.(summaryInput, previousSummary, source, {
+                prefixCount: keepStartIndex, persistedWork, wireRatio: options.wireRatio ?? 1,
+            });
+            const body = viaHost ?? await prefixBody(options, { folded: messagesToCompact }, previousSummary, summaryInput, source, persistedWork);
+            summary = body ?? await generateSummaryText(model, { ...buildSummarizationRequest(summaryInput, previousSummary), source }, options.signal);
+            options.signal?.throwIfAborted();
         }
 
         if (!summary || summary.trim().length === 0) {
@@ -2123,6 +2188,7 @@ export async function compactModelMessages(
         };
     } catch (error) {
         const errorMessage = error instanceof Error ? error.message : 'Unknown error during compaction';
+        options.signal?.throwIfAborted();
         console.error('[ContextCompactor] ModelMessage compaction failed:', errorMessage);
         onProgress?.('error', `AI summary failed; applying deterministic safety fallback: ${errorMessage}`);
 

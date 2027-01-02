@@ -947,6 +947,9 @@ func summarizeWithOneRetry(ctx context.Context, sum uiSummarizer, initial, small
 	var lastErr error
 
 	for attempt := 1; attempt <= maxTokenLimitSummaryAttempts; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		s, err := sum(ctx, req)
 		if err == nil && jsonx.TrimJS(s) != "" {
 			return s, nil

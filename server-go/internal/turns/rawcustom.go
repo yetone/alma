@@ -104,13 +104,21 @@ func withModelExtraBody(entry *jsonx.Object, next providerutils.FetchFunc) provi
 		return next
 	}
 	extra := spreadOf(v)
-	return rawBodyRewrite(next, func(o *jsonx.Object) *jsonx.Object {
+	// Extra Body wins over the SDK, even over tool_choice and the output
+	// limit. An overridden request cannot safely replay a summary prefix.
+	rewrite := rawBodyRewrite(next, func(o *jsonx.Object) *jsonx.Object {
 		out := o.Clone()
 		for _, e := range extra {
 			out.Set(e.name, bodyValue(e.value))
 		}
 		return out
 	})
+	return func(req *http.Request) (*http.Response, error) {
+		if req.Context().Value(prefixCallKey{}) == true {
+			return nil, errors.New("cannot replay a prefix with model extra body")
+		}
+		return rewrite(req)
+	}
 }
 
 // rawModelEntry is provider.availableModels?.find(m => m.id === modelId).

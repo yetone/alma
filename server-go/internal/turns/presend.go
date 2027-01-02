@@ -223,7 +223,21 @@ func (t *turn) presendInGo(raw json.RawMessage) error {
 				_ = closeCompaction(0, 0, 0, false)
 			}
 		}()
-		res := plan.plan.run(ctx, plan.sum)
+		sum := plan.sum
+		if prefix := t.presendPrefix(ctx, plan.plan, hist); prefix != nil {
+			sum = func(ctx context.Context, req compaction.Request) (string, error) {
+				if prefix != nil {
+					active := plan.plan.active
+					body := prefix.try(ctx, req, compaction.PersistedActiveWorkPrompt(active.Persisted, active.Todos), len(prefix.messages), d.WireRatio)
+					prefix = nil // shrink retries always use the transcript
+					if body != "" || ctx.Err() != nil {
+						return body, ctx.Err()
+					}
+				}
+				return plan.sum(ctx, req)
+			}
+		}
+		res := plan.plan.run(ctx, sum)
 		if ctx.Err() != nil && !res.Success {
 			// Stopped: the summary failed because the user ended the turn,
 			// which says nothing about the next one. The thread's

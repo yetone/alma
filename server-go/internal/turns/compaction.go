@@ -76,6 +76,7 @@ type midTurnCompaction struct {
 	// summarize (C3) makes the summary call Node asks for with
 	// "summarize" (compaction_summary.go); nil: Node makes it.
 	summarize compactSummarizer
+	prefix    *summaryPrefix // owned by the stream, like PrepareStep
 
 	// remember (G4c) remembers the fixed overhead in Go
 	// (compact_overhead.go); nil: a quiet Node call remembers it.
@@ -642,11 +643,17 @@ func (c *midTurnCompaction) call(ctx context.Context, in nodebridge.TurnCompactI
 	if err != nil || resp.Kind != "summarize" {
 		return resp, err
 	}
-	if c.summarize == nil {
-		// Node asked for a call this turn did not offer: let it make it.
-		return c.bridge.TurnCompact(context.WithoutCancel(ctx), nodebridge.TurnCompactRequest{TurnID: c.turnID, State: st,
-			Summary: &nodebridge.TurnCompactSummary{ID: resp.SummaryID, Node: true}})
+	// Node holds the thread lock while parked. Even on stop, answer the
+	// pending call so it can release the lock without applying a fallback.
+	if messages, ok := in.Messages.([]ai.ModelMessage); !ok || !c.prefix.matches(messages, resp.PrefixCount) {
+		resp.PrefixCount = 0
 	}
-	// Node's compaction waits on the answer whatever happens to the turn.
-	return c.bridge.TurnCompact(context.WithoutCancel(ctx), nodebridge.TurnCompactRequest{TurnID: c.turnID, State: st, Summary: c.answerSummary(ctx, resp)})
+	answer := c.answerSummary(ctx, resp)
+	if answer.Node {
+		// Node still has the full (possibly multi-minute) summary to run.
+		return c.bridge.TurnCompact(ctx, nodebridge.TurnCompactRequest{TurnID: c.turnID, State: st, Summary: answer})
+	}
+	replyCtx, cancel := pastStop(ctx)
+	defer cancel()
+	return c.bridge.TurnCompact(replyCtx, nodebridge.TurnCompactRequest{TurnID: c.turnID, State: st, Summary: answer})
 }

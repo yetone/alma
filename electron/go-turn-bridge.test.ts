@@ -648,14 +648,16 @@ describe('GoTurnBridge', () => {
     it('C3: parks the compaction on the summary call Go makes, in two calls', async () => {
         const got: Array<string | null | Error> = [];
         let mayAsk = true;
+        let summarySignal: AbortSignal | undefined;
         const prepared = { ...makePrepared(echoTools()), summaryAiModel: {} as any, summaryIsTurnModel: true };
         const h = makeHarness({
             prepared,
             prepareStepCompaction: async (ctx, state, input) => {
+                summarySignal = ctx.signal;
                 expect(typeof ctx.summarize === 'function').toBe(mayAsk);
                 let summary: string | null = null;
                 try {
-                    summary = ctx.summarize ? await ctx.summarize('U: hi', input.stepNumber === 3 ? 'old' : null) : null;
+                    summary = ctx.summarize ? await ctx.summarize('U: hi', input.stepNumber === 3 ? 'old' : null, undefined, { prefixCount: 2, persistedWork: 'active', wireRatio: 1.2 }) : null;
                     got.push(summary);
                 } catch (error) {
                     got.push(error as Error);
@@ -672,6 +674,7 @@ describe('GoTurnBridge', () => {
         // First call: Node reaches the summary and asks Go for it.
         const ask = await h.bridge.compact({ turnId: prep.turnId, state: wireState, input: input(2), goSummary: true });
         expect(ask.body).toMatchObject({ kind: 'summarize', formattedMessages: 'U: hi', state: wireState });
+        expect(ask.body).toMatchObject({ prefixCount: 2, persistedWork: 'active', wireRatio: 1.2 });
         expect((ask.body as any).previousSummary).toBeUndefined();
         const id = (ask.body as any).summaryId;
         // A stale id is refused; the right one gets the compaction's response.
@@ -687,6 +690,12 @@ describe('GoTurnBridge', () => {
         const ask3 = await h.bridge.compact({ turnId: prep.turnId, state: wireState, input: input(4), goSummary: true });
         await h.bridge.compact({ turnId: prep.turnId, summary: { id: (ask3.body as any).summaryId, error: 'HTTP 500' } });
         expect(got).toEqual(['go summary', null, new Error('HTTP 500')]);
+
+        expect(summarySignal?.aborted).toBe(false);
+        const stopped = await h.bridge.compact({ turnId: prep.turnId, state: wireState, input: input(4), goSummary: true });
+        await h.bridge.compact({ turnId: prep.turnId, summary: { id: (stopped.body as any).summaryId, cancelled: true } });
+        expect(summarySignal?.aborted).toBe(true);
+        expect(got.pop()).toEqual(new Error('summary cancelled'));
 
         // Without goSummary the hook is not offered.
         mayAsk = false;

@@ -37,7 +37,7 @@ import { isChannelSource, isSilentNotificationOnlyTurn } from './channels/silent
 import { withResponsesMessageType } from './responses-message-type';
 import { isStreamTerminationError } from './stream-termination';
 import { ANNOUNCED_NUDGE, announcedNextStep, MAX_ANNOUNCED_CONTINUES } from './announced-next-step';
-import { CompletionRecovery } from './completionRecovery';
+import { CompletionRecovery, usesAttemptCompletion } from './completionRecovery';
 import {
     deliverEndResource,
     mergeEndResources,
@@ -133,7 +133,9 @@ import { handleResponsesApiRequest, type ProxyOptions } from './responses-api';
 import { handleAnthropicApiRequest } from './anthropic-api';
 import { handleAnthropicApiViaGoogle } from './google-anthropic-proxy';
 import { databaseService, type Provider, type ThreadSearchResult } from './database-sqlite';
-import { placeTurnContexts } from './turnContext';
+import { isDeepStrictEqual } from 'node:util';
+import type { SummaryPrefix } from './compaction-prefix';
+import { applyTurnContext, placeTurnContexts } from './turnContext';
 import { useGoMood } from './mood-context';
 import { useGoPersona } from './persona-context';
 import { basePromptGoBody, buildBasePrompt, useGoTurnPrompt } from './turn-prompt';
@@ -2054,11 +2056,11 @@ function deepMergeProviderOptions(target: Record<string, any>, source: Record<st
  * @param providerType - The provider type (anthropic, openrouter, custom, aihubmix, etc.)
  * @returns The messages with cache control markers applied
  */
-const applyCaching = (msgs: ModelMessage[], providerType: string): ModelMessage[] => {
+const applyCaching = (msgs: ModelMessage[], providerType: string, retained = 0): ModelMessage[] => {
     // Get first 2 system messages and last 2 non-system messages
     const systemMessages = msgs.filter(msg => msg.role === 'system').slice(0, 2);
     const nonSystemMessages = msgs.filter(msg => msg.role !== 'system');
-    const finalMessages = nonSystemMessages.slice(-2);
+    const finalMessages = retained >= 2 ? [] : nonSystemMessages.slice(retained - 2);
 
     // Combine and deduplicate
     const messagesToCache = new Set([...systemMessages, ...finalMessages]);
@@ -30029,6 +30031,54 @@ ${memoryList}`;
         const fixedOverheadTokens = estimateTokensFromText(systemPrompt) + toolDefinitionTokens;
         this.rememberFixedOverhead(threadId, fixedOverheadTokens);
 
+        // Pre-send compaction needs the same cache key, stateless replay and
+        // per-model overrides as the turn, before its normal history conversion.
+        const optionsRequest = (
+            modelSupportsReasoning: boolean, modelReasoningLevels: string[] | undefined,
+            modelSupportsImageOutput: boolean, imageAspectRatio: unknown, pluginUsesResponsesAPI: boolean
+        ): TurnProviderOptionsRequest => {
+            const branchRoot = databaseService.getBranchRoot(threadId);
+            return {
+                threadId,
+                ...(branchRoot !== threadId ? { promptCacheKey: branchRoot } : {}),
+                providerId,
+                modelId,
+                isPluginProvider,
+                pluginSdkType: pluginSdkType ?? null,
+                pluginUsesResponsesAPI,
+                provider: provider
+                    ? {
+                          type: provider.type,
+                          baseURL: provider.baseURL ?? null,
+                          // The model's own API (resolveCustomApiFormat), as getAIModel builds it.
+                          apiFormat:
+                              provider.type === 'custom' && resolveCustomApiFormat(provider, modelId) === 'openai-responses'
+                                  ? 'openai-responses'
+                                  : (provider.apiFormat ?? null),
+                          isResponseAPI: Boolean(provider.isResponseAPI),
+                          name: provider.name ?? null,
+                          availableModels: provider.type === 'opencode-go' ? (provider.availableModels ?? null) : null,
+                      }
+                    : null,
+                modelSupportsReasoning: Boolean(modelSupportsReasoning),
+                modelSupportsImageOutput: Boolean(modelSupportsImageOutput),
+                reasoning: {
+                    requested: opts?.reasoningEffort ?? null,
+                    threadEffort: (databaseService.getThreadById(threadId)?.reasoningEffort as ReasoningEffort | undefined) ?? null,
+                    projectDefault: getProjectRunDefaults(databaseService.getThreadById(threadId)?.workspaceId)?.reasoningEffort ?? null,
+                    levels: modelReasoningLevels ?? null,
+                },
+                autoCompact: {
+                    enabled: autoCompactSettings?.enabled === true,
+                    thresholdPercent: autoCompactSettings?.threshold || 80,
+                    contextWindow: contextWindow ?? null,
+                    maxOutputTokens: autoCompactMaxOutputTokens ?? null,
+                },
+                imageAspectRatio,
+                userProviderOptions: enabledModel?.providerOptions ?? null,
+            };
+        };
+
         // === AUTO COMPACT: Setup (hoist variables for prepareStep access) ===
         const settingsResult = databaseService.getSettings();
         const parsedSettings = settingsResult ? JSON.parse(settingsResult.settingsData) : null;
@@ -30042,6 +30092,7 @@ ${memoryList}`;
         let autoCompactMaxOutputTokens: number | undefined;
         let summaryAiModel: LanguageModel | undefined;
         let summaryIsTurnModel = false;
+        let prefixCompatible = false;
         // go-bridge(compaction) C5: the DB-provider summary model, for goCompactTurnStart.
         let summaryGoModel: { providerId: string; modelId: string } | undefined;
 
@@ -30102,7 +30153,13 @@ ${memoryList}`;
                             );
                             // go-bridge(compaction) C3: the turn's own model, built the same
                             // way: a Go turn can make this summary call itself.
-                            summaryIsTurnModel = parsedSummaryModel.providerId === providerId && parsedSummaryModel.modelId === modelId;
+                            summaryIsTurnModel = parsedSummaryModel.providerId === providerId && parsedSummaryModel.modelId === modelId &&
+                                isDeepStrictEqual(dbSummaryProvider, provider);
+                            prefixCompatible = summaryIsTurnModel && !enabledModel?.extraBody && !imageOnlyModel &&
+                                !usesAttemptCompletion(modelId, provider?.type, false) &&
+                                (provider?.type === 'openai' || (provider?.type === 'custom' &&
+                                    ['openai-chat', 'openai-responses'].includes(resolveCustomApiFormat(provider, modelId)))) &&
+                                (!selectedTools || Object.keys(selectedTools).length === 0 || modelCapabilities.functionCalling === true);
                             summaryGoModel = { providerId: parsedSummaryModel.providerId, modelId: parsedSummaryModel.modelId };
                         }
                         console.log(`[AutoCompact] Summary AI model initialized: ${!!summaryAiModel}`);
@@ -30234,7 +30291,9 @@ ${memoryList}`;
 
                             try {
                                 // go-bridge(compaction) C5: a Go-bridged turn's compaction runs in Go.
-                                const goResult = await this.goCompactTurnStart(
+                                // C5 only has UI rows. A compatible Node-prepared turn needs
+                                // the in-process conversion, options and schema catalog instead.
+                                const goResult = prefixCompatible ? undefined : await this.goCompactTurnStart(
                                     opts,
                                     threadId,
                                     messagesWithMemory,
@@ -30259,6 +30318,8 @@ ${memoryList}`;
                                         targetTokenLimit,
                                         keepRecentMessages,
                                         model: summaryAiModel,
+                                        signal: turn.abortController.signal,
+                                        preparePrefix: prefixCompatible ? old => preparePrefix(old, wireRatio) : undefined,
                                         onProgress: (stage, message) => {
                                             console.log(`[AutoCompact] ${stage}: ${message}`);
                                         },
@@ -30446,17 +30507,9 @@ ${memoryList}`;
         // A chat of other people that a plugin carries: see processFilePartsToText.
         const noPaths = opts?.source === 'plugin-channel' && !!(opts?.noTools || forceNoTools);
         const turnHistoryRequest = { messages: messagesWithMemory, tools: selectedTools, visionInput: turnVisionInput, galleryCacheDir: this.galleryCacheDir };
-        // The history conversion and what follows it (the user's files, the
-        // vision relay, the image strip), as one step.
-        const convertTurnHistory = async (): Promise<ModelMessage[]> => {
-            // Images the user took out of the context (the context-usage
-            // popover) go to the model as a note; the thread still shows them.
-            const historyMessages = withoutExcludedContextImages(
-                messagesWithMemory,
-                contextImageExclusions(databaseService.getThreadById(threadId)?.metadata)
-            );
+        const convertHistoryRows = async (historyMessages: UIMessage[]): Promise<ModelMessage[]> => {
             // go-bridge(turnhistory): Go converts the history when it can (turn-history.ts).
-            let modelMessages = await buildTurnHistory({ ...turnHistoryRequest, messages: historyMessages }, async () => {
+            return buildTurnHistory({ ...turnHistoryRequest, messages: historyMessages }, async () => {
                 const conversionTools = this.historyConversionTools(historyMessages, selectedTools);
                 const normalizedMessages = await this.rehydrateToolImagesForModel(normalizeMessagesForConversion(historyMessages), conversionTools);
                 // A corrupted image payload anywhere in the replayed history wedges
@@ -30467,6 +30520,60 @@ ${memoryList}`;
                     )
                 );
             });
+        };
+        const preparePrefix = async (old: UIMessage[], ratio: number): Promise<SummaryPrefix | undefined> => {
+            if (!prefixCompatible || !provider || !contextWindow || old.some(m => m.parts.some(part => part.type === 'file'))) return;
+            // Count markers on the retained tail before marking the folded rows.
+            const kept = messagesWithMemory.slice(old.length);
+            const tail = kept.filter(m => m.role === 'user').length;
+            if (tail < 2 && !(tail === 1 && kept.length === 1)) return;
+            if (!initialActiveTools && selectedTools && Object.keys(selectedTools).length > 40) return;
+            const caps = enabledModel?.capabilities;
+            const overrides = enabledModel?.capabilityOverrides;
+            const reasoning = (overrides?.reasoning ?? caps?.reasoning) || await supportsReasoning(modelId, provider.type);
+            const options = computeTurnProviderOptions(optionsRequest(reasoning, overrides?.reasoningLevels ?? caps?.reasoningLevels, false, '', false));
+            if (options.usesNativeContextManagement) return;
+            const keys = getStatelessResponseProviderKeys(options.providerOptions);
+            const converted = await convertHistoryRows(old);
+            if (messagesContainImages(converted)) return;
+            const msgs = keys.length ? stripUnpersistedResponseItemIds(converted, keys) : converted;
+            const users = msgs.filter(m => m.role === 'user');
+            const ids = old.filter(m => m.role === 'user').map(m => m.id);
+            if (users.length !== ids.length) return;
+            const saved = databaseService.getTurnContexts(threadId);
+            users.forEach((m, i) => {
+                const context = saved.get(ids[i]);
+                if (context && m.role === 'user') applyTurnContext(m, context);
+            });
+            applyCaching(msgs, effectiveProviderType, tail);
+            let system = turn.systemPromptForRecovery;
+            if (activityAllowed) system += '\n\n' + renderCapabilityHint();
+            if (opts?.fromQuickChat) system += await hummingbirdGuidance();
+            const hash = hashSystemPrompt(system);
+            await pullGoThinkingLedger(signaturesInModelMessages(msgs));
+            const clean = dropHollowAssistantModelMessages(msgs);
+            let activeTools = initialActiveTools;
+            if (activeTools && selectedTools?.Read && !activeTools.includes('Read') && mentionsOverflowArchive(clean, OVERFLOW_DIR)) {
+                activeTools = expandActiveToolCompanions(new Set([...activeTools, 'Read']), new Set(Object.keys(selectedTools)));
+            }
+            const bound = dropUnboundThinking(clean, signature => thinkingBindingLedger.isStale(signature, hash));
+            if (bound.disableThinking) return;
+            return {
+                system: buildSystemWithCacheControl(system, effectiveProviderType), messages: bound.messages,
+                tools: selectedTools, activeTools, providerOptions: options.providerOptions,
+                threadId, modelId, contextWindow, outputLimit: autoCompactMaxOutputTokens, wireRatio: ratio,
+            };
+        };
+        // The history conversion and what follows it (the user's files, the
+        // vision relay, the image strip), as one step.
+        const convertTurnHistory = async (): Promise<ModelMessage[]> => {
+            // Images the user took out of the context (the context-usage
+            // popover) go to the model as a note; the thread still shows them.
+            const historyMessages = withoutExcludedContextImages(
+                messagesWithMemory,
+                contextImageExclusions(databaseService.getThreadById(threadId)?.metadata)
+            );
+            let modelMessages = await convertHistoryRows(historyMessages);
             // The user's files are saved and their paths recorded, whatever
             // this model can read (turnAttachments.ts).
             if (!noPaths && turnUserMessages(messagesWithMemory.map(m => ({ id: m.id, message: m }))).some(r => filePartsOf(r.message).length)) {
@@ -30774,13 +30881,6 @@ ${memoryList}`;
             return null;
         }
 
-        // Determine effective reasoning effort based on model capability and user preference
-        // Callers that carry no effort of their own (CLI, channels, background
-        // resume) use the thread's chosen level, then the project's run default,
-        // then `medium` — snapped to a level the model lists.
-        const projectDefaultEffort = getProjectRunDefaults(databaseService.getThreadById(threadId)?.workspaceId)?.reasoningEffort as
-            | ReasoningEffort
-            | undefined;
         // The provider options, the effort and native context management:
         // turn-provider-options.ts (go-bridge(turnprovideropts) computes them in Go).
         let imageAspectRatio: unknown = '';
@@ -30794,46 +30894,7 @@ ${memoryList}`;
         }
         const pluginUsesResponsesAPI =
             isPluginProvider && pluginSdkType === 'openai' ? Boolean((await providerRegistry.getSDKConfig(providerId))?.useResponsesAPI) : false;
-        const branchRoot = databaseService.getBranchRoot(threadId);
-        const turnProviderOptionsRequest: TurnProviderOptionsRequest = {
-            threadId,
-            ...(branchRoot !== threadId ? { promptCacheKey: branchRoot } : {}),
-            providerId,
-            modelId,
-            isPluginProvider,
-            pluginSdkType: pluginSdkType ?? null,
-            pluginUsesResponsesAPI,
-            provider: provider
-                ? {
-                      type: provider.type,
-                      baseURL: provider.baseURL ?? null,
-                      // The model's own API (resolveCustomApiFormat), as getAIModel builds it.
-                      apiFormat:
-                          provider.type === 'custom' && resolveCustomApiFormat(provider, modelId) === 'openai-responses'
-                              ? 'openai-responses'
-                              : (provider.apiFormat ?? null),
-                      isResponseAPI: Boolean(provider.isResponseAPI),
-                      name: provider.name ?? null,
-                      availableModels: provider.type === 'opencode-go' ? (provider.availableModels ?? null) : null,
-                  }
-                : null,
-            modelSupportsReasoning: Boolean(modelSupportsReasoning),
-            modelSupportsImageOutput: Boolean(modelSupportsImageOutput),
-            reasoning: {
-                requested: opts?.reasoningEffort ?? null,
-                threadEffort: (databaseService.getThreadById(threadId)?.reasoningEffort as ReasoningEffort | undefined) ?? null,
-                projectDefault: projectDefaultEffort ?? null,
-                levels: modelReasoningLevels ?? null,
-            },
-            autoCompact: {
-                enabled: autoCompactSettings?.enabled === true,
-                thresholdPercent: autoCompactSettings?.threshold || 80,
-                contextWindow: contextWindow ?? null,
-                maxOutputTokens: autoCompactMaxOutputTokens ?? null,
-            },
-            imageAspectRatio,
-            userProviderOptions: enabledModel?.providerOptions ?? null,
-        };
+        const turnProviderOptionsRequest = optionsRequest(modelSupportsReasoning, modelReasoningLevels, modelSupportsImageOutput, imageAspectRatio, pluginUsesResponsesAPI);
         // Request build R3: a Go-driven attempt leaves the provider options and
         // the effort to Go's runner, which works them out from these inputs
         // (applyDeferredProviderOptions if Node ends up streaming the prepare
@@ -31315,6 +31376,7 @@ ${memoryList}`;
             contextWindow,
             summaryAiModel,
             summaryIsTurnModel,
+            prefixCompatible,
             uiMessagesForCompaction,
             turnVisionInput,
             modelMessages,
@@ -32377,7 +32439,9 @@ ${memoryList}`;
             turnHistoryModelCount: number;
             heartbeat: () => void;
             /** go-bridge(compaction) C3: the summary call, made by the Go turn (CompactionOptions.summarize). */
-            summarize?: (formattedMessages: string, previousSummary: string | null, source?: string) => Promise<string | null>;
+            summarize?: import('./context-compactor').CompactionOptions['summarize'];
+            signal?: AbortSignal;
+            sent?: { messages: ModelMessage[]; activeTools?: string[] };
         },
         state: StepCompactionState,
         input: StepCompactionInput
@@ -32591,6 +32655,7 @@ ${memoryList}`;
         const { release: releaseStepCompact } = await this.acquireThreadCompaction(threadId);
         const compactionHeartbeat = setInterval(() => ctx.heartbeat(), 5_000);
         try {
+            ctx.signal?.throwIfAborted();
             const keepRecentMessages = Math.max(autoCompactSettings.keepRecentMessages || 4, 2);
 
             // Use compactModelMessages to directly handle ModelMessage[]
@@ -32608,6 +32673,12 @@ ${memoryList}`;
                 onProgress: (stage, msg) => console.log(`[AutoCompact:prepareStep] ${stage}: ${msg}`),
                 archiveThreadId: threadId,
                 summarize: ctx.summarize,
+                signal: ctx.signal,
+                wireRatio: stepWireRatio,
+                prefix: ctx.sent && ctx.prepared.prefixCompatible && !ctx.prepared.usesNativeContextManagement && !ctx.prepared.isGeminiTextModel
+                    ? { ...ctx.sent, tools: selectedTools, system: ctx.prepared.systemWithCache, providerOptions: ctx.prepared.providerOptions,
+                        threadId, modelId: ctx.prepared.modelId, contextWindow, outputLimit, wireRatio: stepWireRatio }
+                    : undefined,
             });
 
             if (compactionResult) {
@@ -32714,6 +32785,10 @@ ${memoryList}`;
                 return { kind: 'compacted', messages: sanitizeStatelessResponseMessages(compactionResult.messages), staleSignatures };
             }
         } catch (error) {
+            if (ctx.signal?.aborted) {
+                broadcastThreadSync('context_compacted', { threadId, applied: false, duringMultiTurn: true, reason: 'cancelled' });
+                return none;
+            }
             console.error('[AutoCompact:prepareStep] Compaction failed:', error);
 
             // Fallback: simple truncation (keep recent turns)
@@ -32848,6 +32923,7 @@ ${memoryList}`;
         // resume from THIS (continuationBase), not from the full uncompacted history, or a >100-step
         // agent loop re-sends every tool result the compaction had just folded.
         let latestStepInput: SentStep | undefined;
+        let sentActiveTools: string[] | undefined;
         // The rows a mid-turn compaction can truthfully mark are the ones that
         // existed when the turn began (uiMessagesForCompaction); everything the
         // turn produces lives in ONE in-flight assistant row. A kept tail that
@@ -33120,7 +33196,12 @@ ${memoryList}`;
                 };
                 const lastStepForCompaction = stepAnchor;
                 const compaction = await this.prepareStepCompaction(
-                    { prepared, threadId, turnHistoryModelCount, heartbeat: () => inactivityTimerResetRef.current?.() },
+                    {
+                        prepared, threadId, turnHistoryModelCount, heartbeat: () => inactivityTimerResetRef.current?.(),
+                        signal: turn.abortController.signal,
+                        sent: latestStepInput && !turn.thinkingDisabledForGeneration
+                            ? { messages: latestStepInput.messages, activeTools: sentActiveTools } : undefined,
+                    },
                     compactionState,
                     {
                         stepNumber,
@@ -33333,6 +33414,7 @@ ${memoryList}`;
                     }
                     if (bound.disableThinking) turn.thinkingDisabledForGeneration = true;
                     latestStepInput = { step: stepArgs.stepNumber, messages: stepResult.messages ?? stepArgs.messages };
+                    sentActiveTools = stepResult.activeTools ?? initialActiveTools;
                     turn.lastSentModelMessages = latestStepInput.messages;
                     const nextFastMode = modelServiceTiers?.includes('priority') ? resolveCurrentFastMode() : activeFastMode;
                     const stepModelOverride =

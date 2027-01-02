@@ -417,11 +417,18 @@ func (c *midTurnCompaction) applyInGo(ctx context.Context, o ai.PrepareStepOptio
 	if pl.request == nil {
 		summary = pl.previousSummary
 	} else {
-		// The call ends with the turn (Node's runs on): a stopped one kept
+		// The call ends with the turn: a stopped one kept
 		// "Compacting…" up for as long as the summary took, and the next
 		// message waited on the thread's compaction lock (Discord: tangcuyu).
-		text, err := c.summarize(ctx, *pl.request)
-		if err != nil && ctx.Err() != nil {
+		var text string
+		if c.prefix.matches(messages, len(pl.toCompact)) {
+			text = c.prefix.try(ctx, *pl.request, compaction.PersistedActiveWorkPrompt(pl.active.Persisted, pl.active.Todos), len(pl.toCompact), pl.ratio)
+		}
+		err := ctx.Err()
+		if text == "" && err == nil {
+			text, err = c.summarize(ctx, *pl.request)
+		}
+		if ctx.Err() != nil {
 			c.stopCompaction(a.threadID, pl.totalTokens)
 			return nil, nil, true
 		}

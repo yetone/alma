@@ -79,7 +79,7 @@ import type {
 import { countCjkChars, estimateTokensFromText } from './token-counter';
 import type { ThinkingLedgerEntries } from './thinkingBinding';
 import { compactionArchiveEnabled, compactionArchiveRoot } from './compaction-archive';
-import { sendsNativeToolResultImages } from './context-compactor';
+import { sendsNativeToolResultImages, type CompactionOptions, type PrefixCut } from './context-compactor';
 import { generationId, isGoGid } from './generation-registry';
 import { runInLlmSession } from './llm-session';
 import { withBashCallEnv } from './tools/bashCallEnv';
@@ -236,7 +236,8 @@ export interface GoTurnHost {
             threadId: string;
             turnHistoryModelCount: number;
             heartbeat: () => void;
-            summarize?: (formattedMessages: string, previousSummary: string | null, source?: string) => Promise<string | null>;
+            signal?: AbortSignal;
+            summarize?: CompactionOptions['summarize'];
         },
         state: StepCompactionState,
         input: StepCompactionInput
@@ -698,6 +699,7 @@ const END_STATE_HOLD_MS = 10_000;
 
 /** C3: a compaction parked on the summary call Go makes. */
 interface PendingSummary {
+    cancel: () => void;
     id: string;
     resolve: (summary: string | null) => void;
     reject: (error: Error) => void;
@@ -2334,19 +2336,21 @@ export class GoTurnBridge {
         // C3: Go makes the summary call. compactModelMessages parks on it and
         // this call answers "summarize"; Go's next call (compactSummary)
         // brings the summary and gets the compaction's own response.
-        let ask: ((q: { id: string; formattedMessages: string; previousSummary: string | null; source?: string }) => void) | undefined;
-        const asked = new Promise<{ id: string; formattedMessages: string; previousSummary: string | null; source?: string }>(resolve => (ask = resolve));
+        type SummaryQuestion = { id: string; formattedMessages: string; previousSummary: string | null; source?: string; prefix?: PrefixCut };
+        let ask: ((q: SummaryQuestion) => void) | undefined;
+        const asked = new Promise<SummaryQuestion>(resolve => (ask = resolve));
         let final: Promise<BridgeResponse> | undefined;
         const goSummary = body.goSummary === true && compactSummaryInGo(bt.prepared);
-        const summarize = goSummary
-            ? (formattedMessages: string, previousSummary: string | null, source?: string): Promise<string | null> => {
+        const summaryStop = new AbortController();
+        const summarize: CompactionOptions['summarize'] = goSummary
+            ? (formattedMessages, previousSummary, source, prefix) => {
                   if (bt.pendingSummary || this.turns.get(bt.id) !== bt) return Promise.resolve(null);
                   if (!wellFormed(formattedMessages) || (previousSummary !== null && !wellFormed(previousSummary)) || (source !== undefined && !wellFormed(source)))
                       return Promise.resolve(null);
                   return new Promise<string | null>((resolve, reject) => {
                       const id = crypto.randomUUID();
-                      bt.pendingSummary = { id, resolve, reject, final: () => final! };
-                      ask!({ id, formattedMessages, previousSummary, ...(source !== undefined ? { source } : {}) });
+                      bt.pendingSummary = { id, resolve, reject, cancel: () => summaryStop.abort(), final: () => final! };
+                      ask!({ id, formattedMessages, previousSummary, prefix, ...(source !== undefined ? { source } : {}) });
                   });
               }
             : undefined;
@@ -2359,6 +2363,7 @@ export class GoTurnBridge {
                 heartbeat: () => {
                     if (this.turns.get(bt.id) === bt && !bt.aborted) this.touch(bt);
                 },
+                signal: AbortSignal.any([bt.turn.abortController.signal, summaryStop.signal]),
                 ...(summarize ? { summarize } : {}),
             },
             state,
@@ -2376,6 +2381,7 @@ export class GoTurnBridge {
             body: {
                 kind: 'summarize',
                 summaryId: first.q.id,
+                ...first.q.prefix,
                 formattedMessages: first.q.formattedMessages,
                 ...(first.q.previousSummary !== null ? { previousSummary: first.q.previousSummary } : {}),
                 ...(first.q.source !== undefined ? { source: first.q.source } : {}),
@@ -2397,7 +2403,10 @@ export class GoTurnBridge {
         if (!pending || pending.id !== summary.id) return { status: 409, body: { error: 'no compaction is waiting on this summary' } };
         bt.pendingSummary = undefined;
         this.touch(bt);
-        if (typeof summary.text === 'string') pending.resolve(summary.text);
+        if (summary.cancelled === true) {
+            pending.cancel();
+            pending.reject(new Error('summary cancelled'));
+        } else if (typeof summary.text === 'string') pending.resolve(summary.text);
         else if (summary.node === true) pending.resolve(null);
         else pending.reject(new Error(typeof summary.error === 'string' && summary.error ? summary.error : 'summary call failed'));
         return pending.final();
@@ -3580,6 +3589,7 @@ export class GoTurnBridge {
 
     private drop(bt: BridgedTurn): void {
         // C3: a compaction parked on Go's summary must not hang with the turn gone.
+        bt.pendingSummary?.cancel();
         bt.pendingSummary?.reject(new Error('turn ended before its summary call answered'));
         bt.pendingSummary = undefined;
         if (bt.idleTimer) clearTimeout(bt.idleTimer);

@@ -1907,6 +1907,15 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 					}
 					res.ProviderOptions = thinkingDisabledProviderOptions()
 				}
+				if compaction.enabled && p.CompactSummaryInGo && !thinkingOff {
+					names := activeTools
+					if res != nil && res.ActiveTools != nil {
+						names = res.ActiveTools
+					}
+					compaction.prefix = &summaryPrefix{t, o.Model, o.Instructions, stepMessages, names}
+				} else {
+					compaction.prefix = nil
+				}
 				return res, nil
 			},
 			RepairToolCall: repairToolCall,
@@ -3187,7 +3196,9 @@ func decodeOrNil(raw json.RawMessage) any {
 	return v
 }
 
-func (t *turn) tool(def nodebridge.TurnTool) *ai.Tool {
+// toolSchema is shared by regular turns and read-only checkpoints. Only
+// the turn attaches executable callbacks or a validator that calls Node.
+func toolSchema(def nodebridge.TurnTool) *ai.Tool {
 	tool := &ai.Tool{Description: def.Description, Strict: def.Strict}
 	switch def.Type {
 	case "dynamic":
@@ -3203,6 +3214,19 @@ func (t *turn) tool(def nodebridge.TurnTool) *ai.Tool {
 	if schema == nil {
 		schema = jsjson.Obj("type", "object", "properties", jsjson.NewObject())
 	}
+	if len(def.ProviderOptions) > 0 && string(def.ProviderOptions) != "null" {
+		var po provider.ProviderOptions
+		if json.Unmarshal(def.ProviderOptions, &po) == nil {
+			tool.ProviderOptions = po
+		}
+	}
+	tool.InputSchema = ai.JSONSchema(schema)
+	return tool
+}
+
+func (t *turn) tool(def nodebridge.TurnTool) *ai.Tool {
+	tool := toolSchema(def)
+	schema := tool.InputSchema.JSONSchema
 	name := def.Name
 	// The AI SDK validates a call's input when it parses it (and repairs it
 	// on failure); the validator is the tool's real schema in Node, or for a
@@ -3214,7 +3238,7 @@ func (t *turn) tool(def nodebridge.TurnTool) *ai.Tool {
 	if def.MCP != nil {
 		mcpZod, _ = compileMCPSchema(schema)
 	}
-	tool.InputSchema = &ai.Schema{JSONSchema: schema, Validate: func(v any) (any, error) {
+	tool.InputSchema.Validate = func(v any) (any, error) {
 		if nativeKind != "" {
 			if out, ok := nativeValidate(nativeKind, v); ok {
 				return out, nil
@@ -3234,12 +3258,6 @@ func (t *turn) tool(def nodebridge.TurnTool) *ai.Tool {
 			}
 		}
 		return t.validate(name, v)
-	}}
-	if len(def.ProviderOptions) > 0 && string(def.ProviderOptions) != "null" {
-		var po provider.ProviderOptions
-		if json.Unmarshal(def.ProviderOptions, &po) == nil {
-			tool.ProviderOptions = po
-		}
 	}
 	tool.Execute = func(input any, opts ai.ToolExecutionOptions) (any, error) {
 		if block, blocked := t.personalPreGate(def, input, opts); blocked {

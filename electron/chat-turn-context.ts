@@ -301,6 +301,8 @@ export interface PreparedTurnRequest {
     summaryAiModel: LanguageModel | undefined;
     /** go-bridge(compaction) C3: summaryAiModel is the turn's DB-provider model (getAIModel, same provider and model). */
     summaryIsTurnModel?: boolean;
+    /** Same DB client and native OpenAI tool protocol, verified at prepare. */
+    prefixCompatible?: boolean;
     /** go-bridge(turns) B101: an aihubmix model goes over Responses (getAIModel's useResponsesApi); set by goTurnStreamBlocker. */
     aihubmixResponses?: boolean;
     /** go-bridge(turns) b3: getAIModel wraps the model in hermesToolMiddleware (tools, no native function calling); set by goTurnStreamBlocker. */

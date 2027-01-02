@@ -70,6 +70,11 @@ func cacheMessageLevel(providerType string) bool {
 // (in place, as Node's does): message level for anthropic/bedrock or a
 // message without content parts, else on the last part.
 func applyCaching(msgs []ai.ModelMessage, providerType string) []ai.ModelMessage {
+	return applyCachingBeforeTail(msgs, providerType, 0)
+}
+
+// tail counts non-system messages retained beyond a summary cut.
+func applyCachingBeforeTail(msgs []ai.ModelMessage, providerType string, tail int) []ai.ModelMessage {
 	var marked []int
 	var nonSystem []int
 	systems := 0
@@ -83,8 +88,8 @@ func applyCaching(msgs []ai.ModelMessage, providerType string) []ai.ModelMessage
 			nonSystem = append(nonSystem, i)
 		}
 	}
-	if len(nonSystem) > 2 {
-		nonSystem = nonSystem[len(nonSystem)-2:]
+	if markers := max(0, 2-tail); len(nonSystem) > markers {
+		nonSystem = nonSystem[len(nonSystem)-markers:]
 	}
 	marked = append(marked, nonSystem...)
 	messageLevel := cacheMessageLevel(providerType)

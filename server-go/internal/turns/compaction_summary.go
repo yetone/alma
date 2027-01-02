@@ -110,6 +110,9 @@ func withSummaryOutputCap(ctx context.Context, modelMax *float64) context.Contex
 // streamSummary is context-compactor.ts streamSummary: the text and the
 // finish reason of one summariser call.
 func streamSummary(ctx context.Context, m provider.LanguageModel, instructions, prompt string) (string, string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", "", err
+	}
 	opts := ai.StreamTextOptions{
 		Model:         m,
 		PromptOptions: ai.PromptOptions{Instructions: ai.InstructionsText(instructions), Prompt: &prompt},
@@ -135,7 +138,7 @@ func generateSummaryText(ctx context.Context, m provider.LanguageModel, req comp
 	if err != nil || req.Transcript == "" {
 		return summary, err
 	}
-	return closeGaps(ctx, m, summary, req.GapSource(), req.PreviousSummary), nil
+	return closeGaps(ctx, m, summary, req.GapSource(), req.PreviousSummary), ctx.Err()
 }
 
 // closeGaps is context-compactor.ts closeGaps: the gap pass on a
@@ -218,6 +221,14 @@ func generateSummaryBody(ctx context.Context, m provider.LanguageModel, req comp
 // Go cannot build as JS does).
 func (c *midTurnCompaction) answerSummary(ctx context.Context, resp *nodebridge.TurnCompactResponse) *nodebridge.TurnCompactSummary {
 	out := &nodebridge.TurnCompactSummary{ID: resp.SummaryID}
+	if ctx.Err() != nil {
+		out.Cancelled, out.Error = true, ctx.Err().Error()
+		return out
+	}
+	if c.summarize == nil {
+		out.Node = true
+		return out
+	}
 	prev := ""
 	if resp.PreviousSummary != nil {
 		prev = *resp.PreviousSummary
@@ -228,9 +239,15 @@ func (c *midTurnCompaction) answerSummary(ctx context.Context, resp *nodebridge.
 		return out
 	}
 	req.Source = resp.Source
-	// streamSummary passes no abortSignal: a stopped turn's summary call
-	// runs to its end, as Node's does.
-	text, err := c.summarize(context.WithoutCancel(ctx), req)
+	text := c.prefix.try(ctx, req, resp.PersistedWork, resp.PrefixCount, resp.WireRatio)
+	err := ctx.Err()
+	if text == "" && err == nil {
+		text, err = c.summarize(ctx, req)
+	}
+	if ctx.Err() != nil {
+		out.Cancelled, out.Error = true, ctx.Err().Error()
+		return out
+	}
 	if err != nil {
 		log.Printf("[AutoCompact:prepareStep] go turn %s: summary call failed: %v", c.turnID, err)
 		out.Error = err.Error()
