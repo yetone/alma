@@ -135,6 +135,38 @@ describe('symlink-aware containment', () => {
         expect(realPathWithin(alias, 'src/a.txt')).toBe(path.join(alias, 'src', 'a.txt'));
         expect(realPathWithin(alias, 'escape/x')).toBeNull();
     });
+
+    it('refuses dangling symlinks pointing outside the root, while allowing internal ones and leafAsIs', () => {
+        fs.symlinkSync(path.join(outside, 'not-yet-created.txt'), path.join(root, 'dangling-abs'));
+        fs.symlinkSync('../outside/rel-created.txt', path.join(root, 'dangling-rel'));
+        fs.symlinkSync(path.join(root, 'dangling-abs'), path.join(root, 'dangling-chain'));
+        fs.symlinkSync('src/future.txt', path.join(root, 'dangling-inside'));
+        fs.mkdirSync(path.join(root, 'sub', 'deep'), { recursive: true });
+        fs.symlinkSync('..', path.join(root, 'sub', 'deep', 'up'), 'dir');
+        fs.symlinkSync('../../outside/tricky.txt', path.join(root, 'sub', 'dangling-tricky'));
+        fs.symlinkSync(path.join(root, 'loop-b'), path.join(root, 'loop-a'));
+        fs.symlinkSync(path.join(root, 'loop-a'), path.join(root, 'loop-b'));
+
+        expect(realPathWithin(root, 'dangling-abs')).toBeNull();
+        expect(realPathWithin(root, 'dangling-rel')).toBeNull();
+        expect(realPathWithin(root, 'dangling-chain')).toBeNull();
+        expect(realPathWithin(root, 'sub/deep/up/dangling-tricky')).toBeNull();
+        expect(realPathWithin(root, 'loop-a')).toBeNull();
+
+        expect(realPathWithin(root, 'dangling-inside')).toBe(path.join(root, 'dangling-inside'));
+
+        // leafAsIs lets rename/move/delete act on the symlink entry itself,
+        // while still blocking escapes through a symlinked parent directory.
+        expect(realPathWithin(root, 'escape', { leafAsIs: true })).toBe(path.join(root, 'escape'));
+        expect(realPathWithin(root, 'dangling-abs', { leafAsIs: true })).toBe(path.join(root, 'dangling-abs'));
+        expect(realPathWithin(root, 'escape/x.txt', { leafAsIs: true })).toBeNull();
+
+        // resolveWorkspaceEntry enforces symlink containment on local workspaces.
+        expect(resolveWorkspaceEntry(root, false, 'escape/x.txt')).toBeNull();
+        expect(resolveWorkspaceEntry(root, false, 'dangling-abs')).toBeNull();
+        expect(resolveWorkspaceEntry(root, false, 'escape', false, { leafAsIs: true })).toBe(path.join(root, 'escape'));
+        expect(resolveWorkspaceEntry(root, false, 'escape/x.txt', false, { leafAsIs: true })).toBeNull();
+    });
 });
 
 describe('resolveWorkspaceEntry', () => {

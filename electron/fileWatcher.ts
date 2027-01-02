@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { isPathWithin } from './pathContainment';
+import { isPathWithin, realPathWithin } from './pathContainment';
 import { isShadowRootName, resolveInsideWorkspace } from './workspaceShadow';
 import fs from 'node:fs/promises';
 import { readdirSync, statSync, watch as fsWatch, type Dirent, type FSWatcher } from 'node:fs';
@@ -722,10 +722,8 @@ export async function getFileContent(workspacePath: string, relativePath: string
     const fullPath = isAbsolute ? relativePath : path.join(workspacePath, relativePath);
 
     if (!isAbsolute) {
-        // Security check: ensure relative paths stay within the workspace
-        const resolvedPath = path.resolve(fullPath);
-        const resolvedWorkspace = path.resolve(workspacePath);
-        if (!isPathWithin(resolvedWorkspace, resolvedPath)) {
+        // Security check: ensure relative paths stay within the workspace (including through symlinks)
+        if (!realPathWithin(workspacePath, relativePath)) {
             throw new Error('Path traversal detected');
         }
     }
@@ -836,8 +834,10 @@ export async function writeTextFile(workspacePath: string, relativePath: string,
 
     // Same rule as touchFile: an absolute argument stays absolute, so it fails
     // containment rather than being folded under the root by path.join().
+    // Also follow symlinks (including dangling symlinks) so a link inside the
+    // workspace cannot write outside it.
     const fullPath = resolveInsideWorkspace(workspacePath, relativePath);
-    if (fullPath === null) {
+    if (fullPath === null || realPathWithin(workspacePath, fullPath) === null) {
         throw new Error('Path traversal detected');
     }
     await fs.mkdir(path.dirname(fullPath), { recursive: true });
@@ -881,7 +881,7 @@ export async function touchFile(workspacePath: string, relativePath: string, opt
     // shadow-tree bug: one Write to an external path grew a mirror of the
     // machine's directory tree here, full of zero-byte files.
     const fullPath = resolveInsideWorkspace(workspacePath, relativePath);
-    if (fullPath === null) {
+    if (fullPath === null || realPathWithin(workspacePath, fullPath) === null) {
         throw new Error('Path traversal detected');
     }
 

@@ -961,7 +961,7 @@ import {
 } from './fileWatcher';
 import { relativeInsideWorkspace } from './workspaceShadow';
 import { provisionSessionWorkspaceOrTemporary, workspaceFailureText } from './workspace-provision';
-import { isPathWithin, isSafePathSegment, joinWithin, realPathWithin, resolveWorkspaceEntry, freeUploadName } from './pathContainment';
+import { isPathWithin, isSafePathSegment, joinWithin, realPathWithin, resolveWorkspaceEntry, freeUploadName, type RealPathWithinOptions } from './pathContainment';
 import { parseSidebarPinSlot } from '../shared/lib/sidebarPins';
 import { terminalManager, stripTerminalAnsi } from './terminalManager';
 import { chromeRelayManager } from './tools/chromeRelayManager';
@@ -40288,12 +40288,8 @@ ${memoryList}`;
                 }
             }
 
-            const fullPath = path.join(workspace.path, filePath);
-
-            // Security check: ensure path is within workspace
-            const resolvedPath = path.resolve(fullPath);
-            const resolvedWorkspace = path.resolve(workspace.path);
-            if (!resolvedPath.startsWith(resolvedWorkspace + path.sep) && resolvedPath !== resolvedWorkspace) {
+            const fullPath = this.resolveWorkspaceEntry(workspace, filePath, true);
+            if (!fullPath) {
                 return res.status(403).json({ error: 'Access denied' });
             }
 
@@ -40324,12 +40320,14 @@ ${memoryList}`;
             if (workspace.remoteHostId) return res.json({ presentation: null });
 
             const workspaceRoot = path.resolve(workspace.path);
-            const resolvedPath = isExternal ? path.resolve(filePath) : path.resolve(workspaceRoot, filePath);
+            let resolvedPath: string;
             if (!isExternal) {
-                const relative = path.relative(workspaceRoot, resolvedPath);
-                if (relative.startsWith('..') || path.isAbsolute(relative)) return res.status(403).json({ error: 'Access denied' });
-            } else if (!path.isAbsolute(filePath)) {
-                return res.status(400).json({ error: 'External presentation path must be absolute' });
+                const contained = realPathWithin(workspaceRoot, filePath);
+                if (!contained) return res.status(403).json({ error: 'Access denied' });
+                resolvedPath = contained;
+            } else {
+                if (!path.isAbsolute(filePath)) return res.status(400).json({ error: 'External presentation path must be absolute' });
+                resolvedPath = path.resolve(filePath);
             }
 
             // (presentationModel is also the Go server's bridge, B32.)
@@ -40370,9 +40368,9 @@ ${memoryList}`;
                     return res.status(422).json({ error: 'Authoritative PowerPoint preview is not available for remote workspaces yet' });
                 }
                 const workspaceRoot = path.resolve(workspace.path);
-                resolvedPath = path.resolve(workspaceRoot, filePath);
-                const relative = path.relative(workspaceRoot, resolvedPath);
-                if (relative.startsWith('..') || path.isAbsolute(relative)) return res.status(403).json({ error: 'Access denied' });
+                const contained = realPathWithin(workspaceRoot, filePath);
+                if (!contained) return res.status(403).json({ error: 'Access denied' });
+                resolvedPath = contained;
             }
 
             if (path.extname(resolvedPath).toLowerCase() !== '.pptx') return res.status(400).json({ error: 'Only .pptx files can be previewed' });
@@ -40651,8 +40649,13 @@ ${memoryList}`;
         }
     }
 
-    private resolveWorkspaceEntry(workspace: { path: string; remoteHostId?: string | null }, rel: unknown, allowRoot = false): string | null {
-        return resolveWorkspaceEntry(workspace.path, !!workspace.remoteHostId, rel, allowRoot);
+    private resolveWorkspaceEntry(
+        workspace: { path: string; remoteHostId?: string | null },
+        rel: unknown,
+        allowRoot = false,
+        options?: RealPathWithinOptions
+    ): string | null {
+        return resolveWorkspaceEntry(workspace.path, !!workspace.remoteHostId, rel, allowRoot, options);
     }
 
     private async createWorkspaceDirectory(req: express.Request, res: express.Response) {
@@ -40706,9 +40709,14 @@ ${memoryList}`;
             }
 
             const p = workspace.remoteHostId ? path.posix : path;
-            const fullOldPath = this.resolveWorkspaceEntry(workspace, oldPath);
+            const fullOldPath = this.resolveWorkspaceEntry(workspace, oldPath, false, { leafAsIs: true });
             const fullNewPath = fullOldPath && typeof newName === 'string' ? joinWithin(p.dirname(fullOldPath), newName, p) : null;
-            if (!fullOldPath || !fullNewPath || !isPathWithin(workspace.path, fullNewPath, p) || fullNewPath === p.resolve(workspace.path)) {
+            const newContained =
+                fullNewPath !== null &&
+                (workspace.remoteHostId
+                    ? isPathWithin(workspace.path, fullNewPath, p)
+                    : realPathWithin(workspace.path, fullNewPath, { leafAsIs: true }) !== null);
+            if (!fullOldPath || !fullNewPath || !newContained || fullNewPath === p.resolve(workspace.path)) {
                 return res.status(403).json({ error: 'Access denied: path traversal detected' });
             }
 
@@ -40792,8 +40800,8 @@ ${memoryList}`;
                 return res.status(404).json({ error: 'Workspace not found' });
             }
 
-            const fullSourcePath = this.resolveWorkspaceEntry(workspace, sourcePath);
-            const fullDestPath = this.resolveWorkspaceEntry(workspace, destinationPath);
+            const fullSourcePath = this.resolveWorkspaceEntry(workspace, sourcePath, false, { leafAsIs: true });
+            const fullDestPath = this.resolveWorkspaceEntry(workspace, destinationPath, false, { leafAsIs: true });
             if (!fullSourcePath || !fullDestPath) {
                 return res.status(403).json({ error: 'Access denied: path traversal detected' });
             }
@@ -40829,7 +40837,7 @@ ${memoryList}`;
                 return res.status(404).json({ error: 'Workspace not found' });
             }
 
-            const fullPath = this.resolveWorkspaceEntry(workspace, filePath);
+            const fullPath = this.resolveWorkspaceEntry(workspace, filePath, false, { leafAsIs: true });
             if (!fullPath) {
                 return res.status(403).json({ error: 'Access denied: path traversal detected' });
             }

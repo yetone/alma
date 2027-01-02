@@ -3,16 +3,17 @@ package workspaces
 import (
 	"errors"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 )
 
-// Containment: Node (electron/pathContainment.ts) decides it lexically on a
-// separator boundary, so "../proj-evil" is outside a workspace at ".../proj".
-// Go does that and, stricter than Node on purpose, also requires the real
-// path of the target's deepest existing ancestor to sit under the root's
-// real path, so a symlink inside the workspace does not reach out of it.
+// Containment: both Node (electron/pathContainment.ts) and Go decide lexical
+// containment on a separator boundary (so "../proj-evil" is outside ".../proj")
+// and require the real path of the target's deepest existing ancestor (also
+// following dangling symlinks) to sit under the root's real path, so a symlink
+// inside the workspace does not reach out of it.
 
 type containMode int
 
@@ -36,33 +37,64 @@ func within(root, p string) bool {
 	return strings.HasPrefix(p, root+string(filepath.Separator))
 }
 
+const maxSymlinkHops = 40
+
 // realish is the real path of p's deepest existing ancestor joined with the
-// rest of p (which does not exist yet).
+// rest of p (which does not exist yet), also following dangling symlinks so a
+// create/write through a dangling link cannot land outside the workspace.
 func realish(p string) (string, error) {
-	rest := ""
 	cur := p
-	for {
-		real, err := filepath.EvalSymlinks(cur)
-		if err == nil {
-			if rest == "" {
-				return real, nil
+	for range maxSymlinkHops {
+		rest := ""
+		check := cur
+		followed := false
+		for {
+			real, err := filepath.EvalSymlinks(check)
+			if err == nil {
+				if rest == "" {
+					return real, nil
+				}
+				return filepath.Join(real, rest), nil
 			}
-			return filepath.Join(real, rest), nil
+			if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
+				return "", err
+			}
+			if fi, lerr := os.Lstat(check); lerr == nil && fi.Mode()&os.ModeSymlink != 0 {
+				target, rerr := os.Readlink(check)
+				if rerr != nil {
+					return "", rerr
+				}
+				if !filepath.IsAbs(target) {
+					realParent, perr := filepath.EvalSymlinks(filepath.Dir(check))
+					if perr != nil {
+						return "", perr
+					}
+					target = filepath.Join(realParent, target)
+				}
+				target = filepath.Clean(target)
+				if rest != "" {
+					target = filepath.Join(target, rest)
+				}
+				cur = target
+				followed = true
+				break
+			}
+			parent := filepath.Dir(check)
+			if parent == check {
+				return "", err
+			}
+			if rest == "" {
+				rest = filepath.Base(check)
+			} else {
+				rest = filepath.Join(filepath.Base(check), rest)
+			}
+			check = parent
 		}
-		if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
-			return "", err
+		if !followed {
+			return "", syscall.ELOOP
 		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return "", err
-		}
-		if rest == "" {
-			rest = filepath.Base(cur)
-		} else {
-			rest = filepath.Join(filepath.Base(cur), rest)
-		}
-		cur = parent
 	}
+	return "", syscall.ELOOP
 }
 
 // containedPath resolves target against the workspace root. full is the
