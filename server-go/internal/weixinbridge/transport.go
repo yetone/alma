@@ -258,11 +258,11 @@ func buildWeixinParts(text string, media []weixinbot.Media) []any {
 		}
 		parts = append(parts, p)
 	}
-	if jsonx.TrimJS(text) == "" && len(media) > 0 {
+	// These parts are saved as the user's message. A photo is a complete
+	// message on its own, so don't invent a caption for it.
+	if jsonx.TrimJS(text) == "" && len(media) > 0 && media[0].Type != "image" {
 		var desc string
 		switch media[0].Type {
-		case "image":
-			desc = "What is in this image?"
 		case "audio":
 			desc = "Please transcribe this audio."
 		default:

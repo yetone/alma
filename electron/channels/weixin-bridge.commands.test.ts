@@ -38,6 +38,7 @@ vi.mock('../database-sqlite', () => ({
 }));
 
 import { WebSocket } from 'ws';
+import type { MediaAttachment } from './weixin-bot';
 import { WeixinBridge, parseWeixinCommand, weixinThreadTitle } from './weixin-bridge';
 
 function fixture() {
@@ -46,7 +47,7 @@ function fixture() {
     const ws = { send: vi.fn(), readyState: WebSocket.OPEN };
     (bridge as any).bot = bot;
     (bridge as any).ws = ws;
-    const send = (text: string) => (bridge as any).handleMessage('wx-user', text, '') as Promise<{ text?: string }>;
+    const send = (text: string, media?: MediaAttachment[]) => (bridge as any).handleMessage('wx-user', text, '', media) as Promise<{ text?: string }>;
     const sent = () => ws.send.mock.calls.map(([raw]) => JSON.parse(raw as string));
     return { bridge, bot, ws, send, sent };
 }
@@ -156,6 +157,22 @@ describe('WeixinBridge messages while generating', () => {
         (bridge as any).handleWsMessage({ type: 'generation_completed', data: { threadId: 't1', assistantMessageId } });
         await vi.advanceTimersByTimeAsync(0);
     };
+
+    it('keeps photos captionless on new and running turns and preserves a question the sender actually typed', async () => {
+        const { bridge, send, sent } = fixture();
+        const image: MediaAttachment = { type: 'image', mimeType: 'image/jpeg', buffer: Buffer.from('IMG') };
+        const file = { type: 'file', mediaType: 'image/jpeg', url: 'data:image/jpeg;base64,SU1H' };
+        const caption = 'What is in this image?';
+        const first = send('', [image]);
+        await vi.advanceTimersByTimeAsync(0);
+        await send('  ', [image, image]);
+        await send(caption, [image]);
+        expect(sent().map(m => m.type)).toEqual(['generate_response', 'steer_generation', 'steer_generation']);
+        expect(sent().map(m => m.data.userMessage.parts)).toEqual([[file], [file, file], [{ type: 'text', text: caption }, file]]);
+        mocks.messages.mockReturnValue([assistant('a1', 'done')]);
+        await complete(bridge, 'a1');
+        await expect(first).resolves.toMatchObject({ text: 'done' });
+    });
 
     it('steers the running turn instead of starting a second one, and both handlers settle', async () => {
         const { bridge, bot, send, sent } = fixture();

@@ -25,7 +25,9 @@ func TestBuildWeixinParts(t *testing.T) {
 		{"hi", nil, `[{"type":"text","text":"hi"}]`},
 		{"  ", nil, `[]`},
 		{"look", []weixinbot.Media{img}, `[{"type":"text","text":"look"},{"type":"file","mediaType":"image/jpeg","url":"data:image/jpeg;base64,SU1H"}]`},
-		{"", []weixinbot.Media{img}, `[{"type":"text","text":"What is in this image?"},{"type":"file","mediaType":"image/jpeg","url":"data:image/jpeg;base64,SU1H"}]`},
+		{"", []weixinbot.Media{img}, `[{"type":"file","mediaType":"image/jpeg","url":"data:image/jpeg;base64,SU1H"}]`},
+		{" \t", []weixinbot.Media{img, img}, `[{"type":"file","mediaType":"image/jpeg","url":"data:image/jpeg;base64,SU1H"},{"type":"file","mediaType":"image/jpeg","url":"data:image/jpeg;base64,SU1H"}]`},
+		{"What is in this image?", []weixinbot.Media{img}, `[{"type":"text","text":"What is in this image?"},{"type":"file","mediaType":"image/jpeg","url":"data:image/jpeg;base64,SU1H"}]`},
 		{"", []weixinbot.Media{{Type: "audio", Data: []byte("A"), MimeType: "audio/silk"}}, `[{"type":"text","text":"Please transcribe this audio."},{"type":"file","mediaType":"audio/silk","url":"data:audio/silk;base64,QQ=="}]`},
 		{"", []weixinbot.Media{file}, `[{"type":"text","text":"Received a file file: a.txt."},{"type":"file","mediaType":"text/plain","url":"data:text/plain;base64,Rg==","filename":"a.txt"}]`},
 		{"", []weixinbot.Media{{Type: "video", Data: []byte("V"), MimeType: "video/mp4"}}, `[{"type":"text","text":"Received a video file."},{"type":"file","mediaType":"video/mp4","url":"data:video/mp4;base64,Vg=="}]`},
@@ -98,7 +100,7 @@ func TestTransportStatusAndSends(t *testing.T) {
 	b := &Bot{s: s}
 	pr := &pendingReply{ch: make(chan weixinbot.Reply, 1), media: []weixinbot.Media{{Type: "image", Data: []byte("I"), MimeType: "image/jpeg"}}}
 	s.pending["wx-1"] = pr
-	if p := jsonx.MarshalString(b.turnPartsLocal("wx-1", "")); !strings.Contains(p, "What is in this image?") {
+	if p := jsonx.MarshalString(b.turnPartsLocal("wx-1", "")); p != `[{"type":"file","mediaType":"image/jpeg","url":"data:image/jpeg;base64,SQ=="}]` {
 		t.Fatalf("turn parts: %s", p)
 	}
 	if p := jsonx.MarshalString(b.turnPartsLocal("wx-1", "again")); p != `[{"type":"text","text":"again"}]` {

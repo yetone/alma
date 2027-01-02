@@ -125,14 +125,12 @@ function buildWeixinParts(text: string, media?: MediaAttachment[]): Array<Record
                 ...(m.fileName ? { filename: m.fileName } : {}),
             });
         }
-        // Media-only messages need a text part for the AI SDK
-        if (!text.trim() && media.length > 0) {
+        // These parts are saved as the user's message. Keep an uncaptioned photo as just the photo.
+        if (!text.trim() && media.length > 0 && media[0].type !== 'image') {
             const desc =
-                media[0].type === 'image'
-                    ? 'What is in this image?'
-                    : media[0].type === 'audio'
-                      ? 'Please transcribe this audio.'
-                      : `Received a ${media[0].type} file${media[0].fileName ? `: ${media[0].fileName}` : ''}.`;
+                media[0].type === 'audio'
+                    ? 'Please transcribe this audio.'
+                    : `Received a ${media[0].type} file${media[0].fileName ? `: ${media[0].fileName}` : ''}.`;
             parts.unshift({ type: 'text', text: desc });
         }
     }
