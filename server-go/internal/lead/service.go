@@ -1792,7 +1792,11 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 		return nil, errf(400, "--isolated is only supported for Alma chats (--agent alma)")
 	}
 	s.lock()
-	text := childBrief(str(s.info(ctx, l).Val("title")), leadRef, title, brief, nextN(l), isolated)
+	leadTitle := str(s.info(ctx, l).Val("title"))
+	var text string
+	if agent != "alma" {
+		text = childBrief(leadTitle, leadRef, title, brief, nextN(l), isolated)
+	}
 	s.mu.Unlock()
 	model := trimmed(b.Val("model"))
 	effort := trimmed(b.Val("effort"))
@@ -1850,8 +1854,10 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 			s.mu.Unlock()
 			return nil, err
 		}
+		n := child.N
 		s.save()
 		s.mu.Unlock()
+		text = childBrief(leadTitle, leadRef, title, brief, n, isolated)
 		from := ""
 		if leadP.Kind == "alma" && !isolated {
 			from = leadP.ThreadID
