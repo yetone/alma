@@ -511,3 +511,81 @@ func TestKeysLongThreadHoldsAutoSkillTools(t *testing.T) {
 		t.Fatalf("short thread: active=%v later=%v", res.InitialActiveTools, res.LaterTools)
 	}
 }
+
+func TestAutoFrameRevokedMCP(t *testing.T) {
+	e := newTurnEnv(t)
+	e.exec(t, `INSERT INTO chat_threads VALUES ('t1', 0, '{}')`)
+	e.exec(t, `INSERT INTO chat_messages VALUES ('m1','t1',1,'{"usage":{"inputTokens":106000},"loadedTools":["off__x","ok__x","Write","ToolSearch","run_script"],"autoSelectedTools":["off__x","Read"]}')`)
+	e.snap = &mcpclient.Snapshot{Seq: 7, Servers: []mcpclient.ServerState{
+		{Name: "off", Initialized: true, Tools: []*jsonx.Object{tool("x")}, Resources: []*jsonx.Object{tool("resource")}},
+		{Name: "ok", Initialized: true, Tools: []*jsonx.Object{tool("x")}},
+	}}
+	for _, enabled := range []string{`[]`, `["ok"]`, `["ok","off"]`} {
+		data, err := jsonx.Parse([]byte(`{"catalog":{"threadId":"t1","mcpSeq":7},"keys":{"threadId":"t1","toolKeys":["__auto__"],"auto":true,"analysisTools":[],"analysisMcpTools":[],"mcpSeq":7,"enabledMCPServerIds":` + enabled + `,"skillRequiredTools":[],"toolSearchParts":[]}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		in, _ := jsonx.AsObject(data)
+		out := e.svc.Frame(context.Background(), "t1", in)
+		section := func(n string) *jsonx.Object {
+			body, _ := jsonx.AsObject(out.Val(n))
+			r, _ := jsonx.AsObject(body.Val("result"))
+			if r == nil {
+				t.Fatalf("%s unavailable %s", n, jsonx.Marshal(body))
+			}
+			return r
+		}
+		for _, keys := range [][]string{section("catalog").Val("tools").([]string), section("keys").Val("initialActiveTools").([]string)} {
+			has := func(k string) bool {
+				for _, key := range keys {
+					if key == k {
+						return true
+					}
+				}
+				return false
+			}
+			if !has("Write") || has("off__x") != strings.Contains(enabled, "off") || has("ok__x") != strings.Contains(enabled, "ok") {
+				t.Fatalf("wrong MCP scope for %s: %v", enabled, keys)
+			}
+			if !strings.Contains(enabled, "off") && (has("ToolSearch") || has("run_script") || has("mcp_read_resource")) {
+				t.Fatalf("unscoped helper for %s", enabled)
+			}
+		}
+	}
+}
+
+func TestAutoFrameUnlistedResourceServer(t *testing.T) {
+	e := newTurnEnv(t)
+	e.snap = &mcpclient.Snapshot{Seq: 7, Servers: []mcpclient.ServerState{
+		{Name: "ok", Initialized: true, Resources: []*jsonx.Object{tool("resource")}},
+		// May have templates or be addressed directly by name. No ordinary resources.
+		{Name: "template-only", Initialized: true},
+	}}
+	r := &CatalogResult{Tools: []string{"Read", "mcp_read_resource", "ToolSearch", "run_script"}}
+	if err := e.svc.scopeAutoMCP(r, 7, anys("ok")); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(r.Tools, []string{"Read"}) {
+		t.Fatalf("global resource helper exposed: %v", r.Tools)
+	}
+}
+
+func TestACPDiscoveryUsesCurrentSelection(t *testing.T) {
+	e := newTurnEnv(t)
+	e.exec(t, `INSERT INTO chat_threads VALUES ('t1', 0, '{}')`)
+	e.snap = &mcpclient.Snapshot{Seq: 3, Servers: []mcpclient.ServerState{{Name: "srv", Initialized: true, Tools: []*jsonx.Object{tool("echo")}}}}
+	for _, tc := range []struct {
+		automatic, want bool
+		keys, enabled   []any
+	}{
+		{true, false, anys("__auto__"), anys()}, {true, true, anys("__auto__"), anys("srv")}, {false, false, anys("Read"), anys()}, {false, true, anys("srv__echo"), anys()},
+	} {
+		r, err := e.svc.Keys(context.Background(), KeysRequest{ThreadID: "t1", ToolKeys: tc.keys, Auto: tc.automatic, ACP: true, AnalysisTools: anys(), AnalysisMcpTools: anys(), MCPSeq: 3, EnabledMCPServerIDs: tc.enabled, ToolSearchParts: parts(t, `[{"type":"tool-ToolSearch","state":"output-available","output":{"tools":[{"id":"srv__echo"}]}}]`)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(strings.Join(r.EffectiveToolKeys, ","), "srv__echo") != tc.want {
+			t.Fatalf("unexpected ACP selection: %v want %v", r.EffectiveToolKeys, tc.want)
+		}
+	}
+}

@@ -141,6 +141,12 @@ type Service struct {
 	// IdleBuild prepares a send's Node-less turn while Node is idle (G7 (d)
 	// step 7, idleturn.go); nil = Node prepares every send.
 	IdleBuild IdleBuildFunc
+	// InheritedTurnSettings provides the live, scoped tool selection for a
+	// server-started turn that will be prepared by Node.
+	InheritedTurnSettings func(threadID string, frame []byte) *jsonx.Object
+	// OnInteractiveTurnSettings records an admitted Node prepare's tool
+	// selection before claim_end makes the thread available for Go resume.
+	OnInteractiveTurnSettings func(threadID string, settings json.RawMessage)
 	// IdleWhyKind names the kind of an IdleBuild why for the wake reason
 	// (G365): a fixed phrase, "" when the why is not one it knows.
 	IdleWhyKind func(why string) string
@@ -340,6 +346,9 @@ type envelope struct {
 	Plugins *bool `json:"plugins,omitempty"`
 	// G7 4.3 step 2: the user row Go's entry wrote for a claimed send.
 	Entered *enteredRow `json:"entered,omitempty"`
+	// Internal state for this claim, separate from the client payload.
+	TurnSettings            json.RawMessage `json:"turnSettings,omitempty"`
+	InteractiveTurnSettings json.RawMessage `json:"interactiveTurnSettings,omitempty"`
 }
 
 // supersededRef is the live Go turn a forwarded send superseded (B27).

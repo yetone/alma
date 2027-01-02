@@ -65,8 +65,9 @@ type ToolsFrameInputs struct {
 	MCPSeq int64
 	// Analysis is Go's tools analysis answer; NoToolModel: Node's own
 	// analysis has no tool model (getEffectiveToolModel names none).
-	Analysis    *ToolsAnalysis
-	NoToolModel bool
+	Analysis        *ToolsAnalysis
+	NoToolModel     bool
+	SkipNewAnalysis bool
 	// SkillIDs, RequiredTools, AutoRequiredTools and PickedRequiredTools are
 	// the turn's skills answer (Go's); SkillsWhy when there is none.
 	SkillIDs            []string
@@ -142,7 +143,7 @@ func toolsKeysBody(in ToolsFrameInputs, tk []any, isList bool) Body {
 		auto = false
 	}
 	var tools, mcpTools any // null: toolAnalysisResult has none
-	if auto {
+	if auto && !in.SkipNewAnalysis {
 		if jsonx.TrimJS(in.RawUserText) == "" {
 			return Body{Why: "auto tools with no typed text (the analysis text reads attachments too)"}
 		}

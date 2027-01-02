@@ -150,3 +150,18 @@ func TestToolsFrameBodies(t *testing.T) {
 		}
 	}
 }
+
+func TestBackgroundToolsBodyReusesPicksWithoutAnalysisFallback(t *testing.T) {
+	for _, noModel := range []bool{false, true} {
+		in := ToolsFrameInputs{
+			ThreadID: "t", ToolKeys: []any{AutoTools}, RawUserText: "Task completed",
+			SkipNewAnalysis: true, NoToolModel: noModel,
+		}
+		b := ToolsFrameBodies(in)["keys"]
+		o, _ := jsonx.AsObject(b.Value)
+		if b.Why != "" || o == nil || o.Val("auto") != true ||
+			o.Val("analysisTools") != nil || o.Val("analysisMcpTools") != nil {
+			t.Fatalf("no model %v: background keys = %s (%s)", noModel, jsonx.Marshal(b.Value), b.Why)
+		}
+	}
+}

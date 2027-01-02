@@ -143,9 +143,18 @@ func (r *Registry) ClaimIdle(threadID, claimID string) bool {
 // Release ends a claim (Node's claim_end, or the frame never reached Node).
 // It returns the claim's thread and decision.
 func (r *Registry) Release(claimID, outcome string) (threadID, decision string, ok bool) {
+	return r.ReleaseBefore(claimID, outcome, nil)
+}
+
+// ReleaseBefore applies the claim's final state before any new turn can
+// acquire the thread. before must not call the registry.
+func (r *Registry) ReleaseBefore(claimID, outcome string, before func(threadID string)) (threadID, decision string, ok bool) {
 	r.mu.Lock()
 	threadID, ok = r.claimOf[claimID]
 	if ok {
+		if before != nil {
+			before(threadID)
+		}
 		delete(r.claimOf, claimID)
 		decision = r.claims[threadID][claimID]
 		delete(r.claims[threadID], claimID)

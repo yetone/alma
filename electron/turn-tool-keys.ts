@@ -272,7 +272,7 @@ export async function turnToolKeysFromFrame(
 
 /** This process's own reading (the fallback, and ACP turns). */
 export function turnToolKeys(req: TurnToolKeysRequest): TurnToolKeys {
-    let effectiveToolKeys: string[] = req.toolKeys;
+    let effectiveToolKeys: string[] = [...req.toolKeys];
     // The metadata of the thread's rows (auto selection only), read once.
     const earlierMetadata = req.auto ? req.threadMessages().map(msg => msg.metadata) : [];
     // This turn's new picks, held back while the thread is long (LONG_THREAD_TOKENS).
@@ -385,6 +385,12 @@ export function turnToolKeys(req: TurnToolKeysRequest): TurnToolKeys {
         console.log('[ToolSearch] Merged discovered tools into effectiveToolKeys:', Array.from(discoveredToolIds));
     }
 
+    // ACP binds tools directly from these keys. Discovery in an older
+    // non-ACP turn cannot authorize a server in the current selection.
+    if (req.acp) {
+        const permitted = new Set(req.auto ? req.mcpToolsForAnalysis.filter(t => req.enabledMCPServerIds.includes(t.serverName)).map(t => t.id) : req.toolKeys);
+        effectiveToolKeys = effectiveToolKeys.filter(k => !k.includes('__') || permitted.has(k));
+    }
     if (req.acp || req.noTools) return { effectiveToolKeys, initialActiveTools: undefined };
 
     // Skills use CLI commands via Bash (skill-first architecture): Bash + Skill,

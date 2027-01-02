@@ -2636,6 +2636,10 @@ func New(cfg Config) *Server {
 			return out
 		}
 	}
+	if s.Threads != nil && s.goTurns {
+		s.Threads.InheritedTurnSettings = s.inheritedTurnSettingsForNode
+		s.Threads.OnInteractiveTurnSettings = s.acceptInteractiveTurnSettings
+	}
 	if s.Threads != nil && s.goTurns && threads.TurnPromptEnabled() { // request build R7b3
 		s.Threads.Prompt = s.turnPrompt
 		s.Threads.OnEntry = s.entered.note // G7 part 6c(b)
@@ -3300,6 +3304,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	// same chat, as Node's runInLlmSession does (llm-session.ts).
 	if id := r.Header.Get("X-Session-Id"); id != "" && strings.HasPrefix(r.URL.Path, "/__alma_go/") && s.fromNode(r) {
 		r = r.WithContext(llmsession.With(r.Context(), id))
+	}
+	if r.URL.Path == backgroundSettingsPath {
+		s.serveBackgroundSettings(w, r)
+		return
 	}
 	if r.Method == http.MethodPost && r.URL.Path == nodebridge.SyncBroadcastPath && s.fromNode(r) {
 		nodebridge.ServeSyncBroadcast(w, r, s.syncBroadcast)

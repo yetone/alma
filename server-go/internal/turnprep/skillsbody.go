@@ -55,6 +55,7 @@ type SkillsBodyInputs struct {
 	DefaultSelection any
 	HideOthers       bool
 	Cron             bool
+	SkipNewAnalysis  bool
 	ForceNoTools     bool
 	// ACP is provider?.type === 'acp' (G279c).
 	ACP bool
@@ -145,6 +146,7 @@ func SkillsBody(in SkillsBodyInputs) Body {
 	}
 	var analysis any
 	switch a := in.Analysis; {
+	case in.SkipNewAnalysis: // No new picks; existing picks and eligibility are applied later.
 	case a != nil && a.Asked:
 		ans, _ := jsonx.AsObject(a.Answer)
 		switch {

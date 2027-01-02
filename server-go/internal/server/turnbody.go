@@ -441,7 +441,7 @@ func (s *Server) turnToolsFrameInputs(ctx context.Context, db *sql.DB, threadID 
 		return nil, "not a database provider's model"
 	}
 	tf := &turnprep.ToolsFrameInputs{ThreadID: threadID, ToolKeys: e.ToolKeys, EnabledMCP: e.EnabledMCP, HasThread: res.Thread != nil,
-		ForceNoTools: settings.IsImageOnlyModelName(modelID)}
+		ForceNoTools: settings.IsImageOnlyModelName(modelID), SkipNewAnalysis: e.SkipsNewAutoSelection()}
 	if t := res.Thread; t != nil {
 		v, err := s.turnSkillIDs(ctx, threadID, e, t)
 		if err != nil {
@@ -501,7 +501,7 @@ func (s *Server) turnSkillsBody(ctx context.Context, db *sql.DB, threadID, prepa
 		return turnprep.Body{Why: "not a database provider's model"}
 	}
 	in := turnprep.SkillsBodyInputs{ThreadID: threadID, HasThread: res.Thread != nil, ForceNoTools: settings.IsImageOnlyModelName(modelID) || bi.PlainChat,
-		ACP: turnModelIsACP(ctx, db, e.Model)} // G279c
+		ACP: turnModelIsACP(ctx, db, e.Model), SkipNewAnalysis: e.SkipsNewAutoSelection()} // G279c
 	if !jsonx.Truthy(e.SourceValue()) { // a turn the user's send did not start names none
 		in.NamedSkillIDs = turnprep.NamedSkillIDs(res.UserMeta)
 	}

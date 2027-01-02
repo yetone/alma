@@ -45,3 +45,21 @@ describe('turn-tool-set (G7 step 4)', () => {
         expect(acp.selectedTools).toBe(catalog);
     });
 });
+
+it('removes stale MCP definitions and global discovery paths when Auto loses a server', async () => {
+    const { scopeAutoMcp, restrictShellTools } = await import('./turn-tool-set');
+    const full = { ...catalog, off__x: 1, ok__x: 2, run_script: 3, mcp_read_resource: 4 };
+    const owners = [
+        { id: 'off__x', serverName: 'Off' },
+        { id: 'ok__x', serverName: 'OK' },
+    ];
+    const allowed = scopeAutoMcp(full, ['OK'], owners, ['Off'])!;
+    expect(Object.keys(allowed)).toEqual(['Bash', 'Skill', 'Write', 'Read', 'ok__x']);
+    expect(scopeAutoMcp(full, ['OK', 'Off'], owners, ['Off'])).toBe(full);
+    expect(Object.keys(scopeAutoMcp(full, [], owners, ['Off'])!)).toEqual(['Bash', 'Skill', 'Write', 'Read']);
+    expect(scopeAutoMcp({ ...catalog, ok__x: 1 }, ['OK', 'Off'], owners, [])).not.toHaveProperty('ToolSearch');
+    expect(restrictShellTools(full, ['Read', 'ok__x', 'removed'])).toEqual({ Read: 5, ok__x: 2 });
+    expect(scopeAutoMcp(full, ['OK', 'Off'], owners, ['OK', 'template-only'])).not.toHaveProperty('mcp_read_resource');
+    expect(restrictShellTools(full, [])).toEqual({});
+    expect(restrictShellTools(full, undefined)).toBe(full);
+});

@@ -272,25 +272,6 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 		}
 		log.Printf("[GoIdle] thread %s: pickerless send read as %s", in.ThreadID, res)
 	}
-	// generateChatResponse's capture-or-inherit (G27 slice 2: inherit.go);
-	// a retry attempt goes on with the inherited settings, as Node's opts.
-	if inherited, why := s.inheritSettings(ctx, db, in.ThreadID, &e); why != "" {
-		return "", nil, nil, why
-	} else if inherited {
-		log.Printf("[GoIdle] thread %s: %s turn inherits the last interactive turn's settings", in.ThreadID, e.Source())
-		s.entered.retarget(in.ThreadID, e)
-	}
-	if lead {
-		// prepareTurn's lead step: the lead's tools, no MCP servers (its
-		// roster joins the ephemeral context in goEphemeral).
-		keys := make([]any, len(turnprep.LeadToolKeys))
-		for i, k := range turnprep.LeadToolKeys {
-			keys[i] = k
-		}
-		e.ToolKeys, e.EnabledMCP = keys, []any{}
-		s.entered.retarget(in.ThreadID, e)
-		log.Printf("[GoIdle] thread %s: lead turn, its tools and roster set in Go", in.ThreadID)
-	}
 	// G28b: completions pending for the thread join a user's send
 	// (drainBgCompletionsForUserTurn), taken once the turn is Go's.
 	eph := e.Ephemeral
@@ -360,6 +341,26 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 		if why := s.idleProvision(ctx, db, in.ThreadID, in.Frame); why != "" {
 			return "", nil, nil, why
 		}
+	}
+
+	// Node's prepareTurn capture-or-inherit (G27 slice 2: inherit.go);
+	// a retry attempt goes on with the inherited settings, as Node's opts.
+	if inherited, why := s.inheritSettings(ctx, db, in.ThreadID, &e); why != "" {
+		return "", nil, nil, why
+	} else if inherited {
+		log.Printf("[GoIdle] thread %s: %s turn inherits the last interactive turn's settings", in.ThreadID, e.Source())
+	}
+	s.entered.retarget(in.ThreadID, e)
+	if lead {
+		// prepareTurn's lead step: the lead's tools, no MCP servers (its
+		// roster joins the ephemeral context in goEphemeral).
+		keys := make([]any, len(turnprep.LeadToolKeys))
+		for i, k := range turnprep.LeadToolKeys {
+			keys[i] = k
+		}
+		e.ToolKeys, e.EnabledMCP = keys, []any{}
+		s.entered.retarget(in.ThreadID, e)
+		log.Printf("[GoIdle] thread %s: lead turn, its tools and roster set in Go", in.ThreadID)
 	}
 
 	p, drop, why := s.idleRequest(ctx, db, in.ThreadID, e)

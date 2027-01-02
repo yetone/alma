@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"log"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -70,6 +71,12 @@ func (s *Service) Frame(ctx context.Context, threadID string, in *jsonx.Object) 
 		var res *CatalogResult
 		if err == nil {
 			res, err = s.Catalog(ctx, req)
+			if k, ok := jsonx.AsObject(in.Val("keys")); err == nil && ok && k.Val("auto") == true && k.Val("acp") != true {
+				var keys KeysRequest
+				if err = json.Unmarshal(jsonx.Marshal(k), &keys); err == nil {
+					err = s.scopeAutoMCP(res, req.MCPSeq, keys.EnabledMCPServerIDs)
+				}
+			}
 		}
 		if err != nil {
 			out.Set("catalog", frameFallback(err))
@@ -109,6 +116,14 @@ func (s *Service) Frame(ctx context.Context, threadID string, in *jsonx.Object) 
 			if err == nil {
 				req.Catalog = names
 				res, err = s.Keys(ctx, req)
+				// The active-set builder includes always-on names even when
+				// absent. Do not export such names for a restricted Auto turn.
+				if err == nil && req.Auto && !req.ACP && !slices.Contains(names, "ToolSearch") {
+					outside := func(n string) bool { return !slices.Contains(names, n) }
+					res.InitialActiveTools = slices.DeleteFunc(res.InitialActiveTools, outside)
+					res.EffectiveToolKeys = slices.DeleteFunc(res.EffectiveToolKeys, outside)
+					res.LaterTools = slices.DeleteFunc(res.LaterTools, outside)
+				}
 			}
 			if err != nil {
 				out.Set("keys", frameFallback(err))

@@ -264,6 +264,38 @@ func (s *Service) Keys(ctx context.Context, req KeysRequest) (*KeysResult, error
 	for _, t := range discovered {
 		push(t)
 	}
+	// ACP has no later catalog gate. Intersect history with this turn's
+	// explicit picks or the current MCP snapshot of the enabled servers.
+	if req.ACP && slices.ContainsFunc(eff, func(n string) bool { return strings.Contains(n, "__") }) {
+		allowed := map[string]bool{}
+		if req.Auto {
+			snap, er := s.mcpView(req.MCPSeq)
+			if er != nil {
+				return nil, er
+			}
+			enabled, er := strs(req.EnabledMCPServerIDs)
+			if er != nil {
+				return nil, er
+			}
+			for _, server := range snap.Servers {
+				if !slices.Contains(enabled, server.Name) {
+					continue
+				}
+				for _, tool := range server.Tools {
+					name, ok := tool.Val("name").(string)
+					if !ok {
+						return nil, errNode
+					}
+					allowed[mcpclient.ToolID(server.Name, name)] = true
+				}
+			}
+		} else {
+			for _, name := range toolKeys {
+				allowed[name] = true
+			}
+		}
+		eff = slices.DeleteFunc(eff, func(n string) bool { return strings.Contains(n, "__") && !allowed[n] })
+	}
 	res := &KeysResult{}
 	if !req.NoTools && !req.ACP {
 		skill, err := strs(req.SkillRequiredTools)
@@ -982,4 +1014,48 @@ func arrayIndex(k string) bool {
 		n = n*10 + int(k[i]-'0')
 	}
 	return n < 1<<32-1
+}
+
+// scopeAutoMCP mirrors turn-tool-set.ts. Keep All for Node's source check.
+// Tools is the actual execution catalog, narrowed before history is applied.
+func (s *Service) scopeAutoMCP(res *CatalogResult, seq int64, enabled []any) error {
+	snap, err := s.mcpView(seq)
+	if err != nil {
+		return err
+	}
+	ids, err := strs(enabled)
+	if err != nil {
+		return err
+	}
+	visible := map[string]bool{}
+	for _, n := range res.Tools {
+		visible[n] = true
+	}
+	denied := map[string]bool{}
+	partial := false
+	for _, server := range snap.Servers {
+		chosen := slices.Contains(ids, server.Name)
+		if !chosen && server.Initialized {
+			partial = true
+		}
+		for _, tool := range server.Tools {
+			name, ok := tool.Val("name").(string)
+			if !ok {
+				return errNode
+			}
+			id := mcpclient.ToolID(server.Name, name)
+			if !chosen || !visible[id] {
+				denied[id] = true
+				partial = true
+			}
+		}
+	}
+	if partial {
+		// These enumerate a process-wide view, including servers outside this turn.
+		for _, n := range []string{"ToolSearch", "run_script", "mcp_list_resources", "mcp_read_resource"} {
+			denied[n] = true
+		}
+		res.Tools = slices.DeleteFunc(res.Tools, func(n string) bool { return denied[n] })
+	}
+	return nil
 }
