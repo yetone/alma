@@ -26,10 +26,12 @@ type gwQuotaState struct {
 }
 
 const (
-	gwQuotaShown = 4               // accounts before "Show all"
-	gwQuotaStale = 2 * time.Minute // Magpie answers from what it has kept: cheap to ask again
-	gwQuotaNameW = 128             // the windows' names, so every bar starts at one line
-	gwQuotaLeftW = 190             // what is left and the reset, so every bar ends at one
+	gwQuotaShown   = 4               // accounts before "Show all"
+	gwQuotaStale   = 2 * time.Minute // Magpie answers from what it has kept: cheap to ask again
+	gwQuotaNameW   = 128             // the windows' names, so every bar starts at one line
+	gwQuotaLeftW   = 190             // what is left and the reset, so every bar ends at one
+	gwQuotaLeadW   = 96              // room for a short name and its bar before wrapping
+	gwQuotaFigureW = 160             // room for a percentage and a short reset
 )
 
 // isMagpieProv is server-go's IsMagpieProvider.
@@ -162,9 +164,6 @@ func gwQuotaWhy(reason string) string {
 
 // gwQuotaCard is one account: its name and plan, and a line for each window.
 func gwQuotaCard(c *ui.Context, p *theme.Palette, i int, q *api.GatewayQuotaCard) {
-	xs := func(text string, col ui.Color) ui.Element {
-		return ui.Text(c, text).FontSize(textXs).LineHeight(lhXs).TextColor(col).MaxLines(1).Ellipsis("…")
-	}
 	var who []string
 	for _, s := range []string{q.Plan, q.Account} {
 		if s != "" {
@@ -190,27 +189,40 @@ func gwQuotaCard(c *ui.Context, p *theme.Palette, i int, q *api.GatewayQuotaCard
 					if w.Group != group {
 						group = w.Group
 						if group != "" {
-							xs(group, p.Foreground.Alpha(0.8))
+							ui.Text(c, group).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground.Alpha(0.8)).MaxLines(1).Ellipsis("…")
 						}
 					}
 					w.Group = ""
-					ui.Row(c.Key(fmt.Sprint("w", j))).AlignItems(ui.Center).Gap(sgCardListGap).Children(func() {
-						xs(gwQuotaWindowName(w), p.MutedForeground).Width(gwQuotaNameW).Shrink(0)
-						if w.Text != "" || w.Unlimited {
-							ui.Box(c).Grow(1)
-						} else {
-							provQuotaBar(c, p, w.Used).Grow(1).MinWidth(0)
-						}
-						ui.Row(c).Width(gwQuotaLeftW).Shrink(0).Justify(ui.End).AlignItems(ui.Center).Gap(sgIconX).Children(func() {
-							xs(gwQuotaWindowLeft(w), p.Foreground)
-							if w.ResetsAt != "" {
-								xs(brOaClT("resetsAt", "resets {{time}}", "time", brOaResetTime(w.ResetsAt, time.Now())), p.MutedForeground)
-							}
-						})
-					})
+					gwQuotaWindowRow(c.Key(fmt.Sprint("w", j)), p, w)
 				}
 			})
 		}
 	}
 	provRow(c, p, fmt.Sprint("q", i), spec)
+}
+
+// Keep the bars lined up. Let the figures wrap below the name and bar
+// when the card is narrow, and a long reset wrap below the figure.
+func gwQuotaWindowRow(c *ui.Context, p *theme.Palette, w api.GatewayQuotaWindow) {
+	xs := func(text string, col ui.Color) ui.Element {
+		return ui.Text(c, text).FontSize(textXs).LineHeight(lhXs).TextColor(col).MinWidth(0)
+	}
+	ui.Row(c).Wrap().Justify(ui.End).AlignItems(ui.Center).GapX(sgCardListGap).GapY(sgTextY).Children(func() {
+		ui.Row(c).Basis(gwQuotaLeadW).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(sgCardListGap).Children(func() {
+			name := xs(gwQuotaWindowName(w), p.MutedForeground).MaxLines(2).Ellipsis("…")
+			if w.Text == "" && !w.Unlimited {
+				// Leave at least half of this column for the gap and bar.
+				name.Width(gwQuotaNameW).MaxWidthPercent(50)
+				provQuotaBar(c, p, w.Used).Grow(1).MinWidth(0)
+			}
+		})
+		ui.Row(c).Basis(gwQuotaFigureW).Grow(1).MinWidth(0).MaxWidth(gwQuotaLeftW).
+			Wrap().Justify(ui.End).AlignItems(ui.Center).GapX(sgIconX).GapY(sgTextY).Children(func() {
+			xs(gwQuotaWindowLeft(w), p.Foreground).TextAlign(ui.End)
+			if w.ResetsAt != "" {
+				reset := brOaClT("resetsAt", "resets {{time}}", "time", brOaResetTime(w.ResetsAt, time.Now()))
+				xs(reset, p.MutedForeground).TextAlign(ui.End)
+			}
+		})
+	})
 }
