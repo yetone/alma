@@ -128,7 +128,9 @@ func TestTextHelpers(t *testing.T) {
 	if got := InboundKey(InboundMessage{Source: "email", From: "A@B", Subject: "Re: Hi"}); got != "email:a@b:hi" {
 		t.Fatal(got)
 	}
-	for in, want := range map[string]bool{"": true, "  (no output) ": true, "Done (无输出)。": true, "HEARTBEAT_OK": true, "all good HEARTBEAT_OK ": true, "Found 3 things": false, "(no output京)": true, "(no output dying)": true, "（无输出 ok）": true, "The linter is clean (no output from eslint)": false} {
+	for in, want := range map[string]bool{"": true, "  (no output) ": true, "Done (无输出)。": true, "HEARTBEAT_OK": true, "all good HEARTBEAT_OK ": true, "Found 3 things": false, "(no output京)": true, "(no output dying)": true, "（无输出 ok）": true,
+		"(\u3000no output\u3000)": true, "(\u00a0无输出\u00a0)": true, "\u3000(no output)\u3000": true,
+		"The linter is clean (no output from eslint)": false} {
 		if IsQuietRunReply(in) != want {
 			t.Errorf("quiet %q", in)
 		}

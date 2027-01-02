@@ -14,6 +14,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/nooutput"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 )
 
@@ -946,21 +947,19 @@ func OverBudget(spent float64, budget *float64) bool { return budget != nil && s
 const noOutputWords = `(?:no output|nothing to report|无输出|無輸出|没有输出|沒有輸出|无内容|出力なし)`
 
 var (
-	noOutputBare = lazyre.New("(?i)^[\\s\"'`*_“”「」『』]*" + noOutputWords + "[\\s\"'`*_“”「」『』。.]*$")
-	noOutputTail = lazyre.New("(?i)[(（]\\s*" + noOutputWords + "\\s*[)）][\\s\"'`*_“”「」『』。.]*$")
-	// The whole reply is the bracketed sentinel with a stray token the
-	// model let slip inside it ("(no output京)"): still silence. Only the
-	// whole reply, so "… (no output from the linter)" is never taken for one.
-	noOutputBracketStray = lazyre.New("(?i)^[\\s\"'`*_“”「」『』]*[(（]\\s*" + noOutputWords + "[^()（）\\n]{0,16}[)）][\\s\"'`*_“”「」『』。.]*$")
-	noOutputHead         = lazyre.New("(?i)^[\\s\"'`*_“”「」『』]*[(（]\\s*" + noOutputWords + "\\s*[)）]")
-	hbHead               = lazyre.New(`(?i)^HEARTBEAT_OK`)
-	hbTail               = lazyre.New(`(?i)HEARTBEAT_OK\s*$`)
+	noOutputHead = lazyre.New("(?i)^[\\s\"'`*_“”「」『』]*[(（]\\s*" + noOutputWords + "\\s*[)）]")
+	hbHead       = lazyre.New(`(?i)^HEARTBEAT_OK`)
+	hbTail       = lazyre.New(`(?i)HEARTBEAT_OK\s*$`)
 )
 
-// IsQuietRunReply is isQuietRunReply: nothing worth telling the user.
+// IsQuietRunReply is isQuietRunReply: nothing worth telling the user. The
+// sentinel follows the shared contract (nooutput.IsSentinel, Node's
+// isNoOutputSentinel): Go's \s is narrower than JavaScript's, so a copy of
+// those patterns here let a "(no output)" with JS whitespace inside the
+// brackets slip through and be posted into the conversation as a message.
 func IsQuietRunReply(text string) bool {
 	t := jsonx.TrimJS(text)
-	if t == "" || noOutputBare.MatchString(t) || noOutputTail.MatchString(t) || noOutputBracketStray.MatchString(t) {
+	if t == "" || nooutput.IsSentinel(t) {
 		return true
 	}
 	h := jsonx.TrimJS(collapseJSSpace(t))
