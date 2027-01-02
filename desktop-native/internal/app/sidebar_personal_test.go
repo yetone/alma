@@ -527,3 +527,69 @@ func TestSidebarPersonalWorkingHasNoSpinner(t *testing.T) {
 		t.Fatal("no spinner beside her under less motion")
 	}
 }
+
+func TestPersonalThreadNameFollowsRenamedDefaultBot(t *testing.T) {
+	application, _ := liveApp()
+	now := time.Now().UTC().Format(time.RFC3339)
+	application.threads = append(application.threads, api.Thread{ID: "main", Title: "Alma", UpdatedAt: now})
+	application.sb.pers = sbPersonal{id: "main", asked: true}
+	application.current = "main"
+	application.state("main").data = &api.ThreadWithMessages{Thread: application.threads[1]}
+	application.bots.bots = []api.BotProfile{{ID: "alma", Slug: "alma", Name: "大肥鱼", IsDefault: true, Enabled: true}}
+	application.sbTouch()
+
+	if got := application.threadName(&application.threads[1]); got != "大肥鱼" {
+		t.Errorf("threadName(main) = %q, want 大肥鱼", got)
+	}
+	if got := application.persTitle("main", "Alma"); got != "大肥鱼" {
+		t.Errorf("persTitle(main) = %q, want 大肥鱼", got)
+	}
+	if got := application.ux22WindowTitle(); got != "大肥鱼" {
+		t.Errorf("ux22WindowTitle() = %q, want 大肥鱼", got)
+	}
+	if got := application.c4PipLabel("main"); got != "大肥鱼" {
+		t.Errorf("c4PipLabel(main) = %q, want 大肥鱼", got)
+	}
+	if got := application.artAgentThreadTitle("main"); got != "大肥鱼" {
+		t.Errorf("artAgentThreadTitle(main) = %q, want 大肥鱼", got)
+	}
+	if got := application.cronPostBackLabel("send", "main"); !strings.Contains(got, "大肥鱼") {
+		t.Errorf("cronPostBackLabel(send, main) = %q, want 大肥鱼", got)
+	}
+
+	for _, shown := range []bool{true, false} {
+		application.sidebarShown = shown
+		application.sbTouch()
+		tester := ui.NewTester(application.View, 1200, 800)
+		for step := 0; step < 80; step++ {
+			tester.Advance(8 * time.Millisecond)
+			tester.Frame()
+		}
+		if _, ok := tester.Find("大肥鱼"); !ok {
+			t.Errorf("sidebarShown=%v: renamed bot name 大肥鱼 not found in %q", shown, tester.Texts())
+		}
+	}
+
+	// With the Alma sidebar card disabled, the main conversation row in the
+	// sidebar also shows the renamed bot's name instead of the stale "Alma" title.
+	application.sidebarShown = true
+	application.settingsTree = map[string]any{"chat": map[string]any{"sidebarAlmaCard": false}}
+	for _, mode := range []string{"", "project", "gtd"} {
+		application.sidebarMode = mode
+		application.sbTouch()
+		tester := ui.NewTester(application.View, 1200, 800)
+		for step := 0; step < 5; step++ {
+			tester.Advance(16 * time.Millisecond)
+			tester.Frame()
+		}
+		if !tester.HasText("大肥鱼") {
+			t.Errorf("card off, mode=%q: sidebar row missing 大肥鱼 in %q", mode, tester.Texts())
+		}
+	}
+
+	// Blank or whitespace-only bot name falls back to the default personal name.
+	application.bots.bots[0].Name = "   "
+	if got := application.threadName(&application.threads[1]); got != "Alma" {
+		t.Errorf("blank default bot name gave %q, want Alma", got)
+	}
+}

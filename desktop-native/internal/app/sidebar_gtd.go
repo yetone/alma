@@ -893,7 +893,7 @@ func (a *App) sbGtdHeader(c *ui.Context, p *theme.Palette, it *sbGtdItem) {
 // the end.
 func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Thread) {
 	id := t.ID
-	title := sbTitle(t)
+	title := a.threadName(t)
 	sel := a.selectMode
 	on := sel && a.selected[id]
 	renaming := a.renaming == id && !sel

@@ -1152,7 +1152,7 @@ func (a *App) cvSplitLeaf(c *ui.Context, p *theme.Palette, id string, underRail,
 	if t := a.threadByID(id); t != nil {
 		title = t.Title
 		if a.persThread(id) {
-			title = persName()
+			title = a.persName()
 		}
 	}
 	// SecondaryPaneFrame.
@@ -1403,7 +1403,7 @@ func (a *App) cvSplitPartners(threadID string) (title string, column, ok bool) {
 		if t := a.threadByID(id); t != nil {
 			name := t.Title
 			if a.persThread(id) {
-				name = persName()
+				name = a.persName()
 			}
 			if name == api.NewThreadTitle {
 				name = i18n.T("chat.newChat", "New Chat")

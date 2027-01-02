@@ -57,7 +57,7 @@ func (a *App) cronPostBackLabel(which, target string) string {
 	if b := a.botTitled(target); b != nil {
 		name = b.Name
 	} else if t := a.threadByID(target); t != nil {
-		name = sbTitle(t)
+		name = a.threadName(t)
 	}
 	if name == "" {
 		if which == "sent" {

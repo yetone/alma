@@ -279,12 +279,7 @@ func (a *App) persMainName(threadID string) string {
 	if threadID == "" || threadID != a.sb.pers.id && !(a.sb.pers.id == "" && dm) {
 		return ""
 	}
-	if bot != nil {
-		if n := strings.TrimSpace(bot.Name); n != "" {
-			return n
-		}
-	}
-	return "Alma"
+	return a.persName()
 }
 
 // persMainUnused is whether Alma's conversation id is a New Chat that was

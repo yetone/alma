@@ -201,7 +201,7 @@ func (a *App) cvTitleCenter(c *ui.Context, p *theme.Palette) {
 					w.Opacity(v).Translate(0, cvTitleSlide*(1-v))
 					w.Children(func() {
 						if pers {
-							ui.Text(c, persName()).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).
+							ui.Text(c, a.persName()).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).
 								MaxLines(1).Ellipsis("…").TextAlign(ui.Center).Grow(1)
 							return
 						}

@@ -1396,8 +1396,9 @@ func (a *App) sbPinnedRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 		return
 	}
 	sideActive := !active && a.ux34IsOpenSide(id)
-	row := ui.ButtonBase(c.Key("pin"+id)).MinHeight(44.8).Radius(8.125).Border(1, ui.Color{}).PaddingStart(sbNavSubPad - 1).PaddingEnd(sbHeadEnd - 1).AlignItems(ui.Center).Gap(6.5).Label(sbTitle(t))
-	a.w8ThreadDrag(row, id, sbTitle(t)) // w8_dnd.go: threadDragProps
+	title := a.threadName(t)
+	row := ui.ButtonBase(c.Key("pin"+id)).MinHeight(44.8).Radius(8.125).Border(1, ui.Color{}).PaddingStart(sbNavSubPad - 1).PaddingEnd(sbHeadEnd - 1).AlignItems(ui.Center).Gap(6.5).Label(title)
+	a.w8ThreadDrag(row, id, title) // w8_dnd.go: threadDragProps
 	hovered := row.Hovered()
 	switch {
 	case active:
@@ -1414,7 +1415,7 @@ func (a *App) sbPinnedRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 	}
 	row.Children(func() {
 		ui.Column(c).Grow(1).Children(func() {
-			a.gwcRedact(ui.Text(c, sbTitle(t)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjHeaderFs).LineHeight(1.375).FontWeight(500).TextColor(fg), fg, gwcBar)
+			a.gwcRedact(ui.Text(c, title).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjHeaderFs).LineHeight(1.375).FontWeight(500).TextColor(fg), fg, gwcBar)
 			a.gwcRedact(ui.Text(c, a.sbWsDisplayName(t.WorkspaceID)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").Margin(1, 0, 0, 0).
 				FontSize(sbProjSubFs).LineHeight(1.429).FontWeight(500).TextColor(p.MutedForeground.Alpha(0.6)), p.MutedForeground.Alpha(0.6), gwcBar)
 		})
@@ -1442,8 +1443,9 @@ func (a *App) sbPinnedNavRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 	id := t.ID
 	active := a.current == id
 	sideActive := !active && a.ux34IsOpenSide(id)
-	row := ui.ButtonBase(c.Key("pin" + id)).Height(mgNavSubH).Radius(mgNavSubRadius).PaddingStart(sbNavSubPad).PaddingEnd(sbHeadEnd).Gap(7).AlignItems(ui.Center).Label(sbTitle(t))
-	a.w8ThreadDrag(row, id, sbTitle(t)) // w8_dnd.go: threadDragProps
+	title := a.threadName(t)
+	row := ui.ButtonBase(c.Key("pin" + id)).Height(mgNavSubH).Radius(mgNavSubRadius).PaddingStart(sbNavSubPad).PaddingEnd(sbHeadEnd).Gap(7).AlignItems(ui.Center).Label(title)
+	a.w8ThreadDrag(row, id, title) // w8_dnd.go: threadDragProps
 	hovered := row.Hovered()
 	switch {
 	case active:
@@ -1463,7 +1465,7 @@ func (a *App) sbPinnedNavRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 		ui.Box(c).Size(sbHeadIconW(), sbHeadIconW()).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 			pin, unpinned = sbMarkButton(c, "sb-unpin", sbIPin, 12, p.MutedForeground.Alpha(0.8), p.Foreground, i18n.T("sidebar.pinned.unpin", "Unpin from sidebar"))
 		})
-		tt := ui.Text(c, sbTitle(t)).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(1.3).
+		tt := ui.Text(c, title).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(1.3).
 			FontWeight(sbRowWeight(active || sideActive)).TextColor(fg)
 		lit := a.sbLamp(c, p, row, tt, id, fg, active || sideActive) // sidebar_lamp.go: the pin and the pen take the light too
 		lit.lightAll(pin)
@@ -2090,7 +2092,7 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 // the delete button, unread dot or working indicator at the end.
 func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.Thread) {
 	id := t.ID
-	title := sbTitle(t)
+	title := a.threadName(t)
 	renaming := a.renaming == id
 	active := a.current == id
 	sideActive := !active && a.ux34IsOpenSide(id)
@@ -2284,7 +2286,8 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 func (a *App) sbProjSelectRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 	id := t.ID
 	on := a.selected[id]
-	row := ui.ButtonBase(c.Key("sel")).MinHeight(29.3).Radius(radiusMd).Border(1, ui.Color{}).Padding(1.625, sbNavSubPad-1).Gap(6.5).AlignItems(ui.Center).Label(sbTitle(t))
+	title := a.threadName(t)
+	row := ui.ButtonBase(c.Key("sel")).MinHeight(29.3).Radius(radiusMd).Border(1, ui.Color{}).Padding(1.625, sbNavSubPad-1).Gap(6.5).AlignItems(ui.Center).Label(title)
 	switch {
 	case on:
 		row.Border(1, p.Border.Alpha(0.35)).Background(p.Foreground.Alpha(0.05))
@@ -2304,11 +2307,11 @@ func (a *App) sbProjSelectRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 		}
 		x := a.sbExtraOf(id)
 		if !x.any() {
-			a.gwcRedact(ui.Text(c, sbTitle(t)).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjHeaderFs).LineHeight(1.375).FontWeight(500).TextColor(p.Foreground), p.Foreground, gwcBar)
+			a.gwcRedact(ui.Text(c, title).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjHeaderFs).LineHeight(1.375).FontWeight(500).TextColor(p.Foreground), p.Foreground, gwcBar)
 			return
 		}
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			a.gwcRedact(ui.Text(c, sbTitle(t)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjHeaderFs).LineHeight(1.375).FontWeight(500).TextColor(p.Foreground), p.Foreground, gwcBar)
+			a.gwcRedact(ui.Text(c, title).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjHeaderFs).LineHeight(1.375).FontWeight(500).TextColor(p.Foreground), p.Foreground, gwcBar)
 			a.sbPartnerLine(c, p, id, x, 10)
 			sbWaitingLines(c, p, x, 1, 0)
 		})

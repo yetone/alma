@@ -444,7 +444,7 @@ func sbTitle(t *api.Thread) string {
 // unread dot.
 func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapsed bool) {
 	id := t.ID
-	title := sbTitle(t)
+	title := a.threadName(t)
 	renaming := a.renaming == id && !collapsed
 	active := a.current == id
 	sideActive := !collapsed && !active && a.ux34IsOpenSide(id)
@@ -803,7 +803,8 @@ func (a *App) selectBar(c *ui.Context, p *theme.Palette, vis []int) {
 func (a *App) sbSelectRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 	id := t.ID
 	on := a.selected[id]
-	row := ui.ButtonBase(c.Key("sel"+id)).Radius(radiusMd).PaddingX(sbHeadEnd).Gap(4.875).AlignItems(ui.Center).Label(sbTitle(t)).Margin(0, 0, 3.7, 0)
+	title := a.threadName(t)
+	row := ui.ButtonBase(c.Key("sel"+id)).Radius(radiusMd).PaddingX(sbHeadEnd).Gap(4.875).AlignItems(ui.Center).Label(title).Margin(0, 0, 3.7, 0)
 	x := a.sbExtraOf(id)
 	x.partner = "" // the selection row shows only the waiting lines
 	if x.any() {
@@ -829,7 +830,7 @@ func (a *App) sbSelectRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 			if t.IsFavorited {
 				ui.Icon(c, sbIStarFill).Size(12, 12).TextColor(sbAmber.Alpha(0.5)).Shrink(0)
 			}
-			a.gwcRedact(ui.Text(c, sbTitle(t)).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
+			a.gwcRedact(ui.Text(c, title).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
 				FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground), p.Foreground, gwcBar)
 		}
 		if !x.any() {

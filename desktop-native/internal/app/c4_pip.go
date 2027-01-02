@@ -136,7 +136,7 @@ func (a *App) c4PipThread(key string) string {
 func (a *App) c4PipLabel(threadID string) string {
 	if t := a.threadByID(threadID); t != nil {
 		if a.persThread(threadID) {
-			return persName()
+			return a.persName()
 		}
 		if s := strings.TrimSpace(t.Title); s != "" {
 			return s
