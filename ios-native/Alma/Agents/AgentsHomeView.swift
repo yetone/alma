@@ -3303,8 +3303,8 @@ struct AgentsHomeView: View {
         }
         if !places.isEmpty { places[0].startsGroup = true }
         rows += places
-        // The title's menu has these where there is one.
-        if !(asSide || menuShown(snapshot)) { rows += manageItems(snapshot, startsGroup: true) }
+        // The title can show just the computer switcher.
+        if !menuShown(snapshot) { rows += manageItems(snapshot, startsGroup: true) }
         var last: [AttachMenuItem] = []
         let computer = computerItems(agents)
         if !computer.isEmpty { last.append(AttachMenuItem(title: String(localized: "This Computer"), image: "desktopcomputer", children: computer)) }
