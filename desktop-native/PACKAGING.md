@@ -120,6 +120,12 @@ Alma.app/Contents/Resources/        (Windows/Linux: next to the executable)
   A host build checks that `loadWhisperModule()` resolves (and on Windows,
   that `loadWhisperModule('vulkan')` loads Vulkan or falls back cleanly to
   CPU).
+- **Live speech input**: `quickasr` and its build for the target,
+  `@quickasr/<platform>-<arch>` (about 23 MB, GPU included), are pinned to
+  the version in `package.json` in the same way and found by `spFindModule`
+  (`ALMA_QUICKASR_NODE` and `ALMA_QUICKASR_MODULE` override it). There is no
+  build for Windows on ARM, and the macOS one needs 13.3: Settings does not
+  offer it there. A host build checks that it loads.
 - **mygo.json** is generated:
   - name, slug, identifier and version, with `main` set to this module's import path;
   - the icon `resources/icon.png` and `urlSchemes: ["alma"]`;

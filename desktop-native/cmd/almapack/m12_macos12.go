@@ -51,6 +51,7 @@ var m12LateBinaries = []m12LateBinary{
 	{"/resources/bun/", "Bun 1.1.21+ is built for macOS 13: code runs, previews, plugins and sherpa TTS report it (electron/bunPath.ts)"},
 	{"/node_modules/onnxruntime-node/", "local embedding models (onnxruntime 1.21, macOS 13.3), imported on first use: electron/local-embedding-service.ts reports it"},
 	{"/node_modules/@fugood/node-whisper-", "speech input (whisper.node, Metal residency sets), loaded by a helper on first use: its error is shown"},
+	{"/node_modules/@quickasr/darwin-", "live speech input (quickasr, macOS 13.3): not offered on an older macOS (internal/app/speech_quickasr_darwin.go)"},
 	{"/node_modules/sqlite-vec-darwin-", "memory vector search (vec0.dylib): memory is turned off when it does not load (database-sqlite.ts)"},
 	{"/node_modules/font-list/libs/darwin/", "the font list helper: font-list falls back to system_profiler"},
 	{"/Alma Computer Use.app/", "the Computer Use / Appshots helper (its own LSMinimumSystemVersion 13.0): internal/asdaemon reports it"},

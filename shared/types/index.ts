@@ -334,6 +334,11 @@ export interface AppSettings {
         enabled: boolean; // Master toggle for whisper features
         model: string; // Selected model name (e.g., 'base', 'small', 'medium')
         language: string; // Language code (e.g., 'en', 'zh', 'auto')
+        // 'local' (Whisper) or a cloud provider (electron/speech); 'quickasr' is the desktop
+        // app's own live dictation, and 'local' to everything the server transcribes.
+        provider?: string;
+        quickasrModel?: string; // e.g. 'cohere-transcribe-2-nano'
+        quickasrChunk?: number; // seconds of speech per step, 1-4; 0 = transcribe when the recording stops
     };
 
     // Telegram Bot settings

@@ -2586,7 +2586,11 @@
                 "base": "빠르고 평소에 쓰기 좋아요",
                 "small": "더 정확해요",
                 "medium": "정확도가 높아요",
-                "large": "가장 정확하고 가장 느려요"
+                "large": "가장 정확하고 가장 느려요",
+                "cohereNano": "가장 빠르고 14개 언어를 지원해요",
+                "qwenSmall": "중국어에 더 정확하고 30개 언어를 지원해요",
+                "qwenLarge": "가장 정확하지만 빠른 컴퓨터가 필요해요",
+                "cohereLarge": "정확도가 높고 14개 언어를 지원해요"
             }
         },
         "mcp": {
@@ -3086,6 +3090,14 @@
             "referenceDefault": "기본값",
             "referenceChoose": "선택…",
             "referenceTextPlaceholder": "클립에서 말하는 내용 (선택, 입력하면 더 비슷해져요)"
+        },
+        "quickasr": {
+            "provider": "온디바이스 실시간",
+            "latency": "지연 시간과 성능",
+            "latencyDesc": "말하는 동안 텍스트가 나타나는 간격이에요. 길수록 전력을 덜 쓰고 더 정확해요. 맨 오른쪽에서는 말을 마친 뒤에만 텍스트가 나타나요.",
+            "seconds": "{{n}}초",
+            "whenStopped": "말을 마친 뒤",
+            "recommended": "추천"
         },
         "speechProviders": {
             "provider": "Provider",

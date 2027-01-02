@@ -70,6 +70,22 @@ func (p *packer) whisperVulkanPkg() string {
 	return p.whisperPlatformPkg() + "-vulkan"
 }
 
+const quickasrPkg = "quickasr"
+
+// quickasrCheck loads quickasr's addon and its library.
+const quickasrCheck = "console.log('quickasr ok: '+require('quickasr').version())"
+
+// quickasrPlatformPkg is quickasr's build for the target (live speech input,
+// internal/app/speech_quickasr.go), "" where it has none: Windows on ARM.
+func (p *packer) quickasrPlatformPkg() string {
+	if p.goos == "windows" && p.goarch != "amd64" {
+		return ""
+	}
+	platform := map[string]string{"darwin": "darwin", "windows": "win32", "linux": "linux"}[p.goos]
+	arch := map[string]string{"amd64": "x64", "arm64": "arm64"}[p.goarch]
+	return "@quickasr/" + platform + "-" + arch
+}
+
 // pruneWhisperVariants drops unused whisper.node builds that npm installs as
 // optional dependencies: CUDA (110-165 MB) and browser WASM (9 MB) everywhere,
 // and Vulkan (50 MB) on non-Windows targets. Windows keeps its -vulkan build.
@@ -408,6 +424,14 @@ func (p *packer) stage() error {
 	if vk := p.whisperVulkanPkg(); vk != "" {
 		deps[vk] = wv
 	}
+	// Live speech input (internal/app/speech_quickasr.go), the same way.
+	if pkg := p.quickasrPlatformPkg(); pkg != "" {
+		qv, err := p.pkgVersion(quickasrPkg, manifest)
+		if err != nil {
+			return fmt.Errorf("live speech input: %w", err)
+		}
+		deps[quickasrPkg], deps[pkg] = qv, qv
+	}
 	pj, _ := json.MarshalIndent(map[string]any{"name": "alma-server-runtime", "version": p.version, "private": true, "dependencies": deps}, "", "  ")
 	if err := os.WriteFile(filepath.Join(lib, "package.json"), append(pj, '\n'), 0o644); err != nil {
 		return err
@@ -480,6 +504,11 @@ func (p *packer) stage() error {
 		if p.whisperVulkanPkg() != "" {
 			if err := command(lib, nil, node, "-e", whisperVulkanCheck); err != nil {
 				return fmt.Errorf("%s vulkan/fallback check failed under the bundled Node: %w", whisperPkg, err)
+			}
+		}
+		if p.quickasrPlatformPkg() != "" {
+			if err := command(lib, nil, node, "-e", quickasrCheck); err != nil {
+				return fmt.Errorf("%s does not load under the bundled Node: %w", quickasrPkg, err)
 			}
 		}
 		if os.Getenv("ALMA_WHISPER_BINARY") != "" && p.goos == "linux" && p.goarch == "amd64" {

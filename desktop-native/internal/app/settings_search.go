@@ -320,6 +320,7 @@ var settingsExtra = []struct {
 	{"chat", "settings-chat-live-lang", "liveTranslate.languages", "Languages", "live translation language source target translate from into auto detect 实时翻译 源语言 目标语言 自动检测 语言", ""},
 	{"chat", "settings-chat-live-model", "liveTranslate.model", "Live translation model", "live translation model 翻译 模型", ""},
 	{"whisper", "settings-whisper-enabled", "settings.whisper.enableWhisper", "Enable speech input", "speech voice input microphone whisper", ""},
+	{"whisper", "settings-whisper-latency", "settings.quickasr.latency", "Latency vs performance", "speech dictation live streaming realtime delay quickasr qwen cohere", ""},
 	{"whisper", "settings-whisper-language", "settings.whisper.language", "Recognition language", "speech language whisper", ""},
 	{"whisper", "settings-tts-auto-read", "settings.readAloud.autoReadReplies", "Auto-read chat replies", "read aloud tts speak replies", ""},
 	{"whisper", "settings-tts-read-notifications", "settings.readAloud.readNotifications", "Read notifications aloud", "read aloud tts notifications", ""},

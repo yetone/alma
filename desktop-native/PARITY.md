@@ -103,6 +103,7 @@ Legend: `[x]` done and verified on mac1 · `[~]` partial · `[ ]` not started.
 - [x] Workspace selector (projects, directory, temp, worktree, artifacts, remote folder picker — tk_remote.go)
 - [x] Goal loop action
 - [x] Speech input (Whisper): mygo audio capture (AudioQueue/WASAPI/Pulse+ALSA), level wave, transcribe via Node helper running @fugood/whisper.node (TestE2ESpeech*) — real mic + real whisper not yet run end-to-end
+- [x] Live speech input (quickasr): Qwen3-ASR and Cohere Transcribe on this computer, words in the composer while speaking, Latency vs Performance of 1-4 s or when stopped (speech_live.go, TestQaReal)
 - [x] Attachments: button, drag-drop, paste (compressed images)
 - [~] Slash picker, @ reference picker (≈2.3–2.5% dark); ACP slash commands (tk_slash.go); plugin commands run via /api/plugins/execute-command (needs server-patches/plugins-channel.patch); workspace file picker N/A (unused in Electron)
 - [x] Queue while generating: steer, send now, reorder, edit, remove (≈2.4%)

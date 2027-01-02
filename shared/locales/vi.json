@@ -2573,7 +2573,11 @@
                 "base": "Nhanh, hợp dùng hằng ngày",
                 "small": "Chính xác hơn",
                 "medium": "Rất chính xác",
-                "large": "Chính xác nhất, chậm nhất"
+                "large": "Chính xác nhất, chậm nhất",
+                "cohereNano": "Nhanh nhất, 14 ngôn ngữ",
+                "qwenSmall": "Chính xác hơn với tiếng Trung, 30 ngôn ngữ",
+                "qwenLarge": "Chính xác nhất, cần máy tính mạnh",
+                "cohereLarge": "Rất chính xác, 14 ngôn ngữ"
             }
         },
         "mcp": {
@@ -3073,6 +3077,14 @@
             "referenceDefault": "Mặc định",
             "referenceChoose": "Chọn…",
             "referenceTextPlaceholder": "Nội dung đoạn ghi âm (không bắt buộc, nghe sẽ sát hơn)"
+        },
+        "quickasr": {
+            "provider": "Trên thiết bị, trực tiếp",
+            "latency": "Độ trễ và hiệu năng",
+            "latencyDesc": "Văn bản xuất hiện bao lâu một lần khi bạn nói. Khoảng cách dài hơn tốn ít điện hơn và chính xác hơn; ở tận cùng bên phải, văn bản chỉ xuất hiện khi bạn dừng.",
+            "seconds": "{{n}} giây",
+            "whenStopped": "Khi tôi dừng",
+            "recommended": "Khuyên dùng"
         },
         "speechProviders": {
             "provider": "Nhà cung cấp",

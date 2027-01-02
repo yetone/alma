@@ -42,7 +42,10 @@ type spState struct {
 	src     spSource
 	stopCtx func() bool
 	tr      spTranscriber
-	cloud   bool // this recording goes to the cloud speech provider (spCloud)
+	cloud   bool     // this recording goes to the cloud speech provider (spCloud)
+	qa      qaEngine // speech_quickasr.go
+	live    *qaLive  // the quickasr dictation going on (speech_live.go)
+	qaUser  *App     // the chat that last dictated with qa
 
 	tip     cvTip // the Radix tooltip over the mic
 	tipShut bool  // closed by a press, until the pointer leaves (Radix)
@@ -186,7 +189,7 @@ func (a *App) spFail(gen int, err string) {
 		if a.sp.gen != gen {
 			return
 		}
-		a.sp.phase, a.sp.pending, a.sp.err = spIdle, false, err
+		a.sp.phase, a.sp.pending, a.sp.err, a.sp.live = spIdle, false, err, nil
 	})
 }
 
@@ -216,7 +219,20 @@ func (a *App) spStart(key string) {
 	model, _ := a.spSettings()
 	cloud := a.spCloud()
 	st.cloud, st.client = cloud, client
-	if !cloud && !far {
+	quick := !cloud && !far && a.qaOn()
+	var eng qaEngine
+	var live *qaLive
+	qaModel, qaLang, qaStep := "", "", 0
+	switch {
+	case quick:
+		// One helper for every chat of this window, as for Whisper.
+		if host.sp.qa == nil {
+			host.sp.qa = qaNewEngine(host.ctx)
+		}
+		eng, host.sp.qaUser = host.sp.qa, a
+		qaModel, qaLang, qaStep = a.qaSettings()
+		live = &qaLive{gen: gen, key: key, stop: make(chan []float32, 1), cancel: make(chan struct{}), selStart: -1}
+	case !cloud && !far:
 		// One helper for every chat of this window, with the model loaded.
 		if host.sp.tr == nil {
 			host.sp.tr = spNewTranscriber(host.ctx)
@@ -250,7 +266,7 @@ func (a *App) spStart(key string) {
 			a.spFail(gen, i18n.T("speech.needsCloudHere", "This computer has no speech model of its own. On the connected computer, pick a cloud provider in Settings > Speech."))
 			return
 		}
-		if !cloud {
+		if !cloud && !quick { // quickasr loads while the microphone records (qaRecord)
 			status, err := client.SpeechStatus(a.ctx)
 			if err != nil {
 				a.spFail(gen, err.Error())
@@ -292,6 +308,10 @@ func (a *App) spStart(key string) {
 			}
 			a.sp.phase, a.sp.pending, a.sp.src = spRecording, false, src
 			a.sp.stopCtx = context.AfterFunc(a.ctx, src.Close)
+			if live != nil {
+				a.sp.live = live
+				go a.qaRecord(eng, live, qaModel, qaLang, qaStep)
+			}
 		})
 	}()
 }
@@ -330,6 +350,10 @@ func (a *App) spStop() {
 	}
 	pcm := a.spRelease()
 	st.phase = spProcessing
+	if st.live != nil {
+		st.live.stop <- pcm // qaRecord does the rest
+		return
+	}
 	gen, key, tr, cloud, client := st.gen, st.key, st.tr, st.cloud, st.client
 	if client == nil {
 		client = a.spHost().client
@@ -400,6 +424,10 @@ func (a *App) spCancel() {
 		return
 	}
 	a.spRelease()
+	if st.live != nil {
+		close(st.live.cancel)
+		st.live = nil
+	}
 	st.gen++
 	st.phase, st.pending = spIdle, false
 }

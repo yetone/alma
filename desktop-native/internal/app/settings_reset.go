@@ -85,7 +85,7 @@ var settingsResetPaths = map[string][]string{
 		"chat.codexEphemeralChats", "chat.codexEphemeralScheduled",
 		"chat.listUnpickedSkills", "chat.autoSelectWaitSeconds",
 	},
-	"whisper": {"whisper.enabled", "whisper.model", "whisper.language", "tts.autoReadReplies", "tts.readNotifications"},
+	"whisper": {"whisper.enabled", "whisper.model", "whisper.language", qaChunkPath, "tts.autoReadReplies", "tts.readNotifications"},
 }
 
 // settingsNum is a JSON number as float64, so 13 and 13.0 compare equal.

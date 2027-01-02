@@ -2574,7 +2574,11 @@
         "base": "Hızlı, günlük kullanım için iyi",
         "small": "Daha doğru",
         "medium": "Çok doğru",
-        "large": "En doğru, en yavaş"
+        "large": "En doğru, en yavaş",
+        "cohereNano": "En hızlı, 14 dil",
+        "qwenSmall": "Çincede daha doğru, 30 dil",
+        "qwenLarge": "En doğru, hızlı bir bilgisayar gerekir",
+        "cohereLarge": "Çok doğru, 14 dil"
       }
     },
     "mcp": {
@@ -3074,6 +3078,14 @@
       "referenceDefault": "Varsayılan",
       "referenceChoose": "Seçin…",
       "referenceTextPlaceholder": "Klipin ne söylediği (isteğe bağlı, daha yakın sesler)"
+    },
+    "quickasr": {
+      "provider": "Cihazda, canlı",
+      "latency": "Gecikme ve performans",
+      "latencyDesc": "Konuşurken metnin ne sıklıkla görüneceği. Uzun aralıklar daha az güç harcar ve daha doğrudur; en sağda metin yalnızca durduğunuzda görünür.",
+      "seconds": "{{n}} sn",
+      "whenStopped": "Durduğumda",
+      "recommended": "Önerilen"
     },
     "speechProviders": {
       "provider": "Sağlayıcı",

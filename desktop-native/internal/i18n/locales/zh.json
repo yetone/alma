@@ -2584,7 +2584,11 @@
                 "base": "较快，适合日常使用",
                 "small": "更准确",
                 "medium": "准确度高",
-                "large": "最准确，速度最慢"
+                "large": "最准确，速度最慢",
+                "cohereNano": "最快，支持 14 种语言",
+                "qwenSmall": "中文更准，支持 30 种语言",
+                "qwenLarge": "最准确，需要性能较好的电脑",
+                "cohereLarge": "准确度高，支持 14 种语言"
             }
         },
         "mcp": {
@@ -3086,6 +3090,14 @@
             "referenceDefault": "默认",
             "referenceChoose": "选择…",
             "referenceTextPlaceholder": "音频里说的话（可选，填了更像）"
+        },
+        "quickasr": {
+            "provider": "本地实时",
+            "latency": "延迟与性能",
+            "latencyDesc": "说话时多久更新一次文字。间隔越长越省电，也越准确；拉到最右则说完才出字。",
+            "seconds": "{{n}} 秒",
+            "whenStopped": "说完再出",
+            "recommended": "推荐"
         },
         "speechProviders": {
             "provider": "服务",

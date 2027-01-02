@@ -2564,7 +2564,11 @@
                 "base": "速く、普段使いに十分",
                 "small": "より正確",
                 "medium": "高精度",
-                "large": "最も正確、最も遅い"
+                "large": "最も正確、最も遅い",
+                "cohereNano": "最速、14 言語に対応",
+                "qwenSmall": "中国語により正確、30 言語に対応",
+                "qwenLarge": "最も正確、高性能なパソコンが必要",
+                "cohereLarge": "高精度、14 言語に対応"
             }
         },
         "mcp": {
@@ -3066,6 +3070,14 @@
             "referenceDefault": "デフォルト",
             "referenceChoose": "選択…",
             "referenceTextPlaceholder": "音声の内容（任意、より似た声に）"
+        },
+        "quickasr": {
+            "provider": "ローカル・リアルタイム",
+            "latency": "遅延とパフォーマンス",
+            "latencyDesc": "話している間に文字が更新される間隔です。長いほど消費電力が少なく、精度も上がります。右端では話し終えてから文字が表示されます。",
+            "seconds": "{{n}} 秒",
+            "whenStopped": "話し終えてから",
+            "recommended": "おすすめ"
         },
         "speechProviders": {
             "provider": "プロバイダー",

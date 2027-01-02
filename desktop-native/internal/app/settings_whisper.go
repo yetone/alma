@@ -74,6 +74,7 @@ type whisperState struct {
 	testOK   bool
 	testText string
 	testMsg  string
+	qaListed bool // this page asked which quickasr models are here
 }
 
 func (a *App) settingsWhisper(c *ui.Context, p *theme.Palette) {
@@ -132,13 +133,19 @@ func (a *App) whisperSections(c *ui.Context, p *theme.Palette) {
 		}
 		// settings_speechprov.go: on-device Whisper or a cloud provider.
 		provider := s.str("whisper.provider")
-		if !speechSTTProvider(provider) {
+		quick := provider == qaProvider && qaSupported()
+		if !speechSTTProvider(provider) && !quick {
 			provider = "local"
 		}
+		opts := speechProviderOpts(selOpt{"local", T("settings.speechProviders.whisperLocal", "On-device Whisper")}, false)
+		if qaSupported() { // settings_quickasr.go
+			opts = slices.Insert(opts, 1, selOpt{qaProvider, T("settings.quickasr.provider", "On-device, live")})
+		}
+		langs := whisperLanguages
 		a2Mark(c, p, "settings-whisper-provider", sRowOf(c.Key("provider"), p, sRowSpec{
 			title: T("settings.speechProviders.provider", "Provider"),
 			control: func() {
-				if v, ok := s.rowSelect(c, p, "whisper-provider", provider, speechProviderOpts(selOpt{"local", T("settings.speechProviders.whisperLocal", "On-device Whisper")}, false)); ok {
+				if v, ok := s.rowSelect(c, p, "whisper-provider", provider, opts); ok {
 					s.set("whisper.provider", v)
 				}
 			}}))
@@ -147,6 +154,8 @@ func (a *App) whisperSections(c *ui.Context, p *theme.Palette) {
 			if s.speechKeyReady(sp.id) {
 				a.speechInputTestRow(c, p, st, sp)
 			}
+		} else if quick {
+			langs = a.qaSections(c, p, st)
 		} else {
 			s.whisperModelRow(c, p, downloaded, model)
 			if len(downloaded) > 0 {
@@ -154,13 +163,13 @@ func (a *App) whisperSections(c *ui.Context, p *theme.Palette) {
 			}
 		}
 		lang := s.str("whisper.language")
-		if lang == "" {
-			lang = "auto"
+		if !slices.ContainsFunc(langs, func(o selOpt) bool { return o.value == lang }) {
+			lang = "auto" // also what a model that does not know it does
 		}
 		a2Mark(c, p, "settings-whisper-language", sRowOf(c.Key("language"), p, sRowSpec{
 			title: T("settings.whisper.language", "Recognition language"), reset: s.resetFor("whisper.language"),
 			control: func() {
-				opts := append([]selOpt{{"auto", T("settings.whisper.autoDetect", "Detect automatically")}}, whisperLanguages...)
+				opts := append([]selOpt{{"auto", T("settings.whisper.autoDetect", "Detect automatically")}}, langs...)
 				if v, ok := s.rowSelect(c, p, "whisper-language", lang, opts); ok {
 					s.set("whisper.language", v)
 				}
@@ -178,19 +187,24 @@ func (a *App) whisperSections(c *ui.Context, p *theme.Palette) {
 	if sCap != nil { // no settings among the models
 		return
 	}
+	models, mst := whisperModels, st
+	if s.str("whisper.provider") == qaProvider && qaSupported() {
+		models, mst, model = qaModelList(), &a.qa.page, qaModelID(s.str(qaModelPath))
+		downloaded = a.qaDownloaded()
+	}
 	// The model list folds away once there is a model to pick; it
 	// opens by itself while there is none, or a download is going.
-	open := st.poll.done && len(downloaded) == 0
-	for _, ws := range st.statuses {
+	open := mst.poll.done && len(downloaded) == 0
+	for _, ws := range mst.statuses {
 		open = open || ws.downloading || ws.err != ""
 	}
 	sFold(c.Key("whisper-models"), p, "whisper-models", T("settings.whisper.availableModels", "Available models"), nil, open, func() {
-		if !st.poll.done {
+		if !mst.poll.done {
 			sLoadingRow(c, p)
 			return
 		}
-		for _, w := range whisperModels {
-			a.whisperRow(c, p, st, w, model)
+		for _, w := range models {
+			a.whisperRow(c, p, mst, w, model)
 		}
 	})
 }
@@ -198,6 +212,11 @@ func (a *App) whisperSections(c *ui.Context, p *theme.Palette) {
 // whisperModelRow is the Active Model row: the downloaded models to pick
 // from.
 func (s *settingsWindow) whisperModelRow(c *ui.Context, p *theme.Palette, downloaded []whisperModel, model string) {
+	s.localModelRow(c, p, downloaded, model, "whisper.model")
+}
+
+// localModelRow is whisperModelRow for the engine whose model is at path.
+func (s *settingsWindow) localModelRow(c *ui.Context, p *theme.Palette, downloaded []whisperModel, model, path string) {
 	T := i18n.T
 	var opts []selOpt
 	cur := ""
@@ -207,9 +226,9 @@ func (s *settingsWindow) whisperModelRow(c *ui.Context, p *theme.Palette, downlo
 			cur = model
 		}
 	}
-	spec := sRowSpec{title: T("settings.whisper.selectedModel", "Active model"), reset: s.resetFor("whisper.model"), control: func() {
+	spec := sRowSpec{title: T("settings.whisper.selectedModel", "Active model"), reset: s.resetFor(path), control: func() {
 		if v, ok := s.rowSelect(c, p, "whisper-model", cur, opts); ok {
-			s.set("whisper.model", v)
+			s.set(path, v)
 		}
 	}}
 	if len(downloaded) == 0 {
@@ -232,6 +251,15 @@ func (a *App) whisperRow(c *ui.Context, p *theme.Palette, st *whisperState, w wh
 			})
 		},
 		removeLabel: T("common.delete", "Delete")}
+	if st == &a.qa.page { // quickasr's models are the app's to fetch, not the server's
+		if w.id == qaRecommended(i18n.Tag()) {
+			v.sub = w.size + " · " + T("settings.quickasr.recommended", "Recommended") + " · " + T("settings.whisper.models."+w.descKey, w.desc)
+		}
+		v.download = func() { a.qaDownload(w.id) }
+		v.remove = func() {
+			a.g5Confirm(T("settings.whisper.deleteConfirm", "Are you sure you want to delete this model?"), func() { a.qaDelete(w.id) })
+		}
+	}
 	if ws.speed != 0 {
 		v.detail = whisperBytes(ws.speed) + "/s · " + whisperETA(ws.eta) + " " + T("settings.whisper.remaining", "remaining")
 	}
@@ -364,6 +392,10 @@ func (a *App) speechTestRun(s *settingsWindow, st *whisperState, sp speechProvid
 				st.testMsg = d6ErrText(err)
 			}
 		})
+	}
+	if sp.id == qaProvider {
+		a.qaTest(done)
+		return
 	}
 	if sp.id == "local" {
 		model := s.str("whisper.model")

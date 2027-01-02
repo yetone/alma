@@ -2586,7 +2586,11 @@
                 "base": "Quick, good for everyday use",
                 "small": "More accurate",
                 "medium": "Very accurate",
-                "large": "Most accurate, slowest"
+                "large": "Most accurate, slowest",
+                "cohereNano": "Fastest, 14 languages",
+                "qwenSmall": "More accurate in Chinese, 30 languages",
+                "qwenLarge": "Most accurate, needs a fast computer",
+                "cohereLarge": "Very accurate, 14 languages"
             }
         },
         "mcp": {
@@ -3088,6 +3092,14 @@
             "referenceDefault": "Default",
             "referenceChoose": "Choose…",
             "referenceTextPlaceholder": "What the clip says (optional, sounds closer)"
+        },
+        "quickasr": {
+            "provider": "On-device, live",
+            "latency": "Latency vs performance",
+            "latencyDesc": "How often text appears while you speak. Longer steps use less power and are more accurate; at the far end, text appears only when you stop.",
+            "seconds": "{{n}} s",
+            "whenStopped": "When I stop",
+            "recommended": "Recommended"
         },
         "speechProviders": {
             "provider": "Provider",

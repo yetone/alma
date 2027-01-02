@@ -185,6 +185,7 @@ type App struct {
 	cvs cvSplitState // split panes (chatview_split.go)
 
 	sp spState        // speech input (speech.go)
+	qa qaState        // quickasr's models (settings_quickasr.go)
 	po promptOptState // prompt optimization (prompt_optimize.go)
 
 	models        []api.Model

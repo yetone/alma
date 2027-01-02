@@ -445,10 +445,14 @@ func (w *spNodeWhisper) Close() {
 //   - node on PATH, with node_modules found walking up from the working
 //     directory or the executable (a development checkout).
 func spFindWhisper() (node, module string) {
-	node, module = os.Getenv("ALMA_WHISPER_NODE"), os.Getenv("ALMA_WHISPER_MODULE")
+	return spFindModule(filepath.Join("@fugood", "whisper.node"), "ALMA_WHISPER_NODE", "ALMA_WHISPER_MODULE")
+}
+
+// spFindModule finds Node and the package pkg as spFindWhisper does.
+func spFindModule(pkg, nodeEnv, moduleEnv string) (node, module string) {
+	node, module = os.Getenv(nodeEnv), os.Getenv(moduleEnv)
 	exe, _ := os.Executable()
 	dir := filepath.Dir(exe)
-	pkg := filepath.Join("@fugood", "whisper.node")
 	nodeName := "node"
 	if runtime.GOOS == "windows" {
 		nodeName = "node.exe"

@@ -345,6 +345,10 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 			ta.SetTextSelection(a.cmp.caret, max(a.cmp.caret, a.cmp.caretEnd))
 			a.cmp.caret, a.cmp.caretEnd = -1, 0
 		}
+		a.qaSeen(key, ta) // speech_live.go
+		if st, en := a.qaUnsure(key, text); en > st {
+			ta.TextRanges(ui.TextRange{Start: st, End: en, Color: p.MutedForeground}) // dictated words that may still change
+		}
 		if r := a.cmpTokenRanges(text, p); len(r) > 0 {
 			ta.TextRanges(r...)
 		}
