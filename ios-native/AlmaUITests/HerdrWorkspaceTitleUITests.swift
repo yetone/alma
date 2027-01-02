@@ -11,7 +11,7 @@ final class HerdrWorkspaceTitleUITests: XCTestCase {
 
     func testMoreOffersASecondWorkspaceInTheHerdrTab() {
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-phone.use", "both"]
         app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1",
                                  "ALMA_DEV_THREADS_HERDR": "1", "ALMA_DEV_HERDR_SPACES": "single"]
         app.launch()
