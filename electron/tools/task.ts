@@ -39,7 +39,7 @@ Available agent types and the tools they have access to:
 Built-in managed specialist agents:
 ${builtInManagedAgentsDescription}
 
-When using the Task tool, you must specify either subagent_type or agent_id.
+For normal delegation, specify either subagent_type or agent_id.
 
 When NOT to use the Task tool:
 - If you want to read a specific file path, use the Read or Glob tool instead of the Task tool, to find the match more quickly
@@ -54,12 +54,10 @@ Usage notes:
 - handoff must be literal JSON. Never emit placeholder syntax like <parameter name="goal">...</parameter>, and never wrap arrays such as constraints in quotes
 - For user-facing specialist work, prefer foreground execution so the user can watch the agent's progress stream inline. Foreground is NOT sequential: several foreground Task calls in one message run concurrently and your turn waits for all of them.
 - Launch multiple agents concurrently whenever possible, to maximize performance; to do that, use a single message with multiple tool uses (foreground). Parallelism alone is never a reason to use run_in_background.
-- When the agent is done, it will return a single message back to you. The result returned by the agent is not visible to the user. To show the user the result, you should send a text message back to the user with a concise summary of the result.
-- Use run_in_background ONLY when (a) the user explicitly asked for background work, or (b) you have independent work of your own to do while the agent runs. A background agent keeps running after your reply ends, and the conversation is resumed automatically when it finishes — but the user sees your turn end with the work still unfinished. If you would just be waiting for the agent, do not end your turn: run it in the foreground instead, or call TaskOutput in blocking mode (block: true) to wait for its result. Never dispatch background agents and then reply "they are running" when you have nothing else to do.
-- When an agent runs in the background, you will need to use TaskOutput to retrieve its results once it's done. You can continue to work while background agents run - When you need their results to continue you can use TaskOutput in blocking mode to pause and wait for their results.
+- The agent returns one message with its agent ID. The user cannot see the result, so summarize it concisely for them.
+- Use run_in_background ONLY when (a) the user explicitly asked for background work, or (b) you have independent work of your own to do while the agent runs. Background agents keep running after your reply ends. The conversation resumes automatically when they finish. Use TaskOutput to retrieve their results. If you would just be waiting for the agent, do not end your turn: run it in the foreground instead, or call TaskOutput in blocking mode (block: true) to wait for its result. Never dispatch background agents and then reply "they are running" when you have nothing else to do.
 - Agents can be resumed using the \`resume\` parameter by passing the agent ID from a previous invocation. When resumed, the agent continues with its full previous context preserved. When NOT resuming, each invocation starts fresh and you should provide a detailed task description with all necessary context.
 - A background agent that is still running cannot be resumed. To tell it something mid-run (a change of plan, a missing fact), run \`alma subagent send <id> "<message>"\` with Bash: it reads the message before its next step, without stopping. \`alma subagent stop <id>\` stops one; \`alma subagent list\` shows each agent's real state.
-- When the agent is done, it will return a single message back to you along with its agent ID. You can use this ID to resume the agent later if needed for follow-up work.
 - Provide clear, detailed prompts so the agent can work autonomously and return exactly the information you need.
 - Agents with "access to current context" can see the full conversation history before the tool call. When using these agents, you can write concise prompts that reference earlier context (e.g., "investigate the error discussed above") instead of repeating information. The agent will receive all prior messages and understand the context.
 - The agent's outputs should generally be trusted
@@ -73,77 +71,7 @@ The DEFAULT way to use subagents is on-demand, dynamic delegation: spawn an agen
 
 ## Sprint Harness Mode (explicit opt-in ONLY)
 
-The sprint harness (a Planner → Generator → Evaluator loop over pre-planned sprints) is available via \`handoff.harness.enabled: true\`, but it is STRICTLY opt-in:
-
-**Enable it ONLY when the user explicitly asks for that working style** — e.g. they mention "sprint", "harness", "先规划再执行 / plan it out first then execute", or ask for a formally planned, phased build with acceptance criteria.
-
-**NEVER enable it on your own judgement of task complexity.** A big build request without those explicit signals still gets normal on-demand delegation (possibly many agents, in parallel, created as needed).
-
-**IMPORTANT**: When harness mode IS enabled, never set run_in_background to true. The harness is a long-running orchestration loop — run it in the foreground and wait for completion before reporting results to the user.
-
-Valid handoff examples:
-
-Simple delegation (no harness):
-{
-  "agent_id": "developer",
-  "description": "Fix login bug",
-  "prompt": "Fix the login button that doesn't respond on click.",
-  "handoff": {
-    "goal": "Fix the login button click handler.",
-    "deliverable": "Working login button with proper event binding.",
-    "writeBack": "patch"
-  }
-}
-
-Harness build (ONLY when the user explicitly asked for a planned/sprint-style build):
-{
-  "agent_id": "product-manager",
-  "description": "Build blog system",
-  "prompt": "Build a blog system with markdown support, comments, and RSS feeds.",
-  "handoff": {
-    "goal": "Build a complete blog system.",
-    "deliverable": "A working blog application with all requested features.",
-    "constraints": ["MVP first", "Clean architecture"],
-    "writeBack": "artifact",
-    "harness": { "enabled": true }
-  }
-}
-
-Example usage:
-
-<example_agent_descriptions>
-"code-reviewer": use this agent after you are done writing a signficant piece of code
-"greeting-responder": use this agent when to respond to user greetings with a friendly joke
-</example_agent_description>
-
-<example>
-user: "Please write a function that checks if a number is prime"
-assistant: Sure let me write a function that checks if a number is prime
-assistant: First let me use the Write tool to write a function that checks if a number is prime
-assistant: I'm going to use the Write tool to write the following code:
-<code>
-function isPrime(n) {
-  if (n <= 1) return false
-  for (let i = 2; i * i <= n; i++) {
-    if (n % i === 0) return false
-  }
-  return true
-}
-</code>
-<commentary>
-Since a signficant piece of code was written and the task was completed, now use the code-reviewer agent to review the code
-</commentary>
-assistant: Now let me use the code-reviewer agent to review the code
-assistant: Uses the Task tool to launch the code-reviewer agent
-</example>
-
-<example>
-user: "Hello"
-<commentary>
-Since the user is greeting, use the greeting-responder agent to respond with a friendly joke
-</commentary>
-assistant: "I'm going to use the Task tool to launch the greeting-responder agent"
-</example>
+Set \`handoff.harness.enabled: true\` ONLY when the user explicitly asks for a sprint, harness, plan-first execution, or phased build with acceptance criteria (Planner → Generator → Evaluator). NEVER enable it on your own judgement of task complexity. Run the harness in the foreground, never set run_in_background to true, and wait for completion before reporting results.
 `;
 
 export const taskTool = tool({

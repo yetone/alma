@@ -32,6 +32,17 @@ import { builtInCatalogEntries, builtinToolKey, catalogDigest } from './turn-too
 const CATALOG = path.join(__dirname, '..', 'server-go', 'internal', 'turntools', 'builtin_tools.json');
 
 describe('built-in tool catalog', () => {
+    it('keeps Task compact while spelling out when to run a sprint or wait for an agent', () => {
+        const description = builtInTools.Task.description!;
+        // Leave room for roster changes without restoring the worked examples.
+        expect(description.length).toBeLessThan(10_000);
+        expect(description).toMatch(/handoff\.harness\.enabled: true.{0,40}only when the user explicitly asks/i);
+        expect(description).toMatch(/never enable it on your own/i);
+        expect(description).toMatch(/foreground.*never set run_in_background.*wait for completion/i);
+        expect(description).toContain('TaskOutput in blocking mode (block: true)');
+        expect(description).toContain('still running cannot be resumed');
+    });
+
     it('matches builtin_tools.json', async () => {
         setHashlineEnabled(false);
         const plain = { ...builtInTools };
