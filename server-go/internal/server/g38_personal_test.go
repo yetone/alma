@@ -219,3 +219,26 @@ func TestG38LocalEvent(t *testing.T) {
 		t.Fatalf("status %v", st)
 	}
 }
+
+func TestG38LocalEventThreadDeleted(t *testing.T) {
+	t.Setenv("ALMA_USER_DATA_DIR", t.TempDir())
+	db := routetest.DB(t, `CREATE TABLE chat_threads (id TEXT PRIMARY KEY, title TEXT, metadata TEXT);`)
+	if _, err := db.Exec(`INSERT INTO chat_threads (id, title) VALUES ('main', 'Alma')`); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Child: nodechild.New(nodechild.Config{Lazy: true}), db: db, Registry: router.New("")}
+	var calls []string
+	g38Personal(s, &calls)
+	writePersonalState(t, `{"settings":{"threadId":"main","proactive":false}}`)
+	s.personalAttachIdle(context.Background())
+	a := s.Personal.Current()
+	if a.Settings().ThreadID != "main" {
+		t.Fatalf("initial threadId = %q", a.Settings().ThreadID)
+	}
+	s.personalLocalEvent([]byte(`{"type":"thread_deleted","data":{"id":"main"}}`))
+	for end := time.Now().Add(3 * time.Second); a.Settings().ThreadID != "" && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+	}
+	if a.Settings().ThreadID != "" {
+		t.Fatalf("threadId was not cleared on thread_deleted: %q", a.Settings().ThreadID)
+	}
+}

@@ -1617,4 +1617,60 @@ describe('PersonalAgent', () => {
             expect(posted).toHaveLength(1);
         });
     });
+
+    it('clears settings.threadId and removes check-in when the main thread is deleted', () => {
+        let broadcasts = 0;
+        const { agent, threads } = setup({
+            broadcast: () => {
+                broadcasts++;
+            },
+        });
+        threads.set('second', { title: 'Second' });
+        const jobs: { id: string; enabled: boolean; payload: Record<string, unknown> }[] = [];
+        let n = 0;
+        const cron = {
+            listJobs: () => jobs.map(j => ({ ...j })),
+            addJob: (o: { payload: Record<string, unknown>; enabled: boolean; schedule: string; executionMode: string }) => {
+                const j = { id: `j${++n}`, enabled: o.enabled, payload: { ...o.payload }, schedule: o.schedule, mode: o.executionMode };
+                jobs.push(j);
+                return j;
+            },
+            updateJob: (id: string, patch: { payload: Record<string, unknown> }) => {
+                const j = jobs.find(x => x.id === id)!;
+                j.payload = { ...j.payload, ...patch.payload };
+            },
+            removeJob: (id: string) => {
+                const i = jobs.findIndex(x => x.id === id);
+                if (i >= 0) jobs.splice(i, 1);
+                return i >= 0;
+            },
+        };
+        agent.attachCron(cron);
+        expect(jobs).toHaveLength(1);
+        const before = broadcasts;
+
+        // Deleting an unrelated thread does nothing.
+        agent.onThreadEvent('thread_deleted', { threadId: 'other' });
+        expect(agent.settings().threadId).toBe('main');
+        expect(jobs).toHaveLength(1);
+        expect(broadcasts).toBe(before);
+
+        // Deleting the main thread clears settings.threadId, removes check-in, and broadcasts.
+        threads.delete('main');
+        agent.onThreadEvent('thread_deleted', { threadId: 'main' });
+        expect(agent.settings().threadId).toBeNull();
+        expect(jobs).toHaveLength(0);
+        expect(broadcasts).toBeGreaterThan(before);
+
+        // Persisted across reloads.
+        const reloaded = new PersonalAgent(dir);
+        expect(reloaded.settings().threadId).toBeNull();
+
+        // Raw `{ id }` broadcast shape is also accepted.
+        agent.setMainThread('second');
+        expect(agent.settings().threadId).toBe('second');
+        threads.delete('second');
+        agent.onThreadEvent('thread_deleted', { id: 'second' } as unknown as { threadId: string });
+        expect(agent.settings().threadId).toBeNull();
+    });
 });

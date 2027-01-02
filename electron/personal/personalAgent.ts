@@ -1598,9 +1598,21 @@ export class PersonalAgent implements PersonalAgentApi {
 
     // ── turn events ────────────────────────────────────────────────────
 
-    /** Fed every thread broadcast (cheap: only two event types matter). */
+    /** Fed every thread broadcast (cheap: only generation end and thread deletion matter). */
     onThreadEvent(type: string, data: ThreadEventData | null | undefined): void {
-        if (!this.host || !data?.threadId) return;
+        if (!this.host || !data) return;
+        if (type === 'thread_deleted') {
+            const id = data.threadId || (data as { id?: string }).id;
+            if (!id) return;
+            const s = this.settings();
+            if (s.threadId !== id) return;
+            this.state.settings = { ...s, threadId: null };
+            this.save();
+            this.syncCheckIn();
+            this.changed();
+            return;
+        }
+        if (!data.threadId) return;
         try {
             if (type === 'generation_completed') {
                 this.onCompleted(data);
