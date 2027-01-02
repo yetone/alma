@@ -89,3 +89,33 @@ func TestGrepHeadLimitIsGlobal(t *testing.T) {
 		t.Errorf("big not marked truncated")
 	}
 }
+
+func TestGrepLeadingDashPatternAndTarget(t *testing.T) {
+	if _, err := exec.LookPath("rg"); err != nil {
+		t.Skip("rg not installed")
+	}
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "-flags.txt"), []byte("use --dry-run or --verbose here\nplain line\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w := &nativeWorkspace{root: root}
+	ctx := context.Background()
+
+	out, err := w.grep(ctx, jsjson.Obj("pattern", "--dry-run|--verbose", "path", ".", "output_mode", "content", "offset", float64(0)))
+	if err != nil {
+		t.Fatalf("leading-dash pattern failed: %v", err)
+	}
+	ms, _ := out.(*jsjson.Object).Get("matches")
+	if len(ms.([]any)) != 1 {
+		t.Fatalf("matches = %d, want 1 (%s)", len(ms.([]any)), jsjson.MarshalString(out))
+	}
+
+	out, err = w.grep(ctx, jsjson.Obj("pattern", "--verbose", "path", "-flags.txt", "output_mode", "files_with_matches", "offset", float64(0)))
+	if err != nil {
+		t.Fatalf("leading-dash file target failed: %v", err)
+	}
+	fs, _ := out.(*jsjson.Object).Get("files")
+	if len(fs.([]any)) != 1 {
+		t.Fatalf("files = %d, want 1 (%s)", len(fs.([]any)), jsjson.MarshalString(out))
+	}
+}

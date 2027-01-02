@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GREP_MAX_BYTES, grepCut } from './grep';
+import { GREP_MAX_BYTES, buildPosixGrepFallback, grepCut } from './grep';
 
 // head_limit caps the whole answer and no answer passes GREP_MAX_BYTES (Discord: tangcuyu: 432 MB once).
 // native.go TestGrepCut checks the same cases.
@@ -25,5 +25,20 @@ describe('grepCut', () => {
         expect(l.cut).toBe(true);
         expect(l.out.length % 2).toBe(0);
         expect(long.startsWith(l.out.toString())).toBe(true);
+    });
+});
+
+describe('buildPosixGrepFallback', () => {
+    it('passes -e and -- so leading-dash patterns and targets are not parsed as flags', () => {
+        const cmd = buildPosixGrepFallback({
+            output_mode: 'content',
+            pattern: '--flag|--other',
+            searchTarget: '-file.txt',
+            hasType: false,
+            multiline: false,
+        });
+        expect(cmd).toBe(
+            "grep '-r' '-E' '--exclude-dir=.git' '-n' '-e' '--flag|--other' '--' '-file.txt'",
+        );
     });
 });

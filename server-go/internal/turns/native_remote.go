@@ -357,7 +357,7 @@ func (w *nativeWorkspace) remoteRg(cwd string, args []string, o remoteGrepOpts) 
 		case "count":
 			g = append(g, "-c")
 		}
-		g = append(g, o.pattern, o.searchTarget)
+		g = append(g, "-e", o.pattern, "--", o.searchTarget)
 		fallback = "grep " + q(g)
 	}
 	script := "cd " + remoteShq(cwd) + " || exit 96; if command -v rg >/dev/null 2>&1; then rg " + q(args) + "; else " + fallback + "; fi"

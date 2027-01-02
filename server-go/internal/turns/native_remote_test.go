@@ -74,16 +74,16 @@ func TestRemoteRgScript(t *testing.T) {
 	fs := &fakeRemoteFS{}
 	w := &nativeWorkspace{root: "/r", remote: &remoteWorkspace{fs: fs, hostID: "h"}}
 	o := remoteGrepOpts{ignoreCase: true, context: []string{"-A", "2", "-C", "1"}, glob: "*.go", headLimit: 5, mode: "content", pattern: "it's", searchTarget: "."}
-	if _, ok := w.remoteRg("/r/a b", []string{"-n", "it's", "."}, o); !ok {
+	if _, ok := w.remoteRg("/r/a b", []string{"-n", "-e", "it's", "--", "."}, o); !ok {
 		t.Fatal("exit 0 handed back")
 	}
-	want := `cd '/r/a b' || exit 96; if command -v rg >/dev/null 2>&1; then rg '-n' 'it'\''s' '.'; else grep '-r' '-E' '--exclude-dir=.git' '-i' '-n' '-A' '2' '-C' '1' '--include=*.go' '-m' '5' 'it'\''s' '.'; fi`
+	want := `cd '/r/a b' || exit 96; if command -v rg >/dev/null 2>&1; then rg '-n' '-e' 'it'\''s' '--' '.'; else grep '-r' '-E' '--exclude-dir=.git' '-i' '-n' '-A' '2' '-C' '1' '--include=*.go' '-m' '5' '-e' 'it'\''s' '--' '.'; fi`
 	if fs.script != want {
 		t.Errorf("script\n got %s\nwant %s", fs.script, want)
 	}
-	o = remoteGrepOpts{mode: "count", pattern: "x", searchTarget: "f", lineNumbers: false, hasLineNumbers: true}
-	w.remoteRg("/r", []string{"x"}, o)
-	if want := `cd '/r' || exit 96; if command -v rg >/dev/null 2>&1; then rg 'x'; else grep '-r' '-E' '--exclude-dir=.git' '-c' 'x' 'f'; fi`; fs.script != want {
+	o = remoteGrepOpts{mode: "count", pattern: "--flag", searchTarget: "-file.txt", lineNumbers: false, hasLineNumbers: true}
+	w.remoteRg("/r", []string{"-c", "-e", "--flag", "--", "-file.txt"}, o)
+	if want := `cd '/r' || exit 96; if command -v rg >/dev/null 2>&1; then rg '-c' '-e' '--flag' '--' '-file.txt'; else grep '-r' '-E' '--exclude-dir=.git' '-c' '-e' '--flag' '--' '-file.txt'; fi`; fs.script != want {
 		t.Errorf("count script\n got %s\nwant %s", fs.script, want)
 	}
 	w.remoteRg("/r", []string{"-U", "x"}, remoteGrepOpts{rgOnly: true})

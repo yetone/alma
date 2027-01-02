@@ -106,7 +106,7 @@ const parseContentOutput = (stdout: string, offset: number): z.infer<typeof matc
  * command line for remote hosts without ripgrep. Returns null when the query
  * uses rg-only features (type filters, multiline).
  */
-function buildPosixGrepFallback(opts: {
+export function buildPosixGrepFallback(opts: {
     ignoreCase?: boolean;
     showLineNumbers?: boolean;
     after?: number;
@@ -131,7 +131,7 @@ function buildPosixGrepFallback(opts: {
     if (opts.head_limit) gargs.push('-m', String(opts.head_limit));
     if (opts.output_mode === 'files_with_matches') gargs.push('-l');
     else if (opts.output_mode === 'count') gargs.push('-c');
-    gargs.push(opts.pattern, opts.searchTarget);
+    gargs.push('-e', opts.pattern, '--', opts.searchTarget);
     return `grep ${gargs.map(shq).join(' ')}`;
 }
 
@@ -197,8 +197,7 @@ export const grepTool = tool({
             args.push('-c');
         }
 
-        args.push(pattern);
-        args.push(searchTarget);
+        args.push('-e', pattern, '--', searchTarget);
 
         // head_limit caps the whole answer (rg's -m only caps each file), and no answer is bigger than GREP_MAX_BYTES.
         const maxLines = head_limit ? head_limit + (output_mode === 'content' ? offset : 0) : 0;
