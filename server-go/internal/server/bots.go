@@ -1100,6 +1100,11 @@ func (h *serverBotHost) StartBotTurn(ctx context.Context, opts bots.StartBotTurn
 	if db := h.s.DB(); db != nil {
 		model = qualifyBotModel(ctx, db, model)
 	}
+	// Lane turns read the lane thread's effort. Keep it on the room's, so a
+	// change of the room's reasoning effort reaches a lane that already exists.
+	if opts.RoomThreadID != "" {
+		h.syncRoomLaneEffort(ctx, opts.RoomThreadID, opts.ThreadID)
+	}
 	// Remember active bot for this thread before launching the turn so
 	// idleGenerating, InsertTurnAssistant, and Bash env all resolve it immediately.
 	h.s.turnBots.set(opts.ThreadID, opts.BotID, opts.RoomThreadID, model)
@@ -1499,7 +1504,44 @@ func (h *serverBotHost) CreateRoomLane(ctx context.Context, roomThreadID, botID,
 			meta.Set("projectId", ws.String)
 		}
 	}
-	return h.s.createThreadForBots(ctx, title, model, meta)
+	id, err := h.s.createThreadForBots(ctx, title, model, meta)
+	if err != nil {
+		return "", err
+	}
+	h.syncRoomLaneEffort(ctx, roomThreadID, id)
+	return id, nil
+}
+
+// syncRoomLaneEffort copies the room thread's reasoning_effort onto a hidden
+// lane. Create-thread defaults the lane to medium, and a lane turn reads that
+// thread, so a room set to high or xhigh still sent medium (yetone/alma#775).
+// An unset room effort leaves the lane as it is: a bot's own effort belongs
+// to that bot's chat, not the room.
+func (h *serverBotHost) syncRoomLaneEffort(ctx context.Context, roomThreadID, laneID string) {
+	if roomThreadID == "" || laneID == "" {
+		return
+	}
+	h.s.openDB()
+	db := h.s.DB()
+	if db == nil {
+		return
+	}
+	var roomEffort sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT "reasoning_effort" FROM "chat_threads" WHERE "id" = ?`, roomThreadID).Scan(&roomEffort); err != nil {
+		log.Printf("[Room] lane %s: room %s effort unread: %v", laneID, roomThreadID, err)
+		return
+	}
+	effort := strings.TrimSpace(roomEffort.String)
+	if !roomEffort.Valid || !threadshttp.IsValidReasoningEffort(effort) {
+		return
+	}
+	var laneEffort sql.NullString
+	if db.QueryRowContext(ctx, `SELECT "reasoning_effort" FROM "chat_threads" WHERE "id" = ?`, laneID).Scan(&laneEffort) == nil && laneEffort.String == effort {
+		return
+	}
+	if err := chanops.UpdateThread(ctx, db, laneID, "reasoningEffort", effort); err != nil {
+		log.Printf("[Room] lane %s: reasoning effort stays %q: %v", laneID, laneEffort.String, err)
+	}
 }
 
 func (h *serverBotHost) ThreadMessageCount(ctx context.Context, threadID string) int {
