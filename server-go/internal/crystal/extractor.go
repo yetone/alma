@@ -71,8 +71,14 @@ func parseExtractedTerms(raw string, ok bool) []string {
 }
 
 type seedVector struct {
-	key string
-	vec []float64
+	key   string
+	model string
+	vec   []float64
+}
+
+// residentEmbedder reports which resident model produced the vectors.
+type residentEmbedder interface {
+	CrystalEmbedResident(ctx context.Context, texts []string, required string) ([][]float64, bool, string, error)
 }
 
 // ServeNode answers Node's POST /__alma_go/crystal-node: {op:'turn-end',
@@ -211,7 +217,16 @@ func (s *Service) scanSemantically(ctx context.Context, seeds []*crystalRow, raw
 	if len16(text) < 8 {
 		return nil
 	}
-	vecs, ready, err := s.Bridge.CrystalEmbedLocal(ctx, []string{text})
+	model := ""
+	var vecs [][]float64
+	var ready bool
+	var err error
+	resident, identifiesModel := s.Bridge.(residentEmbedder)
+	if identifiesModel {
+		vecs, ready, model, err = resident.CrystalEmbedResident(ctx, []string{text}, "")
+	} else {
+		vecs, ready, err = s.Bridge.CrystalEmbedLocal(ctx, []string{text})
+	}
 	if err != nil || !ready || vecs[0] == nil {
 		return nil
 	}
@@ -228,12 +243,20 @@ func (s *Service) scanSemantically(ctx context.Context, seeds []*crystalRow, raw
 		s.emu.Lock()
 		cached, hit := s.seedVec[seed.ID]
 		s.emu.Unlock()
-		if !hit || cached.key != key {
-			vs, ready, err := s.Bridge.CrystalEmbedLocal(ctx, []string{key})
-			if err != nil || !ready || vs[0] == nil {
+		if !hit || cached.key != key || cached.model != model {
+			var vs [][]float64
+			var ready bool
+			var err error
+			seedModel := model
+			if identifiesModel {
+				vs, ready, seedModel, err = resident.CrystalEmbedResident(ctx, []string{key}, model)
+			} else {
+				vs, ready, err = s.Bridge.CrystalEmbedLocal(ctx, []string{key})
+			}
+			if err != nil || !ready || vs[0] == nil || seedModel != model {
 				continue // one seed failing must not stop the others
 			}
-			cached = seedVector{key, vs[0]}
+			cached = seedVector{key: key, model: model, vec: vs[0]}
 			s.emu.Lock()
 			if s.seedVec == nil {
 				s.seedVec = map[string]seedVector{}

@@ -41,14 +41,25 @@ type crystalReads struct {
 	DB  func() *sql.DB
 	Gen *toolgen.Service // the tool model's generateText (small-text)
 	Now func() time.Time
-	// GoEmbedReady is localembed.Runner.Ready (G263); nil: false.
-	GoEmbedReady func() bool
+	// GoEmbedResident is localembed.Runner.EmbedResident; nil: Node only.
+	GoEmbedResident func(ctx context.Context, texts []string, required string) ([][]float64, string, bool)
 }
 
-// CrystalEmbedLocal is op 'embed-local', told whether Go has a local
-// model loaded.
+// CrystalEmbedLocal is op 'embed-local', answered by a resident model in Go
+// or, failing that, in Node.
 func (c *crystalReads) CrystalEmbedLocal(ctx context.Context, texts []string) ([][]float64, bool, error) {
-	return c.Client.CrystalEmbedLocalGo(ctx, texts, c.GoEmbedReady != nil && c.GoEmbedReady())
+	v, ready, _, err := c.CrystalEmbedResident(ctx, texts, "")
+	return v, ready, err
+}
+
+// CrystalEmbedResident uses a resident model without loading another one.
+func (c *crystalReads) CrystalEmbedResident(ctx context.Context, texts []string, required string) ([][]float64, bool, string, error) {
+	if c.GoEmbedResident != nil {
+		if v, model, handled := c.GoEmbedResident(ctx, texts, required); handled {
+			return v, true, model, nil
+		}
+	}
+	return c.Client.CrystalEmbedResident(ctx, texts, required)
 }
 
 // readThread is getThreadWithMessages(id): ok false sends the op to Node.

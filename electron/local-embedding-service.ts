@@ -564,6 +564,25 @@ export class LocalEmbeddingService {
     isReady(): boolean {
         return this.resident.size > 0;
     }
+
+    /** The most recently used model that is still resident, if any. */
+    residentModelId(): string | null {
+        let latest: string | null = null;
+        for (const id of this.resident.keys()) latest = id;
+        return latest;
+    }
+
+    /**
+     * Embed with a model only while it is resident. Never loads or downloads
+     * a model (Crystal's passive semantic scan).
+     */
+    async generateResidentEmbedding(text: string, hfId: string): Promise<number[]> {
+        if (!this.resident.has(hfId)) throw new Error('Local embedding model is not loaded');
+        this.touch(hfId);
+        const data = await this.backend.embed(hfId, text);
+        if (this.resident.has(hfId)) this.touch(hfId);
+        return Array.from(data);
+    }
 }
 
 export const localEmbeddingService = new LocalEmbeddingService();

@@ -1887,7 +1887,7 @@ func New(cfg Config) *Server {
 	att.RegisterVoice(r) // B99
 	planmode.Register(r)
 	(&plan.Service{DB: s.DB, Bridge: s.Bridge}).Register(r)
-	crReads := &crystalReads{Client: s.Bridge, DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}, GoEmbedReady: s.localEmbed.Ready}
+	crReads := &crystalReads{Client: s.Bridge, DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}, GoEmbedResident: s.localEmbed.EmbedResident}
 	s.Briefs = &threadbriefs.Service{DB: s.DB, Settings: s.Settings, ThreadSync: s.Bridge.ThreadSync, Node: s.Bridge.ThreadsRT,
 		Accept: &threadbriefs.AcceptHooks{ // B50
 			ThreadExists: ths.ThreadExists, ProjectAt: wss.ProjectAt, ConfirmCard: wss.ConfirmCard, LinkThread: ths.LinkWorkspace,

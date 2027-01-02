@@ -16,7 +16,10 @@ export interface CrystalGoBridgeDeps {
     getThread(threadId: string): { messages: { id: string; message: UIMessage; timestamp?: string | null }[] } | null | undefined;
     anchorProcessed(anchorId: string): boolean;
     smallText(): ((system: string, prompt: string) => Promise<string | null>) | null;
-    embedder: { isReady(): boolean; generateEmbedding(text: string): Promise<number[]> };
+    embedder: {
+        residentModelId(): string | null;
+        generateResidentEmbedding(text: string, model: string): Promise<number[]>;
+    };
 }
 
 /**
@@ -71,18 +74,20 @@ export function registerCrystalGoBridge(app: Express, authorized: (req: Request)
         if (op === 'embed-local') {
             const texts: unknown = req.body?.texts;
             if (!Array.isArray(texts) || !texts.every(t => typeof t === 'string')) return res.status(400).end();
-            // never force a model load; goReady: Go has the memory's local model
-            // loaded (G263), which used to keep this one loaded here
-            if (!deps.embedder.isReady() && req.body?.goReady !== true) return res.json({ ready: false });
+            // Go uses its own resident model directly. Here, embed only with
+            // a model already loaded in Node; never load or download one.
+            const requested: unknown = req.body?.model;
+            const model = typeof requested === 'string' && requested ? requested : deps.embedder.residentModelId();
+            if (!model || !deps.embedder.residentModelId()) return res.json({ ready: false });
             const vectors: (number[] | null)[] = [];
             for (const text of texts) {
                 try {
-                    vectors.push(await deps.embedder.generateEmbedding(text));
+                    vectors.push(await deps.embedder.generateResidentEmbedding(text, model));
                 } catch {
                     vectors.push(null);
                 }
             }
-            return res.json({ ready: true, vectors });
+            return res.json({ ready: true, vectors, model });
         }
         res.status(400).end();
     });

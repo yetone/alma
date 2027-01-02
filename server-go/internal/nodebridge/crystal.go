@@ -107,8 +107,22 @@ func (c *Client) CrystalEmbedLocal(ctx context.Context, texts []string) ([][]flo
 // runs in Go now, where it used to keep Node's loaded, so Node counts it
 // as its own for the "never force a load" check.
 func (c *Client) CrystalEmbedLocalGo(ctx context.Context, texts []string, goReady bool) ([][]float64, bool, error) {
+	vectors, ready, _, err := c.crystalEmbedLocal(ctx, texts, goReady, "")
+	return vectors, ready, err
+}
+
+// CrystalEmbedResident embeds with Node's resident model, or with required
+// when it is still resident there, and returns the model Node used.
+func (c *Client) CrystalEmbedResident(ctx context.Context, texts []string, required string) ([][]float64, bool, string, error) {
+	return c.crystalEmbedLocal(ctx, texts, false, required)
+}
+
+func (c *Client) crystalEmbedLocal(ctx context.Context, texts []string, goReady bool, required string) ([][]float64, bool, string, error) {
 	body := jsonx.NewObject()
 	body.Set("op", "embed-local")
+	if required != "" {
+		body.Set("model", required)
+	}
 	if goReady {
 		body.Set("goReady", true)
 	}
@@ -119,14 +133,14 @@ func (c *Client) CrystalEmbedLocalGo(ctx context.Context, texts []string, goRead
 	body.Set("texts", list)
 	o, err := c.crystal(ctx, 60*time.Second, body)
 	if err != nil {
-		return nil, false, err
+		return nil, false, "", err
 	}
 	if o.Val("ready") != true {
-		return nil, false, nil
+		return nil, false, "", nil
 	}
 	vs, _ := o.Val("vectors").([]any)
 	if len(vs) != len(texts) {
-		return nil, false, fmt.Errorf("nodebridge: crystal embed-local: %d vectors for %d texts", len(vs), len(texts))
+		return nil, false, "", fmt.Errorf("nodebridge: crystal embed-local: %d vectors for %d texts", len(vs), len(texts))
 	}
 	out := make([][]float64, len(vs))
 	for i, v := range vs {
@@ -138,13 +152,14 @@ func (c *Client) CrystalEmbedLocalGo(ctx context.Context, texts []string, goRead
 		for j, x := range a {
 			f, ok := x.(float64)
 			if !ok {
-				return nil, false, fmt.Errorf("nodebridge: crystal embed-local: bad vector")
+				return nil, false, "", fmt.Errorf("nodebridge: crystal embed-local: bad vector")
 			}
 			vec[j] = f
 		}
 		out[i] = vec
 	}
-	return out, true, nil
+	model, _ := o.Val("model").(string)
+	return out, true, model, nil
 }
 
 // BriefRow is one user or assistant row of a thread as the brief pipeline

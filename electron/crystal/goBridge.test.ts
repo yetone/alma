@@ -56,8 +56,8 @@ describe('POST /__alma_go/crystal', () => {
         anchorProcessed: id => processed.has(id),
         smallText: () => small,
         embedder: {
-            isReady: () => ready,
-            generateEmbedding: async text => {
+            residentModelId: () => (ready ? 'Xenova/multilingual-e5-small' : null),
+            generateResidentEmbedding: async text => {
                 if (text === 'bad') throw new Error('x');
                 return [text.length, 1];
             },
@@ -109,10 +109,12 @@ describe('POST /__alma_go/crystal', () => {
         ready = false;
         expect(await (await call({ op: 'embed-local', texts: ['abc'] })).json()).toEqual({ ready: false });
         expect(await (await call({ op: 'embed-local', texts: ['abc'], goReady: 'yes' })).json()).toEqual({ ready: false });
-        // Go has the memory's local model loaded (G263): as if this one were
-        expect(await (await call({ op: 'embed-local', texts: ['abc'], goReady: true })).json()).toEqual({ ready: true, vectors: [[3, 1]] });
+        // Go runs its own resident model itself; a Go flag never loads one here.
+        expect(await (await call({ op: 'embed-local', texts: ['abc'], goReady: true })).json()).toEqual({ ready: false });
         ready = true;
-        expect(await (await call({ op: 'embed-local', texts: ['abc', 'bad'] })).json()).toEqual({ ready: true, vectors: [[3, 1], null] });
+        const embedded = await (await call({ op: 'embed-local', texts: ['abc', 'bad'] })).json();
+        expect(embedded).toMatchObject({ ready: true, vectors: [[3, 1], null] });
+        expect(embedded.model).toBe('Xenova/multilingual-e5-small');
         expect((await call({ op: 'embed-local', texts: [1] })).status).toBe(400);
         expect((await call({ op: 'nope' })).status).toBe(400);
     });

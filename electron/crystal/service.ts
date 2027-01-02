@@ -404,7 +404,7 @@ export function scanSeedsForTurn(rawText: string, occ: TermOccurrence, broadcast
  * If anything is unavailable the turn simply stays lexical-only.
  */
 const SEMANTIC_THRESHOLD = 0.62;
-const seedVectorCache = new Map<string, { key: string; vec: number[] }>();
+const seedVectorCache = new Map<string, { key: string; model: string; vec: number[] }>();
 
 function cosine(a: number[], b: number[]): number {
     let dot = 0;
@@ -417,10 +417,12 @@ export async function scanSeedsSemantically(seeds: CrystalRow[], rawText: string
     const text = rawText.trim().slice(0, 800);
     if (text.length < 8) return;
     const { localEmbeddingService } = await import('../local-embedding-service');
-    if (!localEmbeddingService.isReady()) return; // never force a model load here
+    // Pin one resident model for the whole scan: never load or mix models here.
+    const model = localEmbeddingService.residentModelId();
+    if (!model) return;
     let turnVec: number[];
     try {
-        turnVec = await localEmbeddingService.generateEmbedding(text);
+        turnVec = await localEmbeddingService.generateResidentEmbedding(text, model);
     } catch {
         return;
     }
@@ -432,8 +434,8 @@ export async function scanSeedsSemantically(seeds: CrystalRow[], rawText: string
         const key = parts.join(' | ').slice(0, 400);
         try {
             let cached = seedVectorCache.get(seed.id);
-            if (!cached || cached.key !== key) {
-                cached = { key, vec: await localEmbeddingService.generateEmbedding(key) };
+            if (!cached || cached.key !== key || cached.model !== model) {
+                cached = { key, model, vec: await localEmbeddingService.generateResidentEmbedding(key, model) };
                 seedVectorCache.set(seed.id, cached);
             }
             if (cosine(cached.vec, turnVec) >= SEMANTIC_THRESHOLD) {

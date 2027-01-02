@@ -181,6 +181,64 @@ func (r *Runner) Embed(ctx context.Context, model, text string) ([]float32, erro
 	return v, nil
 }
 
+// EmbedResident runs texts on a model already loaded here: required when it
+// names one, else the most recently used. It never loads or downloads a
+// model. handled is false when no such model is resident.
+func (r *Runner) EmbedResident(ctx context.Context, texts []string, required string) (vectors [][]float64, model string, handled bool) {
+	if r == nil || os.Getenv("ALMA_NODE_LOCAL_EMBED") == "1" {
+		return nil, "", false
+	}
+	r.mu.Lock()
+	var gm *goModel
+	for id, m := range r.loaded {
+		if required != "" {
+			if id == required {
+				model, gm = id, m
+			}
+			continue
+		}
+		if gm == nil || m.last.After(gm.last) || (m.last.Equal(gm.last) && id < model) {
+			model, gm = id, m
+		}
+	}
+	r.mu.Unlock()
+	if gm == nil {
+		return nil, "", false
+	}
+	vectors = make([][]float64, len(texts))
+	for i, text := range texts {
+		key := sha256.Sum256([]byte(text))
+		gm.run.Lock()
+		v := gm.kept.get(key)
+		var err error
+		if v == nil {
+			err = ctx.Err()
+			if err == nil {
+				done := gctune.Wide()
+				v, err = gm.m.EmbedContext(ctx, text)
+				done()
+			}
+			if err == nil {
+				gm.kept.put(key, v)
+			}
+		}
+		gm.run.Unlock()
+		if err != nil {
+			if ctx.Err() == nil {
+				r.logf("[LocalEmbedding] Go run of %s failed: %v", model, err)
+			}
+			continue
+		}
+		r.touch(model)
+		out := make([]float64, len(v))
+		for j, x := range v {
+			out[j] = float64(x)
+		}
+		vectors[i] = out
+	}
+	return vectors, model, true
+}
+
 // goHF is the HF id of model when Go runs it.
 func (r *Runner) goHF(model string) (string, bool) {
 	if r == nil || os.Getenv("ALMA_NODE_LOCAL_EMBED") == "1" {
