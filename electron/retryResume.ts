@@ -1,4 +1,5 @@
 import type { UIMessage } from 'ai';
+import { busyDispatchNote } from './compaction-view';
 
 /**
  * A generation retry has to resume from what the dead attempt already did.
@@ -74,6 +75,25 @@ function isCompactionSummaryMessage(message: UIMessage): boolean {
     return (message.metadata as { isCompactionSummary?: unknown } | undefined)?.isCompactionSummary === true;
 }
 
+/** A follow-up can prepend context to the sent-at part while the side reply is pending. */
+function withoutPendingSideReply(prior: UIMessage, live: UIMessage): UIMessage {
+    const [head, note] = prior.parts;
+    const [stamp, ...body] = live.parts;
+    const sentAt = (live.metadata as { sentAt?: string } | undefined)?.sentAt;
+    if (!sentAt || (prior.metadata as { sentAt?: string } | undefined)?.sentAt !== sentAt) return prior;
+    if (head?.type !== 'text' || stamp?.type !== 'text' || !(head.text === stamp.text || head.text.endsWith(`\n\n${stamp.text}`))) return prior;
+    if (note?.type !== 'text' || note.text !== busyDispatchNote({ personalBusy: true })) return prior;
+    // pushRow generates a bare { type, text } part. Never remove a part with user or provider metadata.
+    if (Object.keys(note).some(key => key !== 'type' && key !== 'text')) return prior;
+    // The user may have quoted the exact note. Require the entire released
+    // text (including any reply quote) to still follow it before removing it.
+    const intact = body.every((part, i) => {
+        const kept = prior.parts[i + 2];
+        return part.type === 'text' && kept?.type === 'text' && part.text === kept.text;
+    });
+    return intact && body.length ? { ...prior, parts: [head, ...prior.parts.slice(2)] } : prior;
+}
+
 /**
  * The prompt a retry starts from, given what the failed attempt persisted.
  *
@@ -97,7 +117,7 @@ function isCompactionSummaryMessage(message: UIMessage): boolean {
  */
 export function retryPromptAfterFailedAttempt(
     current: UIMessage[],
-    freshRows: ReadonlyArray<{ message: UIMessage; metadata?: { isCompacted?: unknown } | null }>,
+    freshRows: ReadonlyArray<{ id?: string; message: UIMessage; metadata?: { isCompacted?: unknown; steering?: boolean; personalBusy?: boolean } | null }>,
     fresh: UIMessage[]
 ): { messages: UIMessage[]; added: number; rebased: boolean; progressed: boolean } {
     const currentById = new Map(current.map(message => [message.id, message]));
@@ -111,10 +131,57 @@ export function retryPromptAfterFailedAttempt(
         // A part boundary that moved inside a row both views carry.
         fresh.some(message => currentById.has(message.id) && partOffsetOf(message) !== partOffsetOf(currentById.get(message.id)));
 
+    // answerBusyMainTurn and Go's busyRequeue release a text-only steer by
+    // storage id. Its UI id may already be in current from an earlier retry.
+    // Never discard a storage id that also names an independent UI row.
+    const aliases = new Map<string, string>();
+    const candidates = freshRows.filter(row => row.id && row.metadata?.steering === true && row.metadata.personalBusy === false && currentById.has(row.id));
+    if (candidates.length) {
+        const uiIds = new Set(freshRows.map(row => row.message.id));
+        const effective = new Map(fresh.map(m => [m.id, m]));
+        for (const { id, message } of candidates) {
+            if (!id || uiIds.has(id) || message.role !== 'user') continue;
+            const queued = currentById.get(id);
+            const live = effective.get(message.id);
+            if (queued?.role !== 'user' || !queued.parts.every(p => p.type === 'text') || live?.role !== 'user' || !hasParts(live)) continue;
+            aliases.set(id, message.id);
+            const prior = currentById.get(message.id);
+            if (prior?.role === 'user' && partOffsetOf(prior) === partOffsetOf(live)) {
+                currentById.set(message.id, withoutPendingSideReply(prior, live));
+            }
+        }
+    }
+
     if (!compactedSinceRead) {
+        // The retry budget counts newly read rows, before reconciling aliases.
         const added = messagesToFoldInOnRetry(new Set(currentById.keys()), fresh);
+        let messages = current;
+        if (aliases.size) {
+            // Emit each persisted step once in path order, retaining in-memory
+            // edits and inline attachments. Unlinked messages stay in the prompt.
+            const path = fresh.filter(hasParts);
+            const position = new Map(path.map((m, i) => [m.id, i]));
+            messages = [];
+            let cursor = 0;
+            const emitThrough = (end: number) => {
+                while (cursor <= end) {
+                    const m = path[cursor++];
+                    messages.push(currentById.get(m.id) ?? m);
+                }
+            };
+            for (const m of current) {
+                const uiId = aliases.get(m.id);
+                if (uiId && currentById.has(uiId)) continue;
+                const at = position.get(uiId ?? m.id);
+                if (at === undefined) messages.push(m);
+                else emitThrough(at);
+            }
+            emitThrough(path.length - 1);
+        } else if (added.length) {
+            messages = [...current, ...added];
+        }
         return {
-            messages: added.length > 0 ? withoutUnfinishedReplyTail([...current, ...added], currentById) : current,
+            messages: added.length ? withoutUnfinishedReplyTail(messages, currentById) : messages,
             added: added.length,
             rebased: false,
             progressed: hasFinishedToolStep(added),
