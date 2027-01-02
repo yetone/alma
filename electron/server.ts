@@ -133,7 +133,7 @@ import { handleResponsesApiRequest, type ProxyOptions } from './responses-api';
 import { handleAnthropicApiRequest } from './anthropic-api';
 import { handleAnthropicApiViaGoogle } from './google-anthropic-proxy';
 import { DatabaseConstructor, databaseService, type Provider, type ThreadSearchResult } from './database-sqlite';
-import { placeTurnContexts } from './turnContext';
+import { otherSkillsOnceBlock, placeTurnContexts } from './turnContext';
 import { useGoMood } from './mood-context';
 import { useGoPersona } from './persona-context';
 import { basePromptGoBody, buildBasePrompt, useGoTurnPrompt } from './turn-prompt';
@@ -29308,16 +29308,14 @@ ${memoryList}`;
 
         _perfPhase('pre-analysis setup');
 
-        // Load skills (cached for 30s, see skillsManager)
-        // Load skills even when not using auto-selection, so always-inject skills are available
-        if ((useAutoSkillSelection && userTextForAnalysis.trim()) || !useAutoSkillSelection) {
-            await skillsManager.loadSkills(turn.workspacePath || undefined);
-        }
+        // Even an attachment-only turn needs its own discovery snapshot.
+        // Another concurrent turn can replace the manager's cache after the await.
+        const turnSkillSnapshot = await skillsManager.loadSkills(turn.workspacePath || undefined, turn.workspaceHostId);
         // Project boundary ("仅限使用"): a restricted project only OFFERS its
         // allow-listed skills to auto-selection (execution is separately
         // enforced in the Skill tool). Always-inject plumbing rides along below.
         const projectSkillAllow = getSkillAllowList(threadId);
-        const enabledSkills = (useAutoSkillSelection ? skillsManager.getEnabledSkills() : []).filter(
+        const enabledSkills = (useAutoSkillSelection ? skillsManager.getEnabledSkills(turnSkillSnapshot) : []).filter(
             sk => !projectSkillAllow || projectSkillAllow.has(sk.name.toLowerCase())
         );
         const skillsForAnalysis = skillsToSkillInfo(enabledSkills);
@@ -29742,13 +29740,14 @@ ${memoryList}`;
         const turnSkillsRequest = {
             threadId,
             workspacePath: turn.workspacePath,
+            workspaceHostId: turn.workspaceHostId,
             hasThread: !!currentThread,
             auto: useAutoSkillSelection,
             analysisSkillIds: skillAnalysisResult?.skillIds,
             presentation: useAutoSkillSelection && shouldEnablePresentationSkill(rawUserTextForAnalysis, latestUserMessage?.parts),
             threadSkillIds,
             defaultSkillSelection,
-            hideOtherSkills,
+            hideOtherSkills: hideOtherSkills || opts?.noTools === true,
             allow: projectSkillAllow,
             forceNoTools,
             acp: provider?.type === 'acp',
@@ -29844,6 +29843,7 @@ ${memoryList}`;
 
         if (turnSkillsResult.prompt) systemPrompt += turnSkillsResult.prompt;
         if (turnSkillsResult.picked) onceContext.push(turnSkillsResult.picked);
+        onceContext.push(otherSkillsOnceBlock(turnSkillsResult.otherSkills, turnSkillsResult.otherSkillsScope));
         const skillGate = { threadSkillIds, defaultSkillSelection, effectiveSkillIds };
         const skillRequiredTools = opts?.noTools || forceNoTools ? [] : [...new Set([...turnSkillsResult.requiredTools, ...cronMcpTools])];
         const cronMcpSet = new Set(cronMcpTools);

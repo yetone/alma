@@ -392,6 +392,16 @@ func TestRemoteWorkspace(t *testing.T) {
 	if g := names(t, list(t, e, "/api/skills?workspacePath=/srv/proj")); len(g) != 1 || g[0] != "remote:project" {
 		t.Fatalf("%v", g)
 	}
+	if _, err := e.db.Exec("UPDATE workspaces SET remote_host_id = 'h2' WHERE id = 'w'"); err != nil {
+		t.Fatal(err)
+	}
+	e.br.remote["h2|/srv/proj"] = []any{}
+	if got := names(t, list(t, e, "/api/skills?workspacePath=/srv/proj")); len(got) != 0 {
+		t.Fatalf("catalog from previous host: %v", got)
+	}
+	if _, err := e.db.Exec("UPDATE workspaces SET remote_host_id = 'h1' WHERE id = 'w'"); err != nil {
+		t.Fatal(err)
+	}
 	delete(e.br.remote, "h1|/srv/proj")
 	if _, err := routetest.Do(t, e.reg, "POST", "/api/skills/refresh", `{"workspacePath":"/srv/proj"}`); !errors.Is(err, httpx.ErrDefer) {
 		t.Fatalf("bridge down: %v", err)

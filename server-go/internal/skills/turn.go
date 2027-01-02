@@ -9,7 +9,9 @@ package skills
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -17,8 +19,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -45,8 +47,9 @@ func TurnChildEnv(env []string, url string) []string {
 
 // TurnRequest is the bridge body.
 type TurnRequest struct {
-	ThreadID      string `json:"threadId"`
-	WorkspacePath string `json:"workspacePath"`
+	ThreadID        string `json:"threadId"`
+	WorkspacePath   string `json:"workspacePath"`
+	WorkspaceHostID string `json:"workspaceHostId,omitempty"`
 	// HasThread: the thread row exists (currentThread).
 	HasThread bool `json:"hasThread"`
 	// Auto is useAutoSkillSelection.
@@ -71,6 +74,9 @@ type TurnRequest struct {
 	// offers, and those an offer gate holds back (herdr absent).
 	EnabledIDs   []string `json:"enabledIds"`
 	UnofferedIDs []string `json:"unofferedIds"`
+	// The Node bridge supplies this for a visible catalog. Native Go builds
+	// from its own snapshot and leaves it unset.
+	CatalogSignature string `json:"catalogSignature,omitempty"`
 	// NamedSkillIDs are the skills the user's message names with "/": this
 	// turn has them whatever the chat's selection is, and the selection stays
 	// as it was (X: @zyh6036).
@@ -87,6 +93,9 @@ type TurnResult struct {
 	// had the whole history billed again (Discord: xinmm). An ACP agent's
 	// come here too, each with its path (postmortem 727). "" for none.
 	Picked string `json:"picked"`
+	// OtherSkills is the whole brief discovery catalog, a separate once block.
+	OtherSkills      string `json:"otherSkills"`
+	OtherSkillsScope string `json:"otherSkillsScope"`
 	// Names are the injected skills, for the log.
 	Names []string `json:"names"`
 	// AlwaysInject are the always-inject skill names, for the log.
@@ -235,6 +244,10 @@ func stringIDs(v []any) ([]string, bool) {
 func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnResult, error) {
 	ws := wsKey{}
 	if req.WorkspacePath != "" {
+		host, err := remoteHost(db, req.WorkspacePath)
+		if err != nil || host != req.WorkspaceHostID {
+			return TurnResult{}, errTurnNode
+		}
 		ws = wsKey{kind: 2, s: req.WorkspacePath}
 	}
 	all, err := s.load(ctx, db, ws, false)
@@ -362,7 +375,14 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 		ids = kept
 	}
 
-	res := TurnResult{}
+	res := TurnResult{OtherSkillsScope: catalogScope(req)}
+	if req.Auto && !req.ForceNoTools && !req.HideOtherSkills {
+		rows := otherSkillRows(enabled, req.ACP)
+		if req.CatalogSignature != "" && req.CatalogSignature != catalogSignature(rows) {
+			return TurnResult{}, errTurnNode
+		}
+		res.OtherSkills = otherSkillsText(rows, req.ACP)
+	}
 	// A chat whose skills the user turned off gets none, the always-inject
 	// ones included: image-gen is always-inject, so "Generate an SVG of a
 	// pelican" with every skill cleared still listed it and let Skill load
@@ -413,12 +433,8 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 		// so the first auto-picked skill on a later turn does not mutate the
 		// system prompt or tool list and drop the prompt cache.
 		if req.Auto && !req.ForceNoTools && len(enabled) > 0 {
-			other := otherSkillsText(req, enabled, nil, isOffered)
-			if other != "" || req.ACP {
-				res.Prompt = other
-				if req.ACP {
-					res.Prompt += acpSkillsText
-				}
+			if req.ACP {
+				res.Prompt = acpSkillsText
 			}
 			res.RequiredTools = []string{"Bash", "Skill"}
 		}
@@ -455,12 +471,10 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 		res.Picked += s.namedSkillsText(named, req.ACP)
 	}
 	head := listed(inPrompt)
-	other := otherSkillsText(req, enabled, inPrompt, isOffered)
-	if head != "" || other != "" || (req.Auto && res.Picked != "") {
+	if head != "" || res.OtherSkills != "" || (req.Auto && res.Picked != "") {
 		if head != "" {
 			res.Prompt = "\n\n" + head
 		}
-		res.Prompt += other
 		if req.ACP {
 			res.Prompt += acpSkillsText
 		}
@@ -551,49 +565,96 @@ func skillLine(sk *jsonx.Object, acp bool) string {
 
 const (
 	otherSkillsIntro    = "Also installed and enabled: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), load it with the Skill tool by name."
-	otherSkillsIntroACP = "Also installed and enabled: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), read the SKILL.md at the path listed for it."
+	otherSkillsIntroACP = "Also installed and enabled: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), read the SKILL.md at the JSON-quoted path listed for it."
 )
 
-// otherSkillsText is turn-skills.ts's: under auto selection the enabled
-// skills the prompt's <available_skills> does not list (ids; all but the
-// always-inject ones, whatever is picked) follow it, each with the first line
-// of its description cut to 90 characters, so one the tool model missed can
-// still be loaded (Discord: Appl). Names alone did not say what a skill was
-// for, so a task that needed one halfway through never reached for it until
-// the user named it (Discord: fan).
-func otherSkillsText(req TurnRequest, enabled []*jsonx.Object, ids []string, offered func(*jsonx.Object) bool) string {
-	if !req.Auto || req.ForceNoTools || req.HideOtherSkills {
-		return ""
-	}
-	listed := map[string]bool{}
-	for _, id := range ids {
-		listed[id] = true
-	}
-	var lines []string
-	for _, sk := range enabled {
-		id, _ := sk.Val("id").(string)
-		if listed[id] || !offered(sk) {
+type otherSkillRow struct {
+	id, source, path, line string
+}
+
+var catalogPathEscapes = strings.NewReplacer("<", `\u003c`, ">", `\u003e`)
+var catalogTextEscapes = strings.NewReplacer("<", "&lt;", ">", "&gt;", "&", "&amp;", "\r", "&#13;", "\n", "&#10;")
+
+// otherSkillRows is turn-skills.ts's: source precedence already picked one
+// winner per name. The brief list, independent of the picks, sorts by name
+// in byte order and holds the details needed to compare the bridge snapshots.
+func otherSkillRows(enabled []*jsonx.Object, acp bool) []otherSkillRow {
+	ordered := slices.Clone(enabled)
+	slices.SortFunc(ordered, func(a, b *jsonx.Object) int {
+		an, _ := a.Val("name").(string)
+		bn, _ := b.Val("name").(string)
+		return strings.Compare(an, bn)
+	})
+	var rows []otherSkillRow
+	for _, sk := range ordered {
+		if jsonx.Truthy(sk.Val("alwaysInject")) || sk.Val("manualOnly") == true {
 			continue
 		}
-		n, _ := sk.Val("name").(string)
-		line := `- "` + n + `"`
+		id, _ := sk.Val("id").(string)
+		source, _ := sk.Val("source").(string)
+		path, _ := sk.Val("path").(string)
+		name, _ := sk.Val("name").(string)
+		line := `- "` + strings.ReplaceAll(catalogTextEscapes.Replace(name), `"`, "&quot;") + `"`
 		if d := briefDescription(sk.Val("description")); d != "" {
-			line += ": " + d
+			line += ": " + catalogTextEscapes.Replace(d)
 		}
-		if req.ACP {
-			p, _ := sk.Val("path").(string)
-			line += " (read: " + filepath.Join(p, "SKILL.md") + ")"
+		if acp {
+			file := jsonx.MarshalString(filepath.Join(path, "SKILL.md"))
+			line += "\t(read: " + catalogPathEscapes.Replace(file) + ")"
 		}
-		lines = append(lines, line)
+		rows = append(rows, otherSkillRow{id: id, source: source, path: path, line: line})
 	}
-	if len(lines) == 0 {
+	return rows
+}
+
+func hashCatalogFields(fields []string) string {
+	h := sha256.New()
+	for _, field := range fields {
+		io.WriteString(h, strconv.Itoa(len(field))+":"+field)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func catalogSignature(rows []otherSkillRow) string {
+	fields := make([]string, 0, len(rows)*4)
+	for _, row := range rows {
+		fields = append(fields, row.id, row.source, row.path, row.line)
+	}
+	return hashCatalogFields(fields)
+}
+
+func catalogScope(req TurnRequest) string {
+	mode := "skill"
+	if req.ACP {
+		mode = "acp"
+	}
+	fields := []string{req.WorkspacePath, req.WorkspaceHostID, mode, "all"}
+	if req.Allow != nil {
+		fields[3] = "restricted"
+		allow := slices.Clone(req.Allow)
+		slices.Sort(allow)
+		fields = append(fields, allow...)
+	}
+	digest := hashCatalogFields(fields)
+	if req.ACP {
+		return "acp:" + digest
+	}
+	return digest
+}
+
+func otherSkillsText(rows []otherSkillRow, acp bool) string {
+	if len(rows) == 0 {
 		return ""
 	}
 	intro := otherSkillsIntro
-	if req.ACP {
+	if acp {
 		intro = otherSkillsIntroACP
 	}
-	return "\n\n<other_skills>\n" + intro + "\n" + strings.Join(lines, "\n") + "\n</other_skills>"
+	var lines []string
+	for _, row := range rows {
+		lines = append(lines, row.line)
+	}
+	return "<other_skills>\n" + intro + "\nThis catalog replaces all earlier <other_skills> catalogs.\n" + strings.Join(lines, "\n") + "\n</other_skills>"
 }
 
 // briefDescription is briefSkillDescription (electron/skills/skillsManager.ts):
@@ -603,13 +664,13 @@ func briefDescription(v any) string {
 	d, _ := v.(string)
 	line := ""
 	for _, l := range strings.Split(d, "\n") {
-		if l = strings.Join(strings.Fields(l), " "); l != "" {
+		if l = strings.Join(strings.FieldsFunc(l, jsonx.IsJSSpace), " "); l != "" {
 			line = l
 			break
 		}
 	}
 	if r := []rune(line); len(r) > 90 {
-		return strings.TrimRightFunc(string(r[:89]), unicode.IsSpace) + "…"
+		return strings.TrimRightFunc(string(r[:89]), jsonx.IsJSSpace) + "…"
 	}
 	return line
 }

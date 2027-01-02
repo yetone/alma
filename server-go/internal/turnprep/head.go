@@ -14,7 +14,7 @@
 //	             + channel.system
 //	             + (project != "" ? "\n\n" + project : "")
 //	dynamicContext = prompt.dynamicContext + channel.dynamic + guide.clues
-//	once = [...prompt.once, skills.picked, <time_clues>, ...referenceContextBlocks(refs)]
+//	once = [...prompt.once, skills.picked, skills.otherSkills, <time_clues>, ...referenceContextBlocks(refs)]
 //
 // Go composes the same from its own answers (ComposeHead). Node tags both
 // frames with one prepareId; Go keeps the turn_prompt answer until the
@@ -48,6 +48,9 @@ type Head struct {
 	DynamicContext string
 	Once           []string
 }
+
+// EmptyOtherSkillsBlock is a replacement for a previously shown catalog.
+const EmptyOtherSkillsBlock = "<other_skills>\n(empty)\n</other_skills>"
 
 // Answer is the head as it rides in a frame answer: {"result":
 // {"systemPrompt","dynamicContext","once"}} or {"fallback": why}.
@@ -152,6 +155,15 @@ func ComposeHead(prompt, guide *jsonx.Object) (*Head, string) {
 	if picked, _ := sko.Val("picked").(string); picked != "" {
 		once = append(once, picked)
 	}
+	other, _ := sko.Val("otherSkills").(string)
+	scope, _ := sko.Val("otherSkillsScope").(string)
+	if other == "" {
+		other = EmptyOtherSkillsBlock
+	}
+	if scope != "" {
+		other = strings.Replace(other, "<other_skills>", "<other_skills:"+scope+">", 1)
+	}
+	once = append(once, other)
 	// channel: asked only for a channel source; absent means no channel text.
 	if prompt.Has("channel") {
 		ch, ok := sectionResult(prompt, "channel")

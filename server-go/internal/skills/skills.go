@@ -80,6 +80,7 @@ type Service struct {
 	loadedAt   time.Time // zero: invalidated
 	everLoaded bool
 	lastWS     wsKey
+	lastHost   string
 	lastDis    string
 	envOK      bool
 	bundledDir string
@@ -439,7 +440,15 @@ func (s *Service) ensureLoaded(ctx context.Context, db *sql.DB) error {
 func (s *Service) load(ctx context.Context, db *sql.DB, ws wsKey, force bool) ([]*jsonx.Object, error) {
 	disabled := disabledFolders(db)
 	disKey := strings.Join(disabled, ",")
-	if !force && len(s.byID) > 0 && !s.loadedAt.IsZero() && time.Since(s.loadedAt) < cacheTTL && ws == s.lastWS && disKey == s.lastDis {
+	var host string
+	if ws.kind == 2 && ws.s != "" {
+		var err error
+		host, err = remoteHost(db, ws.s)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if !force && len(s.byID) > 0 && !s.loadedAt.IsZero() && time.Since(s.loadedAt) < cacheTTL && ws == s.lastWS && host == s.lastHost && disKey == s.lastDis {
 		return s.sorted(), nil // only list reads a hit, and it sorts
 	}
 	home, err := s.home()
@@ -485,10 +494,6 @@ func (s *Service) load(ctx context.Context, db *sql.DB, ws wsKey, force bool) ([
 	}
 	var project []*jsonx.Object
 	if ws.kind == 2 && ws.s != "" {
-		host, err := remoteHost(db, ws.s)
-		if err != nil {
-			return nil, err
-		}
 		if host != "" {
 			c, cancel := context.WithTimeout(ctx, 60*time.Second)
 			l, err := s.Bridge.SkillsRemoteScan(c, host, ws.s)
@@ -593,6 +598,7 @@ func (s *Service) load(ctx context.Context, db *sql.DB, ws wsKey, force bool) ([
 	s.loadedAt = time.Now()
 	s.everLoaded = true
 	s.lastWS = ws
+	s.lastHost = host
 	s.lastDis = disKey
 	return merged, nil
 }
