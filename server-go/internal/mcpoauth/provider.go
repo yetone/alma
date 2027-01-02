@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/dbrow"
+	"github.com/yetone/alma/server-go/internal/mcpclient"
 )
 
 // provider is MCPServerOAuthProvider: interactive for the HTTP-started
@@ -108,7 +109,7 @@ func (p *provider) saveTokens(t *tokens) error {
 func (p *provider) redirect(u string) error {
 	if p.quiet {
 		log.Printf("[MCP OAuth:%s] Skipping browser redirect (non-interactive mode)", p.serverID)
-		return errors.New("OAuth authorization required - user must click Authorize")
+		return mcpclient.ErrAuthRequired
 	}
 	ch := p.m.registerPending(p.getState(), p.serverID)
 	p.mu.Lock()

@@ -29,6 +29,10 @@ type OAuth interface {
 	Auth(ctx context.Context, name, url string, headers *jsonx.Object, resourceMetadataURL, scope string) (string, error)
 }
 
+// ErrAuthRequired is Auth's error when only the user can go on: they have to
+// click Authorize. Another transport would ask for the same sign-in.
+var ErrAuthRequired = errors.New("OAuth authorization required - user must click Authorize")
+
 // SessionSigner is poppy.Service: a client that adds Poppy Session headers
 // when url is a Company's MCP endpoint, else c itself. domain is the
 // config's "poppy" ("" = find out from the URL, "off" = never).
