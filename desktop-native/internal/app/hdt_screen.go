@@ -104,7 +104,7 @@ func hdtCell(family string) float32 {
 // shaped: a program's spinner redraws one row many times a second
 // (postmortem 649).
 func (st *hdtScreenState) layRows(shown string, fs herdr.ScreenState, mode string, columns, windowColumns int, family string, size float32) []string {
-	st.paintOK, st.paintOwn = false, false
+	st.paintOK, st.panel = false, herdr.Color{}
 	st.rows = st.rows[:0]
 	if shown == "" {
 		return []string{}
@@ -124,9 +124,7 @@ func (st *hdtScreenState) layRows(shown string, fs herdr.ScreenState, mode strin
 	}
 	// A full-screen app's painted background, carried to the view's edges.
 	st.paintBg, st.paintFg, st.paintOK = herdr.ScreenBackground(st.spans)
-	if st.paintOK {
-		st.paintOwn = herdr.ScreenOwnsDarkText(st.spans, st.paintBg)
-	}
+	st.panel = hdtLightPanel(st.spans)
 	clear(st.spans)
 
 	live := st.history == nil // n3b: the cursor, on the live screen
@@ -361,33 +359,68 @@ func hdtColorOf(p *theme.Palette, c herdr.Color, def ui.Color) (ui.Color, bool) 
 	return def, false
 }
 
-// hdtLightPanel is a run's background in a light theme. A program that
-// guessed the terminal was dark (codex shades its composer and approval
-// panel from the background OSC 11 reports, and herdr reports none, or a
-// dark one) paints a dark grey panel under text it leaves in the default
-// color, which the light theme draws dark: dark on dark. Such a panel, a
-// dark and nearly grey background under text in a theme color, is drawn as
-// the light theme's own panel instead (xsw on Discord). The composer that
-// is not focused (codex's /btw side chat beside the main one) is the same
-// panel with its text dimmed to a mid grey of its own, which reads on the
-// light panel too. A dark background under text the program colored
-// otherwise (a hue, or near white) is its own choice and stays.
-func hdtLightPanel(p *theme.Palette, style herdr.AnsiStyle, bgc herdr.Color, bg ui.Color) ui.Color {
-	if p.Dark || bgc.Kind != herdr.ColorRGB || style.Inverse {
-		return bg
-	}
-	if fg := style.Fg; fg.Kind == herdr.ColorRGB {
-		fhi, flo := max(fg.R, fg.G, fg.B), min(fg.R, fg.G, fg.B)
-		if fhi-flo > 24 || fhi < 96 || fhi > 176 {
-			return bg
+// Choose the fallback for a dark grey panel once per screen update, before
+// cursor insertion or reflow. A uniform panel of inherited text (e.g. an
+// approval dialog) can follow the light theme. Preserve mixed fills and
+// panels with their own text colors, including the blanks between runs.
+func hdtLightPanel(lines [][]herdr.AnsiSpan) herdr.Color {
+	var panel herdr.Color
+	for _, line := range lines {
+		for _, sp := range line {
+			_, bg, _ := herdr.SpanColors(sp.Style)
+			if bg.Kind != herdr.ColorRGB {
+				continue
+			}
+			hi, lo := max(bg.R, bg.G, bg.B), min(bg.R, bg.G, bg.B)
+			if hi > 96 || hi-lo > 24 {
+				continue
+			}
+			if panel.Set() && panel != bg || sp.Style.Inverse {
+				return herdr.Color{}
+			}
+			panel = bg
 		}
 	}
-	hi := max(bgc.R, bgc.G, bgc.B)
-	lo := min(bgc.R, bgc.G, bgc.B)
-	if hi > 96 || hi-lo > 24 {
-		return bg
+	if panel.Set() && herdr.ScreenOwnsDarkText(lines, panel) {
+		return herdr.Color{}
 	}
-	return p.Background.Mix(p.Foreground, 0.06)
+	return panel
+}
+
+// A panel may be adapted to the light theme by paintColors.
+// Apply that decision to every cell of the canvas, including blank cells.
+// Otherwise the program's background must not depend on the text over it.
+type hdtCanvas struct {
+	original herdr.Color
+	bg       ui.Color
+	// Consecutive runs often use the same inherited text and fill.
+	lastFG, lastBG, readable ui.Color
+}
+
+func (c hdtCanvas) background(p *theme.Palette, bg herdr.Color) (ui.Color, bool) {
+	if bg.Set() && bg == c.original {
+		return c.bg, true
+	}
+	return hdtColorOf(p, bg, ui.Transparent)
+}
+
+func (c *hdtCanvas) foreground(p *theme.Palette, style herdr.AnsiStyle, def ui.Color) ui.Color {
+	fgc, bgc, op := herdr.SpanColors(style)
+	fg, _ := hdtColorOf(p, fgc, def)
+	// Default dark text may otherwise disappear on an explicit dark fill
+	// (and vice versa). Keep explicit ANSI foregrounds and inverse intact.
+	if !style.Inverse && !style.Fg.Set() && bgc.Kind == herdr.ColorRGB {
+		bg, _ := c.background(p, bgc)
+		if fg != c.lastFG || bg != c.lastBG {
+			c.lastFG, c.lastBG = fg, bg
+			c.readable = termContrast(fg, bg, artTermMinContrast)
+		}
+		fg = c.readable
+	}
+	if op > 0 {
+		fg = fg.Alpha(op)
+	}
+	return fg
 }
 
 // hdtSel is a selection in rows and runes.
@@ -408,12 +441,12 @@ func (s hdtSel) empty() bool { return !s.on || s.a == s.b }
 
 // hdtPaint draws rows from (x, y), the visible ones of clip.
 func hdtPaint(pt *ui.Painter, p *theme.Palette, rows []*hdtRow, m hdtMetrics, x, y float32, clip ui.Rect, sel hdtSel, look n3bLook) {
-	hdtPaintOn(pt, p, p.Foreground, rows, m, x, y, clip, sel, look)
+	hdtPaintOn(pt, p, p.Foreground, hdtCanvas{}, rows, m, x, y, clip, sel, look)
 }
 
 // hdtPaintOn is hdtPaint with def the text color a run with none of its
 // own inherits (a painted screen's, herdr.ScreenBackground).
-func hdtPaintOn(pt *ui.Painter, p *theme.Palette, def ui.Color, rows []*hdtRow, m hdtMetrics, x, y float32, clip ui.Rect, sel hdtSel, look n3bLook) {
+func hdtPaintOn(pt *ui.Painter, p *theme.Palette, def ui.Color, canvas hdtCanvas, rows []*hdtRow, m hdtMetrics, x, y float32, clip ui.Rect, sel hdtSel, look n3bLook) {
 	if sc := pt.Scale(); sc > 0 {
 		x = float32(math.Round(float64(x*sc))) / sc
 		y = float32(math.Round(float64(y*sc))) / sc
@@ -428,18 +461,12 @@ func hdtPaintOn(pt *ui.Painter, p *theme.Palette, def ui.Color, rows []*hdtRow, 
 		boxY, boxH := top, m.lh // ga1: a painted run is the full height of its row
 		for k := range rw.runs {
 			ru := &rw.runs[k]
-			_, bgc, op := herdr.SpanColors(ru.style)
+			_, bgc, _ := herdr.SpanColors(ru.style)
 			if ru.style.Cursor && look.drawn() {
 				pt.Fill(ui.Rect{X: x + ru.x, Y: boxY, W: ru.w, H: boxH}, n3bCellFg(p, ru.style), 0) // n3b: the block
 				continue
 			}
-			if bg, ok := hdtColorOf(p, bgc, ui.Transparent); ok {
-				if def == p.Foreground {
-					bg = hdtLightPanel(p, ru.style, bgc, bg)
-				}
-				if op > 0 {
-					bg = bg.Alpha(op)
-				}
+			if bg, ok := canvas.background(p, bgc); ok {
 				pt.Fill(ui.Rect{X: x + ru.x, Y: boxY, W: ru.w, H: boxH}, bg, 0)
 			}
 		}
@@ -462,11 +489,7 @@ func hdtPaintOn(pt *ui.Painter, p *theme.Palette, def ui.Color, rows []*hdtRow, 
 		base := top + m.half + m.asc
 		for k := range rw.runs {
 			ru := &rw.runs[k]
-			fgc, _, op := herdr.SpanColors(ru.style)
-			fg, _ := hdtColorOf(p, fgc, def)
-			if op > 0 {
-				fg = fg.Alpha(op)
-			}
+			fg := canvas.foreground(p, ru.style, def)
 			if ru.style.Cursor {
 				fg = look.cursorText(pt, p, ru.style, def, ui.Rect{X: x + ru.x, Y: boxY, W: ru.w, H: boxH}) // n3b
 			}
@@ -555,7 +578,7 @@ type hdtScreenState struct {
 	// paintOK false: the view's own.
 	paintBg, paintFg herdr.Color
 	paintOK          bool
-	paintOwn         bool
+	panel            herdr.Color
 	// The program's mouse (8771d1623): appMouse is the reports it asked
 	// for while the view shows its screen cell for cell (not history, not
 	// rewrapped), nil otherwise; cellW the shown cell's width, mouseCols
@@ -580,14 +603,8 @@ func (st *hdtScreenState) paintColors(p *theme.Palette) (bg, fg ui.Color, ok boo
 		return ui.Transparent, fg, false
 	}
 	bg, ok = hdtColorOf(p, st.paintBg, ui.Transparent)
-	// A dark grey painted under the light theme is the panel codex shades
-	// when it guesses the terminal is dark: drawn as the light panel, as the
-	// runs on it are, never a whole dark screen around dark text. A full-screen
-	// dark TUI that colors its own text (Grok Build, OpenCode) keeps its canvas.
-	if !st.paintOwn {
-		if panel := hdtLightPanel(p, herdr.AnsiStyle{}, st.paintBg, bg); panel != bg {
-			return panel, fg, ok
-		}
+	if !p.Dark && st.panel.Set() && st.panel == st.paintBg {
+		return p.Background.Mix(p.Foreground, 0.06), fg, ok
 	}
 	if st.paintFg.Set() {
 		fg, _ = hdtColorOf(p, st.paintFg, p.Foreground)
@@ -957,11 +974,15 @@ func (a *App) hdtScreenIn(c *ui.Context, p *theme.Palette, pane *hdtPane, inDock
 			}
 			pt.Live() // a new screen is painted as it comes (paintNew)
 			paintBg, paintFg, painted := st.paintColors(p)
+			var canvas hdtCanvas
+			if !p.Dark && st.panel.Set() {
+				canvas = hdtCanvas{original: st.panel, bg: p.Background.Mix(p.Foreground, 0.06)}
+			}
 			if painted {
 				pt.Fill(r, paintBg, 0) // the scroller's own background: under its padding and gutter too
 			}
 			pt.Clip(ui.Rect{X: r.X, Y: r.Y, W: r.W - z6cbGutterW(), H: r.H}, 0, func() { // z6: not under the gutter
-				hdtPaintOn(pt, p, paintFg, st.rows, st.metrics, r.X+hdtPadX-st.scrollX, r.Y+st.top-st.scrollY, r, st.sel, look.at(pt))
+				hdtPaintOn(pt, p, paintFg, canvas, st.rows, st.metrics, r.X+hdtPadX-st.scrollX, r.Y+st.top-st.scrollY, r, st.sel, look.at(pt))
 			})
 			hdtPaintBar(pt, p, st, r)
 		})

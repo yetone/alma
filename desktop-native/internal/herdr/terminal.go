@@ -1140,28 +1140,19 @@ func ScreenOwnsDarkText(lines [][]AnsiSpan, bg Color) bool {
 	if hi > 96 || hi-lo > 24 {
 		return false
 	}
-	own, def := 0, 0
+	// Even one explicitly colored label must keep its dark fill. Otherwise
+	// a mostly default-colored panel can turn white under white text.
 	for _, spans := range lines {
 		for _, sp := range spans {
-			text := strings.TrimSpace(sp.Text)
-			if text == "" {
+			fg, fill, _ := SpanColors(sp.Style)
+			if fill != bg || fg.Kind != ColorRGB || strings.TrimSpace(sp.Text) == "" {
 				continue
 			}
-			fgc, bgc, _ := SpanColors(sp.Style)
-			if bgc != bg {
-				continue
-			}
-			n := utf8.RuneCountInString(text)
-			switch fgc.Kind {
-			case ColorNone, ColorText:
-				def += n
-			case ColorRGB:
-				fhi, flo := max(fgc.R, fgc.G, fgc.B), min(fgc.R, fgc.G, fgc.B)
-				if fhi-flo > 24 || fhi < 96 || fhi > 176 {
-					own += n
-				}
+			hi, lo := max(fg.R, fg.G, fg.B), min(fg.R, fg.G, fg.B)
+			if hi-lo > 24 || hi < 96 || hi > 176 {
+				return true
 			}
 		}
 	}
-	return own > 0 && own >= def
+	return false
 }

@@ -8,45 +8,80 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// codex's approval panel in a light theme: its dark grey under default-color
-// text is drawn as a light panel; colored text keeps its own background,
-// and a dark theme keeps everything.
-func TestHdtLightPanel(t *testing.T) {
-	light := &theme.Palette{Background: ui.RGB(255, 255, 255), Foreground: ui.RGB(20, 20, 20)}
-	dark := &theme.Palette{Dark: true, Background: ui.RGB(20, 20, 20), Foreground: ui.RGB(230, 230, 230)}
-	panel := herdr.Color{Kind: herdr.ColorRGB, R: 59, G: 63, B: 70}
-	panelBg := ui.RGB(59, 63, 70)
-	want := light.Background.Mix(light.Foreground, 0.06)
+func TestHdtContinuousBackground(t *testing.T) {
+	// Same SGR fill under default text, white, blue, dim blue and padding.
+	spans := herdr.ParseAnsi("\x1b[48;2;50;50;50mdefault\x1b[38;2;255;255;255mwhite\x1b[38;2;117;181;255mblue\x1b[2mdim\x1b[0;48;2;50;50;50m  ")
+	if len(spans) != 5 {
+		t.Fatalf("unexpected spans: %+v", spans)
+	}
+	panel := ui.RGB(50, 50, 50)
+	blue := ui.RGB(117, 181, 255)
+	for _, p := range []*theme.Palette{
+		{Foreground: ui.RGB(20, 20, 20), Background: ui.RGB(255, 255, 255)},
+		{Dark: true, Foreground: ui.RGB(230, 230, 230), Background: ui.RGB(20, 20, 20)},
+	} {
+		canvas := hdtCanvas{original: hdtLightPanel([][]herdr.AnsiSpan{spans}), bg: p.Background}
+		want := panel
+		for i, sp := range spans {
+			_, bg, _ := herdr.SpanColors(sp.Style)
+			if got, ok := canvas.background(p, bg); !ok || got != want {
+				t.Fatalf("run %d: background %v want %v", i, got, want)
+			}
+			fg := canvas.foreground(p, sp.Style, p.Foreground)
+			switch i {
+			case 0, 4:
+				if termRatio(fg, want) < artTermMinContrast {
+					t.Fatalf("inherited text %v unreadable on %v", fg, want)
+				}
+			case 1:
+				if fg != ui.RGB(255, 255, 255) {
+					t.Fatalf("white changed: %v", fg)
+				}
+			case 2:
+				if fg != blue {
+					t.Fatalf("blue changed: %v", fg)
+				}
+			case 3:
+				if fg != blue.Alpha(.6) {
+					t.Fatalf("dim blue: %v", fg)
+				}
+			}
+		}
+	}
+}
 
-	plain := herdr.AnsiStyle{Bg: panel}
-	if got := hdtLightPanel(light, plain, panel, panelBg); got != want {
-		t.Fatalf("default text on a dark grey panel: %v, want %v", got, want)
+func TestHdtPanelFallback(t *testing.T) {
+	const fill = "\x1b[48;2;59;63;70m"
+	for _, tc := range []struct {
+		screen string
+		light  bool
+	}{
+		{fill + "Approve?\x1b[2m details", true},
+		{fill + "\x1b[38;2;147;147;147m unfocused", true},
+		{fill + "default text and padding  \x1b[38;2;255;255;255mX", false},
+		{fill + "one\x1b[48;2;40;40;40mtwo", false},
+	} {
+		if got := hdtLightPanel(herdr.AnsiLines(tc.screen)).Set(); got != tc.light {
+			t.Fatalf("fallback %v for %q", got, tc.screen)
+		}
 	}
-	dim := herdr.AnsiStyle{Bg: panel, Fg: herdr.Color{Kind: herdr.ColorSecondary}, Dim: true}
-	if got := hdtLightPanel(light, dim, panel, panelBg); got != want {
-		t.Fatalf("dim text: %v, want %v", got, want)
-	}
-	own := herdr.AnsiStyle{Bg: panel, Fg: herdr.Color{Kind: herdr.ColorRGB, R: 240, G: 240, B: 240}}
-	if got := hdtLightPanel(light, own, panel, panelBg); got != panelBg {
-		t.Fatalf("the program's own light text keeps its panel: %v", got)
-	}
-	// codex's unfocused composer (the /btw side chat while the main one has
-	// focus): mid grey text of its own on a dark grey panel.
-	unfocused := herdr.Color{Kind: herdr.ColorRGB, R: 40, G: 40, B: 40}
-	greyText := herdr.AnsiStyle{Bg: unfocused, Fg: herdr.Color{Kind: herdr.ColorRGB, R: 147, G: 147, B: 147}}
-	if got := hdtLightPanel(light, greyText, unfocused, ui.RGB(40, 40, 40)); got != want {
-		t.Fatalf("an unfocused composer's grey text: %v, want %v", got, want)
-	}
-	hued := herdr.AnsiStyle{Bg: panel, Fg: herdr.Color{Kind: herdr.ColorRGB, R: 246, G: 226, B: 120}}
-	if got := hdtLightPanel(light, hued, panel, panelBg); got != panelBg {
-		t.Fatalf("colored text keeps its panel: %v", got)
-	}
-	blue := herdr.Color{Kind: herdr.ColorRGB, R: 30, G: 60, B: 140}
-	if got := hdtLightPanel(light, herdr.AnsiStyle{Bg: blue}, blue, ui.RGB(30, 60, 140)); got != ui.RGB(30, 60, 140) {
-		t.Fatalf("a colored background stays: %v", got)
-	}
-	if got := hdtLightPanel(dark, plain, panel, panelBg); got != panelBg {
-		t.Fatalf("a dark theme keeps the panel: %v", got)
+}
+
+func TestHdtDistinctBackgroundAndInverse(t *testing.T) {
+	p := &theme.Palette{Foreground: ui.RGB(20, 20, 20), Background: ui.RGB(255, 255, 255)}
+	style := herdr.AnsiStyle{Fg: herdr.Color{Kind: herdr.ColorRGB, R: 147, G: 147, B: 147}, Bg: herdr.Color{Kind: herdr.ColorRGB, R: 40, G: 40, B: 40}}
+	canvas := hdtCanvas{original: herdr.Color{Kind: herdr.ColorRGB, R: 50, G: 50, B: 50}, bg: p.Background}
+	for _, inv := range []bool{false, true} {
+		style.Inverse = inv
+		_, b, _ := herdr.SpanColors(style)
+		bg, ok := canvas.background(p, b)
+		fg := canvas.foreground(p, style, p.Foreground)
+		if inv {
+			fg, bg = bg, fg
+		}
+		if !ok || fg != ui.RGB(147, 147, 147) || bg != ui.RGB(40, 40, 40) {
+			t.Fatalf("inverse %v: got %v on %v", inv, fg, bg)
+		}
 	}
 }
 
@@ -65,8 +100,8 @@ func TestHdtPaintColorsGrokDarkCanvasLightTheme(t *testing.T) {
 	if !ok {
 		t.Fatal("expected ScreenBackground ok for Grok screen")
 	}
-	st := &hdtScreenState{paintBg: bg, paintFg: fg, paintOK: ok, paintOwn: herdr.ScreenOwnsDarkText(lines, bg)}
-	if !st.paintOwn {
+	st := &hdtScreenState{paintBg: bg, paintFg: fg, paintOK: ok, panel: hdtLightPanel(lines)}
+	if st.panel.Set() {
 		t.Fatal("expected ScreenOwnsDarkText true for Grok dark canvas")
 	}
 	gotBg, gotFg, gotOK := st.paintColors(light)
@@ -78,8 +113,8 @@ func TestHdtPaintColorsGrokDarkCanvasLightTheme(t *testing.T) {
 	codexScreen := "\x1b[48;2;59;63;70m  line one  \x1b[0m\n\x1b[48;2;59;63;70m  line two  \x1b[0m\n\x1b[48;2;59;63;70m  line three  \x1b[0m"
 	clines := herdr.AnsiLines(codexScreen)
 	cbg, cfg, cok := herdr.ScreenBackground(clines)
-	cst := &hdtScreenState{paintBg: cbg, paintFg: cfg, paintOK: cok, paintOwn: herdr.ScreenOwnsDarkText(clines, cbg)}
-	if cst.paintOwn {
+	cst := &hdtScreenState{paintBg: cbg, paintFg: cfg, paintOK: cok, panel: hdtLightPanel(clines)}
+	if !cst.panel.Set() {
 		t.Fatal("expected ScreenOwnsDarkText false for Codex default-fg composer")
 	}
 	cGotBg, cGotFg, _ := cst.paintColors(light)

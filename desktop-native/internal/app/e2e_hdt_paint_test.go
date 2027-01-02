@@ -37,7 +37,9 @@ func hdtPaintSetup(t *testing.T, screen string) *n3bScreenE2E {
 
 func TestE2EHdtScreenPaintFillsView(t *testing.T) {
 	painted := ui.RGB(20, 20, 20)
-	var rows []string
+	// A full-screen app with a colored title and mostly inherited body
+	// text must keep its dark canvas under both, right out to the gutter.
+	rows := []string{"\x1b[48;2;20;20;20;38;2;255;255;255mTitle\x1b[0m"}
 	for i := range 30 {
 		rows = append(rows, "\x1b[48;2;20;20;20m  row "+itoa(i)+"\x1b[0m")
 	}
@@ -118,5 +120,31 @@ func TestE2EHdtCodexPanelLight(t *testing.T) {
 			t.Errorf("%s: %d pixels of codex's dark panel", scheme, found)
 		}
 		shot(t, e.tt, "hdt-codex-panel-"+scheme)
+	}
+}
+
+func TestE2EHdtContinuousPanel(t *testing.T) {
+	const row = "\x1b[48;2;50;50;50mdefault  \x1b[38;2;255;255;255mwhite  \x1b[38;2;117;181;255mblue  \x1b[2mdim  \x1b[0;48;2;50;50;50m       \x1b[0m"
+	e := hdtPaintSetup(t, "$ test\n"+row+"\n$")
+	for _, scheme := range []string{"light", "dark"} {
+		e.a.themeSetting = scheme
+		e.tt.SetDark(scheme == "dark")
+		e.ready(t)
+		e.tt.Move(2, 2)
+		hdtSettle(e.p, e.tt, 300*time.Millisecond)
+		st := e.st()
+		img := e.tt.Image()
+		if len(st.rows) < 2 || len(st.rows[1].runs) != 5 {
+			t.Fatal("missing panel runs")
+		}
+		for _, run := range st.rows[1].runs {
+			// Sample the trailing space of each run, clear of any glyph.
+			x := hdtPadX + run.x + run.w - 2
+			y := st.top + st.metrics.lh*1.5 - st.scrollY
+			px := n3bPx(img, x, y)
+			if px.R != 50 || px.G != 50 || px.B != 50 {
+				t.Errorf("%s at (%v,%v): %v, want #323232", scheme, x, y, px)
+			}
+		}
 	}
 }
