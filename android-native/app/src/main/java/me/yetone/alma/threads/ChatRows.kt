@@ -189,6 +189,10 @@ internal fun ChatRowFrame(
                 SwipeAction("Delete", "trash", Theme.Swipe.destructive) {
                     Haptics.impact(Haptics.Impact.Medium); app.undoDelete.delete(setOf(t.id))
                 },
+                // GTD lists Archive under Set Status, as the long-press menu does.
+                if (!a.gtdLayout && app.status.isOnline && app.canArchive(t)) SwipeAction("Archive", "archivebox", Theme.Swipe.quiet) {
+                    Haptics.selection(); app.scope.launch { app.archiveThread(t.id) }
+                } else null,
             ),
         ) { row { Haptics.impact(Haptics.Impact.Medium); menu = true } }
         val online = app.status.isOnline
