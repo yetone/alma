@@ -154,9 +154,23 @@ func (a *App) gwURLMissing(img *api.GwImage) bool {
 	return img.URL == "" && a.gw().urls[img.ID] == gwNoURL
 }
 
+func (a *App) gwImageWorkspace() string {
+	if w := a.cvThreadWorkspace(); w != nil {
+		return w.Path
+	}
+	return ""
+}
+
 func gwFetchBytes(a *App, client *api.Client, u string) ([]byte, error) {
+	return gwFetchBytesIn(a, client, u, a.gwImageWorkspace())
+}
+
+func gwFetchBytesIn(a *App, client *api.Client, u, ws string) ([]byte, error) {
 	if strings.HasPrefix(u, "data:") && strings.Contains(u, ",") {
 		return cvTeamFetch(a, client, u)
+	}
+	if msgLocalImage(u) {
+		return msgFetchImage(a.ctx, client, u, ws)
 	}
 	b, _, err := client.GwFetch(a.ctx, u)
 	return b, err
@@ -200,8 +214,9 @@ func (a *App) gwFull(u string) *gwPic {
 	pic := &gwPic{}
 	s.full[u] = pic
 	client := a.gwImageClient(u)
+	ws := a.gwImageWorkspace()
 	go func() {
-		b, err := gwFetchBytes(a, client, u)
+		b, err := gwFetchBytesIn(a, client, u, ws)
 		var src ui.ImageSource
 		var play *ui.VideoPlayer
 		if err == nil {
@@ -277,6 +292,7 @@ func (a *App) gwThumbLoad(u string, maxW, maxH int, lazy bool) *gwPic {
 		delete(s.thumbs, drop)
 	}
 	sem := s.thumbSem
+	ws := a.gwImageWorkspace()
 	go func() {
 		sem <- struct{}{}
 		if lazy && time.Since(time.Unix(0, pic.want.Load())) > gwThumbStale {
@@ -286,7 +302,7 @@ func (a *App) gwThumbLoad(u string, maxW, maxH int, lazy bool) *gwPic {
 			a.update(func() { s.dropThumb(key, pic) })
 			return
 		}
-		b, err := gwFetchBytes(a, client, u)
+		b, err := gwFetchBytesIn(a, client, u, ws)
 		var src ui.ImageSource
 		var w, h float32
 		if err == nil {
